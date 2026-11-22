@@ -5,9 +5,9 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "dist:mac": "electron-builder --mac",
-    "dist:win": "electron-builder --win",
-    "dist:linux": "electron-builder --linux"
+    "dist:mac": "electron-builder --mac dmg zip --arm64 --x64",
+    "dist:win": "electron-builder --win nsis portable --x64",
+    "dist:linux": "electron-builder --linux AppImage tar.gz --x64"
   },
   "dependencies": {},
   "devDependencies": {
@@ -17,6 +17,54 @@
   "build": {
     "appId": "com.tarboush.circuitstudio",
     "productName": "Tarboush Circuit Studio",
-    "files": ["main.cjs", "preload.cjs", "../dist/**/*"]
+    "directories": {
+      "output": "../release/desktop"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist",
+        "to": "web",
+        "filter": [
+          "**/*",
+          "!downloads/**",
+          "!TarboushCircuitStudio-Standalone.html"
+        ]
+      }
+    ],
+    "artifactName": "TarboushCircuitStudio-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "category": "public.app-category.education",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": null
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "TarboushCircuitStudio-${version}-win-${arch}-Setup.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Education"
+    },
+    "portable": {
+      "artifactName": "TarboushCircuitStudio-${version}-win-${arch}-portable.${ext}"
+    },
+    "afterPack": "adhocSign.cjs"
   }
 }

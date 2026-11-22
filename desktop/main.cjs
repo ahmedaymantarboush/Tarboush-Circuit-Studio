@@ -19,8 +19,10 @@ function createMainWindow() {
     },
   });
 
-  const standalonePath = path.resolve(__dirname, '../dist/TarboushCircuitStudio-Standalone.html');
-  const distIndexPath = path.resolve(__dirname, '../dist/index.html');
+  // Packaged builds ship the web app in resources/web (electron-builder extraResources).
+  const webRoot = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.resolve(__dirname, '../dist');
+  const standalonePath = path.join(webRoot, 'TarboushCircuitStudio-Standalone.html');
+  const distIndexPath = path.join(webRoot, 'index.html');
   const entry = fs.existsSync(distIndexPath) ? distIndexPath : standalonePath;
 
   win.loadFile(entry);

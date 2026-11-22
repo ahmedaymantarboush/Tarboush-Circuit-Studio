@@ -12,3 +12,12 @@ feed.json
 usage.json
 inbox/
 investigation.cany/
+
+# Local studio data (tokens) and overrides
+.studio/
+tools.local.json
+vendor/npm-cache/
+
+# Generated native mobile projects (recreated by npm run dist:android/ios)
+mobile/android/
+mobile/ios/

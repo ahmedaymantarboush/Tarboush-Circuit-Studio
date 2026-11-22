@@ -9,7 +9,15 @@
     "dev": "vite",
     "build:web": "tsc -b && vite build",
     "build": "tsc -b && vite build && node scripts/build-apps.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dist:web": "node scripts/dist.mjs web",
+    "dist:mac": "node scripts/dist.mjs mac",
+    "dist:win": "node scripts/dist.mjs win",
+    "dist:linux": "node scripts/dist.mjs linux",
+    "dist:desktop": "node scripts/dist.mjs desktop",
+    "dist:android": "node scripts/dist.mjs android",
+    "dist:ios": "node scripts/dist.mjs ios",
+    "dist:all": "node scripts/dist.mjs all"
   },
   "dependencies": {
     "avr8js": "^0.21.1",
