@@ -1,0 +1,22 @@
+{
+  "name": "tarboush-circuit-studio-desktop",
+  "version": "1.0.0",
+  "description": "Cross-platform Desktop application wrapper for Tarboush Circuit Studio",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.tarboush.circuitstudio",
+    "productName": "Tarboush Circuit Studio",
+    "files": ["main.cjs", "preload.cjs", "../dist/**/*"]
+  }
+}

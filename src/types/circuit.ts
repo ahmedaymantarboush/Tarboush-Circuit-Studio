@@ -1,0 +1,334 @@
+export type ArchFamily =
+  | 'avr8'
+  | 'arm-cortex-m'
+  | 'arm-cortex-a'
+  | 'esp-xtensa'
+  | 'esp-riscv'
+  | 'riscv';
+
+export type LanguageMode =
+  | 'espidf'
+  | 'arduino'
+  | 'micropython'
+  | 'stm32hal'
+  | 'avrc'
+  | 'hex';
+
+export type PinType =
+  | 'vcc'
+  | 'gnd'
+  | 'gpio'
+  | 'adc'
+  | 'pwm'
+  | 'i2c_sda'
+  | 'i2c_scl'
+  | 'spi_mosi'
+  | 'spi_miso'
+  | 'spi_sck'
+  | 'spi_cs'
+  | 'uart_tx'
+  | 'uart_rx'
+  | 'onewire'
+  | 'passive';
+
+export type PinSide = 'left' | 'right' | 'top' | 'bottom';
+
+export interface PinDef {
+  id: string;
+  label: string;
+  side: PinSide;
+  offset: number; // position along the side in pixels
+  type: PinType;
+  gpioNumber?: number;
+  adcChannel?: number;
+  avrPort?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'J' | 'K' | 'L';
+  avrBit?: number;
+  stmPort?: string;
+  stmPin?: number;
+  fiveVoltTolerant?: boolean;
+  strappingNote?: string;
+  inputOnly?: boolean;
+}
+
+export interface EspSdkConfig {
+  target: string;
+  cpuFreqMhz: number;
+  flashSizeMb: number;
+  freeRtosHz: number;
+  logLevel: 'NONE' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'VERBOSE';
+  wifiEnabled: boolean;
+  bleEnabled: boolean;
+  psramEnabled: boolean;
+  stackSizeBytes: number;
+}
+
+export interface FirmwareBinaryBlock {
+  address: number;
+  data: number[];
+}
+
+export interface FirmwareBinaryInfo {
+  format: 'ihex' | 'bin' | 'uf2' | 'elf';
+  fileName: string;
+  rawText?: string;
+  bytes: number[];
+  baseAddress: number;
+  entryPoint: number;
+  totalBytes: number;
+  blocks: FirmwareBinaryBlock[];
+  archHint?: string;
+  checksumValid: boolean;
+}
+
+export interface VlxBoard {
+  id: string;
+  boardKind: string;
+  x: number;
+  y: number;
+  activeFileGroupId: string;
+  languageMode: LanguageMode;
+  serialBaudRate: number;
+  libraries: string[];
+  label?: string;
+  sdkConfig?: EspSdkConfig;
+  firmwareBinary?: FirmwareBinaryInfo;
+}
+
+export interface VlxFile {
+  name: string;
+  content: string;
+}
+
+export interface VlxComponent {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+  rotation?: number;
+  label?: string;
+  props?: Record<string, any>;
+}
+
+export interface VlxWireEndpoint {
+  nodeId: string;
+  pinId: string;
+}
+
+export type WireSignalType =
+  | 'power'
+  | 'ground'
+  | 'digital'
+  | 'analog'
+  | 'i2c'
+  | 'spi'
+  | 'uart';
+
+export interface VlxWire {
+  id: string;
+  from: VlxWireEndpoint;
+  to: VlxWireEndpoint;
+  color?: string;
+  signalType?: WireSignalType;
+}
+
+export type ComponentCategory =
+  | 'Passives & Power'
+  | 'Semiconductors & Analog ICs'
+  | 'LEDs & Lighting'
+  | 'Displays'
+  | 'Switches & Inputs'
+  | 'Sensors'
+  | 'Motors & Actuators'
+  | 'Logic, Memory & Expanders'
+  | 'Wireless, RFID & Comms'
+  | 'Prototyping & Instruments'
+  | 'Custom';
+
+export type PackageStyle =
+  | 'dip-ic'
+  | 'qfp-ic'
+  | 'pcb-module'
+  | 'axial-passive'
+  | 'three-pin'
+  | 'led'
+  | 'display'
+  | 'sensor-module'
+  | 'breadboard'
+  | 'mcu-board'
+  | 'power-source'
+  | 'switch'
+  | 'motor'
+  | 'instrument';
+
+export type BehaviorModelType =
+  | 'none'
+  | 'resistor'
+  | 'capacitor'
+  | 'inductor'
+  | 'diode'
+  | 'zener'
+  | 'led'
+  | 'rgb-led'
+  | 'neopixel'
+  | 'power-vcc'
+  | 'power-gnd'
+  | 'potentiometer'
+  | 'analog-sensor'
+  | 'pushbutton'
+  | 'toggle-switch'
+  | 'dip-switch'
+  | 'keypad'
+  | 'encoder'
+  | 'joystick'
+  | 'logic-gate'
+  | 'shift-register'
+  | 'i2c-device'
+  | 'spi-device'
+  | 'uart-device'
+  | 'lcd1602'
+  | 'oled-ssd1306'
+  | 'tft-ili9341'
+  | 'seven-segment'
+  | 'led-matrix'
+  | 'servo'
+  | 'dc-motor'
+  | 'stepper'
+  | 'relay'
+  | 'buzzer'
+  | 'ultrasonic'
+  | 'dht'
+  | 'ne555'
+  | 'opamp'
+  | 'transistor-npn'
+  | 'transistor-pnp'
+  | 'mosfet-n'
+  | 'regulator'
+  | 'breadboard'
+  | 'custom-logic';
+
+export interface InteractiveControlDef {
+  key: string;
+  label: string;
+  kind: 'slider' | 'toggle' | 'button' | 'select' | 'text' | 'color' | 'number';
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: string[];
+}
+
+export interface ComponentDefinition {
+  kind: string;
+  name: string;
+  partNumber: string;
+  category: ComponentCategory;
+  description: string;
+  packageStyle: PackageStyle;
+  width: number;
+  height: number;
+  bodyColor: string;
+  accentColor?: string;
+  pins: PinDef[];
+  datasheetUrl: string;
+  specs: Record<string, string>;
+  behavior: BehaviorModelType;
+  defaultProps: Record<string, any>;
+  interactiveControls?: InteractiveControlDef[];
+  logicExpression?: string;
+  i2cAddress?: number;
+  typicalCurrentMa?: number;
+  isCustom?: boolean;
+  isEdited?: boolean;
+}
+
+export interface BoardDefinition {
+  kind: string;
+  name: string;
+  shortName: string;
+  family: ArchFamily;
+  familyLabel: string;
+  cpu: string;
+  clockMhz: number;
+  flashKb: number;
+  ramKb: number;
+  operatingVoltage: number;
+  fiveVoltTolerantDefault: boolean;
+  width: number;
+  height: number;
+  bodyColor: string;
+  accentColor: string;
+  supportedLanguages: LanguageMode[];
+  defaultLanguage: LanguageMode;
+  datasheetUrl: string;
+  specs: Record<string, string>;
+  pins: PinDef[];
+  hasWifi?: boolean;
+  hasBle?: boolean;
+  hasUsb?: boolean;
+  isBareMcu?: boolean;
+  builtInLedGpio?: number;
+  isCustom?: boolean;
+  isEdited?: boolean;
+}
+
+export interface ElectricalFault {
+  id: string;
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  detail: string;
+  nodeIds: string[];
+}
+
+export interface PinRuntimeState {
+  voltage: number;
+  digitalHigh: boolean;
+  direction: 'input' | 'output' | 'analog' | 'pwm' | 'passive';
+  pwmDuty: number;
+  currentMa: number;
+  pinModeLabel?: string;
+}
+
+export interface CircuitTelemetry {
+  nodeVoltages: Record<string, number>;
+  pinStates: Record<string, PinRuntimeState>; // key: `${nodeId}:${pinId}`
+  componentStates: Record<string, Record<string, any>>;
+  faults: ElectricalFault[];
+  totalCurrentMa: number;
+  totalPowerMw: number;
+}
+
+export interface ProtocolEvent {
+  id: string;
+  timeMs: number;
+  bus: 'UART' | 'I2C' | 'SPI' | '1-Wire' | 'NFC' | 'WiFi' | 'PWM';
+  boardId: string;
+  summary: string;
+  detail: string;
+}
+
+export interface CpuDebugSnapshot {
+  boardId: string;
+  engine: string;
+  pc: number;
+  sp: number;
+  cycles: number;
+  halted: boolean;
+  registers: Record<string, string | number>;
+  activeLine?: number;
+  currentTask?: string;
+}
+
+export interface VlxProject {
+  format: 'velxio-project';
+  version: number;
+  exportedAt: string;
+  name: string;
+  boards: VlxBoard[];
+  fileGroups: Record<string, VlxFile[]>;
+  components: VlxComponent[];
+  wires: VlxWire[];
+  activeBoardId: string;
+  customComponents?: ComponentDefinition[];
+  customBoards?: BoardDefinition[];
+  notes?: string;
+}

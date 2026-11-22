@@ -1,0 +1,14 @@
+node_modules/
+dist/
+release/
+.cache/
+.DS_Store
+*.log
+*.tsbuildinfo
+
+# Local tooling artifacts
+craft.json
+feed.json
+usage.json
+inbox/
+investigation.cany/

@@ -1,0 +1,127 @@
+import React, { useState } from 'react';
+import { Check, Sliders, X } from 'lucide-react';
+import type { BoardDefinition, EspSdkConfig, VlxBoard } from '../types/circuit';
+import { getDefaultSdkConfig } from '../catalog/mcuCatalog';
+
+interface Props {
+  board: VlxBoard;
+  boardDef: BoardDefinition;
+  onSave: (boardId: string, cfg: EspSdkConfig) => void;
+  onClose: () => void;
+}
+
+export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClose }) => {
+  const [cfg, setCfg] = useState<EspSdkConfig>(() => board.sdkConfig ?? getDefaultSdkConfig(boardDef));
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+            <Sliders size={16} color="#f59e0b" />
+            ESP-IDF sdkconfig Menuconfig — {boardDef.shortName}
+          </div>
+          <button className="btn btn-sm" onClick={onClose}>
+            <X size={14} /> Close
+          </button>
+        </div>
+
+        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+          <div className="resp-grid-2">
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>IDF Target Chip</label>
+              <input className="input mono" value={cfg.target} onChange={(e) => setCfg({ ...cfg, target: e.target.value })} />
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>CPU Frequency (MHz)</label>
+              <select
+                className="select"
+                style={{ width: '100%' }}
+                value={cfg.cpuFreqMhz}
+                onChange={(e) => setCfg({ ...cfg, cpuFreqMhz: Number(e.target.value) })}
+              >
+                {[80, 96, 160, 240, 400].map((m) => (
+                  <option key={m} value={m}>{m} MHz</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Flash Size (MB)</label>
+              <select
+                className="select"
+                style={{ width: '100%' }}
+                value={cfg.flashSizeMb}
+                onChange={(e) => setCfg({ ...cfg, flashSizeMb: Number(e.target.value) })}
+              >
+                {[2, 4, 8, 16].map((mb) => (
+                  <option key={mb} value={mb}>{mb} MB</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>FreeRTOS Tick Rate (Hz)</label>
+              <select
+                className="select"
+                style={{ width: '100%' }}
+                value={cfg.freeRtosHz}
+                onChange={(e) => setCfg({ ...cfg, freeRtosHz: Number(e.target.value) })}
+              >
+                {[100, 250, 500, 1000].map((hz) => (
+                  <option key={hz} value={hz}>{hz} Hz</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>ESP_LOG Verbosity Level</label>
+              <select
+                className="select"
+                style={{ width: '100%' }}
+                value={cfg.logLevel}
+                onChange={(e) => setCfg({ ...cfg, logLevel: e.target.value as EspSdkConfig['logLevel'] })}
+              >
+                {['NONE', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'VERBOSE'].map((lvl) => (
+                  <option key={lvl} value={lvl}>{lvl}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Main Task Stack (bytes)</label>
+              <input
+                type="number"
+                className="input"
+                value={cfg.stackSizeBytes}
+                onChange={(e) => setCfg({ ...cfg, stackSizeBytes: Number(e.target.value) || 4096 })}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 16, paddingTop: 6 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={cfg.wifiEnabled} onChange={(e) => setCfg({ ...cfg, wifiEnabled: e.target.checked })} />
+              CONFIG_ESP_WIFI_ENABLED
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={cfg.bleEnabled} onChange={(e) => setCfg({ ...cfg, bleEnabled: e.target.checked })} />
+              CONFIG_BT_BLE_ENABLED
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} />
+              CONFIG_SPIRAM_SUPPORT
+            </label>
+          </div>
+
+          <button
+            className="btn btn-success"
+            style={{ justifyContent: 'center', marginTop: 6 }}
+            onClick={() => {
+              onSave(board.id, cfg);
+              onClose();
+            }}
+          >
+            <Check size={14} /> Apply sdkconfig & Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

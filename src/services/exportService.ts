@@ -1,0 +1,527 @@
+import type {
+  BoardDefinition,
+  CircuitTelemetry,
+  ComponentDefinition,
+  LanguageMode,
+  VlxBoard,
+  VlxComponent,
+  VlxProject,
+  VlxWire,
+} from '../types/circuit';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { getComponentDefinition } from '../catalog/componentCatalog';
+
+export interface VlxImportResult {
+  project: VlxProject;
+  diagnostics: string[];
+}
+
+/**
+ * Safely imports and heals .vlx JSON files (including serialBaudRate: 0 -> 115200).
+ */
+export function normalizeVlxProject(raw: any): VlxImportResult {
+  const diagnostics: string[] = [];
+  const boards: VlxBoard[] = Array.isArray(raw?.boards)
+    ? raw.boards.map((b: any, idx: number) => {
+        let baud = Number(b.serialBaudRate ?? 115200);
+        if (!baud || baud <= 0) {
+          baud = 115200;
+          diagnostics.push(`Fixed board "${b.id ?? idx}" serialBaudRate: 0 -> 115200 bps.`);
+        }
+        const boardKind = String(b.boardKind ?? 'esp32-s3');
+        const lang: LanguageMode = b.languageMode ?? (boardKind.includes('esp') ? 'espidf' : 'arduino');
+        return {
+          id: String(b.id ?? `board-${idx + 1}`),
+          boardKind,
+          x: Number(b.x ?? 100 + idx * 280),
+          y: Number(b.y ?? 90),
+          activeFileGroupId: String(b.activeFileGroupId ?? `group-${b.id ?? idx}`),
+          languageMode: lang,
+          serialBaudRate: baud,
+          libraries: Array.isArray(b.libraries) ? b.libraries.map(String) : [],
+          label: b.label ? String(b.label) : undefined,
+          sdkConfig: b.sdkConfig,
+          firmwareBinary: b.firmwareBinary,
+        };
+      })
+    : [];
+
+  const project: VlxProject = {
+    format: 'velxio-project',
+    version: Number(raw?.version ?? 1),
+    exportedAt: String(raw?.exportedAt ?? new Date().toISOString()),
+    name: String(raw?.name ?? 'Untitled Circuit'),
+    boards,
+    fileGroups: raw?.fileGroups && typeof raw.fileGroups === 'object' ? raw.fileGroups : {},
+    components: Array.isArray(raw?.components) ? raw.components : [],
+    wires: Array.isArray(raw?.wires) ? raw.wires : [],
+    activeBoardId: String(raw?.activeBoardId ?? boards[0]?.id ?? ''),
+    customComponents: Array.isArray(raw?.customComponents) ? raw.customComponents : undefined,
+    customBoards: Array.isArray(raw?.customBoards) ? raw.customBoards : undefined,
+    notes: raw?.notes,
+  };
+
+  return { project, diagnostics };
+}
+
+export function exportBomCsv(
+  project: VlxProject,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): string {
+  const rows: string[] = [
+    'Designator,Part Name,Part Number,Category,Quantity,Value / Specs,Datasheet URL',
+  ];
+
+  project.boards.forEach((b, i) => {
+    const def = getBoardDefinition(b.boardKind, customBoards);
+    rows.push(
+      `U${i + 1},"${def.name}","${def.shortName}","MCU / DevKit (${def.familyLabel})",1,"${def.cpu} @ ${def.clockMhz}MHz","${def.datasheetUrl}"`
+    );
+  });
+
+  const grouped = new Map<string, { def: ComponentDefinition; count: number; refs: string[]; spec: string }>();
+  project.components.forEach((c, i) => {
+    const def = getComponentDefinition(c.kind, customComponents);
+    const val = c.props?.resistance
+      ? `${c.props.resistance} Ω`
+      : c.props?.capacitanceUf
+      ? `${c.props.capacitanceUf} µF`
+      : Object.values(def.specs).slice(0, 2).join(' | ');
+    const key = `${c.kind}::${val}`;
+    const existing = grouped.get(key);
+    const ref = c.label || `${def.partNumber.slice(0, 2)}${i + 1}`;
+    if (existing) {
+      existing.count++;
+      existing.refs.push(ref);
+    } else {
+      grouped.set(key, { def, count: 1, refs: [ref], spec: val });
+    }
+  });
+
+  for (const item of grouped.values()) {
+    rows.push(
+      `"${item.refs.join(' ')}","${item.def.name}","${item.def.partNumber}","${item.def.category}",${item.count},"${item.spec}","${item.def.datasheetUrl}"`
+    );
+  }
+  return rows.join('\n') + '\n';
+}
+
+export function exportSpiceNetlist(
+  project: VlxProject,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): string {
+  const lines = [
+    `* Tarboush Circuit Studio — SPICE Netlist`,
+    `* Project: ${project.name}`,
+    `* Exported: ${new Date().toISOString()}`,
+    '',
+  ];
+
+  const netAlias = new Map<string, string>();
+  let netCounter = 1;
+  for (const w of project.wires) {
+    const k1 = `${w.from.nodeId}:${w.from.pinId}`;
+    const k2 = `${w.to.nodeId}:${w.to.pinId}`;
+    const isGnd = w.from.pinId.includes('GND') || w.to.pinId.includes('GND');
+    const name = isGnd ? '0' : netAlias.get(k1) ?? netAlias.get(k2) ?? `N${String(netCounter++).padStart(3, '0')}`;
+    netAlias.set(k1, name);
+    netAlias.set(k2, name);
+  }
+  const getNet = (nodeId: string, pinId: string) => {
+    if (pinId.includes('GND')) return '0';
+    return netAlias.get(`${nodeId}:${pinId}`) ?? `NC_${nodeId}_${pinId}`;
+  };
+
+  project.boards.forEach((b) => {
+    const def = getBoardDefinition(b.boardKind, customBoards);
+    lines.push(`* MCU ${b.id} (${def.name}, ${def.operatingVoltage}V)`);
+    lines.push(`V_${b.id}_VCC ${getNet(b.id, def.pins.find((p) => p.type === 'vcc')?.id ?? '3V3')} 0 DC ${def.operatingVoltage}`);
+  });
+
+  project.components.forEach((c, i) => {
+    const def = getComponentDefinition(c.kind, customComponents);
+    const ref = c.label || `X${i + 1}`;
+    if (def.behavior === 'resistor') {
+      lines.push(`R_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.resistance ?? 220}`);
+    } else if (def.behavior === 'capacitor') {
+      lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.capacitanceUf ?? 10}u`);
+    } else if (def.behavior === 'led' || def.behavior === 'diode') {
+      lines.push(`D_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'K')} D_${def.partNumber}`);
+    } else {
+      const pNets = def.pins.map((p) => getNet(c.id, p.id)).join(' ');
+      lines.push(`X_${ref} ${pNets} ${def.partNumber.replace(/\s+/g, '_')}`);
+    }
+  });
+
+  lines.push('.tran 1m 100m', '.end');
+  return lines.join('\n') + '\n';
+}
+
+export function exportKicadNetlist(
+  project: VlxProject,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): string {
+  const comps = [
+    ...project.boards.map((b) => {
+      const def = getBoardDefinition(b.boardKind, customBoards);
+      return `    (comp (ref "${b.id}") (value "${def.shortName}") (footprint "TarboushStudio:${b.boardKind}"))`;
+    }),
+    ...project.components.map((c) => {
+      const def = getComponentDefinition(c.kind, customComponents);
+      return `    (comp (ref "${c.label || c.id}") (value "${def.partNumber}") (footprint "TarboushStudio:${def.packageStyle}"))`;
+    }),
+  ].join('\n');
+
+  const nets = project.wires
+    .map(
+      (w, idx) =>
+        `    (net (code "${idx + 1}") (name "NET_${w.id}") (node (ref "${w.from.nodeId}") (pin "${w.from.pinId}")) (node (ref "${w.to.nodeId}") (pin "${w.to.pinId}")))`
+    )
+    .join('\n');
+
+  return `(export (version "E")\n  (design (source "${project.name}.vlx") (tool "Tarboush Circuit Studio"))\n  (components\n${comps}\n  )\n  (nets\n${nets}\n  )\n)\n`;
+}
+
+export function exportMarkdownReport(
+  project: VlxProject,
+  telemetry: CircuitTelemetry,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): string {
+  const lines = [
+    `# Engineering Report: ${project.name}`,
+    `Generated by **Tarboush Circuit Studio** on ${new Date().toISOString()}`,
+    '',
+    `## Power & Electrical Summary`,
+    `- **Estimated Total Current**: ${telemetry.totalCurrentMa} mA`,
+    `- **Estimated Power**: ${telemetry.totalPowerMw} mW`,
+    `- **Electrical Faults / Warnings**: ${telemetry.faults.length}`,
+    '',
+    `## Microcontrollers (${project.boards.length})`,
+    ...project.boards.map((b) => {
+      const d = getBoardDefinition(b.boardKind, customBoards);
+      return `- **${b.id}** (${d.name}) — Mode: \`${b.languageMode}\`, Clock: ${d.clockMhz} MHz, Voltage: ${d.operatingVoltage}V`;
+    }),
+    '',
+    `## Components (${project.components.length})`,
+    ...project.components.map((c) => {
+      const d = getComponentDefinition(c.kind, customComponents);
+      return `- **${c.label || c.id}**: ${d.name} (${d.partNumber})`;
+    }),
+  ];
+  return lines.join('\n') + '\n';
+}
+
+function escapeXml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+export function exportSchematicSvg(
+  project: VlxProject,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): string {
+  const pinPos = new Map<string, { x: number; y: number }>();
+  let maxX = 820;
+  let maxY = 560;
+
+  const rects: string[] = [];
+  for (const b of project.boards) {
+    const def = getBoardDefinition(b.boardKind, customBoards);
+    maxX = Math.max(maxX, b.x + def.width + 60);
+    maxY = Math.max(maxY, b.y + def.height + 60);
+    rects.push(
+      `<g>`,
+      `  <rect x="${b.x}" y="${b.y}" width="${def.width}" height="${def.height}" rx="10" fill="${escapeXml(def.bodyColor)}" stroke="${escapeXml(def.accentColor)}" stroke-width="2"/>`,
+      `  <text x="${b.x + def.width / 2}" y="${b.y + 24}" fill="#ffffff" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">${escapeXml(def.shortName)} (${escapeXml(b.languageMode.toUpperCase())})</text>`,
+      `</g>`
+    );
+    for (const p of def.pins) {
+      const px = p.side === 'left' ? b.x : p.side === 'right' ? b.x + def.width : b.x + p.offset;
+      const py = p.side === 'top' ? b.y : p.side === 'bottom' ? b.y + def.height : b.y + p.offset;
+      pinPos.set(`${b.id}:${p.id}`, { x: px, y: py });
+      rects.push(`<circle cx="${px}" cy="${py}" r="3.5" fill="#38bdf8"/>`);
+    }
+  }
+
+  for (const c of project.components) {
+    const def = getComponentDefinition(c.kind, customComponents);
+    maxX = Math.max(maxX, c.x + def.width + 60);
+    maxY = Math.max(maxY, c.y + def.height + 60);
+    rects.push(
+      `<g>`,
+      `  <rect x="${c.x}" y="${c.y}" width="${def.width}" height="${def.height}" rx="6" fill="${escapeXml(def.bodyColor)}" stroke="#64748b" stroke-width="1.5"/>`,
+      `  <text x="${c.x + def.width / 2}" y="${c.y + def.height / 2 + 4}" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle">${escapeXml(c.label || def.partNumber)}</text>`,
+      `</g>`
+    );
+    for (const p of def.pins) {
+      const px = p.side === 'left' ? c.x : p.side === 'right' ? c.x + def.width : c.x + p.offset;
+      const py = p.side === 'top' ? c.y : p.side === 'bottom' ? c.y + def.height : c.y + p.offset;
+      pinPos.set(`${c.id}:${p.id}`, { x: px, y: py });
+      rects.push(`<circle cx="${px}" cy="${py}" r="3" fill="#22c55e"/>`);
+    }
+  }
+
+  const wirePaths: string[] = [];
+  for (const w of project.wires) {
+    const p1 = pinPos.get(`${w.from.nodeId}:${w.from.pinId}`);
+    const p2 = pinPos.get(`${w.to.nodeId}:${w.to.pinId}`);
+    if (!p1 || !p2) continue;
+    const mx = (p1.x + p2.x) / 2;
+    wirePaths.push(
+      `<path d="M ${p1.x} ${p1.y} C ${mx} ${p1.y}, ${mx} ${p2.y}, ${p2.x} ${p2.y}" stroke="${escapeXml(w.color || '#22c55e')}" stroke-width="2.5" fill="none"/>`
+    );
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${maxX}" height="${maxY}" viewBox="0 0 ${maxX} ${maxY}">
+  <rect width="100%" height="100%" fill="#070b14"/>
+  <text x="20" y="28" fill="#38bdf8" font-family="sans-serif" font-size="15" font-weight="bold">Tarboush Circuit Studio — ${escapeXml(project.name)}</text>
+  ${wirePaths.join('\n  ')}
+  ${rects.join('\n  ')}
+</svg>\n`;
+}
+
+/**
+ * 1-Click Smart Auto-Wire: Connects a peripheral component cleanly to the target MCU!
+ */
+export function smartAutoWireComponent(
+  project: VlxProject,
+  comp: VlxComponent,
+  board: VlxBoard,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): VlxWire[] {
+  const bDef = getBoardDefinition(board.boardKind, customBoards);
+  const cDef = getComponentDefinition(comp.kind, customComponents);
+  const newWires: VlxWire[] = [];
+
+  const usedBoardPins = new Set<string>();
+  for (const w of project.wires) {
+    if (w.from.nodeId === board.id) usedBoardPins.add(w.from.pinId);
+    if (w.to.nodeId === board.id) usedBoardPins.add(w.to.pinId);
+  }
+
+  const findBoardPin = (types: string[], excludeUsed = true) =>
+    bDef.pins.find(
+      (p) =>
+        types.includes(p.type) &&
+        (!excludeUsed || p.type === 'vcc' || p.type === 'gnd' || p.type.startsWith('i2c') || !usedBoardPins.has(p.id))
+    );
+
+  const alreadyWiredCompPin = (pinId: string) =>
+    project.wires.some(
+      (w) =>
+        (w.from.nodeId === comp.id && w.from.pinId === pinId) ||
+        (w.to.nodeId === comp.id && w.to.pinId === pinId)
+    );
+
+  for (const cPin of cDef.pins) {
+    if (alreadyWiredCompPin(cPin.id)) continue;
+    let targetPin = undefined;
+    let signalType: VlxWire['signalType'] = 'digital';
+    let color = '#22c55e';
+
+    if (cPin.type === 'vcc') {
+      targetPin =
+        bDef.pins.find((p) => p.type === 'vcc' && (p.id === '3V3' || p.id === '5V' || p.id === 'VCC')) ??
+        findBoardPin(['vcc'], false);
+      signalType = 'power';
+      color = '#ef4444';
+    } else if (cPin.type === 'gnd') {
+      targetPin = findBoardPin(['gnd'], false);
+      signalType = 'ground';
+      color = '#334155';
+    } else if (cPin.type === 'i2c_sda') {
+      targetPin = findBoardPin(['i2c_sda'], false);
+      signalType = 'i2c';
+      color = '#eab308';
+    } else if (cPin.type === 'i2c_scl') {
+      targetPin = findBoardPin(['i2c_scl'], false);
+      signalType = 'i2c';
+      color = '#f59e0b';
+    } else if (cPin.type === 'spi_mosi') {
+      targetPin = findBoardPin(['spi_mosi'], false);
+      signalType = 'spi';
+      color = '#a855f7';
+    } else if (cPin.type === 'spi_miso') {
+      targetPin = findBoardPin(['spi_miso'], false);
+      signalType = 'spi';
+      color = '#c084fc';
+    } else if (cPin.type === 'spi_sck') {
+      targetPin = findBoardPin(['spi_sck'], false);
+      signalType = 'spi';
+      color = '#9333ea';
+    } else if (cPin.type === 'spi_cs') {
+      targetPin = findBoardPin(['spi_cs', 'gpio'], true);
+      signalType = 'spi';
+      color = '#7e22ce';
+    } else if (cPin.type === 'uart_tx') {
+      targetPin = findBoardPin(['uart_rx'], false); // TX -> RX crossover!
+      signalType = 'uart';
+      color = '#06b6d4';
+    } else if (cPin.type === 'uart_rx') {
+      targetPin = findBoardPin(['uart_tx'], false); // RX -> TX crossover!
+      signalType = 'uart';
+      color = '#0891b2';
+    } else if (cPin.type === 'adc') {
+      targetPin = findBoardPin(['adc'], true) ?? findBoardPin(['gpio'], true);
+      signalType = 'analog';
+      color = '#3b82f6';
+    } else if (cPin.type === 'pwm') {
+      targetPin = findBoardPin(['pwm', 'gpio'], true);
+      signalType = 'digital';
+      color = '#ec4899';
+    } else if (cDef.behavior === 'led') {
+      if (cPin.id === 'A') {
+        targetPin = findBoardPin(['gpio', 'pwm'], true);
+        color = '#22c55e';
+      } else {
+        targetPin = findBoardPin(['gnd'], false);
+        signalType = 'ground';
+        color = '#334155';
+      }
+    } else if (cPin.type === 'gpio' || cPin.type === 'onewire' || cPin.type === 'passive') {
+      targetPin = findBoardPin(['gpio', 'pwm'], true);
+    }
+
+    if (targetPin) {
+      usedBoardPins.add(targetPin.id);
+      newWires.push({
+        id: `auto-${comp.id}-${cPin.id}-${Date.now().toString(36).slice(-3)}`,
+        from: { nodeId: board.id, pinId: targetPin.id },
+        to: { nodeId: comp.id, pinId: cPin.id },
+        color,
+        signalType,
+      });
+    }
+  }
+  return newWires;
+}
+
+/**
+ * Circuit-to-Firmware Auto-Generator: inspects wired components and emits working code in the board's active SDK/Language!
+ */
+export function generateFirmwareForCircuit(
+  project: VlxProject,
+  board: VlxBoard,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): string {
+  const bDef = getBoardDefinition(board.boardKind, customBoards);
+  const wiredGpioFor = (kindPrefix: string): number | null => {
+    for (const c of project.components) {
+      if (!c.kind.startsWith(kindPrefix)) continue;
+      for (const w of project.wires) {
+        const peer =
+          w.from.nodeId === c.id && w.to.nodeId === board.id
+            ? w.to
+            : w.to.nodeId === c.id && w.from.nodeId === board.id
+            ? w.from
+            : null;
+        if (peer) {
+          const pin = bDef.pins.find((p) => p.id === peer.pinId);
+          if (pin?.gpioNumber !== undefined && peer.pinId !== 'GND' && !peer.pinId.includes('3V3') && !peer.pinId.includes('5V')) {
+            return pin.gpioNumber;
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const ledGpio = wiredGpioFor('led-') ?? bDef.builtInLedGpio ?? 2;
+  const hasOled = project.components.some((c) => c.kind.startsWith('oled-'));
+  const hasLcd = project.components.some((c) => c.kind.startsWith('lcd-'));
+  const hasPn532 = project.components.some((c) => c.kind === 'pn532-nfc');
+  const hasDht = project.components.some((c) => c.kind.startsWith('dht'));
+  const hasServo = project.components.some((c) => c.kind.startsWith('servo-'));
+
+  if (board.languageMode === 'espidf') {
+    return `// Auto-Generated ESP-IDF Firmware for ${bDef.name}
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
+#include "esp_log.h"
+
+static const char *TAG = "STUDIO_AUTO";
+#define LED_PIN GPIO_NUM_${ledGpio}
+
+void app_main(void)
+{
+    gpio_reset_pin(LED_PIN);
+    gpio_set_direction(LED_PIN, GPIO_MODE_OUTPUT);
+    ESP_LOGI(TAG, "Auto-configured ${bDef.shortName} (${project.components.length} components)");
+${hasPn532 ? '    ESP_LOGI(TAG, "PN532 NFC module ready on I2C 0x24");\n' : ''}
+    while (1) {
+        gpio_set_level(LED_PIN, 1);
+        ESP_LOGI(TAG, "GPIO%d -> HIGH", LED_PIN);
+        vTaskDelay(pdMS_TO_TICKS(500));
+
+        gpio_set_level(LED_PIN, 0);
+        ESP_LOGI(TAG, "GPIO%d -> LOW", LED_PIN);
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+`;
+  }
+
+  if (board.languageMode === 'micropython') {
+    return `# Auto-Generated MicroPython for ${bDef.name}
+from machine import Pin
+import time
+
+led = Pin(${ledGpio}, Pin.OUT)
+print("Booted ${bDef.shortName} with ${project.components.length} components")
+
+while True:
+    led.value(1)
+    print("LED ON")
+    time.sleep(0.5)
+    led.value(0)
+    print("LED OFF")
+    time.sleep(0.5)
+`;
+  }
+
+  if (board.languageMode === 'stm32hal') {
+    return `// Auto-Generated STM32 HAL Firmware for ${bDef.name}
+#include "main.h"
+
+int main(void) {
+  HAL_Init();
+  SystemClock_Config();
+  MX_GPIO_Init();
+
+  while (1) {
+    HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+    HAL_UART_Transmit(&huart1, "STM32 Studio Active\\r\\n", 21, 100);
+    HAL_Delay(500);
+  }
+}
+`;
+  }
+
+  return `// Auto-Generated Arduino Firmware for ${bDef.name}
+${hasLcd ? '#include <LiquidCrystal_I2C.h>\nLiquidCrystal_I2C lcd(0x27, 16, 2);\n' : ''}${hasOled ? '#include <Adafruit_SSD1306.h>\nAdafruit_SSD1306 oled(128, 64);\n' : ''}${hasServo ? '#include <Servo.h>\nServo servo;\n' : ''}${hasDht ? '#include <DHT.h>\nDHT dht(4, DHT22);\n' : ''}
+#define LED_PIN ${ledGpio}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_PIN, OUTPUT);
+${hasLcd ? '  lcd.init();\n  lcd.setCursor(0, 0);\n  lcd.print("Tarboush Studio");\n' : ''}${hasOled ? '  oled.clearDisplay();\n  oled.println("OLED Active!");\n  oled.display();\n' : ''}${hasServo ? '  servo.attach(9);\n' : ''}  Serial.println("Circuit ready!");
+}
+
+void loop() {
+  digitalWrite(LED_PIN, HIGH);
+${hasServo ? '  servo.write(150);\n' : ''}  Serial.println("Cycle HIGH");
+  delay(500);
+  digitalWrite(LED_PIN, LOW);
+${hasServo ? '  servo.write(30);\n' : ''}  Serial.println("Cycle LOW");
+  delay(500);
+}
+`;
+}

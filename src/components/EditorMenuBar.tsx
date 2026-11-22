@@ -1,0 +1,536 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  BookOpen,
+  Check,
+  Code2,
+  Cpu,
+  FolderOpen,
+  Package,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Save,
+  Settings,
+  Share2,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  StepForward,
+  Terminal,
+  Upload,
+  Usb,
+  Video,
+  Wifi,
+  Wrench,
+} from 'lucide-react';
+import type { BoardDefinition, VlxBoard } from '../types/circuit';
+import { getBoardDefinition, isEspBoard } from '../catalog/mcuCatalog';
+import type { SiteRoute } from './SiteHeader';
+
+export type EditorLayoutMode = 'code' | 'both' | 'circuit';
+
+interface Props {
+  projectName: string;
+  isMobile?: boolean;
+  onRenameProject: (nextName: string) => void;
+  boards: VlxBoard[];
+  activeBoardId: string;
+  customBoards: BoardDefinition[];
+  isRunning: boolean;
+  isRecording: boolean;
+  simTimeMs: number;
+  simSpeed: number;
+  viewMode: EditorLayoutMode;
+  explorerOpen: boolean;
+  bottomDockOpen: boolean;
+  showElectricalOverlay: boolean;
+  snapToGrid: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onSelectBoard: (boardId: string) => void;
+  onOpenBoardOptions: (boardId: string) => void;
+  onNavigate: (route: SiteRoute) => void;
+  onCompile: () => void;
+  onToggleRun: () => void;
+  onStep: () => void;
+  onReset: () => void;
+  onChangeSpeed: (s: number) => void;
+  onChangeViewMode: (m: EditorLayoutMode) => void;
+  onToggleExplorer: () => void;
+  onToggleBottomDock: () => void;
+  onToggleElectricalOverlay: () => void;
+  onToggleSnapToGrid: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onFormatCode: () => void;
+  onNewWorkspace: () => void;
+  onNewAnalogWorkspace: () => void;
+  onOpenUserProject: () => void;
+  onSaveToBrowser: () => void;
+  onImportVlx: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onSaveVlx: () => void;
+  onExportBom: () => void;
+  onExportSvg: () => void;
+  onExportPng: () => void;
+  onExportSpice: () => void;
+  onExportKicad: () => void;
+  onExportReport: () => void;
+  onAutoWireSelected: () => void;
+  onOpenPicker: () => void;
+  onOpenHexUpload: () => void;
+  onOpenSdkConfig: () => void;
+  onOpenComponentStudio: () => void;
+  onOpenCustomChip: () => void;
+  onOpenLibraries: () => void;
+  onOpenDatasheets: () => void;
+  onOpenIotGateway: () => void;
+  onOpenAiStudio: () => void;
+  onOpenExtras: () => void;
+  onOpenVerify: (initialTab?: 'verify' | 'shortcuts') => void;
+  onOpenShare: () => void;
+  onOpenFlashUsb: () => void;
+  onOpenRecord: () => void;
+}
+
+export const EditorMenuBar: React.FC<Props> = ({
+  projectName,
+  isMobile = false,
+  onRenameProject,
+  boards,
+  activeBoardId,
+  customBoards,
+  isRunning,
+  isRecording,
+  simTimeMs,
+  simSpeed,
+  viewMode,
+  explorerOpen,
+  bottomDockOpen,
+  showElectricalOverlay,
+  snapToGrid,
+  canUndo,
+  canRedo,
+  onSelectBoard,
+  onOpenBoardOptions,
+  onNavigate,
+  onCompile,
+  onToggleRun,
+  onStep,
+  onReset,
+  onChangeSpeed,
+  onChangeViewMode,
+  onToggleExplorer,
+  onToggleBottomDock,
+  onToggleElectricalOverlay,
+  onToggleSnapToGrid,
+  onUndo,
+  onRedo,
+  onFormatCode,
+  onNewWorkspace,
+  onNewAnalogWorkspace,
+  onOpenUserProject,
+  onSaveToBrowser,
+  onImportVlx,
+  onSaveVlx,
+  onExportBom,
+  onExportSvg,
+  onExportPng,
+  onExportSpice,
+  onExportKicad,
+  onExportReport,
+  onAutoWireSelected,
+  onOpenPicker,
+  onOpenHexUpload,
+  onOpenSdkConfig,
+  onOpenComponentStudio,
+  onOpenCustomChip,
+  onOpenLibraries,
+  onOpenDatasheets,
+  onOpenIotGateway,
+  onOpenAiStudio,
+  onOpenExtras,
+  onOpenVerify,
+  onOpenShare,
+  onOpenFlashUsb,
+  onOpenRecord,
+}) => {
+  const [openMenu, setOpenMenu] = useState<'file' | 'edit' | 'view' | 'simulate' | 'tools' | 'help' | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const activeBoard = boards.find((b) => b.id === activeBoardId) ?? boards[0];
+  const activeBoardDef = activeBoard ? getBoardDefinition(activeBoard.boardKind, customBoards) : undefined;
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setOpenMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openMenu]);
+
+  const menuBtn = (id: 'file' | 'edit' | 'view' | 'simulate' | 'tools' | 'help', label: string) => (
+    <button
+      className={`tab-btn ${openMenu === id ? 'active' : ''}`}
+      style={{ padding: '4px 9px', fontSize: 11.5 }}
+      onClick={() => setOpenMenu(openMenu === id ? null : id)}
+      onMouseEnter={() => {
+        if (openMenu && openMenu !== id) setOpenMenu(id);
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  const formattedTime = `${(simTimeMs / 1000).toFixed(2)}s`;
+
+  if (isMobile) {
+    return (
+      <div className="editor-chrome" ref={menuRef}>
+        <div className="editor-toolbar-row" style={{ gap: 5, flexWrap: 'nowrap', padding: '4px 6px' }}>
+          <button className={`btn btn-sm ${isRunning ? 'btn-danger' : 'btn-success'}`} onClick={onToggleRun}>
+            {isRunning ? <Pause size={13} /> : <Play size={13} />}
+            {isRunning ? 'Stop' : 'Run'}
+          </button>
+          <button className="btn btn-sm" onClick={onReset} title="Reset">
+            <RotateCcw size={12} />
+          </button>
+
+          {boards.length > 0 && (
+            <select
+              className="select"
+              style={{ flex: 1, minWidth: 0, maxWidth: 135, fontSize: 11, padding: '3px 5px' }}
+              value={activeBoardId}
+              onChange={(e) => onSelectBoard(e.target.value)}
+            >
+              {boards.map((b) => {
+                const def = getBoardDefinition(b.boardKind, customBoards);
+                return (
+                  <option key={b.id} value={b.id}>
+                    {def.shortName} ({b.languageMode.toUpperCase()})
+                  </option>
+                );
+              })}
+            </select>
+          )}
+
+          <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title="Add Part">
+            <Plus size={12} /> Part
+          </button>
+          <button className="btn btn-sm" onClick={onOpenHexUpload} title="Upload .HEX">
+            .HEX
+          </button>
+          <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio} title="AI Assistant">
+            <Sparkles size={12} /> AI
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="editor-chrome" ref={menuRef}>
+      {/* ROW 1: MENU BAR + PROJECT TITLE + WORKSPACE ACTIONS + LAYOUT SWITCHER */}
+      <div className="editor-menubar-row">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <div style={{ position: 'relative' }}>
+              {menuBtn('file', 'File')}
+              {openMenu === 'file' && (
+                <div className="dropdown-menu">
+                  <button className="dropdown-item" onClick={() => { onNewWorkspace(); setOpenMenu(null); }}>New Workspace Wizard...</button>
+                  <button className="dropdown-item" onClick={() => { onNewAnalogWorkspace(); setOpenMenu(null); }}>New Pure Analog SPICE Circuit</button>
+                  <button className="dropdown-item" onClick={() => { onOpenUserProject(); setOpenMenu(null); }}>Open my-test-project (ESP32-S3)</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('projects'); setOpenMenu(null); }}>My Saved Projects & Custom Parts</button>
+                  <div className="dropdown-sep" />
+                  <label className="dropdown-item" style={{ cursor: 'pointer' }}>
+                    <FolderOpen size={13} /> Import .VLX / .JSON Project...
+                    <input type="file" accept=".vlx,.json" hidden onChange={(e) => { onImportVlx(e); setOpenMenu(null); }} />
+                  </label>
+                  <button className="dropdown-item" onClick={() => { onSaveToBrowser(); setOpenMenu(null); }}>Save Project to Browser (Ctrl+S)</button>
+                  <button className="dropdown-item" onClick={() => { onSaveVlx(); setOpenMenu(null); }}>Download Project (.VLX)</button>
+                  <div className="dropdown-sep" />
+                  <button className="dropdown-item" onClick={() => { onExportBom(); setOpenMenu(null); }}>Export BOM (.CSV → Mouser/DigiKey)</button>
+                  <button className="dropdown-item" onClick={() => { onExportPng(); setOpenMenu(null); }}>Export Schematic Image (.PNG)</button>
+                  <button className="dropdown-item" onClick={() => { onExportSvg(); setOpenMenu(null); }}>Export Schematic Vector (.SVG)</button>
+                  <button className="dropdown-item" onClick={() => { onExportSpice(); setOpenMenu(null); }}>Export SPICE Netlist (.CIR)</button>
+                  <button className="dropdown-item" onClick={() => { onExportKicad(); setOpenMenu(null); }}>Export KiCad Netlist (.NET)</button>
+                  <button className="dropdown-item" onClick={() => { onExportReport(); setOpenMenu(null); }}>Export Engineering Report (.MD)</button>
+                </div>
+              )}
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              {menuBtn('edit', 'Edit')}
+              {openMenu === 'edit' && (
+                <div className="dropdown-menu">
+                  <button className="dropdown-item" disabled={!canUndo} onClick={() => { onUndo(); setOpenMenu(null); }}>Undo Circuit Change (Ctrl+Z)</button>
+                  <button className="dropdown-item" disabled={!canRedo} onClick={() => { onRedo(); setOpenMenu(null); }}>Redo Circuit Change (Ctrl+Y)</button>
+                  <div className="dropdown-sep" />
+                  <button className="dropdown-item" onClick={() => { onFormatCode(); setOpenMenu(null); }}>Format Active Source Code</button>
+                  <button className="dropdown-item" onClick={() => { onAutoWireSelected(); setOpenMenu(null); }}>Smart Auto-Wire Selected Part (W)</button>
+                </div>
+              )}
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              {menuBtn('view', 'View')}
+              {openMenu === 'view' && (
+                <div className="dropdown-menu">
+                  <button className="dropdown-item" onClick={() => { onChangeViewMode('code'); setOpenMenu(null); }}>
+                    {viewMode === 'code' ? '✓ ' : '  '}Layout: Code IDE Only
+                  </button>
+                  <button className="dropdown-item" onClick={() => { onChangeViewMode('both'); setOpenMenu(null); }}>
+                    {viewMode === 'both' ? '✓ ' : '  '}Layout: Split (Code + Circuit)
+                  </button>
+                  <button className="dropdown-item" onClick={() => { onChangeViewMode('circuit'); setOpenMenu(null); }}>
+                    {viewMode === 'circuit' ? '✓ ' : '  '}Layout: Full Canvas Circuit
+                  </button>
+                  <div className="dropdown-sep" />
+                  <button className="dropdown-item" onClick={() => { onToggleExplorer(); setOpenMenu(null); }}>
+                    {explorerOpen ? '✓ ' : '  '}File Explorer Sidebar
+                  </button>
+                  <button className="dropdown-item" onClick={() => { onToggleBottomDock(); setOpenMenu(null); }}>
+                    {bottomDockOpen ? '✓ ' : '  '}Compiler & Instruments Dock
+                  </button>
+                  <button className="dropdown-item" onClick={() => { onToggleElectricalOverlay(); setOpenMenu(null); }}>
+                    {showElectricalOverlay ? '✓ ' : '  '}Live Voltage Badges on Wires
+                  </button>
+                  <button className="dropdown-item" onClick={() => { onToggleSnapToGrid(); setOpenMenu(null); }}>
+                    {snapToGrid ? '✓ ' : '  '}Snap Components to Grid
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              {menuBtn('simulate', 'Simulate')}
+              {openMenu === 'simulate' && (
+                <div className="dropdown-menu">
+                  <button className="dropdown-item" onClick={() => { onCompile(); setOpenMenu(null); }}>Compile & Check Syntax</button>
+                  <button className="dropdown-item" onClick={() => { onToggleRun(); setOpenMenu(null); }}>{isRunning ? 'Stop Simulation' : 'Run Simulation (Space)'}</button>
+                  <button className="dropdown-item" onClick={() => { onStep(); setOpenMenu(null); }}>Step +50 ms</button>
+                  <button className="dropdown-item" onClick={() => { onReset(); setOpenMenu(null); }}>Reset All MCUs & SPICE</button>
+                  <div className="dropdown-sep" />
+                  <button className="dropdown-item" onClick={() => { onOpenVerify('verify'); setOpenMenu(null); }}>Pre-Flight Circuit Verification</button>
+                  <button className="dropdown-item" onClick={() => { onOpenFlashUsb(); setOpenMenu(null); }}>Flash Real Board via WebSerial USB</button>
+                </div>
+              )}
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              {menuBtn('tools', 'Tools')}
+              {openMenu === 'tools' && (
+                <div className="dropdown-menu">
+                  <button className="dropdown-item" onClick={() => { onOpenPicker(); setOpenMenu(null); }}>Add Hardware Part or Board...</button>
+                  <button className="dropdown-item" onClick={() => { onOpenHexUpload(); setOpenMenu(null); }}>Upload .HEX / .UF2 / .BIN / .ELF...</button>
+                  <button className="dropdown-item" onClick={() => { onOpenSdkConfig(); setOpenMenu(null); }}>ESP-IDF sdkconfig Editor...</button>
+                  <button className="dropdown-item" onClick={() => { onOpenComponentStudio(); setOpenMenu(null); }}>Visual Component Studio (Add / Edit)</button>
+                  <button className="dropdown-item" onClick={() => { onOpenCustomChip(); setOpenMenu(null); }}>Custom Chip Builder (.chip.json + C)</button>
+                  <button className="dropdown-item" onClick={() => { onOpenLibraries(); setOpenMenu(null); }}>Library Manager + .ZIP / .H Upload</button>
+                  <button className="dropdown-item" onClick={() => { onOpenDatasheets(); setOpenMenu(null); }}>Live Internet Datasheet Browser</button>
+                  <button className="dropdown-item" onClick={() => { onOpenIotGateway(); setOpenMenu(null); }}>Wi-Fi & MQTT IoT Gateway</button>
+                  <button className="dropdown-item" onClick={() => { onOpenAiStudio(); setOpenMenu(null); }}>AI Circuit Agent & Tutor</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('image-to-code'); setOpenMenu(null); }}>OLED Image-to-Code Converter</button>
+                </div>
+              )}
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              {menuBtn('help', 'Help')}
+              {openMenu === 'help' && (
+                <div className="dropdown-menu">
+                  <button className="dropdown-item" onClick={() => { onOpenVerify('shortcuts'); setOpenMenu(null); }}>Keyboard Shortcuts</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('docs'); setOpenMenu(null); }}>Documentation & SDK Guides</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('examples'); setOpenMenu(null); }}>16+ Circuit Examples</button>
+                  <button className="dropdown-item" onClick={() => { onOpenExtras(); setOpenMenu(null); }}>Pro Studio Feature Matrix</button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <span style={{ color: 'var(--border-bright)' }}>|</span>
+
+          {editingTitle ? (
+            <input
+              className="input"
+              style={{ width: 190, padding: '3px 7px', fontSize: 12 }}
+              value={projectName}
+              autoFocus
+              onChange={(e) => onRenameProject(e.target.value)}
+              onBlur={() => setEditingTitle(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') setEditingTitle(false);
+              }}
+            />
+          ) : (
+            <button
+              className="btn btn-sm"
+              style={{ border: 'none', background: 'transparent', fontWeight: 700, padding: '2px 6px' }}
+              onClick={() => setEditingTitle(true)}
+              title="Click to rename project"
+            >
+              {projectName}
+            </button>
+          )}
+        </div>
+
+        {/* Row 1 Right: Save, Share, Record, Split Layout */}
+        <div className="toolbar-group">
+          <button className="btn btn-sm" onClick={onSaveToBrowser} title="Save to Browser & Local Workspace (Ctrl+S)">
+            <Save size={12} /> Save
+          </button>
+          <button className="btn btn-sm" onClick={onOpenShare} title="Share URL & Embed Iframe">
+            <Share2 size={12} /> Share
+          </button>
+          <button className={`btn btn-sm ${isRecording ? 'btn-danger' : ''}`} onClick={onOpenRecord} title="Record Simulation Telemetry & Snapshot">
+            <Video size={12} /> {isRecording ? 'Recording...' : 'Record'}
+          </button>
+
+          <div style={{ display: 'flex', background: 'var(--bg-deep)', borderRadius: 7, padding: 2, border: '1px solid var(--border)' }}>
+            <button
+              className={`btn btn-sm ${viewMode === 'code' ? 'btn-primary' : ''}`}
+              style={{ border: 'none', padding: '2px 8px' }}
+              onClick={() => onChangeViewMode('code')}
+            >
+              <Code2 size={11} /> Code
+            </button>
+            <button
+              className={`btn btn-sm ${viewMode === 'both' ? 'btn-primary' : ''}`}
+              style={{ border: 'none', padding: '2px 8px' }}
+              onClick={() => onChangeViewMode('both')}
+            >
+              Split
+            </button>
+            <button
+              className={`btn btn-sm ${viewMode === 'circuit' ? 'btn-primary' : ''}`}
+              style={{ border: 'none', padding: '2px 8px' }}
+              onClick={() => onChangeViewMode('circuit')}
+            >
+              <Activity size={11} /> Circuit
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ROW 2: DEDICATED EDITOR TOOLBAR + MULTI-BOARD DOCK PILLS + PRO ACTIONS */}
+      <div className="editor-toolbar-row">
+        {/* Left: Compile, Run, Timer, Step, Reset, Verify */}
+        <div className="toolbar-group">
+          <button className="btn btn-sm" onClick={onCompile} title="Compile Firmware & Validate Netlist">
+            <Check size={13} color="#4ade80" /> Compile
+          </button>
+          <button className={`btn btn-sm ${isRunning ? 'btn-danger' : 'btn-success'}`} onClick={onToggleRun}>
+            {isRunning ? <Pause size={13} /> : <Play size={13} />}
+            {isRunning ? 'Stop' : 'Compile & Run'}
+          </button>
+          <span className="chip mono" title="Simulated MCU Clock">
+            {formattedTime}
+          </span>
+          <button className="btn btn-sm" onClick={onStep} title="Step +50ms">
+            <StepForward size={12} />
+          </button>
+          <button className="btn btn-sm" onClick={onReset} title="Reset Simulation">
+            <RotateCcw size={12} />
+          </button>
+          <select className="select" style={{ padding: '2px 6px', fontSize: 11 }} value={simSpeed} onChange={(e) => onChangeSpeed(Number(e.target.value))}>
+            <option value={0.5}>0.5x</option>
+            <option value={1}>1x</option>
+            <option value={2}>2x</option>
+            <option value={4}>4x</option>
+          </select>
+          <button className="btn btn-sm" onClick={() => onOpenVerify('verify')} title="Pre-Flight Electrical Verification">
+            <ShieldCheck size={12} color="#4ade80" /> Verify
+          </button>
+        </div>
+
+        {/* Center: Multi-Board Dock Pills */}
+        <div className="board-dock-strip">
+          {boards.map((b) => {
+            const def = getBoardDefinition(b.boardKind, customBoards);
+            const active = b.id === activeBoardId;
+            return (
+              <div
+                key={b.id}
+                className={`board-dock-pill ${active ? 'active' : ''}`}
+                onClick={() => onSelectBoard(b.id)}
+                title={`${def.name} (${b.languageMode.toUpperCase()})`}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: active ? '#4ade80' : def.accentColor }} />
+                <span>{def.shortName}</span>
+                <span className="chip" style={{ fontSize: 9, padding: '0 4px' }}>{b.languageMode.toUpperCase()}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenBoardOptions(b.id);
+                  }}
+                  style={{ background: 'transparent', border: 'none', padding: 1, display: 'inline-flex', color: 'var(--text-muted)' }}
+                  title="Board Settings"
+                >
+                  <Settings size={11} />
+                </button>
+              </div>
+            );
+          })}
+          <button className="btn btn-sm" onClick={onOpenPicker} title="Add Another MCU Board to Multi-Board Simulation">
+            <Plus size={11} /> Board
+          </button>
+        </div>
+
+        {/* Right: Quick Component, HEX, SDK, Custom Part, Datasheet, USB Flash, AI, Console */}
+        <div className="toolbar-group">
+          <button className="btn btn-sm btn-primary" onClick={onOpenPicker}>
+            <Plus size={12} /> Add Part
+          </button>
+          <button className="btn btn-sm" onClick={onOpenHexUpload}>
+            <Upload size={12} /> .HEX
+          </button>
+          {activeBoardDef && isEspBoard(activeBoardDef) && (
+            <button className="btn btn-sm btn-warning" onClick={onOpenSdkConfig}>
+              <Sliders size={11} /> sdkconfig
+            </button>
+          )}
+          <button className="btn btn-sm" onClick={onOpenLibraries}>
+            <Package size={12} /> Libs
+          </button>
+          <button className="btn btn-sm" onClick={onOpenComponentStudio} title="Easy Component Builder & Editor">
+            <Wrench size={12} /> Part Studio
+          </button>
+          <button className="btn btn-sm" onClick={onOpenCustomChip} title="Custom IC Chip Builder">
+            <Cpu size={12} /> Chip
+          </button>
+          <button className="btn btn-sm" onClick={onOpenDatasheets}>
+            <BookOpen size={12} /> Datasheets
+          </button>
+          <button className="btn btn-sm" onClick={onOpenFlashUsb} title="Flash Real Board over WebSerial USB">
+            <Usb size={12} /> Flash
+          </button>
+          <button className="btn btn-sm" onClick={onOpenIotGateway} title="Virtual Wi-Fi & MQTT Gateway">
+            <Wifi size={12} />
+          </button>
+          <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio}>
+            <Sparkles size={12} /> AI
+          </button>
+          <button
+            className={`btn btn-sm ${bottomDockOpen ? 'btn-primary' : ''}`}
+            onClick={onToggleBottomDock}
+            title="Toggle Output Console & Oscilloscope Dock"
+          >
+            <Terminal size={12} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

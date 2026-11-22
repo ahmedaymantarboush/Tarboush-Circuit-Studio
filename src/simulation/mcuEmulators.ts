@@ -1,0 +1,558 @@
+import {
+  AVRADC,
+  AVRIOPort,
+  AVRTimer,
+  AVRUSART,
+  CPU,
+  PinState,
+  adcConfig,
+  avrInstruction,
+  portAConfig,
+  portBConfig,
+  portCConfig,
+  portDConfig,
+  portEConfig,
+  portFConfig,
+  portGConfig,
+  portHConfig,
+  portJConfig,
+  portKConfig,
+  portLConfig,
+  timer0Config,
+  timer1Config,
+  timer2Config,
+  usart0Config,
+} from 'avr8js';
+import { GPIOPinState, RP2040 } from 'rp2040js';
+const FLASH_START_ADDRESS = 0x10000000;
+import type {
+  BoardDefinition,
+  CpuDebugSnapshot,
+  FirmwareBinaryInfo,
+  VlxBoard,
+} from '../types/circuit';
+import type { McuPinDriveState } from './spiceSolver';
+import { SourceFirmwareRuntime, type PeripheralBusCallbacks } from './cPythonRuntime';
+
+export interface BoardRunner {
+  step(dtMs: number): void;
+  getPinDrives(): Record<string, McuPinDriveState>;
+  getDebugSnapshot(): CpuDebugSnapshot;
+  sendSerialRx?(text: string): void;
+  dispose?(): void;
+}
+
+const attinyPortBConfig = {
+  PIN: 0x16,
+  DDR: 0x17,
+  PORT: 0x18,
+  externalInterrupts: [],
+};
+
+/**
+ * Real cycle-accurate AVR8 machine-code runner backed by avr8js.
+ */
+export class Avr8HexRunner implements BoardRunner {
+  private cpu: CPU;
+  private ports: Map<string, AVRIOPort> = new Map();
+  private usart: AVRUSART;
+  private pinDrives: Record<string, McuPinDriveState> = {};
+  private cyclesPerMs = 16000;
+
+  constructor(
+    private board: VlxBoard,
+    private boardDef: BoardDefinition,
+    firmware: FirmwareBinaryInfo,
+    private callbacks: PeripheralBusCallbacks
+  ) {
+    this.cyclesPerMs = Math.max(1000, boardDef.clockMhz * 1000);
+    const progBytes = new Uint8Array(Math.max(32768, firmware.bytes.length + 2));
+    progBytes.fill(0xff);
+    for (const block of firmware.blocks) {
+      const base = block.address;
+      for (let i = 0; i < block.data.length; i++) {
+        if (base + i < progBytes.length) progBytes[base + i] = block.data[i];
+      }
+    }
+    const progMem = new Uint16Array(progBytes.buffer);
+    this.cpu = new CPU(progMem);
+
+    if (boardDef.kind.includes('attiny')) {
+      const pb = new AVRIOPort(this.cpu, attinyPortBConfig);
+      this.ports.set('B', pb);
+      pb.addListener(() => this.syncPortPins('B', pb));
+    } else {
+      const cfgs: Array<[string, any]> = [
+        ['A', portAConfig],
+        ['B', portBConfig],
+        ['C', portCConfig],
+        ['D', portDConfig],
+        ['E', portEConfig],
+        ['F', portFConfig],
+        ['G', portGConfig],
+        ['H', portHConfig],
+        ['J', portJConfig],
+        ['K', portKConfig],
+        ['L', portLConfig],
+      ];
+      for (const [letter, cfg] of cfgs) {
+        if (boardDef.pins.some((p) => p.avrPort === letter)) {
+          const port = new AVRIOPort(this.cpu, cfg);
+          this.ports.set(letter, port);
+          port.addListener(() => this.syncPortPins(letter, port));
+        }
+      }
+    }
+
+    this.usart = new AVRUSART(this.cpu, usart0Config, this.boardDef.clockMhz * 1_000_000);
+    this.usart.onByteTransmit = (b: number) => {
+      const ch = String.fromCharCode(b);
+      this.callbacks.onSerialOut(ch);
+      this.callbacks.onProtocolEvent({
+        bus: 'UART',
+        boardId: this.board.id,
+        summary: `USART0 TX '${ch === '\n' ? '\\n' : ch}' (0x${b.toString(16)})`,
+        detail: `avr8js cycle=${this.cpu.cycles}`,
+      });
+    };
+
+    new AVRTimer(this.cpu, timer0Config);
+    new AVRTimer(this.cpu, timer1Config);
+    new AVRTimer(this.cpu, timer2Config);
+    new AVRADC(this.cpu, adcConfig);
+  }
+
+  private syncPortPins(letter: string, port: AVRIOPort): void {
+    for (const p of this.boardDef.pins) {
+      if (p.avrPort === letter && p.avrBit !== undefined) {
+        const st = port.pinState(p.avrBit);
+        const drive: McuPinDriveState = {
+          mode:
+            st === PinState.InputPullUp
+              ? 'input_pullup'
+              : st === PinState.Input
+              ? 'input'
+              : 'output',
+          digitalHigh: st === PinState.High,
+          pwmDuty: st === PinState.High ? 1 : 0,
+        };
+        this.pinDrives[`${this.board.id}:${p.id}`] = drive;
+        if (p.gpioNumber !== undefined) {
+          this.pinDrives[`${this.board.id}:GPIO${p.gpioNumber}`] = drive;
+        }
+      }
+    }
+  }
+
+  public step(dtMs: number): void {
+    // Sync external input voltages into AVR PIN registers
+    for (const p of this.boardDef.pins) {
+      if (p.avrPort && p.avrBit !== undefined) {
+        const port = this.ports.get(p.avrPort);
+        if (port && port.pinState(p.avrBit) === PinState.Input) {
+          port.setPin(p.avrBit, this.callbacks.readPinVoltage(p.id) >= 2.2);
+        }
+      }
+    }
+
+    // Cap cycles per tick so browser UI stays smooth even for fast loops
+    const targetCycles = Math.min(80_000, Math.max(1000, Math.round(dtMs * (this.cyclesPerMs / 10))));
+    const end = this.cpu.cycles + targetCycles;
+    while (this.cpu.cycles < end) {
+      avrInstruction(this.cpu);
+      this.cpu.tick();
+    }
+    for (const [letter, port] of this.ports.entries()) {
+      this.syncPortPins(letter, port);
+    }
+  }
+
+  public sendSerialRx(text: string): void {
+    for (let i = 0; i < text.length; i++) {
+      this.usart.writeByte(text.charCodeAt(i), true);
+    }
+  }
+
+  public getPinDrives(): Record<string, McuPinDriveState> {
+    return this.pinDrives;
+  }
+
+  public getDebugSnapshot(): CpuDebugSnapshot {
+    const regs: Record<string, string | number> = {};
+    for (let i = 16; i <= 23; i++) {
+      regs[`R${i}`] = `0x${(this.cpu.data[i] ?? 0).toString(16).padStart(2, '0')}`;
+    }
+    regs['SREG'] = `0x${this.cpu.SREG.toString(16).padStart(2, '0')}`;
+    return {
+      boardId: this.board.id,
+      engine: 'avr8js Cycle-Accurate CPU',
+      pc: this.cpu.pc * 2,
+      sp: this.cpu.SP,
+      cycles: this.cpu.cycles,
+      halted: false,
+      registers: regs,
+    };
+  }
+}
+
+/**
+ * RP2040 Cortex-M0+ real machine-code emulator backed by rp2040js.
+ */
+export class Rp2040HexRunner implements BoardRunner {
+  private rp: RP2040;
+  private pinDrives: Record<string, McuPinDriveState> = {};
+
+  constructor(
+    private board: VlxBoard,
+    private boardDef: BoardDefinition,
+    firmware: FirmwareBinaryInfo,
+    private callbacks: PeripheralBusCallbacks
+  ) {
+    this.rp = new RP2040();
+    this.rp.flash.fill(0xff);
+    for (const block of firmware.blocks) {
+      const off = block.address >= FLASH_START_ADDRESS ? block.address - FLASH_START_ADDRESS : block.address;
+      for (let i = 0; i < block.data.length; i++) {
+        if (off + i >= 0 && off + i < this.rp.flash.length) {
+          this.rp.flash[off + i] = block.data[i];
+        }
+      }
+    }
+    // Load vector table SP & Reset Vector directly so bare flash images boot immediately
+    const sp = this.rp.flashView.getUint32(0, true);
+    const resetPc = this.rp.flashView.getUint32(4, true);
+    this.rp.core.SP = sp && sp !== 0xffffffff ? sp : 0x20042000;
+    this.rp.core.PC = resetPc && resetPc !== 0xffffffff ? resetPc & ~1 : FLASH_START_ADDRESS;
+
+    for (let i = 0; i < this.rp.gpio.length; i++) {
+      // Enable SIO function by default for bare Thumb demos if not overwritten
+      this.rp.gpio[i].ctrl = 5;
+      this.rp.gpio[i].addListener(() => this.syncGpio(i));
+    }
+    this.rp.uart[0].onByte = (b: number) => {
+      this.callbacks.onSerialOut(String.fromCharCode(b));
+    };
+  }
+
+  private syncGpio(gpioNum: number): void {
+    const pin = this.rp.gpio[gpioNum];
+    if (!pin) return;
+    const st = pin.value;
+    const isOut = st === GPIOPinState.High || st === GPIOPinState.Low;
+    const drive: McuPinDriveState = {
+      mode: isOut ? 'output' : st === GPIOPinState.InputPullUp ? 'input_pullup' : 'input',
+      digitalHigh: st === GPIOPinState.High,
+      pwmDuty: st === GPIOPinState.High ? 1 : 0,
+    };
+    this.pinDrives[`${this.board.id}:GPIO${gpioNum}`] = drive;
+    this.pinDrives[`${this.board.id}:GP${gpioNum}`] = drive;
+  }
+
+  public step(dtMs: number): void {
+    const steps = Math.min(40_000, Math.max(500, Math.round(dtMs * 2000)));
+    for (let i = 0; i < steps; i++) {
+      this.rp.step();
+    }
+    for (let i = 0; i < 29; i++) {
+      this.syncGpio(i);
+    }
+  }
+
+  public getPinDrives(): Record<string, McuPinDriveState> {
+    return this.pinDrives;
+  }
+
+  public getDebugSnapshot(): CpuDebugSnapshot {
+    const regs: Record<string, string | number> = {};
+    for (let i = 0; i < 8; i++) {
+      regs[`R${i}`] = `0x${(this.rp.core.registers[i] >>> 0).toString(16).padStart(8, '0')}`;
+    }
+    return {
+      boardId: this.board.id,
+      engine: 'rp2040js ARM Cortex-M0+',
+      pc: this.rp.core.PC >>> 0,
+      sp: this.rp.core.SP >>> 0,
+      cycles: this.rp.core.cycles,
+      halted: false,
+      registers: regs,
+    };
+  }
+}
+
+/**
+ * Lightweight ARM Cortex-M Thumb-1/2 + RISC-V RV32I binary runner for STM32 & ESP32-C3/S3 HEX/BIN/ELF files.
+ */
+export class GenericArmRiscvHexRunner implements BoardRunner {
+  private flash = new Map<number, number>();
+  private ram = new Map<number, number>();
+  private regs = new Int32Array(32);
+  private pc = 0;
+  private cycles = 0;
+  private zFlag = false;
+  private pinDrives: Record<string, McuPinDriveState> = {};
+  private stmGpioOdr: Record<number, number> = {};
+  private espGpioOut = 0;
+
+  constructor(
+    private board: VlxBoard,
+    private boardDef: BoardDefinition,
+    private firmware: FirmwareBinaryInfo,
+    private callbacks: PeripheralBusCallbacks
+  ) {
+    for (const block of firmware.blocks) {
+      for (let i = 0; i < block.data.length; i++) {
+        this.flash.set((block.address + i) >>> 0, block.data[i]);
+      }
+    }
+    if (boardDef.family === 'arm-cortex-m' || boardDef.family === 'arm-cortex-a') {
+      const sp = this.read32(firmware.baseAddress);
+      const rv = this.read32(firmware.baseAddress + 4);
+      this.regs[13] = sp || 0x20005000;
+      this.pc = rv ? rv & ~1 : firmware.baseAddress;
+    } else {
+      this.pc = firmware.entryPoint || firmware.baseAddress;
+    }
+  }
+
+  private read8(addr: number): number {
+    const u = addr >>> 0;
+    return this.flash.get(u) ?? this.ram.get(u) ?? 0;
+  }
+
+  private read16(addr: number): number {
+    return this.read8(addr) | (this.read8(addr + 1) << 8);
+  }
+
+  private read32(addr: number): number {
+    const u = addr >>> 0;
+    if (u === 0x60004004) return this.espGpioOut;
+    if ((u & 0xffff0000) === 0x40010000 || (u & 0xffff0000) === 0x40020000) {
+      return this.stmGpioOdr[u & 0xfffffc00] ?? 0;
+    }
+    return (
+      (this.read8(u) |
+        (this.read8(u + 1) << 8) |
+        (this.read8(u + 2) << 16) |
+        (this.read8(u + 3) << 24)) >>>
+      0
+    );
+  }
+
+  private write32(addr: number, val: number): void {
+    const u = addr >>> 0;
+    const v = val >>> 0;
+    // ESP32 GPIO_OUT / W1TS / W1TC MMIO
+    if (u === 0x60004004) {
+      this.espGpioOut = v;
+      this.syncEspGpio();
+      return;
+    }
+    if (u === 0x60004008) {
+      this.espGpioOut |= v;
+      this.syncEspGpio();
+      return;
+    }
+    if (u === 0x6000400c) {
+      this.espGpioOut &= ~v;
+      this.syncEspGpio();
+      return;
+    }
+    // STM32 GPIO ODR (offset 0x0C on F1, 0x14 on F4) & BSRR
+    if ((u & 0xffff0000) === 0x40010000 || (u & 0xffff0000) === 0x40020000) {
+      const portBase = u & 0xfffffc00;
+      const off = u & 0x3ff;
+      if (off === 0x0c || off === 0x14) {
+        this.stmGpioOdr[portBase] = v;
+        this.syncStmPort(portBase, v);
+      } else if (off === 0x10 || off === 0x18) {
+        const cur = this.stmGpioOdr[portBase] ?? 0;
+        const next = (cur | (v & 0xffff)) & ~((v >>> 16) & 0xffff);
+        this.stmGpioOdr[portBase] = next;
+        this.syncStmPort(portBase, next);
+      }
+      return;
+    }
+    // UART FIFO write heuristic
+    if (u === 0x60000000 || u === 0x40013804) {
+      this.callbacks.onSerialOut(String.fromCharCode(v & 0xff));
+      return;
+    }
+    this.ram.set(u, v & 0xff);
+    this.ram.set(u + 1, (v >>> 8) & 0xff);
+    this.ram.set(u + 2, (v >>> 16) & 0xff);
+    this.ram.set(u + 3, (v >>> 24) & 0xff);
+  }
+
+  private syncEspGpio(): void {
+    for (let g = 0; g < 32; g++) {
+      const high = (this.espGpioOut & (1 << g)) !== 0;
+      const drv: McuPinDriveState = { mode: 'output', digitalHigh: high, pwmDuty: high ? 1 : 0 };
+      this.pinDrives[`${this.board.id}:GPIO${g}`] = drv;
+    }
+  }
+
+  private syncStmPort(portBase: number, odr: number): void {
+    const portMap: Record<number, string> = {
+      0x40010800: 'A',
+      0x40010c00: 'B',
+      0x40011000: 'C',
+      0x40020000: 'A',
+      0x40020400: 'B',
+      0x40020800: 'C',
+    };
+    const letter = portMap[portBase] ?? 'C';
+    for (let b = 0; b < 16; b++) {
+      const high = (odr & (1 << b)) !== 0;
+      const drv: McuPinDriveState = { mode: 'output', digitalHigh: high, pwmDuty: high ? 1 : 0 };
+      this.pinDrives[`${this.board.id}:P${letter}${b}`] = drv;
+      if (letter === 'C' && b === 13) {
+        this.pinDrives[`${this.board.id}:GPIO45`] = drv;
+      }
+    }
+  }
+
+  public step(dtMs: number): void {
+    const steps = Math.min(40_000, Math.max(400, Math.round(dtMs * 2000)));
+    const isArm = this.boardDef.family === 'arm-cortex-m' || this.boardDef.family === 'arm-cortex-a';
+
+    for (let s = 0; s < steps; s++) {
+      this.cycles++;
+      if (isArm) {
+        this.stepThumb();
+      } else {
+        this.stepRiscV();
+      }
+    }
+  }
+
+  private stepThumb(): void {
+    const hw = this.read16(this.pc);
+    const curPc = this.pc;
+    this.pc += 2;
+    if ((hw & 0xf800) === 0x4800) {
+      // LDR rt, [pc, #imm8*4]
+      const rt = (hw >> 8) & 7;
+      const imm = (hw & 0xff) * 4;
+      const addr = ((curPc + 4) & ~3) + imm;
+      this.regs[rt] = this.read32(addr);
+    } else if ((hw & 0xf800) === 0x6800) {
+      const rt = hw & 7;
+      const rn = (hw >> 3) & 7;
+      const imm = ((hw >> 6) & 0x1f) * 4;
+      this.regs[rt] = this.read32((this.regs[rn] >>> 0) + imm);
+    } else if ((hw & 0xf800) === 0x6000) {
+      const rt = hw & 7;
+      const rn = (hw >> 3) & 7;
+      const imm = ((hw >> 6) & 0x1f) * 4;
+      this.write32((this.regs[rn] >>> 0) + imm, this.regs[rt]);
+    } else if ((hw & 0xffc0) === 0x4040) {
+      const rd = hw & 7;
+      const rm = (hw >> 3) & 7;
+      this.regs[rd] ^= this.regs[rm];
+      this.zFlag = this.regs[rd] === 0;
+    } else if ((hw & 0xf800) === 0x3800) {
+      const rd = (hw >> 8) & 7;
+      const imm = hw & 0xff;
+      this.regs[rd] = (this.regs[rd] - imm) | 0;
+      this.zFlag = this.regs[rd] === 0;
+    } else if ((hw & 0xff00) === 0xd100) {
+      if (!this.zFlag) {
+        let off = hw & 0xff;
+        if (off & 0x80) off -= 256;
+        this.pc = curPc + 4 + off * 2;
+      }
+    } else if ((hw & 0xf800) === 0xe000) {
+      let off = hw & 0x7ff;
+      if (off & 0x400) off -= 2048;
+      this.pc = curPc + 4 + off * 2;
+    }
+  }
+
+  private stepRiscV(): void {
+    const insn = this.read32(this.pc);
+    const curPc = this.pc;
+    this.pc += 4;
+    if (insn === 0) return;
+
+    const opcode = insn & 0x7f;
+    const rd = (insn >> 7) & 31;
+    const funct3 = (insn >> 12) & 7;
+    const rs1 = (insn >> 15) & 31;
+    const rs2 = (insn >> 20) & 31;
+
+    if (opcode === 0x37) {
+      // LUI
+      if (rd !== 0) this.regs[rd] = insn & 0xfffff000;
+    } else if (opcode === 0x13 && funct3 === 0) {
+      // ADDI
+      let imm = insn >> 20;
+      if (rd !== 0) this.regs[rd] = (this.regs[rs1] + imm) | 0;
+    } else if (opcode === 0x23 && funct3 === 2) {
+      // SW
+      let imm = ((insn >> 25) << 5) | ((insn >> 7) & 0x1f);
+      if (imm & 0x800) imm |= ~0xfff;
+      this.write32((this.regs[rs1] + imm) >>> 0, this.regs[rs2]);
+    } else if (opcode === 0x63) {
+      // BNE / BEQ
+      const imm12 = (insn >> 31) & 1;
+      const imm11 = (insn >> 7) & 1;
+      const imm10_5 = (insn >> 25) & 0x3f;
+      const imm4_1 = (insn >> 8) & 0xf;
+      let off = (imm12 << 12) | (imm11 << 11) | (imm10_5 << 5) | (imm4_1 << 1);
+      if (off & 0x1000) off |= ~0x1fff;
+      const taken = funct3 === 1 ? this.regs[rs1] !== this.regs[rs2] : this.regs[rs1] === this.regs[rs2];
+      if (taken) this.pc = curPc + off;
+    } else if (opcode === 0x6f) {
+      // JAL
+      const imm20 = (insn >> 31) & 1;
+      const imm10_1 = (insn >> 21) & 0x3ff;
+      const imm11 = (insn >> 20) & 1;
+      const imm19_12 = (insn >> 12) & 0xff;
+      let off = (imm20 << 20) | (imm19_12 << 12) | (imm11 << 11) | (imm10_1 << 1);
+      if (off & 0x100000) off |= ~0xfffff;
+      if (rd !== 0) this.regs[rd] = this.pc;
+      this.pc = curPc + off;
+    }
+    this.regs[0] = 0;
+  }
+
+  public getPinDrives(): Record<string, McuPinDriveState> {
+    return this.pinDrives;
+  }
+
+  public getDebugSnapshot(): CpuDebugSnapshot {
+    const regs: Record<string, string | number> = {};
+    for (let i = 0; i < 8; i++) {
+      regs[this.boardDef.family.includes('arm') ? `R${i}` : `X${i}`] =
+        `0x${(this.regs[i] >>> 0).toString(16).padStart(8, '0')}`;
+    }
+    return {
+      boardId: this.board.id,
+      engine: `${this.boardDef.familyLabel} Binary Executor`,
+      pc: this.pc >>> 0,
+      sp: this.regs[13] >>> 0,
+      cycles: this.cycles,
+      halted: false,
+      registers: regs,
+    };
+  }
+}
+
+export function createBoardRunner(
+  board: VlxBoard,
+  boardDef: BoardDefinition,
+  code: string,
+  callbacks: PeripheralBusCallbacks
+): BoardRunner {
+  if (board.languageMode === 'hex' && board.firmwareBinary && board.firmwareBinary.totalBytes > 0) {
+    if (boardDef.family === 'avr8') {
+      return new Avr8HexRunner(board, boardDef, board.firmwareBinary, callbacks);
+    }
+    if (boardDef.kind.startsWith('rp2040') || boardDef.kind.startsWith('rp2350')) {
+      return new Rp2040HexRunner(board, boardDef, board.firmwareBinary, callbacks);
+    }
+    return new GenericArmRiscvHexRunner(board, boardDef, board.firmwareBinary, callbacks);
+  }
+
+  return new SourceFirmwareRuntime(board, boardDef, code, board.languageMode, callbacks);
+}

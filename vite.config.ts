@@ -1,0 +1,59 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+function scanProjectsDirectory(rootDir: string) {
+  const projectsDir = path.join(rootDir, 'Projects');
+  const bundled: Array<{ folder: string; vlxText: string; extraFiles: Record<string, string> }> = [];
+  if (!fs.existsSync(projectsDir)) return bundled;
+
+  const entries = fs.readdirSync(projectsDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const projPath = path.join(projectsDir, entry.name);
+    const vlxPath = path.join(projPath, 'project.vlx');
+    if (!fs.existsSync(vlxPath)) continue;
+
+    const vlxText = fs.readFileSync(vlxPath, 'utf-8');
+    const extraFiles: Record<string, string> = {};
+
+    const walk = (dir: string, relBase: string) => {
+      for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (item.name.startsWith('.')) continue;
+        const full = path.join(dir, item.name);
+        const rel = relBase ? `${relBase}/${item.name}` : item.name;
+        if (item.isDirectory()) {
+          walk(full, rel);
+        } else if (item.name !== 'project.vlx' && fs.statSync(full).size < 256_000) {
+          extraFiles[rel] = fs.readFileSync(full, 'utf-8');
+        }
+      }
+    };
+    walk(projPath, '');
+    bundled.push({ folder: entry.name, vlxText, extraFiles });
+  }
+  return bundled;
+}
+
+export function workspaceProjectsPlugin(): Plugin {
+  const virtualId = 'virtual:workspace-projects';
+  const resolvedId = '\0' + virtualId;
+  return {
+    name: 'workspace-projects-plugin',
+    resolveId(id) {
+      if (id === virtualId) return resolvedId;
+      return null;
+    },
+    load(id) {
+      if (id !== resolvedId) return null;
+      const projects = scanProjectsDirectory(process.cwd());
+      return `export const workspaceProjects = ${JSON.stringify(projects)};`;
+    },
+  };
+}
+
+export default defineConfig({
+  base: './',
+  plugins: [react(), workspaceProjectsPlugin()],
+});

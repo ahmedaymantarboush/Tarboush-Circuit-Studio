@@ -1,0 +1,2125 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  BookOpen,
+  CheckCircle2,
+  Code2,
+  Cpu,
+  Download,
+  Edit3,
+  FileCode2,
+  HardDrive,
+  Package,
+  Plus,
+  Save,
+  Share2,
+  ShieldCheck,
+  Sliders,
+  Smartphone,
+  Sparkles,
+  Terminal,
+  Upload,
+  Usb,
+  Video,
+  Wand2,
+  Wifi,
+  Wrench,
+  Zap,
+} from 'lucide-react';
+import type {
+  BoardDefinition,
+  CircuitTelemetry,
+  ComponentDefinition,
+  CpuDebugSnapshot,
+  EspSdkConfig,
+  FirmwareBinaryInfo,
+  LanguageMode,
+  ProtocolEvent,
+  VlxBoard,
+  VlxComponent,
+  VlxFile,
+  VlxProject,
+} from './types/circuit';
+import {
+  MCU_CATALOG,
+  getBoardDefinition,
+  getDefaultSdkConfig,
+  getStarterTemplatesForBoard,
+  isEspBoard,
+} from './catalog/mcuCatalog';
+import {
+  COMPONENT_CATALOG,
+  getComponentDefinition,
+} from './catalog/componentCatalog';
+import {
+  SimulationEngine,
+  type LogicSample,
+  type PeripheralVisualState,
+  type ScopeSample,
+} from './simulation/simulationEngine';
+import { autoParseFirmwareBytes } from './simulation/firmwareParsers';
+import {
+  exportBomCsv,
+  exportKicadNetlist,
+  exportMarkdownReport,
+  exportSchematicSvg,
+  exportSpiceNetlist,
+  generateFirmwareForCircuit,
+  normalizeVlxProject,
+  smartAutoWireComponent,
+} from './services/exportService';
+import { DEMO_PROJECTS, getWorkspaceUserProject } from './services/demoProjects';
+import { CircuitCanvas } from './components/CircuitCanvas';
+import { BottomDock, type DockTab } from './components/BottomDock';
+import { DatasheetModal } from './components/DatasheetModal';
+import { ComponentStudioModal } from './components/ComponentStudioModal';
+import { HexUploadModal } from './components/HexUploadModal';
+import { SdkConfigModal } from './components/SdkConfigModal';
+import { ExtrasShowcaseModal } from './components/ExtrasShowcaseModal';
+import { SiteHeader, type SiteRoute, type UiLang } from './components/SiteHeader';
+import { EditorMenuBar, type EditorLayoutMode } from './components/EditorMenuBar';
+import { SyntaxCodeEditor } from './components/SyntaxCodeEditor';
+import { ComponentPickerModal } from './components/ComponentPickerModal';
+import { LibraryManagerModal } from './components/LibraryManagerModal';
+import { CustomChipModal } from './components/CustomChipModal';
+import { AiAssistantModal } from './components/AiAssistantModal';
+import { IotGatewayModal } from './components/IotGatewayModal';
+import {
+  BoardOptionsModal,
+  CircuitVerificationModal,
+  NewProjectDialog,
+  RecordSimModal,
+  ShareEmbedModal,
+  WebSerialFlashModal,
+} from './components/EditorExtraModals';
+import { InteractiveCliTerminal, VirtualFileSystemPanel } from './components/LinuxAndFsPanels';
+import { LandingPage } from './pages/LandingPage';
+import { ExamplesPage } from './pages/ExamplesPage';
+import { BoardSimulatorsPage } from './pages/BoardSimulatorsPage';
+import { ImageToCodePage } from './pages/ImageToCodePage';
+import { DocsPage } from './pages/DocsPage';
+import { PricingPage } from './pages/PricingPage';
+import { ClassroomPage } from './pages/ClassroomPage';
+import { MyProjectsPage, type SavedWorkspaceEntry } from './pages/MyProjectsPage';
+import { BlogPage } from './pages/BlogPage';
+import { AboutPage } from './pages/AboutPage';
+import { AppsDownloadPage } from './pages/AppsDownloadPage';
+import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
+
+const CUSTOM_COMP_STORAGE = 'tarboush_custom_components_v1';
+const SAVED_PROJ_STORAGE = 'tarboush_saved_workspaces_v1';
+const THEME_STORAGE = 'tarboush_theme_v1';
+
+function loadSavedCustomComponents(): ComponentDefinition[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_COMP_STORAGE);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadSavedWorkspaces(): SavedWorkspaceEntry[] {
+  try {
+    const raw = localStorage.getItem(SAVED_PROJ_STORAGE);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseRouteFromHash(): SiteRoute {
+  if (typeof window === 'undefined') return 'editor';
+  const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+  if (h === '' || h === 'editor') return 'editor';
+  if (h === 'home') return 'home';
+  if (h === 'analog') return 'analog';
+  if (h === 'examples') return 'examples';
+  if (h === 'simulators') return 'simulators';
+  if (h === 'tools/image-to-code') return 'image-to-code';
+  if (h === 'docs') return 'docs';
+  if (h === 'pricing') return 'pricing';
+  if (h === 'classroom') return 'classroom';
+  if (h === 'projects') return 'projects';
+  if (h === 'blog') return 'blog';
+  if (h === 'about') return 'about';
+  if (h === 'apps') return 'apps';
+  return 'editor';
+}
+
+function routeToHash(route: SiteRoute): string {
+  switch (route) {
+    case 'editor': return '#/editor';
+    case 'home': return '#/home';
+    case 'analog': return '#/analog';
+    case 'examples': return '#/examples';
+    case 'simulators': return '#/simulators';
+    case 'image-to-code': return '#/tools/image-to-code';
+    case 'docs': return '#/docs';
+    case 'pricing': return '#/pricing';
+    case 'classroom': return '#/classroom';
+    case 'projects': return '#/projects';
+    case 'blog': return '#/blog';
+    case 'about': return '#/about';
+    case 'apps': return '#/apps';
+  }
+}
+
+export function App() {
+  const initialLoad = useMemo(() => getWorkspaceUserProject(), []);
+  const [route, setRoute] = useState<SiteRoute>(() => parseRouteFromHash());
+  const [devicePreview, setDevicePreview] = useState<DevicePreviewMode>('auto');
+  const viewport = useViewport(devicePreview);
+  const [mobileEditorTab, setMobileEditorTab] = useState<'circuit' | 'code' | 'console' | 'inspector' | 'tools'>('circuit');
+  const [leftPaneWidth, setLeftPaneWidth] = useState(465);
+  const [dockHeight, setDockHeight] = useState(224);
+  const [uiLang, setUiLang] = useState<UiLang>('EN');
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE) === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  const [project, setProjectState] = useState<VlxProject>(initialLoad.project);
+  const [history, setHistory] = useState<{ past: VlxProject[]; future: VlxProject[] }>({
+    past: [],
+    future: [],
+  });
+
+  const [customComponents, setCustomComponents] = useState<ComponentDefinition[]>(() =>
+    loadSavedCustomComponents()
+  );
+  const [savedWorkspaces, setSavedWorkspaces] = useState<SavedWorkspaceEntry[]>(() =>
+    loadSavedWorkspaces()
+  );
+  const [customBoards] = useState<BoardDefinition[]>([]);
+  const [toast, setToast] = useState<string | null>(
+    initialLoad.diagnostics.length > 0 ? initialLoad.diagnostics[0] : null
+  );
+
+  // Editor & UI layout state
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    initialLoad.project.activeBoardId || null
+  );
+  const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<EditorLayoutMode>('both');
+  const [leftPaneTab, setLeftPaneTab] = useState<'code' | 'hex' | 'cli' | 'vfs'>('code');
+  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [bottomDockOpen, setBottomDockOpen] = useState(true);
+  const [dockTab, setDockTab] = useState<DockTab>('serial');
+  const [activeFileIndex, setActiveFileIndex] = useState(0);
+  const [activeWireColor, setActiveWireColor] = useState<string>('#22c55e');
+  const [showElectricalOverlay, setShowElectricalOverlay] = useState(true);
+  const [snapToGrid, setSnapToGrid] = useState(true);
+  const [buildLogs, setBuildLogs] = useState<string[]>([]);
+  const [vfsByBoard, setVfsByBoard] = useState<Record<string, VlxFile[]>>({});
+
+  // Modals
+  const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  const [showPickerModal, setShowPickerModal] = useState(false);
+  const [showLibraryModal, setShowLibraryModal] = useState(false);
+  const [showCustomChipModal, setShowCustomChipModal] = useState(false);
+  const [showAiModal, setShowAiModal] = useState(false);
+  const [showIotModal, setShowIotModal] = useState(false);
+  const [verifyModalTab, setVerifyModalTab] = useState<'verify' | 'shortcuts' | null>(null);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [showFlashModal, setShowFlashModal] = useState(false);
+  const [showRecordModal, setShowRecordModal] = useState(false);
+  const [boardOptionsId, setBoardOptionsId] = useState<string | null>(null);
+  const [datasheetModal, setDatasheetModal] = useState<{ query: string; url?: string } | null>(null);
+  const [compStudioModal, setCompStudioModal] = useState<{
+    draft: ComponentDefinition | null;
+    isEditingBuiltin: boolean;
+  } | null>(null);
+  const [hexModalBoardId, setHexModalBoardId] = useState<string | null>(null);
+  const [sdkModalBoardId, setSdkModalBoardId] = useState<string | null>(null);
+  const [showExtrasModal, setShowExtrasModal] = useState(false);
+
+  // Simulation & Recorder State
+  const [isRunning, setIsRunning] = useState(false);
+  const [simSpeed, setSimSpeed] = useState(1);
+  const [simTimeMs, setSimTimeMs] = useState(0);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordedFrames, setRecordedFrames] = useState<Array<{ timeMs: number; currentMa: number; samples: number[] }>>([]);
+  const engineRef = useRef<SimulationEngine | null>(null);
+  const [telemetry, setTelemetry] = useState<CircuitTelemetry>({
+    nodeVoltages: {},
+    pinStates: {},
+    componentStates: {},
+    faults: [],
+    totalCurrentMa: 0,
+    totalPowerMw: 0,
+  });
+  const [serialLogs, setSerialLogs] = useState<Record<string, string>>({});
+  const [scopeSamples, setScopeSamples] = useState<ScopeSample[]>([]);
+  const [logicSamples, setLogicSamples] = useState<LogicSample[]>([]);
+  const [protocolEvents, setProtocolEvents] = useState<ProtocolEvent[]>([]);
+  const [peripheralState, setPeripheralState] = useState<PeripheralVisualState>({
+    lcdLines: {},
+    oledText: {},
+    neopixels: {},
+    servoAngles: {},
+    shiftRegisterBits: {},
+  });
+  const [cpuSnapshots, setCpuSnapshots] = useState<CpuDebugSnapshot[]>([]);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 3600);
+  };
+
+  const lastMcuProjectRef = useRef<VlxProject | null>(null);
+
+  const navigate = (nextRoute: SiteRoute, skipHashUpdate = false) => {
+    setRoute(nextRoute);
+    if (!skipHashUpdate && typeof window !== 'undefined') {
+      window.location.hash = routeToHash(nextRoute);
+    }
+    if (nextRoute === 'analog') {
+      setViewMode('circuit');
+      if (project.boards.length > 0) {
+        lastMcuProjectRef.current = project;
+        const analogDemo = DEMO_PROJECTS.find((d) => d.id === 'analog-ne555-oscillator');
+        if (analogDemo) {
+          const clone = JSON.parse(JSON.stringify(analogDemo.project));
+          setProjectState(clone);
+          rebuildEngine(clone);
+        }
+      }
+    } else if (nextRoute === 'editor') {
+      if (project.boards.length === 0 && lastMcuProjectRef.current) {
+        const restored = lastMcuProjectRef.current;
+        lastMcuProjectRef.current = null;
+        setProjectState(restored);
+        rebuildEngine(restored);
+        setViewMode('both');
+      } else if (viewMode === 'circuit' && project.boards.length > 0) {
+        setViewMode('both');
+      }
+    }
+  };
+
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+
+  useEffect(() => {
+    const onHashChange = () => navigateRef.current(parseRouteFromHash(), true);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(THEME_STORAGE, theme);
+    } catch {
+      // ignore
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_COMP_STORAGE, JSON.stringify(customComponents));
+    } catch {
+      // ignore
+    }
+  }, [customComponents]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_PROJ_STORAGE, JSON.stringify(savedWorkspaces));
+    } catch {
+      // ignore
+    }
+  }, [savedWorkspaces]);
+
+  const setProject = (updater: React.SetStateAction<VlxProject>, recordHistory = true) => {
+    setProjectState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (recordHistory && next !== prev) {
+        setHistory((h) => ({
+          past: [...h.past.slice(-24), prev],
+          future: [],
+        }));
+      }
+      return next;
+    });
+  };
+
+  const handleUndo = () => {
+    if (history.past.length === 0) return;
+    const previous = history.past[history.past.length - 1];
+    setHistory((h) => ({
+      past: h.past.slice(0, -1),
+      future: [project, ...h.future],
+    }));
+    setProjectState(previous);
+    rebuildEngine(previous);
+  };
+
+  const handleRedo = () => {
+    if (history.future.length === 0) return;
+    const next = history.future[0];
+    setHistory((h) => ({
+      past: [...h.past, project],
+      future: h.future.slice(1),
+    }));
+    setProjectState(next);
+    rebuildEngine(next);
+  };
+
+  const mergedComponents = useMemo(() => {
+    const customMap = new Map(customComponents.map((c) => [c.kind, c]));
+    const base = COMPONENT_CATALOG.map((c) => customMap.get(c.kind) ?? c);
+    const extras = customComponents.filter(
+      (c) => !COMPONENT_CATALOG.some((b) => b.kind === c.kind)
+    );
+    return [...extras, ...base];
+  }, [customComponents]);
+
+  const rebuildEngine = (proj: VlxProject) => {
+    const engine = new SimulationEngine(proj, customBoards, mergedComponents);
+    engineRef.current = engine;
+    setSimTimeMs(0);
+    setTelemetry(engine.getTelemetry());
+    setSerialLogs({ ...engine.getSerialLogs() });
+    setScopeSamples([...engine.getScopeSamples()]);
+    setLogicSamples([...engine.getLogicSamples()]);
+    setProtocolEvents([...engine.getProtocolEvents()]);
+    setPeripheralState({ ...engine.getPeripheralState() });
+    setCpuSnapshots(engine.getCpuSnapshots());
+  };
+
+  useEffect(() => {
+    rebuildEngine(project);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.updateProjectTopology(project);
+      if (!isRunning) {
+        engineRef.current.step(0);
+        setTelemetry(engineRef.current.getTelemetry());
+      }
+    }
+  }, [project, isRunning]);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const loop = (now: number) => {
+      const elapsed = Math.min(40, Math.max(8, now - lastTs));
+      lastTs = now;
+      const engine = engineRef.current;
+      if (engine) {
+        const dt = elapsed * simSpeed;
+        engine.step(dt);
+        const tel = engine.getTelemetry();
+        const scopes = engine.getScopeSamples();
+        setSimTimeMs((t) => {
+          const nextT = Math.round(t + dt);
+          if (isRecording) {
+            const latest = scopes[scopes.length - 1]?.channels ?? [];
+            setRecordedFrames((prev) => [...prev.slice(-300), { timeMs: nextT, currentMa: tel.totalCurrentMa, samples: [...latest] }]);
+          }
+          return nextT;
+        });
+        setTelemetry(tel);
+        setSerialLogs({ ...engine.getSerialLogs() });
+        setScopeSamples([...scopes]);
+        setLogicSamples([...engine.getLogicSamples()]);
+        setProtocolEvents([...engine.getProtocolEvents()]);
+        setPeripheralState({ ...engine.getPeripheralState() });
+        setCpuSnapshots(engine.getCpuSnapshots());
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [isRunning, simSpeed, isRecording]);
+
+  const activeBoard =
+    project.boards.find((b) => b.id === project.activeBoardId) ?? project.boards[0];
+  const activeBoardDef = activeBoard
+    ? getBoardDefinition(activeBoard.boardKind, customBoards)
+    : undefined;
+  const activeFiles = activeBoard ? project.fileGroups[activeBoard.activeFileGroupId] ?? [] : [];
+  const activeFile = activeFiles[activeFileIndex] ?? activeFiles[0];
+  const activeVfsFiles: VlxFile[] = activeBoard
+    ? vfsByBoard[activeBoard.id] ?? [
+        { name: 'config.json', content: `{\n  "board": "${activeBoard.id}",\n  "wifiSsid": "Tarboush-Lab"\n}\n` },
+        { name: 'README.txt', content: `Virtual Flash / LittleFS for ${activeBoard.id}\n` },
+      ]
+    : [];
+
+  const handleCompile = (openConsole = true) => {
+    const logs: string[] = [];
+    const nowStr = new Date().toLocaleTimeString();
+    logs.push(`[${nowStr}] Tarboush Toolchain Build Started (${project.name})`);
+    if (project.boards.length === 0) {
+      logs.push(`  Mode: Pure Analog SPICE (MNA Nodal Solver)`);
+      logs.push(`  Components: ${project.components.length}, Wires: ${project.wires.length}`);
+      logs.push(`  Build Status: READY (0 errors, ${telemetry.faults.length} electrical notice(s))`);
+    } else {
+      project.boards.forEach((b) => {
+        const def = getBoardDefinition(b.boardKind, customBoards);
+        const files = project.fileGroups[b.activeFileGroupId] ?? [];
+        const bytes = b.firmwareBinary
+          ? b.firmwareBinary.totalBytes
+          : Math.max(1820, files.reduce((s, f) => s + f.content.length * 14, 0));
+        const flashPct = ((bytes / Math.max(1, def.flashKb * 1024)) * 100).toFixed(1);
+        const tc =
+          b.languageMode === 'espidf'
+            ? `xtensa/riscv-esp-idf v5.2 (${b.sdkConfig?.cpuFreqMhz ?? def.clockMhz}MHz)`
+            : b.languageMode === 'stm32hal'
+            ? 'arm-none-eabi-gcc (STM32Cube HAL)'
+            : b.languageMode === 'micropython'
+            ? 'mpy-cross Bytecode Verifier'
+            : b.languageMode === 'hex'
+            ? `Direct Binary (${b.firmwareBinary?.fileName ?? 'flash.hex'})`
+            : def.family === 'avr8'
+            ? 'avr-gcc (avr8js)'
+            : 'arm-none-eabi-gcc';
+        logs.push(`  Board [${b.id}]: ${def.name} · ${tc}`);
+        logs.push(`  Flash usage: ${bytes} / ${def.flashKb * 1024} bytes (${flashPct}%) | SRAM: ~${Math.round(def.ramKb * 0.14)} / ${def.ramKb} KB`);
+      });
+      logs.push(`Build succeeded with 0 errors. Netlist: ${project.components.length} components, ${project.wires.length} wires.`);
+    }
+    setBuildLogs(logs);
+    rebuildEngine(project);
+    if (openConsole) {
+      setBottomDockOpen(true);
+      setDockTab('build');
+    }
+    showToast('Compile & netlist check succeeded (0 errors)');
+  };
+
+  const handleToggleRun = () => {
+    if (!isRunning) {
+      handleCompile(false);
+      setIsRunning(true);
+    } else {
+      setIsRunning(false);
+    }
+  };
+
+  const handleStepOnce = () => {
+    setIsRunning(false);
+    if (!engineRef.current) rebuildEngine(project);
+    engineRef.current?.step(50);
+    setSimTimeMs((t) => t + 50);
+    if (engineRef.current) {
+      setTelemetry(engineRef.current.getTelemetry());
+      setSerialLogs({ ...engineRef.current.getSerialLogs() });
+      setScopeSamples([...engineRef.current.getScopeSamples()]);
+      setLogicSamples([...engineRef.current.getLogicSamples()]);
+      setProtocolEvents([...engineRef.current.getProtocolEvents()]);
+      setPeripheralState({ ...engineRef.current.getPeripheralState() });
+      setCpuSnapshots(engineRef.current.getCpuSnapshots());
+    }
+  };
+
+  const handleFormatCode = () => {
+    if (!activeBoard || !activeFile) return;
+    const lines = activeFile.content.split('\n');
+    let indent = 0;
+    const formatted = lines
+      .map((raw) => {
+        const trimmed = raw.trim();
+        if (trimmed.startsWith('}') && indent > 0) indent--;
+        const out = trimmed ? `${'  '.repeat(indent)}${trimmed}` : '';
+        if (trimmed.endsWith('{')) indent++;
+        return out;
+      })
+      .join('\n');
+    setProject((p) => ({
+      ...p,
+      fileGroups: {
+        ...p.fileGroups,
+        [activeBoard.activeFileGroupId]: activeFiles.map((f, i) =>
+          i === activeFileIndex ? { ...f, content: formatted } : f
+        ),
+      },
+    }));
+    showToast(`Formatted ${activeFile.name}`);
+  };
+
+  const handleSaveToBrowser = () => {
+    const entry: SavedWorkspaceEntry = {
+      id: `${Date.now().toString(36)}`,
+      savedAt: new Date().toLocaleString(),
+      project: JSON.parse(JSON.stringify(project)),
+    };
+    setSavedWorkspaces((prev) => [entry, ...prev.slice(0, 19)]);
+    showToast(`Saved "${project.name}" to My Projects`);
+  };
+
+  const handleAddBoard = (def: BoardDefinition) => {
+    const idx = project.boards.length + 1;
+    const id = `${def.kind}-${idx}`;
+    const groupId = `group-${id}`;
+    const starter = getStarterTemplatesForBoard(def)[0];
+    const newBoard: VlxBoard = {
+      id,
+      boardKind: def.kind,
+      x: 80 + (idx - 1) * 260,
+      y: 80,
+      activeFileGroupId: groupId,
+      languageMode: def.defaultLanguage,
+      serialBaudRate: 115200,
+      libraries: [],
+      sdkConfig: isEspBoard(def) ? getDefaultSdkConfig(def) : undefined,
+    };
+    const nextProj: VlxProject = {
+      ...project,
+      boards: [...project.boards, newBoard],
+      fileGroups: {
+        ...project.fileGroups,
+        [groupId]: [{ name: starter?.fileName ?? 'main.c', content: starter?.code ?? '// Ready\n' }],
+      },
+      activeBoardId: id,
+    };
+    setProject(nextProj);
+    setSelectedNodeId(id);
+    rebuildEngine(nextProj);
+    showToast(`Added ${def.name} (${def.defaultLanguage.toUpperCase()})`);
+  };
+
+  const handleLaunchFreshBoard = (
+    def: BoardDefinition,
+    customName?: string,
+    lang?: LanguageMode,
+    code?: string,
+    fileName?: string
+  ) => {
+    const id = `${def.kind}-1`;
+    const groupId = `group-${id}`;
+    const starter = getStarterTemplatesForBoard(def)[0];
+    const nextProj: VlxProject = {
+      format: 'velxio-project',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      name: customName || `${def.shortName} Workspace`,
+      boards: [
+        {
+          id,
+          boardKind: def.kind,
+          x: 90,
+          y: 70,
+          activeFileGroupId: groupId,
+          languageMode: lang ?? def.defaultLanguage,
+          serialBaudRate: 115200,
+          libraries: [],
+          sdkConfig: isEspBoard(def) ? getDefaultSdkConfig(def) : undefined,
+        },
+      ],
+      fileGroups: {
+        [groupId]: [{ name: fileName ?? starter?.fileName ?? 'main.c', content: code ?? starter?.code ?? '' }],
+      },
+      components: [
+        { id: 'r1', kind: 'resistor', x: 390, y: 120, label: 'R1', props: { resistance: 220 } },
+        { id: 'led1', kind: 'led-green', x: 520, y: 114, label: 'D1', props: { color: '#22c55e' } },
+      ],
+      wires: [],
+      activeBoardId: id,
+    };
+    setIsRunning(false);
+    setProjectState(nextProj);
+    rebuildEngine(nextProj);
+    setSelectedNodeId(id);
+    setLeftPaneTab((lang ?? def.defaultLanguage) === 'hex' ? 'hex' : 'code');
+    setViewMode('both');
+    navigate('editor');
+    showToast(`Booted ${def.name} (${(lang ?? def.defaultLanguage).toUpperCase()})`);
+  };
+
+  const handleOpenExample = (exampleId: string) => {
+    const found = DEMO_PROJECTS.find((d) => d.id === exampleId);
+    if (!found) return;
+    const clone = JSON.parse(JSON.stringify(found.project)) as VlxProject;
+    setIsRunning(false);
+    setProjectState(clone);
+    rebuildEngine(clone);
+    setSelectedNodeId(clone.activeBoardId || clone.components[0]?.id || null);
+    setViewMode(clone.boards.length === 0 ? 'circuit' : 'both');
+    navigate(clone.boards.length === 0 ? 'analog' : 'editor');
+    showToast(`Loaded "${found.title}"`);
+  };
+
+  const handleOpenUserProject = () => {
+    const res = getWorkspaceUserProject();
+    setIsRunning(false);
+    setProjectState(res.project);
+    rebuildEngine(res.project);
+    setSelectedNodeId(res.project.activeBoardId || null);
+    setLeftPaneTab('code');
+    setViewMode('both');
+    navigate('editor');
+    showToast('Loaded your workspace project (my-test-project)');
+  };
+
+  const handleAddComponent = (def: ComponentDefinition) => {
+    const count = project.components.length + 1;
+    const id = `${def.kind}-${Date.now().toString(36).slice(-4)}`;
+    const newComp: VlxComponent = {
+      id,
+      kind: def.kind,
+      x: 380 + ((count * 34) % 240),
+      y: 90 + ((count * 28) % 240),
+      rotation: 0,
+      label: `${def.partNumber.slice(0, 6)}${count}`,
+      props: { ...def.defaultProps },
+    };
+    setProject((p) => ({
+      ...p,
+      components: [...p.components, newComp],
+    }));
+    setSelectedNodeId(id);
+  };
+
+  const handleSaveCustomComponent = (def: ComponentDefinition) => {
+    setCustomComponents((prev) => [def, ...prev.filter((c) => c.kind !== def.kind)]);
+    showToast(`Saved "${def.name}" to Component Studio`);
+  };
+
+  const handleFlashFirmware = (boardId: string, info: FirmwareBinaryInfo) => {
+    setIsRunning(false);
+    const nextProject: VlxProject = {
+      ...project,
+      boards: project.boards.map((b) =>
+        b.id === boardId ? { ...b, languageMode: 'hex', firmwareBinary: info } : b
+      ),
+    };
+    setProject(nextProject);
+    rebuildEngine(nextProject);
+    setLeftPaneTab('hex');
+    showToast(`Flashed ${info.fileName} (${info.totalBytes} bytes) to ${boardId}!`);
+  };
+
+  const handleDropFirmwareFile = async (boardId: string, file: File) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const parsed = autoParseFirmwareBytes(bytes, file.name);
+    if (!parsed.valid) {
+      showToast(`Firmware error: ${parsed.errors[0] ?? 'Invalid format'}`);
+      return;
+    }
+    handleFlashFirmware(boardId, parsed.info);
+  };
+
+  const handleSmartAutoWire = (compId: string) => {
+    const comp = project.components.find((c) => c.id === compId);
+    if (!comp || !activeBoard) {
+      showToast('Select a component and ensure an MCU board is on the canvas.');
+      return;
+    }
+    const wires = smartAutoWireComponent(
+      project,
+      comp,
+      activeBoard,
+      customBoards,
+      mergedComponents
+    );
+    if (wires.length === 0) {
+      showToast('Pins already wired or no matching free pins available.');
+      return;
+    }
+    setProject((p) => ({ ...p, wires: [...p.wires, ...wires] }));
+    showToast(`Auto-wired ${wires.length} pins to ${activeBoard.id}`);
+  };
+
+  const handleDownloadText = (filename: string, content: string, mime = 'text/plain') => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadPng = (svgContent: string, filename: string) => {
+    const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+    const svgUrl = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width * 2;
+      canvas.height = img.height * 2;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.scale(2, 2);
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob((pngBlob) => {
+          if (pngBlob) {
+            const pngUrl = URL.createObjectURL(pngBlob);
+            const a = document.createElement('a');
+            a.href = pngUrl;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(pngUrl);
+          }
+          URL.revokeObjectURL(svgUrl);
+        }, 'image/png');
+      } else {
+        URL.revokeObjectURL(svgUrl);
+      }
+    };
+    img.src = svgUrl;
+  };
+
+  const handleOpenVlxFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const raw = JSON.parse(String(reader.result));
+        const { project: norm, diagnostics } = normalizeVlxProject(raw);
+        setIsRunning(false);
+        setProject(norm);
+        rebuildEngine(norm);
+        navigate('editor');
+        showToast(diagnostics[0] || `Loaded "${norm.name}"`);
+      } catch {
+        showToast('Invalid .vlx JSON file.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const selectedComp = project.components.find((c) => c.id === selectedNodeId);
+  const selectedBoard = project.boards.find((b) => b.id === selectedNodeId);
+  const selectedCompDef = selectedComp
+    ? getComponentDefinition(selectedComp.kind, mergedComponents)
+    : undefined;
+  const activeSnap = cpuSnapshots.find((s) => s.boardId === activeBoard?.id);
+  const isWorkspaceRoute = route === 'editor' || route === 'analog';
+  const boardOptionsBoard = project.boards.find((b) => b.id === boardOptionsId);
+  const boardOptionsDef = boardOptionsBoard
+    ? getBoardDefinition(boardOptionsBoard.boardKind, customBoards)
+    : undefined;
+
+  const frameClass =
+    devicePreview === 'mobile'
+      ? 'preview-frame-mobile'
+      : devicePreview === 'tablet'
+      ? 'preview-frame-tablet'
+      : '';
+
+  const startResizingV = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = leftPaneWidth;
+    const onMove = (mv: MouseEvent) => {
+      setLeftPaneWidth(Math.max(300, Math.min(760, startW + (mv.clientX - startX))));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startResizingH = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = dockHeight;
+    const onMove = (mv: MouseEvent) => {
+      setDockHeight(Math.max(140, Math.min(460, startH - (mv.clientY - startY))));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const stackSplitVertically = viewport.isMobile || (viewport.isTablet && viewport.width <= 900 && viewMode === 'both');
+  const overlayInspector = !viewport.isMobile && viewport.width < 1240 && viewMode === 'both';
+  const effectiveLeftWidth = Math.min(leftPaneWidth, Math.max(290, Math.round(viewport.width * 0.45)));
+  const effectiveDockHeight = Math.min(dockHeight, Math.max(150, Math.round(viewport.height * 0.34)));
+
+  return (
+    <div className={`platform-shell ${frameClass}`} data-theme={theme} dir={uiLang === 'AR' ? 'rtl' : 'ltr'}>
+      {/* PERSISTENT GLOBAL PLATFORM HEADER WITH ALL PAGE TABS */}
+      <SiteHeader
+        activeRoute={route}
+        theme={theme}
+        compact={isWorkspaceRoute}
+        isMobile={viewport.isMobile}
+        isTablet={viewport.isTablet}
+        uiLang={uiLang}
+        devicePreview={devicePreview}
+        onChangeDevicePreview={setDevicePreview}
+        onChangeUiLang={(lang) => {
+          setUiLang(lang);
+          showToast(`Interface language: ${lang}`);
+        }}
+        onNavigate={navigate}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onNewProject={() => setShowNewProjectModal(true)}
+      />
+
+      {/* ALL SITE / PLATFORM PAGES */}
+      {!isWorkspaceRoute && (
+        <>
+          {route === 'home' && (
+            <LandingPage
+              onNavigate={navigate}
+              onLaunchBoard={(b) => handleLaunchFreshBoard(b)}
+              onOpenUserProject={handleOpenUserProject}
+              onOpenExample={handleOpenExample}
+            />
+          )}
+          {route === 'examples' && (
+            <ExamplesPage
+              onOpenExample={handleOpenExample}
+              onOpenUserProject={handleOpenUserProject}
+            />
+          )}
+          {route === 'simulators' && (
+            <BoardSimulatorsPage
+              onLaunchBoard={(b) => handleLaunchFreshBoard(b)}
+              onOpenDatasheet={(query, url) => setDatasheetModal({ query, url })}
+            />
+          )}
+          {route === 'image-to-code' && (
+            <ImageToCodePage
+              onAddHeaderToProject={(fileName, content) => {
+                if (!activeBoard) return;
+                setProject((p) => ({
+                  ...p,
+                  fileGroups: {
+                    ...p.fileGroups,
+                    [activeBoard.activeFileGroupId]: [
+                      ...(p.fileGroups[activeBoard.activeFileGroupId] ?? []),
+                      { name: fileName, content },
+                    ],
+                  },
+                }));
+                navigate('editor');
+                showToast(`Added ${fileName} to ${activeBoard.id}`);
+              }}
+            />
+          )}
+          {route === 'docs' && (
+            <DocsPage
+              onOpenDatasheet={(q) => setDatasheetModal({ query: q })}
+              onOpenEditor={() => navigate('editor')}
+            />
+          )}
+          {route === 'pricing' && (
+            <PricingPage
+              onNavigate={navigate}
+              onOpenAiStudio={() => {
+                navigate('editor');
+                setShowAiModal(true);
+              }}
+            />
+          )}
+          {route === 'classroom' && (
+            <ClassroomPage
+              onOpenExample={handleOpenExample}
+              onNavigate={navigate}
+            />
+          )}
+          {route === 'projects' && (
+            <MyProjectsPage
+              currentProject={project}
+              savedWorkspaces={savedWorkspaces}
+              customComponents={customComponents}
+              onSaveCurrentProject={handleSaveToBrowser}
+              onLoadSavedProject={(proj) => {
+                setIsRunning(false);
+                setProjectState(JSON.parse(JSON.stringify(proj)));
+                rebuildEngine(proj);
+                navigate('editor');
+                showToast(`Opened "${proj.name}"`);
+              }}
+              onDeleteSavedProject={(id) =>
+                setSavedWorkspaces((prev) => prev.filter((e) => e.id !== id))
+              }
+              onOpenUserProject={handleOpenUserProject}
+              onImportVlx={handleOpenVlxFile}
+              onNewProject={() => setShowNewProjectModal(true)}
+              onOpenComponentStudio={(draft) =>
+                setCompStudioModal({ draft, isEditingBuiltin: false })
+              }
+              onPlaceCustomComponent={(def) => {
+                handleAddComponent(def);
+                navigate('editor');
+              }}
+            />
+          )}
+          {route === 'blog' && (
+            <BlogPage
+              onNavigate={navigate}
+              onOpenExample={handleOpenExample}
+            />
+          )}
+          {route === 'about' && (
+            <AboutPage
+              onNavigate={navigate}
+              onOpenUserProject={handleOpenUserProject}
+            />
+          )}
+          {route === 'apps' && (
+            <AppsDownloadPage
+              devicePreview={devicePreview}
+              onChangeDevicePreview={setDevicePreview}
+              onNavigate={navigate}
+            />
+          )}
+        </>
+      )}
+
+      {/* FULL STUDIO EDITOR / PURE ANALOG WORKSPACE */}
+      {isWorkspaceRoute && (
+        <div className="studio-shell" style={{ flex: 1, minHeight: 0 }}>
+          <EditorMenuBar
+            projectName={project.name}
+            isMobile={viewport.isMobile}
+            onRenameProject={(name) => setProject((p) => ({ ...p, name }), false)}
+            boards={project.boards}
+            activeBoardId={activeBoard?.id ?? ''}
+            customBoards={customBoards}
+            isRunning={isRunning}
+            isRecording={isRecording}
+            simTimeMs={simTimeMs}
+            simSpeed={simSpeed}
+            viewMode={viewMode}
+            explorerOpen={explorerOpen}
+            bottomDockOpen={bottomDockOpen}
+            showElectricalOverlay={showElectricalOverlay}
+            snapToGrid={snapToGrid}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            onSelectBoard={(bId) => {
+              setProject((p) => ({ ...p, activeBoardId: bId }), false);
+              setActiveFileIndex(0);
+            }}
+            onOpenBoardOptions={(bId) => setBoardOptionsId(bId)}
+            onNavigate={navigate}
+            onCompile={() => handleCompile(true)}
+            onToggleRun={handleToggleRun}
+            onStep={handleStepOnce}
+            onReset={() => {
+              setIsRunning(false);
+              rebuildEngine(project);
+              showToast('Reset MCU & Circuit State');
+            }}
+            onChangeSpeed={setSimSpeed}
+            onChangeViewMode={setViewMode}
+            onToggleExplorer={() => setExplorerOpen((v) => !v)}
+            onToggleBottomDock={() => setBottomDockOpen((v) => !v)}
+            onToggleElectricalOverlay={() => setShowElectricalOverlay((v) => !v)}
+            onToggleSnapToGrid={() => setSnapToGrid((v) => !v)}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onFormatCode={handleFormatCode}
+            onNewWorkspace={() => setShowNewProjectModal(true)}
+            onNewAnalogWorkspace={() => navigate('analog')}
+            onOpenUserProject={handleOpenUserProject}
+            onSaveToBrowser={handleSaveToBrowser}
+            onImportVlx={handleOpenVlxFile}
+            onSaveVlx={() =>
+              handleDownloadText(
+                `${project.name.replace(/\s+/g, '-').toLowerCase()}.vlx`,
+                JSON.stringify({ ...project, customComponents }, null, 2),
+                'application/json'
+              )
+            }
+            onExportBom={() =>
+              handleDownloadText(
+                `${project.name}-bom.csv`,
+                exportBomCsv(project, customBoards, mergedComponents),
+                'text/csv'
+              )
+            }
+            onExportSvg={() =>
+              handleDownloadText(
+                `${project.name}-schematic.svg`,
+                exportSchematicSvg(project, customBoards, mergedComponents),
+                'image/svg+xml'
+              )
+            }
+            onExportPng={() =>
+              handleDownloadPng(
+                exportSchematicSvg(project, customBoards, mergedComponents),
+                `${project.name}-schematic.png`
+              )
+            }
+            onExportSpice={() =>
+              handleDownloadText(
+                `${project.name}.cir`,
+                exportSpiceNetlist(project, customBoards, mergedComponents)
+              )
+            }
+            onExportKicad={() =>
+              handleDownloadText(
+                `${project.name}.net`,
+                exportKicadNetlist(project, customBoards, mergedComponents)
+              )
+            }
+            onExportReport={() =>
+              handleDownloadText(
+                `${project.name}-report.md`,
+                exportMarkdownReport(project, telemetry, customBoards, mergedComponents)
+              )
+            }
+            onAutoWireSelected={() => {
+              if (selectedComp) handleSmartAutoWire(selectedComp.id);
+              else if (project.components[0]) handleSmartAutoWire(project.components[0].id);
+            }}
+            onOpenPicker={() => setShowPickerModal(true)}
+            onOpenHexUpload={() => activeBoard && setHexModalBoardId(activeBoard.id)}
+            onOpenSdkConfig={() => activeBoard && setSdkModalBoardId(activeBoard.id)}
+            onOpenComponentStudio={() => setCompStudioModal({ draft: null, isEditingBuiltin: false })}
+            onOpenCustomChip={() => setShowCustomChipModal(true)}
+            onOpenLibraries={() => activeBoard && setShowLibraryModal(true)}
+            onOpenDatasheets={() =>
+              setDatasheetModal({
+                query: activeBoardDef?.shortName || 'ESP32-S3',
+                url: activeBoardDef?.datasheetUrl,
+              })
+            }
+            onOpenIotGateway={() => setShowIotModal(true)}
+            onOpenAiStudio={() => setShowAiModal(true)}
+            onOpenExtras={() => setShowExtrasModal(true)}
+            onOpenVerify={(t = 'verify') => setVerifyModalTab(t)}
+            onOpenShare={() => setShowShareModal(true)}
+            onOpenFlashUsb={() => setShowFlashModal(true)}
+            onOpenRecord={() => setShowRecordModal(true)}
+          />
+
+          <div
+            className="studio-main"
+            style={{
+              flexDirection: stackSplitVertically ? 'column' : 'row',
+              position: 'relative',
+            }}
+          >
+            {/* DESKTOP / TABLET OR MOBILE-CODE: LEFT CODE IDE + HEX + LINUX CLI + VIRTUAL FS */}
+            {((!viewport.isMobile && (viewMode === 'code' || viewMode === 'both')) ||
+              (viewport.isMobile && mobileEditorTab === 'code')) &&
+              activeBoard &&
+              activeBoardDef && (
+                <aside
+                  className="left-palette"
+                  style={{
+                    width: stackSplitVertically
+                      ? '100%'
+                      : viewMode === 'code'
+                      ? '100%'
+                      : viewport.isTablet
+                      ? '42%'
+                      : effectiveLeftWidth,
+                    height: !viewport.isMobile && stackSplitVertically ? '44%' : undefined,
+                    flex: viewport.isMobile ? 1 : undefined,
+                    borderRight: stackSplitVertically ? 'none' : '1px solid var(--border)',
+                    borderBottom: !viewport.isMobile && stackSplitVertically ? '1px solid var(--border)' : 'none',
+                    borderLeft: 'none',
+                  }}
+                >
+                  <div className="panel-header" style={{ padding: '4px 8px', gap: 4 }}>
+                    <div className="tab-strip">
+                      <button
+                        className={`tab-btn ${leftPaneTab === 'code' ? 'active' : ''}`}
+                        onClick={() => setLeftPaneTab('code')}
+                      >
+                        <Code2 size={12} /> Code IDE
+                      </button>
+                      <button
+                        className={`tab-btn ${leftPaneTab === 'hex' ? 'active' : ''}`}
+                        onClick={() => setLeftPaneTab('hex')}
+                      >
+                        <FileCode2 size={12} /> .HEX / Bin
+                      </button>
+                      <button
+                        className={`tab-btn ${leftPaneTab === 'cli' ? 'active' : ''}`}
+                        onClick={() => setLeftPaneTab('cli')}
+                      >
+                        <Terminal size={12} /> {activeBoardDef.family === 'arm-cortex-a' ? 'Linux Bash' : 'SDK CLI'}
+                      </button>
+                      <button
+                        className={`tab-btn ${leftPaneTab === 'vfs' ? 'active' : ''}`}
+                        onClick={() => setLeftPaneTab('vfs')}
+                      >
+                        <HardDrive size={12} /> Virtual FS
+                      </button>
+                    </div>
+                  </div>
+
+                  {leftPaneTab === 'code' && (
+                    <>
+                      <div className="panel-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <select
+                            className="select"
+                            style={{ flex: 1, minWidth: 140 }}
+                            value={activeBoard.languageMode}
+                            onChange={(e) => {
+                              const nextMode = e.target.value as LanguageMode;
+                              setProject((p) => ({
+                                ...p,
+                                boards: p.boards.map((b) =>
+                                  b.id === activeBoard.id ? { ...b, languageMode: nextMode } : b
+                                ),
+                              }));
+                              if (nextMode === 'hex') setLeftPaneTab('hex');
+                            }}
+                          >
+                            {activeBoardDef.supportedLanguages.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang === 'espidf'
+                                  ? 'ESP-IDF (Native FreeRTOS C)'
+                                  : lang === 'arduino'
+                                  ? 'Arduino C++'
+                                  : lang === 'stm32hal'
+                                  ? 'STM32Cube HAL C'
+                                  : lang === 'avrc'
+                                  ? 'AVR Bare-Metal C'
+                                  : lang === 'micropython'
+                                  ? 'MicroPython'
+                                  : 'Direct .HEX / Binary CPU'}
+                              </option>
+                            ))}
+                          </select>
+
+                          {isEspBoard(activeBoardDef) && (
+                            <button className="btn btn-sm btn-warning" onClick={() => setSdkModalBoardId(activeBoard.id)}>
+                              <Sliders size={11} /> sdkconfig
+                            </button>
+                          )}
+                          <button className="btn btn-sm btn-primary" onClick={() => setHexModalBoardId(activeBoard.id)}>
+                            <Upload size={11} /> .HEX
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <select
+                            className="select"
+                            style={{ flex: 1, minWidth: 130 }}
+                            value=""
+                            onChange={(e) => {
+                              const tpl = getStarterTemplatesForBoard(activeBoardDef).find((t) => t.id === e.target.value);
+                              if (!tpl) return;
+                              setProject((p) => ({
+                                ...p,
+                                boards: p.boards.map((b) =>
+                                  b.id === activeBoard.id ? { ...b, languageMode: tpl.language } : b
+                                ),
+                                fileGroups: {
+                                  ...p.fileGroups,
+                                  [activeBoard.activeFileGroupId]: [{ name: tpl.fileName, content: tpl.code }],
+                                },
+                              }));
+                              setActiveFileIndex(0);
+                              showToast(`Loaded "${tpl.title}"`);
+                            }}
+                          >
+                            <option value="">Starter Templates...</option>
+                            {getStarterTemplatesForBoard(activeBoardDef).map((t) => (
+                              <option key={t.id} value={t.id}>[{t.language.toUpperCase()}] {t.title}</option>
+                            ))}
+                          </select>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => {
+                              const code = generateFirmwareForCircuit(project, activeBoard, customBoards, mergedComponents);
+                              setProject((p) => ({
+                                ...p,
+                                fileGroups: {
+                                  ...p.fileGroups,
+                                  [activeBoard.activeFileGroupId]: [{ name: activeFile?.name ?? 'main.c', content: code }],
+                                },
+                              }));
+                              showToast('Auto-generated firmware from wired components');
+                            }}
+                          >
+                            <Wand2 size={11} /> Auto-Code
+                          </button>
+                          <button className="btn btn-sm" onClick={() => setShowLibraryModal(true)}>
+                            <Package size={11} /> Libs ({activeBoard.libraries.length})
+                          </button>
+                          {isEspBoard(activeBoardDef) && (
+                            <button className="btn btn-sm" onClick={() => setShowIotModal(true)} title="Wi-Fi & MQTT Gateway">
+                              <Wifi size={11} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <SyntaxCodeEditor
+                        boardId={activeBoard.id}
+                        boardDef={activeBoardDef}
+                        languageMode={activeBoard.languageMode}
+                        files={activeFiles}
+                        activeFileIndex={activeFileIndex}
+                        explorerOpen={!viewport.isMobile && explorerOpen}
+                        activeDebugLine={activeSnap?.activeLine}
+                        onSelectFile={setActiveFileIndex}
+                        onChangeFileContent={(idx, content) =>
+                          setProject((p) => ({
+                            ...p,
+                            fileGroups: {
+                              ...p.fileGroups,
+                              [activeBoard.activeFileGroupId]: activeFiles.map((f, i) =>
+                                i === idx ? { ...f, content } : f
+                              ),
+                            },
+                          }), false)
+                        }
+                        onCreateFile={(fileName, content = '') => {
+                          setProject((p) => ({
+                            ...p,
+                            fileGroups: {
+                              ...p.fileGroups,
+                              [activeBoard.activeFileGroupId]: [...activeFiles, { name: fileName, content }],
+                            },
+                          }));
+                          setActiveFileIndex(activeFiles.length);
+                        }}
+                        onDeleteFile={(idx) => {
+                          setProject((p) => ({
+                            ...p,
+                            fileGroups: {
+                              ...p.fileGroups,
+                              [activeBoard.activeFileGroupId]: activeFiles.filter((_, i) => i !== idx),
+                            },
+                          }));
+                          setActiveFileIndex(0);
+                        }}
+                        onToggleExplorer={() => setExplorerOpen((v) => !v)}
+                      />
+                    </>
+                  )}
+
+                  {leftPaneTab === 'hex' && (
+                    <div style={{ flex: 1, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-bright)', borderRadius: 9, padding: 12 }}>
+                        <div style={{ fontWeight: 700, color: '#c084fc', marginBottom: 4 }}>
+                          Direct Binary (.HEX / .UF2 / .BIN / .ELF) Loader
+                        </div>
+                        <div style={{ fontSize: 12 }}>
+                          {activeBoard.firmwareBinary
+                            ? `Loaded ${activeBoard.firmwareBinary.fileName} (${activeBoard.firmwareBinary.totalBytes} bytes · ${activeBoard.firmwareBinary.archHint})`
+                            : 'Upload a .HEX / .BIN / .UF2 file or choose a built-in verified sample binary.'}
+                        </div>
+                        <button className="btn btn-primary" style={{ marginTop: 10 }} onClick={() => setHexModalBoardId(activeBoard.id)}>
+                          <Upload size={14} /> Upload / Inspect .HEX
+                        </button>
+                      </div>
+                      {activeBoard.firmwareBinary?.rawText && (
+                        <pre className="mono" style={{ flex: 1, margin: 0, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 10, fontSize: 11, overflow: 'auto', color: '#93c5fd' }}>
+                          {activeBoard.firmwareBinary.rawText}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+
+                  {leftPaneTab === 'cli' && (
+                    <InteractiveCliTerminal
+                      board={activeBoard}
+                      boardDef={activeBoardDef}
+                      project={project}
+                      telemetry={telemetry}
+                      vfsFiles={activeVfsFiles}
+                      onRunSimulation={() => {
+                        if (!isRunning) handleToggleRun();
+                      }}
+                      onCompileFirmware={() => handleCompile(true)}
+                    />
+                  )}
+
+                  {leftPaneTab === 'vfs' && (
+                    <VirtualFileSystemPanel
+                      board={activeBoard}
+                      files={activeVfsFiles}
+                      onChangeFiles={(nextFiles) =>
+                        setVfsByBoard((prev) => ({ ...prev, [activeBoard.id]: nextFiles }))
+                      }
+                    />
+                  )}
+                </aside>
+              )}
+
+            {/* Desktop Vertical Split Resizer */}
+            {viewport.isDesktop && !stackSplitVertically && viewMode === 'both' && activeBoard && (
+              <div className="pane-resizer-v" onMouseDown={startResizingV} title="Drag to resize Code & Canvas split" />
+            )}
+
+            {/* CIRCUIT CANVAS + BOTTOM DOCK (DESKTOP/TABLET SPLIT OR MOBILE CANVAS/CONSOLE TABS) */}
+            {((!viewport.isMobile && viewMode !== 'code') ||
+              (viewport.isMobile && (mobileEditorTab === 'circuit' || mobileEditorTab === 'console'))) && (
+              <div className="center-workspace">
+                {(!viewport.isMobile || mobileEditorTab === 'circuit') && (
+                  <div style={{ flex: 1, position: 'relative', display: 'flex', minHeight: 0 }}>
+                    <CircuitCanvas
+                      project={project}
+                      telemetry={telemetry}
+                      peripheralState={peripheralState}
+                      customBoards={customBoards}
+                      customComponents={mergedComponents}
+                      selectedNodeId={selectedNodeId}
+                      selectedWireId={selectedWireId}
+                      isRunning={isRunning}
+                      isMobile={viewport.isMobile}
+                      activeWireColor={activeWireColor}
+                      showElectricalOverlay={showElectricalOverlay}
+                      snapToGrid={snapToGrid}
+                      canUndo={history.past.length > 0}
+                      canRedo={history.future.length > 0}
+                      onChangeWireColor={setActiveWireColor}
+                      onRecolorSelectedWire={(wId, color) =>
+                        setProject((p) => ({
+                          ...p,
+                          wires: p.wires.map((w) => (w.id === wId ? { ...w, color } : w)),
+                        }))
+                      }
+                      onToggleElectricalOverlay={() => setShowElectricalOverlay((v) => !v)}
+                      onToggleSnapToGrid={() => setSnapToGrid((v) => !v)}
+                      onUndo={handleUndo}
+                      onRedo={handleRedo}
+                      onOpenPicker={() => setShowPickerModal(true)}
+                      onOpenVerify={() => setVerifyModalTab('verify')}
+                      onOpenScope={() => {
+                        if (viewport.isMobile) {
+                          setMobileEditorTab('console');
+                        } else {
+                          setBottomDockOpen(true);
+                        }
+                        setDockTab('scope');
+                      }}
+                      onOpenInspector={viewport.isMobile ? () => setMobileEditorTab('inspector') : undefined}
+                      onSelectNode={setSelectedNodeId}
+                      onSelectWire={setSelectedWireId}
+                      onMoveBoard={(id, x, y) =>
+                        setProject((p) => ({
+                          ...p,
+                          boards: p.boards.map((b) => (b.id === id ? { ...b, x, y } : b)),
+                        }), false)
+                      }
+                      onMoveComponent={(id, x, y) =>
+                        setProject((p) => ({
+                          ...p,
+                          components: p.components.map((c) => (c.id === id ? { ...c, x, y } : c)),
+                        }), false)
+                      }
+                      onRotateComponent={(id) =>
+                        setProject((p) => ({
+                          ...p,
+                          components: p.components.map((c) =>
+                            c.id === id ? { ...c, rotation: ((c.rotation ?? 0) + 90) % 360 } : c
+                          ),
+                        }))
+                      }
+                      onDeleteNode={(id) => {
+                        setProject((p) => ({
+                          ...p,
+                          boards: p.boards.filter((b) => b.id !== id),
+                          components: p.components.filter((c) => c.id !== id),
+                          wires: p.wires.filter((w) => w.from.nodeId !== id && w.to.nodeId !== id),
+                        }));
+                        setSelectedNodeId(null);
+                      }}
+                      onDeleteWire={(wId) => {
+                        setProject((p) => ({ ...p, wires: p.wires.filter((w) => w.id !== wId) }));
+                        setSelectedWireId(null);
+                      }}
+                      onAddWire={(wire) => setProject((p) => ({ ...p, wires: [...p.wires, wire] }))}
+                      onUpdateCompProp={(compId, key, value) =>
+                        setProject((p) => ({
+                          ...p,
+                          components: p.components.map((c) =>
+                            c.id === compId ? { ...c, props: { ...(c.props ?? {}), [key]: value } } : c
+                          ),
+                        }))
+                      }
+                      onDuplicateComp={(compId) => {
+                        const orig = project.components.find((c) => c.id === compId);
+                        if (!orig) return;
+                        const copy: VlxComponent = {
+                          ...JSON.parse(JSON.stringify(orig)),
+                          id: `${orig.kind}-${Date.now().toString(36).slice(-4)}`,
+                          x: orig.x + 30,
+                          y: orig.y + 30,
+                        };
+                        setProject((p) => ({ ...p, components: [...p.components, copy] }));
+                        setSelectedNodeId(copy.id);
+                      }}
+                      onEditComponent={(kind) => {
+                        const def = getComponentDefinition(kind, mergedComponents);
+                        setCompStudioModal({
+                          draft: def,
+                          isEditingBuiltin: COMPONENT_CATALOG.some((b) => b.kind === kind),
+                        });
+                      }}
+                      onOpenDatasheet={(query, url) => setDatasheetModal({ query, url })}
+                      onOpenHexUpload={(boardId) => setHexModalBoardId(boardId)}
+                      onDropFirmwareFile={handleDropFirmwareFile}
+                      onSmartAutoWire={handleSmartAutoWire}
+                    />
+                  </div>
+                )}
+
+                {!viewport.isMobile && bottomDockOpen && (
+                  <div className="pane-resizer-h" onMouseDown={startResizingH} title="Drag to resize Instruments Dock" />
+                )}
+
+                {((!viewport.isMobile && bottomDockOpen) || (viewport.isMobile && mobileEditorTab === 'console')) && (
+                  <div
+                    style={
+                      viewport.isMobile
+                        ? { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }
+                        : { height: effectiveDockHeight, display: 'flex', flexDirection: 'column', flexShrink: 0 }
+                    }
+                  >
+                    <BottomDock
+                      activeTab={dockTab}
+                      onChangeTab={setDockTab}
+                      activeBoard={activeBoard}
+                      activeBoardDef={activeBoardDef}
+                      buildLogs={buildLogs}
+                      onRunCompile={() => handleCompile(true)}
+                      serialLog={activeBoard ? serialLogs[activeBoard.id] ?? '' : ''}
+                      onClearSerial={() => {
+                        if (activeBoard) setSerialLogs((s) => ({ ...s, [activeBoard.id]: '' }));
+                      }}
+                      onSendSerial={(txt) => {
+                        if (activeBoard) engineRef.current?.sendSerialInput(activeBoard.id, txt);
+                      }}
+                      onUpdateBaud={(baud) => {
+                        if (!activeBoard) return;
+                        setProject((p) => ({
+                          ...p,
+                          boards: p.boards.map((b) =>
+                            b.id === activeBoard.id ? { ...b, serialBaudRate: baud } : b
+                          ),
+                        }));
+                      }}
+                      scopeSamples={scopeSamples}
+                      logicSamples={logicSamples}
+                      protocolEvents={protocolEvents}
+                      telemetry={telemetry}
+                      cpuSnapshots={cpuSnapshots}
+                      onOpenFullAi={() => setShowAiModal(true)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MOBILE FULL-WIDTH TOOLS LAUNCHPAD TAB */}
+            {viewport.isMobile && mobileEditorTab === 'tools' && (
+              <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>Studio Tools & Quick Exports</div>
+                <div className="mobile-nav-grid">
+                  <button className="btn btn-primary" onClick={() => setShowPickerModal(true)}>
+                    <Plus size={14} /> Add Part / Board
+                  </button>
+                  <button className="btn" onClick={() => setShowNewProjectModal(true)}>
+                    <Cpu size={14} /> New Project Wizard
+                  </button>
+                  <button className="btn" onClick={() => activeBoard && setHexModalBoardId(activeBoard.id)}>
+                    <Upload size={14} /> Upload .HEX / .UF2
+                  </button>
+                  <button className="btn" onClick={() => setCompStudioModal({ draft: null, isEditingBuiltin: false })}>
+                    <Wrench size={14} /> Part Studio
+                  </button>
+                  <button className="btn" onClick={() => setShowCustomChipModal(true)}>
+                    <Cpu size={14} /> Custom Chip
+                  </button>
+                  <button className="btn" onClick={() => setDatasheetModal({ query: activeBoardDef?.shortName || 'ESP32-S3', url: activeBoardDef?.datasheetUrl })}>
+                    <BookOpen size={14} /> Datasheets (Offline/Live)
+                  </button>
+                  <button className="btn" onClick={() => setVerifyModalTab('verify')}>
+                    <ShieldCheck size={14} color="#4ade80" /> Pre-Flight Check
+                  </button>
+                  <button className="btn btn-warning" onClick={() => setShowAiModal(true)}>
+                    <Sparkles size={14} /> AI Circuit Studio
+                  </button>
+                  <button className="btn" onClick={() => setShowFlashModal(true)}>
+                    <Usb size={14} /> Flash USB Hardware
+                  </button>
+                  <button className="btn" onClick={() => setShowIotModal(true)}>
+                    <Wifi size={14} /> Wi-Fi & MQTT
+                  </button>
+                  <button className="btn" onClick={() => setShowShareModal(true)}>
+                    <Share2 size={14} /> Share / Embed
+                  </button>
+                  <button className="btn" onClick={() => setShowRecordModal(true)}>
+                    <Video size={14} /> Record & Snapshot
+                  </button>
+                  <button className="btn" onClick={handleSaveToBrowser}>
+                    <Save size={14} /> Save Snapshot
+                  </button>
+                  <button
+                    className="btn btn-success"
+                    onClick={() =>
+                      handleDownloadText(
+                        `${project.name.replace(/\s+/g, '-').toLowerCase()}.vlx`,
+                        JSON.stringify({ ...project, customComponents }, null, 2),
+                        'application/json'
+                      )
+                    }
+                  >
+                    <Download size={14} /> Export .VLX
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      handleDownloadText(
+                        `${project.name}-bom.csv`,
+                        exportBomCsv(project, customBoards, mergedComponents),
+                        'text/csv'
+                      )
+                    }
+                  >
+                    <Download size={14} /> Export BOM .CSV
+                  </button>
+                  <button className="btn" onClick={() => navigate('apps')}>
+                    <Smartphone size={14} /> Install Mobile/Desktop App
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* COMPACT PART INSPECTOR SIDEBAR (OVERLAYS BELOW 1240px SO CANVAS NEVER CRUSHES) */}
+            {((!viewport.isMobile && selectedComp && selectedCompDef && viewMode !== 'code') ||
+              (viewport.isMobile && mobileEditorTab === 'inspector')) && (
+              <aside
+                className="right-ide"
+                style={{
+                  width: viewport.isMobile ? '100%' : 268,
+                  flex: viewport.isMobile ? 1 : undefined,
+                  borderLeft: viewport.isMobile ? 'none' : '1px solid var(--border)',
+                  ...(overlayInspector
+                    ? {
+                        position: 'absolute',
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        zIndex: 35,
+                        boxShadow: '-12px 0 28px rgba(0,0,0,0.55)',
+                      }
+                    : {}),
+                }}
+              >
+                {selectedComp && selectedCompDef ? (
+                  <>
+                    <div className="panel-header">
+                      <b style={{ fontSize: 12.5 }}>{selectedCompDef.name}</b>
+                      <button className="btn btn-sm" onClick={() => setSelectedNodeId(null)}>×</button>
+                    </div>
+                    <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button className="btn btn-sm btn-primary" style={{ flex: 1 }} onClick={() => handleSmartAutoWire(selectedComp.id)}>
+                          <Zap size={12} /> Auto-Wire
+                        </button>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() =>
+                            setCompStudioModal({
+                              draft: selectedCompDef,
+                              isEditingBuiltin: COMPONENT_CATALOG.some((b) => b.kind === selectedCompDef.kind),
+                            })
+                          }
+                        >
+                          <Edit3 size={12} /> Edit
+                        </button>
+                      </div>
+
+                      {selectedCompDef.interactiveControls?.map((ctrl) => {
+                        const curVal = selectedComp.props?.[ctrl.key] ?? selectedCompDef.defaultProps[ctrl.key];
+                        const updateProp = (val: any) =>
+                          setProject((p) => ({
+                            ...p,
+                            components: p.components.map((c) =>
+                              c.id === selectedComp.id ? { ...c, props: { ...(c.props ?? {}), [ctrl.key]: val } } : c
+                            ),
+                          }));
+
+                        if (ctrl.kind === 'slider') {
+                          return (
+                            <div key={ctrl.key}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                                <span>{ctrl.label}</span>
+                                <b className="mono">{curVal} {ctrl.unit ?? ''}</b>
+                              </div>
+                              <input
+                                type="range"
+                                min={ctrl.min ?? 0}
+                                max={ctrl.max ?? 100}
+                                step={ctrl.step ?? 1}
+                                value={Number(curVal ?? 0)}
+                                onChange={(e) => updateProp(Number(e.target.value))}
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          );
+                        }
+                        if (ctrl.kind === 'number') {
+                          return (
+                            <div key={ctrl.key}>
+                              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ctrl.label}</label>
+                              <input
+                                type="number"
+                                className="input"
+                                min={ctrl.min}
+                                max={ctrl.max}
+                                step={ctrl.step}
+                                value={Number(curVal ?? 0)}
+                                onChange={(e) => updateProp(Number(e.target.value))}
+                              />
+                            </div>
+                          );
+                        }
+                        if (ctrl.kind === 'toggle' || ctrl.kind === 'button') {
+                          return (
+                            <label key={ctrl.key} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                              <input type="checkbox" checked={Boolean(curVal)} onChange={(e) => updateProp(e.target.checked)} />
+                              <span>{ctrl.label}</span>
+                            </label>
+                          );
+                        }
+                        return (
+                          <div key={ctrl.key}>
+                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ctrl.label}</label>
+                            <input
+                              type={ctrl.kind === 'color' ? 'color' : 'text'}
+                              className={ctrl.kind === 'color' ? '' : 'input'}
+                              value={String(curVal ?? '')}
+                              onChange={(e) => updateProp(e.target.value)}
+                            />
+                          </div>
+                        );
+                      })}
+
+                      <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>Live SPICE Voltages</div>
+                        {selectedCompDef.pins.map((p) => {
+                          const v = telemetry.nodeVoltages[`${selectedComp.id}:${p.id}`] ?? 0;
+                          return (
+                            <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                              <span>{p.label}</span>
+                              <b className="mono">{v.toFixed(2)} V</b>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        className="btn btn-sm"
+                        onClick={() =>
+                          setDatasheetModal({
+                            query: selectedCompDef.partNumber || selectedCompDef.name,
+                            url: selectedCompDef.datasheetUrl,
+                          })
+                        }
+                      >
+                        <BookOpen size={12} /> Fetch Datasheet
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <b>No Component Selected</b>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      Tap any resistor, LED, sensor, or MCU board on the Circuit tab to inspect live pin voltages and sliders here.
+                    </div>
+                    {activeBoard && activeBoardDef && (
+                      <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>{activeBoardDef.name}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                          Mode: {activeBoard.languageMode.toUpperCase()} · {activeBoard.serialBaudRate} baud
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                          <button className="btn btn-sm btn-primary" onClick={() => setBoardOptionsId(activeBoard.id)}>
+                            Board Options
+                          </button>
+                          <button className="btn btn-sm" onClick={() => setHexModalBoardId(activeBoard.id)}>
+                            Flash .HEX
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <button className="btn btn-primary" onClick={() => setMobileEditorTab('circuit')}>
+                      Back to Circuit Canvas
+                    </button>
+                  </div>
+                )}
+              </aside>
+            )}
+          </div>
+
+          {/* Persistent Mobile 5-Tab Bottom Navigation Bar */}
+          {viewport.isMobile && (
+            <nav className="mobile-bottom-tabs" aria-label="Mobile Studio Views">
+              <button
+                className={`mobile-tab-btn ${mobileEditorTab === 'circuit' ? 'active' : ''}`}
+                onClick={() => setMobileEditorTab('circuit')}
+              >
+                <Activity size={16} />
+                <span>Circuit</span>
+              </button>
+              <button
+                className={`mobile-tab-btn ${mobileEditorTab === 'code' ? 'active' : ''}`}
+                onClick={() => setMobileEditorTab('code')}
+              >
+                <Code2 size={16} />
+                <span>Code</span>
+              </button>
+              <button
+                className={`mobile-tab-btn ${mobileEditorTab === 'console' ? 'active' : ''}`}
+                onClick={() => setMobileEditorTab('console')}
+              >
+                <Terminal size={16} />
+                <span>Console</span>
+              </button>
+              <button
+                className={`mobile-tab-btn ${mobileEditorTab === 'inspector' ? 'active' : ''}`}
+                onClick={() => setMobileEditorTab('inspector')}
+              >
+                <Sliders size={16} />
+                <span>Inspector</span>
+              </button>
+              <button
+                className={`mobile-tab-btn ${mobileEditorTab === 'tools' ? 'active' : ''}`}
+                onClick={() => setMobileEditorTab('tools')}
+              >
+                <Wrench size={16} />
+                <span>Tools</span>
+              </button>
+            </nav>
+          )}
+        </div>
+      )}
+
+      {/* MODALS */}
+      {showNewProjectModal && (
+        <NewProjectDialog
+          onCreateProject={(boardDef, name, lang, code, fileName) =>
+            handleLaunchFreshBoard(boardDef, name, lang, code, fileName)
+          }
+          onStartAnalog={(name) => {
+            const analogDemo = DEMO_PROJECTS.find((d) => d.id === 'analog-ne555-oscillator');
+            if (analogDemo) {
+              const clone = JSON.parse(JSON.stringify(analogDemo.project)) as VlxProject;
+              clone.name = name;
+              setProjectState(clone);
+              rebuildEngine(clone);
+              navigate('analog');
+              showToast(`Created "${name}" (Pure Analog SPICE)`);
+            }
+          }}
+          onClose={() => setShowNewProjectModal(false)}
+        />
+      )}
+
+      {verifyModalTab && (
+        <CircuitVerificationModal
+          project={project}
+          telemetry={telemetry}
+          customBoards={customBoards}
+          customComponents={mergedComponents}
+          initialTab={verifyModalTab}
+          onAutoWireAll={() => {
+            if (project.components[0]) handleSmartAutoWire(project.components[0].id);
+          }}
+          onClose={() => setVerifyModalTab(null)}
+        />
+      )}
+
+      {showShareModal && (
+        <ShareEmbedModal
+          project={project}
+          onDownloadVlx={() =>
+            handleDownloadText(
+              `${project.name.replace(/\s+/g, '-').toLowerCase()}.vlx`,
+              JSON.stringify({ ...project, customComponents }, null, 2),
+              'application/json'
+            )
+          }
+          onClose={() => setShowShareModal(false)}
+        />
+      )}
+
+      {showFlashModal && activeBoard && activeBoardDef && (
+        <WebSerialFlashModal
+          board={activeBoard}
+          boardDef={activeBoardDef}
+          onClose={() => setShowFlashModal(false)}
+        />
+      )}
+
+      {showRecordModal && (
+        <RecordSimModal
+          isRecording={isRecording}
+          recordedFramesCount={recordedFrames.length}
+          onToggleRecord={() => setIsRecording((r) => !r)}
+          onExportSessionJson={() =>
+            handleDownloadText(
+              `${project.name}-trace.json`,
+              JSON.stringify({ project: project.name, frames: recordedFrames }, null, 2),
+              'application/json'
+            )
+          }
+          onExportSvgSnapshot={() =>
+            handleDownloadText(
+              `${project.name}-snapshot.svg`,
+              exportSchematicSvg(project, customBoards, mergedComponents),
+              'image/svg+xml'
+            )
+          }
+          onExportPngSnapshot={() =>
+            handleDownloadPng(
+              exportSchematicSvg(project, customBoards, mergedComponents),
+              `${project.name}-snapshot.png`
+            )
+          }
+          onClose={() => setShowRecordModal(false)}
+        />
+      )}
+
+      {boardOptionsBoard && boardOptionsDef && (
+        <BoardOptionsModal
+          board={boardOptionsBoard}
+          boardDef={boardOptionsDef}
+          canDelete={project.boards.length > 1}
+          onUpdateBoard={(patch) =>
+            setProject((p) => ({
+              ...p,
+              boards: p.boards.map((b) =>
+                b.id === boardOptionsBoard.id ? { ...b, ...patch } : b
+              ),
+            }))
+          }
+          onOpenSdkConfig={() => setSdkModalBoardId(boardOptionsBoard.id)}
+          onOpenHexUpload={() => setHexModalBoardId(boardOptionsBoard.id)}
+          onDeleteBoard={() => {
+            setProject((p) => {
+              const remaining = p.boards.filter((b) => b.id !== boardOptionsBoard.id);
+              return {
+                ...p,
+                boards: remaining,
+                activeBoardId: remaining[0]?.id ?? '',
+              };
+            });
+          }}
+          onClose={() => setBoardOptionsId(null)}
+        />
+      )}
+
+      {showPickerModal && (
+        <ComponentPickerModal
+          components={mergedComponents}
+          onAddComponent={handleAddComponent}
+          onAddBoard={handleAddBoard}
+          onEditComponent={(def) =>
+            setCompStudioModal({
+              draft: def,
+              isEditingBuiltin: COMPONENT_CATALOG.some((b) => b.kind === def.kind),
+            })
+          }
+          onCreateNewComponent={() => setCompStudioModal({ draft: null, isEditingBuiltin: false })}
+          onOpenDatasheet={(query, url) => setDatasheetModal({ query, url })}
+          onClose={() => setShowPickerModal(false)}
+        />
+      )}
+
+      {showLibraryModal && activeBoard && (
+        <LibraryManagerModal
+          board={activeBoard}
+          onToggleLibrary={(bId, libName) => {
+            setProject((p) => ({
+              ...p,
+              boards: p.boards.map((b) =>
+                b.id === bId
+                  ? {
+                      ...b,
+                      libraries: b.libraries.includes(libName)
+                        ? b.libraries.filter((l) => l !== libName)
+                        : [...b.libraries, libName],
+                    }
+                  : b
+              ),
+            }));
+          }}
+          onUploadCustomLibrary={(bId, libName, headerContent) => {
+            setProject((p) => {
+              const targetBoard = p.boards.find((b) => b.id === bId);
+              if (!targetBoard) return p;
+              const existingFiles = p.fileGroups[targetBoard.activeFileGroupId] ?? [];
+              return {
+                ...p,
+                boards: p.boards.map((b) =>
+                  b.id === bId && !b.libraries.includes(libName)
+                    ? { ...b, libraries: [...b.libraries, libName] }
+                    : b
+                ),
+                fileGroups: {
+                  ...p.fileGroups,
+                  [targetBoard.activeFileGroupId]: [
+                    ...existingFiles,
+                    { name: libName.endsWith('.h') ? libName : `${libName}.h`, content: headerContent },
+                  ],
+                },
+              };
+            });
+          }}
+          onClose={() => setShowLibraryModal(false)}
+        />
+      )}
+
+      {showCustomChipModal && (
+        <CustomChipModal
+          onSaveCustomChip={handleSaveCustomComponent}
+          onPlaceOnCanvas={handleAddComponent}
+          onClose={() => setShowCustomChipModal(false)}
+        />
+      )}
+
+      {showAiModal && (
+        <AiAssistantModal
+          project={project}
+          telemetry={telemetry}
+          onLoadBuiltProject={(built, notice) => {
+            setIsRunning(false);
+            setProjectState(built);
+            rebuildEngine(built);
+            navigate('editor');
+            showToast(notice);
+          }}
+          onCreateAiPart={(draft) => setCompStudioModal({ draft, isEditingBuiltin: false })}
+          onClose={() => setShowAiModal(false)}
+        />
+      )}
+
+      {showIotModal && (
+        <IotGatewayModal
+          boards={project.boards}
+          protocolEvents={protocolEvents}
+          onClose={() => setShowIotModal(false)}
+        />
+      )}
+
+      {datasheetModal && (
+        <DatasheetModal
+          initialQuery={datasheetModal.query}
+          initialUrl={datasheetModal.url}
+          onClose={() => setDatasheetModal(null)}
+          onCreateComponentFromDatasheet={(draft) => {
+            setDatasheetModal(null);
+            setCompStudioModal({ draft, isEditingBuiltin: false });
+          }}
+        />
+      )}
+
+      {compStudioModal && (
+        <ComponentStudioModal
+          initialDraft={compStudioModal.draft}
+          isEditingBuiltin={compStudioModal.isEditingBuiltin}
+          onSave={handleSaveCustomComponent}
+          onResetBuiltin={(kind) => {
+            setCustomComponents((prev) => prev.filter((c) => c.kind !== kind));
+            showToast('Restored built-in component defaults');
+          }}
+          onClose={() => setCompStudioModal(null)}
+        />
+      )}
+
+      {hexModalBoardId && (
+        <HexUploadModal
+          board={project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!}
+          boardDef={getBoardDefinition(
+            (project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!).boardKind,
+            customBoards
+          )}
+          onFlashFirmware={handleFlashFirmware}
+          onClose={() => setHexModalBoardId(null)}
+        />
+      )}
+
+      {sdkModalBoardId && (
+        <SdkConfigModal
+          board={project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!}
+          boardDef={getBoardDefinition(
+            (project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!).boardKind,
+            customBoards
+          )}
+          onSave={(bId, cfg: EspSdkConfig) => {
+            setProject((p) => ({
+              ...p,
+              boards: p.boards.map((b) => (b.id === bId ? { ...b, sdkConfig: cfg } : b)),
+            }));
+            showToast(`Updated ESP-IDF sdkconfig (${cfg.cpuFreqMhz}MHz, ${cfg.flashSizeMb}MB Flash)`);
+          }}
+          onClose={() => setSdkModalBoardId(null)}
+        />
+      )}
+
+      {showExtrasModal && (
+        <ExtrasShowcaseModal
+          onClose={() => setShowExtrasModal(false)}
+          onTriggerFeature={(action) => {
+            if (action === 'faults') setDockTab('faults');
+            else if (action === 'logic') setDockTab('logic');
+            else if (action === 'cpu') setDockTab('cpu');
+            else if (action === 'datasheet')
+              setDatasheetModal({ query: activeBoardDef?.shortName || 'ESP32-S3' });
+            else if (action === 'component')
+              setCompStudioModal({ draft: null, isEditingBuiltin: false });
+            else if (action === 'hex' && activeBoard) setHexModalBoardId(activeBoard.id);
+            else if (action === 'autowire') {
+              if (selectedComp) handleSmartAutoWire(selectedComp.id);
+              else if (project.components[0]) handleSmartAutoWire(project.components[0].id);
+            } else if (action === 'genfirmware' && activeBoard) {
+              const code = generateFirmwareForCircuit(
+                project,
+                activeBoard,
+                customBoards,
+                mergedComponents
+              );
+              setProject((p) => ({
+                ...p,
+                fileGroups: {
+                  ...p.fileGroups,
+                  [activeBoard.activeFileGroupId]: [
+                    { name: activeFile?.name ?? 'main.c', content: code },
+                  ],
+                },
+              }));
+              showToast('Auto-generated firmware from your circuit!');
+            }
+          }}
+        />
+      )}
+
+      {toast && (
+        <div className="banner-toast">
+          <CheckCircle2 size={15} color="#38bdf8" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,359 @@
+import type {
+  BoardDefinition,
+  CircuitTelemetry,
+  ComponentDefinition,
+  CpuDebugSnapshot,
+  ProtocolEvent,
+  VlxProject,
+} from '../types/circuit';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { getComponentDefinition } from '../catalog/componentCatalog';
+import { createBoardRunner, type BoardRunner } from './mcuEmulators';
+import {
+  createSpiceMemory,
+  solveCircuitElectricalNetwork,
+  type McuRuntimePinMap,
+  type SpiceMemoryState,
+} from './spiceSolver';
+
+export interface ScopeSample {
+  tMs: number;
+  channels: [number, number, number, number];
+}
+
+export interface LogicSample {
+  tMs: number;
+  bits: number; // 8-bit bitmask
+}
+
+export interface PeripheralVisualState {
+  lcdLines: Record<string, string[]>; // componentId -> lines
+  oledText: Record<string, string[]>; // componentId -> lines
+  neopixels: Record<string, Array<[number, number, number]>>; // componentId -> rgb array
+  servoAngles: Record<string, number>; // componentId -> degrees 0..180
+  shiftRegisterBits: Record<string, number>; // componentId -> 8-bit
+}
+
+export class SimulationEngine {
+  private runners = new Map<string, BoardRunner>();
+  private spiceMem: SpiceMemoryState = createSpiceMemory();
+  private latestTelemetry: CircuitTelemetry;
+  private serialLogs: Record<string, string> = {};
+  private protocolEvents: ProtocolEvent[] = [];
+  private scopeBuffer: ScopeSample[] = [];
+  private logicBuffer: LogicSample[] = [];
+  private simTimeMs = 0;
+  private peripheralState: PeripheralVisualState = {
+    lcdLines: {},
+    oledText: {},
+    neopixels: {},
+    servoAngles: {},
+    shiftRegisterBits: {},
+  };
+  private lcdCursor: Record<string, { x: number; y: number }> = {};
+  private oledPending: Record<string, string[]> = {};
+
+  constructor(
+    private project: VlxProject,
+    private customBoards: BoardDefinition[] = [],
+    private customComponents: ComponentDefinition[] = []
+  ) {
+    this.latestTelemetry = solveCircuitElectricalNetwork(
+      project,
+      {},
+      this.spiceMem,
+      0.016,
+      customBoards,
+      customComponents
+    );
+    this.initRunners();
+  }
+
+  private initRunners(): void {
+    this.runners.clear();
+    for (const board of this.project.boards) {
+      const def = getBoardDefinition(board.boardKind, this.customBoards);
+      const files = this.project.fileGroups[board.activeFileGroupId] ?? [];
+      const mainFile = files[0]?.content ?? '';
+      if (!this.serialLogs[board.id]) this.serialLogs[board.id] = '';
+
+      const runner = createBoardRunner(board, def, mainFile, {
+        onSerialOut: (txt) => {
+          const prev = this.serialLogs[board.id] ?? '';
+          const next = (prev + txt).slice(-12000);
+          this.serialLogs[board.id] = next;
+          // Multi-board cross-UART forwarding if UART TX is wired to another board's RX!
+          this.forwardUartCrossTalk(board.id, txt);
+        },
+        onProtocolEvent: (ev) => {
+          this.protocolEvents.unshift({
+            ...ev,
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            timeMs: Math.round(this.simTimeMs),
+          });
+          if (this.protocolEvents.length > 80) this.protocolEvents.pop();
+        },
+        readPinVoltage: (pinIdOrGpio) => {
+          if (typeof pinIdOrGpio === 'string') {
+            return this.latestTelemetry.nodeVoltages[`${board.id}:${pinIdOrGpio}`] ?? 0;
+          }
+          const matched = def.pins.find((p) => p.gpioNumber === pinIdOrGpio);
+          if (matched) {
+            return this.latestTelemetry.nodeVoltages[`${board.id}:${matched.id}`] ?? 0;
+          }
+          return 0;
+        },
+        readDistanceCm: () => {
+          const us = this.project.components.find((c) => c.kind === 'hcsr04');
+          return Number(us?.props?.distanceCm ?? 42);
+        },
+        readDht: () => {
+          const dht = this.project.components.find(
+            (c) => c.kind === 'dht22' || c.kind === 'dht11'
+          );
+          return {
+            tempC: Number(dht?.props?.temperatureC ?? 24.5),
+            humidity: Number(dht?.props?.humidity ?? 52),
+          };
+        },
+        readNfcUid: () => {
+          const nfc = this.project.components.find(
+            (c) => c.kind === 'pn532-nfc' || c.kind === 'mfrc522-rfid'
+          );
+          if (nfc?.props?.cardPresent) {
+            return String(nfc.props.cardUid ?? '04:A3:29:7B:1C:40:80');
+          }
+          return null;
+        },
+        onLcdCommand: (cmd) => {
+          const lcds = this.project.components.filter((c) => c.kind.startsWith('lcd-'));
+          for (const lcd of lcds) {
+            const cDef = getComponentDefinition(lcd.kind, this.customComponents);
+            const rows = Number(lcd.props?.rows ?? cDef.defaultProps.rows ?? 2);
+            const cols = Number(lcd.props?.cols ?? cDef.defaultProps.cols ?? 16);
+            if (!this.peripheralState.lcdLines[lcd.id] || cmd.type === 'clear' || cmd.type === 'init') {
+              this.peripheralState.lcdLines[lcd.id] = Array.from({ length: rows }, () =>
+                ' '.repeat(cols)
+              );
+              this.lcdCursor[lcd.id] = { x: 0, y: 0 };
+            }
+            if (cmd.type === 'cursor') {
+              this.lcdCursor[lcd.id] = { x: cmd.x ?? 0, y: cmd.y ?? 0 };
+            } else if (cmd.type === 'print' && cmd.text) {
+              const cur = this.lcdCursor[lcd.id] ?? { x: 0, y: 0 };
+              const lines = [...this.peripheralState.lcdLines[lcd.id]];
+              const rowIdx = Math.max(0, Math.min(rows - 1, cur.y));
+              const lineChars = lines[rowIdx].padEnd(cols, ' ').split('');
+              for (let i = 0; i < cmd.text.length && cur.x + i < cols; i++) {
+                lineChars[cur.x + i] = cmd.text[i];
+              }
+              lines[rowIdx] = lineChars.join('');
+              this.peripheralState.lcdLines[lcd.id] = lines;
+              cur.x += cmd.text.length;
+            }
+          }
+        },
+        onOledCommand: (cmd) => {
+          const oleds = this.project.components.filter((c) => c.kind.startsWith('oled-'));
+          for (const o of oleds) {
+            if (cmd.type === 'clear') {
+              this.oledPending[o.id] = [];
+            } else if (cmd.type === 'text' && cmd.text) {
+              const buf = this.oledPending[o.id] ?? [];
+              const textParts = cmd.text.split('\n').filter((s) => s.length > 0);
+              buf.push(...textParts);
+              this.oledPending[o.id] = buf.slice(-6);
+            } else if (cmd.type === 'display') {
+              this.peripheralState.oledText[o.id] = [...(this.oledPending[o.id] ?? [])];
+            }
+          }
+        },
+        onNeoPixelUpdate: (pixels) => {
+          const neos = this.project.components.filter((c) => c.kind.startsWith('neopixel-'));
+          for (const n of neos) {
+            this.peripheralState.neopixels[n.id] = pixels;
+          }
+        },
+        onServoAngle: (_gpio, angle) => {
+          const servos = this.project.components.filter((c) => c.kind.startsWith('servo-'));
+          for (const s of servos) {
+            this.peripheralState.servoAngles[s.id] = angle;
+          }
+        },
+        onShiftOut: (val) => {
+          const regs = this.project.components.filter((c) => c.kind === 'ic-74hc595');
+          for (const r of regs) {
+            this.peripheralState.shiftRegisterBits[r.id] = val;
+          }
+        },
+      });
+      this.runners.set(board.id, runner);
+    }
+  }
+
+  private forwardUartCrossTalk(sourceBoardId: string, text: string): void {
+    // Check if sourceBoard's TX pin shares a wire to another board's RX pin
+    for (const w of this.project.wires) {
+      let targetBoardId: string | null = null;
+      if (w.from.nodeId === sourceBoardId && w.to.nodeId !== sourceBoardId) {
+        if (w.from.pinId.includes('TX') || w.from.pinId === 'D1' || w.from.pinId === 'GP0') {
+          targetBoardId = w.to.nodeId;
+        }
+      } else if (w.to.nodeId === sourceBoardId && w.from.nodeId !== sourceBoardId) {
+        if (w.to.pinId.includes('TX') || w.to.pinId === 'D1' || w.to.pinId === 'GP0') {
+          targetBoardId = w.from.nodeId;
+        }
+      }
+      if (targetBoardId && this.runners.has(targetBoardId)) {
+        this.runners.get(targetBoardId)?.sendSerialRx?.(text);
+        const rxBoard = this.project.boards.find((b) => b.id === targetBoardId);
+        if (rxBoard) {
+          this.protocolEvents.unshift({
+            id: `${Date.now()}-uart`,
+            timeMs: Math.round(this.simTimeMs),
+            bus: 'UART',
+            boardId: targetBoardId,
+            summary: `${sourceBoardId} -> ${targetBoardId} UART RX`,
+            detail: text.trim().slice(0, 60),
+          });
+        }
+      }
+    }
+  }
+
+  public updateProjectTopology(project: VlxProject): void {
+    this.project = project;
+  }
+
+  public sendSerialInput(boardId: string, text: string): void {
+    this.runners.get(boardId)?.sendSerialRx?.(text);
+    this.serialLogs[boardId] = (this.serialLogs[boardId] ?? '') + `> ${text}\r\n`;
+  }
+
+  public step(dtMs: number): void {
+    this.simTimeMs += dtMs;
+    const allPinDrives: McuRuntimePinMap = {};
+
+    for (const runner of this.runners.values()) {
+      runner.step(dtMs);
+      Object.assign(allPinDrives, runner.getPinDrives());
+    }
+
+    // Update interactive PWM servos connected to PWM pins
+    for (const comp of this.project.components) {
+      if (comp.kind.startsWith('servo-')) {
+        const sigWire = this.project.wires.find(
+          (w) =>
+            (w.from.nodeId === comp.id && w.from.pinId === 'SIG') ||
+            (w.to.nodeId === comp.id && w.to.pinId === 'SIG')
+        );
+        if (sigWire) {
+          const peer = sigWire.from.nodeId === comp.id ? sigWire.to : sigWire.from;
+          const drv = allPinDrives[`${peer.nodeId}:${peer.pinId}`];
+          if (drv && drv.mode === 'pwm') {
+            this.peripheralState.servoAngles[comp.id] = Math.round(drv.pwmDuty * 180);
+          }
+        }
+      }
+    }
+
+    this.latestTelemetry = solveCircuitElectricalNetwork(
+      this.project,
+      allPinDrives,
+      this.spiceMem,
+      dtMs / 1000,
+      this.customBoards,
+      this.customComponents
+    );
+
+    // Record Oscilloscope channels (CH1-CH4 from oscilloscope pod or active board first 4 driven/wired pins)
+    const ch = this.sampleOscilloscopeChannels();
+    this.scopeBuffer.push({ tMs: Math.round(this.simTimeMs), channels: ch });
+    if (this.scopeBuffer.length > 240) this.scopeBuffer.shift();
+
+    // Record 8-ch Logic Analyzer bits
+    let bits = 0;
+    const activeBoard =
+      this.project.boards.find((b) => b.id === this.project.activeBoardId) ?? this.project.boards[0];
+    if (activeBoard) {
+      const def = getBoardDefinition(activeBoard.boardKind, this.customBoards);
+      const gpios = def.pins.filter((p) => p.gpioNumber !== undefined).slice(0, 8);
+      gpios.forEach((p, idx) => {
+        const v = this.latestTelemetry.nodeVoltages[`${activeBoard.id}:${p.id}`] ?? 0;
+        if (v >= 1.65) bits |= 1 << idx;
+      });
+    }
+    this.logicBuffer.push({ tMs: Math.round(this.simTimeMs), bits });
+    if (this.logicBuffer.length > 240) this.logicBuffer.shift();
+  }
+
+  private sampleOscilloscopeChannels(): [number, number, number, number] {
+    const scopeComp = this.project.components.find((c) => c.kind === 'oscilloscope-probe');
+    if (scopeComp) {
+      return [
+        this.latestTelemetry.nodeVoltages[`${scopeComp.id}:CH1`] ?? 0,
+        this.latestTelemetry.nodeVoltages[`${scopeComp.id}:CH2`] ?? 0,
+        this.latestTelemetry.nodeVoltages[`${scopeComp.id}:CH3`] ?? 0,
+        this.latestTelemetry.nodeVoltages[`${scopeComp.id}:CH4`] ?? 0,
+      ];
+    }
+    const activeBoard =
+      this.project.boards.find((b) => b.id === this.project.activeBoardId) ?? this.project.boards[0];
+    if (!activeBoard) return [0, 0, 0, 0];
+
+    // Pick wired signal pins on the active board first
+    const wiredPins: string[] = [];
+    for (const w of this.project.wires) {
+      if (w.from.nodeId === activeBoard.id && !wiredPins.includes(w.from.pinId)) {
+        wiredPins.push(w.from.pinId);
+      } else if (w.to.nodeId === activeBoard.id && !wiredPins.includes(w.to.pinId)) {
+        wiredPins.push(w.to.pinId);
+      }
+    }
+    const def = getBoardDefinition(activeBoard.boardKind, this.customBoards);
+    for (const p of def.pins) {
+      if (wiredPins.length >= 4) break;
+      if (p.type !== 'vcc' && p.type !== 'gnd' && !wiredPins.includes(p.id)) {
+        wiredPins.push(p.id);
+      }
+    }
+    return [
+      this.latestTelemetry.nodeVoltages[`${activeBoard.id}:${wiredPins[0] ?? ''}`] ?? 0,
+      this.latestTelemetry.nodeVoltages[`${activeBoard.id}:${wiredPins[1] ?? ''}`] ?? 0,
+      this.latestTelemetry.nodeVoltages[`${activeBoard.id}:${wiredPins[2] ?? ''}`] ?? 0,
+      this.latestTelemetry.nodeVoltages[`${activeBoard.id}:${wiredPins[3] ?? ''}`] ?? 0,
+    ];
+  }
+
+  public getTelemetry(): CircuitTelemetry {
+    return this.latestTelemetry;
+  }
+
+  public getSerialLogs(): Record<string, string> {
+    return this.serialLogs;
+  }
+
+  public getProtocolEvents(): ProtocolEvent[] {
+    return this.protocolEvents;
+  }
+
+  public getScopeSamples(): ScopeSample[] {
+    return this.scopeBuffer;
+  }
+
+  public getLogicSamples(): LogicSample[] {
+    return this.logicBuffer;
+  }
+
+  public getPeripheralState(): PeripheralVisualState {
+    return this.peripheralState;
+  }
+
+  public getCpuSnapshots(): CpuDebugSnapshot[] {
+    return Array.from(this.runners.values()).map((r) => r.getDebugSnapshot());
+  }
+
+  public getSimTimeMs(): number {
+    return this.simTimeMs;
+  }
+}

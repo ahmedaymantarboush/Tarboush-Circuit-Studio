@@ -1,0 +1,15 @@
+{
+  "appId": "com.tarboush.circuitstudio",
+  "appName": "Tarboush Circuit Studio",
+  "webDir": "../dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "ios": {
+    "contentInset": "automatic"
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

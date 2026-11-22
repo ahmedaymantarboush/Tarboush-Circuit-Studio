@@ -1,0 +1,750 @@
+import type {
+  BoardDefinition,
+  CircuitTelemetry,
+  ComponentDefinition,
+  ElectricalFault,
+  PinRuntimeState,
+  VlxBoard,
+  VlxComponent,
+  VlxProject,
+  VlxWire,
+} from '../types/circuit';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { getComponentDefinition } from '../catalog/componentCatalog';
+
+export interface McuPinDriveState {
+  mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac';
+  digitalHigh: boolean;
+  pwmDuty: number; // 0..1
+  dacVoltage?: number;
+}
+
+export interface McuRuntimePinMap {
+  // key: `${boardId}:${pinId}` or `${boardId}:GPIO${n}`
+  [pinKey: string]: McuPinDriveState;
+}
+
+class UnionFind {
+  private parent = new Map<string, string>();
+
+  find(x: string): string {
+    let p = this.parent.get(x);
+    if (!p) {
+      this.parent.set(x, x);
+      return x;
+    }
+    while (p !== (this.parent.get(p) ?? p)) {
+      p = this.parent.get(p) ?? p;
+    }
+    let cur = x;
+    while (cur !== p) {
+      const next = this.parent.get(cur) ?? p;
+      this.parent.set(cur, p);
+      cur = next;
+    }
+    return p;
+  }
+
+  union(a: string, b: string): void {
+    const ra = this.find(a);
+    const rb = this.find(b);
+    if (ra !== rb) {
+      this.parent.set(rb, ra);
+    }
+  }
+}
+
+export interface SpiceMemoryState {
+  capacitorVoltages: Record<string, number>;
+  simTimeSec: number;
+}
+
+export function createSpiceMemory(): SpiceMemoryState {
+  return {
+    capacitorVoltages: {},
+    simTimeSec: 0,
+  };
+}
+
+function pinEndpointKey(nodeId: string, pinId: string): string {
+  return `${nodeId}:${pinId}`;
+}
+
+function getEffectiveResistance(comp: VlxComponent, def: ComponentDefinition): number {
+  const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+  if (comp.kind === 'ldr') {
+    const lux = Math.max(1, Number(props.lux ?? 400));
+    return Math.round(500000 / Math.pow(lux, 0.75));
+  }
+  if (comp.kind === 'thermistor-ntc') {
+    const tempC = Number(props.temperatureC ?? 25);
+    const tK = tempC + 273.15;
+    const r25 = 10000;
+    const beta = 3950;
+    return Math.round(r25 * Math.exp(beta * (1 / tK - 1 / 298.15)));
+  }
+  return Math.max(0.05, Number(props.resistance ?? 220));
+}
+
+function solveLinearSystem(A: number[][], b: number[]): number[] {
+  const n = b.length;
+  if (n === 0) return [];
+  const M = A.map((row, i) => [...row, b[i]]);
+
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col;
+    let maxVal = Math.abs(M[col][col]);
+    for (let r = col + 1; r < n; r++) {
+      const v = Math.abs(M[r][col]);
+      if (v > maxVal) {
+        maxVal = v;
+        pivotRow = r;
+      }
+    }
+    if (pivotRow !== col) {
+      const tmp = M[col];
+      M[col] = M[pivotRow];
+      M[pivotRow] = tmp;
+    }
+    const diag = M[col][col];
+    if (Math.abs(diag) < 1e-12) {
+      M[col][col] = 1e-6;
+    }
+    const inv = 1 / M[col][col];
+    for (let j = col; j <= n; j++) M[col][j] *= inv;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const factor = M[r][col];
+      if (Math.abs(factor) < 1e-14) continue;
+      for (let j = col; j <= n; j++) {
+        M[r][j] -= factor * M[col][j];
+      }
+    }
+  }
+  return M.map((row) => (Number.isFinite(row[n]) ? row[n] : 0));
+}
+
+/**
+ * Full Modified Nodal Analysis (MNA) SPICE Electrical Solver + Thermal / Fault Guard.
+ */
+export function solveCircuitElectricalNetwork(
+  project: VlxProject,
+  mcuPinDrives: McuRuntimePinMap,
+  memory: SpiceMemoryState,
+  dtSec = 0.02,
+  customBoards: BoardDefinition[] = [],
+  customComponents: ComponentDefinition[] = []
+): CircuitTelemetry {
+  memory.simTimeSec += dtSec;
+  const uf = new UnionFind();
+  const faults: ElectricalFault[] = [];
+  const allEndpoints = new Set<string>();
+
+  const boardMap = new Map<string, { board: VlxBoard; def: BoardDefinition }>();
+  for (const b of project.boards) {
+    const def = getBoardDefinition(b.boardKind, customBoards);
+    boardMap.set(b.id, { board: b, def });
+    for (const p of def.pins) {
+      allEndpoints.add(pinEndpointKey(b.id, p.id));
+    }
+  }
+
+  const compMap = new Map<string, { comp: VlxComponent; def: ComponentDefinition }>();
+  for (const c of project.components) {
+    const def = getComponentDefinition(c.kind, customComponents);
+    compMap.set(c.id, { comp: c, def });
+    for (const p of def.pins) {
+      allEndpoints.add(pinEndpointKey(c.id, p.id));
+    }
+  }
+
+  // Group breadboard internal power rails
+  for (const { comp } of compMap.values()) {
+    if (comp.kind === 'breadboard-half') {
+      uf.union(pinEndpointKey(comp.id, 'TOP_PLUS'), pinEndpointKey(comp.id, 'BOT_PLUS'));
+      uf.union(pinEndpointKey(comp.id, 'TOP_MINUS'), pinEndpointKey(comp.id, 'BOT_MINUS'));
+    }
+  }
+
+  // Group wires
+  for (const w of project.wires) {
+    const k1 = pinEndpointKey(w.from.nodeId, w.from.pinId);
+    const k2 = pinEndpointKey(w.to.nodeId, w.to.pinId);
+    allEndpoints.add(k1);
+    allEndpoints.add(k2);
+    uf.union(k1, k2);
+  }
+
+  // Group closed switches & relays
+  const componentStates: Record<string, Record<string, any>> = {};
+  for (const { comp, def } of compMap.values()) {
+    const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+    componentStates[comp.id] = { ...props };
+
+    if (def.behavior === 'pushbutton') {
+      if (props.pressed || props.latched) {
+        uf.union(pinEndpointKey(comp.id, 'A'), pinEndpointKey(comp.id, 'B'));
+      }
+    } else if (def.behavior === 'toggle-switch') {
+      if (comp.kind === 'slide-switch-spdt') {
+        uf.union(
+          pinEndpointKey(comp.id, 'COM'),
+          pinEndpointKey(comp.id, props.closed ? 'R' : 'L')
+        );
+      } else if (props.closed) {
+        uf.union(pinEndpointKey(comp.id, 'A'), pinEndpointKey(comp.id, 'B'));
+      }
+    } else if (def.behavior === 'dip-switch') {
+      for (let i = 1; i <= 4; i++) {
+        if (props[`sw${i}`]) {
+          uf.union(pinEndpointKey(comp.id, `A${i}`), pinEndpointKey(comp.id, `B${i}`));
+        }
+      }
+    }
+  }
+
+  // Internal ground node reference
+  const GND_NET = '__GLOBAL_GND__';
+  for (const { board, def } of boardMap.values()) {
+    for (const pin of def.pins) {
+      if (pin.type === 'gnd') {
+        uf.union(GND_NET, pinEndpointKey(board.id, pin.id));
+      }
+    }
+  }
+  for (const { comp, def } of compMap.values()) {
+    if (def.behavior === 'power-gnd') {
+      uf.union(GND_NET, pinEndpointKey(comp.id, 'GND'));
+    } else if (comp.kind.startsWith('battery-') || comp.kind === 'bench-psu') {
+      uf.union(GND_NET, pinEndpointKey(comp.id, 'B'));
+    }
+  }
+
+  // First pass: check relay coil energization using rough VCC/GND presence
+  for (const { comp, def } of compMap.values()) {
+    if (def.behavior !== 'relay') continue;
+    const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+    if (comp.kind === 'relay-1ch') {
+      const inKey = pinEndpointKey(comp.id, 'IN');
+      const vccKey = pinEndpointKey(comp.id, 'VCC');
+      // Determine if driven by MCU pin in same net
+      let drivenHigh = false;
+      for (const { board, def: bDef } of boardMap.values()) {
+        for (const p of bDef.pins) {
+          if (uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) {
+            const drv = lookupPinDrive(mcuPinDrives, board.id, p.id, p.gpioNumber);
+            if (drv && drv.mode === 'output' && drv.digitalHigh) drivenHigh = true;
+          }
+        }
+      }
+      const hasSupply = uf.find(vccKey) !== uf.find(GND_NET);
+      const energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
+      componentStates[comp.id].energized = energized;
+      uf.union(
+        pinEndpointKey(comp.id, 'COM'),
+        pinEndpointKey(comp.id, energized ? 'NO' : 'NC')
+      );
+    }
+  }
+
+  // Map every union-find root to a dense integer node index (0 = GND)
+  const gndRoot = uf.find(GND_NET);
+  const rootToIdx = new Map<string, number>();
+  rootToIdx.set(gndRoot, 0);
+  const netRoots: string[] = [gndRoot];
+
+  const getNetIdx = (key: string): number => {
+    const r = uf.find(key);
+    let idx = rootToIdx.get(r);
+    if (idx === undefined) {
+      idx = netRoots.length;
+      netRoots.push(r);
+      rootToIdx.set(r, idx);
+    }
+    return idx;
+  };
+
+  for (const ep of allEndpoints) {
+    getNetIdx(ep);
+  }
+
+  const numNodes = netRoots.length - 1; // excluding GND (node 0)
+  const voltageSources: Array<{
+    nodePos: number;
+    voltage: number;
+    label: string;
+    ownerId: string;
+    isFiveVolt?: boolean;
+  }> = [];
+
+  // Board power pins & MCU driven outputs
+  for (const { board, def } of boardMap.values()) {
+    for (const pin of def.pins) {
+      const nIdx = getNetIdx(pinEndpointKey(board.id, pin.id));
+      if (pin.type === 'vcc') {
+        const v =
+          pin.id.includes('5V') || pin.id === 'VIN' || pin.id === 'VBUS'
+            ? 5.0
+            : pin.id.includes('3V3')
+            ? 3.3
+            : def.operatingVoltage;
+        voltageSources.push({
+          nodePos: nIdx,
+          voltage: v,
+          label: `${board.id}:${pin.id}`,
+          ownerId: board.id,
+          isFiveVolt: v >= 4.5,
+        });
+      } else if (pin.type !== 'gnd') {
+        const drv = lookupPinDrive(mcuPinDrives, board.id, pin.id, pin.gpioNumber);
+        if (drv) {
+          if (drv.mode === 'output') {
+            voltageSources.push({
+              nodePos: nIdx,
+              voltage: drv.digitalHigh ? def.operatingVoltage : 0,
+              label: `${board.id}:${pin.id}`,
+              ownerId: board.id,
+              isFiveVolt: drv.digitalHigh && def.operatingVoltage >= 4.5,
+            });
+          } else if (drv.mode === 'pwm') {
+            voltageSources.push({
+              nodePos: nIdx,
+              voltage: def.operatingVoltage * Math.max(0, Math.min(1, drv.pwmDuty)),
+              label: `${board.id}:${pin.id}`,
+              ownerId: board.id,
+            });
+          } else if (drv.mode === 'dac' && drv.dacVoltage !== undefined) {
+            voltageSources.push({
+              nodePos: nIdx,
+              voltage: drv.dacVoltage,
+              label: `${board.id}:${pin.id}`,
+              ownerId: board.id,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Standalone power sources, regulators, NE555, sensors
+  for (const { comp, def } of compMap.values()) {
+    const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+    if (def.behavior === 'power-vcc') {
+      const pKey = comp.kind.startsWith('battery-') || comp.kind === 'bench-psu' ? 'A' : 'OUT';
+      const v = Number(props.voltage ?? 5.0);
+      voltageSources.push({
+        nodePos: getNetIdx(pinEndpointKey(comp.id, pKey)),
+        voltage: v,
+        label: comp.id,
+        ownerId: comp.id,
+        isFiveVolt: v >= 4.5,
+      });
+    } else if (def.behavior === 'regulator') {
+      const inIdx = getNetIdx(pinEndpointKey(comp.id, 'IN'));
+      if (inIdx !== 0) {
+        voltageSources.push({
+          nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')),
+          voltage: Number(props.outputVoltage ?? 3.3),
+          label: comp.id,
+          ownerId: comp.id,
+        });
+      }
+    } else if (def.behavior === 'ne555') {
+      const freq = Math.max(0.2, Number(props.frequencyHz ?? 2));
+      const amp = Number(props.amplitudeV ?? (comp.kind === 'siggen-node' ? 3.3 : 5.0));
+      const phase = (memory.simTimeSec * freq) % 1;
+      let v = 0;
+      if (props.waveform === 'sine') {
+        v = amp * 0.5 * (1 + Math.sin(phase * Math.PI * 2));
+      } else if (props.waveform === 'triangle') {
+        v = amp * (phase < 0.5 ? phase * 2 : 2 - phase * 2);
+      } else {
+        v = phase < 0.5 ? amp : 0;
+      }
+      const outPin = comp.kind === 'siggen-node' ? 'OUT' : 'OUT';
+      voltageSources.push({
+        nodePos: getNetIdx(pinEndpointKey(comp.id, outPin)),
+        voltage: v,
+        label: comp.id,
+        ownerId: comp.id,
+      });
+      componentStates[comp.id].outputVoltage = v;
+    } else if (def.behavior === 'analog-sensor') {
+      if (comp.kind === 'lm35') {
+        const v = Math.max(0, Math.min(1.5, Number(props.temperatureC ?? 25) * 0.01));
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')), voltage: v, label: comp.id, ownerId: comp.id });
+      } else if (comp.kind === 'tmp36') {
+        const v = Math.max(0, Math.min(2.0, 0.5 + Number(props.temperatureC ?? 25) * 0.01));
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')), voltage: v, label: comp.id, ownerId: comp.id });
+      } else if (comp.kind === 'soil-moisture') {
+        const pct = Number(props.moisturePct ?? 45) / 100;
+        const v = 3.0 - pct * 1.8;
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'AOUT')), voltage: v, label: comp.id, ownerId: comp.id });
+      } else if (comp.kind === 'mq2-gas' || comp.kind === 'mq135-air') {
+        const ppm = Number(props.ppm ?? 120);
+        const v = Math.min(4.8, 0.4 + (ppm / 2000) * 4.0);
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'AO')), voltage: v, label: comp.id, ownerId: comp.id });
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'DO')), voltage: ppm > 500 ? 3.3 : 0, label: comp.id, ownerId: comp.id });
+      } else if (comp.kind === 'pir-hcsr501') {
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')), voltage: props.motion ? 3.3 : 0, label: comp.id, ownerId: comp.id });
+      } else if (comp.kind === 'ttp223-touch') {
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'SIG')), voltage: props.touched ? 3.3 : 0, label: comp.id, ownerId: comp.id });
+      } else if (comp.kind === 'hall-sensor' || comp.kind === 'ir-obstacle' || comp.kind === 'reed-switch') {
+        const active = Boolean(props.magnetPresent || props.obstacle || props.triggered);
+        const pin = comp.kind === 'reed-switch' ? 'DO' : 'OUT';
+        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, pin)), voltage: active ? 0 : 3.3, label: comp.id, ownerId: comp.id });
+      }
+    } else if (def.behavior === 'joystick') {
+      const vx = Number(props.x ?? 0.5) * 3.3;
+      const vy = Number(props.y ?? 0.5) * 3.3;
+      voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'VRX')), voltage: vx, label: `${comp.id}:X`, ownerId: comp.id });
+      voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'VRY')), voltage: vy, label: `${comp.id}:Y`, ownerId: comp.id });
+      voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'SW')), voltage: props.pressed ? 0 : 3.3, label: `${comp.id}:SW`, ownerId: comp.id });
+    }
+  }
+
+  // Detect direct short-circuits (voltage source connected directly to GND or two conflicting sources)
+  const netSourceMap = new Map<number, { voltage: number; ownerId: string; label: string }>();
+  for (const vs of voltageSources) {
+    if (vs.nodePos === 0 && vs.voltage > 0.4) {
+      faults.push({
+        id: `short-gnd-${vs.label}`,
+        severity: 'critical',
+        title: `Short Circuit to GND (${vs.label})`,
+        detail: `${vs.voltage.toFixed(1)}V source on ${vs.label} is wired directly to Ground (0V)!`,
+        nodeIds: [vs.ownerId],
+      });
+      continue;
+    }
+    const existing = netSourceMap.get(vs.nodePos);
+    if (existing && Math.abs(existing.voltage - vs.voltage) > 0.6) {
+      faults.push({
+        id: `bus-contention-${vs.nodePos}`,
+        severity: 'critical',
+        title: `Voltage Contention (${existing.voltage.toFixed(1)}V vs ${vs.voltage.toFixed(1)}V)`,
+        detail: `${existing.label} and ${vs.label} are both driving the same wire to different voltages.`,
+        nodeIds: [existing.ownerId, vs.ownerId],
+      });
+    } else {
+      netSourceMap.set(vs.nodePos, vs);
+    }
+  }
+
+  // Iterative MNA Solver (2 passes handle nonlinear diode/LED threshold clamping)
+  let nodeV = new Array<number>(numNodes + 1).fill(0);
+  for (let iter = 0; iter < 3; iter++) {
+    const G: number[][] = Array.from({ length: numNodes }, () => new Array<number>(numNodes).fill(0));
+    const I: number[] = new Array<number>(numNodes).fill(0);
+
+    const stampResistor = (n1: number, n2: number, rOhms: number) => {
+      const g = 1 / Math.max(0.05, rOhms);
+      if (n1 > 0) G[n1 - 1][n1 - 1] += g;
+      if (n2 > 0) G[n2 - 1][n2 - 1] += g;
+      if (n1 > 0 && n2 > 0) {
+        G[n1 - 1][n2 - 1] -= g;
+        G[n2 - 1][n1 - 1] -= g;
+      }
+    };
+
+    const stampCurrentSource = (nPos: number, nNeg: number, amps: number) => {
+      if (nPos > 0) I[nPos - 1] += amps;
+      if (nNeg > 0) I[nNeg - 1] -= amps;
+    };
+
+    // Tiny leakage to GND ensures every floating node has a well-conditioned matrix
+    for (let n = 1; n <= numNodes; n++) {
+      G[n - 1][n - 1] += 1e-9;
+    }
+
+    // Stamp voltage sources via small internal Norton resistance (R_src = 0.5 Ω)
+    for (const [nIdx, src] of netSourceMap.entries()) {
+      if (nIdx <= 0) continue;
+      const gSrc = 1 / 0.5;
+      G[nIdx - 1][nIdx - 1] += gSrc;
+      I[nIdx - 1] += src.voltage * gSrc;
+    }
+
+    // Stamp internal pull-ups on MCU input_pullup pins
+    for (const { board, def } of boardMap.values()) {
+      for (const pin of def.pins) {
+        const drv = lookupPinDrive(mcuPinDrives, board.id, pin.id, pin.gpioNumber);
+        if (drv && drv.mode === 'input_pullup') {
+          const nIdx = getNetIdx(pinEndpointKey(board.id, pin.id));
+          if (nIdx > 0) {
+            const gPull = 1 / 45000;
+            G[nIdx - 1][nIdx - 1] += gPull;
+            I[nIdx - 1] += def.operatingVoltage * gPull;
+          }
+        }
+      }
+    }
+
+    // Stamp passive and active components
+    for (const { comp, def } of compMap.values()) {
+      const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+      if (def.behavior === 'resistor') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        stampResistor(nA, nB, getEffectiveResistance(comp, def));
+      } else if (def.behavior === 'inductor') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        stampResistor(nA, nB, 0.25);
+      } else if (def.behavior === 'potentiometer') {
+        const total = Math.max(100, Number(props.resistance ?? 10000));
+        const pos = Math.max(0.01, Math.min(0.99, Number(props.position ?? 0.5)));
+        const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
+        const nSig = getNetIdx(pinEndpointKey(comp.id, 'SIG'));
+        const nGnd = getNetIdx(pinEndpointKey(comp.id, 'GND'));
+        stampResistor(nVcc, nSig, total * (1 - pos));
+        stampResistor(nSig, nGnd, total * pos);
+      } else if (def.behavior === 'capacitor') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        const cFarads = Math.max(1e-9, Number(props.capacitanceUf ?? 10) * 1e-6);
+        const geq = Math.min(1, cFarads / Math.max(0.001, dtSec));
+        const rEq = 1 / Math.max(1e-7, geq);
+        const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
+        stampResistor(nA, nB, rEq);
+        stampCurrentSource(nA, nB, geq * prevVc);
+      } else if (def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
+        const vf = Number(props.forwardVoltage ?? 2.0);
+        const vDiff = nodeV[nA] - nodeV[nK];
+        if (iter === 0 || vDiff >= vf * 0.85) {
+          // Conducting piecewise-linear LED: R_on = 15 Ω + offset source Vf
+          const rOn = 15;
+          stampResistor(nA, nK, rOn);
+          stampCurrentSource(nA, nK, vf / rOn);
+        } else {
+          stampResistor(nA, nK, 1e6);
+        }
+      } else if (def.behavior === 'diode' || def.behavior === 'zener') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
+        const vf = Number(props.forwardVoltage ?? 0.7);
+        const vDiff = nodeV[nA] - nodeV[nK];
+        if (iter === 0 || vDiff >= vf * 0.8) {
+          stampResistor(nA, nK, 8);
+          stampCurrentSource(nA, nK, vf / 8);
+        } else if (def.behavior === 'zener' && -vDiff >= Number(props.zenerVoltage ?? 5.1)) {
+          const vz = Number(props.zenerVoltage ?? 5.1);
+          stampResistor(nA, nK, 10);
+          stampCurrentSource(nK, nA, vz / 10);
+        } else {
+          stampResistor(nA, nK, 2e6);
+        }
+      } else if (def.behavior === 'mosfet-n') {
+        const nG = getNetIdx(pinEndpointKey(comp.id, 'G'));
+        const nD = getNetIdx(pinEndpointKey(comp.id, 'D'));
+        const nS = getNetIdx(pinEndpointKey(comp.id, 'S'));
+        const vgs = nodeV[nG] - nodeV[nS];
+        const vth = Number(props.vth ?? 1.5);
+        stampResistor(nD, nS, vgs >= vth ? 0.1 : 1e6);
+      } else if (def.behavior === 'transistor-npn') {
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        const nC = getNetIdx(pinEndpointKey(comp.id, 'C'));
+        const nE = getNetIdx(pinEndpointKey(comp.id, 'E'));
+        stampResistor(nB, nE, 1000);
+        const vbe = nodeV[nB] - nodeV[nE];
+        stampResistor(nC, nE, vbe >= 0.65 ? 5 : 1e6);
+      } else if (def.behavior === 'buzzer' || def.behavior === 'dc-motor') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        stampResistor(nA, nB, def.behavior === 'dc-motor' ? 24 : 180);
+      } else if (def.behavior === 'opamp') {
+        const nPlus = getNetIdx(pinEndpointKey(comp.id, 'IN1+'));
+        const nMinus = getNetIdx(pinEndpointKey(comp.id, 'IN1-'));
+        const nOut = getNetIdx(pinEndpointKey(comp.id, 'OUT1'));
+        const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
+        const vMax = Math.max(3.3, nodeV[nVcc] || 5.0);
+        const vOut = Math.max(0, Math.min(vMax - 0.8, (nodeV[nPlus] - nodeV[nMinus]) * 100 + 2.5));
+        if (nOut > 0) {
+          G[nOut - 1][nOut - 1] += 1 / 50;
+          I[nOut - 1] += vOut / 50;
+        }
+      }
+    }
+
+    const solved = solveLinearSystem(G, I);
+    nodeV = [0, ...solved];
+  }
+
+  // Update transient capacitor memory
+  for (const { comp, def } of compMap.values()) {
+    if (def.behavior === 'capacitor') {
+      const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+      const vc = nodeV[nA] - nodeV[nB];
+      memory.capacitorVoltages[comp.id] = vc;
+      componentStates[comp.id].voltage = vc;
+      if (comp.props?.polarized && vc < -0.5) {
+        faults.push({
+          id: `rev-cap-${comp.id}`,
+          severity: 'warning',
+          title: `Reverse Polarity on ${comp.label ?? comp.id}`,
+          detail: `Electrolytic capacitor sees ${vc.toFixed(2)}V reverse bias.`,
+          nodeIds: [comp.id],
+        });
+      }
+    }
+  }
+
+  // Compute component output telemetry (LED brightness/current, RGB LED, DC motor, buzzer, etc.)
+  let totalCurrentMa = 0;
+  for (const { board, def } of boardMap.values()) {
+    totalCurrentMa += def.hasWifi ? 65 : 22;
+  }
+
+  for (const { comp, def } of compMap.values()) {
+    const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+    if (def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph') {
+      const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
+      const vf = Number(props.forwardVoltage ?? 2.0);
+      const va = nodeV[nA];
+      const vk = nodeV[nK];
+      const currentMa = va - vk > vf * 0.85 ? Math.max(0, ((va - vk - vf) / 15) * 1000) : 0;
+      const brightness = Math.max(0, Math.min(1, currentMa / 15));
+      componentStates[comp.id].currentMa = Number(currentMa.toFixed(2));
+      componentStates[comp.id].brightness = Number(brightness.toFixed(3));
+      componentStates[comp.id].lit = brightness > 0.05;
+      totalCurrentMa += currentMa;
+
+      if (currentMa > 40) {
+        faults.push({
+          id: `led-overcurrent-${comp.id}`,
+          severity: 'warning',
+          title: `LED Overcurrent (${comp.label ?? comp.id}: ${currentMa.toFixed(0)} mA)`,
+          detail: `Forward current exceeds 40mA! Add a 220Ω–330Ω series resistor to protect this LED.`,
+          nodeIds: [comp.id],
+        });
+      }
+    } else if (comp.kind === 'traffic-light') {
+      const nGnd = getNetIdx(pinEndpointKey(comp.id, 'GND'));
+      const vg = nodeV[nGnd];
+      componentStates[comp.id].redOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'R'))] - vg > 1.8;
+      componentStates[comp.id].yellowOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'Y'))] - vg > 1.8;
+      componentStates[comp.id].greenOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'G'))] - vg > 1.8;
+    } else if (def.behavior === 'rgb-led') {
+      const ca = Boolean(props.commonAnode);
+      const comNode = getNetIdx(pinEndpointKey(comp.id, ca ? 'VCC' : 'GND'));
+      const vCom = nodeV[comNode];
+      const vr = nodeV[getNetIdx(pinEndpointKey(comp.id, 'R'))];
+      const vg = nodeV[getNetIdx(pinEndpointKey(comp.id, 'G'))];
+      const vb = nodeV[getNetIdx(pinEndpointKey(comp.id, 'B'))];
+      const r = Math.max(0, Math.min(1, (ca ? vCom - vr : vr - vCom) / 3.0));
+      const g = Math.max(0, Math.min(1, (ca ? vCom - vg : vg - vCom) / 3.0));
+      const b = Math.max(0, Math.min(1, (ca ? vCom - vb : vb - vCom) / 3.0));
+      componentStates[comp.id].r = Math.round(r * 255);
+      componentStates[comp.id].g = Math.round(g * 255);
+      componentStates[comp.id].b = Math.round(b * 255);
+      totalCurrentMa += (r + g + b) * 15;
+    } else if (def.behavior === 'dc-motor') {
+      const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+      const vDiff = nodeV[nA] - nodeV[nB];
+      componentStates[comp.id].voltage = vDiff;
+      componentStates[comp.id].rpm = Math.round(vDiff * 1500);
+      totalCurrentMa += Math.abs(vDiff) * 25;
+    } else if (def.behavior === 'buzzer') {
+      const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+      const vDiff = Math.abs(nodeV[nA] - nodeV[nB]);
+      componentStates[comp.id].active = vDiff > 1.5;
+      componentStates[comp.id].voltage = vDiff;
+      if (vDiff > 1.5) totalCurrentMa += 12;
+    } else if (def.behavior === 'logic-gate') {
+      // Evaluate 74HC00/04/08/32/86 first gate live
+      const gndV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
+      const vccV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'VCC'))];
+      if (vccV - gndV >= 2.0) {
+        const a = nodeV[getNetIdx(pinEndpointKey(comp.id, '1A'))] > 1.6;
+        const b = nodeV[getNetIdx(pinEndpointKey(comp.id, '1B'))] > 1.6;
+        let out = false;
+        if (props.gateType === 'NAND') out = !(a && b);
+        else if (props.gateType === 'AND') out = a && b;
+        else if (props.gateType === 'OR') out = a || b;
+        else if (props.gateType === 'XOR') out = a !== b;
+        else if (props.gateType === 'NOT') out = !a;
+        componentStates[comp.id].gate1Out = out;
+      }
+    } else {
+      totalCurrentMa += def.typicalCurrentMa ?? 0;
+    }
+  }
+
+  // Check 5V-to-3.3V logic mismatch warning on non-5V-tolerant pins
+  for (const { board, def } of boardMap.values()) {
+    if (def.operatingVoltage <= 3.6 && !def.fiveVoltTolerantDefault) {
+      for (const pin of def.pins) {
+        if (pin.type === 'vcc' || pin.type === 'gnd' || pin.fiveVoltTolerant) continue;
+        const nIdx = getNetIdx(pinEndpointKey(board.id, pin.id));
+        const v = nodeV[nIdx] ?? 0;
+        if (v > 3.9) {
+          faults.push({
+            id: `overvolt-${board.id}-${pin.id}`,
+            severity: 'warning',
+            title: `5V Logic on 3.3V Pin (${board.id}:${pin.id})`,
+            detail: `Pin ${pin.label} on ${def.shortName} is seeing ${v.toFixed(1)}V (>3.6V max). Add a 3.3V Level Shifter or divider.`,
+            nodeIds: [board.id],
+          });
+        }
+      }
+    }
+  }
+
+  // Export final nodal voltages and pinStates
+  const nodeVoltages: Record<string, number> = {};
+  const pinStates: Record<string, PinRuntimeState> = {};
+
+  for (const ep of allEndpoints) {
+    const nIdx = getNetIdx(ep);
+    const v = Number((nodeV[nIdx] ?? 0).toFixed(3));
+    nodeVoltages[ep] = v;
+
+    const [nodeId, pinId] = ep.split(':');
+    const bEntry = boardMap.get(nodeId);
+    let direction: PinRuntimeState['direction'] = 'passive';
+    let pwmDuty = 0;
+    if (bEntry) {
+      const pDef = bEntry.def.pins.find((p) => p.id === pinId);
+      const drv = lookupPinDrive(mcuPinDrives, nodeId, pinId, pDef?.gpioNumber);
+      if (drv) {
+        direction = drv.mode === 'pwm' ? 'pwm' : drv.mode === 'output' ? 'output' : 'input';
+        pwmDuty = drv.pwmDuty;
+      }
+    }
+    pinStates[ep] = {
+      voltage: v,
+      digitalHigh: v >= 1.65,
+      direction,
+      pwmDuty,
+      currentMa: 0,
+    };
+  }
+
+  const totalPowerMw = totalCurrentMa * 3.8;
+  return {
+    nodeVoltages,
+    pinStates,
+    componentStates,
+    faults,
+    totalCurrentMa: Number(totalCurrentMa.toFixed(1)),
+    totalPowerMw: Number(totalPowerMw.toFixed(1)),
+  };
+}
+
+function lookupPinDrive(
+  map: McuRuntimePinMap,
+  boardId: string,
+  pinId: string,
+  gpioNumber?: number
+): McuPinDriveState | undefined {
+  if (map[`${boardId}:${pinId}`]) return map[`${boardId}:${pinId}`];
+  if (gpioNumber !== undefined && map[`${boardId}:GPIO${gpioNumber}`]) {
+    return map[`${boardId}:GPIO${gpioNumber}`];
+  }
+  return undefined;
+}
