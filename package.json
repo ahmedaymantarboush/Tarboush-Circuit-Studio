@@ -7,6 +7,8 @@
     "start": "node scripts/start.mjs",
     "desktop": "node scripts/start.mjs --desktop",
     "dev": "vite",
+    "vendor": "node scripts/vendor.mjs",
+    "vendor:update": "node scripts/vendor.mjs --update",
     "build:web": "tsc -b && vite build",
     "build": "tsc -b && vite build && node scripts/build-apps.mjs",
     "test": "vitest run",
