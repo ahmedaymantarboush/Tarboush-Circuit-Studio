@@ -1,0 +1,97 @@
+// Local "studio" backend: toolchain discovery, project files and git/GitHub.
+// Mounted by the Vite dev server (npm start) and by the Electron desktop app.
+// Never exposed beyond loopback; every request must come from the app itself.
+import fs from 'node:fs';
+import path from 'node:path';
+import { GitService, safeFolder } from './git.mjs';
+import { listTools, setOverride } from './tools.mjs';
+
+const MAX_BODY = 20 * 1024 * 1024;
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+
+export function createStudioApi(opts) {
+  const { root, projectsDir } = opts;
+  const dataDir = opts.dataDir ?? path.join(root, '.studio');
+  const git = new GitService({ ...opts, dataDir });
+
+  const routes = {
+    'GET /capabilities': async () => ({ backend: true, version: 1 }),
+    'GET /tools': async () => ({ tools: await listTools(root) }),
+    'POST /tools': async ({ id, path: p }) => {
+      setOverride(root, String(id), p ? String(p) : null);
+      return { tools: await listTools(root) };
+    },
+
+    'GET /git/auth': () => git.authStatus(),
+    'POST /git/token': async ({ token, remember }) => {
+      git.setToken(token ? String(token).trim() : null, Boolean(remember));
+      return git.authStatus();
+    },
+    'POST /git/device/start': () => git.deviceStart(),
+    'POST /git/device/poll': ({ deviceCode }) => git.devicePoll(String(deviceCode)),
+    'POST /git/clone': ({ url, folder }) => git.clone(String(url), folder ? String(folder) : undefined),
+    'GET /git/status': (_b, q) => git.status(q.get('folder') ?? ''),
+    'POST /git/commit': ({ folder, message }) => git.commit(String(folder), String(message ?? '')),
+    'POST /git/push': ({ folder }) => git.push(String(folder)),
+    'POST /git/pull': ({ folder }) => git.pull(String(folder)),
+
+    'GET /projects': async () => {
+      fs.mkdirSync(projectsDir, { recursive: true });
+      const out = [];
+      for (const e of fs.readdirSync(projectsDir, { withFileTypes: true })) {
+        if (!e.isDirectory() || e.name.startsWith('.')) continue;
+        const hasProject = fs.existsSync(path.join(projectsDir, e.name, 'project.tcs'));
+        out.push({ folder: e.name, hasProject, isRepo: fs.existsSync(path.join(projectsDir, e.name, '.git')) });
+      }
+      return { projects: out };
+    },
+    'GET /project': (_b, q) => {
+      const file = path.join(safeFolder(projectsDir, q.get('folder') ?? ''), 'project.tcs');
+      if (!fs.existsSync(file)) throw new Error('This folder has no project.tcs');
+      return { project: JSON.parse(fs.readFileSync(file, 'utf8')) };
+    },
+    'POST /project': ({ folder, project }) => {
+      if (!project || typeof project !== 'object') throw new Error('Missing project');
+      const dir = safeFolder(projectsDir, String(folder));
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'project.tcs'), JSON.stringify(project, null, 2) + '\n');
+      return { saved: true };
+    },
+  };
+
+  /** Connect/Node-style middleware. Calls next() for anything outside /__studio/. */
+  return async function studioMiddleware(req, res, next) {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (!url.pathname.startsWith('/__studio/')) return next();
+
+    const send = (status, body) => {
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(body));
+    };
+    // Block DNS-rebinding and cross-site calls: loopback Host + custom header (forces CORS preflight).
+    if (!LOOPBACK.test(String(req.headers.host ?? '')) || req.headers['x-studio-request'] !== '1') {
+      return send(403, { error: 'Forbidden' });
+    }
+    const handler = routes[`${req.method} ${url.pathname.slice('/__studio'.length)}`];
+    if (!handler) return send(404, { error: 'Unknown endpoint' });
+
+    try {
+      let body = {};
+      if (req.method === 'POST') {
+        const chunks = [];
+        let size = 0;
+        for await (const c of req) {
+          size += c.length;
+          if (size > MAX_BODY) return send(413, { error: 'Request too large' });
+          chunks.push(c);
+        }
+        body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+      }
+      send(200, (await handler(body, url.searchParams)) ?? {});
+    } catch (e) {
+      send(400, { error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+}

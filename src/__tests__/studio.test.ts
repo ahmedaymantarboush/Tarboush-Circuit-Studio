@@ -24,12 +24,12 @@ import {
   exportKicadNetlist,
   exportSchematicSvg,
   exportSpiceNetlist,
-  normalizeVlxProject,
+  normalizeTcsProject,
   smartAutoWireComponent,
 } from '../services/exportService';
 import { inferComponentDraftFromDatasheet, searchDatasheetOnline } from '../services/datasheetService';
 import { DEMO_PROJECTS, getWorkspaceUserProject } from '../services/demoProjects';
-import type { VlxProject } from '../types/circuit';
+import type { TcsProject } from '../types/circuit';
 
 describe('Tarboush Circuit Studio — Core Verification', () => {
   it('loads user Projects/my-test-project with ESP32-S3 ESP-IDF and blinks GPIO2 LED', () => {
@@ -66,8 +66,8 @@ describe('Tarboush Circuit Studio — Core Verification', () => {
       const ledPin = def.pins.find((p) => p.gpioNumber !== undefined && p.type !== 'vcc' && p.type !== 'gnd');
       const gpio = ledPin?.gpioNumber ?? 2;
 
-      const proj: VlxProject = {
-        format: 'velxio-project',
+      const proj: TcsProject = {
+        format: 'tarboush-project',
         version: 1,
         exportedAt: new Date().toISOString(),
         name: `test-${def.kind}`,
@@ -123,8 +123,8 @@ void app_main(void) {
     const parsed = parseIntelHex(hex, 'uno_blink.hex');
     expect(parsed.valid).toBe(true);
 
-    const proj: VlxProject = {
-      format: 'velxio-project',
+    const proj: TcsProject = {
+      format: 'tarboush-project',
       version: 1,
       exportedAt: new Date().toISOString(),
       name: 'avr-hex-test',
@@ -162,8 +162,8 @@ void app_main(void) {
 
   it('supports ARM boards (STM32 BluePill HAL & RP2040 Pico MicroPython + HEX)', () => {
     // 1. STM32 HAL test
-    const stmProj: VlxProject = {
-      format: 'velxio-project',
+    const stmProj: TcsProject = {
+      format: 'tarboush-project',
       version: 1,
       exportedAt: new Date().toISOString(),
       name: 'stm32-hal-test',
@@ -207,8 +207,8 @@ int main(void) {
     expect(stmEng.getTelemetry().nodeVoltages['stm:PC13']).toBeLessThan(0.5);
 
     // 2. RP2040 Pico MicroPython test
-    const picoProj: VlxProject = {
-      format: 'velxio-project',
+    const picoProj: TcsProject = {
+      format: 'tarboush-project',
       version: 1,
       exportedAt: new Date().toISOString(),
       name: 'pico-mp-test',
@@ -274,8 +274,8 @@ while True:
   });
 
   it('solves MNA SPICE divider voltage and detects short circuits & 5V->3.3V logic warnings', () => {
-    const proj: VlxProject = {
-      format: 'velxio-project',
+    const proj: TcsProject = {
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '',
       name: 'divider',
@@ -300,8 +300,8 @@ while True:
     expect(tel.faults.length).toBe(0);
 
     // Now test 5V-to-3.3V warning + VCC-GND short circuit detection
-    const faultProj: VlxProject = {
-      format: 'velxio-project',
+    const faultProj: TcsProject = {
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '',
       name: 'faulty',
@@ -329,7 +329,7 @@ while True:
     expect(faultTel.faults.some((f) => f.severity === 'critical')).toBe(true);
   });
 
-  it('has 115+ parts, 50+ boards, 15+ examples, fixes .vlx baud rates, exports BOM/SPICE/KiCad, auto-wires, and builds custom datasheet parts', async () => {
+  it('has 115+ parts, 50+ boards, 15+ examples, fixes .tcs baud rates, exports BOM/SPICE/KiCad, auto-wires, and builds custom datasheet parts', async () => {
     expect(COMPONENT_CATALOG.length).toBeGreaterThanOrEqual(115);
     expect(MCU_CATALOG.length).toBeGreaterThanOrEqual(50);
     expect(DEMO_PROJECTS.length).toBeGreaterThanOrEqual(15);
@@ -337,7 +337,7 @@ while True:
     expect(getBoardDefinition('esp32-s3').supportedLanguages).toContain('espidf');
     expect(getBoardDefinition('m5stack-cardputer').supportedLanguages).toContain('espidf');
 
-    const { project, diagnostics } = normalizeVlxProject({
+    const { project, diagnostics } = normalizeTcsProject({
       name: 'broken-baud',
       boards: [{ id: 'b1', boardKind: 'esp32-s3', serialBaudRate: 0 }],
     });

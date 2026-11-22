@@ -18,7 +18,7 @@
     "appId": "com.tarboush.circuitstudio",
     "productName": "Tarboush Circuit Studio",
     "directories": {
-      "output": "../release/desktop"
+      "buildResources": "build"
     },
     "files": [
       "main.cjs",
@@ -37,18 +37,11 @@
     ],
     "artifactName": "TarboushCircuitStudio-${version}-${os}-${arch}.${ext}",
     "mac": {
-      "category": "public.app-category.education",
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "identity": null
+      "icon": "build/icon.icns",
+      "category": "public.app-category.developer-tools"
     },
     "win": {
-      "target": [
-        "nsis",
-        "portable"
-      ]
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -56,11 +49,8 @@
       "artifactName": "TarboushCircuitStudio-${version}-win-${arch}-Setup.${ext}"
     },
     "linux": {
-      "target": [
-        "AppImage",
-        "tar.gz"
-      ],
-      "category": "Education"
+      "icon": "build/icon.png",
+      "category": "Development"
     },
     "portable": {
       "artifactName": "TarboushCircuitStudio-${version}-win-${arch}-portable.${ext}"

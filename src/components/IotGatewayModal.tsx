@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Radio, Send, Wifi, X } from 'lucide-react';
-import type { ProtocolEvent, VlxBoard } from '../types/circuit';
+import type { ProtocolEvent, TcsBoard } from '../types/circuit';
 
 interface Props {
-  boards: VlxBoard[];
+  boards: TcsBoard[];
   protocolEvents: ProtocolEvent[];
   onClose: () => void;
 }
@@ -24,7 +24,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
       <div className="modal-card" style={{ maxWidth: 820 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
-            <Wifi size={17} color="#38bdf8" />
+            <Wifi size={17} color="#FF9852" />
             Pro Wi-Fi Access Points & Private MQTT IoT Gateway
           </div>
           <button className="btn btn-sm" onClick={onClose}>
@@ -96,7 +96,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
                   <span className={`chip ${m.dir === 'PUB' ? 'chip-amber' : 'chip-green'}`} style={{ marginRight: 6 }}>
                     {m.dir}
                   </span>
-                  <b style={{ color: '#38bdf8' }}>{m.topic}</b> → {m.payload}
+                  <b style={{ color: '#FF9852' }}>{m.topic}</b> → {m.payload}
                 </div>
               ))}
             </div>

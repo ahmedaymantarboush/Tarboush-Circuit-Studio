@@ -197,7 +197,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
       <div className="modal-card" style={{ maxWidth: 960 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
-            <Wrench size={16} color="#38bdf8" />
+            <Wrench size={16} color="#FF9852" />
             {isEditingBuiltin ? `Edit Component: ${draft.name}` : 'Component Studio — Easy Create & Edit'}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -366,7 +366,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
             <div style={{ fontSize: 12, fontWeight: 600 }}>Live Package Preview</div>
             <div
               style={{
-                background: '#060a12',
+                background: '#080b10',
                 border: '1px solid var(--border)',
                 borderRadius: 9,
                 minHeight: 150,
@@ -383,7 +383,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   width: draft.width,
                   height: draft.height,
                   background: draft.bodyColor,
-                  border: '2px solid #38bdf8',
+                  border: '2px solid #FF9852',
                   borderRadius: draft.packageStyle === 'dip-ic' ? 5 : 8,
                   display: 'flex',
                   flexDirection: 'column',
@@ -401,7 +401,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                     width: 8,
                     height: 8,
                     borderRadius: '50%',
-                    background: '#38bdf8',
+                    background: '#FF9852',
                     border: '1px solid #020617',
                   };
                   if (p.side === 'left') { style.left = -5; style.top = p.offset - 4; }

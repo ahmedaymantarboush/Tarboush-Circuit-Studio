@@ -26,7 +26,7 @@ export const ExtrasShowcaseModal: React.FC<Props> = ({ onClose, onTriggerFeature
       action: 'faults' as const,
     },
     {
-      icon: <Wand2 size={18} color="#38bdf8" />,
+      icon: <Wand2 size={18} color="#FF9852" />,
       title: '2. 1-Click Smart Auto-Wire to Active MCU',
       desc: 'Select any sensor, display, LED, or NFC module and click Auto-Wire to automatically connect VCC, GND, I2C SDA/SCL, SPI, UART TX↔RX crossover, or free GPIO/ADC pins.',
       actionLabel: 'Auto-Wire Now',
@@ -61,7 +61,7 @@ export const ExtrasShowcaseModal: React.FC<Props> = ({ onClose, onTriggerFeature
       action: 'cpu' as const,
     },
     {
-      icon: <Globe size={18} color="#38bdf8" />,
+      icon: <Globe size={18} color="#FF9852" />,
       title: '7. Internet Datasheet Search -> 1-Click Part Importer',
       desc: 'Search live online manuals & Wikipedia specs for any IC or sensor and import it directly as a new editable Studio component.',
       actionLabel: 'Open Datasheet Browser',
@@ -70,7 +70,7 @@ export const ExtrasShowcaseModal: React.FC<Props> = ({ onClose, onTriggerFeature
     {
       icon: <Layers size={18} color="#4ade80" />,
       title: '8. ESP-IDF Interactive Menuconfig + KiCad/SPICE/BOM Exports',
-      desc: 'Configure ESP-IDF target MHz, Flash MB, FreeRTOS tick rate, and export BOM (.csv), SPICE (.cir), KiCad (.net), SVG, PNG, and .vlx snapshots.',
+      desc: 'Configure ESP-IDF target MHz, Flash MB, FreeRTOS tick rate, and export BOM (.csv), SPICE (.cir), KiCad (.net), SVG, PNG, and .tcs snapshots.',
       actionLabel: 'Open Component Studio',
       action: 'component' as const,
     },

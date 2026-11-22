@@ -1,6 +1,6 @@
 import { workspaceProjects } from 'virtual:workspace-projects';
-import type { VlxProject } from '../types/circuit';
-import { normalizeVlxProject } from './exportService';
+import type { TcsProject } from '../types/circuit';
+import { normalizeTcsProject } from './exportService';
 import { assembleAvrBlinkHex, parseIntelHex } from '../simulation/firmwareParsers';
 
 export interface DemoProjectEntry {
@@ -11,15 +11,15 @@ export interface DemoProjectEntry {
   difficulty: 'Beginner' | 'Intermediate' | 'Pro';
   boardFamily: string;
   description: string;
-  project: VlxProject;
+  project: TcsProject;
 }
 
-export function getWorkspaceUserProject(): { project: VlxProject; diagnostics: string[] } {
+export function getWorkspaceUserProject(): { project: TcsProject; diagnostics: string[] } {
   const first = workspaceProjects[0];
   if (first) {
     try {
-      const parsed = JSON.parse(first.vlxText);
-      return normalizeVlxProject(parsed);
+      const parsed = JSON.parse(first.tcsText);
+      return normalizeTcsProject(parsed);
     } catch {
       // fall through to embedded default
     }
@@ -42,7 +42,7 @@ export const DEMO_PROJECTS: DemoProjectEntry[] = [
     boardFamily: 'ESP32-S3',
     description: 'ESP32-S3 running native ESP-IDF FreeRTOS code with PN532 NFC reader, BME280 I2C sensor, and status LED.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'ESP32-S3 ESP-IDF IoT Hub',
@@ -124,7 +124,7 @@ void app_main(void)
     boardFamily: 'ESP32',
     description: 'Simultaneous I2C barometer, 1-Wire humidity/temp sensor, and SPI color TFT display driven by ESP32.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'ESP32 Weather Station',
@@ -200,7 +200,7 @@ void app_main(void) {
     boardFamily: 'ESP32',
     description: 'Connects ESP32 via ESP-IDF Wi-Fi driver to virtual AP and publishes live sensor telemetry to MQTT.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'ESP32 WiFi MQTT Node',
@@ -268,7 +268,7 @@ void app_main(void) {
     boardFamily: 'M5Stack Core',
     description: 'M5Stack Core ESP32 running native ESP-IDF firmware with OLED telemetry and LEDC PWM output.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'M5Stack Core ESP-IDF Demo',
@@ -329,7 +329,7 @@ void app_main(void) {
     boardFamily: 'Arduino Uno',
     description: 'Arduino Uno measuring ultrasonic distance, sweeping a servo horn, and printing live distance to LCD1602.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'Arduino Smart Distance Gate',
@@ -417,7 +417,7 @@ void loop() {
     boardFamily: 'Arduino Uno',
     description: 'Executes raw Intel .HEX machine code directly inside the avr8js ATmega328P CPU.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'Native ATmega328P HEX Runner',
@@ -458,7 +458,7 @@ void loop() {
     boardFamily: 'ATtiny85',
     description: '8-pin ATtiny85 DIP chip driving an 8-LED WS2812B NeoPixel stick.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'ATtiny85 NeoPixel Strip',
@@ -514,7 +514,7 @@ void loop() {
     boardFamily: 'Arduino Uno',
     description: 'Drives 8 parallel outputs from 3 GPIO pins using a 74HC595 shift register.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: '74HC595 Binary Counter',
@@ -573,7 +573,7 @@ void loop() {
     boardFamily: 'STM32 BluePill',
     description: 'STM32 ARM Cortex-M3 running STM32Cube HAL firmware with PC13 LED and I2C OLED display.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'STM32 BluePill HAL Demo',
@@ -635,7 +635,7 @@ int main(void) {
     boardFamily: 'Raspberry Pi Pico',
     description: 'Raspberry Pi Pico sampling a live potentiometer divider via MNA SPICE & driving an RC-filtered PWM stage.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'RP2040 SPICE Analog Lab',
@@ -699,7 +699,7 @@ while True:
     boardFamily: 'Raspberry Pi 5',
     description: 'Raspberry Pi 5 40-pin GPIO controlling a 3-color traffic light module using Python.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'Raspberry Pi 5 Traffic Light',
@@ -759,7 +759,7 @@ while True:
     boardFamily: 'AVR + ESP32-C3',
     description: 'Heterogeneous dual-board simulation with cross-UART serial communication between AVR and ESP32-C3 RISC-V.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'Dual-MCU AVR + ESP32-C3 Bridge',
@@ -849,7 +849,7 @@ void app_main(void) {
     boardFamily: 'No MCU (SPICE)',
     description: 'Boardless analog circuit with a 5V rail, NE555 timer IC, resistor, blinking LED, and oscilloscope probe.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'NE555 Astable LED Oscillator',
@@ -883,7 +883,7 @@ void app_main(void) {
     boardFamily: 'No MCU (SPICE)',
     description: 'Boardless analog circuit testing an interactive potentiometer voltage divider feeding an LM358 Op-Amp.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'LM358 Op-Amp Analog Lab',
@@ -917,7 +917,7 @@ void app_main(void) {
     boardFamily: 'No MCU (SPICE)',
     description: 'Interactive pushbutton and SPDT toggle switch driving a 220Ω resistor + LED indicator.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'Interactive Switch & LED Circuit',
@@ -948,7 +948,7 @@ void app_main(void) {
     boardFamily: 'STM32 BlackPill',
     description: '100MHz STM32F411 ARM Cortex-M4F running STM32Cube HAL toggling PC13 LED.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'STM32F411 BlackPill Blink',
@@ -1002,7 +1002,7 @@ int main(void) {
     boardFamily: 'ESP32-C6',
     description: 'ESP32-C6 RISC-V running ESP-IDF FreeRTOS LEDC PWM fading and logging over UART.',
     project: {
-      format: 'velxio-project',
+      format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
       name: 'ESP32-C6 Matter DevKit',

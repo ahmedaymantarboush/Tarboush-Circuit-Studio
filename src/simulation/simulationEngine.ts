@@ -4,7 +4,7 @@ import type {
   ComponentDefinition,
   CpuDebugSnapshot,
   ProtocolEvent,
-  VlxProject,
+  TcsProject,
 } from '../types/circuit';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
@@ -54,7 +54,7 @@ export class SimulationEngine {
   private oledPending: Record<string, string[]> = {};
 
   constructor(
-    private project: VlxProject,
+    private project: TcsProject,
     private customBoards: BoardDefinition[] = [],
     private customComponents: ComponentDefinition[] = []
   ) {
@@ -71,7 +71,20 @@ export class SimulationEngine {
 
   private initRunners(): void {
     this.runners.clear();
-    for (const board of this.project.boards) {
+    for (const board of this.project.boards) this.createRunner(board);
+  }
+
+  /** Hardware reset of one board: fresh CPU / interpreter state, serial log kept. */
+  public resetBoard(boardId: string): void {
+    const board = this.project.boards.find((b) => b.id === boardId);
+    if (!board) return;
+    this.runners.get(boardId)?.dispose?.();
+    this.createRunner(board);
+    this.serialLogs[boardId] = (this.serialLogs[boardId] ?? '') + '\r\n--- RESET ---\r\n';
+  }
+
+  private createRunner(board: TcsProject['boards'][number]): void {
+    {
       const def = getBoardDefinition(board.boardKind, this.customBoards);
       const files = this.project.fileGroups[board.activeFileGroupId] ?? [];
       const mainFile = files[0]?.content ?? '';
@@ -116,15 +129,7 @@ export class SimulationEngine {
             humidity: Number(dht?.props?.humidity ?? 52),
           };
         },
-        readNfcUid: () => {
-          const nfc = this.project.components.find(
-            (c) => c.kind === 'pn532-nfc' || c.kind === 'mfrc522-rfid'
-          );
-          if (nfc?.props?.cardPresent) {
-            return String(nfc.props.cardUid ?? '04:A3:29:7B:1C:40:80');
-          }
-          return null;
-        },
+        readNfcUid: () => this.readNfcUid(),
         onLcdCommand: (cmd) => {
           const lcds = this.project.components.filter((c) => c.kind.startsWith('lcd-'));
           for (const lcd of lcds) {
@@ -221,7 +226,46 @@ export class SimulationEngine {
     }
   }
 
-  public updateProjectTopology(project: VlxProject): void {
+  /** UID of the NFC tag in range of the first reader: an NTAG215 card on the canvas, or the reader's own "tag present" toggle. */
+  private readNfcUid(): string | null {
+    const reader = this.project.components.find((c) => c.kind === 'pn532-nfc' || c.kind === 'mfrc522-rfid');
+    if (!reader) return null;
+    const rd = getComponentDefinition(reader.kind, this.customComponents);
+    const rcx = reader.x + rd.width / 2;
+    const rcy = reader.y + rd.height / 2;
+    for (const tag of this.project.components) {
+      if (tag.kind !== 'ntag215-card') continue;
+      const td = getComponentDefinition(tag.kind, this.customComponents);
+      const rangePx = Number(tag.props?.readRangeCm ?? td.defaultProps.readRangeCm ?? 3) * 10;
+      const dx = Math.max(0, Math.abs(tag.x + td.width / 2 - rcx) - rd.width / 2);
+      const dy = Math.max(0, Math.abs(tag.y + td.height / 2 - rcy) - rd.height / 2);
+      if (Math.hypot(dx, dy) <= rangePx) return String(tag.props?.uid ?? td.defaultProps.uid);
+    }
+    return reader.props?.cardPresent ? String(reader.props.cardUid ?? '04:A3:29:7B:1C:40:80') : null;
+  }
+
+  /** Reset buttons wired RST/EN <-> GND reset their board on press (rising edge). */
+  private resetPressed = new Set<string>();
+  private pollResetButtons(): void {
+    for (const btn of this.project.components) {
+      if (btn.kind !== 'pushbutton-reset') continue;
+      const pressed = Boolean(btn.props?.pressed);
+      const was = this.resetPressed.has(btn.id);
+      if (pressed && !was) {
+        this.resetPressed.add(btn.id);
+        for (const w of this.project.wires) {
+          const peer =
+            w.from.nodeId === btn.id ? w.to : w.to.nodeId === btn.id ? w.from : null;
+          if (!peer || !this.runners.has(peer.nodeId)) continue;
+          if (['RST', 'RESET', 'EN'].includes(peer.pinId)) this.resetBoard(peer.nodeId);
+        }
+      } else if (!pressed && was) {
+        this.resetPressed.delete(btn.id);
+      }
+    }
+  }
+
+  public updateProjectTopology(project: TcsProject): void {
     this.project = project;
   }
 
@@ -232,6 +276,7 @@ export class SimulationEngine {
 
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
+    this.pollResetButtons();
     const allPinDrives: McuRuntimePinMap = {};
 
     for (const runner of this.runners.values()) {

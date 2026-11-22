@@ -25,7 +25,7 @@ import {
   Wifi,
   Wrench,
 } from 'lucide-react';
-import type { BoardDefinition, VlxBoard } from '../types/circuit';
+import type { BoardDefinition, TcsBoard } from '../types/circuit';
 import { getBoardDefinition, isEspBoard } from '../catalog/mcuCatalog';
 import type { SiteRoute } from './SiteHeader';
 
@@ -35,7 +35,7 @@ interface Props {
   projectName: string;
   isMobile?: boolean;
   onRenameProject: (nextName: string) => void;
-  boards: VlxBoard[];
+  boards: TcsBoard[];
   activeBoardId: string;
   customBoards: BoardDefinition[];
   isRunning: boolean;
@@ -69,8 +69,8 @@ interface Props {
   onNewAnalogWorkspace: () => void;
   onOpenUserProject: () => void;
   onSaveToBrowser: () => void;
-  onImportVlx: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onSaveVlx: () => void;
+  onImportTcs: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onSaveTcs: () => void;
   onExportBom: () => void;
   onExportSvg: () => void;
   onExportPng: () => void;
@@ -132,8 +132,8 @@ export const EditorMenuBar: React.FC<Props> = ({
   onNewAnalogWorkspace,
   onOpenUserProject,
   onSaveToBrowser,
-  onImportVlx,
-  onSaveVlx,
+  onImportTcs,
+  onSaveTcs,
   onExportBom,
   onExportSvg,
   onExportPng,
@@ -254,11 +254,11 @@ export const EditorMenuBar: React.FC<Props> = ({
                   <button className="dropdown-item" onClick={() => { onNavigate('projects'); setOpenMenu(null); }}>My Saved Projects & Custom Parts</button>
                   <div className="dropdown-sep" />
                   <label className="dropdown-item" style={{ cursor: 'pointer' }}>
-                    <FolderOpen size={13} /> Import .VLX / .JSON Project...
-                    <input type="file" accept=".vlx,.json" hidden onChange={(e) => { onImportVlx(e); setOpenMenu(null); }} />
+                    <FolderOpen size={13} /> Import .TCS / .JSON Project...
+                    <input type="file" accept=".tcs,.vlx,.json" hidden onChange={(e) => { onImportTcs(e); setOpenMenu(null); }} />
                   </label>
                   <button className="dropdown-item" onClick={() => { onSaveToBrowser(); setOpenMenu(null); }}>Save Project to Browser (Ctrl+S)</button>
-                  <button className="dropdown-item" onClick={() => { onSaveVlx(); setOpenMenu(null); }}>Download Project (.VLX)</button>
+                  <button className="dropdown-item" onClick={() => { onSaveTcs(); setOpenMenu(null); }}>Download Project (.TCS)</button>
                   <div className="dropdown-sep" />
                   <button className="dropdown-item" onClick={() => { onExportBom(); setOpenMenu(null); }}>Export BOM (.CSV → Mouser/DigiKey)</button>
                   <button className="dropdown-item" onClick={() => { onExportPng(); setOpenMenu(null); }}>Export Schematic Image (.PNG)</button>

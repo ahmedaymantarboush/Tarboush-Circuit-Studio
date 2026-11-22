@@ -42,5 +42,5 @@ if (desktop) {
   run(npm, ['start'], path.join(root, 'desktop'));
 } else {
   console.log('\n[start] Starting dev server…\n');
-  run(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js'), '--open', '--host']);
+  run(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js'), '--open']);
 }

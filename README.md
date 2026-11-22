@@ -1,3 +1,5 @@
+<p align="center"><img src="public/brand/logo-horizontal.svg" alt="Tarboush Circuit Studio" width="420"></p>
+
 # Tarboush Circuit Studio
 
 Multi-board AVR / ARM / ESP circuit simulator.
@@ -20,3 +22,9 @@ npm run desktop
 
 - `npm test` — run tests
 - `npm run build` — production build + standalone HTML / app bundles
+
+## Brand assets
+
+SVG masters live in `public/brand/` (`logo-icon`, `logo-horizontal`, `logo-transparent`, `logo-mono`, `favicon`, `og-image`). Primary color: Copper Orange `#E8772E`.
+In the UI use `<BrandLogo variant="icon|mark|horizontal|mono|favicon" />` (gradient ids are scoped per instance).
+Raster icons (PNG/ICO/ICNS) are generated from those SVGs — see `scripts/brand-assets.sh`.

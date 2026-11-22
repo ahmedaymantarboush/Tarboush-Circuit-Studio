@@ -22,7 +22,7 @@ import type {
   CircuitTelemetry,
   CpuDebugSnapshot,
   ProtocolEvent,
-  VlxBoard,
+  TcsBoard,
 } from '../types/circuit';
 import type { LogicSample, ScopeSample } from '../simulation/simulationEngine';
 
@@ -40,7 +40,7 @@ export type DockTab =
 interface Props {
   activeTab: DockTab;
   onChangeTab: (tab: DockTab) => void;
-  activeBoard: VlxBoard | undefined;
+  activeBoard: TcsBoard | undefined;
   activeBoardDef: BoardDefinition | undefined;
   buildLogs: string[];
   onRunCompile: () => void;
@@ -165,7 +165,7 @@ export const BottomDock: React.FC<Props> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
-          <span>I: <b style={{ color: '#38bdf8' }}>{telemetry.totalCurrentMa} mA</b></span>
+          <span>I: <b style={{ color: '#FF9852' }}>{telemetry.totalCurrentMa} mA</b></span>
           <span>P: <b style={{ color: '#4ade80' }}>{telemetry.totalPowerMw} mW</b></span>
         </div>
       </div>
@@ -297,7 +297,7 @@ export const BottomDock: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
               <span>Auto-Plotting Numeric Streams from Serial Output ({plotterSeries.length} points)</span>
-              <span>Latest: <b style={{ color: '#38bdf8' }}>{plotterSeries.length > 0 ? plotterSeries[plotterSeries.length - 1] : '—'}</b></span>
+              <span>Latest: <b style={{ color: '#FF9852' }}>{plotterSeries.length > 0 ? plotterSeries[plotterSeries.length - 1] : '—'}</b></span>
             </div>
             <div style={{ flex: 1, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
               {plotterSeries.length < 2 ? (
@@ -563,7 +563,7 @@ export const BottomDock: React.FC<Props> = ({
               }}
             >
               {tutorMsgs.map((m, i) => (
-                <div key={i} style={{ color: m.startsWith('You:') ? '#38bdf8' : '#e2e8f0' }}>{m}</div>
+                <div key={i} style={{ color: m.startsWith('You:') ? '#FF9852' : '#e2e8f0' }}>{m}</div>
               ))}
             </div>
             <form

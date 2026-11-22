@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="og-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#181C24"/><stop offset="1" stop-color="#0D1017"/></linearGradient>
+    <radialGradient id="og-glow" cx="0.78" cy="0.2" r="0.6"><stop offset="0" stop-color="#E8772E" stop-opacity="0.28"/><stop offset="1" stop-color="#E8772E" stop-opacity="0"/></radialGradient>
+    <pattern id="og-grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#262D3D" stroke-width="1" opacity="0.55"/></pattern>
+  </defs>
+  <rect width="1200" height="630" fill="url(#og-bg)"/>
+  <rect width="1200" height="630" fill="url(#og-grid)"/>
+  <rect width="1200" height="630" fill="url(#og-glow)"/>
+  <image href="logo-horizontal.svg" x="90" y="150" width="760" height="172"/>
+  <text x="96" y="400" font-family="Inter, Helvetica, Arial, sans-serif" font-size="40" font-weight="700" fill="#F8FAFC">AVR · ARM · ESP32 circuit simulator</text>
+  <text x="96" y="452" font-family="Inter, Helvetica, Arial, sans-serif" font-size="28" fill="#94A3B8">Real CPU emulation · SPICE analog · 150+ parts.</text>
+  <rect x="96" y="500" width="150" height="6" rx="3" fill="#E8772E"/>
+</svg>

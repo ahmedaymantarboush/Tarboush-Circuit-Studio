@@ -143,7 +143,7 @@ export const ImageToCodePage: React.FC<Props> = ({ onAddHeaderToProject }) => {
                   }
                   style={{
                     aspectRatio: '1 / 1',
-                    background: val ? '#38bdf8' : '#111827',
+                    background: val ? '#FF9852' : '#111827',
                     cursor: 'pointer',
                     borderRadius: 1,
                   }}

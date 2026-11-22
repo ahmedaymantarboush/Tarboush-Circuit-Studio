@@ -4,10 +4,10 @@ import type {
   ComponentDefinition,
   ElectricalFault,
   PinRuntimeState,
-  VlxBoard,
-  VlxComponent,
-  VlxProject,
-  VlxWire,
+  TcsBoard,
+  TcsComponent,
+  TcsProject,
+  TcsWire,
 } from '../types/circuit';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
@@ -70,7 +70,7 @@ function pinEndpointKey(nodeId: string, pinId: string): string {
   return `${nodeId}:${pinId}`;
 }
 
-function getEffectiveResistance(comp: VlxComponent, def: ComponentDefinition): number {
+function getEffectiveResistance(comp: TcsComponent, def: ComponentDefinition): number {
   const props = { ...def.defaultProps, ...(comp.props ?? {}) };
   if (comp.kind === 'ldr') {
     const lux = Math.max(1, Number(props.lux ?? 400));
@@ -128,7 +128,7 @@ function solveLinearSystem(A: number[][], b: number[]): number[] {
  * Full Modified Nodal Analysis (MNA) SPICE Electrical Solver + Thermal / Fault Guard.
  */
 export function solveCircuitElectricalNetwork(
-  project: VlxProject,
+  project: TcsProject,
   mcuPinDrives: McuRuntimePinMap,
   memory: SpiceMemoryState,
   dtSec = 0.02,
@@ -140,7 +140,7 @@ export function solveCircuitElectricalNetwork(
   const faults: ElectricalFault[] = [];
   const allEndpoints = new Set<string>();
 
-  const boardMap = new Map<string, { board: VlxBoard; def: BoardDefinition }>();
+  const boardMap = new Map<string, { board: TcsBoard; def: BoardDefinition }>();
   for (const b of project.boards) {
     const def = getBoardDefinition(b.boardKind, customBoards);
     boardMap.set(b.id, { board: b, def });
@@ -149,7 +149,7 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
-  const compMap = new Map<string, { comp: VlxComponent; def: ComponentDefinition }>();
+  const compMap = new Map<string, { comp: TcsComponent; def: ComponentDefinition }>();
   for (const c of project.components) {
     const def = getComponentDefinition(c.kind, customComponents);
     compMap.set(c.id, { comp: c, def });
@@ -549,6 +549,10 @@ export function solveCircuitElectricalNetwork(
         stampResistor(nB, nE, 1000);
         const vbe = nodeV[nB] - nodeV[nE];
         stampResistor(nC, nE, vbe >= 0.65 ? 5 : 1e6);
+      } else if (def.behavior === 'vibration-motor') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        stampResistor(nA, nB, Number(props.ratedVoltage ?? 3) / (Number(props.ratedCurrentMa ?? 50) / 1000));
       } else if (def.behavior === 'buzzer' || def.behavior === 'dc-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
@@ -612,12 +616,12 @@ export function solveCircuitElectricalNetwork(
       componentStates[comp.id].lit = brightness > 0.05;
       totalCurrentMa += currentMa;
 
-      if (currentMa > 40) {
+      if (currentMa > Number(props.maxCurrentMa ?? 40)) {
         faults.push({
           id: `led-overcurrent-${comp.id}`,
           severity: 'warning',
           title: `LED Overcurrent (${comp.label ?? comp.id}: ${currentMa.toFixed(0)} mA)`,
-          detail: `Forward current exceeds 40mA! Add a 220Ω–330Ω series resistor to protect this LED.`,
+          detail: `Forward current exceeds the ${Number(props.maxCurrentMa ?? 40)} mA limit! Add a 220Ω–330Ω series resistor to protect this LED.`,
           nodeIds: [comp.id],
         });
       }
@@ -648,6 +652,37 @@ export function solveCircuitElectricalNetwork(
       componentStates[comp.id].voltage = vDiff;
       componentStates[comp.id].rpm = Math.round(vDiff * 1500);
       totalCurrentMa += Math.abs(vDiff) * 25;
+    } else if (def.behavior === 'vibration-motor') {
+      // RCD1027 coin ERM: 3 V rated, 1.5–3.7 V operating, 11000 rpm at rated voltage.
+      const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+      const vDiff = nodeV[nA] - nodeV[nB];
+      const rated = Number(props.ratedVoltage ?? 3);
+      const ratedMa = Number(props.ratedCurrentMa ?? 50);
+      const running = vDiff >= 1.5;
+      const currentMa = Math.abs(vDiff) / (rated / ratedMa);
+      componentStates[comp.id].voltage = vDiff;
+      componentStates[comp.id].currentMa = Number(currentMa.toFixed(2));
+      componentStates[comp.id].rpm = running ? Math.round(11000 * Math.min(vDiff, 3.7) / rated) : 0;
+      componentStates[comp.id].vibrating = running;
+      totalCurrentMa += currentMa;
+      if (vDiff > 3.7) {
+        faults.push({
+          id: `vib-overvoltage-${comp.id}`,
+          severity: 'warning',
+          title: `Vibration motor over-voltage (${comp.label ?? comp.id}: ${vDiff.toFixed(1)} V)`,
+          detail: 'RCD1027 operates at 1.5–3.7 V (3 V rated). Use a series resistor or the 3.3 V rail.',
+          nodeIds: [comp.id],
+        });
+      } else if (vDiff < -0.5) {
+        faults.push({
+          id: `vib-reversed-${comp.id}`,
+          severity: 'info',
+          title: `Vibration motor polarity reversed (${comp.label ?? comp.id})`,
+          detail: 'Red lead is +, black lead is −. Reversed polarity makes the motor spin backwards.',
+          nodeIds: [comp.id],
+        });
+      }
     } else if (def.behavior === 'buzzer') {
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));

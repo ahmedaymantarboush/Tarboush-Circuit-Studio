@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Cpu, Download, FileCode2, Upload, X, AlertTriangle } from 'lucide-react';
-import type { BoardDefinition, FirmwareBinaryInfo, VlxBoard } from '../types/circuit';
+import type { BoardDefinition, FirmwareBinaryInfo, TcsBoard } from '../types/circuit';
 import {
   autoParseFirmwareBytes,
   disassembleImage,
@@ -10,7 +10,7 @@ import {
 } from '../simulation/firmwareParsers';
 
 interface Props {
-  board: VlxBoard;
+  board: TcsBoard;
   boardDef: BoardDefinition;
   onFlashFirmware: (boardId: string, info: FirmwareBinaryInfo) => void;
   onClose: () => void;
@@ -87,10 +87,10 @@ export const HexUploadModal: React.FC<Props> = ({
                 padding: 16,
                 textAlign: 'center',
                 cursor: 'pointer',
-                background: 'rgba(15, 22, 35, 0.7)',
+                background: 'rgba(20,24,33, 0.7)',
               }}
             >
-              <Upload size={22} color="#38bdf8" style={{ marginBottom: 4 }} />
+              <Upload size={22} color="#FF9852" style={{ marginBottom: 4 }} />
               <div style={{ fontWeight: 600 }}>Click to select .HEX, .BIN, .UF2, or .ELF file</div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                 Supports ATmega/ATtiny (avr8js), RP2040/STM32 (ARM Thumb), and ESP32/C3/S3
@@ -202,7 +202,7 @@ export const HexUploadModal: React.FC<Props> = ({
                 className="mono"
                 style={{
                   margin: 0,
-                  background: '#060a12',
+                  background: '#080b10',
                   border: '1px solid var(--border)',
                   borderRadius: 7,
                   padding: 8,
@@ -223,7 +223,7 @@ export const HexUploadModal: React.FC<Props> = ({
               <div
                 className="mono"
                 style={{
-                  background: '#060a12',
+                  background: '#080b10',
                   border: '1px solid var(--border)',
                   borderRadius: 7,
                   padding: 8,

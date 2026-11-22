@@ -1,3 +1,4 @@
+import { BrandLogo } from './BrandLogo';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -112,11 +113,7 @@ export const SiteHeader: React.FC<Props> = ({
             onClick={() => handleNav('home')}
             title="Tarboush Circuit Studio — Home"
           >
-            <svg width={compact || isMobile ? 19 : 22} height={compact || isMobile ? 19 : 22} viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2">
-              <rect x="5" y="5" width="14" height="14" rx="2" />
-              <rect x="9" y="9" width="6" height="6" rx="1" fill="rgba(56,189,248,0.22)" />
-              <path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4" />
-            </svg>
+            <BrandLogo variant="mark" size={compact || isMobile ? 24 : 30} />
             <span>{compact || isMobile ? 'Tarboush' : 'Tarboush Circuit Studio'}</span>
             {!isMobile && <span className="studio-brand-badge">PRO</span>}
           </button>

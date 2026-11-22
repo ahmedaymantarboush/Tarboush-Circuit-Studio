@@ -1,5 +1,5 @@
-const CACHE_NAME = 'tarboush-studio-offline-v1';
-const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg'];
+const CACHE_NAME = 'tarboush-studio-offline-v2';
+const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './favicon.svg', './favicon.ico', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

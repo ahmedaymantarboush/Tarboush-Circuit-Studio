@@ -36,7 +36,7 @@ export const ClassroomPage: React.FC<Props> = ({ onOpenExample, onNavigate }) =>
         <div className="cards-grid-3" style={{ marginTop: 20 }}>
           {[
             { icon: <ShieldCheck size={18} color="#4ade80" />, title: 'Automated Smoke-Test Grading', desc: 'Instantly flags missing LED series resistors, 5V-into-3.3V IO mistakes, and power shorts before grading.' },
-            { icon: <Cpu size={18} color="#38bdf8" />, title: 'Zero Hardware Shipping Delays', desc: 'Students share identical simulated oscilloscopes, I2C protocol decoders, and .vlx starter kits.' },
+            { icon: <Cpu size={18} color="#FF9852" />, title: 'Zero Hardware Shipping Delays', desc: 'Students share identical simulated oscilloscopes, I2C protocol decoders, and .tcs starter kits.' },
             { icon: <GraduationCap size={18} color="#fbbf24" />, title: 'Built-In AI Electrical Tutor', desc: 'Guides students through Ohm’s law, strapping pins, and ESP-IDF FreeRTOS APIs step by step.' },
           ].map((c) => (
             <div key={c.title} className="showcase-card">

@@ -13,7 +13,7 @@ export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => 
   const sections = [
     {
       id: 'getting-started',
-      icon: <BookOpen size={15} color="#38bdf8" />,
+      icon: <BookOpen size={15} color="#FF9852" />,
       title: '1. Getting Started & Editor Tour',
       summary: 'Two-row IDE + interactive canvas, multi-board switcher, and bottom oscilloscope dock.',
       details: [
@@ -61,7 +61,7 @@ export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => 
     },
     {
       id: 'datasheets',
-      icon: <Globe size={15} color="#38bdf8" />,
+      icon: <Globe size={15} color="#FF9852" />,
       title: '5. Live Internet Datasheet Browser',
       summary: 'Fetch real manuals & specs online and convert any IC into a ready-to-wire part.',
       details: [

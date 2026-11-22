@@ -58,7 +58,7 @@ export const BlogPage: React.FC<Props> = ({ onNavigate, onOpenExample }) => {
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.date}</span>
               </div>
               <h3 style={{ margin: '10px 0 6px', fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Newspaper size={15} color="#38bdf8" /> {p.title}
+                <Newspaper size={15} color="#FF9852" /> {p.title}
               </h3>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55 }}>{p.summary}</p>
 

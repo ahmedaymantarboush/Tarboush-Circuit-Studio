@@ -97,7 +97,7 @@ export const PricingPage: React.FC<Props> = ({ onNavigate, onOpenAiStudio }) => 
               key={t.name}
               className="showcase-card"
               style={{
-                borderColor: t.highlighted ? '#38bdf8' : undefined,
+                borderColor: t.highlighted ? '#FF9852' : undefined,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
@@ -109,7 +109,7 @@ export const PricingPage: React.FC<Props> = ({ onNavigate, onOpenAiStudio }) => 
                   <b style={{ fontSize: 15 }}>{t.name}</b>
                   <span className={`chip ${t.highlighted ? 'chip-green' : 'chip-purple'}`}>{t.badge}</span>
                 </div>
-                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#38bdf8' }}>{t.price}</div>
+                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#FF9852' }}>{t.price}</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 12 }}>{t.note}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                   {t.features.map((f) => (

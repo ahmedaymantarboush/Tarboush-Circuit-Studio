@@ -3,7 +3,7 @@
 declare module 'virtual:workspace-projects' {
   export interface BundledWorkspaceProject {
     folder: string;
-    vlxText: string;
+    tcsText: string;
     extraFiles: Record<string, string>;
   }
   export const workspaceProjects: BundledWorkspaceProject[];

@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Package, Plus, Search, Upload, X } from 'lucide-react';
-import type { VlxBoard } from '../types/circuit';
+import type { TcsBoard } from '../types/circuit';
 
 interface Props {
-  board: VlxBoard;
+  board: TcsBoard;
   onToggleLibrary: (boardId: string, libName: string) => void;
   onUploadCustomLibrary: (boardId: string, libName: string, headerContent: string) => void;
   onClose: () => void;
@@ -90,7 +90,7 @@ export const LibraryManagerModal: React.FC<Props> = ({
       <div className="modal-card" style={{ maxWidth: 820 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
-            <Package size={17} color="#38bdf8" />
+            <Package size={17} color="#FF9852" />
             Library Manager + Custom .ZIP Upload — {board.id}
           </div>
           <button className="btn btn-sm" onClick={onClose}>

@@ -35,10 +35,10 @@ import type {
   FirmwareBinaryInfo,
   LanguageMode,
   ProtocolEvent,
-  VlxBoard,
-  VlxComponent,
-  VlxFile,
-  VlxProject,
+  TcsBoard,
+  TcsComponent,
+  TcsFile,
+  TcsProject,
 } from './types/circuit';
 import {
   MCU_CATALOG,
@@ -65,7 +65,7 @@ import {
   exportSchematicSvg,
   exportSpiceNetlist,
   generateFirmwareForCircuit,
-  normalizeVlxProject,
+  normalizeTcsProject,
   smartAutoWireComponent,
 } from './services/exportService';
 import { DEMO_PROJECTS, getWorkspaceUserProject } from './services/demoProjects';
@@ -92,6 +92,9 @@ import {
   ShareEmbedModal,
   WebSerialFlashModal,
 } from './components/EditorExtraModals';
+import type { SymbolStyle } from './components/PartArt';
+import { PropertiesModal, PropertyControl } from './components/PropertiesModal';
+import { getPropertyFields } from './catalog/propertySchemas';
 import { InteractiveCliTerminal, VirtualFileSystemPanel } from './components/LinuxAndFsPanels';
 import { LandingPage } from './pages/LandingPage';
 import { ExamplesPage } from './pages/ExamplesPage';
@@ -169,6 +172,14 @@ function routeToHash(route: SiteRoute): string {
   }
 }
 
+/** localStorage can be missing or throw (private mode, SSR, test runners) — preferences are best-effort. */
+function readPref(key: string): string | null {
+  try { return typeof localStorage?.getItem === 'function' ? localStorage.getItem(key) : null; } catch { return null; }
+}
+function writePref(key: string, value: string): void {
+  try { if (typeof localStorage?.setItem === 'function') localStorage.setItem(key, value); } catch { /* ignore */ }
+}
+
 export function App() {
   const initialLoad = useMemo(() => getWorkspaceUserProject(), []);
   const [route, setRoute] = useState<SiteRoute>(() => parseRouteFromHash());
@@ -186,8 +197,8 @@ export function App() {
     }
   });
 
-  const [project, setProjectState] = useState<VlxProject>(initialLoad.project);
-  const [history, setHistory] = useState<{ past: VlxProject[]; future: VlxProject[] }>({
+  const [project, setProjectState] = useState<TcsProject>(initialLoad.project);
+  const [history, setHistory] = useState<{ past: TcsProject[]; future: TcsProject[] }>({
     past: [],
     future: [],
   });
@@ -218,7 +229,7 @@ export function App() {
   const [showElectricalOverlay, setShowElectricalOverlay] = useState(true);
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [buildLogs, setBuildLogs] = useState<string[]>([]);
-  const [vfsByBoard, setVfsByBoard] = useState<Record<string, VlxFile[]>>({});
+  const [vfsByBoard, setVfsByBoard] = useState<Record<string, TcsFile[]>>({});
 
   // Modals
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -232,6 +243,14 @@ export function App() {
   const [showFlashModal, setShowFlashModal] = useState(false);
   const [showRecordModal, setShowRecordModal] = useState(false);
   const [boardOptionsId, setBoardOptionsId] = useState<string | null>(null);
+  const [propsCompId, setPropsCompId] = useState<string | null>(null);
+  const [symbolStyle, setSymbolStyleState] = useState<SymbolStyle>(() =>
+    readPref('tcs.symbolStyle') === 'schematic' ? 'schematic' : 'realistic'
+  );
+  const setSymbolStyle = (s: SymbolStyle) => {
+    setSymbolStyleState(s);
+    writePref('tcs.symbolStyle', s);
+  };
   const [datasheetModal, setDatasheetModal] = useState<{ query: string; url?: string } | null>(null);
   const [compStudioModal, setCompStudioModal] = useState<{
     draft: ComponentDefinition | null;
@@ -276,7 +295,7 @@ export function App() {
     }, 3600);
   };
 
-  const lastMcuProjectRef = useRef<VlxProject | null>(null);
+  const lastMcuProjectRef = useRef<TcsProject | null>(null);
 
   const navigate = (nextRoute: SiteRoute, skipHashUpdate = false) => {
     setRoute(nextRoute);
@@ -343,7 +362,7 @@ export function App() {
     }
   }, [savedWorkspaces]);
 
-  const setProject = (updater: React.SetStateAction<VlxProject>, recordHistory = true) => {
+  const setProject = (updater: React.SetStateAction<TcsProject>, recordHistory = true) => {
     setProjectState((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       if (recordHistory && next !== prev) {
@@ -387,7 +406,7 @@ export function App() {
     return [...extras, ...base];
   }, [customComponents]);
 
-  const rebuildEngine = (proj: VlxProject) => {
+  const rebuildEngine = (proj: TcsProject) => {
     const engine = new SimulationEngine(proj, customBoards, mergedComponents);
     engineRef.current = engine;
     setSimTimeMs(0);
@@ -459,7 +478,7 @@ export function App() {
     : undefined;
   const activeFiles = activeBoard ? project.fileGroups[activeBoard.activeFileGroupId] ?? [] : [];
   const activeFile = activeFiles[activeFileIndex] ?? activeFiles[0];
-  const activeVfsFiles: VlxFile[] = activeBoard
+  const activeVfsFiles: TcsFile[] = activeBoard
     ? vfsByBoard[activeBoard.id] ?? [
         { name: 'config.json', content: `{\n  "board": "${activeBoard.id}",\n  "wifiSsid": "Tarboush-Lab"\n}\n` },
         { name: 'README.txt', content: `Virtual Flash / LittleFS for ${activeBoard.id}\n` },
@@ -573,7 +592,7 @@ export function App() {
     const id = `${def.kind}-${idx}`;
     const groupId = `group-${id}`;
     const starter = getStarterTemplatesForBoard(def)[0];
-    const newBoard: VlxBoard = {
+    const newBoard: TcsBoard = {
       id,
       boardKind: def.kind,
       x: 80 + (idx - 1) * 260,
@@ -584,7 +603,7 @@ export function App() {
       libraries: [],
       sdkConfig: isEspBoard(def) ? getDefaultSdkConfig(def) : undefined,
     };
-    const nextProj: VlxProject = {
+    const nextProj: TcsProject = {
       ...project,
       boards: [...project.boards, newBoard],
       fileGroups: {
@@ -609,8 +628,8 @@ export function App() {
     const id = `${def.kind}-1`;
     const groupId = `group-${id}`;
     const starter = getStarterTemplatesForBoard(def)[0];
-    const nextProj: VlxProject = {
-      format: 'velxio-project',
+    const nextProj: TcsProject = {
+      format: 'tarboush-project',
       version: 1,
       exportedAt: new Date().toISOString(),
       name: customName || `${def.shortName} Workspace`,
@@ -650,7 +669,7 @@ export function App() {
   const handleOpenExample = (exampleId: string) => {
     const found = DEMO_PROJECTS.find((d) => d.id === exampleId);
     if (!found) return;
-    const clone = JSON.parse(JSON.stringify(found.project)) as VlxProject;
+    const clone = JSON.parse(JSON.stringify(found.project)) as TcsProject;
     setIsRunning(false);
     setProjectState(clone);
     rebuildEngine(clone);
@@ -675,7 +694,7 @@ export function App() {
   const handleAddComponent = (def: ComponentDefinition) => {
     const count = project.components.length + 1;
     const id = `${def.kind}-${Date.now().toString(36).slice(-4)}`;
-    const newComp: VlxComponent = {
+    const newComp: TcsComponent = {
       id,
       kind: def.kind,
       x: 380 + ((count * 34) % 240),
@@ -698,7 +717,7 @@ export function App() {
 
   const handleFlashFirmware = (boardId: string, info: FirmwareBinaryInfo) => {
     setIsRunning(false);
-    const nextProject: VlxProject = {
+    const nextProject: TcsProject = {
       ...project,
       boards: project.boards.map((b) =>
         b.id === boardId ? { ...b, languageMode: 'hex', firmwareBinary: info } : b
@@ -781,25 +800,38 @@ export function App() {
     img.src = svgUrl;
   };
 
-  const handleOpenVlxFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleOpenTcsFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const raw = JSON.parse(String(reader.result));
-        const { project: norm, diagnostics } = normalizeVlxProject(raw);
+        const { project: norm, diagnostics } = normalizeTcsProject(raw);
         setIsRunning(false);
         setProject(norm);
         rebuildEngine(norm);
         navigate('editor');
         showToast(diagnostics[0] || `Loaded "${norm.name}"`);
       } catch {
-        showToast('Invalid .vlx JSON file.');
+        showToast('Invalid .tcs JSON file.');
       }
     };
     reader.readAsText(file);
   };
+
+  const updateCompProp = (compId: string, key: string, value: any) =>
+    setProject((p) => ({
+      ...p,
+      components: p.components.map((c) =>
+        c.id === compId ? { ...c, props: { ...(c.props ?? {}), [key]: value } } : c
+      ),
+    }));
+  const updateComp = (compId: string, patch: Partial<TcsComponent>) =>
+    setProject((p) => ({
+      ...p,
+      components: p.components.map((c) => (c.id === compId ? { ...c, ...patch } : c)),
+    }));
 
   const selectedComp = project.components.find((c) => c.id === selectedNodeId);
   const selectedBoard = project.boards.find((b) => b.id === selectedNodeId);
@@ -956,7 +988,7 @@ export function App() {
                 setSavedWorkspaces((prev) => prev.filter((e) => e.id !== id))
               }
               onOpenUserProject={handleOpenUserProject}
-              onImportVlx={handleOpenVlxFile}
+              onImportTcs={handleOpenTcsFile}
               onNewProject={() => setShowNewProjectModal(true)}
               onOpenComponentStudio={(draft) =>
                 setCompStudioModal({ draft, isEditingBuiltin: false })
@@ -1037,10 +1069,10 @@ export function App() {
             onNewAnalogWorkspace={() => navigate('analog')}
             onOpenUserProject={handleOpenUserProject}
             onSaveToBrowser={handleSaveToBrowser}
-            onImportVlx={handleOpenVlxFile}
-            onSaveVlx={() =>
+            onImportTcs={handleOpenTcsFile}
+            onSaveTcs={() =>
               handleDownloadText(
-                `${project.name.replace(/\s+/g, '-').toLowerCase()}.vlx`,
+                `${project.name.replace(/\s+/g, '-').toLowerCase()}.tcs`,
                 JSON.stringify({ ...project, customComponents }, null, 2),
                 'application/json'
               )
@@ -1444,18 +1476,15 @@ export function App() {
                         setSelectedWireId(null);
                       }}
                       onAddWire={(wire) => setProject((p) => ({ ...p, wires: [...p.wires, wire] }))}
-                      onUpdateCompProp={(compId, key, value) =>
-                        setProject((p) => ({
-                          ...p,
-                          components: p.components.map((c) =>
-                            c.id === compId ? { ...c, props: { ...(c.props ?? {}), [key]: value } } : c
-                          ),
-                        }))
-                      }
+                      onUpdateCompProp={updateCompProp}
+                      symbolStyle={symbolStyle}
+                      onChangeSymbolStyle={setSymbolStyle}
+                      onOpenComponentProps={setPropsCompId}
+                      onOpenBoardOptions={setBoardOptionsId}
                       onDuplicateComp={(compId) => {
                         const orig = project.components.find((c) => c.id === compId);
                         if (!orig) return;
-                        const copy: VlxComponent = {
+                        const copy: TcsComponent = {
                           ...JSON.parse(JSON.stringify(orig)),
                           id: `${orig.kind}-${Date.now().toString(36).slice(-4)}`,
                           x: orig.x + 30,
@@ -1574,13 +1603,13 @@ export function App() {
                     className="btn btn-success"
                     onClick={() =>
                       handleDownloadText(
-                        `${project.name.replace(/\s+/g, '-').toLowerCase()}.vlx`,
+                        `${project.name.replace(/\s+/g, '-').toLowerCase()}.tcs`,
                         JSON.stringify({ ...project, customComponents }, null, 2),
                         'application/json'
                       )
                     }
                   >
-                    <Download size={14} /> Export .VLX
+                    <Download size={14} /> Export .TCS
                   </button>
                   <button
                     className="btn"
@@ -1646,71 +1675,14 @@ export function App() {
                         </button>
                       </div>
 
-                      {selectedCompDef.interactiveControls?.map((ctrl) => {
-                        const curVal = selectedComp.props?.[ctrl.key] ?? selectedCompDef.defaultProps[ctrl.key];
-                        const updateProp = (val: any) =>
-                          setProject((p) => ({
-                            ...p,
-                            components: p.components.map((c) =>
-                              c.id === selectedComp.id ? { ...c, props: { ...(c.props ?? {}), [ctrl.key]: val } } : c
-                            ),
-                          }));
-
-                        if (ctrl.kind === 'slider') {
-                          return (
-                            <div key={ctrl.key}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                                <span>{ctrl.label}</span>
-                                <b className="mono">{curVal} {ctrl.unit ?? ''}</b>
-                              </div>
-                              <input
-                                type="range"
-                                min={ctrl.min ?? 0}
-                                max={ctrl.max ?? 100}
-                                step={ctrl.step ?? 1}
-                                value={Number(curVal ?? 0)}
-                                onChange={(e) => updateProp(Number(e.target.value))}
-                                style={{ width: '100%' }}
-                              />
-                            </div>
-                          );
-                        }
-                        if (ctrl.kind === 'number') {
-                          return (
-                            <div key={ctrl.key}>
-                              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ctrl.label}</label>
-                              <input
-                                type="number"
-                                className="input"
-                                min={ctrl.min}
-                                max={ctrl.max}
-                                step={ctrl.step}
-                                value={Number(curVal ?? 0)}
-                                onChange={(e) => updateProp(Number(e.target.value))}
-                              />
-                            </div>
-                          );
-                        }
-                        if (ctrl.kind === 'toggle' || ctrl.kind === 'button') {
-                          return (
-                            <label key={ctrl.key} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                              <input type="checkbox" checked={Boolean(curVal)} onChange={(e) => updateProp(e.target.checked)} />
-                              <span>{ctrl.label}</span>
-                            </label>
-                          );
-                        }
-                        return (
-                          <div key={ctrl.key}>
-                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ctrl.label}</label>
-                            <input
-                              type={ctrl.kind === 'color' ? 'color' : 'text'}
-                              className={ctrl.kind === 'color' ? '' : 'input'}
-                              value={String(curVal ?? '')}
-                              onChange={(e) => updateProp(e.target.value)}
-                            />
-                          </div>
-                        );
-                      })}
+                      {getPropertyFields(selectedCompDef).map((ctrl) => (
+                        <PropertyControl
+                          key={ctrl.key}
+                          ctrl={ctrl}
+                          value={selectedComp.props?.[ctrl.key] ?? selectedCompDef.defaultProps[ctrl.key]}
+                          onChange={(val) => updateCompProp(selectedComp.id, ctrl.key, val)}
+                        />
+                      ))}
 
                       <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>Live SPICE Voltages</div>
@@ -1821,7 +1793,7 @@ export function App() {
           onStartAnalog={(name) => {
             const analogDemo = DEMO_PROJECTS.find((d) => d.id === 'analog-ne555-oscillator');
             if (analogDemo) {
-              const clone = JSON.parse(JSON.stringify(analogDemo.project)) as VlxProject;
+              const clone = JSON.parse(JSON.stringify(analogDemo.project)) as TcsProject;
               clone.name = name;
               setProjectState(clone);
               rebuildEngine(clone);
@@ -1850,9 +1822,9 @@ export function App() {
       {showShareModal && (
         <ShareEmbedModal
           project={project}
-          onDownloadVlx={() =>
+          onDownloadTcs={() =>
             handleDownloadText(
-              `${project.name.replace(/\s+/g, '-').toLowerCase()}.vlx`,
+              `${project.name.replace(/\s+/g, '-').toLowerCase()}.tcs`,
               JSON.stringify({ ...project, customComponents }, null, 2),
               'application/json'
             )
@@ -1897,6 +1869,27 @@ export function App() {
           onClose={() => setShowRecordModal(false)}
         />
       )}
+
+      {propsCompId && (() => {
+        const pc = project.components.find((c) => c.id === propsCompId);
+        if (!pc) return null;
+        const pd = getComponentDefinition(pc.kind, mergedComponents);
+        return (
+          <PropertiesModal
+            comp={pc}
+            def={pd}
+            telemetry={telemetry}
+            onUpdateProp={(k, v) => updateCompProp(pc.id, k, v)}
+            onUpdateComp={(patch) => updateComp(pc.id, patch)}
+            onEditDefinition={() => {
+              setPropsCompId(null);
+              setCompStudioModal({ draft: pd, isEditingBuiltin: COMPONENT_CATALOG.some((b) => b.kind === pd.kind) });
+            }}
+            onOpenDatasheet={() => setDatasheetModal({ query: pd.partNumber || pd.name, url: pd.datasheetUrl })}
+            onClose={() => setPropsCompId(null)}
+          />
+        );
+      })()}
 
       {boardOptionsBoard && boardOptionsDef && (
         <BoardOptionsModal
@@ -2114,7 +2107,7 @@ export function App() {
 
       {toast && (
         <div className="banner-toast">
-          <CheckCircle2 size={15} color="#38bdf8" />
+          <CheckCircle2 size={15} color="#FF9852" />
           <span>{toast}</span>
         </div>
       )}

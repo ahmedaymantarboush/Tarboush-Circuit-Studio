@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Bot, GraduationCap, PlusCircle, Sparkles, Wand2, X } from 'lucide-react';
-import type { CircuitTelemetry, ComponentDefinition, VlxProject } from '../types/circuit';
+import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types/circuit';
 import { DEMO_PROJECTS } from '../services/demoProjects';
 import { inferComponentDraftFromDatasheet } from '../services/datasheetService';
 
 interface Props {
-  project: VlxProject;
+  project: TcsProject;
   telemetry: CircuitTelemetry;
-  onLoadBuiltProject: (proj: VlxProject, notice: string) => void;
+  onLoadBuiltProject: (proj: TcsProject, notice: string) => void;
   onCreateAiPart: (def: ComponentDefinition) => void;
   onClose: () => void;
 }

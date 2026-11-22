@@ -9,13 +9,13 @@ import {
   FolderOpen,
   Trash2,
 } from 'lucide-react';
-import type { BoardDefinition, LanguageMode, VlxFile } from '../types/circuit';
+import type { BoardDefinition, LanguageMode, TcsFile } from '../types/circuit';
 
 interface Props {
   boardId: string;
   boardDef: BoardDefinition;
   languageMode: LanguageMode;
-  files: VlxFile[];
+  files: TcsFile[];
   activeFileIndex: number;
   explorerOpen: boolean;
   activeDebugLine?: number;
@@ -133,7 +133,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
               }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <FolderOpen size={12} color="#38bdf8" /> {boardId}
+                <FolderOpen size={12} color="#FF9852" /> {boardId}
               </span>
               <button
                 className="btn btn-sm"
@@ -180,8 +180,8 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                     padding: '5px 7px',
                     borderRadius: 6,
                     cursor: 'pointer',
-                    background: idx === activeFileIndex ? 'rgba(56,189,248,0.14)' : 'transparent',
-                    color: idx === activeFileIndex ? '#38bdf8' : 'var(--text-main)',
+                    background: idx === activeFileIndex ? 'rgba(232,119,46,0.14)' : 'transparent',
+                    color: idx === activeFileIndex ? '#FF9852' : 'var(--text-main)',
                     fontSize: 11.5,
                     marginBottom: 2,
                   }}
@@ -280,7 +280,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                 fontSize: 12,
                 lineHeight: '20px',
                 color: '#475569',
-                background: '#070b14',
+                background: '#0D1017',
                 borderRight: '1px solid var(--border)',
                 overflow: 'hidden',
                 userSelect: 'none',
@@ -362,7 +362,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                   lineHeight: '20px',
                   background: 'transparent',
                   color: 'transparent',
-                  caretColor: '#38bdf8',
+                  caretColor: '#FF9852',
                   border: 'none',
                   outline: 'none',
                   resize: 'none',

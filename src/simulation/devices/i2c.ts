@@ -1,0 +1,351 @@
+/** I2C slave models. Register maps and reset values follow the manufacturer datasheets. */
+export interface I2cDevice {
+  readonly address: number;
+  readonly label: string;
+  /** Supply present? An unpowered device never ACKs. */
+  powered(): boolean;
+  write(bytes: number[]): void;
+  read(count: number): number[];
+  tick?(dtMs: number): void;
+}
+
+export interface SensorSource {
+  accelG: [number, number, number];
+  gyroDps: [number, number, number];
+  temperatureC: number;
+}
+
+const clamp16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v)));
+const hi = (v: number) => (v >> 8) & 0xff;
+const lo = (v: number) => v & 0xff;
+
+// ───────────────────────────── MPU-6050 (InvenSense RM-MPU-6000A) ─────────────────────────────
+export class Mpu6050 implements I2cDevice {
+  readonly label = 'MPU-6050';
+  private regs = new Uint8Array(128);
+  private ptr = 0;
+
+  constructor(
+    public address: number,
+    private source: () => SensorSource,
+    private supply: () => boolean = () => true,
+  ) {
+    this.reset();
+  }
+
+  powered() { return this.supply(); }
+
+  private reset() {
+    this.regs.fill(0);
+    this.regs[0x6b] = 0x40; // PWR_MGMT_1: SLEEP=1 after reset
+    this.regs[0x75] = 0x68; // WHO_AM_I
+  }
+
+  write(bytes: number[]) {
+    if (!bytes.length) return;
+    this.ptr = bytes[0] & 0x7f;
+    for (const b of bytes.slice(1)) {
+      if (this.ptr === 0x6b && b & 0x80) {
+        this.reset(); // DEVICE_RESET
+      } else if (this.ptr !== 0x75 && this.ptr < 0x3b || this.ptr > 0x48) {
+        this.regs[this.ptr] = b;
+      }
+      this.ptr = (this.ptr + 1) & 0x7f;
+    }
+  }
+
+  private refresh() {
+    const sleeping = (this.regs[0x6b] & 0x40) !== 0;
+    const afsLsbPerG = [16384, 8192, 4096, 2048][(this.regs[0x1c] >> 3) & 3];
+    const gyroLsbPerDps = [131, 65.5, 32.8, 16.4][(this.regs[0x1b] >> 3) & 3];
+    const s = this.source();
+    const vals = sleeping
+      ? [0, 0, 0, 0, 0, 0, 0]
+      : [
+          ...s.accelG.map((g) => clamp16(g * afsLsbPerG)),
+          clamp16((s.temperatureC - 36.53) * 340),
+          ...s.gyroDps.map((d) => clamp16(d * gyroLsbPerDps)),
+        ];
+    // ACCEL_XOUT_H(0x3B)… ACCEL_ZOUT, TEMP_OUT, GYRO_XOUT… GYRO_ZOUT (big-endian)
+    vals.forEach((v, i) => {
+      this.regs[0x3b + i * 2] = hi(v);
+      this.regs[0x3c + i * 2] = lo(v);
+    });
+  }
+
+  read(count: number): number[] {
+    this.refresh();
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      out.push(this.regs[this.ptr]);
+      this.ptr = (this.ptr + 1) & 0x7f;
+    }
+    return out;
+  }
+}
+
+// ───────────────────────────── DS3231 (Maxim/ADI) ─────────────────────────────
+const toBcd = (n: number) => ((Math.floor(n / 10) & 0xf) << 4) | (n % 10);
+const fromBcd = (b: number) => ((b >> 4) & 0xf) * 10 + (b & 0xf);
+
+export class Ds3231 implements I2cDevice {
+  readonly address = 0x68;
+  readonly label = 'DS3231';
+  private regs = new Uint8Array(0x13);
+  private ptr = 0;
+  private time: Date;
+  private subMs = 0;
+
+  constructor(startTime: Date, private temperatureC: () => number, private supply: () => boolean = () => true) {
+    this.time = new Date(startTime);
+    this.regs[0x0e] = 0x1c; // control: INTCN=1, RS2=RS1=1
+    this.regs[0x0f] = 0x88; // status: OSF=1 until the time is set, EN32kHz=1
+    this.sync();
+  }
+
+  powered() { return this.supply(); }
+
+  tick(dtMs: number) {
+    this.subMs += dtMs;
+    const whole = Math.floor(this.subMs / 1000);
+    if (whole > 0) {
+      this.subMs -= whole * 1000;
+      this.time = new Date(this.time.getTime() + whole * 1000);
+      this.sync();
+    }
+  }
+
+  private sync() {
+    const t = this.time;
+    this.regs[0] = toBcd(t.getUTCSeconds());
+    this.regs[1] = toBcd(t.getUTCMinutes());
+    this.regs[2] = toBcd(t.getUTCHours()); // 24-hour mode (bit 6 = 0)
+    this.regs[3] = t.getUTCDay() + 1; // 1..7
+    this.regs[4] = toBcd(t.getUTCDate());
+    this.regs[5] = toBcd(t.getUTCMonth() + 1) | (t.getUTCFullYear() >= 2100 ? 0x80 : 0);
+    this.regs[6] = toBcd(t.getUTCFullYear() % 100);
+    const temp = Math.round(this.temperatureC() * 4) / 4;
+    const whole = Math.trunc(temp);
+    this.regs[0x11] = whole & 0xff;
+    this.regs[0x12] = ((Math.round((temp - whole) * 4) & 3) << 6) & 0xc0;
+  }
+
+  write(bytes: number[]) {
+    if (!bytes.length) return;
+    this.ptr = bytes[0] & 0x1f;
+    let timeWritten = false;
+    for (const b of bytes.slice(1)) {
+      const r = this.ptr % 0x13;
+      if (r === 0x0f) {
+        // OSF / A1F / A2F can only be cleared; EN32kHz is writable; BSY is read-only.
+        this.regs[r] = (this.regs[r] & b & 0x83) | (b & 0x08) | (this.regs[r] & 0x04);
+      } else if (r <= 0x0e || r === 0x10) {
+        this.regs[r] = b;
+      }
+      if (r <= 6) timeWritten = true;
+      this.ptr = (this.ptr + 1) % 0x13;
+    }
+    if (timeWritten) {
+      const r = this.regs;
+      const year = (r[5] & 0x80 ? 2100 : 2000) + fromBcd(r[6]);
+      this.time = new Date(Date.UTC(year, fromBcd(r[5] & 0x1f) - 1, fromBcd(r[4] & 0x3f), fromBcd(r[2] & 0x3f), fromBcd(r[1] & 0x7f), fromBcd(r[0] & 0x7f)));
+      this.subMs = 0;
+      this.regs[0x0f] &= ~0x80; // writing the time clears OSF
+    }
+  }
+
+  read(count: number): number[] {
+    this.sync();
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      out.push(this.regs[this.ptr % 0x13]);
+      this.ptr = (this.ptr + 1) % 0x13;
+    }
+    return out;
+  }
+}
+
+// ───────────────────────────── SH1106 OLED (Sino Wealth) ─────────────────────────────
+export const SH1106_RAM_COLS = 132;
+export const SH1106_VISIBLE_COLS = 128;
+export const SH1106_COLUMN_OFFSET = 2;
+
+export class Sh1106 implements I2cDevice {
+  readonly label = 'SH1106';
+  /** 8 pages × 132 columns of GDDRAM (1 byte = 8 vertical pixels, LSB on top). */
+  readonly ram = new Uint8Array(8 * SH1106_RAM_COLS);
+  displayOn = false;
+  inverse = false;
+  entireOn = false;
+  contrast = 0x80;
+  segmentRemap = false;
+  comReverse = false;
+  private page = 0;
+  private col = 0;
+  private pendingArg: number | null = null; // command waiting for its argument byte
+
+  constructor(public address = 0x3c, private supply: () => boolean = () => true) {}
+  powered() { return this.supply(); }
+
+  write(bytes: number[]) {
+    if (!bytes.length) return;
+    let i = 0;
+    while (i < bytes.length) {
+      const control = bytes[i++];
+      const isData = (control & 0x40) !== 0;
+      const single = (control & 0x80) !== 0; // Co bit: exactly one more byte follows
+      if (single) {
+        if (i < bytes.length) this.accept(bytes[i++], isData);
+      } else {
+        while (i < bytes.length) this.accept(bytes[i++], isData);
+      }
+    }
+  }
+
+  private accept(b: number, isData: boolean) {
+    if (isData) {
+      this.ram[this.page * SH1106_RAM_COLS + this.col] = b;
+      this.col = (this.col + 1) % SH1106_RAM_COLS; // page addressing: column wraps, page never advances
+      return;
+    }
+    if (this.pendingArg !== null) {
+      if (this.pendingArg === 0x81) this.contrast = b;
+      this.pendingArg = null;
+      return;
+    }
+    if ((b & 0xf0) === 0xb0) this.page = b & 0x07;
+    else if ((b & 0xf0) === 0x00) this.col = (this.col & 0xf0) | (b & 0x0f);
+    else if ((b & 0xf0) === 0x10) this.col = ((b & 0x0f) << 4) | (this.col & 0x0f);
+    else if (b === 0xae) this.displayOn = false;
+    else if (b === 0xaf) this.displayOn = true;
+    else if (b === 0xa6) this.inverse = false;
+    else if (b === 0xa7) this.inverse = true;
+    else if (b === 0xa4) this.entireOn = false;
+    else if (b === 0xa5) this.entireOn = true;
+    else if (b === 0xa0) this.segmentRemap = false;
+    else if (b === 0xa1) this.segmentRemap = true;
+    else if (b === 0xc0) this.comReverse = false;
+    else if (b === 0xc8) this.comReverse = true;
+    else if ([0x81, 0xa8, 0xd3, 0xd5, 0xd9, 0xda, 0xdb, 0xad].includes(b)) this.pendingArg = b;
+  }
+
+  read(count: number): number[] {
+    // Status byte: bit 6 ON/OFF (1 = display off), bit 7 BUSY = 0
+    return Array.from({ length: count }, () => (this.displayOn ? 0x00 : 0x40));
+  }
+
+  /** 128×64 monochrome frame, row-major, 1 = lit. Applies column offset, remap, scan direction, inverse. */
+  frame(): Uint8Array {
+    const out = new Uint8Array(SH1106_VISIBLE_COLS * 64);
+    if (!this.displayOn) return out;
+    for (let page = 0; page < 8; page++) {
+      for (let x = 0; x < SH1106_VISIBLE_COLS; x++) {
+        const ramCol = (this.segmentRemap ? SH1106_VISIBLE_COLS - 1 - x : x) + SH1106_COLUMN_OFFSET;
+        const byte = this.ram[page * SH1106_RAM_COLS + ramCol];
+        for (let bit = 0; bit < 8; bit++) {
+          let on = this.entireOn ? 1 : (byte >> bit) & 1;
+          if (this.inverse) on ^= 1;
+          const y = this.comReverse ? 63 - (page * 8 + bit) : page * 8 + bit;
+          out[y * SH1106_VISIBLE_COLS + x] = on;
+        }
+      }
+    }
+    return out;
+  }
+}
+
+// ───────────────────────────── PN532 + NTAG215 (NXP UM0701-02 / NTAG213/215/216) ─────────────────────────────
+export function ntag215Memory(uid: number[], ndefText: string): Uint8Array {
+  const mem = new Uint8Array(135 * 4);
+  const bcc0 = 0x88 ^ uid[0] ^ uid[1] ^ uid[2];
+  const bcc1 = uid[3] ^ uid[4] ^ uid[5] ^ uid[6];
+  mem.set([uid[0], uid[1], uid[2], bcc0], 0);
+  mem.set([uid[3], uid[4], uid[5], uid[6]], 4);
+  mem.set([bcc1, 0x48, 0x00, 0x00], 8); // internal, lock bytes
+  mem.set([0xe1, 0x10, 0x3e, 0x00], 12); // capability container: NDEF, 504 bytes
+  const text = new TextEncoder().encode(ndefText);
+  const payload = [0x02, 0x65, 0x6e, ...text]; // text record: UTF-8, lang "en"
+  const record = [0xd1, 0x01, payload.length, 0x54, ...payload];
+  const tlv = [0x03, record.length, ...record, 0xfe];
+  mem.set(tlv, 16);
+  mem.set([0x00, 0x00, 0x00, 0xbd], 130 * 4); // dynamic lock bytes
+  mem.set([0x00, 0x00, 0x00, 0xff], 131 * 4); // CFG0: AUTH0 = 0xFF (no password protection)
+  mem.set([0x00, 0x00, 0x00, 0x00], 132 * 4); // CFG1
+  mem.set([0xff, 0xff, 0xff, 0xff], 133 * 4); // PWD
+  mem.set([0x00, 0x00, 0x00, 0x00], 134 * 4); // PACK
+  return mem;
+}
+
+export const parseUid = (s: string) => s.split(':').map((h) => parseInt(h, 16) & 0xff);
+
+export class Pn532 implements I2cDevice {
+  readonly address = 0x24;
+  readonly label = 'PN532';
+  private out: number[] = [];
+  private tagMem: Uint8Array | null = null;
+
+  constructor(private tag: () => { uid: string; ndefText: string } | null, private supply: () => boolean = () => true) {}
+  powered() { return this.supply(); }
+
+  private frame(data: number[]): number[] {
+    const len = data.length;
+    const sum = data.reduce((a, b) => (a + b) & 0xff, 0);
+    return [0x00, 0x00, 0xff, len, (0x100 - len) & 0xff, ...data, (0x100 - sum) & 0xff, 0x00];
+  }
+
+  write(bytes: number[]) {
+    // Host frame: 00 00 FF LEN LCS TFI(D4) CMD ... DCS 00
+    const i = bytes.findIndex((b, k) => b === 0xff && bytes[k - 1] === 0x00 && bytes[k - 2] === 0x00);
+    if (i < 0) return;
+    const len = bytes[i + 1];
+    const body = bytes.slice(i + 3, i + 3 + len);
+    if (body[0] !== 0xd4) return;
+    const cmd = body[1];
+    const args = body.slice(2);
+    const ack = [0x00, 0x00, 0xff, 0x00, 0xff, 0x00];
+    this.out = [...ack, ...this.respond(cmd, args)];
+  }
+
+  private respond(cmd: number, args: number[]): number[] {
+    switch (cmd) {
+      case 0x02: return this.frame([0xd5, 0x03, 0x32, 0x01, 0x06, 0x07]); // IC=PN532, Ver 1.6, support 0x07
+      case 0x14: return this.frame([0xd5, 0x15]); // SAMConfiguration
+      case 0x32: return this.frame([0xd5, 0x33]); // RFConfiguration
+      case 0x4a: {
+        const t = this.tag();
+        if (!t || args[1] !== 0x00) return this.frame([0xd5, 0x4b, 0x00]);
+        const uid = parseUid(t.uid);
+        this.tagMem = ntag215Memory(uid, t.ndefText);
+        return this.frame([0xd5, 0x4b, 0x01, 0x01, 0x00, 0x44, 0x00, uid.length, ...uid]); // SENS_RES 0x0044, SEL_RES 0x00 (NTAG)
+      }
+      case 0x40: {
+        const mem = this.tagMem;
+        if (!mem || !this.tag()) return this.frame([0xd5, 0x41, 0x27]); // 0x27: wrong state / no target
+        const op = args[1];
+        const page = args[2];
+        if (op === 0x30) {
+          if (page > 134) return this.frame([0xd5, 0x41, 0x01]);
+          const data: number[] = [];
+          for (let k = 0; k < 16; k++) data.push(mem[((page * 4 + k) % mem.length)]);
+          return this.frame([0xd5, 0x41, 0x00, ...data]);
+        }
+        if (op === 0xa2) {
+          if (page < 4 || page > 129) return this.frame([0xd5, 0x41, 0x01]);
+          mem.set(args.slice(3, 7), page * 4);
+          return this.frame([0xd5, 0x41, 0x00]);
+        }
+        return this.frame([0xd5, 0x41, 0x01]);
+      }
+      default: return this.frame([0xd5, cmd + 1]);
+    }
+  }
+
+  /** Every I2C read starts with a status byte (bit 0 = ready). */
+  read(count: number): number[] {
+    const ready = this.out.length > 0 ? 0x01 : 0x00;
+    const data = this.out.splice(0, Math.max(0, count - 1));
+    const res = [ready, ...data];
+    while (res.length < count) res.push(0x00);
+    return res;
+  }
+}

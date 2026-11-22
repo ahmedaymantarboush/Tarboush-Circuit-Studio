@@ -1,3 +1,4 @@
+import { BrandLogo } from '../components/BrandLogo';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -93,7 +94,7 @@ export const LandingPage: React.FC<Props> = ({
       bullets: [
         'AI Agent builds wired circuits + firmware; Tutor checks wiring and explains every pin',
         'Virtual Wi-Fi Access Points & interactive MQTT publish/subscribe console',
-        'Pro Exports: BOM (.csv), Schematic (.png / .svg), SPICE (.cir), KiCad (.net) & .vlx',
+        'Pro Exports: BOM (.csv), Schematic (.png / .svg), SPICE (.cir), KiCad (.net) & .tcs',
       ],
     },
   ];
@@ -120,6 +121,7 @@ export const LandingPage: React.FC<Props> = ({
       <section className="hero-section">
         <div className="site-container hero-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <BrandLogo variant="horizontal" size={60} />
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <span className="chip">{MCU_CATALOG.length} MCUs & Bare Chips</span>
               <span className="chip chip-green">{COMPONENT_CATALOG.length}+ Hardware Parts</span>
@@ -159,7 +161,7 @@ export const LandingPage: React.FC<Props> = ({
           <div className="hero-preview-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Cpu size={16} color="#38bdf8" />
+                <Cpu size={16} color="#FF9852" />
                 <b style={{ fontSize: 13 }}>Live Workspace Preview · my-test-project</b>
               </div>
               <span className="chip chip-green">ESP-IDF Running</span>
@@ -383,9 +385,9 @@ export const LandingPage: React.FC<Props> = ({
             {[
               { icon: <Sparkles size={18} color="#fbbf24" />, title: 'AI Agent, Tutor & Part Creator', text: 'Describe circuits to auto-build wiring + firmware, get live guided explanations, or synthesize new parts.' },
               { icon: <Upload size={18} color="#c084fc" />, title: 'Direct .HEX / .UF2 / .ELF Upload', text: 'Flash machine-code binaries straight onto AVR8, RP2040, STM32 & ESP32 CPUs with disassembly view.' },
-              { icon: <Globe size={18} color="#38bdf8" />, title: 'Internet Datasheet Browser', text: 'Query live online technical manuals & specs for any IC and auto-import new parts in 1 click.' },
+              { icon: <Globe size={18} color="#FF9852" />, title: 'Internet Datasheet Browser', text: 'Query live online technical manuals & specs for any IC and auto-import new parts in 1 click.' },
               { icon: <Wrench size={18} color="#4ade80" />, title: 'Easy Component & Custom Chip Studio', text: 'Create new parts or edit any existing component pins, package style, and simulation model visually.' },
-              { icon: <Wifi size={18} color="#38bdf8" />, title: 'Virtual Wi-Fi & MQTT IoT Gateway', text: 'Simulate custom SSIDs, local board IPs, and real-time MQTT publish/subscribe telemetry streams.' },
+              { icon: <Wifi size={18} color="#FF9852" />, title: 'Virtual Wi-Fi & MQTT IoT Gateway', text: 'Simulate custom SSIDs, local board IPs, and real-time MQTT publish/subscribe telemetry streams.' },
               { icon: <Zap size={18} color="#f59e0b" />, title: 'Smart Auto-Wire & Pro Exports', text: 'Auto-wire I2C/SPI/UART/GPIO pins in 1 click and export BOM CSV, PNG, SVG, SPICE & KiCad netlists.' },
             ].map((item) => (
               <div key={item.title} className="showcase-card">
@@ -403,7 +405,7 @@ export const LandingPage: React.FC<Props> = ({
           {/* Education & Workspace Quick Launch Banner */}
           <div className="cta-banner" style={{ marginTop: 26 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <GraduationCap size={32} color="#38bdf8" />
+              <GraduationCap size={32} color="#FF9852" />
               <div>
                 <div style={{ fontWeight: 800, fontSize: 16 }}>
                   Ready for Labs, Prototyping & Your Saved Projects
@@ -432,7 +434,7 @@ export const LandingPage: React.FC<Props> = ({
       <footer className="site-footer">
         <div className="site-container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-            <Cpu size={18} color="#38bdf8" />
+            <BrandLogo variant="mark" size={26} />
             <span>Tarboush Circuit Studio</span>
           </div>
           <div style={{ display: 'flex', gap: 12, fontSize: 12.5, flexWrap: 'wrap' }}>

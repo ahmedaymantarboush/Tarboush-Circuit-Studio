@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { FilePlus, Folder, HardDrive, Play, Terminal as TerminalIcon, Trash2 } from 'lucide-react';
-import type { BoardDefinition, CircuitTelemetry, VlxBoard, VlxFile, VlxProject } from '../types/circuit';
+import type { BoardDefinition, CircuitTelemetry, TcsBoard, TcsFile, TcsProject } from '../types/circuit';
 import { isEspBoard } from '../catalog/mcuCatalog';
 
 interface CliProps {
-  board: VlxBoard;
+  board: TcsBoard;
   boardDef: BoardDefinition;
-  project: VlxProject;
+  project: TcsProject;
   telemetry: CircuitTelemetry;
-  vfsFiles: VlxFile[];
+  vfsFiles: TcsFile[];
   onRunSimulation: () => void;
   onCompileFirmware: () => void;
 }
@@ -143,9 +143,9 @@ export const InteractiveCliTerminal: React.FC<CliProps> = ({
 };
 
 interface VfsProps {
-  board: VlxBoard;
-  files: VlxFile[];
-  onChangeFiles: (files: VlxFile[]) => void;
+  board: TcsBoard;
+  files: TcsFile[];
+  onChangeFiles: (files: TcsFile[]) => void;
 }
 
 export const VirtualFileSystemPanel: React.FC<VfsProps> = ({ board, files, onChangeFiles }) => {
@@ -158,7 +158,7 @@ export const VirtualFileSystemPanel: React.FC<VfsProps> = ({ board, files, onCha
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 10, gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontSize: 11.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <HardDrive size={13} color="#38bdf8" />
+          <HardDrive size={13} color="#FF9852" />
           LittleFS / SPIFFS Virtual Flash ({board.id})
         </span>
         <span className="chip">{usedBytes} / 1024 KB used</span>
@@ -201,8 +201,8 @@ export const VirtualFileSystemPanel: React.FC<VfsProps> = ({ board, files, onCha
                 borderRadius: 5,
                 fontSize: 11,
                 cursor: 'pointer',
-                background: idx === selectedIdx ? 'rgba(56,189,248,0.16)' : 'transparent',
-                color: idx === selectedIdx ? '#38bdf8' : 'var(--text-main)',
+                background: idx === selectedIdx ? 'rgba(232,119,46,0.16)' : 'transparent',
+                color: idx === selectedIdx ? '#FF9852' : 'var(--text-main)',
               }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: 4, overflow: 'hidden', textOverflow: 'ellipsis' }}>

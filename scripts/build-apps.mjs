@@ -41,11 +41,11 @@ html = html.replace(
 );
 
 // Inline icon SVG if present, and strip external manifest link for standalone file:// portability
-const iconPath = path.join(rootDir, 'public', 'icons', 'icon.svg');
+const iconPath = path.join(rootDir, 'public', 'favicon.svg');
 if (fs.existsSync(iconPath)) {
   const iconB64 = fs.readFileSync(iconPath).toString('base64');
   const dataUri = `data:image/svg+xml;base64,${iconB64}`;
-  html = html.replace(/href=["']\.\/icons\/icon\.svg["']/gi, `href="${dataUri}"`);
+  html = html.replace(/href=["']\.\/(?:icons\/icon|favicon)\.svg["']/gi, `href="${dataUri}"`);
 }
 html = html.replace(/<link[^>]*rel=["']manifest["'][^>]*>\s*/gi, '');
 

@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Check, Sliders, X } from 'lucide-react';
-import type { BoardDefinition, EspSdkConfig, VlxBoard } from '../types/circuit';
+import type { BoardDefinition, EspSdkConfig, TcsBoard } from '../types/circuit';
 import { getDefaultSdkConfig } from '../catalog/mcuCatalog';
 
 interface Props {
-  board: VlxBoard;
+  board: TcsBoard;
   boardDef: BoardDefinition;
   onSave: (boardId: string, cfg: EspSdkConfig) => void;
   onClose: () => void;

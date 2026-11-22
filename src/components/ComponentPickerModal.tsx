@@ -73,7 +73,7 @@ export const ComponentPickerModal: React.FC<Props> = ({
       <div className="modal-card" style={{ maxWidth: 980 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Cpu size={17} color="#38bdf8" />
+            <Cpu size={17} color="#FF9852" />
             <span style={{ fontWeight: 700, fontSize: 14 }}>
               Component & MCU Picker ({components.length} Parts · {MCU_CATALOG.length} Boards)
             </span>

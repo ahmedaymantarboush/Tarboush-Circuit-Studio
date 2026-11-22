@@ -1,3 +1,6 @@
+import { getRealisticArt, type SymbolStyle } from './PartArt';
+import { BrandLogo } from './BrandLogo';
+import { SchematicSymbol } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -25,17 +28,17 @@ import type {
   CircuitTelemetry,
   ComponentDefinition,
   PinDef,
-  VlxBoard,
-  VlxComponent,
-  VlxProject,
-  VlxWire,
+  TcsBoard,
+  TcsComponent,
+  TcsProject,
+  TcsWire,
 } from '../types/circuit';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import type { PeripheralVisualState } from '../simulation/simulationEngine';
 
 interface Props {
-  project: VlxProject;
+  project: TcsProject;
   telemetry: CircuitTelemetry;
   peripheralState: PeripheralVisualState;
   customBoards: BoardDefinition[];
@@ -47,6 +50,8 @@ interface Props {
   activeWireColor?: string;
   showElectricalOverlay?: boolean;
   snapToGrid?: boolean;
+  symbolStyle?: SymbolStyle;
+  onChangeSymbolStyle?: (s: SymbolStyle) => void;
   canUndo?: boolean;
   canRedo?: boolean;
   onChangeWireColor?: (color: string) => void;
@@ -66,8 +71,10 @@ interface Props {
   onRotateComponent: (compId: string) => void;
   onDeleteNode: (id: string) => void;
   onDeleteWire: (id: string) => void;
-  onAddWire: (wire: VlxWire) => void;
+  onAddWire: (wire: TcsWire) => void;
   onUpdateCompProp: (compId: string, key: string, value: any) => void;
+  onOpenComponentProps?: (compId: string) => void;
+  onOpenBoardOptions?: (boardId: string) => void;
   onDuplicateComp: (compId: string) => void;
   onEditComponent: (kind: string) => void;
   onOpenDatasheet: (query: string, url?: string) => void;
@@ -104,6 +111,7 @@ function getResistorBands(ohms: number): [string, string, string, string] {
 }
 
 export function getPinLocalXY(width: number, height: number, pin: PinDef): { x: number; y: number } {
+  if (pin.x !== undefined && pin.y !== undefined) return { x: pin.x, y: pin.y };
   switch (pin.side) {
     case 'left':
       return { x: 0, y: pin.offset };
@@ -198,6 +206,10 @@ export const CircuitCanvas: React.FC<Props> = ({
   onDeleteWire,
   onAddWire,
   onUpdateCompProp,
+  onOpenComponentProps,
+  onOpenBoardOptions,
+  symbolStyle = 'realistic',
+  onChangeSymbolStyle,
   onDuplicateComp,
   onEditComponent,
   onOpenDatasheet,
@@ -208,7 +220,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 24, y: 20 });
-  const [wiringFrom, setWiringFrom] = useState<{ nodeId: string; pinId: string; x: number; y: number; color: string; signalType: VlxWire['signalType'] } | null>(null);
+  const [wiringFrom, setWiringFrom] = useState<{ nodeId: string; pinId: string; x: number; y: number; color: string; signalType: TcsWire['signalType'] } | null>(null);
   const [cursorWorld, setCursorWorld] = useState({ x: 0, y: 0 });
   const [hoverPin, setHoverPin] = useState<{ label: string; voltage: number; x: number; y: number } | null>(null);
   const [dragState, setDragState] = useState<
@@ -304,7 +316,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   const handlePinClick = (e: React.MouseEvent, nodeId: string, pin: PinDef, wx: number, wy: number) => {
     e.stopPropagation();
     if (!wiringFrom) {
-      let sig: VlxWire['signalType'] = 'digital';
+      let sig: TcsWire['signalType'] = 'digital';
       if (pin.type === 'vcc') sig = 'power';
       else if (pin.type === 'gnd') sig = 'ground';
       else if (pin.type.startsWith('i2c')) sig = 'i2c';
@@ -350,7 +362,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.16) 1px, transparent 0)',
         backgroundSize: `${22 * zoom}px ${22 * zoom}px`,
         backgroundPosition: `${pan.x}px ${pan.y}px`,
-        backgroundColor: '#070b14',
+        backgroundColor: '#0D1017',
         userSelect: 'none',
         touchAction: 'none',
       }}
@@ -509,6 +521,15 @@ export const CircuitCanvas: React.FC<Props> = ({
             <button className="btn btn-sm" onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.15).toFixed(2)))} title="Zoom Out">
               <ZoomOut size={13} />
             </button>
+            {onChangeSymbolStyle && (
+              <button
+                className="btn btn-sm"
+                onClick={() => onChangeSymbolStyle(symbolStyle === 'realistic' ? 'schematic' : 'realistic')}
+                title="Switch between realistic part images and schematic symbols"
+              >
+                {symbolStyle === 'realistic' ? 'Real' : 'Schematic'}
+              </button>
+            )}
             <button className="btn btn-sm" onClick={fitToView} title="Fit Circuit to Screen">
               <Maximize2 size={13} /> Fit
             </button>
@@ -538,7 +559,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           >
             {selectedComp && (
               <>
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: '#38bdf8', alignSelf: 'center', marginRight: 2 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: '#FF9852', alignSelf: 'center', marginRight: 2 }}>
                   {selectedComp.label || selectedComp.kind}
                 </span>
                 <button className="btn btn-sm btn-primary" onClick={() => onSmartAutoWire(selectedComp.id)} title="Auto-wire to Active MCU">
@@ -622,14 +643,14 @@ export const CircuitCanvas: React.FC<Props> = ({
             pointerEvents: 'none',
             zIndex: 30,
             background: '#0f172a',
-            border: '1px solid #38bdf8',
+            border: '1px solid #FF9852',
             borderRadius: 6,
             padding: '2px 7px',
             fontSize: 11,
             whiteSpace: 'nowrap',
           }}
         >
-          <b>{hoverPin.label}</b> · <span style={{ color: '#38bdf8' }}>{hoverPin.voltage.toFixed(2)}V</span>
+          <b>{hoverPin.label}</b> · <span style={{ color: '#FF9852' }}>{hoverPin.voltage.toFixed(2)}V</span>
         </div>
       )}
 
@@ -665,7 +686,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 <path d={d} stroke="transparent" strokeWidth={12} fill="none" />
                 <path
                   d={d}
-                  stroke={isSel ? '#38bdf8' : w.color || '#22c55e'}
+                  stroke={isSel ? '#FF9852' : w.color || '#22c55e'}
                   strokeWidth={isSel ? 4 : liveHigh ? 3 : 2.3}
                   strokeLinecap="round"
                   fill="none"
@@ -725,11 +746,15 @@ export const CircuitCanvas: React.FC<Props> = ({
                 pointerEvents: 'auto',
                 borderRadius: def.isBareMcu ? 6 : 10,
                 background: def.bodyColor,
-                border: `2px solid ${isSel ? '#38bdf8' : def.accentColor}`,
+                border: `2px solid ${isSel ? '#FF9852' : def.accentColor}`,
                 boxShadow: isSel
-                  ? '0 0 0 3px rgba(56,189,248,0.28), 0 12px 28px rgba(0,0,0,0.55)'
+                  ? '0 0 0 3px rgba(232,119,46,0.28), 0 12px 28px rgba(0,0,0,0.55)'
                   : '0 10px 24px rgba(0,0,0,0.45)',
                 cursor: 'grab',
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onOpenBoardOptions?.(board.id);
               }}
               onMouseDown={(e) => {
                 e.stopPropagation();
@@ -890,7 +915,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                         height: 10,
                         borderRadius: '50%',
                         background: isSrc ? '#ffffff' : high ? '#4ade80' : pinColor(pin.type),
-                        border: `1.5px solid ${isSrc ? '#38bdf8' : '#0f172a'}`,
+                        border: `1.5px solid ${isSrc ? '#FF9852' : '#0f172a'}`,
                         boxShadow: high && pin.type !== 'gnd' ? '0 0 6px #22c55e' : 'none',
                       }}
                     />
@@ -935,6 +960,10 @@ export const CircuitCanvas: React.FC<Props> = ({
                 pointerEvents: 'auto',
                 cursor: 'grab',
               }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onOpenComponentProps?.(comp.id);
+              }}
               onMouseDown={(e) => {
                 e.stopPropagation();
                 onSelectNode(comp.id);
@@ -965,7 +994,7 @@ export const CircuitCanvas: React.FC<Props> = ({
               }}
             >
               {/* Component Body */}
-              {renderComponentVisual(comp, def, props, state, isSel, peripheralState, telemetry.nodeVoltages, onUpdateCompProp)}
+              {renderComponentVisual(comp, def, props, state, isSel, peripheralState, telemetry.nodeVoltages, onUpdateCompProp, symbolStyle)}
 
               {/* Component Pins */}
               {def.pins.map((pin) => {
@@ -999,7 +1028,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                         height: 10,
                         borderRadius: '50%',
                         background: isSrc ? '#ffffff' : pinColor(pin.type),
-                        border: `1.5px solid ${isSrc ? '#38bdf8' : '#020617'}`,
+                        border: `1.5px solid ${isSrc ? '#FF9852' : '#020617'}`,
                       }}
                     />
                   </div>
@@ -1026,6 +1055,11 @@ export const CircuitCanvas: React.FC<Props> = ({
             </div>
           );
         })}
+      </div>
+
+      {/* Brand watermark (decorative) */}
+      <div aria-hidden style={{ position: 'absolute', right: 18, bottom: 18, opacity: 0.07, pointerEvents: 'none' }}>
+        <BrandLogo variant="mono" size={72} title="" />
       </div>
 
       {/* Bottom-Center Floating Canvas Toolbar (compact on phones, full on tablet/desktop) */}
@@ -1101,16 +1135,20 @@ export const CircuitCanvas: React.FC<Props> = ({
 };
 
 function renderComponentVisual(
-  comp: VlxComponent,
+  comp: TcsComponent,
   def: ComponentDefinition,
   props: Record<string, any>,
   state: Record<string, any>,
   isSel: boolean,
   peripheralState: PeripheralVisualState,
   nodeVoltages: Record<string, number>,
-  onUpdateProp: (compId: string, key: string, value: any) => void
+  onUpdateProp: (compId: string, key: string, value: any) => void,
+  symbolStyle: SymbolStyle = 'realistic'
 ) {
-  const borderCol = isSel ? '#38bdf8' : 'rgba(148,163,184,0.35)';
+  if (symbolStyle === 'schematic') {
+    return <SchematicSymbol comp={comp} def={def} props={props} state={state} selected={isSel} onUpdateProp={onUpdateProp} />;
+  }
+  const borderCol = isSel ? '#FF9852' : 'rgba(148,163,184,0.35)';
 
   // Dynamic Resistor with 4 color bands
   if (comp.kind === 'resistor') {
@@ -1127,7 +1165,7 @@ function renderComponentVisual(
       >
         <svg width={def.width} height={def.height}>
           <line x1={0} y1={22} x2={def.width} y2={22} stroke="#94a3b8" strokeWidth={2.5} />
-          <rect x={18} y={10} width={def.width - 36} height={24} rx={7} fill="#d6b37c" stroke={isSel ? '#38bdf8' : '#78350f'} strokeWidth={1.6} />
+          <rect x={18} y={10} width={def.width - 36} height={24} rx={7} fill="#d6b37c" stroke={isSel ? '#FF9852' : '#78350f'} strokeWidth={1.6} />
           <rect x={28} y={10} width={5} height={24} fill={b1} />
           <rect x={38} y={10} width={5} height={24} fill={b2} />
           <rect x={48} y={10} width={5} height={24} fill={b3} />
@@ -1168,7 +1206,7 @@ function renderComponentVisual(
             cy={22}
             r={12}
             fill={lit ? color : '#1e293b'}
-            stroke={isSel ? '#38bdf8' : color}
+            stroke={isSel ? '#FF9852' : color}
             strokeWidth={2}
           />
           <circle cx={def.width / 2 - 4} cy={18} r={3} fill="#ffffff" opacity={lit ? 0.7 : 0.2} />
@@ -1315,7 +1353,7 @@ function renderComponentVisual(
             padding: 6,
             fontFamily: 'monospace',
             fontSize: 10,
-            color: '#38bdf8',
+            color: '#FF9852',
             whiteSpace: 'pre-wrap',
             overflow: 'hidden',
           }}
@@ -1351,7 +1389,7 @@ function renderComponentVisual(
           <circle cx={22} cy={22} r={16} fill="#0f172a" stroke="#94a3b8" strokeWidth={1.5} />
           <g transform={`translate(22,22) rotate(${angle - 90})`}>
             <rect x={-3} y={-19} width={6} height={22} rx={3} fill="#f8fafc" />
-            <circle cx={0} cy={0} r={4} fill="#38bdf8" />
+            <circle cx={0} cy={0} r={4} fill="#FF9852" />
           </g>
         </svg>
       </div>
@@ -1409,7 +1447,7 @@ function renderComponentVisual(
           width: '100%',
           height: '100%',
           background: '#0f172a',
-          border: `2px solid ${isSel ? '#38bdf8' : '#eab308'}`,
+          border: `2px solid ${isSel ? '#FF9852' : '#eab308'}`,
           borderRadius: 8,
           display: 'flex',
           flexDirection: 'column',
@@ -1426,6 +1464,31 @@ function renderComponentVisual(
           {comp.kind === 'multimeter-node' ? 'DMM DC' : 'PROBE'}
         </div>
         <div>{v.toFixed(2)} V</div>
+      </div>
+    );
+  }
+
+  // Photo-style artwork (dedicated parts, PCB modules, DIP ICs)
+  const art = getRealisticArt({ comp, def, props, state, selected: isSel, onUpdateProp });
+  if (art) {
+    const isReader = comp.kind === 'pn532-nfc' || comp.kind === 'mfrc522-rfid';
+    return (
+      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        {art}
+        {isReader && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ position: 'absolute', right: 8, bottom: 6, fontSize: 9.5, padding: '2px 6px', background: props.cardPresent ? '#16a34a' : '#1e293b' }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onUpdateProp(comp.id, 'cardPresent', !props.cardPresent);
+            }}
+          >
+            {props.cardPresent ? 'NFC Tag ON' : 'Tap NFC Tag'}
+          </button>
+        )}
       </div>
     );
   }

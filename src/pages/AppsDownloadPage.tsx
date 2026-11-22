@@ -138,7 +138,7 @@ export const AppsDownloadPage: React.FC<Props> = ({
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15 }}>
-                  <Smartphone size={18} color="#38bdf8" />
+                  <Smartphone size={18} color="#FF9852" />
                   <span>Mobile App (iOS & Android)</span>
                 </div>
                 <span className="chip">PWA + Capacitor</span>
@@ -250,7 +250,7 @@ export const AppsDownloadPage: React.FC<Props> = ({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5 }}>
-                  <Cpu size={13} color="#38bdf8" />
+                  <Cpu size={13} color="#FF9852" />
                   <span>{dep.name}</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>{dep.desc}</div>

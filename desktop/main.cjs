@@ -9,7 +9,8 @@ function createMainWindow() {
     minWidth: 360,
     minHeight: 560,
     title: 'Tarboush Circuit Studio',
-    backgroundColor: '#070b14',
+    backgroundColor: '#0D1017',
+    icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     autoHideMenuBar: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

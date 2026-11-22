@@ -115,7 +115,7 @@ export const ExamplesPage: React.FC<Props> = ({ onOpenExample, onOpenUserProject
           <div className="modal-card" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Cpu size={16} color="#38bdf8" />
+                <Cpu size={16} color="#FF9852" />
                 <b>{inspecting.title}</b>
                 <span className="chip">{inspecting.badge}</span>
               </div>

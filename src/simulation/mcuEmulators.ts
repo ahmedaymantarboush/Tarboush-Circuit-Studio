@@ -29,7 +29,7 @@ import type {
   BoardDefinition,
   CpuDebugSnapshot,
   FirmwareBinaryInfo,
-  VlxBoard,
+  TcsBoard,
 } from '../types/circuit';
 import type { McuPinDriveState } from './spiceSolver';
 import { SourceFirmwareRuntime, type PeripheralBusCallbacks } from './cPythonRuntime';
@@ -60,7 +60,7 @@ export class Avr8HexRunner implements BoardRunner {
   private cyclesPerMs = 16000;
 
   constructor(
-    private board: VlxBoard,
+    private board: TcsBoard,
     private boardDef: BoardDefinition,
     firmware: FirmwareBinaryInfo,
     private callbacks: PeripheralBusCallbacks
@@ -203,7 +203,7 @@ export class Rp2040HexRunner implements BoardRunner {
   private pinDrives: Record<string, McuPinDriveState> = {};
 
   constructor(
-    private board: VlxBoard,
+    private board: TcsBoard,
     private boardDef: BoardDefinition,
     firmware: FirmwareBinaryInfo,
     private callbacks: PeripheralBusCallbacks
@@ -294,7 +294,7 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
   private espGpioOut = 0;
 
   constructor(
-    private board: VlxBoard,
+    private board: TcsBoard,
     private boardDef: BoardDefinition,
     private firmware: FirmwareBinaryInfo,
     private callbacks: PeripheralBusCallbacks
@@ -539,7 +539,7 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
 }
 
 export function createBoardRunner(
-  board: VlxBoard,
+  board: TcsBoard,
   boardDef: BoardDefinition,
   code: string,
   callbacks: PeripheralBusCallbacks

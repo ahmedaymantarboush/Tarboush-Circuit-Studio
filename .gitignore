@@ -21,3 +21,11 @@ vendor/npm-cache/
 # Generated native mobile projects (recreated by npm run dist:android/ios)
 mobile/android/
 mobile/ios/
+
+# Mobile wrapper build output
+mobile/node_modules/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/src/main/assets/public/
+desktop/node_modules/

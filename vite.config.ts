@@ -2,20 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createStudioApi } from './server/api.mjs';
 
 function scanProjectsDirectory(rootDir: string) {
   const projectsDir = path.join(rootDir, 'Projects');
-  const bundled: Array<{ folder: string; vlxText: string; extraFiles: Record<string, string> }> = [];
+  const bundled: Array<{ folder: string; tcsText: string; extraFiles: Record<string, string> }> = [];
   if (!fs.existsSync(projectsDir)) return bundled;
 
   const entries = fs.readdirSync(projectsDir, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const projPath = path.join(projectsDir, entry.name);
-    const vlxPath = path.join(projPath, 'project.vlx');
-    if (!fs.existsSync(vlxPath)) continue;
+    const tcsPath = path.join(projPath, 'project.tcs');
+    if (!fs.existsSync(tcsPath)) continue;
 
-    const vlxText = fs.readFileSync(vlxPath, 'utf-8');
+    const tcsText = fs.readFileSync(tcsPath, 'utf-8');
     const extraFiles: Record<string, string> = {};
 
     const walk = (dir: string, relBase: string) => {
@@ -25,13 +26,13 @@ function scanProjectsDirectory(rootDir: string) {
         const rel = relBase ? `${relBase}/${item.name}` : item.name;
         if (item.isDirectory()) {
           walk(full, rel);
-        } else if (item.name !== 'project.vlx' && fs.statSync(full).size < 256_000) {
+        } else if (item.name !== 'project.tcs' && fs.statSync(full).size < 256_000) {
           extraFiles[rel] = fs.readFileSync(full, 'utf-8');
         }
       }
     };
     walk(projPath, '');
-    bundled.push({ folder: entry.name, vlxText, extraFiles });
+    bundled.push({ folder: entry.name, tcsText, extraFiles });
   }
   return bundled;
 }
@@ -53,7 +54,21 @@ export function workspaceProjectsPlugin(): Plugin {
   };
 }
 
+export function studioBackendPlugin(): Plugin {
+  const root = process.cwd();
+  const api = createStudioApi({ root, projectsDir: path.join(root, 'Projects') });
+  return {
+    name: 'studio-backend',
+    configureServer(server) {
+      server.middlewares.use(api);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(api);
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), workspaceProjectsPlugin()],
+  plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin()],
 });

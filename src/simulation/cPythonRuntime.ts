@@ -3,7 +3,7 @@ import type {
   CpuDebugSnapshot,
   LanguageMode,
   ProtocolEvent,
-  VlxBoard,
+  TcsBoard,
 } from '../types/circuit';
 import type { McuPinDriveState } from './spiceSolver';
 
@@ -792,7 +792,7 @@ export class SourceFirmwareRuntime {
   private stmOdr: Record<string, number> = { A: 0, B: 0, C: 0, D: 0 };
 
   constructor(
-    private board: VlxBoard,
+    private board: TcsBoard,
     private boardDef: BoardDefinition,
     private code: string,
     private languageMode: LanguageMode,

@@ -8,23 +8,23 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { ComponentDefinition, VlxProject } from '../types/circuit';
+import type { ComponentDefinition, TcsProject } from '../types/circuit';
 
 export interface SavedWorkspaceEntry {
   id: string;
   savedAt: string;
-  project: VlxProject;
+  project: TcsProject;
 }
 
 interface Props {
-  currentProject: VlxProject;
+  currentProject: TcsProject;
   savedWorkspaces: SavedWorkspaceEntry[];
   customComponents: ComponentDefinition[];
   onSaveCurrentProject: () => void;
-  onLoadSavedProject: (proj: VlxProject) => void;
+  onLoadSavedProject: (proj: TcsProject) => void;
   onDeleteSavedProject: (id: string) => void;
   onOpenUserProject: () => void;
-  onImportVlx: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onImportTcs: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onNewProject: () => void;
   onOpenComponentStudio: (draft: ComponentDefinition | null) => void;
   onPlaceCustomComponent: (def: ComponentDefinition) => void;
@@ -38,7 +38,7 @@ export const MyProjectsPage: React.FC<Props> = ({
   onLoadSavedProject,
   onDeleteSavedProject,
   onOpenUserProject,
-  onImportVlx,
+  onImportTcs,
   onNewProject,
   onOpenComponentStudio,
   onPlaceCustomComponent,
@@ -50,7 +50,7 @@ export const MyProjectsPage: React.FC<Props> = ({
           <span className="chip">PERSONAL WORKSPACE HUB</span>
           <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>My Projects, Saved Circuits & Custom Chips</h1>
           <p style={{ margin: 0, color: 'var(--text-muted)' }}>
-            Manage your local project folder (`my-test-project`), browser-saved workspaces, imported `.vlx` files, and custom components.
+            Manage your local project folder (`my-test-project`), browser-saved workspaces, imported `.tcs` files, and custom components.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -58,8 +58,8 @@ export const MyProjectsPage: React.FC<Props> = ({
             <Save size={13} /> Save "{currentProject.name}"
           </button>
           <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-            <Upload size={13} /> Import .VLX
-            <input type="file" accept=".vlx,.json" hidden onChange={onImportVlx} />
+            <Upload size={13} /> Import .TCS
+            <input type="file" accept=".tcs,.vlx,.json" hidden onChange={onImportTcs} />
           </label>
           <button className="btn btn-sm btn-success" onClick={onNewProject}>
             <PlusCircle size={13} /> New Project

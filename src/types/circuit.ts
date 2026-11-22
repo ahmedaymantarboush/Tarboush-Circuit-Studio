@@ -48,6 +48,9 @@ export interface PinDef {
   fiveVoltTolerant?: boolean;
   strappingNote?: string;
   inputOnly?: boolean;
+  /** Absolute position inside the part body (px). Overrides side/offset for interior pads (perfboard). */
+  x?: number;
+  y?: number;
 }
 
 export interface EspSdkConfig {
@@ -80,7 +83,7 @@ export interface FirmwareBinaryInfo {
   checksumValid: boolean;
 }
 
-export interface VlxBoard {
+export interface TcsBoard {
   id: string;
   boardKind: string;
   x: number;
@@ -94,12 +97,12 @@ export interface VlxBoard {
   firmwareBinary?: FirmwareBinaryInfo;
 }
 
-export interface VlxFile {
+export interface TcsFile {
   name: string;
   content: string;
 }
 
-export interface VlxComponent {
+export interface TcsComponent {
   id: string;
   kind: string;
   x: number;
@@ -109,7 +112,7 @@ export interface VlxComponent {
   props?: Record<string, any>;
 }
 
-export interface VlxWireEndpoint {
+export interface TcsWireEndpoint {
   nodeId: string;
   pinId: string;
 }
@@ -123,10 +126,10 @@ export type WireSignalType =
   | 'spi'
   | 'uart';
 
-export interface VlxWire {
+export interface TcsWire {
   id: string;
-  from: VlxWireEndpoint;
-  to: VlxWireEndpoint;
+  from: TcsWireEndpoint;
+  to: TcsWireEndpoint;
   color?: string;
   signalType?: WireSignalType;
 }
@@ -158,7 +161,10 @@ export type PackageStyle =
   | 'power-source'
   | 'switch'
   | 'motor'
-  | 'instrument';
+  | 'instrument'
+  | 'perfboard'
+  | 'nfc-card'
+  | 'coin-motor';
 
 export type BehaviorModelType =
   | 'none'
@@ -204,6 +210,11 @@ export type BehaviorModelType =
   | 'mosfet-n'
   | 'regulator'
   | 'breadboard'
+  | 'perfboard'
+  | 'i2s-mic'
+  | 'i2s-amp'
+  | 'vibration-motor'
+  | 'nfc-tag'
   | 'custom-logic';
 
 export interface InteractiveControlDef {
@@ -318,15 +329,15 @@ export interface CpuDebugSnapshot {
   currentTask?: string;
 }
 
-export interface VlxProject {
-  format: 'velxio-project';
+export interface TcsProject {
+  format: 'tarboush-project';
   version: number;
   exportedAt: string;
   name: string;
-  boards: VlxBoard[];
-  fileGroups: Record<string, VlxFile[]>;
-  components: VlxComponent[];
-  wires: VlxWire[];
+  boards: TcsBoard[];
+  fileGroups: Record<string, TcsFile[]>;
+  components: TcsComponent[];
+  wires: TcsWire[];
   activeBoardId: string;
   customComponents?: ComponentDefinition[];
   customBoards?: BoardDefinition[];

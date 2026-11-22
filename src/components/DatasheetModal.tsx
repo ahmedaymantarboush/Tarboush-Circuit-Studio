@@ -43,7 +43,7 @@ export const DatasheetModal: React.FC<Props> = ({
       <div className="modal-card" style={{ maxWidth: 880 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
-            <Globe size={17} color="#38bdf8" />
+            <Globe size={17} color="#FF9852" />
             Live Internet Datasheet Browser & Importer
           </div>
           <button className="btn btn-sm" onClick={onClose}>
@@ -90,7 +90,7 @@ export const DatasheetModal: React.FC<Props> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 14, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <BookOpen size={15} color="#38bdf8" />
+                      <BookOpen size={15} color="#FF9852" />
                       {result.query}
                       {result.fetchedOnline ? (
                         <span className="chip chip-green">Live Online Match</span>
@@ -124,7 +124,7 @@ export const DatasheetModal: React.FC<Props> = ({
                       <div
                         key={k}
                         style={{
-                          background: '#090e18',
+                          background: '#0a0d13',
                           border: '1px solid var(--border)',
                           borderRadius: 6,
                           padding: '4px 9px',

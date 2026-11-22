@@ -686,6 +686,34 @@ const esp8266Layout = dualHeaderPins(
   18
 );
 
+
+/** ESP32-S3 N16R8 modules: 16 MB quad flash + 8 MB octal PSRAM. GPIO35/36/37 are wired to the octal PSRAM and are not usable. */
+const S3_OCTAL_PSRAM_GPIOS = new Set([35, 36, 37]);
+function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<number, string> = {}): PinDef[] {
+  return esp32S3Layout.pins.map((p) => {
+    const g = p.gpioNumber;
+    if (g === undefined) return p;
+    const reserved = S3_OCTAL_PSRAM_GPIOS.has(g);
+    return {
+      ...p,
+      label: labels[g] ?? p.label,
+      strappingNote: reserved ? 'Reserved: octal PSRAM (N16R8) - do not use' : (notes[g] ?? p.strappingNote),
+    };
+  });
+}
+
+// ESP32-S3-CAM (WROOM N16R8 + OV2640/OV3660): camera DVP and SD_MMC use these fixed GPIOs
+// (Freenove ESP32-S3-WROOM-CAM / Keyestudio S3 CAM mapping).
+const S3_CAM_LABELS: Record<number, string> = {
+  4: 'GPIO4/SIOD', 5: 'GPIO5/SIOC', 6: 'GPIO6/VSYNC', 7: 'GPIO7/HREF', 15: 'GPIO15/XCLK',
+  16: 'GPIO16/Y9', 17: 'GPIO17/Y8', 18: 'GPIO18/Y7', 8: 'GPIO8/Y4', 9: 'GPIO9/Y3',
+  10: 'GPIO10/Y5', 11: 'GPIO11/Y2', 12: 'GPIO12/Y6', 13: 'GPIO13/PCLK',
+  38: 'GPIO38/SD_CMD', 39: 'GPIO39/SD_CLK', 40: 'GPIO40/SD_D0',
+};
+const S3_CAM_NOTES: Record<number, string> = Object.fromEntries(
+  Object.entries(S3_CAM_LABELS).map(([g, l]) => [g, `Wired on-board to ${l.split('/')[1]} (camera / microSD)`]),
+);
+
 export const MCU_CATALOG: BoardDefinition[] = [
   // ---- AVR FAMILY (12) ----
   uno,
@@ -1400,6 +1428,62 @@ export const MCU_CATALOG: BoardDefinition[] = [
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
     specs: { CPU: 'Dual Xtensa LX7', Clock: '240 MHz', Flash: '8 MB', PSRAM: '8 MB Octal', Wireless: 'Wi-Fi + BLE 5' },
     pins: esp32S3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 48,
+  },
+  {
+    kind: 'esp32-s3-n16r8',
+    name: 'ESP32-S3-DevKitC-1 N16R8',
+    shortName: 'ESP32-S3 N16R8',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Dual LX7',
+    cpu: 'Dual Xtensa LX7 + AI SIMD',
+    clockMhz: 240,
+    flashKb: 16384,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 212,
+    height: esp32S3Layout.height,
+    bodyColor: '#111827',
+    accentColor: '#f59e0b',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf',
+    specs: { Module: 'ESP32-S3-WROOM-1-N16R8', Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI', Reserved: 'GPIO35/36/37 (octal PSRAM)', Wireless: 'Wi-Fi 4 + BLE 5' },
+    pins: esp32S3N16R8Pins(),
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 48,
+  },
+  {
+    kind: 'esp32-s3-cam-n16r8',
+    name: 'ESP32-S3-CAM N16R8 (OV2640)',
+    shortName: 'ESP32-S3 CAM',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Dual LX7',
+    cpu: 'Dual Xtensa LX7 + AI SIMD',
+    clockMhz: 240,
+    flashKb: 16384,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 212,
+    height: esp32S3Layout.height,
+    bodyColor: '#0b3b2e',
+    accentColor: '#22c55e',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf',
+    specs: {
+      Module: 'ESP32-S3-WROOM-1-N16R8', Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI',
+      Camera: 'OV2640 DVP (24-pin FPC)', SD: 'microSD via SD_MMC 1-bit (CLK39 CMD38 D0 40)',
+      CameraPins: 'XCLK15 SIOD4 SIOC5 VSYNC6 HREF7 PCLK13 Y2-Y9 = 11,9,8,10,12,18,17,16',
+    },
+    pins: esp32S3N16R8Pins(S3_CAM_LABELS, S3_CAM_NOTES),
     hasWifi: true,
     hasBle: true,
     hasUsb: true,

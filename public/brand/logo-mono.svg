@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 14 88 98" width="100%" height="100%" color="#E8772E">
+  <g stroke="currentColor" stroke-width="4" stroke-linecap="round">
+    <line x1="40" y1="88" x2="40" y2="102" /><line x1="52" y1="88" x2="52" y2="104" /><line x1="64" y1="88" x2="64" y2="106" /><line x1="76" y1="88" x2="76" y2="104" /><line x1="88" y1="88" x2="88" y2="102" />
+  </g>
+  <path d="M 64 32 L 64 23 L 84 23 L 102 41 L 102 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="102" cy="70" r="6" fill="none" stroke="currentColor" stroke-width="3.5" />
+  <circle cx="102" cy="30" r="2.5" fill="currentColor" opacity="0.6" />
+  <path d="M 45 34 H 83 A 5 5 0 0 1 87.9 38.1 L 94.5 82 A 5 5 0 0 1 89.6 88 H 38.4 A 5 5 0 0 1 33.5 82 L 40.1 38.1 A 5 5 0 0 1 45 34 Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+  <g stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="48" y1="48" x2="80" y2="48" /><line x1="64" y1="48" x2="64" y2="75" />
+    <path d="M 46 60 L 54 60 L 58 66 L 58 76" fill="none" stroke-width="2.2" opacity="0.85" />
+    <path d="M 82 60 L 74 60 L 70 66 L 70 76" fill="none" stroke-width="2.2" opacity="0.85" />
+  </g>
+  <circle cx="48" cy="48" r="3.5" fill="currentColor" /><circle cx="80" cy="48" r="3.5" fill="currentColor" />
+  <circle cx="64" cy="75" r="4" fill="none" stroke="currentColor" stroke-width="2.5" />
+  <circle cx="46" cy="60" r="2.2" fill="currentColor" /><circle cx="82" cy="60" r="2.2" fill="currentColor" />
+  <circle cx="64" cy="34" r="3.5" fill="currentColor" />
+</svg>

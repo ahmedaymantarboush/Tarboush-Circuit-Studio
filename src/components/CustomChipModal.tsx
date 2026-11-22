@@ -32,7 +32,7 @@ const CHIP_PRESETS: ChipPreset[] = [
       { id: 'GND', side: 'left', type: 'gnd' },
       { id: 'OUT', side: 'right', type: 'gpio' },
     ],
-    cCode: `// Tarboush Custom Chip C/WASM ABI\n#include "wokwi-api.h"\nvoid chip_pin_change(void *data, pin_t pin, uint32_t val) {\n  pin_write(OUT, pin_read(IN1) ^ pin_read(IN2));\n}\n`,
+    cCode: `// Tarboush Custom Chip C/WASM ABI\n#include "tarboush-chip.h"\nvoid chip_pin_change(void *data, pin_t pin, uint32_t val) {\n  pin_write(OUT, pin_read(IN1) ^ pin_read(IN2));\n}\n`,
   },
   {
     id: 'pulse-counter',

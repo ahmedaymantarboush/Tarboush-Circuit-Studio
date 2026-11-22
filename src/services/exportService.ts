@@ -3,25 +3,25 @@ import type {
   CircuitTelemetry,
   ComponentDefinition,
   LanguageMode,
-  VlxBoard,
-  VlxComponent,
-  VlxProject,
-  VlxWire,
+  TcsBoard,
+  TcsComponent,
+  TcsProject,
+  TcsWire,
 } from '../types/circuit';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 
-export interface VlxImportResult {
-  project: VlxProject;
+export interface TcsImportResult {
+  project: TcsProject;
   diagnostics: string[];
 }
 
 /**
- * Safely imports and heals .vlx JSON files (including serialBaudRate: 0 -> 115200).
+ * Safely imports and heals .tcs JSON files (including serialBaudRate: 0 -> 115200).
  */
-export function normalizeVlxProject(raw: any): VlxImportResult {
+export function normalizeTcsProject(raw: any): TcsImportResult {
   const diagnostics: string[] = [];
-  const boards: VlxBoard[] = Array.isArray(raw?.boards)
+  const boards: TcsBoard[] = Array.isArray(raw?.boards)
     ? raw.boards.map((b: any, idx: number) => {
         let baud = Number(b.serialBaudRate ?? 115200);
         if (!baud || baud <= 0) {
@@ -46,8 +46,8 @@ export function normalizeVlxProject(raw: any): VlxImportResult {
       })
     : [];
 
-  const project: VlxProject = {
-    format: 'velxio-project',
+  const project: TcsProject = {
+    format: 'tarboush-project',
     version: Number(raw?.version ?? 1),
     exportedAt: String(raw?.exportedAt ?? new Date().toISOString()),
     name: String(raw?.name ?? 'Untitled Circuit'),
@@ -65,7 +65,7 @@ export function normalizeVlxProject(raw: any): VlxImportResult {
 }
 
 export function exportBomCsv(
-  project: VlxProject,
+  project: TcsProject,
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
@@ -108,7 +108,7 @@ export function exportBomCsv(
 }
 
 export function exportSpiceNetlist(
-  project: VlxProject,
+  project: TcsProject,
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
@@ -160,7 +160,7 @@ export function exportSpiceNetlist(
 }
 
 export function exportKicadNetlist(
-  project: VlxProject,
+  project: TcsProject,
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
@@ -182,11 +182,11 @@ export function exportKicadNetlist(
     )
     .join('\n');
 
-  return `(export (version "E")\n  (design (source "${project.name}.vlx") (tool "Tarboush Circuit Studio"))\n  (components\n${comps}\n  )\n  (nets\n${nets}\n  )\n)\n`;
+  return `(export (version "E")\n  (design (source "${project.name}.tcs") (tool "Tarboush Circuit Studio"))\n  (components\n${comps}\n  )\n  (nets\n${nets}\n  )\n)\n`;
 }
 
 export function exportMarkdownReport(
-  project: VlxProject,
+  project: TcsProject,
   telemetry: CircuitTelemetry,
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
@@ -220,7 +220,7 @@ function escapeXml(s: string): string {
 }
 
 export function exportSchematicSvg(
-  project: VlxProject,
+  project: TcsProject,
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
@@ -277,8 +277,8 @@ export function exportSchematicSvg(
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${maxX}" height="${maxY}" viewBox="0 0 ${maxX} ${maxY}">
-  <rect width="100%" height="100%" fill="#070b14"/>
-  <text x="20" y="28" fill="#38bdf8" font-family="sans-serif" font-size="15" font-weight="bold">Tarboush Circuit Studio — ${escapeXml(project.name)}</text>
+  <rect width="100%" height="100%" fill="#0D1017"/>
+  <text x="20" y="28" fill="#FF9852" font-family="sans-serif" font-size="15" font-weight="bold">Tarboush Circuit Studio — ${escapeXml(project.name)}</text>
   ${wirePaths.join('\n  ')}
   ${rects.join('\n  ')}
 </svg>\n`;
@@ -288,15 +288,15 @@ export function exportSchematicSvg(
  * 1-Click Smart Auto-Wire: Connects a peripheral component cleanly to the target MCU!
  */
 export function smartAutoWireComponent(
-  project: VlxProject,
-  comp: VlxComponent,
-  board: VlxBoard,
+  project: TcsProject,
+  comp: TcsComponent,
+  board: TcsBoard,
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
-): VlxWire[] {
+): TcsWire[] {
   const bDef = getBoardDefinition(board.boardKind, customBoards);
   const cDef = getComponentDefinition(comp.kind, customComponents);
-  const newWires: VlxWire[] = [];
+  const newWires: TcsWire[] = [];
 
   const usedBoardPins = new Set<string>();
   for (const w of project.wires) {
@@ -321,7 +321,7 @@ export function smartAutoWireComponent(
   for (const cPin of cDef.pins) {
     if (alreadyWiredCompPin(cPin.id)) continue;
     let targetPin = undefined;
-    let signalType: VlxWire['signalType'] = 'digital';
+    let signalType: TcsWire['signalType'] = 'digital';
     let color = '#22c55e';
 
     if (cPin.type === 'vcc') {
@@ -405,8 +405,8 @@ export function smartAutoWireComponent(
  * Circuit-to-Firmware Auto-Generator: inspects wired components and emits working code in the board's active SDK/Language!
  */
 export function generateFirmwareForCircuit(
-  project: VlxProject,
-  board: VlxBoard,
+  project: TcsProject,
+  board: TcsBoard,
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {

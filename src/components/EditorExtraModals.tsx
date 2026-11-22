@@ -24,8 +24,8 @@ import type {
   CircuitTelemetry,
   ComponentDefinition,
   LanguageMode,
-  VlxBoard,
-  VlxProject,
+  TcsBoard,
+  TcsProject,
 } from '../types/circuit';
 import {
   MCU_CATALOG,
@@ -78,7 +78,7 @@ export const NewProjectDialog: React.FC<NewProjectProps> = ({
       <div className="modal-card" style={{ maxWidth: 760 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Cpu size={17} color="#38bdf8" />
+            <Cpu size={17} color="#FF9852" />
             <b>Create New Project / Workspace</b>
             <span className="chip">Wizard</span>
           </div>
@@ -167,8 +167,8 @@ export const NewProjectDialog: React.FC<NewProjectProps> = ({
                         textAlign: 'left',
                         padding: 9,
                         borderRadius: 8,
-                        border: `1.5px solid ${sel ? '#38bdf8' : 'var(--border)'}`,
-                        background: sel ? 'rgba(56,189,248,0.12)' : 'var(--bg-elevated)',
+                        border: `1.5px solid ${sel ? '#FF9852' : 'var(--border)'}`,
+                        background: sel ? 'rgba(232,119,46,0.12)' : 'var(--bg-elevated)',
                       }}
                     >
                       <div style={{ fontWeight: 700, fontSize: 12 }}>{b.shortName}</div>
@@ -232,7 +232,7 @@ export const NewProjectDialog: React.FC<NewProjectProps> = ({
    2. PRE-FLIGHT CIRCUIT VERIFICATION & KEYBOARD SHORTCUTS MODAL
 ============================================================================ */
 interface VerifyProps {
-  project: VlxProject;
+  project: TcsProject;
   telemetry: CircuitTelemetry;
   customBoards: BoardDefinition[];
   customComponents: ComponentDefinition[];
@@ -413,10 +413,10 @@ export const CircuitVerificationModal: React.FC<VerifyProps> = ({
    3. SHARE & EMBED MODAL
 ============================================================================ */
 export const ShareEmbedModal: React.FC<{
-  project: VlxProject;
-  onDownloadVlx: () => void;
+  project: TcsProject;
+  onDownloadTcs: () => void;
   onClose: () => void;
-}> = ({ project, onDownloadVlx, onClose }) => {
+}> = ({ project, onDownloadTcs, onClose }) => {
   const [copied, setCopied] = useState<'url' | 'iframe' | null>(null);
   const encodedSummary = useMemo(() => {
     const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'circuit';
@@ -424,7 +424,7 @@ export const ShareEmbedModal: React.FC<{
   }, [project]);
 
   const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://tarboush.studio'}/#/editor?project=${encodedSummary}`;
-  const iframeSnippet = `<iframe src="${shareUrl}&embed=1" width="100%" height="560" style="border:1px solid #253147;border-radius:10px" title="${project.name} - Tarboush Circuit Studio"></iframe>`;
+  const iframeSnippet = `<iframe src="${shareUrl}&embed=1" width="100%" height="560" style="border:1px solid #262D3D;border-radius:10px" title="${project.name} - Tarboush Circuit Studio"></iframe>`;
 
   const copy = (txt: string, kind: 'url' | 'iframe') => {
     navigator.clipboard?.writeText(txt).catch(() => {});
@@ -437,7 +437,7 @@ export const ShareEmbedModal: React.FC<{
       <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Share2 size={17} color="#38bdf8" />
+            <Share2 size={17} color="#FF9852" />
             <b>Share & Embed Workspace</b>
           </div>
           <button className="btn btn-sm" onClick={onClose}><X size={14} /></button>
@@ -463,10 +463,10 @@ export const ShareEmbedModal: React.FC<{
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
             <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              Share portable file (.vlx):
+              Share portable file (.tcs):
             </span>
-            <button className="btn btn-sm btn-success" onClick={onDownloadVlx}>
-              <Download size={12} /> Download {project.name}.vlx
+            <button className="btn btn-sm btn-success" onClick={onDownloadTcs}>
+              <Download size={12} /> Download {project.name}.tcs
             </button>
           </div>
         </div>
@@ -479,7 +479,7 @@ export const ShareEmbedModal: React.FC<{
    4. WEBSERIAL FLASH TO REAL HARDWARE MODAL
 ============================================================================ */
 export const WebSerialFlashModal: React.FC<{
-  board: VlxBoard;
+  board: TcsBoard;
   boardDef: BoardDefinition;
   onClose: () => void;
 }> = ({ board, boardDef, onClose }) => {
@@ -536,7 +536,7 @@ export const WebSerialFlashModal: React.FC<{
       <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Usb size={17} color="#38bdf8" />
+            <Usb size={17} color="#FF9852" />
             <b>Flash Real Hardware Board (WebSerial)</b>
           </div>
           <button className="btn btn-sm" onClick={onClose}><X size={14} /></button>
@@ -557,7 +557,7 @@ export const WebSerialFlashModal: React.FC<{
           </div>
 
           <div style={{ height: 7, background: 'var(--bg-deep)', borderRadius: 99, overflow: 'hidden', border: '1px solid var(--border)' }}>
-            <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg, #06b6d4, #22c55e)', transition: 'width 0.2s' }} />
+            <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg, #E8772E, #22c55e)', transition: 'width 0.2s' }} />
           </div>
 
           <pre className="mono" style={{ margin: 0, background: '#05080f', border: '1px solid var(--border)', borderRadius: 8, padding: 10, fontSize: 11, minHeight: 110, color: '#cbd5e1', whiteSpace: 'pre-wrap' }}>
@@ -640,10 +640,10 @@ export const RecordSimModal: React.FC<{
    6. BOARD OPTIONS MODAL
 ============================================================================ */
 export const BoardOptionsModal: React.FC<{
-  board: VlxBoard;
+  board: TcsBoard;
   boardDef: BoardDefinition;
   canDelete: boolean;
-  onUpdateBoard: (patch: Partial<VlxBoard>) => void;
+  onUpdateBoard: (patch: Partial<TcsBoard>) => void;
   onOpenSdkConfig: () => void;
   onOpenHexUpload: () => void;
   onDeleteBoard: () => void;
@@ -662,7 +662,7 @@ export const BoardOptionsModal: React.FC<{
     <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Sliders size={16} color="#38bdf8" />
+          <Sliders size={16} color="#FF9852" />
           <b>Board Settings — {board.id}</b>
         </div>
         <button className="btn btn-sm" onClick={onClose}><X size={14} /></button>
@@ -670,6 +670,33 @@ export const BoardOptionsModal: React.FC<{
       <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
           {boardDef.name} · {boardDef.cpu} · {boardDef.clockMhz} MHz · {boardDef.operatingVoltage}V IO
+        </div>
+
+        <div>
+          <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Label</label>
+          <input
+            className="input"
+            style={{ width: '100%', marginTop: 4 }}
+            value={board.label ?? ''}
+            placeholder={boardDef.shortName}
+            onChange={(e) => onUpdateBoard({ label: e.target.value || undefined })}
+          />
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 12px', fontSize: 11.5, background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
+          {([
+            ['Family', boardDef.familyLabel],
+            ['Clock', `${boardDef.clockMhz} MHz`],
+            ['Flash', `${boardDef.flashKb} KB`],
+            ['RAM', `${boardDef.ramKb} KB`],
+            ['I/O voltage', `${boardDef.operatingVoltage} V${boardDef.fiveVoltTolerantDefault ? ' (5V tolerant)' : ''}`],
+            ['Pins', String(boardDef.pins.length)],
+            ['Firmware', board.firmwareBinary ? `${board.firmwareBinary.fileName} (${board.firmwareBinary.totalBytes} B)` : 'source code'],
+          ] as const).map(([k, v]) => (
+            <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ color: 'var(--text-muted)' }}>{k}</span><b className="mono">{v}</b>
+            </div>
+          ))}
         </div>
 
         <div>
