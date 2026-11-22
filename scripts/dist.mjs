@@ -28,10 +28,9 @@ function run(cmd, args, cwd = root, env = {}) {
 
 function ensureDeps(dir) {
   if (fs.existsSync(path.join(dir, 'node_modules'))) return;
-  const offline = fs.existsSync(path.join(root, 'vendor', 'npm-cache'));
-  run(npm, offline && dir === root
-    ? ['ci', '--offline', '--cache', path.join(root, 'vendor', 'npm-cache')]
-    : ['install'], dir);
+  const cache = path.join(root, 'vendor', 'npm-cache');
+  const offline = fs.existsSync(cache) && fs.existsSync(path.join(dir, 'package-lock.json'));
+  run(npm, offline ? ['ci', '--offline', '--cache', cache] : ['install'], dir);
 }
 
 // Seed the project-local cache from the OS-level one so nothing is downloaded twice.

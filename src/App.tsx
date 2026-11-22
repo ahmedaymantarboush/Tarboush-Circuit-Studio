@@ -92,6 +92,7 @@ import {
   ShareEmbedModal,
   WebSerialFlashModal,
 } from './components/EditorExtraModals';
+import type { ChatMessage } from './services/ai/types';
 import type { SymbolStyle } from './components/PartArt';
 import { PropertiesModal, PropertyControl } from './components/PropertiesModal';
 import { getPropertyFields } from './catalog/propertySchemas';
@@ -237,6 +238,7 @@ export function App() {
   const [showLibraryModal, setShowLibraryModal] = useState(false);
   const [showCustomChipModal, setShowCustomChipModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
+  const [aiMessages, setAiMessages] = useState<ChatMessage[]>([]);
   const [showIotModal, setShowIotModal] = useState(false);
   const [verifyModalTab, setVerifyModalTab] = useState<'verify' | 'shortcuts' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -1993,11 +1995,14 @@ export function App() {
         <AiAssistantModal
           project={project}
           telemetry={telemetry}
-          onLoadBuiltProject={(built, notice) => {
-            setIsRunning(false);
-            setProjectState(built);
-            rebuildEngine(built);
-            navigate('editor');
+          messages={aiMessages}
+          setMessages={setAiMessages}
+          onApplyProject={(next, notice) => {
+            setProject(next); // goes through undo history; nothing was saved before approval
+            rebuildEngine(next);
+            const board = next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
+            const count = board ? (next.fileGroups[board.activeFileGroupId] ?? []).length : 0;
+            setActiveFileIndex((i) => Math.max(0, Math.min(i, count - 1)));
             showToast(notice);
           }}
           onCreateAiPart={(draft) => setCompStudioModal({ draft, isEditingBuiltin: false })}

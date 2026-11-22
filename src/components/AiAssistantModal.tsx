@@ -1,13 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, GraduationCap, PlusCircle, Sparkles, Wand2, X } from 'lucide-react';
+import { Bot, GraduationCap, PlusCircle, Sparkles, X } from 'lucide-react';
 import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types/circuit';
-import { DEMO_PROJECTS } from '../services/demoProjects';
+import type { ChatMessage } from '../services/ai/types';
+import { AiAgentPanel } from './AiAgentPanel';
 import { inferComponentDraftFromDatasheet } from '../services/datasheetService';
 
 interface Props {
   project: TcsProject;
   telemetry: CircuitTelemetry;
-  onLoadBuiltProject: (proj: TcsProject, notice: string) => void;
+  messages: ChatMessage[];
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  onApplyProject: (proj: TcsProject, notice: string) => void;
   onCreateAiPart: (def: ComponentDefinition) => void;
   onClose: () => void;
 }
@@ -15,35 +18,14 @@ interface Props {
 export const AiAssistantModal: React.FC<Props> = ({
   project,
   telemetry,
-  onLoadBuiltProject,
+  messages,
+  setMessages,
+  onApplyProject,
   onCreateAiPart,
   onClose,
 }) => {
   const [tab, setTab] = useState<'agent' | 'tutor' | 'part'>('agent');
-  const [prompt, setPrompt] = useState('Build an ESP32-S3 ESP-IDF weather + NFC hub with BME280, PN532, and status LED');
   const [partPrompt, setPartPrompt] = useState('MAX31855 K-Type Thermocouple SPI Sensor (3.3V)');
-
-  const handleBuildCircuitFromPrompt = () => {
-    const q = prompt.toLowerCase();
-    let match = DEMO_PROJECTS[0];
-    if (q.includes('ultrasonic') || q.includes('servo') || q.includes('lcd') || q.includes('uno')) {
-      match = DEMO_PROJECTS.find((d) => d.id === 'avr-uno-lcd-servo') ?? match;
-    } else if (q.includes('weather') || q.includes('tft') || q.includes('bmp')) {
-      match = DEMO_PROJECTS.find((d) => d.id === 'esp32-weather-station') ?? match;
-    } else if (q.includes('wifi') || q.includes('mqtt')) {
-      match = DEMO_PROJECTS.find((d) => d.id === 'esp32-wifi-mqtt') ?? match;
-    } else if (q.includes('stm32') || q.includes('oled')) {
-      match = DEMO_PROJECTS.find((d) => d.id === 'stm32-hal-oled') ?? match;
-    } else if (q.includes('555') || q.includes('analog') || q.includes('opamp')) {
-      match = DEMO_PROJECTS.find((d) => d.id === 'analog-ne555-oscillator') ?? match;
-    } else if (q.includes('pico') || q.includes('potentiometer')) {
-      match = DEMO_PROJECTS.find((d) => d.id === 'analog-spice-rc-pwm') ?? match;
-    } else if (q.includes('traffic') || q.includes('raspberry')) {
-      match = DEMO_PROJECTS.find((d) => d.id === 'rpi5-traffic-python') ?? match;
-    }
-    onLoadBuiltProject(JSON.parse(JSON.stringify(match.project)), `AI Agent built "${match.title}" on your canvas!`);
-    onClose();
-  };
 
   const tutorAnalysis = useMemo(() => {
     const notes: string[] = [];
@@ -71,7 +53,7 @@ export const AiAssistantModal: React.FC<Props> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ maxWidth: 920 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Sparkles size={17} color="#fbbf24" />
@@ -85,7 +67,7 @@ export const AiAssistantModal: React.FC<Props> = ({
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="tab-strip">
             <button className={`tab-btn ${tab === 'agent' ? 'active' : ''}`} onClick={() => setTab('agent')}>
-              <Bot size={14} /> Agent (Build Circuit)
+              <Bot size={14} /> Agent (Gemini)
             </button>
             <button className={`tab-btn ${tab === 'tutor' ? 'active' : ''}`} onClick={() => setTab('tutor')}>
               <GraduationCap size={14} /> Tutor (Inspect & Teach)
@@ -96,32 +78,7 @@ export const AiAssistantModal: React.FC<Props> = ({
           </div>
 
           {tab === 'agent' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
-                Describe the embedded circuit you want. The Agent selects the MCU, places hardware components, wires every bus cleanly, and writes working firmware.
-              </div>
-              <textarea
-                className="input"
-                rows={3}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-              />
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {[
-                  'ESP32 Weather Station with BMP280, DHT22, and TFT Display',
-                  'Arduino Uno Ultrasonic Distance Gate with LCD1602 & Servo',
-                  'STM32 BluePill HAL + SSD1306 OLED Monitor',
-                  'Pure Analog NE555 Square-Wave Oscillator + LED',
-                ].map((ex) => (
-                  <button key={ex} className="btn btn-sm btn-wrap" onClick={() => setPrompt(ex)}>
-                    {ex}
-                  </button>
-                ))}
-              </div>
-              <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={handleBuildCircuitFromPrompt}>
-                <Wand2 size={14} /> Build Circuit & Firmware on Canvas
-              </button>
-            </div>
+            <AiAgentPanel project={project} telemetry={telemetry} messages={messages} setMessages={setMessages} onApply={onApplyProject} />
           )}
 
           {tab === 'tutor' && (

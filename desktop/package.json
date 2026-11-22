@@ -22,7 +22,9 @@
     },
     "files": [
       "main.cjs",
-      "preload.cjs"
+      "preload.cjs",
+      "build/icon.png",
+      "build/icon.ico"
     ],
     "extraResources": [
       {

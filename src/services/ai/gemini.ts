@@ -1,0 +1,99 @@
+import type { AiReply, AiSettings } from './types';
+import { RESPONSE_SCHEMA } from './prompt';
+
+const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+
+export const DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'];
+
+export class GeminiError extends Error {
+  constructor(message: string, public status?: number) {
+    super(message);
+  }
+}
+
+export interface GeminiContent {
+  role: 'user' | 'model';
+  parts: Array<{ text: string }>;
+}
+
+type FetchLike = typeof fetch;
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const j = await res.json();
+    return j?.error?.message ?? `HTTP ${res.status}`;
+  } catch {
+    return `HTTP ${res.status}`;
+  }
+}
+
+/** The key travels in a header, never in the URL (URLs end up in logs and history). */
+const headers = (apiKey: string) => ({ 'content-type': 'application/json', 'x-goog-api-key': apiKey });
+
+export async function listModels(apiKey: string, fetchImpl: FetchLike = fetch, signal?: AbortSignal): Promise<string[]> {
+  const res = await fetchImpl(`${BASE}/models?pageSize=200`, { headers: headers(apiKey), signal });
+  if (!res.ok) throw new GeminiError(await readError(res), res.status);
+  const j = await res.json();
+  return (j.models ?? [])
+    .filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+    .map((m: any) => String(m.name).replace(/^models\//, ''))
+    .filter((n: string) => n.startsWith('gemini'))
+    .sort();
+}
+
+function parseReply(text: string): AiReply {
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  let obj: any;
+  try {
+    obj = JSON.parse(cleaned);
+  } catch {
+    // Model ignored the schema: treat the text as a plain answer rather than failing the turn.
+    return { message: text.trim() };
+  }
+  if (!obj || typeof obj !== 'object') return { message: String(text).trim() };
+  return {
+    message: typeof obj.message === 'string' ? obj.message : '',
+    requestFiles: Array.isArray(obj.requestFiles) ? obj.requestFiles.filter((p: unknown) => typeof p === 'string') : undefined,
+    operations: Array.isArray(obj.operations) ? obj.operations.filter((o: any) => o && typeof o.type === 'string') : undefined,
+  };
+}
+
+export async function generate(
+  settings: AiSettings,
+  systemInstruction: string,
+  contents: GeminiContent[],
+  fetchImpl: FetchLike = fetch,
+  signal?: AbortSignal,
+): Promise<{ reply: AiReply; raw: string }> {
+  if (!settings.apiKey) throw new GeminiError('Add your Gemini API key in AI settings first.');
+  const res = await fetchImpl(`${BASE}/models/${encodeURIComponent(settings.model)}:generateContent`, {
+    method: 'POST',
+    headers: headers(settings.apiKey),
+    signal,
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      generationConfig: {
+        temperature: settings.temperature,
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    }),
+  });
+  if (!res.ok) {
+    const msg = await readError(res);
+    const hint =
+      res.status === 400 && /api key/i.test(msg) ? ' — check the key in AI settings'
+      : res.status === 429 ? ' — rate limit or quota reached'
+      : res.status === 404 ? ' — model not found; pick another in AI settings'
+      : '';
+    throw new GeminiError(`Gemini: ${msg}${hint}`, res.status);
+  }
+  const j = await res.json();
+  if (j.promptFeedback?.blockReason) throw new GeminiError(`Gemini blocked the request (${j.promptFeedback.blockReason}).`);
+  const cand = j.candidates?.[0];
+  const raw = (cand?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
+  if (!raw) throw new GeminiError(`Gemini returned no content${cand?.finishReason ? ` (${cand.finishReason})` : ''}.`);
+  if (cand.finishReason === 'MAX_TOKENS') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.');
+  return { reply: parseReply(raw), raw };
+}

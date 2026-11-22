@@ -1,0 +1,284 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Eye, EyeOff, FileText, RefreshCw, Send, Settings, Square, Trash2 } from 'lucide-react';
+import type { CircuitTelemetry, TcsProject } from '../types/circuit';
+import type { AiOperation, AiSettings, ChatMessage } from '../services/ai/types';
+import { applyOperations, diffFiles, lineDiff } from '../services/ai/changes';
+import { runTurn } from '../services/ai/agent';
+import { DEFAULT_MODELS, listModels } from '../services/ai/gemini';
+import { loadAiSettings, saveAiSettings } from '../services/ai/settings';
+
+interface Props {
+  project: TcsProject;
+  telemetry: CircuitTelemetry;
+  messages: ChatMessage[];
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  /** Called only after the user approves. The caller owns saving / undo history / engine rebuild. */
+  onApply: (next: TcsProject, notice: string) => void;
+}
+
+const opLabel = (o: AiOperation) =>
+  o.type.replace(/_/g, ' ') + (o.path ? ` ${o.path}` : o.from ? ` ${o.from} → ${o.to}` : o.id ? ` ${o.id}` : o.kind ? ` ${o.kind}` : o.boardKind ? ` ${o.boardKind}` : '');
+
+const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) => void }> = ({ settings, onChange }) => {
+  const [show, setShow] = useState(false);
+  const [models, setModels] = useState<string[]>(DEFAULT_MODELS);
+  const [status, setStatus] = useState('');
+  const set = (patch: Partial<AiSettings>) => onChange({ ...settings, ...patch });
+
+  const loadModels = async () => {
+    setStatus('Checking key…');
+    try {
+      const list = await listModels(settings.apiKey);
+      setModels(list.length ? list : DEFAULT_MODELS);
+      setStatus(`Key works · ${list.length} models available`);
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'Failed');
+    }
+  };
+
+  return (
+    <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div>
+        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Google Gemini API key</label>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            className="input mono"
+            type={show ? 'text' : 'password'}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="AIza…"
+            value={settings.apiKey}
+            onChange={(e) => set({ apiKey: e.target.value.trim() })}
+          />
+          <button className="btn btn-sm" onClick={() => setShow((v) => !v)} title={show ? 'Hide key' : 'Show key'}>{show ? <EyeOff size={13} /> : <Eye size={13} />}</button>
+        </div>
+        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
+          Create one free at aistudio.google.com/apikey. Stored only in this browser; sent only to Google. Your project's file tree and the files the AI asks for are sent with each request.
+        </div>
+      </div>
+
+      <div className="resp-grid-2">
+        <div>
+          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Model</label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input className="input mono" list="tcs-ai-models" value={settings.model} onChange={(e) => set({ model: e.target.value.trim() })} />
+            <datalist id="tcs-ai-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
+            <button className="btn btn-sm" disabled={!settings.apiKey} onClick={loadModels} title="Load the models your key can use"><RefreshCw size={13} /></button>
+          </div>
+        </div>
+        <div>
+          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Creativity (temperature): {settings.temperature.toFixed(1)}</label>
+          <input type="range" min={0} max={1} step={0.1} value={settings.temperature} onChange={(e) => set({ temperature: Number(e.target.value) })} style={{ width: '100%' }} />
+        </div>
+      </div>
+
+      <div>
+        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Extra instructions (added to the system prompt)</label>
+        <textarea
+          className="input"
+          rows={2}
+          placeholder="e.g. Always comment code in Arabic. Prefer ESP-IDF over Arduino on ESP boards."
+          value={settings.extraInstructions}
+          onChange={(e) => set({ extraInstructions: e.target.value })}
+        />
+      </div>
+      {status && <div style={{ fontSize: 11.5, color: status.startsWith('Key works') ? '#4ade80' : '#f87171' }}>{status}</div>}
+    </div>
+  );
+};
+
+const DiffView: React.FC<{ before: string | null; after: string | null }> = ({ before, after }) => {
+  const lines = useMemo(() => lineDiff(before, after), [before, after]);
+  return (
+    <pre style={{ margin: 0, maxHeight: 240, overflow: 'auto', fontSize: 11, lineHeight: 1.45, background: '#0a0d13', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
+      {lines.map((l, i) => (
+        <div key={i} style={{ whiteSpace: 'pre', color: l.t === 'add' ? '#4ade80' : l.t === 'del' ? '#f87171' : 'var(--text-muted)', background: l.t === 'add' ? 'rgba(34,197,94,0.10)' : l.t === 'del' ? 'rgba(239,68,68,0.10)' : undefined }}>
+          {l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  '}{l.text}
+        </div>
+      ))}
+    </pre>
+  );
+};
+
+/** Review card for one proposal. Nothing is applied until "Apply". */
+const Proposal: React.FC<{
+  project: TcsProject;
+  ops: AiOperation[];
+  onApply: (next: TcsProject, notice: string) => void;
+  onResolve: (r: 'applied' | 'discarded') => void;
+}> = ({ project, ops, onApply, onResolve }) => {
+  const [accepted, setAccepted] = useState<boolean[]>(() => ops.map(() => true));
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const chosen = ops.filter((_, i) => accepted[i]);
+  const { project: preview, results } = useMemo(() => applyOperations(project, chosen), [project, accepted, ops]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fileChanges = useMemo(() => diffFiles(project, preview), [project, preview]);
+  const resultFor = new Map(chosen.map((op, i) => [op, results[i]]));
+  const okCount = results.filter((r) => r.ok).length;
+
+  return (
+    <div style={{ border: '1px solid var(--accent)', borderRadius: 8, background: 'var(--accent-soft)', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ fontWeight: 700, fontSize: 12.5 }}>Proposed changes — not applied yet</div>
+      {ops.map((op, i) => {
+        const r = resultFor.get(op);
+        return (
+          <label key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, cursor: 'pointer' }}>
+            <input type="checkbox" checked={accepted[i]} onChange={() => setAccepted((a) => a.map((v, j) => (j === i ? !v : v)))} style={{ marginTop: 2 }} />
+            <span style={{ flex: 1 }}>
+              <span style={{ color: r && !r.ok ? '#f87171' : undefined }}>
+                {r ? (r.ok ? r.summary : `✗ ${opLabel(op)} — ${r.summary}`) : opLabel(op)}
+              </span>
+              {op.reason && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>{op.reason}</div>}
+            </span>
+          </label>
+        );
+      })}
+
+      {fileChanges.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {fileChanges.map((c) => (
+            <div key={c.path}>
+              <button className="btn btn-sm" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setOpen((o) => ({ ...o, [c.path]: !o[c.path] }))}>
+                {open[c.path] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                <FileText size={12} />
+                <span className="mono" style={{ flex: 1, textAlign: 'left' }}>{c.path}</span>
+                <span style={{ color: c.kind === 'created' ? '#4ade80' : c.kind === 'deleted' ? '#f87171' : '#fbbf24' }}>{c.kind}</span>
+              </button>
+              {open[c.path] && <DiffView before={c.before} after={c.after} />}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <button
+          className="btn btn-primary"
+          disabled={okCount === 0}
+          onClick={() => {
+            onApply(preview, `AI applied ${okCount} change${okCount === 1 ? '' : 's'} (Ctrl+Z to undo)`);
+            onResolve('applied');
+          }}
+        >
+          <Check size={14} /> Apply {okCount} change{okCount === 1 ? '' : 's'}
+        </button>
+        <button className="btn" onClick={() => onResolve('discarded')}><Trash2 size={14} /> Discard</button>
+        {results.some((r) => !r.ok) && (
+          <span style={{ fontSize: 11, color: '#fbbf24', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            <AlertTriangle size={12} /> failed changes are skipped
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const AiAgentPanel: React.FC<Props> = ({ project, telemetry, messages, setMessages, onApply }) => {
+  const [settings, setSettingsState] = useState<AiSettings>(loadAiSettings);
+  const [showSettings, setShowSettings] = useState(() => !loadAiSettings().apiKey);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const setSettings = (s: AiSettings) => {
+    setSettingsState(s);
+    saveAiSettings(s);
+  };
+  useEffect(() => endRef.current?.scrollIntoView({ block: 'end' }), [messages, busy]);
+
+  const send = async () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    if (!settings.apiKey) {
+      setShowSettings(true);
+      return;
+    }
+    const history = messages;
+    setMessages((m) => [...m, { role: 'user', text }]);
+    setInput('');
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      const r = await runTurn({ settings, project, telemetry, history, userText: text, signal: ctrl.signal, onStatus: setBusy });
+      setMessages((m) => [...m, { role: 'assistant', text: r.message, filesRead: r.filesRead, operations: r.operations.length ? r.operations : undefined }]);
+    } catch (e) {
+      const aborted = e instanceof DOMException && e.name === 'AbortError';
+      setMessages((m) => [...m, { role: 'assistant', text: aborted ? 'Stopped.' : e instanceof Error ? e.message : String(e), error: true }]);
+    } finally {
+      setBusy('');
+      abortRef.current = null;
+    }
+  };
+
+  const lastProposal = messages.map((m, i) => ({ m, i })).filter(({ m }) => m.operations && !m.resolution).pop()?.i;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+          Gemini <b className="mono" style={{ color: 'var(--text-main)' }}>{settings.model}</b> · changes are proposals until you apply them
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {messages.length > 0 && <button className="btn btn-sm" onClick={() => setMessages([])}>Clear chat</button>}
+          <button className={`btn btn-sm ${showSettings ? 'btn-primary' : ''}`} onClick={() => setShowSettings((v) => !v)}><Settings size={13} /> AI settings</button>
+        </div>
+      </div>
+
+      {showSettings && <SettingsPanel settings={settings} onChange={setSettings} />}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '42vh', overflowY: 'auto', paddingRight: 4 }}>
+        {messages.length === 0 && (
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+            Ask for firmware, wiring or fixes — e.g. “add a DS3231 and print the time every second”, “why does my LED stay off?”, “rename main.c to app.c”. The AI sees your file tree and asks for the files it needs.
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'stretch', maxWidth: m.role === 'user' ? '85%' : '100%' }}>
+            <div
+              style={{
+                background: m.error ? 'rgba(239,68,68,0.12)' : m.role === 'user' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                border: `1px solid ${m.error ? 'rgba(239,68,68,0.4)' : 'var(--border)'}`,
+                borderRadius: 10, padding: '8px 11px', fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.5,
+              }}
+            >
+              {m.text || (m.operations ? 'Here are my proposed changes.' : '…')}
+              {m.filesRead && m.filesRead.length > 0 && (
+                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>Read: {m.filesRead.join(', ')}</div>
+              )}
+              {m.resolution && <div style={{ marginTop: 6, fontSize: 11, color: m.resolution === 'applied' ? '#4ade80' : 'var(--text-muted)' }}>{m.resolution === 'applied' ? '✓ Applied' : 'Discarded'} · {m.operations?.length} proposed change(s)</div>}
+            </div>
+            {m.operations && !m.resolution && i === lastProposal && (
+              <div style={{ marginTop: 6 }}>
+                <Proposal
+                  project={project}
+                  ops={m.operations}
+                  onApply={onApply}
+                  onResolve={(r) => setMessages((all) => all.map((x, j) => (j === i ? { ...x, resolution: r } : x)))}
+                />
+              </div>
+            )}
+            {m.operations && !m.resolution && i !== lastProposal && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Superseded by a newer proposal.</div>}
+          </div>
+        ))}
+        {busy && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{busy}</div>}
+        <div ref={endRef} />
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+        <textarea
+          className="input"
+          rows={2}
+          style={{ flex: 1, resize: 'vertical' }}
+          placeholder="Describe what you want… (Ctrl+Enter to send)"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }}
+        />
+        {busy ? (
+          <button className="btn" onClick={() => abortRef.current?.abort()}><Square size={13} /> Stop</button>
+        ) : (
+          <button className="btn btn-primary" disabled={!input.trim()} onClick={() => void send()}><Send size={14} /> Send</button>
+        )}
+      </div>
+    </div>
+  );
+};
