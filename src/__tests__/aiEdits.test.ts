@@ -197,11 +197,11 @@ describe('never erase a file the model was not shown', () => {
     let n = 0;
     const f = (async () => {
       n++;
-      if (n < 5) return res({ message: `looking ${n}`, requestFiles: [`ghost${n}.c`] }); // keeps asking for files that do not exist
+      if (n < 6) return res({ message: `looking ${n}`, requestFiles: [`ghost${n}.c`] }); // keeps asking for files that do not exist
       return res({ message: 'finally', operations: [{ type: 'write_file', path: 'esp/main.ino', content: 'int x;\n' }] });
     }) as unknown as typeof fetch;
     const r = await runTurn({ settings, project: project(), history: [], userText: 'x', fetchImpl: f });
-    expect(n).toBe(5);
+    expect(n).toBe(6);
     expect(r.operations).toEqual([]);
     expect(r.messages.at(-1)!.text).toMatch(/dropped because they modify files the assistant was never shown/);
   });
@@ -244,4 +244,67 @@ it('edits that delete most of a file are flagged', () => {
   const r = applyOperations(p, [{ type: 'edit_file', path: 'esp/main.ino', edits: [{ kind: 'replace_lines', startLine: 1, endLine: 29, text: '' }] }]).results[0];
   expect(r.ok).toBe(true);
   expect(r.warnings?.[0]).toMatch(/remove most of the file \(30 → 1 lines\)/);
+});
+
+describe('repair loop and reply sanitising (real-world Gemini output)', () => {
+  const settings = { ...DEFAULT_AI_SETTINGS, apiKey: 'k' };
+
+  it('drops filler fields so an absent "content" stays absent', async () => {
+    const { parseReply } = await import('../services/ai/gemini');
+    const r = parseReply(JSON.stringify({ message: 'm', operations: [
+      { type: 'write_file', path: 'a/b.c', reason: 'x', to: '', y: 0 },
+      { type: 'add_wire', fromNode: 'a', fromPin: 'P', toNode: 'b', toPin: 'Q', y: 0, x: 0 },
+      { type: 'add_component', kind: 'resistor', x: 10, y: 0 },
+      { type: 'edit_file', path: 'a/b.c', edits: [{ kind: 'delete', find: 'x', text: '', startLine: null }] },
+    ] }));
+    expect(r.operations![0]).toEqual({ type: 'write_file', path: 'a/b.c', reason: 'x' });
+    expect(r.operations![1]).toEqual({ type: 'add_wire', fromNode: 'a', fromPin: 'P', toNode: 'b', toPin: 'Q' });
+    expect(r.operations![2]).toMatchObject({ x: 10, y: 0 }); // positions are meaningful for components
+    expect(r.operations![3].edits![0]).toEqual({ kind: 'delete', find: 'x', text: '' }); // empty text = deletion is kept
+  });
+
+  it('a write_file without content is sent back to the model with the reason, and the fixed reply is what the user sees', async () => {
+    const calls: any[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      calls.push(JSON.parse(String(init.body)));
+      if (calls.length === 1) return res({ message: 'Need the file.', requestFiles: ['esp/main.ino'] });
+      if (calls.length === 2) return res({ message: 'Rewriting it.', operations: [{ type: 'write_file', path: 'esp/main.ino', reason: 'blink', to: '', y: 0 }] }); // the real failure: no content
+      return res({ message: 'Here is the full file.', operations: [{ type: 'write_file', path: 'esp/main.ino', content: 'void setup() {}\nvoid loop() {}\n' }] });
+    }) as unknown as typeof fetch;
+    const r = await runTurn({ settings, project: project(), history: [], userText: 'rewrite', fetchImpl: f });
+    expect(calls).toHaveLength(3);
+    const feedback = calls[2].contents.at(-1).parts[0].text as string;
+    expect(feedback).toContain('could not be applied');
+    expect(feedback).toContain('write_file esp/main.ino');
+    expect(feedback).toContain('COMPLETE');
+    expect(r.messages.map((m) => m.text)).toEqual(['Need the file.', 'Rewriting it.', 'Here is the full file.']);
+    expect(r.operations).toHaveLength(1);
+    expect((r.operations[0] as any).content).toContain('void loop()');
+    const { project: out, results } = applyOperations(project(), r.operations);
+    expect(results[0].ok).toBe(true);
+    expect(readFile(out, 'esp/main.ino')).toContain('void setup() {}');
+  });
+
+  it('after the repair attempts the failing operation is shown as failed — the file is never erased', async () => {
+    let n = 0;
+    const f = (async () => {
+      n++;
+      if (n === 1) return res({ message: 'read', requestFiles: ['esp/main.ino'] });
+      return res({ message: `try ${n}`, operations: [{ type: 'write_file', path: 'esp/main.ino' }] });
+    }) as unknown as typeof fetch;
+    const r = await runTurn({ settings, project: project(), history: [], userText: 'x', fetchImpl: f });
+    expect(n).toBe(4); // read + first try + two repairs
+    const { project: out, results } = applyOperations(project(), r.operations);
+    expect(results[0].ok).toBe(false);
+    expect(readFile(out, 'esp/main.ino')).toBe(SRC);
+  });
+
+  it('retries of the same unanswered request are not sent to the model repeatedly', async () => {
+    const calls: any[] = [];
+    const f = (async (_u: string, init: RequestInit) => { calls.push(JSON.parse(String(init.body))); return res({ message: 'ok' }); }) as unknown as typeof fetch;
+    const history = Array.from({ length: 5 }, () => ({ role: 'user' as const, text: 'make it GPIO 3' }));
+    await runTurn({ settings, project: project(), history, userText: 'think again', fetchImpl: f });
+    const userTexts = calls[0].contents.flatMap((c: any) => c.parts.map((p: any) => p.text));
+    expect(userTexts.filter((t: string) => t === 'make it GPIO 3')).toHaveLength(1);
+  });
 });

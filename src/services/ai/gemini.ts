@@ -59,6 +59,29 @@ function firstJsonObject(text: string): string | null {
   return null;
 }
 
+const POSITIONED = new Set(['add_component', 'update_component', 'add_board', 'update_board']);
+
+/**
+ * With a flat response schema models fill unused fields with placeholders ("to": "", "y": 0, nulls). Drop them so a real
+ * "content" is never confused with a filler, and unused coordinates never move anything. `content` / edit `text` keep
+ * empty strings (they can be meaningful); the validator decides whether empty is acceptable.
+ */
+export function sanitizeOperation(raw: any): any {
+  const op: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw ?? {})) {
+    if (v === null || v === undefined) continue;
+    if (v === '' && k !== 'content') continue;
+    if (Array.isArray(v) && v.length === 0) continue;
+    if (['x', 'y', 'rotation'].includes(k) && !POSITIONED.has(String(raw.type))) continue;
+    if (k === 'edits' && Array.isArray(v)) {
+      op.edits = v.map((e) => Object.fromEntries(Object.entries(e ?? {}).filter(([, x]) => x !== null && x !== undefined)));
+      continue;
+    }
+    op[k] = v;
+  }
+  return op;
+}
+
 export function parseReply(text: string): AiReply {
   const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let obj: any;
@@ -76,7 +99,7 @@ export function parseReply(text: string): AiReply {
   return {
     message: typeof obj.message === 'string' ? obj.message : '',
     requestFiles: Array.isArray(obj.requestFiles) ? obj.requestFiles.filter((p: unknown) => typeof p === 'string') : undefined,
-    operations: Array.isArray(obj.operations) ? obj.operations.filter((o: any) => o && typeof o.type === 'string') : undefined,
+    operations: Array.isArray(obj.operations) ? obj.operations.filter((o: any) => o && typeof o.type === 'string').map(sanitizeOperation) : undefined,
   };
 }
 

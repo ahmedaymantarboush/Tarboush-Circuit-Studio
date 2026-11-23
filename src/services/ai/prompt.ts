@@ -39,6 +39,7 @@ NEW PARTS (when the catalog has no suitable component)
   Only define a part when you are confident of its real pinout and electrical limits from its datasheet; say which datasheet you relied on and any assumption in "message". Leave datasheetUrl empty unless you are sure of the URL. Never invent pins.
 - update_component_definition {kind, ...fields to change} and delete_component_definition {kind} work only on custom parts (built-ins are read-only: create a variant instead).
 Every operation may include "reason" (one short sentence).
+OMIT every field an operation does not use: no empty strings, no 0 or null placeholders (e.g. never "to": "" or "y": 0 on a file operation). write_file and create_file are INVALID without "content" — the complete file text; the studio rejects them and asks you to resend.
 
 ENGINEERING RULES
 - Respect datasheets: supply voltage, logic level (3.3 V vs 5 V), LED series resistors, I2C pull-ups/addresses, pin functions. Use real board pin ids from the project's board pin lists.

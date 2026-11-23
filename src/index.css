@@ -452,6 +452,20 @@ button {
 }
 
 /* Desktop Dropdown Menus */
+.dropdown-menu > * {
+  flex-shrink: 0;
+}
+.dropdown-menu::-webkit-scrollbar {
+  width: 10px;
+}
+.dropdown-menu::-webkit-scrollbar-thumb {
+  background: #4a5368;
+  border-radius: 6px;
+  border: 2px solid var(--bg-panel);
+}
+.dropdown-menu::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
 .dropdown-menu {
   position: absolute;
   top: calc(100% + 4px);
@@ -459,8 +473,10 @@ button {
   z-index: 130;
   min-width: 220px;
   max-width: min(280px, calc(100vw - 16px));
-  max-height: 75dvh;
+  max-height: min(75dvh, calc(100dvh - 96px));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   background: var(--bg-panel);
   border: 1px solid var(--border-bright);
   border-radius: 10px;

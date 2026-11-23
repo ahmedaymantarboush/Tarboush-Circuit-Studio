@@ -70,5 +70,6 @@ export function studioBackendPlugin(): Plugin {
 
 export default defineConfig({
   base: './',
+  define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC') },
   plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin()],
 });

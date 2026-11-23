@@ -135,6 +135,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
       </div>
       {status && <div style={{ fontSize: 11.5, color: status.startsWith('Key works') ? '#4ade80' : '#f87171' }}>{status}</div>}
       <WebFallback status={web} onChange={onWeb} />
+      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>App build: {typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : 'dev'} — if the AI behaves like an old version, rebuild / reinstall the desktop app.</div>
     </div>
   );
 };
