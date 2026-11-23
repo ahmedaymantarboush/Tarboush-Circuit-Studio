@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { BoardDefinition, LanguageMode, TcsFile } from '../types/circuit';
+import { fullDiff, type FileChange } from '../services/ai/changes';
 
 interface Props {
   boardId: string;
@@ -24,6 +25,11 @@ interface Props {
   onCreateFile: (fileName: string, content?: string) => void;
   onDeleteFile: (idx: number) => void;
   onToggleExplorer: () => void;
+  /** AI proposal not applied yet: shown inline as a diff for the files it touches. */
+  aiPreview?: FileChange[] | null;
+  /** Lines the AI changed (already applied), per `<boardId>/<file>` path; tinted until the user edits the file or clears them. */
+  aiMarks?: Record<string, number[]>;
+  onClearAiMarks?: () => void;
 }
 
 const C_KEYWORDS = new Set([
@@ -79,7 +85,12 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
   onCreateFile,
   onDeleteFile,
   onToggleExplorer,
+  aiPreview,
+  aiMarks,
+  onClearAiMarks,
 }) => {
+  const [viewCurrent, setViewCurrent] = useState(false);
+  const [focusPath, setFocusPath] = useState<string | null>(null);
   const [newFileName, setNewFileName] = useState('');
   const [addingFile, setAddingFile] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -89,6 +100,16 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
   const activeFile = files[activeFileIndex] ?? files[0];
   const content = activeFile?.content ?? '';
   const lines = useMemo(() => content.split('\n'), [content]);
+
+  // ── AI proposal / applied-change overlays ──
+  const pathOf = (name: string) => `${boardId}/${name}`;
+  const pending = aiPreview ?? [];
+  const pendingNew = pending.filter((c) => c.kind === 'created' && c.path.startsWith(`${boardId}/`) && !files.some((f) => pathOf(f.name) === c.path));
+  const focused = focusPath ? pending.find((c) => c.path === focusPath) : undefined;
+  const activePending = focused ?? (activeFile ? pending.find((c) => c.path === pathOf(activeFile.name)) : undefined);
+  const showDiff = Boolean(activePending) && !viewCurrent;
+  const diffLines = useMemo(() => (showDiff && activePending ? fullDiff(activePending.before, activePending.after) : []), [showDiff, activePending]);
+  const marks = new Set(activeFile ? aiMarks?.[pathOf(activeFile.name)] ?? [] : []);
 
   const estimatedBytes = useMemo(() => Math.max(1240, content.length * 14), [content.length]);
   const flashPct = Math.min(99, Math.max(1, Math.round((estimatedBytes / (boardDef.flashKb * 1024)) * 100)));
@@ -172,7 +193,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
               {files.map((f, idx) => (
                 <div
                   key={`${f.name}-${idx}`}
-                  onClick={() => onSelectFile(idx)}
+                  onClick={() => { setFocusPath(null); onSelectFile(idx); }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -189,6 +210,10 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     <FileCode2 size={12} />
                     {f.name}
+                    {pending.find((c) => c.path === pathOf(f.name)) && (
+                      <span title={`AI proposal: ${pending.find((c) => c.path === pathOf(f.name))!.kind}`} style={{ color: pending.find((c) => c.path === pathOf(f.name))!.kind === 'deleted' ? '#f87171' : '#4ade80', fontSize: 14, lineHeight: 1 }}>●</span>
+                    )}
+                    {(aiMarks?.[pathOf(f.name)]?.length ?? 0) > 0 && <span title="Changed by the AI" style={{ color: '#4ade80', fontSize: 14, lineHeight: 1 }}>▌</span>}
                   </span>
                   {files.length > 1 && (
                     <button
@@ -203,6 +228,16 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                       <Trash2 size={11} />
                     </button>
                   )}
+                </div>
+              ))}
+              {pendingNew.map((c) => (
+                <div
+                  key={c.path}
+                  onClick={() => { setFocusPath(c.path); setViewCurrent(false); }}
+                  title="New file proposed by the AI — not created yet"
+                  style={{ padding: '5px 7px', borderRadius: 6, cursor: 'pointer', border: '1px dashed #4ade80', color: '#4ade80', fontSize: 11.5, marginBottom: 2, display: 'flex', gap: 5, alignItems: 'center' }}
+                >
+                  <FilePlus size={12} /> {c.path.slice(boardId.length + 1)}
                 </div>
               ))}
               {languageMode === 'espidf' && !files.some((f) => f.name === 'CMakeLists.txt') && (
@@ -246,7 +281,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                 {explorerOpen ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
               </button>
               <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
-                {activeFile?.name ?? 'main.c'}
+                {focused ? focused.path.slice(boardId.length + 1) : activeFile?.name ?? 'main.c'}
               </span>
               <span className="chip">{languageMode.toUpperCase()}</span>
             </div>
@@ -268,7 +303,54 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
             )}
           </div>
 
-          <div style={{ flex: 1, display: 'flex', position: 'relative', minHeight: 0, overflow: 'hidden' }}>
+          {activePending && (
+            <div style={{ padding: '4px 10px', background: 'rgba(232,119,46,0.14)', borderBottom: '1px solid var(--accent)', fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <b>AI proposal ({activePending.kind})</b>
+              <span style={{ color: '#4ade80' }}>+{diffLines.filter((l) => l.t === 'add').length || (showDiff ? 0 : '')}</span>
+              <span style={{ color: '#f87171' }}>−{diffLines.filter((l) => l.t === 'del').length || (showDiff ? 0 : '')}</span>
+              <span style={{ color: 'var(--text-muted)' }}>not applied yet — Apply it in the AI panel</span>
+              {!focused && (
+                <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setViewCurrent((v) => !v)}>{viewCurrent ? 'Show diff' : 'Show current file'}</button>
+              )}
+            </div>
+          )}
+          {!activePending && marks.size > 0 && (
+            <div style={{ padding: '3px 10px', background: 'rgba(34,197,94,0.10)', borderBottom: '1px solid rgba(34,197,94,0.4)', fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ color: '#4ade80' }}>▌ {marks.size} line{marks.size === 1 ? '' : 's'} changed by the AI</span>
+              <span style={{ color: 'var(--text-muted)' }}>highlight clears when you edit this file</span>
+              {onClearAiMarks && <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={onClearAiMarks}>Clear highlight</button>}
+            </div>
+          )}
+
+          {showDiff && (
+            <div className="mono" style={{ flex: 1, overflow: 'auto', fontSize: 12.5, lineHeight: '20px', padding: '8px 0' }}>
+              {(() => {
+                let oldNo = 0, newNo = 0;
+                return diffLines.map((l, i) => {
+                  if (l.t !== 'add') oldNo++;
+                  if (l.t !== 'del') newNo++;
+                  return (
+                    <div
+                      key={i}
+                      style={{
+                        display: 'flex',
+                        whiteSpace: 'pre',
+                        background: l.t === 'add' ? 'rgba(34,197,94,0.16)' : l.t === 'del' ? 'rgba(239,68,68,0.16)' : 'transparent',
+                        borderLeft: `3px solid ${l.t === 'add' ? '#22c55e' : l.t === 'del' ? '#ef4444' : 'transparent'}`,
+                      }}
+                    >
+                      <span style={{ width: 34, textAlign: 'right', color: '#475569', userSelect: 'none', paddingRight: 6 }}>{l.t === 'add' ? '' : oldNo}</span>
+                      <span style={{ width: 34, textAlign: 'right', color: '#475569', userSelect: 'none', paddingRight: 8 }}>{l.t === 'del' ? '' : newNo}</span>
+                      <span style={{ width: 14, color: l.t === 'add' ? '#4ade80' : l.t === 'del' ? '#f87171' : 'transparent', userSelect: 'none' }}>{l.t === 'add' ? '+' : l.t === 'del' ? '−' : ' '}</span>
+                      <span style={{ textDecoration: l.t === 'del' ? 'line-through' : undefined, opacity: l.t === 'del' ? 0.8 : 1 }}>{highlightLine(l.text)}</span>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          )}
+
+          <div style={{ flex: 1, display: showDiff ? 'none' : 'flex', position: 'relative', minHeight: 0, overflow: 'hidden' }}>
             {/* Line Number Gutter */}
             <div
               ref={gutterRef}
@@ -292,8 +374,9 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                   key={idx}
                   style={{
                     height: 20,
-                    color: activeDebugLine === idx + 1 ? '#fbbf24' : '#475569',
-                    fontWeight: activeDebugLine === idx + 1 ? 700 : 400,
+                    color: activeDebugLine === idx + 1 ? '#fbbf24' : marks.has(idx + 1) ? '#4ade80' : '#475569',
+                    fontWeight: activeDebugLine === idx + 1 || marks.has(idx + 1) ? 700 : 400,
+                    borderRight: marks.has(idx + 1) ? '3px solid #22c55e' : undefined,
                   }}
                 >
                   {idx + 1}
@@ -325,7 +408,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                     style={{
                       minHeight: 20,
                       background:
-                        activeDebugLine === idx + 1 ? 'rgba(250,204,21,0.1)' : 'transparent',
+                        activeDebugLine === idx + 1 ? 'rgba(250,204,21,0.1)' : marks.has(idx + 1) ? 'rgba(34,197,94,0.14)' : 'transparent',
                     }}
                   >
                     {highlightLine(ln)}

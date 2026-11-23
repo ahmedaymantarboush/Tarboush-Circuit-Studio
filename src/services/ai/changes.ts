@@ -1,7 +1,7 @@
 import type { BehaviorModelType, ComponentCategory, ComponentDefinition, PackageStyle, PinDef, PinType, TcsBoard, TcsComponent, TcsProject, TcsWire } from '../../types/circuit';
 import { COMPONENT_CATALOG, COMPONENT_CATEGORIES } from '../../catalog/componentCatalog';
 import { MCU_CATALOG, getStarterTemplatesForBoard, isEspBoard, getDefaultSdkConfig } from '../../catalog/mcuCatalog';
-import type { AiOperation, FileEdit } from './types';
+import type { AiOperation, EditDetail, FileEdit } from './types';
 import { boardFiles, filePath, splitPath, snapshotFiles } from './workspace';
 
 export interface OpResult {
@@ -9,6 +9,8 @@ export interface OpResult {
   ok: boolean;
   /** One-line human description of what the operation does (or why it failed). */
   summary: string;
+  /** edit_file: where each change landed (line / column / removed / inserted). */
+  edits?: EditDetail[];
 }
 
 export interface ApplyResult {
@@ -25,60 +27,118 @@ const fail = (msg: string): never => {
 
 // ───────────────────────────── text edits ─────────────────────────────
 
-function count(haystack: string, needle: string): number {
-  let n = 0;
-  for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + needle.length)) n++;
-  return n;
+function offsetsOf(haystack: string, needle: string): number[] {
+  const out: number[] = [];
+  if (!needle) return out;
+  for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + needle.length)) out.push(i);
+  return out;
 }
 
-/** Match `find` exactly; tolerate a CRLF file when the model wrote LF (and vice versa). */
+/** Match `find` exactly; tolerate CRLF/LF mix-ups and an accidentally copied "NN| " line-number gutter. */
 function locate(content: string, find: string): string {
-  if (count(content, find) > 0) return find;
+  if (content.includes(find)) return find;
   const crlf = find.replace(/\r?\n/g, '\r\n');
-  if (crlf !== find && count(content, crlf) > 0) return crlf;
+  if (crlf !== find && content.includes(crlf)) return crlf;
   const lf = find.replace(/\r\n/g, '\n');
-  if (lf !== find && count(content, lf) > 0) return lf;
+  if (lf !== find && content.includes(lf)) return lf;
+  const lines = lf.split('\n');
+  if (lines.every((l) => /^\s*\d+\| ?/.test(l))) {
+    const stripped = lines.map((l) => l.replace(/^\s*\d+\| ?/, '')).join('\n');
+    if (content.includes(stripped)) return stripped;
+  }
   return find;
 }
 
-export function applyFileEdit(content: string, e: FileEdit, index: number): string {
+export function lineColOf(content: string, offset: number): { line: number; column: number } {
+  const before = content.slice(0, offset);
+  const line = before.split('\n').length;
+  return { line, column: offset - (before.lastIndexOf('\n') + 1) };
+}
+
+function offsetAt(content: string, line: number, column: number): number | null {
+  const lines = content.split('\n');
+  if (!Number.isInteger(line) || !Number.isInteger(column) || line < 1 || line > lines.length) return null;
+  if (column < 0 || column > lines[line - 1].replace(/\r$/, '').length) return null;
+  let off = 0;
+  for (let i = 0; i < line - 1; i++) off += lines[i].length + 1;
+  return off + column;
+}
+
+export interface EditOutcome {
+  content: string;
+  details: EditDetail[];
+}
+
+/**
+ * One edit. Find-based edits locate their text exactly and use the optional (line, column) as a tie-breaker for
+ * repeated text; `splice` replaces `deleteLength` characters at an exact (line, column). Every outcome records the
+ * resolved position so the UI can say "line 12, column 4".
+ */
+export function applyFileEdit(content: string, e: FileEdit, index: number): EditOutcome {
   const where = `edit #${index + 1}`;
   const eol = content.includes('\r\n') ? '\r\n' : '\n';
   const text = (e.text ?? '').replace(/\r?\n/g, eol);
+  const detail = (offset: number, removed: string, inserted: string): EditDetail => ({ kind: e.kind, ...lineColOf(content, offset), removed, inserted });
 
   switch (e.kind) {
     case 'append':
-      return content + text;
+      return { content: content + text, details: [detail(content.length, '', text)] };
     case 'prepend':
-      return text + content;
+      return { content: text + content, details: [detail(0, '', text)] };
+
     case 'replace_lines': {
       const lines = content.split(eol);
       const s = Math.trunc(e.startLine ?? NaN);
       const t = Math.trunc(e.endLine ?? e.startLine ?? NaN);
       if (!Number.isFinite(s) || !Number.isFinite(t) || s < 1 || t < s || s > lines.length + 1)
         return fail(`${where}: invalid line range ${e.startLine}-${e.endLine} (file has ${lines.length} lines)`);
+      const removedLines = lines.slice(s - 1, Math.min(t, lines.length));
       const replacement = text === '' ? [] : text.replace(new RegExp(`${eol}$`), '').split(eol);
-      lines.splice(s - 1, Math.min(t, lines.length) - s + 1, ...replacement);
-      return lines.join(eol);
+      lines.splice(s - 1, removedLines.length, ...replacement);
+      return { content: lines.join(eol), details: [{ kind: e.kind, line: s, column: 0, removed: removedLines.join(eol), inserted: replacement.join(eol) }] };
     }
+
+    case 'splice': {
+      const off = offsetAt(content, Number(e.line), Number(e.column));
+      if (off === null) return fail(`${where}: line ${e.line}, column ${e.column} is outside the file`);
+      const del = Math.max(0, Math.trunc(e.deleteLength ?? (e.find ? e.find.length : 0)));
+      if (off + del > content.length) return fail(`${where}: deleting ${del} characters at line ${e.line}, column ${e.column} runs past the end of the file`);
+      const removed = content.slice(off, off + del);
+      if (e.find && locate(removed, e.find) !== removed && removed !== e.find.replace(/\r?\n/g, eol))
+        return fail(`${where}: the text at line ${e.line}, column ${e.column} is ${JSON.stringify(removed.slice(0, 60))}, not the "find" text`);
+      return { content: content.slice(0, off) + text + content.slice(off + del), details: [detail(off, removed, text)] };
+    }
+
     case 'replace':
     case 'delete':
     case 'insert_after':
     case 'insert_before': {
       if (!e.find) return fail(`${where}: "find" is required for ${e.kind}`);
       const needle = locate(content, e.find);
-      const n = count(content, needle);
-      if (n === 0) return fail(`${where}: text to find was not found`);
-      if (n > 1 && !e.replaceAll) return fail(`${where}: text to find matches ${n} places — add more context or set replaceAll`);
-      const out = (replacement: string) => {
-        if (e.replaceAll) return content.split(needle).join(replacement);
-        const i = content.indexOf(needle);
-        return content.slice(0, i) + replacement + content.slice(i + needle.length);
-      };
-      if (e.kind === 'replace') return out(text);
-      if (e.kind === 'delete') return out('');
-      if (e.kind === 'insert_after') return out(needle + text);
-      return out(text + needle);
+      let hits = offsetsOf(content, needle);
+      if (hits.length === 0) return fail(`${where}: text to find was not found`);
+      if (hits.length > 1 && !e.replaceAll) {
+        if (e.line === undefined) return fail(`${where}: text to find matches ${hits.length} places — give its "line"/"column", add more context, or set replaceAll`);
+        const want = { line: Number(e.line), column: Number(e.column ?? 0) };
+        const dist = (o: number) => { const p = lineColOf(content, o); return Math.abs(p.line - want.line) * 10000 + Math.abs(p.column - want.column); };
+        hits = [hits.reduce((best, o) => (dist(o) < dist(best) ? o : best))];
+      } else if (!e.replaceAll) {
+        hits = [hits[0]];
+      }
+      const replacement = e.kind === 'replace' ? text : e.kind === 'delete' ? '' : e.kind === 'insert_after' ? needle + text : text + needle;
+      let out = '';
+      let last = 0;
+      const details: EditDetail[] = [];
+      for (const off of hits) {
+        out += content.slice(last, off) + replacement;
+        last = off + needle.length;
+        details.push(
+          e.kind === 'insert_after' ? detail(off + needle.length, '', text)
+          : e.kind === 'insert_before' ? detail(off, '', text)
+          : detail(off, needle, e.kind === 'delete' ? '' : text),
+        );
+      }
+      return { content: out + content.slice(last), details };
     }
     default:
       return fail(`${where}: unknown edit kind "${String(e.kind)}"`);
@@ -259,7 +319,7 @@ function customOnly(p: TcsProject, kind: string | undefined): ComponentDefinitio
   return fail(COMPONENT_CATALOG.some((c) => c.kind === kind) ? `"${kind}" is a built-in part — create a new custom variant instead` : `Unknown custom component "${kind}"`);
 }
 
-function applyOne(p: TcsProject, op: AiOperation): string {
+function applyOne(p: TcsProject, op: AiOperation, sink: EditDetail[]): string {
   switch (op.type) {
     case 'create_file': {
       const f = locateFile(p, op.path);
@@ -279,7 +339,9 @@ function applyOne(p: TcsProject, op: AiOperation): string {
       if (!op.edits?.length) return fail('edit_file needs at least one edit');
       let content = f.files[f.index].content;
       op.edits!.forEach((e, i) => {
-        content = applyFileEdit(content, e, i);
+        const r = applyFileEdit(content, e, i);
+        content = r.content;
+        sink.push(...r.details);
       });
       f.files[f.index] = { ...f.files[f.index], content };
       return `Edit ${op.path} (${op.edits!.length} change${op.edits!.length > 1 ? 's' : ''})`;
@@ -442,7 +504,9 @@ export function applyOperations(project: TcsProject, ops: AiOperation[]): ApplyR
   for (const op of ops) {
     const backup = clone(work);
     try {
-      results.push({ op, ok: true, summary: applyOne(work, op) });
+      const sink: EditDetail[] = [];
+      const summary = applyOne(work, op, sink);
+      results.push({ op, ok: true, summary, ...(sink.length ? { edits: sink } : {}) });
     } catch (e) {
       // roll back partial effects of this op
       Object.assign(work, backup);
@@ -478,13 +542,7 @@ export interface DiffLine {
   text: string;
 }
 
-/** Line diff (LCS). Falls back to whole-file replace for very large inputs. Context is trimmed to `ctx` lines. */
-export function lineDiff(before: string | null, after: string | null, ctx = 3): DiffLine[] {
-  const a = before === null || before === '' ? [] : before.split('\n');
-  const b = after === null || after === '' ? [] : after.split('\n');
-  if (a.length * b.length > 4_000_000) {
-    return [...a.map((text) => ({ t: 'del' as const, text })), ...b.map((text) => ({ t: 'add' as const, text }))];
-  }
+function diffFull(a: string[], b: string[]): DiffLine[] {
   const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
@@ -497,7 +555,18 @@ export function lineDiff(before: string | null, after: string | null, ctx = 3): 
   }
   while (i < a.length) full.push({ t: 'del', text: a[i++] });
   while (j < b.length) full.push({ t: 'add', text: b[j++] });
+  return full;
+}
 
+const splitLines = (t: string | null) => (t === null || t === '' ? [] : t.split('\n'));
+const TOO_BIG = (a: string[], b: string[]) => a.length * b.length > 4_000_000;
+
+/** Line diff (LCS). Falls back to whole-file replace for very large inputs. Context is trimmed to `ctx` lines. */
+export function lineDiff(before: string | null, after: string | null, ctx = 3): DiffLine[] {
+  const a = splitLines(before), b = splitLines(after);
+  const full = TOO_BIG(a, b)
+    ? [...a.map((text) => ({ t: 'del' as const, text })), ...b.map((text) => ({ t: 'add' as const, text }))]
+    : diffFull(a, b);
   const keep = new Array(full.length).fill(false);
   full.forEach((l, k) => {
     if (l.t !== 'ctx') for (let d = -ctx; d <= ctx; d++) if (full[k + d]) keep[k + d] = true;
@@ -508,6 +577,24 @@ export function lineDiff(before: string | null, after: string | null, ctx = 3): 
     if (keep[k]) { out.push(l); skipped = false; }
     else if (!skipped) { out.push({ t: 'ctx', text: '…' }); skipped = true; }
   });
+  return out;
+}
+
+/** Complete diff with every context line (what the editor shows inline). */
+export function fullDiff(before: string | null, after: string | null): DiffLine[] {
+  const a = splitLines(before), b = splitLines(after);
+  return TOO_BIG(a, b) ? [...a.map((text) => ({ t: 'del' as const, text })), ...b.map((text) => ({ t: 'add' as const, text }))] : diffFull(a, b);
+}
+
+/** 1-based line numbers of `after` that are new or changed relative to `before`. */
+export function changedLineNumbers(before: string | null, after: string | null): number[] {
+  const out: number[] = [];
+  let n = 0;
+  for (const l of fullDiff(before, after)) {
+    if (l.t === 'del') continue;
+    n++;
+    if (l.t === 'add') out.push(n);
+  }
   return out;
 }
 

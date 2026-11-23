@@ -99,6 +99,8 @@ import {
   WebSerialFlashModal,
 } from './components/EditorExtraModals';
 import type { ChatMessage } from './services/ai/types';
+import { loadHistory, saveHistory } from './services/ai/history';
+import { applyOperations, changedLineNumbers, diffFiles, type FileChange } from './services/ai/changes';
 import type { SymbolStyle } from './components/PartArt';
 import { PropertiesModal, PropertyControl } from './components/PropertiesModal';
 import { getPropertyFields } from './catalog/propertySchemas';
@@ -244,7 +246,11 @@ export function App() {
   const [showLibraryModal, setShowLibraryModal] = useState(false);
   const [showCustomChipModal, setShowCustomChipModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
-  const [aiMessages, setAiMessages] = useState<ChatMessage[]>([]);
+  const [aiMessages, setAiMessages] = useState<ChatMessage[]>(loadHistory);
+  const [aiMarks, setAiMarks] = useState<Record<string, number[]>>({});
+  useEffect(() => {
+    saveHistory(aiMessages);
+  }, [aiMessages]);
   const [openProjectTab, setOpenProjectTab] = useState<null | 'computer' | 'git' | 'public'>(null);
   const [projectLink, setProjectLink] = useState<ProjectLink | null>(null);
   const [showToolchain, setShowToolchain] = useState(false);
@@ -410,14 +416,13 @@ export function App() {
     rebuildEngine(next);
   };
 
-  const mergedComponents = useMemo(() => {
-    const customMap = new Map(customComponents.map((c) => [c.kind, c]));
+  const mergeParts = (custom: ComponentDefinition[]) => {
+    const customMap = new Map(custom.map((c) => [c.kind, c]));
     const base = COMPONENT_CATALOG.map((c) => customMap.get(c.kind) ?? c);
-    const extras = customComponents.filter(
-      (c) => !COMPONENT_CATALOG.some((b) => b.kind === c.kind)
-    );
+    const extras = custom.filter((c) => !COMPONENT_CATALOG.some((b) => b.kind === c.kind));
     return [...extras, ...base];
-  }, [customComponents]);
+  };
+  const mergedComponents = useMemo(() => mergeParts(customComponents), [customComponents]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rebuildEngine = (proj: TcsProject, parts: ComponentDefinition[] = mergedComponents) => {
     const engine = new SimulationEngine(proj, customBoards, parts);
@@ -601,16 +606,25 @@ export function App() {
   };
 
   const applyAiProject = (applied: TcsProject, notice: string) => {
-        // Custom parts live in app state (and localStorage), not inside the project object.
-        const { customComponents: nextParts, ...next } = applied;
-        if (nextParts) setCustomComponents(nextParts);
-        setProject(next); // goes through undo history; nothing was saved before approval
-        rebuildEngine(next);
-        const board = next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
-        const count = board ? (next.fileGroups[board.activeFileGroupId] ?? []).length : 0;
-        setActiveFileIndex((i) => Math.max(0, Math.min(i, count - 1)));
-        showToast(notice);
-      };
+    // Custom parts live in app state (and localStorage), not inside the project object.
+    const { customComponents: nextParts, ...next } = applied;
+    const parts = nextParts ?? customComponents;
+    if (nextParts) setCustomComponents(nextParts);
+    setProject(next); // goes through undo history; nothing was saved before approval
+    rebuildEngine(next, mergeParts(parts)); // new parts must be known to the engine immediately (state is not updated yet)
+
+    // Highlight what changed in the editor and show the first changed file.
+    const changes = diffFiles(project, next);
+    const marks: Record<string, number[]> = {};
+    for (const c of changes) if (c.after !== null) marks[c.path] = changedLineNumbers(c.before, c.after);
+    setAiMarks(marks);
+    const board = next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
+    const files = board ? next.fileGroups[board.activeFileGroupId] ?? [] : [];
+    const firstChanged = board ? changes.find((c) => c.after !== null && c.path.startsWith(`${board.id}/`)) : undefined;
+    const idx = firstChanged ? files.findIndex((f) => `${board!.id}/${f.name}` === firstChanged.path) : -1;
+    setActiveFileIndex((i) => (idx >= 0 ? idx : Math.max(0, Math.min(i, files.length - 1))));
+    showToast(notice);
+  };
 
   const monitorPanel = (
     <MonitorPanel
@@ -619,6 +633,18 @@ export function App() {
       activeBoardId={activeBoard?.id}
     />
   );
+
+  // The pending (unresolved) proposal as file changes, shown inline in the editor. Derived from the chat, so it stays
+  // visible while the AI panel is closed and always matches the checkboxes in the proposal card.
+  const aiPreview = useMemo<FileChange[] | null>(() => {
+    const pending = [...aiMessages].reverse().find((m) => m.operations?.length && !m.resolution);
+    if (!pending?.operations) return null;
+    const full = { ...project, customComponents };
+    const chosen = pending.operations.filter((_, i) => !(pending.deselected ?? []).includes(i));
+    const { project: preview } = applyOperations(full, chosen);
+    const changes = diffFiles(full, preview);
+    return changes.length ? changes : null;
+  }, [aiMessages, project, customComponents]);
 
   const aiPanel = (
     <AiAgentPanel
@@ -1391,7 +1417,16 @@ export function App() {
                         explorerOpen={!viewport.isMobile && explorerOpen}
                         activeDebugLine={activeSnap?.activeLine}
                         onSelectFile={setActiveFileIndex}
-                        onChangeFileContent={(idx, content) =>
+                        aiPreview={aiPreview}
+                        aiMarks={aiMarks}
+                        onClearAiMarks={() => setAiMarks({})}
+                        onChangeFileContent={(idx, content) => {
+                          const editedPath = activeFiles[idx] ? `${activeBoard.id}/${activeFiles[idx].name}` : '';
+                          setAiMarks((m) => {
+                            if (!m[editedPath]) return m;
+                            const { [editedPath]: _drop, ...rest } = m;
+                            return rest;
+                          });
                           setProject((p) => ({
                             ...p,
                             fileGroups: {
@@ -1400,8 +1435,8 @@ export function App() {
                                 i === idx ? { ...f, content } : f
                               ),
                             },
-                          }), false)
-                        }
+                          }), false);
+                        }}
                         onCreateFile={(fileName, content = '') => {
                           setProject((p) => ({
                             ...p,

@@ -7,7 +7,8 @@ export type FileEditKind =
   | 'delete'
   | 'append'
   | 'prepend'
-  | 'replace_lines';
+  | 'replace_lines'
+  | 'splice';
 
 export interface FileEdit {
   kind: FileEditKind;
@@ -19,6 +20,25 @@ export interface FileEdit {
   /** replace_lines: 1-based inclusive range; empty `text` removes the lines. */
   startLine?: number;
   endLine?: number;
+  /**
+   * WHERE the change starts, in the file contents the model was sent: `line` is 1-based, `column` is the 0-based
+   * character index inside that line. Required for `splice`; for find-based edits it disambiguates repeated text.
+   */
+  line?: number;
+  column?: number;
+  /** splice: number of characters removed at (line, column) before `text` is inserted. */
+  deleteLength?: number;
+}
+
+/** What one applied edit actually did, resolved to exact positions in the file as it was before this edit ran. */
+export interface EditDetail {
+  kind: FileEditKind;
+  line: number;
+  column: number;
+  /** characters removed starting there */
+  removed: string;
+  /** characters inserted there */
+  inserted: string;
 }
 
 export type AiOpType =
@@ -125,5 +145,9 @@ export interface ChatMessage {
   operations?: AiOperation[];
   /** Set once the user has applied or discarded the proposal. */
   resolution?: 'applied' | 'discarded';
+  /** What happened when it was applied, including skipped changes and why. */
+  note?: string;
+  /** Indexes of proposed operations the user unchecked. */
+  deselected?: number[];
   error?: boolean;
 }

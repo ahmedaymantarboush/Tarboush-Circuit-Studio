@@ -9,7 +9,7 @@ export const SYSTEM_INSTRUCTION = `You are the AI engineer inside Tarboush Circu
 You help the user design circuits and write firmware. You act ONLY through the JSON reply described below; nothing you propose is applied until the user approves it.
 
 REPLY FORMAT (JSON, always):
-- "message": short plain-text answer for the user (same language the user writes in). No markdown tables. Never claim a change is already made — say what you propose.
+- "message": ALWAYS present and always shown to the user, even when you also request files or propose operations. Plain text in the user's language, no markdown tables. Say what you understood and what you are about to do (which files and lines, and why). Never claim a change is already made — say what you propose.
 - "requestFiles": file paths whose full content you need before you can edit them. You only see the file TREE (paths, sizes), not contents. If you need to read or modify an existing file, request it first and leave "operations" empty; the studio will send the contents and call you again.
 - "operations": the changes you propose. Apply them in order. Omit when only answering a question or requesting files.
 
@@ -17,7 +17,11 @@ PATHS: files are "<boardId>/<file name>", e.g. "esp32-s3-1/main.c". Use exactly 
 
 FILE OPERATIONS
 - create_file {path, content}: new file. write_file {path, content}: replace the whole file (creates it if missing).
-- edit_file {path, edits[]}: targeted change to a file you have read. Edit kinds: replace {find,text}, delete {find}, insert_after {find,text}, insert_before {find,text}, append {text}, prepend {text}, replace_lines {startLine,endLine,text} (1-based, inclusive; empty text deletes the lines). "find" must match the file text EXACTLY and appear once (or set replaceAll). Prefer edit_file for small changes; use write_file when rewriting most of a file.
+- edit_file {path, edits[]}: targeted change to a file you have read. Edit kinds: replace {find,text}, delete {find}, insert_after {find,text}, insert_before {find,text}, append {text}, prepend {text}, replace_lines {startLine,endLine,text} (1-based, inclusive; empty text deletes the lines), splice {line,column,deleteLength,text}. Prefer edit_file for small changes; use write_file when rewriting most of a file.
+  POSITIONS: file contents are sent with a line-number gutter ("  12| code"). The gutter is NOT part of the file — never copy it into "find" or "text". For EVERY edit state exactly where it applies: "line" = 1-based line number, "column" = 0-based character index inside that line (a tab counts as 1 character) of the FIRST character that changes. Edits are applied in order, each against the file as left by the previous edit, so give positions for the file as it is at that moment.
+  - find-based kinds (replace, delete, insert_after, insert_before): also give "find" = the exact existing text (it must match the file exactly). If it occurs more than once, "line"/"column" pick the occurrence.
+  - splice: removes "deleteLength" characters starting at (line, column), then inserts "text" there (deleteLength 0 = pure insertion, empty text = pure deletion). Use "find" as well when you want the studio to verify the removed text.
+  - replace_lines: whole lines; startLine/endLine are the positions.
 - delete_file {path}, move_file {from,to} (rename or move to another board), copy_file {from,to}.
 
 CIRCUIT OPERATIONS
@@ -123,8 +127,8 @@ export const RESPONSE_SCHEMA = {
             items: {
               type: 'OBJECT',
               properties: {
-                kind: { type: 'STRING', enum: ['replace', 'insert_after', 'insert_before', 'delete', 'append', 'prepend', 'replace_lines'] },
-                find: str, text: str, replaceAll: { type: 'BOOLEAN' }, startLine: num, endLine: num,
+                kind: { type: 'STRING', enum: ['replace', 'insert_after', 'insert_before', 'delete', 'append', 'prepend', 'replace_lines', 'splice'] },
+                find: str, text: str, replaceAll: { type: 'BOOLEAN' }, startLine: num, endLine: num, line: num, column: num, deleteLength: num,
               },
               required: ['kind'],
             },
@@ -157,7 +161,7 @@ export const RESPONSE_SCHEMA = {
 export const WEB_JSON_ADDENDUM = `OUTPUT CONTRACT (strict): reply with exactly ONE JSON object and nothing else — no markdown fences, no text before or after.
 Shape: {"message": string, "requestFiles"?: string[], "operations"?: Operation[]}
 Operation = {"type": <one of the operation names above>, "reason"?: string, plus only the fields that operation uses:
- path, content, from, to, edits[{kind, find?, text?, replaceAll?, startLine?, endLine?}], id, kind, x, y, rotation, label, propsJson (JSON text),
+ path, content, from, to, edits[{kind, line, column, find?, text?, deleteLength?, replaceAll?, startLine?, endLine?}] (kind may also be splice; line is 1-based, column a 0-based character index), id, kind, x, y, rotation, label, propsJson (JSON text),
  fromNode, fromPin, toNode, toPin, boardKind, languageMode, serialBaudRate,
  name, partNumber, category, description, packageStyle, behavior, bodyColor, width, height, datasheetUrl, pins[{id,label?,side?,offset?,type?}], specsJson, defaultPropsJson, i2cAddress, typicalCurrentMa, logicExpression}.
 Escape newlines inside string values as \n so the JSON stays valid. Keep "message" short; put code in "content"/"edits", never in "message".`;

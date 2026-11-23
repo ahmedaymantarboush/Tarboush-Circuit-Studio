@@ -157,9 +157,12 @@ const Proposal: React.FC<{
   project: TcsProject;
   ops: AiOperation[];
   onApply: (next: TcsProject, notice: string) => void;
-  onResolve: (r: 'applied' | 'discarded') => void;
-}> = ({ project, ops, onApply, onResolve }) => {
-  const [accepted, setAccepted] = useState<boolean[]>(() => ops.map(() => true));
+  onResolve: (r: 'applied' | 'discarded', note?: string) => void;
+  /** Unchecked operations live on the message, so the editor preview and this card always agree. */
+  deselected: number[];
+  onToggle: (index: number) => void;
+}> = ({ project, ops, onApply, onResolve, deselected, onToggle }) => {
+  const accepted = ops.map((_, i) => !deselected.includes(i));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const chosen = ops.filter((_, i) => accepted[i]);
   const { project: preview, results } = useMemo(() => applyOperations(project, chosen), [project, accepted, ops]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -174,12 +177,19 @@ const Proposal: React.FC<{
         const r = resultFor.get(op);
         return (
           <label key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, cursor: 'pointer' }}>
-            <input type="checkbox" checked={accepted[i]} onChange={() => setAccepted((a) => a.map((v, j) => (j === i ? !v : v)))} style={{ marginTop: 2 }} />
+            <input type="checkbox" checked={accepted[i]} onChange={() => onToggle(i)} style={{ marginTop: 2 }} />
             <span style={{ flex: 1 }}>
               <span style={{ color: r && !r.ok ? '#f87171' : undefined }}>
                 {r ? (r.ok ? r.summary : `✗ ${opLabel(op)} — ${r.summary}`) : opLabel(op)}
               </span>
               {op.reason && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>{op.reason}</div>}
+              {r?.ok && r.edits?.map((d, k) => (
+                <div key={k} className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                  line {d.line}, col {d.column}:
+                  {d.removed && <span style={{ color: '#f87171' }}> −{JSON.stringify(d.removed.length > 70 ? d.removed.slice(0, 70) + '…' : d.removed)}</span>}
+                  {d.inserted && <span style={{ color: '#4ade80' }}> +{JSON.stringify(d.inserted.length > 70 ? d.inserted.slice(0, 70) + '…' : d.inserted)}</span>}
+                </div>
+              ))}
             </span>
           </label>
         );
@@ -206,8 +216,14 @@ const Proposal: React.FC<{
           className="btn btn-primary"
           disabled={okCount === 0}
           onClick={() => {
-            onApply(preview, `AI applied ${okCount} change${okCount === 1 ? '' : 's'} (Ctrl+Z to undo)`);
-            onResolve('applied');
+            const failed = results.filter((r) => !r.ok);
+            const skipped = ops.length - chosen.length;
+            const note =
+              `Applied ${okCount} of ${ops.length} change${ops.length === 1 ? '' : 's'}` +
+              (skipped ? `; ${skipped} unchecked` : '') +
+              (failed.length ? `; ${failed.length} skipped: ${failed.map((f) => `${opLabel(f.op)} — ${f.summary}`).join(' | ')}` : '');
+            onApply(preview, `${note} (Ctrl+Z to undo)`);
+            onResolve('applied', note);
           }}
         >
           <Check size={14} /> Apply {okCount} change{okCount === 1 ? '' : 's'}
@@ -264,7 +280,17 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
     abortRef.current = ctrl;
     try {
       const r = await runTurn({ settings, project, telemetry, history, userText: text, signal: ctrl.signal, onStatus: setBusy });
-      setMessages((m) => [...m, { role: 'assistant', text: r.message, filesRead: r.filesRead, operations: r.operations.length ? r.operations : undefined }]);
+      // Every model message is shown (one bubble per round), the proposal hangs off the last one.
+      const bubbles: ChatMessage[] = r.messages.map((m, i) => {
+        const last = i === r.messages.length - 1;
+        return {
+          role: 'assistant',
+          text: m.text || (last ? (r.operations.length ? 'Here are my proposed changes.' : '(no message)') : ''),
+          filesRead: m.filesRead.length ? m.filesRead : undefined,
+          ...(last && r.operations.length ? { operations: r.operations } : {}),
+        };
+      });
+      setMessages((all) => [...all, ...bubbles]);
     } catch (e) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
       setMessages((m) => [...m, { role: 'assistant', text: aborted ? 'Stopped.' : e instanceof Error ? e.message : String(e), error: true }]);
@@ -322,7 +348,11 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
               {m.filesRead && m.filesRead.length > 0 && (
                 <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>Read: {m.filesRead.join(', ')}</div>
               )}
-              {m.resolution && <div style={{ marginTop: 6, fontSize: 11, color: m.resolution === 'applied' ? '#4ade80' : 'var(--text-muted)' }}>{m.resolution === 'applied' ? '✓ Applied' : 'Discarded'} · {m.operations?.length} proposed change(s)</div>}
+              {m.resolution && (
+                <div style={{ marginTop: 6, fontSize: 11, color: m.resolution === 'applied' ? '#4ade80' : 'var(--text-muted)' }}>
+                  {m.resolution === 'applied' ? '✓ ' : 'Discarded · '}{m.note ?? `${m.operations?.length} proposed change(s)`}
+                </div>
+              )}
             </div>
             {m.operations && !m.resolution && i === lastProposal && (
               <div style={{ marginTop: 6 }}>
@@ -330,7 +360,9 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
                   project={project}
                   ops={m.operations}
                   onApply={onApply}
-                  onResolve={(r) => setMessages((all) => all.map((x, j) => (j === i ? { ...x, resolution: r } : x)))}
+                  deselected={m.deselected ?? []}
+                  onToggle={(k) => setMessages((all) => all.map((x, j) => (j === i ? { ...x, deselected: (x.deselected ?? []).includes(k) ? (x.deselected ?? []).filter((n) => n !== k) : [...(x.deselected ?? []), k] } : x)))}
+                  onResolve={(r, note) => setMessages((all) => all.map((x, j) => (j === i ? { ...x, resolution: r, ...(note ? { note } : {}) } : x)))}
                 />
               </div>
             )}
