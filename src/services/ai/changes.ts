@@ -11,6 +11,8 @@ export interface OpResult {
   summary: string;
   /** edit_file: where each change landed (line / column / removed / inserted). */
   edits?: EditDetail[];
+  /** Applied, but worth a second look (e.g. a rewrite that drops most of a file). */
+  warnings?: string[];
 }
 
 export interface ApplyResult {
@@ -77,7 +79,7 @@ export interface EditOutcome {
 export function applyFileEdit(content: string, e: FileEdit, index: number): EditOutcome {
   const where = `edit #${index + 1}`;
   const eol = content.includes('\r\n') ? '\r\n' : '\n';
-  const text = (e.text ?? '').replace(/\r?\n/g, eol);
+  const text = stripGutter(e.text ?? '').replace(/\r?\n/g, eol);
   const detail = (offset: number, removed: string, inserted: string): EditDetail => ({ kind: e.kind, ...lineColOf(content, offset), removed, inserted });
 
   switch (e.kind) {
@@ -319,18 +321,50 @@ function customOnly(p: TcsProject, kind: string | undefined): ComponentDefinitio
   return fail(COMPONENT_CATALOG.some((c) => c.kind === kind) ? `"${kind}" is a built-in part — create a new custom variant instead` : `Unknown custom component "${kind}"`);
 }
 
-function applyOne(p: TcsProject, op: AiOperation, sink: EditDetail[]): string {
+interface OpCtx {
+  edits: EditDetail[];
+  warnings: string[];
+}
+
+const lineCount = (t: string) => (t === '' ? 0 : t.split('\n').length - (t.endsWith('\n') ? 1 : 0));
+
+/** Models sometimes copy the "  12| " gutter they were shown into file text; remove it when (nearly) every line has it. */
+export function stripGutter(text: string): string {
+  const lines = text.split('\n');
+  const nonEmpty = lines.filter((l) => l.trim() !== '');
+  if (nonEmpty.length < 2) return text;
+  const numbered = nonEmpty.filter((l) => /^\s*\d+\| ?/.test(l)).length;
+  return numbered >= nonEmpty.length * 0.8 ? lines.map((l) => l.replace(/^\s*\d+\| ?/, '')).join('\n') : text;
+}
+
+const PLACEHOLDER = /(\/\/|#|\/\*)\s*\.{3}.*|(rest of|remaining|existing|previous|other)\b.{0,25}\b(code|file|content|lines)\b.{0,25}\b(unchanged|here|omitted|same)|\.\.\.\s*\(?(omitted|truncated|unchanged)/i;
+
+function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
   switch (op.type) {
     case 'create_file': {
       const f = locateFile(p, op.path);
       if (f.index >= 0) return fail(`"${op.path}" already exists — use write_file or edit_file`);
-      f.files.push({ name: f.name, content: op.content ?? '' });
+      if (typeof op.content !== 'string') return fail('create_file needs the file text in "content" — none was received');
+      f.files.push({ name: f.name, content: stripGutter(op.content) });
       return `Create ${op.path}`;
     }
     case 'write_file': {
       const f = locateFile(p, op.path);
-      if (f.index >= 0) f.files[f.index] = { ...f.files[f.index], content: op.content ?? '' };
-      else f.files.push({ name: f.name, content: op.content ?? '' });
+      // A missing "content" must never turn into an empty file.
+      if (typeof op.content !== 'string') return fail(`write_file needs the COMPLETE new file in "content" — none was received, so ${op.path} was left untouched`);
+      const content = stripGutter(op.content);
+      if (f.index >= 0) {
+        const old = f.files[f.index].content;
+        if (content.trim() === '' && old.trim() !== '')
+          return fail(`write_file got empty content and would erase ${lineCount(old)} lines of ${op.path} — refused (use edit_file for partial changes, delete_file to remove it)`);
+        if (old.length > 200 && content.length < old.length * 0.3)
+          ctx.warnings.push(`Replaces ${lineCount(old)} lines with only ${lineCount(content)} — check nothing was left out`);
+        if (PLACEHOLDER.test(content) && !PLACEHOLDER.test(old))
+          ctx.warnings.push('The new text contains an abbreviation comment like "… rest unchanged": that text would replace your real code');
+        f.files[f.index] = { ...f.files[f.index], content };
+      } else {
+        f.files.push({ name: f.name, content });
+      }
       return `${f.index >= 0 ? 'Rewrite' : 'Create'} ${op.path}`;
     }
     case 'edit_file': {
@@ -341,8 +375,10 @@ function applyOne(p: TcsProject, op: AiOperation, sink: EditDetail[]): string {
       op.edits!.forEach((e, i) => {
         const r = applyFileEdit(content, e, i);
         content = r.content;
-        sink.push(...r.details);
+        ctx.edits.push(...r.details);
       });
+      const before = f.files[f.index].content;
+      if (before.length > 200 && content.length < before.length * 0.3) ctx.warnings.push(`These edits remove most of the file (${lineCount(before)} → ${lineCount(content)} lines)`);
       f.files[f.index] = { ...f.files[f.index], content };
       return `Edit ${op.path} (${op.edits!.length} change${op.edits!.length > 1 ? 's' : ''})`;
     }
@@ -504,9 +540,9 @@ export function applyOperations(project: TcsProject, ops: AiOperation[]): ApplyR
   for (const op of ops) {
     const backup = clone(work);
     try {
-      const sink: EditDetail[] = [];
-      const summary = applyOne(work, op, sink);
-      results.push({ op, ok: true, summary, ...(sink.length ? { edits: sink } : {}) });
+      const ctx: OpCtx = { edits: [], warnings: [] };
+      const summary = applyOne(work, op, ctx);
+      results.push({ op, ok: true, summary, ...(ctx.edits.length ? { edits: ctx.edits } : {}), ...(ctx.warnings.length ? { warnings: ctx.warnings } : {}) });
     } catch (e) {
       // roll back partial effects of this op
       Object.assign(work, backup);

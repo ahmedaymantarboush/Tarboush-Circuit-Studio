@@ -13,10 +13,12 @@ REPLY FORMAT (JSON, always):
 - "requestFiles": file paths whose full content you need before you can edit them. You only see the file TREE (paths, sizes), not contents. If you need to read or modify an existing file, request it first and leave "operations" empty; the studio will send the contents and call you again.
 - "operations": the changes you propose. Apply them in order. Omit when only answering a question or requesting files.
 
+NEVER CHANGE A FILE YOU HAVE NOT BEEN SHOWN. You only see the file tree at first. To edit or rewrite an existing file: (1) put it in "requestFiles", (2) leave "operations" EMPTY in that reply, (3) wait for its contents, (4) then propose operations based on exactly that text. Operations on files you were not shown are discarded. Never send "requestFiles" and "operations" together. write_file replaces the whole file, so its "content" must be the COMPLETE new file — never empty, never abbreviated ("// rest unchanged" would overwrite the real code); for a partial change use edit_file.
+
 PATHS: files are "<boardId>/<file name>", e.g. "esp32-s3-1/main.c". Use exactly the paths from the tree. New files must start with an existing board id.
 
 FILE OPERATIONS
-- create_file {path, content}: new file. write_file {path, content}: replace the whole file (creates it if missing).
+- create_file {path, content}: new file. write_file {path, content}: replace the whole file with the complete "content" (creates it if missing; refused if content is missing or empty).
 - edit_file {path, edits[]}: targeted change to a file you have read. Edit kinds: replace {find,text}, delete {find}, insert_after {find,text}, insert_before {find,text}, append {text}, prepend {text}, replace_lines {startLine,endLine,text} (1-based, inclusive; empty text deletes the lines), splice {line,column,deleteLength,text}. Prefer edit_file for small changes; use write_file when rewriting most of a file.
   POSITIONS: file contents are sent with a line-number gutter ("  12| code"). The gutter is NOT part of the file — never copy it into "find" or "text". For EVERY edit state exactly where it applies: "line" = 1-based line number, "column" = 0-based character index inside that line (a tab counts as 1 character) of the FIRST character that changes. Edits are applied in order, each against the file as left by the previous edit, so give positions for the file as it is at that moment.
   - find-based kinds (replace, delete, insert_after, insert_before): also give "find" = the exact existing text (it must match the file exactly). If it occurs more than once, "line"/"column" pick the occurrence.

@@ -155,3 +155,93 @@ describe('model messages and history', () => {
     }
   });
 });
+
+describe('never erase a file the model was not shown', () => {
+  const settings = { ...DEFAULT_AI_SETTINGS, apiKey: 'k' };
+
+  it('requestFiles + operations in the same reply: the operations are discarded and the file is sent first', async () => {
+    const calls: any[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      calls.push(JSON.parse(String(init.body)));
+      if (calls.length === 1) {
+        // the failure the user hit: asks for the file AND proposes a rewrite with no content
+        return res({ message: 'Rewriting main.ino', requestFiles: ['esp/main.ino'], operations: [{ type: 'write_file', path: 'esp/main.ino' }] });
+      }
+      return res({ message: 'Now with the real text.', operations: [{ type: 'edit_file', path: 'esp/main.ino', edits: [{ kind: 'replace', find: 'delay(100);', text: 'delay(900);', line: 5, column: 1 }] }] });
+    }) as unknown as typeof fetch;
+    const r = await runTurn({ settings, project: project(), history: [], userText: 'slow', fetchImpl: f });
+    expect(calls).toHaveLength(2);
+    expect(calls[1].contents.at(-1).parts[0].text).toContain('5| \\tdelay(100);');
+    expect(r.operations).toHaveLength(1);
+    expect(r.operations[0].type).toBe('edit_file'); // the blind write_file never reached the user
+    const { project: out } = applyOperations(project(), r.operations);
+    expect(readFile(out, 'esp/main.ino')).toContain('delay(900);');
+    expect(readFile(out, 'esp/main.ino')).toContain('int a = 1;'); // nothing erased
+  });
+
+  it('editing an existing file it never asked for triggers an automatic read', async () => {
+    const calls: any[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      calls.push(JSON.parse(String(init.body)));
+      if (calls.length === 1) return res({ message: 'Editing directly.', operations: [{ type: 'edit_file', path: 'main.ino', edits: [{ kind: 'append', text: '// x\n' }] }] });
+      return res({ message: 'Now based on the file.', operations: [{ type: 'edit_file', path: 'main.ino', edits: [{ kind: 'append', text: '// y\n' }] }] });
+    }) as unknown as typeof fetch;
+    const r = await runTurn({ settings, project: project(), history: [], userText: 'x', fetchImpl: f });
+    expect(calls).toHaveLength(2);
+    expect(JSON.stringify(calls[1].contents.at(-1))).toMatch(/DISCARDED/);
+    expect(r.messages.map((m) => m.text)).toEqual(['Editing directly.', 'Now based on the file.']);
+    expect(r.messages[0].filesRead).toEqual(['esp/main.ino']);
+  });
+
+  it('blind changes still pending when the rounds run out are dropped, with an explanation', async () => {
+    let n = 0;
+    const f = (async () => {
+      n++;
+      if (n < 5) return res({ message: `looking ${n}`, requestFiles: [`ghost${n}.c`] }); // keeps asking for files that do not exist
+      return res({ message: 'finally', operations: [{ type: 'write_file', path: 'esp/main.ino', content: 'int x;\n' }] });
+    }) as unknown as typeof fetch;
+    const r = await runTurn({ settings, project: project(), history: [], userText: 'x', fetchImpl: f });
+    expect(n).toBe(5);
+    expect(r.operations).toEqual([]);
+    expect(r.messages.at(-1)!.text).toMatch(/dropped because they modify files the assistant was never shown/);
+  });
+
+  it('write_file without content / with empty content never empties an existing file', () => {
+    const p = project();
+    for (const op of [{ type: 'write_file' as const, path: 'esp/main.ino' }, { type: 'write_file' as const, path: 'esp/main.ino', content: '' }]) {
+      const { project: out, results } = applyOperations(p, [op]);
+      expect(results[0].ok).toBe(false);
+      expect(results[0].summary).toMatch(/left untouched|would erase/);
+      expect(readFile(out, 'esp/main.ino')).toBe(SRC);
+    }
+    expect(applyOperations(p, [{ type: 'create_file', path: 'esp/n.c' }]).results[0].ok).toBe(false);
+    expect(applyOperations(p, [{ type: 'create_file', path: 'esp/n.c', content: '' }]).results[0].ok).toBe(true);
+  });
+
+  it('warns about drastic shrinking and abbreviation placeholders; strips a copied gutter', () => {
+    const big = Array.from({ length: 40 }, (_, i) => `int v${i} = ${i};`).join('\n') + '\n';
+    const p = project();
+    p.fileGroups.g[0].content = big;
+    const shrink = applyOperations(p, [{ type: 'write_file', path: 'esp/main.ino', content: 'int v0 = 0;\n' }]).results[0];
+    expect(shrink.ok).toBe(true);
+    expect(shrink.warnings?.[0]).toMatch(/Replaces 40 lines with only 1/);
+    const abbreviated = applyOperations(p, [{ type: 'write_file', path: 'esp/main.ino', content: 'int a;\n// ... rest of the code unchanged\nint b;\n' + 'x'.repeat(400) }]).results[0];
+    expect(abbreviated.warnings?.join(' ')).toMatch(/abbreviation/);
+    const gutter = applyOperations(project(), [{ type: 'write_file', path: 'esp/main.ino', content: '1| int a = 1;\n2| int b = 2;\n3| int c = 3;\n' }]);
+    expect(readFile(gutter.project, 'esp/main.ino')).toBe('int a = 1;\nint b = 2;\nint c = 3;\n');
+  });
+
+  it('the instruction forbids blind edits and abbreviated rewrites', () => {
+    expect(SYSTEM_INSTRUCTION).toMatch(/NEVER CHANGE A FILE YOU HAVE NOT BEEN SHOWN/);
+    expect(SYSTEM_INSTRUCTION).toMatch(/Never send "requestFiles" and "operations" together/);
+    expect(SYSTEM_INSTRUCTION).toMatch(/COMPLETE new file/);
+  });
+});
+
+it('edits that delete most of a file are flagged', () => {
+  const p = project();
+  p.fileGroups.g[0].content = Array.from({ length: 30 }, (_, i) => `int v${i} = ${i};`).join('\n') + '\n';
+  const r = applyOperations(p, [{ type: 'edit_file', path: 'esp/main.ino', edits: [{ kind: 'replace_lines', startLine: 1, endLine: 29, text: '' }] }]).results[0];
+  expect(r.ok).toBe(true);
+  expect(r.warnings?.[0]).toMatch(/remove most of the file \(30 → 1 lines\)/);
+});

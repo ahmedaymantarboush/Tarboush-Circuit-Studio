@@ -183,6 +183,9 @@ const Proposal: React.FC<{
                 {r ? (r.ok ? r.summary : `✗ ${opLabel(op)} — ${r.summary}`) : opLabel(op)}
               </span>
               {op.reason && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>{op.reason}</div>}
+              {r?.ok && r.warnings?.map((w, k) => (
+                <div key={`w${k}`} style={{ color: '#fbbf24', fontSize: 11 }}>⚠ {w}</div>
+              ))}
               {r?.ok && r.edits?.map((d, k) => (
                 <div key={k} className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                   line {d.line}, col {d.column}:
