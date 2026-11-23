@@ -1,8 +1,11 @@
 const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { startLocalServer } = require('./localServer.cjs');
 
-function createMainWindow() {
+let localServer = null;
+
+async function createMainWindow() {
   const win = new BrowserWindow({
     width: 1420,
     height: 880,
@@ -26,7 +29,26 @@ function createMainWindow() {
   const distIndexPath = path.join(webRoot, 'index.html');
   const entry = fs.existsSync(distIndexPath) ? distIndexPath : standalonePath;
 
-  win.loadFile(entry);
+  // Serve the app + studio backend from a loopback server (git, projects, AI fallback work offline, same origin).
+  // If it cannot start, fall back to the plain file:// app — the backend-only features then degrade gracefully.
+  try {
+    if (!localServer) {
+      const userData = app.getPath('userData');
+      localServer = await startLocalServer({
+        webRoot,
+        apiModulePath: app.isPackaged ? path.join(process.resourcesPath, 'server', 'api.mjs') : path.resolve(__dirname, '../server/api.mjs'),
+        apiOptions: {
+          root: userData,
+          projectsDir: path.join(app.getPath('documents'), 'Tarboush Circuit Studio', 'Projects'),
+          dataDir: path.join(userData, '.studio'),
+        },
+      });
+    }
+    win.loadURL(`http://127.0.0.1:${localServer.port}/`);
+  } catch (err) {
+    console.error('[desktop] local backend unavailable, loading file:// app:', err);
+    win.loadFile(entry);
+  }
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://') || url.startsWith('http://')) {
@@ -45,10 +67,14 @@ function createMainWindow() {
 }
 
 app.whenReady().then(() => {
-  createMainWindow();
+  void createMainWindow();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    if (BrowserWindow.getAllWindows().length === 0) void createMainWindow();
   });
+});
+
+app.on('will-quit', () => {
+  void localServer?.close();
 });
 
 app.on('window-all-closed', () => {

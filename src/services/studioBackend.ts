@@ -3,6 +3,9 @@
 export class BackendError extends Error {}
 
 export async function studioCall<T = any>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  if (typeof location !== 'undefined' && location.protocol === 'file:') {
+    throw new BackendError('The local studio backend is not available in this build (start the app with `npm start` or the desktop app).');
+  }
   let res: Response;
   try {
     res = await fetch(`/__studio${path}`, {

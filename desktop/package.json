@@ -22,10 +22,11 @@
       "output": "../release/desktop"
     },
     "files": [
-      "main.cjs",
-      "preload.cjs",
+      "build/icon.ico",
       "build/icon.png",
-      "build/icon.ico"
+      "localServer.cjs",
+      "main.cjs",
+      "preload.cjs"
     ],
     "extraResources": [
       {
@@ -35,6 +36,13 @@
           "**/*",
           "!downloads/**",
           "!TarboushCircuitStudio-Standalone.html"
+        ]
+      },
+      {
+        "from": "../server",
+        "to": "server",
+        "filter": [
+          "*.mjs"
         ]
       }
     ],

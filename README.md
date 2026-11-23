@@ -18,6 +18,8 @@ Desktop window (Electron) instead of browser:
 npm run desktop
 ```
 
+Offline use: build once (`npm run build:web`), then `npm run serve` serves the built app **and** the local backend (git, project folders, toolchain discovery) with no dev server and no network. The desktop app (`npm run desktop`, or the packaged installer) embeds the same backend. AI needs internet; everything else works offline.
+
 ## Other commands
 
 - `npm test` — run tests
