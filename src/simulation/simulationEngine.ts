@@ -37,6 +37,7 @@ export interface PeripheralVisualState {
   servoAngles: Record<string, number>; // componentId -> degrees 0..180
   shiftRegisterBits: Record<string, number>; // componentId -> 8-bit
   cameras: Record<string, CameraVisualState>; // boardId -> on-board camera state
+  oledFrames: Record<string, { version: number; pixels: Uint8Array }>; // componentId -> 128x64 frame from the display controller
 }
 
 export class SimulationEngine {
@@ -57,6 +58,7 @@ export class SimulationEngine {
     servoAngles: {},
     shiftRegisterBits: {},
     cameras: {},
+    oledFrames: {},
   };
   private lcdCursor: Record<string, { x: number; y: number }> = {};
   private oledPending: Record<string, string[]> = {};
@@ -323,7 +325,12 @@ export class SimulationEngine {
 
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
-    for (const f of this.i2c.values()) f.tick(dtMs);
+    for (const f of this.i2c.values()) {
+      f.tick(dtMs);
+      for (const d of f.displays()) {
+        if (this.peripheralState.oledFrames[d.id]?.version !== d.version) this.peripheralState.oledFrames[d.id] = { version: d.version, pixels: d.frame() };
+      }
+    }
     this.pollResetButtons();
     const allPinDrives: McuRuntimePinMap = {};
 

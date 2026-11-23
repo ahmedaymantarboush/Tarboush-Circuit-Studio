@@ -8,6 +8,7 @@ import type {
 import type { McuPinDriveState } from './spiceSolver';
 import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './monitor';
 import type { I2cBus } from './devices/i2c';
+import { Gfx } from './devices/gfx';
 import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
 
@@ -1050,6 +1051,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         I2S_CLK_SRC_DEFAULT: 0, ESP_INTR_FLAG_LEVEL1: 2, portMAX_DELAY: 0x7fffffff,
       };
       for (const [k, v] of Object.entries(i2s)) g.set(k, v);
+      for (const pre of ['SSD1306_', 'SH110X_', '']) { g.set(`${pre}WHITE`, 1); g.set(`${pre}BLACK`, 0); g.set(`${pre}INVERSE`, 2); }
+      g.set('SSD1306_SWITCHCAPVCC', 2); g.set('SSD1306_EXTERNALVCC', 1); g.set('SCREEN_ADDRESS', 0x3c);
       g.set('M_PI', Math.PI); g.set('PI', Math.PI); g.set('NULL', 0);
       g.set('HEX', 16); g.set('DEC', 10); g.set('OCT', 8); g.set('BIN', 2);
     }
@@ -1094,6 +1097,68 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
 
+
+
+  // ───────────── OLED (Adafruit_SSD1306 / SH110X): drawing surface → I2C → controller RAM ─────────────
+
+  private oledSend(obj: any, control: number, bytes: number[]) {
+    const bus = this.i2cBusFor(this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined);
+    bus?.write(obj.addr, [control, ...bytes]);
+  }
+
+  private oledInit(obj: any) {
+    const h = obj.gfx.height;
+    // Same sequence the Adafruit libraries send in begin()
+    this.oledSend(obj, 0x00, [0xae, 0xd5, 0x80, 0xa8, h - 1, 0xd3, 0x00, 0x40, 0x8d, 0x14, ...(obj.sh1106 ? [] : [0x20, 0x00]), 0xa1, 0xc8, 0xda, h === 64 ? 0x12 : 0x02, 0x81, 0xcf, 0xd9, 0xf1, 0xdb, 0x40, 0xa4, 0xa6, 0xaf]);
+    this.i2cEvent(`OLED 0x${obj.addr.toString(16)} init`, `${obj.sh1106 ? 'SH1106' : 'SSD1306'} ${obj.gfx.width}x${h}`);
+  }
+
+  /** display(): stream the frame buffer to the controller exactly like the libraries do. */
+  private oledFlush(obj: any) {
+    const pages = obj.gfx.toPages() as number[];
+    const w = obj.gfx.width as number;
+    const rows = obj.gfx.height / 8;
+    const chunk = (data: number[]) => { for (let i = 0; i < data.length; i += 16) this.oledSend(obj, 0x40, data.slice(i, i + 16)); };
+    if (obj.sh1106) {
+      for (let p = 0; p < rows; p++) { // page addressing, visible window starts at column 2
+        this.oledSend(obj, 0x00, [0xb0 | p, 0x02, 0x10]);
+        chunk(pages.slice(p * w, (p + 1) * w));
+      }
+    } else {
+      this.oledSend(obj, 0x00, [0x22, 0, rows - 1, 0x21, 0, w - 1]);
+      chunk(pages);
+    }
+  }
+
+  private oledGfx(obj: any, method: string, args: any[]): boolean {
+    const g = obj.gfx as Gfx;
+    const n = (i: number, d = 0) => Number(args[i] ?? d);
+    const color = (i: number) => (args[i] === undefined ? 1 : n(i));
+    switch (method) {
+      case 'clearDisplay': g.clear(); g.cursorX = 0; g.cursorY = 0; return false; // also lets the legacy text path see it
+      case 'fillScreen': g.fillScreen(n(0)); return true;
+      case 'drawPixel': g.drawPixel(n(0), n(1), color(2)); return true;
+      case 'drawLine': g.drawLine(n(0), n(1), n(2), n(3), color(4)); return true;
+      case 'drawFastHLine': g.drawFastHLine(n(0), n(1), n(2), color(3)); return true;
+      case 'drawFastVLine': g.drawFastVLine(n(0), n(1), n(2), color(3)); return true;
+      case 'drawRect': g.drawRect(n(0), n(1), n(2), n(3), color(4)); return true;
+      case 'fillRect': g.fillRect(n(0), n(1), n(2), n(3), color(4)); return true;
+      case 'drawCircle': g.drawCircle(n(0), n(1), n(2), color(3)); return true;
+      case 'fillCircle': g.fillCircle(n(0), n(1), n(2), color(3)); return true;
+      case 'drawBitmap': g.drawBitmap(n(0), n(1), Array.isArray(args[2]) ? args[2] : [], n(3), n(4), color(5)); return true;
+      case 'setCursor': g.cursorX = n(0); g.cursorY = n(1); return false;
+      case 'setTextSize': g.textSize = Math.max(1, n(0, 1)); return true;
+      case 'setTextColor': g.textColor = n(0, 1); return true;
+      case 'setTextWrap': g.wrap = Boolean(args[0]); return true;
+      case 'print': g.print(serialFormat(args[0], args[1])); return false;
+      case 'println': g.print(serialFormat(args[0], args[1]) + '\n'); return false;
+      case 'write': g.print(String.fromCharCode(n(0))); return true;
+      case 'invertDisplay': this.oledSend(obj, 0x00, [args[0] ? 0xa7 : 0xa6]); return true;
+      case 'dim': this.oledSend(obj, 0x00, [0x81, args[0] ? 0x00 : 0xcf]); return true;
+      case 'display': this.oledFlush(obj); return false;
+      default: return false;
+    }
+  }
 
   // ───────────── I2S ─────────────
 
@@ -2357,8 +2422,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return { __lcd: true };
       case 'Adafruit_SSD1306':
       case 'Adafruit_SH1106G':
-      case 'Adafruit_SH110X':
-        return { __oled: true };
+      case 'Adafruit_SH110X': {
+        const w = Number(args[0] ?? 128) || 128, h = Number(args[1] ?? 64) || 64;
+        return { __oled: true, sh1106: name !== 'Adafruit_SSD1306', gfx: new Gfx(w, h), addr: 0x3c };
+      }
       case 'Adafruit_NeoPixel':
         return { __neopixel: true, count: Number(args[0] ?? 8) };
       case 'DHT':
@@ -2479,10 +2546,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const bus = this.i2cBusFor(this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined);
         const ok = bus ? bus.probe(addr) : true;
         obj.dead = !ok;
+        obj.addr = addr;
         if (!ok) this.i2cEvent(`I2C probe 0x${addr.toString(16)}`, 'NACK — display not wired or not powered');
+        else this.oledInit(obj);
         return ok ? 1 : 0;
       }
       if (obj.dead) return 0;
+      if (obj.gfx && this.oledGfx(obj, method, args)) return 0;
+      if (obj.gfx && ['width', 'height', 'getCursorX', 'getCursorY'].includes(method)) {
+        return method === 'width' ? obj.gfx.width : method === 'height' ? obj.gfx.height : method === 'getCursorX' ? obj.gfx.cursorX : obj.gfx.cursorY;
+      }
       if (method === 'clearDisplay') this.callbacks.onOledCommand?.({ type: 'clear' });
       else if (method === 'setCursor') this.callbacks.onOledCommand?.({ type: 'cursor' as any, x: Number(args[0]), y: Number(args[1]) });
       else if (method === 'print' || method === 'println') {

@@ -165,27 +165,51 @@ export class Ds3231 implements I2cDevice {
   }
 }
 
-// ───────────────────────────── SH1106 OLED (Sino Wealth) ─────────────────────────────
+// ───────────────────────────── SH1106 / SSD1306 OLED controllers ─────────────────────────────
 export const SH1106_RAM_COLS = 132;
 export const SH1106_VISIBLE_COLS = 128;
 export const SH1106_COLUMN_OFFSET = 2;
 
+/** Commands that are followed by argument bytes (SSD1306 / SH1106 command tables). */
+const ARG_COUNT: Record<number, number> = { 0x81: 1, 0xa8: 1, 0xd3: 1, 0xd5: 1, 0xd9: 1, 0xda: 1, 0xdb: 1, 0xad: 1, 0x8d: 1, 0x20: 1, 0x21: 2, 0x22: 2 };
+
+/**
+ * OLED display controller on I2C. SH1106: 132-column GDDRAM, visible window starts at column 2, page addressing only.
+ * SSD1306 (subclass): 128 columns, adds horizontal/vertical addressing and column/page range commands (0x20/0x21/0x22).
+ * RAM layout: 8 pages × cols bytes, one byte = 8 vertical pixels, LSB on top.
+ */
 export class Sh1106 implements I2cDevice {
-  readonly label = 'SH1106';
-  /** 8 pages × 132 columns of GDDRAM (1 byte = 8 vertical pixels, LSB on top). */
-  readonly ram = new Uint8Array(8 * SH1106_RAM_COLS);
+  readonly label: string = 'SH1106';
+  protected cols = SH1106_RAM_COLS;
+  protected colOffset = SH1106_COLUMN_OFFSET;
+  protected rangeCommands = false;
+  ram: Uint8Array;
   displayOn = false;
   inverse = false;
   entireOn = false;
   contrast = 0x80;
   segmentRemap = false;
   comReverse = false;
+  /** Bumps on every command / data write so viewers know when to redraw. */
+  version = 0;
+  private addressingMode = 2; // 0 horizontal, 1 vertical, 2 page
   private page = 0;
   private col = 0;
-  private pendingArg: number | null = null; // command waiting for its argument byte
+  private colStart = 0;
+  private colEnd = 127;
+  private pageStart = 0;
+  private pageEnd = 7;
+  private pending: { cmd: number; args: number[] } | null = null;
 
-  constructor(public address = 0x3c, private supply: () => boolean = () => true) {}
+  constructor(public address = 0x3c, private supply: () => boolean = () => true) {
+    this.ram = new Uint8Array(8 * this.cols);
+  }
   powered() { return this.supply(); }
+
+  protected resize() {
+    this.ram = new Uint8Array(8 * this.cols);
+    this.colEnd = this.cols - 1;
+  }
 
   write(bytes: number[]) {
     if (!bytes.length) return;
@@ -200,20 +224,47 @@ export class Sh1106 implements I2cDevice {
         while (i < bytes.length) this.accept(bytes[i++], isData);
       }
     }
+    this.version++;
+  }
+
+  private advance() {
+    if (this.addressingMode === 2) { // page addressing: column wraps, the page never advances
+      this.col = (this.col + 1) % this.cols;
+      return;
+    }
+    if (this.addressingMode === 0) {
+      if (++this.col > this.colEnd) {
+        this.col = this.colStart;
+        this.page = this.page >= this.pageEnd ? this.pageStart : this.page + 1;
+      }
+    } else {
+      if (++this.page > this.pageEnd) {
+        this.page = this.pageStart;
+        this.col = this.col >= this.colEnd ? this.colStart : this.col + 1;
+      }
+    }
   }
 
   private accept(b: number, isData: boolean) {
     if (isData) {
-      this.ram[this.page * SH1106_RAM_COLS + this.col] = b;
-      this.col = (this.col + 1) % SH1106_RAM_COLS; // page addressing: column wraps, page never advances
+      if (this.col < this.cols) this.ram[this.page * this.cols + this.col] = b;
+      this.advance();
       return;
     }
-    if (this.pendingArg !== null) {
-      if (this.pendingArg === 0x81) this.contrast = b;
-      this.pendingArg = null;
+    if (this.pending) {
+      this.pending.args.push(b);
+      if (this.pending.args.length >= ARG_COUNT[this.pending.cmd]) {
+        const { cmd, args } = this.pending;
+        this.pending = null;
+        if (cmd === 0x81) this.contrast = args[0];
+        else if (cmd === 0x20 && this.rangeCommands) this.addressingMode = args[0] & 3;
+        else if (cmd === 0x21 && this.rangeCommands) { this.colStart = args[0] & 0x7f; this.colEnd = args[1] & 0x7f; this.col = this.colStart; }
+        else if (cmd === 0x22 && this.rangeCommands) { this.pageStart = args[0] & 7; this.pageEnd = args[1] & 7; this.page = this.pageStart; }
+      }
       return;
     }
-    if ((b & 0xf0) === 0xb0) this.page = b & 0x07;
+    if (b in ARG_COUNT && !((b === 0x20 || b === 0x21 || b === 0x22) && !this.rangeCommands)) { this.pending = { cmd: b, args: [] }; return; }
+    if ((b & 0xf8) === 0xb0) this.page = b & 0x07;
     else if ((b & 0xf0) === 0x00) this.col = (this.col & 0xf0) | (b & 0x0f);
     else if ((b & 0xf0) === 0x10) this.col = ((b & 0x0f) << 4) | (this.col & 0x0f);
     else if (b === 0xae) this.displayOn = false;
@@ -226,7 +277,6 @@ export class Sh1106 implements I2cDevice {
     else if (b === 0xa1) this.segmentRemap = true;
     else if (b === 0xc0) this.comReverse = false;
     else if (b === 0xc8) this.comReverse = true;
-    else if ([0x81, 0xa8, 0xd3, 0xd5, 0xd9, 0xda, 0xdb, 0xad].includes(b)) this.pendingArg = b;
   }
 
   read(count: number): number[] {
@@ -234,23 +284,35 @@ export class Sh1106 implements I2cDevice {
     return Array.from({ length: count }, () => (this.displayOn ? 0x00 : 0x40));
   }
 
-  /** 128×64 monochrome frame, row-major, 1 = lit. Applies column offset, remap, scan direction, inverse. */
+  /** 128×64 monochrome frame as the user sees it, row-major, 1 = lit. Applies column offset, remap / scan direction, inverse. */
   frame(): Uint8Array {
     const out = new Uint8Array(SH1106_VISIBLE_COLS * 64);
     if (!this.displayOn) return out;
     for (let page = 0; page < 8; page++) {
       for (let x = 0; x < SH1106_VISIBLE_COLS; x++) {
-        const ramCol = (this.segmentRemap ? SH1106_VISIBLE_COLS - 1 - x : x) + SH1106_COLUMN_OFFSET;
-        const byte = this.ram[page * SH1106_RAM_COLS + ramCol];
+        // Modules are wired so the vendor init (A1 segment remap + C8 COM reverse) shows RAM upright; without them the image is rotated 180°.
+        const ramCol = (this.segmentRemap ? x : SH1106_VISIBLE_COLS - 1 - x) + this.colOffset;
+        const byte = this.ram[page * this.cols + ramCol];
         for (let bit = 0; bit < 8; bit++) {
           let on = this.entireOn ? 1 : (byte >> bit) & 1;
           if (this.inverse) on ^= 1;
-          const y = this.comReverse ? 63 - (page * 8 + bit) : page * 8 + bit;
+          const y = this.comReverse ? page * 8 + bit : 63 - (page * 8 + bit);
           out[y * SH1106_VISIBLE_COLS + x] = on;
         }
       }
     }
     return out;
+  }
+}
+
+export class Ssd1306 extends Sh1106 {
+  readonly label: string = 'SSD1306';
+  constructor(address = 0x3c, supply: () => boolean = () => true) {
+    super(address, supply);
+    this.cols = 128;
+    this.colOffset = 0;
+    this.rangeCommands = true;
+    this.resize();
   }
 }
 

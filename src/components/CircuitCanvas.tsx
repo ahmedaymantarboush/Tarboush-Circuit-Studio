@@ -1,6 +1,7 @@
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
 import { CameraPreview } from './CameraPreview';
+import { OledScreen } from './OledScreen';
 import { SchematicSymbol } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1335,6 +1336,7 @@ function renderComponentVisual(
   // OLED SSD1306 Live Display
   if (def.behavior === 'oled-ssd1306') {
     const lines = peripheralState.oledText[comp.id] ?? ['SSD1306 128x64', 'I2C 0x3C Ready'];
+    const frame = peripheralState.oledFrames?.[comp.id]; // pixels the display controller actually received over I2C
     return (
       <div
         style={{
@@ -1363,7 +1365,7 @@ function renderComponentVisual(
             overflow: 'hidden',
           }}
         >
-          {lines.join('\n')}
+          {frame ? <OledScreen pixels={frame.pixels} version={frame.version} /> : lines.join('\n')}
         </div>
       </div>
     );

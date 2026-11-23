@@ -297,6 +297,7 @@ export function App() {
     servoAngles: {},
     shiftRegisterBits: {},
     cameras: {},
+    oledFrames: {},
   });
   const [cpuSnapshots, setCpuSnapshots] = useState<CpuDebugSnapshot[]>([]);
 

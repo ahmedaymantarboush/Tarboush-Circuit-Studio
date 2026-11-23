@@ -1,6 +1,6 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
-import { AckDevice, Ds3231, I2cBus, Mpu6050, Pn532, Sh1106, type I2cDevice } from './i2c';
+import { AckDevice, Ds3231, I2cBus, Mpu6050, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. */
 export function buildNets(project: TcsProject) {
@@ -22,7 +22,7 @@ export function buildNets(project: TcsProject) {
 }
 
 /** Minimum supply (V) at which each part's I2C interface works (datasheet VDD minimum; modules with a regulator need their rail). */
-const MIN_VDD: Record<string, number> = { mpu6050: 2.375, 'ds3231-rtc': 2.3, 'oled-sh1106-i2c': 2.5, 'pn532-nfc': 2.7 };
+const MIN_VDD: Record<string, number> = { mpu6050: 2.375, 'ds3231-rtc': 2.3, 'oled-sh1106-i2c': 2.5, 'oled-ssd1306-i2c': 2.5, 'pn532-nfc': 2.7 };
 
 interface Ctx {
   project: () => TcsProject;
@@ -52,6 +52,8 @@ function modelFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cDe
       return new Ds3231(ctx.startTime, () => prop(live(), def, 'temperatureC', 24.5), supply);
     case 'oled-sh1106-i2c':
       return new Sh1106(address || 0x3c, supply);
+    case 'oled-ssd1306-i2c':
+      return new Ssd1306(address || 0x3c, supply);
     case 'pn532-nfc':
       return new Pn532(ctx.nfcTag, supply);
     default:
@@ -86,6 +88,13 @@ export class I2cBusFactory {
     const bus = this.build(sdaGpio, sclGpio);
     this.last = { project, key, bus };
     return bus;
+  }
+
+  /** Display controllers' current pixels, for the canvas. Only changed displays are re-rendered (version check). */
+  displays(): Array<{ id: string; version: number; frame: () => Uint8Array }> {
+    const out: Array<{ id: string; version: number; frame: () => Uint8Array }> = [];
+    for (const [id, { device }] of this.cache) if (device instanceof Sh1106) out.push({ id, version: device.version, frame: () => device.frame() });
+    return out;
   }
 
   /** Advance device clocks (RTC) by simulated time. */
