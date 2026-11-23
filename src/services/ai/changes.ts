@@ -1,5 +1,5 @@
-import type { TcsBoard, TcsComponent, TcsProject, TcsWire } from '../../types/circuit';
-import { COMPONENT_CATALOG } from '../../catalog/componentCatalog';
+import type { BehaviorModelType, ComponentCategory, ComponentDefinition, PackageStyle, PinDef, PinType, TcsBoard, TcsComponent, TcsProject, TcsWire } from '../../types/circuit';
+import { COMPONENT_CATALOG, COMPONENT_CATEGORIES } from '../../catalog/componentCatalog';
 import { MCU_CATALOG, getStarterTemplatesForBoard, isEspBoard, getDefaultSdkConfig } from '../../catalog/mcuCatalog';
 import type { AiOperation, FileEdit } from './types';
 import { boardFiles, filePath, splitPath, snapshotFiles } from './workspace';
@@ -140,6 +140,123 @@ function uniqueId(p: TcsProject, base: string): string {
   let n = 2;
   while (used.has(`${base}-${n}`)) n++;
   return `${base}-${n}`;
+}
+
+// ───────────────────────────── custom component definitions ─────────────────────────────
+
+export const BEHAVIORS: readonly BehaviorModelType[] = [
+  'none', 'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'buzzer', 'dc-motor',
+  'vibration-motor', 'servo', 'stepper', 'relay', 'pushbutton', 'toggle-switch', 'dip-switch', 'keypad', 'encoder',
+  'joystick', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'transistor-npn', 'transistor-pnp', 'mosfet-n',
+  'logic-gate', 'shift-register', 'analog-sensor', 'dht', 'ultrasonic', 'i2c-device', 'spi-device', 'uart-device',
+  'lcd1602', 'oled-ssd1306', 'tft-ili9341', 'seven-segment', 'led-matrix', 'neopixel', 'i2s-mic', 'i2s-amp',
+  'nfc-tag', 'breadboard', 'perfboard', 'custom-logic',
+];
+export const PACKAGE_STYLES: readonly PackageStyle[] = [
+  'dip-ic', 'qfp-ic', 'pcb-module', 'axial-passive', 'three-pin', 'led', 'display', 'sensor-module', 'breadboard',
+  'mcu-board', 'power-source', 'switch', 'motor', 'instrument', 'perfboard', 'nfc-card', 'coin-motor',
+];
+export const PIN_TYPES: readonly PinType[] = [
+  'vcc', 'gnd', 'gpio', 'adc', 'pwm', 'i2c_sda', 'i2c_scl', 'spi_mosi', 'spi_miso', 'spi_sck', 'spi_cs', 'uart_tx', 'uart_rx', 'onewire', 'passive',
+];
+/** Behaviors whose electrical model looks pins up BY ID — a custom part must provide them or it silently won't simulate. */
+const STRICT_BEHAVIORS: readonly BehaviorModelType[] = [
+  'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'buzzer', 'dc-motor', 'vibration-motor',
+  'pushbutton', 'toggle-switch', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'transistor-npn', 'transistor-pnp', 'mosfet-n',
+];
+
+/** behavior → pin ids that at least half of the built-in parts with that behavior have (data-driven, so it tracks the catalog). */
+export function requiredPinsByBehavior(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const b of STRICT_BEHAVIORS) {
+    const parts = COMPONENT_CATALOG.filter((c) => c.behavior === b);
+    if (!parts.length) continue;
+    const tally = new Map<string, number>();
+    for (const c of parts) for (const pin of new Set(c.pins.map((x) => x.id))) tally.set(pin, (tally.get(pin) ?? 0) + 1);
+    out[b] = [...tally].filter(([, n]) => n / parts.length >= 0.5).map(([id]) => id);
+  }
+  return out;
+}
+
+const KIND_RE = /^[a-z0-9][a-z0-9-]{1,47}$/;
+
+function findDefinition(p: TcsProject, kind: string | undefined): ComponentDefinition | undefined {
+  return (p.customComponents ?? []).find((c) => c.kind === kind) ?? COMPONENT_CATALOG.find((c) => c.kind === kind);
+}
+
+function layoutPins(raw: NonNullable<AiOperation['pins']>, width?: number, height?: number): { pins: PinDef[]; width: number; height: number } {
+  if (!raw.length) return fail('A component needs at least one pin');
+  const ids = new Set<string>();
+  const pitch = 18;
+  const bySide: Record<string, number> = { left: 0, right: 0, top: 0, bottom: 0 };
+  const defaultSide = (i: number) => (raw.length <= 2 ? (i === 0 ? 'left' : 'right') : i < Math.ceil(raw.length / 2) ? 'left' : 'right');
+  const placed = raw.map((r, i) => {
+    if (!r.id || typeof r.id !== 'string') return fail(`pin #${i + 1} has no id`) as never;
+    if (ids.has(r.id)) return fail(`duplicate pin id "${r.id}"`) as never;
+    ids.add(r.id);
+    const side = (r.side ?? defaultSide(i)) as PinDef['side'];
+    if (!['left', 'right', 'top', 'bottom'].includes(side)) return fail(`pin "${r.id}": side must be left, right, top or bottom`) as never;
+    const type = (r.type ?? 'passive') as PinType;
+    if (!PIN_TYPES.includes(type)) return fail(`pin "${r.id}": unknown type "${r.type}" (use ${PIN_TYPES.join(', ')})`) as never;
+    const slot = bySide[side]++;
+    return { id: r.id, label: r.label ?? r.id, side, type, offset: r.offset ?? 22 + slot * pitch } as PinDef;
+  });
+  const perSide = (s: string) => placed.filter((x) => x.side === s);
+  const w = width ?? Math.max(120, 40 + Math.max(perSide('top').length, perSide('bottom').length) * pitch);
+  const h = height ?? Math.max(64, 28 + Math.max(perSide('left').length, perSide('right').length) * pitch);
+  for (const pin of placed) {
+    const limit = pin.side === 'left' || pin.side === 'right' ? h : w;
+    if (!(pin.offset >= 0 && pin.offset <= limit)) return fail(`pin "${pin.id}": offset ${pin.offset} is outside the ${pin.side} edge (0–${limit})`);
+  }
+  return { pins: placed, width: w, height: h };
+}
+
+function buildDefinition(p: TcsProject, op: AiOperation, base?: ComponentDefinition): ComponentDefinition {
+  const behavior = (op.behavior ?? base?.behavior ?? 'none') as BehaviorModelType;
+  if (!BEHAVIORS.includes(behavior)) return fail(`unknown behavior "${op.behavior}" (use one of: ${BEHAVIORS.join(', ')})`);
+  const packageStyle = (op.packageStyle ?? base?.packageStyle ?? 'pcb-module') as PackageStyle;
+  if (!PACKAGE_STYLES.includes(packageStyle)) return fail(`unknown packageStyle "${op.packageStyle}"`);
+  const category = (op.category ?? base?.category ?? 'Custom') as ComponentCategory;
+  if (!COMPONENT_CATEGORIES.includes(category)) return fail(`unknown category "${op.category}" (use ${COMPONENT_CATEGORIES.join(', ')})`);
+
+  const layout = op.pins ? layoutPins(op.pins, op.width ?? base?.width, op.height ?? base?.height) : { pins: base!.pins, width: op.width ?? base!.width, height: op.height ?? base!.height };
+  const need = requiredPinsByBehavior()[behavior];
+  if (need?.length) {
+    const have = new Set(layout.pins.map((x) => x.id));
+    const missing = need.filter((id) => !have.has(id));
+    if (missing.length) return fail(`behavior "${behavior}" is simulated by pin id — add pin(s): ${missing.join(', ')} (needs ${need.join(', ')})`);
+  }
+  const specs = op.specsJson !== undefined ? parseJsonObject(op.specsJson, 'specsJson') : base?.specs ?? {};
+  const defaultProps = op.defaultPropsJson !== undefined ? parseJsonObject(op.defaultPropsJson, 'defaultPropsJson') : base?.defaultProps ?? {};
+  const kind = base?.kind ?? op.kind!;
+  const name = (op.name ?? base?.name ?? kind).trim();
+  return {
+    kind,
+    name,
+    partNumber: (op.partNumber ?? base?.partNumber ?? name).trim().toUpperCase(),
+    category,
+    description: op.description ?? base?.description ?? '',
+    packageStyle,
+    width: layout.width,
+    height: layout.height,
+    bodyColor: op.bodyColor ?? base?.bodyColor ?? '#1e293b',
+    pins: layout.pins,
+    datasheetUrl: op.datasheetUrl ?? base?.datasheetUrl ?? '',
+    specs: Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, String(v)])),
+    behavior,
+    defaultProps,
+    interactiveControls: base?.interactiveControls,
+    logicExpression: op.logicExpression ?? base?.logicExpression,
+    i2cAddress: op.i2cAddress ?? base?.i2cAddress ?? (behavior === 'i2c-device' ? (defaultProps.i2cAddress as number | undefined) : undefined),
+    typicalCurrentMa: op.typicalCurrentMa ?? base?.typicalCurrentMa,
+    isCustom: true,
+  };
+}
+
+function customOnly(p: TcsProject, kind: string | undefined): ComponentDefinition {
+  const d = (p.customComponents ?? []).find((c) => c.kind === kind);
+  if (d) return d;
+  return fail(COMPONENT_CATALOG.some((c) => c.kind === kind) ? `"${kind}" is a built-in part — create a new custom variant instead` : `Unknown custom component "${kind}"`);
 }
 
 function applyOne(p: TcsProject, op: AiOperation): string {
@@ -289,6 +406,26 @@ function applyOne(p: TcsProject, op: AiOperation): string {
       p.wires = p.wires.filter((w) => w.from.nodeId !== op.id && w.to.nodeId !== op.id);
       if (p.activeBoardId === op.id) p.activeBoardId = p.boards[0]?.id ?? '';
       return `Remove board "${op.id}"`;
+    }
+    case 'create_component_definition': {
+      if (!op.kind || !KIND_RE.test(op.kind)) return fail('"kind" must be a lowercase slug like "max31855-thermocouple" (letters, digits, dashes)');
+      if (findDefinition(p, op.kind)) return fail(`kind "${op.kind}" already exists — pick another, or use update_component_definition for custom parts`);
+      const def = buildDefinition(p, op);
+      p.customComponents = [def, ...(p.customComponents ?? [])];
+      return `Create part "${def.name}" (${def.kind}, ${def.pins.length} pins, ${def.behavior})`;
+    }
+    case 'update_component_definition': {
+      const base = customOnly(p, op.kind);
+      const def = buildDefinition(p, op, base);
+      p.customComponents = (p.customComponents ?? []).map((c) => (c.kind === base.kind ? def : c));
+      return `Update part "${def.name}" (${def.kind})`;
+    }
+    case 'delete_component_definition': {
+      const base = customOnly(p, op.kind);
+      const users = p.components.filter((c) => c.kind === base.kind).map((c) => c.id);
+      if (users.length) return fail(`"${base.kind}" is used by ${users.join(', ')} — remove those first`);
+      p.customComponents = (p.customComponents ?? []).filter((c) => c.kind !== base.kind);
+      return `Delete part "${base.name}"`;
     }
     default:
       return fail(`Unsupported operation "${String((op as AiOperation).type)}"`);

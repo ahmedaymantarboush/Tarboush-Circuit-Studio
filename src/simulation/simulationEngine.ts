@@ -9,6 +9,7 @@ import type {
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
+import { buildComponentMonitor, type BoardMonitor, type ComponentMonitorEntry } from './monitor';
 import {
   createSpiceMemory,
   solveCircuitElectricalNetwork,
@@ -396,6 +397,18 @@ export class SimulationEngine {
 
   public getCpuSnapshots(): CpuDebugSnapshot[] {
     return Array.from(this.runners.values()).map((r) => r.getDebugSnapshot());
+  }
+
+  public getBoardMonitor(boardId: string): BoardMonitor | null {
+    return this.runners.get(boardId)?.getMonitor?.() ?? null;
+  }
+
+  public readBoardMemory(boardId: string, regionId: string, offset: number, length: number): Uint8Array {
+    return this.runners.get(boardId)?.readMemory?.(regionId, offset, length) ?? new Uint8Array(length);
+  }
+
+  public getComponentMonitor(): ComponentMonitorEntry[] {
+    return buildComponentMonitor(this.project, this.latestTelemetry, this.customComponents);
   }
 
   public getSimTimeMs(): number {

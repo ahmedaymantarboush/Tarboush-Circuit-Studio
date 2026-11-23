@@ -6,6 +6,7 @@ import type {
   TcsBoard,
 } from '../types/circuit';
 import type { McuPinDriveState } from './spiceSolver';
+import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './monitor';
 
 export interface PeripheralBusCallbacks {
   onSerialOut: (text: string) => void;
@@ -771,7 +772,8 @@ function transpileMicroPythonToCLike(src: string): string {
   return `void app_main(void) {\n${out.join('\n')}\n}\n`;
 }
 
-export class SourceFirmwareRuntime {
+export class SourceFirmwareRuntime implements Partial<Monitorable> {
+  private userGlobals = new Set<string>();
   private functions = new Map<string, { params: string[]; body: StmtNode[] }>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
@@ -818,6 +820,7 @@ export class SourceFirmwareRuntime {
       } else if (stmt.kind === 'var') {
         const val = stmt.init ? this.evalExpr(stmt.init, this.globalScope) : 0;
         this.globalScope.set(stmt.name, val);
+        this.userGlobals.add(stmt.name);
       }
     }
 
@@ -952,6 +955,81 @@ export class SourceFirmwareRuntime {
 
   public getPinDrives(): Record<string, McuPinDriveState> {
     return this.pinDrives;
+  }
+
+  private describe(v: unknown): string {
+    if (v === undefined) return 'undefined';
+    if (typeof v === 'number') return Number.isInteger(v) ? `${v} (0x${(v >>> 0).toString(16)})` : String(v);
+    if (typeof v === 'string') return JSON.stringify(v.length > 60 ? v.slice(0, 60) + '…' : v);
+    try {
+      const t = JSON.stringify(v);
+      return t.length > 80 ? t.slice(0, 80) + '…' : t;
+    } catch {
+      return String(v);
+    }
+  }
+
+  /** Source-level runtime: there is no machine memory, so we expose what exists — variables, tasks, GPIO. */
+  public getMonitor(): BoardMonitor {
+    const variables: BoardMonitor['variables'] = [];
+    for (const name of this.userGlobals) variables.push({ scope: 'global', name, value: this.describe(this.globalScope.get(name)) });
+    for (const t of this.tasks) {
+      const frame = t.stack[t.stack.length - 1];
+      for (const f of t.stack) for (const [name, value] of f.scope) {
+        if (typeof value === 'function') continue;
+        variables.push({ scope: `local · ${t.name}`, name, value: this.describe(value) });
+      }
+      void frame;
+    }
+    const gpio: RegisterEntry[] = Object.entries(this.pinDrives).map(([k, d]) => ({
+      name: k.split(':').pop() ?? k,
+      value: d.pwmDuty > 0 && d.pwmDuty < 1 ? Math.round(d.pwmDuty * 255) : d.digitalHigh ? 1 : 0,
+      bits: 8,
+      note: `${d.mode}${d.mode === 'pwm' ? ` ${Math.round(d.pwmDuty * 100)}%` : ''}`,
+    }));
+    const ports: RegisterEntry[] = (['A', 'B', 'C', 'D'] as const).flatMap((p) => [
+      { name: `DDR${p}`, value: this.avrPorts[p].ddr, bits: 8 as const },
+      { name: `PORT${p}`, value: this.avrPorts[p].port, bits: 8 as const },
+    ]);
+    const cfg = this.board.sdkConfig;
+    const regions: MemoryRegion[] = [];
+    const flashKb = cfg ? cfg.flashSizeMb * 1024 : this.boardDef.flashKb;
+    if (this.boardDef.family.startsWith('esp')) {
+      // Default ESP-IDF partition table (layout only — no emulated contents).
+      regions.push(
+        { id: 'p-nvs', label: 'nvs (partition)', base: 0x9000, size: 0x6000, readable: false },
+        { id: 'p-phy', label: 'phy_init (partition)', base: 0xf000, size: 0x1000, readable: false },
+        { id: 'p-app', label: 'factory app (partition)', base: 0x10000, size: 0x100000, readable: false },
+      );
+    }
+    return {
+      engine: `${this.languageMode.toUpperCase()} source-level runtime`,
+      level: 'interpreted',
+      summary: [
+        ['Mode', 'Interpreted source — no machine memory/registers. Flash a .hex/.bin for cycle-level state.'],
+        ['Uptime', `${Math.round(this.simTimeMs)} ms`],
+        ['Executed steps', String(this.cycleCount)],
+        ['Current line', String(this.currentLine)],
+        ['Flash / RAM', `${flashKb} KB / ${this.boardDef.ramKb} KB (device spec)`],
+      ],
+      groups: [
+        { id: 'gpio', title: 'GPIO state', entries: gpio },
+        ...(this.boardDef.family === 'avr8' ? [{ id: 'ports', title: 'AVR port registers (as written by the sketch)', entries: ports }] : []),
+        ...(this.ledcChannels.size
+          ? [{ id: 'ledc', title: 'LEDC PWM channels', entries: [...this.ledcChannels].map(([ch, v]) => ({ name: `CH${ch}`, value: v.duty, bits: 16, note: `GPIO${v.gpio} · ${v.resolutionBits}-bit` })) }]
+          : []),
+      ],
+      regions,
+      variables,
+      tasks: this.tasks.map((t) => ({
+        name: t.name,
+        state: t.finished ? 'finished' : t.sleepUntilMs > this.simTimeMs ? `sleeping ${Math.round(t.sleepUntilMs - this.simTimeMs)} ms` : 'ready',
+      })),
+    };
+  }
+
+  public readMemory(): Uint8Array {
+    return new Uint8Array(0);
   }
 
   public getDebugSnapshot(): CpuDebugSnapshot {

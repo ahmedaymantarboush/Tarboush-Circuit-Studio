@@ -385,7 +385,7 @@ while True:
     expect(container.textContent).toContain('Compile & Run');
     expect(container.textContent).toContain('my-test-project');
     expect(container.textContent).toContain('Compiler Output');
-    expect(container.textContent).toContain('AI Tutor');
+    expect(container.textContent).toContain('AI Agent');
     expect(container.textContent).toContain('Virtual FS');
     expect(container.textContent).toContain('Plans & Pro');
     expect(container.textContent).toContain('For Schools');

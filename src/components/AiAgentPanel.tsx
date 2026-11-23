@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Eye, EyeOff, FileText, RefreshCw, Send, Settings, Square, Trash2 } from 'lucide-react';
-import type { CircuitTelemetry, TcsProject } from '../types/circuit';
+import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types/circuit';
 import type { AiOperation, AiSettings, ChatMessage } from '../services/ai/types';
 import { applyOperations, diffFiles, lineDiff } from '../services/ai/changes';
 import { runTurn } from '../services/ai/agent';
 import { DEFAULT_MODELS, listModels } from '../services/ai/gemini';
 import { loadAiSettings, saveAiSettings } from '../services/ai/settings';
+import { webSession } from '../services/ai/webSession';
 
 interface Props {
   project: TcsProject;
+  /** The app keeps custom parts outside the project; the AI sees and extends them through this. */
+  customComponents: ComponentDefinition[];
   telemetry: CircuitTelemetry;
   messages: ChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -17,9 +20,57 @@ interface Props {
 }
 
 const opLabel = (o: AiOperation) =>
-  o.type.replace(/_/g, ' ') + (o.path ? ` ${o.path}` : o.from ? ` ${o.from} → ${o.to}` : o.id ? ` ${o.id}` : o.kind ? ` ${o.kind}` : o.boardKind ? ` ${o.boardKind}` : '');
+  o.type.replace(/_/g, ' ') + (o.path ? ` ${o.path}` : o.from ? ` ${o.from} → ${o.to}` : o.id ? ` ${o.id}` : o.kind ? ` ${o.kind}${o.name ? ` (${o.name})` : ''}` : o.boardKind ? ` ${o.boardKind}` : '');
 
-const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) => void }> = ({ settings, onChange }) => {
+type WebStatus = { available: boolean; configured: boolean };
+
+/** Optional unofficial fallback used when no API key is entered. */
+const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => void }> = ({ status, onChange }) => {
+  const [capture, setCapture] = useState('');
+  const [msg, setMsg] = useState('');
+  const apply = async (value: string | null) => {
+    try {
+      const r = await webSession.configure(value);
+      onChange({ available: true, configured: r.configured });
+      setCapture('');
+      setMsg(value ? 'Saved on this computer.' : 'Removed.');
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <b style={{ fontSize: 12 }}>
+        No API key? Web-session fallback (unofficial){' '}
+        {status.configured ? <span className="chip chip-green">configured</span> : <span className="chip chip-amber">not set</span>}
+      </b>
+      {!status.available ? (
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Needs the local backend (run the app with <span className="mono">npm start</span> or the desktop app).</div>
+      ) : (
+        <>
+          <div style={{ fontSize: 11, color: '#fbbf24', lineHeight: 1.5 }}>
+            Uses Google's private Gemini web endpoint, not the official API: it can stop working at any time and may not be allowed by Google's terms. The pasted session stays in a local, git-ignored file on this computer; keep it private and never commit it. The official API key above is the reliable option.
+          </div>
+          <textarea
+            className="input mono"
+            rows={3}
+            spellCheck={false}
+            placeholder={'gemini.google.com → DevTools → Network → send a message → right-click the "batchexecute" request → Copy → Copy as fetch → paste here'}
+            value={capture}
+            onChange={(e) => setCapture(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="btn btn-sm btn-primary" disabled={!capture.trim()} onClick={() => void apply(capture.trim())}>Save web session</button>
+            {status.configured && <button className="btn btn-sm" onClick={() => void apply(null)}>Remove</button>}
+          </div>
+          {msg && <div style={{ fontSize: 11.5, color: /saved|removed/i.test(msg) ? '#4ade80' : '#f87171' }}>{msg}</div>}
+        </>
+      )}
+    </div>
+  );
+};
+
+const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) => void; web: WebStatus; onWeb: (s: WebStatus) => void }> = ({ settings, onChange, web, onWeb }) => {
   const [show, setShow] = useState(false);
   const [models, setModels] = useState<string[]>(DEFAULT_MODELS);
   const [status, setStatus] = useState('');
@@ -83,6 +134,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
         />
       </div>
       {status && <div style={{ fontSize: 11.5, color: status.startsWith('Key works') ? '#4ade80' : '#f87171' }}>{status}</div>}
+      <WebFallback status={web} onChange={onWeb} />
     </div>
   );
 };
@@ -171,8 +223,10 @@ const Proposal: React.FC<{
   );
 };
 
-export const AiAgentPanel: React.FC<Props> = ({ project, telemetry, messages, setMessages, onApply }) => {
+export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customComponents, telemetry, messages, setMessages, onApply }) => {
+  const project = useMemo<TcsProject>(() => ({ ...appProject, customComponents }), [appProject, customComponents]);
   const [settings, setSettingsState] = useState<AiSettings>(loadAiSettings);
+  const [web, setWeb] = useState<WebStatus>({ available: false, configured: false });
   const [showSettings, setShowSettings] = useState(() => !loadAiSettings().apiKey);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');
@@ -183,12 +237,23 @@ export const AiAgentPanel: React.FC<Props> = ({ project, telemetry, messages, se
     setSettingsState(s);
     saveAiSettings(s);
   };
-  useEffect(() => endRef.current?.scrollIntoView({ block: 'end' }), [messages, busy]);
+  useEffect(() => {
+    let alive = true;
+    void webSession.status().then((s) => {
+      if (alive) setWeb(s);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    endRef.current?.scrollIntoView?.({ block: 'end' });
+  }, [messages, busy]);
 
   const send = async () => {
     const text = input.trim();
     if (!text || busy) return;
-    if (!settings.apiKey) {
+    if (!settings.apiKey && !web.configured) {
       setShowSettings(true);
       return;
     }
@@ -215,7 +280,10 @@ export const AiAgentPanel: React.FC<Props> = ({ project, telemetry, messages, se
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          Gemini <b className="mono" style={{ color: 'var(--text-main)' }}>{settings.model}</b> · changes are proposals until you apply them
+          {settings.apiKey
+            ? <>Gemini <b className="mono" style={{ color: 'var(--text-main)' }}>{settings.model}</b></>
+            : web.configured ? <b style={{ color: '#fbbf24' }}>Gemini web session (unofficial, no key)</b> : <b style={{ color: '#f87171' }}>No API key</b>}
+          {' '}· changes are proposals until you apply them
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           {messages.length > 0 && <button className="btn btn-sm" onClick={() => setMessages([])}>Clear chat</button>}
@@ -223,12 +291,22 @@ export const AiAgentPanel: React.FC<Props> = ({ project, telemetry, messages, se
         </div>
       </div>
 
-      {showSettings && <SettingsPanel settings={settings} onChange={setSettings} />}
+      {showSettings && <SettingsPanel settings={settings} onChange={setSettings} web={web} onWeb={setWeb} />}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '42vh', overflowY: 'auto', paddingRight: 4 }}>
         {messages.length === 0 && (
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.55 }}>
-            Ask for firmware, wiring or fixes — e.g. “add a DS3231 and print the time every second”, “why does my LED stay off?”, “rename main.c to app.c”. The AI sees your file tree and asks for the files it needs.
+            Ask for firmware, wiring, fixes or whole new parts. The AI sees your file tree and asks for the files it needs; every change is a proposal you approve.
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {[
+                'Why does my LED stay off? Check the wiring and code.',
+                'Add a DS3231 and print the time every second',
+                'Create a new part: MAX31855 K-type thermocouple amplifier (SPI) and wire it to my board',
+                'Explain what my firmware does',
+              ].map((ex) => (
+                <button key={ex} className="btn btn-sm btn-wrap" onClick={() => setInput(ex)}>{ex}</button>
+              ))}
+            </div>
           </div>
         )}
         {messages.map((m, i) => (

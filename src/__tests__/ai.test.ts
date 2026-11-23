@@ -162,6 +162,73 @@ describe('AI agent turn', () => {
   });
 });
 
+describe('AI custom components', () => {
+  const thermo = {
+    type: 'create_component_definition' as const,
+    kind: 'max31855-breakout', name: 'MAX31855 Thermocouple Amplifier', partNumber: 'max31855', category: 'Sensors',
+    packageStyle: 'sensor-module', behavior: 'spi-device', datasheetUrl: '',
+    pins: [
+      { id: 'VIN', type: 'vcc' }, { id: 'GND', type: 'gnd' }, { id: '3Vo', type: 'vcc' },
+      { id: 'DO', label: 'DO (MISO)', type: 'spi_miso' }, { id: 'CS', type: 'spi_cs' }, { id: 'CLK', type: 'spi_sck' },
+    ],
+    specsJson: '{"Interface":"SPI read-only","Range":"-200..+1350 C"}',
+  };
+
+  it('creates a custom part with auto layout, then places and wires it in the same proposal', () => {
+    const { project: out, results } = applyOperations(project(), [
+      thermo,
+      { type: 'add_component', kind: 'max31855-breakout', id: 'tc1' },
+      { type: 'add_wire', fromNode: 'uno', fromPin: 'D13', toNode: 'tc1', toPin: 'CLK' },
+    ]);
+    expect(results.map((r) => r.ok), JSON.stringify(results)).toEqual([true, true, true]);
+    const def = out.customComponents!.find((c) => c.kind === 'max31855-breakout')!;
+    expect(def.isCustom).toBe(true);
+    expect(def.partNumber).toBe('MAX31855');
+    expect(def.pins.map((p) => p.id)).toEqual(['VIN', 'GND', '3Vo', 'DO', 'CS', 'CLK']);
+    expect(def.pins.every((p) => p.offset >= 0 && p.offset <= def.height)).toBe(true);
+    expect(def.specs.Range).toContain('1350');
+  });
+
+  it('rejects bad definitions with actionable messages', () => {
+    const run = (op: any) => applyOperations(project(), [op]).results[0];
+    expect(run({ ...thermo, kind: 'led-red' }).summary).toMatch(/already exists/);
+    expect(run({ ...thermo, kind: 'Bad Kind!' }).summary).toMatch(/lowercase slug/);
+    expect(run({ ...thermo, pins: [{ id: 'A' }, { id: 'A' }] }).summary).toMatch(/duplicate pin id/);
+    expect(run({ ...thermo, pins: [{ id: 'A', type: 'laser' }] }).summary).toMatch(/unknown type/);
+    expect(run({ ...thermo, behavior: 'teleport' }).summary).toMatch(/unknown behavior/);
+    expect(run({ ...thermo, pins: [{ id: 'A', side: 'left', offset: 9999 }] }).summary).toMatch(/outside/);
+    // electrical behaviours need their pin ids or they silently would not simulate
+    const bad = run({ type: 'create_component_definition', kind: 'my-led', name: 'My LED', behavior: 'led', pins: [{ id: 'P' }, { id: 'N' }] });
+    expect(bad.ok).toBe(false);
+    expect(bad.summary).toMatch(/pin\(s\): A, K/);
+    const good = run({ type: 'create_component_definition', kind: 'my-led', name: 'My LED', behavior: 'led', pins: [{ id: 'A' }, { id: 'K' }], defaultPropsJson: '{"forwardVoltage":2.2}' });
+    expect(good.ok).toBe(true);
+  });
+
+  it('updates and deletes custom parts only; built-ins are read-only; in-use parts cannot be deleted', () => {
+    const base = applyOperations(project(), [thermo, { type: 'add_component', kind: 'max31855-breakout', id: 'tc1' }]).project;
+    const upd = applyOperations(base, [{ type: 'update_component_definition', kind: 'max31855-breakout', description: 'K-type amp', bodyColor: '#cc0000' }]);
+    expect(upd.results[0].ok).toBe(true);
+    const d = upd.project.customComponents![0];
+    expect(d.description).toBe('K-type amp');
+    expect(d.pins).toHaveLength(6); // untouched fields kept
+    expect(applyOperations(base, [{ type: 'update_component_definition', kind: 'led-red', name: 'x' }]).results[0].summary).toMatch(/built-in/);
+    expect(applyOperations(base, [{ type: 'delete_component_definition', kind: 'max31855-breakout' }]).results[0].summary).toMatch(/used by tc1/);
+    const del = applyOperations(base, [{ type: 'remove_component', id: 'tc1' }, { type: 'delete_component_definition', kind: 'max31855-breakout' }]);
+    expect(del.results.every((r) => r.ok)).toBe(true);
+    expect(del.project.customComponents).toEqual([]);
+  });
+
+  it('every built-in behavior is known to the validator', async () => {
+    const { COMPONENT_CATALOG } = await import('../catalog/componentCatalog');
+    const { BEHAVIORS, PACKAGE_STYLES } = await import('../services/ai/changes');
+    for (const c of COMPONENT_CATALOG) {
+      expect(BEHAVIORS, c.kind).toContain(c.behavior);
+      expect(PACKAGE_STYLES, c.kind).toContain(c.packageStyle);
+    }
+  });
+});
+
 describe('AI panel', () => {
   it('renders a pending proposal with a diff-ready file list and no auto-apply', async () => {
     const { createElement } = await import('react');
@@ -171,6 +238,7 @@ describe('AI panel', () => {
     const html = renderToStaticMarkup(
       createElement(AiAgentPanel, {
         project: project(),
+        customComponents: [],
         telemetry: { nodeVoltages: {}, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0 },
         messages: [
           { role: 'user', text: 'slow it down' },
@@ -188,5 +256,63 @@ describe('AI panel', () => {
     expect(html).toContain('does not exist'); // failing op is flagged, not applied
     expect(html).toContain('uno/main.ino');
     expect(applied).toBe(0);
+  });
+});
+
+describe('AI panel — real click-through', () => {
+  it('typing a message and pressing Send makes the Gemini API call', async () => {
+    const React = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { act } = await import('react-dom/test-utils');
+    const { AiAgentPanel } = await import('../components/AiAgentPanel');
+
+    const calls: any[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return candidate({ message: 'hello from gemini' });
+    }) as unknown as typeof fetch;
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    let messages: any[] = [];
+    const Harness = () => {
+      const [m, setM] = React.useState<any[]>([]);
+      messages = m;
+      return React.createElement(AiAgentPanel, {
+        project: project(), customComponents: [],
+        telemetry: { nodeVoltages: {}, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0 },
+        messages: m, setMessages: setM, onApply: () => {},
+      });
+    };
+    const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => { root.render(React.createElement(Harness)); });
+      // settings are open because there is no key yet: enter one
+      const keyInput = host.querySelector('input[placeholder="AIza…"]') as HTMLInputElement;
+      expect(keyInput).toBeTruthy();
+      await act(async () => { type(keyInput, 'AIza-test-key'); });
+      const box = host.querySelector('textarea[placeholder^="Describe"]') as HTMLTextAreaElement;
+      await act(async () => { type(box, 'blink my led'); });
+      const send = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Send')) as HTMLButtonElement;
+      expect(send.disabled).toBe(false);
+      await act(async () => { send.click(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toContain('generativelanguage.googleapis.com');
+      expect((calls[0].init.headers as any)['x-goog-api-key']).toBe('AIza-test-key');
+      expect(messages.map((m) => m.text)).toEqual(['blink my led', 'hello from gemini']);
+    } finally {
+      await act(async () => { root.unmount(); });
+      globalThis.fetch = realFetch;
+    }
   });
 });

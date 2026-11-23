@@ -4,6 +4,8 @@ export interface StudioApiOptions {
   projectsDir: string;
   dataDir?: string;
   allowLocalRemotes?: boolean;
+  webFetchImpl?: typeof fetch;
+  webRetries?: number;
 }
 export function createStudioApi(
   opts: StudioApiOptions,

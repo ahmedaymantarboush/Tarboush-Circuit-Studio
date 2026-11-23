@@ -1,26 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { Bot, GraduationCap, PlusCircle, Sparkles, X } from 'lucide-react';
 import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types/circuit';
-import type { ChatMessage } from '../services/ai/types';
-import { AiAgentPanel } from './AiAgentPanel';
 import { inferComponentDraftFromDatasheet } from '../services/datasheetService';
 
 interface Props {
   project: TcsProject;
+  customComponents: ComponentDefinition[];
   telemetry: CircuitTelemetry;
-  messages: ChatMessage[];
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
-  onApplyProject: (proj: TcsProject, notice: string) => void;
+  /** The real Gemini agent panel (shared with the bottom dock). */
+  aiPanel: React.ReactNode;
   onCreateAiPart: (def: ComponentDefinition) => void;
   onClose: () => void;
 }
 
 export const AiAssistantModal: React.FC<Props> = ({
   project,
+  customComponents,
   telemetry,
-  messages,
-  setMessages,
-  onApplyProject,
+  aiPanel,
   onCreateAiPart,
   onClose,
 }) => {
@@ -57,7 +54,7 @@ export const AiAssistantModal: React.FC<Props> = ({
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Sparkles size={17} color="#fbbf24" />
-            Tarboush AI Pro Suite — Agent · Tutor · Part Generator
+            Tarboush AI — Gemini Agent
           </div>
           <button className="btn btn-sm" onClick={onClose}>
             <X size={14} /> Close
@@ -70,16 +67,14 @@ export const AiAssistantModal: React.FC<Props> = ({
               <Bot size={14} /> Agent (Gemini)
             </button>
             <button className={`tab-btn ${tab === 'tutor' ? 'active' : ''}`} onClick={() => setTab('tutor')}>
-              <GraduationCap size={14} /> Tutor (Inspect & Teach)
+              <GraduationCap size={14} /> Circuit checks
             </button>
             <button className={`tab-btn ${tab === 'part' ? 'active' : ''}`} onClick={() => setTab('part')}>
-              <PlusCircle size={14} /> Create Part with AI
+              <PlusCircle size={14} /> Part from template
             </button>
           </div>
 
-          {tab === 'agent' && (
-            <AiAgentPanel project={project} telemetry={telemetry} messages={messages} setMessages={setMessages} onApply={onApplyProject} />
-          )}
+          {tab === 'agent' && aiPanel}
 
           {tab === 'tutor' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

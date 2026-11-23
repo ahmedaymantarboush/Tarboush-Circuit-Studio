@@ -1,6 +1,7 @@
 import type { CircuitTelemetry, TcsProject } from '../../types/circuit';
 import type { AiOperation, AiSettings, ChatMessage } from './types';
 import { generate, type GeminiContent } from './gemini';
+import { webSession } from './webSession';
 import { SYSTEM_INSTRUCTION, catalogReference, projectContext } from './prompt';
 import { readFile } from './workspace';
 
@@ -50,7 +51,10 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
   const filesRead: string[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     onStatus?.(round === 1 ? 'Thinking…' : `Reading files (round ${round})…`);
-    const { reply, raw } = await generate(settings, system, contents, fetchImpl, signal);
+    // Official API when a key is entered; otherwise the unofficial web-session fallback (local backend).
+    const { reply, raw } = settings.apiKey
+      ? await generate(settings, system, contents, fetchImpl, signal)
+      : await webSession.generate(system, contents);
     const wanted = [...new Set(reply.requestFiles ?? [])].filter((p) => !filesRead.includes(p));
     const ops = reply.operations ?? [];
 

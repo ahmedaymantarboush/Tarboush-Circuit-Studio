@@ -1,5 +1,8 @@
 import {
   AVRADC,
+  AVREEPROM,
+  EEPROMMemoryBackend,
+  eepromConfig,
   AVRIOPort,
   AVRTimer,
   AVRUSART,
@@ -33,8 +36,19 @@ import type {
 } from '../types/circuit';
 import type { McuPinDriveState } from './spiceSolver';
 import { SourceFirmwareRuntime, type PeripheralBusCallbacks } from './cPythonRuntime';
+import {
+  ATMEGA328P_IO,
+  AVR_EEPROM_BYTES,
+  bin8,
+  decodeSreg,
+  decodeXpsr,
+  hex,
+  type BoardMonitor,
+  type Monitorable,
+  type RegisterEntry,
+} from './monitor';
 
-export interface BoardRunner {
+export interface BoardRunner extends Partial<Monitorable> {
   step(dtMs: number): void;
   getPinDrives(): Record<string, McuPinDriveState>;
   getDebugSnapshot(): CpuDebugSnapshot;
@@ -54,6 +68,8 @@ const attinyPortBConfig = {
  */
 export class Avr8HexRunner implements BoardRunner {
   private cpu: CPU;
+  private eeprom?: EEPROMMemoryBackend;
+  private flashBytes = new Uint8Array(0);
   private ports: Map<string, AVRIOPort> = new Map();
   private usart: AVRUSART;
   private pinDrives: Record<string, McuPinDriveState> = {};
@@ -120,6 +136,76 @@ export class Avr8HexRunner implements BoardRunner {
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
     new AVRADC(this.cpu, adcConfig);
+    if (!boardDef.kind.includes('attiny')) {
+      this.eeprom = new EEPROMMemoryBackend(AVR_EEPROM_BYTES(boardDef.kind));
+      new AVREEPROM(this.cpu, this.eeprom, eepromConfig);
+    }
+    this.flashBytes = progBytes;
+    this.programmedBytes = firmware.totalBytes;
+  }
+
+  private programmedBytes = 0;
+
+  public getMonitor(): BoardMonitor {
+    const d = this.cpu.data;
+    const reg = (name: string, value: number, bits = 8, address?: number, note?: string): RegisterEntry => ({ name, value, bits, address, note });
+    const pair = (name: string, lo: number) => reg(name, d[lo] | (d[lo + 1] << 8), 16, lo);
+    const sreg = this.cpu.SREG;
+    const core: RegisterEntry[] = [
+      reg('PC', this.cpu.pc * 2, 16, undefined, `word address ${hex(this.cpu.pc, 16)}`),
+      reg('SP', this.cpu.SP, 16),
+      reg('SREG', sreg, 8, 0x5f, decodeSreg(sreg)),
+      pair('X (R27:R26)', 26),
+      pair('Y (R29:R28)', 28),
+      pair('Z (R31:R30)', 30),
+    ];
+    const gpr = Array.from({ length: 32 }, (_, i) => reg(`R${i}`, d[i], 8, i));
+    const named = this.boardDef.kind.match(/uno|nano|pro-mini|atmega328|atmega168|mini/) ? ATMEGA328P_IO : null;
+    const io: RegisterEntry[] = named
+      ? named.map(([a, n]) => reg(n, d[a], 8, a, bin8(d[a])))
+      : Array.from({ length: 0xe0 }, (_, i) => i + 0x20)
+          .filter((a) => d[a] !== 0)
+          .map((a) => reg(`IO@${hex(a)}`, d[a], 8, a, bin8(d[a])));
+    return {
+      engine: 'avr8js cycle-accurate AVR',
+      level: 'emulated',
+      summary: [
+        ['Cycles', String(this.cpu.cycles)],
+        ['Clock', `${this.boardDef.clockMhz} MHz`],
+        ['Flash programmed', `${this.programmedBytes} B / ${this.boardDef.flashKb * 1024} B`],
+        ['SRAM', `${this.boardDef.ramKb * 1024} B`],
+        ['EEPROM', this.eeprom ? `${this.eeprom.memory.length} B` : 'not emulated'],
+      ],
+      groups: [
+        { id: 'core', title: 'CPU core', entries: core },
+        { id: 'gpr', title: 'General registers R0–R31', entries: gpr },
+        { id: 'io', title: named ? 'I/O registers (ATmega328P map)' : 'I/O registers (non-zero)', entries: io },
+      ],
+      regions: [
+        { id: 'flash', label: 'Flash (program)', base: 0, size: this.boardDef.flashKb * 1024, used: this.programmedBytes, readable: true },
+        { id: 'regs', label: 'Registers + I/O (data 0x00–0xFF)', base: 0, size: Math.min(0x100, d.length), readable: true },
+        { id: 'sram', label: 'SRAM', base: 0x100, size: Math.min(this.boardDef.ramKb * 1024, Math.max(0, d.length - 0x100)), readable: true },
+        ...(this.eeprom ? [{ id: 'eeprom', label: 'EEPROM', base: 0, size: this.eeprom.memory.length, readable: true }] : []),
+      ],
+      variables: [],
+      tasks: [],
+    };
+  }
+
+  public readMemory(regionId: string, offset: number, length: number): Uint8Array {
+    const out = new Uint8Array(length).fill(regionId === 'flash' || regionId === 'eeprom' ? 0xff : 0);
+    const src =
+      regionId === 'flash' ? { buf: this.flashBytes, base: 0 }
+      : regionId === 'eeprom' && this.eeprom ? { buf: this.eeprom.memory, base: 0 }
+      : regionId === 'regs' ? { buf: this.cpu.data, base: 0 }
+      : regionId === 'sram' ? { buf: this.cpu.data, base: 0x100 }
+      : null;
+    if (!src) return out;
+    for (let i = 0; i < length; i++) {
+      const v = src.buf[src.base + offset + i];
+      if (v !== undefined) out[i] = v;
+    }
+    return out;
   }
 
   private syncPortPins(letter: string, port: AVRIOPort): void {
@@ -200,6 +286,7 @@ export class Avr8HexRunner implements BoardRunner {
  */
 export class Rp2040HexRunner implements BoardRunner {
   private rp: RP2040;
+  private programmedBytes = 0;
   private pinDrives: Record<string, McuPinDriveState> = {};
 
   constructor(
@@ -209,6 +296,7 @@ export class Rp2040HexRunner implements BoardRunner {
     private callbacks: PeripheralBusCallbacks
   ) {
     this.rp = new RP2040();
+    this.programmedBytes = firmware.totalBytes;
     this.rp.flash.fill(0xff);
     for (const block of firmware.blocks) {
       const off = block.address >= FLASH_START_ADDRESS ? block.address - FLASH_START_ADDRESS : block.address;
@@ -260,6 +348,48 @@ export class Rp2040HexRunner implements BoardRunner {
 
   public getPinDrives(): Record<string, McuPinDriveState> {
     return this.pinDrives;
+  }
+
+  public getMonitor(): BoardMonitor {
+    const c = this.rp.core;
+    const r = (name: string, value: number, note?: string): RegisterEntry => ({ name, value: value >>> 0, bits: 32, note });
+    const gpio: RegisterEntry[] = this.rp.gpio.slice(0, 30).map((g, i) => ({
+      name: `GPIO${i}`, value: g.ctrl & 0x1f, bits: 8,
+      note: `FUNCSEL=${g.ctrl & 0x1f}${(g.ctrl & 0x1f) === 5 ? " (SIO)" : ""} · ${GPIOPinState[g.value]}`,
+    }));
+    return {
+      engine: 'rp2040js ARM Cortex-M0+',
+      level: 'emulated',
+      summary: [
+        ['Cycles', String(c.cycles)],
+        ['Flash programmed', `${this.programmedBytes} B / ${this.rp.flash.length} B`],
+        ['SRAM', `${this.rp.sram.length} B`],
+      ],
+      groups: [
+        {
+          id: 'core',
+          title: 'Core registers',
+          entries: [
+            ...Array.from({ length: 13 }, (_, i) => r(`R${i}`, c.registers[i])),
+            r('SP', c.SP), r('LR', c.LR), r('PC', c.PC), r('xPSR', c.xPSR, decodeXpsr(c.xPSR)),
+          ],
+        },
+        { id: 'gpio', title: 'GPIO control', entries: gpio },
+      ],
+      regions: [
+        { id: 'flash', label: 'Flash (XIP)', base: FLASH_START_ADDRESS, size: this.rp.flash.length, used: this.programmedBytes, readable: true },
+        { id: 'sram', label: 'SRAM', base: 0x20000000, size: this.rp.sram.length, readable: true },
+      ],
+      variables: [],
+      tasks: [],
+    };
+  }
+
+  public readMemory(regionId: string, offset: number, length: number): Uint8Array {
+    const buf = regionId === 'flash' ? this.rp.flash : regionId === 'sram' ? this.rp.sram : null;
+    const out = new Uint8Array(length).fill(regionId === 'flash' ? 0xff : 0);
+    if (buf) for (let i = 0; i < length; i++) if (buf[offset + i] !== undefined) out[i] = buf[offset + i];
+    return out;
   }
 
   public getDebugSnapshot(): CpuDebugSnapshot {
@@ -518,6 +648,45 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
 
   public getPinDrives(): Record<string, McuPinDriveState> {
     return this.pinDrives;
+  }
+
+  public getMonitor(): BoardMonitor {
+    const isArm = this.boardDef.family === 'arm-cortex-m' || this.boardDef.family === 'arm-cortex-a';
+    const names = isArm
+      ? ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12', 'SP', 'LR', 'PC']
+      : ['zero', 'ra', 'sp', 'gp', 'tp', 't0', 't1', 't2', 's0', 's1', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11', 't3', 't4', 't5', 't6'];
+    const entries: RegisterEntry[] = names.map((n, i) => ({ name: n, value: this.regs[i] >>> 0, bits: 32 }));
+    entries.push({ name: 'PC', value: this.pc >>> 0, bits: 32 });
+    const addrs = [...this.flash.keys()];
+    const lo = addrs.length ? Math.min(...addrs) : this.firmware.baseAddress;
+    const hi = addrs.length ? Math.max(...addrs) + 1 : lo;
+    return {
+      engine: isArm ? 'Thumb binary runner (subset)' : 'RV32 binary runner (subset)',
+      level: 'emulated',
+      summary: [
+        ['Cycles', String(this.cycles)],
+        ['Image', `${this.firmware.fileName} · ${this.firmware.totalBytes} B @ ${hex(this.firmware.baseAddress, 32)}`],
+      ],
+      groups: [{ id: 'core', title: isArm ? 'Core registers' : 'Integer registers', entries }],
+      regions: [
+        { id: 'flash', label: 'Flash image', base: lo, size: Math.max(1, hi - lo), used: this.firmware.totalBytes, readable: true },
+        { id: 'ram', label: 'RAM (written bytes)', base: 0x20000000, size: 0x10000, readable: true },
+      ],
+      variables: [],
+      tasks: [],
+    };
+  }
+
+  public readMemory(regionId: string, offset: number, length: number): Uint8Array {
+    const out = new Uint8Array(length).fill(regionId === 'flash' ? 0xff : 0);
+    if (regionId === 'flash') {
+      const addrs = [...this.flash.keys()];
+      const base = addrs.length ? Math.min(...addrs) : this.firmware.baseAddress;
+      for (let k = 0; k < length; k++) out[k] = this.flash.get((base + offset + k) >>> 0) ?? 0xff;
+    } else if (regionId === 'ram') {
+      for (let k = 0; k < length; k++) out[k] = this.ram.get((0x20000000 + offset + k) >>> 0) ?? 0;
+    }
+    return out;
   }
 
   public getDebugSnapshot(): CpuDebugSnapshot {

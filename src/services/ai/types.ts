@@ -35,7 +35,19 @@ export type AiOpType =
   | 'remove_wire'
   | 'add_board'
   | 'update_board'
-  | 'remove_board';
+  | 'remove_board'
+  | 'create_component_definition'
+  | 'update_component_definition'
+  | 'delete_component_definition';
+
+export interface AiPin {
+  id: string;
+  label?: string;
+  side?: 'left' | 'right' | 'top' | 'bottom';
+  /** px along the side; omitted pins are laid out automatically. */
+  offset?: number;
+  type?: string;
+}
 
 export interface AiOperation {
   type: AiOpType;
@@ -64,6 +76,24 @@ export interface AiOperation {
   fromPin?: string;
   toNode?: string;
   toPin?: string;
+
+  // component definitions (new custom parts) — "kind" is the new part's kind
+  name?: string;
+  partNumber?: string;
+  category?: string;
+  description?: string;
+  packageStyle?: string;
+  behavior?: string;
+  bodyColor?: string;
+  width?: number;
+  height?: number;
+  datasheetUrl?: string;
+  pins?: AiPin[];
+  specsJson?: string;
+  defaultPropsJson?: string;
+  i2cAddress?: number;
+  typicalCurrentMa?: number;
+  logicExpression?: string;
 
   // boards
   boardKind?: string;

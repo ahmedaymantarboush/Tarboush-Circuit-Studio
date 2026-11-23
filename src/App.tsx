@@ -83,6 +83,11 @@ import { ComponentPickerModal } from './components/ComponentPickerModal';
 import { LibraryManagerModal } from './components/LibraryManagerModal';
 import { CustomChipModal } from './components/CustomChipModal';
 import { AiAssistantModal } from './components/AiAssistantModal';
+import { AiAgentPanel } from './components/AiAgentPanel';
+import { MonitorPanel } from './components/MonitorPanel';
+import { OpenProjectModal, type ProjectLink } from './components/OpenProjectModal';
+import { folders as studioFolders } from './services/studioBackend';
+import { saveProjectToHandle } from './services/projectFolders';
 import { IotGatewayModal } from './components/IotGatewayModal';
 import {
   BoardOptionsModal,
@@ -239,6 +244,8 @@ export function App() {
   const [showCustomChipModal, setShowCustomChipModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
   const [aiMessages, setAiMessages] = useState<ChatMessage[]>([]);
+  const [openProjectTab, setOpenProjectTab] = useState<null | 'computer' | 'git' | 'public'>(null);
+  const [projectLink, setProjectLink] = useState<ProjectLink | null>(null);
   const [showIotModal, setShowIotModal] = useState(false);
   const [verifyModalTab, setVerifyModalTab] = useState<'verify' | 'shortcuts' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -408,8 +415,8 @@ export function App() {
     return [...extras, ...base];
   }, [customComponents]);
 
-  const rebuildEngine = (proj: TcsProject) => {
-    const engine = new SimulationEngine(proj, customBoards, mergedComponents);
+  const rebuildEngine = (proj: TcsProject, parts: ComponentDefinition[] = mergedComponents) => {
+    const engine = new SimulationEngine(proj, customBoards, parts);
     engineRef.current = engine;
     setSimTimeMs(0);
     setTelemetry(engine.getTelemetry());
@@ -588,6 +595,37 @@ export function App() {
     setSavedWorkspaces((prev) => [entry, ...prev.slice(0, 19)]);
     showToast(`Saved "${project.name}" to My Projects`);
   };
+
+  const applyAiProject = (applied: TcsProject, notice: string) => {
+        // Custom parts live in app state (and localStorage), not inside the project object.
+        const { customComponents: nextParts, ...next } = applied;
+        if (nextParts) setCustomComponents(nextParts);
+        setProject(next); // goes through undo history; nothing was saved before approval
+        rebuildEngine(next);
+        const board = next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
+        const count = board ? (next.fileGroups[board.activeFileGroupId] ?? []).length : 0;
+        setActiveFileIndex((i) => Math.max(0, Math.min(i, count - 1)));
+        showToast(notice);
+      };
+
+  const monitorPanel = (
+    <MonitorPanel
+      boards={project.boards.map((b) => ({ id: b.id, label: b.label ?? b.id }))}
+      getEngine={() => engineRef.current}
+      activeBoardId={activeBoard?.id}
+    />
+  );
+
+  const aiPanel = (
+    <AiAgentPanel
+      project={project}
+      customComponents={customComponents}
+      telemetry={telemetry}
+      messages={aiMessages}
+      setMessages={setAiMessages}
+      onApply={applyAiProject}
+    />
+  );
 
   const handleAddBoard = (def: BoardDefinition) => {
     const idx = project.boards.length + 1;
@@ -800,6 +838,42 @@ export function App() {
       }
     };
     img.src = svgUrl;
+  };
+
+  /** Open a project from any source (folder, repo, public GitHub). Custom parts travel inside the file. */
+  const openProjectFromRaw = (raw: unknown, link: ProjectLink | null, notice: string) => {
+    try {
+      const { project: norm, diagnostics } = normalizeTcsProject(raw);
+      const { customComponents: incoming, ...next } = norm;
+      const merged = [...(incoming ?? []), ...mergedComponents.filter((c) => !(incoming ?? []).some((i) => i.kind === c.kind))];
+      if (incoming?.length) setCustomComponents((prev) => [...incoming, ...prev.filter((c) => !incoming.some((i) => i.kind === c.kind))]);
+      setIsRunning(false);
+      setProjectState(next);
+      setHistory({ past: [], future: [] });
+      rebuildEngine(next, merged);
+      setProjectLink(link);
+      setSelectedNodeId(next.activeBoardId || null);
+      setActiveFileIndex(0);
+      navigate('editor');
+      showToast(diagnostics[0] || notice);
+    } catch (e) {
+      showToast(`Could not open project: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const handleSaveLinked = async () => {
+    const json = { ...project, customComponents };
+    try {
+      if (projectLink?.type === 'folder') {
+        await saveProjectToHandle(projectLink.handle, JSON.stringify(json, null, 2));
+        showToast(`Saved to folder "${projectLink.name}"`);
+      } else if (projectLink?.type === 'repo') {
+        await studioFolders.save(projectLink.folder, json);
+        showToast(`Saved Projects/${projectLink.folder}/project.tcs — commit it from Open ▸ GitHub`);
+      }
+    } catch (e) {
+      showToast(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   const handleOpenTcsFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1072,6 +1146,9 @@ export function App() {
             onOpenUserProject={handleOpenUserProject}
             onSaveToBrowser={handleSaveToBrowser}
             onImportTcs={handleOpenTcsFile}
+            onOpenProjectDialog={(t) => setOpenProjectTab(t)}
+            linkedLabel={projectLink ? (projectLink.type === 'folder' ? projectLink.name : `Projects/${projectLink.folder}`) : undefined}
+            onSaveLinked={handleSaveLinked}
             onSaveTcs={() =>
               handleDownloadText(
                 `${project.name.replace(/\s+/g, '-').toLowerCase()}.tcs`,
@@ -1551,6 +1628,8 @@ export function App() {
                       telemetry={telemetry}
                       cpuSnapshots={cpuSnapshots}
                       onOpenFullAi={() => setShowAiModal(true)}
+                      aiPanel={aiPanel}
+                      monitorPanel={monitorPanel}
                     />
                   </div>
                 )}
@@ -1991,20 +2070,25 @@ export function App() {
         />
       )}
 
+      {openProjectTab && (
+        <OpenProjectModal
+          initialTab={openProjectTab}
+          projectName={project.name}
+          link={projectLink}
+          getProjectJson={() => ({ ...project, customComponents })}
+          onOpen={openProjectFromRaw}
+          onLinkChange={setProjectLink}
+          onToast={showToast}
+          onClose={() => setOpenProjectTab(null)}
+        />
+      )}
+
       {showAiModal && (
         <AiAssistantModal
           project={project}
+          customComponents={customComponents}
           telemetry={telemetry}
-          messages={aiMessages}
-          setMessages={setAiMessages}
-          onApplyProject={(next, notice) => {
-            setProject(next); // goes through undo history; nothing was saved before approval
-            rebuildEngine(next);
-            const board = next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
-            const count = board ? (next.fileGroups[board.activeFileGroupId] ?? []).length : 0;
-            setActiveFileIndex((i) => Math.max(0, Math.min(i, count - 1)));
-            showToast(notice);
-          }}
+          aiPanel={aiPanel}
           onCreateAiPart={(draft) => setCompStudioModal({ draft, isEditingBuiltin: false })}
           onClose={() => setShowAiModal(false)}
         />

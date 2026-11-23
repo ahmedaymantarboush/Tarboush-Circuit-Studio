@@ -41,16 +41,38 @@ export async function listModels(apiKey: string, fetchImpl: FetchLike = fetch, s
     .sort();
 }
 
-function parseReply(text: string): AiReply {
+/** Outermost {...} of a string, skipping braces inside JSON strings. */
+function firstJsonObject(text: string): string | null {
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return text.slice(start, i + 1);
+  }
+  return null;
+}
+
+export function parseReply(text: string): AiReply {
   const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let obj: any;
-  try {
-    obj = JSON.parse(cleaned);
-  } catch {
-    // Model ignored the schema: treat the text as a plain answer rather than failing the turn.
-    return { message: text.trim() };
+  for (const candidate of [cleaned, firstJsonObject(cleaned)]) {
+    if (!candidate) continue;
+    try {
+      obj = JSON.parse(candidate);
+      break;
+    } catch {
+      /* try next */
+    }
   }
-  if (!obj || typeof obj !== 'object') return { message: String(text).trim() };
+  // Model ignored the contract: treat the text as a plain answer rather than failing the turn.
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { message: text.trim() };
   return {
     message: typeof obj.message === 'string' ? obj.message : '',
     requestFiles: Array.isArray(obj.requestFiles) ? obj.requestFiles.filter((p: unknown) => typeof p === 'string') : undefined,

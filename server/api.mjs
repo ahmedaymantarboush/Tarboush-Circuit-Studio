@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GitService, safeFolder } from './git.mjs';
 import { listTools, setOverride } from './tools.mjs';
+import { GeminiWebSession } from './geminiWeb.mjs';
 
 const MAX_BODY = 20 * 1024 * 1024;
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -13,6 +14,7 @@ export function createStudioApi(opts) {
   const { root, projectsDir } = opts;
   const dataDir = opts.dataDir ?? path.join(root, '.studio');
   const git = new GitService({ ...opts, dataDir });
+  const web = new GeminiWebSession({ dataDir, fetchImpl: opts.webFetchImpl, retries: opts.webRetries });
 
   const routes = {
     'GET /capabilities': async () => ({ backend: true, version: 1 }),
@@ -34,6 +36,19 @@ export function createStudioApi(opts) {
     'POST /git/commit': ({ folder, message }) => git.commit(String(folder), String(message ?? '')),
     'POST /git/push': ({ folder }) => git.push(String(folder)),
     'POST /git/pull': ({ folder }) => git.pull(String(folder)),
+
+    'GET /ai/web/status': () => ({ configured: web.configured() }),
+    'POST /ai/web/config': ({ capture }) => {
+      web.save(capture ? String(capture) : null);
+      return { configured: web.configured() };
+    },
+    'POST /ai/web/generate': async ({ contents, systemInstruction }) => {
+      const ok =
+        Array.isArray(contents) && contents.length > 0 &&
+        contents.every((c) => c && (c.role === 'user' || c.role === 'model') && Array.isArray(c.parts) && c.parts.every((p) => typeof p?.text === 'string'));
+      if (!ok) throw new Error('Invalid conversation');
+      return { text: await web.generate(contents, typeof systemInstruction === 'string' ? systemInstruction : '') };
+    },
 
     'GET /projects': async () => {
       fs.mkdirSync(projectsDir, { recursive: true });

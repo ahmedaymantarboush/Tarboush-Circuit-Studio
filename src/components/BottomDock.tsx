@@ -27,6 +27,7 @@ import type {
 import type { LogicSample, ScopeSample } from '../simulation/simulationEngine';
 
 export type DockTab =
+  | 'monitor'
   | 'build'
   | 'serial'
   | 'plotter'
@@ -54,6 +55,10 @@ interface Props {
   telemetry: CircuitTelemetry;
   cpuSnapshots: CpuDebugSnapshot[];
   onOpenFullAi?: () => void;
+  /** The real AI agent (Gemini) — same chat as the AI modal. */
+  aiPanel?: React.ReactNode;
+  /** Full device monitor (registers, memories, variables, components). */
+  monitorPanel?: React.ReactNode;
 }
 
 export const BottomDock: React.FC<Props> = ({
@@ -73,6 +78,8 @@ export const BottomDock: React.FC<Props> = ({
   telemetry,
   cpuSnapshots,
   onOpenFullAi,
+  aiPanel,
+  monitorPanel,
 }) => {
   const [txInput, setTxInput] = useState('');
   const [lineEnding, setLineEnding] = useState<'\\n' | '\\r\\n'>('\\n');
@@ -81,10 +88,6 @@ export const BottomDock: React.FC<Props> = ({
   const [scopeTrigger, setScopeTrigger] = useState<'Auto' | 'Normal' | 'Single'>('Auto');
   const [scopeEdge, setScopeEdge] = useState<'Rising' | 'Falling'>('Rising');
   const [scopeHold, setScopeHold] = useState(false);
-  const [tutorQ, setTutorQ] = useState('');
-  const [tutorMsgs, setTutorMsgs] = useState<string[]>([
-    'Ask me about your active circuit wiring, pinout, resistor math, or ESP-IDF code.',
-  ]);
 
   const criticalCount = telemetry.faults.filter((f) => f.severity === 'critical').length;
   const warnCount = telemetry.faults.filter((f) => f.severity === 'warning').length;
@@ -115,21 +118,6 @@ export const BottomDock: React.FC<Props> = ({
       .join('\n');
   }, [serialLog, showTimestamps]);
 
-  const askTutor = (prompt: string) => {
-    const q = prompt.trim();
-    if (!q) return;
-    let reply = `For ${activeBoardDef?.shortName ?? 'this circuit'}: currently drawing ${telemetry.totalCurrentMa} mA at ${telemetry.totalPowerMw} mW with ${telemetry.faults.length} electrical warning(s).`;
-    if (q.toLowerCase().includes('wiring') || q.toLowerCase().includes('check')) {
-      reply =
-        telemetry.faults.length === 0
-          ? `Wiring looks healthy on ${activeBoard?.id ?? 'canvas'} — zero short circuits or LED overcurrent faults.`
-          : `Found ${telemetry.faults.length} wiring issue(s): ${telemetry.faults[0].title} (${telemetry.faults[0].detail}).`;
-    } else if (q.toLowerCase().includes('resistor') || q.toLowerCase().includes('led')) {
-      reply = `On a 3.3V GPIO with a 2.1V green LED and 220Ω resistor, forward current is (3.3 - 2.1) / 220 ≈ 5.45 mA — bright and completely safe for the GPIO driver.`;
-    }
-    setTutorMsgs((prev) => [...prev, `You: ${q}`, `AI Tutor: ${reply}`]);
-  };
-
   return (
     <div className="bottom-dock">
       <div className="panel-header" style={{ padding: '4px 10px' }}>
@@ -156,11 +144,14 @@ export const BottomDock: React.FC<Props> = ({
           <button className={`tab-btn ${activeTab === 'cpu' ? 'active' : ''}`} onClick={() => onChangeTab('cpu')}>
             <Cpu size={12} /> CPU
           </button>
+          <button className={`tab-btn ${activeTab === 'monitor' ? 'active' : ''}`} onClick={() => onChangeTab('monitor')}>
+            <Cpu size={12} /> Monitor
+          </button>
           <button className={`tab-btn ${activeTab === 'pinout' ? 'active' : ''}`} onClick={() => onChangeTab('pinout')}>
             <Grid size={12} /> Pinout
           </button>
           <button className={`tab-btn ${activeTab === 'aitutor' ? 'active' : ''}`} onClick={() => onChangeTab('aitutor')}>
-            <Bot size={12} color="#fbbf24" /> AI Tutor
+            <Bot size={12} color="#fbbf24" /> AI Agent
           </button>
         </div>
 
@@ -531,57 +522,15 @@ export const BottomDock: React.FC<Props> = ({
           </div>
         )}
 
+        {activeTab === 'monitor' && <div style={{ height: '100%', overflow: 'hidden' }}>{monitorPanel}</div>}
+
         {activeTab === 'aitutor' && (
-          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button className="btn btn-sm" onClick={() => askTutor('Check my wiring')}>
-                  Check My Wiring
-                </button>
-                <button className="btn btn-sm" onClick={() => askTutor('Explain resistor LED math')}>
-                  Explain LED & Resistor
-                </button>
+          <div style={{ height: '100%', overflowY: 'auto' }}>
+            {aiPanel ?? (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {onOpenFullAi && <button className="btn btn-sm btn-warning" onClick={onOpenFullAi}><Sparkles size={11} /> Open AI Agent</button>}
               </div>
-              {onOpenFullAi && (
-                <button className="btn btn-sm btn-warning" onClick={onOpenFullAi}>
-                  <Sparkles size={11} /> Open Full AI Agent Studio
-                </button>
-              )}
-            </div>
-            <div
-              style={{
-                flex: 1,
-                background: '#05080f',
-                border: '1px solid var(--border)',
-                borderRadius: 6,
-                padding: 8,
-                overflowY: 'auto',
-                fontSize: 11.5,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-              }}
-            >
-              {tutorMsgs.map((m, i) => (
-                <div key={i} style={{ color: m.startsWith('You:') ? '#FF9852' : '#e2e8f0' }}>{m}</div>
-              ))}
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                askTutor(tutorQ);
-                setTutorQ('');
-              }}
-              style={{ display: 'flex', gap: 6 }}
-            >
-              <input
-                className="input"
-                value={tutorQ}
-                onChange={(e) => setTutorQ(e.target.value)}
-                placeholder="Ask AI Tutor about pins, ohms, FreeRTOS tasks, or SPICE..."
-              />
-              <button type="submit" className="btn btn-sm btn-primary">Ask</button>
-            </form>
+            )}
           </div>
         )}
       </div>

@@ -70,6 +70,10 @@ interface Props {
   onOpenUserProject: () => void;
   onSaveToBrowser: () => void;
   onImportTcs: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onOpenProjectDialog: (tab: 'computer' | 'git' | 'public') => void;
+  /** Set when the open project is linked to a folder / repo; enables Save. */
+  linkedLabel?: string;
+  onSaveLinked: () => void;
   onSaveTcs: () => void;
   onExportBom: () => void;
   onExportSvg: () => void;
@@ -133,6 +137,9 @@ export const EditorMenuBar: React.FC<Props> = ({
   onOpenUserProject,
   onSaveToBrowser,
   onImportTcs,
+  onOpenProjectDialog,
+  linkedLabel,
+  onSaveLinked,
   onSaveTcs,
   onExportBom,
   onExportSvg,
@@ -252,6 +259,10 @@ export const EditorMenuBar: React.FC<Props> = ({
                   <button className="dropdown-item" onClick={() => { onNewAnalogWorkspace(); setOpenMenu(null); }}>New Pure Analog SPICE Circuit</button>
                   <button className="dropdown-item" onClick={() => { onOpenUserProject(); setOpenMenu(null); }}>Open my-test-project (ESP32-S3)</button>
                   <button className="dropdown-item" onClick={() => { onNavigate('projects'); setOpenMenu(null); }}>My Saved Projects & Custom Parts</button>
+                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('computer'); setOpenMenu(null); }}>Open Project from Folder…</button>
+                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('git'); setOpenMenu(null); }}>Open from GitHub / Git (clone, commit, push)…</button>
+                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('public'); setOpenMenu(null); }}>Open Public GitHub Repo (read-only)…</button>
+                  <button className="dropdown-item" disabled={!linkedLabel} onClick={() => { onSaveLinked(); setOpenMenu(null); }}>{linkedLabel ? `Save to ${linkedLabel}` : 'Save to linked folder / repo'}</button>
                   <div className="dropdown-sep" />
                   <label className="dropdown-item" style={{ cursor: 'pointer' }}>
                     <FolderOpen size={13} /> Import .TCS / .JSON Project...
