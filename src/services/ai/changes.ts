@@ -1,7 +1,7 @@
 import type { BehaviorModelType, ComponentCategory, ComponentDefinition, PackageStyle, PinDef, PinType, TcsBoard, TcsComponent, TcsProject, TcsWire } from '../../types/circuit';
 import { COMPONENT_CATALOG, COMPONENT_CATEGORIES } from '../../catalog/componentCatalog';
 import { MCU_CATALOG, getStarterTemplatesForBoard, isEspBoard, getDefaultSdkConfig } from '../../catalog/mcuCatalog';
-import type { AiOperation, EditDetail, FileEdit } from './types';
+import type { AiOperation, EditDetail, FileEdit, PropEntry } from './types';
 import { boardFiles, filePath, splitPath, snapshotFiles } from './workspace';
 
 export interface OpResult {
@@ -176,6 +176,22 @@ function parseJsonObject(text: string | undefined, label: string): Record<string
   return fail(`${label} must be a JSON object`);
 }
 
+/** Typed entries → plain object. */
+export function entriesToObject(entries: PropEntry[] | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const e of entries ?? []) {
+    if (!e || typeof e.key !== 'string' || e.key === '') continue;
+    const v = e.number ?? e.string ?? e.boolean;
+    if (v !== undefined) out[e.key] = v;
+  }
+  return out;
+}
+
+/** Structured entries win over the legacy JSON-text form when both are present. */
+function readObject(entries: PropEntry[] | undefined, legacyJson: string | undefined, label: string): Record<string, unknown> {
+  return { ...parseJsonObject(legacyJson, `${label}Json`), ...entriesToObject(entries) };
+}
+
 function pinsOf(p: TcsProject, nodeId: string): string[] {
   const comp = p.components.find((c) => c.id === nodeId);
   if (comp) {
@@ -288,8 +304,12 @@ function buildDefinition(p: TcsProject, op: AiOperation, base?: ComponentDefinit
     const missing = need.filter((id) => !have.has(id));
     if (missing.length) return fail(`behavior "${behavior}" is simulated by pin id — add pin(s): ${missing.join(', ')} (needs ${need.join(', ')})`);
   }
-  const specs = op.specsJson !== undefined ? parseJsonObject(op.specsJson, 'specsJson') : base?.specs ?? {};
-  const defaultProps = op.defaultPropsJson !== undefined ? parseJsonObject(op.defaultPropsJson, 'defaultPropsJson') : base?.defaultProps ?? {};
+  const specs = op.specs !== undefined || op.specsJson !== undefined
+    ? { ...parseJsonObject(op.specsJson, 'specsJson'), ...Object.fromEntries((op.specs ?? []).map((e) => [e.key, e.value])) }
+    : base?.specs ?? {};
+  const defaultProps = op.defaultProps !== undefined || op.defaultPropsJson !== undefined
+    ? readObject(op.defaultProps, op.defaultPropsJson, 'defaultProps')
+    : base?.defaultProps ?? {};
   const kind = base?.kind ?? op.kind!;
   const name = (op.name ?? base?.name ?? kind).trim();
   return {
@@ -413,7 +433,7 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
       };
       if (op.rotation) comp.rotation = op.rotation;
       if (op.label) comp.label = op.label;
-      const props = parseJsonObject(op.propsJson, 'propsJson');
+      const props = readObject(op.props, op.propsJson, 'props');
       if (Object.keys(props).length) comp.props = props;
       p.components.push(comp);
       return `Add ${def!.name} "${id}"`;
@@ -421,7 +441,7 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
     case 'update_component': {
       const comp = p.components.find((c) => c.id === op.id);
       if (!comp) return fail(`Unknown component "${op.id}"`);
-      const props = parseJsonObject(op.propsJson, 'propsJson');
+      const props = readObject(op.props, op.propsJson, 'props');
       if (Object.keys(props).length) comp!.props = { ...(comp!.props ?? {}), ...props };
       if (op.label !== undefined) comp!.label = op.label;
       if (op.x !== undefined) comp!.x = op.x;

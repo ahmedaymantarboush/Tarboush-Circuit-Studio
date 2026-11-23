@@ -133,7 +133,7 @@ describe('model messages and history', () => {
     expect(SYSTEM_INSTRUCTION).toMatch(/POSITIONS/);
     expect(SYSTEM_INSTRUCTION).toMatch(/"line" = 1-based line number, "column" = 0-based character index/);
     expect(SYSTEM_INSTRUCTION).toMatch(/ALWAYS present and always shown/);
-    const edit = (RESPONSE_SCHEMA.properties.operations.items.properties.edits.items.properties) as any;
+    const edit = ((RESPONSE_SCHEMA as any).properties.operations.items.properties.edits.items.properties) as any;
     expect(Object.keys(edit)).toEqual(expect.arrayContaining(['line', 'column', 'deleteLength']));
     expect(edit.kind.enum).toContain('splice');
   });

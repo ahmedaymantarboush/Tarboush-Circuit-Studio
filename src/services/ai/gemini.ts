@@ -1,5 +1,6 @@
 import type { AiReply, AiSettings } from './types';
-import { RESPONSE_SCHEMA } from './prompt';
+import { FLAT_RESPONSE_SCHEMA, STRICT_RESPONSE_SCHEMA } from './schema';
+import { WEB_JSON_ADDENDUM } from './prompt';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -73,11 +74,8 @@ export function sanitizeOperation(raw: any): any {
     if (v === '' && k !== 'content') continue;
     if (Array.isArray(v) && v.length === 0) continue;
     if (['x', 'y', 'rotation'].includes(k) && !POSITIONED.has(String(raw.type))) continue;
-    if (k === 'edits' && Array.isArray(v)) {
-      op.edits = v.map((e) => Object.fromEntries(Object.entries(e ?? {}).filter(([, x]) => x !== null && x !== undefined)));
-      continue;
-    }
-    op[k] = v;
+    // nested structures (edits, props, pins, specs): drop null / undefined members only
+    op[k] = Array.isArray(v) ? v.map((e) => (e && typeof e === 'object' ? Object.fromEntries(Object.entries(e).filter(([, x]) => x !== null && x !== undefined)) : e)) : v;
   }
   return op;
 }
@@ -103,6 +101,18 @@ export function parseReply(text: string): AiReply {
   };
 }
 
+/**
+ * Structured output negotiation. Strict (union) schema first; if the model rejects it, the flat schema; if it rejects
+ * that too, plain JSON mode with the contract written into the prompt. The level that worked is remembered.
+ */
+type SchemaMode = 'strict' | 'flat' | 'none';
+const ORDER: SchemaMode[] = ['strict', 'flat', 'none'];
+let schemaMode: SchemaMode = 'strict';
+export const resetSchemaMode = () => {
+  schemaMode = 'strict';
+};
+const SCHEMA_REJECTED = /schema|anyof|any_of|nesting|too many|too complex|constraint|states|unsupported/i;
+
 export async function generate(
   settings: AiSettings,
   systemInstruction: string,
@@ -111,20 +121,29 @@ export async function generate(
   signal?: AbortSignal,
 ): Promise<{ reply: AiReply; raw: string }> {
   if (!settings.apiKey) throw new GeminiError('Add your Gemini API key in AI settings first.');
-  const res = await fetchImpl(`${BASE}/models/${encodeURIComponent(settings.model)}:generateContent`, {
-    method: 'POST',
-    headers: headers(settings.apiKey),
-    signal,
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents,
-      generationConfig: {
-        temperature: settings.temperature,
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
-      },
-    }),
-  });
+  const call = (mode: SchemaMode) =>
+    fetchImpl(`${BASE}/models/${encodeURIComponent(settings.model)}:generateContent`, {
+      method: 'POST',
+      headers: headers(settings.apiKey),
+      signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: mode === 'none' ? `${systemInstruction}\n\n${WEB_JSON_ADDENDUM}` : systemInstruction }] },
+        contents,
+        generationConfig: {
+          temperature: settings.temperature,
+          responseMimeType: 'application/json',
+          ...(mode === 'none' ? {} : { responseSchema: mode === 'strict' ? STRICT_RESPONSE_SCHEMA : FLAT_RESPONSE_SCHEMA }),
+        },
+      }),
+    });
+
+  let res = await call(schemaMode);
+  while (!res.ok && res.status === 400 && schemaMode !== 'none') {
+    const msg = await readError(res.clone());
+    if (!SCHEMA_REJECTED.test(msg) || /api key/i.test(msg)) break;
+    schemaMode = ORDER[ORDER.indexOf(schemaMode) + 1];
+    res = await call(schemaMode);
+  }
   if (!res.ok) {
     const msg = await readError(res);
     const hint =

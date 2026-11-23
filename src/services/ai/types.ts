@@ -60,6 +60,14 @@ export type AiOpType =
   | 'update_component_definition'
   | 'delete_component_definition';
 
+/** Typed key/value pair (structured replacement for JSON-in-a-string). Exactly one value field is set. */
+export interface PropEntry {
+  key: string;
+  number?: number;
+  string?: string;
+  boolean?: boolean;
+}
+
 export interface AiPin {
   id: string;
   label?: string;
@@ -88,7 +96,9 @@ export interface AiOperation {
   y?: number;
   rotation?: number;
   label?: string;
-  /** JSON object text, e.g. {"resistance":330}. */
+  /** Component properties as typed entries. */
+  props?: PropEntry[];
+  /** @deprecated JSON text form; still accepted from older replies / the web-session fallback. */
   propsJson?: string;
 
   // wires
@@ -109,6 +119,9 @@ export interface AiOperation {
   height?: number;
   datasheetUrl?: string;
   pins?: AiPin[];
+  specs?: Array<{ key: string; value: string }>;
+  defaultProps?: PropEntry[];
+  /** @deprecated JSON text forms, still accepted. */
   specsJson?: string;
   defaultPropsJson?: string;
   i2cAddress?: number;

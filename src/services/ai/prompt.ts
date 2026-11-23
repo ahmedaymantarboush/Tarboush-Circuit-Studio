@@ -27,13 +27,13 @@ FILE OPERATIONS
 - delete_file {path}, move_file {from,to} (rename or move to another board), copy_file {from,to}.
 
 CIRCUIT OPERATIONS
-- add_component {kind, id?, x?, y?, rotation?, label?, propsJson?}: "kind" MUST be one of the catalog kinds below. propsJson is a JSON object text such as {"resistance":330}.
-- update_component {id, propsJson?, label?, x?, y?, rotation?}, remove_component {id} (also removes its wires).
+- add_component {kind, id?, x?, y?, rotation?, label?, props?}: "kind" MUST be one of the catalog kinds below. "props" is a LIST of typed entries, e.g. [{"key":"resistance","number":330},{"key":"color","string":"#22c55e"},{"key":"commonAnode","boolean":true}] — set exactly one of number / string / boolean per entry. Never put JSON text inside a string.
+- update_component {id, props?, label?, x?, y?, rotation?}, remove_component {id} (also removes its wires).
 - add_wire {fromNode, fromPin, toNode, toPin}: node ids are component or board ids; pin ids MUST exist (see catalog / board pin lists). remove_wire {id} or by endpoints.
 - add_board {boardKind, id?, x?, y?, languageMode?, serialBaudRate?}, update_board {id, languageMode?, serialBaudRate?, label?}, remove_board {id}.
 
 NEW PARTS (when the catalog has no suitable component)
-- create_component_definition {kind, name, partNumber, category, description, packageStyle, behavior, bodyColor?, width?, height?, datasheetUrl?, pins[], specsJson?, defaultPropsJson?, i2cAddress?}: defines a custom part, then use add_component with that kind (in the same reply, after it).
+- create_component_definition {kind, name, partNumber, category, description, packageStyle, behavior, bodyColor?, width?, height?, datasheetUrl?, pins[], specs?, defaultProps?, i2cAddress?}: "specs" is a list of {key, value} text pairs and "defaultProps" a list of typed entries like "props": defines a custom part, then use add_component with that kind (in the same reply, after it).
   pins: [{id, label?, side: left|right|top|bottom, offset?, type}] — type is one of vcc, gnd, gpio, adc, pwm, i2c_sda, i2c_scl, spi_mosi, spi_miso, spi_sck, spi_cs, uart_tx, uart_rx, onewire, passive. Order pins as on the real part / module header. Omit offset to auto-place.
   behavior picks the simulation model (see BEHAVIOR REFERENCE). Electrical behaviors look pins up by ID, so reuse those ids exactly. For ICs / modules with no electrical model use i2c-device, spi-device, uart-device, analog-sensor or none.
   Only define a part when you are confident of its real pinout and electrical limits from its datasheet; say which datasheet you relied on and any assumption in "message". Leave datasheetUrl empty unless you are sure of the URL. Never invent pins.
@@ -100,62 +100,8 @@ export function projectContext(project: TcsProject, telemetry?: CircuitTelemetry
   ].filter((l) => l !== '').join('\n');
 }
 
-// Gemini response schema (OpenAPI subset). Flat: all operation fields optional.
-const str = { type: 'STRING' } as const;
-const num = { type: 'NUMBER' } as const;
-
-export const RESPONSE_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    message: str,
-    requestFiles: { type: 'ARRAY', items: str },
-    operations: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          type: {
-            type: 'STRING',
-            enum: [
-              'create_file', 'write_file', 'edit_file', 'delete_file', 'move_file', 'copy_file',
-              'add_component', 'update_component', 'remove_component', 'add_wire', 'remove_wire',
-              'add_board', 'update_board', 'remove_board',
-              'create_component_definition', 'update_component_definition', 'delete_component_definition',
-            ],
-          },
-          reason: str,
-          path: str, content: str, from: str, to: str,
-          edits: {
-            type: 'ARRAY',
-            items: {
-              type: 'OBJECT',
-              properties: {
-                kind: { type: 'STRING', enum: ['replace', 'insert_after', 'insert_before', 'delete', 'append', 'prepend', 'replace_lines', 'splice'] },
-                find: str, text: str, replaceAll: { type: 'BOOLEAN' }, startLine: num, endLine: num, line: num, column: num, deleteLength: num,
-              },
-              required: ['kind'],
-            },
-          },
-          id: str, kind: str, x: num, y: num, rotation: num, label: str, propsJson: str,
-          fromNode: str, fromPin: str, toNode: str, toPin: str,
-          name: str, partNumber: str, category: str, description: str, packageStyle: str, behavior: str, bodyColor: str,
-          width: num, height: num, datasheetUrl: str, specsJson: str, defaultPropsJson: str, i2cAddress: num, typicalCurrentMa: num, logicExpression: str,
-          pins: {
-            type: 'ARRAY',
-            items: {
-              type: 'OBJECT',
-              properties: { id: str, label: str, side: { type: 'STRING', enum: ['left', 'right', 'top', 'bottom'] }, offset: num, type: str },
-              required: ['id'],
-            },
-          },
-          boardKind: str, languageMode: str, serialBaudRate: num,
-        },
-        required: ['type'],
-      },
-    },
-  },
-  required: ['message'],
-} as const;
+// Gemini response schemas live in ./schema.ts. The flat one keeps the old export name for tooling and tests.
+export { FLAT_RESPONSE_SCHEMA as RESPONSE_SCHEMA, STRICT_RESPONSE_SCHEMA } from './schema';
 
 /**
  * The web-session transport has no response-schema parameter, so the contract is spelled out in text and the model
@@ -164,7 +110,7 @@ export const RESPONSE_SCHEMA = {
 export const WEB_JSON_ADDENDUM = `OUTPUT CONTRACT (strict): reply with exactly ONE JSON object and nothing else — no markdown fences, no text before or after.
 Shape: {"message": string, "requestFiles"?: string[], "operations"?: Operation[]}
 Operation = {"type": <one of the operation names above>, "reason"?: string, plus only the fields that operation uses:
- path, content, from, to, edits[{kind, line, column, find?, text?, deleteLength?, replaceAll?, startLine?, endLine?}] (kind may also be splice; line is 1-based, column a 0-based character index), id, kind, x, y, rotation, label, propsJson (JSON text),
+ path, content, from, to, edits[{kind, line, column, find?, text?, deleteLength?, replaceAll?, startLine?, endLine?}] (kind may also be splice; line is 1-based, column a 0-based character index), id, kind, x, y, rotation, label, props[{key, number|string|boolean}],
  fromNode, fromPin, toNode, toPin, boardKind, languageMode, serialBaudRate,
- name, partNumber, category, description, packageStyle, behavior, bodyColor, width, height, datasheetUrl, pins[{id,label?,side?,offset?,type?}], specsJson, defaultPropsJson, i2cAddress, typicalCurrentMa, logicExpression}.
+ name, partNumber, category, description, packageStyle, behavior, bodyColor, width, height, datasheetUrl, pins[{id,label?,side?,offset?,type?}], specs[{key,value}], defaultProps[{key, number|string|boolean}], i2cAddress, typicalCurrentMa, logicExpression}.
 Escape newlines inside string values as \n so the JSON stays valid. Keep "message" short; put code in "content"/"edits", never in "message".`;
