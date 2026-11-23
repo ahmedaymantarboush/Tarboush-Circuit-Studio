@@ -334,7 +334,7 @@ export interface CircuitTelemetry {
 export interface ProtocolEvent {
   id: string;
   timeMs: number;
-  bus: 'UART' | 'I2C' | 'SPI' | '1-Wire' | 'NFC' | 'WiFi' | 'PWM';
+  bus: 'UART' | 'I2C' | 'I2S' | 'SPI' | '1-Wire' | 'NFC' | 'WiFi' | 'PWM';
   boardId: string;
   summary: string;
   detail: string;

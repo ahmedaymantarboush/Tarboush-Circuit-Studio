@@ -10,6 +10,7 @@ import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { I2cBusFactory } from './devices/factory';
+import { I2sRouter } from './devices/i2s';
 import type { CameraVisualState } from './camera';
 import { buildComponentMonitor, type BoardMonitor, type ComponentMonitorEntry } from './monitor';
 import {
@@ -41,6 +42,7 @@ export interface PeripheralVisualState {
 export class SimulationEngine {
   private runners = new Map<string, BoardRunner>();
   private i2c = new Map<string, I2cBusFactory>();
+  private i2s = new Map<string, I2sRouter>();
   private spiceMem: SpiceMemoryState = createSpiceMemory();
   private latestTelemetry: CircuitTelemetry;
   private serialLogs: Record<string, string> = {};
@@ -93,6 +95,18 @@ export class SimulationEngine {
     {
       const boardDefForBus = getBoardDefinition(board.boardKind, this.customBoards);
       const startTime = this.i2c.get(board.id)?.['ctx']?.startTime ?? new Date();
+      this.i2s.set(
+        board.id,
+        new I2sRouter(
+          {
+            project: () => this.project,
+            voltage: (c, p) => this.latestTelemetry.nodeVoltages[`${c}:${p}`] ?? 0,
+            customComponents: this.customComponents,
+          },
+          board.id,
+          boardDefForBus,
+        ),
+      );
       this.i2c.set(
         board.id,
         new I2cBusFactory(
@@ -153,6 +167,7 @@ export class SimulationEngine {
         },
         readNfcUid: () => this.readNfcUid(),
         i2cBus: (sda, scl) => this.i2c.get(board.id)!.bus(sda, scl),
+        i2sRouter: () => this.i2s.get(board.id)!,
         onLcdCommand: (cmd) => {
           const lcds = this.project.components.filter((c) => c.kind.startsWith('lcd-'));
           for (const lcd of lcds) {
@@ -343,6 +358,13 @@ export class SimulationEngine {
       this.customBoards,
       this.customComponents
     );
+
+    // Parts with firmware-driven audio state (mic level, amplifier gain / output level)
+    for (const router of this.i2s.values()) {
+      for (const [id, st] of Object.entries(router.snapshot())) {
+        this.latestTelemetry.componentStates[id] = { ...(this.latestTelemetry.componentStates[id] ?? {}), ...st };
+      }
+    }
 
     // Record Oscilloscope channels (CH1-CH4 from oscilloscope pod or active board first 4 driven/wired pins)
     const ch = this.sampleOscilloscopeChannels();

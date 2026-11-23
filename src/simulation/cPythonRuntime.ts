@@ -8,6 +8,7 @@ import type {
 import type { McuPinDriveState } from './spiceSolver';
 import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './monitor';
 import type { I2cBus } from './devices/i2c';
+import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
 
 export interface PeripheralBusCallbacks {
@@ -26,6 +27,8 @@ export interface PeripheralBusCallbacks {
   onCameraState?: (state: CameraVisualState) => void;
   /** The I2C bus this board's SDA/SCL are wired to (devices attach only when wired AND powered). */
   i2cBus?: (sdaGpio?: number, sclGpio?: number) => I2cBus;
+  /** I2S routing to wired microphones / amplifiers. */
+  i2sRouter?: () => I2sRouter;
 }
 
 interface Token {
@@ -77,6 +80,31 @@ interface CooperativeTask {
   sleepUntilMs: number;
   finished: boolean;
   returnValue?: any;
+}
+
+/**
+ * Lexical scope chain. A block's scope sees (and assigns to) its parents' variables; `declare` creates a new
+ * (possibly shadowing) variable. Plain `Map` copies lost every assignment made inside an `if` / loop body.
+ */
+class Scope extends Map<string, any> {
+  constructor(private parent?: Scope) {
+    super();
+  }
+  declare(name: string, value: any): this {
+    super.set(name, value);
+    return this;
+  }
+  override has(name: string): boolean {
+    return super.has(name) || (this.parent?.has(name) ?? false);
+  }
+  override get(name: string): any {
+    return super.has(name) ? super.get(name) : this.parent?.get(name);
+  }
+  override set(name: string, value: any): this {
+    if (super.has(name) || !this.parent?.has(name)) super.set(name, value);
+    else this.parent.set(name, value);
+    return this;
+  }
 }
 
 class ReturnSignal {
@@ -456,6 +484,26 @@ class CParser {
     return { kind: 'expr', expr, line };
   }
 
+  /** `[N]` after a declarator: returns the size expression (undefined for `[]`), skipping any further dimensions. */
+  private parseArrayDims(): { present: boolean; size?: ExprNode } {
+    if (this.peek().value !== '[') return { present: false };
+    this.next();
+    let size: ExprNode | undefined;
+    if (this.peek().value !== ']') {
+      try {
+        size = this.parseExpr();
+      } catch {
+        while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
+      }
+    }
+    this.match(']');
+    while (this.peek().value === '[') {
+      while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
+      this.match(']');
+    }
+    return { present: true, size };
+  }
+
   private parseVarDecl(consumeMultiple: boolean): StmtNode | null {
     const line = this.peek().line;
     const typeFirst = this.peek().value;
@@ -466,11 +514,7 @@ class CParser {
       return null;
     }
     const name = this.next().value;
-    // Skip C array size `[16]`
-    if (this.peek().value === '[') {
-      while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
-      this.match(']');
-    }
+    const dims = this.parseArrayDims();
     let init: ExprNode | undefined;
     if (this.match('=')) {
       if (this.peek().value === '{') {
@@ -490,6 +534,7 @@ class CParser {
       init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args };
     }
 
+    if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [dims.size] };
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
 
@@ -499,12 +544,10 @@ class CParser {
         while (this.peek().value === '*' || this.peek().value === '&') this.next();
         if (this.peek().type !== 'id') break;
         const n = this.next().value;
-        if (this.peek().value === '[') {
-          while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
-          this.match(']');
-        }
+        const d2 = this.parseArrayDims();
         let extra: ExprNode | undefined;
         if (this.match('=')) extra = this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr();
+        if (!extra && d2.present && d2.size) extra = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [d2.size] };
         if (!extra && DEFAULT_CONSTRUCTED.has(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         rest.push({ kind: 'var', name: n, init: extra, line });
@@ -663,7 +706,7 @@ class CParser {
       return { kind: 'unary', op: v, arg: this.parseUnary() };
     }
     // Handle C cast `(int)x`
-    if (v === '(' && C_TYPE_KEYWORDS.has(this.peek(1).value) && this.peek(2).value === ')') {
+    if (v === '(' && (C_TYPE_KEYWORDS.has(this.peek(1).value) || (this.peek(1).type === 'id' && this.peek(1).value.endsWith('_t'))) && this.peek(2).value === ')') {
       this.next();
       this.next();
       this.next();
@@ -888,7 +931,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const fn = this.functions.get('app_main')!;
       this.tasks.push({
         name: 'app_main',
-        stack: [{ stmts: fn.body, ip: 0, scope: new Map() }],
+        stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
         sleepUntilMs: 0,
         finished: false,
       });
@@ -898,7 +941,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const fn = this.functions.get('setup')!;
         this.tasks.push({
           name: 'arduino_setup',
-          stack: [{ stmts: fn.body, ip: 0, scope: new Map() }],
+          stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
           sleepUntilMs: 0,
           finished: false,
         });
@@ -908,7 +951,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const fn = this.functions.get('loop')!;
           this.tasks.push({
             name: 'arduino_loop',
-            stack: [{ stmts: fn.body, ip: 0, scope: new Map() }],
+            stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
             sleepUntilMs: 0,
             finished: false,
           });
@@ -918,7 +961,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const fn = this.functions.get('main')!;
       this.tasks.push({
         name: 'main',
-        stack: [{ stmts: fn.body, ip: 0, scope: new Map() }],
+        stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
         sleepUntilMs: 0,
         finished: false,
       });
@@ -995,6 +1038,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       for (const [i, n] of ['MPU6050_RANGE_2_G', 'MPU6050_RANGE_4_G', 'MPU6050_RANGE_8_G', 'MPU6050_RANGE_16_G'].entries()) g.set(n, i);
       for (const [i, n] of ['MPU6050_RANGE_250_DEG', 'MPU6050_RANGE_500_DEG', 'MPU6050_RANGE_1000_DEG', 'MPU6050_RANGE_2000_DEG'].entries()) g.set(n, i);
       g.set('I2C_NUM_0', 0); g.set('I2C_NUM_1', 1);
+      const i2s: Record<string, number> = {
+        I2S_NUM_0: 0, I2S_NUM_1: 1, I2S_NUM_AUTO: -1, I2S_ROLE_MASTER: 0, I2S_ROLE_SLAVE: 1,
+        I2S_DATA_BIT_WIDTH_16BIT: 16, I2S_DATA_BIT_WIDTH_24BIT: 24, I2S_DATA_BIT_WIDTH_32BIT: 32,
+        I2S_SLOT_MODE_MONO: 1, I2S_SLOT_MODE_STEREO: 2, I2S_STD_SLOT_LEFT: 1, I2S_STD_SLOT_RIGHT: 2, I2S_STD_SLOT_BOTH: 3,
+        I2S_GPIO_UNUSED: -1, I2S_PIN_NO_CHANGE: -1,
+        I2S_MODE_MASTER: 1, I2S_MODE_SLAVE: 2, I2S_MODE_TX: 4, I2S_MODE_RX: 8,
+        I2S_BITS_PER_SAMPLE_16BIT: 16, I2S_BITS_PER_SAMPLE_24BIT: 24, I2S_BITS_PER_SAMPLE_32BIT: 32,
+        I2S_CHANNEL_FMT_RIGHT_LEFT: 0, I2S_CHANNEL_FMT_ALL_RIGHT: 1, I2S_CHANNEL_FMT_ALL_LEFT: 2, I2S_CHANNEL_FMT_ONLY_RIGHT: 3, I2S_CHANNEL_FMT_ONLY_LEFT: 4,
+        I2S_COMM_FORMAT_STAND_I2S: 1, I2S_COMM_FORMAT_I2S: 1, I2S_COMM_FORMAT_STAND_MSB: 2, I2S_COMM_FORMAT_I2S_MSB: 2,
+        I2S_CLK_SRC_DEFAULT: 0, ESP_INTR_FLAG_LEVEL1: 2, portMAX_DELAY: 0x7fffffff,
+      };
+      for (const [k, v] of Object.entries(i2s)) g.set(k, v);
+      g.set('M_PI', Math.PI); g.set('PI', Math.PI); g.set('NULL', 0);
       g.set('HEX', 16); g.set('DEC', 10); g.set('OCT', 8); g.set('BIN', 2);
     }
     // ---- esp32-camera driver constants + the board's camera_pins.h macros ----
@@ -1037,6 +1093,52 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.pinDrives;
   }
 
+
+
+  // ───────────── I2S ─────────────
+
+  private i2sPorts = new Map<number, { fmt: I2sFormat; pins: I2sPins }>();
+
+  private i2sPort(id: number) {
+    let p = this.i2sPorts.get(id);
+    if (!p) {
+      p = { fmt: { sampleRate: 44100, bits: 32, slots: 'stereo' }, pins: {} };
+      this.i2sPorts.set(id, p);
+    }
+    return p;
+  }
+
+  private setRef(ref: any, value: unknown) {
+    if (ref && typeof ref === 'object' && ref.__ref) ref.set(value);
+  }
+
+  private i2sRead(port: { fmt: I2sFormat; pins: I2sPins }, buf: unknown, bytes: number, outRef: unknown): number {
+    const per = port.fmt.bits / 8;
+    const count = Math.max(0, Math.floor(bytes / per));
+    const data = this.callbacks.i2sRouter?.().read(port.pins, count, port.fmt) ?? new Array<number>(count).fill(0);
+    if (Array.isArray(buf)) data.forEach((v, i) => { buf[i] = v; });
+    this.setRef(outRef, count * per);
+    this.callbacks.onProtocolEvent({
+      bus: 'I2S', boardId: this.board.id,
+      summary: `I2S RX ${count} words @ ${port.fmt.sampleRate} Hz`,
+      detail: this.callbacks.i2sRouter?.().read ? `${port.fmt.bits}-bit ${port.fmt.slots}` : 'no router',
+    });
+    return 0;
+  }
+
+  private i2sWrite(port: { fmt: I2sFormat; pins: I2sPins }, buf: unknown, bytes: number, outRef: unknown): number {
+    const per = port.fmt.bits / 8;
+    const count = Math.max(0, Math.floor(bytes / per));
+    const samples = Array.isArray(buf) ? buf.slice(0, count).map((v) => Number(v) | 0) : [];
+    this.callbacks.i2sRouter?.().write(port.pins, samples, port.fmt);
+    this.setRef(outRef, count * per);
+    this.callbacks.onProtocolEvent({
+      bus: 'I2S', boardId: this.board.id,
+      summary: `I2S TX ${count} words @ ${port.fmt.sampleRate} Hz`,
+      detail: `${port.fmt.bits}-bit ${port.fmt.slots}`,
+    });
+    return 0;
+  }
 
   // ───────────── I2C ─────────────
 
@@ -1413,7 +1515,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
                 const fn = this.functions.get('loop')!;
                 this.tasks.push({
                   name: 'arduino_loop',
-                  stack: [{ stmts: fn.body, ip: 0, scope: new Map() }],
+                  stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
                   sleepUntilMs: this.simTimeMs,
                   finished: false,
                 });
@@ -1422,7 +1524,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             } else if (this.arduinoMode && task.name === 'arduino_loop') {
               // Restart Arduino loop() on next frame
               const fn = this.functions.get('loop')!;
-              task.stack = [{ stmts: fn.body, ip: 0, scope: new Map() }];
+              task.stack = [{ stmts: fn.body, ip: 0, scope: new Scope() }];
               task.sleepUntilMs = this.simTimeMs + 1;
               break;
             } else {
@@ -1526,12 +1628,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.currentLine = stmt.line;
     switch (stmt.kind) {
       case 'block': {
-        task.stack.push({ stmts: stmt.body, ip: 0, scope: new Map(scope) });
+        task.stack.push({ stmts: stmt.body, ip: 0, scope: new Scope(scope as Scope) });
         return;
       }
       case 'var': {
         const val = stmt.init ? this.evalExpr(stmt.init, scope) : 0;
-        scope.set(stmt.name, val);
+        (scope as Scope).declare(stmt.name, val);
         return;
       }
       case 'expr': {
@@ -1542,14 +1644,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (this.evalExpr(stmt.cond, scope)) {
           const branch = stmt.thenBranch;
           if (branch.kind === 'block') {
-            task.stack.push({ stmts: branch.body, ip: 0, scope: new Map(scope) });
+            task.stack.push({ stmts: branch.body, ip: 0, scope: new Scope(scope as Scope) });
           } else {
             this.execStmt(branch, scope, task);
           }
         } else if (stmt.elseBranch) {
           const branch = stmt.elseBranch;
           if (branch.kind === 'block') {
-            task.stack.push({ stmts: branch.body, ip: 0, scope: new Map(scope) });
+            task.stack.push({ stmts: branch.body, ip: 0, scope: new Scope(scope as Scope) });
           } else {
             this.execStmt(branch, scope, task);
           }
@@ -1561,7 +1663,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         task.stack.push({
           stmts,
           ip: 0,
-          scope: new Map(scope),
+          scope: new Scope(scope as Scope),
           loopKind: 'while',
           cond: stmt.cond,
           loopPhase: 'cond',
@@ -1573,7 +1675,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         task.stack.push({
           stmts,
           ip: 0,
-          scope: new Map(scope),
+          scope: new Scope(scope as Scope),
           loopKind: 'doWhile',
           cond: stmt.cond,
           loopPhase: 'body',
@@ -1581,7 +1683,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'for': {
-        const forScope = new Map(scope);
+        const forScope = new Scope(scope as Scope);
         if (stmt.init) {
           if (stmt.init.kind === 'var') {
             forScope.set(stmt.init.name, stmt.init.init ? this.evalExpr(stmt.init.init, forScope) : 0);
@@ -1638,6 +1740,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return expr.elements.map((e) => this.evalExpr(e, scope));
       case 'unary': {
         const v = this.evalExpr(expr.arg, scope);
+        if (expr.op === '&' && expr.arg.kind === 'id' && (v === null || typeof v !== 'object')) {
+          // address-of a plain variable = out-parameter reference (read with .get(), write with .set())
+          const name = expr.arg.name;
+          return { __ref: true, get: () => this.lookupVar(name, scope), set: (x: unknown) => { this.assignVar(name, x, scope); } };
+        }
+        if (expr.op === '*' && v && typeof v === 'object' && v.__ref) return v.get();
         if (expr.op === '!') return v ? 0 : 1;
         if (expr.op === '-') return -Number(v);
         if (expr.op === '+') return +Number(v);
@@ -1731,6 +1839,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     if (callee.kind === 'id') {
       const fnName = callee.name;
+      if (fnName === '__newarr') {
+        const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[0] ?? 0)) || 0));
+        return new Array(n).fill(0);
+      }
       if (fnName === '__struct') {
         const obj: Record<string, any> = {};
         for (let i = 0; i + 1 < args.length; i += 2) {
@@ -1744,7 +1856,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // User-defined synchronous call (for helper functions without yields)
       const userFn = this.functions.get(fnName);
       if (userFn) {
-        const local = new Map<string, any>();
+        const local = new Scope();
         userFn.params.forEach((p, idx) => local.set(p, args[idx] ?? 0));
         try {
           for (const st of userFn.body) {
@@ -1769,12 +1881,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private execSyncStmt(stmt: StmtNode, scope: Map<string, any>): void {
     switch (stmt.kind) {
       case 'block': {
-        const child = new Map(scope);
+        const child = new Scope(scope as Scope);
         for (const s of stmt.body) this.execSyncStmt(s, child);
         return;
       }
       case 'var':
-        scope.set(stmt.name, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
+        (scope as Scope).declare(stmt.name, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
         return;
       case 'expr':
         this.evalExpr(stmt.expr, scope);
@@ -1785,6 +1897,31 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       case 'return':
         throw new ReturnSignal(stmt.value ? this.evalExpr(stmt.value, scope) : undefined);
+      case 'break':
+        throw new BreakSignal();
+      case 'continue':
+        throw new ContinueSignal();
+      case 'while':
+      case 'doWhile':
+      case 'for': {
+        // Helper functions called from expressions run to completion: loops iterate here (bounded so a bad loop cannot hang the UI).
+        const loopScope = new Scope(scope as Scope);
+        if (stmt.kind === 'for' && stmt.init) this.execSyncStmt(stmt.init, loopScope);
+        const cond = () => (stmt.cond ? Boolean(this.evalExpr(stmt.cond, loopScope)) : true);
+        let guard = 0;
+        let first = stmt.kind === 'doWhile';
+        while ((first || cond()) && guard++ < 2_000_000) {
+          first = false;
+          try {
+            this.execSyncStmt(stmt.body, loopScope);
+          } catch (sig) {
+            if (sig instanceof BreakSignal) break;
+            if (!(sig instanceof ContinueSignal)) throw sig;
+          }
+          if (stmt.kind === 'for' && stmt.post) this.evalExpr(stmt.post, loopScope);
+        }
+        return;
+      }
       default:
         return;
     }
@@ -1863,7 +2000,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             if (!this.tasks.some((t) => t.name === fnName)) {
               this.tasks.push({
                 name: fnName,
-                stack: [{ stmts: fn.body, ip: 0, scope: new Map() }],
+                stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
                 sleepUntilMs: this.simTimeMs,
                 finished: false,
               });
@@ -1889,8 +2026,77 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.callbacks.onSerialOut(msg);
         return msg.length;
       }
+      // ---- I2S: legacy driver (i2s_driver_install/i2s_read/i2s_write) and ESP-IDF 5 std channels ----
+      case 'i2s_driver_install': {
+        const port = this.i2sPort(Number(args[0] ?? 0));
+        const cfg = (args[1] && typeof args[1] === 'object' ? args[1] : {}) as Record<string, any>;
+        port.fmt = {
+          sampleRate: Number(cfg.sample_rate ?? 44100) || 44100,
+          bits: [16, 24, 32].includes(Number(cfg.bits_per_sample)) ? Number(cfg.bits_per_sample) : 16,
+          // I2S_CHANNEL_FMT_RIGHT_LEFT=0 ALL_RIGHT=1 ALL_LEFT=2 ONLY_RIGHT=3 ONLY_LEFT=4
+          slots: [2, 4].includes(Number(cfg.channel_format)) ? 'left' : [1, 3].includes(Number(cfg.channel_format)) ? 'right' : 'stereo',
+        };
+        return 0;
+      }
+      case 'i2s_set_pin': {
+        const port = this.i2sPort(Number(args[0] ?? 0));
+        const p = (args[1] && typeof args[1] === 'object' ? args[1] : {}) as Record<string, any>;
+        port.pins = { bclk: Number(p.bck_io_num ?? -1), ws: Number(p.ws_io_num ?? -1), dout: Number(p.data_out_num ?? -1), din: Number(p.data_in_num ?? -1) };
+        return 0;
+      }
+      case 'i2s_start': case 'i2s_stop': case 'i2s_zero_dma_buffer': case 'i2s_driver_uninstall': case 'i2s_set_clk':
+      case 'i2s_channel_enable': case 'i2s_channel_disable': case 'i2s_del_channel':
+        return 0;
+      case 'i2s_read':
+        return this.i2sRead(this.i2sPort(Number(args[0] ?? 0)), args[1], Number(args[2] ?? 0), args[3]);
+      case 'i2s_write':
+        return this.i2sWrite(this.i2sPort(Number(args[0] ?? 0)), args[1], Number(args[2] ?? 0), args[3]);
+      case 'i2s_new_channel': {
+        const cfg = (args[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, any>;
+        const port = Number(cfg.id ?? 0);
+        const mk = (dir: 'tx' | 'rx') => ({ __i2sChan: true, port, dir });
+        if (args[1] && args[1].__ref) args[1].set(mk('tx'));
+        if (args[2] && args[2].__ref) args[2].set(mk('rx'));
+        return 0;
+      }
+      case 'i2s_channel_init_std_mode': {
+        const h = args[0];
+        const cfg = (args[1] && typeof args[1] === 'object' ? args[1] : {}) as Record<string, any>;
+        if (!h || !h.__i2sChan) return 0x102; // ESP_ERR_INVALID_ARG
+        const port = this.i2sPort(h.port);
+        const bits = Number(cfg.slot_cfg?.data_bit_width ?? 32);
+        const mono = Number(cfg.slot_cfg?.slot_mode ?? 2) === 1;
+        const mask = Number(cfg.slot_cfg?.slot_mask ?? (mono ? 1 : 3));
+        port.fmt = { sampleRate: Number(cfg.clk_cfg?.sample_rate_hz ?? 44100) || 44100, bits: [16, 24, 32].includes(bits) ? bits : 32, slots: mono ? (mask === 2 ? 'right' : 'left') : 'stereo' };
+        const g = (cfg.gpio_cfg ?? {}) as Record<string, any>;
+        port.pins = { bclk: Number(g.bclk ?? -1), ws: Number(g.ws ?? -1), dout: Number(g.dout ?? -1), din: Number(g.din ?? -1) };
+        return 0;
+      }
+      case 'i2s_channel_read': {
+        const h = args[0];
+        return h && h.__i2sChan ? this.i2sRead(this.i2sPort(h.port), args[1], Number(args[2] ?? 0), args[3]) : 0x102;
+      }
+      case 'i2s_channel_write': {
+        const h = args[0];
+        return h && h.__i2sChan ? this.i2sWrite(this.i2sPort(h.port), args[1], Number(args[2] ?? 0), args[3]) : 0x102;
+      }
+      case 'I2S_CHANNEL_DEFAULT_CONFIG':
+        return { id: Number(args[0] ?? 0), role: Number(args[1] ?? 0) };
+      case 'I2S_STD_CLK_DEFAULT_CONFIG':
+        return { sample_rate_hz: Number(args[0] ?? 44100) };
+      case 'I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG':
+      case 'I2S_STD_MSB_SLOT_DEFAULT_CONFIG':
+        return { data_bit_width: Number(args[0] ?? 32), slot_mode: Number(args[1] ?? 2), slot_mask: Number(args[1] ?? 2) === 1 ? 1 : 3 };
       case 'F':
         return args[0];
+      case 'sin': case 'sinf': return Math.sin(Number(args[0] ?? 0));
+      case 'cos': case 'cosf': return Math.cos(Number(args[0] ?? 0));
+      case 'sqrt': case 'sqrtf': return Math.sqrt(Number(args[0] ?? 0));
+      case 'fabs': case 'fabsf': return Math.abs(Number(args[0] ?? 0));
+      case 'floor': return Math.floor(Number(args[0] ?? 0));
+      case 'ceil': return Math.ceil(Number(args[0] ?? 0));
+      case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
+      case 'sizeof': return Array.isArray(args[0]) ? args[0].length * 4 : 4;
       case 'esp_camera_init':
         return this.camera ? this.camera.init(args[0] && typeof args[0] === 'object' ? args[0] : {}) : ESP_ERR_NOT_FOUND;
       case 'esp_camera_deinit':
