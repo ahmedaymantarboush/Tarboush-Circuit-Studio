@@ -294,6 +294,7 @@ export function App() {
     neopixels: {},
     servoAngles: {},
     shiftRegisterBits: {},
+    cameras: {},
   });
   const [cpuSnapshots, setCpuSnapshots] = useState<CpuDebugSnapshot[]>([]);
 

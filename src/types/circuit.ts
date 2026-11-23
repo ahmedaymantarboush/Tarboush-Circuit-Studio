@@ -83,6 +83,27 @@ export interface FirmwareBinaryInfo {
   checksumValid: boolean;
 }
 
+/** On-board camera (DVP sensor) wiring, as fixed by the board's PCB. -1 = not connected. */
+export interface CameraSpec {
+  sensor: 'OV2640' | 'OV3660' | 'OV5640';
+  /** SCCB product id / version registers the sensor reports (OV2640: PID 0x26, VER 0x42). */
+  pid: number;
+  ver: number;
+  pins: {
+    pwdn: number; reset: number; xclk: number; siod: number; sioc: number;
+    d0: number; d1: number; d2: number; d3: number; d4: number; d5: number; d6: number; d7: number;
+    vsync: number; href: number; pclk: number;
+  };
+  /** Flash LED GPIO, when the board has one. */
+  flashLedGpio?: number;
+}
+
+/** What the simulated camera is looking at (preview + frame source). */
+export interface BoardCameraConfig {
+  source: 'pattern' | 'image' | 'webcam';
+  imageDataUrl?: string;
+}
+
 export interface TcsBoard {
   id: string;
   boardKind: string;
@@ -95,6 +116,7 @@ export interface TcsBoard {
   label?: string;
   sdkConfig?: EspSdkConfig;
   firmwareBinary?: FirmwareBinaryInfo;
+  camera?: BoardCameraConfig;
 }
 
 export interface TcsFile {
@@ -278,6 +300,7 @@ export interface BoardDefinition {
   hasUsb?: boolean;
   isBareMcu?: boolean;
   builtInLedGpio?: number;
+  camera?: CameraSpec;
   isCustom?: boolean;
   isEdited?: boolean;
 }

@@ -9,6 +9,8 @@ import type {
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
+import { I2cBusFactory } from './devices/factory';
+import type { CameraVisualState } from './camera';
 import { buildComponentMonitor, type BoardMonitor, type ComponentMonitorEntry } from './monitor';
 import {
   createSpiceMemory,
@@ -33,10 +35,12 @@ export interface PeripheralVisualState {
   neopixels: Record<string, Array<[number, number, number]>>; // componentId -> rgb array
   servoAngles: Record<string, number>; // componentId -> degrees 0..180
   shiftRegisterBits: Record<string, number>; // componentId -> 8-bit
+  cameras: Record<string, CameraVisualState>; // boardId -> on-board camera state
 }
 
 export class SimulationEngine {
   private runners = new Map<string, BoardRunner>();
+  private i2c = new Map<string, I2cBusFactory>();
   private spiceMem: SpiceMemoryState = createSpiceMemory();
   private latestTelemetry: CircuitTelemetry;
   private serialLogs: Record<string, string> = {};
@@ -50,6 +54,7 @@ export class SimulationEngine {
     neopixels: {},
     servoAngles: {},
     shiftRegisterBits: {},
+    cameras: {},
   };
   private lcdCursor: Record<string, { x: number; y: number }> = {};
   private oledPending: Record<string, string[]> = {};
@@ -86,6 +91,22 @@ export class SimulationEngine {
 
   private createRunner(board: TcsProject['boards'][number]): void {
     {
+      const boardDefForBus = getBoardDefinition(board.boardKind, this.customBoards);
+      const startTime = this.i2c.get(board.id)?.['ctx']?.startTime ?? new Date();
+      this.i2c.set(
+        board.id,
+        new I2cBusFactory(
+          {
+            project: () => this.project,
+            voltage: (c, p) => this.latestTelemetry.nodeVoltages[`${c}:${p}`] ?? 0,
+            nfcTag: () => this.nfcTagInRange(),
+            customComponents: this.customComponents,
+            startTime,
+          },
+          board.id,
+          boardDefForBus,
+        ),
+      );
       const def = getBoardDefinition(board.boardKind, this.customBoards);
       const files = this.project.fileGroups[board.activeFileGroupId] ?? [];
       const mainFile = files[0]?.content ?? '';
@@ -131,6 +152,7 @@ export class SimulationEngine {
           };
         },
         readNfcUid: () => this.readNfcUid(),
+        i2cBus: (sda, scl) => this.i2c.get(board.id)!.bus(sda, scl),
         onLcdCommand: (cmd) => {
           const lcds = this.project.components.filter((c) => c.kind.startsWith('lcd-'));
           for (const lcd of lcds) {
@@ -186,6 +208,9 @@ export class SimulationEngine {
             this.peripheralState.servoAngles[s.id] = angle;
           }
         },
+        onCameraState: (st) => {
+          this.peripheralState.cameras[board.id] = st;
+        },
         onShiftOut: (val) => {
           const regs = this.project.components.filter((c) => c.kind === 'ic-74hc595');
           for (const r of regs) {
@@ -227,8 +252,8 @@ export class SimulationEngine {
     }
   }
 
-  /** UID of the NFC tag in range of the first reader: an NTAG215 card on the canvas, or the reader's own "tag present" toggle. */
-  private readNfcUid(): string | null {
+  /** The NFC tag in range of the first reader: an NTAG215 card on the canvas, or the reader's own "tag present" toggle. */
+  private nfcTagInRange(): { uid: string; ndefText: string } | null {
     const reader = this.project.components.find((c) => c.kind === 'pn532-nfc' || c.kind === 'mfrc522-rfid');
     if (!reader) return null;
     const rd = getComponentDefinition(reader.kind, this.customComponents);
@@ -240,9 +265,15 @@ export class SimulationEngine {
       const rangePx = Number(tag.props?.readRangeCm ?? td.defaultProps.readRangeCm ?? 3) * 10;
       const dx = Math.max(0, Math.abs(tag.x + td.width / 2 - rcx) - rd.width / 2);
       const dy = Math.max(0, Math.abs(tag.y + td.height / 2 - rcy) - rd.height / 2);
-      if (Math.hypot(dx, dy) <= rangePx) return String(tag.props?.uid ?? td.defaultProps.uid);
+      if (Math.hypot(dx, dy) <= rangePx) {
+        return { uid: String(tag.props?.uid ?? td.defaultProps.uid), ndefText: String(tag.props?.ndefText ?? td.defaultProps.ndefText ?? '') };
+      }
     }
-    return reader.props?.cardPresent ? String(reader.props.cardUid ?? '04:A3:29:7B:1C:40:80') : null;
+    return reader.props?.cardPresent ? { uid: String(reader.props.cardUid ?? '04:A3:29:7B:1C:40:80'), ndefText: 'Hello NFC' } : null;
+  }
+
+  private readNfcUid(): string | null {
+    return this.nfcTagInRange()?.uid ?? null;
   }
 
   /** Reset buttons wired RST/EN <-> GND reset their board on press (rising edge). */
@@ -277,6 +308,7 @@ export class SimulationEngine {
 
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
+    for (const f of this.i2c.values()) f.tick(dtMs);
     this.pollResetButtons();
     const allPinDrives: McuRuntimePinMap = {};
 

@@ -699,6 +699,37 @@ export const BoardOptionsModal: React.FC<{
           ))}
         </div>
 
+        {boardDef.camera && (
+          <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <b style={{ fontSize: 12 }}>Camera ({boardDef.camera.sensor}) — what it sees</b>
+            <select
+              className="select"
+              value={board.camera?.source ?? 'pattern'}
+              onChange={(e) => onUpdateBoard({ camera: { ...board.camera, source: e.target.value as 'pattern' | 'image' | 'webcam' } })}
+            >
+              <option value="pattern">Test pattern</option>
+              <option value="image">A picture I upload</option>
+              <option value="webcam">My computer's webcam (asks permission)</option>
+            </select>
+            {board.camera?.source === 'image' && (
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const r = new FileReader();
+                  r.onload = () => onUpdateBoard({ camera: { source: 'image', imageDataUrl: String(r.result) } });
+                  r.readAsDataURL(f);
+                }}
+              />
+            )}
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              The preview appears next to the board once the firmware calls <span className="mono">esp_camera_init()</span>. Wrong camera pins fail to probe, exactly like the real driver.
+            </div>
+          </div>
+        )}
+
         <div>
           <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Language / Runtime Mode</label>
           <select

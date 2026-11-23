@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import { createBoardRunner } from '../simulation/mcuEmulators';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
+import type { CameraVisualState } from '../simulation/camera';
+import type { TcsBoard } from '../types/circuit';
+
+const SKETCH = (extra = '', pins = '') => `
+#include "esp_camera.h"
+#define CAMERA_MODEL_AI_THINKER
+#include "camera_pins.h"
+camera_config_t config;
+int shots = 0;
+void setup() {
+  Serial.begin(115200);
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer = LEDC_TIMER_0;
+  config.pin_d0 = Y2_GPIO_NUM; config.pin_d1 = Y3_GPIO_NUM; config.pin_d2 = Y4_GPIO_NUM; config.pin_d3 = Y5_GPIO_NUM;
+  config.pin_d4 = Y6_GPIO_NUM; config.pin_d5 = Y7_GPIO_NUM; config.pin_d6 = Y8_GPIO_NUM; config.pin_d7 = Y9_GPIO_NUM;
+  config.pin_xclk = XCLK_GPIO_NUM; config.pin_pclk = PCLK_GPIO_NUM; config.pin_vsync = VSYNC_GPIO_NUM; config.pin_href = HREF_GPIO_NUM;
+  config.pin_sccb_sda = SIOD_GPIO_NUM; config.pin_sccb_scl = SIOC_GPIO_NUM;
+  config.pin_pwdn = PWDN_GPIO_NUM; config.pin_reset = RESET_GPIO_NUM;
+  ${pins}
+  config.xclk_freq_hz = 20000000;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.frame_size = FRAMESIZE_VGA;
+  config.jpeg_quality = 12;
+  config.fb_count = 1;
+  esp_err_t err = esp_camera_init(&config);
+  if (err != ESP_OK) { Serial.printf("Camera init failed with error 0x%x\\n", err); return; }
+  sensor_t * s = esp_camera_sensor_get();
+  Serial.printf("PID=0x%x\\n", s->id.PID);
+  s->set_framesize(s, FRAMESIZE_QVGA);
+  ${extra}
+}
+void loop() {}
+`;
+
+function run(kind: string, code: string, ms = 50) {
+  const def = getBoardDefinition(kind);
+  const serial: string[] = [];
+  const states: CameraVisualState[] = [];
+  const board: TcsBoard = { id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] };
+  const r = createBoardRunner(board, def, code, {
+    onSerialOut: (t) => serial.push(t), onProtocolEvent: () => {}, readPinVoltage: () => 0, onCameraState: (s) => states.push(s),
+  });
+  r.step(ms);
+  return { out: serial.join(''), states, last: states.at(-1) };
+}
+
+describe('ESP32-CAM virtual camera', () => {
+  it('both camera boards declare a real sensor wiring', () => {
+    const ai = getBoardDefinition('esp32-cam').camera!;
+    expect(ai.pins).toMatchObject({ pwdn: 32, xclk: 0, siod: 26, sioc: 27, vsync: 25, href: 23, pclk: 22 });
+    const s3 = getBoardDefinition('esp32-s3-cam-n16r8').camera!;
+    expect(s3.pins).toMatchObject({ xclk: 15, siod: 4, sioc: 5, vsync: 6, href: 7, pclk: 13 });
+    expect(getBoardDefinition('esp32-devkit-v1').camera).toBeUndefined();
+  });
+
+  it('init → sensor → capture works with the correct AI-Thinker pins', () => {
+    const { out, last } = run('esp32-cam', SKETCH(`
+      camera_fb_t * fb = esp_camera_fb_get();
+      if (!fb) { Serial.println("Camera capture failed"); return; }
+      Serial.printf("w=%d h=%d len=%d fmt=%d\\n", fb->width, fb->height, fb->len, fb->format);
+      esp_camera_fb_return(fb);
+    `));
+    expect(out).toContain('Detected OV2640 camera');
+    expect(out).toContain('PID=0x26');
+    expect(out).toMatch(/w=320 h=240 len=\d{4,6} fmt=4/); // QVGA after set_framesize, JPEG
+    expect(out).not.toContain('Camera capture failed');
+    expect(last).toMatchObject({ initialized: true, width: 320, height: 240, format: 'JPEG', frames: 1, outstanding: 0 });
+    expect(last!.lastFrameBytes).toBeGreaterThan(2000);
+    expect(last!.lastFrameBytes).toBeLessThan(320 * 240); // JPEG is smaller than the raw luma plane
+  });
+
+  it('fails to probe (0x105) when SCCB / XCLK / PWDN pins are wrong, like the real driver', () => {
+    for (const bad of ['config.pin_sccb_sda = 21;', 'config.pin_xclk = 21;', 'config.pin_pwdn = -1;']) {
+      const { out, last } = run('esp32-cam', SKETCH('', bad));
+      expect(out, bad).toContain('Camera probe failed with error 0x105');
+      expect(out, bad).toContain('Camera init failed with error 0x105');
+      expect(last!.initialized, bad).toBe(false);
+      expect(last!.error, bad).toMatch(/Probe failed/);
+    }
+  });
+
+  it('boards without a camera cannot init one', () => {
+    const { out } = run('esp32-devkit-v1', SKETCH());
+    expect(out).toContain('Camera init failed with error 0x105');
+  });
+
+  it('wrong data/sync pins init fine but never deliver a frame', () => {
+    const { out, last } = run('esp32-cam', SKETCH(`
+      camera_fb_t * fb = esp_camera_fb_get();
+      if (!fb) { Serial.println("Camera capture failed"); return; }
+    `, 'config.pin_d3 = 4;'));
+    expect(out).toContain('Camera capture failed');
+    expect(out).toContain('Failed to get the frame on time');
+    expect(last!.error).toMatch(/data \/ VSYNC/);
+  });
+
+  it('starves when frame buffers are never returned', () => {
+    const { out, last } = run('esp32-cam', SKETCH(`
+      camera_fb_t * a = esp_camera_fb_get();
+      camera_fb_t * b = esp_camera_fb_get();
+      Serial.printf("first=%d second=%d\\n", a != 0, b != 0);
+    `));
+    expect(out).toContain('first=1 second=0');
+    expect(last!.error).toMatch(/fb_return/);
+  });
+
+  it('works on the ESP32-S3-CAM with its own pin map via camera_pins macros', () => {
+    const { out, last } = run('esp32-s3-cam-n16r8', SKETCH(`
+      camera_fb_t * fb = esp_camera_fb_get();
+      Serial.printf("len=%d\\n", fb->len);
+      esp_camera_fb_return(fb);
+    `));
+    expect(out).toContain('Detected OV2640 camera');
+    expect(last).toMatchObject({ initialized: true, frames: 1 });
+  });
+
+  it('JPEG size follows quality: lower q number = bigger file', () => {
+    const size = (q: number) => run('esp32-cam', SKETCH(`s->set_quality(s, ${q});
+      camera_fb_t * fb = esp_camera_fb_get(); esp_camera_fb_return(fb);`)).last!.lastFrameBytes;
+    expect(size(5)).toBeGreaterThan(size(30));
+    expect(size(30)).toBeGreaterThan(size(60));
+  });
+});
+
+describe('camera starter template', () => {
+  it('ships a capture sketch that works as-is on both camera boards', async () => {
+    const { getStarterTemplatesForBoard } = await import('../catalog/mcuCatalog');
+    for (const kind of ['esp32-cam', 'esp32-s3-cam-n16r8']) {
+      const def = getBoardDefinition(kind);
+      const t = getStarterTemplatesForBoard(def)[0];
+      expect(t.id).toBe('camera-capture');
+      const serial: string[] = [];
+      const board: TcsBoard = { id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] };
+      const r = createBoardRunner(board, def, t.code, { onSerialOut: (x) => serial.push(x), onProtocolEvent: () => {}, readPinVoltage: () => 0 });
+      for (let i = 0; i < 40; i++) r.step(100);
+      const out = serial.join('');
+      expect(out, kind).toContain('Sensor PID=0x26');
+      expect(out, kind).toMatch(/Frame 320x240, \d+ bytes/);
+      expect(out, kind).not.toContain('capture failed');
+    }
+  });
+});

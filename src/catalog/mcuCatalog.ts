@@ -1,4 +1,4 @@
-import type { BoardDefinition, EspSdkConfig, LanguageMode, PinDef, PinType } from '../types/circuit';
+import type { BoardDefinition, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType } from '../types/circuit';
 
 function dualHeaderPins(
   leftSpecs: Array<{
@@ -710,6 +710,17 @@ const S3_CAM_LABELS: Record<number, string> = {
   10: 'GPIO10/Y5', 11: 'GPIO11/Y2', 12: 'GPIO12/Y6', 13: 'GPIO13/PCLK',
   38: 'GPIO38/SD_CMD', 39: 'GPIO39/SD_CLK', 40: 'GPIO40/SD_D0',
 };
+/** AI-Thinker ESP32-CAM (OV2640). */
+const AI_THINKER_CAMERA: CameraSpec = {
+  sensor: 'OV2640', pid: 0x26, ver: 0x42, flashLedGpio: 4,
+  pins: { pwdn: 32, reset: -1, xclk: 0, siod: 26, sioc: 27, d0: 5, d1: 18, d2: 19, d3: 21, d4: 36, d5: 39, d6: 34, d7: 35, vsync: 25, href: 23, pclk: 22 },
+};
+/** ESP32-S3-CAM N16R8, Freenove / Keyestudio mapping (OV2640). */
+const S3_CAM_CAMERA: CameraSpec = {
+  sensor: 'OV2640', pid: 0x26, ver: 0x42,
+  pins: { pwdn: -1, reset: -1, xclk: 15, siod: 4, sioc: 5, d0: 11, d1: 9, d2: 8, d3: 10, d4: 12, d5: 18, d6: 17, d7: 16, vsync: 6, href: 7, pclk: 13 },
+};
+
 const S3_CAM_NOTES: Record<number, string> = Object.fromEntries(
   Object.entries(S3_CAM_LABELS).map(([g, l]) => [g, `Wired on-board to ${l.split('/')[1]} (camera / microSD)`]),
 );
@@ -1484,6 +1495,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
       CameraPins: 'XCLK15 SIOD4 SIOC5 VSYNC6 HREF7 PCLK13 Y2-Y9 = 11,9,8,10,12,18,17,16',
     },
     pins: esp32S3N16R8Pins(S3_CAM_LABELS, S3_CAM_NOTES),
+    camera: S3_CAM_CAMERA,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
@@ -1639,6 +1651,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasWifi: true,
     hasBle: true,
     builtInLedGpio: 4,
+    camera: AI_THINKER_CAMERA,
   },
   {
     kind: 'esp8266-nodemcu',
@@ -2094,6 +2107,69 @@ export interface StarterTemplateOption {
 export function getStarterTemplatesForBoard(board: BoardDefinition): StarterTemplateOption[] {
   const ledGpio = board.builtInLedGpio ?? 2;
   const templates: StarterTemplateOption[] = [];
+
+  if (board.camera && board.supportedLanguages.includes('arduino')) {
+    // Camera boards start with a working capture sketch; camera_pins macros come from this board's own wiring.
+    templates.push({
+      id: 'camera-capture',
+      title: `${board.camera.sensor} camera capture (Arduino)`,
+      language: 'arduino',
+      fileName: 'camera_capture.ino',
+      code: `// ${board.shortName}: initialise the on-board ${board.camera.sensor} and grab frames.
+// Set what the camera sees in Board settings -> Camera (test pattern, picture or webcam).
+#include "esp_camera.h"
+#include "camera_pins.h"   // PWDN_GPIO_NUM, XCLK_GPIO_NUM, Y2..Y9_GPIO_NUM ... for this board
+
+camera_config_t config;
+
+void setup() {
+  Serial.begin(115200);
+
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer   = LEDC_TIMER_0;
+  config.pin_d0 = Y2_GPIO_NUM;  config.pin_d1 = Y3_GPIO_NUM;
+  config.pin_d2 = Y4_GPIO_NUM;  config.pin_d3 = Y5_GPIO_NUM;
+  config.pin_d4 = Y6_GPIO_NUM;  config.pin_d5 = Y7_GPIO_NUM;
+  config.pin_d6 = Y8_GPIO_NUM;  config.pin_d7 = Y9_GPIO_NUM;
+  config.pin_xclk  = XCLK_GPIO_NUM;
+  config.pin_pclk  = PCLK_GPIO_NUM;
+  config.pin_vsync = VSYNC_GPIO_NUM;
+  config.pin_href  = HREF_GPIO_NUM;
+  config.pin_sccb_sda = SIOD_GPIO_NUM;
+  config.pin_sccb_scl = SIOC_GPIO_NUM;
+  config.pin_pwdn  = PWDN_GPIO_NUM;
+  config.pin_reset = RESET_GPIO_NUM;
+  config.xclk_freq_hz = 20000000;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.frame_size   = FRAMESIZE_VGA;
+  config.jpeg_quality = 12;
+  config.fb_count     = 1;
+
+  esp_err_t err = esp_camera_init(&config);
+  if (err != ESP_OK) {
+    Serial.printf("Camera init failed with error 0x%x\n", err);
+    return;
+  }
+
+  sensor_t * s = esp_camera_sensor_get();
+  s->set_framesize(s, FRAMESIZE_QVGA);
+  Serial.printf("Sensor PID=0x%x\n", s->id.PID);
+}
+
+void loop() {
+  camera_fb_t * fb = esp_camera_fb_get();
+  if (!fb) {
+    Serial.println("Camera capture failed");
+    delay(1000);
+    return;
+  }
+  Serial.printf("Frame %dx%d, %d bytes\n", fb->width, fb->height, fb->len);
+  esp_camera_fb_return(fb);   // always give the buffer back
+  delay(1000);
+}
+`,
+    });
+  }
 
   if (board.supportedLanguages.includes('espidf')) {
     templates.push(

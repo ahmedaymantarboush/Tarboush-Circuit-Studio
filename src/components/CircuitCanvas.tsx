@@ -1,5 +1,6 @@
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
+import { CameraPreview } from './CameraPreview';
 import { SchematicSymbol } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -882,6 +883,10 @@ export const CircuitCanvas: React.FC<Props> = ({
                   />
                 )}
               </div>
+
+              {def.camera && (
+                <CameraPreview spec={def.camera} state={peripheralState.cameras?.[board.id]} config={board.camera} />
+              )}
 
               {/* Board Pins */}
               {def.pins.map((pin) => {

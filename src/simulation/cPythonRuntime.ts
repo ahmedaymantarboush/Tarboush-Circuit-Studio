@@ -7,6 +7,8 @@ import type {
 } from '../types/circuit';
 import type { McuPinDriveState } from './spiceSolver';
 import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './monitor';
+import type { I2cBus } from './devices/i2c';
+import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
 
 export interface PeripheralBusCallbacks {
   onSerialOut: (text: string) => void;
@@ -21,6 +23,9 @@ export interface PeripheralBusCallbacks {
   onServoAngle?: (gpio: number, angle: number) => void;
   onShiftOut?: (value: number) => void;
   onBuzzerFreq?: (freqHz: number) => void;
+  onCameraState?: (state: CameraVisualState) => void;
+  /** The I2C bus this board's SDA/SCL are wired to (devices attach only when wired AND powered). */
+  i2cBus?: (sdaGpio?: number, sclGpio?: number) => I2cBus;
 }
 
 interface Token {
@@ -45,7 +50,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[] }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -90,8 +95,13 @@ const C_TYPE_KEYWORDS = new Set([
   'String', 'ledc_timer_config_t', 'ledc_channel_config_t', 'i2c_config_t',
   'gpio_config_t', 'esp_err_t', 'BaseType_t', 'TaskHandle_t', 'QueueHandle_t',
   'Servo', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
+  'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
+  'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
   'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280',
 ]);
+
+/** Library classes that can be declared without parentheses: `Servo s;`, `MPU6050 mpu;`, `RTC_DS3231 rtc;`. */
+const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280']);
 
 function preprocessCCode(raw: string): { code: string; defines: Map<string, string> } {
   const defines = new Map<string, string>();
@@ -198,7 +208,8 @@ function tokenizeC(code: string): Token[] {
         i++;
       }
       i++; // closing quote
-      tokens.push({ type: 'str', value: s, line });
+      // NUL prefix keeps a string literal like "-" or "*" from ever matching the operator of the same spelling in the parser
+      tokens.push({ type: 'str', value: `\u0000${s}`, line });
       continue;
     }
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(code[i + 1] ?? ''))) {
@@ -287,7 +298,10 @@ class CParser {
     const stmts: StmtNode[] = [];
     while (this.peek().type !== 'eof') {
       const s = this.parseTopOrStmt();
-      if (s) stmts.push(s);
+      if (s) {
+        stmts.push(s);
+        if (s.kind === 'var' && s.rest) stmts.push(...s.rest);
+      }
     }
     return stmts;
   }
@@ -303,6 +317,14 @@ class CParser {
     if (this.isTypeStart()) {
       const save = this.pos;
       this.skipTypeQualifiers();
+      // `Type name(args);` with expression arguments is an object declaration (`Servo s(9);`, `Adafruit_SSD1306 d(128, 64, &Wire, -1);`),
+      // not a function: a real parameter list starts with `)` or a type.
+      const first = this.peek(2);
+      const looksLikeParams = first.value === ')' || first.value === 'void' || (first.type === 'id' && (C_TYPE_KEYWORDS.has(first.value) || first.value.endsWith('_t')));
+      if (this.peek().type === 'id' && this.peek(1).value === '(' && !looksLikeParams) {
+        this.pos = save;
+        return this.parseVarDecl(true);
+      }
       if (this.peek().type === 'id' && this.peek(1).value === '(') {
         const fnName = this.next().value;
         this.next(); // '('
@@ -342,7 +364,10 @@ class CParser {
     const body: StmtNode[] = [];
     while (this.peek().value !== '}' && this.peek().type !== 'eof') {
       const s = this.parseStmt();
-      if (s) body.push(s);
+      if (s) {
+        body.push(s);
+        if (s.kind === 'var' && s.rest) body.push(...s.rest);
+      }
     }
     this.match('}');
     return { kind: 'block', body, line };
@@ -465,14 +490,28 @@ class CParser {
       init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args };
     }
 
+    if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
+    if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
+
+    const rest: StmtNode[] = [];
     if (consumeMultiple) {
       while (this.match(',')) {
-        if (this.peek().type === 'id') this.next();
-        if (this.match('=')) this.parseExpr();
+        while (this.peek().value === '*' || this.peek().value === '&') this.next();
+        if (this.peek().type !== 'id') break;
+        const n = this.next().value;
+        if (this.peek().value === '[') {
+          while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
+          this.match(']');
+        }
+        let extra: ExprNode | undefined;
+        if (this.match('=')) extra = this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr();
+        if (!extra && DEFAULT_CONSTRUCTED.has(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
+        if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
+        rest.push({ kind: 'var', name: n, init: extra, line });
       }
     }
     this.match(';');
-    return { kind: 'var', name, init, line };
+    return { kind: 'var', name, init, line, ...(rest.length ? { rest } : {}) };
   }
 
   private parseStructOrArrayInit(): ExprNode {
@@ -671,7 +710,7 @@ class CParser {
       return { kind: 'num', value: Number.isFinite(val) ? val : 0 };
     }
     if (t.type === 'str') {
-      return { kind: 'str', value: t.value };
+      return { kind: 'str', value: t.value.slice(1) };
     }
     if (t.value === '(') {
       const e = this.parseExpr();
@@ -774,6 +813,7 @@ function transpileMicroPythonToCLike(src: string): string {
 
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private userGlobals = new Set<string>();
+  private camera?: VirtualCamera;
   private functions = new Map<string, { params: string[]; body: StmtNode[] }>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
@@ -800,6 +840,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     private languageMode: LanguageMode,
     private callbacks: PeripheralBusCallbacks
   ) {
+    if (boardDef.camera) {
+      this.camera = new VirtualCamera(
+        boardDef.camera,
+        (level, tag, msg) => this.callbacks.onSerialOut(`${level} (${Math.round(this.simTimeMs)}) ${tag}: ${msg}\r\n`),
+        (st) => this.callbacks.onCameraState?.(st),
+      );
+    }
     this.compileAndBoot();
   }
 
@@ -940,6 +987,39 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       time: { __time: 1 },
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
+    // compile-time macros used by RTClib examples
+    {
+      const now = new Date();
+      g.set('__DATE__', now.toUTCString().slice(8, 11) + ' ' + String(now.getUTCDate()).padStart(2, ' ') + ' ' + now.getUTCFullYear());
+      g.set('__TIME__', now.toISOString().slice(11, 19));
+      for (const [i, n] of ['MPU6050_RANGE_2_G', 'MPU6050_RANGE_4_G', 'MPU6050_RANGE_8_G', 'MPU6050_RANGE_16_G'].entries()) g.set(n, i);
+      for (const [i, n] of ['MPU6050_RANGE_250_DEG', 'MPU6050_RANGE_500_DEG', 'MPU6050_RANGE_1000_DEG', 'MPU6050_RANGE_2000_DEG'].entries()) g.set(n, i);
+      g.set('I2C_NUM_0', 0); g.set('I2C_NUM_1', 1);
+      g.set('HEX', 16); g.set('DEC', 10); g.set('OCT', 8); g.set('BIN', 2);
+    }
+    // ---- esp32-camera driver constants + the board's camera_pins.h macros ----
+    FRAME_SIZES.forEach(([n], i) => g.set(`FRAMESIZE_${n}`, i));
+    PIXEL_FORMATS.forEach((n, i) => g.set(`PIXFORMAT_${n}`, i));
+    g.set('CAMERA_GRAB_WHEN_EMPTY', 0);
+    g.set('CAMERA_GRAB_LATEST', 1);
+    g.set('CAMERA_FB_IN_PSRAM', 0);
+    g.set('CAMERA_FB_IN_DRAM', 1);
+    g.set('ESP_ERR_NOT_FOUND', ESP_ERR_NOT_FOUND);
+    g.set('ESP_ERR_INVALID_STATE', ESP_ERR_INVALID_STATE);
+    g.set('ESP_FAIL', -1);
+    const cam = this.boardDef.camera;
+    if (cam) {
+      const m: Record<string, number> = {
+        PWDN_GPIO_NUM: cam.pins.pwdn, RESET_GPIO_NUM: cam.pins.reset, XCLK_GPIO_NUM: cam.pins.xclk,
+        SIOD_GPIO_NUM: cam.pins.siod, SIOC_GPIO_NUM: cam.pins.sioc,
+        Y2_GPIO_NUM: cam.pins.d0, Y3_GPIO_NUM: cam.pins.d1, Y4_GPIO_NUM: cam.pins.d2, Y5_GPIO_NUM: cam.pins.d3,
+        Y6_GPIO_NUM: cam.pins.d4, Y7_GPIO_NUM: cam.pins.d5, Y8_GPIO_NUM: cam.pins.d6, Y9_GPIO_NUM: cam.pins.d7,
+        VSYNC_GPIO_NUM: cam.pins.vsync, HREF_GPIO_NUM: cam.pins.href, PCLK_GPIO_NUM: cam.pins.pclk,
+      };
+      if (cam.flashLedGpio !== undefined) m.LED_GPIO_NUM = cam.flashLedGpio;
+      for (const [k, v] of Object.entries(m)) g.set(k, v);
+    }
+
     for (let pin = 0; pin <= 48; pin++) {
       g.set(`GPIO_NUM_${pin}`, pin);
       g.set(`D${pin}`, pin);
@@ -955,6 +1035,224 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   public getPinDrives(): Record<string, McuPinDriveState> {
     return this.pinDrives;
+  }
+
+
+  // ───────────── I2C ─────────────
+
+  private i2cBusFor(wire?: { sda?: number; scl?: number }): I2cBus | null {
+    return this.callbacks.i2cBus?.(wire?.sda, wire?.scl) ?? null;
+  }
+
+  private i2cEvent(summary: string, detail: string) {
+    this.callbacks.onProtocolEvent({ bus: 'I2C', boardId: this.board.id, summary, detail });
+  }
+
+  private wireObj: any;
+
+  private i2cWrite(addr: number, bytes: number[], wire?: { sda?: number; scl?: number }): boolean {
+    const bus = this.i2cBusFor(wire);
+    const ack = bus ? bus.write(addr, bytes) : true; // no bus information (headless runs): behave as before
+    this.i2cEvent(
+      `I2C W 0x${addr.toString(16).padStart(2, '0')} [${bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ')}]`,
+      ack ? 'ACK' : 'NACK — no powered device at this address on the wired bus',
+    );
+    return ack;
+  }
+
+  private i2cRead(addr: number, count: number, wire?: { sda?: number; scl?: number }): number[] | null {
+    const bus = this.i2cBusFor(wire);
+    const data = bus ? bus.read(addr, count) : new Array<number>(count).fill(0);
+    this.i2cEvent(
+      `I2C R 0x${addr.toString(16).padStart(2, '0')} ×${count}`,
+      data ? data.map((b) => b.toString(16).padStart(2, '0')).join(' ') : 'NACK — no powered device at this address on the wired bus',
+    );
+    return data;
+  }
+
+  private invokeWire(obj: any, method: string, args: any[]): any {
+    this.wireObj = obj;
+    const pins = { sda: obj.sda as number | undefined, scl: obj.scl as number | undefined };
+    switch (method) {
+      case 'begin':
+        if (typeof args[0] === 'number' && typeof args[1] === 'number') {
+          obj.sda = args[0];
+          obj.scl = args[1];
+        }
+        obj._tx = [];
+        obj._rx = [];
+        return 1;
+      case 'beginTransmission':
+        obj._txAddr = Number(args[0] ?? 0) & 0x7f;
+        obj._tx = [];
+        return 0;
+      case 'write': {
+        const tx: number[] = obj._tx ?? (obj._tx = []);
+        let n = 0;
+        for (const a of args) {
+          if (Array.isArray(a)) a.forEach((b) => { tx.push(Number(b) & 0xff); n++; });
+          else if (typeof a === 'string') for (const ch of a) { tx.push(ch.charCodeAt(0) & 0xff); n++; }
+          else { tx.push(Number(a) & 0xff); n++; }
+        }
+        return n;
+      }
+      case 'endTransmission': {
+        const ack = this.i2cWrite(Number(obj._txAddr ?? 0), obj._tx ?? [], pins);
+        obj._tx = [];
+        return ack ? 0 : 2; // 2 = NACK on transmit of address
+      }
+      case 'requestFrom': {
+        const n = Math.max(0, Number(args[1] ?? 0));
+        const data = this.i2cRead(Number(args[0] ?? 0) & 0x7f, n, pins);
+        obj._rx = data ?? [];
+        return obj._rx.length;
+      }
+      case 'available':
+        return (obj._rx ?? []).length;
+      case 'read':
+        return (obj._rx ?? []).length ? obj._rx.shift() : -1;
+      case 'peek':
+        return (obj._rx ?? []).length ? obj._rx[0] : -1;
+      default:
+        return 0; // setClock, setTimeOut, ...
+    }
+  }
+
+  private i2cReg(addr: number, reg: number, count: number, pins?: { sda?: number; scl?: number }): number[] | null {
+    if (!this.i2cWrite(addr, [reg], pins)) return null;
+    return this.i2cRead(addr, count, pins);
+  }
+
+  private invokeMpu(obj: any, method: string, args: any[]): any {
+    const addr = obj.addr as number;
+    const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
+    const reg = (r: number, n: number) => this.i2cReg(addr, r, n, w);
+    const i16 = (b: number[], i: number) => ((b[i] << 8) | b[i + 1]) << 16 >> 16;
+    const lsbG = () => [16384, 8192, 4096, 2048][obj.fsAccel] ?? 16384;
+    const lsbDps = () => [131, 65.5, 32.8, 16.4][obj.fsGyro] ?? 131;
+    switch (method) {
+      case 'initialize':
+        this.i2cWrite(addr, [0x6b, 0x01], w); // wake, clock = gyro X PLL
+        return 0;
+      case 'testConnection': {
+        const b = reg(0x75, 1);
+        return b && b[0] === 0x68 ? 1 : 0;
+      }
+      case 'begin': { // Adafruit_MPU6050::begin(addr = 0x68)
+        const a = typeof args[0] === 'number' && args[0] > 0 ? args[0] & 0x7f : 0x68;
+        obj.addr = a;
+        const id = this.i2cReg(a, 0x75, 1, w);
+        if (!id || id[0] !== 0x68) return 0;
+        this.i2cWrite(a, [0x6b, 0x01], w);
+        return 1;
+      }
+      case 'setSleepEnabled': {
+        const cur = reg(0x6b, 1);
+        if (cur) this.i2cWrite(addr, [0x6b, args[0] ? cur[0] | 0x40 : cur[0] & ~0x40], w);
+        return 0;
+      }
+      case 'setFullScaleAccelRange':
+      case 'setAccelerometerRange':
+        obj.fsAccel = Math.max(0, Math.min(3, Number(args[0] ?? 0)));
+        this.i2cWrite(addr, [0x1c, obj.fsAccel << 3], w);
+        return 0;
+      case 'setFullScaleGyroRange':
+      case 'setGyroRange':
+        obj.fsGyro = Math.max(0, Math.min(3, Number(args[0] ?? 0)));
+        this.i2cWrite(addr, [0x1b, obj.fsGyro << 3], w);
+        return 0;
+      case 'getAccelerationX': case 'getAccelerationY': case 'getAccelerationZ': {
+        const b = reg(0x3b, 6);
+        return b ? i16(b, 'XYZ'.indexOf(method.slice(-1)) * 2) : 0;
+      }
+      case 'getRotationX': case 'getRotationY': case 'getRotationZ': {
+        const b = reg(0x43, 6);
+        return b ? i16(b, 'XYZ'.indexOf(method.slice(-1)) * 2) : 0;
+      }
+      case 'getTemperature': {
+        const b = reg(0x41, 2);
+        return b ? i16(b, 0) : 0;
+      }
+      case 'getEvent': { // Adafruit: getEvent(&accel, &gyro, &temp) fills sensors_event_t structs
+        const b = reg(0x3b, 14);
+        if (!b) return 0;
+        const [a, g, t] = args;
+        const G = 9.80665;
+        if (a && typeof a === 'object') a.acceleration = { x: (i16(b, 0) / lsbG()) * G, y: (i16(b, 2) / lsbG()) * G, z: (i16(b, 4) / lsbG()) * G };
+        if (t && typeof t === 'object') t.temperature = i16(b, 6) / 340 + 36.53;
+        if (g && typeof g === 'object') g.gyro = { x: (i16(b, 8) / lsbDps()) * (Math.PI / 180), y: (i16(b, 10) / lsbDps()) * (Math.PI / 180), z: (i16(b, 12) / lsbDps()) * (Math.PI / 180) };
+        return 1;
+      }
+      default:
+        return 0;
+    }
+  }
+
+  // ───────────── RTClib ─────────────
+
+  private makeDateTime(args: any[]): any {
+    let ms: number;
+    if (args.length >= 6) ms = Date.UTC(Number(args[0]) < 100 ? 2000 + Number(args[0]) : Number(args[0]), Number(args[1]) - 1, Number(args[2]), Number(args[3]), Number(args[4]), Number(args[5]));
+    else if (args.length === 2 && typeof args[0] === 'string') {
+      // DateTime(F(__DATE__), F(__TIME__)): "Nov 23 2026", "12:34:56"
+      const d = new Date(`${String(args[0]).replace(/\s+/g, ' ')} ${String(args[1])} UTC`);
+      ms = Number.isNaN(d.getTime()) ? 0 : d.getTime();
+    } else if (args.length === 1) ms = Number(args[0]) * 1000; // unix time
+    else ms = Date.UTC(2000, 0, 1);
+    return { __dt: true, ms };
+  }
+
+  private invokeDateTime(obj: any, method: string): any {
+    const d = new Date(obj.ms);
+    switch (method) {
+      case 'year': return d.getUTCFullYear();
+      case 'month': return d.getUTCMonth() + 1;
+      case 'day': return d.getUTCDate();
+      case 'hour': return d.getUTCHours();
+      case 'minute': return d.getUTCMinutes();
+      case 'second': return d.getUTCSeconds();
+      case 'dayOfTheWeek': return d.getUTCDay();
+      case 'unixtime': return Math.floor(obj.ms / 1000);
+      case 'twelveHour': return d.getUTCHours() % 12 || 12;
+      case 'isPM': return d.getUTCHours() >= 12 ? 1 : 0;
+      case 'timestamp': return d.toISOString().slice(0, 19);
+      default: return 0;
+    }
+  }
+
+  private invokeRtc(method: string, args: any[]): any {
+    const ADDR = 0x68;
+    const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
+    const bcd = (n: number) => ((Math.floor(n / 10) & 0xf) << 4) | (n % 10);
+    const unbcd = (b: number) => ((b >> 4) & 0xf) * 10 + (b & 0xf);
+    switch (method) {
+      case 'begin':
+        return this.i2cWrite(ADDR, [0x00], w) ? 1 : 0; // RTClib: false when the chip does not ACK
+      case 'lostPower': {
+        const s = this.i2cReg(ADDR, 0x0f, 1, w);
+        return s && s[0] & 0x80 ? 1 : 0;
+      }
+      case 'now': {
+        const r = this.i2cReg(ADDR, 0x00, 7, w);
+        if (!r) return { __dt: true, ms: Date.UTC(2000, 0, 1) };
+        return { __dt: true, ms: Date.UTC(2000 + unbcd(r[6]), unbcd(r[5] & 0x1f) - 1, unbcd(r[4]), unbcd(r[2] & 0x3f), unbcd(r[1]), unbcd(r[0] & 0x7f)) };
+      }
+      case 'adjust': {
+        const dt = args[0];
+        if (!dt || !dt.__dt) return 0;
+        const d = new Date(dt.ms);
+        this.i2cWrite(ADDR, [0x00, bcd(d.getUTCSeconds()), bcd(d.getUTCMinutes()), bcd(d.getUTCHours()), d.getUTCDay() + 1, bcd(d.getUTCDate()), bcd(d.getUTCMonth() + 1), bcd(d.getUTCFullYear() % 100)], w);
+        const st = this.i2cReg(ADDR, 0x0f, 1, w);
+        if (st) this.i2cWrite(ADDR, [0x0f, st[0] & 0x7f], w); // clear OSF
+        return 0;
+      }
+      case 'getTemperature': {
+        const r = this.i2cReg(ADDR, 0x11, 2, w);
+        return r ? ((r[0] << 24) >> 24) + (r[1] >> 6) * 0.25 : 0;
+      }
+      default:
+        return 0; // disable32K, writeSqwPinMode, ...
+    }
   }
 
   private describe(v: unknown): string {
@@ -1591,6 +1889,23 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.callbacks.onSerialOut(msg);
         return msg.length;
       }
+      case 'F':
+        return args[0];
+      case 'esp_camera_init':
+        return this.camera ? this.camera.init(args[0] && typeof args[0] === 'object' ? args[0] : {}) : ESP_ERR_NOT_FOUND;
+      case 'esp_camera_deinit':
+        return this.camera ? this.camera.deinit() : ESP_ERR_INVALID_STATE;
+      case 'esp_camera_fb_get':
+        return this.camera ? this.camera.fbGet(this.simTimeMs) : 0;
+      case 'esp_camera_fb_return':
+        this.camera?.fbReturn();
+        return 0;
+      case 'esp_camera_sensor_get':
+        return this.camera ? this.camera.sensorGet() : 0;
+      case 'esp_err_to_name': {
+        const n = Number(args[0] ?? 0);
+        return n === 0 ? 'ESP_OK' : n === ESP_ERR_NOT_FOUND ? 'ESP_ERR_NOT_FOUND' : n === ESP_ERR_INVALID_STATE ? 'ESP_ERR_INVALID_STATE' : n === -1 ? 'ESP_FAIL' : `0x${(n >>> 0).toString(16)}`;
+      }
       case 'ledc_timer_config':
         return 0;
       case 'ledc_channel_config': {
@@ -1643,14 +1958,26 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           detail: '400 kHz Standard/Fast I2C configured',
         });
         return 0;
-      case 'i2c_master_write_to_device':
-        this.callbacks.onProtocolEvent({
-          bus: 'I2C',
-          boardId: this.board.id,
-          summary: `I2C Write -> 0x${Number(args[1] ?? 0).toString(16)}`,
-          detail: `${args[3] ?? 0} bytes`,
-        });
+      case 'i2c_master_write_to_device': {
+        const data = Array.isArray(args[2]) ? args[2].slice(0, Number(args[3] ?? args[2].length)).map((b: unknown) => Number(b) & 0xff) : [];
+        return this.i2cWrite(Number(args[1] ?? 0) & 0x7f, data) ? 0 : -1; // ESP_FAIL on NACK
+      }
+      case 'i2c_master_read_from_device': {
+        const n = Number(args[3] ?? 0);
+        const data = this.i2cRead(Number(args[1] ?? 0) & 0x7f, n);
+        if (!data) return -1;
+        if (Array.isArray(args[2])) data.forEach((b, i) => { args[2][i] = b; });
         return 0;
+      }
+      case 'i2c_master_write_read_device': {
+        const addr = Number(args[1] ?? 0) & 0x7f;
+        const wr = Array.isArray(args[2]) ? args[2].slice(0, Number(args[3] ?? args[2].length)).map((b: unknown) => Number(b) & 0xff) : [];
+        if (!this.i2cWrite(addr, wr)) return -1;
+        const data = this.i2cRead(addr, Number(args[5] ?? 0));
+        if (!data) return -1;
+        if (Array.isArray(args[4])) data.forEach((b, i) => { args[4][i] = b; });
+        return 0;
+      }
       case 'nvs_flash_init':
       case 'esp_netif_init':
       case 'esp_event_loop_create_default':
@@ -1823,6 +2150,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'LiquidCrystal':
         return { __lcd: true };
       case 'Adafruit_SSD1306':
+      case 'Adafruit_SH1106G':
+      case 'Adafruit_SH110X':
         return { __oled: true };
       case 'Adafruit_NeoPixel':
         return { __neopixel: true, count: Number(args[0] ?? 8) };
@@ -1831,7 +2160,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'Adafruit_PN532':
         return { __pn532: true };
       case 'MPU6050':
-        return { __mpu6050: true };
+        return { __mpu6050: true, addr: Number(args[0] ?? 0x68), fsAccel: 0, fsGyro: 0 };
+      case 'Adafruit_MPU6050':
+        return { __mpu6050: true, adafruit: true, addr: 0x68, fsAccel: 0, fsGyro: 0 };
+      case 'RTC_DS3231':
+      case 'RTC_DS1307':
+        return { __rtc: true };
+      case 'DateTime':
+        return this.makeDateTime(args);
       case 'Adafruit_BME280':
         return { __bme280: true };
       default:
@@ -1885,28 +2221,28 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Serial
     if (obj.__serial) {
       if (method === 'print') {
-        this.callbacks.onSerialOut(String(args[0] ?? ''));
+        this.callbacks.onSerialOut(serialFormat(args[0], args[1]));
       } else if (method === 'println') {
-        this.callbacks.onSerialOut(String(args[0] ?? '') + '\r\n');
+        this.callbacks.onSerialOut(serialFormat(args[0], args[1]) + '\r\n');
       } else if (method === 'printf') {
         this.callbacks.onSerialOut(formatPrintf(String(args[0] ?? ''), args.slice(1)));
       }
       return 0;
     }
 
-    // Wire (I2C)
-    if (obj.__wire) {
-      if (method === 'beginTransmission') {
-        obj._txAddr = Number(args[0] ?? 0);
-      } else if (method === 'endTransmission') {
-        this.callbacks.onProtocolEvent({
-          bus: 'I2C',
-          boardId: this.board.id,
-          summary: `Wire TX -> 0x${Number(obj._txAddr ?? 0).toString(16)}`,
-          detail: 'ACK received',
-        });
-      }
-      return 0;
+    // Wire (I2C): real transactions against the devices wired to this board's SDA/SCL
+    if (obj.__wire) return this.invokeWire(obj, method, args);
+
+    // MPU-6050 (jrowberg/ElectronicCats `MPU6050` and `Adafruit_MPU6050`) — every call is an I2C transaction
+    if (obj.__mpu6050) return this.invokeMpu(obj, method, args);
+
+    // RTClib: RTC_DS3231 / DateTime
+    if (obj.__rtc) return this.invokeRtc(method, args);
+    if (obj.__dt) return this.invokeDateTime(obj, method);
+
+    // esp32-camera sensor_t: s->set_framesize(s, FRAMESIZE_VGA) etc.
+    if (obj.__sensor) {
+      return this.camera ? this.camera.sensorSet(obj, method, Number(args[1] ?? 0)) : -1;
     }
 
     // Servo
@@ -1929,8 +2265,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return 0;
     }
 
-    // OLED SSD1306
+    // OLED SSD1306 / SH1106: begin() fails (returns false) when no powered display ACKs on the wired bus
     if (obj.__oled) {
+      if (method === 'begin') {
+        const first = Number(args[0] ?? 0);
+        const addr = (first > 0x10 ? first : Number(args[1] ?? 0x3c)) & 0x7f || 0x3c;
+        const bus = this.i2cBusFor(this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined);
+        const ok = bus ? bus.probe(addr) : true;
+        obj.dead = !ok;
+        if (!ok) this.i2cEvent(`I2C probe 0x${addr.toString(16)}`, 'NACK — display not wired or not powered');
+        return ok ? 1 : 0;
+      }
+      if (obj.dead) return 0;
       if (method === 'clearDisplay') this.callbacks.onOledCommand?.({ type: 'clear' });
       else if (method === 'setCursor') this.callbacks.onOledCommand?.({ type: 'cursor' as any, x: Number(args[0]), y: Number(args[1]) });
       else if (method === 'print' || method === 'println') {
@@ -1980,6 +2326,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     return 0;
   }
+}
+
+/** Arduino Print semantics: integers take a base (HEX/BIN/OCT/DEC), fractional numbers take a decimal count (default 2). */
+function serialFormat(v: unknown, fmt?: unknown): string {
+  if (typeof v !== 'number') return String(v ?? '');
+  const f = typeof fmt === 'number' ? fmt : undefined;
+  if (Number.isInteger(v)) {
+    if (f === 16 || f === 8 || f === 2) return (Math.trunc(v) >>> 0).toString(f).toUpperCase();
+    if (f !== undefined && f >= 0 && f <= 9 && f !== 2 && f !== 8) return v.toFixed(f);
+    return String(v);
+  }
+  return v.toFixed(f !== undefined && f >= 0 && f <= 9 ? f : 2);
 }
 
 function applyAssignOp(op: string, cur: any, val: any): any {

@@ -61,6 +61,12 @@ const BY_KIND: Record<string, Field[]> = {
   'microsd-module': [toggle('cardPresent', 'Card inserted')],
   'mfrc522-rfid': [toggle('cardPresent', 'Card present')],
   'pn532-nfc': [toggle('cardPresent', 'Card present')],
+  mpu6050: [
+    slider('accelX', 'Acceleration X', 'g', -16, 16, 0.05), slider('accelY', 'Acceleration Y', 'g', -16, 16, 0.05), slider('accelZ', 'Acceleration Z', 'g', -16, 16, 0.05),
+    slider('gyroX', 'Gyro X', '°/s', -2000, 2000, 5), slider('gyroY', 'Gyro Y', '°/s', -2000, 2000, 5), slider('gyroZ', 'Gyro Z', '°/s', -2000, 2000, 5),
+    slider('temperatureC', 'Die temperature', '°C', -40, 85, 0.5),
+  ],
+  'ds3231-rtc': [slider('temperatureC', 'Temperature', '°C', -40, 85, 0.25)],
   lm35: [slider('temperatureC', 'Temperature', '°C', -55, 150, 0.5)],
   tmp36: [slider('temperatureC', 'Temperature', '°C', -40, 125, 0.5)],
 };

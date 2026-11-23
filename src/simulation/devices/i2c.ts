@@ -349,3 +349,47 @@ export class Pn532 implements I2cDevice {
     return res;
   }
 }
+
+// ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
+
+/** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
+export class AckDevice implements I2cDevice {
+  constructor(public address: number, readonly label: string, private supply: () => boolean = () => true) {}
+  powered() { return this.supply(); }
+  write() {}
+  read(count: number) { return new Array<number>(count).fill(0); }
+}
+
+/** One physical I2C bus: the devices whose SDA/SCL are wired to the MCU's pins. */
+export class I2cBus {
+  constructor(public devices: I2cDevice[]) {}
+
+  private find(address: number) {
+    return this.devices.find((d) => d.address === address && d.powered());
+  }
+
+  /** @returns true when a device ACKed the address (Arduino `endTransmission()==0`). */
+  write(address: number, bytes: number[]): boolean {
+    const d = this.find(address);
+    if (!d) return false;
+    d.write(bytes);
+    return true;
+  }
+
+  /** @returns the bytes read, or null on address NACK. */
+  read(address: number, count: number): number[] | null {
+    return this.find(address)?.read(count) ?? null;
+  }
+
+  probe(address: number): boolean {
+    return this.find(address) !== undefined;
+  }
+
+  scan(): number[] {
+    return this.devices.filter((d) => d.powered()).map((d) => d.address).sort((a, b) => a - b);
+  }
+
+  tick(dtMs: number) {
+    for (const d of this.devices) d.tick?.(dtMs);
+  }
+}
