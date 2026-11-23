@@ -306,9 +306,9 @@ describe('AI panel — real click-through', () => {
       await act(async () => { send.click(); });
       await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
-      expect(calls).toHaveLength(1);
-      expect(calls[0].url).toContain('generativelanguage.googleapis.com');
-      expect((calls[0].init.headers as any)['x-goog-api-key']).toBe('AIza-test-key');
+      const api = calls.filter((c) => String(c.url).includes('generativelanguage.googleapis.com'));
+      expect(api).toHaveLength(1); // exactly one Gemini API call (the panel's own backend-status probe is separate)
+      expect((api[0].init.headers as any)['x-goog-api-key']).toBe('AIza-test-key');
       expect(messages.map((m) => m.text)).toEqual(['blink my led', 'hello from gemini']);
     } finally {
       await act(async () => { root.unmount(); });
