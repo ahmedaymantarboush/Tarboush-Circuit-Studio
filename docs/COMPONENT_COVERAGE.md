@@ -7,10 +7,10 @@ The level says whether simulation code exists for the part, not that every datas
 | Level | Parts | Meaning |
 |---|---|---|
 | Electrical model | 82 | Part takes part in the circuit solution. |
-| Bus device model | 4 | Register-level I2C slave (real transactions, datasheet reset values). |
-| Firmware API | 17 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
+| Bus device model | 7 | Register-level I2C slave (real transactions, datasheet reset values). |
+| Firmware API | 16 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
 | I2C ACK only | 13 | Detectable on the bus; reads return zeros. |
-| Visual only | 36 | Wiring and symbol only. |
+| Visual only | 34 | Wiring and symbol only. |
 
 ## Boards
 
@@ -131,7 +131,7 @@ The level says whether simulation code exists for the part, not that every datas
 | LCD 16x2 Display (I2C PCF8574) | `lcd-1602-i2c` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | LCD 16x2 Parallel (HD44780) | `lcd-1602-parallel` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | LCD 20x4 Display (I2C) | `lcd-2004-i2c` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
-| SSD1306 OLED 128x64 (I2C) | `oled-ssd1306-i2c` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
+| SSD1306 OLED 128x64 (I2C) | `oled-ssd1306-i2c` | Bus device model | I2C 0x3c register model; needs SDA+SCL wired and VCC powered |
 | SSD1306 OLED 128x64 (SPI) | `oled-ssd1306-spi` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | ILI9341 2.4" Color TFT (240x320 SPI) | `tft-ili9341` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | 7-Segment 1-Digit Display | `seven-seg-1digit` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
@@ -222,8 +222,8 @@ The level says whether simulation code exists for the part, not that every datas
 | Digital Multimeter (V / I / Ω) | `multimeter-node` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | 4-Ch Oscilloscope Probe Pod | `oscilloscope-probe` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | Function Signal Generator | `siggen-node` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| INMP441 I2S MEMS Microphone Module | `inmp441` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| MAX98357A I2S Class-D Amplifier | `max98357a` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| INMP441 I2S MEMS Microphone Module | `inmp441` | Bus device model | I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules |
+| MAX98357A I2S Class-D Amplifier | `max98357a` | Bus device model | I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules |
 | SH1106 OLED 1.3" 128x64 (I2C) | `oled-sh1106-i2c` | Bus device model | I2C 0x3c register model; needs SDA+SCL wired and VCC powered |
 | NTAG215 NFC Card / Tag | `ntag215-card` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | Coin Vibration Motor RCD1027 (10 × 2.7 mm) | `vibration-motor-rcd1027` | Electrical model | solved with the circuit (voltages/currents); props change the result |
