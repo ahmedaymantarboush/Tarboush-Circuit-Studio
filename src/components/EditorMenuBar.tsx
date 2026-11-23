@@ -71,6 +71,7 @@ interface Props {
   onSaveToBrowser: () => void;
   onImportTcs: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onOpenProjectDialog: (tab: 'computer' | 'git' | 'public') => void;
+  onOpenToolchain: () => void;
   /** Set when the open project is linked to a folder / repo; enables Save. */
   linkedLabel?: string;
   onSaveLinked: () => void;
@@ -138,6 +139,7 @@ export const EditorMenuBar: React.FC<Props> = ({
   onSaveToBrowser,
   onImportTcs,
   onOpenProjectDialog,
+  onOpenToolchain,
   linkedLabel,
   onSaveLinked,
   onSaveTcs,
@@ -348,6 +350,7 @@ export const EditorMenuBar: React.FC<Props> = ({
                   <button className="dropdown-item" onClick={() => { onOpenSdkConfig(); setOpenMenu(null); }}>ESP-IDF sdkconfig Editor...</button>
                   <button className="dropdown-item" onClick={() => { onOpenComponentStudio(); setOpenMenu(null); }}>Visual Component Studio (Add / Edit)</button>
                   <button className="dropdown-item" onClick={() => { onOpenCustomChip(); setOpenMenu(null); }}>Custom Chip Builder (.chip.json + C)</button>
+                  <button className="dropdown-item" onClick={() => { onOpenToolchain(); setOpenMenu(null); }}>Toolchain &amp; Third-Party Paths…</button>
                   <button className="dropdown-item" onClick={() => { onOpenLibraries(); setOpenMenu(null); }}>Library Manager + .ZIP / .H Upload</button>
                   <button className="dropdown-item" onClick={() => { onOpenDatasheets(); setOpenMenu(null); }}>Live Internet Datasheet Browser</button>
                   <button className="dropdown-item" onClick={() => { onOpenIotGateway(); setOpenMenu(null); }}>Wi-Fi & MQTT IoT Gateway</button>

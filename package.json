@@ -9,6 +9,7 @@
     "dev": "vite",
     "serve": "vite preview --open",
     "tools": "node scripts/tools.mjs",
+    "coverage:parts": "vite-node scripts/component-coverage.ts",
     "vendor": "node scripts/vendor.mjs",
     "vendor:update": "node scripts/vendor.mjs --update",
     "build:web": "tsc -b && vite build",

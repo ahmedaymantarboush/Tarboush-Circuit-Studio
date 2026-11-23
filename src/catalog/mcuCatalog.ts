@@ -550,13 +550,11 @@ const esp32ClassicLayout = dualHeaderPins(
     { id: 'GPIO27', label: 'G27', type: 'gpio', gpio: 27 },
     { id: 'GPIO14', label: 'G14', type: 'gpio', gpio: 14 },
     { id: 'GPIO12', label: 'G12 (Boot)', type: 'gpio', gpio: 12, strappingNote: 'MTDI strapping pin: avoid pull-up at boot' },
-    { id: 'GND', label: 'GND', type: 'gnd' },
     { id: 'GPIO13', label: 'G13', type: 'gpio', gpio: 13 },
+    { id: 'GND', label: 'GND', type: 'gnd' },
     { id: 'VIN', label: 'VIN/5V', type: 'vcc' },
   ],
   [
-    { id: '3V3', label: '3V3', type: 'vcc' },
-    { id: 'GND2', label: 'GND', type: 'gnd' },
     { id: 'GPIO23', label: 'G23/MOSI', type: 'spi_mosi', gpio: 23 },
     { id: 'GPIO22', label: 'G22/SCL', type: 'i2c_scl', gpio: 22 },
     { id: 'GPIO1', label: 'TX0/G1', type: 'uart_tx', gpio: 1 },
@@ -570,9 +568,73 @@ const esp32ClassicLayout = dualHeaderPins(
     { id: 'GPIO4', label: 'G4', type: 'gpio', gpio: 4 },
     { id: 'GPIO2', label: 'G2 (LED)', type: 'gpio', gpio: 2, strappingNote: 'Strapping pin: LOW for UART download' },
     { id: 'GPIO15', label: 'G15', type: 'gpio', gpio: 15, strappingNote: 'Strapping pin: controls boot ROM log' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: '3V3', label: '3V3', type: 'vcc' },
   ],
   36,
   17
+);
+
+
+/** AI-Thinker ESP32-CAM: two 8-pin rows (most camera / SD lines are internal and not on the header). */
+const esp32CamLayout = dualHeaderPins(
+  [
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GPIO12', label: 'IO12', type: 'gpio', gpio: 12, strappingNote: 'MTDI strapping pin; also SD HS2_DATA2' },
+    { id: 'GPIO13', label: 'IO13', type: 'gpio', gpio: 13, strappingNote: 'SD HS2_DATA3' },
+    { id: 'GPIO15', label: 'IO15', type: 'gpio', gpio: 15, strappingNote: 'Strapping pin; SD HS2_CMD' },
+    { id: 'GPIO14', label: 'IO14', type: 'gpio', gpio: 14, strappingNote: 'SD HS2_CLK' },
+    { id: 'GPIO2', label: 'IO2', type: 'gpio', gpio: 2, strappingNote: 'Strapping pin (must be LOW/floating to flash); SD HS2_DATA0' },
+    { id: 'GPIO4', label: 'IO4 (Flash LED)', type: 'gpio', gpio: 4, strappingNote: 'Drives the white flash LED; SD HS2_DATA1' },
+  ],
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'GPIO16', label: 'IO16', type: 'gpio', gpio: 16, strappingNote: 'Wired to the PSRAM chip-select on boards with PSRAM' },
+    { id: 'GPIO0', label: 'IO0 (flash)', type: 'gpio', gpio: 0, strappingNote: 'Tie to GND while resetting to enter flash mode; camera XCLK when running' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: '5V2', label: 'VCC (5V)', type: 'vcc' },
+    { id: 'GPIO3', label: 'U0R / IO3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO1', label: 'U0T / IO1', type: 'uart_tx', gpio: 1 },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  17
+);
+
+/** Seeed XIAO family: 7 castellated pads per side, D0–D6 left, then 5V GND 3V3 D10 D9 D8 D7 right (USB at the top). */
+function xiaoLayout(
+  d: Array<[gpio: number, type: PinType, adc?: number]>,
+  right: Array<[gpio: number, type: PinType, label: string]>
+) {
+  const names = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'];
+  return dualHeaderPins(
+    d.map(([gpio, type, adc], i) => ({ id: `GPIO${gpio}`, label: `${names[i]}/G${gpio}`, type, gpio, adc })),
+    [
+      { id: '5V', label: '5V', type: 'vcc' as PinType },
+      { id: 'GND', label: 'GND', type: 'gnd' as PinType },
+      { id: '3V3', label: '3V3', type: 'vcc' as PinType },
+      ...right.map(([gpio, type, label]) => ({ id: `GPIO${gpio}`, label: `${label}/G${gpio}`, type, gpio })),
+    ],
+    36,
+    17
+  );
+}
+const xiaoS3Layout = xiaoLayout(
+  [[1, 'adc', 0], [2, 'adc', 1], [3, 'adc', 2], [4, 'adc', 3], [5, 'i2c_sda'], [6, 'i2c_scl'], [43, 'uart_tx']],
+  [[9, 'spi_mosi', 'D10'], [8, 'spi_miso', 'D9'], [7, 'spi_sck', 'D8'], [44, 'uart_rx', 'D7']]
+);
+const xiaoC3Layout = xiaoLayout(
+  [[2, 'adc', 2], [3, 'adc', 3], [4, 'adc', 4], [5, 'adc', 0], [6, 'i2c_sda'], [7, 'i2c_scl'], [21, 'uart_tx']],
+  [[10, 'spi_mosi', 'D10'], [9, 'spi_miso', 'D9'], [8, 'spi_sck', 'D8'], [20, 'uart_rx', 'D7']]
+);
+const xiaoC6Layout = xiaoLayout(
+  [[0, 'adc', 0], [1, 'adc', 1], [2, 'adc', 2], [21, 'gpio'], [22, 'i2c_sda'], [23, 'i2c_scl'], [16, 'uart_tx']],
+  [[18, 'spi_mosi', 'D10'], [20, 'spi_miso', 'D9'], [19, 'spi_sck', 'D8'], [17, 'uart_rx', 'D7']]
+);
+const xiaoRp2040Layout = xiaoLayout(
+  [[26, 'adc', 0], [27, 'adc', 1], [28, 'adc', 2], [29, 'adc', 3], [6, 'i2c_sda'], [7, 'i2c_scl'], [0, 'uart_tx']],
+  [[3, 'spi_mosi', 'D10'], [4, 'spi_miso', 'D9'], [2, 'spi_sck', 'D8'], [1, 'uart_rx', 'D7']]
 );
 
 const esp32S3Layout = dualHeaderPins(
@@ -1640,14 +1702,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 196,
-    height: esp32ClassicLayout.height,
+    height: esp32CamLayout.height,
     bodyColor: '#0f172a',
     accentColor: '#f43f5e',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
     specs: { CPU: 'Dual Xtensa LX6', Camera: 'OV2640 2MP', FlashLED: 'GPIO4' },
-    pins: esp32ClassicLayout.pins,
+    pins: esp32CamLayout.pins,
     hasWifi: true,
     hasBle: true,
     builtInLedGpio: 4,
@@ -1716,14 +1778,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 168,
-    height: esp32C3Layout.height,
+    height: xiaoC3Layout.height,
     bodyColor: '#111827',
     accentColor: '#34d399',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf',
     specs: { CPU: 'ESP32-C3 RISC-V', Form: 'XIAO Thumb-Size', Wireless: 'Wi-Fi + BLE 5' },
-    pins: esp32C3Layout.pins,
+    pins: xiaoC3Layout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
@@ -1766,14 +1828,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 176,
-    height: esp32C3Layout.height,
+    height: xiaoS3Layout.height,
     bodyColor: '#0f172a',
     accentColor: '#10b981',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
     specs: { CPU: 'Dual LX7 240MHz', PSRAM: '8 MB', Camera: 'OV2640 Sense', Wireless: 'Wi-Fi + BLE 5' },
-    pins: esp32C3Layout.pins,
+    pins: xiaoS3Layout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
@@ -1792,14 +1854,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 176,
-    height: esp32C3Layout.height,
+    height: xiaoC6Layout.height,
     bodyColor: '#0f172a',
     accentColor: '#06b6d4',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf',
     specs: { CPU: 'RISC-V 160MHz', Radio: 'Wi-Fi 6 + BLE 5.3 + Thread/Zigbee' },
-    pins: esp32C3Layout.pins,
+    pins: xiaoC6Layout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
@@ -1922,14 +1984,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 176,
-    height: esp32C3Layout.height,
+    height: xiaoRp2040Layout.height,
     bodyColor: '#064e3b',
     accentColor: '#34d399',
     supportedLanguages: ['arduino', 'micropython', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf',
     specs: { CPU: 'RP2040 133MHz', Form: 'XIAO Stamp', RGB: 'WS2812 Built-in' },
-    pins: picoLayout.pins,
+    pins: xiaoRp2040Layout.pins,
     hasUsb: true,
     builtInLedGpio: 25,
   },

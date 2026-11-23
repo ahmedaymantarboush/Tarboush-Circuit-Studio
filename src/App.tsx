@@ -85,6 +85,7 @@ import { CustomChipModal } from './components/CustomChipModal';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { AiAgentPanel } from './components/AiAgentPanel';
 import { MonitorPanel } from './components/MonitorPanel';
+import { ToolchainModal } from './components/ToolchainModal';
 import { OpenProjectModal, type ProjectLink } from './components/OpenProjectModal';
 import { folders as studioFolders } from './services/studioBackend';
 import { saveProjectToHandle } from './services/projectFolders';
@@ -246,6 +247,7 @@ export function App() {
   const [aiMessages, setAiMessages] = useState<ChatMessage[]>([]);
   const [openProjectTab, setOpenProjectTab] = useState<null | 'computer' | 'git' | 'public'>(null);
   const [projectLink, setProjectLink] = useState<ProjectLink | null>(null);
+  const [showToolchain, setShowToolchain] = useState(false);
   const [showIotModal, setShowIotModal] = useState(false);
   const [verifyModalTab, setVerifyModalTab] = useState<'verify' | 'shortcuts' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -1147,6 +1149,7 @@ export function App() {
             onOpenUserProject={handleOpenUserProject}
             onSaveToBrowser={handleSaveToBrowser}
             onImportTcs={handleOpenTcsFile}
+            onOpenToolchain={() => setShowToolchain(true)}
             onOpenProjectDialog={(t) => setOpenProjectTab(t)}
             linkedLabel={projectLink ? (projectLink.type === 'folder' ? projectLink.name : `Projects/${projectLink.folder}`) : undefined}
             onSaveLinked={handleSaveLinked}
@@ -2070,6 +2073,8 @@ export function App() {
           onClose={() => setShowCustomChipModal(false)}
         />
       )}
+
+      {showToolchain && <ToolchainModal onClose={() => setShowToolchain(false)} />}
 
       {openProjectTab && (
         <OpenProjectModal
