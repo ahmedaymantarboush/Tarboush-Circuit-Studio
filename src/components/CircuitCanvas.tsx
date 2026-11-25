@@ -2,6 +2,7 @@ import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
 import { pinLabelStyle } from '../canvas/pinLabel';
 import { insertWaypoint, labelPoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
+import { renderSdkArt, resolveCompDef } from '../parts/sdkRender';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
@@ -246,7 +247,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       maxY = Math.max(maxY, b.y + def.height);
     }
     for (const c of project.components) {
-      const def = getComponentDefinition(c.kind, customComponents);
+      const def = resolveCompDef(c, getComponentDefinition(c.kind, customComponents));
       minX = Math.min(minX, c.x);
       minY = Math.min(minY, c.y);
       maxX = Math.max(maxX, c.x + def.width);
@@ -307,7 +308,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       }
     }
     for (const c of project.components) {
-      const def = getComponentDefinition(c.kind, customComponents);
+      const def = resolveCompDef(c, getComponentDefinition(c.kind, customComponents));
       for (const p of def.pins) {
         const pt = getPinWorldXY(c.x, c.y, def.width, def.height, p, c.rotation ?? 0);
         map.set(`${c.id}:${p.id}`, { ...pt, pin: p });
@@ -995,7 +996,7 @@ export const CircuitCanvas: React.FC<Props> = ({
 
         {/* Electronic Components Layer */}
         {project.components.map((comp) => {
-          const def = getComponentDefinition(comp.kind, customComponents);
+          const def = resolveCompDef(comp, getComponentDefinition(comp.kind, customComponents));
           const props = { ...def.defaultProps, ...(comp.props ?? {}) };
           const state = telemetry.componentStates[comp.id] ?? {};
           const isSel = selectedNodeId === comp.id;
@@ -1177,6 +1178,8 @@ function renderComponentVisual(
   onUpdateProp: (compId: string, key: string, value: any) => void,
   symbolStyle: SymbolStyle = 'realistic'
 ) {
+  const sdkArt = renderSdkArt({ style: symbolStyle, comp, def, props, state, selected: isSel });
+  if (sdkArt) return sdkArt;
   if (symbolStyle === 'schematic') {
     return <SchematicSymbol comp={comp} def={def} props={props} state={state} selected={isSel} onUpdateProp={onUpdateProp} />;
   }
