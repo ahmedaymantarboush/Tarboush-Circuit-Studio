@@ -154,6 +154,8 @@ export interface TcsWire {
   to: TcsWireEndpoint;
   color?: string;
   signalType?: WireSignalType;
+  /** Bend points the user dragged into the wire, in canvas coordinates, in order from `from` to `to`. */
+  waypoints?: { x: number; y: number }[];
 }
 
 export type ComponentCategory =
