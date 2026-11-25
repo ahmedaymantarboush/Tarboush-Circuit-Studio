@@ -765,14 +765,60 @@ function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<num
   });
 }
 
-// ESP32-S3-CAM (WROOM N16R8 + OV2640/OV3660): camera DVP and SD_MMC use these fixed GPIOs
-// (Freenove ESP32-S3-WROOM-CAM / Keyestudio S3 CAM mapping).
-const S3_CAM_LABELS: Record<number, string> = {
-  4: 'GPIO4/SIOD', 5: 'GPIO5/SIOC', 6: 'GPIO6/VSYNC', 7: 'GPIO7/HREF', 15: 'GPIO15/XCLK',
-  16: 'GPIO16/Y9', 17: 'GPIO17/Y8', 18: 'GPIO18/Y7', 8: 'GPIO8/Y4', 9: 'GPIO9/Y3',
-  10: 'GPIO10/Y5', 11: 'GPIO11/Y2', 12: 'GPIO12/Y6', 13: 'GPIO13/PCLK',
-  38: 'GPIO38/SD_CMD', 39: 'GPIO39/SD_CLK', 40: 'GPIO40/SD_D0',
-};
+// ESP32-S3-CAM (Freenove ESP32-S3-WROOM, FNK0085): the board has its OWN 20-pin-per-side
+// header - one 3V3, 5V at bottom left, single GND bottom right - NOT the 22-pin DevKitC-1
+// arrangement. Camera DVP (CAMERA_MODEL_ESP32S3_EYE map), on-board microSD slot and LEDs
+// are annotated on their pins. Sources: Freenove ESP32S3_Pinout.png (maker repo),
+// tinkered.ai/components/esp32-s3-wroom-freenove (pin table), aloseed.com DevKitC-1 comparison.
+const camNote = (fn: string) => `Wired on-board to camera ${fn} (usable as GPIO when the camera is off)`;
+const esp32S3CamLayout = dualHeaderPins(
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'GPIO4', label: 'GPIO4/A3', type: 'adc', gpio: 4, adc: 3, strappingNote: camNote('SIOD (SCCB SDA)') },
+    { id: 'GPIO5', label: 'GPIO5/A4', type: 'adc', gpio: 5, adc: 4, strappingNote: camNote('SIOC (SCCB SCL)') },
+    { id: 'GPIO6', label: 'GPIO6/A5', type: 'adc', gpio: 6, adc: 5, strappingNote: camNote('VSYNC') },
+    { id: 'GPIO7', label: 'GPIO7/A6', type: 'adc', gpio: 7, adc: 6, strappingNote: camNote('HREF') },
+    { id: 'GPIO15', label: 'GPIO15', type: 'gpio', gpio: 15, strappingNote: camNote('XCLK') },
+    { id: 'GPIO16', label: 'GPIO16', type: 'gpio', gpio: 16, strappingNote: camNote('Y9') },
+    { id: 'GPIO17', label: 'GPIO17', type: 'gpio', gpio: 17, strappingNote: camNote('Y8') },
+    { id: 'GPIO18', label: 'GPIO18', type: 'gpio', gpio: 18, strappingNote: camNote('Y7') },
+    { id: 'GPIO8', label: 'GPIO8/SDA', type: 'i2c_sda', gpio: 8, adc: 7, strappingNote: `Default I2C SDA. ${camNote('Y4')}` },
+    { id: 'GPIO3', label: 'GPIO3', type: 'gpio', gpio: 3, strappingNote: 'JTAG strapping pin' },
+    { id: 'GPIO46', label: 'GPIO46', type: 'gpio', gpio: 46, strappingNote: 'Boot strapping pin' },
+    { id: 'GPIO9', label: 'GPIO9/SCL', type: 'i2c_scl', gpio: 9, strappingNote: `Default I2C SCL. ${camNote('Y3')}` },
+    { id: 'GPIO10', label: 'GPIO10/CS', type: 'spi_cs', gpio: 10, strappingNote: camNote('Y5') },
+    { id: 'GPIO11', label: 'GPIO11/MOSI', type: 'spi_mosi', gpio: 11, strappingNote: camNote('Y2') },
+    { id: 'GPIO12', label: 'GPIO12/SCK', type: 'spi_sck', gpio: 12, strappingNote: camNote('Y6') },
+    { id: 'GPIO13', label: 'GPIO13/MISO', type: 'spi_miso', gpio: 13, strappingNote: camNote('PCLK') },
+    { id: 'GPIO14', label: 'GPIO14', type: 'gpio', gpio: 14 },
+    { id: '5V', label: '5V/VIN', type: 'vcc' },
+  ],
+  [
+    { id: 'TX', label: 'TX/G43', type: 'uart_tx', gpio: 43 },
+    { id: 'RX', label: 'RX/G44', type: 'uart_rx', gpio: 44 },
+    { id: 'GPIO1', label: 'GPIO1/A0', type: 'adc', gpio: 1, adc: 0 },
+    { id: 'GPIO2', label: 'GPIO2/A1', type: 'adc', gpio: 2, adc: 1, strappingNote: 'On-board user LED' },
+    { id: 'GPIO42', label: 'GPIO42', type: 'gpio', gpio: 42 },
+    { id: 'GPIO41', label: 'GPIO41', type: 'gpio', gpio: 41 },
+    { id: 'GPIO40', label: 'GPIO40/SD_D0', type: 'gpio', gpio: 40, strappingNote: 'On-board microSD slot (SD_MMC D0)' },
+    { id: 'GPIO39', label: 'GPIO39/SD_CLK', type: 'gpio', gpio: 39, strappingNote: 'On-board microSD slot (SD_CLK)' },
+    { id: 'GPIO38', label: 'GPIO38/SD_CMD', type: 'gpio', gpio: 38, strappingNote: 'On-board microSD slot (SD_CMD)' },
+    { id: 'GPIO37', label: 'GPIO37', type: 'gpio', gpio: 37, strappingNote: 'Reserved: octal PSRAM (N16R8) - do not use' },
+    { id: 'GPIO36', label: 'GPIO36', type: 'gpio', gpio: 36, strappingNote: 'Reserved: octal PSRAM (N16R8) - do not use' },
+    { id: 'GPIO35', label: 'GPIO35', type: 'gpio', gpio: 35, strappingNote: 'Reserved: octal PSRAM (N16R8) - do not use' },
+    { id: 'GPIO0', label: 'GPIO0/BOOT', type: 'gpio', gpio: 0, strappingNote: 'Boot button strapping pin' },
+    { id: 'GPIO45', label: 'GPIO45', type: 'gpio', gpio: 45, strappingNote: 'VDD_SPI voltage strapping pin' },
+    { id: 'GPIO48', label: 'GPIO48/RGB', type: 'gpio', gpio: 48, strappingNote: 'On-board WS2812 flash LED' },
+    { id: 'GPIO47', label: 'GPIO47', type: 'gpio', gpio: 47 },
+    { id: 'GPIO21', label: 'GPIO21', type: 'gpio', gpio: 21 },
+    { id: 'GPIO20', label: 'GPIO20/D+', type: 'gpio', gpio: 20, strappingNote: 'Native USB D+' },
+    { id: 'GPIO19', label: 'GPIO19/D-', type: 'gpio', gpio: 19, strappingNote: 'Native USB D-' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  15
+);
 /** AI-Thinker ESP32-CAM (OV2640). */
 const AI_THINKER_CAMERA: CameraSpec = {
   sensor: 'OV2640', pid: 0x26, ver: 0x42, flashLedGpio: 4,
@@ -783,10 +829,6 @@ const S3_CAM_CAMERA: CameraSpec = {
   sensor: 'OV2640', pid: 0x26, ver: 0x42,
   pins: { pwdn: -1, reset: -1, xclk: 15, siod: 4, sioc: 5, d0: 11, d1: 9, d2: 8, d3: 10, d4: 12, d5: 18, d6: 17, d7: 16, vsync: 6, href: 7, pclk: 13 },
 };
-
-const S3_CAM_NOTES: Record<number, string> = Object.fromEntries(
-  Object.entries(S3_CAM_LABELS).map(([g, l]) => [g, `Wired on-board to ${l.split('/')[1]} (camera / microSD)`]),
-);
 
 export const MCU_CATALOG: BoardDefinition[] = [
   // ---- AVR FAMILY (12) ----
@@ -1546,7 +1588,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
-    height: esp32S3Layout.height,
+    height: esp32S3CamLayout.height,
     bodyColor: '#0b3b2e',
     accentColor: '#22c55e',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
@@ -1557,12 +1599,12 @@ export const MCU_CATALOG: BoardDefinition[] = [
       Camera: 'OV2640 DVP (24-pin FPC)', SD: 'microSD via SD_MMC 1-bit (CLK39 CMD38 D0 40)',
       CameraPins: 'XCLK15 SIOD4 SIOC5 VSYNC6 HREF7 PCLK13 Y2-Y9 = 11,9,8,10,12,18,17,16',
     },
-    pins: esp32S3N16R8Pins(S3_CAM_LABELS, S3_CAM_NOTES),
+    pins: esp32S3CamLayout.pins,
     camera: S3_CAM_CAMERA,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
-    builtInLedGpio: 48,
+    builtInLedGpio: 2,
   },
   {
     kind: 'esp32-c3',
