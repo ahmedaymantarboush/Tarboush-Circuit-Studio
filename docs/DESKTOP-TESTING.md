@@ -45,3 +45,24 @@ Do not claim Windows or macOS support anywhere until a person has run the checkl
 ## Recording a result
 
 Copy the table row, write the date, OS version, the commit sha you tested and "pass" or the list of failures. Only then change UNVERIFIED to the observed result.
+
+## Host media permission harness
+
+`scripts/electron-media-harness.cjs` runs the camera permission handlers in a real Electron with fake media devices.
+It needs a display, so on a headless Linux box run it under xvfb:
+
+    xvfb-run -a npx electron scripts/electron-media-harness.cjs --no-sandbox
+
+It exits 0 when all cases pass. It is not part of `npm run gate` (Electron is not a repo dependency).
+
+Recorded result (Electron 45.5.0, Chromium fake devices, Linux under xvfb, `--no-sandbox`):
+
+    PASS  no consent: video denied
+    PASS  video consent: audio denied
+    PASS  video consent: audio+video denied
+    PASS  video consent: video allowed once
+    PASS  single use: second video denied
+    HARNESS PASSED
+
+Not covered: the macOS and Windows OS permission prompts, and a request whose mediaType is `unknown` (not seen in a
+fake-camera run; the handlers deny it).

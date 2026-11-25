@@ -1,4 +1,6 @@
 import type { CameraSpec } from '../types/circuit';
+import { convertFrame, type HostFrameSource } from '../services/hostFrames';
+import { maxFpsFor } from '../services/hostCamera';
 
 /** esp32-camera `framesize_t` → pixels (components/esp32-camera/driver/include/sensor.h). */
 export const FRAME_SIZES: ReadonlyArray<readonly [string, number, number]> = [
@@ -53,7 +55,11 @@ export class VirtualCamera {
   private dataPinsOk = true;
   private clock = () => 0;
 
-  constructor(private spec: CameraSpec, private log: Log, private onChange: (s: CameraVisualState) => void, now?: () => number) {
+  private nextHostFrameAt = -Infinity;
+  private lastHostSeq = -1;
+
+  /** hostSource: when it returns a source, esp_camera_fb_get serves real host frames within the sensor's limits. */
+  constructor(private spec: CameraSpec, private log: Log, private onChange: (s: CameraVisualState) => void, now?: () => number, private hostSource?: () => HostFrameSource | undefined) {
     if (now) this.clock = now;
     this.state = {
       sensor: spec.sensor, initialized: false, width: 0, height: 0, format: 'JPEG', quality: 12,
@@ -155,11 +161,31 @@ export class VirtualCamera {
       this.publish();
       return 0;
     }
-    const len = this.frameBytes(this.state.frames);
-    const buf = new Uint8Array(len);
-    if (this.pixelFormat === 4 && len > 4) {
-      buf[0] = 0xff; buf[1] = 0xd8; buf[2] = 0xff; buf[3] = 0xe0; // SOI + APP0
-      buf[len - 2] = 0xff; buf[len - 1] = 0xd9; // EOI
+    const host = this.hostSource?.();
+    let len: number;
+    let buf: Uint8Array;
+    if (host) {
+      const { width: w, height: h } = this.state;
+      host.target(w, h, this.pixelFormat);
+      const frame = host.latest();
+      if (!frame) return this.hostWait('waiting for the first camera frame from the host camera');
+      const fps = maxFpsFor(this.spec.sensor, w, h);
+      if (nowMs + 1e-6 < this.nextHostFrameAt) return this.hostWait(`next frame not ready: ${this.spec.sensor} outputs at most ${fps} fps at ${w}x${h}`);
+      const out = convertFrame(frame, { pixelFormat: this.pixelFormat, width: w, height: h });
+      if (!out) {
+        return this.hostWait(this.pixelFormat === 4 ? 'waiting for a JPEG frame from the host camera' : `pixel format ${PIXEL_FORMATS[this.pixelFormat] ?? this.pixelFormat} is not available from the host camera (use JPEG, RGB565, RGB888, YUV422 or GRAYSCALE)`);
+      }
+      this.nextHostFrameAt = (this.nextHostFrameAt === -Infinity ? nowMs : Math.max(this.nextHostFrameAt, nowMs - 1000 / fps)) + 1000 / fps;
+      this.lastHostSeq = frame.seq;
+      buf = out;
+      len = out.length;
+    } else {
+      len = this.frameBytes(this.state.frames);
+      buf = new Uint8Array(len);
+      if (this.pixelFormat === 4 && len > 4) {
+        buf[0] = 0xff; buf[1] = 0xd8; buf[2] = 0xff; buf[3] = 0xe0; // SOI + APP0
+        buf[len - 2] = 0xff; buf[len - 1] = 0xd9; // EOI
+      }
     }
     this.state.frames++;
     this.state.outstanding++;
@@ -171,6 +197,13 @@ export class VirtualCamera {
       __fb: true, width: this.state.width, height: this.state.height, len, format: this.pixelFormat, buf,
       timestamp: { tv_sec: Math.floor(nowMs / 1000), tv_usec: Math.round((nowMs % 1000) * 1000) },
     };
+  }
+
+  private hostWait(msg: string): 0 {
+    this.log('E', 'cam_hal', 'Failed to get the frame on time!');
+    this.state.error = `No frame: ${msg}`;
+    this.publish();
+    return 0;
   }
 
   fbReturn(): void {
