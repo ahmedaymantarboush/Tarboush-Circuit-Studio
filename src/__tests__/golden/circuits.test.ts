@@ -53,7 +53,7 @@ describe('golden: transient (should pass within tolerance today)', () => {
 
 // ---- Known solver gaps. Each is a real bug found in review (spiceSolver.ts at 192e9ea). ----
 describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then change to it)', () => {
-  it.fails('ideal 5 V source across 1 ohm sits at 5 V (solver adds a fake 0.5 ohm source resistance: gives 3.33 V)', () => {
+  it('ideal 5 V source across 1 ohm sits at 5 V (fixed in p0/solver-core: true MNA source rows)', () => {
     const { tel } = run(circuit([V5, GND, R('r', 1)], [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['g', 'GND'])]));
     expect(near(tel.nodeVoltages['r:A'], 5, 0.01)).toBe(true);
   });

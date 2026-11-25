@@ -446,11 +446,18 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
+  // True MNA voltage-source rows: each source gets a branch-current unknown (no fake series resistance).
+  const sourceList = [...netSourceMap.entries()]
+    .filter(([nIdx]) => nIdx > 0)
+    .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label }));
+  const matrixSize = numNodes + sourceList.length;
+
   // Iterative MNA Solver (2 passes handle nonlinear diode/LED threshold clamping)
   let nodeV = new Array<number>(numNodes + 1).fill(0);
+  let branchCurrents = new Array<number>(sourceList.length).fill(0);
   for (let iter = 0; iter < 3; iter++) {
-    const G: number[][] = Array.from({ length: numNodes }, () => new Array<number>(numNodes).fill(0));
-    const I: number[] = new Array<number>(numNodes).fill(0);
+    const G: number[][] = Array.from({ length: matrixSize }, () => new Array<number>(matrixSize).fill(0));
+    const I: number[] = new Array<number>(matrixSize).fill(0);
 
     const stampResistor = (n1: number, n2: number, rOhms: number) => {
       const g = 1 / Math.max(0.05, rOhms);
@@ -472,13 +479,14 @@ export function solveCircuitElectricalNetwork(
       G[n - 1][n - 1] += 1e-9;
     }
 
-    // Stamp voltage sources via small internal Norton resistance (R_src = 0.5 Ω)
-    for (const [nIdx, src] of netSourceMap.entries()) {
-      if (nIdx <= 0) continue;
-      const gSrc = 1 / 0.5;
-      G[nIdx - 1][nIdx - 1] += gSrc;
-      I[nIdx - 1] += src.voltage * gSrc;
-    }
+    // Stamp independent voltage sources as MNA branch rows: v(node) = V, unknown = branch current.
+    sourceList.forEach((src, k) => {
+      const j = src.nIdx - 1;
+      const row = numNodes + k;
+      G[j][row] += 1;
+      G[row][j] += 1;
+      I[row] = src.voltage;
+    });
 
     // Stamp internal pull-ups on MCU input_pullup pins
     for (const { board, def } of boardMap.values()) {
@@ -610,7 +618,8 @@ export function solveCircuitElectricalNetwork(
     }
 
     const solved = solveLinearSystem(G, I);
-    nodeV = [0, ...solved];
+    nodeV = [0, ...solved.slice(0, numNodes)];
+    branchCurrents = solved.slice(numNodes, matrixSize);
   }
 
   // Update transient capacitor memory
@@ -825,6 +834,12 @@ export function solveCircuitElectricalNetwork(
     };
   }
 
+  const sourceCurrentsMa: Record<string, number> = {};
+  sourceList.forEach((src, k) => {
+    // Branch unknown = current leaving the + node through the source; delivered current is its negative.
+    sourceCurrentsMa[src.label] = Number((-branchCurrents[k] * 1000).toFixed(2));
+  });
+
   const totalPowerMw = totalCurrentMa * 3.8;
   return {
     nodeVoltages,
@@ -833,6 +848,7 @@ export function solveCircuitElectricalNetwork(
     faults,
     totalCurrentMa: Number(totalCurrentMa.toFixed(1)),
     totalPowerMw: Number(totalPowerMw.toFixed(1)),
+    sourceCurrentsMa,
   };
 }
 
