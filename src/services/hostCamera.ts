@@ -111,7 +111,7 @@ export async function startHostCamera(a: StartArgs): Promise<HostCameraHandle> {
     },
   };
   handle.onEnded = () => handle.stop();
-  hostLive.add({ partId: a.part.id, kind: 'video', label: a.part.name });
+  hostLive.add({ partId: a.part.id, kind: 'video', label: a.part.name, stop: () => handle.stop() });
   if (a.bridge) {
     const bridge = a.bridge;
     hb = a.setInterval(() => { void bridge.beat({ partId: a.part.id, kind: 'video' }); }, 2000);

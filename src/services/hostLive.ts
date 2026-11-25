@@ -1,6 +1,6 @@
 // App-owned record of which host devices are live right now. The badge reads this, so the indicator never depends on
 // the OS or browser UI and cannot be hidden by project content.
-export interface LiveDevice { partId: string; kind: 'video' | 'audio'; label: string }
+export interface LiveDevice { partId: string; kind: 'video' | 'audio'; label: string; stop?: () => void }
 
 let live: LiveDevice[] = [];
 const listeners = new Set<() => void>();

@@ -56,7 +56,7 @@ function env(over: { granted?: boolean; stream?: ReturnType<typeof fakeStream>; 
     revoke: vi.fn(async () => true),
     onRevoked: (fn: (i: { partId: string; kind: string }) => void) => { revokedListeners.push(fn); return () => {}; },
   };
-  const mediaDevices = { getUserMedia: vi.fn(async () => stream) };
+  const mediaDevices = { getUserMedia: vi.fn(async (_c?: MediaStreamConstraints) => stream as unknown as MediaStream) };
   const timers: Array<() => void> = [];
   const args = {
     bridge: over.noBridge ? undefined : bridge,

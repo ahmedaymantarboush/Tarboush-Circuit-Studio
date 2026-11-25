@@ -95,6 +95,8 @@ if (process.platform === 'darwin') {
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>1.0.0</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Tarboush Circuit Studio uses your camera only when you choose "Use my camera" on a simulated camera part. Nothing is recorded or sent anywhere.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
