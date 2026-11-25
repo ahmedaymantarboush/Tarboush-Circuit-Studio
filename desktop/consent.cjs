@@ -1,9 +1,9 @@
 // Per-kind, single-use consent for host devices, owned by the Electron main process.
 // A grant is created only after the user confirms in a native dialog (see hostMedia.cjs). One grant covers exactly one
-// kind ('video' or 'audio', never both) and one permission request. After that request the stream is "live" and must
+// kind ('video', 'audio' or 'speaker', never a mix) and one permission request. After that request the stream is "live" and must
 // keep sending heartbeats; if they stop, the consent is revoked. Kept free of `electron` imports so it can be unit-tested.
 
-const KINDS = new Set(['video', 'audio']);
+const KINDS = new Set(['video', 'audio', 'speaker']);
 
 function createConsentStore({ now = Date.now, grantTtlMs = 30_000, heartbeatTimeoutMs = 5_000 } = {}) {
   /** @type {Map<string, {partId: string, deviceId: string, kind: string, grantedAt: number}>} pending, one per kind */
@@ -24,7 +24,7 @@ function createConsentStore({ now = Date.now, grantTtlMs = 30_000, heartbeatTime
     grant(g) {
       if (!g || typeof g !== 'object') throw new Error('grant: object required');
       const { partId, deviceId, kind } = g;
-      if (!KINDS.has(kind)) throw new Error('grant: kind must be exactly "video" or "audio"');
+      if (!KINDS.has(kind)) throw new Error('grant: kind must be exactly "video", "audio" or "speaker"');
       if (typeof partId !== 'string' || !partId) throw new Error('grant: partId required');
       if (typeof deviceId !== 'string' || !deviceId) throw new Error('grant: deviceId required');
       pending.set(kind, { partId, deviceId, kind, grantedAt: now() });
