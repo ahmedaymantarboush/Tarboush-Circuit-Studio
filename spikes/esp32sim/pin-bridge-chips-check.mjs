@@ -35,6 +35,11 @@ for (const c of CHIPS) {
   assert.equal((emu.inputMask() >> BigInt(c.hasPin)) & 1n, 0n);
   assert.equal(emu.setAdcRaw(c.adcOk, 1234), true, `${c.name}: ADC pad ${c.adcOk}`);
   assert.equal(emu.setAdcRaw(c.adcBad, 1234), false, `${c.name}: ${c.adcBad} is not an ADC pad`);
+  if (c.manifest === 'hello') { // ESP-IDF GPIO doc: "45 physical GPIO pins (GPIO0 ~ GPIO21 and GPIO26 ~ GPIO48)"
+    const have = []; for (let p = 0; p < 64; p++) if (emu.gpioState(p).valid) have.push(p);
+    const want = [...Array(22).keys(), ...Array.from({ length: 23 }, (_, k) => 26 + k)];
+    assert.deepEqual(have, want, `S3 existing pads ${have}`);
+  }
   assert.equal(emu.logs.filter((l) => l.includes('panic')).length, 0);
   ok(`${c.name}: no pad edges from console UART, IDF pull-up on TX pad visible, input set/clear visible, pad validity and ADC accept/reject`);
   emu.dispose();

@@ -3,6 +3,7 @@
 //   ESP32SIM_DIR=/path/to/esp32sim xvfb-run -a npx electron worker/test-main.cjs     (xvfb only on headless Linux)
 const { app } = require('electron');
 const { startApp } = require('./main.cjs');
+const { isTrustedSender } = require('./ipc-guard.cjs');
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`); };
@@ -17,6 +18,9 @@ app.whenReady().then(async () => {
     check('window: nodeIntegration off', prefs.nodeIntegration === false);
     check('window: nodeIntegrationInWorker off', !prefs.nodeIntegrationInWorker);
 
+    // Electron security checklist item 17: validate the sender of every IPC message
+    check('ipc guard: accepts the app page', isTrustedSender({ senderFrame: { url: 'esp32sim-app://app/app.html' } }));
+    check('ipc guard: rejects other origins, missing frame, look-alike hosts', ![{ senderFrame: { url: 'https://evil.example/' } }, { senderFrame: { url: 'esp32sim-app://appx/app.html' } }, { senderFrame: { url: 'esp32sim-app://app.evil/x' } }, { senderFrame: null }, {}].some(isTrustedSender));
     const iso = await win.webContents.executeJavaScript(`({
       require: typeof require, process: typeof process, module: typeof module, Buffer: typeof Buffer,
       bridgeKeys: Object.keys(window.esp32sim || {}).sort(), ipc: typeof window.ipcRenderer })`);
