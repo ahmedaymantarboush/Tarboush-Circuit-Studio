@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import type { BoardCameraConfig, CameraSpec } from '../types/circuit';
 import type { CameraVisualState } from '../simulation/camera';
-import { startHostCamera, maxFpsFor, type HostCameraHandle, type HostMediaBridge } from '../services/hostCamera';
+import { createVideoGrabber } from '../services/hostFrameCanvas';
+import { setHostFrameSource } from '../services/hostFrames';
+import { hostPrefs, rememberedDevice } from '../services/hostPrefs';
+import { startHostCamera, listVideoInputs, type VideoInput, maxFpsFor, type HostCameraHandle, type HostMediaBridge } from '../services/hostCamera';
 
 interface Props {
   spec: CameraSpec;
@@ -25,13 +28,31 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
   const handleRef = useRef<HostCameraHandle | null>(null);
   const [live, setLive] = useState<{ maxFps: number; size: { width: number; height: number } } | null>(null);
 
+  const grabRef = useRef<ReturnType<typeof createVideoGrabber> | null>(null);
+  const rafRef = useRef(0);
+
   const stopCamera = () => {
+    grabRef.current?.stop();
+    grabRef.current = null;
+    setHostFrameSource(boardId, null);
     handleRef.current?.stop();
     handleRef.current = null;
     setLive(null);
+    setInputs([]);
   };
 
-  const startCamera = async () => {
+  // Choosing another camera ends the current stream and asks again: each device needs its own consent.
+  const pickDevice = (id: string) => {
+    const d = inputs.find((x) => x.id === id);
+    if (!d || id === deviceId) return;
+    stopCamera();
+    void startCamera(d);
+  };
+
+  const [inputs, setInputs] = useState<VideoInput[]>([]);
+  const [deviceId, setDeviceId] = useState('default');
+
+  const startCamera = async (device?: VideoInput) => {
     setCamError('');
     const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
     if (!md?.getUserMedia) { setCamError('No camera API in this environment'); return; }
@@ -41,7 +62,7 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
         bridge,
         mediaDevices: md,
         part: { id: boardId, name: boardName },
-        device: { id: 'default', label: 'Default camera' },
+        device: device ?? (hostPrefs.rememberDevicePerProject ? rememberedDevice.get(boardId) : undefined) ?? { id: 'default', label: 'Default camera' },
         sensor: spec.sensor,
         size: { width: 640, height: 480 },
         setInterval: (fn, ms) => window.setInterval(fn, ms),
@@ -50,7 +71,12 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
       handleRef.current = h;
       if (videoRef.current) videoRef.current.srcObject = h.stream;
       h.stream.getVideoTracks()[0]?.addEventListener?.('ended', () => h.onEnded?.());
+      const used = device ?? (hostPrefs.rememberDevicePerProject ? rememberedDevice.get(boardId) : undefined);
+      setDeviceId(used?.id ?? 'default');
+      if (hostPrefs.rememberDevicePerProject && used) rememberedDevice.set(boardId, used);
       setLive({ maxFps: h.maxFps, size: h.size });
+      // Ids and labels are only available after the first consent.
+      void listVideoInputs(md).then(setInputs).catch(() => setInputs([]));
     } catch (e) {
       setCamError(e instanceof Error ? e.message : 'Camera unavailable');
     }
@@ -61,13 +87,22 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
     if (live && (!on || source !== 'webcam')) stopCamera();
   }, [on, source, live]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const onVis = () => { if (document.hidden) stopCamera(); };
+    const onVis = () => { if (document.hidden && hostPrefs.pauseOnBackground) stopCamera(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { document.removeEventListener('visibilitychange', onVis); stopCamera(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (live && videoRef.current && handleRef.current) videoRef.current.srcObject = handleRef.current.stream;
-  }, [live]);
+    const video = videoRef.current;
+    if (!live || !video || !handleRef.current) return;
+    video.srcObject = handleRef.current.stream;
+    // Feed frames to the board's camera: in memory only, at the sensor's size and frame rate.
+    const grabber = createVideoGrabber(video, live.maxFps);
+    grabRef.current = grabber;
+    setHostFrameSource(boardId, grabber);
+    const loop = () => { grabber.tick(); rafRef.current = requestAnimationFrame(loop); };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => { cancelAnimationFrame(rafRef.current); };
+  }, [live, boardId]);
 
   const w = 168;
   const h = 126;
@@ -94,6 +129,11 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
                 <button className="btn btn-sm" onClick={() => { void startCamera(); }} style={{ minHeight: 32 }}>Use my camera</button>
                 <span>{spec.sensor} limit: up to 640×480 @ {maxFpsFor(spec.sensor, 640, 480)} fps here. You will be asked first.</span>
               </div>
+            )}
+            {live && inputs.length > 1 && (
+              <select aria-label="Camera" value={deviceId} onChange={(e) => pickDevice(e.target.value)} style={{ position: 'absolute', left: 4, bottom: 4, maxWidth: 110, fontSize: 10 }}>
+                {inputs.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+              </select>
             )}
             {live && (
               <button className="btn btn-sm" onClick={stopCamera} style={{ position: 'absolute', right: 4, top: 4, minHeight: 28 }}>Stop camera</button>

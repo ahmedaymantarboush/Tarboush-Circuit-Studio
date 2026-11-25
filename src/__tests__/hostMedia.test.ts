@@ -42,13 +42,42 @@ describe('host media IPC (main process)', () => {
     expect(await s.call(CHANNELS.request, req)).toEqual({ granted: false });
     expect(s.confirm).not.toHaveBeenCalled();
   });
-  it('rejects audio in phase 1 and malformed payloads without a dialog', async () => {
+  it('rejects mixed kinds and malformed payloads without a dialog', async () => {
     const s = setup();
-    for (const bad of [{ ...req, kind: 'audio' }, { ...req, kind: 'video,audio' }, { ...req, partId: '' }, { ...req, deviceId: 5 }, null, 'x', undefined]) {
+    for (const bad of [{ ...req, kind: 'video,audio' }, { ...req, kind: 'screen' }, { ...req, partId: '' }, { ...req, deviceId: 5 }, null, 'x', undefined]) {
       expect(await s.call(CHANNELS.request, bad)).toEqual({ granted: false });
     }
     expect(s.confirm).not.toHaveBeenCalled();
     expect(s.consent.allows('video')).toBe(false);
+  });
+  it('microphone: a request for kind audio asks natively with the device label, then grants audio only', async () => {
+    const s = setup();
+    expect(await s.call(CHANNELS.request, { ...req, partId: 'mic1', deviceId: 'dev-M', deviceLabel: 'USB mic', kind: 'audio' })).toEqual({ granted: true });
+    expect(s.confirm).toHaveBeenCalledWith(expect.objectContaining({ kind: 'audio', deviceLabel: 'USB mic' }));
+    expect(s.consent.allows('audio')).toBe(true);
+    expect(s.consent.allows('video')).toBe(false);
+    expect(await s.call(CHANNELS.beat, { partId: 'mic1', kind: 'audio' })).toBe(false); // not taken yet
+    s.consent.take('audio');
+    expect(await s.call(CHANNELS.beat, { partId: 'mic1', kind: 'audio' })).toBe(true);
+    await s.call(CHANNELS.revoke, { partId: 'mic1', kind: 'audio' });
+    expect(s.consent.isLive('mic1', 'audio')).toBe(false);
+  });
+  it('speaker: a native confirmation naming the part, then the output goes live at once (there is no permission request to take it); heartbeat and revoke work', async () => {
+    const s = setup();
+    const sp = { partId: 'amp1', partName: 'MAX98357A', deviceId: 'default', deviceLabel: 'Default speaker', kind: 'speaker' };
+    expect(await s.call(CHANNELS.request, sp)).toEqual({ granted: true });
+    expect(s.confirm).toHaveBeenCalledWith(expect.objectContaining({ kind: 'speaker', partName: 'MAX98357A' }));
+    expect(s.consent.isLive('amp1', 'speaker')).toBe(true);
+    expect(s.consent.allows('speaker')).toBe(true);
+    expect(s.consent.allows('audio')).toBe(false); // a speaker consent never opens the microphone
+    expect(await s.call(CHANNELS.beat, { partId: 'amp1', kind: 'speaker' })).toBe(true);
+    await s.call(CHANNELS.revoke, { partId: 'amp1', kind: 'speaker' });
+    expect(s.consent.isLive('amp1', 'speaker')).toBe(false);
+  });
+  it('speaker: a refused confirmation does not go live, and a stale heartbeat revokes it', async () => {
+    const no = setup({ confirm: false });
+    expect(await no.call(CHANNELS.request, { partId: 'amp1', partName: 'A', deviceId: 'd', deviceLabel: 'L', kind: 'speaker' })).toEqual({ granted: false });
+    expect(no.consent.isLive('amp1', 'speaker')).toBe(false);
   });
   it('the renderer cannot grant by itself: there is no grant channel, only request-with-confirmation', () => {
     expect([...setup().handlers.keys()].some((k) => /grant/i.test(k))).toBe(false);

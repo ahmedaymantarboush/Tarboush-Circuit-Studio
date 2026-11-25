@@ -25,6 +25,13 @@ describe('host consent store', () => {
     expect(store.take('video')).toMatchObject(cam);
     expect(store.take('video')).toBeNull();
   });
+  it('speaker is its own kind and never satisfies video or audio', () => {
+    const store = createConsentStore();
+    store.grant({ partId: 'amp1', deviceId: 'out', kind: 'speaker' });
+    expect(store.allows('audio')).toBe(false);
+    expect(store.allows('video')).toBe(false);
+    expect(store.take('speaker')).toMatchObject({ partId: 'amp1', kind: 'speaker' });
+  });
   it('is per kind: a video grant never satisfies audio, and vice versa', () => {
     const { store } = mk();
     store.grant(cam);
