@@ -30,6 +30,12 @@ describe('no overstated simulation claims in user-facing text', () => {
       expect(hits).toEqual([]);
     });
   }
+  it('Mega2560 / ATtiny are never described as emulated or cycle-accurate without saying "experimental" (only the ATmega328P is tested)', () => {
+    for (const file of USER_FACING) {
+      const bad = read(file).split('\n').filter((l) => /Mega ?2560|ATtiny/i.test(l) && /cycle-accurate|instruction-for-instruction|emulat|execute/i.test(l) && !/experimental/i.test(l));
+      expect(bad, file).toEqual([]);
+    }
+  });
   it('the landing page states the fidelity limits', () => {
     expect(read('pages/LandingPage.tsx')).toMatch(/behavioural|behavioral/i);
   });
