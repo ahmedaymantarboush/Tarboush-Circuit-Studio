@@ -1,4 +1,5 @@
 import React from 'react';
+import { legacyPinLocal } from '../parts/partSchema';
 import type { ComponentDefinition, PinDef, TcsComponent } from '../types/circuit';
 
 interface Props {
@@ -11,15 +12,7 @@ interface Props {
 }
 
 type Pt = { x: number; y: number };
-const pinPos = (def: ComponentDefinition, p: PinDef): Pt => {
-  if (p.x !== undefined && p.y !== undefined) return { x: p.x, y: p.y };
-  switch (p.side) {
-    case 'left': return { x: 0, y: p.offset };
-    case 'right': return { x: def.width, y: p.offset };
-    case 'top': return { x: p.offset, y: 0 };
-    default: return { x: p.offset, y: def.height };
-  }
-};
+const pinPos = (def: ComponentDefinition, p: PinDef): Pt => legacyPinLocal(def.width, def.height, p);
 
 const INK = '#e2e8f0';
 const stroke = { stroke: INK, strokeWidth: 1.6, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;

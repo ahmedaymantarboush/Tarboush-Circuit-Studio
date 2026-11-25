@@ -169,10 +169,15 @@ describe('part renderer interface', () => {
     expect(a.pinSignature).toBe(b.pinSignature);
   });
   it('throws if a renderer moves a pin', () => {
+    const original = getPartRenderer('schematic')!;
     registerPartRenderer({
       style: 'schematic',
       render: (c) => ({ node: React.createElement('g'), pinSignature: c.resolved.geometry.pins.length + 'moved' }),
     });
-    expect(() => renderPart('schematic', ctx('schematic'))).toThrow(/pin geometry/);
+    try {
+      expect(() => renderPart('schematic', ctx('schematic'))).toThrow(/pin geometry/);
+    } finally {
+      registerPartRenderer(original);
+    }
   });
 });

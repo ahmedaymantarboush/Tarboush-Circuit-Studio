@@ -1,4 +1,5 @@
 import React from 'react';
+import { legacyPinLocal } from '../parts/partSchema';
 import type { ComponentDefinition, PinDef, TcsComponent } from '../types/circuit';
 
 export type SymbolStyle = 'realistic' | 'schematic';
@@ -12,15 +13,7 @@ interface ArtProps {
   onUpdateProp: (compId: string, key: string, value: any) => void;
 }
 
-const pinPos = (def: ComponentDefinition, p: PinDef) => {
-  if (p.x !== undefined && p.y !== undefined) return { x: p.x, y: p.y };
-  switch (p.side) {
-    case 'left': return { x: 0, y: p.offset };
-    case 'right': return { x: def.width, y: p.offset };
-    case 'top': return { x: p.offset, y: 0 };
-    default: return { x: p.offset, y: def.height };
-  }
-};
+const pinPos = (def: ComponentDefinition, p: PinDef) => legacyPinLocal(def.width, def.height, p);
 
 const shade = (hex: string, amt: number) => {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);

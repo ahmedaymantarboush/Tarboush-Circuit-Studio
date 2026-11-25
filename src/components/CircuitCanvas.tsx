@@ -1,3 +1,4 @@
+import { legacyPinLocal, localToWorld } from '../parts/partSchema';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
 import { CameraPreview } from './CameraPreview';
@@ -113,17 +114,7 @@ function getResistorBands(ohms: number): [string, string, string, string] {
 }
 
 export function getPinLocalXY(width: number, height: number, pin: PinDef): { x: number; y: number } {
-  if (pin.x !== undefined && pin.y !== undefined) return { x: pin.x, y: pin.y };
-  switch (pin.side) {
-    case 'left':
-      return { x: 0, y: pin.offset };
-    case 'right':
-      return { x: width, y: pin.offset };
-    case 'top':
-      return { x: pin.offset, y: 0 };
-    case 'bottom':
-      return { x: pin.offset, y: height };
-  }
+  return legacyPinLocal(width, height, pin);
 }
 
 export function getPinWorldXY(
@@ -134,17 +125,7 @@ export function getPinWorldXY(
   pin: PinDef,
   rotationDeg = 0
 ): { x: number; y: number } {
-  const local = getPinLocalXY(width, height, pin);
-  if (!rotationDeg) return { x: nodeX + local.x, y: nodeY + local.y };
-  const cx = width / 2;
-  const cy = height / 2;
-  const rad = (rotationDeg * Math.PI) / 180;
-  const dx = local.x - cx;
-  const dy = local.y - cy;
-  return {
-    x: nodeX + cx + dx * Math.cos(rad) - dy * Math.sin(rad),
-    y: nodeY + cy + dx * Math.sin(rad) + dy * Math.cos(rad),
-  };
+  return localToWorld(nodeX, nodeY, width, height, legacyPinLocal(width, height, pin), rotationDeg);
 }
 
 function pinColor(type: PinDef['type']): string {
