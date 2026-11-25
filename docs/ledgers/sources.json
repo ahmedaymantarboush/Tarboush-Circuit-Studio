@@ -81,6 +81,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "NTC 10k B=3950 parameters for src/parts/ntc-3950 (generic-model). Vendor datasheet, referenced not copied; parameters only."
+    },
+    {
+      "name": "Arducam OV2640 module page",
+      "url": "https://www.arducam.com/blog/product/2mp-ov2640-camera-module/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin names and order for src/parts/ov2640-camera (visual-only). Referenced, not copied; pin names only."
     }
   ]
 }

@@ -3,6 +3,7 @@ import type { ComponentDefinition, PinDef, TcsComponent } from '../types/circuit
 import type { PartModule } from './sdk';
 import { getRegisteredPart } from './registry';
 import type { PartDefinition, PartPin, PartVariant, ViewStyle } from './partSchema';
+import { getPartArt, registerPartArt } from './artRegistry';
 
 type Lookup = (kind: string) => PartModule | undefined;
 
@@ -29,21 +30,7 @@ export function resolveCompDef(comp: TcsComponent, def: ComponentDefinition, loo
   return { ...def, pins: variant.pins.map((q) => pinFromPartPin(q, def.width, def.height)) };
 }
 
-export interface ArtContext {
-  part: PartDefinition;
-  variant: PartVariant | undefined;
-  def: ComponentDefinition;
-  props: Record<string, unknown>;
-  state: Record<string, unknown>;
-  selected: boolean;
-  style: ViewStyle;
-}
-export type PartArtFn = (c: ArtContext) => React.ReactNode;
-
-const artMap = new Map<string, PartArtFn>();
-const key = (id: string, style: ViewStyle) => `${style}:${id}`;
-/** Register the drawing for a view id (the `id` in a part's `views`). */
-export function registerPartArt(id: string, style: ViewStyle, fn: PartArtFn): void { artMap.set(key(id, style), fn); }
+export { registerPartArt };
 
 export interface SdkArtInput { style: ViewStyle; comp: TcsComponent; def: ComponentDefinition; props: Record<string, unknown>; state: Record<string, unknown>; selected: boolean }
 
@@ -52,7 +39,7 @@ export function renderSdkArt(i: SdkArtInput, lookup: Lookup = getRegisteredPart)
   const mod = lookup(i.comp.kind);
   if (!mod) return null;
   const viewId = mod.part.views[i.style]?.id;
-  const fn = viewId ? artMap.get(key(viewId, i.style)) : undefined;
+  const fn = viewId ? getPartArt(viewId, i.style) : undefined;
   if (!fn) return null;
   const variant = findVariant(mod.part, i.comp.props?.variantId);
   return fn({ part: mod.part, variant, def: i.def, props: i.props, state: i.state, selected: i.selected, style: i.style });
