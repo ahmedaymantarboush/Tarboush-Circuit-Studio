@@ -21,10 +21,10 @@ describe('golden: linear DC (should pass today)', () => {
     expect(near(tel.nodeVoltages['r1:B'], 3.75, 0.01)).toBe(true);
   });
 
-  it('LED + 220 ohm from 5 V (Vf 2.0): current within 5 percent of (5-2)/220 = 13.6 mA', () => {
+  it('LED + 220 ohm from 5 V (catalog led-red Vf 1.85 V): current within 10 percent of (5-1.85)/220 = 14.3 mA', () => {
     const { tel } = run(circuit([V5, GND, R('r', 220), { id: 'l', kind: 'led-red' }], [
       wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['l', 'A']), wire('3', ['l', 'K'], ['g', 'GND'])]));
-    expect(near(tel.componentStates.l.currentMa, 13.64, 0.05)).toBe(true);
+    expect(near(tel.componentStates.l.currentMa, 14.32, 0.10)).toBe(true);
   });
 
   it('LED with a 5 mA limit and a 220 ohm resistor raises an overcurrent fault; a 40 mA limit does not', () => {
@@ -58,11 +58,13 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(near(tel.nodeVoltages['r:A'], 5, 0.01)).toBe(true);
   });
 
-  it.fails('NPN 2N2222, 5 V, 100k base, 1k collector: transistor saturates (Vc < 0.4 V, Vb about 0.7 V). Solver models base-emitter as 1k and stays off', () => {
+  // Beta assumption: 2N2222A min hFE is 75 at Ic=10 mA/Vce=10 V (onsemi P2N2222A datasheet), typical about 100-200. Ib=(5-0.7)/100k=43 uA gives Ic(max)=3.2 mA at hFE 75, well under the 4.8 mA the 1k can pass, so the real part is NOT hard-saturated:
+  // Vc about 1.8 V at hFE 75, 0.2 V only if hFE >= 112. The assertion below (Vc < 2.5 V and Vb about 0.7 V) holds for any hFE in 75-300 and still fails today (off, Vc 5 V).
+  it.fails('NPN 2N2222, 5 V, 100k base, 1k collector: transistor conducts hard (Vc < 2.5 V for hFE 75-300, Vb about 0.7 V). Solver models base-emitter as 1k and stays off', () => {
     const { tel } = run(circuit([V5, GND, R('rb', 1e5), R('rc', 1e3), { id: 'q', kind: 'bjt-2n2222' }], [
       wire('1', ['v', 'OUT'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['v', 'OUT'], ['rc', 'A']),
       wire('4', ['rc', 'B'], ['q', 'C']), wire('5', ['q', 'E'], ['g', 'GND'])]), 3);
-    expect(tel.nodeVoltages['q:C']).toBeLessThan(0.4);
+    expect(tel.nodeVoltages['q:C']).toBeLessThan(2.5);
     expect(near(tel.nodeVoltages['q:B'], 0.7, 0.15)).toBe(true);
   });
 
@@ -73,10 +75,16 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(near(tel.nodeVoltages['o:OUT1'], 2.5, 0.02)).toBe(true);
   });
 
-  it.fails('diode 1N4007 + 1k from 5 V: current near (5-0.7)/1k = 4.3 mA within 1 percent (solver piecewise model gives 4.21, 2 percent low)', () => {
+  it.fails('diode 1N4007 (catalog Vf 0.75 V) + 1k from 5 V: resistor voltage is (5-0.75) = 4.25 V within 0.3 percent (solver adds 8 ohm diode slope and 0.5 ohm source drop: gives 4.21)', () => {
     const { tel } = run(circuit([V5, GND, { id: 'd', kind: 'diode-1n4007' }, R('r', 1e3)], [
       wire('1', ['v', 'OUT'], ['d', 'A']), wire('2', ['d', 'K'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]));
-    expect(near(tel.nodeVoltages['r:A'], 4.3, 0.01)).toBe(true);
+    expect(near(tel.nodeVoltages['r:A'], 4.25, 0.003)).toBe(true);
+  });
+
+  it.fails('LED + 220 ohm (catalog Vf 1.85 V): current within 2 percent of 14.3 mA (solver gives about 13.4 mA: 15 ohm slope plus 0.5 ohm source drop)', () => {
+    const { tel } = run(circuit([V5, GND, R('r', 220), { id: 'l', kind: 'led-red' }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['l', 'A']), wire('3', ['l', 'K'], ['g', 'GND'])]));
+    expect(near(tel.componentStates.l.currentMa, 14.32, 0.02)).toBe(true);
   });
 
   it.fails('RL step: L=100 mH, R=100 ohm from 5 V (tau 1 ms): inductor current at 1 ms is 63 percent of 50 mA (inductor is a static 0.25 ohm resistor today)', () => {
