@@ -1,4 +1,5 @@
 import { pinLabelStyle } from '../canvas/pinLabel';
+import { insertWaypoint, labelPoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
@@ -79,6 +80,8 @@ interface Props {
   onDeleteNode: (id: string) => void;
   onDeleteWire: (id: string) => void;
   onAddWire: (wire: TcsWire) => void;
+  /** Set the bend points of a wire (undefined or empty = straight S curve). */
+  onUpdateWire?: (id: string, waypoints: Pt[] | undefined) => void;
   onUpdateCompProp: (compId: string, key: string, value: any) => void;
   onOpenComponentProps?: (compId: string) => void;
   onOpenBoardOptions?: (boardId: string) => void;
@@ -193,6 +196,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   onDeleteNode,
   onDeleteWire,
   onAddWire,
+  onUpdateWire,
   onUpdateCompProp,
   onOpenComponentProps,
   onOpenBoardOptions,
@@ -213,6 +217,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   const [hoverPin, setHoverPin] = useState<{ label: string; voltage: number; x: number; y: number } | null>(null);
   type DragInfo =
     | { kind: 'pan'; pointerId: number; startX: number; startY: number; origPanX: number; origPanY: number; moved: boolean }
+    | { kind: 'wirebend'; wireId: string; index: number | null; p1: Pt; p2: Pt; pointerId: number; startX: number; startY: number; moved: boolean }
     | { kind: 'board' | 'comp'; id: string; pointerId: number; startX: number; startY: number; origX: number; origY: number; moved: boolean };
   const dragRef = useRef<DragInfo | null>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
@@ -381,6 +386,19 @@ export const CircuitCanvas: React.FC<Props> = ({
     onSelectWire(null);
     dragRef.current = { kind, id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origX, origY, moved: false };
   };
+  // Grab a wire (anywhere on it) or one of its bend handles. Moving it past the threshold adds a bend there, or moves the grabbed bend.
+  const beginWireDrag = (e: React.PointerEvent, wireId: string, p1: Pt, p2: Pt, index: number | null) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    trackPointer(e);
+    if (pointersRef.current.size >= 2) {
+      startPinch();
+      return;
+    }
+    onSelectWire(wireId);
+    onSelectNode(null);
+    dragRef.current = { kind: 'wirebend', wireId, index, p1, p2, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false };
+  };
   const handlePointerMove = (e: React.PointerEvent) => {
     if (pointersRef.current.has(e.pointerId)) pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinchRef.current && pointersRef.current.size >= 2) {
@@ -399,6 +417,22 @@ export const CircuitCanvas: React.FC<Props> = ({
       // keep receiving moves even if the finger/cursor leaves the canvas
       try { containerRef.current?.setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
       if (d.kind !== 'pan') onBeginGesture?.();
+    }
+    if (d.kind === 'wirebend') {
+      const wire = project.wires.find((w) => w.id === d.wireId);
+      if (!wire || !onUpdateWire) return;
+      const at = snapPoint(toWorld(e.clientX, e.clientY), snapToGrid);
+      const current = wire.waypoints ?? [];
+      if (d.index === null) {
+        const ins = insertWaypoint(d.p1, d.p2, current, at);
+        d.index = ins.index;
+        onUpdateWire(d.wireId, ins.waypoints);
+        return;
+      }
+      const next = current.slice();
+      next[d.index] = at;
+      onUpdateWire(d.wireId, next);
+      return;
     }
     if (d.kind === 'pan') {
       setPan({ x: d.origPanX + dxPx, y: d.origPanY + dyPx });
@@ -628,6 +662,11 @@ export const CircuitCanvas: React.FC<Props> = ({
             {selectedWireId && !selectedComp && !selectedBoard && (
               <>
                 <span style={{ fontSize: 11.5, color: 'var(--text-muted)', alignSelf: 'center' }}>Wire Selected</span>
+                {onUpdateWire && (project.wires.find((w) => w.id === selectedWireId)?.waypoints?.length ?? 0) > 0 && (
+                  <button className="btn btn-sm" title="Remove all bends from this wire" onClick={() => { onBeginGesture?.(); onUpdateWire(selectedWireId, undefined); }}>
+                    Remove bends
+                  </button>
+                )}
                 <button className="btn btn-sm btn-danger" onClick={() => onDeleteWire(selectedWireId)}>
                   <Trash2 size={12} /> Delete
                 </button>
@@ -680,22 +719,35 @@ export const CircuitCanvas: React.FC<Props> = ({
             const p1 = pinCoords.get(`${w.from.nodeId}:${w.from.pinId}`);
             const p2 = pinCoords.get(`${w.to.nodeId}:${w.to.pinId}`);
             if (!p1 || !p2) return null;
-            const mx = (p1.x + p2.x) / 2;
-            const d = `M ${p1.x} ${p1.y} C ${mx} ${p1.y}, ${mx} ${p2.y}, ${p2.x} ${p2.y}`;
+            const wps = w.waypoints ?? [];
+            const d = wirePathD(p1, p2, wps);
+            const mid = labelPoint(p1, p2, wps);
             const isSel = w.id === selectedWireId;
             const v1 = telemetry.nodeVoltages[`${w.from.nodeId}:${w.from.pinId}`] ?? 0;
             const liveHigh = v1 >= 1.65;
+            const handles = isSel ? wireHandles(p1, p2, wps) : null;
 
             return (
-              <g key={w.id} style={{ pointerEvents: 'auto', cursor: 'pointer' }} onClick={(e) => { e.stopPropagation(); onSelectWire(w.id); onSelectNode(null); }}>
-                <path d={d} stroke="transparent" strokeWidth={12} fill="none" />
+              <g key={w.id} style={{ pointerEvents: 'auto', cursor: 'grab' }} onClick={(e) => { e.stopPropagation(); onSelectWire(w.id); onSelectNode(null); }}>
                 <path
                   d={d}
-                  stroke={isSel ? '#FF9852' : w.color || '#22c55e'}
-                  strokeWidth={isSel ? 4 : liveHigh ? 3 : 2.3}
-                  strokeLinecap="round"
+                  stroke="transparent"
+                  strokeWidth={20}
                   fill="none"
-                  opacity={isSel ? 1 : liveHigh ? 0.96 : 0.78}
+                  style={{ touchAction: 'none' }}
+                  onPointerDown={(e) => beginWireDrag(e, w.id, p1, p2, null)}
+                />
+                {/* clean edge where wires cross: a thin canvas-coloured casing under the wire */}
+                <path d={d} stroke="var(--canvas-bg, #0D1017)" strokeWidth={isSel ? 7.5 : 5.5} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={0.9} style={{ pointerEvents: 'none' }} />
+                <path
+                  d={d}
+                  stroke={isSel ? 'var(--accent)' : w.color || '#22c55e'}
+                  strokeWidth={isSel ? 4 : liveHigh ? 3 : 2.6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                  opacity={isSel ? 1 : liveHigh ? 0.96 : 0.85}
+                  style={{ pointerEvents: 'none' }}
                 />
                 {liveHigh && w.signalType !== 'ground' && (
                   <path
@@ -705,10 +757,32 @@ export const CircuitCanvas: React.FC<Props> = ({
                     strokeDasharray="4 10"
                     fill="none"
                     opacity={0.55}
+                    style={{ pointerEvents: 'none' }}
                   />
                 )}
+                {handles && onUpdateWire && (
+                  <g>
+                    {handles.mids.map((m, i) => (
+                      <g key={`m${i}`} style={{ cursor: 'copy' }} onPointerDown={(e) => beginWireDrag(e, w.id, p1, p2, null)}>
+                        <circle cx={m.x} cy={m.y} r={22} fill="transparent" style={{ touchAction: 'none' }} />
+                        <circle cx={m.x} cy={m.y} r={4.5} fill="var(--bg-panel)" stroke="var(--accent)" strokeWidth={1.5} style={{ pointerEvents: 'none' }} />
+                      </g>
+                    ))}
+                    {handles.bends.map((b, i) => (
+                      <g
+                        key={`b${i}`}
+                        style={{ cursor: 'move' }}
+                        onPointerDown={(e) => beginWireDrag(e, w.id, p1, p2, i)}
+                        onDoubleClick={(e) => { e.stopPropagation(); onBeginGesture?.(); const rest = removeWaypoint(wps, i); onUpdateWire(w.id, rest.length ? rest : undefined); }}
+                      >
+                        <circle cx={b.x} cy={b.y} r={22} fill="transparent" style={{ touchAction: 'none' }} />
+                        <circle cx={b.x} cy={b.y} r={6.5} fill="var(--accent)" stroke="var(--bg-panel)" strokeWidth={2} style={{ pointerEvents: 'none' }} />
+                      </g>
+                    ))}
+                  </g>
+                )}
                 {showElectricalOverlay && (
-                  <g transform={`translate(${mx}, ${(p1.y + p2.y) / 2})`}>
+                  <g transform={`translate(${mid.x}, ${mid.y})`} style={{ pointerEvents: 'none' }}>
                     <rect x={-18} y={-8} width={36} height={14} rx={4} fill="var(--bg-elevated)" stroke={liveHigh ? 'var(--syn-ok)' : 'var(--border-bright)'} strokeWidth={0.8} opacity={0.92} />
                     <text x={0} y={2} textAnchor="middle" fill={liveHigh ? 'var(--syn-ok)' : 'var(--text-muted)'} fontSize="8.5" fontFamily="monospace">
                       {v1.toFixed(1)}V
