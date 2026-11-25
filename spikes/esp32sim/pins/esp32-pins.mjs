@@ -44,6 +44,23 @@ export async function createPinEmu({ simDir, board = 'esp32c3', wasmBytes, creat
         if (rc !== 0) throw new Error(`run stopped rc=${rc}: ${logs.slice(-3).join(' | ')}`);
       }
     },
+    /**
+     * V8 compiles the WASM with a fast baseline tier first and optimises hot code later: the first ~50 ms of
+     * emulation ran ~4x slower than steady state. Spin a scratch emulator (same instance, no shared state) so the
+     * real one starts on optimised code. Costs ~100 ms once, in the worker, before 'ready'.
+     */
+    warmUp(board = 'esp32c3', slice = 2_000_000, rounds = 40) {
+      const scratch = withBytes(enc.encode(board), (p, n) => w.esp32sim_new(p, n, flashMb, 0));
+      if (!scratch) return;
+      w.esp32sim_set_jit(scratch, 0);
+      const img = new Uint8Array(24 + 8 + 8), dv = new DataView(img.buffer);   // addi t2,t2,-1 ; j .-4 : a spin loop
+      img[0] = 0xe9; img[1] = 1; dv.setUint32(4, 0x40380000, true); dv.setUint32(24, 0x40380000, true); dv.setUint32(28, 8, true);
+      dv.setUint32(32, 0xfff38393, true); dv.setUint32(36, 0xffdff06f, true);
+      if (withBytes(img, (p, n) => w.esp32sim_load(scratch, 3, p, n)) === 0 && w.esp32sim_boot(scratch, 1) === 0) {
+        for (let i = 0; i < rounds; i++) w.esp32sim_run(scratch, slice, Date.now());
+      }
+      w.esp32sim_delete(scratch);
+    },
     observe(on) { w.esp32sim_gpio_observe(emu, on ? 1 : 0); },
     takeEvents() {
       const k = w.esp32sim_gpio_events_take(emu);

@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "about": "Known gaps and limits of shipped or spiked behaviour. Every gap has an owner, a severity, evidence (a path that exists or a URL) and a next step. Closing a gap needs closedReason. Checked by scripts/check-ledgers.mjs.",
+  "entries": [
+    {
+      "id": "mcu-uart-no-pad-edges",
+      "area": "mcu-emulation",
+      "summary": "esp32sim models the console UART per byte: real S3 and classic hello_world produce no edges on the UART TX pad, so a UART wired to another part gets no waveform.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/mcu-esp32-docs-study.md",
+      "nextStep": "Decide: extend the patch to emit UART pad edges, or bridge serial bytes directly to UART-connected parts (byte-level link).",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-busy-wait-speed",
+      "area": "mcu-emulation",
+      "summary": "C3 core runs about 72 M instructions/s on tight busy-wait loops (0.45x real time at 160 MHz on the sandbox Xeon); a 1 kHz busy-wait blink is below 1x. Idle-heavy IDF firmware runs 2.2x. Edge logging costs about 2 percent, not the cause.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "spikes/esp32sim/pin-perf-check.mjs",
+      "nextStep": "Core interpreter speed is upstream work; options: RISC-V block JIT, or time-skip for known delay loops. Re-measure on a Mac and a Windows x64 machine.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-pin-latency-one-frame",
+      "area": "mcu-emulation",
+      "summary": "The async pin layer returns drives one solver frame old and drops queued time past maxQueuedMs (reported in stats). Sub-frame timing is lost; fast bit-banged output is a window average.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "spikes/esp32sim/pin-async-check.mjs",
+      "nextStep": "Show lag and dropped time in the monitor; label pins generic-model.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-adc-linear",
+      "area": "mcu-emulation",
+      "summary": "Volts to ADC count is a linear 12-bit approximation: no attenuation, calibration curve or noise.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "spikes/esp32sim/README.md",
+      "nextStep": "Model the S3/C3 attenuation ranges from the TRM (not read yet) before calling it vendor-model.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-vih-vil-s3-only",
+      "area": "mcu-emulation",
+      "summary": "VIH/VIL (0.75/0.25 VDD) were read from the ESP32-S3 datasheet only; C3 and classic assumed equal. The band between is undefined on silicon; we hold the previous level.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/mcu-esp32-docs-study.md",
+      "nextStep": "Read the C3 and classic datasheet DC tables and add per-chip constants.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-classic-pad1-pullup",
+      "area": "mcu-emulation",
+      "summary": "After IDF boot the classic emulator reports no pull-up on pad 1 (UART0 TX) while the S3 reports one; unexplained.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/mcu-esp32-docs-study.md",
+      "nextStep": "Check against the classic TRM/IO_MUX defaults or upstream tests.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-input-only-pads",
+      "area": "mcu-emulation",
+      "summary": "Classic ESP32 pads 34-39 are input-only with no pull resistors (IDF docs); the bridge neither models nor tests that.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/mcu-esp32-docs-study.md",
+      "nextStep": "Add a check once a classic pin fixture exists.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-no-xtensa-compiler",
+      "area": "mcu-emulation",
+      "summary": "No Xtensa toolchain in our environment: only the C3 has compiled-from-source firmware in the gate; S3 and classic pins are checked with the shipped IDF hello_world.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "spikes/esp32sim/rust-blink-check.mjs",
+      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-electron-worker-shim-untested",
+      "area": "mcu-emulation",
+      "summary": "The pin worker core is tested in a Node worker_threads Worker; the Electron/browser Worker shim is a thin wrapper that is tested separately (see the Electron gate).",
+      "severity": "low",
+      "status": "mitigated",
+      "owner": "mcu-emulation",
+      "evidence": "spikes/esp32sim/worker/test-main.cjs",
+      "nextStep": "Keep the Electron pin test in the gate.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "platform-windows-unverified",
+      "area": "mcu-emulation",
+      "summary": "The esp32sim spike has never been run on Windows. Wine is not proof. Windows CI is disabled by project rule.",
+      "severity": "high",
+      "status": "open",
+      "owner": "lead",
+      "evidence": "spikes/esp32sim/WINDOWS.md",
+      "nextStep": "Decide: Windows x64 VM or cloud machine (spend decision), or ship labelled unverified on Windows.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "platform-macos-unverified",
+      "area": "mcu-emulation",
+      "summary": "The esp32sim spike has not been run on macOS; Linux only. MAC.md has the steps for Ahmed.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "spikes/esp32sim/MAC.md",
+      "nextStep": "Ahmed runs ./run-all.sh on his Mac and sends the results files.",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "security-electron-checklist-open",
+      "area": "security",
+      "summary": "Electron checklist items not done in the spike app: session permission handler, fuses, Electron version currency (^33 pinned, not checked).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "security",
+      "evidence": "docs/notes/mcu-esp32-docs-study.md",
+      "nextStep": "Security review of spikes/esp32sim/worker (ipc-guard commits 0f834d3, ab40780 are the first fixes).",
+      "added": "2026-11-25"
+    }
+  ]
+}

@@ -22,16 +22,23 @@ export function espImage(words, entry) {
   return app;
 }
 
+/** Load a 32-bit constant: [addi] when it fits 12 bits, else [lui, addi] (hi rounded for the sign-extended low part). */
+export function li(rd, val) {
+  if (val >= -2048 && val < 2048) return [addi(rd, 0, val)];
+  const lo = ((val & 0xfff) << 20) >> 20, hi = ((val - lo) >>> 12) & 0xfffff;
+  return lo ? [lui(rd, hi), addi(rd, rd, lo)] : [lui(rd, hi)];
+}
+
 const GPIO = 0x60004;                 // lui immediate: GPIO base 0x60004000 (esp32sim esp32c3 bus.rs, IDF gpio_reg.h)
 /** Blink GPIO `pin`: OUT_W1TS / OUT_W1TC at 0x08 / 0x0C, ENABLE_W1TS at 0x24, `delay` loop iterations between edges. */
 export function blinkApp(pin, delay, entry = 0x40380000) {
   const T0 = 5, T1 = 6, T2 = 7;
-  const prog = [
-    lui(T0, GPIO), addi(T1, 0, 1 << pin), sw(T1, T0, 0x24),           // enable output
-    sw(T1, T0, 0x08), addi(T2, 0, delay), addi(T2, T2, -1), bne(T2, 0, -4),   // high, delay
-    sw(T1, T0, 0x0c), addi(T2, 0, delay), addi(T2, T2, -1), bne(T2, 0, -4),   // low, delay
-  ];
-  prog.push(j(-(prog.length - 3) * 4));                                // back to the first sw
+  const prog = [lui(T0, GPIO), addi(T1, 0, 1 << pin), sw(T1, T0, 0x24)];   // enable output
+  const loopTop = prog.length;
+  for (const reg of [0x08, 0x0c]) {                                            // high, delay, low, delay
+    prog.push(sw(T1, T0, reg), ...li(T2, delay), addi(T2, T2, -1), bne(T2, 0, -4));
+  }
+  prog.push(j(-(prog.length - loopTop) * 4));                                  // back to the first sw
   return espImage(prog, entry);
 }
 /** Mirror input `inPin` (GPIO_IN at 0x3C) onto output `outPin` (GPIO_OUT at 0x04, ENABLE_W1TS at 0x24), forever. */

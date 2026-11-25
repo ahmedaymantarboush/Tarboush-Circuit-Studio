@@ -11,6 +11,7 @@ export function createPinWorkerHandler({ createEmu }) {
     try {
       if (msg.cmd === 'init') {
         const emu = await createEmu({ board: msg.board, flashMb: msg.flashMb || 4 });
+        emu.warmUp(msg.board);   // let V8 optimise the core before the first real frame (first frame was ~4x slower)
         emu.loadApp(msg.app); emu.boot();
         runner = new Esp32PinRunner({ emu, boardId: msg.boardId, outputPins: msg.outputPins || [], inputPins: msg.inputPins || [], vdd: msg.vdd || 3.3, readPinVoltage: (p) => volts[p] ?? 0 });
         post({ t: 'ready' });

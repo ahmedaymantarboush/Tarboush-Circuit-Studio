@@ -49,6 +49,30 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Copyleft. Read for product ideas only. No code, assets, data or text may be copied or translated into this repo."
+    },
+    {
+      "name": "esp32sim",
+      "url": "https://github.com/mikroverk/esp32sim",
+      "licence": "MIT",
+      "use": "other",
+      "allowedInRepo": true,
+      "notes": "Built from source at pinned commit b27f72a into WASM for the spike (not vendored). We carry spikes/esp32sim/patches/0001-wasm-gpio-pin-bridge-abi.patch against it; keep the MIT notice with any redistribution."
+    },
+    {
+      "name": "esp-rom-elfs",
+      "url": "https://github.com/espressif/esp-rom-elfs",
+      "licence": "Apache-2.0",
+      "use": "data",
+      "allowedInRepo": true,
+      "notes": "Espressif mask ROM ELFs, downloaded at build time by esp32sim tools/fetch-rom-elfs.sh (SHA-256 pinned), never committed."
+    },
+    {
+      "name": "ESP32-S3 Series Datasheet",
+      "url": "https://www.elecrow.com/download/product/DTE32109M/esp32-s3_datasheet.pdf",
+      "licence": "proprietary (Espressif datasheet)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for VIH/VIL (0.75/0.25 VDD) and the pad/ADC pin table; values cited in spikes/esp32sim/pins/pinBridge.mjs, no text or tables copied. Cite the Espressif original in releases."
     }
   ]
 }
