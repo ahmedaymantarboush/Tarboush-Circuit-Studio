@@ -13,8 +13,8 @@ const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const ms = () => performance.now();
 let n = 0; const ok = (s) => { n++; console.log('ok  ', s); };
 
-async function runBlink({ delay, observe, seconds, warm = true }) {
-  const emu = await createPinEmu({ simDir, board: 'esp32c3' });
+async function runBlink({ delay, observe, seconds, warm = true, useJit = true }) {
+  const emu = await createPinEmu({ simDir, board: 'esp32c3', useJit });
   if (warm) emu.warmUp();
   emu.loadApp(blinkApp(2, delay)); emu.boot(); if (observe) emu.observe(true);
   const slice = emu.hz * 0.005, slices = [];
@@ -28,7 +28,7 @@ async function runBlink({ delay, observe, seconds, warm = true }) {
 {
   const r = await runBlink({ delay: 1000, observe: true, seconds: 0.1 });
   const steady = med(r.slices.slice(3));
-  assert.ok(r.slices[0] <= steady * 2.5, `first slice ${r.slices[0].toFixed(1)} ms vs steady ${steady.toFixed(1)} ms`);
+  assert.ok(r.slices[0] <= 15, `first slice ${r.slices[0].toFixed(1)} ms (steady ${steady.toFixed(1)} ms); cold start was 48 ms, JIT compile of the hot block adds a few ms`);
   ok(`warm-up: first 5 ms frame ${r.slices[0].toFixed(1)} ms vs steady ${steady.toFixed(1)} ms (was ~48 ms cold)`);
 }
 // 2. edge logging overhead at a fast toggle (80 kHz class): observe on vs off, best of 3
@@ -38,12 +38,12 @@ async function runBlink({ delay, observe, seconds, warm = true }) {
   assert.ok(on / off <= 1.3, `observe overhead ${(on / off).toFixed(2)}x`);
   ok(`edge logging overhead at ~80 kHz toggling: ${(on / off).toFixed(2)}x (on ${on.toFixed(0)} ms vs off ${off.toFixed(0)} ms per 200 ms emulated)`);
 }
-// 3. busy-wait 1 kHz blink: report against the 1x target
+// 3. busy-wait 1 kHz blink: interpreter vs block JIT (pins default to JIT) against the 1x target
 {
-  const r = await runBlink({ delay: 40000, observe: true, seconds: 0.5 });
-  const status = r.rtf >= 1 ? 'MEETS 1x target' : 'BELOW 1x target (core interpreter bound, see known-gaps)';
-  assert.ok(r.rtf > 0.15, `rtf ${r.rtf}`);
-  ok(`1 kHz busy-wait blink on C3: ${r.rtf.toFixed(2)}x real time (${(160e6 * 0.5 / 1e6 / (r.wall / 1000)).toFixed(0)} M cycles/s), ${r.edges} edges: ${status}`);
+  const i = await runBlink({ delay: 40000, observe: true, seconds: 0.5, useJit: false });
+  const j = await runBlink({ delay: 40000, observe: true, seconds: 0.5 });
+  assert.ok(j.rtf >= 1, `JIT rtf ${j.rtf}`);
+  ok(`1 kHz busy-wait blink on C3: interpreter ${i.rtf.toFixed(2)}x (BELOW 1x), block JIT ${j.rtf.toFixed(2)}x (MEETS 1x), ${j.edges} edges`);
 }
 // 4. idle-heavy: real IDF hello_world on the C3 (sleeps in WFI between ticks), pins observed
 {
