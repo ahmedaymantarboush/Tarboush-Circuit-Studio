@@ -1,3 +1,4 @@
+import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1896,6 +1897,24 @@ export function App() {
                           <Edit3 size={12} /> Edit
                         </button>
                       </div>
+
+                      {familyOf(selectedComp.kind) && (
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 700 }}>
+                          Module
+                          <select
+                            value={selectedComp.kind}
+                            onChange={(e) => {
+                              const res = switchModule(project, selectedComp.id, e.target.value, (k) => getComponentDefinition(k, mergedComponents).pins.map((q) => q.id));
+                              setProject(() => res.project);
+                              if (res.message) showToast(res.message);
+                            }}
+                          >
+                            {familyOf(selectedComp.kind)!.members.map((m) => (
+                              <option key={m.kind} value={m.kind}>{m.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
 
                       {getPropertyFields(selectedCompDef).map((ctrl) => (
                         <PropertyControl
