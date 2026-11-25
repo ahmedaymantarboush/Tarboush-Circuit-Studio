@@ -36,3 +36,17 @@ describe('AVR hex runner', () => {
     for (let i = 0; i < 5; i++) r.step(16);
     expect(r.getPinDrives()['b:D13'].digitalHigh).toBe(false);
   });
+
+  it('runs at real time: 16 ms of simulation = 16 ms x 16 MHz cycles (was 10x too slow)', () => {
+    const r = runner([0xcfff], {});
+    r.step(16);
+    const cycles = r.getDebugSnapshot().cycles as number;
+    expect(cycles).toBeGreaterThanOrEqual(256_000);
+    expect(cycles).toBeLessThan(262_000);
+  });
+
+  it('a very long frame (tab in background) is capped instead of freezing the UI', () => {
+    const r = runner([0xcfff], {});
+    r.step(60_000);
+    expect(r.getDebugSnapshot().cycles as number).toBeLessThanOrEqual(1_600_000 + 100);
+  });

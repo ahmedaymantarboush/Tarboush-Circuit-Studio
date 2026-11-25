@@ -247,8 +247,10 @@ export class Avr8HexRunner implements BoardRunner {
       }
     }
 
-    // Cap cycles per tick so browser UI stays smooth even for fast loops
-    const targetCycles = Math.min(80_000, Math.max(1000, Math.round(dtMs * (this.cyclesPerMs / 10))));
+    // Real time: dtMs of simulated time = dtMs x clock cycles. A very long frame (background tab) is capped at 100 ms
+    // of CPU time so the UI cannot freeze.
+    const cappedMs = Math.min(100, Math.max(0, dtMs));
+    const targetCycles = Math.round(cappedMs * this.cyclesPerMs);
     const end = this.cpu.cycles + targetCycles;
     while (this.cpu.cycles < end) {
       avrInstruction(this.cpu);
