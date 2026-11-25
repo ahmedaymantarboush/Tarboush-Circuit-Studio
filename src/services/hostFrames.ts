@@ -48,6 +48,8 @@ export function convertFrame(frame: HostFrame, out: SensorOutput): Uint8Array | 
       const i = (sy * frame.width + sx) * 4;
       const r = src[i], g = src[i + 1], b = src[i + 2];
       if (fmt === 3) buf[o++] = luma(r, g, b);
+      // UNVERIFIED: RGB888 byte order. This writes R,G,B. Some OmniVision / esp32-camera paths may deliver B,G,R. Not checked
+      // against the driver source or hardware; confirm before relying on channel order in a sketch.
       else if (fmt === 5) { buf[o++] = r; buf[o++] = g; buf[o++] = b; }
       else if (fmt === 0) { const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3); buf[o++] = v >> 8; buf[o++] = v & 0xff; }
       else { // YUV422 (YUYV): chroma taken per pixel, shared by the pair
