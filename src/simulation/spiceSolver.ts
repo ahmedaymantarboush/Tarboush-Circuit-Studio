@@ -67,6 +67,11 @@ const VT = 0.025852;
 export interface SolveOptions {
   /** Override the Newton iteration cap (tests use this to force the non-convergence path). */
   maxIterations?: number;
+  /** Internal: this call IS the DC operating point pass (capacitors open, states snap to OP). */
+  dcOp?: boolean;
+  /** Re-initialize reactive/junction states from a DC operating point before this frame
+   *  (used on topology change while running or paused). */
+  reinitFromDcOp?: boolean;
 }
 
 /** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
@@ -211,7 +216,17 @@ export function solveCircuitElectricalNetwork(
   customComponents: ComponentDefinition[] = [],
   options: SolveOptions = {}
 ): CircuitTelemetry {
-  memory.simTimeSec += dtSec;
+  const isFirstFrame = memory.simTimeSec === 0;
+  if (!options.dcOp) {
+    const wantsDcOp =
+      options.reinitFromDcOp === true ||
+      (isFirstFrame && project.simulation?.startFromDcOperatingPoint === true);
+    if (wantsDcOp) {
+      // SPICE-style operating point: capacitors open, NR to convergence, states snap to it.
+      solveCircuitElectricalNetwork(project, mcuPinDrives, memory, dtSec, customBoards, customComponents, { ...options, dcOp: true });
+    }
+    memory.simTimeSec += dtSec;
+  }
   const uf = new UnionFind();
   const faults: ElectricalFault[] = [];
   const allEndpoints = new Set<string>();
@@ -711,8 +726,10 @@ export function solveCircuitElectricalNetwork(
         const geq = Math.min(1, cFarads / Math.max(0.001, dtSec));
         const rEq = 1 / Math.max(1e-7, geq);
         const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
-        stampResistor(nA, nB, rEq);
-        stampCurrentSource(nA, nB, geq * prevVc);
+        if (!options.dcOp) {
+          stampResistor(nA, nB, rEq);
+          stampCurrentSource(nA, nB, geq * prevVc);
+        }
       } else if (junctionById.has(comp.id)) {
         const j = junctionById.get(comp.id)!;
         const g = Math.max(-40 * j.nVt, diodeGuess.get(j.id) ?? 0);

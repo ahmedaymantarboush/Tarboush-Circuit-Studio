@@ -171,3 +171,33 @@ describe('C2: Ebers-Moll PNP (2N3906)', () => {
     expect(tel.nodeVoltages['q:C']).toBeGreaterThan(4.5);
   });
 });
+
+describe('D: DC operating point semantics', () => {
+  const RC = () => circuit([V5, GND, { id: 'r', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }], [
+    wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND'])]);
+  // Backward Euler frame 1: geq = C/dt = 5e-4 -> rEq 2k -> vc = 5 * 2k/(10k+2k) = 0.833 V.
+
+  it('fresh run stays zero-state by default (cap charges from 0)', () => {
+    const mem = createSpiceMemory();
+    const tel = solveCircuitElectricalNetwork(RC(), {}, mem, 0.02, [], []);
+    expect(near(tel.nodeVoltages['c:A'], 0.833, 0, 0.05)).toBe(true);
+  });
+
+  it('project option startFromDcOperatingPoint initializes the cap at the OP (5 V)', () => {
+    const proj = RC();
+    (proj as { simulation?: { startFromDcOperatingPoint?: boolean } }).simulation = { startFromDcOperatingPoint: true };
+    const mem = createSpiceMemory();
+    const tel = solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], []);
+    expect(near(tel.nodeVoltages['c:A'], 5, 0, 0.05)).toBe(true);
+    expect(near(mem.capacitorVoltages['c'], 5, 0, 0.05)).toBe(true);
+  });
+
+  it('reinitFromDcOp on topology change snaps states to the OP instantly', () => {
+    const proj = RC();
+    const mem = createSpiceMemory();
+    const t1 = solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], []);
+    expect(t1.nodeVoltages['c:A']).toBeLessThan(1.0);
+    const t2 = solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], [], { reinitFromDcOp: true });
+    expect(near(t2.nodeVoltages['c:A'], 5, 0, 0.05)).toBe(true);
+  });
+});
