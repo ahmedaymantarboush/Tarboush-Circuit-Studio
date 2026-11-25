@@ -542,11 +542,12 @@ export function solveCircuitElectricalNetwork(
   const junctionList: Junction[] = [];
   for (const { comp, def } of compMap.values()) {
     const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph';
-    if (!isLed && def.behavior !== 'diode' && def.behavior !== 'zener') continue;
+    if (!isLed && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
-    const vf = Number(props.forwardVoltage ?? (isLed ? 2.0 : 0.7));
+    // Optocoupler LED side (PC817 pins 1A/2K): Shockley like any junction, Vf 1.2 V at 10 mA.
+    const vf = Number(props.forwardVoltage ?? (isLed ? 2.0 : def.behavior === 'optocoupler' ? 1.2 : 0.7));
     const nVt = (isLed ? 2.0 : 1.8) * VT;
-    const iRef = Number(props.vfCurrentMa ?? (isLed ? 15 : 5)) / 1000;
+    const iRef = Number(props.vfCurrentMa ?? (isLed ? 15 : def.behavior === 'optocoupler' ? 10 : 5)) / 1000;
     const isSat = Math.max(1e-24, iRef / (Math.exp(vf / nVt) - 1));
     junctionList.push({
       id: comp.id,
@@ -822,6 +823,21 @@ export function solveCircuitElectricalNetwork(
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         stampResistor(nA, nB, def.behavior === 'dc-motor' ? 24 : 180);
+      }
+      if (def.behavior === 'optocoupler') {
+        // Phototransistor side (PC817 pins 4C/3E), no base pin: Newton-linearized
+        // collector resistance R_ce = clamp(vce, 0.3..) / (ctr * iF), driven by the
+        // LED junction current at the pnjlim-limited guess (ctr default 1).
+        const j = junctionById.get(comp.id);
+        if (j) {
+          const nC = getNetIdx(pinEndpointKey(comp.id, 'C'));
+          const nE = getNetIdx(pinEndpointKey(comp.id, 'E'));
+          const g = diodeGuess.get(comp.id) ?? 0;
+          const iF = Math.max(0, j.isSat * (Math.exp(Math.min(g / j.nVt, 80)) - 1));
+          const iCmax = Math.max(0.01, Number(props.ctr ?? 1)) * iF;
+          const vce = nodeV[nC] - nodeV[nE];
+          stampResistor(nC, nE, iCmax > 1e-9 ? Math.min(1e8, Math.max(1, Math.max(vce, 0.3) / iCmax)) : 1e8);
+        }
       }
     }
 
