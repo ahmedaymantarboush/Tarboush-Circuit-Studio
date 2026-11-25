@@ -384,8 +384,7 @@ export function solveCircuitElectricalNetwork(
       id: 'no-ground-reference',
       severity: 'critical',
       title: 'No ground reference',
-      detail:
-        'This circuit is floating: nothing is connected to ground. Add a ground symbol, wire a board GND pin, or connect a battery negative terminal. Voltages are not reported because no 0 V reference exists.',
+      detail: 'Add a GND symbol or a board GND pin: without ground the voltages don\'t mean anything.',
       nodeIds: [],
     });
     return {
