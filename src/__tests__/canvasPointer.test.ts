@@ -131,3 +131,18 @@ describe('canvas pointer: pushbutton on a phone', () => {
     await m.act(async () => { m.root.unmount(); });
   });
 });
+
+describe('canvas pointer: pinch when a finger lands on a pin or button', () => {
+  it('still zooms if the first finger is on the push button', async () => {
+    const m = await mount();
+    const z0 = m.zoom();
+    await m.act(async () => { m.btn.dispatchEvent(ptr('pointerdown', { id: 1, x: 100, y: 200 })); });
+    await m.act(async () => { m.container.dispatchEvent(ptr('pointerdown', { id: 2, x: 140, y: 200 })); });
+    for (let i = 1; i <= 5; i++) {
+      await m.act(async () => { m.container.dispatchEvent(ptr('pointermove', { id: 1, x: 100 - i * 10, y: 200 })); });
+      await m.act(async () => { m.container.dispatchEvent(ptr('pointermove', { id: 2, x: 140 + i * 10, y: 200 })); });
+    }
+    expect(m.zoom()).toBeGreaterThan(z0);
+    await m.act(async () => { m.root.unmount(); });
+  });
+});

@@ -361,6 +361,12 @@ export const CircuitCanvas: React.FC<Props> = ({
     const t = twoFingers();
     pinchRef.current = { view: viewRef.current, dist: Math.max(10, t.dist), midX: t.midX, midY: t.midY };
   };
+  // A finger on a pin is not a drag, but it still counts for pinch-zoom.
+  const pinPointerDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    trackPointer(e);
+    if (pointersRef.current.size >= 2) startPinch();
+  };
   const beginPartDrag = (e: React.PointerEvent, kind: 'board' | 'comp', id: string, origX: number, origY: number) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.stopPropagation();
@@ -369,6 +375,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       startPinch();
       return;
     }
+    if ((e.nativeEvent as unknown as { __noDrag?: boolean }).__noDrag) return;
     onSelectNode(id);
     onSelectWire(null);
     dragRef.current = { kind, id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origX, origY, moved: false };
@@ -859,7 +866,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                       justifyContent: 'center',
                       cursor: 'crosshair',
                     }}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerDown={pinPointerDown}
                     onMouseEnter={() => setHoverPin({ label: `${board.id}:${pin.label}`, voltage: v, x: board.x + pos.x, y: board.y + pos.y })}
                     onMouseLeave={() => setHoverPin(null)}
                     onClick={(e) => handlePinClick(e, board.id, pin, board.x + pos.x, board.y + pos.y)}
@@ -945,7 +952,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                       justifyContent: 'center',
                       cursor: 'crosshair',
                     }}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerDown={pinPointerDown}
                     onMouseEnter={() => setHoverPin({ label: `${comp.label || comp.id}:${pin.label}`, voltage: v, x: worldPt.x, y: worldPt.y })}
                     onMouseLeave={() => setHoverPin(null)}
                     onClick={(e) => handlePinClick(e, comp.id, pin, worldPt.x, worldPt.y)}
@@ -1163,7 +1170,8 @@ function renderComponentVisual(
           type="button"
           onPointerDown={(e) => {
             // Finger or mouse on the button: press it, and keep the part from being dragged.
-            e.stopPropagation();
+            // Let the event reach the part box so the finger is tracked (pinch), but never start a drag.
+            (e.nativeEvent as unknown as { __noDrag?: boolean }).__noDrag = true;
             try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
             onUpdateProp(comp.id, 'pressed', true);
           }}
