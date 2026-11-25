@@ -53,3 +53,69 @@ Folders that start with `_` are examples; the registry ignores them and the test
 3. Add the electrical model or leave `visual-only`.
 4. Fill the validation card, with at least one passing test (golden circuit or unit test).
 5. `npm run gate`, paste the summary in the PR.
+
+## 6. Electrical models (Simulation team)
+
+A part's `electrical` block tells the solver what the part IS electrically. The solver looks
+the part kind up in the SDK registry at solve time; unmigrated catalog parts still use the
+legacy built-in behaviors, so old projects are untouched. Four shapes:
+
+### `primitive` - one built-in kernel covers the part
+
+```ts
+electrical: {
+  type: 'primitive',
+  kernel: 'resistor',                       // see listKernels() in src/simulation/models/registry.ts
+  params: { resistance: { eq: 'ntc-beta' } },
+}
+```
+
+Available kernels: `resistor`, `capacitor`, `inductor` (ESR only, dynamics pending),
+`diode-pwl`, `led-pwl`, `zener-pwl` (piecewise-linear junctions), `voltage-source`.
+Params are declarative: `{ const: n }`, `{ prop: 'name', min, max, default }`,
+`{ eq: 'ntc-beta' | 'ldr-lux' }`, or `{ expr: 'r25*exp(...)', vars: {...} }` (safe
+evaluator: numbers, params, + - * / ^, exp/sqrt/pow/abs/min/max/log).
+
+Worked example: `src/parts/ntc-3950/part.ts` (resistor-like analog part).
+
+### `subcircuit` - a small internal netlist of kernels
+
+```ts
+electrical: {
+  type: 'subcircuit',
+  nodes: ['COIL', 'SW'],                    // internal nodes, private to the part
+  elements: [
+    { id: 'Rcoil', kernel: 'resistor', nodes: ['COIL', '0'], params: { resistance: { prop: 'coilOhms' } } },
+  ],
+  pinMap: { IN: 'COIL', COM: 'SW' },        // external pin id -> internal node
+}
+```
+
+### `spice` - a .subckt netlist (vendor-model transcription path)
+
+A SPICE subset is parsed and executed through the same kernels: elements R, C, L, V, D
+(with `.model ... D(Vf=..)`), `.subckt/.ends`, `params:` defaults, brace expressions.
+Unsupported elements (Q, E, G, ...) are listed as gate errors, not silently dropped.
+Element values written as bare identifiers or `{expressions}` stay bound to the part's
+props, so a user editing `tempC` changes the live resistance.
+
+Worked example: `src/parts/_examples/example-ntc-thermistor/part.ts`.
+
+### `behavioral` - code in behavior.ts (bus devices, prop-driven sources)
+
+`src/parts/<kind>/behavior.ts` exports `defineBehavior({ create(props) -> { step(ctx), reset? } })`.
+`ctx`: `props`, `now` (sim seconds), `readPin(pinId)`, `drivePin(pinId, volts, ohms=0.5)`.
+`step` runs on every solver pass because the matrix is rebuilt each pass; keep it
+deterministic within a frame (use `ctx.now` to detect a new frame). Declare
+`electrical.supply` (vccPin/gndPin/currentMa) so the power ledger counts the part.
+
+Worked example: `src/parts/_examples/example-i2c-temp-sensor/`.
+
+### Honesty rules the gate enforces
+
+`src/simulation/models/registry.ts` exports SOLVER_CAPABILITIES: what the solver can
+actually solve today (no Newton loop, no Shockley junctions, no true voltage-source rows,
+no inductor dynamics, single global ground). A part whose model needs a missing capability
+fails `npm run gate` with a `capability` error, and `vendor-model` is blocked for
+piecewise-linear junctions and behavioral parts until p0/solver-core lands. Never label a
+part above what its validation card's test cases prove.
