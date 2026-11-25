@@ -2,7 +2,7 @@
 // Not named *.test.* on purpose: the repo's vitest globs must not pick this up.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pinKey, voltsToLogic, driveFromPin, dutyFromEdges, voltsToAdcRaw, Esp32PinRunner } from './pins/pinBridge.mjs';
+import { VIH_FRAC, VIL_FRAC, pinKey, voltsToLogic, driveFromPin, dutyFromEdges, voltsToAdcRaw, Esp32PinRunner } from './pins/pinBridge.mjs';
 import { createPinEmu } from './pins/esp32-pins.mjs';
 import { blinkApp, mirrorApp } from './pins/rv32.mjs';
 
@@ -16,6 +16,7 @@ assert.equal(voltsToLogic(3.3, false), true);
 assert.equal(voltsToLogic(0.2, true), false);
 assert.equal(voltsToLogic(1.65, true), true, 'mid-band holds previous level (high)');
 assert.equal(voltsToLogic(1.65, false), false, 'mid-band holds previous level (low)');
+assert.equal(VIH_FRAC, 0.75); assert.equal(VIL_FRAC, 0.25); // ESP32-S3 datasheet DC table (cited in pinBridge.mjs)
 assert.equal(voltsToLogic(2.0, false, 5.0), false, 'thresholds scale with VDD');
 ok('voltsToLogic hysteresis');
 assert.deepEqual(driveFromPin({ valid: true, out: true, oe: true, pu: false, pd: false }), { mode: 'output', digitalHigh: true, pwmDuty: 1 });

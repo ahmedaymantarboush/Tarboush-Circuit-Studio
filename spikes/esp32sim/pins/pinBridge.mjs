@@ -5,8 +5,11 @@
 
 export const pinKey = (boardId, pin) => `${boardId}:GPIO${pin}`;
 
-// VIH/VIL as fractions of VDD. ASSUMPTION from the ESP32-family datasheets (VIH ~0.75 VDD, VIL ~0.25 VDD);
-// not verified against a specific chip's datasheet in this spike. Per-chip constants belong in a vendor table.
+// VIH/VIL as fractions of VDD. Source: ESP32-S3 Series Datasheet, DC Characteristics (3.3 V, 25 C):
+// VIH min 0.75 x VDD, VIL max 0.25 x VDD (https://documentation.espressif.com/ESP32-S3_Datasheet_En.html,
+// section 5.4 in the current online edition; v1.6 PDF table 4.4 "DC Characteristics"). VDD = the pad supply (VDD3P3).
+// These are guaranteed limits, not a switching point: between them the real input is undefined, and holding the
+// previous level (hysteresis) is this bridge's modelling choice. Only the S3 table was read; C3/classic assumed equal, unverified.
 export const VIH_FRAC = 0.75, VIL_FRAC = 0.25;
 
 /** Volts at the pad -> logic level, with hysteresis: between VIL and VIH the previous level holds. */
