@@ -60,4 +60,29 @@ describe('AVR hex runner', () => {
     expect(adch).toBeGreaterThanOrEqual(127);
     expect(adch).toBeLessThanOrEqual(128);
   });
+
+  // ADMUX value is the first word (ldi r16,imm): AVcc=0x60, INTERNAL 1.1 V=0xE0, EXTERNAL AREF=0x20 (all left-adjusted, ch0).
+  const adcProg = (ldiAdmux: number) => [ldiAdmux, 0x9300, 0x007c, 0xec07, 0x9300, 0x007a, 0x9110, 0x007a, 0xfd16, 0xcffc, 0x9120, 0x0079, 0xcfff];
+  const adch = (r: Avr8HexRunner) => (r as unknown as { cpu: { data: Uint8Array } }).cpu.data[18];
+
+  it('analogReference(INTERNAL): REFS=11 uses the 1.1 V reference (0.55 V -> half scale)', () => {
+    const r = runner(adcProg(0xee00), { A0: 0.55 });
+    for (let i = 0; i < 4; i++) r.step(16);
+    expect(adch(r)).toBeGreaterThanOrEqual(127);
+    expect(adch(r)).toBeLessThanOrEqual(128);
+  });
+
+  it('analogReference(EXTERNAL): REFS=00 uses the voltage on the AREF pin (1.25 V of 2.5 V -> half scale)', () => {
+    const r = runner(adcProg(0xe200), { A0: 1.25, AREF: 2.5 });
+    for (let i = 0; i < 4; i++) r.step(16);
+    expect(adch(r)).toBeGreaterThanOrEqual(127);
+    expect(adch(r)).toBeLessThanOrEqual(128);
+  });
+
+  it('analogReference(EXTERNAL) with nothing on AREF falls back to the board voltage instead of saturating', () => {
+    const r = runner(adcProg(0xe200), { A0: 2.5 });
+    for (let i = 0; i < 4; i++) r.step(16);
+    expect(adch(r)).toBeLessThanOrEqual(128);
+    expect(adch(r)).toBeGreaterThanOrEqual(127);
+  });
 });

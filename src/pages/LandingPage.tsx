@@ -62,7 +62,7 @@ export const LandingPage: React.FC<Props> = ({
       headline: 'Flash compiled .HEX, .UF2, .BIN & .ELF binaries directly',
       desc: 'Drag and drop compiled Intel HEX, RP2040 UF2, ELF32, or raw ESP-IDF binaries straight onto any MCU on the canvas, inspect memory hex dumps, and trace live decoded instructions.',
       bullets: [
-        'Real AVR8 emulation (ATmega328P, Mega2560, ATtiny85) powered by avr8js',
+        'AVR8 machine-code execution (ATmega328P tested; Mega2560 and ATtiny85 experimental) powered by avr8js',
         'RP2040 ARM Cortex-M0+ machine-code execution via rp2040js. STM32 and ESP32 binaries use an experimental subset runner (most instructions and peripherals are not implemented)',
         'Built-in verified sample .HEX binaries + live PC, SP & register debugger',
       ],
