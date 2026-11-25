@@ -104,3 +104,53 @@ describe('toolchain dialog', () => {
     }
   });
 });
+
+/**
+ * ESP32-S3 boards, verified against maker documents (standing rule: source per part).
+ * DevKitC-1 v1.1 J1/J3 tables: https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html
+ * Freenove ESP32-S3-WROOM (FNK0085, 20 pins/side - NOT the DevKitC arrangement):
+ *   https://github.com/Freenove/Freenove_ESP32_S3_WROOM_Board (ESP32S3_Pinout.png),
+ *   https://www.tinkered.ai/components/esp32-s3-wroom-freenove (pin table),
+ *   https://aloseed.com/it/esp32-s3-wroom-cam/ (vs DevKitC-1, SD D0=40),
+ *   esp32-camera camera_pins.h CAMERA_MODEL_ESP32S3_EYE (camera DVP map).
+ */
+describe('ESP32-S3 board pinouts vs maker documents', () => {
+  it('ESP32-S3-DevKitC-1 N16R8: full 22-pin J1/J3 order (Espressif user guide v1.1)', () => {
+    expect(col('esp32-s3-n16r8', 'left')).toEqual([
+      '3V3', '3V3_2', 'RST', 'GPIO4', 'GPIO5', 'GPIO6', 'GPIO7', 'GPIO15', 'GPIO16', 'GPIO17', 'GPIO18',
+      'GPIO8', 'GPIO3', 'GPIO46', 'GPIO9', 'GPIO10', 'GPIO11', 'GPIO12', 'GPIO13', 'GPIO14', '5V', 'GND',
+    ]);
+    expect(col('esp32-s3-n16r8', 'right')).toEqual([
+      'GND2', 'TX', 'RX', 'GPIO1', 'GPIO2', 'GPIO42', 'GPIO41', 'GPIO40', 'GPIO39', 'GPIO38', 'GPIO37',
+      'GPIO36', 'GPIO35', 'GPIO0', 'GPIO45', 'GPIO48', 'GPIO47', 'GPIO21', 'GPIO20', 'GPIO19', 'GND3', 'GND4',
+    ]);
+  });
+
+  it('ESP32-S3-CAM N16R8 (Freenove): 20-pin headers, own order - must NOT reuse the DevKitC map', () => {
+    expect(col('esp32-s3-cam-n16r8', 'left')).toEqual([
+      '3V3', 'RST', 'GPIO4', 'GPIO5', 'GPIO6', 'GPIO7', 'GPIO15', 'GPIO16', 'GPIO17', 'GPIO18',
+      'GPIO8', 'GPIO3', 'GPIO46', 'GPIO9', 'GPIO10', 'GPIO11', 'GPIO12', 'GPIO13', 'GPIO14', '5V',
+    ]);
+    expect(col('esp32-s3-cam-n16r8', 'right')).toEqual([
+      'TX', 'RX', 'GPIO1', 'GPIO2', 'GPIO42', 'GPIO41', 'GPIO40', 'GPIO39', 'GPIO38', 'GPIO37',
+      'GPIO36', 'GPIO35', 'GPIO0', 'GPIO45', 'GPIO48', 'GPIO47', 'GPIO21', 'GPIO20', 'GPIO19', 'GND',
+    ]);
+  });
+
+  it('ESP32-S3-CAM: on-board camera/SD/LED functions annotated on their GPIOs', () => {
+    const pins = MCU_CATALOG.find((b) => b.kind === 'esp32-s3-cam-n16r8')!.pins;
+    const note = (gpio: number) => pins.find((p) => p.gpioNumber === gpio)?.strappingNote ?? '';
+    for (const [gpio, fn] of [
+      [4, 'SIOD'], [5, 'SIOC'], [6, 'VSYNC'], [7, 'HREF'], [13, 'PCLK'], [15, 'XCLK'],
+      [11, 'Y2'], [9, 'Y3'], [8, 'Y4'], [10, 'Y5'], [12, 'Y6'], [18, 'Y7'], [17, 'Y8'], [16, 'Y9'],
+    ] as const) {
+      expect(note(gpio), `GPIO${gpio} should note camera ${fn}`).toContain(fn);
+    }
+    expect(note(38)).toContain('SD');
+    expect(note(39)).toContain('SD');
+    expect(note(40)).toContain('SD');
+    expect(note(2).toLowerCase()).toContain('led');
+    expect(note(48).toLowerCase()).toContain('ws2812');
+    for (const g of [35, 36, 37]) expect(note(g).toLowerCase()).toContain('psram');
+  });
+});
