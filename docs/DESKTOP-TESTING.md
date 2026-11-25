@@ -54,3 +54,15 @@ It needs a display, so on a headless Linux box run it under xvfb:
     xvfb-run -a npx electron scripts/electron-media-harness.cjs --no-sandbox
 
 It exits 0 when all cases pass. It is not part of `npm run gate` (Electron is not a repo dependency).
+
+Recorded result (Electron 45.5.0, Chromium fake devices, Linux under xvfb, `--no-sandbox`):
+
+    PASS  no consent: video denied
+    PASS  video consent: audio denied
+    PASS  video consent: audio+video denied
+    PASS  video consent: video allowed once
+    PASS  single use: second video denied
+    HARNESS PASSED
+
+Not covered: the macOS and Windows OS permission prompts, and a request whose mediaType is `unknown` (not seen in a
+fake-camera run; the handlers deny it).
