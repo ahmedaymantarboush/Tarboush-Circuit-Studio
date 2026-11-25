@@ -2,6 +2,7 @@
 // `window.esp32sim.{loadFirmware,boardNames}` from preload.cjs. The emulator runs in a Web Worker.
 // Firmware bytes are read here, in main, from an allow-listed directory, and passed over IPC.
 const { app, BrowserWindow, ipcMain, protocol } = require('electron');
+const { isTrustedSender } = require('./ipc-guard.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -44,8 +45,8 @@ function loadFirmware(name) {
 let registered = false;
 function register() {
   if (registered) return; registered = true;
-  ipcMain.handle('esp32sim:load-firmware', (_e, name) => loadFirmware(name));
-  ipcMain.handle('esp32sim:list', () => [...fs.readdirSync(OWN_MANIFESTS), ...fs.readdirSync(FW_DIR)].filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter((n) => MANIFEST_RE.test(n)));
+  ipcMain.handle('esp32sim:load-firmware', (e, name) => { if (!isTrustedSender(e)) throw new Error('untrusted sender'); return loadFirmware(name); });
+  ipcMain.handle('esp32sim:list', (e) => { if (!isTrustedSender(e)) throw new Error('untrusted sender'); return [...fs.readdirSync(OWN_MANIFESTS), ...fs.readdirSync(FW_DIR)].filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter((n) => MANIFEST_RE.test(n)); });
   protocol.handle(SCHEME, (req) => {
     const u = new URL(req.url);
     let file = null;
