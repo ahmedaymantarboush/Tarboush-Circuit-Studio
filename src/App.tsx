@@ -91,6 +91,7 @@ import { folders as studioFolders } from './services/studioBackend';
 import { saveProjectToHandle } from './services/projectFolders';
 import { buildReport } from './services/buildReport';
 import { needsRebuildOnRun } from './services/runControl';
+import { saveDraft, loadDraft } from './services/autosave';
 import { IotGatewayModal } from './components/IotGatewayModal';
 import {
   BoardOptionsModal,
@@ -192,7 +193,17 @@ function writePref(key: string, value: string): void {
 }
 
 export function App() {
-  const initialLoad = useMemo(() => getWorkspaceUserProject(), []);
+  const initialLoad = useMemo(() => {
+    const draft = loadDraft(typeof localStorage !== 'undefined' ? localStorage : null);
+    if (draft) {
+      try {
+        const res = normalizeTcsProject(draft.project);
+        return { ...res, restoredAt: draft.savedAt as number | undefined };
+      } catch { /* fall through to the default project */ }
+    }
+    return { ...getWorkspaceUserProject(), restoredAt: undefined as number | undefined };
+  }, []);
+  const autosaveFailedRef = useRef(false);
   const [route, setRoute] = useState<SiteRoute>(() => parseRouteFromHash());
   const [devicePreview, setDevicePreview] = useState<DevicePreviewMode>('auto');
   const viewport = useViewport(devicePreview);
@@ -374,6 +385,28 @@ export function App() {
       // ignore
     }
   }, [customComponents]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const r = saveDraft(typeof localStorage !== 'undefined' ? localStorage : null, project, Date.now());
+      if (!r.ok && !autosaveFailedRef.current) showToast(r.error ?? 'Autosave failed');
+      autosaveFailedRef.current = !r.ok;
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (initialLoad.restoredAt) showToast(`Restored your autosaved project (${new Date(initialLoad.restoredAt).toLocaleString()})`);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reload guard: only when autosave is failing, since then a reload would lose work.
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (autosaveFailedRef.current) { e.preventDefault(); e.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   useEffect(() => {
     try {
