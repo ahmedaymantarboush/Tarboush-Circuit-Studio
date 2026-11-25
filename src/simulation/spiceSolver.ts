@@ -294,20 +294,27 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
-  // Internal ground node reference
+  // Ground reference (item F, real-world semantics): every ground symbol is the same
+  // node 0, and board GND pins and battery/PSU negative terminals count as ground
+  // connections exactly as they do on real hardware. If NOTHING references ground the
+  // circuit is floating: like real SPICE we refuse to pick a ground silently.
   const GND_NET = '__GLOBAL_GND__';
+  let groundRefCount = 0;
   for (const { board, def } of boardMap.values()) {
     for (const pin of def.pins) {
       if (pin.type === 'gnd') {
         uf.union(GND_NET, pinEndpointKey(board.id, pin.id));
+        groundRefCount++;
       }
     }
   }
   for (const { comp, def } of compMap.values()) {
     if (def.behavior === 'power-gnd') {
       uf.union(GND_NET, pinEndpointKey(comp.id, 'GND'));
+      groundRefCount++;
     } else if (comp.kind.startsWith('battery-') || comp.kind === 'bench-psu') {
       uf.union(GND_NET, pinEndpointKey(comp.id, 'B'));
+      groundRefCount++;
     }
   }
 
@@ -369,6 +376,28 @@ export function solveCircuitElectricalNetwork(
   }
 
   const numNodes = netRoots.length - 1; // excluding GND (node 0)
+
+  // Floating circuit: no ground symbol, no board GND pin, no battery negative terminal.
+  // Report a clear fault instead of leakage-anchored made-up voltages.
+  if (groundRefCount === 0 && allEndpoints.size > 0) {
+    faults.push({
+      id: 'no-ground-reference',
+      severity: 'critical',
+      title: 'No ground reference',
+      detail:
+        'This circuit is floating: nothing is connected to ground. Add a ground symbol, wire a board GND pin, or connect a battery negative terminal. Voltages are not reported because no 0 V reference exists.',
+      nodeIds: [],
+    });
+    return {
+      nodeVoltages: {},
+      pinStates: {},
+      componentStates,
+      faults,
+      totalCurrentMa: 0,
+      totalPowerMw: 0,
+      sourceCurrentsMa: {},
+    };
+  }
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;

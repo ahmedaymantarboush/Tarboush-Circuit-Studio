@@ -201,3 +201,33 @@ describe('D: DC operating point semantics', () => {
     expect(near(t2.nodeVoltages['c:A'], 5, 0, 0.05)).toBe(true);
   });
 });
+
+describe('F: real-world ground semantics (Ahmed: "apply what happens in reality")', () => {
+  it('no ground reference at all: clear fault, no made-up voltages', () => {
+    const { tel } = run(circuit([{ id: 'r', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'l', kind: 'led-red' }], [
+      wire('1', ['r', 'A'], ['l', 'A']), wire('2', ['r', 'B'], ['l', 'K'])]));
+    expect(tel.faults.some((f) => f.id === 'no-ground-reference')).toBe(true);
+    expect(Object.keys(tel.nodeVoltages)).toHaveLength(0);
+  });
+
+  it('every ground symbol is the same node 0 (two grounds, two supplies)', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'g2', kind: 'power-gnd' }, { id: 'v2', kind: 'power-5v', props: { voltage: 3.3 } },
+      { id: 'r1', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'r2', kind: 'resistor', props: { resistance: 1e3 } }], [
+      wire('1', ['v', 'OUT'], ['r1', 'A']), wire('2', ['r1', 'B'], ['g', 'GND']),
+      wire('3', ['v2', 'OUT'], ['r2', 'A']), wire('4', ['r2', 'B'], ['g2', 'GND'])]));
+    expect(tel.nodeVoltages['g:GND']).toBe(0);
+    expect(tel.nodeVoltages['g2:GND']).toBe(0);
+    expect(near(tel.nodeVoltages['r1:A'], 5, 0.01)).toBe(true);
+    expect(near(tel.nodeVoltages['r2:A'], 3.3, 0.01)).toBe(true);
+  });
+
+  it('board GND pins count as ground connections (no ground symbol needed)', () => {
+    const proj = circuit([{ id: 'r', kind: 'resistor', props: { resistance: 1e3 } }], [wire('1', ['r', 'A'], ['b', 'GND'])]);
+    (proj as { boards?: unknown[] }).boards = [
+      { id: 'b', boardKind: 'esp32-devkit-v1', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] },
+    ];
+    const { tel } = run(proj);
+    expect(tel.faults.some((f) => f.id === 'no-ground-reference')).toBe(false);
+    expect(tel.nodeVoltages['r:A']).toBe(0);
+  });
+});
