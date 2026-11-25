@@ -79,3 +79,30 @@ describe('host media IPC (main process)', () => {
     expect(await first).toEqual({ granted: true });
   });
 });
+
+import fs from 'node:fs';
+describe('desktop wiring (static check of main.cjs and preload.cjs)', () => {
+  const main = fs.readFileSync('desktop/main.cjs', 'utf8');
+  const preload = fs.readFileSync('desktop/preload.cjs', 'utf8');
+  it('main registers host media with a native confirmation dialog and passes the consent store to hardenSession', () => {
+    expect(main).toMatch(/registerHostMedia\(/);
+    expect(main).toMatch(/dialog\.showMessageBox/);
+    expect(main).toMatch(/hardenSession\(.*, consent\)/);
+  });
+  it('main checks the sender is the app main frame', () => {
+    expect(main).toMatch(/senderFrame/);
+    expect(main).toMatch(/isAppUrl\(/);
+  });
+  it('main sweeps heartbeats and revokes all consent when the window is hidden, minimised or closed', () => {
+    expect(main).toMatch(/consent\.sweep\(\)/);
+    expect(main).toMatch(/setInterval/);
+    for (const ev of ['minimize', 'hide', 'closed']) expect(main).toContain(`'${ev}'`);
+    expect(main).toMatch(/consent\.revokeAll\(\)/);
+  });
+  it('preload exposes only the three fixed host-media calls and a revoked listener, never raw ipcRenderer', () => {
+    expect(preload).toMatch(/hostMedia/);
+    for (const ch of ['host-media:request', 'host-media:beat', 'host-media:revoke']) expect(preload).toContain(ch);
+    expect(preload).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer\s*[,}]/);
+    expect(preload).not.toMatch(/ipcRenderer\s*:\s*ipcRenderer/);
+  });
+});
