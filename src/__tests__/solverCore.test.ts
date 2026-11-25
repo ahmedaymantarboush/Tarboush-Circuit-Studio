@@ -231,3 +231,31 @@ describe('F: real-world ground semantics (Ahmed: "apply what happens in reality"
     expect(tel.nodeVoltages['r:A']).toBe(0);
   });
 });
+
+describe('F2: floating subnets in an otherwise grounded circuit', () => {
+  // v --R1-- o1 --C1-- o2 --C2-- GND: node o2 has no DC path to ground (caps are
+  // open at DC), so in reality its voltage is undefined. The solver must flag the
+  // subnet and omit its made-up (leakage-anchored) voltages, while still solving
+  // the grounded part.
+  it('capacitor-isolated node: floating-subnet fault, its endpoints omitted, grounded part solved', () => {
+    const { tel } = run(circuit([V5, GND,
+      { id: 'r1', kind: 'resistor', props: { resistance: 1e3 } },
+      { id: 'c1', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } },
+      { id: 'c2', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }], [
+      wire('1', ['v', 'OUT'], ['r1', 'A']), wire('2', ['r1', 'B'], ['c1', 'A']),
+      wire('3', ['c1', 'B'], ['c2', 'A']), wire('4', ['c2', 'B'], ['g', 'GND'])]));
+    expect(tel.faults.some((f) => f.id === 'floating-subnet')).toBe(true);
+    expect(tel.nodeVoltages['c1:B']).toBeUndefined();
+    expect(tel.nodeVoltages['c2:A']).toBeUndefined();
+    expect(near(tel.nodeVoltages['r1:A'], 5, 0.01)).toBe(true);
+  });
+
+  it('high-pass node with a DC path (resistor to ground) is NOT flagged', () => {
+    const { tel } = run(circuit([V5, GND,
+      { id: 'c1', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } },
+      { id: 'r2', kind: 'resistor', props: { resistance: 1e3 } }], [
+      wire('1', ['v', 'OUT'], ['c1', 'A']), wire('2', ['c1', 'B'], ['r2', 'A']), wire('3', ['r2', 'B'], ['g', 'GND'])]));
+    expect(tel.faults.some((f) => f.id === 'floating-subnet')).toBe(false);
+    expect(tel.nodeVoltages['c1:B']).toBeDefined();
+  });
+});
