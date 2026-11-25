@@ -86,12 +86,12 @@ Proposed change (phase 2, not now):
 - Speaker safety: a hard host-side output cap (start at roughly -12 dBFS after the amp model) with a fade-in, a mute button on the part and a global mute. Clipping from the part model must not become full-scale host output. Feedback loop (speaker into the same mic): warn and, by default, enable echo cancellation on the mic track (`echoCancellation` is a standard constraint; behaviour in Electron UNVERIFIED).
 - Privacy of labels: device labels are shown in our UI only and never stored in a project file.
 
-## 7. Decisions (relayed from main, 12:34)
+## 7. Proposed defaults, pending Ahmed (set by main at 12:34, NOT decided by Ahmed)
 
 1. Phase order: camera, then microphone, then speaker.
-2. Strict real-component limits by default. Ahmed asked for real limits. Any "unlimited" mode, if added later, must be labelled visual-only and be off by default.
-3. Remember the device choice per project, with an easy revoke (one click clears the choice and stops the stream). The choice is stored, the browser/OS permission is not.
-4. Pause or stop streams when the app is backgrounded (hidden tab, minimised window, simulation route left).
+2. Strict real-component limits by default. This one follows Ahmed's own request (limit each simulated part to what the real component can do). Any "unlimited" mode, if added later, must be labelled visual-only and be off by default.
+3. Remember the device choice per project, with an easy revoke. Must be easy to change (a setting, off-able) (one click clears the choice and stops the stream). The choice is stored, the browser/OS permission is not.
+4. Pause or stop streams when the app is backgrounded (hidden tab, minimised window, simulation route left). Must be easy to change (a setting).
 
 Implementation is on hold until the reviewer's requirements arrive.
 
@@ -123,7 +123,7 @@ Implementation is on hold until the reviewer's requirements arrive.
 
 ## 10. Reviewer requirements (design approved at 825a765f)
 
-Relayed by main. Only these eight were named in the relay I received (consent, heartbeat, badge, no-exfil test, speaker limiter + mute, prompt hygiene, tests, macOS plist). The reviewer said nine, so ONE REQUIREMENT IS MISSING FROM THIS LIST and must be added when main sends it.
+These were relayed by main (an internal agent message); I could not independently verify the reviewer's approval, so treat this section as relayed, not confirmed. Only these eight were named in the relay I received (consent, heartbeat, badge, no-exfil test, speaker limiter + mute, prompt hygiene, tests, macOS plist). The reviewer said nine, so ONE REQUIREMENT IS MISSING FROM THIS LIST and must be added when main sends it.
 
 1. **Per-kind, single-use consent keyed by (partId, deviceId, kind).** The main process keeps the consent map. A consent entry is created only from our own dialog, covers exactly one kind (`video` now; `audio` later, never both in one grant), and is consumed by one permission request. A later request needs a new consent. Replaces the blanket `media` allowance.
 2. **Heartbeat revoke.** The renderer sends a heartbeat while a stream is live. If it stops (renderer crash, hang, hidden window), the main process revokes the consent and the stream is stopped. Revoke is also one click for the user.
