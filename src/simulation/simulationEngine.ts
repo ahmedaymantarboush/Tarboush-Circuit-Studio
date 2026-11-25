@@ -63,6 +63,25 @@ export class SimulationEngine {
   private lcdCursor: Record<string, { x: number; y: number }> = {};
   private oledPending: Record<string, string[]> = {};
 
+  /**
+   * Copy of the solver memory for a throwaway DC solve. Only the plain-number records are copied; behavioral (SDK)
+   * part instances hold live closures and are never cloned, so the scratch solve starts them fresh and the real
+   * instances in this.spiceMem are left untouched.
+   */
+  private scratchSpiceMemory(): SpiceMemoryState {
+    const m = this.spiceMem;
+    return {
+      capacitorVoltages: { ...m.capacitorVoltages },
+      diodeVoltages: { ...m.diodeVoltages },
+      capacitorCurrents: { ...m.capacitorCurrents },
+      inductorCurrents: { ...m.inductorCurrents },
+      inductorVoltages: { ...m.inductorVoltages },
+      adaptiveStepSec: m.adaptiveStepSec,
+      simTimeSec: m.simTimeSec,
+      behaviors: {},
+    };
+  }
+
   constructor(
     private project: TcsProject,
     private customBoards: BoardDefinition[] = [],
@@ -149,7 +168,7 @@ export class SimulationEngine {
           const drives: McuRuntimePinMap = {};
           for (const r of this.runners.values()) Object.assign(drives, r.getPinDrives());
           this.latestTelemetry = solveCircuitElectricalNetwork(
-            this.project, drives, structuredClone(this.spiceMem), 0.016, this.customBoards, this.customComponents, { dcOp: true }
+            this.project, drives, this.scratchSpiceMemory(), 0.016, this.customBoards, this.customComponents, { dcOp: true }
           );
         },
         readPinVoltage: (pinIdOrGpio) => {
