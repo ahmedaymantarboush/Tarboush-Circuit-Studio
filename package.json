@@ -28,7 +28,9 @@
     "lint": "node scripts/lint.mjs",
     "check:ledgers": "node scripts/check-ledgers.mjs",
     "test:unit": "vitest run --exclude \"src/__tests__/golden/**\" --exclude \"**/node_modules/**\"",
-    "test:golden": "vitest run src/__tests__/golden"
+    "test:golden": "vitest run src/__tests__/golden",
+    "new-part": "node scripts/new-part.mjs",
+    "check:parts": "node scripts/check-parts.mjs"
   },
   "dependencies": {
     "avr8js": "^0.21.1",
