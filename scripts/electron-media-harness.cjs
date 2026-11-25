@@ -36,6 +36,12 @@ app.whenReady().then(async () => {
   await check('video consent: video allowed once', gum('{video:true}'), 'ok:video');
   await check('single use: second video denied', gum('{video:true}'), 'NotAllowedError');
 
+  consent.grant({ partId: 'mic1', deviceId: 'd', kind: 'audio' });
+  await check('audio consent: video denied (video entry gone, audio is not video)', gum('{video:true}'), 'NotAllowedError');
+  await check('audio consent: audio+video denied', gum('{audio:true,video:true}'), 'NotAllowedError');
+  await check('audio consent: audio allowed once', gum('{audio:true}'), 'ok:audio');
+  await check('single use: second audio denied', gum('{audio:true}'), 'NotAllowedError');
+
   for (const c of cases) console.log(`${c.pass ? 'PASS' : 'FAIL'}  ${c.label}  (got ${c.got}, expected ${c.expected})`);
   const bad = cases.filter((c) => !c.pass).length;
   console.log(bad === 0 ? 'HARNESS PASSED' : `HARNESS FAILED (${bad})`);

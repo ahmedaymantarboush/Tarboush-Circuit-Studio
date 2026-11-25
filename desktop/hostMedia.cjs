@@ -1,4 +1,4 @@
-// IPC for host devices (phase 1: camera only). The renderer can only ASK; consent is created here after a native
+// IPC for host devices (camera and microphone, one kind per request). The renderer can only ASK; consent is created here after a native
 // confirmation the page cannot draw or click. Kept free of `electron` imports (ipcMain, confirm, frame check injected).
 
 const CHANNELS = {
@@ -6,7 +6,7 @@ const CHANNELS = {
   beat: 'host-media:beat',
   revoke: 'host-media:revoke',
 };
-const PHASE_KINDS = new Set(['video']); // 'audio' is added in phase 2
+const PHASE_KINDS = new Set(['video', 'audio']);
 
 const str = (v, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max;
 

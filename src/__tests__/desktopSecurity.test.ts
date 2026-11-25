@@ -122,7 +122,7 @@ describe('permission handlers (deny by default)', () => {
     expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(true);
     expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(false);
   });
-  it('a denied request (wrong origin or audio) does not burn the consent entry', () => {
+  it('a denied request (wrong origin or the other kind) does not burn the consent entry', () => {
     const h = mk();
     expect(ask(h, 'media', 'https://evil.example/', VIDEO)).toBe(false);
     expect(ask(h, 'media', 'http://127.0.0.1:5555/', { mediaTypes: ['audio'] })).toBe(false);
@@ -136,16 +136,40 @@ describe('permission handlers (deny by default)', () => {
     expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'video' })).toBe(false);
   });
   it.each([
-    ['audio only', { mediaTypes: ['audio'] }],
     ['video + audio', { mediaTypes: ['video', 'audio'] }],
     ['audio + video', { mediaTypes: ['audio', 'video'] }],
     ['empty list', { mediaTypes: [] }],
     ['no mediaTypes', {}],
     ['not an array', { mediaTypes: 'video' }],
-  ])('media request is denied when mediaTypes is %s (camera only, never the microphone)', (_n, extra) => {
+  ])('media request is denied when mediaTypes is %s (exactly one kind, never a mix)', (_n, extra) => {
     expect(ask(mk(), 'media', 'http://127.0.0.1:5555/', extra as Record<string, unknown>)).toBe(false);
   });
-  it.each([['audio'], ['unknown'], [undefined]])('media check is denied when mediaType is %s', (mt) => {
+  it('microphone: audio-only request needs an audio consent entry, which is single use; a video entry never satisfies it', () => {
+    const h = mk(false);
+    const A = { mediaTypes: ['audio'] };
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', A)).toBe(false);
+    h.consent.grant({ partId: 'cam1', deviceId: 'dev-A', kind: 'video' });
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', A)).toBe(false);
+    h.consent.grant({ partId: 'mic1', deviceId: 'dev-M', kind: 'audio' });
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', A)).toBe(true);
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', A)).toBe(false);
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(true); // the video entry was untouched
+  });
+  it('microphone: video+audio in one request stays denied even with both consents', () => {
+    const h = mk();
+    h.consent.grant({ partId: 'mic1', deviceId: 'dev-M', kind: 'audio' });
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', { mediaTypes: ['video', 'audio'] })).toBe(false);
+  });
+  it('microphone: the check handler passes mediaType audio only while an audio consent is pending or live, for the app origin', () => {
+    const h = mk(false);
+    expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'audio' })).toBe(false);
+    h.consent.grant({ partId: 'mic1', deviceId: 'dev-M', kind: 'audio' });
+    expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'audio' })).toBe(true);
+    expect(h.chk({}, 'media', 'https://evil.example', { mediaType: 'audio' })).toBe(false);
+    h.consent.revoke('mic1', 'audio');
+    expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'audio' })).toBe(false);
+  });
+  it.each([['unknown'], [undefined]])('media check is denied when mediaType is %s', (mt) => {
     expect(mk().chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: mt })).toBe(false);
   });
   it('media check without details is denied', () => {
