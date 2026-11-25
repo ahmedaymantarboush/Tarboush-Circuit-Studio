@@ -7,5 +7,12 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Local only: `npm run coverage:sim`. Scope is the simulation engine; widen `include` as tests grow.
+    coverage: {
+      provider: 'v8',
+      include: ['src/simulation/**/*.ts'],
+      reporter: ['text-summary', 'text', 'html', 'json-summary'],
+      reportsDirectory: 'coverage',
+    },
   },
 });

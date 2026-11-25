@@ -26,6 +26,8 @@ It runs, in order, and stops at the first failure:
 | golden circuits | closed-form physics checks on the solver | `npm run test:golden` |
 | build | production web bundle builds | `npx vite build` |
 
+Coverage report (local, not part of the gate): `npm run coverage:sim` prints a table and writes an HTML report to `coverage/index.html` (git-ignored). It covers `src/simulation` only.
+
 Quick loop while coding: `npm run gate -- --fast` (skips the build).
 
 ## Reading golden-circuit results
