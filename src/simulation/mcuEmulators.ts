@@ -253,6 +253,14 @@ export class Avr8HexRunner implements BoardRunner {
       }
     }
 
+    // analogReference(EXTERNAL) (ADMUX REFS=00): the conversion range is the AREF pin voltage. avr8js already handles
+    // AVcc (REFS=01) and the 1.1 V bandgap (REFS=11). An unconnected AREF reads 0 V; fall back to the board voltage
+    // rather than dividing by zero.
+    if (this.boardDef.pins.some((p) => p.id === 'AREF')) {
+      const aref = this.callbacks.readPinVoltage('AREF');
+      this.adc.aref = aref > 0.05 ? aref : this.boardDef.operatingVoltage;
+    }
+
     // Real time: dtMs of simulated time = dtMs x clock cycles. A very long frame (background tab) is capped at 100 ms
     // of CPU time so the UI cannot freeze.
     const cappedMs = Math.min(100, Math.max(0, dtMs));

@@ -233,7 +233,7 @@ export const AppsDownloadPage: React.FC<Props> = ({
           </div>
           <div className="resp-grid-3">
             {[
-              { name: 'AVR8 CPU Core (`avr8js`)', desc: 'Bundled locally for cycle-accurate ATmega328P / Mega2560 / ATtiny .HEX simulation' },
+              { name: 'AVR8 CPU Core (`avr8js`)', desc: 'Bundled locally for ATmega328P .HEX simulation (tested). Mega2560 and ATtiny are experimental and untested.' },
               { name: 'RP2040 Cortex-M0+ (`rp2040js`)', desc: 'Bundled locally for Raspberry Pi Pico UF2/ELF & PIO simulation' },
               { name: 'ESP-IDF & STM32 HAL Engines', desc: 'Source-level interpreters for app_main, HAL C and MicroPython sketches (behavioural, not compiled firmware)' },
               { name: `MCU & Board Catalog (${MCU_CATALOG.length})`, desc: 'Offline pinouts, clock rates, strapping notes & sdkconfig presets' },
