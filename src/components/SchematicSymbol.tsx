@@ -14,7 +14,7 @@ interface Props {
 type Pt = { x: number; y: number };
 const pinPos = (def: ComponentDefinition, p: PinDef): Pt => legacyPinLocal(def.width, def.height, p);
 
-const INK = '#e2e8f0';
+const INK = 'var(--sym-ink)';
 const stroke = { stroke: INK, strokeWidth: 1.6, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
 /** Symbol bodies drawn along +x, from -L/2 to +L/2, centred at the origin. */
@@ -132,7 +132,7 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
     const x1 = def.width - (right.length ? 22 : 4);
     body = (
       <g>
-        <rect x={x0} y={3} width={x1 - x0} height={def.height - 6} {...stroke} fill="rgba(15,23,42,0.85)" />
+        <rect x={x0} y={3} width={x1 - x0} height={def.height - 6} {...stroke} fill="var(--sym-body)" />
         {!interior && def.pins.map((p) => {
           const { x, y } = pinPos(def, p);
           const isL = p.side === 'left';
@@ -153,12 +153,12 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
         })}
         {top.map((p) => <circle key={p.id} cx={p.offset} cy={3} r={2} fill={INK} />)}
         {!interior && (
-          <text x={(x0 + x1) / 2} y={13} fontSize={8} fill="#7dd3fc" fontFamily="monospace" textAnchor="middle" fontWeight={700}>
+          <text x={(x0 + x1) / 2} y={13} fontSize={8} fill="var(--sym-accent)" fontFamily="monospace" textAnchor="middle" fontWeight={700}>
             {def.partNumber.slice(0, 16)}
           </text>
         )}
         {interior && (
-          <text x={def.width / 2} y={def.height / 2 + 3} fontSize={9} fill="#7dd3fc" fontFamily="monospace" textAnchor="middle">{def.partNumber}</text>
+          <text x={def.width / 2} y={def.height / 2 + 3} fontSize={9} fill="var(--sym-accent)" fontFamily="monospace" textAnchor="middle">{def.partNumber}</text>
         )}
         {!left.length && !right.length && !interior && (
           <text x={def.width / 2} y={def.height / 2 + 3} fontSize={8} fill={INK} textAnchor="middle" fontFamily="monospace">{def.name.slice(0, 18)}</text>
@@ -186,10 +186,10 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
       onMouseUp={clickable && def.behavior === 'pushbutton' ? () => onUpdateProp(comp.id, 'pressed', false) : undefined}
       onClick={clickable && def.behavior === 'toggle-switch' ? (e) => { e.stopPropagation(); onUpdateProp(comp.id, 'closed', !props.closed); } : undefined}
     >
-      {selected && <rect x={-3} y={-3} width={def.width + 6} height={def.height + 6} rx={6} fill="none" stroke="#38bdf8" strokeWidth={1.2} strokeDasharray="4 3" />}
+      {selected && <rect x={-3} y={-3} width={def.width + 6} height={def.height + 6} rx={6} fill="none" stroke="var(--sym-accent)" strokeWidth={1.2} strokeDasharray="4 3" />}
       {body}
       {bodyName && def.pins.length === 2 && (
-        <g fontFamily="monospace" fontSize={8.5} fill="#94a3b8" textAnchor="middle">
+        <g fontFamily="monospace" fontSize={8.5} fill="var(--sym-ink-muted)" textAnchor="middle">
           <text x={def.width / 2} y={def.height + 10}>{label}</text>
           {value && <text x={def.width / 2} y={-4}>{value}</text>}
         </g>
