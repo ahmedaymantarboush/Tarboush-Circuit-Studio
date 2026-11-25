@@ -3,6 +3,7 @@ import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTra
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
 import { CameraPreview } from './CameraPreview';
+import { HostMicPanel } from './HostMicPanel';
 import { OledScreen } from './OledScreen';
 import { SchematicSymbol } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -987,6 +988,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                   </div>
                 );
               })}
+
+              {comp.kind === 'inmp441' && <HostMicPanel partId={comp.id} partName={comp.label || def.partNumber || def.name} state={state as Record<string, number | boolean> | undefined} />}
 
               {/* Label badge below component */}
               <div

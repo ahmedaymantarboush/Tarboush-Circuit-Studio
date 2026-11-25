@@ -62,6 +62,10 @@ Recorded result (Electron 45.5.0, Chromium fake devices, Linux under xvfb, `--no
     PASS  video consent: audio+video denied
     PASS  video consent: video allowed once
     PASS  single use: second video denied
+    PASS  audio consent: video denied (video entry gone, audio is not video)
+    PASS  audio consent: audio+video denied
+    PASS  audio consent: audio allowed once
+    PASS  single use: second audio denied
     HARNESS PASSED
 
 Not covered: the macOS and Windows OS permission prompts, and a request whose mediaType is `unknown` (not seen in a

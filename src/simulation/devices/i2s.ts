@@ -1,6 +1,7 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { buildNets } from './factory';
+import { getHostAudioSource, INMP441_RATE_HZ, type HostAudioSource } from '../../services/hostAudio';
 
 /** What the firmware configured on an I2S port (legacy `i2s_*`, ESP-IDF 5 std channel, ...). */
 export interface I2sFormat {
@@ -44,10 +45,15 @@ export class Inmp441 {
   private phase = 0;
   private noise = new Noise();
   lastLevelDbfs = -120;
+  /** True while the last read came from the host microphone instead of the simulated tone. */
+  hostActive = false;
+  private lp = new LowPass4();
 
   constructor(
     private props: () => { toneHz: number; soundLevelDbSpl: number },
     readonly channel: 'left' | 'right',
+    /** The host microphone for this part, when one is live. Samples are limited to what the real chip does. */
+    private host?: () => { source: HostAudioSource; gainDb: number } | undefined,
   ) {}
 
   /** Linear amplitude (fraction of full scale) of the acoustic input. */
@@ -58,6 +64,9 @@ export class Inmp441 {
 
   /** Samples as the receiver sees them: `count` slot words (stereo frames count both slots). */
   read(count: number, fmt: I2sFormat): number[] {
+    const h = this.host?.();
+    this.hostActive = !!h;
+    if (h) return this.readHost(count, fmt, h);
     const { toneHz } = this.props();
     const amp = this.amplitude();
     const noiseAmp = 10 ** (-87 / 20); // −26 dBFS − 61 dB SNR
@@ -81,12 +90,75 @@ export class Inmp441 {
     return out;
   }
 
+  /**
+   * Host audio, shaped like the chip: only 7.8-50 kHz word select (else no output), 15 kHz passband (0.423 x fS at low
+   * rates), user-set gain (generic-model: no calibrated SPL on a host mic), -87 dBFS noise floor, clipping at full
+   * scale, 24-bit words in the chosen slot, mono.
+   */
+  private readHost(count: number, fmt: I2sFormat, h: { source: HostAudioSource; gainDb: number }): number[] {
+    const perFrame = fmt.slots === 'stereo' ? 2 : 1;
+    const frames = Math.ceil(count / perFrame);
+    const inRange = fmt.sampleRate >= INMP441_RATE_HZ.min && fmt.sampleRate <= INMP441_RATE_HZ.max;
+    const x = inRange ? h.source.read(frames, fmt.sampleRate) : new Float32Array(frames);
+    this.lp.setCutoff(Math.min(15000, 0.423 * fmt.sampleRate), fmt.sampleRate);
+    const gain = 10 ** (h.gainDb / 20);
+    const noiseAmp = 10 ** (-87 / 20);
+    const out: number[] = [];
+    let sumSq = 0;
+    for (let f = 0; f < frames && out.length < count; f++) {
+      let word = 0;
+      if (inRange) {
+        const s = Math.max(-1, Math.min(1, this.lp.process(x[f]) * gain + noiseAmp * this.noise.next()));
+        sumSq += s * s;
+        word = this.word(s, fmt.bits);
+      }
+      for (const slot of ['left', 'right'] as const) {
+        if ((slot === 'left' && fmt.slots === 'right') || (slot === 'right' && fmt.slots === 'left')) continue;
+        if (out.length >= count) break;
+        out.push(slot === this.channel ? word : 0);
+      }
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, frames));
+    this.lastLevelDbfs = rms > 0 ? 20 * Math.log10(rms) : -120;
+    return out;
+  }
+
   /** 24-bit two's-complement sample placed MSB-first in a `bits`-wide slot (as ESP32 captures it). */
   private word(v: number, bits: number): number {
     const s24 = Math.round(v * (FULL_SCALE_24 - 1));
     if (bits >= 32) return (s24 << 8) | 0; // 24 data bits + 8 zero bits, signed 32
     if (bits === 24) return s24;
     return s24 >> 8; // 16-bit slot keeps the top 16 bits
+  }
+}
+
+/** 4th-order Butterworth low-pass (two biquads), state kept across reads. */
+class LowPass4 {
+  private fc = 0;
+  private fs = 0;
+  private c: Array<[number, number, number, number, number]> = [];
+  private z: Array<[number, number]> = [[0, 0], [0, 0]];
+  setCutoff(fc: number, fs: number) {
+    if (fc === this.fc && fs === this.fs) return;
+    this.fc = fc; this.fs = fs;
+    const k = Math.tan((Math.PI * Math.min(fc, fs * 0.49)) / fs);
+    this.c = [0.5412, 1.3066].map((q) => {
+      const norm = 1 / (1 + k / q + k * k);
+      const b0 = k * k * norm;
+      return [b0, 2 * b0, b0, 2 * (k * k - 1) * norm, (1 - k / q + k * k) * norm] as [number, number, number, number, number];
+    });
+  }
+  process(x: number): number {
+    let v = x;
+    for (let i = 0; i < 2; i++) {
+      const [b0, b1, b2, a1, a2] = this.c[i];
+      const z = this.z[i];
+      const y = b0 * v + z[0];
+      z[0] = b1 * v - a1 * y + z[1];
+      z[1] = b2 * v - a2 * y;
+      v = y;
+    }
+    return v;
   }
 }
 
@@ -183,10 +255,14 @@ export class I2sRouter {
       const channel: 'left' | 'right' = right ? 'right' : 'left';
       let mic = this.mics.get(c.id);
       if (!mic || mic.channel !== channel) {
+        const partId = c.id;
         mic = new Inmp441(() => ({
           toneHz: this.prop(this.ctx.project().components.find((x) => x.id === c.id) ?? c, def, 'toneHz', 440),
           soundLevelDbSpl: this.prop(this.ctx.project().components.find((x) => x.id === c.id) ?? c, def, 'soundLevelDbSpl', 70),
-        }), channel);
+        }), channel, () => {
+          const h = getHostAudioSource(partId);
+          return h && h.source.live() ? { source: h.source, gainDb: h.gainDb() } : undefined;
+        });
         this.mics.set(c.id, mic);
       }
       return mic.read(count, fmt);
@@ -253,7 +329,7 @@ export class I2sRouter {
   /** Everything the parts want shown, keyed by component id. */
   snapshot(): Record<string, AudioState> {
     const out: Record<string, AudioState> = {};
-    for (const [id, m] of this.mics) out[id] = { active: true, levelDbfs: Math.round(m.lastLevelDbfs * 10) / 10, rightSlot: m.channel === 'right' };
+    for (const [id, m] of this.mics) out[id] = { active: true, levelDbfs: Math.round(m.lastLevelDbfs * 10) / 10, rightSlot: m.channel === 'right', hostMic: m.hostActive };
     for (const [id, a] of this.amps) out[id] = { ...a.state };
     return out;
   }
