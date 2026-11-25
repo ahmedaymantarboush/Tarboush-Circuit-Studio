@@ -120,3 +120,18 @@ Implementation is on hold until the reviewer's requirements arrive.
 - Electron: `media` request `details.mediaTypes` exists (session docs). `media` covers camera, microphone and speakers.
 - W3C Media Capture: tracks are stopped with `stop()` and the source stops when all its tracks stop; used for the revoke and background-pause design. Constraints `frameRate`, `sampleRate`, `sampleSize`, `echoCancellation` and `resizeMode` exist on MediaTrackSettings (MDN). The spec text I read confirms the stop semantics; the exact user-agent indicator wording I saw only in MDN, not in the part of the spec I read.
 - Desktop packaging gap, FOUND IN OUR REPO: neither desktop/package.json (mac block) nor scripts/build-apps.mjs's Info.plist contains NSCameraUsageDescription or NSMicrophoneUsageDescription, and there are no entitlements. Whether an unsigned macOS build then fails or just never prompts is UNVERIFIED (I did not test on a Mac), but the keys must be added before the camera or mic feature ships on macOS.
+
+## 10. Reviewer requirements (design approved at 825a765f)
+
+Relayed by main. Only these eight were named in the relay I received (consent, heartbeat, badge, no-exfil test, speaker limiter + mute, prompt hygiene, tests, macOS plist). The reviewer said nine, so ONE REQUIREMENT IS MISSING FROM THIS LIST and must be added when main sends it.
+
+1. **Per-kind, single-use consent keyed by (partId, deviceId, kind).** The main process keeps the consent map. A consent entry is created only from our own dialog, covers exactly one kind (`video` now; `audio` later, never both in one grant), and is consumed by one permission request. A later request needs a new consent. Replaces the blanket `media` allowance.
+2. **Heartbeat revoke.** The renderer sends a heartbeat while a stream is live. If it stops (renderer crash, hang, hidden window), the main process revokes the consent and the stream is stopped. Revoke is also one click for the user.
+3. **App-owned indicator badge.** A persistent in-app badge ("Camera live: <part>") whenever a host stream is live. It is rendered by the app, not left to the OS or browser indicator, and cannot be hidden by project content.
+4. **No-exfiltration guard test.** A test that fails if host frames or samples can reach any network path: CSP `connect-src` unchanged, no `fetch`/`XHR`/`WebSocket`/`sendBeacon` use in the host-device modules, frames never serialised into a project file, localStorage, or IPC to anywhere but the in-process simulator.
+5. **Host-side speaker limiter and mute.** Output level cap with fade-in on the host side, plus a per-part and a global mute (section 6).
+6. **Prompt hygiene.** Prompts only follow a visible user action; no prompt at start-up, project load, or from firmware. Our dialog explains which part and which device before the OS/browser prompt appears. Denial leaves the part on its simulated source with a clear message.
+7. **Tests first.** Every phase starts with red tests (consent map, handlers, limiter math, heartbeat timing, badge, no-exfil) and the local gate must pass.
+8. **macOS Info.plist.** Add NSCameraUsageDescription (phase 1) and NSMicrophoneUsageDescription (phase 2) to both the electron-builder mac config and scripts/build-apps.mjs, plus entitlements if signing is ever enabled.
+
+Urgent fix done first (branch p0/host-camera): the `media` permission is camera-only. The request handler requires `details.mediaTypes` to be exactly `['video']`. The check handler gets a singular `details.mediaType` (Electron session docs), so it requires `'video'`. Both deny audio, empty, missing or unknown.
