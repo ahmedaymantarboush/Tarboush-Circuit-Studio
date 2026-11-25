@@ -41,7 +41,7 @@ for (const c of CHIPS) {
     assert.deepEqual(have, want, `S3 existing pads ${have}`);
   }
   assert.equal(emu.logs.filter((l) => l.includes('panic')).length, 0);
-  ok(`${c.name}: no pad edges from console UART, IDF pull-up on TX pad visible, input set/clear visible, pad validity and ADC accept/reject`);
+  ok(`${c.name}: no pad edges from console UART${c.txPullUp ? ', IDF pull-up on TX pad visible' : ''}, input set/clear visible, pad validity${c.manifest === 'hello' ? ' (S3 pad set matches the IDF doc)' : ''} and ADC accept/reject`);
   emu.dispose();
 }
 console.log(`\n${n} chip pin checks passed`);

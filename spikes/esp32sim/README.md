@@ -111,17 +111,16 @@ Not done: the Worker/IPC message layer for pins, real firmware (not hand-assembl
 - `step()` never waits. `getPinDrives()` is cached and **one frame old**: firmware sees solver voltages one frame late, the solver sees pins one frame late.
 - While the Worker is busy, dt is coalesced (50 x 1 ms steps became 2 advances). The queue is bounded (`maxQueuedMs`, default 100); the overflow is dropped
   and reported in `stats().droppedMs`, so simulated time lags wall time visibly instead of blocking the UI.
-- Cost: a pin toggling every ~2000 cycles (80 kHz on the C3) logs thousands of edges per frame. Measured on the blink fixture: 0.1x real time (5 ms emulated in about 50 ms) in the Node Worker.
-  Slow-toggling firmware is much cheaper. No sub-frame accuracy: bit-banged output is reported as a window average.
-- Not yet run: the Electron/browser Worker shim (same core, `self.onmessage`, wasm via fetch). Only the Node Worker is tested.
+- Cost (corrected after profiling, `pin-perf-check.mjs`): edge logging is NOT the bottleneck (about 2 percent overhead at 80 kHz toggling, `takeEvents` about 0.1 ms per 5 ms frame).
+  My earlier "0.1x real time" came from cold start: the first 5 ms frame took about 48 ms while V8 optimised the WASM; steady state is about 11 ms per 5 ms frame (0.45x on this machine, 72 M instructions/s).
+  `warmUp()` (a scratch emulator spun before the real one starts) removes the cold start: first frame 11.6 ms.
+  Real time factor now: busy-wait 1 kHz blink 0.45x (BELOW the 1x target, core interpreter bound), idle-heavy IDF hello_world on C3 2.2x with pins observed. Machine: Intel Xeon 6975P, 1 vCPU, Node 22.
+  Firmware that sleeps between events (FreeRTOS delay, Arduino `delay()`) runs the fast idle path; firmware that spins in a delay loop does not. No sub-frame accuracy: bit-banged output is a window average.
+- The Electron page runs the same core in a module Worker (`worker/pin-worker.mjs`); the Electron gate has 4 `pins:` checks (31 total).
 
 ### Compiled firmware
 `fixtures/rust-blink` is a no_std Rust blink for riscv32imc (`./fixtures/rust-blink/build.sh`; needs `rustup target add riscv32imc-unknown-none-elf` and `rustup component add llvm-tools`).
 `rust-blink-check.mjs` runs it on the C3 emulator: alternating edges on GPIO2, steady period, runner reports pwm ~50 %. S3 and classic have no compiler here: covered by the shipped IDF hello_world only.
 
-### Known gaps (MCU/pins)
-- Console UART is byte-level: no pad edges, so UART-connected parts get no waveform from esp32sim.
-- Classic ESP32: no pull-up reported on pad 1 after IDF boot (S3 reports one); unexplained.
-- Input-only pads 34-39 (classic) have no pulls per the IDF docs: not modelled or tested in the bridge.
-- ADC: linear volts-to-raw approximation; VIH/VIL from the S3 datasheet only.
-- Windows unverified; macOS unverified (see MAC.md, WINDOWS.md).
+### Known gaps
+Tracked with owners in `docs/ledgers/known-gaps.json` (checked by `node scripts/check-ledgers.mjs`; self-test `node scripts/known-gaps.check.mjs`). Highlights: console UART has no pad edges, busy-wait firmware is below 1x real time, Windows and macOS unverified.

@@ -19,8 +19,14 @@ app.whenReady().then(async () => {
     check('window: nodeIntegrationInWorker off', !prefs.nodeIntegrationInWorker);
 
     // Electron security checklist item 17: validate the sender of every IPC message
-    check('ipc guard: accepts the app page', isTrustedSender({ senderFrame: { url: 'esp32sim-app://app/app.html' } }));
-    check('ipc guard: rejects other origins, missing frame, look-alike hosts', ![{ senderFrame: { url: 'https://evil.example/' } }, { senderFrame: { url: 'esp32sim-app://appx/app.html' } }, { senderFrame: { url: 'esp32sim-app://app.evil/x' } }, { senderFrame: null }, {}].some(isTrustedSender));
+    check('ipc guard: accepts the app page', isTrustedSender({ senderFrame: { origin: 'esp32sim-app://app', url: 'esp32sim-app://app/app.html' } }));
+    check('ipc guard: compares the frame origin (not a URL prefix); rejects other origins, a matching url with a foreign origin, missing frame', ![{ senderFrame: { origin: 'https://evil.example', url: 'https://evil.example/' } }, { senderFrame: { origin: 'esp32sim-app://appx', url: 'esp32sim-app://appx/app.html' } }, { senderFrame: { origin: 'esp32sim-app://app.evil', url: 'esp32sim-app://app.evil/x' } }, { senderFrame: { origin: 'https://evil.example', url: 'esp32sim-app://app/app.html' } }, { senderFrame: { url: 'esp32sim-app://app/app.html' } }, { senderFrame: { origin: 'null' } }, { senderFrame: null }, {}].some(isTrustedSender));
+    // Pin layer inside the sandboxed Electron page: AsyncPinRunner in the page, emulator in a dedicated module Worker
+    const pin = await win.webContents.executeJavaScript('window.runPinsInWorker()');
+    check('pins: ran in a dedicated Worker inside the sandboxed page', pin.inWorker === true, JSON.stringify({ emulatedMs: pin.emulatedMs }));
+    check('pins: step() returned at once with no drives yet (one frame of latency), then pwm drive arrived', pin.emptyBeforeFlush === true && pin.mode === 'pwm' && Math.abs(pin.duty - 0.5) < 0.05, `mode=${pin.mode} duty=${pin.duty}`);
+    check('pins: solver volts reach firmware input and come back as an output drive through the Worker', pin.mirrorHigh === true && pin.mirrorLow === true);
+    check('pins: page stayed responsive while 100 ms of fast blink ran in the Worker (max event-loop gap < 300 ms)', pin.maxLagMs < 300, `maxLag=${pin.maxLagMs.toFixed(0)}ms`);
     const iso = await win.webContents.executeJavaScript(`({
       require: typeof require, process: typeof process, module: typeof module, Buffer: typeof Buffer,
       bridgeKeys: Object.keys(window.esp32sim || {}).sort(), ipc: typeof window.ipcRenderer })`);

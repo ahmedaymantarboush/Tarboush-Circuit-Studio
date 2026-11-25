@@ -20,7 +20,7 @@ cd Tarboush-Circuit-Studio/spikes/esp32sim
 ./run-all.sh
 ```
 It downloads esp32sim (a pinned MIT commit) and Espressif's ROM files, builds the WASM module (a few minutes),
-runs 27 checks (Electron sandbox, Worker, S3 and classic ESP32 hello_world), then the speed test in Node and in an Electron window.
+runs 31 checks (Electron sandbox, Worker, S3 and classic ESP32 hello_world), then the speed test in Node and in an Electron window.
 It opens no visible window. It needs no GitHub login except for the private repo clone (use your usual Git sign-in).
 
 ## What to send back
@@ -28,4 +28,4 @@ The two files it writes into `results/` named `windows-*-node-3s.json` and `wind
 printed summary. Also say the Windows version and CPU.
 
 ## Pass means
-`ALL 27 CHECKS PASSED` and every line in the summary says `hello ok`.
+`ALL 31 CHECKS PASSED` and every line in the summary says `hello ok`.

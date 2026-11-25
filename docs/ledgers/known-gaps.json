@@ -93,13 +93,14 @@
     {
       "id": "mcu-electron-worker-shim-untested",
       "area": "mcu-emulation",
-      "summary": "The pin worker core is tested in a Node worker_threads Worker; the Electron/browser Worker shim is a thin wrapper that is tested separately (see the Electron gate).",
+      "summary": "The pin worker core was only tested in a Node worker_threads Worker.",
       "severity": "low",
-      "status": "mitigated",
+      "status": "closed",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/worker/test-main.cjs",
-      "nextStep": "Keep the Electron pin test in the gate.",
-      "added": "2026-11-25"
+      "nextStep": "none",
+      "added": "2026-11-25",
+      "closedReason": "Electron sandboxed-page Worker test added to worker/test-main.cjs (pins: checks), Electron gate 31/31."
     },
     {
       "id": "platform-windows-unverified",
@@ -132,6 +133,17 @@
       "owner": "security",
       "evidence": "docs/notes/mcu-esp32-docs-study.md",
       "nextStep": "Security review of spikes/esp32sim/worker (ipc-guard commits 0f834d3, ab40780 are the first fixes).",
+      "added": "2026-11-25"
+    },
+    {
+      "id": "mcu-ble-host-adapter-design-only",
+      "area": "mcu-emulation",
+      "summary": "BLE through the host adapter (Mac, Windows) with simulated fallback is a design note only: nothing built, Web Bluetooth in our sandboxed window untested on Mac and Windows.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/ble-host-adapter-design.md",
+      "nextStep": "Prototype Web Bluetooth in the Electron window in the Wi-Fi/BLE phase on a real Mac and Windows machine.",
       "added": "2026-11-25"
     }
   ]
