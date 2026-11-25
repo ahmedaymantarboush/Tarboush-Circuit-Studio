@@ -7,7 +7,7 @@ export function pinLabelStyle(side: string): CSSProperties {
     top: '50%',
     transform: 'translateY(-50%)',
     lineHeight: 1,
-    ...(side === 'left' ? { left: 12 } : { right: 12 }),
+    ...(side === 'left' ? { left: 16 } : { right: 16 }),
     fontSize: 8.8,
     color: 'rgba(241,245,249,0.9)',
     whiteSpace: 'nowrap',
