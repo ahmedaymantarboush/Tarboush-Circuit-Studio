@@ -767,7 +767,10 @@ export function solveCircuitElectricalNetwork(
         }
       } else if (junctionById.has(comp.id)) {
         const j = junctionById.get(comp.id)!;
-        const g = Math.max(-40 * j.nVt, diodeGuess.get(j.id) ?? 0);
+        // Zeners need the guess to reach past breakdown; the -40*nVt floor (1.9 V)
+        // would keep a 5.1 V zener out of reverse breakdown forever.
+        const gFloor = j.isZener && j.zenerVoltage !== undefined ? -2 * j.zenerVoltage : -40 * j.nVt;
+        const g = Math.max(gFloor, diodeGuess.get(j.id) ?? 0);
         const ev = Math.exp(Math.min(g / j.nVt, 80));
         const idc = j.isSat * (ev - 1);
         const geq = Math.max(1e-9, (j.isSat * ev) / j.nVt);
