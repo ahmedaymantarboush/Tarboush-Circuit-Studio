@@ -107,13 +107,13 @@ export const InteractiveCliTerminal: React.FC<CliProps> = ({
         style={{
           flex: 1,
           margin: 0,
-          background: '#05080f',
+          background: 'var(--code-bg)',
           border: '1px solid var(--border)',
           borderRadius: 8,
           padding: 10,
           overflowY: 'auto',
           fontSize: 11.5,
-          color: '#cbd5e1',
+          color: 'var(--syn-text)',
           whiteSpace: 'pre-wrap',
         }}
       >
@@ -188,7 +188,7 @@ export const VirtualFileSystemPanel: React.FC<VfsProps> = ({ board, files, onCha
       </form>
 
       <div className="resp-sidebar-layout" style={{ flex: 1, gap: 8, minHeight: 0, gridTemplateColumns: undefined }}>
-        <div style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 4, overflowY: 'auto' }}>
+        <div style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, padding: 4, overflowY: 'auto' }}>
           {files.map((f, idx) => (
             <div
               key={`${f.name}-${idx}`}
@@ -202,7 +202,7 @@ export const VirtualFileSystemPanel: React.FC<VfsProps> = ({ board, files, onCha
                 fontSize: 11,
                 cursor: 'pointer',
                 background: idx === selectedIdx ? 'rgba(232,119,46,0.16)' : 'transparent',
-                color: idx === selectedIdx ? '#FF9852' : 'var(--text-main)',
+                color: idx === selectedIdx ? 'var(--accent-text)' : 'var(--text-main)',
               }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: 4, overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -216,7 +216,7 @@ export const VirtualFileSystemPanel: React.FC<VfsProps> = ({ board, files, onCha
                     onChangeFiles(files.filter((_, i) => i !== idx));
                     setSelectedIdx(0);
                   }}
-                  style={{ background: 'transparent', border: 'none', color: '#64748b', padding: 1 }}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-faint)', padding: 1 }}
                 >
                   <Trash2 size={10} />
                 </button>

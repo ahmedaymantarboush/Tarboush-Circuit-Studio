@@ -124,12 +124,11 @@ export const ImageToCodePage: React.FC<Props> = ({ onAddHeaderToProject }) => {
               </select>
             </div>
 
-            <div
-              style={{
+            <div style={{
                 display: 'grid',
                 gridTemplateColumns: `repeat(${cols}, 1fr)`,
                 gap: 1,
-                background: '#05080f',
+                background: 'var(--code-bg)',
                 padding: 8,
                 borderRadius: 8,
                 border: '1px solid var(--border)',

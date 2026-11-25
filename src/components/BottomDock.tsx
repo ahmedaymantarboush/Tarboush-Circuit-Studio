@@ -91,7 +91,7 @@ export const BottomDock: React.FC<Props> = ({
 
   const criticalCount = telemetry.faults.filter((f) => f.severity === 'critical').length;
   const warnCount = telemetry.faults.filter((f) => f.severity === 'warning').length;
-  const chColors = ['#facc15', '#38bdf8', '#4ade80', '#f472b6'];
+  const chColors = ['var(--ch-1)', 'var(--ch-2)', 'var(--ch-3)', 'var(--ch-4)'];
 
   const currentMa = Math.max(1, telemetry.totalCurrentMa);
   const formatHours = (mah: number) => {
@@ -156,8 +156,8 @@ export const BottomDock: React.FC<Props> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
-          <span>I: <b style={{ color: '#FF9852' }}>{telemetry.totalCurrentMa} mA</b></span>
-          <span>P: <b style={{ color: '#4ade80' }}>{telemetry.totalPowerMw} mW</b></span>
+          <span>I: <b style={{ color: 'var(--accent-text)' }}>{telemetry.totalCurrentMa} mA</b></span>
+          <span>P: <b style={{ color: 'var(--chip-green-fg)' }}>{telemetry.totalPowerMw} mW</b></span>
         </div>
       </div>
 
@@ -177,13 +177,13 @@ export const BottomDock: React.FC<Props> = ({
               style={{
                 flex: 1,
                 margin: 0,
-                background: '#05080f',
+                background: 'var(--code-bg)',
                 border: '1px solid var(--border)',
                 borderRadius: 6,
                 padding: 8,
                 overflowY: 'auto',
                 fontSize: 11.5,
-                color: '#86efac',
+                color: 'var(--syn-string)',
                 whiteSpace: 'pre-wrap',
               }}
             >
@@ -250,13 +250,13 @@ export const BottomDock: React.FC<Props> = ({
               style={{
                 flex: 1,
                 margin: 0,
-                background: '#05080f',
+                background: 'var(--code-bg)',
                 border: '1px solid var(--border)',
                 borderRadius: 6,
                 padding: 8,
                 overflowY: 'auto',
                 fontSize: 11.5,
-                color: '#cbd5e1',
+                color: 'var(--syn-text)',
                 whiteSpace: 'pre-wrap',
               }}
             >
@@ -288,11 +288,11 @@ export const BottomDock: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
               <span>Auto-Plotting Numeric Streams from Serial Output ({plotterSeries.length} points)</span>
-              <span>Latest: <b style={{ color: '#FF9852' }}>{plotterSeries.length > 0 ? plotterSeries[plotterSeries.length - 1] : '—'}</b></span>
+              <span>Latest: <b style={{ color: 'var(--accent-text)' }}>{plotterSeries.length > 0 ? plotterSeries[plotterSeries.length - 1] : '—'}</b></span>
             </div>
-            <div style={{ flex: 1, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
+            <div style={{ flex: 1, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
               {plotterSeries.length < 2 ? (
-                <div style={{ padding: 16, fontSize: 12, color: '#64748b' }}>
+                <div style={{ padding: 16, fontSize: 12, color: 'var(--text-faint)' }}>
                   Print numbers to Serial (e.g. analogRead or sensor readings) to see live curves plotted here.
                 </div>
               ) : (
@@ -318,7 +318,7 @@ export const BottomDock: React.FC<Props> = ({
 
         {activeTab === 'scope' && (
           <div className="resp-scope-layout">
-            <div style={{ flex: 1, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, position: 'relative', overflow: 'hidden' }}>
+            <div style={{ flex: 1, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, position: 'relative', overflow: 'hidden' }}>
               <svg width="100%" height="100%" viewBox="0 0 800 150" preserveAspectRatio="none">
                 {[30, 60, 90, 120].map((y) => (
                   <line key={y} x1={0} y1={y} x2={800} y2={y} stroke="rgba(148,163,184,0.12)" strokeDasharray="4 4" />
@@ -375,7 +375,7 @@ export const BottomDock: React.FC<Props> = ({
 
         {activeTab === 'logic' && (
           <div className="resp-modal-split" style={{ height: '100%' }}>
-            <div style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflow: 'hidden' }}>
+            <div style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflow: 'hidden' }}>
               <svg width="100%" height="100%" viewBox="0 0 600 144" preserveAspectRatio="none">
                 {Array.from({ length: 8 }).map((_, bit) => {
                   const baseY = 16 + bit * 17;
@@ -397,17 +397,17 @@ export const BottomDock: React.FC<Props> = ({
                 })}
               </svg>
             </div>
-            <div style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflowY: 'auto' }}>
+            <div style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflowY: 'auto' }}>
               <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, color: 'var(--text-muted)' }}>
                 Decoded Bus Transactions (UART / I2C / SPI / NFC / Wi-Fi)
               </div>
               {protocolEvents.length === 0 && (
-                <div style={{ fontSize: 11, color: '#64748b' }}>No protocol bus frames captured yet.</div>
+                <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>No protocol bus frames captured yet.</div>
               )}
               {protocolEvents.map((ev) => (
                 <div key={ev.id} style={{ fontSize: 11, padding: '3px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <span className="chip" style={{ marginRight: 6 }}>{ev.bus}</span>
-                  <b>{ev.summary}</b> <span style={{ color: '#64748b' }}>({ev.timeMs}ms)</span>
+                  <b>{ev.summary}</b> <span style={{ color: 'var(--text-faint)' }}>({ev.timeMs}ms)</span>
                 </div>
               ))}
             </div>
@@ -418,7 +418,7 @@ export const BottomDock: React.FC<Props> = ({
           <div className="resp-modal-split" style={{ height: '100%' }}>
             <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
               {telemetry.faults.length === 0 ? (
-                <div style={{ padding: 14, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.35)', borderRadius: 8, color: '#4ade80' }}>
+                <div style={{ padding: 14, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.35)', borderRadius: 8, color: 'var(--syn-ok)' }}>
                   <b>Smoke Test Passed:</b> Zero short circuits, LED overcurrents, or 5V/3.3V logic mismatches detected.
                 </div>
               ) : (
@@ -435,12 +435,12 @@ export const BottomDock: React.FC<Props> = ({
                     <div style={{ fontWeight: 700, color: f.severity === 'critical' ? '#fca5a5' : '#fde68a' }}>
                       {f.severity.toUpperCase()}: {f.title}
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#e2e8f0', marginTop: 2 }}>{f.detail}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--syn-text)', marginTop: 2 }}>{f.detail}</div>
                   </div>
                 ))
               )}
             </div>
-            <div style={{ background: '#090e18', border: '1px solid var(--border)', borderRadius: 8, padding: 10, overflowY: 'auto' }}>
+            <div style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, overflowY: 'auto' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8 }}>
                 <BatteryCharging size={15} color="#4ade80" /> Live Battery Life Estimator
               </div>
@@ -457,12 +457,11 @@ export const BottomDock: React.FC<Props> = ({
         {activeTab === 'cpu' && (
           <div style={{ display: 'flex', gap: 10, height: '100%', overflowY: 'auto' }}>
             {cpuSnapshots.map((snap) => (
-              <div
-                key={snap.boardId}
+              <div key={snap.boardId}
                 style={{
                   flex: 1,
                   minWidth: 'min(240px, 100%)',
-                  background: '#05080f',
+                  background: 'var(--code-bg)',
                   border: '1px solid var(--border)',
                   borderRadius: 8,
                   padding: 10,
@@ -479,7 +478,7 @@ export const BottomDock: React.FC<Props> = ({
                   <div>Task: <b>{snap.currentTask ?? 'running'}</b></div>
                   {Object.entries(snap.registers).map(([k, v]) => (
                     <div key={k}>
-                      <span style={{ color: '#64748b' }}>{k}:</span> <b>{String(v)}</b>
+                      <span style={{ color: 'var(--text-faint)' }}>{k}:</span> <b>{String(v)}</b>
                     </div>
                   ))}
                 </div>
@@ -509,9 +508,9 @@ export const BottomDock: React.FC<Props> = ({
                       <td className="mono" style={{ padding: '3px 6px', fontWeight: 600 }}>{p.id}</td>
                       <td>{p.label}</td>
                       <td><span className="chip">{p.type}</span></td>
-                      <td className="mono" style={{ color: v >= 1.65 ? '#4ade80' : '#94a3b8' }}>{v.toFixed(2)} V</td>
+                      <td className="mono" style={{ color: v >= 1.65 ? 'var(--syn-ok)' : 'var(--text-muted)' }}>{v.toFixed(2)} V</td>
                       <td>{p.fiveVoltTolerant || activeBoardDef.fiveVoltTolerantDefault ? 'Yes' : '3.3V Only'}</td>
-                      <td style={{ color: p.strappingNote || p.inputOnly ? '#fbbf24' : '#64748b' }}>
+                      <td style={{ color: p.strappingNote || p.inputOnly ? 'var(--syn-warn)' : 'var(--text-faint)' }}>
                         {p.strappingNote ?? (p.inputOnly ? 'Input-Only Pin (No output driver)' : '—')}
                       </td>
                     </tr>

@@ -383,7 +383,7 @@ export const EditorMenuBar: React.FC<Props> = ({
             </div>
           </div>
 
-          <span style={{ color: 'var(--border-bright)' }}>|</span>
+          <span style={{ color: 'var(--text-faint)' }}>|</span>
 
           {editingTitle ? (
             <input
