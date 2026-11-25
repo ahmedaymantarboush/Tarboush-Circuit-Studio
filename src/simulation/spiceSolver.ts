@@ -81,6 +81,34 @@ function pnjlim(vnew: number, vold: number, vt: number, vcrit: number): number {
   return vnew;
 }
 
+interface Bjt {
+  id: string;
+  nB: number;
+  nC: number;
+  nE: number;
+  isSat: number;
+  bf: number;
+  br: number;
+  vcrit: number;
+}
+
+interface Mosfet {
+  id: string;
+  nG: number;
+  nD: number;
+  nS: number;
+  vth: number;
+  kp: number;
+}
+
+interface OpAmp {
+  id: string;
+  nP: number;
+  nM: number;
+  nOut: number;
+  nVcc: number;
+}
+
 interface Junction {
   id: string;
   isLed: boolean;
@@ -489,7 +517,7 @@ export function solveCircuitElectricalNetwork(
   const sourceList = [...netSourceMap.entries()]
     .filter(([nIdx]) => nIdx > 0)
     .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label }));
-  const matrixSize = numNodes + sourceList.length;
+  // matrixSize is declared after the device lists below (op-amps add branch rows).
 
   // Shockley junctions (diode, LED, zener): the I(V) curve is pinned through the catalog's
   // (reference current, forwardVoltage) point, so the prop dial stays meaningful, then solved
@@ -517,11 +545,61 @@ export function solveCircuitElectricalNetwork(
   }
   const junctionById = new Map(junctionList.map((j) => [j.id, j]));
 
+  // Ebers-Moll (transport form) NPNs: two junctions + transport current, beta from the part props.
+  const bjtList: Bjt[] = [];
+  const mosfetList: Mosfet[] = [];
+  const opampList: OpAmp[] = [];
+  for (const { comp, def } of compMap.values()) {
+    const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+    if (def.behavior === 'transistor-npn') {
+      const isSat = Math.max(1e-18, Number(props.is ?? 1e-14));
+      bjtList.push({
+        id: comp.id,
+        nB: getNetIdx(pinEndpointKey(comp.id, 'B')),
+        nC: getNetIdx(pinEndpointKey(comp.id, 'C')),
+        nE: getNetIdx(pinEndpointKey(comp.id, 'E')),
+        isSat,
+        bf: Math.max(1, Number(props.beta ?? 150)),
+        br: 1,
+        vcrit: VT * Math.log(VT / (Math.SQRT2 * isSat)),
+      });
+    } else if (def.behavior === 'mosfet-n') {
+      const vth = Math.max(0.2, Number(props.vth ?? 1.5));
+      const rdsOn = Number(props.rdsOn ?? 0);
+      // Level-1 transconductance: derived from catalog rdsOn (measured at Vgs = 5 V) when present.
+      const kp = Number(props.kp ?? (rdsOn > 0 ? 1 / (rdsOn * Math.max(0.5, 5 - vth)) : 0.05));
+      mosfetList.push({
+        id: comp.id,
+        nG: getNetIdx(pinEndpointKey(comp.id, 'G')),
+        nD: getNetIdx(pinEndpointKey(comp.id, 'D')),
+        nS: getNetIdx(pinEndpointKey(comp.id, 'S')),
+        vth,
+        kp,
+      });
+    } else if (def.behavior === 'opamp') {
+      opampList.push({
+        id: comp.id,
+        nP: getNetIdx(pinEndpointKey(comp.id, 'IN1+')),
+        nM: getNetIdx(pinEndpointKey(comp.id, 'IN1-')),
+        nOut: getNetIdx(pinEndpointKey(comp.id, 'OUT1')),
+        nVcc: getNetIdx(pinEndpointKey(comp.id, 'VCC')),
+      });
+    }
+  }
+  const matrixSize = numNodes + sourceList.length + opampList.length;
+  const bjtById = new Map(bjtList.map((b) => [b.id, b]));
+  const mosfetById = new Map(mosfetList.map((m) => [m.id, m]));
+
   // Newton-Raphson: linearize each junction at its current guess (companion conductance +
   // equivalent current), solve, check node-voltage and junction deltas against SPICE tolerances.
   const maxIterations = options.maxIterations ?? SPICE_TOLERANCES.maxIterations;
   const diodeGuess = new Map<string, number>();
   for (const j of junctionList) diodeGuess.set(j.id, memory.diodeVoltages[j.id] ?? 0);
+  for (const b of bjtList) {
+    diodeGuess.set(`${b.id}:be`, memory.diodeVoltages[`${b.id}:be`] ?? 0);
+    diodeGuess.set(`${b.id}:bc`, memory.diodeVoltages[`${b.id}:bc`] ?? 0);
+  }
+  const opampState = new Map<string, 'linear' | 'high' | 'low'>();
   let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
@@ -645,20 +723,75 @@ export function solveCircuitElectricalNetwork(
           stampG(j.nA, j.nK, 1 / 10);
           stampCurrentSource(j.nK, j.nA, j.zenerVoltage / 10);
         }
-      } else if (def.behavior === 'mosfet-n') {
-        const nG = getNetIdx(pinEndpointKey(comp.id, 'G'));
-        const nD = getNetIdx(pinEndpointKey(comp.id, 'D'));
-        const nS = getNetIdx(pinEndpointKey(comp.id, 'S'));
-        const vgs = nodeV[nG] - nodeV[nS];
-        const vth = Number(props.vth ?? 1.5);
-        stampResistor(nD, nS, vgs >= vth ? 0.1 : 1e6);
-      } else if (def.behavior === 'transistor-npn') {
-        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        const nC = getNetIdx(pinEndpointKey(comp.id, 'C'));
-        const nE = getNetIdx(pinEndpointKey(comp.id, 'E'));
-        stampResistor(nB, nE, 1000);
-        const vbe = nodeV[nB] - nodeV[nE];
-        stampResistor(nC, nE, vbe >= 0.65 ? 5 : 1e6);
+      } else if (mosfetById.has(comp.id)) {
+        // Level-1 (Shichman-Hodges): symmetric source/drain swap for negative Vds.
+        const m = mosfetById.get(comp.id)!;
+        let vgs = nodeV[m.nG] - nodeV[m.nS];
+        let vds = nodeV[m.nD] - nodeV[m.nS];
+        let vd = m.nD;
+        let vs = m.nS;
+        if (vds < 0) {
+          vgs = nodeV[m.nG] - nodeV[m.nD];
+          vds = -vds;
+          vd = m.nS;
+          vs = m.nD;
+        }
+        const vov = vgs - m.vth;
+        let id = 0;
+        let gm = 0;
+        let gds = 1e-9;
+        if (vov > 0 && vds < vov) {
+          id = m.kp * (vov * vds - (vds * vds) / 2);
+          gm = m.kp * vds;
+          gds = Math.max(1e-9, m.kp * (vov - vds));
+        } else if (vov > 0) {
+          id = (m.kp / 2) * vov * vov;
+          gm = m.kp * vov;
+        }
+        const ieq = id - gm * vgs - gds * vds;
+        stampG(vd, vs, gds);
+        if (vd > 0) {
+          if (m.nG > 0) G[vd - 1][m.nG - 1] += gm;
+          if (vs > 0) G[vd - 1][vs - 1] -= gm;
+        }
+        if (vs > 0) {
+          if (m.nG > 0) G[vs - 1][m.nG - 1] -= gm;
+          G[vs - 1][vs - 1] += gm;
+        }
+        stampCurrentSource(vs, vd, ieq);
+      } else if (bjtById.has(comp.id)) {
+        // Ebers-Moll companion model at the pnjlim-limited junction guesses.
+        const b = bjtById.get(comp.id)!;
+        const vbe = diodeGuess.get(`${b.id}:be`) ?? 0;
+        const vbc = diodeGuess.get(`${b.id}:bc`) ?? 0;
+        const evbe = Math.exp(Math.min(vbe / VT, 80));
+        const evbc = Math.exp(Math.min(vbc / VT, 80));
+        const icc = b.isSat * (evbe - 1);
+        const ice = b.isSat * (evbc - 1);
+        const gmf = (b.isSat * evbe) / VT;
+        const gmr = (b.isSat * evbc) / VT;
+        const gbe = Math.max(1e-12, gmf / b.bf);
+        stampG(b.nB, b.nE, gbe);
+        stampCurrentSource(b.nE, b.nB, icc / b.bf - gbe * vbe);
+        const gbc = Math.max(1e-12, gmr / b.br);
+        stampG(b.nB, b.nC, gbc);
+        stampCurrentSource(b.nC, b.nB, ice / b.br - gbc * vbc);
+        // Transport current C->E: icc - ice*(1+1/br); linearized into two VCCS + a constant.
+        const gmrP = gmr * (1 + 1 / b.br);
+        const iceFull = ice * (1 + 1 / b.br);
+        if (b.nC > 0) {
+          if (b.nB > 0) G[b.nC - 1][b.nB - 1] += gmf;
+          if (b.nE > 0) G[b.nC - 1][b.nE - 1] -= gmf;
+          G[b.nC - 1][b.nC - 1] += gmrP;
+          if (b.nB > 0) G[b.nC - 1][b.nB - 1] -= gmrP;
+        }
+        if (b.nE > 0) {
+          if (b.nB > 0) G[b.nE - 1][b.nB - 1] -= gmf;
+          G[b.nE - 1][b.nE - 1] += gmf;
+          if (b.nC > 0) G[b.nE - 1][b.nC - 1] -= gmrP;
+          if (b.nB > 0) G[b.nE - 1][b.nB - 1] += gmrP;
+        }
+        stampCurrentSource(b.nE, b.nC, icc - iceFull - gmf * vbe + gmrP * vbc);
       } else if (def.behavior === 'vibration-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
@@ -667,19 +800,29 @@ export function solveCircuitElectricalNetwork(
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         stampResistor(nA, nB, def.behavior === 'dc-motor' ? 24 : 180);
-      } else if (def.behavior === 'opamp') {
-        const nPlus = getNetIdx(pinEndpointKey(comp.id, 'IN1+'));
-        const nMinus = getNetIdx(pinEndpointKey(comp.id, 'IN1-'));
-        const nOut = getNetIdx(pinEndpointKey(comp.id, 'OUT1'));
-        const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
-        const vMax = Math.max(3.3, nodeV[nVcc] || 5.0);
-        const vOut = Math.max(0, Math.min(vMax - 0.8, (nodeV[nPlus] - nodeV[nMinus]) * 100 + 2.5));
-        if (nOut > 0) {
-          G[nOut - 1][nOut - 1] += 1 / 50;
-          I[nOut - 1] += vOut / 50;
-        }
       }
     }
+
+    // Op-amps as linear VCVS (A = 1e5, Rout = 25 ohm) on their own MNA branch rows.
+    // Rail state (LM358 single-supply swing: low 0.01 V, high Vcc - 1.5) iterates with Newton.
+    opampList.forEach((o, k) => {
+      const row = numNodes + sourceList.length + k;
+      if (o.nOut <= 0) {
+        G[row][row] = 1;
+        return;
+      }
+      G[o.nOut - 1][row] += 1;
+      G[row][o.nOut - 1] += 1;
+      const state = opampState.get(o.id) ?? 'linear';
+      if (state === 'linear') {
+        if (o.nP > 0) G[row][o.nP - 1] -= 1e5;
+        if (o.nM > 0) G[row][o.nM - 1] += 1e5;
+        G[row][row] -= 25;
+      } else {
+        const vcc = nodeV[o.nVcc] || 5;
+        I[row] = state === 'high' ? Math.max(0.2, vcc - 1.5) : 0.01;
+      }
+    });
 
     const solved = solveLinearSystem(G, I);
     const nextV = [0, ...solved.slice(0, numNodes)];
@@ -706,15 +849,52 @@ export function solveCircuitElectricalNetwork(
         if (Math.abs(iNew - iOld) > SPICE_TOLERANCES.abstol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(iNew), Math.abs(iOld))) settled = false;
       }
     }
+    for (const b of bjtList) {
+      for (const pn of ['be', 'bc'] as const) {
+        const key = `${b.id}:${pn}`;
+        const gOld = diodeGuess.get(key) ?? 0;
+        const vRaw = pn === 'be' ? nextV[b.nB] - nextV[b.nE] : nextV[b.nB] - nextV[b.nC];
+        const vLim = pnjlim(vRaw, gOld, VT, b.vcrit);
+        diodeGuess.set(key, vLim);
+        if (settled) {
+          const dv = Math.abs(vLim - gOld);
+          if (dv > SPICE_TOLERANCES.vntol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(vLim), Math.abs(gOld))) settled = false;
+        }
+      }
+    }
+    opampList.forEach((o, k) => {
+      const prev = opampState.get(o.id) ?? 'linear';
+      let next = prev;
+      const vcc = nextV[o.nVcc] || 5;
+      const high = Math.max(0.2, vcc - 1.5);
+      const low = 0.01;
+      if (prev === 'linear') {
+        if (o.nOut > 0 && nextV[o.nOut] > high) next = 'high';
+        else if (o.nOut > 0 && nextV[o.nOut] < low) next = 'low';
+      } else {
+        const vWant = 1e5 * (nextV[o.nP] - nextV[o.nM]);
+        if (prev === 'high' && vWant < high) next = 'linear';
+        else if (prev === 'low' && vWant > low) next = 'linear';
+      }
+      if (next !== prev) {
+        opampState.set(o.id, next);
+        settled = false;
+      }
+      void k;
+    });
 
     nodeV = nextV;
-    branchCurrents = solved.slice(numNodes, matrixSize);
+    branchCurrents = solved.slice(numNodes, numNodes + sourceList.length);
     if (settled) {
       converged = true;
       break;
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  for (const b of bjtList) {
+    memory.diodeVoltages[`${b.id}:be`] = diodeGuess.get(`${b.id}:be`) ?? 0;
+    memory.diodeVoltages[`${b.id}:bc`] = diodeGuess.get(`${b.id}:bc`) ?? 0;
+  }
   if (!converged) {
     faults.push({
       id: 'non-convergence',

@@ -71,3 +71,76 @@ describe('B: Newton-Raphson loop + Shockley junctions', () => {
     expect(tel.faults.some((f) => f.id === 'non-convergence')).toBe(true);
   });
 });
+
+describe('C: Ebers-Moll BJT, level-1 MOSFET, real op-amp VCVS', () => {
+  // Hand-computed operating points. 2N2222: beta=150 (catalog), Is=1e-14.
+  it('NPN active region (5 V, 1M base, 1k collector): Vb = 0.6435 V, Vc = 4.354 V', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'rb', kind: 'resistor', props: { resistance: 1e6 } }, { id: 'rc', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind: 'bjt-2n2222' }], [
+      wire('1', ['v', 'OUT'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['v', 'OUT'], ['rc', 'A']),
+      wire('4', ['rc', 'B'], ['q', 'C']), wire('5', ['q', 'E'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['q:B'], 0.6435, 0, 0.01)).toBe(true);
+    expect(near(tel.nodeVoltages['q:C'], 4.354, 0, 0.02)).toBe(true);
+    expect(tel.faults.some((f) => f.id === 'non-convergence')).toBe(false);
+  });
+
+  it('NPN saturates as a switch (5 V, 100k base, 1k collector): Vc well under 1 V', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'rb', kind: 'resistor', props: { resistance: 1e5 } }, { id: 'rc', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind: 'bjt-2n2222' }], [
+      wire('1', ['v', 'OUT'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['v', 'OUT'], ['rc', 'A']),
+      wire('4', ['rc', 'B'], ['q', 'C']), wire('5', ['q', 'E'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['q:C']).toBeLessThan(1.0);
+    expect(near(tel.nodeVoltages['q:B'], 0.75, 0, 0.1)).toBe(true);
+  });
+
+  it('NPN with base at 0 V is cut off: collector sits at 5 V', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'rb', kind: 'resistor', props: { resistance: 1e5 } }, { id: 'rc', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind: 'bjt-2n2222' }], [
+      wire('1', ['rb', 'A'], ['g', 'GND']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['v', 'OUT'], ['rc', 'A']),
+      wire('4', ['rc', 'B'], ['q', 'C']), wire('5', ['q', 'E'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['q:C'], 5, 0, 0.01)).toBe(true);
+  });
+
+  // IRLZ44N: vth=1.5, kp=1/(rdsOn*(5-vth)) = 12.99 (derived from catalog rdsOn 0.022 at Vgs 5 V).
+  it('MOSFET saturation (gate 1.6 V, 10 ohm drain): Id = 64.9 mA, drain = 4.351 V', () => {
+    const g16 = { id: 'vg', kind: 'power-5v', props: { voltage: 1.6 } };
+    const { tel } = run(circuit([V5, GND, g16, { id: 'rd', kind: 'resistor', props: { resistance: 10 } }, { id: 'm', kind: 'mosfet-irlz44n' }], [
+      wire('1', ['v', 'OUT'], ['rd', 'A']), wire('2', ['rd', 'B'], ['m', 'D']), wire('3', ['m', 'S'], ['g', 'GND']),
+      wire('4', ['vg', 'OUT'], ['m', 'G']), wire('5', ['vg', 'GND'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['m:D'], 4.351, 0, 0.05)).toBe(true);
+  });
+
+  it('MOSFET fully on (gate 5 V, 10 ohm drain): drain near 0; gate at 0 V cuts it off', () => {
+    const on = run(circuit([V5, GND, { id: 'rd', kind: 'resistor', props: { resistance: 10 } }, { id: 'm', kind: 'mosfet-irlz44n' }], [
+      wire('1', ['v', 'OUT'], ['rd', 'A']), wire('2', ['rd', 'B'], ['m', 'D']), wire('3', ['m', 'S'], ['g', 'GND']),
+      wire('4', ['v', 'OUT'], ['m', 'G'])]));
+    expect(on.tel.nodeVoltages['m:D']).toBeLessThan(0.05);
+    const off = run(circuit([V5, GND, { id: 'rd', kind: 'resistor', props: { resistance: 10 } }, { id: 'm', kind: 'mosfet-irlz44n' }], [
+      wire('1', ['v', 'OUT'], ['rd', 'A']), wire('2', ['rd', 'B'], ['m', 'D']), wire('3', ['m', 'S'], ['g', 'GND']),
+      wire('4', ['m', 'G'], ['g', 'GND'])]));
+    expect(near(off.tel.nodeVoltages['m:D'], 5, 0, 0.01)).toBe(true);
+  });
+
+  // LM358 as linear VCVS (A = 1e5, Rout = 25 ohm, rails 0.01..Vcc-1.5).
+  it('LM358 follower of a 1.25 V divider outputs 1.25 V through feedback', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'ra', kind: 'resistor', props: { resistance: 3e3 } }, { id: 'rb', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'o', kind: 'lm358' }], [
+      wire('1', ['v', 'OUT'], ['ra', 'A']), wire('2', ['ra', 'B'], ['rb', 'A']), wire('3', ['rb', 'B'], ['g', 'GND']),
+      wire('4', ['ra', 'B'], ['o', 'IN1+']), wire('5', ['o', 'IN1-'], ['o', 'OUT1']), wire('6', ['v', 'OUT'], ['o', 'VCC']), wire('7', ['g', 'GND'], ['o', 'GND'])]));
+    expect(near(tel.nodeVoltages['o:OUT1'], 1.25, 0, 0.005)).toBe(true);
+    expect(tel.faults.some((f) => f.id === 'non-convergence')).toBe(false);
+  });
+
+  it('LM358 non-inverting gain of 2: 1.25 V in, 2.5 V out', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'ra', kind: 'resistor', props: { resistance: 3e3 } }, { id: 'rb', kind: 'resistor', props: { resistance: 1e3 } },
+      { id: 'rf', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'rg', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'o', kind: 'lm358' }], [
+      wire('1', ['v', 'OUT'], ['ra', 'A']), wire('2', ['ra', 'B'], ['rb', 'A']), wire('3', ['rb', 'B'], ['g', 'GND']),
+      wire('4', ['ra', 'B'], ['o', 'IN1+']), wire('5', ['o', 'IN1-'], ['rf', 'A']), wire('6', ['rf', 'B'], ['o', 'OUT1']),
+      wire('7', ['o', 'IN1-'], ['rg', 'A']), wire('8', ['rg', 'B'], ['g', 'GND']),
+      wire('9', ['v', 'OUT'], ['o', 'VCC']), wire('10', ['g', 'GND'], ['o', 'GND'])]));
+    expect(near(tel.nodeVoltages['o:OUT1'], 2.5, 0, 0.01)).toBe(true);
+  });
+
+  it('LM358 follower of 5 V clips at its high rail (Vcc - 1.5 = 3.5 V)', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'o', kind: 'lm358' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }], [
+      wire('1', ['v', 'OUT'], ['o', 'IN1+']), wire('2', ['o', 'IN1-'], ['o', 'OUT1']),
+      wire('3', ['v', 'OUT'], ['o', 'VCC']), wire('4', ['g', 'GND'], ['o', 'GND']), wire('5', ['o', 'OUT1'], ['rl', 'A']), wire('6', ['rl', 'B'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['o:OUT1'], 3.5, 0, 0.05)).toBe(true);
+  });
+});

@@ -60,7 +60,7 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
 
   // Beta assumption: 2N2222A min hFE is 75 at Ic=10 mA/Vce=10 V (onsemi P2N2222A datasheet), typical about 100-200. Ib=(5-0.7)/100k=43 uA gives Ic(max)=3.2 mA at hFE 75, well under the 4.8 mA the 1k can pass, so the real part is NOT hard-saturated:
   // Vc about 1.8 V at hFE 75, 0.2 V only if hFE >= 112. The assertion below (Vc < 2.5 V and Vb about 0.7 V) holds for any hFE in 75-300 and still fails today (off, Vc 5 V).
-  it.fails('NPN 2N2222, 5 V, 100k base, 1k collector: transistor conducts hard (Vc < 2.5 V for hFE 75-300, Vb about 0.7 V). Solver models base-emitter as 1k and stays off', () => {
+  it('NPN 2N2222, 5 V, 100k base, 1k collector: transistor conducts hard (fixed in p0/solver-core: Ebers-Moll)', () => {
     const { tel } = run(circuit([V5, GND, R('rb', 1e5), R('rc', 1e3), { id: 'q', kind: 'bjt-2n2222' }], [
       wire('1', ['v', 'OUT'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['v', 'OUT'], ['rc', 'A']),
       wire('4', ['rc', 'B'], ['q', 'C']), wire('5', ['q', 'E'], ['g', 'GND'])]), 3);
@@ -68,8 +68,8 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(near(tel.nodeVoltages['q:B'], 0.7, 0.15)).toBe(true);
   });
 
-  it.fails('LM358 voltage follower of a 1.25 V divider outputs 1.25 V (solver stamps a gain-100 plus 2.5 V offset Norton: a follower only lands right when its input happens to equal the 2.5 V offset; fixed by item C)', () => {
-    const { tel } = run(circuit([V5, GND, R('ra', 1e3), R('rb', 3e3), { id: 'o', kind: 'lm358' }], [
+  it('LM358 voltage follower of a 1.25 V divider outputs 1.25 V (fixed in p0/solver-core: real op-amp VCVS with rail clamping)', () => {
+    const { tel } = run(circuit([V5, GND, R('ra', 3e3), R('rb', 1e3), { id: 'o', kind: 'lm358' }], [
       wire('1', ['v', 'OUT'], ['ra', 'A']), wire('2', ['ra', 'B'], ['rb', 'A']), wire('3', ['rb', 'B'], ['g', 'GND']),
       wire('4', ['ra', 'B'], ['o', 'IN1+']), wire('5', ['o', 'IN1-'], ['o', 'OUT1']), wire('6', ['v', 'OUT'], ['o', 'VCC']), wire('7', ['g', 'GND'], ['o', 'GND'])]), 10);
     expect(near(tel.nodeVoltages['o:OUT1'], 1.25, 0.02)).toBe(true);
