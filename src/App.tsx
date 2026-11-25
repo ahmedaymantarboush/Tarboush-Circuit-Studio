@@ -90,6 +90,7 @@ import { OpenProjectModal, type ProjectLink } from './components/OpenProjectModa
 import { folders as studioFolders } from './services/studioBackend';
 import { saveProjectToHandle } from './services/projectFolders';
 import { buildReport } from './services/buildReport';
+import { needsRebuildOnRun } from './services/runControl';
 import { IotGatewayModal } from './components/IotGatewayModal';
 import {
   BoardOptionsModal,
@@ -425,9 +426,11 @@ export function App() {
   };
   const mergedComponents = useMemo(() => mergeParts(customComponents), [customComponents]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const builtProjectRef = useRef<TcsProject | undefined>(undefined);
   const rebuildEngine = (proj: TcsProject, parts: ComponentDefinition[] = mergedComponents) => {
     const engine = new SimulationEngine(proj, customBoards, parts);
     engineRef.current = engine;
+    builtProjectRef.current = proj;
     setSimTimeMs(0);
     setTelemetry(engine.getTelemetry());
     setSerialLogs({ ...engine.getSerialLogs() });
@@ -539,6 +542,11 @@ export function App() {
 
   const handleToggleRun = () => {
     if (!isRunning) {
+      // Resume after Pause: keep the running engine and sim time when firmware is unchanged.
+      if (engineRef.current && !needsRebuildOnRun(builtProjectRef.current, project)) {
+        setIsRunning(true);
+        return;
+      }
       if (handleCompile(false)) setIsRunning(true);
     } else {
       setIsRunning(false);
