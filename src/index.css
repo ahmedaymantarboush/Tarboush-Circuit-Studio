@@ -12,6 +12,10 @@
   --board-ink-muted: #f8fafc;
   --board-chip-bg: rgba(255, 255, 255, 0.12);
   --board-die-bg: #0f172a;
+  --sym-ink: #e2e8f0;
+  --sym-ink-muted: #94a3b8;
+  --sym-body: #172033;
+  --sym-accent: #7dd3fc;
   --canvas-bg: #0D1017;
   --canvas-dot: rgba(148, 163, 184, 0.16);
   --code-bg: #05080f;
@@ -489,6 +493,10 @@ button {
   --board-ink-muted: #334155;
   --board-chip-bg: rgba(15, 23, 42, 0.08);
   --board-die-bg: #e2e8f0;
+  --sym-ink: #0f172a;
+  --sym-ink-muted: #475569;
+  --sym-body: #ffffff;
+  --sym-accent: #0369a1;
   --canvas-bg: #eef2f7;
   --canvas-dot: rgba(71, 85, 105, 0.3);
   --code-bg: #f8fafc;

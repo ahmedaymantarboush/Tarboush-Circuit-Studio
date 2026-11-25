@@ -138,3 +138,23 @@ describe('board pin labels follow the board ink', () => {
     }
   });
 });
+
+describe('schematic symbols follow the theme', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'SchematicSymbol.tsx'), 'utf8');
+  it('SchematicSymbol has no fixed colours, only theme tokens', () => {
+    expect(src).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+    expect(src).not.toMatch(/rgba?\(/);
+    expect(src).toMatch(/var\(--sym-ink\)/);
+  });
+  for (const [name, t, canvas] of [['dark', root, '--canvas-bg'], ['light', light, '--canvas-bg']] as const) {
+    it(`${name}: symbol lines, labels and body text are readable`, () => {
+      const bg = tok(t, canvas);
+      const body = tok(t, '--sym-body');
+      expect(ratio(tok(t, '--sym-ink'), bg), 'ink on canvas').toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tok(t, '--sym-ink-muted'), bg), 'muted on canvas').toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tok(t, '--sym-ink'), body), 'ink on body').toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tok(t, '--sym-accent'), body), 'accent on body').toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tok(t, '--sym-body'), bg), 'body vs canvas').toBeGreaterThanOrEqual(1.05);
+    });
+  }
+});
