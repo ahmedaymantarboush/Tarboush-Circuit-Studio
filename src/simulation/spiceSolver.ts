@@ -1098,7 +1098,7 @@ export function solveCircuitElectricalNetwork(
         id: 'integration-step-limit',
         severity: 'warning',
         title: 'Adaptive step limit reached',
-        detail: 'The LTE step-doubling driver could not cover the frame within 128 attempts. Showing the last accepted state.',
+        detail: 'The LTE step-doubling driver could not cover the frame within 512 attempts. Showing the last accepted state.',
         nodeIds: [],
       });
     }
