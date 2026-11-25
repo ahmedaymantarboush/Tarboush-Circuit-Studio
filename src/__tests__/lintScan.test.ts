@@ -22,4 +22,12 @@ describe('lint scans spikes/', () => {
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
     expect(lint().status).toBe(0);
   });
+  it('skips a vendored .esp32sim-src checkout inside spikes/', () => {
+    const vendored = path.join(tmp, '.esp32sim-src');
+    fs.mkdirSync(vendored, { recursive: true });
+    try {
+      fs.writeFileSync(path.join(vendored, 'b.mjs'), '<<<<<<< HEAD\nx\n>>>>>>> other\n');
+      expect(lint().status).toBe(0);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
 });
