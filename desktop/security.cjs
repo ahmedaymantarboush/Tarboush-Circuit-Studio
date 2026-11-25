@@ -63,20 +63,22 @@ function hardenSession(session, getAppOrigins, consent) {
     const o = originOf(url);
     return o !== null && getAppOrigins().includes(o);
   };
-  // `media` means camera and/or microphone (and speakers). The app only ever needs the camera, so a request is
-  // allowed only when it asks for exactly ['video']. A request that includes audio, is empty, or has no details is denied.
-  const mediaRequestOk = (details) => Array.isArray(details?.mediaTypes) && details.mediaTypes.length === 1 && details.mediaTypes[0] === 'video';
-  // The check handler gets a single `mediaType` ('video' | 'audio' | 'unknown'); only 'video' passes.
-  const mediaCheckOk = (details) => details?.mediaType === 'video';
+  // `media` means camera and/or microphone (and speakers). The app needs the camera and the microphone, one at a time, so a
+  // request is allowed only when it asks for exactly ['video'] or exactly ['audio'] AND a matching consent entry exists. A mixed, empty or detail-less request is denied.
+  // Returns the single kind ('video' or 'audio') a request asks for, or null (empty, mixed, or anything else).
+  const requestKind = (details) => (Array.isArray(details?.mediaTypes) && details.mediaTypes.length === 1 && (details.mediaTypes[0] === 'video' || details.mediaTypes[0] === 'audio') ? details.mediaTypes[0] : null);
+  // The check handler gets a single `mediaType` ('video' | 'audio' | 'unknown'); 'video' and 'audio' pass only while a consent entry of that kind exists.
+  const checkKind = (details) => (details?.mediaType === 'video' || details?.mediaType === 'audio' ? details.mediaType : null);
   session.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const base = ALLOWED_PERMISSIONS.has(permission) && fromApp(details?.requestingUrl ?? _wc?.getURL?.());
     if (!base) return callback(false);
     if (permission !== 'media') return callback(true);
     // Consent is taken last, so a request denied for any other reason does not use up the user's one-time consent.
-    callback(mediaRequestOk(details) && !!consent && consent.take('video') !== null);
+    const kind = requestKind(details);
+    callback(kind !== null && !!consent && consent.take(kind) !== null);
   });
   session.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
-    ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin) && (permission !== 'media' || (mediaCheckOk(details) && !!consent && consent.allows('video'))));
+    ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin) && (permission !== 'media' || (checkKind(details) !== null && !!consent && consent.allows(checkKind(details)))));
   // file:// pages (fallback when the loopback server cannot start) get no headers from us, so add the CSP here.
   if (session.webRequest && typeof session.webRequest.onHeadersReceived === 'function') {
     session.webRequest.onHeadersReceived((details, callback) => {

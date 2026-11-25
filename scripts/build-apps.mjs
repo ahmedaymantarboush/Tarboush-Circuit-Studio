@@ -97,6 +97,8 @@ if (process.platform === 'darwin') {
   <string>1.0.0</string>
   <key>NSCameraUsageDescription</key>
   <string>Tarboush Circuit Studio uses your camera only when you choose "Use my camera" on a simulated camera part. Nothing is recorded or sent anywhere.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Tarboush Circuit Studio uses your microphone only when you choose "Use my microphone" on a simulated microphone part. Nothing is recorded or sent anywhere.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

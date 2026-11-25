@@ -95,7 +95,7 @@ app.whenReady().then(() => {
     isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
     confirm: async ({ partName, deviceLabel, kind }) => {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-      const what = kind === 'video' ? 'camera' : 'microphone';
+      const what = kind === 'video' ? 'camera' : kind === 'speaker' ? 'speaker' : 'microphone';
       const { response } = await dialog.showMessageBox(win, {
         type: 'question',
         buttons: ['Deny', 'Allow once'],
@@ -103,7 +103,9 @@ app.whenReady().then(() => {
         cancelId: 0,
         title: `Use your ${what}?`,
         message: `Let "${partName}" use your ${what}?`,
-        detail: `Device: ${deviceLabel}\n\nThe simulated part will see this ${what} limited to what the real part can do. Nothing is recorded or sent anywhere. You can stop it at any time.`,
+        detail: kind === 'speaker'
+          ? `Device: ${deviceLabel}\n\nThe simulated amplifier will play sound through this speaker. The volume is capped and fades in, and you can mute or stop it at any time. Nothing is recorded or sent anywhere.`
+          : `Device: ${deviceLabel}\n\nThe simulated part will see this ${what} limited to what the real part can do. Nothing is recorded or sent anywhere. You can stop it at any time.`,
       });
       return response === 1;
     },

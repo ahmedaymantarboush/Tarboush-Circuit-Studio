@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 
-describe('macOS camera usage description (phase 1; the microphone key is added in phase 2)', () => {
+describe('macOS camera and microphone usage descriptions', () => {
   it('electron-builder mac config declares NSCameraUsageDescription', () => {
     const pkg = JSON.parse(fs.readFileSync('desktop/package.json', 'utf8'));
     const d = pkg.build.mac.extendInfo?.NSCameraUsageDescription;
@@ -12,9 +12,14 @@ describe('macOS camera usage description (phase 1; the microphone key is added i
   it('the hand-built Info.plist (scripts/build-apps.mjs) declares it too', () => {
     expect(fs.readFileSync('scripts/build-apps.mjs', 'utf8')).toContain('<key>NSCameraUsageDescription</key>');
   });
-  it('no microphone key yet: the microphone is denied in phase 1', () => {
-    const pkg = fs.readFileSync('desktop/package.json', 'utf8');
-    expect(pkg).not.toContain('NSMicrophoneUsageDescription');
+  it('electron-builder mac config declares NSMicrophoneUsageDescription', () => {
+    const pkg = JSON.parse(fs.readFileSync('desktop/package.json', 'utf8'));
+    const d = pkg.build.mac.extendInfo?.NSMicrophoneUsageDescription;
+    expect(typeof d).toBe('string');
+    expect(d.length).toBeGreaterThan(20);
+  });
+  it('the hand-built Info.plist declares it too', () => {
+    expect(fs.readFileSync('scripts/build-apps.mjs', 'utf8')).toContain('<key>NSMicrophoneUsageDescription</key>');
   });
 });
 describe('HostLiveBadge is mounted in the app', () => {

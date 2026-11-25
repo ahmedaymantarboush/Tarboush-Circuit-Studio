@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 // Host camera frames/audio must never leave the renderer. This test fails if a host-device module gains a network or
 // persistence path, or if the CSP / desktop preload start allowing one.
-const HOST_MODULES = ['src/services/hostCamera.ts', 'src/services/hostLive.ts', 'desktop/consent.cjs', 'desktop/hostMedia.cjs'];
+const HOST_MODULES = ['src/services/hostCamera.ts', 'src/services/hostLive.ts', 'src/services/hostFrames.ts', 'src/services/hostMic.ts', 'src/services/hostSpeaker.ts', 'src/services/hostAudio.ts', 'src/services/hostAudioCapture.ts', 'desktop/consent.cjs', 'desktop/hostMedia.cjs'];
 const FORBIDDEN = [
   /\bfetch\s*\(/, /XMLHttpRequest/, /\bWebSocket\b/, /sendBeacon/, /\bEventSource\b/, /RTCPeerConnection/,
   /localStorage/, /sessionStorage/, /indexedDB/, /\.toDataURL\s*\(/, /\.toBlob\s*\(/, /MediaRecorder/, /createWriteStream|writeFile/,
@@ -18,6 +18,10 @@ describe('host device data never leaves the renderer', () => {
       expect(FORBIDDEN.filter((re) => re.test(src)).map(String)).toEqual([]);
     });
   }
+  it('src/services/hostFrameCanvas.ts may encode JPEG in memory but has no network or storage path', () => {
+    const src = fs.readFileSync('src/services/hostFrameCanvas.ts', 'utf8').replace(/\/\/.*$/gm, '');
+    expect(FORBIDDEN.filter((re) => !/toBlob/.test(String(re)) && re.test(src)).map(String)).toEqual([]);
+  });
   it('CSP connect-src still only lists the three known hosts (no new network target)', () => {
     const sec = fs.readFileSync('desktop/security.cjs', 'utf8');
     const m = sec.match(/CONNECT_HOSTS = \[([\s\S]*?)\]/)!;
