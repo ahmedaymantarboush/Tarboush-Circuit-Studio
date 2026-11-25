@@ -41,6 +41,8 @@ export type SiteRoute =
   | 'about'
   | 'apps';
 
+const INLINE_LINKS = 5; // the rest live under "All pages" so nothing is clipped off-screen
+
 export type UiLang = 'EN' | 'AR' | 'ES' | 'FR' | 'DE';
 
 interface Props {
@@ -118,9 +120,9 @@ export const SiteHeader: React.FC<Props> = ({
             {!isMobile && <span className="studio-brand-badge">PRO</span>}
           </button>
 
-          {!isMobile && (
+          {!isMobile && !isTablet && (
             <nav className="site-nav site-nav-scrollable" aria-label="Platform Pages">
-              {links.map((l) => (
+              {links.slice(0, INLINE_LINKS).map((l) => (
                 <button
                   key={l.route}
                   className={`site-nav-link ${activeRoute === l.route ? 'active' : ''}`}
@@ -130,11 +132,15 @@ export const SiteHeader: React.FC<Props> = ({
                   <span>{l.label}</span>
                 </button>
               ))}
+              <button className="site-nav-link" onClick={() => setDrawerOpen((o) => !o)} aria-expanded={drawerOpen}>
+                <Menu size={12} />
+                <span>All pages</span>
+              </button>
             </nav>
           )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0, marginLeft: isMobile ? 'auto' : 0 }}>
-            {!isMobile && (
+            {!isMobile && !isTablet && (
               <div
                 style={{
                   display: 'inline-flex',
@@ -231,7 +237,7 @@ export const SiteHeader: React.FC<Props> = ({
       </header>
 
       {/* Mobile / Tablet Pages Drawer */}
-      {(isMobile || isTablet) && drawerOpen && (
+      {drawerOpen && (
         <div className="mobile-drawer">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <b>All Pages & Studio Views</b>

@@ -256,6 +256,10 @@ button {
   overflow-x: auto;
   scrollbar-width: none;
 }
+.modal-card .tab-strip {
+  flex-wrap: wrap; /* inside a dialog, wrap rather than hide tabs off to the side */
+  overflow-x: visible;
+}
 .tab-strip::-webkit-scrollbar {
   display: none;
 }
@@ -1203,6 +1207,15 @@ button {
     padding-left: 12px;
     padding-right: 12px;
   }
+  .select,
+  .site-brand-btn,
+  .board-settings-btn {
+    min-height: 44px;
+  }
+  .board-settings-btn {
+    min-width: 44px;
+    justify-content: center;
+  }
   .pin-hit {
     position: absolute;
   }
@@ -1217,9 +1230,30 @@ button {
   .mobile-tab-btn {
     min-height: 48px;
   }
+  /* 44px touch target, 13px visible dot */
   .canvas-floating-bar button[title^='Wire Color'] {
-    width: 30px !important;
-    height: 30px !important;
+    width: 44px !important;
+    height: 44px !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 8px !important;
+    position: relative;
+  }
+  .canvas-floating-bar button[title^='Wire Color']::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 15px;
+    height: 15px;
+    margin: -7.5px 0 0 -7.5px;
+    border-radius: 50%;
+    background: var(--dot);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    box-sizing: border-box;
+  }
+  .canvas-floating-bar button[title^='Wire Color'][data-active='true']::before {
+    border: 2px solid #ffffff;
   }
 }
 

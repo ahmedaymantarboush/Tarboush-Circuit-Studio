@@ -1,4 +1,5 @@
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
+import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
 import { CameraPreview } from './CameraPreview';
@@ -68,6 +69,8 @@ interface Props {
   onOpenScope?: () => void;
   onOpenInspector?: () => void;
   onSelectNode: (id: string | null) => void;
+  /** Called once when a part/board drag really starts (after the first move), so undo can treat the drag as one step. */
+  onBeginGesture?: () => void;
   onSelectWire: (id: string | null) => void;
   onMoveBoard: (boardId: string, x: number, y: number) => void;
   onMoveComponent: (compId: string, x: number, y: number) => void;
@@ -181,6 +184,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   onOpenScope,
   onOpenInspector,
   onSelectNode,
+  onBeginGesture,
   onSelectWire,
   onMoveBoard,
   onMoveComponent,
@@ -206,12 +210,19 @@ export const CircuitCanvas: React.FC<Props> = ({
   const [wiringFrom, setWiringFrom] = useState<{ nodeId: string; pinId: string; x: number; y: number; color: string; signalType: TcsWire['signalType'] } | null>(null);
   const [cursorWorld, setCursorWorld] = useState({ x: 0, y: 0 });
   const [hoverPin, setHoverPin] = useState<{ label: string; voltage: number; x: number; y: number } | null>(null);
-  const [dragState, setDragState] = useState<
-    | { kind: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
-    | { kind: 'board' | 'comp'; id: string; startX: number; startY: number; origX: number; origY: number }
-    | null
-  >(null);
-  const pinchRef = useRef<{ dist: number; startZoom: number; midX: number; midY: number; origPanX: number; origPanY: number } | null>(null);
+  type DragInfo =
+    | { kind: 'pan'; pointerId: number; startX: number; startY: number; origPanX: number; origPanY: number; moved: boolean }
+    | { kind: 'board' | 'comp'; id: string; pointerId: number; startX: number; startY: number; origX: number; origY: number; moved: boolean };
+  const dragRef = useRef<DragInfo | null>(null);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<PinchStart | null>(null);
+  const viewRef = useRef<View>({ zoom: 1, panX: 24, panY: 20 });
+  viewRef.current = { zoom, panX: pan.x, panY: pan.y };
+  const applyView = (v: View) => {
+    setZoom(v.zoom);
+    setPan({ x: v.panX, y: v.panY });
+  };
+  const DRAG_THRESHOLD_PX = 3;
 
   const fitToView = useCallback(() => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -331,6 +342,117 @@ export const CircuitCanvas: React.FC<Props> = ({
     }
   };
 
+  // ---- pointer gestures (mouse, touch and pen share one path) ----
+  const containerPoint = (clientX: number, clientY: number) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    return { x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0) };
+  };
+  const trackPointer = (e: React.PointerEvent) => {
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
+  const twoFingers = () => {
+    const [a, b] = [...pointersRef.current.values()];
+    const pa = containerPoint(a.x, a.y);
+    const pb = containerPoint(b.x, b.y);
+    return { dist: Math.hypot(pb.x - pa.x, pb.y - pa.y), midX: (pa.x + pb.x) / 2, midY: (pa.y + pb.y) / 2 };
+  };
+  const startPinch = () => {
+    dragRef.current = null; // a second finger always means "zoom", never "drag the part"
+    const t = twoFingers();
+    pinchRef.current = { view: viewRef.current, dist: Math.max(10, t.dist), midX: t.midX, midY: t.midY };
+  };
+  // A finger on a pin is not a drag, but it still counts for pinch-zoom.
+  const pinPointerDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    trackPointer(e);
+    if (pointersRef.current.size >= 2) startPinch();
+  };
+  const beginPartDrag = (e: React.PointerEvent, kind: 'board' | 'comp', id: string, origX: number, origY: number) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    trackPointer(e);
+    if (pointersRef.current.size >= 2) {
+      startPinch();
+      return;
+    }
+    if ((e.nativeEvent as unknown as { __noDrag?: boolean }).__noDrag) return;
+    onSelectNode(id);
+    onSelectWire(null);
+    dragRef.current = { kind, id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origX, origY, moved: false };
+  };
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (pointersRef.current.has(e.pointerId)) pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinchRef.current && pointersRef.current.size >= 2) {
+      const t = twoFingers();
+      applyView(pinchView(pinchRef.current, t.dist, t.midX, t.midY));
+      return;
+    }
+    if (wiringFrom) setCursorWorld(toWorld(e.clientX, e.clientY));
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dxPx = e.clientX - d.startX;
+    const dyPx = e.clientY - d.startY;
+    if (!d.moved) {
+      if (Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD_PX) return;
+      d.moved = true;
+      // keep receiving moves even if the finger/cursor leaves the canvas
+      try { containerRef.current?.setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
+      if (d.kind !== 'pan') onBeginGesture?.();
+    }
+    if (d.kind === 'pan') {
+      setPan({ x: d.origPanX + dxPx, y: d.origPanY + dyPx });
+      return;
+    }
+    const rawX = d.origX + dxPx / zoom;
+    const rawY = d.origY + dyPx / zoom;
+    const x = snapToGrid ? Math.round(rawX / 10) * 10 : Math.round(rawX);
+    const y = snapToGrid ? Math.round(rawY / 10) * 10 : Math.round(rawY);
+    if (d.kind === 'board') onMoveBoard(d.id, x, y);
+    else onMoveComponent(d.id, x, y);
+  };
+  const endPointer = (e: React.PointerEvent) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+    if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
+    try { containerRef.current?.releasePointerCapture?.(e.pointerId); } catch { /* not captured */ }
+  };
+
+  // Wheel needs a non-passive native listener, otherwise the page scrolls while zooming.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const p = containerPoint(e.clientX, e.clientY);
+      applyView(zoomAt(viewRef.current, Math.pow(1.0015, -e.deltaY), p.x, p.y));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const zoomByButton = (factor: number) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    applyView(zoomAt(viewRef.current, factor, (rect?.width ?? 0) / 2, (rect?.height ?? 0) / 2));
+  };
+
+  // If the cursor ends up outside the canvas mid-drag (for example the inspector panel opens under it),
+  // the canvas stops getting events. Listen on the window for those, and ignore events the canvas already saw.
+  const latestHandlers = useRef({ move: handlePointerMove, end: endPointer });
+  latestHandlers.current = { move: handlePointerMove, end: endPointer };
+  useEffect(() => {
+    const outside = (e: PointerEvent) => !containerRef.current?.contains(e.target as Node);
+    const onMove = (e: PointerEvent) => { if (outside(e)) latestHandlers.current.move(e as unknown as React.PointerEvent); };
+    const onEnd = (e: PointerEvent) => { if (outside(e)) latestHandlers.current.end(e as unknown as React.PointerEvent); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, []);
+
   const selectedComp = project.components.find((c) => c.id === selectedNodeId);
   const selectedBoard = project.boards.find((b) => b.id === selectedNodeId);
 
@@ -349,135 +471,33 @@ export const CircuitCanvas: React.FC<Props> = ({
         userSelect: 'none',
         touchAction: 'none',
       }}
-      onTouchStart={(e) => {
-        if (e.touches.length === 2) {
-          const [t1, t2] = [e.touches[0], e.touches[1]];
-          const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-          pinchRef.current = {
-            dist: Math.max(10, dist),
-            startZoom: zoom,
-            midX: (t1.clientX + t2.clientX) / 2,
-            midY: (t1.clientY + t2.clientY) / 2,
-            origPanX: pan.x,
-            origPanY: pan.y,
-          };
-          setDragState(null);
+      onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        trackPointer(e);
+        if (pointersRef.current.size >= 2) {
+          startPinch();
           return;
         }
-        if (e.touches.length === 1 && e.target === e.currentTarget) {
-          const t = e.touches[0];
-          if (wiringFrom) {
-            setWiringFrom(null);
-            return;
-          }
-          onSelectNode(null);
-          onSelectWire(null);
-          setDragState({
-            kind: 'pan',
-            startX: t.clientX,
-            startY: t.clientY,
-            origPanX: pan.x,
-            origPanY: pan.y,
-          });
-        }
-      }}
-      onTouchMove={(e) => {
-        if (e.touches.length === 2 && pinchRef.current) {
-          const [t1, t2] = [e.touches[0], e.touches[1]];
-          const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-          const midX = (t1.clientX + t2.clientX) / 2;
-          const midY = (t1.clientY + t2.clientY) / 2;
-          const nextZoom = Number(
-            Math.max(0.35, Math.min(2.4, pinchRef.current.startZoom * (dist / pinchRef.current.dist))).toFixed(2)
-          );
-          setZoom(nextZoom);
-          setPan({
-            x: pinchRef.current.origPanX + (midX - pinchRef.current.midX),
-            y: pinchRef.current.origPanY + (midY - pinchRef.current.midY),
-          });
+        if (e.target !== e.currentTarget) return;
+        if (wiringFrom) {
+          setWiringFrom(null);
           return;
         }
-        if (e.touches.length === 1 && dragState) {
-          const t = e.touches[0];
-          if (dragState.kind === 'pan') {
-            setPan({
-              x: dragState.origPanX + (t.clientX - dragState.startX),
-              y: dragState.origPanY + (t.clientY - dragState.startY),
-            });
-          } else if (dragState.kind === 'board') {
-            const dx = (t.clientX - dragState.startX) / zoom;
-            const dy = (t.clientY - dragState.startY) / zoom;
-            const rawX = dragState.origX + dx;
-            const rawY = dragState.origY + dy;
-            onMoveBoard(dragState.id, snapToGrid ? Math.round(rawX / 10) * 10 : Math.round(rawX), snapToGrid ? Math.round(rawY / 10) * 10 : Math.round(rawY));
-          } else if (dragState.kind === 'comp') {
-            const dx = (t.clientX - dragState.startX) / zoom;
-            const dy = (t.clientY - dragState.startY) / zoom;
-            const rawX = dragState.origX + dx;
-            const rawY = dragState.origY + dy;
-            onMoveComponent(dragState.id, snapToGrid ? Math.round(rawX / 10) * 10 : Math.round(rawX), snapToGrid ? Math.round(rawY / 10) * 10 : Math.round(rawY));
-          }
-        }
+        onSelectNode(null);
+        onSelectWire(null);
+        dragRef.current = {
+          kind: 'pan',
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          origPanX: pan.x,
+          origPanY: pan.y,
+          moved: false,
+        };
       }}
-      onTouchEnd={() => {
-        pinchRef.current = null;
-        setDragState(null);
-      }}
-      onMouseDown={(e) => {
-        if (e.button === 0 && e.target === e.currentTarget) {
-          if (wiringFrom) {
-            setWiringFrom(null);
-            return;
-          }
-          onSelectNode(null);
-          onSelectWire(null);
-          setDragState({
-            kind: 'pan',
-            startX: e.clientX,
-            startY: e.clientY,
-            origPanX: pan.x,
-            origPanY: pan.y,
-          });
-        }
-      }}
-      onMouseMove={(e) => {
-        const w = toWorld(e.clientX, e.clientY);
-        if (wiringFrom) setCursorWorld(w);
-        if (!dragState) return;
-        if (dragState.kind === 'pan') {
-          setPan({
-            x: dragState.origPanX + (e.clientX - dragState.startX),
-            y: dragState.origPanY + (e.clientY - dragState.startY),
-          });
-        } else if (dragState.kind === 'board') {
-          const dx = (e.clientX - dragState.startX) / zoom;
-          const dy = (e.clientY - dragState.startY) / zoom;
-          const rawX = dragState.origX + dx;
-          const rawY = dragState.origY + dy;
-          onMoveBoard(
-            dragState.id,
-            snapToGrid ? Math.round(rawX / 10) * 10 : Math.round(rawX),
-            snapToGrid ? Math.round(rawY / 10) * 10 : Math.round(rawY)
-          );
-        } else if (dragState.kind === 'comp') {
-          const dx = (e.clientX - dragState.startX) / zoom;
-          const dy = (e.clientY - dragState.startY) / zoom;
-          const rawX = dragState.origX + dx;
-          const rawY = dragState.origY + dy;
-          onMoveComponent(
-            dragState.id,
-            snapToGrid ? Math.round(rawX / 10) * 10 : Math.round(rawX),
-            snapToGrid ? Math.round(rawY / 10) * 10 : Math.round(rawY)
-          );
-        }
-      }}
-      onMouseUp={() => setDragState(null)}
-      onWheel={(e) => {
-        if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
-          const factor = e.deltaY < 0 ? 1.07 : 0.93;
-          setZoom((z) => Math.max(0.4, Math.min(2.2, Number((z * factor).toFixed(2)))));
-        }
-      }}
+      onPointerMove={(e) => handlePointerMove(e)}
+      onPointerUp={(e) => endPointer(e)}
+      onPointerCancel={(e) => endPointer(e)}
     >
       {/* Unified Non-Overlapping Top HUD (Zoom + Selected Action Bar wrap cleanly on narrow canvases) */}
       <div
@@ -497,11 +517,11 @@ export const CircuitCanvas: React.FC<Props> = ({
       >
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', pointerEvents: 'auto' }}>
           <div className="btn-group" style={{ display: 'flex', gap: 3, background: 'rgba(15,22,35,0.92)', padding: 4, borderRadius: 8, border: '1px solid var(--border)' }}>
-            <button className="btn btn-sm" onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))} title="Zoom In">
+            <button className="btn btn-sm" onClick={() => zoomByButton(1.2)} title="Zoom In">
               <ZoomIn size={13} />
             </button>
             <span style={{ fontSize: 11, padding: '2px 5px', color: 'var(--text-muted)' }}>{Math.round(zoom * 100)}%</span>
-            <button className="btn btn-sm" onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.15).toFixed(2)))} title="Zoom Out">
+            <button className="btn btn-sm" onClick={() => zoomByButton(1 / 1.2)} title="Zoom Out">
               <ZoomOut size={13} />
             </button>
             {onChangeSymbolStyle && (
@@ -739,34 +759,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 e.stopPropagation();
                 onOpenBoardOptions?.(board.id);
               }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                onSelectNode(board.id);
-                onSelectWire(null);
-                setDragState({
-                  kind: 'board',
-                  id: board.id,
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  origX: board.x,
-                  origY: board.y,
-                });
-              }}
-              onTouchStart={(e) => {
-                if (e.touches.length !== 1) return;
-                e.stopPropagation();
-                onSelectNode(board.id);
-                onSelectWire(null);
-                const t = e.touches[0];
-                setDragState({
-                  kind: 'board',
-                  id: board.id,
-                  startX: t.clientX,
-                  startY: t.clientY,
-                  origX: board.x,
-                  origY: board.y,
-                });
-              }}
+              onPointerDown={(e) => beginPartDrag(e, 'board', board.id, board.x, board.y)}
               onDragOver={(e) => {
                 e.preventDefault();
               }}
@@ -891,8 +884,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                       justifyContent: 'center',
                       cursor: 'crosshair',
                     }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
+                    onPointerDown={pinPointerDown}
                     onMouseEnter={() => setHoverPin({ label: `${board.id}:${pin.label}`, voltage: v, x: board.x + pos.x, y: board.y + pos.y })}
                     onMouseLeave={() => setHoverPin(null)}
                     onClick={(e) => handlePinClick(e, board.id, pin, board.x + pos.x, board.y + pos.y)}
@@ -952,34 +944,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 e.stopPropagation();
                 onOpenComponentProps?.(comp.id);
               }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                onSelectNode(comp.id);
-                onSelectWire(null);
-                setDragState({
-                  kind: 'comp',
-                  id: comp.id,
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  origX: comp.x,
-                  origY: comp.y,
-                });
-              }}
-              onTouchStart={(e) => {
-                if (e.touches.length !== 1) return;
-                e.stopPropagation();
-                onSelectNode(comp.id);
-                onSelectWire(null);
-                const t = e.touches[0];
-                setDragState({
-                  kind: 'comp',
-                  id: comp.id,
-                  startX: t.clientX,
-                  startY: t.clientY,
-                  origX: comp.x,
-                  origY: comp.y,
-                });
-              }}
+              onPointerDown={(e) => beginPartDrag(e, 'comp', comp.id, comp.x, comp.y)}
             >
               {/* Component Body */}
               {renderComponentVisual(comp, def, props, state, isSel, peripheralState, telemetry.nodeVoltages, onUpdateCompProp, symbolStyle)}
@@ -1005,8 +970,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                       justifyContent: 'center',
                       cursor: 'crosshair',
                     }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
+                    onPointerDown={pinPointerDown}
                     onMouseEnter={() => setHoverPin({ label: `${comp.label || comp.id}:${pin.label}`, voltage: v, x: worldPt.x, y: worldPt.y })}
                     onMouseLeave={() => setHoverPin(null)}
                     onClick={(e) => handlePinClick(e, comp.id, pin, worldPt.x, worldPt.y)}
@@ -1077,7 +1041,9 @@ export const CircuitCanvas: React.FC<Props> = ({
                   background: col,
                   border: active ? '2px solid #ffffff' : '1px solid rgba(255,255,255,0.28)',
                   padding: 0,
+                  ['--dot' as string]: col,
                 }}
+                data-active={active ? 'true' : undefined}
                 title={`Wire Color ${col}`}
               />
             );
@@ -1222,28 +1188,18 @@ function renderComponentVisual(
       >
         <button
           type="button"
-          onMouseDown={(e) => {
-            e.stopPropagation();
+          onPointerDown={(e) => {
+            // Finger or mouse on the button: press it, and keep the part from being dragged.
+            // Let the event reach the part box so the finger is tracked (pinch), but never start a drag.
+            (e.nativeEvent as unknown as { __noDrag?: boolean }).__noDrag = true;
+            try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
             onUpdateProp(comp.id, 'pressed', true);
           }}
-          onMouseUp={(e) => {
+          onPointerUp={(e) => {
             e.stopPropagation();
             onUpdateProp(comp.id, 'pressed', false);
           }}
-          onMouseLeave={() => {
-            if (props.pressed) onUpdateProp(comp.id, 'pressed', false);
-          }}
-          onTouchStart={(e) => {
-            // Finger on the button: press it, and keep the part from being dragged or the canvas from panning.
-            e.stopPropagation();
-            onUpdateProp(comp.id, 'pressed', true);
-          }}
-          onTouchEnd={(e) => {
-            e.stopPropagation();
-            e.preventDefault(); // no synthesized mouse events after the lift
-            onUpdateProp(comp.id, 'pressed', false);
-          }}
-          onTouchCancel={(e) => {
+          onPointerCancel={(e) => {
             e.stopPropagation();
             onUpdateProp(comp.id, 'pressed', false);
           }}
