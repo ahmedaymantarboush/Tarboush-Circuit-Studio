@@ -88,18 +88,35 @@ describe('permission handlers (deny by default)', () => {
     sec.hardenSession({ setPermissionRequestHandler: (f: any) => (req = f), setPermissionCheckHandler: (f: any) => (chk = f) }, () => origins);
     return { req, chk };
   };
-  const ask = (h: any, perm: string, url: string) => { const cb = vi.fn(); h.req({}, perm, cb, { requestingUrl: url }); return cb.mock.calls[0][0]; };
-  it('allows camera and clipboard write only for the app origin', () => {
+  const ask = (h: any, perm: string, url: string, extra: Record<string, unknown> = {}) => { const cb = vi.fn(); h.req({}, perm, cb, { requestingUrl: url, ...extra }); return cb.mock.calls[0][0]; };
+  const VIDEO = { mediaTypes: ['video'] };
+  it('allows camera (video only) and clipboard write only for the app origin', () => {
     const h = mk();
-    expect(ask(h, 'media', 'http://127.0.0.1:5555/')).toBe(true);
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(true);
     expect(ask(h, 'clipboard-sanitized-write', 'http://127.0.0.1:5555/x')).toBe(true);
-    expect(h.chk({}, 'media', 'http://127.0.0.1:5555')).toBe(true);
+    expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'video' })).toBe(true);
   });
   it('denies the same permissions for any other origin', () => {
     const h = mk();
-    expect(ask(h, 'media', 'https://evil.example/')).toBe(false);
-    expect(ask(h, 'media', 'http://127.0.0.1:6666/')).toBe(false);
-    expect(h.chk({}, 'media', 'https://evil.example')).toBe(false);
+    expect(ask(h, 'media', 'https://evil.example/', VIDEO)).toBe(false);
+    expect(ask(h, 'media', 'http://127.0.0.1:6666/', VIDEO)).toBe(false);
+    expect(h.chk({}, 'media', 'https://evil.example', { mediaType: 'video' })).toBe(false);
+  });
+  it.each([
+    ['audio only', { mediaTypes: ['audio'] }],
+    ['video + audio', { mediaTypes: ['video', 'audio'] }],
+    ['audio + video', { mediaTypes: ['audio', 'video'] }],
+    ['empty list', { mediaTypes: [] }],
+    ['no mediaTypes', {}],
+    ['not an array', { mediaTypes: 'video' }],
+  ])('media request is denied when mediaTypes is %s (camera only, never the microphone)', (_n, extra) => {
+    expect(ask(mk(), 'media', 'http://127.0.0.1:5555/', extra as Record<string, unknown>)).toBe(false);
+  });
+  it.each([['audio'], ['unknown'], [undefined]])('media check is denied when mediaType is %s', (mt) => {
+    expect(mk().chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: mt })).toBe(false);
+  });
+  it('media check without details is denied', () => {
+    expect(mk().chk({}, 'media', 'http://127.0.0.1:5555')).toBe(false);
   });
   it.each(['geolocation', 'notifications', 'midi', 'serial', 'usb', 'hid', 'openExternal', 'clipboard-read', 'fullscreen', 'pointerLock'])('denies %s even for the app', (perm) => {
     const h = mk();

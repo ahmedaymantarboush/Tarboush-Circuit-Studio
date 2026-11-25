@@ -62,10 +62,17 @@ function hardenSession(session, getAppOrigins) {
     const o = originOf(url);
     return o !== null && getAppOrigins().includes(o);
   };
+  // `media` means camera and/or microphone (and speakers). The app only ever needs the camera, so a request is
+  // allowed only when it asks for exactly ['video']. A request that includes audio, is empty, or has no details is denied.
+  const mediaRequestOk = (details) => Array.isArray(details?.mediaTypes) && details.mediaTypes.length === 1 && details.mediaTypes[0] === 'video';
+  // The check handler gets a single `mediaType` ('video' | 'audio' | 'unknown'); only 'video' passes.
+  const mediaCheckOk = (details) => details?.mediaType === 'video';
   session.setPermissionRequestHandler((_wc, permission, callback, details) => {
-    callback(ALLOWED_PERMISSIONS.has(permission) && fromApp(details?.requestingUrl ?? _wc?.getURL?.()));
+    const base = ALLOWED_PERMISSIONS.has(permission) && fromApp(details?.requestingUrl ?? _wc?.getURL?.());
+    callback(base && (permission !== 'media' || mediaRequestOk(details)));
   });
-  session.setPermissionCheckHandler((_wc, permission, requestingOrigin) => ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin));
+  session.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
+    ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin) && (permission !== 'media' || mediaCheckOk(details)));
   // file:// pages (fallback when the loopback server cannot start) get no headers from us, so add the CSP here.
   if (session.webRequest && typeof session.webRequest.onHeadersReceived === 'function') {
     session.webRequest.onHeadersReceived((details, callback) => {
