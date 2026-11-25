@@ -1,3 +1,4 @@
+import { pinLabelStyle } from '../canvas/pinLabel';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
@@ -902,16 +903,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                       }}
                     />
                     <span
-                      style={{
-                        position: 'absolute',
-                        top: -2,
-                        [pin.side === 'left' ? 'left' : 'right']: 12,
-                        fontSize: 8.8,
-                        color: 'rgba(241,245,249,0.9)',
-                        whiteSpace: 'nowrap',
-                        pointerEvents: 'none',
-                        fontFamily: 'monospace',
-                      }}
+                      style={pinLabelStyle(pin.side)}
                     >
                       {pin.label}
                     </span>
