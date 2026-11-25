@@ -10,6 +10,7 @@ import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './m
 import type { I2cBus } from './devices/i2c';
 import { Gfx } from './devices/gfx';
 import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
+import { getHostFrameSource } from '../services/hostFrames';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
 
 export interface PeripheralBusCallbacks {
@@ -889,6 +890,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         boardDef.camera,
         (level, tag, msg) => this.callbacks.onSerialOut(`${level} (${Math.round(this.simTimeMs)}) ${tag}: ${msg}\r\n`),
         (st) => this.callbacks.onCameraState?.(st),
+        undefined,
+        () => getHostFrameSource(this.board.id),
       );
     }
     this.compileAndBoot();

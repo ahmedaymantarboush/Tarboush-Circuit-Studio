@@ -119,3 +119,11 @@ export async function startHostCamera(a: StartArgs): Promise<HostCameraHandle> {
   }
   return handle;
 }
+
+export interface VideoInput { id: string; label: string }
+
+/** Cameras only. Before the first consent the browser returns empty ids/labels; those are dropped. */
+export async function listVideoInputs(md: Pick<MediaDevices, 'enumerateDevices'>): Promise<VideoInput[]> {
+  const all = await md.enumerateDevices();
+  return all.filter((d) => d.kind === 'videoinput' && d.deviceId).map((d) => ({ id: d.deviceId, label: d.label || 'Camera' }));
+}
