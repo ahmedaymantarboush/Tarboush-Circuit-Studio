@@ -1,7 +1,9 @@
 /**
  * SPICE-subset netlist -> structured subcircuit, executed through the SDK kernels.
- * Supported: .subckt/.ends with `params:`, elements R C L V I D E G, .model for D (Vf, Rs).
- * Everything else is a parse error listed in `unsupported` so the gate can reject it honestly.
+ * Supported: .subckt/.ends with `params:`, elements R C V D, .model for D (Vf/Vj only;
+ * other .model params are parsed but unused). L parses but its value is currently dropped
+ * (inductor kernel is a placeholder until p0/solver-core item E). I, E and G are collected
+ * into `unsupported` so the gate can reject them honestly, as is everything else.
  */
 import { parseSpiceNumber } from './expr';
 import type { SubcircuitElement, KernelParams, ParamSource } from './types';
@@ -27,7 +29,7 @@ function sourceOf(tok: string, paramDefaults: Record<string, number>): ParamSour
     return { expr: t.slice(1, -1), vars };
   }
   if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(t)) {
-    if (!(t in paramDefaults)) throw new Error(`unknown parameter "${t}"`);
+    if (!Object.hasOwn(paramDefaults, t)) throw new Error(`unknown parameter "${t}"`);
     return { prop: t, default: paramDefaults[t] };
   }
   return { const: parseSpiceNumber(t) };
@@ -67,7 +69,9 @@ export function parseSubckt(netlist: string, pinOrder: string[], _props?: Record
         const inner = /\(([^)]*)\)/.exec(dm[2])?.[1] ?? dm[2];
         for (const mm of inner.matchAll(/([a-zA-Z]+)\s*=\s*(\{[^}]*\}|\S+)/g)) {
           const src = sourceOf(mm[2], paramDefaults);
-          params[mm[1].toLowerCase()] = 'const' in src ? src.const : 'prop' in src ? (src.default ?? 0) : 0;
+          if ('expr' in src) throw new Error(`.model param "${mm[1]}" may not be a brace expression (use a number or a params: name)`);
+          if (!('const' in src) && !('prop' in src)) throw new Error(`.model param "${mm[1]}" has an unsupported value source`);
+          params[mm[1].toLowerCase()] = 'const' in src ? src.const : (src.default ?? 0);
         }
         models[dm[1]] = params;
       }

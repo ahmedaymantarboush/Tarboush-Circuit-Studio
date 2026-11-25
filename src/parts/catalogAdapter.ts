@@ -14,8 +14,9 @@ function nearestSide(x: number, y: number, w: number, h: number): PinSide {
 
 /**
  * Turn an SDK part into an editor catalog entry. Pin positions are copied exactly.
- * `behavior` is 'none': SDK electrical models are not connected to the simulator yet, so the picker
- * must not imply any simulated behaviour. The description states the accuracy label.
+ * `behavior` is 'none' so the legacy catalog switch never claims a legacy behaviour; the solver
+ * binds the part's SDK electrical model through the parts registry instead (see spiceSolver).
+ * The description states the accuracy label.
  */
 export function partModuleToComponentDefinition(mod: PartModule): ComponentDefinition {
   const p = mod.part;
@@ -25,7 +26,7 @@ export function partModuleToComponentDefinition(mod: PartModule): ComponentDefin
     name: p.name,
     partNumber: p.partNumber,
     category: (CATEGORIES as string[]).includes(p.category) ? (p.category as ComponentCategory) : 'Custom',
-    description: `SDK part. Accuracy label: ${p.accuracy ?? 'unlabelled'}. Placed and wired in the editor; solver connection pending.`,
+    description: `SDK part. Accuracy label: ${p.accuracy ?? 'unlabelled'}. Simulated via its SDK electrical model when present.`,
     packageStyle: 'pcb-module',
     width,
     height,

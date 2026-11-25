@@ -20,6 +20,10 @@ describe('sdk expr evaluator', () => {
     expect(() => evalExpr('1 2', {})).toThrow();
     expect(() => evalExpr('1/0', {})).toThrow();
   });
+  it('does not resolve prototype members as parameters (hasOwn, not in)', () => {
+    expect(() => evalExpr('constructor', { r25: 10000 })).toThrow(/unknown parameter "constructor"/);
+    expect(() => evalExpr('toString + 1', {})).toThrow(/unknown parameter "toString"/);
+  });
   it('parses SPICE number suffixes', () => {
     expect(parseSpiceNumber('10k')).toBe(10000);
     expect(parseSpiceNumber('4.7meg')).toBe(4.7e6);
@@ -47,6 +51,12 @@ describe('sdk netlist parser', () => {
     const p = parseSubckt('.subckt X A K\nD1 A K DM\n.model DM D(Vf=0.75)\nQ1 A K Z MOD\n.ends\n', ['A', 'K']);
     expect(p.model.elements[0].kernel).toBe('diode-pwl');
     expect(p.unsupported.length).toBe(1);
+  });
+  it('does not treat prototype members as subckt params (hasOwn, not in)', () => {
+    expect(() => parseSubckt('.subckt X A B\nR1 A B constructor\n.ends\n', ['A', 'B'])).toThrow(/unknown parameter "constructor"/);
+  });
+  it('throws on brace expressions in .model params instead of silently using 0', () => {
+    expect(() => parseSubckt('.subckt X A K params: vf=0.7\nD1 A K DM\n.model DM D(Vf={vf*2})\n.ends\n', ['A', 'K'])).toThrow(/\.model.*brace|brace.*\.model|expression/i);
   });
   it('throws on missing .subckt / .ends', () => {
     expect(() => parseSubckt('R1 A B 1k\n.ends', ['A', 'B'])).toThrow();
