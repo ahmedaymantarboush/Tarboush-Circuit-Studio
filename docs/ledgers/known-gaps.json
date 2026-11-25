@@ -16,12 +16,12 @@
     {
       "id": "mcu-busy-wait-speed",
       "area": "mcu-emulation",
-      "summary": "C3 core runs about 72 M instructions/s on tight busy-wait loops (0.45x real time at 160 MHz on the sandbox Xeon); a 1 kHz busy-wait blink is below 1x. Idle-heavy IDF firmware runs 2.2x. Edge logging costs about 2 percent, not the cause.",
-      "severity": "high",
-      "status": "open",
+      "summary": "Interpreter runs about 72 M insn/s on tight busy-wait loops (0.45x on C3). Block JIT is now the pin default: 1 kHz busy-wait blink 3.8x on C3, S3 delay loop 10.5x (Xeon 6975P, 1 vCPU). Edges identical JIT on vs off for C3 fixtures.",
+      "severity": "medium",
+      "status": "mitigated",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/pin-perf-check.mjs",
-      "nextStep": "Core interpreter speed is upstream work; options: RISC-V block JIT, or time-skip for known delay loops. Re-measure on a Mac and a Windows x64 machine.",
+      "evidence": "spikes/esp32sim/pin-jit-check.mjs",
+      "nextStep": "Measure on a Mac (MAC.md + pin-jit-check, pin-perf-check) and Windows x64. S3 pin JIT equivalence is untested by us (no Xtensa compiler). Delay-loop skipping only if a measured case stays under 1x.",
       "added": "2026-11-25"
     },
     {
