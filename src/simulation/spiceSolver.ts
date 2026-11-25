@@ -67,6 +67,11 @@ const VT = 0.025852;
 export interface SolveOptions {
   /** Override the Newton iteration cap (tests use this to force the non-convergence path). */
   maxIterations?: number;
+  /** Internal: this call IS the DC operating point pass (capacitors open, states snap to OP). */
+  dcOp?: boolean;
+  /** Re-initialize reactive/junction states from a DC operating point before this frame
+   *  (used on topology change while running or paused). */
+  reinitFromDcOp?: boolean;
 }
 
 /** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
@@ -86,6 +91,8 @@ interface Bjt {
   nB: number;
   nC: number;
   nE: number;
+  /** +1 NPN, -1 PNP: junction voltages and terminal currents are taken s-directed. */
+  sign: 1 | -1;
   isSat: number;
   bf: number;
   br: number;
@@ -209,7 +216,17 @@ export function solveCircuitElectricalNetwork(
   customComponents: ComponentDefinition[] = [],
   options: SolveOptions = {}
 ): CircuitTelemetry {
-  memory.simTimeSec += dtSec;
+  const isFirstFrame = memory.simTimeSec === 0;
+  if (!options.dcOp) {
+    const wantsDcOp =
+      options.reinitFromDcOp === true ||
+      (isFirstFrame && project.simulation?.startFromDcOperatingPoint === true);
+    if (wantsDcOp) {
+      // SPICE-style operating point: capacitors open, NR to convergence, states snap to it.
+      solveCircuitElectricalNetwork(project, mcuPinDrives, memory, dtSec, customBoards, customComponents, { ...options, dcOp: true });
+    }
+    memory.simTimeSec += dtSec;
+  }
   const uf = new UnionFind();
   const faults: ElectricalFault[] = [];
   const allEndpoints = new Set<string>();
@@ -551,13 +568,14 @@ export function solveCircuitElectricalNetwork(
   const opampList: OpAmp[] = [];
   for (const { comp, def } of compMap.values()) {
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
-    if (def.behavior === 'transistor-npn') {
+    if (def.behavior === 'transistor-npn' || def.behavior === 'transistor-pnp') {
       const isSat = Math.max(1e-18, Number(props.is ?? 1e-14));
       bjtList.push({
         id: comp.id,
         nB: getNetIdx(pinEndpointKey(comp.id, 'B')),
         nC: getNetIdx(pinEndpointKey(comp.id, 'C')),
         nE: getNetIdx(pinEndpointKey(comp.id, 'E')),
+        sign: def.behavior === 'transistor-pnp' ? -1 : 1,
         isSat,
         bf: Math.max(1, Number(props.beta ?? 150)),
         br: 1,
@@ -708,8 +726,10 @@ export function solveCircuitElectricalNetwork(
         const geq = Math.min(1, cFarads / Math.max(0.001, dtSec));
         const rEq = 1 / Math.max(1e-7, geq);
         const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
-        stampResistor(nA, nB, rEq);
-        stampCurrentSource(nA, nB, geq * prevVc);
+        if (!options.dcOp) {
+          stampResistor(nA, nB, rEq);
+          stampCurrentSource(nA, nB, geq * prevVc);
+        }
       } else if (junctionById.has(comp.id)) {
         const j = junctionById.get(comp.id)!;
         const g = Math.max(-40 * j.nVt, diodeGuess.get(j.id) ?? 0);
@@ -761,7 +781,9 @@ export function solveCircuitElectricalNetwork(
         stampCurrentSource(vs, vd, ieq);
       } else if (bjtById.has(comp.id)) {
         // Ebers-Moll companion model at the pnjlim-limited junction guesses.
+        // s-directed: for PNP the junction voltages are veb/vcb and terminal currents flip.
         const b = bjtById.get(comp.id)!;
+        const sgn = b.sign;
         const vbe = diodeGuess.get(`${b.id}:be`) ?? 0;
         const vbc = diodeGuess.get(`${b.id}:bc`) ?? 0;
         const evbe = Math.exp(Math.min(vbe / VT, 80));
@@ -772,10 +794,10 @@ export function solveCircuitElectricalNetwork(
         const gmr = (b.isSat * evbc) / VT;
         const gbe = Math.max(1e-12, gmf / b.bf);
         stampG(b.nB, b.nE, gbe);
-        stampCurrentSource(b.nE, b.nB, icc / b.bf - gbe * vbe);
+        stampCurrentSource(b.nE, b.nB, sgn * (icc / b.bf - gbe * vbe));
         const gbc = Math.max(1e-12, gmr / b.br);
         stampG(b.nB, b.nC, gbc);
-        stampCurrentSource(b.nC, b.nB, ice / b.br - gbc * vbc);
+        stampCurrentSource(b.nC, b.nB, sgn * (ice / b.br - gbc * vbc));
         // Transport current C->E: icc - ice*(1+1/br); linearized into two VCCS + a constant.
         const gmrP = gmr * (1 + 1 / b.br);
         const iceFull = ice * (1 + 1 / b.br);
@@ -791,7 +813,7 @@ export function solveCircuitElectricalNetwork(
           if (b.nC > 0) G[b.nE - 1][b.nC - 1] -= gmrP;
           if (b.nB > 0) G[b.nE - 1][b.nB - 1] += gmrP;
         }
-        stampCurrentSource(b.nE, b.nC, icc - iceFull - gmf * vbe + gmrP * vbc);
+        stampCurrentSource(b.nE, b.nC, sgn * (icc - iceFull - gmf * vbe + gmrP * vbc));
       } else if (def.behavior === 'vibration-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
@@ -853,7 +875,7 @@ export function solveCircuitElectricalNetwork(
       for (const pn of ['be', 'bc'] as const) {
         const key = `${b.id}:${pn}`;
         const gOld = diodeGuess.get(key) ?? 0;
-        const vRaw = pn === 'be' ? nextV[b.nB] - nextV[b.nE] : nextV[b.nB] - nextV[b.nC];
+        const vRaw = pn === 'be' ? b.sign * (nextV[b.nB] - nextV[b.nE]) : b.sign * (nextV[b.nB] - nextV[b.nC]);
         const vLim = pnjlim(vRaw, gOld, VT, b.vcrit);
         diodeGuess.set(key, vLim);
         if (settled) {

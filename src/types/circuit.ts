@@ -364,6 +364,8 @@ export interface TcsProject {
   components: TcsComponent[];
   wires: TcsWire[];
   activeBoardId: string;
+  /** Per-project simulation options. */
+  simulation?: { startFromDcOperatingPoint?: boolean };
   customComponents?: ComponentDefinition[];
   customBoards?: BoardDefinition[];
   notes?: string;
