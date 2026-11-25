@@ -10,7 +10,7 @@ import type { PartElectrical, PartBehavior } from '../../parts/sdk';
 import { getRegisteredBehavior } from '../../parts/registry';
 import { getKernel, makeResolve } from './registry';
 import { parseSubckt, type ParsedSubckt } from './netlist';
-import type { StampContext } from './types';
+import type { StampContext, KernelParams } from './types';
 
 export interface HostEnv {
   compId: string;
@@ -26,6 +26,13 @@ export interface HostEnv {
   stampConductance(n1: number, n2: number, ohms: number): void;
   stampCurrentSource(nPos: number, nNeg: number, amps: number): void;
   state: Record<string, number>;
+  /** Trapezoidal capacitor branch currents (A), written by kernel commit. */
+  capCurrents: Record<string, number>;
+  /** Inductor flux state: branch currents (A) and terminal voltages (V). */
+  indCurrents: Record<string, number>;
+  indVoltages: Record<string, number>;
+  /** DC operating point: capacitors open, inductors at source resistance. */
+  dcOp: boolean;
   /** Lazily-created behavioral instances, owned by solver memory. */
   behaviors: Record<string, PartBehavior>;
 }
@@ -39,6 +46,10 @@ function makeCtx(env: HostEnv): StampContext {
     props: env.props,
     iter: env.iter,
     state: env.state,
+    capCurrents: env.capCurrents,
+    indCurrents: env.indCurrents,
+    indVoltages: env.indVoltages,
+    dcOp: env.dcOp,
     stampConductance: env.stampConductance,
     stampCurrentSource: env.stampCurrentSource,
   };
@@ -57,6 +68,21 @@ function asSubcircuit(spec: PartElectrical, kind: string) {
     return p.model;
   }
   return null;
+}
+
+/** True when the model stamps a reactive kernel (capacitor/inductor): drives adaptive sub-stepping. */
+export function sdkUsesReactive(spec: PartElectrical, kind: string): boolean {
+  const REACTIVE = new Set(['capacitor', 'inductor']);
+  if (spec.type === 'primitive') return REACTIVE.has(spec.kernel);
+  if (spec.type === 'subcircuit' || spec.type === 'spice') {
+    try {
+      const model = asSubcircuit(spec, kind);
+      return !!model && model.elements.some((el) => REACTIVE.has(el.kernel));
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 /** Internal node names a model needs in the matrix (for solver pre-registration). */
@@ -166,17 +192,24 @@ export function sdkTelemetry(spec: PartElectrical, env: HostEnv): Record<string,
   return {};
 }
 
-/** Kernels with history (capacitor): write back terminal voltage after the solve. */
+/** Kernels with history (capacitor/inductor): advance trapezoidal state after an accepted step. */
 export function sdkCommitState(spec: PartElectrical, env: HostEnv): void {
-  const commit = (kernel: string, elId: string, nodes: number[]) => {
-    if (kernel === 'capacitor') env.state[elId] = env.nodeV[nodes[0]] - env.nodeV[nodes[1]];
+  const ctx = makeCtx(env);
+  const resolve = makeResolve(env.props);
+  const commit = (kernel: string, elId: string, params: KernelParams, nodes: number[]) => {
+    const k = getKernel(kernel);
+    if (k?.commit) {
+      k.commit({ id: elId, params }, nodes, ctx, resolve);
+    } else if (kernel === 'capacitor') {
+      env.state[elId] = env.nodeV[nodes[0]] - env.nodeV[nodes[1]];
+    }
   };
   if (spec.type === 'primitive') {
-    commit(spec.kernel, env.compId, getKernel(spec.kernel)?.terminals.map((t) => env.pinNode(t)) ?? []);
+    commit(spec.kernel, env.compId, (spec.params ?? {}) as KernelParams, getKernel(spec.kernel)?.terminals.map((t) => env.pinNode(t)) ?? []);
   } else if (spec.type === 'subcircuit' || spec.type === 'spice') {
     const model = asSubcircuit(spec, env.kind);
     if (!model) return;
     const nodeIdx = subcircuitNodes(model as never, env);
-    for (const el of model.elements) commit(el.kernel, `${env.compId}$${el.id}`, el.nodes.map((n: string) => nodeIdx.get(n) ?? 0));
+    for (const el of model.elements) commit(el.kernel, `${env.compId}$${el.id}`, el.params ?? {}, el.nodes.map((n: string) => nodeIdx.get(n) ?? 0));
   }
 }

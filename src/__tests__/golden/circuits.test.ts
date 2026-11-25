@@ -52,6 +52,12 @@ describe('golden: transient (should pass within tolerance today)', () => {
 });
 
 // ---- Known solver gaps. Each is a real bug found in review (spiceSolver.ts at 192e9ea). ----
+  it('zener 1N4733A (5.1 V) reverse breakdown: 12 V through 1k clamps the cathode at 5.1 V', () => {
+    const { tel } = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 12 } }, GND, R('r', 1e3), { id: 'z', kind: 'diode-zener-5v1' }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['z', 'K']), wire('3', ['z', 'A'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['z:K'], 5.1, 0.05)).toBe(true);
+  });
+
 describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then change to it)', () => {
   it('ideal 5 V source across 1 ohm sits at 5 V (fixed in p0/solver-core: true MNA source rows)', () => {
     const { tel } = run(circuit([V5, GND, R('r', 1)], [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['g', 'GND'])]));
@@ -87,7 +93,7 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(near(tel.componentStates.l.currentMa, 14.32, 0.02)).toBe(true);
   });
 
-  it.fails('RL step: L=100 mH, R=100 ohm from 5 V (tau 1 ms): inductor current at 1 ms is 63 percent of 50 mA (inductor is a static 0.25 ohm resistor today)', () => {
+  it('RL step: L=100 mH, R=100 ohm from 5 V (tau 1 ms): inductor current at 1 ms is 63 percent of 50 mA (fixed in p0/solver-core: trapezoidal flux + LTE sub-stepping)', () => {
     const { trace } = run(circuit([V5, GND, { id: 'l', kind: 'inductor', props: { inductanceMh: 100 } }, R('r', 100)], [
       wire('1', ['v', 'OUT'], ['l', 'A']), wire('2', ['l', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]), 5, 0.001);
     // after 1 ms the resistor node should be 5*(1-e^-1)=3.16 V, not an instant 5 V

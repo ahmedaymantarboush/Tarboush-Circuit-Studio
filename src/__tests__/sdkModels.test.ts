@@ -75,7 +75,7 @@ describe('kernel registry', () => {
     expect(SOLVER_CAPABILITIES.trueVoltageSourceRows).toBe(true); // A
     expect(SOLVER_CAPABILITIES.newtonRaphson).toBe(true); // B
     expect(SOLVER_CAPABILITIES.shockleyJunctions).toBe(true); // B
-    expect(SOLVER_CAPABILITIES.inductorDynamics).toBe(false); // E pending
+    expect(SOLVER_CAPABILITIES.inductorDynamics).toBe(true); // E
     expect(SOLVER_CAPABILITIES.floatingGrounds).toBe(false); // F pending
   });
 });
@@ -108,11 +108,11 @@ describe('electrical validation (gate rules)', () => {
     const errs = validateElectrical(part, { type: 'primitive', kernel: 'diode-pwl' });
     expect(errs.some((e) => e.code === 'capability')).toBe(false);
   });
-  it('capability gate: vendor-model still blocked on inductors until item E (no dynamics)', () => {
+  it('capability gate: vendor-model allowed on inductors since solver-core E (flux dynamics)', () => {
     const part = basePart(['A', 'B']);
     part.accuracy = 'vendor-model';
     const errs = validateElectrical(part, { type: 'primitive', kernel: 'inductor' });
-    expect(errs.some((e) => e.code === 'capability')).toBe(true);
+    expect(errs.some((e) => e.code === 'capability')).toBe(false);
   });
   it('capability gate: behavioral cannot claim vendor-model', () => {
     const part = basePart(['VCC', 'GND']);
