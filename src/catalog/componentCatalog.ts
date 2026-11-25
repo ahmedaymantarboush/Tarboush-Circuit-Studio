@@ -8,6 +8,7 @@ import type {
   PinType,
 } from '../types/circuit';
 import { ADDED_PARTS } from './addedParts';
+import { registeredPartDefinitions } from '../parts/catalogAdapter';
 
 function twoPin(aLabel = 'A', bLabel = 'B', aType: PinType = 'passive', bType: PinType = 'passive'): PinDef[] {
   return [
@@ -1495,6 +1496,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
 ];
 
 COMPONENT_CATALOG.push(...ADDED_PARTS);
+// Component SDK parts (src/parts/<kind>/part.ts) join the picker automatically.
+COMPONENT_CATALOG.push(...registeredPartDefinitions());
 
 export const COMPONENT_CATEGORIES: ComponentCategory[] = [
   'Passives & Power',

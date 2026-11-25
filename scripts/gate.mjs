@@ -10,6 +10,7 @@ const steps = [
   ['typecheck', npx, ['tsc', '-b']],
   ['lint', node, ['scripts/lint.mjs']],
   ['ledgers', node, ['scripts/check-ledgers.mjs']],
+  ['parts', node, ['scripts/check-parts.mjs']],
   ['unit tests', npx, ['vitest', 'run', '--exclude', 'src/__tests__/golden/**', '--exclude', '**/node_modules/**']],
   ['golden circuits', npx, ['vitest', 'run', 'src/__tests__/golden']],
   ...(fast ? [] : [['build', npx, ['vite', 'build']]]),
