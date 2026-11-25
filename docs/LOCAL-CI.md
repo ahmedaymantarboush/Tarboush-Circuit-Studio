@@ -1,0 +1,58 @@
+# Local CI: run every gate on your own machine
+
+There are no GitHub Actions in this repo. The same checks run locally with one command.
+
+## One-time setup (macOS and Windows)
+
+1. Install Node.js 22 LTS (https://nodejs.org). Check with `node -v`.
+2. In the repo folder: `npm ci` (installs exactly what package-lock.json says).
+
+macOS: use Terminal. Windows: use PowerShell or Git Bash. Commands are identical.
+
+## Before every commit or PR
+
+```
+npm run gate
+```
+
+It runs, in order, and stops at the first failure:
+
+| Step | What it checks | Command alone |
+|---|---|---|
+| typecheck | TypeScript has zero errors | `npx tsc -b` |
+| lint | no secrets, merge markers, `.only` in tests, `debugger`, AGPL project names in source | `npm run lint` |
+| ledgers | every image and dependency is in docs/ledgers, validation cards are complete, no copyleft code | `npm run check:ledgers` |
+| unit tests | all tests except golden circuits | `npm run test:unit` |
+| golden circuits | closed-form physics checks on the solver | `npm run test:golden` |
+| build | production web bundle builds | `npx vite build` |
+
+Quick loop while coding: `npm run gate -- --fast` (skips the build).
+
+## Reading golden-circuit results
+
+Tests marked `it.fails` are known solver bugs. They pass the gate while the bug exists. When a fix makes one succeed, vitest reports it as failing; change `it.fails` to `it` in the same commit. That is how the list of known gaps shrinks.
+
+## Native builds (not part of the gate)
+
+- Web bundle: `npm run build:web`
+- Desktop app: `npm run dist:mac` on a Mac, `npm run dist:win` on Windows, `npm run dist:linux` on Linux. Cross-building usually fails; build on the target OS.
+- Android / iOS (Capacitor): `npm run dist:android` needs Android Studio and a JDK; `npm run dist:ios` needs a Mac with Xcode.
+These are slow and need toolchains, so they are run by hand before a release, not on every commit.
+
+## Rules of the road
+
+- Never push to `main`. Open PRs into `integration/phase0`.
+- A PR needs a green `npm run gate` pasted in the description and an independent reviewer.
+- Adding an image or a dependency means updating docs/ledgers in the same commit.
+
+## Turning on GitHub Actions later (your call)
+
+A ready workflow is kept disabled at `docs/ci/workflow.yml.example`. To enable it:
+
+```
+mkdir -p .github/workflows
+git mv docs/ci/workflow.yml.example .github/workflows/gate.yml
+git commit -m "Enable CI" && git push
+```
+
+It runs the same `npm run gate`. To disable again, move the file back out of `.github/workflows`.

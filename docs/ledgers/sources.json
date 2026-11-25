@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "about": "Every runtime dependency, copied file, datasheet or data set must be listed with its licence. Copyleft (AGPL/GPL/SSPL/NC) may only appear as idea-reference-only.",
+  "entries": [
+    {
+      "name": "avr8js",
+      "url": "https://www.npmjs.com/package/avr8js",
+      "licence": "MIT",
+      "use": "dependency",
+      "allowedInRepo": true,
+      "notes": "version 0.21.1 (checked in node_modules at baseline)"
+    },
+    {
+      "name": "lucide-react",
+      "url": "https://lucide.dev",
+      "licence": "ISC",
+      "use": "dependency",
+      "allowedInRepo": true,
+      "notes": "version 0.468.0 (checked in node_modules at baseline)"
+    },
+    {
+      "name": "react",
+      "url": "https://reactjs.org/",
+      "licence": "MIT",
+      "use": "dependency",
+      "allowedInRepo": true,
+      "notes": "version 18.3.1 (checked in node_modules at baseline)"
+    },
+    {
+      "name": "react-dom",
+      "url": "https://reactjs.org/",
+      "licence": "MIT",
+      "use": "dependency",
+      "allowedInRepo": true,
+      "notes": "version 18.3.1 (checked in node_modules at baseline)"
+    },
+    {
+      "name": "rp2040js",
+      "url": "https://www.npmjs.com/package/rp2040js",
+      "licence": "MIT",
+      "use": "dependency",
+      "allowedInRepo": true,
+      "notes": "version 1.4.2 (checked in node_modules at baseline)"
+    },
+    {
+      "name": "velxio",
+      "url": "https://github.com/davidmonterocrespo24/velxio",
+      "licence": "AGPL-3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Copyleft. Read for product ideas only. No code, assets, data or text may be copied or translated into this repo."
+    }
+  ]
+}

@@ -1,0 +1,193 @@
+{
+  "schema": 1,
+  "about": "Every image in the repo must be listed. Real photos need sourceUrl + known licence + licenceEvidence before status=cleared. Changing a file changes its sha256 and fails the gate until re-reviewed.",
+  "entries": [
+    {
+      "path": "desktop/build/icon.icns",
+      "sha256": "b9cde0a7245a3ac06ad2a50cf702c908b5042fac64eb84ddbc3828fcb83f709d",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "desktop/build/icon.ico",
+      "sha256": "940038a00bf3387b82a11b013e0f050f3240550bbf1cdd84ca892446d7402291",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "desktop/build/icon.png",
+      "sha256": "1224a0a00ca16a2087d6cad0b516af5f287de20683005f3701b948b887c0d74c",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/brand/favicon.svg",
+      "sha256": "ac5e028406c7ff87e02dd639b2ae11d576d9800ddefb1a102ff9b9fd1cfcb1cb",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/brand/logo-horizontal.svg",
+      "sha256": "a1f4089baa29e7dfd0888476d0f45d39afacccbb24fabfa7b0a6f675e4fb0372",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/brand/logo-icon.svg",
+      "sha256": "cb2e64b2868ab3f7d73fdfaa86430415255a6b5b917a28652fc0515375dad1c9",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/brand/logo-mono.svg",
+      "sha256": "d01d99d116cad7f5cb9d9dc1206d16085e8479686917b2e9c5a9acda1e809b27",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/brand/logo-transparent.svg",
+      "sha256": "2ee2947041f7842d5cb2e9161b3e8a918f3f3259b35196f3b03ef0ffe7cbfa5a",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/brand/og-image.svg",
+      "sha256": "56155ccf75c7e382b5e38680c31e233f3f680c69bb1c45a6beee9646e584f35b",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/favicon.ico",
+      "sha256": "938e398ea3b587867036c841dba40120db621009f479b9d64e015a28a4190e75",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/favicon.svg",
+      "sha256": "ac5e028406c7ff87e02dd639b2ae11d576d9800ddefb1a102ff9b9fd1cfcb1cb",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/icons/apple-touch-icon.png",
+      "sha256": "28aea0f5d7272a494f87e154999f5096a939f0d481501a027e531a1a762b6db3",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/icons/icon-192.png",
+      "sha256": "1bf4012bedd7070e4e4f0f42e9247cb9d8d4f075f8074e1d9fbdff4d7eaebf0f",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/icons/icon-512.png",
+      "sha256": "54a0ed9bf00e5203bbf5e8540eacb79abd18ba3cabb0f1e5def28a01b5006a2d",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/icons/icon-maskable-512.png",
+      "sha256": "4c36922a8458a250b05e81d4604fc80fb662388811208b8524e8baa845c93208",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/icons/icon.svg",
+      "sha256": "cb2e64b2868ab3f7d73fdfaa86430415255a6b5b917a28652fc0515375dad1c9",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    },
+    {
+      "path": "public/og-image.png",
+      "sha256": "97ab83dc6ad9c063e12eccd428ac7b02239c2a099bb7dd96cc38fee79dc5453e",
+      "kind": "original-art",
+      "source": "Tarboush Circuit Studio brand asset (project owner)",
+      "licence": "proprietary-own",
+      "status": "needs-review",
+      "usedBy": "app branding",
+      "addedBy": "baseline import at 192e9ea",
+      "notes": "Provenance not recorded in repo history; owner to confirm these are his own artwork."
+    }
+  ]
+}
