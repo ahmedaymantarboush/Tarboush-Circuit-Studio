@@ -1,0 +1,83 @@
+// Validates docs/ledgers/*.json and docs/validation/*.md. Run by `npm run gate`.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const read = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
+const errors = [];
+const err = (m) => errors.push(m);
+
+export const ACCURACY = ['vendor-model', 'generic-model', 'ideal', 'visual-only'];
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|ico|icns|avif)$/i;
+const IMAGE_DIRS = ['public', 'desktop/build', 'src/assets', 'docs/images'];
+const PHOTO_KINDS = ['original-art', 'generated', 'real-photo', 'third-party-asset', 'unknown'];
+const IMAGE_STATUS = ['cleared', 'needs-review', 'blocked'];
+
+function sha256(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
+function* walk(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules') continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) yield* walk(p); else yield p;
+  }
+}
+
+// ---- image ledger ----
+const images = read('docs/ledgers/images.json');
+const byPath = new Map();
+for (const e of images.entries ?? []) {
+  const where = `images.json ${e.path ?? '(no path)'}`;
+  for (const k of ['path', 'sha256', 'kind', 'source', 'licence', 'status', 'usedBy', 'addedBy']) if (e[k] === undefined || e[k] === '') err(`${where}: missing "${k}"`);
+  if (!PHOTO_KINDS.includes(e.kind)) err(`${where}: kind must be one of ${PHOTO_KINDS.join(', ')}`);
+  if (!IMAGE_STATUS.includes(e.status)) err(`${where}: status must be one of ${IMAGE_STATUS.join(', ')}`);
+  if (e.kind === 'real-photo' && !(e.sourceUrl && e.licence && e.licence !== 'unknown')) err(`${where}: a real photo needs sourceUrl and a known licence`);
+  if (e.kind === 'real-photo' && e.status === 'cleared' && !e.licenceEvidence) err(`${where}: cleared real photo needs licenceEvidence`);
+  if (byPath.has(e.path)) err(`${where}: duplicate entry`);
+  byPath.set(e.path, e);
+  const abs = path.join(root, e.path ?? '');
+  if (!fs.existsSync(abs)) err(`${where}: file does not exist (remove or update the entry)`);
+  else if (e.sha256 && sha256(abs) !== e.sha256) err(`${where}: sha256 differs from the file (file changed, re-review and update the ledger)`);
+}
+for (const d of IMAGE_DIRS) for (const f of walk(path.join(root, d))) {
+  if (!IMAGE_EXT.test(f)) continue;
+  const rel = path.relative(root, f).split(path.sep).join('/');
+  if (!byPath.has(rel)) err(`image ${rel} is not in docs/ledgers/images.json`);
+}
+
+// ---- source / licence ledger ----
+const src = read('docs/ledgers/sources.json');
+const ALLOWED = ['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'CC0-1.0', 'Unlicense', 'MPL-2.0', 'CC-BY-4.0', 'proprietary-own'];
+const USE = ['dependency', 'code-copied', 'idea-reference-only', 'datasheet', 'data', 'font', 'other'];
+const names = new Set();
+for (const e of src.entries ?? []) {
+  const where = `sources.json ${e.name ?? '(no name)'}`;
+  for (const k of ['name', 'url', 'licence', 'use', 'allowedInRepo', 'notes']) if (e[k] === undefined || e[k] === '') err(`${where}: missing "${k}"`);
+  if (!USE.includes(e.use)) err(`${where}: use must be one of ${USE.join(', ')}`);
+  if (names.has(e.name)) err(`${where}: duplicate`);
+  names.add(e.name);
+  const copyleft = /AGPL|GPL|SSPL|BUSL|CC-BY-NC|proprietary(?!-own)|unknown/i.test(e.licence ?? '');
+  if (copyleft && e.use !== 'idea-reference-only') err(`${where}: licence ${e.licence} may only be used as idea-reference-only, never dependency or copied code`);
+  if (e.use === 'idea-reference-only' && e.allowedInRepo !== false) err(`${where}: idea-reference-only sources must have allowedInRepo=false`);
+  if (!copyleft && !ALLOWED.includes(e.licence) && e.use !== 'idea-reference-only') err(`${where}: licence ${e.licence} not on the allowed list (${ALLOWED.join(', ')}); review it first`);
+}
+// every runtime dependency must be in the ledger
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+for (const dep of Object.keys(pkg.dependencies ?? {})) if (!names.has(dep)) err(`dependency "${dep}" is not in docs/ledgers/sources.json`);
+
+// ---- validation cards ----
+const REQUIRED = ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status'];
+const vdir = path.join(root, 'docs/validation');
+for (const f of fs.existsSync(vdir) ? fs.readdirSync(vdir) : []) {
+  if (!f.endsWith('.md') || ['TEMPLATE.md', 'README.md'].includes(f)) continue;
+  const text = fs.readFileSync(path.join(vdir, f), 'utf8');
+  for (const h of REQUIRED) if (!new RegExp(`^## ${h}\\b`, 'm').test(text)) err(`docs/validation/${f}: missing "## ${h}" section`);
+  const m = /^## Accuracy label\s*\n+\s*`?([a-z-]+)`?/m.exec(text);
+  if (!m || !ACCURACY.includes(m[1])) err(`docs/validation/${f}: Accuracy label must be one of ${ACCURACY.join(' / ')}`);
+  if (m && m[1] === 'vendor-model' && !/\.(lib|mod|cir|sp|sub)\b|vendor/i.test((/^## Sources[\s\S]*?(?=^## )/m.exec(text) ?? [''])[0])) err(`docs/validation/${f}: vendor-model needs a vendor model file/source in Sources`);
+  if (/PLACEHOLDER|TODO/.test(text)) err(`docs/validation/${f}: unfinished (TODO/PLACEHOLDER)`);
+}
+
+if (errors.length) { console.error(errors.map((e) => `- ${e}`).join('\n')); console.error(`\nledgers: ${errors.length} problem(s)`); process.exit(1); }
+console.log(`ledgers: ok (${images.entries.length} images, ${src.entries.length} sources)`);
