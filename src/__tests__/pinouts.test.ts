@@ -41,8 +41,8 @@ describe('MCU header pinouts match the real boards (same pins, same order)', () 
     expect(gpios('xiao-rp2040', 'right')).toEqual(['5V', 'GND', '3V3', 3, 4, 2, 1]);
   });
 
-  it('Arduino Uno: analog + power header on one side, D13…D0 on the other; port mapping per ATmega328P datasheet', () => {
-    expect(col('arduino-uno', 'right')).toEqual(['D13', 'D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'D1', 'D0']);
+  it('Arduino Uno: analog + power header on one side, AREF then D13…D0 on the other (the real Uno has an AREF pin by D13); port mapping per ATmega328P datasheet', () => {
+    expect(col('arduino-uno', 'right')).toEqual(['AREF', 'D13', 'D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'D1', 'D0']);
     const uno = MCU_CATALOG.find((b) => b.kind === 'arduino-uno')!;
     const port = (id: string) => { const p = uno.pins.find((x) => x.id === id)!; return `${p.avrPort}${p.avrBit}`; };
     expect(['D0', 'D7', 'D8', 'D13', 'A0', 'A5'].map(port)).toEqual(['D0', 'D7', 'B0', 'B5', 'C0', 'C5']);
