@@ -37,7 +37,7 @@ Do not claim Windows or macOS support anywhere until a person has run the checkl
 - [ ] Start the simulation with an example circuit.
 - [ ] Load an Arduino example, build and run it; the serial monitor shows output.
 - [ ] https links open in the browser; http links do nothing.
-- [ ] Camera preview asks for permission through the macOS prompt and works.
+- [ ] Camera preview asks for permission through the macOS prompt and shows the video.
 - [ ] Save, quit (Cmd+Q), reopen: the project is still there.
 - [ ] `npm run dist:mac` finishes; the app opens; note the Gatekeeper message for an unsigned app.
 - [ ] Note macOS version, Intel or Apple Silicon, and whether the esp32sim spike runs on macOS (see `spikes/esp32sim/README.md`).
