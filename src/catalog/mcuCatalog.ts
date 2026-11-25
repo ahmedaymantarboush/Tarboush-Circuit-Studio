@@ -106,6 +106,7 @@ function makeUnoBoard(
       { id: 'A5', label: 'A5/SCL', type: 'i2c_scl', gpio: 19, adc: 5, avrPort: 'C', avrBit: 5, fiveVoltTolerant: true },
     ],
     [
+      { id: 'AREF', label: 'AREF', type: 'passive' },
       { id: 'D13', label: 'D13/SCK', type: 'spi_sck', gpio: 13, avrPort: 'B', avrBit: 5, fiveVoltTolerant: true },
       { id: 'D12', label: 'D12/MISO', type: 'spi_miso', gpio: 12, avrPort: 'B', avrBit: 4, fiveVoltTolerant: true },
       { id: 'D11', label: 'D11~MOSI', type: 'spi_mosi', gpio: 11, avrPort: 'B', avrBit: 3, fiveVoltTolerant: true },

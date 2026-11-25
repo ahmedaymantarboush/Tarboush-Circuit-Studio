@@ -1,0 +1,4 @@
+hello jit true insnsM 18.71 wallMs 3856 Minsn/s 4.9 (4.2-4.9) xRT 7.78
+hello jit false insnsM 18.71 wallMs 747 Minsn/s 25 (24.3-25.3) xRT 40.17
+c3-hello jit true insnsM 1280 wallMs 3527 Minsn/s 383.5 (362.9-383.5) xRT 2.4
+c3-hello jit false insnsM 1280 wallMs 3327 Minsn/s 388.4 (384.7-388.4) xRT 2.43
