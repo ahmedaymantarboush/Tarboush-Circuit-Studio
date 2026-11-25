@@ -1665,6 +1665,16 @@ export function App() {
                         setSelectedWireId(null);
                       }}
                       onAddWire={(wire) => setProject((p) => ({ ...p, wires: [...p.wires, wire] }))}
+                      onUpdateWire={(wId, waypoints) =>
+                        setProject((p) => ({
+                          ...p,
+                          wires: p.wires.map((w) => {
+                            if (w.id !== wId) return w;
+                            const { waypoints: _old, ...rest } = w;
+                            return waypoints && waypoints.length > 0 ? { ...rest, waypoints } : rest;
+                          }),
+                        }), false)
+                      }
                       onUpdateCompProp={updateCompProp}
                       symbolStyle={symbolStyle}
                       onChangeSymbolStyle={setSymbolStyle}
