@@ -9,7 +9,7 @@ export function pinLabelStyle(side: string): CSSProperties {
     lineHeight: 1,
     ...(side === 'left' ? { left: 16 } : { right: 16 }),
     fontSize: 8.8,
-    color: 'rgba(241,245,249,0.9)',
+    color: 'var(--board-ink)',
     whiteSpace: 'nowrap',
     pointerEvents: 'none',
     fontFamily: 'monospace',
