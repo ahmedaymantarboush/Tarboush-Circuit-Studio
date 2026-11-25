@@ -27,7 +27,7 @@ export const AiAssistantModal: React.FC<Props> = ({
   const tutorAnalysis = useMemo(() => {
     const notes: string[] = [];
     if (project.boards.length === 0) {
-      notes.push(`Pure Analog Mode: You have ${project.components.length} components and ${project.wires.length} wires evaluated directly by the MNA SPICE nodal solver.`);
+      notes.push(`Pure Analog Mode: You have ${project.components.length} components and ${project.wires.length} wires evaluated by the built-in (simplified) nodal solver.`);
     } else {
       project.boards.forEach((b) => {
         notes.push(

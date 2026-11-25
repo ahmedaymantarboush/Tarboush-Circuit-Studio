@@ -676,7 +676,7 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
     const hi = addrs.length ? Math.max(...addrs) + 1 : lo;
     return {
       engine: isArm ? 'Thumb binary runner (subset)' : 'RV32 binary runner (subset)',
-      level: 'emulated',
+      level: 'experimental',
       summary: [
         ['Cycles', String(this.cycles)],
         ['Image', `${this.firmware.fileName} · ${this.firmware.totalBytes} B @ ${hex(this.firmware.baseAddress, 32)}`],
