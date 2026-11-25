@@ -104,3 +104,24 @@ to the pinned commit. esp32sim is MIT, so this can be carried as a patch, forked
 Not done: the Worker/IPC message layer for pins, real firmware (not hand-assembled) driving pins, S3/classic pin checks, Windows.
 
 **Never ship `electron-main.cjs`.** It is a benchmark harness with nodeIntegration on, contextIsolation off, webSecurity off and no sandbox. Only `worker/main.cjs` has the hardened shape.
+
+### Async pin layer (decided: one frame of latency)
+`pins/asyncPinRunner.mjs` (main thread, BoardRunner-shaped) talks to `pins/pinWorkerCore.mjs` (Worker side) by messages
+(`init`, `advance{dtMs, volts}` -> `drives{...}`). Gate: `pin-async-check.mjs` (5 checks, real worker_threads Worker).
+- `step()` never waits. `getPinDrives()` is cached and **one frame old**: firmware sees solver voltages one frame late, the solver sees pins one frame late.
+- While the Worker is busy, dt is coalesced (50 x 1 ms steps became 2 advances). The queue is bounded (`maxQueuedMs`, default 100); the overflow is dropped
+  and reported in `stats().droppedMs`, so simulated time lags wall time visibly instead of blocking the UI.
+- Cost: a pin toggling every ~2000 cycles (80 kHz on the C3) logs thousands of edges per frame. Measured on the blink fixture: 0.1x real time (5 ms emulated in about 50 ms) in the Node Worker.
+  Slow-toggling firmware is much cheaper. No sub-frame accuracy: bit-banged output is reported as a window average.
+- Not yet run: the Electron/browser Worker shim (same core, `self.onmessage`, wasm via fetch). Only the Node Worker is tested.
+
+### Compiled firmware
+`fixtures/rust-blink` is a no_std Rust blink for riscv32imc (`./fixtures/rust-blink/build.sh`; needs `rustup target add riscv32imc-unknown-none-elf` and `rustup component add llvm-tools`).
+`rust-blink-check.mjs` runs it on the C3 emulator: alternating edges on GPIO2, steady period, runner reports pwm ~50 %. S3 and classic have no compiler here: covered by the shipped IDF hello_world only.
+
+### Known gaps (MCU/pins)
+- Console UART is byte-level: no pad edges, so UART-connected parts get no waveform from esp32sim.
+- Classic ESP32: no pull-up reported on pad 1 after IDF boot (S3 reports one); unexplained.
+- Input-only pads 34-39 (classic) have no pulls per the IDF docs: not modelled or tested in the bridge.
+- ADC: linear volts-to-raw approximation; VIH/VIL from the S3 datasheet only.
+- Windows unverified; macOS unverified (see MAC.md, WINDOWS.md).
