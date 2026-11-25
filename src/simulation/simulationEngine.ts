@@ -10,6 +10,7 @@ import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { I2cBusFactory } from './devices/factory';
+import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
 import type { CameraVisualState } from './camera';
 import { buildComponentMonitor, type BoardMonitor, type ComponentMonitorEntry } from './monitor';
@@ -43,6 +44,7 @@ export interface PeripheralVisualState {
 export class SimulationEngine {
   private runners = new Map<string, BoardRunner>();
   private i2c = new Map<string, I2cBusFactory>();
+  private spi = new Map<string, SpiBusFactory>();
   private i2s = new Map<string, I2sRouter>();
   private spiceMem: SpiceMemoryState = createSpiceMemory();
   private latestTelemetry: CircuitTelemetry;
@@ -123,6 +125,18 @@ export class SimulationEngine {
           boardDefForBus,
         ),
       );
+      this.spi.set(
+        board.id,
+        new SpiBusFactory(
+          {
+            project: () => this.project,
+            voltage: (c, p) => this.latestTelemetry.nodeVoltages[`${c}:${p}`] ?? 0,
+            customComponents: this.customComponents,
+          },
+          board.id,
+          boardDefForBus,
+        ),
+      );
       const def = getBoardDefinition(board.boardKind, this.customBoards);
       const files = this.project.fileGroups[board.activeFileGroupId] ?? [];
       const mainFile = files[0]?.content ?? '';
@@ -169,6 +183,8 @@ export class SimulationEngine {
         },
         readNfcUid: () => this.readNfcUid(),
         i2cBus: (sda, scl) => this.i2c.get(board.id)!.bus(sda, scl),
+        sdCard: (cs, sck, mosi, miso) => this.spi.get(board.id)!.sdCard(cs, sck, mosi, miso),
+        sdDefaultCs: () => this.spi.get(board.id)!.defaultCsGpio(),
         i2sRouter: () => this.i2s.get(board.id)!,
         onLcdCommand: (cmd) => {
           const lcds = this.project.components.filter((c) => c.kind.startsWith('lcd-'));
