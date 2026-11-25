@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 // Host camera frames/audio must never leave the renderer. This test fails if a host-device module gains a network or
 // persistence path, or if the CSP / desktop preload start allowing one.
-const HOST_MODULES = ['src/services/hostCamera.ts', 'src/services/hostLive.ts', 'src/services/hostFrames.ts', 'src/services/hostMic.ts', 'src/services/hostAudio.ts', 'src/services/hostAudioCapture.ts', 'desktop/consent.cjs', 'desktop/hostMedia.cjs'];
+const HOST_MODULES = ['src/services/hostCamera.ts', 'src/services/hostLive.ts', 'src/services/hostFrames.ts', 'src/services/hostMic.ts', 'src/services/hostSpeaker.ts', 'src/services/hostAudio.ts', 'src/services/hostAudioCapture.ts', 'desktop/consent.cjs', 'desktop/hostMedia.cjs'];
 const FORBIDDEN = [
   /\bfetch\s*\(/, /XMLHttpRequest/, /\bWebSocket\b/, /sendBeacon/, /\bEventSource\b/, /RTCPeerConnection/,
   /localStorage/, /sessionStorage/, /indexedDB/, /\.toDataURL\s*\(/, /\.toBlob\s*\(/, /MediaRecorder/, /createWriteStream|writeFile/,

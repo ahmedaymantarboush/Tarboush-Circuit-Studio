@@ -9,8 +9,10 @@ export interface HostPrefs {
   micEchoCancellation: boolean;
   /** Generic-model gain from host sample level to the simulated mic (a host mic has no calibrated SPL). */
   micGainDb: number;
+  /** Global speaker mute: silences every host-backed speaker immediately. */
+  speakerMuted: boolean;
 }
-const DEFAULTS: HostPrefs = { pauseOnBackground: true, rememberDevicePerProject: false, micEchoCancellation: true, micGainDb: 0 };
+const DEFAULTS: HostPrefs = { pauseOnBackground: true, rememberDevicePerProject: false, micEchoCancellation: true, micGainDb: 0, speakerMuted: false };
 export const hostPrefs: HostPrefs = { ...DEFAULTS };
 export function resetHostPrefs(): void {
   Object.assign(hostPrefs, DEFAULTS);

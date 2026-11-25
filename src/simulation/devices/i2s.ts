@@ -1,6 +1,7 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { buildNets } from './factory';
+import { getHostSpeakerSink, SPEAKER_RATE_HZ, type HostSpeakerSink } from '../../services/hostSpeaker';
 import { getHostAudioSource, INMP441_RATE_HZ, type HostAudioSource } from '../../services/hostAudio';
 
 /** What the firmware configured on an I2S port (legacy `i2s_*`, ESP-IDF 5 std channel, ...). */
@@ -171,7 +172,21 @@ export type AmpMode = 'shutdown' | 'mix' | 'left' | 'right';
 export class Max98357a {
   state: AudioState = { active: false, shutdown: false, gainDb: 9, rmsDbfs: -120, peakDbfs: -120, freqHz: 0, clipping: false, buffers: 0 };
 
-  constructor(private env: { mode: () => AmpMode; gainDb: () => number; vdd: () => number }) {}
+  constructor(private env: { mode: () => AmpMode; gainDb: () => number; vdd: () => number }, private sink?: () => HostSpeakerSink | undefined) {}
+
+  /**
+   * Hand the amp output to the host speaker, when one is live. Generic-model gain: relative to the 3 dB setting (the
+   * real output level depends on supply and speaker, which a host speaker does not have). Clipped at full scale here;
+   * the host-side limiter (hostSpeaker.ts) then caps what the user hears.
+   */
+  private toHost(out: number[], sampleRate: number, gainDb: number): void {
+    const sink = this.sink?.();
+    const inRange = sampleRate >= SPEAKER_RATE_HZ.min && sampleRate <= SPEAKER_RATE_HZ.max;
+    this.state.rateOutOfRange = !inRange;
+    if (!sink || !sink.live() || !inRange) return;
+    const g = 10 ** ((gainDb - 3) / 20);
+    sink.play(Float32Array.from(out, (v) => Math.max(-1, Math.min(1, v * g))), sampleRate);
+  }
 
   consume(samples: number[], fmt: I2sFormat): void {
     const mode = this.env.mode();
@@ -193,6 +208,8 @@ export class Max98357a {
     const n = Math.min(l.length, r.length) || l.length;
     const out: number[] = [];
     for (let i = 0; i < n; i++) out.push(mode === 'left' ? l[i] : mode === 'right' ? r[i] : (l[i] + r[i]) / 2);
+
+    this.toHost(out, fmt.sampleRate, gainDb);
 
     const peak = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     const rms = Math.sqrt(out.reduce((a, v) => a + v * v, 0) / Math.max(1, out.length));
@@ -280,11 +297,12 @@ export class I2sRouter {
       if (!same('BCLK', b) || !same('LRC', w) || !same('DIN', d)) continue;
       let amp = this.amps.get(c.id);
       if (!amp) {
+        const ampId = c.id;
         amp = new Max98357a({
           mode: () => this.ampMode(c.id),
           gainDb: () => this.ampGain(c.id),
           vdd: () => this.ctx.voltage(c.id, 'VIN'),
-        });
+        }, () => getHostSpeakerSink(ampId));
         this.amps.set(c.id, amp);
       }
       amp.consume(samples, fmt);

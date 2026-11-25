@@ -4,6 +4,7 @@ import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
 import { CameraPreview } from './CameraPreview';
 import { HostMicPanel } from './HostMicPanel';
+import { HostSpeakerPanel } from './HostSpeakerPanel';
 import { OledScreen } from './OledScreen';
 import { SchematicSymbol } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -990,6 +991,8 @@ export const CircuitCanvas: React.FC<Props> = ({
               })}
 
               {comp.kind === 'inmp441' && <HostMicPanel partId={comp.id} partName={comp.label || def.partNumber || def.name} state={state as Record<string, number | boolean> | undefined} />}
+
+              {comp.kind === 'max98357a' && <HostSpeakerPanel partId={comp.id} partName={comp.label || def.partNumber || def.name} state={state as Record<string, number | boolean> | undefined} />}
 
               {/* Label badge below component */}
               <div
