@@ -120,6 +120,7 @@ import { MyProjectsPage, type SavedWorkspaceEntry } from './pages/MyProjectsPage
 import { BlogPage } from './pages/BlogPage';
 import { AboutPage } from './pages/AboutPage';
 import { AppsDownloadPage } from './pages/AppsDownloadPage';
+import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
 import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
 
 const CUSTOM_COMP_STORAGE = 'tarboush_custom_components_v1';
@@ -271,6 +272,10 @@ export function App() {
   const [showIotModal, setShowIotModal] = useState(false);
   const [verifyModalTab, setVerifyModalTab] = useState<'verify' | 'shortcuts' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showTour, setShowTour] = useState(false);
+  useEffect(() => {
+    if (route === 'editor' && shouldAutoStartTour()) setShowTour(true);
+  }, [route]);
   const [showFlashModal, setShowFlashModal] = useState(false);
   const [showRecordModal, setShowRecordModal] = useState(false);
   const [boardOptionsId, setBoardOptionsId] = useState<string | null>(null);
@@ -1309,6 +1314,7 @@ export function App() {
             onOpenShare={() => setShowShareModal(true)}
             onOpenFlashUsb={() => setShowFlashModal(true)}
             onOpenRecord={() => setShowRecordModal(true)}
+            onStartTour={() => setShowTour(true)}
           />
 
           <div
@@ -2000,6 +2006,8 @@ export function App() {
           onClose={() => setVerifyModalTab(null)}
         />
       )}
+
+      <GuidedTour open={showTour} onClose={() => setShowTour(false)} />
 
       {showShareModal && (
         <ShareEmbedModal

@@ -879,6 +879,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 return (
                   <div
                     key={pin.id}
+                    className="pin-hit"
                     style={{
                       position: 'absolute',
                       left: pos.x - 9,
@@ -992,6 +993,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 return (
                   <div
                     key={pin.id}
+                    className="pin-hit"
                     style={{
                       position: 'absolute',
                       left: pos.x - 9,
@@ -1110,10 +1112,10 @@ export const CircuitCanvas: React.FC<Props> = ({
           </button>
         )}
 
-        <button className="btn btn-sm" disabled={!canUndo} onClick={() => onUndo?.()} title="Undo (Ctrl+Z)">
+        <button className="btn btn-sm" disabled={!canUndo} onClick={() => onUndo?.()} title="Undo (Ctrl+Z)" aria-label="Undo">
           <Undo2 size={12} />
         </button>
-        <button className="btn btn-sm" disabled={!canRedo} onClick={() => onRedo?.()} title="Redo (Ctrl+Y)">
+        <button className="btn btn-sm" disabled={!canRedo} onClick={() => onRedo?.()} title="Redo (Ctrl+Y)" aria-label="Redo">
           <Redo2 size={12} />
         </button>
       </div>
@@ -1230,6 +1232,20 @@ function renderComponentVisual(
           }}
           onMouseLeave={() => {
             if (props.pressed) onUpdateProp(comp.id, 'pressed', false);
+          }}
+          onTouchStart={(e) => {
+            // Finger on the button: press it, and keep the part from being dragged or the canvas from panning.
+            e.stopPropagation();
+            onUpdateProp(comp.id, 'pressed', true);
+          }}
+          onTouchEnd={(e) => {
+            e.stopPropagation();
+            e.preventDefault(); // no synthesized mouse events after the lift
+            onUpdateProp(comp.id, 'pressed', false);
+          }}
+          onTouchCancel={(e) => {
+            e.stopPropagation();
+            onUpdateProp(comp.id, 'pressed', false);
           }}
           style={{
             width: 28,
