@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { validateKnownGaps } from './known-gaps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
@@ -67,6 +68,10 @@ for (const e of src.entries ?? []) {
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 for (const dep of Object.keys(pkg.dependencies ?? {})) if (!names.has(dep)) err(`dependency "${dep}" is not in docs/ledgers/sources.json`);
 
+// ---- known gaps ----
+const gaps = read('docs/ledgers/known-gaps.json');
+for (const m of validateKnownGaps(gaps, { exists: (rel) => fs.existsSync(path.join(root, rel)) })) err(m);
+
 // ---- validation cards ----
 const REQUIRED = ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status'];
 const vdir = path.join(root, 'docs/validation');
@@ -81,4 +86,4 @@ for (const f of fs.existsSync(vdir) ? fs.readdirSync(vdir) : []) {
 }
 
 if (errors.length) { console.error(errors.map((e) => `- ${e}`).join('\n')); console.error(`\nledgers: ${errors.length} problem(s)`); process.exit(1); }
-console.log(`ledgers: ok (${images.entries.length} images, ${src.entries.length} sources)`);
+console.log(`ledgers: ok (${images.entries.length} images, ${src.entries.length} sources, ${gaps.entries.length} known gaps)`);

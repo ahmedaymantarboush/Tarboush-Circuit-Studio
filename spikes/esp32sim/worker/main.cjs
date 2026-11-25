@@ -11,7 +11,8 @@ const FW_DIR = path.join(SIM_DIR, 'web', 'wasm', 'fw');
 const OWN_MANIFESTS = path.join(__dirname, 'manifests');
 const SCHEME = 'esp32sim-app';
 const MIME = { '.css': 'text/css', '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm' };
-const PAGE_FILES = new Set(['app.html', 'app.mjs', 'worker.mjs', 'app.css']);
+const PAGE_FILES = new Set(['app.html', 'app.mjs', 'worker.mjs', 'app.css', 'pin-worker.mjs']);
+const PIN_FILES = new Set(['pinBridge.mjs', 'pinWorkerCore.mjs', 'esp32-pins.mjs', 'asyncPinRunner.mjs', 'rv32.mjs']);
 const SIM_FILES = new Set(['esp32sim.wasm', 'jit.mjs']);
 const MANIFEST_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'";
@@ -52,6 +53,7 @@ function register() {
     let file = null;
     const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
     if (u.host === 'app' && (rel === '' || PAGE_FILES.has(rel))) file = path.join(__dirname, rel || 'app.html');
+    else if (u.host === 'app' && rel.startsWith('pins/') && PIN_FILES.has(rel.slice(5))) file = path.join(__dirname, '..', 'pins', rel.slice(5));
     else if (u.host === 'app' && rel.startsWith('sim/') && SIM_FILES.has(rel.slice(4))) file = path.join(SIM_DIR, 'web', 'wasm', rel.slice(4));
     if (!file || !fs.existsSync(file)) return new Response('not found', { status: 404 });
     return new Response(fs.readFileSync(file), { headers: { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP } });

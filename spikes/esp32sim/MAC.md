@@ -24,4 +24,4 @@ It clones esp32sim at a pinned commit, applies `patches/0001-*.patch`, builds th
 Apple Silicon numbers are for arm64 and are a different measurement from Windows x64. They do not prove Windows works.
 
 ## Pass means
-`ALL 27 CHECKS PASSED` (Electron), `8 pin-bridge checks passed`, `2 chip pin checks passed`, and every summary line says `hello ok`.
+`ALL 31 CHECKS PASSED` (Electron), `8 pin-bridge checks passed`, `2 chip pin checks passed`, and every summary line says `hello ok`.
