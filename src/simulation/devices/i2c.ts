@@ -165,6 +165,52 @@ export class Ds3231 implements I2cDevice {
   }
 }
 
+// ───────────────────────────── AT24C32 EEPROM (ZS-042 module) ─────────────────────────────
+/**
+ * AT24C32 32 Kbit (4096x8) I2C EEPROM, per Atmel/Microchip datasheet:
+ * 2-byte word address (12 bits used), 32-byte pages with in-page wrap on write,
+ * ~5 ms write cycle after a data write (device NACKs while it runs),
+ * current-address / random / sequential reads with auto-increment.
+ */
+export class At24c32 implements I2cDevice {
+  readonly label = 'AT24C32';
+  private mem = new Uint8Array(4096);
+  private addr = 0;
+  private writeCycleLeftMs = 0;
+
+  constructor(public address = 0x57, private supply: () => boolean = () => true) {}
+
+  /** NACK while unpowered or mid write-cycle (tWR). */
+  powered() { return this.supply() && this.writeCycleLeftMs <= 0; }
+
+  tick(dtMs: number) {
+    this.writeCycleLeftMs = Math.max(0, this.writeCycleLeftMs - dtMs);
+  }
+
+  write(bytes: number[]) {
+    if (bytes.length < 2) return; // need at least the 2-byte word address
+    this.addr = ((bytes[0] & 0x0f) << 8) | bytes[1];
+    const data = bytes.slice(2);
+    if (data.length === 0) return; // dummy write: sets the address for a random read
+    for (const b of data) {
+      // lower 5 bits wrap inside the 32-byte page; upper bits hold
+      this.mem[(this.addr & 0xfe0) | (this.addr & 0x1f)] = b;
+      this.addr = (this.addr & 0xfe0) | ((this.addr + 1) & 0x1f);
+    }
+    this.writeCycleLeftMs = 5; // tWR typ (datasheet: 5 ms, 10 ms max)
+  }
+
+  read(count: number): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      out.push(this.mem[this.addr]);
+      this.addr = (this.addr + 1) & 0xfff; // sequential read rolls over the whole array
+    }
+    return out;
+  }
+}
+
+
 // ───────────────────────────── SH1106 / SSD1306 OLED controllers ─────────────────────────────
 export const SH1106_RAM_COLS = 132;
 export const SH1106_VISIBLE_COLS = 128;
