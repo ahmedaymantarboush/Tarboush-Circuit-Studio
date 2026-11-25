@@ -98,7 +98,7 @@ export function evalExpr(src: string, vars: Record<string, number>): number {
         if (!f) throw new Error(`unknown function "${tk.v}"`);
         return f(...args);
       }
-      if (!(tk.v in vars)) throw new Error(`unknown parameter "${tk.v}"`);
+      if (!Object.hasOwn(vars, tk.v)) throw new Error(`unknown parameter "${tk.v}"`);
       return vars[tk.v];
     }
     throw new Error(`unexpected token in expression`);

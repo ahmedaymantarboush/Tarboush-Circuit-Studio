@@ -35,6 +35,7 @@ This creates the folder, a starter `part.ts` and a validation card. The card sta
 - Both views present. Photos must have a ledger id.
 - `spice.pinOrder` equals the part's pin ids; netlist has `.subckt <name>` and `.ends`.
 - `vendor-model` needs a vendor model file. `generic-model` and `ideal` need a model and a test.
+- `vendorModelFile` is a path relative to the part folder; when model loading is implemented it must resolve inside the part folder (no `..`, no absolute paths).
 - I2C address between 0x08 and 0x77. Behavioral parts need `behavior.ts` (analog excluded).
 - A validation card exists and states the same accuracy label.
 - Never claim a higher label than the card supports.
