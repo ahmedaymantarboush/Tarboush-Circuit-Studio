@@ -175,12 +175,13 @@ describe('C2: Ebers-Moll PNP (2N3906)', () => {
 describe('D: DC operating point semantics', () => {
   const RC = () => circuit([V5, GND, { id: 'r', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }], [
     wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND'])]);
-  // Backward Euler frame 1: geq = C/dt = 5e-4 -> rEq 2k -> vc = 5 * 2k/(10k+2k) = 0.833 V.
+  // tau = 100 ms, one 20 ms frame: exact vc = 5*(1-e^-0.2) = 0.906 V (trapezoidal + LTE
+  // sub-stepping; the old backward-Euler frame gave 0.833 V). Semantics unchanged: from 0.
 
   it('fresh run stays zero-state by default (cap charges from 0)', () => {
     const mem = createSpiceMemory();
     const tel = solveCircuitElectricalNetwork(RC(), {}, mem, 0.02, [], []);
-    expect(near(tel.nodeVoltages['c:A'], 0.833, 0, 0.05)).toBe(true);
+    expect(near(tel.nodeVoltages['c:A'], 0.906, 0, 0.05)).toBe(true);
   });
 
   it('project option startFromDcOperatingPoint initializes the cap at the OP (5 V)', () => {
@@ -199,5 +200,37 @@ describe('D: DC operating point semantics', () => {
     expect(t1.nodeVoltages['c:A']).toBeLessThan(1.0);
     const t2 = solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], [], { reinitFromDcOp: true });
     expect(near(t2.nodeVoltages['c:A'], 5, 0, 0.05)).toBe(true);
+  });
+});
+
+describe('E: trapezoidal integration + adaptive sub-stepping + real inductor flux', () => {
+  // RC tau = 10 ms (R=1k, C=10uF), one 16 ms frame: exact vc = 5*(1-e^-1.6) = 4.0405 V.
+  // The old fixed backward-Euler frame gave 3.08 V (-24%); trap + LTE sub-stepping must stay within 5%.
+  it('RC at coarse frame (tau 10 ms, dt 16 ms) lands within 5% of exact', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'r', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND'])]), 1, 0.016);
+    expect(near(tel.nodeVoltages['c:A'], 4.0405, 0.05)).toBe(true);
+  });
+
+  // RL tau = 1 ms (L=100 mH, R=100): i(1ms) = 31.6 mA, resistor node = 3.16 V.
+  it('RL step: resistor node reaches 63% of 5 V after 1 ms (inductor flux, not a resistor)', () => {
+    const { trace } = run(circuit([V5, GND, { id: 'l', kind: 'inductor', props: { inductanceMh: 100 } }, { id: 'r', kind: 'resistor', props: { resistance: 100 } }], [
+      wire('1', ['v', 'OUT'], ['l', 'A']), wire('2', ['l', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]), 5, 0.001);
+    expect(near(trace[0].nodeVoltages['r:A'], 3.16, 0.05)).toBe(true);
+  });
+
+  it('RL settles to DC: inductor as short, source delivers 50 mA', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'l', kind: 'inductor', props: { inductanceMh: 100 } }, { id: 'r', kind: 'resistor', props: { resistance: 100 } }], [
+      wire('1', ['v', 'OUT'], ['l', 'A']), wire('2', ['l', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]), 60, 0.001);
+    expect(near(tel.nodeVoltages['r:A'], 5, 0.005)).toBe(true);
+    expect(near(tel.sourceCurrentsMa?.['v'] ?? NaN, 50, 0.02)).toBe(true);
+  });
+
+  it('RC accuracy no longer depends on frame rate: same vc at t=32 ms for dt=16 ms and dt=4 ms', () => {
+    const mk = (steps: number, dt: number) => run(circuit([V5, GND, { id: 'r', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND'])]), steps, dt);
+    const exact = 5 * (1 - Math.exp(-3.2)); // 4.796
+    expect(near(mk(2, 0.016).tel.nodeVoltages['c:A'], exact, 0.03)).toBe(true);
+    expect(near(mk(8, 0.004).tel.nodeVoltages['c:A'], exact, 0.03)).toBe(true);
   });
 });

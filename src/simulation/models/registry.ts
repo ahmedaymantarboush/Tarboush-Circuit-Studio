@@ -35,7 +35,7 @@ export const SOLVER_CAPABILITIES = {
   trueVoltageSourceRows: true, // item A
   newtonRaphson: true, // item B
   shockleyJunctions: true, // item B
-  inductorDynamics: false, // item E pending
+  inductorDynamics: true, // solver-core E: trapezoidal flux + LTE sub-stepping
   floatingGrounds: false, // item F pending
 } as const;
 export type SolverCapabilities = typeof SOLVER_CAPABILITIES;

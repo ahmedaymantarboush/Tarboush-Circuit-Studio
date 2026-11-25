@@ -13,7 +13,7 @@ import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { getRegisteredPart } from '../parts/registry';
 import type { PartBehavior, PartElectrical } from '../parts/sdk';
-import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, type HostEnv } from './models/host';
+import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesReactive, type HostEnv } from './models/host';
 import { resolveParam } from './models/registry';
 
 export interface McuPinDriveState {
@@ -132,6 +132,14 @@ export interface SpiceMemoryState {
   capacitorVoltages: Record<string, number>;
   /** Warm-start junction voltages for the Newton loop, keyed by component id. */
   diodeVoltages: Record<string, number>;
+  /** Trapezoidal history: last accepted capacitor branch current (A->B). */
+  capacitorCurrents: Record<string, number>;
+  /** Inductor flux state: last accepted branch current (A->B). */
+  inductorCurrents: Record<string, number>;
+  /** Inductor flux state: last accepted terminal voltage v(A)-v(B). */
+  inductorVoltages: Record<string, number>;
+  /** Last accepted adaptive sub-step (s); warm start for the next frame. */
+  adaptiveStepSec?: number;
   simTimeSec: number;
   /** Live behavioral-part instances (SDK behavior.ts), keyed by component id. */
   behaviors: Record<string, PartBehavior>;
@@ -141,6 +149,9 @@ export function createSpiceMemory(): SpiceMemoryState {
   return {
     capacitorVoltages: {},
     diodeVoltages: {},
+    capacitorCurrents: {},
+    inductorCurrents: {},
+    inductorVoltages: {},
     simTimeSec: 0,
     behaviors: {},
   };
@@ -621,7 +632,11 @@ export function solveCircuitElectricalNetwork(
   let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
-  for (let iter = 0; iter < maxIterations; iter++) {
+  // One Newton solve of step h: stamps the frame's components with h, iterates to
+  // SPICE tolerances, then advances trapezoidal reactive state for the accepted step.
+  const solveOneStep = (stepH: number): boolean => {
+    let stepConverged = false;
+    for (let iter = 0; iter < maxIterations; iter++) {
     const G: number[][] = Array.from({ length: matrixSize }, () => new Array<number>(matrixSize).fill(0));
     const I: number[] = new Array<number>(matrixSize).fill(0);
 
@@ -684,7 +699,7 @@ export function solveCircuitElectricalNetwork(
       kind: comp.kind,
       props,
       iter,
-      dt: Math.max(0.001, dtSec),
+      dt: Math.max(1e-6, stepH),
       simTime: memory.simTimeSec,
       nodeV,
       pinNode: (p) => getNetIdx(pinEndpointKey(comp.id, p)),
@@ -692,6 +707,10 @@ export function solveCircuitElectricalNetwork(
       stampConductance: stampResistor,
       stampCurrentSource,
       state: memory.capacitorVoltages,
+      capCurrents: memory.capacitorCurrents,
+      indCurrents: memory.inductorCurrents,
+      indVoltages: memory.inductorVoltages,
+      dcOp: !!options.dcOp,
       behaviors: memory.behaviors,
     });
 
@@ -708,9 +727,22 @@ export function solveCircuitElectricalNetwork(
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         stampResistor(nA, nB, getEffectiveResistance(comp, def));
       } else if (def.behavior === 'inductor') {
+        // Real flux: trapezoidal companion geq = h/2L with history current i_prev + geq*v_prev.
+        // First step after a breakpoint uses backward Euler (geq = h/L); at the DC operating
+        // point the inductor is its small source resistance (shorted-to-source-resistance).
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        stampResistor(nA, nB, 0.25);
+        if (options.dcOp) {
+          stampResistor(nA, nB, 0.25);
+        } else {
+          const lHenry = Math.max(1e-9, props.inductanceMh != null ? Number(props.inductanceMh) * 1e-3 : Number(props.inductanceUh ?? 100000) * 1e-6);
+          const h = Math.max(1e-6, stepH);
+          const iPrev = memory.inductorCurrents[comp.id];
+          const vPrev = memory.inductorVoltages[comp.id] ?? 0;
+          const geq = Math.max(1e-9, iPrev === undefined ? h / lHenry : h / (2 * lHenry));
+          stampG(nA, nB, geq);
+          if (iPrev !== undefined) stampCurrentSource(nB, nA, iPrev + geq * vPrev);
+        }
       } else if (def.behavior === 'potentiometer') {
         const total = Math.max(100, Number(props.resistance ?? 10000));
         const pos = Math.max(0.01, Math.min(0.99, Number(props.position ?? 0.5)));
@@ -723,12 +755,15 @@ export function solveCircuitElectricalNetwork(
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         const cFarads = Math.max(1e-9, Number(props.capacitanceUf ?? 10) * 1e-6);
-        const geq = Math.min(1, cFarads / Math.max(0.001, dtSec));
-        const rEq = 1 / Math.max(1e-7, geq);
-        const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
         if (!options.dcOp) {
-          stampResistor(nA, nB, rEq);
-          stampCurrentSource(nA, nB, geq * prevVc);
+          // Trapezoidal companion (geq = 2C/h + history current); first step after a
+          // breakpoint (no committed current) uses backward Euler (order 1).
+          const h = Math.max(1e-6, stepH);
+          const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
+          const prevIc = memory.capacitorCurrents[comp.id];
+          const geq = prevIc === undefined ? Math.min(1, cFarads / h) : Math.min(1, (2 * cFarads) / h);
+          stampResistor(nA, nB, 1 / Math.max(1e-7, geq));
+          stampCurrentSource(nA, nB, prevIc === undefined ? geq * prevVc : geq * prevVc + prevIc);
         }
       } else if (junctionById.has(comp.id)) {
         const j = junctionById.get(comp.id)!;
@@ -908,8 +943,161 @@ export function solveCircuitElectricalNetwork(
     nodeV = nextV;
     branchCurrents = solved.slice(numNodes, numNodes + sourceList.length);
     if (settled) {
-      converged = true;
+      stepConverged = true;
       break;
+    }
+  }
+    // Advance trapezoidal state for this accepted step (discarded by the LTE driver on reject).
+    for (const { comp, def } of compMap.values()) {
+      if (sdkModels.has(comp.id)) continue;
+      const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+      if (def.behavior === 'capacitor') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        const vNew = nodeV[nA] - nodeV[nB];
+        if (options.dcOp) {
+          memory.capacitorVoltages[comp.id] = vNew;
+          memory.capacitorCurrents[comp.id] = 0; // no displacement current at the operating point
+        } else {
+          const cFarads = Math.max(1e-9, Number(props.capacitanceUf ?? 10) * 1e-6);
+          const h = Math.max(1e-6, stepH);
+          const vPrev = memory.capacitorVoltages[comp.id] ?? 0;
+          const iPrev = memory.capacitorCurrents[comp.id];
+          memory.capacitorCurrents[comp.id] =
+            iPrev === undefined ? Math.min(1, cFarads / h) * (vNew - vPrev) : Math.min(1, (2 * cFarads) / h) * (vNew - vPrev) - iPrev;
+          memory.capacitorVoltages[comp.id] = vNew;
+        }
+      } else if (def.behavior === 'inductor') {
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+        const vNew = nodeV[nA] - nodeV[nB];
+        if (options.dcOp) {
+          memory.inductorCurrents[comp.id] = vNew / 0.25;
+          memory.inductorVoltages[comp.id] = 0;
+        } else {
+          const lHenry = Math.max(1e-9, props.inductanceMh != null ? Number(props.inductanceMh) * 1e-3 : Number(props.inductanceUh ?? 100000) * 1e-6);
+          const h = Math.max(1e-6, stepH);
+          const iPrev = memory.inductorCurrents[comp.id];
+          const vPrev = memory.inductorVoltages[comp.id] ?? 0;
+          memory.inductorCurrents[comp.id] =
+            iPrev === undefined ? (h / lHenry) * vNew : iPrev + (h / (2 * lHenry)) * (vNew + vPrev);
+          memory.inductorVoltages[comp.id] = vNew;
+        }
+      }
+    }
+    for (const { comp, def } of compMap.values()) {
+      const spec = sdkModels.get(comp.id);
+      if (!spec) continue;
+      const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+      const noStamp = () => {
+        throw new Error('SDK models may only stamp during the solve');
+      };
+      const env: HostEnv = {
+        compId: comp.id,
+        kind: comp.kind,
+        props,
+        iter: 0,
+        dt: Math.max(1e-6, stepH),
+        simTime: memory.simTimeSec,
+        nodeV,
+        pinNode: (p) => getNetIdx(pinEndpointKey(comp.id, p)),
+        internalNode: (name) => getNetIdx(`${comp.id}$${name}`),
+        stampConductance: noStamp,
+        stampCurrentSource: noStamp,
+        state: memory.capacitorVoltages,
+        capCurrents: memory.capacitorCurrents,
+        indCurrents: memory.inductorCurrents,
+        indVoltages: memory.inductorVoltages,
+        dcOp: !!options.dcOp,
+        behaviors: memory.behaviors,
+      };
+      sdkCommitState(spec, env);
+    }
+    return stepConverged;
+  };
+
+  // Adaptive sub-stepping: step-doubling LTE (TRTOL 7, ngspice-style). Only kicks in
+  // when a reactive element is stamped; purely resistive frames keep one solve.
+  const captureReactive = () => ({
+    cv: { ...memory.capacitorVoltages },
+    cc: { ...memory.capacitorCurrents },
+    li: { ...memory.inductorCurrents },
+    lv: { ...memory.inductorVoltages },
+    dv: { ...memory.diodeVoltages },
+    dg: new Map(diodeGuess),
+    os: new Map(opampState),
+  });
+  const restoreReactive = (snap: ReturnType<typeof captureReactive>) => {
+    // Fresh copies: after a restore the live records must not alias the snapshot,
+    // or the next trial would mutate the snapshot it might need to restore again.
+    memory.capacitorVoltages = { ...snap.cv };
+    memory.capacitorCurrents = { ...snap.cc };
+    memory.inductorCurrents = { ...snap.li };
+    memory.inductorVoltages = { ...snap.lv };
+    memory.diodeVoltages = { ...snap.dv };
+    diodeGuess.clear();
+    for (const [k, v] of snap.dg) diodeGuess.set(k, v);
+    opampState.clear();
+    for (const [k, v] of snap.os) opampState.set(k, v);
+  };
+  const hasReactive =
+    !options.dcOp &&
+    dtSec > 1e-9 &&
+    [...compMap.values()].some(({ comp, def }) => {
+      const spec = sdkModels.get(comp.id);
+      if (spec) return sdkUsesReactive(spec, comp.kind);
+      return def.behavior === 'capacitor' || def.behavior === 'inductor';
+    });
+  if (!hasReactive) {
+    converged = solveOneStep(dtSec);
+  } else {
+    const TRTOL = 7;
+    let remaining = dtSec;
+    let h = Math.min(memory.adaptiveStepSec ?? dtSec, dtSec);
+    // Timestep floor (ngspice-style): below dtSec/64 the LTE check is skipped and
+    // the step is taken as-is. Bounds the order-1 first step after a breakpoint.
+    const hFloor = dtSec / 64;
+    let guard = 0;
+    while (remaining > 1e-12 && guard++ < 512) {
+      h = Math.min(h, remaining);
+      if (h <= hFloor) {
+        converged = solveOneStep(h) && converged;
+        remaining -= h;
+        continue;
+      }
+      const snap = captureReactive();
+      const okFull = solveOneStep(h);
+      const vFull = nodeV.slice();
+      restoreReactive(snap);
+      const okHalf = solveOneStep(h / 2) && solveOneStep(h / 2);
+      let err = Infinity;
+      if (okFull && okHalf) {
+        err = 0;
+        for (let n = 1; n <= numNodes; n++) {
+          const dv = Math.abs(vFull[n] - nodeV[n]);
+          err = Math.max(err, dv / (SPICE_TOLERANCES.vntol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(vFull[n]), Math.abs(nodeV[n]))));
+        }
+      }
+      if (err <= TRTOL) {
+        remaining -= h;
+        converged = true;
+        if (err < TRTOL / 10) h = Math.min(h * 2, dtSec);
+      } else {
+        restoreReactive(snap);
+        h /= 2;
+      }
+    }
+    h = Math.max(h, hFloor);
+    memory.adaptiveStepSec = h;
+    if (remaining > 1e-12) {
+      converged = false;
+      faults.push({
+        id: 'integration-step-limit',
+        severity: 'warning',
+        title: 'Adaptive step limit reached',
+        detail: 'The LTE step-doubling driver could not cover the frame within 128 attempts. Showing the last accepted state.',
+        nodeIds: [],
+      });
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
@@ -973,9 +1161,12 @@ export function solveCircuitElectricalNetwork(
         stampConductance: noStamp,
         stampCurrentSource: noStamp,
         state: memory.capacitorVoltages,
+        capCurrents: memory.capacitorCurrents,
+        indCurrents: memory.inductorCurrents,
+        indVoltages: memory.inductorVoltages,
+        dcOp: !!options.dcOp,
         behaviors: memory.behaviors,
       };
-      sdkCommitState(sdkSpec, env);
       Object.assign(componentStates[comp.id], sdkTelemetry(sdkSpec, env));
       if (sdkSpec.type === 'behavioral' && sdkSpec.supply) {
         totalCurrentMa += resolveParam(sdkSpec.supply.currentMa, props, 0);
