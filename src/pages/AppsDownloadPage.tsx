@@ -76,7 +76,7 @@ export const AppsDownloadPage: React.FC<Props> = ({
               Tarboush Circuit Studio Apps & Offline Bundles
             </h1>
             <p style={{ margin: 0, color: 'var(--text-muted)' }}>
-              100% of dependencies, silicon emulators (`avr8js`, `rp2040js`), ESP-IDF runtime, SPICE solver, and datasheets are bundled right inside the application.
+              100% of dependencies, silicon emulators (`avr8js`, `rp2040js`), a source-level ESP-IDF/Arduino interpreter, the analog solver, and datasheets are bundled right inside the application.
             </p>
           </div>
 
@@ -235,7 +235,7 @@ export const AppsDownloadPage: React.FC<Props> = ({
             {[
               { name: 'AVR8 CPU Core (`avr8js`)', desc: 'Bundled locally for cycle-accurate ATmega328P / Mega2560 / ATtiny .HEX simulation' },
               { name: 'RP2040 Cortex-M0+ (`rp2040js`)', desc: 'Bundled locally for Raspberry Pi Pico UF2/ELF & PIO simulation' },
-              { name: 'ESP-IDF & STM32 HAL Engines', desc: 'Self-contained FreeRTOS app_main & HAL C/MicroPython runtimes' },
+              { name: 'ESP-IDF & STM32 HAL Engines', desc: 'Source-level interpreters for app_main, HAL C and MicroPython sketches (behavioural, not compiled firmware)' },
               { name: `MCU & Board Catalog (${MCU_CATALOG.length})`, desc: 'Offline pinouts, clock rates, strapping notes & sdkconfig presets' },
               { name: `Component Library (${COMPONENT_CATALOG.length}+)`, desc: 'Passives, sensors, OLEDs, LCDs, PN532 NFC, servos & custom chips' },
               { name: 'MNA SPICE + Offline Datasheets', desc: 'Nodal electrical physics + 25+ bundled IC/sensor datasheets offline' },

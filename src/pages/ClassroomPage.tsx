@@ -25,7 +25,7 @@ export const ClassroomPage: React.FC<Props> = ({ onOpenExample, onNavigate }) =>
             <span className="chip">FOR SCHOOLS, UNIVERSITIES & STEM LABS</span>
             <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>Tarboush Classroom & Virtual Lab Manager</h1>
             <p style={{ margin: 0, color: 'var(--text-muted)' }}>
-              Zero bricked boards. Every student runs real AVR8, ARM STM32/RP2040, ESP-IDF, and SPICE physics with instant wiring grading.
+              Zero bricked boards. Students run AVR and RP2040 machine code, behavioural STM32/ESP32 models and a simplified analog solver, with instant wiring grading.
             </p>
           </div>
           <button className="btn btn-primary" onClick={() => onNavigate('editor')}>
