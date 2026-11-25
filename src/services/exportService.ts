@@ -54,7 +54,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     boards,
     fileGroups: raw?.fileGroups && typeof raw.fileGroups === 'object' ? raw.fileGroups : {},
     components: Array.isArray(raw?.components) ? raw.components : [],
-    wires: Array.isArray(raw?.wires) ? raw.wires : [],
+    wires: Array.isArray(raw?.wires) ? raw.wires.map((w: any) => cleanWireWaypoints(w, diagnostics)) : [],
     activeBoardId: String(raw?.activeBoardId ?? boards[0]?.id ?? ''),
     customComponents: Array.isArray(raw?.customComponents) ? raw.customComponents : undefined,
     customBoards: Array.isArray(raw?.customBoards) ? raw.customBoards : undefined,
@@ -62,6 +62,36 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
   };
 
   return { project, diagnostics };
+}
+
+export const MAX_WIRE_WAYPOINTS = 64;
+
+/** Checks a loaded wire's bend points: numbers only, at most 64, bad entries dropped with a note. */
+function cleanWireWaypoints(w: any, diagnostics: string[]): any {
+  if (!w || typeof w !== 'object' || !('waypoints' in w)) return w;
+  const { waypoints, ...rest } = w;
+  const id = String(w.id ?? '?');
+  if (!Array.isArray(waypoints)) {
+    if (waypoints != null) diagnostics.push(`Removed waypoints on wire "${id}": not a list.`);
+    return rest;
+  }
+  const good: { x: number; y: number }[] = [];
+  let bad = 0;
+  for (const p of waypoints) {
+    const rawX = p && typeof p === 'object' ? (p as any).x : undefined;
+    const rawY = p && typeof p === 'object' ? (p as any).y : undefined;
+    const okRaw = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== ''));
+    const x = okRaw(rawX) ? Number(rawX) : NaN;
+    const y = okRaw(rawY) ? Number(rawY) : NaN;
+    if (Number.isFinite(x) && Number.isFinite(y)) good.push({ x, y });
+    else bad++;
+  }
+  if (bad > 0) diagnostics.push(`Dropped ${bad} invalid waypoint(s) on wire "${id}".`);
+  if (good.length > MAX_WIRE_WAYPOINTS) {
+    diagnostics.push(`Wire "${id}" had ${good.length} waypoints; kept the first ${MAX_WIRE_WAYPOINTS}.`);
+    good.length = MAX_WIRE_WAYPOINTS;
+  }
+  return good.length > 0 ? { ...rest, waypoints: good } : rest;
 }
 
 export function exportBomCsv(
