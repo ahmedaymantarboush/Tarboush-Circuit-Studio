@@ -58,8 +58,45 @@ class UnionFind {
   }
 }
 
+/** ngspice default convergence tolerances (manual sec. 1.4): 0.1% relative, 1 uV / 1 pA absolute. */
+export const SPICE_TOLERANCES = { reltol: 1e-3, abstol: 1e-12, vntol: 1e-6, maxIterations: 50 } as const;
+
+/** Thermal voltage at ~300 K. */
+const VT = 0.025852;
+
+export interface SolveOptions {
+  /** Override the Newton iteration cap (tests use this to force the non-convergence path). */
+  maxIterations?: number;
+}
+
+/** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
+function pnjlim(vnew: number, vold: number, vt: number, vcrit: number): number {
+  if (vnew > vcrit && Math.abs(vnew - vold) > 2 * vt) {
+    if (vold > 0) {
+      const arg = 1 + (vnew - vold) / vt;
+      return arg > 0 ? vold + vt * Math.log(arg) : vcrit;
+    }
+    return vt * Math.log(Math.max(vnew, 1e-12) / vt);
+  }
+  return vnew;
+}
+
+interface Junction {
+  id: string;
+  isLed: boolean;
+  isZener: boolean;
+  nA: number;
+  nK: number;
+  isSat: number;
+  nVt: number;
+  vcrit: number;
+  zenerVoltage?: number;
+}
+
 export interface SpiceMemoryState {
   capacitorVoltages: Record<string, number>;
+  /** Warm-start junction voltages for the Newton loop, keyed by component id. */
+  diodeVoltages: Record<string, number>;
   simTimeSec: number;
   /** Live behavioral-part instances (SDK behavior.ts), keyed by component id. */
   behaviors: Record<string, PartBehavior>;
@@ -68,6 +105,7 @@ export interface SpiceMemoryState {
 export function createSpiceMemory(): SpiceMemoryState {
   return {
     capacitorVoltages: {},
+    diodeVoltages: {},
     simTimeSec: 0,
     behaviors: {},
   };
@@ -140,7 +178,8 @@ export function solveCircuitElectricalNetwork(
   memory: SpiceMemoryState,
   dtSec = 0.02,
   customBoards: BoardDefinition[] = [],
-  customComponents: ComponentDefinition[] = []
+  customComponents: ComponentDefinition[] = [],
+  options: SolveOptions = {}
 ): CircuitTelemetry {
   memory.simTimeSec += dtSec;
   const uf = new UnionFind();
@@ -452,15 +491,55 @@ export function solveCircuitElectricalNetwork(
     .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label }));
   const matrixSize = numNodes + sourceList.length;
 
-  // Iterative MNA Solver (2 passes handle nonlinear diode/LED threshold clamping)
+  // Shockley junctions (diode, LED, zener): the I(V) curve is pinned through the catalog's
+  // (reference current, forwardVoltage) point, so the prop dial stays meaningful, then solved
+  // exactly. Diode n=1.8 at 5 mA, LED n=2 at 15 mA unless the instance overrides vfCurrentMa.
+  const junctionList: Junction[] = [];
+  for (const { comp, def } of compMap.values()) {
+    const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph';
+    if (!isLed && def.behavior !== 'diode' && def.behavior !== 'zener') continue;
+    const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+    const vf = Number(props.forwardVoltage ?? (isLed ? 2.0 : 0.7));
+    const nVt = (isLed ? 2.0 : 1.8) * VT;
+    const iRef = Number(props.vfCurrentMa ?? (isLed ? 15 : 5)) / 1000;
+    const isSat = Math.max(1e-24, iRef / (Math.exp(vf / nVt) - 1));
+    junctionList.push({
+      id: comp.id,
+      isLed,
+      isZener: def.behavior === 'zener',
+      nA: getNetIdx(pinEndpointKey(comp.id, 'A')),
+      nK: getNetIdx(pinEndpointKey(comp.id, 'K')),
+      isSat,
+      nVt,
+      vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
+      zenerVoltage: def.behavior === 'zener' ? Number(props.zenerVoltage ?? 5.1) : undefined,
+    });
+  }
+  const junctionById = new Map(junctionList.map((j) => [j.id, j]));
+
+  // Newton-Raphson: linearize each junction at its current guess (companion conductance +
+  // equivalent current), solve, check node-voltage and junction deltas against SPICE tolerances.
+  const maxIterations = options.maxIterations ?? SPICE_TOLERANCES.maxIterations;
+  const diodeGuess = new Map<string, number>();
+  for (const j of junctionList) diodeGuess.set(j.id, memory.diodeVoltages[j.id] ?? 0);
+  let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
-  for (let iter = 0; iter < 3; iter++) {
+  for (let iter = 0; iter < maxIterations; iter++) {
     const G: number[][] = Array.from({ length: matrixSize }, () => new Array<number>(matrixSize).fill(0));
     const I: number[] = new Array<number>(matrixSize).fill(0);
 
     const stampResistor = (n1: number, n2: number, rOhms: number) => {
       const g = 1 / Math.max(0.05, rOhms);
+      if (n1 > 0) G[n1 - 1][n1 - 1] += g;
+      if (n2 > 0) G[n2 - 1][n2 - 1] += g;
+      if (n1 > 0 && n2 > 0) {
+        G[n1 - 1][n2 - 1] -= g;
+        G[n2 - 1][n1 - 1] -= g;
+      }
+    };
+
+    const stampG = (n1: number, n2: number, g: number) => {
       if (n1 > 0) G[n1 - 1][n1 - 1] += g;
       if (n2 > 0) G[n2 - 1][n2 - 1] += g;
       if (n1 > 0 && n2 > 0) {
@@ -553,33 +632,18 @@ export function solveCircuitElectricalNetwork(
         const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
         stampResistor(nA, nB, rEq);
         stampCurrentSource(nA, nB, geq * prevVc);
-      } else if (def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph') {
-        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
-        const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
-        const vf = Number(props.forwardVoltage ?? 2.0);
-        const vDiff = nodeV[nA] - nodeV[nK];
-        if (iter === 0 || vDiff >= vf * 0.85) {
-          // Conducting piecewise-linear LED: R_on = 15 Ω + offset source Vf
-          const rOn = 15;
-          stampResistor(nA, nK, rOn);
-          stampCurrentSource(nA, nK, vf / rOn);
-        } else {
-          stampResistor(nA, nK, 1e6);
-        }
-      } else if (def.behavior === 'diode' || def.behavior === 'zener') {
-        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
-        const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
-        const vf = Number(props.forwardVoltage ?? 0.7);
-        const vDiff = nodeV[nA] - nodeV[nK];
-        if (iter === 0 || vDiff >= vf * 0.8) {
-          stampResistor(nA, nK, 8);
-          stampCurrentSource(nA, nK, vf / 8);
-        } else if (def.behavior === 'zener' && -vDiff >= Number(props.zenerVoltage ?? 5.1)) {
-          const vz = Number(props.zenerVoltage ?? 5.1);
-          stampResistor(nA, nK, 10);
-          stampCurrentSource(nK, nA, vz / 10);
-        } else {
-          stampResistor(nA, nK, 2e6);
+      } else if (junctionById.has(comp.id)) {
+        const j = junctionById.get(comp.id)!;
+        const g = Math.max(-40 * j.nVt, diodeGuess.get(j.id) ?? 0);
+        const ev = Math.exp(Math.min(g / j.nVt, 80));
+        const idc = j.isSat * (ev - 1);
+        const geq = Math.max(1e-9, (j.isSat * ev) / j.nVt);
+        const ieq = idc - geq * g;
+        stampG(j.nA, j.nK, geq);
+        stampCurrentSource(j.nK, j.nA, ieq);
+        if (j.isZener && j.zenerVoltage !== undefined && -g >= j.zenerVoltage) {
+          stampG(j.nA, j.nK, 1 / 10);
+          stampCurrentSource(j.nK, j.nA, j.zenerVoltage / 10);
         }
       } else if (def.behavior === 'mosfet-n') {
         const nG = getNetIdx(pinEndpointKey(comp.id, 'G'));
@@ -618,8 +682,47 @@ export function solveCircuitElectricalNetwork(
     }
 
     const solved = solveLinearSystem(G, I);
-    nodeV = [0, ...solved.slice(0, numNodes)];
+    const nextV = [0, ...solved.slice(0, numNodes)];
+
+    let settled = iter >= 1;
+    if (settled) {
+      for (let nn = 1; nn <= numNodes; nn++) {
+        const dv = Math.abs(nextV[nn] - nodeV[nn]);
+        if (dv > SPICE_TOLERANCES.vntol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(nextV[nn]), Math.abs(nodeV[nn]))) {
+          settled = false;
+          break;
+        }
+      }
+    }
+    for (const j of junctionList) {
+      const gOld = diodeGuess.get(j.id) ?? 0;
+      const vLim = pnjlim(nextV[j.nA] - nextV[j.nK], gOld, j.nVt, j.vcrit);
+      diodeGuess.set(j.id, vLim);
+      if (settled) {
+        const dv = Math.abs(vLim - gOld);
+        if (dv > SPICE_TOLERANCES.vntol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(vLim), Math.abs(gOld))) settled = false;
+        const iOld = j.isSat * Math.exp(Math.min(gOld / j.nVt, 80));
+        const iNew = j.isSat * Math.exp(Math.min(vLim / j.nVt, 80));
+        if (Math.abs(iNew - iOld) > SPICE_TOLERANCES.abstol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(iNew), Math.abs(iOld))) settled = false;
+      }
+    }
+
+    nodeV = nextV;
     branchCurrents = solved.slice(numNodes, matrixSize);
+    if (settled) {
+      converged = true;
+      break;
+    }
+  }
+  for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  if (!converged) {
+    faults.push({
+      id: 'non-convergence',
+      severity: 'warning',
+      title: 'Simulation did not converge',
+      detail: `Node voltages did not settle within ${maxIterations} Newton iterations (RELTOL ${SPICE_TOLERANCES.reltol}). Showing the last iterate.`,
+      nodeIds: [],
+    });
   }
 
   // Update transient capacitor memory
@@ -680,10 +783,11 @@ export function solveCircuitElectricalNetwork(
     if (def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph') {
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
-      const vf = Number(props.forwardVoltage ?? 2.0);
       const va = nodeV[nA];
       const vk = nodeV[nK];
-      const currentMa = va - vk > vf * 0.85 ? Math.max(0, ((va - vk - vf) / 15) * 1000) : 0;
+      const j = junctionById.get(comp.id);
+      const vak = va - vk;
+      const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, 80)) - 1) * 1000) : 0;
       const brightness = Math.max(0, Math.min(1, currentMa / 15));
       componentStates[comp.id].currentMa = Number(currentMa.toFixed(2));
       componentStates[comp.id].brightness = Number(brightness.toFixed(3));
