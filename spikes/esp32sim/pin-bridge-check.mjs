@@ -45,7 +45,9 @@ const HZ = 160e6;
   for (let k = 1; k < ev.length; k++) assert.notEqual(ev[k].level, ev[k - 1].level, 'edges alternate');
   const ups = ev.filter((e) => e.level === 1).map((e) => e.cycle), periods = ups.slice(1).map((c, k) => c - ups[k]);
   assert.ok(periods.length >= 3 && periods.every((p) => p >= 3500 && p <= 9000), `period ${periods}`);
-  assert.ok(Math.max(...periods) - Math.min(...periods) <= 2, 'steady period');
+  // edge cycles are quantised to the 256-cycle scheduler quantum, so single periods wobble by up to 256; the mean must match the loop (2 x 1000 x 2 insns = 4000)
+  const mean = periods.reduce((a, b) => a + b, 0) / periods.length;
+  assert.ok(Math.max(...periods) - Math.min(...periods) <= 256 && Math.abs(mean - 4000) <= 80, `mean period ${mean}`);
   const st = emu.gpioState(2); assert.ok(st.valid && st.oe);
   assert.equal(emu.pwm(2), null, 'plain GPIO is not hardware PWM');
   ok(`emulator blink: ${ev.length} alternating edges, period ${periods[0]} cycles (${(periods[0] / HZ * 1e6).toFixed(1)} us)`);
@@ -53,7 +55,7 @@ const HZ = 160e6;
 }
 { // mirror (input path round-trip)
   const emu = await createPinEmu({ simDir, board: 'esp32c3' });
-  emu.loadApp(mirrorApp(3, 4)); emu.boot(); emu.observe(true);
+  emu.loadApp(mirrorApp(3, 4)); emu.boot(); emu.observe(true); emu.setInput(3, false); // undriven pad level is chip-defined, so start from a driven low
   emu.run(20_000);
   assert.equal(emu.gpioState(4).out, false);
   emu.setInput(3, true); emu.run(20_000);

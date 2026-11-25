@@ -77,3 +77,28 @@ Question: can esp32sim run with Electron's real security settings and not block 
 - No AGPL code used.
 - Suggested accuracy label if adopted: needs a decision by the lead. It runs the real mask ROM, bootloader and app on a
   model written by a third party, not validated against silicon by Circuit Studio: `generic-model` is the safe claim today.
+
+## GPIO / pin bridge (esp32sim worker -> circuit solver)
+
+Status: prototype, spike branch only. Gate: `ESP32SIM_DIR=... node pin-bridge-check.mjs` (8 checks, real WASM).
+
+**Upstream gap.** The esp32sim WASM C ABI exports no GPIO output, PWM, ADC or edge-log functions (only text `btn`/`gpio` input messages).
+The Rust `SocBus` trait has all of them, so `patches/0001-wasm-gpio-pin-bridge-abi.patch` adds a thin `wasm/src/gpio.rs`
+(set/release input, pad state, hardware PWM, edge log, ADC raw) and one `Vec<u8>` field on `Emu`. It is applied by `run-all.sh`
+to the pinned commit. esp32sim is MIT, so this can be carried as a patch, forked, or offered upstream.
+
+**Layers.**
+- `pins/esp32-pins.mjs`: wrapper over the patched WASM (Node or Worker). Edge log = 16-byte records (cycle u64, pin u32, level u32).
+- `pins/pinBridge.mjs`: pure mapping + `Esp32PinRunner` (BoardRunner-shaped: `step(dtMs)`, `getPinDrives()` -> `McuPinDriveState` keyed `${boardId}:GPIO${n}`).
+  - firmware output: `output` (latch) / hardware `pwm` (LEDC via `pwm_output`) / bit-banged toggling reported as `pwm` with the window-average duty.
+  - solver voltage -> firmware input: threshold with hysteresis (VIH 0.75, VIL 0.25 of VDD, assumed, not checked per chip), applied only on change.
+  - ADC: `voltsToAdcRaw` linear 12 bit, `esp32sim_adc_set_raw`. Approximation, not the real SAR curve.
+- `pins/rv32.mjs`: tiny RV32I assembler for the fixtures (blink, mirror).
+
+**Engine coupling (decision needed).** `simulationEngine.step()` is synchronous; the emulator lives in a Worker. Options:
+1. Lockstep (Atomics.wait / SharedArrayBuffer): exact, but blocks the main thread on emulation speed.
+2. Async with one frame of latency (recommended): main-thread proxy posts `advance(dt)` + input voltages, returns the last cached
+   `getPinDrives()`, accumulates dt while the Worker is busy and reports a real-time factor. Pin latency = one solver frame; sub-frame timing is lost, which the PWM-average mapping partly absorbs.
+
+**Measured.** Blink fixture on the C3: 200 alternating edges, mean period 4000 cycles as the loop predicts; edge cycles are quantised to the 256-cycle scheduler quantum (single periods 3840/4096).
+Not done: the Worker/IPC message layer for pins, real firmware (not hand-assembled) driving pins, S3/classic pin checks, Windows.
