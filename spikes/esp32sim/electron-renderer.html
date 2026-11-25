@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>esp32sim bench</title>
+<script type="module">
+const { ipcRenderer } = require('electron');
+const os = require('os');
+const p = new URLSearchParams(location.search);
+try {
+  const core = await import('file://' + p.get('core'));
+  core.setHost({ readFileSync: require('fs').readFileSync, join: require('path').join, pathToFileURL: (f) => ({ href: 'file://' + f }) });
+  const rows = await core.runAll({ simDir: p.get('simDir'), seconds: +p.get('seconds'), repeats: +p.get('repeats') });
+  ipcRenderer.send('result', JSON.stringify({ runtime: { electron: process.versions.electron, chrome: process.versions.chrome, v8: process.versions.v8, platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model, cpus: os.cpus().length, context: 'renderer' }, rows }));
+} catch (e) { ipcRenderer.send('fail', String(e && e.stack || e)); }
+</script>

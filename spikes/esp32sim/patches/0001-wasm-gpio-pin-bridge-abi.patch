@@ -1,0 +1,179 @@
+diff --git a/wasm/src/gpio.rs b/wasm/src/gpio.rs
+new file mode 100644
+index 0000000..91539c6
+--- /dev/null
++++ b/wasm/src/gpio.rs
+@@ -0,0 +1,142 @@
++//! Pin bridge ABI (Circuit Studio spike): drive GPIO inputs, observe outputs, pulls, PWM and the
++//! pad edge log of the emulated chip. Thin wrappers over `SocBus` (esp-soc/src/soc.rs); no new model.
++use crate::Emu;
++
++/// Drive a GPIO input pad to `level` (nonzero = high) and raise the interrupt re-evaluation, as the page's `btn` input does.
++///
++/// # Safety
++/// `e` must point to a live emulator to which the caller has exclusive access.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_set_input(e: *mut Emu, pin: u32, level: u32) {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    if pin > 255 { return; }
++    let bus = e.m.bus();
++    bus.gpio_set_input(pin as u8, level != 0);
++    *bus.irq_dirty() = true;
++}
++
++/// Stop driving a pad so the chip's programmed pull resolves it again.
++///
++/// # Safety
++/// `e` must point to a live emulator to which the caller has exclusive access.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_release_input(e: *mut Emu, pin: u32) {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    if pin > 255 { return; }
++    let bus = e.m.bus();
++    bus.gpio_release_input(pin as u8);
++    *bus.irq_dirty() = true;
++}
++
++/// GPIO latch, output enable and IO_MUX pulls packed as bit0 output latch, bit1 output enable,
++/// bit2 pull-up, bit3 pull-down, bit4 valid. 0 means the pin does not exist on this chip.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_state(e: *mut Emu, pin: u32) -> u32 {
++    // SAFETY: The caller provides shared access to a live emulator without overlapping mutation.
++    let e = unsafe { &mut *e };
++    if pin > 255 { return 0; }
++    match e.m.bus().gpio_state(pin as u8) {
++        None => 0,
++        Some(s) => 0x10 | s.output as u32 | (s.output_enable as u32) << 1 | (s.pull_up as u32) << 2 | (s.pull_down as u32) << 3,
++    }
++}
++
++/// Low 32 bits of the input level mask (pads 0..31).
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_input_lo(e: *mut Emu) -> u32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    (unsafe { &mut *e }.m.bus().gpio_input() & 0xffff_ffff) as u32
++}
++
++/// High 32 bits of the input level mask (pads 32..63).
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_input_hi(e: *mut Emu) -> u32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    ((unsafe { &mut *e }.m.bus().gpio_input() >> 32) & 0xffff_ffff) as u32
++}
++
++/// Hardware PWM frequency in Hz at a GPIO-matrix output, or -1 when no supported running PWM.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_pwm_hz(e: *mut Emu, pin: u32) -> f64 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    if pin > 255 { return -1.0; }
++    e.m.bus().pwm_output(pin as u8).map_or(-1.0, |(hz, _)| hz)
++}
++
++/// Hardware PWM high-time fraction scaled to 0..65535, or -1 when no supported running PWM.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_pwm_duty(e: *mut Emu, pin: u32) -> i32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    if pin > 255 { return -1; }
++    e.m.bus().pwm_output(pin as u8).map_or(-1, |(_, d)| d as i32)
++}
++
++/// Start or stop recording pad edges (outputs as they reach the board, inputs as they are set).
++///
++/// # Safety
++/// `e` must point to a live emulator to which the caller has exclusive access.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_observe(e: *mut Emu, on: u32) {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    unsafe { &mut *e }.m.bus().observe_gpio(on != 0);
++}
++
++/// Take the edges recorded since the last call into a buffer owned by `e`: 16-byte records,
++/// cycle u64 LE, pin u32 LE, level u32 LE. Returns the record count. The buffer stays valid until the next call.
++///
++/// # Safety
++/// `e` must point to a live emulator to which the caller has exclusive access.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_events_take(e: *mut Emu) -> u32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    let ev = e.m.bus().take_gpio_events();
++    e.gpio_ev.clear();
++    for (cycle, pin, level) in &ev {
++        e.gpio_ev.extend_from_slice(&cycle.to_le_bytes());
++        e.gpio_ev.extend_from_slice(&(*pin as u32).to_le_bytes());
++        e.gpio_ev.extend_from_slice(&(*level as u32).to_le_bytes());
++    }
++    ev.len() as u32
++}
++
++/// Pointer to the records from the last `esp32sim_gpio_events_take`.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_gpio_events_ptr(e: *mut Emu) -> *const u8 {
++    // SAFETY: The caller provides shared access to a live emulator without overlapping mutation.
++    unsafe { &*e }.gpio_ev.as_ptr()
++}
++
++/// Put a post-attenuation 12-bit count on an ADC pad. 1 on success, 0 for an unsupported pad or a count above 4095.
++///
++/// # Safety
++/// `e` must point to a live emulator to which the caller has exclusive access.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_adc_set_raw(e: *mut Emu, pin: u32, raw: u32) -> u32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    if pin > 255 || raw > 4095 { return 0; }
++    e.m.bus().adc_set_raw(pin as u8, raw as u16) as u32
++}
+diff --git a/wasm/src/lib.rs b/wasm/src/lib.rs
+index 7a155ca..f7df3f2 100644
+--- a/wasm/src/lib.rs
++++ b/wasm/src/lib.rs
+@@ -10,6 +10,8 @@ use esp_soc::web::{json_escape, WebServer};
+ use esp_soc::{Machine, Soc, SocBus};
+ 
+ mod machine;
++mod gpio;
++pub use gpio::*;
+ #[cfg(any(test, feature = "psram-tests"))]
+ pub mod psram_tests;
+ mod network;
+@@ -58,6 +60,8 @@ pub struct Emu {
+     nat_left: Vec<u8>,
+     /// the station's frames go to the page (`esp32sim_netmon`)
+     netmon: bool,
++    /// pad edge records from the last `esp32sim_gpio_events_take`
++    gpio_ev: Vec<u8>,
+     booted: bool,
+     /// a mask ROM ELF was loaded: a ROM boot without one would run from empty memory and print nothing
+     rom_loaded: bool,
+@@ -240,7 +244,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
+     Box::into_raw(Box::new(Emu {
+         m,
+         out: Vec::new(), ethernet_out: Vec::new(), ble_out: String::new(), nat: None, nat_out: Vec::new(), nat_left: Vec::new(), netmon: false,
+-        booted: false, rom_loaded: false,
++        gpio_ev: Vec::new(), booted: false, rom_loaded: false,
+         #[cfg(target_arch = "wasm32")]
+         jit: BrowserJit::default(),
+     }))
