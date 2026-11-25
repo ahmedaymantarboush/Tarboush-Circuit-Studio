@@ -11,6 +11,7 @@ const FORBIDDEN_WORDS = /\b(test|tests|testing|trial|demo|demos|todo|sample|samp
 const NEW_IOT_IDS = [
   'esp32-s3-camera-viewer', 'i2s-microphone-level-meter', 'i2s-speaker-tone-player', 'voice-activated-led',
   'nfc-card-reader', 'motion-triggered-vibration-alert', 'oled-clock-with-rtc', 'led-strip-controller',
+  'data-logger-to-sd-card',
 ];
 const kinds = new Set(COMPONENT_CATALOG.map((c) => c.kind));
 const boards = new Map(MCU_CATALOG.map((b) => [b.kind, b]));
@@ -85,5 +86,25 @@ describe('new ESP32 & IoT sample projects', () => {
     const serial = Object.values(engine.getSerialLogs()).join('\n');
     expect(serial.length, 'prints something on the serial monitor').toBeGreaterThan(0);
     expect(serial).not.toMatch(/\b(error|failed|not found|unsupported|undefined|exception)\b/i);
+  });
+});
+
+describe('Data Logger to SD Card really writes to the wired card', () => {
+  const entry = () => DEMO_PROJECTS.find((d) => d.id === 'data-logger-to-sd-card')!;
+  const serial = (mutate?: (p: ReturnType<typeof entry>['project']) => void) => {
+    const proj = JSON.parse(JSON.stringify(entry().project));
+    mutate?.(proj);
+    const e = new SimulationEngine(proj);
+    for (let i = 0; i < 160; i++) e.step(20); // 3.2 s of simulated time
+    return Object.values(e.getSerialLogs()).join('');
+  };
+  it('mounts the card and logs a line per second', () => {
+    const out = serial();
+    expect(out).toContain('SD card ready');
+    expect(out).toMatch(/Logged line 3:/);
+  });
+  it('reports a missing card when the CS wire is removed', () => {
+    const out = serial((p) => { p.wires = p.wires.filter((w) => !(w.to.pinId === 'CS' || w.from.pinId === 'CS')); });
+    expect(out).toContain('SD card not found');
   });
 });
