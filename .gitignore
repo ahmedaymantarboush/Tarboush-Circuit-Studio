@@ -31,3 +31,4 @@ mobile/android/app/build/
 mobile/android/app/src/main/assets/public/
 desktop/node_modules/
 coverage/
+e2e/out/
