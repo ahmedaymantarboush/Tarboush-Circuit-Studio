@@ -1,0 +1,49 @@
+{
+  "runtime": {
+    "node": "22.23.5",
+    "v8": "12.4.254.21-node.57",
+    "platform": "linux",
+    "arch": "x64",
+    "note": "classic ESP32 hello via worker/manifests"
+  },
+  "rows": [
+    {
+      "manifest": "esp32-classic-hello",
+      "jit": true,
+      "board": "esp32dev",
+      "helloOk": true,
+      "panics": 0,
+      "repeats": 5,
+      "insnsM": 5.28,
+      "wallMs": 300,
+      "minsnPerS": 17.6,
+      "minsnPerS_min": 8.3,
+      "minsnPerS_max": 17.9,
+      "xRealTime": 10,
+      "firstHello": {
+        "wallMs": 444.21196000000003,
+        "insns": 4540185,
+        "emuMs": 50.000024999999994
+      }
+    },
+    {
+      "manifest": "esp32-classic-hello",
+      "jit": false,
+      "board": "esp32dev",
+      "helloOk": true,
+      "panics": 0,
+      "repeats": 5,
+      "insnsM": 5.28,
+      "wallMs": 173,
+      "minsnPerS": 30.5,
+      "minsnPerS_min": 28.7,
+      "minsnPerS_max": 30.5,
+      "xRealTime": 17.34,
+      "firstHello": {
+        "wallMs": 90.68629299999975,
+        "insns": 4540185,
+        "emuMs": 50.000024999999994
+      }
+    }
+  ]
+}

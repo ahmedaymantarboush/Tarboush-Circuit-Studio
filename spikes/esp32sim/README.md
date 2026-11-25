@@ -43,6 +43,23 @@ Raw JSON: `results/`. Longer runs (30 s S3, 8 s C3) in `results/linux-node22-lon
 4. esp32sim's own docs claim 103 to 217 Minsn/s (wasm under V8 / native) on its benchmark set. Our C3 rate is higher
    because it counts idle instructions. We did not reproduce their heavy-workload numbers.
 
+## Update 2: Worker + preload bridge prototype (`worker/`)
+Question: can esp32sim run with Electron's real security settings and not block the UI?
+- `worker/main.cjs`: window with `sandbox:true`, `contextIsolation:true`, `nodeIntegration:false`. Custom `esp32sim-app://` scheme
+  serves only an allow-list of files (page, worker, `esp32sim.wasm`, `jit.mjs`) with a strict CSP (`wasm-unsafe-eval` is needed by the WASM JIT).
+- `worker/preload.cjs`: bridge exposes only `loadFirmware(name)` and `boardNames()`. Main reads firmware bytes from the allow-listed
+  directory (manifest name regex, path must stay inside the fw dir) and sends them over IPC.
+- `worker/worker.mjs`: dedicated Web Worker runs the WASM in 2 M-cycle slices and streams serial text to the page.
+- `worker/test-main.cjs`: UI-free test, 23 checks, all pass on Linux: isolation flags, no `require/process/Buffer` in the page,
+  bridge refuses 6 bad manifest names, S3 and classic ESP32 hello_world print `Hello world!` through the Worker, classic prints the ROM banner and
+  2nd stage bootloader, serial arrives in many messages, page event-loop gap under 300 ms (measured 1 to 10 ms), no panic.
+  Mutation check: flipping `nodeIntegration` to true makes the gate fail.
+- Classic ESP32 hello manifest is ours (`worker/manifests/esp32-classic-hello.json`, board `esp32dev`, 4 MB flash) using the upstream
+  classic hello binaries (CC0 app, ESP-IDF 5.5.4) and ROM `esp32_rev300_rom.elf`. Classic hello, Node 22, 3 s: 5.28 M insns, 173 ms wall, 30.5 Minsn/s (JIT off), 17.6 (JIT on). `results/linux-node22-classic-3s.json`.
+- Windows: see `WINDOWS.md` and `run-all.sh`. Not run on Windows.
+- Still not done: GPIO/pin bridge to the solver, pause/stop UI, packaging the wasm with electron-builder, S3 first-hello timing on a slow disk.
+- Test gaps: the sandbox/CSP check runs on Linux Electron 33 only; the `--no-sandbox` flag in `electron-main.cjs` is the benchmark window only (not the bridge app).
+
 ## NOT verified
 - **Windows was not run.** The sandbox is Linux. The WASM bytes are platform independent and Electron 33 on Windows
   uses the same Chromium 130 / V8 13.0, so a similar rate is expected, but that is an inference. The build commands

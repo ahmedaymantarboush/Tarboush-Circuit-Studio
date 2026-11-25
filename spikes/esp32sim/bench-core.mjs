@@ -17,7 +17,9 @@ export async function runCase({ simDir, manifest, jit, seconds, wasmPath }) {
   const { readFileSync, join, pathToFileURL } = await host();
   const fwDir = join(simDir, 'web', 'wasm', 'fw');
   const { createJitHost } = await import(pathToFileURL(join(simDir, 'web', 'wasm', 'jit.mjs')).href);
-  const m = JSON.parse(readFileSync(join(fwDir, `${manifest}.json`), 'utf8'));
+  const ownDir = new URL('./worker/manifests/', import.meta.url);
+  let m;
+  try { m = JSON.parse(readFileSync(new URL(`${manifest}.json`, ownDir), 'utf8')); } catch { m = JSON.parse(readFileSync(join(fwDir, `${manifest}.json`), 'utf8')); }
   const enc = new TextEncoder(), dec = new TextDecoder();
   const logs = [];
   let w;
@@ -63,7 +65,7 @@ export async function runCase({ simDir, manifest, jit, seconds, wasmPath }) {
 }
 
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
-export async function runAll({ simDir, manifests = ['hello', 'c3-hello'], seconds = 3, repeats = 5, wasmPath }) {
+export async function runAll({ simDir, manifests = ['hello', 'esp32-classic-hello', 'c3-hello'], seconds = 3, repeats = 5, wasmPath }) {
   const rows = [];
   for (const manifest of manifests) for (const jit of [true, false]) {
     const rs = [];
