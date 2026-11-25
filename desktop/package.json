@@ -11,7 +11,7 @@
   },
   "dependencies": {},
   "devDependencies": {
-    "electron": "42.11.18",
+    "electron": "43.8.13",
     "electron-builder": "^25.1.8"
   },
   "build": {
