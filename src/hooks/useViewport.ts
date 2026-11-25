@@ -20,6 +20,16 @@ function readWindowDims() {
   return { width: w, height: h };
 }
 
+/**
+ * Phones count as mobile in both orientations: a rotated phone (e.g. 844x390) is wide but only
+ * ~390 px tall, and the desktop toolbars would fill the whole screen.
+ */
+export function classifyViewport(width: number, height: number): Pick<ViewportState, 'isMobile' | 'isTablet' | 'isDesktop'> {
+  const isMobile = width <= 768 || (height <= 500 && width <= 950);
+  const isTablet = !isMobile && width <= 1100;
+  return { isMobile, isTablet, isDesktop: !isMobile && !isTablet };
+}
+
 export function useViewport(previewMode: DevicePreviewMode = 'auto'): ViewportState {
   const [dims, setDims] = useState(readWindowDims);
 
@@ -64,14 +74,5 @@ export function useViewport(previewMode: DevicePreviewMode = 'auto'): ViewportSt
     };
   }
 
-  const isMobile = dims.width <= 768;
-  const isTablet = dims.width > 768 && dims.width <= 1100;
-  return {
-    width: dims.width,
-    height: dims.height,
-    isMobile,
-    isTablet,
-    isDesktop: !isMobile && !isTablet,
-    previewMode,
-  };
+  return { width: dims.width, height: dims.height, ...classifyViewport(dims.width, dims.height), previewMode };
 }

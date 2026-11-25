@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Redo2,
+  Undo2,
   Activity,
   BookOpen,
   Check,
@@ -28,6 +30,7 @@ import {
 import type { BoardDefinition, TcsBoard } from '../types/circuit';
 import { getBoardDefinition, isEspBoard } from '../catalog/mcuCatalog';
 import type { SiteRoute } from './SiteHeader';
+import { PLAIN_LABELS } from '../services/plainLabels';
 
 export type EditorLayoutMode = 'code' | 'both' | 'circuit';
 
@@ -97,6 +100,8 @@ interface Props {
   onOpenShare: () => void;
   onOpenFlashUsb: () => void;
   onOpenRecord: () => void;
+  /** Opens the first-run guided tour. */
+  onStartTour?: () => void;
 }
 
 export const EditorMenuBar: React.FC<Props> = ({
@@ -164,6 +169,7 @@ export const EditorMenuBar: React.FC<Props> = ({
   onOpenShare,
   onOpenFlashUsb,
   onOpenRecord,
+  onStartTour,
 }) => {
   const [openMenu, setOpenMenu] = useState<'file' | 'edit' | 'view' | 'simulate' | 'tools' | 'help' | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -234,13 +240,13 @@ export const EditorMenuBar: React.FC<Props> = ({
           )}
 
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title="Add Part">
-            <Plus size={12} /> Part
+            <Plus size={12} /> {PLAIN_LABELS.addPart}
           </button>
-          <button className="btn btn-sm" onClick={onOpenHexUpload} title="Upload .HEX">
-            .HEX
+          <button className="btn btn-sm" onClick={onOpenHexUpload} title="Load a firmware file (.hex)">
+            {PLAIN_LABELS.loadFirmware}
           </button>
           <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio} title="AI Assistant">
-            <Sparkles size={12} /> AI
+            <Sparkles size={12} /> {PLAIN_LABELS.aiHelp}
           </button>
         </div>
       </div>
@@ -364,6 +370,7 @@ export const EditorMenuBar: React.FC<Props> = ({
               {menuBtn('help', 'Help')}
               {openMenu === 'help' && (
                 <div className="dropdown-menu">
+                  <button className="dropdown-item" onClick={() => { onStartTour?.(); setOpenMenu(null); }}>Take the tour</button>
                   <button className="dropdown-item" onClick={() => { onOpenVerify('shortcuts'); setOpenMenu(null); }}>Keyboard Shortcuts</button>
                   <button className="dropdown-item" onClick={() => { onNavigate('docs'); setOpenMenu(null); }}>Documentation & SDK Guides</button>
                   <button className="dropdown-item" onClick={() => { onNavigate('examples'); setOpenMenu(null); }}>16+ Circuit Examples</button>
@@ -442,7 +449,7 @@ export const EditorMenuBar: React.FC<Props> = ({
         {/* Left: Compile, Run, Timer, Step, Reset, Verify */}
         <div className="toolbar-group">
           <button className="btn btn-sm" onClick={onCompile} title="Compile Firmware & Validate Netlist">
-            <Check size={13} color="#4ade80" /> Compile
+            <Check size={13} color="#4ade80" /> {PLAIN_LABELS.check}
           </button>
           <button className={`btn btn-sm ${isRunning ? 'btn-danger' : 'btn-success'}`} onClick={onToggleRun}>
             {isRunning ? <Pause size={13} /> : <Play size={13} />}
@@ -457,6 +464,12 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm" onClick={onReset} title="Reset Simulation">
             <RotateCcw size={12} />
           </button>
+          <button className="btn btn-sm" disabled={!canUndo} onClick={onUndo} title="Undo (Ctrl+Z)" aria-label={PLAIN_LABELS.undo}>
+            <Undo2 size={12} /> {PLAIN_LABELS.undo}
+          </button>
+          <button className="btn btn-sm" disabled={!canRedo} onClick={onRedo} title="Redo (Ctrl+Y)" aria-label={PLAIN_LABELS.redo}>
+            <Redo2 size={12} /> {PLAIN_LABELS.redo}
+          </button>
           <select className="select" style={{ padding: '2px 6px', fontSize: 11 }} value={simSpeed} onChange={(e) => onChangeSpeed(Number(e.target.value))}>
             <option value={0.5}>0.5x</option>
             <option value={1}>1x</option>
@@ -464,7 +477,7 @@ export const EditorMenuBar: React.FC<Props> = ({
             <option value={4}>4x</option>
           </select>
           <button className="btn btn-sm" onClick={() => onOpenVerify('verify')} title="Pre-Flight Electrical Verification">
-            <ShieldCheck size={12} color="#4ade80" /> Verify
+            <ShieldCheck size={12} color="#4ade80" /> {PLAIN_LABELS.checkCircuit}
           </button>
         </div>
 
@@ -498,43 +511,43 @@ export const EditorMenuBar: React.FC<Props> = ({
             );
           })}
           <button className="btn btn-sm" onClick={onOpenPicker} title="Add Another MCU Board to Multi-Board Simulation">
-            <Plus size={11} /> Board
+            <Plus size={11} /> {PLAIN_LABELS.addBoard}
           </button>
         </div>
 
         {/* Right: Quick Component, HEX, SDK, Custom Part, Datasheet, USB Flash, AI, Console */}
         <div className="toolbar-group">
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker}>
-            <Plus size={12} /> Add Part
+            <Plus size={12} /> {PLAIN_LABELS.addPart}
           </button>
           <button className="btn btn-sm" onClick={onOpenHexUpload}>
-            <Upload size={12} /> .HEX
+            <Upload size={12} /> {PLAIN_LABELS.loadFirmware}
           </button>
           {activeBoardDef && isEspBoard(activeBoardDef) && (
             <button className="btn btn-sm btn-warning" onClick={onOpenSdkConfig}>
-              <Sliders size={11} /> sdkconfig
+              <Sliders size={11} /> {PLAIN_LABELS.espSettings}
             </button>
           )}
           <button className="btn btn-sm" onClick={onOpenLibraries}>
-            <Package size={12} /> Libs
+            <Package size={12} /> {PLAIN_LABELS.libraries}
           </button>
           <button className="btn btn-sm" onClick={onOpenComponentStudio} title="Easy Component Builder & Editor">
-            <Wrench size={12} /> Part Studio
+            <Wrench size={12} /> {PLAIN_LABELS.buildPart}
           </button>
           <button className="btn btn-sm" onClick={onOpenCustomChip} title="Custom IC Chip Builder">
-            <Cpu size={12} /> Chip
+            <Cpu size={12} /> {PLAIN_LABELS.buildChip}
           </button>
           <button className="btn btn-sm" onClick={onOpenDatasheets}>
-            <BookOpen size={12} /> Datasheets
+            <BookOpen size={12} /> {PLAIN_LABELS.datasheets}
           </button>
           <button className="btn btn-sm" onClick={onOpenFlashUsb} title="Flash Real Board over WebSerial USB">
-            <Usb size={12} /> Flash
+            <Usb size={12} /> {PLAIN_LABELS.sendToBoard}
           </button>
           <button className="btn btn-sm" onClick={onOpenIotGateway} title="Virtual Wi-Fi & MQTT Gateway">
             <Wifi size={12} />
           </button>
           <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio}>
-            <Sparkles size={12} /> AI
+            <Sparkles size={12} /> {PLAIN_LABELS.aiHelp}
           </button>
           <button
             className={`btn btn-sm ${bottomDockOpen ? 'btn-primary' : ''}`}

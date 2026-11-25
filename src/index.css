@@ -1184,3 +1184,63 @@ button {
   0% { opacity: 0.75; }
   100% { opacity: 0; }
 }
+
+/* ---- Touch and small-screen usability ---- */
+@media (pointer: coarse) {
+  .btn,
+  .btn-sm {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .btn-sm {
+    font-size: 12px;
+  }
+  .tab-btn {
+    min-height: 44px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .pin-hit {
+    position: absolute;
+  }
+  .pin-hit::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+  .canvas-floating-bar {
+    gap: 8px;
+  }
+  .mobile-tab-btn {
+    min-height: 48px;
+  }
+  .canvas-floating-bar button[title^='Wire Color'] {
+    width: 30px !important;
+    height: 30px !important;
+  }
+}
+
+/* Phones (portrait or rotated): modals use the whole screen */
+@media (max-width: 768px), (max-height: 500px) and (max-width: 950px) {
+  .modal-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+  .modal-card {
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .modal-header {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+}
