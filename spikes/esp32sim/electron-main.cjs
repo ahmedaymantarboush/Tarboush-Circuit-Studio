@@ -5,7 +5,7 @@
 // usage: ESP32SIM_DIR=... electron electron-main.cjs [seconds] [repeats]
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
-app.commandLine.appendSwitch('no-sandbox'); // CI/container only; remove on a normal desktop
+if (process.platform === 'linux') app.commandLine.appendSwitch('no-sandbox'); // Linux containers only; macOS/Windows run with the normal sandbox
 app.disableHardwareAcceleration();
 ipcMain.on('result', (_e, json) => { process.stdout.write(json + '\n'); app.exit(0); });
 ipcMain.on('fail', (_e, msg) => { process.stderr.write('FAIL ' + msg + '\n'); app.exit(1); });
