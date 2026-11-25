@@ -89,6 +89,7 @@ import { ToolchainModal } from './components/ToolchainModal';
 import { OpenProjectModal, type ProjectLink } from './components/OpenProjectModal';
 import { folders as studioFolders } from './services/studioBackend';
 import { saveProjectToHandle } from './services/projectFolders';
+import { buildReport } from './services/buildReport';
 import { IotGatewayModal } from './components/IotGatewayModal';
 import {
   BoardOptionsModal,
@@ -504,51 +505,41 @@ export function App() {
     : [];
 
   const handleCompile = (openConsole = true) => {
-    const logs: string[] = [];
-    const nowStr = new Date().toLocaleTimeString();
-    logs.push(`[${nowStr}] Tarboush Toolchain Build Started (${project.name})`);
-    if (project.boards.length === 0) {
-      logs.push(`  Mode: Pure Analog SPICE (MNA Nodal Solver)`);
-      logs.push(`  Components: ${project.components.length}, Wires: ${project.wires.length}`);
-      logs.push(`  Build Status: READY (0 errors, ${telemetry.faults.length} electrical notice(s))`);
-    } else {
-      project.boards.forEach((b) => {
+    const report = buildReport({
+      projectName: project.name,
+      now: new Date(),
+      components: project.components.length,
+      wires: project.wires.length,
+      faults: telemetry.faults,
+      boards: project.boards.map((b) => {
         const def = getBoardDefinition(b.boardKind, customBoards);
-        const files = project.fileGroups[b.activeFileGroupId] ?? [];
-        const bytes = b.firmwareBinary
-          ? b.firmwareBinary.totalBytes
-          : Math.max(1820, files.reduce((s, f) => s + f.content.length * 14, 0));
-        const flashPct = ((bytes / Math.max(1, def.flashKb * 1024)) * 100).toFixed(1);
-        const tc =
-          b.languageMode === 'espidf'
-            ? `xtensa/riscv-esp-idf v5.2 (${b.sdkConfig?.cpuFreqMhz ?? def.clockMhz}MHz)`
-            : b.languageMode === 'stm32hal'
-            ? 'arm-none-eabi-gcc (STM32Cube HAL)'
-            : b.languageMode === 'micropython'
-            ? 'mpy-cross Bytecode Verifier'
-            : b.languageMode === 'hex'
-            ? `Direct Binary (${b.firmwareBinary?.fileName ?? 'flash.hex'})`
-            : def.family === 'avr8'
-            ? 'avr-gcc (avr8js)'
-            : 'arm-none-eabi-gcc';
-        logs.push(`  Board [${b.id}]: ${def.name} · ${tc}`);
-        logs.push(`  Flash usage: ${bytes} / ${def.flashKb * 1024} bytes (${flashPct}%) | SRAM: ~${Math.round(def.ramKb * 0.14)} / ${def.ramKb} KB`);
-      });
-      logs.push(`Build succeeded with 0 errors. Netlist: ${project.components.length} components, ${project.wires.length} wires.`);
-    }
-    setBuildLogs(logs);
+        return {
+          id: b.id,
+          name: def.name,
+          family: def.family,
+          languageMode: b.languageMode,
+          flashKb: def.flashKb,
+          ramKb: def.ramKb,
+          files: project.fileGroups[b.activeFileGroupId] ?? [],
+          firmwareBinary: b.firmwareBinary
+            ? { fileName: b.firmwareBinary.fileName, totalBytes: b.firmwareBinary.totalBytes, format: b.firmwareBinary.format }
+            : undefined,
+        };
+      }),
+    });
+    setBuildLogs(report.lines);
     rebuildEngine(project);
-    if (openConsole) {
+    if (openConsole || !report.ok) {
       setBottomDockOpen(true);
       setDockTab('build');
     }
-    showToast('Compile & netlist check succeeded (0 errors)');
+    showToast(report.ok ? 'Check passed (nothing was compiled)' : `Check failed: ${report.errors} error(s). See the Build tab.`);
+    return report.ok;
   };
 
   const handleToggleRun = () => {
     if (!isRunning) {
-      handleCompile(false);
-      setIsRunning(true);
+      if (handleCompile(false)) setIsRunning(true);
     } else {
       setIsRunning(false);
     }
