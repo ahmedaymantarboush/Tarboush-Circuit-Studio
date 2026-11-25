@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCAN = ['src', 'server', 'scripts', 'desktop', 'mobile', 'public', 'spikes'];
-const SKIP = new Set(['node_modules', 'dist', 'release', '.cache', 'build']);
+const SKIP = new Set(['node_modules', 'dist', 'release', '.cache', 'build', '.esp32sim-src']);
 const TEXT = /\.(ts|tsx|js|mjs|cjs|json|css|html|md|svg|webmanifest)$/;
 const problems = [];
 
