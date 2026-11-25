@@ -30,3 +30,14 @@ export function loadDraft(storage: StorageLike | null | undefined): Draft | null
     return null;
   }
 }
+
+/** Write one key and report failure by name, so each caller can tell the user what was not saved. */
+export function trySetItem(storage: StorageLike | null | undefined, key: string, value: string, label: string): SaveResult {
+  if (!storage) return { ok: false, error: `${label} could not be saved: browser storage is unavailable.` };
+  try {
+    storage.setItem(key, value);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: `${label} could not be saved: browser storage is full or blocked. Export to a file.` };
+  }
+}

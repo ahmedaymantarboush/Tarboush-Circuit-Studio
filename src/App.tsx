@@ -91,7 +91,8 @@ import { folders as studioFolders } from './services/studioBackend';
 import { saveProjectToHandle } from './services/projectFolders';
 import { buildReport } from './services/buildReport';
 import { needsRebuildOnRun } from './services/runControl';
-import { saveDraft, loadDraft } from './services/autosave';
+import { saveDraft, loadDraft, trySetItem } from './services/autosave';
+import { resolveShortcut } from './services/shortcuts';
 import { IotGatewayModal } from './components/IotGatewayModal';
 import {
   BoardOptionsModal,
@@ -379,11 +380,8 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(CUSTOM_COMP_STORAGE, JSON.stringify(customComponents));
-    } catch {
-      // ignore
-    }
+    const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, CUSTOM_COMP_STORAGE, JSON.stringify(customComponents), 'Custom parts');
+    if (!r.ok && customComponents.length > 0) showToast(r.error ?? 'Custom parts could not be saved');
   }, [customComponents]);
 
   useEffect(() => {
@@ -409,11 +407,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SAVED_PROJ_STORAGE, JSON.stringify(savedWorkspaces));
-    } catch {
-      // ignore
-    }
+    const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, SAVED_PROJ_STORAGE, JSON.stringify(savedWorkspaces), 'My Projects');
+    if (!r.ok && savedWorkspaces.length > 0) showToast(r.error ?? 'My Projects could not be saved');
   }, [savedWorkspaces]);
 
   const setProject = (updater: React.SetStateAction<TcsProject>, recordHistory = true) => {
@@ -937,6 +932,40 @@ export function App() {
       showToast(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (e: KeyboardEvent) => {
+    if (route !== 'editor') return;
+    const action = resolveShortcut(e);
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'toggleRun') handleToggleRun();
+    else if (action === 'undo') handleUndo();
+    else if (action === 'redo') handleRedo();
+    else if (action === 'save') { if (projectLink) void handleSaveLinked(); else handleSaveToBrowser(); }
+    else if (action === 'delete') {
+      if (selectedWireId) {
+        const wId = selectedWireId;
+        setProject((p) => ({ ...p, wires: p.wires.filter((w) => w.id !== wId) }));
+        setSelectedWireId(null);
+      } else if (selectedNodeId && project.components.some((c) => c.id === selectedNodeId)) {
+        // Boards are selected by default, so Delete only removes parts (use the Delete button for boards).
+        const id = selectedNodeId;
+        setProject((p) => ({
+          ...p,
+          boards: p.boards.filter((b) => b.id !== id),
+          components: p.components.filter((c) => c.id !== id),
+          wires: p.wires.filter((w) => w.from.nodeId !== id && w.to.nodeId !== id),
+        }));
+        setSelectedNodeId(null);
+      }
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const handleOpenTcsFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
