@@ -13,6 +13,8 @@ import {
   type PartDefinition,
   type PartValidationError,
 } from './partSchema';
+import type { KernelParams, ParamSource, SubcircuitElement } from '../simulation/models/types';
+import { validateElectrical } from '../simulation/models/validate';
 
 /** Electrical model as a SPICE subcircuit. `pinOrder` lists part pin ids in .subckt node order. */
 export interface SpiceElectrical {
@@ -24,19 +26,41 @@ export interface SpiceElectrical {
   vendorModelFile?: string;
 }
 
+/** Primitive: one built-in solver kernel covers the part (resistor, capacitor, led-pwl, ...). */
+export interface PrimitiveElectrical {
+  type: 'primitive';
+  kernel: string;
+  params?: KernelParams;
+}
+
+/** Structured subcircuit: internal netlist of kernel elements, pins mapped by pin id. */
+export interface SubcircuitElectrical {
+  type: 'subcircuit';
+  nodes: string[];
+  elements: SubcircuitElement[];
+  /** external pin id -> internal node name */
+  pinMap: Record<string, string>;
+}
+
 /** Behavioral / bus device: logic lives in behavior.ts. */
 export interface BehavioralElectrical {
   type: 'behavioral';
   bus?: 'i2c' | 'spi' | 'uart' | 'i2s' | 'onewire' | 'gpio' | 'analog';
   i2cAddress?: number;
+  /** Supply pins and typical draw, fed into the power ledger (Simulation team). */
+  supply?: { vccPin: string; gndPin: string; currentMa: ParamSource };
+  /** Bus pins excluded from the analog matrix (documentation + future net hygiene). */
+  busPins?: string[];
 }
 
-export type PartElectrical = SpiceElectrical | BehavioralElectrical;
+export type PartElectrical = PrimitiveElectrical | SubcircuitElectrical | SpiceElectrical | BehavioralElectrical;
 
 export interface PartModule {
   part: PartDefinition;
   /** Required unless accuracy is `visual-only`. */
   electrical?: PartElectrical;
+  /** What the model reports back (telemetry keys, fault ids) so panels stay generic. */
+  claims?: { telemetry?: string[]; faults?: string[] };
 }
 
 /** Runtime behaviour hook for behavioral parts. Kept deliberately small; the solver contract extends it. */
@@ -100,5 +124,7 @@ export function validatePartModule(mod: PartModule, folder?: string): SdkError[]
   if (e?.type === 'behavioral' && e.bus === 'i2c' && (e.i2cAddress === undefined || e.i2cAddress < 0x08 || e.i2cAddress > 0x77)) {
     err('bad-i2c-address', 'i2c parts need i2cAddress in 0x08..0x77');
   }
+  // Simulation team: pin/kernel/capability validation of the electrical block.
+  if (e) for (const ve of validateElectrical(p, e)) err(ve.code, ve.message);
   return errs;
 }

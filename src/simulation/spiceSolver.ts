@@ -11,6 +11,10 @@ import type {
 } from '../types/circuit';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
+import { getRegisteredPart } from '../parts/registry';
+import type { PartBehavior, PartElectrical } from '../parts/sdk';
+import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, type HostEnv } from './models/host';
+import { resolveParam } from './models/registry';
 
 export interface McuPinDriveState {
   mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac';
@@ -57,12 +61,15 @@ class UnionFind {
 export interface SpiceMemoryState {
   capacitorVoltages: Record<string, number>;
   simTimeSec: number;
+  /** Live behavioral-part instances (SDK behavior.ts), keyed by component id. */
+  behaviors: Record<string, PartBehavior>;
 }
 
 export function createSpiceMemory(): SpiceMemoryState {
   return {
     capacitorVoltages: {},
     simTimeSec: 0,
+    behaviors: {},
   };
 }
 
@@ -266,6 +273,15 @@ export function solveCircuitElectricalNetwork(
 
   for (const ep of allEndpoints) {
     getNetIdx(ep);
+  }
+
+  // SDK parts: pre-register subcircuit internal nodes so they exist in the matrix.
+  const sdkModels = new Map<string, PartElectrical>();
+  for (const { comp } of compMap.values()) {
+    const mod = getRegisteredPart(comp.kind);
+    if (!mod?.electrical) continue;
+    sdkModels.set(comp.id, mod.electrical);
+    for (const n of sdkInternalNodes(mod.electrical, comp.kind)) getNetIdx(`${comp.id}$${n}`);
   }
 
   const numNodes = netRoots.length - 1; // excluding GND (node 0)
@@ -479,9 +495,31 @@ export function solveCircuitElectricalNetwork(
       }
     }
 
+    // Host environment for SDK part models (electrical block from src/parts/<kind>/part.ts)
+    const makeEnv = (comp: TcsComponent, props: Record<string, unknown>): HostEnv => ({
+      compId: comp.id,
+      kind: comp.kind,
+      props,
+      iter,
+      dt: Math.max(0.001, dtSec),
+      simTime: memory.simTimeSec,
+      nodeV,
+      pinNode: (p) => getNetIdx(pinEndpointKey(comp.id, p)),
+      internalNode: (name) => getNetIdx(`${comp.id}$${name}`),
+      stampConductance: stampResistor,
+      stampCurrentSource,
+      state: memory.capacitorVoltages,
+      behaviors: memory.behaviors,
+    });
+
     // Stamp passive and active components
     for (const { comp, def } of compMap.values()) {
       const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+      const sdkSpec = sdkModels.get(comp.id);
+      if (sdkSpec) {
+        stampSdkModel(sdkSpec, makeEnv(comp, props));
+        continue;
+      }
       if (def.behavior === 'resistor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
@@ -601,8 +639,35 @@ export function solveCircuitElectricalNetwork(
     totalCurrentMa += def.hasWifi ? 65 : 22;
   }
 
+  const noStamp = () => {
+    throw new Error('SDK models may only stamp during the solve');
+  };
   for (const { comp, def } of compMap.values()) {
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
+    const sdkSpec = sdkModels.get(comp.id);
+    if (sdkSpec) {
+      const env: HostEnv = {
+        compId: comp.id,
+        kind: comp.kind,
+        props,
+        iter: 0,
+        dt: Math.max(0.001, dtSec),
+        simTime: memory.simTimeSec,
+        nodeV,
+        pinNode: (p) => getNetIdx(pinEndpointKey(comp.id, p)),
+        internalNode: (name) => getNetIdx(`${comp.id}$${name}`),
+        stampConductance: noStamp,
+        stampCurrentSource: noStamp,
+        state: memory.capacitorVoltages,
+        behaviors: memory.behaviors,
+      };
+      sdkCommitState(sdkSpec, env);
+      Object.assign(componentStates[comp.id], sdkTelemetry(sdkSpec, env));
+      if (sdkSpec.type === 'behavioral' && sdkSpec.supply) {
+        totalCurrentMa += resolveParam(sdkSpec.supply.currentMa, props, 0);
+      }
+      continue;
+    }
     if (def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph') {
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
