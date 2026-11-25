@@ -1,0 +1,90 @@
+{
+  "runtime": {
+    "electron": "33.4.11",
+    "chrome": "130.0.6723.191",
+    "v8": "13.0.245.25-electron.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "cpus": 1,
+    "context": "renderer"
+  },
+  "rows": [
+    {
+      "manifest": "hello",
+      "jit": true,
+      "board": "none",
+      "helloOk": true,
+      "panics": 0,
+      "repeats": 5,
+      "insnsM": 4.29,
+      "wallMs": 1297,
+      "minsnPerS": 3.3,
+      "minsnPerS_min": 2.5,
+      "minsnPerS_max": 3.3,
+      "xRealTime": 2.31,
+      "firstHello": {
+        "wallMs": 1067,
+        "insns": 3477845,
+        "emuMs": 16.666666666666668
+      }
+    },
+    {
+      "manifest": "hello",
+      "jit": false,
+      "board": "none",
+      "helloOk": true,
+      "panics": 0,
+      "repeats": 5,
+      "insnsM": 4.29,
+      "wallMs": 126,
+      "minsnPerS": 34.1,
+      "minsnPerS_min": 33.2,
+      "minsnPerS_max": 35.2,
+      "xRealTime": 23.81,
+      "firstHello": {
+        "wallMs": 75.60000000003492,
+        "insns": 3477845,
+        "emuMs": 16.666666666666668
+      }
+    },
+    {
+      "manifest": "c3-hello",
+      "jit": true,
+      "board": "esp32c3",
+      "helloOk": true,
+      "panics": 0,
+      "repeats": 5,
+      "insnsM": 480,
+      "wallMs": 1338,
+      "minsnPerS": 358.9,
+      "minsnPerS_min": 339.5,
+      "minsnPerS_max": 370,
+      "xRealTime": 2.24,
+      "firstHello": {
+        "wallMs": 201.60000000003492,
+        "insns": 4000000,
+        "emuMs": 25
+      }
+    },
+    {
+      "manifest": "c3-hello",
+      "jit": false,
+      "board": "esp32c3",
+      "helloOk": true,
+      "panics": 0,
+      "repeats": 5,
+      "insnsM": 480,
+      "wallMs": 1170,
+      "minsnPerS": 410.4,
+      "minsnPerS_min": 404.4,
+      "minsnPerS_max": 411.5,
+      "xRealTime": 2.56,
+      "firstHello": {
+        "wallMs": 51.100000000034925,
+        "insns": 4000000,
+        "emuMs": 25
+      }
+    }
+  ]
+}

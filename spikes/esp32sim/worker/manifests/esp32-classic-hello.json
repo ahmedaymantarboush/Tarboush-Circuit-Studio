@@ -1,0 +1,2 @@
+{ "board": "esp32dev", "flash_mb": 4, "psram_mb": 0,
+  "files": { "rom": "esp32_rev300_rom.elf", "bootloader": "public/classic-hello-bootloader.bin", "ptable": "public/classic-hello-ptable.bin", "app": "public/classic-hello_world.bin" } }

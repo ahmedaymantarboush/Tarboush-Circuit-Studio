@@ -1,0 +1,3 @@
+{ "name": "esp32sim-spike", "private": true, "version": "0.0.0", "description": "Isolated experiment: esp32sim (WASM) in Electron, Worker + preload bridge, Minsn/s on hello_world",
+  "scripts": { "smoke": "node smoke-check.mjs", "test:pins": "node pin-bridge-check.mjs", "test:bridge": "electron worker/test-main.cjs", "bench": "node bench.mjs 3 5", "bench:electron": "electron electron-main.cjs 3 5", "all": "sh ./run-all.sh" },
+  "devDependencies": { "electron": "^33.0.0" } }
