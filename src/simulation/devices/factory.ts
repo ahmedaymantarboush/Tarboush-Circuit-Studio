@@ -1,6 +1,6 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
-import { AckDevice, Ds3231, I2cBus, Mpu6050, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { AckDevice, Ds3231, I2cBus, Mpu6050, Ov2640Sccb, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. */
 export function buildNets(project: TcsProject) {
@@ -22,7 +22,7 @@ export function buildNets(project: TcsProject) {
 }
 
 /** Minimum supply (V) at which each part's I2C interface works (datasheet VDD minimum; modules with a regulator need their rail). */
-const MIN_VDD: Record<string, number> = { mpu6050: 2.375, 'ds3231-rtc': 2.3, 'oled-sh1106-i2c': 2.5, 'oled-ssd1306-i2c': 2.5, 'pn532-nfc': 2.7 };
+const MIN_VDD: Record<string, number> = { mpu6050: 2.375, 'ds3231-rtc': 2.3, 'oled-sh1106-i2c': 2.5, 'oled-ssd1306-i2c': 2.5, 'pn532-nfc': 2.7, 'ov2640-camera': 3.0 };
 
 interface Ctx {
   project: () => TcsProject;
@@ -56,6 +56,16 @@ function modelFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cDe
       return new Ssd1306(address || 0x3c, supply);
     case 'pn532-nfc':
       return new Pn532(ctx.nfcTag, supply);
+    case 'ov2640-camera': {
+      // Module pulls (Arducam/Waveshare breakout schematics): PWDN pulled down, RESET pulled up; explicit wiring wins.
+      // PWDN high or an explicitly wired RESET held low silences the SCCB interface, like the real sensor.
+      const rstWired = () =>
+        ctx.project().wires.some(
+          (wr) => (wr.from.nodeId === comp.id && wr.from.pinId === 'RST') || (wr.to.nodeId === comp.id && wr.to.pinId === 'RST'),
+        );
+      const active = () => supply() && ctx.voltage(comp.id, 'PWDN') < 1.65 && (!rstWired() || ctx.voltage(comp.id, 'RST') >= 1.65);
+      return new Ov2640Sccb(0x30, active);
+    }
     default:
       return address ? new AckDevice(address, def.partNumber || comp.kind, supply) : null;
   }

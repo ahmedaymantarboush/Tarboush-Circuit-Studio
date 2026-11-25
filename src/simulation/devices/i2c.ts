@@ -165,6 +165,48 @@ export class Ds3231 implements I2cDevice {
   }
 }
 
+// ───────────────────────────── OV2640 SCCB slave (camera breakout) ─────────────────────────────
+/**
+ * OV2640 SCCB (I2C) register interface at 0x30. Bank select at 0xFF; sensor bank (1) reports
+ * PID=0x26 (0x0A), VER=0x42 (0x0B), MIDH=0x7F (0x1C), MIDL=0xA2 (0x1D) per the OV2640 datasheet.
+ * Register reads do not auto-increment on this chip. The caller gates `active` on power, PWDN low
+ * and RESET high: in power-down or reset the SCCB interface does not answer (real behavior).
+ */
+export class Ov2640Sccb implements I2cDevice {
+  readonly label = 'OV2640';
+  private bank = 0;
+  private regAddr = 0;
+  private banks = [new Uint8Array(256), new Uint8Array(256)];
+
+  constructor(public address = 0x30, private active: () => boolean = () => true) {
+    this.banks[1][0x0a] = 0x26; // PID
+    this.banks[1][0x0b] = 0x42; // VER
+    this.banks[1][0x1c] = 0x7f; // MIDH
+    this.banks[1][0x1d] = 0xa2; // MIDL
+  }
+
+  powered() { return this.active(); }
+
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    this.regAddr = bytes[0];
+    const data = bytes.slice(1);
+    if (data.length === 0) return; // address phase of a register read
+    if (this.regAddr === 0xff) {
+      this.bank = data[0] & 1; // bank select: 0 = DSP, 1 = sensor
+      return;
+    }
+    // SCCB writes are one register per transaction; take the first data byte
+    this.banks[this.bank][this.regAddr] = data[0];
+  }
+
+  read(count: number): number[] {
+    // No auto-increment: every phase-3 read returns the addressed register
+    return Array.from({ length: count }, () => this.banks[this.bank][this.regAddr]);
+  }
+}
+
+
 // ───────────────────────────── SH1106 / SSD1306 OLED controllers ─────────────────────────────
 export const SH1106_RAM_COLS = 132;
 export const SH1106_VISIBLE_COLS = 128;

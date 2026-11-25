@@ -27,6 +27,8 @@ export interface PeripheralBusCallbacks {
   onShiftOut?: (value: number) => void;
   onBuzzerFreq?: (freqHz: number) => void;
   onCameraState?: (state: CameraVisualState) => void;
+  /** Wiring-derived spec for a standalone camera part, when the board itself has no on-board camera. */
+  cameraSpec?: () => import('../types/circuit').CameraSpec | undefined;
   /** The I2C bus this board's SDA/SCL are wired to (devices attach only when wired AND powered). */
   i2cBus?: (sdaGpio?: number, sclGpio?: number) => I2cBus;
   /** I2S routing to wired microphones / amplifiers. */
@@ -885,9 +887,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     private languageMode: LanguageMode,
     private callbacks: PeripheralBusCallbacks
   ) {
-    if (boardDef.camera) {
+    const camSpec = boardDef.camera ?? callbacks.cameraSpec?.();
+    if (camSpec) {
       this.camera = new VirtualCamera(
-        boardDef.camera,
+        camSpec,
         (level, tag, msg) => this.callbacks.onSerialOut(`${level} (${Math.round(this.simTimeMs)}) ${tag}: ${msg}\r\n`),
         (st) => this.callbacks.onCameraState?.(st),
         undefined,

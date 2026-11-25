@@ -11,7 +11,7 @@ import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { I2cBusFactory } from './devices/factory';
 import { I2sRouter } from './devices/i2s';
-import type { CameraVisualState } from './camera';
+import { deriveCameraSpec, type CameraVisualState } from './camera';
 import { buildComponentMonitor, type BoardMonitor, type ComponentMonitorEntry } from './monitor';
 import {
   createSpiceMemory,
@@ -225,6 +225,7 @@ export class SimulationEngine {
             this.peripheralState.servoAngles[s.id] = angle;
           }
         },
+        cameraSpec: () => deriveCameraSpec(this.project, board.id, def),
         onCameraState: (st) => {
           this.peripheralState.cameras[board.id] = st;
         },
