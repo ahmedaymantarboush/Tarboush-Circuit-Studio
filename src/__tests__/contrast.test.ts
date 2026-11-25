@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -88,5 +89,31 @@ describe('one theme at a time', () => {
   });
   it('no component hard-codes the old always-dark pane backgrounds', () => {
     for (const f of files.filter((x) => x.endsWith('.tsx'))) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/#05080f|#060a12|#0a0f1a|#0c1220/i);
+  });
+});
+
+describe('board art follows the theme', () => {
+  const colors = new Set<string>();
+  const walk = (d: string) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) { if (f !== '__tests__') walk(p); } else if (/\.tsx?$/.test(f)) for (const m of fs.readFileSync(p, 'utf8').matchAll(/bodyColor:\s*'(#[0-9a-fA-F]{6})'/g)) colors.add(m[1]); } };
+  walk(path.join(__dirname, '..'));
+  it('finds the board body colours', () => { expect(colors.size).toBeGreaterThan(3); });
+  it('light theme: ink is readable on every board body tinted 12% over white', () => {
+    for (const c of colors) {
+      const bg = over(hex(c), 0.12, [255, 255, 255]);
+      const ink = isLightBody(c) ? [hex(DARK_INK), hex(DARK_INK_MUTED)] : [tok(light, '--board-ink'), tok(light, '--board-ink-muted')];
+      for (const f of ink) expect(ratio(f, bg), `ink on ${c}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('dark theme: ink is readable on every board body', () => {
+    for (const c of colors) {
+      const ink = isLightBody(c) ? [hex(DARK_INK), hex(DARK_INK_MUTED)] : [tok(root, '--board-ink'), tok(root, '--board-ink-muted')];
+      for (const f of ink) expect(ratio(f, hex(c)), `ink on ${c}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('the board card uses the themed surface, not a fixed dark colour', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'CircuitCanvas.tsx'), 'utf8');
+    expect(src).toMatch(/className="board-card"/);
+    expect(css).toMatch(/\.board-card\s*\{/);
+    expect(css).toMatch(/\[data-theme='light'\]\s+\.board-card/);
   });
 });
