@@ -58,7 +58,7 @@ export const HostSpeakerPanel: React.FC<Props> = ({ partId, partName, state }) =
       setDeviceId(device?.id ?? 'default');
       setLive(true);
       const md = navigator.mediaDevices;
-      if (md?.enumerateDevices) void listAudioOutputs(md).then(setOutputs).catch(() => setOutputs([]));
+      if (typeof md?.enumerateDevices === 'function') void listAudioOutputs(md).then(setOutputs).catch(() => setOutputs([]));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Speaker unavailable');
     }

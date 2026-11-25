@@ -61,7 +61,7 @@ export function createSpeakerPlayer(o: { ctx: AudioContext; limiter: Limiter; ma
       if (at - now > maxQueue) { dropped++; return; }
       const data = o.limiter.process(samples, rate);
       const buf = o.ctx.createBuffer(1, data.length, rate);
-      buf.copyToChannel(data, 0);
+      buf.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
       const src = o.ctx.createBufferSource();
       src.buffer = buf;
       src.connect(o.ctx.destination);
