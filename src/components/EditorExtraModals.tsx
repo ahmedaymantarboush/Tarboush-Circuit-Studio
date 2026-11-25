@@ -560,7 +560,7 @@ export const WebSerialFlashModal: React.FC<{
             <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg, #E8772E, #22c55e)', transition: 'width 0.2s' }} />
           </div>
 
-          <pre className="mono dark-surface" style={{ margin: 0, background: '#05080f', border: '1px solid var(--border)', borderRadius: 8, padding: 10, fontSize: 11, minHeight: 110, color: '#cbd5e1', whiteSpace: 'pre-wrap' }}>
+          <pre className="mono" style={{ margin: 0, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, fontSize: 11, minHeight: 110, color: 'var(--syn-text)', whiteSpace: 'pre-wrap' }}>
             {log.join('\n')}
           </pre>
 

@@ -47,7 +47,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
               {boards.map((b, idx) => (
                 <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
                   <span>{b.id} ({b.boardKind})</span>
-                  <span className="mono" style={{ color: '#4ade80' }}>192.168.4.{10 + idx}</span>
+                  <span className="mono" style={{ color: 'var(--syn-ok)' }}>192.168.4.{10 + idx}</span>
                 </div>
               ))}
               {wifiEvents.length > 0 && (
@@ -78,13 +78,13 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
             </div>
             <input className="input mono" value={payload} onChange={(e) => setPayload(e.target.value)} placeholder="JSON Payload" />
             <div
-              className="mono dark-surface"
+              className="mono"
               style={{
                 flex: 1,
                 minHeight: 170,
                 maxHeight: 230,
                 overflowY: 'auto',
-                background: '#05080f',
+                background: 'var(--code-bg)',
                 border: '1px solid var(--border)',
                 borderRadius: 8,
                 padding: 8,
@@ -96,7 +96,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
                   <span className={`chip ${m.dir === 'PUB' ? 'chip-amber' : 'chip-green'}`} style={{ marginRight: 6 }}>
                     {m.dir}
                   </span>
-                  <b style={{ color: '#FF9852' }}>{m.topic}</b> → {m.payload}
+                  <b style={{ color: 'var(--accent-text)' }}>{m.topic}</b> → {m.payload}
                 </div>
               ))}
             </div>

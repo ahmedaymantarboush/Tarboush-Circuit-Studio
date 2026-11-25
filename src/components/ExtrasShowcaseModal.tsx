@@ -109,7 +109,7 @@ export const ExtrasShowcaseModal: React.FC<Props> = ({ onClose, onTriggerFeature
                   {f.icon}
                   <span>{f.title}</span>
                 </div>
-                <p style={{ margin: '6px 0 0', fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>{f.desc}</p>
+                <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--syn-text)', lineHeight: 1.45 }}>{f.desc}</p>
               </div>
               <div>
                 <button

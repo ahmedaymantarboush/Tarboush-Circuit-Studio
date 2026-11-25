@@ -87,7 +87,7 @@ export const HexUploadModal: React.FC<Props> = ({
                 padding: 16,
                 textAlign: 'center',
                 cursor: 'pointer',
-                background: 'rgba(20,24,33, 0.7)',
+                background: 'color-mix(in srgb, var(--bg-panel) 70%, transparent)',
               }}
             >
               <Upload size={22} color="#FF9852" style={{ marginBottom: 4 }} />
@@ -202,7 +202,7 @@ export const HexUploadModal: React.FC<Props> = ({
                 className="mono"
                 style={{
                   margin: 0,
-                  background: '#080b10',
+                  background: 'var(--code-bg)',
                   border: '1px solid var(--border)',
                   borderRadius: 7,
                   padding: 8,
@@ -223,7 +223,7 @@ export const HexUploadModal: React.FC<Props> = ({
               <div
                 className="mono"
                 style={{
-                  background: '#080b10',
+                  background: 'var(--code-bg)',
                   border: '1px solid var(--border)',
                   borderRadius: 7,
                   padding: 8,
@@ -234,9 +234,9 @@ export const HexUploadModal: React.FC<Props> = ({
               >
                 {disasm.map((d, i) => (
                   <div key={i} style={{ display: 'grid', gridTemplateColumns: '86px 96px 1fr', gap: 8 }}>
-                    <span style={{ color: '#64748b' }}>{d.address}</span>
-                    <span style={{ color: '#94a3b8' }}>{d.bytesHex}</span>
-                    <span style={{ color: '#4ade80' }}>{d.mnemonic}</span>
+                    <span style={{ color: 'var(--text-faint)' }}>{d.address}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>{d.bytesHex}</span>
+                    <span style={{ color: 'var(--syn-ok)' }}>{d.mnemonic}</span>
                   </div>
                 ))}
               </div>

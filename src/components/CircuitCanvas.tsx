@@ -626,6 +626,7 @@ export const CircuitCanvas: React.FC<Props> = ({
             pointerEvents: 'none',
             zIndex: 30,
             background: '#0f172a',
+            color: '#e2e8f0',
             border: '1px solid #FF9852',
             borderRadius: 6,
             padding: '2px 7px',
@@ -819,11 +820,11 @@ export const CircuitCanvas: React.FC<Props> = ({
                   {def.familyLabel}
                 </div>
                 <div style={{ marginTop: 5, display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                  <span className="chip" style={{ fontSize: 9, padding: '1px 5px' }}>
+                  <span className="chip" style={{ color: '#FF9852', fontSize: 9, padding: '1px 5px' }}>
                     {board.languageMode.toUpperCase()}
                   </span>
                   {board.firmwareBinary && (
-                    <span className="chip chip-purple" style={{ fontSize: 9, padding: '1px 5px' }}>
+                    <span className="chip chip-purple" style={{ color: '#c084fc', fontSize: 9, padding: '1px 5px' }}>
                       <FileCode2 size={9} /> HEX
                     </span>
                   )}
@@ -840,6 +841,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                   width: 58,
                   height: 58,
                   background: '#0f172a',
+            color: '#e2e8f0',
                   border: '1px solid #475569',
                   borderRadius: 6,
                   display: 'flex',
@@ -1213,6 +1215,7 @@ function renderComponentVisual(
           width: '100%',
           height: '100%',
           background: '#1e293b',
+            color: '#e2e8f0',
           border: `1.5px solid ${borderCol}`,
           borderRadius: 8,
           display: 'flex',
@@ -1275,6 +1278,7 @@ function renderComponentVisual(
           width: '100%',
           height: '100%',
           background: '#1e293b',
+            color: '#e2e8f0',
           border: `1.5px solid ${borderCol}`,
           borderRadius: 8,
           display: 'flex',
@@ -1410,6 +1414,7 @@ function renderComponentVisual(
           width: '100%',
           height: '100%',
           background: '#0f172a',
+            color: '#e2e8f0',
           border: `2px solid ${borderCol}`,
           borderRadius: 8,
           display: 'flex',

@@ -132,7 +132,7 @@ export const ExamplesPage: React.FC<Props> = ({ onOpenExample, onOpenUserProject
                 <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Code2 size={13} /> Firmware Preview
                 </div>
-                <pre className="mono dark-surface" style={{ margin: 0, background: '#05080f', border: '1px solid var(--border)', borderRadius: 8, padding: 10, maxHeight: 220, overflow: 'auto', fontSize: 11.5, color: '#93c5fd' }}>
+                <pre className="mono" style={{ margin: 0, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, maxHeight: 220, overflow: 'auto', fontSize: 11.5, color: '#93c5fd' }}>
                   {inspectSampleCode}
                 </pre>
               </div>

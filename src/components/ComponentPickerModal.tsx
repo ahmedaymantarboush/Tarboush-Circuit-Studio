@@ -150,7 +150,7 @@ export const ComponentPickerModal: React.FC<Props> = ({
                       <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
                         {comp.partNumber} · {comp.pins.length} pins
                       </div>
-                      <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4, lineHeight: 1.35 }}>
+                      <div style={{ fontSize: 11, color: 'var(--syn-text)', marginTop: 4, lineHeight: 1.35 }}>
                         {comp.description.slice(0, 88)}
                       </div>
                     </div>

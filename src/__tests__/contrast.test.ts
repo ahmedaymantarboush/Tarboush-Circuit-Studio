@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// WCAG contrast contract for the colour tokens in index.css (dark :root, light theme, and the .dark-surface panes).
+// WCAG contrast contract for the colour tokens in index.css (dark :root and the light theme). Code panes follow the theme too.
 const css = fs.readFileSync(path.resolve(__dirname, '..', 'index.css'), 'utf8');
 function block(selector: string): Record<string, string> {
   const re = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([\\s\\S]*?)\\n\\}`);
@@ -14,7 +14,6 @@ function block(selector: string): Record<string, string> {
 }
 const root = block(':root');
 const light = { ...root, ...block("[data-theme='light']") };
-const darkSurface = { ...root, ...block('.dark-surface') };
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => { const v = h.replace('#', ''); const f = v.length === 3 ? v.split('').map((c) => c + c).join('') : v; return [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16)) as RGB; };
@@ -58,23 +57,36 @@ for (const [name, t] of [['dark', root], ['light', light]] as const) {
   });
 }
 
-describe('dark panes (code editor, terminals) stay readable inside the light theme', () => {
-  it('.dark-surface re-declares the dark text tokens', () => {
-    const ds = block('.dark-surface');
-    for (const n of ['--text-main', '--text-muted', '--text-faint', '--accent-text', '--border']) expect(ds[n], n).toBeTruthy();
-  });
-  it('text tokens on the pane backgrounds are at least 4.5:1', () => {
-    for (const pane of ['#05080f', '#0a0f1a', '#060a12', '#0c1220']) {
-      for (const fg of ['--text-main', '--text-muted', '--text-faint', '--accent-text']) {
-        expect(ratio(tok(darkSurface, fg), hex(pane)), `${fg} on ${pane}`).toBeGreaterThanOrEqual(4.5);
+const SYN = ['--syn-text', '--syn-keyword', '--syn-string', '--syn-number', '--syn-preproc', '--syn-comment', '--syn-gutter', '--syn-ok', '--syn-warn', '--syn-err', '--ch-1', '--ch-2', '--ch-3', '--ch-4'];
+for (const [name, t] of [['dark', root], ['light', light]] as const) {
+  describe(`code and terminal panes follow the ${name} theme`, () => {
+    it('defines the pane backgrounds and every syntax colour', () => {
+      for (const n of ['--code-bg', '--code-bg-alt', '--code-line', ...SYN]) expect(t[n], n).toBeTruthy();
+    });
+    it('every syntax colour is at least 4.5:1 on both pane backgrounds', () => {
+      for (const bg of ['--code-bg', '--code-bg-alt']) for (const n of SYN) {
+        expect(ratio(tok(t, n), tok(t, bg)), `${n} on ${bg}`).toBeGreaterThanOrEqual(4.5);
       }
-    }
+    });
+    it('comments, numbers and gutter stay readable on the active-line highlight', () => {
+      const line = tok(t, '--code-line');
+      for (const n of SYN) expect(ratio(tok(t, n), line), `${n} on active line`).toBeGreaterThanOrEqual(4.5);
+    });
+    it('the pane is really ' + name + ' (not the other theme)', () => {
+      const l = lum(tok(t, '--code-bg'));
+      if (name === 'dark') expect(l).toBeLessThan(0.05); else expect(l).toBeGreaterThan(0.8);
+    });
   });
-  it('code gutter and comment colours are at least 4.5:1 on the editor panes and the active-line tint', async () => {
-    const { CODE_COLORS } = await import('../components/codeColors');
-    for (const pane of ['#05080f', '#0a0f1a', '#060a12', '#0c1220']) {
-      for (const c of [CODE_COLORS.comment, CODE_COLORS.gutter]) expect(ratio(hex(c), hex(pane)), `${c} on ${pane}`).toBeGreaterThanOrEqual(4.5);
-    }
-    expect(ratio(hex(CODE_COLORS.comment), over([251, 191, 36], 0.12, hex('#0a0f1a')))).toBeGreaterThanOrEqual(4.5);
+}
+
+describe('one theme at a time', () => {
+  const files: string[] = [];
+  const walk = (d: string) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) { if (f !== '__tests__') walk(p); } else if (/\.(tsx|css)$/.test(f)) files.push(p); } };
+  walk(path.join(__dirname, '..'));
+  it('no .dark-surface escape hatch remains', () => {
+    for (const f of files) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/dark-surface/);
+  });
+  it('no component hard-codes the old always-dark pane backgrounds', () => {
+    for (const f of files.filter((x) => x.endsWith('.tsx'))) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/#05080f|#060a12|#0a0f1a|#0c1220/i);
   });
 });

@@ -74,7 +74,7 @@ export const ToolchainModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               Tool discovery runs in the local backend, which this build doesn't have. Use <span className="mono">npm start</span>, <span className="mono">npm run serve</span> or the desktop app.
             </div>
           )}
-          {error && <div style={{ color: '#f87171', fontSize: 12 }}>{error}</div>}
+          {error && <div style={{ color: 'var(--syn-err)', fontSize: 12 }}>{error}</div>}
           {tools && (
             <>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
@@ -92,10 +92,10 @@ export const ToolchainModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                         <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>{t.purpose}</div>
                       </td>
                       <td style={{ padding: 6 }}>
-                        <span style={{ color: t.path ? '#4ade80' : '#f87171' }}>{t.path ? '✔' : '✘'} {SOURCE_LABEL[t.source]}</span>
+                        <span style={{ color: t.path ? 'var(--syn-ok)' : 'var(--syn-err)' }}>{t.path ? '✔' : '✘'} {SOURCE_LABEL[t.source]}</span>
                         {t.path && <div className="mono" style={{ fontSize: 10.5, wordBreak: 'break-all' }}>{t.path}</div>}
                         {t.version && <div style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>{t.version}</div>}
-                        {t.note && <div style={{ color: '#fbbf24', fontSize: 10.5 }}>{t.note}</div>}
+                        {t.note && <div style={{ color: 'var(--syn-warn)', fontSize: 10.5 }}>{t.note}</div>}
                       </td>
                       <td style={{ padding: 6, minWidth: 230 }}>
                         <div style={{ display: 'flex', gap: 4 }}>

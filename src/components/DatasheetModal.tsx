@@ -89,7 +89,7 @@ export const DatasheetModal: React.FC<Props> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: 14, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--syn-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
                       <BookOpen size={15} color="#FF9852" />
                       {result.query}
                       {result.fetchedOnline ? (
@@ -98,9 +98,9 @@ export const DatasheetModal: React.FC<Props> = ({
                         <span className="chip chip-amber">Cached / Links Ready</span>
                       )}
                     </div>
-                    <p style={{ margin: '8px 0', color: '#cbd5e1', lineHeight: 1.5 }}>{result.summary}</p>
+                    <p style={{ margin: '8px 0', color: 'var(--syn-text)', lineHeight: 1.5 }}>{result.summary}</p>
                     {result.errorNote && (
-                      <div style={{ fontSize: 11, color: '#fbbf24' }}>{result.errorNote}</div>
+                      <div style={{ fontSize: 11, color: 'var(--syn-warn)' }}>{result.errorNote}</div>
                     )}
                   </div>
                   <button
@@ -124,7 +124,7 @@ export const DatasheetModal: React.FC<Props> = ({
                       <div
                         key={k}
                         style={{
-                          background: '#0a0d13',
+                          background: 'var(--code-bg)',
                           border: '1px solid var(--border)',
                           borderRadius: 6,
                           padding: '4px 9px',
@@ -132,7 +132,7 @@ export const DatasheetModal: React.FC<Props> = ({
                         }}
                       >
                         <span style={{ color: 'var(--text-muted)' }}>{k}: </span>
-                        <b style={{ color: '#e2e8f0' }}>{v}</b>
+                        <b style={{ color: 'var(--syn-text)' }}>{v}</b>
                       </div>
                     ))}
                   </div>

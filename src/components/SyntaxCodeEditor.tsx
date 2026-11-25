@@ -50,7 +50,7 @@ function highlightLine(line: string): React.ReactNode[] {
     return [<span key="c" style={{ color: CODE_COLORS.comment, fontStyle: 'italic' }}>{line}</span>];
   }
   if (trimmed.startsWith('#include') || trimmed.startsWith('#define')) {
-    return [<span key="pp" style={{ color: '#c084fc' }}>{line}</span>];
+    return [<span key="pp" style={{ color: CODE_COLORS.preproc }}>{line}</span>];
   }
   const regex = /("(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\/\/.*$|\b[A-Za-z_]\w*\b|\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)/g;
   let last = 0;
@@ -61,11 +61,11 @@ function highlightLine(line: string): React.ReactNode[] {
       parts.push(line.slice(last, match.index));
     }
     const tok = match[0];
-    let color = '#e2e8f0';
+    let color: string = CODE_COLORS.text;
     if (tok.startsWith('//')) color = CODE_COLORS.comment;
-    else if (tok.startsWith('"') || tok.startsWith("'")) color = '#86efac';
-    else if (/^(0x|\d)/.test(tok)) color = '#fbbf24';
-    else if (C_KEYWORDS.has(tok)) color = '#38bdf8';
+    else if (tok.startsWith('"') || tok.startsWith("'")) color = CODE_COLORS.string;
+    else if (/^(0x|\d)/.test(tok)) color = CODE_COLORS.number;
+    else if (C_KEYWORDS.has(tok)) color = CODE_COLORS.keyword;
     parts.push(<span key={k++} style={{ color }}>{tok}</span>);
     last = match.index + tok.length;
   }
@@ -132,10 +132,9 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
         {/* Collapsible Project File Explorer */}
         {explorerOpen && (
-          <div className="dark-surface"
-            style={{
+          <div style={{
               width: 144,
-              background: '#0a0f1a',
+              background: 'var(--code-bg)',
               borderRight: '1px solid var(--border)',
               display: 'flex',
               flexDirection: 'column',
@@ -155,7 +154,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
               }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <FolderOpen size={12} color="#FF9852" /> {boardId}
+                <FolderOpen size={12} color="var(--accent-text)" /> {boardId}
               </span>
               <button
                 className="btn btn-sm"
@@ -203,7 +202,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                     borderRadius: 6,
                     cursor: 'pointer',
                     background: idx === activeFileIndex ? 'rgba(232,119,46,0.14)' : 'transparent',
-                    color: idx === activeFileIndex ? '#FF9852' : 'var(--text-main)',
+                    color: idx === activeFileIndex ? 'var(--accent-text)' : 'var(--text-main)',
                     fontSize: 11.5,
                     marginBottom: 2,
                   }}
@@ -212,9 +211,9 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                     <FileCode2 size={12} />
                     {f.name}
                     {pending.find((c) => c.path === pathOf(f.name)) && (
-                      <span title={`AI proposal: ${pending.find((c) => c.path === pathOf(f.name))!.kind}`} style={{ color: pending.find((c) => c.path === pathOf(f.name))!.kind === 'deleted' ? '#f87171' : '#4ade80', fontSize: 14, lineHeight: 1 }}>●</span>
+                      <span title={`AI proposal: ${pending.find((c) => c.path === pathOf(f.name))!.kind}`} style={{ color: pending.find((c) => c.path === pathOf(f.name))!.kind === 'deleted' ? 'var(--syn-err)' : 'var(--syn-ok)', fontSize: 14, lineHeight: 1 }}>●</span>
                     )}
-                    {(aiMarks?.[pathOf(f.name)]?.length ?? 0) > 0 && <span title="Changed by the AI" style={{ color: '#4ade80', fontSize: 14, lineHeight: 1 }}>▌</span>}
+                    {(aiMarks?.[pathOf(f.name)]?.length ?? 0) > 0 && <span title="Changed by the AI" style={{ color: 'var(--syn-ok)', fontSize: 14, lineHeight: 1 }}>▌</span>}
                   </span>
                   {files.length > 1 && (
                     <button
@@ -236,7 +235,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                   key={c.path}
                   onClick={() => { setFocusPath(c.path); setViewCurrent(false); }}
                   title="New file proposed by the AI — not created yet"
-                  style={{ padding: '5px 7px', borderRadius: 6, cursor: 'pointer', border: '1px dashed #4ade80', color: '#4ade80', fontSize: 11.5, marginBottom: 2, display: 'flex', gap: 5, alignItems: 'center' }}
+                  style={{ padding: '5px 7px', borderRadius: 6, cursor: 'pointer', border: '1px dashed var(--syn-ok)', color: 'var(--syn-ok)', fontSize: 11.5, marginBottom: 2, display: 'flex', gap: 5, alignItems: 'center' }}
                 >
                   <FilePlus size={12} /> {c.path.slice(boardId.length + 1)}
                 </div>
@@ -260,11 +259,10 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
         )}
 
         {/* Code Area with Line Numbers & Syntax Highlighting */}
-        <div className="dark-surface" style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#060a12' }}>
-          <div className="dark-surface"
-            style={{
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: 'var(--code-bg-alt)' }}>
+          <div style={{
               padding: '4px 8px',
-              background: '#0c1220',
+              background: 'var(--code-bg-alt)',
               borderBottom: '1px solid var(--border)',
               display: 'flex',
               alignItems: 'center',
@@ -307,8 +305,8 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
           {activePending && (
             <div style={{ padding: '4px 10px', background: 'rgba(232,119,46,0.14)', borderBottom: '1px solid var(--accent)', fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 10 }}>
               <b>AI proposal ({activePending.kind})</b>
-              <span style={{ color: '#4ade80' }}>+{diffLines.filter((l) => l.t === 'add').length || (showDiff ? 0 : '')}</span>
-              <span style={{ color: '#f87171' }}>−{diffLines.filter((l) => l.t === 'del').length || (showDiff ? 0 : '')}</span>
+              <span style={{ color: 'var(--syn-ok)' }}>+{diffLines.filter((l) => l.t === 'add').length || (showDiff ? 0 : '')}</span>
+              <span style={{ color: 'var(--syn-err)' }}>−{diffLines.filter((l) => l.t === 'del').length || (showDiff ? 0 : '')}</span>
               <span style={{ color: 'var(--text-muted)' }}>not applied yet — Apply it in the AI panel</span>
               {!focused && (
                 <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setViewCurrent((v) => !v)}>{viewCurrent ? 'Show diff' : 'Show current file'}</button>
@@ -317,7 +315,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
           )}
           {!activePending && marks.size > 0 && (
             <div style={{ padding: '3px 10px', background: 'rgba(34,197,94,0.10)', borderBottom: '1px solid rgba(34,197,94,0.4)', fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ color: '#4ade80' }}>▌ {marks.size} line{marks.size === 1 ? '' : 's'} changed by the AI</span>
+              <span style={{ color: 'var(--syn-ok)' }}>▌ {marks.size} line{marks.size === 1 ? '' : 's'} changed by the AI</span>
               <span style={{ color: 'var(--text-muted)' }}>highlight clears when you edit this file</span>
               {onClearAiMarks && <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={onClearAiMarks}>Clear highlight</button>}
             </div>
@@ -342,7 +340,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                     >
                       <span style={{ width: 34, textAlign: 'right', color: CODE_COLORS.gutter, userSelect: 'none', paddingRight: 6 }}>{l.t === 'add' ? '' : oldNo}</span>
                       <span style={{ width: 34, textAlign: 'right', color: CODE_COLORS.gutter, userSelect: 'none', paddingRight: 8 }}>{l.t === 'del' ? '' : newNo}</span>
-                      <span style={{ width: 14, color: l.t === 'add' ? '#4ade80' : l.t === 'del' ? '#f87171' : 'transparent', userSelect: 'none' }}>{l.t === 'add' ? '+' : l.t === 'del' ? '−' : ' '}</span>
+                      <span style={{ width: 14, color: l.t === 'add' ? 'var(--syn-ok)' : l.t === 'del' ? 'var(--syn-err)' : 'transparent', userSelect: 'none' }}>{l.t === 'add' ? '+' : l.t === 'del' ? '−' : ' '}</span>
                       <span style={{ textDecoration: l.t === 'del' ? 'line-through' : undefined, opacity: l.t === 'del' ? 0.8 : 1 }}>{highlightLine(l.text)}</span>
                     </div>
                   );
@@ -363,7 +361,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                 fontSize: 12,
                 lineHeight: '20px',
                 color: CODE_COLORS.gutter,
-                background: '#0D1017',
+                background: 'var(--code-bg-alt)',
                 borderRight: '1px solid var(--border)',
                 overflow: 'hidden',
                 userSelect: 'none',
@@ -375,7 +373,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                   key={idx}
                   style={{
                     height: 20,
-                    color: activeDebugLine === idx + 1 ? '#fbbf24' : marks.has(idx + 1) ? '#4ade80' : CODE_COLORS.gutter,
+                    color: activeDebugLine === idx + 1 ? 'var(--syn-warn)' : marks.has(idx + 1) ? 'var(--syn-ok)' : CODE_COLORS.gutter,
                     fontWeight: activeDebugLine === idx + 1 || marks.has(idx + 1) ? 700 : 400,
                     borderRight: marks.has(idx + 1) ? '3px solid #22c55e' : undefined,
                   }}
@@ -409,7 +407,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                     style={{
                       minHeight: 20,
                       background:
-                        activeDebugLine === idx + 1 ? 'rgba(250,204,21,0.1)' : marks.has(idx + 1) ? 'rgba(34,197,94,0.14)' : 'transparent',
+                        activeDebugLine === idx + 1 ? 'var(--code-line)' : marks.has(idx + 1) ? 'rgba(34,197,94,0.14)' : 'transparent',
                     }}
                   >
                     {highlightLine(ln)}
@@ -460,11 +458,10 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
       </div>
 
       {/* Build & Flash Footprint Footer */}
-      <div className="dark-surface"
-        style={{
+      <div style={{
           padding: '5px 10px',
           borderTop: '1px solid var(--border)',
-          background: '#0a0f1a',
+          background: 'var(--code-bg)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -472,7 +469,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
           color: 'var(--text-muted)',
         }}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#4ade80' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--syn-ok)' }}>
           <CheckCircle2 size={12} /> Ready ({boardDef.shortName} · {languageMode.toUpperCase()})
         </span>
         <span>

@@ -8,6 +8,23 @@
   --border-bright: #3a4358;
   --text-main: #e2e8f0;
   --text-muted: #94a3b8;
+  --code-bg: #05080f;
+  --code-bg-alt: #0a0f1a;
+  --code-line: #1b2230;
+  --syn-text: #e2e8f0;
+  --syn-keyword: #38bdf8;
+  --syn-string: #86efac;
+  --syn-number: #fbbf24;
+  --syn-preproc: #c084fc;
+  --syn-comment: #8b9ab0;
+  --syn-gutter: #8b9ab0;
+  --syn-ok: #4ade80;
+  --syn-warn: #fbbf24;
+  --syn-err: #f87171;
+  --ch-1: #facc15;
+  --ch-2: #38bdf8;
+  --ch-3: #4ade80;
+  --ch-4: #f472b6;
   --text-faint: #8b9ab0; /* separators, line numbers, quiet labels: still 4.5:1 */
   --accent-text: #FF9852; /* orange used AS TEXT (the light theme uses a darker shade) */
   --input-bg: #0a0d13;
@@ -458,6 +475,23 @@ button {
   --border-bright: #94a3b8;
   --text-main: #0f172a;
   --text-muted: #475569;
+  --code-bg: #f8fafc;
+  --code-bg-alt: #f1f5f9;
+  --code-line: #fef3c7;
+  --syn-text: #0f172a;
+  --syn-keyword: #0369a1;
+  --syn-string: #166534;
+  --syn-number: #92400e;
+  --syn-preproc: #7e22ce;
+  --syn-comment: #475569;
+  --syn-gutter: #475569;
+  --syn-ok: #166534;
+  --syn-warn: #92400e;
+  --syn-err: #b91c1c;
+  --ch-1: #854d0e;
+  --ch-2: #0369a1;
+  --ch-3: #166534;
+  --ch-4: #be185d;
   --text-faint: #475569;
   --accent-text: #9a3f0c;
   --input-bg: #ffffff;
@@ -467,29 +501,6 @@ button {
   --chip-amber-fg: #92400e;
   --chip-red-fg: #b91c1c;
   --chip-purple-fg: #7e22ce;
-}
-
-/* Code editors, terminals and logs stay dark in the light theme: give them the dark tokens so their text stays readable. */
-.dark-surface {
-  color-scheme: dark;
-  --bg-deep: #0D1017;
-  --bg-panel: #141821;
-  --bg-elevated: #181C24;
-  --bg-hover: #1f2531;
-  --border: #262D3D;
-  --border-bright: #3a4358;
-  --text-main: #e2e8f0;
-  --text-muted: #94a3b8;
-  --text-faint: #8b9ab0;
-  --accent-text: #FF9852;
-  --input-bg: #0a0d13;
-  --warning-fg: #fbbf24;
-  --chip-orange-fg: #FF9852;
-  --chip-green-fg: #4ade80;
-  --chip-amber-fg: #fbbf24;
-  --chip-red-fg: #f87171;
-  --chip-purple-fg: #c084fc;
-  color: var(--text-main);
 }
 
 /* Desktop Dropdown Menus */
@@ -873,7 +884,7 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(20,24,33, 0.94);
+  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
   border: 1px solid var(--border-bright);
   border-radius: 10px;
   padding: 5px 8px;
@@ -1085,7 +1096,7 @@ button {
   right: 0;
   bottom: 0;
   z-index: 140;
-  background: rgba(13,16,23, 0.97);
+  background: color-mix(in srgb, var(--bg-deep) 97%, transparent);
   backdrop-filter: blur(8px);
   padding: 14px;
   overflow-y: auto;
@@ -1140,7 +1151,7 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(20,24,33, 0.96);
+  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
   border: 1px solid #FF9852;
   border-radius: 99px;
   padding: 5px 10px;
