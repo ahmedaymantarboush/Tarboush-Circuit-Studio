@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import type { BoardCameraConfig, CameraSpec } from '../types/circuit';
 import type { CameraVisualState } from '../simulation/camera';
+import { createVideoGrabber } from '../services/hostFrameCanvas';
+import { setHostFrameSource } from '../services/hostFrames';
 import { startHostCamera, maxFpsFor, type HostCameraHandle, type HostMediaBridge } from '../services/hostCamera';
 
 interface Props {
@@ -25,7 +27,13 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
   const handleRef = useRef<HostCameraHandle | null>(null);
   const [live, setLive] = useState<{ maxFps: number; size: { width: number; height: number } } | null>(null);
 
+  const grabRef = useRef<ReturnType<typeof createVideoGrabber> | null>(null);
+  const rafRef = useRef(0);
+
   const stopCamera = () => {
+    grabRef.current?.stop();
+    grabRef.current = null;
+    setHostFrameSource(boardId, null);
     handleRef.current?.stop();
     handleRef.current = null;
     setLive(null);
@@ -66,8 +74,17 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
     return () => { document.removeEventListener('visibilitychange', onVis); stopCamera(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (live && videoRef.current && handleRef.current) videoRef.current.srcObject = handleRef.current.stream;
-  }, [live]);
+    const video = videoRef.current;
+    if (!live || !video || !handleRef.current) return;
+    video.srcObject = handleRef.current.stream;
+    // Feed frames to the board's camera: in memory only, at the sensor's size and frame rate.
+    const grabber = createVideoGrabber(video, live.maxFps);
+    grabRef.current = grabber;
+    setHostFrameSource(boardId, grabber);
+    const loop = () => { grabber.tick(); rafRef.current = requestAnimationFrame(loop); };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => { cancelAnimationFrame(rafRef.current); };
+  }, [live, boardId]);
 
   const w = 168;
   const h = 126;
