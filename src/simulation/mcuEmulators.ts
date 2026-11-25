@@ -74,6 +74,7 @@ export class Avr8HexRunner implements BoardRunner {
   private usart: AVRUSART;
   private pinDrives: Record<string, McuPinDriveState> = {};
   private cyclesPerMs = 16000;
+  private adc: AVRADC;
 
   constructor(
     private board: TcsBoard,
@@ -135,7 +136,8 @@ export class Avr8HexRunner implements BoardRunner {
     new AVRTimer(this.cpu, timer0Config);
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
-    new AVRADC(this.cpu, adcConfig);
+    this.adc = new AVRADC(this.cpu, adcConfig);
+    this.adc.avcc = boardDef.operatingVoltage;
     if (!boardDef.kind.includes('attiny')) {
       this.eeprom = new EEPROMMemoryBackend(AVR_EEPROM_BYTES(boardDef.kind));
       new AVREEPROM(this.cpu, this.eeprom, eepromConfig);
@@ -244,6 +246,10 @@ export class Avr8HexRunner implements BoardRunner {
             port.setPin(p.avrBit, this.callbacks.readPinVoltage(p.id) >= 2.2);
           }
         }
+      }
+      // Feed the ADC multiplexer with the real node voltage (volts, as avr8js expects).
+      if (p.adcChannel !== undefined && p.avrPort) {
+        this.adc.channelValues[p.adcChannel] = this.callbacks.readPinVoltage(p.id);
       }
     }
 

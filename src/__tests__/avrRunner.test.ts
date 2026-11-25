@@ -50,3 +50,14 @@ describe('AVR hex runner', () => {
     r.step(60_000);
     expect(r.getDebugSnapshot().cycles as number).toBeLessThanOrEqual(1_600_000 + 100);
   });
+
+  it('analogRead path: ADC channel 0 sees the voltage on A0 (ADCH = 128 at 2.5 V of 5 V, left-adjusted)', () => {
+    // ADMUX=0x60 (AVcc ref, ADLAR, ch0); ADCSRA=0xC7 (enable+start, /128); wait for ADSC clear; r18 = ADCH
+    const prog = [0xe600, 0x9300, 0x007c, 0xec07, 0x9300, 0x007a, 0x9110, 0x007a, 0xfd16, 0xcffc, 0x9120, 0x0079, 0xcfff];
+    const r = runner(prog, { A0: 2.5 });
+    for (let i = 0; i < 4; i++) r.step(16);
+    const adch = (r as unknown as { cpu: { data: Uint8Array } }).cpu.data[18];
+    expect(adch).toBeGreaterThanOrEqual(127);
+    expect(adch).toBeLessThanOrEqual(128);
+  });
+});
