@@ -25,7 +25,8 @@ describe('responsive css contract', () => {
   it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);
-    expect(b).toMatch(/Wire Color[\s\S]*width:\s*30px\s*!important/);
+    expect(b).toMatch(/Wire Color[\s\S]*width:\s*44px\s*!important/);
+    expect(b).toMatch(/Wire Color[\s\S]*height:\s*44px\s*!important/);
   });
   it('makes modals full screen on phones (no half-visible sheet)', () => {
     const b = block(/@media \(max-width: 768px\), \(max-height: 500px\) and \(max-width: 950px\) \{[\s\S]*?\n\}\n/);

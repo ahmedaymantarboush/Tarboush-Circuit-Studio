@@ -1041,7 +1041,9 @@ export const CircuitCanvas: React.FC<Props> = ({
                   background: col,
                   border: active ? '2px solid #ffffff' : '1px solid rgba(255,255,255,0.28)',
                   padding: 0,
+                  ['--dot' as string]: col,
                 }}
+                data-active={active ? 'true' : undefined}
                 title={`Wire Color ${col}`}
               />
             );
