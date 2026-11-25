@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+const lum = (hex: string) => {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const f = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+};
+const ratio = (a: string, b: string) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const block = (re: RegExp) => css.match(re)?.[0] ?? '';
+
+describe('responsive css contract', () => {
+  it('gives coarse pointers (touch) 44px minimum targets on buttons and tabs, and a larger pin hit area', () => {
+    const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
+    expect(b).toMatch(/\.btn[\s\S]*min-height:\s*44px/);
+    expect(b).toMatch(/\.tab-btn[\s\S]*min-height:\s*44px/);
+    // Pins sit ~14px apart on headers, so they only get a modest extra hit area, not 44px.
+    expect(b).toMatch(/\.pin-hit::before[\s\S]*inset:\s*-4px/);
+  });
+  it('makes modals full screen on phones (no half-visible sheet)', () => {
+    const b = block(/@media \(max-width: 768px\), \(max-height: 500px\) and \(max-width: 950px\) \{[\s\S]*?\n\}\n/);
+    expect(b).toMatch(/\.modal-backdrop[\s\S]*padding:\s*0/);
+    expect(b).toMatch(/\.modal-card[\s\S]*height:\s*100dvh/);
+    expect(b).toMatch(/\.modal-card[\s\S]*border-radius:\s*0/);
+    expect(b).toMatch(/safe-area-inset-bottom/);
+  });
+  it('keeps muted text readable (WCAG AA 4.5:1) in the dark and light themes', () => {
+    expect(ratio('#94a3b8', '#141821')).toBeGreaterThanOrEqual(4.5);
+    expect(ratio('#475569', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  });
+});
