@@ -435,6 +435,24 @@ export const CircuitCanvas: React.FC<Props> = ({
     applyView(zoomAt(viewRef.current, factor, (rect?.width ?? 0) / 2, (rect?.height ?? 0) / 2));
   };
 
+  // If the cursor ends up outside the canvas mid-drag (for example the inspector panel opens under it),
+  // the canvas stops getting events. Listen on the window for those, and ignore events the canvas already saw.
+  const latestHandlers = useRef({ move: handlePointerMove, end: endPointer });
+  latestHandlers.current = { move: handlePointerMove, end: endPointer };
+  useEffect(() => {
+    const outside = (e: PointerEvent) => !containerRef.current?.contains(e.target as Node);
+    const onMove = (e: PointerEvent) => { if (outside(e)) latestHandlers.current.move(e as unknown as React.PointerEvent); };
+    const onEnd = (e: PointerEvent) => { if (outside(e)) latestHandlers.current.end(e as unknown as React.PointerEvent); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, []);
+
   const selectedComp = project.components.find((c) => c.id === selectedNodeId);
   const selectedBoard = project.boards.find((b) => b.id === selectedNodeId);
 

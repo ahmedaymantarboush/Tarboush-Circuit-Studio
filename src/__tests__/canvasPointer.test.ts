@@ -146,3 +146,18 @@ describe('canvas pointer: pinch when a finger lands on a pin or button', () => {
     await m.act(async () => { m.root.unmount(); });
   });
 });
+
+describe('canvas pointer: cursor leaves the canvas mid-drag', () => {
+  it('keeps dragging and ends the drag when the mouse is released outside the canvas', async () => {
+    const m = await mount();
+    await m.act(async () => { m.comp.dispatchEvent(ptr('pointerdown', { kind: 'mouse', x: 50, y: 50 })); });
+    // e.g. the inspector panel opens under the cursor: moves now land outside the canvas
+    await m.act(async () => { document.body.dispatchEvent(ptr('pointermove', { kind: 'mouse', x: 110, y: 80 })); });
+    expect(m.onMoveComponent).toHaveBeenCalled();
+    await m.act(async () => { document.body.dispatchEvent(ptr('pointerup', { kind: 'mouse', x: 110, y: 80 })); });
+    m.onMoveComponent.mockClear();
+    await m.act(async () => { document.body.dispatchEvent(ptr('pointermove', { kind: 'mouse', x: 200, y: 200 })); });
+    expect(m.onMoveComponent).not.toHaveBeenCalled();
+    await m.act(async () => { m.root.unmount(); });
+  });
+});
