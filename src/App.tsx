@@ -120,6 +120,8 @@ import { MyProjectsPage, type SavedWorkspaceEntry } from './pages/MyProjectsPage
 import { BlogPage } from './pages/BlogPage';
 import { AboutPage } from './pages/AboutPage';
 import { AppsDownloadPage } from './pages/AppsDownloadPage';
+import { PLAIN_LABELS } from './services/plainLabels';
+import { pushHistory } from './canvas/history';
 import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
 import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
 
@@ -1627,6 +1629,7 @@ export function App() {
                       }}
                       onOpenInspector={viewport.isMobile ? () => setMobileEditorTab('inspector') : undefined}
                       onSelectNode={setSelectedNodeId}
+                      onBeginGesture={() => setHistory((h) => pushHistory(h, project))}
                       onSelectWire={setSelectedWireId}
                       onMoveBoard={(id, x, y) =>
                         setProject((p) => ({
@@ -1748,6 +1751,9 @@ export function App() {
               <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>Studio Tools & Quick Exports</div>
                 <div className="mobile-nav-grid">
+                  <button className="btn btn-primary" onClick={() => setShowTour(true)}>
+                    <BookOpen size={14} /> Take the tour
+                  </button>
                   <button className="btn btn-primary" onClick={() => setShowPickerModal(true)}>
                     <Plus size={14} /> Add Part / Board
                   </button>
@@ -1755,25 +1761,25 @@ export function App() {
                     <Cpu size={14} /> New Project Wizard
                   </button>
                   <button className="btn" onClick={() => activeBoard && setHexModalBoardId(activeBoard.id)}>
-                    <Upload size={14} /> Upload .HEX / .UF2
+                    <Upload size={14} /> {PLAIN_LABELS.loadFirmware}
                   </button>
                   <button className="btn" onClick={() => setCompStudioModal({ draft: null, isEditingBuiltin: false })}>
-                    <Wrench size={14} /> Part Studio
+                    <Wrench size={14} /> {PLAIN_LABELS.buildPart}
                   </button>
                   <button className="btn" onClick={() => setShowCustomChipModal(true)}>
-                    <Cpu size={14} /> Custom Chip
+                    <Cpu size={14} /> {PLAIN_LABELS.buildChip}
                   </button>
                   <button className="btn" onClick={() => setDatasheetModal({ query: activeBoardDef?.shortName || 'ESP32-S3', url: activeBoardDef?.datasheetUrl })}>
                     <BookOpen size={14} /> Datasheets (Offline/Live)
                   </button>
                   <button className="btn" onClick={() => setVerifyModalTab('verify')}>
-                    <ShieldCheck size={14} color="#4ade80" /> Pre-Flight Check
+                    <ShieldCheck size={14} color="#4ade80" /> {PLAIN_LABELS.checkCircuit}
                   </button>
                   <button className="btn btn-warning" onClick={() => setShowAiModal(true)}>
                     <Sparkles size={14} /> AI Circuit Studio
                   </button>
                   <button className="btn" onClick={() => setShowFlashModal(true)}>
-                    <Usb size={14} /> Flash USB Hardware
+                    <Usb size={14} /> {PLAIN_LABELS.sendToBoard}
                   </button>
                   <button className="btn" onClick={() => setShowIotModal(true)}>
                     <Wifi size={14} /> Wi-Fi & MQTT
