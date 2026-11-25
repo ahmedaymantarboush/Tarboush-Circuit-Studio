@@ -234,3 +234,61 @@ describe('E: trapezoidal integration + adaptive sub-stepping + real inductor flu
     expect(near(mk(8, 0.004).tel.nodeVoltages['c:A'], exact, 0.03)).toBe(true);
   });
 });
+
+describe('F: real-world ground semantics', () => {
+  it('no ground reference at all: clear fault, no made-up voltages', () => {
+    const { tel } = run(circuit([{ id: 'r', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'l', kind: 'led-red' }], [
+      wire('1', ['r', 'A'], ['l', 'A']), wire('2', ['r', 'B'], ['l', 'K'])]));
+    expect(tel.faults.some((f) => f.id === 'no-ground-reference')).toBe(true);
+    expect(Object.keys(tel.nodeVoltages)).toHaveLength(0);
+  });
+
+  it('every ground symbol is the same node 0 (two grounds, two supplies)', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'g2', kind: 'power-gnd' }, { id: 'v2', kind: 'power-5v', props: { voltage: 3.3 } },
+      { id: 'r1', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'r2', kind: 'resistor', props: { resistance: 1e3 } }], [
+      wire('1', ['v', 'OUT'], ['r1', 'A']), wire('2', ['r1', 'B'], ['g', 'GND']),
+      wire('3', ['v2', 'OUT'], ['r2', 'A']), wire('4', ['r2', 'B'], ['g2', 'GND'])]));
+    expect(tel.nodeVoltages['g:GND']).toBe(0);
+    expect(tel.nodeVoltages['g2:GND']).toBe(0);
+    expect(near(tel.nodeVoltages['r1:A'], 5, 0.01)).toBe(true);
+    expect(near(tel.nodeVoltages['r2:A'], 3.3, 0.01)).toBe(true);
+  });
+
+  it('board GND pins count as ground connections (no ground symbol needed)', () => {
+    const proj = circuit([{ id: 'r', kind: 'resistor', props: { resistance: 1e3 } }], [wire('1', ['r', 'A'], ['b', 'GND'])]);
+    (proj as { boards?: unknown[] }).boards = [
+      { id: 'b', boardKind: 'esp32-devkit-v1', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] },
+    ];
+    const { tel } = run(proj);
+    expect(tel.faults.some((f) => f.id === 'no-ground-reference')).toBe(false);
+    expect(tel.nodeVoltages['r:A']).toBe(0);
+  });
+});
+
+describe('F2: floating subnets in an otherwise grounded circuit', () => {
+  // v --R1-- o1 --C1-- o2 --C2-- GND: node o2 has no DC path to ground (caps are
+  // open at DC), so in reality its voltage is undefined. The solver must flag the
+  // subnet and omit its made-up (leakage-anchored) voltages, while still solving
+  // the grounded part.
+  it('capacitor-isolated node: floating-subnet fault, its endpoints omitted, grounded part solved', () => {
+    const { tel } = run(circuit([V5, GND,
+      { id: 'r1', kind: 'resistor', props: { resistance: 1e3 } },
+      { id: 'c1', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } },
+      { id: 'c2', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }], [
+      wire('1', ['v', 'OUT'], ['r1', 'A']), wire('2', ['r1', 'B'], ['c1', 'A']),
+      wire('3', ['c1', 'B'], ['c2', 'A']), wire('4', ['c2', 'B'], ['g', 'GND'])]));
+    expect(tel.faults.some((f) => f.id === 'floating-subnet')).toBe(true);
+    expect(tel.nodeVoltages['c1:B']).toBeUndefined();
+    expect(tel.nodeVoltages['c2:A']).toBeUndefined();
+    expect(near(tel.nodeVoltages['r1:A'], 5, 0.01)).toBe(true);
+  });
+
+  it('high-pass node with a DC path (resistor to ground) is NOT flagged', () => {
+    const { tel } = run(circuit([V5, GND,
+      { id: 'c1', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } },
+      { id: 'r2', kind: 'resistor', props: { resistance: 1e3 } }], [
+      wire('1', ['v', 'OUT'], ['c1', 'A']), wire('2', ['c1', 'B'], ['r2', 'A']), wire('3', ['r2', 'B'], ['g', 'GND'])]));
+    expect(tel.faults.some((f) => f.id === 'floating-subnet')).toBe(false);
+    expect(tel.nodeVoltages['c1:B']).toBeDefined();
+  });
+});
