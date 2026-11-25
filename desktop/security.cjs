@@ -40,7 +40,7 @@ function securityHeaders() {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Opener-Policy': 'same-origin',
-    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), usb=(), serial=(), bluetooth=(), payment=()',
+    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), usb=(), serial=(), payment=()',
   };
 }
 
@@ -66,6 +66,14 @@ function hardenSession(session, getAppOrigins) {
     callback(ALLOWED_PERMISSIONS.has(permission) && fromApp(details?.requestingUrl ?? _wc?.getURL?.()));
   });
   session.setPermissionCheckHandler((_wc, permission, requestingOrigin) => ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin));
+  // file:// pages (fallback when the loopback server cannot start) get no headers from us, so add the CSP here.
+  if (session.webRequest && typeof session.webRequest.onHeadersReceived === 'function') {
+    session.webRequest.onHeadersReceived((details, callback) => {
+      const headers = { ...(details.responseHeaders ?? {}) };
+      if (String(details.url).startsWith('file:')) headers['Content-Security-Policy'] = [buildCsp()];
+      callback({ responseHeaders: headers });
+    });
+  }
 }
 
 /**

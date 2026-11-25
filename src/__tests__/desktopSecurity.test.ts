@@ -157,3 +157,23 @@ describe('mobile (Capacitor) config', () => {
     expect(cfg.android.allowMixedContent).toBe(false);
   });
 });
+
+describe('review nits', () => {
+  it('Permissions-Policy has no unrecognised bluetooth token', () => {
+    expect(sec.securityHeaders()['Permissions-Policy']).not.toMatch(/bluetooth/);
+    expect(sec.securityHeaders()['Permissions-Policy']).toMatch(/camera=\(self\)/);
+  });
+  it('adds the CSP to file:// responses (fallback when the loopback server cannot start) and leaves other URLs alone', () => {
+    let listener: any;
+    sec.hardenSession(
+      { setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, webRequest: { onHeadersReceived: (f: any) => (listener = f) } },
+      () => ['file://']
+    );
+    expect(typeof listener).toBe('function');
+    const run = (url: string) => { const cb = vi.fn(); listener({ url, responseHeaders: { A: ['1'] } }, cb); return cb.mock.calls[0][0].responseHeaders; };
+    const f = run('file:///app/index.html');
+    expect(f['Content-Security-Policy'][0]).toContain("default-src 'none'");
+    expect(f.A).toEqual(['1']);
+    expect(run('https://archive.org/x')['Content-Security-Policy']).toBeUndefined();
+  });
+});
