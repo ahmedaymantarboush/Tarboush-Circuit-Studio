@@ -22,6 +22,7 @@ mkdir -p results
 RUN=""; if [ "$(uname -s)" = Linux ] && [ -z "$DISPLAY" ] && command -v xvfb-run >/dev/null 2>&1; then RUN="xvfb-run -a"; fi
 echo "== gate: smoke"; node smoke-check.mjs
 echo "== gate: pin bridge (patched ABI, C3 fixtures)"; node pin-bridge-check.mjs
+echo "== gate: pin ABI on S3 + classic real firmware"; node pin-bridge-chips-check.mjs
 echo "== gate: Electron bridge (sandbox + contextIsolation + Worker)"; $RUN npx electron worker/test-main.cjs
 echo "== bench: Node"; node bench.mjs 3 5 > "results/$OS-node-3s.json"
 echo "== bench: Electron renderer"; $RUN npx electron electron-main.cjs 3 5 | grep '^{' > "results/$OS-electron-renderer-3s.json"
