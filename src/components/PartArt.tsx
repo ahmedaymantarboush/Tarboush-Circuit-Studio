@@ -30,6 +30,9 @@ const Svg: React.FC<{ def: ComponentDefinition; selected: boolean; children: Rea
   </svg>
 );
 
+/** Pin name for the silkscreen: drop the leading number and any bracketed alias, e.g. "SCK (BCLK)" becomes "SCK". */
+const shortPinLabel = (label: string) => label.replace(/^\d+ /, '').replace(/\s*\(.*\)\s*$/, '');
+
 /** Gold header pads + silkscreen labels for every pin that sits on a module edge. */
 const HeaderPins: React.FC<{ def: ComponentDefinition; labels?: boolean }> = ({ def, labels = true }) => (
   <g>
@@ -41,8 +44,8 @@ const HeaderPins: React.FC<{ def: ComponentDefinition; labels?: boolean }> = ({ 
           <rect x={x - 5 + (p.side === 'left' ? 4 : p.side === 'right' ? -4 : 0)} y={y - 5} width={10} height={10} fill="#d4af37" stroke="#7a5c0f" strokeWidth={0.8} />
           <circle cx={x + (p.side === 'left' ? 4 : p.side === 'right' ? -4 : 0) + 0} cy={y} r={2.2} fill="#0b1220" />
           {labels && (
-            <text x={x + (p.side === 'right' ? -inset - 8 : inset + 14)} y={y + 3} fontSize={7.5} fill="#e2e8f0" fontFamily="monospace" textAnchor={p.side === 'right' ? 'end' : 'start'}>
-              {p.label.replace(/^\d+ /, '')}
+            <text x={x + (p.side === 'right' ? -14 : 14)} y={y + 3} fontSize={7.5} fill="#e2e8f0" fontFamily="monospace" textAnchor={p.side === 'right' ? 'end' : 'start'}>
+              {shortPinLabel(p.label)}
             </text>
           )}
         </g>
@@ -170,12 +173,10 @@ const Perfboard: React.FC<ArtProps> = ({ def, selected }) => (
 // ------------------------------------------------------------------ generic art by package
 
 const GenericModule: React.FC<ArtProps> = ({ def, selected }) => {
-  const labelY = def.height - 8;
   return (
     <Svg def={def} selected={selected}>
       <Pcb def={def}>
         <Chip x={def.width / 2 - 20} y={def.height / 2 - 16} w={40} h={26} label={def.partNumber.slice(0, 9)} />
-        <text x={def.width / 2} y={labelY} fontSize={7.5} fill="#f1f5f9" fontFamily="monospace" textAnchor="middle" fontWeight={700}>{def.name.slice(0, 22)}</text>
       </Pcb>
       <HeaderPins def={def} />
     </Svg>
