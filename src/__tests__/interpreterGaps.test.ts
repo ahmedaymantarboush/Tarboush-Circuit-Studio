@@ -69,3 +69,21 @@ void loop(){
     expect(out).toContain('len=7 04 5B 2C 6A 91 4E 80');
   });
 });
+
+describe('the pull-up refresh solve is safe next to behavioral (SDK) parts', () => {
+  it('does not clone live behavior instances and leaves them untouched', () => {
+    const code = 'void setup(){ Serial.begin(115200); } void loop(){ pinMode(4, INPUT_PULLUP); Serial.println(digitalRead(4)); delay(10); }';
+    const e = new SimulationEngine(esp(code));
+    let steps = 0;
+    const live = { step: () => { steps++; }, notCloneable: () => 1 };
+    (e as unknown as { spiceMem: { behaviors: Record<string, unknown> } }).spiceMem.behaviors.part1 = live;
+    expect(() => { for (let i = 0; i < 5; i++) e.step(20); }).not.toThrow();
+    expect(e.getSerialLogs().esp).toContain("1");
+    // The scratch memory used by the refresh solve must be cloneable and must not carry the live instance.
+    const scratch = (e as unknown as { scratchSpiceMemory: () => { behaviors: Record<string, unknown> } }).scratchSpiceMemory();
+    expect(scratch.behaviors).toEqual({});
+    expect(() => structuredClone(scratch)).not.toThrow();
+    expect((e as unknown as { spiceMem: { behaviors: Record<string, unknown> } }).spiceMem.behaviors.part1).toBe(live);
+    expect(steps).toBe(0);
+  });
+});
