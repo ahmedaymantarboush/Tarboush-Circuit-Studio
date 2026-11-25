@@ -124,6 +124,7 @@ import { AppsDownloadPage } from './pages/AppsDownloadPage';
 import { PLAIN_LABELS } from './services/plainLabels';
 import { pushHistory } from './canvas/history';
 import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
+import { HostLiveBadge } from './components/HostLiveBadge';
 import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
 
 const CUSTOM_COMP_STORAGE = 'tarboush_custom_components_v1';
@@ -1078,6 +1079,7 @@ export function App() {
 
   return (
     <div className={`platform-shell ${frameClass}`} data-theme={theme} dir={uiLang === 'AR' ? 'rtl' : 'ltr'}>
+      <HostLiveBadge />
       {/* PERSISTENT GLOBAL PLATFORM HEADER WITH ALL PAGE TABS */}
       <SiteHeader
         activeRoute={route}

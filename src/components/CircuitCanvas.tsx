@@ -862,7 +862,7 @@ export const CircuitCanvas: React.FC<Props> = ({
               </div>
 
               {def.camera && (
-                <CameraPreview spec={def.camera} state={peripheralState.cameras?.[board.id]} config={board.camera} />
+                <CameraPreview spec={def.camera} state={peripheralState.cameras?.[board.id]} config={board.camera} boardId={board.id} boardName={def.name} />
               )}
 
               {/* Board Pins */}

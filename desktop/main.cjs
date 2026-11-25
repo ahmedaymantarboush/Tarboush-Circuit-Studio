@@ -1,8 +1,13 @@
-const { app, BrowserWindow, Menu, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { startLocalServer } = require('./localServer.cjs');
 const { hardenSession, hardenWebContents } = require('./security.cjs');
+const { createConsentStore } = require('./consent.cjs');
+const { registerHostMedia } = require('./hostMedia.cjs');
+
+// Host devices (camera now, microphone later): per-kind, single-use consent that only a native dialog can create.
+const consent = createConsentStore();
 
 let localServer = null;
 /** Origins that count as "the app": the loopback server, or file:// when it could not start. */
@@ -41,6 +46,9 @@ async function createMainWindow() {
       allowRunningInsecureContent: false,
     },
   });
+
+  // A hidden, minimised or closed window must not keep a camera open.
+  for (const ev of ['minimize', 'hide', 'closed']) win.on(ev, () => consent.revokeAll());
 
   // Packaged builds ship the web app in resources/web (electron-builder extraResources).
   const webRoot = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.resolve(__dirname, '../dist');
@@ -81,8 +89,29 @@ async function createMainWindow() {
 }
 
 app.whenReady().then(() => {
+  registerHostMedia({
+    ipcMain,
+    consent,
+    isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
+    confirm: async ({ partName, deviceLabel, kind }) => {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const what = kind === 'video' ? 'camera' : 'microphone';
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question',
+        buttons: ['Deny', 'Allow once'],
+        defaultId: 0,
+        cancelId: 0,
+        title: `Use your ${what}?`,
+        message: `Let "${partName}" use your ${what}?`,
+        detail: `Device: ${deviceLabel}\n\nThe simulated part will see this ${what} limited to what the real part can do. Nothing is recorded or sent anywhere. You can stop it at any time.`,
+      });
+      return response === 1;
+    },
+    notifyRevoked: (e) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('host-media:revoked', e); },
+  });
+  setInterval(() => consent.sweep(), 1000).unref();
   // Deny every permission except what the app uses, and only for its own origin (file:// is the offline fallback).
-  hardenSession(session.defaultSession, () => [...appOrigins, 'file://']);
+  hardenSession(session.defaultSession, () => [...appOrigins, 'file://'], consent);
   void createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createMainWindow();
