@@ -1,0 +1,1 @@
+{ "name": "esp32sim-spike", "private": true, "version": "0.0.0", "description": "Isolated experiment: esp32sim (WASM) in Electron, Minsn/s on hello_world", "devDependencies": { "electron": "^33.0.0" } }
