@@ -56,8 +56,9 @@ function originOf(url) {
 /**
  * @param {{ setPermissionRequestHandler: Function, setPermissionCheckHandler: Function }} session
  * @param {() => string[]} getAppOrigins  origins of the app itself (the loopback server, or "file://")
+ * @param {{ take: Function, allows: Function } | undefined} consent  per-kind single-use consent store (consent.cjs). Without it, media is always denied.
  */
-function hardenSession(session, getAppOrigins) {
+function hardenSession(session, getAppOrigins, consent) {
   const fromApp = (url) => {
     const o = originOf(url);
     return o !== null && getAppOrigins().includes(o);
@@ -69,10 +70,13 @@ function hardenSession(session, getAppOrigins) {
   const mediaCheckOk = (details) => details?.mediaType === 'video';
   session.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const base = ALLOWED_PERMISSIONS.has(permission) && fromApp(details?.requestingUrl ?? _wc?.getURL?.());
-    callback(base && (permission !== 'media' || mediaRequestOk(details)));
+    if (!base) return callback(false);
+    if (permission !== 'media') return callback(true);
+    // Consent is taken last, so a request denied for any other reason does not use up the user's one-time consent.
+    callback(mediaRequestOk(details) && !!consent && consent.take('video') !== null);
   });
   session.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
-    ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin) && (permission !== 'media' || mediaCheckOk(details)));
+    ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin) && (permission !== 'media' || (mediaCheckOk(details) && !!consent && consent.allows('video'))));
   // file:// pages (fallback when the loopback server cannot start) get no headers from us, so add the CSP here.
   if (session.webRequest && typeof session.webRequest.onHeadersReceived === 'function') {
     session.webRequest.onHeadersReceived((details, callback) => {
