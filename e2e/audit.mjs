@@ -134,7 +134,7 @@ async function main() {
     for (const vp of VIEWPORTS) {
       if (vpOnly.length && !vpOnly.includes(vp.name)) continue;
       const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.touch, isMobile: vp.mobile, deviceScaleFactor: 1 });
-      await ctx.addInitScript(() => { try { localStorage.setItem('tcs.tour.seen', '1'); } catch {} });
+      await ctx.addInitScript(() => { try { localStorage.setItem('tcs-guided-tour-seen-v1', '1'); } catch {} });
       for (const route of ROUTES) {
         if (only.length && !only.includes(vp.name) && !only.includes(route)) continue;
         const page = await ctx.newPage();
