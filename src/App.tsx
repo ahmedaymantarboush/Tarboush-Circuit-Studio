@@ -770,7 +770,7 @@ export function App() {
       },
       components: [
         { id: 'r1', kind: 'resistor', x: 390, y: 120, label: 'R1', props: { resistance: 220 } },
-        { id: 'led1', kind: 'led-green', x: 520, y: 114, label: 'D1', props: { color: '#22c55e' } },
+        { id: 'led1', kind: 'led-green', x: 520, y: 114, label: 'D1', props: { color: 'var(--syn-ok)' } },
       ],
       wires: [],
       activeBoardId: id,
@@ -1550,7 +1550,7 @@ export function App() {
                   {leftPaneTab === 'hex' && (
                     <div style={{ flex: 1, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-bright)', borderRadius: 9, padding: 12 }}>
-                        <div style={{ fontWeight: 700, color: '#c084fc', marginBottom: 4 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--syn-preproc)', marginBottom: 4 }}>
                           Direct Binary (.HEX / .UF2 / .BIN / .ELF) Loader
                         </div>
                         <div style={{ fontSize: 12 }}>
@@ -1563,7 +1563,7 @@ export function App() {
                         </button>
                       </div>
                       {activeBoard.firmwareBinary?.rawText && (
-                        <pre className="mono" style={{ flex: 1, margin: 0, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 10, fontSize: 11, overflow: 'auto', color: '#93c5fd' }}>
+                        <pre className="mono" style={{ flex: 1, margin: 0, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, padding: 10, fontSize: 11, overflow: 'auto', color: '#93c5fd' }}>
                           {activeBoard.firmwareBinary.rawText}
                         </pre>
                       )}

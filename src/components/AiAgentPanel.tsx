@@ -48,7 +48,7 @@ const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => voi
         <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Needs the local backend (run the app with <span className="mono">npm start</span> or the desktop app).</div>
       ) : (
         <>
-          <div style={{ fontSize: 11, color: '#fbbf24', lineHeight: 1.5 }}>
+          <div style={{ fontSize: 11, color: 'var(--syn-warn)', lineHeight: 1.5 }}>
             Uses Google's private Gemini web endpoint, not the official API: it can stop working at any time and may not be allowed by Google's terms. The pasted session stays in a local, git-ignored file on this computer; keep it private and never commit it. The official API key above is the reliable option.
           </div>
           <textarea
@@ -63,7 +63,7 @@ const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => voi
             <button className="btn btn-sm btn-primary" disabled={!capture.trim()} onClick={() => void apply(capture.trim())}>Save web session</button>
             {status.configured && <button className="btn btn-sm" onClick={() => void apply(null)}>Remove</button>}
           </div>
-          {msg && <div style={{ fontSize: 11.5, color: /saved|removed/i.test(msg) ? '#4ade80' : '#f87171' }}>{msg}</div>}
+          {msg && <div style={{ fontSize: 11.5, color: /saved|removed/i.test(msg) ? 'var(--syn-ok)' : 'var(--syn-err)' }}>{msg}</div>}
         </>
       )}
     </div>
@@ -133,7 +133,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
           onChange={(e) => set({ extraInstructions: e.target.value })}
         />
       </div>
-      {status && <div style={{ fontSize: 11.5, color: status.startsWith('Key works') ? '#4ade80' : '#f87171' }}>{status}</div>}
+      {status && <div style={{ fontSize: 11.5, color: status.startsWith('Key works') ? 'var(--syn-ok)' : 'var(--syn-err)' }}>{status}</div>}
       <WebFallback status={web} onChange={onWeb} />
       <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>App build: {typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : 'dev'} — if the AI behaves like an old version, rebuild / reinstall the desktop app.</div>
     </div>
@@ -143,9 +143,9 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
 const DiffView: React.FC<{ before: string | null; after: string | null }> = ({ before, after }) => {
   const lines = useMemo(() => lineDiff(before, after), [before, after]);
   return (
-    <pre style={{ margin: 0, maxHeight: 240, overflow: 'auto', fontSize: 11, lineHeight: 1.45, background: '#0a0d13', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
+    <pre style={{ margin: 0, maxHeight: 240, overflow: 'auto', fontSize: 11, lineHeight: 1.45, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
       {lines.map((l, i) => (
-        <div key={i} style={{ whiteSpace: 'pre', color: l.t === 'add' ? '#4ade80' : l.t === 'del' ? '#f87171' : 'var(--text-muted)', background: l.t === 'add' ? 'rgba(34,197,94,0.10)' : l.t === 'del' ? 'rgba(239,68,68,0.10)' : undefined }}>
+        <div key={i} style={{ whiteSpace: 'pre', color: l.t === 'add' ? 'var(--syn-ok)' : l.t === 'del' ? 'var(--syn-err)' : 'var(--text-muted)', background: l.t === 'add' ? 'rgba(34,197,94,0.10)' : l.t === 'del' ? 'rgba(239,68,68,0.10)' : undefined }}>
           {l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  '}{l.text}
         </div>
       ))}
@@ -180,18 +180,18 @@ const Proposal: React.FC<{
           <label key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, cursor: 'pointer' }}>
             <input type="checkbox" checked={accepted[i]} onChange={() => onToggle(i)} style={{ marginTop: 2 }} />
             <span style={{ flex: 1 }}>
-              <span style={{ color: r && !r.ok ? '#f87171' : undefined }}>
+              <span style={{ color: r && !r.ok ? 'var(--syn-err)' : undefined }}>
                 {r ? (r.ok ? r.summary : `✗ ${opLabel(op)} — ${r.summary}`) : opLabel(op)}
               </span>
               {op.reason && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>{op.reason}</div>}
               {r?.ok && r.warnings?.map((w, k) => (
-                <div key={`w${k}`} style={{ color: '#fbbf24', fontSize: 11 }}>⚠ {w}</div>
+                <div key={`w${k}`} style={{ color: 'var(--syn-warn)', fontSize: 11 }}>⚠ {w}</div>
               ))}
               {r?.ok && r.edits?.map((d, k) => (
                 <div key={k} className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                   line {d.line}, col {d.column}:
-                  {d.removed && <span style={{ color: '#f87171' }}> −{JSON.stringify(d.removed.length > 70 ? d.removed.slice(0, 70) + '…' : d.removed)}</span>}
-                  {d.inserted && <span style={{ color: '#4ade80' }}> +{JSON.stringify(d.inserted.length > 70 ? d.inserted.slice(0, 70) + '…' : d.inserted)}</span>}
+                  {d.removed && <span style={{ color: 'var(--syn-err)' }}> −{JSON.stringify(d.removed.length > 70 ? d.removed.slice(0, 70) + '…' : d.removed)}</span>}
+                  {d.inserted && <span style={{ color: 'var(--syn-ok)' }}> +{JSON.stringify(d.inserted.length > 70 ? d.inserted.slice(0, 70) + '…' : d.inserted)}</span>}
                 </div>
               ))}
             </span>
@@ -207,7 +207,7 @@ const Proposal: React.FC<{
                 {open[c.path] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 <FileText size={12} />
                 <span className="mono" style={{ flex: 1, textAlign: 'left' }}>{c.path}</span>
-                <span style={{ color: c.kind === 'created' ? '#4ade80' : c.kind === 'deleted' ? '#f87171' : '#fbbf24' }}>{c.kind}</span>
+                <span style={{ color: c.kind === 'created' ? 'var(--syn-ok)' : c.kind === 'deleted' ? 'var(--syn-err)' : 'var(--syn-warn)' }}>{c.kind}</span>
               </button>
               {open[c.path] && <DiffView before={c.before} after={c.after} />}
             </div>
@@ -234,7 +234,7 @@ const Proposal: React.FC<{
         </button>
         <button className="btn" onClick={() => onResolve('discarded')}><Trash2 size={14} /> Discard</button>
         {results.some((r) => !r.ok) && (
-          <span style={{ fontSize: 11, color: '#fbbf24', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+          <span style={{ fontSize: 11, color: 'var(--syn-warn)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
             <AlertTriangle size={12} /> failed changes are skipped
           </span>
         )}
@@ -312,7 +312,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
           {settings.apiKey
             ? <>Gemini <b className="mono" style={{ color: 'var(--text-main)' }}>{settings.model}</b></>
-            : web.configured ? <b style={{ color: '#fbbf24' }}>Gemini web session (unofficial, no key)</b> : <b style={{ color: '#f87171' }}>No API key</b>}
+            : web.configured ? <b style={{ color: 'var(--syn-warn)' }}>Gemini web session (unofficial, no key)</b> : <b style={{ color: 'var(--syn-err)' }}>No API key</b>}
           {' '}· changes are proposals until you apply them
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -353,7 +353,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
                 <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>Read: {m.filesRead.join(', ')}</div>
               )}
               {m.resolution && (
-                <div style={{ marginTop: 6, fontSize: 11, color: m.resolution === 'applied' ? '#4ade80' : 'var(--text-muted)' }}>
+                <div style={{ marginTop: 6, fontSize: 11, color: m.resolution === 'applied' ? 'var(--syn-ok)' : 'var(--text-muted)' }}>
                   {m.resolution === 'applied' ? '✓ ' : 'Discarded · '}{m.note ?? `${m.operations?.length} proposed change(s)`}
                 </div>
               )}

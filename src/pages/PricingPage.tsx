@@ -109,7 +109,7 @@ export const PricingPage: React.FC<Props> = ({ onNavigate, onOpenAiStudio }) => 
                   <b style={{ fontSize: 15 }}>{t.name}</b>
                   <span className={`chip ${t.highlighted ? 'chip-green' : 'chip-purple'}`}>{t.badge}</span>
                 </div>
-                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#FF9852' }}>{t.price}</div>
+                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: 'var(--accent-text)' }}>{t.price}</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 12 }}>{t.note}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                   {t.features.map((f) => (

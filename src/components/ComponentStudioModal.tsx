@@ -308,7 +308,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   <Globe size={12} /> {fetchingDs ? 'Fetching...' : 'Internet Auto-Fill'}
                 </button>
               </div>
-              {statusMsg && <div style={{ fontSize: 11, color: '#4ade80', marginTop: 4 }}>{statusMsg}</div>}
+              {statusMsg && <div style={{ fontSize: 11, color: 'var(--syn-ok)', marginTop: 4 }}>{statusMsg}</div>}
             </div>
 
             <div>
@@ -366,7 +366,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
             <div style={{ fontSize: 12, fontWeight: 600 }}>Live Package Preview</div>
             <div
               style={{
-                background: '#080b10',
+                background: 'var(--code-bg)',
                 border: '1px solid var(--border)',
                 borderRadius: 9,
                 minHeight: 150,

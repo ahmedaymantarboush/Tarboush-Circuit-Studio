@@ -170,7 +170,7 @@ export const LandingPage: React.FC<Props> = ({
             <div
               className="resp-hero-circuit"
               style={{
-                background: '#050912',
+                background: 'var(--code-bg)',
                 border: '1px solid var(--border)',
                 borderRadius: 10,
                 padding: 16,
@@ -178,7 +178,7 @@ export const LandingPage: React.FC<Props> = ({
             >
               <div
                 style={{
-                  background: '#111827',
+                  background: 'var(--code-bg-alt)',
                   border: '2px solid #f59e0b',
                   borderRadius: 9,
                   padding: 12,
@@ -186,7 +186,7 @@ export const LandingPage: React.FC<Props> = ({
                 }}
               >
                 <div style={{ fontWeight: 700, fontSize: 13 }}>ESP32-S3-DevKitC</div>
-                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>Dual LX7 @ 240MHz</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Dual LX7 @ 240MHz</div>
                 <div style={{ marginTop: 8, display: 'flex', justifyContent: 'center', gap: 6 }}>
                   <span className="chip chip-amber">ESP-IDF</span>
                   <span className="chip">GPIO2: {heroLedOn ? '3.30V' : '0.00V'}</span>
@@ -201,7 +201,7 @@ export const LandingPage: React.FC<Props> = ({
 
               <div
                 style={{
-                  background: '#0f172a',
+                  background: 'var(--code-bg-alt)',
                   border: '1px solid var(--border)',
                   borderRadius: 9,
                   padding: 12,
@@ -222,7 +222,7 @@ export const LandingPage: React.FC<Props> = ({
                     transition: 'all 0.2s',
                   }}
                 />
-                <div className="mono" style={{ fontSize: 11, color: heroLedOn ? '#4ade80' : '#64748b' }}>
+                <div className="mono" style={{ fontSize: 11, color: heroLedOn ? 'var(--syn-ok)' : 'var(--text-faint)' }}>
                   {heroLedOn ? 'If = 5.11 mA (LIT)' : 'If = 0.00 mA (OFF)'}
                 </div>
               </div>
@@ -233,7 +233,7 @@ export const LandingPage: React.FC<Props> = ({
               style={{
                 margin: '12px 0 0',
                 padding: 10,
-                background: '#05080f',
+                background: 'var(--code-bg)',
                 border: '1px solid var(--border)',
                 borderRadius: 8,
                 fontSize: 11,

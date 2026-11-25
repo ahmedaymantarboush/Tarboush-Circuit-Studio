@@ -98,7 +98,7 @@ export const AiAssistantModal: React.FC<Props> = ({
 
           {tab === 'part' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
+              <div style={{ fontSize: 12.5, color: 'var(--syn-text)' }}>
                 Describe any sensor, IC, or module (e.g. I2C gas sensor, SPI thermocouple, MOSFET driver) to generate an editable Studio component with inferred pinout and behavior.
               </div>
               <input

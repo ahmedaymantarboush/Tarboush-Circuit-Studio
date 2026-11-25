@@ -52,16 +52,16 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config }) => {
   const h = 126;
   return (
     <div
-      style={{ position: 'absolute', left: '100%', top: 0, marginLeft: 12, width: w, background: '#0b0e14', border: '1px solid var(--border-bright)', borderRadius: 8, overflow: 'hidden', boxShadow: '0 8px 20px rgba(0,0,0,0.45)', pointerEvents: 'auto' }}
+      style={{ position: 'absolute', left: '100%', top: 0, marginLeft: 12, width: w, background: 'var(--code-bg)', border: '1px solid var(--border-bright)', borderRadius: 8, overflow: 'hidden', boxShadow: '0 8px 20px rgba(0,0,0,0.45)', pointerEvents: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
       title={`${spec.sensor} on this board. Set what it sees in Board settings → Camera.`}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', fontSize: 10.5, fontWeight: 700, background: 'var(--bg-elevated)' }}>
         <Camera size={12} color={on ? '#4ade80' : '#94a3b8'} /> {spec.sensor}
-        <span style={{ marginLeft: 'auto', color: on ? '#4ade80' : '#94a3b8' }}>{on ? 'ON' : 'OFF'}</span>
+        <span style={{ marginLeft: 'auto', color: on ? 'var(--syn-ok)' : 'var(--text-muted)' }}>{on ? 'ON' : 'OFF'}</span>
       </div>
 
-      <div style={{ position: 'relative', width: w, height: h, background: '#05080f' }}>
+      <div style={{ position: 'relative', width: w, height: h, background: 'var(--code-bg)' }}>
         {on && source === 'image' && config?.imageDataUrl && (
           <img src={config.imageDataUrl} alt="camera scene" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         )}
@@ -84,23 +84,23 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config }) => {
           </svg>
         )}
         {!on && (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 10, fontSize: 10.5, color: '#64748b' }}>
-            {state?.error ? <span style={{ color: '#f87171' }}>{state.error}</span> : 'Sensor powered down — firmware has not called esp_camera_init()'}
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 10, fontSize: 10.5, color: 'var(--text-faint)' }}>
+            {state?.error ? <span style={{ color: 'var(--syn-err)' }}>{state.error}</span> : 'Sensor powered down — firmware has not called esp_camera_init()'}
           </div>
         )}
         {on && state && state.frames > 0 && <div key={state.frames} className="cam-flash" />}
-        {camError && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', color: '#f87171', fontSize: 10, padding: '2px 6px' }}>{camError}</div>}
+        {camError && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', color: 'var(--syn-err)', fontSize: 10, padding: '2px 6px' }}>{camError}</div>}
       </div>
 
-      <div className="mono" style={{ padding: '4px 8px', fontSize: 10, lineHeight: 1.45, color: '#cbd5e1' }}>
+      <div className="mono" style={{ padding: '4px 8px', fontSize: 10, lineHeight: 1.45, color: 'var(--syn-text)' }}>
         {on && state ? (
           <>
             <div>{state.width}×{state.height} {state.format} · q{state.quality}</div>
             <div>frames #{state.frames}{state.lastFrameBytes ? ` · last ${(state.lastFrameBytes / 1024).toFixed(1)} KB` : ''}{state.outstanding ? ` · ${state.outstanding} held` : ''}</div>
-            {state.error && <div style={{ color: '#f87171' }}>{state.error}</div>}
+            {state.error && <div style={{ color: 'var(--syn-err)' }}>{state.error}</div>}
           </>
         ) : (
-          <div style={{ color: '#64748b' }}>no stream</div>
+          <div style={{ color: 'var(--text-faint)' }}>no stream</div>
         )}
       </div>
     </div>

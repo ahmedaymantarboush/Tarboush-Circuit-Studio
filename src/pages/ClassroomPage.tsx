@@ -75,7 +75,7 @@ export const ClassroomPage: React.FC<Props> = ({ onOpenExample, onNavigate }) =>
                 <div>
                   <span className="chip">{lab.level}</span>
                   <div style={{ fontWeight: 700, fontSize: 13, marginTop: 5 }}>{lab.title}</div>
-                  <div style={{ fontSize: 11, color: '#4ade80', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                  <div style={{ fontSize: 11, color: 'var(--syn-ok)', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}>
                     <CheckCircle2 size={12} /> Auto-Check & Pre-Flight Enabled
                   </div>
                 </div>
