@@ -329,6 +329,8 @@ export interface CircuitTelemetry {
   faults: ElectricalFault[];
   totalCurrentMa: number;
   totalPowerMw: number;
+  /** Real current delivered by each independent voltage source (MNA branch current), key: source label. */
+  sourceCurrentsMa?: Record<string, number>;
 }
 
 export interface ProtocolEvent {
