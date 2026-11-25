@@ -568,6 +568,83 @@ const ledStrip: DemoProjectEntry = {
   }),
 };
 
+// ───────────────────────────── 9. Data logger to SD card ─────────────────────────────
+const LOGGER_CODE = `// Data Logger to SD Card
+// Every second the potentiometer on GPIO34 (a stand-in for any analog sensor) is read and one CSV line
+// "seconds,raw,millivolts" is appended to /DATA.CSV on the microSD card (VSPI: SCK 18, MISO 19, MOSI 23, CS 5).
+// File names use the 8.3 format. The LED on GPIO2 flashes on every write.
+#include <SPI.h>
+#include <SD.h>
+
+const int CS_PIN = 5;
+const int SENSOR_PIN = 34;
+const int LED_PIN = 2;
+int lines = 0;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_PIN, OUTPUT);
+  if (!SD.begin(CS_PIN)) {
+    Serial.println("SD card not found, check wiring and power");
+    return;
+  }
+  File f = SD.open("/DATA.CSV", FILE_WRITE);
+  if (f) {
+    f.println("seconds,raw,millivolts");
+    f.close();
+  }
+  Serial.println("SD card ready, logging to /DATA.CSV");
+}
+
+void loop() {
+  int raw = analogRead(SENSOR_PIN);
+  int mv = raw * 3300 / 4095;
+  File f = SD.open("/DATA.CSV", FILE_WRITE);
+  if (!f) {
+    Serial.println("Could not open /DATA.CSV");
+    delay(1000);
+    return;
+  }
+  f.print(millis() / 1000);
+  f.print(",");
+  f.print(raw);
+  f.print(",");
+  f.println(mv);
+  f.close();
+  lines++;
+  digitalWrite(LED_PIN, HIGH);
+  Serial.printf("Logged line %d: raw %d, %d mV\\n", lines, raw, mv);
+  delay(100);
+  digitalWrite(LED_PIN, LOW);
+  delay(900);
+}
+`;
+const loggerLed = led('led1', 'r1', 'led-green', 'esp', 'GPIO2', 560, 40);
+const dataLogger: DemoProjectEntry = {
+  id: 'data-logger-to-sd-card',
+  title: 'Data Logger to SD Card',
+  badge: 'Storage',
+  category: 'ESP32 & IoT',
+  difficulty: 'Intermediate',
+  boardFamily: 'ESP32',
+  description: 'ESP32 logging an analog reading to a CSV file on a microSD card over SPI once a second, with an LED that flashes on every write. The card only mounts when CS, SCK, MOSI, MISO and power are wired correctly, like the real module.',
+  project: project({
+    name: 'Data Logger to SD Card', boardId: 'esp', boardKind: 'esp32-devkit-v1', group: 'grp-logger', file: 'data_logger.ino', code: LOGGER_CODE, libraries: ['SD', 'SPI'],
+    components: [
+      { id: 'sd', kind: 'microsd-module', x: 340, y: 40, label: 'SD1', props: {} },
+      { id: 'pot', kind: 'potentiometer', x: 340, y: 300, label: 'RV1', props: {} },
+      ...loggerLed.comps,
+    ],
+    wires: [
+      wire('digital', ['esp', 'GPIO5'], ['sd', 'CS']), wire('digital', ['esp', 'GPIO18'], ['sd', 'SCK']),
+      wire('digital', ['esp', 'GPIO23'], ['sd', 'MOSI']), wire('digital', ['esp', 'GPIO19'], ['sd', 'MISO']),
+      wire('power', ['esp', '3V3'], ['sd', 'VCC']), wire('ground', ['esp', 'GND'], ['sd', 'GND']),
+      wire('power', ['esp', '3V3'], ['pot', 'VCC']), wire('ground', ['esp', 'GND'], ['pot', 'GND']), wire('analog', ['pot', 'SIG'], ['esp', 'GPIO34']),
+      ...loggerLed.wires,
+    ],
+  }),
+};
+
 export const IOT_SAMPLE_PROJECTS: DemoProjectEntry[] = [
-  cameraViewer, micMeter, tonePlayer, voiceActivated, nfcReader, motionAlert, oledClock, ledStrip,
+  cameraViewer, micMeter, tonePlayer, voiceActivated, nfcReader, motionAlert, oledClock, ledStrip, dataLogger,
 ];
