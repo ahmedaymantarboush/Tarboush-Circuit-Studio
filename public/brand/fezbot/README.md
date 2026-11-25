@@ -1,6 +1,6 @@
 # Fez bot logo set
 
-Chosen by Ahmed. Original artwork, drawn from basic shapes (rectangles, circles, curves). No borrowed art, no font file:
+Logo concept 3 (the fez bot) approved by the project owner on Nov 25 2026. Original artwork, drawn from basic shapes (rectangles, circles, curves). No borrowed art, no font file:
 the wordmark is hand-built from rounded monoline strokes, so there is no font licence.
 
 - `icon-{dark,light}.svg`: full mascot, icon only. `dark` is for dark backgrounds, `light` for light backgrounds.
@@ -10,4 +10,4 @@ the wordmark is hand-built from rounded monoline strokes, so there is no font li
 - PNGs at 16/32/64/256/512 are rendered from the SVGs.
 
 Rebuild: `python3 scripts/brand/build_fezbot.py` then `node scripts/brand/render-fezbot.cjs`.
-Nothing in the app uses these files yet. The old logo files in `public/brand/` are unchanged.
+The app draws the same mascot through `src/components/BrandLogo.tsx`. `docs/ledgers/images.json` lists which app files were replaced by this set and their status.
