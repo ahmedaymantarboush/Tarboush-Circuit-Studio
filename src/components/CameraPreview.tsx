@@ -2,51 +2,72 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import type { BoardCameraConfig, CameraSpec } from '../types/circuit';
 import type { CameraVisualState } from '../simulation/camera';
+import { startHostCamera, maxFpsFor, type HostCameraHandle, type HostMediaBridge } from '../services/hostCamera';
 
 interface Props {
   spec: CameraSpec;
+  boardId?: string;
+  boardName?: string;
   state?: CameraVisualState;
   config?: BoardCameraConfig;
 }
 
 /** Live view of the board's camera: what it sees (test pattern / picture / your webcam) plus what the firmware asked for. */
-export const CameraPreview: React.FC<Props> = ({ spec, state, config }) => {
+export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 'board', boardName = 'Camera' }) => {
   const source = config?.source ?? 'pattern';
   const on = Boolean(state?.initialized);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [camError, setCamError] = useState('');
 
-  // The webcam is opened only while the firmware has the camera initialised (like a powered-up sensor).
-  useEffect(() => {
-    if (source !== 'webcam' || !on) {
-      setCamError('');
-      return undefined;
-    }
-    let cancelled = false;
-    let stream: MediaStream | null = null;
+  // The real camera is opened ONLY by an explicit click on "Use my camera" (never because firmware initialised the
+  // sensor), is limited to what the sensor can do, and stops when the sensor powers down, the page is hidden, or this
+  // preview goes away.
+  const handleRef = useRef<HostCameraHandle | null>(null);
+  const [live, setLive] = useState<{ maxFps: number; size: { width: number; height: number } } | null>(null);
+
+  const stopCamera = () => {
+    handleRef.current?.stop();
+    handleRef.current = null;
+    setLive(null);
+  };
+
+  const startCamera = async () => {
+    setCamError('');
     const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
-    if (!md?.getUserMedia) {
-      setCamError('No webcam API in this environment');
-      return undefined;
-    }
-    md.getUserMedia({ video: { width: 640, height: 480 } })
-      .then((s) => {
-        if (cancelled) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = s;
-        if (videoRef.current) videoRef.current.srcObject = s;
-        setCamError('');
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setCamError(e instanceof Error ? e.message : 'Webcam unavailable');
+    if (!md?.getUserMedia) { setCamError('No camera API in this environment'); return; }
+    try {
+      const bridge = (window as unknown as { tarboushDesktop?: { hostMedia?: HostMediaBridge } }).tarboushDesktop?.hostMedia;
+      const h = await startHostCamera({
+        bridge,
+        mediaDevices: md,
+        part: { id: boardId, name: boardName },
+        device: { id: 'default', label: 'Default camera' },
+        sensor: spec.sensor,
+        size: { width: 640, height: 480 },
+        setInterval: (fn, ms) => window.setInterval(fn, ms),
+        clearInterval: (id) => window.clearInterval(id as number),
       });
-    return () => {
-      cancelled = true;
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-  }, [source, on]);
+      handleRef.current = h;
+      if (videoRef.current) videoRef.current.srcObject = h.stream;
+      h.stream.getVideoTracks()[0]?.addEventListener?.('ended', () => h.onEnded?.());
+      setLive({ maxFps: h.maxFps, size: h.size });
+    } catch (e) {
+      setCamError(e instanceof Error ? e.message : 'Camera unavailable');
+    }
+  };
+
+  // Poll-free cleanup hooks.
+  useEffect(() => {
+    if (live && (!on || source !== 'webcam')) stopCamera();
+  }, [on, source, live]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onVis = () => { if (document.hidden) stopCamera(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); stopCamera(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (live && videoRef.current && handleRef.current) videoRef.current.srcObject = handleRef.current.stream;
+  }, [live]);
 
   const w = 168;
   const h = 126;
@@ -66,7 +87,18 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config }) => {
           <img src={config.imageDataUrl} alt="camera scene" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         )}
         {on && source === 'webcam' && (
-          <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <>
+            <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', display: live ? 'block' : 'none' }} />
+            {!live && (
+              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 8, textAlign: 'center', fontSize: 10.5, color: '#94a3b8' }}>
+                <button className="btn btn-sm" onClick={() => { void startCamera(); }} style={{ minHeight: 32 }}>Use my camera</button>
+                <span>{spec.sensor} limit: up to 640×480 @ {maxFpsFor(spec.sensor, 640, 480)} fps here. You will be asked first.</span>
+              </div>
+            )}
+            {live && (
+              <button className="btn btn-sm" onClick={stopCamera} style={{ position: 'absolute', right: 4, top: 4, minHeight: 28 }}>Stop camera</button>
+            )}
+          </>
         )}
         {on && (source === 'pattern' || (source === 'image' && !config?.imageDataUrl)) && (
           <svg width={w} height={h} viewBox="0 0 168 126" style={{ display: 'block' }}>
@@ -93,6 +125,7 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config }) => {
       </div>
 
       <div className="mono" style={{ padding: '4px 8px', fontSize: 10, lineHeight: 1.45, color: 'var(--syn-text)' }}>
+        {live && <div style={{ color: 'var(--syn-err)' }}>real camera · {live.size.width}×{live.size.height} @ ≤{live.maxFps} fps</div>}
         {on && state ? (
           <>
             <div>{state.width}×{state.height} {state.format} · q{state.quality}</div>

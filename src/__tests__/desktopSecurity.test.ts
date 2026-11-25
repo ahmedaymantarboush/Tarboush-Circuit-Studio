@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 const require_ = createRequire(import.meta.url);
 const sec = require_('../../desktop/security.cjs');
 const { startLocalServer } = require_('../../desktop/localServer.cjs');
+const { createConsentStore } = require_('../../desktop/consent.cjs');
 const read = (p: string) => fs.readFileSync(path.resolve(p), 'utf8');
 
 describe('Electron window settings (static check of desktop/main.cjs)', () => {
@@ -83,10 +84,12 @@ describe('loopback server sends the security headers', () => {
 
 describe('permission handlers (deny by default)', () => {
   const origins = ['http://127.0.0.1:5555'];
-  const mk = () => {
+  const mk = (granted = true) => {
     let req: any, chk: any;
-    sec.hardenSession({ setPermissionRequestHandler: (f: any) => (req = f), setPermissionCheckHandler: (f: any) => (chk = f) }, () => origins);
-    return { req, chk };
+    const consent = createConsentStore();
+    if (granted) consent.grant({ partId: 'cam1', deviceId: 'dev-A', kind: 'video' });
+    sec.hardenSession({ setPermissionRequestHandler: (f: any) => (req = f), setPermissionCheckHandler: (f: any) => (chk = f) }, () => origins, consent);
+    return { req, chk, consent };
   };
   const ask = (h: any, perm: string, url: string, extra: Record<string, unknown> = {}) => { const cb = vi.fn(); h.req({}, perm, cb, { requestingUrl: url, ...extra }); return cb.mock.calls[0][0]; };
   const VIDEO = { mediaTypes: ['video'] };
@@ -101,6 +104,36 @@ describe('permission handlers (deny by default)', () => {
     expect(ask(h, 'media', 'https://evil.example/', VIDEO)).toBe(false);
     expect(ask(h, 'media', 'http://127.0.0.1:6666/', VIDEO)).toBe(false);
     expect(h.chk({}, 'media', 'https://evil.example', { mediaType: 'video' })).toBe(false);
+  });
+  it('without a user consent entry the camera is denied (request and check), even for the app origin', () => {
+    const h = mk(false);
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(false);
+    expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'video' })).toBe(false);
+  });
+  it('without a consent store at all, media is denied (deny by default)', () => {
+    let req: any;
+    sec.hardenSession({ setPermissionRequestHandler: (f: any) => (req = f), setPermissionCheckHandler: () => {} }, () => origins);
+    const cb = vi.fn();
+    req({}, 'media', cb, { requestingUrl: 'http://127.0.0.1:5555/', mediaTypes: ['video'] });
+    expect(cb).toHaveBeenCalledWith(false);
+  });
+  it('one consent entry authorizes exactly one getUserMedia request, then the next is denied (re-open means re-ask)', () => {
+    const h = mk();
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(true);
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(false);
+  });
+  it('a denied request (wrong origin or audio) does not burn the consent entry', () => {
+    const h = mk();
+    expect(ask(h, 'media', 'https://evil.example/', VIDEO)).toBe(false);
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', { mediaTypes: ['audio'] })).toBe(false);
+    expect(ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO)).toBe(true);
+  });
+  it('revoking consent makes the permission check deny again', () => {
+    const h = mk();
+    ask(h, 'media', 'http://127.0.0.1:5555/', VIDEO);
+    expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'video' })).toBe(true);
+    h.consent.revoke('cam1', 'video');
+    expect(h.chk({}, 'media', 'http://127.0.0.1:5555', { mediaType: 'video' })).toBe(false);
   });
   it.each([
     ['audio only', { mediaTypes: ['audio'] }],

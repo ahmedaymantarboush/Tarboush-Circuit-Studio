@@ -51,6 +51,9 @@
     "mac": {
       "icon": "build/icon.icns",
       "category": "public.app-category.developer-tools",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Tarboush Circuit Studio uses your camera only when you choose \"Use my camera\" on a simulated camera part. Nothing is recorded or sent anywhere."
+      },
       "target": [
         "dmg",
         "zip"
