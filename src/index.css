@@ -8,6 +8,8 @@
   --border-bright: #3a4358;
   --text-main: #e2e8f0;
   --text-muted: #94a3b8;
+  --canvas-bg: #0D1017;
+  --canvas-dot: rgba(148, 163, 184, 0.16);
   --code-bg: #05080f;
   --code-bg-alt: #0a0f1a;
   --code-line: #1b2230;
@@ -475,6 +477,8 @@ button {
   --border-bright: #94a3b8;
   --text-main: #0f172a;
   --text-muted: #475569;
+  --canvas-bg: #eef2f7;
+  --canvas-dot: rgba(71, 85, 105, 0.3);
   --code-bg: #f8fafc;
   --code-bg-alt: #f1f5f9;
   --code-line: #fef3c7;

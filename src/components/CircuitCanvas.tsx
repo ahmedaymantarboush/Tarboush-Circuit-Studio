@@ -342,10 +342,10 @@ export const CircuitCanvas: React.FC<Props> = ({
         position: 'relative',
         overflow: 'hidden',
         background:
-          'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.16) 1px, transparent 0)',
+          'radial-gradient(circle at 1px 1px, var(--canvas-dot) 1px, transparent 0)',
         backgroundSize: `${22 * zoom}px ${22 * zoom}px`,
         backgroundPosition: `${pan.x}px ${pan.y}px`,
-        backgroundColor: '#0D1017',
+        backgroundColor: 'var(--canvas-bg)',
         userSelect: 'none',
         touchAction: 'none',
       }}
@@ -496,7 +496,7 @@ export const CircuitCanvas: React.FC<Props> = ({
         }}
       >
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', pointerEvents: 'auto' }}>
-          <div className="btn-group" style={{ display: 'flex', gap: 3, background: 'rgba(15,22,35,0.92)', padding: 4, borderRadius: 8, border: '1px solid var(--border)' }}>
+          <div className="btn-group" style={{ display: 'flex', gap: 3, background: 'color-mix(in srgb, var(--bg-panel) 92%, transparent)', padding: 4, borderRadius: 8, border: '1px solid var(--border)' }}>
             <button className="btn btn-sm" onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))} title="Zoom In">
               <ZoomIn size={13} />
             </button>
@@ -533,7 +533,7 @@ export const CircuitCanvas: React.FC<Props> = ({
               gap: 5,
               flexWrap: 'wrap',
               maxWidth: '100%',
-              background: 'rgba(15,22,35,0.95)',
+              background: 'color-mix(in srgb, var(--bg-panel) 95%, transparent)',
               padding: '5px 7px',
               borderRadius: 9,
               border: '1px solid var(--border-bright)',
@@ -542,7 +542,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           >
             {selectedComp && (
               <>
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: '#FF9852', alignSelf: 'center', marginRight: 2 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--accent-text)', alignSelf: 'center', marginRight: 2 }}>
                   {selectedComp.label || selectedComp.kind}
                 </span>
                 <button className="btn btn-sm btn-primary" onClick={() => onSmartAutoWire(selectedComp.id)} title="Auto-wire to Active MCU">
@@ -584,7 +584,7 @@ export const CircuitCanvas: React.FC<Props> = ({
             )}
             {selectedBoard && (
               <>
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: '#fbbf24', alignSelf: 'center', marginRight: 2 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--warning-fg)', alignSelf: 'center', marginRight: 2 }}>
                   {selectedBoard.id}
                 </span>
                 <button className="btn btn-sm btn-primary" onClick={() => onOpenHexUpload(selectedBoard.id)}>
@@ -606,7 +606,7 @@ export const CircuitCanvas: React.FC<Props> = ({
             )}
             {selectedWireId && !selectedComp && !selectedBoard && (
               <>
-                <span style={{ fontSize: 11.5, color: '#94a3b8', alignSelf: 'center' }}>Wire Selected</span>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', alignSelf: 'center' }}>Wire Selected</span>
                 <button className="btn btn-sm btn-danger" onClick={() => onDeleteWire(selectedWireId)}>
                   <Trash2 size={12} /> Delete
                 </button>
@@ -688,8 +688,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                 )}
                 {showElectricalOverlay && (
                   <g transform={`translate(${mx}, ${(p1.y + p2.y) / 2})`}>
-                    <rect x={-18} y={-8} width={36} height={14} rx={4} fill="#090e18" stroke={liveHigh ? '#22c55e' : '#334155'} strokeWidth={0.8} opacity={0.92} />
-                    <text x={0} y={2} textAnchor="middle" fill={liveHigh ? '#4ade80' : '#94a3b8'} fontSize="8.5" fontFamily="monospace">
+                    <rect x={-18} y={-8} width={36} height={14} rx={4} fill="var(--bg-elevated)" stroke={liveHigh ? 'var(--syn-ok)' : 'var(--border-bright)'} strokeWidth={0.8} opacity={0.92} />
+                    <text x={0} y={2} textAnchor="middle" fill={liveHigh ? 'var(--syn-ok)' : 'var(--text-muted)'} fontSize="8.5" fontFamily="monospace">
                       {v1.toFixed(1)}V
                     </text>
                   </g>
@@ -1035,7 +1035,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                   right: 0,
                   textAlign: 'center',
                   fontSize: 10,
-                  color: '#cbd5e1',
+                  color: 'var(--text-main)',
                   pointerEvents: 'none',
                   whiteSpace: 'nowrap',
                 }}
