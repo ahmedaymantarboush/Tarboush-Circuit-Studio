@@ -387,9 +387,14 @@ while True:
     expect(container.textContent).toContain('Compiler Output');
     expect(container.textContent).toContain('AI Agent');
     expect(container.textContent).toContain('Virtual FS');
+    // Only the main pages sit in the bar (or none on small screens); the rest are under "All pages" / the menu.
+    const allPages = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'All pages' || b.getAttribute('aria-label') === 'Open Navigation Menu') as HTMLButtonElement;
+    expect(allPages).toBeTruthy();
+    await act(async () => { allPages.click(); });
     expect(container.textContent).toContain('Plans & Pro');
     expect(container.textContent).toContain('For Schools');
     expect(container.textContent).toContain('My Projects');
+    await act(async () => { allPages.click(); });
 
     const routeChecks: Array<[string, string]> = [
       ['#/home', 'Simulated Live in Your Browser'],
