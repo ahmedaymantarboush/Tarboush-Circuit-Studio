@@ -13,7 +13,7 @@ export const ACCURACY = ['vendor-model', 'generic-model', 'ideal', 'visual-only'
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|ico|icns|avif)$/i;
 const IMAGE_DIRS = ['public', 'desktop/build', 'src/assets', 'docs/images'];
 const PHOTO_KINDS = ['original-art', 'generated', 'real-photo', 'third-party-asset', 'unknown'];
-const IMAGE_STATUS = ['cleared', 'needs-review', 'blocked'];
+const IMAGE_STATUS = ['cleared', 'needs-review', 'blocked', 'replace'];
 
 function sha256(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
 function* walk(dir) {
@@ -35,6 +35,7 @@ for (const e of images.entries ?? []) {
   if (!IMAGE_STATUS.includes(e.status)) err(`${where}: status must be one of ${IMAGE_STATUS.join(', ')}`);
   if (e.kind === 'real-photo' && !(e.sourceUrl && e.licence && e.licence !== 'unknown')) err(`${where}: a real photo needs sourceUrl and a known licence`);
   if (e.kind === 'real-photo' && e.status === 'cleared' && !e.licenceEvidence) err(`${where}: cleared real photo needs licenceEvidence`);
+  if (e.status === 'cleared' && (e.kind === 'unknown' || e.licence === 'unknown')) err(`${where}: an image of unknown origin or licence cannot be cleared`);
   if (byPath.has(e.path)) err(`${where}: duplicate entry`);
   byPath.set(e.path, e);
   const abs = path.join(root, e.path ?? '');
