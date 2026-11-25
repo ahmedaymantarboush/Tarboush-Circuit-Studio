@@ -212,7 +212,7 @@ export const EditorMenuBar: React.FC<Props> = ({
   if (isMobile) {
     return (
       <div className="editor-chrome" ref={menuRef}>
-        <div className="editor-toolbar-row" style={{ gap: 5, flexWrap: 'nowrap', padding: '4px 6px' }}>
+        <div className="editor-toolbar-row" style={{ gap: 5, padding: '4px 6px' }}>
           <button className={`btn btn-sm ${isRunning ? 'btn-danger' : 'btn-success'}`} onClick={onToggleRun}>
             {isRunning ? <Pause size={13} /> : <Play size={13} />}
             {isRunning ? 'Stop' : 'Run'}
@@ -224,7 +224,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           {boards.length > 0 && (
             <select
               className="select"
-              style={{ flex: 1, minWidth: 0, maxWidth: 135, fontSize: 11, padding: '3px 5px' }}
+              style={{ flex: '1 1 110px', minWidth: 96, maxWidth: 160, fontSize: 11, padding: '3px 5px' }}
               value={activeBoardId}
               onChange={(e) => onSelectBoard(e.target.value)}
             >
