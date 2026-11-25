@@ -74,6 +74,7 @@ export class Avr8HexRunner implements BoardRunner {
   private usart: AVRUSART;
   private pinDrives: Record<string, McuPinDriveState> = {};
   private cyclesPerMs = 16000;
+  private adc: AVRADC;
 
   constructor(
     private board: TcsBoard,
@@ -135,7 +136,8 @@ export class Avr8HexRunner implements BoardRunner {
     new AVRTimer(this.cpu, timer0Config);
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
-    new AVRADC(this.cpu, adcConfig);
+    this.adc = new AVRADC(this.cpu, adcConfig);
+    this.adc.avcc = boardDef.operatingVoltage;
     if (!boardDef.kind.includes('attiny')) {
       this.eeprom = new EEPROMMemoryBackend(AVR_EEPROM_BYTES(boardDef.kind));
       new AVREEPROM(this.cpu, this.eeprom, eepromConfig);
@@ -235,14 +237,26 @@ export class Avr8HexRunner implements BoardRunner {
     for (const p of this.boardDef.pins) {
       if (p.avrPort && p.avrBit !== undefined) {
         const port = this.ports.get(p.avrPort);
-        if (port && port.pinState(p.avrBit) === PinState.Input) {
-          port.setPin(p.avrBit, this.callbacks.readPinVoltage(p.id) >= 2.2);
+        // Both plain inputs and INPUT_PULLUP pins follow the externally driven level. The solver stamps the
+        // internal pull-up, so an open pin reads HIGH and a button to GND reads LOW. avr8js does not model the
+        // pull-up itself: its PIN bit stays 0 until setPin() is called.
+        if (port) {
+          const st = port.pinState(p.avrBit);
+          if (st === PinState.Input || st === PinState.InputPullUp) {
+            port.setPin(p.avrBit, this.callbacks.readPinVoltage(p.id) >= 2.2);
+          }
         }
+      }
+      // Feed the ADC multiplexer with the real node voltage (volts, as avr8js expects).
+      if (p.adcChannel !== undefined && p.avrPort) {
+        this.adc.channelValues[p.adcChannel] = this.callbacks.readPinVoltage(p.id);
       }
     }
 
-    // Cap cycles per tick so browser UI stays smooth even for fast loops
-    const targetCycles = Math.min(80_000, Math.max(1000, Math.round(dtMs * (this.cyclesPerMs / 10))));
+    // Real time: dtMs of simulated time = dtMs x clock cycles. A very long frame (background tab) is capped at 100 ms
+    // of CPU time so the UI cannot freeze.
+    const cappedMs = Math.min(100, Math.max(0, dtMs));
+    const targetCycles = Math.round(cappedMs * this.cyclesPerMs);
     const end = this.cpu.cycles + targetCycles;
     while (this.cpu.cycles < end) {
       avrInstruction(this.cpu);
@@ -662,7 +676,7 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
     const hi = addrs.length ? Math.max(...addrs) + 1 : lo;
     return {
       engine: isArm ? 'Thumb binary runner (subset)' : 'RV32 binary runner (subset)',
-      level: 'emulated',
+      level: 'experimental',
       summary: [
         ['Cycles', String(this.cycles)],
         ['Image', `${this.firmware.fileName} · ${this.firmware.totalBytes} B @ ${hex(this.firmware.baseAddress, 32)}`],

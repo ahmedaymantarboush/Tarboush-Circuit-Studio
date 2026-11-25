@@ -18,7 +18,7 @@ export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => 
       summary: 'Two-row IDE + interactive canvas, multi-board switcher, and bottom oscilloscope dock.',
       details: [
         'Use the top Platform Bar to switch between Studio Editor, Pure Analog, Examples, 54+ Simulators, Image-to-Code, Classroom, Plans, and My Projects.',
-        'Click Compile or Compile & Run in Row 2 to validate firmware, populate Compiler Output, and run live SPICE electrical simulation.',
+        'Click Compile or Compile & Run in Row 2 to check the project (entry points, firmware, netlist; nothing is compiled), then run the live electrical simulation.',
         'Drag any component or MCU board, click pins to route color-coded wires, or use Auto-Wire for 1-click I2C/SPI/UART/GPIO hookups.',
       ],
       code: `// Quick Start Workflow:\n// 1. Pick a board pill or click "+ Board"\n// 2. Write ESP-IDF / Arduino / HAL / MicroPython (or drop a .HEX)\n// 3. Click "Compile & Run" and open 4-Ch Scope or Logic Analyzer`,
@@ -74,8 +74,8 @@ export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => 
     {
       id: 'spice',
       icon: <ShieldCheck size={15} color="#f87171" />,
-      title: '6. MNA SPICE Engine & Smoke Guard',
-      summary: 'True Modified Nodal Analysis solves analog node voltages, currents, and safety faults.',
+      title: '6. Nodal Solver (behavioural) & Smoke Guard',
+      summary: 'A simplified nodal-analysis solver estimates analog node voltages, currents, and safety faults. It is a behavioural model, not full SPICE.',
       details: [
         'Solves voltage dividers, RC PWM smoothing filters, LED forward drop, op-amps, NE555 timers, and switches.',
         'Pre-Flight Verify & Faults tab detects VCC-GND short circuits, 5V-to-3.3V logic mismatches, and LED overcurrents.',

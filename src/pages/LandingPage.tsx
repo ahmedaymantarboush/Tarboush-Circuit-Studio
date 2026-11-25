@@ -58,19 +58,19 @@ export const LandingPage: React.FC<Props> = ({
       ],
     },
     {
-      title: 'Cycle-Accurate CPU & Direct .HEX Upload',
+      title: 'AVR & RP2040 Machine-Code Execution',
       headline: 'Flash compiled .HEX, .UF2, .BIN & .ELF binaries directly',
       desc: 'Drag and drop compiled Intel HEX, RP2040 UF2, ELF32, or raw ESP-IDF binaries straight onto any MCU on the canvas, inspect memory hex dumps, and trace live decoded instructions.',
       bullets: [
         'Real AVR8 emulation (ATmega328P, Mega2560, ATtiny85) powered by avr8js',
-        'RP2040 ARM Cortex-M0+ machine-code execution via rp2040js + STM32 Thumb runner',
+        'RP2040 ARM Cortex-M0+ machine-code execution via rp2040js. STM32 and ESP32 binaries use an experimental subset runner (most instructions and peripherals are not implemented)',
         'Built-in verified sample .HEX binaries + live PC, SP & register debugger',
       ],
     },
     {
-      title: 'True SPICE Analog & Fault Guard',
-      headline: 'Analog circuits that solve Modified Nodal Analysis physics',
-      desc: 'Every wire is an electrical circuit node. Potentiometers, RC PWM filters, op-amps, diodes, BJTs, MOSFETs, and LEDs compute true node voltages and milliamp currents in real time.',
+      title: 'SPICE-Style Analog Solver & Fault Guard',
+      headline: 'A behavioural nodal-analysis solver for teaching circuits',
+      desc: 'Every wire is an electrical circuit node. Potentiometers, RC PWM filters, op-amps, diodes, BJTs, MOSFETs, and LEDs get approximate node voltages and currents from a simplified behavioural model (not full SPICE; BJTs, op-amps and the 555 are simplified).',
       bullets: [
         'Live 4-channel Oscilloscope, Serial Plotter & 8-channel Logic/Bus Analyzer',
         'Instant Smoke-Test Guard catches short circuits, LED burnout & 5V-to-3.3V logic issues',

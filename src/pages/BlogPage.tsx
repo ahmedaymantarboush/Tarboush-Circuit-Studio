@@ -27,7 +27,7 @@ export const BlogPage: React.FC<Props> = ({ onNavigate, onOpenExample }) => {
       date: 'Release 3.0',
       tag: 'SPICE Solver',
       title: 'Modified Nodal Analysis Co-Simulation & Smoke-Test Fault Guard',
-      summary: 'Every wire is solved electrically with Newton diode/LED models, RC memory, real-time current flow, and automatic short-circuit warnings.',
+      summary: 'Every wire is solved electrically with simplified diode/LED models, RC memory, real-time current flow, and automatic short-circuit warnings.',
       exampleId: 'analog-ne555-oscillator',
     },
     {
