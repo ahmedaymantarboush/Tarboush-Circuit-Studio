@@ -21,6 +21,8 @@ function nearestSide(x: number, y: number, w: number, h: number): PinSide {
 export function partModuleToComponentDefinition(mod: PartModule): ComponentDefinition {
   const p = mod.part;
   const { width, height, pins } = p.geometry;
+  const hasVariants = p.variants.length > 1;
+  const defaultVariant = p.variants.find((v) => v.id === p.defaultVariant) ?? p.variants[0];
   return {
     kind: p.kind,
     name: p.name,
@@ -35,7 +37,8 @@ export function partModuleToComponentDefinition(mod: PartModule): ComponentDefin
     datasheetUrl: p.source?.datasheetUrl ?? '',
     specs: { Accuracy: p.accuracy ?? 'unlabelled' },
     behavior: 'none',
-    defaultProps: { ...(p.defaultProps ?? {}) },
+    defaultProps: { ...(p.defaultProps ?? {}), ...(hasVariants ? { variantId: defaultVariant?.label } : {}) },
+    ...(hasVariants ? { interactiveControls: [{ key: 'variantId', label: 'Module', kind: 'select' as const, options: p.variants.map((v) => v.label) }] } : {}),
   };
 }
 
