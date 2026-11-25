@@ -441,6 +441,11 @@ button {
 /* Light Theme Override */
 [data-theme='light'] {
   color-scheme: light;
+  --logo-chip: #0f172a;
+  --logo-ac: #e8772e;
+  --logo-eye: #ffffff;
+  --logo-word: #0f172a;
+  --logo-sub: #475569;
   --bg-deep: #f1f5f9;
   --bg-panel: #ffffff;
   --bg-elevated: #f8fafc;
