@@ -16,13 +16,13 @@ const LISTS: Record<string, string[]> = {
   'pn532-elechouse': ['GND', 'VCC', 'SDA', 'SCL', 'SCK', 'MISO', 'MOSI', 'SS', 'VCC2', 'GND2', 'IRQ', 'RSTO'],
 };
 
-describe('module parts (look only)', () => {
+describe('module parts', () => {
   for (const [kind, ids] of Object.entries(LISTS)) {
     describe(kind, () => {
       const mod = getRegisteredPart(kind);
-      it('is a registered visual-only SDK part with the verified pins in header order', () => {
+      it('is a registered SDK part with the verified pins in header order', () => {
         expect(mod).toBeDefined();
-        expect(mod!.part.accuracy).toBe('visual-only');
+        expect(mod!.part.accuracy).toBe('generic-model'); // behavior attached by Simulation (p0/behavior-modules)
         expect(mod!.part.geometry.pins.map((p) => p.id)).toEqual(ids);
       });
       it('has a validation card and shows in the picker', () => {

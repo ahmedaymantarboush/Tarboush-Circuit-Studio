@@ -1,6 +1,6 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
-import { AckDevice, Ds3231, I2cBus, Mpu6050, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. */
 export function buildNets(project: TcsProject) {
@@ -22,7 +22,16 @@ export function buildNets(project: TcsProject) {
 }
 
 /** Minimum supply (V) at which each part's I2C interface works (datasheet VDD minimum; modules with a regulator need their rail). */
-const MIN_VDD: Record<string, number> = { mpu6050: 2.375, 'ds3231-rtc': 2.3, 'oled-sh1106-i2c': 2.5, 'oled-ssd1306-i2c': 2.5, 'pn532-nfc': 2.7 };
+const MIN_VDD: Record<string, number> = {
+  mpu6050: 2.375,
+  'mpu6050-gy521': 3.3, // module feeds the chip through its 3.3 V LDO
+  'ds3231-rtc': 2.3,
+  'ds3231-zs042': 2.3,
+  'oled-sh1106-i2c': 2.5,
+  'oled-ssd1306-i2c': 2.5,
+  'pn532-nfc': 2.7,
+  'pn532-elechouse': 3.3,
+};
 
 interface Ctx {
   project: () => TcsProject;
@@ -37,27 +46,46 @@ const prop = (c: TcsComponent | undefined, def: ComponentDefinition, key: string
   return typeof v === 'number' && Number.isFinite(v) ? v : d;
 };
 
-function modelFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cDevice | null {
+/** Cache discriminator beyond kind: AD0 wiring for the GY-521, DIP mode for the Elechouse PN532. */
+function sigFor(comp: TcsComponent, ctx: Ctx): string {
+  if (comp.kind === 'mpu6050-gy521') return ctx.voltage(comp.id, 'AD0') >= 1.7 ? 'ad0-hi' : 'ad0-lo';
+  if (comp.kind === 'pn532-elechouse') return String(comp.props?.interfaceMode ?? 'hsu');
+  return '';
+}
+
+function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cDevice[] {
   const live = () => ctx.project().components.find((c) => c.id === comp.id);
   const address = (typeof comp.props?.i2cAddress === 'number' ? comp.props.i2cAddress : def.i2cAddress) ?? 0;
   const supply = () => ctx.voltage(comp.id, 'VCC') >= (MIN_VDD[comp.kind] ?? 1.7);
+  const mpuSource = () => ({
+    accelG: [prop(live(), def, 'accelX', 0), prop(live(), def, 'accelY', 0), prop(live(), def, 'accelZ', 1)] as [number, number, number],
+    gyroDps: [prop(live(), def, 'gyroX', 0), prop(live(), def, 'gyroY', 0), prop(live(), def, 'gyroZ', 0)] as [number, number, number],
+    temperatureC: prop(live(), def, 'temperatureC', 24),
+  });
   switch (comp.kind) {
     case 'mpu6050':
-      return new Mpu6050(address || 0x68, () => ({
-        accelG: [prop(live(), def, 'accelX', 0), prop(live(), def, 'accelY', 0), prop(live(), def, 'accelZ', 1)],
-        gyroDps: [prop(live(), def, 'gyroX', 0), prop(live(), def, 'gyroY', 0), prop(live(), def, 'gyroZ', 0)],
-        temperatureC: prop(live(), def, 'temperatureC', 24),
-      }), supply);
+      return [new Mpu6050(address || 0x68, mpuSource, supply)];
+    case 'mpu6050-gy521':
+      // AD0 pin selects 0x68 (low/floating; module has a pulldown) or 0x69 (high), per the GY-521 schematic.
+      return [new Mpu6050(ctx.voltage(comp.id, 'AD0') >= 1.7 ? 0x69 : 0x68, mpuSource, supply)];
     case 'ds3231-rtc':
-      return new Ds3231(ctx.startTime, () => prop(live(), def, 'temperatureC', 24.5), supply);
+      return [new Ds3231(ctx.startTime, () => prop(live(), def, 'temperatureC', 24.5), supply)];
+    case 'ds3231-zs042':
+      // The ZS-042 board carries the RTC at 0x68 AND an AT24C32 EEPROM at 0x57 (A0-A2 pads open), both on the bus.
+      return [new Ds3231(ctx.startTime, () => prop(live(), def, 'temperatureC', 24.5), supply), new At24c32(0x57, supply)];
     case 'oled-sh1106-i2c':
-      return new Sh1106(address || 0x3c, supply);
+      return [new Sh1106(address || 0x3c, supply)];
     case 'oled-ssd1306-i2c':
-      return new Ssd1306(address || 0x3c, supply);
+      return [new Ssd1306(address || 0x3c, supply)];
     case 'pn532-nfc':
-      return new Pn532(ctx.nfcTag, supply);
+      return [new Pn532(ctx.nfcTag, supply)];
+    case 'pn532-elechouse': {
+      // DIP switch 1=ON 2=OFF selects I2C (manual V3 table); HSU (factory default) and SPI are not I2C-visible.
+      const mode = String(comp.props?.interfaceMode ?? 'hsu');
+      return mode === 'i2c' ? [new Pn532(ctx.nfcTag, supply)] : [];
+    }
     default:
-      return address ? new AckDevice(address, def.partNumber || comp.kind, supply) : null;
+      return address ? [new AckDevice(address, def.partNumber || comp.kind, supply)] : [];
   }
 }
 
@@ -67,7 +95,7 @@ function modelFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cDe
  * Device instances persist per component so RTC time / display RAM survive circuit edits.
  */
 export class I2cBusFactory {
-  private cache = new Map<string, { kind: string; device: I2cDevice | null }>();
+  private cache = new Map<string, { kind: string; sig: string; devices: I2cDevice[] }>();
 
   constructor(private ctx: Ctx, private boardId: string, private boardDef: BoardDefinition) {}
 
@@ -93,13 +121,14 @@ export class I2cBusFactory {
   /** Display controllers' current pixels, for the canvas. Only changed displays are re-rendered (version check). */
   displays(): Array<{ id: string; version: number; frame: () => Uint8Array }> {
     const out: Array<{ id: string; version: number; frame: () => Uint8Array }> = [];
-    for (const [id, { device }] of this.cache) if (device instanceof Sh1106) out.push({ id, version: device.version, frame: () => device.frame() });
+    for (const [id, { devices }] of this.cache)
+      for (const device of devices) if (device instanceof Sh1106) out.push({ id, version: device.version, frame: () => device.frame() });
     return out;
   }
 
   /** Advance device clocks (RTC) by simulated time. */
   tick(dtMs: number) {
-    for (const { device } of this.cache.values()) device?.tick?.(dtMs);
+    for (const { devices } of this.cache.values()) for (const device of devices) device.tick?.(dtMs);
   }
 
   private build(sdaGpio?: number, sclGpio?: number): I2cBus {
@@ -115,11 +144,12 @@ export class I2cBusFactory {
       if (!sda || !scl) continue;
       if (!sdaNets.has(net(comp.id, sda.id)) || !sclNets.has(net(comp.id, scl.id))) continue;
       let entry = this.cache.get(comp.id);
-      if (!entry || entry.kind !== comp.kind) {
-        entry = { kind: comp.kind, device: modelFor(comp, def, this.ctx) };
+      const sig = sigFor(comp, this.ctx);
+      if (!entry || entry.kind !== comp.kind || entry.sig !== sig) {
+        entry = { kind: comp.kind, sig, devices: modelsFor(comp, def, this.ctx) };
         this.cache.set(comp.id, entry);
       }
-      if (entry.device) devices.push(entry.device);
+      devices.push(...entry.devices);
     }
     return new I2cBus(devices);
   }
