@@ -622,7 +622,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'C', label: '4 Collector', side: 'right', offset: 20, type: 'passive' },
       { id: 'E', label: '3 Emitter', side: 'right', offset: 38, type: 'passive' },
     ],
-    'transistor-npn',
+    'optocoupler',
     'https://www.farnell.com/datasheets/73758.pdf',
     { Isolation: '5000 Vrms', CTR: '50–600%' },
     {}

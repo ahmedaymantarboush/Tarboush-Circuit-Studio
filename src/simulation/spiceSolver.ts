@@ -580,6 +580,27 @@ export function solveCircuitElectricalNetwork(
         const vgs = nodeV[nG] - nodeV[nS];
         const vth = Number(props.vth ?? 1.5);
         stampResistor(nD, nS, vgs >= vth ? 0.1 : 1e6);
+      } else if (def.behavior === 'optocoupler') {
+        // LED side (A, K) is a diode (Vf 1.2 V). Phototransistor side (C, E) has no base pin:
+        // its collector current follows CTR * LED current, limited by saturation.
+        const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+        const nK = getNetIdx(pinEndpointKey(comp.id, 'K'));
+        const nC = getNetIdx(pinEndpointKey(comp.id, 'C'));
+        const nE = getNetIdx(pinEndpointKey(comp.id, 'E'));
+        const vf = Number(props.forwardVoltage ?? 1.2);
+        const ctr = Number(props.ctr ?? 1);
+        const vLed = nodeV[nA] - nodeV[nK];
+        const on = iter === 0 || vLed >= vf * 0.8;
+        if (on) {
+          stampResistor(nA, nK, 8);
+          stampCurrentSource(nA, nK, vf / 8);
+        } else {
+          stampResistor(nA, nK, 2e6);
+        }
+        const iF = Math.max(0, (vLed - vf) / 8);
+        const iCmax = ctr * iF;
+        const vce = nodeV[nC] - nodeV[nE];
+        stampResistor(nC, nE, iCmax > 1e-6 ? Math.min(1e7, Math.max(20, Math.max(vce, 0.3) / iCmax)) : 1e8);
       } else if (def.behavior === 'transistor-npn') {
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         const nC = getNetIdx(pinEndpointKey(comp.id, 'C'));
