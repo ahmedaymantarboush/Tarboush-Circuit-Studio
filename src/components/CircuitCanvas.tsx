@@ -1,4 +1,5 @@
 import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
+import { pinLabelStyle } from '../canvas/pinLabel';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
@@ -905,16 +906,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                       }}
                     />
                     <span
-                      style={{
-                        position: 'absolute',
-                        top: -2,
-                        [pin.side === 'left' ? 'left' : 'right']: 12,
-                        fontSize: 8.8,
-                        color: 'var(--board-ink)',
-                        whiteSpace: 'nowrap',
-                        pointerEvents: 'none',
-                        fontFamily: 'monospace',
-                      }}
+                      style={pinLabelStyle(pin.side)}
                     >
                       {pin.label}
                     </span>

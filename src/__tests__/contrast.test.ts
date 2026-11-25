@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { pinLabelStyle } from '../canvas/pinLabel';
 import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,5 +116,25 @@ describe('board art follows the theme', () => {
     expect(src).toMatch(/className="board-card"/);
     expect(css).toMatch(/\.board-card\s*\{/);
     expect(css).toMatch(/\[data-theme='light'\]\s+\.board-card/);
+  });
+});
+
+describe('board pin labels follow the board ink', () => {
+  it('pin label colour is a theme token, never a fixed light colour', () => {
+    expect(pinLabelStyle('left').color).toBe('var(--board-ink)');
+    expect(pinLabelStyle('right').color).toBe('var(--board-ink)');
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'canvas', 'pinLabel.ts'), 'utf8');
+    expect(src).not.toMatch(/rgba?\(|#[0-9a-fA-F]{3,6}/);
+  });
+  it('pin labels are readable on every board body in both themes', () => {
+    const colors: string[] = [];
+    const walk = (d: string) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) { if (f !== '__tests__') walk(p); } else if (/\.tsx?$/.test(f)) for (const m of fs.readFileSync(p, 'utf8').matchAll(/bodyColor:\s*'(#[0-9a-fA-F]{6})'/g)) colors.push(m[1]); } };
+    walk(path.join(__dirname, '..'));
+    for (const c of colors) {
+      const lightBg = over(hex(c), 0.12, [255, 255, 255]);
+      const ink = (theme: Record<string, string>) => (isLightBody(c) ? hex(DARK_INK) : tok(theme, '--board-ink'));
+      expect(ratio(ink(light), lightBg), `light ${c}`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(ink(root), hex(c)), `dark ${c}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
