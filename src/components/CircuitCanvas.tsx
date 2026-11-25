@@ -1,3 +1,4 @@
+import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
@@ -741,7 +742,10 @@ export const CircuitCanvas: React.FC<Props> = ({
           return (
             <div
               key={board.id}
+              className="board-card"
               style={{
+                ['--board-body' as string]: def.bodyColor,
+                ...(isLightBody(def.bodyColor) ? { ['--board-ink' as string]: DARK_INK, ['--board-ink-muted' as string]: DARK_INK_MUTED } : {}),
                 position: 'absolute',
                 left: board.x,
                 top: board.y,
@@ -749,7 +753,6 @@ export const CircuitCanvas: React.FC<Props> = ({
                 height: def.height,
                 pointerEvents: 'auto',
                 borderRadius: def.isBareMcu ? 6 : 10,
-                background: def.bodyColor,
                 border: `2px solid ${isSel ? '#FF9852' : def.accentColor}`,
                 boxShadow: isSel
                   ? '0 0 0 3px rgba(232,119,46,0.28), 0 12px 28px rgba(0,0,0,0.55)'
@@ -796,8 +799,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                     fontSize: 9,
                     padding: '1px 5px',
                     borderRadius: 4,
-                    background: 'rgba(255,255,255,0.12)',
-                    color: '#e2e8f0',
+                    background: 'var(--board-chip-bg)',
+                    color: 'var(--board-ink)',
                   }}
                 >
                   Wi-Fi
@@ -806,18 +809,18 @@ export const CircuitCanvas: React.FC<Props> = ({
 
               {/* Board Title & Mode Chip */}
               <div style={{ padding: '14px 18px 4px', textAlign: 'center', pointerEvents: 'none' }}>
-                <div style={{ fontWeight: 700, fontSize: 12, color: '#fff', lineHeight: 1.2 }}>
+                <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--board-ink)', lineHeight: 1.2 }}>
                   {def.shortName}
                 </div>
-                <div style={{ fontSize: 9.5, color: 'rgba(255,255,255,0.72)', marginTop: 2 }}>
+                <div style={{ fontSize: 9.5, color: 'var(--board-ink-muted)', marginTop: 2 }}>
                   {def.familyLabel}
                 </div>
                 <div style={{ marginTop: 5, display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                  <span className="chip" style={{ color: '#FF9852', fontSize: 9, padding: '1px 5px' }}>
+                  <span className="chip" style={{ color: 'var(--chip-orange-fg)', fontSize: 9, padding: '1px 5px' }}>
                     {board.languageMode.toUpperCase()}
                   </span>
                   {board.firmwareBinary && (
-                    <span className="chip chip-purple" style={{ color: '#c084fc', fontSize: 9, padding: '1px 5px' }}>
+                    <span className="chip chip-purple" style={{ color: 'var(--chip-purple-fg)', fontSize: 9, padding: '1px 5px' }}>
                       <FileCode2 size={9} /> HEX
                     </span>
                   )}
@@ -833,8 +836,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                   transform: 'translate(-50%, -50%)',
                   width: 58,
                   height: 58,
-                  background: '#0f172a',
-            color: '#e2e8f0',
+                  background: 'var(--board-die-bg)',
+            color: 'var(--board-ink)',
                   border: '1px solid #475569',
                   borderRadius: 6,
                   display: 'flex',
@@ -844,8 +847,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                   pointerEvents: 'none',
                 }}
               >
-                <div style={{ fontSize: 8.5, color: '#94a3b8', fontWeight: 600 }}>MCU</div>
-                <div style={{ fontSize: 8, color: '#e2e8f0' }}>{def.clockMhz}MHz</div>
+                <div style={{ fontSize: 8.5, color: 'var(--board-ink-muted)', fontWeight: 600 }}>MCU</div>
+                <div style={{ fontSize: 8, color: 'var(--board-ink)' }}>{def.clockMhz}MHz</div>
                 {ledGpio !== undefined && (
                   <div
                     style={{
@@ -907,7 +910,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                         top: -2,
                         [pin.side === 'left' ? 'left' : 'right']: 12,
                         fontSize: 8.8,
-                        color: 'rgba(241,245,249,0.9)',
+                        color: 'var(--board-ink)',
                         whiteSpace: 'nowrap',
                         pointerEvents: 'none',
                         fontFamily: 'monospace',
