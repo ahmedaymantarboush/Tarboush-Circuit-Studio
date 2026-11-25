@@ -1,0 +1,72 @@
+# GitHub projects and local folder import: design (Phase 0)
+
+Status: design note. Nothing here is implemented yet. Windows and macOS behaviour is UNVERIFIED until a person runs the checklist in docs/DESKTOP-TESTING.md.
+
+## Goals
+1. Link a project to a GitHub repository (public or private) and do normal git work: clone, status, diff, add/commit, branches, pull, push.
+2. Open any local folder from disk as a project (not only projects created inside the app).
+
+## Hard rules (from the owner)
+- The GitHub token is stored only in OS secure storage via Electron `safeStorage`. Never in project files, logs, URLs, error text, IPC payloads to the renderer, or `.git/config`.
+- If `safeStorage.isEncryptionAvailable()` is false (for example Linux without libsecret): keep the token in main-process memory for the session only, show a clear warning, never write a plaintext file.
+- Folder import on desktop: explicit user pick, path validation, no access outside the chosen root.
+- Web build degrades gracefully: File System Access API where available, otherwise the entry is hidden with a one-line explanation. Token storage on web is out of scope (GitHub linking is desktop only in v1).
+- Never force-push. No history rewriting. Conflicts are reported, never auto-resolved.
+- Licences: MIT/Apache only. Library choice: `isomorphic-git` (MIT).
+
+## Architecture
+Everything touching the token, the disk or git runs in the Electron main process. The renderer gets a narrow API through the existing `contextBridge` preload.
+
+```
+renderer (UI)  --IPC allowlist-->  main: vcs service  --> isomorphic-git --> sandboxed fs adapter --> chosen root only
+                                         |--> tokenStore (safeStorage) --> credential callback (onAuth)
+```
+
+### Token store (`desktop/tokenStore.cjs`)
+- `save(token)`: validates shape (non-empty, no whitespace, length cap), encrypts with `safeStorage.encryptString`, writes the ciphertext blob under `app.getPath('userData')`. If encryption is unavailable: memory only.
+- `get()` is main-process only. It is never exposed over IPC.
+- `status()` returns `{ connected, login, storage: 'os-keychain' | 'session-only' }` (login comes from `GET /user`). `clear()` deletes the blob.
+- isomorphic-git receives credentials only through the `onAuth` callback, per request. The remote URL stays `https://github.com/owner/repo.git` with no embedded credentials, and no credential helper or token is written to `.git/config`.
+- A redaction helper scrubs the token (and `Authorization`/`Basic` values) from every error, log line and IPC reply. Unit test: a fake token never appears in any of them.
+
+### Token guidance shown in the UI
+Use a fine-grained personal access token, limited to the selected repositories, with only: Contents (read and write) and Metadata (read). Set an expiry. Do not use classic tokens with `repo` scope unless needed. The app never asks for passwords.
+
+### Local folder (`desktop/folderRoot.cjs`, Phase 2)
+- `dialog.showOpenDialog({ properties: ['openDirectory'] })` is the only way a root is chosen. The renderer cannot supply a path as a root.
+- Main stores a root id mapped to `fs.realpath(root)`. Every later request carries `(rootId, relativePath)`.
+- `resolveInside(root, rel)`: reject absolute paths, drive letters, UNC paths, NUL bytes, `..` segments; join, then `realpath` the result (or its parent for new files) and require it to stay under the root real path. Symlinks that point outside the root are rejected.
+- Limits: max file size per read, max files and total size on the import scan; skip `node_modules`, `.git` internals in the scan list (git itself still reads `.git`).
+- Web: `showDirectoryPicker()` with the same relative-path rules inside our wrapper; otherwise hidden.
+
+### IPC surface (allowlist, all inputs validated, no generic `invoke(channel, ...)` passthrough)
+`github:status`, `github:saveToken`, `github:clearToken`, `folder:pick`, `folder:list`, `folder:read`, `folder:write`, `vcs:clone`, `vcs:status`, `vcs:diff`, `vcs:commit`, `vcs:branches`, `vcs:checkout`, `vcs:pull`, `vcs:push`. Only the main window frame may call them (check `event.senderFrame` URL against the loopback origin). Channels return plain data and redacted errors.
+
+### vcs service rules
+- clone: URL must be `https://github.com/<owner>/<repo>(.git)` in v1 (other hosts later, deliberate). Target directory must be an empty folder inside a chosen root.
+- push: fast-forward only, `force` is not an accepted argument. Refuses if the remote moved (tell the user to pull).
+- pull: fast-forward, or merge only when conflict-free. On conflict: abort, leave the working tree unchanged, report the files.
+- commit: author name and email come from user input in the UI, not from the token.
+
+## Phases
+| Phase | What | Owner | Tests first |
+| --- | --- | --- | --- |
+| 0 | This note | lead | doc claim guard |
+| 1 | tokenStore + redaction + vcs service on isomorphic-git, IPC allowlist | MCU team | local bare repo, no network; token never in any output; force-push rejected |
+| 2 | folderRoot: pick, resolveInside, list/read/write, limits; web fallback | lead | traversal, symlink escape, absolute, UNC, drive letter, NUL |
+| 3 | UI: connect dialog, clone, git panel, open folder; light/dark parity, EN/AR | Frontend | component tests with mocked IPC |
+| 4 | Independent security review of 1 to 3 (a different person than the implementer) | reviewer | red-team tests |
+| 5 | AI features read the opened project through the validated API, writes need user confirmation | AI team | later |
+
+## Test plan highlights
+- `tokenStore`: round trip with a mocked `safeStorage`; unavailable path stays memory-only and writes nothing to disk; token never in thrown errors.
+- `resolveInside`: table-driven cases, including symlink to outside, `..%2f`-style names, trailing dots, mixed separators.
+- `vcs`: temp bare repo as the "remote": clone, commit, push, second clone pull, diverged push refused, conflicting pull reports and leaves tree clean.
+- IPC: unknown channel and bad argument shapes rejected; sender-frame check.
+
+## Out of scope for v1
+GitHub OAuth device flow, SSH keys, other git hosts, submodules, LFS, force push, rebase.
+
+## Known limits (stated, not hidden)
+- isomorphic-git is slower than native git on large repos.
+- Keychain behaviour on Windows and macOS is UNVERIFIED until tested by a person.
