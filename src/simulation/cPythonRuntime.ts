@@ -17,6 +17,8 @@ export interface PeripheralBusCallbacks {
   onSerialOut: (text: string) => void;
   onProtocolEvent: (ev: Omit<ProtocolEvent, 'id' | 'timeMs'>) => void;
   readPinVoltage: (pinIdOrGpio: string | number) => number;
+  /** Re-solve the DC levels with the pin drives as they are right now, so a read straight after pinMode() sees the pull-up. */
+  refreshPinLevels?: () => void;
   readDistanceCm?: () => number;
   readDht?: () => { tempC: number; humidity: number };
   readNfcUid?: () => string | null;
@@ -980,6 +982,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       OUTPUT: 1,
       INPUT: 0,
       INPUT_PULLUP: 2,
+      PN532_MIFARE_ISO14443A: 0,
       GPIO_MODE_DISABLE: 0,
       GPIO_MODE_INPUT: 0,
       GPIO_MODE_OUTPUT: 1,
@@ -2276,6 +2279,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           digitalHigh: false,
           pwmDuty: 0,
         });
+        if (mode === 2) this.callbacks.refreshPinLevels?.();
         return 0;
       }
       case 'digitalWrite': {
@@ -2601,6 +2605,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             summary: `PN532 Tag Read UID: ${uid}`,
             detail: 'ISO14443A 106kbps',
           });
+          const bytes = uid.split(':').map((h) => parseInt(h, 16)).filter((n) => !Number.isNaN(n));
+          if (Array.isArray(args[1])) bytes.forEach((v, i) => { args[1][i] = v; });
+          if (args[2] && args[2].__ref) args[2].set(bytes.length);
           return 1;
         }
         return 0;
@@ -2639,16 +2646,68 @@ function applyAssignOp(op: string, cur: any, val: any): any {
 
 function formatPrintf(fmt: string, args: any[]): string {
   let idx = 0;
-  return fmt
-    .replace(/%[+-]?[0-9.]*[dixXufcs]/g, (spec) => {
-      const val = args[idx++];
-      if (val === undefined) return spec;
-      if (spec.endsWith('x')) return Number(val).toString(16);
-      if (spec.endsWith('X')) return Number(val).toString(16).toUpperCase();
-      if (spec.endsWith('f')) return Number(val).toFixed(2);
-      if (spec.endsWith('d') || spec.endsWith('i') || spec.endsWith('u')) return String(Math.trunc(Number(val)));
-      return String(val);
-    })
-    .replace(/\\n/g, '\n')
-    .replace(/\\r/g, '\r');
+  const out = fmt.replace(/%([-+ 0#]*)(\d+)?(?:\.(\d+))?(?:hh|h|ll|l|z|j|t)?([diuxXfFcseEgG%])/g, (spec, flags: string, width?: string, prec?: string, conv?: string) => {
+    if (conv === '%') return '%';
+    const val = args[idx++];
+    if (val === undefined) return spec;
+    const left = flags.includes('-');
+    const plus = flags.includes('+');
+    const space = flags.includes(' ');
+    const zero = flags.includes('0') && !left;
+    const w = width ? Number(width) : 0;
+    let body: string;
+    let numeric = true;
+    let neg = false;
+    const sign = (n: number) => (n < 0 ? '-' : plus ? '+' : space ? ' ' : '');
+    switch (conv) {
+      case 'd': case 'i': case 'u': {
+        const n = Math.trunc(Number(val));
+        neg = n < 0;
+        body = String(Math.abs(n));
+        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        body = sign(n) + body;
+        break;
+      }
+      case 'x': case 'X': {
+        const n = Number(val);
+        body = (n < 0 ? n >>> 0 : Math.trunc(n)).toString(16);
+        if (conv === 'X') body = body.toUpperCase();
+        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        if (flags.includes('#') && n !== 0) body = (conv === 'X' ? '0X' : '0x') + body;
+        break;
+      }
+      case 'f': case 'F': {
+        const n = Number(val);
+        body = sign(n) + Math.abs(n).toFixed(prec === undefined ? 6 : Number(prec));
+        break;
+      }
+      case 'e': case 'E': {
+        const n = Number(val);
+        body = sign(n) + Math.abs(n).toExponential(prec === undefined ? 6 : Number(prec)).replace(/e([+-])(\d)$/, 'e$10$2');
+        if (conv === 'E') body = body.toUpperCase();
+        break;
+      }
+      case 'g': case 'G': {
+        const n = Number(val);
+        body = sign(n) + String(Number(Math.abs(n).toPrecision(prec === undefined ? 6 : Math.max(1, Number(prec)))));
+        break;
+      }
+      case 'c':
+        numeric = false;
+        body = typeof val === 'number' ? String.fromCharCode(val) : String(val).charAt(0);
+        break;
+      default:
+        numeric = false;
+        body = String(val);
+        if (prec !== undefined) body = body.slice(0, Number(prec));
+    }
+    if (body.length >= w) return body;
+    if (left) return body.padEnd(w, ' ');
+    if (zero && numeric && !(prec !== undefined && 'diuxX'.includes(conv!))) {
+      const signLen = neg || /^[+ ]/.test(body) ? 1 : 0;
+      return body.slice(0, signLen) + body.slice(signLen).padStart(w - signLen, '0');
+    }
+    return body.padStart(w, ' ');
+  });
+  return out.replace(/\\n/g, '\n').replace(/\\r/g, '\r');
 }

@@ -144,6 +144,14 @@ export class SimulationEngine {
           });
           if (this.protocolEvents.length > 80) this.protocolEvents.pop();
         },
+        refreshPinLevels: () => {
+          // DC-only solve on a copy of the solver memory: it never advances time or capacitor state.
+          const drives: McuRuntimePinMap = {};
+          for (const r of this.runners.values()) Object.assign(drives, r.getPinDrives());
+          this.latestTelemetry = solveCircuitElectricalNetwork(
+            this.project, drives, structuredClone(this.spiceMem), 0.016, this.customBoards, this.customComponents, { dcOp: true }
+          );
+        },
         readPinVoltage: (pinIdOrGpio) => {
           if (typeof pinIdOrGpio === 'string') {
             return this.latestTelemetry.nodeVoltages[`${board.id}:${pinIdOrGpio}`] ?? 0;
