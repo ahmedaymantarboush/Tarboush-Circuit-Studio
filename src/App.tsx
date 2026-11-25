@@ -89,6 +89,10 @@ import { ToolchainModal } from './components/ToolchainModal';
 import { OpenProjectModal, type ProjectLink } from './components/OpenProjectModal';
 import { folders as studioFolders } from './services/studioBackend';
 import { saveProjectToHandle } from './services/projectFolders';
+import { buildReport } from './services/buildReport';
+import { needsRebuildOnRun } from './services/runControl';
+import { saveDraft, loadDraft, trySetItem } from './services/autosave';
+import { resolveShortcut } from './services/shortcuts';
 import { IotGatewayModal } from './components/IotGatewayModal';
 import {
   BoardOptionsModal,
@@ -190,7 +194,17 @@ function writePref(key: string, value: string): void {
 }
 
 export function App() {
-  const initialLoad = useMemo(() => getWorkspaceUserProject(), []);
+  const initialLoad = useMemo(() => {
+    const draft = loadDraft(typeof localStorage !== 'undefined' ? localStorage : null);
+    if (draft) {
+      try {
+        const res = normalizeTcsProject(draft.project);
+        return { ...res, restoredAt: draft.savedAt as number | undefined };
+      } catch { /* fall through to the default project */ }
+    }
+    return { ...getWorkspaceUserProject(), restoredAt: undefined as number | undefined };
+  }, []);
+  const autosaveFailedRef = useRef(false);
   const [route, setRoute] = useState<SiteRoute>(() => parseRouteFromHash());
   const [devicePreview, setDevicePreview] = useState<DevicePreviewMode>('auto');
   const viewport = useViewport(devicePreview);
@@ -366,19 +380,35 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(CUSTOM_COMP_STORAGE, JSON.stringify(customComponents));
-    } catch {
-      // ignore
-    }
+    const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, CUSTOM_COMP_STORAGE, JSON.stringify(customComponents), 'Custom parts');
+    if (!r.ok && customComponents.length > 0) showToast(r.error ?? 'Custom parts could not be saved');
   }, [customComponents]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SAVED_PROJ_STORAGE, JSON.stringify(savedWorkspaces));
-    } catch {
-      // ignore
-    }
+    const timer = setTimeout(() => {
+      const r = saveDraft(typeof localStorage !== 'undefined' ? localStorage : null, project, Date.now());
+      if (!r.ok && !autosaveFailedRef.current) showToast(r.error ?? 'Autosave failed');
+      autosaveFailedRef.current = !r.ok;
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (initialLoad.restoredAt) showToast(`Restored your autosaved project (${new Date(initialLoad.restoredAt).toLocaleString()})`);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reload guard: only when autosave is failing, since then a reload would lose work.
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (autosaveFailedRef.current) { e.preventDefault(); e.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  useEffect(() => {
+    const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, SAVED_PROJ_STORAGE, JSON.stringify(savedWorkspaces), 'My Projects');
+    if (!r.ok && savedWorkspaces.length > 0) showToast(r.error ?? 'My Projects could not be saved');
   }, [savedWorkspaces]);
 
   const setProject = (updater: React.SetStateAction<TcsProject>, recordHistory = true) => {
@@ -424,9 +454,11 @@ export function App() {
   };
   const mergedComponents = useMemo(() => mergeParts(customComponents), [customComponents]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const builtProjectRef = useRef<TcsProject | undefined>(undefined);
   const rebuildEngine = (proj: TcsProject, parts: ComponentDefinition[] = mergedComponents) => {
     const engine = new SimulationEngine(proj, customBoards, parts);
     engineRef.current = engine;
+    builtProjectRef.current = proj;
     setSimTimeMs(0);
     setTelemetry(engine.getTelemetry());
     setSerialLogs({ ...engine.getSerialLogs() });
@@ -504,51 +536,46 @@ export function App() {
     : [];
 
   const handleCompile = (openConsole = true) => {
-    const logs: string[] = [];
-    const nowStr = new Date().toLocaleTimeString();
-    logs.push(`[${nowStr}] Tarboush Toolchain Build Started (${project.name})`);
-    if (project.boards.length === 0) {
-      logs.push(`  Mode: Pure Analog SPICE (MNA Nodal Solver)`);
-      logs.push(`  Components: ${project.components.length}, Wires: ${project.wires.length}`);
-      logs.push(`  Build Status: READY (0 errors, ${telemetry.faults.length} electrical notice(s))`);
-    } else {
-      project.boards.forEach((b) => {
+    const report = buildReport({
+      projectName: project.name,
+      now: new Date(),
+      components: project.components.length,
+      wires: project.wires.length,
+      faults: telemetry.faults,
+      boards: project.boards.map((b) => {
         const def = getBoardDefinition(b.boardKind, customBoards);
-        const files = project.fileGroups[b.activeFileGroupId] ?? [];
-        const bytes = b.firmwareBinary
-          ? b.firmwareBinary.totalBytes
-          : Math.max(1820, files.reduce((s, f) => s + f.content.length * 14, 0));
-        const flashPct = ((bytes / Math.max(1, def.flashKb * 1024)) * 100).toFixed(1);
-        const tc =
-          b.languageMode === 'espidf'
-            ? `xtensa/riscv-esp-idf v5.2 (${b.sdkConfig?.cpuFreqMhz ?? def.clockMhz}MHz)`
-            : b.languageMode === 'stm32hal'
-            ? 'arm-none-eabi-gcc (STM32Cube HAL)'
-            : b.languageMode === 'micropython'
-            ? 'mpy-cross Bytecode Verifier'
-            : b.languageMode === 'hex'
-            ? `Direct Binary (${b.firmwareBinary?.fileName ?? 'flash.hex'})`
-            : def.family === 'avr8'
-            ? 'avr-gcc (avr8js)'
-            : 'arm-none-eabi-gcc';
-        logs.push(`  Board [${b.id}]: ${def.name} · ${tc}`);
-        logs.push(`  Flash usage: ${bytes} / ${def.flashKb * 1024} bytes (${flashPct}%) | SRAM: ~${Math.round(def.ramKb * 0.14)} / ${def.ramKb} KB`);
-      });
-      logs.push(`Build succeeded with 0 errors. Netlist: ${project.components.length} components, ${project.wires.length} wires.`);
-    }
-    setBuildLogs(logs);
+        return {
+          id: b.id,
+          name: def.name,
+          family: def.family,
+          languageMode: b.languageMode,
+          flashKb: def.flashKb,
+          ramKb: def.ramKb,
+          files: project.fileGroups[b.activeFileGroupId] ?? [],
+          firmwareBinary: b.firmwareBinary
+            ? { fileName: b.firmwareBinary.fileName, totalBytes: b.firmwareBinary.totalBytes, format: b.firmwareBinary.format }
+            : undefined,
+        };
+      }),
+    });
+    setBuildLogs(report.lines);
     rebuildEngine(project);
-    if (openConsole) {
+    if (openConsole || !report.ok) {
       setBottomDockOpen(true);
       setDockTab('build');
     }
-    showToast('Compile & netlist check succeeded (0 errors)');
+    showToast(report.ok ? 'Check passed (nothing was compiled)' : `Check failed: ${report.errors} error(s). See the Build tab.`);
+    return report.ok;
   };
 
   const handleToggleRun = () => {
     if (!isRunning) {
-      handleCompile(false);
-      setIsRunning(true);
+      // Resume after Pause: keep the running engine and sim time when firmware is unchanged.
+      if (engineRef.current && !needsRebuildOnRun(builtProjectRef.current, project)) {
+        setIsRunning(true);
+        return;
+      }
+      if (handleCompile(false)) setIsRunning(true);
     } else {
       setIsRunning(false);
     }
@@ -905,6 +932,40 @@ export function App() {
       showToast(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (e: KeyboardEvent) => {
+    if (route !== 'editor') return;
+    const action = resolveShortcut(e);
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'toggleRun') handleToggleRun();
+    else if (action === 'undo') handleUndo();
+    else if (action === 'redo') handleRedo();
+    else if (action === 'save') { if (projectLink) void handleSaveLinked(); else handleSaveToBrowser(); }
+    else if (action === 'delete') {
+      if (selectedWireId) {
+        const wId = selectedWireId;
+        setProject((p) => ({ ...p, wires: p.wires.filter((w) => w.id !== wId) }));
+        setSelectedWireId(null);
+      } else if (selectedNodeId && project.components.some((c) => c.id === selectedNodeId)) {
+        // Boards are selected by default, so Delete only removes parts (use the Delete button for boards).
+        const id = selectedNodeId;
+        setProject((p) => ({
+          ...p,
+          boards: p.boards.filter((b) => b.id !== id),
+          components: p.components.filter((c) => c.id !== id),
+          wires: p.wires.filter((w) => w.from.nodeId !== id && w.to.nodeId !== id),
+        }));
+        setSelectedNodeId(null);
+      }
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const handleOpenTcsFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

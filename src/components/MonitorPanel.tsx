@@ -354,6 +354,8 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
           <strong>{monitor.engine}</strong>
           {monitor.level === 'emulated' ? (
             <span className="chip chip-green" title="Real machine state is being emulated">emulated</span>
+          ) : monitor.level === 'experimental' ? (
+            <span className="chip chip-red" title="Only a few instructions are implemented and most peripherals are silent no-ops. Real firmware will not run correctly.">experimental subset</span>
           ) : (
             <span className="chip chip-amber" title="Source-level interpreter: there is no machine memory to inspect, only variables and runtime state">interpreted</span>
           )}
