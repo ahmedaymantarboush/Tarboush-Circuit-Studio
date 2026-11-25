@@ -2,7 +2,7 @@
 // usage: ESP32SIM_DIR=... node smoke-check.mjs
 import { runCase } from './bench-core.mjs';
 const simDir = process.env.ESP32SIM_DIR;
-if (!simDir) { console.log('SKIP: ESP32SIM_DIR not set'); process.exit(0); }
+if (!simDir) { console.error('FAIL: ESP32SIM_DIR not set (a gate must not skip silently)'); process.exit(1); }
 let bad = 0;
 for (const manifest of ['hello', 'esp32-classic-hello', 'c3-hello']) for (const jit of [false, true]) {
   const r = await runCase({ simDir, manifest, jit, seconds: 1 });

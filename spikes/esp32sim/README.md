@@ -102,3 +102,5 @@ to the pinned commit. esp32sim is MIT, so this can be carried as a patch, forked
 
 **Measured.** Blink fixture on the C3: 200 alternating edges, mean period 4000 cycles as the loop predicts; edge cycles are quantised to the 256-cycle scheduler quantum (single periods 3840/4096).
 Not done: the Worker/IPC message layer for pins, real firmware (not hand-assembled) driving pins, S3/classic pin checks, Windows.
+
+**Never ship `electron-main.cjs`.** It is a benchmark harness with nodeIntegration on, contextIsolation off, webSecurity off and no sandbox. Only `worker/main.cjs` has the hardened shape.

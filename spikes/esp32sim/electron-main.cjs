@@ -1,3 +1,6 @@
+// !!! BENCHMARK HARNESS ONLY. NEVER SHIP THIS FILE IN THE APP. !!!
+// It runs with nodeIntegration:true, contextIsolation:false, webSecurity:false and --no-sandbox so it can load
+// WASM and files from disk without a bridge. The shippable shape is worker/main.cjs (sandbox + contextIsolation + preload).
 // Runs the esp32sim WASM benchmark inside an Electron renderer (Chromium V8), hidden window.
 // usage: ESP32SIM_DIR=... electron electron-main.cjs [seconds] [repeats]
 const { app, BrowserWindow, ipcMain } = require('electron');

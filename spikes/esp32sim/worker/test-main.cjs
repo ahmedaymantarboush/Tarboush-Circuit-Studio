@@ -22,6 +22,9 @@ app.whenReady().then(async () => {
       bridgeKeys: Object.keys(window.esp32sim || {}).sort(), ipc: typeof window.ipcRenderer })`);
     check('page: no require/process/module/Buffer/ipcRenderer', iso.require === 'undefined' && iso.process === 'undefined' && iso.module === 'undefined' && iso.Buffer === 'undefined' && iso.ipc === 'undefined', JSON.stringify(iso));
     check('page: bridge exposes only loadFirmware/boardNames', JSON.stringify(iso.bridgeKeys) === JSON.stringify(['boardNames', 'loadFirmware']), JSON.stringify(iso.bridgeKeys));
+    const csp = await win.webContents.executeJavaScript(`fetch('esp32sim-app://app/app.html').then((r) => r.headers.get('content-security-policy'))`);
+    check("page: CSP has no 'unsafe-inline' (styles come from a same-origin stylesheet)", typeof csp === 'string' && !csp.includes('unsafe-inline'), String(csp));
+    check('page: no inline style attributes', await win.webContents.executeJavaScript(`document.querySelectorAll('[style]').length === 0`));
 
     for (const bad of ['../hello', '..\\hello', 'hello/../../x', '/etc/passwd', 'nope-missing', '']) {
       const r = await win.webContents.executeJavaScript(`window.esp32sim.loadFirmware(${JSON.stringify(bad)}).then(() => 'resolved', e => 'rejected')`);

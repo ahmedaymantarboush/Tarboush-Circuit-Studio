@@ -9,11 +9,11 @@ const SIM_DIR = process.env.ESP32SIM_DIR || '';
 const FW_DIR = path.join(SIM_DIR, 'web', 'wasm', 'fw');
 const OWN_MANIFESTS = path.join(__dirname, 'manifests');
 const SCHEME = 'esp32sim-app';
-const MIME = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm' };
-const PAGE_FILES = new Set(['app.html', 'app.mjs', 'worker.mjs']);
+const MIME = { '.css': 'text/css', '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const PAGE_FILES = new Set(['app.html', 'app.mjs', 'worker.mjs', 'app.css']);
 const SIM_FILES = new Set(['esp32sim.wasm', 'jit.mjs']);
 const MANIFEST_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'unsafe-inline'";
+const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'";
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
