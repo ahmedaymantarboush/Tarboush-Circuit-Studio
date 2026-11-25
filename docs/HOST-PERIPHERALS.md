@@ -19,8 +19,16 @@ but only inside the limits of the real component, and never without the user's e
 - INMP441 datasheet (read): https://product.tdk.com/system/files/dam/doc/product/sw_piezo/mic/mems-mic/data_sheet/inmp441.pdf
 - MAX98357A datasheet (first ~50 KB read): https://www.analog.com/media/en/technical-documentation/data-sheets/MAX98357A-MAX98357B.pdf
 
-NOT opened: the W3C Media Capture spec, Web Audio API spec pages (beyond AudioWorklet), Web Bluetooth/Serial/USB
-MDN pages, the ESP32-S3 TRM, esp32-camera driver docs, Chromium or Electron source. Anything about them below is marked UNVERIFIED.
+Opened in the follow-up pass (section 9):
+- W3C Media Capture and Streams (first ~50 KB): https://www.w3.org/TR/mediacapture-streams/
+- MDN MediaTrackSettings: https://developer.mozilla.org/en-US/docs/Web/API/MediaTrackSettings
+- MDN applyConstraints: https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/applyConstraints
+- esp32-camera sensor.h: https://raw.githubusercontent.com/espressif/esp32-camera/master/driver/include/sensor.h
+- esp32-camera esp_camera.h: https://raw.githubusercontent.com/espressif/esp32-camera/master/driver/include/esp_camera.h
+- Repo files read: desktop/security.cjs, desktop/main.cjs, desktop/package.json, scripts/build-apps.mjs
+
+NOT opened: Web Audio API spec pages (beyond AudioWorklet), Web Bluetooth/Serial/USB MDN pages, the ESP32-S3 TRM,
+Chromium or Electron source. Anything about them is marked UNVERIFIED.
 
 ## 2. Host APIs
 
@@ -40,8 +48,8 @@ The host device is richer than the part. The part model sits between the host st
 | Component | Limits from the datasheet I read | Rule |
 |---|---|---|
 | OV2640 camera (ESP32-S3-CAM boards) | Array 1600x1200 (UXGA). Max frame rate 15 fps at UXGA/SXGA, 30 fps at SVGA, 60 fps at CIF. Output formats: YUV422/420, RGB565/555, 8-bit compressed (JPEG), raw RGB. Windowing/scaling from SXGA down to 40x30. | Downscale the host frame to the frame size the firmware selected, never above 1600x1200. Cap delivered fps to the table for that size. Convert to the pixel format the firmware chose. Drop frames, do not queue. Which sensor a given ESP32-S3-CAM board carries (OV2640 vs OV5640) is UNVERIFIED per board; the limits must come from the board's sensor field. Note: our current FRAME_SIZES list also has HD 1280x720 and 240x240, which are esp32-camera driver sizes, not OV2640 datasheet modes. UNVERIFIED which of those the OV2640 can really output at what fps. |
-| INMP441 I2S microphone | 24-bit I2S, 61 dBA SNR, sensitivity -26 dBFS at 94 dB SPL, frequency response 60 Hz to 15 kHz (-3 dB point 15 kHz), noise floor -87 dBFS. The sample-rate range is set by SCK in the datasheet; I did not extract the exact min/max fS. | Resample host audio to the I2S rate the firmware configured. Low-pass at 15 kHz. Scale so a 94 dB SPL tone reads -26 dBFS. Add the -87 dBFS noise floor. Quantise to 24 bits (placed MSB-first in the slot width the firmware set). Mono per chip (left or right by the L/R pin). Exact fS limits: UNVERIFIED (to extract). A host mic has no calibrated SPL, so the SPL-to-dBFS mapping must be a user-set gain, labelled generic-model. |
-| MAX98357A I2S amp + speaker | 8 kHz to 96 kHz sample rates, 3.2 W into 4 ohm at 5 V, selectable gain, left/right/(L+R)/2 mix, shutdown via SD_MODE. | Accept only 8-96 kHz; outside that, play silence and flag it. Apply the gain setting, then clip at full scale (the existing model already reports clipping). Cap output level on the host so a firmware bug cannot blast the user (see section 6). The part does not run without VDD in its range (existing model checks 2.5-5.5 V). The exact gain steps (3/6/9/12/15 dB) are UNVERIFIED in my reading (I saw 12 dB and 15 dB mentioned, not the full table). |
+| INMP441 I2S microphone | 24-bit I2S, 61 dBA SNR, sensitivity -26 dBFS at 94 dB SPL, frequency response 60 Hz to 15 kHz (-3 dB point 15 kHz), noise floor -87 dBFS. Word-select (sample) rate fWS 7.8 to 50 kHz, SCK 0.5 to 3.2 MHz (datasheet timing table, read in the follow-up pass). | Resample host audio to the I2S rate the firmware configured. Low-pass at 15 kHz. Scale so a 94 dB SPL tone reads -26 dBFS. Add the -87 dBFS noise floor. Quantise to 24 bits (placed MSB-first in the slot width the firmware set). Mono per chip (left or right by the L/R pin). Accept only 7.8-50 kHz; outside that the part outputs nothing. A host mic has no calibrated SPL, so the SPL-to-dBFS mapping must be a user-set gain, labelled generic-model. |
+| MAX98357A I2S amp + speaker | 8 kHz to 96 kHz sample rates, 3.2 W into 4 ohm at 5 V, selectable gain, left/right/(L+R)/2 mix, shutdown via SD_MODE. | Accept only 8-96 kHz; outside that, play silence and flag it. Apply the gain set by the GAIN_SLOT pin (3, 6, 9, 12 or 15 dB: GND via 100k = 15, GND = 12, unconnected = 9, VDD = 6, VDD via 100k = 3), then clip at full scale (the existing model already reports clipping). Cap output level on the host so a firmware bug cannot blast the user (see section 6). The part does not run without VDD in its range (existing model checks 2.5-5.5 V). |
 
 Accuracy label for all host-backed parts: **vendor-model** for the digital limits above (they come from datasheets), **generic-model** for acoustic/optical behaviour (lens, SPL, speaker response).
 
@@ -65,7 +73,7 @@ Current state of desktop/security.cjs and desktop/main.cjs at bbec8bd (I read th
 
 Proposed change (phase 2, not now):
 - Deny `media` by default. Do not keep it in `ALLOWED_PERMISSIONS`.
-- Add an in-memory consent map owned by the main process: `{partId, deviceId, kind, grantedAt}`, filled only by an IPC message from the renderer that came from our own consent dialog (a user gesture, from the app origin, validated sender frame). `setPermissionRequestHandler` and `setPermissionCheckHandler` allow `media` only if a consent entry exists for the requested kind (use `details.mediaTypes` from the request, which the session docs list for media requests; exact field names: UNVERIFIED, I only saw the doc list `MediaAccessPermissionRequest`). Allow one request per consent, then clear it.
+- Add an in-memory consent map owned by the main process: `{partId, deviceId, kind, grantedAt}`, filled only by an IPC message from the renderer that came from our own consent dialog (a user gesture, from the app origin, validated sender frame). `setPermissionRequestHandler` and `setPermissionCheckHandler` allow `media` only if a consent entry exists for the requested kind (use `details.mediaTypes`: the session docs say a `media` request carries a MediaAccessPermissionRequest and `details.mediaTypes` lists which of camera and microphone was asked; `display-capture` is a separate permission and stays denied). Allow one request per consent, then clear it.
 - `microphone` in Permissions-Policy changes from `()` to `(self)` only when the feature ships.
 - macOS and Windows also have OS-level camera/mic permission. The app cannot override it. First-run behaviour per OS: UNVERIFIED, must be tested on real machines. `NSCameraUsageDescription`/`NSMicrophoneUsageDescription` entries in the macOS bundle are needed (UNVERIFIED that they are present today; check desktop/macos).
 - Web Serial/USB/HID stay denied. If a later phase needs them, use Electron's `select-serial-port` / `select-usb-device` events with our own picker.
@@ -78,19 +86,37 @@ Proposed change (phase 2, not now):
 - Speaker safety: a hard host-side output cap (start at roughly -12 dBFS after the amp model) with a fade-in, a mute button on the part and a global mute. Clipping from the part model must not become full-scale host output. Feedback loop (speaker into the same mic): warn and, by default, enable echo cancellation on the mic track (`echoCancellation` is a standard constraint; behaviour in Electron UNVERIFIED).
 - Privacy of labels: device labels are shown in our UI only and never stored in a project file.
 
-## 7. Open questions for approval
+## 7. Decisions (relayed from main, 12:34)
+
+1. Phase order: camera, then microphone, then speaker.
+2. Strict real-component limits by default. Ahmed asked for real limits. Any "unlimited" mode, if added later, must be labelled visual-only and be off by default.
+3. Remember the device choice per project, with an easy revoke (one click clears the choice and stops the stream). The choice is stored, the browser/OS permission is not.
+4. Pause or stop streams when the app is backgrounded (hidden tab, minimised window, simulation route left).
+
+Implementation is on hold until the reviewer's requirements arrive.
+
+## 7b. Open questions (previous list, now answered above)
 
 1. Phase order: camera first, then mic, then speaker? (Suggested: speaker and mic share the audio plumbing, so mic + speaker together after camera.)
 2. Should the OV2640 limit be strict (UXGA 15 fps) even though it makes the demo feel slow? (Suggested: yes, strict by default, with an explicit "Unlimited (not real)" toggle labelled visual-only.)
 3. Remember the chosen device per part across sessions (the choice, not the permission)? Suggested: yes.
 4. Stop streams when the window loses focus or goes to the background? Suggested: stop camera, keep mic only if the user opted in.
 
-## 8. UNVERIFIED list
+## 8. UNVERIFIED list (after the follow-up pass)
 
-- OV2640 vs OV5640 per ESP32-S3-CAM board, and which esp32-camera frame sizes the OV2640 supports at what fps.
-- INMP441 exact sample-rate range, and the MAX98357A gain table.
-- Web Audio details (resampler quality, AudioWorklet latency), Web Bluetooth, W3C Media Capture spec.
-- Electron `details.mediaTypes` field shape and the behaviour of `selectAudioOutput` inside Electron (it is marked experimental on MDN).
-- OS-level first-run prompts on macOS, Windows, Linux, and whether macOS usage-description keys are already in the bundle.
-- Echo cancellation behaviour in Electron and how it interacts with the speaker model.
-- Browser support: `selectAudioOutput` and `setSinkId` are not available everywhere; the web build needs a fallback to the default speaker.
+- Which sensor each ESP32-S3-CAM board carries (OV2640 vs OV5640). Board-specific, no single official source found.
+- Real fps for sizes the OV2640 datasheet does not list (HD 1280x720, 240x240, VGA and so on). Rule: use the next larger datasheet mode's rate (see section 9).
+- Web Audio details (resampler quality, AudioWorklet latency), Web Bluetooth, Web Serial/USB/HID MDN pages.
+- Behaviour of `selectAudioOutput` inside Electron (marked experimental on MDN); web build needs a default-speaker fallback.
+- OS first-run prompts on macOS, Windows, Linux, and whether unsigned macOS builds fail without usage-description keys (see section 9).
+- Echo cancellation behaviour in Electron and its interaction with the speaker model.
+- The ESP32-S3 TRM (I2S/camera peripheral limits on the MCU side).
+
+## 9. Verified in the follow-up pass
+
+- INMP441: fWS 7.8-50 kHz, fSCK 0.5-3.2 MHz, 24-bit, passband 0.423 x fS (TDK datasheet).
+- MAX98357A gain: 3/6/9/12/15 dB set by GAIN_SLOT as listed in section 3 (Analog Devices datasheet electrical table).
+- OV2640 maximum rates: UXGA/SXGA 15 fps, SVGA 30 fps, CIF 60 fps; scaling from SXGA down to 40x30; windowing up to 1632x1220 (datasheet). The driver's frame-size list (esp32-camera sensor.h) is generic: it goes up to 2592x1944 (5 MP) because the same enum serves other sensors. So `framesize_t` is not an OV2640 limit. Our camera model's FRAME_SIZES (src/simulation/camera.ts) tops out at UXGA, which is right for the OV2640, but it also lacks 128x128 and 320x320 that the driver enum has. Rule for host limits: clamp by the sensor field of the board, using the datasheet table, and for sizes not in the table use the rate of the next larger datasheet mode (conservative).
+- Electron: `media` request `details.mediaTypes` exists (session docs). `media` covers camera, microphone and speakers.
+- W3C Media Capture: tracks are stopped with `stop()` and the source stops when all its tracks stop; used for the revoke and background-pause design. Constraints `frameRate`, `sampleRate`, `sampleSize`, `echoCancellation` and `resizeMode` exist on MediaTrackSettings (MDN). The spec text I read confirms the stop semantics; the exact user-agent indicator wording I saw only in MDN, not in the part of the spec I read.
+- Desktop packaging gap, FOUND IN OUR REPO: neither desktop/package.json (mac block) nor scripts/build-apps.mjs's Info.plist contains NSCameraUsageDescription or NSMicrophoneUsageDescription, and there are no entitlements. Whether an unsigned macOS build then fails or just never prompts is UNVERIFIED (I did not test on a Mac), but the keys must be added before the camera or mic feature ships on macOS.
