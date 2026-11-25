@@ -1,3 +1,4 @@
+import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -301,6 +302,8 @@ export function App() {
   // Simulation & Recorder State
   const [isRunning, setIsRunning] = useState(false);
   const [simSpeed, setSimSpeed] = useState(1);
+  const [achievedSpeed, setAchievedSpeed] = useState<number | null>(null);
+  const speedMeterRef = useRef(new SpeedMeter());
   const [simTimeMs, setSimTimeMs] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [recordedFrames, setRecordedFrames] = useState<Array<{ timeMs: number; currentMa: number; samples: number[] }>>([]);
@@ -492,17 +495,29 @@ export function App() {
   }, [project, isRunning]);
 
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning) {
+      speedMeterRef.current.reset();
+      setAchievedSpeed(null);
+      return;
+    }
     let rafId = 0;
     let lastTs = performance.now();
+    let lastReadout = 0;
+    speedMeterRef.current.reset();
 
     const loop = (now: number) => {
-      const elapsed = Math.min(40, Math.max(8, now - lastTs));
+      const elapsed = now - lastTs;
       lastTs = now;
       const engine = engineRef.current;
       if (engine) {
-        const dt = elapsed * simSpeed;
-        engine.step(dt);
+        const frame = advanceFrame({ speed: simSpeed, elapsedMs: elapsed, step: (d) => engine.step(d), now: () => performance.now() });
+        const dt = frame.simMs;
+        // The meter gets the real time between frames, so a slow page or machine shows up as a lower number.
+        speedMeterRef.current.record(dt, Math.max(elapsed, frame.wallMs));
+        if (now - lastReadout >= 250) {
+          lastReadout = now;
+          setAchievedSpeed(speedMeterRef.current.value());
+        }
         const tel = engine.getTelemetry();
         const scopes = engine.getScopeSamples();
         setSimTimeMs((t) => {
@@ -1231,6 +1246,7 @@ export function App() {
               showToast('Reset MCU & Circuit State');
             }}
             onChangeSpeed={setSimSpeed}
+            achievedSpeed={achievedSpeed}
             onChangeViewMode={setViewMode}
             onToggleExplorer={() => setExplorerOpen((v) => !v)}
             onToggleBottomDock={() => setBottomDockOpen((v) => !v)}

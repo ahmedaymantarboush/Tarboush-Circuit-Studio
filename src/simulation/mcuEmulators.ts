@@ -308,6 +308,7 @@ export class Avr8HexRunner implements BoardRunner {
  */
 export class Rp2040HexRunner implements BoardRunner {
   private rp: RP2040;
+  private stepCarry = 0;
   private programmedBytes = 0;
   private pinDrives: Record<string, McuPinDriveState> = {};
 
@@ -359,7 +360,10 @@ export class Rp2040HexRunner implements BoardRunner {
   }
 
   public step(dtMs: number): void {
-    const steps = Math.min(40_000, Math.max(500, Math.round(dtMs * 2000)));
+    // 2000 steps per simulated ms, exactly: no minimum per call (it made slow motion run 15x too fast), the fraction carries over.
+    const want = Math.max(0, dtMs) * 2000 + this.stepCarry;
+    const steps = Math.min(40_000, Math.floor(want));
+    this.stepCarry = steps >= 40_000 ? 0 : want - steps;
     for (let i = 0; i < steps; i++) {
       this.rp.step();
     }
@@ -440,6 +444,7 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
   private regs = new Int32Array(32);
   private pc = 0;
   private cycles = 0;
+  private stepCarry = 0;
   private zFlag = false;
   private pinDrives: Record<string, McuPinDriveState> = {};
   private stmGpioOdr: Record<number, number> = {};
@@ -564,7 +569,10 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
   }
 
   public step(dtMs: number): void {
-    const steps = Math.min(40_000, Math.max(400, Math.round(dtMs * 2000)));
+    // 2000 steps per simulated ms, exactly: no minimum per call (it made slow motion run 15x too fast), the fraction carries over.
+    const want = Math.max(0, dtMs) * 2000 + this.stepCarry;
+    const steps = Math.min(40_000, Math.floor(want));
+    this.stepCarry = steps >= 40_000 ? 0 : want - steps;
     const isArm = this.boardDef.family === 'arm-cortex-m' || this.boardDef.family === 'arm-cortex-a';
 
     for (let s = 0; s < steps; s++) {

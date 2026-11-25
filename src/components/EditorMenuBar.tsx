@@ -31,6 +31,7 @@ import type { BoardDefinition, TcsBoard } from '../types/circuit';
 import { getBoardDefinition, isEspBoard } from '../catalog/mcuCatalog';
 import type { SiteRoute } from './SiteHeader';
 import { PLAIN_LABELS } from '../services/plainLabels';
+import { SpeedControl } from './SpeedControl';
 
 export type EditorLayoutMode = 'code' | 'both' | 'circuit';
 
@@ -45,6 +46,7 @@ interface Props {
   isRecording: boolean;
   simTimeMs: number;
   simSpeed: number;
+  achievedSpeed: number | null;
   viewMode: EditorLayoutMode;
   explorerOpen: boolean;
   bottomDockOpen: boolean;
@@ -115,6 +117,7 @@ export const EditorMenuBar: React.FC<Props> = ({
   isRecording,
   simTimeMs,
   simSpeed,
+  achievedSpeed,
   viewMode,
   explorerOpen,
   bottomDockOpen,
@@ -470,12 +473,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm" disabled={!canRedo} onClick={onRedo} title="Redo (Ctrl+Y)" aria-label={PLAIN_LABELS.redo}>
             <Redo2 size={12} /> {PLAIN_LABELS.redo}
           </button>
-          <select className="select" style={{ padding: '2px 6px', fontSize: 11 }} value={simSpeed} onChange={(e) => onChangeSpeed(Number(e.target.value))}>
-            <option value={0.5}>0.5x</option>
-            <option value={1}>1x</option>
-            <option value={2}>2x</option>
-            <option value={4}>4x</option>
-          </select>
+          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} />
           <button className="btn btn-sm" onClick={() => onOpenVerify('verify')} title="Pre-Flight Electrical Verification">
             <ShieldCheck size={12} color="#4ade80" /> {PLAIN_LABELS.checkCircuit}
           </button>
