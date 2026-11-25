@@ -1,0 +1,99 @@
+// Electron hardening, kept free of `electron` imports so it can be unit-tested with plain objects.
+// Rules follow the Electron security checklist: deny permissions by default, never navigate away from the app,
+// never let the renderer create windows or webviews, and send a strict Content-Security-Policy.
+
+/** Hosts the renderer may call with fetch(). Gemini API (AI panel) and the public datasheet lookups. */
+const CONNECT_HOSTS = [
+  'https://generativelanguage.googleapis.com',
+  'https://archive.org',
+  'https://en.wikipedia.org',
+];
+
+/** Permissions the app really uses, and only for its own origin: the camera preview and copy-to-clipboard. */
+const ALLOWED_PERMISSIONS = new Set(['media', 'clipboard-sanitized-write']);
+
+function buildCsp() {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    // React sets inline style attributes everywhere; scripts stay locked to 'self'.
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "media-src 'self' blob: mediastream:",
+    `connect-src 'self' ${CONNECT_HOSTS.join(' ')}`,
+    // Datasheet viewer embeds archive.org books.
+    'frame-src https://archive.org',
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+/** Headers for every response of the loopback server. */
+function securityHeaders() {
+  return {
+    'Content-Security-Policy': buildCsp(),
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), usb=(), serial=(), bluetooth=(), payment=()',
+  };
+}
+
+function originOf(url) {
+  try {
+    const u = new URL(String(url));
+    return u.protocol === 'file:' ? 'file://' : u.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {{ setPermissionRequestHandler: Function, setPermissionCheckHandler: Function }} session
+ * @param {() => string[]} getAppOrigins  origins of the app itself (the loopback server, or "file://")
+ */
+function hardenSession(session, getAppOrigins) {
+  const fromApp = (url) => {
+    const o = originOf(url);
+    return o !== null && getAppOrigins().includes(o);
+  };
+  session.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    callback(ALLOWED_PERMISSIONS.has(permission) && fromApp(details?.requestingUrl ?? _wc?.getURL?.()));
+  });
+  session.setPermissionCheckHandler((_wc, permission, requestingOrigin) => ALLOWED_PERMISSIONS.has(permission) && fromApp(requestingOrigin));
+}
+
+/**
+ * @param {*} contents  a WebContents
+ * @param {{ isAppUrl: (url: string) => boolean, openExternal: (url: string) => void }} opts
+ */
+function hardenWebContents(contents, { isAppUrl, openExternal }) {
+  const external = (url) => {
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'https:') openExternal(url); // http:// is not handed to the OS browser
+    } catch {
+      /* not a URL: ignore */
+    }
+  };
+  contents.on('will-navigate', (event, url) => {
+    if (isAppUrl(url)) return;
+    event.preventDefault();
+    external(url);
+  });
+  contents.on('will-redirect', (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.setWindowOpenHandler(({ url }) => {
+    external(url);
+    return { action: 'deny' };
+  });
+}
+
+module.exports = { buildCsp, securityHeaders, hardenSession, hardenWebContents, originOf, ALLOWED_PERMISSIONS, CONNECT_HOSTS };
