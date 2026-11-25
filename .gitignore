@@ -30,3 +30,4 @@ mobile/android/build/
 mobile/android/app/build/
 mobile/android/app/src/main/assets/public/
 desktop/node_modules/
+e2e/out/
