@@ -229,6 +229,7 @@ export type BehaviorModelType =
   | 'opamp'
   | 'transistor-npn'
   | 'transistor-pnp'
+  | 'optocoupler'
   | 'mosfet-n'
   | 'regulator'
   | 'breadboard'
