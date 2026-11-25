@@ -1,8 +1,9 @@
 // Dependency-free lint. Fails on things that must never reach a commit.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCAN = ['src', 'server', 'scripts', 'desktop', 'mobile', 'public'];
 const SKIP = new Set(['node_modules', 'dist', 'release', '.cache', 'build']);
 const TEXT = /\.(ts|tsx|js|mjs|cjs|json|css|html|md|svg|webmanifest)$/;
@@ -19,7 +20,7 @@ function* walk(dir) {
 
 const rules = [
   { id: 'secret', re: /(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{32,}|-----BEGIN (RSA |EC )?PRIVATE KEY-----)/, msg: 'looks like a committed secret' },
-  { id: 'conflict', re: /^(<<<<<<< |>>>>>>> )/m, msg: 'merge conflict marker' },
+  { id: 'conflict', re: /^(<<<<<<<|>>>>>>>)( |$)|^=======\s*$/m, msg: 'merge conflict marker' },
   { id: 'debugger', re: /^\s*debugger;?\s*$/m, msg: 'debugger statement', only: /\.(ts|tsx|js|mjs)$/ },
   { id: 'test-only', re: /\b(it|test|describe)\.only\(/, msg: '.only left in a test (skips the rest of the suite)', only: /\.(ts|tsx)$/ },
   // Licence rule: velxio is AGPL. Idea reference only, never code. Docs/ledgers may name it; source may not.
