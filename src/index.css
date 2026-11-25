@@ -256,6 +256,10 @@ button {
   overflow-x: auto;
   scrollbar-width: none;
 }
+.modal-card .tab-strip {
+  flex-wrap: wrap; /* inside a dialog, wrap rather than hide tabs off to the side */
+  overflow-x: visible;
+}
 .tab-strip::-webkit-scrollbar {
   display: none;
 }
@@ -1202,6 +1206,15 @@ button {
     min-height: 44px;
     padding-left: 12px;
     padding-right: 12px;
+  }
+  .select,
+  .site-brand-btn,
+  .board-settings-btn {
+    min-height: 44px;
+  }
+  .board-settings-btn {
+    min-width: 44px;
+    justify-content: center;
   }
   .pin-hit {
     position: absolute;

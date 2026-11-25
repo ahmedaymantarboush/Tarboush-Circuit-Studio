@@ -498,11 +498,12 @@ export const EditorMenuBar: React.FC<Props> = ({
                 <span className="chip" style={{ fontSize: 9, padding: '0 4px' }}>{b.languageMode.toUpperCase()}</span>
                 <button
                   type="button"
+                  className="board-settings-btn"
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenBoardOptions(b.id);
                   }}
-                  style={{ background: 'transparent', border: 'none', padding: 1, display: 'inline-flex', color: 'var(--text-muted)' }}
+                  style={{ background: 'transparent', border: 'none', padding: 1, display: 'inline-flex', alignItems: 'center', color: 'var(--text-muted)' }}
                   title="Board Settings"
                 >
                   <Settings size={11} />

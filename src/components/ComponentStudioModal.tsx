@@ -444,15 +444,18 @@ export const ComponentStudioModal: React.FC<Props> = ({
                 <div
                   key={idx}
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: '78px 78px 72px 84px 54px 28px',
+                    display: 'flex',
+                    flexWrap: 'wrap', // wraps on a phone instead of scrolling sideways
                     gap: 4,
                     alignItems: 'center',
-                    marginBottom: 4,
+                    marginBottom: 8,
+                    paddingBottom: 6,
+                    borderBottom: '1px solid var(--border)',
                   }}
                 >
                   <input
                     className="input"
+                    style={{ flex: "1 1 70px", minWidth: 0 }}
                     value={p.id}
                     onChange={(e) => {
                       const pins = [...draft.pins];
@@ -463,6 +466,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   />
                   <input
                     className="input"
+                    style={{ flex: "1 1 70px", minWidth: 0 }}
                     value={p.label}
                     onChange={(e) => {
                       const pins = [...draft.pins];
@@ -473,6 +477,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   />
                   <select
                     className="select"
+                    style={{ flex: "1 1 70px", minWidth: 0 }}
                     value={p.side}
                     onChange={(e) => {
                       const pins = [...draft.pins];
@@ -487,6 +492,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   </select>
                   <select
                     className="select"
+                    style={{ flex: "1 1 80px", minWidth: 0 }}
                     value={p.type}
                     onChange={(e) => {
                       const pins = [...draft.pins];
@@ -501,6 +507,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   <input
                     type="number"
                     className="input"
+                    style={{ flex: "1 1 54px", minWidth: 0 }}
                     value={p.offset}
                     onChange={(e) => {
                       const pins = [...draft.pins];
