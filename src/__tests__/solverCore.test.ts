@@ -144,3 +144,60 @@ describe('C: Ebers-Moll BJT, level-1 MOSFET, real op-amp VCVS', () => {
     expect(near(tel.nodeVoltages['o:OUT1'], 3.5, 0, 0.05)).toBe(true);
   });
 });
+
+describe('C2: Ebers-Moll PNP (2N3906)', () => {
+  // Mirror of the NPN active test: E at 5 V, B via 1M to GND, C via 1k to GND.
+  // veb = 0.6435 V -> Vb = 4.3565 V, Ic = 0.6456 mA -> Vc = 0.6456 V.
+  it('PNP active region: Vb = 4.3565 V, Vc = 0.6456 V', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'rb', kind: 'resistor', props: { resistance: 1e6 } }, { id: 'rc', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind: 'bjt-2n3906' }], [
+      wire('1', ['v', 'OUT'], ['q', 'E']), wire('2', ['rb', 'A'], ['g', 'GND']), wire('3', ['rb', 'B'], ['q', 'B']),
+      wire('4', ['rc', 'A'], ['q', 'C']), wire('5', ['rc', 'B'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['q:B'], 4.3565, 0, 0.01)).toBe(true);
+    expect(near(tel.nodeVoltages['q:C'], 0.6456, 0, 0.02)).toBe(true);
+    expect(tel.faults.some((f) => f.id === 'non-convergence')).toBe(false);
+  });
+
+  it('PNP cut off when base sits at the emitter rail: Vc = 0', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'rb', kind: 'resistor', props: { resistance: 1e5 } }, { id: 'rc', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind: 'bjt-2n3906' }], [
+      wire('1', ['v', 'OUT'], ['q', 'E']), wire('2', ['rb', 'A'], ['v', 'OUT']), wire('3', ['rb', 'B'], ['q', 'B']),
+      wire('4', ['rc', 'A'], ['q', 'C']), wire('5', ['rc', 'B'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['q:C'], 0, 0, 0.01)).toBe(true);
+  });
+
+  it('PNP saturates as a high-side switch (B via 100k to GND): Vc near 5 V', () => {
+    const { tel } = run(circuit([V5, GND, { id: 'rb', kind: 'resistor', props: { resistance: 1e5 } }, { id: 'rc', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind: 'bjt-2n3906' }], [
+      wire('1', ['v', 'OUT'], ['q', 'E']), wire('2', ['rb', 'A'], ['g', 'GND']), wire('3', ['rb', 'B'], ['q', 'B']),
+      wire('4', ['rc', 'A'], ['q', 'C']), wire('5', ['rc', 'B'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['q:C']).toBeGreaterThan(4.5);
+  });
+});
+
+describe('D: DC operating point semantics', () => {
+  const RC = () => circuit([V5, GND, { id: 'r', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }], [
+    wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND'])]);
+  // Backward Euler frame 1: geq = C/dt = 5e-4 -> rEq 2k -> vc = 5 * 2k/(10k+2k) = 0.833 V.
+
+  it('fresh run stays zero-state by default (cap charges from 0)', () => {
+    const mem = createSpiceMemory();
+    const tel = solveCircuitElectricalNetwork(RC(), {}, mem, 0.02, [], []);
+    expect(near(tel.nodeVoltages['c:A'], 0.833, 0, 0.05)).toBe(true);
+  });
+
+  it('project option startFromDcOperatingPoint initializes the cap at the OP (5 V)', () => {
+    const proj = RC();
+    (proj as { simulation?: { startFromDcOperatingPoint?: boolean } }).simulation = { startFromDcOperatingPoint: true };
+    const mem = createSpiceMemory();
+    const tel = solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], []);
+    expect(near(tel.nodeVoltages['c:A'], 5, 0, 0.05)).toBe(true);
+    expect(near(mem.capacitorVoltages['c'], 5, 0, 0.05)).toBe(true);
+  });
+
+  it('reinitFromDcOp on topology change snaps states to the OP instantly', () => {
+    const proj = RC();
+    const mem = createSpiceMemory();
+    const t1 = solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], []);
+    expect(t1.nodeVoltages['c:A']).toBeLessThan(1.0);
+    const t2 = solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], [], { reinitFromDcOp: true });
+    expect(near(t2.nodeVoltages['c:A'], 5, 0, 0.05)).toBe(true);
+  });
+});

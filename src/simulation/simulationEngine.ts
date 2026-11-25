@@ -314,8 +314,12 @@ export class SimulationEngine {
     }
   }
 
+  private dcOpReinitPending = false;
+
   public updateProjectTopology(project: TcsProject): void {
     this.project = project;
+    // Circuit edited while running/paused: snap to the new DC operating point next solve.
+    this.dcOpReinitPending = true;
   }
 
   public sendSerialInput(boardId: string, text: string): void {
@@ -363,8 +367,10 @@ export class SimulationEngine {
       this.spiceMem,
       dtMs / 1000,
       this.customBoards,
-      this.customComponents
+      this.customComponents,
+      { reinitFromDcOp: this.dcOpReinitPending }
     );
+    this.dcOpReinitPending = false;
 
     // Parts with firmware-driven audio state (mic level, amplifier gain / output level)
     for (const router of this.i2s.values()) {
