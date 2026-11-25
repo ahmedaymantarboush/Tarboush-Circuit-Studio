@@ -1,0 +1,24 @@
+# DISABLED ON PURPOSE. This file is outside .github/workflows, so GitHub never runs it.
+# To turn CI on later (your decision, takes 1 minute):
+#   mkdir -p .github/workflows && git mv docs/ci/workflow.yml.example .github/workflows/gate.yml
+# It runs the same `npm run gate` you run locally. Free minutes apply to private repos; check your plan.
+name: gate
+on:
+  pull_request:
+    branches: [main, 'integration/**']
+  push:
+    branches: ['integration/**']
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run gate
