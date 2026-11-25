@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { Avr8HexRunner } from '../simulation/mcuEmulators';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
+import type { FirmwareBinaryInfo } from '../types/circuit';
+
+/** Little-endian bytes of 16-bit AVR instruction words. */
+function firmware(words: number[]): FirmwareBinaryInfo {
+  const bytes = words.flatMap((w) => [w & 0xff, w >> 8]);
+  return {
+    format: 'ihex', fileName: 't.hex', bytes, baseAddress: 0, entryPoint: 0, totalBytes: bytes.length,
+    blocks: [{ address: 0, data: bytes }] as FirmwareBinaryInfo['blocks'], checksumValid: true,
+  };
+}
+
+function runner(words: number[], volts: Record<string, number>) {
+  const def = getBoardDefinition('arduino-uno');
+  const r = new Avr8HexRunner({ id: 'b' } as never, def, firmware(words), {
+    onSerialOut: () => {}, onProtocolEvent: () => {}, readPinVoltage: (p: string | number) => volts[String(p)] ?? 0,
+  } as never);
+  return r;
+}
+
+// sbi PORTD,2 (pull-up on D2); sbi DDRB,5 (D13 output); loop: D2 low -> D13 high, D2 high -> D13 low.
+const BUTTON_LED = [0x9a5a, 0x9a25, 0x9b4a, 0xc002, 0x982d, 0xcffc, 0x9a2d, 0xcffa];
+
+describe('AVR hex runner', () => {
+  it('INPUT_PULLUP: an open button reads HIGH and a pressed button (pin pulled to 0 V) reads LOW', () => {
+    const volts: Record<string, number> = { D2: 5 }; // solver: pull-up with nothing connected = 5 V
+    const r = runner(BUTTON_LED, volts);
+    for (let i = 0; i < 5; i++) r.step(16);
+    expect(r.getPinDrives()['b:D13'].digitalHigh).toBe(false); // released -> LED off
+    volts.D2 = 0; // button pressed
+    for (let i = 0; i < 5; i++) r.step(16);
+    expect(r.getPinDrives()['b:D13'].digitalHigh).toBe(true); // pressed -> LED on
+    volts.D2 = 5;
+    for (let i = 0; i < 5; i++) r.step(16);
+    expect(r.getPinDrives()['b:D13'].digitalHigh).toBe(false);
+  });

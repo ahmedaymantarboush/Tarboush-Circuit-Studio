@@ -235,8 +235,14 @@ export class Avr8HexRunner implements BoardRunner {
     for (const p of this.boardDef.pins) {
       if (p.avrPort && p.avrBit !== undefined) {
         const port = this.ports.get(p.avrPort);
-        if (port && port.pinState(p.avrBit) === PinState.Input) {
-          port.setPin(p.avrBit, this.callbacks.readPinVoltage(p.id) >= 2.2);
+        // Both plain inputs and INPUT_PULLUP pins follow the externally driven level. The solver stamps the
+        // internal pull-up, so an open pin reads HIGH and a button to GND reads LOW. avr8js does not model the
+        // pull-up itself: its PIN bit stays 0 until setPin() is called.
+        if (port) {
+          const st = port.pinState(p.avrBit);
+          if (st === PinState.Input || st === PinState.InputPullUp) {
+            port.setPin(p.avrBit, this.callbacks.readPinVoltage(p.id) >= 2.2);
+          }
         }
       }
     }
