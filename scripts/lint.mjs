@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCAN = ['src', 'server', 'scripts', 'desktop', 'mobile', 'public'];
+const SCAN = ['src', 'server', 'scripts', 'desktop', 'mobile', 'public', 'spikes'];
 const SKIP = new Set(['node_modules', 'dist', 'release', '.cache', 'build']);
 const TEXT = /\.(ts|tsx|js|mjs|cjs|json|css|html|md|svg|webmanifest)$/;
 const problems = [];
