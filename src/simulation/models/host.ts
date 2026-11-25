@@ -85,6 +85,42 @@ export function sdkUsesReactive(spec: PartElectrical, kind: string): boolean {
   return false;
 }
 
+/**
+ * DC-conduction topology for floating-subnet detection: terminal groups that conduct
+ * at DC (capacitors are open), and terminals of kernels we do not classify, which the
+ * solver treats as safe so the check can never produce a false fault.
+ * Nodes are reported as pin ids or internal node names for the solver to resolve.
+ */
+export function sdkDcTopology(
+  spec: PartElectrical,
+  kind: string
+): { conducts: { pin?: string; internal?: string }[][]; safe: { pin?: string; internal?: string }[] } {
+  const CONDUCTIVE = new Set(['resistor', 'inductor', 'diode-pwl', 'led-pwl', 'zener-pwl']);
+  const conducts: { pin?: string; internal?: string }[][] = [];
+  const safe: { pin?: string; internal?: string }[] = [];
+  const visit = (kernel: string, nodeNames: string[], pinMap: Record<string, string>) => {
+    const resolve = (name: string) => {
+      const pinId = Object.keys(pinMap).find((p) => pinMap[p] === name);
+      return pinId ? { pin: pinId } : { internal: name };
+    };
+    if (kernel === 'capacitor') return;
+    if (CONDUCTIVE.has(kernel)) conducts.push(nodeNames.map(resolve));
+    else safe.push(...nodeNames.map(resolve));
+  };
+  if (spec.type === 'primitive') {
+    const k = getKernel(spec.kernel);
+    visit(spec.kernel, k?.terminals ?? [], {});
+  } else if (spec.type === 'subcircuit' || spec.type === 'spice') {
+    try {
+      const model = asSubcircuit(spec, kind) as { elements: { kernel: string; nodes: string[] }[]; pinMap: Record<string, string> } | null;
+      for (const el of model?.elements ?? []) visit(el.kernel, el.nodes, model?.pinMap ?? {});
+    } catch {
+      /* unparseable netlist: nothing to mark */
+    }
+  }
+  return { conducts, safe };
+}
+
 /** Internal node names a model needs in the matrix (for solver pre-registration). */
 export function sdkInternalNodes(spec: PartElectrical, kind: string): string[] {
   if (spec.type === 'subcircuit') return spec.nodes;

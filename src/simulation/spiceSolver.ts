@@ -13,7 +13,7 @@ import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { getRegisteredPart } from '../parts/registry';
 import type { PartBehavior, PartElectrical } from '../parts/sdk';
-import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesReactive, type HostEnv } from './models/host';
+import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesReactive, sdkDcTopology, type HostEnv } from './models/host';
 import { resolveParam } from './models/registry';
 
 export interface McuPinDriveState {
@@ -305,20 +305,27 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
-  // Internal ground node reference
+  // Ground reference (item F, real-world semantics): every ground symbol is the same
+  // node 0, and board GND pins and battery/PSU negative terminals count as ground
+  // connections exactly as they do on real hardware. If NOTHING references ground the
+  // circuit is floating: like real SPICE we refuse to pick a ground silently.
   const GND_NET = '__GLOBAL_GND__';
+  let groundRefCount = 0;
   for (const { board, def } of boardMap.values()) {
     for (const pin of def.pins) {
       if (pin.type === 'gnd') {
         uf.union(GND_NET, pinEndpointKey(board.id, pin.id));
+        groundRefCount++;
       }
     }
   }
   for (const { comp, def } of compMap.values()) {
     if (def.behavior === 'power-gnd') {
       uf.union(GND_NET, pinEndpointKey(comp.id, 'GND'));
+      groundRefCount++;
     } else if (comp.kind.startsWith('battery-') || comp.kind === 'bench-psu') {
       uf.union(GND_NET, pinEndpointKey(comp.id, 'B'));
+      groundRefCount++;
     }
   }
 
@@ -380,6 +387,27 @@ export function solveCircuitElectricalNetwork(
   }
 
   const numNodes = netRoots.length - 1; // excluding GND (node 0)
+
+  // Floating circuit: no ground symbol, no board GND pin, no battery negative terminal.
+  // Report a clear fault instead of leakage-anchored made-up voltages.
+  if (groundRefCount === 0 && allEndpoints.size > 0) {
+    faults.push({
+      id: 'no-ground-reference',
+      severity: 'critical',
+      title: 'No ground reference',
+      detail: 'Add a GND symbol or a board GND pin: without ground the voltages don\'t mean anything.',
+      nodeIds: [],
+    });
+    return {
+      nodeVoltages: {},
+      pinStates: {},
+      componentStates,
+      faults,
+      totalCurrentMa: 0,
+      totalPowerMw: 0,
+      sourceCurrentsMa: {},
+    };
+  }
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -616,6 +644,103 @@ export function solveCircuitElectricalNetwork(
       });
     }
   }
+  // Per-subnet floating detection (item F, real-world semantics): a net with no DC
+  // path to ground has undefined voltages in reality (SPICE: "no DC path to ground").
+  // Conservative by design: capacitors are DC-open, known devices conduct, and any
+  // UNKNOWN device kind or kernel exempts its nets entirely, so this never false-faults.
+  const dcUf = new UnionFind();
+  const DC_GND = '__DC_GND__';
+  const dcKey = (n: number) => `dc:${n}`;
+  const dcSafeNodes = new Set<number>();
+  {
+    const u = (a: number, b: number) => {
+      if (a > 0 && b > 0) dcUf.union(dcKey(a), dcKey(b));
+      else if (a === 0 && b > 0) gnd(b); // device wired straight to the ground net
+      else if (b === 0 && a > 0) gnd(a);
+    };
+    const gnd = (a: number) => {
+      if (a > 0) dcUf.union(dcKey(a), DC_GND);
+    };
+    const safe = (a: number) => {
+      if (a > 0) dcSafeNodes.add(a);
+    };
+    // One-terminal sources and op-amp outputs are ground-referenced by construction.
+    for (const src of voltageSources) gnd(src.nodePos);
+    for (const o of opampList) gnd(o.nOut);
+    // Board pins: drive state is runtime-dependent, so exempt them (never a false fault).
+    for (const { board, def } of boardMap.values()) {
+      for (const p of def.pins) safe(getNetIdx(pinEndpointKey(board.id, p.id)));
+    }
+    for (const { comp, def } of compMap.values()) {
+      const pin = (p: string) => getNetIdx(pinEndpointKey(comp.id, p));
+      const sdkSpec = sdkModels.get(comp.id);
+      if (sdkSpec) {
+        const topo = sdkDcTopology(sdkSpec, comp.kind);
+        const resolve = (d: { pin?: string; internal?: string }) => (d.pin ? pin(d.pin) : getNetIdx(`${comp.id}$${d.internal}`));
+        for (const group of topo.conducts) for (let i = 1; i < group.length; i++) u(resolve(group[0]), resolve(group[i]));
+        for (const d of topo.safe) safe(resolve(d));
+        continue;
+      }
+      switch (def.behavior) {
+        case 'resistor':
+        case 'inductor':
+        case 'buzzer':
+        case 'dc-motor':
+        case 'vibration-motor':
+          u(pin('A'), pin('B'));
+          break;
+        case 'potentiometer':
+          u(pin('VCC'), pin('SIG'));
+          u(pin('SIG'), pin('GND'));
+          break;
+        case 'led':
+        case 'diode':
+        case 'zener':
+          u(pin('A'), pin('K'));
+          break;
+        case 'optocoupler':
+          u(pin('A'), pin('K'));
+          u(pin('C'), pin('E'));
+          break;
+        case 'transistor-npn':
+        case 'transistor-pnp':
+          u(pin('B'), pin('C'));
+          u(pin('C'), pin('E'));
+          break;
+        case 'mosfet-n':
+          u(pin('D'), pin('S')); // gate is insulated: no DC path
+          break;
+        case 'relay':
+          u(pin('COM'), pin('NC'));
+          u(pin('COM'), pin('NO'));
+          break;
+        case 'capacitor':
+        case 'power-gnd':
+          break; // DC-open, or already node 0
+        default:
+          for (const p of def.pins) safe(pin(p.id));
+      }
+    }
+  }
+  const floatingNodes = new Set<number>();
+  for (let n = 1; n <= numNodes; n++) {
+    if (dcSafeNodes.has(n)) continue;
+    if (dcUf.find(dcKey(n)) !== dcUf.find(DC_GND)) floatingNodes.add(n);
+  }
+  if (floatingNodes.size > 0) {
+    const affected = new Set<string>();
+    for (const ep of allEndpoints) {
+      if (floatingNodes.has(getNetIdx(ep))) affected.add(ep.split(':')[0]);
+    }
+    faults.push({
+      id: 'floating-subnet',
+      severity: 'warning',
+      title: 'Floating subcircuit',
+      detail: `Part of the circuit has no DC path to ground (a capacitor blocks DC), so those voltages don't mean anything. Affected: ${[...affected].sort().join(', ')}.`,
+      nodeIds: [...affected].sort(),
+    });
+  }
+
   const matrixSize = numNodes + sourceList.length + opampList.length;
   const bjtById = new Map(bjtList.map((b) => [b.id, b]));
   const mosfetById = new Map(mosfetList.map((m) => [m.id, m]));
@@ -1326,6 +1451,7 @@ export function solveCircuitElectricalNetwork(
 
   for (const ep of allEndpoints) {
     const nIdx = getNetIdx(ep);
+    if (floatingNodes.has(nIdx)) continue; // no DC path to ground: do not report made-up voltages
     const v = Number((nodeV[nIdx] ?? 0).toFixed(3));
     nodeVoltages[ep] = v;
 
