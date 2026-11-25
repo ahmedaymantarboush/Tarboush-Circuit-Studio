@@ -61,9 +61,12 @@ describe('kernel registry', () => {
     }
     expect(listKernels().length).toBeGreaterThanOrEqual(7);
   });
-  it('declares honest solver capabilities (all false until p0/solver-core)', () => {
-    expect(SOLVER_CAPABILITIES.newtonRaphson).toBe(false);
-    expect(SOLVER_CAPABILITIES.trueVoltageSourceRows).toBe(false);
+  it('declares solver capabilities truthfully per landed solver-core item', () => {
+    expect(SOLVER_CAPABILITIES.trueVoltageSourceRows).toBe(true); // A
+    expect(SOLVER_CAPABILITIES.newtonRaphson).toBe(true); // B
+    expect(SOLVER_CAPABILITIES.shockleyJunctions).toBe(true); // B
+    expect(SOLVER_CAPABILITIES.inductorDynamics).toBe(false); // E pending
+    expect(SOLVER_CAPABILITIES.floatingGrounds).toBe(false); // F pending
   });
 });
 
@@ -89,10 +92,16 @@ describe('electrical validation (gate rules)', () => {
     expect(errs.some((e) => e.code === 'unknown-pin')).toBe(true);
     expect(errs.some((e) => e.code === 'unknown-node')).toBe(true);
   });
-  it('capability gate: vendor-model blocked on pwl junctions while the solver lacks Shockley+Newton', () => {
+  it('capability gate: vendor-model allowed on pwl junctions since solver-core B (Shockley+Newton)', () => {
     const part = basePart(['A', 'K']);
     part.accuracy = 'vendor-model';
     const errs = validateElectrical(part, { type: 'primitive', kernel: 'diode-pwl' });
+    expect(errs.some((e) => e.code === 'capability')).toBe(false);
+  });
+  it('capability gate: vendor-model still blocked on inductors until item E (no dynamics)', () => {
+    const part = basePart(['A', 'B']);
+    part.accuracy = 'vendor-model';
+    const errs = validateElectrical(part, { type: 'primitive', kernel: 'inductor' });
     expect(errs.some((e) => e.code === 'capability')).toBe(true);
   });
   it('capability gate: behavioral cannot claim vendor-model', () => {

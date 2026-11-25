@@ -29,12 +29,14 @@ export function listKernels(): string[] {
  * What the solver can honestly solve today (p0/component-sdk). The gate rejects part
  * models that need a missing capability. Flipped to true by the p0/solver-core branch.
  */
+// Truthful per landed p0/solver-core work items; the validation gate uses these to
+// allow or block accuracy claims on SDK parts.
 export const SOLVER_CAPABILITIES = {
-  trueVoltageSourceRows: false,
-  newtonRaphson: false,
-  shockleyJunctions: false,
-  inductorDynamics: false,
-  floatingGrounds: false,
+  trueVoltageSourceRows: true, // item A
+  newtonRaphson: true, // item B
+  shockleyJunctions: true, // item B
+  inductorDynamics: false, // item E pending
+  floatingGrounds: false, // item F pending
 } as const;
 export type SolverCapabilities = typeof SOLVER_CAPABILITIES;
 
