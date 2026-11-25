@@ -179,7 +179,7 @@ export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => 
                 ))}
               </ul>
               <pre
-                className="mono"
+                className="mono dark-surface"
                 style={{
                   background: '#05080f',
                   border: '1px solid var(--border)',

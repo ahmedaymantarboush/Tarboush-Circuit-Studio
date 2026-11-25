@@ -1545,7 +1545,7 @@ export function App() {
                         </button>
                       </div>
                       {activeBoard.firmwareBinary?.rawText && (
-                        <pre className="mono" style={{ flex: 1, margin: 0, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 10, fontSize: 11, overflow: 'auto', color: '#93c5fd' }}>
+                        <pre className="mono dark-surface" style={{ flex: 1, margin: 0, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 10, fontSize: 11, overflow: 'auto', color: '#93c5fd' }}>
                           {activeBoard.firmwareBinary.rawText}
                         </pre>
                       )}

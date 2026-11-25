@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { BoardDefinition, LanguageMode, TcsFile } from '../types/circuit';
 import { fullDiff, type FileChange } from '../services/ai/changes';
+import { CODE_COLORS } from './codeColors';
 
 interface Props {
   boardId: string;
@@ -46,7 +47,7 @@ function highlightLine(line: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
   const trimmed = line.trimStart();
   if (trimmed.startsWith('//') || trimmed.startsWith('# ') && !trimmed.startsWith('#include') && !trimmed.startsWith('#define')) {
-    return [<span key="c" style={{ color: '#64748b', fontStyle: 'italic' }}>{line}</span>];
+    return [<span key="c" style={{ color: CODE_COLORS.comment, fontStyle: 'italic' }}>{line}</span>];
   }
   if (trimmed.startsWith('#include') || trimmed.startsWith('#define')) {
     return [<span key="pp" style={{ color: '#c084fc' }}>{line}</span>];
@@ -61,7 +62,7 @@ function highlightLine(line: string): React.ReactNode[] {
     }
     const tok = match[0];
     let color = '#e2e8f0';
-    if (tok.startsWith('//')) color = '#64748b';
+    if (tok.startsWith('//')) color = CODE_COLORS.comment;
     else if (tok.startsWith('"') || tok.startsWith("'")) color = '#86efac';
     else if (/^(0x|\d)/.test(tok)) color = '#fbbf24';
     else if (C_KEYWORDS.has(tok)) color = '#38bdf8';
@@ -131,7 +132,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
         {/* Collapsible Project File Explorer */}
         {explorerOpen && (
-          <div
+          <div className="dark-surface"
             style={{
               width: 144,
               background: '#0a0f1a',
@@ -222,7 +223,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                         e.stopPropagation();
                         onDeleteFile(idx);
                       }}
-                      style={{ background: 'transparent', border: 'none', color: '#64748b', padding: 2 }}
+                      style={{ background: 'transparent', border: 'none', color: CODE_COLORS.comment, padding: 2 }}
                       title="Delete File"
                     >
                       <Trash2 size={11} />
@@ -259,8 +260,8 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
         )}
 
         {/* Code Area with Line Numbers & Syntax Highlighting */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#060a12' }}>
-          <div
+        <div className="dark-surface" style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#060a12' }}>
+          <div className="dark-surface"
             style={{
               padding: '4px 8px',
               background: '#0c1220',
@@ -339,8 +340,8 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                         borderLeft: `3px solid ${l.t === 'add' ? '#22c55e' : l.t === 'del' ? '#ef4444' : 'transparent'}`,
                       }}
                     >
-                      <span style={{ width: 34, textAlign: 'right', color: '#475569', userSelect: 'none', paddingRight: 6 }}>{l.t === 'add' ? '' : oldNo}</span>
-                      <span style={{ width: 34, textAlign: 'right', color: '#475569', userSelect: 'none', paddingRight: 8 }}>{l.t === 'del' ? '' : newNo}</span>
+                      <span style={{ width: 34, textAlign: 'right', color: CODE_COLORS.gutter, userSelect: 'none', paddingRight: 6 }}>{l.t === 'add' ? '' : oldNo}</span>
+                      <span style={{ width: 34, textAlign: 'right', color: CODE_COLORS.gutter, userSelect: 'none', paddingRight: 8 }}>{l.t === 'del' ? '' : newNo}</span>
                       <span style={{ width: 14, color: l.t === 'add' ? '#4ade80' : l.t === 'del' ? '#f87171' : 'transparent', userSelect: 'none' }}>{l.t === 'add' ? '+' : l.t === 'del' ? '−' : ' '}</span>
                       <span style={{ textDecoration: l.t === 'del' ? 'line-through' : undefined, opacity: l.t === 'del' ? 0.8 : 1 }}>{highlightLine(l.text)}</span>
                     </div>
@@ -361,7 +362,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                 textAlign: 'right',
                 fontSize: 12,
                 lineHeight: '20px',
-                color: '#475569',
+                color: CODE_COLORS.gutter,
                 background: '#0D1017',
                 borderRight: '1px solid var(--border)',
                 overflow: 'hidden',
@@ -374,7 +375,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                   key={idx}
                   style={{
                     height: 20,
-                    color: activeDebugLine === idx + 1 ? '#fbbf24' : marks.has(idx + 1) ? '#4ade80' : '#475569',
+                    color: activeDebugLine === idx + 1 ? '#fbbf24' : marks.has(idx + 1) ? '#4ade80' : CODE_COLORS.gutter,
                     fontWeight: activeDebugLine === idx + 1 || marks.has(idx + 1) ? 700 : 400,
                     borderRight: marks.has(idx + 1) ? '3px solid #22c55e' : undefined,
                   }}
@@ -459,7 +460,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
       </div>
 
       {/* Build & Flash Footprint Footer */}
-      <div
+      <div className="dark-surface"
         style={{
           padding: '5px 10px',
           borderTop: '1px solid var(--border)',

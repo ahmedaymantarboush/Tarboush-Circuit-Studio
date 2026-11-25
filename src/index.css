@@ -8,6 +8,15 @@
   --border-bright: #3a4358;
   --text-main: #e2e8f0;
   --text-muted: #94a3b8;
+  --text-faint: #8b9ab0; /* separators, line numbers, quiet labels: still 4.5:1 */
+  --accent-text: #FF9852; /* orange used AS TEXT (the light theme uses a darker shade) */
+  --input-bg: #0a0d13;
+  --warning-fg: #fbbf24;
+  --chip-orange-fg: #FF9852;
+  --chip-green-fg: #4ade80;
+  --chip-amber-fg: #fbbf24;
+  --chip-red-fg: #f87171;
+  --chip-purple-fg: #c084fc;
   /* Tarboush brand: Copper Orange */
   --accent: #E8772E;
   --accent-hover: #FF9852;
@@ -184,7 +193,7 @@ button {
 .btn-warning {
   background: rgba(245, 158, 11, 0.16);
   border-color: rgba(245, 158, 11, 0.5);
-  color: #fbbf24;
+  color: var(--warning-fg);
 }
 .btn-sm {
   padding: 3px 8px;
@@ -243,7 +252,7 @@ button {
   justify-content: space-between;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
-  background: rgba(20,24,33, 0.9);
+  background: var(--bg-panel);
   gap: 8px;
 }
 
@@ -280,12 +289,12 @@ button {
 .tab-btn.active {
   background: var(--bg-elevated);
   border-color: var(--border-bright);
-  color: #FF9852;
+  color: var(--accent-text);
 }
 
 .input {
   width: 100%;
-  background: #0a0d13;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 9px;
@@ -299,7 +308,7 @@ button {
 }
 
 .select {
-  background: #0a0d13;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 4px 8px;
@@ -336,27 +345,27 @@ button {
   font-size: 10px;
   font-weight: 600;
   background: rgba(232,119,46, 0.14);
-  color: #FF9852;
+  color: var(--chip-orange-fg);
   border: 1px solid rgba(232,119,46, 0.3);
 }
 .chip-green {
   background: rgba(34, 197, 94, 0.14);
-  color: #4ade80;
+  color: var(--chip-green-fg);
   border-color: rgba(34, 197, 94, 0.3);
 }
 .chip-amber {
   background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
+  color: var(--chip-amber-fg);
   border-color: rgba(245, 158, 11, 0.3);
 }
 .chip-red {
   background: rgba(239, 68, 68, 0.14);
-  color: #f87171;
+  color: var(--chip-red-fg);
   border-color: rgba(239, 68, 68, 0.3);
 }
 .chip-purple {
   background: rgba(168, 85, 247, 0.14);
-  color: #c084fc;
+  color: var(--chip-purple-fg);
   border-color: rgba(168, 85, 247, 0.3);
 }
 
@@ -449,6 +458,38 @@ button {
   --border-bright: #94a3b8;
   --text-main: #0f172a;
   --text-muted: #475569;
+  --text-faint: #475569;
+  --accent-text: #9a3f0c;
+  --input-bg: #ffffff;
+  --warning-fg: #92400e;
+  --chip-orange-fg: #9a3f0c;
+  --chip-green-fg: #166534;
+  --chip-amber-fg: #92400e;
+  --chip-red-fg: #b91c1c;
+  --chip-purple-fg: #7e22ce;
+}
+
+/* Code editors, terminals and logs stay dark in the light theme: give them the dark tokens so their text stays readable. */
+.dark-surface {
+  color-scheme: dark;
+  --bg-deep: #0D1017;
+  --bg-panel: #141821;
+  --bg-elevated: #181C24;
+  --bg-hover: #1f2531;
+  --border: #262D3D;
+  --border-bright: #3a4358;
+  --text-main: #e2e8f0;
+  --text-muted: #94a3b8;
+  --text-faint: #8b9ab0;
+  --accent-text: #FF9852;
+  --input-bg: #0a0d13;
+  --warning-fg: #fbbf24;
+  --chip-orange-fg: #FF9852;
+  --chip-green-fg: #4ade80;
+  --chip-amber-fg: #fbbf24;
+  --chip-red-fg: #f87171;
+  --chip-purple-fg: #c084fc;
+  color: var(--text-main);
 }
 
 /* Desktop Dropdown Menus */
@@ -503,7 +544,7 @@ button {
 }
 .dropdown-item:hover:not(:disabled) {
   background: var(--bg-hover);
-  color: #FF9852;
+  color: var(--accent-text);
 }
 .dropdown-item:disabled {
   opacity: 0.45;
@@ -588,7 +629,7 @@ button {
   background: var(--bg-hover);
 }
 .site-nav-link.active {
-  color: #FF9852;
+  color: var(--accent-text);
   background: rgba(232,119,46, 0.1);
   border-color: rgba(232,119,46, 0.25);
 }
@@ -820,7 +861,7 @@ button {
 .board-dock-pill.active {
   border-color: #FF9852;
   background: rgba(232,119,46, 0.14);
-  color: #FF9852;
+  color: var(--accent-text);
 }
 
 .canvas-floating-bar {
@@ -884,7 +925,7 @@ button {
   font-size: 12.5px;
 }
 .link-plain:hover {
-  color: #FF9852;
+  color: var(--accent-text);
 }
 
 /* ============================================================================
@@ -1086,7 +1127,7 @@ button {
   font-weight: 600;
 }
 .mobile-tab-btn.active {
-  color: #FF9852;
+  color: var(--accent-text);
   background: rgba(232,119,46, 0.14);
 }
 

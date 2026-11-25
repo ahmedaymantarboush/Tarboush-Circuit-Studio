@@ -61,7 +61,7 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config }) => {
         <span style={{ marginLeft: 'auto', color: on ? '#4ade80' : '#94a3b8' }}>{on ? 'ON' : 'OFF'}</span>
       </div>
 
-      <div style={{ position: 'relative', width: w, height: h, background: '#05080f' }}>
+      <div className="dark-surface" style={{ position: 'relative', width: w, height: h, background: '#05080f' }}>
         {on && source === 'image' && config?.imageDataUrl && (
           <img src={config.imageDataUrl} alt="camera scene" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         )}

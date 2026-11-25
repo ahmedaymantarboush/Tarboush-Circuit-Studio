@@ -156,8 +156,8 @@ export const BottomDock: React.FC<Props> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
-          <span>I: <b style={{ color: '#FF9852' }}>{telemetry.totalCurrentMa} mA</b></span>
-          <span>P: <b style={{ color: '#4ade80' }}>{telemetry.totalPowerMw} mW</b></span>
+          <span>I: <b style={{ color: 'var(--accent-text)' }}>{telemetry.totalCurrentMa} mA</b></span>
+          <span>P: <b style={{ color: 'var(--chip-green-fg)' }}>{telemetry.totalPowerMw} mW</b></span>
         </div>
       </div>
 
@@ -173,7 +173,7 @@ export const BottomDock: React.FC<Props> = ({
               </button>
             </div>
             <pre
-              className="mono"
+              className="mono dark-surface"
               style={{
                 flex: 1,
                 margin: 0,
@@ -246,7 +246,7 @@ export const BottomDock: React.FC<Props> = ({
               </div>
             </div>
             <pre
-              className="mono"
+              className="mono dark-surface"
               style={{
                 flex: 1,
                 margin: 0,
@@ -290,7 +290,7 @@ export const BottomDock: React.FC<Props> = ({
               <span>Auto-Plotting Numeric Streams from Serial Output ({plotterSeries.length} points)</span>
               <span>Latest: <b style={{ color: '#FF9852' }}>{plotterSeries.length > 0 ? plotterSeries[plotterSeries.length - 1] : '—'}</b></span>
             </div>
-            <div style={{ flex: 1, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
+            <div className="dark-surface" style={{ flex: 1, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
               {plotterSeries.length < 2 ? (
                 <div style={{ padding: 16, fontSize: 12, color: '#64748b' }}>
                   Print numbers to Serial (e.g. analogRead or sensor readings) to see live curves plotted here.
@@ -318,7 +318,7 @@ export const BottomDock: React.FC<Props> = ({
 
         {activeTab === 'scope' && (
           <div className="resp-scope-layout">
-            <div style={{ flex: 1, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, position: 'relative', overflow: 'hidden' }}>
+            <div className="dark-surface" style={{ flex: 1, background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, position: 'relative', overflow: 'hidden' }}>
               <svg width="100%" height="100%" viewBox="0 0 800 150" preserveAspectRatio="none">
                 {[30, 60, 90, 120].map((y) => (
                   <line key={y} x1={0} y1={y} x2={800} y2={y} stroke="rgba(148,163,184,0.12)" strokeDasharray="4 4" />
@@ -375,7 +375,7 @@ export const BottomDock: React.FC<Props> = ({
 
         {activeTab === 'logic' && (
           <div className="resp-modal-split" style={{ height: '100%' }}>
-            <div style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflow: 'hidden' }}>
+            <div className="dark-surface" style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflow: 'hidden' }}>
               <svg width="100%" height="100%" viewBox="0 0 600 144" preserveAspectRatio="none">
                 {Array.from({ length: 8 }).map((_, bit) => {
                   const baseY = 16 + bit * 17;
@@ -397,7 +397,7 @@ export const BottomDock: React.FC<Props> = ({
                 })}
               </svg>
             </div>
-            <div style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflowY: 'auto' }}>
+            <div className="dark-surface" style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflowY: 'auto' }}>
               <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, color: 'var(--text-muted)' }}>
                 Decoded Bus Transactions (UART / I2C / SPI / NFC / Wi-Fi)
               </div>
@@ -457,7 +457,7 @@ export const BottomDock: React.FC<Props> = ({
         {activeTab === 'cpu' && (
           <div style={{ display: 'flex', gap: 10, height: '100%', overflowY: 'auto' }}>
             {cpuSnapshots.map((snap) => (
-              <div
+              <div className="dark-surface"
                 key={snap.boardId}
                 style={{
                   flex: 1,

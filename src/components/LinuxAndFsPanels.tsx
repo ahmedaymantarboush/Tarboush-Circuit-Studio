@@ -103,7 +103,7 @@ export const InteractiveCliTerminal: React.FC<CliProps> = ({
       </div>
 
       <pre
-        className="mono"
+        className="mono dark-surface"
         style={{
           flex: 1,
           margin: 0,
@@ -188,7 +188,7 @@ export const VirtualFileSystemPanel: React.FC<VfsProps> = ({ board, files, onCha
       </form>
 
       <div className="resp-sidebar-layout" style={{ flex: 1, gap: 8, minHeight: 0, gridTemplateColumns: undefined }}>
-        <div style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 4, overflowY: 'auto' }}>
+        <div className="dark-surface" style={{ background: '#05080f', border: '1px solid var(--border)', borderRadius: 7, padding: 4, overflowY: 'auto' }}>
           {files.map((f, idx) => (
             <div
               key={`${f.name}-${idx}`}

@@ -124,7 +124,7 @@ export const ImageToCodePage: React.FC<Props> = ({ onAddHeaderToProject }) => {
               </select>
             </div>
 
-            <div
+            <div className="dark-surface"
               style={{
                 display: 'grid',
                 gridTemplateColumns: `repeat(${cols}, 1fr)`,

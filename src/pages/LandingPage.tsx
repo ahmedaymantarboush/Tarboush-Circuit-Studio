@@ -229,7 +229,7 @@ export const LandingPage: React.FC<Props> = ({
             </div>
 
             <pre
-              className="mono"
+              className="mono dark-surface"
               style={{
                 margin: '12px 0 0',
                 padding: 10,

@@ -78,7 +78,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
             </div>
             <input className="input mono" value={payload} onChange={(e) => setPayload(e.target.value)} placeholder="JSON Payload" />
             <div
-              className="mono"
+              className="mono dark-surface"
               style={{
                 flex: 1,
                 minHeight: 170,
