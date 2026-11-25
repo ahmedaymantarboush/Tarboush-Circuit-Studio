@@ -1,6 +1,6 @@
 // Performance gate for the pin path. Real time factor (RTF) = emulated seconds / wall seconds, in this process (Node, same V8 as Electron).
 // Findings it guards: edge logging is not the cost; first-frame warm-up is (fixed by warmUp); busy-wait firmware is bounded by the core.
-// Absolute RTF depends on the machine: the numbers are printed, only ratios and the idle-heavy floor are asserted.
+// Absolute RTF depends on the machine: the numbers are printed. Asserted: ratios, the idle-heavy floor, and one absolute bound (first 5 ms slice <= 15 ms, which can fail on a slow or loaded machine).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
