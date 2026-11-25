@@ -87,7 +87,7 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(near(tel.componentStates.l.currentMa, 14.32, 0.02)).toBe(true);
   });
 
-  it.fails('RL step: L=100 mH, R=100 ohm from 5 V (tau 1 ms): inductor current at 1 ms is 63 percent of 50 mA (inductor is a static 0.25 ohm resistor today)', () => {
+  it('RL step: L=100 mH, R=100 ohm from 5 V (tau 1 ms): inductor current at 1 ms is 63 percent of 50 mA (fixed in p0/solver-core: trapezoidal flux + LTE sub-stepping)', () => {
     const { trace } = run(circuit([V5, GND, { id: 'l', kind: 'inductor', props: { inductanceMh: 100 } }, R('r', 100)], [
       wire('1', ['v', 'OUT'], ['l', 'A']), wire('2', ['l', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]), 5, 0.001);
     // after 1 ms the resistor node should be 5*(1-e^-1)=3.16 V, not an instant 5 V
