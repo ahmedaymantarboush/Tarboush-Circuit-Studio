@@ -31,7 +31,8 @@
     "test:golden": "vitest run src/__tests__/golden",
     "new-part": "node scripts/new-part.mjs",
     "check:parts": "node scripts/check-parts.mjs",
-    "coverage:sim": "vitest run --coverage"
+    "coverage:sim": "vitest run --coverage",
+    "desktop:smoke": "node scripts/desktop-smoke.mjs"
   },
   "dependencies": {
     "avr8js": "^0.21.1",
