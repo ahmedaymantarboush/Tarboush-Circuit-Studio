@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { securityHeaders } = require('./security.cjs');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -59,7 +60,11 @@ async function startLocalServer({ webRoot, apiModulePath, apiOptions }) {
   const { createStudioApi } = await import(pathToFileURL(apiModulePath).href);
   const api = createStudioApi(apiOptions);
   const root = path.resolve(webRoot);
-  const server = http.createServer((req, res) => api(req, res, () => serveStatic(root, req, res)));
+  const headers = Object.entries(securityHeaders());
+  const server = http.createServer((req, res) => {
+    for (const [k, v] of headers) res.setHeader(k, v);
+    api(req, res, () => serveStatic(root, req, res));
+  });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);

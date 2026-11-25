@@ -1,9 +1,26 @@
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, session, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { startLocalServer } = require('./localServer.cjs');
+const { hardenSession, hardenWebContents } = require('./security.cjs');
 
 let localServer = null;
+/** Origins that count as "the app": the loopback server, or file:// when it could not start. */
+const appOrigins = [];
+let fileRoot = null;
+
+const isAppUrl = (url) => {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'file:') return fileRoot !== null && u.href.startsWith(fileRoot);
+    return appOrigins.includes(u.origin);
+  } catch {
+    return false;
+  }
+};
+
+// Every WebContents (windows, and anything created later) gets the same deny-by-default rules.
+app.on('web-contents-created', (_e, contents) => hardenWebContents(contents, { isAppUrl, openExternal: (u) => shell.openExternal(u) }));
 
 async function createMainWindow() {
   const win = new BrowserWindow({
@@ -19,7 +36,9 @@ async function createMainWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true, // the preload only needs `electron` (contextBridge), which sandboxed preloads can require
+      webSecurity: true,
+      allowRunningInsecureContent: false,
     },
   });
 
@@ -44,18 +63,13 @@ async function createMainWindow() {
         },
       });
     }
+    appOrigins.splice(0, appOrigins.length, `http://127.0.0.1:${localServer.port}`);
     win.loadURL(`http://127.0.0.1:${localServer.port}/`);
   } catch (err) {
     console.error('[desktop] local backend unavailable, loading file:// app:', err);
+    fileRoot = require('node:url').pathToFileURL(webRoot).href;
     win.loadFile(entry);
   }
-
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') || url.startsWith('http://')) {
-      shell.openExternal(url);
-    }
-    return { action: 'deny' };
-  });
 
   const menuTemplate = [
     { role: 'fileMenu' },
@@ -67,6 +81,8 @@ async function createMainWindow() {
 }
 
 app.whenReady().then(() => {
+  // Deny every permission except what the app uses, and only for its own origin (file:// is the offline fallback).
+  hardenSession(session.defaultSession, () => [...appOrigins, 'file://']);
   void createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createMainWindow();
