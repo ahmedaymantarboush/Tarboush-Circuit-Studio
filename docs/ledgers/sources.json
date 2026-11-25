@@ -73,6 +73,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Read for VIH/VIL (0.75/0.25 VDD) and the pad/ADC pin table; values cited in spikes/esp32sim/pins/pinBridge.mjs, no text or tables copied. Cite the Espressif original in releases."
+    },
+    {
+      "name": "Cantherm MF52 datasheet",
+      "url": "https://www.cantherm.com/wp-content/uploads/2017/05/cantherm_mf52-1.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "NTC 10k B=3950 parameters for src/parts/ntc-3950 (generic-model). Vendor datasheet, referenced not copied; parameters only."
     }
   ]
 }

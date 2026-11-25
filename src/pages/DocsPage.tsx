@@ -42,7 +42,7 @@ export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => 
       summary: 'Run real AVR8 and RP2040 machine code plus ESP-IDF 0xE9 & STM32 Thumb binaries.',
       details: [
         'Drag any compiled .hex, .uf2, .bin, or .elf file straight onto a microcontroller board on the canvas.',
-        'ATmega328P, Mega2560, and ATtiny chips execute instruction-for-instruction via avr8js.',
+        'The ATmega328P runs machine code via avr8js (tested). Mega2560 and ATtiny use the same core but are experimental and untested.',
         'RP2040 Pico binaries execute via rp2040js; STM32 & ESP binaries expose CPU PC, SP, cycles, and disassembly.',
       ],
       code: `:100000000C9434000C9449000C9449000C94490024\n// Drag & drop any Intel HEX or UF2 file directly onto the MCU PCB!`,

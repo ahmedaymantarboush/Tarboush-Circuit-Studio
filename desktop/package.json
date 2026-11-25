@@ -26,7 +26,8 @@
       "build/icon.png",
       "localServer.cjs",
       "main.cjs",
-      "preload.cjs"
+      "preload.cjs",
+      "security.cjs"
     ],
     "extraResources": [
       {
