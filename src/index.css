@@ -1214,6 +1214,13 @@ button {
   .canvas-floating-bar {
     gap: 8px;
   }
+  .mobile-tab-btn {
+    min-height: 48px;
+  }
+  .canvas-floating-bar button[title^='Wire Color'] {
+    width: 30px !important;
+    height: 30px !important;
+  }
 }
 
 /* Phones (portrait or rotated): modals use the whole screen */

@@ -1112,10 +1112,10 @@ export const CircuitCanvas: React.FC<Props> = ({
           </button>
         )}
 
-        <button className="btn btn-sm" disabled={!canUndo} onClick={() => onUndo?.()} title="Undo (Ctrl+Z)">
+        <button className="btn btn-sm" disabled={!canUndo} onClick={() => onUndo?.()} title="Undo (Ctrl+Z)" aria-label="Undo">
           <Undo2 size={12} />
         </button>
-        <button className="btn btn-sm" disabled={!canRedo} onClick={() => onRedo?.()} title="Redo (Ctrl+Y)">
+        <button className="btn btn-sm" disabled={!canRedo} onClick={() => onRedo?.()} title="Redo (Ctrl+Y)" aria-label="Redo">
           <Redo2 size={12} />
         </button>
       </div>

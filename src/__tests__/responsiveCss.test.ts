@@ -22,6 +22,11 @@ describe('responsive css contract', () => {
     // Pins sit ~14px apart on headers, so they only get a modest extra hit area, not 44px.
     expect(b).toMatch(/\.pin-hit::before[\s\S]*inset:\s*-4px/);
   });
+  it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
+    const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
+    expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);
+    expect(b).toMatch(/Wire Color[\s\S]*width:\s*30px\s*!important/);
+  });
   it('makes modals full screen on phones (no half-visible sheet)', () => {
     const b = block(/@media \(max-width: 768px\), \(max-height: 500px\) and \(max-width: 950px\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.modal-backdrop[\s\S]*padding:\s*0/);
