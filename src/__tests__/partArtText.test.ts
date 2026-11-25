@@ -49,6 +49,17 @@ describe('part art text fits', () => {
       }
     });
   }
+  it('DS3231 24C32 label fits inside its chip', () => {
+    const def: any = getComponentDefinition('ds3231-rtc', []);
+    const comp: any = { id: 'x', kind: 'ds3231-rtc', x: 0, y: 0, rotation: 0, props: {} };
+    const html = renderToStaticMarkup(getRealisticArt({ comp, def, props: {}, state: {}, selected: false, onUpdateProp: () => {} }) as React.ReactElement);
+    const b = textBoxes(html).find((x) => x.text === '24C32')!;
+    const chips = [...html.matchAll(/<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)" rx="2"/g)].map((m) => ({ x0: +m[1], x1: +m[1] + +m[3] }));
+    const chip = chips.find((c) => b.x0 + 2 >= c.x0 - 20 && (b.x0 + b.x1) / 2 >= c.x0 && (b.x0 + b.x1) / 2 <= c.x1)!;
+    expect(chip).toBeDefined();
+    expect(b.x0).toBeGreaterThanOrEqual(chip.x0);
+    expect(b.x1).toBeLessThanOrEqual(chip.x1);
+  });
   it('INMP441 pin labels end before the microphone drawing starts', () => {
     const { boxes } = art('inmp441');
     const pins = boxes.filter((b) => !/INMP441|MEMS/.test(b.text));

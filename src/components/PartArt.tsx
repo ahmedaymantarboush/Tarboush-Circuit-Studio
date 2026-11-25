@@ -117,7 +117,7 @@ const Ds3231: React.FC<ArtProps> = ({ def, selected }) => (
       <text x={84} y={74} fontSize={7} fill="#334155" fontFamily="monospace" textAnchor="middle">CR2032</text>
       <text x={84} y={83} fontSize={7} fill="#334155" fontFamily="monospace" textAnchor="middle">3V +</text>
       <Chip x={50} y={16} w={44} h={20} label="DS3231SN" />
-      <Chip x={98} y={44} w={22} h={12} label="24C32" />
+      <Chip x={90} y={44} w={34} h={14} label="24C32" />
       <text x={64} y={122} fontSize={8} fill="#e2e8f0" fontFamily="monospace" textAnchor="middle" fontWeight={700}>RTC DS3231</text>
     </Pcb>
     <HeaderPins def={def} />
