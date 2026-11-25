@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Tarboush Circuit Studio"><title>Tarboush Circuit Studio</title><rect x="9" y="26" width="46" height="32" rx="11" fill="#F1F5F9"/>
+<circle cx="24" cy="41" r="7" fill="#0D1017"/><circle cx="40" cy="41" r="7" fill="#0D1017"/>
+<circle cx="25.5" cy="42.5" r="3.2" fill="#FF9852"/><circle cx="41.5" cy="42.5" r="3.2" fill="#FF9852"/>
+<path d="M17 27L21 9Q21.5 7 23.5 7H40.5Q42.5 7 43 9L47 27Z" fill="#FF9852"/>
+<path d="M32 7C33 1 45 1 49 7L51 15" fill="none" stroke="#FF9852" stroke-width="3" stroke-linecap="round"/>
+<circle cx="51" cy="18" r="3.4" fill="#FF9852"/><path d="M27 51Q32 55 37 51" fill="none" stroke="#0D1017" stroke-width="2.6" stroke-linecap="round"/></svg>
