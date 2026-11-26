@@ -12,24 +12,55 @@ const ENGINE_FILES = ['esp32sim.wasm', 'jit.mjs'];
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
-function readRegular(dir, name, cap) {
+// Reading one engine file. Steps, in order:
+//  1. lstat pre-check: a link, a FIFO, a device or a directory is refused before anything is opened, so open() cannot block.
+//  2. open with O_NOFOLLOW (where the platform has it) and O_NONBLOCK, so a link or FIFO swapped in after the pre-check is
+//     refused by the kernel or opens without waiting.
+//  3. fstat on that same handle: it must be a regular file within the cap. Then a bounded read of exactly that size.
+// Platform note: without O_NOFOLLOW (some Windows setups) a link swapped in between steps 1 and 2 is not refused at open
+// time; the folder is app-owned, and the sha-256 check on the bytes actually read still rejects anything unexpected.
+// `io` is the fs module; tests pass an instrumented copy.
+function readRegular(dir, name, cap, io = fs) {
   const p = path.join(dir, name);
-  const st = fs.lstatSync(p);
-  if (!st.isFile()) throw new Error('not a regular file');
-  if (st.size > cap) throw new Error('file too large');
-  return fs.readFileSync(p);
+  const pre = io.lstatSync(p);
+  if (pre.isSymbolicLink() || !pre.isFile()) throw new Error('not a regular file');
+  const c = io.constants;
+  const flags = c.O_RDONLY | (c.O_NOFOLLOW || 0) | (c.O_NONBLOCK || 0);
+  const fd = io.openSync(p, flags);
+  try {
+    const st = io.fstatSync(fd);
+    if (!st.isFile()) throw new Error('not a regular file');
+    if (st.size > cap) throw new Error('file too large');
+    const buf = Buffer.alloc(st.size);
+    let off = 0;
+    while (off < st.size) {
+      const n = io.readSync(fd, buf, off, st.size - off, off);
+      if (n === 0) break;
+      off += n;
+    }
+    if (off !== st.size) throw new Error('short read');
+    return buf;
+  } finally {
+    io.closeSync(fd);
+  }
+}
+
+function checkDir(dir, io = fs) {
+  const st = io.lstatSync(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('engine folder is not a plain directory');
 }
 
 /** Verified engine, or { installed:false } when anything is missing, changed, oversized or a link. Never throws. */
-function loadEngine(dir) {
+function loadEngine(dir, io = fs) {
   try {
-    const manifest = JSON.parse(readRegular(dir, 'install.json', MAX_MANIFEST_BYTES).toString('utf8'));
+    checkDir(dir, io);
+    const manifest = JSON.parse(readRegular(dir, 'install.json', MAX_MANIFEST_BYTES, io).toString('utf8'));
     const hashes = manifest && typeof manifest.files === 'object' && manifest.files ? manifest.files : {};
     const bytes = {};
     for (const name of ENGINE_FILES) {
       const want = hashes[name];
       if (typeof want !== 'string' || !/^[0-9a-f]{64}$/.test(want)) return { installed: false };
-      const buf = readRegular(dir, name, MAX_BYTES);
+      const buf = readRegular(dir, name, MAX_BYTES, io);
       if (crypto.createHash('sha256').update(buf).digest('hex') !== want) return { installed: false };
       bytes[name] = buf;
     }
@@ -72,4 +103,4 @@ function registerEsp32simIpc({ ipcMain, isAppFrame, engineDir }) {
   }
 }
 
-module.exports = { registerEsp32simIpc, CHANNELS, ENGINE_FILES };
+module.exports = { registerEsp32simIpc, loadEngine, CHANNELS, ENGINE_FILES };

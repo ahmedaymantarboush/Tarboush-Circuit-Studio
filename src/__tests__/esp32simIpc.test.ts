@@ -5,8 +5,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 const require_ = createRequire(import.meta.url);
-const { registerEsp32simIpc, CHANNELS, ENGINE_FILES } = require_('../../desktop/esp32simIpc.cjs');
+const { registerEsp32simIpc, loadEngine, CHANNELS, ENGINE_FILES } = require_('../../desktop/esp32simIpc.cjs');
 
 const GOOD = { senderFrame: { url: 'http://127.0.0.1:1/' } };
 const sha = (b: Buffer | string) => crypto.createHash('sha256').update(b).digest('hex');
@@ -101,5 +102,58 @@ describe('esp32sim desktop IPC', () => {
     fs.truncateSync(big, 65 * 1024 * 1024);
     const r = await rig(e.dir).call('esp32sim:engine');
     expect(r.ok).toBe(false);
+  });
+  it('a symlinked engine folder itself is refused, even when the target holds a valid engine', async () => {
+    const real = engine();
+    const link = path.join(os.tmpdir(), `tcs-esp32sim-link-${process.pid}-${Date.now()}`);
+    try { fs.symlinkSync(real.dir, link, 'dir'); } catch { return; }
+    dirs.push(link);
+    const h = rig(link);
+    expect((await h.call('esp32sim:status')).data.installed).toBe(false);
+    expect((await h.call('esp32sim:engine')).ok).toBe(false);
+  });
+  it('a FIFO named like an engine file is refused and never blocks (child process with a timeout)', () => {
+    const e = engine();
+    const fifo = path.join(e.dir, 'esp32sim.wasm');
+    fs.rmSync(fifo);
+    const mk = spawnSync('mkfifo', [fifo]);
+    if (mk.status !== 0) return; // no mkfifo here (Windows): nothing to test
+    const code = `const {loadEngine}=require(${JSON.stringify(path.resolve(__dirname, '../../desktop/esp32simIpc.cjs'))});console.log(JSON.stringify(loadEngine(${JSON.stringify(e.dir)}).installed));`;
+    const r = spawnSync(process.execPath, ['-e', code], { timeout: 5000, encoding: 'utf8' });
+    expect(r.error).toBeUndefined();
+    expect(r.signal).toBeNull();
+    expect(r.stdout.trim()).toBe('false');
+  });
+  it('without O_NOFOLLOW (masked) a symlinked engine file is still refused by the explicit lstat check', () => {
+    const e = engine();
+    const outside = path.join(e.dir, 'outside.bin');
+    fs.writeFileSync(outside, e.wasm);
+    fs.rmSync(path.join(e.dir, 'esp32sim.wasm'));
+    try { fs.symlinkSync(outside, path.join(e.dir, 'esp32sim.wasm')); } catch { return; }
+    const io = { ...fs, constants: { ...fs.constants, O_NOFOLLOW: undefined } };
+    expect(loadEngine(e.dir, io).installed).toBe(false);
+  });
+  it('size is enforced on the open handle and every opened handle is closed (instrumented fs)', () => {
+    const e = engine();
+    const opened: number[] = []; const closed: number[] = []; const log: string[] = []; let fstats = 0;
+    const io: any = { ...fs,
+      openSync: (...a: any[]) => { const fd = (fs.openSync as any)(...a); opened.push(fd); log.push('open'); return fd; },
+      closeSync: (fd: number) => { log.push('close'); closed.push(fd); fs.closeSync(fd); },
+      readSync: (...a: any[]) => { log.push('read'); return (fs.readSync as any)(...a); },
+      fstatSync: (fd: number) => { fstats++; const st = fs.fstatSync(fd); return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { size: opened.length >= 2 ? 65 * 1024 * 1024 : st.size }); },
+    };
+    expect(loadEngine(e.dir, io).installed).toBe(false);
+    expect(fstats).toBeGreaterThanOrEqual(2);
+    expect(opened.length).toBe(closed.length);
+    expect(closed.sort()).toEqual(opened.sort());
+    // manifest: open, read(s), close; then the oversized engine file: open, close with no read in between
+    expect(log.slice(-2)).toEqual(['open', 'close']);
+    expect(log).toContain('read');
+    const ok = engine();
+    const o2: number[] = []; const c2: number[] = [];
+    const good = loadEngine(ok.dir, { ...fs, openSync: (...a: any[]) => { const fd = (fs.openSync as any)(...a); o2.push(fd); return fd; }, closeSync: (fd: number) => { c2.push(fd); fs.closeSync(fd); } } as any);
+    expect(good.installed).toBe(true);
+    expect(c2.sort()).toEqual(o2.sort());
+    expect(o2.length).toBe(3);
   });
 });
