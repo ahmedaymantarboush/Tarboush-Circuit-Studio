@@ -1822,6 +1822,40 @@ export function solveCircuitElectricalNetwork(
       });
     }
   }
+
+  // Static flyback check: an inductive load (motor, solenoid, vibration motor) with a BJT collector, MOSFET drain or board pin on one end
+  // and no diode across it (cathode on the other end) spikes when switched off. Wiring only, no transient model.
+  {
+    const mcuNets = new Set<number>();
+    for (const { board, def: bDef } of boardMap.values()) {
+      for (const p of bDef.pins) {
+        if (p.type === 'vcc' || p.type === 'gnd') continue; // a supply or ground pin is not a switch
+        const idx = rootToIdx.get(uf.find(pinEndpointKey(board.id, p.id)));
+        if (idx !== undefined && idx > 0) mcuNets.add(idx);
+      }
+    }
+    for (const { comp, def } of compMap.values()) {
+      if (def.behavior !== 'dc-motor' && def.behavior !== 'vibration-motor') continue;
+      const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+      if (nA === nB) continue;
+      const switchedAt = (n: number) => n > 0 && (mcuNets.has(n) || bjtList.some((b) => b.nC === n) || mosfetList.some((m) => m.nD === n));
+      for (const [sw, sup] of [[nA, nB], [nB, nA]]) {
+        if (!switchedAt(sw)) continue;
+        const clamped = junctionList.some((j) => !j.isLed && !j.isZener && !j.id.endsWith(':body') && j.nA === sw && j.nK === sup);
+        if (!clamped) {
+          faults.push({
+            id: `no-flyback-${comp.id}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: no flyback diode`,
+            detail: 'This coil is switched by a transistor or a microcontroller pin and no diode sits across it (cathode to the supply side). A real circuit spikes far above the supply when it switches off and can destroy the switch. This simulator does not model that spike. Add a diode such as a 1N4007 across the load.',
+            nodeIds: [comp.id],
+          });
+          break;
+        }
+      }
+    }
+  }
   const overBridge = new Set<string>();
   for (const b of bridgeList) {
     if (!bridgeOn(b)) continue;
