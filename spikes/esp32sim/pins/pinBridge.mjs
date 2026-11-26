@@ -72,8 +72,10 @@ export function dutyFromEdges(edges, start, end, startLevel) {
  * Synchronous on purpose: the same object runs inside the Worker, and the main-thread proxy (see README) caches getPinDrives().
  */
 export class Esp32PinRunner {
-  constructor({ emu, boardId, outputPins = [], inputPins = [], adcPins = [], vdd = 3.3, readPinVoltage = () => 0, bitBangMinEdges = 4 }) {
-    Object.assign(this, { emu, boardId, outputPins, inputPins, adcPins, vdd, readPinVoltage, bitBangMinEdges });
+  constructor({ emu, boardId, outputPins = [], inputPins = [], adcPins = [], vdd = 3.3, readPinVoltage = () => 0, bitBangMinEdges = 4, uartTxPin = null }) {
+    Object.assign(this, { emu, boardId, outputPins, inputPins, adcPins, vdd, readPinVoltage, bitBangMinEdges, uartTxPin });
+    this.uartQueue = [];      // synthesized TX pad edges not yet reached by emulated time
+    this.padEdges = [];       // TX pad edges that fell inside the last step, for parts that decode UART
     this.atten = new Map(); // per ADC pin, 0..3; the firmware's own setting is not readable from the emulator, so the host sets it
     this.pins = [...new Set([...outputPins, ...inputPins])];
     this.logic = new Map();   // last logic level applied per input pin
@@ -86,6 +88,15 @@ export class Esp32PinRunner {
   setAttenuation(pin, atten) { this.atten.set(pin, atten); }
   /** Edges the console UART would put on its TX pad for these bytes, starting at the emulator's current cycle. generic-model: synthesized from bytes. */
   uartTxEdges(bytes, baud, opts = {}) { return uartFrameEdges(bytes, baud, { hz: this.emu.hz, startCycle: this.emu.cycles(), ...opts }); }
+  /** Put bytes on the UART TX pad (uartTxPin) at the emulator's current cycle; edges play out as emulated time passes. Queued frames follow each other. generic-model. */
+  sendUart(bytes, baud, opts = {}) {
+    const start = Math.max(this.emu.cycles(), this.uartEnd ?? 0);
+    this.uartQueue.push(...this.uartTxEdges(bytes, baud, { ...opts, startCycle: start }));
+    const bitsPerFrame = 1 + (opts.dataBits ?? 8) + (opts.parity && opts.parity !== 'none' ? 1 : 0) + (opts.stopBits ?? 1);
+    this.uartEnd = start + bytes.length * bitsPerFrame * Math.round(this.emu.hz / baud); // next frame starts after this one's stop bit
+  }
+  /** Raw TX pad edges that fell inside the last step() window. */
+  takeUartPadEdges() { const e = this.padEdges; this.padEdges = []; return e; }
   step(dtMs) {
     for (const pin of this.adcPins) this.emu.setAdcRaw(pin, voltsToAdcRawS3(this.readPinVoltage(pin), { atten: this.atten.get(pin) ?? 3 }));
     for (const pin of this.inputPins) {
@@ -95,7 +106,16 @@ export class Esp32PinRunner {
     }
     const start = this.emu.cycles();
     this.emu.run(Math.max(1, Math.round((dtMs / 1000) * this.emu.hz)));
-    this._refresh(this.emu.takeEvents(), start, this.emu.cycles());
+    const end = this.emu.cycles();
+    let events = this.emu.takeEvents();
+    if (this.uartTxPin != null && this.uartQueue.length) {
+      let n = 0;
+      while (n < this.uartQueue.length && this.uartQueue[n].cycle < end) n++;
+      const due = this.uartQueue.splice(0, n);
+      this.padEdges = due;
+      events = [...events, ...due.map((e) => ({ pin: this.uartTxPin, cycle: e.cycle, level: !!e.level }))].sort((a, b) => a.cycle - b.cycle);
+    }
+    this._refresh(events, start, end);
   }
   _refresh(events, start, end) {
     const drives = {};

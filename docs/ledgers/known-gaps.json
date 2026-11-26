@@ -10,7 +10,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/pins/uartPad.mjs",
-      "nextStep": "Lead decision still open: wire synthesized edges to the pad, or link bytes directly to UART-connected parts. Not tested against the real WASM.",
+      "nextStep": "Decision made (lead): wire synthesized edges to the pad. Esp32PinRunner.sendUart/takeUartPadEdges do it in the spike (unit-tested with a fake emulator). Still open: call it from the console UART path, forward through AsyncPinRunner and the Worker, test with the real WASM, and let a UART-connected part decode the edges.",
       "added": "2026-11-25"
     },
     {
