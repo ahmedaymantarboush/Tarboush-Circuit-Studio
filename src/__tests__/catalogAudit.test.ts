@@ -71,9 +71,11 @@ describe('catalog audit: every part with no real model says so on a card', () =>
   });
 
   it('the checks bite: a visual-only part with a model label and a missing card are both detected', () => {
-    // pn532-nfc has a bus model in the engine but no card; tft-ili9341 is visual and carded visual-only
+    // ads1115 answers on the bus (ack-only) but has no card yet; tft-ili9341 is visual and carded visual-only
     expect(partCoverage({ kind: 'tft-ili9341', behavior: 'display' } as never).level).toBe('visual');
     expect(cards.get('tft-ili9341')).toBe('visual-only');
-    expect(found.noCard['pn532-nfc']).toBe('bus-model');
+    expect(found.noCard['ads1115']).toBe('ack-only');
+    // every part with a bus model has a card now
+    expect(Object.values(found.noCard)).not.toContain('bus-model');
   });
 });
