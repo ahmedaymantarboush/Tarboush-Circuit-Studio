@@ -4908,9 +4908,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (typeof v !== 'number' || args.length > 2 || (args.length === 2 && typeof args[1] !== 'number')) return this.libcFail('round', 'round() of this value is not modelled (TypeError in MicroPython); 0 was returned', 0);
         if (!Number.isFinite(v)) return this.libcFail('round', 'round() of inf or nan raises in MicroPython; 0 was returned', 0);
         if (args.length === 1) return half(v);
-        const nd = Math.trunc(args[1]);
-        if (Number.isInteger(v)) return nd >= 0 ? this.libcFail('float-print', 'round(x, n) of a whole number: if x is a float MicroPython prints it with ".0" (the simulator keeps no int/float types); the value itself is right', v) : half(v / 10 ** -nd) * 10 ** -nd;
-        if (nd < 0) return wholeFloat(half(v / 10 ** -nd) * 10 ** -nd);
+        if (!Number.isFinite(args[1])) return this.libcFail('round', 'round() with an ndigits that is inf or nan raises TypeError in MicroPython; 0 was returned', 0);
+        const nd = Math.max(-400, Math.min(400, Math.trunc(args[1]))); // a scale of 10**400 is beyond a double: the result is 0 anyway
+        if (Number.isInteger(v)) return nd >= 0 ? this.libcFail('float-print', 'round(x, n) of a whole number: if x is a float MicroPython prints it with ".0" (the simulator keeps no int/float types); the value itself is right', v) : nd < -308 ? 0 : half(v / 10 ** -nd) * 10 ** -nd;
+        if (nd < 0) return wholeFloat(nd < -308 ? 0 : half(v / 10 ** -nd) * 10 ** -nd);
         if (nd > 100) return v;
         return wholeFloat(Number(v.toFixed(nd)));
       }
