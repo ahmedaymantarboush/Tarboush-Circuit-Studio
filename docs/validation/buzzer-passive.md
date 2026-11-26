@@ -25,6 +25,8 @@ A 5.5 nF capacitor between the two pins (`capacitanceNf`), using the same trapez
 - `src/__tests__/passiveBuzzerCard.test.ts` - "the steady DC draw is not a flat 12 mA: with 5 V settled, the total supply current is under 1 mA".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "a floating piezo with one pin wired is not flagged as a short or a floating-net fault".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "above the sheet maximum input of 15 V o-p a warning names 15 V; 14 V gives none".
+- `src/__tests__/passiveBuzzerCard.test.ts` - "a single coarse 5 ms frame through 1 Mohm (dt close to tau 5.5 ms) still lands on the exact 2.98 V, not the 2.38 V of one backward-Euler step: the piezo takes the reactive-element time stepping".
+- `src/__tests__/passiveBuzzerCard.test.ts` - "a piezo with only one pin wired is a floating subcircuit (DC-open like a capacitor), and says so".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "specs and link: PKM13EPYH4000-A0, 5.5 nF +-30 % at 1 kHz, 15 V o-p max, 70 dB min; no 85 dB or 20 Hz to 10 kHz".
 
 ## Known limits
@@ -33,6 +35,7 @@ A 5.5 nF capacitor between the two pins (`capacitanceNf`), using the same trapez
 - The 5.5 nF value has a +-30 percent tolerance, not modelled. The 15 V limit is peak to peak and checked as the instantaneous voltage across the part.
 - The charge and discharge current of a drive signal is real but small (C dV/dt); it is not added to the supply total.
 - The `active` display flag (above 1.5 V) is not a sheet value; it is the earlier threshold kept as it was.
+- Frames far longer than the time constant (for example a 10 ms frame with 1 kohm and 5.5 nF) can end in a "did not converge" fault. A ceramic capacitor does the same, so this is a solver limit shared with all capacitors, not specific to the piezo.
 - The sheet is read from a third-party mirror, not murata.com.
 - Windows and macOS are unverified.
 

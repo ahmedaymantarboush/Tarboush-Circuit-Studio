@@ -33,7 +33,8 @@ A 180 ohm load (`loadOhm`, an ASSUMPTION: the sheet gives only a 30 mA maximum w
 
 - The 180 ohm load is an assumption. A real buzzer's current is not an ohmic function of voltage and the sheet does not give a curve; it can read 28 mA at 5 V but 39 mA at 7 V here, above the sheet's 30 mA.
 - The sound on and off threshold is the sheet's "about 3 V", a real part may start slightly below or above it. No tone, loudness or frequency spread is simulated.
-- This card covers `buzzer-active` only. The passive piezo (`buzzer-passive`) still stamps the shared 180 ohm and adds a flat 12 mA: the catalog link is a Murata product category page with no part number, so no sheet backs it (not changed, not carded).
+- This card covers `buzzer-active` only. The passive piezo has its own card, `buzzer-passive.md`.
+- The sheet is not consistent about the sound range: its prose says about 4 to 7 V, its table says about 3 to 7 V. This card follows the table (3 V on, 7 V warning).
 - Windows and macOS are unverified.
 
 ## Status

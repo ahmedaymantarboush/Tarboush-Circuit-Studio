@@ -20,6 +20,15 @@ describe('passive piezo PKM13EPYH4000-A0 is a capacitor', () => {
     expect(x.v).toBeGreaterThan(2.8);
     expect(x.v).toBeLessThan(3.2);
   });
+  it('a single coarse 5 ms frame through 1 Mohm (dt close to tau 5.5 ms) still lands on the exact 2.98 V, not the 2.38 V of one backward-Euler step: the piezo takes the reactive-element time stepping', () => {
+    const x = drive(5, 1e6, 1, 0.005);
+    expect(x.v).toBeGreaterThan(2.9);
+    expect(x.v).toBeLessThan(3.06);
+  });
+  it('a piezo with only one pin wired is a floating subcircuit (DC-open like a capacitor), and says so', () => {
+    const { tel } = run(circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'b', kind: 'buzzer-passive' }], [wire('1', ['v', 'OUT'], ['b', '+'])]), 5, 0.01);
+    expect(tel.faults.some((f) => f.id === 'floating-subnet')).toBe(true);
+  });
   it('the steady DC draw is not a flat 12 mA: with 5 V settled, the total supply current is under 1 mA', () => {
     expect(drive(5, 1000, 5, 0.01).tel.totalCurrentMa).toBeLessThan(1);
   });
