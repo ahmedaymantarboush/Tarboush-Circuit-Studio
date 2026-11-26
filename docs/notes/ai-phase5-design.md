@@ -51,3 +51,5 @@ Clipped-file guard, complete rules: for a file shown clipped, these are dropped:
 
 ## All-or-nothing apply (branch p5/ai-atomic)
 `applyOperations` has an `atomic` option and an `applied` flag: with `atomic`, any failure returns the project unchanged while results still list what failed. The panel previews best-effort (so the user sees every diff and each failure) but disables Apply while any selected change fails. The user can uncheck the failing change or ask the AI to fix it. Behaviour change: before, failed changes were skipped and the rest applied.
+
+All-or-nothing, as built: the panel and the editor preview both call applyOperations with `atomic: true`, so a failing selected change leaves the preview unchanged and lists the failure. Apply is disabled while a selected change fails, the click does nothing, and `applyAiProject` in App.tsx refuses any project that is not marked complete. The user can uncheck the failing change or ask the AI to fix it.
