@@ -16,3 +16,19 @@ export function createPartsMemory(): PartsMemory {
   const map = new WeakMap<TcsProject, ComponentDefinition[]>();
   return { remember: (p, parts) => { map.set(p, parts); }, recall: (p) => map.get(p) };
 }
+
+/** Called when an AI proposal that changes parts is applied: remember the parts before (for undo) and after (for redo). */
+export function recordPartsStep(mem: PartsMemory, before: { project: TcsProject; parts: ComponentDefinition[] }, after: { project: TcsProject; parts: ComponentDefinition[] }): void {
+  mem.remember(before.project, before.parts);
+  mem.remember(after.project, after.parts);
+}
+
+/**
+ * Called by undo and redo when the history hands back `target`. Returns the parts to put back, or undefined to leave
+ * the parts alone. Also remembers the parts we are leaving, so the opposite step (redo after undo) can restore them.
+ */
+export function partsForStep(mem: PartsMemory, current: { project: TcsProject; parts: ComponentDefinition[] }, target: TcsProject): ComponentDefinition[] | undefined {
+  const parts = mem.recall(target);
+  if (parts) mem.remember(current.project, current.parts);
+  return parts;
+}

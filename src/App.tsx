@@ -130,7 +130,7 @@ import { AboutPage } from './pages/AboutPage';
 import { AppsDownloadPage } from './pages/AppsDownloadPage';
 import { PLAIN_LABELS } from './services/plainLabels';
 import { pushHistory } from './canvas/history';
-import { createPartsMemory } from './services/ai/partsUndo';
+import { createPartsMemory, partsForStep, recordPartsStep } from './services/ai/partsUndo';
 import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
 import { HostLiveBadge } from './components/HostLiveBadge';
 import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
@@ -459,8 +459,8 @@ export function App() {
       future: [project, ...h.future],
     }));
     setProjectState(previous);
-    const prevParts = partsMemory.recall(previous);
-    if (prevParts) { partsMemory.remember(project, customComponents); setCustomComponents(prevParts); }
+    const prevParts = partsForStep(partsMemory, { project, parts: customComponents }, previous);
+    if (prevParts) setCustomComponents(prevParts);
     rebuildEngine(previous, prevParts ? mergeParts(prevParts) : undefined);
   };
 
@@ -472,8 +472,8 @@ export function App() {
       future: h.future.slice(1),
     }));
     setProjectState(next);
-    const nextParts = partsMemory.recall(next);
-    if (nextParts) { partsMemory.remember(project, customComponents); setCustomComponents(nextParts); }
+    const nextParts = partsForStep(partsMemory, { project, parts: customComponents }, next);
+    if (nextParts) setCustomComponents(nextParts);
     rebuildEngine(next, nextParts ? mergeParts(nextParts) : undefined);
   };
 
@@ -683,7 +683,7 @@ export function App() {
     // Custom parts live in app state (and localStorage), not inside the project object.
     const { customComponents: nextParts, ...next } = applied;
     const parts = nextParts ?? customComponents;
-    if (nextParts) { partsMemory.remember(project, customComponents); partsMemory.remember(next, nextParts); setCustomComponents(nextParts); }
+    if (nextParts) { recordPartsStep(partsMemory, { project, parts: customComponents }, { project: next, parts: nextParts }); setCustomComponents(nextParts); }
     setProject(next); // goes through undo history; nothing was saved before approval
     rebuildEngine(next, mergeParts(parts)); // new parts must be known to the engine immediately (state is not updated yet)
 

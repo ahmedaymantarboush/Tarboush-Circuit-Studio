@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, TcsProject } from '../types/circuit';
-import { createPartsMemory } from '../services/ai/partsUndo';
+import { createPartsMemory, partsForStep, recordPartsStep } from '../services/ai/partsUndo';
 import { applyOperations } from '../services/ai/changes';
 
 const base = (): TcsProject => ({
@@ -10,7 +10,8 @@ const base = (): TcsProject => ({
 });
 const part = { type: 'create_component_definition' as const, kind: 'amp-x', name: 'Amp X', partNumber: 'a', category: 'Sensors', packageStyle: 'sensor-module', behavior: 'spi-device', description: 'v1', pins: [{ id: 'VIN', type: 'vcc' }, { id: 'GND', type: 'gnd' }] };
 
-// Mirrors App.tsx: project and custom parts are separate state; the undo list holds only projects.
+// Project and custom parts are separate state and the undo list holds only projects, as in App.tsx. The parts logic
+// (recordPartsStep, partsForStep) is the very code App.tsx calls; only the plain list handling around it is rebuilt here.
 function app(initial: TcsProject, parts: ComponentDefinition[]) {
   const mem = createPartsMemory();
   const s = { project: initial, parts, past: [] as TcsProject[], future: [] as TcsProject[] };
@@ -18,20 +19,20 @@ function app(initial: TcsProject, parts: ComponentDefinition[]) {
     s,
     applyAi(next: TcsProject) {
       const { customComponents: np, ...rest } = next;
-      if (np) { mem.remember(s.project, s.parts); mem.remember(rest as TcsProject, np); s.parts = np; }
+      if (np) { recordPartsStep(mem, { project: s.project, parts: s.parts }, { project: rest as TcsProject, parts: np }); s.parts = np; }
       s.past.push(s.project); s.future = []; s.project = rest as TcsProject;
     },
     undo() {
       const prev = s.past.pop(); if (!prev) return;
       s.future.unshift(s.project);
       const cur = s.project; s.project = prev;
-      const pp = mem.recall(prev); if (pp) { mem.remember(cur, s.parts); s.parts = pp; }
+      const pp = partsForStep(mem, { project: cur, parts: s.parts }, prev); if (pp) s.parts = pp;
     },
     redo() {
       const nx = s.future.shift(); if (!nx) return;
       s.past.push(s.project);
       const cur = s.project; s.project = nx;
-      const np = mem.recall(nx); if (np) { mem.remember(cur, s.parts); s.parts = np; }
+      const np = partsForStep(mem, { project: cur, parts: s.parts }, nx); if (np) s.parts = np;
     },
   };
 }
