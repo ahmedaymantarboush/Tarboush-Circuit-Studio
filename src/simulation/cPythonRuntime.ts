@@ -3676,7 +3676,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === '__tag') {
         if (Array.isArray(args[0])) {
           const tagDeep = (arr: any[]): void => {
-            Object.defineProperty(arr, '__esz', { value: Number(args[5]) === 1 ? (this.boardDef.family === 'avr8' ? 2 : 4) : args[4] === 'int' || args[4] === 'uint' ? this.intBits / 8 : Number(args[1]) || 4, enumerable: false, configurable: true });
+            Object.defineProperty(arr, '__esz', { value: Number(args[5]) === 1 ? (this.boardDef.family === 'avr8' ? 2 : 4) : args[4] === 'int' || args[4] === 'uint' ? this.intBits / 8 : this.boardDef.family === 'avr8' && Number(args[1]) === 8 && Number(args[2]) === 1 ? 4 : Number(args[1]) || 4, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
             if (args[4]) Object.defineProperty(arr, '__wk', { value: String(args[4]), enumerable: false, configurable: true });

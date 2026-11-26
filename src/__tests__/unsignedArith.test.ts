@@ -372,3 +372,24 @@ describe('printf zero value with precision 0 and octal edge cases', () => {
   });
 });
 
+
+describe('pointer cast width table, one case per run', () => {
+  const castNotices = (board: string, decl: string, cast: string) => runG(board, '', `${decl} void* v = (void*)0; ${cast}`).notices.filter((x) => /pointer cast/.test(x)).length;
+  it('char/byte is width 1 and short/int16_t is width 2: crossing them is refused, matching is fine', () => {
+    expect(castNotices('esp32-s3', 'uint8_t a[4] = {1,2,3,4};', 'uint16_t* p = (uint16_t*)a; Serial.println(p[0]);')).toBe(1);
+    expect(castNotices('esp32-s3', 'uint16_t a[4] = {1,2,3,4};', 'uint8_t* p = (uint8_t*)a; Serial.println(p[0]);')).toBe(1);
+    expect(castNotices('esp32-s3', 'int16_t a[4] = {1,2,3,4};', 'short* p = (short*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('esp32-s3', 'char a[4] = {1,2,3,4};', 'uint8_t* p = (uint8_t*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('esp32-s3', 'int8_t a[4] = {1,2,3,4};', 'char* p = (char*)a; Serial.println((int)p[0]);')).toBe(0);
+  });
+  it('double is 4 bytes on AVR and 8 elsewhere', () => {
+    expect(castNotices('arduino-uno', 'float a[2] = {1.5, 2.5};', 'double* p = (double*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('esp32-s3', 'float a[2] = {1.5, 2.5};', 'double* p = (double*)a; Serial.println(p[0]);')).toBe(1);
+    expect(castNotices('esp32-s3', 'double a[2] = {1.5, 2.5};', 'double* p = (double*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('arduino-uno', 'double a[2] = {1.5, 2.5};', 'float* p = (float*)a; Serial.println(p[0]);')).toBe(0);
+  });
+  it('a same-width cast of an offset pointer keeps the offset', () => {
+    const r = runG('esp32-s3', '', 'uint8_t a[4] = {10, 20, 30, 40}; uint8_t* p = a + 1; int8_t* q = (int8_t*)p; Serial.println(q[0]); Serial.println(*(uint8_t*)(a + 2));');
+    expect(r.out).toEqual(['20', '30']);
+  });
+});
