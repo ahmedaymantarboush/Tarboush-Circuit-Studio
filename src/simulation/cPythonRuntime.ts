@@ -50,6 +50,9 @@ export interface PeripheralBusCallbacks {
   sdDefaultCs?: () => number | undefined;
 }
 
+/** Value kind of a declared scalar: 'c' char, 'i' integer, 'f' floating point. */
+type ValKind = 'c' | 'i' | 'f';
+
 interface Token {
   type: 'id' | 'num' | 'str' | 'op' | 'punct' | 'eof';
   value: string;
@@ -84,7 +87,7 @@ type StmtNode =
   | { kind: 'return'; value?: ExprNode; line: number }
   | { kind: 'break'; line: number }
   | { kind: 'continue'; line: number }
-  | { kind: 'fn'; name: string; params: string[]; body: StmtNode[]; line: number };
+  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; retTy?: ValKind; body: StmtNode[]; line: number };
 
 interface TaskFrame {
   stmts: StmtNode[];
@@ -149,6 +152,21 @@ class YieldSleepSignal {
 
 /** ESP32-S3 measurable input range per attenuation, mV: 0 dB, 2.5 dB, 6 dB, 12 dB (ESP-IDF v4.4 ESP32-S3 ADC doc, and the ESP FAQ for 12 dB). */
 const S3_ADC_RANGE_MV = [950, 1250, 1750, 3100];
+
+/** Kind of a declared scalar from its type words: plain char is 'c'; other integer types 'i'; float and double 'f'; pointers and classes undefined. */
+function scalarKind(words: string[]): ValKind | undefined {
+  if (words.includes('*')) return undefined;
+  if (words.includes('char') && !words.includes('unsigned')) return 'c';
+  return varScalarType(words);
+}
+
+/** Convert a value for a destination of the given kind. A char stored in a non-char destination becomes its number. */
+function coerceKind(kind: ValKind | undefined, v: unknown): unknown {
+  if (kind === 'c') return toCharValue(v);
+  if (kind === 'i') return v instanceof CChar ? v.code : typeof v === 'number' ? Math.trunc(v) : v;
+  if (kind === 'f') return v instanceof CChar ? v.code : v;
+  return v;
+}
 
 /** 'f' for float/double, 'i' for integer-like scalar types, undefined for anything else (classes, structs). */
 function varScalarType(words: string[]): 'i' | 'f' | undefined {
@@ -418,17 +436,22 @@ class CParser {
         return this.parseVarDecl(true);
       }
       if (this.peek().type === 'id' && this.peek(1).value === '(') {
+        const retWords = this.tokens.slice(save, this.pos).map((t) => t.value);
         const fnName = this.next().value;
         this.next(); // '('
         const params: string[] = [];
+        const ptypes: Array<ValKind | undefined> = [];
         while (this.peek().value !== ')' && this.peek().type !== 'eof') {
           if (this.peek().value === 'void' && this.peek(1).value === ')') {
             this.next();
             break;
           }
+          const pStart = this.pos;
           this.skipTypeQualifiers();
+          const pWords = this.tokens.slice(pStart, this.pos).map((t) => t.value);
           if (this.peek().type === 'id') {
             params.push(this.next().value);
+            ptypes.push(this.peek().value === '[' ? undefined : scalarKind(pWords));
           }
           if (this.peek().value === '[') {
             while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
@@ -439,7 +462,7 @@ class CParser {
         this.match(')');
         if (this.peek().value === '{') {
           const block = this.parseBlock();
-          return { kind: 'fn', name: fnName, params, body: block.body, line };
+          return { kind: 'fn', name: fnName, params, ptypes, retTy: scalarKind(retWords), body: block.body, line };
         }
         // Forward prototype; skip ';'
         this.match(';');
@@ -946,7 +969,7 @@ const SERIAL_BUF = 4096;
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private userGlobals = new Set<string>();
   private camera?: VirtualCamera;
-  private functions = new Map<string, { params: string[]; body: StmtNode[] }>();
+  private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; retTy?: ValKind; body: StmtNode[] }>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
   private pinDrives: Record<string, McuPinDriveState> = {};
@@ -1015,7 +1038,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
-        this.functions.set(stmt.name, { params: stmt.params, body: stmt.body });
+        this.functions.set(stmt.name, { params: stmt.params, ptypes: stmt.ptypes, retTy: stmt.retTy, body: stmt.body });
       } else if (stmt.kind === 'var') {
         const val = this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, this.globalScope) : 0);
         this.globalScope.set(stmt.name, val);
@@ -1911,11 +1934,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const userFn = this.functions.get(name);
     if (!userFn) return 0;
     const local = new Scope();
-    userFn.params.forEach((p, idx) => local.set(p, args[idx] ?? 0));
+    this.bindParams(userFn, local, args);
     try {
       for (const st of userFn.body) this.execSyncStmt(st, local);
     } catch (sig) {
-      if (sig instanceof ReturnSignal) return sig.value;
+      if (sig instanceof ReturnSignal) return coerceKind(userFn.retTy, sig.value);
       if (!(sig instanceof YieldSleepSignal)) throw sig;
     }
     return 0;
@@ -2008,10 +2031,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'var': {
-        const val = this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
-        (scope as Scope).declare(stmt.name, val);
-        if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
-        if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
+        this.declareTyped(scope, stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
         return;
       }
       case 'expr': {
@@ -2064,7 +2084,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const forScope = new Scope(scope as Scope);
         if (stmt.init) {
           if (stmt.init.kind === 'var') {
-            forScope.set(stmt.init.name, stmt.init.init ? this.evalExpr(stmt.init.init, forScope) : 0);
+            this.declareTyped(forScope, stmt.init, stmt.init.init ? this.evalExpr(stmt.init.init, forScope) : 0);
           } else if (stmt.init.kind === 'expr') {
             this.evalExpr(stmt.init.expr, forScope);
           }
@@ -2100,11 +2120,27 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
-  /** Initial value of a declaration: a plain char variable holds a char, whatever number it was given. */
+  /** Initial value of a declaration: coerced to the declared kind (a char stored in an int is its number). */
   private declValue(stmt: StmtNode, val: any): any {
-    if (stmt.kind === 'var' && stmt.isChar) return toCharValue(val);
-    if (stmt.kind === 'var' && stmt.ty === 'i' && typeof val === 'number') return Math.trunc(val);
-    return val;
+    if (stmt.kind !== 'var') return val;
+    return coerceKind(stmt.isChar ? 'c' : stmt.ty, val);
+  }
+
+  /** Declare a variable with its type markers; used by every declaration path. */
+  private declareTyped(scope: Map<string, any>, stmt: StmtNode, val: any): void {
+    if (stmt.kind !== 'var') return;
+    (scope as Scope).declare(stmt.name, this.declValue(stmt, val));
+    if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
+    if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
+  }
+
+  private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
+    fn.params.forEach((p, idx) => {
+      const k = fn.ptypes?.[idx];
+      local.declare(p, coerceKind(k, args[idx] ?? 0));
+      if (k === 'c') local.declare(`\u0000char:${p}`, true);
+      if (k === 'c' || k === 'i' || k === 'f') local.declare(`\u0000ty:${p}`, k === 'c' ? 'i' : k);
+    });
   }
 
   private varType(name: string, scope: Map<string, any>): 'i' | 'f' | undefined {
@@ -2130,9 +2166,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private assignVar(name: string, val: any, scope: Map<string, any>): any {
-    if (typeof val === 'number') {
-      if (scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`)) val = mkChar(val);
-      else if (this.varType(name, scope) === 'i') val = Math.trunc(val);
+    if (typeof val === 'number' || val instanceof CChar) {
+      const kind: ValKind | undefined = scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`) ? 'c' : this.varType(name, scope);
+      val = coerceKind(kind, val);
     }
     if (scope.has(name)) scope.set(name, val);
     else this.globalScope.set(name, val);
@@ -2231,7 +2267,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const idx = Number(this.evalExpr(expr.target.idx, scope));
           if (Array.isArray(arr)) {
             const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
-            arr[idx] = (arr as any).__chr && typeof nv === 'number' ? mkChar(nv) : nv;
+            arr[idx] = (arr as any).__chr ? coerceKind('c', nv) : (arr as any).__esz !== undefined ? coerceKind((arr as any).__float ? 'f' : 'i', nv) : nv;
             return arr[idx];
           }
         }
@@ -2294,6 +2330,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           Object.defineProperty(args[0], '__esz', { value: Number(args[1]) || 4, enumerable: false, configurable: true });
           Object.defineProperty(args[0], '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
           Object.defineProperty(args[0], '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
+          if (Number(args[3]) !== 1) for (let i = 0; i < args[0].length; i++) if (args[0][i] instanceof CChar) args[0][i] = args[0][i].code;
         }
         return args[0];
       }
@@ -2315,13 +2352,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const userFn = this.functions.get(fnName);
       if (userFn) {
         const local = new Scope();
-        userFn.params.forEach((p, idx) => local.set(p, args[idx] ?? 0));
+        this.bindParams(userFn, local, args);
         try {
           for (const st of userFn.body) {
             this.execSyncStmt(st, local);
           }
         } catch (sig) {
-          if (sig instanceof ReturnSignal) return sig.value;
+          if (sig instanceof ReturnSignal) return coerceKind(userFn.retTy, sig.value);
         }
         return 0;
       }
@@ -2345,9 +2382,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'var':
-        (scope as Scope).declare(stmt.name, this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0));
-        if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
-        if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
+        this.declareTyped(scope, stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
         return;
       case 'expr':
         this.evalExpr(stmt.expr, scope);
@@ -3461,6 +3496,7 @@ function writeBytes(dst: unknown, bytes: number[], offset: number): boolean {
 
 function serialFormat(v: unknown, fmt?: unknown): string {
   if (Array.isArray(v) && (v as any).__esz === 1) return cStr(v) ?? String(v);
+  if (v instanceof CChar && typeof fmt === 'number') return serialFormat(v.code, fmt);
   if (typeof v !== 'number') return String(v ?? '');
   const f = typeof fmt === 'number' ? fmt : undefined;
   if (Number.isInteger(v)) {
