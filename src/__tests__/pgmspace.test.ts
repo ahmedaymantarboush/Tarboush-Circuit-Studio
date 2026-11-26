@@ -120,6 +120,11 @@ describe('pointer before the start of an array is loud', () => {
     expect(r.out).toEqual(['0']);
     expect(r.notices.join('|')).toMatch(/strlen\(\) could not run/);
   });
+  it('a pointer well past the end is loud, strlen(s + 10)', () => {
+    const r = run(U, '', 'char s[] = "abc"; Serial.println(strlen(s + 10));');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/strlen\(\) could not run/);
+  });
   it('a pointer one past the end is still allowed for a library call (empty string)', () => {
     expect(run(U, '', 'char s[] = "abc"; Serial.println(strlen(s + 4));').notices).toEqual([]);
   });
