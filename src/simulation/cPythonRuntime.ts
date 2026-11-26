@@ -189,6 +189,24 @@ function pythonSyntaxIssue(code: string): { line: number; text: string } | null 
   return null;
 }
 
+/** Deep copy of a user struct value (C struct assignment and by-value passing copy every member, arrays included). Other values pass through. */
+function cloneStruct(v: any): any {
+  if (v === null || typeof v !== 'object' || !(v as any).__isStruct) return v;
+  const out: Record<string, any> = {};
+  for (const k of Object.keys(v)) {
+    const m = v[k];
+    out[k] = Array.isArray(m) ? cloneArr(m) : cloneStruct(m);
+  }
+  Object.defineProperty(out, '__isStruct', { value: true, enumerable: false });
+  if (v.__ty) Object.defineProperty(out, '__ty', { value: v.__ty, enumerable: false });
+  return out;
+}
+function cloneArr(a: any[]): any[] {
+  const out = a.map((x) => (Array.isArray(x) ? cloneArr(x) : cloneStruct(x)));
+  for (const k of ['__esz', '__float', '__chr']) if ((a as any)[k] !== undefined) Object.defineProperty(out, k, { value: (a as any)[k], enumerable: false, configurable: true });
+  return out;
+}
+
 class BreakSignal {}
 class ContinueSignal {}
 class YieldSleepSignal {
@@ -413,7 +431,7 @@ function tokenizeC(code: string): Token[] {
 }
 
 /** A member of a user struct: its name, a user struct type or an inline struct, and array dimensions. */
-interface StructField { name: string; utype?: string; nested?: StructField[]; dims?: ExprNode[] }
+interface StructField { name: string; utype?: string; nested?: StructField[]; dims?: ExprNode[]; ty?: 'i' | 'f' }
 
 class CParser {
   private pos = 0;
@@ -441,7 +459,7 @@ class CParser {
     const t = this.peek();
     if (t.type !== 'id') return false;
     if (C_TYPE_KEYWORDS.has(t.value)) return true;
-    if (this.userTypes.has(t.value) && (this.peek(1).type === 'id' || this.peek(1).value === '*')) return true;
+    if (this.userTypes.has(t.value) && (this.peek(1).type === 'id' || this.peek(1).value === '*' || this.peek(1).value === '&')) return true;
     // Heuristic: type_t name ...
     if (t.value.endsWith('_t') && this.peek(1).type === 'id') return true;
     return false;
@@ -450,7 +468,7 @@ class CParser {
   private skipTypeQualifiers(): void {
     while (
       this.peek().type === 'id' &&
-      (C_TYPE_KEYWORDS.has(this.peek().value) || this.peek().value.endsWith('_t') || (this.userTypes.has(this.peek().value) && this.peek(1).type === 'id'))
+      (C_TYPE_KEYWORDS.has(this.peek().value) || this.peek().value.endsWith('_t') || (this.userTypes.has(this.peek().value) && (this.peek(1).type === 'id' || this.peek(1).value === '&' || this.peek(1).value === '*')))
     ) {
       this.next();
     }
@@ -486,7 +504,7 @@ class CParser {
       // `Type name(args);` with expression arguments is an object declaration (`Servo s(9);`, `Adafruit_SSD1306 d(128, 64, &Wire, -1);`),
       // not a function: a real parameter list starts with `)` or a type.
       const first = this.peek(2);
-      const looksLikeParams = first.value === ')' || first.value === 'void' || (first.type === 'id' && (C_TYPE_KEYWORDS.has(first.value) || first.value.endsWith('_t')));
+      const looksLikeParams = first.value === ')' || first.value === 'void' || (first.type === 'id' && this.userTypes.has(first.value)) || (first.type === 'id' && (C_TYPE_KEYWORDS.has(first.value) || first.value.endsWith('_t')));
       if (this.peek().type === 'id' && this.peek(1).value === '(' && !looksLikeParams) {
         this.pos = save;
         return this.parseVarDecl(true);
@@ -505,6 +523,7 @@ class CParser {
           const pStart = this.pos;
           this.skipTypeQualifiers();
           const pWords = this.tokens.slice(pStart, this.pos).map((t) => t.value);
+          if (pWords.some((w) => this.userTypes.get(w)) && (pWords.includes('&') || pWords.includes('*'))) this.issues.push({ line: this.peek().line, text: 'struct passed by reference or pointer is not supported by the simulator: the function works on a copy' });
           if (this.peek().type === 'id') {
             params.push(this.next().value);
             ptypes.push(this.peek().value === '[' ? undefined : scalarKind(pWords));
@@ -661,6 +680,7 @@ class CParser {
     }
     const typeWords = this.tokens.slice(startPos, this.pos).map((t) => t.value);
     const userT = typeWords.find((w) => this.userTypes.has(w));
+    if (userT && this.userTypes.get(userT) && typeWords.includes('*')) this.issues.push({ line, text: 'pointer to a struct is not supported by the simulator: "->" and *p on it will not reach the struct' });
     if (userT && this.userTypes.get(userT) === null) typeWords.push('int'); // enum type: a plain int
     const name = this.next().value;
     const dims = this.parseArrayDims();
@@ -685,6 +705,18 @@ class CParser {
 
     const structFields = userT && !typeWords.includes('*') && !dims.present ? this.userTypes.get(userT) : undefined;
     if (structFields) init = this.fillStruct(structFields, init);
+    const elemFields = userT && !typeWords.includes('*') && dims.present ? this.userTypes.get(userT) : undefined;
+    if (elemFields) {
+      // arrays of structs: each element is its own struct; missing elements are zeroed
+      if (init && init.kind === 'arr') {
+        const elems = init.elements.map((e) => this.fillStruct(elemFields, e));
+        const n = dims.size && dims.size.kind === 'num' ? dims.size.value : elems.length;
+        while (elems.length < n) elems.push(this.defaultStruct(elemFields));
+        init = { kind: 'arr', elements: elems };
+      } else if (!init && dims.size) {
+        init = { kind: 'call', callee: { kind: 'id', name: '__structarr' }, args: [dims.size, this.defaultStruct(elemFields)] };
+      }
+    }
     if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [dims.size] };
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
@@ -733,6 +765,7 @@ class CParser {
     let q = p + 1;
     let name: string | undefined;
     if (this.peek(q).type === 'id' && this.peek(q + 1).value === '{') name = this.peek(q++).value;
+    if (kw === 'union' && this.peek(q).value === '{') this.issues.push({ line, text: 'union is not supported by the simulator: members do not share storage' });
     if (this.peek(q).value !== '{') {
       // `typedef struct S Alias;` names an existing type; `struct S s;` is an ordinary declaration.
       if (isTypedef && this.peek(q).type === 'id' && this.peek(q + 1).type === 'id' && this.peek(q + 2).value === ';') {
@@ -810,8 +843,9 @@ class CParser {
         if (this.peek().type !== 'id') break;
         const fname = this.next().value;
         const d = this.parseArrayDims();
-        if (this.match(':')) this.parseExpr(); // bit-field width: ignored
-        fields.push({ name: fname, ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: [d.size] } : {}) });
+        if (this.match(':')) { this.issues.push({ line: this.peek().line, text: `bit-field "${fname}" is not supported by the simulator: it is stored as a whole number` }); this.parseExpr(); }
+        const memberTy = !utype && !ptr && !d.present ? varScalarType(this.tokens.slice(start, this.pos).map((t) => t.value)) : undefined;
+        fields.push({ name: fname, ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: [d.size] } : {}), ...(memberTy ? { ty: memberTy } : {}) });
         if (!this.match(',')) break;
         while (this.peek().value === '*') this.next();
       }
@@ -826,8 +860,13 @@ class CParser {
     return f.nested ?? (f.utype ? this.userTypes.get(f.utype) : undefined);
   }
 
+  private tyPair(fields: StructField[]): ExprNode[] {
+    const spec = fields.filter((f) => f.ty).map((f) => `${f.name}:${f.ty}`).join(',');
+    return spec ? [{ kind: 'str', value: '\u0000ty' } as ExprNode, { kind: 'str', value: spec } as ExprNode] : [];
+  }
+
   private defaultStruct(fields: StructField[]): ExprNode {
-    return { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: fields.flatMap((f) => [{ kind: 'str', value: f.name } as ExprNode, this.defaultField(f)]) };
+    return { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [...fields.flatMap((f) => [{ kind: 'str', value: f.name } as ExprNode, this.defaultField(f)]), ...this.tyPair(fields)] };
   }
 
   private defaultField(f: StructField): ExprNode {
@@ -841,18 +880,18 @@ class CParser {
     if (!init) return this.defaultStruct(fields);
     const given = new Map<string, ExprNode>();
     if (init.kind === 'call' && init.callee.kind === 'id' && init.callee.name === '__struct') {
-      for (let i = 0; i + 1 < init.args.length; i += 2) given.set((init.args[i] as { value: string }).value, init.args[i + 1]);
+      for (let i = 0; i + 1 < init.args.length; i += 2) if ((init.args[i] as { value: string }).value !== '\u0000ty') given.set((init.args[i] as { value: string }).value, init.args[i + 1]);
     } else if (init.kind === 'arr') {
       init.elements.forEach((e, i) => { if (fields[i]) given.set(fields[i].name, e); });
     } else return init; // another struct value (copy), leave as is
     return {
       kind: 'call', callee: { kind: 'id', name: '__struct' },
-      args: fields.flatMap((f) => {
+      args: [...fields.flatMap((f) => {
         const g = given.get(f.name);
         const sub = this.fieldsOf(f);
         const v = g === undefined ? this.defaultField(f) : sub && !f.dims ? this.fillStruct(sub, g) : g;
         return [{ kind: 'str', value: f.name } as ExprNode, v];
-      }),
+      }), ...this.tyPair(fields)],
     };
   }
 
@@ -1060,8 +1099,11 @@ class CParser {
           if (!this.match(',')) break;
         }
         this.match(')');
+        if (expr.kind === 'id' && expr.name === 'sizeof' && args[0]?.kind === 'id' && this.userTypes.get(args[0].name)) this.issues.push({ line: this.peek().line, text: `sizeof(${args[0].name}) of a struct is not supported by the simulator (it would print 4)` });
         expr = { kind: 'call', callee: expr, args };
-      } else if (this.match('.') || this.match('->')) {
+      } else if (this.peek().value === '.' || this.peek().value === '->') {
+        if (this.peek().value === '->') this.issues.push({ line: this.peek().line, text: 'pointer to a struct ("->") is not supported by the simulator: this access does not follow the pointer' });
+        this.next();
         const prop = this.next().value;
         expr = { kind: 'member', obj: expr, prop };
       } else if (this.match('[')) {
@@ -2195,7 +2237,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     try {
       for (const st of userFn.body) this.execSyncStmt(st, local);
     } catch (sig) {
-      if (sig instanceof ReturnSignal) return coerceKind(userFn.retTy, sig.value);
+      if (sig instanceof ReturnSignal) return cloneStruct(coerceKind(userFn.retTy, sig.value));
       if (!(sig instanceof YieldSleepSignal)) throw sig;
     }
     return 0;
@@ -2386,7 +2428,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Declare a variable with its type markers; used by every declaration path. */
   private declareTyped(scope: Map<string, any>, stmt: StmtNode, val: any): void {
     if (stmt.kind !== 'var') return;
-    (scope as Scope).declare(stmt.name, this.declValue(stmt, val));
+    (scope as Scope).declare(stmt.name, cloneStruct(this.declValue(stmt, val)));
     if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
     if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
   }
@@ -2394,7 +2436,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
     fn.params.forEach((p, idx) => {
       const k = fn.ptypes?.[idx];
-      local.declare(p, coerceKind(k, args[idx] ?? 0));
+      local.declare(p, cloneStruct(coerceKind(k, args[idx] ?? 0)));
       if (k === 'c') local.declare(`\u0000char:${p}`, true);
       if (k === 'c' || k === 'i' || k === 'f') local.declare(`\u0000ty:${p}`, k === 'c' ? 'i' : k);
     });
@@ -2405,12 +2447,32 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return scope.has(k) ? scope.get(k) : this.globalScope.get(k);
   }
 
+  /** Value of an id/member/index chain without side effects (calls are not evaluated); undefined otherwise. */
+  private pureValue(e: ExprNode, scope: Map<string, any>): any {
+    if (e.kind === 'id') return this.lookupVar(e.name, scope);
+    if (e.kind === 'member') { const o = this.pureValue(e.obj, scope); return o && typeof o === 'object' ? (o as any)[e.prop] : undefined; }
+    if (e.kind === 'index') {
+      const o = this.pureValue(e.obj, scope);
+      const i = e.idx.kind === 'num' ? e.idx.value : e.idx.kind === 'id' ? Number(this.lookupVar(e.idx.name, scope)) : NaN;
+      return Array.isArray(o) && Number.isFinite(i) ? o[i] : undefined;
+    }
+    return undefined;
+  }
+
   /** True only when the expression is integral by construction (int literals, int-typed variables, casts to int types). Then C divides as integers. */
   private isIntExpr(e: ExprNode, scope: Map<string, any>): boolean {
     switch (e.kind) {
       case 'num': return !e.float && Number.isInteger(e.value);
       case 'chr': return true;
       case 'id': return this.varType(e.name, scope) === 'i';
+      case 'member': {
+        // a struct member declared with an int type (the struct value carries its member types)
+        let base: ExprNode = e.obj;
+        while (base.kind === 'index' || base.kind === 'member') base = base.kind === 'index' ? base.obj : base.obj;
+        if (base.kind !== 'id') return false;
+        const owner = this.pureValue(e.obj, scope);
+        return !!owner && typeof owner === 'object' && (owner as any).__ty?.[e.prop] === 'i';
+      }
       case 'unary': return ['-', '+', '~'].includes(e.op) && this.isIntExpr(e.arg, scope);
       case 'bin': return ['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>'].includes(e.op) && this.isIntExpr(e.left, scope) && this.isIntExpr(e.right, scope);
       case 'call': {
@@ -2506,7 +2568,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
       }
       case 'assign': {
-        const rVal = this.evalExpr(expr.value, scope);
+        const rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
         if (expr.target.kind === 'id') {
           const cur = this.lookupVar(expr.target.name, scope);
           const next = applyAssignOp(expr.op, cur, rVal);
@@ -2591,6 +2653,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         return args[0];
       }
+      if (fnName === '__structarr') {
+        // P a[N]: N independent zeroed structs
+        const n = Math.max(0, Math.min(1 << 16, Math.trunc(Number(args[0])) || 0));
+        return Array.from({ length: n }, () => cloneStruct(args[1]));
+      }
       if (fnName === '__newarr') {
         const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[0] ?? 0)) || 0));
         return new Array(n).fill(0);
@@ -2598,8 +2665,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === '__struct') {
         const obj: Record<string, any> = {};
         for (let i = 0; i + 1 < args.length; i += 2) {
-          obj[String(args[i])] = args[i + 1];
+          if (args[i] === '\u0000ty') {
+            // declared member types ("a:i,b:f"): lets a/b divide as ints
+            const ty: Record<string, string> = {};
+            for (const part of String(args[i + 1]).split(',')) { const [k, t] = part.split(':'); if (k) ty[k] = t; }
+            Object.defineProperty(obj, '__ty', { value: ty, enumerable: false });
+          } else obj[String(args[i])] = args[i + 1];
         }
+        Object.defineProperty(obj, '__isStruct', { value: true, enumerable: false });
         return obj;
       }
       const res = this.invokeBuiltin(fnName, args);
@@ -2615,7 +2688,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.execSyncStmt(st, local);
           }
         } catch (sig) {
-          if (sig instanceof ReturnSignal) return coerceKind(userFn.retTy, sig.value);
+          if (sig instanceof ReturnSignal) return cloneStruct(coerceKind(userFn.retTy, sig.value));
           if (sig instanceof Error) throw sig; // a real failure (stack overflow, bad access) must reach the task and be reported
         }
         return 0;
