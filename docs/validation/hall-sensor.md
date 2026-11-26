@@ -17,7 +17,7 @@
 
 ## Model
 
-Open collector, as the sheet: with `magnetPresent` the output pin is a resistor of 8.75 ohm to the part's GND (the sheet saturation 175 mV at 20 mA), without it 24 MOhm to GND (the sheet leakage under 1 uA at 24 V); so the pin pulls an external pull-up low or floats up to it. The output only acts while VCC to GND is 4.5 to 24 V (sheet). No gauss value, hysteresis (BOP/BRP), 20 mA output limit or supply current. `ideal`.
+Open collector, as the sheet: with `magnetPresent` the output pin is a resistor of 8.75 ohm to the part's GND (the sheet saturation 175 mV at 20 mA), without it 24 MOhm to GND (the sheet leakage under 1 uA at 24 V); so the pin pulls an external pull-up low or floats up to it. The output only acts while VCC to GND is 4.5 to 24 V (sheet). No gauss value, hysteresis (BOP/BRP), 25 mA continuous output current check or supply current. `ideal`.
 
 ## Test cases
 
@@ -29,7 +29,7 @@ Open collector, as the sheet: with `magnetPresent` the output pin is a resistor 
 
 ## Known limits
 
-- Saturation is a fixed 8.75 ohm, so a load over 20 mA reads a higher drop than the sheet 400 mV max would allow and no current limit is applied.
+- Saturation is a fixed 8.75 ohm, so a load over the 20 mA test point reads a higher drop than the sheet 400 mV max would allow. The sheet says the output sinks up to 25 mA continuous (20 mA is only the VOUT(SAT) test condition); that 25 mA limit is not checked.
 - No field strength, no hysteresis, no supply current.
 - Outside 4.5 to 24 V the output floats and the warning `sensor-unpowered-<id>` is raised.
 - Windows and macOS are unverified.

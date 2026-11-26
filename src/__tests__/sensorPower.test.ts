@@ -118,6 +118,11 @@ describe('mutation survivors: scaling, saturation resistance and the Hall upper 
   it('acs712 is ratiometric in sensitivity too: +2 A at 4.5 V reads 2.25 V + 2 x 0.185 x 0.9 = 2.583 V', () => {
     expect(near(volts('acs712', { currentAmps: 2 }, 4.5).v['s:OUT'], 2.583)).toBe(true);
   });
+  it('acs712 below 4.5 V is out of range: no output at 4.0 V and 4.4 V, output at 4.5 V', () => {
+    expect(volts('acs712', { currentAmps: 0 }, 4.0).v['s:OUT']).toBeLessThan(0.05);
+    expect(volts('acs712', { currentAmps: 0 }, 4.4).v['s:OUT']).toBeLessThan(0.05);
+    expect(volts('acs712', { currentAmps: 0 }, 4.5).v['s:OUT']).toBeGreaterThan(2);
+  });
   it('acs712 above 5.5 V is out of range: no output at 6 V', () => { expect(volts('acs712', { currentAmps: 0 }, 6).v['s:OUT']).toBeLessThan(0.05); });
   it('hall magnet saturation is 175 mV at 20 mA: 5 V through 225 ohm reads about 0.175 V', () => {
     const v = volts('hall-sensor', { magnetPresent: true }, 5, { pull: ['OUT', 225, 5] }).v['s:OUT'];
