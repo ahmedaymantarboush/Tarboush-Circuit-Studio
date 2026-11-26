@@ -539,3 +539,30 @@ describe('std containers are loud, and String character writes work', () => {
     });
   }
 });
+
+describe('std container notice: every name, spacing, and no false positives under using namespace std', () => {
+  const names = ['vector', 'map', 'unordered_map', 'set', 'unordered_set', 'multimap', 'deque', 'list', 'queue', 'stack', 'array', 'optional', 'function', 'pair', 'tuple'];
+  const cnt = (g: string, body: string, nm: string) => runG('esp32-s3', g, body).notices.filter((x) => x.includes(`std::${nm} is not implemented`)).length;
+  for (const nm of names) {
+    it(`std::${nm}< is reported once, with odd spacing too`, () => {
+      expect(cnt('', `std::${nm}<int> a; std::${nm}<int> b;`, nm)).toBe(1);
+      expect(cnt('', `std ::${nm} <int> a;`, nm)).toBe(1);
+      expect(cnt('', `std::\n${nm}\n<int> a;`, nm)).toBe(1);
+    });
+    it(`${nm}<int> x; under using namespace std is reported, a comparison of a variable named ${nm} is not`, () => {
+      expect(cnt('using namespace std;', `${nm}<int> x;`, nm)).toBe(1);
+      expect(cnt('using namespace std;', `int ${nm} = 2; int n = 7; int m = 1; if (${nm} < n) { Serial.println(1); } bool ok = ${nm} < n && n > m;`, nm)).toBe(0);
+    });
+  }
+  it('declarator shapes after the closing > are recognised, a scope-qualified or member name and a bare name without using namespace std are not', () => {
+    expect(cnt('using namespace std;', 'vector<int>* p = 0;', 'vector')).toBe(1);
+    expect(cnt('using namespace std;', 'int f(vector<int>& r) { return 0; }', 'vector')).toBe(1);
+    expect(cnt('using namespace std;', 'auto q = vector<int>{1, 2};', 'vector')).toBe(1);
+    expect(cnt('using namespace std;', 'mylib::vector<int> x;', 'vector')).toBe(0);
+    expect(cnt('', 'vector<int> x;', 'vector')).toBe(0);
+  });
+  it('a function-typed template argument is recognised under using namespace std', () => {
+    expect(cnt('using namespace std;', 'function<void(int)> f;', 'function')).toBe(1);
+    expect(cnt('using namespace std;', 'map<int, vector<int>> m;', 'map')).toBe(1);
+  });
+});

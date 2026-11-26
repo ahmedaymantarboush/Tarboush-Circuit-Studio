@@ -1539,9 +1539,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // C++ standard containers are not modelled: a declaration like std::vector<int> v is not even a declaration here, so reads give 0 and writes vanish.
     if (this.languageMode !== 'micropython') {
       const usingStd = /\busing\s+namespace\s+std\b/.test(code);
-      const re = new RegExp(`${usingStd ? '(?:\\bstd::)?' : '\\bstd::'}\\b(vector|map|unordered_map|set|unordered_set|multimap|deque|list|queue|stack|array|optional|function|pair|tuple)\\s*<`, 'g');
-      for (const m of code.matchAll(re)) {
-        const nm = `std::${m[1]}`;
+      const names = 'vector|map|unordered_map|set|unordered_set|multimap|deque|list|queue|stack|array|optional|function|pair|tuple';
+      // std::name< is enough; a bare name< (using namespace std) must look like a declaration: type-like arguments, a closing >, then a declarator
+      const full = `\\bstd\\s*::\\s*(${names})\\b\\s*<`;
+      const bare = `(?<![\\w:.>])(${names})\\b\\s*<\\s*[A-Za-z_][\\w:\\s,*<>()]*>\\s*[A-Za-z_&*(\\{]`;
+      const hits: string[] = [];
+      for (const m of code.matchAll(new RegExp(full, 'g'))) hits.push(m[1]);
+      if (usingStd) for (const m of code.matchAll(new RegExp(bare, 'g'))) hits.push(m[1]);
+      for (const h of hits) {
+        const nm = `std::${h}`;
         if (this.unsupportedSeen.has(nm)) continue;
         this.unsupportedSeen.add(nm);
         this.callbacks.onProtocolEvent({
