@@ -9,6 +9,7 @@ import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startEsp32sim } from './simulation/esp32sim/startup';
 import {
   Activity,
   BookOpen,
@@ -282,6 +283,7 @@ export function App() {
   const [showAiModal, setShowAiModal] = useState(false);
   const [aiMessages, setAiMessages] = useState<ChatMessage[]>(loadHistory);
   const [aiMarks, setAiMarks] = useState<Record<string, number[]>>({});
+  useEffect(() => { void startEsp32sim(); }, []); // probes the optional esp32sim engine once; no-op without the desktop bridge
   useEffect(() => {
     saveHistory(aiMessages);
   }, [aiMessages]);
