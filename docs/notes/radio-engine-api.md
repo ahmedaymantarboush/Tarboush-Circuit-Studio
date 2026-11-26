@@ -48,3 +48,4 @@ radio.advance(ms)   // virtual time; nothing happens in real time
 - WiFiClient is a small byte stream: HTTP requests written with print/println/write get a response via available/read/readString/readStringUntil/peek; `HTTPClient::getStreamPtr` gives the response body as a stream. Any other protocol (MQTT, raw TCP) gets a loud notice and no reply.
 - BLE: `getAddress().toString()` and `getServiceUUID().toString()` return the address / UUID.
 - Packet logs keep the newest 2000 entries per face.
+- WiFiClient send buffer is capped at 64 KB per connection. Beyond that without a complete HTTP request, data is dropped with one loud notice until the client reconnects.

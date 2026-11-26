@@ -3067,7 +3067,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const w = this.radioEngine().wifi;
     const take = (n: number) => { const t = obj.rx.slice(0, n); obj.rx = obj.rx.slice(n); return t; };
     const send = (text: string) => {
-      if (!obj.up) return;
+      if (!obj.up || obj.overflow) return;
+      if (obj.tx.length + text.length > 65536) {
+        obj.tx = ''; obj.overflow = true;
+        w.notice('WiFiClient send buffer exceeded 64 KB without a complete HTTP request: data dropped. Reconnect to send again.');
+        return;
+      }
       obj.tx += text;
       if (/^(GET|POST|PUT|PATCH|DELETE|HEAD) /.test(obj.tx)) {
         const end = obj.tx.indexOf('\r\n\r\n');
@@ -3093,7 +3098,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'connect': {
         if (Number(args[1]) === 443) { w.notice('TLS is not simulated: connections to port 443 are refused.'); return 0; }
         const ip = w.resolve(String(args[0] ?? ''));
-        obj.up = ip !== null; obj.host = String(args[0] ?? ''); obj.port = Number(args[1] ?? 80); obj.tx = ''; obj.rx = ''; obj.warned = false;
+        obj.up = ip !== null; obj.host = String(args[0] ?? ''); obj.port = Number(args[1] ?? 80); obj.tx = ''; obj.rx = ''; obj.warned = false; obj.overflow = false;
         return obj.up ? 1 : 0;
       }
       case 'connected': return obj.up ? 1 : 0;
