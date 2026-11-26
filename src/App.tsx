@@ -1,6 +1,7 @@
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import { FolderTreePanel } from './components/FolderTreePanel';
+import { RadioPanel, type RadioSource } from './components/RadioPanel';
 import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
@@ -344,6 +345,9 @@ export function App() {
   const activeBoardIdRef = useRef('');
   const getEmulationLevel = useCallback(() => engineRef.current?.getBoardMonitor(activeBoardIdRef.current)?.level ?? null, []);
   const [showFolder, setShowFolder] = useState(false);
+  const [showRadio, setShowRadio] = useState(false);
+  // The RadioEngine class lands from the MCU team; until then the panel says it is not available.
+  const radioSource: RadioSource | null = null;
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -1118,8 +1122,10 @@ export function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onNewProject={() => setShowNewProjectModal(true)}
         onOpenFolder={() => setShowFolder(true)}
+        onOpenRadio={() => setShowRadio(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
+      {showRadio && <RadioPanel radio={radioSource} lang={uiLang} onClose={() => setShowRadio(false)} />}
       {showFolder && <FolderTreePanel ws={workspace} lang={uiLang} onClose={() => setShowFolder(false)} />}
       {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.markDiskChanged} />}
 

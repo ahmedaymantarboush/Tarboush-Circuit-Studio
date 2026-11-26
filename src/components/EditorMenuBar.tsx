@@ -234,7 +234,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           {boards.length > 0 && (
             <select
               className="select"
-              style={{ flex: '1 1 110px', minWidth: 96, maxWidth: 160, fontSize: 11, padding: '3px 5px' }}
+              style={{ flex: '1 1 150px', minWidth: 150, fontSize: 11, padding: '3px 5px' }}
               value={activeBoardId}
               onChange={(e) => onSelectBoard(e.target.value)}
             >

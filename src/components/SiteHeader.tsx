@@ -59,6 +59,7 @@ interface Props {
   onOpenGitHub?: () => void;
   /** Opens the project folder tree. Hidden when not given. */
   onOpenFolder?: () => void;
+  onOpenRadio?: () => void;
   onNavigate: (route: SiteRoute) => void;
   onToggleTheme: () => void;
   onNewProject: () => void;
@@ -76,6 +77,7 @@ export const SiteHeader: React.FC<Props> = ({
   onChangeUiLang,
   onOpenGitHub,
   onOpenFolder,
+  onOpenRadio,
   onNavigate,
   onToggleTheme,
   onNewProject,
@@ -204,6 +206,9 @@ export const SiteHeader: React.FC<Props> = ({
             {onOpenFolder && !isMobile && (
               <button className="btn" onClick={onOpenFolder} title="Open a project folder and see its files">Folder</button>
             )}
+            {onOpenRadio && !isMobile && (
+              <button className="btn" onClick={onOpenRadio} title="See the simulated Wi-Fi and Bluetooth of your board">Wi-Fi / BLE</button>
+            )}
             {onOpenGitHub && !isMobile && (
               <button className="btn" onClick={onOpenGitHub} title="Connect GitHub or open a folder">GitHub</button>
             )}
@@ -273,6 +278,11 @@ export const SiteHeader: React.FC<Props> = ({
             ))}
           </div>
 
+          {onOpenRadio && (
+            <button className="btn btn-sm" data-testid="drawer-radio" style={{ justifyContent: 'flex-start' }} onClick={() => { setDrawerOpen(false); onOpenRadio(); }}>
+              Wi-Fi / BLE (simulated)
+            </button>
+          )}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
             <button className={`btn btn-sm ${devicePreview === 'auto' ? 'btn-primary' : ''}`} onClick={() => onChangeDevicePreview('auto')}>
               Auto Layout
