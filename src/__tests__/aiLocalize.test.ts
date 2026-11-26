@@ -130,4 +130,18 @@ describe('the model never sees Arabic, even on the next turn', () => {
     await runTurn({ settings, project, history, userText: 'two', lang: 'AR', provider: fake });
     for (const c of fake.calls.slice(before)) expect(JSON.stringify(c.contents)).not.toMatch(arabic);
   });
+  it('an empty model message gets an Arabic fallback on screen but English in what the next turn sends', async () => {
+    const project = base();
+    const settings = { ...DEFAULT_AI_SETTINGS, apiKey: '' };
+    for (const ops of [[{ type: 'create_file', path: 'uno/z.ino', content: 'int z;\n' } as AiOperation], []]) {
+      const fake = createFakeProvider([{ message: '', operations: ops }, { message: 'ok' }]);
+      const r1 = await runTurn({ settings, project, history: [], userText: 'one', lang: 'AR', provider: fake });
+      const bubbles = turnToBubbles(r1, 'AR');
+      expect(bubbles.at(-1)!.display).toMatch(arabic);
+      expect(bubbles.at(-1)!.text).not.toMatch(arabic);
+      const before = fake.calls.length;
+      await runTurn({ settings, project, history: [{ role: 'user', text: 'one' }, ...bubbles], userText: 'two', lang: 'AR', provider: fake });
+      for (const c of fake.calls.slice(before)) expect(JSON.stringify(c.contents)).not.toMatch(arabic);
+    }
+  });
 });
