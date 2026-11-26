@@ -1,0 +1,369 @@
+diff -ruN a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock	2026-11-26 23:20:07.888850513 +0200
++++ b/Cargo.lock	2026-11-26 23:20:07.889726022 +0200
+@@ -101,6 +101,7 @@
+ name = "esp32sim-wasm"
+ version = "0.4.0"
+ dependencies = [
++ "emu-core",
+  "esp-periph",
+  "esp-soc",
+  "esp32",
+diff -ruN a/wasm/Cargo.toml b/wasm/Cargo.toml
+--- a/wasm/Cargo.toml	2026-11-26 23:20:07.892400825 +0200
++++ b/wasm/Cargo.toml	2026-11-26 23:20:07.893062666 +0200
+@@ -25,6 +25,7 @@
+ riscv-rv32 = { path = "../riscv-rv32", features = ["wasm-jit-host"] }
+ esp32sim-wasm-jit = { path = "../wasm-jit" }
+ xtensa-lx7 = { path = "../xtensa-lx7" }
++emu-core = { path = "../emu-core" }
+ 
+ [features]
+ # The inline data-cache probe of the timing model; it is emitted only once the model is switched on.
+diff -ruN a/wasm/src/debug.rs b/wasm/src/debug.rs
+--- a/wasm/src/debug.rs	1970-01-01 02:00:00.000000000 +0200
++++ b/wasm/src/debug.rs	2026-11-26 23:20:07.902040183 +0200
+@@ -0,0 +1,102 @@
++//! Read-only debug ABI (Circuit Studio): the PC and the register list of one emulated core.
++//! Six functions. None runs the core, writes guest state or hands out guest memory, and all are
++//! meant to be called between `esp32sim_run` calls only.
++//!
++//! Take then index: `esp32sim_regs_take(e, core)` fills one internal list (the LAST take wins) and
++//! returns its length; `esp32sim_regs_name_ptr/len` and `esp32sim_regs_value` read entry `i` of that
++//! list. An index that is not below the length, or any index before a take or after a failed take,
++//! gives the invalid results below (null, 0, 0). A name pointer is valid until the next
++//! `esp32sim_regs_take` or `esp32sim_delete` for the same emulator; callers copy it at once.
++use crate::Emu;
++
++/// The list is cut here. A core with more registers than this is cut, not rejected, by the engine.
++pub const DEBUG_MAX_REGS: usize = 64;
++
++/// Cut a register list to `DEBUG_MAX_REGS` entries.
++fn capped(mut v: Vec<(&'static str, u32)>) -> Vec<(&'static str, u32)> { v.truncate(DEBUG_MAX_REGS); v }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn the_cap_is_exactly_64() {
++        let v: Vec<(&'static str, u32)> = (0..70).map(|i| ("r", i)).collect();
++        assert_eq!(capped(v[..64].to_vec()).len(), 64);
++        assert_eq!(capped(v[..65].to_vec()).len(), 64);
++        assert_eq!(capped(v).len(), 64);
++        assert_eq!(capped(v_short()).len(), 3);
++    }
++    fn v_short() -> Vec<(&'static str, u32)> { vec![("a", 1), ("b", 2), ("c", 3)] }
++}
++
++/// Number of cores in the debug view: 1 or 2 on the chips here. The caller checks a core index
++/// against this BEFORE calling `esp32sim_pc`, because a real PC can be any u32.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_core_count(e: *mut Emu) -> u32 {
++    // SAFETY: The caller provides shared access to a live emulator without overlapping mutation.
++    unsafe { &*e }.m.core_count()
++}
++
++/// PC of core `core`. For `core >= esp32sim_core_count(e)` it returns 0, which is NOT an error code
++/// (0 and 0xFFFFFFFF are possible real PCs): callers must check the core index first.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_pc(e: *mut Emu, core: u32) -> u32 {
++    // SAFETY: The caller provides shared access to a live emulator without overlapping mutation.
++    unsafe { &*e }.m.core_pc(core)
++}
++
++/// Replace the internal register list with the registers of core `core` and return how many there
++/// are (0 to 64). An out-of-range core returns 0 and leaves the list empty. A valid core always has
++/// at least one register, so 0 is unambiguous. The previous list is dropped in every case.
++///
++/// # Safety
++/// `e` must point to a live emulator to which the caller has exclusive access.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_regs_take(e: *mut Emu, core: u32) -> u32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    e.dbg_regs.clear();
++    if core >= e.m.core_count() { return 0; }
++    let mut v: Vec<(&'static str, u32)> = Vec::new();
++    e.m.core_regs(core, &mut v);
++    e.dbg_regs = capped(v);
++    e.dbg_regs.len() as u32
++}
++
++/// Pointer to the name bytes (ASCII, not NUL-terminated) of register `i` of the last take, or null
++/// when `i` is not below its length. Valid until the next `esp32sim_regs_take` or `esp32sim_delete`.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_regs_name_ptr(e: *mut Emu, i: u32) -> *const u8 {
++    // SAFETY: The caller provides shared access to a live emulator without overlapping mutation.
++    unsafe { &*e }.dbg_regs.get(i as usize).map_or(std::ptr::null(), |r| r.0.as_ptr())
++}
++
++/// Byte length of the name of register `i` of the last take, or 0 when `i` is not below its length.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_regs_name_len(e: *mut Emu, i: u32) -> usize {
++    // SAFETY: The caller provides shared access to a live emulator without overlapping mutation.
++    unsafe { &*e }.dbg_regs.get(i as usize).map_or(0, |r| r.0.len())
++}
++
++/// Value of register `i` of the last take, or 0 when `i` is not below its length. A caller treats a
++/// name length of 0 for the same `i` as "no such register", never as a real zero value.
++///
++/// # Safety
++/// `e` must point to a live emulator, and no mutable access may overlap this call.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_regs_value(e: *mut Emu, i: u32) -> u32 {
++    // SAFETY: The caller provides shared access to a live emulator without overlapping mutation.
++    unsafe { &*e }.dbg_regs.get(i as usize).map_or(0, |r| r.1)
++}
+diff -ruN a/wasm/src/lib.rs b/wasm/src/lib.rs
+--- a/wasm/src/lib.rs	2026-11-26 23:20:07.895873077 +0200
++++ b/wasm/src/lib.rs	2026-11-26 23:20:07.896549753 +0200
+@@ -12,6 +12,8 @@
+ mod machine;
+ mod gpio;
+ pub use gpio::*;
++mod debug;
++pub use debug::*;
+ #[cfg(any(test, feature = "psram-tests"))]
+ pub mod psram_tests;
+ mod network;
+@@ -62,6 +64,8 @@
+     netmon: bool,
+     /// pad edge records from the last `esp32sim_gpio_events_take`
+     gpio_ev: Vec<u8>,
++    /// register list of the last `esp32sim_regs_take` (empty until a take and after a failed take)
++    dbg_regs: Vec<(&'static str, u32)>,
+     booted: bool,
+     /// a mask ROM ELF was loaded: a ROM boot without one would run from empty memory and print nothing
+     rom_loaded: bool,
+@@ -244,7 +248,7 @@
+     Box::into_raw(Box::new(Emu {
+         m,
+         out: Vec::new(), ethernet_out: Vec::new(), ble_out: String::new(), nat: None, nat_out: Vec::new(), nat_left: Vec::new(), netmon: false,
+-        gpio_ev: Vec::new(), booted: false, rom_loaded: false,
++        gpio_ev: Vec::new(), dbg_regs: Vec::new(), booted: false, rom_loaded: false,
+         #[cfg(target_arch = "wasm32")]
+         jit: BrowserJit::default(),
+     }))
+diff -ruN a/wasm/src/machine.rs b/wasm/src/machine.rs
+--- a/wasm/src/machine.rs	2026-11-26 23:20:07.899100083 +0200
++++ b/wasm/src/machine.rs	2026-11-26 23:20:07.899769234 +0200
+@@ -18,6 +18,12 @@
+     fn cpu_hz(&self) -> f64;
+     fn cycles(&self) -> f64;
+     fn insns(&self) -> f64;
++    /// Read-only debug view (the `esp32sim_core_count`, `esp32sim_pc` and `esp32sim_regs_*` exports). Never changes guest state.
++    fn core_count(&self) -> u32;
++    /// PC of core `core`. Callers check `core < core_count()` first; out of range returns 0.
++    fn core_pc(&self, core: u32) -> u32;
++    /// Append the register list of core `core` (name, value) to `out`; out of range appends nothing.
++    fn core_regs(&self, core: u32, out: &mut Vec<(&'static str, u32)>);
+     fn stub(&mut self, name: &str, value: u32) -> u32;
+     fn observer(&mut self, name: &str, arg: &str) -> u32;
+     fn reports(&mut self) -> String;
+@@ -70,6 +76,9 @@
+     fn cpu_hz(&self) -> f64 { S::CPU_HZ as f64 }
+     fn cycles(&self) -> f64 { self.bus.cycles() as f64 }
+     fn insns(&self) -> f64 { Machine::insns(self) as f64 }
++    fn core_count(&self) -> u32 { self.cores.len() as u32 }
++    fn core_pc(&self, core: u32) -> u32 { self.cores.get(core as usize).map_or(0, |c| emu_core::Core::pc(c)) }
++    fn core_regs(&self, core: u32, out: &mut Vec<(&'static str, u32)>) { if let Some(c) = self.cores.get(core as usize) { emu_core::Core::regs(c, out); } }
+     fn stub(&mut self, name: &str, value: u32) -> u32 {
+         match self.resolve_stub(name) {
+             Some(addr) => { self.stubs.insert(addr, value); log(&format!("[emu] stub {} @ {:#x} -> returns {:#x}", name, addr, value)); 0 }
+@@ -148,6 +157,10 @@
+     fn cpu_hz(&self) -> f64 { <esp32p4::Esp32p4<R> as Soc>::CPU_HZ as f64 }
+     fn cycles(&self) -> f64 { self.p4.bus.cycles() as f64 }
+     fn insns(&self) -> f64 { (self.p4.insns() + self.c6.borrow().m.insns()) as f64 }
++    /// The debug view is the P4's cores. The co-processor's cores are not exposed.
++    fn core_count(&self) -> u32 { MachineApi::core_count(&self.p4) }
++    fn core_pc(&self, core: u32) -> u32 { MachineApi::core_pc(&self.p4, core) }
++    fn core_regs(&self, core: u32, out: &mut Vec<(&'static str, u32)>) { MachineApi::core_regs(&self.p4, core, out) }
+     fn stub(&mut self, name: &str, value: u32) -> u32 {
+         match name.strip_prefix("c6:") { Some(n) => MachineApi::stub(&mut self.c6.borrow_mut().m, n, value), None => MachineApi::stub(&mut self.p4, name, value) }
+     }
+diff -ruN a/wasm/tests/debug.rs b/wasm/tests/debug.rs
+--- a/wasm/tests/debug.rs	1970-01-01 02:00:00.000000000 +0200
++++ b/wasm/tests/debug.rs	2026-11-26 23:25:52.103790636 +0200
+@@ -0,0 +1,170 @@
++//! The read-only debug ABI (`esp32sim_core_count`, `esp32sim_pc`, `esp32sim_regs_*`), natively.
++//! No ROM and no boot: a fresh emulator has cores and registers already.
++use esp32sim_wasm::*;
++
++struct Emu(*mut esp32sim_wasm::Emu);
++impl Emu {
++    fn new(board: &str, flash_mb: u32, psram_mb: u32) -> Emu {
++        // SAFETY: `board` is readable for the call and the returned pointer is checked for null.
++        let e = unsafe { esp32sim_new(board.as_ptr(), board.len(), flash_mb, psram_mb) };
++        assert!(!e.is_null(), "board {}", board); Emu(e)
++    }
++    fn count(&self) -> u32 { unsafe { esp32sim_core_count(self.0) } }
++    fn take(&mut self, core: u32) -> u32 { unsafe { esp32sim_regs_take(self.0, core) } }
++    fn name(&self, i: u32) -> Option<String> {
++        let (p, n) = unsafe { (esp32sim_regs_name_ptr(self.0, i), esp32sim_regs_name_len(self.0, i)) };
++        if p.is_null() { assert_eq!(n, 0); return None; }
++        Some(String::from_utf8(unsafe { std::slice::from_raw_parts(p, n) }.to_vec()).unwrap())
++    }
++    fn value(&self, i: u32) -> u32 { unsafe { esp32sim_regs_value(self.0, i) } }
++    fn names(&self, n: u32) -> Vec<String> { (0..n).map(|i| self.name(i).unwrap()).collect() }
++}
++impl Drop for Emu { fn drop(&mut self) { unsafe { esp32sim_delete(self.0) } } }
++
++#[test]
++fn core_counts_and_register_names_per_chip() {
++    let mut s3 = Emu::new("none", 8, 2);
++    assert_eq!(s3.count(), 2);
++    let n = s3.take(0); assert_eq!(n, 18, "a0..a15, ps, wb");
++    let names = s3.names(n);
++    assert_eq!(names[1], "a1"); assert!(names.contains(&"ps".to_string()) && names.contains(&"wb".to_string()));
++    assert!(names.iter().all(|s| !s.is_empty() && s.len() <= 16 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') && s.as_bytes()[0].is_ascii_lowercase()), "{names:?}");
++    assert_eq!(s3.take(1), 18, "core 1 of the S3 is real");
++    let mut c3 = Emu::new("esp32c3", 4, 0);
++    assert_eq!(c3.count(), 1);
++    let n = c3.take(0); let names = c3.names(n);
++    assert!(names.contains(&"sp".to_string()), "{names:?}"); assert!(!names.contains(&"zero".to_string()), "x0 is not listed");
++    assert!(names.contains(&"mstatus".to_string()));
++    assert_eq!(c3.take(1), 0, "core 1 does not exist on the C3");
++}
++
++#[test]
++fn out_of_range_core_and_index_misuse_give_the_invalid_results() {
++    let mut e = Emu::new("none", 8, 2);
++    // before any take
++    assert_eq!(e.name(0), None); assert_eq!(e.value(0), 0); assert_eq!(unsafe { esp32sim_regs_name_len(e.0, 0) }, 0);
++    // a failed take (core out of range, including u32::MAX) empties the list
++    assert_eq!(e.take(0), 18); assert!(e.name(0).is_some());
++    assert_eq!(e.take(2), 0); assert_eq!(e.name(0), None); assert_eq!(e.value(0), 0);
++    assert_eq!(e.take(0), 18); assert_eq!(e.take(u32::MAX), 0); assert_eq!(e.name(0), None);
++    // index at and past the length
++    assert_eq!(e.take(0), 18);
++    assert!(e.name(17).is_some()); assert_eq!(e.name(18), None); assert_eq!(e.name(u32::MAX), None); assert_eq!(e.value(18), 0);
++    // pc of a core out of range returns 0 (documented: the caller checks core_count first)
++    assert_eq!(unsafe { esp32sim_pc(e.0, 2) }, 0);
++}
++
++#[test]
++fn the_last_take_wins_and_a_stale_index_reads_the_new_list() {
++    let mut e = Emu::new("none", 8, 2);
++    e.take(0);
++    assert_eq!(e.take(1), 18);
++    assert_eq!(e.names(18), { let mut e2 = Emu::new("none", 8, 2); e2.take(0); e2.names(18) });
++}
++
++#[test]
++fn a_fresh_core_shows_a_real_state_and_the_debug_calls_do_not_change_it() {
++    let mut e = Emu::new("none", 8, 2);
++    let a = unsafe { esp32sim_pc(e.0, 0) }; let n = e.take(0); let before: Vec<u32> = (0..n).map(|i| e.value(i)).collect();
++    for _ in 0..5 { unsafe { esp32sim_pc(e.0, 0); } e.take(0); e.take(1); }
++    e.take(0); let after: Vec<u32> = (0..n).map(|i| e.value(i)).collect();
++    assert_eq!(before, after); assert_eq!(a, unsafe { esp32sim_pc(e.0, 0) });
++    assert_eq!(unsafe { esp32sim_insns(e.0) }, 0.0, "no instruction ran");
++}
++
++#[test]
++fn pc_reads_the_asked_core_and_a_stale_index_past_the_end_is_not_wrapped() {
++    let mut c3 = Emu::new("esp32c3", 4, 0);
++    let pc0 = unsafe { esp32sim_pc(c3.0, 0) };
++    assert_ne!(pc0, 0, "a fresh C3 core sits at its reset vector");
++    assert_eq!(unsafe { esp32sim_pc(c3.0, 1) }, 0, "core 1 does not exist");
++    let n = c3.take(0);
++    let i = (0..n).find(|&i| c3.value(i) != 0).expect("some register is non-zero at reset");
++    assert_eq!(c3.value(n + i), 0, "an index past the end is not wrapped onto a real entry");
++    assert_eq!(c3.name(n + i), None);
++}
++
++#[path = "../../tests/common.rs"]
++mod common;
++fn valid_name(s: &str) -> bool { let b = s.as_bytes(); (1..=16).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_') }
++
++/// Every machine kind the module can build. (board, flash MiB, PSRAM MiB, SP register name, expected cores).
++const KINDS: &[(&str, u32, u32, &str, u32)] = &[
++    ("esp32", 4, 0, "a1", 2), ("none", 8, 2, "a1", 2), ("esp32c3", 4, 0, "sp", 1), ("esp32c6", 4, 0, "sp", 1),
++    ("esp32p4", 16, 0, "sp", 2), ("esp32p4-rev3", 16, 0, "sp", 2), ("esp32p4+c6", 16, 0, "sp", 2), ("esp32p4-rev3+c6", 16, 0, "sp", 2),
++    ("esp32s31", 16, 16, "sp", 2),
++];
++
++#[test]
++fn every_machine_kind_has_cores_valid_names_and_its_sp_register() {
++    for &(board, flash, psram, sp, cores) in KINDS {
++        let mut e = Emu::new(board, flash, psram);
++        assert!(e.count() >= 1 && e.count() <= 2, "{board}: count {}", e.count());
++        assert_eq!(e.count(), cores, "{board}: core count");
++        for core in 0..e.count() {
++            let n = e.take(core); assert!(n > 0 && n <= 64, "{board} core {core}: {n}");
++            let names = e.names(n);
++            assert!(names.iter().all(|s| valid_name(s)), "{board}: {names:?}");
++            assert!(names.contains(&sp.to_string()), "{board} core {core}: SP register {sp} not in {names:?}");
++            let mut sorted = names.clone(); sorted.sort(); sorted.dedup(); assert_eq!(sorted.len(), names.len(), "{board}: duplicate names");
++        }
++        assert_eq!(e.take(e.count()), 0, "{board}: the first core past the end");
++    }
++}
++
++#[test]
++fn reset_state_is_the_engines_reset_vector() {
++    // The reset vectors are the engine's own constants: Xtensa 0x4000_0400 (xtensa-lx7 state.rs RESET_VECTOR), RISC-V 0x4000_0000
++    // (riscv-rv32 state.rs). The TRM was NOT consulted here: this checks the engine against itself.
++    let s3 = Emu::new("none", 8, 2);
++    assert_eq!(unsafe { esp32sim_pc(s3.0, 0) }, 0x4000_0400); assert_eq!(unsafe { esp32sim_pc(s3.0, 1) }, 0x4000_0400);
++    let c3 = Emu::new("esp32c3", 4, 0);
++    assert_eq!(unsafe { esp32sim_pc(c3.0, 0) }, 0x4000_0000);
++    let mut c3 = c3; let n = c3.take(0);
++    let sp = (0..n).find(|&i| c3.name(i).as_deref() == Some("sp")).unwrap();
++    assert_eq!(c3.value(sp), 0, "sp is zero at reset: nothing has run");
++}
++
++fn load(e: &mut Emu, kind: u32, path: &str) {
++    let d = std::fs::read(common::root().join(path)).unwrap();
++    assert_eq!(unsafe { esp32sim_load(e.0, kind, d.as_ptr(), d.len()) }, 0);
++}
++fn run(e: &mut Emu, cycles: u32) { assert_eq!(unsafe { esp32sim_run(e.0, cycles, 0.0) }, 0); }
++fn regs(e: &mut Emu, core: u32) -> Vec<(String, u32)> { let n = e.take(core); (0..n).map(|i| (e.name(i).unwrap(), e.value(i))).collect() }
++
++#[test]
++fn after_running_the_cores_differ_and_the_last_take_wins_by_value() {
++    // The ROM ELF is not checked in. Without it this test SKIPS loudly (never a silent pass, never a panic).
++    let rom_path = match std::panic::catch_unwind(|| common::rom("esp32s3_rev0")) {
++        Ok(p) => p,
++        Err(_) => { eprintln!("SKIPPED: esp32s3 ROM ELF not found (set ESP32SIM_ROM_DIR): the S3 firmware run was NOT tested"); return; }
++    };
++    let rom = std::fs::read(rom_path).unwrap();
++    let boot = || {
++        let mut e = Emu::new("none", 8, 2);
++        assert_eq!(unsafe { esp32sim_load(e.0, 0, rom.as_ptr(), rom.len()) }, 0);
++        load(&mut e, 1, "web/wasm/fw/public/hello-bootloader.bin"); load(&mut e, 2, "web/wasm/fw/public/hello-ptable.bin"); load(&mut e, 3, "web/wasm/fw/public/hello_world.bin");
++        assert_eq!(unsafe { esp32sim_boot(e.0, 0) }, 0); e
++    };
++    let mut e = boot();
++    let early = regs(&mut e, 0); let early_pc = unsafe { esp32sim_pc(e.0, 0) };
++    run(&mut e, 40_000_000);
++    let (c0, c1) = (regs(&mut e, 0), regs(&mut e, 1));
++    let (pc0, pc1) = unsafe { (esp32sim_pc(e.0, 0), esp32sim_pc(e.0, 1)) };
++    assert_ne!(early, c0, "core 0 registers changed after 40M cycles"); assert_ne!(early_pc, pc0);
++    assert_ne!(c0, c1, "the two cores are in different states, so a take that ignored its core argument would show it");
++    // The pcs can agree at one instant (both cores idling in the same loop), so look along the run for a moment they differ.
++    let mut g = boot(); let mut differ = false;
++    for _ in 0..40 { run(&mut g, 1_000_000); if unsafe { esp32sim_pc(g.0, 0) != esp32sim_pc(g.0, 1) } { differ = true; break; } }
++    assert!(differ, "pc per core: core 1 never showed a pc different from core 0 in 40M cycles");
++    // the last take wins, by VALUE: after take(1) every index reads core 1's list, after take(0) core 0's
++    e.take(1); assert_eq!((0..c1.len() as u32).map(|i| (e.name(i).unwrap(), e.value(i))).collect::<Vec<_>>(), c1);
++    e.take(0); assert_eq!((0..c0.len() as u32).map(|i| (e.name(i).unwrap(), e.value(i))).collect::<Vec<_>>(), c0);
++    // determinism: the same run calls with the same arguments give the same pc and registers
++    let mut f = boot(); run(&mut f, 40_000_000);
++    assert_eq!(regs(&mut f, 0), c0); assert_eq!(regs(&mut f, 1), c1);
++    assert_eq!(unsafe { (esp32sim_pc(f.0, 0), esp32sim_pc(f.0, 1)) }, (pc0, pc1));
++    let a1 = c0.iter().find(|r| r.0 == "a1").unwrap().1;
++    // a1 is 16-byte aligned and inside the S3 data RAM window (0x3fc0_0000..0x3ff0_0000); the ROM range is excluded on purpose
++    assert!(a1 % 16 == 0 && (0x3fc0_0000..0x3ff0_0000).contains(&a1), "a1 after 40M cycles (core 0) is {a1:#x}");
++}
