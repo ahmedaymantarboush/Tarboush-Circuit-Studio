@@ -177,6 +177,54 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "3 V rated, 1.5-3.7 V, 50 mA, 11000 rpm for vibration-motor-rcd1027 (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "LM358 / LM358B family datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/lm358.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Open-loop gain 100 V/mV typ, output swing VS - 1.5 V high and 5-20 mV low, pin table for src/parts lm358 (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "xx555 Precision Timers datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/ne555.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table, 0.33/0.67 VCC thresholds, astable equations and output levels for ne555 (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SNx4HC595 datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc595.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "16-pin PDIP pin table for ic-74hc595 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "HC-SR04 ultrasonic ranging module datasheet (Elecfreaks, SparkFun mirror)",
+      "url": "https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin order, 2-400 cm range, us / 58 = cm for hcsr04 (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "AM2302 / DHT22 datasheet (Aosong, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/Digital+humidity+and+temperature+sensor+AM2302.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table and wiring diagram, ranges, accuracy for dht22 (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SSD1306 datasheet (Solomon Systech, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "128x64 resolution, I2C address 0x3C/0x3D, command set, supply for oled-ssd1306-i2c (generic-model). Referenced not copied; parameters only."
     }
   ]
 }
