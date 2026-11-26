@@ -814,6 +814,17 @@ export function solveCircuitElectricalNetwork(
         nVcc: getNetIdx(pinEndpointKey(comp.id, pV)),
         vos: noiseKick(project.simulation?.noise, comp.id),
       });
+      // Second channel of the dual parts (LM358, LM393 layout: IN2+, IN2-, OUT2 share the VCC pin).
+      if (def.pins.some((p) => p.id === 'OUT2')) {
+        opampList.push({
+          id: `${comp.id}:2`,
+          nP: getNetIdx(pinEndpointKey(comp.id, 'IN2+')),
+          nM: getNetIdx(pinEndpointKey(comp.id, 'IN2-')),
+          nOut: getNetIdx(pinEndpointKey(comp.id, 'OUT2')),
+          nVcc: getNetIdx(pinEndpointKey(comp.id, pV)),
+          vos: noiseKick(project.simulation?.noise, `${comp.id}:2`),
+        });
+      }
     }
   }
   // Per-subnet floating detection (item F, real-world semantics): a net with no DC

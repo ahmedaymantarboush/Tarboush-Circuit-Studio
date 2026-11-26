@@ -66,4 +66,15 @@ describe('solver is loud about parts it cannot model', () => {
     const f = follower('v').tel.faults.find((x: any) => x.id === 'opamp-split-supply-u');
     expect(f?.severity).toBe('warning');
   });
+  const dual = (kind: string, ch: 1 | 2) => {
+    const [ip, im, out] = ch === 1 ? ['IN1+', 'IN1-', 'OUT1'] : ['IN2+', 'IN2-', 'OUT2'];
+    return run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'v2', kind: 'power-5v', props: { voltage: 2 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }],
+      [wire('1', ['v', 'OUT'], ['u', 'VCC']), wire('2', ['u', 'GND'], ['g', 'GND']), wire('3', ['v2', 'OUT'], ['u', ip]), wire('4', ['u', out], ['u', im]), wire('5', ['u', out], ['rl', 'A']),
+        wire('6', ['rl', 'B'], ['g', 'GND']), wire('7', ['v2', 'GND'], ['g', 'GND'])]));
+  };
+  it('LM358 channel 2 works as a follower (IN2+ 2 V, OUT2 tied to IN2-, holds 2 V), same as channel 1', () => {
+    expect(near(dual('lm358', 2).tel.nodeVoltages['u:OUT2'], 2, 0.01)).toBe(true);
+    expect(near(dual('lm358', 1).tel.nodeVoltages['u:OUT1'], 2, 0.01)).toBe(true);
+  });
 });
