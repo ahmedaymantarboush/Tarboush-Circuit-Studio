@@ -5633,7 +5633,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
 
     // NeoPixel: the documented Adafruit_NeoPixel API. setBrightness, ColorHSV, gamma32 and rainbow are written from the documented behaviour only
-    // (not from the library's LGPL code), accuracy label generic-model: rounding can differ from the real library by 1 on some values.
+    // (not from the library's LGPL code), accuracy label generic-model: not compared against the library.
     if (obj.__neopixel) {
       const px = this.neoPixels;
       const setPx = (n: number, r: number, g: number, b: number) => {
@@ -5651,9 +5651,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const [r, g, b] = [[V, t, p], [q, V, p], [p, V, t], [p, q, V], [t, p, V], [V, p, q]][i % 6];
         return ((Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b)) >>> 0;
       };
-      // gamma32: gamma 2.6 per colour channel; the white (top) byte is kept
+      // gamma32: the documented API says it takes packed RGB or WRGB and uses gamma 2.6 (like gamma8), so all four bytes are corrected, white included
       const gamma8 = (v: number) => Math.round(255 * Math.pow((v & 255) / 255, 2.6));
-      const gamma32 = (c: number) => ((((c >>> 24) & 255) << 24) | (gamma8(c >>> 16) << 16) | (gamma8(c >>> 8) << 8) | gamma8(c)) >>> 0;
+      const gamma32 = (c: number) => ((gamma8(c >>> 24) << 24) | (gamma8(c >>> 16) << 16) | (gamma8(c >>> 8) << 8) | gamma8(c)) >>> 0;
       const packedSet = (n: number, c: number) => setPx(n, (c >>> 16) & 255, (c >>> 8) & 255, c & 255);
       switch (method) {
         case 'setPixelColor':
@@ -5679,7 +5679,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         case 'rainbow': {
           // rainbow(first_hue = 0, reps = 1, saturation = 255, brightness = 255, gammify = true): the wheel spread over the strip
-          const first = Number(args[0] ?? 0), reps = Number(args[1] ?? 1) << 16 >> 16, sat = Number(args[2] ?? 255), val = Number(args[3] ?? 255);
+          const first = Number(args[0] ?? 0), reps = Number(args[1] ?? 1) << 24 >> 24 /* documented int8_t */, sat = Number(args[2] ?? 255), val = Number(args[3] ?? 255);
           const gam = args.length > 4 ? Number(args[4]) !== 0 : true;
           for (let i = 0; i < px.length; i++) {
             const c = hsv(first + Math.floor((i * reps * 65536) / px.length), sat, val);

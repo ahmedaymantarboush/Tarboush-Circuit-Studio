@@ -271,7 +271,7 @@
     {
       "id": "fw-neopixel-api-partial",
       "area": "firmware",
-      "summary": "NeoPixel: setBrightness, ColorHSV, gamma32 and rainbow are an independent model of the documented behaviour (generic-model). Rounding and the gamma 2.6 table can differ from the real library by 1; never compared against the library or a strip.",
+      "summary": "NeoPixel: setBrightness, ColorHSV, gamma32 and rainbow are an independent model of the documented behaviour (generic-model). Not compared against the library or a real strip.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",

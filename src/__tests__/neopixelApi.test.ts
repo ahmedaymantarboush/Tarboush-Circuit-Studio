@@ -81,7 +81,7 @@ describe('Adafruit_NeoPixel API in sketches', () => {
 
 // Brightness, ColorHSV, gamma32 and rainbow are written from the library's DOCUMENTED behaviour (Adafruit NeoPixel Uberguide / API
 // description: brightness 0..255, hue 0..65535 round the colour wheel, gamma 2.6, rainbow(first_hue, reps, sat, val, gammify)), not from its
-// code (the library is LGPL; no code, table or arithmetic was copied or translated). Accuracy label: generic-model. Rounding may differ from the real library by 1 on some values.
+// code (the library is LGPL; no code, table or arithmetic was copied or translated). Accuracy label: generic-model. Not compared against the library or a real strip.
 describe('NeoPixel setBrightness, ColorHSV, gamma32, rainbow (documented behaviour, generic-model)', () => {
   const px = (n: number, body: string) => go(['neopixel-ring-16'], SK(n, body)).px['neopixel-ring-16'];
   const ser = (body: string) => go([], SK(4, body)).serial.trim().split(/\r?\n/);
@@ -100,11 +100,13 @@ describe('NeoPixel setBrightness, ColorHSV, gamma32, rainbow (documented behavio
   it('ColorHSV mid-sector value: hue 8192 (45 degrees) at full sat and value is 255, 191, 0', () => {
     expect(rgb(Number(ser('Serial.println(strip.ColorHSV(8192, 255, 255));')[0]))).toEqual([255, 191, 0]);
   });
-  it('gamma32: black and white are unchanged, each channel is darkened (gamma 2.6), channels are independent, the white byte is kept', () => {
+  it('gamma32: black and white are unchanged, each channel is darkened (gamma 2.6), channels are independent, the white byte of a WRGB colour is corrected too (the documented API says RGB or WRGB)', () => {
     const r = ser('Serial.println(strip.gamma32(0)); Serial.println(strip.gamma32(0xFFFFFF)); Serial.println(strip.gamma32(0x808080)); Serial.println(strip.gamma32(0xFF0000)); Serial.println(strip.gamma32(0x1000000));').map(Number);
     expect(r[0]).toBe(0); expect(r[1]).toBe(0xFFFFFF);
     const m = rgb(r[2]); expect(m[0]).toBe(m[1]); expect(m[1]).toBe(m[2]); expect(m[0]).toBeGreaterThanOrEqual(41); expect(m[0]).toBeLessThanOrEqual(44); // 255*(128/255)^2.6 = 42.5
-    expect(r[3]).toBe(0xFF0000); expect(r[4]).toBe(0x1000000);
+    expect(r[3]).toBe(0xFF0000); expect(r[4]).toBe(0);
+    const wr = Number(ser('Serial.println(strip.gamma32(0x80000000));')[0]) >>> 24; expect(wr).toBeGreaterThanOrEqual(41); expect(wr).toBeLessThanOrEqual(44);
+    expect(Number(ser('Serial.println(strip.gamma32(0xFF000000));')[0])).toBe(0xFF000000);
   });
   it('setBrightness before setPixelColor scales each channel (255 = unchanged, 128 halves, 0 is black); getPixelColor and show see the scaled value', () => {
     expect(px(4, 'strip.setBrightness(255); strip.setPixelColor(0, 255, 100, 10);')[0]).toEqual([255, 100, 10]);
@@ -153,6 +155,12 @@ describe('NeoPixel setBrightness, ColorHSV, gamma32, rainbow (documented behavio
   });
   it('rainbow goes through the brightness setting', () => {
     expect(px(8, 'strip.setBrightness(128); strip.rainbow(0, 1, 255, 255, false);')[0]).toEqual([128, 0, 0]);
+  });
+  it('rainbow reps is an int8_t as documented: 256 acts as 0 (all pixels the first hue), 255 acts as -1 (reversed order), 128 acts as -128', () => {
+    const p0 = px(8, 'strip.rainbow(0, 256, 255, 255, false);'); expect(p0.every((c) => c[0] === 255 && c[1] === 0 && c[2] === 0)).toBe(true);
+    const rev = px(8, 'strip.rainbow(0, 255, 255, 255, false);'); const neg = px(8, 'strip.rainbow(0, -1, 255, 255, false);');
+    expect(rev).toEqual(neg); expect(neg[1]).toEqual([255, 0, 191]);
+    expect(px(8, 'strip.rainbow(0, 128, 255, 255, false);')).toEqual(px(8, 'strip.rainbow(0, -128, 255, 255, false);'));
   });
   it('the static forms Adafruit_NeoPixel::ColorHSV and ::gamma32 work like the object forms', () => {
     const r = ser('Serial.println(Adafruit_NeoPixel::ColorHSV(0)); Serial.println(Adafruit_NeoPixel::gamma32(0xFFFFFF));').map(Number);
