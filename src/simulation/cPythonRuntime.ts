@@ -2157,7 +2157,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'index': {
         if (e.obj.kind !== 'id') return false;
         const arr = this.lookupVar(e.obj.name, scope) as any;
-        return Array.isArray(arr) && arr.__esz !== undefined && !arr.__float;
+        return Array.isArray(arr) && (arr as any).__esz !== undefined && !(arr as any).__float;
       }
       case 'unary': return ['-', '+', '~'].includes(e.op) && this.isIntExpr(e.arg, scope);
       case 'bin': return ['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>'].includes(e.op) && this.isIntExpr(e.left, scope) && this.isIntExpr(e.right, scope);
