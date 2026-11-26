@@ -46,8 +46,13 @@ export function inspectEngineModule(bytes: Uint8Array, o: AbiOptions = {}): AbiR
   for (const i of WebAssembly.Module.imports(mod)) {
     if (i.module !== 'env' || i.kind !== 'function' || !ALLOWED_IMPORTS.has(i.name)) throw new Error(`engine module has a disallowed import ${i.module}.${i.name}`);
   }
-  const names = new Set(WebAssembly.Module.exports(mod).map((e) => e.name));
-  for (const e of o.requireExports ?? REQUIRED_EXPORTS) if (!names.has(e)) throw new Error(`engine module is missing export ${e}`);
+  const kinds = new Map(WebAssembly.Module.exports(mod).map((e) => [e.name, e.kind]));
+  for (const e of o.requireExports ?? REQUIRED_EXPORTS) {
+    const kind = kinds.get(e);
+    if (kind === undefined) throw new Error(`engine module is missing export ${e}`);
+    const want = e === 'memory' ? 'memory' : e === '__indirect_function_table' ? 'table' : 'function';
+    if (kind !== want) throw new Error(`engine module export ${e} must be a ${want}, not a ${kind}`);
+  }
   const memory = memoryLimits(bytes);
   const cap = o.maxInitialPages ?? 1024; // 64 MiB initial
   if (memory.minPages > cap) throw new Error(`engine module initial memory ${memory.minPages} pages is over the ${cap} page bound`);

@@ -9,6 +9,44 @@ import { createJitHost } from '../simulation/esp32sim/jitHost';
 const EMPTY = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 const real = path.join(__dirname, '../../desktop/vendor/esp32sim/esp32sim.wasm');
 
+const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); return o; };
+const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
+const str = (x: string) => [...u(x.length), ...[...x].map((c) => c.charCodeAt(0))];
+/** Builds a module that exports every required name. kinds[name] picks function(0)/table(1)/memory(2); memPages sets the memory minimum. */
+function fake(kinds: Record<string, number> = {}, memPages = 1, withMem = true): Uint8Array {
+  const names = [...REQUIRED_EXPORTS];
+  const fnCount = names.length; // one no-op function per name; indices 0..fnCount-1
+  const exp = names.map((n, i) => {
+    const k = kinds[n] ?? (n === 'memory' ? 2 : n === '__indirect_function_table' ? 1 : 0);
+    return [...str(n), k, ...u(k === 0 ? i : 0)];
+  });
+  const body = [
+    ...sec(1, [1, 0x60, 0, 0]),
+    ...sec(3, [...u(fnCount), ...names.map(() => 0)]),
+    ...sec(4, [1, 0x70, 0, 1]),
+    ...(withMem ? sec(5, [1, 0, ...u(memPages)]) : []),
+    ...sec(7, [...u(names.length), ...exp.flat()]),
+    ...sec(10, [...u(fnCount), ...names.flatMap(() => [2, 0, 0x0b])]),
+  ];
+  return new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, ...body]);
+}
+
+describe('engine module ABI check: adversarial shapes', () => {
+  it('a well-formed module with the right kinds passes (control)', () => {
+    expect(inspectEngineModule(fake()).memory.minPages).toBe(1);
+  });
+  it('rejects memory exported as a function', () => { expect(() => inspectEngineModule(fake({ memory: 0 }, 1, false))).toThrow(/memory must be a memory/); });
+  it('rejects the table exported as a function', () => { expect(() => inspectEngineModule(fake({ __indirect_function_table: 0 }))).toThrow(/must be a table/); });
+  it('rejects an ABI function exported as a table or memory', () => {
+    expect(() => inspectEngineModule(fake({ esp32sim_run: 1 }))).toThrow(/esp32sim_run must be a function/);
+  });
+  it('rejects initial memory over the bound (nonzero, real module)', () => {
+    expect(() => inspectEngineModule(fake({}, 2000))).toThrow(/over the 1024 page bound/);
+    expect(() => inspectEngineModule(fake({}, 300), { maxInitialPages: 256 })).toThrow(/over the 256 page bound/);
+    expect(inspectEngineModule(fake({}, 256), { maxInitialPages: 256 }).memory.minPages).toBe(256);
+  });
+});
+
 describe('engine module ABI check (before any instantiate)', () => {
   it('rejects bytes that are not a wasm module', () => {
     expect(() => inspectEngineModule(new Uint8Array([1, 2, 3]))).toThrow(/not a valid/i);
@@ -30,9 +68,6 @@ describe('engine module ABI check (before any instantiate)', () => {
     expect(r.memory.minPages).toBeGreaterThan(0);
     expect(r.memory.maxPages).toBeNull();
     expect(r.memoryCapEnforceable).toBe(false);
-  });
-  it('rejects a module whose initial memory is over the bound', () => {
-    expect(() => inspectEngineModule(EMPTY, { maxInitialPages: 0, requireExports: [] })).not.toThrow(); // no memory section: 0 pages
   });
   it.skipIf(!fs.existsSync(real))('createWasmEmulator refuses an unvalidated module without instantiating it', async () => {
     await expect(createWasmEmulator({ wasmBytes: EMPTY, createJitHost: createJitHost as never })).rejects.toThrow(/missing export/i);
