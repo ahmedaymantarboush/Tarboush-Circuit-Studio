@@ -45,4 +45,12 @@ describe('solver is loud about parts it cannot model', () => {
     expect(near(tel.nodeVoltages['r2:A'], 2.5, 0.001)).toBe(true);
     expect(tel.faults.some((x: any) => x.id === 'unknown-kind-q')).toBe(true);
   });
+  it('a transistor-pnp definition that only has G/S/D pins (the old irf9540 shape) raises a pin-mismatch fault naming B/C/E and does not throw', () => {
+    const custom = [{ kind: 'bad-pnp', name: 'bad', category: 'Active', behavior: 'transistor-pnp', pins: ['G', 'S', 'D'].map((id, n) => ({ id, label: id, x: 0, y: n })), defaultProps: {} }] as any;
+    const tel = solveCircuitElectricalNetwork(base('bad-pnp'), {}, createSpiceMemory(), 0.02, [], custom);
+    const f = tel.faults.find((x: any) => x.id === 'pin-mismatch-q');
+    expect(f?.severity).toBe('critical');
+    expect(f?.detail).toContain('B/C/E');
+    expect(f?.detail).toContain('no B/C/E');
+  });
 });
