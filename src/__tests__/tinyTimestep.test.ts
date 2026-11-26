@@ -58,3 +58,20 @@ describe('floating capacitor', () => {
     }
   });
 });
+
+describe('inductor conditioning: floating and stiff cases stay finite and bounded', () => {
+  const finite = (p: ReturnType<typeof circuit>, steps: number, dt: number, bound = 1e3) => {
+    for (const t of run(p, steps, dt).trace) for (const x of Object.values(t.nodeVoltages as Record<string, number>)) { expect(Number.isFinite(x)).toBe(true); expect(Math.abs(x)).toBeLessThan(bound); }
+  };
+  it('an inductor with one end open (floating subcircuit), 1 nH to 1 H, dt 1 us to 16 ms, 10 frames', () => {
+    for (const uh of [0.001, 1000, 1e6]) for (const dt of [1e-6, 1e-3, 0.016]) finite(circuit([V5, GND, { id: 'l', kind: 'inductor', props: { inductanceUh: uh } }], [wire('1', ['v', 'OUT'], ['l', 'A'])]), 10, dt);
+  });
+  it('stiff RL: 5 V, 0.01 ohm, 1 nH to 1 H, dt 1 us to 16 ms, 10 frames', () => {
+    for (const uh of [0.001, 1000, 1e6]) for (const dt of [1e-6, 1e-3, 0.016]) finite(circuit([V5, GND, { id: 'l', kind: 'inductor', props: { inductanceUh: uh } }, { id: 'r', kind: 'resistor', props: { resistance: 0.01 } }], [
+      wire('1', ['v', 'OUT'], ['l', 'A']), wire('2', ['l', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]), 10, dt);
+  });
+  it('series LC with a 10 mohm resistor: 100 uH and 1000 uF, dt 1 us to 16 ms, 10 frames', () => {
+    for (const dt of [1e-6, 1e-4, 1e-3, 0.016]) finite(circuit([V5, GND, { id: 'l', kind: 'inductor', props: { inductanceUh: 100 } }, { id: 'r', kind: 'resistor', props: { resistance: 0.01 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 1000 } }], [
+      wire('1', ['v', 'OUT'], ['l', 'A']), wire('2', ['l', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['c', 'A']), wire('4', ['c', 'B'], ['g', 'GND'])]), 10, dt);
+  });
+});
