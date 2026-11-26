@@ -59,4 +59,9 @@ describe('debug link: requester wired to the worker handler', () => {
   it('the request the link sends is exactly {cmd, seq, core}', async () => {
     const r = await rig(); await r.link.requester.request(1); expect(r.toWorker).toEqual([{ cmd: 'debug-snap', seq: (r.toWorker[0] as { seq: number }).seq, core: 1 }]);
   });
+  it('a message of another type that carries the right seq and a valid-looking raw is NOT taken as the reply', async () => {
+    const r = await rig({}, () => true); const p = r.link.requester.request(0); const seq = (r.toWorker[0] as { seq: number }).seq;
+    for (const t of ['serial', 'drives', 'ready', 'error', undefined]) r.link.handleWorkerMessage({ t, seq, core: 0, raw: { core: 0, arch: 'xtensa', pc: 1, regs: [['a1', 2]] } });
+    r.timers[0](); expect(await p).toEqual({ ok: false, reason: 'timeout' });
+  });
 });
