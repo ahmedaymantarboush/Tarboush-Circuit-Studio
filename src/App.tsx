@@ -2182,6 +2182,7 @@ export function App() {
             }}
             onOpenDatasheet={() => setDatasheetModal({ query: pd.partNumber || pd.name, url: pd.datasheetUrl })}
             onClose={() => setPropsCompId(null)}
+            lang={uiLang}
           />
         );
       })()}
@@ -2217,6 +2218,7 @@ export function App() {
 
       {showPickerModal && (
         <ComponentPickerModal
+          lang={uiLang}
           components={mergedComponents}
           onAddComponent={handleAddComponent}
           onAddBoard={handleAddBoard}
