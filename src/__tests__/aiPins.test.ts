@@ -66,3 +66,27 @@ describe('pin-id warning for behaviours that are not strictly checked', () => {
     expect(r.ok).toBe(false);
   });
 });
+
+describe('pin-id warning: edges', () => {
+  const servo = (pins: any[]) => ({ type: 'create_component_definition' as const, kind: 'my-servo', name: 'My Servo', category: 'Motors & Actuators', packageStyle: 'sensor-module', behavior: 'servo', pins });
+  const usual = () => {
+    const w = applyOperations(base(), [servo([{ id: 'P1' }])]).results[0].warnings!.join(' ');
+    return (w.match(/usual pin ids?: ([^)\.]+)/)?.[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  };
+  it('warns when exactly one usual pin is missing, and names it', () => {
+    const ids = usual();
+    expect(ids.length).toBeGreaterThan(1);
+    const r = applyOperations(base(), [servo(ids.slice(1).map((id) => ({ id })))]).results[0];
+    expect(r.ok).toBe(true);
+    expect(r.warnings?.join(' ')).toContain(`Missing here: ${ids[0]}.`);
+  });
+  it('update_component_definition warns when the new pins drop a usual one', () => {
+    const ids = usual();
+    const p = applyOperations(base(), [servo(ids.map((id) => ({ id })))]).project;
+    const ok = applyOperations(p, [{ type: 'update_component_definition', kind: 'my-servo', description: 'd' }]).results[0];
+    expect(ok.warnings ?? []).toEqual([]);
+    const r = applyOperations(p, [{ type: 'update_component_definition', kind: 'my-servo', pins: ids.slice(1).map((id) => ({ id })) }]).results[0];
+    expect(r.ok, r.summary).toBe(true);
+    expect(r.warnings?.join(' ')).toContain(`Missing here: ${ids[0]}.`);
+  });
+});

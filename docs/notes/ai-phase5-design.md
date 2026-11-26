@@ -59,3 +59,7 @@ A reply cut off by the token limit (Gemini MAX_TOKENS, OpenAI-compatible finish_
 
 ## Custom part pins (branch p5/ai-pins)
 update_component_definition now refuses to drop a pin that a placed part still has a wire on (error names the pins and wires). Behaviours that are not strictly checked (servo, stepper, relay, dht, ultrasonic, lcd1602, oled, tft, neopixel, keypad and others in the catalog; generic buses and user-logic behaviours excluded) now give a warning, not an error, when a custom part lacks the pin ids that at least half of the catalog parts with that behaviour use. Pinouts the model invents are still unverifiable.
+
+## Pin warning edge tests (p5/ai-pins2)
+
+Tests only, no code change: the soft pin-id warning fires when exactly one usual pin is missing, and also on `update_component_definition`. Checked by temporarily requiring two missing pins, which failed the new tests.
