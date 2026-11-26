@@ -4191,7 +4191,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return txt.repeat(n);
         }
         if (this.languageMode === 'micropython' && (isPyList(l) || isPyList(r)) && !['&&', '||'].includes(expr.op)) return this.listOp(expr.op, l, r);
-        if (this.languageMode === 'micropython' && ['+', '-', '*', '/', '%', '@', '$'].includes(expr.op)) {
+        if (this.languageMode === 'micropython' && ['+', '-', '*', '/', '%', '@', '$', '<<', '>>'].includes(expr.op)) {
           const pr = this.pyArith(expr.op, l, r);
           if (pr) return pr.v;
         }
@@ -4735,12 +4735,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (rem === 0) rem = 0; // no negative zero
         return Number.isInteger(l) && Number.isInteger(r) ? { v: rem } : floatShown(rem);
       }
+      case '<<': case '>>': {
+        if (!Number.isInteger(l) || !Number.isInteger(r)) return { v: this.libcFail('TypeError', `the operator ${op} needs whole numbers (TypeError in MicroPython); 0 was returned`, 0) };
+        if (r < 0) return { v: this.libcFail('ValueError', `a negative shift count with ${op} (ValueError in MicroPython, the program would stop); 0 was returned`, 0) };
+        if (op === '>>') return { v: r > 1100 ? (l < 0 ? -1 : 0) : Math.floor(l / 2 ** r) };
+        const v = l * 2 ** Math.min(r, 1100);
+        return !Number.isSafeInteger(v) && l !== 0 ? { v: this.libcFail('<<', 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) } : { v: l === 0 ? 0 : v };
+      }
       case '$': {
         if (r < 0 && l === 0) return zero();
         const v = Math.pow(l, r);
         if (Number.isNaN(v)) return { v: this.libcFail('**', 'the result is not a real number (MicroPython gives a complex number or raises); 0 was returned', 0) };
         if (Number.isInteger(l) && Number.isInteger(r) && r >= 0 && !Number.isSafeInteger(v)) return { v: this.libcFail('**', 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) };
-        return Number.isInteger(v) && r < 0 ? floatShown(v) : { v };
+        return Number.isInteger(v) && (r < 0 || !Number.isInteger(l) || !Number.isInteger(r)) ? floatShown(v) : { v };
       }
       default: return undefined;
     }
@@ -4879,6 +4886,33 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (typeof c === 'string') return c.includes(String(x)) ? 1 : 0;
         if (Array.isArray(c)) return c.some((e) => (e instanceof CChar ? e.num() : e) === (x instanceof CChar ? x.num() : x)) ? 1 : 0;
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
+      }
+      if (name === 'int' || name === 'float' || name === 'round') {
+        const v = args[0];
+        const txt = v instanceof CChar ? v.toString() : v;
+        const wholeFloat = (x: number): number => (Number.isInteger(x) ? this.libcFail('float-print', `a float that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`, x) : x);
+        const half = (x: number): number => { const f0 = Math.floor(x); const d = x - f0; return d < 0.5 ? f0 : d > 0.5 ? f0 + 1 : f0 % 2 === 0 ? f0 : f0 + 1; }; // round half to even, as Python
+        if (name === 'int') {
+          if (args.length === 0) return 0;
+          if (args.length > 1) return this.libcFail('int', 'int() with a base is not modelled; 0 was returned', 0);
+          if (typeof v === 'number') return Number.isFinite(v) ? Math.trunc(v) : this.libcFail('int', 'int() of inf or nan raises in MicroPython; 0 was returned', 0);
+          if (typeof txt === 'string') return /^\s*[+-]?\d+\s*$/.test(txt) && Number.isSafeInteger(Number(txt)) ? Number(txt) : this.libcFail('int', 'int() of text that is not a whole number (ValueError in MicroPython) or beyond 2**53; 0 was returned', 0);
+          return this.libcFail('int', 'int() of this value is not modelled (None or an object raises TypeError in MicroPython); 0 was returned', 0);
+        }
+        if (name === 'float') {
+          if (args.length === 0) return wholeFloat(0);
+          if (typeof v === 'number') return wholeFloat(v);
+          if (typeof txt === 'string') return /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(txt) ? wholeFloat(Number(txt)) : this.libcFail('float', 'float() of text that is not a plain number (ValueError in MicroPython, or inf/nan which are not modelled); 0 was returned', 0);
+          return this.libcFail('float', 'float() of this value is not modelled (None or an object raises TypeError in MicroPython); 0 was returned', 0);
+        }
+        if (typeof v !== 'number' || args.length > 2 || (args.length === 2 && typeof args[1] !== 'number')) return this.libcFail('round', 'round() of this value is not modelled (TypeError in MicroPython); 0 was returned', 0);
+        if (!Number.isFinite(v)) return this.libcFail('round', 'round() of inf or nan raises in MicroPython; 0 was returned', 0);
+        if (args.length === 1) return half(v);
+        const nd = Math.trunc(args[1]);
+        if (Number.isInteger(v)) return nd >= 0 ? this.libcFail('float-print', 'round(x, n) of a whole number: if x is a float MicroPython prints it with ".0" (the simulator keeps no int/float types); the value itself is right', v) : half(v / 10 ** -nd) * 10 ** -nd;
+        if (nd < 0) return wholeFloat(half(v / 10 ** -nd) * 10 ** -nd);
+        if (nd > 100) return v;
+        return wholeFloat(Number(v.toFixed(nd)));
       }
       if (name === 'len') {
         const v = args[0];
