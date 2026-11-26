@@ -1,6 +1,7 @@
 import type { CircuitTelemetry, TcsProject } from '../../types/circuit';
 import type { AiOperation, AiReply, AiSettings, ChatMessage } from './types';
 import type { GeminiContent } from './gemini';
+import { compactHistory } from './history';
 import { createProvider, legacyProvider, type AiProvider } from './provider';
 import { SYSTEM_INSTRUCTION, catalogReference, projectContext } from './prompt';
 import { contentHash, filePath, numberLines, readFile, splitPath } from './workspace';
@@ -73,6 +74,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
     else contents.push({ role, parts: [{ text }] });
   }
   if (contents[0]?.role === 'model') contents.shift();
+  contents.splice(0, contents.length, ...compactHistory(contents)); // bound what earlier chat costs on every request
   contents.push({ role: 'user', parts: [{ text: `${projectContext(project, telemetry, {}, nonce)}\n\nUSER REQUEST:\n${userText}` }] });
 
   const filesRead: string[] = [];

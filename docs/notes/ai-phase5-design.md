@@ -63,3 +63,6 @@ update_component_definition now refuses to drop a pin that a placed part still h
 ## Pin warning edge tests (p5/ai-pins2)
 
 Tests only, no code change: the soft pin-id warning fires when exactly one usual pin is missing, and also on `update_component_definition`. Checked by temporarily requiring two missing pins, which failed the new tests.
+## History compaction (p5/ai-history)
+
+Every request used to send the whole saved chat (up to 200 messages). `compactHistory` in `history.ts` now bounds it: each earlier message is cut to 2,000 characters, then the oldest turns are dropped until the rest fits 20,000 characters. The history still starts with a user turn and alternates roles, and the first kept turn says how many earlier messages were left out. The new request and the project context are added after this step, so they are always sent. The saved chat on disk is unchanged. Limits are character counts, not tokens, and were chosen by judgement, not measured against a provider.
