@@ -64,16 +64,26 @@ export function resolveParam(src: ParamSource | undefined, props: Record<string,
     return evalExpr(src.expr, vars);
   }
   if (src.eq === 'ntc-beta') {
-    const tK = Number(props[src.tempProp ?? 'temperatureC'] ?? 25) + 273.15;
-    const r25 = Number(props[src.r25Prop ?? 'r25'] ?? 10000);
-    const beta = Number(props[src.betaProp ?? 'beta'] ?? 3950);
-    return r25 * Math.exp(beta * (1 / tK - 1 / 298.15));
+    return ntcBetaResistance(Number(props[src.tempProp ?? 'temperatureC'] ?? 25), Number(props[src.r25Prop ?? 'r25'] ?? 10000), Number(props[src.betaProp ?? 'beta'] ?? 3950));
   }
   if (src.eq === 'ldr-lux') {
-    const lux = Math.max(1, Number(props[src.luxProp ?? 'lux'] ?? 400));
-    return 500000 / Math.pow(lux, 0.75);
+    return ldrResistance(Number(props[src.luxProp ?? 'lux'] ?? 400), Number(props.ldrR10Ohm ?? LDR_R10_OHM), Number(props.ldrGamma ?? LDR_GAMMA));
   }
   return dflt;
+}
+
+/** NTC beta equation R(T) = R25 x exp(B x (1/T - 1/298.15)), T in kelvin. One copy for the solver and the model kernel. */
+export function ntcBetaResistance(tempC: number, r25: number, beta: number): number {
+  return r25 * Math.exp(beta * (1 / (tempC + 273.15) - 1 / 298.15));
+}
+
+/** GL5528 CdS cell (SparkFun SEN-09088 sheet): R10 8 to 20 kohm at 10 lux (midpoint 14 kohm assumed), gamma 0.7 between 10 and 100 lux, dark resistance 1.0 Mohm min (used as the ceiling and the 0 lux value). */
+export const LDR_R10_OHM = 14000;
+export const LDR_GAMMA = 0.7;
+export const LDR_DARK_OHM = 1e6;
+export function ldrResistance(lux: number, r10: number, gamma: number): number {
+  if (!(lux > 0)) return LDR_DARK_OHM;
+  return Math.min(LDR_DARK_OHM, r10 * Math.pow(10 / lux, gamma));
 }
 
 export function makeResolve(props: Record<string, unknown>) {

@@ -15,7 +15,7 @@ import { getComponentDefinition } from '../catalog/componentCatalog';
 import { getRegisteredPart } from '../parts/registry';
 import type { PartBehavior, PartElectrical } from '../parts/sdk';
 import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesReactive, sdkDcTopology, type HostEnv } from './models/host';
-import { resolveParam } from './models/registry';
+import { ntcBetaResistance, LDR_GAMMA, LDR_R10_OHM, ldrResistance, resolveParam } from './models/registry';
 
 export interface McuPinDriveState {
   mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac';
@@ -187,6 +187,9 @@ interface Junction {
   nVt: number;
   vcrit: number;
   zenerVoltage?: number;
+  /** Breakdown line V = zenerKnee + I * zenerRz: the sheet's VZ is given at the test current IZT, so the knee is VZ - IZT * ZZT. */
+  zenerKnee?: number;
+  zenerRz?: number;
 }
 
 export interface SpiceMemoryState {
@@ -229,15 +232,10 @@ function pinEndpointKey(nodeId: string, pinId: string): string {
 function getEffectiveResistance(comp: TcsComponent, def: ComponentDefinition): number {
   const props = { ...def.defaultProps, ...(comp.props ?? {}) };
   if (comp.kind === 'ldr') {
-    const lux = Math.max(1, Number(props.lux ?? 400));
-    return Math.round(500000 / Math.pow(lux, 0.75));
+    return Math.round(ldrResistance(Number(props.lux ?? 400), Number(props.ldrR10Ohm ?? LDR_R10_OHM), Number(props.ldrGamma ?? LDR_GAMMA)));
   }
   if (comp.kind === 'thermistor-ntc') {
-    const tempC = Number(props.temperatureC ?? 25);
-    const tK = tempC + 273.15;
-    const r25 = 10000;
-    const beta = 3950;
-    return Math.round(r25 * Math.exp(beta * (1 / tK - 1 / 298.15)));
+    return Math.round(ntcBetaResistance(Number(props.temperatureC ?? 25), Number(props.r25 ?? 10000), Number(props.beta ?? 3977)));
   }
   // Floor 0.01 ohm: covers 10 mOhm current-sense shunts without misreading them 5x high;
   // matrix conditioning stays near 1e11 (vs the 1e-9 gmin), far inside double precision.
@@ -861,6 +859,8 @@ export function solveCircuitElectricalNetwork(
       nVt,
       vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
       zenerVoltage: def.behavior === 'zener' ? Number(props.zenerVoltage ?? 5.1) : undefined,
+      zenerRz: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10)) : undefined,
+      zenerKnee: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerVoltage ?? 5.1) - (Number(props.zenerTestMa ?? 0) / 1000) * Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10))) : undefined,
     });
     if (isBridge) {
       // Full-wave bridge: AC1->PLUS, AC2->PLUS sourcing; MINUS->AC1, MINUS->AC2 sinking.
@@ -1371,9 +1371,9 @@ export function solveCircuitElectricalNetwork(
         const ieq = idc - geq * g;
         stampG(j.nA, j.nK, geq);
         stampCurrentSource(j.nK, j.nA, ieq);
-        if (j.isZener && j.zenerVoltage !== undefined && -g >= j.zenerVoltage) {
-          stampG(j.nA, j.nK, 1 / 10);
-          stampCurrentSource(j.nK, j.nA, j.zenerVoltage / 10);
+        if (j.isZener && j.zenerKnee !== undefined && j.zenerRz !== undefined && -g >= j.zenerKnee) {
+          stampG(j.nA, j.nK, 1 / j.zenerRz);
+          stampCurrentSource(j.nK, j.nA, j.zenerKnee / j.zenerRz);
         }
         }
       } else if (mosfetById.has(comp.id) || def.behavior === 'level-shifter') {
@@ -1663,7 +1663,7 @@ export function solveCircuitElectricalNetwork(
       if (trapUsed) {
         const conducting = (j: Junction, v: number) =>
           j.isSat * Math.exp(Math.min(v / j.nVt, 80)) > 1e-6 ||
-          (j.isZener === true && j.zenerVoltage !== undefined && v < -j.zenerVoltage);
+          (j.isZener === true && j.zenerKnee !== undefined && v < -j.zenerKnee);
         const flipped = junctionList.some(
           (j) => conducting(j, entryJunctionV.get(j.id) ?? 0) !== conducting(j, diodeGuess.get(j.id) ?? 0),
         );
