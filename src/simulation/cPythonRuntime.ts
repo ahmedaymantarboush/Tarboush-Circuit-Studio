@@ -308,7 +308,7 @@ const C_TYPE_KEYWORDS = new Set([
   'unsigned', 'signed', 'const', 'static', 'volatile', 'extern', 'struct', 'auto',
   'String', 'ledc_timer_config_t', 'ledc_channel_config_t', 'i2c_config_t',
   'gpio_config_t', 'esp_err_t', 'BaseType_t', 'TaskHandle_t', 'QueueHandle_t',
-  'Servo', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
+  'Servo', 'SPISettings', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
   'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280',
@@ -3450,6 +3450,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'F':
         return args[0];
       case 'String': return this.stringCtor(args);
+      case 'SPISettings': return 0; // a settings value for SPI.beginTransaction; the simulator has no SPI timing to change
       case 'sin': case 'sinf': return Math.sin(Number(args[0] ?? 0));
       case 'cos': case 'cosf': return Math.cos(Number(args[0] ?? 0));
       case 'sqrt': case 'sqrtf': return Math.sqrt(Number(args[0] ?? 0));
@@ -4421,7 +4422,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       else if (method === 'clear') this.callbacks.onLcdCommand?.({ type: 'clear' });
       else if (method === 'setCursor') this.callbacks.onLcdCommand?.({ type: 'cursor', x: Number(args[0]), y: Number(args[1]) });
       else if (method === 'print') this.callbacks.onLcdCommand?.({ type: 'print', text: String(args[0] ?? '') });
-      else this.reportUnsupported(`LiquidCrystal.${method}`);
+      else if (method !== 'backlight') this.reportUnsupported(`LiquidCrystal.${method}`); // backlight() is cosmetic here; noBacklight() still says so
       return 0;
     }
 
@@ -4464,6 +4465,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.callbacks.onNeoPixelUpdate?.([...this.neoPixels]);
       } else if (method === 'clear') {
         this.neoPixels.fill([0, 0, 0]);
+      } else if (method === 'numPixels') {
+        return this.neoPixels.length;
+      } else if (method === 'fill') {
+        // fill(color, first = 0, count = 0 meaning to the end); color is a packed 0xRRGGBB number or a Color() triple
+        const c = args[0];
+        const rgb: [number, number, number] = Array.isArray(c) ? [Number(c[0]), Number(c[1]), Number(c[2])] : [(Number(c ?? 0) >> 16) & 255, (Number(c ?? 0) >> 8) & 255, Number(c ?? 0) & 255];
+        const first = Math.max(0, Math.trunc(Number(args[1] ?? 0)));
+        const cnt = Number(args[2] ?? 0);
+        const end = cnt > 0 ? Math.min(this.neoPixels.length, first + Math.trunc(cnt)) : this.neoPixels.length;
+        for (let i = first; i < end; i++) this.neoPixels[i] = [...rgb];
       } else if (method !== 'begin') this.reportUnsupported(`NeoPixel.${method}`);
       return 0;
     }

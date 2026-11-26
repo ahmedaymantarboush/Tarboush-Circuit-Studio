@@ -32,4 +32,10 @@ describe('unknown or unimplemented methods are loud', () => {
     const n = notices('arduino-uno', 'Serial.println(1); Serial.flush(); Serial.setTimeout(10); Wire.begin(); Wire.setClock(400000); SPI.begin(); SPI.beginTransaction(0); SPI.endTransaction(); SPI.setClockDivider(4); SPI.setBitOrder(MSBFIRST); SPI.setDataMode(0); Servo s; s.attach(9); s.write(90);', '#include <SPI.h>\n#include <Servo.h>');
     expect(n).toEqual([]);
   });
+  it('SPISettings(), lcd.backlight(), NeoPixel numPixels/fill are quiet; lcd.noBacklight() is not', () => {
+    expect(notices('arduino-uno', 'SPI.begin(); SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0)); SPI.endTransaction(); SPISettings st(4000000, MSBFIRST, SPI_MODE0);', '#include <SPI.h>')).toEqual([]);
+    expect(notices('arduino-uno', 'LiquidCrystal_I2C l(0x27,16,2); l.init(); l.backlight();', '#include <LiquidCrystal_I2C.h>')).toEqual([]);
+    expect(has(notices('arduino-uno', 'LiquidCrystal_I2C l(0x27,16,2); l.init(); l.noBacklight();', '#include <LiquidCrystal_I2C.h>'), /LiquidCrystal\.noBacklight\(\) is not implemented/)).toBe(true);
+    expect(notices('esp32-s3', 'Adafruit_NeoPixel p(8, 5, NEO_GRB + NEO_KHZ800); p.begin(); Serial.println(p.numPixels()); p.fill(p.Color(1, 2, 3)); p.fill(0xff0000, 2, 3); p.show();', '#include <Adafruit_NeoPixel.h>')).toEqual([]);
+  });
 });
