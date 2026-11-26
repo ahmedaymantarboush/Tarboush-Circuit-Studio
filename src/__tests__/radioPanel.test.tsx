@@ -34,7 +34,7 @@ describe('simulated label', () => {
     expect(host.querySelector('[data-simulated]')!.textContent).toContain(SIMULATED_LABEL);
     click(host, /Bluetooth LE/);
     expect(host.querySelector('[data-simulated]')!.textContent).toContain(SIMULATED_LABEL);
-    expect(host.querySelector('[data-simulated]')!.textContent).toContain(REN.simBanner);
+    expect((host.querySelector('[data-simulated]')!.textContent!.match(/Simulated/g) ?? []).length).toBe(1);
   });
   it('the BLE tab says it is not the computer\u2019s Bluetooth', () => {
     const { host } = mount(fakeRadio()); click(host, /Bluetooth LE/);
@@ -44,13 +44,13 @@ describe('simulated label', () => {
 
 describe('Wi-Fi tab', () => {
   it('shows connection state, network, IP, and signal in plain words', () => {
-    const { host } = mount(fakeRadio()); const t = host.textContent!;
+    const { host } = mount(fakeRadio()); const t = host.textContent!.replace(/[\u2066\u2069]/g, '');
     expect(t).toContain('Connected'); expect(t).toContain('HomeNet'); expect(t).toContain('192.168.1.20'); expect(t).toContain('Strong (-55 dBm)'); expect(t).toContain('Connects to a network');
   });
   it('lists scanned networks with plain security wording', () => {
     const { host } = mount(fakeRadio());
     const rows = [...host.querySelectorAll('[data-network]')]; expect(rows.length).toBe(2);
-    expect(rows[0].textContent).toContain('WPA2'); expect(rows[1].textContent).toContain('Open (no password)'); expect(rows[1].textContent).toContain('Weak (-80 dBm)');
+    expect(rows[0].textContent).toContain('WPA2'); expect(rows[1].textContent).toContain('Open (no password)'); expect(rows[1].textContent!.replace(/[\u2066\u2069]/g, '')).toContain('Weak (-80 dBm)');
   });
   it('explains a failed connection with the reason in words, not just a code', () => {
     const { host } = mount(fakeRadio({ wifi: { conn: 'failed', ssid: null, ip: null, rssi: null, lastDisconnectReason: 202, scan: [] } }));
@@ -99,6 +99,13 @@ describe('live updates', () => {
   });
 });
 
+describe('phone entry', () => {
+  it('the app has a phone drawer entry for the panel and the toolbar select no longer shrinks', () => {
+    expect(readFileSync('src/components/SiteHeader.tsx', 'utf8')).toMatch(/data-testid="drawer-radio"/);
+    expect(readFileSync('src/components/EditorMenuBar.tsx', 'utf8')).not.toMatch(/minWidth: 96, maxWidth: 160/);
+  });
+});
+
 describe('no radio', () => {
   it('without a radio engine it says so in plain words and still says simulated', () => {
     const { host } = mount(null); expect(host.textContent).toContain(REN.noRadio); expect(host.querySelector('input,[data-network]')).toBeNull();
@@ -115,12 +122,12 @@ describe('Arabic and theme', () => {
     const { host } = mount(fakeRadio(), 'AR');
     expect(host.textContent).toContain(RAR.title); expect(host.textContent).toContain(RAR.cConnected);
     expect((host.querySelector('[data-ltr]') as HTMLElement).style.direction).toBe('ltr');
-    expect(host.querySelector('[data-simulated]')!.textContent).toContain(RAR.simBanner);
+    expect(host.querySelector('[data-simulated]')!.textContent).toContain(RAR.simNote);
   });
   it('helpers: reasons, auth, signal; unknown codes still readable', () => {
     const t = makeRT('EN');
     expect(reasonLabel(t, 201)).toBe('No network with that name was found'); expect(reasonLabel(t, 999)).toBe('Problem code 999'); expect(reasonLabel(t, null)).toBe('None');
-    expect(authLabel(t, 'wpa3-psk')).toBe('WPA3'); expect(signalLabel(t, -70)).toBe('Good (-70 dBm)'); expect(signalLabel(t, null)).toBe('None');
+    expect(authLabel(t, 'wpa3-psk')).toBe('WPA3'); expect(signalLabel(t, -70).replace(/[\u2066\u2069]/g, '')).toBe('Good (-70 dBm)'); expect(signalLabel(t, null)).toBe('None');
   });
   it('theme variables and logical properties only', () => {
     const src = readFileSync('src/components/RadioPanel.tsx', 'utf8').replace(/var\([^)]*\)/g, '');

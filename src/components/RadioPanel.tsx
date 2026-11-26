@@ -100,7 +100,7 @@ export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
         <div className="modal-header"><strong>{t('title')}</strong><button className="btn" onClick={onClose}>{t('close')}</button></div>
         <div className="modal-body" style={{ maxHeight: '75vh', overflow: 'auto' }} dir={lang === 'AR' ? 'rtl' : undefined}>
           <div data-simulated style={{ ...card, background: 'var(--chip-warn-bg, transparent)' }}>
-            <strong>{t('simBanner')}</strong> <span>{SIMULATED_LABEL}</span>
+            {lang === 'AR' && <strong>{t('simNote')} </strong>}<span style={ltr}><strong>{SIMULATED_LABEL}</strong></span>
           </div>
           {!radio ? <p>{t('noRadio')}</p> : (<>
             <div role="tablist" style={{ display: 'flex', gap: 6, marginBlockEnd: 10 }}>{tabBtn('wifi', t('tabWifi'))}{tabBtn('ble', t('tabBle'))}</div>

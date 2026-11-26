@@ -55,4 +55,4 @@ const AUTH: Record<WifiAuth, RKey> = { open: 'aOpen', wep: 'aWep', 'wpa-psk': 'a
 export const authLabel = (t: RT, a: WifiAuth) => t(AUTH[a]);
 const PROTO: Record<PacketProto, RKey> = { 'wifi-mgmt': 'pWifi', dhcp: 'pDhcp', dns: 'pDns', http: 'pHttp', ntp: 'pNtp', 'ble-ll': 'pBleLl', 'ble-att': 'pBleAtt' };
 export const protoLabel = (t: RT, p: PacketProto) => t(PROTO[p]);
-export const signalLabel = (t: RT, rssi: number | null) => (rssi === null ? t('none') : `${rssi >= -60 ? t('sStrong') : rssi >= -75 ? t('sGood') : t('sWeak')} (${rssi} dBm)`);
+export const signalLabel = (t: RT, rssi: number | null) => (rssi === null ? t('none') : `${rssi >= -60 ? t('sStrong') : rssi >= -75 ? t('sGood') : t('sWeak')} \u2066(${rssi} dBm)\u2069`);

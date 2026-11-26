@@ -278,6 +278,11 @@ export const SiteHeader: React.FC<Props> = ({
             ))}
           </div>
 
+          {onOpenRadio && (
+            <button className="btn btn-sm" data-testid="drawer-radio" style={{ justifyContent: 'flex-start' }} onClick={() => { setDrawerOpen(false); onOpenRadio(); }}>
+              Wi-Fi / BLE (simulated)
+            </button>
+          )}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
             <button className={`btn btn-sm ${devicePreview === 'auto' ? 'btn-primary' : ''}`} onClick={() => onChangeDevicePreview('auto')}>
               Auto Layout
