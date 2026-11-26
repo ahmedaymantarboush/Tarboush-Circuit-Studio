@@ -70,8 +70,8 @@ class FlatBus implements Bus {
   write16(a: number, v: number) { this.write8(a, v); this.write8(a + 1, v >> 8); }
   write32(a: number, v: number) { this.write16(a, v); this.write16(a + 2, v >>> 16); }
 }
-function core(items: Item[]) {
-  const bus = new FlatBus(); const img = build(items); bus.mem.set(img, 0);
+function core(items: Item[], sp = 0x20005000) {
+  const bus = new FlatBus(); const img = build(items, sp); bus.mem.set(img, 0);
   // flat bus: code at 0 (vector table first), so the reset PC is (BASE+8)|1 -> remap
   new DataView(bus.mem.buffer).setUint32(4, 9, true);
   const c = new ArmV7M(bus); c.reset(); return { c, bus };
@@ -119,11 +119,11 @@ describe('ARMv7-M core', () => {
     expect(R(c, 2)).toBe(13); expect(R(c, 3)).toBe(1); expect(R(c, 0)).toBe(42);
   });
   it('loads and stores: word, half, byte, little endian', () => {
-    const { c, bus } = core([lit(0, 0x20000100), lit(1, 0xa1b2c3d4), str(1, 0, 0), ldrb(2, 0, 0), ldrb(3, 0, 3), ldrh(4, 0, 1), strb(2, 0, 4), strh(4, 0, 3), ldr(5, 0, 1), b(-2)]);
+    const { c, bus } = core([lit(0, 0x00010100), lit(1, 0xa1b2c3d4), str(1, 0, 0), ldrb(2, 0, 0), ldrb(3, 0, 3), ldrh(4, 0, 1), strb(2, 0, 4), strh(4, 0, 3), ldr(5, 0, 1), b(-2)]);
     run(c, 9);
-    expect(bus.read32(0x20000100)).toBe(0xa1b2c3d4);
+    expect(bus.read32(0x00010100)).toBe(0xa1b2c3d4);
     expect(R(c, 2)).toBe(0xd4); expect(R(c, 3)).toBe(0xa1); expect(R(c, 4)).toBe(0xa1b2);
-    expect(bus.read8(0x20000104)).toBe(0xd4); expect(bus.read16(0x20000106)).toBe(0xa1b2);
+    expect(bus.read8(0x00010104)).toBe(0xd4); expect(bus.read16(0x00010106)).toBe(0xa1b2);
     expect(R(c, 5)).toBe(0xa1b2 * 0x10000 + 0xd4); // word at +4: byte0=0xd4, bytes 2-3 = 0xa1b2
   });
   it('MOVW + MOVT build a 32-bit constant', () => {
@@ -134,10 +134,10 @@ describe('ARMv7-M core', () => {
   it('BL calls a function, PUSH/POP save registers, BX LR returns', () => {
     // 8: movs r4,#1  10: bl func  14: movs r5,#2  16: b .   func at 18: push {r4,lr}  20: movs r4,#9  22: adds r0,r4,#0 -> use adds r0,r4,r4 ; pop {r4,pc}
     const call = bl((18 - (10 + 4)) / 2);
-    const { c } = core([movs(4, 1), call, movs(5, 2), b(-2), push(0x10, true), movs(4, 9), adds(0, 4, 4), pop(0x10, true)]);
+    const { c } = core([movs(4, 1), call, movs(5, 2), b(-2), push(0x10, true), movs(4, 9), adds(0, 4, 4), pop(0x10, true)], 0x28000);
     run(c, 9);
     expect(R(c, 0)).toBe(18); expect(R(c, 4)).toBe(1); expect(R(c, 5)).toBe(2);
-    expect(R(c, 13)).toBe(0x20005000);
+    expect(R(c, 13)).toBe(0x28000);
   });
   it('BX LR with an unknown return halts loudly instead of running away', () => {
     const { c } = core([bxlr]);
@@ -149,6 +149,50 @@ describe('ARMv7-M core', () => {
     run(c, 5);
     expect(c.halted).toMatch(/unsupported/i); expect(c.halted).toMatch(/0xbf08/i); expect(c.halted).toMatch(/0x0*8/);
     const cy = c.cycles; c.step(); expect(c.cycles).toBe(cy);
+  });
+});
+
+describe('ARMv7-M core: more instructions (encodings from the ARMv7-M ARM)', () => {
+  it('Thumb-2 modified immediates: ORR.W, MOV.W, SUB.W, ADD.W', () => {
+    const { c } = core([movs(1, 0xa5), [0xf441, 0x407f], [0xf04f, 0x10ff].slice(0, 2) as [number, number], b(-2)]);
+    // r0 = r1 | 0xFF00, then MOV.W r0,#0x00FF00FF overwrites it
+    run(c, 1 + 1); expect(R(c, 0)).toBe(0xffa5);
+    run(c, 1); expect(R(c, 0)).toBe(0x00ff00ff);
+    const d = core([movs(1, 5), [0xf1a1, 0x0001], [0xf501, 0x7080 | 0x0100 /* rd = r1 */], b(-2)]);
+    run(d.c, 2); expect(R(d.c, 0)).toBe(4);
+    run(d.c, 1); expect(R(d.c, 1)).toBe(5 + 0x100);
+  });
+  it('LDR.W / STR.W with 12-bit offsets', () => {
+    const { c, bus } = core([lit(1, 0x00010200), lit(2, 0xcafef00d), [0xf8c1, 0x2008], [0xf8d1, 0x0008], b(-2)]);
+    run(c, 4); expect(bus.read32(0x00010208)).toBe(0xcafef00d); expect(R(c, 0)).toBe(0xcafef00d);
+  });
+  it('B.W and B<cond>.W branch forward over two halfwords', () => {
+    const a = core([[0xf000, 0xb802], movs(0, 1), movs(3, 3), movs(1, 2), b(-2)]);
+    run(a.c, 2); expect(R(a.c, 1)).toBe(2); expect(R(a.c, 0)).toBe(0); expect(R(a.c, 3)).toBe(0);
+    const t = core([movs(0, 0), [0xf000, 0x8002], movs(0, 1), movs(3, 3), movs(1, 2), b(-2)]); // beq.w with Z set by movs? movs sets Z
+    run(t.c, 3); expect(R(t.c, 1)).toBe(2); expect(R(t.c, 0)).toBe(0);
+    const n = core([movs(0, 1), [0xf000, 0x8002], movs(2, 7), movs(3, 3), movs(1, 2), b(-2)]); // Z clear: not taken
+    run(n.c, 3); expect(R(n.c, 2)).toBe(7);
+  });
+  it('ASRS, RORS, ADC, SBC, REV, SXTB, UXTH', () => {
+    const { c } = core([lit(1, 0xfffffff8), 0x1088, movs(2, 1), 0x41d0 | 0 /* rors r0,r2 */, b(-2)]);
+    run(c, 2); expect(R(c, 0)).toBe(0xfffffffe);
+    run(c, 2); expect(R(c, 0)).toBe(0x7fffffff); expect(c.c).toBe(false); // ROR carry-out is bit 31 of the result
+    const e = core([lit(1, 0x11223344), 0xba08, lit(2, 0x80), 0xb250 /* sxtb r0,r2 */, 0xb289 /* uxth r1,r1 */, b(-2)]);
+    run(e.c, 2); expect(R(e.c, 0)).toBe(0x44332211);
+    run(e.c, 3); expect(R(e.c, 0)).toBe(0xffffff80); expect(R(e.c, 1)).toBe(0x3344);
+    const f = core([lit(0, 0xffffffff), movs(1, 1), addsi(0, 1), movs(2, 0), movs(3, 0), 0x4153 /* adcs r3,r2 */, 0x4193 /* sbcs r3,r2 */, b(-2)]);
+    run(f.c, 6); expect(R(f.c, 3)).toBe(1); // 0 + 0 + C(1)
+    run(f.c, 1); expect(R(f.c, 3)).toBe(0); // 1 - 0 - NOT(C) with C set by ADC? ADC cleared C
+  });
+  it('hi-register MOV/ADD, ADD Rd,SP,#imm, SUB SP, STMIA/LDMIA', () => {
+    const { c, bus } = core([movs(1, 3), 0x4688, movs(0, 4), 0x4440, 0xaa02, 0xb084, lit(3, 0x00010300), 0xcb30, b(-2)], 0x28000);
+    run(c, 5); expect(R(c, 0)).toBe(7); expect(R(c, 2)).toBe(0x28000 + 8);
+    run(c, 1); expect(R(c, 13)).toBe(0x28000 - 16);
+    bus.write32(0x00010300, 0x11); bus.write32(0x00010304, 0x22);
+    run(c, 2); expect(R(c, 4)).toBe(0x11); expect(R(c, 5)).toBe(0x22); expect(R(c, 3)).toBe(0x00010308);
+    const s = core([lit(0, 0x00010400), movs(1, 5), movs(2, 6), 0xc006, b(-2)]);
+    run(s.c, 4); expect(s.bus.read32(0x00010400)).toBe(5); expect(s.bus.read32(0x00010404)).toBe(6); expect(R(s.c, 0)).toBe(0x00010408);
   });
 });
 
@@ -177,19 +221,19 @@ describe('STM32F103 machine', () => {
   it('input pins read IDR from the board voltage (>= 1.65 V is high)', () => {
     const items: Item[] = [lit(0, RCC + 0x18), movs(1, 0x04), str(1, 0, 0), lit(0, 0x40010800), ldr(2, 0, 2), b(-2)];
     let v = 3.3;
-    const m = new Stm32F1Machine(build(items), { readPin: (id) => (id === 'PA0' ? v : 0), onSerial: () => {} });
+    const m = new Stm32F1Machine(build(items), { readPin: (id: string) => (id === 'PA0' ? v : 0), onSerial: () => {} });
     for (let i = 0; i < 6; i++) m.cpu.step();
     expect(m.cpu.r[2] & 1).toBe(1);
     v = 0.2;
-    const m2 = new Stm32F1Machine(build(items), { readPin: (id) => (id === 'PA0' ? v : 0), onSerial: () => {} });
+    const m2 = new Stm32F1Machine(build(items), { readPin: (id: string) => (id === 'PA0' ? v : 0), onSerial: () => {} });
     for (let i = 0; i < 6; i++) m2.cpu.step();
     expect(m2.cpu.r[2] & 1).toBe(0);
   });
   it('USART1 DR writes go to serial out; SR reports TXE and TC', () => {
     const out: string[] = [];
-    const items: Item[] = [lit(0, RCC + 0x18), lit(1, 1 << 14), str(1, 0, 0), lit(0, 0x40013800), movs(1, 0x48), str(1, 0, 1), movs(1, 0x69), str(1, 0, 1), ldr(2, 0, 0), b(-2)];
-    const m = new Stm32F1Machine(build(items), { readPin: () => 0, onSerial: (t) => out.push(t) });
-    for (let i = 0; i < 10; i++) m.cpu.step();
+    const items: Item[] = [lit(0, RCC + 0x18), lit(1, 1 << 14), str(1, 0, 0), lit(0, 0x40013800), lit(1, (1 << 13) | (1 << 3)), str(1, 0, 3), movs(1, 0x48), str(1, 0, 1), movs(1, 0x69), str(1, 0, 1), ldr(2, 0, 0), b(-2)];
+    const m = new Stm32F1Machine(build(items), { readPin: () => 0, onSerial: (t: string) => out.push(t) });
+    for (let i = 0; i < 12; i++) m.cpu.step();
     expect(out.join('')).toBe('Hi'); expect(m.cpu.r[2] & 0xc0).toBe(0xc0);
   });
   it('SysTick COUNTFLAG sets after LOAD+1 cycles and clears on read (polling delay works)', () => {
