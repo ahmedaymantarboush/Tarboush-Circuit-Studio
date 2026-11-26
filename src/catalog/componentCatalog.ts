@@ -364,18 +364,18 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   makePart(
     'fuse-500ma',
     'Resettable PTC Fuse (500mA)',
-    'PTC-500MA',
+    '60R050',
     'Passives & Power',
-    'Polyfuse protecting circuit against sustained overcurrent above 500mA.',
+    'Resettable PTC fuse, hold 0.50 A, trip 1.00 A, 60 V. The simulator shows the current and warns above hold and trip; it does not trip.',
     'axial-passive',
     76,
     44,
     '#ca8a04',
     twoPin('1', '2'),
     'resistor',
-    'https://www.littelfuse.com/~/media/electronics/datasheets/resettable_ptcs/littelfuse_ptc_60r_datasheet.pdf.pdf',
-    { HoldCurrent: '500 mA', TripCurrent: '1.0 A' },
-    { resistance: 0.5, tripMa: 500 }
+    'https://www.farnell.com/datasheets/578265.pdf',
+    { Ihold: '0.50 A (20 °C still air)', Itrip: '1.00 A', Vmax: '60 V', Imax: '40 A', Pd: '0.77 W (tripped)', 'Time to trip': '4.0 s max at 2.5 A', 'R min': '0.500 Ω', 'R 1max': '1.170 Ω' },
+    { resistance: 0.5, ptcHoldMa: 500, ptcTripMa: 1000 }
   ),
   makePart(
     'crystal-16mhz',

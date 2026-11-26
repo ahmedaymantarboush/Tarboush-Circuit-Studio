@@ -849,6 +849,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "NTCLE100E3103: R25 10 kohm, tolerance 2/3/5 percent by suffix, B25/85 3977 K +-0.75 percent, -40 to +125 C continuous, tau 15 s, 500 mW at 55 C; R/T table page 10 (10k column: 32554 ohm at 0 C, 3605 at 50 C, 1070 at 85 C, 677.3 at 100 C, 332094 at -40 C). Referenced not copied; parameters only."
+    },
+    {
+      "name": "60R series radial PolySwitch resettable PTC (Littelfuse, via Farnell 578265)",
+      "url": "https://www.farnell.com/datasheets/578265.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "60R050: Ihold 0.50 A, Itrip 1.00 A, Vmax 60 Vdc, Imax 40 A, Pd max 0.77 W, max time to trip 4.0 s at 2.5 A, R min 0.500 ohm, R 1max 1.170 ohm; hold current derates 0.78 A at -40 C to 0.20 A at 85 C (60R050 row); revised January 1, 2010. Referenced not copied; parameters only."
     }
   ]
 }
