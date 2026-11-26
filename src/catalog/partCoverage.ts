@@ -17,6 +17,9 @@ const I2S_PARTS = new Set(['inmp441', 'max98357a']);
 /** Parts driven through firmware APIs in the interpreter / engine callbacks. */
 const FIRMWARE_API = new Set(['lcd', 'oled-ssd1306', 'servo', 'neopixel', 'dht', 'ultrasonic', 'shift-register']);
 
+/** Kinds reached by firmware library calls even though their behavior name is not in FIRMWARE_API: MFRC522 (miguelbalboa) card presence + UID read in cPythonRuntime.ts (src/__tests__/mfrc522.test.ts). */
+const FIRMWARE_API_KINDS = new Set(['mfrc522-rfid']);
+
 /** Parts whose model lives in their own src/parts file or a dedicated device/bus model keyed by kind, not by behavior. */
 const OWN_MODEL_KINDS = new Set(['ds3231-zs042', 'mpu6050-gy521', 'ov2640-camera', 'pn532-elechouse', 'microsd-module', 'ntag215-card']);
 
@@ -29,7 +32,7 @@ export function partCoverage(c: { kind: string; behavior: string; i2cAddress?: n
   if (I2S_PARTS.has(c.kind)) return { level: 'bus-model', note: 'I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules' };
   if (BUS_MODELS.has(c.kind)) return { level: 'bus-model', note: `I2C 0x${(c.i2cAddress ?? 0).toString(16)} register model; needs SDA+SCL wired and VCC powered` };
   if (ELECTRICAL_KINDS.has(c.kind) || ELECTRICAL.has(c.behavior)) return { level: 'electrical', note: 'solved with the circuit (voltages/currents); props change the result' };
-  if ([...FIRMWARE_API].some((b) => c.behavior.startsWith(b))) return { level: 'firmware-api', note: 'driven by the matching Arduino/ESP-IDF library calls' };
+  if (FIRMWARE_API_KINDS.has(c.kind) || [...FIRMWARE_API].some((b) => c.behavior.startsWith(b))) return { level: 'firmware-api', note: 'driven by the matching Arduino/ESP-IDF library calls' };
   if (c.behavior === 'i2c-device') return { level: 'ack-only', note: `I2C 0x${(c.i2cAddress ?? 0).toString(16)}: answers address probes (scanner finds it), no register behaviour yet` };
   return { level: 'visual', note: 'symbol + pins + datasheet link; no behaviour model yet' };
 }
