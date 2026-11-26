@@ -72,6 +72,8 @@ export interface SolveOptions {
   /** Re-initialize reactive/junction states from a DC operating point before this frame
    *  (used on topology change while running or paused). */
   reinitFromDcOp?: boolean;
+  /** Live pixel colors per neopixel part, for the WS2812B supply-current model (engine supplies these). */
+  neopixelPixels?: (compId: string) => Array<[number, number, number]> | undefined;
 }
 
 /** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
@@ -1453,6 +1455,14 @@ export function solveCircuitElectricalNetwork(
         else if (props.gateType === 'NOT') out = !a;
         componentStates[comp.id].gate1Out = out;
       }
+    } else if (def.behavior === 'neopixel') {
+      // WS2812B datasheet: each pixel draws ~1 mA quiescent plus up to 20 mA per lit channel
+      // (60 mA full white). Live pixel colors come from the runtime via options; before the
+      // first frame all pixels are off, so the part draws quiescent current only.
+      const count = Math.max(1, Number(props.count ?? 1));
+      let ma = count * 1;
+      for (const [r, g, b] of options.neopixelPixels?.(comp.id) ?? []) ma += ((r + g + b) / 255) * 20;
+      totalCurrentMa += ma;
     } else {
       totalCurrentMa += def.typicalCurrentMa ?? 0;
     }

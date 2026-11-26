@@ -50,7 +50,7 @@ Six in `src/catalog/componentCatalog.ts` (addedParts/mcuCatalog have none):
 3. MPU6050: GY-521 module variant (LDO supply range, pull-ups, AD0, XCL/XDA).
 4. DS3231: ZS-042 variant verification.
 5. SH1106: verify (looks complete).
-6. WS2812B: verify (protocol abstraction likely intended).
+6. WS2812B: protocol abstraction confirmed intended (frame speed); supply-current model FILLED (p0/s3-pinmap): datasheet 1 mA quiescent + 20 mA per lit channel, golden-tested.
 7. microSD: build a real SD/SPI model or explicitly declare wiring-only.
 8. RCD1027: done (no work).
 9. Buttons: done (no work).

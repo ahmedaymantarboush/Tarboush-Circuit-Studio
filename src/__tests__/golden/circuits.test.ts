@@ -3,6 +3,7 @@
 // turns red the moment someone fixes the solver, which tells them to flip it to a plain `it`.
 import { describe, expect, it } from 'vitest';
 import { circuit, near, run, wire } from './harness';
+import { solveCircuitElectricalNetwork, createSpiceMemory } from '../../simulation/spiceSolver';
 
 const V5 = { id: 'v', kind: 'power-5v', props: { voltage: 5 } };
 const GND = { id: 'g', kind: 'power-gnd' };
@@ -126,5 +127,24 @@ describe('golden: BSS138 4-ch level shifter (SparkFun BOB-12009 topology)', () =
     expect(tel.nodeVoltages['ls:HV1']).toBeLessThan(0.01);
     expect(tel.nodeVoltages['ls:LV1']).toBeLessThan(0.5);
     expect(near(tel.nodeVoltages['ls:LV2'], 3.3, 0.02)).toBe(true);
+  });
+});
+
+describe('golden: WS2812B supply current (datasheet: ~1 mA quiescent + 20 mA max per lit channel)', () => {
+  const mk = (kind: string, pixels?: [number, number, number][]) =>
+    solveCircuitElectricalNetwork(
+      circuit([V5, GND, { id: 'n', kind }], [wire('1', ['v', 'OUT'], ['n', 'VCC']), wire('2', ['g', 'GND'], ['n', 'GND'])]),
+      {}, createSpiceMemory(), 0.016, [], [], { neopixelPixels: () => pixels },
+    ).totalCurrentMa;
+
+  it('single pixel: 1 mA dark, 21 mA full red, 61 mA full white', () => {
+    expect(mk('neopixel-single')).toBeCloseTo(1, 1);
+    expect(mk('neopixel-single', [[255, 0, 0]])).toBeCloseTo(21, 1);
+    expect(mk('neopixel-single', [[255, 255, 255]])).toBeCloseTo(61, 1);
+  });
+
+  it('strip-8: 8 mA all dark, 488 mA all full white (matches the 480 mA spec on the entry)', () => {
+    expect(mk('neopixel-strip-8')).toBeCloseTo(8, 1);
+    expect(mk('neopixel-strip-8', Array.from({ length: 8 }, () => [255, 255, 255] as [number, number, number]))).toBeCloseTo(488, 0);
   });
 });
