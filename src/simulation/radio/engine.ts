@@ -6,6 +6,9 @@ import {
 } from './types';
 
 /** Deterministic, virtual-time radio engine. generic-model / visual-only: see types.ts. */
+/** Newest packets kept per face (Wi-Fi, BLE). Older entries are dropped; seq keeps counting. */
+export const MAX_PACKETS = 2000;
+
 export class RadioEngine {
   private t = 0;
   private seq = 0;
@@ -77,7 +80,7 @@ class WifiApi {
   private pending: number | null = null;
   private gen = 0;
   constructor(private h: Host, private sc: RadioScenario) {}
-  log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) return; this.pkts.push(e); }
+  log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) return; this.pkts.push(e); if (this.pkts.length > MAX_PACKETS) this.pkts.splice(0, this.pkts.length - MAX_PACKETS); }
   state(): WifiState { return { ...this.st, scan: this.st.scan.map(s => ({ ...s })) }; }
   packets(): PacketLogEntry[] { return [...this.pkts]; }
   private set(p: Partial<WifiState>) { this.st = { ...this.st, ...p }; this.h.emit({ kind: 'wifi-state', state: this.state(), tMs: this.h.now() }); }
@@ -193,7 +196,7 @@ class BleApi {
   private pkts: PacketLogEntry[] = [];
   private scanGen = 0;
   constructor(private h: Host, private sc: RadioScenario) {}
-  log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) this.pkts.push(e); }
+  log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) { this.pkts.push(e); if (this.pkts.length > MAX_PACKETS) this.pkts.splice(0, this.pkts.length - MAX_PACKETS); } }
   packets(): PacketLogEntry[] { return [...this.pkts]; }
   state(): BleState {
     return { role: this.role, scanning: this.scanning, advertising: false, discovered: this.discovered.map(d => ({ ...d })), connected: [...this.conn], accuracy: 'generic-model' };

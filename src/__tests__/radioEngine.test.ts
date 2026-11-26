@@ -126,3 +126,21 @@ describe('ble', () => {
     r.ble.init('central'); expect(r.ble.connect('00:00:00:00:00:00')).toBe(false);
   });
 });
+
+describe('packet log cap', () => {
+  it('keeps only the newest 2000 Wi-Fi packets; seq keeps counting', () => {
+    const r = new RadioEngine(scenario); r.wifi.begin('sta'); r.wifi.connect('Home', 'secret123'); r.advance(5000);
+    for (let i = 0; i < 1500; i++) r.wifi.resolve('api.example.test'); // 2 packets each
+    const p = r.wifi.packets();
+    expect(p).toHaveLength(2000);
+    expect(p[p.length - 1].seq).toBeGreaterThan(3000);
+    expect(p[0].seq).toBe(p[p.length - 1].seq - 1999);
+  });
+  it('keeps only the newest 2000 BLE packets', () => {
+    const r = new RadioEngine(scenario); r.ble.init('central'); r.ble.connect('AA:BB:CC:DD:EE:01');
+    for (let i = 0; i < 1500; i++) r.ble.read('AA:BB:CC:DD:EE:01', '2a37'); // 2 packets each
+    const p = r.ble.packets();
+    expect(p).toHaveLength(2000);
+    expect(p[0].seq).toBe(p[p.length - 1].seq - 1999);
+  });
+});

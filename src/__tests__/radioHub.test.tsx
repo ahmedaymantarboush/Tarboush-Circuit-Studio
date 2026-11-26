@@ -59,3 +59,20 @@ describe('panel honesty text', () => {
     act(() => root.unmount());
   });
 });
+
+describe('RadioHub.attach detaches the previous engine', () => {
+  it('events from a replaced engine no longer reach hub listeners', () => {
+    const entry = DEMO_PROJECTS.find((d) => d.id === 'esp32-wifi-mqtt')!;
+    let engine: SimulationEngine | null = null;
+    const hub = new RadioHub(() => engine, () => 'esp-mqtt');
+    const old = new SimulationEngine(entry.project, []);
+    engine = old; hub.attach(old);
+    const fresh = new SimulationEngine(entry.project, []);
+    engine = fresh; hub.attach(fresh);
+    let n = 0; hub.subscribe(() => { n++; });
+    for (let i = 0; i < 100; i++) old.step(30);
+    expect(n).toBe(0); // old engine produced radio events, none delivered
+    for (let i = 0; i < 100; i++) fresh.step(30);
+    expect(n).toBeGreaterThan(0);
+  });
+});
