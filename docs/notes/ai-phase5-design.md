@@ -75,3 +75,7 @@ The newest turn is never dropped whole: if it alone is over budget its oldest me
 A scripted fake provider runs ask, preview, apply, undo on a real sample project (aiEndToEnd.test.ts). The undo stack in that test is a copy of the one in App.tsx, so it shows the AI result is undo-safe, not that the Undo button is wired. The system prompt now states: all-or-nothing apply, clipped long files, shortened chat history, and that a wired pin cannot be removed from a part definition.
 
 Known gap, fixed in p5/ai-undoparts: custom part definitions live in app state, outside the undo history. `partsUndo.ts` remembers which parts went with each project object, and App's undo/redo restore them.
+
+## Plain error messages (p5/ai-errors)
+
+`friendlyAiError` (errors.ts) is used by the AI panel for every failed request. It turns browser network failures, timeouts, empty messages, and 429, 403 and 5xx replies into one sentence with an action. Messages that already carry advice are left as they were. Tested on the function; the panel wiring is one line and is not rendered in a test.
