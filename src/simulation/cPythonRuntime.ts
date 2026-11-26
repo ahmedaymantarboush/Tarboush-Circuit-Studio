@@ -369,6 +369,8 @@ function tokenizeC(code: string): Token[] {
 
 class CParser {
   private pos = 0;
+  /** Places where the parser had to guess; the runtime shows them as Sim notices, never silently. */
+  readonly issues: Array<{ line: number; text: string }> = [];
   constructor(private tokens: Token[]) {}
 
   private peek(offset = 0): Token {
@@ -665,18 +667,49 @@ class CParser {
     const elements: ExprNode[] = [];
     const objFields: Array<[string, ExprNode]> = [];
     let isStruct = false;
+    let arrIdx = 0;
+
+    const value = (): ExprNode => (this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr());
+    // Merge `.a.b = v` into an existing `.a` struct (or start one), so `.master.clk_speed = 1, .master.mode = 2` works at any depth.
+    const isStructNode = (n: ExprNode) => n.kind === 'call' && n.callee.kind === 'id' && n.callee.name === '__struct';
+    const insert = (fields: Array<[string, ExprNode]>, path: string[], v: ExprNode): void => {
+      const [head, ...tail] = path;
+      if (tail.length === 0) { fields.push([head, v]); return; }
+      let entry = fields.find(([k, n]) => k === head && isStructNode(n));
+      if (!entry) { entry = [head, { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] }]; fields.push(entry); }
+      const node = entry[1] as Extract<ExprNode, { kind: 'call' }>;
+      const inner: Array<[string, ExprNode]> = [];
+      for (let i = 0; i + 1 < node.args.length; i += 2) inner.push([(node.args[i] as { value: string }).value, node.args[i + 1]]);
+      insert(inner, tail, v);
+      node.args = inner.flatMap(([k, x]) => [{ kind: 'str', value: k } as ExprNode, x]);
+    };
+    const put = (path: string[], v: ExprNode) => insert(objFields, path, v);
 
     while (this.peek().value !== '}' && this.peek().type !== 'eof') {
       if (this.peek().value === '.') {
         isStruct = true;
-        this.next(); // '.'
-        const field = this.next().value;
+        const path: string[] = [];
+        while (this.peek().value === '.') {
+          this.next();
+          path.push(this.next().value);
+        }
         this.match('=');
-        const val = this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr();
-        objFields.push([field, val]);
+        put(path, value());
+      } else if (this.peek().value === '[') {
+        // C99 array designator: [3] = v
+        this.next();
+        const idxExpr = this.parseExpr();
+        this.match(']');
+        this.match('=');
+        if (idxExpr.kind === 'num') arrIdx = Math.max(0, Math.trunc(idxExpr.value));
+        const v = value();
+        while (elements.length < arrIdx) elements.push({ kind: 'num', value: 0 } as ExprNode);
+        elements[arrIdx] = v;
+        arrIdx++;
       } else {
-        const val = this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr();
-        elements.push(val);
+        const v = value();
+        elements[arrIdx] = v;
+        arrIdx++;
       }
       if (!this.match(',')) break;
     }
@@ -870,6 +903,7 @@ class CParser {
       this.match(')');
       return e;
     }
+    if (t.type !== 'id') this.issues.push({ line: t.line, text: t.type === 'eof' ? 'unexpected end of file' : `unexpected "${t.value}"` });
     return { kind: 'id', name: t.value };
   }
 }
@@ -1034,6 +1068,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const topLevel = parser.parseProgram();
 
     this.initBuiltInConstants();
+    // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
+    for (const issue of this.languageMode === 'micropython' ? [] : parser.issues.slice(0, 5)) {
+      this.callbacks.onProtocolEvent({
+        bus: 'Sim', boardId: this.board.id,
+        summary: `Could not parse line ${issue.line}: ${issue.text}`,
+        detail: 'The simulator skipped or guessed at this part of the code, so the sketch may not behave like the real chip from here on. This is a simulator limit or a typo in the code.',
+      });
+    }
 
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
@@ -1896,6 +1938,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           task.sleepUntilMs = this.simTimeMs + Math.max(1, sig.durationMs);
         } else if (sig instanceof ReturnSignal) {
           task.finished = true;
+        } else if (!(sig instanceof BreakSignal) && !(sig instanceof ContinueSignal)) {
+          // Any other failure stops this task: say so instead of going quiet.
+          task.finished = true;
+          const msg = sig instanceof Error ? sig.message : String(sig);
+          this.callbacks.onProtocolEvent({
+            bus: 'Sim', boardId: this.board.id,
+            summary: `${task.name} stopped: the simulator hit an internal error (${msg})`,
+            detail: 'The program did not finish. This is a simulator limit, not necessarily a bug in your code.',
+          });
         }
       }
     }
@@ -2359,6 +2410,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           }
         } catch (sig) {
           if (sig instanceof ReturnSignal) return coerceKind(userFn.retTy, sig.value);
+          if (sig instanceof Error) throw sig; // a real failure (stack overflow, bad access) must reach the task and be reported
         }
         return 0;
       }
