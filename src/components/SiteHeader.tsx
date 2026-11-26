@@ -218,7 +218,7 @@ export const SiteHeader: React.FC<Props> = ({
             )}
 
             {!isMobile && !isTablet && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title="Interface Language">
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={t('hdLangTip')}>
                 <Globe size={12} color="#94a3b8" />
                 <select
                   className="select"
@@ -235,7 +235,7 @@ export const SiteHeader: React.FC<Props> = ({
               </label>
             )}
 
-            <button className="btn btn-sm" onClick={onToggleTheme} title="Toggle Dark / Light Theme">
+            <button className="btn btn-sm" onClick={onToggleTheme} title={t('hdThemeTip')}>
               {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
             </button>
 
