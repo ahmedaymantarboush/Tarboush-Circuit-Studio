@@ -2994,6 +2994,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** digitalRead: a pin the sketch drives (output or PWM) is solved again with the drive just written, so a loaded or shorted output reads the pin
+   *  voltage (AVR PINx / GPIO_IN show the pin, not the latch). Without a solver callback the drive level is the fallback. Input pins read as before. */
+  private arduinoDigitalRead(gpio: number): number {
+    const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
+    if (d && (d.mode === 'output' || d.mode === 'pwm')) {
+      if (!this.callbacks.refreshPinLevels) return d.digitalHigh ? 1 : 0;
+      this.callbacks.refreshPinLevels();
+      const p = this.boardDef.pins.find((x) => x.gpioNumber === gpio);
+      return (p ? this.callbacks.readPinVoltage(p.id) : this.callbacks.readPinVoltage(gpio)) >= 1.65 ? 1 : 0;
+    }
+    return this.readGpioDigital(gpio);
+  }
+
   private readGpioDigital(gpio: number): number {
     if (gpio === NO_LED) { this.noLedNote(); return 0; }
     if (this.boardDef.internalLed && gpio === this.boardDef.internalLed.gpio) return this.pinDrives[`${this.board.id}:GPIO${gpio}`]?.digitalHigh ? 1 : 0;
@@ -4794,12 +4807,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'pinMode': {
         const pin = Number(args[0]);
         const mode = Number(args[1]);
+        const wasDriven = ['output', 'pwm'].includes(this.pinDrives[`${this.board.id}:GPIO${pin}`]?.mode ?? '');
         this.setGpioState(pin, {
           mode: mode === 1 ? 'output' : mode === 2 ? 'input_pullup' : 'input',
           digitalHigh: false,
           pwmDuty: 0,
         });
-        if (mode === 2) this.callbacks.refreshPinLevels?.();
+        if (mode === 2 || (mode === 0 && wasDriven)) this.callbacks.refreshPinLevels?.(); // leaving a drive: the stale solved level must not be read
         return 0;
       }
       case 'digitalWrite': {
@@ -4809,7 +4823,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       }
       case 'digitalRead':
-        return this.mpyPinLevel(Number(args[0])); // an output pin reads back what it drives (AVR PINx / GPIO_IN); the solver has not run yet in the step that wrote it
+        return this.arduinoDigitalRead(Number(args[0]));
       case 'analogRead': {
         if (this.isEsp8266()) {
           // esp8266 core_esp8266_wiring_analog.cpp: pin 17 (A0) or 0 reads the ADC (10 bit); any other pin is digitalRead(pin) * 1023.

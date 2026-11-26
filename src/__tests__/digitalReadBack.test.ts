@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
-function run(board: string, pin: string, body: string) {
+function run(board: string, pin: string, body: string, wires: any[] = [], components: any[] = []) {
   const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
     boards: [{ id: 'b', boardKind: board, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 9600, libraries: [] }],
-    fileGroups: { g: [{ name: 'main.ino', content: `void setup(){ Serial.begin(9600); pinMode(${pin}, OUTPUT); ${body} }\nvoid loop(){}` }] }, components: [], wires: [] } as any);
+    fileGroups: { g: [{ name: 'main.ino', content: `void setup(){ Serial.begin(9600); pinMode(${pin}, OUTPUT); ${body} }\nvoid loop(){}` }] }, components, wires } as any);
   for (let i = 0; i < 25; i++) e.step(20);
   return (Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/).filter(Boolean);
 }
@@ -21,5 +21,22 @@ describe('inputs are unchanged', () => {
   });
   it('after pinMode(INPUT) on a pin that was driven HIGH the read is not the old drive level', () => {
     expect(run('arduino-uno', '13', 'digitalWrite(13, HIGH); pinMode(13, INPUT); Serial.println(digitalRead(13));')).toEqual(['0']);
+  });
+});
+
+describe('the solved pin voltage wins once the solver can see the drive', () => {
+  const short = [{ id: 'w', from: { nodeId: 'b', pinId: 'D13' }, to: { nodeId: 'b', pinId: 'GND' } }];
+  it('an output driven HIGH and shorted to GND reads 0 (not the latch), Uno', () => {
+    expect(run('arduino-uno', '13', 'digitalWrite(13, HIGH); Serial.println(digitalRead(13));', short)).toEqual(['0']);
+  });
+  it('the same short on a LOW drive reads 0 and the unshorted HIGH reads 1 (control)', () => {
+    expect(run('arduino-uno', '13', 'digitalWrite(13, LOW); Serial.println(digitalRead(13));', short)).toEqual(['0']);
+    expect(run('arduino-uno', '13', 'digitalWrite(13, HIGH); Serial.println(digitalRead(13));')).toEqual(['1']);
+  });
+  it('mode switch: HIGH, INPUT (reads solver), OUTPUT again low', () => {
+    expect(run('arduino-uno', '13', 'digitalWrite(13, HIGH); Serial.println(digitalRead(13)); pinMode(13, INPUT); Serial.println(digitalRead(13)); pinMode(13, OUTPUT); digitalWrite(13, LOW); Serial.println(digitalRead(13));')).toEqual(['1', '0', '0']);
+  });
+  it('PWM pin: analogWrite(255) reads 1 and analogWrite(0) reads 0 on an unloaded pin', () => {
+    expect(run('arduino-uno', '9', 'analogWrite(9, 255); Serial.println(digitalRead(9)); analogWrite(9, 0); Serial.println(digitalRead(9));')).toEqual(['1', '0']);
   });
 });
