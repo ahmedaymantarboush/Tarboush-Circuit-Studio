@@ -4959,15 +4959,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!m || !keyOk(args[0], 'getString')) return typeof args[1] === 'string' ? args[1] : '';
         const e = m.get(args[0]);
         if (Array.isArray(args[1])) {
-          // getString(key, char* buf, maxLen): copies the text and its NUL, returns the length, 0 when the buffer is too small
+          // getString(key, char* buf, maxLen): copies the text and its NUL, returns strlen+1, 0 when the buffer is too small
           const maxLen = Math.trunc(Number(args[2]));
           if (!e || e.t !== 's' || !(maxLen > e.v.length) || args[1].length <= e.v.length) return 0;
           const dst = args[1] as any[];
           for (let i = 0; i < e.v.length; i++) dst[i] = mkChar(e.v.charCodeAt(i) & 0xff);
           dst[e.v.length] = mkChar(0);
-          return e.v.length;
+          return e.v.length + 1; // nvs_get_str length includes the zero terminator
         }
         return e && e.t === 's' ? e.v : typeof args[1] === 'string' ? args[1] : '';
+      }
+      case 'getStringLength': {
+        const m = store();
+        if (!m || !keyOk(args[0], 'getStringLength')) return 0;
+        const e = m.get(args[0]);
+        return e && e.t === 's' ? e.v.length + 1 : 0; // includes the zero terminator
       }
       case 'putBytes': {
         const m = store();

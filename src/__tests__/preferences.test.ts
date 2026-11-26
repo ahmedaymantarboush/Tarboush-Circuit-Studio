@@ -90,13 +90,13 @@ describe('Preferences', () => {
     expect(run('', P('unsigned int n = p.getUInt("boot", 0); n++; p.putUInt("boot", n); Serial.println(n); p.end(); p.begin("ns", false); Serial.println(p.getUInt("boot", 0));')).out).toEqual(['1', '1']);
   });
   it('getString(key, buf, maxLen) fills the buffer and returns the length', () => {
-    expect(run('', P('p.putString("s", "hello"); char b[16]; Serial.println(p.getString("s", b, 16)); Serial.println(b);')).out).toEqual(['5', 'hello']);
+    expect(run('', P('p.putString("s", "hello"); char b[16]; Serial.println(p.getString("s", b, 16)); Serial.println(b);')).out).toEqual(['6', 'hello']);
   });
   it('getString into a buffer that is too small returns 0 and leaves it alone', () => {
     expect(run('', P('p.putString("s", "hello"); char b[16] = "zz"; Serial.println(p.getString("s", b, 5)); Serial.println(b);')).out).toEqual(['0', 'zz']);
   });
   it('getString with maxLen exactly length+1 fits', () => {
-    expect(run('', P('p.putString("s", "hello"); char b[6]; Serial.println(p.getString("s", b, 6)); Serial.println(b);')).out).toEqual(['5', 'hello']);
+    expect(run('', P('p.putString("s", "hello"); char b[6]; Serial.println(p.getString("s", b, 6)); Serial.println(b);')).out).toEqual(['6', 'hello']);
   });
   it('getString into a buffer on a missing key returns 0', () => {
     expect(run('', P('char b[8] = "q"; Serial.println(p.getString("none", b, 8)); Serial.println(b);')).out).toEqual(['0', 'q']);
@@ -126,9 +126,12 @@ describe('Preferences', () => {
     expect(run('', P('uint8_t a[2] = {1, 2}; Serial.println(p.putBytes("b", a, 0)); Serial.println(p.isKey("b"));')).out).toEqual(['0', '0']);
   });
   it('getString writes the terminating NUL over old buffer contents', () => {
-    expect(run('', P('p.putString("s", "hi"); char b[8] = "abcdefg"; Serial.println(p.getString("s", b, 8)); Serial.println(b);')).out).toEqual(['2', 'hi']);
+    expect(run('', P('p.putString("s", "hi"); char b[8] = "abcdefg"; Serial.println(p.getString("s", b, 8)); Serial.println(b);')).out).toEqual(['3', 'hi']);
   });
   it('getString refuses when the real array is smaller than the text even if maxLen is large', () => {
     expect(run('', P('p.putString("s", "hello"); char b[3] = "x"; Serial.println(p.getString("s", b, 99)); Serial.println(b);')).out).toEqual(['0', 'x']);
+  });
+  it('getStringLength is strlen+1 for a string key and 0 otherwise', () => {
+    expect(run('', P('p.putString("s", "hello"); p.putInt("i", 1); Serial.println(p.getStringLength("s")); Serial.println(p.getStringLength("i")); Serial.println(p.getStringLength("none"));')).out).toEqual(['6', '0', '0']);
   });
 });
