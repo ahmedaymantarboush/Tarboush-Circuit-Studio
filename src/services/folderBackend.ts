@@ -13,6 +13,8 @@ export interface FolderBackend {
   kind: FolderKind;
   writable: boolean;
   unavailableReason?: string;
+  /** Desktop only: the id of the picked folder, which the git calls (vcs:*) use. Null before a pick and on the web, where git is not available. */
+  readonly rootId?: string | null;
   /** Opens the native/browser picker. Resolves to null when the user cancels. */
   pick(): Promise<{ name: string } | null>;
   list(rel?: string): Promise<FolderEntry[]>;
@@ -53,6 +55,7 @@ export function desktopBackend(api: any): FolderBackend {
   const need = () => { if (!rootId) throw new Error('No folder is open. Pick a folder first.'); return rootId; };
   return {
     kind: 'desktop', writable: true,
+    get rootId() { return rootId; },
     async pick() { const r = await unwrap<{ rootId: string; name: string } | null>(api.pick()); if (!r) return null; rootId = r.rootId; return { name: r.name }; },
     async list(rel = '') { return unwrap<FolderEntry[]>(api.list({ rootId: need(), path: rel })); },
     async read(rel) { return unwrap<string>(api.read({ rootId: need(), path: rel })); },
