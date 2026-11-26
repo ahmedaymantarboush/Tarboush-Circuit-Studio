@@ -187,6 +187,22 @@
       "notes": "Open-loop gain 100 V/mV typ, output swing VS - 1.5 V high and 5-20 mV low, pin table for src/parts lm358 (generic-model). Referenced not copied; parameters only."
     },
     {
+      "name": "LM741 operational amplifier datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/lm741.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin functions, +/-10 to +/-22 V supply, 200 V/mV typ gain, +/-14 V typ swing and 0.5 V/us slew for lm741 (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "LM393 / LM2903 dual comparators datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/lm393.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table, open-collector output, 200 V/mV typ gain and 110 mV typ low-level output at 4 mA for lm393 (generic-model). Referenced not copied; parameters only."
+    },
+    {
       "name": "xx555 Precision Timers datasheet (Texas Instruments)",
       "url": "https://www.ti.com/lit/ds/symlink/ne555.pdf",
       "licence": "proprietary-own",
