@@ -605,7 +605,7 @@ function tokenizeC(code: string): Token[] {
       i += 2;
       continue;
     }
-    if ('+-*/%&|^~!<>=?:.'.includes(ch)) {
+    if ('+-*/%&|^~!<>=?:.@$'.includes(ch)) {
       tokens.push({ type: 'op', value: ch, line });
       i++;
       continue;
@@ -1405,7 +1405,7 @@ class CParser {
 
   private parseMul(): ExprNode {
     let left = this.parseUnary();
-    while (['*', '/', '%'].includes(this.peek().value)) {
+    while (['*', '/', '%', '@'].includes(this.peek().value)) {
       const op = this.next().value;
       left = { kind: 'bin', op, left, right: this.parseUnary() };
     }
@@ -1430,7 +1430,17 @@ class CParser {
         return { kind: 'call', callee: { kind: 'id', name: '__cast' }, args: [{ kind: 'str', value: words.join(' ') }, operand] };
       }
     }
-    return this.parsePostfix();
+    return this.parsePower();
+  }
+
+  /** Python a ** b (written $ by the MicroPython transpiler): binds tighter than a unary minus on its left, right-associative. */
+  private parsePower(): ExprNode {
+    const base = this.parsePostfix();
+    if (this.peek().value === '$') {
+      this.next();
+      return { kind: 'bin', op: '$', left: base, right: this.parseUnary() };
+    }
+    return base;
   }
 
   private parsePostfix(): ExprNode {
@@ -1615,6 +1625,27 @@ function unterminatedString(l: string): boolean {
   return q !== '';
 }
 
+/** `//` and `**` (and the compound forms //=, **=, /=, %=) become operators the parser knows: @ is floor division, $ is power, so C comments and pointer syntax never see them. */
+function rewritePyOps(t: string): string {
+  if (!/\/\/|\*\*|\/=|%=/.test(t) || t.startsWith('#')) return t;
+  const strs: string[] = [];
+  let m = '';
+  for (let i = 0, q = ''; i < t.length; i++) {
+    const c = t[i];
+    if (q) { strs[strs.length - 1] += c; if (c === '\\' && i + 1 < t.length) strs[strs.length - 1] += t[++i]; else if (c === q) { q = ''; m += '\u0001' + (strs.length - 1) + '\u0001'; } continue; }
+    if (c === '"' || c === "'") { q = c; strs.push(c); continue; }
+    m += c;
+  }
+  if (/["']/.test(m)) return t; // an unterminated string: leave it to the parser
+  const cm = /^([^=\s][^=]*?)\s*(\*\*|\/\/|\/|%)=\s*(.+)$/.exec(m);
+  if (cm && !/^\s*(if|elif|while|for|def|return|print|assert)\b/.test(cm[1])) {
+    const op = cm[2] === '**' ? '$' : cm[2] === '//' ? '@' : cm[2];
+    m = `${cm[1].trim()} = ${cm[1].trim()} ${op} (${cm[3]})`;
+  }
+  m = m.replace(/(?<=[\w)\]\u0001])\s*\*\*\s*(?=[\w(\-+.\u0001])/g, ' $ ').replace(/(?<=[\w)\]\u0001])\s*\/\/\s*(?=[\w(\-+.\u0001])/g, ' @ ');
+  return m.replace(/\u0001(\d+)\u0001/g, (_x, k) => strs[Number(k)]);
+}
+
 function transpileMicroPythonToCLike(src: string): string {
   const lines = splitOneLineBlocks(src.replace(/\r\n/g, '\n').split('\n'));
   const out: string[] = [];
@@ -1639,7 +1670,7 @@ function transpileMicroPythonToCLike(src: string): string {
       const qCount = (before.match(/["']/g) ?? []).length;
       if (qCount % 2 === 0) rawLine = before;
     }
-    const trimmed = rawLine.trim();
+    const trimmed = rewritePyOps(rawLine.trim());
     if (!trimmed) continue;
     if (trimmed.startsWith('import ') || trimmed.startsWith('from ')) continue;
 
@@ -4160,6 +4191,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return txt.repeat(n);
         }
         if (this.languageMode === 'micropython' && (isPyList(l) || isPyList(r)) && !['&&', '||'].includes(expr.op)) return this.listOp(expr.op, l, r);
+        if (this.languageMode === 'micropython' && ['+', '-', '*', '/', '%', '@', '$'].includes(expr.op)) {
+          const pr = this.pyArith(expr.op, l, r);
+          if (pr) return pr.v;
+        }
         if (expr.op === '+' || expr.op === '-') {
           // a C string used as a pointer (literal, const char* variable, c_str()): pointer arithmetic, not String concatenation
           if (typeof l === 'string' && typeof r === 'number' && this.isStrPtrNode(expr.left, scope)) l = new CPtr(strToCharArray(l), 0);
@@ -4670,10 +4705,40 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; 0 was used`, 0);
   }
   /** src * n: an empty source gives an empty list at once; the count is checked on its own before any loop runs. */
+  /** Python arithmetic where it differs from C: true division, floor division, modulo with the divisor's sign, **, and the TypeErrors for None and for text mixed with numbers. Undefined for the ordinary path. */
+  private pyArith(op: string, l: any, r: any): { v: any } | undefined {
+    const textL = typeof l === 'string' || l instanceof CChar;
+    const textR = typeof r === 'string' || r instanceof CChar;
+    const opName = op === '@' ? '//' : op === '$' ? '**' : op;
+    if (l === undefined || r === undefined) return { v: this.libcFail('TypeError', `the operator ${opName} cannot be used with None (TypeError in MicroPython); 0 was used`, 0) };
+    if ((textL || textR) && !(textL && textR && op === '+')) return { v: this.libcFail('TypeError', `the operator ${opName} cannot be used with this mix of text and numbers (TypeError in MicroPython); 0 was used`, 0) };
+    if (typeof l !== 'number' || typeof r !== 'number') return undefined;
+    const zero = (): { v: any } => ({ v: this.libcFail('ZeroDivisionError', `division by zero with ${opName} (ZeroDivisionError in MicroPython, the program would stop); 0 was returned`, 0) });
+    const exact = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) && !Number.isSafeInteger(v) ? { v: this.libcFail(opName, 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) } : { v });
+    const floatShown = (v: number): { v: any } => (Number.isInteger(v) ? { v: this.libcFail('float-print', `a float result of ${opName} that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`, v) } : { v });
+    const mixed = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) ? exact(v) : floatShown(v));
+    switch (op) {
+      case '+': return mixed(l + r);
+      case '-': return mixed(l - r);
+      case '*': return mixed(l * r);
+      case '/': return r === 0 ? zero() : floatShown(l / r);
+      case '@': return r === 0 ? zero() : Number.isInteger(l) && Number.isInteger(r) ? { v: Math.floor(l / r) } : floatShown(Math.floor(l / r));
+      case '%': return r === 0 ? zero() : Number.isInteger(l) && Number.isInteger(r) ? { v: ((l % r) + r) % r } : floatShown(((l % r) + r) % r);
+      case '$': {
+        if (r < 0 && l === 0) return zero();
+        const v = Math.pow(l, r);
+        if (Number.isNaN(v)) return { v: this.libcFail('**', 'the result is not a real number (MicroPython gives a complex number or raises); 0 was returned', 0) };
+        if (Number.isInteger(l) && Number.isInteger(r) && r >= 0 && !Number.isSafeInteger(v)) return { v: this.libcFail('**', 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) };
+        return Number.isInteger(v) && r < 0 ? floatShown(v) : { v };
+      }
+      default: return undefined;
+    }
+  }
   /** Augmented assignment (+=, *=, ...) when the target holds a MicroPython list or text: the same limits and loud notices on every target form. Returns the value to store, or undefined for the ordinary path. */
   private pyAug(op: string, cur: unknown, val: unknown): { v: any } | undefined {
     const textCur = cur instanceof CChar || typeof cur === 'string';
     const textVal = val instanceof CChar || typeof val === 'string';
+    if (!isPyList(cur) && (cur === undefined || val === undefined || (typeof cur === 'number' && textVal))) return { v: this.libcFail('TypeError', `the operator ${op} cannot be used with None or with a number and text together (TypeError in MicroPython); the value was left unchanged`, cur) };
     if (isPyList(cur)) {
       if (op === '+=' && isPyList(val)) {
         if (cur.length + val.length > MAX_PY_LIST) return { v: this.listFull('+=', cur) };

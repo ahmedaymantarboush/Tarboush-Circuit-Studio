@@ -25,5 +25,6 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 | MicroPython: try/except, classes, nested-def scoping and tuple unpacking are not checked here | src/simulation/cPythonRuntime.ts |
 | MicroPython: comparison results and True/False print as 1/0 instead of True/False (named on the Sim bus at each print) | src/simulation/cPythonRuntime.ts, src/__tests__/mpyNone.test.ts |
 | MicroPython: range() with a step that is not a plain number uses step 1 (named on the Sim bus) | src/simulation/cPythonRuntime.ts |
+| MicroPython `//`, `**`, `//=`, `**=`, `%` (Python signs) and `/` follow Python values. The simulator keeps no int/float types, so a float that is a whole number (8 / 2, 7.5 // 2) prints without ".0", integer results beyond 2**53 and complex results are refused; each gives a Sim notice. int mixed with text or None, and division by zero, give a Sim notice and a safe value instead of the TypeError or ZeroDivisionError. | Float typing and big integers are not modelled. | Sim notice (generic-model) |
 
 Windows and macOS behaviour is separate and also unverified until a person runs it.
