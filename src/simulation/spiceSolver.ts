@@ -110,12 +110,27 @@ interface Mosfet {
   kp: number;
 }
 
+/**
+ * Deterministic start-up kick for circuits balanced exactly on an unstable equilibrium (a comparator or
+ * relaxation oscillator whose inputs start equal): a seeded offset of up to +-2 mV, per part id. Off unless
+ * project.simulation.noise.enabled is true. A kick to get oscillation started, not a model of a part's offset.
+ */
+export function noiseKick(noise: { enabled?: boolean; seed?: number } | undefined, id: string): number {
+  if (!noise?.enabled) return 0;
+  let h = 2166136261 ^ ((noise.seed ?? 0) | 0);
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; h = Math.imul(h, 3266489917); h ^= h >>> 16;
+  return (((h >>> 0) / 4294967295) * 2 - 1) * 2e-3;
+}
+
 interface OpAmp {
   id: string;
   nP: number;
   nM: number;
   nOut: number;
   nVcc: number;
+  /** Seeded start-up kick (V), referred to the inputs; 0 unless project.simulation.noise.enabled. */
+  vos: number;
 }
 
 interface Junction {
@@ -142,6 +157,8 @@ export interface SpiceMemoryState {
   inductorVoltages: Record<string, number>;
   /** Last accepted adaptive sub-step (s); warm start for the next frame. */
   adaptiveStepSec?: number;
+  /** Op-amp output region (linear / clamped to a rail) at the end of the last frame: a latching comparator or relaxation oscillator keeps its state between frames. */
+  opampRails?: Record<string, 'linear' | 'high' | 'low'>;
   simTimeSec: number;
   /** Live behavioral-part instances (SDK behavior.ts), keyed by component id. */
   behaviors: Record<string, PartBehavior>;
@@ -661,6 +678,7 @@ export function solveCircuitElectricalNetwork(
         nM: getNetIdx(pinEndpointKey(comp.id, 'IN1-')),
         nOut: getNetIdx(pinEndpointKey(comp.id, 'OUT1')),
         nVcc: getNetIdx(pinEndpointKey(comp.id, 'VCC')),
+        vos: noiseKick(project.simulation?.noise, comp.id),
       });
     }
   }
@@ -778,6 +796,7 @@ export function solveCircuitElectricalNetwork(
     diodeGuess.set(`${b.id}:bc`, memory.diodeVoltages[`${b.id}:bc`] ?? 0);
   }
   const opampState = new Map<string, 'linear' | 'high' | 'low'>();
+  if (!options.dcOp && memory.opampRails) for (const o of opampList) { const r = memory.opampRails[o.id]; if (r) opampState.set(o.id, r); }
   let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
@@ -790,6 +809,10 @@ export function solveCircuitElectricalNetwork(
     // the trap step and re-solve it as backward Euler, which is L-stable and cannot ring.
     const entryJunctionV = new Map(diodeGuess);
     const entryOpampState = new Map(opampState);
+    // Op-amps that just left a rail for 'linear' (id -> the rail they left); see the stability probe below.
+    const leftRail = new Map<string, 'high' | 'low'>();
+    // Op-amps with no remembered state (first frame / operating point) get the same probe.
+    const fresh = new Set<string>(opampList.filter((o) => !entryOpampState.has(o.id) && !(memory.opampRails && memory.opampRails[o.id])).map((o) => o.id));
     let forceBE = false;
     for (let beRetry = 0; beRetry < 2; beRetry++) {
     let stepConverged = false;
@@ -1066,6 +1089,7 @@ export function solveCircuitElectricalNetwork(
         if (o.nP > 0) G[row][o.nP - 1] -= 1e5;
         if (o.nM > 0) G[row][o.nM - 1] += 1e5;
         G[row][row] -= 25;
+        I[row] = 1e5 * o.vos;
       } else {
         const vcc = nodeV[o.nVcc] || 5;
         I[row] = state === 'high' ? Math.max(0.2, vcc - 1.5) : 0.01;
@@ -1117,19 +1141,46 @@ export function solveCircuitElectricalNetwork(
       const high = Math.max(0.2, vcc - 1.5);
       const low = 0.01;
       if (prev === 'linear') {
-        if (o.nOut > 0 && nextV[o.nOut] > high) next = 'high';
-        else if (o.nOut > 0 && nextV[o.nOut] < low) next = 'low';
+        // Coming straight back to the rail it just left means the linear solution is the unstable
+        // equilibrium of a positive-feedback loop (it solves beyond the rail it left): take the other rail.
+        const came = leftRail.get(o.id);
+        if (o.nOut > 0 && nextV[o.nOut] > high) next = came === 'high' ? 'low' : 'high';
+        else if (o.nOut > 0 && nextV[o.nOut] < low) next = came === 'low' ? 'high' : 'low';
       } else {
-        const vWant = 1e5 * (nextV[o.nP] - nextV[o.nM]);
-        if (prev === 'high' && vWant < high) next = 'linear';
-        else if (prev === 'low' && vWant > low) next = 'linear';
+        const vWant = 1e5 * (nextV[o.nP] - nextV[o.nM] + o.vos);
+        // Leave a rail toward the region the input demand points at. With positive feedback the
+        // linear solution is the unstable equilibrium (wrong sign), so a demand past the opposite
+        // rail goes straight there instead of through 'linear' (which would bounce back).
+        if (prev === 'high' && vWant < high) next = vWant < low ? 'low' : 'linear';
+        else if (prev === 'low' && vWant > low) next = vWant > high ? 'high' : 'linear';
       }
       if (next !== prev) {
+        if (next === 'linear' && prev !== 'linear') leftRail.set(o.id, prev);
         opampState.set(o.id, next);
         settled = false;
       }
       void k;
     });
+    // Stability probe for an op-amp that just came off a rail into 'linear'. With positive feedback
+    // (a comparator with hysteresis, a relaxation oscillator) the linear system has an unstable
+    // equilibrium between the thresholds, and Newton lands on it and sits there. Nudge the amplifier
+    // output equation by a small offset: negative feedback moves the output the same way (stable),
+    // positive feedback moves it the opposite way (unstable), so we hand the op-amp to the opposite rail.
+    if (settled && (leftRail.size > 0 || fresh.size > 0)) {
+      opampList.forEach((o, k) => {
+        const origin = leftRail.get(o.id) ?? (fresh.has(o.id) ? (o.vos > 0 ? 'low' : 'high') : undefined);
+        if (origin === undefined || (opampState.get(o.id) ?? 'linear') !== 'linear' || o.nOut <= 0) return;
+        leftRail.delete(o.id);
+        fresh.delete(o.id);
+        const probe = I.slice();
+        probe[numNodes + sourceList.length + k] += 1e-3;
+        const nudged = solveLinearSystem(G, probe);
+        if (nudged[o.nOut - 1] - nextV[o.nOut] < 0) {
+          opampState.set(o.id, origin === 'low' ? 'high' : 'low');
+          settled = false;
+        }
+      });
+    }
 
     nodeV = nextV;
     branchCurrents = solved.slice(numNodes, numNodes + sourceList.length);
@@ -1333,6 +1384,7 @@ export function solveCircuitElectricalNetwork(
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  if (opampList.length > 0) { memory.opampRails = {}; for (const o of opampList) memory.opampRails[o.id] = opampState.get(o.id) ?? 'linear'; }
   for (const b of bjtList) {
     memory.diodeVoltages[`${b.id}:be`] = diodeGuess.get(`${b.id}:be`) ?? 0;
     memory.diodeVoltages[`${b.id}:bc`] = diodeGuess.get(`${b.id}:bc`) ?? 0;

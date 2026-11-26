@@ -372,7 +372,11 @@ export interface TcsProject {
   wires: TcsWire[];
   activeBoardId: string;
   /** Per-project simulation options. */
-  simulation?: { startFromDcOperatingPoint?: boolean };
+  simulation?: {
+    startFromDcOperatingPoint?: boolean;
+    /** Deterministic start-up kick for balanced circuits (e.g. relaxation oscillators). Off unless enabled; same seed, same result. */
+    noise?: { enabled?: boolean; seed?: number };
+  };
   customComponents?: ComponentDefinition[];
   customBoards?: BoardDefinition[];
   notes?: string;
