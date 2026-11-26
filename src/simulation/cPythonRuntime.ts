@@ -1,3 +1,5 @@
+import { RadioEngine } from './radio';
+import { WL, type RadioScenario, type RadioEvent } from './radio/types';
 import type {
   BoardDefinition,
   CpuDebugSnapshot,
@@ -17,6 +19,10 @@ import { getHostFrameSource } from '../services/hostFrames';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
 
 export interface PeripheralBusCallbacks {
+  /** Optional project scenario for the simulated Wi-Fi/BLE radio (virtual APs, hosts, BLE peripherals). */
+  radioScenario?: () => RadioScenario | undefined;
+  /** Every radio event (state, scan, packets). Simulated: generic-model / visual-only. */
+  onRadioEvent?: (e: RadioEvent) => void;
   onSerialOut: (text: string) => void;
   onProtocolEvent: (ev: Omit<ProtocolEvent, 'id' | 'timeMs'>) => void;
   readPinVoltage: (pinIdOrGpio: string | number) => number;
@@ -143,6 +149,12 @@ const C_TYPE_KEYWORDS = new Set([
 
 /** Library classes that can be declared without parentheses: `Servo s;`, `MPU6050 mpu;`, `RTC_DS3231 rtc;`. */
 const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280']);
+
+/** Used when the project defines no radio scenario. Open AP so legacy esp_wifi_connect() demos still connect. */
+const DEFAULT_RADIO_SCENARIO: RadioScenario = {
+  wifi: { aps: [{ ssid: 'VirtualAP-2.4GHz', auth: 'open', channel: 6, rssi: -45,
+    dhcp: { ip: '192.168.4.12', gateway: '192.168.4.1', netmask: '255.255.255.0', dns: '192.168.4.1' }, connectDelayMs: 800 }] },
+};
 
 function preprocessCCode(raw: string): { code: string; defines: Map<string, string> } {
   const defines = new Map<string, string>();
@@ -989,6 +1001,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const constants: Record<string, any> = {
       HIGH: 1,
       LOW: 0,
+      WL_CONNECTED: 3, WL_NO_SSID_AVAIL: 1, WL_CONNECT_FAILED: 4, WL_DISCONNECTED: 6, WL_IDLE_STATUS: 0, WL_SCAN_COMPLETED: 2, WL_CONNECTION_LOST: 5, WL_NO_SHIELD: 255,
+      WIFI_STA: 1, WIFI_AP: 2, WIFI_AP_STA: 3, WIFI_OFF: 0,
+      ESP_OK: 0,
       OUTPUT: 1,
       INPUT: 0,
       INPUT_PULLUP: 2,
@@ -1038,6 +1053,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       GPIOD: { __stmPort: 'D', ODR: 0 },
       huart1: { __uart: 1 },
       huart2: { __uart: 2 },
+      WiFi: { __wifi: 1 },
       Serial: { __serial: 1 },
       Serial1: { __serial: 1 },
       Wire: { __wire: 1 },
@@ -1672,6 +1688,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    */
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
+    if (this.radio) this.radioEngine();
     const maxOpsPerTick = 4500;
 
     // Sync AVR bare-metal DDRx/PORTx registers if modified directly in code
@@ -2368,14 +2385,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'esp_event_loop_create_default':
         return 0;
       case 'esp_wifi_init':
+      case 'esp_wifi_set_mode':
+      case 'esp_wifi_set_config':
+        this.radioEngine().wifi.begin('sta');
+        return 0;
       case 'esp_wifi_start':
+        this.radioEngine().wifi.begin('sta');
+        return 0;
       case 'esp_wifi_connect':
-        this.callbacks.onProtocolEvent({
-          bus: 'WiFi',
-          boardId: this.board.id,
-          summary: `ESP Wi-Fi: ${name}`,
-          detail: 'Connected to VirtualAP-2.4GHz (192.168.4.12)',
-        });
+        // No config struct is parsed: connects to the default simulated AP (keeps old demos working).
+        this.radioEngine().wifi.connect(DEFAULT_RADIO_SCENARIO.wifi!.aps[0].ssid, '');
+        return 0;
+      case 'esp_wifi_disconnect':
+        this.radioEngine().wifi.disconnect();
+        return 0;
+      case 'esp_wifi_stop':
+        this.radioEngine().wifi.stop();
         return 0;
 
       // ---- Arduino & Shared C++ API ----
@@ -2563,6 +2588,59 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  private radio: RadioEngine | null = null;
+  /** Lazily created simulated radio. Virtual time follows the firmware clock (simTimeMs). */
+  radioEngine(): RadioEngine {
+    if (!this.radio) {
+      this.radio = new RadioEngine(this.callbacks.radioScenario?.() ?? DEFAULT_RADIO_SCENARIO);
+      this.radio.subscribe((e) => {
+        this.callbacks.onRadioEvent?.(e);
+        const say = (summary: string, detail: string) =>
+          this.callbacks.onProtocolEvent({ bus: 'WiFi', boardId: this.board.id, summary, detail: `[SIMULATED] ${detail}` });
+        if (e.kind === 'wifi-sta-connected') say('Wi-Fi connected', `${e.ssid} ch${e.channel}`);
+        else if (e.kind === 'wifi-got-ip') say('Wi-Fi got IP', `${e.ip} gw ${e.gateway}`);
+        else if (e.kind === 'wifi-sta-disconnected') say('Wi-Fi disconnected', `${e.ssid ?? '-'} reason ${e.reason}`);
+        else if (e.kind === 'wifi-scan-done') say('Wi-Fi scan done', `${e.networks.length} networks`);
+      });
+    }
+    const r = this.radio;
+    const dt = this.simTimeMs - r.now();
+    if (dt > 0) r.advance(dt);
+    return r;
+  }
+
+  /** Arduino `WiFi` object backed by the simulated radio (generic-model, not a real measurement). */
+  private invokeWifi(method: string, args: any[]): any {
+    const r = this.radioEngine();
+    const w = r.wifi;
+    const st = w.state();
+    switch (method) {
+      case 'mode': w.begin(Number(args[0]) === 2 ? 'ap' : Number(args[0]) === 3 ? 'apsta' : 'sta'); return 1;
+      case 'begin': w.connect(String(args[0] ?? ''), String(args[1] ?? '')); return WL.DISCONNECTED;
+      case 'status': return st.wlStatus;
+      case 'isConnected': return st.conn === 'connected' ? 1 : 0;
+      case 'localIP': return st.ip ?? '0.0.0.0';
+      case 'gatewayIP': return st.gateway ?? '0.0.0.0';
+      case 'subnetMask': return st.netmask ?? '0.0.0.0';
+      case 'dnsIP': return st.dns ?? '0.0.0.0';
+      case 'SSID':
+        return args.length ? (st.scan[Number(args[0])]?.ssid ?? '') : (st.conn === 'connected' ? st.ssid ?? '' : '');
+      case 'RSSI':
+        return args.length ? (st.scan[Number(args[0])]?.rssi ?? 0) : (st.conn === 'connected' ? st.rssi ?? 0 : 0);
+      case 'channel': return args.length ? (st.scan[Number(args[0])]?.channel ?? 0) : (st.channel ?? 0);
+      case 'scanNetworks': {
+        if (st.mode === 'off') w.begin('sta');
+        w.scan();
+        // Blocking scan like the real API: virtual time advances 1.5 s.
+        this.simTimeMs += 1500;
+        r.advance(1500);
+        return w.state().scan.length;
+      }
+      case 'disconnect': w.disconnect(); return 1;
+      default: return 0;
+    }
+  }
+
   private invokeMethod(
     obj: any,
     _objNode: ExprNode,
@@ -2605,6 +2683,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (obj.__pyAdc !== undefined && (method === 'read_u16' || method === 'read')) {
       return this.readAnalogRaw(obj.__pyAdc);
     }
+
+    if (obj.__wifi) return this.invokeWifi(method, args);
 
     // Serial
     if (obj.__serial) {
