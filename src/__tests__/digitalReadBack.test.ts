@@ -84,3 +84,12 @@ describe('boards whose LED_BUILTIN pin is not on the header read it back', () =>
     expect(run(kind, 'LED_BUILTIN', 'digitalWrite(LED_BUILTIN, HIGH); Serial.println(digitalRead(LED_BUILTIN)); digitalWrite(LED_BUILTIN, LOW); Serial.println(digitalRead(LED_BUILTIN));')).toEqual(['1', '0']);
   });
 });
+
+describe('a pin the board does not have keeps the missing-pin behaviour', () => {
+  it.each([['arduino-uno', '999'], ['rp2350-pico2', '99'], ['rp2350-pico2', '-2'], ['arduino-uno', '-2']])('%s pin %s: write HIGH then digitalRead is 0, not an invented pin', (board, pin) => {
+    expect(run(board, pin, `pinMode(${pin}, OUTPUT); digitalWrite(${pin}, HIGH); Serial.println(digitalRead(${pin}));`)).toEqual(['0']);
+  });
+  it('a board with a declared LED pin still does not read back its neighbour GPIO24', () => {
+    expect(run('rp2350-pico2', '24', 'pinMode(24, OUTPUT); digitalWrite(24, HIGH); Serial.println(digitalRead(24));')).toEqual(['0']);
+  });
+});
