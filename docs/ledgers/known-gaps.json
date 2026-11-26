@@ -172,12 +172,12 @@
     {
       "id": "desktop-git-clone-size",
       "area": "desktop-security",
-      "summary": "GitHub clone (desktop/vcs.cjs) has no size or depth bound: a very large repository can fill the disk. Clone is user-initiated and restricted to https://github.com, so exposure is limited to what the user chooses to clone.",
+      "summary": "GitHub clone (desktop/vcs.cjs) had no size or depth bound: a very large repository could fill the disk. Clone is user-initiated and restricted to https://github.com.",
       "severity": "low",
-      "status": "open",
+      "status": "mitigated",
       "owner": "desktop",
       "evidence": "desktop/vcs.cjs",
-      "nextStep": "Shallow clone (depth 1) was attempted: isomorphic-git accepts depth, but pull/push/checkout flows around shallow clones are unverified by us (fetch without depth, branch switching, push from a shallow HEAD). Decide: depth 1 with full-history deepening on demand, or a pre-clone size probe via the GitHub API. Then test clone+commit+push+pull on a shallow clone of a real repository.",
+      "nextStep": "Clone now uses depth 1 (p0/vcs-clone-depth; verified end-to-end on a real repository: shallow clone, status, fetch + fast-forward merge + checkout pull path). A pull fetches without depth and deepens history on first update, which is intended. Remaining: measure a very large repository's shallow-clone footprint once on a real machine, then close.",
       "added": "2026-11-26"
     }
   ]
