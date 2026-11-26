@@ -1,0 +1,268 @@
+import {
+  WL, WIFI_REASON, WIFI_AUTH_CODE,
+  type RadioScenario, type RadioListener, type RadioEvent, type WifiState, type BleState,
+  type PacketLogEntry, type PacketProto, type ScannedNetwork, type VirtualAp, type VirtualBlePeripheral,
+  type BleAdvReport, type GattCharacteristic, type BleRole,
+} from './types';
+
+/** Deterministic, virtual-time radio engine. generic-model / visual-only: see types.ts. */
+export class RadioEngine {
+  private t = 0;
+  private seq = 0;
+  private listeners = new Set<RadioListener>();
+  private timers: { at: number; id: number; fn: () => void }[] = [];
+  private timerId = 0;
+  readonly wifi: WifiApi;
+  readonly ble: BleApi;
+  readonly scenario: RadioScenario;
+
+  constructor(scenario: RadioScenario = {}) {
+    this.scenario = scenario;
+    const host: Host = {
+      now: () => this.t,
+      emit: (e) => this.emit(e),
+      after: (ms, fn) => this.after(ms, fn),
+      packet: (dir, proto, summary, detail) => this.packet(dir, proto, summary, detail),
+    };
+    this.wifi = new WifiApi(host, scenario);
+    this.ble = new BleApi(host, scenario);
+  }
+  now(): number { return this.t; }
+  subscribe(l: RadioListener): () => void { this.listeners.add(l); return () => this.listeners.delete(l); }
+  /** Move virtual time forward; due timers run in order. Nothing runs in real time. */
+  advance(ms: number): void {
+    const end = this.t + Math.max(0, ms);
+    for (;;) {
+      this.timers.sort((a, b) => a.at - b.at || a.id - b.id);
+      const next = this.timers[0];
+      if (!next || next.at > end) break;
+      this.timers.shift();
+      this.t = Math.max(this.t, next.at);
+      next.fn();
+    }
+    this.t = end;
+  }
+  private after(ms: number, fn: () => void): number {
+    const id = ++this.timerId; this.timers.push({ at: this.t + ms, id, fn }); return id;
+  }
+  private emit(e: RadioEvent): void { for (const l of [...this.listeners]) l(e); }
+  private packet(dir: 'tx' | 'rx', proto: PacketProto, summary: string, detail?: Record<string, unknown>): PacketLogEntry {
+    const entry: PacketLogEntry = { seq: ++this.seq, tMs: this.t, dir, proto, summary, detail, simulated: true };
+    this.wifi.log(entry); this.ble.log(entry);
+    this.emit({ kind: 'packet', entry });
+    return entry;
+  }
+}
+
+interface Host {
+  now(): number;
+  emit(e: RadioEvent): void;
+  after(ms: number, fn: () => void): number;
+  packet(dir: 'tx' | 'rx', proto: PacketProto, summary: string, detail?: Record<string, unknown>): PacketLogEntry;
+}
+
+function fakeBssid(ssid: string): string {
+  let h = 2166136261;
+  for (const c of ssid) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const b = [0x02, (h >>> 24) & 255, (h >>> 16) & 255, (h >>> 8) & 255, h & 255, ssid.length & 255];
+  return b.map(x => x.toString(16).padStart(2, '0')).join(':');
+}
+
+class WifiApi {
+  private st: WifiState = {
+    mode: 'off', conn: 'off', wlStatus: WL.NO_SHIELD, ssid: null, bssid: null, channel: null, rssi: null,
+    ip: null, gateway: null, netmask: null, dns: null, lastDisconnectReason: null, scan: [], accuracy: 'generic-model',
+  };
+  private pkts: PacketLogEntry[] = [];
+  private pending: number | null = null;
+  private gen = 0;
+  constructor(private h: Host, private sc: RadioScenario) {}
+  log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) return; this.pkts.push(e); }
+  state(): WifiState { return { ...this.st, scan: this.st.scan.map(s => ({ ...s })) }; }
+  packets(): PacketLogEntry[] { return [...this.pkts]; }
+  private set(p: Partial<WifiState>) { this.st = { ...this.st, ...p }; this.h.emit({ kind: 'wifi-state', state: this.state(), tMs: this.h.now() }); }
+  private aps(): VirtualAp[] { return this.sc.wifi?.aps ?? []; }
+
+  begin(mode: 'sta' | 'ap' | 'apsta' = 'sta') {
+    this.set({ mode, conn: 'idle', wlStatus: WL.DISCONNECTED });
+  }
+  stop() { this.gen++; this.set({ mode: 'off', conn: 'off', wlStatus: WL.NO_SHIELD, ssid: null, bssid: null, ip: null, gateway: null, netmask: null, dns: null, channel: null, rssi: null }); }
+
+  scan() {
+    if (this.st.mode === 'off') return;
+    const g = this.gen;
+    this.set({ conn: 'scanning', wlStatus: WL.IDLE_STATUS });
+    this.h.packet('tx', 'wifi-mgmt', 'Probe request (broadcast)');
+    this.h.after(1500, () => {
+      if (g !== this.gen) return;
+      const nets: ScannedNetwork[] = this.aps().filter(a => !a.hidden).map(a => ({
+        ssid: a.ssid, bssid: a.bssid ?? fakeBssid(a.ssid), channel: a.channel, rssi: a.rssi, auth: a.auth,
+        authCode: WIFI_AUTH_CODE[a.auth], hidden: false,
+      })).sort((x, y) => y.rssi - x.rssi || x.ssid.localeCompare(y.ssid));
+      for (const n of nets) this.h.packet('rx', 'wifi-mgmt', `Beacon ${n.ssid}`, { channel: n.channel, rssi: n.rssi });
+      this.set({ scan: nets, conn: this.st.ip ? 'connected' : 'idle', wlStatus: this.st.ip ? WL.CONNECTED : WL.SCAN_COMPLETED });
+      this.h.emit({ kind: 'wifi-scan-done', networks: nets.map(n => ({ ...n })), tMs: this.h.now() });
+    });
+  }
+
+  connect(ssid: string, password = '') {
+    if (this.st.mode === 'off') this.begin('sta');
+    const g = ++this.gen;
+    if (this.pending !== null) this.pending = null;
+    this.set({ conn: 'connecting', wlStatus: WL.DISCONNECTED, ssid, ip: null, gateway: null, netmask: null, dns: null, lastDisconnectReason: null });
+    this.h.packet('tx', 'wifi-mgmt', `Probe request ${ssid}`);
+    const ap = this.aps().find(a => a.ssid === ssid);
+    if (!ap) {
+      this.h.after(1000, () => {
+        if (g !== this.gen) return;
+        this.fail(ssid, WIFI_REASON.NO_AP_FOUND, WL.NO_SSID_AVAIL);
+      });
+      return;
+    }
+    const delay = ap.connectDelayMs ?? 1000;
+    this.h.packet('rx', 'wifi-mgmt', `Probe response ${ssid}`, { channel: ap.channel, rssi: ap.rssi });
+    this.h.after(delay, () => {
+      if (g !== this.gen) return;
+      this.h.packet('tx', 'wifi-mgmt', `Authentication ${ssid}`, { auth: ap.auth });
+      if (ap.auth !== 'open' && (ap.password ?? '') !== password) {
+        this.h.packet('rx', 'wifi-mgmt', 'Authentication failed (bad key)');
+        this.fail(ssid, WIFI_REASON.AUTH_FAIL, WL.CONNECT_FAILED);
+        return;
+      }
+      const bssid = ap.bssid ?? fakeBssid(ap.ssid);
+      this.h.packet('rx', 'wifi-mgmt', `Association response ${ssid}`, { bssid });
+      this.set({ bssid, channel: ap.channel, rssi: ap.rssi });
+      this.h.emit({ kind: 'wifi-sta-connected', ssid, bssid, channel: ap.channel, tMs: this.h.now() });
+      const d = ap.dhcp ?? { ip: '192.168.4.12', gateway: '192.168.4.1', netmask: '255.255.255.0', dns: '192.168.4.1' };
+      this.h.packet('tx', 'dhcp', 'DHCP discover');
+      this.h.packet('rx', 'dhcp', `DHCP ack ${d.ip}`, { ...d });
+      this.set({ conn: 'connected', wlStatus: WL.CONNECTED, ip: d.ip, gateway: d.gateway, netmask: d.netmask, dns: d.dns });
+      this.h.emit({ kind: 'wifi-got-ip', ip: d.ip, gateway: d.gateway, netmask: d.netmask, tMs: this.h.now() });
+    });
+  }
+  private fail(ssid: string | null, reason: number, wl: number) {
+    this.set({ conn: 'failed', wlStatus: wl, lastDisconnectReason: reason, ip: null });
+    this.h.emit({ kind: 'wifi-sta-disconnected', ssid, reason, tMs: this.h.now() });
+  }
+  disconnect() {
+    const ssid = this.st.ssid; this.gen++;
+    this.set({ conn: 'disconnected', wlStatus: WL.DISCONNECTED, lastDisconnectReason: WIFI_REASON.ASSOC_LEAVE, ip: null, gateway: null, netmask: null, dns: null });
+    this.h.emit({ kind: 'wifi-sta-disconnected', ssid, reason: WIFI_REASON.ASSOC_LEAVE, tMs: this.h.now() });
+  }
+
+  private online(): boolean {
+    if (this.st.conn !== 'connected') return false;
+    const ap = this.aps().find(a => a.ssid === this.st.ssid);
+    return !!ap && ap.internet !== false;
+  }
+  private hostByName(n: string) { return this.sc.wifi?.hosts?.find(x => x.name === n); }
+  resolve(name: string): string | null {
+    if (!this.online()) return null;
+    this.h.packet('tx', 'dns', `DNS query ${name}`);
+    const host = this.hostByName(name);
+    this.h.packet('rx', 'dns', host ? `DNS answer ${host.ip}` : 'DNS NXDOMAIN', { name });
+    return host ? host.ip : null;
+  }
+  httpRequest(method: string, host: string, path: string): { status: number; body: string; headers: Record<string, string>; latencyMs: number } | null {
+    if (!this.online()) return null;
+    const h = this.hostByName(host);
+    if (!h) return null;
+    this.h.packet('tx', 'http', `${method} http://${host}${path}`);
+    const r = h.http?.[`${method} ${path}`];
+    const res = r ? { status: r.status, body: r.body, headers: r.headers ?? {} } : { status: 404, body: 'Not Found', headers: {} };
+    this.h.packet('rx', 'http', `HTTP ${res.status} (${res.body.length} bytes)`);
+    return { ...res, latencyMs: h.latencyMs ?? 50 };
+  }
+  ntp(host: string): number | null {
+    if (!this.online()) return null;
+    const h = this.hostByName(host);
+    if (!h || h.ntpEpoch === undefined) return null;
+    this.h.packet('tx', 'ntp', `NTP request ${host}`);
+    this.h.packet('rx', 'ntp', `NTP reply ${h.ntpEpoch}`);
+    return h.ntpEpoch;
+  }
+}
+
+class BleApi {
+  private role: BleRole = 'off';
+  private scanning = false;
+  private discovered: BleAdvReport[] = [];
+  private conn = new Set<string>();
+  private subs = new Set<string>();
+  private chars = new Map<string, GattCharacteristic>();
+  private pkts: PacketLogEntry[] = [];
+  private scanGen = 0;
+  constructor(private h: Host, private sc: RadioScenario) {}
+  log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) this.pkts.push(e); }
+  packets(): PacketLogEntry[] { return [...this.pkts]; }
+  state(): BleState {
+    return { role: this.role, scanning: this.scanning, advertising: false, discovered: this.discovered.map(d => ({ ...d })), connected: [...this.conn], accuracy: 'generic-model' };
+  }
+  private emitState() { this.h.emit({ kind: 'ble-state', state: this.state(), tMs: this.h.now() }); }
+  private periph(addr: string): VirtualBlePeripheral | undefined { return this.sc.ble?.peripherals.find(p => p.address === addr); }
+  private key(a: string, u: string) { return `${a}/${u}`; }
+  init(role: BleRole = 'central') { this.role = role; this.emitState(); }
+  startScan() {
+    if (this.role !== 'central') return;
+    this.scanning = true; const g = ++this.scanGen; this.discovered = [];
+    this.emitState();
+    (this.sc.ble?.peripherals ?? []).forEach((p, i) => {
+      this.h.after(100 * (i + 1), () => {
+        if (!this.scanning || g !== this.scanGen) return;
+        const adv: BleAdvReport = { address: p.address, name: p.name, rssi: p.rssi, serviceUuids: p.services.map(s => s.uuid), connectable: p.connectable !== false };
+        this.discovered.push(adv);
+        this.h.packet('rx', 'ble-ll', `ADV_IND ${p.name}`, { address: p.address, rssi: p.rssi });
+        this.h.emit({ kind: 'ble-adv', adv, tMs: this.h.now() });
+      });
+    });
+  }
+  stopScan() { this.scanning = false; this.scanGen++; this.emitState(); }
+  connect(addr: string): boolean {
+    const p = this.periph(addr);
+    if (this.role !== 'central' || !p || p.connectable === false) return false;
+    this.h.packet('tx', 'ble-ll', `CONNECT_IND ${addr}`);
+    this.conn.add(addr);
+    for (const s of p.services) for (const c of s.characteristics) this.chars.set(this.key(addr, c.uuid), { ...c, value: [...c.value] });
+    this.h.emit({ kind: 'ble-connected', address: addr, tMs: this.h.now() });
+    this.emitState();
+    return true;
+  }
+  disconnect(addr: string) {
+    if (!this.conn.delete(addr)) return;
+    this.h.packet('tx', 'ble-ll', `LL_TERMINATE_IND ${addr}`);
+    for (const k of [...this.subs]) if (k.startsWith(addr + '/')) this.subs.delete(k);
+    this.h.emit({ kind: 'ble-disconnected', address: addr, reason: 0x16, tMs: this.h.now() });
+    this.emitState();
+  }
+  private ch(addr: string, uuid: string) { return this.conn.has(addr) ? this.chars.get(this.key(addr, uuid)) : undefined; }
+  read(addr: string, uuid: string): number[] | null {
+    const c = this.ch(addr, uuid);
+    if (!c || !c.props.read) return null;
+    this.h.packet('tx', 'ble-att', `ATT read ${uuid}`);
+    this.h.packet('rx', 'ble-att', `ATT read response ${uuid}`, { value: [...c.value] });
+    return [...c.value];
+  }
+  write(addr: string, uuid: string, value: number[]): boolean {
+    const c = this.ch(addr, uuid);
+    if (!c || !c.props.write) return false;
+    c.value = [...value];
+    this.h.packet('tx', 'ble-att', `ATT write ${uuid}`, { value: [...value] });
+    this.h.emit({ kind: 'ble-write', address: addr, charUuid: uuid, value: [...value], tMs: this.h.now() });
+    return true;
+  }
+  subscribe(addr: string, uuid: string): boolean {
+    const c = this.ch(addr, uuid);
+    if (!c || !c.props.notify) return false;
+    this.subs.add(this.key(addr, uuid));
+    this.h.packet('tx', 'ble-att', `ATT write CCCD ${uuid} (enable notify)`);
+    return true;
+  }
+  /** Scenario hook: the virtual peripheral pushes a notification. Only delivered when subscribed. */
+  simulateNotify(addr: string, uuid: string, value: number[]) {
+    const c = this.ch(addr, uuid);
+    if (!c || !this.subs.has(this.key(addr, uuid))) return;
+    c.value = [...value];
+    this.h.packet('rx', 'ble-att', `ATT notification ${uuid}`, { value: [...value] });
+    this.h.emit({ kind: 'ble-notify', address: addr, charUuid: uuid, value: [...value], tMs: this.h.now() });
+  }
+}

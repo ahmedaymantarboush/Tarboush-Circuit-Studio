@@ -1,0 +1,54 @@
+// Pure helpers for the optional esp32sim engine add-on (no network, no build). Used by fetch-esp32sim.mjs and tests.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export const sha256File = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+
+/** Throws on a malformed pin file. Returns it unchanged when valid. */
+export function validatePin(pin) {
+  const bad = (m) => { throw new Error(`esp32sim pin.json: ${m}`); };
+  if (!pin || typeof pin !== 'object') bad('not an object');
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(pin.repo || '')) bad('repo must be an https github .git url');
+  if (!/^[0-9a-f]{40}$/.test(pin.commit || '')) bad('commit must be a full 40-char sha');
+  if (!['MIT', 'Apache-2.0'].includes(pin.license)) bad('license must be MIT or Apache-2.0');
+  if (!Array.isArray(pin.patches)) bad('patches must be a list');
+  for (const p of pin.patches) {
+    if (typeof p.file !== 'string' || p.file.includes('..') || path.isAbsolute(p.file)) bad(`unsafe patch path ${p.file}`);
+    if (!/^[0-9a-f]{64}$/.test(p.sha256 || '')) bad(`patch ${p.file} needs a sha256`);
+  }
+  if (!Array.isArray(pin.outputs) || !pin.outputs.length) bad('outputs missing');
+  for (const o of pin.outputs) if (o.includes('..') || path.isAbsolute(o)) bad(`unsafe output path ${o}`);
+  return pin;
+}
+
+/** Check every pinned patch file against its recorded hash. Returns a list of problems (empty = ok). */
+export function checkPatches(pin, engineDir) {
+  const problems = [];
+  for (const p of pin.patches) {
+    const f = path.join(engineDir, p.file);
+    if (!fs.existsSync(f)) problems.push(`missing patch ${p.file}`);
+    else if (sha256File(f) !== p.sha256) problems.push(`patch ${p.file} does not match its pinned sha256`);
+  }
+  return problems;
+}
+
+/** Is the engine installed under `dest` and does it match the pin? Never throws. */
+export function installStatus(pin, dest) {
+  try {
+    const f = path.join(dest, 'install.json');
+    if (!fs.existsSync(f)) return { installed: false, reason: 'not installed' };
+    const m = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (m.commit !== pin.commit) return { installed: false, reason: 'installed commit differs from the pin' };
+    const want = pin.patches.map((p) => p.sha256).join(',');
+    if ((m.patchSha256 || []).join(',') !== want) return { installed: false, reason: 'installed patches differ from the pin' };
+    for (const o of pin.outputs) {
+      const out = path.join(dest, path.basename(o));
+      if (!fs.existsSync(out)) return { installed: false, reason: `missing ${path.basename(o)}` };
+      if (m.files?.[path.basename(o)] !== sha256File(out)) return { installed: false, reason: `${path.basename(o)} changed since install` };
+    }
+    return { installed: true, reason: 'ok', manifest: m };
+  } catch (e) {
+    return { installed: false, reason: `unreadable install: ${e.message}` };
+  }
+}

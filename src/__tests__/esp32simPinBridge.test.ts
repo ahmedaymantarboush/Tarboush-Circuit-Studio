@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import {
+  Esp32Runner,
+  VIH_FRAC,
+  VIL_FRAC,
+  driveFromPin,
+  dutyFromEdges,
+  pinKey,
+  voltsToAdcRaw,
+  voltsToLogic,
+  type PinEmulator,
+  type PinEdge,
+  type PadState,
+} from '../simulation/esp32sim/pinBridge';
+
+class FakeEmu implements PinEmulator {
+  hz = 1000;
+  now = 0;
+  inputs: Record<number, boolean> = {};
+  pads: Record<number, PadState> = {};
+  pwms: Record<number, { hz: number; duty: number } | null> = {};
+  edges: PinEdge[] = [];
+  observed = false;
+  disposed = false;
+  cycles() { return this.now; }
+  run(n: number) { this.now += n; }
+  observe(on: boolean) { this.observed = on; }
+  takeEvents() { const e = this.edges; this.edges = []; return e; }
+  setInput(pin: number, level: boolean) { this.inputs[pin] = level; }
+  gpioState(pin: number) { return this.pads[pin]; }
+  pwm(pin: number) { return this.pwms[pin] ?? null; }
+  dispose() { this.disposed = true; }
+}
+const out = (v: boolean): PadState => ({ valid: true, out: v, oe: true, pu: false, pd: false });
+
+describe('esp32sim pin bridge: pure mapping', () => {
+  it('keys pins like the solver', () => expect(pinKey('s3', 5)).toBe('s3:GPIO5'));
+  it('applies VIH/VIL hysteresis from the datasheet fractions', () => {
+    expect(VIH_FRAC).toBe(0.75);
+    expect(VIL_FRAC).toBe(0.25);
+    expect(voltsToLogic(3.3, false)).toBe(true);
+    expect(voltsToLogic(0.2, true)).toBe(false);
+    expect(voltsToLogic(1.65, true)).toBe(true);
+    expect(voltsToLogic(1.65, false)).toBe(false);
+    expect(voltsToLogic(2.0, false, 5)).toBe(false);
+  });
+  it('maps volts to a clamped 12-bit count', () => {
+    expect(voltsToAdcRaw(0)).toBe(0);
+    expect(voltsToAdcRaw(3.3)).toBe(4095);
+    expect(voltsToAdcRaw(9)).toBe(4095);
+    expect(voltsToAdcRaw(-1)).toBe(0);
+    expect(voltsToAdcRaw(1.65)).toBe(2048);
+  });
+  it('turns pad snapshots into drive states', () => {
+    expect(driveFromPin(out(true))).toEqual({ mode: 'output', digitalHigh: true, pwmDuty: 1 });
+    expect(driveFromPin(out(false))).toEqual({ mode: 'output', digitalHigh: false, pwmDuty: 0 });
+    expect(driveFromPin({ valid: true, out: false, oe: false, pu: true, pd: false })?.mode).toBe('input_pullup');
+    expect(driveFromPin({ valid: true, out: false, oe: false, pu: false, pd: false })?.mode).toBe('input');
+    const p = driveFromPin(out(false), { hz: 5000, duty: 16384 });
+    expect(p?.mode).toBe('pwm');
+    expect(p?.pwmDuty).toBeCloseTo(0.25, 3);
+    expect(driveFromPin({ valid: false, out: false, oe: false, pu: false, pd: false })).toBeUndefined();
+    expect(driveFromPin(undefined)).toBeUndefined();
+  });
+  it('computes time-weighted duty from edges', () => {
+    const edges: PinEdge[] = [{ cycle: 0, pin: 1, level: true }, { cycle: 25, pin: 1, level: false }, { cycle: 100, pin: 1, level: true }];
+    expect(dutyFromEdges(edges, 0, 200, false)).toBeCloseTo((25 + 100) / 200, 6);
+    expect(dutyFromEdges([], 0, 10, true)).toBe(1);
+    expect(dutyFromEdges([], 0, 10, false)).toBe(0);
+    expect(dutyFromEdges([], 5, 5, true)).toBe(1);
+  });
+});
+
+describe('Esp32Runner', () => {
+  it('reports output pads and enables edge observation', () => {
+    const emu = new FakeEmu();
+    emu.pads[2] = out(true);
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2] });
+    expect(emu.observed).toBe(true);
+    expect(r.getPinDrives()['s3:GPIO2']).toEqual({ mode: 'output', digitalHigh: true, pwmDuty: 1 });
+  });
+  it('advances emulated time by dt and never by zero', () => {
+    const emu = new FakeEmu();
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] });
+    r.step(500);
+    expect(emu.now).toBe(500);
+    r.step(0);
+    expect(emu.now).toBe(501);
+  });
+  it('applies input with hysteresis and only on change', () => {
+    const emu = new FakeEmu();
+    let v = 0;
+    const calls: boolean[] = [];
+    emu.setInput = (_p, l) => { calls.push(l); };
+    const r = new Esp32Runner({ emu, boardId: 's3', inputPins: [4], readPinVoltage: () => v });
+    r.step(1); v = 1.65; r.step(1); v = 3.3; r.step(1); r.step(1); v = 1.65; r.step(1); v = 0; r.step(1);
+    expect(calls).toEqual([false, true, false]);
+  });
+  it('reports a fast bit-banged output as its window-average duty', () => {
+    const emu = new FakeEmu();
+    emu.pads[2] = out(false);
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2] });
+    const orig = emu.run.bind(emu);
+    emu.run = (n: number) => {
+      const t = emu.now;
+      emu.edges = [
+        { cycle: t + 10, pin: 2, level: true }, { cycle: t + 20, pin: 2, level: false },
+        { cycle: t + 30, pin: 2, level: true }, { cycle: t + 40, pin: 2, level: false },
+      ];
+      orig(n);
+    };
+    r.step(100);
+    const d = r.getPinDrives()['s3:GPIO2'];
+    expect(d.mode).toBe('pwm');
+    expect(d.pwmDuty).toBeCloseTo(0.2, 6);
+    expect(d.digitalHigh).toBe(false);
+  });
+  it('uses hardware PWM when the chip reports it', () => {
+    const emu = new FakeEmu();
+    emu.pads[2] = out(false);
+    emu.pwms[2] = { hz: 1000, duty: 32768 };
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2] });
+    expect(r.getPinDrives()['s3:GPIO2'].mode).toBe('pwm');
+  });
+  it('exposes a debug snapshot and disposes the emulator', () => {
+    const emu = new FakeEmu();
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] });
+    r.step(10);
+    const s = r.getDebugSnapshot();
+    expect(s.boardId).toBe('s3');
+    expect(s.cycles).toBe(10);
+    expect(s.halted).toBe(false);
+    r.dispose();
+    expect(emu.disposed).toBe(true);
+  });
+});
