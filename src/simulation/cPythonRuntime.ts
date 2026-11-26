@@ -1316,7 +1316,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       for (const [k, v] of Object.entries(i2s)) g.set(k, v);
       for (const pre of ['SSD1306_', 'SH110X_', '']) { g.set(`${pre}WHITE`, 1); g.set(`${pre}BLACK`, 0); g.set(`${pre}INVERSE`, 2); }
       g.set('SSD1306_SWITCHCAPVCC', 2); g.set('SSD1306_EXTERNALVCC', 1); g.set('SCREEN_ADDRESS', 0x3c);
-      g.set('M_PI', Math.PI); g.set('PI', Math.PI); g.set('NULL', 0);
+      g.set('M_PI', Math.PI); g.set('PI', Math.PI); g.set('NAN', NaN); g.set('INFINITY', Infinity); g.set('HUGE_VAL', Infinity); g.set('NULL', 0);
       g.set('HEX', 16); g.set('DEC', 10); g.set('OCT', 8); g.set('BIN', 2);
       g.set('FILE_READ', 0); g.set('FILE_WRITE', 1);
     }
@@ -2391,7 +2391,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '-': return Number(l) - Number(r);
           case '*': return Number(l) * Number(r);
           case '/': {
-            if (Number(r) === 0) return 0;
+            const intDiv = this.isIntExpr(expr.left, scope) && this.isIntExpr(expr.right, scope);
+            if (Number(r) === 0 && intDiv) return 0; // integer divide by zero is undefined in C (traps or garbage); floats give inf/nan below
             const q = Number(l) / Number(r);
             return this.isIntExpr(expr.left, scope) && this.isIntExpr(expr.right, scope) ? Math.trunc(q) : q;
           }
@@ -2773,6 +2774,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'cos': case 'cosf': return Math.cos(Number(args[0] ?? 0));
       case 'sqrt': case 'sqrtf': return Math.sqrt(Number(args[0] ?? 0));
       case 'fabs': case 'fabsf': return Math.abs(Number(args[0] ?? 0));
+      case 'isnan': return Number.isNaN(Number(args[0] ?? 0)) ? 1 : 0;
+      case 'isinf': { const x = Number(args[0] ?? 0); return x === Infinity || x === -Infinity ? 1 : 0; }
+      case 'isfinite': return Number.isFinite(Number(args[0] ?? 0)) ? 1 : 0;
       case 'floor': return Math.floor(Number(args[0] ?? 0));
       case 'ceil': return Math.ceil(Number(args[0] ?? 0));
       case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
@@ -3837,6 +3841,7 @@ function serialFormat(v: unknown, fmt?: unknown): string {
     if (f !== undefined && f >= 0 && f <= 9 && f !== 2 && f !== 8) return v.toFixed(f);
     return String(v);
   }
+  if (!Number.isFinite(v)) return Number.isNaN(v) ? 'nan' : v > 0 ? 'inf' : '-inf'; // Arduino Print::printFloat
   return v.toFixed(f !== undefined && f >= 0 && f <= 9 ? f : 2);
 }
 
@@ -3870,7 +3875,13 @@ function formatPrintf(fmt: string, args: any[]): string {
     let numeric = true;
     let neg = false;
     const sign = (n: number) => (n < 0 ? '-' : plus ? '+' : space ? ' ' : '');
-    switch (conv) {
+    const fv = Number(val);
+    if ('fFeEgG'.includes(conv!) && typeof val !== 'string' && !Number.isFinite(fv)) {
+      // C printf prints nan / inf (upper case for F, E, G), never "NaN" or "Infinity"
+      body = (Number.isNaN(fv) ? '' : sign(fv)) + (Number.isNaN(fv) ? 'nan' : 'inf');
+      if (conv === 'F' || conv === 'E' || conv === 'G') body = body.toUpperCase();
+      numeric = false;
+    } else switch (conv) {
       case 'd': case 'i': case 'u': {
         const n = Math.trunc(Number(val));
         neg = n < 0;
