@@ -16,9 +16,14 @@ function useDialogOpen() {
 }
 
 /** Every notice from opening a project, kept on screen until closed (a toast would hide all but one). */
-export function OpenNotices({ notices, lang, onClose }: { notices: string[]; lang?: string; onClose: () => void }) {
+export function OpenNotices(props: { notices: string[]; lang?: string; onClose: () => void }) {
+  // The page observer is mounted only while there is something to show.
+  return props.notices.length === 0 ? null : <NoticesList {...props} />;
+}
+
+function NoticesList({ notices, lang, onClose }: { notices: string[]; lang?: string; onClose: () => void }) {
   const dialogOpen = useDialogOpen();
-  if (notices.length === 0 || dialogOpen) return null;
+  if (dialogOpen) return null;
   const { t, count } = makeONT(lang);
   return (
     <section className="open-notices" role="region" aria-label={t('region')} dir={lang === 'AR' ? 'rtl' : undefined}>

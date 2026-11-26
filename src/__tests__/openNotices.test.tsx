@@ -49,6 +49,44 @@ describe('OpenNotices', () => {
   });
 });
 
+describe('dialog observer lifetime', () => {
+  const realMO = globalThis.MutationObserver;
+  const made: { observe: number; disconnect: number }[] = [];
+  const install = () => {
+    globalThis.MutationObserver = class extends realMO {
+      rec = { observe: 0, disconnect: 0 };
+      constructor(cb: MutationCallback) { super(cb); made.push(this.rec); }
+      observe(t: Node, o?: MutationObserverInit) { this.rec.observe++; super.observe(t, o); }
+      disconnect() { this.rec.disconnect++; super.disconnect(); }
+    } as never;
+  };
+  afterEach(() => { globalThis.MutationObserver = realMO; made.length = 0; });
+
+  it('does not observe the page at all while there are no notices', () => {
+    install();
+    mount([]);
+    expect(made.reduce((n, m) => n + m.observe, 0)).toBe(0);
+  });
+  it('observes while notices show, and disconnects on unmount (no survivor)', () => {
+    install();
+    const host = document.createElement('div'); document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(<OpenNotices notices={['a']} onClose={() => {}} />));
+    expect(made.reduce((n, m) => n + m.observe, 0)).toBe(1);
+    expect(made.reduce((n, m) => n + m.disconnect, 0)).toBe(0);
+    act(() => root.unmount());
+    expect(made.reduce((n, m) => n + m.disconnect, 0)).toBe(1);
+  });
+  it('disconnects when the notices are closed (list becomes empty)', () => {
+    install();
+    const host = document.createElement('div'); document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(<OpenNotices notices={['a']} onClose={() => {}} />));
+    act(() => root.render(<OpenNotices notices={[]} onClose={() => {}} />));
+    expect(made.reduce((n, m) => n + m.disconnect, 0)).toBe(1);
+  });
+});
+
 describe('real App: notices belong to the project that produced them', () => {
   const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
   const find = (sel: string, text: string) => [...document.querySelectorAll(sel)].find((e) => (e.textContent ?? '').includes(text));
