@@ -389,8 +389,12 @@ export function solveCircuitElectricalNetwork(
   for (const { comp, def } of compMap.values()) {
     if (def.behavior !== 'relay') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
-    if (comp.kind === 'relay-1ch') {
-      const inKey = pinEndpointKey(comp.id, 'IN');
+    // relay-1ch: one coil (IN) switching COM to NO or NC. relay-2ch: two coils (IN1, IN2), each switching COMn to NOn (the catalog part has no NC pin).
+    const channels = comp.kind === 'relay-1ch' ? [{ n: '', inPin: 'IN', com: 'COM', no: 'NO', nc: 'NC' }]
+      : comp.kind === 'relay-2ch' ? [1, 2].map((n) => ({ n: String(n), inPin: `IN${n}`, com: `COM${n}`, no: `NO${n}`, nc: null as string | null }))
+      : [];
+    for (const ch of channels) {
+      const inKey = pinEndpointKey(comp.id, ch.inPin);
       const vccKey = pinEndpointKey(comp.id, 'VCC');
       // Determine if driven by MCU pin in same net
       let drivenHigh = false;
@@ -402,13 +406,14 @@ export function solveCircuitElectricalNetwork(
           }
         }
       }
-      const hasSupply = uf.find(vccKey) !== uf.find(GND_NET);
+      // A coil needs VCC wired and not shorted to ground; an unconnected VCC pin is its own net, which is not a supply.
+      const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
+      const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
       const energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
-      componentStates[comp.id].energized = energized;
-      uf.union(
-        pinEndpointKey(comp.id, 'COM'),
-        pinEndpointKey(comp.id, energized ? 'NO' : 'NC')
-      );
+      componentStates[comp.id][ch.n === '' ? 'energized' : `energized${ch.n}`] = energized;
+      if (ch.n !== '') componentStates[comp.id].energized = !!(componentStates[comp.id].energized1 || componentStates[comp.id].energized2);
+      const contact = energized ? ch.no : ch.nc;
+      if (contact) uf.union(pinEndpointKey(comp.id, ch.com), pinEndpointKey(comp.id, contact));
     }
   }
 
