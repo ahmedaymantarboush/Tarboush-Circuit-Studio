@@ -23,5 +23,7 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 | MicroPython: list literals and list methods (d = [1, 2], append, len) are not modelled; the line is named on the Sim bus | src/simulation/cPythonRuntime.ts |
 | MicroPython: a call placed between two defs of the same name would use the first in Python; the last def is used everywhere (named on the Sim bus) | src/simulation/cPythonRuntime.ts |
 | MicroPython: try/except, classes, nested-def scoping and tuple unpacking are not checked here | src/simulation/cPythonRuntime.ts |
+| MicroPython: comparison results and True/False print as 1/0 instead of True/False (named on the Sim bus at each print) | src/simulation/cPythonRuntime.ts, src/__tests__/mpyNone.test.ts |
+| MicroPython: range() with a step that is not a plain number uses step 1 (named on the Sim bus) | src/simulation/cPythonRuntime.ts |
 
 Windows and macOS behaviour is separate and also unverified until a person runs it.
