@@ -599,12 +599,23 @@ export function solveCircuitElectricalNetwork(
       if (inIdx !== 0) {
         // A real linear regulator needs a wired ground pin and cannot output more than Vin - dropout (ST L7805: 2 V typ at 1 A;
         // AMS1117: 1.1 V typ at 0.8 A). The set voltage and dropout come from the catalog props; the voltage is updated each iteration.
-        const grounded = project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === 'GND') || (w.to.nodeId === comp.id && w.to.pinId === 'GND'));
+        // The LM317 has no GND pin (its reference is ADJ). Its feedback model is not built yet, so it stays a fixed source and says so.
+        const hasGndPin = def.pins.some((pin) => pin.id === 'GND');
+        const grounded = !hasGndPin || project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === 'GND') || (w.to.nodeId === comp.id && w.to.pinId === 'GND'));
         const label = `${comp.id}:reg`;
         regulatorList.push({
-          id: comp.id, label, nIn: inIdx, nGnd: getNetIdx(pinEndpointKey(comp.id, 'GND')), vSet: Number(props.outputVoltage ?? 3.3),
+          id: comp.id, label, nIn: inIdx, nGnd: hasGndPin ? getNetIdx(pinEndpointKey(comp.id, 'GND')) : 0, vSet: Number(props.outputVoltage ?? 3.3),
           dropout: Math.max(0, Number(props.dropoutV ?? 0)), grounded, srcK: -1,
         });
+        if (!hasGndPin) {
+          faults.push({
+            id: `regulator-fixed-adj-${comp.id}`,
+            severity: 'warning',
+            title: `${def.name}: output is fixed, the ADJ divider is ignored`,
+            detail: `This simulator does not model the adjust feedback yet, so the output stays at ${Number(props.outputVoltage ?? 3.3)} V whatever is wired to ADJ. Do not trust this output voltage.`,
+            nodeIds: [comp.id],
+          });
+        }
         if (!grounded) {
           faults.push({
             id: `regulator-no-ground-${comp.id}`,
