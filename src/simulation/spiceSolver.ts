@@ -850,19 +850,20 @@ export function solveCircuitElectricalNetwork(
   // A bridge rectifier is four rectifier junctions: generic 1.0 V at 0.4 A per leg (the Diodes Inc MB10S sheet gives VF 0.93 V typ and 1.1 V max at 0.8 A per element).
   const junctionList: Junction[] = [];
   for (const { comp, def } of compMap.values()) {
-    const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph';
+    const isBar = comp.kind === 'led-bar-graph';
+    const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && !isBar;
     const isBridge = def.behavior === 'bridge-rectifier';
-    if (!isLed && !isBridge && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
+    if (!isLed && !isBar && !isBridge && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
     // Optocoupler LED side (PC817 pins 1A/2K): Shockley like any junction (n 1.8 assumed), Vf 1.2 V typ at IF 20 mA (PC817X sheet; the previous 10 mA reference point was not a sheet condition).
-    const vf = Number(props.forwardVoltage ?? (isLed ? 2.0 : def.behavior === 'optocoupler' ? 1.2 : isBridge ? 1.0 : 0.7));
-    const nVt = (isLed ? 2.0 : 1.8) * VT;
-    const iRef = Number(props.vfCurrentMa ?? (isLed ? 15 : def.behavior === 'optocoupler' ? 20 : isBridge ? 400 : 5)) / 1000;
+    const vf = Number(props.forwardVoltage ?? (isLed || isBar ? 2.0 : def.behavior === 'optocoupler' ? 1.2 : isBridge ? 1.0 : 0.7));
+    const nVt = (isLed || isBar ? 2.0 : 1.8) * VT;
+    const iRef = Number(props.vfCurrentMa ?? (isLed || isBar ? 15 : def.behavior === 'optocoupler' ? 20 : isBridge ? 400 : 5)) / 1000;
     // Floor 1e-60 (was 1e-24): a floor above iRef/exp(vf/nVt) bends the curve, so any LED over about 2.7 V (blue, white, UV) read about 2.67 V at 15 mA instead of its Vf.
     const isSat = Math.max(1e-60, iRef / (Math.exp(vf / nVt) - 1));
     const mkJunction = (id: string, aPin: string, kPin: string): Junction => ({
       id,
-      isLed,
+      isLed: isLed || isBar,
       isZener: def.behavior === 'zener',
       nA: getNetIdx(pinEndpointKey(comp.id, aPin)),
       nK: getNetIdx(pinEndpointKey(comp.id, kPin)),
@@ -874,7 +875,10 @@ export function solveCircuitElectricalNetwork(
       zenerRz: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10)) : undefined,
       zenerKnee: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerVoltage ?? 5.1) - (Number(props.zenerTestMa ?? 0) / 1000) * Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10))) : undefined,
     });
-    if (isBridge) {
+    if (isBar) {
+      // HDSP-4830: ten independent LEDs, anode A<i> and cathode K<i> (AV02-1798EN pinout).
+      for (let n = 1; n <= 10; n++) junctionList.push(mkJunction(`${comp.id}:s${n}`, `A${n}`, `K${n}`));
+    } else if (isBridge) {
       // Full-wave bridge: AC1->PLUS, AC2->PLUS sourcing; MINUS->AC1, MINUS->AC2 sinking.
       junctionList.push(
         mkJunction(`${comp.id}:ac1+`, 'AC1', 'PLUS'),
@@ -1057,6 +1061,15 @@ export function solveCircuitElectricalNetwork(
         case 'led':
         case 'diode':
         case 'zener':
+          if (comp.kind === 'led-bar-graph') {
+            // A bar usually drives fewer than ten segments: an unused segment is a normal state, never a floating-subcircuit fault.
+            for (let n = 1; n <= 10; n++) {
+              u(pin(`A${n}`), pin(`K${n}`));
+              safe(pin(`A${n}`));
+              safe(pin(`K${n}`));
+            }
+            break;
+          }
           u(pin('A'), pin('K'));
           break;
         case 'bridge-rectifier':
@@ -2119,6 +2132,38 @@ export function solveCircuitElectricalNetwork(
           severity: 'warning',
           title: `LED Overcurrent (${comp.label ?? comp.id}: ${currentMa.toFixed(0)} mA)`,
           detail: `Forward current exceeds the ${Number(props.maxCurrentMa ?? 40)} mA limit! Add a 220Ω–330Ω series resistor to protect this LED.`,
+          nodeIds: [comp.id],
+        });
+      }
+    } else if (comp.kind === 'led-bar-graph') {
+      // Ten independent segments, each with its own junction and the sheet DC limit (maxCurrentMa 30 mA per LED).
+      const limit = Number(props.maxCurrentMa ?? 30);
+      const segments: { currentMa: number; brightness: number; lit: boolean }[] = [];
+      for (let n = 1; n <= 10; n++) {
+        const j = junctionById.get(`${comp.id}:s${n}`);
+        const vak = nodeV[getNetIdx(pinEndpointKey(comp.id, `A${n}`))] - nodeV[getNetIdx(pinEndpointKey(comp.id, `K${n}`))];
+        const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+        const brightness = Math.max(0, Math.min(1, currentMa / 15));
+        segments.push({ currentMa: Number(currentMa.toFixed(2)), brightness: Number(brightness.toFixed(3)), lit: brightness > 0.05 });
+        totalCurrentMa += currentMa;
+        if (currentMa > limit) {
+          faults.push({
+            id: `led-overcurrent-${comp.id}-${n}`,
+            severity: 'warning',
+            title: `LED Overcurrent (${comp.label ?? comp.id} segment ${n}: ${currentMa.toFixed(0)} mA)`,
+            detail: `Segment ${n} forward current exceeds the ${limit} mA limit! Add a series resistor for each segment.`,
+            nodeIds: [comp.id],
+          });
+        }
+      }
+      componentStates[comp.id].segments = segments;
+      if (allEndpoints.has(pinEndpointKey(comp.id, 'GND'))) {
+        // Saved before the pinout fix: the old shared GND pin does not exist on the HDSP-4830 (ten separate cathodes K1..K10).
+        faults.push({
+          id: `led-bar-old-gnd-${comp.id}`,
+          severity: 'warning',
+          title: `LED bar graph ${comp.label ?? comp.id}: GND pin no longer exists`,
+          detail: 'This bar graph is wired to a GND pin from an older version. The real HDSP-4830 has ten separate cathodes K1 to K10, so no segment can light through that wire. Move it to the cathode of each segment you light.',
           nodeIds: [comp.id],
         });
       }

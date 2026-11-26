@@ -961,6 +961,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Peak wavelength 400 nm, dominant 395 nm, half-width 26 nm (IF 20 mA); VF typ 3.8 V and max 4.2 V at IF 20 mA; IR 10 uA at VR 5 V; capacitance 30 pF; DC forward current 30 mA; peak forward current 100 mA; power dissipation 100 mW; reverse voltage 5 V. Used for led-purple spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "HDSP-4830/4840/4850/4832/4836 and HLCP-J100 10-element bar graph array datasheet, Broadcom AV02-1798EN (8 July 2024)",
+      "url": "https://docs.broadcom.com/doc/AV02-1798EN",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "HDSP-4830 (red): 20 pins, anodes a to j on pins 1 to 10, cathodes a to j on pins 20 to 11; VF typ 2.05 V and max 2.5 V at IF 20 mA (+/-0.1 V); peak wavelength 631 nm, dominant 622 nm; DC forward current 30 mA per LED; peak forward current 90 mA; power dissipation 75 mW per LED; reverse voltage 3 V. Used for the led-bar-graph pins, spec text and overcurrent limit. Referenced not copied; parameters only."
     }
   ]
 }

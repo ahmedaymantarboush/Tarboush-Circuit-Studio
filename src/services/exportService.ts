@@ -65,6 +65,16 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     hostDevices: raw?.hostDevices && typeof raw.hostDevices === 'object' && !Array.isArray(raw.hostDevices) ? raw.hostDevices : undefined,
   };
 
+  // led-bar-graph used to have one shared GND pin; the real HDSP-4830 has ten separate cathodes K1..K10. Keep such wires, but say so.
+  const barIds = new Set(project.components.filter((c: any) => c?.kind === 'led-bar-graph').map((c: any) => c.id));
+  for (const w of project.wires as any[]) {
+    for (const end of [w?.from, w?.to]) {
+      if (end && barIds.has(end.nodeId) && end.pinId === 'GND') {
+        diagnostics.push(`Wire "${w.id}" goes to the GND pin of the LED bar graph "${end.nodeId}", which no longer exists: the HDSP-4830 has ten separate cathodes K1 to K10. Move that wire to the cathode of each segment you light.`);
+      }
+    }
+  }
+
   return { project, diagnostics };
 }
 
@@ -111,6 +121,26 @@ function cleanWireWaypoints(w: any, diagnostics: string[]): any {
   return good.length > 0 ? { ...rest, waypoints: good } : rest;
 }
 
+// User text (labels, ids, pin ids, names, props) must never become netlist syntax. Free text is flattened to one line (control characters and
+// line separators become spaces) and only ever written after a comment prefix or inside an escaped string; identifiers are generated from
+// indexes or reduced to [A-Za-z0-9_]; numbers must be finite and inside a bound or the default is written.
+const oneLine = (v: unknown, max = 160): string =>
+  String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .trim()
+    .slice(0, max);
+const plainId = (v: unknown): string => String(v ?? '').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 48) || 'X';
+const spiceNum = (v: unknown, fallback: number, min = 1e-12, max = 1e15): string => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Number(v) : Number.NaN;
+  const ok = Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+  return String(Number(ok.toPrecision(9)));
+};
+const kicadStr = (v: unknown): string => oneLine(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+const csvCell = (v: unknown): string => {
+  const t = oneLine(v, 240);
+  return `"${(/^[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+};
+
 export function exportBomCsv(
   project: TcsProject,
   customBoards: BoardDefinition[] = [],
@@ -123,7 +153,7 @@ export function exportBomCsv(
   project.boards.forEach((b, i) => {
     const def = getBoardDefinition(b.boardKind, customBoards);
     rows.push(
-      `U${i + 1},"${def.name}","${def.shortName}","MCU / DevKit (${def.familyLabel})",1,"${def.cpu} @ ${def.clockMhz}MHz","${def.datasheetUrl}"`
+      `U${i + 1},${csvCell(def.name)},${csvCell(def.shortName)},${csvCell(`MCU / DevKit (${def.familyLabel})`)},1,${csvCell(`${def.cpu} @ ${def.clockMhz}MHz`)},${csvCell(def.datasheetUrl)}`
     );
   });
 
@@ -148,7 +178,7 @@ export function exportBomCsv(
 
   for (const item of grouped.values()) {
     rows.push(
-      `"${item.refs.join(' ')}","${item.def.name}","${item.def.partNumber}","${item.def.category}",${item.count},"${item.spec}","${item.def.datasheetUrl}"`
+      `${csvCell(item.refs.join(' '))},${csvCell(item.def.name)},${csvCell(item.def.partNumber)},${csvCell(item.def.category)},${item.count},${csvCell(item.spec)},${csvCell(item.def.datasheetUrl)}`
     );
   }
   return rows.join('\n') + '\n';
@@ -160,54 +190,76 @@ export function exportSpiceNetlist(
   customComponents: ComponentDefinition[] = []
 ): string {
   const lines = [
-    `* Tarboush Circuit Studio — SPICE Netlist`,
-    `* Project: ${project.name}`,
+    `* Tarboush Circuit Studio - SPICE Netlist`,
+    `* Project: ${oneLine(project.name)}`,
     `* Exported: ${new Date().toISOString()}`,
     '',
   ];
 
   const netAlias = new Map<string, string>();
   let netCounter = 1;
+  let ncCounter = 1;
   for (const w of project.wires) {
     const k1 = `${w.from.nodeId}:${w.from.pinId}`;
     const k2 = `${w.to.nodeId}:${w.to.pinId}`;
-    const isGnd = w.from.pinId.includes('GND') || w.to.pinId.includes('GND');
+    const isGnd = String(w.from.pinId).includes('GND') || String(w.to.pinId).includes('GND');
     const name = isGnd ? '0' : netAlias.get(k1) ?? netAlias.get(k2) ?? `N${String(netCounter++).padStart(3, '0')}`;
     netAlias.set(k1, name);
     netAlias.set(k2, name);
   }
+  // Net names are always generated (N001..., NC001...), never taken from node or pin ids.
   const getNet = (nodeId: string, pinId: string) => {
-    if (pinId.includes('GND')) return '0';
-    return netAlias.get(`${nodeId}:${pinId}`) ?? `NC_${nodeId}_${pinId}`;
+    if (String(pinId).includes('GND')) return '0';
+    const key = `${nodeId}:${pinId}`;
+    let n = netAlias.get(key);
+    if (!n) {
+      n = `NC${String(ncCounter++).padStart(3, '0')}`;
+      netAlias.set(key, n);
+    }
+    return n;
   };
+  const missingModels = new Set<string>();
 
-  project.boards.forEach((b) => {
+  project.boards.forEach((b, i) => {
     const def = getBoardDefinition(b.boardKind, customBoards);
-    lines.push(`* MCU ${b.id} (${def.name}, ${def.operatingVoltage}V)`);
-    lines.push(`V_${b.id}_VCC ${getNet(b.id, def.pins.find((p) => p.type === 'vcc')?.id ?? '3V3')} 0 DC ${def.operatingVoltage}`);
+    const volts = spiceNum(def.operatingVoltage, 3.3, 0, 1e4);
+    lines.push(`* MCU B${i + 1} = ${oneLine(b.id)} (${oneLine(def.name)}, ${volts}V)`);
+    lines.push(`V_B${i + 1}_VCC ${getNet(b.id, def.pins.find((p) => p.type === 'vcc')?.id ?? '3V3')} 0 DC ${volts}`);
   });
 
   project.components.forEach((c, i) => {
     const def = getComponentDefinition(c.kind, customComponents);
-    const ref = c.label || `X${i + 1}`;
+    const ref = String(i + 1); // generated designator, independent of the label
+    const model = `D_${plainId(def.partNumber)}`;
+    lines.push(`* ${ref} = ${oneLine(c.label || c.id)} (${oneLine(c.kind)})`);
     if (def.behavior === 'resistor') {
-      lines.push(`R_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.resistance ?? 220}`);
+      lines.push(`R_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${spiceNum(c.props?.resistance, 220)}`);
     } else if (def.behavior === 'capacitor') {
-      lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.capacitanceUf ?? 10}u`);
+      lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${spiceNum(c.props?.capacitanceUf, 10, 1e-9, 1e9)}u`);
+    } else if (c.kind === 'led-bar-graph') {
+      missingModels.add(model);
+      for (let n = 1; n <= 10; n++) lines.push(`D_${ref}_${n} ${getNet(c.id, `A${n}`)} ${getNet(c.id, `K${n}`)} ${model}`);
     } else if (def.behavior === 'led' || def.behavior === 'diode') {
-      lines.push(`D_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'K')} D_${def.partNumber}`);
+      missingModels.add(model);
+      lines.push(`D_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'K')} ${model}`);
     } else if (def.behavior === 'bridge-rectifier') {
       // Four junctions of the full-wave bridge, same model as a rectifier diode.
-      lines.push(`D_${ref}1 ${getNet(c.id, 'AC1')} ${getNet(c.id, 'PLUS')} D_${def.partNumber}`);
-      lines.push(`D_${ref}2 ${getNet(c.id, 'AC2')} ${getNet(c.id, 'PLUS')} D_${def.partNumber}`);
-      lines.push(`D_${ref}3 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC1')} D_${def.partNumber}`);
-      lines.push(`D_${ref}4 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC2')} D_${def.partNumber}`);
+      missingModels.add(model);
+      lines.push(`D_${ref}_1 ${getNet(c.id, 'AC1')} ${getNet(c.id, 'PLUS')} ${model}`);
+      lines.push(`D_${ref}_2 ${getNet(c.id, 'AC2')} ${getNet(c.id, 'PLUS')} ${model}`);
+      lines.push(`D_${ref}_3 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC1')} ${model}`);
+      lines.push(`D_${ref}_4 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC2')} ${model}`);
     } else {
       const pNets = def.pins.map((p) => getNet(c.id, p.id)).join(' ');
-      lines.push(`X_${ref} ${pNets} ${def.partNumber.replace(/\s+/g, '_')}`);
+      const sub = plainId(def.partNumber);
+      missingModels.add(sub);
+      lines.push(`X_${ref} ${pNets} ${sub}`);
     }
   });
 
+  if (missingModels.size > 0) {
+    lines.push('', `* No .model or .subckt line is written for: ${[...missingModels].join(', ')}. Add the vendor model lines before simulating.`);
+  }
   lines.push('.tran 1m 100m', '.end');
   return lines.join('\n') + '\n';
 }
@@ -220,22 +272,22 @@ export function exportKicadNetlist(
   const comps = [
     ...project.boards.map((b) => {
       const def = getBoardDefinition(b.boardKind, customBoards);
-      return `    (comp (ref "${b.id}") (value "${def.shortName}") (footprint "TarboushStudio:${b.boardKind}"))`;
+      return `    (comp (ref "${kicadStr(b.id)}") (value "${kicadStr(def.shortName)}") (footprint "TarboushStudio:${kicadStr(b.boardKind)}"))`;
     }),
     ...project.components.map((c) => {
       const def = getComponentDefinition(c.kind, customComponents);
-      return `    (comp (ref "${c.label || c.id}") (value "${def.partNumber}") (footprint "TarboushStudio:${def.packageStyle}"))`;
+      return `    (comp (ref "${kicadStr(c.label || c.id)}") (value "${kicadStr(def.partNumber)}") (footprint "TarboushStudio:${kicadStr(def.packageStyle)}"))`;
     }),
   ].join('\n');
 
   const nets = project.wires
     .map(
       (w, idx) =>
-        `    (net (code "${idx + 1}") (name "NET_${w.id}") (node (ref "${w.from.nodeId}") (pin "${w.from.pinId}")) (node (ref "${w.to.nodeId}") (pin "${w.to.pinId}")))`
+        `    (net (code "${idx + 1}") (name "NET_${kicadStr(w.id)}") (node (ref "${kicadStr(w.from.nodeId)}") (pin "${kicadStr(w.from.pinId)}")) (node (ref "${kicadStr(w.to.nodeId)}") (pin "${kicadStr(w.to.pinId)}")))`
     )
     .join('\n');
 
-  return `(export (version "E")\n  (design (source "${project.name}.tcs") (tool "Tarboush Circuit Studio"))\n  (components\n${comps}\n  )\n  (nets\n${nets}\n  )\n)\n`;
+  return `(export (version "E")\n  (design (source "${kicadStr(project.name)}.tcs") (tool "Tarboush Circuit Studio"))\n  (components\n${comps}\n  )\n  (nets\n${nets}\n  )\n)\n`;
 }
 
 export function exportMarkdownReport(
@@ -245,7 +297,7 @@ export function exportMarkdownReport(
   customComponents: ComponentDefinition[] = []
 ): string {
   const lines = [
-    `# Engineering Report: ${project.name}`,
+    `# Engineering Report: ${mdText(project.name)}`,
     `Generated by **Tarboush Circuit Studio** on ${new Date().toISOString()}`,
     '',
     `## Power & Electrical Summary`,
@@ -256,21 +308,37 @@ export function exportMarkdownReport(
     `## Microcontrollers (${project.boards.length})`,
     ...project.boards.map((b) => {
       const d = getBoardDefinition(b.boardKind, customBoards);
-      return `- **${b.id}** (${d.name}) — Mode: \`${b.languageMode}\`, Clock: ${d.clockMhz} MHz, Voltage: ${d.operatingVoltage}V`;
+      return `- **${mdText(b.id)}** (${mdText(d.name)}) — Mode: ${mdText(b.languageMode)}, Clock: ${mdNum(d.clockMhz)} MHz, Voltage: ${mdNum(d.operatingVoltage)}V`;
     }),
     '',
     `## Components (${project.components.length})`,
     ...project.components.map((c) => {
       const d = getComponentDefinition(c.kind, customComponents);
-      return `- **${c.label || c.id}**: ${d.name} (${d.partNumber})`;
+      return `- **${mdText(c.label || c.id)}**: ${mdText(d.name)} (${mdText(d.partNumber)})`;
     }),
   ];
   return lines.join('\n') + '\n';
 }
 
-function escapeXml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function escapeXml(s: unknown): string {
+  return oneLine(s, 400).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
+
+/** Every number written into SVG geometry is finite and inside +-100000, or the fallback. Imported data never reaches an attribute raw. */
+const SVG_LIMIT = 100000;
+const svgNum = (v: unknown, fallback = 0): number => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Number(v) : Number.NaN;
+  return Number.isFinite(n) && Math.abs(n) <= SVG_LIMIT ? Math.round(n * 100) / 100 : fallback;
+};
+
+/** User text inside a Markdown line: one line, no HTML, no link syntax, no autolinks, no heading/list/table markers. */
+const mdText = (v: unknown, max = 160): string =>
+  oneLine(v, max)
+    .replace(/[\\`*_{}\[\]()<>#+\-!|~^&"'$%=]/g, (ch) => `&#${ch.charCodeAt(0)};`)
+    .replace(/:\/\//g, '&#58;//')
+    .replace(/www\./gi, 'www&#46;')
+    .replace(/@/g, '&#64;');
+const mdNum = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? String(Number(v.toPrecision(9))) : '?');
 
 export function exportSchematicSvg(
   project: TcsProject,
@@ -284,17 +352,19 @@ export function exportSchematicSvg(
   const rects: string[] = [];
   for (const b of project.boards) {
     const def = getBoardDefinition(b.boardKind, customBoards);
-    maxX = Math.max(maxX, b.x + def.width + 60);
-    maxY = Math.max(maxY, b.y + def.height + 60);
+    const bx = svgNum(b.x), by = svgNum(b.y), bw = svgNum(def.width, 100), bh = svgNum(def.height, 100);
+    maxX = Math.max(maxX, bx + bw + 60);
+    maxY = Math.max(maxY, by + bh + 60);
     rects.push(
       `<g>`,
-      `  <rect x="${b.x}" y="${b.y}" width="${def.width}" height="${def.height}" rx="10" fill="${escapeXml(def.bodyColor)}" stroke="${escapeXml(def.accentColor)}" stroke-width="2"/>`,
-      `  <text x="${b.x + def.width / 2}" y="${b.y + 24}" fill="#ffffff" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">${escapeXml(def.shortName)} (${escapeXml(b.languageMode.toUpperCase())})</text>`,
+      `  <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="10" fill="${escapeXml(def.bodyColor)}" stroke="${escapeXml(def.accentColor)}" stroke-width="2"/>`,
+      `  <text x="${bx + bw / 2}" y="${by + 24}" fill="#ffffff" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">${escapeXml(def.shortName)} (${escapeXml(String(b.languageMode).toUpperCase())})</text>`,
       `</g>`
     );
     for (const p of def.pins) {
-      const px = p.side === 'left' ? b.x : p.side === 'right' ? b.x + def.width : b.x + p.offset;
-      const py = p.side === 'top' ? b.y : p.side === 'bottom' ? b.y + def.height : b.y + p.offset;
+      const po = svgNum(p.offset);
+      const px = p.side === 'left' ? bx : p.side === 'right' ? bx + bw : bx + po;
+      const py = p.side === 'top' ? by : p.side === 'bottom' ? by + bh : by + po;
       pinPos.set(`${b.id}:${p.id}`, { x: px, y: py });
       rects.push(`<circle cx="${px}" cy="${py}" r="3.5" fill="#38bdf8"/>`);
     }
@@ -302,17 +372,19 @@ export function exportSchematicSvg(
 
   for (const c of project.components) {
     const def = getComponentDefinition(c.kind, customComponents);
-    maxX = Math.max(maxX, c.x + def.width + 60);
-    maxY = Math.max(maxY, c.y + def.height + 60);
+    const cx0 = svgNum(c.x), cy0 = svgNum(c.y), cw = svgNum(def.width, 60), ch = svgNum(def.height, 40);
+    maxX = Math.max(maxX, cx0 + cw + 60);
+    maxY = Math.max(maxY, cy0 + ch + 60);
     rects.push(
       `<g>`,
-      `  <rect x="${c.x}" y="${c.y}" width="${def.width}" height="${def.height}" rx="6" fill="${escapeXml(def.bodyColor)}" stroke="#64748b" stroke-width="1.5"/>`,
-      `  <text x="${c.x + def.width / 2}" y="${c.y + def.height / 2 + 4}" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle">${escapeXml(c.label || def.partNumber)}</text>`,
+      `  <rect x="${cx0}" y="${cy0}" width="${cw}" height="${ch}" rx="6" fill="${escapeXml(def.bodyColor)}" stroke="#64748b" stroke-width="1.5"/>`,
+      `  <text x="${cx0 + cw / 2}" y="${cy0 + ch / 2 + 4}" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle">${escapeXml(c.label || def.partNumber)}</text>`,
       `</g>`
     );
     for (const p of def.pins) {
-      const px = p.side === 'left' ? c.x : p.side === 'right' ? c.x + def.width : c.x + p.offset;
-      const py = p.side === 'top' ? c.y : p.side === 'bottom' ? c.y + def.height : c.y + p.offset;
+      const po = svgNum(p.offset);
+      const px = p.side === 'left' ? cx0 : p.side === 'right' ? cx0 + cw : cx0 + po;
+      const py = p.side === 'top' ? cy0 : p.side === 'bottom' ? cy0 + ch : cy0 + po;
       pinPos.set(`${c.id}:${p.id}`, { x: px, y: py });
       rects.push(`<circle cx="${px}" cy="${py}" r="3" fill="#22c55e"/>`);
     }
@@ -329,7 +401,7 @@ export function exportSchematicSvg(
     );
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${maxX}" height="${maxY}" viewBox="0 0 ${maxX} ${maxY}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNum(maxX, 820)}" height="${svgNum(maxY, 560)}" viewBox="0 0 ${svgNum(maxX, 820)} ${svgNum(maxY, 560)}">
   <rect width="100%" height="100%" fill="#0D1017"/>
   <text x="20" y="28" fill="#FF9852" font-family="sans-serif" font-size="15" font-weight="bold">Tarboush Circuit Studio — ${escapeXml(project.name)}</text>
   ${wirePaths.join('\n  ')}

@@ -785,24 +785,31 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     '10-Segment LED Bar Graph',
     'HDSP-4830',
     'LEDs & Lighting',
-    '10-LED linear meter driven from GPIO or 74HC595.',
+    '10 independent red LEDs, one anode and one cathode pin each (Broadcom HDSP-4830), driven from GPIO or 74HC595 with a resistor per segment.',
     'display',
     136,
     182,
     '#1e293b',
+    // Sheet pinout (AV02-1798EN): pins 1..10 are the anodes of segments a..j, pins 20..11 their cathodes (segment a: pin 1 and 20, segment j: pin 10 and 11).
     Array.from({ length: 10 }, (_, i): PinDef => ({
       id: `A${i + 1}`,
       label: `A${i + 1}`,
       side: 'left',
       offset: 18 + i * 16,
       type: 'passive',
-    })).concat([
-      { id: 'GND', label: 'COM GND', side: 'right', offset: 90, type: 'gnd' },
-    ]),
+    })).concat(
+      Array.from({ length: 10 }, (_, i): PinDef => ({
+        id: `K${i + 1}`,
+        label: `K${i + 1}`,
+        side: 'right',
+        offset: 18 + i * 16,
+        type: 'passive',
+      })),
+    ),
     'led',
     'https://docs.broadcom.com/doc/AV02-1798EN',
-    { Segments: '10', Colors: 'G/Y/R Bar' },
-    { segments: 10 }
+    { Segments: '10', Color: 'Red (AlInGaP)', ForwardVoltage: '2.05V', MaxCurrent: '30 mA DC per segment', Peak: '631 nm' },
+    { segments: 10, forwardVoltage: 2.05, maxCurrentMa: 30 }
   ),
   makePart(
     'neopixel-single',
