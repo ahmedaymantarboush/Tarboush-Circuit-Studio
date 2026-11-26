@@ -1,6 +1,6 @@
 import type { CircuitTelemetry, TcsProject } from '../../types/circuit';
 import type { AiOperation, AiReply, AiSettings, ChatMessage, FileEdit } from './types';
-import type { GeminiContent } from './gemini';
+import { GeminiError, type GeminiContent } from './gemini';
 import { compactHistory } from './history';
 import { createProvider, legacyProvider, type AiProvider } from './provider';
 import { SYSTEM_INSTRUCTION, catalogReference, oneLine, projectContext } from './prompt';
@@ -64,7 +64,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
   const tEn = makeAiT('EN');
   const notice = (key: Parameters<typeof t>[0], ...args: Array<string | number>) => ({ text: tEn(key, ...args), display: t(key, ...args), filesRead: [] as string[] });
   const provider = input.provider ?? (settings.provider ? createProvider(settings, { fetchImpl }) : legacyProvider(settings, fetchImpl));
-  if (!provider) throw new Error('The AI is not set up yet. Open AI settings.');
+  if (!provider) throw new GeminiError('The AI is not set up yet. Open AI settings.', undefined, undefined, 'notSetup');
   const nonce = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
   const system = [SYSTEM_INSTRUCTION, catalogReference(), settings.extraInstructions.trim() && `USER PREFERENCES:\n${settings.extraInstructions.trim()}`]
     .filter(Boolean)

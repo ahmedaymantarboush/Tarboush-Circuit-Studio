@@ -6,8 +6,11 @@ export const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export const DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'];
 
+/** Stable reasons for the errors we raise ourselves. The English message stays (the model and logs read it); the panel shows the user's language by code. */
+export type AiErrorCode = 'notSetup' | 'noKey' | 'blocked' | 'noContent' | 'serverNoContent' | 'cutOff' | 'hintKey' | 'hintQuota' | 'hintModel';
 export class GeminiError extends Error {
-  constructor(message: string, public status?: number, public cutOff?: boolean) {
+  /** `detail` is the provider's own text (or the block reason); `who` names the source for the HTTP hints. */
+  constructor(message: string, public status?: number, public cutOff?: boolean, public code?: AiErrorCode, public detail?: string, public who?: 'gemini' | 'server') {
     super(message);
   }
 }
@@ -135,7 +138,7 @@ export async function generate(
   keyless = false,
   state: SchemaState = legacyState,
 ): Promise<{ reply: AiReply; raw: string }> {
-  if (!settings.apiKey && !keyless) throw new GeminiError('Add your Gemini API key in AI settings first.');
+  if (!settings.apiKey && !keyless) throw new GeminiError('Add your Gemini API key in AI settings first.', undefined, undefined, 'noKey');
   const call = (mode: SchemaMode) =>
     fetchImpl(`${GEMINI_BASE}/models/${encodeURIComponent(settings.model)}:generateContent`, {
       method: 'POST',
@@ -161,18 +164,20 @@ export async function generate(
   }
   if (!res.ok) {
     const msg = await readError(res, settings.apiKey);
+    const code: AiErrorCode | undefined =
+      res.status === 400 && /api key/i.test(msg) ? 'hintKey' : res.status === 429 ? 'hintQuota' : res.status === 404 ? 'hintModel' : undefined;
     const hint =
-      res.status === 400 && /api key/i.test(msg) ? ' — check the key in AI settings'
-      : res.status === 429 ? ' — rate limit or quota reached'
-      : res.status === 404 ? ' — model not found; pick another in AI settings'
+      code === 'hintKey' ? ' — check the key in AI settings'
+      : code === 'hintQuota' ? ' — rate limit or quota reached'
+      : code === 'hintModel' ? ' — model not found; pick another in AI settings'
       : '';
-    throw new GeminiError(`Gemini: ${msg}${hint}`, res.status);
+    throw new GeminiError(`Gemini: ${msg}${hint}`, res.status, undefined, code, msg, 'gemini');
   }
   const j = await res.json();
-  if (j.promptFeedback?.blockReason) throw new GeminiError(`Gemini blocked the request (${j.promptFeedback.blockReason}).`);
+  if (j.promptFeedback?.blockReason) throw new GeminiError(`Gemini blocked the request (${j.promptFeedback.blockReason}).`, undefined, undefined, 'blocked', String(j.promptFeedback.blockReason));
   const cand = j.candidates?.[0];
   const raw = (cand?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
-  if (!raw) throw new GeminiError(`Gemini returned no content${cand?.finishReason ? ` (${cand.finishReason})` : ''}.`);
-  if (cand.finishReason === 'MAX_TOKENS') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.', undefined, true);
+  if (!raw) throw new GeminiError(`Gemini returned no content${cand?.finishReason ? ` (${cand.finishReason})` : ''}.`, undefined, undefined, 'noContent', cand?.finishReason ? String(cand.finishReason) : '');
+  if (cand.finishReason === 'MAX_TOKENS') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.', undefined, true, 'cutOff');
   return { reply: parseReply(raw), raw };
 }

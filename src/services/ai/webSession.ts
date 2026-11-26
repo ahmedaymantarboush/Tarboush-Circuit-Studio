@@ -25,7 +25,7 @@ export const webSession = {
     } catch (e) {
       const msg = e instanceof BackendError || e instanceof Error ? e.message : String(e);
       if (/not reachable|not available|No Gemini web session/i.test(msg)) {
-        throw new GeminiError('Add your Gemini API key in AI settings first (no web-session fallback is configured either).');
+        throw new GeminiError('Add your Gemini API key in AI settings first (no web-session fallback is configured either).', undefined, undefined, 'noKey');
       }
       throw new GeminiError(msg);
     }

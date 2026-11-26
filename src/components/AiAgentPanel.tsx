@@ -98,7 +98,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
   const saveKey = async () => {
     if (!desktop) return;
     const r = await desktop.saveKey(providerId, draftKey.trim(), compat ? settings.baseUrl : undefined);
-    if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ?? t('keySaved')); } else setStatus(r.error.message);
+    if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ? (lang === 'AR' && r.data.warningCode === 'session-only' ? t('sessionOnlyKey') : r.data.warning) : t('keySaved')); } else setStatus(r.error.message);
   };
   const clearKey = async () => {
     if (!desktop) return;
