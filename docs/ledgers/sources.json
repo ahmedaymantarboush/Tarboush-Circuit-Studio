@@ -1033,6 +1033,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "TMP36: supply 2.7 to 5.5 V, 10 mV/C, 0.5 V offset (table 4), 750 mV at 25 C, output range 100 to 2000 mV, accuracy +-1 C typ at 25 C, supply current 50 uA max, TO-92 bottom view pins +VS, VOUT, GND, load regulation specified for 0 to 50 uA. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MQ-2 semiconductor sensor for combustible gas (copy on pololu.com)",
+      "url": "https://www.pololu.com/file/0J309/MQ2.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Detection 300-10000 ppm combustible gas; Vc 5.0 V +-0.2 V, heater VH 5.0 V +-0.1 V; heater resistance 31 ohm +-3 ohm (room temperature), heater power 900 mW max; Rs 2-20 kohm in 2000 ppm C3H8; preheat over 48 hours; 6-pin sensor (4 signal, 2 heater). The sheet has no module pin order and no AO/DO voltage curve. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MQ-135 gas sensor technical data (copy on olimex.com)",
+      "url": "https://www.olimex.com/Products/Components/Sensors/Gas/SNS-MQ135/resources/SNS-MQ135.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Vc 5 V +-0.1, VH 5 V +-0.1, heater 33 ohm +-5 percent, heating power under 800 mW; Rs 30-200 kohm in 100 ppm NH3; detecting scope NH3 10-300 ppm, benzene 10-1000 ppm, alcohol 10-300 ppm; CO2 appears only in the application list, with no concentration range. Preheat over 24 hours. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Gravity capacitive soil moisture sensor SEN0193 (DFRobot wiki)",
+      "url": "https://wiki.dfrobot.com/Capacitive_Soil_Moisture_Sensor_SKU_SEN0193",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Operating voltage 3.3 to 5.5 VDC, output voltage 0 to 3.0 VDC, operating current 5 mA, 3-pin PH2.0 interface. No curve of output against moisture was on the page opened. Referenced not copied; parameters only."
     }
   ]
 }
