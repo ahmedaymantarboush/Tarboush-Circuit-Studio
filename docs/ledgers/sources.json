@@ -169,6 +169,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "SPI-mode command/response set for microsd-module card model (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "RCD1027 coin vibration motor vendor specification",
+      "url": "https://makerselectronics.com/product/mini-coin-vibration-motor-rcd1027-1-53-7v/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "3 V rated, 1.5-3.7 V, 50 mA, 11000 rpm for vibration-motor-rcd1027 (generic-model). Referenced not copied; parameters only."
     }
   ]
 }
