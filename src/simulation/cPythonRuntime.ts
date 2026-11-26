@@ -896,6 +896,10 @@ class CParser {
       // int h[5] = {1, 2}: the array has 5 elements, the rest zero (not 2)
       init = { kind: 'arr', elements: [...init.elements, ...Array.from({ length: dims.size.value - init.elements.length }, () => ({ kind: 'num', value: 0 }) as ExprNode)] };
     }
+    if (init && init.kind === 'arr' && dims.present && dims.size && dims.size.kind !== 'num' && dims.sizes.length === 1) {
+      // int h[N] = {1, 2} or h[2 + 3]: the size is an expression (a const or constant arithmetic), resolved when the declaration runs
+      init = { kind: 'call', callee: { kind: 'id', name: '__padarr' }, args: [init, dims.size] };
+    }
     if (init && dims.present) {
       const et = elementTypeOf(typeWords);
       if (et) {
@@ -3573,6 +3577,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const cur = Number(args[0] ?? 0);
         this.assignVar(argNodes[0].name, set ? cur | (1 << bit) : cur & ~(1 << bit), scope);
         return 0;
+      }
+      if (fnName === '__padarr') {
+        const arr = args[0];
+        const want = Math.trunc(Number(args[1]));
+        if (Array.isArray(arr) && Number.isFinite(want) && want > arr.length && want <= 1 << 16) { while (arr.length < want) arr.push(0); }
+        return arr;
       }
       if (fnName === '__cast') return castValue(String(args[0]), args[1], this.intBits);
       if (fnName === '__strbuf') {

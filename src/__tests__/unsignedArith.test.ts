@@ -217,3 +217,13 @@ describe('pointer arithmetic details', () => {
     expect(r.out).toEqual(['2', '3', '2', '3.00', '3.00', '3.00']);
   });
 });
+
+describe('array sizes given by a constant expression', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: const N, N * 2 and 2 + 3 sizes with a partial initializer keep the declared size`, () => {
+      const r = runG(board, 'const int N = 5;\nint g[N] = {1, 2};', 'int h[N] = {1, 2}; int k[2 + 3] = {1}; int m[N * 2] = {7}; Serial.println(sizeof(h) / sizeof(h[0])); Serial.println(sizeof(k) / sizeof(k[0])); Serial.println(sizeof(m) / sizeof(m[0])); Serial.println(sizeof(g) / sizeof(g[0])); int sum = 0; for (unsigned i = 0; i < sizeof(h) / sizeof(h[0]); i++) sum += h[i] + 1; Serial.println(sum); Serial.println(h[4]); Serial.println(m[9]);');
+      expect(r.out).toEqual(['5', '5', '10', '5', '8', '0', '0']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+});
