@@ -60,22 +60,32 @@ describe('vendored JIT host (same behaviour as the pinned jit.mjs)', () => {
       expect(call(h, 100, GOOD.length)).toBe(0); expect(h.stats.refused).toBe(1); expect(h.stats.compiled).toBe(0);
       expect(w.__indirect_function_table.length).toBe(1);
     });
-    it('caps live modules, so table.grow stops, and a release frees room that reuses the slot (table does not grow)', () => {
-      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveModules: 3 }); put(w, GOOD);
-      const slots = [1, 2, 3].map(() => call(h, 100, GOOD.length));
-      expect(slots).toEqual([1, 2, 3]); expect(w.__indirect_function_table.length).toBe(4);
+    it('live-module cap alone: refuses at the cap even when table growth is allowed; a release frees room that reuses the slot', () => {
+      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveModules: 3, maxTableGrowth: 1000 }); put(w, GOOD);
+      expect([1, 2, 3].map(() => call(h, 100, GOOD.length))).toEqual([1, 2, 3]); expect(w.__indirect_function_table.length).toBe(4);
       expect(call(h, 100, GOOD.length)).toBe(0); expect(h.stats.refused).toBe(1); expect(w.__indirect_function_table.length).toBe(4);
       (h.imports.host_jit_release as (s: number) => void)(2);
       expect(call(h, 100, GOOD.length)).toBe(2); expect(w.__indirect_function_table.length).toBe(4);
-      for (let i = 0; i < 50; i++) { (h.imports.host_jit_release as (s: number) => void)(2); expect(call(h, 100, GOOD.length)).toBe(2); } // churn never grows the table
+    });
+    it('table-growth cap alone: stops table.grow at baseline + cap even with live-module room, and churn never grows the table', () => {
+      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveModules: 1000, maxTableGrowth: 3 }); put(w, GOOD);
+      expect([1, 2, 3].map(() => call(h, 100, GOOD.length))).toEqual([1, 2, 3]);
+      expect(call(h, 100, GOOD.length)).toBe(0); expect(h.stats.refused).toBe(1); expect(w.__indirect_function_table.length).toBe(4);
+      for (let i = 0; i < 50; i++) { (h.imports.host_jit_release as (s: number) => void)(2); expect(call(h, 100, GOOD.length)).toBe(2); }
       expect(w.__indirect_function_table.length).toBe(4);
     });
-    it('caps the table even when live modules would allow more (slots lost elsewhere cannot grow it past baseline + cap)', () => {
-      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveModules: 2 }); put(w, GOOD);
-      call(h, 100, GOOD.length); w.__indirect_function_table.grow(1); // something else grew the table
-      call(h, 100, GOOD.length);
-      expect(call(h, 100, GOOD.length)).toBe(0);
-      expect(w.__indirect_function_table.length - 1).toBeLessThanOrEqual(3);
+    it('table growth by someone else counts against the table cap', () => {
+      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveModules: 1000, maxTableGrowth: 3 }); put(w, GOOD);
+      call(h, 100, GOOD.length); w.__indirect_function_table.grow(2); // 3 slots over baseline already
+      expect(call(h, 100, GOOD.length)).toBe(0); expect(w.__indirect_function_table.length).toBe(4);
+    });
+    it('a reused slot is given back when installing into the table fails, so it is not lost', () => {
+      const w = fakeExports(); const h = createJitHost(() => w); put(w, GOOD);
+      const slot = call(h, 100, GOOD.length); (h.imports.host_jit_release as (s: number) => void)(slot);
+      const realSet = w.__indirect_function_table.set.bind(w.__indirect_function_table); let fail = true;
+      (w.__indirect_function_table as any).set = (i: number, v: unknown) => { if (fail && v) { fail = false; throw new Error('table full'); } return realSet(i, v as never); };
+      expect(quiet(() => call(h, 100, GOOD.length))).toBe(0); expect(h.stats.failed).toBe(1);
+      expect(call(h, 100, GOOD.length)).toBe(slot); expect(w.__indirect_function_table.length).toBe(2); // same slot, no growth
     });
     it('caps total live bytes', () => {
       const w = fakeExports(); const h = createJitHost(() => w, { maxLiveBytes: GOOD.length * 2 }); put(w, GOOD);
@@ -87,6 +97,22 @@ describe('vendored JIT host (same behaviour as the pinned jit.mjs)', () => {
       const w = fakeExports(); const h = createJitHost(() => w);
       for (const n of [0, -1, 1.5, NaN]) expect(call(h, 0, n)).toBe(0);
       expect(quiet(() => call(h, 70000, GOOD.length))).toBe(0);
+    });
+    it('requires exactly one export named run (a block exporting more, or another name, is rejected)', () => {
+      const hex = Buffer.from(GOOD).toString('hex'); const exp = '07070103' + '72756e' + '0000'; // export section: 1 export "run" func 0
+      expect(hex.includes(exp)).toBe(true);
+      const variants: Array<[string, string]> = [
+        ['two exports', '070b0203' + '72756e' + '0000' + '01780000'],
+        ['wrong name', '0706010267' + '6f' + '0000'],
+        ['non-function export', '0707010372' + '756e' + '0200'],
+      ];
+      for (const [label, repl] of variants) {
+        const bad = Uint8Array.from(Buffer.from(hex.replace(exp, repl), 'hex'));
+        const w = fakeExports(); const h = createJitHost(() => w); put(w, bad);
+        expect(jitBlockShapeError(bad), label).toBeNull(); // sections are fine: only the export check can refuse it
+        expect(quiet(() => call(h, 100, bad.length)), label).toBe(0);
+        expect(h.stats.rejected, label).toBe(1);
+      }
     });
     const withSection = (id: number, body: number[]) => { const b = Array.from(GOOD); const i = b.length; b.splice(i, 0, id, body.length, ...body); return new Uint8Array(b); };
     it('rejects a block that defines its own memory (a huge minimum would allocate at instantiation), table, global, data or start', () => {
