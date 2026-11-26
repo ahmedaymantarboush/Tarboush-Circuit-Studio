@@ -891,7 +891,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'led',
     'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf',
-    { Supply: '3.3V–5V', Resistors: 'Built-in 330Ω' },
+    { Supply: '3.3V–5V', Resistors: '330Ω per LED (assumed, no sheet)' },
     {}
   ),
 

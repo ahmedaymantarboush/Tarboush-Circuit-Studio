@@ -71,6 +71,10 @@ const VT = 0.025852;
 /** Joystick module internal potentiometer value, ohms (Components101 joystick page: 10k). */
 const JOYSTICK_POT_OHM = 10000;
 
+/** Traffic light module: series resistor per channel (MODULE ASSUMPTION: the catalog says 330 ohm, no opened source) and the LED forward voltages at 15 mA (the catalog led-red, led-yellow and led-green points, Kingbright WP7113ID / WP7113YD / WP7113GD cards). */
+const TRAFFIC_R_OHM = 330;
+const TRAFFIC_VF: Record<string, number> = { R: 1.85, Y: 1.95, G: 2.0 };
+
 export interface SolveOptions {
   /** Override the Newton iteration cap (tests use this to force the non-convergence path). */
   maxIterations?: number;
@@ -680,6 +684,12 @@ export function solveCircuitElectricalNetwork(
     for (const k of ULN_CH) { getNetIdx(`${comp.id}$b${k}`); getNetIdx(`${comp.id}$m${k}`); }
   }
 
+  // Traffic light module: one internal node per channel, between the series resistor and the LED anode.
+  for (const { comp } of compMap.values()) {
+    if (comp.kind !== 'traffic-light') continue;
+    for (const ch of ['R', 'Y', 'G']) getNetIdx(`${comp.id}$${ch}`);
+  }
+
   const numNodes = netRoots.length - 1; // excluding GND (node 0)
 
   // Floating circuit: no ground symbol, no board GND pin, no battery negative terminal.
@@ -950,7 +960,7 @@ export function solveCircuitElectricalNetwork(
   const junctionList: Junction[] = [];
   for (const { comp, def } of compMap.values()) {
     const isBar = comp.kind === 'led-bar-graph';
-    const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && !isBar;
+    const isLed = def.behavior === 'led' && !isBar;
     const isBridge = def.behavior === 'bridge-rectifier';
     const isRgb = def.behavior === 'rgb-led';
     if (!isLed && !isBar && !isBridge && !isRgb && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
@@ -979,7 +989,14 @@ export function solveCircuitElectricalNetwork(
       zenerKnee: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerVoltage ?? 5.1) - (Number(props.zenerTestMa ?? 0) / 1000) * Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10))) : undefined,
       };
     };
-    if (isRgb) {
+    if (comp.kind === 'traffic-light') {
+      // Three LED junctions, each from its internal node (after the series resistor) to GND.
+      for (const ch of ['R', 'Y', 'G']) {
+        const j = mkJunction(`${comp.id}:${ch}`, ch, 'GND', TRAFFIC_VF[ch]);
+        j.nA = getNetIdx(`${comp.id}$${ch}`);
+        junctionList.push(j);
+      }
+    } else if (isRgb) {
       // Three LED junctions (Young Sun YSL-R596CR3G4B5C-C10: VF at 20 mA red 2.0 V, green 3.2 V, blue 3.2 V typ). Common cathode: colour pin -> GND; common anode: VCC -> colour pin.
       const rgbCa = Boolean(props.commonAnode);
       for (const [ch, key, dflt] of [['R', 'vfR', 2.0], ['G', 'vfG', 3.2], ['B', 'vfB', 3.2]] as const) {
@@ -1208,6 +1225,10 @@ export function solveCircuitElectricalNetwork(
               safe(pin(`A${n}`));
               safe(pin(`K${n}`));
             }
+            break;
+          }
+          if (comp.kind === 'traffic-light') {
+            for (const ch of ['R', 'Y', 'G']) { const nInt = getNetIdx(`${comp.id}$${ch}`); u(pin(ch), nInt); u(nInt, pin('GND')); }
             break;
           }
           u(pin('A'), pin('K'));
@@ -1513,6 +1534,8 @@ export function solveCircuitElectricalNetwork(
         stampSdkModel(sdkSpec, makeEnv(comp, props));
         continue;
       }
+      // Traffic light: the series resistors here; its three LED junctions are stamped by the junction branch of this chain.
+      if (comp.kind === 'traffic-light') for (const ch of ['R', 'Y', 'G']) stampResistor(getNetIdx(pinEndpointKey(comp.id, ch)), getNetIdx(`${comp.id}$${ch}`), Number(props.seriesOhm ?? TRAFFIC_R_OHM));
       if (def.behavior === 'resistor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
@@ -2365,11 +2388,15 @@ export function solveCircuitElectricalNetwork(
         });
       }
     } else if (comp.kind === 'traffic-light') {
-      const nGnd = getNetIdx(pinEndpointKey(comp.id, 'GND'));
-      const vg = nodeV[nGnd];
-      componentStates[comp.id].redOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'R'))] - vg > 1.8;
-      componentStates[comp.id].yellowOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'Y'))] - vg > 1.8;
-      componentStates[comp.id].greenOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'G'))] - vg > 1.8;
+      // Current of each channel from its junction (internal node to GND); a channel reports on above 5% of the 15 mA LED reference point (the same display rule as a plain LED).
+      for (const [ch, key] of [['R', 'redOn'], ['Y', 'yellowOn'], ['G', 'greenOn']] as const) {
+        const j = junctionById.get(`${comp.id}:${ch}`);
+        const vak = nodeV[j?.nA ?? 0] - nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
+        const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+        componentStates[comp.id][`${ch}Ma`] = Number(currentMa.toFixed(2));
+        componentStates[comp.id][key] = currentMa / 15 > 0.05;
+        totalCurrentMa += currentMa;
+      }
     } else if (def.behavior === 'rgb-led') {
       // Three junctions; each channel's brightness is its solved current over the 20 mA test current (sheet VF test point and the sheet's "keep the input current below 20 mA" note).
       const limit = Number(props.maxCurrentMa ?? 20);
