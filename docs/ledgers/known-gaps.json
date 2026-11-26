@@ -157,6 +157,39 @@
       "evidence": "desktop/rootFs.cjs",
       "nextStep": "If a real project ever needs an absolute in-root link, resolve the target against the root with realpath and allow only the in-root case; revisit with a concrete repo.",
       "added": "2026-11-26"
+    },
+    {
+      "id": "desktop-ai-dns-rebinding",
+      "area": "desktop-security",
+      "summary": "The openai-compat base URL was checked by hostname string only (isPrivateHost): a public name that resolves to a private, loopback, CGNAT or link-local address (DNS rebinding) would still be fetched by Electron main.",
+      "severity": "high",
+      "status": "open",
+      "owner": "desktop",
+      "evidence": "desktop/aiIpc.cjs",
+      "nextStep": "Fix on branch p0/ai-dns-pin2 (supersedes p0/ai-dns-pin, rejected in review): resolve once, refuse any non-public result (full IPv6 parser: NAT64, 6to4, site-local, multicast, mapped/compatible embedded-v4 forms; plus 192.0.0.0/24 and 198.18.0.0/15), connect to the pinned IP through a custom lookup that honours options.all on Node 20+, null-body Response for 204/205/304. Unit teeth: 67 tests incl. real local-server and real-net lookup-contract tests. Still needed before closing: run once on a real machine against a real HTTPS endpoint (the dev sandbox egress blocks it).",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "desktop-keychain-win-mac-unverified",
+      "area": "desktop-security",
+      "summary": "Token and AI-key secure storage uses Electron safeStorage. Behaviour on Windows (DPAPI) and macOS (Keychain) is unverified; all tests use a fake safeStorage. The session-only memory fallback path is tested.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "desktop",
+      "evidence": "desktop/tokenStore.cjs",
+      "nextStep": "Manual checklist on real machines, once per OS: (1) save a GitHub token and an AI key, restart the app, confirm status still 'os-keychain' and connected; (2) confirm the blob files under userData are not readable plaintext; (3) lock the OS account / log out and back in, confirm the key still decrypts; (4) on macOS confirm a Keychain entry appears; on Windows confirm no plaintext in DPAPI blob; (5) deny keychain access (macOS) and confirm the app falls back to session-only with the warning shown, never a silent plaintext write.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "desktop-git-clone-size",
+      "area": "desktop-security",
+      "summary": "GitHub clone (desktop/vcs.cjs) had no size or depth bound: a very large repository could fill the disk. Clone is user-initiated and restricted to https://github.com.",
+      "severity": "low",
+      "status": "mitigated",
+      "owner": "desktop",
+      "evidence": "desktop/vcs.cjs",
+      "nextStep": "Clone now uses depth 1 (p0/vcs-clone-depth; verified end-to-end on a real repository: shallow clone, status, fetch + fast-forward merge + checkout pull path). A pull fetches without depth and deepens history on first update, which is intended. Remaining: measure a very large repository's shallow-clone footprint once on a real machine, then close.",
+      "added": "2026-11-26"
     }
   ]
 }
