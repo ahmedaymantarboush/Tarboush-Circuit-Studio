@@ -71,4 +71,19 @@ describe('linear regulator dropout and ground', () => {
     expect(tl.faults.find((f: any) => f.id === 'regulator-no-ground-u')?.severity).toBe('critical');
     expect(Math.abs(tl.nodeVoltages['u:OUT'])).toBeLessThan(0.01);
   });
+  // Two regulators whose GND pins are wired only to each other: neither has a ground, in either part order.
+  const twin = (order: string[]) => run(circuit(
+    [{ id: 'v', kind: 'power-5v', props: { voltage: 12 } }, { id: 'g', kind: 'power-gnd' }, { id: 'rl1', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'rl2', kind: 'resistor', props: { resistance: 1e3 } },
+      ...order.map((id) => ({ id, kind: 'reg-7805' }))],
+    [wire('1', ['v', 'OUT'], ['u1', 'IN']), wire('2', ['v', 'OUT'], ['u2', 'IN']), wire('3', ['u1', 'OUT'], ['rl1', 'A']), wire('4', ['u2', 'OUT'], ['rl2', 'A']),
+      wire('5', ['rl1', 'B'], ['g', 'GND']), wire('6', ['rl2', 'B'], ['g', 'GND']), wire('7', ['v', 'GND'], ['g', 'GND']), wire('8', ['u1', 'GND'], ['u2', 'GND'])]), 3).tel;
+  for (const order of [['u1', 'u2'], ['u2', 'u1']]) {
+    it(`two regulators sharing a floating GND net (order ${order.join(',')}): both get the critical fault and 0 V`, () => {
+      const tl = twin(order);
+      for (const id of ['u1', 'u2']) {
+        expect(tl.faults.find((f: any) => f.id === `regulator-no-ground-${id}`)?.severity).toBe('critical');
+        expect(Math.abs(tl.nodeVoltages[`${id}:OUT`])).toBeLessThan(0.01);
+      }
+    });
+  }
 });

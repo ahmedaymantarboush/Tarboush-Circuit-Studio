@@ -967,20 +967,23 @@ export function solveCircuitElectricalNetwork(
   }
   // Regulator GND must have a real DC path to ground (a wire to a dangling part is not one). A GND net that touches an unmodelled
   // device is exempt (never a false fault). Only then does the regulator's OUT count as ground-referenced.
+  // Pass 1: decide every regulator from the same unchanged connectivity snapshot, so the answer does not depend on part order.
   for (const r of regulatorList) {
-    if (r.hasGndPin) {
-      r.grounded = r.nGnd === 0 || dcSafeNodes.has(r.nGnd) || dcUf.find(dcKey(r.nGnd)) === dcUf.find(DC_GND);
-      if (r.nGnd > 0) dcSafeNodes.add(r.nGnd); // the regulator reports its own ground fault; no second floating-subnet warning for it
-      if (!r.grounded) {
-        faults.push({
-          id: `regulator-no-ground-${r.id}`,
-          severity: 'critical',
-          title: `${r.name}: GND pin has no path to ground`,
-          detail: 'A linear regulator needs its ground pin connected to the circuit ground. A wire to a part whose other end is open does not count. The output is off (0 V) here.',
-          nodeIds: [r.id],
-        });
-      }
+    if (r.hasGndPin) r.grounded = r.nGnd === 0 || dcSafeNodes.has(r.nGnd) || dcUf.find(dcKey(r.nGnd)) === dcUf.find(DC_GND);
+  }
+  // Pass 2: report, and only now touch the sets. The GND-net exemption below only silences a duplicate floating-subnet warning;
+  // it is never read as evidence that a node is grounded.
+  for (const r of regulatorList) {
+    if (r.hasGndPin && !r.grounded) {
+      faults.push({
+        id: `regulator-no-ground-${r.id}`,
+        severity: 'critical',
+        title: `${r.name}: GND pin has no path to ground`,
+        detail: 'A linear regulator needs its ground pin connected to the circuit ground. A wire to a part whose other end is open does not count. The output is off (0 V) here.',
+        nodeIds: [r.id],
+      });
     }
+    if (r.hasGndPin && r.nGnd > 0) dcSafeNodes.add(r.nGnd);
     const k = voltageSources.find((x) => x.label === r.label);
     if (k && k.nodePos > 0 && r.grounded) dcUf.union(dcKey(k.nodePos), DC_GND);
   }
