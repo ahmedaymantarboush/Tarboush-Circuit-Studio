@@ -94,7 +94,8 @@ function makePart(
 }
 
 // Helper for 2-pin LED variants
-function ledPart(kind: string, name: string, colorHex: string, vf: number, wavelength: string): ComponentDefinition {
+/** `dcMaxMa` is the datasheet DC forward-current limit when one was read for this colour (it sets the overcurrent warning); other colours keep the solver default. */
+function ledPart(kind: string, name: string, colorHex: string, vf: number, wavelength: string, dcMaxMa?: number): ComponentDefinition {
   return makePart(
     kind,
     name,
@@ -108,8 +109,8 @@ function ledPart(kind: string, name: string, colorHex: string, vf: number, wavel
     ledPins(),
     'led',
     'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf',
-    { ForwardVoltage: `${vf}V`, MaxCurrent: '20 mA (35mA abs)', Peak: wavelength },
-    { color: colorHex, forwardVoltage: vf },
+    { ForwardVoltage: `${vf}V`, MaxCurrent: dcMaxMa ? `${dcMaxMa} mA DC` : '20 mA (35mA abs)', Peak: wavelength },
+    dcMaxMa ? { color: colorHex, forwardVoltage: vf, maxCurrentMa: dcMaxMa } : { color: colorHex, forwardVoltage: vf },
     [{ key: 'color', label: 'Color', kind: 'color' }],
     { typicalCurrentMa: 15, accentColor: colorHex }
   );
@@ -507,8 +508,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   ),
 
   // ============ 2. SEMICONDUCTORS & ANALOG ICs (19) ============
-  makePart('diode-1n4148', '1N4148 Signal Diode', '1N4148', 'Semiconductors & Analog ICs', 'Fast switching silicon diode (Vf = 0.7V).', 'axial-passive', 80, 42, '#dc2626', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/81857/1n4148.pdf', { Vf: '0.72V', Vrrm: '100V', If: '200mA' }, { forwardVoltage: 0.7 }),
-  makePart('diode-1n4007', '1N4007 Rectifier Diode', '1N4007', 'Semiconductors & Analog ICs', '1A 1000V general purpose rectifier & flyback diode.', 'axial-passive', 80, 42, '#1e293b', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/88503/1n4001.pdf', { Vf: '0.9V', Vrrm: '1000V', If: '1A' }, { forwardVoltage: 0.75 }),
+  makePart('diode-1n4148', '1N4148 Signal Diode', '1N4148', 'Semiconductors & Analog ICs', 'Fast switching silicon diode (Vf = 0.7V).', 'axial-passive', 80, 42, '#dc2626', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/81857/1n4148.pdf', { Vf: '1V max @10mA', Vrrm: '100V', If: '300mA' }, { forwardVoltage: 0.7 }),
+  makePart('diode-1n4007', '1N4007 Rectifier Diode', '1N4007', 'Semiconductors & Analog ICs', '1A 1000V general purpose rectifier & flyback diode.', 'axial-passive', 80, 42, '#1e293b', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/88503/1n4001.pdf', { Vf: '1.1V max @1A', Vrrm: '1000V', If: '1A' }, { forwardVoltage: 0.75 }),
   makePart('diode-zener-5v1', '5.1V Zener Diode (1N4733A)', '1N4733A', 'Semiconductors & Analog ICs', '5.1V Zener voltage clamp & shunt reference diode.', 'axial-passive', 82, 42, '#b91c1c', twoPin('A', 'K'), 'zener', 'https://www.vishay.com/docs/85816/1n4728a.pdf', { Vz: '5.1V', Power: '1W' }, { forwardVoltage: 0.7, zenerVoltage: 5.1 }),
   makePart('diode-schottky-1n5819', '1N5819 Schottky Diode', '1N5819', 'Semiconductors & Analog ICs', 'Low forward drop (0.35V) fast Schottky barrier diode.', 'axial-passive', 82, 42, '#0f172a', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/88525/1n5817.pdf', { Vf: '0.35V', If: '1A' }, { forwardVoltage: 0.35 }),
   makePart(
@@ -528,8 +529,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'MINUS', label: '-', side: 'right', offset: 42, type: 'gnd' },
     ],
     'bridge-rectifier',
-    'https://www.vishay.com/docs/88661/mb2s.pdf',
-    { Vrrm: '1000V', Io: '0.8A' },
+    'https://www.diodes.com/assets/Datasheets/MB10S.pdf',
+    { Vrrm: '1000V', Io: '0.8A', Vf: '1.1V max @0.8A per diode' },
     { forwardVoltage: 1.0 }
   ),
   makePart(
@@ -609,7 +610,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'mosfet-p',
     'https://www.infineon.com/dgdl/irf9540npbf.pdf',
-    { Vds: '-100V', Id: '-23A', RdsOn: '0.117 Ω' },
+    { Vds: '-100V', Id: '-23A', RdsOn: '0.117 Ω max @VGS -10V' },
     { vth: 3, rdsOn: 0.117, rdsOnVgs: 10 }
   ),
   makePart('uln2003a', 'ULN2003A 7-Ch Darlington Array', 'ULN2003A', 'Semiconductors & Analog ICs', '7-channel 500mA high-voltage Darlington sink driver for relays & steppers.', 'dip-ic', 124, dipUln2003.height, '#18181b', dipUln2003.pins, 'logic-gate', 'https://www.ti.com/lit/ds/symlink/uln2003a.pdf', { Channels: '7', IcPerCh: '500 mA', VceMax: '50V' }, {}),
@@ -729,7 +730,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   ),
 
   // ============ 3. LEDs & LIGHTING (15) ============
-  ledPart('led-red', 'Red LED (5mm)', '#ef4444', 1.85, '630 nm'),
+  ledPart('led-red', 'Red LED (5mm)', '#ef4444', 1.85, '627 nm', 30),
   ledPart('led-green', 'Green LED (5mm)', '#22c55e', 2.1, '525 nm'),
   ledPart('led-blue', 'Blue LED (5mm)', '#3b82f6', 3.0, '470 nm'),
   ledPart('led-yellow', 'Yellow LED (5mm)', '#eab308', 2.0, '590 nm'),

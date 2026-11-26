@@ -14,6 +14,21 @@ describe('dc-motor behavior telemetry', () => {
     expect(rig('solenoid-5v', 5).totalCurrentMa).toBeCloseTo(1111, -1);
     expect(rig('solenoid-5v', 12).totalCurrentMa).toBeCloseTo(2667, -1);
   });
+  it('the 5.25 V edge: 5.25 V does not warn, 5.26 V does (strictly above rating x 1.05)', () => {
+    const f = (v: number) => ((rig('solenoid-5v', v).faults ?? []) as { id: string }[]).map((x) => x.id);
+    expect(f(5.25)).not.toContain('solenoid-overvoltage-m');
+    expect(f(5.26)).toContain('solenoid-overvoltage-m');
+  });
+  it('reverse polarity counts by magnitude: 12 V across the coil the wrong way round still warns, 5 V reversed does not', () => {
+    const rev = (v: number) => ((run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: v } }, { id: 'g', kind: 'power-gnd' }, { id: 'm', kind: 'solenoid-5v' }], [
+      wire('1', ['v', 'OUT'], ['m', 'B']), wire('2', ['m', 'A'], ['g', 'GND'])]), 5).tel.faults ?? []) as { id: string }[]).map((x) => x.id);
+    expect(rev(12)).toContain('solenoid-overvoltage-m');
+    expect(rev(5)).not.toContain('solenoid-overvoltage-m');
+  });
+  it('the solenoid overvoltage warning has severity warning', () => {
+    const f = (rig('solenoid-5v', 12).faults as { id: string; severity: string }[]).find((x) => x.id === 'solenoid-overvoltage-m')!;
+    expect(f.severity).toBe('warning');
+  });
   it('solenoid warns above its 5 V rating plus 5 percent (5.25 V), not at 5 V or 5.2 V', () => {
     const f = (v: number) => ((rig('solenoid-5v', v).faults ?? []) as { id: string }[]).map((x) => x.id);
     expect(f(12)).toContain('solenoid-overvoltage-m');

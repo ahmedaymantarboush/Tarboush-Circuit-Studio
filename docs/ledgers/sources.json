@@ -697,6 +697,46 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Link from the catalog entry for vl53l0x, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "1N4148 small signal fast switching diode datasheet, Vishay Semiconductors doc 81857 Rev 1.6",
+      "url": "https://www.vishay.com/docs/81857/1n4148.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Absolute maximum VRRM 100 V, IF 300 mA, IF(AV) 150 mA; VF max 1 V at 10 mA; IR max 25 nA at 20 V and 5 uA at 75 V; CD 4 pF; DO-35 cathode band. Used for the diode-1n4148 spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "1N4001 to 1N4007 general purpose plastic rectifier datasheet, Vishay General Semiconductor doc 88503",
+      "url": "https://www.vishay.com/docs/88503/1n4001.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "1N4007 column: VRRM 1000 V, IF(AV) 1.0 A, IFSM 30 A (8.3 ms), VF max 1.1 V at 1.0 A, IR max 5.0 uA at 25 C and 50 uA at 125 C, CJ typ 15 pF. Used for the diode-1n4007 spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "WP7113ID T-1 3/4 (5 mm) high efficiency red LED datasheet, Kingbright Spec DSAF0012 V.14A",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VF typ 1.9 V and max 2.3 V at IF = 10 mA (+/-0.1 V), peak wavelength 627 nm, dominant 617 nm, DC forward current 30 mA, peak forward current 160 mA (1/10 duty, 0.1 ms), power dissipation 75 mW, reverse voltage 5 V. Used for led-red spec text and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "IRF9540NPbF HEXFET power MOSFET datasheet (International Rectifier PD-94790A, hosted by Infineon)",
+      "url": "https://www.infineon.com/dgdl/irf9540npbf.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VDSS -100 V, ID -23 A (25 C), RDS(on) 0.117 ohm max at VGS -10 V and ID -11 A, VGS(th) -2.0 to -4.0 V at -250 uA, VGS max +/-20 V, VSD max -1.6 V at IS -11 A, PD 140 W, TO-220AB leads 1 gate 2 drain 3 source. Used for mosfet-irf9540 spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MB10S 0.8 A surface mount glass passivated bridge rectifier datasheet (Diodes Incorporated DS39045 Rev 3-2)",
+      "url": "https://www.diodes.com/assets/Datasheets/MB10S.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VRRM 1000 V, IO 0.8 A (0.5 A on the small pad), VF typ 0.93 V and max 1.1 V per element at 0.8 A, IFSM 30 A, IR max 5 uA at 1000 V, CT 8 pF, pins 1 +, 2 ~, 3 -, 4 ~. Used for the bridge-rectifier spec text and card. Referenced not copied; parameters only."
     }
   ]
 }
