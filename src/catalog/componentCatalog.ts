@@ -725,7 +725,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'level-shifter',
     'https://cdn.sparkfun.com/datasheets/BreakoutBoards/BSS138.pdf',
-    { Channels: '4 Bidirectional', LowSide: '1.8V–3.6V', HighSide: '3.6V–5.5V' },
+    { Channels: '4 bidirectional', PullUps: '10 kΩ to LV and to HV on every channel', BSS138: 'VGS(th) 0.8 to 1.5 V, RDS(on) 6.0 Ω max at VGS 4.5 V' },
     {}
   ),
 

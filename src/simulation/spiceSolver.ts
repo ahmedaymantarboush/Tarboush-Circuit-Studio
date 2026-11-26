@@ -929,10 +929,11 @@ export function solveCircuitElectricalNetwork(
         p: def.behavior === 'mosfet-p',
       });
     } else if (def.behavior === 'level-shifter') {
-      // SparkFun BOB-12009 topology (4x BSS138 + 10k pull-ups, sparkfun datasheet BSS138.pdf):
-      // gate to LV, source to LVx, drain to HVx. BSS138: Vgs(th) 0.8-1.5 V (typ 1.3), Rds(on) 3.5 ohm max @ Vgs=4.5 V.
+      // SparkFun BOB-12009 topology (4x BSS138 + 10k pull-ups, schematic V13): gate to LV, source to LVx, drain to HVx.
+      // BSS138 sheet (Fairchild, linked by SparkFun): Vgs(th) 0.8 / 1.3 typ / 1.5 V at 1 mA; Rds(on) 6.0 ohm MAX at Vgs=4.5 V, 1.0 ohm typ (3.5 ohm max is the 10 V row).
+      // The model uses the 4.5 V maximum, a conservative stated choice.
       const vth = 1.3;
-      const kp = 1 / (3.5 * Math.max(0.5, 4.5 - vth));
+      const kp = 1 / (6.0 * Math.max(0.5, 4.5 - vth));
       const nLV = getNetIdx(pinEndpointKey(comp.id, 'LV'));
       for (const ch of [1, 2, 3, 4]) {
         mosfetList.push({

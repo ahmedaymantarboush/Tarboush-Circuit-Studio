@@ -112,7 +112,7 @@ The level says whether simulation code exists for the part, not that every datas
 | L7805 5V Linear Regulator | `reg-7805` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | AMS1117-3.3 LDO Regulator | `reg-ams1117-3v3` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM317 Adjustable Regulator | `reg-lm317` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| 4-Ch Bidirectional Level Shifter (3.3V ↔ 5V) | `level-shifter-4ch` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| 4-Ch Bidirectional Level Shifter (3.3V ↔ 5V) | `level-shifter-4ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Red LED (5mm) | `led-red` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Green LED (5mm) | `led-green` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Blue LED (5mm) | `led-blue` | Electrical model | solved with the circuit (voltages/currents); props change the result |

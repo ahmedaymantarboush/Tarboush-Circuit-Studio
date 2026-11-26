@@ -785,6 +785,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Row SRN6045-101M: 100 uH, tolerance 20 percent, Q 22 ref, test frequency 0.796 MHz, SRF 5 MHz typ, DCR 0.494 ohm max, Irms 0.7 A, Isat 0.8 A (inductance drops 30 percent at Isat). Referenced not copied; parameters only."
+    },
+    {
+      "name": "BSS138 N-channel logic level MOSFET datasheet (Fairchild, as hosted by SparkFun)",
+      "url": "https://cdn.sparkfun.com/datasheets/BreakoutBoards/BSS138.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VGS(th) 0.8 min, 1.3 typ, 1.5 max V at ID 1 mA; RDS(on) 0.7 typ and 3.5 max ohm at VGS 10 V, 1.0 typ and 6.0 max ohm at VGS 4.5 V (ID 0.22 A); body diode VSD 1.4 V max. Referenced not copied; parameters only."
+    },
+    {
+      "name": "SparkFun Logic Level Converter Bi-Directional BOB-12009 schematic V13",
+      "url": "https://cdn.sparkfun.com/assets/1/b/c/3/c/522637c5757b7fdc5d8b456b.pdf",
+      "licence": "CC-BY-SA-3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Copyleft (share-alike). Read for topology only: per channel one BSS138, gate to LV, 10k from LVn to LV, 10k from HVn to HV. No file, drawing or text copied."
     }
   ]
 }
