@@ -189,3 +189,15 @@ describe('MAX98357A module pinout', () => {
     expect(part.specs.Gain).toContain('3 dB');
   });
 });
+
+describe('SH1106 OLED module pinout', () => {
+  // 4-pin SH1106 1.3" I2C module silkscreen: GND VCC SCL SDA. Controller datasheet (pololu.com
+  // SH1106.pdf): 132x64 GDDRAM, page addressing only; the module's visible 128 columns start at
+  // RAM column 2; I2C slave 0x3C (0x3D when SA0 is high).
+  it('oled-sh1106-i2c: GND VCC SCL SDA at 0x3C, 2-column RAM offset', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'oled-sh1106-i2c')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SCL', 'SDA']);
+    expect(part.i2cAddress).toBe(0x3c);
+    expect(part.defaultProps.columnOffset).toBe(2);
+  });
+});

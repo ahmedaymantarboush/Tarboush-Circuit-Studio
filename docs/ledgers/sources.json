@@ -145,6 +145,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "GAIN strap table (3/6/9/12/15 dB), SD_MODE thresholds, 3.2 W @ 4 ohm for src/parts max98357a (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SH1106 datasheet (Sino Wealth, Pololu mirror)",
+      "url": "https://www.pololu.com/file/0J1813/SH1106.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "132x64 GDDRAM, page addressing, column offset 2, 0x3C/0x3D for oled-sh1106-i2c (generic-model). Referenced not copied; parameters only."
     }
   ]
 }
