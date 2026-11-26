@@ -1103,7 +1103,7 @@ export function App() {
         onNewProject={() => setShowNewProjectModal(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
-      {showGitHub && <GitHubPanel onClose={() => setShowGitHub(false)} />}
+      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} />}
 
       {/* ALL SITE / PLATFORM PAGES */}
       {!isWorkspaceRoute && (

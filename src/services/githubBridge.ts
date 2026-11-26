@@ -1,3 +1,4 @@
+import { makeT } from './githubStrings';
 // Thin typed wrapper over window.tarboushDesktop (github, vcs, folder). Every call returns { ok, data } or { ok:false, error }.
 // The token only ever goes through saveToken. It is never returned, never kept here and never put in an error message.
 export interface BridgeError { message: string; code?: string }
@@ -32,12 +33,13 @@ export function getDesktopGit(): DesktopGit | null {
 }
 
 /** Plain words for the errors people are most likely to hit. Anything else shows the (already redacted) message. */
-export function friendlyError(e: BridgeError): string {
-  const m = e.message || 'Something went wrong.';
-  if (/401|bad credentials|authentication/i.test(m)) return 'GitHub did not accept the token. Check that it is correct and has not expired.';
-  if (/403|forbidden|permission/i.test(m)) return 'GitHub said no. Make sure the token can read and write Contents on this repository.';
-  if (/404|not found/i.test(m)) return 'GitHub could not find that repository, or the token cannot see it.';
-  if (/not fast.?forward|rejected|moved/i.test(m)) return 'GitHub has newer changes. Pull first, then push again.';
+export function friendlyError(e: BridgeError, lang?: string): string {
+  const t = makeT(lang);
+  const m = e.message || t('fallback');
+  if (/401|bad credentials|authentication/i.test(m)) return t('e401');
+  if (/403|forbidden|permission/i.test(m)) return t('e403');
+  if (/404|not found/i.test(m)) return t('e404');
+  if (/not fast.?forward|rejected|moved/i.test(m)) return t('eFF');
   return m;
 }
 
