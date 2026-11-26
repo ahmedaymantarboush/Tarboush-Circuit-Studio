@@ -2,7 +2,7 @@ import type { AiReply, AiSettings } from './types';
 import { FLAT_RESPONSE_SCHEMA, STRICT_RESPONSE_SCHEMA } from './schema';
 import { WEB_JSON_ADDENDUM } from './prompt';
 
-const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export const DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'];
 
@@ -29,10 +29,10 @@ async function readError(res: Response): Promise<string> {
 }
 
 /** The key travels in a header, never in the URL (URLs end up in logs and history). */
-const headers = (apiKey: string) => ({ 'content-type': 'application/json', 'x-goog-api-key': apiKey });
+const headers = (apiKey: string): Record<string, string> => ({ 'content-type': 'application/json', ...(apiKey ? { 'x-goog-api-key': apiKey } : {}) });
 
 export async function listModels(apiKey: string, fetchImpl: FetchLike = fetch, signal?: AbortSignal): Promise<string[]> {
-  const res = await fetchImpl(`${BASE}/models?pageSize=200`, { headers: headers(apiKey), signal });
+  const res = await fetchImpl(`${GEMINI_BASE}/models?pageSize=200`, { headers: headers(apiKey), signal });
   if (!res.ok) throw new GeminiError(await readError(res), res.status);
   const j = await res.json();
   return (j.models ?? [])
@@ -119,10 +119,12 @@ export async function generate(
   contents: GeminiContent[],
   fetchImpl: FetchLike = fetch,
   signal?: AbortSignal,
+  /** Desktop: the key is added by the main process, so none is needed here. */
+  keyless = false,
 ): Promise<{ reply: AiReply; raw: string }> {
-  if (!settings.apiKey) throw new GeminiError('Add your Gemini API key in AI settings first.');
+  if (!settings.apiKey && !keyless) throw new GeminiError('Add your Gemini API key in AI settings first.');
   const call = (mode: SchemaMode) =>
-    fetchImpl(`${BASE}/models/${encodeURIComponent(settings.model)}:generateContent`, {
+    fetchImpl(`${GEMINI_BASE}/models/${encodeURIComponent(settings.model)}:generateContent`, {
       method: 'POST',
       headers: headers(settings.apiKey),
       signal,

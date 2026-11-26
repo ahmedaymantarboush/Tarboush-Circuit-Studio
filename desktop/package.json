@@ -26,6 +26,7 @@
     "files": [
       "build/icon.ico",
       "build/icon.png",
+      "aiIpc.cjs",
       "folderIpc.cjs",
       "folderRoot.cjs",
       "redact.cjs",

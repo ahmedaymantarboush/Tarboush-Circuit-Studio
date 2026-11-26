@@ -16,8 +16,9 @@ function validateToken(t) {
   return t;
 }
 
-function createTokenStore({ safeStorage, userDataDir, fs = nodeFs }) {
-  const file = path.join(userDataDir, BLOB);
+function createTokenStore({ safeStorage, userDataDir, fs = nodeFs, blobName = BLOB, validate = validateToken }) {
+  if (!/^[A-Za-z0-9._-]{1,80}\.bin$/.test(blobName)) throw new Error('Invalid blob name.');
+  const file = path.join(userDataDir, blobName);
   let mem = null;
   let loaded = false;
 
@@ -40,7 +41,7 @@ function createTokenStore({ safeStorage, userDataDir, fs = nodeFs }) {
 
   return {
     save(token) {
-      validateToken(token);
+      validate(token);
       if (available()) {
         let blob;
         try { blob = safeStorage.encryptString(token); } catch { throw new Error('Could not save the token to the OS keychain.'); }
