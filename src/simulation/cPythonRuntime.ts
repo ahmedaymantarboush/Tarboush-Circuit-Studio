@@ -1536,6 +1536,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       });
     }
 
+    // C++ standard containers are not modelled: a declaration like std::vector<int> v is not even a declaration here, so reads give 0 and writes vanish.
+    if (this.languageMode !== 'micropython') {
+      const usingStd = /\busing\s+namespace\s+std\b/.test(code);
+      const re = new RegExp(`${usingStd ? '(?:\\bstd::)?' : '\\bstd::'}\\b(vector|map|unordered_map|set|unordered_set|multimap|deque|list|queue|stack|array|optional|function|pair|tuple)\\s*<`, 'g');
+      for (const m of code.matchAll(re)) {
+        const nm = `std::${m[1]}`;
+        if (this.unsupportedSeen.has(nm)) continue;
+        this.unsupportedSeen.add(nm);
+        this.callbacks.onProtocolEvent({
+          bus: 'Sim', boardId: this.board.id,
+          summary: `${nm} is not implemented in the simulator`,
+          detail: 'C++ standard library containers are not modelled, so values stored in them read back as 0 and writes are dropped. Use a fixed-size array instead, or run this part on real hardware.',
+        });
+      }
+    }
+
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
