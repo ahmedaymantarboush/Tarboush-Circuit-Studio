@@ -158,6 +158,8 @@ class ReturnSignal {
   constructor(public value: any) {}
 }
 /** A number known (from declared types) to be a float: Serial prints it with decimals even when it is whole, like Arduino (3.00). */
+/** Library methods whose C++ return type is float. */
+const FLOAT_LIBRARY_METHODS = new Set(['readTemperature', 'readHumidity', 'readPressure', 'readAltitude', 'computeHeatIndex', 'convertCtoF', 'convertFtoC']);
 class CFloat { constructor(readonly v: number) {} }
 /**
  * First obvious Python syntax error: an unterminated string, unbalanced brackets, or a block statement without its colon.
@@ -3012,6 +3014,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'ternary': return this.isFloatExpr(e.t, scope) && this.isFloatExpr(e.f, scope);
       case 'call': {
         if (e.callee.kind === 'member' && (e.callee.prop === 'toFloat' || e.callee.prop === 'toDouble')) return true; // String::toFloat()
+        // Library methods declared float in DHT.h / Adafruit_BMP280.h / Adafruit_BME280.h: a whole value still prints with decimals (12.00, not 12).
+        if (e.callee.kind === 'member' && FLOAT_LIBRARY_METHODS.has(e.callee.prop)) return true;
         if (e.callee.kind !== 'id') return false;
         const n = e.callee.name;
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
@@ -3852,8 +3856,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const w = Number(args[0] ?? 128) || 128, h = Number(args[1] ?? 64) || 64;
         return { __oled: true, sh1106: name !== 'Adafruit_SSD1306', gfx: new Gfx(w, h), addr: 0x3c };
       }
-      case 'Adafruit_NeoPixel':
-        return { __neopixel: true, count: Number(args[0] ?? 8) };
+      case 'Adafruit_NeoPixel': {
+        const count = Math.max(1, Math.min(4096, Math.trunc(Number(args[0] ?? 8)) || 8));
+        this.neoPixels = Array.from({ length: count }, () => [0, 0, 0] as [number, number, number]);
+        return { __neopixel: true, count };
+      }
       case 'DHT': {
         // DHT dht(pin, type): the type is the library constant DHT11 (11), DHT21 (21) or DHT22 (22).
         const t = args[1];
@@ -4607,19 +4614,48 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return 0;
     }
 
-    // NeoPixel
+    // NeoPixel: the documented Adafruit_NeoPixel API. Brightness scaling, ColorHSV, gamma and rainbow are not implemented (reported on the Sim bus).
     if (obj.__neopixel) {
-      if (method === 'setPixelColor') {
-        const idx = Number(args[0] ?? 0);
-        if (idx >= 0 && idx < this.neoPixels.length) {
-          this.neoPixels[idx] = [Number(args[1] ?? 0), Number(args[2] ?? 0), Number(args[3] ?? 0)];
+      const px = this.neoPixels;
+      const setPx = (n: number, r: number, g: number, b: number) => {
+        const i = n & 0xffff; // uint16_t n
+        if (i < px.length) px[i] = [r & 255, g & 255, b & 255];
+      };
+      const packedSet = (n: number, c: number) => setPx(n, (c >>> 16) & 255, (c >>> 8) & 255, c & 255);
+      switch (method) {
+        case 'setPixelColor':
+          // setPixelColor(n, 0x00RRGGBB) or setPixelColor(n, r, g, b[, w]); the white byte is dropped on an RGB strip
+          if (args.length >= 4) setPx(Number(args[0] ?? 0), Number(args[1]), Number(args[2]), Number(args[3]));
+          else packedSet(Number(args[0] ?? 0), Number(args[1] ?? 0));
+          break;
+        case 'Color':
+          // Color(r, g, b[, w]): white in the most significant byte, then red, green, blue
+          return ((((Number(args[3] ?? 0) & 255) << 24) | ((Number(args[0] ?? 0) & 255) << 16) | ((Number(args[1] ?? 0) & 255) << 8) | (Number(args[2] ?? 0) & 255)) >>> 0);
+        case 'numPixels':
+          return px.length;
+        case 'getPixelColor': {
+          const i = Number(args[0] ?? 0) & 0xffff;
+          if (i >= px.length) return 0;
+          return (((px[i][0] << 16) | (px[i][1] << 8) | px[i][2]) >>> 0);
         }
-      } else if (method === 'Color') {
-        return [Number(args[0] ?? 0), Number(args[1] ?? 0), Number(args[2] ?? 0)];
-      } else if (method === 'show') {
-        this.callbacks.onNeoPixelUpdate?.([...this.neoPixels]);
-      } else if (method === 'clear') {
-        this.neoPixels.fill([0, 0, 0]);
+        case 'fill': {
+          // fill(c, first, count): count 0 fills to the end of the strip, first past the end does nothing, uint16_t arguments
+          const first = Number(args[1] ?? 0) & 0xffff, count = Number(args[2] ?? 0) & 0xffff;
+          if (first >= px.length) break;
+          const end = count === 0 ? px.length : Math.min(px.length, first + count);
+          for (let i = first; i < end; i++) packedSet(i, Number(args[0] ?? 0) >>> 0);
+          break;
+        }
+        case 'show':
+          this.callbacks.onNeoPixelUpdate?.([...px]);
+          break;
+        case 'clear':
+          this.neoPixels = px.map(() => [0, 0, 0] as [number, number, number]);
+          break;
+        case 'begin':
+          break;
+        default:
+          this.reportUnsupported(`Adafruit_NeoPixel.${method}`);
       }
       return 0;
     }

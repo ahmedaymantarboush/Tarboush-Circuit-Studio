@@ -225,6 +225,158 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "128x64 resolution, I2C address 0x3C/0x3D, command set, supply for oled-ssd1306-i2c (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SG90 9 g micro servo datasheet compilation (friendlywire mirror)",
+      "url": "https://www.friendlywire.com/projects/ne555-servo-safe/SG90-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Rotation about 180 degrees, pulse width 500-2400 us, speed, torque, wire colours for servo-sg90 (ideal). Pages disagree between vendors. Referenced not copied; parameters only."
+    },
+    {
+      "name": "WS2812B datasheet (WorldSemi, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin function, supply range, 800 kbps timing and GRB order for neopixel-strip-8 (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "ILI9341 datasheet (ILITEK, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/ILI9341.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "240RGBx320, 262K colours for tft-ili9341 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "HD44780U (LCD-II) datasheet (Hitachi, SparkFun mirror)",
+      "url": "https://www.sparkfun.com/datasheets/LCD/HD44780.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "16x2 DDRAM addressing for lcd-1602-i2c (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "PCF8574 datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/pcf8574.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "I2C address 0100 A2 A1 A0 for lcd-1602-i2c (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "BME280 datasheet (Bosch Sensortec)",
+      "url": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "chip id 0x60, I2C address 0x76/0x77 for bme280 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "BMP280 datasheet (Bosch Sensortec)",
+      "url": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "chip id 0x58, I2C address 0x76/0x77, pin-out for bmp280 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "DHT11 datasheet (Aosong, Adafruit mirror, Chinese)",
+      "url": "https://www.adafruit.com/datasheets/DHT11-chinese.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (page 6), ranges and accuracy (pages 1 and 2), supply 3 to 5.5 V and current (page 5) for dht11. Referenced not copied; parameters only."
+    },
+    {
+      "name": "DS18B20 datasheet (Dallas Semiconductor, SparkFun mirror)",
+      "url": "https://cdn.sparkfun.com/datasheets/Sensors/Temp/DS18B20.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "TO-92 pin table, range, accuracy and 1-Wire facts for ds18b20 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SN74HC165 datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc165.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin functions and supply range for ic-74hc165 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SSD1680 datasheet (Solomon Systech, Adafruit mirror)",
+      "url": "https://cdn-learn.adafruit.com/assets/assets/000/097/631/original/SSD1680_Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Resolution, SPI interface and control pins for epaper-ssd1680 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "MG996R servo datasheet (Tower Pro, electronicoscaldas mirror)",
+      "url": "https://www.electronicoscaldas.com/datasheet/MG996R_Tower-Pro.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Specification list for servo-mg996r: rotation, torque, speed, voltage, current. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PN532/C1 short form data sheet (NXP, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/pn532ds.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Supply range, host interfaces and pin list for pn532-nfc. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PN532 User Manual UM0701-02 (NXP)",
+      "url": "https://www.nxp.com/docs/en/user-guide/141520.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "I2C address 0x48/0x49 and ACK frame bytes for pn532-nfc. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MPU-6000/MPU-6050 register map RM-MPU-6000A rev 4.0 (InvenSense, SparkFun mirror)",
+      "url": "https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Register reset values, WHO_AM_I, sensitivity tables and temperature formula for mpu6050. Referenced not copied; parameters only."
+    },
+    {
+      "name": "DS3231 datasheet (Maxim, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/product-files/3013/DS3231.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Address map, slave address 1101000, temperature registers, supply range for ds3231-rtc. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Adafruit_NeoPixel library",
+      "url": "https://github.com/adafruit/Adafruit_NeoPixel",
+      "licence": "LGPL-3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LGPL-3.0 (COPYING). Used to read the documented API only (Color packing, fill/setPixelColor argument rules). Its code, gamma table and setBrightness/ColorHSV arithmetic are not copied or translated here; those calls raise a Sim notice instead."
+    },
+    {
+      "name": "Adafruit DHT sensor library (DHT.h)",
+      "url": "https://github.com/adafruit/DHT-sensor-library",
+      "licence": "MIT",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Read DHT.h only to confirm the library return types (readTemperature, readHumidity are float). Referenced, not copied."
+    },
+    {
+      "name": "Adafruit PN532 library (Adafruit_PN532.h)",
+      "url": "https://github.com/adafruit/Adafruit-PN532",
+      "licence": "BSD-3-Clause",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Read Adafruit_PN532.h for the host frame constants and command bytes (0x02, 0x14, 0x32, 0x40, 0x4A, MIFARE 0x30 and 0xA2, I2C address 0x48 >> 1). Referenced, not copied; parameters only."
     }
   ]
 }

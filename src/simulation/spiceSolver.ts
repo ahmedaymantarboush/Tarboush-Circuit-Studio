@@ -109,6 +109,8 @@ interface Mosfet {
   nS: number;
   vth: number;
   kp: number;
+  /** P-channel: voltages and current mirrored (vth is the magnitude). */
+  p?: boolean;
 }
 
 /**
@@ -387,8 +389,12 @@ export function solveCircuitElectricalNetwork(
   for (const { comp, def } of compMap.values()) {
     if (def.behavior !== 'relay') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
-    if (comp.kind === 'relay-1ch') {
-      const inKey = pinEndpointKey(comp.id, 'IN');
+    // relay-1ch: one coil (IN) switching COM to NO or NC. relay-2ch: two coils (IN1, IN2), each switching COMn to NOn (the catalog part has no NC pin).
+    const channels = comp.kind === 'relay-1ch' ? [{ n: '', inPin: 'IN', com: 'COM', no: 'NO', nc: 'NC' }]
+      : comp.kind === 'relay-2ch' ? [1, 2].map((n) => ({ n: String(n), inPin: `IN${n}`, com: `COM${n}`, no: `NO${n}`, nc: null as string | null }))
+      : [];
+    for (const ch of channels) {
+      const inKey = pinEndpointKey(comp.id, ch.inPin);
       const vccKey = pinEndpointKey(comp.id, 'VCC');
       // Determine if driven by MCU pin in same net
       let drivenHigh = false;
@@ -400,13 +406,14 @@ export function solveCircuitElectricalNetwork(
           }
         }
       }
-      const hasSupply = uf.find(vccKey) !== uf.find(GND_NET);
+      // A coil needs VCC wired and not shorted to ground; an unconnected VCC pin is its own net, which is not a supply.
+      const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
+      const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
       const energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
-      componentStates[comp.id].energized = energized;
-      uf.union(
-        pinEndpointKey(comp.id, 'COM'),
-        pinEndpointKey(comp.id, energized ? 'NO' : 'NC')
-      );
+      componentStates[comp.id][ch.n === '' ? 'energized' : `energized${ch.n}`] = energized;
+      if (ch.n !== '') componentStates[comp.id].energized = !!(componentStates[comp.id].energized1 || componentStates[comp.id].energized2);
+      const contact = energized ? ch.no : ch.nc;
+      if (contact) uf.union(pinEndpointKey(comp.id, ch.com), pinEndpointKey(comp.id, contact));
     }
   }
 
@@ -718,11 +725,12 @@ export function solveCircuitElectricalNetwork(
         br: 1,
         vcrit: VT * Math.log(VT / (Math.SQRT2 * isSat)),
       });
-    } else if (def.behavior === 'mosfet-n') {
+    } else if (def.behavior === 'mosfet-n' || def.behavior === 'mosfet-p') {
       const vth = Math.max(0.2, Number(props.vth ?? 1.5));
       const rdsOn = Number(props.rdsOn ?? 0);
-      // Level-1 transconductance: derived from catalog rdsOn (measured at Vgs = 5 V) when present.
-      const kp = Number(props.kp ?? (rdsOn > 0 ? 1 / (rdsOn * Math.max(0.5, 5 - vth)) : 0.05));
+      // Level-1 transconductance: derived from catalog rdsOn (measured at Vgs = rdsOnVgs, 5 V unless the part says otherwise) when present.
+      const vgsRef = Number(props.rdsOnVgs ?? 5);
+      const kp = Number(props.kp ?? (rdsOn > 0 ? 1 / (rdsOn * Math.max(0.5, vgsRef - vth)) : 0.05));
       mosfetList.push({
         id: comp.id,
         nG: getNetIdx(pinEndpointKey(comp.id, 'G')),
@@ -730,6 +738,7 @@ export function solveCircuitElectricalNetwork(
         nS: getNetIdx(pinEndpointKey(comp.id, 'S')),
         vth,
         kp,
+        p: def.behavior === 'mosfet-p',
       });
     } else if (def.behavior === 'level-shifter') {
       // SparkFun BOB-12009 topology (4x BSS138 + 10k pull-ups, sparkfun datasheet BSS138.pdf):
@@ -828,6 +837,7 @@ export function solveCircuitElectricalNetwork(
           u(pin('C'), pin('E'));
           break;
         case 'mosfet-n':
+        case 'mosfet-p':
           u(pin('D'), pin('S')); // gate is insulated: no DC path
           break;
         case 'level-shifter':
@@ -1074,7 +1084,40 @@ export function solveCircuitElectricalNetwork(
       } else if (mosfetById.has(comp.id) || def.behavior === 'level-shifter') {
         // Level-1 (Shichman-Hodges): symmetric source/drain swap for negative Vds.
         // A level-shifter comp carries four of these (one per BSS138 channel), a plain mosfet-n one.
+        const stampPmos = (m: Mosfet) => {
+          // Mirror of the N model: the more positive of S and D acts as the source; vsg and vsd are positive when on.
+          let a = m.nS;
+          let b = m.nD;
+          if (nodeV[a] - nodeV[b] < 0) { a = m.nD; b = m.nS; }
+          const vgs = nodeV[a] - nodeV[m.nG];
+          const vds = nodeV[a] - nodeV[b];
+          const vov = vgs - m.vth;
+          let id = 0;
+          let gm = 0;
+          let gds = 1e-9;
+          if (vov > 0 && vds < vov) {
+            id = m.kp * (vov * vds - (vds * vds) / 2);
+            gm = m.kp * vds;
+            gds = Math.max(1e-9, m.kp * (vov - vds));
+          } else if (vov > 0) {
+            id = (m.kp / 2) * vov * vov;
+            gm = m.kp * vov;
+          }
+          // current a -> b = gm*(Va - Vg) + gds*(Va - Vb) + ieq
+          const ieq = id - gm * vgs - gds * vds;
+          stampG(a, b, gds);
+          if (a > 0) {
+            G[a - 1][a - 1] += gm;
+            if (m.nG > 0) G[a - 1][m.nG - 1] -= gm;
+          }
+          if (b > 0) {
+            if (a > 0) G[b - 1][a - 1] -= gm;
+            if (m.nG > 0) G[b - 1][m.nG - 1] += gm;
+          }
+          stampCurrentSource(b, a, ieq);
+        };
         const stampMosfet = (m: Mosfet) => {
+          if (m.p) { stampPmos(m); return; }
           let vgs = nodeV[m.nG] - nodeV[m.nS];
           let vds = nodeV[m.nD] - nodeV[m.nS];
           let vd = m.nD;

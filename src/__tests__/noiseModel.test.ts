@@ -88,6 +88,18 @@ describe('DHT22 reading noise (AM2302 repeatability)', () => {
     const p = proj({ enabled: true, seed: 3 });
     expect(dhtReading(p, 100)).toEqual(dhtReading(p, 1900));
   });
+  it('a dht11 reports whole degrees and whole percent (Aosong sheet: resolution 1), even when the part is set to fractions', () => {
+    const p = proj({ enabled: false, seed: 1 }, 'dht11');
+    const set = (t: number, h: number) => { p.components.find((c) => c.kind === 'dht11')!.props = { temperatureC: t, humidity: h }; return dhtReading(p, 0); };
+    expect(set(23.4, 48.4)).toEqual({ tempC: 23, humidity: 48 });
+    expect(set(23.6, 48.6)).toEqual({ tempC: 24, humidity: 49 });
+    expect(set(30, 55)).toEqual({ tempC: 30, humidity: 55 });
+  });
+  it('a dht22 keeps its tenths with noise off (0.1 resolution is not applied to the set value)', () => {
+    const p = proj({ enabled: false, seed: 1 }, 'dht22');
+    p.components.find((c) => c.kind === 'dht22')!.props = { temperatureC: 23.46, humidity: 48.44 };
+    expect(dhtReading(p, 0)).toEqual({ tempC: 23.46, humidity: 48.44 });
+  });
   it('a dht11 gets no noise (no repeatability figure was read for it)', () => {
     for (const r of series(proj({ enabled: true, seed: 3 }, 'dht11'))) expect(r).toEqual({ tempC: 25, humidity: 50 });
   });

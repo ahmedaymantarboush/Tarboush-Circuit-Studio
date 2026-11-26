@@ -7,6 +7,7 @@ import type {
   TcsComponent,
 } from '../types/circuit';
 import { getPropertyFields } from '../catalog/propertySchemas';
+import { AccuracyBadge } from './AccuracyBadge';
 
 export const PropertyControl: React.FC<{
   ctrl: InteractiveControlDef;
@@ -93,7 +94,8 @@ export const PropertiesModal: React.FC<{
   onEditDefinition: () => void;
   onOpenDatasheet: () => void;
   onClose: () => void;
-}> = ({ comp, def, telemetry, onUpdateProp, onUpdateComp, onEditDefinition, onOpenDatasheet, onClose }) => {
+  lang?: string;
+}> = ({ comp, def, telemetry, onUpdateProp, onUpdateComp, onEditDefinition, onOpenDatasheet, onClose, lang }) => {
   const fields = getPropertyFields(def);
   const state = telemetry.componentStates[comp.id] ?? {};
   const live = Object.entries(state).filter(([, v]) => typeof v === 'number' || typeof v === 'boolean');
@@ -105,6 +107,7 @@ export const PropertiesModal: React.FC<{
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <b>{def.name}</b>
             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{def.partNumber} · {comp.id}</span>
+            <span style={{ marginTop: 3 }}><AccuracyBadge kind={def.kind} lang={lang} /></span>
           </div>
           <button className="btn btn-sm" onClick={onClose} title="Close"><X size={14} /></button>
         </div>

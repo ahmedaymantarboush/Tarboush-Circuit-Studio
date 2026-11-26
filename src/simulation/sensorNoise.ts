@@ -21,6 +21,8 @@ export function dhtReading(
   const tempC = Number(dht?.props?.temperatureC ?? 24.5);
   const humidity = Number(dht?.props?.humidity ?? 52);
   const noise = project.simulation?.noise;
+  // DHT11 (Aosong sheet, page 1): resolution 1 degree C and 1 %RH, so the library gets whole units. Rounding to nearest is an assumption, the sheet gives only the resolution.
+  if (dht?.kind === 'dht11') return { tempC: Math.round(tempC), humidity: Math.round(humidity) };
   if (!dht || dht.kind !== 'dht22' || !noise?.enabled) return { tempC, humidity };
   const frame = Math.floor(simTimeMs / DHT22_SAMPLE_PERIOD_MS);
   const seed = noise.seed ?? 1;

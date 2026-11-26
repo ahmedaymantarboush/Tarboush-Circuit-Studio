@@ -277,4 +277,85 @@ describe('sensor and display modules', () => {
     expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SCL', 'SDA']);
     expect(part.i2cAddress).toBe(0x3c);
   });
+  it('servo-sg90: SIG, VCC, GND with the Orange/Red/Brown wire labels', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'servo-sg90')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['SIG', 'VCC', 'GND']);
+    expect(part.pins.map((p) => p.label)).toEqual(['PWM (Orange)', 'VCC (Red)', 'GND (Brown)']);
+  });
+
+  it('neopixel-strip-8 pins: VCC, DIN, GND on the input side, DOUT on the output side (WS2812B pin table: 1 VDD, 2 DOUT, 3 VSS, 4 DIN)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'neopixel-strip-8')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'DIN', 'GND', 'DOUT']);
+    expect(part.pins.find((p) => p.id === 'DOUT')!.side).not.toBe(part.pins.find((p) => p.id === 'DIN')!.side);
+  });
+
+  it('tft-ili9341 module header: VCC GND CS RESET DC MOSI SCK MISO (pin ids only, no bus is simulated)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'tft-ili9341')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'GND', 'CS', 'RST', 'DC', 'MOSI', 'SCK', 'MISO']);
+  });
+
+  it('lcd-1602-i2c pins: GND VCC SDA SCL, 16x2, PCF8574 address 0x27 (0100 111)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'lcd-1602-i2c')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SDA', 'SCL']);
+    expect(part.defaultProps).toMatchObject({ cols: 16, rows: 2, i2cAddress: 0x27 });
+  });
+
+  it.each(['bme280', 'bmp280'])('%s module header: VCC GND SCL SDA at 0x76', (kind) => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === kind)!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'GND', 'SCL', 'SDA']);
+    expect(part.i2cAddress).toBe(0x76);
+  });
+
+  const part = (kind: string) => COMPONENT_CATALOG.find((p) => p.kind === kind)!;
+  const ids = (kind: string) => part(kind).pins.map((p) => p.id);
+
+  it('dht11: VCC, DATA (SDA), GND on the 3-pin module; the bare DHT11 has 4 pins VDD, DATA, NC, GND (Aosong sheet, pin table)', () => {
+    expect(ids('dht11')).toEqual(['VCC', 'SDA', 'GND']);
+  });
+  it('ds18b20: TO-92 pins 1 GND, 2 DQ, 3 VDD (Dallas DS18B20 sheet, Table 1)', () => {
+    expect(ids('ds18b20')).toEqual(['GND', 'DQ', 'VDD']);
+  });
+  it('epaper-ssd1680: VCC GND MOSI SCK CS DC; the controller also has RES# and BUSY, which the catalog part leaves out', () => {
+    expect(ids('epaper-ssd1680')).toEqual(['VCC', 'GND', 'MOSI', 'SCK', 'CS', 'DC']);
+    expect(ids('epaper-ssd1680')).not.toContain('BUSY');
+  });
+  it('ic-74hc165 (TI SN74HC165, Pin Functions, 16-pin package): 1 SH/LD, 2 CLK, 3-6 E-H, 7 QH-bar, 8 GND, 9 QH, 10 SER, 11-14 A-D, 15 CLK INH, 16 VCC', () => {
+    const p = part('ic-74hc165');
+    expect(p.pins.filter((x) => x.side === 'left').map((x) => x.id)).toEqual(['SH/LD', 'CLK', 'E', 'F', 'G', 'H', '!QH', 'GND']);
+    expect(p.pins.filter((x) => x.side === 'right').map((x) => x.id)).toEqual(['VCC', 'CLK_INH', 'D', 'C', 'B', 'A', 'SER', 'QH']);
+  });
+  it('lcd-1602-parallel: HD44780 4-bit interface VSS VDD RS EN D4-D7 (DB0-DB3 unused in 4-bit operation), 16x2', () => {
+    expect(ids('lcd-1602-parallel')).toEqual(['VSS', 'VDD', 'RS', 'EN', 'D4', 'D5', 'D6', 'D7']);
+    expect(part('lcd-1602-parallel').defaultProps).toMatchObject({ cols: 16, rows: 2 });
+  });
+  it('lcd-2004-i2c: GND VCC SDA SCL, 20x4, PCF8574 backpack at 0x27', () => {
+    expect(ids('lcd-2004-i2c')).toEqual(['GND', 'VCC', 'SDA', 'SCL']);
+    expect(part('lcd-2004-i2c').defaultProps).toMatchObject({ cols: 20, rows: 4, i2cAddress: 0x27 });
+  });
+  it('neopixel-ring-16 has VCC, DIN, GND and 16 pixels; neopixel-single adds DOUT on the other side and has 1 pixel (WS2812B pin table)', () => {
+    expect(ids('neopixel-ring-16')).toEqual(['VCC', 'DIN', 'GND']);
+    expect(part('neopixel-ring-16').defaultProps).toMatchObject({ count: 16 });
+    expect(ids('neopixel-single')).toEqual(['VCC', 'DIN', 'GND', 'DOUT']);
+    expect(part('neopixel-single').defaultProps).toMatchObject({ count: 1 });
+    const side = (k: string, id: string) => part(k).pins.find((x) => x.id === id)!.side;
+    expect(side('neopixel-single', 'DOUT')).not.toBe(side('neopixel-single', 'DIN'));
+  });
+  it('oled-ssd1306-spi: 4-wire SPI header GND VCC SCK(D0) MOSI(D1) RES DC CS (SSD1306 sheet, 4-wire SPI)', () => {
+    expect(ids('oled-ssd1306-spi')).toEqual(['GND', 'VCC', 'SCK', 'MOSI', 'RES', 'DC', 'CS']);
+  });
+  it('servo-mg996r: SIG, VCC, GND (3-pin servo connector)', () => {
+    expect(ids('servo-mg996r')).toEqual(['SIG', 'VCC', 'GND']);
+  });
+  it('ds3231-rtc: 32K SQW SCL SDA VCC GND at 0x68 (1101000, DS3231 sheet)', () => {
+    expect(ids('ds3231-rtc')).toEqual(['32K', 'SQW', 'SCL', 'SDA', 'VCC', 'GND']);
+    expect(part('ds3231-rtc').i2cAddress).toBe(0x68);
+  });
+  it('mpu6050: VCC GND SCL SDA INT at 0x68 (AD0 low; WHO_AM_I holds the upper 6 address bits 0x68)', () => {
+    expect(ids('mpu6050')).toEqual(['VCC', 'GND', 'SCL', 'SDA', 'INT']);
+    expect(part('mpu6050').i2cAddress).toBe(0x68);
+  });
+  it('pn532-nfc: GND VCC SDA SCL SS IRQ RST; I2C 7-bit address 0x24 (PN532 manual: write address 0x48, read address 0x49)', () => {
+    expect(ids('pn532-nfc')).toEqual(['GND', 'VCC', 'SDA', 'SCL', 'SS', 'IRQ', 'RST']);
+    expect(part('pn532-nfc').i2cAddress).toBe(0x48 >> 1);
+  });
 });
