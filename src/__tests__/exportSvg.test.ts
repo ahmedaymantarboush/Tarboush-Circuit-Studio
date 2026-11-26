@@ -56,6 +56,34 @@ describe('SVG export with hostile imported data', () => {
     expect(Number.isFinite(w) && w <= 100000 && Number.isFinite(h) && h <= 100000).toBe(true);
     inspectSvg(svg);
   });
+  const svgSize = (svg: string) => [Number(svg.match(/<svg[^>]* width="([^"]+)"/)![1]), Number(svg.match(/<svg[^>]* height="([^"]+)"/)![1])];
+  it('canvas size: a board at the +-100000 limit sets the canvas to x + width + 60 exactly; one unit past the limit falls back to 0 (never clipped, never raw)', () => {
+    const p = base();
+    p.boards = [{ id: 'b1', boardKind: 'arduino-uno', x: 0, y: 0, languageMode: 'cpp' }];
+    const def = getBoardDefinition(p.boards[0].boardKind);
+    p.boards[0].x = 100000; p.boards[0].y = 100000;
+    expect(svgSize(exportSchematicSvg(p))).toEqual([Math.round(100000 + def.width + 60), Math.round(100000 + def.height + 60)]);
+    p.boards[0].x = 100001; p.boards[0].y = 100001;
+    expect(svgSize(exportSchematicSvg(p))).toEqual([Math.max(820, Math.round(def.width + 60)), Math.max(560, Math.round(def.height + 60))]);
+  });
+  it('canvas size: with every imported number at the limit, the canvas stays far below SVG_CANVAS_MAX (400000), so the clamp cannot silently cut a drawing', () => {
+    const p = base();
+    p.boards = [{ id: 'b1', boardKind: 'arduino-uno', x: 0, y: 0, languageMode: 'cpp' }];
+    p.boards[0].x = 100000; p.boards[0].y = 100000;
+    for (const c of p.components) { c.x = 100000; c.y = 100000; }
+    const [w, h] = svgSize(exportSchematicSvg(p));
+    expect(w).toBeLessThan(400000);
+    expect(h).toBeLessThan(400000);
+    const def = getBoardDefinition('arduino-uno');
+    expect(w).toBe(Math.round(100000 + def.width + 60));
+    expect(h).toBe(Math.round(100000 + def.height + 60));
+  });
+  it('canvas size: the largest reachable canvas (board at 100000 with a custom 100000 wide and tall definition) is 200060, below the 400000 clamp', () => {
+    const p = base();
+    p.boards = [{ id: 'b1', boardKind: 'huge-board', x: 100000, y: 100000, languageMode: 'cpp' }];
+    const huge = { ...getBoardDefinition('arduino-uno'), kind: 'huge-board', width: 100000, height: 100000 } as any;
+    expect(svgSize(exportSchematicSvg(p, [huge]))).toEqual([200060, 200060]);
+  });
   it('custom definitions with hostile size, pin offset, colours and names emit only escaped, numeric attributes', () => {
     const p = base();
     const def: any = { ...getComponentDefinition('resistor', []), kind: 'evil-part', name: EVIL_TEXT, partNumber: EVIL_TEXT, width: QUOTE, height: '9" onclick="x', bodyColor: QUOTE, pins: [{ id: 'A', label: 'A', side: 'left', offset: QUOTE }, { id: 'B', label: 'B', side: 'bottom', offset: Infinity }] };
