@@ -1017,6 +1017,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "LHI778 sensor and BISS0001 controller. Supply 5 to 20 VDC, output high 3.3 V and low 0 V, range 3 to 7 m, 110 degree cone, delay adjustable about 3 s to 5 min, about 3 s block after the delay, single or repeatable trigger jumper, about 1 minute start-up. The text has no pin order. The old mpja.com sheet link returns not found. Other vendor sheets give different delay and block ranges. Referenced not copied; parameters only."
+    },
+    {
+      "name": "LM35 precision centigrade temperature sensors (TI SNIS159H)",
+      "url": "https://www.ti.com/lit/ds/symlink/lm35.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (TO-92 bottom view: 1 +VS, 2 VOUT, 3 GND), supply 4 to 30 V, linear +10.0 mV/C, VOUT 250 mV at 25 C and 1500 mV at 150 C on the basic sensor (2 to 150 C), -550 mV at -55 C with a negative supply, output impedance 0.1 ohm at 1 mA, under 60 uA drain. Referenced not copied; parameters only."
+    },
+    {
+      "name": "TMP35/TMP36/TMP37 low voltage temperature sensors (Analog Devices, Rev H)",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/TMP35_36_37.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "TMP36: supply 2.7 to 5.5 V, 10 mV/C, 0.5 V offset (table 4), 750 mV at 25 C, output range 100 to 2000 mV, accuracy +-1 C typ at 25 C, supply current 50 uA max, TO-92 bottom view pins +VS, VOUT, GND, load regulation specified for 0 to 50 uA. Referenced not copied; parameters only."
     }
   ]
 }
