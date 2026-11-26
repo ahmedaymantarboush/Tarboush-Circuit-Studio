@@ -86,7 +86,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean; dbl?: boolean }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean; dbl?: boolean; isStatic?: boolean }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -123,6 +123,8 @@ interface CooperativeTask {
  * (possibly shadowing) variable. Plain `Map` copies lost every assignment made inside an `if` / loop body.
  */
 class Scope extends Map<string, any> {
+  /** Names that live in another scope (a `static` local keeps its storage between calls). */
+  private links?: Map<string, Scope>;
   constructor(private parent?: Scope) {
     super();
   }
@@ -130,14 +132,21 @@ class Scope extends Map<string, any> {
     super.set(name, value);
     return this;
   }
+  link(name: string, holder: Scope): void {
+    (this.links ??= new Map()).set(name, holder);
+  }
   override has(name: string): boolean {
-    return super.has(name) || (this.parent?.has(name) ?? false);
+    return super.has(name) || this.links?.has(name) === true || (this.parent?.has(name) ?? false);
   }
   override get(name: string): any {
-    return super.has(name) ? super.get(name) : this.parent?.get(name);
+    if (super.has(name)) return super.get(name);
+    const l = this.links?.get(name);
+    return l ? l.get(name) : this.parent?.get(name);
   }
   override set(name: string, value: any): this {
-    if (super.has(name) || !this.parent?.has(name)) super.set(name, value);
+    const l = this.links?.get(name);
+    if (!super.has(name) && l) l.set(name, value);
+    else if (super.has(name) || !this.parent?.has(name)) super.set(name, value);
     else this.parent.set(name, value);
     return this;
   }
@@ -877,14 +886,14 @@ class CParser {
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
-        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(restPlain && typeWords.includes('double') ? { dbl: true } : {}) });
+        rest.push({ kind: 'var', name: n, init: extra, line, ...(typeWords.includes('static') ? { isStatic: true } : {}), ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(restPlain && typeWords.includes('double') ? { dbl: true } : {}) });
       }
     }
     this.match(';');
     const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') && !typeWords.includes('*') && !dims.present;
     const scalar = !dims.present && !typeWords.includes('*');
     const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
-    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(scalar && typeWords.includes('double') ? { dbl: true } : {}), ...(rest.length ? { rest } : {}) };
+    return { kind: 'var', name, init, line, ...(typeWords.includes('static') ? { isStatic: true } : {}), ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(scalar && typeWords.includes('double') ? { dbl: true } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   /** struct / union / enum definitions, with typedef. Registers the type; enums become int constants. */
@@ -2788,7 +2797,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'var': {
-        this.declareTyped(scope, stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
+        this.execVarDecl(stmt, scope);
         return;
       }
       case 'expr': {
@@ -2899,7 +2908,23 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (stmt.dbl) (scope as Scope).declare(`\u0000dbl:${stmt.name}`, true);
   }
 
+  /** Declare a local (or global) variable. A `static` local is initialised once and keeps its storage between calls: it lives in a holder scope that this scope links to. */
+  private execVarDecl(stmt: Extract<StmtNode, { kind: 'var' }>, scope: Map<string, any>): void {
+    if (stmt.isStatic) {
+      let holder = this.staticHolders.get(stmt);
+      if (!holder) {
+        holder = new Scope();
+        this.declareTyped(holder, stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
+        this.staticHolders.set(stmt, holder);
+      }
+      for (const k of holder.keys()) (scope as Scope).link(k, holder);
+      return;
+    }
+    this.declareTyped(scope, stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
+  }
+
   private intBits = 32;
+  private staticHolders = new WeakMap<object, Scope>();
 
   /** Wrap an arithmetic result to the board's int when both operands are known to be int-sized (overflow like C). */
   private wrapExpr(e: ExprNode, v: number, scope: Map<string, any>): number {
@@ -3436,7 +3461,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'var':
-        this.declareTyped(scope, stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
+        this.execVarDecl(stmt, scope);
         return;
       case 'expr':
         this.evalExpr(stmt.expr, scope);
