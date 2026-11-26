@@ -26,6 +26,22 @@ describe('zener 1N4733A reverse breakdown', () => {
     expect(rz).toBeLessThan(8);
   });
 });
+describe('zener knee below VZ', () => {
+  it('5.0 V through 1 kohm: the knee at 4.757 V (VZ - IZT x ZZT) conducts about 0.24 mA, the cathode sits at about 4.76 V, not at 5.0 V', () => {
+    const v = run(circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'z', kind: 'diode-zener-5v1' }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['z', 'K']), wire('3', ['z', 'A'], ['g', 'GND'])])).tel.nodeVoltages['z:K'];
+    expect(v).toBeGreaterThan(4.75);
+    expect(v).toBeLessThan(4.77);
+    const mA = (5 - v) / 1000 * 1000;
+    expect(mA).toBeGreaterThan(0.2);
+    expect(mA).toBeLessThan(0.3);
+  });
+  it('below the knee (4.0 V through 1 kohm) the zener is off: the cathode is at the supply and leakage is negligible', () => {
+    const v = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 4 } }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'z', kind: 'diode-zener-5v1' }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['z', 'K']), wire('3', ['z', 'A'], ['g', 'GND'])])).tel.nodeVoltages['z:K'];
+    expect(v).toBeGreaterThan(3.99);
+  });
+});
 describe('zener forward and catalog', () => {
   it('forward at about 200 mA stays at or below the sheet maximum VF 1.2 V', () => {
     const v = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 21 } }, { id: 'z', kind: 'diode-zener-5v1' }], [

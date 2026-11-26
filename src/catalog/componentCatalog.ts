@@ -340,7 +340,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('1', '2'),
     'resistor',
     'https://cdn.sparkfun.com/datasheets/Sensors/LightImaging/SEN-09088.pdf',
-    { DarkRes: '1 MΩ min (0 lux)', LightRes10Lux: '8 to 20 kΩ', Gamma: '0.7 (10 to 100 lux)', Power: '100 mW', Vmax: '150 V' },
+    { DarkRes: '1 MΩ min (0 lux)', LightRes10Lux: '8 to 20 kΩ (model uses 14 kΩ, the midpoint: an assumption)', Gamma: '0.7 (10 to 100 lux)', Power: '100 mW', Vmax: '150 V' },
     { resistance: 10000, lux: 400, ldrR10Ohm: 14000, ldrGamma: 0.7 },
     [{ key: 'lux', label: 'Ambient Light (Lux)', kind: 'slider', min: 0, max: 2000, step: 10, unit: 'lx' }]
   ),
@@ -511,7 +511,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   makePart('diode-1n4148', '1N4148 Signal Diode', '1N4148', 'Semiconductors & Analog ICs', 'Fast switching silicon diode (Vf = 0.7V).', 'axial-passive', 80, 42, '#dc2626', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/81857/1n4148.pdf', { Vf: '1V max @10mA', Vrrm: '100V', If: '300mA' }, { forwardVoltage: 0.7 }),
   makePart('diode-1n4007', '1N4007 Rectifier Diode', '1N4007', 'Semiconductors & Analog ICs', '1A 1000V general purpose rectifier & flyback diode.', 'axial-passive', 80, 42, '#1e293b', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/88503/1n4001.pdf', { Vf: '1.1V max @1A', Vrrm: '1000V', If: '1A' }, { forwardVoltage: 0.75 }),
   makePart('diode-zener-5v1', '5.1V Zener Diode (1N4733A)', '1N4733A', 'Semiconductors & Analog ICs', '5.1V Zener voltage clamp & shunt reference diode.', 'axial-passive', 82, 42, '#b91c1c', twoPin('A', 'K'), 'zener', 'https://www.vishay.com/docs/85816/1n4728a.pdf', { Vz: '5.1 V nom. at 49 mA (±5 %)', Power: '1300 mW (Ptot, leads at ambient)', Izm: '178 mA max' }, { forwardVoltage: 0.7, zenerVoltage: 5.1, zenerTestMa: 49, zenerImpedanceOhm: 7 }),
-  makePart('diode-schottky-1n5819', '1N5819 Schottky Diode', '1N5819', 'Semiconductors & Analog ICs', 'Fast Schottky barrier diode, 1 A, 40 V, low forward drop.', 'axial-passive', 82, 42, '#0f172a', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/88525/1n5817.pdf', { Vf: '0.60 V max at 1 A (0.90 V max at 3.1 A)', 'IF(AV)': '1 A', VRRM: '40 V', IFSM: '25 A (8.3 ms)' }, { forwardVoltage: 0.6, vfCurrentMa: 1000 }),
+  makePart('diode-schottky-1n5819', '1N5819 Schottky Diode', '1N5819', 'Semiconductors & Analog ICs', 'Fast Schottky barrier diode, 1 A, 40 V, low forward drop.', 'axial-passive', 82, 42, '#0f172a', twoPin('A', 'K'), 'diode', 'https://www.vishay.com/docs/88525/1n5817.pdf', { Vf: '0.60 V max VF at 1 A (0.90 V max at 3.1 A); a maximum, so the model reads high at light load', 'IF(AV)': '1 A', VRRM: '40 V', IFSM: '25 A (8.3 ms)' }, { forwardVoltage: 0.6, vfCurrentMa: 1000 }),
   makePart(
     'bridge-rectifier',
     'Bridge Rectifier (MB10S)',

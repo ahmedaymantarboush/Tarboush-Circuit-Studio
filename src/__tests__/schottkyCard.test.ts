@@ -37,6 +37,8 @@ describe('schottky catalog', () => {
     const s = JSON.stringify(part.specs);
     expect(s).toContain('0.60 V');
     expect(s).not.toContain('0.35');
+    expect(s).toContain('max VF');
+    expect(s).toContain('reads high at light load');
     expect(s).toContain('40 V');
     expect(s).toContain('25 A');
   });

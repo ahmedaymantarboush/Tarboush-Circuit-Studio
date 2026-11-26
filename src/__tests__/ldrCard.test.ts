@@ -50,6 +50,8 @@ describe('ldr catalog', () => {
     const s = JSON.stringify(part.specs);
     expect(s).toContain('8');
     expect(s).toContain('20 kΩ');
+    expect(s).toContain('model uses 14 kΩ');
+    expect(s).toContain('assumption');
     expect(s).toContain('100 mW');
     expect(s).toContain('150 V');
     expect(part.defaultProps.ldrR10Ohm).toBe(14000);
