@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { circuit, run, wire } from './golden/harness';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
+import { DEMO_PROJECTS } from '../services/demoProjects';
+import { normalizeTcsProject } from '../services/exportService';
+import { SimulationEngine } from '../simulation/simulationEngine';
 
 const part = COMPONENT_CATALOG.find((c) => c.kind === 'speaker-8ohm')!;
 /** 5 V into a series resistor then the speaker to GND; returns the speaker voltage, the solved faults and total current. */
@@ -39,6 +42,34 @@ describe('speaker CMS-15118D-SP impedance and power', () => {
     expect((x.tel.componentStates as any).s.currentMa).toBeGreaterThan(620);
     expect((x.tel.componentStates as any).s.currentMa).toBeLessThan(630);
     expect(x.tel.totalCurrentMa).toBeGreaterThan(600);
+  });
+});
+/** Uno D9 (PWM) straight into the speaker to GND, sketch writes analogWrite(9, level). */
+const pwmDrive = (level: number) => {
+  const p = normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === 'avr-uno-lcd-servo')!.project))).project;
+  p.components = p.components.filter((c) => c.id !== 'lcd1' && c.id !== 'srv1');
+  p.wires = p.wires.filter((w) => !['lcd1', 'srv1'].includes(w.from.nodeId) && !['lcd1', 'srv1'].includes(w.to.nodeId));
+  const b = p.boards[0].id;
+  p.components.push({ id: 'sp', kind: 'speaker-8ohm', x: 0, y: 0, props: {} } as never);
+  p.wires.push({ id: 'w1', from: { nodeId: b, pinId: 'D9' }, to: { nodeId: 'sp', pinId: '+' } } as never, { id: 'w2', from: { nodeId: 'sp', pinId: '-' }, to: { nodeId: b, pinId: 'GND' } } as never);
+  p.fileGroups[p.boards[0].activeFileGroupId!] = [{ name: 'sketch.ino', content: `void setup(){ pinMode(9, OUTPUT); analogWrite(9, ${level}); } void loop(){}` }] as never;
+  const e = new SimulationEngine(p);
+  for (let i = 0; i < 20; i++) e.step(50);
+  const tel = (e as any).latestTelemetry;
+  return { v: tel.nodeVoltages['sp:+'] as number, faults: (tel.faults as { id: string; detail: string }[]).filter((f) => f.id.includes('speaker')) };
+};
+describe('speaker driven by PWM (the simulator replaces PWM with its duty-averaged voltage)', () => {
+  it('analogWrite(9, 128) is about 50 percent duty: 2.5 V average across the coil and no warning, although a real 5 V square at 50 percent averages 1.56 W (over the 1.0 W max): PWM power is under-reported', () => {
+    const x = pwmDrive(128);
+    expect(x.v).toBeGreaterThan(2.4);
+    expect(x.v).toBeLessThan(2.6);
+    expect(x.faults).toHaveLength(0);
+  });
+  it('analogWrite(9, 255) is full level (5 V, 3.1 W): the warning appears and its text says PWM power is under-reported', () => {
+    const x = pwmDrive(255);
+    expect(x.faults).toHaveLength(1);
+    expect(x.faults[0].detail).toContain('duty-averaged');
+    expect(x.faults[0].detail).toContain('under-reported');
   });
 });
 describe('speaker catalog', () => {

@@ -2215,7 +2215,7 @@ export function solveCircuitElectricalNetwork(
             id: `speaker-over-power-${comp.id}`,
             severity: 'warning',
             title: `${comp.label ?? comp.id}: ${watts.toFixed(1)} W into a ${zOhm} ohm speaker`,
-            detail: `${vDiff.toFixed(1)} V across ${zOhm} ohm is ${watts.toFixed(1)} W at this instant. The sheet (CMS-15118D-SP) gives input power 0.7 W typ and ${maxW.toFixed(1)} W max, measured with filtered noise (60 s on, 120 s off), so a steady level this high would overheat the coil. This simulator does not model heating or duty cycle; a PWM signal averages lower. Use a series resistor or an amplifier stage.`,
+            detail: `${vDiff.toFixed(1)} V across ${zOhm} ohm is ${watts.toFixed(1)} W. The sheet (CMS-15118D-SP) gives input power 0.7 W typ and ${maxW.toFixed(1)} W max, measured with filtered noise (60 s on, 120 s off), so a steady level this high would overheat the coil. This simulator does not model heating. A PWM pin is replaced by its duty-averaged voltage, so power from a PWM drive is under-reported: a 5 V square wave at 50 percent duty into 8 ohm really averages 1.6 W, but this check sees only the 2.5 V average (0.8 W) and stays quiet. Use a series resistor or an amplifier stage.`,
             nodeIds: [comp.id],
           });
         }
