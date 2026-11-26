@@ -1,6 +1,7 @@
 // Thin typed wrapper over the patched esp32sim WebAssembly module (engines/esp32sim/patches).
 // Runs anywhere WebAssembly runs (Worker, Node). The module bytes and the JIT host factory are injected.
 import type { BootableEmulator } from './workerCore';
+import { inspectEngineModule } from './moduleAbi';
 import type { PadState, PinEdge, PwmState } from './pinBridge';
 
 type Fn = (...a: number[]) => number;
@@ -47,6 +48,7 @@ export async function createWasmEmulator(o: WasmEmulatorOptions): Promise<WasmEm
   const logs: string[] = [];
   let w: Exports | undefined;
   const mem = () => new Uint8Array(w!.memory.buffer);
+  inspectEngineModule(o.wasmBytes instanceof ArrayBuffer ? new Uint8Array(o.wasmBytes) : new Uint8Array((o.wasmBytes as ArrayBufferView).buffer, (o.wasmBytes as ArrayBufferView).byteOffset, (o.wasmBytes as ArrayBufferView).byteLength));
   const jit = o.createJitHost(() => w);
   const { instance } = await WebAssembly.instantiate(o.wasmBytes, {
     env: {
