@@ -36,7 +36,7 @@ Rules:
 - Never signed, never float, no 64-bit reads.
 
 ## Selected core and architecture
-A snapshot is for ONE core: core 0 by default (the app core on S3 is the PRO_CPU, core 0). The snapshot carries `core: 0|1` and `arch: 'xtensa'|'riscv'` (derived from the engine kind that the app already has, not from the register names). Registers from two cores are never mixed in one list: the app takes core 0, reads the pc and regs, and only then, if asked, takes core 1 in a separate snapshot. `core_count` is read first. On C3 (one core) core 1 is `unavailable`. On S3 (two cores) core 1 is real. A count of 0 or more than 2 is refused as an engine failure.
+A snapshot is for ONE core: core 0 by default (which core runs the user's app is not checked here and must be read from the engine before the UI labels it). The snapshot carries `core: 0|1` and `arch: 'xtensa'|'riscv'` (derived from the engine kind that the app already has, not from the register names). Registers from two cores are never mixed in one list: the app takes core 0, reads the pc and regs, and only then, if asked, takes core 1 in a separate snapshot. `core_count` is read first. On C3 (one core) core 1 is `unavailable`. On S3 (two cores) core 1 is real. A count of 0 or more than 2 is refused as an engine failure.
 SP: Xtensa from `a1`, RISC-V from `sp`. If that name is not in the list the SP is `unavailable`, never 0.
 
 ## Feature test of the whole group
