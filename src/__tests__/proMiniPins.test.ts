@@ -41,4 +41,12 @@ describe('Pro Mini supply pin through the solver', () => {
     expect(vcc('arduino-pro-mini-5v')).toBeCloseTo(5, 1);
     expect(vcc('arduino-pro-mini-3v3')).toBeCloseTo(3.3, 1);
   });
+  it('RAW is an input the regulator is not simulated for: it is passive and drives nothing', () => {
+    for (const k of kinds) expect(def(k).pins.find((p) => p.id === 'RAW')!.type).toBe('passive');
+    const p: any = { format: 'tarboush-project', version: 1, exportedAt: '', name: 'pm', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'arduino-pro-mini-5v', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [] }, components: [{ id: 'r', kind: 'resistor', x: 0, y: 0, props: { resistance: 10000 } }],
+      wires: [{ id: 'w1', from: { nodeId: 'b', pinId: 'RAW' }, to: { nodeId: 'r', pinId: 'A' } }, { id: 'w2', from: { nodeId: 'b', pinId: 'GND' }, to: { nodeId: 'r', pinId: 'B' } }] };
+    expect(solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, [], []).nodeVoltages['b:RAW'] ?? 0).toBeCloseTo(0, 1);
+  });
 });
