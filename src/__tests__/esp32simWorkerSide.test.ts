@@ -119,3 +119,10 @@ describe('esp32sim level wording', () => {
     expect(m.engine).toMatch(/esp32sim/i);
   });
 });
+
+describe('the generic-model tip says it has not been checked on a real desktop yet', () => {
+  it('EN and AR both state it, until a person runs docs/notes/esp32sim-manual-test-plan.md', () => {
+    expect((EMU_TEXT as any).EN.modeled.tip).toMatch(/not (yet )?(been )?(checked|verified|tested) on a real desktop/i);
+    expect((EMU_TEXT as any).AR.modeled.tip).toMatch(/لسه (متجربش|ماتجربش|مش متجرب)/);
+  });
+});
