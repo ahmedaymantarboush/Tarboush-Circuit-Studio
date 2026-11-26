@@ -413,10 +413,24 @@ function preprocessCCode(raw: string): { code: string; defines: Map<string, stri
       code = code.replace(re, v);
     }
   }
+  // Adafruit_BMP280 / Adafruit_BME280 header enums used through the scope operator, e.g. Adafruit_BMP280::MODE_NORMAL.
+  code = code.replace(/\b(Adafruit_BM[EP]280)::([A-Z][A-Z0-9_]*)\b/g, (m, cls: string, name: string) => {
+    const v = BOSCH_ENUMS[cls]?.[name];
+    return v === undefined ? m : String(v);
+  });
   return { code, defines };
 }
 
 const PLACEMENT_ATTRIBUTES = new Set(['IRAM_ATTR', 'ICACHE_RAM_ATTR', 'DRAM_ATTR', 'RTC_DATA_ATTR', 'RTC_NOINIT_ATTR', 'EXT_RAM_ATTR', 'PROGMEM', 'IRAM_ATTR_']);
+const BOSCH_COMMON: Record<string, number> = {
+  MODE_SLEEP: 0, MODE_FORCED: 1, MODE_NORMAL: 3, MODE_SOFT_RESET_CODE: 0xb6,
+  SAMPLING_NONE: 0, SAMPLING_X1: 1, SAMPLING_X2: 2, SAMPLING_X4: 3, SAMPLING_X8: 4, SAMPLING_X16: 5,
+  FILTER_OFF: 0, FILTER_X2: 1, FILTER_X4: 2, FILTER_X8: 3, FILTER_X16: 4,
+};
+const BOSCH_ENUMS: Record<string, Record<string, number>> = {
+  Adafruit_BMP280: { ...BOSCH_COMMON, STANDBY_MS_1: 0, STANDBY_MS_63: 1, STANDBY_MS_125: 2, STANDBY_MS_250: 3, STANDBY_MS_500: 4, STANDBY_MS_1000: 5, STANDBY_MS_2000: 6, STANDBY_MS_4000: 7 },
+  Adafruit_BME280: { ...BOSCH_COMMON, STANDBY_MS_0_5: 0, STANDBY_MS_62_5: 1, STANDBY_MS_125: 2, STANDBY_MS_250: 3, STANDBY_MS_500: 4, STANDBY_MS_1000: 5, STANDBY_MS_10: 6, STANDBY_MS_20: 7 },
+};
 
 function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
@@ -2027,6 +2041,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (obj.chip === 0x60) this.i2cWrite(a, [0xf2, 0x05], w); // humidity x16
         this.i2cWrite(a, [0xf4, 0xb7], w); // temperature x16, pressure x16, normal mode (library default)
         return obj.cal ? 1 : 0;
+      }
+      case 'sensorID': { // Adafruit: read8(CHIPID 0xD0); 0 when nothing answers
+        const id = this.i2cReg(obj.addr, 0xd0, 1, w);
+        return id ? id[0] : 0;
+      }
+      case 'seaLevelForAltitude': // Adafruit: atmospheric / pow(1 - altitude / 44330, 5.255), hPa in and out
+        return Number(args[1]) / Math.pow(1 - Number(args[0]) / 44330, 5.255);
+      case 'setSampling': {
+        // BMP280: (mode, temp, press, filter, standby). BME280: (mode, temp, press, hum, filter, standby).
+        const bme = obj.chip === 0x60;
+        const n = (i: number, d: number) => (typeof args[i] === 'number' && Number.isFinite(args[i]) ? args[i] & 7 : d);
+        const mode = n(0, 3), ts = n(1, 5), ps = n(2, 5);
+        const hs = bme ? n(3, 5) : 0, filter = n(bme ? 4 : 3, 0), standby = n(bme ? 5 : 4, 0);
+        if (bme) this.i2cWrite(obj.addr, [0xf2, hs], w);
+        this.i2cWrite(obj.addr, [0xf5, (standby << 5) | (filter << 2)], w);
+        this.i2cWrite(obj.addr, [0xf4, (ts << 5) | (ps << 2) | (mode & 3)], w);
+        return 0;
+      }
+      case 'takeForcedMeasurement': { // sets forced mode keeping the oversampling bits; the part converts once and returns to sleep
+        const m = this.i2cReg(obj.addr, 0xf4, 1, w);
+        if (!m) return 0;
+        this.i2cWrite(obj.addr, [0xf4, (m[0] & ~3) | 1], w);
+        return 1;
       }
       case 'readTemperature': return celsius().tC;
       case 'readPressure': {
