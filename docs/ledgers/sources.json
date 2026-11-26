@@ -1057,6 +1057,38 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Operating voltage 3.3 to 5.5 VDC, output voltage 0 to 3.0 VDC, operating current 5 mA, 3-pin PH2.0 interface. No curve of output against moisture was on the page opened. Referenced not copied; parameters only."
+    },
+    {
+      "name": "A3141, A3142, A3143, A3144 Hall-effect switches (Allegro)",
+      "url": "https://www.allegromicro.com/-/media/files/datasheets/a3141-2-3-4-datasheet.ashx",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin order (1 VCC, 2 GROUND, 3 OUTPUT), supply 4.5 to 24 V, absolute maximum VCC 28 V, output saturation 175 mV typ and 400 mV max at 20 mA, output leakage under 1 uA typ (10 uA max) at 24 V, A3144 operate point 70 to 350 G, release point 35 to 330 G; the output switches low when the field exceeds the operate point. Referenced not copied; parameters only."
+    },
+    {
+      "name": "ACS712 fully integrated Hall-effect current sensor (Allegro)",
+      "url": "https://www.allegromicro.com/-/media/files/datasheets/acs712-datasheet.ashx",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Supply 4.5 to 5.5 V, supply current 10 mA typ (13 max); ratiometric output, zero-current output 0.5 x VCC; sensitivity 185 mV/A typ (x05B), 100 mV/A (x20A), 66 mV/A (x30A); SOIC-8 pins 1-2 IP+, 3-4 IP-, 5 GND, 6 FILTER, 7 VIOUT, 8 VCC. Referenced not copied; parameters only."
+    },
+    {
+      "name": "TCRT5000 reflective optical sensor with transistor output (Vishay 83760)",
+      "url": "https://www.vishay.com/docs/83760/tcrt5000.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak operating distance 2.5 mm, range above 20 percent relative output 0.2 to 15 mm, emitter wavelength 950 nm in the features and 940 nm peak in the basic table, IF 60 mA max, VCEO 70 V, IC 100 mA max, collector current 0.5 / 1 / 2.1 mA (min/typ/max) at VCE 5 V, IF 10 mA, 12 mm, VCEsat 0.4 V, dark current 10 nA typ. It is a bare sensor, not a module with comparator or AO/DO pins. Referenced not copied; parameters only."
+    },
+    {
+      "name": "IR sensor module pinout and features (components101)",
+      "url": "https://components101.com/sensors/ir-sensor-module",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pins VCC, GND, OUT (active high output on that page), 5 VDC, range up to 20 cm, adjustable sensing range, 20 mA supply current, LM358 comparator. The page describes an LM358 module with an active-high output; many FC-51 modules use an LM393 and an active-low output. Referenced not copied; parameters only."
     }
   ]
 }
