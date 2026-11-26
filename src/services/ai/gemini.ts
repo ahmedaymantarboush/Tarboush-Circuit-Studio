@@ -174,10 +174,18 @@ export async function generate(
     throw new GeminiError(`Gemini: ${msg}${hint}`, res.status, undefined, code, msg, 'gemini');
   }
   const j = await res.json();
-  if (j.promptFeedback?.blockReason) throw new GeminiError(`Gemini blocked the request (${j.promptFeedback.blockReason}).`, undefined, undefined, 'blocked', String(j.promptFeedback.blockReason));
+  // Reasons come from the provider: clean them once here (key removed, short), and build message and detail from that one value.
+  const clean = (v: unknown) => redactSecrets(String(v), settings.apiKey).slice(0, 200);
+  if (j.promptFeedback?.blockReason) {
+    const reason = clean(j.promptFeedback.blockReason);
+    throw new GeminiError(`Gemini blocked the request (${reason}).`, undefined, undefined, 'blocked', reason);
+  }
   const cand = j.candidates?.[0];
   const raw = (cand?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
-  if (!raw) throw new GeminiError(`Gemini returned no content${cand?.finishReason ? ` (${cand.finishReason})` : ''}.`, undefined, undefined, 'noContent', cand?.finishReason ? String(cand.finishReason) : '');
+  if (!raw) {
+    const why = cand?.finishReason ? clean(cand.finishReason) : '';
+    throw new GeminiError(`Gemini returned no content${why ? ` (${why})` : ''}.`, undefined, undefined, 'noContent', why);
+  }
   if (cand.finishReason === 'MAX_TOKENS') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.', undefined, true, 'cutOff');
   return { reply: parseReply(raw), raw };
 }

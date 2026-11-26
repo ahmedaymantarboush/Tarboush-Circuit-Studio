@@ -29,6 +29,26 @@ const cases: Array<[string, AiErrorCode, () => Promise<unknown>, (l: string) => 
   ['empty (server)', 'serverNoContent', () => compat(() => json({ choices: [{ message: { content: '' } }] })), (l) => makeAiT(l)('eServerNoContent')],
 ];
 
+describe('a provider that echoes the key in a reason does not leak it', () => {
+  const KEY = settings.apiKey;
+  const leak = (s: string) => expect(s).not.toContain(KEY);
+  it.each([
+    ['block reason', () => json({ promptFeedback: { blockReason: `bad ${KEY} here` } })],
+    ['finish reason', () => json({ candidates: [{ finishReason: `stop ${KEY}`, content: { parts: [] } }] })],
+    ['block reason, Bearer and sk- forms', () => json({ promptFeedback: { blockReason: 'Bearer abc.def-ghi sk-0123456789abcdefghij AIzaSyA1234567890123456789012' } })],
+  ])('%s', async (_n, r) => {
+    const e = (await gem(r)) as GeminiError;
+    expect(e.code === 'blocked' || e.code === 'noContent').toBe(true);
+    for (const v of [e.message, e.detail ?? '', friendlyAiError(e, 'EN'), friendlyAiError(e, 'AR')]) { leak(v); expect(v).not.toMatch(/AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|Bearer\s+abc/); }
+    expect(e.detail).toContain('[redacted]');
+  });
+  it('a very long reason is cut short', async () => {
+    const e = (await gem(() => json({ promptFeedback: { blockReason: 'x'.repeat(5000) } }))) as GeminiError;
+    expect((e.detail ?? '').length).toBeLessThanOrEqual(200);
+    expect(friendlyAiError(e, 'AR').length).toBeLessThan(400);
+  });
+});
+
 describe('errors we raise carry a code and show in the chosen language', () => {
   it.each(cases)('%s', async (_n, code, run, want) => {
     const e = (await run()) as GeminiError;
