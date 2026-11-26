@@ -293,3 +293,31 @@ describe('text + and * (python3 output)', () => {
     expect(run("print(len('ab' * 5000))").out).toEqual(['10000']);
   });
 });
+
+describe('list attributes are never written or read as JS properties', () => {
+  const keep = (stmt: string) => run(`l = [1, 2, 3]\n${stmt}\nprint(len(l))\nprint(l)`);
+  for (const stmt of ['l.length = 0', 'l.length += 1', 'l.foo = 1', 'l.__proto__ = 5', 'l.constructor = 1', 'l.length++', 'l.push = 3']) {
+    it(`${stmt} is named and leaves the list alone`, () => {
+      const r = keep(stmt);
+      expect(r.out).toEqual(['3', '[1, 2, 3]']);
+      expect(r.notices.join('|')).toMatch(/list attribute/);
+    });
+  }
+  for (const stmt of ['print(l.length)', 'x = l.constructor', 'x = l.__proto__', 'x = l.foo']) {
+    it(`reading ${stmt} is named`, () => {
+      const r = keep(stmt);
+      expect(r.notices.join('|')).toMatch(/list attribute/);
+      expect(r.out.slice(-2)).toEqual(['3', '[1, 2, 3]']);
+    });
+  }
+  it('calling an unknown list method or a JS built-in name is named and changes nothing', () => {
+    for (const m of ['l.constructor()', 'l.foo()', 'l.__proto__()', 'l.splice(0, 1)', 'l.shift()']) {
+      const r = keep(m);
+      expect(r.out.slice(-2)).toEqual(['3', '[1, 2, 3]']);
+      expect(r.notices.length).toBeGreaterThan(0);
+    }
+  });
+  it('a struct-like object and ordinary attribute reads still work (Pin value)', () => {
+    expect(run('p = Pin(2, Pin.OUT)\np.value(1)\nprint(p.value())').out).toEqual(['1']);
+  });
+});
