@@ -386,8 +386,8 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', flex: '1 1 200px', minWidth: 0 }}>
           {provider && provider.id !== 'web-session'
             ? <>{provider.id === 'openai-compat' ? t('localCompat') : t('gemini')} <b className="mono" style={{ color: 'var(--text-main)' }}>{settings.model}</b></>
             : web.configured ? <b style={{ color: 'var(--syn-warn)' }}>{t('webSession')}</b> : <b style={{ color: 'var(--syn-err)' }}>{providerId === 'openai-compat' ? t('noServer') : t('noKey')}</b>}

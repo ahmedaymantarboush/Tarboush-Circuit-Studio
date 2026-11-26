@@ -223,3 +223,13 @@ describe('AI assistant modal header follows the UI language', () => {
     expect(css).toMatch(/\.tab-strip\.ai-modal-tabs\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/);
   });
 });
+
+describe('info line beside the buttons (real browser at 320 px showed it squeezed to 51 to 93 px; now 288 px, buttons wrap below)', () => {
+  it.each(['EN', 'AR'])('%s: the header row wraps and the info line keeps a real minimum width', (lang) => {
+    const host = mountPanel(lang, [{ role: 'user', text: 'hi' }]);
+    const row = [...host.querySelectorAll('div')].find((d) => (d as HTMLElement).style.justifyContent === 'space-between' && (d.firstElementChild as HTMLElement | null)?.style.fontSize === '12px') as HTMLElement;
+    expect(row.style.flexWrap).toBe('wrap');
+    const info = row.firstElementChild as HTMLElement;
+    expect(info.style.flex).toBe('1 1 200px');
+  });
+});
