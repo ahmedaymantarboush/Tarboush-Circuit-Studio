@@ -115,3 +115,24 @@ describe('reply content validation (keys, values, telemetry)', () => {
     expect(t.r.getPinDrives()['b:GPIO2']).toEqual(good);
   });
 });
+
+describe('flush() when the worker fails with time still queued', () => {
+  it('a flush waiting while an advance is in flight and more time is queued rejects when the worker fails', async () => {
+    const t = rig({ advanceTimeoutMs: 500 });
+    t.from({ t: 'ready' }); t.r.step(10); t.r.step(10); // one in flight, 10 ms queued
+    const p = t.r.flush(); const settled = p.then(() => 'resolved', (e: Error) => 'rejected: ' + e.message);
+    t.advanceTime(501); // watchdog terminates
+    expect(await Promise.race([settled, new Promise((r) => setTimeout(() => r('hung'), 50))])).toMatch(/^rejected/);
+  });
+  it('after a failure the queued time is dropped and a new flush rejects at once', async () => {
+    const t = rig({ advanceTimeoutMs: 500 });
+    t.from({ t: 'ready' }); t.r.step(10); t.r.step(10); t.advanceTime(501);
+    expect(t.r.stats().pendingMs).toBe(0);
+    await expect(t.r.flush()).rejects.toThrow();
+  });
+  it('a worker error message with queued time also releases waiting flushes', async () => {
+    const t = rig(); t.from({ t: 'ready' }); t.r.step(10); t.r.step(10);
+    const p = t.r.flush(); t.from({ t: 'error', message: 'boom' });
+    await expect(p).rejects.toThrow(/boom/);
+  });
+});
