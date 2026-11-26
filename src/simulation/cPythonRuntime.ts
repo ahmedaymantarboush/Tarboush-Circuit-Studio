@@ -1565,6 +1565,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       time: { __time: 1 },
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
+    // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
+    for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
+    // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
+    if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);
     // compile-time macros used by RTClib examples
     {
       const now = new Date();
@@ -2353,6 +2357,27 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.boardDef.family === 'avr8') return raw12;
     const b = Math.max(1, Math.min(16, Math.trunc(bits) || 12));
     return b === 12 ? raw12 : b < 12 ? raw12 >> (12 - b) : raw12 << (b - 12);
+  }
+
+  /**
+   * analogRead(pin) pin resolution. AVR core: a number at or above A0's pin number is A0+n, a small number is the channel itself
+   * (analogRead(2) reads A2, not digital pin 2). ESP32: the argument is a GPIO number and must be an ADC pin. Anything else
+   * gives a loud notice and 0 (real hardware reads an unrelated channel or logs an error).
+   */
+  private analogReadPinNumber(arg: number): number | null {
+    const pins = this.boardDef.pins;
+    if (this.boardDef.family === 'avr8') {
+      const a0 = pins.find((p) => p.adcChannel === 0 && p.type === 'adc');
+      const first = a0?.gpioNumber ?? 14;
+      const ch = arg >= first ? arg - first : arg;
+      const hit = pins.find((p) => p.type === 'adc' && p.adcChannel === ch);
+      if (hit && hit.gpioNumber !== undefined) return hit.gpioNumber;
+    } else {
+      const hit = pins.find((p) => p.gpioNumber === arg && p.adcChannel !== undefined);
+      if (hit) return arg;
+    }
+    this.eepromNote(`adc-pin-${arg}`, `analogRead(${arg}) is not an analog input on ${this.boardDef.name}`, 'The simulator returns 0. Real hardware reads an unrelated channel (AVR) or logs an error (ESP32). Use an A-pin (AVR) or an ADC-capable GPIO (ESP32).');
+    return null;
   }
 
   private readAnalogRaw(pinOrChan: number): number {
@@ -3492,8 +3517,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'digitalRead':
         return this.readGpioDigital(Number(args[0]));
-      case 'analogRead':
-        return this.readAnalogRaw(Number(args[0]));
+      case 'analogRead': {
+        const ap = this.analogReadPinNumber(Number(args[0]));
+        return ap === null ? 0 : this.readAnalogRaw(ap);
+      }
       case 'analogWrite': {
         const pin = Number(args[0]);
         const duty = Math.max(0, Math.min(1, Number(args[1]) / 255));
@@ -3879,7 +3906,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // ---- chip info ----
       case 'getCpuFrequencyMhz': return this.boardDef.clockMhz;
       // ---- ADC (Arduino) ----
-      case 'analogReadResolution': case 'analogSetWidth': this.adcReadBits = Math.max(1, Math.min(16, n(0))); return 0;
+      case 'analogReadResolution': case 'analogSetWidth':
+        if (this.boardDef.family === 'avr8') { this.eepromNote('adc-res-avr', `${name}() does not exist on classic AVR boards`, 'The Uno, Nano and Mega cores have a fixed 10 bit analogRead; this call does not compile on real hardware. The simulator ignores it.'); return 0; }
+        this.adcReadBits = Math.max(1, Math.min(16, n(0))); return 0;
       case 'analogSetAttenuation': this.adcDefaultAtten = Math.max(0, Math.min(3, n(0))); this.adcAtten.clear(); return 0;
       case 'analogSetPinAttenuation': this.adcAtten.set(this.adcPin(n(0))?.id ?? String(n(0)), Math.max(0, Math.min(3, n(1)))); return 0;
       case 'analogReadMilliVolts': {
