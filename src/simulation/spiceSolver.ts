@@ -293,10 +293,11 @@ function opampPinNames(def: ComponentDefinition): string[] {
 /** Resistance the solver stamps for dc-motor-behavior parts (hobby motor, solenoid). Not a datasheet value: a fixed stand-in. */
 const DC_MOTOR_R_OHM = 24;
 const L298_VTH = 1.9;
-const L298_RSRC = 1.35;
-const L298_RSINK = 1.2;
-const L298_VS_MIN = 4.8;
-const L298_IMAX_A = 2;
+/** Output stages as resistances from the datasheet saturation drops: L298 1 A typ (1.35 V source, 1.2 V sink), L293D 0.6 A typ (VCC2 - 1.4 V source, 1.2 V sink). vsMin: L298 VIH + 2.5 V, L293D 4.5 V. iMax: DC limit. */
+const BRIDGE_SPEC = {
+  L298: { rSrc: 1.35, rSink: 1.2, vsMin: 4.8, iMax: 2 },
+  L293D: { rSrc: 1.4 / 0.6, rSink: 1.2 / 0.6, vsMin: 4.5, iMax: 0.6 },
+} as const;
 
 export function solveCircuitElectricalNetwork(
   project: TcsProject,
@@ -423,6 +424,9 @@ export function solveCircuitElectricalNetwork(
       } else if (props.closed) {
         uf.union(pinEndpointKey(comp.id, 'A'), pinEndpointKey(comp.id, 'B'));
       }
+    } else if (def.behavior === 'h-bridge' && comp.kind === 'l293d') {
+      // Pins 4, 5, 12 and 13 are one die ground (TI SLRS008D page 3): one wired pin is enough for all four, in the real net graph.
+      for (const g of ['GND2', 'GND3', 'GND4']) uf.union(pinEndpointKey(comp.id, 'GND'), pinEndpointKey(comp.id, g));
     } else if (def.behavior === 'dip-switch') {
       for (let i = 1; i <= 4; i++) {
         if (props[`sw${i}`]) {
@@ -559,7 +563,7 @@ export function solveCircuitElectricalNetwork(
   const regulatorList: Regulator[] = [];
   const timerList: Timer555[] = [];
   // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
-  const bridgeList: { id: string; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number }[] = [];
+  const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -654,8 +658,15 @@ export function solveCircuitElectricalNetwork(
       }
     } else if (def.behavior === 'h-bridge') {
       const pk = (pin: string) => getNetIdx(pinEndpointKey(comp.id, pin));
-      for (const [inP, outP, enP] of [['IN1', 'OUT1', 'ENA'], ['IN2', 'OUT2', 'ENA'], ['IN3', 'OUT3', 'ENB'], ['IN4', 'OUT4', 'ENB']]) {
-        bridgeList.push({ id: comp.id, nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('V12'), nGnd: pk('GND') });
+      if (comp.kind === 'l293d') {
+        // TI L293D pin functions: drivers 1 and 2 enabled by EN1 (1,2EN), drivers 3 and 4 by EN2 (3,4EN); VCC1 is the 5 V logic supply, VCC2 the motor supply.
+        for (const [inP, outP, enP, gP] of [['IN1', 'OUT1', 'EN1', 'GND'], ['IN2', 'OUT2', 'EN1', 'GND'], ['IN3', 'OUT3', 'EN2', 'GND'], ['IN4', 'OUT4', 'EN2', 'GND']]) {
+          bridgeList.push({ id: comp.id, chip: 'L293D', nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('VCC2'), nGnd: pk(gP), nLogic: pk('VCC1') });
+        }
+      } else {
+        for (const [inP, outP, enP] of [['IN1', 'OUT1', 'ENA'], ['IN2', 'OUT2', 'ENA'], ['IN3', 'OUT3', 'ENB'], ['IN4', 'OUT4', 'ENB']]) {
+          bridgeList.push({ id: comp.id, chip: 'L298', nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('V12'), nGnd: pk('GND'), nLogic: -1 });
+        }
       }
     } else if (def.behavior === 'ne555' && comp.kind === 'ne555') {
       // Real 555 (TI xx555 functional block diagram): comparators on THRES (> CTRL) and TRIG (< CTRL / 2) set or reset an
@@ -999,6 +1010,12 @@ export function solveCircuitElectricalNetwork(
           for (const ch of [1, 2, 3, 4]) { u(pin(`LV${ch}`), pin('LV')); u(pin(`HV${ch}`), pin('HV')); } // 10k pull-ups
           break;
         case 'h-bridge':
+          if (comp.kind === 'l293d') {
+            for (const o of ['OUT1', 'OUT2']) { u(pin(o), pin('VCC2')); u(pin(o), pin('GND')); }
+            for (const o of ['OUT3', 'OUT4']) { u(pin(o), pin('VCC2')); u(pin(o), pin('GND')); }
+            for (const i of ['IN1', 'IN2', 'IN3', 'IN4', 'EN1', 'EN2', 'VCC1']) safe(pin(i));
+            break;
+          }
           for (const o of ['OUT1', 'OUT2', 'OUT3', 'OUT4']) { u(pin(o), pin('V12')); u(pin(o), pin('GND')); } // either leg can conduct
           for (const i of ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'V5']) safe(pin(i)); // logic inputs: never a false floating fault
           break;
@@ -1079,7 +1096,7 @@ export function solveCircuitElectricalNetwork(
   if (!options.dcOp && memory.timerOut) for (const t of timerList) if (memory.timerOut[t.id] !== undefined) timerState.set(t.id, memory.timerOut[t.id]);
   let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
-  const bridgeOn = (b: { nEn: number; nVs: number; nGnd: number }) => nodeV[b.nEn] - nodeV[b.nGnd] > L298_VTH && nodeV[b.nVs] - nodeV[b.nGnd] >= L298_VS_MIN;
+  const bridgeOn = (b: { chip: 'L298' | 'L293D'; nEn: number; nVs: number; nGnd: number; nLogic: number }) => nodeV[b.nEn] - nodeV[b.nGnd] > L298_VTH && nodeV[b.nVs] - nodeV[b.nGnd] >= BRIDGE_SPEC[b.chip].vsMin && (b.nLogic < 0 || nodeV[b.nLogic] - nodeV[b.nGnd] >= 4.5);
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
   // One Newton solve of step h: stamps the frame's components with h, iterates to
   // SPICE tolerances, then advances trapezoidal reactive state for the accepted step.
@@ -1146,8 +1163,9 @@ export function solveCircuitElectricalNetwork(
     // midpoint of VIL max 1.5 V and VIH min 2.3 V.
     for (const b of bridgeList) {
       if (!bridgeOn(b)) continue;
-      if (nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH) stampResistor(b.nOut, b.nVs, L298_RSRC);
-      else stampResistor(b.nOut, b.nGnd, L298_RSINK);
+      const k = BRIDGE_SPEC[b.chip];
+      if (nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH) stampResistor(b.nOut, b.nVs, k.rSrc);
+      else stampResistor(b.nOut, b.nGnd, k.rSink);
     }
     for (const r of regulatorList) {
       if (r.srcK < 0) continue;
@@ -1789,17 +1807,34 @@ export function solveCircuitElectricalNetwork(
       });
     }
   }
+  // A bare enable pin leaves the bridge outputs off with no hint. (A real L298N module has a jumper that ties ENA/ENB high; this part has no jumper.)
+  for (const { comp, def } of compMap.values()) {
+    if (def.behavior !== 'h-bridge') continue;
+    for (const en of comp.kind === 'l293d' ? ['EN1', 'EN2'] : ['ENA', 'ENB']) {
+      const wiredEn = project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === en) || (w.to.nodeId === comp.id && w.to.pinId === en));
+      if (wiredEn) continue;
+      faults.push({
+        id: `enable-unwired-${comp.id}-${en}`,
+        severity: 'warning',
+        title: `${comp.label ?? comp.id}: ${en} is not connected`,
+        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor. A real L298N module has a jumper that holds ENA/ENB high; this part does not.`,
+        nodeIds: [comp.id],
+      });
+    }
+  }
   const overBridge = new Set<string>();
   for (const b of bridgeList) {
     if (!bridgeOn(b)) continue;
-    const iA = nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH ? Math.abs(nodeV[b.nVs] - nodeV[b.nOut]) / L298_RSRC : Math.abs(nodeV[b.nOut] - nodeV[b.nGnd]) / L298_RSINK;
-    if (iA > L298_IMAX_A && !overBridge.has(b.id)) {
+    const iA = nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH ? Math.abs(nodeV[b.nVs] - nodeV[b.nOut]) / BRIDGE_SPEC[b.chip].rSrc : Math.abs(nodeV[b.nOut] - nodeV[b.nGnd]) / BRIDGE_SPEC[b.chip].rSink;
+    if (iA > BRIDGE_SPEC[b.chip].iMax && !overBridge.has(b.id)) {
       overBridge.add(b.id);
       faults.push({
-        id: `l298-overcurrent-${b.id}`,
+        id: b.chip === 'L298' ? `l298-overcurrent-${b.id}` : `l293d-overcurrent-${b.id}`,
         severity: 'warning',
-        title: `${b.id}: an L298 output carries ${iA.toFixed(1)} A`,
-        detail: 'The L298 allows 2 A DC per output (ST DS0218 Table 1). Use a motor that draws less, or parallel the outputs as in the datasheet. A real chip would overheat or shut down.',
+        title: `${b.id}: an ${b.chip} output carries ${iA.toFixed(2)} A`,
+        detail: b.chip === 'L298'
+          ? 'The L298 allows 2 A DC per output (ST DS0218 Table 1). Use a motor that draws less, or parallel the outputs as in the datasheet. A real chip would overheat or shut down.'
+          : 'The L293D allows 600 mA continuous per output (TI SLRS008D absolute maximum ratings). Use a motor that draws less or a stronger driver. A real chip would overheat or shut down.',
         nodeIds: [b.id],
       });
     }
