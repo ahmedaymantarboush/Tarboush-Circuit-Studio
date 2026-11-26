@@ -40,6 +40,13 @@ describe('Bosch device registers', () => {
       expect(Math.abs(compensateH(BOSCH_TRIM, adcH, tFine) / 1024 - h)).toBeLessThan(0.3);
     }
   });
+  it('compensation matches the datasheet integer formulas for fixed raw words (values from an independent Python transcription of the datasheet code)', () => {
+    const t = compensateT(BOSCH_TRIM, 519888);
+    expect(t).toEqual({ t: 2508, tFine: 128422 }); // 25.08 degC; the +128 rounding term and >>8 are part of this
+    expect(compensateT(BOSCH_TRIM, 519904)).toEqual({ t: 2509, tFine: 128446 }); // without the +128 term this would be 2508
+    expect(compensateP(BOSCH_TRIM, 415148, t.tFine)).toBe(25767233); // Q24.8: 100653.25 Pa
+    expect(compensateH(BOSCH_TRIM, 30000, t.tFine)).toBe(56682); // Q22.10: 55.35 %RH
+  });
   it('forced mode: one conversion, then mode bits return to sleep; data stays', () => {
     const d = new BoschEnv(0x76, 0x58, env(30));
     d.write([0xf4, 0x25]); // osrs_t x1, osrs_p x1, forced (01)
