@@ -1512,8 +1512,56 @@ class CParser {
  * Translate MicroPython subset cleanly into C-like AST or execute statements directly.
  * Converts indented Python into braced statements so the unified cooperative task scheduler runs both!
  */
+/** Apply fn to the parts of a line that are outside '...' and "..." string literals. */
+function mapOutsideStrings(line: string, fn: (code: string) => string): string {
+  let out = '';
+  let buf = '';
+  let q = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      out += c;
+      if (c === '\\' && i + 1 < line.length) out += line[++i];
+      else if (c === q) q = '';
+    } else if (c === '"' || c === "'") {
+      out += fn(buf);
+      buf = '';
+      q = c;
+      out += c;
+    } else buf += c;
+  }
+  return out + fn(buf);
+}
+
+/** `if x: stmt`, `else: stmt`, `while c: stmt`, `for ...: stmt` on one line become a header line and an indented body line. */
+function splitOneLineBlocks(lines: string[]): string[] {
+  const res: string[] = [];
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!/^(if|elif|else|while|for|def)\b/.test(t) || t.startsWith('#')) { res.push(raw); continue; }
+    let depth = 0;
+    let q = '';
+    let at = -1;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; }
+      if (c === '"' || c === "'") q = c;
+      else if (c === '#') break;
+      else if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') depth--;
+      else if (c === ':' && depth === 0) { at = i; break; }
+    }
+    const rest = at >= 0 ? t.slice(at + 1).trim() : '';
+    if (at < 0 || !rest || rest.startsWith('#')) { res.push(raw); continue; }
+    const ind = raw.length - raw.trimStart().length;
+    res.push(' '.repeat(ind) + t.slice(0, at + 1));
+    res.push(' '.repeat(ind + 4) + rest);
+  }
+  return res;
+}
+
 function transpileMicroPythonToCLike(src: string): string {
-  const lines = src.replace(/\r\n/g, '\n').split('\n');
+  const lines = splitOneLineBlocks(src.replace(/\r\n/g, '\n').split('\n'));
   const out: string[] = [];
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
   const allDefLocals = new Set<string>(); // every name assigned inside any def
@@ -1523,6 +1571,7 @@ function transpileMicroPythonToCLike(src: string): string {
   const frames: boolean[] = [false]; // parallel to indentStack: true for the block of a def
   let defDepth = 0;
   let lambdaN = 0;
+  let forN = 0;
   const indentStack = [0];
   const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(l); };
 
@@ -1546,13 +1595,22 @@ function transpileMicroPythonToCLike(src: string): string {
       if (frames.pop()) { defDepth--; defVars.pop(); }
     }
 
-    let line = trimmed
+    // True/False and comparison results print as 1/0 in this runtime (Python prints True/False): say so
+    if (/^print\(/.test(trimmed)) {
+      let boolish = false;
+      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in)\b/.test(code)) boolish = true; return code; });
+      if (boolish) emit('__note("a True/False value or a comparison is printed as 1 or 0 here; Python prints True or False");');
+    }
+    // keyword mapping touches code only, never the text inside a string literal
+    let line = mapOutsideStrings(trimmed, (code) => code
       .replace(/\bTrue\b/g, '1')
       .replace(/\bFalse\b/g, '0')
       .replace(/\bNone\b/g, '__None')
+      .replace(/\bis\s+not\b/g, '!=')
+      .replace(/\bis\b/g, '==')
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
-      .replace(/\bnot\s+/g, '!');
+      .replace(/\bnot\s+/g, '!'));
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
     for (let at = line.indexOf('lambda '); at >= 0 && /(^|[^\w])lambda /.test(line); at = line.indexOf('lambda ')) {
       const colon = line.indexOf(':', at);
@@ -1623,15 +1681,22 @@ function transpileMicroPythonToCLike(src: string): string {
       continue;
     }
     if (line.startsWith('for ') && line.includes(' in range(') && line.endsWith(':')) {
-      const m = /^for\s+([A-Za-z_]\w*)\s+in\s+range\(([^)]+)\)\s*:$/.exec(line);
+      const m = /^for\s+([A-Za-z_]\w*)\s+in\s+range\((.+)\)\s*:$/.exec(line);
       if (m) {
-        const args = m[2].split(',').map((s) => s.trim());
+        const args = m[2].split(',').map((x) => x.trim());
         const start = args.length > 1 ? args[0] : '0';
         const end = args.length > 1 ? args[1] : args[0];
+        const step = args.length > 2 ? args[2] : '1';
+        const stepNum = Number(step);
+        if (args.length > 2 && !Number.isFinite(stepNum)) emit('__note("range() with a step that is not a plain number is not modelled; a step of 1 was used");');
+        const neg = Number.isFinite(stepNum) && stepNum < 0;
+        const hid = `__fi${forN++}`;
+        // the loop variable keeps its last value after the loop, and changing it in the body does not change the iteration (Python semantics)
         if (defDepth === 0) modAssigned.add(m[1]);
-        emit(`for (int ${m[1]} = ${start}; ${m[1]} < ${end}; ${m[1]}++) {`);
+        emit(`for (int ${hid} = ${start}; ${hid} ${neg ? '>' : '<'} ${end}; ${hid} += ${Number.isFinite(stepNum) && stepNum !== 0 ? stepNum : 1}) {`);
         indentStack.push(indent + 4);
         frames.push(false);
+        emit(`${m[1]} = ${hid};`);
         continue;
       }
     }
@@ -4010,6 +4075,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const applyOp = (cur: unknown, val: unknown, fr: boolean): any => (expr.op === '<<=' || expr.op === '>>=' ? this.shiftOp(expr.op === '<<=' ? '<<' : '>>', cur, val, expr.target, { kind: 'bin', op: expr.op.slice(0, 2), left: expr.target, right: expr.value } as ExprNode, scope) : applyAssignOp(expr.op, cur, val, fr));
         const floatRhs = expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope); // only a String target turns this into text ("1.00")
         if (expr.target.kind === 'id') {
+          const pr = this.languageMode === 'micropython' && expr.op !== '=' && scope instanceof Scope ? scope.root() : undefined;
+          if (pr?.pyGlobals && !scope.has(expr.target.name) && !pr.pyGlobals.has(expr.target.name) && this.globalScope.has(expr.target.name)) {
+            this.libcFail('UnboundLocalError', `${expr.target.name} is changed with ${expr.op} inside a def that has no "global ${expr.target.name}"; MicroPython raises UnboundLocalError here, and the simulator started a local from the module value`, 0);
+          }
           const cur = this.lookupVar(expr.target.name, scope);
           if ((expr.op === '/=' || expr.op === '%=') && Number(rVal) === 0) {
             const isF = expr.op === '/=' && (this.isFloatExpr(expr.target, scope) || this.isFloatExpr(expr.value, scope));
