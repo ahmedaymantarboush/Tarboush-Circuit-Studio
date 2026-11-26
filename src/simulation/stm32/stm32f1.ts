@@ -6,6 +6,9 @@ import type { McuPinDriveState } from '../spiceSolver';
  * ACCURACY LABEL: generic-model. Modelled: flash (+ boot alias at 0), SRAM, RCC enable/ready bits, GPIO A-E
  * (CRL/CRH/IDR/ODR/BSRR/BRR; push-pull and open-drain outputs, analog input reads 0), USART1 transmit, SysTick polling (no interrupt delivery). Everything else under
  * 0x4000_0000 and the core peripheral block is a plain read/write register store with no behaviour.
+ * Known limit: IDR of a push-pull OUTPUT reports ODR (what the pin drives), not the pin voltage, so contention with an external
+ * driver is not visible to firmware. Reading the voltage would be more faithful but the board voltage lags the solver by a step,
+ * which would make read-after-write unreliable. Open-drain and input pins do read the circuit.
  * NOT modelled: interrupts/NVIC, DMA, timers, ADC, I2C, SPI, USB, alternate-function pin output, bit-band alias.
  * Access to unmapped memory stops the core with a bus-fault message.
  */

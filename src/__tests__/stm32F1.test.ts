@@ -310,6 +310,11 @@ describe('STM32F103 GPIO details (QA: open-drain, analog, BSRR priority, clock g
     expect(gpioC(0x44444444, 0, () => 3.3).cpu.r[2] & (1 << 13)).toBe(1 << 13); // reset state is floating input
     expect(gpioC(0x44044444, 0, () => 3.3).pinDrive('PC13')).toMatchObject({ mode: 'input' });
   });
+  it('push-pull output IDR reports ODR even when an external driver forces the pin the other way (documented limit, pinned so a change is deliberate)', () => {
+    expect(gpioC(PP, 1 << 13, () => 0).cpu.r[2] & (1 << 13)).toBe(1 << 13); // ODR=1, circuit pulls low: firmware still reads 1
+    expect(gpioC(PP, 1 << 29, () => 3.3).cpu.r[2] & (1 << 13)).toBe(0); // ODR=0, circuit drives high: firmware still reads 0
+    expect(gpioC(PP, 1 << 13, () => 3.3).cpu.r[2] & (1 << 13)).toBe(1 << 13);
+  });
   it('BSRR: when a pin has both its set and reset bit written, set wins (RM0008 GPIOx_BSRR)', () => {
     const m = gpioC(PP, (1 << 13) | (1 << 29));
     expect(m.pinDrive('PC13')).toMatchObject({ mode: 'output', digitalHigh: true });
