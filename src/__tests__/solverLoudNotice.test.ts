@@ -132,6 +132,7 @@ describe('solver is loud about parts it cannot model', () => {
   it('lm393 high with nothing pulling the output up raises a floating-output warning; with a pull-up, or when low, it does not', () => {
     const floating = comp(3, 1, 'pulldown').tel.faults.find((x: any) => x.id === 'open-collector-floating-u');
     expect(floating?.severity).toBe('warning');
+    expect(floating?.title).toContain('released output still near 0 V');
     expect(floating?.detail).toContain('Output released but still near 0 V');
     expect(floating?.detail).toContain('pull-up');
     expect(floating?.detail).not.toMatch(/floats/);
@@ -146,5 +147,12 @@ describe('solver is loud about parts it cannot model', () => {
         wire('5', ['vp', 'GND'], ['g', 'GND']), wire('6', ['vm', 'GND'], ['g', 'GND']), wire('7', ['v', 'GND'], ['g', 'GND']), wire('8', ['a:b', 'OUT2'], ['rl', 'A']), wire('9', ['rl', 'B'], ['g', 'GND'])]);
     const f = run(p, 3).tel.faults.find((x: any) => x.id === 'open-collector-floating-a:b-2');
     expect(f?.nodeIds).toEqual(['a:b']);
+  });
+  it('lm358 (push-pull) with its high output pulled to ground raises no open-collector warning', () => {
+    const t = run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'vp', kind: 'power-5v', props: { voltage: 3 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'lm358' }, { id: 'rl', kind: 'resistor', props: { resistance: 1 } }],
+      [wire('1', ['v', 'OUT'], ['u', 'VCC']), wire('2', ['u', 'GND'], ['g', 'GND']), wire('3', ['vp', 'OUT'], ['u', 'IN1+']), wire('4', ['u', 'IN1-'], ['g', 'GND']), wire('5', ['vp', 'GND'], ['g', 'GND']),
+        wire('6', ['v', 'GND'], ['g', 'GND']), wire('7', ['u', 'OUT1'], ['rl', 'A']), wire('8', ['rl', 'B'], ['g', 'GND'])]), 3);
+    expect(t.tel.faults.some((x: any) => x.id.startsWith('open-collector-floating'))).toBe(false);
   });
 });

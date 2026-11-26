@@ -1630,7 +1630,7 @@ export function solveCircuitElectricalNetwork(
       faults.push({
         id: `open-collector-floating-${owner}${o.id === owner ? '' : '-2'}`,
         severity: 'warning',
-        title: `${owner}: open-collector output has no pull-up`,
+        title: `${owner}: released output still near 0 V`,
         detail: 'Output released but still near 0 V: the comparator wants the output high, so the output transistor is off. Check that a pull-up resistor goes from the output to the supply and that its supply is on.',
         nodeIds: [owner],
       });
