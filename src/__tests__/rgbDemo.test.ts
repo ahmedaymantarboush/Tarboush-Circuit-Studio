@@ -30,7 +30,7 @@ describe('RGB colour mixer demo', () => {
     for (const k of ['D9', 'D10', 'D11']) expect(pins.has(`uno-1.${k}`), k).toBe(true);
     for (const k of ['R', 'G', 'B', 'GND']) expect(pins.has(`${leds[0].id}.${k}`), k).toBe(true);
   });
-  it('runs without faults; each driven colour pin sits at its forward voltage and the supply total includes the LED current', () => {
+  it('runs without faults; each lit colour pin is at or below its forward voltage (a PWM pin node is the mean voltage) and the supply total includes the LED current', () => {
     const base = run(2000, (p) => { p.components = p.components.filter((c: any) => c.kind !== 'led-rgb'); p.wires = p.wires.filter((w: any) => w.to.nodeId !== 'rgb1' && w.from.nodeId !== 'rgb1'); }).t;
     const lit = run(2000).t;
     expect((lit.faults ?? []).map((f: any) => f.id)).toEqual([]);
@@ -39,7 +39,7 @@ describe('RGB colour mixer demo', () => {
     // Brightness (0..255 per channel) follows the PWM duty the sketch wrote at this moment.
     expect(st.r + st.g + st.b).toBeGreaterThan(0);
     for (const [k, vf, v0] of [['r', 2.0, v['rgb1:R']], ['g', 3.2, v['rgb1:G']], ['b', 3.2, v['rgb1:B']]] as const) {
-      if (st[k] > 0) { expect(v0, k).toBeGreaterThan(vf - 0.2); expect(v0, k).toBeLessThan(vf + 0.3); }
+      if (st[k] > 0) { expect(v0, k).toBeGreaterThan(0.05); expect(v0, k).toBeLessThan(vf + 0.3); }
     }
     const extra = lit.totalCurrentMa - base.totalCurrentMa;
     expect(extra).toBeGreaterThan(1);
@@ -59,6 +59,7 @@ describe('RGB colour mixer demo', () => {
     const seen = { r: false, g: false, b: false };
     const bad: string[] = [];
     const vf = { r: 2.0, g: 3.2, b: 3.2 };
+    let lowOnGrid = 0;
     for (let i = 0; i < 270; i++) {
       e.step(20);
       const t = e.getTelemetry() as any;
@@ -69,16 +70,21 @@ describe('RGB colour mixer demo', () => {
         const x = v[`rgb1:${k.toUpperCase()}`];
         if (st[k] > 0) {
           seen[k] = true;
-          if (!(x > vf[k] - 0.4 && x < vf[k] + 0.3)) bad.push(`${i}:${k}=${st[k]} pin ${x}`);
+          // A PWM pin node is the mean-solve voltage: duty x 5 V (n/51 V for analogWrite value n) while that is below the LED's forward voltage, and about the forward voltage once the mean drive conducts.
+          const onGrid = Math.abs(x * 51 - Math.round(x * 51)) < 0.05; // within 1 mV of the grid (the solver leaves a few tenths of a millivolt)
+          const conducting = x >= vf[k] - 0.4;
+          if (!(x > 0.05 && x < vf[k] + 0.3 && (conducting || onGrid))) bad.push(`${i}:${k}=${st[k]} pin ${x}`);
+          if (!conducting && onGrid) lowOnGrid++;
         }
       }
     }
-    return { seen, bad };
+    return { seen, bad, lowOnGrid };
   };
-  it('across all three hue phases every channel lights, sits at its forward voltage, and no fault or overcurrent appears', () => {
+  it('across all three hue phases every channel lights, its pin node is the PWM mean (duty x 5 V), and no fault or overcurrent appears', () => {
     const r = sweep();
     expect(r.seen).toEqual({ r: true, g: true, b: true });
     expect(r.bad).toEqual([]);
+    expect(r.lowOnGrid).toBeGreaterThan(20); // the duty x 5 V branch is really exercised (low-duty frames), not only the clamped one
   });
   it('mutants: blue moved from D11 to D12 and the red resistor cut from 220 to 1 ohm are both caught by the sweep', () => {
     const blue = sweep((p) => { for (const w of p.wires) for (const s of [w.from, w.to]) if (s.nodeId === 'uno-1' && s.pinId === 'D11') s.pinId = 'D12'; });
