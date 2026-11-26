@@ -8,7 +8,7 @@ function run(body: string) {
     fileGroups: { g: [{ name: 'main.py', content: `from machine import Pin\nimport time\n${body}\n` }] }, components: [], wires: [] } as any);
   for (let i = 0; i < 4; i++) e.step(20);
   const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
-  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary));
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' ' + String(x.detail ?? ''));
   return { out, notices };
 }
 
@@ -42,6 +42,58 @@ describe('MicroPython def', () => {
   });
   it('a def with its own while-free body and an inner if/else', () => {
     expect(run('def sign(x):\n    if x > 0:\n        return 1\n    else:\n        return 0\nprint(sign(3))\nprint(sign(-3))').out).toEqual(['1', '0']);
+  });
+  it('a def assigning a module name without global makes a local (Python prints 9 then 5)', () => {
+    expect(run('x = 5\ndef g():\n    x = 9\n    return x\nprint(g())\nprint(x)').out).toEqual(['9', '5']);
+  });
+  it('global makes the assignment reach the module variable', () => {
+    expect(run('x = 5\ndef g():\n    global x\n    x = 9\ng()\nprint(x)').out).toEqual(['9']);
+  });
+  it('locals are per call, so a recursive function keeps its own (fib(7) is 13)', () => {
+    expect(run('def fib(n):\n    if n < 2:\n        return n\n    a = fib(n - 1)\n    b = fib(n - 2)\n    return a + b\nprint(fib(7))').out).toEqual(['13']);
+  });
+  it('a def-local name read at module level is named as a NameError', () => {
+    const r = run('def g():\n    y = 3\ng()\nprint(y)');
+    expect(r.notices.join('|')).toMatch(/y is a local of a function/);
+  });
+  it('a module variable with the same name as a loop variable in a def raises no false notice', () => {
+    expect(run('def g():\n    for i in range(2):\n        k = i\nfor i in range(2):\n    print(i)')).toEqual({ out: ['0', '1'], notices: [] });
+  });
+  it('the last def of a name wins, with a notice', () => {
+    const r = run('def a():\n    print(1)\ndef a():\n    print(2)\na()');
+    expect(r.out).toEqual(['2']);
+    expect(r.notices.join('|')).toMatch(/a is defined more than once/);
+  });
+  it('a lambda inside a def is a real function (Python prints 8)', () => {
+    expect(run('def mk():\n    f = lambda v: v + 1\n    return f(7)\nprint(mk())').out).toEqual(['8']);
+  });
+  it('a lambda that uses a local of its def is named as unsupported', () => {
+    const r = run('def mk(n):\n    f = lambda v: v + n\n    return f(7)\nprint(mk(2))');
+    expect(r.notices.join('|')).toMatch(/lambda uses n from the function around it/);
+  });
+  it('a list literal is named as unsupported instead of reading 0', () => {
+    expect(run('d = [1, 2, 3]\nf = lambda i: d[i]\nprint(f(1))').notices.join('|')).toMatch(/list literals are not modelled/);
+  });
+  it('an index into a string that looks like a list is not a list literal', () => {
+    expect(run('def g(s):\n    msg = "a[0]"\n    print(msg)\ng(1)')).toEqual({ out: ['a[0]'], notices: [] });
+  });
+  it('a function with no return, and a bare return, give None', () => {
+    expect(run('def f():\n    pass\nprint(f())').out).toEqual(['None']);
+    expect(run('def f():\n    return\nprint(f())').out).toEqual(['None']);
+    expect(run('def f(a):\n    if a:\n        return 1\nprint(f(0))').out).toEqual(['None']);
+  });
+  it('None prints as None and compares with is None / == None', () => {
+    expect(run('x = None\nprint(x)').out).toEqual(['None']);
+    expect(run('x = None\nif x == None:\n    print(2)').out).toEqual(['2']);
+  });
+  it('a lambda that uses an assigned local (not a parameter) of its def is named as unsupported', () => {
+    expect(run('def mk():\n    n = 2\n    f = lambda v: v + n\n    return f(7)\nprint(mk())').notices.join('|')).toMatch(/lambda uses n from the function around it/);
+  });
+  it('a module for-loop variable that is also assigned inside a def raises no NameError notice', () => {
+    expect(run('def g():\n    i = 5\n    return i\nfor i in range(2):\n    print(i)')).toEqual({ out: ['0', '1'], notices: [] });
+  });
+  it('a redefinition with a float return keeps the last definition type', () => {
+    expect(run('def a():\n    return 1\ndef a():\n    return 2.5\nprint(a())').out).toEqual(['2.5']);
   });
 });
 

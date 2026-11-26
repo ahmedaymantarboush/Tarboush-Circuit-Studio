@@ -172,8 +172,13 @@ function avrDtostrf(val: number, prec: number): string {
 class Scope extends Map<string, any> {
   /** Names that live in another scope (a `static` local keeps its storage between calls). */
   private links?: Map<string, Scope>;
+  /** MicroPython def scopes: names declared `global` (an assignment to any other new name makes a local). */
+  pyGlobals?: Set<string>;
   constructor(private parent?: Scope) {
     super();
+  }
+  root(): Scope {
+    return this.parent ? this.parent.root() : this;
   }
   declare(name: string, value: any): this {
     super.set(name, value);
@@ -1507,6 +1512,10 @@ class CParser {
 function transpileMicroPythonToCLike(src: string): string {
   const lines = src.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
+  const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
+  const allDefLocals = new Set<string>(); // every name assigned inside any def
+  const modAssigned = new Set<string>(); // names bound at module level
+  const defVars: Array<{ params: Set<string>; locals: Set<string> }> = []; // enclosing defs, for closure detection
   const funcs: string[] = []; // def blocks are hoisted out of app_main so a body runs only when the function is called
   const frames: boolean[] = [false]; // parallel to indentStack: true for the block of a def
   let defDepth = 0;
@@ -1531,13 +1540,13 @@ function transpileMicroPythonToCLike(src: string): string {
     while (indentStack.length > 1 && indent < indentStack[indentStack.length - 1]) {
       indentStack.pop();
       emit('}');
-      if (frames.pop()) defDepth--;
+      if (frames.pop()) { defDepth--; defVars.pop(); }
     }
 
     let line = trimmed
       .replace(/\bTrue\b/g, '1')
       .replace(/\bFalse\b/g, '0')
-      .replace(/\bNone\b/g, '0')
+      .replace(/\bNone\b/g, '__None')
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
       .replace(/\bnot\s+/g, '!');
@@ -1558,7 +1567,13 @@ function transpileMicroPythonToCLike(src: string): string {
       const asg = /^([A-Za-z_]\w*)\s*=\s*$/.exec(line.slice(0, at));
       const whole = end >= line.length;
       const name = asg && whole ? asg[1] : `__lambda${lambdaN++}`;
-      funcs.push(`int ${name}(${params}) { return ${line.slice(colon + 1, end).trim()}; }`);
+      const body = line.slice(colon + 1, end).trim();
+      // a lambda cannot see the locals or parameters of the def around it (no closures): say so when it uses one
+      const own = new Set(line.slice(at + 7, colon).split(',').map((p) => p.trim().replace(/=.*$/, '').trim()));
+      const outer = defVars.length ? defVars[defVars.length - 1] : undefined;
+      const used = outer ? [...new Set(body.replace(/(["']).*?\1/g, '').match(/(?<![\w.])[A-Za-z_]\w*/g) ?? [])].filter((w) => !own.has(w) && (outer.params.has(w) || outer.locals.has(w))) : [];
+      const note = used.length ? `__note("a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0");` : '';
+      lams.push(`int ${name}(${params}) { ${note} return ${body}; }`);
       line = asg && whole ? '' : line.slice(0, at) + name + line.slice(end);
       if (!line) break;
     }
@@ -1573,6 +1588,7 @@ function transpileMicroPythonToCLike(src: string): string {
           .map((p) => `int ${p}`)
           .join(', ');
         defDepth++;
+        defVars.push({ params: new Set(m[2].split(',').map((p) => p.trim().replace(/[=:].*$/, '').trim()).filter(Boolean)), locals: new Set() });
         emit(`void ${m[1]}(${params}) {`);
         indentStack.push(indent + 4);
         frames.push(true);
@@ -1609,21 +1625,44 @@ function transpileMicroPythonToCLike(src: string): string {
         const args = m[2].split(',').map((s) => s.trim());
         const start = args.length > 1 ? args[0] : '0';
         const end = args.length > 1 ? args[1] : args[0];
+        if (defDepth === 0) modAssigned.add(m[1]);
         emit(`for (int ${m[1]} = ${start}; ${m[1]} < ${end}; ${m[1]}++) {`);
         indentStack.push(indent + 4);
         frames.push(false);
         continue;
       }
     }
-    if (/^global\s/.test(line) || !line) continue;
+    if (!line) continue;
+    const gm = /^global\s+(.+)$/.exec(line);
+    if (gm) { emit(`__global(${gm[1].split(',').map((n) => `"${n.trim()}"`).join(', ')});`); continue; }
+    if (defVars.length) {
+      const am = /^([A-Za-z_]\w*)\s*(?:[-+*/%|&^]|\/\/|<<|>>)?=(?!=)/.exec(line);
+      if (am) { defVars[defVars.length - 1].locals.add(am[1]); allDefLocals.add(am[1]); }
+    } else {
+      const mm = /^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?:[-+*/%|&^]|\/\/|<<|>>)?=(?!=)/.exec(line);
+      if (mm) for (const n of mm[1].split(',')) modAssigned.add(n.trim());
+      const fm = /^for\s+([A-Za-z_]\w*)\s+in\b/.exec(line);
+      if (fm) modAssigned.add(fm[1]);
+    }
+    // a list literal (not an index) is not modelled: say so instead of reading 0
+    if (/(^|[=(,:+]\s*)\[/.test(line.replace(/(["']).*?\1/g, '""'))) emit('__note("list literals are not modelled in MicroPython programs here (d = [1, 2], f([..])); the list reads as 0");');
     emit(line + ';');
   }
   while (indentStack.length > 1) {
     indentStack.pop();
     emit('}');
-    if (frames.pop()) defDepth--;
+    if (frames.pop()) { defDepth--; defVars.pop(); }
   }
-  return `${funcs.join('\n')}\nvoid app_main(void) {\n${out.join('\n')}\n}\n`;
+  // a def-local name read at module level is a NameError in MicroPython; here it would read 0, so say so
+  const leaked = [...allDefLocals].filter((n) => !modAssigned.has(n));
+  if (leaked.length) {
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].startsWith('__')) continue;
+      const hit = leaked.find((n) => new RegExp(`(?<![\\w.])${n}(?![\\w(])`).test(out[i].replace(/(["']).*?\1/g, '""')));
+      if (hit) { out[i] = `__note("${hit} is a local of a function and is not defined at module level (NameError in MicroPython); it reads 0");` + out[i]; }
+    }
+  }
+  return `${lams.join('\n')}\n${funcs.join('\n')}\nvoid app_main(void) {\n${out.join('\n')}\n}\n`;
 }
 
 const SERIAL_BUF = 4096;
@@ -1754,6 +1793,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
         const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, pptr: stmt.pptr, pref: stmt.pref, variadic: stmt.variadic, retTy: stmt.retTy, body: stmt.body };
+        if (this.languageMode === 'micropython' && this.functions.has(stmt.name)) {
+          // Python: the last def of a name wins. A call made between the two defs would use the first one, which is not modelled.
+          this.libcFail(`def ${stmt.name}`, `${stmt.name} is defined more than once; the last definition is used everywhere (a call placed between the two definitions would have used the first one in Python)`, 0);
+          this.overloads.delete(stmt.name);
+          this.functions.delete(stmt.name);
+        }
         const list = this.overloads.get(stmt.name) ?? [];
         list.push(def);
         this.overloads.set(stmt.name, list);
@@ -1912,6 +1957,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       time: { __time: 1 },
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
+    if (this.languageMode === 'micropython') g.set('__None', undefined); // Python None
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
     for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
     if (this.isPico()) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
@@ -2951,6 +2997,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const userFn = this.functions.get(name);
     if (!userFn) return 0;
     const local = new Scope();
+    if (this.languageMode === 'micropython') local.pyGlobals = new Set();
     this.bindParams(userFn, local, args);
     try {
       for (const st of userFn.body) this.execSyncStmt(st, local);
@@ -3713,7 +3760,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const kind: ValKind | undefined = scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`) ? 'c' : (scope.has(wkKey) ? scope.get(wkKey) : this.globalScope.get(wkKey)) ?? this.varType(name, scope);
       val = this.ck(kind, val);
     }
+    const pyRoot = this.languageMode === 'micropython' && scope instanceof Scope ? scope.root() : undefined;
     if (scope.has(name)) scope.set(name, val);
+    else if (pyRoot?.pyGlobals && !pyRoot.pyGlobals.has(name)) pyRoot.declare(name, val); // Python: assigning a new name inside a def makes a local
     else this.globalScope.set(name, val);
     return val;
   }
@@ -3972,6 +4021,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
       }
     }
+    if (callee.kind === 'id' && callee.name === '__global' && this.languageMode === 'micropython') {
+      const r = scope instanceof Scope ? scope.root() : undefined;
+      for (const a of argNodes) if (a.kind === 'str' && r?.pyGlobals) r.pyGlobals.add(a.value);
+      return 0;
+    }
+    if (callee.kind === 'id' && callee.name === '__note' && this.languageMode === 'micropython' && argNodes[0]?.kind === 'str') {
+      return this.libcFail('Python limit', argNodes[0].value, 0);
+    }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'id') {
       const sz = this.sizeofScalar(argNodes[0].name, scope);
       if (sz !== undefined) return sz;
@@ -4158,6 +4215,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const userFn = picked?.fn;
       if (userFn) {
         const local = new Scope();
+        if (this.languageMode === 'micropython') local.pyGlobals = new Set();
         this.bindParams(userFn, local, picked!.args);
         const refIn = userFn.pref ? userFn.params.map((p) => local.get(p)) : [];
         if (userFn.pref) this.checkRefAliasing(userFn, argNodes, scope);
@@ -4182,7 +4240,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.evalExpr({ kind: 'assign', op: '=', target: t, value: { kind: 'id', name: '\u0000refv' } } as ExprNode, tmp);
           });
         }
-        return 0;
+        return this.languageMode === 'micropython' ? undefined : 0; // a Python function that falls off its end returns None
       }
       this.reportUnsupported(fnName);
       return 0;
@@ -4704,7 +4762,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
       // ---- MicroPython builtins ----
       case 'print': {
-        this.callbacks.onSerialOut(args.map((a) => String(a)).join(' ') + '\r\n');
+        this.callbacks.onSerialOut(args.map((a) => (a === undefined && this.languageMode === 'micropython' ? 'None' : String(a))).join(' ') + '\r\n');
         return 0;
       }
       case 'Pin': {
