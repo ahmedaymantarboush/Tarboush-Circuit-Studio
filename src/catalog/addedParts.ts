@@ -165,7 +165,7 @@ export const ADDED_PARTS: ComponentDefinition[] = [
   {
     kind: 'pushbutton-reset',
     name: 'Push Button (Reset)',
-    partNumber: 'SW-RESET-6X6',
+    partNumber: 'SW-RESET-PTS125',
     category: 'Switches & Inputs',
     description:
       'Momentary tactile reset button (red cap). Wire one leg to the MCU RST/EN pin and the other to GND; pressing it resets that board.',
@@ -174,8 +174,8 @@ export const ADDED_PARTS: ComponentDefinition[] = [
     height: 48,
     bodyColor: '#dc2626',
     pins: [left('A', 'RST', 24, 'passive'), right('B', 'GND', 24, 'passive')],
-    datasheetUrl: 'https://www.ckswitches.com/media/1462/pts125.pdf',
-    specs: { Type: 'SPST-NO momentary', Rating: '50 mA @ 12 VDC', Travel: '0.25 mm', Role: 'MCU reset' },
+    datasheetUrl: 'https://www.farnell.com/datasheets/3743015.pdf',
+    specs: { Type: 'SPST-NO momentary', Rating: '50 mA @ 12 VDC', Travel: '0.20 to 0.35 mm by force option', Role: 'MCU reset' },
     behavior: 'pushbutton',
     defaultProps: { pressed: false, activeLow: false },
   },

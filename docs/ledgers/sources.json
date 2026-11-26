@@ -1281,6 +1281,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "SS-12D00: SPDT, 0.3 A, 50 VDC, contact resistance 30 mohm max, insulation 100 Mohm min, 50,000 cycles min. A vendor page, not a drawing: pin order not given. Referenced not copied; parameters only."
+    },
+    {
+      "name": "CTS PTS125 series 12 mm tactile switches datasheet",
+      "url": "https://www.farnell.com/datasheets/3743015.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "PTS125: SPST N.O. momentary, 12 VDC max, 50 mA max, contact resistance below 100 mohm, insulation resistance above 100 Mohm, bounce below 5 ms, operating force options 130/180/250/350 gf with travel 0.20/0.25/0.30/0.35 mm, 12 mm body. Opened 2026-11-26 via the Farnell copy; the ckswitches.com URL returns Access Denied. Referenced not copied; parameters only. The extracted text does not give which legs are paired."
     }
   ]
 }
