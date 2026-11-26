@@ -15,18 +15,18 @@ const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 12
 const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
 const str = (x: string) => [...u(x.length), ...[...x].map((c) => c.charCodeAt(0))];
 /** Builds a module that exports every required name. kinds[name] picks function(0)/table(1)/memory(2); memPages sets the memory minimum. */
-function fake(kinds: Record<string, number> = {}, memPages = 1, withMem = true, maxPages: number | null = 2048): Uint8Array {
+function fake(kinds: Record<string, number> = {}, memPages = 1, withMem = true, maxPages: number | null = 2048, extraMem?: number[], memExport = 0): Uint8Array {
   const names = [...REQUIRED_EXPORTS];
   const fnCount = names.length; // one no-op function per name; indices 0..fnCount-1
   const exp = names.map((n, i) => {
     const k = kinds[n] ?? (n === 'memory' ? 2 : n === '__indirect_function_table' ? 1 : 0);
-    return [...str(n), k, ...u(k === 0 ? i : 0)];
+    return [...str(n), k, ...u(k === 0 ? i : k === 2 ? memExport : 0)];
   });
   const body = [
     ...sec(1, [1, 0x60, 0, 0]),
     ...sec(3, [...u(fnCount), ...names.map(() => 0)]),
     ...sec(4, [1, 0x70, 0, 1]),
-    ...(withMem ? sec(5, maxPages === null ? [1, 0, ...u(memPages)] : [1, 1, ...u(memPages), ...u(maxPages)]) : []),
+    ...(withMem ? sec(5, extraMem ? [2, ...(maxPages === null ? [0, ...u(memPages)] : [1, ...u(memPages), ...u(maxPages)]), ...extraMem] : maxPages === null ? [1, 0, ...u(memPages)] : [1, 1, ...u(memPages), ...u(maxPages)]) : []),
     ...sec(7, [...u(names.length), ...exp.flat()]),
     ...sec(10, [...u(fnCount), ...names.flatMap(() => [2, 0, 0x0b])]),
   ];
@@ -123,6 +123,31 @@ describe('declared linear-memory maximum (required, enforced by WebAssembly)', (
   it('inspectEngineBytes (which never compiles) refuses a maximum below the minimum', () => {
     expect(() => inspectEngineBytes(fake({}, 19, true, 18))).toThrow(/below its initial size/);
   });
+  describe('exactly one defined, non-shared, 32-bit memory', () => {
+    // memory0 min1/max2, memory1 min1/NO max, and the ABI export `memory` is memory1: valid natively (multi-memory)
+    const twoMem = () => fake({}, 1, true, 2, [0, 1], 1);
+    it('the adversarial module is valid natively and its exported memory really can grow past the first memory max', () => {
+      const m = new WebAssembly.Module(twoMem() as BufferSource);
+      const mem = (new WebAssembly.Instance(m).exports as { memory: WebAssembly.Memory }).memory;
+      expect(() => mem.grow(3)).not.toThrow(); // the exported memory has no maximum: a cap read from memory0 would be false
+    });
+    for (const [label, check] of [['inspectEngineModule', inspectEngineModule], ['inspectEngineBytes', inspectEngineBytes]] as const) {
+      it(`${label}: refuses a second memory (exported or not), shared memory and 64-bit memory`, () => {
+        expect(() => check(twoMem())).toThrow(/exactly one memory \(found 2\)/);
+        expect(() => check(fake({}, 1, true, 2, [0, 1], 0))).toThrow(/exactly one memory/);
+        const shared = Uint8Array.from(fake({}, 1, true, 8)); const i = Buffer.from(shared).indexOf(Buffer.from([5, 4, 1, 1, 1, 8]));
+        expect(i).toBeGreaterThan(0); shared[i + 3] = 3; // flags: shared + has max
+        expect(() => check(shared)).toThrow(/unsupported limits flags|not a valid/);
+        const m64 = Uint8Array.from(fake({}, 1, true, 8)); m64[i + 3] = 5; // flags: memory64 + has max
+        expect(() => check(m64)).toThrow(/unsupported limits flags|not a valid/);
+      });
+    }
+    it('the memory section must be exactly consumed (trailing bytes refused)', () => {
+      const b = Array.from(fake({}, 1, true, 8)); const i = Buffer.from(b).indexOf(Buffer.from([5, 4, 1, 1, 1, 8]));
+      b.splice(i, 6, 5, 5, 1, 1, 1, 8, 0);
+      expect(() => inspectEngineBytes(Uint8Array.from(b))).toThrow(/trailing bytes/);
+    });
+  });
   it('the declared maximum is a hard limit: memory.grow past it fails for the instantiated engine memory', async () => {
     const inst = new WebAssembly.Instance(new WebAssembly.Module(fake({}, 2, true, 3) as BufferSource));
     const mem = (inst.exports as { memory: WebAssembly.Memory }).memory;
@@ -162,7 +187,7 @@ describe('scripts/wasm-limits.mjs (build step that declares the maximum)', () =>
   });
   const fwWasm = path.join(process.env.ESP32SIM_DIR || path.join(process.env.HOME ?? '', 'spike', 'esp32sim'), 'web', 'wasm', 'esp32sim.wasm');
   if (!fs.existsSync(fwWasm)) console.warn(`[esp32sim real wasm limits test SKIPPED] ${fwWasm} not found`);
-  it.skipIf(!fs.existsSync(fwWasm))('on the real engine build: refused as built, accepted after the rewrite, and it still boots a board', async () => {
+  it.skipIf(!fs.existsSync(fwWasm))('on the real engine build: refused as built, accepted after the rewrite, and the patched module instantiates and constructs a C3 emulator (reads hz only: no loadApp/boot, and failed-growth behaviour is NOT exercised here)', async () => {
     const built = new Uint8Array(fs.readFileSync(fwWasm));
     expect(() => inspectEngineModule(built)).toThrow(/declares no linear-memory maximum/);
     const patched = setMemoryMax(built, 2048) as Uint8Array;

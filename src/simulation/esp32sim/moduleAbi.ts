@@ -41,10 +41,13 @@ function memoryLimits(b: Uint8Array): { minPages: number; maxPages: number | nul
     if (id === 5) {
       let r = p; let n: number;
       [n, r] = leb(b, r);
-      if (n < 1) break;
-      const flags = b[r++]; let min: number; [min, r] = leb(b, r);
+      if (n !== 1) throw new Error(`engine module must define exactly one memory (found ${n}): the cap is only meaningful for the exported one`);
+      const flags = b[r++];
+      if (flags !== 0 && flags !== 1) throw new Error(`engine module memory has unsupported limits flags ${flags} (shared or 64-bit memory)`);
+      let min: number; [min, r] = leb(b, r);
       let max: number | null = null;
-      if (flags & 1) [max] = leb(b, r);
+      if (flags & 1) [max, r] = leb(b, r);
+      if (r !== p + size) throw new Error('engine module memory section has trailing bytes');
       return { minPages: min, maxPages: max };
     }
     p += size;
@@ -80,7 +83,7 @@ class Reader {
   byte(): number { if (this.p >= this.b.length) throw new Error('truncated'); return this.b[this.p++]; }
   u32(): number { let v = 0, s = 0, c: number; do { c = this.byte(); v += (c & 127) * 2 ** s; s += 7; if (s > 35) throw new Error('bad leb'); } while (c & 128); return v; }
   name(): string { const n = this.u32(); if (this.p + n > this.b.length || n > 256) throw new Error('bad name'); let t = ''; for (let i = 0; i < n; i++) t += String.fromCharCode(this.b[this.p + i]); this.p += n; return t; }
-  limits(): { min: number; max: number | null } { const f = this.byte(); const min = this.u32(); return { min, max: f & 1 ? this.u32() : null }; }
+  limits(): { min: number; max: number | null } { const f = this.byte(); if (f !== 0 && f !== 1) throw new Error(`engine module memory has unsupported limits flags ${f} (shared or 64-bit memory)`); const min = this.u32(); return { min, max: f & 1 ? this.u32() : null }; }
 }
 
 export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiReport {
@@ -102,7 +105,9 @@ export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiRe
         }
       } else if (id === 5) {
         const n = r.u32();
-        if (n >= 1) { const l = r.limits(); memory = { minPages: l.min, maxPages: l.max }; }
+        if (n !== 1) throw new Error(`engine module must define exactly one memory (found ${n}): the cap is only meaningful for the exported one`);
+        const l = r.limits(); memory = { minPages: l.min, maxPages: l.max };
+        if (r.p !== end) throw new Error('engine module memory section has trailing bytes');
       } else if (id === 7) {
         const n = r.u32();
         for (let i = 0; i < n; i++) { const name = r.name(); const k = r.byte(); r.u32(); exportsKinds.set(name, k === 0 ? 'function' : k === 1 ? 'table' : k === 2 ? 'memory' : 'global'); }
@@ -110,7 +115,7 @@ export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiRe
       r.p = end;
     }
   } catch (e) {
-    if (e instanceof Error && /disallowed import/.test(e.message)) throw e;
+    if (e instanceof Error && /disallowed import|exactly one memory|unsupported limits flags|trailing bytes/.test(e.message)) throw e;
     bad();
   }
   for (const e of o.requireExports ?? REQUIRED_EXPORTS) {

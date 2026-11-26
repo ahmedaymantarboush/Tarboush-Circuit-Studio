@@ -17,3 +17,9 @@ A refused image, a failed worker start, a worker error, or a rejected readiness 
 The engine name shown next to the emulation badge comes from the runner that was actually created (`engineName`), never from the eligibility check.
 
 Windows and macOS are unverified until a person runs them.
+
+## Memory maximum and what is still UNVERIFIED
+
+- The installer declares a linear-memory maximum (pin.json `memoryMaxPages`, 2048 pages = 128 MiB) in the installed wasm and checks it with `WebAssembly.validate` before writing install.json. The app refuses a module that does not define exactly one non-shared 32-bit memory with a declared maximum within that ceiling.
+- UNVERIFIED: what the real engine does when `memory.grow` fails at the maximum (trap, abort, or a stopped board). It has not been run to the limit. The Xtensa slice (S2) must test this and surface it as a stopped board with a clear reason, not as a silent success.
+- Found while measuring: on the pinned wasm, `esp32sim_new` for board `esp32s3` returns handle 0 (no emulator). S2 must handle it; today only the C3 kinds are activated, so nothing reaches it.

@@ -82,7 +82,9 @@ export function installBuiltOutputs(pin, src, dest) {
     if (to.endsWith('.wasm')) {
       const raw = new Uint8Array(fs.readFileSync(from));
       built[path.basename(o)] = crypto.createHash('sha256').update(raw).digest('hex');
-      fs.writeFileSync(to, setMemoryMax(raw, pin.memoryMaxPages));
+      const patched = setMemoryMax(raw, pin.memoryMaxPages);
+      if (!WebAssembly.validate(patched)) throw new Error('the transformed engine is not a valid WebAssembly module');
+      fs.writeFileSync(to, patched);
     } else fs.copyFileSync(from, to);
     files[path.basename(o)] = sha256File(to);
   }

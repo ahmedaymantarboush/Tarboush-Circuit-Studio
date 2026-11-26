@@ -105,6 +105,10 @@ describe('installBuiltOutputs (the install step of the fetch script)', () => {
     expect(installStatus(pin, dest).installed).toBe(false);
     const two = built([5, 5, 2, 0, 1, 0, 1]); // two memories
     expect(() => installBuiltOutputs(pin, mkSrc(two), dest)).toThrow(/exactly one memory/);
+    const invalid = Buffer.from([...HEAD, 1, 3, 1, 0xff, 0xff, ...NO_MAX]); // memory rewrite works, but the module is not valid wasm
+    expect(WebAssembly.validate(invalid)).toBe(false);
+    expect(() => installBuiltOutputs(pin, mkSrc(invalid), dest)).toThrow(/not a valid WebAssembly module/);
+    expect(fs.existsSync(path.join(dest, 'install.json'))).toBe(false);
     const missing = mkSrc(built(NO_MAX)); fs.rmSync(path.join(missing, pin.outputs[1]));
     expect(() => installBuiltOutputs(pin, missing, dest)).toThrow(/did not produce/);
     expect(fs.existsSync(path.join(dest, 'install.json'))).toBe(false);
