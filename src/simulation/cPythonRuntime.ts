@@ -4354,6 +4354,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'analogWrite': {
         const pin = Number(args[0]);
+        const pwmPins = this.avrPwmPins();
+        if (pwmPins) {
+          // ArduinoCore-avr wiring_analog.c: 0 is digitalWrite(LOW), 255 is HIGH; a pin with no timer gets a plain digitalWrite(val < 128 ? LOW : HIGH);
+          // a timer pin loads OCRn with the low 8 bits of val
+          const v = Math.trunc(Number(args[1]));
+          if (v === 0 || v === 255 || !pwmPins.has(pin)) { this.setGpioState(pin, { mode: 'output', digitalHigh: v >= 128, pwmDuty: 0 }); return 0; }
+          const d8 = (v & 0xff) / 255;
+          this.setGpioState(pin, { mode: 'pwm', digitalHigh: d8 >= 0.5, pwmDuty: d8 });
+          return 0;
+        }
         const duty = Math.max(0, Math.min(1, Number(args[1]) / 255));
         this.setGpioState(pin, { mode: 'pwm', digitalHigh: duty >= 0.5, pwmDuty: duty });
         return 0;
@@ -4691,6 +4701,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.reportUnsupported(`Servo.${method}`);
         return 0;
     }
+  }
+
+  /**
+   * Pins with a hardware timer on the Arduino AVR cores (digital_pin_to_timer_PGM in variants/standard and variants/mega pins_arduino.h, opened):
+   * standard 3, 5, 6, 9, 10, 11; Mega 2..13 and 44..46. undefined for other boards (kept as before).
+   */
+  private avrPwmPins(): Set<number> | undefined {
+    if (this.boardDef.family !== 'avr8') return undefined;
+    const k = this.boardDef.kind;
+    if (k === 'arduino-uno' || k === 'arduino-nano' || k === 'arduino-pro-mini-5v' || k === 'arduino-pro-mini-3v3') return new Set([3, 5, 6, 9, 10, 11]);
+    if (k === 'arduino-mega') return new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 44, 45, 46]);
+    return undefined;
   }
 
   private reportUnsupported(name: string): void {
