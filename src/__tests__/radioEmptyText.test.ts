@@ -5,7 +5,7 @@ import { REN, RAR } from '../services/radioStrings';
 describe('radio panel empty states tell the user the next step', () => {
   it('EN', () => {
     expect(REN.noRadio).toMatch(/Add an ESP32 board/);
-    expect(REN.noRadio).toMatch(/Run/);
+    expect(REN.noRadio).toMatch(/Run/); expect(REN.noRadio).not.toMatch(/no simulated/);
     expect(REN.noNetworks).toMatch(/Run/);
     expect(REN.noPackets).toMatch(/connects to Wi-Fi/);
     expect(REN.noDevices).toMatch(/Bluetooth scan/);

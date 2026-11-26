@@ -26,7 +26,7 @@ export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
   const tabBtn = (k: 'wifi' | 'ble', label: string) => (
     <button role="tab" aria-selected={tab === k} className={tab === k ? 'btn btn-primary' : 'btn'} onClick={() => setTab(k)}>{label}</button>
   );
-  const kv = (k: string, v: React.ReactNode) => (<div style={{ display: 'flex', gap: 8 }}><span style={{ ...muted, minWidth: 110 }}>{k}</span><span data-ltr style={ltr}>{v}</span></div>);
+  const kv = (k: string, v: React.ReactNode) => (<div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0' }}><span style={{ ...muted, minWidth: 110 }}>{k}</span><span data-ltr style={ltr}>{v}</span></div>);
 
   const wifiView = () => {
     const w = radio!.wifi.state(); const all = radio!.wifi.packets(); const pk = all.slice(-MAX_PACKETS);
@@ -100,7 +100,7 @@ export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
         <div className="modal-header"><strong>{t('title')}</strong><button className="btn" onClick={onClose}>{t('close')}</button></div>
         <div className="modal-body" style={{ maxHeight: '75vh', overflow: 'auto' }} dir={lang === 'AR' ? 'rtl' : undefined}>
           <div data-simulated style={{ ...card, background: 'var(--chip-warn-bg, transparent)' }}>
-            {lang === 'AR' && <strong>{t('simNote')} </strong>}<span style={ltr}><strong>{SIMULATED_LABEL}</strong></span>
+            {lang === 'AR' && <strong style={{ display: 'block' }}>{t('simNote')}</strong>}<span style={{ ...ltr, ...(lang === 'AR' ? { display: 'block', marginBlockStart: 4, fontSize: 12 } : null) }}><strong>{SIMULATED_LABEL}</strong></span>
           </div>
           <p data-scope-note style={muted}>{t('scopeNote')}</p>
           {!radio ? <p>{t('noRadio')}</p> : (<>
