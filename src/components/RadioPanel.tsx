@@ -13,7 +13,7 @@ interface Props { radio: RadioSource | null; onClose: () => void; lang?: string 
 const ltr: React.CSSProperties = { direction: 'ltr', unicodeBidi: 'isolate', textAlign: 'start' };
 const card: React.CSSProperties = { border: '1px solid var(--border)', borderRadius: 8, padding: 10, marginBlockEnd: 10, color: 'var(--text-main)' };
 const muted: React.CSSProperties = { color: 'var(--text-muted)', fontSize: 12, margin: '4px 0' };
-const cell: React.CSSProperties = { padding: '2px 6px', textAlign: 'start' };
+const rowStyle: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '2px 12px', padding: '4px 0', overflowWrap: 'anywhere', minWidth: 0 };
 const MAX_PACKETS = 200;
 const MODE: Record<string, RKey> = { off: 'modeOff', sta: 'modeSta', ap: 'modeAp', apsta: 'modeApsta' };
 const ROLE: Record<string, RKey> = { off: 'roleOff', central: 'roleCentral', peripheral: 'rolePeripheral' };
@@ -45,29 +45,29 @@ export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
       <section style={card}>
         <strong>{t('networks')}</strong>
         {w.scan.length === 0 ? <p style={muted}>{t('noNetworks')}</p> : (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>
+          <div>
             {w.scan.map((n) => (
-              <tr key={n.bssid} data-network={n.bssid}>
-                <td style={{ ...cell, ...ltr }}>{n.hidden ? t('hidden') : n.ssid}</td>
-                <td style={cell}>{t('channel')} <span style={ltr}>{n.channel}</span></td>
-                <td style={cell}>{signalLabel(t, n.rssi)}</td>
-                <td style={cell}>{authLabel(t, n.auth)}</td>
-              </tr>))}
-          </tbody></table>)}
+              <div key={n.bssid} data-network={n.bssid} style={rowStyle}>
+                <span style={ltr}>{n.hidden ? t('hidden') : n.ssid}</span>
+                <span>{t('channel')} <span style={ltr}>{n.channel}</span></span>
+                <span>{signalLabel(t, n.rssi)}</span>
+                <span>{authLabel(t, n.auth)}</span>
+              </div>))}
+          </div>)}
       </section>
       <section style={card}>
         <strong>{t('packets')}</strong>
         {pk.length === 0 ? <p style={muted}>{t('noPackets')}</p> : (<>
           {all.length > MAX_PACKETS && <p style={muted}>{t('showLast', String(MAX_PACKETS))}</p>}
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}><tbody>
+          <div style={{ fontSize: 12 }}>
             {pk.map((p) => (
-              <tr key={p.seq} data-packet={p.seq} data-simulated-packet={String(p.simulated)}>
-                <td style={{ ...cell, ...ltr }}>{p.tMs} ms</td>
-                <td style={cell}>{p.dir === 'tx' ? t('sent') : t('received')}</td>
-                <td style={cell}>{protoLabel(t, p.proto)}</td>
-                <td style={{ ...cell, ...ltr }}>{p.summary}</td>
-              </tr>))}
-          </tbody></table></>)}
+              <div key={p.seq} data-packet={p.seq} data-simulated-packet={String(p.simulated)} style={rowStyle}>
+                <span style={ltr}>{p.tMs} ms</span>
+                <span>{p.dir === 'tx' ? t('sent') : t('received')}</span>
+                <span>{protoLabel(t, p.proto)}</span>
+                <span style={ltr}>{p.summary}</span>
+              </div>))}
+          </div></>)}
       </section>
     </>);
   };

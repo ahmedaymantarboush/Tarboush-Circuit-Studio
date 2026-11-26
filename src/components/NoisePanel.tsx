@@ -25,7 +25,7 @@ export const NoisePanel: React.FC<Props> = ({ noise, onChange, onClose, lang }) 
             {t('seed')}
             <input
               type="number" className="input" min={1} step={1} value={noise.seed} disabled={!noise.enabled}
-              style={{ display: 'block', marginBlockStart: 4, width: 140, direction: 'ltr' }}
+              style={{ display: 'block', marginBlockStart: 4, width: 140, minHeight: 44, direction: 'ltr' }}
               onChange={(e) => { if (e.target.value === '') return; onChange(cleanNoise({ ...noise, seed: Number(e.target.value) })); }}
             />
           </label>
