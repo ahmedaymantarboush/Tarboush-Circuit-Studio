@@ -102,3 +102,23 @@ describe('isFloatExpr: integer-valued results of float functions print with 2 de
     expect(uno('Serial.println(t.x); Serial.println(t.n); Serial.println(round(2.5)); Serial.println(max(2, 3));', 'struct P { float x; int n; }; P t = {2.0, 2};').out).toEqual(['2.00', '2', '3', '3']);
   });
 });
+
+describe('uninitialised String, abs, struct member +=, round per core', () => {
+  it('String q; is empty, so q += float appends text and length works', () => {
+    expect(uno('float f = 2.0; String q; q += f; Serial.println(q); Serial.println(q.length()); String r; r += 5; Serial.println(r); Serial.println(gs.length()); gs += 1.5; Serial.println(gs);', 'String gs;').out)
+      .toEqual(['2.00', '4', '5', '0', '1.50']);
+  });
+  it('String a, b; both declarators start empty', () => {
+    expect(uno('String a, b; a += 1.5; b += 2; Serial.println(a); Serial.println(b); Serial.println(b.length());').out).toEqual(['1.50', '2', '1']);
+  });
+  it('abs keeps the argument type: float stays float, int stays int', () => {
+    expect(uno('float g = -3.0; Serial.println(abs(g)); Serial.println(abs(-2.0)); Serial.println(abs(-3)); int k = -4; Serial.println(abs(k));').out).toEqual(['3.00', '2.00', '3', '4']);
+  });
+  it('struct member +=: float member stays arithmetic and prints 2 decimals, int member plain', () => {
+    expect(uno('t.x += 1.5; t.x += 1.0; t.n += 2; t.n += 1; Serial.println(t.x); Serial.println(t.n);', 'struct P { float x; int n; }; P t = {1.0, 1};').out).toEqual(['3.50', '4']);
+  });
+  it('round: AVR macro returns a long (3), arduino-esp32 uses std::round (a double: 3.00)', () => {
+    expect(uno('Serial.println(round(2.5)); Serial.println(round(-2.5));').out).toEqual(['3', '-3']);
+    expect(esp('Serial.println(round(2.5)); Serial.println(round(-2.5)); long r = round(2.5); Serial.println(r);').out).toEqual(['3.00', '-3.00', '3']);
+  });
+});

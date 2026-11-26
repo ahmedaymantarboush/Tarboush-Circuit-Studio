@@ -312,7 +312,7 @@ const C_TYPE_KEYWORDS = new Set([
   'unsigned', 'signed', 'const', 'static', 'volatile', 'extern', 'struct', 'auto',
   'String', 'ledc_timer_config_t', 'ledc_channel_config_t', 'i2c_config_t',
   'gpio_config_t', 'esp_err_t', 'BaseType_t', 'TaskHandle_t', 'QueueHandle_t',
-  'Servo', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
+  'Servo', 'SPISettings', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
   'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280', 'Adafruit_BMP280',
@@ -841,6 +841,7 @@ class CParser {
     }
     if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: dims.sizes };
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
+    if (!init && typeFirst === 'String' && !typeWords.includes('*')) init = { kind: 'str', value: '' }; // String q; is the empty String, not 0
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
     if (init && dims.present) {
       const et = elementTypeOf(typeWords);
@@ -864,6 +865,7 @@ class CParser {
         if (this.match('=')) extra = this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr();
         if (!extra && d2.present && d2.size) extra = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: d2.sizes };
         if (!extra && DEFAULT_CONSTRUCTED.has(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
+        if (!extra && typeFirst === 'String' && !d2.present && !typeWords.includes('*')) extra = { kind: 'str', value: '' };
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
@@ -2118,7 +2120,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'peek':
         return (obj._rx ?? []).length ? obj._rx[0] : -1;
       default:
-        return 0; // setClock, setTimeOut, ...
+        if (!['setClock', 'setTimeOut', 'setTimeout', 'setPins', 'end', 'flush'].includes(method)) this.reportUnsupported(`Wire.${method}`); // setClock and friends do not change the simulated bus
+        return 0;
     }
   }
 
@@ -3021,6 +3024,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
         if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp', 'floor', 'ceil', 'trunc', 'fmod', 'cbrt', 'atan', 'asin', 'acos', 'sinh', 'cosh', 'tanh', 'fmax', 'fmin', 'hypot', 'exp2', 'log2', 'radians', 'degrees'].includes(n)) return true;
         // Arduino's max/min/abs/constrain macros keep the type of their arguments; round() is a macro that returns a long, so it is not here
+        if ((n === 'round' || n === 'roundf') && /^esp-/.test(this.boardDef.family)) return true; // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
         if (['max', 'min', 'abs', 'constrain'].includes(n)) return e.args.some((a) => this.isFloatExpr(a, scope));
         return this.functions.get(n)?.retTy === 'f';
       }
@@ -3601,6 +3605,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'F':
         return args[0];
       case 'String': return this.stringCtor(args);
+      case 'SPISettings': return 0; // a settings value for SPI.beginTransaction; the simulator has no SPI timing to change
       case 'sin': case 'sinf': return Math.sin(Number(args[0] ?? 0));
       case 'cos': case 'cosf': return Math.cos(Number(args[0] ?? 0));
       case 'sqrt': case 'sqrtf': return Math.sqrt(Number(args[0] ?? 0));
@@ -3947,7 +3952,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return w.state().scan.length;
       }
       case 'disconnect': w.disconnect(); return 1;
-      default: return 0;
+      default: this.reportUnsupported(`WiFi.${method}`); return 0;
     }
   }
 
@@ -4309,7 +4314,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'getCpuFreqMHz': return this.boardDef.clockMhz;
       case 'getFlashChipSize': return this.boardDef.flashKb * 1024;
       case 'getChipCores': return this.isS3() || !/c[236]/i.test(k) ? 2 : 1;
-      default: return 0;
+      default: this.reportUnsupported(`ESP.${method}`); return 0;
     }
   }
 
@@ -4542,12 +4547,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         return method === 'parseInt' ? Math.trunc(Number(t) || 0) : Number(t) || 0;
       }
+      // begin/end/flush and buffer settings have no effect in the simulator; anything else did nothing, so say so
+      if (!['print', 'println', 'printf', 'write', 'begin', 'end', 'flush', 'setTimeout', 'setRxBufferSize', 'setTxBufferSize', 'setDebugOutput', 'setPins'].includes(method)) this.reportUnsupported(`${port === 0 ? 'Serial' : 'Serial' + port}.${method}`);
       return 0;
     }
 
     // Wire (I2C): real transactions against the devices wired to this board's SDA/SCL
     if (obj.__wire) return this.invokeWire(obj, method, args);
     if (obj.__eeprom) return this.invokeEeprom(method, args);
+    // SPI.h: the simulator has no generic SPI bus for user code (SD has its own). Configuration calls do nothing; a transfer would read back 0, so say so.
+    if (obj.__spi) {
+      if (!['begin', 'end', 'beginTransaction', 'endTransaction', 'setBitOrder', 'setDataMode', 'setClockDivider', 'usingInterrupt'].includes(method)) this.reportUnsupported(`SPI.${method}`);
+      return 0;
+    }
 
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);
@@ -4576,6 +4588,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.setGpioState(obj.pin, { mode: 'pwm', digitalHigh: true, pwmDuty: angle / 180 });
         this.callbacks.onServoAngle?.(obj.pin, angle);
       }
+      if (method !== 'attach' && method !== 'write') this.reportUnsupported(`Servo.${method}`);
       return 0;
     }
 
@@ -4585,6 +4598,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       else if (method === 'clear') this.callbacks.onLcdCommand?.({ type: 'clear' });
       else if (method === 'setCursor') this.callbacks.onLcdCommand?.({ type: 'cursor', x: Number(args[0]), y: Number(args[1]) });
       else if (method === 'print') this.callbacks.onLcdCommand?.({ type: 'print', text: String(args[0] ?? '') });
+      else if (method !== 'backlight') this.reportUnsupported(`LiquidCrystal.${method}`); // backlight() is cosmetic here; noBacklight() still says so
       return 0;
     }
 
