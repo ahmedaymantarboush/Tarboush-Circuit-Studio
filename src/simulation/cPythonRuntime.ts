@@ -3679,6 +3679,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === 'attachInterrupt' && argNodes[1]?.kind === 'id') {
         let gpio = Number(args[0] ?? 0);
         const avrTable = this.avrIntTable();
+        this.avrIntUnmodelled('attachInterrupt');
         if (avrTable) {
           // AVR attachInterrupt takes the interrupt number (digitalPinToInterrupt(pin)), not the pin
           const pin = avrTable[Math.trunc(gpio)];
@@ -4436,6 +4437,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return undefined;
   }
 
+  /** AVR boards without a modelled interrupt-number table (bare ATmega, ATtiny): say so, the value passes through unchanged. */
+  private avrIntUnmodelled(name: string): void {
+    if (this.boardDef.family === 'avr8' && !this.avrIntTable()) {
+      this.libcFail(name, `the interrupt-number table of ${this.boardDef.kind} is not modelled (AVR takes an interrupt number, not a pin, and the number depends on the board variant); the value is used as a pin number`, 0);
+    }
+  }
+
   private reportUnsupported(name: string): void {
     if (C_TYPE_KEYWORDS.has(name) || this.unsupportedSeen.has(name)) return;
     this.unsupportedSeen.add(name);
@@ -4638,10 +4646,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // ---- interrupts ----
       case 'digitalPinToInterrupt': {
         const t = this.avrIntTable();
+        this.avrIntUnmodelled('digitalPinToInterrupt');
         return t ? t.indexOf(Math.trunc(n(0))) : n(0); // NOT_AN_INTERRUPT is -1
       }
       case 'detachInterrupt': case 'gpio_isr_handler_remove': {
         const t = name === 'detachInterrupt' ? this.avrIntTable() : undefined;
+        if (name === 'detachInterrupt') this.avrIntUnmodelled('detachInterrupt');
         const pin = t ? t[Math.trunc(n(0))] : n(0);
         if (pin !== undefined) this.isrs.delete(pin);
         return 0;

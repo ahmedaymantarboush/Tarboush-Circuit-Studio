@@ -73,3 +73,23 @@ describe('attachInterrupt on AVR takes the interrupt number', () => {
     expect(lastOut(run('arduino-uno', 'D2', code, [true, false, true, false]))).toBe('1');
   });
 });
+
+describe('AVR boards without an interrupt table are loud', () => {
+  const kinds = ['atmega328p-dip28', 'atmega32a-dip40', 'atmega16a-dip40', 'attiny85-dip8', 'attiny84-dip14', 'attiny2313-dip20'];
+  const only = (board: string, body: string) => run(board, 'PD2', `void isr(){} void setup() { Serial.begin(115200); ${body} } void loop() { delay(20); }`, []).notices;
+  it.each(kinds)('%s: digitalPinToInterrupt', (k) => {
+    expect(only(k, 'int n = digitalPinToInterrupt(2);').join('|')).toMatch(/digitalPinToInterrupt\(\) could not run/);
+  });
+  it.each(kinds)('%s: attachInterrupt', (k) => {
+    expect(only(k, 'attachInterrupt(0, isr, FALLING);').join('|')).toMatch(/attachInterrupt\(\) could not run/);
+  });
+  it('detachInterrupt', () => {
+    expect(only('atmega328p-dip28', 'detachInterrupt(0);').join('|')).toMatch(/detachInterrupt\(\) could not run/);
+  });
+  it('modelled boards stay silent', () => {
+    for (const k of ['arduino-uno', 'arduino-nano', 'arduino-mega', 'arduino-pro-mini-5v']) expect(only(k, 'attachInterrupt(digitalPinToInterrupt(2), isr, FALLING); detachInterrupt(0);')).toEqual([]);
+  });
+  it('non-AVR boards stay silent', () => {
+    expect(only('esp32-s3', 'attachInterrupt(digitalPinToInterrupt(4), isr, FALLING); detachInterrupt(4);')).toEqual([]);
+  });
+});
