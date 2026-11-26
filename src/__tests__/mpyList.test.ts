@@ -339,7 +339,7 @@ describe('host-object boundary and text concatenation cap', () => {
     });
   }
   it('calling an inherited method is named and calls nothing', () => {
-    for (const m of ['p.constructor()', 'p.hasOwnProperty("value")', 'p.toString()', 'p.__proto__()']) {
+    for (const m of ['p.constructor()', 'p.hasOwnProperty("value")', 'p.__proto__()', 'p.valueOf()']) {
       const r = pin(m);
       expect(r.out).toEqual(['1']);
       expect(r.notices.join('|')).toMatch(/object method/);
@@ -361,5 +361,19 @@ describe('host-object boundary and text concatenation cap', () => {
   it('concatenation exactly at the limit still works', () => {
     expect(run("a = 'x' * 5000\nb = 'y' * 5000\nprint(len(a + b))").out).toEqual(['10000']);
     expect(run("a = 'x' * 5000\nb = 'y' * 5001\nprint(len(a + b))").out).toEqual(['0']);
+  });
+});
+
+describe('toString stays a modelled method, and never reaches a JS lookup table', () => {
+  it('p.toString() calls nothing and the Pin still works', () => {
+    expect(run('p = Pin(2, Pin.OUT)\np.toString()\np.value(1)\nprint(p.value())').out).toEqual(['1']);
+  });
+  it('an inherited name on Preferences does not hit the type tables (Arduino)', () => {
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Prefs check', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [{ name: 'main.ino', content: '#include <Preferences.h>\nPreferences p;\nvoid setup(){ Serial.begin(9600); p.begin("ns", false); Serial.println(p.constructor("k", 1)); Serial.println(p.hasOwnProperty("k", 1)); Serial.println(p.toString("k", 1)); Serial.println(p.valueOf("k", 1)); Serial.println(p.getInt("k", 9)); }\nvoid loop(){ delay(1000); }' }] }, components: [], wires: [] } as any);
+    for (let i = 0; i < 4; i++) e.step(20);
+    const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
+    expect(out).toEqual(["0", "0", "0", "0", "9"]);
   });
 });
