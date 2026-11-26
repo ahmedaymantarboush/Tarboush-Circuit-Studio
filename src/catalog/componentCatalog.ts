@@ -1319,7 +1319,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'GND', label: 'GND', side: 'left', offset: 50, type: 'gnd' },
     ],
     'analog-sensor',
-    'https://www.tontek.com.tw/uploads/product/106/TTP223-BA6_V1.0_EN.pdf',
+    'https://oms.techtonions.com/documents/repository/DATASHEETS/Active%20Components/TTP223-BA6-datasheet.pdf',
     { Supply: '2.0V–5.5V', Output: 'Active High' },
     { touched: false },
     [{ key: 'touched', label: 'Touch Active', kind: 'toggle' }]
@@ -1340,7 +1340,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'GND', label: 'GND', side: 'left', offset: 50, type: 'gnd' },
     ],
     'analog-sensor',
-    'https://www.littelfuse.com/~/media/electronics/datasheets/reed_switches/littelfuse_reed_switches_mdr_datasheet.pdf.pdf',
+    'https://uelectronics.com/wp-content/uploads/2017/06/KY-025-Joy-IT.pdf',
     { Actuation: 'Magnetic Field' },
     { triggered: false },
     [{ key: 'triggered', label: 'Magnet Near', kind: 'toggle' }]

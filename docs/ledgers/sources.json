@@ -1009,6 +1009,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Forward voltage at IF 20 mA: red 2.0 V typ (1.8 min, 2.2 max), green and blue 3.2 V typ (3.0 to 3.4). Wavelengths red 620-625 nm, green 515-520 nm, blue 465-467.5 nm. Note: keep the input current below 20 mA. The text of the sheet has no pin table (pinout is in a drawing not read for this card). The old SparkFun link returns an HTML page, not the sheet. Referenced not copied; parameters only."
+    },
+    {
+      "name": "TTP223-BA6 / TTP223N-BA6 TonTouch 1-key touch pad detector (copy on techtonions.com)",
+      "url": "https://oms.techtonions.com/documents/repository/DATASHEETS/Active%20Components/TTP223-BA6-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Operating voltage 2.0 to 5.5 V; Q is a CMOS output; direct mode, active high by default (AHLB low); response time max 220 ms in low power mode at 3 V; about 0.5 s stable time after power-on; SOT-23-6 pinout Q, VSS, I, AHLB, VDD, TOG. The sheet is for the IC, not the 3-pin module board, so the module pin order is not on it. Referenced not copied; parameters only."
+    },
+    {
+      "name": "TTP223N TonTouch 1-key touch pad detector (Tontek)",
+      "url": "https://www.tontek.com.tw/uploads/product/47/TTP223N_V1.0_EN.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Operating voltage 2.0 to 5.5 V; Q CMOS output sink 8 mA at VOL 0.6 V and source -4 mA at VOH 2.4 V (VDD 3 V); response max 60 ms fast mode, 220 ms low power mode; direct and toggle modes. Referenced not copied; parameters only."
+    },
+    {
+      "name": "KY-025 reed module (Joy-IT guide, copy on uelectronics.com)",
+      "url": "https://uelectronics.com/wp-content/uploads/2017/06/KY-025-Joy-IT.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Digital out switches when a magnetic field is detected past a potentiometer-set level (comparator); analog out is the amplified sensor signal and the guide says it is inverted; LED1 power, LED2 field detected. Pinout is an image on the page, so the pin order and the digital polarity are unverified. No supply range. Referenced not copied; parameters only."
     }
   ]
 }
