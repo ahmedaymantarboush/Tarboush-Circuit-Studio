@@ -54,8 +54,9 @@ describe('ESP32-S3-DevKitC-1 RGB LED: the initial version is GPIO48, v1.1 is GPI
     expect(note('esp32-s3-n16r8', 38)).toMatch(/v1\.1/);
     expect(note('esp32-s3-n16r8', 38)).toMatch(/initial version.*48/);
   });
-  it('known inconsistency, pinned: builtInLedGpio is still 48 (initial version) while the pin note leads with v1.1', () => {
+  it('both revisions are selectable (see boardRevisions.test.ts); the default stays the initial version, GPIO48', () => {
     expect(getBoardDefinition('esp32-s3-n16r8').builtInLedGpio).toBe(48);
+    expect(getBoardDefinition('esp32-s3-n16r8', [], 'v1.1').builtInLedGpio).toBe(38);
   });
 });
 

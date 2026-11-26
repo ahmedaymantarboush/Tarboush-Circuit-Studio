@@ -699,6 +699,23 @@ export const BoardOptionsModal: React.FC<{
           ))}
         </div>
 
+        {boardDef.revisions && boardDef.revisions.length > 1 && (
+          <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <b style={{ fontSize: 12 }}>Board revision (vendor hardware versions)</b>
+            <select
+              className="select"
+              aria-label="Board revision"
+              value={board.revision ?? boardDef.revisions[0].id}
+              onChange={(e) => onUpdateBoard({ revision: e.target.value })}
+            >
+              {boardDef.revisions.map((r) => (
+                <option key={r.id} value={r.id}>{r.label}{r === boardDef.revisions![0] ? ' (default)' : ''}</option>
+              ))}
+            </select>
+            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>Takes effect the next time the simulation starts.</span>
+          </div>
+        )}
+
         {boardDef.camera && (
           <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <b style={{ fontSize: 12 }}>Camera ({boardDef.camera.sensor}) — what it sees</b>

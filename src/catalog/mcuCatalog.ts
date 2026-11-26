@@ -1,4 +1,4 @@
-import type { BoardDefinition, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType } from '../types/circuit';
+import type { BoardDefinition, BoardRevision, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType } from '../types/circuit';
 
 function dualHeaderPins(
   leftSpecs: Array<{
@@ -781,6 +781,12 @@ function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<num
 // are annotated on their pins. Sources: Freenove ESP32S3_Pinout.png (maker repo),
 // tinkered.ai/components/esp32-s3-wroom-freenove (pin table), aloseed.com DevKitC-1 comparison.
 const camNote = (fn: string) => `Wired on-board to camera ${fn} (usable as GPIO when the camera is off)`;
+/** DevKitC-1 user guide, Hardware Revision Details: the initial version has the RGB LED on GPIO48, v1.1 on GPIO38. */
+const DEVKITC1_REVISIONS: BoardRevision[] = [
+  { id: 'initial', label: 'Initial version (RGB LED on GPIO48)', builtInLedGpio: 48 },
+  { id: 'v1.1', label: 'v1.1 (RGB LED on GPIO38)', builtInLedGpio: 38 },
+];
+
 const esp32S3CamLayout = dualHeaderPins(
   [
     { id: '3V3', label: '3V3', type: 'vcc' },
@@ -1536,6 +1542,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
   },
   {
     kind: 'esp32-s3',
+    revisions: DEVKITC1_REVISIONS,
     name: 'ESP32-S3-DevKitC-1',
     shortName: 'ESP32-S3',
     family: 'esp-xtensa',
@@ -1562,6 +1569,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
   },
   {
     kind: 'esp32-s3-n16r8',
+    revisions: DEVKITC1_REVISIONS,
     name: 'ESP32-S3-DevKitC-1 N16R8',
     shortName: 'ESP32-S3 N16R8',
     family: 'esp-xtensa',
@@ -2181,14 +2189,21 @@ export function isEspBoard(board: BoardDefinition): boolean {
   return board.family === 'esp-xtensa' || board.family === 'esp-riscv' || board.kind.includes('esp');
 }
 
+const revisionCache = new Map<string, BoardDefinition>();
 export function getBoardDefinition(
   kind: string,
-  customBoards: BoardDefinition[] = []
+  customBoards: BoardDefinition[] = [],
+  revision?: string
 ): BoardDefinition {
   const normalized = kind === 'esp32' ? 'esp32-devkit-v1' : kind;
   const custom = customBoards.find((b) => b.kind === normalized || b.kind === kind);
-  if (custom) return custom;
-  return MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind) ?? MCU_CATALOG[0];
+  const base = custom ?? MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind) ?? MCU_CATALOG[0];
+  const rev = revision && !custom ? base.revisions?.find((r) => r.id === revision) : undefined;
+  if (!rev || rev === base.revisions![0]) return base;
+  const key = `${base.kind}@${rev.id}`;
+  let d = revisionCache.get(key);
+  if (!d) { d = { ...base, builtInLedGpio: rev.builtInLedGpio ?? base.builtInLedGpio }; revisionCache.set(key, d); }
+  return d;
 }
 
 export function getDefaultSdkConfig(board: BoardDefinition): EspSdkConfig {

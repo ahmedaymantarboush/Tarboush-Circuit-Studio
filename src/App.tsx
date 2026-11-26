@@ -1072,7 +1072,7 @@ export function App() {
   const isWorkspaceRoute = route === 'editor' || route === 'analog';
   const boardOptionsBoard = project.boards.find((b) => b.id === boardOptionsId);
   const boardOptionsDef = boardOptionsBoard
-    ? getBoardDefinition(boardOptionsBoard.boardKind, customBoards)
+    ? getBoardDefinition(boardOptionsBoard.boardKind, customBoards, boardOptionsBoard.revision)
     : undefined;
 
   const frameClass =

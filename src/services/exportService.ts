@@ -41,6 +41,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
           serialBaudRate: baud,
           libraries: Array.isArray(b.libraries) ? b.libraries.map(String) : [],
           label: b.label ? String(b.label) : undefined,
+          revision: b.revision ? String(b.revision) : undefined,
           sdkConfig: b.sdkConfig,
           firmwareBinary: b.firmwareBinary,
         };
@@ -589,7 +590,7 @@ export function generateFirmwareForCircuit(
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
-  const bDef = getBoardDefinition(board.boardKind, customBoards);
+  const bDef = getBoardDefinition(board.boardKind, customBoards, board.revision);
   const wiredGpioFor = (kindPrefix: string): number | null => {
     for (const c of project.components) {
       if (!c.kind.startsWith(kindPrefix)) continue;

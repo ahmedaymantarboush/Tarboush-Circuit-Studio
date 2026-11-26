@@ -176,7 +176,7 @@ export class SimulationEngine {
           boardDefForBus,
         ),
       );
-      const def = getBoardDefinition(board.boardKind, this.customBoards);
+      const def = getBoardDefinition(board.boardKind, this.customBoards, board.revision);
       const files = this.project.fileGroups[board.activeFileGroupId] ?? [];
       const mainFile = files[0]?.content ?? '';
       if (!this.serialLogs[board.id]) this.serialLogs[board.id] = '';

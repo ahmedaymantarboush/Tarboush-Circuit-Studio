@@ -807,7 +807,7 @@ export const CircuitCanvas: React.FC<Props> = ({
 
         {/* MCU Boards Layer */}
         {project.boards.map((board) => {
-          const def = getBoardDefinition(board.boardKind, customBoards);
+          const def = getBoardDefinition(board.boardKind, customBoards, board.revision);
           const isSel = selectedNodeId === board.id;
           const ledGpio = def.builtInLedGpio;
           const builtInPin = ledGpio !== undefined ? def.pins.find((p) => p.gpioNumber === ledGpio) : undefined;
