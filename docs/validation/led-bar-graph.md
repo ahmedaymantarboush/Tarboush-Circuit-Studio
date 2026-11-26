@@ -14,8 +14,8 @@
 
 ## Sources
 
-- Broadcom HDSP-4830 family data sheet, https://docs.broadcom.com/doc/AV02-1798EN (listed in `docs/ledgers/sources.json`). Pages 1 to 4 were opened: description, package drawing, internal circuit, absolute maximum ratings, electrical and optical characteristics.
-- Values read for HDSP-4830 (red): forward voltage per LED typ 2.05 V and max 2.5 V at IF = 20 mA (tolerance +/-0.1 V); peak wavelength 631 nm, dominant 622 nm; luminous intensity typ 8.40 mcd at 10 mA; DC forward current per LED 30 mA; peak forward current 90 mA (10 percent duty, 1 kHz); power dissipation per LED 75 mW; reverse voltage 3.0 V.
+- Broadcom HDSP-4830 family data sheet, https://docs.broadcom.com/doc/AV02-1798EN (listed in `docs/ledgers/sources.json`). Pages 1 to 4 were opened. Where each number sits in the PDF (page numbers are PDF pages, the sheet footer matches): pin table and internal circuit diagram on page 2; "Absolute Maximum Ratings" table on page 3 (power dissipation, peak forward current, DC forward current per LED, reverse voltage); "Red, HDSP-4830" block of the electrical/optical characteristics table on page 3 (forward voltage, peak and dominant wavelength, luminous intensity), with footnote d (forward voltage tolerance +/-0.1 V) under that table.
+- Values read for HDSP-4830 (red): forward voltage per LED typ 2.05 V and max 2.5 V at IF = 20 mA (tolerance +/-0.1 V; "Forward Voltage per LED" row, Red HDSP-4830 block, page 3); peak wavelength 631 nm and dominant 622 nm (same block, page 3); luminous intensity typ 8.40 mcd at 10 mA (same block); DC forward current per LED 30 mA, peak forward current 90 mA (10 percent duty, 1 kHz), power dissipation per LED 75 mW, reverse voltage 3.0 V (HDSP-4830 column of the Absolute Maximum Ratings table, page 3); pinout (pins 1 to 10 anodes, 20 to 11 cathodes) from the pin table and internal circuit diagram, page 2.
 
 ## Model
 
@@ -38,6 +38,8 @@ The SPICE export writes ten diodes per bar, one per segment, all naming the mode
 - `src/__tests__/ledBarCard.test.ts` - "a segment conducts DC like an LED: a node reached only through the segment (K2 into a dead-end resistor) is not called floating, same as led-red".
 - `src/__tests__/ledBarCard.test.ts` - "a saved project that wired the old shared GND pin loads with a loud notice and a simulation warning (the wire is kept, nothing is silently dropped)".
 - `src/__tests__/ledBarCard.test.ts` - "a project without the old pin gets neither the notice nor the warning".
+- `src/__tests__/ledBarCard.test.ts` - "the default per-segment limit is 30 mA with no maxCurrentMa prop: 30.7 mA (95 ohm) warns, 29.2 mA (100 ohm) does not".
+- `src/__tests__/ledBarCard.test.ts` - "lit means brightness above 0.05 of the 15 mA reference, i.e. above 0.75 mA: 0.80 mA (3.9 k) is lit, 0.74 mA (4.2 k) is not".
 - `src/__tests__/ledBarCard.test.ts` - "catalog: HDSP-4830, the Broadcom sheet link, 30 mA DC per segment, 631 nm red".
 
 ## Known limits
@@ -46,8 +48,10 @@ The SPICE export writes ten diodes per bar, one per segment, all naming the mode
 - The canvas does not draw the lit segments yet; the state is in telemetry only (`segments`). This is a display gap, not a model gap.
 - Only the red HDSP-4830 is modelled. The yellow, green and multicolour parts of the family have other VF values and limits.
 - The forward curve is a fit through one point. No temperature derating (the sheet derates DC current with temperature), no luminous intensity, no reverse breakdown (reverse voltage 3 V is not checked), no peak current or power dissipation check.
+- The default 30 mA limit comes from the catalog `defaultProps.maxCurrentMa`; the solver's own `?? 30` fallback is never reached for a placed part, so it is an equivalent mutant (changing it to 40 changes nothing), while changing the catalog value is caught by the default-limit test.
 - Warning text says the current exceeds the limit; it does not claim damage.
 - Windows and macOS are unverified.
+- SPICE export: a saved wire to the old `GND` pin still maps to net 0 in the exported netlist (any pin id containing GND does), and the ten bar diodes use their real anode and cathode nets. The exporter writes no `.model` for the bar and says so in a comment line.
 
 ## Status
 

@@ -135,6 +135,12 @@ const spiceNum = (v: unknown, fallback: number, min = 1e-12, max = 1e15): string
   const ok = Number.isFinite(n) && n >= min && n <= max ? n : fallback;
   return String(Number(ok.toPrecision(9)));
 };
+/** True when a user value was given but spiceNum would not write it (not a plain number, or outside [min, max]). */
+const spiceNumReplaced = (v: unknown, min = 1e-12, max = 1e15): boolean => {
+  if (v === undefined || v === null || v === '') return false;
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Number(v) : Number.NaN;
+  return !(Number.isFinite(n) && n >= min && n <= max);
+};
 const kicadStr = (v: unknown): string => oneLine(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 const csvCell = (v: unknown): string => {
   const t = oneLine(v, 240);
@@ -223,6 +229,7 @@ export function exportSpiceNetlist(
   project.boards.forEach((b, i) => {
     const def = getBoardDefinition(b.boardKind, customBoards);
     const volts = spiceNum(def.operatingVoltage, 3.3, 0, 1e4);
+    if (spiceNumReplaced(def.operatingVoltage, 0, 1e4)) lines.push(`* Value replaced: the operating voltage of board B${i + 1} is not a usable number, so ${volts} V is written.`);
     lines.push(`* MCU B${i + 1} = ${oneLine(b.id)} (${oneLine(def.name)}, ${volts}V)`);
     lines.push(`V_B${i + 1}_VCC ${getNet(b.id, def.pins.find((p) => p.type === 'vcc')?.id ?? '3V3')} 0 DC ${volts}`);
   });
@@ -233,8 +240,10 @@ export function exportSpiceNetlist(
     const model = `D_${plainId(def.partNumber)}`;
     lines.push(`* ${ref} = ${oneLine(c.label || c.id)} (${oneLine(c.kind)})`);
     if (def.behavior === 'resistor') {
+      if (spiceNumReplaced(c.props?.resistance)) lines.push(`* Value replaced: the resistance of ${ref} is not a usable number, so ${spiceNum(c.props?.resistance, 220)} ohm is written.`);
       lines.push(`R_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${spiceNum(c.props?.resistance, 220)}`);
     } else if (def.behavior === 'capacitor') {
+      if (spiceNumReplaced(c.props?.capacitanceUf, 1e-9, 1e9)) lines.push(`* Value replaced: the capacitance of ${ref} is not a usable number, so ${spiceNum(c.props?.capacitanceUf, 10, 1e-9, 1e9)} uF is written.`);
       lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${spiceNum(c.props?.capacitanceUf, 10, 1e-9, 1e9)}u`);
     } else if (c.kind === 'led-bar-graph') {
       missingModels.add(model);
