@@ -93,7 +93,14 @@ export const FolderTreePanel: React.FC<Props> = ({ ws, onClose, lang }) => {
 
   const c = ws.conflict;
   const onSaveCopy = async () => {
-    if (!c || c.scope !== 'file') return;
+    if (!c) return;
+    setNote('');
+    if (c.scope === 'project') {
+      const r = await ws.saveProjectCopy();
+      if (r.status === 'saved') setNote(t('copyFolderSaved', r.name));
+      else if (r.status === 'conflict') setNote(t('copyTaken'));
+      return; // the conflict stays open: the person still picks reload or keep mine
+    }
     const path = c.paths[0].path; const b = ws.buffers[path]; if (!b) return;
     const to = copyPath(path, (p) => taken.has(p));
     const r = await ws.newFile(to, b.text);
@@ -131,7 +138,7 @@ export const FolderTreePanel: React.FC<Props> = ({ ws, onClose, lang }) => {
               ) : (
                 <div style={row}>
                   <button className="btn btn-primary" autoFocus onClick={() => void reloadConflict()}>{t('reloadFromDisk')}</button>
-                  {c.scope === 'file' && <button className="btn" onClick={() => void onSaveCopy()}>{t('saveAsCopy')}</button>}
+                  <button className="btn" disabled={ws.busy} onClick={() => void onSaveCopy()}>{t('saveAsCopy')}</button>
                   <button className="btn" onClick={() => setKeepAsk(true)}>{t('keepMine')}</button>
                 </div>
               )}

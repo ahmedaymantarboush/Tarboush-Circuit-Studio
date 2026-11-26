@@ -18,7 +18,8 @@ export const FEN = {
   cNothing: 'Nothing was overwritten.',
   reloadFromDisk: 'Reload from disk', saveAsCopy: 'Save as copy', keepMine: 'Keep mine',
   keepMineWarn: 'Keep mine replaces the version on disk with yours. The other version is lost.', keepMineYes: 'Yes, replace it',
-  copySaved: 'Saved a copy as {0}.',
+  copySaved: 'Saved a copy as {0}.', copyFolderSaved: 'Saved a copy of the project in the folder {0}. This folder is unchanged.',
+  copyTaken: 'That folder already has a project, so nothing was written. Pick an empty folder.',
   mModified: 'Changed', mNew: 'New', mDeleted: 'Deleted', mAdded: 'New (staged)', mInside: 'Has changes',
   noFolder: 'No folder is open yet. Open a folder to see its files here.', folderTree: 'Files',
 } as const;
@@ -41,7 +42,8 @@ export const FAR: Record<FKey, string> = {
   cNothing: 'مفيش حاجة اتكتب فوقها.',
   reloadFromDisk: 'حمّل من القرص', saveAsCopy: 'احفظ كنسخة', keepMine: 'خلّي بتاعي',
   keepMineWarn: '"خلّي بتاعي" هيبدّل النسخة اللي على القرص بنسختك. النسخة التانية هتضيع.', keepMineYes: 'أيوه، بدّلها',
-  copySaved: 'اتحفظت نسخة باسم {0}.',
+  copySaved: 'اتحفظت نسخة باسم {0}.', copyFolderSaved: 'اتحفظت نسخة من المشروع في المجلد {0}. المجلد ده ما اتغيّرش.',
+  copyTaken: 'المجلد ده فيه مشروع أصلاً، فمفيش حاجة اتكتبت. اختار مجلد فاضي.',
   mModified: 'اتعدّل', mNew: 'جديد', mDeleted: 'اتمسح', mAdded: 'جديد (جاهز للحفظ)', mInside: 'فيه تعديلات',
   noFolder: 'لسه مفيش مجلد مفتوح. افتح مجلد عشان تشوف ملفاته هنا.', folderTree: 'الملفات',
 };
