@@ -4,7 +4,7 @@ Status: DESIGN ONLY. No code exists for this. Nothing here is active until Secur
 
 ## 1. Decision being designed
 
-Wi-Fi in a simulated MCU is REAL when the host has a real network and the user has granted real access for this session. It is SIMULATED when there is no network, the user has not granted access, or the user (or a new run) picks simulation. Simulation is the default. Real mode fails closed: if a real-mode request cannot be served, the firmware gets an ordinary Wi-Fi/socket error and the UI shows it. Real mode never falls back to simulation by itself in the middle of a run. Only an explicit mode change by the user, or a new run started in simulated mode, selects simulation.
+Wi-Fi in a simulated MCU is REAL when the host has a real network and the user has granted real access for this session. Simulation is the default. The mode is chosen at exactly two moments: when a new run is initialized (no network or no grant means that run starts Simulated), and when the user explicitly selects a mode. After a run has started in Real mode, the mode never changes by itself. In an active Real run, loss of network, a revoked grant, a utility process restart or any broker error produces a Real-blocked/error state: no request leaves the machine, the firmware gets an ordinary Wi-Fi/socket error, and no simulated response is ever returned. Only an explicit mode change by the user, or a new run, selects simulation.
 
 Approving this design does not authorize activation. Nothing is built or enabled until Security approves the implementation and the tests in section 6 separately.
 
@@ -12,7 +12,7 @@ Approving this design does not authorize activation. Nothing is built or enabled
 
 | Mode | Meaning | When |
 |------|---------|------|
-| Simulated | The radio engine (src/simulation/radio) answers from a built-in model. No host network use. | Default. No network. No grant this session. Explicit user choice. |
+| Simulated | The radio engine (src/simulation/radio) answers from a built-in model. No host network use. | Default. Chosen when a NEW run starts with no network or no grant. Chosen on explicit user selection. Never entered by itself during an active Real run. |
 | Real | Firmware network calls are brokered to the host network under section 4. | Only if all of: desktop app, a network is present, the user granted access this session, Security-approved build. |
 
 The web build never has Real mode: its CSP stays as is and no code path to the host network exists there.
@@ -29,7 +29,7 @@ The web build never has Real mode: its CSP stays as is and no code path to the h
 ### 4.1 Authority and consent
 
 1. Authority is held in the main process, keyed to the validated local session (the app window the user is in). A project file, a share link, a renderer-side flag or anything else the renderer says is never trusted as a grant. Every project opens in Simulated mode.
-2. Real access needs fresh consent each app session, given by the user in a native dialog the renderer cannot script. The dialog names: the exact origins with ports (for example `https://api.example.com:443`), the methods allowed, whether credentials will be used and which, and the real-world effects (the request really leaves this computer and may change something on that service).
+2. Real access needs fresh consent each app session, given by the user in a native dialog the renderer cannot script. The dialog names: the exact origins with ports (for example `https://api.example.com:443`), the methods allowed, whether credentials will be used and which, and the real-world effects: the request really leaves this computer, and even a GET can have side effects on the service (logging, counters, actions triggered by a URL).
 3. Default grant is GET only. Any mutating method (POST, PUT, PATCH, DELETE) and any MQTT publish is granted separately, per origin, in the same dialog, with its own line.
 4. The grant is revoked on: user revoke, project close, app quit, and 5 minutes with the window hidden. A revoke aborts every open request and connection.
 
@@ -53,7 +53,7 @@ The web build never has Real mode: its CSP stays as is and no code path to the h
 ### 4.5 Limits
 
 13. Requests: 4 active globally, 2 per board, 60 per minute per project with a burst of 10. Request body at most 256 KiB. Response at most 1 MiB, counted both on the wire and after decoding (decompression bombs are cut at the limit). URL at most 2 KiB. Request and response headers at most 16 KiB each. Total wall-clock 10 s per request, including redirects. All of these abort on Stop, board removal, project close, revoke and app quit.
-14. MQTT: 1 connection per board and 2 globally. Topic at most 256 bytes. Payload at most 64 KiB. Publish rate 10 messages per second with a burst of 20. Inbound messages are bounded in count and bytes, with backpressure (drop and flag) rather than unbounded buffering.
+14. MQTT: 1 connection per board and 2 globally. Topic at most 256 bytes. Payload at most 64 KiB. Publish rate 10 messages per second with a burst of 20. The inbound queue is bounded per connection at 64 messages and 256 KiB total queued bytes, and globally at 128 messages and 512 KiB. A single inbound message over 64 KiB is dropped. Inbound rate is capped at 20 messages per second per connection. When a bound is hit, new messages are dropped (oldest are kept), a drop counter is shown in the UI, and the firmware is told nothing was lost silently (a flagged error event). These numbers are proposals for Security to confirm before implementation approval.
 
 ### 4.6 TLS
 
@@ -73,14 +73,23 @@ The mode must be visible next to the Wi-Fi state on the board and in the firmwar
 | wifi.mode.simulated | Simulated Wi-Fi (no real network) | واي فاي تجريبي (مفيش شبكة حقيقية) |
 | wifi.mode.real | Real network (internet is used) | شبكة حقيقية (بيستخدم الإنترنت فعلاً) |
 | wifi.mode.realBlocked | Real network is on, but this request was blocked (still real mode) | الشبكة الحقيقية شغالة بس الطلب ده اتمنع |
-| wifi.mode.noNetwork | No network found: this run uses simulated Wi-Fi | مفيش شبكة: التشغيل ده بالواي فاي التجريبي |
-| wifi.mode.realError | Real network error: {reason} (still real mode, not simulated) | خطأ في الشبكة الحقيقية: {reason} (لسه وضع حقيقي، مش تجريبي) |
+| wifi.mode.noNetwork (shown at run start only) | No network found or no access granted: this run starts with simulated Wi-Fi | مفيش شبكة أو مفيش إذن: التشغيل ده بيبدأ بالواي فاي التجريبي |
+| wifi.mode.realError | Real network error: {reason} (still real mode, not simulated). Network lost, access revoked or helper restarted: no requests are sent. | خطأ في الشبكة الحقيقية: {reason} (لسه وضع حقيقي، مش تجريبي) |
 | wifi.toggle.label | Allow real network for this session | اسمح بالشبكة الحقيقية للجلسة دي |
 | wifi.toggle.mutate | Also allow changes (POST, PUT, DELETE, MQTT publish) for {origin} | اسمح كمان بالتعديل (POST وPUT وDELETE ونشر MQTT) على {origin} |
-| wifi.toggle.confirm | This session will contact: {origins}. Methods: {methods}. Credentials: {creds}. This sends real requests that can have real effects. Allow? | الجلسة دي هتكلّم: {origins}. الطرق: {methods}. بيانات الدخول: {creds}. ده بيبعت طلبات حقيقية ممكن يبقى لها أثر حقيقي. تسمح؟ |
+| wifi.toggle.confirm | This session will contact: {origins}. Methods: {methods}. Credentials: {creds}. This sends real requests. Even a GET can have effects on the service itself (logging, counters, actions triggered by a URL). Allow? | الجلسة دي هتكلّم: {origins}. الطرق: {methods}. بيانات الدخول: {creds}. ده بيبعت طلبات حقيقية. حتى طلب GET ممكن يعمل أثر على الخدمة نفسها (تسجيل، عدّادات، أو إجراء بيتفعّل من الرابط). تسمح؟ |
 | wifi.badge.unverified | Real network mode has not been checked on this system | وضع الشبكة الحقيقية لسه ما اتجرّبش على الجهاز ده |
 
 Frontend needs: a per-session grant control (not a project setting), a native consent dialog owned by main, an origin list editor, a revoke button, a mode badge that also shows the last error, and a request list. Firmware needs: the radio engine to expose a mode flag and a single "network request" hook that the broker can answer, an async pending-request path (the current simulated httpRequest is synchronous, so a real request needs a request id and a completion event; the synchronous simulated path stays for Simulated mode), a new accuracy/mode value so the existing SIMULATED_LABEL is never shown in Real mode, and an error-code map (blocked, timeout, TLS, DNS, no network, revoked).
+
+### 4.8 Implementation gates (must be specified exactly before implementation approval)
+
+- The exact header allowlist the firmware may set. Deny `Host`, `Connection`, `Upgrade`, `Transfer-Encoding`, `Content-Length`, `Proxy-*`, `Expect`, `TE`, and any header that overrides routing or framing. The broker sets those itself.
+- Grants and counters are bound in main to (project id, board id, run id). A new run gets new counters. A grant from another project, board or run is not honored.
+- Redirects never use a method outside the grant (a GET grant cannot be turned into a POST by a redirect; 307 and 308 keep the original method, which must itself be granted).
+- MQTT scope is explicit per grant: which topics may be subscribed, which topics may be published (publish needs the separate mutate grant), and the client id. Wildcard subscriptions are not granted by default.
+- Reconnect attempts are bounded (at most 3 per connection per minute, exponential backoff), and each reconnect re-resolves and re-validates (4.3).
+- The inbound queue and rate bounds in 4.5.
 
 ## 6. Tests required before any activation (tests first)
 
@@ -91,7 +100,8 @@ Frontend needs: a per-session grant control (not a project setting), a native co
 - Grant tests: a project file or renderer message claiming a grant is ignored; revoke on hidden for 5 minutes, project close and quit aborts open requests; GET-only default and separate mutate grant.
 - Limits tests for every number in 4.5, including decompression bombs and MQTT backpressure.
 - IPC schema fuzz test: malformed messages are rejected and never reach the network. The utility process restart test: open requests abort and the firmware sees an error, not simulated data.
-- Fail-closed test: a broker error in Real mode never produces a simulated answer.
+- Fail-closed tests, each as its own test: (a) network loss during an active Real run, (b) grant revoked during an active Real run, (c) utility process restart during an active Real run. In each, no request leaves the machine, the firmware gets an error, the UI shows Real-blocked/error, and no simulated response is ever returned. Plus a start-up test: a new run with no network or no grant starts Simulated and labels it so.
+- Gate tests for 4.8: header deny list, grant identity binding, redirect method rules, MQTT scope, bounded reconnects, inbound queue bounds.
 - A check that the web build and the esp32sim worker CSP are unchanged.
 - A manual plan for a real desktop with the usual result table. Windows, macOS and real Electron stay UNVERIFIED until a person runs it.
 
