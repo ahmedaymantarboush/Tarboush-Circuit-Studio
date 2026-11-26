@@ -236,14 +236,14 @@
       "added": "2026-11-26"
     },
     {
-      "id": "fw-pico-round-long-vs-double",
+      "id": "fw-pico-round-riscv-long-unverified",
       "area": "firmware",
-      "summary": "round() on ESP32 and ESP8266 returns a double (their Arduino.h uses std::round in C++) and the simulator now implements that. The open part is the Pico family: arduino-pico's Arduino.h uses std::round in C++ on ARM and the old long-returning macro only for RISC-V or plain C, while the simulator treats round() as a long on those boards, so values like 2.5 can print differently. Not checked on real hardware.",
+      "summary": "round() on the Pico family now returns a double (ARM builds: arduino-pico's Arduino.h uses std::round in C++), as on ESP32 and ESP8266. Open part: on an RP2350 RISC-V build arduino-pico keeps the long-returning macro, and the simulator does not model that case, so round() there may differ. Not checked on real hardware or with a real RISC-V build.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make round() on rp2040-pico, pico-w, xiao-rp2040 and pico2 (ARM mode) return a double, keep the long macro only where the core uses it, and add a test per board. Sources: github.com/earlephilhower/arduino-pico cores/rp2040/Arduino.h, github.com/espressif/arduino-esp32 cores/esp32/Arduino.h, github.com/esp8266/Arduino cores/esp8266/Arduino.h (read 2026-11-26).",
+      "nextStep": "If the RP2350 RISC-V build is supported, make round() return a long for it and add a test. Sources (read 2026-11-26): github.com/earlephilhower/arduino-pico cores/rp2040/Arduino.h, github.com/espressif/arduino-esp32 cores/esp32/Arduino.h, github.com/esp8266/Arduino cores/esp8266/Arduino.h.",
       "added": "2026-11-26"
     },
     {

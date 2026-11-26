@@ -8,7 +8,7 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 | EEPROM size of ATtiny84 and ATmega16A not looked up | src/catalog/mcuCatalog.ts, src/__tests__/eeprom.test.ts |
 | Mega A6..A15 port and bit assignments not verified | src/catalog/mcuCatalog.ts |
 | Plain char signedness per ESP32 variant not verified | src/simulation/cPythonRuntime.ts |
-| Pico family round(): the simulator returns a long, arduino-pico uses std::round in C++ on ARM | src/simulation/cPythonRuntime.ts |
+| RP2350 RISC-V build: arduino-pico keeps the long-returning round() macro; not modelled | src/simulation/cPythonRuntime.ts |
 | ESP32 ADC half-scale reading differs per chip (DevKit about 3102, S3 about 2180, C3 about 2048), model values only | src/simulation/cPythonRuntime.ts, src/__tests__/analogRead.test.ts |
 | digitalRead() of an OUTPUT pin returns the external voltage, not the written level; unprobed on every board | src/simulation/cPythonRuntime.ts |
 | NeoPixel setBrightness, ColorHSV, gamma32, rainbow not implemented (loud notice) | src/simulation/cPythonRuntime.ts |
