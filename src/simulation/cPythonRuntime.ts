@@ -2294,6 +2294,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 1;
       }
       default:
+        this.reportUnsupported(`MPU6050.${method}`);
         return 0;
     }
   }
@@ -2326,7 +2327,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'twelveHour': return d.getUTCHours() % 12 || 12;
       case 'isPM': return d.getUTCHours() >= 12 ? 1 : 0;
       case 'timestamp': return d.toISOString().slice(0, 19);
-      default: return 0;
+      default: this.reportUnsupported(`DateTime.${method}`); return 0;
     }
   }
 
@@ -2361,7 +2362,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return r ? ((r[0] << 24) >> 24) + (r[1] >> 6) * 0.25 : 0;
       }
       default:
-        return 0; // disable32K, writeSqwPinMode, ...
+        this.reportUnsupported(`RTC.${method}`); // disable32K, writeSqwPinMode, ...: the RTC registers they set are not modelled
+        return 0;
     }
   }
 
@@ -4339,7 +4341,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'init') { ble.init('central'); return 0; }
       if (method === 'getScan') return { __bleScan: true };
       if (method === 'deinit') { ble.stopScan(); return 0; }
-      return 0;
+      this.reportUnsupported(`BLE.${method}`); return 0;
     }
     if (obj.__bleScan) {
       if (method === 'start') {
@@ -4352,15 +4354,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (method === 'getResults') return { __bleResults: true, list: ble.state().discovered };
       if (method === 'stop') { ble.stopScan(); return 0; }
-      return 0;
+      this.reportUnsupported(`BLE.${method}`); return 0;
     }
     if (obj.__bleResults) {
       if (method === 'getCount') return obj.list.length;
       if (method === 'getDevice') return { __bleAdv: true, adv: obj.list[Number(args[0] ?? 0)] ?? null };
-      return 0;
+      this.reportUnsupported(`BLE.${method}`); return 0;
     }
-    if (obj.__bleAddr) return method === 'toString' ? obj.address : 0;
-    if (obj.__bleUuid) return method === 'toString' ? obj.uuid : 0;
+    if (obj.__bleAddr) { if (method === 'toString') return obj.address; this.reportUnsupported(`BLE.${method}`); return 0; }
+    if (obj.__bleUuid) { if (method === 'toString') return obj.uuid; this.reportUnsupported(`BLE.${method}`); return 0; }
     const a = obj.adv;
     switch (method) {
       case 'getName': return a?.name ?? '';
@@ -4369,7 +4371,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'haveName': return a?.name ? 1 : 0;
       case 'haveServiceUUID': return a?.serviceUuids?.length ? 1 : 0;
       case 'getServiceUUID': return { __bleUuid: true, uuid: a?.serviceUuids?.[0] ?? '' };
-      default: return 0;
+      default: this.reportUnsupported(`BLE.${method}`); return 0;
     }
   }
 
@@ -4405,7 +4407,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'errorToString': return httpErrorToString(Number(args[0]));
       case 'setTimeout': case 'setReuse': case 'setUserAgent': case 'setConnectTimeout': return 0;
       case 'end': obj.body = ''; return 0;
-      default: return 0;
+      default: this.reportUnsupported(`HTTPClient.${method}`); return 0;
     }
   }
 
@@ -4464,8 +4466,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const i = obj.rx.indexOf(ch);
         return i < 0 ? take(obj.rx.length) : (() => { const r = take(i + 1); return r.slice(0, -1); })();
       }
-      case 'flush': return 0;
-      default: return 0;
+      case 'flush': case 'setTimeout': case 'setNoDelay': return 0;
+      default: this.reportUnsupported(`WiFiClient.${method}`); return 0;
     }
   }
 
@@ -4639,6 +4641,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       else if (method === 'print' || method === 'println') {
         this.callbacks.onOledCommand?.({ type: 'text', text: String(args[0] ?? '') + (method === 'println' ? '\n' : '') });
       } else if (method === 'display') this.callbacks.onOledCommand?.({ type: 'display' });
+      else this.reportUnsupported(`OLED.${method}`);
       return 0;
     }
 
