@@ -8,8 +8,12 @@ describe('phone tap targets in panels', () => {
     const m = /@media \(max-width: 640px\) \{\s*\/\* panel tap targets \*\/([\s\S]*?)\n\}/.exec(css);
     expect(m, 'media block missing').not.toBeNull();
     const block = m![1];
-    for (const sel of ['.modal-card select', '.modal-card textarea', '.modal-card input:not([type=checkbox]):not([type=radio]):not([type=range])', '.modal-card input[type=range]']) expect(block, sel).toContain(sel);
-    expect(block).toMatch(/min-height:\s*44px/);
+    const rules = [...block.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((r) => ({ sel: r[1].trim(), decl: r[2] }));
+    for (const sel of ['.modal-card select', '.modal-card textarea', '.modal-card input:not([type=checkbox]):not([type=radio]):not([type=range])', '.modal-card input[type=range]']) {
+      const rule = rules.find((r) => r.sel === sel);
+      expect(rule, `own rule for ${sel}`).toBeDefined();
+      expect(rule!.decl, sel).toMatch(/min-height:\s*44px/);
+    }
   });
   it('the noise seed box does not rely on the global rule alone', () => {
     expect(readFileSync('src/components/NoisePanel.tsx', 'utf8')).toMatch(/minHeight: 44/);
