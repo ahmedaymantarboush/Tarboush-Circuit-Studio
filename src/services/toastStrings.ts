@@ -26,6 +26,10 @@ export const TEN = {
   savedFolder: 'Saved to the folder "{0}".',
   savedProjectFile: 'Saved Projects/{0}/project.tcs. Commit it from Open > GitHub.',
   invalidTcs: 'This is not a valid .tcs project file.',
+  errQuota: 'Browser storage is full. Export your project to a file.',
+  errPermission: 'The browser did not allow this. Check the permission and try again.',
+  errAbort: 'Cancelled.',
+  errGeneric: 'Something went wrong. Try again.',
   langChanged: 'Interface language: {0}',
   addedFile: 'Added {0} to {1}.',
   opened: 'Opened "{0}".',
@@ -70,6 +74,10 @@ export const TAR: Record<TKey, string> = {
   savedFolder: 'اتحفظ في المجلد "{0}".',
   savedProjectFile: 'اتحفظ \u2066Projects/{0}/project.tcs\u2069. اعمله commit من فتح > GitHub.',
   invalidTcs: 'ده مش ملف مشروع \u2066.tcs\u2069 سليم.',
+  errQuota: 'مساحة المتصفح مليانة. صدّر مشروعك في ملف.',
+  errPermission: 'المتصفح مسمحش بده. اتأكد من الإذن وحاول تاني.',
+  errAbort: 'اتلغى.',
+  errGeneric: 'حصل خطأ. حاول تاني.',
   langChanged: 'لغة الواجهة: {0}',
   addedFile: 'اتضاف {0} إلى {1}.',
   opened: 'اتفتح "{0}".',
@@ -99,8 +107,13 @@ export type TT = ReturnType<typeof makeTT>;
 export type ToastNotice = { key: TKey; args?: (string | number)[] };
 export const sayNotice = (tt: TT, n: ToastNotice): string => tt(n.key, ...(n.args ?? []));
 
-/** A plain sentence for an error thrown while opening or saving. Broken JSON gets its own wording; other errors show their message. */
+/** A plain sentence for an error thrown while opening or saving. Known cases get their own wording; anything else gets a generic sentence and the raw text goes to the console only. */
 export function describeError(e: unknown, tt: TT): string {
   if (e instanceof SyntaxError) return tt('notJson');
-  return e instanceof Error ? e.message : String(e);
+  const name = (e as { name?: string } | null)?.name ?? '';
+  if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') return tt('errQuota');
+  if (name === 'NotAllowedError' || name === 'SecurityError') return tt('errPermission');
+  if (name === 'AbortError') return tt('errAbort');
+  console.warn('[toast] unexpected error:', e);
+  return tt('errGeneric');
 }

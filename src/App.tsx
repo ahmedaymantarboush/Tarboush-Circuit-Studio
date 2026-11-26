@@ -234,6 +234,8 @@ export function App() {
   const [dockHeight, setDockHeight] = useState(224);
   const [uiLang, setUiLang] = useState<UiLang>('EN');
   const tt = makeTT(uiLang);
+  const ttRef = useRef(tt);
+  ttRef.current = tt;
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       return localStorage.getItem(THEME_STORAGE) === 'light' ? 'light' : 'dark';
@@ -425,13 +427,13 @@ export function App() {
 
   useEffect(() => {
     const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, CUSTOM_COMP_STORAGE, JSON.stringify(customComponents), 'Custom parts');
-    if (!r.ok && customComponents.length > 0) showToast(r.error ?? tt('customSaveFail'));
+    if (!r.ok && customComponents.length > 0) showToast(tt('customSaveFail'));
   }, [customComponents]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       const r = saveDraft(typeof localStorage !== 'undefined' ? localStorage : null, project, Date.now());
-      if (!r.ok && !autosaveFailedRef.current) showToast(r.error ?? tt('autosaveFail'));
+      if (!r.ok && !autosaveFailedRef.current) showToast(ttRef.current('autosaveFail'));
       autosaveFailedRef.current = !r.ok;
     }, 800);
     return () => clearTimeout(timer);
@@ -455,7 +457,7 @@ export function App() {
 
   useEffect(() => {
     const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, SAVED_PROJ_STORAGE, JSON.stringify(savedWorkspaces), 'My Projects');
-    if (!r.ok && savedWorkspaces.length > 0) showToast(r.error ?? tt('workspacesSaveFail'));
+    if (!r.ok && savedWorkspaces.length > 0) showToast(tt('workspacesSaveFail'));
   }, [savedWorkspaces]);
 
   const setProject = (updater: React.SetStateAction<TcsProject>, recordHistory = true) => {
