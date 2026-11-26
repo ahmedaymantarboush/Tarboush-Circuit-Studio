@@ -2225,10 +2225,12 @@ export function solveCircuitElectricalNetwork(
     // the step is taken as-is. Bounds the order-1 first step after a breakpoint.
     const hFloor = dtSec / 64;
     let guard = 0;
+    // Every step of the frame must converge. (`converged` starts false, so ANDing it with a floor-step result could never turn it true.)
+    let stepsOk = true;
     while (remaining > 1e-12 && guard++ < 512) {
       h = Math.min(h, remaining);
       if (h <= hFloor) {
-        converged = solveOneStep(h) && converged;
+        stepsOk = solveOneStep(h) && stepsOk;
         remaining -= h;
         continue;
       }
@@ -2247,13 +2249,13 @@ export function solveCircuitElectricalNetwork(
       }
       if (err <= TRTOL) {
         remaining -= h;
-        converged = true;
         if (err < TRTOL / 10) h = Math.min(h * 2, dtSec);
       } else {
         restoreReactive(snap);
         h /= 2;
       }
     }
+    converged = stepsOk && remaining <= 1e-12;
     h = Math.max(h, hFloor);
     memory.adaptiveStepSec = h;
     if (remaining > 1e-12) {

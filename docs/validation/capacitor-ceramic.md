@@ -27,6 +27,7 @@ A trapezoidal companion model in `src/simulation/spiceSolver.ts`, re-solved as b
 
 - The catalog shows Voltage 50 V and Dielectric X7R. Neither is modelled and neither was verified against a datasheet page for this card. No overvoltage fault is raised.
 - No ESR, ESL, leakage or DC-bias capacitance loss. The part is treated as polarity-free.
+- Numerical floor: the capacitor's companion conductance is never below 1e-7 S (a 10 Mohm path) and C is never below 1 nF in the solver. Only a capacitor under about 2 nF at a 20 ms step can touch the floor, and `src/__tests__/capFloor.test.ts` shows it adds no DC leak (1 nF in series with 100 Mohm reads under 1 mV at steady state) and that 1 nF into 10 Mohm follows 5 x exp(-t/RC) within 3 percent. The floor itself is an engine choice, not a sheet value.
 - Windows and macOS are unverified.
 
 ## Status
