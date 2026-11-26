@@ -1557,6 +1557,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       Serial1: { __serial: 1, __port: 1 },
       Serial2: { __serial: 1, __port: 2 },
       Wire: { __wire: 1 },
+      EEPROM: { __eeprom: 1 },
       SPI: { __spi: 1 },
       SD: { __sd: 1 },
       GPIO: { __rpiGpio: 1, OUT: 1, IN: 0, BCM: 11, BOARD: 10, HIGH: 1, LOW: 0 },
@@ -1881,6 +1882,125 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       data ? data.map((b) => b.toString(16).padStart(2, '0')).join(' ') : 'NACK — no powered device at this address on the wired bus',
     );
     return data;
+  }
+
+  // ---- EEPROM (AVR EEPROM.h; arduino-esp32 EEPROM.h emulation). Kept for the run, not across a simulator restart. Erased bytes read 0xFF. ----
+  private eepromMem: Uint8Array | null = null;
+  private eepromBegun = false;
+
+  private eepromSize(): number {
+    if (this.boardDef.family !== 'avr8') return 0; // ESP32 and others: set by begin(size)
+    const cpu = String(this.boardDef.cpu ?? '');
+    if (/2560/.test(cpu)) return 4096;
+    if (/ATtiny2313/i.test(cpu)) return 128;
+    if (/ATtiny8[45]|ATmega16A|ATmega8\b/i.test(cpu)) return 512;
+    return 1024; // ATmega328P, ATmega32A, 32U4
+  }
+
+  private eepromNote(key: string, summary: string, detail: string): void {
+    if (this.unsupportedSeen.has(key)) return;
+    this.unsupportedSeen.add(key);
+    this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary, detail });
+  }
+
+  /** The EEPROM byte array, or null (with a loud notice) when ESP32 code uses it before begin(size). */
+  private eepromArr(): Uint8Array | null {
+    if (this.eepromMem) return this.eepromMem;
+    if (this.boardDef.family === 'avr8') { this.eepromMem = new Uint8Array(this.eepromSize()).fill(0xff); return this.eepromMem; }
+    this.eepromNote('eeprom-nobegin', 'EEPROM used before EEPROM.begin(size)', 'On ESP32 EEPROM.begin(size) must run first. Reads return 0 and writes are ignored until it does.');
+    return null;
+  }
+
+  private eepromRead(addr: number): number {
+    const m = this.eepromArr();
+    if (!m) return 0;
+    if (!Number.isInteger(addr) || addr < 0 || addr >= m.length) {
+      this.eepromNote('eeprom-range', `EEPROM address ${addr} is outside 0..${m.length - 1}`, 'The simulator returns 0 for a read past the end and ignores a write there. Real boards differ (AVR wraps or ignores, ESP32 logs an error).');
+      return 0;
+    }
+    return m[addr];
+  }
+
+  private eepromWrite(addr: number, val: number): void {
+    const m = this.eepromArr();
+    if (!m) return;
+    if (!Number.isInteger(addr) || addr < 0 || addr >= m.length) { this.eepromRead(addr); return; }
+    m[addr] = val & 0xff;
+  }
+
+  /** Bytes of a value as stored by EEPROM.put: ints little-endian at their C width, floats as IEEE single. */
+  private eepromBytes(v: unknown, size: number, isFloat: boolean): number[] {
+    if (isFloat && size === 4) { const dv = new DataView(new ArrayBuffer(4)); dv.setFloat32(0, Number(v), true); return [0, 1, 2, 3].map((i) => dv.getUint8(i)); }
+    const n = Math.trunc(Number(v instanceof CChar ? v.num() : v)) >>> 0;
+    return Array.from({ length: size }, (_, i) => (i < 4 ? (n >>> (8 * i)) & 0xff : 0));
+  }
+
+  private eepromValue(bytes: number[], size: number, isFloat: boolean, wk: ValKind | undefined): number {
+    if (isFloat && size === 4) { const dv = new DataView(new ArrayBuffer(4)); bytes.forEach((b, i) => dv.setUint8(i, b)); return dv.getFloat32(0, true); }
+    let n = 0;
+    for (let i = Math.min(size, 4) - 1; i >= 0; i--) n = (n << 8) | bytes[i];
+    n >>>= 0;
+    return Number(coerceKind(wk ?? 'u32', n, this.intBits));
+  }
+
+  private invokeEeprom(method: string, args: any[]): any {
+    switch (method) {
+      case 'begin': {
+        if (this.boardDef.family === 'avr8') return 0;
+        const size = Math.trunc(Number(args[0] ?? 0));
+        if (!(size > 0 && size <= 4096)) { this.eepromNote('eeprom-begin', `EEPROM.begin(${size}) failed`, 'ESP32 EEPROM size must be 1..4096. begin returned false.'); return 0; }
+        if (!this.eepromMem || this.eepromMem.length !== size) { const old = this.eepromMem; this.eepromMem = new Uint8Array(size).fill(0xff); if (old) this.eepromMem.set(old.subarray(0, Math.min(old.length, size))); }
+        this.eepromBegun = true;
+        return 1;
+      }
+      case 'read': return this.eepromRead(Number(args[0] ?? 0));
+      case 'write': case 'update': this.eepromWrite(Number(args[0] ?? 0), Number(args[1] ?? 0)); return 0;
+      case 'length': return this.eepromMem ? this.eepromMem.length : this.boardDef.family === 'avr8' ? this.eepromSize() : 0;
+      case 'commit': return this.eepromMem ? 1 : 0;
+      case 'end': return 0;
+      case 'isValid': return this.eepromMem ? 1 : 0;
+      case 'get': case 'put':
+        this.eepromNote(`eeprom-${method}`, `EEPROM.${method}() needs a variable or a number`, 'The simulator supports get/put of a single int, float or char variable or literal. This call was ignored.');
+        return 0;
+      default:
+        this.reportUnsupported(`EEPROM.${method}`);
+        return 0;
+    }
+  }
+
+  /** EEPROM.put(addr, value) and EEPROM.get(addr, var) for scalars: the variable node gives the C type. Returns undefined when the call is not a supported scalar get/put. */
+  private eepromGetPut(method: string, argNodes: ExprNode[], scope: Map<string, any>): number | undefined {
+    if (argNodes.length !== 2) return undefined;
+    const addr = Number(this.evalExpr(argNodes[0], scope));
+    const node = argNodes[1];
+    let size: number | undefined;
+    let isFloat = false;
+    let wk: ValKind | undefined;
+    if (node.kind === 'id') {
+      const sz = this.sizeofScalar(node.name, scope);
+      const cur = this.lookupVar(node.name, scope);
+      const isCh = scope.has(`\u0000char:${node.name}`) || this.globalScope.has(`\u0000char:${node.name}`);
+      isFloat = this.varType(node.name, scope) === 'f';
+      size = isFloat ? 4 : sz;
+      if (typeof cur === 'object' && cur !== null && !(cur instanceof CChar)) size = undefined; // struct or array
+      const k = `\u0000wk:${node.name}`;
+      wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
+      if (isCh) wk = 'i8';
+    } else if (method === 'put' && node.kind === 'num') {
+      isFloat = !!node.float;
+      size = isFloat ? 4 : node.long ? 4 : this.intBits / 8;
+    } else if (method === 'put' && node.kind === 'chr') size = 1;
+    if (size === undefined) return undefined;
+    if (method === 'put') {
+      const bytes = this.eepromBytes(this.evalExpr(node, scope), size, isFloat);
+      bytes.forEach((b, i) => this.eepromWrite(addr + i, b));
+      return 0;
+    }
+    if (node.kind !== 'id') return undefined;
+    const bytes = Array.from({ length: size }, (_, i) => this.eepromRead(addr + i));
+    const v = this.eepromValue(bytes, size, isFloat, wk);
+    this.assignVar(node.name, scope.has(`\u0000char:${node.name}`) || this.globalScope.has(`\u0000char:${node.name}`) ? mkChar(v) : v, scope);
+    return 0;
   }
 
   private invokeWire(obj: any, method: string, args: any[]): any {
@@ -2865,6 +2985,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.target.kind === 'index') {
           const arr = this.evalExpr(expr.target.obj, scope);
           const idx = Number(this.evalExpr(expr.target.idx, scope));
+          if (arr && typeof arr === 'object' && (arr as any).__eeprom) {
+            const nv = applyAssignOp(expr.op, this.eepromRead(idx), rVal);
+            this.eepromWrite(idx, Number(nv));
+            return this.eepromRead(idx);
+          }
           if (Array.isArray(arr)) {
             const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
             arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : ((arr as any).__wk ?? 'i'), nv) : nv;
@@ -2886,6 +3011,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const obj = this.evalExpr(expr.obj, scope);
         const idx = Number(this.evalExpr(expr.idx, scope));
         if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
+        if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
         return obj?.[idx] ?? 0;
       }
       case 'call':
@@ -2915,6 +3041,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'id') {
       const sz = this.sizeofScalar(argNodes[0].name, scope);
       if (sz !== undefined) return sz;
+    }
+    if (callee.kind === 'member' && callee.obj.kind === 'id' && callee.obj.name === 'EEPROM' && (callee.prop === 'get' || callee.prop === 'put')) {
+      const r = this.eepromGetPut(callee.prop, argNodes, scope);
+      if (r !== undefined) return r;
     }
     const args = argNodes.map((a) => this.evalExpr(a, scope));
     if (callee.kind === 'member' && (callee.prop === 'print' || callee.prop === 'println') && argNodes.length >= 1 && typeof args[0] === 'number' && this.isFloatExpr(argNodes[0], scope)) {
@@ -3999,6 +4129,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     // Wire (I2C): real transactions against the devices wired to this board's SDA/SCL
     if (obj.__wire) return this.invokeWire(obj, method, args);
+    if (obj.__eeprom) return this.invokeEeprom(method, args);
 
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);

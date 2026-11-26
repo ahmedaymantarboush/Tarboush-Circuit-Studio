@@ -149,3 +149,19 @@ void loop() {}`;
     expect(out).not.toContain('40');
   });
 });
+
+describe('Wire.write(buf, len) sends only len bytes', () => {
+  it('a length shorter than the array slices it', () => {
+    const code = `#include <Wire.h>
+void setup() { Serial.begin(9600); Wire.begin();
+  uint8_t buf[5] = {0, 5, 'x', 'y', 'z'};
+  Wire.beginTransmission(0x57); Wire.write(buf, 3); Wire.endTransmission();
+  delay(10);
+  Wire.beginTransmission(0x57); Wire.write(0); Wire.write(5); Wire.endTransmission();
+  Wire.requestFrom(0x57, 4);
+  while (Wire.available()) { Serial.print(Wire.read()); Serial.print(","); }
+  Serial.println(); }
+void loop() {}`;
+    expect(serialOf(project('ds3231-zs042', code))).toContain('120,0,0,0,');
+  });
+});
