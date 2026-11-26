@@ -1,7 +1,7 @@
 // Flags code a proposal ADDS that reaches the network or the file system. The user still reads the diff; this
-// only points at the files worth reading first. It compares the SET of matched strings before and after: any match
-// in the new text that was not in the old text is flagged (so swapping one URL for another is flagged, and so is a
-// new kind of call next to an old one). Existing, unchanged code is not flagged.
+// only points at the files worth reading first. It looks at added and changed lines (a matching line that was not in the old
+// file) and at matched strings that are new, never at totals, so removing one risky line cannot hide a new one.
+// Unchanged risky lines stay quiet.
 export interface RiskInput { path: string; before: string | null; after: string | null }
 export interface RiskFlags { network: string[]; files: string[] }
 
@@ -25,10 +25,18 @@ const FILES = new RegExp([
   String.raw`\bopen\s*\(\s*[^\s)]`, // open("x") and open(path) alike
 ].join('|'), 'gi');
 
-const found = (re: RegExp, s: string): Set<string> => new Set((s.match(re) ?? []).map((m) => m.replace(/\s+/g, ' ').trim().toLowerCase()));
+const norm = (m: string) => m.replace(/\s+/g, ' ').trim().toLowerCase();
+const found = (re: RegExp, s: string): Set<string> => new Set((s.match(re) ?? []).map(norm));
+/** True when the new text has a match that is new (a string that was not matched before) or sits on a line that is new or changed. */
 const hasNew = (re: RegExp, before: string, after: string) => {
   const old = found(re, before);
-  for (const m of found(re, after)) if (!old.has(m)) return true;
+  const oldLines = new Set(before.split('\n').map((l) => l.trim()));
+  for (const line of after.split('\n')) {
+    const hits = line.match(re);
+    if (!hits) continue;
+    if (!oldLines.has(line.trim())) return true; // a new or edited line that matches
+    if (hits.some((h) => !old.has(norm(h)))) return true;
+  }
   return false;
 };
 

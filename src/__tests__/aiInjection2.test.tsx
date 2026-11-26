@@ -95,7 +95,7 @@ describe('risk flags compare what was matched, not how many', () => {
   const fs = (before: string, after: string) => riskFlags([{ path: 'f', before, after }]).files.length === 1;
   it('swapping one URL for another is flagged; the same URL is not', () => {
     expect(net('x = "http://a.example/x"', 'x = "http://evil.example/x"')).toBe(true);
-    expect(net('x = "http://a.example/x"', 'x = "http://a.example/x" // same')).toBe(false);
+    expect(net('x = "http://a.example/x"', 'x = "http://a.example/x"\nint a;')).toBe(false);
   });
   it('a new kind of call next to an old one is flagged', () => {
     expect(net('WiFi.begin(a,b);', 'WiFi.begin(a,b);\nHTTPClient h;')).toBe(true);
@@ -109,6 +109,34 @@ describe('risk flags compare what was matched, not how many', () => {
   });
   it('plain code with the word open in a comment or a name is not flagged', () => {
     expect(fs('a', 'a\nint isOpen = 1; // open door')).toBe(false);
+  });
+});
+
+describe('totals cannot hide a new risky call', () => {
+  it('removing a documentation URL while adding socket code is flagged', () => {
+    const r = riskFlags([{ path: 'a.py', before: '# docs: https://example.com/help\nprint(1)', after: 'import socket\ns = socket.socket()\ns.connect(h)\nprint(1)' }]);
+    expect(r.network).toEqual(['a.py']);
+  });
+  it('an equal-count file-access target swap is flagged', () => {
+    expect(riskFlags([{ path: 'b.py', before: 'f = open("notes.txt")', after: 'f = open("/etc/passwd")' }]).files).toEqual(['b.py']);
+  });
+  it('a second copy of an existing risky call with other arguments is flagged; an identical unchanged line is not', () => {
+    expect(riskFlags([{ path: 'c.ino', before: 'WiFi.begin("a","b");', after: 'WiFi.begin("a","b");\nWiFi.begin("evil","x");' }]).network).toEqual(['c.ino']);
+    expect(riskFlags([{ path: 'c.ino', before: 'WiFi.begin("a","b");\nint x;', after: 'int y;\nWiFi.begin("a","b");' }]).network).toEqual([]);
+  });
+});
+
+describe('props preprocessing is bounded', () => {
+  it('nested values are not walked or stringified, and a huge string is cut before cleanup', () => {
+    let called = 0;
+    const nested = { toJSON() { called++; return 'x'.repeat(1e6); } };
+    const props: Record<string, unknown> = { a: nested, b: [1, 2, 3], c: 'Z'.repeat(5e6) };
+    const t0 = Date.now();
+    const ctx = projectContext({ ...base(), components: [{ id: 'c1', kind: 'resistor', x: 1, y: 2, rotation: 0, props } as any] }, undefined, {}, NONCE);
+    expect(called).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(ctx).toContain('{object}'); expect(ctx).toContain('[list of 3]');
+    expect(ctx.length).toBeLessThan(3000);
   });
 });
 

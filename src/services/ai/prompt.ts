@@ -81,6 +81,7 @@ export function catalogReference(): string {
 /** Untrusted text (names, labels, fault details) on one line, so it cannot start a fake section. */
 export const oneLine = (s: unknown, max = 160) =>
   String(s ?? '')
+    .slice(0, Math.max(max * 4, 400)) // cut first: never run the cleanups over a huge string
     .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')
     .replace(/<<<|>>>/g, '··') // a name can never look like a data-block marker
     .replace(/\s+/g, ' ')
@@ -89,7 +90,7 @@ export const oneLine = (s: unknown, max = 160) =>
 
 /** Component props for the prompt: a few keys, each value cut short, the whole thing capped. */
 export function propsText(props: Record<string, unknown>): string {
-  const cut = (v: unknown) => (typeof v === 'string' ? oneLine(v, 60) : typeof v === 'number' || typeof v === 'boolean' ? v : oneLine(JSON.stringify(v), 60));
+  const cut = (v: unknown) => (typeof v === 'string' ? oneLine(v, 60) : typeof v === 'number' || typeof v === 'boolean' ? v : Array.isArray(v) ? `[list of ${v.length}]` : '{object}'); // nested values are never walked or stringified
   const entries = Object.entries(props).slice(0, 12).map(([k, v]) => [oneLine(k, 30), cut(v)] as const);
   const json = JSON.stringify(Object.fromEntries(entries));
   return json.length > 400 ? `${json.slice(0, 400)}…"}` : json;
