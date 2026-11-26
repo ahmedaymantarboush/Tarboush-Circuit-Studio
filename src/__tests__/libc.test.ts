@@ -56,6 +56,15 @@ describe('reads past the data and signed values', () => {
   });
 });
 
+describe('sizeof default for an untagged array', () => {
+  it('an array that was never declared with a type is counted as 4-byte elements', () => {
+    const e: any = new SimulationEngine(project('void setup(){} void loop(){}'));
+    const cs = (e as any).runners.get('esp');
+    const r = (cs as any).invokeBuiltin('sizeof', [[1, 2, 3]]);
+    expect(r).toBe(12);
+  });
+});
+
 describe('sizeof knows element sizes', () => {
   it('char, short and int arrays', () => {
     const { out } = exec('char c[16]; uint16_t s[5]; int i[3] = {1,2,3};', 'Serial.println(sizeof(c)); Serial.println(sizeof(s)); Serial.println(sizeof(i));');
@@ -94,6 +103,32 @@ describe('strings', () => {
   it('strchr is reported as unsupported instead of returning NULL quietly', () => {
     const { notices } = exec(G, 'Serial.println(strchr("abc", 98));');
     expect(notices.join('|')).toContain('strchr');
+  });
+});
+
+describe('char nm[N] = "text"', () => {
+  it('is an N-element NUL-padded buffer: sizeof, strlen, strcat, strncat, memset, strcpy', () => {
+    const { out } = exec('char nm[16] = "hi";', 'Serial.println(sizeof(nm)); Serial.println(strlen(nm)); strcat(nm, " you"); Serial.println(nm); Serial.println(strlen(nm)); strncat(nm, "1234", 2); Serial.println(nm); strcpy(nm, "x"); Serial.println(nm); memset(nm, 0, sizeof(nm)); Serial.println(strlen(nm)); Serial.println(nm[0]);');
+    expect(out.slice(0, 8)).toEqual(['16', '2', 'hi you', '6', 'hi you12', 'x', '0', '0']);
+  });
+  it('elements still read as chars and compare with char literals', () => {
+    const { out } = exec('char nm[8] = "hey";', "Serial.println(nm[1]); Serial.println(nm[1] == 'e'); nm[0] = 'H'; Serial.println(nm); Serial.println(strcmp(nm, \"Hey\"));");
+    expect(out.slice(0, 4)).toEqual(['e', '1', 'Hey', '0']);
+  });
+  it('a string longer than the buffer keeps room for the NUL', () => {
+    const { out } = exec('char nm[3] = "abcdef";', 'Serial.println(strlen(nm));');
+    expect(out[0]).toBe('2');
+  });
+});
+
+describe('ctype with char arguments', () => {
+  it('char literals, char variables, s[i] and String.charAt', () => {
+    const { out } = exec('const char* s = "a7 Z"; char c = \'7\';', "String t = \"x9\"; Serial.println(isdigit('7')); Serial.println(isdigit(c)); Serial.println(isdigit(s[1])); Serial.println(isdigit(s[0])); Serial.println(isalpha(s[0])); Serial.println(isspace(s[2])); Serial.println(isupper(s[3])); Serial.println(isdigit(t.charAt(1))); Serial.println(isdigit(t.charAt(0)));");
+    expect(out.slice(0, 9)).toEqual(['1', '1', '1', '0', '1', '1', '1', '1', '0']);
+  });
+  it('toupper and tolower return codes, and the casts turn them into chars or ints', () => {
+    const { out } = exec("char c = '7'; char q = 'q';", 'Serial.println(toupper(q)); Serial.println((char)toupper(q)); Serial.println(tolower(\'Q\')); Serial.println((int)c); Serial.println((char)65); Serial.println((int)3.9); Serial.println((uint8_t)300);');
+    expect(out.slice(0, 7)).toEqual(['81', 'Q', '113', '55', 'A', '3', '44']);
   });
 });
 
