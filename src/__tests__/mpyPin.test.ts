@@ -1,0 +1,101 @@
+// MicroPython machine.Pin / PWM / ADC behaviour. Port constant values and ADC scaling are UNVERIFIED (docs not opened); the behaviour tested is the documented method contract.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(kind: string, body: string, extra: any = {}) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Pin check', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `from machine import Pin, PWM, ADC\nimport time\n${body}\n` }] }, components: [], wires: [], ...extra } as any);
+  for (let i = 0; i < 4; i++) e.step(20);
+  const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' ' + String(x.detail ?? ''));
+  return { out, notices, led: (e.getTelemetry() as any).boardLeds?.b as boolean | undefined };
+}
+const S3 = 'esp32-s3';
+
+describe('machine.Pin', () => {
+  it('toggle() flips an output pin each call', () => {
+    expect(run(S3, 'p = Pin(2, Pin.OUT)\np.value(1)\nprint(p.value())\np.toggle()\nprint(p.value())\np.toggle()\nprint(p.value())')).toMatchObject({ out: ['1', '0', '1'], notices: [] });
+  });
+  it('toggle() from the low start state goes high', () => {
+    expect(run(S3, 'p = Pin(2, Pin.OUT)\np.toggle()\nprint(p.value())').out).toEqual(['1']);
+  });
+  it("Pin('LED') toggle() blinks the Pico on-board LED", () => {
+    expect(run('rp2040-pico', "led = Pin('LED', Pin.OUT)\nled.toggle()\nprint(led.value())").led).toBe(true);
+    expect(run('rp2040-pico', "led = Pin('LED', Pin.OUT)\nled.toggle()\nled.toggle()\nprint(led.value())").led).toBe(false);
+  });
+  it('toggle() on a pin that is not an output says so and changes nothing', () => {
+    const r = run(S3, 'p = Pin(4, Pin.IN)\np.toggle()\nprint(p.value())');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/Pin\.toggle\(\) could not run/);
+  });
+  it('toggle() on a Pin made without a mode says so', () => {
+    expect(run(S3, 'p = Pin(4)\np.toggle()\nprint(p.value())').notices.join('|')).toMatch(/Pin\.toggle/);
+  });
+  it('Pin.OUT is the output mode (it used to evaluate to 0, the input mode)', () => {
+    expect(run(S3, 'print(Pin.OUT)\nprint(Pin.IN)').out).toEqual(['1', '0']);
+  });
+  it('value() reads back what an output pin drives, including on()/off()', () => {
+    expect(run(S3, 'p = Pin(2, Pin.OUT)\np.on()\nprint(p.value())\np.off()\nprint(p.value())').out).toEqual(['1', '0']);
+  });
+  it('Pin(n, Pin.OUT, value=1) starts high', () => {
+    expect(run(S3, 'p = Pin(2, Pin.OUT, value=1)\nprint(p.value())').out).toEqual(['1']);
+  });
+  it('Pin(n, value=1) with no mode is an output that starts high', () => {
+    expect(run(S3, 'p = Pin(2, value=1)\nprint(p.value())').out).toEqual(['1']);
+  });
+  it('a Pin instance is callable: p(1) writes and p() reads', () => {
+    expect(run(S3, 'p = Pin(2, Pin.OUT)\np(1)\nprint(p())\np(0)\nprint(p())').out).toEqual(['1', '0']);
+  });
+  it('Pin.irq is refused loudly, with the handler not run', () => {
+    const r = run(S3, 'p = Pin(4, Pin.IN)\np.irq(Pin.IRQ_FALLING)\nprint(5)');
+    expect(r.out).toEqual(['5']);
+    expect(r.notices.join('|')).toMatch(/Pin\.irq\(\) could not run/);
+  });
+  it('Pin.PULL_DOWN and Pin.OPEN_DRAIN are named as not modelled', () => {
+    expect(run(S3, 'p = Pin(4, Pin.IN, Pin.PULL_DOWN)\nprint(1)').notices.join('|')).toMatch(/Pin\(\) pull-down/);
+    expect(run(S3, 'p = Pin(4, Pin.OPEN_DRAIN)\nprint(1)').notices.join('|')).toMatch(/Pin\(\) open-drain/);
+  });
+  it('a Pin method that is not modelled is named, not silent', () => {
+    expect(run(S3, 'p = Pin(2, Pin.OUT)\np.mode()\nprint(1)').notices.join('|')).toMatch(/Pin\.mode\(\) could not run/);
+  });
+  it('Pin.init(Pin.OUT) switches the pin to an output', () => {
+    expect(run(S3, 'p = Pin(2)\np.init(Pin.OUT)\np.toggle()\nprint(p.value())').out).toEqual(['1']);
+  });
+});
+
+describe('machine.PWM', () => {
+  it('freq and duty read back what was set', () => {
+    expect(run(S3, 'pw = PWM(Pin(2))\npw.freq(1000)\nprint(pw.freq())\npw.duty(512)\nprint(pw.duty())\npw.duty_u16(32768)\nprint(pw.duty_u16())').out).toEqual(['1000', '512', '32768']);
+  });
+  it('constructor keywords freq= and duty= are kept', () => {
+    expect(run(S3, 'pw = PWM(Pin(2), freq=2000, duty=256)\nprint(pw.freq())\nprint(pw.duty())').out).toEqual(['2000', '256']);
+  });
+  it('reading freq before it is set says so', () => {
+    const r = run(S3, 'pw = PWM(Pin(2))\nprint(pw.freq())');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/PWM\.freq\(\) could not run/);
+  });
+  it('reading duty before it is set says so', () => {
+    expect(run(S3, 'pw = PWM(Pin(2))\nprint(pw.duty())').notices.join('|')).toMatch(/PWM\.duty\(\) could not run/);
+  });
+  it('an unknown PWM method is named', () => {
+    expect(run(S3, 'pw = PWM(Pin(2))\npw.duty_ns(5)\nprint(1)').notices.join('|')).toMatch(/PWM\.duty_ns\(\) could not run/);
+  });
+});
+
+describe('machine.ADC', () => {
+  const w = (a: any, b: any) => ({ id: a.id + b.id, from: { nodeId: a.n, pinId: a.p }, to: { nodeId: b.n, pinId: b.p } });
+  const v = { id: 'v', kind: 'power-3v3', x: 0, y: 0 } as any;
+  const wired = { components: [v], wires: [w({ id: 'a', n: 'b', p: 'GP26' }, { id: 'c', n: 'v', p: 'OUT' })] };
+  it('read_u16 is 16 bit (a 3.3 V input is full scale, not 4095)', () => {
+    const r = run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read_u16())', wired);
+    expect(Number(r.out[0])).toBeGreaterThan(60000);
+  });
+  it('ADC.read() on a Pico is not a MicroPython method here and is named', () => {
+    expect(run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read())').notices.join('|')).toMatch(/ADC\.read\(\) could not run/);
+  });
+  it('ADC.atten is named as not modelled', () => {
+    expect(run(S3, 'a = ADC(Pin(4))\na.atten(3)\nprint(1)').notices.join('|')).toMatch(/ADC\.atten\(\) could not run/);
+  });
+});

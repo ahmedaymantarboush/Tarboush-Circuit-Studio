@@ -1593,6 +1593,8 @@ function transpileMicroPythonToCLike(src: string): string {
   return `void app_main(void) {\n${out.join('\n')}\n}\n`;
 }
 
+/** machine.Pin class constants as the simulator uses them (the numbers only need to be distinct; real ports differ, UNVERIFIED). */
+const MPY_PIN_CONST: Record<string, number> = { IN: 0, OUT: 1, OPEN_DRAIN: 2, PULL_UP: 1, PULL_DOWN: 2, IRQ_RISING: 1, IRQ_FALLING: 2 };
 const SERIAL_BUF = 4096;
 
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
@@ -2735,6 +2737,91 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private noLedNote(): void {
     this.eepromNote('no-onboard-led', `${this.boardDef.shortName} has no on-board LED`, `The sketch used LED_BUILTIN or Pin('LED'), but ${this.boardDef.name} has no on-board LED in this simulator, so nothing was driven. Wire an LED to a pin and use that pin.`);
+  }
+
+  /** Evaluate MicroPython call arguments: positional values and `name=value` keywords (the transpiler leaves `name=value` as an assignment node). */
+  private mpyArgs(argNodes: ExprNode[], scope: Map<string, any>): { pos: any[]; kw: Record<string, any> } {
+    const pos: any[] = [];
+    const kw: Record<string, any> = {};
+    for (const n of argNodes) {
+      if (n.kind === 'assign' && n.op === '=' && n.target.kind === 'id') kw[n.target.name] = this.evalExpr(n.value, scope);
+      else pos.push(this.evalExpr(n, scope));
+    }
+    return { pos, kw };
+  }
+
+  /** The level of a pin as machine.Pin.value() reports it: an output pin reads back what it drives. */
+  private mpyPinLevel(gpio: number): number {
+    const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
+    if (d && d.mode === 'output') return d.digitalHigh ? 1 : 0;
+    return this.readGpioDigital(gpio);
+  }
+
+  /** machine.Pin(id, mode, pull, value=) and Pin.init(): applies what the simulator models and says so for the rest. */
+  private mpyPinConfig(gpio: number, pos: any[], kw: Record<string, any>, what: string): void {
+    const mode = kw.mode ?? pos[0];
+    const pull = kw.pull ?? pos[1];
+    const value = kw.value;
+    for (const k of Object.keys(kw)) if (!['mode', 'pull', 'value'].includes(k)) this.libcFail(`${what} ${k}`, `the ${k} option is not modelled and was ignored`, 0);
+    if (pos.length > 2 || (kw.value === undefined && pos.length > 2)) this.libcFail(what, 'extra positional options are not modelled and were ignored', 0);
+    if (mode === undefined && value === undefined && pull === undefined) return;
+    if (mode === MPY_PIN_CONST.OPEN_DRAIN) this.libcFail(`${what} open-drain`, 'Pin.OPEN_DRAIN is modelled as a push-pull output (the pin does not float when it is high)', 0);
+    if (pull === MPY_PIN_CONST.PULL_DOWN) this.libcFail(`${what} pull-down`, 'Pin.PULL_DOWN is not modelled; the pin was configured with no pull', 0);
+    const prev = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
+    if (mode === MPY_PIN_CONST.OUT || mode === MPY_PIN_CONST.OPEN_DRAIN || (mode === undefined && value !== undefined)) {
+      const hi = value !== undefined ? Boolean(value) : prev?.mode === 'output' ? prev.digitalHigh : false;
+      this.setGpioState(gpio, { mode: 'output', digitalHigh: hi, pwmDuty: hi ? 1 : 0 });
+    } else {
+      this.setGpioState(gpio, { mode: pull === MPY_PIN_CONST.PULL_UP ? 'input_pullup' : 'input', digitalHigh: false, pwmDuty: 0 });
+    }
+  }
+
+  /** MicroPython constructors and call-syntax objects. Returns undefined when the call is not one of them. */
+  private mpyCall(callee: ExprNode, argNodes: ExprNode[], scope: Map<string, any>): { v: any } | undefined {
+    const isMachine = callee.kind === 'member' && callee.obj.kind === 'id' && callee.obj.name === 'machine';
+    const ctor = callee.kind === 'id' ? callee.name : isMachine ? callee.prop : '';
+    if ((ctor === 'Pin' || ctor === 'PWM') && !this.functions.has(ctor) && (callee.kind === 'id' || isMachine)) {
+      const { pos, kw } = this.mpyArgs(argNodes, scope);
+      if (ctor === 'Pin') {
+        const gpio = this.pinNumber(pos[0] ?? kw.id);
+        this.mpyPinConfig(gpio, pos.slice(1), kw, 'Pin()');
+        return { v: { __pyPin: gpio } };
+      }
+      const gpio = Number(pos[0]?.__pyPin ?? pos[0] ?? 2);
+      const pwm: any = { __pyPwm: gpio };
+      if (pos[1] !== undefined) pwm.freq = Number(pos[1]);
+      if (kw.freq !== undefined) pwm.freq = Number(kw.freq);
+      for (const k of Object.keys(kw)) if (!['freq', 'duty', 'duty_u16'].includes(k)) this.libcFail(`PWM() ${k}`, `the ${k} option is not modelled and was ignored`, 0);
+      const d = kw.duty_u16 !== undefined ? Number(kw.duty_u16) / 65535 : kw.duty !== undefined ? Number(kw.duty) / 1023 : pos[2] !== undefined ? Number(pos[2]) / 1023 : undefined;
+      if (d !== undefined) this.mpyPwmDuty(pwm, d);
+      return { v: pwm };
+    }
+    if (callee.kind === 'member') {
+      const prop = callee.prop;
+      if (prop === 'irq' || prop === 'init') {
+        const o = this.pureValue(callee.obj, scope);
+        if (o && typeof o === 'object' && o.__pyPin !== undefined) {
+          if (prop === 'irq') return { v: this.libcFail('Pin.irq', 'pin interrupts (Pin.irq) are not modelled, so the handler will never run; poll Pin.value() instead', 0) };
+          const { pos, kw } = this.mpyArgs(argNodes, scope);
+          this.mpyPinConfig(o.__pyPin, pos, kw, 'Pin.init()');
+          return { v: 0 };
+        }
+      }
+    }
+    if (callee.kind === 'id') {
+      const o = this.lookupVar(callee.name, scope);
+      if (o && typeof o === 'object' && !Array.isArray(o) && o.__pyPin !== undefined) {
+        // a Pin instance is callable: p() reads, p(1) writes
+        const args = argNodes.map((a) => this.evalExpr(a, scope));
+        return { v: this.invokeMethod(o, callee, 'value', args, scope) };
+      }
+    }
+    return undefined;
+  }
+
+  private mpyPwmDuty(pwm: any, frac: number): void {
+    pwm.duty = Math.max(0, Math.min(1, frac));
+    this.setGpioState(pwm.__pyPwm, { mode: 'pwm', digitalHigh: pwm.duty >= 0.5, pwmDuty: pwm.duty });
   }
 
   private setGpioState(gpio: number | string, state: McuPinDriveState): void {
@@ -3914,6 +4001,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           ? this.evalExpr(expr.t, scope)
           : this.evalExpr(expr.f, scope);
       case 'member': {
+        if (this.languageMode === 'micropython' && expr.obj.kind === 'id' && expr.obj.name === 'Pin' && !this.lookupVar('Pin', scope) && Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)) return MPY_PIN_CONST[expr.prop];
         const obj = this.evalExpr(expr.obj, scope);
         if (obj && typeof obj === 'object') return obj[expr.prop] ?? 0;
         return 0;
@@ -3966,6 +4054,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (callee.kind === 'member' && callee.obj.kind === 'id' && callee.obj.name === 'EEPROM' && (callee.prop === 'get' || callee.prop === 'put')) {
       const r = this.eepromGetPut(callee.prop, argNodes, scope);
       if (r !== undefined) return r;
+    }
+    if (this.languageMode === 'micropython') {
+      const mp = this.mpyCall(callee, argNodes, scope);
+      if (mp !== undefined) return mp.v;
     }
     const args = argNodes.map((a) => this.evalExpr(a, scope));
     const calleeName = callee.kind === 'id' ? callee.name : callee.kind === 'member' ? callee.prop : '';
@@ -5544,26 +5636,51 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'ADC') return this.invokeBuiltin('ADC', args);
     }
     if (obj.__pyPin !== undefined) {
-      if (method === 'value') {
-        if (args.length === 0) return this.readGpioDigital(obj.__pyPin);
-        const hi = Boolean(args[0]);
-        this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: hi, pwmDuty: hi ? 1 : 0 });
-        return 0;
-      }
-      if (method === 'on' || method === 'high') {
-        this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: true, pwmDuty: 1 });
-      }
-      if (method === 'off' || method === 'low') {
-        this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: false, pwmDuty: 0 });
+      switch (method) {
+        case 'value':
+          if (args.length === 0) return this.mpyPinLevel(obj.__pyPin);
+          this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: Boolean(args[0]), pwmDuty: args[0] ? 1 : 0 });
+          return 0;
+        case 'on': case 'high':
+          this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: true, pwmDuty: 1 });
+          return 0;
+        case 'off': case 'low':
+          this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: false, pwmDuty: 0 });
+          return 0;
+        case 'toggle': {
+          const d = this.pinDrives[`${this.board.id}:GPIO${obj.__pyPin}`];
+          if (obj.__pyPin !== NO_LED && !(d && d.mode === 'output')) return this.libcFail('Pin.toggle', 'toggle() on a pin that is not set up as an output (Pin.OUT); nothing changed', 0);
+          const hi = obj.__pyPin === NO_LED ? true : !this.mpyPinLevel(obj.__pyPin);
+          this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: hi, pwmDuty: hi ? 1 : 0 });
+          return 0;
+        }
+        default:
+          return this.libcFail(`Pin.${method}`, `Pin.${method}() is not modelled; it returned 0 and did nothing`, 0);
       }
     }
-    if (obj.__pyPwm !== undefined && (method === 'duty_u16' || method === 'duty')) {
-      const denom = method === 'duty_u16' ? 65535 : 1023;
-      const duty = Math.max(0, Math.min(1, Number(args[0] ?? 0) / denom));
-      this.setGpioState(obj.__pyPwm, { mode: 'pwm', digitalHigh: duty >= 0.5, pwmDuty: duty });
+    if (obj.__pyPwm !== undefined) {
+      switch (method) {
+        case 'duty_u16': case 'duty': {
+          const denom = method === 'duty_u16' ? 65535 : 1023;
+          if (args.length > 0) { this.mpyPwmDuty(obj, Number(args[0]) / denom); return 0; }
+          if (obj.duty === undefined) return this.libcFail(`PWM.${method}`, 'the duty was read before it was set; the power-on duty is not modelled, 0 was returned', 0);
+          return Math.round(obj.duty * denom);
+        }
+        case 'freq':
+          if (args.length > 0) { obj.freq = Number(args[0]); return 0; }
+          if (obj.freq === undefined) return this.libcFail('PWM.freq', 'the frequency was read before it was set; the default is not modelled, 0 was returned', 0);
+          return obj.freq;
+        case 'deinit':
+          this.setGpioState(obj.__pyPwm, { mode: 'input', digitalHigh: false, pwmDuty: 0 });
+          return 0;
+        default:
+          return this.libcFail(`PWM.${method}`, `PWM.${method}() is not modelled; it returned 0 and did nothing`, 0);
+      }
     }
-    if (obj.__pyAdc !== undefined && (method === 'read_u16' || method === 'read')) {
-      return this.readAnalogRaw(obj.__pyAdc);
+    if (obj.__pyAdc !== undefined) {
+      if (method === 'read_u16') return Math.round((this.readAnalogRaw12(obj.__pyAdc) * 65535) / 4095); // 12-bit conversion scaled to 16 bits (scaling UNVERIFIED)
+      if (method === 'read' && !this.isPico()) return this.readAnalogRaw12(obj.__pyAdc);
+      return this.libcFail(`ADC.${method}`, `ADC.${method}() is not modelled on this board; it returned 0`, 0);
     }
 
     if (obj.__wifi) return this.invokeWifi(method, args);
