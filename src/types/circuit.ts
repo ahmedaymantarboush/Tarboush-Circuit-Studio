@@ -288,6 +288,8 @@ export interface BoardRevision {
   id: string;
   /** Shown in the board options: says which revision it is and what differs. */
   label: string;
+  /** Arabic label for the Arabic interface. */
+  labelAr: string;
   builtInLedGpio?: number;
 }
 

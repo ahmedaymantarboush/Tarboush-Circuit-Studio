@@ -1,4 +1,4 @@
-import type { BoardDefinition, BoardRevision, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType } from '../types/circuit';
+import type { BoardDefinition, BoardRevision, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType, TcsBoard } from '../types/circuit';
 
 function dualHeaderPins(
   leftSpecs: Array<{
@@ -783,9 +783,15 @@ function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<num
 const camNote = (fn: string) => `Wired on-board to camera ${fn} (usable as GPIO when the camera is off)`;
 /** DevKitC-1 user guide, Hardware Revision Details: the initial version has the RGB LED on GPIO48, v1.1 on GPIO38. */
 const DEVKITC1_REVISIONS: BoardRevision[] = [
-  { id: 'initial', label: 'Initial version (RGB LED on GPIO48)', builtInLedGpio: 48 },
-  { id: 'v1.1', label: 'v1.1 (RGB LED on GPIO38)', builtInLedGpio: 38 },
+  { id: 'initial', label: 'Initial version (RGB LED on GPIO48)', labelAr: 'النسخة الأولى (الـ LED الملوّن على GPIO48)', builtInLedGpio: 48 },
+  { id: 'v1.1', label: 'v1.1 (RGB LED on GPIO38)', labelAr: 'النسخة v1.1 (الـ LED الملوّن على GPIO38)', builtInLedGpio: 38 },
 ];
+
+/** Text of the revision selector in Board options. */
+export const REVISION_TEXT = {
+  EN: { title: 'Board revision (vendor hardware versions)', note: 'Takes effect the next time the simulation starts.', dflt: 'default' },
+  AR: { title: 'نسخة اللوحة (إصدارات العتاد من الشركة المصنّعة)', note: 'يسري التغيير عند بدء المحاكاة في المرة القادمة.', dflt: 'الافتراضي' },
+} as const;
 
 const esp32S3CamLayout = dualHeaderPins(
   [
@@ -2235,6 +2241,11 @@ export interface StarterTemplateOption {
   language: LanguageMode;
   fileName: string;
   code: string;
+}
+
+/** Starter templates for a board that is already in a project: uses the board's own revision (LED pin). */
+export function getStarterTemplatesForProjectBoard(board: TcsBoard, customBoards: BoardDefinition[] = []): StarterTemplateOption[] {
+  return getStarterTemplatesForBoard(getBoardDefinition(board.boardKind, customBoards, board.revision));
 }
 
 export function getStarterTemplatesForBoard(board: BoardDefinition): StarterTemplateOption[] {

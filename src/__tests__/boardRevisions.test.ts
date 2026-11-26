@@ -56,3 +56,30 @@ it('a user-defined (custom) board keeps its own definition whatever revision id 
   expect(getBoardDefinition('my-board', [mine], 'v1.1')).toBe(mine);
   expect(getBoardDefinition('my-board', [mine], 'v1.1').builtInLedGpio).toBe(48);
 });
+
+import { REVISION_TEXT, getStarterTemplatesForProjectBoard } from '../catalog/mcuCatalog';
+
+describe('starter firmware for a board in a project uses its revision', () => {
+  const board = (kind: string, revision?: string) => project(kind, revision).boards[0];
+  it.each(KINDS)('%s: every starter template writes GPIO48 by default and GPIO38 on v1.1', (kind) => {
+    const dflt = getStarterTemplatesForProjectBoard(board(kind));
+    const v11 = getStarterTemplatesForProjectBoard(board(kind, 'v1.1'));
+    expect(dflt.length).toBeGreaterThanOrEqual(4);
+    expect(v11.map((t) => t.id)).toEqual(dflt.map((t) => t.id));
+    const led = (code: string) => (/(?:GPIO_NUM_|LED_PIN |LED_GPIO |Pin\()(\d+)/.exec(code) ?? [])[1];
+    for (const t of dflt.filter((t) => led(t.code))) expect(led(t.code)).toBe('48');
+    for (const t of v11.filter((t) => led(t.code))) expect(led(t.code)).toBe('38');
+    expect(v11.filter((t) => led(t.code)).length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('revision selector text exists in Arabic', () => {
+  it('title, note, default word and both revision labels are Arabic and keep the GPIO number', () => {
+    const arabic = /[\u0600-\u06FF]/;
+    for (const v of Object.values(REVISION_TEXT.AR)) expect(v).toMatch(arabic);
+    const [a, b] = getBoardDefinition('esp32-s3').revisions!;
+    expect(a.labelAr).toMatch(arabic); expect(a.labelAr).toContain('GPIO48');
+    expect(b.labelAr).toMatch(arabic); expect(b.labelAr).toContain('GPIO38');
+    expect(REVISION_TEXT.EN.note).toMatch(/next time/);
+  });
+});

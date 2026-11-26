@@ -56,6 +56,7 @@ import {
   getBoardDefinition,
   getDefaultSdkConfig,
   getStarterTemplatesForBoard,
+  getStarterTemplatesForProjectBoard,
   isEspBoard,
 } from './catalog/mcuCatalog';
 import {
@@ -584,7 +585,7 @@ export function App() {
     project.boards.find((b) => b.id === project.activeBoardId) ?? project.boards[0];
   activeBoardIdRef.current = activeBoard?.id ?? '';
   const activeBoardDef = activeBoard
-    ? getBoardDefinition(activeBoard.boardKind, customBoards)
+    ? getBoardDefinition(activeBoard.boardKind, customBoards, activeBoard.revision)
     : undefined;
   const activeFiles = activeBoard ? project.fileGroups[activeBoard.activeFileGroupId] ?? [] : [];
   const activeFile = activeFiles[activeFileIndex] ?? activeFiles[0];
@@ -1499,7 +1500,7 @@ export function App() {
                             style={{ flex: 1, minWidth: 130 }}
                             value=""
                             onChange={(e) => {
-                              const tpl = getStarterTemplatesForBoard(activeBoardDef).find((t) => t.id === e.target.value);
+                              const tpl = getStarterTemplatesForProjectBoard(activeBoard, customBoards).find((t) => t.id === e.target.value);
                               if (!tpl) return;
                               setProject((p) => ({
                                 ...p,
@@ -1516,7 +1517,7 @@ export function App() {
                             }}
                           >
                             <option value="">Starter Templates...</option>
-                            {getStarterTemplatesForBoard(activeBoardDef).map((t) => (
+                            {getStarterTemplatesForProjectBoard(activeBoard, customBoards).map((t) => (
                               <option key={t.id} value={t.id}>[{t.language.toUpperCase()}] {t.title}</option>
                             ))}
                           </select>
@@ -2197,6 +2198,7 @@ export function App() {
           board={boardOptionsBoard}
           boardDef={boardOptionsDef}
           canDelete={project.boards.length > 1}
+          lang={uiLang}
           onUpdateBoard={(patch) =>
             setProject((p) => ({
               ...p,
