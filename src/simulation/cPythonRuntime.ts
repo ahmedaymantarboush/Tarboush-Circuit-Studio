@@ -135,6 +135,9 @@ class YieldSleepSignal {
   constructor(public durationMs: number) {}
 }
 
+/** ESP32-S3 measurable input range per attenuation, mV: 0 dB, 2.5 dB, 6 dB, 12 dB (ESP-IDF v4.4 ESP32-S3 ADC doc, and the ESP FAQ for 12 dB). */
+const S3_ADC_RANGE_MV = [950, 1250, 1750, 3100];
+
 const C_TYPE_KEYWORDS = new Set([
   'void', 'int', 'char', 'float', 'double', 'long', 'short', 'bool', 'boolean', 'byte',
   'uint8_t', 'uint16_t', 'uint32_t', 'int8_t', 'int16_t', 'int32_t', 'size_t',
@@ -226,6 +229,8 @@ function preprocessCCode(raw: string): { code: string; defines: Map<string, stri
   return { code, defines };
 }
 
+const PLACEMENT_ATTRIBUTES = new Set(['IRAM_ATTR', 'ICACHE_RAM_ATTR', 'DRAM_ATTR', 'RTC_DATA_ATTR', 'RTC_NOINIT_ATTR', 'EXT_RAM_ATTR', 'PROGMEM', 'IRAM_ATTR_']);
+
 function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -307,7 +312,8 @@ function tokenizeC(code: string): Token[] {
     i++;
   }
   tokens.push({ type: 'eof', value: '', line });
-  return tokens;
+  // Placement attributes change where code or data lives in flash and RAM, not what it does: skip them.
+  return tokens.filter((t) => !(t.type === 'id' && PLACEMENT_ATTRIBUTES.has(t.value)));
 }
 
 class CParser {
@@ -892,6 +898,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private setupCalled = false;
   private arduinoMode = false;
   private ledcChannels = new Map<number, { gpio: number; duty: number; resolutionBits: number }>();
+  private ledcTimers = new Map<number, { bits: number; freq: number }>();
+  private ledcArduino = new Map<number, { freq: number; bits: number; pin: number }>(); // Arduino channel -> setup
+  private ledcPinChannel = new Map<number, number>(); // pin -> channel (core 3.x ledcAttach)
+  private adcAtten = new Map<string, number>();
+  private adcDefaultAtten = 3;
+  private adcReadBits = 12;
+  private idfAdcBits = 12;
+  private oneshotBits = new Map<string, number>();
+  private rngState: number | null = null;
+  private unsupportedSeen = new Set<string>();
+  /** Edge interrupts: gpio -> handler function name, edge mask (1 rising, 2 falling), last level seen. */
+  private isrs = new Map<number, { fn: string; mask: number; last: number }>();
+  private intrType = new Map<number, number>();
   private neoPixels: Array<[number, number, number]> = Array.from({ length: 16 }, () => [0, 0, 0]);
   private avrPorts: Record<'A' | 'B' | 'C' | 'D', { ddr: number; port: number }> = {
     A: { ddr: 0, port: 0 },
@@ -1019,7 +1038,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       GPIO_PIN_RESET: 0,
       LEDC_LOW_SPEED_MODE: 0,
       LEDC_HIGH_SPEED_MODE: 0,
-      LEDC_TIMER_0: 0,
+      LEDC_TIMER_0: 0, LEDC_TIMER_1: 1, LEDC_TIMER_2: 2, LEDC_TIMER_3: 3,
+      LEDC_TIMER_1_BIT: 1, LEDC_TIMER_2_BIT: 2, LEDC_TIMER_3_BIT: 3, LEDC_TIMER_4_BIT: 4, LEDC_TIMER_5_BIT: 5, LEDC_TIMER_6_BIT: 6, LEDC_TIMER_7_BIT: 7, LEDC_TIMER_9_BIT: 9, LEDC_TIMER_11_BIT: 11, LEDC_TIMER_13_BIT: 13, LEDC_TIMER_14_BIT: 14,
+      LEDC_CHANNEL_4: 4, LEDC_CHANNEL_5: 5, LEDC_CHANNEL_6: 6, LEDC_CHANNEL_7: 7,
+      // ADC attenuation: Arduino names, legacy IDF names and IDF 5 names (11 dB and 12 dB are the same setting on the S3)
+      ADC_0db: 0, ADC_2_5db: 1, ADC_6db: 2, ADC_11db: 3,
+      ADC_ATTEN_DB_0: 0, ADC_ATTEN_DB_2_5: 1, ADC_ATTEN_DB_6: 2, ADC_ATTEN_DB_11: 3, ADC_ATTEN_DB_12: 3,
+      ADC_WIDTH_BIT_9: 0, ADC_WIDTH_BIT_10: 1, ADC_WIDTH_BIT_11: 2, ADC_WIDTH_BIT_12: 3, ADC_WIDTH_MAX: 4,
+      ADC_BITWIDTH_DEFAULT: 0, ADC_BITWIDTH_9: 9, ADC_BITWIDTH_10: 10, ADC_BITWIDTH_11: 11, ADC_BITWIDTH_12: 12,
+      ESP: { __esp: true },
+      // attachInterrupt modes: the AVR core numbers them differently from the ESP32 core
+      ...(this.boardDef.family === 'avr8' ? { CHANGE: 1, FALLING: 2, RISING: 3 } : { RISING: 1, FALLING: 2, CHANGE: 3 }),
+      GPIO_INTR_DISABLE: 0, GPIO_INTR_POSEDGE: 1, GPIO_INTR_NEGEDGE: 2, GPIO_INTR_ANYEDGE: 3,
       LEDC_TIMER_8_BIT: 8,
       LEDC_TIMER_10_BIT: 10,
       LEDC_TIMER_12_BIT: 12,
@@ -1670,17 +1700,44 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.callbacks.readPinVoltage(gpio) >= 1.65 ? 1 : 0;
   }
 
-  private readAnalogRaw(pinOrChan: number): number {
-    let v = 0;
-    const pMatch = this.boardDef.pins.find((p) => p.gpioNumber === pinOrChan || p.adcChannel === pinOrChan);
-    if (pMatch) {
-      v = this.callbacks.readPinVoltage(pMatch.id);
-    } else {
-      v = this.callbacks.readPinVoltage(pinOrChan);
+  private isS3(): boolean {
+    return /s3/i.test(this.boardDef.kind) || /s3/i.test(String(this.boardDef.familyLabel ?? ''));
+  }
+
+  private adcPin(pinOrChan: number) {
+    return this.boardDef.pins.find((p) => p.gpioNumber === pinOrChan || p.adcChannel === pinOrChan);
+  }
+
+  /** Volts at the pin, as the ADC front end sees it. */
+  private adcVolts(pinOrChan: number): number {
+    const pMatch = this.adcPin(pinOrChan);
+    return pMatch ? this.callbacks.readPinVoltage(pMatch.id) : this.callbacks.readPinVoltage(pinOrChan);
+  }
+
+  /** Attenuation setting (0 0 dB, 1 2.5 dB, 2 6 dB, 3 12 dB) of one pin. */
+  private adcAttenOf(pinOrChan: number): number {
+    const id = this.adcPin(pinOrChan)?.id ?? String(pinOrChan);
+    return this.adcAtten.get(id) ?? this.adcDefaultAtten;
+  }
+
+  /** Raw count at 12 bit. S3: the full-scale voltage is the attenuation range (ESP-IDF docs). Other boards keep the plain VDD-linear model. */
+  private readAnalogRaw12(pinOrChan: number): number {
+    const v = this.adcVolts(pinOrChan);
+    if (this.boardDef.family === 'avr8') {
+      return Math.round(Math.max(0, Math.min(1, v / Math.max(1, this.boardDef.operatingVoltage))) * 1023);
     }
-    const maxAdc = this.boardDef.family === 'avr8' ? 1023 : 4095;
-    const norm = Math.max(0, Math.min(1, v / Math.max(1, this.boardDef.operatingVoltage)));
-    return Math.round(norm * maxAdc);
+    const fullScaleV = this.isS3() ? S3_ADC_RANGE_MV[this.adcAttenOf(pinOrChan)] / 1000 : this.boardDef.operatingVoltage;
+    return Math.round(Math.max(0, Math.min(1, v / Math.max(0.001, fullScaleV))) * 4095);
+  }
+
+  private scaleAdcBits(raw12: number, bits: number): number {
+    if (this.boardDef.family === 'avr8') return raw12;
+    const b = Math.max(1, Math.min(16, Math.trunc(bits) || 12));
+    return b === 12 ? raw12 : b < 12 ? raw12 >> (12 - b) : raw12 << (b - 12);
+  }
+
+  private readAnalogRaw(pinOrChan: number): number {
+    return this.scaleAdcBits(this.readAnalogRaw12(pinOrChan), this.adcReadBits);
   }
 
   /**
@@ -1690,6 +1747,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.simTimeMs += dtMs;
     if (this.radio) this.radioEngine();
     const maxOpsPerTick = 4500;
+    this.pollInterrupts();
 
     // Sync AVR bare-metal DDRx/PORTx registers if modified directly in code
     for (const task of this.tasks) {
@@ -1738,6 +1796,31 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     // Also update AVR / STM32 bare-metal port registers if mutated in globalScope
     this.syncBareMetalRegisters();
+  }
+
+  /** Edge interrupts are polled once per solver frame: an edge pair inside one frame is lost, like the pin latency gap. */
+  private pollInterrupts(): void {
+    for (const [gpio, isr] of this.isrs) { 
+      const level = this.readGpioDigital(gpio);
+      if (level === isr.last) continue;
+      const rising = level === 1;
+      isr.last = level;
+      if ((rising && isr.mask & 1) || (!rising && isr.mask & 2)) this.callUserFunctionSync(isr.fn, []);
+    }
+  }
+
+  private callUserFunctionSync(name: string, args: any[]): any {
+    const userFn = this.functions.get(name);
+    if (!userFn) return 0;
+    const local = new Scope();
+    userFn.params.forEach((p, idx) => local.set(p, args[idx] ?? 0));
+    try {
+      for (const st of userFn.body) this.execSyncStmt(st, local);
+    } catch (sig) {
+      if (sig instanceof ReturnSignal) return sig.value;
+      if (!(sig instanceof YieldSleepSignal)) throw sig;
+    }
+    return 0;
   }
 
   private syncBareMetalRegisters(): void {
@@ -2035,6 +2118,27 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     if (callee.kind === 'id') {
       const fnName = callee.name;
+      // Interrupt handlers are passed by function name
+      if (fnName === 'attachInterrupt' && argNodes[1]?.kind === 'id') {
+        const gpio = Number(args[0] ?? 0);
+        const mode = Number(args[2] ?? 3);
+        const mask = this.boardDef.family === 'avr8' ? (mode === 3 ? 1 : mode === 2 ? 2 : mode === 1 ? 3 : 0) : mode === 1 ? 1 : mode === 2 ? 2 : mode === 3 ? 3 : 0;
+        this.isrs.set(gpio, { fn: argNodes[1].name, mask, last: this.readGpioDigital(gpio) });
+        return 0;
+      }
+      if (fnName === 'gpio_isr_handler_add' && argNodes[1]?.kind === 'id') {
+        const gpio = Number(args[0] ?? 0);
+        this.isrs.set(gpio, { fn: argNodes[1].name, mask: this.intrType.get(gpio) ?? 0, last: this.readGpioDigital(gpio) });
+        return 0;
+      }
+      // bitSet / bitClear / bitWrite change their first argument (an Arduino macro on an lvalue)
+      if ((fnName === 'bitSet' || fnName === 'bitClear' || fnName === 'bitWrite') && argNodes[0]?.kind === 'id') {
+        const bit = Number(args[1] ?? 0);
+        const set = fnName === 'bitSet' || (fnName === 'bitWrite' && Boolean(args[2]));
+        const cur = Number(args[0] ?? 0);
+        this.assignVar(argNodes[0].name, set ? cur | (1 << bit) : cur & ~(1 << bit), scope);
+        return 0;
+      }
       if (fnName === '__newarr') {
         const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[0] ?? 0)) || 0));
         return new Array(n).fill(0);
@@ -2063,6 +2167,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         return 0;
       }
+      this.reportUnsupported(fnName);
       return 0;
     }
 
@@ -2124,6 +2229,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private invokeBuiltin(name: string, args: any[]): any {
+    const ext = this.invokeCoreExtras(name, args);
+    if (ext !== undefined) return ext;
     switch (name) {
       // ---- ESP-IDF API (available on all ESP MCUs) ----
       case 'gpio_reset_pin':
@@ -2308,49 +2415,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const n = Number(args[0] ?? 0);
         return n === 0 ? 'ESP_OK' : n === ESP_ERR_NOT_FOUND ? 'ESP_ERR_NOT_FOUND' : n === ESP_ERR_INVALID_STATE ? 'ESP_ERR_INVALID_STATE' : n === -1 ? 'ESP_FAIL' : `0x${(n >>> 0).toString(16)}`;
       }
-      case 'ledc_timer_config':
-        return 0;
-      case 'ledc_channel_config': {
-        const ch = args[0];
-        if (ch && typeof ch === 'object') {
-          this.ledcChannels.set(Number(ch.channel ?? 0), {
-            gpio: Number(ch.gpio_num ?? 2),
-            duty: Number(ch.duty ?? 0),
-            resolutionBits: 8,
-          });
-        }
-        return 0;
-      }
-      case 'ledc_set_duty': {
-        const channel = Number(args[1]);
-        const duty = Number(args[2]);
-        const entry = this.ledcChannels.get(channel);
-        if (entry) entry.duty = duty;
-        return 0;
-      }
-      case 'ledc_update_duty': {
-        const channel = Number(args[1]);
-        const entry = this.ledcChannels.get(channel);
-        if (entry) {
-          const norm = Math.max(0, Math.min(1, entry.duty / 255));
-          this.setGpioState(entry.gpio, { mode: 'pwm', digitalHigh: norm >= 0.5, pwmDuty: norm });
-          this.callbacks.onProtocolEvent({
-            bus: 'PWM',
-            boardId: this.board.id,
-            summary: `LEDC CH${channel} GPIO${entry.gpio} -> ${Math.round(norm * 100)}%`,
-            detail: `duty=${entry.duty}/255`,
-          });
-        }
-        return 0;
-      }
-      case 'adc1_config_width':
-      case 'adc1_config_channel_atten':
-      case 'adc_oneshot_new_unit':
-      case 'adc_oneshot_config_channel':
-        return 0;
-      case 'adc1_get_raw':
-      case 'adc_oneshot_read':
-        return this.readAnalogRaw(Number(args[0] ?? 0));
       case 'i2c_param_config':
       case 'i2c_driver_install':
         this.callbacks.onProtocolEvent({
@@ -2641,6 +2705,237 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** A call the interpreter does not implement: tell the user once, instead of silently doing nothing. */
+  private reportUnsupported(name: string): void {
+    if (C_TYPE_KEYWORDS.has(name) || this.unsupportedSeen.has(name)) return;
+    this.unsupportedSeen.add(name);
+    this.callbacks.onProtocolEvent({
+      bus: 'Sim',
+      boardId: this.board.id,
+      summary: `${name}() is not implemented in the simulator`,
+      detail: 'The call returned 0 and did nothing. The code is not wrong for real hardware; the simulator cannot run this function yet.',
+    });
+  }
+
+  private nextRandom(): number {
+    if (this.rngState === null) return Math.random();
+    // mulberry32: small, deterministic, good enough for randomSeed() repeatability
+    this.rngState = (this.rngState + 0x6d2b79f5) >>> 0;
+    let t = this.rngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  private ledcDrive(gpio: number, duty: number, bits: number, freq?: number): void {
+    const norm = Math.max(0, Math.min(1, duty / 2 ** bits));
+    this.setGpioState(gpio, { mode: 'pwm', digitalHigh: norm >= 0.5, pwmDuty: norm });
+    this.callbacks.onProtocolEvent({
+      bus: 'PWM',
+      boardId: this.board.id,
+      summary: `LEDC GPIO${gpio} -> ${Math.round(norm * 100)}%`,
+      detail: `duty=${duty}/${2 ** bits}${freq ? `, ${freq} Hz` : ''}`,
+    });
+  }
+
+  /** Arduino ledc*: the first argument is a pin (core 3.x, after ledcAttach) or a channel (core 2.x). */
+  private ledcResolve(x: number): { ch: number; setup: { freq: number; bits: number; pin: number } } | undefined {
+    const ch = this.ledcPinChannel.has(x) ? this.ledcPinChannel.get(x)! : x;
+    const setup = this.ledcArduino.get(ch);
+    return setup ? { ch, setup } : undefined;
+  }
+
+  /** Arduino core and ESP-IDF calls with real behaviour. Returns undefined when the name is not handled here. */
+  private invokeCoreExtras(name: string, args: any[]): any {
+    const n = (i: number) => Number(args[i] ?? 0);
+    switch (name) {
+      // ---- math ----
+      case 'abs': return Math.abs(n(0));
+      case 'min': return Math.min(n(0), n(1));
+      case 'max': return Math.max(n(0), n(1));
+      case 'sq': return n(0) * n(0);
+      case 'round': case 'roundf': return n(0) < 0 ? -Math.round(-n(0)) : Math.round(n(0));
+      case 'trunc': case 'truncf': return Math.trunc(n(0));
+      case 'tan': case 'tanf': return Math.tan(n(0));
+      case 'atan': return Math.atan(n(0));
+      case 'atan2': return Math.atan2(n(0), n(1));
+      case 'asin': return Math.asin(n(0));
+      case 'acos': return Math.acos(n(0));
+      case 'log': case 'logf': return Math.log(n(0));
+      case 'log10': return Math.log10(n(0));
+      case 'exp': case 'expf': return Math.exp(n(0));
+      case 'fmod': return n(0) % n(1);
+      case 'cbrt': return Math.cbrt(n(0));
+      case 'radians': return (n(0) * Math.PI) / 180;
+      case 'degrees': return (n(0) * 180) / Math.PI;
+      // ---- bits ----
+      case 'bitRead': return (n(0) >>> n(1)) & 1;
+      case 'lowByte': return n(0) & 0xff;
+      case 'highByte': return (n(0) >>> 8) & 0xff;
+      // ---- random ----
+      case 'randomSeed': this.rngState = n(0) >>> 0; return 0;
+      case 'random': {
+        const lo = args.length >= 2 ? n(0) : 0;
+        const hi = args.length >= 2 ? n(1) : n(0);
+        if (hi <= lo) return lo;
+        return lo + Math.floor(this.nextRandom() * (hi - lo));
+      }
+      // ---- interrupts ----
+      case 'digitalPinToInterrupt': return n(0);
+      case 'detachInterrupt': case 'gpio_isr_handler_remove': this.isrs.delete(n(0)); return 0;
+      case 'noInterrupts': case 'interrupts': case 'cli': case 'sei': case 'gpio_install_isr_service': case 'gpio_uninstall_isr_service':
+      case 'gpio_intr_enable': case 'gpio_intr_disable': return 0;
+      case 'gpio_set_intr_type': this.intrType.set(n(0), n(1)); { const r = this.isrs.get(n(0)); if (r) r.mask = n(1) & 3; } return 0;
+      // ---- chip info ----
+      case 'getCpuFrequencyMhz': return this.boardDef.clockMhz;
+      // ---- ADC (Arduino) ----
+      case 'analogReadResolution': case 'analogSetWidth': this.adcReadBits = Math.max(1, Math.min(16, n(0))); return 0;
+      case 'analogSetAttenuation': this.adcDefaultAtten = Math.max(0, Math.min(3, n(0))); this.adcAtten.clear(); return 0;
+      case 'analogSetPinAttenuation': this.adcAtten.set(this.adcPin(n(0))?.id ?? String(n(0)), Math.max(0, Math.min(3, n(1)))); return 0;
+      case 'analogReadMilliVolts': {
+        const v = this.adcVolts(n(0)) * 1000;
+        const cap = this.isS3() ? S3_ADC_RANGE_MV[this.adcAttenOf(n(0))] : this.boardDef.operatingVoltage * 1000;
+        return Math.round(Math.max(0, Math.min(cap, v)));
+      }
+      // ---- ADC (ESP-IDF) ----
+      case 'adc1_config_width': this.idfAdcBits = 9 + Math.max(0, Math.min(3, n(0))); return 0;
+      case 'adc1_config_channel_atten': this.adcAtten.set(this.adcPin(n(0))?.id ?? String(n(0)), Math.max(0, Math.min(3, n(1)))); return 0;
+      case 'adc1_get_raw': return this.scaleAdcBits(this.readAnalogRaw12(n(0)), this.idfAdcBits);
+      case 'adc_oneshot_new_unit': if (args[1] && args[1].__ref) args[1].set({ __adcUnit: true }); return 0;
+      case 'adc_oneshot_config_channel': {
+        const cfg = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as Record<string, any>;
+        const id = this.adcPin(n(1))?.id ?? String(n(1));
+        this.adcAtten.set(id, Math.max(0, Math.min(3, Number(cfg.atten ?? 3))));
+        const bw = Number(cfg.bitwidth ?? 0);
+        this.oneshotBits.set(id, bw >= 9 && bw <= 12 ? bw : 12);
+        return 0;
+      }
+      case 'adc_oneshot_read': {
+        const id = this.adcPin(n(1))?.id ?? String(n(1));
+        const raw = this.scaleAdcBits(this.readAnalogRaw12(n(1)), this.oneshotBits.get(id) ?? 12);
+        if (args[2] && args[2].__ref) args[2].set(raw);
+        return 0;
+      }
+      // ---- LEDC (Arduino) ----
+      case 'ledcSetup': {
+        const ch = n(0);
+        this.ledcArduino.set(ch, { freq: n(1), bits: Math.max(1, Math.min(14, n(2))), pin: -1 });
+        return n(1);
+      }
+      case 'ledcAttachPin': {
+        const setup = this.ledcArduino.get(n(1));
+        if (setup) setup.pin = n(0);
+        return 0;
+      }
+      case 'ledcAttach': {
+        const pin = n(0);
+        const ch = this.ledcPinChannel.get(pin) ?? this.ledcArduino.size;
+        this.ledcArduino.set(ch, { freq: n(1), bits: Math.max(1, Math.min(14, n(2))), pin });
+        this.ledcPinChannel.set(pin, ch);
+        return 1;
+      }
+      case 'ledcAttachChannel': {
+        this.ledcArduino.set(n(3), { freq: n(1), bits: Math.max(1, Math.min(14, n(2))), pin: n(0) });
+        this.ledcPinChannel.set(n(0), n(3));
+        return 1;
+      }
+      case 'ledcWrite': {
+        const r = this.ledcResolve(n(0));
+        if (!r || r.setup.pin < 0) return 0;
+        this.ledcChannels.set(r.ch, { gpio: r.setup.pin, duty: n(1), resolutionBits: r.setup.bits });
+        this.ledcDrive(r.setup.pin, n(1), r.setup.bits, r.setup.freq);
+        return 0;
+      }
+      case 'ledcWriteTone': {
+        const r = this.ledcResolve(n(0));
+        if (!r || r.setup.pin < 0) return 0;
+        r.setup.freq = n(1);
+        this.ledcChannels.set(r.ch, { gpio: r.setup.pin, duty: 2 ** (r.setup.bits - 1), resolutionBits: r.setup.bits });
+        if (n(1) <= 0) {
+          this.setGpioState(r.setup.pin, { mode: 'output', digitalHigh: false, pwmDuty: 0 });
+          this.callbacks.onBuzzerFreq?.(0);
+          return 0;
+        }
+        this.ledcDrive(r.setup.pin, 2 ** (r.setup.bits - 1), r.setup.bits, n(1));
+        this.callbacks.onBuzzerFreq?.(n(1));
+        return n(1);
+      }
+      case 'ledcRead': { const r = this.ledcResolve(n(0)); return r ? this.ledcChannels.get(r.ch)?.duty ?? 0 : 0; }
+      case 'ledcReadFreq': { const r = this.ledcResolve(n(0)); return r ? r.setup.freq : 0; }
+      case 'ledcDetach': case 'ledcDetachPin': {
+        const pin = this.ledcPinChannel.has(n(0)) ? n(0) : this.ledcArduino.get(n(0))?.pin ?? -1;
+        if (pin >= 0) this.setGpioState(pin, { mode: 'input', digitalHigh: false, pwmDuty: 0 });
+        return 0;
+      }
+      // ---- LEDC (ESP-IDF): the duty range is 2^duty_resolution of the channel's timer ----
+      case 'ledc_timer_config': {
+        const t = args[0];
+        if (t && typeof t === 'object') this.ledcTimers.set(Number(t.timer_num ?? 0), { bits: Number(t.duty_resolution ?? 8) || 8, freq: Number(t.freq_hz ?? 0) });
+        return 0;
+      }
+      case 'ledc_channel_config': {
+        const ch = args[0];
+        if (ch && typeof ch === 'object') {
+          const timer = this.ledcTimers.get(Number(ch.timer_sel ?? 0));
+          this.ledcChannels.set(Number(ch.channel ?? 0), { gpio: Number(ch.gpio_num ?? 2), duty: Number(ch.duty ?? 0), resolutionBits: timer?.bits ?? 8 });
+        }
+        return 0;
+      }
+      case 'ledc_set_duty': {
+        const entry = this.ledcChannels.get(n(1));
+        if (entry) entry.duty = n(2);
+        return 0;
+      }
+      case 'ledc_update_duty': {
+        const entry = this.ledcChannels.get(n(1));
+        if (entry) this.ledcDrive(entry.gpio, entry.duty, entry.resolutionBits);
+        return 0;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  private invokeString(str: string, method: string, args: any[], objNode: ExprNode, scope: Map<string, any>): any {
+    const setSelf = (v: string) => {
+      if (objNode.kind === 'id') this.assignVar(objNode.name, v, scope);
+      return 0;
+    };
+    switch (method) {
+      case 'length': return str.length;
+      case 'c_str': return str;
+      case 'isEmpty': return str.length === 0 ? 1 : 0;
+      case 'charAt': return str.charAt(Number(args[0] ?? 0));
+      case 'substring': return str.substring(Number(args[0] ?? 0), args[1] === undefined ? undefined : Number(args[1]));
+      case 'indexOf': return str.indexOf(String(args[0] ?? ''), Number(args[1] ?? 0));
+      case 'lastIndexOf': return str.lastIndexOf(String(args[0] ?? ''));
+      case 'toInt': return parseInt(str, 10) || 0;
+      case 'toFloat': case 'toDouble': return parseFloat(str) || 0;
+      case 'equals': return str === String(args[0] ?? '') ? 1 : 0;
+      case 'equalsIgnoreCase': return str.toLowerCase() === String(args[0] ?? '').toLowerCase() ? 1 : 0;
+      case 'startsWith': return str.startsWith(String(args[0] ?? '')) ? 1 : 0;
+      case 'endsWith': return str.endsWith(String(args[0] ?? '')) ? 1 : 0;
+      case 'toUpperCase': return setSelf(str.toUpperCase());
+      case 'toLowerCase': return setSelf(str.toLowerCase());
+      case 'trim': return setSelf(str.trim());
+      case 'concat': return setSelf(str + String(args[0] ?? ''));
+      case 'replace': return setSelf(str.split(String(args[0] ?? '')).join(String(args[1] ?? '')));
+      case 'remove': return setSelf(str.slice(0, Number(args[0] ?? 0)) + (args[1] === undefined ? '' : str.slice(Number(args[0] ?? 0) + Number(args[1]))));
+      default: return 0;
+    }
+  }
+
+  private invokeEsp(method: string): any {
+    const k = this.boardDef.kind;
+    switch (method) {
+      case 'getChipModel': return this.isS3() ? 'ESP32-S3' : /c3/i.test(k) ? 'ESP32-C3' : /c6/i.test(k) ? 'ESP32-C6' : 'ESP32';
+      case 'getCpuFreqMHz': return this.boardDef.clockMhz;
+      case 'getFlashChipSize': return this.boardDef.flashKb * 1024;
+      case 'getChipCores': return this.isS3() || !/c[236]/i.test(k) ? 2 : 1;
+      default: return 0;
+    }
+  }
+
   private invokeMethod(
     obj: any,
     _objNode: ExprNode,
@@ -2648,7 +2943,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     args: any[],
     _scope: Map<string, any>
   ): any {
+    if (typeof obj === 'string') return this.invokeString(obj, method, args, _objNode, _scope);
     if (!obj || typeof obj !== 'object') return 0;
+    if (obj.__esp) return this.invokeEsp(method);
 
     // MicroPython time.sleep / machine.Pin
     if (obj.__time) {
