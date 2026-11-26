@@ -63,4 +63,10 @@ describe('relay modules', () => {
     expect(st.energized1).toBe(true);
     expect(st.energized2).toBe(false);
   });
+  it('relay-2ch aggregate energized flag is true when either channel is on and false when both are off', () => {
+    const flag = (code: string) => (build('relay-2ch', code).e as any).latestTelemetry.componentStates.ry.energized;
+    expect(flag(SK('digitalWrite(7, HIGH); digitalWrite(8, LOW);'))).toBe(true);
+    expect(flag(SK('digitalWrite(7, LOW); digitalWrite(8, HIGH);'))).toBe(true);
+    expect(flag(SK('digitalWrite(7, LOW); digitalWrite(8, LOW);'))).toBe(false);
+  });
 });

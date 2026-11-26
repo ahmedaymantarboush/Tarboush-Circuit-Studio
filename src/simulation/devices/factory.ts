@@ -60,7 +60,9 @@ function sigFor(comp: TcsComponent, ctx: Ctx): string {
 function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cDevice[] {
   const live = () => ctx.project().components.find((c) => c.id === comp.id);
   const address = (typeof comp.props?.i2cAddress === 'number' ? comp.props.i2cAddress : def.i2cAddress) ?? 0;
-  const supply = () => ctx.voltage(comp.id, 'VCC') >= (MIN_VDD[comp.kind] ?? 1.7);
+  // The supply pin is VCC on most modules but VDD (ADS1115, MCP23017) or VIN (MAX30102) on others; reading only VCC left those parts silent when powered.
+  const supplyPin = ['VCC', 'VDD', 'VIN'].find((p) => def.pins.some((x) => x.id === p)) ?? 'VCC';
+  const supply = () => ctx.voltage(comp.id, supplyPin) >= (MIN_VDD[comp.kind] ?? 1.7);
   const mpuSource = () => ({
     accelG: [prop(live(), def, 'accelX', 0), prop(live(), def, 'accelY', 0), prop(live(), def, 'accelZ', 1)] as [number, number, number],
     gyroDps: [prop(live(), def, 'gyroX', 0), prop(live(), def, 'gyroY', 0), prop(live(), def, 'gyroZ', 0)] as [number, number, number],

@@ -29,4 +29,25 @@ describe('mosfet-irf9540 as a P-channel high-side switch', () => {
       wire('1', ['v', 'OUT'], ['q', 'S']), wire('2', ['q', 'D'], ['rl', 'A']), wire('3', ['rl', 'B'], ['g', 'GND']), wire('4', ['q', 'G'], ['g', 'GND'])]));
     expect(near(tel.nodeVoltages['q:D'], 10 / 1.117, 0.01)).toBe(true);
   });
+  it('reverse conduction: the drain pin at 12 V and the source pin on the load swap roles (the more positive terminal is the source), so the load sees 12 * 1000 / 1000.117', () => {
+    const { tel } = run(circuit([V(12), GND, RL, Q], [
+      wire('1', ['v', 'OUT'], ['q', 'D']), wire('2', ['q', 'S'], ['rl', 'A']), wire('3', ['rl', 'B'], ['g', 'GND']), wire('4', ['q', 'G'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['q:S'], (12 * 1000) / 1000.117, 0.001)).toBe(true);
+  });
+  it('triode region: at VSG = 6 V (overdrive 3 V) a 2.5 ohm load puts VSD where kp (vov VSD - VSD^2 / 2) = (12 - VSD) / 2.5, kp = 1 / (0.117 * (10 - 3)) from the datasheet RDS(on) point; drain = 12 - VSD (0.5 percent)', () => {
+    // closed form: with kp = 1 / (0.117 * 7) and vov = 3 the load equation is quadratic in VSD; solved by bisection, independent of the solver
+    const kp = 1 / (0.117 * 7);
+    let lo = 0, hi = 3;
+    for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (kp * (3 * m - (m * m) / 2) - (12 - m) / 2.5 > 0) hi = m; else lo = m; }
+    const expected = 12 - (lo + hi) / 2;
+    const { tel } = run(circuit([V(12), { id: 'vg', kind: 'power-5v', props: { voltage: 6 } }, GND, { id: 'rl', kind: 'resistor', props: { resistance: 2.5 } }, Q], [
+      wire('1', ['v', 'OUT'], ['q', 'S']), wire('2', ['q', 'D'], ['rl', 'A']), wire('3', ['rl', 'B'], ['g', 'GND']), wire('4', ['q', 'G'], ['vg', 'OUT']), wire('5', ['vg', 'GND'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['q:D'], expected, 0.005)).toBe(true);
+    expect(12 - expected).toBeLessThan(3); // really in the triode region
+  });
+  it('saturation: the same VSG = 6 V into a 1 ohm load is current limited, id = kp / 2 * vov^2 = 0.5 * 1.2210 * 9 = 5.495 A, so the drain sits at 5.495 V', () => {
+    const { tel } = run(circuit([V(12), { id: 'vg', kind: 'power-5v', props: { voltage: 6 } }, GND, { id: 'rl', kind: 'resistor', props: { resistance: 1 } }, Q], [
+      wire('1', ['v', 'OUT'], ['q', 'S']), wire('2', ['q', 'D'], ['rl', 'A']), wire('3', ['rl', 'B'], ['g', 'GND']), wire('4', ['q', 'G'], ['vg', 'OUT']), wire('5', ['vg', 'GND'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['q:D'], 0.5 * (1 / (0.117 * 7)) * 9, 0.005)).toBe(true);
+  });
 });

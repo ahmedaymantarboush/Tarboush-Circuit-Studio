@@ -295,9 +295,39 @@ export function solveCircuitElectricalNetwork(
   }
 
   const compMap = new Map<string, { comp: TcsComponent; def: ComponentDefinition }>();
+  const unmodelled = new Set<string>(); // transistor/MOSFET parts whose definition lacks the pins the model needs
   for (const c of project.components) {
     const def = getComponentDefinition(c.kind, customComponents);
+    // Loud, not silent: getComponentDefinition falls back to the first catalog entry (a resistor) for a kind it does not know, which would
+    // stamp a made-up 1k resistor into the live nets. An unknown part is left out of the network entirely and reported instead.
+    // A transistor, MOSFET or op-amp definition without its pins would be stamped against nets that do not exist: also reported and skipped.
+    if (def.kind !== c.kind) {
+      faults.push({
+        id: `unknown-kind-${c.id}`,
+        severity: 'critical',
+        title: `Unknown component kind "${c.kind}"`,
+        detail: `"${c.kind}" is not in the catalog, so the simulator cannot model it. It is left out of the circuit (nothing is simulated for it). Pick a catalog part.`,
+        nodeIds: [c.id],
+      });
+      continue;
+    }
     compMap.set(c.id, { comp: c, def });
+    {
+      const need = def.behavior === 'transistor-npn' || def.behavior === 'transistor-pnp' ? ['B', 'C', 'E']
+        : def.behavior === 'mosfet-n' || def.behavior === 'mosfet-p' ? ['G', 'D', 'S']
+        : def.behavior === 'opamp' ? ['IN1+', 'IN1-', 'OUT1', 'VCC'] : [];
+      const missing = need.filter((n) => !def.pins.some((p) => p.id === n));
+      if (missing.length > 0) {
+        unmodelled.add(c.id);
+        faults.push({
+          id: `pin-mismatch-${c.id}`,
+          severity: 'critical',
+          title: `Pin mismatch on ${c.kind}`,
+          detail: `The ${def.behavior} model needs pins ${need.join('/')} but this part has no ${missing.join('/')}, so it is not simulated.`,
+          nodeIds: [c.id],
+        });
+      }
+    }
     for (const p of def.pins) {
       allEndpoints.add(pinEndpointKey(c.id, p.id));
     }
@@ -711,6 +741,7 @@ export function solveCircuitElectricalNetwork(
   const mosfetList: Mosfet[] = [];
   const opampList: OpAmp[] = [];
   for (const { comp, def } of compMap.values()) {
+    if (unmodelled.has(comp.id)) continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
     if (def.behavior === 'transistor-npn' || def.behavior === 'transistor-pnp') {
       const isSat = Math.max(1e-18, Number(props.is ?? 1e-14));
