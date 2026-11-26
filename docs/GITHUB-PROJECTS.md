@@ -82,3 +82,7 @@ Files: `desktop/redact.cjs`, `tokenStore.cjs`, `rootFs.cjs`, `vcs.cjs`, `vcsIpc.
 - `main.cjs` registers these channels with a folder registry. The Phase 2 folder IPC must use that same registry so a `rootId` from a user pick is what `vcs:*` receives.
 - Not verified: real OS keychain behaviour (Linux sandbox without libsecret ran in session-only mode, Windows and macOS not run), real github.com (tests use a local server), large repositories, GitHub rate limits, token scope errors beyond 401 and 403.
 - Not built yet: `vcs:diff` returns before/after text for one file (no unified diff, 200 KB cap), remote-only branches are not listed, no stash or discard.
+
+## What project files remember about devices
+A saved project file (and a repository that holds it) remembers the names of the camera, microphone and speaker you chose for a board or part (`hostDevices`: the browser's device id and the label, for example "USB cam"). It holds no recordings, images or sound. If you share the project, those device names go with it; if the device is not connected on the other computer, the app asks the new user to choose again.
+- Errors from git and folder calls never carry an absolute path: file system errors become fixed sentences and any remaining path is replaced with `<path>` before a reply leaves the main process.
