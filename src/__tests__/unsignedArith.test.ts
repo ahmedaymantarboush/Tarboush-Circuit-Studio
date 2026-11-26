@@ -504,3 +504,21 @@ describe('out-of-range access on arrays of structs and Strings (untagged arrays)
     });
   }
 });
+
+describe('std containers are loud', () => {
+  const nt = (r: { notices: string[] }, re: RegExp) => r.notices.filter((x) => re.test(x)).length;
+  for (const board of ['esp32-s3', 'arduino-uno']) {
+    it(`${board}: std::vector use gives one loud notice naming it (the container is not modelled)`, () => {
+      const r = runG(board, '#include <vector>', 'std::vector<int> v; v.push_back(1); v[0] = 7; Serial.println(v.size());');
+      expect(nt(r, /std::vector/)).toBe(1);
+    });
+    it(`${board}: other std containers are named too, plain code has no such notice`, () => {
+      expect(nt(runG(board, '', 'std::map<int, int> m; m[1] = 2;'), /std::map/)).toBe(1);
+      expect(nt(runG(board, 'using namespace std;', 'vector<int> q; q.push_back(2);'), /std::vector/)).toBe(1);
+      expect(nt(runG(board, '', 'int a[3] = {1,2,3}; Serial.println(a[1]); // std::vector<int> only in a comment'), /std::/)).toBe(0);
+      expect(nt(runG(board, '', 'std::vector<int> a; std::vector<int> b; a.push_back(1); b.push_back(2);'), /std::vector/)).toBe(1);
+      expect(nt(runG(board, '', 'int x = std::setfoo;'), /std::set is not/)).toBe(0);
+      expect(nt(runG(board, '', 'int vector = 3; int x = vector < 4; Serial.println(x);'), /std::/)).toBe(0);
+    });
+  }
+});
