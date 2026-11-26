@@ -64,3 +64,42 @@ describe('schema negotiation is per provider, not module-global', () => {
     expect(seenA).toEqual(['strict', 'flat', 'flat']);
   });
 });
+
+import { createOpenAiCompatProvider } from '../services/ai/providers/openaiCompat';
+describe('cut-off retry: more cases', () => {
+  it('openai-compatible finish_reason "length" is retried once through the real provider', async () => {
+    const answers = [
+      { choices: [{ message: { content: '{"message":"x' }, finish_reason: 'length' }] },
+      { choices: [{ message: { content: '{"message":"short answer"}' }, finish_reason: 'stop' }] },
+    ];
+    let n = 0; const bodies: any[] = [];
+    const f = vi.fn(async (_u: string, init: any) => { bodies.push(JSON.parse(init.body)); return new Response(JSON.stringify(answers[n++]), { status: 200 }); });
+    const provider = createOpenAiCompatProvider({ baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', temperature: 0, fetchImpl: f as any });
+    const r = await runTurn({ settings, provider, project: project(), history: [], userText: 'big' });
+    expect(r.message).toBe('short answer');
+    expect(f).toHaveBeenCalledTimes(2);
+    const lastMsg = bodies[1].messages.at(-1);
+    expect(lastMsg.role).toBe('user');
+    expect(lastMsg.content).toMatch(/cut off/i);
+  });
+  it('a provider with length stop twice gives up after the single retry', async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{' }, finish_reason: 'length' }] }), { status: 200 }));
+    const provider = createOpenAiCompatProvider({ baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', temperature: 0, fetchImpl: f as any });
+    await expect(runTurn({ settings, provider, project: project(), history: [], userText: 'big' })).rejects.toMatchObject({ cutOff: true });
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it('when the last message is not from the user, the retry note goes in a new user message', async () => {
+    const fake = createFakeProvider([
+      (call) => { call.contents.push({ role: 'model', parts: [{ text: 'partial' }] }); return cut(); },
+      { message: 'ok' },
+    ]);
+    const r = await runTurn({ settings, provider: fake, project: project(), history: [], userText: 'x' });
+    expect(r.message).toBe('ok');
+    const c = fake.calls[1].contents;
+    expect(c.at(-2)!.role).toBe('model');
+    expect(c.at(-1)!.role).toBe('user');
+    expect(JSON.stringify(c.at(-1))).toMatch(/cut off/i);
+    // roles still alternate: no two user messages in a row
+    expect(c.every((m, i) => i === 0 || m.role !== c[i - 1].role)).toBe(true);
+  });
+});
