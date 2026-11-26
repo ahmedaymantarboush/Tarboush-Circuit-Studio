@@ -18,7 +18,7 @@ const INK = 'var(--sym-ink)';
 const stroke = { stroke: INK, strokeWidth: 1.6, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
 /** Symbol bodies drawn along +x, from -L/2 to +L/2, centred at the origin. */
-const BODIES: Record<string, (L: number, ctx: { lit?: boolean; color?: string; pressed?: boolean; closed?: boolean }) => React.ReactNode> = {
+const BODIES: Record<string, (L: number, ctx: { lit?: boolean; color?: string; pressed?: boolean; closed?: boolean; sounding?: boolean }) => React.ReactNode> = {
   resistor: (L) => <polyline {...stroke} points={`${-L / 2},0 ${-L / 2 + 4},0 ${-L / 2 + 8},-6 ${-L / 2 + 14},6 ${-L / 2 + 20},-6 ${-L / 2 + 26},6 ${-L / 2 + 32},-6 ${L / 2 - 4},0 ${L / 2},0`} />,
   inductor: (L) => <path {...stroke} d={`M ${-L / 2} 0 h 4 a 5 5 0 0 1 10 0 a 5 5 0 0 1 10 0 a 5 5 0 0 1 10 0 h 4`} transform={`translate(${-2},0)`} />,
   capacitor: () => (<g><path {...stroke} d="M -12 0 H -3 M 3 0 H 12" /><path {...stroke} d="M -3 -9 V 9 M 3 -9 V 9" /></g>),
@@ -36,7 +36,7 @@ const BODIES: Record<string, (L: number, ctx: { lit?: boolean; color?: string; p
   pushbutton: (_L, c) => (<g><path {...stroke} d="M -14 0 H -7 M 7 0 H 14" /><circle cx={-7} cy={0} r={1.6} fill={INK} /><circle cx={7} cy={0} r={1.6} fill={INK} /><path {...stroke} d={c.pressed ? 'M -7 0 H 7' : 'M -8 -6 H 8'} /><path {...stroke} d="M 0 -6 V -13 M -4 -13 H 4" /></g>),
   'toggle-switch': (_L, c) => (<g><path {...stroke} d="M -14 0 H -7 M 7 0 H 14" /><circle cx={-7} cy={0} r={1.6} fill={INK} /><circle cx={7} cy={0} r={1.6} fill={INK} /><path {...stroke} d={c.closed ? 'M -7 0 L 7 0' : 'M -7 0 L 6 -9'} /></g>),
   motor: () => (<g><path {...stroke} d="M -16 0 H -10 M 10 0 H 16" /><circle cx={0} cy={0} r={10} {...stroke} /><text x={0} y={4} fontSize={11} fill={INK} textAnchor="middle" fontWeight={700}>M</text></g>),
-  buzzer: () => (<g><path {...stroke} d="M -16 0 H -8 M 8 0 H 16" /><path {...stroke} d="M -8 -8 H 2 L 10 -14 V 14 L 2 8 H -8 Z" /><text x={-14} y={-6} fontSize={8} fill={INK}>+</text></g>),
+  buzzer: (_L, c) => (<g><path {...stroke} d="M -16 0 H -8 M 8 0 H 16" /><path {...stroke} d="M -8 -8 H 2 L 10 -14 V 14 L 2 8 H -8 Z" /><text x={-14} y={-6} fontSize={8} fill={INK}>+</text>{c.sounding && [14, 19].map((x, i) => <path key={x} data-sound-wave={i + 1} {...stroke} stroke="var(--sym-accent)" strokeWidth={1.3} d={`M ${x} -${5 + i * 3} q 4 ${5 + i * 3} 0 ${10 + i * 6}`} />)}</g>),
   source: (_L) => (<g><circle cx={0} cy={0} r={10} {...stroke} /><text x={0} y={4} fontSize={10} fill={INK} textAnchor="middle">V</text><path {...stroke} d="M -16 0 H -10 M 10 0 H 16" /></g>),
   crystal: () => (<g><path {...stroke} d="M -14 0 H -7 M 7 0 H 14" /><path {...stroke} d="M -7 -8 V 8 M 7 -8 V 8" /><rect x={-4} y={-7} width={8} height={14} {...stroke} /></g>),
 };
@@ -49,7 +49,7 @@ const BEHAVIOR_BODY: Partial<Record<ComponentDefinition['behavior'], string>> = 
 
 const TWO_TERMINAL_KINDS: Record<string, string> = { 'crystal-16mhz': 'crystal', 'fuse-500ma': 'resistor' };
 
-function twoTerminal(def: ComponentDefinition, bodyName: string, ctx: { lit?: boolean; color?: string; pressed?: boolean; closed?: boolean }) {
+function twoTerminal(def: ComponentDefinition, bodyName: string, ctx: { lit?: boolean; color?: string; pressed?: boolean; closed?: boolean; sounding?: boolean }) {
   const [a, b] = def.pins.map((p) => pinPos(def, p));
   const horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
   const L = 36;
@@ -110,6 +110,7 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
     color: String(props.color ?? def.bodyColor),
     pressed: Boolean(props.pressed || props.latched),
     closed: Boolean(props.closed),
+    sounding: Boolean(state.active),
   };
 
   let body: React.ReactNode = null;
@@ -142,6 +143,11 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
     body = (
       <g>
         <rect x={x0} y={3} width={x1 - x0} height={def.height - 6} {...stroke} fill="var(--sym-body)" />
+        {comp.kind === 'led-bar-graph' && Array.from({ length: 10 }, (_, i) => {
+          const y = 18 + i * 16;
+          const lit = Boolean(Array.isArray(state.segments) && state.segments[i]?.lit);
+          return <rect key={`seg${i}`} data-seg={i + 1} data-lit={lit ? 'true' : 'false'} x={x0 + 22} y={y - 3} width={Math.max(8, x1 - x0 - 44)} height={6} rx={1.5} fill={lit ? 'var(--danger)' : 'none'} stroke={lit ? 'var(--danger)' : INK} strokeWidth={0.8} />;
+        })}
         {!interior && def.pins.map((p) => {
           const { x, y } = pinPos(def, p);
           const isL = p.side === 'left';
