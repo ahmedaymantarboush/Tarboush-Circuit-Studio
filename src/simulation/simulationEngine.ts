@@ -61,6 +61,10 @@ export class SimulationEngine {
   private i2s = new Map<string, I2sRouter>();
   private spiceMem: SpiceMemoryState = createSpiceMemory();
   private latestTelemetry: CircuitTelemetry;
+  private pinRefresh?: { key: string; telemetry: CircuitTelemetry };
+  private pinRefreshSolves = 0;
+  /** How many DC re-solves digitalRead/pinMode asked for (cached reads do not count). */
+  getPinRefreshSolveCount(): number { return this.pinRefreshSolves; }
   private serialLogs: Record<string, string> = {};
   private protocolEvents: ProtocolEvent[] = [];
   private scopeBuffer: ScopeSample[] = [];
@@ -200,7 +204,9 @@ export class SimulationEngine {
           });
           if (this.protocolEvents.length > 80) this.protocolEvents.pop();
         },
-        refreshPinLevels: () => {
+        refreshPinLevels: (driveKey) => {
+          // Same drives and the same solved circuit as the last refresh: nothing can have changed, skip the solve.
+          if (driveKey !== undefined && this.pinRefresh && this.pinRefresh.key === driveKey && this.pinRefresh.telemetry === this.latestTelemetry) return;
           // DC-only solve on a copy of the solver memory: it never advances time or capacitor state.
           const drives: McuRuntimePinMap = {};
           for (const r of this.runners.values()) Object.assign(drives, r.getPinDrives());
@@ -208,6 +214,8 @@ export class SimulationEngine {
           this.latestTelemetry = solveCircuitElectricalNetwork(
             this.project, drives, this.scratchSpiceMemory(), 0.016, this.customBoards, this.customComponents, { dcOp: true }
           );
+          this.pinRefreshSolves++;
+          this.pinRefresh = driveKey === undefined ? undefined : { key: driveKey, telemetry: this.latestTelemetry };
         },
         readPinVoltage: (pinIdOrGpio) => {
           if (typeof pinIdOrGpio === 'string') {

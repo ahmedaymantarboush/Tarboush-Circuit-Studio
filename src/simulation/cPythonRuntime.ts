@@ -29,7 +29,8 @@ export interface PeripheralBusCallbacks {
   onProtocolEvent: (ev: Omit<ProtocolEvent, 'id' | 'timeMs'>) => void;
   readPinVoltage: (pinIdOrGpio: string | number) => number;
   /** Re-solve the DC levels with the pin drives as they are right now, so a read straight after pinMode() sees the pull-up. */
-  refreshPinLevels?: () => void;
+  /** `driveKey` identifies the drives being solved: the host may skip the solve when the key and the solved circuit are unchanged since the last refresh. */
+  refreshPinLevels?: (driveKey?: string) => void;
   readDistanceCm?: () => number;
   /** DHT library read for a sensor on `pin` of the given type (11, 21 or 22): null when nothing valid answers (wrong pin, wrong type, unpowered). */
   readDht?: (pin: number, type: number) => { tempC: number; humidity: number } | null;
@@ -2994,15 +2995,23 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
-  /** digitalRead: a pin the sketch drives (output or PWM) is solved again with the drive just written, so a loaded or shorted output reads the pin
-   *  voltage (AVR PINx / GPIO_IN show the pin, not the latch). Without a solver callback the drive level is the fallback. Input pins read as before. */
+  /** Identity of the drives of this board as they are now: equal keys mean the same solve. */
+  private driveKey(): string {
+    let k = '';
+    for (const id in this.pinDrives) { const d = this.pinDrives[id]; k += `${id}=${d.mode}${d.digitalHigh ? 1 : 0}${d.pwmDuty}${d.dacVoltage ?? ''};`; }
+    return `${this.board.id}|${k}`;
+  }
+
+  /** digitalRead: the internal LED and pins that are not on the header read as before. A pin the sketch drives (output or PWM) is solved with the drive just
+   *  written (cached while drives and circuit are unchanged), so a loaded or shorted output reads the pin voltage (AVR PINx / GPIO_IN show the pin, not the
+   *  latch). A host without the callback reads the last solved level. Input pins read as before. */
   private arduinoDigitalRead(gpio: number): number {
+    if (gpio === NO_LED || (this.boardDef.internalLed && gpio === this.boardDef.internalLed.gpio)) return this.readGpioDigital(gpio);
     const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
-    if (d && (d.mode === 'output' || d.mode === 'pwm')) {
-      if (!this.callbacks.refreshPinLevels) return d.digitalHigh ? 1 : 0;
-      this.callbacks.refreshPinLevels();
-      const p = this.boardDef.pins.find((x) => x.gpioNumber === gpio);
-      return (p ? this.callbacks.readPinVoltage(p.id) : this.callbacks.readPinVoltage(gpio)) >= 1.65 ? 1 : 0;
+    const p = this.boardDef.pins.find((x) => x.gpioNumber === gpio);
+    if (d && p && (d.mode === 'output' || d.mode === 'pwm')) {
+      this.callbacks.refreshPinLevels?.(this.driveKey()); // the engine always provides it; a host without it reads the last solved level
+      return this.callbacks.readPinVoltage(p.id) >= 1.65 ? 1 : 0;
     }
     return this.readGpioDigital(gpio);
   }
@@ -4813,7 +4822,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           digitalHigh: false,
           pwmDuty: 0,
         });
-        if (mode === 2 || (mode === 0 && wasDriven)) this.callbacks.refreshPinLevels?.(); // leaving a drive: the stale solved level must not be read
+        if (mode === 2 || (mode === 0 && wasDriven)) this.callbacks.refreshPinLevels?.(this.driveKey()); // leaving a drive: the stale solved level must not be read
         return 0;
       }
       case 'digitalWrite': {
