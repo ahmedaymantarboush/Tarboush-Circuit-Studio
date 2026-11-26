@@ -323,3 +323,30 @@ describe('printf %o and zero padding', () => {
     expect(r.out).toEqual(['-001.5|-002.250|+003.14|0002.50|-1.234500e+03', '-1.25e+01|-1.5    |    -1.5']);
   });
 });
+
+describe('overloads that differ in integer width or signedness', () => {
+  const defs = 'void p(int v) { Serial.println("int"); }\nvoid p(long v) { Serial.println("long"); }\nvoid p(byte v) { Serial.println("byte"); }\nvoid p(unsigned int v) { Serial.println("uint"); }\nvoid p(unsigned long v) { Serial.println("ulong"); }';
+  it('arduino-uno: int / long / byte / unsigned overloads are chosen by the argument type', () => {
+    const r = runG('arduino-uno', defs, 'int i = 1; long l = 2; byte b = 3; unsigned int u = 4; unsigned long ul = 5; p(i); p(l); p(b); p(u); p(ul); p(100000L); p(7); p(7u); p(7UL);');
+    expect(r.out).toEqual(['int', 'long', 'byte', 'uint', 'ulong', 'long', 'int', 'uint', 'ulong']);
+    expect(r.notices).toEqual([]);
+  });
+  it('esp32-s3: byte / int / unsigned overloads are chosen by the argument type', () => {
+    const r = runG('esp32-s3', 'void p(int v) { Serial.println("int"); }\nvoid p(byte v) { Serial.println("byte"); }\nvoid p(unsigned int v) { Serial.println("uint"); }\nvoid p(int64_t v) { Serial.println("i64"); }', 'int i = 1; byte b = 3; unsigned int u = 4; p(i); p(b); p(u); p(9); p(9u);');
+    expect(r.out).toEqual(['int', 'byte', 'uint', 'int', 'uint']);
+  });
+});
+
+describe('overload promotion preference', () => {
+  it('arduino-uno: a byte or int8_t argument picks the nearest wider overload, a long argument with only int/unsigned int overloads takes the same-width-or-narrowing best', () => {
+    const r = runG('arduino-uno', 'void q(long v) { Serial.println("long"); }\nvoid q(int v) { Serial.println("int"); }\nvoid w(long v) { Serial.println("wlong"); }\nvoid w(byte v) { Serial.println("wbyte"); }', 'byte b = 1; int8_t s = 2; q(b); q(s); w(7); long l = 3; q(l);');
+    expect(r.out).toEqual(['int', 'int', 'wlong', 'long']);
+  });
+});
+
+describe('overload narrowing preference', () => {
+  it('arduino-uno: a long argument with only byte and int overloads takes the closer int', () => {
+    const r = runG('arduino-uno', 'void n(byte v) { Serial.println("nbyte"); }\nvoid n(int v) { Serial.println("nint"); }', 'long l = 3; n(l);');
+    expect(r.out).toEqual(['nint']);
+  });
+});

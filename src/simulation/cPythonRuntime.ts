@@ -3071,7 +3071,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (!cands || !cands.length) return undefined;
     const fits = cands.filter((c) => args.length <= c.params.length && c.params.every((_, i) => i < args.length || c.defaults?.[i]));
     const cats = args.map((a, i) => (a instanceof CChar ? 'char' : typeof a === 'string' || (a && typeof a === 'object') ? 'obj' : this.isFloatExpr(argNodes[i], scope) ? 'float' : 'int'));
-    const best = fits.length > 1 ? this.scoreOverloads(fits, cats) : fits[0];
+    const best = fits.length > 1 ? this.scoreOverloads(fits, cats, argNodes.map((a) => this.argWidth(a, scope))) : fits[0];
     if (!best) return undefined;
     const full = args.slice();
     for (let i = args.length; i < best.params.length; i++) full.push(this.evalExpr(best.defaults![i]!, this.globalScope));
@@ -3090,10 +3090,36 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (a.kind === 'id') { const v = this.lookupVar(a.name, scope); return v instanceof CChar ? 'char' : typeof v === 'string' || (v && typeof v === 'object') ? 'obj' : 'int'; }
       return 'int';
     });
-    return this.scoreOverloads(cands, cats)?.retTy;
+    return this.scoreOverloads(cands, cats, argNodes.map((a) => this.argWidth(a, scope)))?.retTy;
   }
 
-  private scoreOverloads<T extends { params: string[]; ptypes?: Array<ValKind | undefined> }>(cands: T[], cats: string[]): T | undefined {
+  /** Width and signedness of an integer kind on this board, undefined for non-integers. */
+  private kindWidth(k: ValKind | undefined): { bits: number; signed: boolean } | undefined {
+    switch (k) {
+      case 'b': case 'u8': return { bits: 8, signed: false };
+      case 'i8': return { bits: 8, signed: true };
+      case 'u16': return { bits: 16, signed: false };
+      case 'i16': return { bits: 16, signed: true };
+      case 'int': case 'i': return { bits: this.intBits, signed: true };
+      case 'uint': return { bits: this.intBits, signed: false };
+      case 'i32': return { bits: 32, signed: true };
+      case 'u32': return { bits: 32, signed: false };
+      default: return undefined;
+    }
+  }
+
+  /** Width and signedness of an argument expression (declared kind of a variable, or the promoted kind of a literal or expression). */
+  private argWidth(n: ExprNode, scope: Map<string, any>): { bits: number; signed: boolean } | undefined {
+    if (n.kind === 'id') {
+      const key = `\u0000wk:${n.name}`;
+      const wk = (scope.has(key) ? scope.get(key) : this.globalScope.get(key)) as ValKind | undefined;
+      if (wk) return this.kindWidth(wk);
+    }
+    const pk = this.promotedKind(n, scope);
+    return pk === 'int' ? { bits: this.intBits, signed: true } : pk === 'uint' ? { bits: this.intBits, signed: false } : pk === 'long' ? { bits: 32, signed: true } : pk === 'ulong' ? { bits: 32, signed: false } : undefined;
+  }
+
+  private scoreOverloads<T extends { params: string[]; ptypes?: Array<ValKind | undefined> }>(cands: T[], cats: string[], widths?: Array<{ bits: number; signed: boolean } | undefined>): T | undefined {
     let best: T | undefined;
     let bestScore = -Infinity;
     for (const c of cands) {
@@ -3102,6 +3128,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const k = c.ptypes?.[i];
         const pc = k === undefined ? 'obj' : k === 'c' ? 'char' : k === 'f' ? 'float' : 'int';
         score += ac === pc ? 3 : ac === 'obj' || pc === 'obj' ? -100 : 1;
+        const aw = widths?.[i], pw = this.kindWidth(k);
+        if (ac === 'int' && pc === 'int' && aw && pw) {
+          // exact width and signedness first, then same width, then a promotion to a wider type, then a narrowing
+          score += aw.bits === pw.bits && aw.signed === pw.signed ? 2 : aw.bits === pw.bits ? 1.5 : pw.bits > aw.bits ? 1 - 0.01 * Math.log2(pw.bits / aw.bits) : 0.5 - 0.01 * Math.log2(aw.bits / pw.bits);
+        }
       });
       score -= (c.params.length - cats.length) * 0.01; // prefer the call that needs fewer defaults
       if (score > bestScore) { best = c; bestScore = score; }
