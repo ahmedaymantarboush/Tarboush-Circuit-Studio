@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { MCU_CATALOG } from '../catalog/mcuCatalog';
+import { normalizeTcsProject } from '../services/exportService';
+
+// TI Tiva C Series TM4C123G LaunchPad User's Manual SPMU296 (https://www.ti.com/lit/ug/spmu296/spmu296.pdf, opened 2026-11-26),
+// Tables 2-3 to 2-6 (J1 to J4) and Table 2-2 (user switches and RGB LED). J1 and J3 are the left stack, J2 and J4 the right stack.
+const tiva = MCU_CATALOG.find((b) => b.kind === 'tiva-c-tm4c123')!;
+const col = (side: 'left' | 'right') => tiva.pins.filter((p) => p.side === side).sort((a, b) => a.offset - b.offset).map((p) => p.id);
+const J1 = ['3V3', 'PB5', 'PB0', 'PB1', 'PE4', 'PE5', 'PB4', 'PA5', 'PA6', 'PA7'];
+const J3 = ['5V', 'GND2', 'PD0', 'PD1', 'PD2', 'PD3', 'PE1', 'PE2', 'PE3', 'PF1'];
+const J2 = ['GND', 'PB2', 'PE0', 'PF0', 'RESET', 'PB7', 'PB6', 'PA4', 'PA3', 'PA2'];
+const J4 = ['PF2', 'PF3', 'PB3', 'PC4', 'PC5', 'PC6', 'PC7', 'PD6', 'PD7', 'PF4'];
+
+describe('TM4C123 LaunchPad headers', () => {
+  it('left side is J1 then J3, right side is J2 then J4, in the manual\'s pin order', () => {
+    expect(col('left')).toEqual([...J1, ...J3]);
+    expect(col('right')).toEqual([...J2, ...J4]);
+  });
+  it('is not the Blue Pill layout any more (no VBAT, no PA0, no PC13)', () => {
+    const ids = tiva.pins.map((p) => p.id);
+    for (const bad of ['VBAT', 'PA0', 'PC13', 'PB12']) expect(ids).not.toContain(bad);
+  });
+  it('every GPIO pin has its own number and its port/pin in the id (PF4 is port F pin 4)', () => {
+    const g = tiva.pins.filter((p) => p.gpioNumber !== undefined);
+    expect(g).toHaveLength(35);
+    expect(new Set(g.map((p) => p.gpioNumber)).size).toBe(35);
+    const pf4 = tiva.pins.find((p) => p.id === 'PF4')!;
+    const pa2 = tiva.pins.find((p) => p.id === 'PA2')!;
+    expect(pf4.gpioNumber! - pa2.gpioNumber!).toBe(5 * 8 + 4 - 2);
+  });
+  it('analog inputs carry the manual\'s AIN numbers', () => {
+    const ain = (id: string) => tiva.pins.find((p) => p.id === id)!.adcChannel;
+    expect([ain('PE3'), ain('PE2'), ain('PE1'), ain('PD3'), ain('PD2'), ain('PD1'), ain('PD0'), ain('PE5'), ain('PE4'), ain('PB4'), ain('PB5'), ain('PE0')]).toEqual([0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 3]);
+  });
+  it('the RGB LED and the switches are documented with their pins', () => {
+    const specs = tiva.specs as Record<string, string>;
+    expect(specs['RGB LED']).toMatch(/PF1.*red/i);
+    expect(specs['RGB LED']).toMatch(/PF2.*blue/i);
+    expect(specs['RGB LED']).toMatch(/PF3.*green/i);
+    expect(specs.Switches).toMatch(/PF4.*SW1/);
+    expect(specs.Switches).toMatch(/PF0.*SW2/);
+  });
+  it('the PB6/PD0 and PB7/PD1 MSP430-compatibility resistor option is stated as not modelled', () => {
+    expect(String((tiva.specs as Record<string, string>)['R9/R10'])).toMatch(/not modelled/);
+  });
+});
+
+describe('saved projects wired to Blue Pill pins on the Tiva-C', () => {
+  it('a wire on PC13 (not a Tiva pin) loads, is kept and gets a note; one on PB5 loads clean', () => {
+    const mk = (pin: string) => normalizeTcsProject(JSON.parse(JSON.stringify({
+      format: 'tarboush-project', version: 1, exportedAt: '', name: 'old', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'tiva-c-tm4c123', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [{ name: 'main.ino', content: '' }] }, components: [{ id: 'l1', kind: 'led-red', x: 0, y: 0 }],
+      wires: [{ id: 'w1', from: { nodeId: 'b', pinId: pin }, to: { nodeId: 'l1', pinId: 'A' } }] })));
+    const bad = mk('PC13');
+    expect(bad.project.wires).toHaveLength(1);
+    expect(bad.diagnostics.filter((d) => d.includes('does not have'))).toHaveLength(1);
+    expect(mk('PB5').diagnostics.filter((d) => d.includes('does not have'))).toEqual([]);
+  });
+});

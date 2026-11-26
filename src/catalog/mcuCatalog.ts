@@ -215,6 +215,34 @@ const nanoLayout = dualHeaderPins(
   16
 );
 
+/** TI Tiva C Series TM4C123G LaunchPad (SPMU296 tables 2-3 to 2-6): J1 and J3 on the left, J2 and J4 on the right. GPIO number = port * 8 + pin (A=0 ... F=5). */
+const tivaLayout = (() => {
+  const g = (id: string, label: string, port: string, bit: number, type: PinType, extra: { adc?: number } = {}) => ({
+    id, label, type, gpio: 'ABCDEF'.indexOf(port) * 8 + bit, ...extra,
+  });
+  const left = [
+    { id: '3V3', label: 'J1.1 3V3', type: 'vcc' as PinType },
+    g('PB5', 'J1.2 PB5/AIN11', 'B', 5, 'adc', { adc: 11 }), g('PB0', 'J1.3 PB0/U1Rx', 'B', 0, 'uart_rx'), g('PB1', 'J1.4 PB1/U1Tx', 'B', 1, 'uart_tx'),
+    g('PE4', 'J1.5 PE4/AIN9', 'E', 4, 'adc', { adc: 9 }), g('PE5', 'J1.6 PE5/AIN8', 'E', 5, 'adc', { adc: 8 }), g('PB4', 'J1.7 PB4/AIN10', 'B', 4, 'adc', { adc: 10 }),
+    g('PA5', 'J1.8 PA5/SSI0Tx', 'A', 5, 'spi_mosi'), g('PA6', 'J1.9 PA6/I2C1SCL', 'A', 6, 'gpio'), g('PA7', 'J1.10 PA7/I2C1SDA', 'A', 7, 'gpio'),
+    { id: '5V', label: 'J3.1 5V', type: 'vcc' as PinType }, { id: 'GND2', label: 'J3.2 GND', type: 'gnd' as PinType },
+    g('PD0', 'J3.3 PD0/AIN7', 'D', 0, 'adc', { adc: 7 }), g('PD1', 'J3.4 PD1/AIN6', 'D', 1, 'adc', { adc: 6 }), g('PD2', 'J3.5 PD2/AIN5', 'D', 2, 'adc', { adc: 5 }),
+    g('PD3', 'J3.6 PD3/AIN4', 'D', 3, 'adc', { adc: 4 }), g('PE1', 'J3.7 PE1/AIN2', 'E', 1, 'adc', { adc: 2 }), g('PE2', 'J3.8 PE2/AIN1', 'E', 2, 'adc', { adc: 1 }),
+    g('PE3', 'J3.9 PE3/AIN0', 'E', 3, 'adc', { adc: 0 }), g('PF1', 'J3.10 PF1 (RGB red)', 'F', 1, 'gpio'),
+  ];
+  const right = [
+    { id: 'GND', label: 'J2.1 GND', type: 'gnd' as PinType },
+    g('PB2', 'J2.2 PB2/I2C0SCL', 'B', 2, 'i2c_scl'), g('PE0', 'J2.3 PE0/AIN3', 'E', 0, 'adc', { adc: 3 }), g('PF0', 'J2.4 PF0 (SW2)', 'F', 0, 'gpio'),
+    { id: 'RESET', label: 'J2.5 RESET', type: 'passive' as PinType },
+    g('PB7', 'J2.6 PB7/SSI2Tx', 'B', 7, 'gpio'), g('PB6', 'J2.7 PB6/SSI2Rx', 'B', 6, 'gpio'),
+    g('PA4', 'J2.8 PA4/SSI0Rx', 'A', 4, 'spi_miso'), g('PA3', 'J2.9 PA3/SSI0Fss', 'A', 3, 'spi_cs'), g('PA2', 'J2.10 PA2/SSI0Clk', 'A', 2, 'spi_sck'),
+    g('PF2', 'J4.1 PF2 (RGB blue)', 'F', 2, 'gpio'), g('PF3', 'J4.2 PF3 (RGB green)', 'F', 3, 'gpio'), g('PB3', 'J4.3 PB3/I2C0SDA', 'B', 3, 'i2c_sda'),
+    g('PC4', 'J4.4 PC4', 'C', 4, 'gpio'), g('PC5', 'J4.5 PC5', 'C', 5, 'gpio'), g('PC6', 'J4.6 PC6', 'C', 6, 'gpio'), g('PC7', 'J4.7 PC7', 'C', 7, 'gpio'),
+    g('PD6', 'J4.8 PD6', 'D', 6, 'gpio'), g('PD7', 'J4.9 PD7', 'D', 7, 'gpio'), g('PF4', 'J4.10 PF4 (SW1)', 'F', 4, 'gpio'),
+  ];
+  return dualHeaderPins(left, right, 36, 16);
+})();
+
 const megaLayout = dualHeaderPins(
   [
     { id: '5V', label: '5V', type: 'vcc' },
@@ -1537,14 +1565,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: true,
     width: 204,
-    height: stm32BluePillLayout.height,
+    height: tivaLayout.height,
     bodyColor: '#991b1b',
     accentColor: '#f87171',
     supportedLanguages: ['arduino', 'stm32hal', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.ti.com/lit/ds/symlink/tm4c123gh6pm.pdf',
-    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tol)' },
-    pins: stm32BluePillLayout.pins,
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tol)', 'RGB LED': 'PF1 red, PF2 blue, PF3 green', Switches: 'PF4 = SW1, PF0 = SW2', 'R9/R10': 'PB6/PD0 and PB7/PD1 MSP430-compatibility link: not modelled', 'Pinout source': 'SPMU296 tables 2-2 to 2-6; 5 V tolerance flags unverified' },
+    pins: tivaLayout.pins,
     hasUsb: true,
   },
   {

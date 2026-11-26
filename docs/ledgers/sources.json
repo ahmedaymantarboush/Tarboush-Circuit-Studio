@@ -1345,6 +1345,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "nRF51822 Cortex-M0, 256 KB flash, 16 KB RAM, 16 MHz, accelerometer and magnetometer. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "TI Tiva C Series TM4C123G LaunchPad User's Manual (SPMU296)",
+      "url": "https://www.ti.com/lit/ug/spmu296/spmu296.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "J1 to J4 header tables 2-3 to 2-6, user switches and RGB LED table 2-2. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }
