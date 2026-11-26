@@ -5,6 +5,7 @@ export const EN = {
   // header and chat
   localCompat: 'Local/compatible', gemini: 'Gemini', webSession: 'Gemini web session (unofficial, no key)',
   noServer: 'No server address', noKey: 'No API key', proposalsNote: 'changes are proposals until you apply them',
+  rkFiles: '{0} file{1} changed', rkNet: 'Adds network code in: {0}', rkFs: 'Adds file-access or code-running calls in: {0}', rkRead: 'Read these files first.',
   mTitle: 'Tarboush AI — Gemini Agent', mClose: 'Close', mAgent: 'Agent (Gemini)', mChecks: 'Circuit checks', mPart: 'Part from template',
   clearChat: 'Clear chat', aiSettings: 'AI settings',
   intro: 'Ask for firmware, wiring, fixes or whole new parts. The AI sees your file tree and asks for the files it needs; every change is a proposal you approve.',
@@ -57,6 +58,7 @@ export const EN = {
 export const AR: Record<AiStrKey, string> = {
   localCompat: 'محلي / متوافق', gemini: 'Gemini', webSession: 'جلسة ويب Gemini (غير رسمية، من غير مفتاح)',
   noServer: 'مفيش عنوان سيرفر', noKey: 'مفيش مفتاح API', proposalsNote: 'التغييرات اقتراحات بس لحد ما تطبّقها',
+  rkFiles: '{0} ملف اتغيّر', rkNet: 'بيضيف كود اتصال بالشبكة في: {0}', rkFs: 'بيضيف استدعاءات للوصول للملفات أو تشغيل كود في: {0}', rkRead: 'اقرا الملفات دي الأول.',
   mTitle: 'ذكاء طربوش الاصطناعي — وكيل Gemini', mClose: 'إغلاق', mAgent: 'الوكيل (Gemini)', mChecks: 'فحوصات الدايرة', mPart: 'قطعة من قالب',
   clearChat: 'مسح المحادثة', aiSettings: 'إعدادات الذكاء الاصطناعي',
   intro: 'اطلب كود للبورد، توصيلات، إصلاحات أو قطع جديدة كاملة. الذكاء الاصطناعي بيشوف شجرة ملفاتك وبيطلب الملفات اللي محتاجها، وكل تغيير بيجي كاقتراح وإنت اللي بتوافق عليه.',

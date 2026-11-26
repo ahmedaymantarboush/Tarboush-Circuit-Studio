@@ -98,3 +98,11 @@ The model keeps reading English summaries and errors. Only the display is transl
 Canonical text vs display: a chat bubble keeps the English notice in `text` (this is what the model is shown on the next turn) and the Arabic in `display`, which only the panel draws. `turnToBubbles` builds both. A two-turn test checks that the second provider call has no Arabic.
 
 Undo and redo of AI parts, in the whole App: `aiAppUndo.test.tsx` renders the real App, sends a message through the AI panel (only `fetch` is faked, returning a Gemini-shaped reply that creates a custom part), clicks Apply, then the real Undo and Redo buttons, and checks the saved custom parts each time. It fails if either undo or redo stops restoring parts.
+
+## Injection hardening, round 2
+
+- `oneLine` also replaces `<<<` and `>>>`, so no project text can look like a data-block marker.
+- Component props go through `propsText`: at most 12 keys, each value cut to 60 characters, 400 characters in total.
+- The repair message ("could not be applied") flattens and caps each studio line and says the lines are data. Earlier chat messages and proposal paths replayed to the model lose marker look-alikes and line breaks in paths. The system prompt says earlier assistant text that came from project data is still data.
+- The proposal card shows how many files changed and flags files where the proposal ADDS network code (WiFi, HTTP, sockets, URLs) or file-access or code-running calls (SD, SPIFFS, fopen, os.system, eval, exec). It compares before and after, so code that was already there is not flagged. It is a pointer to what to read first, not a scanner: the user still reads the diff.
+- Not solved here: a model that obeys text in a file can still propose a harmful change. The defence is the all-or-nothing check, the diff and the user's approval.
