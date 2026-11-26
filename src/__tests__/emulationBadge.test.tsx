@@ -110,3 +110,12 @@ describe('engine name next to the badge', () => {
     for (const m of [false, true]) { document.body.innerHTML = ''; expect(mount(<EditorMenuBar {...props(m)} />).host.querySelector('[data-engine="esp32sim"]')).not.toBeNull(); }
   });
 });
+
+describe('esp32sim tooltip makes no unsupported claim', () => {
+  it('says a generic ESP32 model, but not that it is built from public specifications (EN and AR)', () => {
+    expect(ENGINE_TIP.EN.esp32sim).toContain('generic ESP32 model');
+    expect(ENGINE_TIP.EN.esp32sim).not.toMatch(/public specification/i);
+    expect(ENGINE_TIP.AR.esp32sim).toContain('نموذج ESP32 عام');
+    expect(ENGINE_TIP.AR.esp32sim).not.toContain('مواصفات عامة');
+  });
+});

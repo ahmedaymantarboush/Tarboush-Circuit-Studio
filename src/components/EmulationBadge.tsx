@@ -28,12 +28,12 @@ export const ENGINE_TEXT: Record<'EN' | 'AR', Record<EngineKind, string>> = {
 /** Tooltip of the engine chip: what the engine is, in plain words. The engine's own name follows in brackets. */
 export const ENGINE_TIP: Record<'EN' | 'AR', Record<EngineKind, string>> = {
   EN: {
-    esp32sim: 'Runs your firmware on a generic ESP32 model built from public specifications. Timing is simulated, not measured on a real board.',
+    esp32sim: 'Runs your firmware on a generic ESP32 model. Timing is simulated, not measured on a real board.',
     interpreter: 'Reads your source code with a simple interpreter. It is not the real chip, so details can differ from a real board.',
     'generic-hex': 'A small built-in executor that runs only a few instructions. Most real firmware will not run correctly.',
   },
   AR: {
-    esp32sim: 'بيشغّل الفيرمور بتاعك على نموذج ESP32 عام مبني من مواصفات عامة. التوقيت بيتحاكى مش مقاس على لوحة حقيقية.',
+    esp32sim: 'بيشغّل الفيرمور بتاعك على نموذج ESP32 عام. التوقيت بيتحاكى مش مقاس على لوحة حقيقية.',
     interpreter: 'بيقرا الكود بتاعك بمفسّر بسيط. ده مش الشريحة الحقيقية، فالتفاصيل ممكن تفرق عن لوحة حقيقية.',
     'generic-hex': 'منفّذ داخلي صغير بيشغّل تعليمات قليلة بس. أغلب البرامج الحقيقية مش هتشتغل صح.',
   },
