@@ -98,7 +98,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
   const saveKey = async () => {
     if (!desktop) return;
     const r = await desktop.saveKey(providerId, draftKey.trim(), compat ? settings.baseUrl : undefined);
-    if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ?? t('keySaved')); } else setStatus(r.error.message);
+    if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ? (lang === 'AR' && r.data.warningCode === 'session-only' ? t('sessionOnlyKey') : r.data.warning) : t('keySaved')); } else setStatus(r.error.message);
   };
   const clearKey = async () => {
     if (!desktop) return;
@@ -118,7 +118,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
       setModels(list.length ? list : DEFAULT_MODELS);
       setStatus(t('keyWorks', list.length));
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : t('failed'));
+      setStatus(friendlyAiError(e, lang));
     }
   };
 
@@ -441,7 +441,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
               style={{
                 background: m.error ? 'rgba(239,68,68,0.12)' : m.role === 'user' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
                 border: `1px solid ${m.error ? 'rgba(239,68,68,0.4)' : 'var(--border)'}`,
-                borderRadius: 10, padding: '8px 11px', fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.5,
+                borderRadius: 10, padding: '8px 11px', fontSize: 12.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5,
               }}
             >
               {m.display || m.text || (m.operations ? t('hereChanges') : '…')}

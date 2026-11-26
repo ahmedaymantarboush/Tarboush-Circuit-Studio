@@ -278,3 +278,40 @@ describe('info line beside the buttons (real browser at 320 px showed it squeeze
     expect(info.style.flex).toBe('1 1 200px');
   });
 });
+
+describe('long words and settings errors', () => {
+  it('a chat bubble breaks a very long unbroken word instead of overflowing', () => {
+    const host = mountPanel('EN', [{ role: 'assistant', text: 'see https://x.test/' + 'a'.repeat(500) }]);
+    const bubble = [...host.querySelectorAll('div')].find((d) => d.textContent?.startsWith('see https') && (d as HTMLElement).style.whiteSpace === 'pre-wrap') as HTMLElement;
+    expect(bubble.style.overflowWrap).toBe('anywhere');
+  });
+  it.each(['EN', 'AR'])('loading models with no network shows the plain sentence, not the raw error (%s)', async (lang) => {
+    saveAiSettings({ ...DEFAULT_AI_SETTINGS, apiKey: 'AIzaTestKey123456789' });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    const host = mountPanel(lang);
+    const t = makeAiT(lang);
+    await act(async () => { ([...host.querySelectorAll('button')].find((b) => b.textContent?.includes(t('aiSettings'))) as HTMLElement).click(); });
+    await act(async () => { (host.querySelector(`button[title="${t('loadModels')}"]`) as HTMLElement).click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(host.textContent).toContain(t('eNetwork'));
+    expect(host.textContent).not.toContain('Failed to fetch');
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('saving a key on desktop with no secure storage', () => {
+  const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data });
+  const run = async (lang: string) => {
+    const warn = { connected: true, storage: 'session-only', warning: 'English fallback text', warningCode: 'session-only' };
+    (window as unknown as { tarboushDesktop: unknown }).tarboushDesktop = { ai: { status: vi.fn(() => ok({ connected: false, storage: 'os-keychain' })), saveKey: vi.fn(() => ok(warn)), clearKey: vi.fn(), request: vi.fn(), cancel: vi.fn() } };
+    const host = mountPanel(lang); const t = makeAiT(lang);
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    if (!host.querySelector('input[type="password"]')) await act(async () => { ([...host.querySelectorAll('button')].find((b) => b.textContent?.includes(t('aiSettings'))) as HTMLElement).click(); });
+    const input = host.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => { const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!; set.call(input, 'AIzaTestKey123456789'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { ([...host.querySelectorAll('button')].find((b) => b.textContent === t('save')) as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)); });
+    return host.textContent!;
+  };
+  afterEach(() => { delete (window as unknown as { tarboushDesktop?: unknown }).tarboushDesktop; });
+  it('Arabic shows the Arabic warning for code session-only', async () => { const txt = await run('AR'); expect(txt).toContain(AR.sessionOnlyKey); expect(txt).not.toContain('English fallback text'); });
+  it('English shows the text the app sent', async () => { expect(await run('EN')).toContain('English fallback text'); });
+});

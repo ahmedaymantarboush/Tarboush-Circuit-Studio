@@ -1,5 +1,5 @@
 import type { AiReply } from '../types';
-import { parseReply, GeminiError, redactSecrets } from '../gemini';
+import { parseReply, GeminiError, redactSecrets, type AiErrorCode } from '../gemini';
 import { WEB_JSON_ADDENDUM } from '../prompt';
 import type { AiProvider } from '../provider';
 
@@ -42,13 +42,14 @@ export function createOpenAiCompatProvider(o: OpenAiCompatOptions): AiProvider {
       });
       if (!res.ok) {
         const msg = await readError(res, o.apiKey ?? '');
-        throw new GeminiError(`Model server: ${msg}${res.status === 401 ? ' (check the key)' : res.status === 404 ? ' (model or address not found)' : ''}`, res.status);
+        const code: AiErrorCode | undefined = res.status === 401 ? 'hintKey' : res.status === 404 ? 'hintModel' : undefined;
+        throw new GeminiError(`Model server: ${msg}${res.status === 401 ? ' (check the key)' : res.status === 404 ? ' (model or address not found)' : ''}`, res.status, undefined, code, msg, 'server');
       }
       const j = await res.json();
       const choice = j?.choices?.[0];
       const raw: string = typeof choice?.message?.content === 'string' ? choice.message.content : '';
-      if (choice?.finish_reason === 'length') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.', undefined, true);
-      if (!raw) throw new GeminiError('The model server returned no content.');
+      if (choice?.finish_reason === 'length') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.', undefined, true, 'cutOff');
+      if (!raw) throw new GeminiError('The model server returned no content.', undefined, undefined, 'serverNoContent');
       const reply: AiReply = parseReply(raw);
       return { reply, raw };
     },
