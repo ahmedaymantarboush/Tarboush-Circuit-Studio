@@ -320,9 +320,17 @@ export function exportMarkdownReport(
   return lines.join('\n') + '\n';
 }
 
-function escapeXml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function escapeXml(s: unknown): string {
+  return oneLine(s, 400).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
+
+/** Every number written into SVG geometry is finite and inside +-100000, or the fallback. Imported data never reaches an attribute raw. */
+const SVG_LIMIT = 100000;
+const svgNum = (v: unknown, fallback = 0): number => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Number(v) : Number.NaN;
+  return Number.isFinite(n) && Math.abs(n) <= SVG_LIMIT ? Math.round(n * 100) / 100 : fallback;
+};
+
 
 export function exportSchematicSvg(
   project: TcsProject,
@@ -336,17 +344,19 @@ export function exportSchematicSvg(
   const rects: string[] = [];
   for (const b of project.boards) {
     const def = getBoardDefinition(b.boardKind, customBoards);
-    maxX = Math.max(maxX, b.x + def.width + 60);
-    maxY = Math.max(maxY, b.y + def.height + 60);
+    const bx = svgNum(b.x), by = svgNum(b.y), bw = svgNum(def.width, 100), bh = svgNum(def.height, 100);
+    maxX = Math.max(maxX, bx + bw + 60);
+    maxY = Math.max(maxY, by + bh + 60);
     rects.push(
       `<g>`,
-      `  <rect x="${b.x}" y="${b.y}" width="${def.width}" height="${def.height}" rx="10" fill="${escapeXml(def.bodyColor)}" stroke="${escapeXml(def.accentColor)}" stroke-width="2"/>`,
-      `  <text x="${b.x + def.width / 2}" y="${b.y + 24}" fill="#ffffff" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">${escapeXml(def.shortName)} (${escapeXml(b.languageMode.toUpperCase())})</text>`,
+      `  <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="10" fill="${escapeXml(def.bodyColor)}" stroke="${escapeXml(def.accentColor)}" stroke-width="2"/>`,
+      `  <text x="${bx + bw / 2}" y="${by + 24}" fill="#ffffff" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">${escapeXml(def.shortName)} (${escapeXml(String(b.languageMode).toUpperCase())})</text>`,
       `</g>`
     );
     for (const p of def.pins) {
-      const px = p.side === 'left' ? b.x : p.side === 'right' ? b.x + def.width : b.x + p.offset;
-      const py = p.side === 'top' ? b.y : p.side === 'bottom' ? b.y + def.height : b.y + p.offset;
+      const po = svgNum(p.offset);
+      const px = p.side === 'left' ? bx : p.side === 'right' ? bx + bw : bx + po;
+      const py = p.side === 'top' ? by : p.side === 'bottom' ? by + bh : by + po;
       pinPos.set(`${b.id}:${p.id}`, { x: px, y: py });
       rects.push(`<circle cx="${px}" cy="${py}" r="3.5" fill="#38bdf8"/>`);
     }
@@ -354,17 +364,19 @@ export function exportSchematicSvg(
 
   for (const c of project.components) {
     const def = getComponentDefinition(c.kind, customComponents);
-    maxX = Math.max(maxX, c.x + def.width + 60);
-    maxY = Math.max(maxY, c.y + def.height + 60);
+    const cx0 = svgNum(c.x), cy0 = svgNum(c.y), cw = svgNum(def.width, 60), ch = svgNum(def.height, 40);
+    maxX = Math.max(maxX, cx0 + cw + 60);
+    maxY = Math.max(maxY, cy0 + ch + 60);
     rects.push(
       `<g>`,
-      `  <rect x="${c.x}" y="${c.y}" width="${def.width}" height="${def.height}" rx="6" fill="${escapeXml(def.bodyColor)}" stroke="#64748b" stroke-width="1.5"/>`,
-      `  <text x="${c.x + def.width / 2}" y="${c.y + def.height / 2 + 4}" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle">${escapeXml(c.label || def.partNumber)}</text>`,
+      `  <rect x="${cx0}" y="${cy0}" width="${cw}" height="${ch}" rx="6" fill="${escapeXml(def.bodyColor)}" stroke="#64748b" stroke-width="1.5"/>`,
+      `  <text x="${cx0 + cw / 2}" y="${cy0 + ch / 2 + 4}" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle">${escapeXml(c.label || def.partNumber)}</text>`,
       `</g>`
     );
     for (const p of def.pins) {
-      const px = p.side === 'left' ? c.x : p.side === 'right' ? c.x + def.width : c.x + p.offset;
-      const py = p.side === 'top' ? c.y : p.side === 'bottom' ? c.y + def.height : c.y + p.offset;
+      const po = svgNum(p.offset);
+      const px = p.side === 'left' ? cx0 : p.side === 'right' ? cx0 + cw : cx0 + po;
+      const py = p.side === 'top' ? cy0 : p.side === 'bottom' ? cy0 + ch : cy0 + po;
       pinPos.set(`${c.id}:${p.id}`, { x: px, y: py });
       rects.push(`<circle cx="${px}" cy="${py}" r="3" fill="#22c55e"/>`);
     }
@@ -381,7 +393,7 @@ export function exportSchematicSvg(
     );
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${maxX}" height="${maxY}" viewBox="0 0 ${maxX} ${maxY}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNum(maxX, 820)}" height="${svgNum(maxY, 560)}" viewBox="0 0 ${svgNum(maxX, 820)} ${svgNum(maxY, 560)}">
   <rect width="100%" height="100%" fill="#0D1017"/>
   <text x="20" y="28" fill="#FF9852" font-family="sans-serif" font-size="15" font-weight="bold">Tarboush Circuit Studio — ${escapeXml(project.name)}</text>
   ${wirePaths.join('\n  ')}
