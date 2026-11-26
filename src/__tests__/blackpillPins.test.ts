@@ -71,6 +71,10 @@ describe.each(['stm32f401-blackpill', 'stm32f411-blackpill'])('%s keeps what wor
     const allowed = new Set(['PB0', 'PB1', 'PB10', 'PB11']);
     for (const q of bp) { const m = d.find((x) => x.id === q.id); if (m && !allowed.has(q.id)) expect([q.id, m.type]).toEqual([q.id, q.type]); }
   });
+  it('PB10 and PB11 are not UART pins here (USART3 is absent on F401/F411), so the allowed-difference set above cannot hide a typed UART', () => {
+    const d = MCU_CATALOG.find((b) => b.kind === kind)!.pins;
+    for (const id of ['PB10', 'PB11']) { const p = d.find((x) => x.id === id); if (p) expect(['uart_tx', 'uart_rx']).not.toContain(p.type); }
+  });
 });
 
 describe.each(kinds)('%s saved projects wired to Blue Pill pins', (k) => {
