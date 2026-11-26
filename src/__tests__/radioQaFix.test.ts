@@ -15,7 +15,7 @@ function make(captured: HttpRequest[]): RadioScenario {
     ble: { peripherals: [{ address: 'AA:BB:CC:DD:EE:01', name: 'HR-Sensor', rssi: -60, services: [{ uuid: '180d', characteristics: [] }] }] },
   };
 }
-function run(code: string, captured: HttpRequest[] = []) {
+function run(code: string, captured: HttpRequest[] = [], steps = 300) {
   const out: string[] = []; const ev: RadioEvent[] = [];
   const sc = make(captured);
   const r = createBoardRunner(
@@ -23,7 +23,7 @@ function run(code: string, captured: HttpRequest[] = []) {
     getBoardDefinition('esp32-devkit-v1'), code,
     { onSerialOut: (t: string) => out.push(t), onProtocolEvent: () => {}, readPinVoltage: () => 0, radioScenario: () => sc, onRadioEvent: (e: RadioEvent) => ev.push(e) } as any,
   );
-  for (let i = 0; i < 300; i++) r.step(30);
+  for (let i = 0; i < steps; i++) r.step(30);
   return { lines: out.join('').split(/\r?\n/).filter(l => !l.startsWith('[SIM')).join('\n').trim().split('\n'), raw: out.join(''), ev };
 }
 const conn = `WiFi.begin("Home"); while (WiFi.status() != WL_CONNECTED) { delay(100); }`;
@@ -106,5 +106,17 @@ describe('Security nit: BLE scan duration is clamped', () => {
       BLEScanResults r = s->start(1000000, false); Serial.println(r.getCount()); Serial.println(millis() - t0 <= 30000); } void loop(){}`);
     expect(lines[0]).toBe('1');
     expect(lines[1]).toBe('1');
+  });
+});
+
+describe('WiFiClient tx buffer is bounded', () => {
+  it('an unterminated HTTP verb print cannot grow past 64 KB: one loud notice, data dropped', () => {
+    const { lines, ev } = run(`void setup(){ Serial.begin(115200); ${conn} WiFiClient c; c.connect("api.example.test", 80);
+      c.print("GET /x HTTP/1.1");
+      for (int i = 0; i < 2000; i++) { c.print("0123456789012345678901234567890123456789"); }
+      Serial.println("done"); c.print("more"); Serial.println(c.available()); } void loop(){}`, [], 2000);
+    expect(lines).toEqual(['done', '0']);
+    const notes = ev.filter(e => e.kind === 'notice' && /buffer|64 KB/i.test(e.message));
+    expect(notes).toHaveLength(1);
   });
 });
