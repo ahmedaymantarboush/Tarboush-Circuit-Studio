@@ -1297,6 +1297,38 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "ZS-042 header order 32K, SQW, SCL, SDA, VCC, GND; I2C 0x68, EEPROM 0x57; accuracy +-2 ppm. A reference page, not a manufacturer sheet; it says clones may order pins differently. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP32-S3-DevKitC-1 user guide v1.1",
+      "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header tables J1 and J3 (22 pins each, names and functions); GPIO35/36/37 not available on Octal SPI boards; RGB LED is GPIO48 on the initial version and GPIO38 on v1.1. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP32-S3-WROOM-1 and WROOM-1U datasheet v1.8",
+      "url": "https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Table 3-1 pin definitions (41 pins: IO0 to IO21, IO35 to IO42, TXD0/RXD0 = GPIO43/44, IO45 to IO48), footnote b (IO35/36/37 on the Octal PSRAM modules), strapping pins GPIO0 and GPIO46 among others. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP32 series datasheet v5.3",
+      "url": "https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Table 2-1 pin overview (GPIO34/35/36/39 input only, U0RXD = GPIO3, U0TXD = GPIO1, HS2 SD functions of GPIO2/4/12/13/14/15), strapping table: GPIO0 pull-up, GPIO2 pull-down, MTDI pull-down, MTDO pull-up, GPIO5 pull-up. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "HandsOn Technology ESP32-CAM sheet (AI-Thinker camera sample)",
+      "url": "https://www.handsontec.com/dataspecs/module/ESP32-CAM.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Sample code lists the AI-Thinker camera map: PWDN 32, XCLK 0, SIOD 26, SIOC 27, Y2..Y9 = 5 18 19 21 36 39 34 35, VSYNC 25, HREF 23, PCLK 22; flash LED on GPIO4. Not a header pin table. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }
