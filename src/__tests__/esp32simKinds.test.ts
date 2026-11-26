@@ -10,15 +10,19 @@ import type { WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 
 const WASM = new Uint8Array([0, 97, 115, 109]);
 import { appImg } from './helpers/espImage';
+import { mergedImage } from './helpers/mergedFixture';
+const ROM = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1, 1, 1, 0]);
 const msg = (kind: string, over: Record<string, unknown> = {}) => {
   const t = KIND_TUPLES[kind];
-  return { cmd: 'init', kind, board: t.engineBoard, boardId: 'b', app: appImg(t.chipId), outputPins: [t.outputs[0]], inputPins: [t.outputs[0]], wasm: WASM, ...over };
+  const merged = t.image === 'merged';
+  return { cmd: 'init', kind, board: t.engineBoard, boardId: 'b', app: merged ? mergedImage(t) : appImg(t.chipId), ...(merged ? { rom: ROM } : {}), outputPins: [t.outputs[0]], inputPins: [t.outputs[0]], wasm: WASM, ...over };
 };
 function rig() {
+  const calls: string[] = [];
   const posted: WorkerMsgOut[] = []; const created: Array<{ board: string; flashMb: number; psramMb: number }> = [];
   const scope: any = { onmessage: null, postMessage: (m: WorkerMsgOut) => posted.push(m) };
-  installEsp32simWorker(scope, { createEmu: async (o) => { created.push({ board: o.board, flashMb: o.flashMb, psramMb: o.psramMb }); return { hz: 1, cycles: () => 0, loadApp() {}, boot() {}, run() {}, observe() {}, takeEvents: () => [], setInput() {}, gpioState: () => undefined, pwm: () => null, dispose() {} } as any; } });
-  return { posted, created, send: (d: unknown) => scope.onmessage({ data: d }) };
+  installEsp32simWorker(scope, { createEmu: async (o) => { created.push({ board: o.board, flashMb: o.flashMb, psramMb: o.psramMb }); return { hz: 1, cycles: () => 0, loadApp() { calls.push('loadApp'); }, loadMerged(rom: Uint8Array, flash: Uint8Array) { calls.push(`loadMerged:${rom.length}:${flash.length}`); }, boot(direct?: boolean) { calls.push(`boot:${direct}`); }, run() {}, observe() {}, takeEvents: () => [], setInput() {}, gpioState: () => undefined, pwm: () => null, dispose() {} } as any; } });
+  return { posted, created, calls, send: (d: unknown) => scope.onmessage({ data: d }) };
 }
 const errs = (p: WorkerMsgOut[]) => p.filter((m) => m.t === 'error') as Array<{ t: 'error'; message: string }>;
 
@@ -73,7 +77,7 @@ describe('worker derives the engine from the kind, and refuses inconsistent tupl
   it('each kind creates the engine from its own row (not from the message)', async () => {
     for (const kind of Object.keys(KIND_TUPLES)) {
       const r = rig(); await r.send(msg(kind));
-      expect(errs(r.posted), kind).toHaveLength(0);
+      expect(errs(r.posted), kind + JSON.stringify(errs(r.posted))).toHaveLength(0);
       const t = KIND_TUPLES[kind];
       expect(r.created).toEqual([{ board: t.engineBoard, flashMb: t.flashMb, psramMb: t.psramMb }]);
     }
@@ -87,8 +91,8 @@ describe('worker derives the engine from the kind, and refuses inconsistent tupl
     ['pin 40 on classic (input)', 'esp32-devkit-v1', { inputPins: [40] }],
     ['output on classic input-only pin 36', 'esp32-devkit-v1', { outputPins: [36] }],
     ['output on classic flash pin 7', 'esp32-devkit-v1', { outputPins: [7] }],
-    ['classic kind with an S3 image (chip id 9)', 'esp32-devkit-v1', { app: appImg(9) }],
-    ['S3 kind with a classic image (chip id 0)', 'esp32-s3', { app: appImg(0) }],
+    ['classic kind with an S3 image (chip id 9)', 'esp32-devkit-v1', { app: mergedImage(KIND_TUPLES['esp32-s3']) }],
+    ['S3 kind with a classic image (chip id 0)', 'esp32-s3', { app: mergedImage(KIND_TUPLES['esp32-devkit-v1']) }],
     ['C3 kind with an S3 image', 'esp32-c3', { app: appImg(9) }],
     ['C3 pin 22', 'esp32-c3', { outputPins: [22] }],
     ['S3 output pin 22', 'esp32-s3', { outputPins: [22] }],
@@ -101,7 +105,7 @@ describe('worker derives the engine from the kind, and refuses inconsistent tupl
     ['S3 input pin 25', 'esp32-s3', { inputPins: [25] }],
     ['unknown kind', 'esp32-s2', {}],
     ['prototype name as kind', '__proto__', {}],
-    ['image with a bad magic byte', 'esp32-s3', { app: (() => { const a = appImg(9); a[0] = 0; return a; })() }],
+    ['image with a bad magic byte', 'esp32-s3', { app: (() => { const a = mergedImage(KIND_TUPLES['esp32-s3']); a[0] = 0; return a; })() }],
   ];
   for (const [label, kind, over] of refused) {
     it(`refuses: ${label}`, async () => {
@@ -134,3 +138,45 @@ describe('pool factory', () => {
     expect(sent).toHaveLength(1);
   });
 });
+
+describe('slice 4: merged flash image and chip ROM through the worker (classic and S3; C3 keeps the app path)', () => {
+  const merged = ['esp32-devkit-v1', 'esp32-s3'];
+  it('the table says which kinds take a merged image', () => {
+    expect(merged.map((k) => KIND_TUPLES[k].image)).toEqual(['merged', 'merged']); expect(KIND_TUPLES['esp32-c3'].image).toBe('app'); expect(KIND_TUPLES['esp32-c3-supermini'].image).toBe('app');
+  });
+  for (const kind of merged) {
+    it(`${kind}: loads the ROM then the whole flash, boots through the ROM (direct=false), never the app path`, async () => {
+      const r = rig(); const m = msg(kind) as any; await r.send(m);
+      expect(errs(r.posted)).toHaveLength(0); expect(r.calls).toEqual([`loadMerged:${ROM.length}:${m.app.length}`, 'boot:false']);
+    });
+    it(`${kind}: a missing, tiny, huge or non-ELF ROM is refused before any engine call (this board is stopped without its ROM)`, async () => {
+      for (const rom of [undefined, new Uint8Array(0), new Uint8Array([0x7f, 0x45, 0x4c]), new Uint8Array([1, 2, 3, 4, 5]), new Uint8Array([0x7f, 0x45, 0x4c, 0x47]), (() => { const b = new Uint8Array(4 * 1024 * 1024 + 1); b.set([0x7f, 0x45, 0x4c, 0x46]); return b; })(), 'ELF', [0x7f, 0x45, 0x4c, 0x46]]) {
+        const r = rig(); await r.send({ ...msg(kind), rom }); expect(r.created, String(rom && (rom as any).length)).toEqual([]); expect(errs(r.posted).length).toBe(1);
+      }
+      const r = rig(); const { rom, ...no } = msg(kind) as any; void rom; await r.send(no); expect(r.created).toEqual([]); expect(JSON.stringify(r.posted)).toMatch(/stopped without it/);
+    });
+    it(`${kind}: a ROM at exactly the size bound passes`, async () => {
+      const r = rig(); const big = new Uint8Array(4 * 1024 * 1024); big.set([0x7f, 0x45, 0x4c, 0x46]); await r.send({ ...msg(kind), rom: big }); expect(errs(r.posted)).toHaveLength(0);
+    });
+    it(`${kind}: a single app image (no bootloader or table) is refused as a merged image`, async () => {
+      const r = rig(); await r.send({ ...msg(kind), app: appImg(KIND_TUPLES[kind].chipId) }); expect(r.created).toEqual([]); expect(JSON.stringify(r.posted)).toMatch(/image refused/);
+    });
+  }
+  it('a corrupted merged image is refused with the validator reason and the engine is never created', async () => {
+    for (const kind of merged) {
+      const t = KIND_TUPLES[kind]; const bad = mergedImage(t); bad[t.bootloaderOffset + 12] = 0x77; // wrong chip id in the bootloader
+      const r = rig(); await r.send({ ...msg(kind), app: bad }); expect(r.created).toEqual([]); expect(JSON.stringify(r.posted)).toMatch(/image refused: bootloader/);
+      const oversize = new Uint8Array(t.flashMb * 1024 * 1024 + 1).fill(0xff); oversize.set(mergedImage(t));
+      const r2 = rig(); await r2.send({ ...msg(kind), app: oversize }); expect(r2.created).toEqual([]); expect(errs(r2.posted).length).toBe(1);
+    }
+  });
+  it('C3 does not accept a ROM and still loads as an app with a direct boot', async () => {
+    const r = rig(); await r.send({ ...msg('esp32-c3'), rom: ROM }); expect(r.created).toEqual([]); expect(JSON.stringify(r.posted)).toMatch(/ROM is not accepted/);
+    const r2 = rig(); await r2.send(msg('esp32-c3')); expect(r2.calls).toEqual(['loadApp', 'boot:undefined']);
+  });
+  it('the worker derives merged-ness from the kind: a message field claiming image app or merged is ignored', async () => {
+    const r = rig(); await r.send({ ...msg('esp32-s3'), image: 'app' }); expect(r.calls[0]).toMatch(/^loadMerged/);
+    const r2 = rig(); await r2.send({ ...msg('esp32-c3'), image: 'merged' }); expect(r2.calls[0]).toBe('loadApp');
+  });
+});
+
