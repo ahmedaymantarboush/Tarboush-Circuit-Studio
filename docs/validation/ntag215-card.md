@@ -21,10 +21,9 @@ Memory-map model in `src/simulation/devices/i2c.ts` (`ntag215Memory`, exercised 
 - 540 bytes total EEPROM in 4-byte pages (135 pages); 504 bytes user memory in pages 4-129. Page reads wrap per the datasheet READ command (16 bytes from any start page); pages above 134 NAK.
 - WRITE (0xA2) allowed to pages 4-129 only; pages 0-2 (UID, lock bytes) and 130-134 (dynamic lock, config) are read-only, matching the datasheet memory organization.
 - 7-byte UID with NXP manufacturer byte 0x04; cascade byte 0x88 with BCC0 = 0x88 ^ UID0 ^ UID1 ^ UID2 (checked in the golden).
-- Capability container at page 3: E1 10 3E 00 (NFC Forum Type 2, v1.0, 540 B size, R/W access).
+- Capability container at page 3: E1 10 3E 00. Byte 2 value 0x3E encodes a data area of 0x3E x 8 = 496 bytes (the NDEF-usable area), not the 540 B total memory.
 - NDEF text record is laid out from page 4 as a Type 2 TLV (the reader's NDEF parse path).
-- Anticollision answers carry SENS_RES 0x0044 and SEL_RES 0x00 (NTAG platform) as returned by the PN532 model's InListPassiveTarget.
-- Read range: passive NTAG215 cards read at roughly 2-4 cm from a PN532-class antenna; the part models presence within a 3 cm default (`readRangeCm` prop).
+- Read range: the 2–4 cm figure and the 3 cm `readRangeCm` prop default are model defaults chosen for a PN532-class antenna, not datasheet numbers (the datasheet specifies the RF interface, not a guaranteed read range).
 
 ## Test cases
 

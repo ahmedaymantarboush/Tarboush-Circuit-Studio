@@ -132,7 +132,7 @@
     },
     {
       "name": "INMP441 datasheet (TDK InvenSense)",
-      "url": "https://invensense.tdk.com/wp-content/uploads/2015/02/INMP441.pdf",
+      "url": "https://product.tdk.com/system/files/dam/doc/product/sw_piezo/mic/mems-mic/data_sheet/inmp441.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,

@@ -12,7 +12,7 @@
 
 ## Sources
 
-- INMP441 datasheet, TDK InvenSense, https://invensense.tdk.com/wp-content/uploads/2015/02/INMP441.pdf, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
+- INMP441 datasheet, TDK InvenSense, https://product.tdk.com/system/files/dam/doc/product/sw_piezo/mic/mems-mic/data_sheet/inmp441.pdf, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
 
 ## Model
 
@@ -21,7 +21,7 @@ Behavioural I2S microphone model in `src/simulation/devices/i2s.ts` (class `Inmp
 - Sensitivity −26 dBFS at 94 dB SPL (1 kHz reference): output amplitude = 10^(−26/20) FS at 94 dB SPL, scaled linearly with SPL.
 - Acoustic Overload Point 120 dB SPL: output saturates at full scale above the AOP.
 - SNR 61 dBA: an idle channel reads the noise floor near −87 dBFS (−26 − 61).
-- Supply range 1.8–3.3 V: the device only produces clock-synchronised data when VDD ≥ 1.6 V (below the datasheet minimum; unpowered reads return zeros).
+- Supply range 1.8–3.3 V per the datasheet. Note: the model produces clock-synchronised data whenever VDD ≥ 1.6 V - the 1.6 V threshold is a MODEL choice (unpowered reads must return zeros), not a datasheet number; the datasheet minimum operating VDD is 1.8 V.
 - L/R pin slot select (p.3, and timing section): L/R=GND (or floating, internal pull-down) places data in the slot where WS is low (left); L/R=VDD places it where WS is high (right). The unselected slot is tri-stated (model returns zeros in that slot, as the bus owner).
 - 24-bit data in a 32-bit slot, MSB first, standard I2S (data changes on the BCLK edge after WS).
 

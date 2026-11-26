@@ -16,7 +16,7 @@
 
 ## Model
 
-Card-level SPI protocol model in `src/simulation/sd.ts` (command/response state machine) with a virtual FAT32 image (`src/simulation/fat32.ts`), driven by the SPI host model (`src/simulation/sdHost.ts`) from firmware SD/SdFat library calls. Modelled from the spec:
+Card-level SPI protocol model in `src/simulation/sd.ts` (command/response state machine) with a virtual FAT32 image (`src/simulation/fat32.ts`), driven by the SPI host model (`src/simulation/sdHost.ts`) from firmware SD/SdFat library calls. The SPI command/response set is taken from the public SD Physical Layer Simplified Specification; the full SD specification is not an open document and was not used. Modelled from the Simplified Specification:
 
 - SPI mode entry on CMD0 with CS low, CMD8 voltage check (SD v2 response), ACMD41 init loop to ready; R1/R3/R7 response formats.
 - Block read CMD17 and write CMD24 at 512-byte blocks with data tokens and busy responses.
