@@ -61,7 +61,7 @@ function createTokenStore({ safeStorage, userDataDir, fs = nodeFs }) {
     get() { load(); return mem; },
     status() {
       load();
-      return available() ? { connected: mem !== null, storage: 'os-keychain' } : { connected: mem !== null, storage: 'session-only', warning: SESSION_WARNING };
+      return available() ? { connected: mem !== null, storage: 'os-keychain' } : { connected: mem !== null, storage: 'session-only', warning: SESSION_WARNING, warningCode: 'session-only' };
     },
     clear() {
       mem = null; loaded = true;

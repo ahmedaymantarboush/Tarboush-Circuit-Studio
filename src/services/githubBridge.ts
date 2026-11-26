@@ -3,7 +3,7 @@ import { makeT } from './githubStrings';
 // The token only ever goes through saveToken. It is never returned, never kept here and never put in an error message.
 export interface BridgeError { message: string; code?: string }
 export type Reply<T> = { ok: true; data: T } | { ok: false; error: BridgeError };
-export interface TokenStatus { connected: boolean; storage: 'os-keychain' | 'session-only'; warning?: string }
+export interface TokenStatus { connected: boolean; storage: 'os-keychain' | 'session-only'; warning?: string; warningCode?: string }
 export interface FileChange { path: string; state: 'added' | 'modified' | 'deleted' | 'untracked' }
 export interface RepoStatus { branch: string | null; files: FileChange[] }
 export interface BranchList { current: string | null; branches: string[] }

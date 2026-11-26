@@ -111,7 +111,7 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang }) => {
           <section style={card} aria-label={t('connectTitle')}>
             <h3 style={{ margin: 0 }}>{t('connectTitle')}</h3>
             <p style={muted}>{t('status')} {tok?.connected ? t('connected') : t('notConnected')}</p>
-            {tok?.warning && <p role="alert" style={{ ...muted, color: 'var(--text-main)' }}>{tok.warning}</p>}
+            {tok?.warning && <p role="alert" style={{ ...muted, color: 'var(--text-main)' }}>{lang === 'AR' && tok.warningCode === 'session-only' ? t('sessionOnly') : tok.warning}</p>}
             <p style={muted}>{t('guidance')}</p>
             {!tok?.connected && (
               <div style={row}>

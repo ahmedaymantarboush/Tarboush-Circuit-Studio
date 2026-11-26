@@ -27,6 +27,7 @@ export const EN = {
   e404: 'GitHub could not find that repository, or the token cannot see it.',
   eFF: 'GitHub has newer changes. Pull first, then push again.',
   fallback: 'Something went wrong.',
+  sessionOnly: 'OS secure storage is not available here, so the token is kept in memory for this session only and is not saved to disk. You will need to enter it again next time.',
 } as const;
 
 export const AR: Record<StrKey, string> = {
@@ -55,6 +56,7 @@ export const AR: Record<StrKey, string> = {
   e404: 'جيت هاب مالقاش المستودع ده، أو الرمز مش شايفه.',
   eFF: 'جيت هاب فيه تعديلات أحدث. هات الجديد الأول وبعدين ابعت تاني.',
   fallback: 'حصل خطأ.',
+  sessionOnly: 'التخزين الآمن بتاع النظام مش متاح هنا، فالرمز بيتحفظ في الذاكرة لحد ما تقفل البرنامج بس، ومش بيتكتب على القرص. هتحتاج تدخله تاني المرة الجاية.',
 };
 
 export function makeT(lang: string | undefined) {
