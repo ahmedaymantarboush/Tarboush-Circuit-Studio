@@ -1,7 +1,7 @@
 // Worker-side message gate. The bundled worker file calls installEsp32simWorker(self, ...). Every message is checked against a
 // fixed schema before it reaches the engine: unknown commands, wrong types, out-of-range numbers and oversized payloads are
 // dropped without a reply. One init per worker; advance sequence numbers must increase.
-import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES } from './engineKinds';
+import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES, SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialSource } from './engineKinds';
 import { validateMergedImage } from './mergedImage';
 import { createPinWorkerHandler, type BootableEmulator, type WorkerMsgIn, type WorkerMsgOut } from './workerCore';
 
@@ -30,6 +30,12 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
       volts[Number(k)] = v;
     }
     return { msg: { cmd: 'advance', seq: m.seq, dtMs: m.dtMs, volts } };
+  }
+  if (m.cmd === 'serial-in') {
+    // console input: rebuilt from checked fields only, so nothing else from the message reaches the engine
+    if (typeof m.src !== 'string' || !(SERIAL_SOURCES as readonly string[]).includes(m.src)) return { msg: null, refuse: 'serial-in: unknown source' };
+    if (typeof m.data !== 'string' || m.data.length < 1 || m.data.length > SERIAL_MAX_INPUT) return { msg: null, refuse: 'serial-in: text must be 1 to 1024 characters' };
+    return { msg: { cmd: 'serial-in', src: m.src as SerialSource, data: m.data } };
   }
   if (m.cmd === 'init') {
     // The row for `kind` is the only source of engine board, flash, PSRAM, chip and pins. Fields in the message must AGREE with it.
@@ -73,7 +79,7 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
   scope.onmessage = async (ev: unknown) => {
     if (disposed) return;
     const { msg, refuse } = checkMessage(ev);
-    if (!msg) { if (refuse) post({ t: 'error', message: `init refused: ${refuse}` }); return; }
+    if (!msg) { if (refuse) post({ t: 'error', message: `${refuse.startsWith('serial-in') ? 'message' : 'init'} refused: ${refuse}` }); return; }
     if (msg.cmd === 'init') {
       if (inited) { post({ t: 'error', message: 'init refused: already initialised' }); return; }
       inited = true;

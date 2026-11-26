@@ -4,6 +4,7 @@ import type { BootableEmulator } from './workerCore';
 import { inspectEngineModule } from './moduleAbi';
 import type { PadState, PinEdge, PwmState } from './pinBridge';
 import { createEngineGuard } from './engineGuard';
+import { SERIAL_MAX_CHUNK, SERIAL_MAX_INPUT, SERIAL_MAX_MESSAGES, SERIAL_MAX_TOTAL, SERIAL_SOURCES, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
 
 type Fn = (...a: number[]) => number;
 export interface Exports {
@@ -25,6 +26,7 @@ export interface Exports {
   esp32sim_gpio_state(e: number, pin: number): number;
   esp32sim_gpio_pwm_duty(e: number, pin: number): number;
   esp32sim_gpio_pwm_hz(e: number, pin: number): number;
+  esp32sim_out_take?: Fn; esp32sim_out_kind?: Fn; esp32sim_out_ptr?: Fn; esp32sim_out_len?: Fn; esp32sim_in_text?: Fn;
 }
 export interface JitHost { imports: Record<string, unknown> }
 
@@ -125,6 +127,37 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
     pwm(pin): PwmState | null {
       const d = g.call('esp32sim_gpio_pwm_duty', emu, pin);
       return d < 0 ? null : { hz: g.call('esp32sim_gpio_pwm_hz', emu, pin), duty: d };
+    },
+    takeSerial(): SerialBatch {
+      if (g.poisoned()) g.call('esp32sim_out_take', emu); // a poisoned engine answers with the poison error, never with a missing-export message
+      const xs = x as unknown as Record<string, unknown>;
+      if (typeof xs.esp32sim_out_take !== 'function' || typeof xs.esp32sim_out_kind !== 'function' || typeof xs.esp32sim_out_ptr !== 'function' || typeof xs.esp32sim_out_len !== 'function') {
+        throw new Error('this engine build has no console output exports (esp32sim_out_*): rebuild it with npm run esp32sim:fetch');
+      }
+      const k = g.call('esp32sim_out_take', emu); // always drains, so the engine queue cannot grow
+      const chunks: SerialChunk[] = []; let dropped = 0, total = 0;
+      for (let i = 0; i < k; i++) {
+        if (i >= SERIAL_MAX_MESSAGES) { dropped++; continue; }
+        if (g.call('esp32sim_out_kind', emu, i) !== 1) continue; // 2 = binary (display, audio): not console
+        const p = g.call('esp32sim_out_ptr', emu, i), n = g.call('esp32sim_out_len', emu, i);
+        if (!p || n <= 0 || n > 16 << 20) continue;
+        let m: unknown;
+        try { m = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, p, n))); } catch { continue; }
+        const o = m as { t?: unknown; src?: unknown; data?: unknown } | null;
+        if (!o || typeof o !== 'object' || o.t !== 'serial' || typeof o.data !== 'string' || typeof o.src !== 'string' || !(SERIAL_SOURCES as readonly string[]).includes(o.src)) continue;
+        let data = o.data;
+        if (data.length > SERIAL_MAX_CHUNK) { data = data.slice(0, SERIAL_MAX_CHUNK); dropped++; }
+        if (total + data.length > SERIAL_MAX_TOTAL) { dropped++; continue; }
+        total += data.length; chunks.push({ src: o.src as SerialSource, data });
+      }
+      return { chunks, dropped };
+    },
+    sendSerial(src: SerialSource, data: string) {
+      if (!(SERIAL_SOURCES as readonly string[]).includes(src) || typeof data !== 'string' || data.length < 1 || data.length > SERIAL_MAX_INPUT) throw new Error('serial input refused: bad source or text');
+      if (g.poisoned()) g.call('esp32sim_in_text', emu);
+      const typed = x as unknown as Record<string, unknown>;
+      if (typeof typed.esp32sim_in_text !== 'function') throw new Error('this engine build has no console input export (esp32sim_in_text)');
+      withBytes(enc.encode(JSON.stringify({ t: 'key', src, data })), (p, n) => g.call('esp32sim_in_text', emu, p, n));
     },
     dispose() { g.cleanup('esp32sim_delete', emu); },
   };

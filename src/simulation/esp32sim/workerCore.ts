@@ -2,6 +2,7 @@
 import { Esp32Runner, type PinEmulator } from './pinBridge';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
+import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
 
 export interface WorkerInit {
   cmd: 'init';
@@ -23,10 +24,13 @@ export interface WorkerInit {
 }
 export interface WorkerAdvance { cmd: 'advance'; seq: number; dtMs: number; volts: Record<number, number> }
 export interface WorkerDispose { cmd: 'dispose' }
-export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerDispose;
+/** Console input: text as typed on one of the chip's serial sources (usb, uart0, uart1). */
+export interface WorkerSerialIn { cmd: 'serial-in'; src: SerialSource; data: string }
+export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerDispose | WorkerSerialIn;
 export type WorkerMsgOut =
   | { t: 'ready' }
   | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number }
+  | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
   | { t: 'error'; message: string };
 
 /** The emulator the worker drives: the pin surface plus loading, booting and JIT warm-up. */
@@ -37,6 +41,9 @@ export interface BootableEmulator extends PinEmulator {
   /** direct = true boots the app directly (C3 path); false runs the ROM and bootloader. */
   boot(direct?: boolean): void;
   warmUp?(board: string): void;
+  /** Drain the engine's console output (always drains; keeps serial text only, bounded). */
+  takeSerial?(): SerialBatch;
+  sendSerial?(src: SerialSource, data: string): void;
 }
 
 export function createPinWorkerHandler(deps: {
@@ -49,12 +56,13 @@ export function createPinWorkerHandler(deps: {
   // Terminal once disposed: nothing created, booted, posted or advanced after that point.
   let disposed = false;
   let initializing = false;
+  let console_: BootableEmulator | null = null;
   return async (msg, post) => {
     if (disposed) return;
     if (msg.cmd === 'dispose') {
       disposed = true;
       runner?.dispose();
-      runner = null;
+      runner = null; console_ = null;
       return;
     }
     let created: BootableEmulator | null = null;
@@ -78,7 +86,7 @@ export function createPinWorkerHandler(deps: {
           vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0,
         });
         initializing = false;
-        created = null;
+        created = null; console_ = emu;
         post({ t: 'ready' });
       } else if (msg.cmd === 'advance') {
         if (initializing) return;
@@ -87,6 +95,14 @@ export function createPinWorkerHandler(deps: {
         const t0 = now();
         runner.step(msg.dtMs);
         post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: runner.getDebugSnapshot().cycles, emuMs: msg.dtMs, wallMs: now() - t0 });
+        // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
+        const b = console_?.takeSerial?.();
+        if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
+      } else if (msg.cmd === 'serial-in') {
+        if (initializing || !runner || !console_) throw new Error('serial-in before init');
+        if (!SERIAL_SOURCES.includes(msg.src) || typeof msg.data !== 'string' || msg.data.length < 1 || msg.data.length > SERIAL_MAX_INPUT) throw new Error('serial-in refused: bad source or text');
+        if (!console_.sendSerial) throw new Error('serial-in refused: this engine cannot take console input');
+        console_.sendSerial(msg.src, msg.data);
       }
     } catch (e) {
       initializing = false;

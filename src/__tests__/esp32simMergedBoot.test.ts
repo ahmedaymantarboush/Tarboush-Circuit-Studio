@@ -55,4 +55,14 @@ d('real engine: merged flash image through the chip ROM', () => {
     console.log(`[measured] wrong-chip ROM: classic engine with S3 ROM failed=${failed}; S3 engine with classic ROM failed=${failed2}`);
     expect(failed).toBe(true); expect(failed2).toBe(true);
   }, 60_000);
+  it('console (S4): the real S3 ROM and the dump firmware print on usb and uart0; takeSerial sees them and an input write does not fail', async () => {
+    const { emu } = await engine('none', 8);
+    emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), rd('hw/atech/flash-8M.bin')); emu.boot(false);
+    const text: Record<string, string> = { usb: '', uart0: '', uart1: '' }; let dropped = 0;
+    for (let i = 0; i < 20; i++) { emu.run(4_000_000); const b = emu.takeSerial!(); dropped += b.dropped; for (const c of b.chunks) text[c.src] += c.data; }
+    expect(text.usb).toContain('ESP-ROM:esp32s3'); expect(text.uart0).toContain('ESP-ROM:esp32s3'); expect(text.usb).toContain('ATECH BOOT');
+    expect(dropped).toBe(0);
+    emu.sendSerial!('usb', 'ping\n'); emu.run(4_000_000); emu.takeSerial!();
+    console.log(`[measured, Linux] S3 console: usb ${text.usb.length} chars, uart0 ${text.uart0.length} chars in 80M cycles; the same ROM text appears on both usb and uart0`);
+  }, 60_000);
 });
