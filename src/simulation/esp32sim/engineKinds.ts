@@ -20,6 +20,12 @@ export interface KindTuple {
   inputOnly: readonly number[];
 }
 /** Largest chip ROM ELF the worker accepts (real ones are under 1 MB). The desktop has already hash-verified it; this is a bound, not a check of trust. */
+/**
+ * Worker ROM admission is SIZE + ELF MAGIC ONLY (4 bytes to ROM_MAX_BYTES, starts with 7f 45 4c 46). The worker cannot tell a genuine
+ * chip ROM from any other ELF. It relies on main's ROM transport contract (future): main reads the ROM from a pinned location and
+ * verifies its hash against the ledger before it posts it, and never takes ROM bytes from a project, a board or a renderer message.
+ * Until that contract exists nothing sends a ROM and the kinds stay inactive.
+ */
 export const ROM_MAX_BYTES = 4 * 1024 * 1024;
 const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
 const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, image: 'app', outputs: range(0, 21), inputOnly: [] };

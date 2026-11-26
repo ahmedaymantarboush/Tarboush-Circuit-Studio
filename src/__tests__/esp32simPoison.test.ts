@@ -6,8 +6,9 @@ import { EnginePoisoned, EngineTrap } from '../simulation/esp32sim/engineGuard';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 
 /** Fake exports with a call counter per name. `failOn` throws a RuntimeError the first time that export is called. */
-function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError('unreachable'), eventsK = 0) {
+function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError('unreachable'), eventsK = 0, hooks: { load?: (kind: number, len: number) => number; trapLoadKind?: number } = {}) {
   const calls: string[] = [];
+  const loads: Array<{ kind: number; len: number }> = []; const boots: number[] = [];
   const memory = new WebAssembly.Memory({ initial: 1 });
   let bump = 1024; let cyc = 0;
   const wrap = (name: string, f: (...a: number[]) => unknown) => (...a: number[]) => {
@@ -24,8 +25,12 @@ function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError(
     esp32sim_set_jit: wrap('esp32sim_set_jit', () => undefined),
     esp32sim_cpu_hz: wrap('esp32sim_cpu_hz', () => 160_000_000),
     esp32sim_cycles: wrap('esp32sim_cycles', () => cyc),
-    esp32sim_load: wrap('esp32sim_load', () => 0),
-    esp32sim_boot: wrap('esp32sim_boot', () => 0),
+    esp32sim_load: wrap('esp32sim_load', (_e, kind, _p, len) => {
+      loads.push({ kind, len });
+      if (hooks.trapLoadKind === kind) throw failWith;
+      return hooks.load ? hooks.load(kind, len) : 0;
+    }),
+    esp32sim_boot: wrap('esp32sim_boot', (_e, direct) => { boots.push(direct); return 0; }),
     esp32sim_run: wrap('esp32sim_run', (_e, n) => { cyc += n; return 0; }),
     esp32sim_gpio_observe: wrap('esp32sim_gpio_observe', () => 0),
     esp32sim_gpio_events_take: wrap('esp32sim_gpio_events_take', () => eventsK),
@@ -36,12 +41,13 @@ function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError(
     esp32sim_gpio_pwm_hz: wrap('esp32sim_gpio_pwm_hz', () => 1000),
     esp32sim_insns: wrap('esp32sim_insns', () => 3),
   } as unknown as Exports;
-  return { x, calls };
+  return { x, calls, loads, boots };
 }
 
 /** Every public method of the emulator, each with its own arguments. */
 const methods = (e: ReturnType<typeof buildWasmEmulator>): Array<[string, () => unknown]> => [
   ['loadApp', () => e.loadApp(new Uint8Array([1, 2, 3]))],
+  ['loadMerged', () => e.loadMerged!(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), new Uint8Array([1, 2, 3, 4, 5]))],
   ['boot', () => e.boot()],
   ['run', () => e.run(100)],
   ['cycles', () => e.cycles()],
@@ -66,7 +72,7 @@ describe('engine poison: no export call after a trap', () => {
 
   // Each case: [export that throws, the method that reaches it]. Order matters little; every method is tried after the trap.
   const cases: Array<[string, string]> = [
-    ['esp32sim_load', 'loadApp'], ['esp32sim_boot', 'boot'], ['esp32sim_run', 'run'], ['esp32sim_cycles', 'cycles'],
+    ['esp32sim_load', 'loadApp'], ['esp32sim_load', 'loadMerged'], ['esp32sim_boot', 'boot'], ['esp32sim_run', 'run'], ['esp32sim_cycles', 'cycles'],
     ['esp32sim_insns', 'insns'], ['esp32sim_gpio_observe', 'observe'], ['esp32sim_gpio_events_take', 'takeEvents'],
     ['esp32sim_gpio_set_input', 'setInput'], ['esp32sim_gpio_state', 'gpioState'], ['esp32sim_gpio_pwm_duty', 'pwm'],
     ['esp32sim_gpio_events_ptr', 'takeEvents'], ['esp32sim_gpio_pwm_hz', 'pwm'], ['esp32sim_delete', 'dispose'],
@@ -196,4 +202,41 @@ describe('worker handler after an engine trap', () => {
     await handle({ cmd: 'dispose' }, () => undefined);
     expect(calls.length).toBe(frozen);
   });
+});
+
+describe('loadMerged and boot(false) through fake exports (no private fixtures needed)', () => {
+  const rom = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 9]); const flash = new Uint8Array(64).fill(1);
+  it('calls esp32sim_load kind 0 (ROM) then kind 5 (flash) with the right lengths, in that order', () => {
+    const { x, loads } = fake(); const e = buildWasmEmulator(x, opts);
+    e.loadMerged!(rom, flash);
+    expect(loads).toEqual([{ kind: 0, len: rom.length }, { kind: 5, len: flash.length }]);
+  });
+  it('boot(false) passes 0 to esp32sim_boot; the default and boot(true) pass 1', () => {
+    const { x, boots } = fake(); const e = buildWasmEmulator(x, opts);
+    e.boot(false); e.boot(); e.boot(true);
+    expect(boots).toEqual([0, 1, 1]);
+  });
+  it('a nonzero ROM load return throws "rom load rejected" and the flash is NEVER loaded', () => {
+    const { x, loads } = fake(undefined, undefined, 0, { load: (k) => (k === 0 ? 1 : 0) }); const e = buildWasmEmulator(x, opts, ['why']);
+    expect(() => e.loadMerged!(rom, flash)).toThrow(/rom load rejected: why/);
+    expect(loads).toEqual([{ kind: 0, len: rom.length }]); expect(e.poisoned()).toBe(false);
+  });
+  it('a nonzero flash load return throws "flash load failed" (ROM was loaded first)', () => {
+    const { x, loads } = fake(undefined, undefined, 0, { load: (k) => (k === 5 ? 2 : 0) }); const e = buildWasmEmulator(x, opts);
+    expect(() => e.loadMerged!(rom, flash)).toThrow(/flash load failed/);
+    expect(loads.map((l) => l.kind)).toEqual([0, 5]);
+  });
+  for (const [label, kind] of [['ROM', 0], ['flash', 5]] as const) {
+    it(`a trap during the ${label} load poisons the engine: no later export call of any kind, free and delete included`, () => {
+      const f = fake(undefined, undefined, 0, { trapLoadKind: kind }); const e2 = buildWasmEmulator(f.x, opts);
+      expect(() => e2.loadMerged!(rom, flash)).toThrow(EngineTrap);
+      expect(e2.poisoned()).toBe(true);
+      const frozen = f.calls.length;
+      for (const [, m] of methods(e2)) { try { m(); } catch { /* poisoned */ } }
+      e2.dispose?.();
+      expect(f.calls.length).toBe(frozen);
+      if (kind === 0) expect(f.loads).toEqual([{ kind: 0, len: rom.length }]); // a ROM trap means the flash is never loaded
+      else expect(f.loads.map((l) => l.kind)).toEqual([0, 5]);
+    });
+  }
 });
