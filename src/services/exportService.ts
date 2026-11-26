@@ -375,7 +375,7 @@ function escapeXml(s: unknown): string {
   return oneLine(s, 400).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
-/** Each imported number (position, size, pin offset) is finite and inside +-100000, or the fallback is written; derived values (position + size + 60, the canvas size) can reach about 200000 and the canvas is clamped to 400000. Imported data never reaches an attribute raw. */
+/** Each imported number (position, size, pin offset) is finite and inside +-100000, or the fallback is written; derived values (position + size + 60, the canvas size) can reach about 200060, so the 400000 canvas clamp is a backstop that cannot trigger today (pinned by exportSvg.test.ts); if a change ever makes it reachable, a drawing would be cut silently, and the test fails first. Imported data never reaches an attribute raw. */
 const SVG_LIMIT = 100000;
 const SVG_CANVAS_MAX = 400000;
 const svgNum = (v: unknown, fallback = 0): number => {
