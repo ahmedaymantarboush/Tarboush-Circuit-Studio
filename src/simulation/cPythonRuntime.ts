@@ -1068,7 +1068,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const topLevel = parser.parseProgram();
 
     this.initBuiltInConstants();
-    for (const issue of parser.issues.slice(0, 5)) {
+    // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
+    for (const issue of this.languageMode === 'micropython' ? [] : parser.issues.slice(0, 5)) {
       this.callbacks.onProtocolEvent({
         bus: 'Sim', boardId: this.board.id,
         summary: `Could not parse line ${issue.line}: ${issue.text}`,
