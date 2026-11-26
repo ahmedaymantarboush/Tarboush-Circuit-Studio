@@ -30,7 +30,7 @@ Read from the pinned checkout (README, docs/esp32.md, docs/peripherals.md, docs/
 ## 3. Licence rules (what I found, and one question)
 
 - Repo rule (`docs/ledgers/README.md`): copyleft (AGPL, GPL, SSPL, non-commercial) may only be `idea-reference-only`, `allowedInRepo: false`. Velxio is AGPL: ideas only.
-- QUESTION for the lead: the brief mentions an "LGPL rule". I could not find a written LGPL rule in the repo ledgers. I assume: LGPL code may be used only unmodified, as a replaceable separate component with its notice and a source offer, never bundled without a ledger entry and Security approval. Please confirm or give the real rule before slice 6.
+- Working LGPL rule (set by the lead, Nov 26; **Ahmed has not confirmed it**): no stricter written rule exists. LGPL code may be used only unmodified, as a replaceable separate component, with its notice and a source offer, and never bundled without a ledger entry and Security approval. Revisit if Ahmed states a different rule.
 - Where LGPL/GPL appears in this area: the Arduino-ESP32 core and some libraries are LGPL-2.1; Espressif's Xtensa GCC is GPL with the runtime exception; GNU binutils is GPL. A firmware image built with the Arduino core embeds LGPL code (esp32sim's own T-Display example ships a source archive for that reason). The Linux-on-ESP32-S3 demo image upstream uses is GPL-3.0: we do not use it.
 - Applied to the plan: slices 1 to 5 bundle no third-party binaries. The engine is built from MIT source on the user's machine (already the design). ROM ELFs are downloaded by pinned hash, not committed. Any firmware sample we would commit needs its own ledger entry with licence and notice, and Security approval.
 
@@ -38,7 +38,7 @@ Read from the pinned checkout (README, docs/esp32.md, docs/peripherals.md, docs/
 
 Each slice is a small branch, tests first, all 3 gate parts green on the exact sha, reviewed by QA and Security. Accuracy label for everything electrical and timing: generic-model (third-party model, not validated against silicon by us).
 
-S0. Decisions and ledger (docs only). Confirm the LGPL rule, the label, where the engine lives (optional build vs shipped), and whether ROM download at first use is acceptable. Add ledger entries for anything new. Test: ledger checker.
+S0. Decisions and ledger (docs only). Get Ahmed to confirm the working LGPL rule, confirm the label, where the engine lives (optional build vs shipped), and whether ROM download at first use is acceptable. Add ledger entries for anything new. Test: ledger checker.
 
 S1. Engine as an app asset, loaded safely. Build script gives a reproducible `esp32sim.wasm` + sha256 recorded in `pin.json`; app serves it from the allow-listed loopback origin; Worker owns the instance. CSP: today `script-src 'self'` has no `'wasm-unsafe-eval'`; WebAssembly compile needs it, and esp32sim's JIT needs it. Add it only for the worker response (header on that file), not the page, and Security reviews. Tests (node, no network): the instance boots S3 and classic hello_world and prints `Hello world!` (needs the ROM ELFs via `ESP32SIM_DIR`, skipped with a loud message if absent, never silently green); CSP builder test pins that page CSP is unchanged and worker CSP has exactly the one extra token.
 
@@ -78,3 +78,6 @@ Recommendation: S1 to S5 first (binaries from the user), then B1.
 
 ## 7. Not done / not verified in this plan
 Nothing was built or run for this document beyond reading the pinned checkout and our earlier spike results. No Windows or macOS run. No heavy-firmware speed number. No compiler option was tested.
+
+## 8. Coordination
+The lead owns activation of the esp32sim registration files (esp32sim-reg). This plan's slices must not touch those files until that lands; slice order is agreed through Main.
