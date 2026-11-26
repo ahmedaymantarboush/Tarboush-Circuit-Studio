@@ -91,3 +91,21 @@ describe('no-flyback warning', () => {
     expect(onPin(true)).not.toContain('no-flyback-mo');
   });
 });
+
+describe('driver ICs are not flagged as unprotected switches', () => {
+  const drv = (kind: 'l298n-driver' | 'l293d') => {
+    const src = (id: string, v: number) => ({ id, kind: 'power-5v', props: { voltage: v } });
+    const l298 = kind === 'l298n-driver';
+    const w = [wire('s', ['v', 'OUT'], ['d', l298 ? 'V12' : 'VCC2']), wire('i1', ['h', 'OUT'], ['d', 'IN1']), wire('i2', ['g', 'GND'], ['d', 'IN2']),
+      wire('e', ['h', 'OUT'], ['d', l298 ? 'ENA' : 'EN1']), wire('a', ['d', 'OUT1'], ['m', 'A']), wire('b', ['d', 'OUT2'], ['m', 'B'])];
+    for (const p of l298 ? ['GND'] : ['GND', 'GND2', 'GND3', 'GND4']) w.push(wire(`g${p}`, ['g', 'GND'], ['d', p]));
+    if (!l298) w.push(wire('l', ['h', 'OUT'], ['d', 'VCC1']));
+    const t = run(circuit([src('v', 12), src('h', 5), { id: 'g', kind: 'power-gnd' }, { id: 'd', kind }, { id: 'm', kind: 'dc-motor' }], w), 5).tel as any;
+    return { ids: (t.faults ?? []).map((f: { id: string }) => f.id) as string[], v: t.nodeVoltages as Record<string, number> };
+  };
+  it.each(['l298n-driver', 'l293d'] as const)('powered motor on the %s outputs: driven (a real current flows) and no no-flyback warning', (kind) => {
+    const { ids, v } = drv(kind);
+    expect(Math.abs(v['d:OUT1'] - v['d:OUT2'])).toBeGreaterThan(5); // the motor really is driven
+    expect(ids).not.toContain('no-flyback-m');
+  });
+});
