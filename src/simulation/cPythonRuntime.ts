@@ -1564,6 +1564,8 @@ const mkList = (items: any[]): any[] => { Object.defineProperty(items, '__pylist
 const isPyList = (v: unknown): v is any[] => Array.isArray(v) && (v as any).__pylist === true;
 /** Longest MicroPython list the simulator keeps (a real board runs out of heap far earlier). */
 const MAX_PY_LIST = 10000;
+/** A member name that would reach JS machinery (inherited from Object.prototype or a prototype link) instead of a field the simulator models. */
+const hostDenied = (obj: object, prop: string): boolean => (prop in Object.prototype || prop === 'prototype' || prop === '__proto__') && !Object.prototype.hasOwnProperty.call(obj, prop);
 const MAX_PY_REPR = 2000;
 const MAX_PY_REPR_NODES = 5000;
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
@@ -4014,7 +4016,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Value of an id/member/index chain without side effects (calls are not evaluated); undefined otherwise. */
   private pureValue(e: ExprNode, scope: Map<string, any>): any {
     if (e.kind === 'id') return this.lookupVar(e.name, scope);
-    if (e.kind === 'member') { const o = this.pureValue(e.obj, scope); return o && typeof o === 'object' && !isPyList(o) ? (o as any)[e.prop] : undefined; }
+    if (e.kind === 'member') { const o = this.pureValue(e.obj, scope); return o && typeof o === 'object' && !isPyList(o) && !hostDenied(o, e.prop) ? (o as any)[e.prop] : undefined; }
     if (e.kind === 'index') {
       const o = this.pureValue(e.obj, scope);
       const i = e.idx.kind === 'num' ? e.idx.value : e.idx.kind === 'id' ? Number(this.lookupVar(e.idx.name, scope)) : NaN;
@@ -4149,7 +4151,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const u = this.unsignedOperands(expr, l, r, scope);
           if (u) { l = u[0]; r = u[1]; }
         }
-        if (this.languageMode === 'micropython' && expr.op === '+' && (l instanceof CChar || typeof l === 'string') && (r instanceof CChar || typeof r === 'string')) return String(l) + String(r); // a one-character str is a char here, but + joins text in Python
+        if (this.languageMode === 'micropython' && expr.op === '+' && (l instanceof CChar || typeof l === 'string') && (r instanceof CChar || typeof r === 'string')) return String(l).length + String(r).length > MAX_PY_LIST ? this.libcFail('str concat', `the text would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; an empty string was returned`, '') : String(l) + String(r); // a one-character str is a char here, but + joins text in Python
         if (this.languageMode === 'micropython' && expr.op === '*' && (((l instanceof CChar || typeof l === 'string') && typeof r === 'number') || (typeof l === 'number' && (r instanceof CChar || typeof r === 'string')))) {
           const txt = String(typeof l === 'number' ? r : l); const n = Math.max(0, Math.trunc(Number(typeof l === 'number' ? l : r)));
           if (!Number.isFinite(n) || n * txt.length > MAX_PY_LIST) return this.libcFail('str repeat', `the text would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; an empty string was returned`, '');
@@ -4223,7 +4225,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if ((expr.op === '+=' || expr.op === '-=') && (cur instanceof CPtr || Array.isArray(cur)) && typeof rVal === 'number') {
             return this.assignVar(expr.target.name, ptrArith(expr.op[0], cur, rVal), scope); // p += n moves the pointer
           }
-          if (this.languageMode === 'micropython' && expr.op === '+=' && (cur instanceof CChar || typeof cur === 'string') && (rVal instanceof CChar || typeof rVal === 'string')) return this.assignVar(expr.target.name, String(cur) + String(rVal), scope);
+          if (this.languageMode === 'micropython' && expr.op === '+=' && (cur instanceof CChar || typeof cur === 'string') && (rVal instanceof CChar || typeof rVal === 'string')) return String(cur).length + String(rVal).length > MAX_PY_LIST ? this.libcFail('str concat', `the text would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; the string was left unchanged`, cur) : this.assignVar(expr.target.name, String(cur) + String(rVal), scope);
           if (this.languageMode === 'micropython' && expr.op !== '=' && isPyList(cur)) {
             if (expr.op === '+=' && isPyList(rVal)) {
               if (cur.length + rVal.length > MAX_PY_LIST) return this.listFull('+=', cur);
@@ -4257,6 +4259,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.target.kind === 'member') {
           const obj = this.evalExpr(expr.target.obj, scope);
           if (isPyList(obj)) return this.libcFail('list attribute', `writing the attribute ${JSON.stringify(expr.target.prop)} of a list is not modelled (MicroPython lists have no writable attributes); nothing was changed`, rVal);
+          if (obj && typeof obj === 'object' && hostDenied(obj, expr.target.prop)) return this.libcFail('object attribute', `writing the attribute ${JSON.stringify(expr.target.prop)} is not allowed (it is not a field the simulator models); nothing was changed`, rVal);
           if (obj && typeof obj === 'object') {
             let nv = applyOp(obj[expr.target.prop] ?? 0, rVal, floatRhs);
             const mk = (obj as any).__kd?.[expr.target.prop] as ValKind | undefined;
@@ -4305,6 +4308,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (this.languageMode === 'micropython' && expr.obj.kind === 'id' && expr.obj.name === 'Pin' && !this.lookupVar('Pin', scope) && Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)) return MPY_PIN_CONST[expr.prop];
         const obj = this.evalExpr(expr.obj, scope);
         if (isPyList(obj)) return this.libcFail('list attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a list is not modelled (use len(l) or a list method); 0 was returned`, 0);
+        if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
         if (obj && typeof obj === 'object') return obj[expr.prop] ?? 0;
         return 0;
       }
@@ -6192,6 +6196,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return 0;
     }
     if (isPyList(obj)) return this.invokeList(obj, method, args);
+    if (hostDenied(obj, method)) return this.libcFail('object method', `calling ${JSON.stringify(method)} is not allowed (it is not a method the simulator models); nothing was called`, 0);
     if (obj.__esp) return this.invokeEsp(method);
 
     // MicroPython time.sleep / machine.Pin

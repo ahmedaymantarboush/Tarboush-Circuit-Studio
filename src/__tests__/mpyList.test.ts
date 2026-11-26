@@ -321,3 +321,45 @@ describe('list attributes are never written or read as JS properties', () => {
     expect(run('p = Pin(2, Pin.OUT)\np.value(1)\nprint(p.value())').out).toEqual(['1']);
   });
 });
+
+describe('host-object boundary and text concatenation cap', () => {
+  const pin = (stmt: string) => run(`p = Pin(2, Pin.OUT)\n${stmt}\np.value(1)\nprint(p.value())`);
+  for (const stmt of ['p.__proto__ = 5', 'p.constructor = 1', 'p.toString = 1', 'p.hasOwnProperty = 1', 'p.prototype = 2', 'p.valueOf += 1']) {
+    it(`${stmt} is named and the Pin still works`, () => {
+      const r = pin(stmt);
+      expect(r.out).toEqual(['1']);
+      expect(r.notices.join('|')).toMatch(/object attribute/);
+    });
+  }
+  for (const stmt of ['x = p.__proto__', 'x = p.constructor', 'x = p.toString', 'x = p.hasOwnProperty']) {
+    it(`reading ${stmt} is named`, () => {
+      const r = pin(stmt);
+      expect(r.out).toEqual(['1']);
+      expect(r.notices.join('|')).toMatch(/object attribute/);
+    });
+  }
+  it('calling an inherited method is named and calls nothing', () => {
+    for (const m of ['p.constructor()', 'p.hasOwnProperty("value")', 'p.toString()', 'p.__proto__()']) {
+      const r = pin(m);
+      expect(r.out).toEqual(['1']);
+      expect(r.notices.join('|')).toMatch(/object method/);
+    }
+  });
+  it('a modelled Pin method and a modelled constant still work', () => {
+    expect(run('p = Pin(2, Pin.OUT)\np.on()\nprint(p.value())\np.off()\nprint(p.value())').out).toEqual(['1', '0']);
+  });
+  it('doubling a string stops at the limit with a loud notice (+)', () => {
+    const r = run("s = 'ab'\nfor i in range(20):\n    s = s + s\nprint(len(s))");
+    expect(r.notices.join('|')).toMatch(/str concat/);
+    expect(Number(r.out[0])).toBeLessThanOrEqual(10000);
+  });
+  it('doubling a string stops at the limit with a loud notice (+=), string left unchanged', () => {
+    const r = run("s = 'ab'\nfor i in range(20):\n    s += s\nprint(len(s))");
+    expect(r.notices.join('|')).toMatch(/str concat/);
+    expect(r.out).toEqual(['8192']);
+  });
+  it('concatenation exactly at the limit still works', () => {
+    expect(run("a = 'x' * 5000\nb = 'y' * 5000\nprint(len(a + b))").out).toEqual(['10000']);
+    expect(run("a = 'x' * 5000\nb = 'y' * 5001\nprint(len(a + b))").out).toEqual(['0']);
+  });
+});
