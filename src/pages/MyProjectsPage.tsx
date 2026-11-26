@@ -30,6 +30,15 @@ interface Props {
   onOpenComponentStudio: (draft: ComponentDefinition | null) => void;
   onPlaceCustomComponent: (def: ComponentDefinition) => void;
   lang?: string;
+  /** Size of the built-in sample, read from the project itself so the page never claims more than it has. */
+  sampleCounts?: { boards: number; parts: number; wires: number };
+}
+
+/** Saved dates are stored as a locale string; show them in the page language (Arabic digits and no AM/PM in Arabic). */
+function fmtSaved(raw: string, lang?: string): string {
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString(lang === 'AR' ? 'ar-EG' : undefined);
 }
 
 export const MyProjectsPage: React.FC<Props> = ({
@@ -45,6 +54,7 @@ export const MyProjectsPage: React.FC<Props> = ({
   onOpenComponentStudio,
   onPlaceCustomComponent,
   lang,
+  sampleCounts,
 }) => {
   const t = makeMP(lang);
   return (
@@ -81,6 +91,7 @@ export const MyProjectsPage: React.FC<Props> = ({
             <span className="chip">{t('sampleTag')}</span>
           </div>
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>{t('localBlurb')}</div>
+          {sampleCounts && <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>{t('counts', sampleCounts.boards, sampleCounts.parts, sampleCounts.wires)}</div>}
         </div>
         <button className="btn btn-success" onClick={onOpenUserProject}>
           {t('openStudio')}
@@ -98,7 +109,7 @@ export const MyProjectsPage: React.FC<Props> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{entry.project.name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{t('savedAt', entry.savedAt)}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{t('savedAt', fmtSaved(entry.savedAt, lang))}</div>
                 </div>
                 <button className="btn btn-sm btn-danger" onClick={() => onDeleteSavedProject(entry.id)} title={t('deleteSnap')} aria-label={t('deleteSnap')}>
                   <Trash2 size={12} />

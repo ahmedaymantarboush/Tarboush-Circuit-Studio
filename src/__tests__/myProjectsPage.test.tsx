@@ -10,10 +10,10 @@ import { MyProjectsPage } from '../pages/MyProjectsPage';
 afterEach(() => { document.body.innerHTML = ''; });
 const noop = () => {};
 const proj = { name: 'demo', boards: [{}], components: [{}, {}], wires: [{}] } as never;
-const mount = (lang: string, withData: boolean) => {
+const mount = (lang: string, withData: boolean, sampleCounts?: { boards: number; parts: number; wires: number }) => {
   const host = document.createElement('div'); document.body.appendChild(host);
   act(() => createRoot(host).render(
-    <MyProjectsPage lang={lang} currentProject={proj} savedWorkspaces={withData ? [{ id: '1', savedAt: '2026-01-01', project: proj } as never] : []}
+    <MyProjectsPage lang={lang} sampleCounts={sampleCounts} currentProject={proj} savedWorkspaces={withData ? [{ id: '1', savedAt: '11/27/2026, 12:31:52 AM', project: proj } as never] : []}
       customComponents={withData ? [{ kind: 'k', name: 'Chip', pins: [1, 2], partNumber: 'X1', behavior: 'digital' } as never] : []}
       onSaveCurrentProject={noop} onLoadSavedProject={noop} onDeleteSavedProject={noop} onOpenUserProject={noop} onImportTcs={noop}
       onNewProject={noop} onOpenComponentStudio={noop} onPlaceCustomComponent={noop} />));
@@ -50,5 +50,16 @@ describe('My Projects page strings', () => {
   });
   it('App hands the page the UI language', () => {
     expect(readFileSync('src/App.tsx', 'utf8')).toMatch(/<MyProjectsPage\s+lang=\{uiLang\}/);
+  });
+  it('the sample card never lists parts it might not have; it shows the real counts', () => {
+    const t = mount('EN', false, { boards: 1, parts: 4, wires: 11 }).textContent ?? '';
+    expect(t).toContain('1 Board(s) · 4 Parts · 11 Wires');
+    expect(t).not.toMatch(/resistor|PN532|BME280|115200|LED/i);
+    expect(MPEN.intro).not.toContain('`');
+  });
+  it('AR dates use the Arabic locale and no AM/PM', () => {
+    const t = mount('AR', true).textContent ?? '';
+    expect(t).not.toMatch(/\b(AM|PM)\b/);
+    expect(t).toMatch(/[\u0660-\u0669]/);
   });
 });
