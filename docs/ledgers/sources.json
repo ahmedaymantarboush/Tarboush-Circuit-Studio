@@ -1313,6 +1313,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Sample code lists the AI-Thinker camera map: PWDN 32, XCLK 0, SIOD 26, SIOC 27, Y2..Y9 = 5 18 19 21 36 39 34 35, VSYNC 25, HREF 23, PCLK 22; flash LED on GPIO4. Not a header pin table. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP32-P4-Function-EV-Board user guide v1.5.2",
+      "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4-function-ev-board/user_guide.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header Block table J1 (40 pins): GPIO names, UART0 on GPIO37/GPIO38, pins 27 and 28 NC, NC(0)/NC(1)/NC(45) enable notes; Hardware Revision Details v1.5.2 vs v1.4. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP32-P4-Function-EV-Board user guide v1.4",
+      "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4-function-ev-board/user_guide_v1.4.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header Block table J1 for v1.4: pins 27 and 28 are GPIO24 and GPIO25. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }

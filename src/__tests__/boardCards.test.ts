@@ -84,7 +84,7 @@ describe('AI-Thinker ESP32-CAM against the ESP32 datasheet and the AI-Thinker ca
   });
 });
 
-describe.each([['esp32-s3-n16r8', 'DevKitC-1'], ['esp32-s3-cam-n16r8', 'UNVERIFIED'], ['esp32-cam', 'UNVERIFIED']])('card for %s', (k, word) => {
+describe.each([['esp32-s3-n16r8', 'DevKitC-1'], ['esp32-s3-cam-n16r8', 'UNVERIFIED'], ['esp32-cam', 'UNVERIFIED'], ['esp32-p4', 'UNVERIFIED']])('card for %s', (k, word) => {
   it('has the catalog kind, one accuracy label, the opened sources and the unverified list', () => {
     const t = card(k);
     expect(t).toContain(`Catalog kind: \`${k}\``);

@@ -291,6 +291,8 @@ export interface BoardRevision {
   /** Arabic label for the Arabic interface. */
   labelAr: string;
   builtInLedGpio?: number;
+  /** Replaces the board's pin list for this revision (header differences). */
+  pins?: PinDef[];
 }
 
 export interface BoardDefinition {

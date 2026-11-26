@@ -781,6 +781,33 @@ function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<num
 // are annotated on their pins. Sources: Freenove ESP32S3_Pinout.png (maker repo),
 // tinkered.ai/components/esp32-s3-wroom-freenove (pin table), aloseed.com DevKitC-1 comparison.
 const camNote = (fn: string) => `Wired on-board to camera ${fn} (usable as GPIO when the camera is off)`;
+/**
+ * ESP32-P4-Function-EV-Board header J1, 40 pins numbered 1..40 as in the user guides (v1.5.2 and v1.4 Header Block tables).
+ * Odd numbers on the left and even on the right is the usual 2x20 header placement; the guides give only the numbering, so the
+ * left/right placement is UNVERIFIED. v1.5.2 has pins 27 and 28 as NC; v1.4 has GPIO24 and GPIO25 there.
+ */
+function p4HeaderPins(pin27: number | null, pin28: number | null) {
+  const nc = (n: number) => ({ id: `NC${n}`, label: 'NC', type: 'passive' as PinType });
+  const g = (n: number, extra: { type?: PinType; strappingNote?: string } = {}) => ({ id: `GPIO${n}`, label: `GPIO${n}`, type: (extra.type ?? 'gpio') as PinType, gpio: n, strappingNote: extra.strappingNote });
+  const xtal32 = 'No connection by default: needs R61 and R59 moved to R199 and R197 (disables XTAL_32K)';
+  const sdpwr = 'No connection by default: needs R231 moved to R100 (disables SD_PWRn)';
+  const counts: Record<string, number> = {};
+  const named = (base: string, type: PinType) => { counts[base] = (counts[base] ?? 0) + 1; return { id: counts[base] === 1 ? base : `${base}${counts[base]}`, label: base, type }; };
+  const header = [
+    named('3V3', 'vcc'), named('5V', 'vcc'), g(7), named('5V', 'vcc'), g(8), named('GND', 'gnd'), g(23), g(37, { type: 'uart_tx' }), named('GND', 'gnd'), g(38, { type: 'uart_rx' }),
+    g(21), g(22), g(20), named('GND', 'gnd'), g(6), g(5), named('3V3', 'vcc'), g(4), g(3), named('GND', 'gnd'),
+    g(2), g(1, { strappingNote: xtal32 }), g(0, { strappingNote: xtal32 }), g(36), named('GND', 'gnd'), g(32), pin27 === null ? nc(27) : g(pin27), pin28 === null ? nc(28) : g(pin28), g(33), named('GND', 'gnd'),
+    g(26), g(54), g(48), named('GND', 'gnd'), g(53), g(46), g(47), g(27), named('GND', 'gnd'), g(45, { strappingNote: sdpwr }),
+  ];
+  return dualHeaderPins(header.filter((_, i) => i % 2 === 0), header.filter((_, i) => i % 2 === 1));
+}
+const p4Layout = p4HeaderPins(null, null);
+const p4LayoutV14 = p4HeaderPins(24, 25);
+const P4_REVISIONS: BoardRevision[] = [
+  { id: 'v1.5.2', label: 'v1.5.2 (current; GPIO24 and GPIO25 not on the header)', labelAr: 'النسخة v1.5.2 (الحالية؛ GPIO24 و GPIO25 غير موجودين في الهيدر)' },
+  { id: 'v1.4', label: 'v1.4 (GPIO24 and GPIO25 on the header)', labelAr: 'النسخة v1.4 (GPIO24 و GPIO25 موجودان في الهيدر)', pins: p4LayoutV14.pins },
+];
+
 /** DevKitC-1 user guide, Hardware Revision Details: the initial version has the RGB LED on GPIO48, v1.1 on GPIO38. */
 const DEVKITC1_REVISIONS: BoardRevision[] = [
   { id: 'initial', label: 'Initial version (RGB LED on GPIO48)', labelAr: 'النسخة الأولى (الـ LED الملوّن على GPIO48)', builtInLedGpio: 48 },
@@ -1747,14 +1774,15 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
-    height: esp32S3Layout.height,
+    height: p4Layout.height,
     bodyColor: '#18181b',
     accentColor: '#ec4899',
     supportedLanguages: ['espidf', 'arduino', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf',
     specs: { CPU: 'Dual RISC-V 400MHz', Flash: '16 MB', SRAM: '768 KB', Periph: 'MIPI-CSI/DSI + H.264' },
-    pins: esp32S3Layout.pins,
+    pins: p4Layout.pins,
+    revisions: P4_REVISIONS,
     hasUsb: true,
   },
   {
@@ -2208,7 +2236,7 @@ export function getBoardDefinition(
   if (!rev || rev === base.revisions![0]) return base;
   const key = `${base.kind}@${rev.id}`;
   let d = revisionCache.get(key);
-  if (!d) { d = { ...base, builtInLedGpio: rev.builtInLedGpio ?? base.builtInLedGpio }; revisionCache.set(key, d); }
+  if (!d) { d = { ...base, builtInLedGpio: rev.builtInLedGpio ?? base.builtInLedGpio, pins: rev.pins ?? base.pins }; revisionCache.set(key, d); }
   return d;
 }
 
