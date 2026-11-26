@@ -35,8 +35,9 @@ export interface MemoryRegion {
 export interface BoardMonitor {
   engine: string;
   /** "emulated" = real machine state; "experimental" = tiny instruction subset, most firmware will not run;
-   *  "interpreted" = source-level runtime (no machine memory) */
-  level: 'emulated' | 'experimental' | 'interpreted';
+   *  "interpreted" = source-level runtime (no machine memory);
+   *  "modeled" = a machine-code emulator of a generic model (not the real chip, not cycle-exact) */
+  level: 'emulated' | 'experimental' | 'interpreted' | 'modeled';
   summary: Array<[string, string]>;
   groups: RegisterGroup[];
   regions: MemoryRegion[];

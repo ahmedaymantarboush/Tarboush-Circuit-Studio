@@ -3,6 +3,7 @@
 // builds the Worker-backed runner. Until both exist, every board keeps the runner it had before.
 import type { BoardDefinition, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
+import type { BoardMonitor } from '../monitor';
 import type { PeripheralBusCallbacks } from '../cPythonRuntime';
 
 export type Esp32Engine = 'esp32sim' | 'interpreter' | 'generic-hex' | 'not-esp32';
@@ -169,6 +170,7 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
     },
     sendSerialRx: (t: string) => cur()?.sendSerialRx?.(t),
     getRadio: () => cur()?.getRadio?.() ?? null,
+    getMonitor: () => cur()?.getMonitor?.() as BoardMonitor,
     dispose: () => {
       if (disposed) return;
       disposed = true; // set first: a pending ready() rejection must not create anything after this point

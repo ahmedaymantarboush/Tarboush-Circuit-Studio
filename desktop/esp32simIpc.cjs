@@ -87,7 +87,7 @@ function registerEsp32simIpc({ ipcMain, isAppFrame, engineDir }) {
       const e = loadEngine(engineDir);
       if (!e.installed) throw new Error('The esp32sim engine is not installed.');
       const w = e.bytes['esp32sim.wasm'];
-      return { wasm: new Uint8Array(w.buffer, w.byteOffset, w.byteLength), jit: e.bytes['jit.mjs'].toString('utf8') };
+      return { wasm: new Uint8Array(w.buffer, w.byteOffset, w.byteLength) };
     },
   };
   for (const channel of CHANNELS) {
