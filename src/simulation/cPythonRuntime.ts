@@ -1094,7 +1094,7 @@ class CParser {
         let bitField = false;
         if (this.match(':')) { bitField = true; this.issues.push({ line: this.peek().line, text: `bit-field "${fname}" is not supported by the simulator: it is stored as a whole number` }); this.parseExpr(); }
         const memberTy = !utype && !ptr && !d.present ? varScalarType(this.tokens.slice(start, this.pos).map((t) => t.value)) : undefined;
-        fields.push({ name: fname, words: typeToks, ...(ptr ? { ptr: true } : {}), ...(bitField ? { unsafe: true } : {}), ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: [d.size] } : {}), ...(memberTy ? { ty: memberTy } : {}), ...(!utype && !ptr && !d.present && scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) ? { kd: scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) } : {}) });
+        fields.push({ name: fname, words: typeToks, ...(ptr ? { ptr: true } : {}), ...(bitField ? { unsafe: true } : {}), ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: d.sizes } : {}), ...(d.present && !d.size ? { unsafe: true } : {}), ...(memberTy ? { ty: memberTy } : {}), ...(!utype && !ptr && !d.present && scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) ? { kd: scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) } : {}) });
         if (!this.match(',')) break;
         while (this.peek().value === '*') this.next();
       }
@@ -3131,7 +3131,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       off = Math.ceil(off / al) * al + sz * count;
       maxAlign = Math.max(maxAlign, al);
     }
-    return { size: Math.ceil(off / maxAlign) * maxAlign, align: maxAlign };
+    // an empty struct is 1 byte in C++ (sketches are C++)
+    return { size: Math.max(1, Math.ceil(off / maxAlign) * maxAlign), align: maxAlign };
   }
 
   /** sizeof of a single-word type or of a scalar variable, per board (int is 2 bytes on AVR). Undefined when not known. */

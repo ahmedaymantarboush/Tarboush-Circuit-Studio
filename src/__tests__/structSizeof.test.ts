@@ -51,6 +51,35 @@ describe('sizeof(struct)', () => {
     expect(one(E, g, 'sizeof(I)').out).toEqual(['16']);
     expect(one(U, g, 'sizeof(I)').out).toEqual(['10']);
   });
+  it('2D array members multiply every dimension', () => {
+    const g1 = 'struct M { char m[2][3]; short s; };';
+    expect(one(U, g1, 'sizeof(M)').out).toEqual(['8']);
+    expect(one(E, g1, 'sizeof(M)').out).toEqual(['8']);
+    const g2 = 'struct V { int v[2][2]; char c; };';
+    expect(one(U, g2, 'sizeof(V)').out).toEqual(['9']);
+    expect(one(E, g2, 'sizeof(V)').out).toEqual(['20']);
+    expect(one(E, 'struct W { char m[2][3][2]; };', 'sizeof(W)').out).toEqual(['12']);
+  });
+  it('a 2D array member keeps its shape (v[1][1] is its own cell)', () => {
+    expect(run(U, 'struct V { int v[2][2]; };', 'V x; x.v[1][1] = 7; x.v[0][1] = 3; Serial.println(x.v[1][1]); Serial.println(x.v[0][1]);').out).toEqual(['7', '3']);
+  });
+  it('a 2D member with a non-literal dimension is loud', () => {
+    const r = one(U, 'const int K = 3; struct V { char m[2][K]; };', 'sizeof(V)');
+    expect(r.notices.join('|')).toMatch(/sizeof\(\) could not run/);
+  });
+  it('8-byte members keep 8-byte alignment on ESP32-S3 and C3 (cap is 8)', () => {
+    for (const b of [E, 'esp32-c3']) {
+      expect(one(b, 'struct D { char c; double d; };', 'sizeof(D)').out).toEqual(['16']);
+      expect(one(b, 'struct L { char c; long long l; };', 'sizeof(L)').out).toEqual(['16']);
+    }
+  });
+  it('flexible array member is loud', () => {
+    const r = one(U, 'struct X { int n; char d[]; };', 'sizeof(X)');
+    expect(r.notices.join('|')).toMatch(/sizeof\(\) could not run/);
+  });
+  it('empty struct is 1 byte (C++)', () => {
+    expect(one(U, 'struct Z { };', 'sizeof(Z)').out).toEqual(['1']);
+  });
   it('array of structs', () => {
     expect(run(U, S1, 'A arr[3]; Serial.println(sizeof(arr));').out).toEqual(['21']);
     expect(run(E, S1, 'A arr[3]; Serial.println(sizeof(arr)); Serial.println(sizeof(arr) / sizeof(arr[0]));').out).toEqual(['36', '3']);
