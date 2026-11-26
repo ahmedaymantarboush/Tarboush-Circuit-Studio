@@ -59,3 +59,22 @@ describe('ATtiny2313A behaviour', () => {
     expect((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').trim()).toBe('1');
   });
 });
+
+describe('ATtiny2313A simulator numbers and the missing LED', () => {
+  const NUM: Record<string, number> = { PA0: 0, PA1: 1, PA2: 2, PB0: 8, PB1: 9, PB2: 10, PB3: 11, PB4: 12, PB5: 13, PB6: 14, PB7: 15, PD0: 16, PD1: 17, PD2: 18, PD3: 19, PD4: 20, PD5: 21, PD6: 22 };
+  it('all 18 I/O pins have their documented simulator number (port order: PA 0-, PB 8-, PD 16-)', () => {
+    for (const [id, n] of Object.entries(NUM)) expect(byId(id).gpioNumber).toBe(n);
+    expect(b.pins.filter((p) => p.gpioNumber !== undefined)).toHaveLength(18);
+  });
+  it('the chip has no on-board LED: no builtInLedGpio, and the spec says LED_BUILTIN falls back to 13 (PB5) in this build', () => {
+    expect(b.builtInLedGpio).toBeUndefined();
+    expect(String((b.specs as Record<string, string>)['On-board LED'])).toMatch(/none.*LED_BUILTIN.*13.*PB5/);
+  });
+  it('LED_BUILTIN really is 13 (PB5) in a sketch, as the spec says', () => {
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'attiny2313-dip20', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 9600, libraries: [] }],
+      fileGroups: { g: [{ name: 'main.ino', content: 'void setup(){ Serial.begin(9600); Serial.println(LED_BUILTIN); }\nvoid loop(){}' }] }, components: [], wires: [] } as any);
+    for (let i = 0; i < 10; i++) e.step(20);
+    expect((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').trim()).toBe('13');
+  });
+});
