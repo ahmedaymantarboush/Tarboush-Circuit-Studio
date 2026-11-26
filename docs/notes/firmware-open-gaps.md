@@ -12,5 +12,8 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 | ESP32 ADC half-scale reading differs per chip (DevKit about 3102, S3 about 2180, C3 about 2048), model values only | src/simulation/cPythonRuntime.ts, src/__tests__/analogRead.test.ts |
 | digitalRead() of an OUTPUT pin returns the external voltage, not the written level; unprobed on every board | src/simulation/cPythonRuntime.ts |
 | NeoPixel setBrightness, ColorHSV, gamma32, rainbow not implemented (loud notice) | src/simulation/cPythonRuntime.ts |
+| fw-ref-global-element-direct-read: a function with a reference parameter bound to a global array element or struct member, which also reads that same global directly inside the call, sees the old value until the call returns (reference parameters are copy-in/copy-out); a loud Sim notice covers the cases the checker can see | src/simulation/cPythonRuntime.ts (resolveRefTarget, checkRefAliasing), src/__tests__/refParams.test.ts |
+| fw-ref-var-and-address: f(a, &a), the same variable passed by value or reference and by address in one call, is not aliased; not detected | src/simulation/cPythonRuntime.ts |
+| fw-ref-same-element-two-subscripts: f(a[i], a[j]) with two reference parameters that can refer to the same element (i == j) is not aliased; not detected | src/simulation/cPythonRuntime.ts |
 
 Windows and macOS behaviour is separate and also unverified until a person runs it.

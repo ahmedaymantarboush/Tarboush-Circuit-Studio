@@ -657,7 +657,11 @@ class CParser {
     ) {
       this.next();
     }
-    while (this.peek().value === '*' || this.peek().value === '&') this.next();
+    for (;;) {
+      if (this.peek().value === '*' || this.peek().value === '&') this.next();
+      else if ((this.peek().value === 'const' || this.peek().value === 'volatile') && this.pos > 0 && this.tokens[this.pos - 1].value === '*') this.next(); // char *const p
+      else break;
+    }
   }
 
   parseProgram(): StmtNode[] {
@@ -3956,11 +3960,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (Array.isArray(args[0])) {
           const tagDeep = (arr: any[]): void => {
             Object.defineProperty(arr, '__esz', { value: Number(args[5]) === 1 ? (this.boardDef.family === 'avr8' ? 2 : 4) : args[4] === 'int' || args[4] === 'uint' ? this.intBits / 8 : this.boardDef.family === 'avr8' && Number(args[1]) === 8 && Number(args[2]) === 1 ? 4 : Number(args[1]) || 4, enumerable: false, configurable: true });
+            if (Number(args[5]) === 1) Object.defineProperty(arr, '__ptrtbl', { value: true, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
             if (args[4]) Object.defineProperty(arr, '__wk', { value: String(args[4]), enumerable: false, configurable: true });
             for (let i = 0; i < arr.length; i++) {
-              if (Array.isArray(arr[i])) tagDeep(arr[i]);
+              if (Array.isArray(arr[i])) { if (Number(args[5]) !== 1) tagDeep(arr[i]); } // a pointer table's elements are other arrays, not sub-rows
               else if (Number(args[3]) !== 1 && arr[i] instanceof CChar) arr[i] = arr[i].num();
               // initialiser values take the element type: uint8_t a[2] = {300} stores 44, int a[1] = {3.7} stores 3
               // plain char array (no width kind): numbers become chars so the value is signed on AVR
@@ -4118,6 +4123,31 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private invokeBuiltin(name: string, args: any[]): any {
+    // PROGMEM: flash and RAM are one address space here, so the _P string functions are the plain ones and pgm_read_* is an element read
+    const pgmAlias: Record<string, string> = { strlen_P: 'strlen', strcpy_P: 'strcpy', strncpy_P: 'strncpy', strcat_P: 'strcat', strncat_P: 'strncat', strcmp_P: 'strcmp', strncmp_P: 'strncmp', strcasecmp_P: 'strcasecmp', strncasecmp_P: 'strncasecmp', memcpy_P: 'memcpy', memcmp_P: 'memcmp', strstr_P: 'strstr', strchr_P: 'strchr', strrchr_P: 'strrchr', memchr_P: 'memchr' };
+    if (pgmAlias[name]) name = pgmAlias[name];
+    if (/^pgm_read_(byte|word|dword|float|ptr)(_near|_far)?$/.test(name)) {
+      const kind = /^pgm_read_(\w+?)(?:_near|_far)?$/.exec(name)![1];
+      const p = args[0];
+      const arr: any[] | undefined = p instanceof CPtr ? p.arr : Array.isArray(p) ? p : undefined;
+      const off = p instanceof CPtr ? p.off : 0;
+      if (!arr || !(off >= 0 && off < arr.length)) return this.libcFail(name, 'the address is not an element of a PROGMEM array in the simulator (or is past its end); 0 was returned', 0);
+      const num = (v: unknown): number | undefined => (v instanceof CChar ? v.num() : typeof v === 'number' ? v : undefined);
+      const esz: number | undefined = (arr as any).__esz;
+      const first = num(arr[off]);
+      if (kind === 'ptr' || first === undefined) return arr[off]; // a table of pointers or strings: the element is the pointer
+      if (kind === 'float') return new CFloat(first);
+      if (kind === 'byte') return first & 0xff;
+      const want = kind === 'word' ? 2 : 4;
+      if (esz === undefined || esz >= want) return kind === 'word' ? first & 0xffff : first >>> 0;
+      let v = 0;
+      for (let i = 0, got = 0; got < want; i++, got += esz) {
+        const e = num(arr[off + i]);
+        if (e === undefined) return this.libcFail(name, 'the array ends before the requested width; 0 was returned', 0);
+        v += (e & (esz === 1 ? 0xff : 0xffff)) * 2 ** (8 * got);
+      }
+      return kind === 'word' ? v & 0xffff : v >>> 0;
+    }
     const ext = this.invokeCoreExtras(name, args);
     if (ext !== undefined) return ext;
     switch (name) {
@@ -4298,7 +4328,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
       case 'sizeof': {
         // an array's size is rows * row size, down to the element size
-        const arrBytes = (a: any[]): number => a.length * (Array.isArray(a[0]) ? arrBytes(a[0]) : ((a as any).__esz ?? 4));
+        const arrBytes = (a: any[]): number => a.length * (Array.isArray(a[0]) && !(a as any).__ptrtbl ? arrBytes(a[0]) : ((a as any).__esz ?? 4));
         return Array.isArray(args[0]) ? arrBytes(args[0]) : 4;
       }
       case 'esp_camera_init':
