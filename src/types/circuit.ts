@@ -372,7 +372,7 @@ export interface TcsProject {
   wires: TcsWire[];
   activeBoardId: string;
   /** Per-project simulation options. */
-  simulation?: { startFromDcOperatingPoint?: boolean };
+  simulation?: { startFromDcOperatingPoint?: boolean; /** Realistic noise. A setting only for now: the engine does not read it yet. */ noise?: { enabled: boolean; seed: number } };
   customComponents?: ComponentDefinition[];
   customBoards?: BoardDefinition[];
   notes?: string;

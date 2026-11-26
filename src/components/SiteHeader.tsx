@@ -60,6 +60,7 @@ interface Props {
   /** Opens the project folder tree. Hidden when not given. */
   onOpenFolder?: () => void;
   onOpenRadio?: () => void;
+  onOpenNoise?: () => void;
   onNavigate: (route: SiteRoute) => void;
   onToggleTheme: () => void;
   onNewProject: () => void;
@@ -78,6 +79,7 @@ export const SiteHeader: React.FC<Props> = ({
   onOpenGitHub,
   onOpenFolder,
   onOpenRadio,
+  onOpenNoise,
   onNavigate,
   onToggleTheme,
   onNewProject,
@@ -281,6 +283,11 @@ export const SiteHeader: React.FC<Props> = ({
           {onOpenRadio && (
             <button className="btn btn-sm" data-testid="drawer-radio" style={{ justifyContent: 'flex-start' }} onClick={() => { setDrawerOpen(false); onOpenRadio(); }}>
               Wi-Fi / BLE (simulated)
+            </button>
+          )}
+          {onOpenNoise && (
+            <button className="btn btn-sm" data-testid="drawer-noise" style={{ justifyContent: 'flex-start' }} onClick={() => { setDrawerOpen(false); onOpenNoise(); }}>
+              Realistic noise
             </button>
           )}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--border)', paddingTop: 10 }}>

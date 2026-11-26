@@ -105,6 +105,7 @@ interface Props {
   onOpenVerify: (initialTab?: 'verify' | 'shortcuts') => void;
   onOpenShare: () => void;
   onOpenFlashUsb: () => void;
+  onOpenNoise?: () => void;
   onOpenRecord: () => void;
   /** Opens the first-run guided tour. */
   onStartTour?: () => void;
@@ -177,6 +178,7 @@ export const EditorMenuBar: React.FC<Props> = ({
   onOpenVerify,
   onOpenShare,
   onOpenFlashUsb,
+  onOpenNoise,
   onOpenRecord,
   onStartTour,
 }) => {
@@ -352,6 +354,7 @@ export const EditorMenuBar: React.FC<Props> = ({
                   <button className="dropdown-item" onClick={() => { onStep(); setOpenMenu(null); }}>Step +50 ms</button>
                   <button className="dropdown-item" onClick={() => { onReset(); setOpenMenu(null); }}>Reset All MCUs & SPICE</button>
                   <div className="dropdown-sep" />
+                  {onOpenNoise && <button className="dropdown-item" onClick={() => { onOpenNoise(); setOpenMenu(null); }}>Realistic noise…</button>}
                   <button className="dropdown-item" onClick={() => { onOpenVerify('verify'); setOpenMenu(null); }}>Pre-Flight Circuit Verification</button>
                   <button className="dropdown-item" onClick={() => { onOpenFlashUsb(); setOpenMenu(null); }}>Flash Real Board via WebSerial USB</button>
                 </div>

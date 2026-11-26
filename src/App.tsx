@@ -2,6 +2,8 @@ import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import { FolderTreePanel } from './components/FolderTreePanel';
 import { RadioPanel, type RadioSource } from './components/RadioPanel';
+import { NoisePanel } from './components/NoisePanel';
+import { getNoise, withNoise } from './services/simulationSettings';
 import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
@@ -348,6 +350,7 @@ export function App() {
   const [showRadio, setShowRadio] = useState(false);
   // The RadioEngine class lands from the MCU team; until then the panel says it is not available.
   const radioSource: RadioSource | null = null;
+  const [showNoise, setShowNoise] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -1123,9 +1126,11 @@ export function App() {
         onNewProject={() => setShowNewProjectModal(true)}
         onOpenFolder={() => setShowFolder(true)}
         onOpenRadio={() => setShowRadio(true)}
+        onOpenNoise={() => setShowNoise(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
       {showRadio && <RadioPanel radio={radioSource} lang={uiLang} onClose={() => setShowRadio(false)} />}
+      {showNoise && <NoisePanel noise={getNoise(project)} lang={uiLang} onChange={(n) => setProjectState((p) => withNoise(p, n))} onClose={() => setShowNoise(false)} />}
       {showFolder && <FolderTreePanel ws={workspace} lang={uiLang} onClose={() => setShowFolder(false)} />}
       {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.markDiskChanged} />}
 
@@ -1365,6 +1370,7 @@ export function App() {
             onOpenVerify={(t = 'verify') => setVerifyModalTab(t)}
             onOpenShare={() => setShowShareModal(true)}
             onOpenFlashUsb={() => setShowFlashModal(true)}
+            onOpenNoise={() => setShowNoise(true)}
             onOpenRecord={() => setShowRecordModal(true)}
             onStartTour={() => setShowTour(true)}
           />
