@@ -600,10 +600,10 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'S', label: 'S (Source)', side: 'right', offset: 20, type: 'passive' },
       { id: 'D', label: 'D (Drain)', side: 'right', offset: 48, type: 'passive' },
     ],
-    'transistor-pnp',
+    'mosfet-p',
     'https://www.infineon.com/dgdl/irf9540npbf.pdf',
     { Vds: '-100V', Id: '-23A', RdsOn: '0.117 Ω' },
-    {}
+    { vth: 3, rdsOn: 0.117, rdsOnVgs: 10 }
   ),
   makePart('uln2003a', 'ULN2003A 7-Ch Darlington Array', 'ULN2003A', 'Semiconductors & Analog ICs', '7-channel 500mA high-voltage Darlington sink driver for relays & steppers.', 'dip-ic', 124, dipUln2003.height, '#18181b', dipUln2003.pins, 'logic-gate', 'https://www.ti.com/lit/ds/symlink/uln2003a.pdf', { Channels: '7', IcPerCh: '500 mA', VceMax: '50V' }, {}),
   makePart(
