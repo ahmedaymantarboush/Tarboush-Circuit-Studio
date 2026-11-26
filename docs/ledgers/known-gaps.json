@@ -311,6 +311,17 @@
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
       "added": "2026-11-26"
+    },
+    {
+      "id": "probe-floating-net-reads-zero",
+      "area": "instruments",
+      "summary": "A voltage probe or multimeter lead on a net with no DC path to ground reads 0.00 V instead of 'open': the solver does not flag instrument pins as floating. An unwired lead is shown as open (decided from the wiring).",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/__tests__/probeCards.test.ts",
+      "nextStep": "Export the floating endpoints from the solver (after its pass 2 pruning) and feed them to probeReading; flip the two it.fails tests to it in the same commit.",
+      "added": "2026-11-26"
     }
   ]
 }

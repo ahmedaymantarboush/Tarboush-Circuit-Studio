@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { partCoverage } from '../catalog/partCoverage';
 import { SimulationEngine } from '../simulation/simulationEngine';
-import { probeReading } from '../simulation/probeReading';
+import { probeReading, wiredPinKeys } from '../simulation/probeReading';
 import { circuit, near, run, wire } from './golden/harness';
 
 const part = (k: string) => COMPONENT_CATALOG.find((c) => c.kind === k)!;
@@ -84,17 +84,40 @@ describe('oscilloscope-probe', () => {
   });
 });
 
-describe('probeReading (what the canvas shows)', () => {
-  it('probe: the voltage, or null (shown as open) when the pin is on no net', () => {
-    expect(probeReading('voltage-probe', 'p', { 'p:IN': 2.5 })).toBe(2.5);
-    expect(probeReading('voltage-probe', 'p', {})).toBeNull();
+describe('probeReading, fed by the real solver (what the canvas shows)', () => {
+  const R = (id: string) => ({ id, kind: 'resistor', props: { resistance: 1000 } });
+  const G = { id: 'g', kind: 'power-gnd' };
+  const V = { id: 'v', kind: 'power-5v', props: { voltage: 5 } };
+  const loop = [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['g', 'GND'])];
+  const read = (kind: 'voltage-probe' | 'multimeter-node', id: string, comps: any[], ws: any[]) => {
+    const p = circuit(comps, ws);
+    return probeReading(kind, id, volts(p), wiredPinKeys(p.wires));
+  };
+  it('a wired probe reads its net, and a probe on 0 V reads 0, not open', () => {
+    expect(read('voltage-probe', 'p', [G, V, R('r'), { id: 'p', kind: 'voltage-probe' }], [...loop, wire('3', ['p', 'IN'], ['r', 'A'])])).toBe(5);
+    expect(read('voltage-probe', 'p', [G, V, R('r'), { id: 'p', kind: 'voltage-probe' }], [...loop, wire('3', ['p', 'IN'], ['r', 'B'])])).toBe(0);
   });
-  it('multimeter: V+ minus COM, null when either lead is unwired', () => {
-    expect(probeReading('multimeter-node', 'm', { 'm:VPLUS': 5, 'm:COM': 2 })).toBe(3);
-    expect(probeReading('multimeter-node', 'm', { 'm:VPLUS': 5 })).toBeNull();
-    expect(probeReading('multimeter-node', 'm', { 'm:COM': 2 })).toBeNull();
+  it('an unwired probe is open (the solver reports 0 V for its pin)', () => {
+    const comps = [G, V, R('r'), { id: 'p', kind: 'voltage-probe' }];
+    expect(volts(circuit(comps, loop))['p:IN']).toBe(0);
+    expect(read('voltage-probe', 'p', comps, loop)).toBeNull();
   });
-  it('a probe on 0 V reads 0, not open', () => {
-    expect(probeReading('voltage-probe', 'p', { 'p:IN': 0 })).toBe(0);
+  it('a multimeter with COM unwired is open (the solver grounds the COM pin and would show 5 V)', () => {
+    const comps = [G, V, R('r'), { id: 'm', kind: 'multimeter-node' }];
+    const ws = [...loop, wire('3', ['m', 'VPLUS'], ['r', 'A'])];
+    expect(volts(circuit(comps, ws))['m:COM']).toBe(0);
+    expect(read('multimeter-node', 'm', comps, ws)).toBeNull();
+  });
+  it('a multimeter with V+ unwired is open; with both leads wired it reads V+ minus COM', () => {
+    const comps = [G, V, R('r'), { id: 'm', kind: 'multimeter-node' }];
+    expect(read('multimeter-node', 'm', comps, [...loop, wire('3', ['m', 'COM'], ['r', 'B'])])).toBeNull();
+    expect(read('multimeter-node', 'm', comps, [...loop, wire('3', ['m', 'VPLUS'], ['r', 'A']), wire('4', ['m', 'COM'], ['r', 'B'])])).toBe(5);
+  });
+  // Known gap (probe-floating-net-reads-zero): a lead on a net with no DC path to ground reads 0 V, not open.
+  it.fails('a probe on a floating net is open', () => {
+    expect(read('voltage-probe', 'p', [G, V, R('r'), R('f'), { id: 'p', kind: 'voltage-probe' }], [...loop, wire('3', ['p', 'IN'], ['f', 'A'])])).toBeNull();
+  });
+  it.fails('a multimeter with both leads on a floating resistor is open', () => {
+    expect(read('multimeter-node', 'm', [G, V, R('r'), R('f'), { id: 'm', kind: 'multimeter-node' }], [...loop, wire('3', ['m', 'VPLUS'], ['f', 'A']), wire('4', ['m', 'COM'], ['f', 'B'])])).toBeNull();
   });
 });
