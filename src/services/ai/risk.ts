@@ -7,17 +7,20 @@ export interface RiskFlags { network: string[]; files: string[] }
 
 const NETWORK = new RegExp([
   String.raw`https?:\/\/[^\s"'<>)]+`,
-  String.raw`\b(?:WiFi\.begin|WiFiClientSecure|WiFiClient|WiFiUDP|HTTPClient|esp_http_client\w*|esp_wifi\w*|esp_netif\w*|PubSubClient|AsyncMqtt\w*|urequests|network\.WLAN|WebSocket\w*|XMLHttpRequest)\b`,
+  String.raw`\b(?:WiFi\.begin|WiFiClientSecure|WiFiClient|WiFiUDP|HTTPClient|esp_http_client\w*|esp_wifi\w*|esp_netif\w*|PubSubClient|AsyncMqtt\w*|urequests|network\.WLAN|WebSocket\w*|XMLHttpRequest|usocket|ArduinoOTA|WebServer|AsyncWebServer|esp_now\w*|Update\.begin)\b`,
   String.raw`\brequests\.\w+\s*\(`,
   String.raw`\burllib\w*(?:\.\w+)*`,
   String.raw`\bsocket\.\w+`,
-  String.raw`\w*mqtt\w*`,
+  String.raw`\b[a-z]{0,6}mqtt\w*`, // umqtt, PubSub mqtt...: a short prefix only, so a long word cannot make this slow
   String.raw`\b(?:client|mqtt\w*|http\w*|sock\w*)\.connect\s*\(`,
   String.raw`\bfetch\s*\(`,
 ].join('|'), 'gi');
 
 const FILES = new RegExp([
   String.raw`\b(?:SD|SPIFFS|LittleFS|FFat)\.\w+`,
+  String.raw`\.(?:write_text|write_bytes|unlink|rmdir)\s*\(`,
+  String.raw`\bshutil\b`,
+  String.raw`__import__`,
   String.raw`\b(?:fopen|fwrite|fread|unlink)\s*\(`,
   String.raw`\bos\.(?:system|remove|popen|listdir|rename|rmdir|mkdir)\b`,
   String.raw`\bsubprocess\b`,
@@ -25,15 +28,27 @@ const FILES = new RegExp([
   String.raw`\bopen\s*\(\s*[^\s)]`, // open("x") and open(path) alike
 ].join('|'), 'gi');
 
+// Defence against slow input: runs of blanks are collapsed, each line is scanned in pieces (with overlap, so a
+// call cannot hide at a boundary), and a file too large to scan is flagged for both kinds instead of skipped.
+const MAX_SCAN = 1_000_000, PIECE = 4000, OVERLAP = 200;
+const pieces = (line: string): string[] => {
+  const l = line.replace(/[ \t]{2,}/g, ' ');
+  if (l.length <= PIECE) return [l];
+  const out: string[] = [];
+  for (let i = 0; i < l.length; i += PIECE - OVERLAP) out.push(l.slice(i, i + PIECE));
+  return out;
+};
+const matches = (re: RegExp, line: string): string[] => pieces(line).flatMap((p) => p.match(re) ?? []);
+
 const norm = (m: string) => m.replace(/\s+/g, ' ').trim().toLowerCase();
-const found = (re: RegExp, s: string): Set<string> => new Set((s.match(re) ?? []).map(norm));
+const found = (re: RegExp, s: string): Set<string> => new Set(s.split('\n').flatMap((l) => matches(re, l)).map(norm));
 /** True when the new text has a match that is new (a string that was not matched before) or sits on a line that is new or changed. */
 const hasNew = (re: RegExp, before: string, after: string) => {
   const old = found(re, before);
   const oldLines = new Set(before.split('\n').map((l) => l.trim()));
   for (const line of after.split('\n')) {
-    const hits = line.match(re);
-    if (!hits) continue;
+    const hits = matches(re, line);
+    if (hits.length === 0) continue;
     if (!oldLines.has(line.trim())) return true; // a new or edited line that matches
     if (hits.some((h) => !old.has(norm(h)))) return true;
   }
@@ -44,6 +59,7 @@ export function riskFlags(changes: RiskInput[]): RiskFlags {
   const out: RiskFlags = { network: [], files: [] };
   for (const c of changes) {
     const before = c.before ?? '', after = c.after ?? '';
+    if (before.length > MAX_SCAN || after.length > MAX_SCAN) { out.network.push(c.path); out.files.push(c.path); continue; }
     if (hasNew(NETWORK, before, after)) out.network.push(c.path);
     if (hasNew(FILES, before, after)) out.files.push(c.path);
   }

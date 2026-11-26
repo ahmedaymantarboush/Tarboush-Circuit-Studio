@@ -126,6 +126,34 @@ describe('totals cannot hide a new risky call', () => {
   });
 });
 
+describe('risk scan cannot be slowed down or sidestepped', () => {
+  const N = 200_000;
+  const hostile: Record<string, string> = {
+    'one long word': 'a'.repeat(N), 'repeated mqtt': 'mqtt'.repeat(N / 4), 'long http word': 'http' + 'a'.repeat(N), 'repeated WiFi': 'WiFi'.repeat(N / 4),
+    'esp_ prefix': 'esp_'.repeat(N / 4), 'open( then blanks': 'open(' + ' '.repeat(N), 'repeated open(': 'open('.repeat(N / 5), 'repeated os.': 'os.'.repeat(N / 3),
+    'repeated requests.': 'requests.'.repeat(N / 9), 'repeated client.': 'client.'.repeat(N / 7), 'long url': 'http://' + 'a'.repeat(N), 'repeated SD.': 'SD.'.repeat(N / 3),
+  };
+  it.each(Object.keys(hostile))('%s (200k characters on one line) finishes well under a second', (k) => {
+    const t0 = Date.now();
+    riskFlags([{ path: 'f', before: '', after: hostile[k] }]);
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+  it('padding a call with 100k blanks, or a call at a piece boundary, is still found', () => {
+    expect(riskFlags([{ path: 'p', before: '', after: 'x' + ' '.repeat(100_000) + 'WiFi.begin(a,b);' }]).network).toEqual(['p']);
+    expect(riskFlags([{ path: 'q', before: '', after: 'a'.repeat(3_900) + ' socket.socket()' }]).network).toEqual(['q']);
+  });
+  it('a file too large to scan is flagged, not skipped', () => {
+    const r = riskFlags([{ path: 'big', before: '', after: 'x\n'.repeat(600_000) }]);
+    expect(r.network).toEqual(['big']); expect(r.files).toEqual(['big']);
+  });
+  it.each(['fetch(url)', 'usocket.socket()', 'ArduinoOTA.begin();', 'Update.begin(size)', 'WebServer server(80);', 'esp_now_init();'])('network: %s', (c) => {
+    expect(riskFlags([{ path: 'f', before: 'int a;', after: 'int a;\n' + c }]).network).toEqual(['f']);
+  });
+  it.each(['Path(p).write_text(x)', 'p.write_bytes(b)', 'shutil.rmtree(d)', "__import__('os')"])('files: %s', (c) => {
+    expect(riskFlags([{ path: 'f', before: 'x = 1', after: 'x = 1\n' + c }]).files).toEqual(['f']);
+  });
+});
+
 describe('props preprocessing is bounded', () => {
   it('nested values are not walked or stringified, and a huge string is cut before cleanup', () => {
     let called = 0;
