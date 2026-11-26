@@ -312,6 +312,8 @@ export interface BoardDefinition {
    * simulator uses for it; `aliases` are the names MicroPython's Pin() accepts for it. Its state is shown on the canvas and never reaches a header pin.
    */
   internalLed?: { gpio: number; name: string; label: string; labelAr: string; aliases: string[] };
+  /** The on-board LED is wired from the supply to the pin, so it lights when the pin is LOW (Blue Pill PC13). */
+  builtInLedActiveLow?: boolean;
   camera?: CameraSpec;
   isCustom?: boolean;
   isEdited?: boolean;

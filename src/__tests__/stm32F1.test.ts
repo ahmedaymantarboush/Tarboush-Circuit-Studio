@@ -4,6 +4,7 @@ import { ArmV7M, type Bus } from '../simulation/stm32/armv7m';
 import { Stm32F1Machine, MAX_GENERIC_REGS, FLASH_BASE } from '../simulation/stm32/stm32f1';
 import { createBoardRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { SimulationEngine } from '../simulation/simulationEngine';
 
 // ---- tiny Thumb assembler for tests (encodings from the ARMv7-M Architecture Reference Manual) ----
 type Item = number | [number, number] | { lit: number; rt: number };
@@ -519,5 +520,31 @@ describe('STM32F103 bus: the whole access span is validated (no partial transact
     for (let i = 0; i < 6 && !m.cpu.halted; i++) m.cpu.step();
     expect(m.cpu.halted).toMatch(/bus fault: read of 4 bytes at 0x20004fff crosses the end of the region/);
     expect(m.cpu.r[0]).not.toBe(0x55);
+  });
+});
+
+describe('Blue Pill on-board LED (active-low PC13) through the real engine', () => {
+  const engineWith = (bsrr: number | null) => {
+    const items: Item[] = bsrr === null ? [b(-2)]
+      : [lit(0, 0x40021018), movs(1, 0x10), str(1, 0, 0), lit(0, 0x40011004), lit(1, 0x44244444), str(1, 0, 0), lit(0, 0x40011010), lit(1, bsrr), str(1, 0, 0), b(-2)];
+    const img = build(items);
+    const board: any = { id: 'bp', boardKind: 'stm32f103-bluepill', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [],
+      firmwareBinary: { format: 'bin', fileName: 'led.bin', bytes: [...img], baseAddress: BASE, entryPoint: BASE + 8, totalBytes: img.length, blocks: [{ address: BASE, data: [...img] }], checksumValid: true } };
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'led', activeBoardId: 'bp', boards: [board], fileGroups: { g: [] }, components: [], wires: [] } as any);
+    for (let i = 0; i < 3; i++) e.step(20);
+    return e.getTelemetry().boardLeds?.bp;
+  };
+  it('firmware that never touches PC13 leaves the LED off (undriven)', () => { expect(engineWith(null)).toBe(false); });
+  it('PC13 output driven low lights it', () => { expect(engineWith(1 << 29)).toBe(true); });
+  it('PC13 output driven high leaves it off', () => { expect(engineWith(1 << 13)).toBe(false); });
+  it('a Blue Pill and a Pico W in one project both keep their LED in the one boardLeds map', () => {
+    const img = build([lit(0, 0x40021018), movs(1, 0x10), str(1, 0, 0), lit(0, 0x40011004), lit(1, 0x44244444), str(1, 0, 0), lit(0, 0x40011010), lit(1, 1 << 29), str(1, 0, 0), b(-2)]);
+    const bp: any = { id: 'bp', boardKind: 'stm32f103-bluepill', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [],
+      firmwareBinary: { format: 'bin', fileName: 'led.bin', bytes: [...img], baseAddress: BASE, entryPoint: BASE + 8, totalBytes: img.length, blocks: [{ address: BASE, data: [...img] }], checksumValid: true } };
+    const pw: any = { id: 'pw', boardKind: 'rp2040-pico-w', x: 400, y: 0, activeFileGroupId: 'h', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] };
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'two', activeBoardId: 'bp', boards: [bp, pw],
+      fileGroups: { g: [], h: [{ name: 'main.py', content: "from machine import Pin\nled = Pin('LED', Pin.OUT)\nled.value(1)\n" }] }, components: [], wires: [] } as any);
+    for (let i = 0; i < 4; i++) e.step(30);
+    expect(e.getTelemetry().boardLeds).toMatchObject({ bp: true, pw: true });
   });
 });
