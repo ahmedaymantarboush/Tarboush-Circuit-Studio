@@ -1343,7 +1343,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private ledcPinChannel = new Map<number, number>(); // pin -> channel (core 3.x ledcAttach)
   private adcAtten = new Map<string, number>();
   private adcDefaultAtten = 3;
-  private adcReadBits = 12;
+  private adcReadBits = 12; // arduino-pico defaults to 10 (set in the constructor path for rp2040)
   private idfAdcBits = 12;
   private oneshotBits = new Map<string, number>();
   private rngState: number | null = null;
@@ -1405,6 +1405,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const topLevel = parser.parseProgram();
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
+    if (/^rp2040/.test(this.boardDef.kind)) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     this.initBuiltInConstants();
     // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
     for (const issue of this.languageMode === 'micropython' ? [] : parser.issues.slice(0, 5)) {
@@ -1567,6 +1568,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
     for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
+    if (/^rp2040/.test(this.boardDef.kind)) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
     // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
     if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);
     // compile-time macros used by RTClib examples
@@ -2370,8 +2372,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const a0 = pins.find((p) => p.adcChannel === 0 && p.type === 'adc');
       const first = a0?.gpioNumber ?? 14;
       const ch = arg >= first ? arg - first : arg;
-      const hit = pins.find((p) => p.type === 'adc' && p.adcChannel === ch);
-      if (hit && hit.gpioNumber !== undefined) return hit.gpioNumber;
+      const hit = pins.find((p) => p.adcChannel === ch && p.gpioNumber !== undefined); // A4/A5 are typed i2c on the Uno but are ADC channels 4 and 5
+      if (hit) return hit.gpioNumber as number;
+    } else if (this.isPico()) {
+      // arduino-pico wiring_analog.cpp: only GPIO 26..29 are accepted; 0..3 is "Illegal analogRead pin" and returns 0. GPIO29 (VSYS/3 on a Pico) is not on the catalog pin list.
+      const hit = pins.find((p) => p.gpioNumber === arg && p.adcChannel !== undefined);
+      if (hit) return arg;
+      if (arg === 29) { this.eepromNote('adc-pico-29', 'analogRead(29) (A3, VSYS/3) is not modelled', 'GPIO29 reads VSYS divided by 3 on a Pico. The simulator returns 0.'); return null; }
     } else {
       const hit = pins.find((p) => p.gpioNumber === arg && p.adcChannel !== undefined);
       if (hit) return arg;
@@ -2379,6 +2386,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.eepromNote(`adc-pin-${arg}`, `analogRead(${arg}) is not an analog input on ${this.boardDef.name}`, 'The simulator returns 0. Real hardware reads an unrelated channel (AVR) or logs an error (ESP32). Use an A-pin (AVR) or an ADC-capable GPIO (ESP32).');
     return null;
   }
+
+  private isPico(): boolean { return /^rp2040/.test(this.boardDef.kind); }
+  private isEsp8266(): boolean { return /esp8266|wemos-d1/.test(this.boardDef.kind); }
 
   private readAnalogRaw(pinOrChan: number): number {
     return this.scaleAdcBits(this.readAnalogRaw12(pinOrChan), this.adcReadBits);
@@ -3518,6 +3528,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'digitalRead':
         return this.readGpioDigital(Number(args[0]));
       case 'analogRead': {
+        if (this.isEsp8266()) {
+          // esp8266 core_esp8266_wiring_analog.cpp: pin 17 (A0) or 0 reads the ADC (10 bit); any other pin is digitalRead(pin) * 1023.
+          const a = Number(args[0]);
+          if (a === 17 || a === 0) return this.scaleAdcBits(this.readAnalogRaw12(17), 10);
+          return this.readGpioDigital(a) ? 1023 : 0;
+        }
         const ap = this.analogReadPinNumber(Number(args[0]));
         return ap === null ? 0 : this.readAnalogRaw(ap);
       }
