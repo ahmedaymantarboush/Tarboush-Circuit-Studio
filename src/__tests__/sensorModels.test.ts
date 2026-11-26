@@ -117,4 +117,37 @@ describe('74HC595: clocked shift register driving the Q pins (datasheet function
     for (let i = 0; i < 40; i++) e.step(50);
     expect(value(qBits(e))).toBe(0);
   });
+
+  it('RCLK latches on the rising edge only: lowering RCLK or shifting while it is high changes nothing', () => {
+    const p = sample('avr-74hc595-counter');
+    const board = p.boards[0];
+    // Each pass: RCLK high (rising edge loads the storage register from the shift register), shift the next value in
+    // while RCLK is high, then lower RCLK. So the outputs lag the shifted value by exactly one pass.
+    p.fileGroups[board.activeFileGroupId!] = [{ name: 'sketch.ino', content: `int n = 1;
+void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); }
+void loop() {
+  digitalWrite(10, HIGH);
+  shiftOut(11, 13, 1, n);
+  digitalWrite(10, LOW);
+  n = n + 1;
+  delay(1000);
+}
+` }] as never;
+    const e = new SimulationEngine(p);
+    const passes = (n: number) => { for (let i = 0; i < n; i++) e.step(50); };
+    passes(1); // pass 1: latch loads the empty shift register (0), then 1 is shifted in
+    expect(value(qBits(e))).toBe(0);
+    expect(e.getPeripheralState().shiftRegisterBits.sr1).toBe(0);
+    passes(30); // pass 2: rising edge latches 1, then 2 is shifted in and RCLK goes low: outputs stay 1
+    expect(value(qBits(e))).toBe(1);
+    passes(30); // pass 3: latches 2
+    expect(value(qBits(e))).toBe(2);
+  });
+
+  it('the power gate matters: an unpowered 595 never latches (register readout stays 0 as well as the pins)', () => {
+    const p = sample('avr-74hc595-counter');
+    p.wires = p.wires.filter((w) => !(w.to.pinId === 'VCC' && w.to.nodeId === 'sr1'));
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 40; i++) { e.step(50); expect(e.getPeripheralState().shiftRegisterBits.sr1 ?? 0).toBe(0); }
+  });
 });
