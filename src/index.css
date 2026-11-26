@@ -470,6 +470,34 @@ button {
   text-align: left;
 }
 
+.open-notices {
+  position: fixed;
+  inset-block-end: 84px; /* above the bottom toast (16px + up to two lines) */
+  inset-inline-start: 16px;
+  z-index: 160; /* above .banner-toast (150); the tour (200) hides it until dismissed, see App */
+  inline-size: min(520px, calc(100vw - 32px));
+  max-block-size: 45vh;
+  overflow: auto;
+  background: var(--bg-elevated);
+  color: var(--text-main);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  padding: 10px 14px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+}
+.open-notices-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.open-notices-close {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  background: transparent;
+  color: var(--text-main);
+  border: 1px solid var(--border-bright);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.open-notices-list { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 8px; line-height: 1.5; }
+
 .banner-toast {
   position: fixed;
   bottom: 16px;
