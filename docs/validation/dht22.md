@@ -16,7 +16,7 @@
 
 ## Model
 
-The sketch's DHT library calls return the part properties directly (`temperatureC`, `humidity`, defaults 24.5 C and 52 percent) through the interpreter (`src/simulation/cPythonRuntime.ts`, DHT object). No bit-level 1-wire signal appears on the DATA pin. The part found is the first DHT22 or DHT11 in the project.
+The sketch's DHT library calls return the part properties directly (`temperatureC`, `humidity`, defaults 24.5 C and 52 percent) through the interpreter (`src/simulation/cPythonRuntime.ts`, DHT object). No bit-level 1-wire signal appears on the DATA pin. The DHT library read is NaN, like the real library, unless `dht.begin()` ran and a sensor of the constructor's type (DHT22/DHT21 to a `dht22` part, DHT11 to a `dht11` part) has its DATA pin on the same net as the sketch's pin and its supply is at least 3.3 V (AM2302 supply minimum, section 7; the DHT11 minimum of 3.0 V is not checked against its datasheet). A missing pull-up on DATA is not checked.
 
 Pin findings from the datasheet (page 2). The pin table prints: 1 VDD power supply, 2 DATA signal, 3 GND, 4 GND, counted left to right. The connection diagram on the same page wires only pins 1 (VDD), 2 (DATA, with a 1 k pull-up to VDD) and 4 (GND) and leaves pin 3 open. The catalog follows the diagram: VCC, DATA, NC, GND. The table entry for pin 3 looks like a typo in this datasheet, but this page does not settle it.
 
@@ -30,7 +30,7 @@ Datasheet values (section 3 and 7): supply 3.3 V to 5.5 V in the specification t
 
 ## Known limits
 
-- No 1-wire timing or checksum on the pin; libraries that bit-bang DATA themselves get nothing from the part. ESP-IDF code has no DHT API path in the interpreter; the weather-station sample therefore uses the Arduino DHT library.
+- Wiring is checked for the Arduino DHT library only (DATA net, supply, type, begin). No 1-wire timing or checksum on the pin; libraries that bit-bang DATA themselves get nothing from the part. ESP-IDF code has no DHT API path in the interpreter; the weather-station sample therefore uses the Arduino DHT library.
 - Accuracy, repeatability, 2 s collecting period, power-up 1 s settle time and supply range are not modelled; values are exact and update instantly.
 - Values are not quantised to 0.1.
 - No pull-up check: a missing 1 k pull-up on DATA is not a fault.

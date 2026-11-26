@@ -29,6 +29,8 @@ describe('DHT22 / AM2302: temperature and humidity reach the firmware library at
     const p = sample('avr-uno-lcd-servo');
     p.components.push({ id: 'dht1', kind: 'dht22', x: 0, y: 0, props: { temperatureC: 31.5, humidity: 64 } } as never);
     const board = p.boards[0];
+    // DATA on D2, powered from 5 V: the DHT library only answers a wired and powered sensor.
+    p.wires.push({ id: 'dh1', from: { nodeId: board.id, pinId: 'D2' }, to: { nodeId: 'dht1', pinId: 'SDA' } }, { id: 'dh2', from: { nodeId: board.id, pinId: '5V' }, to: { nodeId: 'dht1', pinId: 'VCC' } }, { id: 'dh3', from: { nodeId: board.id, pinId: 'GND' }, to: { nodeId: 'dht1', pinId: 'GND' } } as never);
     p.fileGroups[board.activeFileGroupId!] = [{ name: 'sketch.ino', content: `#include <DHT.h>
 DHT dht(2, DHT22);
 void setup() { Serial.begin(115200); dht.begin(); }

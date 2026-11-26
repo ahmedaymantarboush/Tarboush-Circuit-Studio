@@ -180,6 +180,8 @@ void loop() {
         { id: 'wx3', from: { nodeId: 'esp-wx', pinId: 'GPIO21' }, to: { nodeId: 'bmp1', pinId: 'SDA' }, color: '#eab308', signalType: 'i2c' },
         { id: 'wx4', from: { nodeId: 'esp-wx', pinId: 'GPIO22' }, to: { nodeId: 'bmp1', pinId: 'SCL' }, color: '#f59e0b', signalType: 'i2c' },
         { id: 'wx5', from: { nodeId: 'esp-wx', pinId: 'GPIO4' }, to: { nodeId: 'dht1', pinId: 'SDA' }, color: '#22c55e', signalType: 'digital' },
+        { id: 'wx9', from: { nodeId: 'esp-wx', pinId: '3V3' }, to: { nodeId: 'dht1', pinId: 'VCC' }, color: '#ef4444', signalType: 'power' },
+        { id: 'wx10', from: { nodeId: 'esp-wx', pinId: 'GND2' }, to: { nodeId: 'dht1', pinId: 'GND' }, color: '#334155', signalType: 'ground' },
         { id: 'wx6', from: { nodeId: 'esp-wx', pinId: 'GPIO23' }, to: { nodeId: 'tft1', pinId: 'MOSI' }, color: '#a855f7', signalType: 'spi' },
         { id: 'wx7', from: { nodeId: 'esp-wx', pinId: 'GPIO18' }, to: { nodeId: 'tft1', pinId: 'SCK' }, color: '#9333ea', signalType: 'spi' },
         { id: 'wx8', from: { nodeId: 'esp-wx', pinId: 'GPIO5' }, to: { nodeId: 'tft1', pinId: 'CS' }, color: '#7e22ce', signalType: 'spi' },

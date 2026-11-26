@@ -9,7 +9,7 @@ import type {
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
-import { I2cBusFactory } from './devices/factory';
+import { I2cBusFactory, buildNets } from './devices/factory';
 import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
 import { deriveCameraSpec, type CameraVisualState } from './camera';
@@ -199,14 +199,21 @@ export class SimulationEngine {
           const us = this.project.components.find((c) => c.kind === 'hcsr04');
           return Number(us?.props?.distanceCm ?? 42);
         },
-        readDht: () => {
+        readDht: (pin, type) => {
+          // The part answers only when its DATA pin shares a net with the sketch's pin, its kind matches the DHT type
+          // given to the constructor, and it is powered (AM2302 supply min 3.3 V, datasheet section 7).
+          const pinDef = def.pins.find((p) => p.gpioNumber === pin);
+          if (!pinDef) return null;
+          const net = buildNets(this.project);
+          const boardNet = net(board.id, pinDef.id);
+          const kind = type === 22 || type === 21 ? 'dht22' : type === 11 ? 'dht11' : null;
+          if (!kind) return null;
+          const volts = (id: string, p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
           const dht = this.project.components.find(
-            (c) => c.kind === 'dht22' || c.kind === 'dht11'
+            (c) => c.kind === kind && net(c.id, 'SDA') === boardNet && volts(c.id, 'VCC') - volts(c.id, 'GND') >= (kind === 'dht22' ? 3.3 : 3.0)
           );
-          return {
-            tempC: Number(dht?.props?.temperatureC ?? 24.5),
-            humidity: Number(dht?.props?.humidity ?? 52),
-          };
+          if (!dht) return null;
+          return { tempC: Number(dht.props?.temperatureC ?? 24.5), humidity: Number(dht.props?.humidity ?? 52) };
         },
         readNfcUid: () => this.readNfcUid(),
         i2cBus: (sda, scl) => this.i2c.get(board.id)!.bus(sda, scl),
