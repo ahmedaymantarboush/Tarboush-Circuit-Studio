@@ -4809,7 +4809,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       }
       case 'digitalRead':
-        return this.readGpioDigital(Number(args[0]));
+        return this.mpyPinLevel(Number(args[0])); // an output pin reads back what it drives (AVR PINx / GPIO_IN); the solver has not run yet in the step that wrote it
       case 'analogRead': {
         if (this.isEsp8266()) {
           // esp8266 core_esp8266_wiring_analog.cpp: pin 17 (A0) or 0 reads the ADC (10 bit); any other pin is digitalRead(pin) * 1023.
