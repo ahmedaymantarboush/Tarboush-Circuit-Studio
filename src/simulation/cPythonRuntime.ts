@@ -1901,11 +1901,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       case 'write': {
         const tx: number[] = obj._tx ?? (obj._tx = []);
+        // Wire's TX buffer: 32 bytes on AVR (ArduinoCore-avr Wire.h BUFFER_LENGTH), 128 on arduino-esp32 (I2C_BUFFER_LENGTH). A byte that does not fit is dropped;
+        // write(byte) then returns 0. A bulk write returns the full count on AVR and the number written on ESP32.
+        const cap = this.boardDef.family === 'avr8' ? 32 : 128;
+        const put = (b: number): number => (tx.length >= cap ? 0 : (tx.push(b & 0xff), 1));
         let n = 0;
-        for (const a of args) {
-          if (Array.isArray(a)) a.forEach((b) => { tx.push(Number(b) & 0xff); n++; });
-          else if (typeof a === 'string') for (const ch of a) { tx.push(ch.charCodeAt(0) & 0xff); n++; }
-          else { tx.push(Number(a) & 0xff); n++; }
+        // write(buffer, length): the second argument is the byte count, not another byte
+        const bulk = args.length === 2 && (Array.isArray(args[0]) || typeof args[0] === 'string') && typeof args[1] === 'number';
+        const list = bulk ? [args[0]] : args;
+        const bulkLen = bulk ? Math.max(0, Math.trunc(args[1])) : Infinity;
+        for (const a of list) {
+          if (Array.isArray(a) || typeof a === 'string') {
+            const bytes = (Array.isArray(a) ? a.map((b) => Number(b)) : [...a].map((ch) => ch.charCodeAt(0))).slice(0, bulkLen);
+            let wrote = 0;
+            for (const b of bytes) { if (!put(b)) break; wrote++; }
+            if (this.boardDef.family === 'avr8') { for (let i = wrote; i < bytes.length; i++) put(bytes[i]); n += bytes.length; } else n += wrote;
+          } else n += put(Number(a));
         }
         return n;
       }
@@ -1915,7 +1926,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return ack ? 0 : 2; // 2 = NACK on transmit of address
       }
       case 'requestFrom': {
-        const n = Math.max(0, Number(args[1] ?? 0));
+        // the request is clamped to the Wire RX buffer (32 on AVR, 128 on ESP32)
+        const n = Math.min(this.boardDef.family === 'avr8' ? 32 : 128, Math.max(0, Number(args[1] ?? 0)));
         const data = this.i2cRead(Number(args[0] ?? 0) & 0x7f, n, pins);
         obj._rx = data ?? [];
         return obj._rx.length;
