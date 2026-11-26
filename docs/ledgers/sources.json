@@ -1553,6 +1553,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "analogRead default 10 bits (0 to 1023), analogReadResolution() settable; wiring_analog.c reads ADC_RESOLUTION from the variant (10 for the CH32V003F4, variant_CH32V003F4.h). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ST UM1472 Discovery kit with STM32F407VG MCU (Rev 9)",
+      "url": "https://www.st.com/resource/en/user_manual/um1472-discovery-kit-for-stm32f407-mcus-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 7.5 LEDs (LD3 PD13, LD4 PD12, LD5 PD14, LD6 PD15), 7.6 B1 USER on PA0, and Table 7 pin description versus board functions: connector pin numbers of P1 and P2. P1 pin 48 is not listed (UNVERIFIED). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "STM32duino variant_DISCO_F407VG.h",
+      "url": "https://raw.githubusercontent.com/stm32duino/Arduino_Core_STM32/main/variants/STM32F4xx/F407V(E-G)T_F417V(E-G)T/variant_DISCO_F407VG.h",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "LED_BUILTIN is LED_GREEN = PD12; Wire PB7 SDA / PB8 SCL; SPI PA5 SCK, PA6 MISO, PA7 MOSI; Serial PA2 TX / PA3 RX. LED polarity not stated (active high assumed, UNVERIFIED). Opened 2026-11-27. Referenced not copied."
     }
   ]
 }

@@ -1909,7 +1909,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     C: { ddr: 0, port: 0 },
     D: { ddr: 0, port: 0 },
   };
-  private stmOdr: Record<string, number> = { A: 0, B: 0, C: 0, D: 0 };
+  private stmOdr: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, E: 0, H: 0 };
 
   constructor(
     private board: TcsBoard,
@@ -2144,6 +2144,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       GPIOB: { __stmPort: 'B', ODR: 0 },
       GPIOC: { __stmPort: 'C', ODR: 0 },
       GPIOD: { __stmPort: 'D', ODR: 0 },
+      GPIOE: { __stmPort: 'E', ODR: 0 },
+      GPIOH: { __stmPort: 'H', ODR: 0 },
       huart1: { __uart: 1 },
       huart2: { __uart: 2 },
       WiFi: { __wifi: 1 },
@@ -5222,11 +5224,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (pinMask & (1 << b)) {
             if (state) this.stmOdr[port] |= 1 << b;
             else this.stmOdr[port] &= ~(1 << b);
-            this.setGpioState(`${port}${b}` === 'C13' ? 45 : `${port}${b}`, {
-              mode: 'output',
-              digitalHigh: state,
-              pwmDuty: state ? 1 : 0,
-            });
+            // the simulator pin number of port pin Pxn comes from the board's pin table (port base + bit is a Blue Pill rule: PD3 is not gpio 3)
+            const def = this.boardDef.pins.find((p) => p.stmPort === port && p.stmPin === b);
+            if (def?.gpioNumber !== undefined) this.setGpioState(def.gpioNumber, { mode: 'output', digitalHigh: state, pwmDuty: state ? 1 : 0 });
             this.pinDrives[`${this.board.id}:P${port}${b}`] = {
               mode: 'output',
               digitalHigh: state,
@@ -5249,9 +5249,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
               digitalHigh: high,
               pwmDuty: high ? 1 : 0,
             };
-            if (port === 'C' && b === 13) {
-              this.setGpioState(45, { mode: 'output', digitalHigh: high, pwmDuty: high ? 1 : 0 });
-            }
+            const def = this.boardDef.pins.find((p) => p.stmPort === port && p.stmPin === b);
+            if (def?.gpioNumber !== undefined) this.setGpioState(def.gpioNumber, { mode: 'output', digitalHigh: high, pwmDuty: high ? 1 : 0 });
           }
         }
         return 0;
