@@ -683,7 +683,7 @@ const esp32S3Layout = dualHeaderPins(
     { id: 'GPIO41', label: 'GPIO41', type: 'gpio', gpio: 41 },
     { id: 'GPIO40', label: 'GPIO40', type: 'gpio', gpio: 40 },
     { id: 'GPIO39', label: 'GPIO39', type: 'gpio', gpio: 39 },
-    { id: 'GPIO38', label: 'GPIO38/RGB', type: 'gpio', gpio: 38, strappingNote: 'On-board WS2812 RGB LED (DevKitC-1 v1.1; v1.0 had it on GPIO48)' },
+    { id: 'GPIO38', label: 'GPIO38/RGB', type: 'gpio', gpio: 38, strappingNote: 'On-board WS2812 RGB LED (DevKitC-1 v1.1; the initial version had it on GPIO48)' },
     { id: 'GPIO37', label: 'GPIO37', type: 'gpio', gpio: 37 },
     { id: 'GPIO36', label: 'GPIO36', type: 'gpio', gpio: 36 },
     { id: 'GPIO35', label: 'GPIO35', type: 'gpio', gpio: 35 },

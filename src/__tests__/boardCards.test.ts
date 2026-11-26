@@ -49,12 +49,12 @@ describe.each(S3_BOARDS)('%s against the ESP32-S3-WROOM-1 module table', (k) => 
   });
 });
 
-describe('ESP32-S3-DevKitC-1 RGB LED: v1.0 is GPIO48, v1.1 is GPIO38 (user guide, Hardware Revision Details)', () => {
-  it('the pin note names GPIO38 for v1.1 and GPIO48 for v1.0', () => {
+describe('ESP32-S3-DevKitC-1 RGB LED: the initial version is GPIO48, v1.1 is GPIO38 (user guide, Hardware Revision Details)', () => {
+  it('the pin note names GPIO38 for v1.1 and GPIO48 for the initial version', () => {
     expect(note('esp32-s3-n16r8', 38)).toMatch(/v1\.1/);
-    expect(note('esp32-s3-n16r8', 38)).toMatch(/v1\.0.*48/);
+    expect(note('esp32-s3-n16r8', 38)).toMatch(/initial version.*48/);
   });
-  it('known inconsistency, pinned: builtInLedGpio is still 48 (v1.0) while the pin note leads with v1.1', () => {
+  it('known inconsistency, pinned: builtInLedGpio is still 48 (initial version) while the pin note leads with v1.1', () => {
     expect(getBoardDefinition('esp32-s3-n16r8').builtInLedGpio).toBe(48);
   });
 });
