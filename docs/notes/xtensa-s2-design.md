@@ -111,7 +111,7 @@ Loaded by the worker with `esp32sim_load(kind 0)` from bytes the desktop returns
 
 ## 6. UI honesty (follows the matrix)
 - Badge: "ESP32-S3 (simulated, generic-model, not cycle-exact hardware)", never the chip name alone. Source boards keep "Source interpreter (not the real chip)"; binary-mode boards not on esp32sim keep "Limited built-in executor (generic, few instructions)".
-- Follows the matrix: A, B, C-at-start and D1 show the previous runner plus the reason, once. C-while-running and D2 stop the board with "engine stopped (simulated, not the chip)". No silent engine swap. Exception: missing or unverified ROM on a binary-mode board is STOPPED, never generic-hex (the generic-hex runner is only for the case where no engine is installed at all, as today).
+- Follows the matrix: A, B, C-at-start and D1 show the previous runner plus the reason, once. C-while-running and D2 stop the board with "engine stopped (simulated, not the chip)". No silent engine swap. Exception: missing or unverified ROM on a binary-mode board is STOPPED. It never falls back to generic-hex and the binary is not run at all. The matrix above is the contract; this section adds no other fallback. (Boards with no engine installed at all keep today's separately labelled runner; that is not an esp32sim failure path.)
 - Image refused: the reason from 5.3 is shown. A passed structural check is shown as "image shape OK", not as compatible.
 - Wi-Fi, BLE, analog and timing are generic-model. S2 exposes no electrical or timing value to the solver (S3/S5), so no electrical claim is made in S2.
 - Plan-doc wording fix to carry: S3 and classic boards use the interpreter in source mode, and binary-mode boards not on esp32sim use the limited generic-hex executor.
