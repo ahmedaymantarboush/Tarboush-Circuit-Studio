@@ -4,6 +4,7 @@
 // opened 2026-11-27): D0 PA1, D1 PA2, D2-D5 PC0-PC3, D6 PC4, D7-D9 PC5-PC7, D10 PD0, D11 PD1, D12 PD2, D13 PD3, D14 PD4, D15 PD5, D16 PD6, D17 PD7; A0 PA2, A1 PA1, A2 PC4,
 // A3 PD2, A4 PD3, A5 PD5, A6 PD6, A7 PD4 (comments in digitalPin[]); LED_BUILTIN is PNUM_NOT_DEFINED (no LED). 5 V tolerant (FT) pins: PC1, PC2, PC5, PC6.
 // UNVERIFIED: the numeric value of the core's A0..A7 constants (PIN_A0 = PNUM_ANALOG_BASE was not resolved); the simulator uses the digital pin number for them.
+// ADC: variant_CH32V003F4.h #define ADC_RESOLUTION 10 and wiring_analog.h 'Default is 10 bits (range from 0 to 1023)' (https://raw.githubusercontent.com/openwch/arduino_core_ch32/main/cores/arduino/wiring_analog.h, opened 2026-11-27).
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { normalizeTcsProject } from '../services/exportService';
@@ -73,7 +74,15 @@ describe('CH32V003 behaviour on the real pins', () => {
       [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
       [wire('a', ['b', 'VDD'], ['pot', 'VCC']), wire('c', ['b', 'VSS'], ['pot', 'GND']), wire('d', ['b', id], ['pot', 'SIG'])]);
     const v = Number(out.split(/\r?\n/).filter(Boolean)[0]);
-    expect(v).toBeGreaterThan(1900); expect(v).toBeLessThan(2200); // simulator ADC is 12-bit (0.5 -> ~2048); the core's ADC_RESOLUTION default of 10 bits is NOT modelled for this board (UNVERIFIED)
+    expect(v).toBeGreaterThan(500); expect(v).toBeLessThan(524); // 10-bit core default: 0.5 of VDD reads ~512
+  });
+  it('analogRead tops out at 1023 (10-bit) and analogReadResolution(12) gives the 12-bit scale', () => {
+    const wires = [wire('a', ['b', 'VDD'], ['pot', 'VCC']), wire('c', ['b', 'VSS'], ['pot', 'GND']), wire('d', ['b', 'PA2'], ['pot', 'SIG'])];
+    const pot = [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 1 } }];
+    const rd = (pre: string) => Number(run(`void setup(){ Serial.begin(9600); delay(30); ${pre} Serial.println(analogRead(A0)); }\nvoid loop(){}`, pot, wires).out.split(/\r?\n/).filter(Boolean)[0]);
+    const a10 = rd(''), a12 = rd('analogReadResolution(12);');
+    expect(a10).toBeGreaterThan(990); expect(a10).toBeLessThanOrEqual(1023); // pot at the top: a few counts under full scale
+    expect(a12).toBeGreaterThan(3960); expect(a12).toBeLessThanOrEqual(4095);
   });
   it('an I2C scan finds a DS3231 on PC1/PC2', () => {
     const { out } = run('#include <Wire.h>\nvoid setup() { Serial.begin(9600); Wire.begin(); for (int a = 1; a < 127; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { Serial.print("found 0x"); Serial.println(a, HEX); } } }\nvoid loop() {}',
