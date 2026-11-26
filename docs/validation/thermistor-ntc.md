@@ -24,13 +24,14 @@ R(T) = R25 x exp(B x (1/T - 1/298.15)) with R25 10 kohm and B 3977 K (props `r25
 - `src/__tests__/ntcCard.test.ts` - "85 C reads 1070 ohm within 1 percent (table 1070)".
 - `src/__tests__/ntcCard.test.ts` - "100 C reads 677.3 ohm within 2 percent (table 677.3)".
 - `src/__tests__/ntcCard.test.ts` - "0 C reads 32554 ohm within 5 percent (table 32 554)".
+- `src/__tests__/ntcCard.test.ts` - "125 C, the top of the slider, reads 338.7 ohm within 5 percent (table 338.7; the model is 3.6 percent high)".
 - `src/__tests__/ntcCard.test.ts` - "50 C reads 3605 ohm within 2 percent (table 3605)".
 - `src/__tests__/ntcCard.test.ts` - "the ntc-beta kernel source and the solver share one formula; the default beta is 3950 only for the ntc-3950 part".
 - `src/__tests__/ntcCard.test.ts` - "catalog: NTCLE100E3103 with B 3977 K (not the MF52 3950), range -40 to 125 C, link is the Vishay 29049 sheet, slider spans the sheet range".
 
 ## Known limits
 
-- A single B value fits the table only near 25 to 100 C: errors against the table are about 1 percent at 85 C, 1 percent at 100 C, 4 percent at 0 C, and the model reads about 412 kohm at -40 C against the table 332 kohm (about 24 percent high). The sheet table is not embedded.
+- A single B value fits the table only in the middle of the range. Model against the sheet table (10k column): +0.03 percent at 85 C (1070.3 vs 1070), -1.16 percent at 50 C, +1.13 percent at 100 C, +3.56 percent at 125 C (350.8 vs 338.7, the top of the slider), +4.14 percent at 0 C, and +24.1 percent at -40 C (412 kohm vs 332 kohm, the bottom of the slider). The sheet table is not embedded.
 - No self-heating (dissipation factor 7 mW/K per the sheet), no 15 s thermal response, no tolerance (R25 2 to 5 percent, B 0.75 percent) and no 500 mW check.
 - The `r25` and `beta` fallbacks inside the solver are never reached for a catalog part because the catalog default props always supply them.
 - Windows and macOS are unverified.

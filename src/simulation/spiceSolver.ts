@@ -2129,6 +2129,25 @@ export function solveCircuitElectricalNetwork(
       componentStates[comp.id].g = Math.round(g * 255);
       componentStates[comp.id].b = Math.round(b * 255);
       totalCurrentMa += (r + g + b) * 15;
+    } else if (comp.kind === 'fuse-500ma') {
+      // Littelfuse 60R050 PTC: a fixed resistance in this model (it does not trip or heat). Report the solved current and warn above the sheet hold and trip currents.
+      const iMa = Math.abs(nodeV[getNetIdx(pinEndpointKey(comp.id, '1'))] - nodeV[getNetIdx(pinEndpointKey(comp.id, '2'))]) / getEffectiveResistance(comp, def) * 1000;
+      const holdMa = Number(props.ptcHoldMa ?? 500);
+      const tripMa = Number(props.ptcTripMa ?? 1000);
+      componentStates[comp.id].currentMa = Number(iMa.toFixed(2));
+      // Not added to totalCurrentMa: the fuse is in series with the load, which already counts its own draw.
+      if (iMa >= holdMa) {
+        const above = iMa >= tripMa;
+        faults.push({
+          id: `${above ? 'fuse-above-trip' : 'fuse-above-hold'}-${comp.id}`,
+          severity: 'warning',
+          title: `${comp.label ?? comp.id}: ${(iMa / 1000).toFixed(2)} A through a ${(holdMa / 1000).toFixed(2)} A PTC fuse`,
+          detail: above
+            ? `The current is at or above the trip current ${(tripMa / 1000).toFixed(2)} A (Littelfuse 60R050 sheet: it trips at this current in 20 C still air, within 4 s at 2.5 A). A real resettable fuse would open and cut the current; this simulator does not trip, so the current shown keeps flowing.`
+            : `The current is above the hold current ${(holdMa / 1000).toFixed(2)} A (the most the part passes without tripping in 20 C still air; the sheet derates it at higher temperature) and below the trip current ${(tripMa / 1000).toFixed(2)} A. A real PTC may trip here depending on temperature; this simulator does not trip.`,
+          nodeIds: [comp.id],
+        });
+      }
     } else if (def.behavior === 'dc-motor') {
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));

@@ -17,6 +17,7 @@ describe('thermistor-ntc against the Vishay R/T table (10k column)', () => {
   it('85 C reads 1070 ohm within 1 percent (table 1070)', () => near(rOf(85), 1070, 1));
   it('100 C reads 677.3 ohm within 2 percent (table 677.3)', () => near(rOf(100), 677.3, 2));
   it('0 C reads 32554 ohm within 5 percent (table 32 554)', () => near(rOf(0), 32554, 5));
+  it('125 C, the top of the slider, reads 338.7 ohm within 5 percent (table 338.7; the model is 3.6 percent high)', () => near(rOf(125), 338.7, 5));
   it('50 C reads 3605 ohm within 2 percent (table 3605)', () => near(rOf(50), 3605, 2));
 });
 describe('thermistor-ntc kernel and catalog', () => {
