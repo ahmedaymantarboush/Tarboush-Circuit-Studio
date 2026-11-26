@@ -86,4 +86,11 @@ describe('debug requester', () => {
     fns[0](); await Promise.resolve(); expect(done).toBe(false); // the old timer
     r.onReply(sent[1].seq, good()); expect((await p2).ok).toBe(true);
   });
+  it('a chip with core count 3, 0, 1.5 or NaN is refused before anything is sent, for every core', async () => {
+    for (const n of [3, 0, 1.5, NaN, -1]) { const t = make({ coreCount: n }); for (const c of [0, 1]) expect(await t.r.request(c), `${n}/${c}`).toMatchObject({ ok: false }); expect(t.sent.length, String(n)).toBe(0); }
+  });
+  it('a core-1 request is answered by a core-1 reply, and a core-0 reply to it is refused', async () => {
+    const t = make(); const p = t.r.request(1); t.r.onReply(t.sent[0].seq, good(1, { pc: 11 })); const res = await p; expect(res.ok && res.snap.core).toBe(1); expect(res.ok && res.snap.pc).toBe(11);
+    const t2 = make(); const p2 = t2.r.request(1); t2.r.onReply(t2.sent[0].seq, good(0)); expect((await p2).ok).toBe(false);
+  });
 });

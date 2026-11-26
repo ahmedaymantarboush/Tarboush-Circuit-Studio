@@ -13,7 +13,7 @@ function fake(o: Opt = {}) {
   const bytes = new Uint8Array(memory.buffer);
   const cores = o.cores ?? 2;
   const regs = o.regs ?? [[['a0', 1], ['a1', 0x3fc90000], ['ps', 0x1f]], [['a0', 2], ['a1', 0x3fc91000], ['ps', 0x2f]]];
-  const wrap = (name: string, f: (...a: number[]) => number) => (...a: number[]) => { calls.push([name, a]); if (o.failOn === name) throw new WebAssembly.RuntimeError('unreachable'); return o.ret?.[name] ?? f(...a); };
+  const wrap = (name: string, f: (...a: number[]) => number) => (...a: number[]) => { calls.push([name, a]); if (o.failOn === name) throw new WebAssembly.RuntimeError('unreachable'); return o.ret && name in o.ret ? (o.ret[name] as number) : f(...a); };
   const names: number[] = [];
   const x: Record<string, unknown> = {
     memory,
@@ -110,6 +110,21 @@ describe('debug snapshot: values and index discipline', () => {
   it('is deterministic: the same calls give the same result', () => {
     const a = fake().emu.debugSnapshot(0), b = fake().emu.debugSnapshot(0); expect(a).toEqual(b);
   });
+});
+
+describe('debug snapshot: values the engine returns that are not 32-bit integers (no poison, just unavailable)', () => {
+  const bad = [NaN, Infinity, -Infinity, 1.5, 0x100000000, -0x80000001, '5' as unknown as number, null as unknown as number, undefined as unknown as number];
+  it('a pc that is not an integer in -2^31..2^32-1 gives unavailable and the engine stays usable', () => {
+    for (const v of bad) { const f = fake({ ret: { esp32sim_pc: v } }); expect(f.emu.debugSnapshot(0), String(v)).toBeUndefined(); expect(f.emu.poisoned(), String(v)).toBe(false); }
+  });
+  it('a register value that is not such an integer gives unavailable and the engine stays usable', () => {
+    for (const v of bad) { const f = fake({ ret: { esp32sim_regs_value: v } }); expect(f.emu.debugSnapshot(0), String(v)).toBeUndefined(); expect(f.emu.poisoned(), String(v)).toBe(false); }
+  });
+  it('the bounds themselves are accepted: -2^31 reads as 0x80000000, 2^32-1 as 0xFFFFFFFF', () => {
+    const f = fake({ ret: { esp32sim_pc: -0x80000000 } }); expect(f.emu.debugSnapshot(0)?.pc).toBe(0x80000000);
+    const g = fake({ ret: { esp32sim_pc: 0xffffffff } }); expect(g.emu.debugSnapshot(0)?.pc).toBe(0xffffffff);
+  });
+  it('core -1 and core 1.5 make no engine call at all', () => { const f = fake(); f.emu.debugSnapshot(-1); f.emu.debugSnapshot(1.5); expect(f.calls).toEqual([]); });
 });
 
 describe('debug snapshot: poison', () => {
