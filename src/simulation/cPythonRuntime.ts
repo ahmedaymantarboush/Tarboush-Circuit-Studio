@@ -3576,7 +3576,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
           }
-          if (Array.isArray(arr) && (arr as any).__esz !== undefined && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) {
+          if (Array.isArray(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) {
             return this.libcFail('array index write', 'an index outside the array is undefined behaviour in C (real hardware overwrites whatever is next to the array); the write was dropped', rVal);
           }
           if (Array.isArray(arr)) {
@@ -3601,7 +3601,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const idx = Number(this.evalExpr(expr.idx, scope));
         if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
-        if (Array.isArray(obj) && (obj as any).__esz !== undefined && (idx < 0 || idx >= obj.length) && Number.isInteger(idx)) {
+        if (Array.isArray(obj) && (idx < 0 || idx >= obj.length) && Number.isInteger(idx)) {
           return this.libcFail('array index read', 'an index outside the array is undefined behaviour in C (real hardware reads whatever is next to the array); 0 was used', 0);
         }
         if (obj instanceof CPtr) return obj.off + idx >= 0 && obj.off + idx < obj.arr.length ? obj.arr[obj.off + idx] : this.libcFail('read through a pointer', 'the index is outside the array the pointer points into (undefined behaviour in C); 0 was used', 0);

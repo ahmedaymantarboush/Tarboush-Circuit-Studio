@@ -481,3 +481,26 @@ describe('array writes outside the array are loud and dropped', () => {
     expect(cnt(wn('a[5] = 1;', 'arduino-uno'))).toBe(1);
   });
 });
+
+describe('out-of-range access on arrays of structs and Strings (untagged arrays)', () => {
+  const g = 'struct P { int x; int y; };';
+  const nn = (board: string, body: string, re: RegExp) => runG(board, g, body).notices.filter((x) => re.test(x)).length;
+  for (const board of ['esp32-s3', 'arduino-uno']) {
+    it(`${board}: struct array writes and reads outside are loud, inside are silent`, () => {
+      expect(nn(board, 'P s[2]; s[2].x = 1;', /array index/)).toBe(1);
+      expect(nn(board, 'P s[2]; s[-1].x = 1;', /array index/)).toBe(1);
+      expect(nn(board, 'P s[2]; s[2] = s[0];', /array index write/)).toBe(1);
+      expect(nn(board, 'P s[2]; Serial.println(s[2].x);', /array index read/)).toBe(1);
+      const r = runG(board, g, 'P s[2]; s[1].x = 4; s[0] = s[1]; Serial.println(s[0].x); Serial.println(s[1].x);');
+      expect(r.notices.filter((x) => /array index/.test(x)).length).toBe(0);
+      expect(r.out).toEqual(['4', '4']);
+    });
+    it(`${board}: String array writes and reads outside are loud, inside are silent`, () => {
+      expect(nn(board, 'String t[2]; t[5] = "a";', /array index write/)).toBe(1);
+      expect(nn(board, 'String t[2]; Serial.println(t[2]);', /array index read/)).toBe(1);
+      const r = runG(board, '', 'String t[2]; t[1] = "hi"; Serial.println(t[1]);');
+      expect(r.notices.filter((x) => /array index/.test(x)).length).toBe(0);
+      expect(r.out).toEqual(['hi']);
+    });
+  }
+});
