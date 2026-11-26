@@ -1,3 +1,4 @@
+import { chooseEsp32Engine, getEsp32simFactory } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -56,6 +57,8 @@ export interface BoardRunner extends Partial<Monitorable> {
   /** Simulated Wi-Fi/BLE radio (ESP32 source runtimes). Null until firmware uses it. */
   getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;
+  /** Which engine runs this board, in words (shown next to the emulation badge). */
+  engineName?: string;
 }
 
 const attinyPortBConfig = {
@@ -746,6 +749,13 @@ export function createBoardRunner(
   callbacks: PeripheralBusCallbacks
 ): BoardRunner {
   if (board.languageMode === 'hex' && board.firmwareBinary && board.firmwareBinary.totalBytes > 0) {
+    if (chooseEsp32Engine(board, boardDef) === 'esp32sim') {
+      // Optional engine: any failure falls back to the built-in runner so the board is never left without one.
+      try {
+        const r = getEsp32simFactory()?.(board, boardDef, callbacks);
+        if (r) return r;
+      } catch { /* fall through */ }
+    }
     if (boardDef.family === 'avr8') {
       return new Avr8HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }
