@@ -84,3 +84,25 @@ void loop() { Serial.println(hits); delay(20); }`;
     expect(Number(run(code, [true, true]))).toBeGreaterThan(Number(run(code, [true])));
   });
 });
+
+describe('level interrupt corner cases', () => {
+  it('the wake-up variants ONLOW_WE and ONHIGH_WE act as level interrupts', () => {
+    expect(Number(run(SKETCH('ONLOW_WE'), [true, true]))).toBeGreaterThan(Number(run(SKETCH('ONLOW_WE'), [true])));
+    expect(Number(run(SKETCH('ONLOW_WE'), []))).toBe(0);
+    expect(Number(run(SKETCH('ONHIGH_WE'), []))).toBeGreaterThanOrEqual(2);
+  });
+  it('gpio_set_intr_type after gpio_isr_handler_add switches the live handler to a level type', () => {
+    const code = `volatile int hits = 0;
+static void IRAM_ATTR isr(void* arg) { hits++; }
+void setup() { Serial.begin(115200); gpio_set_direction(4, GPIO_MODE_INPUT); gpio_set_pull_mode(4, GPIO_PULLUP_ONLY); gpio_install_isr_service(0); gpio_isr_handler_add(4, isr, NULL); gpio_set_intr_type(4, GPIO_INTR_HIGH_LEVEL); }
+void loop() { Serial.println(hits); delay(20); }`;
+    expect(Number(run(code, []))).toBeGreaterThanOrEqual(2);
+  });
+  it('gpio_isr_handler_add picks up a level type set before it', () => {
+    const code = `volatile int hits = 0;
+static void IRAM_ATTR isr(void* arg) { hits++; }
+void setup() { Serial.begin(115200); gpio_set_direction(4, GPIO_MODE_INPUT); gpio_set_pull_mode(4, GPIO_PULLUP_ONLY); gpio_set_intr_type(4, GPIO_INTR_HIGH_LEVEL); gpio_install_isr_service(0); gpio_isr_handler_add(4, isr, NULL); }
+void loop() { Serial.println(hits); delay(20); }`;
+    expect(Number(run(code, []))).toBeGreaterThanOrEqual(2);
+  });
+});
