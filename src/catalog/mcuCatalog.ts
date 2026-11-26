@@ -215,6 +215,26 @@ const nanoLayout = dualHeaderPins(
   16
 );
 
+/** Teensy 4.0. Pin numbers, A-numbers (A0..A13 = 14..27) and the default Wire/SPI/Serial1/PWM pins come from the Teensyduino core (cores/teensy4/pins_arduino.h). Side order from the PJRC card and teensy40.pinout.xyz (left edge: GND, 0-12; right edge: VIN, GND, 3.3V, 23..13); pins 24-39 are the bottom pads. Signal pins are not 5 V tolerant (PJRC card). */
+const teensy40Layout = (() => {
+  const d = (n: number, type: PinType = 'gpio', label?: string) => ({ id: `D${n}`, label: label ?? `${n}`, type, gpio: n });
+  const a = (n: number, type: PinType = 'adc') => ({ id: `A${n}`, label: `${14 + n}/A${n}`, type, gpio: 14 + n, adc: n });
+  const left = [
+    { id: 'GND', label: 'GND', type: 'gnd' as PinType },
+    d(0, 'uart_rx', '0/RX1'), d(1, 'uart_tx', '1/TX1'), d(2, 'pwm'), d(3, 'pwm'), d(4, 'pwm'), d(5, 'pwm'), d(6, 'pwm'), d(7, 'pwm'), d(8, 'pwm'), d(9, 'pwm'),
+    d(10, 'spi_cs', '10/CS'), d(11, 'spi_mosi', '11/MOSI'), d(12, 'spi_miso', '12/MISO'),
+    a(10), a(11), a(12), a(13), { ...d(28, 'pwm'), label: '28 (pad)' }, { ...d(29, 'pwm'), label: '29 (pad)' }, { ...d(30), label: '30 (pad)' }, { ...d(31), label: '31 (pad)' },
+  ].map((p) => (['A10', 'A11', 'A12', 'A13'].includes(p.id) ? { ...p, label: `${p.label} (pad)` } : p));
+  const right = [
+    { id: 'VIN', label: 'VIN', type: 'vcc' as PinType }, { id: 'GND2', label: 'GND', type: 'gnd' as PinType }, { id: '3V3', label: '3.3V', type: 'vcc' as PinType },
+    a(9), a(8), a(7), a(6), a(5, 'i2c_scl'), a(4, 'i2c_sda'), a(3), a(2), a(1), a(0),
+    { ...d(13, 'spi_sck', '13/SCK (LED)') },
+    { ...d(32), label: '32 (pad)' }, { ...d(33, 'pwm'), label: '33 (pad)' },
+    ...[34, 35, 36, 37, 38, 39].map((n) => ({ ...d(n, 'pwm'), label: `${n} (pad)` })),
+  ];
+  return dualHeaderPins(left, right, 36, 15);
+})();
+
 const megaLayout = dualHeaderPins(
   [
     { id: '5V', label: '5V', type: 'vcc' },
@@ -1441,14 +1461,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 176,
-    height: nanoLayout.height,
+    height: teensy40Layout.height,
     bodyColor: '#065f46',
     accentColor: '#10b981',
     supportedLanguages: ['arduino', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.pjrc.com/teensy/IMXRT1060CEC_rev0_1.pdf',
-    specs: { CPU: 'ARM Cortex-M7', Clock: '600 MHz', Flash: '2 MB', RAM: '1024 KB' },
-    pins: nanoLayout.pins,
+    specs: { CPU: 'ARM Cortex-M7', Clock: '600 MHz', Flash: '2 MB', RAM: '1024 KB', Logic: '3.3V (not 5V tolerant)', 'Pinout source': 'Teensyduino pins_arduino.h and the PJRC pin card; A-numbers, Wire 18/19, SPI 10-13, Serial1 0/1, LED 13. Bottom pads 24-39 are listed after the edge pins' },
+    pins: teensy40Layout.pins,
     hasUsb: true,
     builtInLedGpio: 13,
   },
