@@ -108,3 +108,26 @@ describe('Data Logger to SD Card really writes to the wired card', () => {
     expect(out).toContain('SD card not found');
   });
 });
+
+describe('weather station sample reads its DHT22 (no hardcoded readings)', () => {
+  const serialFor = (temperatureC: number, humidity: number) => {
+    const { project } = normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === 'esp32-weather-station')!.project)));
+    project.components.find((c: { kind: string }) => c.kind === 'dht22')!.props = { temperatureC, humidity };
+    const e = new SimulationEngine(project);
+    for (let i = 0; i < 80; i++) e.step(50);
+    return e.getSerialLogs()['esp-wx'] ?? '';
+  };
+
+  it('prints the temperature and humidity set on the DHT22', () => {
+    const s = serialFor(31.5, 64);
+    expect(s).toContain('Temp: 31.5');
+    expect(s).toContain('RH: 64');
+  });
+
+  it('follows the part when the readings change', () => {
+    const s = serialFor(-5.5, 12);
+    expect(s).toContain('Temp: -5.5');
+    expect(s).toContain('RH: 12');
+    expect(s).not.toContain('24.5');
+  });
+});
