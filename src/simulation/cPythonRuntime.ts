@@ -1,5 +1,6 @@
 import { RadioEngine } from './radio';
 import { WL, type RadioScenario, type RadioEvent } from './radio/types';
+import { BoschCal, compensateH, compensateP, compensateT } from './devices/bosch';
 import type {
   BoardDefinition,
   CpuDebugSnapshot,
@@ -307,12 +308,12 @@ const C_TYPE_KEYWORDS = new Set([
   'Servo', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
-  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280',
+  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280', 'Adafruit_BMP280',
   'BLEScan', 'BLEScanResults', 'BLEAdvertisedDevice', 'HTTPClient', 'WiFiClient',
 ]);
 
 /** Library classes that can be declared without parentheses: `Servo s;`, `MPU6050 mpu;`, `RTC_DS3231 rtc;`. */
-const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280', 'HTTPClient', 'WiFiClient', 'BLEScanResults', 'BLEAdvertisedDevice']);
+const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280', 'Adafruit_BMP280', 'HTTPClient', 'WiFiClient', 'BLEScanResults', 'BLEAdvertisedDevice']);
 
 /** Used when the project defines no radio scenario. Open AP so legacy esp_wifi_connect() demos still connect. */
 const DEFAULT_RADIO_SCENARIO: RadioScenario = {
@@ -1962,6 +1963,78 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.i2cRead(addr, count, pins);
   }
 
+  private invokeBosch(obj: any, method: string, args: any[]): any {
+    const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
+    const s16 = (b: number[], i: number) => ((b[i + 1] << 8) | b[i]) << 16 >> 16;
+    const u16 = (b: number[], i: number) => (b[i + 1] << 8) | b[i];
+    const loadCal = (): BoschCal | null => {
+      const a = this.i2cReg(obj.addr, 0x88, 24, w);
+      if (!a) return null;
+      const cal: BoschCal = { T1: u16(a, 0), T2: s16(a, 2), T3: s16(a, 4), P1: u16(a, 6), P2: s16(a, 8), P3: s16(a, 10), P4: s16(a, 12), P5: s16(a, 14), P6: s16(a, 16), P7: s16(a, 18), P8: s16(a, 20), P9: s16(a, 22), H1: 0, H2: 0, H3: 0, H4: 0, H5: 0, H6: 0 };
+      if (obj.chip === 0x60) {
+        const h1 = this.i2cReg(obj.addr, 0xa1, 1, w);
+        const h = this.i2cReg(obj.addr, 0xe1, 7, w);
+        if (h1 && h) {
+          cal.H1 = h1[0]; cal.H2 = s16(h, 0); cal.H3 = h[2];
+          cal.H4 = ((h[3] << 24) >> 20) | (h[4] & 0x0f); // signed 12 bit: e4[7:0] << 4 | e5[3:0]
+          cal.H5 = ((h[5] << 24) >> 20) | (h[4] >> 4); // e6[7:0] << 4 | e5[7:4]
+          cal.H6 = (h[6] << 24) >> 24;
+        }
+      }
+      return cal;
+    };
+    // One conversion read: [adcT, adcP, adcH] from the data registers, or null if no device answered.
+    const readRaw = () => {
+      const d = this.i2cReg(obj.addr, 0xf7, obj.chip === 0x60 ? 8 : 6, w);
+      if (!d) return null;
+      return { adcP: (d[0] << 12) | (d[1] << 4) | (d[2] >> 4), adcT: (d[3] << 12) | (d[4] << 4) | (d[5] >> 4), adcH: obj.chip === 0x60 ? (d[6] << 8) | d[7] : 0x8000 };
+    };
+    const celsius = (): { tC: number; tFine: number } => {
+      if (!obj.cal) return { tC: NaN, tFine: 0 };
+      const r = readRaw();
+      if (!r || r.adcT === 0x80000) return { tC: NaN, tFine: 0 }; // temperature measurement skipped: the library reports NaN like Adafruit's
+      const { t, tFine } = compensateT(obj.cal, r.adcT);
+      return { tC: t / 100, tFine };
+    };
+    switch (method) {
+      case 'begin': {
+        const a = typeof args[0] === 'number' && args[0] > 0 ? args[0] & 0x7f : 0x77;
+        obj.addr = a;
+        const id = this.i2cReg(a, 0xd0, 1, w);
+        const ok = id && (obj.chip === 0x58 ? id[0] >= 0x56 && id[0] <= 0x58 : id[0] === 0x60);
+        if (!ok) return 0;
+        this.i2cWrite(a, [0xe0, 0xb6], w); // soft reset, as the Adafruit libraries do
+        obj.cal = loadCal();
+        if (obj.chip === 0x60) this.i2cWrite(a, [0xf2, 0x05], w); // humidity x16
+        this.i2cWrite(a, [0xf4, 0xb7], w); // temperature x16, pressure x16, normal mode (library default)
+        return obj.cal ? 1 : 0;
+      }
+      case 'readTemperature': return celsius().tC;
+      case 'readPressure': {
+        const { tFine } = celsius();
+        const r = readRaw();
+        if (!obj.cal || !r || r.adcP === 0x80000) return NaN;
+        return compensateP(obj.cal, r.adcP, tFine) / 256; // Pa
+      }
+      case 'readHumidity': {
+        if (obj.chip !== 0x60) return NaN;
+        const { tFine } = celsius();
+        const r = readRaw();
+        if (!obj.cal || !r || r.adcH === 0x8000) return NaN;
+        return compensateH(obj.cal, r.adcH, tFine) / 1024;
+      }
+      case 'readAltitude': {
+        const sea = Number(args[0] ?? 1013.25);
+        const { tFine } = celsius();
+        const r = readRaw();
+        if (!obj.cal || !r || r.adcP === 0x80000) return NaN;
+        const hPa = compensateP(obj.cal, r.adcP, tFine) / 256 / 100;
+        return 44330 * (1 - Math.pow(hPa / sea, 0.1903)); // Adafruit_BMP280::readAltitude
+      }
+      default: return 0;
+    }
+  }
+
   private invokeMpu(obj: any, method: string, args: any[]): any {
     const addr = obj.addr as number;
     const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
@@ -3539,7 +3612,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'DateTime':
         return this.makeDateTime(args);
       case 'Adafruit_BME280':
-        return { __bme280: true };
+        return { __bosch: true, chip: 0x60, addr: 0x77, cal: null };
+      case 'Adafruit_BMP280':
+        return { __bosch: true, chip: 0x58, addr: 0x77, cal: null };
       case 'HTTPClient':
         return { __http: true, host: '', path: '/', body: '', size: -1, headers: {}, tls: false };
       case 'WiFiClient':
@@ -4159,6 +4234,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);
     if (obj.__file) return this.invokeFile(obj, method, args);
+
+    // Bosch BMP280 / BME280 (Adafruit_BMP280, Adafruit_BME280): real register reads, datasheet compensation
+    if (obj.__bosch) return this.invokeBosch(obj, method, args);
 
     // MPU-6050 (jrowberg/ElectronicCats `MPU6050` and `Adafruit_MPU6050`) — every call is an I2C transaction
     if (obj.__mpu6050) return this.invokeMpu(obj, method, args);
