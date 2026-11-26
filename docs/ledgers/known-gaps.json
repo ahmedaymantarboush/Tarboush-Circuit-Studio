@@ -287,7 +287,7 @@
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
-      "evidence": "src/__tests__/refParams.test.ts",
+      "evidence": "docs/notes/firmware-open-gaps.md",
       "added": "2026-11-26"
     },
     {
@@ -298,7 +298,7 @@
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
-      "evidence": "src/__tests__/refParams.test.ts",
+      "evidence": "docs/notes/firmware-open-gaps.md",
       "added": "2026-11-26"
     },
     {
@@ -309,7 +309,7 @@
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
-      "evidence": "src/__tests__/refParams.test.ts",
+      "evidence": "docs/notes/firmware-open-gaps.md",
       "added": "2026-11-26"
     }
   ]
