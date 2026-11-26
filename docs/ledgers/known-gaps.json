@@ -344,6 +344,17 @@
       "evidence": "docs/validation/ir-receiver.md",
       "nextStep": "Drive OUT (idle high, active low pulses at 38 kHz demodulated) from the remote property through an IRremote-style firmware path; tests first.",
       "added": "2026-11-26"
+    },
+    {
+      "id": "breadboard-sample-pins",
+      "area": "catalog",
+      "summary": "The half board exposes 6 of its 60 columns and the mini board 4 of 17 as pins, one pin per whole column, so the two 5-hole strips of a column (either side of the centre notch) are not separate. Contact resistance and the 2 to 25 pF per contact stray capacitance are not modelled.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/breadboard-half.md",
+      "nextStep": "Decide whether placing parts on a breadboard needs per-hole snapping with a strip map; that is an editor feature, not a solver change.",
+      "added": "2026-11-26"
     }
   ]
 }

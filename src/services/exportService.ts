@@ -86,6 +86,27 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     }
   }
 
+  // The half breadboard used to join its top and bottom rails inside the part; a real board does not (the BB400 sheet has four rails).
+  // Say so for saved projects whose behaviour changes: wires on both rails of a pair that no other wiring joins. Nothing is edited.
+  const bbs = project.components.filter((c: any) => c?.kind === 'breadboard-half');
+  if (bbs.length) {
+    const parent = new Map<string, string>();
+    const find = (a: string): string => { let r = a; while ((parent.get(r) ?? r) !== r) r = parent.get(r)!; parent.set(a, r); return r; };
+    const key = (e: any) => `${e?.nodeId}:${e?.pinId}`;
+    for (const w of project.wires as any[]) if (w?.from && w?.to) parent.set(find(key(w.from)), find(key(w.to)));
+    const used = new Set<string>();
+    for (const w of project.wires as any[]) for (const e of [w?.from, w?.to]) if (e) used.add(key(e));
+    for (const c of bbs as any[]) {
+      const hit: string[] = [];
+      for (const [a, b] of [['TOP_PLUS', 'BOT_PLUS'], ['TOP_MINUS', 'BOT_MINUS']]) {
+        const ka = `${c.id}:${a}`;
+        const kb = `${c.id}:${b}`;
+        if (used.has(ka) && used.has(kb) && find(ka) !== find(kb)) hit.push(`${a} and ${b}`);
+      }
+      if (hit.length) diagnostics.push(`Half breadboard "${c.id}": ${hit.join(' and ')} are now independent rails, as on a real board (the BB400 sheet has four rails). Older versions joined them inside the part, so this circuit may behave differently. Add a jumper wire between them if you want them joined. Nothing was changed in the project.`);
+    }
+  }
+
   return { project, diagnostics };
 }
 
