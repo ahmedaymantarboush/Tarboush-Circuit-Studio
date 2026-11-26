@@ -66,12 +66,12 @@ describe('esp32sim desktop IPC', () => {
     const r = await call('esp32sim:engine');
     expect(r.ok).toBe(false);
   });
-  it('a manifest naming another file or a path is ignored: only the two allow-listed files are read', async () => {
+  it('a manifest naming another file or a path is ignored: only the allow-listed files are read, and only the wasm crosses IPC', async () => {
     const e = engine({ manifest: (m) => { m.files['../secret.txt'] = 'x'; m.files['other.bin'] = 'y'; } });
     fs.writeFileSync(path.join(e.dir, 'other.bin'), 'nope');
     const r = await rig(e.dir).call('esp32sim:engine');
     expect(r.ok).toBe(true);
-    expect(Object.keys(r.data).sort()).toEqual(['jit', 'wasm']);
+    expect(Object.keys(r.data).sort()).toEqual(['wasm']);
   });
   it('engine returns the wasm bytes and the jit source from the folder', async () => {
     const e = engine();
