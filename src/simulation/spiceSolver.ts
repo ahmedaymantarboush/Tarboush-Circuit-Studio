@@ -94,7 +94,7 @@ function pnjlim(vnew: number, vold: number, vt: number, vcrit: number): number {
 /**
  * ULN2003A channel (TI SLRS027T figure 7-2): input pin -> 2.7 kohm -> base of Q1; Q1 emitter -> base of Q2; both collectors on the output; 7.2 kohm base-emitter on Q1 and 3 kohm on Q2.
  * The two transistors use the Ebers-Moll model with Is and beta fitted to the ULN2003A sheet points (25 C): VCE(sat) 0.9 V at II 250 uA / IC 100 mA, 1.0 V at 350 uA / 200 mA, 1.2 V at 500 uA / 350 mA,
- * and II 0.93 mA at VI 3.85 V (the four points are solved exactly, scripts/uln2003a-fit.py). The fit is a stated model choice, not a transistor datasheet value (the sheet gives no Is or beta).
+ * and II 0.93 mA at VI 3.85 V (the three saturation points are matched to under 1 percent; the input-current target is approximate, see scripts/uln2003a-fit.py). The fit is a stated model choice, not a transistor datasheet value (the sheet gives no Is or beta).
  */
 const ULN_Q1 = { isSat: 1.03e-14, bf: 1.605 };
 const ULN_Q2 = { isSat: 1.6785e-14, bf: 390.3 };
