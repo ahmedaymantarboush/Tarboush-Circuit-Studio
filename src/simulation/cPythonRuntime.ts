@@ -991,6 +991,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const constants: Record<string, any> = {
       HIGH: 1,
       LOW: 0,
+      // Arduino bit orders (same values on the AVR, ESP32 and STM32 Arduino cores): shiftOut/shiftIn read these
+      LSBFIRST: 0,
+      MSBFIRST: 1,
       OUTPUT: 1,
       INPUT: 0,
       INPUT_PULLUP: 2,

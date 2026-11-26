@@ -150,4 +150,22 @@ void loop() {
     const e = new SimulationEngine(p);
     for (let i = 0; i < 40; i++) { e.step(50); expect(e.getPeripheralState().shiftRegisterBits.sr1 ?? 0).toBe(0); }
   });
+
+  describe.each([['MSBFIRST', 1], ['LSBFIRST', 128]])('shiftOut with %s', (order, expected) => {
+    it(`shifting 0x01 with ${order} lights the right output (value ${expected})`, () => {
+      const p = sample('avr-74hc595-counter');
+      const board = p.boards[0];
+      p.fileGroups[board.activeFileGroupId!] = [{ name: 'sketch.ino', content: `void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); }
+void loop() {
+  digitalWrite(10, HIGH);
+  shiftOut(11, 13, ${order}, 0x01);
+  digitalWrite(10, LOW);
+  delay(1000);
+}
+` }] as never;
+      const e = new SimulationEngine(p);
+      for (let i = 0; i < 70; i++) e.step(50);
+      expect(value(qBits(e))).toBe(expected);
+    });
+  });
 });
