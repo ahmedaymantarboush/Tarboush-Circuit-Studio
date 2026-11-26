@@ -4364,6 +4364,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           this.setGpioState(pin, { mode: 'pwm', digitalHigh: d8 >= 0.5, pwmDuty: d8 });
           return 0;
         }
+        if (this.boardDef.family === 'avr8') this.libcFail('analogWrite', `the PWM pin table of ${this.boardDef.kind} is not modelled: every pin is treated as a PWM pin, but on the real chip a pin without a timer output is only a digital level (val < 128 LOW, else HIGH)`, 0);
         const duty = Math.max(0, Math.min(1, Number(args[1]) / 255));
         this.setGpioState(pin, { mode: 'pwm', digitalHigh: duty >= 0.5, pwmDuty: duty });
         return 0;

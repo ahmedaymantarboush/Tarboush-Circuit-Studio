@@ -58,3 +58,19 @@ describe('analogWrite on AVR boards', () => {
     expect(drive('esp32-s3', 4, '100').mode).toBe('pwm');
   });
 });
+
+describe('analogWrite on AVR kinds without a PWM table is loud', () => {
+  const notes = (board: string, pin: number) => {
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Aw', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: board, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [{ name: 'main.ino', content: `void setup(){ analogWrite(${pin}, 100); } void loop(){ delay(10); }` }] }, components: [], wires: [] } as any);
+    for (let i = 0; i < 3; i++) e.step(20);
+    return (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' ' + String(x.detail ?? '')).join('|');
+  };
+  it.each(['atmega328p-dip28', 'atmega32a-dip40', 'atmega16a-dip40', 'attiny85-dip8', 'attiny84-dip14', 'attiny2313-dip20'])('%s', (k) => {
+    expect(notes(k, 1)).toMatch(/analogWrite\(\) could not run.*PWM pin table of /);
+  });
+  it('modelled AVR boards and ESP32 are silent', () => {
+    for (const b of ['arduino-uno', 'arduino-nano', 'arduino-mega', 'arduino-pro-mini-5v', 'esp32-s3']) expect(notes(b, 4)).toBe('');
+  });
+});
