@@ -129,6 +129,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "2-byte word address, 32-byte pages, tWR 5 ms for the AT24C32 device on ds3231-zs042. Referenced not copied; parameters only."
+    },
+    {
+      "name": "INMP441 datasheet (TDK InvenSense)",
+      "url": "https://invensense.tdk.com/wp-content/uploads/2015/02/INMP441.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Sensitivity -26 dBFS @ 94 dB SPL, SNR 61 dBA, AOP 120 dB SPL, L/R slot select for src/parts inmp441 (generic-model). Referenced not copied; parameters only."
     }
   ]
 }

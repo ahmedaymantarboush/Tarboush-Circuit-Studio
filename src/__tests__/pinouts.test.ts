@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
+import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 
 /** Header order as printed on the real boards (top→bottom, USB at the bottom unless stated), from the vendors' pinout diagrams. */
 const col = (kind: string, side: 'left' | 'right') =>
@@ -158,5 +159,18 @@ describe('ESP32-S3 board pinouts vs maker documents', () => {
     expect(note(2).toLowerCase()).toContain('led');
     expect(note(48).toLowerCase()).toContain('ws2812');
     for (const g of [35, 36, 37]) expect(note(g).toLowerCase()).toContain('psram');
+  });
+});
+
+describe('module pinouts match the real breakout boards', () => {
+  // INMP441: TDK InvenSense datasheet (invensense.tdk.com INMP441.pdf), section 5 "Pinout and
+  // Package Dimensions" - pins SCK, WS, SD, L/R, VDD, GND. L/R selects the TDM slot:
+  // L/R=GND -> data valid while WS is low (left), L/R=VDD -> WS high (right); the unused slot
+  // is tri-stated within 5 BCLK cycles so two mics can share SD.
+  it('INMP441 module: SCK WS SD L/R VDD GND, datasheet pin names', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'inmp441')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['SCK', 'WS', 'SD', 'L/R', 'VDD', 'GND']);
+    expect(part.pins.find((p) => p.id === 'VDD')!.type).toBe('vcc');
+    expect(part.pins.find((p) => p.id === 'GND')!.type).toBe('gnd');
   });
 });
