@@ -5692,7 +5692,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         case 'getPixelColor': {
           const i = Number(args[0] ?? 0) & 0xffff;
           if (i >= px.length) return 0;
-          return (((px[i][0] << 16) | (px[i][1] << 8) | px[i][2]) >>> 0);
+          // The strip keeps the scaled colour (that is what it shows). The documented read-back is "not exactly what was written" when the
+          // brightness is below 255, so the scaling is undone here and the colour reads back about as written (brightness 0 stores black).
+          const k = this.neoBrightness, un = (v: number) => (k === 255 || k === 0 ? v : Math.min(255, Math.round((v * 255) / k)));
+          return (((un(px[i][0]) << 16) | (un(px[i][1]) << 8) | un(px[i][2])) >>> 0);
         }
         case 'fill': {
           // fill(c, first, count): count 0 fills to the end of the strip, first past the end does nothing, uint16_t arguments

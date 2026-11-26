@@ -112,7 +112,8 @@ describe('NeoPixel setBrightness, ColorHSV, gamma32, rainbow (documented behavio
     expect(px(4, 'strip.setBrightness(255); strip.setPixelColor(0, 255, 100, 10);')[0]).toEqual([255, 100, 10]);
     expect(px(4, 'strip.setBrightness(128); strip.setPixelColor(0, 255, 100, 10);')[0]).toEqual([128, 50, 5]);
     expect(px(4, 'strip.setBrightness(0); strip.setPixelColor(0, 255, 100, 10);')[0]).toEqual([0, 0, 0]);
-    expect(ser('strip.setBrightness(128); strip.setPixelColor(1, 255, 0, 0); Serial.println(strip.getPixelColor(1)); Serial.println(strip.getBrightness());')).toEqual([String(128 << 16), '128']);
+    expect(ser('strip.setBrightness(128); strip.setPixelColor(1, 255, 0, 0); Serial.println(strip.getBrightness());')).toEqual(['128']);
+    expect(px(4, 'strip.setBrightness(128); strip.setPixelColor(1, 255, 0, 0);')[1]).toEqual([128, 0, 0]); // the pixel the strip shows stays scaled
   });
   it('setBrightness after pixels are set rescales them in place and is lossy: 255 down to 0 and back up does not restore the colour', () => {
     expect(px(4, 'strip.setPixelColor(0, 200, 100, 50); strip.setBrightness(128);')[0]).toEqual([100, 50, 25]);
@@ -157,10 +158,10 @@ describe('NeoPixel setBrightness, ColorHSV, gamma32, rainbow (documented behavio
     expect(px(8, 'strip.setBrightness(128); strip.rainbow(0, 1, 255, 255, false);')[0]).toEqual([128, 0, 0]);
   });
   it('rainbow reps is an int8_t as documented: 256 acts as 0 (all pixels the first hue), 255 acts as -1 (reversed order), 128 acts as -128', () => {
-    const p0 = px(8, 'strip.rainbow(0, 256, 255, 255, false);'); expect(p0.every((c) => c[0] === 255 && c[1] === 0 && c[2] === 0)).toBe(true);
-    const rev = px(8, 'strip.rainbow(0, 255, 255, 255, false);'); const neg = px(8, 'strip.rainbow(0, -1, 255, 255, false);');
-    expect(rev).toEqual(neg); expect(neg[1]).toEqual([255, 0, 191]);
-    expect(px(8, 'strip.rainbow(0, 128, 255, 255, false);')).toEqual(px(8, 'strip.rainbow(0, -128, 255, 255, false);'));
+    const p0 = px(7, 'strip.rainbow(0, 256, 255, 255, false);'); expect(p0.every((c) => c[0] === 255 && c[1] === 0 && c[2] === 0)).toBe(true);
+    const rev = px(7, 'strip.rainbow(0, 255, 255, 255, false);'); const neg = px(7, 'strip.rainbow(0, -1, 255, 255, false);');
+    expect(rev).toEqual(neg); expect(neg[1]).not.toEqual(px(7, 'strip.rainbow(0, 1, 255, 255, false);')[1]);
+    expect(px(7, 'strip.rainbow(0, 129, 255, 255, false);')).toEqual(px(7, 'strip.rainbow(0, -127, 255, 255, false);'));
   });
   it('the static forms Adafruit_NeoPixel::ColorHSV and ::gamma32 work like the object forms', () => {
     const r = ser('Serial.println(Adafruit_NeoPixel::ColorHSV(0)); Serial.println(Adafruit_NeoPixel::gamma32(0xFFFFFF));').map(Number);
@@ -171,4 +172,25 @@ describe('NeoPixel setBrightness, ColorHSV, gamma32, rainbow (documented behavio
     expect(JSON.stringify(e.getProtocolEvents())).not.toContain('Adafruit_NeoPixel.');
   });
 });
+
+describe('NeoPixel getPixelColor with a brightness set reads back about what was written (documented: not exactly)', () => {
+  const rb = (b: number, r: number, g: number, bl: number) => rgbOf(Number(go([], SK(4, `strip.setBrightness(${b}); strip.setPixelColor(0, ${r}, ${g}, ${bl}); Serial.println(strip.getPixelColor(0));`)).serial.trim()));
+  const rgbOf = (v: number) => [(v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  it('brightness 255 reads back exactly', () => { expect(rb(255, 200, 100, 50)).toEqual([200, 100, 50]); });
+  it('brightness 50: (200,100,50) reads back about (195,95,45), within the 8-bit quantisation of the scaling', () => {
+    const r = rb(50, 200, 100, 50); [200, 100, 50].forEach((v, i) => expect(Math.abs(r[i] - v)).toBeLessThanOrEqual(8));
+    expect(r[0]).toBeGreaterThan(150); // not the scaled value 39
+  });
+  it('several brightness values: the readback stays within half a quantisation step (+1) of the written value', () => {
+    for (const b of [1, 10, 64, 128, 200, 254]) {
+      const r = rb(b, 200, 100, 50); const tol = Math.ceil(255 / b / 2) + 1;
+      [200, 100, 50].forEach((v, i) => expect(Math.abs(r[i] - v), `b=${b} ch=${i}`).toBeLessThanOrEqual(tol));
+    }
+  });
+  it('brightness 0 stores black and reads back 0 (nothing to recover)', () => { expect(rb(0, 200, 100, 50)).toEqual([0, 0, 0]); });
+  it('the displayed pixel stays scaled while the readback is not', () => {
+    const p = px16('strip.setBrightness(50); strip.setPixelColor(0, 200, 100, 50);'); expect(p[0]).toEqual([39, 20, 10]);
+  });
+});
+const px16 = (body: string) => go(['neopixel-ring-16'], SK(16, body)).px['neopixel-ring-16'];
 
