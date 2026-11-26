@@ -13,6 +13,7 @@ function dualHeaderPins(
     stmPin?: number;
     fiveVoltTolerant?: boolean;
     strappingNote?: string;
+    arduinoName?: string;
     inputOnly?: boolean;
   }>,
   rightSpecs: Array<{
@@ -27,6 +28,7 @@ function dualHeaderPins(
     stmPin?: number;
     fiveVoltTolerant?: boolean;
     strappingNote?: string;
+    arduinoName?: string;
     inputOnly?: boolean;
   }>,
   startY = 36,
@@ -48,6 +50,7 @@ function dualHeaderPins(
       stmPin: p.stmPin,
       fiveVoltTolerant: p.fiveVoltTolerant,
       strappingNote: p.strappingNote,
+      arduinoName: p.arduinoName,
       inputOnly: p.inputOnly,
     });
   });
@@ -66,6 +69,7 @@ function dualHeaderPins(
       stmPin: p.stmPin,
       fiveVoltTolerant: p.fiveVoltTolerant,
       strappingNote: p.strappingNote,
+      arduinoName: p.arduinoName,
       inputOnly: p.inputOnly,
     });
   });
@@ -820,6 +824,46 @@ const esp32C3Layout = dualHeaderPins(
     { id: 'GPIO18', label: 'GPIO18/D-', type: 'gpio', gpio: 18 },
     { id: 'GPIO19', label: 'GPIO19/D+', type: 'gpio', gpio: 19 },
     { id: 'GND2', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  18
+);
+
+/** Arduino Nano ESP32 (ABX00083): header order from the Arduino datasheet pinout tables 12.1/12.2, GPIO behind each Arduino name from the arduino-esp32 variant arduino_nano_nora (both opened 2026-11-26). BOOT0/BOOT1 are unconnected labels (UNVERIFIED what they connect to). */
+const nanoEsp32Layout = dualHeaderPins(
+  [
+    { id: 'GPIO48', label: 'D13/SCK', type: 'spi_sck', gpio: 48, arduinoName: 'D13' },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'BOOT0', label: 'BOOT0', type: 'passive' },
+    { id: 'GPIO1', label: 'A0', type: 'adc', gpio: 1, adc: 0, arduinoName: 'A0' },
+    { id: 'GPIO2', label: 'A1', type: 'adc', gpio: 2, adc: 1, arduinoName: 'A1' },
+    { id: 'GPIO3', label: 'A2', type: 'adc', gpio: 3, adc: 2, arduinoName: 'A2' },
+    { id: 'GPIO4', label: 'A3', type: 'adc', gpio: 4, adc: 3, arduinoName: 'A3' },
+    { id: 'GPIO11', label: 'A4/SDA', type: 'i2c_sda', gpio: 11, adc: 4, arduinoName: 'A4' },
+    { id: 'GPIO12', label: 'A5/SCL', type: 'i2c_scl', gpio: 12, adc: 5, arduinoName: 'A5' },
+    { id: 'GPIO13', label: 'A6', type: 'adc', gpio: 13, adc: 6, arduinoName: 'A6' },
+    { id: 'GPIO14', label: 'A7', type: 'adc', gpio: 14, adc: 7, arduinoName: 'A7' },
+    { id: 'VBUS', label: 'VBUS', type: 'vcc' },
+    { id: 'BOOT1', label: 'BOOT1', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+  ],
+  [
+    { id: 'GPIO47', label: 'D12/CIPO', type: 'spi_miso', gpio: 47, arduinoName: 'D12' },
+    { id: 'GPIO38', label: 'D11/COPI', type: 'spi_mosi', gpio: 38, arduinoName: 'D11' },
+    { id: 'GPIO21', label: 'D10/CS', type: 'spi_cs', gpio: 21, arduinoName: 'D10' },
+    { id: 'GPIO18', label: 'D9', type: 'gpio', gpio: 18, arduinoName: 'D9' },
+    { id: 'GPIO17', label: 'D8', type: 'gpio', gpio: 17, arduinoName: 'D8' },
+    { id: 'GPIO10', label: 'D7', type: 'gpio', gpio: 10, arduinoName: 'D7' },
+    { id: 'GPIO9', label: 'D6', type: 'gpio', gpio: 9, arduinoName: 'D6' },
+    { id: 'GPIO8', label: 'D5', type: 'gpio', gpio: 8, arduinoName: 'D5' },
+    { id: 'GPIO7', label: 'D4', type: 'gpio', gpio: 7, arduinoName: 'D4' },
+    { id: 'GPIO6', label: 'D3', type: 'gpio', gpio: 6, arduinoName: 'D3' },
+    { id: 'GPIO5', label: 'D2', type: 'gpio', gpio: 5, arduinoName: 'D2' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'GPIO44', label: 'D0/RX', type: 'uart_rx', gpio: 44, arduinoName: 'D0' },
+    { id: 'GPIO43', label: 'D1/TX', type: 'uart_tx', gpio: 43, arduinoName: 'D1' },
   ],
   36,
   18
@@ -2128,18 +2172,18 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 190,
-    height: nanoLayout.height,
+    height: nanoEsp32Layout.height,
     bodyColor: '#0e7490',
     accentColor: '#38bdf8',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf',
-    specs: { CPU: 'ESP32-S3 LX7', Clock: '240 MHz', Flash: '16 MB', Form: 'Arduino Nano' },
-    pins: esp32C3Layout.pins,
+    specs: { CPU: 'ESP32-S3 LX7', Clock: '240 MHz', Flash: '16 MB', Form: 'Arduino Nano', 'Pinout source': 'Arduino datasheet ABX00083 tables 12.1/12.2 (header order) and the arduino-esp32 arduino_nano_nora variant (GPIO behind D0-D13, A0-A7; D0 = RX, D1 = TX, which the datasheet description column swaps). 5 V only on VBUS. RGB LED (GPIO46/0/45) is not on a header and not modelled. UNVERIFIED: what BOOT0/BOOT1 connect to' },
+    pins: nanoEsp32Layout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
-    builtInLedGpio: 13,
+    builtInLedGpio: 48,
   },
   {
     kind: 'wemos-lolin32',
