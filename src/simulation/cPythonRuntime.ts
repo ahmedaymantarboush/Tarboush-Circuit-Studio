@@ -4151,6 +4151,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const u = this.unsignedOperands(expr, l, r, scope);
           if (u) { l = u[0]; r = u[1]; }
         }
+        if (this.languageMode === 'micropython' && expr.op === '+' && (l instanceof CChar || typeof l === 'string') && (r instanceof CChar || typeof r === 'string')) return String(l) + String(r); // a one-character str is a char here, but + joins text in Python
+        if (this.languageMode === 'micropython' && expr.op === '*' && (((l instanceof CChar || typeof l === 'string') && typeof r === 'number') || (typeof l === 'number' && (r instanceof CChar || typeof r === 'string')))) {
+          const txt = String(typeof l === 'number' ? r : l); const n = Math.max(0, Math.trunc(Number(typeof l === 'number' ? l : r)));
+          if (!Number.isFinite(n) || n * txt.length > MAX_PY_LIST) return this.libcFail('str repeat', `the text would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; an empty string was returned`, '');
+          return txt.repeat(n);
+        }
         if (this.languageMode === 'micropython' && (isPyList(l) || isPyList(r)) && !['&&', '||'].includes(expr.op)) return this.listOp(expr.op, l, r);
         if (expr.op === '+' || expr.op === '-') {
           // a C string used as a pointer (literal, const char* variable, c_str()): pointer arithmetic, not String concatenation
@@ -4219,6 +4225,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if ((expr.op === '+=' || expr.op === '-=') && (cur instanceof CPtr || Array.isArray(cur)) && typeof rVal === 'number') {
             return this.assignVar(expr.target.name, ptrArith(expr.op[0], cur, rVal), scope); // p += n moves the pointer
           }
+          if (this.languageMode === 'micropython' && expr.op === '+=' && (cur instanceof CChar || typeof cur === 'string') && (rVal instanceof CChar || typeof rVal === 'string')) return this.assignVar(expr.target.name, String(cur) + String(rVal), scope);
           if (this.languageMode === 'micropython' && expr.op !== '=' && isPyList(cur)) {
             if (expr.op === '+=' && isPyList(rVal)) {
               if (cur.length + rVal.length > MAX_PY_LIST) return this.listFull('+=', cur);
