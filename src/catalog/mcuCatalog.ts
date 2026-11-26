@@ -1137,12 +1137,12 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'micropython', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf',
-    specs: { CPU: 'Dual Cortex-M0+', Wireless: 'Wi-Fi 4 + BLE 5.2', Flash: '2 MB', Logic: '3.3V' },
+    specs: { CPU: 'Dual Cortex-M0+', Wireless: 'Wi-Fi 4 + BLE 5.2', Flash: '2 MB', Logic: '3.3V', LED: 'On the Wi-Fi chip (WL_GPIO0), not on an RP2040 pin: not modelled' },
     pins: picoLayout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
-    builtInLedGpio: 25,
+    // The user LED is WL_GPIO0 on the wireless chip (Pico W datasheet); GPIO25 is the wireless SPI chip select. Not modelled.
   },
   {
     kind: 'rp2350-pico2',
