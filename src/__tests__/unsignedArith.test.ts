@@ -436,3 +436,23 @@ describe('overload ranking on AVR aliases', () => {
     expect(r.notices.filter((x) => /ambiguous overload/.test(x)).length).toBe(0);
   });
 });
+
+describe('overload ranking pins', () => {
+  const o = (board: string, defs: string, body: string) => runG(board, defs, body).out;
+  it('esp32: int16_t and uint16_t variables promote to int, ahead of an earlier long overload', () => {
+    const defs = 'void f(long v) { Serial.println("long"); }\nvoid f(int v) { Serial.println("int"); }';
+    expect(o('esp32-s3', defs, 'int16_t a = 1; f(a);')).toEqual(['int']);
+    expect(o('esp32-s3', defs, 'uint16_t a = 1; f(a);')).toEqual(['int']);
+  });
+  it('a byte variable and a uint8_t variable are exact for uint8_t and promote to int', () => {
+    const defs = 'void f(int v) { Serial.println("int"); }\nvoid f(uint8_t v) { Serial.println("u8"); }';
+    expect(o('esp32-s3', defs, 'byte b = 1; f(b); uint8_t u = 2; f(u);')).toEqual(['u8', 'u8']);
+    const d2 = 'void g(long v) { Serial.println("long"); }\nvoid g(int v) { Serial.println("int"); }';
+    expect(o('esp32-s3', d2, 'byte b = 1; g(b); uint8_t u = 2; g(u);')).toEqual(['int', 'int']);
+  });
+  it('a char literal and a char variable pick the char overload over an earlier int overload', () => {
+    const defs = 'void g(int v) { Serial.println("int"); }\nvoid g(char v) { Serial.println("char"); }';
+    expect(o('esp32-s3', defs, "g('a'); char c = 'b'; g(c); g(65);")).toEqual(['char', 'char', 'int']);
+    expect(o('arduino-uno', defs, "g('a');")).toEqual(['char']);
+  });
+});
