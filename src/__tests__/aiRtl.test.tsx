@@ -209,4 +209,17 @@ describe('AI assistant modal header follows the UI language', () => {
     const en = await mountModal('EN');
     for (const w of ['Circuit checks', 'Part from template', 'Close', 'Agent (Gemini)']) expect(en).toContain(w);
   });
+  it('uses the narrow-screen layout classes, and the stylesheet defines them (layout itself was checked in a real browser at 320 and 390 px)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/index.css', 'utf8');
+    const { AiAssistantModal } = await import('../components/AiAssistantModal');
+    const host = document.createElement('div'); document.body.appendChild(host);
+    act(() => createRoot(host).render(<AiAssistantModal project={project()} customComponents={[]} telemetry={{ totalCurrentMa: 0, totalPowerMw: 0, faults: [] } as any} aiPanel={null} onCreateAiPart={() => {}} onClose={() => {}} lang="AR" />));
+    for (const c of ['ai-modal-header', 'ai-modal-title', 'ai-modal-tabs']) {
+      expect(host.querySelector('.' + c), c).not.toBeNull();
+      expect(css).toContain('.' + c);
+    }
+    expect(css).toMatch(/\.ai-modal-header\s*\{\s*flex-wrap:\s*nowrap/);
+    expect(css).toMatch(/\.tab-strip\.ai-modal-tabs\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/);
+  });
 });

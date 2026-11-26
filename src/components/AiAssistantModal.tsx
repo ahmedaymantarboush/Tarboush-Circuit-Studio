@@ -55,8 +55,8 @@ export const AiAssistantModal: React.FC<Props> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ maxWidth: 920 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
+        <div className="modal-header ai-modal-header">
+          <div className="ai-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Sparkles size={17} color="#fbbf24" />
             {t('mTitle')}
           </div>
@@ -66,7 +66,7 @@ export const AiAssistantModal: React.FC<Props> = ({
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="tab-strip">
+          <div className="tab-strip ai-modal-tabs">
             <button className={`tab-btn ${tab === 'agent' ? 'active' : ''}`} onClick={() => setTab('agent')}>
               <Bot size={14} /> {t('mAgent')}
             </button>
