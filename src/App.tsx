@@ -1,4 +1,4 @@
-import { makeTT, describeError } from './services/toastStrings';
+import { makeTT, describeError, sayNotice, type ToastNotice } from './services/toastStrings';
 import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
@@ -968,7 +968,7 @@ export function App() {
   };
 
   /** Open a project from any source (folder, repo, public GitHub). Custom parts travel inside the file. */
-  const openProjectFromRaw = (raw: unknown, link: ProjectLink | null, notice: string) => {
+  const openProjectFromRaw = (raw: unknown, link: ProjectLink | null, notice: ToastNotice) => {
     try {
       const { project: norm, diagnostics } = normalizeTcsProject(raw);
       const { customComponents: incoming, ...next } = norm;
@@ -984,7 +984,7 @@ export function App() {
       setActiveFileIndex(0);
       navigate('editor');
       setOpenNotices(diagnostics);
-      showToast(notice);
+      showToast(sayNotice(tt, notice));
     } catch (e) {
       showToast(tt('openFail', describeError(e, tt)));
     }
@@ -1974,7 +1974,7 @@ export function App() {
                             onChange={(e) => {
                               const res = switchModule(project, selectedComp.id, e.target.value, (k) => getComponentDefinition(k, mergedComponents).pins.map((q) => q.id));
                               setProject(() => res.project);
-                              if (res.message) showToast(res.message);
+                              if (res.dropped.length) showToast(tt('switchedDropped', familyOf(selectedComp.kind)!.members.find((m) => m.kind === e.target.value)?.label ?? e.target.value, res.dropped.length, [...new Set(res.dropped.map((d) => d.pinId))].join(', ')));
                             }}
                           >
                             {familyOf(selectedComp.kind)!.members.map((m) => (

@@ -27,7 +27,7 @@ function backendFor(dir: string): FolderBackend {
 const proj = (over: Partial<TcsProject> = {}): TcsProject => ({ format: 'tarboush-project', version: 1, exportedAt: 'T', name: 'Blinker', boards: [], fileGroups: { g: [{ name: 'main.ino', content: 'v1' }] }, components: [], wires: [], activeBoardId: '', ...over } as TcsProject);
 
 function rig(backend: FolderBackend, initial = proj(), copyBackend?: () => FolderBackend) {
-  const out: { ws: FolderWorkspace; project: TcsProject; loaded: Array<[TcsProject, string]> } = { ws: null as never, project: initial, loaded: [] };
+  const out: { ws: FolderWorkspace; project: TcsProject; loaded: Array<[TcsProject, unknown]> } = { ws: null as never, project: initial, loaded: [] };
   const H = () => {
     const [project, setProject] = React.useState(initial);
     out.project = project;

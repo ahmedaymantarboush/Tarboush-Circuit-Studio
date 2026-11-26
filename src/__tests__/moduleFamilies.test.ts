@@ -108,6 +108,6 @@ describe('module picker is in the part panel', () => {
   it('the part panel offers the family and tells the user which wires were removed', () => {
     expect(app).toMatch(/familyOf\(selectedComp\.kind\)/);
     expect(app).toMatch(/switchModule\(/);
-    expect(app).toMatch(/showToast\(res\.message\)/);
+    expect(app).toMatch(/tt\('switchedDropped'/);
   });
 });

@@ -29,6 +29,11 @@ export const TEN = {
   langChanged: 'Interface language: {0}',
   addedFile: 'Added {0} to {1}.',
   opened: 'Opened "{0}".',
+  importedFiles: 'Imported {0} files from "{1}".',
+  clonedOpened: 'Downloaded and opened "{0}".',
+  folderOpened: 'Opened your folder project.',
+  folderOpenedNotes: 'Opened your folder project. {0} note(s) about files that were skipped.',
+  switchedDropped: 'Switched to {0}. {1} wire(s) were removed because this version has no pin {2}.',
   resetAll: 'Reset the board and the circuit.',
   autoFwWired: 'Created starter firmware from the wired parts.',
   autoFwCircuit: 'Created starter firmware from your circuit.',
@@ -68,6 +73,11 @@ export const TAR: Record<TKey, string> = {
   langChanged: 'لغة الواجهة: {0}',
   addedFile: 'اتضاف {0} إلى {1}.',
   opened: 'اتفتح "{0}".',
+  importedFiles: 'اتستورد {0} ملف من "{1}".',
+  clonedOpened: 'اتنزّل واتفتح "{0}".',
+  folderOpened: 'اتفتح مشروع المجلد.',
+  folderOpenedNotes: 'اتفتح مشروع المجلد. فيه {0} ملاحظة عن ملفات اتخطّت.',
+  switchedDropped: 'اتغيّر لـ {0}. اتمسح {1} سلك لأن النسخة دي مفيهاش الرجل {2}.',
   resetAll: 'اتعمل ريسيت للبورد والدايرة.',
   autoFwWired: 'اتعمل كود بداية من القطع المتوصّلة.',
   autoFwCircuit: 'اتعمل كود بداية من الدايرة بتاعتك.',
@@ -85,6 +95,9 @@ export function makeTT(lang: string | undefined) {
     table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = String(v[Number(i)] ?? ''); return ar && x ? `${FSI}${x}${PDI}` : x; });
 }
 export type TT = ReturnType<typeof makeTT>;
+/** A toast line a caller hands over as a key plus values, so App can say it in the current language. */
+export type ToastNotice = { key: TKey; args?: (string | number)[] };
+export const sayNotice = (tt: TT, n: ToastNotice): string => tt(n.key, ...(n.args ?? []));
 
 /** A plain sentence for an error thrown while opening or saving. Broken JSON gets its own wording; other errors show their message. */
 export function describeError(e: unknown, tt: TT): string {

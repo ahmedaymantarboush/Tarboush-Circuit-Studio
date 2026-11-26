@@ -1,5 +1,6 @@
 // The project folder as app state: one hook, one place. The UI (Frontend) only calls this; it never touches the backend.
 // The folder on disk is the truth. project.tcs holds the circuit, source files are real files (see docs/FOLDER-PROJECT.md).
+import type { ToastNotice } from '../services/toastStrings';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { TcsProject } from '../types/circuit';
 import { getFolderBackend, type FolderBackend, type FolderKind } from '../services/folderBackend';
@@ -14,7 +15,7 @@ export interface UseFolderWorkspaceOptions {
   /** The app's current project (read every render). */
   project: TcsProject;
   /** A project was read from the folder: replace the app's project with it. `notice` is a short line for a toast (diagnostics). */
-  onProjectLoaded: (project: TcsProject, notice: string) => void;
+  onProjectLoaded: (project: TcsProject, notice: ToastNotice) => void;
   /** Updates the app's project (used for edits to source files and to record `sourceDirs` after a save). */
   onProjectChange: (update: (p: TcsProject) => TcsProject) => void;
   /** Tests inject a backend; the app uses the platform default. */
@@ -65,7 +66,7 @@ export function useFolderWorkspace(opts: UseFolderWorkspaceOptions) {
     setConflict(null); setBuffers({}); setActive(null); setMessage(''); setDiskChanged(false);
     if (r.status === 'opened') {
       setState(r.state); setDiagnostics(r.diagnostics); setStatus('ready');
-      o.current.onProjectLoaded(r.project, r.diagnostics.join(' '));
+      o.current.onProjectLoaded(r.project, r.diagnostics.length ? { key: 'folderOpenedNotes', args: [r.diagnostics.length] } : { key: 'folderOpened' });
     } else if (r.status === 'no-project') { setState(emptyFolderState()); setDiagnostics([]); setStatus('no-project'); }
     else { setStatus('error'); setMessage(r.message); }
     await refreshTree();

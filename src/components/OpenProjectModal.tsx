@@ -1,3 +1,4 @@
+import type { ToastNotice } from '../services/toastStrings';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderOpen, GitBranch, GitCommit, Github, Download, RefreshCw, Save, Upload, X } from 'lucide-react';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
@@ -22,7 +23,7 @@ interface Props {
   link: ProjectLink | null;
   initialTab?: 'computer' | 'git' | 'public';
   /** Hand a loaded project (raw JSON) to the app. */
-  onOpen: (raw: unknown, link: ProjectLink | null, notice: string) => void;
+  onOpen: (raw: unknown, link: ProjectLink | null, notice: ToastNotice) => void;
   onLinkChange: (link: ProjectLink | null) => void;
   onToast: (msg: string) => void;
   onClose: () => void;
@@ -85,7 +86,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
     const projFile = findProjectFile(files);
     if (projFile) {
       try {
-        onOpen(JSON.parse(projFile.content), handle ? { type: 'folder', name, handle } : null, `Opened "${name}"`);
+        onOpen(JSON.parse(projFile.content), handle ? { type: 'folder', name, handle } : null, { key: 'opened', args: [name] });
         onClose();
       } catch {
         setError(`${projFile.path} is not valid JSON.`);
@@ -112,7 +113,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
   const importPending = () => {
     if (!pending) return;
     const raw = buildProjectFromFiles(pending.files, boardKind, pending.name);
-    onOpen(raw, pending.handle ? { type: 'folder', name: pending.name, handle: pending.handle } : null, `Imported ${pending.files.length} files from "${pending.name}"`);
+    onOpen(raw, pending.handle ? { type: 'folder', name: pending.name, handle: pending.handle } : null, { key: 'importedFiles', args: [pending.files.length, pending.name] });
     onClose();
   };
 
@@ -130,7 +131,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
       const raw = await folders.read(folder).catch(() => null);
       await refresh();
       if (raw) {
-        onOpen(raw, { type: 'repo', folder }, `Cloned and opened "${folder}"`);
+        onOpen(raw, { type: 'repo', folder }, { key: 'clonedOpened', args: [folder] });
         onClose();
       } else {
         setError(`Cloned into Projects/${folder}, but it has no project.tcs. Use "Open" below to import its source files.`);
@@ -140,7 +141,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
   const openRepoFolder = (folder: string) =>
     run('Opening…', async () => {
       const raw = await folders.read(folder);
-      onOpen(raw, { type: 'repo', folder }, `Opened "${folder}"`);
+      onOpen(raw, { type: 'repo', folder }, { key: 'opened', args: [folder] });
       onClose();
     });
 

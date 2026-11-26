@@ -63,3 +63,24 @@ describe('real App toasts', () => {
     expect(document.querySelector('.banner-toast')?.textContent).toContain(TAR.invalidTcs);
   });
 });
+
+import { sayNotice, makeTT as _mk } from '../services/toastStrings';
+describe('caller notices are keys, so App can say them in either language', () => {
+  it('open-project notices and switch-module notice render in EN and AR with no leftover English', () => {
+    const en = _mk('EN'); const ar = _mk('AR');
+    for (const n of [{ key: 'importedFiles', args: [3, 'demo'] }, { key: 'clonedOpened', args: ['demo'] }, { key: 'folderOpened' }, { key: 'folderOpenedNotes', args: [2] }, { key: 'switchedDropped', args: ['Bar', 2, 'A1'] }] as const) {
+      expect(sayNotice(en, { ...n, args: n.args ? [...n.args] : undefined })).not.toMatch(/\{\d\}/);
+      const a = sayNotice(ar, { ...n, args: n.args ? [...n.args] : undefined });
+      expect(a).toMatch(/[\u0600-\u06FF]/); expect(a).not.toMatch(/\{\d\}/);
+    }
+  });
+  it('modal, folder hook and App no longer hand over English sentences', async () => {
+    const fs = await import('node:fs');
+    const modal = fs.readFileSync('src/components/OpenProjectModal.tsx', 'utf8');
+    const hook = fs.readFileSync('src/hooks/useFolderWorkspace.ts', 'utf8');
+    const app = fs.readFileSync('src/App.tsx', 'utf8');
+    expect(modal).not.toMatch(/onOpen\([^\n]*`(Opened|Imported|Cloned)/);
+    expect(hook).not.toMatch(/diagnostics\.join/);
+    expect(app).not.toMatch(/showToast\(res\.message\)/);
+  });
+});
