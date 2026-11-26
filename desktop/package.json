@@ -9,7 +9,9 @@
     "dist:win": "electron-builder --win nsis portable --x64",
     "dist:linux": "electron-builder --linux AppImage tar.gz --x64"
   },
-  "dependencies": {},
+  "dependencies": {
+    "isomorphic-git": "1.44.19"
+  },
   "devDependencies": {
     "electron": "45.5.0",
     "electron-builder": "^25.1.8"
