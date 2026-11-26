@@ -504,3 +504,65 @@ describe('out-of-range access on arrays of structs and Strings (untagged arrays)
     });
   }
 });
+
+describe('std containers are loud, and String character writes work', () => {
+  const nt = (r: { notices: string[] }, re: RegExp) => r.notices.filter((x) => re.test(x)).length;
+  for (const board of ['esp32-s3', 'arduino-uno']) {
+    it(`${board}: std::vector use gives one loud notice naming it (the container is not modelled)`, () => {
+      const r = runG(board, '#include <vector>', 'std::vector<int> v; v.push_back(1); v[0] = 7; Serial.println(v.size());');
+      expect(nt(r, /std::vector/)).toBe(1);
+    });
+    it(`${board}: other std containers are named too, plain code has no such notice`, () => {
+      expect(nt(runG(board, '', 'std::map<int, int> m; m[1] = 2;'), /std::map/)).toBe(1);
+      expect(nt(runG(board, 'using namespace std;', 'vector<int> q; q.push_back(2);'), /std::vector/)).toBe(1);
+      expect(nt(runG(board, '', 'int a[3] = {1,2,3}; Serial.println(a[1]); // std::vector<int> only in a comment'), /std::/)).toBe(0);
+      expect(nt(runG(board, '', 'std::vector<int> a; std::vector<int> b; a.push_back(1); b.push_back(2);'), /std::vector/)).toBe(1);
+      expect(nt(runG(board, '', 'int x = std::setfoo;'), /std::set is not/)).toBe(0);
+      expect(nt(runG(board, '', 'int vector = 3; int x = vector < 4; Serial.println(x);'), /std::/)).toBe(0);
+    });
+    it(`${board}: s[i] = c on a String changes that character`, () => {
+      const r = runG(board, '', "String s = \"abc\"; s[1] = 'X'; Serial.println(s); s[0] = (char)89; Serial.println(s); s[2] += 1; Serial.println(s); s[2]++; Serial.println(s); Serial.println(s.length());");
+      expect(r.out).toEqual(['aXc', 'YXc', 'YXd', 'YXe', '3']);
+      expect(r.notices).toEqual([]);
+    });
+    it(`${board}: a String write outside the length is dropped with a notice, as is a write into a String element of an array`, () => {
+      const r = runG(board, '', "String s = \"abc\"; s[5] = 'X'; s[-1] = 'Y'; s[3] = 'Z'; Serial.println(s); Serial.println(s.length());");
+      expect(r.out).toEqual(['abc', '3']);
+      expect(nt(r, /String index write/)).toBe(1);
+      const t = runG(board, '', "String t[2]; t[1] = \"ab\"; t[1][0] = 'X'; Serial.println(t[1]);");
+      expect(nt(t, /String index write/)).toBe(1);
+    });
+    it(`${board}: writing through a string literal pointer is refused loudly`, () => {
+      const r = runG(board, '', "const char* p = \"abc\"; p[1] = 'X'; Serial.println(p);");
+      expect(r.out).toEqual(['abc']);
+      expect(nt(r, /String index write|string literal/)).toBe(1);
+    });
+  }
+});
+
+describe('std container notice: every name, spacing, and no false positives under using namespace std', () => {
+  const names = ['vector', 'map', 'unordered_map', 'set', 'unordered_set', 'multimap', 'deque', 'list', 'queue', 'stack', 'array', 'optional', 'function', 'pair', 'tuple'];
+  const cnt = (g: string, body: string, nm: string) => runG('esp32-s3', g, body).notices.filter((x) => x.includes(`std::${nm} is not implemented`)).length;
+  for (const nm of names) {
+    it(`std::${nm}< is reported once, with odd spacing too`, () => {
+      expect(cnt('', `std::${nm}<int> a; std::${nm}<int> b;`, nm)).toBe(1);
+      expect(cnt('', `std ::${nm} <int> a;`, nm)).toBe(1);
+      expect(cnt('', `std::\n${nm}\n<int> a;`, nm)).toBe(1);
+    });
+    it(`${nm}<int> x; under using namespace std is reported, a comparison of a variable named ${nm} is not`, () => {
+      expect(cnt('using namespace std;', `${nm}<int> x;`, nm)).toBe(1);
+      expect(cnt('using namespace std;', `int ${nm} = 2; int n = 7; int m = 1; if (${nm} < n) { Serial.println(1); } bool ok = ${nm} < n && n > m;`, nm)).toBe(0);
+    });
+  }
+  it('declarator shapes after the closing > are recognised, a scope-qualified or member name and a bare name without using namespace std are not', () => {
+    expect(cnt('using namespace std;', 'vector<int>* p = 0;', 'vector')).toBe(1);
+    expect(cnt('using namespace std;', 'int f(vector<int>& r) { return 0; }', 'vector')).toBe(1);
+    expect(cnt('using namespace std;', 'auto q = vector<int>{1, 2};', 'vector')).toBe(1);
+    expect(cnt('using namespace std;', 'mylib::vector<int> x;', 'vector')).toBe(0);
+    expect(cnt('', 'vector<int> x;', 'vector')).toBe(0);
+  });
+  it('a function-typed template argument is recognised under using namespace std', () => {
+    expect(cnt('using namespace std;', 'function<void(int)> f;', 'function')).toBe(1);
+    expect(cnt('using namespace std;', 'map<int, vector<int>> m;', 'map')).toBe(1);
+  });
+});

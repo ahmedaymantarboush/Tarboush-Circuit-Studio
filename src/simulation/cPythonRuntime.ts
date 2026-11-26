@@ -1536,6 +1536,28 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       });
     }
 
+    // C++ standard containers are not modelled: a declaration like std::vector<int> v is not even a declaration here, so reads give 0 and writes vanish.
+    if (this.languageMode !== 'micropython') {
+      const usingStd = /\busing\s+namespace\s+std\b/.test(code);
+      const names = 'vector|map|unordered_map|set|unordered_set|multimap|deque|list|queue|stack|array|optional|function|pair|tuple';
+      // std::name< is enough; a bare name< (using namespace std) must look like a declaration: type-like arguments, a closing >, then a declarator
+      const full = `\\bstd\\s*::\\s*(${names})\\b\\s*<`;
+      const bare = `(?<![\\w:.>])(${names})\\b\\s*<\\s*[A-Za-z_][\\w:\\s,*<>()]*>\\s*[A-Za-z_&*(\\{]`;
+      const hits: string[] = [];
+      for (const m of code.matchAll(new RegExp(full, 'g'))) hits.push(m[1]);
+      if (usingStd) for (const m of code.matchAll(new RegExp(bare, 'g'))) hits.push(m[1]);
+      for (const h of hits) {
+        const nm = `std::${h}`;
+        if (this.unsupportedSeen.has(nm)) continue;
+        this.unsupportedSeen.add(nm);
+        this.callbacks.onProtocolEvent({
+          bus: 'Sim', boardId: this.board.id,
+          summary: `${nm} is not implemented in the simulator`,
+          detail: 'C++ standard library containers are not modelled, so values stored in them read back as 0 and writes are dropped. Use a fixed-size array instead, or run this part on real hardware.',
+        });
+      }
+    }
+
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
@@ -3584,6 +3606,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             const nv = applyOp(this.eepromRead(idx), rVal, floatRhs);
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
+          }
+          if (typeof arr === 'string') {
+            // String::operator[] returns a char& into the buffer (arduino WString.cpp: out of range returns a dummy char, so the write is lost)
+            const bn = expr.target.obj;
+            if (bn.kind !== 'id' || this.isStrPtrNode(bn, scope)) return this.libcFail('String index write', 'a character write into a string literal, a char pointer or a String held in an array or struct is not modelled; the write was dropped', rVal);
+            if (!Number.isInteger(idx) || idx < 0 || idx >= arr.length) return this.libcFail('String index write', 'the index is outside the String, so the write is lost (Arduino hands back a dummy char there); the write was dropped', rVal);
+            const nv = applyOp(mkChar(arr.charCodeAt(idx)), rVal, floatRhs);
+            const code = (nv instanceof CChar ? nv.num() : Number(nv)) & 0xff;
+            this.assignVar(bn.name, arr.slice(0, idx) + String.fromCharCode(code) + arr.slice(idx + 1), scope);
+            return mkChar(code);
           }
           if (Array.isArray(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) {
             return this.libcFail('array index write', 'an index outside the array is undefined behaviour in C (real hardware overwrites whatever is next to the array); the write was dropped', rVal);
