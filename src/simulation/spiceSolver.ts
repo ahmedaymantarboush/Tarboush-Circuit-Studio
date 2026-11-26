@@ -853,29 +853,40 @@ export function solveCircuitElectricalNetwork(
     const isBar = comp.kind === 'led-bar-graph';
     const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && !isBar;
     const isBridge = def.behavior === 'bridge-rectifier';
-    if (!isLed && !isBar && !isBridge && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
+    const isRgb = def.behavior === 'rgb-led';
+    if (!isLed && !isBar && !isBridge && !isRgb && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
     // Optocoupler LED side (PC817 pins 1A/2K): Shockley like any junction (n 1.8 assumed), Vf 1.2 V typ at IF 20 mA (PC817X sheet; the previous 10 mA reference point was not a sheet condition).
     const vf = Number(props.forwardVoltage ?? (isLed || isBar ? 2.0 : def.behavior === 'optocoupler' ? 1.2 : isBridge ? 1.0 : 0.7));
-    const nVt = (isLed || isBar ? 2.0 : 1.8) * VT;
+    const nVt = (isLed || isBar || isRgb ? 2.0 : 1.8) * VT;
     const iRef = Number(props.vfCurrentMa ?? (isLed || isBar ? 15 : def.behavior === 'optocoupler' ? 20 : isBridge ? 400 : 5)) / 1000;
     // Floor 1e-60 (was 1e-24): a floor above iRef/exp(vf/nVt) bends the curve, so any LED over about 2.7 V (blue, white, UV) read about 2.67 V at 15 mA instead of its Vf.
     const isSat = Math.max(1e-60, iRef / (Math.exp(vf / nVt) - 1));
-    const mkJunction = (id: string, aPin: string, kPin: string): Junction => ({
+    const mkJunction = (id: string, aPin: string, kPin: string, vfOverride?: number): Junction => {
+      const vfJ = vfOverride ?? vf;
+      const isSatJ = vfOverride === undefined ? isSat : Math.max(1e-60, iRef / (Math.exp(vfJ / nVt) - 1));
+      return {
       id,
-      isLed: isLed || isBar,
+      isLed: isLed || isBar || isRgb,
       isZener: def.behavior === 'zener',
       nA: getNetIdx(pinEndpointKey(comp.id, aPin)),
       nK: getNetIdx(pinEndpointKey(comp.id, kPin)),
-      isSat,
+      isSat: isSatJ,
       nVt,
-      vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
-      expMax: Math.max(80, vf / nVt + Math.log(1e8)),
+      vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSatJ)),
+      expMax: Math.max(80, vfJ / nVt + Math.log(1e8)),
       zenerVoltage: def.behavior === 'zener' ? Number(props.zenerVoltage ?? 5.1) : undefined,
       zenerRz: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10)) : undefined,
       zenerKnee: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerVoltage ?? 5.1) - (Number(props.zenerTestMa ?? 0) / 1000) * Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10))) : undefined,
-    });
-    if (isBar) {
+      };
+    };
+    if (isRgb) {
+      // Three LED junctions (Young Sun YSL-R596CR3G4B5C-C10: VF at 20 mA red 2.0 V, green 3.2 V, blue 3.2 V typ). Common cathode: colour pin -> GND; common anode: VCC -> colour pin.
+      const rgbCa = Boolean(props.commonAnode);
+      for (const [ch, key, dflt] of [['R', 'vfR', 2.0], ['G', 'vfG', 3.2], ['B', 'vfB', 3.2]] as const) {
+        junctionList.push(rgbCa ? mkJunction(`${comp.id}:${ch}`, 'VCC', ch, Number(props[key] ?? dflt)) : mkJunction(`${comp.id}:${ch}`, ch, 'GND', Number(props[key] ?? dflt)));
+      }
+    } else if (isBar) {
       // HDSP-4830: ten independent LEDs, anode A<i> and cathode K<i> (AV02-1798EN pinout).
       for (let n = 1; n <= 10; n++) junctionList.push(mkJunction(`${comp.id}:s${n}`, `A${n}`, `K${n}`));
     } else if (isBridge) {
@@ -1071,6 +1082,9 @@ export function solveCircuitElectricalNetwork(
             break;
           }
           u(pin('A'), pin('K'));
+          break;
+        case 'rgb-led':
+          for (const ch of ['R', 'G', 'B']) u(pin(ch), pin(comp.props?.commonAnode ?? def.defaultProps?.commonAnode ? 'VCC' : 'GND'));
           break;
         case 'bridge-rectifier':
           u(pin('AC1'), pin('PLUS'));
@@ -2174,19 +2188,30 @@ export function solveCircuitElectricalNetwork(
       componentStates[comp.id].yellowOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'Y'))] - vg > 1.8;
       componentStates[comp.id].greenOn = nodeV[getNetIdx(pinEndpointKey(comp.id, 'G'))] - vg > 1.8;
     } else if (def.behavior === 'rgb-led') {
-      const ca = Boolean(props.commonAnode);
-      const comNode = getNetIdx(pinEndpointKey(comp.id, ca ? 'VCC' : 'GND'));
-      const vCom = nodeV[comNode];
-      const vr = nodeV[getNetIdx(pinEndpointKey(comp.id, 'R'))];
-      const vg = nodeV[getNetIdx(pinEndpointKey(comp.id, 'G'))];
-      const vb = nodeV[getNetIdx(pinEndpointKey(comp.id, 'B'))];
-      const r = Math.max(0, Math.min(1, (ca ? vCom - vr : vr - vCom) / 3.0));
-      const g = Math.max(0, Math.min(1, (ca ? vCom - vg : vg - vCom) / 3.0));
-      const b = Math.max(0, Math.min(1, (ca ? vCom - vb : vb - vCom) / 3.0));
-      componentStates[comp.id].r = Math.round(r * 255);
-      componentStates[comp.id].g = Math.round(g * 255);
-      componentStates[comp.id].b = Math.round(b * 255);
-      totalCurrentMa += (r + g + b) * 15;
+      // Three junctions; each channel's brightness is its solved current over the 20 mA test current (sheet VF test point and the sheet's "keep the input current below 20 mA" note).
+      const limit = Number(props.maxCurrentMa ?? 20);
+      const out: Record<string, number> = {};
+      for (const ch of ['R', 'G', 'B']) {
+        const j = junctionById.get(`${comp.id}:${ch}`);
+        const pinV = nodeV[getNetIdx(pinEndpointKey(comp.id, ch))];
+        const comV = nodeV[getNetIdx(pinEndpointKey(comp.id, Boolean(props.commonAnode) ? 'VCC' : 'GND'))];
+        const vak = Boolean(props.commonAnode) ? comV - pinV : pinV - comV;
+        const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+        out[ch] = Math.round(Math.max(0, Math.min(1, currentMa / Number(props.vfCurrentMa ?? 20))) * 255);
+        totalCurrentMa += currentMa;
+        if (currentMa > limit) {
+          faults.push({
+            id: `led-overcurrent-${comp.id}-${ch}`,
+            severity: 'warning',
+            title: `LED Overcurrent (${comp.label ?? comp.id} ${ch}: ${currentMa.toFixed(0)} mA)`,
+            detail: `The ${ch} channel forward current is above ${limit} mA (the sheet says to keep the input current below 20 mA). Add a series resistor for each channel.`,
+            nodeIds: [comp.id],
+          });
+        }
+      }
+      componentStates[comp.id].r = out.R;
+      componentStates[comp.id].g = out.G;
+      componentStates[comp.id].b = out.B;
     } else if (comp.kind === 'fuse-500ma') {
       // Littelfuse 60R050 PTC: a fixed resistance in this model (it does not trip or heat). Report the solved current and warn above the sheet hold and trip currents.
       const iMa = Math.abs(nodeV[getNetIdx(pinEndpointKey(comp.id, '1'))] - nodeV[getNetIdx(pinEndpointKey(comp.id, '2'))]) / getEffectiveResistance(comp, def) * 1000;
