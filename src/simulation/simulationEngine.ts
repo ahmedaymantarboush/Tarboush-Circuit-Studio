@@ -105,6 +105,7 @@ export class SimulationEngine {
   private initRunners(): void {
     this.runners.clear();
     this.shiftRegs.clear();
+    this.driveLevels.clear();
     for (const board of this.project.boards) this.createRunner(board);
   }
 
@@ -303,9 +304,17 @@ export class SimulationEngine {
           if (!pin) return;
           const net = this.nets();
           const pinNet = net(board.id, pin.id);
+          this.driveLevels.set(pinNet, high); // the level the sketch last wrote on this net (the solver telemetry lags by a frame)
           for (const r of this.project.components) {
             if (r.kind !== 'ic-74hc595') continue;
             const st = this.shiftRegState(r.id);
+            // Bit-banged shifting: a rising edge on SRCLK shifts the level currently on SER into QA (datasheet function table).
+            if (high && net(r.id, 'SRCLK') === pinNet && this.shiftRegPowered(r.id) && !this.clearHeldLow(r.id, net(r.id, 'SRCLR'))) {
+              const serNet = net(r.id, 'SER');
+              const level = this.driveLevels.get(serNet)
+                ?? ((this.latestTelemetry.nodeVoltages[`${r.id}:SER`] ?? 0) > 0.5 * (this.latestTelemetry.nodeVoltages[`${r.id}:VCC`] ?? 0));
+              st.sr = ((st.sr << 1) | (level ? 1 : 0)) & 0xff;
+            }
             if (high && net(r.id, 'RCLK') === pinNet && this.shiftRegPowered(r.id)) {
               st.latch = st.sr; // storage register loads on the rising edge of RCLK
               this.peripheralState.shiftRegisterBits[r.id] = st.latch;
@@ -318,6 +327,7 @@ export class SimulationEngine {
     }
   }
 
+  private driveLevels = new Map<string, boolean>();
   private netsCache?: { project: TcsProject; wires: unknown; wireCount: number; net: ReturnType<typeof buildNets> };
   /** Net lookup for the current project, rebuilt only when the project or its wires change (it runs on every GPIO edge). */
   private nets() {
@@ -337,6 +347,12 @@ export class SimulationEngine {
   private shiftRegPowered(id: string): boolean {
     const v = (p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
     return v('VCC') >= 2 && v('VCC') - v('GND') >= 2; // supply range 2 V to 6 V (datasheet)
+  }
+
+  /** SRCLR low right now: the level the sketch just wrote if a GPIO drives that net, else the last solved voltage. */
+  private clearHeldLow(id: string, srclrNet: string): boolean {
+    const w = this.driveLevels.get(srclrNet);
+    return w === undefined ? this.shiftRegCleared(id) : !w;
   }
 
   private shiftRegCleared(id: string): boolean {

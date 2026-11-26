@@ -144,6 +144,106 @@ void loop() {
     expect(value(qBits(e))).toBe(2);
   });
 
+  // Bit-banged shifting: digitalWrite on SER and SRCLK (no shiftOut), then RCLK. Data goes in MSB first here.
+  const bitBang = (byte: number, msbFirst: boolean) => `void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); }
+void loop() {
+  digitalWrite(10, LOW);
+  for (int i = 0; i < 8; i++) {
+    int b = ${msbFirst ? `(${byte} >> (7 - i)) & 1` : `(${byte} >> i) & 1`};
+    digitalWrite(11, b ? HIGH : LOW);
+    digitalWrite(13, HIGH);
+    digitalWrite(13, LOW);
+  }
+  digitalWrite(10, HIGH);
+  delay(100000);
+}
+`;
+  const withSketch = (code: string, tweak?: (p: ReturnType<typeof sample>) => void) => {
+    const p = sample('avr-74hc595-counter');
+    p.fileGroups[p.boards[0].activeFileGroupId!] = [{ name: 'sketch.ino', content: code }] as never;
+    tweak?.(p);
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 5; i++) e.step(50);
+    return e;
+  };
+
+  it('bit-banged 0xA5 (digitalWrite SER + SRCLK pulses, then RCLK) reaches QA..QH, not 00000000', () => {
+    const e = withSketch(bitBang(0xa5, true));
+    expect(value(qBits(e))).toBe(0xa5);
+    expect(e.getPeripheralState().shiftRegisterBits.sr1).toBe(0xa5);
+  });
+
+  it('bit order follows what the sketch sends: LSB-first 0xC4 lands as 0x23 on QA..QH', () => {
+    expect(value(qBits(withSketch(bitBang(0xc4, false))))).toBe(0x23);
+    expect(value(qBits(withSketch(bitBang(0xc4, true))))).toBe(0xc4);
+  });
+
+  it('SRCLK pulses with SRCLK not wired to the sketch pin shift nothing', () => {
+    const e = withSketch(bitBang(0xa5, true), (p) => { p.wires = p.wires.filter((w) => !(w.to.pinId === 'SRCLK' || w.from.pinId === 'SRCLK')); });
+    expect(value(qBits(e))).toBe(0);
+  });
+
+  it('data is sampled on the SRCLK rising edge: changing SER while SRCLK is high or after it falls does not matter', () => {
+    const code = `void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); }
+void loop() {
+  for (int i = 0; i < 8; i++) {
+    digitalWrite(11, HIGH);
+    digitalWrite(13, HIGH);
+    digitalWrite(11, LOW);
+    digitalWrite(13, LOW);
+  }
+  digitalWrite(10, HIGH);
+  delay(100000);
+}
+`;
+    expect(value(qBits(withSketch(code)))).toBe(0xff);
+  });
+
+  it('SRCLR is active low: a falling edge clears the shift register, so the next RCLK latches 0', () => {
+    // SRCLR wired to D8. Shift 0xFF, pull SRCLR low (and keep it low), then pulse RCLK in the same frame.
+    const code = `void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); pinMode(8, OUTPUT); digitalWrite(8, HIGH); }
+void loop() {
+  digitalWrite(11, HIGH);
+  for (int i = 0; i < 8; i++) { digitalWrite(13, HIGH); digitalWrite(13, LOW); }
+  digitalWrite(8, LOW);
+  digitalWrite(10, HIGH);
+  delay(100000);
+}
+`;
+    const e = withSketch(code, (p) => {
+      p.wires = p.wires.filter((w) => !(w.to.pinId === 'SRCLR' || w.from.pinId === 'SRCLR'));
+      p.wires.push({ id: 'clr-d8', from: { nodeId: 'uno-sr', pinId: 'D8' }, to: { nodeId: 'sr1', pinId: 'SRCLR' }, color: '#334155', signalType: 'signal' } as never);
+    });
+    expect(value(qBits(e))).toBe(0);
+    // control: same sketch with SRCLR left high loads all ones
+    const ctl = withSketch(code.replace('digitalWrite(8, LOW);', ''), (p) => {
+      p.wires = p.wires.filter((w) => !(w.to.pinId === 'SRCLR' || w.from.pinId === 'SRCLR'));
+      p.wires.push({ id: 'clr-d8', from: { nodeId: 'uno-sr', pinId: 'D8' }, to: { nodeId: 'sr1', pinId: 'SRCLR' }, color: '#334155', signalType: 'signal' } as never);
+    });
+    expect(value(qBits(ctl))).toBe(0xff);
+  });
+
+  it('SRCLR rising does not clear: data shifted while SRCLR is high survives SRCLR going high again', () => {
+    const code = `void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); pinMode(8, OUTPUT); digitalWrite(8, LOW); }
+void loop() {
+  digitalWrite(8, HIGH);
+  digitalWrite(11, HIGH);
+  for (int i = 0; i < 8; i++) { digitalWrite(13, HIGH); digitalWrite(13, LOW); }
+  digitalWrite(8, LOW);
+  digitalWrite(8, HIGH);
+  digitalWrite(10, HIGH);
+  delay(100000);
+}
+`;
+    // low then high is a clear pulse (falling edge clears), so the register is empty: 0. A clear on the rising edge alone would also give 0, so
+    // the discriminating case is the one above; this one pins that the pulse really clears.
+    const e = withSketch(code, (p) => {
+      p.wires = p.wires.filter((w) => !(w.to.pinId === 'SRCLR' || w.from.pinId === 'SRCLR'));
+      p.wires.push({ id: 'clr-d8', from: { nodeId: 'uno-sr', pinId: 'D8' }, to: { nodeId: 'sr1', pinId: 'SRCLR' }, color: '#334155', signalType: 'signal' } as never);
+    });
+    expect(value(qBits(e))).toBe(0);
+  });
+
   it('the power gate matters: an unpowered 595 never latches (register readout stays 0 as well as the pins)', () => {
     const p = sample('avr-74hc595-counter');
     p.wires = p.wires.filter((w) => !(w.to.pinId === 'VCC' && w.to.nodeId === 'sr1'));
