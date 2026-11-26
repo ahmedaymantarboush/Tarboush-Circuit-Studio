@@ -156,6 +156,8 @@ export interface ChatMessage {
   filesRead?: string[];
   /** Assistant turns: proposed (not yet applied) operations. */
   operations?: AiOperation[];
+  /** Assistant turns: hash of each file as the model read it (see applyOperations). */
+  baseHashes?: Record<string, string>;
   /** Set once the user has applied or discarded the proposal. */
   resolution?: 'applied' | 'discarded';
   /** What happened when it was applied, including skipped changes and why. */

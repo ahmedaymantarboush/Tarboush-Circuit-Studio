@@ -704,7 +704,7 @@ export function App() {
     if (!pending?.operations) return null;
     const full = { ...project, customComponents };
     const chosen = pending.operations.filter((_, i) => !(pending.deselected ?? []).includes(i));
-    const { project: preview } = applyOperations(full, chosen);
+    const { project: preview } = applyOperations(full, chosen, { baseHashes: pending.baseHashes });
     const changes = diffFiles(full, preview);
     return changes.length ? changes : null;
   }, [aiMessages, project, customComponents]);
