@@ -3019,6 +3019,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'getName': return a?.name ?? '';
       case 'getRSSI': return a?.rssi ?? 0;
       case 'getAddress': return { __bleAddr: true, address: a?.address ?? '' };
+      case 'toString': {
+        // Same field order as arduino-esp32 BLEAdvertisedDevice::toString (appearance, manufacturer data and txPower are not modelled).
+        if (!a) return '';
+        let r = `Name: ${a.name}, Address: ${a.address}`;
+        for (const u of a.serviceUuids ?? []) r += `, serviceUUID: ${u}`;
+        return r + `, rssi: ${a.rssi}`;
+      }
       case 'haveName': return a?.name ? 1 : 0;
       case 'haveServiceUUID': return a?.serviceUuids?.length ? 1 : 0;
       case 'getServiceUUID': return { __bleUuid: true, uuid: a?.serviceUuids?.[0] ?? '' };
