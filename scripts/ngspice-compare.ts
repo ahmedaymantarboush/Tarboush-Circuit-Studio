@@ -149,6 +149,7 @@ const dir = mkdtempSync(join(tmpdir(), 'ngspice-compare-'));
 const rows: string[] = [];
 let failures = 0;
 for (const c of CASES) {
+  const rowsBefore = rows.length;
   const out = join(dir, 'out.txt');
   const probes = c.probes.map((p) => `v(${p.ng})`).join(' ');
   const analysis = c.tran ? `.tran ${c.tran.ngStep} ${c.tran.dt * c.tran.steps} uic` : '';
@@ -171,7 +172,7 @@ for (const c of CASES) {
       c.probes.forEach((p, i) => {
         const sim = trace[frame].nodeVoltages[p.key]; const ng = ngAt(i, t);
         const err = Math.abs(sim - ng); const ok = err <= Math.max(c.tran!.absTol, Math.abs(ng) * c.tran!.relTol);
-        const tag = c.knownGap ? (ok ? 'FAIL' : 'KNOWN-GAP') : ok ? 'PASS' : 'FAIL';
+        const tag = ok ? 'PASS' : c.knownGap ? 'KNOWN-GAP' : 'FAIL';
         if (tag === 'FAIL') failures++;
         rows.push(`${tag}  ${c.name} @t=${t}s ${p.key}: ours ${sim.toFixed(4)}  ngspice ${ng.toFixed(4)}  err ${err.toExponential(2)}`);
       });
@@ -181,11 +182,12 @@ for (const c of CASES) {
     c.probes.forEach((p, i) => {
       const sim = tel.nodeVoltages[p.key]; const ng = table[0][i * 2 + 1];
       const err = Math.abs(sim - ng); const ok = err <= Math.max(c.dc!.absTol, Math.abs(ng) * c.dc!.relTol);
-      const tag = c.knownGap ? (ok ? 'FAIL' : 'KNOWN-GAP') : ok ? 'PASS' : 'FAIL';
+      const tag = ok ? 'PASS' : c.knownGap ? 'KNOWN-GAP' : 'FAIL';
       if (tag === 'FAIL') failures++;
       rows.push(`${tag}  ${c.name} ${p.key}: ours ${sim.toFixed(5)}  ngspice ${ng.toFixed(5)}  err ${err.toExponential(2)}`);
     });
   }
+  if (c.knownGap && !rows.slice(rowsBefore).some((r) => r.startsWith('KNOWN-GAP'))) { failures++; rows.push(`FAIL  ${c.name}: now matches ngspice, remove knownGap`); }
 }
 console.log(rows.join('\n'));
 const gaps = rows.filter((r) => r.startsWith('KNOWN-GAP')).length;
