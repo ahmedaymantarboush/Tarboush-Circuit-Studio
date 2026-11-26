@@ -197,7 +197,7 @@ const dipL293d = dipIcPins(
 
 const dipUln2003 = dipIcPins(
   [['IN1', 'gpio'], ['IN2', 'gpio'], ['IN3', 'gpio'], ['IN4', 'gpio'], ['IN5', 'gpio'], ['IN6', 'gpio'], ['IN7', 'gpio'], ['GND', 'gnd']],
-  [['COM', 'vcc'], ['OUT1', 'passive'], ['OUT2', 'passive'], ['OUT3', 'passive'], ['OUT4', 'passive'], ['OUT5', 'passive'], ['OUT6', 'passive'], ['OUT7', 'passive']]
+  [['OUT1', 'passive'], ['OUT2', 'passive'], ['OUT3', 'passive'], ['OUT4', 'passive'], ['OUT5', 'passive'], ['OUT6', 'passive'], ['OUT7', 'passive'], ['COM', 'vcc']]
 );
 
 const dipMcp23017 = dipIcPins(
