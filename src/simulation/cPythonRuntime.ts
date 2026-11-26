@@ -437,6 +437,8 @@ class CParser {
   private pos = 0;
   /** User struct types by name (fields) and enum type names (null: plain int). */
   private userTypes = new Map<string, StructField[] | null>();
+  /** Names declared as pointers to user structs, so "->" is only flagged on those (library structs such as camera frames are fine). */
+  private userPtrs = new Set<string>();
   /** Places where the parser had to guess; the runtime shows them as Sim notices, never silently. */
   readonly issues: Array<{ line: number; text: string }> = [];
   constructor(private tokens: Token[]) {}
@@ -683,6 +685,7 @@ class CParser {
     if (userT && this.userTypes.get(userT) && typeWords.includes('*')) this.issues.push({ line, text: 'pointer to a struct is not supported by the simulator: "->" and *p on it will not reach the struct' });
     if (userT && this.userTypes.get(userT) === null) typeWords.push('int'); // enum type: a plain int
     const name = this.next().value;
+    if (userT && this.userTypes.get(userT) && typeWords.includes('*')) this.userPtrs.add(name);
     const dims = this.parseArrayDims();
     let init: ExprNode | undefined;
     if (this.match('=')) {
@@ -1102,7 +1105,7 @@ class CParser {
         if (expr.kind === 'id' && expr.name === 'sizeof' && args[0]?.kind === 'id' && this.userTypes.get(args[0].name)) this.issues.push({ line: this.peek().line, text: `sizeof(${args[0].name}) of a struct is not supported by the simulator (it would print 4)` });
         expr = { kind: 'call', callee: expr, args };
       } else if (this.peek().value === '.' || this.peek().value === '->') {
-        if (this.peek().value === '->') this.issues.push({ line: this.peek().line, text: 'pointer to a struct ("->") is not supported by the simulator: this access does not follow the pointer' });
+        if (this.peek().value === '->' && expr.kind === 'id' && this.userPtrs.has(expr.name)) this.issues.push({ line: this.peek().line, text: 'pointer to a struct ("->") is not supported by the simulator: this access does not follow the pointer' });
         this.next();
         const prop = this.next().value;
         expr = { kind: 'member', obj: expr, prop };

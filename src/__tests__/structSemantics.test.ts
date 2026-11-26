@@ -40,7 +40,7 @@ describe('int members', () => {
 describe('loud where the simulator cannot follow', () => {
   const notes = (g: string, b: string) => ino(g, b).notices.join(' | ');
   it('pointer to struct (declaration)', () => expect(notes(G, 'P a={1,2}; P* p=&a; Serial.println(a.x);')).toMatch(/pointer to a struct is not/));
-  it('pointer access (->) on its own', () => expect(notes(G, 'P a={1,2}; auto p=&a; p->x=5;')).toMatch(/"->"/));
+  it('pointer access (->) on its own', () => expect(notes(G, 'P a={1,2}; P* p=&a; p->x=5;')).toMatch(/does not follow the pointer/));
   it('union', () => expect(notes('union U { int i; float f; };', 'U u;')).toMatch(/union is not supported/));
   it('bit-field', () => expect(notes('struct B { int f : 3; };', 'B b;')).toMatch(/bit-field/));
   it('sizeof(struct)', () => expect(notes(G, 'Serial.println(sizeof(P));')).toMatch(/sizeof\(P\)/));
