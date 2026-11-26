@@ -58,3 +58,23 @@ describe('unsigned follow-ups', () => {
     expect(run('arduino-uno', 'Serial.println(100000L * 300000L); long a = 100000; long b = 300000; Serial.println(a * b); Serial.println(2147483647L + 1);').out).toEqual(['-64771072', '-64771072', '-2147483648']);
   });
 });
+
+describe('unsigned follow-ups 2', () => {
+  it('arduino-uno: unsigned int compared with long compares as signed long (long is wider)', () => {
+    const r = run('arduino-uno', 'unsigned int ui = 65535; long l = -1; Serial.println(ui > l); Serial.println(l < ui); unsigned int u2 = 5; Serial.println(u2 < l);');
+    expect(r.out).toEqual(['1', '1', '0']);
+  });
+  it('arduino-uno: 0xFFFF is an unsigned int on AVR, so 0xFFFF + 1 wraps to 0; 0x7FFF + 1 is a signed int overflow', () => {
+    expect(run('arduino-uno', 'Serial.println(0xFFFF + 1); Serial.println(0xFFFF); Serial.println(0x10000 + 1);').out).toEqual(['0', '65535', '65537']);
+  });
+  it('esp32-s3: 0xFFFF + 1 is 65536 (int is 32 bits)', () => {
+    expect(run('esp32-s3', 'Serial.println(0xFFFF + 1);').out).toEqual(['65536']);
+  });
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: compound >>= and <<= parse and run (CRC loop)`, () => {
+      const r = run(board, 'unsigned int c = 0xA001; c >>= 1; Serial.println(c); c <<= 2; Serial.println(c); byte b = 0x81; for (int i = 0; i < 8; i++) { if (b & 1) b = (b >> 1) ^ 0x8C; else b >>= 1; } Serial.println(b); unsigned long v = 3000000000UL; v >>= 1; Serial.println(v); int arr[2] = {16, 3}; arr[0] >>= 2; arr[1] <<= 3; Serial.println(arr[0]); Serial.println(arr[1]);');
+      expect(r.out).toEqual(['20480', board === 'arduino-uno' ? '16384' : '81920', '210', '1500000000', '4', '24']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+});
