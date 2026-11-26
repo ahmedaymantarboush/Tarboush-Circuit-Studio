@@ -1,5 +1,6 @@
 import { RadioEngine } from './radio';
 import { WL, type RadioScenario, type RadioEvent } from './radio/types';
+import { capCount, cleanMs } from './caps';
 import { BoschCal, compensateH, compensateP, compensateT } from './devices/bosch';
 import type {
   BoardDefinition,
@@ -1730,7 +1731,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'fillCircle': g.fillCircle(n(0), n(1), n(2), color(3)); return true;
       case 'drawBitmap': g.drawBitmap(n(0), n(1), Array.isArray(args[2]) ? args[2] : [], n(3), n(4), color(5)); return true;
       case 'setCursor': g.cursorX = n(0); g.cursorY = n(1); return false;
-      case 'setTextSize': g.textSize = Math.max(1, n(0, 1)); return true;
+      case 'setTextSize': g.textSize = Math.max(1, Math.min(64, Number.isNaN(n(0, 1)) ? 1 : Math.trunc(n(0, 1)))); return true;
       case 'setTextColor': g.textColor = n(0, 1); return true;
       case 'setTextWrap': g.wrap = Boolean(args[0]); return true;
       case 'print': g.print(serialFormat(args[0], args[1])); return false;
@@ -1762,7 +1763,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private i2sRead(port: { fmt: I2sFormat; pins: I2sPins }, buf: unknown, bytes: number, outRef: unknown): number {
     const per = port.fmt.bits / 8;
-    const count = Math.max(0, Math.floor(bytes / per));
+    const count = capCount(Math.floor(bytes / per), 65536);
     const data = this.callbacks.i2sRouter?.().read(port.pins, count, port.fmt) ?? new Array<number>(count).fill(0);
     if (Array.isArray(buf)) data.forEach((v, i) => { buf[i] = v; });
     this.setRef(outRef, count * per);
@@ -1776,7 +1777,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private i2sWrite(port: { fmt: I2sFormat; pins: I2sPins }, buf: unknown, bytes: number, outRef: unknown): number {
     const per = port.fmt.bits / 8;
-    const count = Math.max(0, Math.floor(bytes / per));
+    const count = capCount(Math.floor(bytes / per), 65536);
     const samples = Array.isArray(buf) ? buf.slice(0, count).map((v) => Number(v) | 0) : [];
     this.callbacks.i2sRouter?.().write(port.pins, samples, port.fmt);
     this.setRef(outRef, count * per);
@@ -1906,6 +1907,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private i2cRead(addr: number, count: number, wire?: { sda?: number; scl?: number }): number[] | null {
+    count = capCount(count, 4096);
     const bus = this.i2cBusFor(wire);
     const data = bus ? bus.read(addr, count) : new Array<number>(count).fill(0);
     this.i2cEvent(
@@ -1958,8 +1960,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return ack ? 0 : 2; // 2 = NACK on transmit of address
       }
       case 'requestFrom': {
-        // the request is clamped to the Wire RX buffer (32 on AVR, 128 on ESP32)
-        const n = Math.min(this.boardDef.family === 'avr8' ? 32 : 128, Math.max(0, Number(args[1] ?? 0)));
+        // Two guards: the request is clamped to the board's Wire RX buffer (32 on AVR, 128 on ESP32), and a sketch count such as 1e9, Infinity or NaN is first bounded to 256 (NaN becomes 0) so it cannot hang the tab.
+        const n = Math.min(this.boardDef.family === 'avr8' ? 32 : 128, capCount(args[1] ?? 0, 256));
         const data = this.i2cRead(Number(args[0] ?? 0) & 0x7f, n, pins);
         obj._rx = data ?? [];
         return obj._rx.length;
@@ -3262,7 +3264,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'pdMS_TO_TICKS':
         return Number(args[0]);
       case 'vTaskDelay':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10)));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
       case 'xTaskGetTickCount':
         return Math.round(this.simTimeMs);
       case 'esp_timer_get_time':
@@ -3270,7 +3272,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'esp_random':
         return Math.floor(Math.random() * 0xffffffff);
       case 'ets_delay_us':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10) / 1000));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10) / 1000)));
       case 'xTaskCreate':
       case 'xTaskCreatePinnedToCore': {
         // Spawn parallel FreeRTOS task!
@@ -3417,7 +3419,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const n = Number(args[3] ?? 0);
         const data = this.i2cRead(Number(args[1] ?? 0) & 0x7f, n);
         if (!data) return -1;
-        if (Array.isArray(args[2])) data.forEach((b, i) => { args[2][i] = b; });
+        if (Array.isArray(args[2])) data.forEach((b, i) => { if (i < args[2].length) args[2][i] = b; });
         return 0;
       }
       case 'i2c_master_write_read_device': {
@@ -3426,7 +3428,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!this.i2cWrite(addr, wr)) return -1;
         const data = this.i2cRead(addr, Number(args[5] ?? 0));
         if (!data) return -1;
-        if (Array.isArray(args[4])) data.forEach((b, i) => { args[4][i] = b; });
+        if (Array.isArray(args[4])) data.forEach((b, i) => { if (i < args[4].length) args[4][i] = b; });
         return 0;
       }
       case 'nvs_flash_init':
@@ -3509,10 +3511,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'delay':
       case '_delay_ms':
       case 'HAL_Delay':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10)));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
       case 'delayMicroseconds':
       case '_delay_us':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10) / 1000));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10) / 1000)));
       case 'millis':
         return Math.round(this.simTimeMs);
       case 'micros':
@@ -3821,6 +3823,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'memset': {
         const len = n(2);
+        // Validate against the destination before allocating: memset(buf, 0, 1e9) must fail fast, not build a 1e9-element array.
+        const dstBytes = Array.isArray(args[0]) ? args[0].length * ((args[0] as any).__esz ?? 4) : 0;
+        if (!(len >= 0 && len <= dstBytes)) return this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
         return writeBytes(args[0], new Array(len).fill(n(1) & 0xff), 0) ? args[0] : this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
       }
       case 'strcpy': case 'strncpy': case 'strcat': case 'strncat': {
@@ -4184,8 +4189,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     // MicroPython time.sleep / machine.Pin
     if (obj.__time) {
-      if (method === 'sleep') throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 0.5) * 1000));
-      if (method === 'sleep_ms') throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10)));
+      if (method === 'sleep') throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 0.5) * 1000)));
+      if (method === 'sleep_ms') throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
       if (method === 'ticks_ms') return Math.round(this.simTimeMs);
     }
     if (obj.__machine) {
@@ -4512,7 +4517,8 @@ function formatPrintf(fmt: string, args: any[]): string {
     const plus = flags.includes('+');
     const space = flags.includes(' ');
     const zero = flags.includes('0') && !left;
-    const w = width ? Number(width) : 0;
+    const w = width ? Math.min(Number(width), 256) : 0;
+    const pr = prec === undefined ? 0 : Math.min(Number(prec), 99);
     let body: string;
     let numeric = true;
     let neg = false;
@@ -4522,7 +4528,7 @@ function formatPrintf(fmt: string, args: any[]): string {
         const n = Math.trunc(Number(val));
         neg = n < 0;
         body = String(Math.abs(n));
-        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        if (prec !== undefined) body = body.padStart(pr, '0');
         body = sign(n) + body;
         break;
       }
@@ -4530,18 +4536,18 @@ function formatPrintf(fmt: string, args: any[]): string {
         const n = Number(val);
         body = (n < 0 ? n >>> 0 : Math.trunc(n)).toString(16);
         if (conv === 'X') body = body.toUpperCase();
-        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        if (prec !== undefined) body = body.padStart(pr, '0');
         if (flags.includes('#') && n !== 0) body = (conv === 'X' ? '0X' : '0x') + body;
         break;
       }
       case 'f': case 'F': {
         const n = Number(val);
-        body = sign(n) + Math.abs(n).toFixed(prec === undefined ? 6 : Number(prec));
+        body = sign(n) + Math.abs(n).toFixed(prec === undefined ? 6 : pr);
         break;
       }
       case 'e': case 'E': {
         const n = Number(val);
-        body = sign(n) + Math.abs(n).toExponential(prec === undefined ? 6 : Number(prec)).replace(/e([+-])(\d)$/, 'e$10$2');
+        body = sign(n) + Math.abs(n).toExponential(prec === undefined ? 6 : pr).replace(/e([+-])(\d)$/, 'e$10$2');
         if (conv === 'E') body = body.toUpperCase();
         break;
       }
