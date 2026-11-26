@@ -1,0 +1,115 @@
+// Thin typed wrapper over the patched esp32sim WebAssembly module (engines/esp32sim/patches).
+// Runs anywhere WebAssembly runs (Worker, Node). The module bytes and the JIT host factory are injected.
+import type { BootableEmulator } from './workerCore';
+import type { PadState, PinEdge, PwmState } from './pinBridge';
+
+type Fn = (...a: number[]) => number;
+interface Exports {
+  memory: WebAssembly.Memory;
+  esp32sim_alloc(n: number): number;
+  esp32sim_free(p: number, n: number): void;
+  esp32sim_new(p: number, n: number, flashMb: number, psramMb: number): number;
+  esp32sim_delete(e: number): void;
+  esp32sim_set_jit(e: number, on: number): void;
+  esp32sim_cpu_hz(e: number): number;
+  esp32sim_cycles(e: number): bigint | number;
+  esp32sim_load(e: number, kind: number, p: number, n: number): number;
+  esp32sim_boot(e: number, direct: number): number;
+  esp32sim_run(e: number, cycles: number, nowMs: number): number;
+  esp32sim_gpio_observe: Fn;
+  esp32sim_gpio_events_take(e: number): number;
+  esp32sim_gpio_events_ptr(e: number): number;
+  esp32sim_gpio_set_input: Fn;
+  esp32sim_gpio_state(e: number, pin: number): number;
+  esp32sim_gpio_pwm_duty(e: number, pin: number): number;
+  esp32sim_gpio_pwm_hz(e: number, pin: number): number;
+}
+export interface JitHost { imports: Record<string, unknown> }
+
+export interface WasmEmulatorOptions {
+  wasmBytes: BufferSource;
+  createJitHost: (getExports: () => unknown) => JitHost;
+  board?: string;
+  flashMb?: number;
+  psramMb?: number;
+  useJit?: boolean;
+}
+export interface WasmEmulator extends BootableEmulator {
+  logs: string[];
+  insns(): number;
+}
+
+const dec = new TextDecoder();
+const enc = new TextEncoder();
+
+export async function createWasmEmulator(o: WasmEmulatorOptions): Promise<WasmEmulator> {
+  const board = o.board ?? 'esp32c3';
+  const logs: string[] = [];
+  let w: Exports | undefined;
+  const mem = () => new Uint8Array(w!.memory.buffer);
+  const jit = o.createJitHost(() => w);
+  const { instance } = await WebAssembly.instantiate(o.wasmBytes, {
+    env: {
+      ...jit.imports,
+      host_profile_now: () => performance.now(),
+      host_log: (p: number, n: number) => { logs.push(dec.decode(mem().subarray(p, p + n))); },
+    },
+  });
+  w = instance.exports as unknown as Exports;
+  if (typeof w.esp32sim_gpio_events_take !== 'function') {
+    throw new Error('esp32sim.wasm lacks the pin ABI: rebuild it with npm run esp32sim:fetch (patch 0001 applied)');
+  }
+  const x = w;
+  const withBytes = <T,>(b: Uint8Array, f: (p: number, n: number) => T): T => {
+    const p = x.esp32sim_alloc(b.length);
+    mem().set(b, p);
+    try { return f(p, b.length); } finally { x.esp32sim_free(p, b.length); }
+  };
+  const emu = withBytes(enc.encode(board), (p, n) => x.esp32sim_new(p, n, o.flashMb ?? 4, o.psramMb ?? 0));
+  if (!emu) throw new Error('esp32sim_new failed: ' + logs.join(' | '));
+  x.esp32sim_set_jit(emu, o.useJit === false ? 0 : 1);
+  const hz = x.esp32sim_cpu_hz(emu);
+  const cycles = () => Number(x.esp32sim_cycles(emu));
+
+  return {
+    hz,
+    logs,
+    cycles,
+    insns: () => Number((x as unknown as Record<string, Fn>).esp32sim_insns?.(emu) ?? 0),
+    loadApp(img) {
+      if (withBytes(img, (p, n) => x.esp32sim_load(emu, 3, p, n)) !== 0) throw new Error('load failed: ' + logs.join(' | '));
+    },
+    boot() {
+      if (x.esp32sim_boot(emu, 1) !== 0) throw new Error('boot failed: ' + logs.join(' | '));
+    },
+    run(n) {
+      const target = cycles() + n;
+      while (cycles() < target) {
+        const rc = x.esp32sim_run(emu, Math.min(target - cycles(), 2_000_000), Date.now());
+        if (rc !== 0) throw new Error(`run stopped rc=${rc}: ${logs.slice(-3).join(' | ')}`);
+      }
+    },
+    observe(on) { x.esp32sim_gpio_observe(emu, on ? 1 : 0); },
+    takeEvents(): PinEdge[] {
+      const k = x.esp32sim_gpio_events_take(emu);
+      if (!k) return [];
+      const p = x.esp32sim_gpio_events_ptr(emu);
+      const dv = new DataView(x.memory.buffer, p, k * 16);
+      const out: PinEdge[] = [];
+      for (let i = 0; i < k; i++) {
+        out.push({ cycle: Number(dv.getBigUint64(i * 16, true)), pin: dv.getUint32(i * 16 + 8, true), level: dv.getUint32(i * 16 + 12, true) !== 0 });
+      }
+      return out;
+    },
+    setInput(pin, level) { x.esp32sim_gpio_set_input(emu, pin, level ? 1 : 0); },
+    gpioState(pin): PadState {
+      const s = x.esp32sim_gpio_state(emu, pin);
+      return { valid: !!(s & 16), out: !!(s & 1), oe: !!(s & 2), pu: !!(s & 4), pd: !!(s & 8) };
+    },
+    pwm(pin): PwmState | null {
+      const d = x.esp32sim_gpio_pwm_duty(emu, pin);
+      return d < 0 ? null : { hz: x.esp32sim_gpio_pwm_hz(emu, pin), duty: d };
+    },
+    dispose() { x.esp32sim_delete(emu); },
+  };
+}
