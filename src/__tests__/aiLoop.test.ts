@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TcsProject } from '../types/circuit';
 import { runTurn } from '../services/ai/agent';
 import { DEFAULT_AI_SETTINGS } from '../services/ai/settings';
+import { SYSTEM_INSTRUCTION } from '../services/ai/prompt';
 import { createFakeProvider } from '../services/ai/providers/fake';
 
 const project = (content = 'void setup() {}\nvoid loop() {}\n'): TcsProject => ({
@@ -173,5 +174,27 @@ describe('find-based edits must hit visible text (every kind)', () => {
     const { applyOperations } = await import('../services/ai/changes');
     const out = applyOperations(project(text), r.operations);
     expect(out.results.every((x) => !x.ok)).toBe(true);
+  });
+});
+
+describe('failed operations are handed back to the model (what the prompt promises)', () => {
+  it('the model gets the reason in a user message and a second chance; a fixed list comes through', async () => {
+    const fake = createFakeProvider([{ message: 'a', requestFiles: ['uno/main.ino'] }, { message: 'try1', operations: [bad] }, { message: 'try2', operations: [good] }]);
+    const r = await runTurn({ settings, provider: fake, project: project(), history: [], userText: 'x' });
+    const last = fake.calls[2].contents.at(-1)!;
+    expect(last.role).toBe('user');
+    expect(last.parts[0].text).toMatch(/could not be applied/);
+    expect(last.parts[0].text).toMatch(/COMPLETE "operations" list/);
+    expect(r.operations).toEqual([expect.objectContaining({ type: 'edit_file' })]);
+    expect(r.operations[0].edits![0].kind).toBe('append');
+  });
+  it('at most 2 hand-backs: a third failing list is shown as it is (the user sees the failure)', async () => {
+    const fake = createFakeProvider([{ message: 'a', requestFiles: ['uno/main.ino'] }, { message: '1', operations: [bad] }, { message: '2', operations: [bad] }, { message: '3', operations: [bad] }, { message: '4', operations: [good] }]);
+    const r = await runTurn({ settings, provider: fake, project: project(), history: [], userText: 'x' });
+    expect(fake.calls).toHaveLength(4); // read + first try + 2 hand-backs; the 4th scripted reply is never asked for
+    expect(r.operations[0].edits![0].find).toBe('NOT THERE');
+  });
+  it('the system prompt describes exactly that', () => {
+    expect(SYSTEM_INSTRUCTION).toMatch(/test-applies your operations[\s\S]*at most 2 times[\s\S]*COMPLETE "operations" list/);
   });
 });
