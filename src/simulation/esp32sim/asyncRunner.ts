@@ -38,6 +38,9 @@ export interface AsyncEsp32RunnerOptions {
 }
 
 const MAX_DRIVES = 64;
+const MODES = new Set(['input', 'input_pullup', 'output', 'pwm', 'dac']);
+const MAX_DAC_V = 10;
+const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const MAX_ERROR_CHARS = 200;
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -54,6 +57,8 @@ export class AsyncEsp32Runner implements BoardRunner {
   private isReady = false;
   private err: Error | null = null;
   private closed = false;
+  private sentMs = 0;
+  private readonly allowedKeys: Set<string>;
   private timer: unknown = null;
   private readonly clock: NonNullable<AsyncEsp32RunnerOptions['clock']>;
   private readonly advanceTimeoutMs: number;
@@ -70,6 +75,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.inputPins = o.inputPins ?? [];
     this.readPinVoltage = o.readPinVoltage ?? (() => 0);
     this.maxQueuedMs = o.maxQueuedMs ?? 100;
+    this.allowedKeys = new Set([...(o.outputPins ?? []), ...(o.inputPins ?? [])].map((p) => `${o.boardId}:GPIO${p}`));
     this.clock = o.clock ?? { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
     this.advanceTimeoutMs = o.advanceTimeoutMs ?? 2000;
     this.readyP = new Promise((res, rej) => { this.resolveReady = res; this.rejectReady = rej; });
@@ -109,6 +115,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     const dtMs = this.pendingMs;
     this.pendingMs = 0;
     this.inFlight = true;
+    this.sentMs = dtMs;
     this.s.messagesSent++;
     this.arm(this.advanceTimeoutMs, 'The ESP32 worker is unresponsive');
     this.port.postMessage({ cmd: 'advance', seq: ++this.seq, dtMs, volts });
@@ -124,14 +131,12 @@ export class AsyncEsp32Runner implements BoardRunner {
       this.resolveReady();
       this.pump();
     } else if (m.t === 'drives') {
-      const ok = this.inFlight && m.seq === this.seq && isRec(m.drives) && Object.keys(m.drives).length <= MAX_DRIVES
-        && Number.isFinite(m.cycles) && Number.isFinite(m.emuMs) && Number.isFinite(m.wallMs);
-      if (!ok) {
-        const why = !this.inFlight || m.seq !== this.seq ? 'sequence mismatch' : 'invalid frame';
-        return this.fail(new Error(`The ESP32 worker sent a bad frame (${why})`), true);
-      }
+      if (!this.inFlight || m.seq !== this.seq) return this.fail(new Error('The ESP32 worker sent a bad frame (sequence mismatch)'), true);
+      const clean = this.cleanDrives(m.drives);
+      const telemetry = Number.isSafeInteger(m.cycles) && m.cycles >= this.cycles && num(m.emuMs, 0, this.sentMs * 1.01 + 1) && num(m.wallMs, 0, 60000);
+      if (!clean || !telemetry) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
       this.disarm();
-      this.drives = m.drives;
+      this.drives = clean;
       this.cycles = m.cycles;
       this.inFlight = false;
       this.s.framesApplied++;
@@ -144,6 +149,23 @@ export class AsyncEsp32Runner implements BoardRunner {
     } else {
       this.fail(new Error('The ESP32 worker sent an unknown message'), true);
     }
+  }
+
+  /** Copies only allow-listed fields of well-formed drives for this runner's own pins; null when anything is off. */
+  private cleanDrives(d: unknown): Record<string, McuPinDriveState> | null {
+    if (!isRec(d)) return null;
+    const keys = Object.keys(d);
+    if (keys.length > MAX_DRIVES) return null;
+    const out: Record<string, McuPinDriveState> = {};
+    for (const k of keys) {
+      const v = d[k];
+      if (!this.allowedKeys.has(k) || !isRec(v) || typeof v.mode !== 'string' || !MODES.has(v.mode) || typeof v.digitalHigh !== 'boolean' || !num(v.pwmDuty, 0, 1)) return null;
+      if (v.dacVoltage !== undefined && !num(v.dacVoltage, 0, MAX_DAC_V)) return null;
+      const c: McuPinDriveState = { mode: v.mode as McuPinDriveState['mode'], digitalHigh: v.digitalHigh, pwmDuty: v.pwmDuty };
+      if (v.dacVoltage !== undefined) c.dacVoltage = v.dacVoltage;
+      out[k] = c;
+    }
+    return out;
   }
 
   private fail(e: Error, terminate = false): void {

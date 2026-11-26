@@ -10,7 +10,7 @@ function rig(opts: Record<string, unknown> = {}) {
   const advanceTime = (ms: number) => { now += ms; for (const t of [...timers]) if (t.at <= now && timers.includes(t)) { timers.splice(timers.indexOf(t), 1); t.fn(); } };
   const sent: any[] = []; let terminated = 0;
   const port: WorkerPort = { postMessage: (m) => sent.push(m), onmessage: null, onerror: null, terminate: () => { terminated++; } };
-  const r = new AsyncEsp32Runner({ port, boardId: 'b', board: 'esp32c3', app: new Uint8Array([1]), wasm: new Uint8Array([1]), clock, ...opts } as any);
+  const r = new AsyncEsp32Runner({ port, boardId: 'b', board: 'esp32c3', outputPins: [2], inputPins: [3], app: new Uint8Array([1]), wasm: new Uint8Array([1]), clock, ...opts } as any);
   const from = (m: unknown) => port.onmessage!({ data: m } as any);
   return { r, port, sent, from, advanceTime, terminated: () => terminated };
 }
@@ -76,5 +76,42 @@ describe('worker watchdog', () => {
     await t.r.dispose(); t.advanceTime(1000);
     t.from({ t: 'ready' }); t.from({ t: 'drives', seq: 1, drives: { x: {} }, cycles: 1, emuMs: 1, wallMs: 1 });
     expect(t.r.error()).toBeNull(); expect(t.r.getPinDrives()).toEqual({}); expect(t.terminated()).toBe(1);
+  });
+});
+
+describe('reply content validation (keys, values, telemetry)', () => {
+  const good = { mode: 'output', digitalHigh: true, pwmDuty: 0.5 };
+  const frame = (over: Record<string, unknown>) => ({ t: 'drives', seq: 1, drives: { 'b:GPIO2': good }, cycles: 10, emuMs: 10, wallMs: 1, ...over });
+  const run = (m: unknown) => { const t = rig(); t.from({ t: 'ready' }); t.r.step(10); t.from(m); return t; };
+  const rejected = (m: unknown) => { const t = run(m); expect(t.r.error()).not.toBeNull(); expect(t.terminated()).toBe(1); expect(t.r.getPinDrives()).toEqual({}); };
+  it('control: a valid frame is applied', () => {
+    const t = run(frame({})); expect(t.r.error()).toBeNull(); expect(t.r.getPinDrives()['b:GPIO2']).toEqual(good);
+  });
+  it('a null or non-object drive value', () => { rejected(frame({ drives: { 'b:GPIO2': null } })); rejected(frame({ drives: { 'b:GPIO2': 5 } })); rejected(frame({ drives: { 'b:GPIO2': [] } })); });
+  it('a key that belongs to another board or an unknown pin', () => {
+    rejected(frame({ drives: { 'other:GPIO2': good } })); rejected(frame({ drives: { 'b:GPIO9': good } })); rejected(frame({ drives: { b2: good } })); rejected(frame({ drives: JSON.parse('{"__proto__":{"mode":"output","digitalHigh":true,"pwmDuty":0}}') }));
+  });
+  it('an unknown mode, non-boolean digitalHigh, duty outside 0..1 or non-finite', () => {
+    rejected(frame({ drives: { 'b:GPIO2': { ...good, mode: 'eval' } } }));
+    rejected(frame({ drives: { 'b:GPIO2': { ...good, digitalHigh: 1 } } }));
+    for (const pwmDuty of [-0.1, 1.1, NaN, Infinity, '0.5']) rejected(frame({ drives: { 'b:GPIO2': { ...good, pwmDuty } } }));
+  });
+  it('dacVoltage: non-finite, negative or over the bound; finite in-range is fine', () => {
+    for (const dacVoltage of [NaN, -1, 11, '3']) rejected(frame({ drives: { 'b:GPIO2': { mode: 'dac', digitalHigh: false, pwmDuty: 0, dacVoltage } } }));
+    expect(run(frame({ drives: { 'b:GPIO2': { mode: 'dac', digitalHigh: false, pwmDuty: 0, dacVoltage: 1.65 } } })).r.error()).toBeNull();
+  });
+  it('an input pin of this runner is an allowed key', () => {
+    expect(run(frame({ drives: { 'b:GPIO3': { mode: 'input', digitalHigh: false, pwmDuty: 0 } } })).r.error()).toBeNull();
+  });
+  it('telemetry: negative or fractional cycles, negative emuMs/wallMs, emuMs far above what was asked', () => {
+    rejected(frame({ cycles: -1 })); rejected(frame({ cycles: 1.5 })); rejected(frame({ emuMs: -1 })); rejected(frame({ wallMs: -1 })); rejected(frame({ emuMs: 1e9 }));
+  });
+  it('cycles must not go backwards between frames', () => {
+    const t = rig(); t.from({ t: 'ready' }); t.r.step(10); t.from(frame({ cycles: 100 })); t.r.step(10); t.from(frame({ seq: 2, cycles: 50 }));
+    expect(t.r.error()).not.toBeNull(); expect(t.terminated()).toBe(1);
+  });
+  it('extra properties on a drive are not copied into the applied state', () => {
+    const t = run(frame({ drives: { 'b:GPIO2': { ...good, evil: 'x' } } }));
+    expect(t.r.getPinDrives()['b:GPIO2']).toEqual(good);
   });
 });
