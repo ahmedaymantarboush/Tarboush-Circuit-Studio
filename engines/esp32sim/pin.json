@@ -1,0 +1,12 @@
+{
+  "name": "esp32sim",
+  "repo": "https://github.com/mikroverk/esp32sim.git",
+  "commit": "b27f72a06f2c162ac75c7ddb5daa16a274abd05a",
+  "license": "MIT",
+  "patches": [
+    { "file": "patches/0001-wasm-gpio-pin-bridge-abi.patch", "sha256": "5f6f66f55bf8178d86530836c29dc8e099e6c5529ff7672e7328de829f4b2570" }
+  ],
+  "romElfs": { "license": "Apache-2.0", "source": "Espressif esp-rom-elfs, fetched by the upstream tools/fetch-rom-elfs.sh, never committed" },
+  "outputs": ["web/wasm/esp32sim.wasm", "web/wasm/jit.mjs"],
+  "accuracyLabel": "generic-model"
+}

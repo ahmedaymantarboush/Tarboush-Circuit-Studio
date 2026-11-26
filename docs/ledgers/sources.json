@@ -56,7 +56,7 @@
       "licence": "MIT",
       "use": "other",
       "allowedInRepo": true,
-      "notes": "Built from source at pinned commit b27f72a into WASM for the spike (not vendored). We carry spikes/esp32sim/patches/0001-wasm-gpio-pin-bridge-abi.patch against it; keep the MIT notice with any redistribution."
+      "notes": "Built from source at pinned commit b27f72a into WASM for the spike (not vendored). We carry engines/esp32sim/patches/0001-wasm-gpio-pin-bridge-abi.patch against it (built by scripts/fetch-esp32sim.mjs into desktop/vendor/esp32sim, git-ignored); keep the MIT notice with any redistribution."
     },
     {
       "name": "esp-rom-elfs",
