@@ -17,6 +17,5 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 | fw-ref-same-element-two-subscripts: f(a[i], a[j]) with two reference parameters that can refer to the same element (i == j) is not aliased; not detected | src/simulation/cPythonRuntime.ts |
 | pgm_read_word / pgm_read_dword on a float table return the numeric value, not the IEEE bits a real read would give (type punning through PROGMEM is not modelled) | src/simulation/cPythonRuntime.ts (pgm_read_*), src/__tests__/pgmspace.test.ts |
 | pgm_read_float on an int table returns the numeric value, not the integer's bits reinterpreted as a float | src/simulation/cPythonRuntime.ts (pgm_read_*) |
-| pgm_read_byte(&t[-1]) (an address before the table) silently returns t[0] instead of failing loudly as an out-of-range read does | src/simulation/cPythonRuntime.ts (pgm_read_*, CPtr offset handling) |
 
 Windows and macOS behaviour is separate and also unverified until a person runs it.
