@@ -71,8 +71,8 @@ describe('MicroPython def', () => {
     const r = run('def mk(n):\n    f = lambda v: v + n\n    return f(7)\nprint(mk(2))');
     expect(r.notices.join('|')).toMatch(/lambda uses n from the function around it/);
   });
-  it('a list literal is named as unsupported instead of reading 0', () => {
-    expect(run('d = [1, 2, 3]\nf = lambda i: d[i]\nprint(f(1))').notices.join('|')).toMatch(/list literals are not modelled/);
+  it('a list used by a lambda defined at module level works (Python prints 2)', () => {
+    expect(run('d = [1, 2, 3]\nf = lambda i: d[i]\nprint(f(1))').out).toEqual(['2']);
   });
   it('an index into a string that looks like a list is not a list literal', () => {
     expect(run('def g(s):\n    msg = "a[0]"\n    print(msg)\ng(1)')).toEqual({ out: ['a[0]'], notices: [] });
