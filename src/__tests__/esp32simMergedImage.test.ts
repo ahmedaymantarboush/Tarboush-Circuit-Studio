@@ -66,6 +66,17 @@ for (const kind of kinds) {
       expect(why(mergedImage(t, { entries: many(96) }), kind)).toMatch(/more than 95/);
       const empty = mergedImage(t, { entries: [] }); expect(why(empty, kind)).toMatch(/empty/);
     });
+    it('an optional slot is blank only if its WHOLE available extent is 0xFF (interior hole; repro credited to the Security review of de8b025a)', () => {
+      const bl = mergedImage(t, { length: 0x50000 }); // ota_1 at 0x30000..0x50000, fully present, all blank
+      const okr = validateMergedImage(bl, t); expect(okr.ok).toBe(true); if (okr.ok) expect(okr.apps[1].state).toBe('blank');
+      for (const at of [0x31000, 0x4f000, 0x4ffff]) { // data behind a blank first sector: at the second sector, the last sector, the very last byte
+        const b = mergedImage(t, { length: 0x50000 }); b[at] = 0xe9;
+        expect(why(b, kind), `data at 0x${at.toString(16)}`).not.toBe('OK');
+      }
+      const partial = mergedImage(t, { length: 0x38000 }); partial[0x37000] = 0x01; // partly present slot, data after the first sector
+      expect(why(partial, kind)).not.toBe('OK');
+      const partialBlank = mergedImage(t, { length: 0x38000 }); expect(why(partialBlank, kind)).toBe('OK'); // partly present but all blank is still blank
+    });
     it('presence: a factory or ota_0 app must exist, be whole inside the file, and pass', () => {
       expect(why(mergedImage(t, { entries: ent([{}, { subtype: 0x11 }, { subtype: 0x12 }]) }), kind)).toMatch(/no factory or ota_0/);
       expect(why(mergedImage(t, { length: 0x2f000 }), kind)).toMatch(/full partition padding is required/); // truncated factory partition

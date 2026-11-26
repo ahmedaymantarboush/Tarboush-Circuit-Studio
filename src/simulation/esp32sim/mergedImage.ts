@@ -99,7 +99,7 @@ export function validateMergedImage(b: Uint8Array, t: KindTuple): MergedCheck {
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'checked' }); required++;
     } else if (p.offset >= b.length) {
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'absent' });
-    } else if (isBlank(b, p.offset, Math.min(p.offset + SECTOR, b.length))) {
+    } else if (isBlank(b, p.offset, Math.min(end, b.length))) { // the whole available extent, not just the first sector
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'blank' });
     } else {
       if (end > b.length) return no(`app slot "${p.name}" is only partly inside the file`);
