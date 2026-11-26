@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createJitHost } from '../simulation/esp32sim/jitHost';
+import { createJitHost, jitBlockShapeError } from '../simulation/esp32sim/jitHost';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 import { installEsp32simWorker } from '../simulation/esp32sim/workerEntry';
 import { AsyncEsp32Runner } from '../simulation/esp32sim/asyncRunner';
@@ -35,7 +35,7 @@ describe('vendored JIT host (same behaviour as the pinned jit.mjs)', () => {
     new Uint8Array(w.memory.buffer).set([1, 2, 3, 4], 0);
     const warn = console.warn; console.warn = () => undefined;
     try { expect((h.imports.host_jit_compile as (p: number, n: number) => number)(0, 4)).toBe(0); } finally { console.warn = warn; }
-    expect(h.stats.failed).toBe(1);
+    expect(h.stats.failed + h.stats.rejected).toBe(1); // refused by the shape check before compiling
   });
   it('a guest module may only import env.memory and env.table: any other import fails to link and returns 0', () => {
     const w = fakeExports(); const h = createJitHost(() => w);
@@ -49,6 +49,62 @@ describe('vendored JIT host (same behaviour as the pinned jit.mjs)', () => {
     const w = fakeExports(); const h = createJitHost(() => w);
     expect(() => (h.imports.host_jit_release as (s: number) => void)(99)).not.toThrow();
     expect(h.stats.released).toBe(0);
+  });
+  describe('bounds (added on top of the vendored behaviour; refusal returns 0 = interpret the block)', () => {
+    const call = (h: ReturnType<typeof createJitHost>, p: number, n: number) => (h.imports.host_jit_compile as (p: number, n: number) => number)(p, n);
+    const put = (w: ReturnType<typeof fakeExports>, b: Uint8Array) => new Uint8Array(w.memory.buffer).set(b, 100);
+    const quiet = <T,>(f: () => T): T => { const warn = console.warn; console.warn = () => undefined; try { return f(); } finally { console.warn = warn; } };
+    it('the real block shape passes the section check', () => { expect(jitBlockShapeError(GOOD)).toBeNull(); });
+    it('refuses a block above maxBlockBytes without reading or compiling it', () => {
+      const w = fakeExports(); const h = createJitHost(() => w, { maxBlockBytes: GOOD.length - 1 }); put(w, GOOD);
+      expect(call(h, 100, GOOD.length)).toBe(0); expect(h.stats.refused).toBe(1); expect(h.stats.compiled).toBe(0);
+      expect(w.__indirect_function_table.length).toBe(1);
+    });
+    it('caps live modules, so table.grow stops, and a release frees room that reuses the slot (table does not grow)', () => {
+      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveModules: 3 }); put(w, GOOD);
+      const slots = [1, 2, 3].map(() => call(h, 100, GOOD.length));
+      expect(slots).toEqual([1, 2, 3]); expect(w.__indirect_function_table.length).toBe(4);
+      expect(call(h, 100, GOOD.length)).toBe(0); expect(h.stats.refused).toBe(1); expect(w.__indirect_function_table.length).toBe(4);
+      (h.imports.host_jit_release as (s: number) => void)(2);
+      expect(call(h, 100, GOOD.length)).toBe(2); expect(w.__indirect_function_table.length).toBe(4);
+      for (let i = 0; i < 50; i++) { (h.imports.host_jit_release as (s: number) => void)(2); expect(call(h, 100, GOOD.length)).toBe(2); } // churn never grows the table
+      expect(w.__indirect_function_table.length).toBe(4);
+    });
+    it('caps the table even when live modules would allow more (slots lost elsewhere cannot grow it past baseline + cap)', () => {
+      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveModules: 2 }); put(w, GOOD);
+      call(h, 100, GOOD.length); w.__indirect_function_table.grow(1); // something else grew the table
+      call(h, 100, GOOD.length);
+      expect(call(h, 100, GOOD.length)).toBe(0);
+      expect(w.__indirect_function_table.length - 1).toBeLessThanOrEqual(3);
+    });
+    it('caps total live bytes', () => {
+      const w = fakeExports(); const h = createJitHost(() => w, { maxLiveBytes: GOOD.length * 2 }); put(w, GOOD);
+      expect(call(h, 100, GOOD.length)).toBe(1); expect(call(h, 100, GOOD.length)).toBe(2);
+      expect(call(h, 100, GOOD.length)).toBe(0); expect(h.stats.refused).toBe(1);
+      expect(h.stats.liveBytes).toBe(GOOD.length * 2);
+    });
+    it('refuses nonsense lengths and an out-of-memory pointer without throwing', () => {
+      const w = fakeExports(); const h = createJitHost(() => w);
+      for (const n of [0, -1, 1.5, NaN]) expect(call(h, 0, n)).toBe(0);
+      expect(quiet(() => call(h, 70000, GOOD.length))).toBe(0);
+    });
+    const withSection = (id: number, body: number[]) => { const b = Array.from(GOOD); const i = b.length; b.splice(i, 0, id, body.length, ...body); return new Uint8Array(b); };
+    it('rejects a block that defines its own memory (a huge minimum would allocate at instantiation), table, global, data or start', () => {
+      for (const [id, body] of [[5, [1, 0, 255, 255, 3]], [4, [1, 0x70, 0, 1]], [6, [0]], [8, [0]], [11, [0]], [12, [0]], [0, [1, 97]]] as Array<[number, number[]]>) {
+        const bad = withSection(id, body);
+        const w = fakeExports(); const h = createJitHost(() => w); put(w, bad);
+        expect(jitBlockShapeError(bad)).not.toBeNull();
+        expect(quiet(() => call(h, 100, bad.length))).toBe(0);
+        expect(h.stats.rejected).toBe(1); expect(h.stats.compiled).toBe(0);
+      }
+    });
+    it('rejects out-of-order, repeated and truncated sections', () => {
+      const dup = new Uint8Array([...GOOD, ...GOOD.slice(8, 14)]);
+      expect(jitBlockShapeError(dup)).toMatch(/order|repeated/);
+      expect(jitBlockShapeError(GOOD.slice(0, GOOD.length - 2))).toMatch(/past the end/);
+      expect(jitBlockShapeError(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 0x80]))).toMatch(/bad section size/);
+      expect(jitBlockShapeError(new Uint8Array([1, 2, 3]))).toMatch(/not a wasm/);
+    });
   });
   const vendored = path.join(__dirname, '../../desktop/vendor/esp32sim/jit.mjs');
   it.skipIf(!fs.existsSync(vendored))('parity: the pinned jit.mjs and the vendored copy give the same results on the same inputs', async () => {
