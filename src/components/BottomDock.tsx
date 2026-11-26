@@ -25,6 +25,7 @@ import type {
   TcsBoard,
 } from '../types/circuit';
 import type { LogicSample, ScopeSample } from '../simulation/simulationEngine';
+import { snapshotText } from '../simulation/esp32sim/snapshotText';
 
 export type DockTab =
   | 'monitor'
@@ -472,8 +473,8 @@ export const BottomDock: React.FC<Props> = ({
                   <span className="chip">{snap.engine}</span>
                 </div>
                 <div className="mono" style={{ fontSize: 11.5, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                  <div>PC/Line: <b>0x{snap.pc.toString(16)}</b></div>
-                  <div>SP: <b>0x{snap.sp.toString(16)}</b></div>
+                  <div>PC/Line: <b>{snapshotText(snap).pc}</b></div>
+                  <div>SP: <b>{snapshotText(snap).sp}</b></div>
                   <div>Cycles: <b>{snap.cycles.toLocaleString()}</b></div>
                   <div>Task: <b>{snap.currentTask ?? 'running'}</b></div>
                   {Object.entries(snap.registers).map(([k, v]) => (

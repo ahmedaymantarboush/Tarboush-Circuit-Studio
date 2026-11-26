@@ -32,6 +32,7 @@ export interface PinEmulator {
   setInput(pin: number, level: boolean): void;
   gpioState(pin: number): PadState | undefined;
   pwm(pin: number): PwmState | null;
+  insns?(): number;
   dispose?(): void;
 }
 
@@ -168,6 +169,8 @@ export class Esp32Runner implements BoardRunner {
       cycles: this.emu.cycles(),
       halted: false,
       registers: {},
+      unavailable: ['pc', 'sp', 'registers'],
+      ...(this.emu.insns ? { insns: this.emu.insns() } : {}),
     };
   }
 

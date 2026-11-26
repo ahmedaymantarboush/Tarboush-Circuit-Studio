@@ -213,7 +213,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   }
 
   getDebugSnapshot(): CpuDebugSnapshot {
-    return { boardId: this.boardId, engine: 'esp32sim worker (generic-model)', pc: 0, sp: 0, cycles: this.cycles, halted: false, registers: {} };
+    return { boardId: this.boardId, engine: 'esp32sim worker (generic-model)', pc: 0, sp: 0, cycles: this.cycles, halted: false, registers: {}, unavailable: ['pc', 'sp', 'registers'] };
   }
 
   async dispose(): Promise<void> {

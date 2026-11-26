@@ -174,7 +174,7 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
       const c = cur();
       if (c) return c.getDebugSnapshot();
       // Disposed: a terminal snapshot. The disposed runners are not called and nothing is revived.
-      return { boardId: o.board.id, engine: 'esp32sim runner (disposed)', pc: 0, sp: 0, cycles: 0, halted: true, registers: {} };
+      return { boardId: o.board.id, engine: 'esp32sim runner (disposed)', pc: 0, sp: 0, cycles: 0, halted: true, registers: {}, unavailable: ['pc', 'sp', 'registers'] };
     },
     sendSerialRx: (t: string) => cur()?.sendSerialRx?.(t),
     getRadio: () => cur()?.getRadio?.() ?? null,
