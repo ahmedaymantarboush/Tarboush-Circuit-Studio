@@ -15,7 +15,7 @@ import { getComponentDefinition } from '../catalog/componentCatalog';
 import { getRegisteredPart } from '../parts/registry';
 import type { PartBehavior, PartElectrical } from '../parts/sdk';
 import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesReactive, sdkDcTopology, type HostEnv } from './models/host';
-import { resolveParam } from './models/registry';
+import { LDR_GAMMA, LDR_R10_OHM, ldrResistance, resolveParam } from './models/registry';
 
 export interface McuPinDriveState {
   mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac';
@@ -232,8 +232,7 @@ function pinEndpointKey(nodeId: string, pinId: string): string {
 function getEffectiveResistance(comp: TcsComponent, def: ComponentDefinition): number {
   const props = { ...def.defaultProps, ...(comp.props ?? {}) };
   if (comp.kind === 'ldr') {
-    const lux = Math.max(1, Number(props.lux ?? 400));
-    return Math.round(500000 / Math.pow(lux, 0.75));
+    return Math.round(ldrResistance(Number(props.lux ?? 400), Number(props.ldrR10Ohm ?? LDR_R10_OHM), Number(props.ldrGamma ?? LDR_GAMMA)));
   }
   if (comp.kind === 'thermistor-ntc') {
     const tempC = Number(props.temperatureC ?? 25);

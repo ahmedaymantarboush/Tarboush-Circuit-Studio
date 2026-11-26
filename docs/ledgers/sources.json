@@ -857,6 +857,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "1N5819: VRRM 40 V, IF(AV) 1 A, IFSM 25 A (8.3 ms), VF max 0.60 V at 1 A and 0.90 V at 3.1 A (pulse, 25 C), IR max 1 mA at 25 C and 10 mA at 100 C, CJ 110 pF typ. Referenced not copied; parameters only."
+    },
+    {
+      "name": "GL5528 CdS photoconductive cell (SparkFun SEN-09088)",
+      "url": "https://cdn.sparkfun.com/datasheets/Sensors/LightImaging/SEN-09088.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "GL5528: light resistance 8 to 20 kohm at 10 lux (25 C), dark resistance 1.0 Mohm min at 0 lux, gamma 0.7 between 100 and 10 lux, power 100 mW, max voltage 150 V, spectral peak 540 nm, -30 to +70 C; Fig illuminance vs resistance is a log band, about 30 to 130 kohm at 1 lux and 1.5 to 4 kohm at 100 lux (read off the plot, approximate). Referenced not copied; parameters only."
     }
   ]
 }
