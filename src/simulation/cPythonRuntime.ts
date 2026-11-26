@@ -1956,6 +1956,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
     if (this.boardDef.kind === 'ch32v003-dev') this.adcReadBits = 10; // openwch variant_CH32V003F4.h: #define ADC_RESOLUTION 10; wiring_analog.h: analogRead default is 10 bits (0..1023); the chip has one 10-bit ADC
     if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
+    // analogRead scale each Arduino core starts with (analogReadResolution() changes it): STM32duino pins_arduino.h '#ifndef ADC_RESOLUTION / #define ADC_RESOLUTION 10'
+    // (no variant of the catalog's STM32 boards redefines it), Teensy 4 analog.c 'analog_config_bits = 10', Adafruit nRF52 wiring_analog_nRF52.c 'readResolution = 10',
+    // arduino-esp32 esp32-hal-adc.c '__analogReturnedWidth = SOC_ADC_RTC_MAX_BITWIDTH' (13 on the ESP32-S2, 12 on the other ESP32 chips in the catalog), Energia lm4f '_readResolution = 12'.
+    if (/^(stm32|nucleo)/.test(this.boardDef.kind) || /^teensy/.test(this.boardDef.kind) || /^nrf52/.test(this.boardDef.kind)) this.adcReadBits = 10;
+    else if (this.boardDef.kind === 'esp32-s2') this.adcReadBits = 13;
     this.initBuiltInConstants();
     // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
     for (const issue of this.languageMode === 'micropython' ? [] : parser.issues.slice(0, 5)) {

@@ -66,19 +66,19 @@ function run(code: string, comps: any[] = [], wires: any[] = [], lang: 'arduino'
   return { out: Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '', e };
 }
 describe('F407 Discovery behaviour on the real pins (regression guard for the old Blue Pill layout)', () => {
-  it('analogRead(PA0) reads a potentiometer wired to PA0 (12-bit scale)', () => {
+  it('analogRead(PA0) reads a potentiometer wired to PA0 (10-bit scale, the STM32duino default: ADC_RESOLUTION 10)', () => {
     const { out } = run('void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(PA0)); }\nvoid loop(){}',
       [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
       [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', 'PA0'], ['pot', 'SIG'])]);
     const v = Number(out.split(/\r?\n/).filter(Boolean)[0]);
-    expect(v).toBeGreaterThan(1900); expect(v).toBeLessThan(2200);
+    expect(v).toBeGreaterThan(470); expect(v).toBeLessThan(550);
   });
   it('analogRead(PC1) reads a pot wired to PC1 and not PA0', () => {
     const { out } = run('void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(PC1)); }\nvoid loop(){}',
       [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.25 } }],
       [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', 'PC1'], ['pot', 'SIG'])]);
     const v = Number(out.split(/\r?\n/).filter(Boolean)[0]);
-    expect(v).toBeGreaterThan(900); expect(v).toBeLessThan(1150);
+    expect(v).toBeGreaterThan(235); expect(v).toBeLessThan(280); // 0.25 of 1023
   });
   it('an I2C scan finds a DS3231 on SDA PB7 / SCL PB8', () => {
     const { out } = run('#include <Wire.h>\nvoid setup() { Serial.begin(9600); Wire.begin(); for (int a = 1; a < 127; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { Serial.print("found 0x"); Serial.println(a, HEX); } } }\nvoid loop() {}',
