@@ -8,7 +8,7 @@ const nodeHttp = require('isomorphic-git/http/node');
 const nodeFs = require('node:fs');
 const path = require('node:path');
 const { createRootFs } = require('./rootFs.cjs');
-const { redactError } = require('./redact.cjs');
+const { redactError, fsMessage, scrubPaths } = require('./redact.cjs');
 const { resolveInside } = require('./folderRoot.cjs');
 
 const MAX_DIFF_BYTES = 200 * 1024;
@@ -74,8 +74,11 @@ function createVcs({ registry, getToken, urlPolicy = defaultPolicy, git = isoGit
 
   const run = async (fn) => {
     try { return await fn(); } catch (e) {
-      const msg = friendly(e);
-      const r = redactError(msg ? { message: msg, code: e && e.code } : e, secrets());
+      // A fixed sentence for known cases; otherwise the message with any absolute path removed. Never a raw fs error.
+      const fixed = friendly(e) || fsMessage(e);
+      const isFs = !!fsMessage(e);
+      const base = fixed ? { message: fixed, code: isFs ? 'FsError' : e && e.code } : { message: scrubPaths(String((e && e.message) || 'unknown error')), code: e && e.code };
+      const r = redactError(base, secrets());
       const err = new Error(r.message); err.code = r.code;
       throw err;
     }

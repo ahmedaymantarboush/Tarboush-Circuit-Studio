@@ -38,4 +38,15 @@ function redactError(err, secrets = []) {
   return { message: redact(message, secrets).slice(0, 500), code: redact(code, secrets) };
 }
 
-module.exports = { redact, redactError, MASK };
+// Node fs errors embed the real absolute path ("ENOENT: no such file or directory, lstat '/home/me/proj'").
+// Anything that goes back to the renderer maps them to a fixed sentence and strips any path that is left.
+const FS_MESSAGES = {
+  ENOENT: 'File or folder not found.', ENOTDIR: 'Not a folder.', EISDIR: 'That is a folder, not a file.',
+  EACCES: 'Permission denied.', EPERM: 'Permission denied.', EEXIST: 'Already exists.', ENOSPC: 'The disk is full.', EMFILE: 'Too many open files.',
+};
+function fsMessage(e) { const c = e && typeof e.code === 'string' ? e.code : ''; return FS_MESSAGES[c] || null; }
+// An absolute path (posix or drive-letter) that is not part of a URL; URLs have ':' or '/' or a word character right before their slashes.
+const PATH_RE = /(?:(?<![\w:/.>)\]-])\/(?:[^\s'"`<>|:*?]+\/)*[^\s'"`<>|:*?]*|(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])[^\s'"`<>|:*?]*)/g;
+function scrubPaths(text) { return String(text).replace(PATH_RE, '<path>'); }
+
+module.exports = { redact, redactError, MASK, fsMessage, scrubPaths, FS_MESSAGES };

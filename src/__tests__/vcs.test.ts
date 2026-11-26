@@ -117,6 +117,34 @@ describe('redirects', () => {
   });
 });
 
+describe('errors never carry a real path', () => {
+  const ops: Array<[string, (id: string) => Promise<unknown>]> = [
+    ['status', (id) => vcs.status({ rootId: id })],
+    ['branches', (id) => vcs.branches({ rootId: id })],
+    ['commit', (id) => vcs.commit({ rootId: id, message: 'm', name: 'N', email: 'n@e.com' })],
+    ['checkout', (id) => vcs.checkout({ rootId: id, branch: 'main' })],
+    ['pull', (id) => vcs.pull({ rootId: id, name: 'N', email: 'n@e.com' })],
+    ['push', (id) => vcs.push({ rootId: id })],
+  ];
+  it.each(ops)('%s on a root that was deleted, or is not a repository, gives a fixed sentence with no path', async (_n, op) => {
+    for (const make of [() => { const id = newRoot(); fs.rmSync(dirOf(id), { recursive: true, force: true }); return { id, dir: dirOf(id) }; }, () => { const id = newRoot(); return { id, dir: dirOf(id) }; }]) {
+      const { id, dir } = make();
+      let msg = ''; let code = '';
+      try { await op(id); } catch (e: any) { msg = String(e.message); code = String(e.code); }
+      expect(msg).not.toBe('');
+      expect(msg).not.toContain(dir); expect(msg).not.toContain(tmp); expect(msg).not.toContain(os.tmpdir());
+      expect(msg).not.toMatch(/ENOENT|EACCES|ENOTDIR|EISDIR|\/tmp\/|[A-Za-z]:\\/);
+      expect(code).not.toMatch(/^E[A-Z]+$/);
+    }
+  });
+  it('the scrub keeps URLs and removes absolute paths (posix and drive letter)', () => {
+    const { scrubPaths } = require_('../../desktop/redact.cjs');
+    expect(scrubPaths('Only https://github.com/<owner>/<repo> is allowed')).toBe('Only https://github.com/<owner>/<repo> is allowed');
+    expect(scrubPaths("could not open '/home/me/proj/.git/config' now")).toBe("could not open '<path>' now");
+    expect(scrubPaths('bad C:\\Users\\me\\proj and D:/x/y')).toBe('bad <path> and <path>');
+  });
+});
+
 describe('status, diff, commit', () => {
   it('reports modified, new and deleted files, and a diff for a text file', async () => {
     const id = newRoot(); await vcs.clone({ rootId: id, url });
