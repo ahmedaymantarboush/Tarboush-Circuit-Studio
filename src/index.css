@@ -1410,3 +1410,11 @@ button {
 [data-theme='light'] .board-card {
   background: color-mix(in srgb, var(--board-body) 12%, #ffffff);
 }
+
+@media (max-width: 640px) {
+  /* panel tap targets */
+  .modal-card select,
+  .modal-card textarea,
+  .modal-card input:not([type=checkbox]):not([type=radio]):not([type=range]) { min-height: 44px; }
+  .modal-card input[type=range] { min-height: 44px; }
+}
