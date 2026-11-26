@@ -3,7 +3,7 @@
 ## Part
 
 - Catalog kind: `reed-switch`
-- Manufacturer and part number: KY-025 reed module (Joy-IT guide; reed capsule, LM393-type comparator, potentiometer, two LEDs).
+- Manufacturer and part number: KY-025 reed module (Joy-IT guide; reed capsule, a comparator, potentiometer, two LEDs).
 - Package / dimensions source: none. A module symbol; no outline is drawn.
 - Pins in the catalog: VCC, DO, GND. The real module also has an analog output AO (the guide lists analog out and digital out); AO is not in the catalog. The guide's pinout is an image that could not be read, so the pin order is unverified.
 
