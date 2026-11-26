@@ -14,6 +14,7 @@
 
 - PN532/C1 short form data sheet rev 1.2, Adafruit mirror, https://cdn-shop.adafruit.com/datasheets/pn532ds.pdf, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
 - PN532 User Manual UM0701-02, https://www.nxp.com/docs/en/user-guide/141520.pdf, proprietary-own, accessed 2026-11-26. Only the first part of the manual was readable in the fetch; the command list was not. Listed in docs/ledgers/sources.json.
+- Adafruit_PN532.h, https://github.com/adafruit/Adafruit-PN532/blob/master/Adafruit_PN532.h, BSD-3-Clause, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
 
 ## Model
 
@@ -25,7 +26,9 @@ Register-level device in `src/simulation/devices/i2c.ts` (class `Pn532`) at 7-bi
 - Supply 2.7 to 5.4 V on VBAT (short form sheet, page 4); the model answers only when VCC is at least 2.7 V.
 - I2C, SPI and high speed UART host interfaces (page 2 and 3). Only I2C is modelled.
 
-Not verified against pages I could read: the command bytes the model answers (GetFirmwareVersion 0x02 with IC 0x32, version 1.6; SAMConfiguration 0x14; RFConfiguration 0x32; InListPassiveTarget 0x4A; InDataExchange 0x40 with MIFARE Ultralight read 0x30 and write 0xA2) and their response layouts follow the PN532 library traffic and the manual's command list, which the fetch did not return. The tag is an NTAG215 image from the part's `cardUid` and the tag provider.
+Command bytes checked in Adafruit_PN532.h (https://github.com/adafruit/Adafruit-PN532, opened 2026-11-26, header constants): host-to-PN532 byte 0xD4 and PN532-to-host byte 0xD5, frame preamble 0x00, start code 0x00 0xFF, postamble 0x00, GetFirmwareVersion 0x02, SAMConfiguration 0x14, RFConfiguration 0x32, InListPassiveTarget 0x4A, InDataExchange 0x40, ISO14443A 106 kbps baud code 0x00, MIFARE read 0x30, Ultralight write 0xA2, default I2C address 0x48 >> 1 = 0x24. The model answers exactly those commands.
+
+Still unverified: the IC byte 0x32 and version 1.6 in the GetFirmwareVersion response (the library only reads the 32-bit word, so the header does not give the byte layout), and the response layouts of the other commands (the PN532 user manual command chapter was not readable in the fetch). The tag is an NTAG215 image from the part's `cardUid` and the tag provider.
 
 ## Test cases
 
@@ -38,7 +41,7 @@ Not verified against pages I could read: the command bytes the model answers (Ge
 - Only the commands above are answered; any other command returns a bare acknowledgement of its code. No MIFARE Classic authentication, no FeliCa, no card emulation, no NFCIP-1 peer mode.
 - The IRQ line is a pin only; there is no handshake mechanism. SPI and HSU transports are not modelled.
 - Card presence comes from the `cardPresent` and `cardUid` properties and the tag provider, not from an RF field or range.
-- The command bytes and response layouts are not fully verified against the manual (see Model).
+- Command bytes are checked against Adafruit_PN532.h; the IC byte, version and response layouts are not verified against the manual (see Model).
 
 ## Status
 
