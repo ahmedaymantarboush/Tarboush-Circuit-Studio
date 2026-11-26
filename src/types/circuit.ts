@@ -340,7 +340,7 @@ export interface CircuitTelemetry {
 export interface ProtocolEvent {
   id: string;
   timeMs: number;
-  bus: 'UART' | 'I2C' | 'I2S' | 'SPI' | '1-Wire' | 'NFC' | 'WiFi' | 'PWM';
+  bus: 'UART' | 'I2C' | 'I2S' | 'SPI' | '1-Wire' | 'NFC' | 'WiFi' | 'PWM' | 'Sim';
   boardId: string;
   summary: string;
   detail: string;
@@ -372,11 +372,7 @@ export interface TcsProject {
   wires: TcsWire[];
   activeBoardId: string;
   /** Per-project simulation options. */
-  simulation?: {
-    startFromDcOperatingPoint?: boolean;
-    /** Deterministic start-up kick for balanced circuits (e.g. relaxation oscillators). Off unless enabled; same seed, same result. */
-    noise?: { enabled?: boolean; seed?: number };
-  };
+  simulation?: { startFromDcOperatingPoint?: boolean; /** Realistic noise. A setting only for now: the engine does not read it yet. */ noise?: { enabled: boolean; seed: number } };
   customComponents?: ComponentDefinition[];
   customBoards?: BoardDefinition[];
   notes?: string;

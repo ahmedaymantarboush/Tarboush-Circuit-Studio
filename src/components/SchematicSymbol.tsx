@@ -96,6 +96,14 @@ function transistor(def: ComponentDefinition, kind: 'npn' | 'pnp' | 'nmos' | 'pm
 }
 
 /** Standard schematic drawing: IEEE/ANSI-style symbols for discretes, labelled boxes for ICs and modules. */
+/** True when the schematic symbol prints the part's own name and value, so the canvas must not print the name a second time. */
+export function symbolDrawsOwnLabel(comp: { kind: string }, def: ComponentDefinition): boolean {
+  return !!(TWO_TERMINAL_KINDS[comp.kind] ?? BEHAVIOR_BODY[def.behavior]) && def.pins.length === 2;
+}
+
+/** The name printed under a symbol: the user's label, else the part's number or name. Never the raw id. */
+export const symbolLabelText = (comp: { label?: string }, def: ComponentDefinition): string => comp.label || def.partNumber || def.name;
+
 export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, selected, onUpdateProp }) => {
   const stateCtx = {
     lit: Number(state.brightness ?? 0) > 0.05,
@@ -168,7 +176,7 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
     );
   }
 
-  const rawLabel = String(comp.label ?? comp.id);
+  const rawLabel = symbolLabelText(comp, def);
   const maxLabel = Math.max(4, Math.floor(def.width / (8.5 * 0.62)));
   const label = rawLabel.length > maxLabel ? `${rawLabel.slice(0, maxLabel - 1)}…` : rawLabel;
   const value =

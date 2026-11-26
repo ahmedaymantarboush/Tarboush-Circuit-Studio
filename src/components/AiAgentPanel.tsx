@@ -4,7 +4,9 @@ import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types
 import type { AiOperation, AiSettings, ChatMessage } from '../services/ai/types';
 import { applyOperations, diffFiles, lineDiff } from '../services/ai/changes';
 import { runTurn } from '../services/ai/agent';
-import { DEFAULT_MODELS, listModels } from '../services/ai/gemini';
+import { DEFAULT_MODELS } from '../services/ai/gemini';
+import { createProvider, type AiProvider } from '../services/ai/provider';
+import { getDesktopAi, type DesktopAi } from '../services/aiBridge';
 import { loadAiSettings, saveAiSettings } from '../services/ai/settings';
 import { webSession } from '../services/ai/webSession';
 
@@ -16,7 +18,8 @@ interface Props {
   messages: ChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   /** Called only after the user approves. The caller owns saving / undo history / engine rebuild. */
-  onApply: (next: TcsProject, notice: string) => void;
+  /** `complete` is true only when every selected change worked (all or nothing). The receiver must refuse otherwise. */
+  onApply: (next: TcsProject, notice: string, complete: boolean) => void;
 }
 
 const opLabel = (o: AiOperation) =>
@@ -70,16 +73,31 @@ const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => voi
   );
 };
 
-const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) => void; web: WebStatus; onWeb: (s: WebStatus) => void }> = ({ settings, onChange, web, onWeb }) => {
+const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) => void; web: WebStatus; onWeb: (s: WebStatus) => void; desktop: DesktopAi | null; keyStored: boolean; onKeyStored: (v: boolean) => void }> = ({ settings, onChange, web, onWeb, desktop, keyStored, onKeyStored }) => {
   const [show, setShow] = useState(false);
+  const [draftKey, setDraftKey] = useState('');
+  const providerId = settings.provider ?? 'gemini';
+  const compat = providerId === 'openai-compat';
+  const saveKey = async () => {
+    if (!desktop) return;
+    const r = await desktop.saveKey(providerId, draftKey.trim(), compat ? settings.baseUrl : undefined);
+    if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ?? 'Key saved in the OS keychain.'); } else setStatus(r.error.message);
+  };
+  const clearKey = async () => {
+    if (!desktop) return;
+    const r = await desktop.clearKey(providerId);
+    if (r.ok) { onKeyStored(r.data.connected); setStatus('Key removed.'); } else setStatus(r.error.message);
+  };
+  const ready = compat ? !!settings.baseUrl?.trim() : desktop ? keyStored : !!settings.apiKey;
   const [models, setModels] = useState<string[]>(DEFAULT_MODELS);
   const [status, setStatus] = useState('');
   const set = (patch: Partial<AiSettings>) => onChange({ ...settings, ...patch });
 
   const loadModels = async () => {
-    setStatus('Checking key…');
+    setStatus('Checking…');
     try {
-      const list = await listModels(settings.apiKey);
+      const p = createProvider(settings, { desktop, desktopKeyStored: keyStored });
+      const list = (await p?.listModels?.()) ?? [];
       setModels(list.length ? list : DEFAULT_MODELS);
       setStatus(`Key works · ${list.length} models available`);
     } catch (e) {
@@ -90,21 +108,41 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
   return (
     <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div>
-        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Google Gemini API key</label>
+        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Model provider</label>
+        <select className="input" value={providerId} onChange={(e) => set({ provider: e.target.value as AiSettings['provider'] })}>
+          <option value="gemini">Google Gemini (free tier available)</option>
+          <option value="openai-compat">Local or OpenAI-compatible server (Ollama, LM Studio…)</option>
+        </select>
+      </div>
+      {compat && (
+        <div>
+          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Server address</label>
+          <input className="input mono" spellCheck={false} placeholder="http://127.0.0.1:11434/v1" value={settings.baseUrl ?? ''} onChange={(e) => set({ baseUrl: e.target.value.trim() })} />
+          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>https, or http on this computer only. A key is optional for local servers. A saved key only works with the address it was saved for.</div>
+        </div>
+      )}
+      <div>
+        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{compat ? 'API key (optional)' : 'Google Gemini API key'}</label>
         <div style={{ display: 'flex', gap: 6 }}>
           <input
             className="input mono"
             type={show ? 'text' : 'password'}
             autoComplete="off"
             spellCheck={false}
-            placeholder="AIza…"
-            value={settings.apiKey}
-            onChange={(e) => set({ apiKey: e.target.value.trim() })}
+            placeholder={desktop ? (keyStored ? 'Saved in the OS keychain' : compat ? 'Optional' : 'AIza…') : compat ? 'Optional' : 'AIza…'}
+            value={desktop ? draftKey : settings.apiKey}
+            onChange={(e) => (desktop ? setDraftKey(e.target.value.trim()) : set({ apiKey: e.target.value.trim() }))}
           />
           <button className="btn btn-sm" onClick={() => setShow((v) => !v)} title={show ? 'Hide key' : 'Show key'}>{show ? <EyeOff size={13} /> : <Eye size={13} />}</button>
+          {desktop && <button className="btn btn-sm" disabled={draftKey.trim().length < 8} onClick={saveKey}>Save</button>}
+          {desktop && keyStored && <button className="btn btn-sm" onClick={clearKey}>Remove</button>}
         </div>
         <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
-          Create one free at aistudio.google.com/apikey. Stored only in this browser; sent only to Google. Your project's file tree and the files the AI asks for are sent with each request.
+          {desktop
+            ? 'The key is kept in your operating system keychain by the app, not in the page, and is never shown again. '
+            : 'Stored in plain text in this browser (no secure store here); use the desktop app to keep it in the OS keychain. '}
+          {!compat && 'Create one free at aistudio.google.com/apikey. '}
+          Your project's file tree and the files the AI asks for are sent with each request.
         </div>
       </div>
 
@@ -114,7 +152,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
           <div style={{ display: 'flex', gap: 6 }}>
             <input className="input mono" list="tcs-ai-models" value={settings.model} onChange={(e) => set({ model: e.target.value.trim() })} />
             <datalist id="tcs-ai-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
-            <button className="btn btn-sm" disabled={!settings.apiKey} onClick={loadModels} title="Load the models your key can use"><RefreshCw size={13} /></button>
+            <button className="btn btn-sm" disabled={!ready} onClick={loadModels} title="Load the models your key can use"><RefreshCw size={13} /></button>
           </div>
         </div>
         <div>
@@ -154,22 +192,25 @@ const DiffView: React.FC<{ before: string | null; after: string | null }> = ({ b
 };
 
 /** Review card for one proposal. Nothing is applied until "Apply". */
-const Proposal: React.FC<{
+export const Proposal: React.FC<{
   project: TcsProject;
   ops: AiOperation[];
-  onApply: (next: TcsProject, notice: string) => void;
+  baseHashes?: Record<string, string>;
+  /** `complete` is true only when every selected change worked (all or nothing). The receiver must refuse otherwise. */
+  onApply: (next: TcsProject, notice: string, complete: boolean) => void;
   onResolve: (r: 'applied' | 'discarded', note?: string) => void;
   /** Unchecked operations live on the message, so the editor preview and this card always agree. */
   deselected: number[];
   onToggle: (index: number) => void;
-}> = ({ project, ops, onApply, onResolve, deselected, onToggle }) => {
+}> = ({ project, ops, baseHashes, onApply, onResolve, deselected, onToggle }) => {
   const accepted = ops.map((_, i) => !deselected.includes(i));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const chosen = ops.filter((_, i) => accepted[i]);
-  const { project: preview, results } = useMemo(() => applyOperations(project, chosen), [project, accepted, ops]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { project: preview, results, applied } = useMemo(() => applyOperations(project, chosen, { baseHashes, atomic: true }), [project, accepted, ops, baseHashes]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileChanges = useMemo(() => diffFiles(project, preview), [project, preview]);
   const resultFor = new Map(chosen.map((op, i) => [op, results[i]]));
   const okCount = results.filter((r) => r.ok).length;
+  const failedCount = results.length - okCount;
 
   return (
     <div style={{ border: '1px solid var(--accent)', borderRadius: 8, background: 'var(--accent-soft)', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -218,15 +259,12 @@ const Proposal: React.FC<{
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <button
           className="btn btn-primary"
-          disabled={okCount === 0}
+          disabled={okCount === 0 || failedCount > 0 || !applied}
           onClick={() => {
-            const failed = results.filter((r) => !r.ok);
+            if (failedCount > 0 || !applied) return; // all or nothing
             const skipped = ops.length - chosen.length;
-            const note =
-              `Applied ${okCount} of ${ops.length} change${ops.length === 1 ? '' : 's'}` +
-              (skipped ? `; ${skipped} unchecked` : '') +
-              (failed.length ? `; ${failed.length} skipped: ${failed.map((f) => `${opLabel(f.op)} — ${f.summary}`).join(' | ')}` : '');
-            onApply(preview, `${note} (Ctrl+Z to undo)`);
+            const note = `Applied ${okCount} of ${ops.length} change${ops.length === 1 ? '' : 's'}` + (skipped ? `; ${skipped} unchecked` : '');
+            onApply(preview, `${note} (Ctrl+Z to undo)`, applied);
             onResolve('applied', note);
           }}
         >
@@ -235,7 +273,7 @@ const Proposal: React.FC<{
         <button className="btn" onClick={() => onResolve('discarded')}><Trash2 size={14} /> Discard</button>
         {results.some((r) => !r.ok) && (
           <span style={{ fontSize: 11, color: 'var(--syn-warn)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-            <AlertTriangle size={12} /> failed changes are skipped
+            <AlertTriangle size={12} /> Nothing is applied while a selected change fails. Uncheck it, or ask the AI to fix it.
           </span>
         )}
       </div>
@@ -247,16 +285,43 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
   const project = useMemo<TcsProject>(() => ({ ...appProject, customComponents }), [appProject, customComponents]);
   const [settings, setSettingsState] = useState<AiSettings>(loadAiSettings);
   const [web, setWeb] = useState<WebStatus>({ available: false, configured: false });
-  const [showSettings, setShowSettings] = useState(() => !loadAiSettings().apiKey);
+  const desktop = useMemo(() => getDesktopAi(), []);
+  const [keyStored, setKeyStored] = useState(false);
+  const [showSettings, setShowSettings] = useState(() => !loadAiSettings().apiKey && !desktop);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
+  // Desktop: the key never stays in the page or in localStorage. An older plain-text key is moved into the OS keychain once.
   const setSettings = (s: AiSettings) => {
-    setSettingsState(s);
-    saveAiSettings(s);
+    const next = desktop ? { ...s, apiKey: '' } : s;
+    setSettingsState(next);
+    saveAiSettings(next);
   };
+  const providerId = settings.provider ?? 'gemini';
+  useEffect(() => {
+    if (!desktop) return;
+    let alive = true;
+    void (async () => {
+      if (settings.apiKey && providerId === 'gemini') {
+        const r = await desktop.saveKey('gemini', settings.apiKey);
+        if (r.ok) setSettings({ ...settings, apiKey: '' });
+      }
+      const st = await desktop.status(providerId);
+      if (alive) {
+        const ok = st.ok && st.data.connected;
+        setKeyStored(ok);
+        if (!ok && !settings.baseUrl && providerId === 'gemini') setShowSettings(true);
+      }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desktop, providerId]);
+  const provider = useMemo<AiProvider | null>(
+    () => createProvider(settings, { desktop, desktopKeyStored: keyStored }) ?? (web.configured ? createProvider({ ...settings, provider: 'web-session' }) : null),
+    [settings, desktop, keyStored, web.configured],
+  );
   useEffect(() => {
     let alive = true;
     void webSession.status().then((s) => {
@@ -273,7 +338,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
   const send = async () => {
     const text = input.trim();
     if (!text || busy) return;
-    if (!settings.apiKey && !web.configured) {
+    if (!provider) {
       setShowSettings(true);
       return;
     }
@@ -283,7 +348,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const r = await runTurn({ settings, project, telemetry, history, userText: text, signal: ctrl.signal, onStatus: setBusy });
+      const r = await runTurn({ settings, provider, project, telemetry, history, userText: text, signal: ctrl.signal, onStatus: setBusy });
       // Every model message is shown (one bubble per round), the proposal hangs off the last one.
       const bubbles: ChatMessage[] = r.messages.map((m, i) => {
         const last = i === r.messages.length - 1;
@@ -291,7 +356,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
           role: 'assistant',
           text: m.text || (last ? (r.operations.length ? 'Here are my proposed changes.' : '(no message)') : ''),
           filesRead: m.filesRead.length ? m.filesRead : undefined,
-          ...(last && r.operations.length ? { operations: r.operations } : {}),
+          ...(last && r.operations.length ? { operations: r.operations, baseHashes: r.baseHashes } : {}),
         };
       });
       setMessages((all) => [...all, ...bubbles]);
@@ -310,9 +375,9 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          {settings.apiKey
-            ? <>Gemini <b className="mono" style={{ color: 'var(--text-main)' }}>{settings.model}</b></>
-            : web.configured ? <b style={{ color: 'var(--syn-warn)' }}>Gemini web session (unofficial, no key)</b> : <b style={{ color: 'var(--syn-err)' }}>No API key</b>}
+          {provider && provider.id !== 'web-session'
+            ? <>{provider.id === 'openai-compat' ? 'Local/compatible' : 'Gemini'} <b className="mono" style={{ color: 'var(--text-main)' }}>{settings.model}</b></>
+            : web.configured ? <b style={{ color: 'var(--syn-warn)' }}>Gemini web session (unofficial, no key)</b> : <b style={{ color: 'var(--syn-err)' }}>{providerId === 'openai-compat' ? 'No server address' : 'No API key'}</b>}
           {' '}· changes are proposals until you apply them
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -321,7 +386,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
         </div>
       </div>
 
-      {showSettings && <SettingsPanel settings={settings} onChange={setSettings} web={web} onWeb={setWeb} />}
+      {showSettings && <SettingsPanel settings={settings} onChange={setSettings} web={web} onWeb={setWeb} desktop={desktop} keyStored={keyStored} onKeyStored={setKeyStored} />}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '42vh', overflowY: 'auto', paddingRight: 4 }}>
         {messages.length === 0 && (
@@ -363,6 +428,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
                 <Proposal
                   project={project}
                   ops={m.operations}
+                  baseHashes={m.baseHashes}
                   onApply={onApply}
                   deselected={m.deselected ?? []}
                   onToggle={(k) => setMessages((all) => all.map((x, j) => (j === i ? { ...x, deselected: (x.deselected ?? []).includes(k) ? (x.deselected ?? []).filter((n) => n !== k) : [...(x.deselected ?? []), k] } : x)))}

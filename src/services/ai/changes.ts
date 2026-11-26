@@ -2,7 +2,8 @@ import type { BehaviorModelType, ComponentCategory, ComponentDefinition, Package
 import { COMPONENT_CATALOG, COMPONENT_CATEGORIES } from '../../catalog/componentCatalog';
 import { MCU_CATALOG, getStarterTemplatesForBoard, isEspBoard, getDefaultSdkConfig } from '../../catalog/mcuCatalog';
 import type { AiOperation, EditDetail, FileEdit, PropEntry } from './types';
-import { boardFiles, filePath, splitPath, snapshotFiles } from './workspace';
+import { boardFiles, contentHash, filePath, splitPath, snapshotFiles } from './workspace';
+import { validateProps } from './validate';
 
 export interface OpResult {
   op: AiOperation;
@@ -16,8 +17,11 @@ export interface OpResult {
 }
 
 export interface ApplyResult {
+  /** With `atomic` and any failure this is the unchanged input (a copy). */
   project: TcsProject;
   results: OpResult[];
+  /** True when every operation worked, i.e. `project` is the full result. */
+  applied: boolean;
 }
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -49,6 +53,23 @@ function locate(content: string, find: string): string {
     if (content.includes(stripped)) return stripped;
   }
   return find;
+}
+
+/** Which places a find-based edit would touch (same rule the edit itself uses), or a reason string when it cannot be resolved. */
+export function resolveFindHits(content: string, e: FileEdit): { needle: string; hits: number[] } | string {
+  if (!e.find) return `"find" is required for ${e.kind}`;
+  const needle = locate(content, e.find);
+  let hits = offsetsOf(content, needle);
+  if (hits.length === 0) return 'text to find was not found';
+  if (hits.length > 1 && !e.replaceAll) {
+    if (e.line === undefined) return `text to find matches ${hits.length} places — give its "line"/"column", add more context, or set replaceAll`;
+    const want = { line: Number(e.line), column: Number(e.column ?? 0) };
+    const dist = (o: number) => { const p = lineColOf(content, o); return Math.abs(p.line - want.line) * 10000 + Math.abs(p.column - want.column); };
+    hits = [hits.reduce((best, o) => (dist(o) < dist(best) ? o : best))];
+  } else if (!e.replaceAll) {
+    hits = [hits[0]];
+  }
+  return { needle, hits };
 }
 
 export function lineColOf(content: string, offset: number): { line: number; column: number } {
@@ -116,17 +137,9 @@ export function applyFileEdit(content: string, e: FileEdit, index: number): Edit
     case 'insert_after':
     case 'insert_before': {
       if (!e.find) return fail(`${where}: "find" is required for ${e.kind}`);
-      const needle = locate(content, e.find);
-      let hits = offsetsOf(content, needle);
-      if (hits.length === 0) return fail(`${where}: text to find was not found`);
-      if (hits.length > 1 && !e.replaceAll) {
-        if (e.line === undefined) return fail(`${where}: text to find matches ${hits.length} places — give its "line"/"column", add more context, or set replaceAll`);
-        const want = { line: Number(e.line), column: Number(e.column ?? 0) };
-        const dist = (o: number) => { const p = lineColOf(content, o); return Math.abs(p.line - want.line) * 10000 + Math.abs(p.column - want.column); };
-        hits = [hits.reduce((best, o) => (dist(o) < dist(best) ? o : best))];
-      } else if (!e.replaceAll) {
-        hits = [hits[0]];
-      }
+      const res = resolveFindHits(content, e);
+      if (typeof res === 'string') return fail(`${where}: ${res}`);
+      const { needle, hits } = res;
       const replacement = e.kind === 'replace' ? text : e.kind === 'delete' ? '' : e.kind === 'insert_after' ? needle + text : text + needle;
       let out = '';
       let last = 0;
@@ -157,12 +170,29 @@ function fileList(p: TcsProject, boardId: string) {
   return p.fileGroups[key];
 }
 
-function locateFile(p: TcsProject, path: string | undefined) {
+/** Board ids look like "<kind>-<n>"; a path starting with such an id that is not a real board is a typo, not a folder. */
+const BOARD_ID_LIKE = /^[a-z0-9]+(?:-[a-z0-9]+)*-\d+$/i;
+
+function locateFile(p: TcsProject, path: string | undefined, ctx?: OpCtx) {
   if (!path) return fail('"path" is required');
+  if (path.length > 240 || /[\\\0]/.test(path) || path.split('/').some((seg, i, a) => seg === '..' || (seg === '' && i > 0 && i < a.length - 1)))
+    return fail(`"${path.slice(0, 60)}" is not a valid file path`);
   const loc = splitPath(p, path!);
   if (!loc) return fail(`"${path}" must look like "<boardId>/<file name>" with an existing board`);
+  const clean = path.trim().replace(/^\.?\/+/, '');
+  const slash = clean.indexOf('/');
+  const prefix = slash > 0 ? clean.slice(0, slash) : '';
+  const hasBoardPrefix = prefix !== '' && p.boards.some((b) => b.id === prefix);
+  const ids = p.boards.map((b) => b.id).join(', ');
+  if (!hasBoardPrefix && p.boards.length > 1) return fail(`"${path}" must start with a board id (${ids}) because this project has several boards`);
+  if (!hasBoardPrefix && prefix && BOARD_ID_LIKE.test(prefix)) return fail(`"${path}" starts with "${prefix}", which is not a board in this project (boards: ${ids})`);
   const files = fileList(p, loc!.board.id);
-  return { board: loc!.board, name: loc!.name, files, index: files.findIndex((f) => f.name === loc!.name) };
+  const index = files.findIndex((f) => f.name === loc!.name);
+  // The file changed after the assistant read it (the user kept typing): refuse instead of editing the wrong lines.
+  const base = ctx?.baseHashes?.[filePath(loc!.board.id, loc!.name)];
+  if (ctx?.guardStale && base !== undefined && index >= 0 && contentHash(files[index].content) !== base)
+    return fail(`"${path}" changed since the assistant read it — ask again so it reads the current text`);
+  return { board: loc!.board, name: loc!.name, files, index };
 }
 
 function parseJsonObject(text: string | undefined, label: string): Record<string, unknown> {
@@ -344,6 +374,10 @@ function customOnly(p: TcsProject, kind: string | undefined): ComponentDefinitio
 interface OpCtx {
   edits: EditDetail[];
   warnings: string[];
+  /** content hash of each file the assistant was shown (path -> hash) */
+  baseHashes?: Record<string, string>;
+  /** set for operations that change or remove an existing file */
+  guardStale?: boolean;
 }
 
 const lineCount = (t: string) => (t === '' ? 0 : t.split('\n').length - (t.endsWith('\n') ? 1 : 0));
@@ -369,7 +403,8 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
       return `Create ${op.path}`;
     }
     case 'write_file': {
-      const f = locateFile(p, op.path);
+      ctx.guardStale = true;
+      const f = locateFile(p, op.path, ctx);
       // A missing "content" must never turn into an empty file.
       if (typeof op.content !== 'string') return fail(`write_file needs the COMPLETE new file in "content" — none was received, so ${op.path} was left untouched`);
       const content = stripGutter(op.content);
@@ -388,7 +423,8 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
       return `${f.index >= 0 ? 'Rewrite' : 'Create'} ${op.path}`;
     }
     case 'edit_file': {
-      const f = locateFile(p, op.path);
+      ctx.guardStale = true;
+      const f = locateFile(p, op.path, ctx);
       if (f.index < 0) return fail(`"${op.path}" does not exist`);
       if (!op.edits?.length) return fail('edit_file needs at least one edit');
       let content = f.files[f.index].content;
@@ -403,14 +439,17 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
       return `Edit ${op.path} (${op.edits!.length} change${op.edits!.length > 1 ? 's' : ''})`;
     }
     case 'delete_file': {
-      const f = locateFile(p, op.path);
+      ctx.guardStale = true;
+      const f = locateFile(p, op.path, ctx);
       if (f.index < 0) return fail(`"${op.path}" does not exist`);
       f.files.splice(f.index, 1);
       return `Delete ${op.path}`;
     }
     case 'move_file':
     case 'copy_file': {
-      const src = locateFile(p, op.from);
+      ctx.guardStale = true;
+      const src = locateFile(p, op.from, ctx);
+      ctx.guardStale = false;
       if (src.index < 0) return fail(`"${op.from}" does not exist`);
       const dst = locateFile(p, op.to);
       if (dst.index >= 0) return fail(`"${op.to}" already exists`);
@@ -434,6 +473,9 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
       if (op.rotation) comp.rotation = op.rotation;
       if (op.label) comp.label = op.label;
       const props = readObject(op.props, op.propsJson, 'props');
+      const check = validateProps(def!, props);
+      if (check.errors.length) return fail(`${def!.name}: ${check.errors.join('; ')}`);
+      ctx.warnings.push(...check.warnings);
       if (Object.keys(props).length) comp.props = props;
       p.components.push(comp);
       return `Add ${def!.name} "${id}"`;
@@ -442,6 +484,12 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
       const comp = p.components.find((c) => c.id === op.id);
       if (!comp) return fail(`Unknown component "${op.id}"`);
       const props = readObject(op.props, op.propsJson, 'props');
+      const cdef = findDefinition(p, comp!.kind);
+      if (cdef) {
+        const check = validateProps(cdef, props);
+        if (check.errors.length) return fail(`"${op.id}": ${check.errors.join('; ')}`);
+        ctx.warnings.push(...check.warnings);
+      }
       if (Object.keys(props).length) comp!.props = { ...(comp!.props ?? {}), ...props };
       if (op.label !== undefined) comp!.label = op.label;
       if (op.x !== undefined) comp!.x = op.x;
@@ -554,13 +602,20 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
  * Applies operations in order to a COPY of the project. A failing operation is reported and skipped;
  * later operations still run. The input project is never mutated.
  */
-export function applyOperations(project: TcsProject, ops: AiOperation[]): ApplyResult {
+export interface ApplyOptions {
+  /** Hash of each file as the assistant read it. Edits to a file whose hash no longer matches are refused. */
+  baseHashes?: Record<string, string>;
+  /** All or nothing: if any operation fails, return the project unchanged (results still say what failed). */
+  atomic?: boolean;
+}
+
+export function applyOperations(project: TcsProject, ops: AiOperation[], opts: ApplyOptions = {}): ApplyResult {
   const work = clone(project);
   const results: OpResult[] = [];
   for (const op of ops) {
     const backup = clone(work);
     try {
-      const ctx: OpCtx = { edits: [], warnings: [] };
+      const ctx: OpCtx = { edits: [], warnings: [], baseHashes: opts.baseHashes };
       const summary = applyOne(work, op, ctx);
       results.push({ op, ok: true, summary, ...(ctx.edits.length ? { edits: ctx.edits } : {}), ...(ctx.warnings.length ? { warnings: ctx.warnings } : {}) });
     } catch (e) {
@@ -569,7 +624,8 @@ export function applyOperations(project: TcsProject, ops: AiOperation[]): ApplyR
       results.push({ op, ok: false, summary: e instanceof Error ? e.message : String(e) });
     }
   }
-  return { project: work, results };
+  const applied = results.every((r) => r.ok);
+  return { project: opts.atomic && !applied ? clone(project) : work, results, applied };
 }
 
 // ───────────────────────────── diffs ─────────────────────────────

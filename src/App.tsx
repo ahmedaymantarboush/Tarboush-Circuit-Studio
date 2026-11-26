@@ -1,10 +1,13 @@
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import { FolderTreePanel } from './components/FolderTreePanel';
+import { RadioPanel, type RadioSource } from './components/RadioPanel';
+import { NoisePanel } from './components/NoisePanel';
+import { getNoise, withNoise } from './services/simulationSettings';
 import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -341,7 +344,13 @@ export function App() {
   const [cpuSnapshots, setCpuSnapshots] = useState<CpuDebugSnapshot[]>([]);
 
   const [showGitHub, setShowGitHub] = useState(false);
+  const activeBoardIdRef = useRef('');
+  const getEmulationLevel = useCallback(() => engineRef.current?.getBoardMonitor(activeBoardIdRef.current)?.level ?? null, []);
   const [showFolder, setShowFolder] = useState(false);
+  const [showRadio, setShowRadio] = useState(false);
+  // The RadioEngine class lands from the MCU team; until then the panel says it is not available.
+  const radioSource: RadioSource | null = null;
+  const [showNoise, setShowNoise] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -559,6 +568,7 @@ export function App() {
 
   const activeBoard =
     project.boards.find((b) => b.id === project.activeBoardId) ?? project.boards[0];
+  activeBoardIdRef.current = activeBoard?.id ?? '';
   const activeBoardDef = activeBoard
     ? getBoardDefinition(activeBoard.boardKind, customBoards)
     : undefined;
@@ -668,7 +678,9 @@ export function App() {
     showToast(`Saved "${project.name}" to My Projects`);
   };
 
-  const applyAiProject = (applied: TcsProject, notice: string) => {
+  const applyAiProject = (applied: TcsProject, notice: string, complete = false) => {
+    // All or nothing: refuse anything that did not come from a fully working selection, whatever called us.
+    if (complete !== true) { showToast('Nothing was applied: a selected change failed.'); return; }
     // Custom parts live in app state (and localStorage), not inside the project object.
     const { customComponents: nextParts, ...next } = applied;
     const parts = nextParts ?? customComponents;
@@ -704,7 +716,7 @@ export function App() {
     if (!pending?.operations) return null;
     const full = { ...project, customComponents };
     const chosen = pending.operations.filter((_, i) => !(pending.deselected ?? []).includes(i));
-    const { project: preview } = applyOperations(full, chosen);
+    const { project: preview } = applyOperations(full, chosen, { baseHashes: pending.baseHashes, atomic: true });
     const changes = diffFiles(full, preview);
     return changes.length ? changes : null;
   }, [aiMessages, project, customComponents]);
@@ -1115,8 +1127,12 @@ export function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onNewProject={() => setShowNewProjectModal(true)}
         onOpenFolder={() => setShowFolder(true)}
+        onOpenRadio={() => setShowRadio(true)}
+        onOpenNoise={() => setShowNoise(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
+      {showRadio && <RadioPanel radio={radioSource} lang={uiLang} onClose={() => setShowRadio(false)} />}
+      {showNoise && <NoisePanel noise={getNoise(project)} lang={uiLang} onChange={(n) => setProjectState((p) => withNoise(p, n))} onClose={() => setShowNoise(false)} />}
       {showFolder && <FolderTreePanel ws={workspace} lang={uiLang} onClose={() => setShowFolder(false)} />}
       {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.markDiskChanged} />}
 
@@ -1237,6 +1253,8 @@ export function App() {
       {isWorkspaceRoute && (
         <div className="studio-shell" style={{ flex: 1, minHeight: 0 }}>
           <EditorMenuBar
+            getEmulationLevel={getEmulationLevel}
+            uiLang={uiLang}
             projectName={project.name}
             isMobile={viewport.isMobile}
             onRenameProject={(name) => setProject((p) => ({ ...p, name }), false)}
@@ -1354,6 +1372,7 @@ export function App() {
             onOpenVerify={(t = 'verify') => setVerifyModalTab(t)}
             onOpenShare={() => setShowShareModal(true)}
             onOpenFlashUsb={() => setShowFlashModal(true)}
+            onOpenNoise={() => setShowNoise(true)}
             onOpenRecord={() => setShowRecordModal(true)}
             onStartTour={() => setShowTour(true)}
           />

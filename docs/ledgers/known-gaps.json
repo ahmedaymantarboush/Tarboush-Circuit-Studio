@@ -5,12 +5,12 @@
     {
       "id": "mcu-uart-no-pad-edges",
       "area": "mcu-emulation",
-      "summary": "esp32sim models the console UART per byte: real S3 and classic hello_world produce no edges on the UART TX pad, so a UART wired to another part gets no waveform.",
+      "summary": "esp32sim models the console UART per byte: real S3 and classic hello_world produce no edges on the UART TX pad, so a UART wired to another part gets no waveform. Edge synthesis and decode primitives now exist in the spike (spikes/esp32sim/pins/uartPad.mjs, from bytes, not captured from silicon).",
       "severity": "high",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "docs/notes/mcu-esp32-docs-study.md",
-      "nextStep": "Decide: extend the patch to emit UART pad edges, or bridge serial bytes directly to UART-connected parts (byte-level link).",
+      "evidence": "spikes/esp32sim/pins/uartPad.mjs",
+      "nextStep": "Decision made (lead): wire synthesized edges to the pad. Esp32PinRunner.sendUart/takeUartPadEdges do it in the spike (unit-tested with a fake emulator). Still open: call it from the console UART path, forward through AsyncPinRunner and the Worker, test with the real WASM, and let a UART-connected part decode the edges.",
       "added": "2026-11-25"
     },
     {
@@ -27,23 +27,23 @@
     {
       "id": "mcu-pin-latency-one-frame",
       "area": "mcu-emulation",
-      "summary": "The async pin layer returns drives one solver frame old and drops queued time past maxQueuedMs (reported in stats). Sub-frame timing is lost; fast bit-banged output is a window average.",
+      "summary": "The async pin layer returns drives one solver frame old and drops queued time past maxQueuedMs (reported in stats). Sub-frame timing is lost; fast bit-banged output is a window average. Lag and drop stats plus describeLatency (generic-model) now exist.",
       "severity": "medium",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/pin-async-check.mjs",
-      "nextStep": "Show lag and dropped time in the monitor; label pins generic-model.",
+      "evidence": "spikes/esp32sim/pins/asyncPinRunner.mjs",
+      "nextStep": "Wire describeLatency into the monitor UI.",
       "added": "2026-11-25"
     },
     {
       "id": "mcu-adc-linear",
       "area": "mcu-emulation",
-      "summary": "Volts to ADC count is a linear 12-bit approximation: no attenuation, calibration curve or noise.",
+      "summary": "S3 attenuation ranges (950/1250/1750/3100 mV) are modelled in the interpreter and spike (source: Espressif ESP-IDF ADC docs). Calibration curve and noise are not modelled.",
       "severity": "medium",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/README.md",
-      "nextStep": "Model the S3/C3 attenuation ranges from the TRM (not read yet) before calling it vendor-model.",
+      "evidence": "spikes/esp32sim/pins/pinBridge.mjs",
+      "nextStep": "Add calibration curve and noise; classic ESP32 and C3 ranges are not verified.",
       "added": "2026-11-25"
     },
     {

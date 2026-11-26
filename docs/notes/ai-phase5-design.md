@@ -1,0 +1,56 @@
+# Phase 5 AI: provider interface and key storage
+
+Status: implemented on branch `p5/ai-provider` (off `p5/ai-safety`). Secure-store behaviour on Windows and macOS is **unverified**: it is tested only with a fake `safeStorage`, and no real Electron run was possible.
+
+No external documentation is cited here. The OpenAI-compatible request shape (`POST {base}/chat/completions`, `response_format: {type: "json_object"}`, `choices[0].message.content`, `finish_reason: "length"`) is implemented from general knowledge and is exercised only against a fake fetch. It still needs a check against a real local server (Ollama or LM Studio) by Ahmed.
+
+## Provider interface (`src/services/ai/provider.ts`)
+`AiProvider { id, generate({system, contents, temperature, model, signal}) -> {reply, raw}, listModels? }`.
+`runTurn` takes `input.provider`; without one it uses the settings (`provider` set) or the old behaviour (key means Gemini, no key means the web-session fallback), so existing tests and users are unaffected.
+
+| id | file | key | notes |
+|---|---|---|---|
+| gemini | gemini.ts | required (browser) / in OS keychain (desktop) | strict, flat, then no-schema negotiation unchanged |
+| openai-compat | providers/openaiCompat.ts | optional | works with local servers, free; output contract added to the prompt |
+| web-session | webSession.ts | none | unofficial fallback, unchanged |
+| fake | providers/fake.ts | none | scripted replies, records calls, errors when the script runs out |
+
+`createProvider` returns `null` when nothing usable is configured, so no request is attempted. No paid service is selected by default.
+
+## Keys (desktop)
+- `desktop/aiIpc.cjs`, channels: `ai:status`, `ai:saveKey`, `ai:clearKey`, `ai:request`, `ai:cancel`. No channel returns a key.
+- Keys are encrypted with `safeStorage` through the same `createTokenStore` as the GitHub token (now with `blobName` and `validate` options), one file per provider: `ai-key-<provider>.bin`. Without OS encryption the key is session-only and nothing is written.
+- `ai:request` is a proxy. The page sends provider, URL, method, body and a request id. Main checks the URL, adds the key header itself, and returns `{status, body}`. Client headers are not accepted at all.
+  - Gemini: only `https://generativelanguage.googleapis.com/v1beta/...`, no credentials in URL, no `..`.
+  - OpenAI-compatible: https anywhere, or http on `127.0.0.1`, `localhost`, `[::1]`; the request URL must sit under the given base URL.
+  - GET or POST only, body at most 2 MB, reply at most 8 MB, 180 s timeout, redirects refused, key scrubbed from replies and errors, cancel by request id.
+  - Every call must come from the app's own main frame (`isAppFrame`).
+- OpenAI-compatible keys are bound to the origin they were saved for (the saved base URL, origin plus path, is stored inside the encrypted blob with the key; the page's own baseUrl is ignored when a key is saved). A request whose address has a different origin is refused before anything is sent, so a compromised page cannot redirect a saved key to another host. Changing the address means saving the key again.
+- The CSP is unchanged: requests go through main, not the renderer.
+- Renderer: on desktop `apiKey` is never kept in settings or localStorage; an old plain-text key is moved into the keychain once. In a plain browser the key stays in localStorage and the settings say so.
+
+## Tests
+`aiProviders.test.ts` (agent loop with the fake provider: read, edit, repair loop, blind-edit discard, failure; request shapes; desktop transport), `aiKeyProxy.test.ts` (allowlist, key injection, no key in replies, caps, cancel, blob names, packaging).
+
+## Not done in this slice
+Truncated-file guard, all-or-nothing apply, repair-loop round budget, MAX_TOKENS retry, prompt-injection delimiting, history compaction.
+
+
+## Hardening after QA
+Private, link-local and metadata IP literals (and .local/.internal names) are refused over https. Replies are read as a stream and cut off at 8 MB instead of buffering with res.text(). Pin tests cover userinfo, hostname/port look-alikes, other loopback ports and content-length.
+
+Origin and key are stored separated by a newline (it cannot occur in a URL or a key). A blob without a bound address is treated as not saved. Also refused over https: `localhost.` with a trailing dot, `*.localhost`, and 100.64.0.0/10 (carrier-grade NAT). **Not covered:** DNS rebinding, where a public-looking name resolves to a private IP. Closing that needs a resolve-and-check step in main.
+
+## Agent loop (branch p5/ai-agent-loop)
+Repairs now have their own budget (2) and no longer share the file-read round limit, so a turn with several read rounds can still be repaired. For a file shown to the model clipped at 120,000 characters, a `write_file`, and any `replace_lines` or `splice` that reaches past the last complete line the model saw, are dropped with an explanation (they would delete unseen text). Find-based edits and line edits inside the visible part are still allowed. Find-based edits are not checked against the clipped part. The file-read cap is 5 rounds, pinned by a test. Still open: MAX_TOKENS retry, all-or-nothing apply, prompt-injection delimiting, history compaction.
+
+## Prompt-injection delimiting (branch p5/ai-inject)
+Project data and file contents are wrapped in blocks with a random per-request id (PROJECT_DATA_id, FILE_DATA_id). Project name, labels, paths, custom part names and fault text are flattened to one line, so they cannot start a fake section or forge the closing marker. This lowers the risk; it does not remove it, because the model may still follow text inside data. The real protection is that nothing is applied without the user approving the proposal. Full diff display of proposals in the UI is not done yet.
+
+Clipped-file guard, complete rules: for a file shown clipped, these are dropped: write_file; replace_lines or splice that start or reach past the last complete line the model saw (a splice deleteLength must also end inside it); delete, and any edit with replaceAll, whose find text also occurs in the hidden tail. Over-strict on purpose: if the first line alone is longer than the clip, replace_lines is refused (find-based edits, prepend and append still work). Find-based single edits are not checked against the hidden tail.
+
+All find-based kinds (replace, delete, insert_after, insert_before) on a clipped file: the places the edit would touch are resolved with the same rule the edit uses (first match, or nearest to the line hint, or all with replaceAll) and every one must end inside the complete lines the model saw. A match straddling the clip boundary, or inside the partly shown last line, is dropped. An empty find fails at apply as before.
+## All-or-nothing apply (branch p5/ai-atomic)
+`applyOperations` has an `atomic` option and an `applied` flag: with `atomic`, any failure returns the project unchanged while results still list what failed. The panel previews best-effort (so the user sees every diff and each failure) but disables Apply while any selected change fails. The user can uncheck the failing change or ask the AI to fix it. Behaviour change: before, failed changes were skipped and the rest applied.
+
+All-or-nothing, as built: the panel and the editor preview both call applyOperations with `atomic: true`, so a failing selected change leaves the preview unchanged and lists the failure. Apply is disabled while a selected change fails, the click does nothing, and `applyAiProject` in App.tsx refuses any project that is not marked complete. The user can uncheck the failing change or ask the AI to fix it.

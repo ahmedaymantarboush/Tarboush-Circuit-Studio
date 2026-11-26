@@ -32,3 +32,6 @@ mobile/android/app/src/main/assets/public/
 desktop/node_modules/
 coverage/
 e2e/out/
+
+# Optional engine add-ons (built locally)
+desktop/vendor/esp32sim/
