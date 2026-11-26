@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, Cpu, Edit3, Plus, Search, X } from 'lucide-react';
 import type { BoardDefinition, ComponentDefinition } from '../types/circuit';
 import { COMPONENT_CATEGORIES } from '../catalog/componentCatalog';
+import { AccuracyBadge } from './AccuracyBadge';
 import { MCU_CATALOG, isEspBoard } from '../catalog/mcuCatalog';
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
   onCreateNewComponent: () => void;
   onOpenDatasheet: (query: string, url?: string) => void;
   onClose: () => void;
+  lang?: string;
 }
 
 const SYNONYMS: Record<string, string[]> = {
@@ -25,6 +27,7 @@ const SYNONYMS: Record<string, string[]> = {
 };
 
 export const ComponentPickerModal: React.FC<Props> = ({
+  lang,
   components,
   onAddComponent,
   onAddBoard,
@@ -153,6 +156,7 @@ export const ComponentPickerModal: React.FC<Props> = ({
                       <div style={{ fontSize: 11, color: 'var(--syn-text)', marginTop: 4, lineHeight: 1.35 }}>
                         {comp.description.slice(0, 88)}
                       </div>
+                      <div style={{ marginTop: 4 }}><AccuracyBadge kind={comp.kind} lang={lang} /></div>
                     </div>
                     <div style={{ display: 'flex', gap: 4 }}>
                       <button
