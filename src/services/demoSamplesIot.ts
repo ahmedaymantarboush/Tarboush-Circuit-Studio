@@ -742,7 +742,9 @@ void loop() {
   uint8_t uid[7];
   uint8_t uidLength = 0;
   if (nfc.readPassiveTargetID(0, uid, &uidLength)) {
-    bool granted = uidLength == 7 && memcmp(uid, BADGE_UID, 7) == 0;
+    // Byte loop, not memcmp: the interpreter's C library has no memcmp.
+    bool granted = uidLength == 7;
+    for (int i = 0; i < 7 && granted; i++) if (uid[i] != BADGE_UID[i]) granted = false;
     digitalWrite(LED_OK, granted ? HIGH : LOW);
     digitalWrite(LED_NO, granted ? LOW : HIGH);
     Serial.print("Badge UID");
