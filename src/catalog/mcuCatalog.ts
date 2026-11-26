@@ -13,6 +13,7 @@ function dualHeaderPins(
     stmPin?: number;
     fiveVoltTolerant?: boolean;
     strappingNote?: string;
+    arduinoName?: string;
     inputOnly?: boolean;
   }>,
   rightSpecs: Array<{
@@ -27,6 +28,7 @@ function dualHeaderPins(
     stmPin?: number;
     fiveVoltTolerant?: boolean;
     strappingNote?: string;
+    arduinoName?: string;
     inputOnly?: boolean;
   }>,
   startY = 36,
@@ -48,6 +50,7 @@ function dualHeaderPins(
       stmPin: p.stmPin,
       fiveVoltTolerant: p.fiveVoltTolerant,
       strappingNote: p.strappingNote,
+      arduinoName: p.arduinoName,
       inputOnly: p.inputOnly,
     });
   });
@@ -66,6 +69,7 @@ function dualHeaderPins(
       stmPin: p.stmPin,
       fiveVoltTolerant: p.fiveVoltTolerant,
       strappingNote: p.strappingNote,
+      arduinoName: p.arduinoName,
       inputOnly: p.inputOnly,
     });
   });
@@ -214,6 +218,23 @@ const nanoLayout = dualHeaderPins(
   36,
   16
 );
+
+/** ST Nucleo-64 (F446RE and L476RG): the ARDUINO connectors CN5, CN6, CN8, CN9 as in UM1724 (Table 19 for the F446RE, Table 23 for the L476RG: the same pin map). Pin ids are the STM32 port pins (PA5), as the HAL code path drives them; `arduinoName` gives the D/A names. A4/A5 are PC1/PC0 (ADC) as shipped (SB56/SB51 ON); I2C is D14/D15 = PB9/PB8. The ST morpho connectors CN7/CN10 are not modelled. GPIO number = port base (A 0, B 16, C 32) + pin. */
+const nucleo64Layout = (() => {
+  const base: Record<string, number> = { A: 0, B: 16, C: 32 };
+  const p = (name: string, port: 'A' | 'B' | 'C', bit: number, type: PinType, extra: { adc?: number } = {}) => ({ id: `P${port}${bit}`, label: `${name}/P${port}${bit}`, type, gpio: base[port] + bit, stmPort: port, stmPin: bit, arduinoName: name, ...extra });
+  const left = [
+    { id: 'IOREF', label: 'IOREF', type: 'vcc' as PinType }, { id: 'RESET', label: 'NRST', type: 'passive' as PinType }, { id: '3V3', label: '3.3V', type: 'vcc' as PinType },
+    { id: '5V', label: '5V', type: 'vcc' as PinType }, { id: 'GND', label: 'GND', type: 'gnd' as PinType }, { id: 'GND2', label: 'GND', type: 'gnd' as PinType }, { id: 'VIN', label: 'VIN', type: 'vcc' as PinType },
+    p('A0', 'A', 0, 'adc', { adc: 0 }), p('A1', 'A', 1, 'adc', { adc: 1 }), p('A2', 'A', 4, 'adc', { adc: 2 }), p('A3', 'B', 0, 'adc', { adc: 3 }), p('A4', 'C', 1, 'adc', { adc: 4 }), p('A5', 'C', 0, 'adc', { adc: 5 }),
+  ];
+  const right = [
+    p('D15', 'B', 8, 'i2c_scl'), p('D14', 'B', 9, 'i2c_sda'), { id: 'AREF', label: 'AVDD', type: 'passive' as PinType }, { id: 'GND3', label: 'GND', type: 'gnd' as PinType },
+    p('D13', 'A', 5, 'spi_sck'), p('D12', 'A', 6, 'spi_miso'), p('D11', 'A', 7, 'spi_mosi'), p('D10', 'B', 6, 'spi_cs'), p('D9', 'C', 7, 'pwm'), p('D8', 'A', 9, 'gpio'),
+    p('D7', 'A', 8, 'gpio'), p('D6', 'B', 10, 'pwm'), p('D5', 'B', 4, 'pwm'), p('D4', 'B', 5, 'gpio'), p('D3', 'B', 3, 'pwm'), p('D2', 'A', 10, 'gpio'), p('D1', 'A', 2, 'uart_tx'), p('D0', 'A', 3, 'uart_rx'),
+  ];
+  return dualHeaderPins(left, right, 44, 18);
+})();
 
 const megaLayout = dualHeaderPins(
   [
@@ -1344,16 +1365,16 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 224,
-    height: uno.height,
+    height: nucleo64Layout.height,
     bodyColor: '#f8fafc',
     accentColor: '#0284c7',
     supportedLanguages: ['stm32hal', 'arduino', 'hex'],
     defaultLanguage: 'stm32hal',
     datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f446re.pdf',
     specs: { CPU: 'ARM Cortex-M4F', Clock: '180 MHz', Flash: '512 KB', Logic: '3.3V' },
-    pins: uno.pins,
+    pins: nucleo64Layout.pins,
     hasUsb: true,
-    builtInLedGpio: 13,
+    builtInLedGpio: 5,
   },
   {
     kind: 'nucleo-l476rg',
@@ -1368,16 +1389,16 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 224,
-    height: uno.height,
+    height: nucleo64Layout.height,
     bodyColor: '#e2e8f0',
     accentColor: '#0369a1',
     supportedLanguages: ['stm32hal', 'arduino', 'hex'],
     defaultLanguage: 'stm32hal',
     datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32l476rg.pdf',
     specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '1 MB', Logic: '3.3V' },
-    pins: uno.pins,
+    pins: nucleo64Layout.pins,
     hasUsb: true,
-    builtInLedGpio: 13,
+    builtInLedGpio: 5,
   },
   // ESP32-S3 on the board provides Wi-Fi and Bluetooth: https://docs.arduino.cc/hardware/uno-r4-wifi/
   { ...makeUnoBoard(
