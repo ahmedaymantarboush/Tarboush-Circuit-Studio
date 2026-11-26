@@ -4417,6 +4417,69 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** A call the interpreter does not implement: tell the user once, instead of silently doing nothing. */
+  /**
+   * Servo library semantics. AVR: arduino-libraries/Servo src/avr/Servo.cpp (544..2400 us, 4 us min/max resolution, write() below 544 is degrees,
+   * read() = map(readMicroseconds() + 1, ...), a fresh servo reads 1500 + 2 us). ESP32: madhephaestus/ESP32Servo (500 us write threshold, attach clamps
+   * min/max to 500..2500, read() = map(us, min, max, 0, 180), 0 and ignored writes while detached). ESP32Servo's timer-tick rounding is not modelled.
+   */
+  private invokeServo(obj: any, method: string, args: any[]): any {
+    const avr = this.boardDef.family === 'avr8';
+    const map = (x: number, a: number, b: number, c: number, d: number) => Math.trunc(((x - a) * (d - c)) / (b - a)) + c; // Arduino map(): C long division
+    if (obj.smin === undefined) { obj.smin = 544; obj.smax = 2400; obj.active = false; obj.rd = avr ? 1502 : undefined; }
+    const i8 = (v: number) => (v << 24) >> 24;
+    const drive = (us: number) => {
+      if (!obj.active || obj.pin < 0) return;
+      const angle = Math.max(0, Math.min(180, ((us - obj.smin) / (obj.smax - obj.smin)) * 180));
+      this.setGpioState(obj.pin, { mode: 'pwm', digitalHigh: true, pwmDuty: angle / 180 });
+      this.callbacks.onServoAngle?.(obj.pin, angle);
+    };
+    const writeUs = (v: number) => {
+      if (!avr && !obj.active) return; // ESP32Servo ignores writes while detached
+      v = Math.max(obj.smin, Math.min(obj.smax, Math.trunc(v)));
+      obj.rd = v;
+      drive(v);
+    };
+    switch (method) {
+      case 'attach': {
+        obj.pin = Number(args[0] ?? 9);
+        let mn = args.length >= 3 ? Math.trunc(Number(args[1])) : 544;
+        let mx = args.length >= 3 ? Math.trunc(Number(args[2])) : 2400;
+        if (avr) {
+          obj.smin = 544 - i8(Math.trunc((544 - mn) / 4)) * 4;
+          obj.smax = 2400 - i8(Math.trunc((2400 - mx) / 4)) * 4;
+        } else {
+          if (mn < 500) mn = 500;
+          if (mx > 2500) mx = 2500;
+          obj.smin = mn;
+          obj.smax = mx;
+        }
+        obj.active = true;
+        return 0;
+      }
+      case 'detach':
+        obj.active = false;
+        if (obj.pin >= 0) this.setGpioState(obj.pin, { mode: 'output', digitalHigh: false, pwmDuty: 0 });
+        return 0;
+      case 'attached': return obj.active ? 1 : 0;
+      case 'write': {
+        let v = Math.trunc(Number(args[0] ?? 90));
+        if (v < (avr ? 544 : 500)) v = map(Math.max(0, Math.min(180, v)), 0, 180, obj.smin, obj.smax);
+        writeUs(v);
+        return 0;
+      }
+      case 'writeMicroseconds': writeUs(Number(args[0] ?? 1500)); return 0;
+      case 'readMicroseconds': return avr ? obj.rd : obj.active && obj.rd !== undefined ? obj.rd : 0;
+      case 'read': {
+        if (!avr && !obj.active) return 0;
+        if (!avr && obj.rd === undefined) return this.libcFail('Servo.read', 'read() before the first write() depends on the ESP32Servo timer width and is not modelled; 0 was used', 0);
+        return map(avr ? obj.rd + 1 : obj.rd, obj.smin, obj.smax, 0, 180);
+      }
+      default:
+        this.reportUnsupported(`Servo.${method}`);
+        return 0;
+    }
+  }
+
   private reportUnsupported(name: string): void {
     if (C_TYPE_KEYWORDS.has(name) || this.unsupportedSeen.has(name)) return;
     this.unsupportedSeen.add(name);
@@ -5091,6 +5154,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
 
     // Servo
+    if (obj.__servo && (this.boardDef.family === 'avr8' || /^esp-/.test(this.boardDef.family))) return this.invokeServo(obj, method, args);
     if (obj.__servo) {
       if (method === 'attach') obj.pin = Number(args[0] ?? 9);
       if (method === 'write') {
