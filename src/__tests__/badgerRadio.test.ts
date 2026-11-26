@@ -17,3 +17,14 @@ describe('Badger 2350 radio', () => {
     expect(s.some((e) => e.url === 'https://www.adafruit.com/product/6464')).toBe(true);
   });
 });
+
+// Badger 2350 specs from https://shop.pimoroni.com/products/badger-2350 and https://www.adafruit.com/product/6464:
+// 2.7" four-level greyscale e-paper, RP2350A at 250MHz.
+describe('Badger 2350 specs', () => {
+  const b = MCU_CATALOG.find((k) => k.kind === 'badger-2350')!;
+  it('shows the 2.7in display and 250MHz clock the sellers list', () => {
+    expect(b.clockMhz).toBe(250);
+    expect(b.specs.CPU).toBe('RP2350 250MHz');
+    expect(b.specs.Display).toBe('2.7" e-Ink');
+  });
+});

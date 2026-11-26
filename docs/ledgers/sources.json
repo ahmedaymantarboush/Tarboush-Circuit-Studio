@@ -713,6 +713,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Read for facts only: RM2 module (CYW43439) gives Wi-Fi and Bluetooth, 2.7in e-paper, RP2350A at 250MHz. No text copied."
+    },
+    {
+      "name": "Pimoroni Badger 2350 product page (2.7in e-paper, 250MHz)",
+      "url": "https://shop.pimoroni.com/products/badger-2350",
+      "licence": "proprietary (Pimoroni product page)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for facts only: 2.7in four-level greyscale e-paper, RP2350A at 250MHz. No text copied."
     }
   ]
 }
