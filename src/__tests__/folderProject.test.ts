@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { desktopBackend, webReadonlyBackend, type FolderBackend } from '../services/folderBackend';
+import { desktopBackend, webFsBackend, webReadonlyBackend, type FolderBackend } from '../services/folderBackend';
 import { listTree, createFile, createDir, renameEntry, deleteEntry, saveFileChecked, readFileWithHash } from '../services/folderTree';
 import { PROJECT_FILE, emptyFolderState, openFolderProject, saveFolderProject, serializeFolderProject, textHash } from '../services/folderProject';
 import { normalizeTcsProject } from '../services/exportService';
@@ -29,11 +29,11 @@ async function desktop(dirName: string): Promise<{ b: FolderBackend; dir: string
 }
 
 describe('serialize', () => {
-  it('is stable: key order does not matter, hostDevices is never written, ends with a newline', () => {
+  it('is stable: key order does not matter, hostDevices is kept with the project, ends with a newline', () => {
     const a = { ...base(), hostDevices: { camera: { b: { id: 'x', label: 'USB' } } } } as TcsProject;
-    const b = Object.fromEntries(Object.entries(base()).reverse()) as unknown as TcsProject;
+    const b = Object.fromEntries(Object.entries(a).reverse()) as unknown as TcsProject;
     const sa = serializeFolderProject(a, 'T'); const sb = serializeFolderProject(b, 'T');
-    expect(sa).toBe(sb); expect(sa).not.toContain('hostDevices'); expect(sa.endsWith('}\n')).toBe(true);
+    expect(sa).toBe(sb); expect(JSON.parse(sa).hostDevices).toEqual({ camera: { b: { id: 'x', label: 'USB' } } }); expect(sa.endsWith('}\n')).toBe(true);
     expect(sa.indexOf('"format"')).toBeLessThan(sa.indexOf('"name"')); expect(sa.indexOf('"name"')).toBeLessThan(sa.indexOf('"boards"'));
     expect(JSON.parse(sa).exportedAt).toBe('T');
   });
@@ -96,11 +96,12 @@ describe('open and save on a real desktop folder', () => {
       expect(fs.readFileSync(path.join(dir, PROJECT_FILE), 'utf8')).toBe(content);
     }
   });
-  it('a project.tcs inside .git or a subfolder is not the project; hostDevices in an old file is ignored on save', async () => {
+  it('a project.tcs in a subfolder is not the project; the chosen devices are saved with the project and come back on open', async () => {
     const { b, dir } = await desktop('nested'); fs.mkdirSync(path.join(dir, 'sub')); fs.writeFileSync(path.join(dir, 'sub', PROJECT_FILE), '{}');
     expect(await openFolderProject(b)).toEqual({ status: 'no-project' });
     await saveFolderProject(b, { ...base(), hostDevices: { mic: { m: { id: 'x', label: 'Desk mic' } } } } as TcsProject, emptyFolderState());
-    expect(fs.readFileSync(path.join(dir, PROJECT_FILE), 'utf8')).not.toContain('Desk mic');
+    expect(JSON.parse(fs.readFileSync(path.join(dir, PROJECT_FILE), 'utf8')).hostDevices).toEqual({ mic: { m: { id: 'x', label: 'Desk mic' } } });
+    expect(((await openFolderProject(b)) as any).project.hostDevices.mic.m.label).toBe('Desk mic');
   });
   it('desktop backend exposes the rootId the git calls use, after a pick', async () => {
     const { b } = await desktop('root'); expect(typeof b.rootId).toBe('string'); expect(b.rootId!.length).toBeGreaterThan(8);
@@ -185,6 +186,15 @@ describe('folder tree', () => {
     }
     expect((await renameEntry(b, 'c.txt', '.git/c.txt')).status).toBe('error');
   });
+  it('the picked root itself can never be deleted, renamed, or recreated: ".", "./", "a/.", and friends are refused', async () => {
+    const { b, dir } = await desktop('root-guard'); fs.writeFileSync(path.join(dir, 'keep.txt'), 'k'); fs.mkdirSync(path.join(dir, 'a'));
+    for (const bad of ['.', './', './/', './.', 'a/..', 'a/../.', '\\.', '.\\']) {
+      expect((await deleteEntry(b, bad)).status).toBe('error'); expect(fs.existsSync(path.join(dir, 'keep.txt'))).toBe(true);
+      expect((await renameEntry(b, bad, 'moved')).status).toBe('error'); expect((await renameEntry(b, 'a', bad)).status).toBe('error');
+      expect((await createDir(b, bad)).status).toBe('error'); expect((await createFile(b, bad, 'x')).status).toBe('error');
+    }
+    expect(fs.existsSync(path.join(dir, 'keep.txt'))).toBe(true); expect(fs.existsSync(path.join(dir, 'a'))).toBe(true);
+  });
   it('refuses to delete a folder that holds a nested .git, and the root is never deletable', async () => {
     const { b, dir } = await desktop('nested-git');
     fs.mkdirSync(path.join(dir, 'vendor/lib/.git'), { recursive: true }); fs.writeFileSync(path.join(dir, 'vendor/lib/.git/HEAD'), 'x');
@@ -201,5 +211,27 @@ describe('folder tree', () => {
     const b = webReadonlyBackend(async () => [f('p/src/a.ino'), f('p/README.md')] as unknown as FileList); await b.pick();
     expect((await listTree(b)).nodes.map((n) => n.name)).toEqual(['src', 'README.md']);
     for (const r of [await createFile(b, 'x', ''), await createDir(b, 'd'), await renameEntry(b, 'README.md', 'r'), await deleteEntry(b, 'README.md'), await saveFileChecked(b, 'README.md', 'y', null)]) expect(r).toEqual({ status: 'read-only' });
+  });
+});
+
+describe('web File System Access backend', () => {
+  // Minimal in-memory directory handles: enough for rename, which must keep binary bytes exactly.
+  class FileH { kind = 'file' as const; constructor(public name: string, public data: Blob) {}
+    async getFile() { return this.data; }
+    async createWritable() { const self = this; return { async write(d: Blob | string) { self.data = typeof d === 'string' ? new Blob([d]) : d; }, async close() {} }; } }
+  class DirH { kind = 'directory' as const; kids = new Map<string, FileH | DirH>(); constructor(public name: string) {}
+    async getFileHandle(n: string, o?: { create?: boolean }) { let k = this.kids.get(n); if (!k && o?.create) { k = new FileH(n, new Blob([])); this.kids.set(n, k); } if (!(k instanceof FileH)) throw new Error('nf'); return k; }
+    async getDirectoryHandle(n: string, o?: { create?: boolean }) { let k = this.kids.get(n); if (!k && o?.create) { k = new DirH(n); this.kids.set(n, k); } if (!(k instanceof DirH)) throw new Error('nf'); return k; }
+    async removeEntry(n: string) { this.kids.delete(n); }
+    async *entries() { for (const e of this.kids) yield e; } }
+  it('rename keeps binary bytes exactly (no text round trip) and never overwrites', async () => {
+    const root = new DirH('proj'); const bytes = new Uint8Array([0, 255, 128, 10, 13, 0xc3, 0x28, 1]);
+    root.kids.set('logo.png', new FileH('logo.png', new Blob([bytes]))); root.kids.set('x.txt', new FileH('x.txt', new Blob(['x'])));
+    const b = webFsBackend(async () => root as unknown as FileSystemDirectoryHandle); await b.pick();
+    await b.rename('logo.png', 'images/logo2.png');
+    const moved = await ((await (root.kids.get('images') as DirH).getFileHandle('logo2.png')).getFile());
+    expect(new Uint8Array(await new Response(moved).arrayBuffer())).toEqual(bytes); expect(root.kids.has('logo.png')).toBe(false);
+    await expect(b.rename('x.txt', 'images/logo2.png')).rejects.toThrow(/exists/i);
+    for (const bad of ['.', './', 'a/..']) await expect(b.remove(bad)).rejects.toThrow();
   });
 });

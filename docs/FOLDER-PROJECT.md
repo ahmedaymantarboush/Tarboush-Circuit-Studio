@@ -12,7 +12,7 @@ A project folder is any folder with a `project.tcs` file at its root. The folder
 - Path: `<folder>/project.tcs`. A `project.tcs` in a subfolder is ignored.
 - Content: the normal project JSON, read through `normalizeTcsProject` (so older files still open).
 - Written with 2-space indent, a fixed top-level key order, nested keys sorted, and a trailing newline. The same project always gives the same text, so git diffs show only real changes.
-- `hostDevices` (chosen camera, microphone, serial port) is never written. It is specific to one machine and stays in the app.
+- `hostDevices` (the camera, microphone and speaker the user chose for each part) is saved in `project.tcs`, as in GITHUB-PROJECTS.md. Device ids are specific to one browser or machine, so on another machine a missing device makes the app ask the user to pick again.
 - `exportedAt` changes only when the content changed. Saving an unchanged project writes nothing.
 
 ## Safety rules

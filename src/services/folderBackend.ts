@@ -42,7 +42,9 @@ export function checkRelPath(rel: unknown, { allowEmpty = false } = {}): string[
   const segs = norm.split('/').filter(Boolean);
   if (segs.some((s) => s === '..')) throw new Error('path is outside the project root');
   if (segs.some((s) => BLOCKED.has(s.toLowerCase()))) throw new Error('path is not allowed: .git and node_modules are off limits');
-  return segs.filter((s) => s !== '.');
+  const clean = segs.filter((s) => s !== '.');
+  if (clean.length === 0 && !allowEmpty) throw new Error('invalid path: the project folder itself');
+  return clean;
 }
 
 const tooLarge = () => new Error('file too large');
@@ -136,8 +138,9 @@ export function webFsBackend(picker: () => Promise<FileSystemDirectoryHandle>): 
       const dstDir = await dirAtCreate(b);
       if (await tryEntry(dstDir, bn)) throw new Error('Already exists.');
       if (src.kind === 'directory') throw new Error('Renaming a folder is not supported in this browser. Use the desktop app.');
-      const text = await (await (src as FileSystemFileHandle).getFile()).text();
-      const w = await (await dstDir.getFileHandle(bn, { create: true })).createWritable(); await w.write(text); await w.close();
+      // Copy the bytes as a Blob, never through text: binary files (images, firmware) must survive a rename.
+      const blob = await (src as FileSystemFileHandle).getFile();
+      const w = await (await dstDir.getFileHandle(bn, { create: true })).createWritable(); await w.write(blob); await w.close();
       await (await dirAt(a) as any).removeEntry(an);
     },
     async scan() {
