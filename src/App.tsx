@@ -2196,6 +2196,7 @@ export function App() {
         <BoardOptionsModal
           board={boardOptionsBoard}
           boardDef={boardOptionsDef}
+          lang={uiLang}
           canDelete={project.boards.length > 1}
           onUpdateBoard={(patch) =>
             setProject((p) => ({

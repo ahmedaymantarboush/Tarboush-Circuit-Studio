@@ -24,13 +24,19 @@ export interface TcsImportResult {
 /** Largest picture kept on a board's camera setting (characters of the data URL, about 8 MB). */
 export const MAX_CAMERA_IMAGE_CHARS = 8_000_000;
 
+/** One rule for both the upload box and loading a file. SVG pictures are allowed: an <img> never runs their scripts. */
+export function checkCameraImage(url: unknown): 'ok' | 'too-big' | 'not-image' {
+  if (typeof url !== 'string' || !url.startsWith('data:image/')) return 'not-image';
+  return url.length <= MAX_CAMERA_IMAGE_CHARS ? 'ok' : 'too-big';
+}
+
 /** Copies only source and a data:image picture from a loaded camera setting; anything else is dropped. */
 function sanitizeBoardCamera(c: unknown): BoardCameraConfig | undefined {
   if (!c || typeof c !== 'object' || Array.isArray(c)) return undefined;
   const { source, imageDataUrl } = c as { source?: unknown; imageDataUrl?: unknown };
   if (source === 'pattern' || source === 'webcam') return { source };
   if (source !== 'image') return undefined;
-  if (typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image/') && imageDataUrl.length <= MAX_CAMERA_IMAGE_CHARS) return { source, imageDataUrl };
+  if (checkCameraImage(imageDataUrl) === 'ok') return { source, imageDataUrl: imageDataUrl as string };
   return { source: 'pattern' };
 }
 
