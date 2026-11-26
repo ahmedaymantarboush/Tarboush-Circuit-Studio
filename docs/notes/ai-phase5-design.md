@@ -98,3 +98,18 @@ The model keeps reading English summaries and errors. Only the display is transl
 Canonical text vs display: a chat bubble keeps the English notice in `text` (this is what the model is shown on the next turn) and the Arabic in `display`, which only the panel draws. `turnToBubbles` builds both. A two-turn test checks that the second provider call has no Arabic.
 
 Undo and redo of AI parts, in the whole App: `aiAppUndo.test.tsx` renders the real App, sends a message through the AI panel (only `fetch` is faked, returning a Gemini-shaped reply that creates a custom part), clicks Apply, then the real Undo and Redo buttons, and checks the saved custom parts each time. It fails if either undo or redo stops restoring parts.
+
+## Injection hardening, round 2
+
+- `oneLine` also replaces `<<<` and `>>>`, so no project text can look like a data-block marker.
+- Component props go through `propsText`: at most 12 keys, each value cut to 60 characters, 400 characters in total.
+- The repair message ("could not be applied") flattens and caps each studio line and says the lines are data. Earlier chat messages and proposal paths replayed to the model lose marker look-alikes and line breaks in paths. The system prompt says earlier assistant text that came from project data is still data.
+- The proposal card shows how many files changed and flags files where the proposal ADDS network code (WiFi, HTTP, sockets, URLs) or file-access or code-running calls (SD, SPIFFS, fopen, os.system, eval, exec). It looks at added and changed lines and at new matched strings, never at totals, so removing one risky line cannot hide a new one; unchanged risky lines stay quiet. It is a pointer to what to read first, not a scanner: the user still reads the diff.
+- Not solved here: a model that obeys text in a file can still propose a harmful change. The defence is the all-or-nothing check, the diff and the user's approval.
+- Props are cut before any cleanup runs: nested values are shown as {object} or [list of N] and never walked or stringified.
+- The risk scan is bounded: blank runs are collapsed, each line is scanned in 4,000-character pieces with overlap, a file over 1,000,000 characters is flagged instead of scanned, and the patterns avoid leading wildcards. Tests run 200,000-character hostile lines.
+
+- Risk scan whitespace: before splitting into pieces, every run of blanks of any kind (space, tab, vt, ff, cr, nbsp, unicode spaces, zero-width) becomes one space, so the length or kind of a gap cannot hide a call. Network patterns also cover mqtt names with underscores, more URL schemes, `requests .get(`, http.client, wget and curl.
+
+- Risk scan, calls split over lines (fetch then (url) on the next line, open( then the path) are joined back before scanning, in one linear pass. Importing a network module (socket, requests, urllib, http, ssl, paho...) or a file module (os, io, pathlib, glob...) is a flag by itself, so an alias or from-import cannot hide the later call. Known gap: dynamic names (getattr, string-built calls) are not detected; the diff review is the backstop.
+- Blank lines between the pieces of a split call do not break the join. The import flag also matches a module after other names in the same import (import sys, socket as s; up to 8 names), and socketserver/socks, shutil and subprocess.
