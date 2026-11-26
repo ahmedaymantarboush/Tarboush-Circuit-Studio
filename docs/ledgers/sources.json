@@ -729,6 +729,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "VDSS -100 V, ID -23 A (25 C), RDS(on) 0.117 ohm max at VGS -10 V and ID -11 A, VGS(th) -2.0 to -4.0 V at -250 uA, VGS max +/-20 V, VSD max -1.6 V at IS -11 A, PD 140 W, TO-220AB leads 1 gate 2 drain 3 source. Used for mosfet-irf9540 spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MB10S 0.8 A surface mount glass passivated bridge rectifier datasheet (Diodes Incorporated DS39045 Rev 3-2)",
+      "url": "https://www.diodes.com/assets/Datasheets/MB10S.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VRRM 1000 V, IO 0.8 A (0.5 A on the small pad), VF typ 0.93 V and max 1.1 V per element at 0.8 A, IFSM 30 A, IR max 5 uA at 1000 V, CT 8 pF, pins 1 +, 2 ~, 3 -, 4 ~. Used for the bridge-rectifier spec text and card. Referenced not copied; parameters only."
     }
   ]
 }

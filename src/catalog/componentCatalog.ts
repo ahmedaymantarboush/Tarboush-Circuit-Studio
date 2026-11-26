@@ -529,8 +529,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'MINUS', label: '-', side: 'right', offset: 42, type: 'gnd' },
     ],
     'bridge-rectifier',
-    'https://www.vishay.com/docs/88661/mb2s.pdf',
-    { Vrrm: '1000V', Io: '0.8A' },
+    'https://www.diodes.com/assets/Datasheets/MB10S.pdf',
+    { Vrrm: '1000V', Io: '0.8A', Vf: '1.1V max @0.8A per diode' },
     { forwardVoltage: 1.0 }
   ),
   makePart(

@@ -787,7 +787,7 @@ export function solveCircuitElectricalNetwork(
   // Shockley junctions (diode, LED, zener): the I(V) curve is pinned through the catalog's
   // (reference current, forwardVoltage) point, so the prop dial stays meaningful, then solved
   // exactly. Diode n=1.8 at 5 mA, LED n=2 at 15 mA unless the instance overrides vfCurrentMa.
-  // A bridge rectifier is four rectifier junctions (MB10S: 1.0 V at 0.4 A per leg).
+  // A bridge rectifier is four rectifier junctions: generic 1.0 V at 0.4 A per leg (the Diodes Inc MB10S sheet gives VF 0.93 V typ and 1.1 V max at 0.8 A per element).
   const junctionList: Junction[] = [];
   for (const { comp, def } of compMap.values()) {
     const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph';
