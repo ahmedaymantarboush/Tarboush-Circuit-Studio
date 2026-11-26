@@ -1489,6 +1489,30 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Used only to read which peripheral (ADC1 channel, I2C1, USART1/2, SPI1/2, TIM1) each F411 header pin carries by default. Generated from ST data; the ST datasheet AF table could not be fetched (PDF not reachable). No code copied. Opened 2026-11-26."
+    },
+    {
+      "name": "WCH CH32V003 datasheet (CH32V003DS0 V1.8)",
+      "url": "https://ch32-riscv-ug.github.io/CH32V003/datasheet_en/CH32V003DS0.PDF",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "TSSOP20 pin order (1 PD4 ... 20 PD3) and FT (5 V tolerant) marks on PC1, PC2, PC5, PC6. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "openwch arduino_core_ch32: variant_CH32V003F4.cpp",
+      "url": "https://raw.githubusercontent.com/openwch/arduino_core_ch32/main/variants/CH32V00x/CH32V003F4/variant_CH32V003F4.cpp",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "digitalPin[] order D0 PA1 ... D17 PD7 and the A0..A7 pin comments. The numeric value of the A constants is UNVERIFIED. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "openwch arduino_core_ch32: variant_CH32V003F4.h",
+      "url": "https://raw.githubusercontent.com/openwch/arduino_core_ch32/main/variants/CH32V00x/CH32V003F4/variant_CH32V003F4.h",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "LED_BUILTIN is PNUM_NOT_DEFINED (no onboard LED). Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
