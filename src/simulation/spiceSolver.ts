@@ -491,11 +491,15 @@ export function solveCircuitElectricalNetwork(
       const vccKey = pinEndpointKey(comp.id, 'VCC');
       // Determine if driven by MCU pin in same net
       let drivenHigh = false;
+      let outputDriven = false; // a board pin on this net is an output (high or low)
+      let analogDriven = false; // a board pin on this net is a PWM or DAC source
       for (const { board, def: bDef } of boardMap.values()) {
         for (const p of bDef.pins) {
           if (uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) {
             const drv = lookupPinDrive(mcuPinDrives, board.id, p.id, p.gpioNumber);
+            if (drv && drv.mode === 'output') outputDriven = true;
             if (drv && drv.mode === 'output' && drv.digitalHigh) drivenHigh = true;
+            if (drv && (drv.mode === 'pwm' || drv.mode === 'dac')) analogDriven = true;
           }
         }
       }
@@ -503,13 +507,16 @@ export function solveCircuitElectricalNetwork(
       const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
       const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
       let energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
+      // Active low with IN only on board pins that drive nothing (INPUT, high impedance, before pinMode, at reset): the optocoupler LED has no current path, so the relay is off.
+      const undrivenActiveLow = !!props.activeLow && !outputDriven && !analogDriven;
       // An active-low module whose IN is not on a signal pin of a board (a battery, a source, a switch, a transistor, a board supply pin) follows the SOLVED IN voltage
       // through its input stage. A board signal pin keeps the digital pin-drive rule (the pin voltage is the drive).
       let onSignalPin = false;
       for (const { board, def: bDef } of boardMap.values()) {
         for (const p of bDef.pins) if (p.type !== 'vcc' && p.type !== 'gnd' && uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) onSignalPin = true;
       }
-      const followsSolved = !!props.activeLow && project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === ch.inPin) || (w.to.nodeId === comp.id && w.to.pinId === ch.inPin)) && !onSignalPin;
+      const followsSolved = !!props.activeLow && project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === ch.inPin) || (w.to.nodeId === comp.id && w.to.pinId === ch.inPin)) && (!onSignalPin || (analogDriven && !outputDriven));
+      if (onSignalPin && undrivenActiveLow) energized = false;
       if (followsSolved) {
         energized = false;
         if (!options.relayProbe && hasSupply) {

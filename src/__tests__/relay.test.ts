@@ -81,8 +81,24 @@ describe('active-low relay: which IN nets follow the solved voltage', () => {
     expect(hi.v(0)).toBeLessThan(0.1);
     expect(ids(lo.e).filter((i: string) => i.startsWith('relay-in-'))).toEqual([]);
   });
-  it('a board signal pin left as an input reads on (the solver reads an undriven input pin as 0 V, so this equals the digital rule)', () => {
-    expect(build('relay-1ch', 'void setup(){ pinMode(7, INPUT); } void loop(){}', { activeLow: true }).v(0)).toBeGreaterThan(4.9);
+  it('a board signal pin left as INPUT, never configured, or INPUT_PULLUP gives off: the optocoupler LED has no current path', () => {
+    const act = { activeLow: true };
+    expect(build('relay-1ch', 'void setup(){ pinMode(7, INPUT); } void loop(){}', act).v(0)).toBeLessThan(0.1);
+    expect(build('relay-1ch', 'void setup(){} void loop(){}', act).v(0)).toBeLessThan(0.1);
+    expect(build('relay-1ch', 'void setup(){ pinMode(7, INPUT_PULLUP); } void loop(){}', act).v(0)).toBeLessThan(0.1);
+  });
+  it('relay-2ch active-low: a driven-low channel is on while the unconfigured channel beside it is off', () => {
+    const a = build('relay-2ch', 'void setup(){ pinMode(7, OUTPUT); digitalWrite(7, LOW); } void loop(){}', { activeLow: true });
+    expect(a.v(0)).toBeGreaterThan(4.9);
+    expect(a.v(1)).toBeLessThan(0.1);
+  });
+  it('a PWM pin on IN follows the solved voltage: a 2.5 V average is off, a 0.4 V average is on', () => {
+    const pwm = (duty: number) => build('relay-1ch', `void setup(){ pinMode(9, OUTPUT); analogWrite(9, ${duty}); } void loop(){}`, { activeLow: true }, false, 'D9').v(0);
+    expect(pwm(128)).toBeLessThan(0.1);
+    expect(pwm(20)).toBeGreaterThan(4.9);
+  });
+  it('the default high-trigger mode on an unconfigured pin stays off', () => {
+    expect(build('relay-1ch', 'void setup(){} void loop(){}').v(0)).toBeLessThan(0.1);
   });
   it('IN on the board 5V pin follows the solved voltage: off', () => {
     expect(build('relay-1ch', SK(''), { activeLow: true }, false, '5V').v(0)).toBeLessThan(0.1);
