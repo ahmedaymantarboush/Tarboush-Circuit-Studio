@@ -373,7 +373,7 @@ export interface TcsProject {
   wires: TcsWire[];
   activeBoardId: string;
   /** Per-project simulation options. */
-  simulation?: { startFromDcOperatingPoint?: boolean; /** Realistic noise. A setting only for now: the engine does not read it yet. */ noise?: { enabled: boolean; seed: number } };
+  simulation?: { startFromDcOperatingPoint?: boolean; /** Realistic noise. The solver reads it only as a seeded, constant op-amp input offset (start-up kick, up to 2 mV). */ noise?: { enabled: boolean; seed: number } };
   customComponents?: ComponentDefinition[];
   customBoards?: BoardDefinition[];
   notes?: string;
