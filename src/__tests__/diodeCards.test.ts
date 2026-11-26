@@ -35,11 +35,25 @@ describe('1N4007 against Vishay 88503', () => {
     const { vd, iMa } = fwd('diode-1n4007', 4);
     expect(iMa).toBeGreaterThan(900); expect(iMa).toBeLessThan(1100);
     expect(vd).toBeLessThan(1.1);
-    expect(vd).toBeCloseTo(1.0, 1); // the card states about 1.0 V
+    expect(vd).toBeCloseTo(0.996, 2); // the card states about 1.0 V; 0.996 is the n = 1.8 fit through 0.75 V at 5 mA (n = 1.5 gives 0.956)
   });
   it('reverse leakage at 5 V is far below the 5 uA datasheet maximum at rated voltage', () => { expect(rev('diode-1n4007', 5)).toBeLessThan(5); });
   it('catalog spec shows the datasheet 1.1 V maximum at 1 A, 1000 V and 1 A', () => {
     const s = part('diode-1n4007').specs as Record<string, string>;
     expect(s.Vf).toBe('1.1V max @1A'); expect(s.Vrrm).toBe('1000V'); expect(s.If).toBe('1A');
+  });
+});
+
+describe('the n = 1.8 fit is pinned at a second current on each diode', () => {
+  // V(I) = Vref + n VT ln(I / 5 mA) with n = 1.8, VT = 25.85 mV: 0.7 V (1N4148) and 0.75 V (1N4007) at 5 mA. n = 1.5 moves these by 0.02 to 0.04 V.
+  it('1N4148 at about 1 mA is 0.625 V and at about 100 mA is 0.839 V', () => {
+    const lo = fwd('diode-1n4148', 4375); const hi = fwd('diode-1n4148', 41.6);
+    expect(lo.iMa).toBeGreaterThan(0.95); expect(lo.iMa).toBeLessThan(1.05); expect(lo.vd).toBeCloseTo(0.625, 2);
+    expect(hi.iMa).toBeGreaterThan(95); expect(hi.iMa).toBeLessThan(105); expect(hi.vd).toBeCloseTo(0.839, 2);
+  });
+  it('1N4007 at about 1 mA is 0.675 V and at about 100 mA is 0.889 V', () => {
+    const lo = fwd('diode-1n4007', 4325); const hi = fwd('diode-1n4007', 41.1);
+    expect(lo.iMa).toBeGreaterThan(0.95); expect(lo.iMa).toBeLessThan(1.05); expect(lo.vd).toBeCloseTo(0.675, 2);
+    expect(hi.iMa).toBeGreaterThan(95); expect(hi.iMa).toBeLessThan(105); expect(hi.vd).toBeCloseTo(0.889, 2);
   });
 });
