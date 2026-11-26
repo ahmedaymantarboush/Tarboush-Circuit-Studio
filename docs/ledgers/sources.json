@@ -1209,6 +1209,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Pin 1 OUT, pin 2 GND, pin 3 VCC (secondary source; the same page later calls pin three the output, so it is not fully consistent). Referenced not copied."
+    },
+    {
+      "name": "C&K SS series miniature slide switches (Mouser copy)",
+      "url": "https://www.mouser.com/datasheet/2/60/ss-1280350.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "SS-12D1305/1505 (1P2T, non-shorting): contact rating 0.3 A at 6 VDC, initial contact resistance 70 mohm max, insulation resistance 100 Mohm min, 10,000 cycles with load. SS-12D00 itself is not listed in the text read; the sheet's drawings were not read, so the pin order is unverified. Referenced not copied; parameters only."
+    },
+    {
+      "name": "SS-12D00 vertical slide switch product page (HAOSWITCH/LEJUNSWITCH)",
+      "url": "https://www.liukg.com/en/products/ss-12d00",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "SS-12D00: SPDT, 0.3 A, 50 VDC, contact resistance 30 mohm max, insulation 100 Mohm min, 50,000 cycles min. A vendor page, not a drawing: pin order not given. Referenced not copied; parameters only."
     }
   ]
 }
