@@ -1221,6 +1221,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       WL_CONNECTED: 3, WL_NO_SSID_AVAIL: 1, WL_CONNECT_FAILED: 4, WL_DISCONNECTED: 6, WL_IDLE_STATUS: 0, WL_SCAN_COMPLETED: 2, WL_CONNECTION_LOST: 5, WL_NO_SHIELD: 255,
       WIFI_STA: 1, WIFI_AP: 2, WIFI_AP_STA: 3, WIFI_OFF: 0,
       ESP_OK: 0,
+      // Arduino bit orders (same values on the AVR, ESP32 and STM32 Arduino cores): shiftOut/shiftIn read these
+      LSBFIRST: 0,
+      MSBFIRST: 1,
       OUTPUT: 1,
       INPUT: 0,
       INPUT_PULLUP: 2,
