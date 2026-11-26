@@ -1,3 +1,4 @@
+import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import { FolderTreePanel } from './components/FolderTreePanel';
@@ -254,9 +255,9 @@ export function App() {
     loadSavedWorkspaces()
   );
   const [customBoards] = useState<BoardDefinition[]>([]);
-  const [toast, setToast] = useState<string | null>(
-    initialLoad.diagnostics.length > 0 ? initialLoad.diagnostics[0] : null
-  );
+  const [toast, setToast] = useState<string | null>(null);
+  /** All notices from the last project open. Kept until closed, so none is hidden behind another. */
+  const [openNotices, setOpenNotices] = useState<string[]>(initialLoad.diagnostics);
 
   // Editor & UI layout state
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
@@ -975,7 +976,8 @@ export function App() {
       setSelectedNodeId(next.activeBoardId || null);
       setActiveFileIndex(0);
       navigate('editor');
-      showToast(diagnostics[0] || notice);
+      setOpenNotices(diagnostics);
+      showToast(notice);
     } catch (e) {
       showToast(`Could not open project: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -1042,7 +1044,8 @@ export function App() {
         setProject(norm);
         rebuildEngine(norm);
         navigate('editor');
-        showToast(diagnostics[0] || `Loaded "${norm.name}"`);
+        setOpenNotices(diagnostics);
+        showToast(`Loaded "${norm.name}"`);
       } catch {
         showToast('Invalid .tcs JSON file.');
       }
@@ -2416,6 +2419,8 @@ export function App() {
           }}
         />
       )}
+
+      <OpenNotices notices={openNotices} lang={uiLang} onClose={() => setOpenNotices([])} />
 
       {toast && (
         <div className="banner-toast">
