@@ -1333,6 +1333,8 @@ button {
   color: var(--text-muted);
   white-space: nowrap;
 }
+/* The mono font would break Arabic letters apart, so the readout uses the normal font in right-to-left. */
+[dir='rtl'] .speed-readout { font-family: inherit; }
 .speed-readout-behind {
   color: var(--warning);
 }

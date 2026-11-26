@@ -396,7 +396,7 @@ export const EBAR: Record<EBKey, string> = {
   sbLog: 'احفظ السجل',
   sbClear: 'مسح',
   sbSend: 'ابعت',
-  sbPh: 'ابعت أمر UART للشريحة الشغّالة...',
+  sbPh: 'ابعت أمر \u2066UART\u2069 للشريحة الشغّالة...',
   sbEmpty: 'دوس "شغّل" علشان يظهر ناتج السيريال و ESP_LOG...',
   sbNoBoard: 'مفيش بورد',
   speedGroup: 'سرعة المحاكاة',
