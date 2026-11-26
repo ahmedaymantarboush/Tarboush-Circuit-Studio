@@ -1354,7 +1354,7 @@ export function solveCircuitElectricalNetwork(
           stampResistor(nA, nB, 0.25);
         } else {
           const lHenry = Math.max(1e-9, props.inductanceMh != null ? Number(props.inductanceMh) * 1e-3 : Number(props.inductanceUh ?? 100000) * 1e-6);
-          const h = Math.max(1e-6, stepH);
+          const h = Math.max(1e-12, stepH);
           const iPrev = memory.inductorCurrents[comp.id];
           const vPrev = memory.inductorVoltages[comp.id] ?? 0;
           const beStep = forceBE || iPrev === undefined;
@@ -1377,7 +1377,7 @@ export function solveCircuitElectricalNetwork(
         if (!options.dcOp) {
           // Trapezoidal companion (geq = 2C/h + history current); first step after a
           // breakpoint (no committed current) uses backward Euler (order 1).
-          const h = Math.max(1e-6, stepH);
+          const h = Math.max(1e-12, stepH);
           const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
           const prevIc = memory.capacitorCurrents[comp.id];
           const beStep = forceBE || prevIc === undefined;
@@ -1730,7 +1730,7 @@ export function solveCircuitElectricalNetwork(
           memory.capacitorCurrents[comp.id] = 0; // no displacement current at the operating point
         } else {
           const cFarads = capFarads(comp, props);
-          const h = Math.max(1e-6, stepH);
+          const h = Math.max(1e-12, stepH);
           const vPrev = memory.capacitorVoltages[comp.id] ?? 0;
           const iPrev = memory.capacitorCurrents[comp.id];
           memory.capacitorCurrents[comp.id] =
@@ -1746,7 +1746,7 @@ export function solveCircuitElectricalNetwork(
           memory.inductorVoltages[comp.id] = 0;
         } else {
           const lHenry = Math.max(1e-9, props.inductanceMh != null ? Number(props.inductanceMh) * 1e-3 : Number(props.inductanceUh ?? 100000) * 1e-6);
-          const h = Math.max(1e-6, stepH);
+          const h = Math.max(1e-12, stepH);
           const iPrev = memory.inductorCurrents[comp.id];
           const vPrev = memory.inductorVoltages[comp.id] ?? 0;
           memory.inductorCurrents[comp.id] =
