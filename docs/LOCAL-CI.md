@@ -15,7 +15,17 @@ macOS: use Terminal. Windows: use PowerShell or Git Bash. Commands are identical
 npm run gate
 ```
 
-It runs, in order, and stops at the first failure:
+`npm run gate` is the one command for CI and for a person with a normal terminal. On a machine or tool with a 2-minute limit, run the three parts instead (together they cover every step exactly once):
+
+```
+npm run gate:static    typecheck, lint, ledgers, known-gaps, parts, golden circuits, build
+npm run gate:unit-1    first half of the unit tests
+npm run gate:unit-2    second half of the unit tests
+```
+
+A part prints `GATE PART PASSED: <part>`. Only the full `npm run gate` prints `GATE PASSED`. Land only when all three parts (or the full gate) are green on the same commit.
+
+The full gate runs, in order, and stops at the first failure:
 
 | Step | What it checks | Command alone |
 |---|---|---|

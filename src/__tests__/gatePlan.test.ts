@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { realRoot } from './helpers/repoFixture';
+
+const load = () => import(/* @vite-ignore */ pathToFileURL(path.join(realRoot, 'scripts/gate-plan.mjs')).href) as Promise<{ PARTS: string[]; buildSteps: (o?: { fast?: boolean; only?: string }) => Array<[string, string, string[]]> }>;
+const names = (s: Array<[string, string, string[]]>) => s.map((x) => x[0]);
+
+describe('gate plan: the full gate and its parts', () => {
+  it('the full gate keeps the same steps in the same order as before', async () => {
+    const { buildSteps } = await load();
+    expect(names(buildSteps())).toEqual(['typecheck', 'lint', 'ledgers', 'known-gaps self-test', 'parts', 'unit tests', 'golden circuits', 'build']);
+    expect(names(buildSteps({ fast: true }))).toEqual(['typecheck', 'lint', 'ledgers', 'known-gaps self-test', 'parts', 'unit tests', 'golden circuits']);
+  });
+  it('the parts are static, unit-1 and unit-2', async () => {
+    const { PARTS } = await load(); expect(PARTS).toEqual(['static', 'unit-1', 'unit-2']);
+  });
+  it('static holds every non-unit step; the two unit parts shard the unit tests 1/2 and 2/2 with the same excludes', async () => {
+    const { buildSteps } = await load();
+    expect(names(buildSteps({ only: 'static' }))).toEqual(['typecheck', 'lint', 'ledgers', 'known-gaps self-test', 'parts', 'golden circuits', 'build']);
+    const u1 = buildSteps({ only: 'unit-1' }); const u2 = buildSteps({ only: 'unit-2' }); const full = buildSteps().find((s) => s[0] === 'unit tests')!;
+    expect(u1).toHaveLength(1); expect(u2).toHaveLength(1);
+    const strip = (a: string[]) => a.filter((x) => !x.startsWith('--shard'));
+    expect(strip(u1[0][2])).toEqual(full[2]); expect(strip(u2[0][2])).toEqual(full[2]);
+    expect(u1[0][2]).toContain('--shard=1/2'); expect(u2[0][2]).toContain('--shard=2/2');
+  });
+  it('every step of the full gate is covered by exactly one part', async () => {
+    const { buildSteps, PARTS } = await load();
+    const covered = PARTS.flatMap((p) => names(buildSteps({ only: p })).map((n) => (n.startsWith('unit tests') ? 'unit tests' : n)));
+    const full = names(buildSteps());
+    expect([...new Set(covered)].sort()).toEqual([...full].sort());
+    expect(covered.filter((n) => n !== 'unit tests').length + 1).toBe(full.length);
+  });
+  it('an unknown part is refused with exit code 2 and runs nothing', () => {
+    const r = spawnSync(process.execPath, ['scripts/gate.mjs', '--only=bogus'], { cwd: realRoot, encoding: 'utf8' });
+    expect(r.status).toBe(2); expect(r.stderr).toMatch(/unknown gate part/i); expect(r.stdout).not.toContain('=== gate:');
+  });
+});

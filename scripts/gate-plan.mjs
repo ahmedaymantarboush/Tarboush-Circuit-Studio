@@ -1,0 +1,26 @@
+// The steps of the local gate. `npm run gate` runs all of them in one go (this is what CI should call).
+// Each part fits a 2-minute limit on its own:  npm run gate:static | gate:unit-1 | gate:unit-2
+// The three parts together cover every step of the full gate exactly once (unit tests are split in two shards).
+const win = process.platform === 'win32';
+const npx = win ? 'npx.cmd' : 'npx';
+const node = process.execPath;
+const UNIT = ['vitest', 'run', '--exclude', 'src/__tests__/golden/**', '--exclude', '**/node_modules/**'];
+
+export const PARTS = ['static', 'unit-1', 'unit-2'];
+
+export function buildSteps({ fast = false, only } = {}) {
+  const typecheck = ['typecheck', npx, ['tsc', '-b']];
+  const checks = [
+    ['lint', node, ['scripts/lint.mjs']],
+    ['ledgers', node, ['scripts/check-ledgers.mjs']],
+    ['known-gaps self-test', node, ['scripts/known-gaps.check.mjs']],
+    ['parts', node, ['scripts/check-parts.mjs']],
+  ];
+  const golden = ['golden circuits', npx, ['vitest', 'run', 'src/__tests__/golden']];
+  const build = fast ? [] : [['build', npx, ['vite', 'build']]];
+  if (only === undefined) return [typecheck, ...checks, ['unit tests', npx, UNIT], golden, ...build];
+  if (only === 'static') return [typecheck, ...checks, golden, ...build];
+  if (only === 'unit-1') return [['unit tests (shard 1 of 2)', npx, [...UNIT, '--shard=1/2']]];
+  if (only === 'unit-2') return [['unit tests (shard 2 of 2)', npx, [...UNIT, '--shard=2/2']]];
+  throw new Error(`unknown gate part "${only}" (use one of: ${PARTS.join(', ')})`);
+}
