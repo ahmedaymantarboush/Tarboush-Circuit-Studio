@@ -1843,7 +1843,17 @@ export function solveCircuitElectricalNetwork(
   for (const { comp } of compMap.values()) {
     if (comp.kind !== 'uln2003a') continue;
     const isWired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
-    if (isWired('COM') || !['OUT1', 'OUT2', 'OUT3', 'OUT4', 'OUT5', 'OUT6', 'OUT7'].some(isWired)) continue;
+    const outs = ['OUT1', 'OUT2', 'OUT3', 'OUT4', 'OUT5', 'OUT6', 'OUT7'];
+    if (outs.some(isWired)) {
+      faults.push({
+        id: `uln-not-modelled-${comp.id}`,
+        severity: 'warning',
+        title: `${comp.label ?? comp.id}: the Darlington outputs are not simulated`,
+        detail: 'The ULN2003A is not simulated: its outputs do not sink current in this model, so a load wired to an output will not run here even when the input is high. The real part sinks it.',
+        nodeIds: [comp.id],
+      });
+    }
+    if (isWired('COM') || !outs.some(isWired)) continue;
     faults.push({
       id: `uln-com-unwired-${comp.id}`,
       severity: 'warning',

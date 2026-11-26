@@ -19,4 +19,19 @@ describe('ULN2003A COM notice', () => {
     const c = circuit([{ id: 'u', kind: 'uln2003a' }, { id: 'g', kind: 'power-gnd' }], [wire('3', ['g', 'GND'], ['u', 'GND'])]);
     expect(((run(c, 5).tel.faults ?? []) as { id: string }[]).map((f) => f.id)).not.toContain('uln-com-unwired-u');
   });
+  it('a load on an output raises a loud not-modelled notice that says the output does not sink', () => {
+    const ids = rig('OUT3', true);
+    expect(ids).toContain('uln-not-modelled-u');
+  });
+  it('the not-modelled notice text names the ULN2003A and says the load will not run', () => {
+    const wires = [wire('1', ['v', 'OUT'], ['m', 'A']), wire('2', ['m', 'B'], ['u', 'OUT2']), wire('3', ['g', 'GND'], ['u', 'GND']), wire('4', ['v', 'OUT'], ['u', 'COM'])];
+    const comps = [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'uln2003a' }, { id: 'm', kind: 'dc-motor' }];
+    const f = ((run(circuit(comps, wires), 5).tel.faults ?? []) as { id: string; detail: string }[]).find((x) => x.id === 'uln-not-modelled-u')!;
+    expect(f.detail).toMatch(/not simulated/);
+    expect(f.detail).toMatch(/ULN2003A/);
+  });
+  it('no output wired means no not-modelled notice', () => {
+    const c = circuit([{ id: 'u', kind: 'uln2003a' }, { id: 'g', kind: 'power-gnd' }], [wire('3', ['g', 'GND'], ['u', 'GND'])]);
+    expect(((run(c, 5).tel.faults ?? []) as { id: string }[]).map((f) => f.id)).not.toContain('uln-not-modelled-u');
+  });
 });
