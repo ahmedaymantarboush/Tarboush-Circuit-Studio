@@ -38,3 +38,5 @@ Truncated-file guard, all-or-nothing apply, repair-loop round budget, MAX_TOKENS
 
 ## Hardening after QA
 Private, link-local and metadata IP literals (and .local/.internal names) are refused over https. Replies are read as a stream and cut off at 8 MB instead of buffering with res.text(). Pin tests cover userinfo, hostname/port look-alikes, other loopback ports and content-length.
+
+Origin and key are stored separated by a newline (it cannot occur in a URL or a key). A blob without a bound address is treated as not saved. Also refused over https: `localhost.` with a trailing dot, `*.localhost`, and 100.64.0.0/10 (carrier-grade NAT). **Not covered:** DNS rebinding, where a public-looking name resolves to a private IP. Closing that needs a resolve-and-check step in main.

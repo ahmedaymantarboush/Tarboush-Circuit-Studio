@@ -35,9 +35,10 @@ function validateKey(k) {
 function isPrivateHost(h) {
   const host = h.replace(/^\[|\]$/g, '').toLowerCase();
   const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (m) { const [a, b] = [Number(m[1]), Number(m[2])]; return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224; }
+  if (m) { const [a, b] = [Number(m[1]), Number(m[2])]; return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224 || (a === 100 && b >= 64 && b <= 127); }
   if (host.includes(':')) return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith('::ffff:');
-  return host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal');
+  const bare = host.replace(/\.+$/, '');
+  return bare !== host || bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local') || bare.endsWith('.internal');
 }
 function checkBase(baseUrl) {
   const b = parseUrl(baseUrl);
@@ -52,8 +53,8 @@ function bindOrigin(baseUrl) {
 }
 function splitBound(v) {
   if (!v) return { key: null, origin: null };
-  const i = v.indexOf('|');
-  return i < 0 ? { key: v, origin: null } : { origin: v.slice(0, i), key: v.slice(i + 1) };
+  const i = v.indexOf('\n');
+  return i <= 0 ? { key: null, origin: null } : { origin: v.slice(0, i), key: v.slice(i + 1) };
 }
 
 function validate(spec, args) {
@@ -123,7 +124,7 @@ async function readLimited(res, max) {
 function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImpl = globalThis.fetch }) {
   const stores = new Map();
   const store = (p) => {
-    if (!stores.has(p)) stores.set(p, createTokenStore({ safeStorage, userDataDir, blobName: `ai-key-${p}.bin`, validate: (v) => { if (v.length > 1000 || !/^[\x21-\x7e]+$/.test(v)) throw new Error('Invalid key.'); return v; } }));
+    if (!stores.has(p)) stores.set(p, createTokenStore({ safeStorage, userDataDir, blobName: `ai-key-${p}.bin`, validate: (v) => { if (v.length > 1000 || !/^[\x21-\x7e\n]+$/.test(v)) throw new Error('Invalid key.'); return v; } }));
     return stores.get(p);
   };
   const inflight = new Map();
@@ -133,6 +134,7 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
     if (a.method === 'GET' && a.body !== undefined) throw new Error('GET takes no body.');
     let key = store(a.provider).get();
     let savedBase = null;
+    // An openai-compat blob with no bound address (older or damaged) counts as not saved: no key is sent.
     if (a.provider === 'openai-compat' && key) { const sp = splitBound(key); key = sp.key; savedBase = sp.origin; }
     let url;
     try { url = checkTarget(a, savedBase); } catch (e) {
@@ -159,10 +161,14 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
   }
 
   const impl = {
-    'ai:status': async (a) => store(a.provider).status(),
+    'ai:status': async (a) => {
+      const st = store(a.provider).status();
+      if (a.provider === 'openai-compat' && st.connected && !splitBound(store(a.provider).get()).key) return { ...st, connected: false };
+      return st;
+    },
     'ai:saveKey': async (a) => {
       validateKey(a.key);
-      const v = a.provider === 'openai-compat' ? `${bindOrigin(a.baseUrl)}|${a.key}` : a.key;
+      const v = a.provider === 'openai-compat' ? `${bindOrigin(a.baseUrl)}\n${a.key}` : a.key;
       store(a.provider).save(v);
       return store(a.provider).status();
     },
@@ -179,7 +185,7 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
         try { ok = !!isAppFrame(event); } catch { ok = false; }
         if (!ok) throw new Error('Not allowed from this page.');
         if (typeof args?.key === 'string') secrets.push(args.key);
-        for (const p of PROVIDERS) { try { const k = splitBound(store(p).get()).key; if (k) secrets.push(k); } catch { /* ignore */ } }
+        for (const p of PROVIDERS) { try { const raw = store(p).get(); const k = p === 'openai-compat' ? splitBound(raw).key : raw; if (raw) secrets.push(raw); if (k) secrets.push(k); } catch { /* ignore */ } }
         const clean = validate(SPECS[channel], args);
         const data = await impl[channel](clean);
         return { ok: true, data: JSON.parse(redact(JSON.stringify(data ?? null), secrets)) };

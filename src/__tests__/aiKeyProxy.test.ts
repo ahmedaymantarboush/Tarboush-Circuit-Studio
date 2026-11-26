@@ -208,7 +208,7 @@ describe('hardening pins', () => {
   const { isPrivateHost, MAX_RESPONSE } = req('../../desktop/aiIpc.cjs');
   it('refuses private, link-local and metadata addresses over https, on save', async () => {
     const { call } = setup();
-    for (const h of ['169.254.169.254', '10.0.0.5', '192.168.1.1', '172.16.0.1', '[fd00::1]', '[fe80::1]', 'box.local', '0.0.0.0'])
+    for (const h of ['169.254.169.254', '10.0.0.5', '192.168.1.1', '172.16.0.1', '[fd00::1]', '[fe80::1]', 'box.local', '0.0.0.0', 'localhost.', '100.64.0.1', '100.127.255.254', 'foo.localhost'])
       expect((await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789', baseUrl: `https://${h}/v1` })).ok, h).toBe(false);
     expect(isPrivateHost('8.8.8.8')).toBe(false);
     expect(isPrivateHost('api.openai.com')).toBe(false);
@@ -243,5 +243,28 @@ describe('hardening pins', () => {
     const { call } = setup({ fetchImpl: vi.fn(async () => res) });
     await call('ai:saveKey', { provider: 'gemini', key: KEY });
     expect((await call('ai:request', { provider: 'gemini', url: GEMINI_BASE + 'models', method: 'GET', requestId: 'clen-0000001' })).error.message).toMatch(/too large/i);
+  });
+});
+
+describe('bound-key storage format', () => {
+  it('a legacy blob with no bound address is not saved: status disconnected and no key is sent', async () => {
+    const safe = fakeSafe();
+    createTokenStore({ safeStorage: safe, userDataDir: dir, blobName: 'ai-key-openai-compat.bin' }).save('sk-legacy-0123456789');
+    const handlers: Record<string, Function> = {};
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 }));
+    registerAiIpc({ ipcMain: { handle: (c: string, f: Function) => (handlers[c] = f) }, isAppFrame: () => true, safeStorage: safe, userDataDir: dir, fetchImpl });
+    const call = (c: string, a?: unknown) => handlers[c]({}, a);
+    expect((await call('ai:status', { provider: 'openai-compat' })).data.connected).toBe(false);
+    await call('ai:request', { provider: 'openai-compat', baseUrl: 'https://api.good.test/v1', url: 'https://api.good.test/v1/x', method: 'GET', requestId: 'legacy-000001' });
+    const init = (fetchImpl.mock.calls[0] as any)[1];
+    expect(init.headers.authorization).toBeUndefined();
+  });
+  it('a "|" in the base URL path cannot split the stored value wrongly', async () => {
+    const { call, fetchImpl } = setup();
+    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-pipe-0123456789', baseUrl: 'https://api.good.test/a%7Cb/v1' });
+    expect((await call('ai:status', { provider: 'openai-compat' })).data.connected).toBe(true);
+    const r = await call('ai:request', { provider: 'openai-compat', url: 'https://api.good.test/a%7Cb/v1/chat', method: 'POST', body: '{}', requestId: 'pipe-0000001' });
+    expect(r.ok).toBe(true);
+    expect(fetchImpl.mock.calls[0][1].headers.authorization).toBe('Bearer sk-pipe-0123456789');
   });
 });
