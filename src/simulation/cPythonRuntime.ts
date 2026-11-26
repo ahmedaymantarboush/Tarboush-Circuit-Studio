@@ -4937,9 +4937,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'begin': {
         const ns = args[0];
         if (typeof ns !== 'string' || ns.length === 0 || ns.length > 15) { this.libcFail('Preferences.begin', 'a namespace must be 1 to 15 characters (ESP-IDF NVS documentation); begin returned false', 0); return 0; }
+        if (obj.ns !== null) return 0; // begin() while already started fails and keeps the first namespace
         obj.ns = ns;
         obj.ro = !!args[1];
-        if (!this.nvs.has(ns)) { if (obj.ro) { return 0; } this.nvs.set(ns, new Map()); }
+        if (!this.nvs.has(ns)) { if (obj.ro) { obj.ns = null; return 0; } this.nvs.set(ns, new Map()); }
         return 1;
       }
       case 'end': obj.ns = null; return 0;
@@ -4957,6 +4958,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const m = store();
         if (!m || !keyOk(args[0], 'getString')) return typeof args[1] === 'string' ? args[1] : '';
         const e = m.get(args[0]);
+        if (Array.isArray(args[1])) {
+          // getString(key, char* buf, maxLen): copies the text and its NUL, returns the length, 0 when the buffer is too small
+          const maxLen = Math.trunc(Number(args[2]));
+          if (!e || e.t !== 's' || !(maxLen > e.v.length) || args[1].length <= e.v.length) return 0;
+          const dst = args[1] as any[];
+          for (let i = 0; i < e.v.length; i++) dst[i] = mkChar(e.v.charCodeAt(i) & 0xff);
+          dst[e.v.length] = mkChar(0);
+          return e.v.length;
+        }
         return e && e.t === 's' ? e.v : typeof args[1] === 'string' ? args[1] : '';
       }
       case 'putBytes': {
@@ -4966,6 +4976,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const esz = Array.isArray(args[1]) ? ((args[1] as any).__esz ?? 1) : 1;
         if (!Array.isArray(args[1]) || !(len >= 0) || len > args[1].length) return this.libcFail('Preferences.putBytes', 'the buffer is not an array of at least the given length; nothing was stored', 0);
         if (esz !== 1) return this.libcFail('Preferences.putBytes', 'only byte buffers are supported (uint8_t or char arrays); nothing was stored', 0);
+        if (len === 0) return 0; // a zero-length put stores nothing
         m.set(args[0], { t: 'blob', v: (args[1] as any[]).slice(0, len).map((x) => (x instanceof CChar ? x.num() & 0xff : Number(x) & 0xff)) });
         return len;
       }
@@ -4995,9 +5006,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (!m || obj.ro || !keyOk(args[0], method)) return 0;
       let v: any = args[1] instanceof CChar ? args[1].num() : args[1];
       if (t === 'i64' || t === 'u64') return this.libcFail(`Preferences.${method}`, '64-bit values are not modelled (JavaScript numbers are exact only to 53 bits); nothing was stored', 0);
+      if (t === 'f' || t === 'd') {
+        // putFloat/putDouble store a blob of the raw little-endian bytes (4 or 8)
+        const dv = new DataView(new ArrayBuffer(SIZES[t]));
+        if (t === 'f') dv.setFloat32(0, Number(v), true); else dv.setFloat64(0, Number(v), true);
+        m.set(args[0], { t: 'blob', v: Array.from(new Uint8Array(dv.buffer)) });
+        return SIZES[t];
+      }
       if (method === 'putBool') v = v ? 1 : 0;
-      else if (t === 'f') v = Math.fround(Number(v));
-      else if (t === 'd') v = Number(v);
       else v = wrapInt(t, v);
       m.set(args[0], { t, v });
       return SIZES[t];
@@ -5010,6 +5026,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const dflt = def === undefined ? 0 : method === 'getBool' ? (def ? 1 : 0) : t === 'f' || t === 'd' ? Number(def) : wrapInt(t, def);
       if (!m || !keyOk(args[0], method)) return dflt;
       const e = m.get(args[0]);
+      if (t === 'f' || t === 'd') {
+        if (!e || e.t !== 'blob' || e.v.length !== SIZES[t]) return dflt;
+        const dv = new DataView(new Uint8Array(e.v).buffer);
+        return t === 'f' ? dv.getFloat32(0, true) : dv.getFloat64(0, true);
+      }
+      if (method === 'getBool') return e && e.t === 'u8' ? (e.v === 1 ? 1 : 0) : dflt; // getUChar(key, default) == 1
       return e && e.t === t ? e.v : dflt;
     }
     this.reportUnsupported(`Preferences.${method}`);

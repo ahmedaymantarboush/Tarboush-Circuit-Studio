@@ -89,4 +89,46 @@ describe('Preferences', () => {
   it('a counter survives across loop runs in the same simulation (boot counter pattern)', () => {
     expect(run('', P('unsigned int n = p.getUInt("boot", 0); n++; p.putUInt("boot", n); Serial.println(n); p.end(); p.begin("ns", false); Serial.println(p.getUInt("boot", 0));')).out).toEqual(['1', '1']);
   });
+  it('getString(key, buf, maxLen) fills the buffer and returns the length', () => {
+    expect(run('', P('p.putString("s", "hello"); char b[16]; Serial.println(p.getString("s", b, 16)); Serial.println(b);')).out).toEqual(['5', 'hello']);
+  });
+  it('getString into a buffer that is too small returns 0 and leaves it alone', () => {
+    expect(run('', P('p.putString("s", "hello"); char b[16] = "zz"; Serial.println(p.getString("s", b, 5)); Serial.println(b);')).out).toEqual(['0', 'zz']);
+  });
+  it('getString with maxLen exactly length+1 fits', () => {
+    expect(run('', P('p.putString("s", "hello"); char b[6]; Serial.println(p.getString("s", b, 6)); Serial.println(b);')).out).toEqual(['5', 'hello']);
+  });
+  it('getString into a buffer on a missing key returns 0', () => {
+    expect(run('', P('char b[8] = "q"; Serial.println(p.getString("none", b, 8)); Serial.println(b);')).out).toEqual(['0', 'q']);
+  });
+  it('begin() while already started returns false and keeps the first namespace', () => {
+    expect(run('', 'Serial.println(p.begin("one", false)); Serial.println(p.begin("two", false)); p.putInt("k", 5); p.end(); p.begin("one", true); Serial.println(p.getInt("k", -1)); p.end(); Serial.println(p.begin("two", true));').out).toEqual(['1', '0', '5', '0']);
+  });
+  it('a failed read-only begin leaves it not started, so a later begin works', () => {
+    expect(run('', 'Serial.println(p.begin("none", true)); Serial.println(p.begin("none", false));').out).toEqual(['0', '1']);
+  });
+  it('getBool is getUChar == 1, so a stored 2 reads false', () => {
+    expect(run('', P('p.putUChar("u", 2); Serial.println(p.getBool("u", true));')).out).toEqual(['0']);
+  });
+  it('getBool of a stored 1 reads true even with a false default', () => {
+    expect(run('', P('p.putUChar("u", 1); Serial.println(p.getBool("u", false));')).out).toEqual(['1']);
+  });
+  it('putFloat is a 4-byte blob and putDouble an 8-byte blob', () => {
+    expect(run('', P('p.putFloat("f", 1.5); Serial.println(p.getBytesLength("f")); p.putDouble("d", 1.5); Serial.println(p.getBytesLength("d"));')).out).toEqual(['4', '8']);
+  });
+  it('getFloat reads a matching 4-byte blob and getDouble rejects it', () => {
+    expect(run('', P('p.putFloat("f", 2.5); Serial.println(p.getFloat("f", 0)); Serial.println(p.getDouble("f", 7));')).out).toEqual(['2.50', '7.00']);
+  });
+  it('getFloat of an 8-byte double blob gives the default', () => {
+    expect(run('', P('p.putDouble("d", 2.5); Serial.println(p.getFloat("d", 9));')).out).toEqual(['9.00']);
+  });
+  it('putBytes with length 0 stores nothing and returns 0', () => {
+    expect(run('', P('uint8_t a[2] = {1, 2}; Serial.println(p.putBytes("b", a, 0)); Serial.println(p.isKey("b"));')).out).toEqual(['0', '0']);
+  });
+  it('getString writes the terminating NUL over old buffer contents', () => {
+    expect(run('', P('p.putString("s", "hi"); char b[8] = "abcdefg"; Serial.println(p.getString("s", b, 8)); Serial.println(b);')).out).toEqual(['2', 'hi']);
+  });
+  it('getString refuses when the real array is smaller than the text even if maxLen is large', () => {
+    expect(run('', P('p.putString("s", "hello"); char b[3] = "x"; Serial.println(p.getString("s", b, 99)); Serial.println(b);')).out).toEqual(['0', 'x']);
+  });
 });
