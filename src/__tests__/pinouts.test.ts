@@ -248,6 +248,10 @@ describe('DIP ICs: pin numbers 1..N counter-clockwise from the notch, as in the 
     expect(dip('lm358')).toEqual(['OUT1', 'IN1-', 'IN1+', 'GND', 'IN2+', 'IN2-', 'OUT2', 'VCC']);
   });
 
+  it('lm741 (TI LM741 datasheet SNOSC25D, section 5, PDIP): 1 OFFSET NULL, 2 IN-, 3 IN+, 4 V-, 5 OFFSET NULL, 6 OUT, 7 V+, 8 NC', () => {
+    expect(dip('lm741')).toEqual(['NULL1', 'IN-', 'IN+', 'V-', 'NULL2', 'OUT', 'V+', 'NC']);
+  });
+
   it('ne555 (TI NA555/NE555 datasheet, pin diagram): 1 GND, 2 TRIG, 3 OUT, 4 RESET, 5 CONT, 6 THRES, 7 DISCH, 8 VCC', () => {
     expect(dip('ne555')).toEqual(['GND', 'TRIG', 'OUT', 'RESET', 'CTRL', 'THRES', 'DISCH', 'VCC']);
   });
