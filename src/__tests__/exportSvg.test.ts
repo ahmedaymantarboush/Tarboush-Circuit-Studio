@@ -84,6 +84,13 @@ describe('SVG export with hostile imported data', () => {
     const huge = { ...getBoardDefinition('arduino-uno'), kind: 'huge-board', width: 100000, height: 100000 } as any;
     expect(svgSize(exportSchematicSvg(p, [huge]))).toEqual([200060, 200060]);
   });
+  it('canvas size, component branch: a component at the +-100000 limit sets the canvas to x + width + 60 and y + height + 60 exactly', () => {
+    const p = base();
+    const r = p.components.find((c: any) => c.id === 'r');
+    r.x = 100000; r.y = 100000;
+    const def = getComponentDefinition('resistor');
+    expect(svgSize(exportSchematicSvg(p))).toEqual([Math.round(100000 + def.width + 60), Math.round(100000 + def.height + 60)]);
+  });
   it('custom definitions with hostile size, pin offset, colours and names emit only escaped, numeric attributes', () => {
     const p = base();
     const def: any = { ...getComponentDefinition('resistor', []), kind: 'evil-part', name: EVIL_TEXT, partNumber: EVIL_TEXT, width: QUOTE, height: '9" onclick="x', bodyColor: QUOTE, pins: [{ id: 'A', label: 'A', side: 'left', offset: QUOTE }, { id: 'B', label: 'B', side: 'bottom', offset: Infinity }] };
