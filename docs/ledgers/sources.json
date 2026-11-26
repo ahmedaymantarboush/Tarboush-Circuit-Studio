@@ -225,6 +225,62 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "128x64 resolution, I2C address 0x3C/0x3D, command set, supply for oled-ssd1306-i2c (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SG90 9 g micro servo datasheet compilation (friendlywire mirror)",
+      "url": "https://www.friendlywire.com/projects/ne555-servo-safe/SG90-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Rotation about 180 degrees, pulse width 500-2400 us, speed, torque, wire colours for servo-sg90 (ideal). Pages disagree between vendors. Referenced not copied; parameters only."
+    },
+    {
+      "name": "WS2812B datasheet (WorldSemi, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin function, supply range, 800 kbps timing and GRB order for neopixel-strip-8 (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "ILI9341 datasheet (ILITEK, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/ILI9341.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "240RGBx320, 262K colours for tft-ili9341 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "HD44780U (LCD-II) datasheet (Hitachi, SparkFun mirror)",
+      "url": "https://www.sparkfun.com/datasheets/LCD/HD44780.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "16x2 DDRAM addressing for lcd-1602-i2c (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "PCF8574 datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/pcf8574.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "I2C address 0100 A2 A1 A0 for lcd-1602-i2c (ideal). Referenced not copied; parameters only."
+    },
+    {
+      "name": "BME280 datasheet (Bosch Sensortec)",
+      "url": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "chip id 0x60, I2C address 0x76/0x77 for bme280 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "BMP280 datasheet (Bosch Sensortec)",
+      "url": "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "chip id 0x58, I2C address 0x76/0x77, pin-out for bmp280 (visual-only). Referenced not copied; parameters only."
     }
   ]
 }
