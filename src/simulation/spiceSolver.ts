@@ -65,6 +65,18 @@ export const SPICE_TOLERANCES = { reltol: 1e-3, abstol: 1e-12, vntol: 1e-6, maxI
 /** Test hook: number of power-probe solves started (the bound is two per pass: sensors off, then sensors on for relay inputs; a frame with a DC prepass, i.e. startFromDcOperatingPoint on the first frame or reinitFromDcOp, has two passes and so up to four). */
 export const probeStats = { solves: 0 };
 
+/** 74HC gate functions (SN74HC00/04/08/32/86). */
+const GATE_FN: Record<string, (a: boolean, b: boolean) => boolean> = {
+  NAND: (a, b) => !(a && b), AND: (a, b) => a && b, OR: (a, b) => a || b, XOR: (a, b) => a !== b, NOT: (a) => !a,
+};
+/** SN74HC supply 2 V to 6 V; inputs are guaranteed high from 0.7 VCC (VIH 3.15 V at 4.5 V) and low to 0.3 VCC (VIL 1.35 V). */
+const HC_VCC_MIN = 2;
+const HC_VIH = 0.7;
+const HC_VIL = 0.3;
+/** Derived from the sheet typ figures at 4.5 V: VOH 4.3 V at -4 mA (50 ohm) and VOL 0.17 V at 4 mA (42.5 ohm), taken as their midpoint. Not a sheet number. */
+const R_OUT_74HC = 47;
+const HC_IO_MAX_MA = 25; // SN74HC04 absolute maximum continuous output current, +/-25 mA
+
 /** Thermal voltage at ~300 K. */
 const VT = 0.025852;
 
@@ -231,6 +243,8 @@ export interface SpiceMemoryState {
   opampRails?: Record<string, 'linear' | 'high' | 'low'>;
   /** 555 timer output latch (true = output high) per component id, kept between frames. */
   timerOut?: Record<string, boolean>;
+  /** 74HC gate output levels (true = high) per `${id}:${channel}`, kept between frames (the input dead band holds the last level). */
+  gateOut?: Record<string, boolean>;
   simTimeSec: number;
   /** Live behavioral-part instances (SDK behavior.ts), keyed by component id. */
   behaviors: Record<string, PartBehavior>;
@@ -674,6 +688,13 @@ export function solveCircuitElectricalNetwork(
     for (const k of ULN_CH) { getNetIdx(`${comp.id}$b${k}`); getNetIdx(`${comp.id}$m${k}`); }
   }
 
+  // 74HC gates: one internal node per channel (the source behind the output resistance).
+  for (const { comp, def } of compMap.values()) {
+    const type = String({ ...def.defaultProps, ...comp.props }.gateType ?? '');
+    if (def.behavior !== 'logic-gate' || !GATE_FN[type]) continue;
+    for (let k = 1; k <= (type === 'NOT' ? 6 : 4); k++) getNetIdx(`${comp.id}$Y${k}`);
+  }
+
   const numNodes = netRoots.length - 1; // excluding GND (node 0)
 
   // Floating circuit: no ground symbol, no board GND pin, no battery negative terminal.
@@ -698,6 +719,8 @@ export function solveCircuitElectricalNetwork(
   }
   const regulatorList: Regulator[] = [];
   const timerList: Timer555[] = [];
+  // 74HC00/04/08/32/86 (TI sheets): every gate is a source behind an output resistance, on an internal node `${id}$Y<k>`.
+  const gateList: Array<{ id: string; key: string; type: string; nIn: number[]; nInt: number; nOut: number; nVcc: number; nGnd: number; srcLabel: string; srcK: number }> = [];
   // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
   const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
   const hallDrive = new Map<string, number>();
@@ -804,6 +827,14 @@ export function solveCircuitElectricalNetwork(
         for (const [inP, outP, enP] of [['IN1', 'OUT1', 'ENA'], ['IN2', 'OUT2', 'ENA'], ['IN3', 'OUT3', 'ENB'], ['IN4', 'OUT4', 'ENB']]) {
           bridgeList.push({ id: comp.id, chip: 'L298', nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('V12'), nGnd: pk('GND'), nLogic: -1 });
         }
+      }
+    } else if (def.behavior === 'logic-gate' && GATE_FN[String(props.gateType ?? '')]) {
+      const type = String(props.gateType);
+      for (let k = 1; k <= (type === 'NOT' ? 6 : 4); k++) {
+        const nInt = getNetIdx(`${comp.id}$Y${k}`);
+        const srcLabel = `${comp.id}:g${k}`;
+        gateList.push({ id: comp.id, key: `${comp.id}:${k}`, type, nIn: type === 'NOT' ? [getNetIdx(pinEndpointKey(comp.id, `${k}A`))] : [getNetIdx(pinEndpointKey(comp.id, `${k}A`)), getNetIdx(pinEndpointKey(comp.id, `${k}B`))], nInt, nOut: getNetIdx(pinEndpointKey(comp.id, `${k}Y`)), nVcc: getNetIdx(pinEndpointKey(comp.id, 'VCC')), nGnd: getNetIdx(pinEndpointKey(comp.id, 'GND')), srcLabel, srcK: -1 });
+        voltageSources.push({ nodePos: nInt, voltage: 0, label: srcLabel, ownerId: comp.id });
       }
     } else if (def.behavior === 'ne555' && comp.kind === 'ne555') {
       // Real 555 (TI xx555 functional block diagram): comparators on THRES (> CTRL) and TRIG (< CTRL / 2) set or reset an
@@ -940,6 +971,7 @@ export function solveCircuitElectricalNetwork(
     .filter(([nIdx]) => nIdx > 0)
     .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label, nRef: 0 }));
   for (const t of timerList) t.srcK = sourceList.findIndex((x) => x.label === t.label);
+  for (const g of gateList) g.srcK = sourceList.findIndex((x) => x.label === g.srcLabel);
   for (const r of regulatorList) r.srcK = sourceList.findIndex((x) => x.label === r.label);
   // matrixSize is declared after the device lists below (op-amps add branch rows).
 
@@ -1230,6 +1262,12 @@ export function solveCircuitElectricalNetwork(
         case 'mosfet-p':
           u(pin('D'), pin('S')); // gate is insulated: no DC path
           break;
+        case 'logic-gate':
+          if (GATE_FN[String(comp.props?.gateType ?? def.defaultProps?.gateType ?? '')]) {
+            const n = String(comp.props?.gateType ?? def.defaultProps?.gateType) === 'NOT' ? 6 : 4;
+            for (let k = 1; k <= n; k++) { u(pin(`${k}Y`), pin('GND')); safe(pin(`${k}A`)); if (n === 4) safe(pin(`${k}B`)); }
+          }
+          break;
         case 'level-shifter':
           for (const ch of [1, 2, 3, 4]) { u(pin(`LV${ch}`), pin('LV')); u(pin(`HV${ch}`), pin('HV')); } // 10k pull-ups
           break;
@@ -1316,6 +1354,8 @@ export function solveCircuitElectricalNetwork(
   }
   const opampState = new Map<string, 'linear' | 'high' | 'low'>();
   if (!options.dcOp && memory.opampRails) for (const o of opampList) { const r = memory.opampRails[o.id]; if (r) opampState.set(o.id, r); }
+  const gateState = new Map<string, boolean>();
+  if (!options.dcOp && memory.gateOut) for (const g of gateList) if (memory.gateOut[g.key] !== undefined) gateState.set(g.key, memory.gateOut[g.key]);
   const timerState = new Map<string, boolean>();
   if (!options.dcOp && memory.timerOut) for (const t of timerList) if (memory.timerOut[t.id] !== undefined) timerState.set(t.id, memory.timerOut[t.id]);
   let converged = false;
@@ -1417,6 +1457,13 @@ export function solveCircuitElectricalNetwork(
         stampResistor(t.nCtrl, 0, 10000);
       }
       if (!high && t.nDisch > 0) stampResistor(t.nDisch, 0, 19);
+    }
+    // 74HC gates: the output source follows the gate level (relative to the part's own GND); R_OUT_74HC joins it to the pin. Under 2 V supply the output is released.
+    for (const g of gateList) {
+      const supply = (nodeV[g.nVcc] || 0) - (nodeV[g.nGnd] || 0);
+      const on = supply >= HC_VCC_MIN;
+      if (g.srcK >= 0) sourceList[g.srcK].voltage = (nodeV[g.nGnd] || 0) + (on && gateState.get(g.key) === true ? supply : 0);
+      stampG(g.nInt, g.nOut, on ? 1 / R_OUT_74HC : 1e-9);
     }
     // L298 truth table (DS0218 Table 5): EN high, IN high turns the source transistor on (1.35 V at 1 A typ, as 1.35 ohm), IN low turns the
     // sink on (1.2 V at 1 A typ, as 1.2 ohm). EN low is high impedance. Needs VS >= VIH + 2.5 = 4.8 V. Logic threshold 1.9 V is the
@@ -1817,6 +1864,25 @@ export function solveCircuitElectricalNetwork(
         }
       });
     }
+    for (const g of gateList) {
+      const supply = nextV[g.nVcc] - nextV[g.nGnd];
+      if (supply < HC_VCC_MIN) continue; // unpowered: the state is kept and the output is released
+      const levels = g.nIn.map((n) => {
+        const v = nextV[n] - nextV[g.nGnd];
+        return v >= HC_VIH * supply ? true : v <= HC_VIL * supply ? false : undefined;
+      });
+      const prev = gateState.get(g.key);
+      let next: boolean | undefined;
+      if (levels.every((l) => l !== undefined)) next = GATE_FN[g.type](levels[0] as boolean, (levels[1] ?? false) as boolean);
+      else if (g.type === 'AND' && levels.includes(false)) next = false; // a definite low decides these two even with the other input in the band
+      else if (g.type === 'NAND' && levels.includes(false)) next = true;
+      else if (g.type === 'OR' && levels.includes(true)) next = true;
+      else next = prev ?? false; // dead band (between 0.3 and 0.7 VCC): the sheet guarantees nothing, so the last level holds
+      if (next !== (prev ?? false) || prev === undefined) {
+        if (next !== (prev ?? false)) settled = false; // the output source takes the new level on the next iteration
+        gateState.set(g.key, next);
+      }
+    }
     for (const t of timerList) {
       const vCtrl = nextV[t.nCtrl];
       const prev = timerState.get(t.id) === true;
@@ -1958,6 +2024,7 @@ export function solveCircuitElectricalNetwork(
     dg: new Map(diodeGuess),
     os: new Map(opampState),
     ts: new Map(timerState),
+    gs: new Map(gateState),
   });
   const restoreReactive = (snap: ReturnType<typeof captureReactive>) => {
     // Fresh copies: after a restore the live records must not alias the snapshot,
@@ -1973,6 +2040,8 @@ export function solveCircuitElectricalNetwork(
     for (const [k, v] of snap.os) opampState.set(k, v);
     timerState.clear();
     for (const [k, v] of snap.ts) timerState.set(k, v);
+    gateState.clear();
+    for (const [k, v] of snap.gs) gateState.set(k, v);
   };
   const hasReactive =
     !options.dcOp &&
@@ -2205,6 +2274,7 @@ export function solveCircuitElectricalNetwork(
     }
   }
   if (opampList.length > 0) { memory.opampRails = {}; for (const o of opampList) memory.opampRails[o.id] = opampState.get(o.id) ?? 'linear'; }
+  if (gateList.length > 0) { memory.gateOut = { ...(memory.gateOut ?? {}) }; for (const g of gateList) memory.gateOut[g.key] = gateState.get(g.key) === true; }
   if (timerList.length > 0) { memory.timerOut = {}; for (const t of timerList) memory.timerOut[t.id] = timerState.get(t.id) === true; }
   for (const b of bjtList) {
     memory.diodeVoltages[`${b.id}:be`] = diodeGuess.get(`${b.id}:be`) ?? 0;
@@ -2501,19 +2571,35 @@ export function solveCircuitElectricalNetwork(
         }
       } else if (vDiff > 1.5) totalCurrentMa += 12;
     } else if (def.behavior === 'logic-gate' && comp.kind !== 'uln2003a') {
-      // Evaluate 74HC00/04/08/32/86 first gate live
+      // 74HC00/04/08/32/86: the real outputs are solved above; this reports the levels. Other logic-gate parts (CD4017, CD74HC4067) have no model.
       const gndV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
       const vccV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'VCC'))];
-      if (vccV - gndV >= 2.0) {
-        const a = nodeV[getNetIdx(pinEndpointKey(comp.id, '1A'))] > 1.6;
-        const b = nodeV[getNetIdx(pinEndpointKey(comp.id, '1B'))] > 1.6;
-        let out = false;
-        if (props.gateType === 'NAND') out = !(a && b);
-        else if (props.gateType === 'AND') out = a && b;
-        else if (props.gateType === 'OR') out = a || b;
-        else if (props.gateType === 'XOR') out = a !== b;
-        else if (props.gateType === 'NOT') out = !a;
-        componentStates[comp.id].gate1Out = out;
+      if (GATE_FN[String(props.gateType ?? '')] && vccV - gndV >= HC_VCC_MIN) {
+        // The solved (held) gate state per channel; the dead band holds, so there is no second threshold test here.
+        const mine = gateList.filter((g) => g.id === comp.id);
+        const gateOut: Record<number, boolean> = {};
+        const gateOutMa: Record<number, number> = {};
+        for (const g of mine) {
+          const k = Number(g.key.slice(comp.id.length + 1));
+          gateOut[k] = gateState.get(g.key) === true;
+          // Output stage current: the internal source node to the pin through R_out. The sheet allows +/-25 mA continuous (SN74HC04 absolute maximum IO).
+          const iMa = ((nodeV[g.nInt] - nodeV[g.nOut]) / R_OUT_74HC) * 1000;
+          gateOutMa[k] = iMa; // signed: positive sources into the pin. Not added to totalCurrentMa: loads on the net count their own draw, and adding this branch would count the same current twice.
+          if (Math.abs(iMa) > HC_IO_MAX_MA) {
+            const hard = Math.abs(iMa) >= (0.7 * (vccV - gndV) / R_OUT_74HC) * 1000;
+            const sourcing = iMa > 0;
+            faults.push({
+              id: `gate-output-${comp.id}-${k}`,
+              severity: hard ? 'critical' : 'warning',
+              title: `${comp.label ?? comp.id} output ${k}Y ${hard ? (sourcing ? 'shorted low or fighting another driver' : 'shorted high or fighting another driver') : 'overloaded'} (${Math.abs(iMa).toFixed(0)} mA)`,
+              detail: `The ${sourcing ? 'high' : 'low'} output ${k}Y ${sourcing ? 'sources' : 'sinks'} ${Math.abs(iMa).toFixed(0)} mA through its modelled 47 ohm output stage. The TI sheet allows +/-25 mA continuous per output. ${hard ? 'This looks like a short to the opposite rail or two drivers fighting on one wire.' : 'The load is heavier than the sheet allows.'}`,
+              nodeIds: [comp.id],
+            });
+          }
+        }
+        componentStates[comp.id].gateOut = gateOut;
+        componentStates[comp.id].gateOutMa = gateOutMa;
+        componentStates[comp.id].gate1Out = gateOut[1];
       }
     } else if (def.behavior === 'neopixel') {
       // WS2812B datasheet: each pixel draws ~1 mA quiescent plus up to 20 mA per lit channel

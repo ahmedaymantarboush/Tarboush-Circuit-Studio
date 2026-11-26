@@ -181,7 +181,7 @@ const dipLm741 = dipIcPins(
 
 const dipLogic14 = (fnLabel: string) =>
   dipIcPins(
-    [['1A', 'gpio'], ['1B', 'gpio'], [`1Y(${fnLabel})`, 'gpio'], ['2A', 'gpio'], ['2B', 'gpio'], [`2Y`, 'gpio'], ['GND', 'gnd']],
+    [['1A', 'gpio'], ['1B', 'gpio'], ['1Y', 'gpio'], ['2A', 'gpio'], ['2B', 'gpio'], [`2Y`, 'gpio'], ['GND', 'gnd']],
     [['VCC', 'vcc'], ['4B', 'gpio'], ['4A', 'gpio'], ['4Y', 'gpio'], ['3B', 'gpio'], ['3A', 'gpio'], ['3Y', 'gpio']]
   );
 
@@ -209,7 +209,7 @@ const dipMcp23017 = dipIcPins(
 
 const dipCd4017 = dipIcPins(
   [['Q5', 'gpio'], ['Q1', 'gpio'], ['Q0', 'gpio'], ['Q2', 'gpio'], ['Q6', 'gpio'], ['Q7', 'gpio'], ['Q3', 'gpio'], ['VSS', 'gnd']],
-  [['VDD', 'vcc'], ['RST', 'gpio'], ['CLK_EN', 'gpio'], ['CLK', 'gpio'], ['CO', 'gpio'], ['Q9', 'gpio'], ['Q4', 'gpio'], ['Q8', 'gpio']]
+  [['VDD', 'vcc'], ['RST', 'gpio'], ['CLK', 'gpio'], ['CLK_EN', 'gpio'], ['CO', 'gpio'], ['Q9', 'gpio'], ['Q4', 'gpio'], ['Q8', 'gpio']]
 );
 
 export const COMPONENT_CATALOG: ComponentDefinition[] = [
@@ -1406,7 +1406,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   makePart('ic-74hc08', '74HC08 Quad 2-Input AND Gate', 'SN74HC08N', 'Logic, Memory & Expanders', 'Quadruple 2-input positive-AND gates (DIP-14).', 'dip-ic', 124, dipLogic14('AND').height, '#18181b', dipLogic14('AND').pins, 'logic-gate', 'https://www.ti.com/lit/ds/symlink/sn74hc08.pdf', { Gates: '4 x AND' }, { gateType: 'AND' }),
   makePart('ic-74hc32', '74HC32 Quad 2-Input OR Gate', 'SN74HC32N', 'Logic, Memory & Expanders', 'Quadruple 2-input positive-OR gates (DIP-14).', 'dip-ic', 124, dipLogic14('OR').height, '#18181b', dipLogic14('OR').pins, 'logic-gate', 'https://www.ti.com/lit/ds/symlink/sn74hc32.pdf', { Gates: '4 x OR' }, { gateType: 'OR' }),
   makePart('ic-74hc86', '74HC86 Quad 2-Input XOR Gate', 'SN74HC86N', 'Logic, Memory & Expanders', 'Quadruple 2-input exclusive-OR gates (DIP-14).', 'dip-ic', 124, dipLogic14('XOR').height, '#18181b', dipLogic14('XOR').pins, 'logic-gate', 'https://www.ti.com/lit/ds/symlink/sn74hc86.pdf', { Gates: '4 x XOR' }, { gateType: 'XOR' }),
-  makePart('ic-cd4017', 'CD4017 Decade Counter (1-of-10)', 'CD4017BE', 'Logic, Memory & Expanders', '5-stage Johnson decade counter with 10 decoded outputs (DIP-16).', 'dip-ic', 124, dipCd4017.height, '#18181b', dipCd4017.pins, 'logic-gate', 'https://www.ti.com/lit/ds/symlink/cd4017b.pdf', { Outputs: '10 Decoded', Supply: '3V–15V' }, { count: 0 }),
+  makePart('ic-cd4017', 'CD4017 Decade Counter (1-of-10)', 'CD4017BE', 'Logic, Memory & Expanders', '5-stage Johnson decade counter with 10 decoded outputs (DIP-16).', 'dip-ic', 124, dipCd4017.height, '#18181b', dipCd4017.pins, 'logic-gate', 'https://www.onsemi.com/pdf/datasheet/mc14017b-d.pdf', { Outputs: '10 Decoded', Supply: '3V–18V' }, { count: 0 }),
 
   // ============ 9. WIRELESS, RFID & COMMS (12) ============
   makePart(
@@ -1447,7 +1447,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   makePart('mcp2515-can', 'MCP2515 CAN Bus Module (SPI)', 'MCP2515', 'Wireless, RFID & Comms', 'Automotive CAN 2.0B controller + TJA1050 transceiver.', 'pcb-module', 136, 128, '#1e3a8a', [{ id: 'VCC', label: 'VCC', side: 'left', offset: 18, type: 'vcc' }, { id: 'GND', label: 'GND', side: 'left', offset: 34, type: 'gnd' }, { id: 'CS', label: 'CS', side: 'left', offset: 50, type: 'spi_cs' }, { id: 'MOSI', label: 'SI', side: 'left', offset: 66, type: 'spi_mosi' }, { id: 'MISO', label: 'SO', side: 'left', offset: 82, type: 'spi_miso' }, { id: 'SCK', label: 'SCK', side: 'left', offset: 98, type: 'spi_sck' }, { id: 'INT', label: 'INT', side: 'left', offset: 114, type: 'gpio' }], 'spi-device', 'https://ww1.microchip.com/downloads/en/DeviceDoc/MCP2515-Stand-Alone-CAN-Controller-with-SPI-20001801J.pdf', { Bitrate: '1 Mbps CAN 2.0B' }, {}),
   makePart('max485-rs485', 'MAX485 RS-485 Transceiver', 'MAX485', 'Wireless, RFID & Comms', 'Differential RS-485 industrial Modbus transceiver.', 'pcb-module', 124, 96, '#1e40af', [{ id: 'VCC', label: 'VCC', side: 'left', offset: 18, type: 'vcc' }, { id: 'RO', label: 'RO', side: 'left', offset: 36, type: 'uart_rx' }, { id: 'DE', label: 'DE/RE', side: 'left', offset: 54, type: 'gpio' }, { id: 'DI', label: 'DI', side: 'left', offset: 72, type: 'uart_tx' }, { id: 'GND', label: 'GND', side: 'right', offset: 48, type: 'gnd' }], 'uart-device', 'https://www.analog.com/media/en/technical-documentation/data-sheets/MAX1487-MAX491.pdf', { Standard: 'RS-485 / Modbus' }, {}),
   makePart('dfplayer-mp3', 'DFPlayer Mini MP3 Audio Player', 'DFPLAYER', 'Wireless, RFID & Comms', 'UART-controlled microSD MP3/WAV player.', 'pcb-module', 130, 96, '#0f172a', [{ id: 'VCC', label: 'VCC', side: 'left', offset: 20, type: 'vcc' }, { id: 'RX', label: 'RX', side: 'left', offset: 38, type: 'uart_rx' }, { id: 'TX', label: 'TX', side: 'left', offset: 56, type: 'uart_tx' }, { id: 'GND', label: 'GND', side: 'left', offset: 74, type: 'gnd' }], 'uart-device', 'https://picaxe.com/docs/spe033.pdf', { Audio: '24-Bit DAC' }, {}),
-  makePart('ir-receiver', 'VS1838B 38kHz IR Receiver + Remote', 'VS1838B', 'Wireless, RFID & Comms', 'NEC/Sony IR remote receiver with interactive remote buttons.', 'pcb-module', 112, 82, '#18181b', [{ id: 'SIG', label: 'OUT', side: 'left', offset: 20, type: 'gpio' }, { id: 'GND', label: 'GND', side: 'left', offset: 40, type: 'gnd' }, { id: 'VCC', label: 'VCC', side: 'left', offset: 60, type: 'vcc' }], 'analog-sensor', 'https://components101.com/sensors/vs1838b-ir-receiver-datasheet', { Carrier: '38 kHz' }, { lastNecCode: '0xFF30CF (1)' }, [{ key: 'lastNecCode', label: 'Send IR Button', kind: 'select', options: ['0xFFA25D (POWER)', '0xFF30CF (1)', '0xFF18E7 (2)', '0xFF7A85 (3)', '0xFF6897 (0)', '0xFF02FD (OK)'] }]),
+  makePart('ir-receiver', 'VS1838B 38kHz IR Receiver + Remote', 'VS1838B', 'Wireless, RFID & Comms', 'NEC/Sony IR remote receiver with interactive remote buttons.', 'pcb-module', 112, 82, '#18181b', [{ id: 'SIG', label: 'OUT', side: 'left', offset: 20, type: 'gpio' }, { id: 'GND', label: 'GND', side: 'left', offset: 40, type: 'gnd' }, { id: 'VCC', label: 'VCC', side: 'left', offset: 60, type: 'vcc' }], 'analog-sensor', 'https://uelectronics.com/wp-content/uploads/2017/06/VS1838B-Infrared-Receiver.pdf', { Carrier: '38 kHz', Supply: '2.7V–5.5V' }, { lastNecCode: '0xFF30CF (1)' }, [{ key: 'lastNecCode', label: 'Send IR Button', kind: 'select', options: ['0xFFA25D (POWER)', '0xFF30CF (1)', '0xFF18E7 (2)', '0xFF7A85 (3)', '0xFF6897 (0)', '0xFF02FD (OK)'] }]),
 
   // ============ 10. PROTOTYPING & INSTRUMENTS (8) ============
   makePart(

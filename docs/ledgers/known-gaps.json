@@ -311,6 +311,39 @@
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
       "added": "2026-11-26"
+    },
+    {
+      "id": "cd4017-no-model",
+      "area": "ic-cd4017",
+      "summary": "The CD4017 has no behaviour: no counter, no decoded outputs, no carry. A circuit using it gets nothing from the part.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/ic-cd4017.md",
+      "nextStep": "Add a clocked decade counter: clock edges per frame, RESET and CLOCK ENABLE, ten outputs as sources like the 74HC gates; tests first.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "cd74hc4067-no-model",
+      "area": "cd74hc4067",
+      "summary": "The CD74HC4067 has no behaviour and the catalog part lacks the 16 channel pins (I0-I15) and the enable pin E that the sheet lists, so no channel can be wired.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/cd74hc4067.md",
+      "nextStep": "Add the 16 channel pins and E (a breakout header), then a switch of 70 ohm typ between COMMON and the selected channel; tests first.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "ir-receiver-no-model",
+      "area": "ir-receiver",
+      "summary": "The VS1838B has no output: nothing drives the OUT pin and the remote-button property is read by nothing, so a sketch never sees a code.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/ir-receiver.md",
+      "nextStep": "Drive OUT (idle high, active low pulses at 38 kHz demodulated) from the remote property through an IRremote-style firmware path; tests first.",
+      "added": "2026-11-26"
     }
   ]
 }

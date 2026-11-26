@@ -348,6 +348,28 @@ describe('sensor and display modules', () => {
     expect(ids('epaper-ssd1680')).toEqual(['VCC', 'GND', 'MOSI', 'SCK', 'CS', 'DC']);
     expect(ids('epaper-ssd1680')).not.toContain('BUSY');
   });
+  it.each([['ic-74hc00', '00'], ['ic-74hc08', '08'], ['ic-74hc32', '32'], ['ic-74hc86', '86']])('%s (TI SN74HC%s pin table): 1 1A, 2 1B, 3 1Y, 4 2A, 5 2B, 6 2Y, 7 GND, 8 3Y, 9 3A, 10 3B, 11 4Y, 12 4A, 13 4B, 14 VCC', (k) => {
+    const p = part(k);
+    expect(p.pins.filter((x) => x.side === 'left').map((x) => x.id)).toEqual(['1A', '1B', '1Y', '2A', '2B', '2Y', 'GND']);
+    expect(p.pins.filter((x) => x.side === 'right').map((x) => x.id)).toEqual(['VCC', '4B', '4A', '4Y', '3B', '3A', '3Y']);
+  });
+  it('ic-74hc04 (TI SN74HC04 pin table): 1A 1Y 2A 2Y 3A 3Y GND 4Y 4A 5Y 5A 6Y 6A VCC', () => {
+    const p = part('ic-74hc04');
+    expect(p.pins.filter((x) => x.side === 'left').map((x) => x.id)).toEqual(['1A', '1Y', '2A', '2Y', '3A', '3Y', 'GND']);
+    expect(p.pins.filter((x) => x.side === 'right').map((x) => x.id)).toEqual(['VCC', '6A', '6Y', '5A', '5Y', '4A', '4Y']);
+  });
+  it('ic-cd4017 pin order matches the onsemi MC14017B pin assignment: 1 Q5, 2 Q1, 3 Q0, 4 Q2, 5 Q6, 6 Q7, 7 Q3, 8 VSS, 9 Q8, 10 Q4, 11 Q9, 12 CO, 13 CE, 14 CLK, 15 RESET, 16 VDD', () => {
+    const p = part('ic-cd4017');
+    expect(p.pins.filter((x) => x.side === 'left').map((x) => x.id)).toEqual(['Q5', 'Q1', 'Q0', 'Q2', 'Q6', 'Q7', 'Q3', 'VSS']);
+    expect(p.pins.filter((x) => x.side === 'right').map((x) => x.id)).toEqual(['VDD', 'RST', 'CLK', 'CLK_EN', 'CO', 'Q9', 'Q4', 'Q8']);
+  });
+  it("cd74hc4067 catalog pins are VCC GND S0 to S3 SIG; the sheet's 16 channels (I0 to I15) and E are missing (known-gaps cd74hc4067-no-model)", () => {
+    expect(ids('cd74hc4067')).toEqual(['VCC', 'GND', 'S0', 'S1', 'S2', 'S3', 'SIG']);
+    expect(ids('cd74hc4067')).not.toContain('E');
+  });
+  it('ir-receiver catalog pins are OUT (id SIG), GND, VCC in the NetSonic order (UNVERIFIED against a datasheet drawing)', () => {
+    expect(ids('ir-receiver')).toEqual(['SIG', 'GND', 'VCC']);
+  });
   it('ic-74hc165 (TI SN74HC165, Pin Functions, 16-pin package): 1 SH/LD, 2 CLK, 3-6 E-H, 7 QH-bar, 8 GND, 9 QH, 10 SER, 11-14 A-D, 15 CLK INH, 16 VCC', () => {
     const p = part('ic-74hc165');
     expect(p.pins.filter((x) => x.side === 'left').map((x) => x.id)).toEqual(['SH/LD', 'CLK', 'E', 'F', 'G', 'H', '!QH', 'GND']);
