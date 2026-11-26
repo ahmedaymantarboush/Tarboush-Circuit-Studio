@@ -34,10 +34,8 @@ describe('per-colour forward voltage follows Vf + 2 VT ln(I / 20 mA) within 3 mV
     }
     it(`common anode ${ch} at 5 V through 150 ohm gives the same junction`, () => {
       const { vd } = ca(ch, 150);
-      const i = (5 - vd - (5 - vd) * 0) / 150;
-      void i;
-      const iRes = (5 - vd) / 150;
-      expect(Math.abs(vd - (VF[ch] + 2 * VT * Math.log(iRes / 0.02)))).toBeLessThan(0.003);
+      const i = (5 - vd) / 150;
+      expect(Math.abs(vd - (VF[ch] + 2 * VT * Math.log(i / 0.02)))).toBeLessThan(0.003);
     });
   }
 });
@@ -92,6 +90,17 @@ describe('clamp and instance overrides', () => {
       const ohms = (5 - 2.5) / 0.02;
       const { vd } = cc(ch, ohms, { [key]: 2.5 });
       expect(Math.abs(vd - 2.5)).toBeLessThan(0.005);
+    }
+  });
+});
+
+describe('high Vf override (4.5 V channel, above the exp clamp that a 3.2 V part never reaches)', () => {
+  it('a channel with Vf 4.5 V at 20 mA reads 4.5 V through 25 ohm and lights fully, on both parts', () => {
+    for (const ch of ['R', 'G', 'B']) {
+      const key = 'vf' + ch;
+      const { vd, t } = cc(ch, 25, { [key]: 4.5 });
+      expect(Math.abs(vd - 4.5)).toBeLessThan(0.01);
+      expect(t.componentStates.l[ch.toLowerCase()]).toBeGreaterThan(240);
     }
   });
 });
