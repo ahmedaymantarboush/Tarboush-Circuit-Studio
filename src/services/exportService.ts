@@ -1,3 +1,4 @@
+import { validInternalLinks } from '../catalog/internalLinks';
 import type {
   BoardDefinition,
   CircuitTelemetry,
@@ -38,6 +39,17 @@ function sanitizeBoardCamera(c: unknown): BoardCameraConfig | undefined {
   if (source !== 'image') return undefined;
   if (checkCameraImage(imageDataUrl) === 'ok') return { source, imageDataUrl: imageDataUrl as string };
   return { source: 'pattern' };
+}
+
+/** Imported custom boards are untrusted: keep only usable internalLinks (see validInternalLinks) and say what was dropped, in English and Arabic. */
+function cleanBoardLinks(cb: any, diagnostics: string[]): any {
+  if (!cb || typeof cb !== 'object' || cb.internalLinks === undefined) return cb;
+  const { links, rejected } = validInternalLinks(cb);
+  if (rejected > 0) {
+    const name = typeof cb.name === 'string' ? cb.name : typeof cb.kind === 'string' ? cb.kind : 'custom board';
+    diagnostics.push(`Custom board "${name}": ${rejected} internal link(s) were not valid (each must be two different pins that exist on the board) and were dropped. / اللوحة المخصصة "${name}": تم تجاهل ${rejected} من الوصلات الداخلية لأنها غير صالحة (يجب أن تكون كل وصلة طرفين مختلفين موجودين في اللوحة).`);
+  }
+  return { ...cb, internalLinks: links.length ? links : undefined };
 }
 
 export function normalizeTcsProject(raw: any): TcsImportResult {
@@ -82,7 +94,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     activeBoardId: String(raw?.activeBoardId ?? boards[0]?.id ?? ''),
     simulation: cleanSimulation(raw?.simulation),
     customComponents: Array.isArray(raw?.customComponents) ? raw.customComponents : undefined,
-    customBoards: Array.isArray(raw?.customBoards) ? raw.customBoards : undefined,
+    customBoards: Array.isArray(raw?.customBoards) ? raw.customBoards.map((cb: any) => cleanBoardLinks(cb, diagnostics)) : undefined,
     notes: raw?.notes,
     hostDevices: raw?.hostDevices && typeof raw.hostDevices === 'object' && !Array.isArray(raw.hostDevices) ? raw.hostDevices : undefined,
   };

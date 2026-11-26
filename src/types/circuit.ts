@@ -329,6 +329,8 @@ export interface BoardDefinition {
   internalLed?: { gpio: number; name: string; label: string; labelAr: string; aliases: string[] };
   /** The on-board LED is wired from the supply to the pin, so it lights when the pin is LOW (Blue Pill PC13). */
   builtInLedActiveLow?: boolean;
+  /** Pins the board's PCB ties together (for example 0 ohm links), so the solver treats each pair as one net. */
+  internalLinks?: Array<[string, string]>;
   camera?: CameraSpec;
   isCustom?: boolean;
   isEdited?: boolean;

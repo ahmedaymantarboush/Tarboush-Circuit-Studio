@@ -3,7 +3,7 @@ import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { BoschEnv } from './bosch';
 import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Ov2640Sccb, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
-/** Union-find over wires: two pins are on the same net when a chain of wires joins them. */
+/** Union-find over wires: two pins are on the same net when a chain of wires joins them. Wire-only: a board's internalLinks (e.g. Tiva R9/R10) are NOT followed here, so I2C, SPI and camera edge routing ignore them; only the electrical solver (spiceSolver) joins those pins. */
 export function buildNets(project: TcsProject) {
   const parent = new Map<string, string>();
   const find = (k: string): string => {

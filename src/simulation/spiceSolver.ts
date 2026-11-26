@@ -1,3 +1,4 @@
+import { validInternalLinks } from '../catalog/internalLinks';
 import { seededNormal, thermalNoiseVoltageRms } from './noise';
 import type {
   BoardDefinition,
@@ -528,6 +529,7 @@ export function solveCircuitElectricalNetwork(
         groundRefCount++;
       }
     }
+    for (const [a, b] of validInternalLinks(def).links) uf.union(pinEndpointKey(board.id, a), pinEndpointKey(board.id, b)); // PCB links (0 ohm resistors)
   }
   for (const { comp, def } of compMap.values()) {
     if (def.behavior === 'power-gnd') {
