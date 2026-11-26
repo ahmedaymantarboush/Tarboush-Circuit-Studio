@@ -25,6 +25,24 @@ export const ENGINE_TEXT: Record<'EN' | 'AR', Record<EngineKind, string>> = {
   AR: { esp32sim: 'محرك esp32sim (نموذج عام)', interpreter: 'مفسّر الكود', 'generic-hex': 'منفّذ داخلي محدود' },
 };
 
+/** Tooltip of the engine chip: what the engine is, in plain words. The engine's own name follows in brackets. */
+export const ENGINE_TIP: Record<'EN' | 'AR', Record<EngineKind, string>> = {
+  EN: {
+    esp32sim: 'Runs your firmware on a generic ESP32 model built from public specifications. Timing is simulated, not measured on a real board.',
+    interpreter: 'Reads your source code with a simple interpreter. It is not the real chip, so details can differ from a real board.',
+    'generic-hex': 'A small built-in executor that runs only a few instructions. Most real firmware will not run correctly.',
+  },
+  AR: {
+    esp32sim: 'بيشغّل الفيرمور بتاعك على نموذج ESP32 عام مبني من مواصفات عامة. التوقيت بيتحاكى مش مقاس على لوحة حقيقية.',
+    interpreter: 'بيقرا الكود بتاعك بمفسّر بسيط. ده مش الشريحة الحقيقية، فالتفاصيل ممكن تفرق عن لوحة حقيقية.',
+    'generic-hex': 'منفّذ داخلي صغير بيشغّل تعليمات قليلة بس. أغلب البرامج الحقيقية مش هتشتغل صح.',
+  },
+};
+const engineTip = (lang: string | undefined, e: { kind: EngineKind; name: string }) => {
+  if (lang !== 'AR') return `${ENGINE_TIP.EN[e.kind]} (${e.name})`;
+  return `${ENGINE_TIP.AR[e.kind]} (\u2066${e.name}\u2069)`; // keep the English name left-to-right
+};
+
 interface Props { getLevel: () => EmuLevel | null | undefined; lang?: string; getEngine?: () => { kind: EngineKind; name: string } | null | undefined }
 
 /** Always-visible label of how the active board is simulated. Re-reads every second because a reset replaces the engine. */
@@ -48,7 +66,7 @@ export const EmulationBadge: React.FC<Props> = ({ getLevel, lang, getEngine }) =
   return (
     <>
       {chip}
-      <span data-engine={engine.kind} className="chip" title={engine.name} style={{ whiteSpace: 'nowrap' }}>{ENGINE_TEXT[lang === 'AR' ? 'AR' : 'EN'][engine.kind]}</span>
+      <span data-engine={engine.kind} className="chip" title={engineTip(lang, engine)} style={{ whiteSpace: 'nowrap' }}>{ENGINE_TEXT[lang === 'AR' ? 'AR' : 'EN'][engine.kind]}</span>
     </>
   );
 };

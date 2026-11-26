@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { EmulationBadge, EMU_TEXT, ENGINE_TEXT } from '../components/EmulationBadge';
+import { EmulationBadge, EMU_TEXT, ENGINE_TEXT, ENGINE_TIP } from '../components/EmulationBadge';
 import { EditorMenuBar } from '../components/EditorMenuBar';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,11 +75,15 @@ describe('engine name next to the badge', () => {
       const en = mount(<EmulationBadge getLevel={() => 'emulated'} getEngine={() => ({ kind, name: 'full name for ' + kind })} />).host.querySelector('[data-engine]') as HTMLElement;
       expect(en.getAttribute('data-engine')).toBe(kind);
       expect(en.textContent).toBe(ENGINE_TEXT.EN[kind]);
-      expect(en.getAttribute('title')).toBe('full name for ' + kind);
+      expect(en.getAttribute('title')).toBe(ENGINE_TIP.EN[kind] + ' (full name for ' + kind + ')');
       document.body.innerHTML = '';
       const ar = mount(<EmulationBadge getLevel={() => 'emulated'} getEngine={() => ({ kind, name: 'x' })} lang="AR" />).host.querySelector('[data-engine]') as HTMLElement;
       expect(ar.textContent).toBe(ENGINE_TEXT.AR[kind]);
       expect(ar.textContent).toMatch(/[\u0600-\u06FF]/);
+      const tip = ar.getAttribute('title') ?? '';
+      expect(tip.startsWith(ENGINE_TIP.AR[kind])).toBe(true);
+      expect(ENGINE_TIP.AR[kind]).toMatch(/[\u0600-\u06FF]/);
+      expect(tip).toContain('\u2066x\u2069'); // the English engine name stays left-to-right inside the Arabic tooltip
     }
   });
   it('the esp32sim label says it is a generic model, not cycle-exact hardware', () => {
