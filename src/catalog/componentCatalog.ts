@@ -299,7 +299,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'potentiometer',
     'https://www.bourns.com/docs/Product-Datasheets/PTV09.pdf',
-    { TotalResistance: '10 kΩ', Taper: 'Linear (B)', Power: '0.2 W' },
+    { TotalResistance: '10 kΩ', Taper: 'Linear (B)', Power: '0.05 W' },
     { resistance: 10000, position: 0.5 },
     [
       { key: 'position', label: 'Knob Position', kind: 'slider', min: 0, max: 1, step: 0.01 },
@@ -323,7 +323,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'potentiometer',
     'https://www.bourns.com/docs/Product-Datasheets/PTL.pdf',
-    { Travel: '45 mm', Resistance: '10 kΩ' },
+    { Travel: '45 mm', Resistance: '10 kΩ', Power: '0.125 W' },
     { resistance: 10000, position: 0.5 },
     [{ key: 'position', label: 'Slider Position', kind: 'slider', min: 0, max: 1, step: 0.01 }]
   ),
