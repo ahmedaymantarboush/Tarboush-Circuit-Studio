@@ -153,6 +153,18 @@ interface OpAmp {
   openCollector: boolean;
 }
 
+/** Linear regulator: output = min(set voltage, Vin - dropout), clamped at 0; no ground pin wired means no output. */
+interface Regulator {
+  id: string;
+  label: string;
+  nIn: number;
+  nGnd: number;
+  vSet: number;
+  dropout: number;
+  grounded: boolean;
+  srcK: number;
+}
+
 interface Junction {
   id: string;
   isLed: boolean;
@@ -510,6 +522,7 @@ export function solveCircuitElectricalNetwork(
       sourceCurrentsMa: {},
     };
   }
+  const regulatorList: Regulator[] = [];
   const timerList: Timer555[] = [];
   const voltageSources: Array<{
     nodePos: number;
@@ -584,10 +597,27 @@ export function solveCircuitElectricalNetwork(
     } else if (def.behavior === 'regulator') {
       const inIdx = getNetIdx(pinEndpointKey(comp.id, 'IN'));
       if (inIdx !== 0) {
+        // A real linear regulator needs a wired ground pin and cannot output more than Vin - dropout (ST L7805: 2 V typ at 1 A;
+        // AMS1117: 1.1 V typ at 0.8 A). The set voltage and dropout come from the catalog props; the voltage is updated each iteration.
+        const grounded = project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === 'GND') || (w.to.nodeId === comp.id && w.to.pinId === 'GND'));
+        const label = `${comp.id}:reg`;
+        regulatorList.push({
+          id: comp.id, label, nIn: inIdx, nGnd: getNetIdx(pinEndpointKey(comp.id, 'GND')), vSet: Number(props.outputVoltage ?? 3.3),
+          dropout: Math.max(0, Number(props.dropoutV ?? 0)), grounded, srcK: -1,
+        });
+        if (!grounded) {
+          faults.push({
+            id: `regulator-no-ground-${comp.id}`,
+            severity: 'critical',
+            title: `${def.name}: GND pin is not wired`,
+            detail: 'A linear regulator needs its ground pin connected. Without it the output is off (0 V) here.',
+            nodeIds: [comp.id],
+          });
+        }
         voltageSources.push({
           nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')),
-          voltage: Number(props.outputVoltage ?? 3.3),
-          label: comp.id,
+          voltage: grounded ? Number(props.outputVoltage ?? 3.3) : 0,
+          label,
           ownerId: comp.id,
         });
       }
@@ -698,6 +728,7 @@ export function solveCircuitElectricalNetwork(
     .filter(([nIdx]) => nIdx > 0)
     .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label }));
   for (const t of timerList) t.srcK = sourceList.findIndex((x) => x.label === t.label);
+  for (const r of regulatorList) r.srcK = sourceList.findIndex((x) => x.label === r.label);
   // matrixSize is declared after the device lists below (op-amps add branch rows).
 
   // Shockley junctions (diode, LED, zener): the I(V) curve is pinned through the catalog's
@@ -1021,6 +1052,9 @@ export function solveCircuitElectricalNetwork(
         stampResistor(t.nCtrl, 0, 10000);
       }
       if (!high && t.nDisch > 0) stampResistor(t.nDisch, 0, 19);
+    }
+    for (const r of regulatorList) {
+      if (r.srcK >= 0) sourceList[r.srcK].voltage = r.grounded ? Math.max(0, Math.min(r.vSet, nodeV[r.nIn] - nodeV[r.nGnd] - r.dropout)) : 0;
     }
     for (const o of logicOutList) {
       const k = sourceList.findIndex((x) => x.label === o.label);
@@ -1623,6 +1657,17 @@ export function solveCircuitElectricalNetwork(
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  for (const r of regulatorList) {
+    if (r.grounded && r.dropout > 0 && nodeV[r.nIn] - nodeV[r.nGnd] < r.vSet + r.dropout - 0.01) {
+      faults.push({
+        id: `regulator-dropout-${r.id}`,
+        severity: 'warning',
+        title: `${r.id}: input too low for ${r.vSet} V out`,
+        detail: `The input is ${(nodeV[r.nIn] - nodeV[r.nGnd]).toFixed(2)} V. This regulator needs about ${(r.vSet + r.dropout).toFixed(2)} V in (set voltage plus ${r.dropout} V dropout), so the output follows the input minus the dropout.`,
+        nodeIds: [r.id],
+      });
+    }
+  }
   // Open-collector output that is high (transistor off) with nothing pulling it up: it floats and reads about 0 V. Tell the user why.
   for (const o of opampList) {
     if (o.openCollector && o.nOut > 0 && opampState.get(o.id) === 'high' && Math.abs(nodeV[o.nOut]) < 0.05) {
