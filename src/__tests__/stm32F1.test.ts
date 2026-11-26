@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { ArmV7M, type Bus } from '../simulation/stm32/armv7m';
-import { Stm32F1Machine, MAX_GENERIC_REGS } from '../simulation/stm32/stm32f1';
+import { Stm32F1Machine, MAX_GENERIC_REGS, FLASH_BASE } from '../simulation/stm32/stm32f1';
 import { createBoardRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
@@ -438,5 +438,86 @@ describe('STM32F103 bounded peripheral store and cycle cap', () => {
     expect(r.getDebugSnapshot().cycles).toBe(400_000);
     r.step(1_000_000);
     expect(r.getDebugSnapshot().cycles).toBe(800_000);
+  });
+});
+
+describe('STM32F103 bus: the whole access span is validated (no partial transactions)', () => {
+  const mk = () => new Stm32F1Machine(build([movs(0, 1), b(-2)]), { readPin: () => 0, onSerial: () => {} });
+  const FL = 64 * 1024, SR = 20 * 1024, SB = 0x20000000;
+  const fault = (m: Stm32F1Machine, re: RegExp) => { expect(m.cpu.halted).toMatch(re); };
+
+  it('SRAM: the last byte, halfword and aligned word work; the last unaligned word does not exist', () => {
+    const m = mk(); const bus = m.cpu.bus;
+    bus.write8(SB + SR - 1, 0x55); bus.write16(SB + SR - 2, 0xbeef); bus.write32(SB + SR - 4, 0xdeadbeef);
+    expect(m.cpu.halted).toBeFalsy();
+    expect(bus.read32(SB + SR - 4)).toBe(0xdeadbeef); expect(bus.read16(SB + SR - 2)).toBe(0xdead); expect(bus.read8(SB + SR - 1)).toBe(0xde);
+    expect(m.cpu.halted).toBeFalsy();
+  });
+  it('SRAM read32 and read16 that cross the end fault; no zero-filled partial value is accepted (Security repro)', () => {
+    for (const [fn, a] of [['read32', SB + SR - 1], ['read32', SB + SR - 2], ['read32', SB + SR - 3], ['read16', SB + SR - 1]] as Array<['read32' | 'read16', number]>) {
+      const m = mk(); m.cpu.bus.write8(SB + SR - 1, 0x55);
+      expect(m.cpu.halted).toBeFalsy();
+      m.cpu.bus[fn](a);
+      fault(m, /bus fault: read of \d bytes at 0x[0-9a-f]+ crosses the end of the region/);
+    }
+  });
+  it('SRAM write32 and write16 that cross the end fault and change NO byte', () => {
+    for (const [fn, a] of [['write32', SB + SR - 1], ['write32', SB + SR - 2], ['write32', SB + SR - 3], ['write16', SB + SR - 1]] as Array<['write32' | 'write16', number]>) {
+      const m = mk(); m.sram.fill(0xaa);
+      m.cpu.bus[fn](a, 0x11223344);
+      fault(m, /bus fault: write of \d bytes at 0x[0-9a-f]+ crosses the end of the region/);
+      expect(Array.from(m.sram.subarray(SR - 4))).toEqual([0xaa, 0xaa, 0xaa, 0xaa]);
+    }
+  });
+  it('unaligned access INSIDE one SRAM region is supported (little endian), never partial', () => {
+    const m = mk(); const bus = m.cpu.bus;
+    bus.write32(SB + 1, 0x11223344); bus.write32(SB + 5, 0x55667788);
+    expect(bus.read32(SB + 1)).toBe(0x11223344); expect(bus.read16(SB + 3)).toBe(0x1122);
+    expect(Array.from(m.sram.subarray(0, 9))).toEqual([0, 0x44, 0x33, 0x22, 0x11, 0x88, 0x77, 0x66, 0x55]);
+    expect(m.cpu.halted).toBeFalsy();
+  });
+  it('flash (0x08000000 and the boot alias at 0): last aligned word reads; crossing reads fault; crossing writes fault; inside writes are ignored silently as documented', () => {
+    for (const base of [FLASH_BASE, 0]) {
+      const m = mk(); const bus = m.cpu.bus;
+      m.flash.set([1, 2, 3, 4], FL - 4);
+      expect(bus.read32(base + FL - 4)).toBe(0x04030201); expect(bus.read8(base + FL - 1)).toBe(4); expect(m.cpu.halted).toBeFalsy();
+      for (const a of [base + FL - 1, base + FL - 2, base + FL - 3]) { const x = mk(); x.cpu.bus.read32(a); fault(x, /crosses the end of the region/); }
+      const h = mk(); h.cpu.bus.read16(base + FL - 1); fault(h, /crosses the end of the region/);
+      const w = mk(); w.cpu.bus.write32(base + FL - 2, 1); fault(w, /write of 4 bytes .* crosses the end/);
+      const ok = mk(); ok.cpu.bus.write32(base + 0x100, 1); expect(ok.cpu.halted).toBeFalsy();
+    }
+  });
+  it('the first byte unmapped faults as unmapped, including just below SRAM and at the top of the address space', () => {
+    for (const a of [SB - 2, SB - 1, 0x1ffffffc, 0xfffffffe, 0x60000000, FLASH_BASE + FL, FLASH_BASE + FL + 2]) {
+      const m = mk(); m.cpu.bus.read32(a); fault(m, /bus fault: read of unmapped address/);
+      const w = mk(); w.cpu.bus.write16(a, 1); fault(w, /bus fault: write to unmapped address/);
+    }
+  });
+  it('peripheral words: an access that straddles a 32-bit register is refused explicitly, no register changes', () => {
+    for (const [fn, a] of [['read32', 0x40010801], ['read32', 0x40010803], ['read16', 0x40010803], ['read32', 0xe000e011]] as Array<['read32' | 'read16', number]>) {
+      const m = mk(); m.cpu.bus[fn](a); fault(m, /straddles a 32-bit peripheral register/);
+    }
+    for (const [fn, a] of [['write32', 0x40010c01], ['write16', 0x40010c03]] as Array<['write32' | 'write16', number]>) {
+      const m = mk(); const before = m.regCount(); m.cpu.bus[fn](a, 0xffffffff);
+      fault(m, /straddles a 32-bit peripheral register/); expect(m.regCount()).toBe(before);
+    }
+  });
+  it('a peripheral access that runs past the end of the block faults as crossing the region end', () => {
+    for (const a of [0x4ffffffe, 0x4fffffff]) { const m = mk(); m.cpu.bus.read32(a); fault(m, /crosses the end of the region/); }
+    const m = mk(); m.cpu.bus.read32(0xe00ffffe); fault(m, /crosses the end of the region/);
+    const m2 = mk(); m2.cpu.bus.read16(0xe00fffff); fault(m2, /crosses the end of the region/);
+  });
+  it('peripheral accesses that fit one word still work: byte and aligned halfword at the top of both peripheral blocks', () => {
+    const m = mk(); const bus = m.cpu.bus;
+    bus.read8(0x4fffffff); bus.read16(0x4ffffffe); bus.read32(0x4ffffffc); bus.read8(0xe00fffff); bus.read16(0xe00ffffe); bus.read32(0xe00ffffc);
+    bus.write8(0x40000003, 1); bus.write16(0x40000002, 2);
+    expect(m.cpu.halted).toBeFalsy();
+  });
+  it('an LDR instruction at the last SRAM byte halts the core with a bus fault instead of loading a partial value', () => {
+    const m = new Stm32F1Machine(build([lit(1, SB + SR - 1), ldr(0, 1, 0), b(-2)]), { readPin: () => 0, onSerial: () => {} });
+    m.cpu.bus.write8(SB + SR - 1, 0x55);
+    for (let i = 0; i < 6 && !m.cpu.halted; i++) m.cpu.step();
+    expect(m.cpu.halted).toMatch(/bus fault: read of 4 bytes at 0x20004fff crosses the end of the region/);
+    expect(m.cpu.r[0]).not.toBe(0x55);
   });
 });
