@@ -208,6 +208,7 @@ const Proposal: React.FC<{
   const fileChanges = useMemo(() => diffFiles(project, preview), [project, preview]);
   const resultFor = new Map(chosen.map((op, i) => [op, results[i]]));
   const okCount = results.filter((r) => r.ok).length;
+  const failedCount = results.length - okCount;
 
   return (
     <div style={{ border: '1px solid var(--accent)', borderRadius: 8, background: 'var(--accent-soft)', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -256,8 +257,9 @@ const Proposal: React.FC<{
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <button
           className="btn btn-primary"
-          disabled={okCount === 0}
+          disabled={okCount === 0 || failedCount > 0}
           onClick={() => {
+            if (failedCount > 0) return; // all or nothing
             const failed = results.filter((r) => !r.ok);
             const skipped = ops.length - chosen.length;
             const note =
@@ -273,7 +275,7 @@ const Proposal: React.FC<{
         <button className="btn" onClick={() => onResolve('discarded')}><Trash2 size={14} /> Discard</button>
         {results.some((r) => !r.ok) && (
           <span style={{ fontSize: 11, color: 'var(--syn-warn)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-            <AlertTriangle size={12} /> failed changes are skipped
+            <AlertTriangle size={12} /> Nothing is applied while a selected change fails. Uncheck it, or ask the AI to fix it.
           </span>
         )}
       </div>
