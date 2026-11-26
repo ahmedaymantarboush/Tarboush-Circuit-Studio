@@ -186,6 +186,8 @@ interface Junction {
   isSat: number;
   nVt: number;
   vcrit: number;
+  /** Largest exponent argument v/nVt before the exponential is clamped. 80 for every junction except an LED whose calibration point already sits above ~2.7 V: there it is vf/nVt + ln(1e8), so the curve reaches 1e8 x the reference current before it flattens. */
+  expMax?: number;
   zenerVoltage?: number;
   /** Breakdown line V = zenerKnee + I * zenerRz: the sheet's VZ is given at the test current IZT, so the knee is VZ - IZT * ZZT. */
   zenerKnee?: number;
@@ -867,6 +869,7 @@ export function solveCircuitElectricalNetwork(
       isSat,
       nVt,
       vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
+      expMax: Math.max(80, vf / nVt + Math.log(1e8)),
       zenerVoltage: def.behavior === 'zener' ? Number(props.zenerVoltage ?? 5.1) : undefined,
       zenerRz: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10)) : undefined,
       zenerKnee: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerVoltage ?? 5.1) - (Number(props.zenerTestMa ?? 0) / 1000) * Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10))) : undefined,
@@ -1375,7 +1378,7 @@ export function solveCircuitElectricalNetwork(
         // would keep a 5.1 V zener out of reverse breakdown forever.
         const gFloor = j.isZener && j.zenerVoltage !== undefined ? -2 * j.zenerVoltage : -40 * j.nVt;
         const g = Math.max(gFloor, diodeGuess.get(j.id) ?? 0);
-        const ev = Math.exp(Math.min(g / j.nVt, 80));
+        const ev = Math.exp(Math.min(g / j.nVt, j.expMax ?? 80));
         const idc = j.isSat * (ev - 1);
         const geq = Math.max(1e-9, (j.isSat * ev) / j.nVt);
         const ieq = idc - geq * g;
@@ -1522,7 +1525,7 @@ export function solveCircuitElectricalNetwork(
           const nC = getNetIdx(pinEndpointKey(comp.id, 'C'));
           const nE = getNetIdx(pinEndpointKey(comp.id, 'E'));
           const g = diodeGuess.get(comp.id) ?? 0;
-          const iF = Math.max(0, j.isSat * (Math.exp(Math.min(g / j.nVt, 80)) - 1));
+          const iF = Math.max(0, j.isSat * (Math.exp(Math.min(g / j.nVt, j.expMax ?? 80)) - 1));
           const iCmax = Math.max(0.01, Number(props.ctr ?? 1)) * iF;
           const vce = nodeV[nC] - nodeV[nE];
           stampResistor(nC, nE, iCmax > 1e-9 ? Math.min(1e8, Math.max(1, Math.max(vce, 0.3) / iCmax)) : 1e8);
@@ -1577,8 +1580,8 @@ export function solveCircuitElectricalNetwork(
       if (settled) {
         const dv = Math.abs(vLim - gOld);
         if (dv > SPICE_TOLERANCES.vntol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(vLim), Math.abs(gOld))) settled = false;
-        const iOld = j.isSat * Math.exp(Math.min(gOld / j.nVt, 80));
-        const iNew = j.isSat * Math.exp(Math.min(vLim / j.nVt, 80));
+        const iOld = j.isSat * Math.exp(Math.min(gOld / j.nVt, j.expMax ?? 80));
+        const iNew = j.isSat * Math.exp(Math.min(vLim / j.nVt, j.expMax ?? 80));
         if (Math.abs(iNew - iOld) > SPICE_TOLERANCES.abstol + SPICE_TOLERANCES.reltol * Math.max(Math.abs(iNew), Math.abs(iOld))) settled = false;
       }
     }
@@ -1672,7 +1675,7 @@ export function solveCircuitElectricalNetwork(
       );
       if (trapUsed) {
         const conducting = (j: Junction, v: number) =>
-          j.isSat * Math.exp(Math.min(v / j.nVt, 80)) > 1e-6 ||
+          j.isSat * Math.exp(Math.min(v / j.nVt, j.expMax ?? 80)) > 1e-6 ||
           (j.isZener === true && j.zenerKnee !== undefined && v < -j.zenerKnee);
         const flipped = junctionList.some(
           (j) => conducting(j, entryJunctionV.get(j.id) ?? 0) !== conducting(j, diodeGuess.get(j.id) ?? 0),
@@ -2103,7 +2106,7 @@ export function solveCircuitElectricalNetwork(
       const vk = nodeV[nK];
       const j = junctionById.get(comp.id);
       const vak = va - vk;
-      const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, 80)) - 1) * 1000) : 0;
+      const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
       const brightness = Math.max(0, Math.min(1, currentMa / 15));
       componentStates[comp.id].currentMa = Number(currentMa.toFixed(2));
       componentStates[comp.id].brightness = Number(brightness.toFixed(3));

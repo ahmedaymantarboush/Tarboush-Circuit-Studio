@@ -42,3 +42,22 @@ describe.each(ROWS)('$kind against $part', (r) => {
     expect(rig(r.kind, (5 - r.vfTyp) / (0.85 * r.dcMa / 1000)).ids).not.toContain('led-overcurrent-l');
   });
 });
+
+// Found by QA/Security: with the saturation floor lowered to 1e-60 the old exponent clamp (80) capped the curve of the high-Vf LEDs below the supply, so a hard drive did not converge.
+describe('hard drive (24 V and 100 V through 1 ohm, 1000 V through 0.1 ohm): no non-convergence, finite voltages, anode held near the LED knee', () => {
+  const KINDS = ['led-red', ...ROWS.map((r) => r.kind)];
+  for (const kind of KINDS) {
+    for (const [volts, ohms] of [[24, 1], [100, 1], [1000, 0.1]]) {
+      it(`${kind} at ${volts} V through ${ohms} ohm converges with a finite anode voltage under 8 V`, () => {
+        const t = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: volts } }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: ohms } }, { id: 'l', kind }], [
+          wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['l', 'A']), wire('3', ['l', 'K'], ['g', 'GND'])]), 5).tel as any;
+        const va = t.nodeVoltages['l:A'] as number;
+        expect(Number.isFinite(va)).toBe(true);
+        expect(va).toBeGreaterThan(0.5);
+        expect(va).toBeLessThan(8);
+        expect((t.faults ?? []).filter((f: { id: string }) => /converge/.test(f.id))).toHaveLength(0);
+        expect(Number.isFinite(t.componentStates.l.currentMa)).toBe(true);
+      });
+    }
+  }
+});

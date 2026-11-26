@@ -21,13 +21,14 @@
 
 A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ideality factor 2, pinned through the catalog point `forwardVoltage` 3.8 V at 15 mA (the sheet typical VF, which the sheet gives at 20 mA), then solved exactly. At the sheet test current the curve is within about 0.02 V of the sheet typical value, inside the sheet band of +/-0.1 V. The 15 mA reference current is the solver's LED default, not a sheet number. The `led-overcurrent-<id>` warning fires above `maxCurrentMa` 30 mA, the sheet DC forward current. Brightness is current / 15 mA, capped at 1, a display value only.
 
-Solver fix in the same commit: the junction saturation current had a floor of 1e-24 A, which bent the curve for any LED above about 2.7 V (blue, white and UV read about 2.67 V at 15 mA whatever their Vf). The floor is now 1e-60 A. The earlier blue (3.0 V) and white (3.1 V) were affected too.
+Solver fix in the same commit: the junction saturation current had a floor of 1e-24 A, which bent the curve for any LED above about 2.7 V (blue, white and UV read about 2.67 V at 15 mA whatever their Vf). The floor is now 1e-60 A. The earlier blue (3.0 V) and white (3.1 V) were affected too. With the lower floor the old exponent clamp (80) capped the curve of the high-VF LEDs below a hard supply (the UV part did not converge at 24 V through 1 ohm), so each LED junction now clamps at (calibration VF)/nVt + ln(1e8), with nVt = 2 x 25.85 mV,: the curve reaches 1e8 times the 15 mA reference (about 1.5e6 A) before it flattens. Above that the solver reports non-convergence instead of a result. Swept 864 circuits (8 LED kinds, 9 supplies from 1.5 V to 1000 V, 6 resistors from 0.1 ohm to 1 Mohm, both polarities): no NaN or Inf and no non-convergence, same as the old floor.
 
 ## Test cases
 
 - `src/__tests__/ledColorsCard.test.ts`, suite titled `led-purple against L-7113UVC` (one `describe.each` row per colour, so the title is filled from the table): "forward voltage at the sheet test current sits inside the typical band (typ +/- 0.1 V) and under the sheet maximum".
 - `src/__tests__/ledColorsCard.test.ts`, same suite: "catalog shows the sheet part number, link, DC limit and peak wavelength".
 - `src/__tests__/ledColorsCard.test.ts`, same suite: "overcurrent warning follows the sheet DC limit: 15 percent above warns, 15 percent below does not".
+- `src/__tests__/ledColorsCard.test.ts`, suite titled `hard drive (24 V and 100 V through 1 ohm, 1000 V through 0.1 ohm)`: "led-purple at 24 V through 1 ohm converges with a finite anode voltage under 8 V" (and the same title with 100 V through 1 ohm and 1000 V through 0.1 ohm).
 
 ## Known limits
 
