@@ -7,7 +7,7 @@ const ELECTRICAL = new Set([
   'buzzer', 'dc-motor', 'vibration-motor', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'logic-gate', 'pushbutton',
   'toggle-switch', 'dip-switch', 'joystick', 'analog-sensor',
   // Found by probing each part with a real circuit (src/__tests__/electricalProbes.test.ts, relay.test.ts): the solver handles these behaviors.
-  'transistor-pnp', 'optocoupler', 'level-shifter', 'breadboard',
+  'transistor-pnp', 'optocoupler', 'level-shifter', 'h-bridge', 'breadboard',
 ]);
 /** ntc-3950 is a primitive on the resistor kernel (src/parts/ntc-3950). The probes and the multimeter node read the solved node voltages (ideal instruments, no load on the net). */
 const ELECTRICAL_KINDS = new Set(['relay-1ch', 'relay-2ch', 'ldr', 'thermistor-ntc', 'traffic-light', 'bridge-rectifier', 'ntc-3950', 'voltage-probe', 'multimeter-node', 'oscilloscope-probe']);

@@ -290,6 +290,14 @@ function opampPinNames(def: ComponentDefinition): string[] {
   return typeof custom === 'string' ? custom.split(',') : ['IN1+', 'IN1-', 'OUT1', 'VCC'];
 }
 
+/** Resistance the solver stamps for dc-motor-behavior parts (hobby motor, solenoid). Not a datasheet value: a fixed stand-in. */
+const DC_MOTOR_R_OHM = 24;
+const L298_VTH = 1.9;
+const L298_RSRC = 1.35;
+const L298_RSINK = 1.2;
+const L298_VS_MIN = 4.8;
+const L298_IMAX_A = 2;
+
 export function solveCircuitElectricalNetwork(
   project: TcsProject,
   mcuPinDrives: McuRuntimePinMap,
@@ -473,6 +481,22 @@ export function solveCircuitElectricalNetwork(
       const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
       const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
       const energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
+      // This model sets the coil from the MCU pin drive state on the IN net (and activeLow), not from the solved voltage. A drive that is not a board pin on that very net is not followed, so say so without claiming which way the relay ends up.
+      if (wired(ch.inPin)) {
+        let onBoardNet = false;
+        for (const { board, def: bDef } of boardMap.values()) {
+          for (const p of bDef.pins) if (uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) onBoardNet = true;
+        }
+        if (!onBoardNet) {
+          faults.push({
+            id: `relay-in-no-mcu-${comp.id}${ch.n}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: relay input is not followed unless a board pin is on it`,
+            detail: 'This model sets the relay from the microcontroller pin drive state (and the active-low setting), not from the voltage it solves on the IN net. IN is wired to a net with no board pin on it (a battery, a switch, a transistor, or a pin through a series resistor), so that drive is not followed. The relay state shown comes from the missing pin drive and may not match a real module.',
+            nodeIds: [comp.id],
+          });
+        }
+      }
       componentStates[comp.id][ch.n === '' ? 'energized' : `energized${ch.n}`] = energized;
       if (ch.n !== '') componentStates[comp.id].energized = !!(componentStates[comp.id].energized1 || componentStates[comp.id].energized2);
       const contact = energized ? ch.no : ch.nc;
@@ -534,6 +558,8 @@ export function solveCircuitElectricalNetwork(
   }
   const regulatorList: Regulator[] = [];
   const timerList: Timer555[] = [];
+  // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
+  const bridgeList: { id: string; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number }[] = [];
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -625,6 +651,11 @@ export function solveCircuitElectricalNetwork(
           label,
           ownerId: comp.id,
         });
+      }
+    } else if (def.behavior === 'h-bridge') {
+      const pk = (pin: string) => getNetIdx(pinEndpointKey(comp.id, pin));
+      for (const [inP, outP, enP] of [['IN1', 'OUT1', 'ENA'], ['IN2', 'OUT2', 'ENA'], ['IN3', 'OUT3', 'ENB'], ['IN4', 'OUT4', 'ENB']]) {
+        bridgeList.push({ id: comp.id, nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('V12'), nGnd: pk('GND') });
       }
     } else if (def.behavior === 'ne555' && comp.kind === 'ne555') {
       // Real 555 (TI xx555 functional block diagram): comparators on THRES (> CTRL) and TRIG (< CTRL / 2) set or reset an
@@ -967,6 +998,10 @@ export function solveCircuitElectricalNetwork(
         case 'level-shifter':
           for (const ch of [1, 2, 3, 4]) { u(pin(`LV${ch}`), pin('LV')); u(pin(`HV${ch}`), pin('HV')); } // 10k pull-ups
           break;
+        case 'h-bridge':
+          for (const o of ['OUT1', 'OUT2', 'OUT3', 'OUT4']) { u(pin(o), pin('V12')); u(pin(o), pin('GND')); } // either leg can conduct
+          for (const i of ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'V5']) safe(pin(i)); // logic inputs: never a false floating fault
+          break;
         case 'relay':
           u(pin('COM'), pin('NC'));
           u(pin('COM'), pin('NO'));
@@ -1044,6 +1079,7 @@ export function solveCircuitElectricalNetwork(
   if (!options.dcOp && memory.timerOut) for (const t of timerList) if (memory.timerOut[t.id] !== undefined) timerState.set(t.id, memory.timerOut[t.id]);
   let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
+  const bridgeOn = (b: { nEn: number; nVs: number; nGnd: number }) => nodeV[b.nEn] - nodeV[b.nGnd] > L298_VTH && nodeV[b.nVs] - nodeV[b.nGnd] >= L298_VS_MIN;
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
   // One Newton solve of step h: stamps the frame's components with h, iterates to
   // SPICE tolerances, then advances trapezoidal reactive state for the accepted step.
@@ -1104,6 +1140,14 @@ export function solveCircuitElectricalNetwork(
         stampResistor(t.nCtrl, 0, 10000);
       }
       if (!high && t.nDisch > 0) stampResistor(t.nDisch, 0, 19);
+    }
+    // L298 truth table (DS0218 Table 5): EN high, IN high turns the source transistor on (1.35 V at 1 A typ, as 1.35 ohm), IN low turns the
+    // sink on (1.2 V at 1 A typ, as 1.2 ohm). EN low is high impedance. Needs VS >= VIH + 2.5 = 4.8 V. Logic threshold 1.9 V is the
+    // midpoint of VIL max 1.5 V and VIH min 2.3 V.
+    for (const b of bridgeList) {
+      if (!bridgeOn(b)) continue;
+      if (nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH) stampResistor(b.nOut, b.nVs, L298_RSRC);
+      else stampResistor(b.nOut, b.nGnd, L298_RSINK);
     }
     for (const r of regulatorList) {
       if (r.srcK < 0) continue;
@@ -1380,7 +1424,7 @@ export function solveCircuitElectricalNetwork(
       } else if (def.behavior === 'buzzer' || def.behavior === 'dc-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        stampResistor(nA, nB, def.behavior === 'dc-motor' ? 24 : 180);
+        stampResistor(nA, nB, def.behavior === 'dc-motor' ? DC_MOTOR_R_OHM : 180);
       }
       if (def.behavior === 'optocoupler') {
         // Phototransistor side (PC817 pins 4C/3E), no base pin: Newton-linearized
@@ -1745,6 +1789,21 @@ export function solveCircuitElectricalNetwork(
       });
     }
   }
+  const overBridge = new Set<string>();
+  for (const b of bridgeList) {
+    if (!bridgeOn(b)) continue;
+    const iA = nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH ? Math.abs(nodeV[b.nVs] - nodeV[b.nOut]) / L298_RSRC : Math.abs(nodeV[b.nOut] - nodeV[b.nGnd]) / L298_RSINK;
+    if (iA > L298_IMAX_A && !overBridge.has(b.id)) {
+      overBridge.add(b.id);
+      faults.push({
+        id: `l298-overcurrent-${b.id}`,
+        severity: 'warning',
+        title: `${b.id}: an L298 output carries ${iA.toFixed(1)} A`,
+        detail: 'The L298 allows 2 A DC per output (ST DS0218 Table 1). Use a motor that draws less, or parallel the outputs as in the datasheet. A real chip would overheat or shut down.',
+        nodeIds: [b.id],
+      });
+    }
+  }
   for (const r of regulatorList) {
     const target = r.isAdj ? nodeV[r.nAdj] + ADJ_REF_V : r.vSet;
     if (r.grounded && r.dropout > 0 && nodeV[r.nIn] - nodeV[r.nGnd] < target + r.dropout - 0.01) {
@@ -1909,8 +1968,10 @@ export function solveCircuitElectricalNetwork(
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
       const vDiff = nodeV[nA] - nodeV[nB];
       componentStates[comp.id].voltage = vDiff;
-      componentStates[comp.id].rpm = Math.round(vDiff * 1500);
-      totalCurrentMa += Math.abs(vDiff) * 25;
+      // Same fixed resistance the matrix stamps, so the reported current is the solved one (not a separate guess).
+      // rpmIllustrative is a straight 1500 rpm per volt for the animation only. It is not a motor model (no load, no back-EMF) and the solenoid gets none.
+      if (comp.kind !== 'solenoid-5v') componentStates[comp.id].rpmIllustrative = Math.round(vDiff * 1500);
+      totalCurrentMa += Math.abs(vDiff) / DC_MOTOR_R_OHM * 1000;
     } else if (def.behavior === 'vibration-motor') {
       // RCD1027 coin ERM: 3 V rated, 1.5–3.7 V operating, 11000 rpm at rated voltage.
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));

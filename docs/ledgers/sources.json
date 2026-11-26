@@ -211,6 +211,14 @@
       "notes": "Table 10 (L7805C): dropout 2 V typ at IO = 1 A, TJ = 25 C, used for reg-7805 dropoutV. Referenced not copied; parameters only."
     },
     {
+      "name": "L298 dual full-bridge driver datasheet DS0218 Rev 5 (STMicroelectronics)",
+      "url": "https://www.st.com/resource/en/datasheet/l298.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Table 4 saturation drops at IL = 1 A (source 1.35 V typ, sink 1.2 V typ), supply minimum VIH + 2.5 V, Table 5 truth table, Table 1 DC output current 2 A. Referenced not copied; parameters only."
+    },
+    {
       "name": "AMS1117 1 A low dropout regulator datasheet (Advanced Monolithic Systems)",
       "url": "http://www.advanced-monolithic.com/pdf/ds1117.pdf",
       "licence": "proprietary-own",

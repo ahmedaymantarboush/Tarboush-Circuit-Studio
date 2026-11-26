@@ -117,4 +117,9 @@ describe('linear regulator dropout and ground', () => {
     expect(near(low.nodeVoltages['u:OUT'], 0, 0.01)).toBe(true);
     expect(low.faults.find((f: any) => f.id === 'regulator-dropout-u')?.severity).toBe('warning');
   });
+  it('reg-ams1117-3v3 (AMS ds1117 page 1, SOT-223: 1 ground/adjust, 2 VOUT, 3 VIN): pins GND, OUT, IN; set 3.3 V and dropout 1.1 V typ as in the datasheet', () => {
+    const p = COMPONENT_CATALOG.find((c) => c.kind === 'reg-ams1117-3v3')!;
+    expect(p.pins.map((q) => q.id).sort()).toEqual(['GND', 'IN', 'OUT']);
+    expect(p.defaultProps).toMatchObject({ outputVoltage: 3.3, dropoutV: 1.1 });
+  });
 });
