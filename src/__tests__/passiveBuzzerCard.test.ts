@@ -29,6 +29,11 @@ describe('passive piezo PKM13EPYH4000-A0 is a capacitor', () => {
     const { tel } = run(circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'b', kind: 'buzzer-passive' }], [wire('1', ['v', 'OUT'], ['b', '+'])]), 5, 0.01);
     expect(tel.faults.some((f) => f.id === 'floating-subnet')).toBe(true);
   });
+  it('a diode charging the piezo (1 Mohm bleed, 1 ms frames) never rings above the 5 V source: the stiff diode cut-off is caught for the piezo like for a capacitor', () => {
+    const { trace } = run(circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'd', kind: 'diode-1n4007' }, { id: 'b', kind: 'buzzer-passive' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e6 } }], [
+      wire('1', ['v', 'OUT'], ['d', 'A']), wire('2', ['d', 'K'], ['b', '+']), wire('3', ['b', '-'], ['g', 'GND']), wire('4', ['d', 'K'], ['rl', 'A']), wire('5', ['rl', 'B'], ['g', 'GND'])]), 100, 0.001);
+    expect(Math.max(...trace.map((t) => t['nodeVoltages']['b:+']))).toBeLessThanOrEqual(5.0);
+  });
   it('the steady DC draw is not a flat 12 mA: with 5 V settled, the total supply current is under 1 mA', () => {
     expect(drive(5, 1000, 5, 0.01).tel.totalCurrentMa).toBeLessThan(1);
   });

@@ -27,6 +27,7 @@ A 5.5 nF capacitor between the two pins (`capacitanceNf`), using the same trapez
 - `src/__tests__/passiveBuzzerCard.test.ts` - "above the sheet maximum input of 15 V o-p a warning names 15 V; 14 V gives none".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "a single coarse 5 ms frame through 1 Mohm (dt close to tau 5.5 ms) still lands on the exact 2.98 V, not the 2.38 V of one backward-Euler step: the piezo takes the reactive-element time stepping".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "a piezo with only one pin wired is a floating subcircuit (DC-open like a capacitor), and says so".
+- `src/__tests__/passiveBuzzerCard.test.ts` - "a diode charging the piezo (1 Mohm bleed, 1 ms frames) never rings above the 5 V source: the stiff diode cut-off is caught for the piezo like for a capacitor".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "specs and link: PKM13EPYH4000-A0, 5.5 nF +-30 % at 1 kHz, 15 V o-p max, 70 dB min; no 85 dB or 20 Hz to 10 kHz".
 
 ## Known limits
