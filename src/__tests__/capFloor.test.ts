@@ -1,6 +1,7 @@
 // Small capacitors (1 to 2 nF at dt 20 ms) used to raise a false `non-convergence` warning and read 0 V everywhere.
 import { describe, expect, it } from 'vitest';
 import { circuit, run, wire } from './golden/harness';
+import { createSpiceMemory, solveCircuitElectricalNetwork } from '../simulation/spiceSolver';
 
 /** 5 V -> C -> node -> R -> GND, `frames` frames of dt = 20 ms. */
 const rc = (uf: number, ohms: number, frames: number) => {
@@ -26,5 +27,15 @@ describe('small capacitors', () => {
   });
   it('DC steady state: a 1 nF capacitor in series with 100 Mohm passes no current after 200 frames (the 1e-7 S companion floor adds no leak)', () => {
     expect(rc(0.001, 1e8, 200).vb).toBeLessThan(0.001);
+  });
+  // Case from the independent Security review: the frame runs only floor-size steps (dt/64) and Newton is capped at 2 iterations on a diode,
+  // so a floor step fails to converge. The warning must be raised, and not be hidden by a later or earlier step result.
+  it('a floor step that fails to converge on a nonlinear circuit still raises non-convergence', () => {
+    const p = circuit([{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 0.001 } }, { id: 'd', kind: 'diode-1n4148' }],
+      [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND']), wire('4', ['r', 'B'], ['d', 'A']), wire('5', ['d', 'K'], ['g', 'GND'])]);
+    const mem = createSpiceMemory();
+    mem.adaptiveStepSec = 0.02 / 64;
+    const tel = solveCircuitElectricalNetwork(p, {}, mem, 0.02, [], [], { maxIterations: 2 });
+    expect(tel.faults.map((f) => f.id)).toContain('non-convergence');
   });
 });
