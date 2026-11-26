@@ -28,6 +28,8 @@ An ideal voltage source of the `voltage` prop between pin A (+) and pin B (-): a
 
 ## Known limits
 
+- `internalResistanceOhm` below 1 mohm is simulated as 1 mohm (numerical floor). A battery with a resistance set and its terminals shorted keeps the short-circuit warning and delivers V divided by that resistance.
+
 - A real 9 V alkaline cell has an internal resistance of several ohms that grows as it discharges, and its voltage falls toward 4.8 V at end of life. None of this is modelled. Set `internalResistanceOhm` yourself to model a sag; no sheet value is built in (the Energizer 522 sheet prints none).
 - Capacity depends on the drain (about 600 mAh at 10 mA, 440 mAh at 50 mA, chart reading); the estimator text uses one number.
 - No current limit and no fault: a 1 ohm load draws 9 A without a warning.

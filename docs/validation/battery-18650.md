@@ -28,6 +28,8 @@ An ideal voltage source of the `voltage` prop between pin A (+) and pin B (-): a
 
 ## Known limits
 
+- `internalResistanceOhm` below 1 mohm is simulated as 1 mohm (numerical floor). A battery with a resistance set and its terminals shorted keeps the short-circuit warning and delivers V divided by that resistance.
+
 - No state of charge, no sag under load unless you set `internalResistanceOhm` yourself (the sheet prints no internal resistance; it has discharge curves by rate and temperature), no protection circuit, no current limit and no charging model.
 - A user can set `voltage` to 3.7 V and get a 3.7 V source; the default is the sheet's 3.6 V nominal.
 - Windows and macOS are unverified.

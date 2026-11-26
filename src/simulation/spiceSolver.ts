@@ -979,7 +979,8 @@ export function solveCircuitElectricalNetwork(
         detail: `${vs.voltage.toFixed(1)}V source on ${vs.label} is wired directly to Ground (0V)!`,
         nodeIds: [vs.ownerId],
       });
-      continue;
+      // An ideal source on ground is dropped from the matrix. A battery behind an internal resistance is not on ground: keep its row.
+      if (vs.nodePos === 0) continue;
     }
     const existing = netSourceMap.get(vs.nodePos);
     if (existing && Math.abs(existing.voltage - vs.voltage) > 0.6) {
@@ -1585,7 +1586,8 @@ export function solveCircuitElectricalNetwork(
       if (g.srcK >= 0) sourceList[g.srcK].voltage = (nodeV[g.nGnd] || 0) + (on && gateState.get(g.key) === true ? supply : 0);
       stampG(g.nInt, g.nOut, on ? 1 / R_OUT_74HC : 1e-9);
     }
-    for (const b of batteryIrList) stampResistor(b.nInt, b.nPin, b.ohms);
+    // stampG, not stampResistor: stampResistor floors at 10 mohm. Internal resistance below 1 mohm is simulated as 1 mohm.
+    for (const b of batteryIrList) stampG(b.nInt, b.nPin, 1 / Math.max(1e-3, b.ohms));
     // L298 truth table (DS0218 Table 5): EN high, IN high turns the source transistor on (1.35 V at 1 A typ, as 1.35 ohm), IN low turns the
     // sink on (1.2 V at 1 A typ, as 1.2 ohm). EN low is high impedance. Needs VS >= VIH + 2.5 = 4.8 V. Logic threshold 1.9 V is the
     // midpoint of VIL max 1.5 V and VIH min 2.3 V.

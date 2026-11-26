@@ -66,6 +66,25 @@ describe('battery internal resistance (user-supplied)', () => {
     };
     expect(ids(10)).toEqual(ids(0));
   });
+  it('terminal short with a 10 ohm internal resistance: the warning stays AND the source still delivers 9 V / 10 ohm = 900 mA; without the resistance the result is unchanged', () => {
+    const shorted = (ir: number | undefined) => {
+      const comps = [{ id: 'g', kind: 'power-gnd' }, { id: 'b', kind: 'battery-9v', props: ir === undefined ? undefined : { internalResistanceOhm: ir } }];
+      const ws = [wire('1', ['b', 'B'], ['g', 'GND']), wire('2', ['b', 'A'], ['g', 'GND'])];
+      const t: any = run(circuit(comps as never, ws), 2).tel;
+      return { ids: (t.faults ?? []).map((f: any) => f.id) as string[], i: t.sourceCurrentsMa?.b as number | undefined };
+    };
+    const withIr = shorted(10);
+    expect(withIr.ids.some((x) => x.startsWith('short-gnd'))).toBe(true);
+    expect(withIr.i).toBeCloseTo(900, 0);
+    const none = shorted(undefined);
+    expect(none.ids.some((x) => x.startsWith('short-gnd'))).toBe(true);
+    expect(none.i).toBeUndefined(); // the ideal short is dropped from the matrix, as before this change
+  });
+  it('a very small internal resistance (1 mohm into 1 ohm) is solved exactly: 9 x 1 / 1.001 = 8.991 V; below 1 mohm it is simulated as 1 mohm (declared in the card)', () => {
+    expect(load('battery-9v', { internalResistanceOhm: 0.001 }, 1).v).toBeCloseTo(8.991, 3);
+    expect(load('battery-9v', { internalResistanceOhm: 0.0001 }, 1).v).toBeCloseTo(8.991, 3);
+    expect(load('battery-9v', { internalResistanceOhm: 0.005 }, 1).v).toBeCloseTo(9 / 1.005, 3);
+  });
   it.each(KINDS)('%s has a property field "internalResistanceOhm" in ohms, 0 or more, labelled as user-supplied', (k) => {
     const f: any = getPropertyFields(COMPONENT_CATALOG.find((c) => c.kind === k)!).find((x: any) => x.key === 'internalResistanceOhm');
     expect(f).toBeTruthy();
