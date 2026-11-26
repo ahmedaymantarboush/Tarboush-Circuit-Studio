@@ -3102,8 +3102,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /**
    * Size and alignment of a struct per board. AVR is packed (alignment 1, int is 2 bytes); the other families use natural
-   * alignment (each member aligned to its own size, at most 8). generic-model: the AVR and natural-alignment rules are
-   * from the ABIs as remembered, not checked against a real compiler here (UNVERIFIED). Undefined when a member's size is
+   * alignment (each member aligned to its own size, at most 8).
+   * Sources opened: GCC gcc/config/avr/avr.h (BIGGEST_ALIGNMENT 8 bits, "no data type wants to be aligned rounder than
+   * this", so every AVR member has alignment 1); RISC-V psABI "C/C++ type sizes and alignments" table for RV32 (ESP32-C3:
+   * char 1, short 2, int/long/pointer 4, long long and double 8, aligned to their size; structs aligned to the most
+   * strictly aligned member, size a multiple of alignment); GCC gcc/config/xtensa/xtensa.h (BIGGEST_ALIGNMENT 128 bits, no
+   * field-alignment override, so members keep their natural alignment; that a double or long long is 8-aligned is the GCC
+   * default and is not shown in that header, so the Xtensa 8-byte case is inferred, UNVERIFIED). generic-model: not checked
+   * by a real compile. Pico (ARM) uses the same natural rule and is not sourced here (UNVERIFIED). Undefined when a member's size is
    * not known (bit-fields, nested unions, enum members, non-literal array sizes).
    */
   private structLayout(fields: StructField[]): { size: number; align: number } | undefined {
