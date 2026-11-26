@@ -4,35 +4,65 @@ Status: DESIGN ONLY. No code exists for this. Nothing here is active until Secur
 
 ## 1. Decision being designed
 
-Wi-Fi in a simulated MCU is REAL when the host has a real network and the user allows it for the project. It is SIMULATED when there is no network or the user has not allowed it. Simulation is always the fallback, and the default.
+Wi-Fi in a simulated MCU is REAL when the host has a real network and the user has granted real access for this session. It is SIMULATED when there is no network, the user has not granted access, or the user (or a new run) picks simulation. Simulation is the default. Real mode fails closed: if a real-mode request cannot be served, the firmware gets an ordinary Wi-Fi/socket error and the UI shows it. Real mode never falls back to simulation by itself in the middle of a run. Only an explicit mode change by the user, or a new run started in simulated mode, selects simulation.
+
+Approving this design does not authorize activation. Nothing is built or enabled until Security approves the implementation and the tests in section 6 separately.
 
 ## 2. Modes
 
 | Mode | Meaning | When |
 |------|---------|------|
-| Simulated | The radio engine (src/simulation/radio) answers from a built-in model. No host network use. | Default. No network. Toggle off. Any error in real mode. |
-| Real | Firmware network calls are brokered by the desktop main process to the host's network, under the policy in section 4. | Only if all of: desktop app, a network is present, the per-project toggle is on, Security-approved build. |
+| Simulated | The radio engine (src/simulation/radio) answers from a built-in model. No host network use. | Default. No network. No grant this session. Explicit user choice. |
+| Real | Firmware network calls are brokered to the host network under section 4. | Only if all of: desktop app, a network is present, the user granted access this session, Security-approved build. |
 
-The web build never has Real mode: the browser CSP stays as is and no code path to the host network exists there.
+The web build never has Real mode: its CSP stays as is and no code path to the host network exists there.
 
 ## 3. Where the code sits
 
-- The renderer and the esp32sim worker never open sockets. The worker CSP stays `connect-src 'none'`. No CSP widening is proposed. If any step below seems to need one, it stops and goes to Security first.
-- Real mode is a broker in the Electron main process (new file, desktop/netBroker.cjs) reached over a narrow IPC channel with a fixed message schema. The renderer sends "open request" messages. The broker validates, applies policy, performs the request, and returns bytes or an error code. The firmware never gets a raw socket.
-- Scope of the first version: outbound HTTP and HTTPS GET/POST/PUT/DELETE, and MQTT over TLS or WebSocket, to allowlisted hosts. Not in scope: raw TCP/UDP, listening sockets, mDNS, captive portals, AP mode, ESP-NOW, anything inbound.
+- The renderer and the esp32sim worker never open sockets. The worker CSP stays `connect-src 'none'`. No CSP widening is proposed. If any step needs one, it stops and goes to Security first.
+- Real mode is a broker in a separate Electron utility process (network and parsing live there, with least authority), reached from the main process over a narrow IPC channel with a fixed message schema. The renderer sends "open request" messages to main. Main validates them against the session grant, forwards to the utility process, and returns bytes or an error code. The firmware never gets a raw socket.
+- The utility process is started with bounded resident memory and CPU, and restarted on failure (a restart aborts all open requests). This is process separation, NOT an OS sandbox: a flaw in it can still reach what the app's user can reach. The doc and UI must not call it sandboxed.
+- Scope of the first version: outbound HTTPS requests, MQTT over TLS (mqtts) and over WSS as a protocol client (no raw WebSocket tunnel). Out of scope: raw TCP, UDP, listening sockets, anything inbound, mDNS, captive portals, AP mode, ESP-NOW.
 
 ## 4. Safe by default
 
-1. Toggle default: OFF, per project, stored in the project file as `wifi.realMode: false`. A project opened from a file, a sample or a share link always loads with it OFF, whatever the file says. Turning it ON is a user action in the app each session, with a confirm dialog naming the hosts the project wants. (This is the proposed default for Security to confirm or change.)
-2. Allowlist: Real mode only reaches hosts the user adds to a per-project list, shown in the confirm dialog. Wildcards are not accepted. An empty list means nothing is reachable.
-3. SSRF and local networks: after DNS resolution the broker rejects loopback (127.0.0.0/8, ::1), link-local (169.254.0.0/16, fe80::/10), private (10/8, 172.16/12, 192.168/16, fc00::/7), unspecified, multicast, broadcast, and IPv4-mapped IPv6 of any of these. Cloud metadata addresses (169.254.169.254 and the like) are covered by link-local. A per-project LAN opt-in is NOT offered in the first version.
-4. DNS rebinding: the broker resolves once, validates the address, and connects to that exact address (pinned IP), sending the original host name for SNI and Host. Redirects are followed manually, at most 3, and each hop is re-resolved and re-validated against the allowlist. This is a ledger item: it needs a test with a local resolver returning a public then a private address.
-5. Secrets: the broker never reads project files, env vars, the GitHub token or safeStorage. Authorization headers and URL credentials set by firmware are passed only to the allowlisted host they were sent to, stripped on redirect to a different host, and redacted in logs and the UI console (reuse desktop/redact.cjs). No request bodies are stored in the project or in crash reports.
-6. Limits: max concurrent requests 4, max response 1 MiB, request timeout 10 s, total per-project 60 requests/min, no request when the app window is hidden for more than the session timeout (to be set by Security). Counters shown in the UI.
-7. TLS: certificates are verified with the OS trust store. No option to disable verification. Certificate errors are returned to the firmware as a failed connection and shown in the UI. Plain HTTP is allowed only if the user ticks it per host, with a warning label.
-8. MQTT: only mqtts:// or wss:// by default. Plain mqtt:// is per-host opt-in like plain HTTP. The broker checks topic and payload size limits. It does not store credentials.
-9. Logging: every brokered request is listed in the UI (time, host, method, status, bytes), never headers or bodies.
-10. Failure behaviour: any broker error, a policy block, or loss of network is reported to the firmware as an ordinary Wi-Fi/socket failure and shown in the UI. The mode does not silently switch to simulated in the middle of a session without a visible label change.
+### 4.1 Authority and consent
+
+1. Authority is held in the main process, keyed to the validated local session (the app window the user is in). A project file, a share link, a renderer-side flag or anything else the renderer says is never trusted as a grant. Every project opens in Simulated mode.
+2. Real access needs fresh consent each app session, given by the user in a native dialog the renderer cannot script. The dialog names: the exact origins with ports (for example `https://api.example.com:443`), the methods allowed, whether credentials will be used and which, and the real-world effects (the request really leaves this computer and may change something on that service).
+3. Default grant is GET only. Any mutating method (POST, PUT, PATCH, DELETE) and any MQTT publish is granted separately, per origin, in the same dialog, with its own line.
+4. The grant is revoked on: user revoke, project close, app quit, and 5 minutes with the window hidden. A revoke aborts every open request and connection.
+
+### 4.2 Allowlist and URL rules
+
+5. The allowlist is scheme + host + port. No wildcards. An empty list means nothing is reachable.
+6. HTTPS, mqtts and wss only. No plain HTTP, plain MQTT or ws, and no downgrade on redirect. URLs with embedded credentials (`user:pass@`) are rejected.
+7. The host is canonicalized once. Ambiguous IP syntax (decimal, octal, hex, short forms, trailing dots, mixed IPv4-in-IPv6) is rejected, not interpreted.
+8. No proxy environment variables, no PAC, no OS cookie jar, no OS client certificates. The broker builds a fixed set of headers. The firmware may add only an allowlisted set of headers (to be listed in the implementation, for Security review). The broker keeps no cookie jar.
+
+### 4.3 Network targets (SSRF)
+
+9. No LAN opt-in in v1. After DNS, every address in the answer set is validated, and any one failing makes the whole lookup fail. Denied: loopback, private (RFC 1918, fc00::/7), link-local (169.254.0.0/16, fe80::/10), CGNAT (100.64.0.0/10), unspecified, multicast, broadcast, benchmarking, documentation and reserved ranges, IPv6 special-use ranges, IPv6 zone ids, and IPv4-mapped, 6to4, NAT64 and similar embedded forms of any of these. Cloud metadata addresses fall under link-local. In short: only globally routable unicast addresses are allowed.
+10. DNS rebinding: the connection is pinned to a validated peer address and the original host name is kept for SNI and certificate checking. The pin applies per connection and again on every reconnect (so a reconnect re-resolves and re-validates). Redirects are followed manually, at most 3, and each hop is re-checked against the allowlist and the address rules. Credentials are never sent across origins (a cross-origin redirect on a credentialed request is refused, not followed without credentials).
+
+### 4.4 Secrets
+
+11. The broker never reads project files, env vars, the GitHub token or safeStorage. Credentials the user gives for a grant are held in main memory for the session only, not written to the project, logs or crash reports.
+12. Logs and UI redact credentials in query strings, headers and error text (reuse desktop/redact.cjs, and extend it to query parameters). Request and response bodies are not stored.
+
+### 4.5 Limits
+
+13. Requests: 4 active globally, 2 per board, 60 per minute per project with a burst of 10. Request body at most 256 KiB. Response at most 1 MiB, counted both on the wire and after decoding (decompression bombs are cut at the limit). URL at most 2 KiB. Request and response headers at most 16 KiB each. Total wall-clock 10 s per request, including redirects. All of these abort on Stop, board removal, project close, revoke and app quit.
+14. MQTT: 1 connection per board and 2 globally. Topic at most 256 bytes. Payload at most 64 KiB. Publish rate 10 messages per second with a burst of 20. Inbound messages are bounded in count and bytes, with backpressure (drop and flag) rather than unbounded buffering.
+
+### 4.6 TLS
+
+15. Certificates are verified against the OS trust store. There is no option to disable verification. A certificate error reaches the firmware as a failed connection and is shown in the UI.
+
+### 4.7 Failure behaviour (fail closed)
+
+16. Any policy block, broker error, timeout, network loss or utility-process restart is reported to the firmware as an ordinary Wi-Fi/socket failure and shown in the UI with a short reason. The mode label stays "Real" and shows the error. It does not switch to Simulated. A user can switch mode, or start a new run in simulated mode.
+17. Every brokered request is listed in the UI (time, origin, method, status, bytes). Never headers, bodies or query strings.
 
 ## 5. Mode label (UI), for Firmware and Frontend
 
@@ -42,32 +72,33 @@ The mode must be visible next to the Wi-Fi state on the board and in the firmwar
 |-----|---------|-----------------|
 | wifi.mode.simulated | Simulated Wi-Fi (no real network) | واي فاي تجريبي (مفيش شبكة حقيقية) |
 | wifi.mode.real | Real network (internet is used) | شبكة حقيقية (بيستخدم الإنترنت فعلاً) |
-| wifi.mode.realBlocked | Real network is on, but this request was blocked | الشبكة الحقيقية شغالة بس الطلب ده اتمنع |
-| wifi.mode.noNetwork | No network found, using simulated Wi-Fi | مفيش شبكة، شغّال بالواي فاي التجريبي |
-| wifi.toggle.label | Allow this project to use the real network | اسمح للمشروع ده يستخدم الشبكة الحقيقية |
-| wifi.toggle.confirm | This project will contact: {hosts}. Continue? | المشروع ده هيكلّم: {hosts}. تكمّل؟ |
+| wifi.mode.realBlocked | Real network is on, but this request was blocked (still real mode) | الشبكة الحقيقية شغالة بس الطلب ده اتمنع |
+| wifi.mode.noNetwork | No network found: this run uses simulated Wi-Fi | مفيش شبكة: التشغيل ده بالواي فاي التجريبي |
+| wifi.mode.realError | Real network error: {reason} (still real mode, not simulated) | خطأ في الشبكة الحقيقية: {reason} (لسه وضع حقيقي، مش تجريبي) |
+| wifi.toggle.label | Allow real network for this session | اسمح بالشبكة الحقيقية للجلسة دي |
+| wifi.toggle.mutate | Also allow changes (POST, PUT, DELETE, MQTT publish) for {origin} | اسمح كمان بالتعديل (POST وPUT وDELETE ونشر MQTT) على {origin} |
+| wifi.toggle.confirm | This session will contact: {origins}. Methods: {methods}. Credentials: {creds}. This sends real requests that can have real effects. Allow? | الجلسة دي هتكلّم: {origins}. الطرق: {methods}. بيانات الدخول: {creds}. ده بيبعت طلبات حقيقية ممكن يبقى لها أثر حقيقي. تسمح؟ |
 | wifi.badge.unverified | Real network mode has not been checked on this system | وضع الشبكة الحقيقية لسه ما اتجرّبش على الجهاز ده |
 
-Frontend needs: a per-project toggle, host list editor, confirm dialog, mode badge, request list. Firmware needs: the radio engine to expose a mode flag and a single "network request" hook that the broker can answer, and an error-code map (blocked, timeout, TLS, DNS, no network).
+Frontend needs: a per-session grant control (not a project setting), a native consent dialog owned by main, an origin list editor, a revoke button, a mode badge that also shows the last error, and a request list. Firmware needs: the radio engine to expose a mode flag and a single "network request" hook that the broker can answer, an async pending-request path (the current simulated httpRequest is synchronous, so a real request needs a request id and a completion event; the synchronous simulated path stays for Simulated mode), a new accuracy/mode value so the existing SIMULATED_LABEL is never shown in Real mode, and an error-code map (blocked, timeout, TLS, DNS, no network, revoked).
 
 ## 6. Tests required before any activation (tests first)
 
-- Policy unit tests for every blocked address class (including IPv4-mapped IPv6, decimal and octal IP forms, trailing-dot hosts, userinfo tricks like `http://allowed@evil`).
-- DNS rebinding test with a controllable local resolver, and a redirect-to-private test.
-- Secret-stripping tests on redirect.
-- Limits tests (size, time, rate, concurrency).
-- IPC schema fuzz test: malformed messages are rejected and never reach the network.
+- Policy unit tests for every denied address class in 4.3 (including IPv4-mapped, 6to4 and NAT64 forms, CGNAT, documentation and reserved ranges, zone ids), ambiguous IP syntax (decimal, octal, hex, short forms), trailing-dot hosts, and userinfo tricks like `https://allowed@evil`.
+- DNS tests that prove the actual peer IP used, the SNI and certificate host name, behaviour on redirects, and behaviour on reconnects (a controllable local resolver returning a public then a private address, and a mixed answer set where one address is denied).
+- Redirect tests: private target, downgrade to plain HTTP, cross-origin credentialed redirect refused.
+- Secret tests: no credentials in logs, errors, UI or crash reports, including query strings.
+- Grant tests: a project file or renderer message claiming a grant is ignored; revoke on hidden for 5 minutes, project close and quit aborts open requests; GET-only default and separate mutate grant.
+- Limits tests for every number in 4.5, including decompression bombs and MQTT backpressure.
+- IPC schema fuzz test: malformed messages are rejected and never reach the network. The utility process restart test: open requests abort and the firmware sees an error, not simulated data.
+- Fail-closed test: a broker error in Real mode never produces a simulated answer.
 - A check that the web build and the esp32sim worker CSP are unchanged.
-- A manual plan for a real desktop, with the usual result table. Windows, macOS and real Electron stay UNVERIFIED until a person runs it.
+- A manual plan for a real desktop with the usual result table. Windows, macOS and real Electron stay UNVERIFIED until a person runs it.
 
-## 7. Open questions for Security
+## 7. Security answers adopted (from review of the first version)
 
-1. Confirm toggle default OFF per project and per-session re-confirmation.
-2. Is a LAN opt-in ever acceptable? Proposed answer: no, not in v1.
-3. Session timeout and rate numbers in section 4.6.
-4. Whether plain HTTP/MQTT opt-in should exist at all in v1.
-5. Whether the main-process broker needs its own utility process for isolation.
+Toggle default off with fresh per-session consent held in main; no LAN opt-in in v1; limits as in 4.5; HTTPS, mqtts and wss only with verified TLS; process separation through a utility process, stated as not an OS sandbox; fail-closed errors; no raw WebSocket tunnel, no UDP, nothing inbound; logs redact query credentials and errors; design approval is not activation approval.
 
-## 8. Ledger items to add when approved
+## 8. Ledger items to add when the implementation is approved
 
-DNS rebinding pinned-IP test; redirect re-validation; broker IPC schema; Real mode UNVERIFIED on Windows, macOS and Electron.
+DNS pinned-IP test (peer IP, SNI, redirects, reconnects); redirect re-validation; broker IPC schema; session grant held in main; utility process is not an OS sandbox; Real mode UNVERIFIED on Windows, macOS and Electron.
