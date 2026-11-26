@@ -1,4 +1,5 @@
-import type { CameraSpec } from '../types/circuit';
+import type { BoardDefinition, CameraSpec, TcsProject } from '../types/circuit';
+import { buildNets } from './devices/factory';
 import { convertFrame, type HostFrameSource } from '../services/hostFrames';
 import { maxFpsFor } from '../services/hostCamera';
 
@@ -257,4 +258,44 @@ export class VirtualCamera {
     this.publish();
     return 0;
   }
+}
+
+/**
+ * CameraSpec for a STANDALONE ov2640-camera part wired to this board: each spec pin is the GPIO of the
+ * board pin sharing a net with the part pin (-1 when unwired, which the driver model treats as not
+ * connected). 8-bit DVP reads D9..D2 on the sensor, so spec d0..d7 come from the breakout's D2..D9
+ * (OV2640 hardware application notes); D0/D1 stay unused. SCCB is SDATA/SCL.
+ */
+export function deriveCameraSpec(project: TcsProject, boardId: string, boardDef: BoardDefinition): CameraSpec | undefined {
+  const comp = project.components.find((c) => c.kind === 'ov2640-camera');
+  if (!comp) return undefined;
+  const net = buildNets(project);
+  const gpioOf = (pinId: string): number => {
+    const key = net(comp.id, pinId);
+    const p = boardDef.pins.find((bp) => net(boardId, bp.id) === key);
+    return p?.gpioNumber ?? -1;
+  };
+  return {
+    sensor: 'OV2640',
+    pid: 0x26,
+    ver: 0x42,
+    pins: {
+      pwdn: gpioOf('PWDN'),
+      reset: gpioOf('RST'),
+      xclk: gpioOf('XCLK'),
+      siod: gpioOf('SDATA'),
+      sioc: gpioOf('SCL'),
+      d0: gpioOf('D2'),
+      d1: gpioOf('D3'),
+      d2: gpioOf('D4'),
+      d3: gpioOf('D5'),
+      d4: gpioOf('D6'),
+      d5: gpioOf('D7'),
+      d6: gpioOf('D8'),
+      d7: gpioOf('D9'),
+      vsync: gpioOf('VSYNC'),
+      href: gpioOf('HREF'),
+      pclk: gpioOf('PCLK'),
+    },
+  };
 }

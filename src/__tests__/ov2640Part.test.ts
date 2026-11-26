@@ -11,12 +11,12 @@ import type { TcsComponent } from '../types/circuit';
 // Pin list: Arducam-style 20-pin OV2640 breakout (verified list from docs/notes/module-variants-pinout.md on p0/component-audit).
 const EXPECTED = ['VCC', 'GND', 'SCL', 'SDATA', 'VSYNC', 'HREF', 'PCLK', 'XCLK', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'D1', 'D0', 'RST', 'PWDN'];
 
-describe('OV2640 camera breakout (look only)', () => {
+describe('OV2640 camera breakout', () => {
   const mod = getRegisteredPart('ov2640-camera');
-  it('is a registered SDK part, labelled visual-only', () => {
+  it('is a registered SDK part with behavior attached by Simulation', () => {
     expect(mod).toBeDefined();
-    expect(mod!.part.accuracy).toBe('visual-only');
-    expect(mod!.electrical).toBeUndefined();
+    expect(mod!.part.accuracy).toBe('generic-model'); // SCCB slave + frame source (p0/behavior-ov2640)
+    expect(mod!.electrical).toMatchObject({ type: 'behavioral', bus: 'i2c', i2cAddress: 0x30 });
   });
   it('has the 20 breakout pins with unique ids, all inside the body', () => {
     const { width, height, pins } = mod!.part.geometry;
