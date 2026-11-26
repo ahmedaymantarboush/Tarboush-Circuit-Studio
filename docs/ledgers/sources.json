@@ -377,6 +377,238 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "Read Adafruit_PN532.h for the host frame constants and command bytes (0x02, 0x14, 0x32, 0x40, 0x4A, MIFARE 0x30 and 0xA2, I2C address 0x48 >> 1). Referenced, not copied; parameters only."
+    },
+    {
+      "name": "A4988 datasheet link (catalog, not opened)",
+      "url": "https://www.pololu.com/file/0J450/a4988_DMOS_microstepping_driver_with_translator.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for a4988-driver, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "ADS1115 datasheet link (catalog, not opened)",
+      "url": "https://www.ti.com/lit/ds/symlink/ads1115.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for ads1115, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "ADXL345 datasheet link (catalog, not opened)",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/ADXL345.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for adxl345, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "AT24C256 datasheet link (catalog, not opened)",
+      "url": "https://ww1.microchip.com/downloads/en/devicedoc/doc0670.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for at24c256, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "BH1750FVI datasheet link (catalog, not opened)",
+      "url": "https://www.mouser.com/datasheet/2/348/bh1750fvi-e-186247.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for bh1750, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "XTAL-16.000MHZ datasheet link (catalog, not opened)",
+      "url": "https://abracon.com/Resonators/ABLS.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for crystal-16mhz, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "DFPLAYER datasheet link (catalog, not opened)",
+      "url": "https://picaxe.com/docs/spe033.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for dfplayer-mp3, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "FT232RL datasheet link (catalog, not opened)",
+      "url": "https://ftdichip.com/wp-content/uploads/2020/08/DS_FT232R.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for ftdi232-uart, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "HC-05 datasheet link (catalog, not opened)",
+      "url": "https://components101.com/sites/default/files/component_datasheet/HC-05%20Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for hc05-bluetooth, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "HX711 datasheet link (catalog, not opened)",
+      "url": "https://cdn.sparkfun.com/datasheets/Sensors/ForceFlex/hx711_english.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for hx711-loadcell, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "INA219 datasheet link (catalog, not opened)",
+      "url": "https://www.ti.com/lit/ds/symlink/ina219.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for ina219, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "MAX7219-8X8 datasheet link (catalog, not opened)",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX7219-MAX7221.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for matrix-max7219, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "MAX30102 datasheet link (catalog, not opened)",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX30102.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for max30102, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "MAX485 datasheet link (catalog, not opened)",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX1487-MAX491.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for max485-rs485, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "MCP23017 datasheet link (catalog, not opened)",
+      "url": "https://ww1.microchip.com/downloads/en/devicedoc/20001952c.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for mcp23017, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "MCP2515 datasheet link (catalog, not opened)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/MCP2515-Stand-Alone-CAN-Controller-with-SPI-20001801J.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for mcp2515-can, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "MCP4725 datasheet link (catalog, not opened)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/22039d.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for mcp4725, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "MFRC522 datasheet link (catalog, not opened)",
+      "url": "https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for mfrc522-rfid, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "NEO-6M datasheet link (catalog, not opened)",
+      "url": "https://content.u-blox.com/sites/default/files/products/documents/NEO-6_DataSheet_%28GPS.G6-HW-09005%29.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for neo6m-gps, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "NRF24L01+ datasheet link (catalog, not opened)",
+      "url": "https://www.sparkfun.com/datasheets/Components/SMD/nRF24L01Pluss_Preliminary_Product_Specification_v1_0.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for nrf24l01, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "PCA9685 datasheet link (catalog, not opened)",
+      "url": "https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for pca9685, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "KY-040 datasheet link (catalog, not opened)",
+      "url": "https://www.handsontec.com/dataspecs/module/Rotary%20Encoder.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for rotary-encoder, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "7SEG-5161AS datasheet link (catalog, not opened)",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/SA56-11SRWA.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for seven-seg-1digit, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "TM1637-4DIG datasheet link (catalog, not opened)",
+      "url": "https://www.mcielectronics.cl/website_MCI/static/documents/Datasheet_TM1637.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for seven-seg-tm1637, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "SIM800L datasheet link (catalog, not opened)",
+      "url": "https://www.elecrow.com/download/SIM800L_Hardware_Design_V1.00.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for sim800l-gsm, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "28BYJ-48 datasheet link (catalog, not opened)",
+      "url": "https://www.mouser.com/datasheet/2/758/stepd-01-data-sheet-1143075.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for stepper-28byj48, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "17HS4401 datasheet link (catalog, not opened)",
+      "url": "https://www.oyostepper.com/images/upload/File/17HS4401.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for stepper-nema17, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "STLINK-V2 datasheet link (catalog, not opened)",
+      "url": "https://www.st.com/resource/en/user_manual/um1075-stlinkv2-indepth-debuggerprogrammer-for-stm8-and-stm32-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for stlink-v2, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "VL53L0X datasheet link (catalog, not opened)",
+      "url": "https://www.st.com/resource/en/datasheet/vl53l0x.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Link from the catalog entry for vl53l0x, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     }
   ]
 }
