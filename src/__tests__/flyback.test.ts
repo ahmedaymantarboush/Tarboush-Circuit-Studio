@@ -92,6 +92,32 @@ describe('no-flyback warning', () => {
   });
 });
 
+describe('a board supply or ground pin is not a switch', () => {
+  const onBoard = (mode: 'v5-bjt-diode' | 'gnd-direct') => {
+    const p = normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === 'avr-uno-lcd-servo')!.project))).project;
+    p.components = p.components.filter((c) => c.id !== 'lcd1' && c.id !== 'srv1');
+    p.wires = p.wires.filter((w) => !['lcd1', 'srv1'].includes(w.from.nodeId) && !['lcd1', 'srv1'].includes(w.to.nodeId));
+    const b = p.boards[0].id;
+    const w = (id: string, a: [string, string], c: [string, string]) => p.wires.push({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: c[0], pinId: c[1] } } as never);
+    const add = (id: string, kind: string) => p.components.push({ id, kind, x: 0, y: 0, props: {} } as never);
+    add('mo', 'dc-motor');
+    if (mode === 'v5-bjt-diode') {
+      // 5 V pin -> motor -> NPN collector, flyback diode anode on the collector end, cathode on the 5 V pin: protected.
+      add('q', 'bjt-2n2222'); add('rb', 'resistor'); add('dd', 'diode-1n4007');
+      w('a', [b, '5V'], ['mo', 'A']); w('b', ['mo', 'B'], ['q', 'C']); w('c', ['q', 'E'], [b, 'GND']); w('d', [b, 'D7'], ['rb', 'A']); w('e', ['rb', 'B'], ['q', 'B']);
+      w('f', ['mo', 'B'], ['dd', 'A']); w('g', ['mo', 'A'], ['dd', 'K']);
+    } else {
+      // motor between the 5 V pin and the GND pin, nothing switching it
+      w('a', [b, '5V'], ['mo', 'A']); w('b', ['mo', 'B'], [b, 'GND']);
+    }
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 5; i++) e.step(50);
+    return (((e as any).latestTelemetry.faults ?? []) as { id: string }[]).map((f) => f.id);
+  };
+  it('a motor from the board 5 V pin to a BJT with a correct diode does not warn', () => { expect(onBoard('v5-bjt-diode')).not.toContain('no-flyback-mo'); });
+  it('a motor between the board 5 V and GND pins (no switch) does not warn', () => { expect(onBoard('gnd-direct')).not.toContain('no-flyback-mo'); });
+});
+
 describe('driver ICs are not flagged as unprotected switches', () => {
   const drv = (kind: 'l298n-driver' | 'l293d') => {
     const src = (id: string, v: number) => ({ id, kind: 'power-5v', props: { voltage: v } });

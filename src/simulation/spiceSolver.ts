@@ -1839,6 +1839,19 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
+  // ULN2003A: COM is the common cathode of the output clamp diodes (TI SLRS027T pin 9). With a load on any output and COM unwired there is no clamp path.
+  for (const { comp } of compMap.values()) {
+    if (comp.kind !== 'uln2003a') continue;
+    const isWired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
+    if (isWired('COM') || !['OUT1', 'OUT2', 'OUT3', 'OUT4', 'OUT5', 'OUT6', 'OUT7'].some(isWired)) continue;
+    faults.push({
+      id: `uln-com-unwired-${comp.id}`,
+      severity: 'warning',
+      title: `${comp.label ?? comp.id}: COM is not connected`,
+      detail: 'COM (pin 9) is the common cathode of the flyback diodes inside the ULN2003A and TI marks it required for inductive loads. With it unwired a relay or motor on an output has no clamp path. Connect COM to the load supply.',
+      nodeIds: [comp.id],
+    });
+  }
   // Static flyback check: an inductive load (motor, solenoid, vibration motor) with a BJT collector, MOSFET drain or board pin on one end
   // and no diode across it (cathode on the other end) spikes when switched off. Wiring only, no transient model.
   {
