@@ -90,6 +90,12 @@ Frontend needs: a per-session grant control (not a project setting), a native co
 - MQTT scope is explicit per grant: which topics may be subscribed, which topics may be published (publish needs the separate mutate grant), and the client id. Wildcard subscriptions are not granted by default.
 - Reconnect attempts are bounded (at most 3 per connection per minute, exponential backoff), and each reconnect re-resolves and re-validates (4.3).
 - The inbound queue and rate bounds in 4.5.
+- Byte limits are enforced before buffering or decoding: a packet is rejected from its declared length without reading or decoding the whole of it.
+- The memory budget counts topic and protocol overhead, in-flight data and every IPC copy (utility process, main, renderer), not just payload bytes.
+- Drop and limit error events are rate-limited and coalesced, so a flood cannot turn into an error-event flood.
+- MQTT QoS acknowledgements, retransmissions and retained messages obey the same size, rate and queue limits as ordinary messages.
+- Run-local counters cannot reset or bypass the per-project 60 per minute budget or the global connection and reconnect caps. A new run does not get a fresh budget.
+- After a helper restart, failed mutating requests and MQTT publishes are never replayed automatically. The firmware sees the failure and decides.
 
 ## 6. Tests required before any activation (tests first)
 
