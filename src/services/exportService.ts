@@ -3,6 +3,7 @@ import type {
   CircuitTelemetry,
   ComponentDefinition,
   LanguageMode,
+  BoardCameraConfig,
   TcsBoard,
   TcsComponent,
   TcsProject,
@@ -20,6 +21,19 @@ export interface TcsImportResult {
 /**
  * Safely imports and heals .tcs JSON files (including serialBaudRate: 0 -> 115200).
  */
+/** Largest picture kept on a board's camera setting (characters of the data URL, about 8 MB). */
+export const MAX_CAMERA_IMAGE_CHARS = 8_000_000;
+
+/** Copies only source and a data:image picture from a loaded camera setting; anything else is dropped. */
+function sanitizeBoardCamera(c: unknown): BoardCameraConfig | undefined {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return undefined;
+  const { source, imageDataUrl } = c as { source?: unknown; imageDataUrl?: unknown };
+  if (source === 'pattern' || source === 'webcam') return { source };
+  if (source !== 'image') return undefined;
+  if (typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image/') && imageDataUrl.length <= MAX_CAMERA_IMAGE_CHARS) return { source, imageDataUrl };
+  return { source: 'pattern' };
+}
+
 export function normalizeTcsProject(raw: any): TcsImportResult {
   const diagnostics: string[] = [];
   const boards: TcsBoard[] = Array.isArray(raw?.boards)
@@ -43,6 +57,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
           label: b.label ? String(b.label) : undefined,
           sdkConfig: b.sdkConfig,
           firmwareBinary: b.firmwareBinary,
+          camera: sanitizeBoardCamera(b.camera),
         };
       })
     : [];
