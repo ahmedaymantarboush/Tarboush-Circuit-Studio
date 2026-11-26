@@ -645,6 +645,145 @@ const dataLogger: DemoProjectEntry = {
   }),
 };
 
+
+// ───────────────────────────── 10. SH1106 analog gauge ─────────────────────────────
+const GAUGE_CODE = `// SH1106 Analog Gauge
+// SH1106 1.3" OLED on I2C (SDA 21, SCL 22) shows a potentiometer reading as a number
+// and a bar graph, refreshed four times a second.
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SH110X.h>
+
+Adafruit_SH1106G display(128, 64, &Wire, -1);
+const int POT_PIN = 34;
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(21, 22);
+  if (!display.begin(0x3C, true)) {
+    Serial.println("SH1106 not found, check wiring");
+    return;
+  }
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SH110X_WHITE);
+  display.setCursor(18, 4);
+  display.println("SH1106 Analog Gauge");
+  display.display();
+  Serial.println("SH1106 gauge ready");
+}
+
+void loop() {
+  int raw = analogRead(POT_PIN);
+  int pct = raw * 100 / 4095;
+  display.fillRect(0, 16, 128, 48, SH110X_BLACK);
+  display.setTextSize(2);
+  display.setCursor(8, 22);
+  display.print(pct);
+  display.print("%");
+  display.drawRect(0, 46, 128, 12, SH110X_WHITE);
+  display.fillRect(2, 48, pct * 124 / 100, 8, SH110X_WHITE);
+  display.display();
+  Serial.printf("pot=%d pct=%d\n", raw, pct);
+  delay(250);
+}
+`;
+const sh1106Gauge: DemoProjectEntry = {
+  id: 'sh1106-analog-gauge',
+  title: 'SH1106 Analog Gauge',
+  badge: 'Display',
+  category: 'ESP32 & IoT',
+  difficulty: 'Beginner',
+  boardFamily: 'ESP32',
+  description: 'ESP32 reading a potentiometer and drawing the value as a number and bar graph on a 1.3-inch SH1106 OLED over I2C. The display stays blank until VCC, GND, SDA and SCL are wired, like the real 4-pin module.',
+  project: project({
+    name: 'SH1106 Analog Gauge', boardId: 'esp', boardKind: 'esp32-devkit-v1', group: 'grp-gauge', file: 'sh1106_gauge.ino', code: GAUGE_CODE, libraries: ['Wire', 'Adafruit_GFX', 'Adafruit_SH110X'],
+    components: [
+      { id: 'oled', kind: 'oled-sh1106-i2c', x: 340, y: 40, label: 'OLED1', props: {} },
+      { id: 'pot', kind: 'potentiometer', x: 340, y: 300, label: 'RV1', props: {} },
+    ],
+    wires: [
+      wire('i2c', ['esp', 'GPIO22'], ['oled', 'SCL']), wire('i2c', ['esp', 'GPIO21'], ['oled', 'SDA']),
+      wire('power', ['esp', '3V3'], ['oled', 'VCC']), wire('ground', ['esp', 'GND'], ['oled', 'GND']),
+      wire('power', ['esp', '3V3'], ['pot', 'VCC']), wire('ground', ['esp', 'GND'], ['pot', 'GND']), wire('analog', ['pot', 'SIG'], ['esp', 'GPIO34']),
+    ],
+  }),
+};
+
+// ───────────────────────────── 11. NTAG215 access badge ─────────────────────────────
+const BADGE_CODE = `// NTAG215 Access Badge
+// PN532 on I2C (SDA 21, SCL 22) polls for a badge. The real NTAG215 card part on the
+// canvas acts as the badge: move it within 3 cm of the reader antenna to tap.
+// The authorized UID grants access (green LED), anything else is denied.
+#include <Wire.h>
+#include <Adafruit_PN532.h>
+
+Adafruit_PN532 nfc(-1, -1);
+const int LED_OK = 2;
+const int LED_NO = 4;
+const uint8_t BADGE_UID[7] = { 0x04, 0x5B, 0x2C, 0x6A, 0x91, 0x4E, 0x80 };
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_OK, OUTPUT);
+  pinMode(LED_NO, OUTPUT);
+  Wire.begin(21, 22);
+  nfc.begin();
+  long version = nfc.getFirmwareVersion();
+  if (!version) {
+    Serial.println("PN532 not found, check wiring");
+    return;
+  }
+  nfc.SAMConfig();
+  Serial.println("Access reader ready, tap the NTAG215 badge");
+}
+
+void loop() {
+  uint8_t uid[7];
+  uint8_t uidLength = 0;
+  if (nfc.readPassiveTargetID(0, uid, &uidLength)) {
+    bool granted = uidLength == 7 && memcmp(uid, BADGE_UID, 7) == 0;
+    digitalWrite(LED_OK, granted ? HIGH : LOW);
+    digitalWrite(LED_NO, granted ? LOW : HIGH);
+    Serial.print("Badge UID");
+    for (int i = 0; i < uidLength; i++) Serial.printf(" %02X", uid[i]);
+    Serial.println(granted ? " -> access granted" : " -> access denied");
+    delay(1000);
+    digitalWrite(LED_OK, LOW);
+    digitalWrite(LED_NO, LOW);
+  }
+  delay(100);
+}
+`;
+const badgeOkLed = led('led1', 'r1', 'led-green', 'esp', 'GPIO2', 560, 40);
+const badgeNoLed = led('led2', 'r2', 'led-red', 'esp', 'GPIO4', 560, 140);
+const ntagBadge: DemoProjectEntry = {
+  id: 'ntag215-access-badge',
+  title: 'NTAG215 Access Badge',
+  badge: 'NFC',
+  category: 'ESP32 & IoT',
+  difficulty: 'Intermediate',
+  boardFamily: 'ESP32',
+  description: 'ESP32 access reader built on a PN532: drag the real NTAG215 card part next to the reader antenna and the firmware compares its UID against the authorized badge, lighting the green LED for a match or red otherwise.',
+  project: project({
+    name: 'NTAG215 Access Badge', boardId: 'esp', boardKind: 'esp32-devkit-v1', group: 'grp-badge', file: 'ntag215_badge.ino', code: BADGE_CODE, libraries: ['Wire', 'Adafruit_PN532'],
+    components: [
+      { id: 'nfc', kind: 'pn532-nfc', x: 340, y: 40, label: 'NFC1', props: {} },
+      { id: 'tag', kind: 'ntag215-card', x: 352, y: 82, label: 'TAG1', props: {} },
+      ...badgeOkLed.comps,
+      ...badgeNoLed.comps,
+    ],
+    wires: [
+      wire('i2c', ['esp', 'GPIO22'], ['nfc', 'SCL']), wire('i2c', ['esp', 'GPIO21'], ['nfc', 'SDA']),
+      wire('power', ['esp', '3V3'], ['nfc', 'VCC']), wire('ground', ['esp', 'GND'], ['nfc', 'GND']),
+      ...badgeOkLed.wires,
+      ...badgeNoLed.wires,
+    ],
+  }),
+};
+
 export const IOT_SAMPLE_PROJECTS: DemoProjectEntry[] = [
   cameraViewer, micMeter, tonePlayer, voiceActivated, nfcReader, motionAlert, oledClock, ledStrip, dataLogger,
+  sh1106Gauge, ntagBadge,
 ];
+

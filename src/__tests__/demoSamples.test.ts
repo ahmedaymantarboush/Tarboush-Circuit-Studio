@@ -11,7 +11,7 @@ const FORBIDDEN_WORDS = /\b(test|tests|testing|trial|demo|demos|todo|sample|samp
 const NEW_IOT_IDS = [
   'esp32-s3-camera-viewer', 'i2s-microphone-level-meter', 'i2s-speaker-tone-player', 'voice-activated-led',
   'nfc-card-reader', 'motion-triggered-vibration-alert', 'oled-clock-with-rtc', 'led-strip-controller',
-  'data-logger-to-sd-card',
+  'data-logger-to-sd-card', 'sh1106-analog-gauge', 'ntag215-access-badge',
 ];
 const kinds = new Set(COMPONENT_CATALOG.map((c) => c.kind));
 const boards = new Map(MCU_CATALOG.map((b) => [b.kind, b]));
