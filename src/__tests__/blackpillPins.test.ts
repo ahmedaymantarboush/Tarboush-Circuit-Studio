@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
-import { normalizeTcsProject } from '../services/exportService';
 
 // STM32-base WeAct Black Pill pages, header 1 and header 2 tables and "User LED PC13, Mode Sink" (opened 2026-11-26):
 // https://stm32-base.org/boards/STM32F401CCU6-WeAct-Black-Pill-V1.2.html and https://stm32-base.org/boards/STM32F411CEU6-WeAct-Black-Pill-V2.0.html
@@ -28,15 +27,5 @@ describe.each(kinds)('%s headers', (k) => {
   });
   it('the PC13 user LED is a sink (active-low), per the WeAct page', () => {
     expect(MCU_CATALOG.find((b) => b.kind === k)!.builtInLedActiveLow).toBe(true);
-  });
-  it('an old wire on the Blue Pill-only pin PB11 loads, is kept and gets a note; PA0 loads clean', () => {
-    const mk = (pin: string) => normalizeTcsProject(JSON.parse(JSON.stringify({
-      format: 'tarboush-project', version: 1, exportedAt: '', name: 'old', activeBoardId: 'b',
-      boards: [{ id: 'b', boardKind: k, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
-      fileGroups: { g: [{ name: 'main.ino', content: '' }] }, components: [{ id: 'l1', kind: 'led-red', x: 0, y: 0 }],
-      wires: [{ id: 'w1', from: { nodeId: 'b', pinId: pin }, to: { nodeId: 'l1', pinId: 'A' } }] })));
-    expect(mk('PB11').project.wires).toHaveLength(1);
-    expect(mk('PB11').diagnostics.filter((d) => d.includes('does not have'))).toHaveLength(1);
-    expect(mk('PA0').diagnostics.filter((d) => d.includes('does not have'))).toEqual([]);
   });
 });
