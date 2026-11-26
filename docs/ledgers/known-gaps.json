@@ -271,12 +271,12 @@
     {
       "id": "fw-neopixel-api-partial",
       "area": "firmware",
-      "summary": "NeoPixel: getPixelColor, packed Color() and fill() are implemented. setBrightness, ColorHSV, gamma32 and rainbow are not: a sketch that calls them gets a loud unsupported notice and no effect.",
+      "summary": "NeoPixel: setBrightness, ColorHSV, gamma32 and rainbow are an independent model of the documented behaviour (generic-model). Not compared against the library or a real strip.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Implement setBrightness (brightness scaling at show), ColorHSV, gamma32 and rainbow to match the Adafruit NeoPixel library, tests first.",
+      "nextStep": "Compare the values with a real Adafruit_NeoPixel build on a device or an approved reference run and tighten the rounding.",
       "added": "2026-11-26"
     },
     {

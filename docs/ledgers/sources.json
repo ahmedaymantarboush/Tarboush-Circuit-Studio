@@ -444,11 +444,11 @@
     },
     {
       "name": "Adafruit_NeoPixel library",
-      "url": "https://github.com/adafruit/Adafruit_NeoPixel",
+      "url": "https://adafruit.github.io/Adafruit_NeoPixel/html/class_adafruit___neo_pixel.html",
       "licence": "LGPL-3.0",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "LGPL-3.0 (COPYING). Used to read the documented API only (Color packing, fill/setPixelColor argument rules). Its code, gamma table and setBrightness/ColorHSV arithmetic are not copied or translated here; those calls raise a Sim notice instead."
+      "notes": "LGPL-3.0 (COPYING). Used to read the documented API only (Color packing, fill/setPixelColor argument rules). Its code, gamma table and setBrightness/ColorHSV arithmetic are not copied or translated. setBrightness, ColorHSV, gamma32 and rainbow are an independent implementation of the documented behaviour (brightness 0..255, hue 0..65535 wheel, gamma 2.6, rainbow(first_hue, reps, sat, val, gammify)); gamma32 corrects all four bytes (RGB or WRGB) as documented, rainbow reps is int8_t as documented. Accuracy generic-model, not compared against the library. Repo (code, not read): https://github.com/adafruit/Adafruit_NeoPixel."
     },
     {
       "name": "Adafruit DHT sensor library (DHT.h)",

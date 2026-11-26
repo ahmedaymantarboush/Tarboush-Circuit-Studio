@@ -1625,6 +1625,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private isrs = new Map<number, { fn: string; mask: number; last: number }>();
   private intrType = new Map<number, number>();
   private neoPixels: Array<[number, number, number]> = Array.from({ length: 16 }, () => [0, 0, 0]);
+  private neoBrightness = 255; // setBrightness, 0..255; the strip starts at 255 (no scaling)
   private avrPorts: Record<'A' | 'B' | 'C' | 'D', { ddr: number; port: number }> = {
     A: { ddr: 0, port: 0 },
     B: { ddr: 0, port: 0 },
@@ -4153,7 +4154,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
 
     if (callee.kind === 'member') {
-      const obj = this.evalExpr(callee.obj, scope);
+      // Adafruit_NeoPixel::ColorHSV(...) and ::gamma32(...) are static in the library: they need no strip, so no pixel state is touched
+      const staticNeo = callee.obj.kind === 'id' && callee.obj.name === 'Adafruit_NeoPixel' && (callee.prop === 'ColorHSV' || callee.prop === 'gamma32');
+      const obj = staticNeo ? { __neopixel: true, count: 0 } : this.evalExpr(callee.obj, scope);
       const method = callee.prop;
       return this.invokeMethod(obj, callee.obj, method, args, scope);
     }
@@ -4699,6 +4702,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'Adafruit_NeoPixel': {
         const count = Math.max(1, Math.min(4096, Math.trunc(Number(args[0] ?? 8)) || 8));
         this.neoPixels = Array.from({ length: count }, () => [0, 0, 0] as [number, number, number]);
+        this.neoBrightness = 255;
         return { __neopixel: true, count };
       }
       case 'DHT': {
@@ -5673,13 +5677,28 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return 0;
     }
 
-    // NeoPixel: the documented Adafruit_NeoPixel API. Brightness scaling, ColorHSV, gamma and rainbow are not implemented (reported on the Sim bus).
+    // NeoPixel: the documented Adafruit_NeoPixel API. setBrightness, ColorHSV, gamma32 and rainbow are written from the documented behaviour only
+    // (not from the library's LGPL code), accuracy label generic-model: not compared against the library.
     if (obj.__neopixel) {
       const px = this.neoPixels;
       const setPx = (n: number, r: number, g: number, b: number) => {
         const i = n & 0xffff; // uint16_t n
-        if (i < px.length) px[i] = [r & 255, g & 255, b & 255];
+        if (i >= px.length) return;
+        const k = this.neoBrightness; // brightness scales each channel when the pixel is set
+        const sc = (v: number) => (k === 255 ? v & 255 : Math.round(((v & 255) * k) / 255));
+        px[i] = [sc(r), sc(g), sc(b)];
       };
+      // ColorHSV: hue is a uint16 round the colour wheel (0 red, 21845 green, 43690 blue), sat and val 0..255; returns 0x00RRGGBB
+      const hsv = (h: number, sat: number, val: number): number => {
+        const hue = ((h % 65536) + 65536) % 65536, S = (sat & 255) / 255, V = val & 255;
+        const sector = (hue * 6) / 65536, i = Math.floor(sector), f = sector - i;
+        const p = V * (1 - S), q = V * (1 - S * f), t = V * (1 - S * (1 - f));
+        const [r, g, b] = [[V, t, p], [q, V, p], [p, V, t], [p, q, V], [t, p, V], [V, p, q]][i % 6];
+        return ((Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b)) >>> 0;
+      };
+      // gamma32: the documented API says it takes packed RGB or WRGB and uses gamma 2.6 (like gamma8), so all four bytes are corrected, white included
+      const gamma8 = (v: number) => Math.round(255 * Math.pow((v & 255) / 255, 2.6));
+      const gamma32 = (c: number) => ((gamma8(c >>> 24) << 24) | (gamma8(c >>> 16) << 16) | (gamma8(c >>> 8) << 8) | gamma8(c)) >>> 0;
       const packedSet = (n: number, c: number) => setPx(n, (c >>> 16) & 255, (c >>> 8) & 255, c & 255);
       switch (method) {
         case 'setPixelColor':
@@ -5690,12 +5709,38 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         case 'Color':
           // Color(r, g, b[, w]): white in the most significant byte, then red, green, blue
           return ((((Number(args[3] ?? 0) & 255) << 24) | ((Number(args[0] ?? 0) & 255) << 16) | ((Number(args[1] ?? 0) & 255) << 8) | (Number(args[2] ?? 0) & 255)) >>> 0);
+        case 'ColorHSV':
+          return hsv(Number(args[0] ?? 0), Number(args[1] ?? 255), Number(args[2] ?? 255));
+        case 'gamma32':
+          return gamma32(Number(args[0] ?? 0) >>> 0);
+        case 'getBrightness':
+          return this.neoBrightness;
+        case 'setBrightness': {
+          // Lossy, as documented: pixels already set are rescaled in place from the old brightness to the new one.
+          const old = this.neoBrightness, nb = Number(args[0] ?? 0) & 255;
+          for (let i = 0; i < px.length; i++) px[i] = px[i].map((v) => (old === 0 ? 0 : Math.min(255, Math.round((v * nb) / old)))) as [number, number, number];
+          this.neoBrightness = nb;
+          break;
+        }
+        case 'rainbow': {
+          // rainbow(first_hue = 0, reps = 1, saturation = 255, brightness = 255, gammify = true): the wheel spread over the strip
+          const first = Number(args[0] ?? 0), reps = Number(args[1] ?? 1) << 24 >> 24 /* documented int8_t */, sat = Number(args[2] ?? 255), val = Number(args[3] ?? 255);
+          const gam = args.length > 4 ? Number(args[4]) !== 0 : true;
+          for (let i = 0; i < px.length; i++) {
+            const c = hsv(first + Math.floor((i * reps * 65536) / px.length), sat, val);
+            packedSet(i, gam ? gamma32(c) : c);
+          }
+          break;
+        }
         case 'numPixels':
           return px.length;
         case 'getPixelColor': {
           const i = Number(args[0] ?? 0) & 0xffff;
           if (i >= px.length) return 0;
-          return (((px[i][0] << 16) | (px[i][1] << 8) | px[i][2]) >>> 0);
+          // The strip keeps the scaled colour (that is what it shows). The documented read-back is "not exactly what was written" when the
+          // brightness is below 255, so the scaling is undone here and the colour reads back about as written (brightness 0 stores black).
+          const k = this.neoBrightness, un = (v: number) => (k === 255 || k === 0 ? v : Math.min(255, Math.round((v * 255) / k)));
+          return (((un(px[i][0]) << 16) | (un(px[i][1]) << 8) | un(px[i][2])) >>> 0);
         }
         case 'fill': {
           // fill(c, first, count): count 0 fills to the end of the strip, first past the end does nothing, uint16_t arguments
