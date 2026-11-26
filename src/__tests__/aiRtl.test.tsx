@@ -223,3 +223,22 @@ describe('AI assistant modal header follows the UI language', () => {
     expect(css).toMatch(/\.tab-strip\.ai-modal-tabs\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/);
   });
 });
+
+describe('long words and settings errors', () => {
+  it('a chat bubble breaks a very long unbroken word instead of overflowing', () => {
+    const host = mountPanel('EN', [{ role: 'assistant', text: 'see https://x.test/' + 'a'.repeat(500) }]);
+    const bubble = [...host.querySelectorAll('div')].find((d) => d.textContent?.startsWith('see https') && (d as HTMLElement).style.whiteSpace === 'pre-wrap') as HTMLElement;
+    expect(bubble.style.overflowWrap).toBe('anywhere');
+  });
+  it.each(['EN', 'AR'])('loading models with no network shows the plain sentence, not the raw error (%s)', async (lang) => {
+    saveAiSettings({ ...DEFAULT_AI_SETTINGS, apiKey: 'AIzaTestKey123456789' });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    const host = mountPanel(lang);
+    const t = makeAiT(lang);
+    await act(async () => { ([...host.querySelectorAll('button')].find((b) => b.textContent?.includes(t('aiSettings'))) as HTMLElement).click(); });
+    await act(async () => { (host.querySelector(`button[title="${t('loadModels')}"]`) as HTMLElement).click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(host.textContent).toContain(t('eNetwork'));
+    expect(host.textContent).not.toContain('Failed to fetch');
+    vi.unstubAllGlobals();
+  });
+});
