@@ -1118,7 +1118,7 @@ export function App() {
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
       {showFolder && <FolderTreePanel ws={workspace} lang={uiLang} onClose={() => setShowFolder(false)} />}
-      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.status === 'ready' ? workspace.markDiskChanged : undefined} />}
+      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.markDiskChanged} />}
 
       {/* ALL SITE / PLATFORM PAGES */}
       {!isWorkspaceRoute && (

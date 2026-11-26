@@ -133,4 +133,14 @@ describe('useFolderWorkspace', () => {
     const none = { kind: 'none', writable: false, unavailableReason: 'Folders are not available in this browser.' } as unknown as FolderBackend; const r2 = rig(none);
     await act(async () => { await r2.ws.openFolder(); }); expect(r2.ws.message).toMatch(/not available/);
   });
+  it('git filling an empty folder (clone into a folder with no project.tcs) still refreshes the tree and offers a reload that opens the project', async () => {
+    const d = dir('clone'); const r = rig(backendFor(d), proj({ name: 'mine', fileGroups: {} }));
+    await act(async () => { await r.ws.openFolder(); }); expect(r.ws.status).toBe('no-project');
+    fs.mkdirSync(path.join(d, 'src')); fs.writeFileSync(path.join(d, 'src/a.ino'), 'x');
+    fs.writeFileSync(path.join(d, PROJECT_FILE), JSON.stringify({ ...proj({ name: 'Cloned' }), fileGroups: {}, sourceDirs: { g: 'src' } }));
+    await act(async () => { r.ws.markDiskChanged(); });
+    expect(r.ws.diskChanged).toBe(true); expect(r.ws.tree.map((x) => x.name)).toEqual(['src', 'project.tcs']); expect(r.project.name).toBe('mine');
+    await act(async () => { await r.ws.reload(); });
+    expect(r.ws.status).toBe('ready'); expect(r.project.name).toBe('Cloned'); expect(r.project.fileGroups.g[0].name).toBe('a.ino');
+  });
 });
