@@ -319,7 +319,7 @@
       "severity": "low",
       "status": "open",
       "owner": "circuit-simulation",
-      "evidence": "src/__tests__/probeCards.test.ts",
+      "evidence": "docs/validation/voltage-probe.md",
       "nextStep": "Export the floating endpoints from the solver (after its pass 2 pruning) and feed them to probeReading; flip the two it.fails tests to it in the same commit.",
       "added": "2026-11-26"
     }
