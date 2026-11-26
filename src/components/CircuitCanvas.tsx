@@ -10,7 +10,7 @@ import { CameraPreview } from './CameraPreview';
 import { HostMicPanel } from './HostMicPanel';
 import { HostSpeakerPanel } from './HostSpeakerPanel';
 import { OledScreen } from './OledScreen';
-import { SchematicSymbol } from './SchematicSymbol';
+import { SchematicSymbol, symbolDrawsOwnLabel } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -1080,8 +1080,10 @@ export const CircuitCanvas: React.FC<Props> = ({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {comp.label || def.partNumber || def.name}
-                {def.behavior === 'resistor' && comp.kind === 'resistor' && ` (${props.resistance ?? 220}Ω)`}
+                {!(symbolStyle === 'schematic' && symbolDrawsOwnLabel(comp, def)) && (<>
+                  {comp.label || def.partNumber || def.name}
+                  {def.behavior === 'resistor' && comp.kind === 'resistor' && ` (${props.resistance ?? 220}Ω)`}
+                </>)}
               </div>
             </div>
           );

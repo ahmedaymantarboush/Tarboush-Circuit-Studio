@@ -96,6 +96,11 @@ function transistor(def: ComponentDefinition, kind: 'npn' | 'pnp' | 'nmos' | 'pm
 }
 
 /** Standard schematic drawing: IEEE/ANSI-style symbols for discretes, labelled boxes for ICs and modules. */
+/** True when the schematic symbol prints the part's own name and value, so the canvas must not print the name a second time. */
+export function symbolDrawsOwnLabel(comp: { kind: string }, def: ComponentDefinition): boolean {
+  return !!(TWO_TERMINAL_KINDS[comp.kind] ?? BEHAVIOR_BODY[def.behavior]) && def.pins.length === 2;
+}
+
 export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, selected, onUpdateProp }) => {
   const stateCtx = {
     lit: Number(state.brightness ?? 0) > 0.05,
