@@ -2071,6 +2071,8 @@ export const MCU_CATALOG: BoardDefinition[] = [
     specs: { CPU: 'RP2350 150MHz', Display: '2.9" e-Ink', PSRAM: '8 MB' },
     pins: picoLayout.pins,
     hasUsb: true,
+    hasWifi: true,
+    hasBle: true,
     builtInLedGpio: 25,
   },
   {

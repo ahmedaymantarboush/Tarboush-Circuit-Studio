@@ -705,6 +705,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Read for one fact: the board has an ESP32-S3 for Wi-Fi/Bluetooth, so hasWifi and hasBle are true in src/catalog/mcuCatalog.ts. Fact only, no text copied."
+    },
+    {
+      "name": "Adafruit Badger 2350 product page (RM2 Wi-Fi and Bluetooth)",
+      "url": "https://www.adafruit.com/product/6464",
+      "licence": "proprietary (Adafruit product page)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for facts only: RM2 module (CYW43439) gives Wi-Fi and Bluetooth, 2.7in e-paper, RP2350A at 250MHz. No text copied."
     }
   ]
 }
