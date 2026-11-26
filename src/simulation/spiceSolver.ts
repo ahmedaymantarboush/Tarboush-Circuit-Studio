@@ -272,6 +272,19 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
+  // Pin id <-> silkscreen label aliases: axial diodes declare id B with label K, and saved
+  // projects (UI, demos) wire by id while hand-written circuits wire by label. Union the two
+  // endpoint keys so both resolve to the same net. Skipped when the label collides with
+  // another pin's id on the same part, or isn't a plain pin name (e.g. "A (+)").
+  const PLAIN_PIN_NAME = /^[A-Za-z0-9_+~-]{1,8}$/;
+  for (const { comp, def } of compMap.values()) {
+    for (const p of def.pins) {
+      if (p.label === p.id || !PLAIN_PIN_NAME.test(p.label)) continue;
+      if (def.pins.some((q) => q !== p && q.id === p.label)) continue;
+      uf.union(pinEndpointKey(comp.id, p.id), pinEndpointKey(comp.id, p.label));
+    }
+  }
+
   // Group wires
   for (const w of project.wires) {
     const k1 = pinEndpointKey(w.from.nodeId, w.from.pinId);
@@ -582,29 +595,49 @@ export function solveCircuitElectricalNetwork(
   // Shockley junctions (diode, LED, zener): the I(V) curve is pinned through the catalog's
   // (reference current, forwardVoltage) point, so the prop dial stays meaningful, then solved
   // exactly. Diode n=1.8 at 5 mA, LED n=2 at 15 mA unless the instance overrides vfCurrentMa.
+  // A bridge rectifier is four rectifier junctions (MB10S: 1.0 V at 0.4 A per leg).
   const junctionList: Junction[] = [];
   for (const { comp, def } of compMap.values()) {
     const isLed = def.behavior === 'led' && comp.kind !== 'traffic-light' && comp.kind !== 'led-bar-graph';
-    if (!isLed && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
+    const isBridge = def.behavior === 'bridge-rectifier';
+    if (!isLed && !isBridge && def.behavior !== 'diode' && def.behavior !== 'zener' && def.behavior !== 'optocoupler') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
     // Optocoupler LED side (PC817 pins 1A/2K): Shockley like any junction, Vf 1.2 V at 10 mA.
-    const vf = Number(props.forwardVoltage ?? (isLed ? 2.0 : def.behavior === 'optocoupler' ? 1.2 : 0.7));
+    const vf = Number(props.forwardVoltage ?? (isLed ? 2.0 : def.behavior === 'optocoupler' ? 1.2 : isBridge ? 1.0 : 0.7));
     const nVt = (isLed ? 2.0 : 1.8) * VT;
-    const iRef = Number(props.vfCurrentMa ?? (isLed ? 15 : def.behavior === 'optocoupler' ? 10 : 5)) / 1000;
+    const iRef = Number(props.vfCurrentMa ?? (isLed ? 15 : def.behavior === 'optocoupler' ? 10 : isBridge ? 400 : 5)) / 1000;
     const isSat = Math.max(1e-24, iRef / (Math.exp(vf / nVt) - 1));
-    junctionList.push({
-      id: comp.id,
+    const mkJunction = (id: string, aPin: string, kPin: string): Junction => ({
+      id,
       isLed,
       isZener: def.behavior === 'zener',
-      nA: getNetIdx(pinEndpointKey(comp.id, 'A')),
-      nK: getNetIdx(pinEndpointKey(comp.id, 'K')),
+      nA: getNetIdx(pinEndpointKey(comp.id, aPin)),
+      nK: getNetIdx(pinEndpointKey(comp.id, kPin)),
       isSat,
       nVt,
       vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
       zenerVoltage: def.behavior === 'zener' ? Number(props.zenerVoltage ?? 5.1) : undefined,
     });
+    if (isBridge) {
+      // Full-wave bridge: AC1->PLUS, AC2->PLUS sourcing; MINUS->AC1, MINUS->AC2 sinking.
+      junctionList.push(
+        mkJunction(`${comp.id}:ac1+`, 'AC1', 'PLUS'),
+        mkJunction(`${comp.id}:ac2+`, 'AC2', 'PLUS'),
+        mkJunction(`${comp.id}:-ac1`, 'MINUS', 'AC1'),
+        mkJunction(`${comp.id}:-ac2`, 'MINUS', 'AC2'),
+      );
+    } else {
+      junctionList.push(mkJunction(comp.id, 'A', 'K'));
+    }
   }
   const junctionById = new Map(junctionList.map((j) => [j.id, j]));
+  const junctionsByComp = new Map<string, Junction[]>();
+  for (const j of junctionList) {
+    const compId = j.id.split(':')[0];
+    const list = junctionsByComp.get(compId) ?? [];
+    list.push(j);
+    junctionsByComp.set(compId, list);
+  }
 
   // Ebers-Moll (transport form) NPNs: two junctions + transport current, beta from the part props.
   const bjtList: Bjt[] = [];
@@ -717,6 +750,12 @@ export function solveCircuitElectricalNetwork(
         case 'diode':
         case 'zener':
           u(pin('A'), pin('K'));
+          break;
+        case 'bridge-rectifier':
+          u(pin('AC1'), pin('PLUS'));
+          u(pin('AC2'), pin('PLUS'));
+          u(pin('MINUS'), pin('AC1'));
+          u(pin('MINUS'), pin('AC2'));
           break;
         case 'optocoupler':
           u(pin('A'), pin('K'));
@@ -923,8 +962,8 @@ export function solveCircuitElectricalNetwork(
           stampResistor(nA, nB, 1 / Math.max(1e-7, geq));
           stampCurrentSource(nA, nB, beStep ? geq * prevVc : geq * prevVc + (prevIc ?? 0));
         }
-      } else if (junctionById.has(comp.id)) {
-        const j = junctionById.get(comp.id)!;
+      } else if (junctionsByComp.has(comp.id)) {
+        for (const j of junctionsByComp.get(comp.id)!) {
         // Zeners need the guess to reach past breakdown; the -40*nVt floor (1.9 V)
         // would keep a 5.1 V zener out of reverse breakdown forever.
         const gFloor = j.isZener && j.zenerVoltage !== undefined ? -2 * j.zenerVoltage : -40 * j.nVt;
@@ -938,6 +977,7 @@ export function solveCircuitElectricalNetwork(
         if (j.isZener && j.zenerVoltage !== undefined && -g >= j.zenerVoltage) {
           stampG(j.nA, j.nK, 1 / 10);
           stampCurrentSource(j.nK, j.nA, j.zenerVoltage / 10);
+        }
         }
       } else if (mosfetById.has(comp.id) || def.behavior === 'level-shifter') {
         // Level-1 (Shichman-Hodges): symmetric source/drain swap for negative Vds.

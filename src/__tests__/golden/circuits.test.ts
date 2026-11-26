@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { circuit, near, run, wire } from './harness';
 import { solveCircuitElectricalNetwork, createSpiceMemory } from '../../simulation/spiceSolver';
+import { COMPONENT_CATALOG } from '../../catalog/componentCatalog';
 
 const V5 = { id: 'v', kind: 'power-5v', props: { voltage: 5 } };
 const GND = { id: 'g', kind: 'power-gnd' };
@@ -115,7 +116,7 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
   // Found by ngspice compare: wiring a bridge rectifier (catalog behavior 'diode', pins AC1/AC2/PLUS/MINUS) throws
   // TypeError in stampG because the junction looks up pins A and K that this part does not have. Expected: no throw and
   // the + node about 2 diode drops below the 5 V input (ngspice with the catalog diode: see xcheck:solver).
-  it.fails('bridge rectifier MB10S with 5 V on AC1 does not crash the solver and powers a 1k load', () => {
+  it('bridge rectifier MB10S with 5 V on AC1 does not crash the solver and powers a 1k load', () => {
     const { tel } = run(circuit([V5, GND, R('r', 1e3), { id: 'b', kind: 'bridge-rectifier' }], [
       wire('1', ['v', 'OUT'], ['b', 'AC1']), wire('2', ['b', 'AC2'], ['g', 'GND']), wire('3', ['b', 'PLUS'], ['r', 'A']),
       wire('4', ['r', 'B'], ['b', 'MINUS']), wire('5', ['b', 'MINUS'], ['g', 'GND'])]));
@@ -179,5 +180,31 @@ describe('golden: small resistances (shunt range)', () => {
     const { tel } = run(circuit([V5, GND, R('ra', 0.01), R('rb', 100)], [
       wire('1', ['v', 'OUT'], ['ra', 'A']), wire('2', ['ra', 'B'], ['rb', 'A']), wire('3', ['rb', 'B'], ['g', 'GND'])]));
     expect(near(tel.nodeVoltages['ra:B'], 4.9995, 0.0002, 0.0005)).toBe(true);
+  });
+});
+
+describe('golden: catalog pin ids vs solver pin lookups (the mismatch class behind the MB10S crash)', () => {
+  // Axial diodes declare pin ids A/B with silkscreen labels A/K (twoPin helper). The UI and demo
+  // projects wire by id (B); goldens wire by label (K). Both must conduct - a diode open in a
+  // UI-built circuit is the same bug class as the MB10S TypeError.
+  it('1N4007 conducts when wired by catalog pin ids (A/B), as the UI and demos emit', () => {
+    const { tel } = run(circuit([V5, GND, R('r', 1e3), { id: 'd', kind: 'diode-1n4007' }], [
+      wire('1', ['v', 'OUT'], ['d', 'A']), wire('2', ['d', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['r:A'], 4.25, 0.03)).toBe(true);
+  });
+
+  it('every junction-behavior part resolves the pins the solver looks up (id or silkscreen label)', () => {
+    for (const c of COMPONENT_CATALOG) {
+      const ids = new Set(c.pins.map((p) => p.id));
+      const labels = new Set(c.pins.map((p) => p.label));
+      const has = (name: string) => ids.has(name) || labels.has(name);
+      const isLed = c.behavior === 'led' && c.kind !== 'traffic-light' && c.kind !== 'led-bar-graph';
+      if (isLed || c.behavior === 'diode' || c.behavior === 'zener' || c.behavior === 'optocoupler') {
+        expect(has('A') && (has('K') || has('B')), `${c.kind} (${c.behavior}) anode/cathode pins`).toBe(true);
+      }
+      if (c.behavior === 'bridge-rectifier') {
+        expect(has('AC1') && has('AC2') && has('PLUS') && has('MINUS'), `${c.kind} bridge pins`).toBe(true);
+      }
+    }
   });
 });
