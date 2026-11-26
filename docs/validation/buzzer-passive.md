@@ -23,7 +23,7 @@ A 5.5 nF capacitor between the two pins (`capacitanceNf`), using the same trapez
 - `src/__tests__/passiveBuzzerCard.test.ts` - "there is no DC path: 5 V through 1 kohm settles at the full 5 V across the piezo (the old 180 ohm model read 0.76 V)".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "it charges with the sheet capacitance 5.5 nF: through 1 Mohm, after 5 ms the voltage is 5 x (1 - exp(-5 ms / 5.5 ms)) = 2.99 V within 0.2 V".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "the steady DC draw is not a flat 12 mA: with 5 V settled, the total supply current is under 1 mA".
-- `src/__tests__/passiveBuzzerCard.test.ts` - "a floating piezo with one pin wired is not flagged as a short or a floating-net fault".
+- `src/__tests__/passiveBuzzerCard.test.ts` - "a piezo wired between a series resistor and ground, both pins connected, is not flagged as a short or a floating subcircuit".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "above the sheet maximum input of 15 V o-p a warning names 15 V; 14 V gives none".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "a single coarse 5 ms frame through 1 Mohm (dt close to tau 5.5 ms) still lands on the exact 2.98 V, not the 2.38 V of one backward-Euler step: the piezo takes the reactive-element time stepping".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "a piezo with only one pin wired is a floating subcircuit (DC-open like a capacitor), and says so".

@@ -37,7 +37,7 @@ describe('passive piezo PKM13EPYH4000-A0 is a capacitor', () => {
   it('the steady DC draw is not a flat 12 mA: with 5 V settled, the total supply current is under 1 mA', () => {
     expect(drive(5, 1000, 5, 0.01).tel.totalCurrentMa).toBeLessThan(1);
   });
-  it('a floating piezo with one pin wired is not flagged as a short or a floating-net fault', () => {
+  it('a piezo wired between a series resistor and ground, both pins connected, is not flagged as a short or a floating subcircuit', () => {
     const x = drive(5, 1000, 3, 0.01);
     expect(x.tel.faults.filter((f) => /float|short/i.test(f.title + f.id))).toHaveLength(0);
   });
