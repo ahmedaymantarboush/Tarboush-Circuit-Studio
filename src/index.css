@@ -1299,6 +1299,14 @@ button {
 @media (max-width: 900px) {
   .speed-slider { width: 80px; }
 }
+.speed-control-compact {
+  flex: 0 0 auto;
+  gap: 0;
+}
+.speed-control-compact .speed-select {
+  max-inline-size: 84px;
+  font-size: 11px;
+}
 /* end speed-control */
 
 /* ---- Touch and small-screen usability ---- */

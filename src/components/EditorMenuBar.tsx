@@ -223,6 +223,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm" onClick={onReset} title="Reset">
             <RotateCcw size={12} />
           </button>
+          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} compact />
 
           {boards.length > 0 && (
             <select
