@@ -19,5 +19,9 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 | pgm_read_float on an int table returns the numeric value, not the integer's bits reinterpreted as a float | src/simulation/cPythonRuntime.ts (pgm_read_*) |
 | sizeof(struct) layout: AVR packed (GCC avr.h BIGGEST_ALIGNMENT 8 bits, opened) and RISC-V ESP32-C3 (psABI RV32 table, opened) are sourced; Xtensa members keep natural alignment per GCC xtensa.h (no override, opened) but the 8-byte alignment of double and long long is inferred, and Pico (ARM) and ESP8266 (Xtensa lx106, not looked up separately) are not sourced; none checked against a real compiler; bit-fields, nested unions, enum members and non-literal array sizes are loud, not sized | src/simulation/cPythonRuntime.ts (structLayout), src/__tests__/structSizeof.test.ts |
 | Preferences (NVS) and EEPROM contents live for the simulation run only; real flash keeps them across a reset or power cycle. Preferences 64-bit values, freeEntries and the partition argument are not modelled (loud) | src/simulation/cPythonRuntime.ts (invokePrefs, eepromMem), src/__tests__/preferences.test.ts |
+| MicroPython: closures (a lambda or nested def using locals of the def around it) read 0; named on the Sim bus for lambdas, only partly for nested defs | src/simulation/cPythonRuntime.ts, src/__tests__/mpyDef.test.ts |
+| MicroPython: list literals and list methods (d = [1, 2], append, len) are not modelled; the line is named on the Sim bus | src/simulation/cPythonRuntime.ts |
+| MicroPython: a call placed between two defs of the same name would use the first in Python; the last def is used everywhere (named on the Sim bus) | src/simulation/cPythonRuntime.ts |
+| MicroPython: try/except, classes, nested-def scoping and tuple unpacking are not checked here | src/simulation/cPythonRuntime.ts |
 
 Windows and macOS behaviour is separate and also unverified until a person runs it.
