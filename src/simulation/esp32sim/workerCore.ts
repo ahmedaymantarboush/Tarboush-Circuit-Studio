@@ -1,5 +1,5 @@
 // Worker side of the async pin layer. Transport-agnostic: `post` sends to the main thread.
-import { Esp32Runner, type PinEmulator } from './pinBridge';
+import { Esp32Runner, STEP_MAX_CYCLES, type PinEmulator } from './pinBridge';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
 import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
@@ -23,10 +23,12 @@ export interface WorkerInit {
   wasm?: Uint8Array;
 }
 export interface WorkerAdvance { cmd: 'advance'; seq: number; dtMs: number; volts: Record<number, number> }
+/** Debug step: run exactly `cycles` cycles (1..STEP_MAX_CYCLES). The host sends it while paused; `volts` keeps the last input voltages when absent. */
+export interface WorkerStep { cmd: 'step'; seq: number; cycles: number; volts?: Record<number, number> }
 export interface WorkerDispose { cmd: 'dispose' }
 /** Console input: text as typed on one of the chip's serial sources (usb, uart0, uart1). */
 export interface WorkerSerialIn { cmd: 'serial-in'; src: SerialSource; data: string }
-export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerDispose | WorkerSerialIn;
+export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn;
 export type WorkerMsgOut =
   | { t: 'ready' }
   | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number }
@@ -88,13 +90,16 @@ export function createPinWorkerHandler(deps: {
         initializing = false;
         created = null; console_ = emu;
         post({ t: 'ready' });
-      } else if (msg.cmd === 'advance') {
+      } else if (msg.cmd === 'advance' || msg.cmd === 'step') {
         if (initializing) return;
-        if (!runner) throw new Error('advance before init');
-        volts = msg.volts ?? {};
+        if (!runner) throw new Error(`${msg.cmd} before init`);
+        if (msg.cmd === 'step' && (!Number.isInteger(msg.cycles) || msg.cycles < 1 || msg.cycles > STEP_MAX_CYCLES)) throw new Error('step refused: bad cycle count');
+        if (msg.volts) volts = msg.volts; else if (msg.cmd === 'advance') volts = {};
         const t0 = now();
-        runner.step(msg.dtMs);
-        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: runner.getDebugSnapshot().cycles, emuMs: msg.dtMs, wallMs: now() - t0 });
+        if (msg.cmd === 'advance') runner.step(msg.dtMs); else runner.stepCycles(msg.cycles);
+        const c1 = runner.getDebugSnapshot().cycles;
+        const emuMs = msg.cmd === 'advance' ? msg.dtMs : (msg.cycles / console_!.hz) * 1000;
+        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0 });
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
