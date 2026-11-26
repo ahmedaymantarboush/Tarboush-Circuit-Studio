@@ -3244,7 +3244,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (scope.has(name)) return scope.get(name);
     if (this.globalScope.has(name)) return this.globalScope.get(name);
     // A pin-shaped name this board does not have (PB11 on a Black Pill, PA1 typed on a board without it) used to read as 0 and silently alias pin 0.
-    if (PIN_NAME_RE.test(name) && this.boardDef.family !== 'avr8') this.eepromNote(`pin-name-${name}`, `${name} is not a pin on ${this.boardDef.name}`, `The sketch used ${name}, which this board does not have, so the simulator treats it as 0 (pin 0). Use one of the pin names printed on the board.`);
+    // It is now an invalid pin (-1: no pin has that number) so digitalWrite/analogRead on it touch nothing, and the sketch gets a notice.
+    if (PIN_NAME_RE.test(name) && this.boardDef.family !== 'avr8') {
+      this.eepromNote(`pin-name-${name}`, `${name} is not a pin on ${this.boardDef.name}`, `The sketch used ${name}, which this board does not have. The simulator treats it as an invalid pin (-1), so nothing is driven or read. Use one of the pin names printed on the board.`);
+      return -1;
+    }
     return 0;
   }
 

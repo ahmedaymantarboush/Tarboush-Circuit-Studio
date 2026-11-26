@@ -49,9 +49,29 @@ describe('port pin names in sketches', () => {
       expect(v['r1:A']).toBeGreaterThan(2.5);
       expect(v['r2:A'] ?? 0).toBeLessThan(0.5);
     });
-    it('a pin-shaped name the board does not have gives a loud notice (and is not silently pin 0)', () => {
+    it('a pin-shaped name the board does not have gives a loud notice and is an invalid pin (-1): nothing is driven, not even pin 0', () => {
       const r = run(board.kind, `void setup(){ Serial.begin(9600); Serial.println(PK19); }\nvoid loop(){}`);
       expect(r.notices.some((n) => /PK19 is not a pin on/.test(n))).toBe(true);
+      expect(r.nums).toEqual([-1]);
+    });
+    it('digitalWrite(PK19, HIGH) drives nothing: a resistor on pin 0 and on pin 1 both stay low', () => {
+      const p0 = board.pins.find((p) => p.gpioNumber === 0 && p.type !== 'vcc' && p.type !== 'gnd');
+      const p1 = board.pins.find((p) => p.gpioNumber === 1 && p.type !== 'vcc' && p.type !== 'gnd');
+      if (!p0 || !p1) return; // this board has no pin 0 / 1 on a header; the -1 print above still covers it
+      const comps = [{ id: 'r1', kind: 'resistor', x: 0, y: 0, props: { resistance: 1000 } }, { id: 'r2', kind: 'resistor', x: 0, y: 0, props: { resistance: 1000 } }, { id: 'g', kind: 'power-gnd', x: 0, y: 0 }];
+      const r = run(board.kind, `void setup(){ pinMode(PK19, OUTPUT); digitalWrite(PK19, HIGH); }\nvoid loop(){}`, comps,
+        [wire('w1', ['b', p0.id], ['r1', 'A']), wire('w2', ['r1', 'B'], ['g', 'GND']), wire('w3', ['b', p1.id], ['r2', 'A']), wire('w4', ['r2', 'B'], ['g', 'GND'])]);
+      const v = (r.e.getTelemetry() as any).nodeVoltages;
+      expect(v['r1:A'] ?? 0).toBeLessThan(0.5);
+      expect(v['r2:A'] ?? 0).toBeLessThan(0.5);
+    });
+    it('analogRead(PK19) reads 0 with the invalid-pin notice and does not read pin 0 (a pot on pin 0 is ignored)', () => {
+      const p0 = board.pins.find((p) => p.gpioNumber === 0 && p.type !== 'vcc' && p.type !== 'gnd');
+      if (!p0) return;
+      const r = run(board.kind, `void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(PK19)); }\nvoid loop(){}`,
+        [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
+        [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', p0.id], ['pot', 'SIG'])]);
+      expect(r.nums[0]).toBe(0);
     });
   });
   it('AVR is untouched: ATtiny84 PB0 is the avr/io.h bit number (0), not the Arduino pin 8, and there is no notice', () => {
