@@ -337,7 +337,9 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
     };
   }, []);
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: 'end' });
+    // Nothing to follow yet: scrolling on first open pushed the top of the panel (the settings button) under the header on phones.
+    if (messages.length === 0 && !busy) return;
+    endRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [messages, busy]);
 
   const send = async () => {

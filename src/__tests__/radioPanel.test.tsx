@@ -65,6 +65,13 @@ describe('Wi-Fi tab', () => {
     expect(host.textContent).toContain('Showing the last 200 packets.');
     expect(rows[0].textContent).toContain('sent'); expect(rows[0].textContent).toContain('DHCP');
   });
+  it('packet summary and network channel number stay left-to-right (also in Arabic)', () => {
+    const { host } = mount(fakeRadio(), 'AR');
+    const pkt = host.querySelector('[data-packet]')!; const summary = [...pkt.querySelectorAll('span')].find((s) => s.textContent === 'DHCP discover 1')!;
+    expect((summary as HTMLElement).style.direction).toBe('ltr');
+    const net = host.querySelector('[data-network]')!; const ch = [...net.querySelectorAll('span span')].find((s) => s.textContent === '6')!;
+    expect((ch as HTMLElement).style.direction).toBe('ltr');
+  });
   it('empty packet log says so', () => { expect(mount(fakeRadio({ packets: [] })).host.textContent).toContain(REN.noPackets); });
   it('every packet row is marked simulated', () => {
     const { host } = mount(fakeRadio()); for (const r of host.querySelectorAll('[data-packet]')) expect(r.getAttribute('data-simulated-packet')).toBe('true');
