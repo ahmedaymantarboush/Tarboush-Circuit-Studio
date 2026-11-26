@@ -65,6 +65,17 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     hostDevices: raw?.hostDevices && typeof raw.hostDevices === 'object' && !Array.isArray(raw.hostDevices) ? raw.hostDevices : undefined,
   };
 
+  // The 74HC00 first output used to be called "1Y(NAND)" (the other gate parts call theirs "1Y"). Keep such wires, on the new id.
+  const nandIds = new Set(project.components.filter((c: any) => c?.kind === 'ic-74hc00').map((c: any) => c.id));
+  for (const w of project.wires as any[]) {
+    for (const end of [w?.from, w?.to]) {
+      if (end && nandIds.has(end.nodeId) && end.pinId === '1Y(NAND)') {
+        end.pinId = '1Y';
+        diagnostics.push(`Wire "${w.id}" was on pin 1Y(NAND) of "${end.nodeId}"; it is now on pin 1Y.`);
+      }
+    }
+  }
+
   // led-bar-graph used to have one shared GND pin; the real HDSP-4830 has ten separate cathodes K1..K10. Keep such wires, but say so.
   const barIds = new Set(project.components.filter((c: any) => c?.kind === 'led-bar-graph').map((c: any) => c.id));
   for (const w of project.wires as any[]) {

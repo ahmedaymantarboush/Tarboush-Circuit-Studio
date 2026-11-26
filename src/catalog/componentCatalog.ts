@@ -181,7 +181,7 @@ const dipLm741 = dipIcPins(
 
 const dipLogic14 = (fnLabel: string) =>
   dipIcPins(
-    [['1A', 'gpio'], ['1B', 'gpio'], [`1Y(${fnLabel})`, 'gpio'], ['2A', 'gpio'], ['2B', 'gpio'], [`2Y`, 'gpio'], ['GND', 'gnd']],
+    [['1A', 'gpio'], ['1B', 'gpio'], ['1Y', 'gpio'], ['2A', 'gpio'], ['2B', 'gpio'], [`2Y`, 'gpio'], ['GND', 'gnd']],
     [['VCC', 'vcc'], ['4B', 'gpio'], ['4A', 'gpio'], ['4Y', 'gpio'], ['3B', 'gpio'], ['3A', 'gpio'], ['3Y', 'gpio']]
   );
 
