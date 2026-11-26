@@ -250,4 +250,21 @@ describe('AI assistant modal header follows the UI language', () => {
     const en2 = await show('EN', project(), [], 2);
     expect(en2).toContain('Describe any sensor, IC, or module'); expect(en2).toContain('Generate & Open in Component Studio');
   });
+  it('Checks text follows a live language switch with the modal open (same project and telemetry objects)', async () => {
+    const { AiAssistantModal } = await import('../components/AiAssistantModal');
+    document.body.innerHTML = '';
+    const host = document.createElement('div'); document.body.appendChild(host);
+    const root = createRoot(host);
+    const proj = project(); const tele = { totalCurrentMa: 12, totalPowerMw: 40, faults: [] } as any;
+    const draw = (lang: string) => act(() => root.render(<AiAssistantModal project={proj} customComponents={[]} telemetry={tele} aiPanel={null} onCreateAiPart={() => {}} onClose={() => {}} lang={lang} />));
+    draw('EN');
+    await act(async () => { (host.querySelectorAll('.tab-btn')[1] as HTMLButtonElement).click(); });
+    expect(host.textContent).toContain('✓ Electrical Safety Check: No short circuits, LED overcurrents, or 5V-to-3.3V logic violations detected.');
+    draw('AR');
+    expect(host.textContent).toContain('✓ فحص السلامة الكهربائية: مفيش ماس كهربائي ولا تيار زيادة على LED ولا مشاكل بين منطق 5V و3.3V.');
+    expect(host.textContent).not.toContain('Electrical Safety Check');
+    draw('EN');
+    expect(host.textContent).toContain('Electrical Safety Check');
+    expect(host.textContent).not.toContain('فحص السلامة');
+  });
 });
