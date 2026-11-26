@@ -17,7 +17,7 @@ function fakeExports() {
   return { memory, __indirect_function_table: table };
 }
 
-describe('vendored JIT host (same behaviour as the pinned jit.mjs)', () => {
+describe('vendored JIT host (same results as the pinned jit.mjs on valid blocks; stricter on invalid ones, see the parity test)', () => {
   it('compiles a guest block into the table, releases it, and reuses the slot', () => {
     const w = fakeExports(); const h = createJitHost(() => w);
     new Uint8Array(w.memory.buffer).set(GOOD, 100);
@@ -133,7 +133,7 @@ describe('vendored JIT host (same behaviour as the pinned jit.mjs)', () => {
     });
   });
   const vendored = path.join(__dirname, '../../desktop/vendor/esp32sim/jit.mjs');
-  it.skipIf(!fs.existsSync(vendored))('parity: the pinned jit.mjs and the vendored copy give the same results on the same inputs', async () => {
+  it.skipIf(!fs.existsSync(vendored))('parity: same slots and totals as the pinned jit.mjs; an invalid block counts as failed upstream and as rejected here', async () => {
     const pinned = (await import(/* @vite-ignore */ vendored)).createJitHost;
     const run = (make: typeof createJitHost) => {
       const w = fakeExports(); const h = make(() => w);
@@ -144,10 +144,17 @@ describe('vendored JIT host (same behaviour as the pinned jit.mjs)', () => {
           (h.imports.host_jit_compile as any)(10, GOOD.length), (h.imports.host_jit_compile as any)(200, 2), (h.imports.host_jit_compile as any)(10, GOOD.length),
         ];
         (h.imports.host_jit_release as any)(out[0]); out.push((h.imports.host_jit_compile as any)(10, GOOD.length));
-        const s = h.stats; return { out, compiled: s.compiled, failed: s.failed, released: s.released, bytes: s.bytes, liveBytes: s.liveBytes, peakModules: s.peakModules };
+        const s = h.stats; const bad = s.failed + ((s as any).rejected ?? 0) + ((s as any).refused ?? 0); return { out, compiled: s.compiled, failedOrRejectedOrRefused: bad, released: s.released, bytes: s.bytes, liveBytes: s.liveBytes, peakModules: s.peakModules };
       } finally { console.warn = warn; }
     };
-    expect(run(createJitHost)).toEqual(run(pinned));
+    const mine = run(createJitHost), up = run(pinned);
+    // Upstream counts every refusal as `failed`; the vendored host splits it. The projection sums the three.
+    expect(mine).toEqual(up);
+    expect(mine.failedOrRejectedOrRefused).toBe(1);
+    // The intentional difference, asserted on its own: the invalid input is `rejected` here, `failed` upstream, never silent.
+    const w = fakeExports(); const h = createJitHost(() => w); const warn = console.warn; console.warn = () => undefined;
+    try { new Uint8Array(w.memory.buffer).set([9, 9], 200); expect((h.imports.host_jit_compile as any)(200, 2)).toBe(0); } finally { console.warn = warn; }
+    expect(h.stats.rejected).toBe(1); expect(h.stats.failed).toBe(0);
   });
 });
 
