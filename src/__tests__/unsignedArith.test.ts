@@ -456,3 +456,28 @@ describe('overload ranking pins', () => {
     expect(o('arduino-uno', defs, "g('a');")).toEqual(['char']);
   });
 });
+
+describe('array writes outside the array are loud and dropped', () => {
+  const wn = (body: string, board = 'esp32-s3') => runG(board, '', `int a[3] = {1, 2, 3}; int* p = a; ${body}`);
+  const cnt = (r: { notices: string[] }) => r.notices.filter((x) => /array index write/.test(x)).length;
+  it('a[3] = 9 and a[-1] = 9 give a notice and leave the array alone', () => {
+    const r = wn('a[3] = 9; Serial.println(a[0] + a[1] + a[2]); Serial.println(sizeof(a) / sizeof(a[0]));');
+    expect(cnt(r)).toBe(1);
+    expect(r.out.slice(-2)).toEqual(['6', '3']);
+    expect(cnt(wn('a[-1] = 9;'))).toBe(1);
+  });
+  it('compound, increment and pointer-based writes outside are loud too', () => {
+    expect(cnt(wn('a[3] += 2;'))).toBe(1);
+    expect(cnt(wn('a[3]++;'))).toBe(1);
+    expect(cnt(wn('p[3] = 1;'))).toBe(1);
+    expect(wn('*(p + 3) = 1;').notices.filter((x) => /write through a pointer/.test(x)).length).toBe(1);
+  });
+  it('in-bounds writes (first and last element) are silent and land', () => {
+    const r = wn('a[0] = 7; a[2] = 8; a[1]++; Serial.println(a[0]); Serial.println(a[1]); Serial.println(a[2]); p[2] = 5; Serial.println(a[2]);');
+    expect(cnt(r)).toBe(0);
+    expect(r.out).toEqual(['7', '3', '8', '5']);
+  });
+  it('uno: the same applies on AVR', () => {
+    expect(cnt(wn('a[5] = 1;', 'arduino-uno'))).toBe(1);
+  });
+});
