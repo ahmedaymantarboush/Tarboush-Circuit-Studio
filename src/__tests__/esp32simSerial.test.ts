@@ -73,6 +73,11 @@ describe('takeSerial: the outbox is always drained and only serial text is kept'
     const r = emu([Array.from({ length: fit + 3 }, (_, i) => padded('usb', String(i), each))]).e.takeSerial!();
     expect(r.chunks.map((c) => c.data)).toEqual(Array.from({ length: fit }, (_, i) => String(i))); expect(r.dropped).toBe(3);
   });
+  it('the budget is exact: a message that would take the drain one byte past it is dropped, one that fits exactly is kept', () => {
+    const a = SERIAL_MAX_MESSAGE_BYTES, rest = SERIAL_MAX_PROCESS - a;
+    expect(emu([[padded('usb', 'a', a), padded('usb', 'b', rest)]]).e.takeSerial!()).toEqual({ chunks: [{ src: 'usb', data: 'a' }, { src: 'usb', data: 'b' }], dropped: 0 });
+    expect(emu([[padded('usb', 'a', a), padded('usb', 'b', rest + 1)]]).e.takeSerial!()).toEqual({ chunks: [{ src: 'usb', data: 'a' }], dropped: 1 });
+  });
   it('the byte budget counts only messages that are read: binary frames of any size do not use it', () => {
     const r = emu([[[2, new Uint8Array(SERIAL_MAX_PROCESS * 2)], ser('usb', 'after')]]).e.takeSerial!();
     expect(r).toEqual({ chunks: [{ src: 'usb', data: 'after' }], dropped: 0 });
