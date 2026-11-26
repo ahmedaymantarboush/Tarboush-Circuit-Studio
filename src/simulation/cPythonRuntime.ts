@@ -907,6 +907,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private idfAdcBits = 12;
   private oneshotBits = new Map<string, number>();
   private rngState: number | null = null;
+  private serialRx: number[] = [];
+  private touchValues = new Map<number, number>();
+  private tempC = 25;
   private unsupportedSeen = new Set<string>();
   /** Edge interrupts: gpio -> handler function name, edge mask (1 rising, 2 falling), last level seen. */
   private isrs = new Map<number, { fn: string; mask: number; last: number }>();
@@ -1086,6 +1089,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       WiFi: { __wifi: 1 },
       Serial: { __serial: 1 },
       Serial1: { __serial: 1 },
+      Serial2: { __serial: 1 },
       Wire: { __wire: 1 },
       SPI: { __spi: 1 },
       SD: { __sd: 1 },
@@ -1155,6 +1159,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       g.set(`PIN${p}`, 0);
     }
   }
+
+  /** Bytes the user typed into the serial monitor; Serial.available/read see them. */
+  public sendSerialRx(text: string): void {
+    for (let i = 0; i < text.length; i++) this.serialRx.push(text.charCodeAt(i) & 0xff);
+  }
+  /** Host-side value for touchRead(pin). generic-model: no real touch sensor model. */
+  public setTouchValue(pin: number, value: number): void { this.touchValues.set(pin, value); }
+  /** Host-side die temperature for temperatureRead(), degrees C. */
+  public setTemperatureC(c: number): void { this.tempC = c; }
 
   public getPinDrives(): Record<string, McuPinDriveState> {
     return this.pinDrives;
@@ -2768,6 +2781,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'cbrt': return Math.cbrt(n(0));
       case 'radians': return (n(0) * Math.PI) / 180;
       case 'degrees': return (n(0) * 180) / Math.PI;
+      case 'touchRead': return this.touchValues.get(n(0)) ?? 20000;
+      case 'temperatureRead': return this.tempC;
       // ---- bits ----
       case 'bitRead': return (n(0) >>> n(1)) & 1;
       case 'lowByte': return n(0) & 0xff;
@@ -2991,6 +3006,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.callbacks.onSerialOut(serialFormat(args[0], args[1]) + '\r\n');
       } else if (method === 'printf') {
         this.callbacks.onSerialOut(formatPrintf(String(args[0] ?? ''), args.slice(1)));
+      } else if (method === 'write') {
+        this.callbacks.onSerialOut(typeof args[0] === 'string' ? args[0] : String.fromCharCode(Number(args[0] ?? 0) & 0xff));
+      } else if (method === 'available') return this.serialRx.length;
+      else if (method === 'read') return this.serialRx.length ? this.serialRx.shift()! : -1;
+      else if (method === 'peek') return this.serialRx.length ? this.serialRx[0] : -1;
+      else if (method === 'readString' || method === 'readStringUntil') {
+        const stop = method === 'readStringUntil' ? Number(typeof args[0] === 'string' ? args[0].charCodeAt(0) : args[0] ?? 10) : -1;
+        let out = '';
+        while (this.serialRx.length) {
+          const c = this.serialRx.shift()!;
+          if (c === stop) break;
+          out += String.fromCharCode(c);
+        }
+        return out;
+      } else if (method === 'parseInt' || method === 'parseFloat') {
+        while (this.serialRx.length && !/[-+0-9.]/.test(String.fromCharCode(this.serialRx[0]))) this.serialRx.shift();
+        let t = '';
+        while (this.serialRx.length && /[-+0-9.]/.test(String.fromCharCode(this.serialRx[0]))) t += String.fromCharCode(this.serialRx.shift()!);
+        return method === 'parseInt' ? Math.trunc(Number(t) || 0) : Number(t) || 0;
       }
       return 0;
     }
