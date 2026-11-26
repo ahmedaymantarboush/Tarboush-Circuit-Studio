@@ -173,3 +173,21 @@ describe('a network error in the middle of a chat is shown in the panel language
     expect(await sendWithFailingNetwork('EN')).toContain(EN.eNetwork);
   });
 });
+
+describe('proposal card shows the studio result lines in Arabic', () => {
+  function mountOps(lang: string, ops: any[]) {
+    const Wrap = () => <Proposal project={project()} ops={ops} deselected={[]} onToggle={() => {}} onApply={() => {}} onResolve={() => {}} lang={lang} />;
+    const host = document.createElement('div'); document.body.appendChild(host); act(() => createRoot(host).render(<Wrap />)); return host;
+  }
+  it('a working change and a failing one, in Arabic, with English kept for English', () => {
+    const ops = [{ type: 'create_file', path: 'uno/a.ino', content: 'int a;\n' }, { type: 'edit_file', path: 'uno/main.ino', edits: [{ kind: 'replace', find: 'NOPE', text: 'x' }] }];
+    const ar = mountOps('AR', ops).textContent!;
+    expect(ar).toContain('إنشاء ملف uno/a.ino');
+    expect(ar).toContain('النص المطلوب البحث عنه مش موجود');
+    expect(ar).not.toContain('text to find was not found');
+    document.body.innerHTML = '';
+    const en = mountOps('EN', ops).textContent!;
+    expect(en).toContain('Create uno/a.ino');
+    expect(en).toContain('text to find was not found');
+  });
+});

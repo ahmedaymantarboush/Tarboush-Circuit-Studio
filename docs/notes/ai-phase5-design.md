@@ -87,3 +87,7 @@ The prompt now describes the repair loop exactly: the studio test-applies operat
 ## Arabic and right-to-left panel (p5/ai-rtl)
 
 All panel text now lives in `aiStrings.ts` (English source, plain Arabic translation, English fallback for other languages) and the panel takes `lang` from the app (`uiLang`). Paths, URLs, keys and diffs stay left-to-right; the chat column pads its end side; arrows flip in RTL. Tests check the two tables have the same keys and that the Arabic panel (chat and settings) shows no leftover English words apart from product names. Not translated yet: the per-change summaries and warnings from `changes.ts`, the notices the agent loop adds when it drops a change, and error text that comes from the AI server. Layout was not checked in a real 320 px browser.
+
+## Arabic result lines and loop notices
+
+The model keeps reading English summaries and errors. Only the display is translated: `src/services/ai/localize.ts` maps each studio line (change summaries, common failures, the pin-id warning) to Arabic with a rule table, and the proposal card applies it when the UI language is Arabic. A line with no rule is shown in English. The three agent-loop notices (clipped file, blind rewrite dropped, too many steps) now come from `aiStrings.ts` and follow `lang`. A test runs every change type through the real `applyOperations` so a new summary without a rule fails.

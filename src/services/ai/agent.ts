@@ -6,6 +6,7 @@ import { createProvider, legacyProvider, type AiProvider } from './provider';
 import { SYSTEM_INSTRUCTION, catalogReference, projectContext } from './prompt';
 import { contentHash, filePath, numberLines, readFile, splitPath } from './workspace';
 import { applyOperations } from './changes';
+import { makeAiT } from '../aiStrings';
 
 /** Model- or user-supplied text echoed back into a prompt or message: one line, bounded. */
 const flat = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -37,6 +38,8 @@ export interface TurnInput {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   onStatus?: (s: string) => void;
+  /** Language of the notices this loop adds to the chat (not of anything sent to the model). */
+  lang?: string;
 }
 
 /** Compact record of a past assistant turn (no bulky file bodies). */
@@ -53,6 +56,7 @@ function historyText(m: ChatMessage): string {
  */
 export async function runTurn(input: TurnInput): Promise<TurnResult> {
   const { settings, project, telemetry, history, userText, fetchImpl, signal, onStatus } = input;
+  const t = makeAiT(input.lang);
   const provider = input.provider ?? (settings.provider ? createProvider(settings, { fetchImpl }) : legacyProvider(settings, fetchImpl));
   if (!provider) throw new Error('The AI is not set up yet. Open AI settings.');
   const nonce = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -214,13 +218,13 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
     say();
     const clippedDropped = ops.filter(clippedWrite);
     if (clippedDropped.length) {
-      messages.push({ text: `A rewrite of ${[...new Set(clippedDropped.map((o) => flat(canon(o.path!))))].join(', ')} was dropped: the file is too long to show in full (it was clipped at ${MAX_FILE_CHARS} characters), so replacing it would delete the rest. Ask for an edit inside the part that was shown.`, filesRead: [] });
+      messages.push({ text: t('nClipped', [...new Set(clippedDropped.map((o) => flat(canon(o.path!))))].join(', '), MAX_FILE_CHARS), filesRead: [] });
     }
     if (safe.length < ops.length - clippedDropped.length) {
-      messages.push({ text: `${ops.length - clippedDropped.length - safe.length} proposed change(s) were dropped because they modify files the assistant was never shown (${blind.map(flat).join(', ')}). Ask again and it will read them first.`, filesRead: [] });
+      messages.push({ text: t('nBlind', ops.length - clippedDropped.length - safe.length, blind.map(flat).join(', ')), filesRead: [] });
     }
     return done(safe);
   }
-  messages.push({ text: 'Stopped after too many file-read rounds.', filesRead: [] });
+  messages.push({ text: t('nTooMany'), filesRead: [] });
   return done([]);
 }
