@@ -31,9 +31,16 @@ async function engine(board: string, flashMb: number) {
   return { emu: buildWasmEmulator(w, { board, flashMb, useJit: false }, logs), logs, pages: () => w.memory.buffer.byteLength / 65536 };
 }
 const sha = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
+/** Read one hello file and refuse it unless its sha256 is the pinned one, so every test that uses the image is hash-verified on its own. */
+function pinned(name: string): Uint8Array {
+  const b = rd(FW + name);
+  const got = sha(b);
+  if (got !== PIN[name]) throw new Error(`${name}: sha256 ${got} is not the pinned ${PIN[name]}`);
+  return b;
+}
 function s3Image(): Uint8Array {
   const img = new Uint8Array(8 * 1024 * 1024).fill(0xff);
-  img.set(rd(FW + 'hello-bootloader.bin'), 0); img.set(rd(FW + 'hello-ptable.bin'), 0x8000); img.set(rd(FW + 'hello_world.bin'), 0x10000);
+  img.set(pinned('hello-bootloader.bin'), 0); img.set(pinned('hello-ptable.bin'), 0x8000); img.set(pinned('hello_world.bin'), 0x10000);
   return img;
 }
 
@@ -46,6 +53,10 @@ d('S3 sample firmware from ESP32SIM_DIR (nothing committed)', () => {
     expect(validateMergedImage(s3Image(), t).ok).toBe(true);
     const bad = s3Image(); bad[0] = 0x00; // not an image header
     expect(validateMergedImage(bad, t).ok).toBe(false);
+  });
+  it('the image reader itself refuses a file whose hash differs (so the boot test alone is verified)', () => {
+    const keep = PIN['hello_world.bin']; PIN['hello_world.bin'] = '0'.repeat(64);
+    try { expect(() => s3Image()).toThrow(/not the pinned/); } finally { PIN['hello_world.bin'] = keep; }
   });
   it('boots on the real engine and prints on the console (usb), with no dropped bytes', async () => {
     const { emu } = await engine('none', 8);
