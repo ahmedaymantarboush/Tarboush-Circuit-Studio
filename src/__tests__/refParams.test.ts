@@ -88,8 +88,11 @@ describe('local references', () => {
   it('alias ends with its block; a later variable of the same name is its own', () => {
     expect(run('', 'int a = 1; { int &r = a; r = 4; } int r = 8; Serial.println(a); Serial.println(r);').out).toEqual(['4', '8']);
   });
-  it('a reference to a computed element is loud (not silently a copy)', () => {
-    const r = run('', 'int v[3] = {1,2,3}; int k = 0; int &e = v[k + 1]; e = 20; Serial.println(v[1]);');
+  it('a reference to a computed element is modelled', () => {
+    expect(run('', 'int v[3] = {1,2,3}; int k = 0; int &e = v[k + 1]; e = 20; Serial.println(v[1]);').out).toEqual(['20']);
+  });
+  it('a reference to something that is not a variable is loud (not silently a copy)', () => {
+    const r = run('', 'int v[3] = {1,2,3}; int &e = v[1] + 0; e = 20; Serial.println(v[1]);');
     expect(r.notices.join('|')).toMatch(/reference "e"/);
   });
   it('a const reference to a temporary is fine and silent', () => {
@@ -207,5 +210,72 @@ describe('range-based for, typing and scope', () => {
     const r = run('int g(){ return 3; }', 'for (int x : g()) Serial.println(x);');
     expect(r.notices.join('|')).toMatch(/range-based for over something other/);
     expect(r.out).toEqual([]);
+  });
+});
+
+describe('QA round: references bind once, side effects, callees', () => {
+  it('f(a[i++]): the subscript is evaluated once for the argument and the write-back is dropped loudly', () => {
+    const r = run('void inc(int &x){ x += 10; }', 'int a[3] = {1,2,3}; int i = 0; inc(a[i++]); Serial.println(i); Serial.println(a[0]); Serial.println(a[1]);');
+    expect(r.out[0]).toBe('1');
+    expect(r.notices.join('|')).toMatch(/subscript has side effects/);
+  });
+  it('a subscript changed by the body does not move the reference (global i)', () => {
+    expect(run('int i = 0; void f(int &x){ i = 2; x = 9; }', 'int a[3] = {1,2,3}; f(a[i]); Serial.println(a[0]); Serial.println(a[2]);').out).toEqual(['9', '3']);
+  });
+  it('a pure computed subscript in an argument is silent', () => {
+    expect(run('void f(int &x){ x = 9; }', 'int a[3] = {1,2,3}; int k = 0; f(a[k + 1]); Serial.println(a[1]);')).toEqual({ out: ['9'], notices: [] });
+  });
+  it('a member of an indexed element: subscript fixed at the call', () => {
+    expect(run('struct P { int x; int y; }; int i = 0; void f(int &v){ i = 1; v = 7; }', 'P p[2]; p[0].x = 1; p[1].x = 2; f(p[i].x); Serial.println(p[0].x); Serial.println(p[1].x);').out).toEqual(['7', '2']);
+  });
+  it('a global passed by reference and read by a callee is loud', () => {
+    const r = run('int g = 1; void h(){ Serial.println(g); } void f(int &x){ x = 2; h(); }', 'f(g);');
+    expect(r.notices.join('|')).toMatch(/global "g" is passed by reference/);
+  });
+  it('a callee two levels down is found too', () => {
+    const r = run('int g = 1; void h2(){ Serial.println(g); } void h(){ h2(); } void f(int &x){ x = 2; h(); }', 'f(g);');
+    expect(r.notices.join('|')).toMatch(/global "g" is passed by reference/);
+  });
+  it('mutually recursive callees terminate', () => {
+    expect(run('int g = 1; void a(int n); void b(int n){ if (n > 0) a(n - 1); } void a(int n){ if (n > 0) b(n - 1); } void f(int &x){ x = 2; a(3); }', 'f(g); Serial.println(g);').out).toEqual(['2']);
+  });
+  it('a callee that does not touch the global is silent', () => {
+    expect(run('int g = 1; int q = 5; void h(){ q++; } void f(int &x){ x = 2; h(); }', 'f(g); Serial.println(g);')).toEqual({ out: ['2'], notices: [] });
+  });
+  it('alias subscript is fixed at creation: int &r = a[i]; i = 2; r = 9 writes a[1]', () => {
+    expect(run('', 'int a[3] = {1,2,3}; int i = 1; int &r = a[i]; i = 2; r = 9; Serial.println(a[1]); Serial.println(a[2]);').out).toEqual(['9', '3']);
+  });
+  it('alias with two subscripts (2D) is fixed at creation', () => {
+    expect(run('', 'int m[2][2] = {{1,2},{3,4}}; int y = 1; int x = 1; int &c = m[y][x]; y = 0; x = 0; c = 9; Serial.println(m[1][1]); Serial.println(m[0][0]);').out).toEqual(['9', '1']);
+  });
+  it('alias created in a loop follows each iteration', () => {
+    expect(run('', 'int a[3] = {1,2,3}; for (int i = 0; i < 3; i++) { int &r = a[i]; r = r * 10; } Serial.println(a[0]); Serial.println(a[2]);').out).toEqual(['10', '30']);
+  });
+  it('alias with a literal subscript needs no hidden variable and a following declaration still works', () => {
+    expect(run('', 'int a[3] = {1,2,3}; int &r = a[2]; r = 5; int z = 4; Serial.println(a[2] + z);').out).toEqual(['9']);
+  });
+});
+
+describe('QA round: more binding cases', () => {
+  it('alias to a member of an indexed struct is fixed at creation', () => {
+    expect(run('struct P { int x; int y; };', 'P p[2]; p[0].x = 1; p[1].x = 2; int i = 1; int &r = p[i].x; i = 0; r = 9; Serial.println(p[1].x); Serial.println(p[0].x);').out).toEqual(['9', '1']);
+  });
+  it('a side effect in an outer subscript of a 2D argument is loud and does not crash', () => {
+    const r = run('void f(int &x){ x = 9; }', 'int m[2][2] = {{1,2},{3,4}}; int i = 0; f(m[i++][0]); Serial.println(i);');
+    expect(r.out).toEqual(['1']);
+    expect(r.notices.join('|')).toMatch(/subscript has side effects/);
+  });
+  it('a compound assignment in a subscript is loud too', () => {
+    const r = run('void f(int &x){ x = 9; }', 'int a[3] = {1,2,3}; int i = 0; f(a[i += 1]); Serial.println(i);');
+    expect(r.notices.join('|')).toMatch(/subscript has side effects/);
+  });
+  it('a pre-decrement in a subscript is loud', () => {
+    const r = run('void f(int &x){ x = 9; }', 'int a[3] = {1,2,3}; int i = 2; f(a[--i]); Serial.println(i);');
+    expect(r.out).toEqual(['1']);
+    expect(r.notices.join('|')).toMatch(/subscript has side effects/);
+  });
+  it('a call in a subscript is loud', () => {
+    const r = run('int one(){ return 1; } void f(int &x){ x = 9; }', 'int a[3] = {1,2,3}; f(a[one()]); Serial.println(a[1]);');
+    expect(r.notices.join('|')).toMatch(/subscript has side effects/);
   });
 });

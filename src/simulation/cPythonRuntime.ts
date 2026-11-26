@@ -919,11 +919,24 @@ class CParser {
       // local reference: T &r = target;
       this.next();
       const target = this.parseExpr();
-      const simple = (e: ExprNode): boolean => e.kind === 'id' || e.kind === 'num' || e.kind === 'chr' || (e.kind === 'index' && simple(e.obj) && simple(e.idx)) || (e.kind === 'member' && simple(e.obj));
-      if ((target.kind === 'id' || target.kind === 'index' || target.kind === 'member') && simple(target)) {
-        this.aliases.set(name, target);
+      const base = (e: ExprNode): boolean => e.kind === 'id' || (e.kind === 'index' && base(e.obj)) || (e.kind === 'member' && base(e.obj));
+      if ((target.kind === 'id' || target.kind === 'index' || target.kind === 'member') && base(target)) {
+        // subscripts are evaluated once, here: hidden variables hold them, so a later change of i does not move the alias
+        const hidden: StmtNode[] = [];
+        const fix = (e: ExprNode): ExprNode => {
+          if (e.kind === 'member') return { kind: 'member', obj: fix(e.obj), prop: e.prop };
+          if (e.kind !== 'index') return e;
+          const obj = fix(e.obj);
+          if (e.idx.kind === 'num' || e.idx.kind === 'chr') return { kind: 'index', obj, idx: e.idx };
+          const hn = `__al${name}_${this.pos}_${hidden.length}`;
+          hidden.push({ kind: 'var', name: hn, init: e.idx, line, ty: 'i' });
+          return { kind: 'index', obj, idx: { kind: 'id', name: hn } };
+        };
+        this.aliases.set(name, fix(target));
         this.match(';');
-        return null;
+        if (!hidden.length) return null;
+        const [first, ...others] = hidden as Array<Extract<StmtNode, { kind: 'var' }>>;
+        return { ...first, rest: others };
       }
       if (!typeWords.includes('const')) this.issues.push({ line, text: `reference "${name}" to something other than a variable, array element or member is not supported by the simulator: it works on a copy` });
       init = target;
@@ -3316,20 +3329,57 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     });
   }
 
+  /**
+   * The caller's lvalue for a reference argument, with its subscripts fixed at call time (a[i] stays a[old i] even if the body changes i).
+   * undefined when the argument is not an lvalue; null (and a notice) when a subscript has side effects, so the write-back is skipped rather than guessed.
+   */
+  private resolveRefTarget(n: ExprNode, scope: Map<string, any>): ExprNode | undefined | null {
+    if (n.kind === 'id') return n;
+    if (n.kind !== 'index' && n.kind !== 'member') return undefined;
+    const obj = this.resolveRefTarget(n.obj, scope);
+    if (obj === undefined) return undefined;
+    if (obj === null) return null;
+    if (n.kind === 'member') return { kind: 'member', obj, prop: n.prop };
+    if (n.idx.kind === 'num' || n.idx.kind === 'chr') return { kind: 'index', obj, idx: n.idx };
+    if (/"kind":"(postfix|assign|call)"|"op":"(\+\+|--)"/.test(JSON.stringify(n.idx))) {
+      this.libcFail('reference parameters', 'a reference argument whose subscript has side effects (a[i++]) is not modelled; the write-back to it was dropped', 0);
+      return null;
+    }
+    const v = this.evalExpr(n.idx, scope);
+    return { kind: 'index', obj, idx: { kind: 'num', value: v instanceof CChar ? v.num() : Number(v) } };
+  }
+
   private refBodyIds = new WeakMap<object, string>();
+  /** Text of a function body plus every user function it names, transitively. */
+  private deepBodyText(fn: { body: StmtNode[] }): string {
+    const cached = this.refBodyIds.get(fn);
+    if (cached !== undefined) return cached;
+    const seen = new Set<object>([fn]);
+    const todo: Array<{ body: StmtNode[] }> = [fn];
+    let all = '';
+    while (todo.length) {
+      const f = todo.pop()!;
+      const text = JSON.stringify(f.body);
+      all += text;
+      for (const m of text.matchAll(/"kind":"id","name":("(?:[^"\\]|\\.)*")/g)) {
+        for (const o of this.overloads.get(JSON.parse(m[1])) ?? []) if (!seen.has(o)) { seen.add(o); todo.push(o); }
+      }
+    }
+    this.refBodyIds.set(fn, all);
+    return all;
+  }
   /** Reference parameters are copy-in/copy-out: say so loudly where that differs from a true alias. */
   private checkRefAliasing(fn: { params: string[]; pref?: boolean[]; body: StmtNode[] }, argNodes: ExprNode[], scope: Map<string, any>): void {
     const seen = new Set<string>();
-    let bodyText = this.refBodyIds.get(fn);
-    if (bodyText === undefined) { bodyText = JSON.stringify(fn.body); this.refBodyIds.set(fn, bodyText); }
+    const bodyText = this.deepBodyText(fn);
     fn.pref!.forEach((isRef, i) => {
       const n = argNodes[i];
       if (!isRef || !n) return;
       const key = JSON.stringify(n);
       if (seen.has(key)) this.libcFail('reference parameters', 'the same variable is passed to two reference parameters; the simulator copies values in and out, so the two names do not alias each other inside the function', 0);
       seen.add(key);
-      if (n.kind === 'id' && !scope.has(n.name) && this.globalScope.has(n.name) && bodyText!.includes(`"kind":"id","name":${JSON.stringify(n.name)}`)) {
-        this.libcFail('reference parameters', `the global "${n.name}" is passed by reference and also used directly in the function; the simulator copies values in and out, so the two views can differ inside the function`, 0);
+      if (n.kind === 'id' && !scope.has(n.name) && this.globalScope.has(n.name) && bodyText.includes(`"kind":"id","name":${JSON.stringify(n.name)}`)) {
+        this.libcFail('reference parameters', `the global "${n.name}" is passed by reference and also used in the function or in a function it calls; the simulator copies values in and out, so the two views can differ inside the function`, 0);
       }
     });
   }
@@ -3913,6 +3963,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.bindParams(userFn, local, picked!.args);
         const refIn = userFn.pref ? userFn.params.map((p) => local.get(p)) : [];
         if (userFn.pref) this.checkRefAliasing(userFn, argNodes, scope);
+        const refTargets: Array<ExprNode | undefined | null> = userFn.pref ? userFn.pref.map((r, i) => (r && argNodes[i] ? this.resolveRefTarget(argNodes[i], scope) : undefined)) : [];
         try {
           for (const st of userFn.body) {
             this.execSyncStmt(st, local);
@@ -3926,8 +3977,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             if (!isRef || i >= argNodes.length) return;
             const nv = local.get(userFn.params[i]);
             if (nv === refIn[i] || (nv !== null && typeof nv === 'object' && !(nv instanceof CChar))) return;
-            const t = argNodes[i];
-            if (t.kind !== 'id' && t.kind !== 'index' && t.kind !== 'member') return;
+            const t = refTargets[i];
+            if (!t) return;
             const tmp = new Scope(scope as Scope);
             tmp.declare('\u0000refv', nv);
             this.evalExpr({ kind: 'assign', op: '=', target: t, value: { kind: 'id', name: '\u0000refv' } } as ExprNode, tmp);
