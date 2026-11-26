@@ -35,7 +35,9 @@ export interface PeripheralBusCallbacks {
   onOledCommand?: (cmd: { type: 'clear' | 'text' | 'rect' | 'pixel' | 'display'; x?: number; y?: number; w?: number; h?: number; text?: string; size?: number }) => void;
   onNeoPixelUpdate?: (pixels: Array<[number, number, number]>) => void;
   onServoAngle?: (gpio: number, angle: number) => void;
-  onShiftOut?: (value: number) => void;
+  onShiftOut?: (value: number, meta: { dataGpio: number; clockGpio: number; msbFirst: boolean }) => void;
+  /** Fired when a GPIO output level changes (digitalWrite and friends), so clocked parts see every edge, not just the level at the end of a tick. */
+  onPinWrite?: (gpio: number, high: boolean) => void;
   onBuzzerFreq?: (freqHz: number) => void;
   onCameraState?: (state: CameraVisualState) => void;
   /** Wiring-derived spec for a standalone camera part, when the board itself has no on-board camera. */
@@ -1894,6 +1896,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private setGpioState(gpio: number | string, state: McuPinDriveState): void {
     const gNum = typeof gpio === 'number' ? gpio : parseInt(String(gpio).replace(/\D/g, ''), 10);
+    if (!Number.isNaN(gNum)) {
+      const prev = this.pinDrives[`${this.board.id}:GPIO${gNum}`];
+      const wasHigh = prev?.mode === 'output' && prev.digitalHigh;
+      const isHigh = state.mode === 'output' && state.digitalHigh;
+      if (wasHigh !== isHigh) this.callbacks.onPinWrite?.(gNum, isHigh);
+    }
     // Store under GPIO{n} AND matching pin IDs from board definition
     if (!Number.isNaN(gNum)) {
       this.pinDrives[`${this.board.id}:GPIO${gNum}`] = state;
@@ -2894,7 +2902,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'shiftOut': {
         const val = Number(args[3] ?? 0) & 0xff;
-        this.callbacks.onShiftOut?.(val);
+        // Arduino: LSBFIRST = 0, MSBFIRST = 1. Each bit is a clock pulse on the clock pin.
+        this.callbacks.onShiftOut?.(val, { dataGpio: Number(args[0]), clockGpio: Number(args[1]), msbFirst: Number(args[2]) === 1 });
         return 0;
       }
       case 'delay':

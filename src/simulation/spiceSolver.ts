@@ -603,6 +603,21 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
+  // 74HC595 outputs: the engine decides each pin's logic level from the shift/storage registers (keys `${id}:QA`..`QH`, `QH*`);
+  // the solver drives it as an ideal source at the part's own VCC (high) or 0 V (low). Output impedance is not modelled.
+  const logicOutList: Array<{ label: string; nVcc: number; high: boolean }> = [];
+  for (const { comp } of compMap.values()) {
+    if (comp.kind !== 'ic-74hc595') continue;
+    const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
+    for (const pin of ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QH*']) {
+      const drv = mcuPinDrives[`${comp.id}:${pin}`];
+      if (!drv || drv.mode !== 'output') continue;
+      const label = `${comp.id}:${pin}`;
+      voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, pin)), voltage: drv.digitalHigh ? 5 : 0, label, ownerId: comp.id });
+      logicOutList.push({ label, nVcc, high: drv.digitalHigh });
+    }
+  }
+
   // Detect direct short-circuits (voltage source connected directly to GND or two conflicting sources)
   const netSourceMap = new Map<number, { voltage: number; ownerId: string; label: string }>();
   for (const vs of voltageSources) {
@@ -928,6 +943,10 @@ export function solveCircuitElectricalNetwork(
         stampResistor(t.nCtrl, 0, 10000);
       }
       if (!high && t.nDisch > 0) stampResistor(t.nDisch, 0, 19);
+    }
+    for (const o of logicOutList) {
+      const k = sourceList.findIndex((x) => x.label === o.label);
+      if (k >= 0) sourceList[k].voltage = o.high ? Math.max(0, nodeV[o.nVcc] || 0) : 0;
     }
 
     // Stamp independent voltage sources as MNA branch rows: v(node) = V, unknown = branch current.

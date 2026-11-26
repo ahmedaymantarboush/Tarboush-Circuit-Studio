@@ -10,7 +10,7 @@ import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { dhtReading } from './sensorNoise';
-import { I2cBusFactory } from './devices/factory';
+import { I2cBusFactory, buildNets } from './devices/factory';
 import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
 import { deriveCameraSpec, type CameraVisualState } from './camera';
@@ -54,6 +54,8 @@ export class SimulationEngine {
     for (const r of this.runners.values()) { const x = r.getRadio?.(); if (x) return x; }
     return null;
   }
+  /** 74HC595 state per part id: sr is the shift register, latch the storage register (bit 0 = QA). Powers up cleared. */
+  private shiftRegs = new Map<string, { sr: number; latch: number }>();
   private i2c = new Map<string, I2cBusFactory>();
   private spi = new Map<string, SpiBusFactory>();
   private i2s = new Map<string, I2sRouter>();
@@ -113,6 +115,7 @@ export class SimulationEngine {
 
   private initRunners(): void {
     this.runners.clear();
+    this.shiftRegs.clear();
     for (const board of this.project.boards) this.createRunner(board);
   }
 
@@ -193,6 +196,7 @@ export class SimulationEngine {
           // DC-only solve on a copy of the solver memory: it never advances time or capacitor state.
           const drives: McuRuntimePinMap = {};
           for (const r of this.runners.values()) Object.assign(drives, r.getPinDrives());
+          Object.assign(drives, this.shiftRegisterDrives());
           this.latestTelemetry = solveCircuitElectricalNetwork(
             this.project, drives, this.scratchSpiceMemory(), 0.016, this.customBoards, this.customComponents, { dcOp: true }
           );
@@ -282,15 +286,83 @@ export class SimulationEngine {
         onCameraState: (st) => {
           this.peripheralState.cameras[board.id] = st;
         },
-        onShiftOut: (val) => {
-          const regs = this.project.components.filter((c) => c.kind === 'ic-74hc595');
-          for (const r of regs) {
-            this.peripheralState.shiftRegisterBits[r.id] = val;
+        onShiftOut: (val, meta) => {
+          const net = buildNets(this.project);
+          const gpioNet = (gpio: number) => {
+            const pin = def.pins.find((p) => p.gpioNumber === gpio);
+            return pin ? net(board.id, pin.id) : null;
+          };
+          const dataNet = gpioNet(meta.dataGpio);
+          const clockNet = gpioNet(meta.clockGpio);
+          if (!dataNet || !clockNet) return;
+          for (const r of this.project.components) {
+            if (r.kind !== 'ic-74hc595') continue;
+            // Only the register whose SER and SRCLK are wired to the pins the sketch used sees the bits.
+            if (net(r.id, 'SER') !== dataNet || net(r.id, 'SRCLK') !== clockNet) continue;
+            if (!this.shiftRegPowered(r.id)) continue;
+            const st = this.shiftRegState(r.id);
+            if (this.shiftRegCleared(r.id)) { st.sr = 0; continue; } // SRCLR low overrides the shift clock
+            for (let i = 0; i < 8; i++) {
+              const bit = meta.msbFirst ? (val >> (7 - i)) & 1 : (val >> i) & 1;
+              st.sr = ((st.sr << 1) | bit) & 0xff; // the newest bit enters QA, the oldest ends in QH
+            }
+          }
+        },
+        onPinWrite: (gpio, high) => {
+          const pin = def.pins.find((p) => p.gpioNumber === gpio);
+          if (!pin) return;
+          const net = buildNets(this.project);
+          const pinNet = net(board.id, pin.id);
+          for (const r of this.project.components) {
+            if (r.kind !== 'ic-74hc595') continue;
+            const st = this.shiftRegState(r.id);
+            if (high && net(r.id, 'RCLK') === pinNet && this.shiftRegPowered(r.id)) {
+              st.latch = st.sr; // storage register loads on the rising edge of RCLK
+              this.peripheralState.shiftRegisterBits[r.id] = st.latch;
+            }
+            if (!high && net(r.id, 'SRCLR') === pinNet && this.shiftRegPowered(r.id)) st.sr = 0; // SRCLR is active low, asynchronous
           }
         },
       });
       this.runners.set(board.id, runner);
     }
+  }
+
+  private shiftRegState(id: string) {
+    let st = this.shiftRegs.get(id);
+    if (!st) { st = { sr: 0, latch: 0 }; this.shiftRegs.set(id, st); }
+    return st;
+  }
+
+  private shiftRegPowered(id: string): boolean {
+    const v = (p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
+    return v('VCC') >= 2 && v('VCC') - v('GND') >= 2; // supply range 2 V to 6 V (datasheet)
+  }
+
+  private shiftRegCleared(id: string): boolean {
+    const v = (p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
+    return v('SRCLR') < 0.3 * v('VCC');
+  }
+
+  /** Output drives for every 74HC595: QA..QH follow the storage register, QH' follows the shift register, OE high floats them. */
+  private shiftRegisterDrives(): McuRuntimePinMap {
+    const drives: McuRuntimePinMap = {};
+    for (const r of this.project.components) {
+      if (r.kind !== 'ic-74hc595') continue;
+      const v = (p: string) => this.latestTelemetry.nodeVoltages[`${r.id}:${p}`] ?? 0;
+      const vcc = v('VCC');
+      if (!this.shiftRegPowered(r.id)) continue;
+      const st = this.shiftRegState(r.id);
+      if (this.shiftRegCleared(r.id)) st.sr = 0; // level-held SRCLR clears the shift register
+      const oeHigh = v('OE') > 0.5 * vcc;
+      if (!oeHigh) {
+        'ABCDEFGH'.split('').forEach((ch, i) => {
+          drives[`${r.id}:Q${ch}`] = { mode: 'output', digitalHigh: ((st.latch >> i) & 1) === 1, pwmDuty: 0 };
+        });
+      }
+      drives[`${r.id}:QH*`] = { mode: 'output', digitalHigh: ((st.sr >> 7) & 1) === 1, pwmDuty: 0 };
+    }
+    return drives;
   }
 
   private forwardUartCrossTalk(sourceBoardId: string, text: string): void {
@@ -396,6 +468,7 @@ export class SimulationEngine {
       runner.step(dtMs);
       Object.assign(allPinDrives, runner.getPinDrives());
     }
+    Object.assign(allPinDrives, this.shiftRegisterDrives());
 
     // Update interactive PWM servos connected to PWM pins
     for (const comp of this.project.components) {
