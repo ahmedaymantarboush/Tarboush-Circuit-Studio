@@ -18,9 +18,9 @@ const lines = (code: string, p?: Partial<{ comps: TcsProject['components']; wire
 const drives = (e: SimulationEngine) => (e as unknown as { runners: Map<string, { getPinDrives(): Record<string, { mode: string; pwmDuty: number }> }> }).runners.get('esp')!.getPinDrives();
 
 describe('Arduino core math and bit helpers', () => {
-  it('abs, min, max, sq, round keep the type rules of the Arduino macros', () => {
+  it('abs, min, max, sq keep the type rules of the Arduino macros; round is std::round (a double) in arduino-esp32, () => {
     expect(lines('Serial.println(abs(-5)); Serial.printf("%.1f\\n", abs(-2.5)); Serial.println(min(3, 4)); Serial.println(max(3, 4)); Serial.println(sq(7)); Serial.println(round(2.5));'))
-      .toEqual(['5', '2.5', '3', '4', '49', '3']);
+      .toEqual(['5', '2.5', '3', '4', '49', '3.00']);
   });
   it('C math: tan atan2 log exp log10 fmod trunc cbrt', () => {
     expect(lines('Serial.printf("%.2f %.2f %.2f %.2f %.2f %.3f %.2f\\n", log10(1000), exp(0), log(1), fmod(7.5, 2), trunc(-2.7), atan2(1, 1) * 4, tan(0));'))
