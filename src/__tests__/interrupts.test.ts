@@ -61,3 +61,26 @@ void loop() { Serial.println(hits); delay(20); }`;
     expect(e.getProtocolEvents().filter((x) => x.bus === 'Sim')).toHaveLength(0);
   });
 });
+
+describe('level interrupts (once per solver frame while the level holds)', () => {
+  it('ONLOW fires only while the pull-up input is held low', () => {
+    expect(Number(run(SKETCH('ONLOW'), []))).toBe(0);
+    const held = Number(run(SKETCH('ONLOW'), [true]));
+    expect(Number(run(SKETCH('ONLOW'), [true, true]))).toBeGreaterThan(held);
+    expect(Number(run(SKETCH('ONLOW'), [true, false, false]))).toBe(Number(run(SKETCH('ONLOW'), [true, false])));
+    expect(held).toBeGreaterThan(0);
+  });
+  it('ONHIGH fires while the pull-up input idles high, and stops while pressed', () => {
+    expect(Number(run(SKETCH('ONHIGH'), []))).toBeGreaterThanOrEqual(2);
+    const idle = Number(run(SKETCH('ONHIGH'), [true]));
+    expect(Number(run(SKETCH('ONHIGH'), [true, true]))).toBe(idle);
+  });
+  it('IDF LOW_LEVEL type through gpio_set_intr_type', () => {
+    const code = `volatile int hits = 0;
+static void IRAM_ATTR isr(void* arg) { hits++; }
+void setup() { Serial.begin(115200); gpio_set_direction(4, GPIO_MODE_INPUT); gpio_set_pull_mode(4, GPIO_PULLUP_ONLY); gpio_set_intr_type(4, GPIO_INTR_LOW_LEVEL); gpio_install_isr_service(0); gpio_isr_handler_add(4, isr, NULL); }
+void loop() { Serial.println(hits); delay(20); }`;
+    expect(Number(run(code, []))).toBe(0);
+    expect(Number(run(code, [true, true]))).toBeGreaterThan(Number(run(code, [true])));
+  });
+});
