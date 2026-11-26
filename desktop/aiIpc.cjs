@@ -5,6 +5,10 @@
 // Secure-store behaviour on Windows and macOS is unverified (tested only with a fake safeStorage).
 const { createTokenStore } = require('./tokenStore.cjs');
 const { redact, redactError } = require('./redact.cjs');
+const nodeDns = require('node:dns');
+const nodeNet = require('node:net');
+const nodeHttp = require('node:http');
+const nodeHttps = require('node:https');
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/';
 const PROVIDERS = new Set(['gemini', 'openai-compat']);
@@ -34,12 +38,118 @@ function validateKey(k) {
 // An openai-compat key is stored together with the origin it was saved for ("origin|key"), so it can only be sent there.
 function isPrivateHost(h) {
   const host = h.replace(/^\[|\]$/g, '').toLowerCase();
-  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (m) { const [a, b] = [Number(m[1]), Number(m[2])]; return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224 || (a === 100 && b >= 64 && b <= 127); }
-  if (host.includes(':')) return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith('::ffff:');
+  if (parseIp(host)) return isPrivateIp(host); // every IP literal, v4 or v6, judged by the same rule set
   const bare = host.replace(/\.+$/, '');
   return bare !== host || bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local') || bare.endsWith('.internal');
 }
+// Parses an IP literal: returns { v4: [o1,o2,o3,o4] } or { v6: 16 bytes }, or null when it is not an IP.
+// IPv6 handles :: compression and a trailing embedded IPv4 (mapped and compatible forms, e.g. 0:0:0:0:0:ffff:7f00:1).
+function parseIp(ip) {
+  const a = String(ip).toLowerCase();
+  const v4m = a.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4m) { const o = v4m.slice(1).map(Number); return o.every((x) => x <= 255) ? { v4: o } : null; }
+  if (!a.includes(':')) return null;
+  let parts = a.split(':');
+  let v4tail = null;
+  const last = parts[parts.length - 1];
+  if (last.includes('.')) {
+    const m = last.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return null;
+    v4tail = m.slice(1).map(Number);
+    if (!v4tail.every((x) => x <= 255)) return null;
+    parts = parts.slice(0, -1);
+  }
+  const emptyAt = parts.indexOf('');
+  if (parts.filter((x) => x === '').length > 1 && !(parts[0] === '' && parts[1] === '') && !(parts[parts.length - 1] === '' && parts[parts.length - 2] === '')) return null;
+  const hex = parts.filter((x) => x !== '');
+  if (hex.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return null;
+  const head = emptyAt === -1 ? hex : parts.slice(0, emptyAt).filter(Boolean);
+  const tail = emptyAt === -1 ? [] : parts.slice(emptyAt).filter(Boolean);
+  let words = head.concat(tail).map((x) => parseInt(x, 16));
+  if (emptyAt === -1 && words.length !== (v4tail ? 6 : 8)) return null;
+  if (emptyAt !== -1) { const missing = (v4tail ? 6 : 8) - words.length; if (missing < 0) return null; words = head.map((x) => parseInt(x, 16)).concat(new Array(missing).fill(0), tail.map((x) => parseInt(x, 16))); }
+  const bytes = [];
+  for (const w of words) { bytes.push((w >> 8) & 0xff, w & 0xff); }
+  if (v4tail) bytes.push(v4tail[0], v4tail[1], v4tail[2], v4tail[3]);
+  return bytes.length === 16 ? { v6: bytes } : null;
+}
+
+function isPrivateV4(o) {
+  const [a, b, c, d] = o;
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168) || a >= 224 || (a === 100 && b >= 64 && b <= 127) // CGNAT, multicast+, broadcast 255.255.255.255
+    || (a === 192 && b === 0 && c === 0) // 192.0.0.0/24 (IETF protocol assignments)
+    || (a === 198 && (b === 18 || b === 19)) // 198.18.0.0/15 benchmarking
+    || (a === 255 && b === 255 && c === 255 && d === 255);
+}
+
+// A resolved IP (not a hostname string). Anything not globally routable is refused: this is what stops DNS
+// rebinding, where a public-looking name resolves to a private address.
+function isPrivateIp(ip) {
+  const p = parseIp(ip);
+  if (!p) return true; // unparseable is not a public IP: refuse
+  if (p.v4) return isPrivateV4(p.v4);
+  const b = p.v6;
+  if (b.slice(0, 12).every((x) => x === 0)) return true; // ::/96 incl. :: and ::1 and the deprecated v4-compatible form
+  if (b.slice(0, 10).every((x) => x === 0) && b[10] === 0xff && b[11] === 0xff) return isPrivateV4(b.slice(12)); // ::ffff:0:0/96 mapped: judge the embedded v4
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) return true; // 0064:ff9b::/96 NAT64
+  if (b[0] === 0x20 && b[1] === 0x02) return true; // 2002::/16 6to4
+  if ((b[0] & 0xfe) === 0xfc) return true; // fc00::/7 ULA
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0xc0) return true; // fec0::/10 site-local
+  if (b[0] === 0xff) return true; // ff00::/8 multicast
+  return false;
+}
+
+// A fetch-shaped transport that pins DNS: the hostname is resolved once, every result must be a public IP, and the
+// connection goes to that pinned IP through a custom lookup, so the TLS stack never resolves the name again (SNI and
+// the Host header still carry the hostname). The lookup honours options.all (Node 20+/Electron ask for the array
+// form). Rebinding to a private address after a public answer gets nothing.
+function createPinnedFetch({ resolveImpl, httpImpl = nodeHttp, httpsImpl = nodeHttps } = {}) {
+  const resolve = resolveImpl || ((h) => nodeDns.promises.lookup(h, { all: true, verbatim: true }));
+  return function pinnedFetch(url, init = {}) {
+    const u = new URL(url);
+    const mod = u.protocol === 'http:' ? httpImpl : httpsImpl;
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    return Promise.resolve()
+      .then(async () => {
+        const opts = { method: init.method || 'GET', headers: init.headers || {} };
+        if (u.protocol === 'https:' && nodeNet.isIP(host) === 0 && !LOOPBACK.has(u.hostname)) {
+          const raw = await resolve(host);
+          const list = (Array.isArray(raw) ? raw : [raw]).map((x) => (typeof x === 'string' ? { address: x, family: nodeNet.isIP(x) } : x));
+          if (list.length === 0 || list.some((x) => !x || isPrivateIp(x.address))) throw new Error('That server name resolves to a private network address, which is not allowed.');
+          const first = list[0];
+          opts.lookup = (_h, o, cb) => (o && o.all ? cb(null, [{ address: first.address, family: first.family }]) : cb(null, first.address, first.family));
+          opts.servername = host;
+        }
+        return opts;
+      })
+      .then((opts) => new Promise((done, fail) => {
+        const req = mod.request(u, opts, (res) => {
+          const chunks = [];
+          let n = 0;
+          res.on('data', (c) => {
+            n += c.length;
+            if (n > MAX_RESPONSE) req.destroy(Object.assign(new Error('The reply was too large.'), { name: 'AiResponseError' }));
+            else chunks.push(c);
+          });
+          res.on('end', () => {
+            try {
+              const nullBody = res.statusCode === 204 || res.statusCode === 205 || res.statusCode === 304; // Response forbids a body on these
+              done(new Response(nullBody ? null : Buffer.concat(chunks), { status: res.statusCode, headers: res.headers }));
+            } catch (e) { fail(e); }
+          });
+          res.on('error', fail);
+        });
+        const onAbort = () => req.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        if (init.signal) { if (init.signal.aborted) onAbort(); else init.signal.addEventListener('abort', onAbort, { once: true }); }
+        req.on('error', fail);
+        if (init.body !== undefined) req.write(init.body);
+        req.end();
+      }));
+  };
+}
+
 function checkBase(baseUrl) {
   const b = parseUrl(baseUrl);
   const loop = b.protocol === 'http:' && LOOPBACK.has(b.hostname);
@@ -121,7 +231,9 @@ async function readLimited(res, max) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImpl = globalThis.fetch }) {
+function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImpl, resolveImpl }) {
+  // Default transport is the DNS-pinning one; an injected fetchImpl (tests) bypasses pinning on purpose.
+  const transport = fetchImpl || createPinnedFetch({ resolveImpl });
   const stores = new Map();
   const store = (p) => {
     if (!stores.has(p)) stores.set(p, createTokenStore({ safeStorage, userDataDir, blobName: `ai-key-${p}.bin`, validate: (v) => { if (v.length > 1000 || !/^[\x21-\x7e\n]+$/.test(v)) throw new Error('Invalid key.'); return v; } }));
@@ -149,7 +261,7 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
     inflight.set(a.requestId, ctl);
     const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
-      const res = await fetchImpl(url, { method: a.method, headers, body: a.method === 'POST' ? (a.body ?? '') : undefined, redirect: 'error', signal: ctl.signal });
+      const res = await transport(url, { method: a.method, headers, body: a.method === 'POST' ? (a.body ?? '') : undefined, redirect: 'error', signal: ctl.signal });
       const len = Number(res.headers?.get?.('content-length'));
       if (Number.isFinite(len) && len > MAX_RESPONSE) throw new Error('The reply was too large.');
       const text = await readLimited(res, MAX_RESPONSE);
@@ -197,4 +309,4 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
   }
 }
 
-module.exports = { registerAiIpc, CHANNELS, GEMINI_BASE, isPrivateHost, MAX_RESPONSE };
+module.exports = { registerAiIpc, CHANNELS, GEMINI_BASE, isPrivateHost, isPrivateIp, parseIp, createPinnedFetch, MAX_RESPONSE };
