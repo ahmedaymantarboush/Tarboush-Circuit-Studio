@@ -1,5 +1,7 @@
 import { RadioEngine } from './radio';
 import { WL, type RadioScenario, type RadioEvent } from './radio/types';
+import { capCount, cleanMs } from './caps';
+import { BoschCal, compensateH, compensateP, compensateT } from './devices/bosch';
 import type {
   BoardDefinition,
   CpuDebugSnapshot,
@@ -311,12 +313,12 @@ const C_TYPE_KEYWORDS = new Set([
   'Servo', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
-  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280',
+  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280', 'Adafruit_BMP280',
   'BLEScan', 'BLEScanResults', 'BLEAdvertisedDevice', 'HTTPClient', 'WiFiClient',
 ]);
 
 /** Library classes that can be declared without parentheses: `Servo s;`, `MPU6050 mpu;`, `RTC_DS3231 rtc;`. */
-const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280', 'HTTPClient', 'WiFiClient', 'BLEScanResults', 'BLEAdvertisedDevice']);
+const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280', 'Adafruit_BMP280', 'HTTPClient', 'WiFiClient', 'BLEScanResults', 'BLEAdvertisedDevice']);
 
 /** Used when the project defines no radio scenario. Open AP so legacy esp_wifi_connect() demos still connect. */
 const DEFAULT_RADIO_SCENARIO: RadioScenario = {
@@ -411,10 +413,24 @@ function preprocessCCode(raw: string): { code: string; defines: Map<string, stri
       code = code.replace(re, v);
     }
   }
+  // Adafruit_BMP280 / Adafruit_BME280 header enums used through the scope operator, e.g. Adafruit_BMP280::MODE_NORMAL.
+  code = code.replace(/\b(Adafruit_BM[EP]280)::([A-Z][A-Z0-9_]*)\b/g, (m, cls: string, name: string) => {
+    const v = BOSCH_ENUMS[cls]?.[name];
+    return v === undefined ? m : String(v);
+  });
   return { code, defines };
 }
 
 const PLACEMENT_ATTRIBUTES = new Set(['IRAM_ATTR', 'ICACHE_RAM_ATTR', 'DRAM_ATTR', 'RTC_DATA_ATTR', 'RTC_NOINIT_ATTR', 'EXT_RAM_ATTR', 'PROGMEM', 'IRAM_ATTR_']);
+const BOSCH_COMMON: Record<string, number> = {
+  MODE_SLEEP: 0, MODE_FORCED: 1, MODE_NORMAL: 3, MODE_SOFT_RESET_CODE: 0xb6,
+  SAMPLING_NONE: 0, SAMPLING_X1: 1, SAMPLING_X2: 2, SAMPLING_X4: 3, SAMPLING_X8: 4, SAMPLING_X16: 5,
+  FILTER_OFF: 0, FILTER_X2: 1, FILTER_X4: 2, FILTER_X8: 3, FILTER_X16: 4,
+};
+const BOSCH_ENUMS: Record<string, Record<string, number>> = {
+  Adafruit_BMP280: { ...BOSCH_COMMON, STANDBY_MS_1: 0, STANDBY_MS_63: 1, STANDBY_MS_125: 2, STANDBY_MS_250: 3, STANDBY_MS_500: 4, STANDBY_MS_1000: 5, STANDBY_MS_2000: 6, STANDBY_MS_4000: 7 },
+  Adafruit_BME280: { ...BOSCH_COMMON, STANDBY_MS_0_5: 0, STANDBY_MS_62_5: 1, STANDBY_MS_125: 2, STANDBY_MS_250: 3, STANDBY_MS_500: 4, STANDBY_MS_1000: 5, STANDBY_MS_10: 6, STANDBY_MS_20: 7 },
+};
 
 function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
@@ -1730,7 +1746,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'fillCircle': g.fillCircle(n(0), n(1), n(2), color(3)); return true;
       case 'drawBitmap': g.drawBitmap(n(0), n(1), Array.isArray(args[2]) ? args[2] : [], n(3), n(4), color(5)); return true;
       case 'setCursor': g.cursorX = n(0); g.cursorY = n(1); return false;
-      case 'setTextSize': g.textSize = Math.max(1, n(0, 1)); return true;
+      case 'setTextSize': g.textSize = Math.max(1, Math.min(64, Number.isNaN(n(0, 1)) ? 1 : Math.trunc(n(0, 1)))); return true;
       case 'setTextColor': g.textColor = n(0, 1); return true;
       case 'setTextWrap': g.wrap = Boolean(args[0]); return true;
       case 'print': g.print(serialFormat(args[0], args[1])); return false;
@@ -1762,7 +1778,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private i2sRead(port: { fmt: I2sFormat; pins: I2sPins }, buf: unknown, bytes: number, outRef: unknown): number {
     const per = port.fmt.bits / 8;
-    const count = Math.max(0, Math.floor(bytes / per));
+    const count = capCount(Math.floor(bytes / per), 65536);
     const data = this.callbacks.i2sRouter?.().read(port.pins, count, port.fmt) ?? new Array<number>(count).fill(0);
     if (Array.isArray(buf)) data.forEach((v, i) => { buf[i] = v; });
     this.setRef(outRef, count * per);
@@ -1776,7 +1792,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private i2sWrite(port: { fmt: I2sFormat; pins: I2sPins }, buf: unknown, bytes: number, outRef: unknown): number {
     const per = port.fmt.bits / 8;
-    const count = Math.max(0, Math.floor(bytes / per));
+    const count = capCount(Math.floor(bytes / per), 65536);
     const samples = Array.isArray(buf) ? buf.slice(0, count).map((v) => Number(v) | 0) : [];
     this.callbacks.i2sRouter?.().write(port.pins, samples, port.fmt);
     this.setRef(outRef, count * per);
@@ -1906,6 +1922,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private i2cRead(addr: number, count: number, wire?: { sda?: number; scl?: number }): number[] | null {
+    count = capCount(count, 4096);
     const bus = this.i2cBusFor(wire);
     const data = bus ? bus.read(addr, count) : new Array<number>(count).fill(0);
     this.i2cEvent(
@@ -2077,8 +2094,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return ack ? 0 : 2; // 2 = NACK on transmit of address
       }
       case 'requestFrom': {
-        // the request is clamped to the Wire RX buffer (32 on AVR, 128 on ESP32)
-        const n = Math.min(this.boardDef.family === 'avr8' ? 32 : 128, Math.max(0, Number(args[1] ?? 0)));
+        // Two guards: the request is clamped to the board's Wire RX buffer (32 on AVR, 128 on ESP32), and a sketch count such as 1e9, Infinity or NaN is first bounded to 256 (NaN becomes 0) so it cannot hang the tab.
+        const n = Math.min(this.boardDef.family === 'avr8' ? 32 : 128, capCount(args[1] ?? 0, 256));
         const data = this.i2cRead(Number(args[0] ?? 0) & 0x7f, n, pins);
         obj._rx = data ?? [];
         return obj._rx.length;
@@ -2097,6 +2114,101 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private i2cReg(addr: number, reg: number, count: number, pins?: { sda?: number; scl?: number }): number[] | null {
     if (!this.i2cWrite(addr, [reg], pins)) return null;
     return this.i2cRead(addr, count, pins);
+  }
+
+  private invokeBosch(obj: any, method: string, args: any[]): any {
+    const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
+    const s16 = (b: number[], i: number) => ((b[i + 1] << 8) | b[i]) << 16 >> 16;
+    const u16 = (b: number[], i: number) => (b[i + 1] << 8) | b[i];
+    const loadCal = (): BoschCal | null => {
+      const a = this.i2cReg(obj.addr, 0x88, 24, w);
+      if (!a) return null;
+      const cal: BoschCal = { T1: u16(a, 0), T2: s16(a, 2), T3: s16(a, 4), P1: u16(a, 6), P2: s16(a, 8), P3: s16(a, 10), P4: s16(a, 12), P5: s16(a, 14), P6: s16(a, 16), P7: s16(a, 18), P8: s16(a, 20), P9: s16(a, 22), H1: 0, H2: 0, H3: 0, H4: 0, H5: 0, H6: 0 };
+      if (obj.chip === 0x60) {
+        const h1 = this.i2cReg(obj.addr, 0xa1, 1, w);
+        const h = this.i2cReg(obj.addr, 0xe1, 7, w);
+        if (h1 && h) {
+          cal.H1 = h1[0]; cal.H2 = s16(h, 0); cal.H3 = h[2];
+          cal.H4 = ((h[3] << 24) >> 20) | (h[4] & 0x0f); // signed 12 bit: e4[7:0] << 4 | e5[3:0]
+          cal.H5 = ((h[5] << 24) >> 20) | (h[4] >> 4); // e6[7:0] << 4 | e5[7:4]
+          cal.H6 = (h[6] << 24) >> 24;
+        }
+      }
+      return cal;
+    };
+    // One conversion read: [adcT, adcP, adcH] from the data registers, or null if no device answered.
+    const readRaw = () => {
+      const d = this.i2cReg(obj.addr, 0xf7, obj.chip === 0x60 ? 8 : 6, w);
+      if (!d) return null;
+      return { adcP: (d[0] << 12) | (d[1] << 4) | (d[2] >> 4), adcT: (d[3] << 12) | (d[4] << 4) | (d[5] >> 4), adcH: obj.chip === 0x60 ? (d[6] << 8) | d[7] : 0x8000 };
+    };
+    const celsius = (): { tC: number; tFine: number } => {
+      if (!obj.cal) return { tC: NaN, tFine: 0 };
+      const r = readRaw();
+      if (!r || r.adcT === 0x80000) return { tC: NaN, tFine: 0 }; // temperature measurement skipped: the library reports NaN like Adafruit's
+      const { t, tFine } = compensateT(obj.cal, r.adcT);
+      return { tC: t / 100, tFine };
+    };
+    switch (method) {
+      case 'begin': {
+        const a = typeof args[0] === 'number' && args[0] > 0 ? args[0] & 0x7f : 0x77;
+        obj.addr = a;
+        const id = this.i2cReg(a, 0xd0, 1, w);
+        const ok = id && (obj.chip === 0x58 ? id[0] >= 0x56 && id[0] <= 0x58 : id[0] === 0x60);
+        if (!ok) return 0;
+        this.i2cWrite(a, [0xe0, 0xb6], w); // soft reset, as the Adafruit libraries do
+        obj.cal = loadCal();
+        if (obj.chip === 0x60) this.i2cWrite(a, [0xf2, 0x05], w); // humidity x16
+        this.i2cWrite(a, [0xf4, 0xb7], w); // temperature x16, pressure x16, normal mode (library default)
+        return obj.cal ? 1 : 0;
+      }
+      case 'sensorID': { // Adafruit: read8(CHIPID 0xD0); 0 when nothing answers
+        const id = this.i2cReg(obj.addr, 0xd0, 1, w);
+        return id ? id[0] : 0;
+      }
+      case 'seaLevelForAltitude': // Adafruit: atmospheric / pow(1 - altitude / 44330, 5.255), hPa in and out
+        return Number(args[1]) / Math.pow(1 - Number(args[0]) / 44330, 5.255);
+      case 'setSampling': {
+        // BMP280: (mode, temp, press, filter, standby). BME280: (mode, temp, press, hum, filter, standby).
+        const bme = obj.chip === 0x60;
+        const n = (i: number, d: number) => (typeof args[i] === 'number' && Number.isFinite(args[i]) ? args[i] & 7 : d);
+        const mode = n(0, 3), ts = n(1, 5), ps = n(2, 5);
+        const hs = bme ? n(3, 5) : 0, filter = n(bme ? 4 : 3, 0), standby = n(bme ? 5 : 4, 0);
+        if (bme) this.i2cWrite(obj.addr, [0xf2, hs], w);
+        this.i2cWrite(obj.addr, [0xf5, (standby << 5) | (filter << 2)], w);
+        this.i2cWrite(obj.addr, [0xf4, (ts << 5) | (ps << 2) | (mode & 3)], w);
+        return 0;
+      }
+      case 'takeForcedMeasurement': { // sets forced mode keeping the oversampling bits; the part converts once and returns to sleep
+        const m = this.i2cReg(obj.addr, 0xf4, 1, w);
+        if (!m) return 0;
+        this.i2cWrite(obj.addr, [0xf4, (m[0] & ~3) | 1], w);
+        return 1;
+      }
+      case 'readTemperature': return celsius().tC;
+      case 'readPressure': {
+        const { tFine } = celsius();
+        const r = readRaw();
+        if (!obj.cal || !r || r.adcP === 0x80000) return NaN;
+        return compensateP(obj.cal, r.adcP, tFine) / 256; // Pa
+      }
+      case 'readHumidity': {
+        if (obj.chip !== 0x60) return NaN;
+        const { tFine } = celsius();
+        const r = readRaw();
+        if (!obj.cal || !r || r.adcH === 0x8000) return NaN;
+        return compensateH(obj.cal, r.adcH, tFine) / 1024;
+      }
+      case 'readAltitude': {
+        const sea = Number(args[0] ?? 1013.25);
+        const { tFine } = celsius();
+        const r = readRaw();
+        if (!obj.cal || !r || r.adcP === 0x80000) return NaN;
+        const hPa = compensateP(obj.cal, r.adcP, tFine) / 256 / 100;
+        return 44330 * (1 - Math.pow(hPa / sea, 0.1903)); // Adafruit_BMP280::readAltitude
+      }
+      default: return 0;
+    }
   }
 
   private invokeMpu(obj: any, method: string, args: any[]): any {
@@ -3319,7 +3431,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'pdMS_TO_TICKS':
         return Number(args[0]);
       case 'vTaskDelay':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10)));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
       case 'xTaskGetTickCount':
         return Math.round(this.simTimeMs);
       case 'esp_timer_get_time':
@@ -3327,7 +3439,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'esp_random':
         return Math.floor(Math.random() * 0xffffffff);
       case 'ets_delay_us':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10) / 1000));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10) / 1000)));
       case 'xTaskCreate':
       case 'xTaskCreatePinnedToCore': {
         // Spawn parallel FreeRTOS task!
@@ -3474,7 +3586,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const n = Number(args[3] ?? 0);
         const data = this.i2cRead(Number(args[1] ?? 0) & 0x7f, n);
         if (!data) return -1;
-        if (Array.isArray(args[2])) data.forEach((b, i) => { args[2][i] = b; });
+        if (Array.isArray(args[2])) data.forEach((b, i) => { if (i < args[2].length) args[2][i] = b; });
         return 0;
       }
       case 'i2c_master_write_read_device': {
@@ -3483,7 +3595,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!this.i2cWrite(addr, wr)) return -1;
         const data = this.i2cRead(addr, Number(args[5] ?? 0));
         if (!data) return -1;
-        if (Array.isArray(args[4])) data.forEach((b, i) => { args[4][i] = b; });
+        if (Array.isArray(args[4])) data.forEach((b, i) => { if (i < args[4].length) args[4][i] = b; });
         return 0;
       }
       case 'nvs_flash_init':
@@ -3566,10 +3678,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'delay':
       case '_delay_ms':
       case 'HAL_Delay':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10)));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
       case 'delayMicroseconds':
       case '_delay_us':
-        throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10) / 1000));
+        throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10) / 1000)));
       case 'millis':
         return Math.round(this.simTimeMs);
       case 'micros':
@@ -3697,7 +3809,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'DateTime':
         return this.makeDateTime(args);
       case 'Adafruit_BME280':
-        return { __bme280: true };
+        return { __bosch: true, chip: 0x60, addr: 0x77, cal: null };
+      case 'Adafruit_BMP280':
+        return { __bosch: true, chip: 0x58, addr: 0x77, cal: null };
       case 'HTTPClient':
         return { __http: true, host: '', path: '/', body: '', size: -1, headers: {}, tls: false };
       case 'WiFiClient':
@@ -3876,6 +3990,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'memset': {
         const len = n(2);
+        // Validate against the destination before allocating: memset(buf, 0, 1e9) must fail fast, not build a 1e9-element array.
+        const dstBytes = Array.isArray(args[0]) ? args[0].length * ((args[0] as any).__esz ?? 4) : 0;
+        if (!(len >= 0 && len <= dstBytes)) return this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
         return writeBytes(args[0], new Array(len).fill(n(1) & 0xff), 0) ? args[0] : this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
       }
       case 'strcpy': case 'strncpy': case 'strcat': case 'strncat': {
@@ -4239,8 +4356,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     // MicroPython time.sleep / machine.Pin
     if (obj.__time) {
-      if (method === 'sleep') throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 0.5) * 1000));
-      if (method === 'sleep_ms') throw new YieldSleepSignal(Math.max(1, Number(args[0] ?? 10)));
+      if (method === 'sleep') throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 0.5) * 1000)));
+      if (method === 'sleep_ms') throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
       if (method === 'ticks_ms') return Math.round(this.simTimeMs);
     }
     if (obj.__machine) {
@@ -4328,6 +4445,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);
     if (obj.__file) return this.invokeFile(obj, method, args);
+
+    // Bosch BMP280 / BME280 (Adafruit_BMP280, Adafruit_BME280): real register reads, datasheet compensation
+    if (obj.__bosch) return this.invokeBosch(obj, method, args);
 
     // MPU-6050 (jrowberg/ElectronicCats `MPU6050` and `Adafruit_MPU6050`) — every call is an I2C transaction
     if (obj.__mpu6050) return this.invokeMpu(obj, method, args);
@@ -4565,7 +4685,8 @@ function formatPrintf(fmt: string, args: any[]): string {
     const plus = flags.includes('+');
     const space = flags.includes(' ');
     const zero = flags.includes('0') && !left;
-    const w = width ? Number(width) : 0;
+    const w = width ? Math.min(Number(width), 256) : 0;
+    const pr = prec === undefined ? 0 : Math.min(Number(prec), 99);
     let body: string;
     let numeric = true;
     let neg = false;
@@ -4575,7 +4696,7 @@ function formatPrintf(fmt: string, args: any[]): string {
         const n = Math.trunc(Number(val));
         neg = n < 0;
         body = String(Math.abs(n));
-        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        if (prec !== undefined) body = body.padStart(pr, '0');
         body = sign(n) + body;
         break;
       }
@@ -4583,18 +4704,18 @@ function formatPrintf(fmt: string, args: any[]): string {
         const n = Number(val);
         body = (n < 0 ? n >>> 0 : Math.trunc(n)).toString(16);
         if (conv === 'X') body = body.toUpperCase();
-        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        if (prec !== undefined) body = body.padStart(pr, '0');
         if (flags.includes('#') && n !== 0) body = (conv === 'X' ? '0X' : '0x') + body;
         break;
       }
       case 'f': case 'F': {
         const n = Number(val);
-        body = sign(n) + Math.abs(n).toFixed(prec === undefined ? 6 : Number(prec));
+        body = sign(n) + Math.abs(n).toFixed(prec === undefined ? 6 : pr);
         break;
       }
       case 'e': case 'E': {
         const n = Number(val);
-        body = sign(n) + Math.abs(n).toExponential(prec === undefined ? 6 : Number(prec)).replace(/e([+-])(\d)$/, 'e$10$2');
+        body = sign(n) + Math.abs(n).toExponential(prec === undefined ? 6 : pr).replace(/e([+-])(\d)$/, 'e$10$2');
         if (conv === 'E') body = body.toUpperCase();
         break;
       }
