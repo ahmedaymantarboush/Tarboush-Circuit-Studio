@@ -31,26 +31,26 @@ export const AiAssistantModal: React.FC<Props> = ({
   const tutorAnalysis = useMemo(() => {
     const notes: string[] = [];
     if (project.boards.length === 0) {
-      notes.push(`Pure Analog Mode: You have ${project.components.length} components and ${project.wires.length} wires evaluated by the built-in (simplified) nodal solver.`);
+      notes.push(t('cwAnalog', project.components.length, project.wires.length));
     } else {
       project.boards.forEach((b) => {
         notes.push(
-          `Board "${b.id}" (${b.boardKind}) is configured for ${b.languageMode.toUpperCase()} execution @ ${b.serialBaudRate} baud.`
+          t('cwBoard', b.id, b.boardKind, b.languageMode.toUpperCase(), b.serialBaudRate)
         );
       });
     }
     if (telemetry.faults.length > 0) {
       telemetry.faults.forEach((f) => {
-        notes.push(`⚠ Fault Check — ${f.title}: ${f.detail}`);
+        notes.push(t('cwFault', f.title, f.detail));
       });
     } else {
-      notes.push('✓ Electrical Safety Check: No short circuits, LED overcurrents, or 5V-to-3.3V logic violations detected.');
+      notes.push(t('cwSafe'));
     }
     notes.push(
-      `Power Budget: Circuit draws ${telemetry.totalCurrentMa} mA (${telemetry.totalPowerMw} mW total).`
+      t('cwPower', telemetry.totalCurrentMa, telemetry.totalPowerMw)
     );
     return notes;
-  }, [project, telemetry]);
+  }, [project, telemetry, lang]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -82,7 +82,7 @@ export const AiAssistantModal: React.FC<Props> = ({
 
           {tab === 'tutor' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>Live Guided Walkthrough of "{project.name}"</div>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{t('cwTitle', project.name)}</div>
               {tutorAnalysis.map((line, i) => (
                 <div
                   key={i}
@@ -103,7 +103,7 @@ export const AiAssistantModal: React.FC<Props> = ({
           {tab === 'part' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 12.5, color: 'var(--syn-text)' }}>
-                Describe any sensor, IC, or module (e.g. I2C gas sensor, SPI thermocouple, MOSFET driver) to generate an editable Studio component with inferred pinout and behavior.
+                {t('ptHelp')}
               </div>
               <input
                 className="input"
@@ -120,7 +120,7 @@ export const AiAssistantModal: React.FC<Props> = ({
                   onClose();
                 }}
               >
-                <PlusCircle size={14} /> Generate & Open in Component Studio
+                <PlusCircle size={14} /> {t('ptGen')}
               </button>
             </div>
           )}

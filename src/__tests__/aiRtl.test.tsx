@@ -222,4 +222,32 @@ describe('AI assistant modal header follows the UI language', () => {
     expect(css).toMatch(/\.ai-modal-header\s*\{\s*flex-wrap:\s*nowrap/);
     expect(css).toMatch(/\.tab-strip\.ai-modal-tabs\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/);
   });
+  it('Circuit checks and Part tabs are Arabic, and English is unchanged', async () => {
+    const { AiAssistantModal } = await import('../components/AiAssistantModal');
+    const faults = [{ title: 'Short', detail: 'VCC to GND' }];
+    const show = async (lang: string, proj: TcsProject, f: any[], tabIdx: number) => {
+      document.body.innerHTML = '';
+      const host = document.createElement('div'); document.body.appendChild(host);
+      const root = createRoot(host);
+      act(() => root.render(<AiAssistantModal project={proj} customComponents={[]} telemetry={{ totalCurrentMa: 12, totalPowerMw: 40, faults: f } as any} aiPanel={null} onCreateAiPart={() => {}} onClose={() => {}} lang={lang} />));
+      await act(async () => { (host.querySelectorAll('.tab-btn')[tabIdx] as HTMLButtonElement).click(); });
+      return host.textContent!;
+    };
+    const analog = { ...project(), boards: [] };
+    const ar1 = await show('AR', project(), [], 1);
+    expect(ar1).toContain(AR.cwTitle.replace('{0}', 'T'));
+    expect(ar1).toContain(AR.cwBoard.replace('{0}', 'uno').replace('{1}', 'arduino-uno').replace('{2}', 'ARDUINO').replace('{3}', '9600'));
+    expect(ar1).toContain(AR.cwSafe); expect(ar1).toContain(AR.cwPower.replace('{0}', '12').replace('{1}', '40'));
+    expect(ar1).not.toContain('Electrical Safety Check');
+    expect(await show('AR', analog, [], 1)).toContain(AR.cwAnalog.replace('{0}', '0').replace('{1}', '0'));
+    const arF = await show('AR', project(), faults, 1);
+    expect(arF).toContain('⚠ فحص الأعطال — Short: VCC to GND'); expect(arF).not.toContain(AR.cwSafe);
+    const ar2 = await show('AR', project(), [], 2);
+    expect(ar2).toContain(AR.ptHelp); expect(ar2).toContain(AR.ptGen);
+    const en1 = await show('EN', project(), [], 1);
+    expect(en1).toContain('Live Guided Walkthrough of "T"'); expect(en1).toContain('Electrical Safety Check'); expect(en1).toContain('Power Budget: Circuit draws 12 mA (40 mW total).');
+    expect(en1).toContain('Board "uno" (arduino-uno) is configured for ARDUINO execution @ 9600 baud.');
+    const en2 = await show('EN', project(), [], 2);
+    expect(en2).toContain('Describe any sensor, IC, or module'); expect(en2).toContain('Generate & Open in Component Studio');
+  });
 });
