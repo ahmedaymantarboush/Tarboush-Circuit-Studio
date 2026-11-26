@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
+import { normalizeTcsProject } from '../services/exportService';
 import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
 
 // SparkFun Arduino Pro Mini 328 datasheet PDF (https://cdn.sparkfun.com/assets/d/5/2/f/0/ProMini16MHzv2.pdf), opened 2026-11-26:
@@ -48,5 +49,29 @@ describe('Pro Mini supply pin through the solver', () => {
       fileGroups: { g: [] }, components: [{ id: 'r', kind: 'resistor', x: 0, y: 0, props: { resistance: 10000 } }],
       wires: [{ id: 'w1', from: { nodeId: 'b', pinId: 'RAW' }, to: { nodeId: 'r', pinId: 'A' } }, { id: 'w2', from: { nodeId: 'b', pinId: 'GND' }, to: { nodeId: 'r', pinId: 'B' } }] };
     expect(solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, [], []).nodeVoltages['b:RAW'] ?? 0).toBeCloseTo(0, 1);
+  });
+});
+
+describe('saved projects wired to the pins the Pro Mini never had', () => {
+  const load = (kind: string, pins: string[]) => normalizeTcsProject(JSON.parse(JSON.stringify({
+    format: 'tarboush-project', version: 1, exportedAt: '', name: 'old', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.ino', content: '' }] }, components: [{ id: 'l1', kind: 'led-red', x: 0, y: 0 }],
+    wires: pins.map((p, i) => ({ id: `w${i}`, from: { nodeId: 'b', pinId: p }, to: { nodeId: 'l1', pinId: 'A' } })),
+  })));
+  const notes = (r: { diagnostics: string[] }) => r.diagnostics.filter((d) => d.includes('does not have'));
+  it.each(kinds)('%s: wires on 5V, 3V3, VIN and AREF load, are kept, and each is named in English and Arabic', (k) => {
+    const r = load(k, ['5V', '3V3', 'VIN', 'AREF']);
+    expect(r.project.wires).toHaveLength(4);
+    const n = notes(r);
+    expect(n).toHaveLength(4);
+    ['5V', '3V3', 'VIN', 'AREF'].forEach((p, i) => { expect(n[i]).toContain(`"w${i}"`); expect(n[i]).toContain(p); expect(n[i]).toContain('السلك'); });
+    expect(n[0]).toContain('VCC');
+  });
+  it.each(kinds)('%s: wires on pins it still has give no note', (k) => {
+    expect(notes(load(k, ['D13', 'A0', 'A7', 'GND', 'RST', 'D0']))).toEqual([]);
+  });
+  it('the 3.3V board says where its pinout comes from', () => {
+    expect(String((def('arduino-pro-mini-3v3').specs as Record<string, string>)['Pinout source'])).toMatch(/same PCB.*not opened/);
   });
 });

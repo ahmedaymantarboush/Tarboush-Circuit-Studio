@@ -1065,7 +1065,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'avrc', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: uno.datasheetUrl,
-    specs: { CPU: 'ATmega328P', Clock: '8 MHz', Flash: '32 KB', Logic: '3.3V' },
+    specs: { CPU: 'ATmega328P', Clock: '8 MHz', Flash: '32 KB', Logic: '3.3V' , 'Pinout source': 'SparkFun 5V/16MHz datasheet; the 3.3V/8MHz board is stated to be the same PCB (SparkFun repo README), its own sheet was not opened'},
     pins: proMiniLayout.pins,
     builtInLedGpio: 13,
   },
