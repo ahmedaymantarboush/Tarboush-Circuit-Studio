@@ -632,7 +632,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'optocoupler',
     'https://www.farnell.com/datasheets/73758.pdf',
-    { Isolation: '5000 Vrms', CTR: '50–600%' },
+    { Isolation: '5000 Vrms', CTR: '50–600% (IF 5 mA)' },
     {}
   ),
   makePart('lm358', 'LM358 Dual Op-Amp', 'LM358', 'Semiconductors & Analog ICs', 'Dual single-supply operational amplifier DIP-8 IC.', 'dip-ic', 112, dipLm358.height, '#1e293b', dipLm358.pins, 'opamp', 'https://www.ti.com/lit/ds/symlink/lm358.pdf', { Channels: '2', GBW: '1 MHz', Supply: '3V–32V' }, {}),

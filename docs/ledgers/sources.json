@@ -809,6 +809,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Rated voltage 6.3 to 450 V, capacitance 1 to 22000 uF, tolerance +/-20 percent at 120 Hz 20 C, tan delta max 0.08 to 0.28 for 6.3 to 100 V at 120 Hz (no ESR figure), leakage 0.03CV after 1 minute. Referenced not copied; parameters only. The previous catalog link (nichicon.co.jp) returned an HTML page, not the sheet."
+    },
+    {
+      "name": "PC817X series photocoupler datasheet (Sharp, Farnell copy)",
+      "url": "https://www.farnell.com/datasheets/73758.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pins 1 anode, 2 cathode, 3 emitter, 4 collector; VF 1.2 typ and 1.4 max V at IF 20 mA; IC 2.5 to 30 mA at IF 5 mA and VCE 5 V; CTR 50 to 600 percent at IF 5 mA; VCE(sat) 0.1 typ and 0.2 max V at IF 20 mA, IC 1 mA; BVCEO 80 V; Viso 5.0 kV rms; CTR variation may increase below IF 1 mA. Referenced not copied; parameters only."
     }
   ]
 }

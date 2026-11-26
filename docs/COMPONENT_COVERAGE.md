@@ -104,7 +104,7 @@ The level says whether simulation code exists for the part, not that every datas
 | N-MOSFET Logic Level (IRLZ44N) | `mosfet-irlz44n` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | P-MOSFET (IRF9540N) | `mosfet-irf9540` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | ULN2003A 7-Ch Darlington Array | `uln2003a` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| PC817 Optocoupler | `optocoupler-pc817` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| PC817 Optocoupler | `optocoupler-pc817` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM358 Dual Op-Amp | `lm358` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM741 General Op-Amp | `lm741` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM393 Dual Comparator | `lm393` | Electrical model | solved with the circuit (voltages/currents); props change the result |
