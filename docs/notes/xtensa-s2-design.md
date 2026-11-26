@@ -1,6 +1,6 @@
 # S2 design note: Xtensa BoardRunner (ESP32-S3 and classic ESP32)
 
-Status: DESIGN ONLY. No code in this branch except one probe script. For Security review before any S2 code.
+Status: DESIGN ONLY (revision 2, after Security's changes on 64c352f1). No code in this branch except one diagnostic probe script. For Security review before any S2 code.
 Accuracy label for everything electrical and timing: generic-model (third-party model, not validated against silicon by us). A simulated result is never a real-device measurement.
 Windows and macOS: UNVERIFIED (never run). Everything below was measured on Linux, Node, against the pinned engine (esp32sim b27f72a0, `esp32sim.wasm` as built, no memory max).
 
@@ -20,8 +20,7 @@ Xtensa boards go through the same `chooseEsp32Engine` -> `makeEsp32simFactory` -
 | `SUPPORTED_KINDS` | add kinds only when the board's engine name and pin map are tested (see 3). Start with `esp32-devkit-v1` (classic) and `esp32-s3` (S3). Other S3 and classic variants stay on their current runner until each has a test. |
 | `CHIP_ID` | classic ESP32 = 0, S3 = 9 (ESP_CHIP_ID_ESP32 0x0000, ESP_CHIP_ID_ESP32S3 0x0009). Each value must be confirmed from the real hello_world images in `~/spike/esp32sim/web/wasm/fw/` by a test that reads byte 12..13, not from memory. |
 | `pinsFor` | per kind, not `C3_PINS`. Classic: 0..39 (inputs only 34..39). S3: 0..48. Raise `LIMITS.maxPin` from 48 only if a kind needs it; the classic max is 39, S3 max is 48, so no raise. Output list must exclude input-only pins. |
-| `BOARDS` in the worker | allow-list of engine board names, mapped from our kind, not taken from the renderer (see 3). |
-| `flashMb`, `psramMb` | fixed per kind by our table, not user input. The worker `init` message gets a `psramMb` field with the same integer bound as flash. |
+| Worker input | the `init` message carries our `kind` and the image bytes. The worker derives engine board, flash, PSRAM, pins and expected chip from ONE per-kind tuple table (section 5). Integer ranges alone are not the check. |
 | ROM | loaded by the worker before boot with `esp32sim_load(kind 0)`, bytes from the desktop `romElfs` policy (rom branch): hash checked in main, per-ELF sha256 from `pin.json`, user cache verified again before use (`verifyUserRom`). The renderer never supplies ROM bytes or a path. |
 | Pins and thresholds | `pinBridge` already knows `'esp32-s3'` and `'esp32'` thresholds; the runner passes the chip id. |
 
@@ -39,52 +38,100 @@ No new IPC channel that takes a path or a command. The renderer sends only the b
 
 Decision: our `esp32-s3` kind maps to engine board `none` (bare S3), not `esp32s3`. Vendor-specific S3 boards (`atech14`, Waveshare) are not our catalog boards and stay unmapped. The mapping lives in one table in `engineSelect.ts`; a kind with no entry is not an esp32sim kind.
 
-Handle 0 handling (must be tested): `createEmu` must treat 0 as failure, throw with the engine's log lines (already true in `wasmEmu.ts`), the worker reports a bounded error (200 chars), the pool releases the slot, and the factory falls back to the previous runner with the badge saying so. A test pins that `esp32s3` yields the fallback, and a second test pins that `none` boots. The log text is engine output and is untrusted: shown truncated, as text only.
+Handle 0 handling (must be tested): `createEmu` must treat 0 as failure, throw with the engine's log lines (already true in `wasmEmu.ts`), the worker reports a bounded error (200 chars), the pool releases the slot, and the factory falls back to the previous runner with the badge saying so. This is class B in the matrix (section 4). Tests: a fake returning 0 yields the fallback; `none` boots. The log text is engine output and is untrusted: shown truncated, as text only.
 
-## 4. Memory growth failure (measured, with the memmax rewrite)
-With the memory max rewritten to 400 pages (`scripts/probe-esp32sim-grow.mjs`, uses `scripts/wasm-limits.mjs`):
+## 4. Failure matrix (one table; sections 3, 5, 6 and the monitor follow it)
+Three different failures, three different outcomes. Nothing else is a failure class in S2.
+
+| | A. unavailable / refused | B. `esp32sim_new` returns 0 | C. wasm trap (`RuntimeError`, any export) |
+|---|---|---|---|
+| When | before any worker: no engine, ABI refusal, ROM missing or hash mismatch, image refused by our checks, slot cap | in worker init, instance healthy | at any wasm call: init (memory.grow refused, section 4.1), load, boot, run, observe, input |
+| Wasm instance | never created, or never used | healthy, nothing allocated | POISONED. Terminal. |
+| Further wasm calls | n/a | none needed (the worker is terminated, one board per worker) | NONE. Not free, not delete, not dispose, not observe/takeEvents/setInput/gpio/pwm. |
+| Transport | none | terminated | terminated after the poison is set |
+| Slot | never taken, or released | released | released |
+| Board result at start | previous runner (interpreter or generic-hex) with the reason shown once | previous runner with the engine's log lines (truncated 200 chars, text only) | previous runner with "engine stopped" reason |
+| Board result while running | n/a | n/a | board stops; no mid-run fallback to another engine (state is lost, a swap would be a silent change). Monitor: "engine stopped (simulated, not the chip)" |
+| Missing ROM (class A) | the board does NOT run firmware and says why. It never runs the interpreter on a binary. For source-mode boards the interpreter is the normal runner and is labelled as such. |
+
+### 4.1 Memory growth (measured)
+With the memory max rewritten to 400 pages (`scripts/probe-esp32sim-grow.mjs --wasm PATH`; it prints the wasm sha256 and node version; measured: node v22.23.5, wasm sha256 96a9c525dfb01db3d7ecec6e36797bafadfa59a348e146b0887223a240077df6, Linux):
 
 | call | result |
 |---|---|
-| `esp32c3`, 4 MB | handle returned, 165 pages (under the cap) |
-| `none`, 16 MB flash + 8 MB PSRAM | **throws `WebAssembly.RuntimeError: unreachable`** at 376 pages; no log line, no handle |
-| `esp32`, 16 MB flash + 4 MB PSRAM | **throws `RuntimeError: unreachable`** at 388 pages |
+| `esp32c3`, 4 MB | handle, 165 pages |
+| `none`, 16 MB flash + 8 MB PSRAM | throws `WebAssembly.RuntimeError: unreachable` at 376 pages, no log line |
+| `esp32`, 16 MB flash + 4 MB PSRAM | throws `RuntimeError: unreachable` at 388 pages |
 
-So a refused `memory.grow` is a wasm trap (Rust allocation abort), not a null handle. The instance still answers `esp32sim_alloc` afterwards, but a trap in Rust can leave allocator and global state half-updated. Rule: after any trap the instance is dead. Design:
-1. The worker wraps `esp32sim_new`, `esp32sim_load`, `esp32sim_boot` and `esp32sim_run` in a catch. Any `RuntimeError` is an `engine-trap` error: report, then terminate the worker. No retry on the same instance, no reuse by another board.
-2. The pool releases the slot on terminate (already the rule for errors); the runner then fails the board, with the monitor saying "engine stopped: out of memory or internal error (simulated, not the chip)".
-3. Before creating, main-side checks refuse sizes that cannot fit under the declared max: S2 chooses per-kind flash and PSRAM so the measured pages stay below `memoryMaxPages` 2048 (largest measured: 1244 pages at 32 MB flash; the S2 table caps at 16 MB flash, 732 pages). Growth after boot (heap use in the engine) is NOT measured. UNVERIFIED: how many extra pages a running Xtensa firmware needs. S2 adds a boot-and-run test on the real hello_world images that records the final page count.
-4. A real cargo build with a linker `--max-memory` is UNVERIFIED (no Rust toolchain here). The post-build rewrite is what was tested. The trap behaviour above is for the rewritten module.
+So a refused grow is a trap (class C), not handle 0 (class B). The probe also calls `esp32sim_alloc` after the trap and it answers. That is DIAGNOSTIC ONLY. It proves nothing about allocator state and the application never does it.
 
-## 5. Image handling (extends `validateEsp32Image`, still structural only)
-- Per-kind chip id check, per-kind max size from our flash table (not a flat 4 MiB).
-- Accept an app image (`0xE9`), as C3 does. Merged flash images (bootloader + table + app) and separate files are a later UI step; the first S2 branch accepts the app image and uses the engine's `esp32sim_load` kinds 1 to 3 only with bytes the app builds from our own pinned bootloader, if any. If we do not have a licensed bootloader to ship, S2 accepts only a merged flash image (kind 5) and says so. Open question for the lead: is a user-supplied bootloader acceptable? This note does not decide it.
-- Bounds, magic and chip checks happen in main/renderer before the bytes reach the worker, and again in `workerEntry` (it already re-validates sizes).
+Preflight (class A, main side): per-kind flash and PSRAM are fixed by the tuple table and capped at 16 MB flash (732 pages measured) so the instance sits below `memoryMaxPages` 2048. Growth after boot is NOT measured (UNVERIFIED); S2 adds a real-firmware boot test that records the final page count. A real cargo build with a linker max is UNVERIFIED (no Rust toolchain here); the rewrite is what was tested.
 
-## 6. UI honesty
-- Badge text stays from `esp32simEngineName`: "esp32sim engine (generic-model, not cycle-exact hardware)". New for S2: the badge never says "ESP32-S3" alone; it says "ESP32-S3 (simulated)".
-- Fallback to `interpreter` or `generic-hex` keeps its own labels ("Source interpreter (not the real chip)", "Limited built-in executor"). A fallback after an engine failure must show the reason once, not silently swap engines.
-- Missing ROM, hash mismatch, or no engine: the board does not run firmware and says why. It must not quietly run the interpreter on a binary.
-- Wi-Fi, BLE, timing and analog values from this engine are generic-model. S2 exposes none of them to the solver (that is S3/S5), so no electrical claim is made in S2.
-- Doc wording fix to carry into the plan doc: S3 and classic boards use the interpreter in source mode, and binary-mode boards that are not on esp32sim use the limited generic-hex executor.
+### 4.2 Poison: no wasm call after a trap, including cleanup
+Today `wasmEmu.ts` calls `esp32sim_free` in a `finally` (`withBytes`) and `workerCore` calls `dispose` on failure. After a trap both would call into a poisoned instance. Design:
+1. One guard at the innermost boundary, in `wasmEmu.ts`: every export is reached only through `call(name, ...args)`. State `poisoned: boolean`.
+2. `call` when poisoned: does not invoke the export; throws `EnginePoisoned`. `call` catches any exception thrown by an export (a `RuntimeError`, or an exception coming back through a host import), sets `poisoned = true` BEFORE rethrowing as `EngineTrap`.
+3. Cleanup calls (`esp32sim_free` in `withBytes` finally, `esp32sim_delete`, `dispose`) go through `callCleanup`, which is a no-op when poisoned (never an invocation, never a throw that would mask the original error).
+4. All emulator methods use the guard: loadApp/load, boot, run, cycles, insns, observe, takeEvents, setInput, gpio, pwm, hz, set_jit, dispose.
+5. The worker, on `EngineTrap` or `EnginePoisoned`, posts one bounded error, skips its own dispose, then terminates the transport; the pool releases the slot.
+6. Tests (deterministic, call-count, no timing): wrap the raw exports in a counting spy. Make an export throw `RuntimeError` at: new, load, boot, run, observe, takeEvents, setInput, gpio, pwm. After each, call every method and the cleanup paths; assert the spy count is frozen from the moment of the trap (zero export calls after). Mutation: remove the poison check from `callCleanup` and expect the free-after-trap test to fail.
+
+## 5. One input contract: user-supplied merged flash image (decision)
+S2 starts with ONE input only: a merged flash image the user selects, flash offset 0 in the file = flash offset 0 in the chip. The user's bootloader bytes are accepted for local simulation only: same hostile-input sandbox and bounds, never uploaded, never redistributed, never described as trusted. No bundled bootloader. A bundled one comes later, only after an ESP-IDF and toolchain pin, a licence inventory, a NOTICE entry and hashes (ESP-IDF bootloader is Apache-2.0 per Espressif's docs; not a reason to skip the inventory). Separate-file loading (engine load kinds 1 to 3) is out of scope for S2.
+
+### 5.1 Per-kind tuple (single source of truth, used on both sides)
+| our kind | engine board | flash MB | PSRAM MB | chip name / expected chip id | bootloader offset | outputs | inputs-only |
+|---|---|---|---|---|---|---|---|
+| `esp32-devkit-v1` | `esp32` | 4 | 0 | esp32 / 0x0000 | 0x1000 | 0..39 minus 34..39 | 34..39 |
+| `esp32-s3` | `none` | 4 | 0 | esp32s3 / 0x0009 | 0x0000 | 0..48 | none |
+Bootloader offsets come from the engine source (`BOOTLOADER_OFFSET`: classic 0x1000 in esp32/src/soc.rs; the trait default 0 for S3 in esp-soc/src/soc.rs). Chip ids are from the ESP-IDF header and must be confirmed by a test reading the real images. Other S3 and classic kinds are added row by row, each with its tests. PSRAM 0 first; a PSRAM row needs its own page-count measurement.
+Observed in the engine source: for the classic and S3 chips `Soc::check_image` is the default that accepts everything, so `esp32sim_load` kind 5 does NOT validate these images. All validation is ours.
+
+### 5.2 Worker enforcement (not just integer ranges)
+- The `init` message has `kind` + image. The worker looks `kind` up in the tuple table (unknown kind = refuse). If the message also carries board/flash/PSRAM/pin/chip fields, each must equal the table row exactly, or the message is refused. The worker creates the engine from the table row only.
+- The worker re-runs the full image check (5.3) itself. Main-side checks are for early, friendly errors; the worker does not trust them.
+- Output pins must be a subset of the row's outputs, input pins a subset of outputs plus inputs-only.
+- Tests send inconsistent tuples straight to the worker and expect refusal and no engine call: classic kind with board `none`; S3 kind with flash 16; classic with PSRAM 8; pin 40 on classic; output on pin 36 of classic; classic kind with an S3 image (chip id 9); S3 kind with a classic image.
+
+### 5.3 Merged image check (structural; this is shape, not compatibility)
+Layout for both chips: bootloader image at the kind's bootloader offset, partition table at 0x8000 (4 KiB sector), apps from the partition table. Size: at least 0x10000 + 24 bytes and at most the kind's flash bytes. Rules:
+1. Bootloader: byte 0 = 0xE9 at the bootloader offset; chip id at +12 equals the tuple; segment count 1..16; each segment header (load addr u32, len u32) walks inside the image; total length inside the image. (App-header byte 12 at 0x10000 alone is not enough for a merged blob, so the check runs on bootloader and every app partition.)
+2. Partition table at 0x8000: entries are 32 bytes, magic 0xAA 0x50, up to 95; stop at the MD5 entry (0xEB 0xEB) or blank (0xFF). Anything else is refused.
+3. Each entry: offset and size must be inside the flash size and 4 KiB aligned for app type (0), no overflow, and no two entries overlap. No entry may overlap 0x0 to 0x9000 (bootloader and table region).
+4. Each app-type entry whose offset lies inside the file must start with 0xE9, chip id equal to the tuple, and valid segment walk. At least one app entry (factory or ota_0) must be present.
+5. Unsupported, refused with a clear reason: images whose partition table or app does not start with the plain magic (this is also what an encrypted flash image looks like), an app carrying a secure-boot signature block after the last segment, and any image over the size limit. Secure boot and flash encryption are NOT simulated.
+6. Not checked, and never claimed: image checksum byte, SHA-256 trailer, sdkconfig compatibility, whether the firmware is trusted. "Structural check passed" is the strongest statement. The UI never says "compatible" or "valid firmware".
+7. Boot failure (structure fine, firmware does not boot): the engine runs through the ROM and the user's bootloader. If the run call returns nonzero, or the engine reports an error, that is class C or B per the matrix as applicable; if the firmware boots and prints a bootloader or app error (for example "invalid header"), that text is serial output, shown as serial output, not as a verdict from us. A boot-progress timeout is NOT designed here (no timing assertions); S2 shows "running" and the serial output, nothing more.
+
+### 5.4 ROM
+Loaded by the worker with `esp32sim_load(kind 0)` from bytes the desktop returns after the per-ELF sha256 check (`romElfs`, `verifyUserRom`). The renderer never sends ROM bytes or a path.
+
+## 6. UI honesty (follows the matrix)
+- Badge: "ESP32-S3 (simulated, generic-model, not cycle-exact hardware)", never the chip name alone. Source boards keep "Source interpreter (not the real chip)"; binary-mode boards not on esp32sim keep "Limited built-in executor (generic, few instructions)".
+- Class A and B at start: previous runner plus the reason, shown once. Class C: the board stops with "engine stopped (simulated, not the chip)". No silent engine swap.
+- Image refused: the reason from 5.3 is shown. A passed structural check is shown as "image shape OK", not as compatible.
+- Wi-Fi, BLE, analog and timing are generic-model. S2 exposes no electrical or timing value to the solver (S3/S5), so no electrical claim is made in S2.
+- Plan-doc wording fix to carry: S3 and classic boards use the interpreter in source mode, and binary-mode boards not on esp32sim use the limited generic-hex executor.
 
 ## 7. Threat points for Security
-1. Renderer-chosen strings reaching the engine: board name comes only from our kind table.
-2. Resource: slots global, per-kind flash/PSRAM fixed, memory max declared, trap kills the worker.
-3. ROM: only through the verified desktop path; never committed; Apache-2.0 files.
-4. Engine log text and error text: bounded, rendered as text.
-5. JIT: unchanged caps from jitcap (block 256 KiB, 4096 modules, 16 MiB live, table growth cap, section allow-list).
-6. No network, no nested worker, CSP unchanged from S1.
+1. Renderer-chosen strings: the engine board name comes only from the tuple table; the worker rederives everything from `kind`.
+2. Resources: global slots, fixed per-kind flash and PSRAM, declared memory max, terminal poison on trap.
+3. User-supplied bootloader and image: hostile bytes, local simulation only, bounded, no upload, no redistribution, never called trusted.
+4. ROM: only through the verified desktop path; never committed.
+5. Engine log and error text: truncated, rendered as text.
+6. JIT: caps from jitcap (see jitcap-v2).
+7. No network, no nested worker, CSP unchanged from S1.
 
-## 8. Test plan (tests first, mutation checks)
-- `engineSelect`: S3 and classic kinds choose `esp32sim` only with image + installed; unknown kinds do not; mutation: add a kind without a pin map and expect a failing test.
-- Board map: `esp32s3` -> not allowed; `none` -> boots (real engine, skipped LOUDLY if wasm or ROM missing).
-- Handle 0: fake engine returning 0 -> fallback and slot released.
-- Trap: fake engine throwing `RuntimeError` in new/run -> worker terminated, slot released, no reuse. Plus a real-engine test with a 400-page max that must see the trap (reproduces section 4).
-- Chip id: read from real hello_world images (both chips) and assert 0 and 9.
+## 8. Test plan (tests first, mutation checks; all 3 gate parts on the exact sha)
+- Matrix: one test per column and row cell (A, B, C by start and by running).
+- Poison: section 4.2 call-count tests, all methods and cleanup paths, plus the mutation named there.
+- Tuple: section 5.2 inconsistent tuples sent directly to the worker. Mutation: loosen the worker check to integer ranges and expect these to fail.
+- Image: each rule in 5.3 with a failing sample (bad magic, wrong chip, segment past end, table overlap, entry past flash, no app entry, signature block, size limit) and a passing merged image built in the test from real hello_world data when present (skips LOUDLY with console.warn when absent).
+- Chip ids read from the real images and compared to the table.
+- Board map: `esp32s3` string is never sent (class B test with a fake returning 0); `none` boots on the real engine (skip loudly if absent).
+- Hello world on both chips through the real path (needs ROM); records the final page count.
 - Pins: classic outputs exclude 34..39; S3 max pin 48.
-- Hello world on both chips prints `Hello world!` through the real path (needs ROM).
-- All 3 gate parts on the exact sha, deterministic (no timing assertions).
+- No timing assertions.
 
 ## 9. Not done, not verified
-- No S2 code. Windows and macOS never run. Real cargo build with linker max: not done. Post-boot heap growth of real firmware: not measured. Whether `none` S3 needs PSRAM set for the firmware we test: not checked. Classic chip id 0 and S3 chip id 9 are from the ESP-IDF header, to be confirmed by the test above.
+- No S2 code. Windows and macOS never run. Real cargo build with linker max: not done. Post-boot heap growth of real firmware: not measured. Chip ids 0 and 9 not yet read from real images. Partition-table and signature-block rules are from the ESP-IDF formats as I know them; the code slice must check them against real images and the ESP-IDF documentation before they are final. Classic and S3 PSRAM rows: not designed.
