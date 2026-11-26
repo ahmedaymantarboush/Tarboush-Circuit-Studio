@@ -157,3 +157,12 @@ describe('overload return types and default preference', () => {
     expect(r.out).toEqual(['9', '2.25', '1', '2']);
   });
 });
+
+describe('compound shift evaluates its target once', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: a[i++] >>= 1 and a[i++] <<= 1 touch one element and advance i once`, () => {
+      const r = runG(board, 'int a[3] = {8, 16, 32};\nint calls = 0;\nint idx() { calls++; return 1; }', 'int i = 0; a[i++] >>= 1; Serial.println(a[0]); Serial.println(i); a[i++] <<= 2; Serial.println(a[1]); Serial.println(i); a[idx()] >>= 1; Serial.println(a[1]); Serial.println(calls);');
+      expect(r.out).toEqual(['4', '1', '64', '2', '32', '1']);
+    });
+  }
+});

@@ -1131,7 +1131,7 @@ class CParser {
       // compound shift: x >>= n is x = x >> n (the lexer yields the operator and the '=' as two tokens)
       this.next(); this.next();
       const right = this.parseAssign();
-      return { kind: 'assign', op: '=', target: left, value: { kind: 'bin', op, left, right } } as ExprNode;
+      return { kind: 'assign', op: op + '=', target: left, value: right } as ExprNode;
     }
     if (['=', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^='].includes(op)) {
       this.next();
@@ -3088,6 +3088,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return best;
   }
 
+  /** l << r or l >> r with C semantics for the left operand's kind: unsigned shifts are logical and wrap, signed << wraps by the expression kind. */
+  private shiftOp(op: '<<' | '>>', l: unknown, r: unknown, leftNode: ExprNode, whole: ExprNode, scope: Map<string, any>): number {
+    const ub = this.unsignedBits(this.promotedKind(leftNode, scope));
+    if (op === '<<') {
+      if (ub && Number(r) >= 0 && Number(r) < 64) return Number(BigInt.asUintN(ub, BigInt(Math.trunc(Number(l))) << BigInt(Math.trunc(Number(r)))));
+      return this.wrapExpr(whole, Number(l) << Number(r), scope);
+    }
+    if (ub && Number(r) >= 0 && Number(r) < 64) return Number(BigInt.asUintN(ub, BigInt(Math.trunc(Number(l)))) >> BigInt(Math.trunc(Number(r)))); // logical shift
+    return Number(l) >> Number(r);
+  }
+
   private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
     fn.params.forEach((p, idx) => {
       const k = fn.ptypes?.[idx];
@@ -3344,16 +3355,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '&': return Number(l) & Number(r);
           case '|': return Number(l) | Number(r);
           case '^': return Number(l) ^ Number(r);
-          case '<<': {
-            const ub = this.unsignedBits(this.promotedKind(expr.left, scope));
-            if (ub && Number(r) >= 0 && Number(r) < 64) return Number(BigInt.asUintN(ub, BigInt(Math.trunc(Number(l))) << BigInt(Math.trunc(Number(r)))));
-            return this.wrapExpr(expr, Number(l) << Number(r), scope);
-          }
-          case '>>': {
-            const ub = this.unsignedBits(this.promotedKind(expr.left, scope));
-            if (ub && Number(r) >= 0 && Number(r) < 64) return Number(BigInt.asUintN(ub, BigInt(Math.trunc(Number(l)))) >> BigInt(Math.trunc(Number(r)))); // logical shift
-            return Number(l) >> Number(r);
-          }
+          case '<<': return this.shiftOp('<<', l, r, expr.left, expr, scope);
+          case '>>': return this.shiftOp('>>', l, r, expr.left, expr, scope);
           case '<': return l < r ? 1 : 0;
           case '<=': return l <= r ? 1 : 0;
           case '>': return l > r ? 1 : 0;
@@ -3363,6 +3366,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'assign': {
         const rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
+        const applyOp = (cur: unknown, val: unknown, fr: boolean): any => (expr.op === '<<=' || expr.op === '>>=' ? this.shiftOp(expr.op === '<<=' ? '<<' : '>>', cur, val, expr.target, { kind: 'bin', op: expr.op.slice(0, 2), left: expr.target, right: expr.value } as ExprNode, scope) : applyAssignOp(expr.op, cur, val, fr));
         const floatRhs = expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope); // only a String target turns this into text ("1.00")
         if (expr.target.kind === 'id') {
           const cur = this.lookupVar(expr.target.name, scope);
@@ -3370,13 +3374,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             const isF = expr.op === '/=' && (this.isFloatExpr(expr.target, scope) || this.isFloatExpr(expr.value, scope));
             return this.assignVar(expr.target.name, isF ? Number(cur) / 0 : (this.intDivByZero(), cur), scope);
           }
-          const next = applyAssignOp(expr.op, cur, rVal, floatRhs);
+          const next = applyOp(cur, rVal, floatRhs);
           return this.assignVar(expr.target.name, next, scope);
         }
         if (expr.target.kind === 'member') {
           const obj = this.evalExpr(expr.target.obj, scope);
           if (obj && typeof obj === 'object') {
-            let nv = applyAssignOp(expr.op, obj[expr.target.prop] ?? 0, rVal, floatRhs);
+            let nv = applyOp(obj[expr.target.prop] ?? 0, rVal, floatRhs);
             const mk = (obj as any).__kd?.[expr.target.prop] as ValKind | undefined;
             if (mk && (typeof nv === 'number' || nv instanceof CChar)) nv = this.ck(mk, nv);
             obj[expr.target.prop] = nv;
@@ -3387,12 +3391,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const arr = this.evalExpr(expr.target.obj, scope);
           const idx = Number(this.evalExpr(expr.target.idx, scope));
           if (arr && typeof arr === 'object' && (arr as any).__eeprom) {
-            const nv = applyAssignOp(expr.op, this.eepromRead(idx), rVal, floatRhs);
+            const nv = applyOp(this.eepromRead(idx), rVal, floatRhs);
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
           }
           if (Array.isArray(arr)) {
-            const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal, floatRhs);
+            const nv = applyOp(arr[idx] ?? 0, rVal, floatRhs);
             arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : ((arr as any).__wk ?? 'i'), nv) : nv;
             return arr[idx];
           }
