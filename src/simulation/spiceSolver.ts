@@ -1807,17 +1807,27 @@ export function solveCircuitElectricalNetwork(
       });
     }
   }
-  // A bare enable pin leaves the bridge outputs off with no hint. (A real L298N module has a jumper that ties ENA/ENB high; this part has no jumper.)
+  // A bare enable pin leaves the bridge outputs off with no hint. Only channels in use (an IN pin wired) are checked. (A real L298N module has a jumper that ties ENA/ENB high; this part has no jumper.)
   for (const { comp, def } of compMap.values()) {
     if (def.behavior !== 'h-bridge') continue;
-    for (const en of comp.kind === 'l293d' ? ['EN1', 'EN2'] : ['ENA', 'ENB']) {
-      const wiredEn = project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === en) || (w.to.nodeId === comp.id && w.to.pinId === en));
-      if (wiredEn) continue;
+    const isWired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
+    const l293 = comp.kind === 'l293d';
+    for (const [en, ins] of l293 ? [['EN1', ['IN1', 'IN2']], ['EN2', ['IN3', 'IN4']]] as const : [['ENA', ['IN1', 'IN2']], ['ENB', ['IN3', 'IN4']]] as const) {
+      if (isWired(en) || !ins.some(isWired)) continue;
       faults.push({
         id: `enable-unwired-${comp.id}-${en}`,
         severity: 'warning',
         title: `${comp.label ?? comp.id}: ${en} is not connected`,
-        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor.${comp.kind === 'l293d' ? '' : ' A real L298N module has a jumper that holds ENA/ENB high; this part does not.'}`,
+        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor.${l293 ? '' : ' A real L298N module has a jumper that holds ENA/ENB high; this part does not.'}`,
+        nodeIds: [comp.id],
+      });
+    }
+    if (l293 && !isWired('VCC1')) {
+      faults.push({
+        id: `logic-supply-unwired-${comp.id}`,
+        severity: 'warning',
+        title: `${comp.label ?? comp.id}: VCC1 is not connected`,
+        detail: 'VCC1 is the 5 V logic supply (TI SLRS008D pin 16). With it unwired the outputs stay off. Connect it to 5 V in addition to VCC2.',
         nodeIds: [comp.id],
       });
     }
