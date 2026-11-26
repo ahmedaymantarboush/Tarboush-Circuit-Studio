@@ -156,7 +156,7 @@ export class SimulationEngine {
             customComponents: this.customComponents,
             startTime,
             notice: (summary, detail) => {
-              this.protocolEvents.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, timeMs: Math.round(this.simTimeMs), bus: 'I2C', boardId: board.id, summary, detail });
+              this.protocolEvents.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, timeMs: Math.round(this.simTimeMs), bus: 'Sim', boardId: board.id, summary, detail });
               if (this.protocolEvents.length > 80) this.protocolEvents.pop();
             },
           },
