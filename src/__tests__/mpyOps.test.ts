@@ -13,6 +13,24 @@ function run(body: string) {
 }
 
 const GOOD: Array<[string, string[]]> = [
+  ["print(2 % 9007199254740991)", ["2"]],
+  ["print(2 % -9007199254740991)", ["-9007199254740989"]],
+  ["print(-2 % 9007199254740991)", ["9007199254740989"]],
+  ["print(-2 % -9007199254740991)", ["-2"]],
+  ["print(9007199254740991 % 9007199254740991)", ["0"]],
+  ["print(9007199254740991 % 2)", ["1"]],
+  ["print(-9007199254740991 % 2)", ["1"]],
+  ["print(9007199254740990 % 9007199254740991)", ["9007199254740990"]],
+  ["print(-7 % 9007199254740991)", ["9007199254740984"]],
+  ["print(7 % -9007199254740991)", ["-9007199254740984"]],
+  ["print(0 % 9007199254740991)", ["0"]],
+  ["print(-4 % 2)", ["0"]],
+  ["print(4 % -2)", ["0"]],
+  ["print(-9007199254740991 % -9007199254740991)", ["0"]],
+  ["x = 2\nx %= 9007199254740991\nprint(x)", ["2"]],
+  ["x = 2\nx %= -9007199254740991\nprint(x)", ["-9007199254740989"]],
+  ["x = -2\nx %= 9007199254740991\nprint(x)", ["9007199254740989"]],
+  ["x = -9007199254740991\nx %= 2\nprint(x)", ["1"]],
   ["print(2**5)", ["32"]],
   ["x = 2\nx **= 5\nprint(x)", ["32"]],
   ["x = 2\nprint(x**3)", ["8"]],
@@ -49,6 +67,10 @@ describe('python3 values, no notice', () => {
 
 // Cases where python3 raises or prints something the simulator cannot show exactly: a Sim notice must appear.
 const LOUD: Array<[string, RegExp]> = [
+  ["x = 1e308 * 10\nprint(3 % x)", /float-print/],
+  ["x = 1e308 * 10\nprint(-3 % x)", /float-print/],
+  ["x = -1e308 * 10\nprint(3 % x)", /float-print/],
+  ["x = 1e308 * 10\nprint(x % 3)", /float-print/],
   ["x = 5\nx += 'a'\nprint(x)", /TypeError/],
   ["x = None\nx += 1\nprint(x)", /TypeError/],
   ["s = 'ab'\ns += 1\nprint(s)", /text \+=|TypeError/],

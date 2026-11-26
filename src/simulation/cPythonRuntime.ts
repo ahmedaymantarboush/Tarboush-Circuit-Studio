@@ -4707,6 +4707,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** src * n: an empty source gives an empty list at once; the count is checked on its own before any loop runs. */
   /** Python arithmetic where it differs from C: true division, floor division, modulo with the divisor's sign, **, and the TypeErrors for None and for text mixed with numbers. Undefined for the ordinary path. */
   private pyArith(op: string, l: any, r: any): { v: any } | undefined {
+    const res = this.pyArith0(op, l, r);
+    if (res && typeof res.v === 'number' && !Number.isFinite(res.v)) this.libcFail('float-print', `the result of ${op === '@' ? '//' : op === '$' ? '**' : op} is ${Number.isNaN(res.v) ? 'nan' : 'inf'}; the simulator prints it as ${Number.isNaN(res.v) ? 'NaN' : res.v > 0 ? 'Infinity' : '-Infinity'} where MicroPython prints ${Number.isNaN(res.v) ? 'nan' : res.v > 0 ? 'inf' : '-inf'}`, 0);
+    return res;
+  }
+  private pyArith0(op: string, l: any, r: any): { v: any } | undefined {
     const textL = typeof l === 'string' || l instanceof CChar;
     const textR = typeof r === 'string' || r instanceof CChar;
     const opName = op === '@' ? '//' : op === '$' ? '**' : op;
@@ -4723,7 +4728,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case '*': return mixed(l * r);
       case '/': return r === 0 ? zero() : floatShown(l / r);
       case '@': return r === 0 ? zero() : Number.isInteger(l) && Number.isInteger(r) ? { v: Math.floor(l / r) } : floatShown(Math.floor(l / r));
-      case '%': return r === 0 ? zero() : Number.isInteger(l) && Number.isInteger(r) ? { v: ((l % r) + r) % r } : floatShown(((l % r) + r) % r);
+      case '%': {
+        if (r === 0) return zero();
+        let rem = l % r; // JS keeps the dividend's sign; Python keeps the divisor's, so add r only when a non-zero remainder has the other sign
+        if (rem !== 0 && Number.isFinite(rem) && (rem < 0) !== (r < 0)) rem += r;
+        if (rem === 0) rem = 0; // no negative zero
+        return Number.isInteger(l) && Number.isInteger(r) ? { v: rem } : floatShown(rem);
+      }
       case '$': {
         if (r < 0 && l === 0) return zero();
         const v = Math.pow(l, r);
