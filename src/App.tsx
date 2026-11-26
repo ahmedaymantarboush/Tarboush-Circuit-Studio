@@ -722,6 +722,7 @@ export function App() {
       messages={aiMessages}
       setMessages={setAiMessages}
       onApply={applyAiProject}
+      lang={uiLang}
     />
   );
 

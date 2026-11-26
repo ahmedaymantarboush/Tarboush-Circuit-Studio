@@ -83,3 +83,7 @@ Known gap, fixed in p5/ai-undoparts: custom part definitions live in app state, 
 ## Follow-ups (p5/ai-followups)
 
 The prompt now describes the repair loop exactly: the studio test-applies operations, hands failures back at most 2 times (MAX_REPAIRS) asking for the COMPLETE list, then shows what still fails. friendlyAiError treats a TypeError as a network failure only when its message matches the fetch patterns; other TypeErrors say "Something went wrong in the app" with details. More tests for partsForStep and the history note count.
+
+## Arabic and right-to-left panel (p5/ai-rtl)
+
+All panel text now lives in `aiStrings.ts` (English source, plain Arabic translation, English fallback for other languages) and the panel takes `lang` from the app (`uiLang`). Paths, URLs, keys and diffs stay left-to-right; the chat column pads its end side; arrows flip in RTL. Tests check the two tables have the same keys and that the Arabic panel (chat and settings) shows no leftover English words apart from product names. Not translated yet: the per-change summaries and warnings from `changes.ts`, the notices the agent loop adds when it drops a change, and error text that comes from the AI server. Layout was not checked in a real 320 px browser.
