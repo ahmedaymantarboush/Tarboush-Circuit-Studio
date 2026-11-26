@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { circuit, run, wire } from './golden/harness';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
+import { DEMO_PROJECTS } from '../services/demoProjects';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
 
 const K = 'https://www.kingbrightusa.com/images/catalog/SPEC/';
 type Row = { kind: string; part: string; url: string; vfTyp: number; vfMax: number; testMa: number; dcMa: number; peak: string };
@@ -60,4 +62,26 @@ describe('hard drive (24 V and 100 V through 1 ohm, 1000 V through 0.1 ohm): no 
       });
     }
   }
+});
+
+describe('displayed LED current follows the same exponent clamp as the solve', () => {
+  it('UV LED at 24 V through 1 ohm reports about 20 A, not the 10 A an exponent clamp of 80 would cap it at', () => {
+    const tel = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 24 } }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1 } }, { id: 'l', kind: 'led-purple' }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['l', 'A']), wire('3', ['l', 'K'], ['g', 'GND'])]), 5).tel as any;
+    expect(tel.componentStates.l.currentMa).toBeGreaterThan(15000);
+    expect(tel.componentStates.l.currentMa).toBeLessThan(21000);
+  });
+});
+
+describe('demos: no LED that its board cannot light', () => {
+  // Blue, white and UV LEDs need 3.3 to 3.8 V typical (sheets), so a 3.3 V board through a series resistor leaves them dark.
+  it('no demo puts led-blue, led-white or led-purple on a project that has a board running below 4.5 V', () => {
+    const offenders: string[] = [];
+    for (const d of DEMO_PROJECTS) {
+      const lowBoard = d.project.boards.some((b) => getBoardDefinition(b.boardKind, []).operatingVoltage < 4.5);
+      if (!lowBoard) continue;
+      for (const c of d.project.components) if (['led-blue', 'led-white', 'led-purple'].includes(c.kind)) offenders.push(`${d.id}:${c.id}:${c.kind}`);
+    }
+    expect(offenders).toEqual([]);
+  });
 });
