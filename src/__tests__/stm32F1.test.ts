@@ -187,9 +187,9 @@ describe('STM32F103 machine', () => {
   });
   it('USART1 DR writes go to serial out; SR reports TXE and TC', () => {
     const out: string[] = [];
-    const items: Item[] = [lit(0, 0x40013800), movs(1, 0x48), str(1, 0, 1), movs(1, 0x69), str(1, 0, 1), ldr(2, 0, 0), b(-2)];
+    const items: Item[] = [lit(0, RCC + 0x18), lit(1, 1 << 14), str(1, 0, 0), lit(0, 0x40013800), movs(1, 0x48), str(1, 0, 1), movs(1, 0x69), str(1, 0, 1), ldr(2, 0, 0), b(-2)];
     const m = new Stm32F1Machine(build(items), { readPin: () => 0, onSerial: (t) => out.push(t) });
-    for (let i = 0; i < 7; i++) m.cpu.step();
+    for (let i = 0; i < 10; i++) m.cpu.step();
     expect(out.join('')).toBe('Hi'); expect(m.cpu.r[2] & 0xc0).toBe(0xc0);
   });
   it('SysTick COUNTFLAG sets after LOAD+1 cycles and clears on read (polling delay works)', () => {
