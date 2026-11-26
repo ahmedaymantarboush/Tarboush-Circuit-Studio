@@ -2275,6 +2275,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const b = reg(0x3b, 6);
         return b ? i16(b, 'XYZ'.indexOf(method.slice(-1)) * 2) : 0;
       }
+      case 'getMotion6': {
+        // MPU6050::getMotion6(&ax, &ay, &az, &gx, &gy, &gz): one burst read of registers 0x3B..0x48 (accel XYZ, temp, gyro XYZ), raw counts
+        const b = reg(0x3b, 14);
+        const vals = b ? [i16(b, 0), i16(b, 2), i16(b, 4), i16(b, 8), i16(b, 10), i16(b, 12)] : [0, 0, 0, 0, 0, 0];
+        vals.forEach((v, i) => { const r = args[i]; if (r && typeof r === 'object' && r.__ref) r.set(v); });
+        return 0;
+      }
       case 'getRotationX': case 'getRotationY': case 'getRotationZ': {
         const b = reg(0x43, 6);
         return b ? i16(b, 'XYZ'.indexOf(method.slice(-1)) * 2) : 0;
@@ -2294,6 +2301,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 1;
       }
       default:
+        this.reportUnsupported(`MPU6050.${method}`);
         return 0;
     }
   }
@@ -2326,7 +2334,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'twelveHour': return d.getUTCHours() % 12 || 12;
       case 'isPM': return d.getUTCHours() >= 12 ? 1 : 0;
       case 'timestamp': return d.toISOString().slice(0, 19);
-      default: return 0;
+      default: this.reportUnsupported(`DateTime.${method}`); return 0;
     }
   }
 
@@ -2361,7 +2369,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return r ? ((r[0] << 24) >> 24) + (r[1] >> 6) * 0.25 : 0;
       }
       default:
-        return 0; // disable32K, writeSqwPinMode, ...
+        this.reportUnsupported(`RTC.${method}`); // disable32K, writeSqwPinMode, ...: the RTC registers they set are not modelled
+        return 0;
     }
   }
 
@@ -4115,6 +4124,45 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!(len >= 0 && len <= dstBytes)) return this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
         return writeBytes(args[0], new Array(len).fill(n(1) & 0xff), 0) ? args[0] : this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
       }
+      case 'itoa': case 'ltoa': case 'utoa': case 'ultoa': {
+        // avr-libc and newlib itoa: a sign only in base 10 for itoa/ltoa, else the value as unsigned; arduino-esp32's own ltoa (stdlib_noniso.c, opened)
+        // signs in any base 2..16 and ultoa is unsigned. Digits are lowercase. A bad base gives an empty string.
+        const dst = args[1];
+        const base = Math.trunc(n(2));
+        const isLong = name === 'ltoa' || name === 'ultoa';
+        const bits = isLong ? 32 : this.intBits;
+        const esp = this.boardDef.family !== 'avr8';
+        const maxBase = isLong && esp ? 16 : 36;
+        if (!Array.isArray(dst) || ((dst as any).__esz ?? 1) !== 1) return this.libcFail(name, 'destination must be a char array', 0);
+        let text = '';
+        if (base >= 2 && base <= maxBase) {
+          const raw = Math.trunc(n(0));
+          const mod = 2 ** bits;
+          const signed = name === 'itoa' || name === 'ltoa';
+          const sv = signed ? ((raw % mod) + mod + mod / 2) % mod - mod / 2 : 0; // wrap to the signed type
+          const uv = ((raw % mod) + mod) % mod; // wrap to the unsigned type
+          if (signed && sv < 0 && (base === 10 || (isLong && esp))) text = '-' + Math.abs(sv).toString(base);
+          else text = uv.toString(base);
+        }
+        if (text.length + 1 > dst.length) return this.libcFail(name, `would write ${text.length + 1} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
+        for (let i = 0; i < text.length; i++) dst[i] = (dst as any).__chr ? mkChar(text.charCodeAt(i)) : text.charCodeAt(i);
+        dst[text.length] = 0;
+        return base >= 2 && base <= maxBase ? dst : 0; // NULL for a bad base
+      }
+      case 'dtostrf': {
+        // dtostrf(val, width, prec, buf): fixed notation, right-justified to width (a negative width left-justifies)
+        const dst = args[3];
+        if (!Array.isArray(dst) || ((dst as any).__esz ?? 1) !== 1) return this.libcFail(name, 'destination must be a char array', 0);
+        const prec = Math.max(0, Math.min(20, Math.trunc(n(2))));
+        const v = n(0);
+        let text = Number.isFinite(v) ? v.toFixed(prec) : Number.isNaN(v) ? 'nan' : v > 0 ? 'inf' : '-inf';
+        const w = Math.trunc(n(1));
+        if (Math.abs(w) > text.length) text = w < 0 ? text.padEnd(-w) : text.padStart(w);
+        if (text.length + 1 > dst.length) return this.libcFail(name, `would write ${text.length + 1} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
+        for (let i = 0; i < text.length; i++) dst[i] = (dst as any).__chr ? mkChar(text.charCodeAt(i)) : text.charCodeAt(i);
+        dst[text.length] = 0;
+        return dst;
+      }
       case 'strcpy': case 'strncpy': case 'strcat': case 'strncat': {
         const dst = args[0], src = cStr(args[1]);
         if (!Array.isArray(dst) || src === null || ((dst as any).__esz ?? 1) !== 1) return this.libcFail(name, 'destination must be a char array (a string literal buffer cannot be changed in place) and source a string or char array', 0);
@@ -4370,7 +4418,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'init') { ble.init('central'); return 0; }
       if (method === 'getScan') return { __bleScan: true };
       if (method === 'deinit') { ble.stopScan(); return 0; }
-      return 0;
+      this.reportUnsupported(`BLE.${method}`); return 0;
     }
     if (obj.__bleScan) {
       if (method === 'start') {
@@ -4383,15 +4431,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (method === 'getResults') return { __bleResults: true, list: ble.state().discovered };
       if (method === 'stop') { ble.stopScan(); return 0; }
-      return 0;
+      // Scan tuning and callbacks: the simulated radio's results do not depend on them (generic-model), so they are quiet no-ops.
+      if (['setActiveScan', 'setInterval', 'setWindow', 'setAdvertisedDeviceCallbacks', 'clearResults'].includes(method)) return 0;
+      this.reportUnsupported(`BLE.${method}`); return 0;
     }
     if (obj.__bleResults) {
       if (method === 'getCount') return obj.list.length;
       if (method === 'getDevice') return { __bleAdv: true, adv: obj.list[Number(args[0] ?? 0)] ?? null };
-      return 0;
+      this.reportUnsupported(`BLE.${method}`); return 0;
     }
-    if (obj.__bleAddr) return method === 'toString' ? obj.address : 0;
-    if (obj.__bleUuid) return method === 'toString' ? obj.uuid : 0;
+    if (obj.__bleAddr) { if (method === 'toString') return obj.address; this.reportUnsupported(`BLE.${method}`); return 0; }
+    if (obj.__bleUuid) { if (method === 'toString') return obj.uuid; this.reportUnsupported(`BLE.${method}`); return 0; }
     const a = obj.adv;
     switch (method) {
       case 'getName': return a?.name ?? '';
@@ -4407,7 +4457,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'haveName': return a?.name ? 1 : 0;
       case 'haveServiceUUID': return a?.serviceUuids?.length ? 1 : 0;
       case 'getServiceUUID': return { __bleUuid: true, uuid: a?.serviceUuids?.[0] ?? '' };
-      default: return 0;
+      default: this.reportUnsupported(`BLE.${method}`); return 0;
     }
   }
 
@@ -4443,7 +4493,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'errorToString': return httpErrorToString(Number(args[0]));
       case 'setTimeout': case 'setReuse': case 'setUserAgent': case 'setConnectTimeout': return 0;
       case 'end': obj.body = ''; return 0;
-      default: return 0;
+      default: this.reportUnsupported(`HTTPClient.${method}`); return 0;
     }
   }
 
@@ -4502,8 +4552,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const i = obj.rx.indexOf(ch);
         return i < 0 ? take(obj.rx.length) : (() => { const r = take(i + 1); return r.slice(0, -1); })();
       }
-      case 'flush': return 0;
-      default: return 0;
+      case 'flush': case 'setTimeout': case 'setNoDelay': return 0;
+      default: this.reportUnsupported(`WiFiClient.${method}`); return 0;
     }
   }
 
@@ -4677,6 +4727,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       else if (method === 'print' || method === 'println') {
         this.callbacks.onOledCommand?.({ type: 'text', text: String(args[0] ?? '') + (method === 'println' ? '\n' : '') });
       } else if (method === 'display') this.callbacks.onOledCommand?.({ type: 'display' });
+      else this.reportUnsupported(`OLED.${method}`);
       return 0;
     }
 
