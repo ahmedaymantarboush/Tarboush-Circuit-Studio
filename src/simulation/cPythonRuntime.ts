@@ -2996,7 +2996,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     if (obj.__bleScan) {
       if (method === 'start') {
-        const secs = Math.max(0, Number(args[0] ?? 5));
+        const secs = Math.min(30, Math.max(0, Number(args[0] ?? 5)) || 0); // clamp: a huge value cannot stall the sim
         ble.startScan();
         this.simTimeMs += secs * 1000; // blocking, like the real API; virtual time only
         this.radioEngine();

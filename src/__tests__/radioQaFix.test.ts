@@ -99,3 +99,12 @@ describe('QA 6: BLE address and UUID toString', () => {
     expect(lines).toEqual(['AA:BB:CC:DD:EE:01', '180d']);
   });
 });
+
+describe('Security nit: BLE scan duration is clamped', () => {
+  it('start(1000000) advances virtual time by at most 30 s and still returns results', () => {
+    const { lines } = run(`void setup(){ Serial.begin(115200); BLEDevice::init("e"); BLEScan* s = BLEDevice::getScan(); unsigned long t0 = millis();
+      BLEScanResults r = s->start(1000000, false); Serial.println(r.getCount()); Serial.println(millis() - t0 <= 30000); } void loop(){}`);
+    expect(lines[0]).toBe('1');
+    expect(lines[1]).toBe('1');
+  });
+});
