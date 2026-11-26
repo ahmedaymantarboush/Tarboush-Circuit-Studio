@@ -1,6 +1,7 @@
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import { GitHubPanel } from './components/GitHubPanel';
+import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -231,6 +232,7 @@ export function App() {
   });
 
   const [project, setProjectState] = useState<TcsProject>(initialLoad.project);
+  const workspace = useFolderWorkspace({ project, onProjectLoaded: (p, notice) => openProjectFromRaw(p, null, notice), onProjectChange: setProjectState });
   const [history, setHistory] = useState<{ past: TcsProject[]; future: TcsProject[] }>({
     past: [],
     future: [],
@@ -1112,7 +1114,7 @@ export function App() {
         onNewProject={() => setShowNewProjectModal(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
-      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} />}
+      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.status === 'ready' ? workspace.markDiskChanged : undefined} />}
 
       {/* ALL SITE / PLATFORM PAGES */}
       {!isWorkspaceRoute && (

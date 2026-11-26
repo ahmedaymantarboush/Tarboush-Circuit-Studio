@@ -153,3 +153,22 @@ export async function saveFolderProject(b: FolderBackend, project: TcsProject, s
     return { status: 'saved', project: { ...project, sourceDirs }, state: { hash, contentHash, exportedAt, files } };
   } catch (e) { return { status: 'error', message: e instanceof Error ? e.message : 'Could not save the project.' }; }
 }
+
+/** The folder each file group saves to (project.tcs `sourceDirs`, else the default). */
+export function resolveSourceDirs(project: TcsProject): Record<string, string> {
+  const ids = Object.keys(project.fileGroups ?? {});
+  const dirs: Record<string, string> = { ...(project.sourceDirs ?? {}) };
+  for (const id of ids) dirs[id] ??= defaultSourceDir(ids, id);
+  return dirs;
+}
+
+/** True when saving now would write something (no disk access; compares with what was last read or written). */
+export function folderProjectDirty(project: TcsProject, state: FolderProjectState): boolean {
+  const dirs = resolveSourceDirs(project);
+  if (state.hash === null || state.contentHash !== contentHashOf({ ...project, sourceDirs: dirs })) return true;
+  for (const id of Object.keys(project.fileGroups ?? {})) for (const f of project.fileGroups[id]) {
+    let rel: string; try { rel = checkRelPath(`${dirs[id]}/${f.name}`).join('/'); } catch { return true; }
+    if (state.files[rel] !== textHash(f.content)) return true;
+  }
+  return false;
+}

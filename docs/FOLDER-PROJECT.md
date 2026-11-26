@@ -33,3 +33,11 @@ Delete `project.tcs` and the folder is just a folder again. A later version may 
 
 ## Not verified
 Windows and macOS packaged runs are unverified until a person runs the checklist in docs/DESKTOP-TESTING.md.
+
+## In the app: useFolderWorkspace
+`src/hooks/useFolderWorkspace.ts` holds the folder as app state. App.tsx creates it once (`const workspace = useFolderWorkspace(...)`) and passes `workspace.rootId` and `workspace.name` to the git panel, so git and the tree work on one folder.
+- Status: `closed`, `no-project` (a folder without project.tcs; `save()` writes the current project into it), `ready`, `error` (project.tcs unreadable; never overwritten).
+- `dirty`: the circuit or a source file differs from the folder. `dirtyFiles`: plain files with unsaved edits.
+- `diskChanged`: git pulled, switched branch or cloned. The app never replaces the project by itself; the UI asks, then calls `reload()`. Unsaved work is never discarded without that choice.
+- `conflict`: `{ scope: 'project' | 'file', paths: [{ path, reason }] }`. Choices: `reload()` or `reloadFile(path)` (use disk), `save({ force: true })` or `saveFile(path, { force: true })` (keep mine), `dismissConflict()`.
+- Files: `openFile`, `editFile`, `saveFile`, `closeFile`, `newFile`, `newFolder`, `rename`, `remove` (ask first). A board's code file edits the project (and is saved by `save()`); any other file is its own buffer.

@@ -7,15 +7,22 @@ const card: React.CSSProperties = { border: '1px solid var(--border)', borderRad
 const muted: React.CSSProperties = { color: 'var(--text-muted)', fontSize: 12, margin: '4px 0 8px' };
 const row: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' };
 
-interface Props { onClose: () => void; lang?: string }
+interface Props {
+  onClose: () => void; lang?: string;
+  /** The project folder that is already open in the app. When given, git works on this folder and the panel does not ask for another. */
+  workspace?: { rootId: string; name: string } | null;
+  /** Called after git changed files in the folder (clone, pull, checkout), so the app can offer to reload from disk. */
+  onFilesChanged?: () => void;
+}
 
 /** Connect GitHub, open a folder, clone, and do everyday git work. Desktop app only. */
-export const GitHubPanel: React.FC<Props> = ({ onClose, lang }) => {
+export const GitHubPanel: React.FC<Props> = ({ onClose, lang, workspace, onFilesChanged }) => {
   const t = makeT(lang);
   const api = getDesktopGit();
   const [tok, setTok] = useState<TokenStatus | null>(null);
   const [tokenInput, setTokenInput] = useState('');
-  const [folder, setFolder] = useState<PickedFolder | null>(null);
+  const [ownFolder, setFolder] = useState<PickedFolder | null>(null);
+  const folder: PickedFolder | null = workspace ?? ownFolder;
   const [url, setUrl] = useState('');
   const [repo, setRepo] = useState<RepoStatus | null>(null);
   const [branches, setBranches] = useState<BranchList | null>(null);
@@ -37,6 +44,7 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang }) => {
     if (b.ok) setBranches(b.data);
   }, [api]);
 
+  useEffect(() => { if (api && workspace) { setDiff(null); void refresh(workspace.rootId); } }, [api, workspace?.rootId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (api) void api.github.status().then((r) => { if (r.ok) setTok(r.data); }); }, [api]);
 
   if (!api) {
@@ -69,7 +77,7 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang }) => {
     if (!folder) return;
     if (!isValidRepoUrl(url)) { say('err', t('badLink')); return; }
     const r = await api.vcs.clone({ rootId: folder.rootId, url: url.trim() });
-    if (r.ok) { say('ok', t('copied', r.data.branch)); await refresh(folder.rootId); } else say('err', friendlyError(r.error, lang));
+    if (r.ok) { say('ok', t('copied', r.data.branch)); await refresh(folder.rootId); onFilesChanged?.(); } else say('err', friendlyError(r.error, lang));
   });
   const showDiff = (path: string) => run(async () => {
     if (!folder) return;
@@ -89,6 +97,7 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang }) => {
     if (r.data.result === 'conflict') say('err', t('conflict', (r.data.files ?? []).join(', ')));
     else say('ok', r.data.result === 'up-to-date' ? t('upToDate') : t('gotLatest'));
     await refresh(folder.rootId);
+    if (r.data.result !== 'up-to-date') onFilesChanged?.();
   });
   const push = () => run(async () => {
     if (!folder) return;
@@ -98,7 +107,7 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang }) => {
   const checkout = (branch: string, create = false) => run(async () => {
     if (!folder || !branch) return;
     const r = await api.vcs.checkout({ rootId: folder.rootId, branch, ...(create ? { create: true } : {}) });
-    if (r.ok) { setNewBranch(''); say('ok', t('nowOn', r.data.current)); await refresh(folder.rootId); } else say('err', friendlyError(r.error, lang));
+    if (r.ok) { setNewBranch(''); say('ok', t('nowOn', r.data.current)); await refresh(folder.rootId); onFilesChanged?.(); } else say('err', friendlyError(r.error, lang));
   });
 
   return (
@@ -126,7 +135,7 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang }) => {
             <h3 style={{ margin: 0 }}>{t('chooseTitle')}</h3>
             <p style={muted}>{t('chooseHelp')}</p>
             <div style={row}>
-              <button className="btn" disabled={busy} onClick={pick}>{t('chooseBtn')}</button>
+              {!workspace && <button className="btn" disabled={busy} onClick={pick}>{t('chooseBtn')}</button>}
               {folder && <span style={ltr}>{folder.name}</span>}
             </div>
           </section>
