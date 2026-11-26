@@ -1,6 +1,7 @@
 // digitalRead(pin) on a pin the sketch drives as OUTPUT reads back the level it drives, as machine.Pin.value() already did (the AVR PINx register
 // and the ESP32 GPIO_IN register show the pin level; an unloaded output pin sits at the level written). Before: it returned 0 right after digitalWrite(HIGH).
 import { describe, expect, it } from 'vitest';
+import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
 function run(board: string, pin: string, body: string, wires: any[] = [], components: any[] = [], eng?: { e?: SimulationEngine }) {
@@ -73,5 +74,13 @@ describe('cost and the internal LED', () => {
   });
   it('Pico W: digitalRead(LED_BUILTIN) reads back 1 after HIGH (internal LED, not a header pin)', () => {
     expect(run('rp2040-pico-w', '25', 'pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, HIGH); Serial.println(digitalRead(LED_BUILTIN)); digitalWrite(LED_BUILTIN, LOW); Serial.println(digitalRead(LED_BUILTIN));')).toEqual(['1', '0']);
+  });
+});
+
+describe('boards whose LED_BUILTIN pin is not on the header read it back', () => {
+  const ledOnly = MCU_CATALOG.filter((m) => m.builtInLedGpio !== undefined && !m.internalLed && !m.pins.some((p) => p.gpioNumber === m.builtInLedGpio));
+  it('the list includes rp2350-pico2', () => { expect(ledOnly.map((m) => m.kind)).toContain('rp2350-pico2'); });
+  it.each(ledOnly.map((m) => [m.kind] as const))('%s: LED_BUILTIN HIGH then LOW reads 1 then 0', (kind) => {
+    expect(run(kind, 'LED_BUILTIN', 'digitalWrite(LED_BUILTIN, HIGH); Serial.println(digitalRead(LED_BUILTIN)); digitalWrite(LED_BUILTIN, LOW); Serial.println(digitalRead(LED_BUILTIN));')).toEqual(['1', '0']);
   });
 });
