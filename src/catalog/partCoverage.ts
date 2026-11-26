@@ -17,7 +17,11 @@ const FIRMWARE_API = new Set(['lcd', 'oled-ssd1306', 'servo', 'neopixel', 'dht',
 /** Parts whose model lives in their own src/parts file or a dedicated device/bus model keyed by kind, not by behavior. */
 const OWN_MODEL_KINDS = new Set(['ds3231-zs042', 'mpu6050-gy521', 'ntc-3950', 'ov2640-camera', 'pn532-elechouse', 'microsd-module', 'ntag215-card']);
 
+/** Kinds that share a firmware-API behavior name but have no path in the interpreter or engine: DS18B20 (no OneWire/DallasTemperature, the DHT read path only looks for dht22/dht11), 74HC165 (shiftIn is not modelled), SPI OLED and e-paper (the SSD1306 library path probes I2C). */
+const NO_FIRMWARE_PATH = new Set(['ds18b20', 'ic-74hc165', 'oled-ssd1306-spi', 'epaper-ssd1680']);
+
 export function partCoverage(c: { kind: string; behavior: string; i2cAddress?: number }): { level: Level; note: string } {
+  if (NO_FIRMWARE_PATH.has(c.kind)) return { level: 'visual', note: 'symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it' };
   if (OWN_MODEL_KINDS.has(c.kind)) return { level: 'bus-model', note: 'own part model (src/parts or dedicated device model); see its validation card' };
   if (I2S_PARTS.has(c.kind)) return { level: 'bus-model', note: 'I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules' };
   if (BUS_MODELS.has(c.kind)) return { level: 'bus-model', note: `I2C 0x${(c.i2cAddress ?? 0).toString(16)} register model; needs SDA+SCL wired and VCC powered` };

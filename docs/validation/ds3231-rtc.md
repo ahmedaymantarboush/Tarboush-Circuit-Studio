@@ -1,0 +1,43 @@
+# Validation card: DS3231 Real-Time Clock (I2C)
+
+## Part
+
+- Catalog kind: `ds3231-rtc`
+- Manufacturer and part number: Maxim (Analog Devices) DS3231, I2C real-time clock with temperature sensor.
+- Package / dimensions source: DS3231 datasheet (Adafruit mirror), page 1 pin configuration and page 18 pin description: 32kHz, VCC, INT/SQW, RST, GND, SDA, SCL (the catalog part shows 32K, SQW, SCL, SDA, VCC, GND).
+
+## Accuracy label
+
+`generic-model`
+
+## Sources
+
+- DS3231 datasheet (Maxim, Adafruit mirror), https://cdn-shop.adafruit.com/product-files/3013/DS3231.pdf, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
+
+## Model
+
+Register-level device in `src/simulation/devices/i2c.ts` (class `Ds3231`) at address 0x68, built by `src/simulation/devices/factory.ts` for the kind `ds3231-rtc`. Datasheet behaviour used:
+
+- Slave address 1101000 (page 16).
+- Time and date in BCD at 00h to 06h, day of week 1 to 7, century bit in the month register (address map, page 11); seconds roll into minutes, hours, days and years from the simulation clock.
+- Status register 0Fh: the oscillator-stop flag (OSF) is set at power-up until the time is written, then cleared; only OSF and the alarm flags clear, EN32kHz is writable, BSY is read-only.
+- Temperature registers 11h and 12h: two's complement, upper byte whole degrees, lower byte in 0.25 C steps (page 15). The value comes from the part's `temperatureC` property (default 24.5).
+- Supply gate: the device answers only when VCC is at least 2.3 V (page 2, VCC 2.3 to 5.5 V). The catalog 0.2 mA draw is inside the active supply current figure of 200 uA at 3.63 V (page 3).
+
+## Test cases
+
+- `src/__tests__/i2c.test.ts` - "DS3231: BCD time, rollover, century, status flags": 31 Dec 2026 23:59:59 rolls into 2027, OSF is set until the time is written, -3.25 C reads back as 0xFD 0xC0.
+- `src/__tests__/i2c.test.ts` - "DS3231 keeps time via RTClib, flags lost power until set, and reports temperature".
+- `src/__tests__/i2c.test.ts` - "an I2C scanner finds only wired AND powered devices".
+- `src/__tests__/pinouts.test.ts` - "ds3231-rtc: 32K SQW SCL SDA VCC GND at 0x68 (1101000, DS3231 sheet)".
+
+## Known limits
+
+- Alarms 1 and 2 are stored as plain registers; no alarm flag ever sets and the INT/SQW pin never moves.
+- The 32 kHz and SQW square-wave outputs are pins only. No aging offset, no trickle-style backup battery, no VBAT pin, no oscillator accuracy (the sheet gives +-2 ppm at 0 to 40 C, page 1).
+- Temperature updates on every read, not every 64 seconds as in the device (page 8). Time starts from the simulation start time, not a real clock.
+- The 12-hour mode bit is stored but the time is always presented in 24-hour form.
+
+## Status
+
+draft, reviewer: pending QA, date: 2026-11-26
