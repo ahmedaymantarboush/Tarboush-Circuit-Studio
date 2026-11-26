@@ -1,0 +1,42 @@
+# Validation card: Yellow LED (5mm)
+
+## Part
+
+- Catalog kind: `led-yellow`
+- Manufacturer and part number: Kingbright WP7113YD, T-1 3/4 (5 mm) yellow LED, Spec DSAF2448 Rev V.11B (01/08/2026).
+- Package / dimensions source: the same datasheet, page 1 drawing, 5 mm round lamp. Pin A is the anode and pin K the cathode (catalog `ledPins`).
+- Part choice: the catalog had no part number (`LED-YELLOW`) and linked the red WP7113ID sheet for every colour. This card names the WP7113YD as the part (visible judgment call) and the catalog now shows it.
+
+## Accuracy label
+
+`generic-model`
+
+## Sources
+
+- Kingbright WP7113YD datasheet, https://www.kingbrightusa.com/images/catalog/SPEC/WP7113YD.pdf (listed in `docs/ledgers/sources.json`). Pages 1 and 2 were opened: electrical and optical characteristics, absolute maximum ratings.
+- Values read: peak wavelength 590 nm, dominant 588 nm (IF 10 mA); VF typ 1.95 V and max 2.4 V at IF 10 mA (+/-0.1 V); IR max 10 uA at VR 5 V; DC forward current 30 mA; peak forward current 140 mA; power dissipation 75 mW; reverse voltage 5 V.
+- The earlier catalog Vf was 2.0 V and had no current limit.
+
+## Model
+
+A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ideality factor 2, pinned through the catalog point `forwardVoltage` 1.95 V at 15 mA (the sheet typical VF, which the sheet gives at 10 mA), then solved exactly. At the sheet test current the curve is within about 0.02 V of the sheet typical value, inside the sheet band of +/-0.1 V. The 15 mA reference current is the solver's LED default, not a sheet number. The `led-overcurrent-<id>` warning fires above `maxCurrentMa` 30 mA, the sheet DC forward current. Brightness is current / 15 mA, capped at 1, a display value only.
+
+Solver fix in the same commit: the junction saturation current had a floor of 1e-24 A, which bent the curve for any LED above about 2.7 V (blue, white and UV read about 2.67 V at 15 mA whatever their Vf). The floor is now 1e-60 A. The earlier blue (3.0 V) and white (3.1 V) were affected too.
+
+## Test cases
+
+- `src/__tests__/ledColorsCard.test.ts`, suite titled `led-yellow against WP7113YD` (one `describe.each` row per colour, so the title is filled from the table): "forward voltage at the sheet test current sits inside the typical band (typ +/- 0.1 V) and under the sheet maximum".
+- `src/__tests__/ledColorsCard.test.ts`, same suite: "catalog shows the sheet part number, link, DC limit and peak wavelength".
+- `src/__tests__/ledColorsCard.test.ts`, same suite: "overcurrent warning follows the sheet DC limit: 15 percent above warns, 15 percent below does not".
+
+## Known limits
+
+- The forward curve is a fit through one point (the sheet typical VF). No temperature coefficient, no wavelength shift, no luminous intensity in mcd, no capacitance.
+- Power dissipation, peak forward current (its pulse conditions were not recorded here) and reverse voltage 5 V are not checked; reverse breakdown is not modelled.
+- Warning text says the current exceeds the limit; it does not claim damage.
+- Earlier catalog values for this part: 2.0 V; they were replaced by the sheet values above.
+- Windows and macOS are unverified.
+
+## Status
+
+draft, reviewer: pending QA, date: 2026-11-26

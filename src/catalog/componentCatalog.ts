@@ -95,11 +95,11 @@ function makePart(
 
 // Helper for 2-pin LED variants
 /** `dcMaxMa` is the datasheet DC forward-current limit when one was read for this colour (it sets the overcurrent warning); other colours keep the solver default. */
-function ledPart(kind: string, name: string, colorHex: string, vf: number, wavelength: string, dcMaxMa?: number): ComponentDefinition {
+function ledPart(kind: string, name: string, colorHex: string, vf: number, wavelength: string, dcMaxMa?: number, sheet?: { part: string; url: string }): ComponentDefinition {
   return makePart(
     kind,
     name,
-    `LED-${kind.replace('led-', '').toUpperCase()}`,
+    sheet?.part ?? `LED-${kind.replace('led-', '').toUpperCase()}`,
     'LEDs & Lighting',
     `${name} with realistic forward voltage Vf=${vf}V and SPICE thermal current modeling.`,
     'led',
@@ -108,7 +108,7 @@ function ledPart(kind: string, name: string, colorHex: string, vf: number, wavel
     colorHex,
     ledPins(),
     'led',
-    'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf',
+    sheet?.url ?? 'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf',
     { ForwardVoltage: `${vf}V`, MaxCurrent: dcMaxMa ? `${dcMaxMa} mA DC` : '20 mA (35mA abs)', Peak: wavelength },
     dcMaxMa ? { color: colorHex, forwardVoltage: vf, maxCurrentMa: dcMaxMa } : { color: colorHex, forwardVoltage: vf },
     [{ key: 'color', label: 'Color', kind: 'color' }],
@@ -731,13 +731,13 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
 
   // ============ 3. LEDs & LIGHTING (15) ============
   ledPart('led-red', 'Red LED (5mm)', '#ef4444', 1.85, '627 nm', 30),
-  ledPart('led-green', 'Green LED (5mm)', '#22c55e', 2.1, '525 nm'),
-  ledPart('led-blue', 'Blue LED (5mm)', '#3b82f6', 3.0, '470 nm'),
-  ledPart('led-yellow', 'Yellow LED (5mm)', '#eab308', 2.0, '590 nm'),
-  ledPart('led-white', 'White LED (5mm)', '#f8fafc', 3.1, '6000K'),
-  ledPart('led-orange', 'Orange LED (5mm)', '#f97316', 2.0, '605 nm'),
-  ledPart('led-purple', 'Purple / UV LED', '#a855f7', 3.2, '400 nm'),
-  ledPart('led-ir', 'IR Emitter LED (940nm)', '#7f1d1d', 1.3, '940 nm'),
+  ledPart('led-green', 'Green LED (5mm)', '#22c55e', 2.0, '565 nm', 25, { part: 'WP7113GD', url: 'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113GD.pdf' }),
+  ledPart('led-blue', 'Blue LED (5mm)', '#3b82f6', 3.3, '460 nm', 30, { part: 'WP7113QBC-D', url: 'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113QBC-D.pdf' }),
+  ledPart('led-yellow', 'Yellow LED (5mm)', '#eab308', 1.95, '590 nm', 30, { part: 'WP7113YD', url: 'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113YD.pdf' }),
+  ledPart('led-white', 'White LED (5mm)', '#f8fafc', 3.3, 'x 0.31, y 0.31', 30, { part: 'WP7113QWC-D', url: 'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113QWC-D.pdf' }),
+  ledPart('led-orange', 'Orange LED (5mm)', '#f97316', 2.0, '610 nm', 30, { part: 'WP7113SEC', url: 'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113SEC.pdf' }),
+  ledPart('led-purple', 'Purple / UV LED', '#a855f7', 3.8, '400 nm', 30, { part: 'L-7113UVC', url: 'https://www.rcscomponents.kiev.ua/datasheets/l7113uvc.pdf' }),
+  ledPart('led-ir', 'IR Emitter LED (940nm)', '#7f1d1d', 1.2, '940 nm', 50, { part: 'WP7113F3C', url: 'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113F3C.pdf' }),
   makePart(
     'led-rgb',
     'RGB LED (Common Cathode)',

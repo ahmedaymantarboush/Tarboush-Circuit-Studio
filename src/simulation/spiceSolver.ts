@@ -856,7 +856,8 @@ export function solveCircuitElectricalNetwork(
     const vf = Number(props.forwardVoltage ?? (isLed ? 2.0 : def.behavior === 'optocoupler' ? 1.2 : isBridge ? 1.0 : 0.7));
     const nVt = (isLed ? 2.0 : 1.8) * VT;
     const iRef = Number(props.vfCurrentMa ?? (isLed ? 15 : def.behavior === 'optocoupler' ? 20 : isBridge ? 400 : 5)) / 1000;
-    const isSat = Math.max(1e-24, iRef / (Math.exp(vf / nVt) - 1));
+    // Floor 1e-60 (was 1e-24): a floor above iRef/exp(vf/nVt) bends the curve, so any LED over about 2.7 V (blue, white, UV) read about 2.67 V at 15 mA instead of its Vf.
+    const isSat = Math.max(1e-60, iRef / (Math.exp(vf / nVt) - 1));
     const mkJunction = (id: string, aPin: string, kPin: string): Junction => ({
       id,
       isLed,

@@ -24,8 +24,4 @@ describe('led-red against Kingbright WP7113ID', () => {
     expect(rig(120).ids).not.toContain('led-overcurrent-l');
     expect(rig(100).ids).toContain('led-overcurrent-l'); // about 31.7 mA, above 30
   });
-  it('other LED colours keep their own default limit (not changed by the red card)', () => {
-    const g = COMPONENT_CATALOG.find((c) => c.kind === 'led-green')!;
-    expect((g.defaultProps as Record<string, unknown>).maxCurrentMa).toBeUndefined();
-  });
 });
