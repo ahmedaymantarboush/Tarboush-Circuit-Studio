@@ -103,7 +103,7 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
   // ngspice-47 reference (scripts/ngspice-compare.ts): the cap node settles at 4.363 V and never exceeds the source.
   // Ours rings through the stiff diode: 5.76 V at t=5 ms (dt 5 ms), worse as dt shrinks (5.88 V at 1 ms). Unphysical: a
   // diode cannot push a capacitor above its source. Independent of ngspice: the 5 V ceiling is plain physics.
-  it.fails('diode charging a 10 uF cap (10k bleed) never exceeds the 5 V source and settles near 4.36 V', () => {
+  it('diode charging a 10 uF cap (10k bleed) never exceeds the 5 V source and settles near 4.36 V', () => {
     const proj = circuit([V5, GND, { id: 'd', kind: 'diode-1n4007' }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }, R('rl', 1e4)], [
       wire('1', ['v', 'OUT'], ['d', 'A']), wire('2', ['d', 'K'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND']),
       wire('4', ['d', 'K'], ['rl', 'A']), wire('5', ['rl', 'B'], ['g', 'GND'])]);
@@ -158,5 +158,16 @@ describe('golden: WS2812B supply current (datasheet: ~1 mA quiescent + 20 mA max
   it('strip-8: 8 mA all dark, 488 mA all full white (matches the 480 mA spec on the entry)', () => {
     expect(mk('neopixel-strip-8')).toBeCloseTo(8, 1);
     expect(mk('neopixel-strip-8', Array.from({ length: 8 }, () => [255, 255, 255] as [number, number, number]))).toBeCloseTo(488, 0);
+  });
+});
+
+describe('golden: small resistances (shunt range)', () => {
+  // Closed form: 5 V across 0.01 + 100 ohm -> the divider node is 5*100/100.01 = 4.999500 V.
+  // A min-resistance clamp at 0.05 ohm reads 4.9975 V instead (0.04 percent low): small, but
+  // it makes 10 mOhm current-sense shunts read 5x high, so the floor sits at 0.01 ohm.
+  it('source via 0.01 ohm into 100 ohm: divider node is 4.9995 V within 0.02 percent', () => {
+    const { tel } = run(circuit([V5, GND, R('ra', 0.01), R('rb', 100)], [
+      wire('1', ['v', 'OUT'], ['ra', 'A']), wire('2', ['ra', 'B'], ['rb', 'A']), wire('3', ['rb', 'B'], ['g', 'GND'])]));
+    expect(near(tel.nodeVoltages['ra:B'], 4.9995, 0.0002, 0.0005)).toBe(true);
   });
 });

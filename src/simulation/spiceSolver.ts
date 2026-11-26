@@ -176,7 +176,9 @@ function getEffectiveResistance(comp: TcsComponent, def: ComponentDefinition): n
     const beta = 3950;
     return Math.round(r25 * Math.exp(beta * (1 / tK - 1 / 298.15)));
   }
-  return Math.max(0.05, Number(props.resistance ?? 220));
+  // Floor 0.01 ohm: covers 10 mOhm current-sense shunts without misreading them 5x high;
+  // matrix conditioning stays near 1e11 (vs the 1e-9 gmin), far inside double precision.
+  return Math.max(0.01, Number(props.resistance ?? 220));
 }
 
 function solveLinearSystem(A: number[][], b: number[]): number[] {
@@ -782,13 +784,20 @@ export function solveCircuitElectricalNetwork(
   // One Newton solve of step h: stamps the frame's components with h, iterates to
   // SPICE tolerances, then advances trapezoidal reactive state for the accepted step.
   const solveOneStep = (stepH: number): boolean => {
+    // Junction conduction state at step entry (the last accepted solution). A flip during
+    // this step means a stiff nonlinear element switched, and trapezoidal integration rings
+    // through it (a diode's history current pushes a capacitor above its source). Discard
+    // the trap step and re-solve it as backward Euler, which is L-stable and cannot ring.
+    const entryJunctionV = new Map(diodeGuess);
+    let forceBE = false;
+    for (let beRetry = 0; beRetry < 2; beRetry++) {
     let stepConverged = false;
     for (let iter = 0; iter < maxIterations; iter++) {
     const G: number[][] = Array.from({ length: matrixSize }, () => new Array<number>(matrixSize).fill(0));
     const I: number[] = new Array<number>(matrixSize).fill(0);
 
     const stampResistor = (n1: number, n2: number, rOhms: number) => {
-      const g = 1 / Math.max(0.05, rOhms);
+      const g = 1 / Math.max(0.01, rOhms);
       if (n1 > 0) G[n1 - 1][n1 - 1] += g;
       if (n2 > 0) G[n2 - 1][n2 - 1] += g;
       if (n1 > 0 && n2 > 0) {
@@ -886,9 +895,10 @@ export function solveCircuitElectricalNetwork(
           const h = Math.max(1e-6, stepH);
           const iPrev = memory.inductorCurrents[comp.id];
           const vPrev = memory.inductorVoltages[comp.id] ?? 0;
-          const geq = Math.max(1e-9, iPrev === undefined ? h / lHenry : h / (2 * lHenry));
+          const beStep = forceBE || iPrev === undefined;
+          const geq = Math.max(1e-9, beStep ? h / lHenry : h / (2 * lHenry));
           stampG(nA, nB, geq);
-          if (iPrev !== undefined) stampCurrentSource(nB, nA, iPrev + geq * vPrev);
+          if (!beStep) stampCurrentSource(nB, nA, (iPrev ?? 0) + geq * vPrev);
         }
       } else if (def.behavior === 'potentiometer') {
         const total = Math.max(100, Number(props.resistance ?? 10000));
@@ -908,9 +918,10 @@ export function solveCircuitElectricalNetwork(
           const h = Math.max(1e-6, stepH);
           const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
           const prevIc = memory.capacitorCurrents[comp.id];
-          const geq = prevIc === undefined ? Math.min(1, cFarads / h) : Math.min(1, (2 * cFarads) / h);
+          const beStep = forceBE || prevIc === undefined;
+          const geq = beStep ? Math.min(1, cFarads / h) : Math.min(1, (2 * cFarads) / h);
           stampResistor(nA, nB, 1 / Math.max(1e-7, geq));
-          stampCurrentSource(nA, nB, prevIc === undefined ? geq * prevVc : geq * prevVc + prevIc);
+          stampCurrentSource(nA, nB, beStep ? geq * prevVc : geq * prevVc + (prevIc ?? 0));
         }
       } else if (junctionById.has(comp.id)) {
         const j = junctionById.get(comp.id)!;
@@ -1126,6 +1137,29 @@ export function solveCircuitElectricalNetwork(
       break;
     }
   }
+    if (stepConverged && !options.dcOp && !forceBE) {
+      // Stiff state change this step? Only meaningful when a reactive element used trap
+      // (a first/backward-Euler step cannot ring, so skip the detector there).
+      const trapUsed = [...compMap.values()].some(
+        ({ comp, def }) =>
+          (def.behavior === 'capacitor' && memory.capacitorCurrents[comp.id] !== undefined) ||
+          (def.behavior === 'inductor' && memory.inductorCurrents[comp.id] !== undefined),
+      );
+      if (trapUsed) {
+        const conducting = (j: Junction, v: number) =>
+          j.isSat * Math.exp(Math.min(v / j.nVt, 80)) > 1e-6 ||
+          (j.isZener === true && j.zenerVoltage !== undefined && v < -j.zenerVoltage);
+        const flipped = junctionList.some(
+          (j) => conducting(j, entryJunctionV.get(j.id) ?? 0) !== conducting(j, diodeGuess.get(j.id) ?? 0),
+        );
+        if (flipped) {
+          forceBE = true;
+          diodeGuess.clear();
+          for (const [k, v] of entryJunctionV) diodeGuess.set(k, v);
+          continue; // re-solve this step as backward Euler
+        }
+      }
+    }
     // Advance trapezoidal state for this accepted step (discarded by the LTE driver on reject).
     for (const { comp, def } of compMap.values()) {
       if (sdkModels.has(comp.id)) continue;
@@ -1143,7 +1177,7 @@ export function solveCircuitElectricalNetwork(
           const vPrev = memory.capacitorVoltages[comp.id] ?? 0;
           const iPrev = memory.capacitorCurrents[comp.id];
           memory.capacitorCurrents[comp.id] =
-            iPrev === undefined ? Math.min(1, cFarads / h) * (vNew - vPrev) : Math.min(1, (2 * cFarads) / h) * (vNew - vPrev) - iPrev;
+            iPrev === undefined || forceBE ? Math.min(1, cFarads / h) * (vNew - vPrev) : Math.min(1, (2 * cFarads) / h) * (vNew - vPrev) - iPrev;
           memory.capacitorVoltages[comp.id] = vNew;
         }
       } else if (def.behavior === 'inductor') {
@@ -1159,7 +1193,7 @@ export function solveCircuitElectricalNetwork(
           const iPrev = memory.inductorCurrents[comp.id];
           const vPrev = memory.inductorVoltages[comp.id] ?? 0;
           memory.inductorCurrents[comp.id] =
-            iPrev === undefined ? (h / lHenry) * vNew : iPrev + (h / (2 * lHenry)) * (vNew + vPrev);
+            iPrev === undefined || forceBE ? (h / lHenry) * vNew : iPrev + (h / (2 * lHenry)) * (vNew + vPrev);
           memory.inductorVoltages[comp.id] = vNew;
         }
       }
@@ -1193,6 +1227,8 @@ export function solveCircuitElectricalNetwork(
       sdkCommitState(spec, env);
     }
     return stepConverged;
+    }
+    return false; // unreachable: the backward-Euler retry always returns
   };
 
   // Adaptive sub-stepping: step-doubling LTE (TRTOL 7, ngspice-style). Only kicks in
