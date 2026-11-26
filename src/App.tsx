@@ -111,6 +111,7 @@ import {
 } from './components/EditorExtraModals';
 import type { ChatMessage } from './services/ai/types';
 import { loadHistory, saveHistory } from './services/ai/history';
+import { applyIfComplete } from './services/ai/applyGuard';
 import { applyOperations, changedLineNumbers, diffFiles, type FileChange } from './services/ai/changes';
 import type { SymbolStyle } from './components/PartArt';
 import { PropertiesModal, PropertyControl } from './components/PropertiesModal';
@@ -670,7 +671,9 @@ export function App() {
 
   const applyAiProject = (applied: TcsProject, notice: string, complete = false) => {
     // All or nothing: refuse anything that did not come from a fully working selection, whatever called us.
-    if (complete !== true) { showToast('Nothing was applied: a selected change failed.'); return; }
+    applyIfComplete(complete, () => applyAiProjectNow(applied, notice), showToast);
+  };
+  const applyAiProjectNow = (applied: TcsProject, notice: string) => {
     // Custom parts live in app state (and localStorage), not inside the project object.
     const { customComponents: nextParts, ...next } = applied;
     const parts = nextParts ?? customComponents;
