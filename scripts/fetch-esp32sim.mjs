@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { setMemoryMax } from './wasm-limits.mjs';
 import { validatePin, checkPatches, installStatus, sha256File } from './esp32sim-lib.mjs';
 
 const ROM_HELP = `esp32sim mask ROMs (Espressif esp-rom-elfs, Apache-2.0; never committed, never bundled in the app)
@@ -77,7 +78,10 @@ for (const o of pin.outputs) {
   const from = path.join(src, o);
   if (!fs.existsSync(from)) { console.error(`build did not produce ${o}`); process.exit(1); }
   const to = path.join(dest, path.basename(o));
-  fs.copyFileSync(from, to);
+  if (to.endsWith('.wasm')) {
+    // Declare the linear-memory maximum in the module itself (see scripts/wasm-limits.mjs); the hash recorded below is of this file.
+    fs.writeFileSync(to, setMemoryMax(new Uint8Array(fs.readFileSync(from)), pin.memoryMaxPages));
+  } else fs.copyFileSync(from, to);
   files[path.basename(o)] = sha256File(to);
 }
 fs.writeFileSync(path.join(dest, 'install.json'), JSON.stringify({ name: pin.name, commit: pin.commit, license: pin.license, patchSha256: pin.patches.map((p) => p.sha256), files, accuracyLabel: pin.accuracyLabel, builtAt: new Date().toISOString() }, null, 2) + '\n');

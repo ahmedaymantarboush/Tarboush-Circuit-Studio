@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { readMemoryLimits } from './wasm-limits.mjs';
 import { createRequire } from 'node:module';
 const { validatePolicy } = createRequire(import.meta.url)('../desktop/esp32simRom.cjs');
 
@@ -21,6 +22,7 @@ export function validatePin(pin) {
   }
   if (!Array.isArray(pin.outputs) || !pin.outputs.length) bad('outputs missing');
   for (const o of pin.outputs) if (o.includes('..') || path.isAbsolute(o)) bad(`unsafe output path ${o}`);
+  if (!Number.isInteger(pin.memoryMaxPages) || pin.memoryMaxPages < 64 || pin.memoryMaxPages > 2048) bad('memoryMaxPages must be an integer 64..2048 (64 KiB pages)');
   if (pin.romElfs !== undefined) validatePolicy(pin.romElfs);
   return pin;
 }
@@ -49,6 +51,13 @@ export function installStatus(pin, dest) {
       const out = path.join(dest, path.basename(o));
       if (!fs.existsSync(out)) return { installed: false, reason: `missing ${path.basename(o)}` };
       if (m.files?.[path.basename(o)] !== sha256File(out)) return { installed: false, reason: `${path.basename(o)} changed since install` };
+    }
+    // The installed engine must itself declare a linear-memory maximum within the pinned bound (an install from before this
+    // rule, or a hand-copied module without one, is reported as not installed).
+    const wasmOut = pin.outputs.find((o) => o.endsWith('.wasm'));
+    if (wasmOut) {
+      const lim = readMemoryLimits(new Uint8Array(fs.readFileSync(path.join(dest, path.basename(wasmOut)))));
+      if (lim.max === null || lim.max > pin.memoryMaxPages) return { installed: false, reason: 'installed engine declares no memory maximum within the pinned bound: run npm run esp32sim:fetch' };
     }
     return { installed: true, reason: 'ok', manifest: m };
   } catch (e) {
