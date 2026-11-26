@@ -1,7 +1,7 @@
 // A board's camera setting (what the camera sees) must survive a project save and load, and a project file must not be able to
 // smuggle anything else in through it (remote picture URLs, extra fields, wrong shapes).
 import { describe, expect, it } from 'vitest';
-import { MAX_CAMERA_IMAGE_CHARS, normalizeTcsProject } from '../services/exportService';
+import { MAX_CAMERA_IMAGE_CHARS, checkCameraImage, normalizeTcsProject } from '../services/exportService';
 
 const raw = (camera?: unknown) => ({
   format: 'tarboush-project', version: 1, exportedAt: '', name: 'cam', activeBoardId: 'b',
@@ -52,5 +52,23 @@ describe('normalizeTcsProject rejects a malformed board.camera', () => {
     expect(load({ source: 'image', imageDataUrl: big })).toEqual({ source: 'pattern' });
     const ok = `data:image/png;base64,${'A'.repeat(MAX_CAMERA_IMAGE_CHARS - 30)}`;
     expect(load({ source: 'image', imageDataUrl: ok })!.imageDataUrl).toBe(ok);
+  });
+  it('data:text/html and data:application/ pictures are rejected on load', () => {
+    for (const bad of ['data:text/html;base64,PHNjcmlwdD4=', 'data:application/pdf;base64,AAAA', 'data:application/javascript,1', 'javascript:alert(1)', 'https://x.test/a.png']) {
+      expect(load({ source: 'image', imageDataUrl: bad })).toEqual({ source: 'pattern' });
+    }
+  });
+  it('the upload check names the reason: ok, too big, or not a picture', () => {
+    expect(checkCameraImage(PNG)).toBe('ok');
+    expect(checkCameraImage(`data:image/png;base64,${'A'.repeat(MAX_CAMERA_IMAGE_CHARS)}`)).toBe('too-big');
+    expect(checkCameraImage('data:text/html;base64,AAAA')).toBe('not-image');
+    expect(checkCameraImage('data:application/pdf;base64,AAAA')).toBe('not-image');
+    expect(checkCameraImage('')).toBe('not-image');
+  });
+  it('the upload check and the load check agree on the boundary', () => {
+    const edge = `data:image/png;base64,${'A'.repeat(MAX_CAMERA_IMAGE_CHARS - 22)}`;
+    expect(edge.length).toBe(MAX_CAMERA_IMAGE_CHARS);
+    expect(checkCameraImage(edge)).toBe('ok');
+    expect(load({ source: 'image', imageDataUrl: edge })!.imageDataUrl).toBe(edge);
   });
 });

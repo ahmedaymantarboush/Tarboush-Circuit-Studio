@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { checkCameraImage } from '../services/exportService';
 import {
   Activity,
   AlertTriangle,
@@ -639,6 +640,35 @@ export const RecordSimModal: React.FC<{
 /* ============================================================================
    6. BOARD OPTIONS MODAL
 ============================================================================ */
+const CAMERA_UPLOAD_TEXT = {
+  EN: { 'too-big': 'That picture is too big (limit about 6 MB). Pick a smaller one; the test pattern stays in use.', 'not-image': 'That file is not a picture. Pick a PNG, JPEG, GIF, WebP or SVG image.' },
+  AR: { 'too-big': 'الصورة كبيرة جدا (الحد حوالي 6 ميجابايت). اختر صورة أصغر، وسيبقى نمط الاختبار مستخدما.', 'not-image': 'هذا الملف ليس صورة. اختر صورة PNG أو JPEG أو GIF أو WebP أو SVG.' },
+} as const;
+
+const CameraImagePicker: React.FC<{ lang?: string; onPick: (url: string) => void }> = ({ lang, onPick }) => {
+  const [problem, setProblem] = useState<'too-big' | 'not-image' | null>(null);
+  return (
+    <>
+      <input
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => {
+            const url = String(r.result);
+            const res = checkCameraImage(url);
+            if (res === 'ok') { setProblem(null); onPick(url); } else setProblem(res);
+          };
+          r.readAsDataURL(f);
+        }}
+      />
+      {problem && <div role="alert" style={{ fontSize: 11.5, color: '#ff6b6b' }}>{CAMERA_UPLOAD_TEXT[lang === 'AR' ? 'AR' : 'EN'][problem]}</div>}
+    </>
+  );
+};
+
 export const BoardOptionsModal: React.FC<{
   board: TcsBoard;
   boardDef: BoardDefinition;
@@ -648,6 +678,7 @@ export const BoardOptionsModal: React.FC<{
   onOpenHexUpload: () => void;
   onDeleteBoard: () => void;
   onClose: () => void;
+  lang?: string;
 }> = ({
   board,
   boardDef,
@@ -657,6 +688,7 @@ export const BoardOptionsModal: React.FC<{
   onOpenHexUpload,
   onDeleteBoard,
   onClose,
+  lang,
 }) => (
   <div className="modal-backdrop" onClick={onClose}>
     <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
@@ -712,17 +744,7 @@ export const BoardOptionsModal: React.FC<{
               <option value="webcam">My computer's webcam (asks permission)</option>
             </select>
             {board.camera?.source === 'image' && (
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  const r = new FileReader();
-                  r.onload = () => onUpdateBoard({ camera: { source: 'image', imageDataUrl: String(r.result) } });
-                  r.readAsDataURL(f);
-                }}
-              />
+              <CameraImagePicker lang={lang} onPick={(url) => onUpdateBoard({ camera: { source: 'image', imageDataUrl: url } })} />
             )}
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
               The preview appears next to the board once the firmware calls <span className="mono">esp_camera_init()</span>. Wrong camera pins fail to probe, exactly like the real driver.
