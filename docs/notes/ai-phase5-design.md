@@ -43,3 +43,6 @@ Origin and key are stored separated by a newline (it cannot occur in a URL or a 
 
 ## Agent loop (branch p5/ai-agent-loop)
 Repairs now have their own budget (2) and no longer share the file-read round limit, so a turn with several read rounds can still be repaired. A `write_file` over a file that was shown to the model clipped at 120,000 characters is dropped with an explanation (it would delete the unseen rest); targeted edits are still allowed. Still open: MAX_TOKENS retry, all-or-nothing apply, prompt-injection delimiting, history compaction.
+
+## Prompt-injection delimiting (branch p5/ai-inject)
+Project data and file contents are wrapped in blocks with a random per-request id (PROJECT_DATA_id, FILE_DATA_id). Project name, labels, paths, custom part names and fault text are flattened to one line, so they cannot start a fake section or forge the closing marker. This lowers the risk; it does not remove it, because the model may still follow text inside data. The real protection is that nothing is applied without the user approving the proposal. Full diff display of proposals in the UI is not done yet.
