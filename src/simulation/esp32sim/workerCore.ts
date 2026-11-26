@@ -11,6 +11,8 @@ export interface WorkerInit {
   inputPins: number[];
   vdd?: number;
   flashMb?: number;
+  /** The engine's esp32sim.wasm bytes (already hash-verified by the desktop process). */
+  wasm?: Uint8Array;
 }
 export interface WorkerAdvance { cmd: 'advance'; seq: number; dtMs: number; volts: Record<number, number> }
 export interface WorkerDispose { cmd: 'dispose' }

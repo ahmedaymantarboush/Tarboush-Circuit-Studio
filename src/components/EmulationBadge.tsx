@@ -1,18 +1,20 @@
 import React, { useEffect, useState } from 'react';
 
-export type EmuLevel = 'emulated' | 'experimental' | 'interpreted';
-const CLS: Record<EmuLevel, string> = { emulated: 'chip chip-green', interpreted: 'chip chip-amber', experimental: 'chip chip-red' };
+export type EmuLevel = 'emulated' | 'experimental' | 'interpreted' | 'modeled';
+const CLS: Record<EmuLevel, string> = { emulated: 'chip chip-green', interpreted: 'chip chip-amber', experimental: 'chip chip-red', modeled: 'chip chip-amber' };
 
 /** What the simulator is really doing for a board, in words an ordinary user can read. */
 export const EMU_TEXT: Record<'EN' | 'AR', Record<EmuLevel, { label: string; tip: string }>> = {
   EN: {
     emulated: { label: 'Real chip', tip: "The chip's real machine code is run, instruction by instruction. What you see is what the real chip would do (timing is simulated, not measured on hardware)." },
     interpreted: { label: 'Simplified', tip: 'Your source code is read by a simple interpreter. It is not the real machine, so timing, memory and low-level details can differ from a real board.' },
+    modeled: { label: 'Generic model', tip: 'Machine code runs on an emulator built from public specifications. It is a generic model: timing is simulated, not cycle-exact and not measured on hardware, and some peripherals are missing.' },
     experimental: { label: 'Limited', tip: 'Only a few machine instructions work here. Most real firmware will not run correctly.' },
   },
   AR: {
     emulated: { label: 'الشريحة الحقيقية', tip: 'بيشغّل كود الشريحة الحقيقي تعليمة تعليمة. اللي بتشوفه هو اللي الشريحة الحقيقية هتعمله (التوقيت محاكاة مش مقاس على جهاز حقيقي).' },
     interpreted: { label: 'مبسّط', tip: 'الكود بتاعك بيتقرا بمفسّر بسيط. ده مش الجهاز الحقيقي، فالتوقيت والذاكرة والتفاصيل الدقيقة ممكن تفرق عن لوحة حقيقية.' },
+    modeled: { label: 'نموذج عام', tip: 'كود الشريحة بيشتغل على محاكي مبني من مواصفات عامة. ده نموذج عام: التوقيت بيتحاكى مش دقيق لكل دورة ومش مقاس على جهاز حقيقي، وبعض الأجزاء الطرفية مش موجودة.' },
     experimental: { label: 'محدود', tip: 'تعليمات قليلة بس هي اللي شغالة هنا. أغلب البرامج الحقيقية مش هتشتغل صح.' },
   },
 };

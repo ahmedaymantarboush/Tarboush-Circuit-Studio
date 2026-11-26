@@ -8,6 +8,7 @@
 import type { CpuDebugSnapshot } from '../../types/circuit';
 import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
+import type { BoardMonitor } from '../monitor';
 import type { WorkerMsgOut } from './workerCore';
 
 export interface WorkerPort {
@@ -22,6 +23,8 @@ export interface AsyncEsp32RunnerOptions {
   boardId: string;
   board: string;
   app: Uint8Array;
+  /** esp32sim.wasm bytes for the worker (sent once in init). */
+  wasm?: Uint8Array;
   outputPins?: number[];
   inputPins?: number[];
   vdd?: number;
@@ -58,7 +61,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.readyP.catch(() => undefined);
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
     o.port.onerror = (e) => this.fail(e instanceof Error ? e : new Error(String((e as { message?: string })?.message ?? e)));
-    o.port.postMessage({ cmd: 'init', board: o.board, boardId: o.boardId, app: o.app, outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3 });
+    o.port.postMessage({ cmd: 'init', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3 });
   }
 
   ready(): Promise<void> { return this.readyP; }
@@ -126,6 +129,15 @@ export class AsyncEsp32Runner implements BoardRunner {
   }
 
   getPinDrives(): Record<string, McuPinDriveState> { return this.drives; }
+
+  /** Level 'modeled': a machine-code emulator of a generic model, not the real chip and not cycle-exact. */
+  getMonitor(): BoardMonitor {
+    return {
+      engine: 'esp32sim worker (generic-model)', level: 'modeled',
+      summary: [['Engine', 'esp32sim (generic model)'], ['Simulated cycles', String(this.cycles)], ['Emulated ms', String(Math.round(this.s.emulatedMs))], ['Dropped ms', String(Math.round(this.s.droppedMs))]],
+      groups: [], regions: [], variables: [], tasks: [],
+    };
+  }
 
   stats() {
     return { ...this.s, pendingMs: this.pendingMs, inFlight: this.inFlight, rtf: this.s.workerWallMs > 0 ? this.s.emulatedMs / this.s.workerWallMs : 0 };
