@@ -11,7 +11,7 @@ const FORBIDDEN_WORDS = /\b(test|tests|testing|trial|demo|demos|todo|sample|samp
 const NEW_IOT_IDS = [
   'esp32-s3-camera-viewer', 'i2s-microphone-level-meter', 'i2s-speaker-tone-player', 'voice-activated-led',
   'nfc-card-reader', 'motion-triggered-vibration-alert', 'oled-clock-with-rtc', 'led-strip-controller',
-  'data-logger-to-sd-card',
+  'data-logger-to-sd-card', 'sh1106-analog-gauge', 'ntag215-access-badge',
 ];
 const kinds = new Set(COMPONENT_CATALOG.map((c) => c.kind));
 const boards = new Map(MCU_CATALOG.map((b) => [b.kind, b]));
@@ -179,5 +179,35 @@ describe('weather station sample reads its DHT22 (no hardcoded readings)', () =>
     expect(s).toContain('Temp: -5.5');
     expect(s).toContain('RH: 12');
     expect(s).not.toContain('24.5');
+  });
+});
+
+describe('NTAG215 Access Badge: UID compare really works (byte loop, not memcmp)', () => {
+  const entry = () => DEMO_PROJECTS.find((d) => d.id === 'ntag215-access-badge')!;
+  const run40 = (mutate?: (p: ReturnType<typeof entry>['project']) => void) => {
+    const proj = JSON.parse(JSON.stringify(entry().project));
+    mutate?.(proj);
+    const e = new SimulationEngine(proj);
+    for (let i = 0; i < 40; i++) e.step(20);
+    return { serial: Object.values(e.getSerialLogs()).join('\n'), states: e.getTelemetry().componentStates };
+  };
+
+  it('the badge UID grants access: granted on serial, green LED lit, red dark', () => {
+    const { serial, states } = run40();
+    expect(serial).toContain('access granted');
+    expect(serial).not.toContain('access denied');
+    expect(states.led1?.lit).toBe(true);
+    expect(states.led2?.lit ?? false).toBe(false);
+  });
+
+  it('a wrong UID is denied: denied on serial, red LED lit, green dark', () => {
+    const { serial, states } = run40((p) => {
+      const tag = p.components.find((c: { kind: string }) => c.kind === 'ntag215-card')!;
+      tag.props = { ...tag.props, uid: '04:AA:BB:CC:DD:EE:FF:88' };
+    });
+    expect(serial).toContain('access denied');
+    expect(serial).not.toContain('access granted');
+    expect(states.led2?.lit).toBe(true);
+    expect(states.led1?.lit ?? false).toBe(false);
   });
 });
