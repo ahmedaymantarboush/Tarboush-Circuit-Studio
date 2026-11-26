@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { SimulationEngine } from '../simulation/simulationEngine';
+import { normalizeTcsProject } from '../services/exportService';
 
 // STM32-base WeAct Black Pill pages, header 1 and header 2 tables and "User LED PC13, Mode Sink" (opened 2026-11-26):
 // https://stm32-base.org/boards/STM32F401CCU6-WeAct-Black-Pill-V1.2.html and https://stm32-base.org/boards/STM32F411CEU6-WeAct-Black-Pill-V2.0.html
@@ -69,5 +70,19 @@ describe.each(['stm32f401-blackpill', 'stm32f411-blackpill'])('%s keeps what wor
     // PB0/PB1: ADC1 IN8/IN9 (QA). PB10/PB11: USART3 does not exist on F401/F411.
     const allowed = new Set(['PB0', 'PB1', 'PB10', 'PB11']);
     for (const q of bp) { const m = d.find((x) => x.id === q.id); if (m && !allowed.has(q.id)) expect([q.id, m.type]).toEqual([q.id, q.type]); }
+  });
+});
+
+describe.each(kinds)('%s saved projects wired to Blue Pill pins', (k) => {
+  const mk = (pin: string) => normalizeTcsProject(JSON.parse(JSON.stringify({
+    format: 'tarboush-project', version: 1, exportedAt: '', name: 'old', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: k, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [] }, components: [{ id: 'l1', kind: 'led-red', x: 0, y: 0 }],
+    wires: [{ id: 'w1', from: { nodeId: 'b', pinId: pin }, to: { nodeId: 'l1', pinId: 'A' } }] })));
+  it('a wire on PB11 (a Blue Pill pin the Black Pill lacks) is kept with one note; PB10, PB12 and PA0 load clean', () => {
+    const r = mk('PB11');
+    expect(r.project.wires).toHaveLength(1);
+    expect(r.diagnostics.filter((d) => d.includes('does not have'))).toHaveLength(1);
+    for (const ok of ['PB10', 'PB12', 'PA0']) expect(mk(ok).diagnostics.filter((d) => d.includes('does not have'))).toEqual([]);
   });
 });
