@@ -12,7 +12,7 @@ export const MPEN = {
   savedTitle: 'Browser-Saved Workspaces ({0})',
   savedEmpty: 'No browser snapshots saved yet. Click "Save" above or press Ctrl+S inside the Editor to snapshot any project here.',
   savedAt: 'Saved {0}', deleteSnap: 'Delete Snapshot',
-  counts: '{0} Board(s) · {1} Parts · {2} Wires', openWorkspace: 'Open Workspace',
+  openWorkspace: 'Open Workspace',
   customTitle: 'My Custom & Edited Components ({0})', createComp: 'Create New Component',
   customEmpty: 'Zero custom components saved yet. Create a brand new sensor/IC or edit any built-in component inside Part Studio or Datasheet Browser!',
   pins: '{0} pins', behavior: 'Behavior: {0}', editPart: 'Edit Part', placeInEditor: 'Place in Editor',
@@ -30,7 +30,7 @@ export const MPAR: Record<MPKey, string> = {
   savedTitle: 'النسخ المحفوظة في المتصفح ({0})',
   savedEmpty: 'لسه مفيش نسخ محفوظة في المتصفح. دوس "احفظ" فوق أو اضغط Ctrl+S جوه المحرر عشان تحفظ نسخة من أي مشروع هنا.',
   savedAt: 'اتحفظ {0}', deleteSnap: 'امسح النسخة',
-  counts: '{0} بورد · {1} قطعة · {2} سلك', openWorkspace: 'افتح المشروع',
+  openWorkspace: 'افتح المشروع',
   customTitle: 'القطع اللي عملتها أو عدّلتها ({0})', createComp: 'اعمل قطعة جديدة',
   customEmpty: 'لسه مفيش قطع من عندك. اعمل حساس أو شريحة جديدة، أو عدّل أي قطعة جاهزة من استوديو القطع أو متصفح الداتاشيت!',
   pins: '{0} رجل', behavior: 'السلوك: {0}', editPart: 'عدّل القطعة', placeInEditor: 'حطها في المحرر',
@@ -40,4 +40,15 @@ export function makeMP(lang: string | undefined) {
   const table: Record<MPKey, string> = ar ? MPAR : (MPEN as Record<MPKey, string>);
   return (k: MPKey, ...v: (string | number)[]) =>
     table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
+}
+
+const arCount = (n: number, one: string, two: string, few: string, many: string) =>
+  n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `\u2068${n}\u2069 ${few}` : `\u2068${n}\u2069 ${many}`;
+/** "1 Board · 4 Parts · 11 Wires" with the right singular or plural, in English or Arabic. */
+export function formatCounts(lang: string | undefined, boards: number, parts: number, wires: number): string {
+  if (lang === 'AR') {
+    return [arCount(boards, 'بورد واحد', 'بوردين', 'بوردات', 'بورد'), arCount(parts, 'قطعة واحدة', 'قطعتين', 'قطع', 'قطعة'), arCount(wires, 'سلك واحد', 'سلكين', 'أسلاك', 'سلك')].join(' · ');
+  }
+  const f = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  return `${f(boards, 'Board')} · ${f(parts, 'Part')} · ${f(wires, 'Wire')}`;
 }

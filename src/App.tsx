@@ -1261,6 +1261,7 @@ export function App() {
           )}
           {route === 'about' && (
             <AboutPage
+              lang={uiLang}
               onNavigate={navigate}
               onOpenUserProject={handleOpenUserProject}
             />

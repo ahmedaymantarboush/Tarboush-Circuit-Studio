@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { MPEN, MPAR, makeMP } from '../services/myProjectsStrings';
+import { MPEN, MPAR, makeMP, formatCounts } from '../services/myProjectsStrings';
 import { MyProjectsPage } from '../pages/MyProjectsPage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,7 +42,7 @@ describe('My Projects page strings', () => {
       expect(t).toContain(MPAR.title);
       expect(t).not.toContain(MPEN.title); expect(t).not.toContain('Open in Studio Editor'); expect(t).not.toContain('New Project');
       expect(t).not.toMatch(/Browser-Saved|Create New Component|Import \.TCS/);
-      if (withData) { expect(t).toContain(makeMP('AR')('counts', 1, 2, 1)); expect(host.querySelector('button[title="' + MPAR.deleteSnap + '"]')).not.toBeNull(); }
+      if (withData) { expect(t).toContain(formatCounts('AR', 1, 2, 1)); expect(host.querySelector('button[title="' + MPAR.deleteSnap + '"]')).not.toBeNull(); }
     });
   }
   it('no fixed colours on the page', () => {
@@ -53,7 +53,7 @@ describe('My Projects page strings', () => {
   });
   it('the sample card never lists parts it might not have; it shows the real counts', () => {
     const t = mount('EN', false, { boards: 1, parts: 4, wires: 11 }).textContent ?? '';
-    expect(t).toContain('1 Board(s) · 4 Parts · 11 Wires');
+    expect(t).toContain('1 Board · 4 Parts · 11 Wires');
     expect(t).not.toMatch(/resistor|PN532|BME280|115200|LED/i);
     expect(MPEN.intro).not.toContain('`');
   });

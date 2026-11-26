@@ -1,4 +1,4 @@
-import { makeMP } from '../services/myProjectsStrings';
+import { makeMP, formatCounts } from '../services/myProjectsStrings';
 import React from 'react';
 import {
   Cpu,
@@ -91,7 +91,7 @@ export const MyProjectsPage: React.FC<Props> = ({
             <span className="chip">{t('sampleTag')}</span>
           </div>
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>{t('localBlurb')}</div>
-          {sampleCounts && <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>{t('counts', sampleCounts.boards, sampleCounts.parts, sampleCounts.wires)}</div>}
+          {sampleCounts && <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>{formatCounts(lang, sampleCounts.boards, sampleCounts.parts, sampleCounts.wires)}</div>}
         </div>
         <button className="btn btn-success" onClick={onOpenUserProject}>
           {t('openStudio')}
@@ -116,7 +116,7 @@ export const MyProjectsPage: React.FC<Props> = ({
                 </button>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 8 }}>
-                {t('counts', entry.project.boards.length, entry.project.components.length, entry.project.wires.length)}
+                {formatCounts(lang, entry.project.boards.length, entry.project.components.length, entry.project.wires.length)}
               </div>
               <button className="btn btn-sm btn-primary" style={{ marginTop: 10 }} onClick={() => onLoadSavedProject(entry.project)}>
                 {t('openWorkspace')} {lang === 'AR' ? '←' : '→'}

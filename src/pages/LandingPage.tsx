@@ -162,7 +162,7 @@ export const LandingPage: React.FC<Props> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Cpu size={16} color="#FF9852" />
-                <b style={{ fontSize: 13 }}>Live Workspace Preview · my-test-project</b>
+                <b style={{ fontSize: 13 }}>Live Workspace Preview · built-in sample</b>
               </div>
               <span className="chip chip-green">ESP-IDF Running</span>
             </div>
@@ -417,7 +417,7 @@ export const LandingPage: React.FC<Props> = ({
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button className="btn btn-success" onClick={onOpenUserProject}>
-                <FolderOpen size={14} /> Open my-test-project
+                <FolderOpen size={14} /> Open the built-in sample
               </button>
               <button className="btn btn-primary" onClick={() => onOpenExample('esp32-weather-station')}>
                 <Sliders size={14} /> Open Weather Station Demo
