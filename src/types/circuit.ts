@@ -307,6 +307,8 @@ export interface BoardDefinition {
   hasUsb?: boolean;
   isBareMcu?: boolean;
   builtInLedGpio?: number;
+  /** The on-board LED is wired from the supply to the pin, so it lights when the pin is LOW (Blue Pill PC13). */
+  builtInLedActiveLow?: boolean;
   camera?: CameraSpec;
   isCustom?: boolean;
   isEdited?: boolean;

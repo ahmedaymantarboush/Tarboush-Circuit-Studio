@@ -45,7 +45,7 @@ import type {
   TcsProject,
   TcsWire,
 } from '../types/circuit';
-import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { getBoardDefinition, builtInLedLit } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import type { PeripheralVisualState } from '../simulation/simulationEngine';
 
@@ -812,7 +812,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           const ledGpio = def.builtInLedGpio;
           const builtInPin = ledGpio !== undefined ? def.pins.find((p) => p.gpioNumber === ledGpio) : undefined;
           const builtInV = builtInPin ? telemetry.nodeVoltages[`${board.id}:${builtInPin.id}`] ?? 0 : 0;
-          const builtInOn = builtInV >= 1.65;
+          const builtInOn = builtInPin !== undefined && builtInLedLit(def, builtInV);
 
           return (
             <div
