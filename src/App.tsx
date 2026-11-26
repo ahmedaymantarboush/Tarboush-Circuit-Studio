@@ -1,5 +1,6 @@
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
+import { FolderTreePanel } from './components/FolderTreePanel';
 import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
@@ -340,6 +341,7 @@ export function App() {
   const [cpuSnapshots, setCpuSnapshots] = useState<CpuDebugSnapshot[]>([]);
 
   const [showGitHub, setShowGitHub] = useState(false);
+  const [showFolder, setShowFolder] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -1112,9 +1114,11 @@ export function App() {
         onNavigate={navigate}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onNewProject={() => setShowNewProjectModal(true)}
+        onOpenFolder={() => setShowFolder(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
-      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.status === 'ready' ? workspace.markDiskChanged : undefined} />}
+      {showFolder && <FolderTreePanel ws={workspace} lang={uiLang} onClose={() => setShowFolder(false)} />}
+      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.markDiskChanged} />}
 
       {/* ALL SITE / PLATFORM PAGES */}
       {!isWorkspaceRoute && (
