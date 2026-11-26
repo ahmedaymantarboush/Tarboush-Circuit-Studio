@@ -77,4 +77,4 @@ The newest turn is never dropped whole: if it alone is over budget its oldest me
 
 A scripted fake provider runs ask, preview, apply, undo on a real sample project (aiEndToEnd.test.ts). The undo stack in that test is a copy of the one in App.tsx, so it shows the AI result is undo-safe, not that the Undo button is wired. The system prompt now states: all-or-nothing apply, clipped long files, shortened chat history, and that a wired pin cannot be removed from a part definition.
 
-Known gap, not fixed: custom part definitions live in app state, outside the undo history. Undoing an AI apply that created or changed a part restores the project but leaves the new part definition in place.
+Known gap, fixed in p5/ai-undoparts: custom part definitions live in app state, outside the undo history. `partsUndo.ts` remembers which parts went with each project object, and App's undo/redo restore them.
