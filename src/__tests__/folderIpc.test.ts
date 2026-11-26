@@ -66,4 +66,23 @@ describe('folder IPC', () => {
       expect((await call(c, a)).ok).toBe(false);
     }
   });
+  it('fs errors become generic messages: a missing file, a folder read as a file and a bad write never show a real path', async () => {
+    const { call } = rig(); picked = proj; const { data: { rootId } } = await call('folder:pick');
+    const missing = await call('folder:read', { rootId, path: 'src/nope.txt' });
+    expect(missing).toEqual({ ok: false, error: { message: 'File or folder not found.' } });
+    const asFile = await call('folder:read', { rootId, path: 'src' });
+    expect(asFile.ok).toBe(false); expect(JSON.stringify(asFile)).not.toContain(tmp); expect(JSON.stringify(asFile)).not.toMatch(/ENOENT|EISDIR|\/tmp|\\/);
+    const badWrite = await call('folder:write', { rootId, path: 'no-such-dir/x.txt', text: 'x' });
+    expect(badWrite.ok).toBe(false); expect(JSON.stringify(badWrite)).not.toContain(tmp);
+    const listMissing = await call('folder:list', { rootId, path: 'ghost' });
+    expect(listMissing).toEqual({ ok: false, error: { message: 'File or folder not found.' } });
+  });
+  it('safeMessage: unknown errors, even ones that embed a path, become a fixed sentence; our own validation messages pass', () => {
+    const { safeMessage } = require_('../../desktop/folderIpc.cjs');
+    expect(safeMessage(new Error(`something at ${proj}/x broke`))).toBe('Folder operation failed.');
+    expect(safeMessage(Object.assign(new Error(`EACCES: permission denied, open '${proj}/x'`), { code: 'EACCES' }))).toBe('Permission denied.');
+    expect(safeMessage(new Error('file too large'))).toBe('file too large');
+    expect(safeMessage(new Error('path is outside the project root'))).toBe('path is outside the project root');
+    expect(safeMessage(null)).toBe('Folder operation failed.');
+  });
 });

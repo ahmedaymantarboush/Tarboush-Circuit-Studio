@@ -2,7 +2,8 @@
 // IPC for the local project folder (Phase 2). Fixed allowlist, same rules as vcsIpc: only the app's own main frame
 // may call, every argument is checked key by key, and replies are plain data. The renderer never sends an absolute
 // path: a root only exists after the native folder dialog (folder:pick), and every other call is (rootId, relative path),
-// which folderRoot.cjs confines to that root and refuses for .git and node_modules segments.
+// which folderRoot.cjs confines to that root and refuses for .git and node_modules segments. Error replies are mapped
+// to fixed messages by safeMessage (Node fs errors embed the real absolute path, so they are never passed through).
 const { pickRoot } = require('./folderRoot.cjs');
 
 const ID = { type: 'string', max: 64, id: true };
@@ -16,6 +17,21 @@ const SPECS = {
 };
 const CHANNELS = Object.keys(SPECS);
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// Replies carry a generic message, never the raw error: Node fs errors contain the absolute path
+// ("ENOENT: no such file or directory, open '/home/me/proj/x'"). Only messages we wrote ourselves pass through,
+// and only when they contain no path separator; everything else becomes a fixed sentence.
+const FS_MESSAGES = {
+  ENOENT: 'File or folder not found.', ENOTDIR: 'Not a folder.', EISDIR: 'That is a folder, not a file.',
+  EACCES: 'Permission denied.', EPERM: 'Permission denied.', EEXIST: 'Already exists.', ENOSPC: 'The disk is full.', EMFILE: 'Too many open files.',
+};
+const OWN_MESSAGE = /^(invalid path: [a-zA-Z ]+|path is outside the project root|path is not allowed: [.a-z_ ]+ off limits|file too large|unknown root|content must be text|import too large: [a-z -]+|Not allowed from this page\.|Invalid root\.|Invalid arguments?\.|Unknown argument: \w+|Invalid argument: \w+|Argument too long: \w+|Missing argument: \w+|This call takes no arguments\.)$/;
+function safeMessage(e) {
+  const code = e && typeof e.code === 'string' ? e.code : '';
+  if (FS_MESSAGES[code]) return FS_MESSAGES[code];
+  const m = String((e && e.message) || '');
+  return OWN_MESSAGE.test(m) ? m : 'Folder operation failed.';
+}
 
 function validate(spec, args) {
   if (Object.keys(spec.keys).length === 0) {
@@ -58,11 +74,10 @@ function registerFolderIpc({ ipcMain, isAppFrame, registry, dialog, getWindow = 
         const data = await impl[channel](validate(SPECS[channel], args));
         return { ok: true, data: data ?? null };
       } catch (e) {
-        // Only the message: no stack, and no absolute paths (the registry's own errors never include one).
-        return { ok: false, error: { message: String((e && e.message) || 'Failed.') } };
+        return { ok: false, error: { message: safeMessage(e) } };
       }
     });
   }
 }
 
-module.exports = { registerFolderIpc, CHANNELS };
+module.exports = { registerFolderIpc, CHANNELS, safeMessage };
