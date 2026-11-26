@@ -34,6 +34,7 @@ The capacitor equation i = C dv/dt with trapezoidal integration (same engine as 
 - Ideal: no ESR, no tan delta loss, no leakage (the sheet allows 0.03CV after 1 minute), no tolerance, no temperature behaviour.
 - No rated voltage on the part, so no overvoltage warning. Reverse voltage only warns; the capacitor keeps acting as a normal capacitor.
 - The catalog slider range is 1 to 4700 uF, narrower than the series.
+- Numerical floor: the capacitor's companion conductance is never below 1e-7 S (a 10 Mohm path) and C is never below 1 nF in the solver. Only a capacitor under about 2 nF at a 20 ms step can touch the floor, and `src/__tests__/capFloor.test.ts` shows it adds no DC leak (1 nF in series with 100 Mohm reads under 1 mV at steady state) and that 1 nF into 10 Mohm follows 5 x exp(-t/RC) within 3 percent. The floor itself is an engine choice, not a sheet value.
 - Windows and macOS are unverified.
 
 ## Status
