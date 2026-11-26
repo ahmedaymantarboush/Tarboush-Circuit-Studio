@@ -287,7 +287,7 @@ export class SimulationEngine {
           this.peripheralState.cameras[board.id] = st;
         },
         onShiftOut: (val, meta) => {
-          const net = buildNets(this.project);
+          const net = this.nets();
           const gpioNet = (gpio: number) => {
             const pin = def.pins.find((p) => p.gpioNumber === gpio);
             return pin ? net(board.id, pin.id) : null;
@@ -311,7 +311,7 @@ export class SimulationEngine {
         onPinWrite: (gpio, high) => {
           const pin = def.pins.find((p) => p.gpioNumber === gpio);
           if (!pin) return;
-          const net = buildNets(this.project);
+          const net = this.nets();
           const pinNet = net(board.id, pin.id);
           for (const r of this.project.components) {
             if (r.kind !== 'ic-74hc595') continue;
@@ -326,6 +326,16 @@ export class SimulationEngine {
       });
       this.runners.set(board.id, runner);
     }
+  }
+
+  private netsCache?: { project: TcsProject; wires: unknown; wireCount: number; net: ReturnType<typeof buildNets> };
+  /** Net lookup for the current project, rebuilt only when the project or its wires change (it runs on every GPIO edge). */
+  private nets() {
+    const c = this.netsCache;
+    if (c && c.project === this.project && c.wires === this.project.wires && c.wireCount === this.project.wires.length) return c.net;
+    const net = buildNets(this.project);
+    this.netsCache = { project: this.project, wires: this.project.wires, wireCount: this.project.wires.length, net };
+    return net;
   }
 
   private shiftRegState(id: string) {
