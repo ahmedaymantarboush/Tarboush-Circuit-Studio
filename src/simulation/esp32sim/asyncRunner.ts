@@ -30,7 +30,16 @@ export interface AsyncEsp32RunnerOptions {
   vdd?: number;
   readPinVoltage?: (pin: number) => number;
   maxQueuedMs?: number;
+  /** A worker that has not posted ready by then is terminated (default 20 s: the engine is a 4.8 MB wasm). */
+  readyTimeoutMs?: number;
+  /** A worker that has not answered an advance by then is terminated (default 2 s for at most 100 ms of emulation). */
+  advanceTimeoutMs?: number;
+  clock?: { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(id: unknown): void };
 }
+
+const MAX_DRIVES = 64;
+const MAX_ERROR_CHARS = 200;
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export class AsyncEsp32Runner implements BoardRunner {
   private readonly port: WorkerPort;
@@ -44,6 +53,10 @@ export class AsyncEsp32Runner implements BoardRunner {
   private seq = 0;
   private isReady = false;
   private err: Error | null = null;
+  private closed = false;
+  private timer: unknown = null;
+  private readonly clock: NonNullable<AsyncEsp32RunnerOptions['clock']>;
+  private readonly advanceTimeoutMs: number;
   private cycles = 0;
   private idle: Array<() => void> = [];
   private readonly readyP: Promise<void>;
@@ -57,11 +70,26 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.inputPins = o.inputPins ?? [];
     this.readPinVoltage = o.readPinVoltage ?? (() => 0);
     this.maxQueuedMs = o.maxQueuedMs ?? 100;
+    this.clock = o.clock ?? { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
+    this.advanceTimeoutMs = o.advanceTimeoutMs ?? 2000;
     this.readyP = new Promise((res, rej) => { this.resolveReady = res; this.rejectReady = rej; });
     this.readyP.catch(() => undefined);
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
     o.port.onerror = (e) => this.fail(e instanceof Error ? e : new Error(String((e as { message?: string })?.message ?? e)));
+    this.arm(o.readyTimeoutMs ?? 20000, 'The ESP32 worker did not become ready in time');
     o.port.postMessage({ cmd: 'init', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3 });
+  }
+
+  private arm(ms: number, why: string): void {
+    this.disarm();
+    this.timer = this.clock.setTimeout(() => {
+      this.timer = null;
+      this.fail(new Error(why), true);
+    }, ms);
+  }
+
+  private disarm(): void {
+    if (this.timer !== null) { this.clock.clearTimeout(this.timer); this.timer = null; }
   }
 
   ready(): Promise<void> { return this.readyP; }
@@ -75,22 +103,34 @@ export class AsyncEsp32Runner implements BoardRunner {
   }
 
   private pump(): void {
-    if (this.inFlight || this.pendingMs <= 0 || !this.isReady || this.err) return;
+    if (this.inFlight || this.pendingMs <= 0 || !this.isReady || this.err || this.closed) return;
     const volts: Record<number, number> = {};
     for (const p of this.inputPins) volts[p] = this.readPinVoltage(p);
     const dtMs = this.pendingMs;
     this.pendingMs = 0;
     this.inFlight = true;
     this.s.messagesSent++;
+    this.arm(this.advanceTimeoutMs, 'The ESP32 worker is unresponsive');
     this.port.postMessage({ cmd: 'advance', seq: ++this.seq, dtMs, volts });
   }
 
   private onMessage(m: WorkerMsgOut): void {
+    if (this.closed || this.err) return; // late messages after dispose or failure change nothing
+    if (!isRec(m)) return this.fail(new Error('The ESP32 worker sent a malformed message'), true);
     if (m.t === 'ready') {
+      if (this.isReady) return this.fail(new Error('The ESP32 worker sent ready twice'), true);
+      this.disarm();
       this.isReady = true;
       this.resolveReady();
       this.pump();
     } else if (m.t === 'drives') {
+      const ok = this.inFlight && m.seq === this.seq && isRec(m.drives) && Object.keys(m.drives).length <= MAX_DRIVES
+        && Number.isFinite(m.cycles) && Number.isFinite(m.emuMs) && Number.isFinite(m.wallMs);
+      if (!ok) {
+        const why = !this.inFlight || m.seq !== this.seq ? 'sequence mismatch' : 'invalid frame';
+        return this.fail(new Error(`The ESP32 worker sent a bad frame (${why})`), true);
+      }
+      this.disarm();
       this.drives = m.drives;
       this.cycles = m.cycles;
       this.inFlight = false;
@@ -100,14 +140,19 @@ export class AsyncEsp32Runner implements BoardRunner {
       this.pump();
       this.notifyIdle();
     } else if (m.t === 'error') {
-      this.fail(new Error(m.message));
+      this.fail(new Error(String(m.message).slice(0, MAX_ERROR_CHARS)), true);
+    } else {
+      this.fail(new Error('The ESP32 worker sent an unknown message'), true);
     }
   }
 
-  private fail(e: Error): void {
+  private fail(e: Error, terminate = false): void {
+    if (this.closed) return;
+    this.disarm();
     this.err = e;
     this.rejectReady(e);
     this.inFlight = false;
+    if (terminate) { try { void Promise.resolve(this.port.terminate?.()).catch(() => undefined); } catch { /* already gone */ } }
     this.notifyIdle();
   }
 
@@ -148,6 +193,8 @@ export class AsyncEsp32Runner implements BoardRunner {
   }
 
   async dispose(): Promise<void> {
+    this.closed = true;
+    this.disarm();
     try { this.port.postMessage({ cmd: 'dispose' }); } catch { /* port already closed */ }
     await this.port.terminate?.();
   }
