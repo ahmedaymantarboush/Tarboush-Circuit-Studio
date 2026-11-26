@@ -104,7 +104,7 @@ describe('proposal card: files changed count and risk lines, EN and AR', () => {
   }
   it('English', () => {
     const h = show('EN');
-    expect(h.querySelector('[data-testid="files-summary"]')!.textContent).toContain('3 files changed');
+    expect(h.querySelector('[data-testid="files-summary"]')!.textContent).toContain('Files changed: 3');
     expect(h.querySelector('[data-testid="risk-network"]')!.textContent).toBe('⚠ Adds network code in: uno/net.ino Read these files first.');
     expect(h.querySelector('[data-testid="risk-files"]')!.textContent).toBe('⚠ Adds file-access or code-running calls in: uno/io.py Read these files first.');
   });
@@ -116,7 +116,7 @@ describe('proposal card: files changed count and risk lines, EN and AR', () => {
   });
   it('a harmless proposal shows the count and no warning', () => {
     const h = show('EN', [ops[2]]);
-    expect(h.querySelector('[data-testid="files-summary"]')!.textContent).toContain('1 file changed');
+    expect(h.querySelector('[data-testid="files-summary"]')!.textContent).toContain('Files changed: 1');
     expect(h.querySelector('[data-testid="risk-network"]')).toBeNull();
     expect(h.querySelector('[data-testid="risk-files"]')).toBeNull();
   });

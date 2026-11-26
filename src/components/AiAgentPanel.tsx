@@ -267,7 +267,7 @@ export const Proposal: React.FC<{
 
       {fileChanges.length > 0 && (
         <div data-testid="files-summary" style={{ fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span>{t('rkFiles', fileChanges.length, fileChanges.length === 1 ? '' : 's')}</span>
+          <span>{t('rkFiles', fileChanges.length)}</span>
           {risk.network.length > 0 && <span data-testid="risk-network" style={{ color: 'var(--syn-warn)' }}>⚠ {t('rkNet', risk.network.join(', '))} {t('rkRead')}</span>}
           {risk.files.length > 0 && <span data-testid="risk-files" style={{ color: 'var(--syn-warn)' }}>⚠ {t('rkFs', risk.files.join(', '))} {t('rkRead')}</span>}
         </div>
