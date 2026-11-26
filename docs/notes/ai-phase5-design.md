@@ -60,3 +60,9 @@ A reply cut off by the token limit (Gemini MAX_TOKENS, OpenAI-compatible finish_
 ## History compaction (p5/ai-history)
 
 Every request used to send the whole saved chat (up to 200 messages). `compactHistory` in `history.ts` now bounds it: each earlier message is cut to 2,000 characters, then the oldest turns are dropped until the rest fits 20,000 characters. The history still starts with a user turn and alternates roles, and the first kept turn says how many earlier messages were left out. The new request and the project context are added after this step, so they are always sent. The saved chat on disk is unchanged. Limits are character counts, not tokens, and were chosen by judgement, not measured against a provider.
+
+## End-to-end dry run and prompt audit (p5/ai-e2e)
+
+A scripted fake provider runs ask, preview, apply, undo on a real sample project (aiEndToEnd.test.ts). The undo stack in that test is a copy of the one in App.tsx, so it shows the AI result is undo-safe, not that the Undo button is wired. The system prompt now states: all-or-nothing apply, clipped long files, shortened chat history, and that a wired pin cannot be removed from a part definition.
+
+Known gap, not fixed: custom part definitions live in app state, outside the undo history. Undoing an AI apply that created or changed a part restores the project but leaves the new part definition in place.
