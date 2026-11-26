@@ -5,6 +5,7 @@ export const EN = {
   // header and chat
   localCompat: 'Local/compatible', gemini: 'Gemini', webSession: 'Gemini web session (unofficial, no key)',
   noServer: 'No server address', noKey: 'No API key', proposalsNote: 'changes are proposals until you apply them',
+  mTitle: 'Tarboush AI — Gemini Agent', mClose: 'Close', mAgent: 'Agent (Gemini)', mChecks: 'Circuit checks', mPart: 'Part from template',
   clearChat: 'Clear chat', aiSettings: 'AI settings',
   intro: 'Ask for firmware, wiring, fixes or whole new parts. The AI sees your file tree and asks for the files it needs; every change is a proposal you approve.',
   ex1: 'Why does my LED stay off? Check the wiring and code.', ex2: 'Add a DS3231 and print the time every second',
@@ -56,6 +57,7 @@ export const EN = {
 export const AR: Record<AiStrKey, string> = {
   localCompat: 'محلي / متوافق', gemini: 'Gemini', webSession: 'جلسة ويب Gemini (غير رسمية، من غير مفتاح)',
   noServer: 'مفيش عنوان سيرفر', noKey: 'مفيش مفتاح API', proposalsNote: 'التغييرات اقتراحات بس لحد ما تطبّقها',
+  mTitle: 'ذكاء طربوش الاصطناعي — وكيل Gemini', mClose: 'إغلاق', mAgent: 'الوكيل (Gemini)', mChecks: 'فحوصات الدايرة', mPart: 'قطعة من قالب',
   clearChat: 'مسح المحادثة', aiSettings: 'إعدادات الذكاء الاصطناعي',
   intro: 'اطلب كود للبورد، توصيلات، إصلاحات أو قطع جديدة كاملة. الذكاء الاصطناعي بيشوف شجرة ملفاتك وبيطلب الملفات اللي محتاجها، وكل تغيير بيجي كاقتراح وإنت اللي بتوافق عليه.',
   ex1: 'ليه الـ LED مش بيشتغل؟ راجع التوصيلات والكود.', ex2: 'ضيف DS3231 واطبع الوقت كل ثانية',

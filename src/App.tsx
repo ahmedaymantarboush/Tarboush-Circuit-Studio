@@ -2279,6 +2279,7 @@ export function App() {
           customComponents={customComponents}
           telemetry={telemetry}
           aiPanel={aiPanel}
+          lang={uiLang}
           onCreateAiPart={(draft) => setCompStudioModal({ draft, isEditingBuiltin: false })}
           onClose={() => setShowAiModal(false)}
         />
