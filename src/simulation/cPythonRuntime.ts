@@ -311,7 +311,7 @@ const C_TYPE_KEYWORDS = new Set([
   'Servo', 'SPISettings', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
-  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280',
+  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MFRC522', 'MPU6050', 'Adafruit_BME280',
   'BLEScan', 'BLEScanResults', 'BLEAdvertisedDevice', 'HTTPClient', 'WiFiClient',
 ]);
 
@@ -3708,6 +3708,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'Adafruit_PN532':
         return { __pn532: true };
+      case 'MFRC522':
+        return { __mfrc522: true, uid: { size: 0, uidByte: new Array(10).fill(0), sak: 0 }, presented: false };
       case 'MPU6050':
         return { __mpu6050: true, addr: Number(args[0] ?? 0x68), fsAccel: 0, fsGyro: 0 };
       case 'Adafruit_MPU6050':
@@ -4488,6 +4490,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!dht) return NaN;
         return method === 'readTemperature' ? dht.tempC : dht.humidity;
       }
+    }
+    if (obj.__mfrc522) {
+      // MFRC522 (miguelbalboa): PICC_IsNewCardPresent() sees a card in the field, PICC_ReadCardSerial() fills uid. Other calls are not modelled.
+      if (method === 'PCD_Init') return 0;
+      if (method === 'PICC_IsNewCardPresent') {
+        const uid = this.callbacks.readNfcUid?.();
+        if (!uid) { obj.presented = false; obj.seen = null; return 0; }
+        if (obj.seen === uid) return 0; // the same card is not "new" until it leaves the field (a halted card needs a wake-up)
+        obj.seen = uid; obj.presented = true;
+        return 1;
+      }
+      if (method === 'PICC_ReadCardSerial') {
+        const uid = this.callbacks.readNfcUid?.();
+        if (!uid || !obj.presented) return 0;
+        const bytes = uid.split(':').map((h) => parseInt(h, 16)).filter((n) => !Number.isNaN(n));
+        obj.uid.size = bytes.length;
+        bytes.forEach((v, i) => { obj.uid.uidByte[i] = v; });
+        this.callbacks.onProtocolEvent({ bus: 'NFC', boardId: this.board.id, summary: `MFRC522 Tag Read UID: ${uid}`, detail: 'ISO14443A' });
+        return 1;
+      }
+      if (method === 'PICC_HaltA' || method === 'PCD_StopCrypto1') return 0;
+      this.reportUnsupported(`MFRC522.${method}`);
+      return 0;
     }
     if (obj.__pn532) {
       if (method === 'getFirmwareVersion') return 0x32010607;
