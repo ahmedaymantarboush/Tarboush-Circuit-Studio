@@ -16,6 +16,9 @@ const PORTS = ['A', 'B', 'C', 'D', 'E'];
 
 export interface MachineIo { readPin(id: string): number; onSerial(text: string): void }
 
+/** Max distinct unmodelled peripheral registers kept (bounds memory); beyond it the core stops with a bus fault. */
+export const MAX_GENERIC_REGS = 1024;
+
 export class Stm32F1Machine {
   readonly cpu: ArmV7M;
   readonly flash: Uint8Array;
@@ -151,9 +154,14 @@ export class Stm32F1Machine {
       case 0xe000e010: this.updateSysTick(); this.stCtrl = v & 7; return;
       case 0xe000e014: this.updateSysTick(); this.stLoad = v & 0xffffff; return;
       case 0xe000e018: this.updateSysTick(); this.stVal = 0; this.stFlag = false; return;
-      default: this.regs.set(a, v >>> 0);
+      default:
+        if (!this.regs.has(a) && this.regs.size >= MAX_GENERIC_REGS) { this.fault(`write to peripheral register 0x${a.toString(16).padStart(8, '0')} refused: more than ${MAX_GENERIC_REGS} distinct unmodelled registers touched`); return; }
+        this.regs.set(a, v >>> 0);
     }
   }
+
+  /** Number of distinct unmodelled registers stored (for tests). */
+  regCount(): number { return this.regs.size; }
 
   /** SysTick CTRL read as firmware would (clears COUNTFLAG). */
   readCtrl(): number { return this.cpu.bus.read32(0xe000e010); }
