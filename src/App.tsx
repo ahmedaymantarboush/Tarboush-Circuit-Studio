@@ -1,6 +1,8 @@
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import { FolderTreePanel } from './components/FolderTreePanel';
+import { NoisePanel } from './components/NoisePanel';
+import { getNoise, withNoise } from './services/simulationSettings';
 import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
@@ -342,6 +344,7 @@ export function App() {
 
   const [showGitHub, setShowGitHub] = useState(false);
   const [showFolder, setShowFolder] = useState(false);
+  const [showNoise, setShowNoise] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -1117,6 +1120,7 @@ export function App() {
         onOpenFolder={() => setShowFolder(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
+      {showNoise && <NoisePanel noise={getNoise(project)} lang={uiLang} onChange={(n) => setProjectState((p) => withNoise(p, n))} onClose={() => setShowNoise(false)} />}
       {showFolder && <FolderTreePanel ws={workspace} lang={uiLang} onClose={() => setShowFolder(false)} />}
       {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.markDiskChanged} />}
 
@@ -1354,6 +1358,7 @@ export function App() {
             onOpenVerify={(t = 'verify') => setVerifyModalTab(t)}
             onOpenShare={() => setShowShareModal(true)}
             onOpenFlashUsb={() => setShowFlashModal(true)}
+            onOpenNoise={() => setShowNoise(true)}
             onOpenRecord={() => setShowRecordModal(true)}
             onStartTour={() => setShowTour(true)}
           />
