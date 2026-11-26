@@ -50,4 +50,40 @@ describe('RGB colour mixer demo', () => {
     expect([a.r, a.g, a.b].join()).not.toBe([b.r, b.g, b.b].join());
     expect(Object.values(run(3000).e.getSerialLogs()).join('')).toMatch(/R=\d+ G=\d+ B=\d+/);
   });
+
+  // One moment can miss a channel: sweep the whole colour wheel (765 hue steps of 15 every 100 ms = 5.1 s) and check every channel in every phase.
+  const sweep = (mutate?: (p: any) => void) => {
+    const raw = JSON.parse(JSON.stringify(entry()!.project));
+    mutate?.(raw);
+    const e = new SimulationEngine(normalizeTcsProject(raw).project);
+    const seen = { r: false, g: false, b: false };
+    const bad: string[] = [];
+    const vf = { r: 2.0, g: 3.2, b: 3.2 };
+    for (let i = 0; i < 270; i++) {
+      e.step(20);
+      const t = e.getTelemetry() as any;
+      const st = t.componentStates.rgb1, v = t.nodeVoltages as Record<string, number>;
+      for (const f of t.faults ?? []) bad.push(`${i}:${f.id}`);
+      if (t.totalCurrentMa > 80) bad.push(`${i}:current ${t.totalCurrentMa}`);
+      for (const k of ['r', 'g', 'b'] as const) {
+        const x = v[`rgb1:${k.toUpperCase()}`];
+        if (st[k] > 0) {
+          seen[k] = true;
+          if (!(x > vf[k] - 0.4 && x < vf[k] + 0.3)) bad.push(`${i}:${k}=${st[k]} pin ${x}`);
+        }
+      }
+    }
+    return { seen, bad };
+  };
+  it('across all three hue phases every channel lights, sits at its forward voltage, and no fault or overcurrent appears', () => {
+    const r = sweep();
+    expect(r.seen).toEqual({ r: true, g: true, b: true });
+    expect(r.bad).toEqual([]);
+  });
+  it('mutants: blue moved from D11 to D12 and the red resistor cut from 220 to 1 ohm are both caught by the sweep', () => {
+    const blue = sweep((p) => { for (const w of p.wires) for (const s of [w.from, w.to]) if (s.nodeId === 'uno-1' && s.pinId === 'D11') s.pinId = 'D12'; });
+    expect(blue.seen.b === false || blue.bad.length > 0).toBe(true);
+    const red = sweep((p) => { p.components.find((c: any) => c.id === 'r-red').props.resistance = 1; });
+    expect(red.bad.length).toBeGreaterThan(0);
+  });
 });
