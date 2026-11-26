@@ -1,7 +1,7 @@
 // A catalog kind the solver cannot model must show up as a critical fault instead of silently reading 0 V everywhere.
 import { describe, expect, it } from 'vitest';
 import { circuit, near, run, wire } from './golden/harness';
-import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
+import { solveCircuitElectricalNetwork, createSpiceMemory, noiseKick } from '../simulation/spiceSolver';
 
 const base = (kind: string) => circuit(
   [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind }],
@@ -65,5 +65,44 @@ describe('solver is loud about parts it cannot model', () => {
   it('lm741 with V- not on ground raises a split-supply warning because only a single supply is modelled', () => {
     const f = follower('v').tel.faults.find((x: any) => x.id === 'opamp-split-supply-u');
     expect(f?.severity).toBe('warning');
+  });
+  const dual = (kind: string, ch: 1 | 2) => {
+    const [ip, im, out] = ch === 1 ? ['IN1+', 'IN1-', 'OUT1'] : ['IN2+', 'IN2-', 'OUT2'];
+    return run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'v2', kind: 'power-5v', props: { voltage: 2 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }],
+      [wire('1', ['v', 'OUT'], ['u', 'VCC']), wire('2', ['u', 'GND'], ['g', 'GND']), wire('3', ['v2', 'OUT'], ['u', ip]), wire('4', ['u', out], ['u', im]), wire('5', ['u', out], ['rl', 'A']),
+        wire('6', ['rl', 'B'], ['g', 'GND']), wire('7', ['v2', 'GND'], ['g', 'GND'])]));
+  };
+  it('LM358 channel 2 works as a follower (IN2+ 2 V, OUT2 tied to IN2-, holds 2 V), same as channel 1', () => {
+    expect(near(dual('lm358', 2).tel.nodeVoltages['u:OUT2'], 2, 0.01)).toBe(true);
+    expect(near(dual('lm358', 1).tel.nodeVoltages['u:OUT1'], 2, 0.01)).toBe(true);
+  });
+  it('lm741 clips near its own V+ pin: V+ 9 V, IN+ 12 V, IN- grounded gives V+ - 1.5 V = 7.5 V (the model headroom, taken from the LM358 card, not an LM741 datasheet figure; a V+/V- pin mix-up gives 3.5 V instead)', () => {
+    const { tel } = run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 9 } }, { id: 'v2', kind: 'power-5v', props: { voltage: 12 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'lm741' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }],
+      [wire('1', ['v', 'OUT'], ['u', 'V+']), wire('2', ['u', 'V-'], ['g', 'GND']), wire('3', ['v2', 'OUT'], ['u', 'IN+']), wire('4', ['u', 'IN-'], ['g', 'GND']),
+        wire('5', ['u', 'OUT'], ['rl', 'A']), wire('6', ['rl', 'B'], ['g', 'GND']), wire('7', ['v2', 'GND'], ['g', 'GND']), wire('8', ['v', 'GND'], ['g', 'GND'])]), 3);
+    expect(near(tel.nodeVoltages['u:OUT'], 7.5, 0.02)).toBe(true);
+  });
+  it('a dual op-amp definition that has OUT2 but lacks IN2+ or IN2- raises a pin-mismatch fault naming the missing pin instead of silently reading 0 V', () => {
+    const pins = ['IN1+', 'IN1-', 'OUT1', 'VCC', 'OUT2', 'IN2+'].map((id, n) => ({ id, label: id, x: 0, y: n }));
+    const custom = [{ kind: 'bad-dual', name: 'bad', category: 'Active', behavior: 'opamp', pins, defaultProps: {} }] as any;
+    const tel = solveCircuitElectricalNetwork(base('bad-dual'), {}, createSpiceMemory(), 0.02, [], custom);
+    const f = tel.faults.find((x: any) => x.id === 'pin-mismatch-q');
+    expect(f?.severity).toBe('critical');
+    expect(f?.detail).toContain('no IN2-');
+  });
+  it('with noise on, each dual channel gets its own offset: follower outputs sit at 2 V + noiseKick(id) and 2 V + noiseKick(id:2), which differ', () => {
+    const p: any = circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'v2', kind: 'power-5v', props: { voltage: 2 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'lm358' }],
+      [wire('1', ['v', 'OUT'], ['u', 'VCC']), wire('2', ['u', 'GND'], ['g', 'GND']), wire('3', ['v2', 'GND'], ['g', 'GND']), wire('4', ['v', 'GND'], ['g', 'GND']),
+        wire('5', ['v2', 'OUT'], ['u', 'IN1+']), wire('6', ['u', 'OUT1'], ['u', 'IN1-']), wire('7', ['v2', 'OUT'], ['u', 'IN2+']), wire('8', ['u', 'OUT2'], ['u', 'IN2-'])]);
+    p.simulation = { noise: { enabled: true, seed: 3 } };
+    const { tel } = run(p, 3);
+    const n = { enabled: true, seed: 3 };
+    const k1 = noiseKick(n, 'u'), k2 = noiseKick(n, 'u:2');
+    expect(k1).not.toBe(k2);
+    expect(Math.abs(tel.nodeVoltages['u:OUT1'] - (2 + k1))).toBeLessThan(2e-4);
+    expect(Math.abs(tel.nodeVoltages['u:OUT2'] - (2 + k2))).toBeLessThan(2e-4);
   });
 });
