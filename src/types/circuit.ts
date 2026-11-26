@@ -307,6 +307,11 @@ export interface BoardDefinition {
   hasUsb?: boolean;
   isBareMcu?: boolean;
   builtInLedGpio?: number;
+  /**
+   * An on-board LED that is not on any header pin (the Pico's GPIO25, the Pico W's WL_GPIO0 on the wireless chip). `gpio` is a number the
+   * simulator uses for it; `aliases` are the names MicroPython's Pin() accepts for it. Its state is shown on the canvas and never reaches a header pin.
+   */
+  internalLed?: { gpio: number; name: string; label: string; labelAr: string; aliases: string[] };
   camera?: CameraSpec;
   isCustom?: boolean;
   isEdited?: boolean;
@@ -340,6 +345,8 @@ export interface CircuitTelemetry {
   sourceCurrentsMa?: Record<string, number>;
   /** Only in a PWM probe solve: forward current of each LED junction in mA, so the caller can average the on and off states. */
   junctionMa?: Record<string, number>;
+  /** On-board LEDs without a header pin (see BoardDefinition.internalLed): is the LED of this board on? Key: board id. */
+  boardLeds?: Record<string, boolean>;
 }
 
 export interface ProtocolEvent {

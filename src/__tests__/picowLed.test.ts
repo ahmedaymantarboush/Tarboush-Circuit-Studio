@@ -10,10 +10,10 @@ describe('Pico and Pico W on-board LED', () => {
   it('the Pico W has no LED on an RP2040 pin (GPIO25 is the wireless chip select)', () => {
     expect(getBoardDefinition('rp2040-pico-w').builtInLedGpio).toBeUndefined();
   });
-  it('the Pico W says where its LED is and that it is not modelled', () => {
+  it('the Pico W says where its LED is', () => {
     const specs = getBoardDefinition('rp2040-pico-w').specs as Record<string, string>;
     expect(specs.LED).toMatch(/WL_GPIO0/);
-    expect(specs.LED).toMatch(/not modelled/i);
+    expect(specs.LED).toMatch(/Wi-Fi chip/i);
   });
   it('the Pico 2 entry is unchanged by this fix (its sheet is checked separately)', () => {
     expect(getBoardDefinition('rp2350-pico2').builtInLedGpio).toBe(25);
