@@ -4680,7 +4680,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         for (const e of val.slice()) cur.push(e);
         return { v: cur };
       }
-      if (op === '*=' && typeof val === 'number') { const rr = this.listOp('*', cur, val); if (isPyList(rr)) { cur.length = 0; for (const e of rr) cur.push(e); } return { v: cur }; }
+      if (op === '*=' && typeof val === 'number') { const rr = this.repeatListChecked(cur, val); if (rr) { cur.length = 0; for (const e of rr) cur.push(e); } return { v: cur }; }
       return { v: this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; the list was left unchanged`, cur) };
     }
     if (textCur) {
@@ -4697,10 +4697,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return undefined;
   }
   private repeatList(src: any[], n0: number): any {
-    if (!Number.isFinite(n0)) return this.listFull('repeat', mkList([]));
+    return this.repeatListChecked(src, n0) ?? mkList([]);
+  }
+  /** src * n, or null (after a loud notice) when the count is refused; the caller decides what a refusal leaves behind. */
+  private repeatListChecked(src: any[], n0: number): any[] | null {
+    const refuse = (): null => { this.listFull('repeat', undefined); return null; };
+    if (!Number.isFinite(n0)) return refuse();
     const n = Math.max(0, Math.trunc(n0));
     if (!src.length || n === 0) return mkList([]);
-    if (n > MAX_PY_LIST || n * src.length > MAX_PY_LIST) return this.listFull('repeat', mkList([]));
+    if (n > MAX_PY_LIST || n * src.length > MAX_PY_LIST) return refuse();
     const res: any[] = [];
     for (let k = 0; k < n; k++) for (const e of src) res.push(e);
     return mkList(res);

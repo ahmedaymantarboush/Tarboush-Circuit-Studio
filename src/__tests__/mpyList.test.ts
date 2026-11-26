@@ -456,3 +456,33 @@ describe('len of a one-character text', () => {
     expect(run("s = 'a'\nprint(len(s))\nprint(len('b'))\nl = ['c']\nprint(len(l[0]))").out).toEqual(['1', '1', '1']);
   });
 });
+
+describe('a refused list *= leaves the target and every alias unchanged', () => {
+  it('element target (Security repro): a[0] *= 5001 keeps [1, 2]', () => {
+    const r = run('a = [[1, 2]]\na[0] *= 5001\nprint(len(a[0]))\nprint(a)');
+    expect(r.out).toEqual(['2', '[[1, 2]]']);
+    expect(r.notices.join('|')).toMatch(/list repeat/);
+  });
+  it('named target and an alias', () => {
+    const r = run('a = [1, 2]\nb = a\na *= 5001\nprint(a)\nprint(b)\nprint(len(b))');
+    expect(r.out).toEqual(['[1, 2]', '[1, 2]', '2']);
+    expect(r.notices.join('|')).toMatch(/list repeat/);
+  });
+  it('a non-finite count leaves the list and its alias unchanged', () => {
+    const r = run('a = [1, 2]\nb = a\nn = 1e308\na *= n * 10\nprint(a)\nprint(b)');
+    expect(r.out).toEqual(['[1, 2]', '[1, 2]']);
+    expect(r.notices.join('|')).toMatch(/list repeat/);
+  });
+  it('an accepted *= updates the target and the alias (python3: [1, 2, 1, 2] twice)', () => {
+    expect(run('a = [1, 2]\nb = a\na *= 2\nprint(a)\nprint(b)').out).toEqual(['[1, 2, 1, 2]', '[1, 2, 1, 2]']);
+  });
+  it('*= 0 empties the list and its alias (python3: [] twice), at the boundary 5000 x 2 ok', () => {
+    expect(run('a = [1, 2]\nb = a\na *= 0\nprint(a)\nprint(b)').out).toEqual(['[]', '[]']);
+    expect(run('a = [1, 2]\na *= 5000\nprint(len(a))').out).toEqual(['10000']);
+  });
+  it('an empty list *= a huge finite count stays empty (python3: [])', () => {
+    const r = run('a = []\na *= 1e308\nprint(a)');
+    expect(r.out).toEqual(['[]']);
+    expect(r.notices).toEqual([]);
+  });
+});
