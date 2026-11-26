@@ -3013,7 +3013,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private adcPin(pinOrChan: number) {
-    return this.boardDef.pins.find((p) => p.gpioNumber === pinOrChan || p.adcChannel === pinOrChan);
+    // a pin number wins over a channel number: on a board whose A-numbers are not its pin numbers (CH32V003: A0 is PA2 = pin 1 = ADC channel 0) the channel match alone found PA1
+    return this.boardDef.pins.find((p) => p.gpioNumber === pinOrChan && p.adcChannel !== undefined) ?? this.boardDef.pins.find((p) => p.gpioNumber === pinOrChan || p.adcChannel === pinOrChan);
   }
 
   /** Volts at the pin, as the ADC front end sees it. */
