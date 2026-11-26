@@ -349,7 +349,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
             </div>
           )}
 
-          <div style={{ flex: 1, display: showDiff ? 'none' : 'flex', position: 'relative', minHeight: 0, overflow: 'hidden' }}>
+          <div dir="ltr" style={{ flex: 1, display: showDiff ? 'none' : 'flex', position: 'relative', minHeight: 0, overflow: 'hidden' }}>
             {/* Line Number Gutter */}
             <div
               ref={gutterRef}
