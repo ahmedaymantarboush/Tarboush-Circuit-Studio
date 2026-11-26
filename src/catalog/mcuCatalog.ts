@@ -243,6 +243,22 @@ const tivaLayout = (() => {
   return dualHeaderPins(left, right, 36, 16);
 })();
 
+/** WeAct Black Pill (F401CC / F411CE), header order from the STM32-base board pages. GPIO number = port base (A 0, B 16, C 32) + pin, as on the Blue Pill. Alternate functions are not labelled (not in those pages). */
+const blackPillLayout = (() => {
+  const p = (port: 'A' | 'B' | 'C', bit: number) => ({ id: `P${port}${bit}`, label: `P${port}${bit}`, type: 'gpio' as PinType, gpio: { A: 0, B: 16, C: 32 }[port] + bit, stmPort: port, stmPin: bit });
+  const left = [
+    { id: '5V', label: '5V', type: 'vcc' as PinType }, { id: 'GND', label: 'GND', type: 'gnd' as PinType }, { id: '3V3', label: '3.3V', type: 'vcc' as PinType },
+    p('B', 10), p('B', 2), p('B', 1), p('B', 0), p('A', 7), p('A', 6), p('A', 5), p('A', 4), p('A', 3), p('A', 2), p('A', 1), p('A', 0),
+    { id: 'RST', label: 'NRST', type: 'passive' as PinType }, p('C', 15), p('C', 14), { ...p('C', 13), label: 'PC13 (LED)' }, { id: 'VBAT', label: 'VBAT', type: 'vcc' as PinType },
+  ];
+  const right = [
+    p('B', 12), p('B', 13), p('B', 14), p('B', 15), p('A', 8), p('A', 9), p('A', 10), p('A', 11), p('A', 12), p('A', 15),
+    p('B', 3), p('B', 4), p('B', 5), p('B', 6), p('B', 7), p('B', 8), p('B', 9),
+    { id: '5V_2', label: '5V', type: 'vcc' as PinType }, { id: 'GND2', label: 'GND', type: 'gnd' as PinType }, { id: '3V3_2', label: '3.3V', type: 'vcc' as PinType },
+  ];
+  return dualHeaderPins(left, right, 36, 15);
+})();
+
 const megaLayout = dualHeaderPins(
   [
     { id: '5V', label: '5V', type: 'vcc' },
@@ -1305,16 +1321,17 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 204,
-    height: stm32BluePillLayout.height,
+    height: blackPillLayout.height,
     bodyColor: '#111827',
     accentColor: '#38bdf8',
     supportedLanguages: ['stm32hal', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'stm32hal',
     datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f401cc.pdf',
-    specs: { CPU: 'ARM Cortex-M4F', Clock: '84 MHz', Flash: '256 KB', SRAM: '64 KB' },
-    pins: stm32BluePillLayout.pins,
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '84 MHz', Flash: '256 KB', SRAM: '64 KB', 'Pinout source': 'STM32-base WeAct Black Pill page (header order, PC13 LED, sink); alternate functions not labelled' },
+    pins: blackPillLayout.pins,
     hasUsb: true,
     builtInLedGpio: 45,
+    builtInLedActiveLow: true,
   },
   {
     kind: 'stm32f411-blackpill',
@@ -1329,16 +1346,17 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 204,
-    height: stm32BluePillLayout.height,
+    height: blackPillLayout.height,
     bodyColor: '#0f172a',
     accentColor: '#818cf8',
     supportedLanguages: ['stm32hal', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'stm32hal',
     datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f411ce.pdf',
-    specs: { CPU: 'ARM Cortex-M4F', Clock: '100 MHz', Flash: '512 KB', SRAM: '128 KB' },
-    pins: stm32BluePillLayout.pins,
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '100 MHz', Flash: '512 KB', SRAM: '128 KB', 'Pinout source': 'STM32-base WeAct Black Pill page (header order, PC13 LED, sink); alternate functions not labelled' },
+    pins: blackPillLayout.pins,
     hasUsb: true,
     builtInLedGpio: 45,
+    builtInLedActiveLow: true,
   },
   {
     kind: 'stm32f407-discovery',
