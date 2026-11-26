@@ -107,3 +107,16 @@ describe('analogRead regressions (QA): A4/A5, Mega A6..A15, Pico, ESP8266', () =
     expect(run('esp8266-nodemcu', 'Serial.println(analogRead(5));', 'GPIO5', '3V3', 0).out).toEqual([0]);
   });
 });
+
+describe('arduino-pico family boards share the Pico ADC rules', () => {
+  const boards: Array<[string, string]> = [['rp2040-pico-w', 'GP26'], ['rp2350-pico2', 'GP26'], ['xiao-rp2040', 'GPIO26'], ['badger-2350', 'GP26']];
+  for (const [kind, pin] of boards) {
+    it(`${kind}: A0 is 26, GPIO26 reads 10 bit, analogRead(0) is an illegal pin`, () => {
+      const r = run(kind, 'Serial.println(A0); Serial.println(analogRead(26)); Serial.println(analogRead(0));', pin, '3V3');
+      expect(r.out[0]).toBe(26);
+      expect(r.out[1]).toBeGreaterThan(505); expect(r.out[1]).toBeLessThan(518);
+      expect(r.out[2]).toBe(0);
+      expect(r.notices.some((n) => /analogRead\(0\) is not an analog input/.test(n))).toBe(true);
+    });
+  }
+});
