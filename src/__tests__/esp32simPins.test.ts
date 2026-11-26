@@ -194,3 +194,20 @@ describe('UART pad queue edge cases', async () => {
     expect(r.uartQueue[0].cycle).toBe(0);
   });
 });
+
+describe('the spike runner uses the thresholds of its chip id', async () => {
+  const { Esp32PinRunner, CHIP_INPUT_THRESHOLDS } = await import('../../spikes/esp32sim/pins/pinBridge.mjs');
+  it('a test-only chip with stricter limits changes the level seen at 2.5 V', () => {
+    CHIP_INPUT_THRESHOLDS['test-strict'] = { vih: 0.9, vil: 0.1 };
+    try {
+      const seen = (chip?: string) => {
+        const calls: boolean[] = [];
+        const emu: any = { observe() {}, cycles: () => 0, hz: HZ, run() {}, takeEvents: () => [], gpioState: () => undefined, pwm: () => null, setInput: (_p: number, l: boolean) => calls.push(l), dispose() {} };
+        new Esp32PinRunner({ emu, boardId: 'b', inputPins: [4], readPinVoltage: () => 2.5, chip }).step(1);
+        return calls;
+      };
+      expect(seen()).toEqual([true]);
+      expect(seen('test-strict')).toEqual([false]);
+    } finally { delete CHIP_INPUT_THRESHOLDS['test-strict']; }
+  });
+});

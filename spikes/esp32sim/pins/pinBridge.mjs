@@ -80,8 +80,8 @@ export function dutyFromEdges(edges, start, end, startLevel) {
  * Synchronous on purpose: the same object runs inside the Worker, and the main-thread proxy (see README) caches getPinDrives().
  */
 export class Esp32PinRunner {
-  constructor({ emu, boardId, outputPins = [], inputPins = [], adcPins = [], vdd = 3.3, readPinVoltage = () => 0, bitBangMinEdges = 4, uartTxPin = null }) {
-    Object.assign(this, { emu, boardId, outputPins, inputPins, adcPins, vdd, readPinVoltage, bitBangMinEdges, uartTxPin });
+  constructor({ emu, boardId, outputPins = [], inputPins = [], adcPins = [], vdd = 3.3, readPinVoltage = () => 0, bitBangMinEdges = 4, uartTxPin = null, chip }) {
+    Object.assign(this, { emu, boardId, outputPins, inputPins, adcPins, vdd, readPinVoltage, bitBangMinEdges, uartTxPin, chip });
     this.uartQueue = [];      // synthesized TX pad edges not yet reached by emulated time
     this.padEdges = [];       // TX pad edges that fell inside the last step, for parts that decode UART
     this.atten = new Map(); // per ADC pin, 0..3; the firmware's own setting is not readable from the emulator, so the host sets it
@@ -111,7 +111,7 @@ export class Esp32PinRunner {
     for (const pin of this.adcPins) this.emu.setAdcRaw(pin, voltsToAdcRawS3(this.readPinVoltage(pin), { atten: this.atten.get(pin) ?? 3 }));
     for (const pin of this.inputPins) {
       const prev = this.logic.get(pin);
-      const lv = voltsToLogic(this.readPinVoltage(pin), prev, this.vdd);
+      const lv = voltsToLogic(this.readPinVoltage(pin), prev, this.vdd, this.chip);
       if (prev === undefined || lv !== prev) { this.emu.setInput(pin, lv); this.logic.set(pin, lv); }
     }
     const start = this.emu.cycles();

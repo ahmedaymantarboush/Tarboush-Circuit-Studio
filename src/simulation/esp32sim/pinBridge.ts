@@ -83,6 +83,8 @@ export interface Esp32RunnerOptions {
   vdd?: number;
   readPinVoltage?: (pin: number) => number;
   bitBangMinEdges?: number;
+  /** Chip id for the input thresholds: 'esp32-s3', 'esp32-c3' or 'esp32'. Unknown or missing falls back to the default fractions. */
+  chip?: string;
 }
 
 export class Esp32Runner implements BoardRunner {
@@ -91,6 +93,7 @@ export class Esp32Runner implements BoardRunner {
   private readonly inputPins: number[];
   private readonly pins: number[];
   private readonly vdd: number;
+  private readonly chip?: string;
   private readonly readPinVoltage: (pin: number) => number;
   private readonly bitBangMinEdges: number;
   private readonly logic = new Map<number, boolean>();
@@ -102,6 +105,7 @@ export class Esp32Runner implements BoardRunner {
     this.boardId = o.boardId;
     this.inputPins = o.inputPins ?? [];
     this.vdd = o.vdd ?? 3.3;
+    this.chip = o.chip;
     this.readPinVoltage = o.readPinVoltage ?? (() => 0);
     this.bitBangMinEdges = o.bitBangMinEdges ?? 4;
     this.pins = [...new Set([...(o.outputPins ?? []), ...this.inputPins])];
@@ -112,7 +116,7 @@ export class Esp32Runner implements BoardRunner {
   step(dtMs: number): void {
     for (const pin of this.inputPins) {
       const prev = this.logic.get(pin);
-      const lv = voltsToLogic(this.readPinVoltage(pin), prev, this.vdd);
+      const lv = voltsToLogic(this.readPinVoltage(pin), prev, this.vdd, this.chip);
       if (prev === undefined || lv !== prev) {
         this.emu.setInput(pin, lv);
         this.logic.set(pin, lv);
