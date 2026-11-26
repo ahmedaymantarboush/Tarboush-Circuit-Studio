@@ -277,3 +277,123 @@ describe('createBoardRunner on stm32f103-bluepill', () => {
     expect(msgs.join('\n')).toMatch(/unsupported instruction/i);
   });
 });
+
+describe('STM32F103 GPIO details (QA: open-drain, analog, BSRR priority, clock gating)', () => {
+  const GPIOC = 0x40011000, GPIOA = 0x40010800, RCC = 0x40021000;
+  const io = (pin?: (id: string) => number, out: string[] = []) => ({ readPin: pin ?? (() => 0), onSerial: (t: string) => out.push(t) });
+  /** Runs firmware that enables ports A and C, writes CRL/CRH of PC13 (CRH) = `crh`, then BSRR = `bsrr`. */
+  const gpioC = (crh: number, bsrr: number, pin?: (id: string) => number) => {
+    const m = new Stm32F1Machine(build([lit(0, RCC + 0x18), movs(1, 0x14), str(1, 0, 0), lit(0, GPIOC + 0x04), lit(1, crh), str(1, 0, 0),
+      lit(0, GPIOC + 0x10), lit(1, bsrr), str(1, 0, 0), lit(0, GPIOC + 0x08), ldr(2, 0, 0), b(-2)]), io(pin));
+    for (let i = 0; i < 16; i++) m.cpu.step();
+    return m;
+  };
+  const OD = 0x44644444; // PC13: MODE=10 (2 MHz), CNF=01 open-drain
+  const PP = 0x44244444; // PC13: MODE=10, CNF=00 push-pull
+  it('open-drain PC13 with ODR=1 is released: reported as input (hi-Z), not as driven high', () => {
+    expect(gpioC(OD, 1 << 13).pinDrive('PC13')).toMatchObject({ mode: 'input', digitalHigh: false, pwmDuty: 0 });
+  });
+  it('open-drain PC13 with ODR=0 is driven low', () => {
+    expect(gpioC(OD, 1 << 29).pinDrive('PC13')).toMatchObject({ mode: 'output', digitalHigh: false, pwmDuty: 0 });
+  });
+  it('push-pull PC13 stays driven in both states (control)', () => {
+    expect(gpioC(PP, 1 << 13).pinDrive('PC13')).toMatchObject({ mode: 'output', digitalHigh: true });
+    expect(gpioC(PP, 1 << 29).pinDrive('PC13')).toMatchObject({ mode: 'output', digitalHigh: false });
+  });
+  it('open-drain IDR: ODR=0 reads 0 even if the circuit is high; ODR=1 follows the circuit', () => {
+    expect(gpioC(OD, 1 << 29, () => 3.3).cpu.r[2] & (1 << 13)).toBe(0);
+    expect(gpioC(OD, 1 << 13, () => 3.3).cpu.r[2] & (1 << 13)).toBe(1 << 13);
+    expect(gpioC(OD, 1 << 13, () => 0).cpu.r[2] & (1 << 13)).toBe(0);
+  });
+  it('analog mode (MODE=00, CNF=00) reads 0 in IDR even with 3.3 V on the pin; floating input (CNF=01) follows the pin', () => {
+    expect(gpioC(0x44044444, 0, () => 3.3).cpu.r[2] & (1 << 13)).toBe(0);
+    expect(gpioC(0x44444444, 0, () => 3.3).cpu.r[2] & (1 << 13)).toBe(1 << 13); // reset state is floating input
+    expect(gpioC(0x44044444, 0, () => 3.3).pinDrive('PC13')).toMatchObject({ mode: 'input' });
+  });
+  it('BSRR: when a pin has both its set and reset bit written, set wins (RM0008 GPIOx_BSRR)', () => {
+    const m = gpioC(PP, (1 << 13) | (1 << 29));
+    expect(m.pinDrive('PC13')).toMatchObject({ mode: 'output', digitalHigh: true });
+    // and a plain reset of a pin that is high still clears it, other pins untouched
+    const m2 = new Stm32F1Machine(build([lit(0, RCC + 0x18), movs(1, 0x14), str(1, 0, 0), lit(0, GPIOC + 0x04), lit(1, PP), str(1, 0, 0),
+      lit(0, GPIOC + 0x0c), lit(1, 0x2000 | 0x0001), str(1, 0, 0), lit(0, GPIOC + 0x10), lit(1, 1 << 29), str(1, 0, 0), lit(0, GPIOC + 0x0c), ldr(2, 0, 0), b(-2)]), io());
+    for (let i = 0; i < 20; i++) m2.cpu.step();
+    expect(m2.cpu.r[2]).toBe(0x0001);
+  });
+  it('GPIO writes with the port clock off are ignored, and are not remembered when the clock comes on', () => {
+    const m = new Stm32F1Machine(build([lit(0, GPIOC + 0x0c), lit(1, 0x2000), str(1, 0, 0), lit(0, RCC + 0x18), movs(1, 0x10), str(1, 0, 0),
+      lit(0, GPIOC + 0x0c), ldr(2, 0, 0), b(-2)]), io());
+    for (let i = 0; i < 12; i++) m.cpu.step();
+    expect(m.cpu.r[2]).toBe(0);
+    // reads with the clock off return 0 too
+    const off = new Stm32F1Machine(build([lit(0, GPIOA + 0x04), ldr(2, 0, 0), b(-2)]), io());
+    for (let i = 0; i < 3; i++) off.cpu.step();
+    expect(off.cpu.r[2]).toBe(0);
+  });
+});
+
+describe('STM32F103 USART, PLL and SysTick details (QA)', () => {
+  const RCC = 0x40021000, USART = 0x40013800;
+  const mk = (items: Item[], out: string[] = []) => new Stm32F1Machine(build(items), { readPin: () => 0, onSerial: (t: string) => out.push(t) });
+  const sendWith = (cr1: number, clock = true) => {
+    const out: string[] = [];
+    const m = mk([lit(0, RCC + 0x18), lit(1, clock ? 1 << 14 : 0), str(1, 0, 0), lit(0, USART), lit(1, cr1), str(1, 0, 3), movs(1, 0x41), str(1, 0, 1), b(-2)], out);
+    for (let i = 0; i < 12; i++) m.cpu.step();
+    return out.join('');
+  };
+  it('USART1 transmits only when UE and TE are both set and the USART clock is on', () => {
+    expect(sendWith((1 << 13) | (1 << 3))).toBe('A');
+    expect(sendWith(1 << 13)).toBe(''); // TE clear
+    expect(sendWith(1 << 3)).toBe(''); // UE clear
+    expect(sendWith((1 << 13) | (1 << 3), false)).toBe(''); // no clock: CR1 write ignored
+  });
+  const sysclk = (cfgr: number) => { const m = mk([lit(0, RCC + 0x04), lit(1, cfgr), str(1, 0, 0), b(-2)]); for (let i = 0; i < 4; i++) m.cpu.step(); return m.sysclkHz(); };
+  it('SYSCLK follows RCC_CFGR: HSI 8 MHz, HSE x9 PLL = 72 MHz, HSI/2 x16 PLL = 64 MHz, multiplier field decoded as value+2', () => {
+    expect(sysclk(0)).toBe(8e6);
+    expect(sysclk((7 << 18) | (1 << 16) | 2)).toBe(72e6); // PLLSRC=HSE, PLLMUL=x9, SW=PLL
+    expect(sysclk((14 << 18) | 2)).toBe(64e6); // PLLSRC=HSI/2 (4 MHz), PLLMUL=x16
+    expect(sysclk((0 << 18) | (1 << 16) | 2)).toBe(16e6); // x2
+    expect(sysclk((7 << 18) | (1 << 16))).toBe(8e6); // PLL configured but SW still HSI
+  });
+  it('SysTick with CLKSOURCE=0 counts at HCLK/8, with CLKSOURCE=1 at HCLK', () => {
+    const flagAfter = (ctrl: number, cycles: number) => {
+      const m = mk([lit(0, 0xe000e010), movs(1, 9), str(1, 0, 1), movs(1, ctrl), str(1, 0, 0), b(-2)]);
+      for (let i = 0; i < 5; i++) m.cpu.step();
+      const start = m.cpu.cycles; while (m.cpu.cycles - start < cycles) m.cpu.step();
+      return (m.readCtrl() & 0x10000) !== 0;
+    };
+    expect(flagAfter(5, 30)).toBe(true); // /1: LOAD+1 = 10 ticks
+    expect(flagAfter(1, 30)).toBe(false); // /8: needs 80 cycles
+    expect(flagAfter(1, 100)).toBe(true);
+  });
+});
+
+describe('ARMv7-M core: QA survivors (sign extension, interworking, rotate carry)', () => {
+  it('LDRSB sign-extends a byte; LDRSH sign-extends a half; LDRB/LDRH do not', () => {
+    const { c, bus } = core([lit(0, 0x00010300), movs(1, 0), 0x5640 | (1 << 6) | (0 << 3) | 2, 0x5e40 | (1 << 6) | (0 << 3) | 3, ldrb(4, 0, 0), ldrh(5, 0, 0), b(-2)]);
+    bus.write32(0x00010300, 0x0000f080);
+    run(c, 6);
+    expect(R(c, 2)).toBe(0xffffff80); // 0x80 -> -128
+    expect(R(c, 3)).toBe(0xfffff080); // 0xf080 -> negative half
+    expect(R(c, 4)).toBe(0x80); expect(R(c, 5)).toBe(0xf080);
+    const p = core([lit(0, 0x00010300), movs(1, 0), 0x5640 | (1 << 6) | 2, b(-2)]);
+    p.bus.write32(0x00010300, 0x7f); run(p.c, 3); expect(R(p.c, 2)).toBe(0x7f); // positive byte unchanged
+  });
+  it('POP {pc} needs the Thumb bit: an odd value returns, an even value halts loudly (ARM state)', () => {
+    const ok = core([lit(0, 0x0000000d), push(1), movs(1, 0), pop(0, true), b(-2)], 0x28000);
+    run(ok.c, 5); expect(ok.c.halted).toBeFalsy();
+    const bad = core([lit(0, 0x0000000c), push(1), pop(0, true), b(-2)], 0x28000);
+    run(bad.c, 4); expect(bad.c.halted).toMatch(/POP \{pc\}.*ARM-state/);
+    const exc = core([lit(0, 0xfffffff9), push(1), pop(0, true), b(-2)], 0x28000);
+    run(exc.c, 4); expect(exc.c.halted).toMatch(/exception return/);
+  });
+  it('RORS by a multiple of 32 leaves the value and sets carry to bit 31; by 0 leaves the carry alone', () => {
+    const a = core([lit(0, 0x80000001), movs(1, 32), 0x41c8 /* rors r0,r1 */, b(-2)]);
+    run(a.c, 3); expect(R(a.c, 0)).toBe(0x80000001); expect(a.c.c).toBe(true);
+    const b64 = core([lit(0, 0x00000001), movs(1, 64), 0x41c8, b(-2)]);
+    run(b64.c, 3); expect(R(b64.c, 0)).toBe(1); expect(b64.c.c).toBe(false);
+    const z = core([lit(0, 0x00000001), movs(1, 1), movs(1, 0), 0x41c8, b(-2)]); // movs sets flags only N,Z
+    run(z.c, 4); expect(R(z.c, 0)).toBe(1);
+    const rot = core([lit(0, 0x00000003), movs(1, 1), 0x41c8, b(-2)]);
+    run(rot.c, 3); expect(R(rot.c, 0)).toBe(0x80000001); expect(rot.c.c).toBe(true);
+  });
+});
