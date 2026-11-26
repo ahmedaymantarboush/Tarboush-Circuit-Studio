@@ -166,3 +166,118 @@ describe('compound shift evaluates its target once', () => {
     });
   }
 });
+
+describe('writes through a dereferenced pointer', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: *o = v, *o += v, (*o)++, ++*o, --*o, *o <<= 1 through &x reach the variable`, () => {
+      const r = runG(board, 'void set(int* o) { *o = 5; }\nvoid bump(int* o) { *o += 2; (*o)++; ++*o; }\nvoid sh(int* o) { *o <<= 1; --*o; }\nvoid setf(float* f) { *f = 2.5; *f *= 2; }\nvoid setc(char* c) { *c = \'b\'; }', 'int x = 1; set(&x); Serial.println(x); bump(&x); Serial.println(x); sh(&x); Serial.println(x); float f = 0; setf(&f); Serial.println(f); char c = \'a\'; setc(&c); Serial.println(c); int y = 3; int* q = &y; *q = 10; (*q)--; Serial.println(y); Serial.println(*q);');
+      expect(r.out).toEqual(['5', '9', '17', '5.00', 'b', '9', '9']);
+      expect(r.notices).toEqual([]);
+    });
+    it(`${board}: a pointer that points at an array writes element 0, and *p reads it`, () => {
+      const r = runG(board, '', 'int a[2] = {8, 16}; int* p = a; *p += 1; (*p)++; ++*p; Serial.println(a[0]); Serial.println(*p); *p = *p * 2; Serial.println(a[0]); Serial.println(a[1]); int b[2][2] = {{1, 2}, {3, 4}}; Serial.println(*b[1]);');
+      expect(r.out).toEqual(['11', '11', '22', '16', '3']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+  it('a read or write through a pointer outside its array is loud, not dropped', () => {
+    const r = runG('esp32-s3', '', 'int a[2] = {8, 16}; int* p = a; *(p + 5) = 3; Serial.println(a[1]); Serial.println(*(p + 5));');
+    expect(r.out[0]).toBe('16');
+    expect(r.notices.filter((x) => /through a pointer/.test(x)).length).toBe(2);
+  });
+});
+
+describe('pointer arithmetic over arrays', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: p++, &a[i], p - a, *(p + n), p[i], p += n alias the array`, () => {
+      const r = runG(board, '', 'int a[4] = {10, 20, 30, 40}; int* p = a; p++; *p = 9; Serial.println(a[1]); p = &a[2]; *p = 7; Serial.println(a[2]); Serial.println(p - a); Serial.println(*(p + 1)); *(p + 1) -= 3; Serial.println(a[3]); Serial.println(p[1]); Serial.println(p[-1]); p[0] = 5; Serial.println(a[2]); p += 1; Serial.println(*p); p -= 3; Serial.println(*p); p--; p++; Serial.println(*p);');
+      expect(r.out).toEqual(['9', '7', '2', '40', '37', '37', '9', '5', '37', '10', '10']);
+      expect(r.notices).toEqual([]);
+    });
+    it(`${board}: walking a pointer over an array, end-pointer loops and pointer comparison`, () => {
+      const r = runG(board, '', 'int a[4] = {1, 2, 3, 4}; int* p = a; for (int i = 0; i < 4; i++) { *p = *p * 2; p++; } Serial.println(a[0]); Serial.println(a[3]); Serial.println(p == a + 4); Serial.println(p > a); Serial.println(p - a); int sum = 0; for (int* q = a; q < a + 4; q++) sum += *q; Serial.println(sum); int* e = &a[3]; Serial.println(e == p - 1); Serial.println(e != a);');
+      expect(r.out).toEqual(['2', '8', '1', '1', '4', '20', '1', '1']);
+    });
+    it(`${board}: an offset pointer passed to a user function, float pointees, and char pointers into text`, () => {
+      const r = runG(board, 'int sum(int* q, int n) { int s = 0; for (int i = 0; i < n; i++) s += q[i]; return s; }\nvoid zero(int* q) { *q = 0; q[1] = 0; }', 'int a[4] = {1, 2, 3, 4}; Serial.println(sum(a + 1, 2)); zero(a + 2); Serial.println(a[2]); Serial.println(a[3]); Serial.println(a[1]); float f[3] = {1.5, 2.5, 3.5}; float* fp = f + 1; Serial.println(*fp); *fp += 1; Serial.println(f[1]); char s[] = "hello"; char* c = s + 1; Serial.println(c); Serial.println(*c);');
+      expect(r.out).toEqual(['5', '0', '0', '2', '2.50', '3.50', 'ello', 'e']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+  it('an offset pointer handed to a writing library call is loud, not silently written to the wrong place', () => {
+    const r = runG('esp32-s3', '', 'int a[4] = {1, 2, 3, 4}; memset(a + 1, 0, 8); Serial.println(a[1]);');
+    expect(r.notices.some((x) => /memset/.test(x))).toBe(true);
+    expect(r.out).toEqual(['2']);
+  });
+});
+
+describe('pointer arithmetic details', () => {
+  it('++p / --p move the pointer, and a float pointee prints as a float', () => {
+    const r = runG('esp32-s3', '', 'int a[3] = {1, 2, 3}; int* p = a; ++p; Serial.println(*p); ++p; Serial.println(*p); --p; Serial.println(*p); float f[2] = {1, 3}; float* fp = f + 1; Serial.println(*fp); Serial.println(fp[0]); Serial.println(*(f + 1));');
+    expect(r.out).toEqual(['2', '3', '2', '3.00', '3.00', '3.00']);
+  });
+});
+
+describe('array sizes given by a constant expression', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: const N, N * 2 and 2 + 3 sizes with a partial initializer keep the declared size`, () => {
+      const r = runG(board, 'const int N = 5;\nint g[N] = {1, 2};', 'int h[N] = {1, 2}; int k[2 + 3] = {1}; int m[N * 2] = {7}; Serial.println(sizeof(h) / sizeof(h[0])); Serial.println(sizeof(k) / sizeof(k[0])); Serial.println(sizeof(m) / sizeof(m[0])); Serial.println(sizeof(g) / sizeof(g[0])); int sum = 0; for (unsigned i = 0; i < sizeof(h) / sizeof(h[0]); i++) sum += h[i] + 1; Serial.println(sum); Serial.println(h[4]); Serial.println(m[9]);');
+      expect(r.out).toEqual(['5', '5', '10', '5', '8', '0', '0']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+});
+
+describe('C strings used as pointers', () => {
+  const fns = 'int slen(const char* s) { int n = 0; while (*s++) n++; return n; }\nint cnt(const char* s, char c) { int n = 0; for (; *s; s++) if (*s == c) n++; return n; }\nconst char* skip(const char* s) { while (*s == \' \') s++; return s; }\nconst char* GMSG = "global text";';
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: walking a const char* with s++ and *s`, () => {
+      const r = runG(board, fns, 'const char* s = "hello"; int n = 0; while (*s) { n++; s++; } Serial.println(n); const char* t = "hey"; for (const char* p = t; *p; p++) Serial.print(*p); Serial.println(); const char* g = GMSG; g += 7; Serial.println(g); Serial.println(*g);');
+      expect(r.out).toEqual(['5', 'hey', 'text', 't']);
+      expect(r.notices).toEqual([]);
+    });
+    it(`${board}: s + n, *(s + n), p - s and printing an advanced pointer`, () => {
+      const r = runG(board, fns, 'const char* s = "hello"; Serial.println(s + 1); Serial.println(*(s + 1)); const char* p = s + 2; Serial.println(p - s); p++; Serial.println(p); Serial.println(p == s + 3); Serial.println(p > s); Serial.println(strlen(s + 2)); Serial.println("world" + 2);');
+      expect(r.out).toEqual(['ello', 'e', '2', 'lo', '1', '1', '3', 'rld']);
+    });
+    it(`${board}: C string parameters walked inside functions`, () => {
+      const r = runG(board, fns, 'Serial.println(slen("hello")); Serial.println(cnt("banana", \'a\')); Serial.println(skip("   hi")); const char* m = "  yo"; Serial.println(skip(m));');
+      expect(r.out).toEqual(['5', '3', 'hi', 'yo']);
+    });
+    it(`${board}: String::c_str() as a pointer`, () => {
+      const r = runG(board, '', 'String S = "abc"; const char* p = S.c_str(); p++; Serial.println(*p); Serial.println(p); Serial.println(S + 1); String T = "x"; T += 1; Serial.println(T);');
+      expect(r.out).toEqual(['b', 'bc', 'abc1', 'x1']);
+    });
+  }
+});
+
+describe('C string pointer forms', () => {
+  it('parameter arithmetic, ++s, n + s, (s + 1) + 1 and c_str() + n', () => {
+    const r = runG('esp32-s3', 'const char* tail(const char* s) { return s + 2; }\nconst char* adv(const char* s) { s += 1; return s; }\nconst char* pre(const char* s) { ++s; return s; }', 'const char* s = "hello"; Serial.println(tail(s)); Serial.println(adv(s)); Serial.println(pre(s)); Serial.println(1 + s); Serial.println((s + 1) + 1); String S = "abcd"; Serial.println(S.c_str() + 2);');
+    expect(r.out).toEqual(['llo', 'ello', 'ello', 'ello', 'llo', 'cd']);
+  });
+});
+
+describe('pointer sign and bounds', () => {
+  it('p + n and p - n go the right way, n + p too', () => {
+    const r = runG('esp32-s3', '', 'int a[4] = {10, 20, 30, 40}; int* p = a + 1; Serial.println(*(p + 1)); Serial.println(*(p - 1)); Serial.println(*(2 + p)); int* q = p + 2; Serial.println(*q); q = q - 1; Serial.println(*q); q += 1; q -= 2; Serial.println(*q);');
+    expect(r.out).toEqual(['30', '10', '40', '40', '30', '20']);
+    expect(r.notices).toEqual([]);
+  });
+  it('the last element is readable and writable, one past it and one before the start are loud', () => {
+    const ok = runG('esp32-s3', '', 'int a[3] = {1, 2, 3}; int* p = a; Serial.println(*(p + 2)); *(p + 2) = 9; Serial.println(a[2]); Serial.println(p[2]); p[2] = 8; Serial.println(a[2]); int* q = a + 1; Serial.println(q[-1]); *(q - 1) = 5; Serial.println(a[0]);');
+    expect(ok.out).toEqual(['3', '9', '9', '8', '1', '5']);
+    expect(ok.notices).toEqual([]);
+    const readEnd = runG('esp32-s3', '', 'int a[3] = {1, 2, 3}; int* p = a; Serial.println(*(p + 3));');
+    expect(readEnd.notices.filter((x) => /through a pointer/.test(x)).length).toBe(1);
+    const writeEnd = runG('esp32-s3', '', 'int a[3] = {1, 2, 3}; int* p = a; *(p + 3) = 7; Serial.println(a[2]);');
+    expect(writeEnd.out).toEqual(['3']);
+    expect(writeEnd.notices.filter((x) => /through a pointer/.test(x)).length).toBe(1);
+    const idxEnd = runG('esp32-s3', '', 'int a[3] = {1, 2, 3}; int* p = a + 1; Serial.println(p[2]);');
+    expect(idxEnd.notices.filter((x) => /through a pointer/.test(x)).length).toBe(1);
+    const idxOk = runG('esp32-s3', '', 'int a[3] = {1, 2, 3}; int* p = a + 1; Serial.println(p[1]);');
+    expect(idxOk.out).toEqual(['3']);
+    const before = runG('esp32-s3', '', 'int a[3] = {1, 2, 3}; int* p = a; Serial.println(p[-1]); Serial.println(*(p - 1));');
+    expect(before.notices.filter((x) => /through a pointer/.test(x)).length).toBe(1); // one notice per kind, both are reads
+  });
+});
