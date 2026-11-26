@@ -56,3 +56,6 @@ All-or-nothing, as built: the panel and the editor preview both call applyOperat
 
 ## Robustness (branch p5/ai-robust)
 A reply cut off by the token limit (Gemini MAX_TOKENS, OpenAI-compatible finish_reason length) is flagged with `cutOff`. The agent loop retries once per turn, adding an instruction to reply smaller (fewer operations, targeted edits); a second cut-off is reported as it is. Gemini schema negotiation (strict, flat, none) is now stored per provider instance instead of in a module variable, so two providers or two keys no longer affect each other. The module-level state remains only for legacy callers and tests.
+
+## Custom part pins (branch p5/ai-pins)
+update_component_definition now refuses to drop a pin that a placed part still has a wire on (error names the pins and wires). Behaviours that are not strictly checked (servo, stepper, relay, dht, ultrasonic, lcd1602, oled, tft, neopixel, keypad and others in the catalog; generic buses and user-logic behaviours excluded) now give a warning, not an error, when a custom part lacks the pin ids that at least half of the catalog parts with that behaviour use. Pinouts the model invents are still unverifiable.

@@ -265,9 +265,9 @@ const STRICT_BEHAVIORS: readonly BehaviorModelType[] = [
 ];
 
 /** behavior → pin ids that at least half of the built-in parts with that behavior have (data-driven, so it tracks the catalog). */
-export function requiredPinsByBehavior(): Record<string, string[]> {
+export function requiredPinsByBehavior(behaviors: readonly string[] = STRICT_BEHAVIORS): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (const b of STRICT_BEHAVIORS) {
+  for (const b of behaviors) {
     const parts = COMPONENT_CATALOG.filter((c) => c.behavior === b);
     if (!parts.length) continue;
     const tally = new Map<string, number>();
@@ -276,6 +276,10 @@ export function requiredPinsByBehavior(): Record<string, string[]> {
   }
   return out;
 }
+
+/** Behaviours whose pin ids vary by design (generic buses, boards, user logic): never checked or warned about. */
+const GENERIC_BEHAVIORS = new Set(['none', 'i2c-device', 'spi-device', 'uart-device', 'analog-sensor', 'custom-logic', 'breadboard', 'perfboard', 'i2s-mic', 'i2s-amp', 'nfc-tag', 'logic-gate', 'shift-register', 'dip-switch', 'seven-segment', 'led-matrix']);
+const WARN_BEHAVIORS = [...new Set(COMPONENT_CATALOG.map((c) => c.behavior as string))].filter((b) => !GENERIC_BEHAVIORS.has(b) && !(STRICT_BEHAVIORS as readonly string[]).includes(b));
 
 const KIND_RE = /^[a-z0-9][a-z0-9-]{1,47}$/;
 
@@ -310,7 +314,7 @@ function layoutPins(raw: NonNullable<AiOperation['pins']>, width?: number, heigh
   return { pins: placed, width: w, height: h };
 }
 
-function buildDefinition(p: TcsProject, op: AiOperation, base?: ComponentDefinition): ComponentDefinition {
+function buildDefinition(p: TcsProject, op: AiOperation, base?: ComponentDefinition, warn?: (m: string) => void): ComponentDefinition {
   const behavior = (op.behavior ?? base?.behavior ?? 'none') as BehaviorModelType;
   if (!BEHAVIORS.includes(behavior)) return fail(`unknown behavior "${op.behavior}" (use one of: ${BEHAVIORS.join(', ')})`);
   const packageStyle = (op.packageStyle ?? base?.packageStyle ?? 'pcb-module') as PackageStyle;
@@ -324,6 +328,12 @@ function buildDefinition(p: TcsProject, op: AiOperation, base?: ComponentDefinit
     const have = new Set(layout.pins.map((x) => x.id));
     const missing = need.filter((id) => !have.has(id));
     if (missing.length) return fail(`behavior "${behavior}" is simulated by pin id — add pin(s): ${missing.join(', ')} (needs ${need.join(', ')})`);
+  }
+  const soft = WARN_BEHAVIORS.includes(behavior) ? requiredPinsByBehavior(WARN_BEHAVIORS)[behavior] : undefined;
+  if (soft?.length && warn) {
+    const have = new Set(layout.pins.map((x) => x.id));
+    const missing = soft.filter((id) => !have.has(id));
+    if (missing.length) warn(`"${behavior}" parts in the catalog use these pin ids (usual pin ids: ${soft.join(', ')}). Missing here: ${missing.join(', ')}. The part may not simulate correctly. Check the pin ids.`);
   }
   const specs = op.specs !== undefined || op.specsJson !== undefined
     ? { ...parseJsonObject(op.specsJson, 'specsJson'), ...Object.fromEntries((op.specs ?? []).map((e) => [e.key, e.value])) }
@@ -567,13 +577,21 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
     case 'create_component_definition': {
       if (!op.kind || !KIND_RE.test(op.kind)) return fail('"kind" must be a lowercase slug like "max31855-thermocouple" (letters, digits, dashes)');
       if (findDefinition(p, op.kind)) return fail(`kind "${op.kind}" already exists — pick another, or use update_component_definition for custom parts`);
-      const def = buildDefinition(p, op);
+      const def = buildDefinition(p, op, undefined, (m) => ctx.warnings.push(m));
       p.customComponents = [def, ...(p.customComponents ?? [])];
       return `Create part "${def.name}" (${def.kind}, ${def.pins.length} pins, ${def.behavior})`;
     }
     case 'update_component_definition': {
       const base = customOnly(p, op.kind);
-      const def = buildDefinition(p, op, base);
+      const def = buildDefinition(p, op, base, (m) => ctx.warnings.push(m));
+      if (op.pins) {
+        // Pins that a placed part still has wires on must survive, or those wires would dangle.
+        const placed = new Set(p.components.filter((c) => c.kind === base.kind).map((c) => c.id));
+        const keep = new Set(def.pins.map((x) => x.id));
+        const lost = new Map<string, string[]>();
+        for (const w of p.wires) for (const end of [w.from, w.to]) if (placed.has(end.nodeId) && !keep.has(end.pinId)) lost.set(end.pinId, [...(lost.get(end.pinId) ?? []), w.id]);
+        if (lost.size) return fail(`pin(s) ${[...lost.keys()].join(', ')} are still wired (wire ${[...new Set([...lost.values()].flat())].join(', ')}) — keep them, or remove those wires first`);
+      }
       p.customComponents = (p.customComponents ?? []).map((c) => (c.kind === base.kind ? def : c));
       return `Update part "${def.name}" (${def.kind})`;
     }
