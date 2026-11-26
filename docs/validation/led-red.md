@@ -28,6 +28,7 @@ A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ide
 
 ## Known limits
 
+- **PWM dimming is wrong.** A PWM pin is solved as a DC source at VCC x duty, so an LED with a high forward voltage (green, blue, white, about 3.2 V) reads dark below roughly 60 to 65 percent duty, while hardware shows it dim (average current is about duty x the on-state current). Red and other low-forward-voltage LEDs are less affected. Known gap `pwm-average-dc-source` in `docs/ledgers/known-gaps.json`.
 - The forward curve is a fit through one generic point. No temperature coefficient (datasheet -1.9 mV/C), no wavelength shift, no luminous intensity in mcd.
 - Power dissipation (75 mW), peak current (160 mA) and reverse voltage (5 V) are not checked; reverse breakdown is not modelled.
 - Warning text says the current exceeds the limit; it does not claim damage.

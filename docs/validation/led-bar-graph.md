@@ -44,6 +44,7 @@ The SPICE export writes ten diodes per bar, one per segment, all naming the mode
 
 ## Known limits
 
+- **PWM dimming is wrong.** A PWM pin is solved as a DC source at VCC x duty, so an LED with a high forward voltage (green, blue, white, about 3.2 V) reads dark below roughly 60 to 65 percent duty, while hardware shows it dim (average current is about duty x the on-state current). Red and other low-forward-voltage LEDs are less affected. Known gap `pwm-average-dc-source` in `docs/ledgers/known-gaps.json`.
 - The catalog pin set changed: the old shared `GND` pin is gone, and the part now has `K1`..`K10`. A saved project that wired the bar's `GND` pin keeps the wire (nothing is dropped) but now gets a load notice naming the wire and a `led-bar-old-gnd-<id>` simulation warning; the wire has to be moved to the segment cathodes by hand.
 - The canvas does not draw the lit segments yet; the state is in telemetry only (`segments`). This is a display gap, not a model gap.
 - Only the red HDSP-4830 is modelled. The yellow, green and multicolour parts of the family have other VF values and limits.

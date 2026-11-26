@@ -278,6 +278,17 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Implement setBrightness (brightness scaling at show), ColorHSV, gamma32 and rainbow to match the Adafruit NeoPixel library, tests first.",
       "added": "2026-11-26"
+    },
+    {
+      "id": "pwm-average-dc-source",
+      "area": "simulation",
+      "summary": "A PWM pin is stamped as a DC voltage source at VCC x duty (spiceSolver.ts, board pin drive). A green, blue or white LED (forward voltage about 3.2 V) shows dark below roughly 60 to 65 percent duty, while hardware shows it dim: its average current is about duty x the on-state current. Red LEDs are less affected. Motors, buzzers and other loads see the same wrong average-voltage model. Reproduced by QA with the RGB demo; the solver code is the PWM branch of the board pin drive in src/simulation/spiceSolver.ts.",
+      "severity": "high",
+      "status": "open",
+      "owner": "simulation",
+      "evidence": "docs/validation/led-green.md",
+      "nextStep": "Solve the on-state at full VCC and weight load current and brightness by duty (average of the on and off solves), tests first with the RGB demo and a green LED at 30 percent duty.",
+      "added": "2026-11-26"
     }
   ]
 }

@@ -26,6 +26,7 @@ Three LED junctions (Shockley), one per colour, from the colour pin to the commo
 
 ## Known limits
 
+- **PWM dimming is wrong.** A PWM pin is solved as a DC source at VCC x duty, so an LED with a high forward voltage (green, blue, white, about 3.2 V) reads dark below roughly 60 to 65 percent duty, while hardware shows it dim (average current is about duty x the on-state current). Red and other low-forward-voltage LEDs are less affected. Known gap `pwm-average-dc-source` in `docs/ledgers/known-gaps.json`.
 - Vf is the sheet typical at 20 mA; the sheet allows 1.8 to 2.2 V (red) and 3.0 to 3.4 V (green, blue) and the model does not vary it.
 - n = 2.0 is assumed. At currents far from 20 mA the voltage is an extrapolation.
 - Brightness is linear in current. Real luminous intensity (sheet: red 800, green and blue in the thousands of mcd) differs per colour and is not modelled; the colour value does not reflect it.
