@@ -142,6 +142,7 @@ describe('useFolderWorkspace', () => {
     expect(r.ws.diskChanged).toBe(true); expect(r.ws.tree.map((x) => x.name)).toEqual(['src', 'project.tcs']); expect(r.project.name).toBe('mine');
     await act(async () => { await r.ws.reload(); });
     expect(r.ws.status).toBe('ready'); expect(r.project.name).toBe('Cloned'); expect(r.project.fileGroups.g[0].name).toBe('a.ino');
+  });
   it('save as copy writes the app project into a different folder, leaves the open folder and its conflict untouched', async () => {
     const d = dir('orig'); const copy = dir('copy');
     const r = rig(backendFor(d), proj(), () => backendFor(copy));
