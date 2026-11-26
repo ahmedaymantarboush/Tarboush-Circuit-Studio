@@ -1393,6 +1393,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Header 1 and 2 pin tables, user LED PC13 (sink). Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "STM32duino PeripheralPins.c, STM32F401CC",
+      "url": "https://raw.githubusercontent.com/stm32duino/Arduino_Core_STM32/main/variants/STM32F4xx/F401CC(F-U-Y)_F401C(B-D-E)(U-Y)/PeripheralPins.c",
+      "licence": "GPL-family (repo licence not opened, treated as copyleft)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Used only to read which peripheral (ADC1 channel, I2C1, USART1/2, SPI1/2, TIM1) each F401 header pin carries by default. Generated from ST data; the ST datasheet AF table could not be fetched (PDF not reachable). No code copied. Opened 2026-11-26."
+    },
+    {
+      "name": "STM32duino PeripheralPins.c, STM32F411CE",
+      "url": "https://raw.githubusercontent.com/stm32duino/Arduino_Core_STM32/main/variants/STM32F4xx/F411C(C-E)(U-Y)/PeripheralPins.c",
+      "licence": "GPL-family (repo licence not opened, treated as copyleft)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Used only to read which peripheral (ADC1 channel, I2C1, USART1/2, SPI1/2, TIM1) each F411 header pin carries by default. Generated from ST data; the ST datasheet AF table could not be fetched (PDF not reachable). No code copied. Opened 2026-11-26."
     }
   ]
 }
