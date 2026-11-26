@@ -41,7 +41,8 @@ const BY_BEHAVIOR: Partial<Record<ComponentDefinition['behavior'], Field[]>> = {
   buzzer: [],
   servo: [slider('angle', 'Angle', '°', 0, 180, 1)],
   'logic-gate': [],
-  ne555: [num('frequencyHz', 'Frequency', 'Hz', 0.1, 1_000_000, 1), select('waveform', 'Waveform', ['square', 'sine', 'triangle'])],
+  // The ne555 part is pin-driven (RA, RB, C), so it has no editable properties. The signal generator keeps its own below.
+  ne555: [],
   joystick: [slider('x', 'X axis', '', 0, 1, 0.01), slider('y', 'Y axis', '', 0, 1, 0.01), toggle('pressed', 'Pressed')],
   ultrasonic: [slider('distanceCm', 'Distance', 'cm', 2, 400, 1)],
   dht: [slider('temperatureC', 'Temperature', '°C', -40, 80, 0.5), slider('humidity', 'Humidity', '%', 0, 100, 1)],
@@ -49,6 +50,7 @@ const BY_BEHAVIOR: Partial<Record<ComponentDefinition['behavior'], Field[]>> = {
 
 /** Part-specific extras keyed by `kind`. */
 const BY_KIND: Record<string, Field[]> = {
+  'siggen-node': [num('frequencyHz', 'Frequency', 'Hz', 0.1, 1_000_000, 1), select('waveform', 'Waveform', ['square', 'sine', 'triangle'])],
   ldr: [slider('lux', 'Light level', 'lux', 0, 10000, 10)],
   'thermistor-ntc': [slider('temperatureC', 'Temperature', '°C', -40, 150, 0.5)],
   'mq2-gas': [slider('ppm', 'Gas', 'ppm', 0, 10000, 10)],

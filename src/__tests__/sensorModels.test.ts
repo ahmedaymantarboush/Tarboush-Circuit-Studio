@@ -5,6 +5,8 @@ import { DEMO_PROJECTS } from '../services/demoProjects';
 import { normalizeTcsProject } from '../services/exportService';
 import { SimulationEngine } from '../simulation/simulationEngine';
 import { circuit, run, wire } from './golden/harness';
+import { getComponentDefinition } from '../catalog/componentCatalog';
+import { getPropertyFields } from '../catalog/propertySchemas';
 
 const sample = (id: string) => normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === id)!.project))).project;
 const serialOf = (project: ReturnType<typeof sample>, board: string, frames = 40) => {
@@ -93,6 +95,23 @@ describe('NE555: real astable from the pins (RA, RB, C, thresholds 1/3 and 2/3 V
     const ratio = period(20) / period(10);
     expect(ratio).toBeGreaterThan(1.85);
     expect(ratio).toBeLessThan(2.15);
+  });
+
+  it('the 555 part exposes no frequency or waveform field (the solver ignores them), siggen-node still does', () => {
+    const keys = getPropertyFields(getComponentDefinition('ne555')).map((f) => f.key);
+    expect(keys).not.toContain('frequencyHz');
+    expect(keys).not.toContain('waveform');
+    expect(getComponentDefinition('ne555').defaultProps.frequencyHz).toBeUndefined();
+    const sg = getPropertyFields(getComponentDefinition('siggen-node')).map((f) => f.key);
+    expect(sg).toContain('frequencyHz');
+    expect(sg).toContain('waveform');
+  });
+
+  it('warns when RESET, TRIG or THRES is unwired (an old project wiring only VCC, GND, OUT)', () => {
+    const p = circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 't', kind: 'ne555' }],
+      [wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['g', 'GND'], ['t', 'GND'])]);
+    const f = run(p, 5, 0.002).tel.faults;
+    expect(f.some((x) => x.id === 'ne555-unwired-t')).toBe(true);
   });
 
   it('RESET held low (below 0.7 V) forces the output low', () => {

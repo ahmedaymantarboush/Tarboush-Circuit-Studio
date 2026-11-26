@@ -1347,6 +1347,22 @@ export function solveCircuitElectricalNetwork(
     });
   }
 
+  // A 555 with an unwired RESET, TRIG or THRES cannot run (old saved projects wired only VCC, GND and OUT).
+  for (const t of timerList) {
+    const unwired = ['RESET', 'TRIG', 'THRES'].filter(
+      (pin) => !project.wires.some((w) => (w.from.nodeId === t.id && w.from.pinId === pin) || (w.to.nodeId === t.id && w.to.pinId === pin))
+    );
+    if (unwired.length > 0) {
+      faults.push({
+        id: `ne555-unwired-${t.id}`,
+        severity: 'warning',
+        title: '555 timer inputs not wired',
+        detail: `${t.id}: ${unwired.join(', ')} not connected, so the timer will not oscillate. Wire RESET to VCC and build the RA, RB, C timing network on TRIG, THRES and DISCH.`,
+        nodeIds: [t.id],
+      });
+    }
+  }
+
   // Update transient capacitor memory
   for (const { comp, def } of compMap.values()) {
     if (def.behavior === 'capacitor') {
