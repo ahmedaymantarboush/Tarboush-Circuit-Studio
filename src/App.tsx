@@ -1224,6 +1224,7 @@ export function App() {
           )}
           {route === 'projects' && (
             <MyProjectsPage
+              lang={uiLang}
               currentProject={project}
               savedWorkspaces={savedWorkspaces}
               customComponents={customComponents}
