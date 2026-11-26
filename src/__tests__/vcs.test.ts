@@ -74,6 +74,21 @@ describe('clone', () => {
     expect(cfg).toContain(url);
     expect(cfg).not.toMatch(/@|token|password|credential|extraheader/i);
   });
+  it('clones shallow (depth 1): .git/shallow exists even when the remote has a long history', async () => {
+    // A second remote with three commits; the clone must still hold only the tip.
+    const remote2 = path.join(tmp, 'remote', 'acme', 'deep.git');
+    fs.mkdirSync(remote2, { recursive: true });
+    git(remote2, 'init', '--bare', '-b', 'main');
+    const seed2 = path.join(tmp, 'seed2'); fs.mkdirSync(seed2);
+    git(seed2, 'init', '-b', 'main'); git(seed2, 'config', 'user.email', 's@e.com'); git(seed2, 'config', 'user.name', 'Seed');
+    for (const n of ['one', 'two', 'three']) { fs.writeFileSync(path.join(seed2, `${n}.txt`), n); git(seed2, 'add', '.'); git(seed2, 'commit', '-m', n); }
+    git(seed2, 'remote', 'add', 'origin', remote2); git(seed2, 'push', 'origin', 'main');
+    const id = newRoot();
+    const r = await vcs.clone({ rootId: id, url: `${server.origin}/acme/deep.git` });
+    expect(r.branch).toBe('main');
+    expect(fs.readFileSync(path.join(dirOf(id), 'three.txt'), 'utf8')).toBe('three');
+    expect(fs.existsSync(path.join(dirOf(id), '.git', 'shallow'))).toBe(true);
+  });
   it('refuses a URL the policy does not allow, before any request', async () => {
     const before = server.seen.urls.length;
     await expect(vcs.clone({ rootId: newRoot(), url: 'https://evil.example/a/b.git' })).rejects.toThrow(/github\.com|not allowed/i);
