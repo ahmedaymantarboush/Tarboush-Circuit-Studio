@@ -4858,6 +4858,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return undefined;
   }
 
+  /** True when a name used as an object is a declared-but-unmodelled library object (no value, or a bare 0 from an unparsed declaration). */
+  private isUnmodelledObject(name: string, scope: Map<string, any>): boolean {
+    if (scope.has(`\u0000ty:${name}`) || this.globalScope.has(`\u0000ty:${name}`) || scope.has(`\u0000wk:${name}`) || this.globalScope.has(`\u0000wk:${name}`)) return false; // a plain number variable
+    return true;
+  }
+
   private reportUnsupported(name: string): void {
     if (C_TYPE_KEYWORDS.has(name) || this.unsupportedSeen.has(name)) return;
     this.unsupportedSeen.add(name);
@@ -5461,7 +5467,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     _scope: Map<string, any>
   ): any {
     if (typeof obj === 'string') return this.invokeString(obj, method, args, _objNode, _scope);
-    if (!obj || typeof obj !== 'object') return 0;
+    if (!obj || typeof obj !== 'object') {
+      // a method call on an object the simulator does not know (a library class it does not model): loud, never a quiet 0
+      if (_objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope)) this.reportUnsupported(`${_objNode.name}.${method}`);
+      return 0;
+    }
     if (obj.__esp) return this.invokeEsp(method);
 
     // MicroPython time.sleep / machine.Pin
