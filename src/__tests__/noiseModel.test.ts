@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { seededNormal, seededUniform, thermalNoiseVoltageRms } from '../simulation/noise';
 import { dhtReading } from '../simulation/sensorNoise';
 import { circuit, run, wire } from './golden/harness';
+import { createSpiceMemory, solveCircuitElectricalNetwork } from '../simulation/spiceSolver';
+import { NAR, NEN } from '../services/noiseStrings';
 
 describe('noise generator', () => {
   it('is a pure function of seed, key and index', () => {
@@ -88,5 +90,64 @@ describe('DHT22 reading noise (AM2302 repeatability)', () => {
   });
   it('a dht11 gets no noise (no repeatability figure was read for it)', () => {
     for (const r of series(proj({ enabled: true, seed: 3 }, 'dht11'))) expect(r).toEqual({ tempC: 25, humidity: 50 });
+  });
+});
+
+describe('noise guards (mutation-hardening)', () => {
+  it('uniform is (hash + 0.5) / 2^32, so it can never be 0 and log(u1) in Box-Muller stays finite', () => {
+    for (let i = 0; i < 2000; i++) {
+      const u = seededUniform(9, 'g', i);
+      const h = u * 4294967296 - 0.5;
+      expect(Math.abs(h - Math.round(h))).toBeLessThan(1e-3);
+      expect(u).toBeGreaterThan(0);
+      expect(Number.isFinite(seededNormal(9, 'g', i))).toBe(true);
+    }
+  });
+
+  const dhtProj = (temperatureC: number, humidity: number) => {
+    const p = circuit([{ id: 'dht1', kind: 'dht22', props: { temperatureC, humidity } }], []);
+    (p as { simulation?: unknown }).simulation = { noise: { enabled: true, seed: 11 } };
+    return p;
+  };
+
+  it('humidity is clamped to 0..100 and actually reaches the clamp at both ends', () => {
+    const hi = Array.from({ length: 400 }, (_, i) => dhtReading(dhtProj(25, 100), i * 2000).humidity);
+    const lo = Array.from({ length: 400 }, (_, i) => dhtReading(dhtProj(25, 0), i * 2000).humidity);
+    expect(Math.max(...hi)).toBe(100);
+    expect(Math.min(...lo)).toBe(0);
+    for (const h of [...hi, ...lo]) expect(h >= 0 && h <= 100).toBe(true);
+    expect(hi.some((h) => h < 100)).toBe(true); // below the clamp it still varies
+  });
+
+  it('readings are rounded to the sensor\'s 0.1 resolution', () => {
+    for (let i = 0; i < 400; i++) {
+      const r = dhtReading(dhtProj(25.04, 50.03), i * 2000);
+      expect(Math.abs(r.tempC * 10 - Math.round(r.tempC * 10))).toBeLessThan(1e-9);
+      expect(Math.abs(r.humidity * 10 - Math.round(r.humidity * 10))).toBeLessThan(1e-9);
+    }
+  });
+
+  it('the DC operating point is never noisy: noise on or off gives the same dcOp solution, bit for bit', () => {
+    const base = () => circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' },
+      { id: 'r1', kind: 'resistor', props: { resistance: 1e6 } }, { id: 'r2', kind: 'resistor', props: { resistance: 1e6 } }],
+    [wire('1', ['v', 'OUT'], ['r1', 'A']), wire('2', ['r1', 'B'], ['r2', 'A']), wire('3', ['r2', 'B'], ['g', 'GND'])]);
+    const off = base();
+    const on = base();
+    (on as { simulation?: unknown }).simulation = { noise: { enabled: true, seed: 5 } };
+    const solve = (p: ReturnType<typeof base>) => solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, [], [], { dcOp: true }).nodeVoltages;
+    expect(solve(on)).toEqual(solve(off));
+  });
+});
+
+describe('noise panel text is honest', () => {
+  it('EN and AR say repeatability (not accuracy), give the wider accuracy, flag the 3-sigma assumption, and describe the op-amp start-up offset', () => {
+    expect(NEN.notConnected).toContain('repeatability');
+    expect(NEN.notConnected).toContain('0.5 °C and 2 %');
+    expect(NEN.notConnected).toContain('3-sigma');
+    expect(NEN.notConnected).toContain('start-up offset (up to 2 mV, different per part)');
+    expect(NAR.notConnected).toContain('التكرارية');
+    expect(NAR.notConnected).toContain('٣ سيجما');
+    expect(NAR.notConnected).toContain('٢ ملي فولت');
+    expect(NAR.notConnected).not.toContain('دقتها');
   });
 });
