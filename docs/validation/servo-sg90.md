@@ -28,7 +28,7 @@ Datasheet figures for reference (not modelled): rotation about 180 degrees (page
 ## Test cases
 
 - `src/__tests__/pinouts.test.ts` - "servo-sg90: SIG, VCC, GND with the Orange/Red/Brown wire labels".
-- `src/__tests__/interpreter.test.ts` exercises `Servo` objects in the interpreter; the `avr-uno-lcd-servo` sample uses the part.
+- `src/__tests__/sensorModels.test.ts` - "SG90: Servo.write sets the horn angle, clamped to 0..180" (added with this card).
 
 ## Known limits
 

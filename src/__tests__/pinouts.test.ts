@@ -277,4 +277,32 @@ describe('sensor and display modules', () => {
     expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SCL', 'SDA']);
     expect(part.i2cAddress).toBe(0x3c);
   });
+  it('servo-sg90: SIG, VCC, GND with the Orange/Red/Brown wire labels', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'servo-sg90')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['SIG', 'VCC', 'GND']);
+    expect(part.pins.map((p) => p.label)).toEqual(['PWM (Orange)', 'VCC (Red)', 'GND (Brown)']);
+  });
+
+  it('neopixel-strip-8 pins: VCC, DIN, GND on the input side, DOUT on the output side (WS2812B pin table: 1 VDD, 2 DOUT, 3 VSS, 4 DIN)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'neopixel-strip-8')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'DIN', 'GND', 'DOUT']);
+    expect(part.pins.find((p) => p.id === 'DOUT')!.side).not.toBe(part.pins.find((p) => p.id === 'DIN')!.side);
+  });
+
+  it('tft-ili9341 module header: VCC GND CS RESET DC MOSI SCK MISO (pin ids only, no bus is simulated)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'tft-ili9341')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'GND', 'CS', 'RST', 'DC', 'MOSI', 'SCK', 'MISO']);
+  });
+
+  it('lcd-1602-i2c pins: GND VCC SDA SCL, 16x2, PCF8574 address 0x27 (0100 111)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'lcd-1602-i2c')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SDA', 'SCL']);
+    expect(part.defaultProps).toMatchObject({ cols: 16, rows: 2, i2cAddress: 0x27 });
+  });
+
+  it.each(['bme280', 'bmp280'])('%s module header: VCC GND SCL SDA at 0x76', (kind) => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === kind)!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'GND', 'SCL', 'SDA']);
+    expect(part.i2cAddress).toBe(0x76);
+  });
 });
