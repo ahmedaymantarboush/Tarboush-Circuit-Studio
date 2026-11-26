@@ -3,30 +3,9 @@
 import fs from 'node:fs';
 import { COMPONENT_CATALOG } from '../src/catalog/componentCatalog';
 import { MCU_CATALOG } from '../src/catalog/mcuCatalog';
+import { partCoverage, type Level } from '../src/catalog/partCoverage';
 
-type Level = 'electrical' | 'bus-model' | 'firmware-api' | 'ack-only' | 'visual';
-
-/** Behaviors with a circuit-level (MNA) model or live electrical state in spiceSolver.ts. */
-const ELECTRICAL = new Set([
-  'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'mosfet-n', 'transistor-npn',
-  'buzzer', 'dc-motor', 'vibration-motor', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'logic-gate', 'pushbutton',
-  'toggle-switch', 'dip-switch', 'joystick', 'analog-sensor',
-]);
-const ELECTRICAL_KINDS = new Set(['relay-1ch', 'ldr', 'thermistor-ntc', 'traffic-light', 'bridge-rectifier']);
-/** I2C parts with a register-level device model on the bus (src/simulation/devices/i2c.ts). */
-const BUS_MODELS = new Set(['mpu6050', 'ds3231-rtc', 'oled-sh1106-i2c', 'oled-ssd1306-i2c', 'pn532-nfc', 'inmp441', 'max98357a']);
-const I2S_PARTS = new Set(['inmp441', 'max98357a']);
-/** Parts driven through firmware APIs in the interpreter / engine callbacks. */
-const FIRMWARE_API = new Set(['lcd', 'oled-ssd1306', 'servo', 'neopixel', 'dht', 'ultrasonic', 'shift-register']);
-
-function level(c: (typeof COMPONENT_CATALOG)[number]): { level: Level; note: string } {
-  if (I2S_PARTS.has(c.kind)) return { level: 'bus-model', note: 'I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules' };
-  if (BUS_MODELS.has(c.kind)) return { level: 'bus-model', note: `I2C 0x${(c.i2cAddress ?? 0).toString(16)} register model; needs SDA+SCL wired and VCC powered` };
-  if (ELECTRICAL_KINDS.has(c.kind) || ELECTRICAL.has(c.behavior)) return { level: 'electrical', note: 'solved with the circuit (voltages/currents); props change the result' };
-  if ([...FIRMWARE_API].some((b) => c.behavior.startsWith(b))) return { level: 'firmware-api', note: 'driven by the matching Arduino/ESP-IDF library calls' };
-  if (c.behavior === 'i2c-device') return { level: 'ack-only', note: `I2C 0x${(c.i2cAddress ?? 0).toString(16)}: answers address probes (scanner finds it), no register behaviour yet` };
-  return { level: 'visual', note: 'symbol + pins + datasheet link; no behaviour model yet' };
-}
+const level = partCoverage;
 
 const rows = COMPONENT_CATALOG.map((c) => ({ c, ...level(c) }));
 const count = (l: Level) => rows.filter((r) => r.level === l).length;
