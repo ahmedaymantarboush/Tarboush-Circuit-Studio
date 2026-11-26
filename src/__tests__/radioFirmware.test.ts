@@ -13,7 +13,7 @@ function run(code: string, steps = 200, sc: RadioScenario | null = scenario) {
   const r = createBoardRunner(
     { id: 'b', boardKind: 'esp32-devkit-v1', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] } as any,
     getBoardDefinition('esp32-devkit-v1'), code,
-    { onSerialOut: (t) => out.push(t), onProtocolEvent: () => {}, readPinVoltage: () => 0, radioScenario: () => sc ?? undefined, onRadioEvent: (e) => ev.push(e) } as any,
+    { onSerialOut: (t: string) => out.push(t), onProtocolEvent: () => {}, readPinVoltage: () => 0, radioScenario: () => sc ?? undefined, onRadioEvent: (e: RadioEvent) => ev.push(e) } as any,
   );
   for (let i = 0; i < steps; i++) r.step(30);
   return { lines: out.join('').trim().split(/\r?\n/), ev };
