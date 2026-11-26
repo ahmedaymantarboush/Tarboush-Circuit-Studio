@@ -323,3 +323,116 @@ describe('printf %o and zero padding', () => {
     expect(r.out).toEqual(['-001.5|-002.250|+003.14|0002.50|-1.234500e+03', '-1.25e+01|-1.5    |    -1.5']);
   });
 });
+
+describe('overloads that differ in integer width or signedness', () => {
+  const defs = 'void p(int v) { Serial.println("int"); }\nvoid p(long v) { Serial.println("long"); }\nvoid p(byte v) { Serial.println("byte"); }\nvoid p(unsigned int v) { Serial.println("uint"); }\nvoid p(unsigned long v) { Serial.println("ulong"); }';
+  it('arduino-uno: int / long / byte / unsigned overloads are chosen by the argument type', () => {
+    const r = runG('arduino-uno', defs, 'int i = 1; long l = 2; byte b = 3; unsigned int u = 4; unsigned long ul = 5; p(i); p(l); p(b); p(u); p(ul); p(100000L); p(7); p(7u); p(7UL);');
+    expect(r.out).toEqual(['int', 'long', 'byte', 'uint', 'ulong', 'long', 'int', 'uint', 'ulong']);
+    expect(r.notices).toEqual([]);
+  });
+  it('esp32-s3: byte / int / unsigned overloads are chosen by the argument type', () => {
+    const r = runG('esp32-s3', 'void p(int v) { Serial.println("int"); }\nvoid p(byte v) { Serial.println("byte"); }\nvoid p(unsigned int v) { Serial.println("uint"); }\nvoid p(int64_t v) { Serial.println("i64"); }', 'int i = 1; byte b = 3; unsigned int u = 4; p(i); p(b); p(u); p(9); p(9u);');
+    expect(r.out).toEqual(['int', 'byte', 'uint', 'int', 'uint']);
+  });
+});
+
+describe('overload promotion preference', () => {
+  it('arduino-uno: a byte or int8_t argument picks the nearest wider overload, a long argument with only int/unsigned int overloads takes the same-width-or-narrowing best', () => {
+    const r = runG('arduino-uno', 'void q(long v) { Serial.println("long"); }\nvoid q(int v) { Serial.println("int"); }\nvoid w(long v) { Serial.println("wlong"); }\nvoid w(byte v) { Serial.println("wbyte"); }', 'byte b = 1; int8_t s = 2; q(b); q(s); w(7); long l = 3; q(l);');
+    expect(r.out).toEqual(['int', 'int', 'wlong', 'long']);
+  });
+});
+
+describe('overload narrowing preference', () => {
+  it('arduino-uno: a long argument with only byte and int overloads takes the closer int', () => {
+    const r = runG('arduino-uno', 'void n(byte v) { Serial.println("nbyte"); }\nvoid n(int v) { Serial.println("nint"); }', 'long l = 3; n(l);');
+    expect(r.out).toEqual(['nint']);
+  });
+});
+
+describe('printf zero value with precision 0 and octal edge cases', () => {
+  const pf = (board: string, f: string, ...a: string[]) => run(board, `char b[40]; snprintf(b, 40, "${f}", ${a.join(', ')}); Serial.print("["); Serial.print(b); Serial.println("]");`).out;
+  it('esp32: %.0d %.0u %.0x %.0o of 0 print nothing', () => {
+    expect(pf('esp32', '%.0d|%.0u|%.0x|%.0o|%.0X', '0', '0', '0', '0', '0')).toEqual(['[||||]']);
+  });
+  it('esp32: a non-zero value with %.0d still prints, and %.0d with width pads blanks', () => {
+    expect(pf('esp32', '%.0d|%3.0d|%.0x', '5', '0', '10')).toEqual(['[5|   |a]']);
+  });
+  it('esp32: %+.0d of 0 prints just the sign', () => {
+    expect(pf('esp32', '%+.0d', '0')).toEqual(['[+]']);
+  });
+  it('esp32: %#o of 0 is 0 and %#.0o of 0 is 0', () => {
+    expect(pf('esp32', '%#o|%#.0o|%#o', '0', '0', '8')).toEqual(['[0|0|010]']);
+  });
+  it('uno: %o of -1 wraps to 16-bit unsigned (177777), esp32 to 32-bit (37777777777), %lo on uno is 32-bit', () => {
+    expect(pf('arduino-uno', '%o', '-1')).toEqual(['[177777]']);
+    expect(pf('esp32', '%o', '-1')).toEqual(['[37777777777]']);
+    expect(pf('arduino-uno', '%lo', '-1L')).toEqual(['[37777777777]']);
+  });
+});
+
+
+describe('pointer cast width table, one case per run', () => {
+  const castNotices = (board: string, decl: string, cast: string) => runG(board, '', `${decl} void* v = (void*)0; ${cast}`).notices.filter((x) => /pointer cast/.test(x)).length;
+  it('char/byte is width 1 and short/int16_t is width 2: crossing them is refused, matching is fine', () => {
+    expect(castNotices('esp32-s3', 'uint8_t a[4] = {1,2,3,4};', 'uint16_t* p = (uint16_t*)a; Serial.println(p[0]);')).toBe(1);
+    expect(castNotices('esp32-s3', 'uint16_t a[4] = {1,2,3,4};', 'uint8_t* p = (uint8_t*)a; Serial.println(p[0]);')).toBe(1);
+    expect(castNotices('esp32-s3', 'int16_t a[4] = {1,2,3,4};', 'short* p = (short*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('esp32-s3', 'char a[4] = {1,2,3,4};', 'uint8_t* p = (uint8_t*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('esp32-s3', 'int8_t a[4] = {1,2,3,4};', 'char* p = (char*)a; Serial.println((int)p[0]);')).toBe(0);
+  });
+  it('double is 4 bytes on AVR and 8 elsewhere', () => {
+    expect(castNotices('arduino-uno', 'float a[2] = {1.5, 2.5};', 'double* p = (double*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('esp32-s3', 'float a[2] = {1.5, 2.5};', 'double* p = (double*)a; Serial.println(p[0]);')).toBe(1);
+    expect(castNotices('esp32-s3', 'double a[2] = {1.5, 2.5};', 'double* p = (double*)a; Serial.println(p[0]);')).toBe(0);
+    expect(castNotices('arduino-uno', 'double a[2] = {1.5, 2.5};', 'float* p = (float*)a; Serial.println(p[0]);')).toBe(0);
+  });
+  it('a same-width cast of an offset pointer keeps the offset', () => {
+    const r = runG('esp32-s3', '', 'uint8_t a[4] = {10, 20, 30, 40}; uint8_t* p = a + 1; int8_t* q = (int8_t*)p; Serial.println(q[0]); Serial.println(*(uint8_t*)(a + 2));');
+    expect(r.out).toEqual(['20', '30']);
+  });
+});
+
+describe('overloads follow C++ ranking: exact, promotion, conversion', () => {
+  const call = (board: string, defs: string, body: string) => runG(board, defs, body);
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: a char literal promotes to int, not to uint8_t`, () => {
+      const r = call(board, 'void g(uint8_t v) { Serial.println("u8"); }\nvoid g(int v) { Serial.println("int"); }', "g('a'); char c = 'b'; g(c);");
+      expect(r.out).toEqual(['int', 'int']);
+    });
+    it(`${board}: a byte variable promotes to int, not to a wider or unsigned type`, () => {
+      const r = call(board, 'void q(uint32_t v) { Serial.println("u32"); }\nvoid q(int v) { Serial.println("int"); }\nvoid h(int16_t v) { Serial.println("i16"); }\nvoid h(int32_t v) { Serial.println("i32"); }', 'byte b = 1; q(b); uint8_t u = 2; q(u);');
+      expect(r.out).toEqual(['int', 'int']);
+    });
+  }
+  it('esp32: long and int are distinct types at equal width', () => {
+    const r = call('esp32-s3', 'void f(int v) { Serial.println("int"); }\nvoid f(long v) { Serial.println("long"); }\nvoid f(unsigned v) { Serial.println("uint"); }', 'long l = 5; f(5L); f(l); f(5); f(5u); int i = 1; f(i);');
+    expect(r.out).toEqual(['long', 'long', 'int', 'uint', 'int']);
+  });
+  it('esp32: an int literal picks the exact int overload over long and unsigned long', () => {
+    const r = call('esp32-s3', 'void m(unsigned long v) { Serial.println("ulong"); }\nvoid m(long v) { Serial.println("long"); }\nvoid m(int v) { Serial.println("int"); }', 'm(5); m(5UL); m(5L);');
+    expect(r.out).toEqual(['int', 'ulong', 'long']);
+  });
+  it('arduino-uno: int16_t is int and a long stays long', () => {
+    const r = call('arduino-uno', 'void f(int v) { Serial.println("int"); }\nvoid f(long v) { Serial.println("long"); }', 'int16_t a = 1; f(a); f(5L); f(7);');
+    expect(r.out).toEqual(['int', 'long', 'int']);
+  });
+  it('a call that C++ would reject as ambiguous still runs but gives a notice', () => {
+    const r = call('esp32-s3', 'void w(long v) { Serial.println("wlong"); }\nvoid w(byte v) { Serial.println("wbyte"); }', 'w(7);');
+    expect(r.out).toEqual(['wlong']);
+    expect(r.notices.filter((x) => /ambiguous overload/.test(x)).length).toBe(1);
+  });
+  it('an exact or promoted call gives no ambiguity notice', () => {
+    const r = call('esp32-s3', 'void q(uint32_t v) { Serial.println("u32"); }\nvoid q(int v) { Serial.println("int"); }', 'byte b = 1; q(b); q(5); uint32_t w = 3; q(w);');
+    expect(r.notices.filter((x) => /ambiguous overload/.test(x)).length).toBe(0);
+  });
+});
+
+describe('overload ranking on AVR aliases', () => {
+  it('arduino-uno: an int literal is an exact match for an int16_t parameter, so no ambiguity against byte', () => {
+    const r = runG('arduino-uno', 'void k(int16_t v) { Serial.println("i16"); }\nvoid k(byte v) { Serial.println("byte"); }\nvoid z(uint16_t v) { Serial.println("u16"); }\nvoid z(byte v) { Serial.println("zbyte"); }', 'k(7); unsigned int u = 3; z(u);');
+    expect(r.out).toEqual(['i16', 'u16']);
+    expect(r.notices.filter((x) => /ambiguous overload/.test(x)).length).toBe(0);
+  });
+});
