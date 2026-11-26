@@ -111,3 +111,24 @@ describe('runTurn uses compaction', () => {
     expect(sent.every((m, i) => i === 0 || m.role !== sent[i - 1].role)).toBe(true);
   });
 });
+
+describe('compactHistory: a leading model turn that is dropped is counted in the note', () => {
+  it('counts every message of the dropped leading model turn', () => {
+    const out = compactHistory([
+      { role: 'model', parts: [{ text: 'a' }, { text: 'b' }] }, { role: 'user', parts: [{ text: 'u' }] }, { role: 'model', parts: [{ text: 'm' }] },
+    ] as C[]);
+    expect(out.map((t) => t.role)).toEqual(['user', 'model']);
+    expect(out[0].parts[0].text).toMatch(/^\(2 earlier messages left out/);
+    expect(out[0].parts[1].text).toBe('u');
+  });
+  it('adds the budget drops and the leading-model drop together', () => {
+    const turns: C[] = [
+      { role: 'user', parts: [{ text: 'k'.repeat(2000) }] }, { role: 'model', parts: [{ text: 'k'.repeat(2000) }, { text: 'k'.repeat(2000) }] },
+      { role: 'user', parts: [{ text: 'u' }] }, { role: 'model', parts: [{ text: 'm' }] },
+    ];
+    // budget 2005: drops the first user turn (1), leaving a leading model turn (2 messages) that is then dropped too
+    const out = compactHistory(turns, 4003);
+    expect(out[0].role).toBe('user');
+    expect(out[0].parts[0].text).toMatch(/^\(3 earlier messages left out/);
+  });
+});
