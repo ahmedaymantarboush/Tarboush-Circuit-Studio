@@ -424,6 +424,9 @@ export function solveCircuitElectricalNetwork(
       } else if (props.closed) {
         uf.union(pinEndpointKey(comp.id, 'A'), pinEndpointKey(comp.id, 'B'));
       }
+    } else if (def.behavior === 'h-bridge' && comp.kind === 'l293d') {
+      // Pins 4, 5, 12 and 13 are one die ground (TI SLRS008D page 3): one wired pin is enough for all four, in the real net graph.
+      for (const g of ['GND2', 'GND3', 'GND4']) uf.union(pinEndpointKey(comp.id, 'GND'), pinEndpointKey(comp.id, g));
     } else if (def.behavior === 'dip-switch') {
       for (let i = 1; i <= 4; i++) {
         if (props[`sw${i}`]) {
@@ -657,7 +660,7 @@ export function solveCircuitElectricalNetwork(
       const pk = (pin: string) => getNetIdx(pinEndpointKey(comp.id, pin));
       if (comp.kind === 'l293d') {
         // TI L293D pin functions: drivers 1 and 2 enabled by EN1 (1,2EN), drivers 3 and 4 by EN2 (3,4EN); VCC1 is the 5 V logic supply, VCC2 the motor supply.
-        for (const [inP, outP, enP, gP] of [['IN1', 'OUT1', 'EN1', 'GND'], ['IN2', 'OUT2', 'EN1', 'GND'], ['IN3', 'OUT3', 'EN2', 'GND3'], ['IN4', 'OUT4', 'EN2', 'GND3']]) {
+        for (const [inP, outP, enP, gP] of [['IN1', 'OUT1', 'EN1', 'GND'], ['IN2', 'OUT2', 'EN1', 'GND'], ['IN3', 'OUT3', 'EN2', 'GND'], ['IN4', 'OUT4', 'EN2', 'GND']]) {
           bridgeList.push({ id: comp.id, chip: 'L293D', nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('VCC2'), nGnd: pk(gP), nLogic: pk('VCC1') });
         }
       } else {
@@ -1009,8 +1012,7 @@ export function solveCircuitElectricalNetwork(
         case 'h-bridge':
           if (comp.kind === 'l293d') {
             for (const o of ['OUT1', 'OUT2']) { u(pin(o), pin('VCC2')); u(pin(o), pin('GND')); }
-            for (const o of ['OUT3', 'OUT4']) { u(pin(o), pin('VCC2')); u(pin(o), pin('GND3')); }
-            u(pin('GND'), pin('GND2')); u(pin('GND'), pin('GND3')); u(pin('GND'), pin('GND4')); // pins 4, 5, 12, 13 are one ground
+            for (const o of ['OUT3', 'OUT4']) { u(pin(o), pin('VCC2')); u(pin(o), pin('GND')); }
             for (const i of ['IN1', 'IN2', 'IN3', 'IN4', 'EN1', 'EN2', 'VCC1']) safe(pin(i));
             break;
           }
