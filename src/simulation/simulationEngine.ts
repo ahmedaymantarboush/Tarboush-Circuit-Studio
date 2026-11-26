@@ -236,6 +236,7 @@ export class SimulationEngine {
           return dhtReading(this.project, this.simTimeMs, dht); // seeded repeatability noise on a found, powered dht22 when noise is on
         },
         readNfcUid: () => this.readNfcUid(),
+        readMfrc522: (ss, rst) => { const id = this.spi.get(board.id)!.rfidReader(ss, rst); return id ? this.nfcTagInRange(id)?.uid ?? null : null; },
         i2cBus: (sda, scl) => this.i2c.get(board.id)!.bus(sda, scl),
         sdCard: (cs, sck, mosi, miso) => this.spi.get(board.id)!.sdCard(cs, sck, mosi, miso),
         sdDefaultCs: () => this.spi.get(board.id)!.defaultCsGpio(),
@@ -435,8 +436,9 @@ export class SimulationEngine {
   }
 
   /** The NFC tag in range of the first reader: an NTAG215 card on the canvas, or the reader's own "tag present" toggle. */
-  private nfcTagInRange(): { uid: string; ndefText: string } | null {
-    const reader = this.project.components.find((c) => c.kind === 'pn532-nfc' || c.kind === 'mfrc522-rfid');
+  private nfcTagInRange(readerId?: string): { uid: string; ndefText: string } | null {
+    // The PN532 path (I2C and Adafruit_PN532) reads only a PN532 part; an MFRC522 object names its own wired reader.
+    const reader = readerId ? this.project.components.find((c) => c.id === readerId && c.kind === 'mfrc522-rfid') : this.project.components.find((c) => c.kind === 'pn532-nfc');
     if (!reader) return null;
     const rd = getComponentDefinition(reader.kind, this.customComponents);
     const rcx = reader.x + rd.width / 2;

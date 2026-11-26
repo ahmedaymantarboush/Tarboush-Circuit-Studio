@@ -32,6 +32,8 @@ export interface PeripheralBusCallbacks {
   /** DHT library read for a sensor on `pin` of the given type (11, 21 or 22): null when nothing valid answers (wrong pin, wrong type, unpowered). */
   readDht?: (pin: number, type: number) => { tempC: number; humidity: number } | null;
   readNfcUid?: () => string | null;
+  /** UID of the card in range of the MFRC522 module wired and powered for `MFRC522 rfid(ss, rst)`, or null. */
+  readMfrc522?: (ssGpio: number, rstGpio?: number) => string | null;
   onLcdCommand?: (cmd: { type: 'init' | 'clear' | 'cursor' | 'print'; x?: number; y?: number; text?: string }) => void;
   onOledCommand?: (cmd: { type: 'clear' | 'text' | 'rect' | 'pixel' | 'display'; x?: number; y?: number; w?: number; h?: number; text?: string; size?: number }) => void;
   onNeoPixelUpdate?: (pixels: Array<[number, number, number]>) => void;
@@ -3713,7 +3715,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'Adafruit_PN532':
         return { __pn532: true };
       case 'MFRC522':
-        return { __mfrc522: true, uid: { size: 0, uidByte: new Array(10).fill(0), sak: 0 }, presented: false };
+        return { __mfrc522: true, ss: Number(args[0] ?? 0), rst: args[1] === undefined || Number(args[1]) === 255 ? undefined : Number(args[1]), uid: { size: 0, uidByte: new Array(10).fill(0), sak: 0 }, presented: false };
       case 'MPU6050':
         return { __mpu6050: true, addr: Number(args[0] ?? 0x68), fsAccel: 0, fsGyro: 0 };
       case 'Adafruit_MPU6050':
@@ -4521,14 +4523,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // MFRC522 (miguelbalboa): PICC_IsNewCardPresent() sees a card in the field, PICC_ReadCardSerial() fills uid. Other calls are not modelled.
       if (method === 'PCD_Init') return 0;
       if (method === 'PICC_IsNewCardPresent') {
-        const uid = this.callbacks.readNfcUid?.();
+        const uid = this.callbacks.readMfrc522?.(obj.ss, obj.rst);
         if (!uid) { obj.presented = false; obj.seen = null; return 0; }
         if (obj.seen === uid) return 0; // the same card is not "new" until it leaves the field (a halted card needs a wake-up)
         obj.seen = uid; obj.presented = true;
         return 1;
       }
       if (method === 'PICC_ReadCardSerial') {
-        const uid = this.callbacks.readNfcUid?.();
+        const uid = this.callbacks.readMfrc522?.(obj.ss, obj.rst);
         if (!uid || !obj.presented) return 0;
         const bytes = uid.split(':').map((h) => parseInt(h, 16)).filter((n) => !Number.isNaN(n));
         obj.uid.size = bytes.length;
@@ -4536,6 +4538,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.callbacks.onProtocolEvent({ bus: 'NFC', boardId: this.board.id, summary: `MFRC522 Tag Read UID: ${uid}`, detail: 'ISO14443A' });
         return 1;
       }
+      if (method === 'PCD_Authenticate') { this.reportUnsupported('MFRC522.PCD_Authenticate'); return 1; } // not modelled: report an error status (STATUS_ERROR = 1, UNVERIFIED), never STATUS_OK
       if (method === 'PICC_HaltA' || method === 'PCD_StopCrypto1') return 0;
       this.reportUnsupported(`MFRC522.${method}`);
       return 0;
