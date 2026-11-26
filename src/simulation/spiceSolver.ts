@@ -1381,7 +1381,7 @@ export function solveCircuitElectricalNetwork(
           const prevVc = memory.capacitorVoltages[comp.id] ?? 0;
           const prevIc = memory.capacitorCurrents[comp.id];
           const beStep = forceBE || prevIc === undefined;
-          const geq = beStep ? Math.min(1, cFarads / h) : Math.min(1, (2 * cFarads) / h);
+          const geq = beStep ? Math.min(1e6, cFarads / h) : Math.min(1e6, (2 * cFarads) / h);
           stampResistor(nA, nB, 1 / Math.max(1e-7, geq));
           stampCurrentSource(nA, nB, beStep ? geq * prevVc : geq * prevVc + (prevIc ?? 0));
         }
@@ -1734,7 +1734,7 @@ export function solveCircuitElectricalNetwork(
           const vPrev = memory.capacitorVoltages[comp.id] ?? 0;
           const iPrev = memory.capacitorCurrents[comp.id];
           memory.capacitorCurrents[comp.id] =
-            iPrev === undefined || forceBE ? Math.min(1, cFarads / h) * (vNew - vPrev) : Math.min(1, (2 * cFarads) / h) * (vNew - vPrev) - iPrev;
+            iPrev === undefined || forceBE ? Math.min(1e6, cFarads / h) * (vNew - vPrev) : Math.min(1e6, (2 * cFarads) / h) * (vNew - vPrev) - iPrev;
           memory.capacitorVoltages[comp.id] = vNew;
         }
       } else if (def.behavior === 'inductor') {
