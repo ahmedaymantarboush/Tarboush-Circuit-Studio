@@ -1,0 +1,112 @@
+// Board-dependent int: 16 bits on AVR (Uno), 32 bits on ESP32. Wraps stored values and arithmetic results; sizeof follows the board.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(board: string, globals: string, body: string, steps = 3) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Width check', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: board, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.ino', content: `${globals}\nvoid setup(){ Serial.begin(9600); ${body} }\nvoid loop(){ delay(1000); }` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < steps; i++) e.step(20);
+  const logs = e.getSerialLogs() as Record<string, string>;
+  return (Object.values(logs)[0] ?? '').split(/\r?\n/).filter(Boolean);
+}
+const uno = (g: string, b: string) => run('arduino-uno', g, b);
+const esp = (g: string, b: string) => run('esp32-s3', g, b);
+
+describe('Uno: int is 16 bits', () => {
+  it('stored int wraps', () => {
+    expect(uno('', 'int x=32767; x++; Serial.println(x);')).toEqual(['-32768']);
+  });
+  it('unsigned long is 32 bits and wraps at 2^32', () => {
+    expect(uno('', 'unsigned long m=4294967295UL; m++; Serial.println(m); unsigned int w=65535; w++; Serial.println(w);')).toEqual(['0', '0']);
+  });
+  it('64-bit types are not wrapped', () => {
+    expect(uno('', 'long long x=5000000000LL; Serial.println(x);')).toEqual(['5000000000']);
+  });
+  it('arithmetic on ints overflows in the expression: 30000+5000 is -30536', () => {
+    expect(uno('', 'int a=30000; int b=5000; Serial.println(a+b); Serial.println(a*2);')).toEqual(['-30536', '-5536']);
+  });
+  it('1000*60 with int literals overflows; a long operand does not', () => {
+    expect(uno('', 'Serial.println(1000*60); long l=1000; Serial.println(l*60); Serial.println(1000L*60);')).toEqual(['-5536', '60000', '60000']);
+  });
+  it('sizeof follows the board', () => {
+    expect(uno('', 'int i=0; Serial.println(sizeof(int)); Serial.println(sizeof(i)); Serial.println(sizeof(long)); uint8_t u=0; Serial.println(sizeof(u));')).toEqual(['2', '2', '4', '1']);
+  });
+});
+describe('ESP32: int is 32 bits', () => {
+  it('30000+5000 does not overflow, 2^31 does', () => {
+    expect(esp('', 'int a=30000; int b=5000; Serial.println(a+b); int big=2147483647; Serial.println(big+1); Serial.println(sizeof(int));')).toEqual(['35000', '-2147483648', '4']);
+  });
+});
+
+describe('Uno: survivors and element/function arithmetic', () => {
+  it('sizeof of multi-word types and arrays', () => {
+    expect(uno('', 'Serial.println(sizeof(unsigned long)); Serial.println(sizeof(long long)); Serial.println(sizeof(unsigned char)); Serial.println(sizeof(unsigned short)); Serial.println(sizeof(long int)); int a[5]; Serial.println(sizeof(a)); long b[3]; Serial.println(sizeof(b));')).toEqual(['4', '8', '1', '2', '4', '10', '12']);
+  });
+  it('size_t is 2 bytes on AVR and 4 on ESP32', () => {
+    expect(uno('', 'Serial.println(sizeof(size_t));')).toEqual(['2']);
+    expect(esp('', 'Serial.println(sizeof(size_t));')).toEqual(['4']);
+  });
+  it('an int array element adds like an int; a long array element does not wrap', () => {
+    expect(uno('int a[2]={30000,5000}; long b[2]={30000,5000};', 'Serial.println(a[0]+a[1]); Serial.println(b[0]+b[1]);')).toEqual(['-30536', '35000']);
+  });
+  it('function results follow their return type', () => {
+    expect(uno('int f(){ return 30000; } long g(){ return 30000; }', 'Serial.println(f()+f()); Serial.println(g()+g());')).toEqual(['-5536', '60000']);
+  });
+  it('literal range: 32767+1 is int and wraps, 32768+1 is long and does not', () => {
+    expect(uno('', 'Serial.println(32767+1); Serial.println(32768+1);')).toEqual(['-32768', '32769']);
+  });
+  it('unsigned arithmetic below zero wraps (guard does not skip negatives)', () => {
+    expect(uno('', 'unsigned int u=0; Serial.println(u-1);')).toEqual(['65535']);
+  });
+  it('shift keeps the kind of its left operand', () => {
+    expect(uno('', 'int one=1; Serial.println(one<<15); Serial.println(1L<<15);')).toEqual(['-32768', '32768']);
+  });
+  it('micros() is long: adding to it does not wrap', () => {
+    const out = run('arduino-uno', '', 'delay(100); Serial.println(micros()+20000);', 10);
+    expect(Number(out[0])).toBeGreaterThan(100000);
+  });
+});
+
+describe('struct member assignment truncates and wraps by member type', () => {
+  const S = 'struct Q { int a; uint8_t b; short c; char d; float f; };';
+  it('int member stores 3 for 3.7', () => {
+    expect(esp(S, 'Q q; q.a = 3.7; Serial.println(q.a);')).toEqual(['3']);
+  });
+  it('uint8 member wraps', () => {
+    expect(esp(S, 'Q q; q.b = 300; Serial.println(q.b); q.b = 255; q.b++; Serial.println(q.b);')).toEqual(['44', '0']);
+  });
+  it('short member wraps at 16 bits, int member at 16 bits on Uno', () => {
+    expect(esp(S, 'Q q; q.c = 40000; Serial.println(q.c);')).toEqual(['-25536']);
+    expect(uno(S, 'Q q; q.a = 32767; q.a++; Serial.println(q.a);')).toEqual(['-32768']);
+  });
+  it('float member keeps decimals; copied struct keeps member types', () => {
+    expect(esp(S, 'Q q; q.f = 2.5; Serial.println(q.f); Q r = q; r.b = 256; Serial.println(r.b);')).toEqual(['2.50', '0']);
+  });
+});
+
+describe('++/-- on struct members and array elements', () => {
+  it('member and element increments take effect and return old/new values', () => {
+    expect(esp('struct P { int n; };', 'P p; p.n = 5; int o = p.n++; Serial.println(o); Serial.println(p.n); Serial.println(--p.n); int a[2] = {1,2}; a[1]++; Serial.println(a[1]);')).toEqual(['5', '6', '5', '3']);
+  });
+});
+
+describe('array length idiom, element ++ and compound wrap, struct initialisers', () => {
+  it('sizeof(a)/sizeof(a[0]) on Uno', () => {
+    expect(uno('int g[4];', 'int a[10]; byte b[6]; int c[] = {1,2,3}; Serial.println(sizeof(a)/sizeof(a[0])); Serial.println(sizeof(b)/sizeof(b[0])); Serial.println(sizeof(c)/sizeof(c[0])); Serial.println(sizeof(g)/sizeof(g[0])); Serial.println(sizeof(a[0]));')).toEqual(['10', '6', '3', '4', '2']);
+  });
+  it('2D array: sizeof(m[0]) is one row', () => {
+    expect(uno('', 'int m[3][4]; Serial.println(sizeof(m[0])); Serial.println(sizeof(m[0][0]));')).toEqual(['8', '2']);
+  });
+  it('array element ++ and += wrap by element type', () => {
+    expect(esp('', 'uint8_t a[2] = {255, 250}; a[0]++; a[1] += 10; Serial.println(a[0]); Serial.println(a[1]);')).toEqual(['0', '4']);
+    expect(uno('', 'int a[1] = {32767}; a[0]++; Serial.println(a[0]);')).toEqual(['-32768']);
+  });
+  it('struct initialiser values wrap and truncate by member type', () => {
+    expect(esp('struct Q { int a; uint8_t b; };', 'Q q = {3.7, 300}; Serial.println(q.a); Serial.println(q.b);')).toEqual(['3', '44']);
+    expect(esp('struct Q { int a; uint8_t b; };', 'Q q = {.b = 257, .a = -2.9}; Serial.println(q.a); Serial.println(q.b);')).toEqual(['-2', '1']);
+  });
+  it('sizeof(long) is 4 and size_t is 2 on AVR; float to int truncates toward zero', () => {
+    expect(uno('', 'Serial.println(sizeof(long)); Serial.println(sizeof(size_t)); int x = 3.9; int y = -3.9; Serial.println(x); Serial.println(y);')).toEqual(['4', '2', '3', '-3']);
+  });
+});
