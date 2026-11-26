@@ -90,6 +90,28 @@ describe('risk flags', () => {
   });
 });
 
+describe('risk flags compare what was matched, not how many', () => {
+  const net = (before: string, after: string) => riskFlags([{ path: 'f', before, after }]).network.length === 1;
+  const fs = (before: string, after: string) => riskFlags([{ path: 'f', before, after }]).files.length === 1;
+  it('swapping one URL for another is flagged; the same URL is not', () => {
+    expect(net('x = "http://a.example/x"', 'x = "http://evil.example/x"')).toBe(true);
+    expect(net('x = "http://a.example/x"', 'x = "http://a.example/x" // same')).toBe(false);
+  });
+  it('a new kind of call next to an old one is flagged', () => {
+    expect(net('WiFi.begin(a,b);', 'WiFi.begin(a,b);\nHTTPClient h;')).toBe(true);
+    expect(net('WiFi.begin(a,b);', 'WiFi.begin(a,b);\nint x;')).toBe(false);
+  });
+  it.each(['requests.delete(u)', 'requests.patch(u, data=d)', 'requests.head(u)', 'requests.options(u)', 'client.connect(broker)', 'mqtt_client.connect(b)', 'import umqtt', 'urllib.request.urlopen(u)', 'socket.socket()'])('network: %s', (code) => {
+    expect(net('int a;', 'int a;\n' + code)).toBe(true);
+  });
+  it.each(['open(path)', 'open("a.txt","w")', 'with open(p) as f:', 'os.remove(p)', 'SD.open(n)', 'eval(x)', 'subprocess.run(c)'])('files: %s', (code) => {
+    expect(fs('x = 1', 'x = 1\n' + code)).toBe(true);
+  });
+  it('plain code with the word open in a comment or a name is not flagged', () => {
+    expect(fs('a', 'a\nint isOpen = 1; // open door')).toBe(false);
+  });
+});
+
 describe('proposal card: files changed count and risk lines, EN and AR', () => {
   const ops = [
     { type: 'create_file' as const, path: 'uno/net.ino', content: 'void f(){ HTTPClient h; }\n' },
@@ -113,6 +135,15 @@ describe('proposal card: files changed count and risk lines, EN and AR', () => {
     expect(h.querySelector('[data-testid="files-summary"]')!.textContent).toContain(AR.rkFiles.replace('{0}', '3'));
     expect(h.querySelector('[data-testid="risk-network"]')!.textContent).toContain('بيضيف كود اتصال بالشبكة في: uno/net.ino');
     expect(h.querySelector('[data-testid="risk-files"]')!.textContent).toContain('uno/io.py');
+  });
+  it('Arabic: file names sit in a left-to-right isolate', () => {
+    const h = show('AR');
+    for (const id of ['risk-network', 'risk-files']) {
+      const bdi = h.querySelector(`[data-testid="${id}"] bdi`) as HTMLElement;
+      expect(bdi.getAttribute('dir')).toBe('ltr');
+    }
+    expect(h.querySelector('[data-testid="risk-network"] bdi')!.textContent).toBe('uno/net.ino');
+    expect(h.querySelector('[data-testid="risk-files"] bdi')!.textContent).toBe('uno/io.py');
   });
   it('a harmless proposal shows the count and no warning', () => {
     const h = show('EN', [ops[2]]);

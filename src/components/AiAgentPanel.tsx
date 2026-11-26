@@ -209,6 +209,13 @@ const DiffView: React.FC<{ before: string | null; after: string | null }> = ({ b
 };
 
 /** Review card for one proposal. Nothing is applied until "Apply". */
+/** File names are Latin text: keep them left to right inside an Arabic sentence so their order reads correctly. */
+const PATHS = '\u0001';
+const withPaths = (sentence: string, paths: string[]) => {
+  const [a, b = ''] = sentence.split(PATHS);
+  return <>{a}<bdi dir="ltr">{paths.join(', ')}</bdi>{b}</>;
+};
+
 export const Proposal: React.FC<{
   project: TcsProject;
   ops: AiOperation[];
@@ -268,8 +275,8 @@ export const Proposal: React.FC<{
       {fileChanges.length > 0 && (
         <div data-testid="files-summary" style={{ fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <span>{t('rkFiles', fileChanges.length)}</span>
-          {risk.network.length > 0 && <span data-testid="risk-network" style={{ color: 'var(--syn-warn)' }}>⚠ {t('rkNet', risk.network.join(', '))} {t('rkRead')}</span>}
-          {risk.files.length > 0 && <span data-testid="risk-files" style={{ color: 'var(--syn-warn)' }}>⚠ {t('rkFs', risk.files.join(', '))} {t('rkRead')}</span>}
+          {risk.network.length > 0 && <span data-testid="risk-network" style={{ color: 'var(--syn-warn)' }}>⚠ {withPaths(t('rkNet', PATHS), risk.network)} {t('rkRead')}</span>}
+          {risk.files.length > 0 && <span data-testid="risk-files" style={{ color: 'var(--syn-warn)' }}>⚠ {withPaths(t('rkFs', PATHS), risk.files)} {t('rkRead')}</span>}
         </div>
       )}
       {fileChanges.length > 0 && (
