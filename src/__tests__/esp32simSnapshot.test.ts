@@ -45,6 +45,14 @@ describe('a wasm without esp32sim_insns reports no instruction count (not a fake
     const s = new Esp32Runner({ emu: mk(false) as never, boardId: 'b', outputPins: [] }).getDebugSnapshot();
     expect('insns' in s).toBe(false);
   });
+  it('runner omits insns for NaN, Infinity and a non-number, and keeps a finite 0', () => {
+    for (const v of [NaN, Infinity, -Infinity, '5' as unknown as number, null as unknown as number]) {
+      const e = { ...emu(), insns: () => v } as unknown as PinEmulator;
+      expect('insns' in new Esp32Runner({ emu: e, boardId: 'b', outputPins: [] }).getDebugSnapshot(), String(v)).toBe(false);
+    }
+    const z = { ...emu(), insns: () => 0 } as unknown as PinEmulator;
+    expect(new Esp32Runner({ emu: z, boardId: 'b', outputPins: [] }).getDebugSnapshot().insns).toBe(0);
+  });
   it('runner omits insns when the engine returns undefined', () => {
     const e = { ...emu(), insns: () => undefined } as unknown as PinEmulator;
     expect('insns' in new Esp32Runner({ emu: e, boardId: 'b', outputPins: [] }).getDebugSnapshot()).toBe(false);
