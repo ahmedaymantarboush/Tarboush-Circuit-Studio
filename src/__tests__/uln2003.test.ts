@@ -42,4 +42,11 @@ describe('ULN2003A COM notice', () => {
     expect(f.detail).toMatch(/external clamp/);
     expect(f.detail).toMatch(/resistive load does not need/);
   });
+  it('both ULN notices have severity warning (not error, not info)', () => {
+    const wires = [wire('1', ['v', 'OUT'], ['m', 'A']), wire('2', ['m', 'B'], ['u', 'OUT2']), wire('3', ['g', 'GND'], ['u', 'GND'])];
+    const comps = [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'uln2003a' }, { id: 'm', kind: 'dc-motor' }];
+    const fs = (run(circuit(comps, wires), 5).tel.faults ?? []) as { id: string; severity: string }[];
+    expect(fs.find((x) => x.id === 'uln-com-unwired-u')!.severity).toBe('warning');
+    expect(fs.find((x) => x.id === 'uln-not-modelled-u')!.severity).toBe('warning');
+  });
 });
