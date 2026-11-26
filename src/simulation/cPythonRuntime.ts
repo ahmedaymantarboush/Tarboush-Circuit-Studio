@@ -57,6 +57,9 @@ export interface PeripheralBusCallbacks {
   sdDefaultCs?: () => number | undefined;
 }
 
+/** The pin number of an on-board LED the board does not have: driving it is a notice, never another pin. */
+const NO_LED = -1;
+
 /** Value kind of a declared scalar: 'c' char, 'i' integer, 'f' floating point. */
 type ValKind = 'c' | 'i' | 'f' | 'b' | 'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i32' | 'int' | 'uint';
 
@@ -1846,7 +1849,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       ADC_CHANNEL_0: 0,
       ADC_CHANNEL_1: 1,
       ADC_UNIT_1: 1,
-      LED_BUILTIN: this.boardDef.builtInLedGpio ?? 13,
+      LED_BUILTIN: this.boardDef.internalLed?.gpio ?? this.boardDef.builtInLedGpio ?? NO_LED, // a board with no LED must not alias a real pin
       A0: 14,
       A1: 15,
       A2: 16,
@@ -2718,7 +2721,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     };
   }
 
+  /** Pin('LED'), Pin('WL_GPIO0'), Pin(25), Pin('GP2'): the number the simulator uses. 'LED' on a board with no LED says so and gives NO_LED. */
+  private pinNumber(arg: unknown): number {
+    if (typeof arg === 'string') {
+      const name = arg.trim().toUpperCase();
+      const led = this.boardDef.internalLed;
+      if (led && led.aliases.some((a) => a.toUpperCase() === name)) return led.gpio;
+      if (name === 'LED') return this.boardDef.builtInLedGpio ?? NO_LED;
+      const m = /^(?:GP|GPIO)?(\d+)$/.exec(name);
+      return m ? Number(m[1]) : Number.NaN;
+    }
+    return Number(arg ?? 2);
+  }
+
+  private noLedNote(): void {
+    this.eepromNote('no-onboard-led', `${this.boardDef.shortName} has no on-board LED`, `The sketch used LED_BUILTIN or Pin('LED'), but ${this.boardDef.name} has no on-board LED in this simulator, so nothing was driven. Wire an LED to a pin and use that pin.`);
+  }
+
   private setGpioState(gpio: number | string, state: McuPinDriveState): void {
+    if (gpio === NO_LED) { this.noLedNote(); return; }
     const gNum = typeof gpio === 'number' ? gpio : parseInt(String(gpio).replace(/\D/g, ''), 10);
     if (!Number.isNaN(gNum)) {
       const prev = this.pinDrives[`${this.board.id}:GPIO${gNum}`];
@@ -2740,6 +2761,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private readGpioDigital(gpio: number): number {
+    if (gpio === NO_LED) { this.noLedNote(); return 0; }
+    if (this.boardDef.internalLed && gpio === this.boardDef.internalLed.gpio) return this.pinDrives[`${this.board.id}:GPIO${gpio}`]?.digitalHigh ? 1 : 0;
     for (const p of this.boardDef.pins) {
       if (p.gpioNumber === gpio) {
         const v = this.callbacks.readPinVoltage(p.id);
@@ -4675,7 +4698,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       }
       case 'Pin': {
-        const gpio = Number(args[0] ?? 2);
+        const gpio = this.pinNumber(args[0]);
         const mode = Number(args[1] ?? 1);
         this.setGpioState(gpio, { mode: mode === 1 ? 'output' : 'input', digitalHigh: false, pwmDuty: 0 });
         return { __pyPin: gpio };

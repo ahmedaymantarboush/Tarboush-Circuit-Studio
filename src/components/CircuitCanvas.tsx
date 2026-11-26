@@ -812,7 +812,8 @@ export const CircuitCanvas: React.FC<Props> = ({
           const ledGpio = def.builtInLedGpio;
           const builtInPin = ledGpio !== undefined ? def.pins.find((p) => p.gpioNumber === ledGpio) : undefined;
           const builtInV = builtInPin ? telemetry.nodeVoltages[`${board.id}:${builtInPin.id}`] ?? 0 : 0;
-          const builtInOn = builtInV >= 1.65;
+          const internalLed = def.internalLed; // an LED with no header pin (Pico, Pico W): the engine reports its state
+          const builtInOn = internalLed ? telemetry.boardLeds?.[board.id] === true : builtInV >= 1.65;
 
           return (
             <div
@@ -924,7 +925,7 @@ export const CircuitCanvas: React.FC<Props> = ({
               >
                 <div style={{ fontSize: 8.5, color: 'var(--board-ink-muted)', fontWeight: 600 }}>MCU</div>
                 <div style={{ fontSize: 8, color: 'var(--board-ink)' }}>{def.clockMhz}MHz</div>
-                {ledGpio !== undefined && (
+                {(ledGpio !== undefined || internalLed) && (
                   <div
                     style={{
                       marginTop: 4,
@@ -934,7 +935,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                       background: builtInOn ? '#22c55e' : '#334155',
                       boxShadow: builtInOn ? '0 0 10px 3px #22c55e' : 'none',
                     }}
-                    title={`Built-in LED (GPIO ${ledGpio})`}
+                    title={internalLed ? `${internalLed.label} / ${internalLed.labelAr}` : `Built-in LED (GPIO ${ledGpio})`}
                   />
                 )}
               </div>

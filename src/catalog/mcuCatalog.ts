@@ -1117,6 +1117,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     pins: picoLayout.pins,
     hasUsb: true,
     builtInLedGpio: 25,
+    internalLed: { gpio: 25, name: 'GPIO25', label: 'On-board LED (GPIO25, not on the header)', labelAr: 'الـ LED المدمج (GPIO25، غير موجود في الهيدر)', aliases: ['LED', 'GPIO25', 'GP25'] },
   },
   {
     kind: 'rp2040-pico-w',
@@ -1137,12 +1138,13 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'micropython', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf',
-    specs: { CPU: 'Dual Cortex-M0+', Wireless: 'Wi-Fi 4 + BLE 5.2', Flash: '2 MB', Logic: '3.3V' },
+    specs: { CPU: 'Dual Cortex-M0+', Wireless: 'Wi-Fi 4 + BLE 5.2', Flash: '2 MB', Logic: '3.3V', LED: 'On the Wi-Fi chip (WL_GPIO0), not on an RP2040 pin', 'LED_BUILTIN value': 'Simulator-internal (100), UNVERIFIED against the real arduino-pico core' },
     pins: picoLayout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
-    builtInLedGpio: 25,
+    // The user LED is WL_GPIO0 on the wireless chip (Pico W datasheet); GPIO25 there is the wireless SPI chip select. 100 is the simulator's own number for it.
+    internalLed: { gpio: 100, name: 'WL_GPIO0', label: 'Wireless-chip LED (WL_GPIO0)', labelAr: 'الـ LED الموصول بشريحة الواي فاي (WL_GPIO0)', aliases: ['LED', 'WL_GPIO0'] },
   },
   {
     kind: 'rp2350-pico2',

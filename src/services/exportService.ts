@@ -632,7 +632,12 @@ export function generateFirmwareForCircuit(
     return null;
   };
 
-  const ledGpio = wiredGpioFor('led-') ?? bDef.builtInLedGpio ?? 2;
+  const wiredLed = wiredGpioFor('led-');
+  const ledGpio = wiredLed ?? bDef.builtInLedGpio ?? 2;
+  const onboardLed = wiredLed === null ? bDef.internalLed : undefined; // an on-board LED with no header pin is reached by name, not by a pin number
+  const noLedNote = wiredLed === null && !bDef.internalLed && bDef.builtInLedGpio === undefined
+    ? `${bDef.shortName} has no on-board LED: pin ${ledGpio} is only a placeholder. Wire an LED to it, or change the number.`
+    : '';
   const hasOled = project.components.some((c) => c.kind.startsWith('oled-'));
   const hasLcd = project.components.some((c) => c.kind.startsWith('lcd-'));
   const hasPn532 = project.components.some((c) => c.kind === 'pn532-nfc');
@@ -674,7 +679,7 @@ ${hasPn532 ? '    ESP_LOGI(TAG, "PN532 NFC module ready on I2C 0x24");\n' : ''}
 from machine import Pin
 import time
 
-led = Pin(${ledGpio}, Pin.OUT)
+${noLedNote ? `# ${noLedNote}\n` : ''}led = Pin(${onboardLed ? '"LED"' : ledGpio}, Pin.OUT)
 print("Booted ${bDef.shortName} with ${project.components.length} components")
 
 while True:
@@ -707,7 +712,7 @@ int main(void) {
 
   return `// Auto-Generated Arduino Firmware for ${bDef.name}
 ${hasLcd ? '#include <LiquidCrystal_I2C.h>\nLiquidCrystal_I2C lcd(0x27, 16, 2);\n' : ''}${hasOled ? '#include <Adafruit_SSD1306.h>\nAdafruit_SSD1306 oled(128, 64);\n' : ''}${hasServo ? '#include <Servo.h>\nServo servo;\n' : ''}${hasDht ? '#include <DHT.h>\nDHT dht(4, DHT22);\n' : ''}
-#define LED_PIN ${ledGpio}
+${noLedNote ? `// ${noLedNote}\n` : ''}#define LED_PIN ${onboardLed ? 'LED_BUILTIN' : ledGpio}
 
 void setup() {
   Serial.begin(115200);

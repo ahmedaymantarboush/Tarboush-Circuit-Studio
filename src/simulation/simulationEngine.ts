@@ -117,6 +117,7 @@ export class SimulationEngine {
     this.runners.clear();
     this.shiftRegs.clear();
     this.driveLevels.clear();
+    this.boardLeds = {};
     for (const board of this.project.boards) this.createRunner(board);
   }
 
@@ -125,6 +126,7 @@ export class SimulationEngine {
     const board = this.project.boards.find((b) => b.id === boardId);
     if (!board) return;
     this.runners.get(boardId)?.dispose?.();
+    delete this.boardLeds[boardId];
     for (const [k, v] of this.driveLevels) if (v.board === boardId) this.driveLevels.delete(k); // a reset board no longer holds its old pin levels
     this.createRunner(board);
     this.serialLogs[boardId] = (this.serialLogs[boardId] ?? '') + '\r\n--- RESET ---\r\n';
@@ -327,6 +329,7 @@ export class SimulationEngine {
           }
         },
         onPinWrite: (gpio, high) => {
+          if (def.internalLed && gpio === def.internalLed.gpio) this.boardLeds[board.id] = high;
           const pin = def.pins.find((p) => p.gpioNumber === gpio);
           if (!pin) return;
           const net = this.nets();
@@ -356,6 +359,7 @@ export class SimulationEngine {
 
   /** Level each board's sketch last wrote per net. Keyed by net; the board is kept so a board reset drops only its own writes. */
   private driveLevels = new Map<string, { board: string; high: boolean }>();
+  private boardLeds: Record<string, boolean> = {};
   private netsCache?: { project: TcsProject; wires: unknown; wireCount: number; net: ReturnType<typeof buildNets> };
   /** Net lookup for the current project, rebuilt only when the project or its wires change (it runs on every GPIO edge). */
   private nets() {
@@ -611,6 +615,7 @@ export class SimulationEngine {
   }
 
   public getTelemetry(): CircuitTelemetry {
+    this.latestTelemetry.boardLeds = this.boardLeds; // on-board LEDs without a header pin (Pico, Pico W): same object, updated as the firmware writes
     return this.latestTelemetry;
   }
 
