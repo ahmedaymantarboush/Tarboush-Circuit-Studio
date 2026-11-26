@@ -104,6 +104,22 @@ describe('Esp32Runner', () => {
     r.step(1); v = 1.65; r.step(1); v = 3.3; r.step(1); r.step(1); v = 1.65; r.step(1); v = 0; r.step(1);
     expect(calls).toEqual([false, true, false]);
   });
+  it('the runner uses the thresholds of its chip id (a test-only chip with stricter limits)', () => {
+    CHIP_INPUT_THRESHOLDS['test-strict'] = { vih: 0.9, vil: 0.1 };
+    try {
+      const levels = (chip?: string) => {
+        const emu = new FakeEmu();
+        const calls: boolean[] = [];
+        emu.setInput = (_p, l) => { calls.push(l); };
+        const r = new Esp32Runner({ emu, boardId: 'x', inputPins: [4], readPinVoltage: () => 2.5, chip });
+        r.step(1);
+        return calls;
+      };
+      expect(levels()).toEqual([true]);               // 2.5 V is above 0.75 x 3.3 V
+      expect(levels('esp32-c3')).toEqual([true]);
+      expect(levels('test-strict')).toEqual([false]); // below 0.9 x 3.3 V, so not high
+    } finally { delete CHIP_INPUT_THRESHOLDS['test-strict']; }
+  });
   it('reports a fast bit-banged output as its window-average duty', () => {
     const emu = new FakeEmu();
     emu.pads[2] = out(false);

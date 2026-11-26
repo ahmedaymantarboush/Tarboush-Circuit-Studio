@@ -194,3 +194,47 @@ describe('UART pad queue edge cases', async () => {
     expect(r.uartQueue[0].cycle).toBe(0);
   });
 });
+
+describe('the spike runner uses the thresholds of its chip id', async () => {
+  const { Esp32PinRunner, CHIP_INPUT_THRESHOLDS } = await import('../../spikes/esp32sim/pins/pinBridge.mjs');
+  it('a test-only chip with stricter limits changes the level seen at 2.5 V', () => {
+    CHIP_INPUT_THRESHOLDS['test-strict'] = { vih: 0.9, vil: 0.1 };
+    try {
+      const seen = (chip?: string) => {
+        const calls: boolean[] = [];
+        const emu: any = { observe() {}, cycles: () => 0, hz: HZ, run() {}, takeEvents: () => [], gpioState: () => undefined, pwm: () => null, setInput: (_p: number, l: boolean) => calls.push(l), dispose() {} };
+        new Esp32PinRunner({ emu, boardId: 'b', inputPins: [4], readPinVoltage: () => 2.5, chip }).step(1);
+        return calls;
+      };
+      expect(seen()).toEqual([true]);
+      expect(seen('test-strict')).toEqual([false]);
+    } finally { delete CHIP_INPUT_THRESHOLDS['test-strict']; }
+  });
+});
+
+describe('chip id travels main thread -> worker message -> pin runner', async () => {
+  const { AsyncPinRunner } = await import('../../spikes/esp32sim/pins/asyncPinRunner.mjs');
+  const { createPinWorkerHandler } = await import('../../spikes/esp32sim/pins/pinWorkerCore.mjs');
+  const { CHIP_INPUT_THRESHOLDS } = await import('../../spikes/esp32sim/pins/pinBridge.mjs');
+  it('a chip with strict limits changes what the worker-side runner feeds the emulator', async () => {
+    CHIP_INPUT_THRESHOLDS['test-strict'] = { vih: 0.9, vil: 0.1 };
+    try {
+      const run = async (chip?: string) => {
+        const levels: boolean[] = [];
+        const emu: any = { warmUp() {}, loadApp() {}, boot() {}, observe() {}, cycles: () => 0, hz: HZ, run() {}, takeEvents: () => [], gpioState: () => undefined, pwm: () => null, setInput: (_p: number, l: boolean) => levels.push(l), dispose() {} };
+        const handle = createPinWorkerHandler({ createEmu: async () => emu });
+        const port: any = {
+          postMessage(msg: any) { void handle(msg, (m: any) => queueMicrotask(() => port.onmessage?.({ data: m }))); },
+          terminate() {},
+        };
+        const r = new AsyncPinRunner({ port, boardId: 'b', board: 'x', app: new Uint8Array(1), inputPins: [4], readPinVoltage: () => 2.5, chip });
+        await r.ready();
+        r.step(1);
+        await r.flush();
+        return levels;
+      };
+      expect(await run()).toEqual([true]);
+      expect(await run('test-strict')).toEqual([false]);
+    } finally { delete CHIP_INPUT_THRESHOLDS['test-strict']; }
+  });
+});

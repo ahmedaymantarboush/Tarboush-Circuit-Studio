@@ -13,7 +13,7 @@ export function createPinWorkerHandler({ createEmu }) {
         const emu = await createEmu({ board: msg.board, flashMb: msg.flashMb || 4 });
         emu.warmUp(msg.board);   // let V8 optimise the core before the first real frame (first frame was ~4x slower)
         emu.loadApp(msg.app); emu.boot();
-        runner = new Esp32PinRunner({ emu, boardId: msg.boardId, outputPins: msg.outputPins || [], inputPins: msg.inputPins || [], vdd: msg.vdd || 3.3, readPinVoltage: (p) => volts[p] ?? 0 });
+        runner = new Esp32PinRunner({ emu, boardId: msg.boardId, outputPins: msg.outputPins || [], inputPins: msg.inputPins || [], vdd: msg.vdd || 3.3, chip: msg.chip, readPinVoltage: (p) => volts[p] ?? 0 });
         post({ t: 'ready' });
       } else if (msg.cmd === 'advance') {
         if (!runner) throw new Error('advance before init');
