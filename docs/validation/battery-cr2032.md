@@ -30,7 +30,7 @@ An ideal voltage source of the `voltage` prop between pin A (+) and pin B (-): a
 
 - `internalResistanceOhm` below 1 mohm is simulated as 1 mohm (numerical floor). A battery with a resistance set and its terminals shorted keeps the short-circuit warning and delivers V divided by that resistance.
 
-- Visual note, not a sheet value: the pulse chart on the Energizer sheet draws the IR curve at roughly 10 to 20 ohm for the first ~150 mAh and rising steeply past ~175 mAh; the sheet prints no number, so none is built in. Set `internalResistanceOhm` yourself to model a sag.
+- Visual note, not a sheet value: the pulse chart on the Energizer sheet draws the IR curve at about 10 to 20 ohm up to ~175 mAh, with a steep rise from ~190 mAh; the sheet prints no number, so none is built in. Set `internalResistanceOhm` yourself to model a sag.
 - The sheet shows an internal resistance that grows with the capacity used and a voltage that falls toward 2.0 V; neither is modelled, so a pulse load does not sag the supply as the real cell does.
 - The 235 mAh is for a 15 kohm load; heavier drains give less. The estimator text uses one number.
 - No current limit and no fault for loads far above what a coin cell can deliver.
