@@ -68,8 +68,15 @@ export function studioBackendPlugin(): Plugin {
   };
 }
 
+/** The esp32sim worker is emitted at a fixed name so the desktop server can give that one response its own CSP. */
+export const esp32simWorkerBuild = {
+  format: 'es' as const,
+  rollupOptions: { output: { entryFileNames: 'assets/[name].js' } },
+};
+
 export default defineConfig({
   base: './',
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC') },
+  worker: esp32simWorkerBuild,
   plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin()],
 });

@@ -33,6 +33,27 @@ function buildCsp() {
   ].join('; ');
 }
 
+/** The one bundled worker script (vite emits it at exactly this name, see esp32simWorkerBuild in vite.config.ts). */
+const ESP32SIM_WORKER_PATH = '/assets/esp32simWorker.js';
+
+/**
+ * CSP for the worker script response only (a worker runs under the CSP of its own script response). It differs from the
+ * page CSP in one thing: 'wasm-unsafe-eval' lets the worker compile WebAssembly. No eval, no network, no blob or remote
+ * script, no nested workers.
+ */
+function buildWorkerCsp() {
+  return [
+    "default-src 'none'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "connect-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
 /** Headers for every response of the loopback server. */
 function securityHeaders() {
   return {
@@ -42,6 +63,16 @@ function securityHeaders() {
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), usb=(), serial=(), payment=()',
   };
+}
+
+/**
+ * Headers for the response to `rawUrl` (req.url as received). Only the exact canonical worker path, byte for byte, gets the
+ * worker CSP: a query, fragment, case change, encoding, dot segments or a repeated slash all keep the page CSP.
+ */
+function securityHeadersFor(rawUrl) {
+  const h = securityHeaders();
+  if (typeof rawUrl === 'string' && rawUrl === ESP32SIM_WORKER_PATH) h['Content-Security-Policy'] = buildWorkerCsp();
+  return h;
 }
 
 function originOf(url) {
@@ -117,4 +148,4 @@ function hardenWebContents(contents, { isAppUrl, openExternal }) {
   });
 }
 
-module.exports = { buildCsp, securityHeaders, hardenSession, hardenWebContents, originOf, ALLOWED_PERMISSIONS, CONNECT_HOSTS };
+module.exports = { buildCsp, buildWorkerCsp, securityHeadersFor, ESP32SIM_WORKER_PATH, securityHeaders, hardenSession, hardenWebContents, originOf, ALLOWED_PERMISSIONS, CONNECT_HOSTS };
