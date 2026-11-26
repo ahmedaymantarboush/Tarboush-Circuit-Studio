@@ -90,3 +90,23 @@ describe('++/-- on struct members and array elements', () => {
     expect(esp('struct P { int n; };', 'P p; p.n = 5; int o = p.n++; Serial.println(o); Serial.println(p.n); Serial.println(--p.n); int a[2] = {1,2}; a[1]++; Serial.println(a[1]);')).toEqual(['5', '6', '5', '3']);
   });
 });
+
+describe('array length idiom, element ++ and compound wrap, struct initialisers', () => {
+  it('sizeof(a)/sizeof(a[0]) on Uno', () => {
+    expect(uno('int g[4];', 'int a[10]; byte b[6]; int c[] = {1,2,3}; Serial.println(sizeof(a)/sizeof(a[0])); Serial.println(sizeof(b)/sizeof(b[0])); Serial.println(sizeof(c)/sizeof(c[0])); Serial.println(sizeof(g)/sizeof(g[0])); Serial.println(sizeof(a[0]));')).toEqual(['10', '6', '3', '4', '2']);
+  });
+  it('2D array: sizeof(m[0]) is one row', () => {
+    expect(uno('', 'int m[3][4]; Serial.println(sizeof(m[0])); Serial.println(sizeof(m[0][0]));')).toEqual(['8', '2']);
+  });
+  it('array element ++ and += wrap by element type', () => {
+    expect(esp('', 'uint8_t a[2] = {255, 250}; a[0]++; a[1] += 10; Serial.println(a[0]); Serial.println(a[1]);')).toEqual(['0', '4']);
+    expect(uno('', 'int a[1] = {32767}; a[0]++; Serial.println(a[0]);')).toEqual(['-32768']);
+  });
+  it('struct initialiser values wrap and truncate by member type', () => {
+    expect(esp('struct Q { int a; uint8_t b; };', 'Q q = {3.7, 300}; Serial.println(q.a); Serial.println(q.b);')).toEqual(['3', '44']);
+    expect(esp('struct Q { int a; uint8_t b; };', 'Q q = {.b = 257, .a = -2.9}; Serial.println(q.a); Serial.println(q.b);')).toEqual(['-2', '1']);
+  });
+  it('sizeof(long) is 4 and size_t is 2 on AVR; float to int truncates toward zero', () => {
+    expect(uno('', 'Serial.println(sizeof(long)); Serial.println(sizeof(size_t)); int x = 3.9; int y = -3.9; Serial.println(x); Serial.println(y);')).toEqual(['4', '2', '3', '-3']);
+  });
+});

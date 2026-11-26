@@ -1157,7 +1157,7 @@ class CParser {
           if (!this.match(',')) break;
         }
         this.match(')');
-        if (expr.kind === 'id' && expr.name === 'sizeof' && args[0]?.kind === 'id' && this.userTypes.get(args[0].name)) this.issues.push({ line: this.peek().line, text: `sizeof(${args[0].name}) of a struct is not supported by the simulator (it would print 4)` });
+        if (expr.kind === 'id' && expr.name === 'sizeof' && args[0]?.kind === 'id' && this.userTypes.get(args[0].name)) this.issues.push({ line: this.peek().line, text: `sizeof(${args[0].name}) of a struct is not supported by the simulator` });
         expr = { kind: 'call', callee: expr, args };
       } else if (this.peek().value === '.' || this.peek().value === '->') {
         if (this.peek().value === '->' && expr.kind === 'id' && this.userPtrs.has(expr.name)) this.issues.push({ line: this.peek().line, text: 'pointer to a struct ("->") is not supported by the simulator: this access does not follow the pointer' });
@@ -2791,7 +2791,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const idx = Number(this.evalExpr(expr.target.idx, scope));
           if (Array.isArray(arr)) {
             const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
-            arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : 'i', nv) : nv;
+            arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : ((arr as any).__wk ?? 'i'), nv) : nv;
             return arr[idx];
           }
         }
@@ -2821,6 +2821,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'str' && argNodes[0].value.startsWith('\u0000type:')) {
       const sz = this.sizeofWords(argNodes[0].value.slice(6));
       if (sz !== undefined) return sz;
+    }
+    if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'index') {
+      // sizeof(a[0]): the element (or a sub-array of a 2D array), not the value of the element
+      let base: ExprNode = argNodes[0];
+      let depth = 0;
+      while (base.kind === 'index') { base = base.obj; depth++; }
+      if (base.kind === 'id') {
+        const arr = this.lookupVar(base.name, scope) as any;
+        if (Array.isArray(arr) && (arr as any).__esz !== undefined) {
+          let v: any = arr;
+          for (let d = 0; d < depth && Array.isArray(v); d++) v = v[0];
+          return Array.isArray(v) ? v.length * (arr as any).__esz : (arr as any).__esz;
+        }
+      }
     }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'id') {
       const sz = this.sizeofScalar(argNodes[0].name, scope);
@@ -2907,6 +2921,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           } else obj[String(args[i])] = args[i + 1];
         }
         Object.defineProperty(obj, '__isStruct', { value: true, enumerable: false });
+        // initialiser values take the declared member type (truncate / wrap); chars and floats keep their value
+        const kdm = (obj as any).__kd as Record<string, ValKind> | undefined;
+        if (kdm) for (const k of Object.keys(kdm)) if (kdm[k] !== 'c' && kdm[k] !== 'f' && (typeof obj[k] === 'number' || obj[k] instanceof CChar)) obj[k] = this.ck(kdm[k], obj[k]);
         return obj;
       }
       if (fnName === 'map' && argNodes.length === 5) {
