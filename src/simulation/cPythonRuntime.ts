@@ -63,7 +63,7 @@ interface Token {
 }
 
 type ExprNode =
-  | { kind: 'num'; value: number; float?: boolean; long?: boolean }
+  | { kind: 'num'; value: number; float?: boolean; long?: boolean; single?: boolean }
   | { kind: 'str'; value: string }
   | { kind: 'chr'; value: number }
   | { kind: 'id'; name: string }
@@ -79,7 +79,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean; dbl?: boolean }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -446,8 +446,9 @@ function tokenizeC(code: string): Token[] {
         while (i < code.length && /[0-9.]/.test(code[i])) num += code[i++];
       }
       let longSuffix = false;
-      while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[lL]/.test(code[i])) longSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
-      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}) });
+      let floatSuffix = false;
+      while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[lL]/.test(code[i])) longSuffix = true; if (/[fF]/.test(code[i]) && !/^0[xXbB]/.test(num)) floatSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
+      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}), ...(floatSuffix ? { single: true } : {}) });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -824,14 +825,14 @@ class CParser {
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
-        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}) });
+        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(restPlain && typeWords.includes('double') ? { dbl: true } : {}) });
       }
     }
     this.match(';');
     const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') && !typeWords.includes('*') && !dims.present;
     const scalar = !dims.present && !typeWords.includes('*');
     const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
-    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(rest.length ? { rest } : {}) };
+    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(scalar && typeWords.includes('double') ? { dbl: true } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   /** struct / union / enum definitions, with typedef. Registers the type; enums become int constants. */
@@ -1217,7 +1218,7 @@ class CParser {
       else if (t.value.startsWith('0b') || t.value.startsWith('0B')) val = parseInt(t.value.slice(2), 2);
       else val = parseFloat(t.value);
       const isFloat = !/^0[xXbB]/.test(t.value) && /[.eE]|[fF]$/.test(t.value);
-      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(t.long ? { long: true } : {}) };
+      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(isFloat && (t as any).single ? { single: true } : {}), ...(t.long ? { long: true } : {}) };
     }
     if (t.type === 'str') {
       if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
@@ -1426,6 +1427,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (stmt.isChar) this.globalScope.set(`\u0000char:${stmt.name}`, true);
         if (stmt.ty) this.globalScope.set(`\u0000ty:${stmt.name}`, stmt.ty);
         if (stmt.wk) this.globalScope.set(`\u0000wk:${stmt.name}`, stmt.wk);
+        if (stmt.dbl) this.globalScope.set(`\u0000dbl:${stmt.name}`, true);
         this.userGlobals.add(stmt.name);
       }
     }
@@ -1936,13 +1938,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** Bytes of a value as stored by EEPROM.put: ints little-endian at their C width, floats as IEEE single. */
   private eepromBytes(v: unknown, size: number, isFloat: boolean): number[] {
-    if (isFloat && size === 4) { const dv = new DataView(new ArrayBuffer(4)); dv.setFloat32(0, Number(v), true); return [0, 1, 2, 3].map((i) => dv.getUint8(i)); }
+    if (isFloat && (size === 4 || size === 8)) { const dv = new DataView(new ArrayBuffer(size)); if (size === 8) dv.setFloat64(0, Number(v), true); else dv.setFloat32(0, Number(v), true); return Array.from({ length: size }, (_, i) => dv.getUint8(i)); }
     const n = Math.trunc(Number(v instanceof CChar ? v.num() : v)) >>> 0;
     return Array.from({ length: size }, (_, i) => (i < 4 ? (n >>> (8 * i)) & 0xff : 0));
   }
 
   private eepromValue(bytes: number[], size: number, isFloat: boolean, wk: ValKind | undefined): number {
-    if (isFloat && size === 4) { const dv = new DataView(new ArrayBuffer(4)); bytes.forEach((b, i) => dv.setUint8(i, b)); return dv.getFloat32(0, true); }
+    if (isFloat && (size === 4 || size === 8)) { const dv = new DataView(new ArrayBuffer(size)); bytes.forEach((b, i) => dv.setUint8(i, b)); return size === 8 ? dv.getFloat64(0, true) : dv.getFloat32(0, true); }
     let n = 0;
     for (let i = Math.min(size, 4) - 1; i >= 0; i--) n = (n << 8) | bytes[i];
     n >>>= 0;
@@ -1954,7 +1956,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'begin': {
         if (this.boardDef.family === 'avr8') return 0;
         const size = Math.trunc(Number(args[0] ?? 0));
-        if (!(size > 0 && size <= 4096)) { this.eepromNote('eeprom-begin', `EEPROM.begin(${size}) failed`, 'ESP32 EEPROM size must be 1..4096. begin returned false.'); return 0; }
+        if (!(size > 0)) { this.eepromNote('eeprom-begin', `EEPROM.begin(${size}) failed`, 'ESP32 EEPROM.begin needs a size above 0 (arduino-esp32 EEPROM.cpp returns false for 0). begin returned false.'); return 0; }
         if (!this.eepromMem || this.eepromMem.length !== size) { const old = this.eepromMem; this.eepromMem = new Uint8Array(size).fill(0xff); if (old) this.eepromMem.set(old.subarray(0, Math.min(old.length, size))); }
         this.eepromBegun = true;
         return 1;
@@ -1987,14 +1989,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const cur = this.lookupVar(node.name, scope);
       const isCh = scope.has(`\u0000char:${node.name}`) || this.globalScope.has(`\u0000char:${node.name}`);
       isFloat = this.varType(node.name, scope) === 'f';
-      size = isFloat ? 4 : sz;
+      const isDbl = this.boardDef.family !== 'avr8' && (scope.has(`\u0000dbl:${node.name}`) || this.globalScope.has(`\u0000dbl:${node.name}`)); // double is 8 bytes on ESP32, 4 on AVR
+      size = isFloat ? (isDbl ? 8 : 4) : sz;
       if (typeof cur === 'object' && cur !== null && !(cur instanceof CChar)) size = undefined; // struct or array
       const k = `\u0000wk:${node.name}`;
       wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
       if (isCh) wk = 'i8';
     } else if (method === 'put' && node.kind === 'num') {
       isFloat = !!node.float;
-      size = isFloat ? 4 : node.long ? 4 : this.intBits / 8;
+      size = isFloat ? (this.boardDef.family !== 'avr8' && !node.single ? 8 : 4) : node.long ? 4 : this.intBits / 8; // an unsuffixed 1.5 is a double
     } else if (method === 'put' && node.kind === 'chr') size = 1;
     if (size === undefined) return undefined;
     if (method === 'put') {
@@ -2722,6 +2725,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
     if (stmt.wk) (scope as Scope).declare(`\u0000wk:${stmt.name}`, stmt.wk);
     if (stmt.ptr) (scope as Scope).declare(`\u0000ptr:${stmt.name}`, true);
+    if (stmt.dbl) (scope as Scope).declare(`\u0000dbl:${stmt.name}`, true);
   }
 
   private intBits = 32;
