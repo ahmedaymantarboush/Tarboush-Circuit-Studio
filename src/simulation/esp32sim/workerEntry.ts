@@ -39,6 +39,10 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.cmd === 'step') return { msg: { cmd: 'step', seq: m.seq, cycles: m.cycles as number, ...(volts ? { volts } : {}) } };
     return { msg: { cmd: 'advance', seq: m.seq, dtMs: m.dtMs as number, volts: volts! } };
   }
+  if (m.cmd === 'debug-snap') {
+    if (!intIn(m.seq, 0, 0x7fffffff) || (m.core !== 0 && m.core !== 1)) return { msg: null };
+    return { msg: { cmd: 'debug-snap', seq: m.seq, core: m.core } };
+  }
   if (m.cmd === 'serial-in') {
     // console input: rebuilt from checked fields only, so nothing else from the message reaches the engine
     if (typeof m.src !== 'string' || !(SERIAL_SOURCES as readonly string[]).includes(m.src)) return { msg: null, refuse: 'serial-in: unknown source' };
@@ -79,6 +83,7 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
   let wasm: Uint8Array | null = null;
   let inited = false;
   let lastSeq = -1;
+  let lastDebugSeq = -1; // its own counter: a snapshot must not eat the run sequence
   let disposed = false;
   const post = (m: WorkerMsgOut): void => {
     scope.postMessage(m.t === 'error' ? { t: 'error', message: String(m.message).slice(0, LIMITS.errorChars) } : m);
@@ -97,6 +102,10 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
     } else if (msg.cmd === 'advance' || msg.cmd === 'step') {
       if (msg.seq <= lastSeq) return;
       lastSeq = msg.seq;
+    }
+    if (msg.cmd === 'debug-snap') {
+      if (msg.seq <= lastDebugSeq) return;
+      lastDebugSeq = msg.seq;
     }
     await handle(msg, post);
   };

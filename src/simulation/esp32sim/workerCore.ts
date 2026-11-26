@@ -28,11 +28,14 @@ export interface WorkerStep { cmd: 'step'; seq: number; cycles: number; volts?: 
 export interface WorkerDispose { cmd: 'dispose' }
 /** Console input: text as typed on one of the chip's serial sources (usb, uart0, uart1). */
 export interface WorkerSerialIn { cmd: 'serial-in'; src: SerialSource; data: string }
-export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn;
+/** Ask for the pc and registers of one core. Answered with `debug` (raw null = unavailable). Never moves the engine. */
+export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
+export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerDebugSnap;
 export type WorkerMsgOut =
   | { t: 'ready' }
   | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number }
   | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
+  | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
   | { t: 'error'; message: string };
 
 /** The emulator the worker drives: the pin surface plus loading, booting and JIT warm-up. */
@@ -46,6 +49,8 @@ export interface BootableEmulator extends PinEmulator {
   /** Drain the engine's console output (always drains; keeps serial text only, bounded). */
   takeSerial?(): SerialBatch;
   sendSerial?(src: SerialSource, data: string): void;
+  /** pc and registers of a core, or undefined when unavailable. Optional: an old engine has none. */
+  debugSnapshot?(core: number): { core: number; pc: number; regs: Array<[string, number]> } | undefined;
 }
 
 export function createPinWorkerHandler(deps: {
@@ -59,6 +64,7 @@ export function createPinWorkerHandler(deps: {
   let disposed = false;
   let initializing = false;
   let console_: BootableEmulator | null = null;
+  let arch: 'xtensa' | 'riscv' = 'xtensa';
   return async (msg, post) => {
     if (disposed) return;
     if (msg.cmd === 'dispose') {
@@ -71,6 +77,7 @@ export function createPinWorkerHandler(deps: {
     try {
       if (msg.cmd === 'init') {
         initializing = true;
+        arch = msg.board === 'esp32c3' ? 'riscv' : 'xtensa';
         const emu = await deps.createEmu({ board: msg.board, flashMb: msg.flashMb ?? 4, psramMb: msg.psramMb ?? 0 });
         if (disposed) { emu.dispose?.(); return; } // disposed while the factory was pending: drop the late emulator
         created = emu;
@@ -103,6 +110,16 @@ export function createPinWorkerHandler(deps: {
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
+      } else if (msg.cmd === 'debug-snap') {
+        // Never an error for the user: anything that is not a clean snapshot is "unavailable" (raw null).
+        let raw: Extract<WorkerMsgOut, { t: 'debug' }>['raw'] = null;
+        if (!initializing && runner && console_?.debugSnapshot) {
+          try {
+            const r = console_.debugSnapshot(msg.core);
+            if (r) raw = { core: r.core, arch, pc: r.pc, regs: r.regs };
+          } catch (e) { if (isEngineFailure(e)) throw e; raw = null; }
+        }
+        post({ t: 'debug', seq: msg.seq, core: msg.core, raw });
       } else if (msg.cmd === 'serial-in') {
         if (initializing || !runner || !console_) throw new Error('serial-in before init');
         if (!SERIAL_SOURCES.includes(msg.src) || typeof msg.data !== 'string' || msg.data.length < 1 || msg.data.length > SERIAL_MAX_INPUT) throw new Error('serial-in refused: bad source or text');
