@@ -18,6 +18,7 @@ describe.each(['potentiometer', 'slide-potentiometer'])('%s as an ideal divider'
   it('mid position, unloaded: 2.5 V', () => { expect(wiper(kind, 0.5)).toBeCloseTo(2.5, 3); });
   it('position 0.25 and 0.8 follow pos x 5 V', () => { expect(wiper(kind, 0.25)).toBeCloseTo(1.25, 3); expect(wiper(kind, 0.8)).toBeCloseTo(4.0, 3); });
   it('loaded with an equal resistor the wiper falls to 2.5 V x (R/2 || R) ratio: 10k pot at 0.5 into 10k gives 5 x 0.4 = 2.0 V', () => { expect(wiper(kind, 0.5, 10000, 10000)).toBeCloseTo(2.0, 3); });
+  it('a total resistance below 100 ohm is raised to 100 ohm: a 10 ohm pot at 0.5 into 100 ohm gives 2.0 V (not 1.67 V from a 200 ohm floor, not 3.0 V from 10 ohm)', () => { expect(wiper(kind, 0.5, 10, 100)).toBeCloseTo(2.0, 3); });
   it('the wiper never reaches an end: position 0 gives 0.05 V and position 1 gives 4.95 V (the 1 percent clamp)', () => {
     expect(wiper(kind, 0)).toBeCloseTo(0.05, 3); expect(wiper(kind, 1)).toBeCloseTo(4.95, 3);
   });

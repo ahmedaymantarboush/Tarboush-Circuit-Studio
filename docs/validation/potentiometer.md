@@ -24,6 +24,7 @@ Two resistors in the MNA matrix (`potentiometer` branch in `src/simulation/spice
 - `src/__tests__/potCards.test.ts` - "mid position, unloaded: 2.5 V" (runs for both pot kinds).
 - `src/__tests__/potCards.test.ts` - "position 0.25 and 0.8 follow pos x 5 V".
 - `src/__tests__/potCards.test.ts` - "loaded with an equal resistor the wiper falls to 2.5 V x (R/2 || R) ratio: 10k pot at 0.5 into 10k gives 5 x 0.4 = 2.0 V".
+- `src/__tests__/potCards.test.ts` - "a total resistance below 100 ohm is raised to 100 ohm: a 10 ohm pot at 0.5 into 100 ohm gives 2.0 V (not 1.67 V from a 200 ohm floor, not 3.0 V from 10 ohm)".
 - `src/__tests__/potCards.test.ts` - "the wiper never reaches an end: position 0 gives 0.05 V and position 1 gives 4.95 V (the 1 percent clamp)".
 - `src/__tests__/potCards.test.ts` - "PTV09 power is 0.05 W (not 0.2 W)".
 
