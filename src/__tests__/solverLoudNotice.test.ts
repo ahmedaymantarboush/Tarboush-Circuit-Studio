@@ -129,4 +129,11 @@ describe('solver is loud about parts it cannot model', () => {
         wire('6', ['v', 'GND'], ['g', 'GND']), wire('7', ['u', 'OUT1'], ['rl', 'A']), wire('8', ['rl', 'B'], ['g', 'GND'])]), 3);
     expect(t.tel.nodeVoltages['u:OUT1']).toBeGreaterThan(3);
   });
+  it('lm393 high with nothing pulling the output up raises a floating-output warning; with a pull-up, or when low, it does not', () => {
+    const floating = comp(3, 1, 'pulldown').tel.faults.find((x: any) => x.id === 'open-collector-floating-u');
+    expect(floating?.severity).toBe('warning');
+    expect(floating?.detail).toContain('pull-up');
+    expect(comp(3, 1, 'pullup').tel.faults.some((x: any) => x.id.startsWith('open-collector-floating'))).toBe(false);
+    expect(comp(1, 3, 'pulldown').tel.faults.some((x: any) => x.id.startsWith('open-collector-floating'))).toBe(false);
+  });
 });

@@ -1619,6 +1619,19 @@ export function solveCircuitElectricalNetwork(
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  // Open-collector output that is high (transistor off) with nothing pulling it up: it floats and reads about 0 V. Tell the user why.
+  for (const o of opampList) {
+    if (o.openCollector && o.nOut > 0 && opampState.get(o.id) === 'high' && Math.abs(nodeV[o.nOut]) < 0.05) {
+      const owner = o.id.split(':')[0];
+      faults.push({
+        id: `open-collector-floating-${owner}${o.id.includes(':') ? '-2' : ''}`,
+        severity: 'warning',
+        title: `${owner}: open-collector output has no pull-up`,
+        detail: 'The comparator output is high, which means the output transistor is off and the pin floats. Add a pull-up resistor from the output to the supply, or it reads 0 V.',
+        nodeIds: [owner],
+      });
+    }
+  }
   if (opampList.length > 0) { memory.opampRails = {}; for (const o of opampList) memory.opampRails[o.id] = opampState.get(o.id) ?? 'linear'; }
   if (timerList.length > 0) { memory.timerOut = {}; for (const t of timerList) memory.timerOut[t.id] = timerState.get(t.id) === true; }
   for (const b of bjtList) {
