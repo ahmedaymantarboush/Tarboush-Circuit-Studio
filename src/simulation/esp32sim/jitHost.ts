@@ -15,15 +15,16 @@
 // no guest instruction has run, so it is safe, and each refusal is counted in stats):
 //  - one block is at most maxBlockBytes;
 //  - at most maxLiveModules compiled modules are live, and their bytes total at most maxLiveBytes;
-//  - the shared function table grows only by handing out a slot, and never beyond baseline + maxLiveModules (released slots are reused);
+//  - the shared function table grows only by handing out a slot, and never beyond baseline + maxTableGrowth (released slots are reused;
+//    it is separate from the live-module cap because other engine code could also grow the shared table);
 //  - before compiling, the block's section list is checked: only type, import, function, export and code sections, in order, so a
 //    block cannot define its own memory, table, globals, data or start function (a declared memory minimum could allocate
 //    gigabytes at instantiation), and it must export exactly one function, `run`.
 // The pinned engine's real blocks use exactly those five sections and the two imports.
 export interface JitExports { memory: WebAssembly.Memory; __indirect_function_table: WebAssembly.Table }
 
-export interface JitLimits { maxBlockBytes: number; maxLiveModules: number; maxLiveBytes: number }
-export const DEFAULT_JIT_LIMITS: JitLimits = { maxBlockBytes: 256 * 1024, maxLiveModules: 4096, maxLiveBytes: 16 * 1024 * 1024 };
+export interface JitLimits { maxBlockBytes: number; maxLiveModules: number; maxLiveBytes: number; maxTableGrowth: number }
+export const DEFAULT_JIT_LIMITS: JitLimits = { maxBlockBytes: 256 * 1024, maxLiveModules: 4096, maxLiveBytes: 16 * 1024 * 1024, maxTableGrowth: 4096 };
 
 export interface JitStats { refused: number; rejected: number; compiled: number; failed: number; released: number; compileMs: number; bytes: number; liveBytes: number; peakBytes: number; peakModules: number }
 
@@ -61,7 +62,7 @@ export function createJitHost(exports: () => JitExports, limits: Partial<JitLimi
           const w = exports();
           if (baseline < 0) baseline = w.__indirect_function_table.length;
           if (!Number.isInteger(len) || len <= 0 || len > lim.maxBlockBytes || live.size >= lim.maxLiveModules || stats.liveBytes + len > lim.maxLiveBytes
-            || (!free.length && w.__indirect_function_table.length - baseline >= lim.maxLiveModules)) { stats.refused++; return 0; }
+            || (!free.length && w.__indirect_function_table.length - baseline >= lim.maxTableGrowth)) { stats.refused++; return 0; }
           const bytes = new Uint8Array(w.memory.buffer, ptr, len).slice();
           const shape = jitBlockShapeError(bytes);
           if (shape) { stats.rejected++; console.warn('[jit] block rejected; interpreting:', shape); return 0; }
