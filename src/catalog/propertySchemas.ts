@@ -50,6 +50,9 @@ const BY_BEHAVIOR: Partial<Record<ComponentDefinition['behavior'], Field[]>> = {
 
 /** Part-specific extras keyed by `kind`. */
 const BY_KIND: Record<string, Field[]> = {
+  'battery-9v': [num('internalResistanceOhm', 'Internal resistance (user-supplied)', 'Ω', 0, 1000, 0.1)],
+  'battery-cr2032': [num('internalResistanceOhm', 'Internal resistance (user-supplied)', 'Ω', 0, 1000, 0.1)],
+  'battery-18650': [num('internalResistanceOhm', 'Internal resistance (user-supplied)', 'Ω', 0, 1000, 0.1)],
   'siggen-node': [num('frequencyHz', 'Frequency', 'Hz', 0.1, 1_000_000, 1), select('waveform', 'Waveform', ['square', 'sine', 'triangle'])],
   ldr: [slider('lux', 'Light level', 'lux', 0, 10000, 10)],
   'thermistor-ntc': [slider('temperatureC', 'Temperature', '°C', -40, 150, 0.5)],
