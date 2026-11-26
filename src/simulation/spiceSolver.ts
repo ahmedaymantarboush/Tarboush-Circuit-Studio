@@ -481,7 +481,7 @@ export function solveCircuitElectricalNetwork(
       const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
       const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
       const energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
-      // The coil follows an MCU output pin only. An IN wired to a net with no board pin (battery, switch, transistor) never energizes it, so say so instead of staying silently open.
+      // This model sets the coil from the MCU pin drive state on the IN net (and activeLow), not from the solved voltage. A drive that is not a board pin on that very net is not followed, so say so without claiming which way the relay ends up.
       if (wired(ch.inPin)) {
         let onBoardNet = false;
         for (const { board, def: bDef } of boardMap.values()) {
@@ -491,8 +491,8 @@ export function solveCircuitElectricalNetwork(
           faults.push({
             id: `relay-in-no-mcu-${comp.id}${ch.n}`,
             severity: 'warning',
-            title: `${comp.label ?? comp.id}: input is not on a microcontroller pin`,
-            detail: 'The relay coil only follows an MCU output pin. This input is on a net with no board pin (a battery, switch or transistor), so the coil stays off and the contact stays open whatever the voltage is.',
+            title: `${comp.label ?? comp.id}: relay input is not followed unless a board pin is on it`,
+            detail: 'This model sets the relay from the microcontroller pin drive state (and the active-low setting), not from the voltage it solves on the IN net. IN is wired to a net with no board pin on it (a battery, a switch, a transistor, or a pin through a series resistor), so that drive is not followed. The relay state shown comes from the missing pin drive and may not match a real module.',
             nodeIds: [comp.id],
           });
         }

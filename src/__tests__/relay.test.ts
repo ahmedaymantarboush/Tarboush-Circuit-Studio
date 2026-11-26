@@ -79,11 +79,40 @@ describe('relay input not on an MCU pin (silent-open guard)', () => {
   it('IN wired to a 5 V source warns that the coil cannot follow it, and the contact stays open', () => {
     const t = rig(['v', 'OUT']);
     expect(t.faults?.some((f) => f.id === 'relay-in-no-mcu-ry' && f.severity === 'warning')).toBe(true);
-    expect(t.nodeVoltages['ry:NO']).toBeLessThan(0.1);
+    expect(t.nodeVoltages['ry:NO']).toBeLessThan(0.1); // current model: the pin drive is missing, so the coil is off (the warning text does not promise this)
   });
   it('IN wired to an MCU pin raises no such warning', () => {
     const { e } = build('relay-1ch', SK('digitalWrite(7, HIGH);'));
     const f = ((e as any).latestTelemetry.faults ?? []) as { id: string }[];
     expect(f.some((x) => x.id.startsWith('relay-in-no-mcu'))).toBe(false);
+  });
+  const detailOf = (t: any, id: string) => String(t.faults?.find((f: { id: string }) => f.id === id)?.detail ?? '');
+  it('the text never claims the coil or contact state: activeLow with IN on a 5 V source shows energized, and the text still does not say off or open', () => {
+    const run2 = (props: Record<string, unknown>) => run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch', props }], [
+      wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', ['v', 'OUT'], ['ry', 'IN'])]), 5).tel as any;
+    const low = run2({ activeLow: true });
+    expect(low.componentStates.ry.energized).toBe(true);
+    const d = detailOf(low, 'relay-in-no-mcu-ry');
+    expect(d.length).toBeGreaterThan(0);
+    expect(d).not.toMatch(/stays off|stays open|contact open|never/i);
+    expect(d).toMatch(/pin drive/);
+    expect(detailOf(run2({}), 'relay-in-no-mcu-ry')).not.toMatch(/stays off|stays open|contact open|never/i);
+  });
+  it('IN left unwired does not warn', () => {
+    const t = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch' }], [
+      wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND'])]), 5).tel as any;
+    expect((t.faults ?? []).some((f: { id: string }) => f.id.startsWith('relay-in-no-mcu'))).toBe(false);
+  });
+  it('a series resistor on IN warns and the text names it', () => {
+    const t = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch' }, { id: 'rs', kind: 'resistor', props: { resistance: 1000 } }], [
+      wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', ['v', 'OUT'], ['rs', 'A']), wire('4', ['rs', 'B'], ['ry', 'IN'])]), 5).tel as any;
+    expect(detailOf(t, 'relay-in-no-mcu-ry')).toMatch(/series resistor/);
+  });
+  it('relay-2ch: the warning id carries the channel number, only for the wired channel', () => {
+    const t = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-2ch' }], [
+      wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', ['v', 'OUT'], ['ry', 'IN2'])]), 5).tel as any;
+    const ids = (t.faults ?? []).map((f: { id: string }) => f.id);
+    expect(ids).toContain('relay-in-no-mcu-ry2');
+    expect(ids).not.toContain('relay-in-no-mcu-ry1');
   });
 });
