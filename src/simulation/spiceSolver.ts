@@ -1112,6 +1112,46 @@ export function solveCircuitElectricalNetwork(
         if (seen.has(j.nA) || seen.has(j.nK)) { const set = owners.get(j.id) ?? owners.set(j.id, new Set()).get(j.id)!; for (const p of pwmPinsAt.get(start) ?? []) set.add(p.key); }
       }
     }
+    // Coupling: forcing every PWM pin together is only right when no other PWM pin can change the LED's circuit. Walk wider than the owner search:
+    // through every part except LEDs (their junctions are the thing being averaged) and the board, and stop only at ground and fixed-source nets.
+    // An LED whose circuit is also reached by a PWM pin other than its owner keeps the mean-voltage solve and gets a warning.
+    const wide = new Map<number, number[]>();
+    const ledParts = new Set(junctionList.filter((j) => j.isLed).map((j) => j.id.split(':')[0]));
+    for (const { comp, def } of compMap.values()) {
+      if (ledParts.has(comp.id)) continue;
+      const nets = [...new Set(def.pins.map((q) => getNetIdx(pinEndpointKey(comp.id, q.id))))].filter((n) => n > 0 && !barrier.has(n));
+      for (const a of nets) for (const b of nets) if (a !== b) (wide.get(a) ?? wide.set(a, []).get(a)!).push(b);
+    }
+    const reach = new Map<number, Set<number>>();
+    for (const start of pwmNodes) {
+      const seen = new Set<number>([start]);
+      const queue = [start];
+      while (queue.length) { const n = queue.pop()!; for (const m of wide.get(n) ?? []) if (!seen.has(m)) { seen.add(m); queue.push(m); } }
+      reach.set(start, seen);
+    }
+    const coupledWarned = new Set<string>();
+    for (const [jid, pins] of [...owners]) {
+      if (pins.size !== 1) continue;
+      const j = junctionList.find((x) => x.id === jid)!;
+      const mine = [...pins][0];
+      let coupled = false;
+      for (const [start, seen] of reach) {
+        if (!seen.has(j.nA) && !seen.has(j.nK)) continue;
+        if ((pwmPinsAt.get(start) ?? []).some((q) => q.key !== mine)) coupled = true;
+      }
+      if (!coupled) continue;
+      owners.delete(jid);
+      const cid = jid.split(':')[0];
+      if (coupledWarned.has(cid)) continue;
+      coupledWarned.add(cid);
+      faults.push({
+        id: `pwm-coupled-${cid}`,
+        severity: 'warning',
+        title: `${cid}: another PWM pin also reaches this LED`,
+        detail: 'A PWM pin drives this LED, and another PWM pin reaches its circuit through an IC, transistor or other part. Their phase is not known, so the on/off average is not computed and the LED current is solved from the mean pin voltages (a dim LED may show as dark, a gated one may be wrong).',
+        nodeIds: [cid],
+      });
+    }
     const warned = new Set<string>();
     for (const [jid, pins] of owners) {
       if (pins.size === 1) pwmLed.set(jid, [...pwmPinsAt.values()].flat().find((p) => p.key === [...pins][0])!.duty);
