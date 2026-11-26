@@ -201,3 +201,24 @@ describe('SH1106 OLED module pinout', () => {
     expect(part.defaultProps.columnOffset).toBe(2);
   });
 });
+
+describe('NTAG215 card and microSD SPI module', () => {
+  // NXP NTAG213/215/216 datasheet (nxp.com NTAG213_215_216.pdf): NTAG215 = 540 B total,
+  // 504 B user memory in pages 4-129, 7-byte UID starting 0x04 (NXP manufacturer code),
+  // ISO/IEC 14443-3A / NFC Forum Type 2. The passive card has no pins - the part-level check
+  // is its datasheet identity defaults.
+  it('ntag215-card: datasheet identity (7-byte NXP UID, 3 cm default read range)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'ntag215-card')!;
+    expect(part.pins).toEqual([]);
+    expect(String(part.defaultProps.uid).startsWith('04:')).toBe(true);
+    expect(String(part.defaultProps.uid).split(':')).toHaveLength(7);
+    expect(part.defaultProps.readRangeCm).toBe(3);
+  });
+
+  // Generic SPI microSD module (Catalex-style, 3.3 V LDO + level shifters on board): header
+  // CS SCK MOSI MISO VCC GND; card interface per the SD Physical Layer Simplified Spec.
+  it('microsd-module: CS SCK MOSI MISO VCC GND', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'microsd-module')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['CS', 'SCK', 'MOSI', 'MISO', 'VCC', 'GND']);
+  });
+});

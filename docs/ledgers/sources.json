@@ -153,6 +153,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "132x64 GDDRAM, page addressing, column offset 2, 0x3C/0x3D for oled-sh1106-i2c (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "NTAG213/NTAG215/NTAG216 datasheet (NXP)",
+      "url": "https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "540 B memory map, page rules, UID/BCC, capability container for ntag215-card (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SD Physical Layer Simplified Specification (SD Association)",
+      "url": "https://www.sdcard.org/downloads/pls/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "SPI-mode command/response set for microsd-module card model (generic-model). Referenced not copied; parameters only."
     }
   ]
 }
