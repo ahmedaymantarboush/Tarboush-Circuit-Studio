@@ -77,9 +77,12 @@ describe('module switch toast', () => {
 describe('error classes', () => {
   const cases: Array<[string, string]> = [
     ['getaddrinfo ENOTFOUND github.com', 'errOffline'], ['TypeError: Failed to fetch', 'errOffline'], ['connect ECONNREFUSED 127.0.0.1:3000', 'errOffline'],
-    ['remote: Invalid username or password. 401', 'errAuth'], ['Bad credentials', 'errAuth'],
-    ['HTTP 403 Forbidden: rate limit exceeded', 'errRateLimit'], ['429 Too Many Requests', 'errRateLimit'],
-    ['403 Forbidden', 'errForbidden'], ['Permission denied (publickey)', 'errForbidden'],
+    ['remote: Invalid username or password. HTTP 401', 'errAuth'], ['Bad credentials', 'errAuth'],
+    ['HTTP 403 Forbidden: rate limit exceeded', 'errRateLimit'], ['HTTP 429 Too Many Requests', 'errRateLimit'], ['status 429', 'errRateLimit'],
+    ['fatal: unable to access: Could not resolve host: github.com', 'errOffline'],
+    ['git: object 3f401a9 missing', 'errGeneric'], ['ENOENT: no such file, open /p/proj-429/a', 'errGeneric'], ['remote rejected (protected branch)', 'errGeneric'], ['HTTP 4031 odd', 'errGeneric'],
+    ['fatal: could not read from remote: Permission denied (publickey).', 'errForbidden'], ['error: failed to push, fetch first', 'errConflict'],
+    ['HTTP 403 Forbidden', 'errForbidden'], ['Permission denied (publickey)', 'errForbidden'],
     ['! [rejected] main -> main (non-fast-forward)', 'errConflict'], ['CONFLICT (content): Merge conflict in a.c', 'errConflict'],
     ['something odd', 'errGeneric'],
   ];

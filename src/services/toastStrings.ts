@@ -141,11 +141,13 @@ export function describeError(e: unknown, tt: TT): string {
   if (name === 'NotAllowedError' || name === 'SecurityError') return tt('errPermission');
   if (name === 'AbortError') return tt('errAbort');
   const m = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
-  if (/rate.?limit|429|too many requests/i.test(m)) return tt('errRateLimit');
-  if (/enotfound|econnrefused|econnreset|etimedout|failed to fetch|fetch failed|network|offline|could not resolve host/i.test(m)) return tt('errOffline');
-  if (/non.?fast.?forward|\brejected\b|conflict/i.test(m)) return tt('errConflict');
-  if (/401|bad credentials|authentication|invalid username or password/i.test(m)) return tt('errAuth');
-  if (/403|forbidden|permission denied/i.test(m)) return tt('errForbidden');
+  // Status numbers only count in "HTTP 401" / "status 401" form, so hashes and paths with digits never match.
+  const http = (n: number) => new RegExp(`\\b(?:http|status|code)[ :=]*${n}\\b`, 'i').test(m);
+  if (/rate.?limit|too many requests/i.test(m) || http(429)) return tt('errRateLimit');
+  if (/enotfound|econnrefused|econnreset|etimedout|failed to fetch|fetch failed|could not resolve host|network is unreachable|\boffline\b/i.test(m)) return tt('errOffline');
+  if (/non.?fast.?forward|fetch first|merge conflict|\bCONFLICT \(/i.test(m)) return tt('errConflict');
+  if (/bad credentials|authentication failed|invalid username or password/i.test(m) || http(401)) return tt('errAuth');
+  if (/permission denied|\bforbidden\b/i.test(m) || http(403)) return tt('errForbidden');
   console.warn('[toast] unexpected error:', e);
   return tt('errGeneric');
 }
