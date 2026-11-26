@@ -410,7 +410,7 @@ export function solveCircuitElectricalNetwork(
 
   const boardMap = new Map<string, { board: TcsBoard; def: BoardDefinition }>();
   for (const b of project.boards) {
-    const def = getBoardDefinition(b.boardKind, customBoards);
+    const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
     boardMap.set(b.id, { board: b, def });
     for (const p of def.pins) {
       allEndpoints.add(pinEndpointKey(b.id, p.id));

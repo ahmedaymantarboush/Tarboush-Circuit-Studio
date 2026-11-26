@@ -309,7 +309,7 @@ export const CircuitVerificationModal: React.FC<VerifyProps> = ({
     });
 
     project.boards.forEach((b) => {
-      const def = getBoardDefinition(b.boardKind, customBoards);
+      const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
       if (isEspBoard(def)) {
         items.push({
           label: `ESP-IDF Strapping & 3.3V IO (${b.id})`,

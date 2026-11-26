@@ -604,7 +604,7 @@ export function App() {
       wires: project.wires.length,
       faults: telemetry.faults,
       boards: project.boards.map((b) => {
-        const def = getBoardDefinition(b.boardKind, customBoards);
+        const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
         return {
           id: b.id,
           name: def.name,
@@ -2358,7 +2358,8 @@ export function App() {
           board={project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!}
           boardDef={getBoardDefinition(
             (project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!).boardKind,
-            customBoards
+            customBoards,
+            (project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!).revision
           )}
           onFlashFirmware={handleFlashFirmware}
           onClose={() => setHexModalBoardId(null)}
@@ -2370,7 +2371,8 @@ export function App() {
           board={project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!}
           boardDef={getBoardDefinition(
             (project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!).boardKind,
-            customBoards
+            customBoards,
+            (project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!).revision
           )}
           onSave={(bId, cfg: EspSdkConfig) => {
             setProject((p) => ({

@@ -189,7 +189,7 @@ export const EditorMenuBar: React.FC<Props> = ({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const activeBoard = boards.find((b) => b.id === activeBoardId) ?? boards[0];
-  const activeBoardDef = activeBoard ? getBoardDefinition(activeBoard.boardKind, customBoards) : undefined;
+  const activeBoardDef = activeBoard ? getBoardDefinition(activeBoard.boardKind, customBoards, activeBoard.revision) : undefined;
 
   useEffect(() => {
     if (!openMenu) return;
@@ -243,7 +243,7 @@ export const EditorMenuBar: React.FC<Props> = ({
               onChange={(e) => onSelectBoard(e.target.value)}
             >
               {boards.map((b) => {
-                const def = getBoardDefinition(b.boardKind, customBoards);
+                const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
                 return (
                   <option key={b.id} value={b.id}>
                     {def.shortName} ({b.languageMode.toUpperCase()})
@@ -496,7 +496,7 @@ export const EditorMenuBar: React.FC<Props> = ({
         <div className="board-dock-strip">
           {getEmulationLevel && <EmulationBadge getLevel={getEmulationLevel} getEngine={getEngine} lang={uiLang} />}
           {boards.map((b) => {
-            const def = getBoardDefinition(b.boardKind, customBoards);
+            const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
             const active = b.id === activeBoardId;
             return (
               <div

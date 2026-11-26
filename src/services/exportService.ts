@@ -222,7 +222,7 @@ export function exportBomCsv(
   ];
 
   project.boards.forEach((b, i) => {
-    const def = getBoardDefinition(b.boardKind, customBoards);
+    const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
     rows.push(
       `U${i + 1},${csvCell(def.name)},${csvCell(def.shortName)},${csvCell(`MCU / DevKit (${def.familyLabel})`)},1,${csvCell(`${def.cpu} @ ${def.clockMhz}MHz`)},${csvCell(def.datasheetUrl)}`
     );
@@ -292,7 +292,7 @@ export function exportSpiceNetlist(
   const missingModels = new Set<string>();
 
   project.boards.forEach((b, i) => {
-    const def = getBoardDefinition(b.boardKind, customBoards);
+    const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
     const volts = spiceNum(def.operatingVoltage, 3.3, 0, 1e4);
     if (spiceNumReplaced(def.operatingVoltage, 0, 1e4)) lines.push(`* Value replaced: the operating voltage of board B${i + 1} is not a usable number, so ${volts} V is written.`);
     lines.push(`* MCU B${i + 1} = ${oneLine(b.id)} (${oneLine(def.name)}, ${volts}V)`);
@@ -345,7 +345,7 @@ export function exportKicadNetlist(
 ): string {
   const comps = [
     ...project.boards.map((b) => {
-      const def = getBoardDefinition(b.boardKind, customBoards);
+      const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
       return `    (comp (ref "${kicadStr(b.id)}") (value "${kicadStr(def.shortName)}") (footprint "TarboushStudio:${kicadStr(b.boardKind)}"))`;
     }),
     ...project.components.map((c) => {
@@ -381,7 +381,7 @@ export function exportMarkdownReport(
     '',
     `## Microcontrollers (${project.boards.length})`,
     ...project.boards.map((b) => {
-      const d = getBoardDefinition(b.boardKind, customBoards);
+      const d = getBoardDefinition(b.boardKind, customBoards, b.revision);
       return `- **${mdText(b.id)}** (${mdText(d.name)}) — Mode: ${mdText(b.languageMode)}, Clock: ${mdNum(d.clockMhz)} MHz, Voltage: ${mdNum(d.operatingVoltage)}V`;
     }),
     '',
@@ -426,7 +426,7 @@ export function exportSchematicSvg(
 
   const rects: string[] = [];
   for (const b of project.boards) {
-    const def = getBoardDefinition(b.boardKind, customBoards);
+    const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
     const bx = svgNum(b.x), by = svgNum(b.y), bw = svgNum(def.width, 100), bh = svgNum(def.height, 100);
     maxX = Math.max(maxX, bx + bw + 60);
     maxY = Math.max(maxY, by + bh + 60);
@@ -496,7 +496,7 @@ export function smartAutoWireComponent(
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): TcsWire[] {
-  const bDef = getBoardDefinition(board.boardKind, customBoards);
+  const bDef = getBoardDefinition(board.boardKind, customBoards, board.revision);
   const cDef = getComponentDefinition(comp.kind, customComponents);
   const newWires: TcsWire[] = [];
 
