@@ -190,3 +190,12 @@ describe('char == int literal uses the numeric value of the char', () => {
     expect(uno('', 'char c = 200; switch(c){ case 200: Serial.println("u"); break; case -56: Serial.println("s"); break; }')).toEqual(['s']);
   });
 });
+
+describe('char equality survivors: char labels in switch, char vs one-char string values', () => {
+  it('switch on a char matches char labels (char vs char objects)', () => {
+    expect(uno('', 'char c = \'b\'; switch(c){ case \'a\': Serial.println("A"); break; case \'b\': Serial.println("B"); break; default: Serial.println("none"); }')).toEqual(['B']);
+  });
+  it('char equals the first character read from a string', () => {
+    expect(uno('', 'char c = \'A\'; const char* p = "A"; Serial.println(c == *p); Serial.println(c == p[0]); String s = "AB"; Serial.println(c == s.charAt(0)); Serial.println(c == s[1]);')).toEqual(['1', '1', '1', '0']);
+  });
+});
