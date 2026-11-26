@@ -30,7 +30,7 @@ describe('accuracyOf reads the validation card', () => {
     expect(accuracyOf('dht11')).toBe('ideal');
     expect(accuracyOf('ds18b20')).toBe('visual-only');
     expect(accuracyOf('ads1115')).toBe('visual-only');
-    expect(accuracyOf('slide-switch-spdt')).toBe('unvalidated'); // electrical, solved, no card yet
+    expect(accuracyOf('power-gnd')).toBe('unvalidated'); // electrical, solved, no card yet
     expect(accuracyOf('no-such-part')).toBe('unvalidated');
   });
 });
@@ -70,7 +70,7 @@ describe('part panel and catalog entry', () => {
   it('part panel: carded part shows its label, uncarded part shows Not validated, Arabic in AR', () => {
     expect(mount(props('dht11')).textContent).toContain('Ideal model, simplified');
     expect(mount(props('ds18b20')).textContent).toContain('Visual only, not simulated');
-    expect(mount(props('slide-switch-spdt')).textContent).toContain('Not validated');
+    expect(mount(props('power-gnd')).textContent).toContain('Not validated');
     expect(mount(props('ds18b20', 'AR')).textContent).toContain(ACCURACY_TEXT.AR['visual-only']);
   });
   it('catalog entry: every listed part has a badge, and uncarded parts say Not validated', () => {
