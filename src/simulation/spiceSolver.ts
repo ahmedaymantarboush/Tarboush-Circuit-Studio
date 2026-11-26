@@ -257,6 +257,13 @@ function solveLinearSystem(A: number[][], b: number[]): number[] {
 /**
  * Full Modified Nodal Analysis (MNA) SPICE Electrical Solver + Thermal / Fault Guard.
  */
+/** Pin ids the op-amp model reads: [non-inverting, inverting, output, positive supply, (optional) negative supply].
+ *  Parts whose pinout differs from the dual LM358 layout declare them in defaultProps.opampPins ("IN+,IN-,OUT,V+,V-"). */
+function opampPinNames(def: ComponentDefinition): string[] {
+  const custom = def.defaultProps?.opampPins;
+  return typeof custom === 'string' ? custom.split(',') : ['IN1+', 'IN1-', 'OUT1', 'VCC'];
+}
+
 export function solveCircuitElectricalNetwork(
   project: TcsProject,
   mcuPinDrives: McuRuntimePinMap,
@@ -315,7 +322,7 @@ export function solveCircuitElectricalNetwork(
     {
       const need = def.behavior === 'transistor-npn' || def.behavior === 'transistor-pnp' ? ['B', 'C', 'E']
         : def.behavior === 'mosfet-n' || def.behavior === 'mosfet-p' ? ['G', 'D', 'S']
-        : def.behavior === 'opamp' ? ['IN1+', 'IN1-', 'OUT1', 'VCC'] : [];
+        : def.behavior === 'opamp' ? opampPinNames(def) : [];
       const missing = need.filter((n) => !def.pins.some((p) => p.id === n));
       if (missing.length > 0) {
         unmodelled.add(c.id);
@@ -788,12 +795,23 @@ export function solveCircuitElectricalNetwork(
         });
       }
     } else if (def.behavior === 'opamp') {
+      const [pP, pM, pO, pV, pN] = opampPinNames(def);
+      // The model has a 0 V low rail (single supply). A part with a V- pin that is not on ground would be simulated wrongly: say so.
+      if (pN && getNetIdx(pinEndpointKey(comp.id, pN)) !== 0) {
+        faults.push({
+          id: `opamp-split-supply-${comp.id}`,
+          severity: 'warning',
+          title: `${def.name}: ${pN} is not on ground`,
+          detail: `The simulator models this op-amp on a single supply with ${pN} at 0 V. A negative or split supply is not modelled, so its output swing will be wrong.`,
+          nodeIds: [comp.id],
+        });
+      }
       opampList.push({
         id: comp.id,
-        nP: getNetIdx(pinEndpointKey(comp.id, 'IN1+')),
-        nM: getNetIdx(pinEndpointKey(comp.id, 'IN1-')),
-        nOut: getNetIdx(pinEndpointKey(comp.id, 'OUT1')),
-        nVcc: getNetIdx(pinEndpointKey(comp.id, 'VCC')),
+        nP: getNetIdx(pinEndpointKey(comp.id, pP)),
+        nM: getNetIdx(pinEndpointKey(comp.id, pM)),
+        nOut: getNetIdx(pinEndpointKey(comp.id, pO)),
+        nVcc: getNetIdx(pinEndpointKey(comp.id, pV)),
         vos: noiseKick(project.simulation?.noise, comp.id),
       });
     }

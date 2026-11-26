@@ -53,4 +53,17 @@ describe('solver is loud about parts it cannot model', () => {
     expect(f?.detail).toContain('B/C/E');
     expect(f?.detail).toContain('no B/C/E');
   });
+  const follower = (vNeg: 'g' | 'v') => run(circuit(
+    [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'v2', kind: 'power-5v', props: { voltage: 2 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'lm741' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }],
+    [wire('1', ['v', 'OUT'], ['u', 'V+']), wire('2', ['v2', 'OUT'], ['u', 'IN+']), wire('3', ['u', 'OUT'], ['u', 'IN-']), wire('4', ['u', 'OUT'], ['rl', 'A']),
+      wire('5', ['rl', 'B'], ['g', 'GND']), wire('6', ['v2', 'GND'], ['g', 'GND']), wire('7', ['u', 'V-'], vNeg === 'g' ? ['g', 'GND'] : ['v', 'OUT'])]));
+  it('lm741 uses its real pins: a voltage follower on IN+ (pin 3), OUT (pin 6), V+ (pin 7) holds 2 V', () => {
+    const { tel } = follower('g');
+    expect(near(tel.nodeVoltages['u:OUT'], 2, 0.01)).toBe(true);
+    expect(tel.faults.some((x: any) => x.id.startsWith('opamp-split-supply'))).toBe(false);
+  });
+  it('lm741 with V- not on ground raises a split-supply warning because only a single supply is modelled', () => {
+    const f = follower('v').tel.faults.find((x: any) => x.id === 'opamp-split-supply-u');
+    expect(f?.severity).toBe('warning');
+  });
 });
