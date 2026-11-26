@@ -16,6 +16,8 @@ const NETWORK = new RegExp([
   String.raw`\b(?:[a-z0-9]+_){0,3}[a-z]{0,6}mqtt\w*`, // umqtt, esp_mqtt_client_init, my_mqtt: bounded prefixes only, so a long word cannot make this slow // umqtt, PubSub mqtt...: a short prefix only, so a long word cannot make this slow
   String.raw`\b(?:client|mqtt\w*|http\w*|sock\w*)\s*\.\s*connect\s*\(`,
   String.raw`\bfetch\s*\(`,
+  // importing a network module is itself a flag, so an alias (import socket as s) or a from-import cannot hide the later call
+  String.raw`\b(?:import|from)\s+(?:socket|ssl|requests|urllib\w*|http|ftplib|smtplib|telnetlib|websockets?|aiohttp|httpx|paho|network|usocket|umqtt)\b`,
 ].join('|'), 'gi');
 
 const FILES = new RegExp([
@@ -27,6 +29,7 @@ const FILES = new RegExp([
   String.raw`\bos\s*\.\s*(?:system|remove|popen|listdir|rename|rmdir|mkdir)\b`,
   String.raw`\bsubprocess\b`,
   String.raw`\b(?:eval|exec)\s*\(`,
+  String.raw`\b(?:import|from)\s+(?:os|io|glob|pathlib|tempfile|fileinput|pty|ctypes)\b`,
   String.raw`\bopen\s*\(\s*[^\s)]`, // open("x") and open(path) alike
 ].join('|'), 'gi');
 
@@ -42,10 +45,25 @@ const pieces = (line: string): string[] => {
 };
 const matches = (re: RegExp, line: string): string[] => pieces(line).flatMap((p) => p.match(re) ?? []);
 
+// A call split over lines (fetch<newline>(url), open(<newline>path), requests<newline>.get(...)) is joined back into one line first.
+// Linear: one pass over the lines, no regex across lines.
+const joinCalls = (text: string): string => {
+  const out: string[] = [];
+  let prevOpen = false;
+  for (const line of text.split('\n')) {
+    const t = line.trim();
+    if (out.length > 0 && t.length > 0 && (prevOpen || t[0] === '(' || t[0] === '.')) out[out.length - 1] += ' ' + t;
+    else out.push(line);
+    prevOpen = t.length > 0 && (t[t.length - 1] === '(' || t[t.length - 1] === '.');
+  }
+  return out.join('\n');
+};
+
 const norm = (m: string) => m.replace(/\s+/g, ' ').trim().toLowerCase();
 const found = (re: RegExp, s: string): Set<string> => new Set(s.split('\n').flatMap((l) => matches(re, l)).map(norm));
 /** True when the new text has a match that is new (a string that was not matched before) or sits on a line that is new or changed. */
-const hasNew = (re: RegExp, before: string, after: string) => {
+const hasNew = (re: RegExp, rawBefore: string, rawAfter: string) => {
+  const before = joinCalls(rawBefore), after = joinCalls(rawAfter);
   const old = found(re, before);
   const oldLines = new Set(before.split('\n').map((l) => l.trim()));
   for (const line of after.split('\n')) {

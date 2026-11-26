@@ -250,3 +250,28 @@ describe('proposal card: files changed count and risk lines, EN and AR', () => {
     expect(h.querySelector('[data-testid="risk-files"]')).toBeNull();
   });
 });
+
+describe('calls split over lines and import aliases', () => {
+  const flag = (after: string, before = '') => riskFlags([{ path: 'x', before, after }]);
+  it.each([
+    'fetch\n(url)', 'fetch(\nurl)', 'requests\n  .get(u)', 'requests.\nget(u)', 'client\n.connect\n(broker)',
+    'import socket as s\n', 'from socket import *', 'import requests as r', 'from urllib.request import urlopen', 'import paho.mqtt.client as m',
+  ])('network: %j', (code) => { expect(flag(code).network).toEqual(['x']); });
+  it.each([
+    'open(\npath)', 'open\n(path)', 'os\n.system(c)', 'p\n.write_text(x)', 'eval\n(x)',
+    'import os as o', 'from os import system', 'from pathlib import Path', 'import ctypes',
+  ])('files: %j', (code) => { expect(flag(code).files).toEqual(['x']); });
+  it('an unchanged risky import stays quiet, a joined line does not hide a new call', () => {
+    expect(flag('import socket\nx=1', 'import socket\nx=1').network).toEqual([]);
+    expect(flag('a=1\nfetch\n(url)', 'a=1\n').network).toEqual(['x']);
+  });
+  it('plain text with dots and brackets on later lines stays quiet', () => {
+    expect(flag('hello\n.world\n(1)').network).toEqual([]);
+    expect(flag('const x = 1;\nimportant stuff').files).toEqual([]);
+  });
+  it('stays fast on many continuation lines', () => {
+    const t0 = Date.now();
+    flag('.\n'.repeat(300000) + 'x'); flag('(\n'.repeat(300000));
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+});

@@ -110,3 +110,5 @@ Undo and redo of AI parts, in the whole App: `aiAppUndo.test.tsx` renders the re
 - The risk scan is bounded: blank runs are collapsed, each line is scanned in 4,000-character pieces with overlap, a file over 1,000,000 characters is flagged instead of scanned, and the patterns avoid leading wildcards. Tests run 200,000-character hostile lines.
 
 - Risk scan whitespace: before splitting into pieces, every run of blanks of any kind (space, tab, vt, ff, cr, nbsp, unicode spaces, zero-width) becomes one space, so the length or kind of a gap cannot hide a call. Network patterns also cover mqtt names with underscores, more URL schemes, `requests .get(`, http.client, wget and curl.
+
+- Risk scan, calls split over lines (fetch then (url) on the next line, open( then the path) are joined back before scanning, in one linear pass. Importing a network module (socket, requests, urllib, http, ssl, paho...) or a file module (os, io, pathlib, glob...) is a flag by itself, so an alias or from-import cannot hide the later call. Known gap: dynamic names (getattr, string-built calls) are not detected; the diff review is the backstop.
