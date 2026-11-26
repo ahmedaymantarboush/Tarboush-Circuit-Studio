@@ -12,12 +12,10 @@ import { SIMULATED_LABEL } from '../simulation/radio/types';
 afterEach(() => { document.body.innerHTML = ''; });
 const mount = (radio: never, lang?: string) => { const host = document.createElement('div'); document.body.appendChild(host); act(() => createRoot(host).render(<RadioPanel radio={radio} lang={lang} onClose={() => {}} />)); return host; };
 
-describe('noRadio text', () => {
-  it('does not claim the board has no Wi-Fi: the app always passes a hub, so null only means nothing is attached yet', () => {
-    expect(REN.noRadio).not.toMatch(/no simulated|already did/i);
-    expect(RAR.noRadio).not.toContain('مفيهوش');
+describe('idle hub', () => {
+  it('the app always passes a hub; with no engine yet it is idle and empty, never null', () => {
     const hub = new RadioHub(() => null, () => 'b1');
-    expect(hub.wifi.state().scan).toEqual([]); // no engine yet: idle, empty, not null
+    expect(hub.wifi.state().scan).toEqual([]);
   });
 });
 describe('AR banner', () => {

@@ -24,7 +24,7 @@ function fakeRadio(over: { wifi?: Partial<WifiState>; ble?: Partial<BleState>; p
   };
   return r;
 }
-function mount(r: RadioSource | null, lang?: string) { const host = document.createElement('div'); document.body.appendChild(host); const root = createRoot(host); act(() => root.render(<RadioPanel radio={r} lang={lang} onClose={() => {}} />)); return { host, root }; }
+function mount(r: RadioSource, lang?: string) { const host = document.createElement('div'); document.body.appendChild(host); const root = createRoot(host); act(() => root.render(<RadioPanel radio={r} lang={lang} onClose={() => {}} />)); return { host, root }; }
 const click = (h: HTMLElement, re: RegExp) => act(() => { [...h.querySelectorAll('button,[role=tab]')].find((b) => re.test(b.textContent ?? ''))!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 afterEach(() => { document.body.innerHTML = ''; });
 
@@ -113,11 +113,7 @@ describe('phone entry', () => {
   });
 });
 
-describe('no radio', () => {
-  it('without a radio engine it says so in plain words and still says simulated', () => {
-    const { host } = mount(null); expect(host.textContent).toContain(REN.noRadio); expect(host.querySelector('input,[data-network]')).toBeNull();
-  });
-});
+
 
 describe('Arabic and theme', () => {
   it('AR has every key, placeholders match, Arabic letters in all but technical names', () => {
