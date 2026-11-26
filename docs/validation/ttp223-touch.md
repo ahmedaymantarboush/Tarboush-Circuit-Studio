@@ -13,13 +13,13 @@
 
 ## Sources
 
-- TTP223-BA6 / TTP223N-BA6 sheet (copy on techtonions.com), https://oms.techtonions.com/documents/repository/DATASHEETS/Active%20Components/TTP223-BA6-datasheet.pdf (opened, text read, 2026-11-26; proprietary-own, listed in `docs/ledgers/sources.json`): operating voltage 2.0 to 5.5 V, CMOS output Q, direct mode active high by default, low power response up to 220 ms, about 0.5 s stable time after power-on.
-- TTP223N sheet, https://www.tontek.com.tw/uploads/product/47/TTP223N_V1.0_EN.pdf (opened, text read, 2026-11-26; listed in `docs/ledgers/sources.json`): same supply range; output sink 8 mA at 0.6 V and source 4 mA at 2.4 V (VDD 3 V); response max 60 ms (fast mode) and 220 ms (low power); toggle mode and active-low options.
+- TTP223-BA6 / TTP223N-BA6 sheet (copy on techtonions.com), https://oms.techtonions.com/documents/repository/DATASHEETS/Active%20Components/TTP223-BA6-datasheet.pdf (opened, text read, 2026-11-26; proprietary-own, listed in `docs/ledgers/sources.json`): operating voltage 2.0 to 5.5 V, CMOS output Q, active high or low as a pad option (the sheet does not name a default), low power response up to 220 ms, about 0.5 s stable time after power-on.
+- TTP223N sheet, https://www.tontek.com.tw/uploads/product/47/TTP223N_V1.0_EN.pdf (opened, text read, 2026-11-26; listed in `docs/ledgers/sources.json`): same supply range; output sink 8 mA at 0.6 V and source 4 mA at 2.4 V (VDD 3 V); response max 60 ms (fast mode) and 220 ms (low power); toggle mode and active-low options. Its pin table sets direct mode as the default (TOG = 0); the active-high default comes from the AHLB row of that table (AHLB = 0).
 - The old catalog link (tontek product/106) is dead and is replaced by the techtonions copy above.
 
 ## Model
 
-SIG is an ideal voltage source: VDD (the solved VCC to GND voltage) while the `touched` toggle is on, 0 V while it is off (direct mode, active high, CMOS output as the sheets' default). It is driven only while VCC to GND is inside 2.0 to 5.5 V (TTP223-BA6 sheet); outside that range or with VCC unwired, SIG floats and the warning `sensor-unpowered-<id>` is raised (the powered-sensor rule). `ideal`.
+SIG is an ideal voltage source: VDD (the solved VCC to GND voltage) while the `touched` toggle is on, 0 V while it is off (direct mode and active high, the TTP223N sheet's pin-table defaults TOG = 0 and AHLB = 0; the BA6 sheet only offers active high or low as a pad option; CMOS output). It is driven only while VCC to GND is inside 2.0 to 5.5 V (TTP223-BA6 sheet); outside that range or with VCC unwired, SIG floats and the warning `sensor-unpowered-<id>` is raised (the powered-sensor rule). `ideal`.
 
 ## Test cases
 
