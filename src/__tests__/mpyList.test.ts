@@ -227,3 +227,54 @@ describe('list operator limits', () => {
     expect(run('d = [1, 2]\nd += d\nprint(d)').out).toEqual(['[1, 2, 1, 2]']);
   });
 });
+
+describe('v4 guards', () => {
+  it('bool() of a list is true/false by length and is named when it is printed or stored', () => {
+    const r = run('l = []\nprint(bool(l))\nprint(bool([1]))');
+    expect(r.out).toEqual(['0', '1']);
+    expect(r.notices.join('|')).toMatch(/printed as 1 or 0/);
+    expect(run('l = []\nx = bool(l)\nprint(1)').notices.join('|')).toMatch(/bool\(\) gives 1 or 0/);
+  });
+  it('an empty list repeated by a huge finite count is empty at once (python3: [])', () => {
+    const r = run('z = [] * 1e308\nprint(len(z))\ny = 1e300 * [] \nprint(len(y))');
+    expect(r.out).toEqual(['0', '0']);
+    expect(r.notices).toEqual([]);
+  });
+  it('a count that is infinite is refused even for an empty list', () => {
+    expect(run('z = [] * (1e308 * 10)\nprint(len(z))').notices.join('|')).toMatch(/list repeat/);
+  });
+  it('a finite count above the limit is refused for a non-empty list (count checked on its own)', () => {
+    expect(run('z = [0] * 10001\nprint(len(z))').out).toEqual(['0']);
+    expect(run('z = 10001 * [0]\nprint(len(z))').out).toEqual(['0']);
+  });
+  it('equality of self-referencing lists is refused loudly, not looped', () => {
+    const r = run('a = [1]\na.append(a)\nb = [1]\nb.append(b)\nprint(a == b)');
+    expect(r.notices.join('|')).toMatch(/list ==/);
+    const m = run('a = [1]\nb = [a]\na.append(b)\nc = [1]\nd = [c]\nc.append(d)\nprint(a != c)');
+    expect(m.notices.join('|')).toMatch(/list !=/);
+  });
+  it('equality of a huge shared nested structure is refused by the budget; ordinary nested equality works (python3: True, False)', () => {
+    const r = run('a = [[], [], [], [], [], [], [], [], [], []]\nb = [[], [], [], [], [], [], [], [], [], []]\nfor i in range(3):\n    a = [a, a, a, a, a, a, a, a, a, a]\n    b = [b, b, b, b, b, b, b, b, b, b]\nprint(a == b)');
+    expect(r.notices.join('|')).toMatch(/list ==/);
+    expect(run('print([[1], [2, [3]]] == [[1], [2, [3]]])\nprint([[1], [2, [3]]] == [[1], [2, [4]]])').out).toEqual(['1', '0']);
+  });
+  it('a dict or set literal is named', () => {
+    expect(run("d = {'a': 1}\nprint(1)").notices.join('|')).toMatch(/dict or set literal/);
+  });
+  it('a tuple is named (assignment, unpacking, return) and a string with commas or braces is not', () => {
+    expect(run('t = (1, 2)\nprint(1)').notices.join('|')).toMatch(/tuple/);
+    expect(run('a, b = 1, 2\nprint(1)').notices.join('|')).toMatch(/tuple/);
+    expect(run('def f():\n    return 1, 2\nf()\nprint(1)').notices.join('|')).toMatch(/tuple/);
+    expect(run("s = 'a, b {x}'\nprint(s)\nprint('(1, 2)')").notices).toEqual([]);
+    expect(run('def g(a, b):\n    return a + b\nx = g(1, 2)\nprint(x)').notices).toEqual([]);
+  });
+});
+
+describe('tuple forms, one at a time', () => {
+  it('unpacking a call result is named', () => {
+    expect(run('def f():\n    return [1, 2]\na, b = f()\nprint(1)').notices.join('|')).toMatch(/tuple/);
+  });
+  it('a bare tuple on the right is named', () => {
+    expect(run('x = 1, 2\nprint(1)').notices.join('|')).toMatch(/tuple/);
+  });
+});
