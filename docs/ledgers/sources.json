@@ -865,6 +865,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "GL5528: light resistance 8 to 20 kohm at 10 lux (25 C), dark resistance 1.0 Mohm min at 0 lux, gamma 0.7 between 100 and 10 lux, power 100 mW, max voltage 150 V, spectral peak 540 nm, -30 to +70 C; Fig illuminance vs resistance is a log band, about 30 to 130 kohm at 1 lux and 1.5 to 4 kohm at 100 lux (read off the plot, approximate). Referenced not copied; parameters only."
+    },
+    {
+      "name": "NTCLE100E3 radial NTC thermistors (Vishay 29049)",
+      "url": "https://www.vishay.com/docs/29049/ntcle100.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "NTCLE100E3103: R25 10 kohm, tolerance 2/3/5 percent by suffix, B25/85 3977 K +-0.75 percent, -40 to +125 C continuous, tau 15 s, 500 mW at 55 C; R/T table page 10 (10k column: 32554 ohm at 0 C, 3605 at 50 C, 1070 at 85 C, 677.3 at 100 C, 332094 at -40 C). Referenced not copied; parameters only."
     }
   ]
 }

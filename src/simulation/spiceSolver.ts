@@ -15,7 +15,7 @@ import { getComponentDefinition } from '../catalog/componentCatalog';
 import { getRegisteredPart } from '../parts/registry';
 import type { PartBehavior, PartElectrical } from '../parts/sdk';
 import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesReactive, sdkDcTopology, type HostEnv } from './models/host';
-import { LDR_GAMMA, LDR_R10_OHM, ldrResistance, resolveParam } from './models/registry';
+import { ntcBetaResistance, LDR_GAMMA, LDR_R10_OHM, ldrResistance, resolveParam } from './models/registry';
 
 export interface McuPinDriveState {
   mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac';
@@ -235,11 +235,7 @@ function getEffectiveResistance(comp: TcsComponent, def: ComponentDefinition): n
     return Math.round(ldrResistance(Number(props.lux ?? 400), Number(props.ldrR10Ohm ?? LDR_R10_OHM), Number(props.ldrGamma ?? LDR_GAMMA)));
   }
   if (comp.kind === 'thermistor-ntc') {
-    const tempC = Number(props.temperatureC ?? 25);
-    const tK = tempC + 273.15;
-    const r25 = 10000;
-    const beta = 3950;
-    return Math.round(r25 * Math.exp(beta * (1 / tK - 1 / 298.15)));
+    return Math.round(ntcBetaResistance(Number(props.temperatureC ?? 25), Number(props.r25 ?? 10000), Number(props.beta ?? 3977)));
   }
   // Floor 0.01 ohm: covers 10 mOhm current-sense shunts without misreading them 5x high;
   // matrix conditioning stays near 1e11 (vs the 1e-9 gmin), far inside double precision.

@@ -346,10 +346,10 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   ),
   makePart(
     'thermistor-ntc',
-    'NTC Thermistor (10kΩ)',
-    'NTC-MF52-10K',
+    'NTC Thermistor (10kΩ, NTCLE100E3103)',
+    'NTCLE100E3103',
     'Passives & Power',
-    'Negative temperature coefficient thermistor with live Steinhart-Hart resistance curve.',
+    '10 kΩ NTC thermistor, B25/85 3977 K, beta-equation resistance curve (-40 to +125 °C).',
     'axial-passive',
     82,
     46,
@@ -357,9 +357,9 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('1', '2'),
     'resistor',
     'https://www.vishay.com/docs/29049/ntcle100.pdf',
-    { R25: '10 kΩ', Beta: '3950 K', Range: '-40°C to +125°C' },
-    { resistance: 10000, temperatureC: 25 },
-    [{ key: 'temperatureC', label: 'Temperature (°C)', kind: 'slider', min: -20, max: 100, step: 1, unit: '°C' }]
+    { R25: '10 kΩ (tolerance 2, 3 or 5 % by suffix)', 'B25/85': '3977 K ±0.75 %', Range: '-40 °C to +125 °C', Pmax: '500 mW at 55 °C', 'Time constant': '15 s' },
+    { resistance: 10000, temperatureC: 25, r25: 10000, beta: 3977 },
+    [{ key: 'temperatureC', label: 'Temperature (°C)', kind: 'slider', min: -40, max: 125, step: 1, unit: '°C' }]
   ),
   makePart(
     'fuse-500ma',
