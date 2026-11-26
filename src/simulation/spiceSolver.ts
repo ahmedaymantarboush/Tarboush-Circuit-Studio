@@ -507,16 +507,16 @@ export function solveCircuitElectricalNetwork(
       const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
       const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
       let energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
-      // Active low with IN only on board pins that drive nothing (INPUT, high impedance, before pinMode, at reset): the optocoupler LED has no current path, so the relay is off.
-      const undrivenActiveLow = !!props.activeLow && !outputDriven && !analogDriven;
       // An active-low module whose IN is not on a signal pin of a board (a battery, a source, a switch, a transistor, a board supply pin) follows the SOLVED IN voltage
       // through its input stage. A board signal pin keeps the digital pin-drive rule (the pin voltage is the drive).
       let onSignalPin = false;
       for (const { board, def: bDef } of boardMap.values()) {
         for (const p of bDef.pins) if (p.type !== 'vcc' && p.type !== 'gnd' && uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) onSignalPin = true;
       }
-      const followsSolved = !!props.activeLow && project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === ch.inPin) || (w.to.nodeId === comp.id && w.to.pinId === ch.inPin)) && (!onSignalPin || (analogDriven && !outputDriven));
-      if (onSignalPin && undrivenActiveLow) energized = false;
+      // Something other than board pins and this relay input sits on the IN net (a jumper or switch to GND, a resistor, a source): the board pin, if undriven, is not the only thing setting IN.
+      const boardIds = new Set([...boardMap.values()].map((b) => b.board.id));
+      const netHasOther = uf.find(inKey) === uf.find(GND_NET) || project.wires.some((w) => [w.from, w.to].some((e) => !(e.nodeId === comp.id && e.pinId === ch.inPin) && !boardIds.has(e.nodeId) && uf.find(pinEndpointKey(e.nodeId, e.pinId)) === uf.find(inKey)));
+      const followsSolved = !!props.activeLow && project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === ch.inPin) || (w.to.nodeId === comp.id && w.to.pinId === ch.inPin)) && (!onSignalPin || (!outputDriven && (analogDriven || netHasOther)));
       if (followsSolved) {
         energized = false;
         if (!options.relayProbe && hasSupply) {
@@ -541,6 +541,8 @@ export function solveCircuitElectricalNetwork(
           }
         }
       }
+      // Active low with IN only on board pins that drive nothing (INPUT, high impedance, before pinMode, at reset) and nothing else on the net: the optocoupler LED has no current path, so the relay is off.
+      if (!!props.activeLow && onSignalPin && !outputDriven && !analogDriven && !netHasOther) energized = false;
       // This model sets the coil from the MCU pin drive state on the IN net (and activeLow), not from the solved voltage. A drive that is not a board pin on that very net is not followed, so say so without claiming which way the relay ends up.
       if (wired(ch.inPin)) {
         let onBoardNet = false;
