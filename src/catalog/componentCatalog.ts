@@ -1295,7 +1295,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'joystick',
     'https://components101.com/modules/joystick-module',
-    { Axes: 'X/Y Analog', Switch: 'Digital' },
+    { Axes: 'X/Y Analog', Switch: 'Push button', Supply: '5V', Potentiometers: '10k each' },
     { x: 0.5, y: 0.5, pressed: false },
     [
       { key: 'x', label: 'X Axis', kind: 'slider', min: 0, max: 1, step: 0.02 },

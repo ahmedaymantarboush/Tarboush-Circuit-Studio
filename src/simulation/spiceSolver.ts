@@ -68,6 +68,9 @@ export const probeStats = { solves: 0 };
 /** Thermal voltage at ~300 K. */
 const VT = 0.025852;
 
+/** Joystick module internal potentiometer value, ohms (Components101 joystick page: 10k). */
+const JOYSTICK_POT_OHM = 10000;
+
 export interface SolveOptions {
   /** Override the Newton iteration cap (tests use this to force the non-convergence path). */
   maxIterations?: number;
@@ -484,6 +487,9 @@ export function solveCircuitElectricalNetwork(
     } else if (def.behavior === 'h-bridge' && comp.kind === 'l293d') {
       // Pins 4, 5, 12 and 13 are one die ground (TI SLRS008D page 3): one wired pin is enough for all four, in the real net graph.
       for (const g of ['GND2', 'GND3', 'GND4']) uf.union(pinEndpointKey(comp.id, 'GND'), pinEndpointKey(comp.id, g));
+    } else if (def.behavior === 'joystick') {
+      // The centre push button shorts SW to GND while pressed (polarity UNVERIFIED: the Components101 page only says SW is a push button); released, SW is not driven.
+      if (props.pressed) uf.union(pinEndpointKey(comp.id, 'SW'), pinEndpointKey(comp.id, 'GND'));
     } else if (def.behavior === 'dip-switch') {
       for (let i = 1; i <= 4; i++) {
         if (props[`sw${i}`]) {
@@ -884,12 +890,6 @@ export function solveCircuitElectricalNetwork(
         const active = Boolean(props.obstacle || props.triggered);
         drive(comp.kind === 'reed-switch' ? 'DO' : 'OUT', active ? 0 : 3.3);
       }
-    } else if (def.behavior === 'joystick') {
-      const vx = Number(props.x ?? 0.5) * 3.3;
-      const vy = Number(props.y ?? 0.5) * 3.3;
-      voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'VRX')), voltage: vx, label: `${comp.id}:X`, ownerId: comp.id });
-      voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'VRY')), voltage: vy, label: `${comp.id}:Y`, ownerId: comp.id });
-      voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'SW')), voltage: props.pressed ? 0 : 3.3, label: `${comp.id}:SW`, ownerId: comp.id });
     }
   }
 
@@ -1189,6 +1189,10 @@ export function solveCircuitElectricalNetwork(
         case 'vibration-motor':
           if (comp.kind === 'buzzer-passive') break; // a piezo disc is DC-open, like a capacitor
           u(pin('A'), pin('B'));
+          break;
+        case 'joystick':
+          u(pin('VCC'), pin('VRX')); u(pin('VRX'), pin('GND'));
+          u(pin('VCC'), pin('VRY')); u(pin('VRY'), pin('GND'));
           break;
         case 'potentiometer':
           u(pin('VCC'), pin('SIG'));
@@ -1537,6 +1541,16 @@ export function solveCircuitElectricalNetwork(
           const geq = Math.max(1e-9, beStep ? h / lHenry : h / (2 * lHenry));
           stampG(nA, nB, geq);
           if (!beStep) stampCurrentSource(nB, nA, (iPrev ?? 0) + geq * vPrev);
+        }
+      } else if (def.behavior === 'joystick') {
+        // Two independent 10 kohm potentiometers across VCC and GND (Components101 joystick page); `x` and `y` (0 to 1) are the wiper positions, clamped 0.001 to 0.999 so neither segment is 0 ohm.
+        const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
+        const nGnd = getNetIdx(pinEndpointKey(comp.id, 'GND'));
+        for (const [pin, key] of [['VRX', 'x'], ['VRY', 'y']] as const) {
+          const pos = Math.max(0.001, Math.min(0.999, Number(props[key] ?? 0.5)));
+          const nSig = getNetIdx(pinEndpointKey(comp.id, pin));
+          stampResistor(nVcc, nSig, JOYSTICK_POT_OHM * (1 - pos));
+          stampResistor(nSig, nGnd, JOYSTICK_POT_OHM * pos);
         }
       } else if (def.behavior === 'potentiometer') {
         const total = Math.max(100, Number(props.resistance ?? 10000));
