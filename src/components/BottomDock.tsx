@@ -445,10 +445,10 @@ export const BottomDock: React.FC<Props> = ({
                 <BatteryCharging size={15} color="#4ade80" /> Live Battery Life Estimator
               </div>
               <div style={{ fontSize: 11.5, display: 'grid', gridTemplateColumns: '1fr auto', gap: 5 }}>
-                <span>CR2032 Coin Cell (225 mAh)</span><b>{formatHours(225)}</b>
+                <span>CR2032 Coin Cell (235 mAh)</span><b>{formatHours(235)}</b>
                 <span>9V Alkaline (550 mAh)</span><b>{formatHours(550)}</b>
                 <span>2x AA NiMH (2200 mAh)</span><b>{formatHours(2200)}</b>
-                <span>18650 Li-Ion (2600 mAh)</span><b>{formatHours(2600)}</b>
+                <span>18650 Li-Ion (3350 mAh)</span><b>{formatHours(3350)}</b>
               </div>
             </div>
           </div>

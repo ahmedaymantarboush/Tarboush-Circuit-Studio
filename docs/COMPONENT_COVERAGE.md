@@ -84,7 +84,7 @@ The level says whether simulation code exists for the part, not that every datas
 | Rotary Potentiometer (10kΩ) | `potentiometer` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Linear Slide Potentiometer | `slide-potentiometer` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Photoresistor (GL5528 LDR) | `ldr` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| NTC Thermistor (10kΩ) | `thermistor-ntc` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| NTC Thermistor (10kΩ, NTCLE100E3103) | `thermistor-ntc` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Resettable PTC Fuse (500mA) | `fuse-500ma` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 16 MHz Quartz Crystal | `crystal-16mhz` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | VCC 5V Rail Source | `power-5v` | Electrical model | solved with the circuit (voltages/currents); props change the result |
@@ -92,7 +92,7 @@ The level says whether simulation code exists for the part, not that every datas
 | GND Ground Reference | `power-gnd` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 9V Alkaline Battery | `battery-9v` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | CR2032 3V Coin Cell | `battery-cr2032` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| 18650 Li-Ion Cell (3.7V) | `battery-18650` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| 18650 Li-Ion Cell (3.6V) | `battery-18650` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Variable Bench Power Supply | `bench-psu` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 1N4148 Signal Diode | `diode-1n4148` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 1N4007 Rectifier Diode | `diode-1n4007` | Electrical model | solved with the circuit (voltages/currents); props change the result |
@@ -184,9 +184,9 @@ The level says whether simulation code exists for the part, not that every datas
 | 5V 1-Channel Relay Module | `relay-1ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 5V 2-Channel Relay Module | `relay-2ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 5V Push-Pull Solenoid | `solenoid-5v` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| Passive Piezo Buzzer (Tone) | `buzzer-passive` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| Passive Piezo Buzzer (Murata PKM13EPYH4000-A0) | `buzzer-passive` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Active 5V Buzzer | `buzzer-active` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| 8Ω 0.5W Dynamic Speaker | `speaker-8ohm` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| 8Ω Micro Speaker (CMS-15118D-SP) | `speaker-8ohm` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 74HC595 8-Bit Shift Register | `ic-74hc595` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | 74HC165 Parallel-In Shift Register | `ic-74hc165` | Visual only | symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it |
 | PCF8574 I2C 8-Bit IO Expander | `pcf8574` | I2C ACK only | I2C 0x20: answers address probes (scanner finds it), no register behaviour yet |
