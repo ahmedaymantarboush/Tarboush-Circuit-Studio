@@ -333,8 +333,9 @@ function escapeXml(s: unknown): string {
   return oneLine(s, 400).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
-/** Every number written into SVG geometry is finite and inside +-100000, or the fallback. Imported data never reaches an attribute raw. */
+/** Each imported number (position, size, pin offset) is finite and inside +-100000, or the fallback is written; derived values (position + size + 60, the canvas size) can reach about 200000 and the canvas is clamped to 400000. Imported data never reaches an attribute raw. */
 const SVG_LIMIT = 100000;
+const SVG_CANVAS_MAX = 400000;
 const svgNum = (v: unknown, fallback = 0): number => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Number(v) : Number.NaN;
   return Number.isFinite(n) && Math.abs(n) <= SVG_LIMIT ? Math.round(n * 100) / 100 : fallback;
@@ -410,7 +411,9 @@ export function exportSchematicSvg(
     );
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNum(maxX, 820)}" height="${svgNum(maxY, 560)}" viewBox="0 0 ${svgNum(maxX, 820)} ${svgNum(maxY, 560)}">
+  const svgW = Math.min(Math.round(Number.isFinite(maxX) ? maxX : 820), SVG_CANVAS_MAX);
+  const svgH = Math.min(Math.round(Number.isFinite(maxY) ? maxY : 560), SVG_CANVAS_MAX);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}">
   <rect width="100%" height="100%" fill="#0D1017"/>
   <text x="20" y="28" fill="#FF9852" font-family="sans-serif" font-size="15" font-weight="bold">Tarboush Circuit Studio — ${escapeXml(project.name)}</text>
   ${wirePaths.join('\n  ')}
