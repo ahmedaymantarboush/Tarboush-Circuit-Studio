@@ -290,6 +290,9 @@ function opampPinNames(def: ComponentDefinition): string[] {
   return typeof custom === 'string' ? custom.split(',') : ['IN1+', 'IN1-', 'OUT1', 'VCC'];
 }
 
+/** Resistance the solver stamps for dc-motor-behavior parts (hobby motor, solenoid). Not a datasheet value: a fixed stand-in. */
+const DC_MOTOR_R_OHM = 24;
+
 export function solveCircuitElectricalNetwork(
   project: TcsProject,
   mcuPinDrives: McuRuntimePinMap,
@@ -1396,7 +1399,7 @@ export function solveCircuitElectricalNetwork(
       } else if (def.behavior === 'buzzer' || def.behavior === 'dc-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        stampResistor(nA, nB, def.behavior === 'dc-motor' ? 24 : 180);
+        stampResistor(nA, nB, def.behavior === 'dc-motor' ? DC_MOTOR_R_OHM : 180);
       }
       if (def.behavior === 'optocoupler') {
         // Phototransistor side (PC817 pins 4C/3E), no base pin: Newton-linearized
@@ -1924,8 +1927,10 @@ export function solveCircuitElectricalNetwork(
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
       const vDiff = nodeV[nA] - nodeV[nB];
       componentStates[comp.id].voltage = vDiff;
-      componentStates[comp.id].rpm = Math.round(vDiff * 1500);
-      totalCurrentMa += Math.abs(vDiff) * 25;
+      // Same fixed resistance the matrix stamps, so the reported current is the solved one (not a separate guess).
+      // rpmIllustrative is a straight 1500 rpm per volt for the animation only. It is not a motor model (no load, no back-EMF) and the solenoid gets none.
+      if (comp.kind !== 'solenoid-5v') componentStates[comp.id].rpmIllustrative = Math.round(vDiff * 1500);
+      totalCurrentMa += Math.abs(vDiff) / DC_MOTOR_R_OHM * 1000;
     } else if (def.behavior === 'vibration-motor') {
       // RCD1027 coin ERM: 3 V rated, 1.5–3.7 V operating, 11000 rpm at rated voltage.
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
