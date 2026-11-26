@@ -123,8 +123,8 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
     body = transistor(def, 'npn');
   } else if (def.behavior === 'transistor-pnp' && def.pins.length === 3) {
     body = transistor(def, 'pnp');
-  } else if (def.behavior === 'mosfet-n' && def.pins.length === 3) {
-    body = transistor(def, def.kind.includes('9540') ? 'pmos' : 'nmos');
+  } else if ((def.behavior === 'mosfet-n' || def.behavior === 'mosfet-p') && def.pins.length === 3) {
+    body = transistor(def, def.behavior === 'mosfet-p' ? 'pmos' : 'nmos');
   } else if (def.behavior === 'power-gnd') {
     const p = pinPos(def, def.pins[0]);
     body = (<g><path {...stroke} d={`M ${p.x} ${p.y} V ${p.y + 6}`} /><path {...stroke} d={`M ${p.x - 9} ${p.y + 6} H ${p.x + 9} M ${p.x - 6} ${p.y + 10} H ${p.x + 6} M ${p.x - 3} ${p.y + 14} H ${p.x + 3}`} /></g>);
