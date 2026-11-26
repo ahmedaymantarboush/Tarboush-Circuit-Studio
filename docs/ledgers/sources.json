@@ -697,6 +697,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Link from the catalog entry for vl53l0x, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "1N4148 small signal fast switching diode datasheet, Vishay Semiconductors doc 81857 Rev 1.6",
+      "url": "https://www.vishay.com/docs/81857/1n4148.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Absolute maximum VRRM 100 V, IF 300 mA, IF(AV) 150 mA; VF max 1 V at 10 mA; IR max 25 nA at 20 V and 5 uA at 75 V; CD 4 pF; DO-35 cathode band. Used for the diode-1n4148 spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "1N4001 to 1N4007 general purpose plastic rectifier datasheet, Vishay General Semiconductor doc 88503",
+      "url": "https://www.vishay.com/docs/88503/1n4001.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "1N4007 column: VRRM 1000 V, IF(AV) 1.0 A, IFSM 30 A (8.3 ms), VF max 1.1 V at 1.0 A, IR max 5.0 uA at 25 C and 50 uA at 125 C, CJ typ 15 pF. Used for the diode-1n4007 spec text and card. Referenced not copied; parameters only."
     }
   ]
 }
