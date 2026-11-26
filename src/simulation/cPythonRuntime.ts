@@ -1622,6 +1622,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const hits: string[] = [];
       for (const m of code.matchAll(new RegExp(full, 'g'))) hits.push(m[1]);
       if (usingStd) for (const m of code.matchAll(new RegExp(bare, 'g'))) hits.push(m[1]);
+      else {
+        // using std::vector; makes just that bare name count
+        const picked = [...code.matchAll(/\busing\s+std\s*::\s*(\w+)\s*;/g)].map((m) => m[1]).filter((n) => names.split('|').includes(n));
+        if (picked.length) for (const m of code.matchAll(new RegExp(bare, 'g'))) if (picked.includes(m[1])) hits.push(m[1]);
+      }
       for (const h of hits) {
         const nm = `std::${h}`;
         if (this.unsupportedSeen.has(nm)) continue;

@@ -566,3 +566,20 @@ describe('std container notice: every name, spacing, and no false positives unde
     expect(cnt('using namespace std;', 'map<int, vector<int>> m;', 'map')).toBe(1);
   });
 });
+
+describe('using std::name; makes just that bare name a std container', () => {
+  const names = ['vector', 'map', 'unordered_map', 'set', 'unordered_set', 'multimap', 'deque', 'list', 'queue', 'stack', 'array', 'optional', 'function', 'pair', 'tuple'];
+  const cnt = (g: string, body: string, nm: string) => runG('esp32-s3', g, body).notices.filter((x) => x.includes(`std::${nm} is not implemented`)).length;
+  for (const nm of names) {
+    it(`using std::${nm}; then ${nm}<int> x; is reported, a variable named ${nm} is not`, () => {
+      expect(cnt(`using std::${nm};`, `${nm}<int> x;`, nm)).toBe(1);
+      expect(cnt(`using std :: ${nm} ;`, `${nm}<int> x;`, nm)).toBe(1);
+      expect(cnt(`using std::${nm};`, `int ${nm} = 2; int n = 7; int m = 1; bool ok = ${nm} < n && n > m;`, nm)).toBe(0);
+    });
+  }
+  it('only the named container counts', () => {
+    expect(cnt('using std::vector;', 'map<int, int> m;', 'map')).toBe(0);
+    expect(cnt('using std::string;', 'vector<int> v;', 'vector')).toBe(0);
+    expect(cnt('using std::vector;', 'mylib::vector<int> x;', 'vector')).toBe(0);
+  });
+});
