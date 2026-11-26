@@ -278,7 +278,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('1', '2'),
     'inductor',
     'https://www.bourns.com/docs/Product-Datasheets/srn6045.pdf',
-    { Inductance: '100 µH', DCR: '0.18 Ω', Isat: '2.2 A' },
+    { Inductance: '100 µH ±20 %', DCR: '0.494 Ω max', Irms: '0.7 A', Isat: '0.8 A' },
     { inductanceUh: 100 },
     [{ key: 'inductanceUh', label: 'Inductance (µH)', kind: 'number', min: 1, max: 10000, step: 10, unit: 'µH' }]
   ),

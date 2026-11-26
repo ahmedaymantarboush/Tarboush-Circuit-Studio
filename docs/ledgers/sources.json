@@ -777,6 +777,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Coil code 05, high sensitivity: 71.4 mA, 70 ohm +/-10 percent, pull-in 75 percent max of nominal, drop-out 10 percent min; operate time 10 ms max, release 5 ms max; contact resistance 100 mohm max; 10 A contacts. Referenced not copied; parameters only."
+    },
+    {
+      "name": "SRN6045 series semi-shielded power inductors (Bourns)",
+      "url": "https://www.bourns.com/docs/Product-Datasheets/srn6045.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Row SRN6045-101M: 100 uH, tolerance 20 percent, Q 22 ref, test frequency 0.796 MHz, SRF 5 MHz typ, DCR 0.494 ohm max, Irms 0.7 A, Isat 0.8 A (inductance drops 30 percent at Isat). Referenced not copied; parameters only."
     }
   ]
 }
