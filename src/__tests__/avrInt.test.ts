@@ -67,3 +67,26 @@ describe('Uno: survivors and element/function arithmetic', () => {
     expect(Number(out[0])).toBeGreaterThan(100000);
   });
 });
+
+describe('struct member assignment truncates and wraps by member type', () => {
+  const S = 'struct Q { int a; uint8_t b; short c; char d; float f; };';
+  it('int member stores 3 for 3.7', () => {
+    expect(esp(S, 'Q q; q.a = 3.7; Serial.println(q.a);')).toEqual(['3']);
+  });
+  it('uint8 member wraps', () => {
+    expect(esp(S, 'Q q; q.b = 300; Serial.println(q.b); q.b = 255; q.b++; Serial.println(q.b);')).toEqual(['44', '0']);
+  });
+  it('short member wraps at 16 bits, int member at 16 bits on Uno', () => {
+    expect(esp(S, 'Q q; q.c = 40000; Serial.println(q.c);')).toEqual(['-25536']);
+    expect(uno(S, 'Q q; q.a = 32767; q.a++; Serial.println(q.a);')).toEqual(['-32768']);
+  });
+  it('float member keeps decimals; copied struct keeps member types', () => {
+    expect(esp(S, 'Q q; q.f = 2.5; Serial.println(q.f); Q r = q; r.b = 256; Serial.println(r.b);')).toEqual(['2.50', '0']);
+  });
+});
+
+describe('++/-- on struct members and array elements', () => {
+  it('member and element increments take effect and return old/new values', () => {
+    expect(esp('struct P { int n; };', 'P p; p.n = 5; int o = p.n++; Serial.println(o); Serial.println(p.n); Serial.println(--p.n); int a[2] = {1,2}; a[1]++; Serial.println(a[1]);')).toEqual(['5', '6', '5', '3']);
+  });
+});

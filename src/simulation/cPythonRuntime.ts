@@ -202,6 +202,7 @@ function cloneStruct(v: any): any {
   }
   Object.defineProperty(out, '__isStruct', { value: true, enumerable: false });
   if (v.__ty) Object.defineProperty(out, '__ty', { value: v.__ty, enumerable: false });
+  if (v.__kd) Object.defineProperty(out, '__kd', { value: v.__kd, enumerable: false });
   return out;
 }
 function cloneArr(a: any[]): any[] {
@@ -472,7 +473,7 @@ function tokenizeC(code: string): Token[] {
 }
 
 /** A member of a user struct: its name, a user struct type or an inline struct, and array dimensions. */
-interface StructField { name: string; utype?: string; nested?: StructField[]; dims?: ExprNode[]; ty?: 'i' | 'f' }
+interface StructField { name: string; utype?: string; nested?: StructField[]; dims?: ExprNode[]; ty?: 'i' | 'f'; kd?: ValKind }
 
 class CParser {
   private pos = 0;
@@ -893,7 +894,7 @@ class CParser {
         const d = this.parseArrayDims();
         if (this.match(':')) { this.issues.push({ line: this.peek().line, text: `bit-field "${fname}" is not supported by the simulator: it is stored as a whole number` }); this.parseExpr(); }
         const memberTy = !utype && !ptr && !d.present ? varScalarType(this.tokens.slice(start, this.pos).map((t) => t.value)) : undefined;
-        fields.push({ name: fname, ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: [d.size] } : {}), ...(memberTy ? { ty: memberTy } : {}) });
+        fields.push({ name: fname, ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: [d.size] } : {}), ...(memberTy ? { ty: memberTy } : {}), ...(!utype && !ptr && !d.present && scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) ? { kd: scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) } : {}) });
         if (!this.match(',')) break;
         while (this.peek().value === '*') this.next();
       }
@@ -910,7 +911,8 @@ class CParser {
 
   private tyPair(fields: StructField[]): ExprNode[] {
     const spec = fields.filter((f) => f.ty).map((f) => `${f.name}:${f.ty}`).join(',');
-    return spec ? [{ kind: 'str', value: '\u0000ty' } as ExprNode, { kind: 'str', value: spec } as ExprNode] : [];
+    const kd = fields.filter((f) => f.kd).map((f) => `${f.name}:${f.kd}`).join(',');
+    return [...(spec ? [{ kind: 'str', value: '\u0000ty' } as ExprNode, { kind: 'str', value: spec } as ExprNode] : []), ...(kd ? [{ kind: 'str', value: '\u0000kd' } as ExprNode, { kind: 'str', value: kd } as ExprNode] : [])];
   }
 
   private defaultStruct(fields: StructField[]): ExprNode {
@@ -928,7 +930,7 @@ class CParser {
     if (!init) return this.defaultStruct(fields);
     const given = new Map<string, ExprNode>();
     if (init.kind === 'call' && init.callee.kind === 'id' && init.callee.name === '__struct') {
-      for (let i = 0; i + 1 < init.args.length; i += 2) if ((init.args[i] as { value: string }).value !== '\u0000ty') given.set((init.args[i] as { value: string }).value, init.args[i + 1]);
+      for (let i = 0; i + 1 < init.args.length; i += 2) if (!(init.args[i] as { value: string }).value.startsWith('\u0000')) given.set((init.args[i] as { value: string }).value, init.args[i + 1]);
     } else if (init.kind === 'arr') {
       init.elements.forEach((e, i) => { if (fields[i]) given.set(fields[i].name, e); });
     } else return init; // another struct value (copy), leave as is
@@ -2715,6 +2717,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const next = Number(v) + (expr.op === '++' ? 1 : -1);
           return this.assignVar(expr.arg.name, next, scope);
         }
+        if ((expr.op === '++' || expr.op === '--') && (expr.arg.kind === 'member' || expr.arg.kind === 'index')) {
+          return this.evalExpr({ kind: 'assign', op: expr.op === '++' ? '+=' : '-=', target: expr.arg, value: { kind: 'num', value: 1 } } as ExprNode, scope);
+        }
         return v;
       }
       case 'postfix': {
@@ -2722,6 +2727,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const old = Number(this.lookupVar(expr.arg.name, scope));
           const next = old + (expr.op === '++' ? 1 : -1);
           this.assignVar(expr.arg.name, next, scope);
+          return old;
+        }
+        if (expr.arg.kind === 'member' || expr.arg.kind === 'index') {
+          const old = this.evalExpr(expr.arg, scope);
+          this.evalExpr({ kind: 'assign', op: expr.op === '++' ? '+=' : '-=', target: expr.arg, value: { kind: 'num', value: 1 } } as ExprNode, scope);
           return old;
         }
         return 0;
@@ -2769,7 +2779,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.target.kind === 'member') {
           const obj = this.evalExpr(expr.target.obj, scope);
           if (obj && typeof obj === 'object') {
-            obj[expr.target.prop] = applyAssignOp(expr.op, obj[expr.target.prop] ?? 0, rVal);
+            let nv = applyAssignOp(expr.op, obj[expr.target.prop] ?? 0, rVal);
+            const mk = (obj as any).__kd?.[expr.target.prop] as ValKind | undefined;
+            if (mk && (typeof nv === 'number' || nv instanceof CChar)) nv = this.ck(mk, nv);
+            obj[expr.target.prop] = nv;
             return obj[expr.target.prop];
           }
         }
@@ -2882,7 +2895,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === '__struct') {
         const obj: Record<string, any> = {};
         for (let i = 0; i + 1 < args.length; i += 2) {
-          if (args[i] === '\u0000ty') {
+          if (args[i] === '\u0000kd') {
+            const kd: Record<string, string> = {};
+            for (const part of String(args[i + 1]).split(',')) { const [k, t] = part.split(':'); if (k) kd[k] = t; }
+            Object.defineProperty(obj, '__kd', { value: kd, enumerable: false });
+          } else if (args[i] === '\u0000ty') {
             // declared member types ("a:i,b:f"): lets a/b divide as ints
             const ty: Record<string, string> = {};
             for (const part of String(args[i + 1]).split(',')) { const [k, t] = part.split(':'); if (k) ty[k] = t; }
