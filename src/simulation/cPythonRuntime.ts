@@ -148,15 +148,18 @@ const C_TYPE_KEYWORDS = new Set([
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
   'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280',
+  'BLEScan', 'BLEScanResults', 'BLEAdvertisedDevice', 'HTTPClient', 'WiFiClient',
 ]);
 
 /** Library classes that can be declared without parentheses: `Servo s;`, `MPU6050 mpu;`, `RTC_DS3231 rtc;`. */
-const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280']);
+const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280', 'HTTPClient', 'WiFiClient', 'BLEScanResults', 'BLEAdvertisedDevice']);
 
 /** Used when the project defines no radio scenario. Open AP so legacy esp_wifi_connect() demos still connect. */
 const DEFAULT_RADIO_SCENARIO: RadioScenario = {
   wifi: { aps: [{ ssid: 'VirtualAP-2.4GHz', auth: 'open', channel: 6, rssi: -45,
-    dhcp: { ip: '192.168.4.12', gateway: '192.168.4.1', netmask: '255.255.255.0', dns: '192.168.4.1' }, connectDelayMs: 800 }] },
+    dhcp: { ip: '192.168.4.12', gateway: '192.168.4.1', netmask: '255.255.255.0', dns: '192.168.4.1' }, connectDelayMs: 800, internet: true }],
+    hosts: [{ name: 'example.test', ip: '203.0.113.10', latencyMs: 60, http: { 'GET /': { status: 200, body: 'Hello from a virtual host' } } }] },
+  ble: { peripherals: [{ address: 'AA:BB:CC:00:00:01', name: 'Virtual-HR-Sensor', rssi: -62, connectable: true, services: [{ uuid: '180d', characteristics: [{ uuid: '2a37', props: { read: true, notify: true }, value: [0, 72] }] }] }] },
 };
 
 function preprocessCCode(raw: string): { code: string; defines: Map<string, string> } {
@@ -235,7 +238,7 @@ function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   let line = 1;
-  const twoCharOps = ['==', '!=', '<=', '>=', '&&', '||', '++', '--', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=', '<<', '>>', '->'];
+  const twoCharOps = ['==', '!=', '<=', '>=', '&&', '||', '++', '--', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=', '<<', '>>', '->', '::'];
 
   while (i < code.length) {
     const ch = code[i];
@@ -757,7 +760,7 @@ class CParser {
         }
         this.match(')');
         expr = { kind: 'call', callee: expr, args };
-      } else if (this.match('.') || this.match('->')) {
+      } else if (this.match('.') || this.match('->') || this.match('::')) {
         const prop = this.next().value;
         expr = { kind: 'member', obj: expr, prop };
       } else if (this.match('[')) {
@@ -1087,6 +1090,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       huart1: { __uart: 1 },
       huart2: { __uart: 2 },
       WiFi: { __wifi: 1 },
+      BLEDevice: { __bleDevice: 1 },
       Serial: { __serial: 1 },
       Serial1: { __serial: 1 },
       Serial2: { __serial: 1 },
@@ -2660,6 +2664,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return this.makeDateTime(args);
       case 'Adafruit_BME280':
         return { __bme280: true };
+      case 'HTTPClient':
+        return { __http: true, host: '', path: '/', body: '', size: -1 };
+      case 'WiFiClient':
+        return { __wclient: true, up: false };
+      case 'BLEScanResults':
+        return { __bleResults: true, list: [] };
+      case 'BLEAdvertisedDevice':
+        return { __bleAdv: true, adv: null };
       default:
         return undefined;
     }
@@ -2953,6 +2965,83 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** Arduino BLE (ESP32 BLEDevice) scan API on the simulated radio (generic-model). */
+  private invokeBle(obj: any, method: string, args: any[]): any {
+    const ble = this.radioEngine().ble;
+    if (obj.__bleDevice) {
+      if (method === 'init') { ble.init('central'); return 0; }
+      if (method === 'getScan') return { __bleScan: true };
+      if (method === 'deinit') { ble.stopScan(); return 0; }
+      return 0;
+    }
+    if (obj.__bleScan) {
+      if (method === 'start') {
+        const secs = Math.max(0, Number(args[0] ?? 5));
+        ble.startScan();
+        this.simTimeMs += secs * 1000; // blocking, like the real API; virtual time only
+        this.radioEngine();
+        ble.stopScan();
+        return { __bleResults: true, list: ble.state().discovered };
+      }
+      if (method === 'getResults') return { __bleResults: true, list: ble.state().discovered };
+      if (method === 'stop') { ble.stopScan(); return 0; }
+      return 0;
+    }
+    if (obj.__bleResults) {
+      if (method === 'getCount') return obj.list.length;
+      if (method === 'getDevice') return { __bleAdv: true, adv: obj.list[Number(args[0] ?? 0)] ?? null };
+      return 0;
+    }
+    const a = obj.adv;
+    switch (method) {
+      case 'getName': return a?.name ?? '';
+      case 'getRSSI': return a?.rssi ?? 0;
+      case 'getAddress': return { __bleAddr: a?.address ?? '', toString: () => a?.address ?? '' };
+      case 'haveName': return a?.name ? 1 : 0;
+      case 'haveServiceUUID': return a?.serviceUuids?.length ? 1 : 0;
+      case 'getServiceUUID': return a?.serviceUuids?.[0] ?? '';
+      default: return 0;
+    }
+  }
+
+  /** Arduino HTTPClient on the fake internet. Plain HTTP only; no TLS, no real network. */
+  private invokeHttp(obj: any, method: string, args: any[]): any {
+    switch (method) {
+      case 'begin': {
+        const m = /^https?:\/\/([^/:]+)(?::\d+)?(\/.*)?$/.exec(String(args[0] ?? ''));
+        obj.host = m ? m[1] : ''; obj.path = m?.[2] ?? '/'; obj.body = ''; obj.size = -1;
+        return m ? 1 : 0;
+      }
+      case 'GET': case 'POST': case 'PUT': case 'sendRequest': {
+        const verb = method === 'sendRequest' ? String(args[0] ?? 'GET') : method;
+        const w = this.radioEngine().wifi;
+        const res = obj.host ? w.httpRequest(verb, obj.host, obj.path) : null;
+        if (!res) return -1; // HTTPC_ERROR_CONNECTION_REFUSED
+        this.simTimeMs += res.latencyMs; this.radioEngine();
+        obj.body = res.body; obj.size = res.body.length;
+        return res.status;
+      }
+      case 'getString': return obj.body;
+      case 'getSize': return obj.size;
+      case 'addHeader': case 'setTimeout': case 'setReuse': case 'setUserAgent': return 0;
+      case 'end': obj.body = ''; return 0;
+      default: return 0;
+    }
+  }
+
+  /** Arduino WiFiClient: only a reachability check against the fake internet (no byte stream yet). */
+  private invokeWClient(obj: any, method: string, args: any[]): any {
+    switch (method) {
+      case 'connect': {
+        const ip = this.radioEngine().wifi.resolve(String(args[0] ?? ''));
+        obj.up = ip !== null; return obj.up ? 1 : 0;
+      }
+      case 'connected': return obj.up ? 1 : 0;
+      case 'stop': obj.up = false; return 0;
+      default: return 0;
+    }
+  }
+
   private invokeMethod(
     obj: any,
     _objNode: ExprNode,
@@ -2999,6 +3088,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
 
     if (obj.__wifi) return this.invokeWifi(method, args);
+    if (obj.__bleDevice || obj.__bleScan || obj.__bleResults || obj.__bleAdv) return this.invokeBle(obj, method, args);
+    if (obj.__http) return this.invokeHttp(obj, method, args);
+    if (obj.__wclient) return this.invokeWClient(obj, method, args);
 
     // Serial
     if (obj.__serial) {

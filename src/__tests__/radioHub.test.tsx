@@ -50,3 +50,12 @@ describe('RadioHub with the Wi-Fi + MQTT sample', () => {
     expect(n).toBeGreaterThan(base);
   });
 });
+
+describe('panel honesty text', () => {
+  it('says MQTT is not simulated, with the sample project open', () => {
+    const hub = new RadioHub(() => null, () => '');
+    const { host, root } = mount(hub);
+    expect(host.textContent).toMatch(/MQTT, TLS and real internet traffic are not simulated/);
+    act(() => root.unmount());
+  });
+});

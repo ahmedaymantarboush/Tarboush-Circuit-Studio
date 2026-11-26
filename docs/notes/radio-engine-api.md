@@ -33,3 +33,9 @@ radio.advance(ms)   // virtual time; nothing happens in real time
 - BLE engine exists and is tested, but firmware APIs (Arduino BLEDevice, NimBLE, esp_ble_*) are not wired yet. GATT server role (ESP32 as peripheral) is not implemented.
 - HTTPClient/WiFiClient/MQTT are not wired to the fake internet yet; engine methods exist (resolve/httpRequest/ntp).
 - Host bridge (real adapter) stays design only.
+
+## Added: BLE scan, HTTPClient, WiFiClient (firmware)
+- Arduino BLE scan: `BLEDevice::init/getScan/deinit`, `BLEScan->start/getResults/setActiveScan/stop`, `BLEScanResults getCount/getDevice`, `BLEAdvertisedDevice getName/getRSSI/getAddress/haveName/getServiceUUID`. The interpreter now parses `Class::method`.
+- `HTTPClient begin/GET/POST/PUT/getString/getSize/end`: plain `http://` URLs against virtual hosts only. Returns -1 when Wi-Fi is down, the AP has no uplink, or the host is unknown; 404 for unknown paths. No TLS.
+- `WiFiClient connect/connected/stop`: reachability check only. There is no byte stream (print/read are no-ops).
+- Still not done: BLEClient connect/GATT from firmware, BLE server role, NimBLE API, MQTT. The panel states that MQTT and TLS are not simulated.

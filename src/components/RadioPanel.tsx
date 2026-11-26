@@ -102,6 +102,7 @@ export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
           <div data-simulated style={{ ...card, background: 'var(--chip-warn-bg, transparent)' }}>
             {lang === 'AR' && <strong>{t('simNote')} </strong>}<span style={ltr}><strong>{SIMULATED_LABEL}</strong></span>
           </div>
+          <p data-scope-note style={muted}>{t('scopeNote')}</p>
           {!radio ? <p>{t('noRadio')}</p> : (<>
             <div role="tablist" style={{ display: 'flex', gap: 6, marginBlockEnd: 10 }}>{tabBtn('wifi', t('tabWifi'))}{tabBtn('ble', t('tabBle'))}</div>
             {tab === 'wifi' ? wifiView() : bleView()}
