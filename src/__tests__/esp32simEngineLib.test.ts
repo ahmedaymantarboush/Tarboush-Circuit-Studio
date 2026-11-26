@@ -31,8 +31,10 @@ describe('esp32sim engine pin', () => {
 
 describe('installStatus', () => {
   const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'e32i-'));
-  const install = (dest: string, over: object = {}) => {
-    for (const o of pin.outputs) fs.writeFileSync(path.join(dest, path.basename(o)), 'bytes-' + o);
+  const HEAD = [0, 97, 115, 109, 1, 0, 0, 0];
+  const wasmWith = (max: number | null) => Buffer.from(max === null ? [...HEAD, 5, 3, 1, 0, 1] : [...HEAD, 5, max < 128 ? 4 : 5, 1, 1, 1, ...(max < 128 ? [max] : [(max & 127) | 128, max >> 7])]);
+  const install = (dest: string, over: object = {}, max: number | null = 16) => {
+    for (const o of pin.outputs) fs.writeFileSync(path.join(dest, path.basename(o)), o.endsWith('.wasm') ? wasmWith(max) : 'bytes-' + o);
     const files: Record<string, string> = {};
     for (const o of pin.outputs) files[path.basename(o)] = sha256File(path.join(dest, path.basename(o)));
     fs.writeFileSync(path.join(dest, 'install.json'), JSON.stringify({ commit: pin.commit, patchSha256: pin.patches.map((p: { sha256: string }) => p.sha256), files, ...over }));
@@ -42,6 +44,15 @@ describe('installStatus', () => {
   });
   it('accepts a matching install', () => {
     const d = mk(); install(d);
+    expect(installStatus(pin, d).installed).toBe(true);
+  });
+  it('reports an install whose engine declares no memory maximum, or one above the pinned bound, as not installed', () => {
+    let d = mk(); install(d, {}, null);
+    expect(installStatus(pin, d)).toMatchObject({ installed: false });
+    expect(installStatus(pin, d).reason).toMatch(/no memory maximum/);
+    d = mk(); install(d, {}, pin.memoryMaxPages + 1);
+    expect(installStatus(pin, d).reason).toMatch(/no memory maximum within the pinned bound/);
+    d = mk(); install(d, {}, pin.memoryMaxPages);
     expect(installStatus(pin, d).installed).toBe(true);
   });
   it('rejects wrong commit, wrong patch, changed file, garbage manifest', () => {

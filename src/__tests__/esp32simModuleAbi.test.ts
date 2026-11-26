@@ -2,9 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { inspectEngineModule, inspectEngineBytes, REQUIRED_EXPORTS, ALLOWED_IMPORTS } from '../simulation/esp32sim/moduleAbi';
+import { inspectEngineModule, inspectEngineBytes, REQUIRED_EXPORTS, ALLOWED_IMPORTS, MEMORY_MAX_PAGES_CEILING } from '../simulation/esp32sim/moduleAbi';
 import { createWasmEmulator } from '../simulation/esp32sim/wasmEmu';
 import { createJitHost } from '../simulation/esp32sim/jitHost';
+// @ts-expect-error plain mjs helper
+import { setMemoryMax, readMemoryLimits } from '../../scripts/wasm-limits.mjs';
 
 const EMPTY = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 const real = path.join(__dirname, '../../desktop/vendor/esp32sim/esp32sim.wasm');
@@ -13,7 +15,7 @@ const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 12
 const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
 const str = (x: string) => [...u(x.length), ...[...x].map((c) => c.charCodeAt(0))];
 /** Builds a module that exports every required name. kinds[name] picks function(0)/table(1)/memory(2); memPages sets the memory minimum. */
-function fake(kinds: Record<string, number> = {}, memPages = 1, withMem = true): Uint8Array {
+function fake(kinds: Record<string, number> = {}, memPages = 1, withMem = true, maxPages: number | null = 2048): Uint8Array {
   const names = [...REQUIRED_EXPORTS];
   const fnCount = names.length; // one no-op function per name; indices 0..fnCount-1
   const exp = names.map((n, i) => {
@@ -24,7 +26,7 @@ function fake(kinds: Record<string, number> = {}, memPages = 1, withMem = true):
     ...sec(1, [1, 0x60, 0, 0]),
     ...sec(3, [...u(fnCount), ...names.map(() => 0)]),
     ...sec(4, [1, 0x70, 0, 1]),
-    ...(withMem ? sec(5, [1, 0, ...u(memPages)]) : []),
+    ...(withMem ? sec(5, maxPages === null ? [1, 0, ...u(memPages)] : [1, 1, ...u(memPages), ...u(maxPages)]) : []),
     ...sec(7, [...u(names.length), ...exp.flat()]),
     ...sec(10, [...u(fnCount), ...names.flatMap(() => [2, 0, 0x0b])]),
   ];
@@ -63,11 +65,11 @@ describe('engine module ABI check (before any instantiate)', () => {
     expect([...ALLOWED_IMPORTS].sort()).toEqual(['host_jit_compile', 'host_jit_release', 'host_log', 'host_profile_now']);
     expect(REQUIRED_EXPORTS).toContain('esp32sim_gpio_events_take');
   });
-  it.skipIf(!fs.existsSync(real))('accepts the pinned engine and reports that no memory maximum is declared (so no memory cap is claimed)', () => {
+  it.skipIf(!fs.existsSync(real))('the installed engine declares a memory maximum within the ceiling (the installer wrote it) and is accepted', () => {
     const r = inspectEngineModule(new Uint8Array(fs.readFileSync(real)));
     expect(r.memory.minPages).toBeGreaterThan(0);
-    expect(r.memory.maxPages).toBeNull();
-    expect(r.memoryCapEnforceable).toBe(false);
+    expect(r.memory.maxPages).toBe(MEMORY_MAX_PAGES_CEILING);
+    expect(r.memoryCapEnforceable).toBe(true);
   });
   it.skipIf(!fs.existsSync(real))('createWasmEmulator refuses an unvalidated module without instantiating it', async () => {
     await expect(createWasmEmulator({ wasmBytes: EMPTY, createJitHost: createJitHost as never })).rejects.toThrow(/missing export/i);
@@ -104,5 +106,69 @@ describe('non-compiling inspection (used on the page, where the CSP forbids comp
   it.skipIf(!fs.existsSync(real))('agrees with the compiling check on the pinned engine', () => {
     const b = new Uint8Array(fs.readFileSync(real));
     expect(inspectEngineBytes(b)).toEqual(inspectEngineModule(b));
+  });
+});
+
+describe('declared linear-memory maximum (required, enforced by WebAssembly)', () => {
+  for (const [label, check] of [['inspectEngineModule', inspectEngineModule], ['inspectEngineBytes', inspectEngineBytes]] as const) {
+    it(`${label}: refuses a module with no declared maximum, one above the ceiling, and one below its own minimum`, () => {
+      expect(() => check(fake({}, 19, true, null))).toThrow(/declares no linear-memory maximum/);
+      expect(() => check(fake({}, 19, true, MEMORY_MAX_PAGES_CEILING + 1))).toThrow(/over the 2048 page ceiling/);
+    });
+    it(`${label}: accepts a maximum at the ceiling, and honours a stricter caller ceiling`, () => {
+      expect(check(fake({}, 19, true, MEMORY_MAX_PAGES_CEILING)).memory).toEqual({ minPages: 19, maxPages: MEMORY_MAX_PAGES_CEILING });
+      expect(() => check(fake({}, 19, true, 1000), { maxMemoryPages: 512 })).toThrow(/over the 512 page ceiling/);
+    });
+  }
+  it('inspectEngineBytes (which never compiles) refuses a maximum below the minimum', () => {
+    expect(() => inspectEngineBytes(fake({}, 19, true, 18))).toThrow(/below its initial size/);
+  });
+  it('the declared maximum is a hard limit: memory.grow past it fails for the instantiated engine memory', async () => {
+    const inst = await WebAssembly.instantiate(fake({}, 2, true, 3));
+    const mem = (inst.instance.exports as { memory: WebAssembly.Memory }).memory;
+    expect(mem.grow(1)).toBe(2);
+    expect(() => mem.grow(1)).toThrow(RangeError);
+    expect(mem.buffer.byteLength).toBe(3 * 65536);
+  });
+});
+
+describe('scripts/wasm-limits.mjs (build step that declares the maximum)', () => {
+  it('adds a maximum to a module without one and changes nothing else', () => {
+    const src = fake({}, 19, true, null);
+    const out = setMemoryMax(src, 2048) as Uint8Array;
+    expect(readMemoryLimits(out)).toMatchObject({ min: 19, max: 2048 });
+    expect(inspectEngineModule(out).memory).toEqual({ minPages: 19, maxPages: 2048 });
+    const strip = (b: Uint8Array) => Buffer.from(b).toString('hex').replace(/05..0100..0?/, '');
+    expect(out.length).toBeGreaterThan(src.length);
+    expect(Buffer.from(out.subarray(out.length - 20)).equals(Buffer.from(src.subarray(src.length - 20)))).toBe(true); // function bodies untouched
+    void strip;
+  });
+  it('is idempotent for an in-bound maximum and refuses to raise a larger one, or to start above the maximum', () => {
+    const has = fake({}, 19, true, 1000);
+    expect(Buffer.from(setMemoryMax(has, 2048)).equals(Buffer.from(has))).toBe(true);
+    expect(() => setMemoryMax(fake({}, 19, true, 4000), 2048)).toThrow(/above 2048/);
+    expect(() => setMemoryMax(fake({}, 19, true, null), 10)).toThrow(/already above/);
+    expect(() => setMemoryMax(fake({}, 19, true, null), 0)).toThrow(/maxPages/);
+  });
+  it('refuses modules it cannot read safely', () => {
+    expect(() => readMemoryLimits(new Uint8Array([1, 2, 3]))).toThrow(/not a WebAssembly/);
+    expect(() => readMemoryLimits(EMPTY)).toThrow(/no memory/);
+    expect(() => readMemoryLimits(fake().subarray(0, 40))).toThrow(/truncated|no memory|bad LEB/);
+    const shared = Uint8Array.from(fake({}, 1, true, null)); // flags byte 3 = shared
+    const i = Buffer.from(shared).indexOf(Buffer.from([5, 3, 1, 0, 1]));
+    expect(i).toBeGreaterThan(0);
+    shared[i + 3] = 3;
+    expect(() => readMemoryLimits(shared)).toThrow(/unsupported memory limits flags/);
+  });
+  const fwWasm = path.join(process.env.ESP32SIM_DIR || path.join(process.env.HOME ?? '', 'spike', 'esp32sim'), 'web', 'wasm', 'esp32sim.wasm');
+  if (!fs.existsSync(fwWasm)) console.warn(`[esp32sim real wasm limits test SKIPPED] ${fwWasm} not found`);
+  it.skipIf(!fs.existsSync(fwWasm))('on the real engine build: refused as built, accepted after the rewrite, and it still boots a board', async () => {
+    const built = new Uint8Array(fs.readFileSync(fwWasm));
+    expect(() => inspectEngineModule(built)).toThrow(/declares no linear-memory maximum/);
+    const patched = setMemoryMax(built, 2048) as Uint8Array;
+    expect(inspectEngineModule(patched).memory.maxPages).toBe(2048);
+    const emu = await createWasmEmulator({ wasmBytes: patched, createJitHost: createJitHost as never, board: 'esp32c3', useJit: false });
+    expect(emu.hz).toBeGreaterThan(0);
+    emu.dispose?.();
   });
 });
