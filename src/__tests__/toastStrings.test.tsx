@@ -52,7 +52,7 @@ describe('toast strings', () => {
 describe('real App toasts', () => {
   const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
   const importFile = async (text: string) => {
-    click([...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('File'))!);
+    click([...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('File') || (b.textContent ?? '').includes('ملف'))!);
     const input = document.querySelector('input[type=file]') as HTMLInputElement;
     Object.defineProperty(input, 'files', { value: [new File([text], 'p.tcs')], configurable: true });
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); });
@@ -89,7 +89,7 @@ describe('real App: raw storage errors never reach the toast in Arabic', () => {
     const orig = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k: string, v: string) { if (k.startsWith('tarboush_')) throw new DOMException('full', 'QuotaExceededError'); return orig.call(this, k, v); };
     try {
-      click2([...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('File'))!);
+      click2([...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('File') || (b.textContent ?? '').includes('ملف'))!);
       const input = document.querySelector('input[type=file]') as HTMLInputElement;
       Object.defineProperty(input, 'files', { value: [new File([JSON.stringify({ name: 'zz', boards: [], components: [], wires: [] })], 'p.tcs')], configurable: true });
       await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 1500)); });

@@ -1,3 +1,4 @@
+import { makeEB } from './services/editorBarStrings';
 import { makeTT, describeError, sayNotice, switchToast, type ToastNotice } from './services/toastStrings';
 import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
@@ -235,6 +236,7 @@ export function App() {
   const [dockHeight, setDockHeight] = useState(224);
   const [uiLang, setUiLang] = useState<UiLang>('EN');
   const tt = makeTT(uiLang);
+  const ebt = makeEB(uiLang);
   const ttRef = useRef(tt);
   ttRef.current = tt;
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -1529,7 +1531,7 @@ export function App() {
                               showToast(tt('loaded', tpl.title));
                             }}
                           >
-                            <option value="">Starter Templates...</option>
+                            <option value="">{ebt('tplPick')}</option>
                             {getStarterTemplatesForProjectBoard(activeBoard, customBoards).map((t) => (
                               <option key={t.id} value={t.id}>[{t.language.toUpperCase()}] {t.title}</option>
                             ))}
@@ -1548,10 +1550,10 @@ export function App() {
                               showToast(tt('autoFwWired'));
                             }}
                           >
-                            <Wand2 size={11} /> Auto-Code
+                            <Wand2 size={11} /> {ebt('autoCode')}
                           </button>
                           <button className="btn btn-sm" onClick={() => setShowLibraryModal(true)}>
-                            <Package size={11} /> Libs ({activeBoard.libraries.length})
+                            <Package size={11} /> {ebt('libs', activeBoard.libraries.length)}
                           </button>
                           {isEspBoard(activeBoardDef) && (
                             <button className="btn btn-sm" onClick={() => setShowIotModal(true)} title="Wi-Fi & MQTT Gateway">
@@ -1804,6 +1806,7 @@ export function App() {
                     }
                   >
                     <BottomDock
+                      lang={uiLang}
                       activeTab={dockTab}
                       onChangeTab={setDockTab}
                       activeBoard={activeBoard}
@@ -2133,7 +2136,7 @@ export function App() {
         />
       )}
 
-      <GuidedTour open={showTour} onClose={() => setShowTour(false)} />
+      <GuidedTour open={showTour} lang={uiLang} onClose={() => setShowTour(false)} />
 
       {showShareModal && (
         <ShareEmbedModal
