@@ -34,3 +34,19 @@ describe('snapshotText never shows an unavailable value as a number', () => {
     expect(t.pc).toBe('unavailable'); expect(t.sp).toBe('0x10');
   });
 });
+
+describe('a wasm without esp32sim_insns reports no instruction count (not a fake 0)', () => {
+  it('buildWasmEmulator.insns() is undefined when the export is missing, and the snapshot omits insns', async () => {
+    const { buildWasmEmulator } = await import('../simulation/esp32sim/wasmEmu');
+    const mem = new WebAssembly.Memory({ initial: 2 });
+    const mk = (withInsns: boolean) => buildWasmEmulator({ memory: mem, esp32sim_alloc: () => 64, esp32sim_gpio_observe: () => 0, esp32sim_gpio_events_take: () => 0, esp32sim_gpio_events_ptr: () => 64, esp32sim_gpio_set_input: () => 0, esp32sim_gpio_state: () => 0, esp32sim_gpio_pwm_duty: () => -1, esp32sim_gpio_pwm_hz: () => 0, esp32sim_free() {}, esp32sim_delete() {}, esp32sim_new: () => 1, esp32sim_cpu_hz: () => 1000, esp32sim_cycles: () => 9, esp32sim_set_jit() {}, ...(withInsns ? { esp32sim_insns: () => 5 } : {}) } as never, { board: 'esp32c3' });
+    expect(mk(false).insns()).toBeUndefined();
+    expect(mk(true).insns()).toBe(5);
+    const s = new Esp32Runner({ emu: mk(false) as never, boardId: 'b', outputPins: [] }).getDebugSnapshot();
+    expect('insns' in s).toBe(false);
+  });
+  it('runner omits insns when the engine returns undefined', () => {
+    const e = { ...emu(), insns: () => undefined } as unknown as PinEmulator;
+    expect('insns' in new Esp32Runner({ emu: e, boardId: 'b', outputPins: [] }).getDebugSnapshot()).toBe(false);
+  });
+});

@@ -42,7 +42,8 @@ export interface WasmEmulator extends BootableEmulator {
   logs: string[];
   /** True after any export threw: the instance is never called again (no free, no delete). */
   poisoned(): boolean;
-  insns(): number;
+  /** Retired instructions, or undefined when this wasm has no esp32sim_insns (never a made-up 0). */
+  insns(): number | undefined;
 }
 
 const dec = new TextDecoder();
@@ -89,7 +90,7 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
     logs,
     poisoned: () => g.poisoned(),
     cycles,
-    insns: () => (typeof (x as unknown as Record<string, unknown>).esp32sim_insns === 'function' ? Number(g.call<bigint | number>('esp32sim_insns', emu)) : 0),
+    insns: () => (typeof (x as unknown as Record<string, unknown>).esp32sim_insns === 'function' ? Number(g.call<bigint | number>('esp32sim_insns', emu)) : undefined),
     loadApp(img) {
       if (withBytes(img, (p, n) => g.call('esp32sim_load', emu, 3, p, n)) !== 0) throw new Error('load failed: ' + logs.join(' | '));
     },
