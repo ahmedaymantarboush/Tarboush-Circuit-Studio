@@ -99,7 +99,7 @@ describe('async worker failure falls back loudly', () => {
   it('after dispose the terminal snapshot says pc, sp and registers are unavailable (not real zeros)', () => {
     const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => Promise.resolve() });
     const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => fakeRunner() });
-    r.dispose();
+    r.dispose?.();
     expect(r.getDebugSnapshot()).toMatchObject({ halted: true, unavailable: ['pc', 'sp', 'registers'] });
   });
   it('worker that never becomes ready (ready() rejects) falls back loudly without a step', async () => {
