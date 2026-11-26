@@ -142,3 +142,41 @@ describe('conditioning sweep: all three channels at once, both polarities of par
     }
   });
 });
+
+describe('supply total counts every channel', () => {
+  it('all three channels lit through 150 ohm each (common cathode): the 5 V source reports the sum of the three channel currents, about 20 + 12 + 12 mA', () => {
+    const comps = [V5, GND, { id: 'rr', kind: 'resistor', props: { resistance: 150 } }, { id: 'rg', kind: 'resistor', props: { resistance: 150 } }, { id: 'rb', kind: 'resistor', props: { resistance: 150 } }, { id: 'l', kind: 'led-rgb' }];
+    const ws = [wire('1', ['v', 'OUT'], ['rr', 'A']), wire('2', ['v', 'OUT'], ['rg', 'A']), wire('3', ['v', 'OUT'], ['rb', 'A']), wire('4', ['rr', 'B'], ['l', 'R']), wire('5', ['rg', 'B'], ['l', 'G']), wire('6', ['rb', 'B'], ['l', 'B']), wire('7', ['l', 'GND'], ['g', 'GND'])];
+    const t: any = run(circuit(comps, ws), 5).tel;
+    const v = t.nodeVoltages as Record<string, number>;
+    const sum = ((5 - v['l:R']) + (5 - v['l:G']) + (5 - v['l:B'])) / 150 * 1000;
+    expect(sum).toBeGreaterThan(40);
+    expect(Math.abs(t.totalCurrentMa - sum)).toBeLessThan(0.3);
+  });
+});
+
+describe('an RGB junction is an LED, not a clamp diode', () => {
+  const rigFly = (ca: boolean) => {
+    const comps = [V5, GND, { id: 'm', kind: 'dc-motor' }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'd', kind: ca ? 'led-rgb-ca' : 'led-rgb' }];
+    const ws = [wire('1', ['v', 'OUT'], ['m', 'A']), wire('2', ['m', 'B'], ['q', 'C']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['rb', 'A']), wire('5', ['rb', 'B'], ['q', 'B'])];
+    // anode on the switched end, cathode on the supply end: the shape a real flyback diode has
+    if (ca) ws.push(wire('6', ['m', 'B'], ['d', 'VCC']), wire('7', ['m', 'A'], ['d', 'R']));
+    else ws.push(wire('6', ['m', 'B'], ['d', 'R']), wire('7', ['m', 'A'], ['d', 'GND']));
+    return ((run(circuit(comps, ws), 5).tel.faults ?? []) as { id: string }[]).map((f) => f.id);
+  };
+  it('across a motor in the clamp position, a common cathode RGB LED does not silence the no-flyback warning', () => { expect(rigFly(false)).toContain('no-flyback-m'); });
+  it('same for a common anode RGB LED', () => { expect(rigFly(true)).toContain('no-flyback-m'); });
+});
+
+describe('DC path through the part (no false floating warning)', () => {
+  it('a colour pin whose only other connection is a capacitor is still grounded through the LED, common cathode and common anode', () => {
+    for (const ca of [false, true]) {
+      const comps: object[] = [V5, GND, { id: 'c', kind: 'capacitor' }, { id: 'l', kind: ca ? 'led-rgb-ca' : 'led-rgb' }];
+      const ws = ca
+        ? [wire('1', ['v', 'OUT'], ['l', 'VCC']), wire('2', ['l', 'R'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND'])]
+        : [wire('1', ['l', 'GND'], ['g', 'GND']), wire('2', ['l', 'R'], ['c', 'A']), wire('3', ['c', 'B'], ['v', 'OUT'])];
+      const ids = ((run(circuit(comps as never, ws), 5).tel.faults ?? []) as { id: string }[]).map((f) => f.id);
+      expect(ids).not.toContain('floating-subnet');
+    }
+  });
+});
