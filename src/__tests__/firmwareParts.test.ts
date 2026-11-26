@@ -55,7 +55,7 @@ void loop(){}`);
 Servo s;
 void setup(){ s.attach(9); s.write(${a}); }
 void loop(){}`).state.servoAngles['servo-mg996r'];
-    // AVR Servo quantises the pulse to 4 us, so 120 deg reads back as 119.97 (hardware-like)
+    // write(120) -> map() to 1780 us (integer truncation) -> back to degrees: 119.97 (hardware-like, not a 4 us quantisation effect)
     expect(angle(120)).toBeCloseTo(120, 1);
     expect([angle(300), angle(-5)]).toEqual([180, 0]);
   });
