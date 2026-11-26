@@ -1839,16 +1839,21 @@ export function solveCircuitElectricalNetwork(
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
       if (nA === nB) continue;
-      const switchedAt = (n: number) => n > 0 && (mcuNets.has(n) || bjtList.some((b) => b.nC === n) || mosfetList.some((m) => m.nD === n));
+      // Which way the switch pulls that end decides which diode direction clamps it. NPN collector and N-channel drain pull the end down (low side:
+      // clamp diode anode on the switched end). PNP collector and P-channel drain pull it up (high side: anode on the other end). A board pin can do
+      // either, so for a pin both directions count (never a false warning).
+      const pullsDown = (n: number) => mcuNets.has(n) || bjtList.some((q) => q.nC === n && q.sign === 1) || mosfetList.some((m) => m.nD === n && !m.p);
+      const pullsUp = (n: number) => mcuNets.has(n) || bjtList.some((q) => q.nC === n && q.sign === -1) || mosfetList.some((m) => m.nD === n && m.p === true);
+      const diodeAcross = (anode: number, cathode: number) => junctionList.some((j) => !j.isLed && !j.isZener && !j.id.endsWith(':body') && j.nA === anode && j.nK === cathode);
       for (const [sw, sup] of [[nA, nB], [nB, nA]]) {
-        if (!switchedAt(sw)) continue;
-        const clamped = junctionList.some((j) => !j.isLed && !j.isZener && !j.id.endsWith(':body') && j.nA === sw && j.nK === sup);
+        if (sw <= 0 || !(pullsDown(sw) || pullsUp(sw))) continue;
+        const clamped = (pullsDown(sw) && diodeAcross(sw, sup)) || (pullsUp(sw) && diodeAcross(sup, sw));
         if (!clamped) {
           faults.push({
             id: `no-flyback-${comp.id}`,
             severity: 'warning',
             title: `${comp.label ?? comp.id}: no flyback diode`,
-            detail: 'This coil is switched by a transistor or a microcontroller pin and no diode sits across it (cathode to the supply side). A real circuit spikes far above the supply when it switches off and can destroy the switch. This simulator does not model that spike. Add a diode such as a 1N4007 across the load.',
+            detail: 'This coil is switched by a transistor or a microcontroller pin and no diode sits across it in the clamping direction (anode on the switched end for a low-side switch, cathode on it for a high-side switch). A real circuit makes a damaging voltage transient when it switches off and can destroy the switch. This simulator does not model that transient. Add a diode such as a 1N4007 across the load.',
             nodeIds: [comp.id],
           });
           break;

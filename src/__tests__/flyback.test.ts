@@ -36,9 +36,43 @@ describe('no-flyback warning', () => {
   it('solenoid on a MOSFET drain with no diode warns', () => { expect(rig('solenoid-5v', 'mosfet', 'none')).toContain('no-flyback-m'); });
   it('a 1N4007 across the motor, cathode to the supply, silences it', () => { expect(rig('dc-motor', 'bjt', 'across')).not.toContain('no-flyback-m'); });
   it('a diode the wrong way round does not count', () => { expect(rig('dc-motor', 'bjt', 'reversed')).toContain('no-flyback-m'); });
+  it('a reversed diode on an N-channel MOSFET low side does not count either, and the right way round does', () => {
+    expect(rig('solenoid-5v', 'mosfet', 'reversed')).toContain('no-flyback-m');
+    expect(rig('solenoid-5v', 'mosfet', 'across')).not.toContain('no-flyback-m');
+  });
   it('an LED across the motor is not a flyback diode', () => { expect(rig('dc-motor', 'bjt', 'led')).toContain('no-flyback-m'); });
   it('a motor wired straight between the supply and ground (no switch) does not warn', () => { expect(rig('dc-motor', 'none', 'none')).not.toContain('no-flyback-m'); });
   it('vibration motor with no diode on a BJT warns too', () => { expect(rig('vibration-motor-rcd1027', 'bjt', 'none')).toContain('no-flyback-m'); });
+  // High side: PNP emitter or PMOS source on +5 V, collector/drain on motor A, motor B on ground.
+  // The clamp diode then has its anode on ground (motor B) and its cathode on the switched node (motor A).
+  const highSide = (sw: 'pnp' | 'pmos', diode: 'none' | 'clamp' | 'wrong') => {
+    const comps: Array<{ id: string; kind: string; props?: Record<string, unknown> }> = [V, GND, { id: 'm', kind: 'dc-motor' }];
+    const wires = [wire('1', ['m', 'B'], ['g', 'GND']), wire('2', ['m', 'A'], ['q', sw === 'pnp' ? 'C' : 'D']), wire('3', ['q', sw === 'pnp' ? 'E' : 'S'], ['v', 'OUT'])];
+    if (sw === 'pnp') { comps.push({ id: 'q', kind: 'bjt-2n3906' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }); wires.push(wire('4', ['q', 'B'], ['rb', 'A']), wire('5', ['rb', 'B'], ['g', 'GND'])); }
+    else { comps.push({ id: 'q', kind: 'mosfet-irf9540' }); wires.push(wire('4', ['q', 'G'], ['g', 'GND'])); }
+    if (diode !== 'none') {
+      comps.push({ id: 'd', kind: 'diode-1n4007' });
+      const [a, k] = diode === 'clamp' ? ['B', 'A'] : ['A', 'B'];
+      wires.push(wire('6', ['m', a], ['d', 'A']), wire('7', ['m', k], ['d', 'K']));
+    }
+    return ((run(circuit(comps, wires), 5).tel.faults ?? []) as { id: string }[]).map((f) => f.id);
+  };
+  it('high-side PNP load: unprotected warns, a diode anode-to-ground cathode-to-collector silences it, the low-side orientation does not', () => {
+    expect(highSide('pnp', 'none')).toContain('no-flyback-m');
+    expect(highSide('pnp', 'clamp')).not.toContain('no-flyback-m');
+    expect(highSide('pnp', 'wrong')).toContain('no-flyback-m');
+  });
+  it('high-side P-channel MOSFET load: same three cases', () => {
+    expect(highSide('pmos', 'none')).toContain('no-flyback-m');
+    expect(highSide('pmos', 'clamp')).not.toContain('no-flyback-m');
+    expect(highSide('pmos', 'wrong')).toContain('no-flyback-m');
+  });
+  it('the warning text says a damaging voltage transient, not only an overshoot above the supply', () => {
+    const t = run(circuit([V, GND, { id: 'm', kind: 'dc-motor' }, { id: 'q', kind: 'mosfet-irlz44n' }], [wire('1', ['v', 'OUT'], ['m', 'A']), wire('2', ['m', 'B'], ['q', 'D']), wire('3', ['q', 'S'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['q', 'G'])]), 5).tel as any;
+    const d = String(t.faults.find((f: { id: string }) => f.id === 'no-flyback-m').detail);
+    expect(d).toMatch(/transient/);
+    expect(d).not.toMatch(/far above the supply/);
+  });
   const onPin = (diode: boolean) => {
     const p = normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === 'avr-uno-lcd-servo')!.project))).project;
     p.components = p.components.filter((c) => c.id !== 'lcd1' && c.id !== 'srv1');
