@@ -210,8 +210,10 @@ export class SimulationEngine {
           const kind = type === 22 || type === 21 ? 'dht22' : type === 11 ? 'dht11' : null;
           if (!kind) return null;
           const volts = (id: string, p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
+          // An unwired GND pin reads 0 V in the solver, which would look like a good ground: the part needs a real wire on GND.
+          const gndWired = (id: string) => this.project.wires.some((w) => (w.from.nodeId === id && w.from.pinId === 'GND') || (w.to.nodeId === id && w.to.pinId === 'GND'));
           const dht = this.project.components.find(
-            (c) => c.kind === kind && net(c.id, 'SDA') === boardNet && volts(c.id, 'VCC') - volts(c.id, 'GND') >= (kind === 'dht22' ? 3.3 : 3.0)
+            (c) => c.kind === kind && net(c.id, 'SDA') === boardNet && gndWired(c.id) && volts(c.id, 'VCC') - volts(c.id, 'GND') >= (kind === 'dht22' ? 3.3 : 3.0)
           );
           if (!dht) return null;
           return dhtReading(this.project, this.simTimeMs, dht); // seeded repeatability noise on a found, powered dht22 when noise is on

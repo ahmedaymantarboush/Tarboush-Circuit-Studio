@@ -152,6 +152,28 @@ describe('weather station sample reads its DHT22 (no hardcoded readings)', () =>
     expect(isNan(serialWith((p) => { p.wires = p.wires.filter((w) => w.id !== 'wx9'); }))).toBe(true);
   });
 
+  it('no GND wire reads NaN even though VCC is powered', () => {
+    expect(isNan(serialWith((p) => { p.wires = p.wires.filter((w) => w.id !== 'wx10'); }))).toBe(true);
+  });
+  it('VCC wired to the ground rail reads NaN (no supply)', () => {
+    const out = serialWith((p) => { p.wires.find((w) => w.id === 'wx9')!.from.pinId = 'GND2'; });
+    expect(isNan(out), out.slice(0, 80)).toBe(true);
+  });
+  it('supply swapped (VCC on ground, GND on 3V3) reads NaN: VCC minus GND is negative', () => {
+    const out = serialWith((p) => {
+      p.wires.find((w) => w.id === 'wx9')!.from.pinId = 'GND2';
+      p.wires.find((w) => w.id === 'wx10')!.from.pinId = '3V3';
+    });
+    expect(isNan(out), out.slice(0, 80)).toBe(true);
+  });
+  it('GND tied to the 3V3 rail with VCC also on 3V3 reads NaN: no voltage across the part', () => {
+    const out = serialWith((p) => { p.wires.find((w) => w.id === 'wx10')!.from.pinId = '3V3'; });
+    expect(isNan(out), out.slice(0, 80)).toBe(true);
+  });
+  it('a properly wired sensor still reads (VCC - GND = 3.3 V meets the AM2302 minimum exactly)', () => {
+    expect(serialWith(() => {})).toContain('Temp: 24.5');
+  });
+
   it('follows the part when the readings change', () => {
     const s = serialFor(-5.5, 12);
     expect(s).toContain('Temp: -5.5');
