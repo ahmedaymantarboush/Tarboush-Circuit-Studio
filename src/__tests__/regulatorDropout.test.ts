@@ -29,12 +29,26 @@ describe('linear regulator dropout and ground', () => {
     expect(t.faults.find((x: any) => x.id === 'regulator-no-ground-u')?.severity).toBe('critical');
     expect(reg('reg-7805', 12, true).faults.some((x: any) => x.id === 'regulator-no-ground-u')).toBe(false);
   });
-  it('LM317 (no GND pin, ADJ not modelled): still outputs, no bogus no-ground fault, and a loud fixed-ADJ warning', () => {
-    const tl = reg('reg-lm317', 12, false);
-    expect(near(tl.nodeVoltages['u:OUT'], 3.3, 0.01)).toBe(true);
-    expect(tl.faults.some((f: any) => f.id === 'regulator-no-ground-u')).toBe(false);
-    expect(tl.faults.find((f: any) => f.id === 'regulator-fixed-adj-u')?.severity).toBe('warning');
-    expect(reg('reg-7805', 12, true).faults.some((f: any) => f.id === 'regulator-fixed-adj-u')).toBe(false);
+  // LM317 (TI SLVS044Z): reference 1.25 V (1.2 to 1.3) between OUT and ADJ, VOUT = 1.25 x (1 + R2/R1) with the ADJ current term left out.
+  const lm = (vin: number, r1: number, r2: number) => run(circuit(
+    [{ id: 'v', kind: 'power-5v', props: { voltage: vin } }, { id: 'g', kind: 'power-gnd' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e3 } },
+      { id: 'r1', kind: 'resistor', props: { resistance: r1 } }, { id: 'r2', kind: 'resistor', props: { resistance: r2 } }, { id: 'u', kind: 'reg-lm317' }],
+    [wire('1', ['v', 'OUT'], ['u', 'IN']), wire('2', ['u', 'OUT'], ['rl', 'A']), wire('3', ['rl', 'B'], ['g', 'GND']), wire('4', ['v', 'GND'], ['g', 'GND']),
+      wire('6', ['u', 'OUT'], ['r1', 'A']), wire('7', ['r1', 'B'], ['u', 'ADJ']), wire('8', ['u', 'ADJ'], ['r2', 'A']), wire('9', ['r2', 'B'], ['g', 'GND'])]), 3).tel;
+  it('LM317 follows its ADJ divider: R1 240, R2 720 gives 1.25 x 4 = 5.0 V; R2 2640 gives 15 V', () => {
+    expect(near(lm(12, 240, 720).nodeVoltages['u:OUT'], 5, 0.01)).toBe(true);
+    expect(near(lm(20, 240, 2640).nodeVoltages['u:OUT'], 15, 0.02)).toBe(true);
+  });
+  it('LM317 with ADJ at ground (R2 tiny) gives the 1.25 V reference and no regulator fault', () => {
+    const tl = lm(12, 240, 1e-3);
+    expect(near(tl.nodeVoltages['u:OUT'], 1.25, 0.01)).toBe(true);
+    expect(tl.faults.some((f: any) => /^regulator-/.test(f.id))).toBe(false);
+  });
+  it('LM317 needs about 3 V of headroom (TI: reference holds for VIN - VOUT of 3 V or more): 6 V in for a 5 V setting gives 3 V and a dropout warning', () => {
+    const tl = lm(6, 240, 720);
+    expect(near(tl.nodeVoltages['u:OUT'], 3, 0.02)).toBe(true);
+    expect(tl.faults.find((f: any) => f.id === 'regulator-dropout-u')?.severity).toBe('warning');
+    expect(lm(12, 240, 720).faults.some((f: any) => f.id === 'regulator-dropout-u')).toBe(false);
   });
   it('reg-7805 leads are IN, GND, OUT in TO-220 order (ST L78 Figure 2 labels INPUT, GROUND, OUTPUT)', () => {
     const pins = COMPONENT_CATALOG.find((p) => p.kind === 'reg-7805')!.pins.slice().sort((a, b) => (a.side === b.side ? a.offset - b.offset : a.side === 'left' ? -1 : 1));
@@ -86,4 +100,7 @@ describe('linear regulator dropout and ground', () => {
       }
     });
   }
+  it('reg-lm317 has the three TI pin functions ADJUST, INPUT, OUTPUT (TI SLVS044Z pin functions table)', () => {
+    expect(COMPONENT_CATALOG.find((p) => p.kind === 'reg-lm317')!.pins.map((p) => p.id).sort()).toEqual(['ADJ', 'IN', 'OUT']);
+  });
 });

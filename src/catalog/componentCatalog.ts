@@ -696,7 +696,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'regulator',
     'https://www.ti.com/lit/ds/symlink/lm317.pdf',
     { Range: '1.25V–37V', IoutMax: '1.5 A' },
-    { outputVoltage: 3.3 }
+    { outputVoltage: 3.3, dropoutV: 3 }
   ),
   makePart(
     'level-shifter-4ch',
