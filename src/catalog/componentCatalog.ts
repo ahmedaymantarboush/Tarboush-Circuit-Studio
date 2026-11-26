@@ -891,7 +891,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'led',
     'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf',
-    { Supply: '3.3V–5V', Resistors: 'Built-in 330Ω' },
+    { Supply: '3.3V–5V', Resistors: '330Ω per LED (assumed, no sheet)' },
     {}
   ),
 
@@ -1152,7 +1152,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('1', '2'),
     'pushbutton',
     'https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf',
-    { Contact: 'SPST-NO', Bounce: '< 5 ms' },
+    { Contact: 'SPST-NO', Bounce: '5 ms max', Rating: '1–50 mA, 3–24 VDC' },
     { pressed: false, latched: false, buttonColor: '#ef4444' },
     [
       { key: 'pressed', label: 'Press Button', kind: 'button' },
@@ -1171,8 +1171,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     '#475569',
     twoPin('1', '2'),
     'toggle-switch',
-    'https://www.ckswitches.com/media/1422/7000.pdf',
-    { Rating: '5A @ 125V' },
+    'https://www.littelfuse.com/assetdocs/littelfuse-ck-toggle-7000-series-datasheet?assetguid=fed01bc6-88d0-4bda-b896-13c98cf9e90e',
+    { Rating: '5 A @ 120 V AC / 28 V DC (Q contacts)' },
     { closed: false },
     [{ key: 'closed', label: 'Switch Closed', kind: 'toggle' }]
   ),
@@ -1217,8 +1217,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'B4', label: '4B', side: 'right', offset: 72, type: 'passive' },
     ],
     'dip-switch',
-    'https://www.ctscorp.com/wp-content/uploads/206.pdf',
-    { Positions: '4' },
+    'https://www.ctscorp.com/Files/DataSheets/Switches/DIP-Switches/CTS-Switches-DIP-206-Series-Datasheet.pdf',
+    { Positions: '4', Contact: 'SPST per position' },
     { sw1: false, sw2: false, sw3: false, sw4: false },
     [
       { key: 'sw1', label: 'SW1', kind: 'toggle' },
@@ -1295,7 +1295,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'joystick',
     'https://components101.com/modules/joystick-module',
-    { Axes: 'X/Y Analog', Switch: 'Digital' },
+    { Axes: 'X/Y Analog', Switch: 'Push button', Supply: '5V', Potentiometers: '10k each' },
     { x: 0.5, y: 0.5, pressed: false },
     [
       { key: 'x', label: 'X Axis', kind: 'slider', min: 0, max: 1, step: 0.02 },

@@ -1209,6 +1209,38 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Pin 1 OUT, pin 2 GND, pin 3 VCC (secondary source; the same page later calls pin three the output, so it is not fully consistent). Referenced not copied."
+    },
+    {
+      "name": "Omron B3F tactile switch datasheet",
+      "url": "https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Ratings: 1 to 50 mA at 3 to 24 VDC (B3F-G 100 uA to 50 mA), SPST-NO, contact resistance 100 mohm max, bounce 5 ms max. Referenced not copied; parameters only."
+    },
+    {
+      "name": "C&K 7000 series miniature toggle switch datasheet (Littelfuse copy)",
+      "url": "https://www.littelfuse.com/assetdocs/littelfuse-ck-toggle-7000-series-datasheet?assetguid=fed01bc6-88d0-4bda-b896-13c98cf9e90e",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Q contacts 5 A at 120 V AC or 28 V DC, B contacts 0.4 VA max at 20 V; contact resistance below 10 mohm typ; model 7101 is SP on-none-on. The ckswitches.com link in the catalog was a homepage with no figures. Referenced not copied."
+    },
+    {
+      "name": "CTS Series 206 DIP switch datasheet",
+      "url": "https://www.ctscorp.com/Files/DataSheets/Switches/DIP-Switches/CTS-Switches-DIP-206-Series-Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "SPST, 1 to 12 positions; contact resistance 50 mohm max initial, 100 mohm at end of life; nonswitching rating 100 mA or 50 VDC; life test 10,000 cycles at 50 mA 24 VDC. Pin numbering is in figures not read. The old ctscorp.com/wp-content link returned 403. Referenced not copied."
+    },
+    {
+      "name": "Components101 joystick module page",
+      "url": "https://components101.com/modules/joystick-module",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pins GND, +5V, VRx, VRy, SW; two independent 10 k potentiometers; operating voltage 5 V; SW connects to a push button internally. The page does not say which level SW takes when pressed. Referenced not copied."
     }
   ]
 }
