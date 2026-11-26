@@ -1,10 +1,14 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, session, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { startLocalServer } = require('./localServer.cjs');
 const { hardenSession, hardenWebContents } = require('./security.cjs');
 const { createConsentStore } = require('./consent.cjs');
 const { registerHostMedia } = require('./hostMedia.cjs');
+const { createRegistry } = require('./folderRoot.cjs');
+const { createTokenStore } = require('./tokenStore.cjs');
+const { createVcs } = require('./vcs.cjs');
+const { registerVcsIpc } = require('./vcsIpc.cjs');
 
 // Host devices (camera now, microphone later): per-kind, single-use consent that only a native dialog can create.
 const consent = createConsentStore();
@@ -89,6 +93,15 @@ async function createMainWindow() {
 }
 
 app.whenReady().then(() => {
+  // GitHub linking + git. The folder registry is shared with the folder import (Phase 2): a root only exists after a user pick.
+  const tokenStore = createTokenStore({ safeStorage, userDataDir: app.getPath('userData') });
+  const folderRegistry = createRegistry();
+  registerVcsIpc({
+    ipcMain,
+    isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
+    tokenStore,
+    vcs: createVcs({ registry: folderRegistry, getToken: () => tokenStore.get() }),
+  });
   registerHostMedia({
     ipcMain,
     consent,

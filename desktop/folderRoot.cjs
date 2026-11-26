@@ -52,6 +52,8 @@ function createRegistry(opts = {}) {
   const rootFor = (id) => { const r = roots.get(id); if (!r) throw new Error('unknown root'); return r; };
   const resolveOrRoot = (id, rel) => (rel === '' ? rootFor(id) : resolveInside(rootFor(id), rel));
   return {
+    /** Main process only: the real path of a registered root. Never returned over IPC. */
+    rootPath(id) { return rootFor(id); },
     register(dir) { const real = fs.realpathSync(dir); if (!fs.statSync(real).isDirectory()) throw invalid('not a directory'); const id = crypto.randomUUID(); roots.set(id, real); return id; },
     list(id, rel = '') {
       const dir = resolveOrRoot(id, rel);

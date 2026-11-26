@@ -6,6 +6,22 @@ contextBridge.exposeInMainWorld('tarboushDesktop', {
   platform: process.platform,
   arch: process.arch,
   offlineCapable: true,
+  // GitHub linking and git. Fixed calls only; the token can be saved or cleared but never read back.
+  github: {
+    status: () => ipcRenderer.invoke('github:status'),
+    saveToken: (token) => ipcRenderer.invoke('github:saveToken', { token }),
+    clearToken: () => ipcRenderer.invoke('github:clearToken'),
+  },
+  vcs: {
+    clone: (p) => ipcRenderer.invoke('vcs:clone', p),
+    status: (p) => ipcRenderer.invoke('vcs:status', p),
+    diff: (p) => ipcRenderer.invoke('vcs:diff', p),
+    commit: (p) => ipcRenderer.invoke('vcs:commit', p),
+    branches: (p) => ipcRenderer.invoke('vcs:branches', p),
+    checkout: (p) => ipcRenderer.invoke('vcs:checkout', p),
+    pull: (p) => ipcRenderer.invoke('vcs:pull', p),
+    push: (p) => ipcRenderer.invoke('vcs:push', p),
+  },
   hostMedia: {
     request: (p) => ipcRenderer.invoke('host-media:request', p),
     beat: (p) => ipcRenderer.invoke('host-media:beat', p),

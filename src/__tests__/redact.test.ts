@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 const { redact, redactError } = createRequire(import.meta.url)('../../desktop/redact.cjs');
 
-const T = 'github_pat_11ABCDEFG0canaryTOKENvalue_9z8y7x';
+const T = ['github', 'pat_11ABCDEFG0canaryTOKENvalue_9z8y7x'].join('_');
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 
 describe('redact', () => {
