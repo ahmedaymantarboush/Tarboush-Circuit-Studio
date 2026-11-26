@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -190,6 +190,41 @@ describe('installRoms and loadRom', () => {
     expect(rom.loadRom(dir, 'esp32_rev300_rom.elf', policy).equals(CL)).toBe(true);
     expect(fs.readdirSync(path.dirname(dir))).toEqual(['roms']);
   });
+  const ioWith = (writeSync: (...a: any[]) => number) => Object.assign(Object.create(fs), { writeSync });
+  it('survives legal short writes: loops until every byte is written, and the installed ROMs verify', () => {
+    const { files, policy, dir } = setup();
+    let calls = 0;
+    const io = ioWith((fd: number, b: Buffer | string, off?: number, len?: number) => {
+      calls++;
+      if (typeof b === 'string') return fs.writeSync(fd, b);
+      return fs.writeSync(fd, b, off, Math.min(len ?? b.length, 7)); // at most 7 bytes per call
+    });
+    rom.installRoms(dir, files, policy, io);
+    expect(calls).toBeGreaterThan(Math.ceil((S3.length + CL.length) / 7) - 2);
+    expect(rom.loadRom(dir, 'esp32s3_rev0_rom.elf', policy).equals(S3)).toBe(true);
+    expect(rom.loadRom(dir, 'esp32_rev300_rom.elf', policy).equals(CL)).toBe(true);
+  });
+  it('a write that makes no progress is an error and the previous install survives with no temp folder', () => {
+    const { files, policy, dir } = setup();
+    rom.installRoms(dir, files, policy);
+    let n = 0;
+    const io = ioWith((fd: number, b: Buffer | string, off?: number, len?: number) => (++n <= 3 ? fs.writeSync(fd, b as Buffer, off, Math.min(len ?? 1, 5)) : 0));
+    expect(() => rom.installRoms(dir, files, policy, io)).toThrow(/no progress/);
+    expect(rom.loadRom(dir, 'esp32s3_rev0_rom.elf', policy).equals(S3)).toBe(true);
+    expect(fs.readdirSync(path.dirname(dir))).toEqual(['roms']);
+  });
+  it('a write that claims success but stored less is caught by the staged check BEFORE the old install is replaced', () => {
+    const { files, policy, dir } = setup();
+    rom.installRoms(dir, files, policy);
+    const io = ioWith((fd: number, b: Buffer | string, off?: number, len?: number) => {
+      if (typeof b === 'string') return fs.writeSync(fd, b);
+      fs.writeSync(fd, b, off, Math.max(0, (len ?? 0) - 1)); // drops one byte but reports all of them
+      return len ?? b.length;
+    });
+    expect(() => rom.installRoms(dir, files, policy, io)).toThrow(/size differs/);
+    expect(rom.loadRom(dir, 'esp32s3_rev0_rom.elf', policy).equals(S3)).toBe(true);
+    expect(fs.readdirSync(path.dirname(dir))).toEqual(['roms']);
+  });
   it('refuses to install bytes that are not the pinned ROMs, or a missing file', () => {
     const { files, policy, dir } = setup();
     const tampered = new Map(files); tampered.set('esp32s3_rev0_rom.elf', fakeElf(2001));
@@ -295,6 +330,86 @@ describe('downloadArchive and the https transport', () => {
     ['a body that streams past the cap with no Content-Length', [{ status: 200, chunks: [Buffer.alloc(60), Buffer.alloc(60)] }], /larger than allowed/],
   ])('refuses %s', async (_n, answers, re) => {
     await expect(rom.httpsGet('https://github.com/a', opts, fakeHttps(answers as any))).rejects.toThrow(re as RegExp);
+  });
+  // A controllable fake: responses stay open until the test ends them, so destruction and settling can be observed.
+  const live = () => {
+    const made: { res: any[]; req: any[]; urls: string[] } = { res: [], req: [], urls: [] };
+    let queue: Array<{ status: number; headers?: Record<string, string> }> = [];
+    const https = {
+      get: (u: URL, _o: unknown, cb: (r: any) => void) => {
+        made.urls.push(u.href);
+        const a = queue.shift()!;
+        const res: any = new EventEmitter(); res.statusCode = a.status; res.headers = a.headers ?? {}; res.destroyed = false;
+        res.destroy = () => { res.destroyed = true; };
+        const req: any = new EventEmitter(); req.destroyed = false; req.destroy = () => { req.destroyed = true; };
+        made.res.push(res); made.req.push(req);
+        queueMicrotask(() => cb(res));
+        return req;
+      },
+    };
+    return { https, made, answer: (...q: typeof queue) => { queue = q; } };
+  };
+  const tick = () => new Promise((r) => setImmediate(r));
+  it('destroys a huge redirect body and a huge error body instead of draining them', async () => {
+    const t = live(); t.answer({ status: 302, headers: { location: 'https://objects.githubusercontent.com/x' } }, { status: 500 });
+    const p = rom.httpsGet('https://github.com/a', opts, t.https);
+    await expect(p).rejects.toThrow(/HTTP 500/);
+    expect(t.made.res[0].destroyed).toBe(true); // the redirect response
+    expect(t.made.res[1].destroyed).toBe(true); // the error response
+    expect(t.made.res.every((r) => r.listenerCount('data') === 0)).toBe(true); // nothing was read from either
+  });
+  it('a body that trickles forever hits the whole-download deadline, and everything is destroyed', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = live(); t.answer({ status: 200 });
+      const p = rom.httpsGet('https://github.com/a', { ...opts, totalMs: 5000 }, t.https);
+      const settled = expect(p).rejects.toThrow(/total time limit/);
+      await vi.advanceTimersByTimeAsync(10);
+      t.made.res[0].emit('data', Buffer.from('a')); // trickle; the socket never goes idle long enough for an inactivity timeout
+      await vi.advanceTimersByTimeAsync(4000);
+      t.made.res[0].emit('data', Buffer.from('b'));
+      await vi.advanceTimersByTimeAsync(2000);
+      await settled;
+      expect(t.made.res[0].destroyed && t.made.req[0].destroyed).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+  it('the deadline covers the whole redirect chain, not each hop', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = live(); t.answer({ status: 302, headers: { location: 'https://github.com/b' } }, { status: 302, headers: { location: 'https://github.com/c' } }, { status: 200 });
+      const p = rom.httpsGet('https://github.com/a', { ...opts, totalMs: 3000 }, t.https);
+      const settled = expect(p).rejects.toThrow(/total time limit/);
+      await vi.advanceTimersByTimeAsync(2500); // each hop alone is well inside the limit
+      await vi.advanceTimersByTimeAsync(1000);
+      await settled;
+      expect(t.made.urls.length).toBe(3);
+    } finally { vi.useRealTimers(); }
+  });
+  it('an aborted or prematurely closed response settles with an error', async () => {
+    for (const ev of ['aborted', 'close', 'error']) {
+      const t = live(); t.answer({ status: 200 });
+      const p = rom.httpsGet('https://github.com/a', opts, t.https);
+      const settled = expect(p).rejects.toThrow();
+      await tick();
+      t.made.res[0].emit('data', Buffer.from('partial'));
+      t.made.res[0].emit(ev, new Error('boom'));
+      await settled;
+    }
+  });
+  it('settles exactly once: a close after a good end does not turn success into failure', async () => {
+    const t = live(); t.answer({ status: 200 });
+    const p = rom.httpsGet('https://github.com/a', opts, t.https);
+    await tick();
+    t.made.res[0].emit('data', Buffer.from('ok')); t.made.res[0].emit('end'); t.made.res[0].emit('close');
+    expect((await p).toString()).toBe('ok');
+  });
+  it('a request error or inactivity timeout settles and destroys the request', async () => {
+    const t = live(); t.answer({ status: 200 });
+    const p = rom.httpsGet('https://github.com/a', opts, t.https);
+    await tick();
+    t.made.req[0].emit('timeout');
+    await expect(p).rejects.toThrow(/timed out/);
+    expect(t.made.req[0].destroyed).toBe(true);
   });
   it('refuses a first URL that is not an allow-listed https host', async () => {
     await expect(rom.httpsGet('http://github.com/a', opts, fakeHttps([]))).rejects.toThrow(/host is not allowed/);
