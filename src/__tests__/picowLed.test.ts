@@ -15,6 +15,12 @@ describe('Pico and Pico W on-board LED', () => {
     expect(specs.LED).toMatch(/WL_GPIO0/);
     expect(specs.LED).toMatch(/Wi-Fi chip/i);
   });
+  it('the Pico W labels its LED_BUILTIN number as simulator-internal and unverified, and the spec matches the real value', () => {
+    const d = getBoardDefinition('rp2040-pico-w');
+    const specs = d.specs as Record<string, string>;
+    expect(specs['LED_BUILTIN value']).toMatch(/UNVERIFIED/);
+    expect(specs['LED_BUILTIN value']).toContain(String(d.internalLed!.gpio));
+  });
   it('the Pico 2 entry is unchanged by this fix (its sheet is checked separately)', () => {
     expect(getBoardDefinition('rp2350-pico2').builtInLedGpio).toBe(25);
   });
