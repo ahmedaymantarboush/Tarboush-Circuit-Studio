@@ -7,9 +7,9 @@ import { CircuitCanvas } from '../components/CircuitCanvas';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const board = (id: string, boardKind: string, x: number) => ({ id, boardKind, x, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] });
-function dots(boardLeds: Record<string, boolean> | undefined, nodeVoltages: Record<string, number>) {
+function dots(boardLeds: Record<string, boolean> | undefined, nodeVoltages: Record<string, number>, firstKind = 'stm32f103-bluepill') {
   const project: any = { format: 'tarboush-project', version: 1, exportedAt: '', name: 'c', activeBoardId: 'bp',
-    boards: [board('bp', 'stm32f103-bluepill', 0), board('pw', 'rp2040-pico-w', 400), board('pi', 'rp2040-pico', 800), board('un', 'arduino-uno', 1200)],
+    boards: [board('bp', firstKind, 0), board('pw', 'rp2040-pico-w', 400), board('pi', 'rp2040-pico', 800), board('un', 'arduino-uno', 1200)],
     fileGroups: { g: [] }, components: [], wires: [] };
   const telemetry: any = { nodeVoltages, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0, boardLeds };
   const host = document.createElement('div'); const root = createRoot(host);
@@ -39,6 +39,10 @@ describe('on-board LED dot on the canvas', () => {
     const r = dots({ bp: true, pw: false, pi: true }, {});
     expect(r).toMatchObject({ bp: true, pw: false, pi: true });
     expect(dots({ bp: false, pw: true }, {})).toMatchObject({ bp: false, pw: true });
+  });
+  it.each(['stm32f401-blackpill', 'stm32f411-blackpill'])('%s PC13 LED (active-low) follows boardLeds, not the voltage', (kind) => {
+    expect(dots({ bp: false }, { 'bp:PC13': 3.3 }, kind).bp).toBe(false);
+    expect(dots({ bp: true }, { 'bp:PC13': 0 }, kind).bp).toBe(true);
   });
   it('an ordinary board (Uno) still follows its pin voltage and ignores boardLeds', () => {
     expect(dots({ un: false }, { 'un:D13': 5 }).un).toBe(true);
