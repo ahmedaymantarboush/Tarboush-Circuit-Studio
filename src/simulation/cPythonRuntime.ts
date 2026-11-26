@@ -82,7 +82,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -140,11 +140,15 @@ class Scope extends Map<string, any> {
 }
 
 /** A C char value. Prints as its character, counts as its code in arithmetic and comparisons. NUL is kept as the number 0. */
+/** Plain char is signed on AVR and unsigned on ESP32 (set by the running board). Only the numeric value changes; the stored byte and the printed character do not. */
+let SIGNED_CHAR = false;
 class CChar {
   constructor(public code: number) {}
   toString(): string { return String.fromCharCode(this.code); }
-  valueOf(): number { return this.code; }
-  [Symbol.toPrimitive](hint: string): string | number { return hint === 'string' ? this.toString() : this.code; }
+  /** Numeric value of the char: signed on AVR (200 is -56). */
+  num(): number { return SIGNED_CHAR ? (this.code << 24) >> 24 : this.code; }
+  valueOf(): number { return this.num(); }
+  [Symbol.toPrimitive](hint: string): string | number { return hint === 'string' ? this.toString() : this.num(); }
 }
 const mkChar = (n: number): number | CChar => ((n & 0xff) === 0 ? 0 : new CChar(n & 0xff));
 
@@ -270,9 +274,9 @@ function wrapWidth(kind: ValKind, v: number, intBits: number): number {
 function coerceKind(kind: ValKind | undefined, v: unknown, intBits = 32): unknown {
   if (kind === 'c') return toCharValue(v);
   if (kind === undefined) return v;
-  if (kind === 'f') return v instanceof CChar ? v.code : v;
+  if (kind === 'f') return v instanceof CChar ? v.num() : v;
   if (typeof v === 'number' || v instanceof CChar) {
-    const n = v instanceof CChar ? v.code : v;
+    const n = v instanceof CChar ? v.num() : v;
     return kind === 'i' ? Math.trunc(n) : wrapWidth(kind, n, intBits);
   }
   return v;
@@ -287,7 +291,7 @@ function varScalarType(words: string[]): 'i' | 'f' | undefined {
 
 /** Element size in bytes of a declared array's type words ('const', 'unsigned', 'char', '*' ...). Null when the type is not a plain number type. */
 function elementTypeOf(words: string[]): { size: number; float: boolean } | null {
-  if (words.includes('*')) return { size: 4, float: false }; // pointer on a 32-bit MCU
+  if (words.includes('*')) return { size: 0, float: false }; // pointer: sized per board at run time (2 on AVR, 4 elsewhere)
   const has = (...n: string[]) => n.some((w) => words.includes(w));
   if (has('float')) return { size: 4, float: true };
   if (has('double')) return { size: 8, float: true };
@@ -822,10 +826,11 @@ class CParser {
     if (init && dims.present) {
       const et = elementTypeOf(typeWords);
       if (et) {
-        const isChar = typeWords.includes('char') && !typeWords.includes('*');
+        const isChar = typeWords.includes('char') && !typeWords.includes('signed') && !typeWords.includes('*');
         // char nm[16] = "hi": a NUL-padded 16-element char array, so sizeof, strcat and memset see a real buffer
+        if (isChar && init.kind === 'str' && dims.present && !dims.size) dims.size = { kind: 'num', value: init.value.length + 1 }; // char s[] = "hello": 6 bytes with the NUL
         if (isChar && init.kind === 'str' && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__strbuf' }, args: [init, dims.size] };
-        init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }, { kind: 'num', value: isChar ? 1 : 0 }, { kind: 'str', value: widthKind(typeWords) ?? '' }] };
+        init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }, { kind: 'num', value: isChar ? 1 : 0 }, { kind: 'str', value: widthKind(typeWords) ?? '' }, { kind: 'num', value: typeWords.includes('*') ? 1 : 0 }] };
       }
     }
 
@@ -843,14 +848,14 @@ class CParser {
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
-        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}) });
+        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}) });
       }
     }
     this.match(';');
-    const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('*') && !dims.present;
+    const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') && !typeWords.includes('*') && !dims.present;
     const scalar = !dims.present && !typeWords.includes('*');
     const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
-    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(rest.length ? { rest } : {}) };
+    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   /** struct / union / enum definitions, with typedef. Registers the type; enums become int constants. */
@@ -1927,11 +1932,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       case 'write': {
         const tx: number[] = obj._tx ?? (obj._tx = []);
+        // Wire's TX buffer: 32 bytes on AVR (ArduinoCore-avr Wire.h BUFFER_LENGTH), 128 on arduino-esp32 (I2C_BUFFER_LENGTH). A byte that does not fit is dropped;
+        // write(byte) then returns 0. A bulk write returns the full count on AVR and the number written on ESP32.
+        const cap = this.boardDef.family === 'avr8' ? 32 : 128;
+        const put = (b: number): number => (tx.length >= cap ? 0 : (tx.push(b & 0xff), 1));
         let n = 0;
-        for (const a of args) {
-          if (Array.isArray(a)) a.forEach((b) => { tx.push(Number(b) & 0xff); n++; });
-          else if (typeof a === 'string') for (const ch of a) { tx.push(ch.charCodeAt(0) & 0xff); n++; }
-          else { tx.push(Number(a) & 0xff); n++; }
+        // write(buffer, length): the second argument is the byte count, not another byte
+        const bulk = args.length === 2 && (Array.isArray(args[0]) || typeof args[0] === 'string') && typeof args[1] === 'number';
+        const list = bulk ? [args[0]] : args;
+        const bulkLen = bulk ? Math.max(0, Math.trunc(args[1])) : Infinity;
+        for (const a of list) {
+          if (Array.isArray(a) || typeof a === 'string') {
+            const bytes = (Array.isArray(a) ? a.map((b) => Number(b)) : [...a].map((ch) => ch.charCodeAt(0))).slice(0, bulkLen);
+            let wrote = 0;
+            for (const b of bytes) { if (!put(b)) break; wrote++; }
+            if (this.boardDef.family === 'avr8') { for (let i = wrote; i < bytes.length; i++) put(bytes[i]); n += bytes.length; } else n += wrote;
+          } else n += put(Number(a));
         }
         return n;
       }
@@ -1941,7 +1957,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return ack ? 0 : 2; // 2 = NACK on transmit of address
       }
       case 'requestFrom': {
-        const n = Math.max(0, Number(args[1] ?? 0));
+        // the request is clamped to the Wire RX buffer (32 on AVR, 128 on ESP32)
+        const n = Math.min(this.boardDef.family === 'avr8' ? 32 : 128, Math.max(0, Number(args[1] ?? 0)));
         const data = this.i2cRead(Number(args[0] ?? 0) & 0x7f, n, pins);
         obj._rx = data ?? [];
         return obj._rx.length;
@@ -2263,6 +2280,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * Advance the simulated firmware by `dtMs` milliseconds.
    */
   public step(dtMs: number): void {
+    SIGNED_CHAR = this.boardDef.family === 'avr8';
     this.simTimeMs += dtMs;
     if (this.radio) this.radioEngine();
     const maxOpsPerTick = 4500;
@@ -2399,7 +2417,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     let start = stmt.cases.findIndex((c) => {
       if (!c.test) return false;
       const t = this.evalExpr(c.test, scope);
-      return v instanceof CChar || t instanceof CChar ? charCode(v) === charCode(t) : v == t;
+      return charEq(v, t);
     });
     if (start < 0) start = stmt.cases.findIndex((c) => !c.test);
     return start < 0 ? [] : stmt.cases.slice(start).flatMap((c) => c.body);
@@ -2585,6 +2603,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
     if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
     if (stmt.wk) (scope as Scope).declare(`\u0000wk:${stmt.name}`, stmt.wk);
+    if (stmt.ptr) (scope as Scope).declare(`\u0000ptr:${stmt.name}`, true);
   }
 
   private intBits = 32;
@@ -2620,6 +2639,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       float: 4, double: this.boardDef.family === 'avr8' ? 4 : 8, int64_t: 8, uint64_t: 8,
     };
     if (C_TYPE_KEYWORDS.has(name) || /^u?int\d+_t$/.test(name)) return byType[name];
+    if (scope.has(`\u0000ptr:${name}`) || this.globalScope.has(`\u0000ptr:${name}`)) return this.boardDef.family === 'avr8' ? 2 : 4; // a pointer, whatever it points at
     const k = `\u0000wk:${name}`;
     const wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
     if (wk) return wk === 'b' || wk === 'u8' || wk === 'i8' ? 1 : wk === 'i16' || wk === 'u16' ? 2 : wk === 'int' || wk === 'uint' ? this.intBits / 8 : 4;
@@ -2839,7 +2859,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             return typeof l === 'string' || typeof r === 'string' ? String(l) + String(r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
           case '==': case '!=': {
             // a char compares by code with a number, a char or a one-char string
-            const eq = l instanceof CChar || r instanceof CChar ? charCode(l) === charCode(r) : l == r;
+            const eq = charEq(l, r);
             return (expr.op === '==') === eq ? 1 : 0;
           }
           case '-': return this.wrapExpr(expr, Number(l) - Number(r), scope);
@@ -2970,13 +2990,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === '__tag') {
         if (Array.isArray(args[0])) {
           const tagDeep = (arr: any[]): void => {
-            Object.defineProperty(arr, '__esz', { value: args[4] === 'int' || args[4] === 'uint' ? this.intBits / 8 : Number(args[1]) || 4, enumerable: false, configurable: true });
+            Object.defineProperty(arr, '__esz', { value: Number(args[5]) === 1 ? (this.boardDef.family === 'avr8' ? 2 : 4) : args[4] === 'int' || args[4] === 'uint' ? this.intBits / 8 : Number(args[1]) || 4, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
             if (args[4]) Object.defineProperty(arr, '__wk', { value: String(args[4]), enumerable: false, configurable: true });
             for (let i = 0; i < arr.length; i++) {
               if (Array.isArray(arr[i])) tagDeep(arr[i]);
-              else if (Number(args[3]) !== 1 && arr[i] instanceof CChar) arr[i] = arr[i].code;
+              else if (Number(args[3]) !== 1 && arr[i] instanceof CChar) arr[i] = arr[i].num();
+              // initialiser values take the element type: uint8_t a[2] = {300} stores 44, int a[1] = {3.7} stores 3
+              // plain char array (no width kind): numbers become chars so the value is signed on AVR
+              if (typeof arr[i] === 'number' && !args[4] && Number(args[3]) === 1) arr[i] = mkChar(arr[i] as number);
+              if (typeof arr[i] === 'number' && args[4] && Number(args[2]) !== 1 && Number(args[3]) !== 1) arr[i] = this.ck(String(args[4]) as ValKind, arr[i]);
             }
           };
           tagDeep(args[0]);
@@ -3021,7 +3045,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (fnName === 'map' && argNodes.length === 5) {
         // Arduino's map() takes and returns long: float arguments are truncated first, then the arithmetic is integer with truncating division.
-        const [x, inMin, inMax, outMin, outMax] = args.map((a) => (a instanceof CChar ? a.code : Math.trunc(Number(a))));
+        const [x, inMin, inMax, outMin, outMax] = args.map((a) => (a instanceof CChar ? a.num() : Math.trunc(Number(a))));
         return inMax === inMin ? outMin : Math.trunc(((x - inMin) * (outMax - outMin)) / (inMax - inMin)) + outMin;
       }
       const res = this.invokeBuiltin(fnName, args);
@@ -3283,7 +3307,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'floor': return Math.floor(Number(args[0] ?? 0));
       case 'ceil': return Math.ceil(Number(args[0] ?? 0));
       case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
-      case 'sizeof': return Array.isArray(args[0]) ? args[0].length * ((args[0] as any).__esz ?? 4) : 4;
+      case 'sizeof': {
+        // an array's size is rows * row size, down to the element size
+        const arrBytes = (a: any[]): number => a.length * (Array.isArray(a[0]) ? arrBytes(a[0]) : ((a as any).__esz ?? 4));
+        return Array.isArray(args[0]) ? arrBytes(args[0]) : 4;
+      }
       case 'esp_camera_init':
         return this.camera ? this.camera.init(args[0] && typeof args[0] === 'object' ? args[0] : {}) : ESP_ERR_NOT_FOUND;
       case 'esp_camera_deinit':
@@ -3827,8 +3855,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'ledcWrite': {
         const r = this.ledcResolve(n(0));
         if (!r || r.setup.pin < 0) return 0;
-        this.ledcChannels.set(r.ch, { gpio: r.setup.pin, duty: n(1), resolutionBits: r.setup.bits });
-        this.ledcDrive(r.setup.pin, n(1), r.setup.bits, r.setup.freq);
+        // arduino-esp32 master esp32-hal-ledc.c ledcWrite: duty is a uint32 and is clamped to [0, 2^resolution] with a warning
+        const maxDuty = 2 ** r.setup.bits;
+        let duty = Math.trunc(n(1)) >>> 0;
+        if (duty > maxDuty) {
+          if (!this.unsupportedSeen.has(`ledcclamp:${r.ch}`)) {
+            this.unsupportedSeen.add(`ledcclamp:${r.ch}`);
+            this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `ledcWrite duty ${duty} was adjusted to ${maxDuty}`, detail: `The duty cannot exceed 2^resolution (${r.setup.bits} bits). A negative value counts as a very large unsigned number, so it clamps to the maximum.` });
+          }
+          duty = maxDuty;
+        }
+        this.ledcChannels.set(r.ch, { gpio: r.setup.pin, duty, resolutionBits: r.setup.bits });
+        this.ledcDrive(r.setup.pin, duty, r.setup.bits, r.setup.freq);
         return 0;
       }
       case 'ledcWriteTone': {
@@ -4277,6 +4315,16 @@ function toCharValue(v: unknown): unknown {
   return v;
 }
 
+/** C equality where a char is involved: char vs char compares bytes; char vs number compares the char's numeric value (signed on AVR: 200 is -56); a one-char string compares by code. */
+function charEq(l: unknown, r: unknown): boolean {
+  if (!(l instanceof CChar) && !(r instanceof CChar)) return l == r;
+  if (l instanceof CChar && r instanceof CChar) return l.code === r.code;
+  const c = (l instanceof CChar ? l : r) as CChar;
+  const o = l instanceof CChar ? r : l;
+  if (typeof o === 'string') return c.code === charCode(o);
+  return c.num() === Number(o);
+}
+
 /** Character code of a value: a char, a one-char string or a number. */
 function charCode(v: unknown): number {
   if (v instanceof CChar) return v.code;
@@ -4289,7 +4337,7 @@ function castValue(type: string, v: unknown): unknown {
   if (type.includes('*')) return v;
   const words = type.split(' ').filter((w) => w && !['const', 'volatile', 'static', 'register'].includes(w));
   const has = (...n: string[]) => n.some((w) => words.includes(w));
-  const num = (): number => (v instanceof CChar ? v.code : typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : Number(v)) : Number(v));
+  const num = (): number => (v instanceof CChar ? v.num() : typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : Number(v)) : Number(v));
   if (has('float', 'double')) return num();
   if (has('bool', 'boolean')) return num() ? 1 : 0;
   if (words.includes('char') && !has('unsigned')) return has('signed') ? ((num() << 24) >> 24) : mkChar(Math.trunc(num()));
@@ -4350,7 +4398,7 @@ function serialFormat(v: unknown, fmt?: unknown): string {
     return Number.isFinite(v.v) ? v.v.toFixed(d) : Number.isNaN(v.v) ? 'nan' : v.v > 0 ? 'inf' : '-inf';
   }
   if (Array.isArray(v) && (v as any).__esz === 1) return cStr(v) ?? String(v);
-  if (v instanceof CChar && typeof fmt === 'number') return serialFormat(v.code, fmt);
+  if (v instanceof CChar && typeof fmt === 'number') return serialFormat(v.num(), fmt);
   if (typeof v !== 'number') return String(v ?? '');
   const f = typeof fmt === 'number' ? fmt : undefined;
   if (Number.isInteger(v)) {

@@ -123,3 +123,29 @@ describe('Elechouse PN532 module (DIP-selectable transport)', () => {
     expect(serialOf(project('pn532-elechouse', SCAN, { props: { interfaceMode: 'i2c' } }))).toContain('found 0x24');
   });
 });
+
+describe('Wire buffer API on a real device (ZS-042 EEPROM, Uno)', () => {
+  it('write(buffer, length) sends exactly length bytes (the length is not a data byte)', () => {
+    const code = `#include <Wire.h>
+void setup() { Serial.begin(9600); Wire.begin();
+  uint8_t buf[5] = {0, 5, 'x', 'y', 'z'};
+  Wire.beginTransmission(0x57); Wire.write(buf, 5); Wire.endTransmission();
+  delay(10);
+  Wire.beginTransmission(0x57); Wire.write(0); Wire.write(5); Wire.endTransmission();
+  Wire.requestFrom(0x57, 4);
+  while (Wire.available()) { Serial.print(Wire.read()); Serial.print(","); }
+  Serial.println(); }
+void loop() {}`;
+    expect(serialOf(project('ds3231-zs042', code))).toContain('120,121,122,0,');
+  });
+  it('requestFrom is clamped to the 32-byte AVR buffer', () => {
+    const code = `#include <Wire.h>
+void setup() { Serial.begin(9600); Wire.begin();
+  Wire.beginTransmission(0x57); Wire.write(0); Wire.write(0); Wire.endTransmission();
+  Serial.println(Wire.requestFrom(0x57, 40)); Serial.println(Wire.available()); }
+void loop() {}`;
+    const out = serialOf(project('ds3231-zs042', code));
+    expect(out).toContain('32');
+    expect(out).not.toContain('40');
+  });
+});

@@ -110,3 +110,92 @@ describe('array length idiom, element ++ and compound wrap, struct initialisers'
     expect(uno('', 'Serial.println(sizeof(long)); Serial.println(sizeof(size_t)); int x = 3.9; int y = -3.9; Serial.println(x); Serial.println(y);')).toEqual(['4', '2', '3', '-3']);
   });
 });
+
+describe('array initialisers take the element type; sizeof of strings and 2D arrays', () => {
+  it('uint8 / int / short array initialisers wrap and truncate', () => {
+    expect(esp('', 'uint8_t a[2] = {300, 1}; Serial.println(a[0]); Serial.println(a[1]); int b[2] = {3.7, -2.9}; Serial.println(b[0]); Serial.println(b[1]);')).toEqual(['44', '1', '3', '-2']);
+    expect(esp('', 'int16_t s[1] = {40000}; Serial.println(s[0]);')).toEqual(['-25536']);
+  });
+  it('2D initialiser wraps every element; Uno int is 16 bits', () => {
+    expect(esp('', 'uint8_t m[2][2] = {{300, 1}, {257, 2}}; Serial.println(m[0][0]); Serial.println(m[1][0]);')).toEqual(['44', '1']);
+    expect(uno('', 'int a[2] = {40000, 1}; Serial.println(a[0]);')).toEqual(['-25536']);
+  });
+  it('float arrays keep their values', () => {
+    expect(esp('', 'float f[2] = {1.5, 2}; Serial.println(f[0]);')).toEqual(['1.50']);
+  });
+  it('char s[] = "hello": sizeof 6, strlen 5; explicit size keeps its size', () => {
+    expect(uno('', 'char s[] = "hello"; Serial.println(sizeof(s)); Serial.println(strlen(s)); char t[10] = "hi"; Serial.println(sizeof(t));')).toEqual(['6', '5', '10']);
+  });
+  it('2D sizeof: whole array, row count, columns', () => {
+    expect(uno('', 'int a[3][4]; Serial.println(sizeof(a)); Serial.println(sizeof(a)/sizeof(a[0])); Serial.println(sizeof(a[0])/sizeof(a[0][0]));')).toEqual(['24', '3', '4']);
+  });
+});
+
+describe('signed char is a number, and sizeof(pointer)', () => {
+  it('signed char wraps at 8 bits and prints as a number', () => {
+    expect(uno('', 'signed char c = 200; Serial.println(c); signed char d = 127; d++; Serial.println(d);')).toEqual(['-56', '-128']);
+  });
+  it('signed char arrays, struct members and casts wrap', () => {
+    expect(uno('struct S { signed char v; };', 'signed char a[2] = {200, 3}; a[1] += 130; Serial.println(a[0]); Serial.println(a[1]); S s = {200}; Serial.println(s.v); Serial.println((signed char)130);')).toEqual(['-56', '-123', '-56', '-126']);
+  });
+  it('plain char still prints as a character, unsigned char as its code after arithmetic', () => {
+    expect(uno('', 'char k = 65; Serial.println(k); unsigned char u = 255; u++; Serial.println(u);')).toEqual(['A', '0']);
+  });
+  it('sizeof(pointer variable) is the pointer size: 2 on Uno, 4 on ESP32', () => {
+    expect(uno('', 'const char* p = "hi"; int x = 1; int* q = &x; Serial.println(sizeof(p)); Serial.println(sizeof(q));')).toEqual(['2', '2']);
+    expect(esp('', 'const char* p = "hi"; Serial.println(sizeof(p)); char b[6] = "hello"; Serial.println(sizeof(b));')).toEqual(['4', '6']);
+  });
+});
+
+describe('plain char signedness by chip; pointer arrays; initialiser guards', () => {
+  it('Uno: plain char is signed (200 -> -56, 127++ -> -128, c<0, array element)', () => {
+    expect(uno('', 'char c = 200; int x = c; Serial.println(x); char d = 127; d++; int y = d; Serial.println(y); Serial.println(c < 0); char a[2] = {200, 3}; int z = a[0]; Serial.println(z); Serial.println(a[0] < 0);')).toEqual(['-56', '-128', '1', '-56', '1']);
+  });
+  it('Uno: a char still prints as its character, and a char compares equal to itself', () => {
+    expect(uno('', 'char k = 65; Serial.println(k); Serial.println(k == \'A\'); Serial.println(k + 1);')).toEqual(['A', '1', '66']);
+  });
+  it('ESP32: plain char stays unsigned (200 stays 200)', () => {
+    expect(esp('', 'char c = 200; int x = c; Serial.println(x); Serial.println(c < 0);')).toEqual(['200', '0']);
+  });
+  it('sizeof of a pointer array: 6 for 3 pointers on Uno, 12 on ESP32', () => {
+    expect(uno('', 'const char* t[3] = {"a", "b", "c"}; Serial.println(sizeof(t)); Serial.println(sizeof(t)/sizeof(t[0]));')).toEqual(['6', '3']);
+    expect(esp('', 'const char* t[3] = {"a", "b", "c"}; Serial.println(sizeof(t)); Serial.println(sizeof(t[0]));')).toEqual(['12', '4']);
+  });
+  it('1-wide arrays and empty strings take the same paths', () => {
+    expect(esp('', 'uint8_t a[1] = {300}; Serial.println(a[0]); int8_t b[1] = {200}; Serial.println(b[0]);')).toEqual(['44', '-56']);
+    expect(uno('', 'char e[] = ""; Serial.println(sizeof(e)); char one[1] = ""; Serial.println(sizeof(one));')).toEqual(['1', '1']);
+  });
+  it('initialiser wrap by width: uint16 70000 -> 4464; float arrays keep their value', () => {
+    expect(esp('', 'uint16_t w[1] = {70000}; Serial.println(w[0]); float f[1] = {300.5}; Serial.println(f[0]); bool q[2] = {5, 0}; Serial.println(q[0]);')).toEqual(['4464', '300.50', '1']);
+  });
+});
+
+describe('char == int literal uses the numeric value of the char', () => {
+  it('Uno: signed char 200 is -56, so == 200 is false and == -56 is true', () => {
+    expect(uno('', 'char c = 200; Serial.println(c == 200); Serial.println(c == -56); Serial.println(c != 200);')).toEqual(['0', '1', '1']);
+  });
+  it('Uno: != and ordering follow the signed value', () => {
+    expect(uno('', 'char c = 200; Serial.println(c != -56); Serial.println(c > 100); Serial.println(c < 0); Serial.println(c <= -56); Serial.println(c >= -55); Serial.println(c >= -56);')).toEqual(['0', '0', '1', '1', '0', '1']);
+  });
+  it('ESP32: != and ordering follow the unsigned value', () => {
+    expect(esp('', 'char c = 200; Serial.println(c != 200); Serial.println(c > 100); Serial.println(c < 0);')).toEqual(['0', '1', '0']);
+  });
+  it('ESP32: unsigned char, == 200 is true', () => {
+    expect(esp('', 'char c = 200; Serial.println(c == 200); Serial.println(c == -56);')).toEqual(['1', '0']);
+  });
+  it('char vs char literal and ordinary ASCII compare as before', () => {
+    expect(uno('', 'char c = 65; Serial.println(c == \'A\'); Serial.println(c == 65); Serial.println(c == 66); char e = 200; Serial.println(e == e);')).toEqual(['1', '1', '0', '1']);
+  });
+  it('switch on a char uses the same rule', () => {
+    expect(uno('', 'char c = 200; switch(c){ case 200: Serial.println("u"); break; case -56: Serial.println("s"); break; }')).toEqual(['s']);
+  });
+});
+
+describe('char equality survivors: char labels in switch, char vs one-char string values', () => {
+  it('switch on a char matches char labels (char vs char objects)', () => {
+    expect(uno('', 'char c = \'b\'; switch(c){ case \'a\': Serial.println("A"); break; case \'b\': Serial.println("B"); break; default: Serial.println("none"); }')).toEqual(['B']);
+  });
+  it('char equals the first character read from a string', () => {
+    expect(uno('', 'char c = \'A\'; const char* p = "A"; Serial.println(c == *p); Serial.println(c == p[0]); String s = "AB"; Serial.println(c == s.charAt(0)); Serial.println(c == s[1]);')).toEqual(['1', '1', '1', '0']);
+  });
+});
