@@ -5,7 +5,7 @@ import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
-const card = (k: string) => readFileSync(`${__dirname}/../../docs/validation/${k}.md`, 'utf8');
+const card = (k: string) => readFileSync(`${__dirname}/../../docs/validation/boards/${k}.md`, 'utf8');
 const ledger = readFileSync(`${__dirname}/../../docs/ledgers/sources.json`, 'utf8');
 const gpios = (k: string) => getBoardDefinition(k).pins.filter((p: any) => p.gpioNumber !== undefined).map((p: any) => p.gpioNumber as number);
 const note = (k: string, g: number) => String((getBoardDefinition(k).pins.find((p: any) => p.gpioNumber === g) as any)?.strappingNote ?? '');
@@ -95,6 +95,7 @@ describe.each([['esp32-s3-n16r8', 'DevKitC-1'], ['esp32-s3-cam-n16r8', 'UNVERIFI
     const t = card(k);
     const urls = (/^## Sources[\s\S]*?(?=^## )/m.exec(t)![0].match(/https?:\/\/[^\s,)]+/g) ?? []).map((u) => u.replace(/[.;]+$/, ''));
     expect(urls.length).toBeGreaterThan(0);
+    for (const h of ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status']) expect(t).toMatch(new RegExp(`^## ${h}\\b`, 'm'));
     for (const u of urls) expect(ledger).toContain(u);
   });
 });

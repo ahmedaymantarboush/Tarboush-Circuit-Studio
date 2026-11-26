@@ -74,15 +74,16 @@ for (const m of validateKnownGaps(gaps, { exists: (rel) => fs.existsSync(path.jo
 
 // ---- validation cards ----
 const REQUIRED = ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status'];
-const vdir = path.join(root, 'docs/validation');
-for (const f of fs.existsSync(vdir) ? fs.readdirSync(vdir) : []) {
+// Part cards live in docs/validation; board (MCU) cards live in docs/validation/boards (catalogAudit only knows component kinds).
+const vdirs = [path.join(root, 'docs/validation'), path.join(root, 'docs/validation/boards')];
+for (const [vdir, f] of vdirs.flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d).map((x) => [d, x]) : []))) {
   if (!f.endsWith('.md') || ['TEMPLATE.md', 'README.md'].includes(f)) continue;
   const text = fs.readFileSync(path.join(vdir, f), 'utf8');
-  for (const h of REQUIRED) if (!new RegExp(`^## ${h}\\b`, 'm').test(text)) err(`docs/validation/${f}: missing "## ${h}" section`);
+  for (const h of REQUIRED) if (!new RegExp(`^## ${h}\\b`, 'm').test(text)) err(`docs/validation/${path.relative(path.join(root, "docs/validation"), path.join(vdir, f))}: missing "## ${h}" section`);
   const m = /^## Accuracy label\s*\n+\s*`?([a-z-]+)`?/m.exec(text);
-  if (!m || !ACCURACY.includes(m[1])) err(`docs/validation/${f}: Accuracy label must be one of ${ACCURACY.join(' / ')}`);
-  if (m && m[1] === 'vendor-model' && !/\.(lib|mod|cir|sp|sub)\b|vendor/i.test((/^## Sources[\s\S]*?(?=^## )/m.exec(text) ?? [''])[0])) err(`docs/validation/${f}: vendor-model needs a vendor model file/source in Sources`);
-  if (/PLACEHOLDER|TODO/.test(text)) err(`docs/validation/${f}: unfinished (TODO/PLACEHOLDER)`);
+  if (!m || !ACCURACY.includes(m[1])) err(`docs/validation/${path.relative(path.join(root, "docs/validation"), path.join(vdir, f))}: Accuracy label must be one of ${ACCURACY.join(' / ')}`);
+  if (m && m[1] === 'vendor-model' && !/\.(lib|mod|cir|sp|sub)\b|vendor/i.test((/^## Sources[\s\S]*?(?=^## )/m.exec(text) ?? [''])[0])) err(`docs/validation/${path.relative(path.join(root, "docs/validation"), path.join(vdir, f))}: vendor-model needs a vendor model file/source in Sources`);
+  if (/PLACEHOLDER|TODO/.test(text)) err(`docs/validation/${path.relative(path.join(root, "docs/validation"), path.join(vdir, f))}: unfinished (TODO/PLACEHOLDER)`);
 }
 
 if (errors.length) { console.error(errors.map((e) => `- ${e}`).join('\n')); console.error(`\nledgers: ${errors.length} problem(s)`); process.exit(1); }
