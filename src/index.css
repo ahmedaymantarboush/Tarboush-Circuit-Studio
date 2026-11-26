@@ -1,5 +1,9 @@
 :root {
   color-scheme: dark;
+  --acc-vendor: #4ade80;
+  --acc-generic: #38bdf8;
+  --acc-ideal: #a78bfa;
+  --acc-visual: #fbbf24;
   --bg-deep: #0D1017;
   --bg-panel: #141821;
   --bg-elevated: #181C24;
@@ -481,6 +485,10 @@ button {
 /* Light Theme Override */
 [data-theme='light'] {
   color-scheme: light;
+  --acc-vendor: #15803d;
+  --acc-generic: #0369a1;
+  --acc-ideal: #6d28d9;
+  --acc-visual: #b45309;
   --logo-chip: #0f172a;
   --logo-ac: #e8772e;
   --logo-eye: #ffffff;

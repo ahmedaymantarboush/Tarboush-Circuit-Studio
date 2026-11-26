@@ -27,9 +27,9 @@ export const ACCURACY_TEXT: Record<'EN' | 'AR', Record<Accuracy, string>> = {
     unvalidated: 'Not validated',
   },
   AR: {
-    'vendor-model': 'نموذج الشركة المصنّعة',
-    'generic-model': 'نموذج عام من قيم الداتاشيت',
-    ideal: 'نموذج مثالي ومبسّط',
+    'vendor-model': 'موديل الشركة المصنّعة',
+    'generic-model': 'موديل عام من قيم الداتاشيت',
+    ideal: 'موديل مثالي ومبسّط',
     'visual-only': 'شكل بس، مش بتتحاكى',
     unvalidated: 'لسه ماتراجعش',
   },
