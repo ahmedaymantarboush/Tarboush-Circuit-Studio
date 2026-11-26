@@ -84,4 +84,12 @@ describe('solver is loud about parts it cannot model', () => {
         wire('5', ['u', 'OUT'], ['rl', 'A']), wire('6', ['rl', 'B'], ['g', 'GND']), wire('7', ['v2', 'GND'], ['g', 'GND']), wire('8', ['v', 'GND'], ['g', 'GND'])]), 3);
     expect(near(tel.nodeVoltages['u:OUT'], 7.5, 0.02)).toBe(true);
   });
+  it('a dual op-amp definition that has OUT2 but lacks IN2+ or IN2- raises a pin-mismatch fault naming the missing pin instead of silently reading 0 V', () => {
+    const pins = ['IN1+', 'IN1-', 'OUT1', 'VCC', 'OUT2', 'IN2+'].map((id, n) => ({ id, label: id, x: 0, y: n }));
+    const custom = [{ kind: 'bad-dual', name: 'bad', category: 'Active', behavior: 'opamp', pins, defaultProps: {} }] as any;
+    const tel = solveCircuitElectricalNetwork(base('bad-dual'), {}, createSpiceMemory(), 0.02, [], custom);
+    const f = tel.faults.find((x: any) => x.id === 'pin-mismatch-q');
+    expect(f?.severity).toBe('critical');
+    expect(f?.detail).toContain('no IN2-');
+  });
 });

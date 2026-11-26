@@ -322,7 +322,7 @@ export function solveCircuitElectricalNetwork(
     {
       const need = def.behavior === 'transistor-npn' || def.behavior === 'transistor-pnp' ? ['B', 'C', 'E']
         : def.behavior === 'mosfet-n' || def.behavior === 'mosfet-p' ? ['G', 'D', 'S']
-        : def.behavior === 'opamp' ? opampPinNames(def) : [];
+        : def.behavior === 'opamp' ? [...opampPinNames(def), ...(def.pins.some((p) => ['IN2+', 'IN2-', 'OUT2'].includes(p.id)) ? ['IN2+', 'IN2-', 'OUT2'] : [])] : [];
       const missing = need.filter((n) => !def.pins.some((p) => p.id === n));
       if (missing.length > 0) {
         unmodelled.add(c.id);
