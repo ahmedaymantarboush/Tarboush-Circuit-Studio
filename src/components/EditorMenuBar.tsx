@@ -30,7 +30,7 @@ import {
 import type { BoardDefinition, TcsBoard } from '../types/circuit';
 import { getBoardDefinition, isEspBoard } from '../catalog/mcuCatalog';
 import type { SiteRoute } from './SiteHeader';
-import { PLAIN_LABELS } from '../services/plainLabels';
+import { makeEB } from '../services/editorBarStrings';
 import { SpeedControl } from './SpeedControl';
 import { EmulationBadge, type EmuLevel } from './EmulationBadge';
 
@@ -220,6 +220,7 @@ export const EditorMenuBar: React.FC<Props> = ({
     </button>
   );
 
+  const t = makeEB(uiLang);
   const formattedTime = `${(simTimeMs / 1000).toFixed(2)}s`;
 
   if (isMobile) {
@@ -228,9 +229,9 @@ export const EditorMenuBar: React.FC<Props> = ({
         <div className="editor-toolbar-row" style={{ gap: 5, padding: '4px 6px' }}>
           <button className={`btn btn-sm ${isRunning ? 'btn-danger' : 'btn-success'}`} onClick={onToggleRun}>
             {isRunning ? <Pause size={13} /> : <Play size={13} />}
-            {isRunning ? 'Stop' : 'Run'}
+            {isRunning ? t('stop') : t('run')}
           </button>
-          <button className="btn btn-sm" onClick={onReset} title="Reset">
+          <button className="btn btn-sm" onClick={onReset} title={t('tipReset')}>
             <RotateCcw size={12} />
           </button>
           <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} compact />
@@ -254,14 +255,14 @@ export const EditorMenuBar: React.FC<Props> = ({
           )}
 
           {getEmulationLevel && <EmulationBadge getLevel={getEmulationLevel} getEngine={getEngine} lang={uiLang} />}
-          <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title="Add Part">
-            <Plus size={12} /> {PLAIN_LABELS.addPart}
+          <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title={t('tipAddPart')}>
+            <Plus size={12} /> {t('addPart')}
           </button>
-          <button className="btn btn-sm" onClick={onOpenHexUpload} title="Load a firmware file (.hex)">
-            {PLAIN_LABELS.loadFirmware}
+          <button className="btn btn-sm" onClick={onOpenHexUpload} title={t('tipHex')}>
+            {t('loadFirmware')}
           </button>
-          <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio} title="AI Assistant">
-            <Sparkles size={12} /> {PLAIN_LABELS.aiHelp}
+          <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio} title={t('tipAi')}>
+            <Sparkles size={12} /> {t('aiHelp')}
           </button>
         </div>
       </div>
@@ -275,122 +276,122 @@ export const EditorMenuBar: React.FC<Props> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <div style={{ position: 'relative' }}>
-              {menuBtn('file', 'File')}
+              {menuBtn('file', t('menuFile'))}
               {openMenu === 'file' && (
                 <div className="dropdown-menu">
-                  <button className="dropdown-item" onClick={() => { onNewWorkspace(); setOpenMenu(null); }}>New Workspace Wizard...</button>
-                  <button className="dropdown-item" onClick={() => { onNewAnalogWorkspace(); setOpenMenu(null); }}>New Pure Analog SPICE Circuit</button>
-                  <button className="dropdown-item" onClick={() => { onOpenUserProject(); setOpenMenu(null); }}>Open my-test-project (ESP32-S3)</button>
-                  <button className="dropdown-item" onClick={() => { onNavigate('projects'); setOpenMenu(null); }}>My Saved Projects & Custom Parts</button>
-                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('computer'); setOpenMenu(null); }}>Open Project from Folder…</button>
-                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('git'); setOpenMenu(null); }}>Open from GitHub / Git (clone, commit, push)…</button>
-                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('public'); setOpenMenu(null); }}>Open Public GitHub Repo (read-only)…</button>
-                  <button className="dropdown-item" disabled={!linkedLabel} onClick={() => { onSaveLinked(); setOpenMenu(null); }}>{linkedLabel ? `Save to ${linkedLabel}` : 'Save to linked folder / repo'}</button>
+                  <button className="dropdown-item" onClick={() => { onNewWorkspace(); setOpenMenu(null); }}>{t('newWizard')}</button>
+                  <button className="dropdown-item" onClick={() => { onNewAnalogWorkspace(); setOpenMenu(null); }}>{t('newAnalog')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenUserProject(); setOpenMenu(null); }}>{t('openSample')}</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('projects'); setOpenMenu(null); }}>{t('mySaved')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('computer'); setOpenMenu(null); }}>{t('openFolder')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('git'); setOpenMenu(null); }}>{t('openGit')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenProjectDialog('public'); setOpenMenu(null); }}>{t('openPublic')}</button>
+                  <button className="dropdown-item" disabled={!linkedLabel} onClick={() => { onSaveLinked(); setOpenMenu(null); }}>{linkedLabel ? t('saveTo', linkedLabel) : t('saveLinkedNone')}</button>
                   <div className="dropdown-sep" />
                   <label className="dropdown-item" style={{ cursor: 'pointer' }}>
-                    <FolderOpen size={13} /> Import .TCS / .JSON Project...
+                    <FolderOpen size={13} /> {t('importTcs')}
                     <input type="file" accept=".tcs,.vlx,.json" hidden onChange={(e) => { onImportTcs(e); setOpenMenu(null); }} />
                   </label>
-                  <button className="dropdown-item" onClick={() => { onSaveToBrowser(); setOpenMenu(null); }}>Save Project to Browser (Ctrl+S)</button>
-                  <button className="dropdown-item" onClick={() => { onSaveTcs(); setOpenMenu(null); }}>Download Project (.TCS)</button>
+                  <button className="dropdown-item" onClick={() => { onSaveToBrowser(); setOpenMenu(null); }}>{t('saveBrowser')}</button>
+                  <button className="dropdown-item" onClick={() => { onSaveTcs(); setOpenMenu(null); }}>{t('downloadTcs')}</button>
                   <div className="dropdown-sep" />
-                  <button className="dropdown-item" onClick={() => { onExportBom(); setOpenMenu(null); }}>Export BOM (.CSV → Mouser/DigiKey)</button>
-                  <button className="dropdown-item" onClick={() => { onExportPng(); setOpenMenu(null); }}>Export Schematic Image (.PNG)</button>
-                  <button className="dropdown-item" onClick={() => { onExportSvg(); setOpenMenu(null); }}>Export Schematic Vector (.SVG)</button>
-                  <button className="dropdown-item" onClick={() => { onExportSpice(); setOpenMenu(null); }}>Export SPICE Netlist (.CIR)</button>
-                  <button className="dropdown-item" onClick={() => { onExportKicad(); setOpenMenu(null); }}>Export KiCad Netlist (.NET)</button>
-                  <button className="dropdown-item" onClick={() => { onExportReport(); setOpenMenu(null); }}>Export Engineering Report (.MD)</button>
+                  <button className="dropdown-item" onClick={() => { onExportBom(); setOpenMenu(null); }}>{t('exportBom')}</button>
+                  <button className="dropdown-item" onClick={() => { onExportPng(); setOpenMenu(null); }}>{t('exportPng')}</button>
+                  <button className="dropdown-item" onClick={() => { onExportSvg(); setOpenMenu(null); }}>{t('exportSvg')}</button>
+                  <button className="dropdown-item" onClick={() => { onExportSpice(); setOpenMenu(null); }}>{t('exportSpice')}</button>
+                  <button className="dropdown-item" onClick={() => { onExportKicad(); setOpenMenu(null); }}>{t('exportKicad')}</button>
+                  <button className="dropdown-item" onClick={() => { onExportReport(); setOpenMenu(null); }}>{t('exportReport')}</button>
                 </div>
               )}
             </div>
 
             <div style={{ position: 'relative' }}>
-              {menuBtn('edit', 'Edit')}
+              {menuBtn('edit', t('menuEdit'))}
               {openMenu === 'edit' && (
                 <div className="dropdown-menu">
-                  <button className="dropdown-item" disabled={!canUndo} onClick={() => { onUndo(); setOpenMenu(null); }}>Undo Circuit Change (Ctrl+Z)</button>
-                  <button className="dropdown-item" disabled={!canRedo} onClick={() => { onRedo(); setOpenMenu(null); }}>Redo Circuit Change (Ctrl+Y)</button>
+                  <button className="dropdown-item" disabled={!canUndo} onClick={() => { onUndo(); setOpenMenu(null); }}>{t('undoMenu')}</button>
+                  <button className="dropdown-item" disabled={!canRedo} onClick={() => { onRedo(); setOpenMenu(null); }}>{t('redoMenu')}</button>
                   <div className="dropdown-sep" />
-                  <button className="dropdown-item" onClick={() => { onFormatCode(); setOpenMenu(null); }}>Format Active Source Code</button>
-                  <button className="dropdown-item" onClick={() => { onAutoWireSelected(); setOpenMenu(null); }}>Smart Auto-Wire Selected Part (W)</button>
+                  <button className="dropdown-item" onClick={() => { onFormatCode(); setOpenMenu(null); }}>{t('formatCode')}</button>
+                  <button className="dropdown-item" onClick={() => { onAutoWireSelected(); setOpenMenu(null); }}>{t('autoWire')}</button>
                 </div>
               )}
             </div>
 
             <div style={{ position: 'relative' }}>
-              {menuBtn('view', 'View')}
+              {menuBtn('view', t('menuView'))}
               {openMenu === 'view' && (
                 <div className="dropdown-menu">
                   <button className="dropdown-item" onClick={() => { onChangeViewMode('code'); setOpenMenu(null); }}>
-                    {viewMode === 'code' ? '✓ ' : '  '}Layout: Code IDE Only
+                    {viewMode === 'code' ? '✓ ' : '  '}{t('layoutCode')}
                   </button>
                   <button className="dropdown-item" onClick={() => { onChangeViewMode('both'); setOpenMenu(null); }}>
-                    {viewMode === 'both' ? '✓ ' : '  '}Layout: Split (Code + Circuit)
+                    {viewMode === 'both' ? '✓ ' : '  '}{t('layoutSplit')}
                   </button>
                   <button className="dropdown-item" onClick={() => { onChangeViewMode('circuit'); setOpenMenu(null); }}>
-                    {viewMode === 'circuit' ? '✓ ' : '  '}Layout: Full Canvas Circuit
+                    {viewMode === 'circuit' ? '✓ ' : '  '}{t('layoutCircuit')}
                   </button>
                   <div className="dropdown-sep" />
                   <button className="dropdown-item" onClick={() => { onToggleExplorer(); setOpenMenu(null); }}>
-                    {explorerOpen ? '✓ ' : '  '}File Explorer Sidebar
+                    {explorerOpen ? '✓ ' : '  '}{t('explorerSide')}
                   </button>
                   <button className="dropdown-item" onClick={() => { onToggleBottomDock(); setOpenMenu(null); }}>
-                    {bottomDockOpen ? '✓ ' : '  '}Compiler & Instruments Dock
+                    {bottomDockOpen ? '✓ ' : '  '}{t('dockToggle')}
                   </button>
                   <button className="dropdown-item" onClick={() => { onToggleElectricalOverlay(); setOpenMenu(null); }}>
-                    {showElectricalOverlay ? '✓ ' : '  '}Live Voltage Badges on Wires
+                    {showElectricalOverlay ? '✓ ' : '  '}{t('voltBadges')}
                   </button>
                   <button className="dropdown-item" onClick={() => { onToggleSnapToGrid(); setOpenMenu(null); }}>
-                    {snapToGrid ? '✓ ' : '  '}Snap Components to Grid
+                    {snapToGrid ? '✓ ' : '  '}{t('snapGrid')}
                   </button>
                 </div>
               )}
             </div>
 
             <div style={{ position: 'relative' }}>
-              {menuBtn('simulate', 'Simulate')}
+              {menuBtn('simulate', t('menuSimulate'))}
               {openMenu === 'simulate' && (
                 <div className="dropdown-menu">
-                  <button className="dropdown-item" onClick={() => { onCompile(); setOpenMenu(null); }}>Compile & Check Syntax</button>
-                  <button className="dropdown-item" onClick={() => { onToggleRun(); setOpenMenu(null); }}>{isRunning ? 'Stop Simulation' : 'Run Simulation (Space)'}</button>
-                  <button className="dropdown-item" onClick={() => { onStep(); setOpenMenu(null); }}>Step +50 ms</button>
-                  <button className="dropdown-item" onClick={() => { onReset(); setOpenMenu(null); }}>Reset All MCUs & SPICE</button>
+                  <button className="dropdown-item" onClick={() => { onCompile(); setOpenMenu(null); }}>{t('compileCheck')}</button>
+                  <button className="dropdown-item" onClick={() => { onToggleRun(); setOpenMenu(null); }}>{isRunning ? t('stopSim') : t('runSim')}</button>
+                  <button className="dropdown-item" onClick={() => { onStep(); setOpenMenu(null); }}>{t('step50')}</button>
+                  <button className="dropdown-item" onClick={() => { onReset(); setOpenMenu(null); }}>{t('resetAll')}</button>
                   <div className="dropdown-sep" />
-                  {onOpenNoise && <button className="dropdown-item" onClick={() => { onOpenNoise(); setOpenMenu(null); }}>Realistic noise…</button>}
-                  <button className="dropdown-item" onClick={() => { onOpenVerify('verify'); setOpenMenu(null); }}>Pre-Flight Circuit Verification</button>
-                  <button className="dropdown-item" onClick={() => { onOpenFlashUsb(); setOpenMenu(null); }}>Flash Real Board via WebSerial USB</button>
+                  {onOpenNoise && <button className="dropdown-item" onClick={() => { onOpenNoise(); setOpenMenu(null); }}>{t('noise')}</button>}
+                  <button className="dropdown-item" onClick={() => { onOpenVerify('verify'); setOpenMenu(null); }}>{t('preflight')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenFlashUsb(); setOpenMenu(null); }}>{t('flashUsb')}</button>
                 </div>
               )}
             </div>
 
             <div style={{ position: 'relative' }}>
-              {menuBtn('tools', 'Tools')}
+              {menuBtn('tools', t('menuTools'))}
               {openMenu === 'tools' && (
                 <div className="dropdown-menu">
-                  <button className="dropdown-item" onClick={() => { onOpenPicker(); setOpenMenu(null); }}>Add Hardware Part or Board...</button>
-                  <button className="dropdown-item" onClick={() => { onOpenHexUpload(); setOpenMenu(null); }}>Upload .HEX / .UF2 / .BIN / .ELF...</button>
-                  <button className="dropdown-item" onClick={() => { onOpenSdkConfig(); setOpenMenu(null); }}>ESP-IDF sdkconfig Editor...</button>
-                  <button className="dropdown-item" onClick={() => { onOpenComponentStudio(); setOpenMenu(null); }}>Visual Component Studio (Add / Edit)</button>
-                  <button className="dropdown-item" onClick={() => { onOpenCustomChip(); setOpenMenu(null); }}>Custom Chip Builder (.chip.json + C)</button>
-                  <button className="dropdown-item" onClick={() => { onOpenToolchain(); setOpenMenu(null); }}>Toolchain &amp; Third-Party Paths…</button>
-                  <button className="dropdown-item" onClick={() => { onOpenLibraries(); setOpenMenu(null); }}>Library Manager + .ZIP / .H Upload</button>
-                  <button className="dropdown-item" onClick={() => { onOpenDatasheets(); setOpenMenu(null); }}>Live Internet Datasheet Browser</button>
-                  <button className="dropdown-item" onClick={() => { onOpenIotGateway(); setOpenMenu(null); }}>Wi-Fi & MQTT IoT Gateway</button>
-                  <button className="dropdown-item" onClick={() => { onOpenAiStudio(); setOpenMenu(null); }}>AI Circuit Agent & Tutor</button>
-                  <button className="dropdown-item" onClick={() => { onNavigate('image-to-code'); setOpenMenu(null); }}>OLED Image-to-Code Converter</button>
+                  <button className="dropdown-item" onClick={() => { onOpenPicker(); setOpenMenu(null); }}>{t('addHw')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenHexUpload(); setOpenMenu(null); }}>{t('uploadHex')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenSdkConfig(); setOpenMenu(null); }}>{t('sdkEditor')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenComponentStudio(); setOpenMenu(null); }}>{t('studioMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenCustomChip(); setOpenMenu(null); }}>{t('chipMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenToolchain(); setOpenMenu(null); }}>{t('toolchain')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenLibraries(); setOpenMenu(null); }}>{t('libMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenDatasheets(); setOpenMenu(null); }}>{t('dsMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenIotGateway(); setOpenMenu(null); }}>{t('iotMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenAiStudio(); setOpenMenu(null); }}>{t('aiMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('image-to-code'); setOpenMenu(null); }}>{t('oledMenu')}</button>
                 </div>
               )}
             </div>
 
             <div style={{ position: 'relative' }}>
-              {menuBtn('help', 'Help')}
+              {menuBtn('help', t('menuHelp'))}
               {openMenu === 'help' && (
                 <div className="dropdown-menu">
-                  <button className="dropdown-item" onClick={() => { onStartTour?.(); setOpenMenu(null); }}>Take the tour</button>
-                  <button className="dropdown-item" onClick={() => { onOpenVerify('shortcuts'); setOpenMenu(null); }}>Keyboard Shortcuts</button>
-                  <button className="dropdown-item" onClick={() => { onNavigate('docs'); setOpenMenu(null); }}>Documentation & SDK Guides</button>
-                  <button className="dropdown-item" onClick={() => { onNavigate('examples'); setOpenMenu(null); }}>16+ Circuit Examples</button>
-                  <button className="dropdown-item" onClick={() => { onOpenExtras(); setOpenMenu(null); }}>Pro Studio Feature Matrix</button>
+                  <button className="dropdown-item" onClick={() => { onStartTour?.(); setOpenMenu(null); }}>{t('tour')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenVerify('shortcuts'); setOpenMenu(null); }}>{t('shortcuts')}</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('docs'); setOpenMenu(null); }}>{t('docsMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onNavigate('examples'); setOpenMenu(null); }}>{t('examplesMenu')}</button>
+                  <button className="dropdown-item" onClick={() => { onOpenExtras(); setOpenMenu(null); }}>{t('proMatrix')}</button>
                 </div>
               )}
             </div>
@@ -415,7 +416,7 @@ export const EditorMenuBar: React.FC<Props> = ({
               className="btn btn-sm"
               style={{ border: 'none', background: 'transparent', fontWeight: 700, padding: '2px 6px' }}
               onClick={() => setEditingTitle(true)}
-              title="Click to rename project"
+              title={t('tipRename')}
             >
               {projectName}
             </button>
@@ -424,14 +425,14 @@ export const EditorMenuBar: React.FC<Props> = ({
 
         {/* Row 1 Right: Save, Share, Record, Split Layout */}
         <div className="toolbar-group">
-          <button className="btn btn-sm" onClick={onSaveToBrowser} title="Save to Browser & Local Workspace (Ctrl+S)">
-            <Save size={12} /> Save
+          <button className="btn btn-sm" onClick={onSaveToBrowser} title={t('tipSave')}>
+            <Save size={12} /> {t('save')}
           </button>
-          <button className="btn btn-sm" onClick={onOpenShare} title="Share URL & Embed Iframe">
-            <Share2 size={12} /> Share
+          <button className="btn btn-sm" onClick={onOpenShare} title={t('tipShare')}>
+            <Share2 size={12} /> {t('share')}
           </button>
-          <button className={`btn btn-sm ${isRecording ? 'btn-danger' : ''}`} onClick={onOpenRecord} title="Record Simulation Telemetry & Snapshot">
-            <Video size={12} /> {isRecording ? 'Recording...' : 'Record'}
+          <button className={`btn btn-sm ${isRecording ? 'btn-danger' : ''}`} onClick={onOpenRecord} title={t('tipRecord')}>
+            <Video size={12} /> {isRecording ? t('recording') : t('record')}
           </button>
 
           <div style={{ display: 'flex', background: 'var(--bg-deep)', borderRadius: 7, padding: 2, border: '1px solid var(--border)' }}>
@@ -440,21 +441,21 @@ export const EditorMenuBar: React.FC<Props> = ({
               style={{ border: 'none', padding: '2px 8px' }}
               onClick={() => onChangeViewMode('code')}
             >
-              <Code2 size={11} /> Code
+              <Code2 size={11} /> {t('viewCode')}
             </button>
             <button
               className={`btn btn-sm ${viewMode === 'both' ? 'btn-primary' : ''}`}
               style={{ border: 'none', padding: '2px 8px' }}
               onClick={() => onChangeViewMode('both')}
             >
-              Split
+              {t('viewSplit')}
             </button>
             <button
               className={`btn btn-sm ${viewMode === 'circuit' ? 'btn-primary' : ''}`}
               style={{ border: 'none', padding: '2px 8px' }}
               onClick={() => onChangeViewMode('circuit')}
             >
-              <Activity size={11} /> Circuit
+              <Activity size={11} /> {t('viewCircuit')}
             </button>
           </div>
         </div>
@@ -464,31 +465,31 @@ export const EditorMenuBar: React.FC<Props> = ({
       <div className="editor-toolbar-row">
         {/* Left: Compile, Run, Timer, Step, Reset, Verify */}
         <div className="toolbar-group">
-          <button className="btn btn-sm" onClick={onCompile} title="Compile Firmware & Validate Netlist">
-            <Check size={13} color="#4ade80" /> {PLAIN_LABELS.check}
+          <button className="btn btn-sm" onClick={onCompile} title={t('tipCompile')}>
+            <Check size={13} color="#4ade80" /> {t('check')}
           </button>
           <button className={`btn btn-sm ${isRunning ? 'btn-danger' : 'btn-success'}`} onClick={onToggleRun}>
             {isRunning ? <Pause size={13} /> : <Play size={13} />}
-            {isRunning ? 'Stop' : 'Compile & Run'}
+            {isRunning ? t('stop') : t('compileRun')}
           </button>
-          <span className="chip mono" title="Simulated MCU Clock">
+          <span className="chip mono" title={t('tipClock')}>
             {formattedTime}
           </span>
-          <button className="btn btn-sm" onClick={onStep} title="Step +50ms">
+          <button className="btn btn-sm" onClick={onStep} title={t('tipStep')}>
             <StepForward size={12} />
           </button>
-          <button className="btn btn-sm" onClick={onReset} title="Reset Simulation">
+          <button className="btn btn-sm" onClick={onReset} title={t('tipResetSim')}>
             <RotateCcw size={12} />
           </button>
-          <button className="btn btn-sm" disabled={!canUndo} onClick={onUndo} title="Undo (Ctrl+Z)" aria-label={PLAIN_LABELS.undo}>
-            <Undo2 size={12} /> {PLAIN_LABELS.undo}
+          <button className="btn btn-sm" disabled={!canUndo} onClick={onUndo} title={t('tipUndo')} aria-label={t('undo')}>
+            <Undo2 size={12} /> {t('undo')}
           </button>
-          <button className="btn btn-sm" disabled={!canRedo} onClick={onRedo} title="Redo (Ctrl+Y)" aria-label={PLAIN_LABELS.redo}>
-            <Redo2 size={12} /> {PLAIN_LABELS.redo}
+          <button className="btn btn-sm" disabled={!canRedo} onClick={onRedo} title={t('tipRedo')} aria-label={t('redo')}>
+            <Redo2 size={12} /> {t('redo')}
           </button>
           <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} />
-          <button className="btn btn-sm" onClick={() => onOpenVerify('verify')} title="Pre-Flight Electrical Verification">
-            <ShieldCheck size={12} color="#4ade80" /> {PLAIN_LABELS.checkCircuit}
+          <button className="btn btn-sm" onClick={() => onOpenVerify('verify')} title={t('tipPre')}>
+            <ShieldCheck size={12} color="#4ade80" /> {t('checkCircuit')}
           </button>
         </div>
 
@@ -516,56 +517,56 @@ export const EditorMenuBar: React.FC<Props> = ({
                     onOpenBoardOptions(b.id);
                   }}
                   style={{ background: 'transparent', border: 'none', padding: 1, display: 'inline-flex', alignItems: 'center', color: 'var(--text-muted)' }}
-                  title="Board Settings"
+                  title={t('tipBoardSet')}
                 >
                   <Settings size={11} />
                 </button>
               </div>
             );
           })}
-          <button className="btn btn-sm" onClick={onOpenPicker} title="Add Another MCU Board to Multi-Board Simulation">
-            <Plus size={11} /> {PLAIN_LABELS.addBoard}
+          <button className="btn btn-sm" onClick={onOpenPicker} title={t('tipAddBoard')}>
+            <Plus size={11} /> {t('addBoard')}
           </button>
         </div>
 
         {/* Right: Quick Component, HEX, SDK, Custom Part, Datasheet, USB Flash, AI, Console */}
         <div className="toolbar-group">
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker}>
-            <Plus size={12} /> {PLAIN_LABELS.addPart}
+            <Plus size={12} /> {t('addPart')}
           </button>
           <button className="btn btn-sm" onClick={onOpenHexUpload}>
-            <Upload size={12} /> {PLAIN_LABELS.loadFirmware}
+            <Upload size={12} /> {t('loadFirmware')}
           </button>
           {activeBoardDef && isEspBoard(activeBoardDef) && (
             <button className="btn btn-sm btn-warning" onClick={onOpenSdkConfig}>
-              <Sliders size={11} /> {PLAIN_LABELS.espSettings}
+              <Sliders size={11} /> {t('espSettings')}
             </button>
           )}
           <button className="btn btn-sm" onClick={onOpenLibraries}>
-            <Package size={12} /> {PLAIN_LABELS.libraries}
+            <Package size={12} /> {t('libraries')}
           </button>
-          <button className="btn btn-sm" onClick={onOpenComponentStudio} title="Easy Component Builder & Editor">
-            <Wrench size={12} /> {PLAIN_LABELS.buildPart}
+          <button className="btn btn-sm" onClick={onOpenComponentStudio} title={t('tipBuildPart')}>
+            <Wrench size={12} /> {t('buildPart')}
           </button>
-          <button className="btn btn-sm" onClick={onOpenCustomChip} title="Custom IC Chip Builder">
-            <Cpu size={12} /> {PLAIN_LABELS.buildChip}
+          <button className="btn btn-sm" onClick={onOpenCustomChip} title={t('tipChip')}>
+            <Cpu size={12} /> {t('buildChip')}
           </button>
           <button className="btn btn-sm" onClick={onOpenDatasheets}>
-            <BookOpen size={12} /> {PLAIN_LABELS.datasheets}
+            <BookOpen size={12} /> {t('datasheets')}
           </button>
-          <button className="btn btn-sm" onClick={onOpenFlashUsb} title="Flash Real Board over WebSerial USB">
-            <Usb size={12} /> {PLAIN_LABELS.sendToBoard}
+          <button className="btn btn-sm" onClick={onOpenFlashUsb} title={t('tipFlash')}>
+            <Usb size={12} /> {t('sendToBoard')}
           </button>
-          <button className="btn btn-sm" onClick={onOpenIotGateway} title="Virtual Wi-Fi & MQTT Gateway">
+          <button className="btn btn-sm" onClick={onOpenIotGateway} title={t('tipIot')}>
             <Wifi size={12} />
           </button>
           <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio}>
-            <Sparkles size={12} /> {PLAIN_LABELS.aiHelp}
+            <Sparkles size={12} /> {t('aiHelp')}
           </button>
           <button
             className={`btn btn-sm ${bottomDockOpen ? 'btn-primary' : ''}`}
             onClick={onToggleBottomDock}
-            title="Toggle Output Console & Oscilloscope Dock"
+            title={t('tipDock')}
           >
             <Terminal size={12} />
           </button>

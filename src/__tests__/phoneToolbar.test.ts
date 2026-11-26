@@ -4,7 +4,7 @@ import path from 'node:path';
 
 // On a 390px phone the board picker in the editor toolbar was squeezed to 12px wide (five items on one nowrap row).
 const src = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'EditorMenuBar.tsx'), 'utf8');
-const phoneRow = src.slice(src.indexOf('<div className="editor-toolbar-row"'), src.indexOf('PLAIN_LABELS.aiHelp'));
+const phoneRow = src.slice(src.indexOf('<div className="editor-toolbar-row"'), src.indexOf("t('aiHelp')"));
 
 describe('phone editor toolbar keeps the board picker usable', () => {
   it('the row wraps instead of squeezing its buttons', () => {
