@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { MCU_CATALOG } from '../catalog/mcuCatalog';
+import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
+
+// SparkFun Arduino Pro Mini 328 datasheet PDF (https://cdn.sparkfun.com/assets/d/5/2/f/0/ProMini16MHzv2.pdf), opened 2026-11-26:
+// left edge TX0 RXI RST GND 2..9, right edge RAW GND RST VCC A3 A2 A1 A0 13 12 11 10, A4/A5/A6/A7 on the inner pads, "User (D13): Green" LED,
+// "Raw: 5V-16V", "VCC: 5V". The board has no USB, no 3V3 pin, no AREF pad and no 5V pin. The 3.3V/8MHz board is the same PCB.
+const kinds = ['arduino-pro-mini-5v', 'arduino-pro-mini-3v3'];
+const def = (k: string) => MCU_CATALOG.find((b) => b.kind === k)!;
+const col = (k: string, side: 'left' | 'right') => def(k).pins.filter((p) => p.side === side).sort((a, b) => a.offset - b.offset).map((p) => p.id);
+
+describe.each(kinds)('%s header', (k) => {
+  it('left edge is TX0, RX1, RST, GND, D2..D9', () => {
+    expect(col(k, 'left')).toEqual(['D1', 'D0', 'RST', 'GND', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9']);
+  });
+  it('right edge is RAW, GND, RST, VCC, A3..A0, D13..D10, then the inner pads A4..A7', () => {
+    expect(col(k, 'right')).toEqual(['RAW', 'GND2', 'RST2', 'VCC', 'A3', 'A2', 'A1', 'A0', 'D13', 'D12', 'D11', 'D10', 'A4', 'A5', 'A6', 'A7']);
+  });
+  it('has no 3V3, 5V, VIN or AREF pin (the real board has none)', () => {
+    const ids = def(k).pins.map((p) => p.id);
+    for (const bad of ['3V3', '5V', 'VIN', 'AREF']) expect(ids).not.toContain(bad);
+  });
+  it('is not a USB board and its LED is D13', () => {
+    expect(def(k).hasUsb).toBeFalsy();
+    expect(def(k).builtInLedGpio).toBe(13);
+  });
+  it('A6 and A7 are analog-input only', () => {
+    for (const id of ['A6', 'A7']) expect(def(k).pins.find((p) => p.id === id)!.inputOnly).toBe(true);
+  });
+});
+
+describe('Pro Mini supply pin through the solver', () => {
+  const vcc = (kind: string) => {
+    const p: any = { format: 'tarboush-project', version: 1, exportedAt: '', name: 'pm', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [] }, components: [{ id: 'r', kind: 'resistor', x: 0, y: 0, props: { resistance: 10000 } }],
+      wires: [{ id: 'w1', from: { nodeId: 'b', pinId: 'VCC' }, to: { nodeId: 'r', pinId: 'A' } }, { id: 'w2', from: { nodeId: 'b', pinId: 'GND' }, to: { nodeId: 'r', pinId: 'B' } }] };
+    return solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, [], []).nodeVoltages['b:VCC'];
+  };
+  it('VCC is 5 V on the 5 V board and 3.3 V on the 3.3 V board', () => {
+    expect(vcc('arduino-pro-mini-5v')).toBeCloseTo(5, 1);
+    expect(vcc('arduino-pro-mini-3v3')).toBeCloseTo(3.3, 1);
+  });
+});
