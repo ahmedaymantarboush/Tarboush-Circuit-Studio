@@ -83,6 +83,8 @@ export interface SolveOptions {
   powerProbe?: boolean;
   /** Internal: sensor power decided by the first probe, used by the second (relay) probe. */
   sensorPowered?: Record<string, { on: boolean; supply: number; gnd: number }>;
+  /** Internal (PWM probes): every PWM pin is held at its supply ('on') or at 0 V ('off') instead of its mean voltage. */
+  pwmForce?: 'on' | 'off';
 }
 
 /** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
@@ -517,7 +519,8 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
-  // Power probes: at most two extra solves per pass (four on a frame that also has a DC prepass), shared by sensors and relays, run on cloned memory: a real transient step in a transient pass, a DC solve in the DC pass.
+  // Probe budget, one place for all of it, run on cloned memory (a real transient step in a transient pass, a DC solve in the DC pass). Per pass at most four extra solves: probe A (sensors off), probe B (relays and PWM see the sensor decisions),
+  // PWM-on and PWM-off (only with a PWM pin of duty 0 < d < 1 that reaches an LED). A frame with a DC prepass adds the DC pass's own probes (at most two, no PWM probes in DC), six in all. A probe never starts a probe.
   const gatedSensors = [...compMap.values()].filter(({ comp, def }) => def.behavior === 'analog-sensor' && SENSOR_SUPPLY[comp.kind]);
   const runProbe = (extra: SolveOptions) => {
     probeStats.solves++;
@@ -549,9 +552,10 @@ export function solveCircuitElectricalNetwork(
     return { on, supply: Number.isFinite(supply) ? supply : 0, gnd: Number.isFinite(gnd) ? gnd : 0, range, ok };
   };
   /** Probe for relay inputs: sensors on per probe A's decisions, so a sensor output can drive a relay input. */
+  const sensorDecisions = () => Object.fromEntries([...compMap.values()].filter(({ def }) => def.behavior === 'analog-sensor').map(({ comp }) => { const r = sensorPower(comp); return [comp.id, { on: r.on, supply: r.supply, gnd: r.gnd }]; }));
   const relayProbeT = () => {
     if (gatedSensors.length === 0) return probeA();
-    return (probeBT ??= runProbe({ sensorPowered: Object.fromEntries([...compMap.values()].filter(({ def }) => def.behavior === 'analog-sensor').map(({ comp }) => { const r = sensorPower(comp); return [comp.id, { on: r.on, supply: r.supply, gnd: r.gnd }]; })) }));
+    return (probeBT ??= runProbe({ sensorPowered: sensorDecisions() }));
   };
   // First pass: check relay coil energization using rough VCC/GND presence
   for (const { comp, def } of compMap.values()) {
@@ -701,6 +705,8 @@ export function solveCircuitElectricalNetwork(
   // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
   const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
   const hallDrive = new Map<string, number>();
+  const pwmNodes = new Set<number>(); // nets driven by a PWM pin with 0 < duty < 1 (duty 0 and 1 are plain levels and stay byte-identical)
+  const pwmDutyAt = new Map<number, number>();
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -739,9 +745,11 @@ export function solveCircuitElectricalNetwork(
               isFiveVolt: drv.digitalHigh && def.operatingVoltage >= 4.5,
             });
           } else if (drv.mode === 'pwm') {
+            const duty = Math.max(0, Math.min(1, drv.pwmDuty));
+            if (duty > 0 && duty < 1 && nIdx > 0) { pwmNodes.add(nIdx); pwmDutyAt.set(nIdx, duty); }
             voltageSources.push({
               nodePos: nIdx,
-              voltage: def.operatingVoltage * Math.max(0, Math.min(1, drv.pwmDuty)),
+              voltage: options.pwmForce && duty > 0 && duty < 1 ? (options.pwmForce === 'on' ? def.operatingVoltage : 0) : def.operatingVoltage * duty,
               label: `${board.id}:${pin.id}`,
               ownerId: board.id,
             });
@@ -1038,6 +1046,73 @@ export function solveCircuitElectricalNetwork(
     list.push(j);
     junctionsByComp.set(compId, list);
   }
+
+  // PWM into LEDs. The main solve keeps the mean voltage on the pin (what a meter reads). An LED is not linear, so its current is the on/off average:
+  // duty x I(pin at supply) + (1 - duty) x I(pin at 0 V), from two probe solves with every PWM pin forced on, then off.
+  // A PWM pin owns an LED when the pin reaches the LED's anode or cathode net through wires and resistors only; the search stops at ground, at any other
+  // fixed-source net, and at every other part (LED, capacitor, inductor, transistor or IC pin). Two or more PWM pins on one LED: no attribution, mean-voltage
+  // result plus a warning, because their phases are unknown.
+  const pwmLed = new Map<string, number>(); // junction id -> duty
+  const pwmOnMa: Record<string, number> = {};
+  const pwmOffMa: Record<string, number> = {};
+  if (pwmNodes.size > 0 && !options.dcOp && !options.powerProbe) {
+    const barrier = new Set<number>([0]);
+    for (const k of netSourceMap.keys()) if (!pwmNodes.has(k)) barrier.add(k);
+    const adj = new Map<number, number[]>();
+    for (const { comp, def } of compMap.values()) {
+      if (def.behavior !== 'resistor') continue;
+      const a = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const b = getNetIdx(pinEndpointKey(comp.id, 'B'));
+      if (a === b) continue;
+      (adj.get(a) ?? adj.set(a, []).get(a)!).push(b);
+      (adj.get(b) ?? adj.set(b, []).get(b)!).push(a);
+    }
+    const owners = new Map<string, Set<number>>();
+    for (const start of pwmNodes) {
+      const seen = new Set<number>([start]);
+      const queue = [start];
+      while (queue.length) {
+        const n = queue.pop()!;
+        for (const m of adj.get(n) ?? []) if (!seen.has(m) && !barrier.has(m)) { seen.add(m); queue.push(m); } // a PWM net reached through a resistor joins the cluster, so every LED there ends up with two owners
+      }
+      for (const j of junctionList) {
+        if (!j.isLed) continue;
+        if (seen.has(j.nA) || seen.has(j.nK)) (owners.get(j.id) ?? owners.set(j.id, new Set()).get(j.id)!).add(start);
+      }
+    }
+    const warned = new Set<string>();
+    for (const [jid, pins] of owners) {
+      if (pins.size === 1) pwmLed.set(jid, pwmDutyAt.get([...pins][0])!);
+      else if (!warned.has(jid.split(':')[0])) {
+        const cid = jid.split(':')[0];
+        warned.add(cid);
+        faults.push({
+          id: `pwm-shared-path-${cid}`,
+          severity: 'warning',
+          title: `${cid}: two PWM pins reach this LED`,
+          detail: 'Two or more PWM pins drive this LED through resistors, and their phase is not known, so the LED current is solved from the mean pin voltages (a dim LED may show as dark).',
+          nodeIds: [cid],
+        });
+      }
+    }
+    if (pwmLed.size > 0) {
+      const given = gatedSensors.length > 0 ? sensorDecisions() : undefined;
+      const on = runProbe({ pwmForce: 'on', sensorPowered: given });
+      const off = runProbe({ pwmForce: 'off', sensorPowered: given });
+      for (const jid of pwmLed.keys()) {
+        pwmOnMa[jid] = on.junctionMa?.[jid] ?? NaN;
+        pwmOffMa[jid] = off.junctionMa?.[jid] ?? NaN;
+      }
+    }
+  }
+  /** LED current: the on/off average for a PWM-owned junction (when both probes converged), else the solved current. peak is the on-state current, which the overcurrent warning judges. */
+  const ledCurrent = (jid: string, solved: number): { avg: number; peak: number } => {
+    const d = pwmLed.get(jid);
+    const hi = pwmOnMa[jid];
+    const lo = pwmOffMa[jid];
+    if (d === undefined || !Number.isFinite(hi) || !Number.isFinite(lo)) return { avg: solved, peak: solved };
+    return { avg: d * hi + (1 - d) * lo, peak: hi };
+  };
 
   // Ebers-Moll (transport form) NPNs: two junctions + transport current, beta from the part props.
   const bjtList: Bjt[] = [];
@@ -2302,18 +2377,19 @@ export function solveCircuitElectricalNetwork(
       const vk = nodeV[nK];
       const j = junctionById.get(comp.id);
       const vak = va - vk;
-      const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+      const solvedMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+      const { avg: currentMa, peak: peakMa } = ledCurrent(comp.id, solvedMa);
       const brightness = Math.max(0, Math.min(1, currentMa / 15));
       componentStates[comp.id].currentMa = Number(currentMa.toFixed(2));
       componentStates[comp.id].brightness = Number(brightness.toFixed(3));
       componentStates[comp.id].lit = brightness > 0.05;
       totalCurrentMa += currentMa;
 
-      if (currentMa > Number(props.maxCurrentMa ?? 40)) {
+      if (peakMa > Number(props.maxCurrentMa ?? 40)) {
         faults.push({
           id: `led-overcurrent-${comp.id}`,
           severity: 'warning',
-          title: `LED Overcurrent (${comp.label ?? comp.id}: ${currentMa.toFixed(0)} mA)`,
+          title: `LED Overcurrent (${comp.label ?? comp.id}: ${peakMa.toFixed(0)} mA${peakMa !== currentMa ? ' while on' : ''})`,
           detail: `Forward current exceeds the ${Number(props.maxCurrentMa ?? 40)} mA limit! Add a 220Ω–330Ω series resistor to protect this LED.`,
           nodeIds: [comp.id],
         });
@@ -2325,11 +2401,12 @@ export function solveCircuitElectricalNetwork(
       for (let n = 1; n <= 10; n++) {
         const j = junctionById.get(`${comp.id}:s${n}`);
         const vak = nodeV[getNetIdx(pinEndpointKey(comp.id, `A${n}`))] - nodeV[getNetIdx(pinEndpointKey(comp.id, `K${n}`))];
-        const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+        const solvedMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+        const { avg: currentMa, peak: peakMa } = ledCurrent(`${comp.id}:s${n}`, solvedMa);
         const brightness = Math.max(0, Math.min(1, currentMa / 15));
         segments.push({ currentMa: Number(currentMa.toFixed(2)), brightness: Number(brightness.toFixed(3)), lit: brightness > 0.05 });
         totalCurrentMa += currentMa;
-        if (currentMa > limit) {
+        if (peakMa > limit) {
           faults.push({
             id: `led-overcurrent-${comp.id}-${n}`,
             severity: 'warning',
@@ -2365,10 +2442,11 @@ export function solveCircuitElectricalNetwork(
         const pinV = nodeV[getNetIdx(pinEndpointKey(comp.id, ch))];
         const comV = nodeV[getNetIdx(pinEndpointKey(comp.id, Boolean(props.commonAnode) ? 'VCC' : 'GND'))];
         const vak = Boolean(props.commonAnode) ? comV - pinV : pinV - comV;
-        const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+        const solvedMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
+        const { avg: currentMa, peak: peakMa } = ledCurrent(`${comp.id}:${ch}`, solvedMa);
         out[ch] = Math.round(Math.max(0, Math.min(1, currentMa / Number(props.vfCurrentMa ?? 20))) * 255);
         totalCurrentMa += currentMa;
-        if (currentMa > limit) {
+        if (peakMa > limit) {
           faults.push({
             id: `led-overcurrent-${comp.id}-${ch}`,
             severity: 'warning',
@@ -2595,6 +2673,7 @@ export function solveCircuitElectricalNetwork(
     totalCurrentMa: Number(totalCurrentMa.toFixed(1)),
     totalPowerMw: Number(totalPowerMw.toFixed(1)),
     sourceCurrentsMa,
+    ...(options.powerProbe ? { junctionMa: Object.fromEntries(junctionList.filter((j) => j.isLed).map((j) => [j.id, Math.max(0, j.isSat * (Math.exp(Math.min((nodeV[j.nA] - nodeV[j.nK]) / j.nVt, j.expMax ?? 80)) - 1) * 1000)])) } : {}),
   };
 }
 

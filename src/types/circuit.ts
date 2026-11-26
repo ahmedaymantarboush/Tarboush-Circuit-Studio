@@ -338,6 +338,8 @@ export interface CircuitTelemetry {
   totalPowerMw: number;
   /** Real current delivered by each independent voltage source (MNA branch current), key: source label. */
   sourceCurrentsMa?: Record<string, number>;
+  /** Only in a PWM probe solve: forward current of each LED junction in mA, so the caller can average the on and off states. */
+  junctionMa?: Record<string, number>;
 }
 
 export interface ProtocolEvent {
