@@ -99,7 +99,7 @@ function createVcs({ registry, getToken, urlPolicy = defaultPolicy, git = isoGit
       if (!urlPolicy.allowsClone(args.url)) throw new Error('Only https://github.com/<owner>/<repo> repositories are allowed.');
       if (fs.readdirSync(c.dir).length > 0) throw new Error('The folder must be empty to clone into it.');
       try {
-        await git.clone({ fs: c.fs, http: guardedHttp, dir: c.dir, url: args.url, ...auth });
+        await git.clone({ fs: c.fs, http: guardedHttp, dir: c.dir, url: args.url, depth: 1, ...auth }); // shallow: bounds disk use; a later pull deepens history on demand
       } catch (e) {
         for (const n of fs.readdirSync(c.dir)) fs.rmSync(path.join(c.dir, n), { recursive: true, force: true });
         throw e;
