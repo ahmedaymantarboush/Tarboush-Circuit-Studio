@@ -1,8 +1,8 @@
 // Diagnostic probe, not a test: what the pinned esp32sim.wasm does when a memory.grow is refused.
 // Usage: node scripts/probe-esp32sim-grow.mjs --wasm /path/to/esp32sim.wasm [--max-pages 400]
 //   or:  ESP32SIM_WASM=/path/to/esp32sim.wasm node scripts/probe-esp32sim-grow.mjs
-// Prints the wasm sha256 and the node version first. Probing after a trap (the alloc line) is diagnostic ONLY:
-// the application must never call the module again after a trap (see docs/notes/xtensa-s2-design.md).
+// Prints the wasm sha256 and the node version first. The probe makes no call after a trap; the application must
+// never call the module again after a trap (see docs/notes/xtensa-s2-design.md, 4.2).
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { setMemoryMax } from './wasm-limits.mjs';
