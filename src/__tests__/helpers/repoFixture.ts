@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const realRoot = path.resolve(__dirname, '../../..');
-const COPY = ['docs', 'spikes', 'src/parts', 'public', 'desktop/build', 'desktop/rootFs.cjs', 'src/assets', 'package.json'];
+const COPY = ['docs', 'spikes', 'src/parts', 'public', 'desktop', 'src/assets', 'package.json'];
 
 /** An empty temp repo root (for lint). */
 export function emptyRoot(): string { return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tcs-fixture-'))); }
@@ -17,7 +17,7 @@ export function copiedRoot(): string {
   for (const rel of COPY) {
     const from = path.join(realRoot, rel); if (!fs.existsSync(from)) continue;
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.cpSync(from, path.join(dir, rel), { recursive: true, filter: (s) => !s.includes('node_modules') });
+    fs.cpSync(from, path.join(dir, rel), { recursive: true, filter: (s) => !s.includes('node_modules') && !s.includes('desktop/vendor') && !s.includes('desktop/dist') });
   }
   return dir;
 }
