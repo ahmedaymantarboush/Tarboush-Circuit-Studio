@@ -1,4 +1,5 @@
 import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
+import { probeReading } from '../simulation/probeReading';
 import { pinLabelStyle } from '../canvas/pinLabel';
 import { insertWaypoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
@@ -1478,10 +1479,7 @@ function renderComponentVisual(
 
   // Voltage Probe & Multimeter live readout
   if (comp.kind === 'voltage-probe' || comp.kind === 'multimeter-node') {
-    const v =
-      comp.kind === 'multimeter-node'
-        ? (nodeVoltages[`${comp.id}:VPLUS`] ?? 0) - (nodeVoltages[`${comp.id}:COM`] ?? 0)
-        : nodeVoltages[`${comp.id}:IN`] ?? 0;
+    const v = probeReading(comp.kind, comp.id, nodeVoltages);
     return (
       <div
         style={{
@@ -1504,7 +1502,7 @@ function renderComponentVisual(
         <div style={{ fontSize: 9, color: '#94a3b8' }}>
           {comp.kind === 'multimeter-node' ? 'DMM DC' : 'PROBE'}
         </div>
-        <div>{v.toFixed(2)} V</div>
+        <div>{v === null ? 'open' : `${v.toFixed(2)} V`}</div>
       </div>
     );
   }
