@@ -62,6 +62,9 @@ class UnionFind {
 /** ngspice default convergence tolerances (manual sec. 1.4): 0.1% relative, 1 uV / 1 pA absolute. */
 export const SPICE_TOLERANCES = { reltol: 1e-3, abstol: 1e-12, vntol: 1e-6, maxIterations: 50 } as const;
 
+/** Test hook: number of power-probe solves started (the bound is two per frame: sensors off, then sensors on for relay inputs). */
+export const probeStats = { solves: 0 };
+
 /** Thermal voltage at ~300 K. */
 const VT = 0.025852;
 
@@ -75,10 +78,11 @@ export interface SolveOptions {
   reinitFromDcOp?: boolean;
   /** Live pixel colors per neopixel part, for the WS2812B supply-current model (engine supplies these). */
   neopixelPixels?: (compId: string) => Array<[number, number, number]> | undefined;
-  /** Internal: this call is the relay input probe (a DC solve on throwaway memory); active-low relay channels that follow a solved IN voltage stay de-energised in it. */
-  relayProbe?: boolean;
-  /** Internal: this call is the sensor supply probe (a DC solve on throwaway memory); every sensor counts as powered in it. */
-  sensorProbe?: boolean;
+  /** Internal: this call is a side-effect-free power probe on cloned memory (a real transient step). Inside it no probe is started, gated sensors are off
+   *  (or follow `sensorPowered`), SDK behaviours are not created or stepped, and the neopixel callback is not called. */
+  powerProbe?: boolean;
+  /** Internal: sensor power decided by the first probe, used by the second (relay) probe. */
+  sensorPowered?: Record<string, { on: boolean; supply: number; gnd: number }>;
 }
 
 /** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
@@ -513,8 +517,39 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
+  // Power probes: at most two extra solves per frame, shared by sensors and relays, run on cloned memory as a real transient step.
+  const gatedSensors = [...compMap.values()].filter(({ comp, def }) => def.behavior === 'analog-sensor' && SENSOR_SUPPLY[comp.kind]);
+  const runProbe = (extra: SolveOptions) => {
+    probeStats.solves++;
+    return solveCircuitElectricalNetwork(project, mcuPinDrives, {
+      capacitorVoltages: { ...memory.capacitorVoltages }, diodeVoltages: { ...memory.diodeVoltages }, capacitorCurrents: { ...memory.capacitorCurrents },
+      inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec - dtSec, behaviors: {},
+    }, dtSec, customBoards, customComponents, { ...options, dcOp: false, reinitFromDcOp: false, neopixelPixels: undefined, powerProbe: true, ...extra });
+  };
+  let probeAT: CircuitTelemetry | undefined;
+  let probeBT: CircuitTelemetry | undefined;
+  /** Probe A: every gated sensor off, so a sensor can never power itself. */
+  const probeA = () => (probeAT ??= runProbe({ sensorPowered: undefined }));
+  /** Sensor power from probe A (or from the decisions passed into this probe). */
+  const sensorPower = (comp: TcsComponent): { on: boolean; supply: number; gnd: number; range?: [number, number]; ok: boolean } => {
+    const range = SENSOR_SUPPLY[comp.kind];
+    const given = options.sensorPowered?.[comp.id];
+    if (options.powerProbe) return given ? { ...given, range, ok: true } : { on: !range, supply: 5, gnd: 0, range, ok: true };
+    const gndIsGround = uf.find(pinEndpointKey(comp.id, 'GND')) === uf.find(GND_NET);
+    if (!range && gndIsGround) return { on: true, supply: 5, gnd: 0, ok: true };
+    const t = probeA();
+    const ok = !t.faults?.some((f) => f.id === 'non-convergence');
+    const gnd = gndIsGround ? 0 : (t.nodeVoltages[`${comp.id}:GND`] ?? 0);
+    const supply = (t.nodeVoltages[`${comp.id}:VCC`] ?? NaN) - gnd;
+    const on = !range || (ok && Number.isFinite(supply) && supply >= range[0] - 0.001 && supply <= range[1] + 0.001);
+    return { on, supply: Number.isFinite(supply) ? supply : 0, gnd: Number.isFinite(gnd) ? gnd : 0, range, ok };
+  };
+  /** Probe for relay inputs: sensors on per probe A's decisions, so a sensor output can drive a relay input. */
+  const relayProbeT = () => {
+    if (gatedSensors.length === 0) return probeA();
+    return (probeBT ??= runProbe({ sensorPowered: Object.fromEntries([...compMap.values()].filter(({ def }) => def.behavior === 'analog-sensor').map(({ comp }) => { const r = sensorPower(comp); return [comp.id, { on: r.on, supply: r.supply, gnd: r.gnd }]; })) }));
+  };
   // First pass: check relay coil energization using rough VCC/GND presence
-  let relayProbeV: Record<string, number> | undefined;
   for (const { comp, def } of compMap.values()) {
     if (def.behavior !== 'relay') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
@@ -555,11 +590,8 @@ export function solveCircuitElectricalNetwork(
       const followsSolved = !!props.activeLow && project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === ch.inPin) || (w.to.nodeId === comp.id && w.to.pinId === ch.inPin)) && (!onSignalPin || (!outputDriven && (analogDriven || netHasOther)));
       if (followsSolved) {
         energized = false;
-        if (!options.relayProbe && hasSupply) {
-          relayProbeV ??= solveCircuitElectricalNetwork(project, mcuPinDrives, {
-            capacitorVoltages: { ...memory.capacitorVoltages }, diodeVoltages: { ...memory.diodeVoltages }, capacitorCurrents: { ...memory.capacitorCurrents },
-            inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec, behaviors: {},
-          }, dtSec, customBoards, customComponents, { ...options, dcOp: true, relayProbe: true }).nodeVoltages;
+        if (!options.powerProbe && hasSupply) {
+          const relayProbeV = relayProbeT().nodeVoltages;
           const vcc = relayProbeV[`${comp.id}:VCC`];
           const vin = relayProbeV[`${comp.id}:${ch.inPin}`];
           if (Number.isFinite(vcc) && Number.isFinite(vin)) {
@@ -664,7 +696,6 @@ export function solveCircuitElectricalNetwork(
   const timerList: Timer555[] = [];
   // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
   const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
-  let sensorProbeV: Record<string, number> | undefined;
   const hallDrive = new Map<string, number>();
   const voltageSources: Array<{
     nodePos: number;
@@ -797,30 +828,21 @@ export function solveCircuitElectricalNetwork(
       });
       componentStates[comp.id].outputVoltage = v;
     } else if (def.behavior === 'analog-sensor') {
-      const range = SENSOR_SUPPLY[comp.kind];
-      let powered = true;
-      let vccV = 5;
-      // Qualification pass: every gated sensor is off, so a sensor can never power itself.
-      if (range && options.sensorProbe) powered = false;
-      if (range && !options.sensorProbe) {
-        sensorProbeV ??= solveCircuitElectricalNetwork(project, mcuPinDrives, {
-          capacitorVoltages: { ...memory.capacitorVoltages }, diodeVoltages: { ...memory.diodeVoltages }, capacitorCurrents: { ...memory.capacitorCurrents },
-          inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec - dtSec, behaviors: {},
-        }, dtSec, customBoards, customComponents, { ...options, reinitFromDcOp: false, sensorProbe: true }).nodeVoltages;
-        const supply = sensorProbeV[`${comp.id}:VCC`] - sensorProbeV[`${comp.id}:GND`];
-        vccV = supply;
-        powered = Number.isFinite(supply) && supply >= range[0] - 0.001 && supply <= range[1] + 0.001;
-        if (!powered) {
-          faults.push({
-            id: `sensor-unpowered-${comp.id}`,
-            severity: 'warning',
-            title: `${comp.label ?? comp.id}: supply ${Number.isFinite(supply) ? supply.toFixed(1) : '0.0'} V is outside ${range[0]} to ${range[1]} V, so its outputs are off`,
-            detail: `This sensor drives its output pins only when VCC to GND is inside ${range[0]} to ${range[1]} V. Outside that range the output pins float.`,
-            nodeIds: [comp.id],
-          });
-        }
+      const sp = sensorPower(comp);
+      const range = sp.range;
+      const powered = sp.on;
+      const vccV = sp.supply;
+      if (range && !powered && !options.powerProbe) {
+        faults.push({
+          id: `sensor-unpowered-${comp.id}`,
+          severity: 'warning',
+          title: `${comp.label ?? comp.id}: ${sp.ok ? `supply ${sp.supply.toFixed(1)} V is outside ${range[0]} to ${range[1]} V` : 'the supply could not be checked (the power check did not converge)'}, so its outputs are off`,
+          detail: `This sensor drives its output pins only when VCC to GND is inside ${range[0]} to ${range[1]} V. Outside that range the output pins float.`,
+          nodeIds: [comp.id],
+        });
       }
-      const drive = (pin: string, voltage: number) => voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, pin)), voltage, label: comp.id, ownerId: comp.id });
+      // Outputs are referenced to the sensor's own GND pin (its level in the power probe), not to the global ground.
+      const drive = (pin: string, voltage: number) => voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, pin)), voltage: voltage + sp.gnd, label: comp.id, ownerId: comp.id });
       if (!powered) {
         // Outputs float.
       } else if (comp.kind === 'lm35') {
@@ -1463,6 +1485,7 @@ export function solveCircuitElectricalNetwork(
       indVoltages: memory.inductorVoltages,
       dcOp: !!options.dcOp,
       behaviors: memory.behaviors,
+      probe: !!options.powerProbe,
     });
 
     // Stamp passive and active components
@@ -2494,7 +2517,7 @@ export function solveCircuitElectricalNetwork(
       // first frame all pixels are off, so the part draws quiescent current only.
       const count = Math.max(1, Number(props.count ?? 1));
       let ma = count * 1;
-      for (const [r, g, b] of options.neopixelPixels?.(comp.id) ?? []) ma += ((r + g + b) / 255) * 20;
+      for (const [r, g, b] of (options.powerProbe ? undefined : options.neopixelPixels?.(comp.id)) ?? []) ma += ((r + g + b) / 255) * 20;
       totalCurrentMa += ma;
     } else {
       totalCurrentMa += def.typicalCurrentMa ?? 0;

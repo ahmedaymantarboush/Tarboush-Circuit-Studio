@@ -35,6 +35,8 @@ export interface HostEnv {
   dcOp: boolean;
   /** Lazily-created behavioral instances, owned by solver memory. */
   behaviors: Record<string, PartBehavior>;
+  /** Power probe: behavioural (user code) parts are neither created nor stepped, so a probe has no side effects. */
+  probe?: boolean;
 }
 
 function makeCtx(env: HostEnv): StampContext {
@@ -185,6 +187,7 @@ export function registerBehaviorModule(kind: string, mod: import('../../parts/sd
  * behavior code must be deterministic within a frame (use ctx.now to detect new frames). */
 function stepBehavior(spec: Extract<PartElectrical, { type: 'behavioral' }>, env: HostEnv): void {
   void spec;
+  if (env.probe) return;
   const mod = behaviorOverrides.get(env.kind) ?? getRegisteredBehavior(env.kind);
   if (!mod) return;
   let inst = env.behaviors[env.compId];

@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { circuit, run, wire } from './golden/harness';
+import { probeStats, solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
+import { registerBehaviorModule } from '../simulation/models/host';
 
 const volts = (kind: string, props: Record<string, unknown>, vcc: number | null, opts: { pull?: [string, number, number] } = {}) => {
   const comps: object[] = [{ id: 'g', kind: 'power-gnd' }, { id: 's', kind, props }];
@@ -153,5 +155,93 @@ describe('power qualification uses the real transient state with every gated sen
     const late: any = run(circuit(comps as never, ws), 5000, 0.001).tel;
     expect(late.nodeVoltages['s:VCC']).toBeGreaterThan(4.5);
     expect(near(late.nodeVoltages['s:OUT'], 3.3)).toBe(true);
+  });
+});
+
+describe('Security round 2: local GND, bounded probes, side-effect-free probes', () => {
+  const shifted = (kind: string, props: Record<string, unknown>, vcc: number, gnd: number) => {
+    const comps = [{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v', props: { voltage: vcc } }, { id: 'u', kind: 'power-5v', props: { voltage: gnd } }, { id: 's', kind, props }];
+    const ws = [wire('1', ['v', 'OUT'], ['s', 'VCC']), wire('2', ['u', 'OUT'], ['s', 'GND'])];
+    return (run(circuit(comps as never, ws), 5).tel as any).nodeVoltages as Record<string, number>;
+  };
+  it('ACS712 with VCC 7 V and its GND at 2 V (supply 5 V, in range) reads 2 V + 2.5 V = 4.5 V at 0 A', () => {
+    expect(near(shifted('acs712', { currentAmps: 0 }, 7, 2)['s:OUT'], 4.5)).toBe(true);
+  });
+  it('LM35 and PIR outputs are also referenced to the sensor GND: 2 V + 0.25 V and 2 V + 3.3 V', () => {
+    expect(near(shifted('lm35', { temperatureC: 25 }, 7, 2)['s:OUT'], 2.25)).toBe(true);
+    expect(near(shifted('pir-hcsr501', { motion: true }, 7, 2)['s:OUT'], 5.3)).toBe(true);
+  });
+  it('shifted supply out of range (VCC 7 V, GND 5 V: 2 V across the part) leaves the output off', () => {
+    expect(shifted('lm35', { temperatureC: 25 }, 7, 5)['s:OUT']).toBeLessThan(0.05);
+  });
+  const relayRig = (withSensor: boolean) => {
+    const comps: object[] = [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch', props: { activeLow: true } }];
+    const ws = [wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND'])];
+    if (withSensor) { comps.push({ id: 's', kind: 'lm35', props: { temperatureC: 25 } }); ws.push(wire('3', ['v', 'OUT'], ['s', 'VCC']), wire('4', ['s', 'GND'], ['g', 'GND']), wire('5', ['s', 'OUT'], ['ry', 'IN'])); }
+    else ws.push(wire('3', ['g', 'GND'], ['ry', 'IN']));
+    return circuit(comps as never, ws);
+  };
+  it('a relay fed by a sensor costs at most two probe solves per frame (was 5)', () => {
+    const before = probeStats.solves;
+    run(relayRig(true), 1);
+    expect(probeStats.solves - before).toBeLessThanOrEqual(2);
+    const b2 = probeStats.solves;
+    run(relayRig(false), 1);
+    expect(probeStats.solves - b2).toBeLessThanOrEqual(1);
+  });
+  it('a project with no gated sensor and no relay starts no probe', () => {
+    const b = probeStats.solves;
+    run(circuit([{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }] as never, [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['g', 'GND'])]), 3);
+    expect(probeStats.solves).toBe(b);
+  });
+  it('a relay input driven by a powered sensor still follows it (probe B has the sensor on)', () => {
+    const t: any = run(relayRig(true), 3).tel;
+    expect(t.nodeVoltages['s:OUT']).toBeGreaterThan(0.2);
+  });
+  it('probes are side-effect free: a behavioural part is created once and the neopixel callback is not called by probes', () => {
+    let creates = 0;
+    registerBehaviorModule('mpu6050-gy521', { create: () => { creates++; return { step() {} }; } } as never);
+    const comps: object[] = [{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v' }, { id: 'm', kind: 'mpu6050-gy521' }, { id: 's', kind: 'lm35', props: { temperatureC: 25 } }, { id: 'ry', kind: 'relay-1ch', props: { activeLow: true } }];
+    const ws = [wire('1', ['v', 'OUT'], ['m', 'VCC']), wire('2', ['g', 'GND'], ['m', 'GND']), wire('3', ['v', 'OUT'], ['s', 'VCC']), wire('4', ['s', 'GND'], ['g', 'GND']),
+      wire('5', ['v', 'OUT'], ['ry', 'VCC']), wire('6', ['g', 'GND'], ['ry', 'GND']), wire('7', ['s', 'OUT'], ['ry', 'IN'])];
+    const before = probeStats.solves;
+    run(circuit(comps as never, ws), 1);
+    expect(probeStats.solves - before).toBeGreaterThan(0);
+    expect(creates).toBe(1);
+  });
+  it('a probe that does not converge turns every gated sensor off with a warning instead of trusting it', () => {
+    const comps = [{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v' }, { id: 's', kind: 'lm35', props: { temperatureC: 25 } }];
+    const ws = [wire('1', ['v', 'OUT'], ['s', 'VCC']), wire('2', ['s', 'GND'], ['g', 'GND'])];
+    const t: any = solveCircuitElectricalNetwork(circuit(comps as never, ws), {}, createSpiceMemory(), 0.02, [], [], { maxIterations: 0 });
+    expect((t.faults ?? []).map((f: any) => f.id)).toContain('sensor-unpowered-s');
+  });
+});
+
+describe('Security round 2: extra coverage for probe sharing', () => {
+  it('a 2-channel relay with both inputs fed by sensors still costs at most two probe solves per frame', () => {
+    const comps: object[] = [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-2ch', props: { activeLow: true } },
+      { id: 's1', kind: 'lm35' }, { id: 's2', kind: 'tmp36' }];
+    const ws = [wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', ['v', 'OUT'], ['s1', 'VCC']), wire('4', ['s1', 'GND'], ['g', 'GND']),
+      wire('5', ['v', 'OUT'], ['s2', 'VCC']), wire('6', ['s2', 'GND'], ['g', 'GND']), wire('7', ['s1', 'OUT'], ['ry', 'IN1']), wire('8', ['s2', 'OUT'], ['ry', 'IN2'])];
+    const b = probeStats.solves;
+    run(circuit(comps as never, ws), 1);
+    expect(probeStats.solves - b).toBeLessThanOrEqual(2);
+    expect(probeStats.solves - b).toBeGreaterThanOrEqual(1);
+  });
+  it('the neopixel current callback is called by the real solve only, not by the probes', () => {
+    const calls = { n: 0 };
+    const cb = () => { calls.n++; return [[255, 255, 255]] as Array<[number, number, number]>; };
+    const base: object[] = [{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'n', kind: 'neopixel-single' }];
+    const bw = [wire('1', ['v', 'OUT'], ['n', 'VDD']), wire('2', ['g', 'GND'], ['n', 'GND'])];
+    solveCircuitElectricalNetwork(circuit(base as never, bw), {}, createSpiceMemory(), 0.02, [], [], { neopixelPixels: cb });
+    const plain = calls.n;
+    calls.n = 0;
+    const comps = [...base, { id: 's', kind: 'lm35' }];
+    const ws = [...bw, wire('3', ['v', 'OUT'], ['s', 'VCC']), wire('4', ['s', 'GND'], ['g', 'GND'])];
+    const b = probeStats.solves;
+    solveCircuitElectricalNetwork(circuit(comps as never, ws), {}, createSpiceMemory(), 0.02, [], [], { neopixelPixels: cb });
+    expect(probeStats.solves - b).toBeGreaterThan(0);
+    expect(plain).toBeGreaterThan(0);
+    expect(calls.n).toBe(plain);
   });
 });
