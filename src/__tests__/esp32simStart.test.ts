@@ -156,6 +156,39 @@ describe('disposal cannot be revived by a late failure', () => {
   });
 });
 
+describe('every public accessor is safe after dispose', () => {
+  const touchAll = (r: BoardRunner) => {
+    expect(() => r.step(5)).not.toThrow();
+    expect(r.getPinDrives()).toEqual({});
+    const snap = r.getDebugSnapshot();
+    expect(snap.halted).toBe(true);
+    expect(snap.boardId).toBe('b1');
+    expect(() => r.sendSerialRx?.('x')).not.toThrow();
+    expect(r.getRadio?.() ?? null).toBeNull();
+    expect(typeof (r.engineName ?? '')).toBe('string');
+    expect(() => r.dispose?.()).not.toThrow();
+  };
+  it('before any fallback', () => {
+    const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => new Promise<void>(() => undefined) });
+    const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => fakeRunner() });
+    r.dispose?.();
+    touchAll(r);
+    expect(primary.steps).toBe(0);
+  });
+  it('after a fallback was running', () => {
+    let err: Error | null = null;
+    const primary: any = Object.assign(fakeRunner(), { error: () => err, ready: () => new Promise<void>(() => undefined) });
+    const fb = fakeRunner(); let made = 0;
+    const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => { made++; return fb; } });
+    err = new Error('x'); r.step(1);
+    r.dispose?.();
+    const stepsAtDispose = fb.steps;
+    touchAll(r);
+    expect(fb.steps).toBe(stepsAtDispose);
+    expect(made).toBe(1);
+  });
+});
+
 describe('firmware blocks are bounded before the built-in runner sees them', () => {
   const hostile = (blocks: any) => ({ ...fwOf(image()), blocks });
   it('accepts normal blocks unchanged', () => {
@@ -169,6 +202,7 @@ describe('firmware blocks are bounded before the built-in runner sees them', () 
     ['10000 tiny blocks', () => hostile(Array.from({ length: 10000 }, (_, i) => ({ address: i, data: [1] })))],
     ['a block whose data is not an array', () => hostile([{ address: 0, data: { length: 1e9 } }])],
     ['a negative or fractional address', () => hostile([{ address: -5, data: [1] }, { address: 1.5, data: [1] }])],
+    ['a block that starts in range but runs past 2^32', () => hostile([{ address: 0xfffffffe, data: [1, 2, 3, 4] }])],
     ['an address past 32 bits', () => hostile([{ address: 2 ** 40, data: [1] }])],
     ['a value that is not a byte', () => hostile([{ address: 0, data: [1, 2, 999] }])],
     ['blocks that is not an array', () => hostile('x')],

@@ -100,6 +100,7 @@ export function sanitizeFirmwareBlocks(fb: FirmwareBinaryInfo): BlocksCheck {
     const a = b.address;
     if (typeof a !== 'number' || !Number.isInteger(a) || a < 0 || a > 0xffffffff) return no('a firmware block has an address outside 0..2^32-1');
     if (!Array.isArray(b.data)) return no('a firmware block has data that is not an array');
+    if (a + b.data.length > 0x100000000) return no('a firmware block runs past the 32-bit address space');
     total += b.data.length;
     if (total > MAX_IMAGE_BYTES) return no('firmware.blocks holds more than 4 MB in total');
     for (let i = 0; i < b.data.length; i++) {
@@ -160,7 +161,12 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
     get engineName() { return fallback ? fallback.engineName : esp32simEngineName('esp32sim'); },
     step: (dt: number) => { cur()?.step(dt); },
     getPinDrives: () => cur()?.getPinDrives() ?? {},
-    getDebugSnapshot: () => (cur() ?? fallback ?? primary)!.getDebugSnapshot(),
+    getDebugSnapshot: () => {
+      const c = cur();
+      if (c) return c.getDebugSnapshot();
+      // Disposed: a terminal snapshot. The disposed runners are not called and nothing is revived.
+      return { boardId: o.board.id, engine: 'esp32sim runner (disposed)', pc: 0, sp: 0, cycles: 0, halted: true, registers: {} };
+    },
     sendSerialRx: (t: string) => cur()?.sendSerialRx?.(t),
     getRadio: () => cur()?.getRadio?.() ?? null,
     dispose: () => {
