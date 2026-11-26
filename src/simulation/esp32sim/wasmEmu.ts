@@ -49,7 +49,8 @@ export interface WasmEmulator extends BootableEmulator {
   insns(): number | undefined;
   /** True only when ALL six debug exports are functions. A partial module (pc without regs, or regs without pc) is unavailable. */
   debugAvailable(): boolean;
-  /** pc and registers of one core, or undefined (never a made-up value): old module, bad core, poisoned engine, bad lengths. A trap inside an export throws once and poisons. */
+  /** RAW result: register names are bytes read from engine memory and are NOT checked here. Every consumer must pass the result (plus the arch it knows) through checkDebugReply. A value that is not a 32-bit integer gives undefined WITHOUT poisoning; only a trap poisons.
+   * pc and registers of one core, or undefined (never a made-up value): old module, bad core, poisoned engine, bad lengths. A trap inside an export throws once and poisons. */
   debugSnapshot(core: number): { core: number; pc: number; regs: Array<[string, number]> } | undefined;
 }
 

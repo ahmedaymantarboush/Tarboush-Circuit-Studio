@@ -3,8 +3,7 @@
 // Needs ESP32SIM_OLD_WASM = path to a kept copy of that module, OUTSIDE the repo. Without it this SKIPS LOUDLY. A file whose sha-256
 // is not the pinned one FAILS (a wrong or newer module must not silently stand in for the old one).
 import { describe, expect, it } from 'vitest';
-import fs from 'node:fs';
-import { createHash } from 'node:crypto';
+import { readPinnedWasm } from './helpers/pinnedWasm';
 // @ts-expect-error plain mjs helper
 import { setMemoryMax } from '../../scripts/wasm-limits.mjs';
 import { MEMORY_MAX_PAGES_CEILING } from '../simulation/esp32sim/moduleAbi';
@@ -17,12 +16,12 @@ const path = process.env.ESP32SIM_OLD_WASM;
 if (!path) console.warn('SKIPPED LOUDLY: ESP32SIM_OLD_WASM is not set, so the old-wasm debug test did NOT run');
 
 describe.skipIf(!path)('old pinned wasm has no debug exports', () => {
-  it('the file is the pinned module', () => {
-    const sha = createHash('sha256').update(fs.readFileSync(path!)).digest('hex');
-    expect(sha, 'ESP32SIM_OLD_WASM is not the pinned old module').toBe(PINNED_SHA256);
+  it('a file that is not the pinned module is refused by the shared reader before any WebAssembly call', () => {
+    expect(() => readPinnedWasm(path!, '0'.repeat(64))).toThrow(/sha-256 mismatch/);
+    expect(readPinnedWasm(path!, PINNED_SHA256).length).toBeGreaterThan(1000);
   });
   it('none of the six exports exist, the wrapper says unavailable for every core, and it never returns a zero pc', async () => {
-    const bytes = fs.readFileSync(path!);
+    const bytes = readPinnedWasm(path!, PINNED_SHA256); // hash checked here, before Module or instantiate
     const mod = new WebAssembly.Module(bytes);
     const have = new Set(WebAssembly.Module.exports(mod).map((e) => e.name));
     for (const n of DEBUG_EXPORTS) expect(have.has(n), n).toBe(false);
