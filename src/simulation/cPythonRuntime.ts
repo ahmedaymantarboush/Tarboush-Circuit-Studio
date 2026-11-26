@@ -217,6 +217,8 @@ function preprocessCCode(raw: string): { code: string; defines: Map<string, stri
   return { code, defines };
 }
 
+const PLACEMENT_ATTRIBUTES = new Set(['IRAM_ATTR', 'ICACHE_RAM_ATTR', 'DRAM_ATTR', 'RTC_DATA_ATTR', 'RTC_NOINIT_ATTR', 'EXT_RAM_ATTR', 'PROGMEM', 'IRAM_ATTR_']);
+
 function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -298,7 +300,8 @@ function tokenizeC(code: string): Token[] {
     i++;
   }
   tokens.push({ type: 'eof', value: '', line });
-  return tokens;
+  // Placement attributes change where code or data lives in flash and RAM, not what it does: skip them.
+  return tokens.filter((t) => !(t.type === 'id' && PLACEMENT_ATTRIBUTES.has(t.value)));
 }
 
 class CParser {
@@ -893,6 +896,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private oneshotBits = new Map<string, number>();
   private rngState: number | null = null;
   private unsupportedSeen = new Set<string>();
+  /** Edge interrupts: gpio -> handler function name, edge mask (1 rising, 2 falling), last level seen. */
+  private isrs = new Map<number, { fn: string; mask: number; last: number }>();
+  private intrType = new Map<number, number>();
   private neoPixels: Array<[number, number, number]> = Array.from({ length: 16 }, () => [0, 0, 0]);
   private avrPorts: Record<'A' | 'B' | 'C' | 'D', { ddr: number; port: number }> = {
     A: { ddr: 0, port: 0 },
@@ -1026,6 +1032,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       ADC_WIDTH_BIT_9: 0, ADC_WIDTH_BIT_10: 1, ADC_WIDTH_BIT_11: 2, ADC_WIDTH_BIT_12: 3, ADC_WIDTH_MAX: 4,
       ADC_BITWIDTH_DEFAULT: 0, ADC_BITWIDTH_9: 9, ADC_BITWIDTH_10: 10, ADC_BITWIDTH_11: 11, ADC_BITWIDTH_12: 12,
       ESP: { __esp: true },
+      // attachInterrupt modes: the AVR core numbers them differently from the ESP32 core
+      ...(this.boardDef.family === 'avr8' ? { CHANGE: 1, FALLING: 2, RISING: 3 } : { RISING: 1, FALLING: 2, CHANGE: 3 }),
+      GPIO_INTR_DISABLE: 0, GPIO_INTR_POSEDGE: 1, GPIO_INTR_NEGEDGE: 2, GPIO_INTR_ANYEDGE: 3,
       LEDC_TIMER_8_BIT: 8,
       LEDC_TIMER_10_BIT: 10,
       LEDC_TIMER_12_BIT: 12,
@@ -1721,6 +1730,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
     const maxOpsPerTick = 4500;
+    this.pollInterrupts();
 
     // Sync AVR bare-metal DDRx/PORTx registers if modified directly in code
     for (const task of this.tasks) {
@@ -1769,6 +1779,31 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     // Also update AVR / STM32 bare-metal port registers if mutated in globalScope
     this.syncBareMetalRegisters();
+  }
+
+  /** Edge interrupts are polled once per solver frame: an edge pair inside one frame is lost, like the pin latency gap. */
+  private pollInterrupts(): void {
+    for (const [gpio, isr] of this.isrs) { 
+      const level = this.readGpioDigital(gpio);
+      if (level === isr.last) continue;
+      const rising = level === 1;
+      isr.last = level;
+      if ((rising && isr.mask & 1) || (!rising && isr.mask & 2)) this.callUserFunctionSync(isr.fn, []);
+    }
+  }
+
+  private callUserFunctionSync(name: string, args: any[]): any {
+    const userFn = this.functions.get(name);
+    if (!userFn) return 0;
+    const local = new Scope();
+    userFn.params.forEach((p, idx) => local.set(p, args[idx] ?? 0));
+    try {
+      for (const st of userFn.body) this.execSyncStmt(st, local);
+    } catch (sig) {
+      if (sig instanceof ReturnSignal) return sig.value;
+      if (!(sig instanceof YieldSleepSignal)) throw sig;
+    }
+    return 0;
   }
 
   private syncBareMetalRegisters(): void {
@@ -2066,6 +2101,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     if (callee.kind === 'id') {
       const fnName = callee.name;
+      // Interrupt handlers are passed by function name
+      if (fnName === 'attachInterrupt' && argNodes[1]?.kind === 'id') {
+        const gpio = Number(args[0] ?? 0);
+        const mode = Number(args[2] ?? 3);
+        const mask = this.boardDef.family === 'avr8' ? (mode === 3 ? 1 : mode === 2 ? 2 : mode === 1 ? 3 : 0) : mode === 1 ? 1 : mode === 2 ? 2 : mode === 3 ? 3 : 0;
+        this.isrs.set(gpio, { fn: argNodes[1].name, mask, last: this.readGpioDigital(gpio) });
+        return 0;
+      }
+      if (fnName === 'gpio_isr_handler_add' && argNodes[1]?.kind === 'id') {
+        const gpio = Number(args[0] ?? 0);
+        this.isrs.set(gpio, { fn: argNodes[1].name, mask: this.intrType.get(gpio) ?? 0, last: this.readGpioDigital(gpio) });
+        return 0;
+      }
       // bitSet / bitClear / bitWrite change their first argument (an Arduino macro on an lvalue)
       if ((fnName === 'bitSet' || fnName === 'bitClear' || fnName === 'bitWrite') && argNodes[0]?.kind === 'id') {
         const bit = Number(args[1] ?? 0);
@@ -2654,6 +2702,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (hi <= lo) return lo;
         return lo + Math.floor(this.nextRandom() * (hi - lo));
       }
+      // ---- interrupts ----
+      case 'digitalPinToInterrupt': return n(0);
+      case 'detachInterrupt': case 'gpio_isr_handler_remove': this.isrs.delete(n(0)); return 0;
+      case 'noInterrupts': case 'interrupts': case 'cli': case 'sei': case 'gpio_install_isr_service': case 'gpio_uninstall_isr_service':
+      case 'gpio_intr_enable': case 'gpio_intr_disable': return 0;
+      case 'gpio_set_intr_type': this.intrType.set(n(0), n(1)); { const r = this.isrs.get(n(0)); if (r) r.mask = n(1) & 3; } return 0;
       // ---- chip info ----
       case 'getCpuFrequencyMhz': return this.boardDef.clockMhz;
       // ---- ADC (Arduino) ----
