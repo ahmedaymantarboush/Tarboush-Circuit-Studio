@@ -43,6 +43,6 @@ describe('loud where the simulator cannot follow', () => {
   it('pointer access (->) on its own', () => expect(notes(G, 'P a={1,2}; P* p=&a; p->x=5;')).toMatch(/does not follow the pointer/));
   it('union', () => expect(notes('union U { int i; float f; };', 'U u;')).toMatch(/union is not supported/));
   it('bit-field', () => expect(notes('struct B { int f : 3; };', 'B b;')).toMatch(/bit-field/));
-  it('sizeof(struct)', () => expect(notes(G, 'Serial.println(sizeof(P));')).toMatch(/sizeof\(P\)/));
+  it('sizeof(struct) is answered now (see structSizeof.test.ts), with no notice', () => { const r = ino(G, 'Serial.println(sizeof(P));'); expect(r).toEqual({ out: ['16'], notices: [] }); });
   it('struct reference parameter', () => expect(notes(G + ' void bump(P& p){ p.x=50; }', 'P a={1,2}; bump(a);')).toMatch(/by reference or pointer/));
 });
