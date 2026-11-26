@@ -4193,6 +4193,23 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!(len >= 0 && len <= dstBytes)) return this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
         return writeBytes(args[0], new Array(len).fill(n(1) & 0xff), 0) ? args[0] : this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
       }
+      case 'sprintf': case 'snprintf': case 'sprintf_P': case 'snprintf_P': {
+        const sized = name.startsWith('snprintf');
+        const dst = args[0];
+        const fmt = cStr(args[sized ? 2 : 1]);
+        if (!Array.isArray(dst) || ((dst as any).__esz ?? 1) !== 1 || fmt === null) return this.libcFail(name, 'destination must be a char array and the format a string', 0);
+        const cap = sized ? Math.trunc(n(1)) : Infinity;
+        const fargs = args.slice(sized ? 3 : 2).map((a: unknown) => (a instanceof CChar ? a.num() : Array.isArray(a) ? (cStr(a) ?? '') : a));
+        const text = formatPrintf(fmt, fargs, this.intBits, this.boardDef.family === 'avr8');
+        const room = sized ? Math.max(0, Math.min(cap - 1, dst.length - 1)) : dst.length - 1;
+        if (!sized && text.length > room) return this.libcFail(name, `would write ${text.length + 1} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
+        if (sized && cap > dst.length) return this.libcFail(name, `size argument ${cap} is larger than the ${dst.length}-byte buffer; nothing was written`, 0);
+        if (cap === 0) return text.length;
+        const out = text.slice(0, room);
+        for (let i = 0; i < out.length; i++) dst[i] = (dst as any).__chr ? mkChar(out.charCodeAt(i)) : out.charCodeAt(i);
+        dst[out.length] = 0;
+        return text.length;
+      }
       case 'strcpy': case 'strncpy': case 'strcat': case 'strncat': {
         const dst = args[0], src = cStr(args[1]);
         if (!Array.isArray(dst) || src === null || ((dst as any).__esz ?? 1) !== 1) return this.libcFail(name, 'destination must be a char array (a string literal buffer cannot be changed in place) and source a string or char array', 0);
@@ -5064,10 +5081,18 @@ function applyAssignOp(op: string, cur: any, val: any, floatRhs = false): any {
   }
 }
 
-function formatPrintf(fmt: string, args: any[]): string {
+function formatPrintf(fmt: string, args: any[], intBits = 32, noFloat = false): string {
   let idx = 0;
-  const out = fmt.replace(/%([-+ 0#]*)(\d+|\*)?(?:\.(\d+|\*))?(?:hh|h|ll|l|z|j|t)?([diuxXfFcseEgG%])/g, (spec, flags: string, width?: string, prec?: string, conv?: string) => {
+  const out = fmt.replace(/%([-+ 0#]*)(\d+|\*)?(?:\.(\d+|\*))?(hh|h|ll|l|z|j|t)?([diuxXfFcsSeEgG%])/g, (spec, flags: string, width?: string, prec?: string, lenMod?: string, conv?: string) => {
     if (conv === '%') return '%';
+    // integer argument width: plain int is the board's int (16 bits on AVR), l is 32, h 16, hh 8
+    const ibits = lenMod === 'hh' ? 8 : lenMod === 'h' ? 16 : lenMod === 'l' ? 32 : lenMod === 'll' || lenMod === 'j' ? 64 : intBits;
+    const wrapI = (n: number, signed: boolean): number => {
+      if (ibits >= 64) return n;
+      const m = 2 ** ibits;
+      const u = ((n % m) + m) % m;
+      return signed && u >= m / 2 ? u - m : u;
+    };
     // '*' takes the width (then the precision) from the argument list; a negative width means left-justify
     if (width === '*') { const wv = Math.trunc(Number(args[idx++] ?? 0)); if (wv < 0) { flags += '-'; width = String(-wv); } else width = String(wv); }
     if (prec === '*') { const pv = Math.trunc(Number(args[idx++] ?? 0)); prec = pv < 0 ? undefined : String(pv); }
@@ -5084,14 +5109,18 @@ function formatPrintf(fmt: string, args: any[]): string {
     let neg = false;
     const sign = (n: number) => (n < 0 ? '-' : plus ? '+' : space ? ' ' : '');
     const fv = Number(val);
-    if ('fFeEgG'.includes(conv!) && typeof val !== 'string' && !Number.isFinite(fv)) {
+    if (noFloat && 'fFeEgG'.includes(conv!)) {
+      // avr-libc's default vfprintf has no floating point: it prints '?' (width and '-' still apply) and skips the double
+      body = '?';
+      numeric = false;
+    } else if ('fFeEgG'.includes(conv!) && typeof val !== 'string' && !Number.isFinite(fv)) {
       // C printf prints nan / inf (upper case for F, E, G), never "NaN" or "Infinity"
       body = (Number.isNaN(fv) ? '' : sign(fv)) + (Number.isNaN(fv) ? 'nan' : 'inf');
       if (conv === 'F' || conv === 'E' || conv === 'G') body = body.toUpperCase();
       numeric = false;
     } else switch (conv) {
       case 'd': case 'i': case 'u': {
-        const n = Math.trunc(Number(val));
+        const n = wrapI(Math.trunc(Number(val)), conv !== 'u');
         neg = n < 0;
         body = String(Math.abs(n));
         if (prec !== undefined) body = body.padStart(pr, '0');
@@ -5099,8 +5128,8 @@ function formatPrintf(fmt: string, args: any[]): string {
         break;
       }
       case 'x': case 'X': {
-        const n = Number(val);
-        body = (n < 0 ? n >>> 0 : Math.trunc(n)).toString(16);
+        const n = wrapI(Math.trunc(Number(val)), false);
+        body = n.toString(16);
         if (conv === 'X') body = body.toUpperCase();
         if (prec !== undefined) body = body.padStart(pr, '0');
         if (flags.includes('#') && n !== 0) body = (conv === 'X' ? '0X' : '0x') + body;
