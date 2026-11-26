@@ -60,3 +60,5 @@ A reply cut off by the token limit (Gemini MAX_TOKENS, OpenAI-compatible finish_
 
 ## Diff display (branch p5/ai-diffopen)
 DiffView never truncated changed lines. The gap was that each file started collapsed. Now a proposal touching 3 or fewer files shows its diffs open, and a larger one starts collapsed with a hint beside Apply: "N files changed, none opened", which clears once any diff is opened. Apply is not blocked by it.
+## Custom part pins (branch p5/ai-pins)
+update_component_definition now refuses to drop a pin that a placed part still has a wire on (error names the pins and wires). Behaviours that are not strictly checked (servo, stepper, relay, dht, ultrasonic, lcd1602, oled, tft, neopixel, keypad and others in the catalog; generic buses and user-logic behaviours excluded) now give a warning, not an error, when a custom part lacks the pin ids that at least half of the catalog parts with that behaviour use. Pinouts the model invents are still unverifiable.
