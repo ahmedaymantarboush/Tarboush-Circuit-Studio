@@ -862,6 +862,10 @@ class CParser {
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
     if (!init && typeFirst === 'String' && !typeWords.includes('*')) init = { kind: 'str', value: '' }; // String q; is the empty String, not 0
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
+    if (init && init.kind === 'arr' && dims.present && dims.size && dims.size.kind === 'num' && dims.sizes.length === 1 && Number.isInteger(dims.size.value) && dims.size.value > init.elements.length && dims.size.value <= 1 << 16) {
+      // int h[5] = {1, 2}: the array has 5 elements, the rest zero (not 2)
+      init = { kind: 'arr', elements: [...init.elements, ...Array.from({ length: dims.size.value - init.elements.length }, () => ({ kind: 'num', value: 0 }) as ExprNode)] };
+    }
     if (init && dims.present) {
       const et = elementTypeOf(typeWords);
       if (et) {
