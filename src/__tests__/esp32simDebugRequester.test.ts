@@ -78,4 +78,12 @@ describe('debug requester', () => {
     const t = make(); const p = t.r.request(0); const s = t.sent[0].seq; t.r.onReply(s, good()); const res = await p; expect(res.ok).toBe(true);
     const p2 = t.r.request(0); t.fire(); expect(await p2).toEqual({ ok: false, reason: 'timeout' }); // only the second request's timer
   });
+  it('a stale timer of an answered request (clearTimer ineffective) cannot time out the NEXT request', async () => {
+    const fns: Array<() => void> = []; const sent: Array<{ seq: number }> = [];
+    const r = createDebugRequester({ send: (m) => { sent.push(m); }, setTimer: (fn) => { fns.push(fn); return fns.length; }, clearTimer: () => undefined, timeoutMs: 1, arch: 'xtensa', coreCount: 2 });
+    const p1 = r.request(0); r.onReply(sent[0].seq, good()); await p1;
+    let done = false; const p2 = r.request(0).then((x) => { done = true; return x; });
+    fns[0](); await Promise.resolve(); expect(done).toBe(false); // the old timer
+    r.onReply(sent[1].seq, good()); expect((await p2).ok).toBe(true);
+  });
 });
