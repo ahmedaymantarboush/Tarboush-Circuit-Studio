@@ -16,7 +16,7 @@
 
 ## Model
 
-A trapezoidal companion model in `src/simulation/spiceSolver.ts` (backward Euler on the first step after a breakpoint), with C from the `capacitanceUf` prop in microfarads (default 0.1). The solver sub-steps adaptively on local truncation error. In a DC operating point the capacitor is open. The capacitor is exact and lossless: no ESR, no leakage, no tolerance, no dielectric voltage or temperature dependence, no rated-voltage limit.
+A trapezoidal companion model in `src/simulation/spiceSolver.ts`, re-solved as backward Euler on a step where a stiff nonlinear element switched, with C from the `capacitanceUf` prop in microfarads (default 0.1). In a DC operating point the capacitor is open. The capacitor is exact and lossless: no ESR, no leakage, no tolerance, no dielectric voltage or temperature dependence, no rated-voltage limit.
 
 ## Test cases
 
