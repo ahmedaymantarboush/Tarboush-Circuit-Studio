@@ -350,3 +350,25 @@ describe('overload narrowing preference', () => {
     expect(r.out).toEqual(['nint']);
   });
 });
+
+describe('printf zero value with precision 0 and octal edge cases', () => {
+  const pf = (board: string, f: string, ...a: string[]) => run(board, `char b[40]; snprintf(b, 40, "${f}", ${a.join(', ')}); Serial.print("["); Serial.print(b); Serial.println("]");`).out;
+  it('esp32: %.0d %.0u %.0x %.0o of 0 print nothing', () => {
+    expect(pf('esp32', '%.0d|%.0u|%.0x|%.0o|%.0X', '0', '0', '0', '0', '0')).toEqual(['[||||]']);
+  });
+  it('esp32: a non-zero value with %.0d still prints, and %.0d with width pads blanks', () => {
+    expect(pf('esp32', '%.0d|%3.0d|%.0x', '5', '0', '10')).toEqual(['[5|   |a]']);
+  });
+  it('esp32: %+.0d of 0 prints just the sign', () => {
+    expect(pf('esp32', '%+.0d', '0')).toEqual(['[+]']);
+  });
+  it('esp32: %#o of 0 is 0 and %#.0o of 0 is 0', () => {
+    expect(pf('esp32', '%#o|%#.0o|%#o', '0', '0', '8')).toEqual(['[0|0|010]']);
+  });
+  it('uno: %o of -1 wraps to 16-bit unsigned (177777), esp32 to 32-bit (37777777777), %lo on uno is 32-bit', () => {
+    expect(pf('arduino-uno', '%o', '-1')).toEqual(['[177777]']);
+    expect(pf('esp32', '%o', '-1')).toEqual(['[37777777777]']);
+    expect(pf('arduino-uno', '%lo', '-1L')).toEqual(['[37777777777]']);
+  });
+});
+

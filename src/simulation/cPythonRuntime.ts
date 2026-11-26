@@ -5391,6 +5391,7 @@ function formatPrintf(fmt: string, args: any[], intBits = 32, noFloat = false): 
         const n = wrapI(Math.trunc(Number(val)), conv !== 'u');
         neg = n < 0;
         body = String(Math.abs(n));
+        if (prec !== undefined && pr === 0 && n === 0) body = ''; // C: a zero value with precision 0 prints no digits
         if (prec !== undefined) body = body.padStart(pr, '0');
         body = sign(n) + body;
         break;
@@ -5398,14 +5399,16 @@ function formatPrintf(fmt: string, args: any[], intBits = 32, noFloat = false): 
       case 'o': {
         const n = wrapI(Math.trunc(Number(val)), false);
         body = n.toString(8);
+        if (prec !== undefined && pr === 0 && n === 0) body = '';
         if (prec !== undefined) body = body.padStart(pr, '0');
-        if (flags.includes('#') && !body.startsWith('0')) body = '0' + body;
+        if (flags.includes('#') && !body.startsWith('0')) body = '0' + body; // '#' forces a leading 0, even for an empty .0 body
         break;
       }
       case 'x': case 'X': {
         const n = wrapI(Math.trunc(Number(val)), false);
         body = n.toString(16);
         if (conv === 'X') body = body.toUpperCase();
+        if (prec !== undefined && pr === 0 && n === 0) body = '';
         if (prec !== undefined) body = body.padStart(pr, '0');
         if (flags.includes('#') && n !== 0) body = (conv === 'X' ? '0X' : '0x') + body;
         break;
