@@ -9,6 +9,7 @@ import type {
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
+import { dhtReading } from './sensorNoise';
 import { I2cBusFactory } from './devices/factory';
 import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
@@ -215,10 +216,7 @@ export class SimulationEngine {
             (c) => c.kind === 'dht22' || c.kind === 'dht11'
           );
           if (!dht) return { tempC: Number.NaN, humidity: Number.NaN }; // no sensor in the project: the library reports NaN
-          return {
-            tempC: Number(dht.props?.temperatureC ?? 24.5),
-            humidity: Number(dht.props?.humidity ?? 52),
-          };
+          return dhtReading(this.project, this.simTimeMs);
         },
         readNfcUid: () => this.readNfcUid(),
         i2cBus: (sda, scl) => this.i2c.get(board.id)!.bus(sda, scl),

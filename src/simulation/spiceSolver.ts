@@ -1,3 +1,4 @@
+import { seededNormal, thermalNoiseVoltageRms } from './noise';
 import type {
   BoardDefinition,
   CircuitTelemetry,
@@ -259,6 +260,10 @@ export function solveCircuitElectricalNetwork(
     }
     memory.simTimeSec += dtSec;
   }
+  // Seeded measurement noise: only when the project turns it on, never in the DC operating point solve.
+  const noiseOn = !options.dcOp && project.simulation?.noise?.enabled === true;
+  const noiseSeed = project.simulation?.noise?.seed ?? 1;
+  const noiseFrame = Math.round(memory.simTimeSec / Math.max(1e-6, dtSec));
   const uf = new UnionFind();
   const faults: ElectricalFault[] = [];
   const allEndpoints = new Set<string>();
@@ -944,7 +949,14 @@ export function solveCircuitElectricalNetwork(
       if (def.behavior === 'resistor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        stampResistor(nA, nB, getEffectiveResistance(comp, def));
+        const rEff = getEffectiveResistance(comp, def);
+        stampResistor(nA, nB, rEff);
+        if (noiseOn && rEff > 0) {
+          // Johnson-Nyquist noise as a Norton current source: In = sqrt(4kTB/R). The bandwidth is the frame's Nyquist
+          // bandwidth 1/(2 dt), so the number is the noise a probe sampled once per frame would see.
+          const vn = thermalNoiseVoltageRms(rEff, 1 / (2 * Math.max(1e-6, dtSec)));
+          stampCurrentSource(nA, nB, (vn / rEff) * seededNormal(noiseSeed, comp.id, noiseFrame));
+        }
       } else if (def.behavior === 'inductor') {
         // Real flux: trapezoidal companion geq = h/2L with history current i_prev + geq*v_prev.
         // First step after a breakpoint uses backward Euler (geq = h/L); at the DC operating
@@ -1640,7 +1652,8 @@ export function solveCircuitElectricalNetwork(
   for (const ep of allEndpoints) {
     const nIdx = getNetIdx(ep);
     if (floatingNodes.has(nIdx)) continue; // no DC path to ground: do not report made-up voltages
-    const v = Number((nodeV[nIdx] ?? 0).toFixed(3));
+    // Node voltages are reported to 1 mV; with noise on they keep nanovolt precision, since thermal noise is far below 1 mV.
+    const v = Number((nodeV[nIdx] ?? 0).toFixed(noiseOn ? 9 : 3));
     nodeVoltages[ep] = v;
 
     const [nodeId, pinId] = ep.split(':');
