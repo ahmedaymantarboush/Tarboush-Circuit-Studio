@@ -222,16 +222,16 @@ describe('telemetry reports the solved gate state', () => {
 describe('output shorts and contention are diagnosed', () => {
   const gate = (extra: ReturnType<typeof wire>[], more: object[] = []) => { const w = powered('ic-74hc04', extra); return project([...w.comps, ...more], w.wires); };
   const over = (t: any) => ids(t).filter((i: string) => i.startsWith('gate-output-'));
-  it('output high shorted to GND: a critical fault and the current (about 106 mA) in the total', () => {
+  it('output high shorted to GND: a critical fault and the output stage current (about 106 mA) in gateOutMa', () => {
     const t: any = run(gate([wire('a', ['g', 'GND'], ['u', '1A']), wire('s', ['u', '1Y'], ['g', 'GND'])]), {});
     expect(over(t)).toHaveLength(1);
     expect(t.faults.find((f: any) => f.id.startsWith('gate-output-')).severity).toBe('critical');
-    expect(t.totalCurrentMa).toBeGreaterThan(100);
+    expect(t.componentStates.u.gateOutMa[1]).toBeCloseTo(5 / 47 * 1000, 0);
   });
-  it('output low shorted to VCC: a critical fault', () => {
+  it('output low shorted to VCC: a critical fault, the current sinks (negative gateOutMa)', () => {
     const t: any = run(gate([wire('a', ['v', 'OUT'], ['u', '1A']), wire('s', ['u', '1Y'], ['v', 'OUT'])]), {});
     expect(over(t)).toHaveLength(1);
-    expect(t.totalCurrentMa).toBeGreaterThan(100);
+    expect(t.componentStates.u.gateOutMa[1]).toBeLessThan(-100);
   });
   it('two gate outputs tied together at opposite levels: a fault', () => {
     const t: any = run(gate([wire('a', ['g', 'GND'], ['u', '1A']), wire('b', ['v', 'OUT'], ['u', '2A']), wire('s', ['u', '1Y'], ['u', '2Y'])]), {});
@@ -241,7 +241,7 @@ describe('output shorts and contention are diagnosed', () => {
     const t: any = run(gate([wire('a', ['v', 'OUT'], ['u', '1A']), wire('s', ['u', '1Y'], ['uno', 'D3'])]), { 'uno:D3': hi });
     expect(over(t)).toHaveLength(1);
   });
-  it('ordinary loads are not flagged: 1.1 k to GND, a 330 ohm LED load and a 1.1 k pull-up', () => {
+  it('ordinary loads are not flagged: 1.1 k to GND, a 330 ohm load and a 1.1 k pull-up', () => {
     for (const r of [1100, 330]) {
       const t: any = run(gate([wire('a', ['g', 'GND'], ['u', '1A']), wire('l1', ['u', '1Y'], ['r', 'A']), wire('l2', ['r', 'B'], ['g', 'GND'])], [{ id: 'r', kind: 'resistor', props: { resistance: r } }]), {});
       expect(over(t), `${r} ohm`).toEqual([]);
@@ -289,5 +289,23 @@ describe('a gate output powering a sensor while the power probes run', () => {
     const snapshot = { ...held };
     step(mem, 2.5);
     expect(snapshot['u:1']).toBe(true); // the earlier frame's record is not mutated in place by later frames or probes
+  });
+});
+
+describe('total current is not double counted', () => {
+  const led = (ohm: number) => {
+    const w = powered('ic-74hc04', [wire('a', ['g', 'GND'], ['u', '1A']), wire('l1', ['u', '1Y'], ['r', 'A']), wire('l2', ['r', 'B'], ['d', 'A']), wire('l3', ['d', 'K'], ['g', 'GND'])]);
+    return run(project([...w.comps, { id: 'r', kind: 'resistor', props: { resistance: ohm } }, { id: 'd', kind: 'led-red' }], w.wires), {}) as any;
+  };
+  it('47 ohm into a red LED: the total is the board baseline plus the LED current once (not plus the gate branch again), the same baseline either side of the 25 mA threshold', () => {
+    const t = led(47);
+    const ledMa = t.componentStates.d.currentMa;
+    const t100 = led(100);
+    expect(ledMa).toBeGreaterThan(25);
+    expect(ids(t).some((i: string) => i.startsWith('gate-output-'))).toBe(true);
+    expect(ids(t100).some((i: string) => i.startsWith('gate-output-'))).toBe(false);
+    const base = (t.totalCurrentMa as number) - ledMa;
+    expect((t100.totalCurrentMa as number) - t100.componentStates.d.currentMa).toBeCloseTo(base, 1);
+    expect(base).toBeLessThan(30);
   });
 });

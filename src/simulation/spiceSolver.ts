@@ -2578,11 +2578,13 @@ export function solveCircuitElectricalNetwork(
         // The solved (held) gate state per channel; the dead band holds, so there is no second threshold test here.
         const mine = gateList.filter((g) => g.id === comp.id);
         const gateOut: Record<number, boolean> = {};
+        const gateOutMa: Record<number, number> = {};
         for (const g of mine) {
           const k = Number(g.key.slice(comp.id.length + 1));
           gateOut[k] = gateState.get(g.key) === true;
           // Output stage current: the internal source node to the pin through R_out. The sheet allows +/-25 mA continuous (SN74HC04 absolute maximum IO).
           const iMa = ((nodeV[g.nInt] - nodeV[g.nOut]) / R_OUT_74HC) * 1000;
+          gateOutMa[k] = iMa; // signed: positive sources into the pin. Not added to totalCurrentMa: loads on the net count their own draw, and adding this branch would count the same current twice.
           if (Math.abs(iMa) > HC_IO_MAX_MA) {
             const hard = Math.abs(iMa) >= (0.7 * (vccV - gndV) / R_OUT_74HC) * 1000;
             const sourcing = iMa > 0;
@@ -2593,10 +2595,10 @@ export function solveCircuitElectricalNetwork(
               detail: `The ${sourcing ? 'high' : 'low'} output ${k}Y ${sourcing ? 'sources' : 'sinks'} ${Math.abs(iMa).toFixed(0)} mA through its modelled 47 ohm output stage. The TI sheet allows +/-25 mA continuous per output. ${hard ? 'This looks like a short to the opposite rail or two drivers fighting on one wire.' : 'The load is heavier than the sheet allows.'}`,
               nodeIds: [comp.id],
             });
-            totalCurrentMa += Math.abs(iMa);
           }
         }
         componentStates[comp.id].gateOut = gateOut;
+        componentStates[comp.id].gateOutMa = gateOutMa;
         componentStates[comp.id].gate1Out = gateOut[1];
       }
     } else if (def.behavior === 'neopixel') {
