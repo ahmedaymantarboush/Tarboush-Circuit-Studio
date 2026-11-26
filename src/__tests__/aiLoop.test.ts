@@ -93,3 +93,36 @@ describe('line-range edits on a clipped file', () => {
     expect((await run({ kind: 'splice', line: 19000, column: 0, deleteLength: 0, text: 'x' })).operations).toEqual([]);
   });
 });
+
+describe('clipped files: edits must stay inside the visible text', () => {
+  // 20000 lines of 31 chars: the clip (120000) falls inside line ~3871; the tail repeats a marker line too.
+  const body = Array.from({ length: 20000 }, (_, i) => (i === 5 || i === 19000 ? 'MARKER_LINE_REPEATED_TEXT' : `// line ${i + 1} padding padding`));
+  const text = body.join('\n') + '\n';
+  const run = async (edit: any, content = text) => {
+    const fake = createFakeProvider([
+      { message: 'read', requestFiles: ['uno/main.ino'] },
+      { message: 'edit', operations: [{ type: 'edit_file', path: 'uno/main.ino', edits: [edit] }] },
+    ]);
+    return runTurn({ settings, provider: fake, project: project(content), history: [], userText: 'x' });
+  };
+  it('splice whose deleteLength runs past the visible text is dropped; one inside is kept', async () => {
+    expect((await run({ kind: 'splice', line: 3800, column: 0, deleteLength: 50000, text: '' })).operations).toEqual([]);
+    expect((await run({ kind: 'splice', line: 3800, column: 0, deleteLength: 10, text: '' })).operations).toHaveLength(1);
+  });
+  it('splice at the last visible line with a huge deleteLength is dropped (boundary)', async () => {
+    const lastSeen = text.slice(0, 120000).split('\n').length - 1;
+    expect((await run({ kind: 'splice', line: lastSeen, column: 0, deleteLength: 100000, text: '' })).operations).toEqual([]);
+  });
+  it('replaceAll or delete of text that also occurs in the hidden tail is dropped', async () => {
+    expect((await run({ kind: 'replace', find: 'MARKER_LINE_REPEATED_TEXT', text: 'X', replaceAll: true })).operations).toEqual([]);
+    expect((await run({ kind: 'delete', find: 'MARKER_LINE_REPEATED_TEXT', line: 6, column: 0 })).operations).toEqual([]);
+  });
+  it('replaceAll of text that occurs only in the visible part is kept', async () => {
+    expect((await run({ kind: 'replace', find: '// line 7 padding padding', text: 'X', replaceAll: true })).operations).toHaveLength(1);
+  });
+  it('a long single first line: replace_lines is refused (documented over-strictness); find-based edits still work', async () => {
+    const one = 'a'.repeat(130000) + '\nsecond\n';
+    expect((await run({ kind: 'replace_lines', startLine: 1, endLine: 1, text: 'x' }, one)).operations).toEqual([]);
+    expect((await run({ kind: 'prepend', text: '// hi\n' }, one)).operations).toHaveLength(1);
+  });
+});

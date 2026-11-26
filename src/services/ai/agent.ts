@@ -101,6 +101,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
 
   let repairs = 0;
   let reads = 0; // rounds spent reading files; repairs have their own budget
+  const visibleLen = new Map<string, number>(); // characters in the complete lines the model saw, per clipped file
   const visibleLines = new Map<string, number>(); // complete lines the model saw, per clipped file
   const truncated = new Set<string>(); // files shown to the model clipped at MAX_FILE_CHARS
   for (let round = 1; round <= MAX_ROUNDS + MAX_REPAIRS; round++) {
@@ -128,7 +129,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
         filesRead.push(path);
         readNow.push(path);
         const clipped = content.length > MAX_FILE_CHARS;
-        if (clipped) { truncated.add(path); visibleLines.set(path, content.slice(0, MAX_FILE_CHARS).split('\n').length - 1); }
+        if (clipped) { truncated.add(path); const clip = content.slice(0, MAX_FILE_CHARS); visibleLines.set(path, clip.split('\n').length - 1); visibleLen.set(path, clip.lastIndexOf('\n') + 1); }
         return {
           path,
           lines: content === '' ? 0 : content.split('\n').length,
@@ -171,8 +172,27 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
       if (!op.path || !truncated.has(canon(op.path))) return false;
       if (op.type === 'write_file') return true;
       if (op.type !== 'edit_file') return false;
-      const seen = visibleLines.get(canon(op.path)) ?? 0;
-      return (op.edits ?? []).some((e) => (e.kind === 'replace_lines' && (e.endLine ?? e.startLine ?? 0) > seen) || (e.kind === 'splice' && (e.line ?? 0) > seen));
+      const c = canon(op.path);
+      const seen = visibleLines.get(c) ?? 0;
+      const vlen = visibleLen.get(c) ?? 0;
+      const full = readFile(project, c) ?? '';
+      /** every occurrence of `find` in the whole file must lie inside the text the model saw */
+      const allVisible = (find: string) => {
+        if (!find) return true;
+        for (let i = full.indexOf(find); i >= 0; i = full.indexOf(find, i + 1)) if (i + find.length > vlen) return false;
+        return true;
+      };
+      const offsetOf = (line: number, col: number) => {
+        let off = 0;
+        for (let l = 1; l < line; l++) { const n = full.indexOf('\n', off); if (n < 0) return full.length; off = n + 1; }
+        return off + col;
+      };
+      return (op.edits ?? []).some((e) => {
+        if (e.kind === 'replace_lines') return (e.endLine ?? e.startLine ?? 0) > seen;
+        if (e.kind === 'splice') return (e.line ?? 0) > seen || offsetOf(e.line ?? 1, e.column ?? 0) + (e.deleteLength ?? 0) > vlen;
+        if (e.kind === 'delete' || e.replaceAll) return !allVisible(e.find ?? '');
+        return false;
+      });
     };
     const safe = ops.filter((op) => !((op.type === 'write_file' || op.type === 'edit_file') && op.path && blind.includes(canon(op.path))) && !clippedWrite(op));
     say();
