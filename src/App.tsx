@@ -1,3 +1,4 @@
+import { makeTT, describeError } from './services/toastStrings';
 import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
@@ -232,6 +233,7 @@ export function App() {
   const [leftPaneWidth, setLeftPaneWidth] = useState(465);
   const [dockHeight, setDockHeight] = useState(224);
   const [uiLang, setUiLang] = useState<UiLang>('EN');
+  const tt = makeTT(uiLang);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       return localStorage.getItem(THEME_STORAGE) === 'light' ? 'light' : 'dark';
@@ -423,13 +425,13 @@ export function App() {
 
   useEffect(() => {
     const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, CUSTOM_COMP_STORAGE, JSON.stringify(customComponents), 'Custom parts');
-    if (!r.ok && customComponents.length > 0) showToast(r.error ?? 'Custom parts could not be saved');
+    if (!r.ok && customComponents.length > 0) showToast(r.error ?? tt('customSaveFail'));
   }, [customComponents]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       const r = saveDraft(typeof localStorage !== 'undefined' ? localStorage : null, project, Date.now());
-      if (!r.ok && !autosaveFailedRef.current) showToast(r.error ?? 'Autosave failed');
+      if (!r.ok && !autosaveFailedRef.current) showToast(r.error ?? tt('autosaveFail'));
       autosaveFailedRef.current = !r.ok;
     }, 800);
     return () => clearTimeout(timer);
@@ -439,7 +441,7 @@ export function App() {
   useEffect(() => onHostDevicesChange(() => setProjectState((p) => ({ ...p, hostDevices: exportHostDevices() }))), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (initialLoad.restoredAt) showToast(`Restored your autosaved project (${new Date(initialLoad.restoredAt).toLocaleString()})`);
+    if (initialLoad.restoredAt) showToast(tt('restored', new Date(initialLoad.restoredAt).toLocaleString()));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reload guard: only when autosave is failing, since then a reload would lose work.
@@ -453,7 +455,7 @@ export function App() {
 
   useEffect(() => {
     const r = trySetItem(typeof localStorage !== 'undefined' ? localStorage : null, SAVED_PROJ_STORAGE, JSON.stringify(savedWorkspaces), 'My Projects');
-    if (!r.ok && savedWorkspaces.length > 0) showToast(r.error ?? 'My Projects could not be saved');
+    if (!r.ok && savedWorkspaces.length > 0) showToast(r.error ?? tt('workspacesSaveFail'));
   }, [savedWorkspaces]);
 
   const setProject = (updater: React.SetStateAction<TcsProject>, recordHistory = true) => {
@@ -627,7 +629,7 @@ export function App() {
       setBottomDockOpen(true);
       setDockTab('build');
     }
-    showToast(report.ok ? 'Check passed (nothing was compiled)' : `Check failed: ${report.errors} error(s). See the Build tab.`);
+    showToast(report.ok ? tt('checkOk') : tt('checkFail', report.errors));
     return report.ok;
   };
 
@@ -682,7 +684,7 @@ export function App() {
         ),
       },
     }));
-    showToast(`Formatted ${activeFile.name}`);
+    showToast(tt('formatted', activeFile.name));
   };
 
   const handleSaveToBrowser = () => {
@@ -692,7 +694,7 @@ export function App() {
       project: JSON.parse(JSON.stringify(project)),
     };
     setSavedWorkspaces((prev) => [entry, ...prev.slice(0, 19)]);
-    showToast(`Saved "${project.name}" to My Projects`);
+    showToast(tt('savedMine', project.name));
   };
 
   const applyAiProject = (applied: TcsProject, notice: string, complete = false) => {
@@ -775,7 +777,7 @@ export function App() {
     setProject(nextProj);
     setSelectedNodeId(id);
     rebuildEngine(nextProj);
-    showToast(`Added ${def.name} (${def.defaultLanguage.toUpperCase()})`);
+    showToast(tt('addedBoard', def.name, def.defaultLanguage.toUpperCase()));
   };
 
   const handleLaunchFreshBoard = (
@@ -825,7 +827,7 @@ export function App() {
     setLeftPaneTab((lang ?? def.defaultLanguage) === 'hex' ? 'hex' : 'code');
     setViewMode('both');
     navigate('editor');
-    showToast(`Booted ${def.name} (${(lang ?? def.defaultLanguage).toUpperCase()})`);
+    showToast(tt('booted', def.name, (lang ?? def.defaultLanguage).toUpperCase()));
   };
 
   const handleOpenExample = (exampleId: string) => {
@@ -839,7 +841,7 @@ export function App() {
     setSelectedNodeId(clone.activeBoardId || clone.components[0]?.id || null);
     setViewMode(clone.boards.length === 0 ? 'circuit' : 'both');
     navigate(clone.boards.length === 0 ? 'analog' : 'editor');
-    showToast(`Loaded "${found.title}"`);
+    showToast(tt('loaded', found.title));
   };
 
   const handleOpenUserProject = () => {
@@ -852,7 +854,7 @@ export function App() {
     setLeftPaneTab('code');
     setViewMode('both');
     navigate('editor');
-    showToast('Loaded your workspace project (my-test-project)');
+    showToast(tt('loadedWorkspace'));
   };
 
   const handleAddComponent = (def: ComponentDefinition) => {
@@ -876,7 +878,7 @@ export function App() {
 
   const handleSaveCustomComponent = (def: ComponentDefinition) => {
     setCustomComponents((prev) => [def, ...prev.filter((c) => c.kind !== def.kind)]);
-    showToast(`Saved "${def.name}" to Component Studio`);
+    showToast(tt('savedStudio', def.name));
   };
 
   const handleFlashFirmware = (boardId: string, info: FirmwareBinaryInfo) => {
@@ -891,14 +893,14 @@ export function App() {
     setProject(nextProject);
     rebuildEngine(nextProject);
     setLeftPaneTab('hex');
-    showToast(`Flashed ${info.fileName} (${info.totalBytes} bytes) to ${boardId}!`);
+    showToast(tt('flashed', info.fileName, info.totalBytes, boardId));
   };
 
   const handleDropFirmwareFile = async (boardId: string, file: File) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const parsed = autoParseFirmwareBytes(bytes, file.name);
     if (!parsed.valid) {
-      showToast(`Firmware error: ${parsed.errors[0] ?? 'Invalid format'}`);
+      showToast(tt('fwBad', parsed.errors[0] ?? tt('fwBadDefault')));
       return;
     }
     handleFlashFirmware(boardId, parsed.info);
@@ -907,7 +909,7 @@ export function App() {
   const handleSmartAutoWire = (compId: string) => {
     const comp = project.components.find((c) => c.id === compId);
     if (!comp || !activeBoard) {
-      showToast('Select a component and ensure an MCU board is on the canvas.');
+      showToast(tt('pickPart'));
       return;
     }
     const wires = smartAutoWireComponent(
@@ -918,11 +920,11 @@ export function App() {
       mergedComponents
     );
     if (wires.length === 0) {
-      showToast('Pins already wired or no matching free pins available.');
+      showToast(tt('noFreePins'));
       return;
     }
     setProject((p) => ({ ...p, wires: [...p.wires, ...wires] }));
-    showToast(`Auto-wired ${wires.length} pins to ${activeBoard.id}`);
+    showToast(tt('autoWired', wires.length, activeBoard.id));
   };
 
   const handleDownloadText = (filename: string, content: string, mime = 'text/plain') => {
@@ -984,7 +986,7 @@ export function App() {
       setOpenNotices(diagnostics);
       showToast(notice);
     } catch (e) {
-      showToast(`Could not open project: ${e instanceof Error ? e.message : String(e)}`);
+      showToast(tt('openFail', describeError(e, tt)));
     }
   };
 
@@ -993,13 +995,13 @@ export function App() {
     try {
       if (projectLink?.type === 'folder') {
         await saveProjectToHandle(projectLink.handle, JSON.stringify(json, null, 2));
-        showToast(`Saved to folder "${projectLink.name}"`);
+        showToast(tt('savedFolder', projectLink.name));
       } else if (projectLink?.type === 'repo') {
         await studioFolders.save(projectLink.folder, json);
-        showToast(`Saved Projects/${projectLink.folder}/project.tcs — commit it from Open ▸ GitHub`);
+        showToast(tt('savedProjectFile', projectLink.folder));
       }
     } catch (e) {
-      showToast(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
+      showToast(tt('saveFailed', describeError(e, tt)));
     }
   };
 
@@ -1050,9 +1052,9 @@ export function App() {
         rebuildEngine(norm);
         navigate('editor');
         setOpenNotices(diagnostics);
-        showToast(`Loaded "${norm.name}"`);
+        showToast(tt('loaded', norm.name));
       } catch {
-        showToast('Invalid .tcs JSON file.');
+        showToast(tt('invalidTcs'));
       }
     };
     reader.readAsText(file);
@@ -1140,7 +1142,7 @@ export function App() {
         onChangeDevicePreview={setDevicePreview}
         onChangeUiLang={(lang) => {
           setUiLang(lang);
-          showToast(`Interface language: ${lang}`);
+          showToast(makeTT(lang)('langChanged', lang));
         }}
         onNavigate={navigate}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -1193,7 +1195,7 @@ export function App() {
                   },
                 }));
                 navigate('editor');
-                showToast(`Added ${fileName} to ${activeBoard.id}`);
+                showToast(tt('addedFile', fileName, activeBoard.id));
               }}
             />
           )}
@@ -1230,7 +1232,7 @@ export function App() {
                 setProjectState(JSON.parse(JSON.stringify(proj)));
                 rebuildEngine(proj);
                 navigate('editor');
-                showToast(`Opened "${proj.name}"`);
+                showToast(tt('opened', proj.name));
               }}
               onDeleteSavedProject={(id) =>
                 setSavedWorkspaces((prev) => prev.filter((e) => e.id !== id))
@@ -1305,7 +1307,7 @@ export function App() {
             onReset={() => {
               setIsRunning(false);
               rebuildEngine(project);
-              showToast('Reset MCU & Circuit State');
+              showToast(tt('resetAll'));
             }}
             onChangeSpeed={setSimSpeed}
             achievedSpeed={achievedSpeed}
@@ -1521,7 +1523,7 @@ export function App() {
                                 },
                               }));
                               setActiveFileIndex(0);
-                              showToast(`Loaded "${tpl.title}"`);
+                              showToast(tt('loaded', tpl.title));
                             }}
                           >
                             <option value="">Starter Templates...</option>
@@ -1540,7 +1542,7 @@ export function App() {
                                   [activeBoard.activeFileGroupId]: [{ name: activeFile?.name ?? 'main.c', content: code }],
                                 },
                               }));
-                              showToast('Auto-generated firmware from wired components');
+                              showToast(tt('autoFwWired'));
                             }}
                           >
                             <Wand2 size={11} /> Auto-Code
@@ -2105,7 +2107,7 @@ export function App() {
               setProjectState(clone);
               rebuildEngine(clone);
               navigate('analog');
-              showToast(`Created "${name}" (Pure Analog SPICE)`);
+              showToast(tt('createdAnalog', name));
             }
           }}
           onClose={() => setShowNewProjectModal(false)}
@@ -2355,7 +2357,7 @@ export function App() {
           onSave={handleSaveCustomComponent}
           onResetBuiltin={(kind) => {
             setCustomComponents((prev) => prev.filter((c) => c.kind !== kind));
-            showToast('Restored built-in component defaults');
+            showToast(tt('restoredDefaults'));
           }}
           onClose={() => setCompStudioModal(null)}
         />
@@ -2385,7 +2387,7 @@ export function App() {
               ...p,
               boards: p.boards.map((b) => (b.id === bId ? { ...b, sdkConfig: cfg } : b)),
             }));
-            showToast(`Updated ESP-IDF sdkconfig (${cfg.cpuFreqMhz}MHz, ${cfg.flashSizeMb}MB Flash)`);
+            showToast(tt('sdkUpdated', cfg.cpuFreqMhz, cfg.flashSizeMb));
           }}
           onClose={() => setSdkModalBoardId(null)}
         />
@@ -2422,7 +2424,7 @@ export function App() {
                   ],
                 },
               }));
-              showToast('Auto-generated firmware from your circuit!');
+              showToast(tt('autoFwCircuit'));
             }
           }}
         />

@@ -1,0 +1,65 @@
+import React from 'react';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { TEN, TAR, makeTT, describeError } from '../services/toastStrings';
+import App from '../App';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+afterEach(() => { document.body.innerHTML = ''; });
+
+describe('toast strings', () => {
+  it('AR has the same keys and the same {n} slots as EN, and is written in Arabic', () => {
+    expect(Object.keys(TAR).sort()).toEqual(Object.keys(TEN).sort());
+    for (const k of Object.keys(TEN) as (keyof typeof TEN)[]) {
+      const slots = (s: string) => (s.match(/\{\d\}/g) ?? []).sort().join();
+      expect(slots(TAR[k]), k).toBe(slots(TEN[k]));
+      expect(/[\u0600-\u06FF]/.test(TAR[k]), k).toBe(true);
+    }
+  });
+  it('fills slots, and isolates names in Arabic so they stay left-to-right', () => {
+    expect(makeTT('EN')('flashed', 'a.hex', 12, 'esp1')).toBe('Loaded a.hex (12 bytes) onto esp1.');
+    expect(makeTT('AR')('addedFile', 'main.c', 'esp1')).toBe('اتضاف \u2068main.c\u2069 إلى \u2068esp1\u2069.');
+  });
+  it('broken JSON gets a plain sentence, other errors keep their message', () => {
+    const tt = makeTT('EN');
+    expect(describeError(new SyntaxError('Unexpected token } in JSON'), tt)).toBe(TEN.notJson);
+    expect(describeError(new Error('disk full'), tt)).toBe('disk full');
+    expect(describeError('odd', tt)).toBe('odd');
+  });
+  it('App shows no raw English literals in its toasts: every showToast takes a table message', () => {
+    const app = readFileSync('src/App.tsx', 'utf8');
+    const calls = [...app.matchAll(/showToast\(([^\n]*)\)/g)].map((m) => m[1]);
+    const literal = calls.filter((c) => /^['"`]/.test(c.trim()));
+    expect(literal).toEqual([]);
+  });
+});
+
+describe('real App toasts', () => {
+  const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+  const importFile = async (text: string) => {
+    click([...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('File'))!);
+    const input = document.querySelector('input[type=file]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File([text], 'p.tcs')], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); });
+  };
+  const mountApp = async () => {
+    localStorage.setItem('tcs-guided-tour-seen-v1', '1');
+    const host = document.createElement('div'); document.body.appendChild(host);
+    await act(async () => { createRoot(host).render(<App />); });
+  };
+  it('an unreadable .tcs file says so in plain words', async () => {
+    await mountApp();
+    await importFile('{ not json');
+    expect(document.querySelector('.banner-toast')?.textContent).toContain(TEN.invalidTcs);
+  });
+  it('in Arabic the same toast is Arabic', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1500, configurable: true });
+    await mountApp();
+    const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'AR')) as HTMLSelectElement;
+    await act(async () => { sel.value = 'AR'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    await importFile('{ not json');
+    expect(document.querySelector('.banner-toast')?.textContent).toContain(TAR.invalidTcs);
+  });
+});
