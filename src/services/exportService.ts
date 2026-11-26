@@ -43,6 +43,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
           label: b.label ? String(b.label) : undefined,
           sdkConfig: b.sdkConfig,
           firmwareBinary: b.firmwareBinary,
+          camera: b.camera && typeof b.camera === 'object' ? b.camera : undefined,
         };
       })
     : [];
