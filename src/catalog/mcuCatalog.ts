@@ -400,6 +400,36 @@ const attiny84Layout = dualHeaderPins(
   18
 );
 
+/** ATtiny2313A PDIP-20 (Microchip doc8246 Figure 1-1, opened 2026-11-26). No ADC. gpio numbers are the simulator's port-order convention (PA 0-, PB 8-, PD 16-), UNVERIFIED against an Arduino core. */
+const attiny2313Layout = dualHeaderPins(
+  [
+    { id: 'PA2', label: '1 PA2/RESET', type: 'gpio', gpio: 2, avrPort: 'A', avrBit: 2 },
+    { id: 'PD0', label: '2 PD0/RXD', type: 'uart_rx', gpio: 16, avrPort: 'D', avrBit: 0 },
+    { id: 'PD1', label: '3 PD1/TXD', type: 'uart_tx', gpio: 17, avrPort: 'D', avrBit: 1 },
+    { id: 'PA1', label: '4 PA1/XTAL2', type: 'gpio', gpio: 1, avrPort: 'A', avrBit: 1 },
+    { id: 'PA0', label: '5 PA0/XTAL1', type: 'gpio', gpio: 0, avrPort: 'A', avrBit: 0 },
+    { id: 'PD2', label: '6 PD2/INT0', type: 'gpio', gpio: 18, avrPort: 'D', avrBit: 2 },
+    { id: 'PD3', label: '7 PD3/INT1', type: 'gpio', gpio: 19, avrPort: 'D', avrBit: 3 },
+    { id: 'PD4', label: '8 PD4/T0', type: 'gpio', gpio: 20, avrPort: 'D', avrBit: 4 },
+    { id: 'PD5', label: '9 PD5/OC0B', type: 'pwm', gpio: 21, avrPort: 'D', avrBit: 5 },
+    { id: 'GND', label: '10 GND', type: 'gnd' },
+  ],
+  [
+    { id: 'VCC', label: '20 VCC', type: 'vcc' },
+    { id: 'PB7', label: '19 PB7/SCK/SCL', type: 'i2c_scl', gpio: 15, avrPort: 'B', avrBit: 7 },
+    { id: 'PB6', label: '18 PB6/MISO', type: 'spi_miso', gpio: 14, avrPort: 'B', avrBit: 6 },
+    { id: 'PB5', label: '17 PB5/MOSI/SDA', type: 'i2c_sda', gpio: 13, avrPort: 'B', avrBit: 5 },
+    { id: 'PB4', label: '16 PB4/OC1B', type: 'pwm', gpio: 12, avrPort: 'B', avrBit: 4 },
+    { id: 'PB3', label: '15 PB3/OC1A', type: 'pwm', gpio: 11, avrPort: 'B', avrBit: 3 },
+    { id: 'PB2', label: '14 PB2/OC0A', type: 'pwm', gpio: 10, avrPort: 'B', avrBit: 2 },
+    { id: 'PB1', label: '13 PB1/AIN1', type: 'gpio', gpio: 9, avrPort: 'B', avrBit: 1 },
+    { id: 'PB0', label: '12 PB0/AIN0', type: 'gpio', gpio: 8, avrPort: 'B', avrBit: 0 },
+    { id: 'PD6', label: '11 PD6/ICP', type: 'gpio', gpio: 22, avrPort: 'D', avrBit: 6 },
+  ],
+  34,
+  18
+);
+
 // ---------- ARM Cortex-M & Cortex-A Boards ----------
 const picoLayout = dualHeaderPins(
   [
@@ -1149,14 +1179,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 5.0,
     fiveVoltTolerantDefault: true,
     width: 162,
-    height: attiny84Layout.height,
+    height: attiny2313Layout.height,
     bodyColor: '#1f2937',
     accentColor: '#d97706',
     supportedLanguages: ['avrc', 'hex'],
     defaultLanguage: 'avrc',
     datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/doc8246.pdf',
-    specs: { Package: 'PDIP-20', Flash: '2 KB', SRAM: '128 B', Logic: '5.0V' },
-    pins: attiny84Layout.pins,
+    specs: { Package: 'PDIP-20', Flash: '2 KB', SRAM: '128 B', Logic: '5.0V', 'Pinout source': 'Microchip doc8246 Figure 1-1. No ADC. UNVERIFIED: the simulator pin numbers (PA0-2 = 0-2, PB = 8-15, PD = 16-22) are a port-order convention, not an Arduino core numbering' },
+    pins: attiny2313Layout.pins,
     isBareMcu: true,
   },
 
