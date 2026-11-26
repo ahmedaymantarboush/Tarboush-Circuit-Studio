@@ -1571,8 +1571,9 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'stm32hal', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.ti.com/lit/ds/symlink/tm4c123gh6pm.pdf',
-    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tol)', 'RGB LED': 'PF1 red, PF2 blue, PF3 green', Switches: 'PF4 = SW1, PF0 = SW2', 'R9/R10': 'PB6/PD0 and PB7/PD1 MSP430-compatibility link: not modelled', 'Pinout source': 'SPMU296 tables 2-2 to 2-6; 5 V tolerance flags unverified' },
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tol)', 'RGB LED': 'PF1 red, PF2 blue, PF3 green', Switches: 'PF4 = SW1, PF0 = SW2', 'R9/R10': '0 ohm links as shipped (SPMU296 BOM and schematic): PB6 is tied to PD0 and PB7 to PD1', 'Pinout source': 'SPMU296 tables 2-2 to 2-6; 5 V tolerance flags unverified' },
     pins: tivaLayout.pins,
+    internalLinks: [['PB6', 'PD0'], ['PB7', 'PD1']],
     hasUsb: true,
   },
   {

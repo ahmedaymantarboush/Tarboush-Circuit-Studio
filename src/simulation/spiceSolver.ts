@@ -528,6 +528,7 @@ export function solveCircuitElectricalNetwork(
         groundRefCount++;
       }
     }
+    for (const [a, b] of def.internalLinks ?? []) uf.union(pinEndpointKey(board.id, a), pinEndpointKey(board.id, b)); // PCB links (0 ohm resistors)
   }
   for (const { comp, def } of compMap.values()) {
     if (def.behavior === 'power-gnd') {

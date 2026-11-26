@@ -322,6 +322,8 @@ export interface BoardDefinition {
   hasUsb?: boolean;
   isBareMcu?: boolean;
   builtInLedGpio?: number;
+  /** Pins the board's PCB ties together (for example 0 ohm links), so the solver treats each pair as one net. */
+  internalLinks?: Array<[string, string]>;
   camera?: CameraSpec;
   isCustom?: boolean;
   isEdited?: boolean;

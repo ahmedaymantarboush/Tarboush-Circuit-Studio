@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { normalizeTcsProject } from '../services/exportService';
+import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
 
 // TI Tiva C Series TM4C123G LaunchPad User's Manual SPMU296 (https://www.ti.com/lit/ug/spmu296/spmu296.pdf, opened 2026-11-26),
 // Tables 2-3 to 2-6 (J1 to J4) and Table 2-2 (user switches and RGB LED). J1 and J3 are the left stack, J2 and J4 the right stack.
@@ -40,8 +41,9 @@ describe('TM4C123 LaunchPad headers', () => {
     expect(specs.Switches).toMatch(/PF4.*SW1/);
     expect(specs.Switches).toMatch(/PF0.*SW2/);
   });
-  it('the PB6/PD0 and PB7/PD1 MSP430-compatibility resistor option is stated as not modelled', () => {
-    expect(String((tiva.specs as Record<string, string>)['R9/R10'])).toMatch(/not modelled/);
+  it('R9 and R10 are 0 ohm links as shipped (SPMU296 BOM: "R1-2, R9-16, R20, R26 ... 0 ohm"; schematic shows R9 and R10 as 0), declared as board links', () => {
+    expect(String((tiva.specs as Record<string, string>)['R9/R10'])).toMatch(/PB6 is tied to PD0 and PB7 to PD1/);
+    expect(tiva.internalLinks).toEqual([['PB6', 'PD0'], ['PB7', 'PD1']]);
   });
 });
 
@@ -56,5 +58,24 @@ describe('saved projects wired to Blue Pill pins on the Tiva-C', () => {
     expect(bad.project.wires).toHaveLength(1);
     expect(bad.diagnostics.filter((d) => d.includes('does not have'))).toHaveLength(1);
     expect(mk('PB5').diagnostics.filter((d) => d.includes('does not have'))).toEqual([]);
+  });
+});
+
+describe('the R9/R10 links through the solver', () => {
+  const volts = (fromPin: string, toPin: string) => {
+    const p: any = { format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'tiva-c-tm4c123', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [] }, components: [{ id: 'r', kind: 'resistor', x: 0, y: 0, props: { resistance: 10000 } }],
+      wires: [{ id: 'w1', from: { nodeId: 'b', pinId: '5V' }, to: { nodeId: 'b', pinId: fromPin } }, { id: 'w2', from: { nodeId: 'b', pinId: toPin }, to: { nodeId: 'r', pinId: 'A' } }, { id: 'w3', from: { nodeId: 'b', pinId: 'GND' }, to: { nodeId: 'r', pinId: 'B' } }] };
+    return solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, [], []).nodeVoltages[`b:${toPin}`] ?? 0;
+  };
+  it('5 V on PD0 reaches PB6 and 5 V on PD1 reaches PB7, in both directions', () => {
+    expect(volts('PD0', 'PB6')).toBeCloseTo(5, 1);
+    expect(volts('PB6', 'PD0')).toBeCloseTo(5, 1);
+    expect(volts('PD1', 'PB7')).toBeCloseTo(5, 1);
+  });
+  it('pins that are not linked stay separate (PD0 does not reach PB7 or PD2)', () => {
+    expect(volts('PD0', 'PB7')).toBeCloseTo(0, 1);
+    expect(volts('PD0', 'PD2')).toBeCloseTo(0, 1);
   });
 });
