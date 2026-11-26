@@ -59,6 +59,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     customComponents: Array.isArray(raw?.customComponents) ? raw.customComponents : undefined,
     customBoards: Array.isArray(raw?.customBoards) ? raw.customBoards : undefined,
     notes: raw?.notes,
+    hostDevices: raw?.hostDevices && typeof raw.hostDevices === 'object' && !Array.isArray(raw.hostDevices) ? raw.hostDevices : undefined,
   };
 
   return { project, diagnostics };

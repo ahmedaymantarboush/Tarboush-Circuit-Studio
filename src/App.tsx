@@ -96,6 +96,7 @@ import { saveProjectToHandle } from './services/projectFolders';
 import { buildReport } from './services/buildReport';
 import { needsRebuildOnRun } from './services/runControl';
 import { saveDraft, loadDraft, trySetItem } from './services/autosave';
+import { importHostDevices, exportHostDevices, onHostDevicesChange } from './services/hostPrefs';
 import { resolveShortcut } from './services/shortcuts';
 import { IotGatewayModal } from './components/IotGatewayModal';
 import {
@@ -207,6 +208,7 @@ export function App() {
     if (draft) {
       try {
         const res = normalizeTcsProject(draft.project);
+        importHostDevices(res.project.hostDevices);
         return { ...res, restoredAt: draft.savedAt as number | undefined };
       } catch { /* fall through to the default project */ }
     }
@@ -407,6 +409,9 @@ export function App() {
     }, 800);
     return () => clearTimeout(timer);
   }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The camera, microphone and speaker the user picked are saved inside the project, so every save path carries them.
+  useEffect(() => onHostDevicesChange(() => setProjectState((p) => ({ ...p, hostDevices: exportHostDevices() }))), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (initialLoad.restoredAt) showToast(`Restored your autosaved project (${new Date(initialLoad.restoredAt).toLocaleString()})`);
@@ -736,6 +741,7 @@ export function App() {
       },
       activeBoardId: id,
     };
+    importHostDevices(undefined); // a new workspace starts with no saved devices
     setProject(nextProj);
     setSelectedNodeId(id);
     rebuildEngine(nextProj);
@@ -781,6 +787,7 @@ export function App() {
       activeBoardId: id,
     };
     setIsRunning(false);
+    importHostDevices(undefined); // a new workspace starts with no saved devices
     setProjectState(nextProj);
     rebuildEngine(nextProj);
     setSelectedNodeId(id);
@@ -847,6 +854,7 @@ export function App() {
         b.id === boardId ? { ...b, languageMode: 'hex', firmwareBinary: info } : b
       ),
     };
+    importHostDevices(undefined); // a new workspace starts with no saved devices
     setProject(nextProject);
     rebuildEngine(nextProject);
     setLeftPaneTab('hex');
@@ -929,6 +937,7 @@ export function App() {
     try {
       const { project: norm, diagnostics } = normalizeTcsProject(raw);
       const { customComponents: incoming, ...next } = norm;
+      importHostDevices(next.hostDevices);
       const merged = [...(incoming ?? []), ...mergedComponents.filter((c) => !(incoming ?? []).some((i) => i.kind === c.kind))];
       if (incoming?.length) setCustomComponents((prev) => [...incoming, ...prev.filter((c) => !incoming.some((i) => i.kind === c.kind))]);
       setIsRunning(false);
@@ -1103,7 +1112,7 @@ export function App() {
         onNewProject={() => setShowNewProjectModal(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
-      {showGitHub && <GitHubPanel onClose={() => setShowGitHub(false)} />}
+      {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} />}
 
       {/* ALL SITE / PLATFORM PAGES */}
       {!isWorkspaceRoute && (

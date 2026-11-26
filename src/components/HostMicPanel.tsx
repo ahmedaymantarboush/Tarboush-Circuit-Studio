@@ -3,7 +3,7 @@ import { Mic } from 'lucide-react';
 import { startHostMic, listAudioInputs, type AudioInput, type HostMicHandle, type MicBridge } from '../services/hostMic';
 import { captureToRing } from '../services/hostAudioCapture';
 import { createAudioRing, setHostAudioSource, INMP441_RATE_HZ } from '../services/hostAudio';
-import { hostPrefs, rememberedMic } from '../services/hostPrefs';
+import { hostPrefs, rememberedMic, rememberHostDevice, isMissingDeviceError, isSavedDeviceMissing, missingDeviceMessage } from '../services/hostPrefs';
 
 interface Props {
   partId: string;
@@ -23,6 +23,7 @@ export const HostMicPanel: React.FC<Props> = ({ partId, partName, state }) => {
   const [err, setErr] = useState('');
   const [inputs, setInputs] = useState<AudioInput[]>([]);
   const [deviceId, setDeviceId] = useState('default');
+  const [missing, setMissing] = useState(false);
 
   const stopMic = () => {
     stopCaptureRef.current?.();
@@ -38,8 +39,10 @@ export const HostMicPanel: React.FC<Props> = ({ partId, partName, state }) => {
     setErr('');
     const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
     if (!md?.getUserMedia) { setErr('No microphone API in this environment'); return; }
-    const chosen = device ?? (hostPrefs.rememberDevicePerProject ? rememberedMic.get(partId) : undefined);
+    const saved = hostPrefs.rememberDevicePerProject ? rememberedMic.get(partId) : undefined;
+    const chosen = device ?? saved;
     try {
+      if (!device && saved && isSavedDeviceMissing(saved, await listAudioInputs(md).catch(() => []))) { setMissing(true); setErr(missingDeviceMessage('microphone', saved.label)); return; }
       const bridge = (window as unknown as { tarboushDesktop?: { hostMedia?: MicBridge } }).tarboushDesktop?.hostMedia;
       const h = await startHostMic({
         bridge,
@@ -58,10 +61,12 @@ export const HostMicPanel: React.FC<Props> = ({ partId, partName, state }) => {
       setHostAudioSource(partId, { source: ring, gainDb: () => hostPrefs.micGainDb });
       h.stream.getAudioTracks()[0]?.addEventListener?.('ended', () => { stopMic(); });
       setDeviceId(chosen?.id ?? 'default');
-      if (hostPrefs.rememberDevicePerProject && chosen) rememberedMic.set(partId, chosen);
+      setMissing(false);
+      if (chosen) rememberHostDevice('mic', partId, chosen);
       setLive(true);
       void listAudioInputs(md).then(setInputs).catch(() => setInputs([]));
     } catch (e) {
+      if (!device && saved && isMissingDeviceError(e)) { setMissing(true); setErr(missingDeviceMessage('microphone', saved.label)); return; }
       setErr(e instanceof Error ? e.message : 'Microphone unavailable');
     }
   };
@@ -93,7 +98,7 @@ export const HostMicPanel: React.FC<Props> = ({ partId, partName, state }) => {
       </div>
       {!live ? (
         <>
-          <button className="btn btn-sm" onClick={() => { void startMic(); }} style={{ minHeight: 32, marginTop: 4 }}>Use my microphone</button>
+          <button className="btn btn-sm" onClick={() => { void startMic(missing ? { id: 'default', label: 'Default microphone' } : undefined); }} style={{ minHeight: 32, marginTop: 4 }}>{missing ? 'Choose a microphone' : 'Use my microphone'}</button>
           <div style={{ color: '#94a3b8', marginTop: 4 }}>INMP441: {INMP441_RATE_HZ.min / 1000}-{INMP441_RATE_HZ.max / 1000} kHz, 24-bit, mono. You will be asked first.</div>
         </>
       ) : (

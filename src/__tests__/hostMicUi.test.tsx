@@ -6,7 +6,7 @@ import { HostMicPanel } from '../components/HostMicPanel';
 import { HostLiveBadge } from '../components/HostLiveBadge';
 import { hostLive } from '../services/hostLive';
 import { getHostAudioSource } from '../services/hostAudio';
-import { hostPrefs, resetHostPrefs } from '../services/hostPrefs';
+import { hostPrefs, resetHostPrefs, rememberedMic } from '../services/hostPrefs';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -116,5 +116,22 @@ describe('HostMicPanel', () => {
     await click(m.host, /Use my microphone/);
     expect(m.host.textContent).toMatch(/-23\.4 dBFS/);
     m.unmount();
+  });
+  it('remembers the microphone chosen for this part, and a saved one that is gone asks again instead of using another', async () => {
+    const { gum, bridge } = setup();
+    const m = mount(<HostMicPanel partId="inmp-1" partName="U2" />);
+    await click(m.host, /Use my microphone/i);
+    const sel = m.host.querySelector('select[aria-label="Microphone"]') as HTMLSelectElement;
+    await act(async () => { sel.value = 'm2'; sel.dispatchEvent(new Event('change', { bubbles: true })); }); await flush();
+    expect(rememberedMic.get('inmp-1')).toEqual({ id: 'm2', label: 'USB mic' });
+    m.unmount();
+    rememberedMic.set('inmp-1', { id: 'unplugged', label: 'Old headset' });
+    gum.mockClear(); bridge.request.mockClear();
+    const m2 = mount(<HostMicPanel partId="inmp-1" partName="U2" />);
+    await click(m2.host, /Use my microphone/i);
+    expect(gum).not.toHaveBeenCalled(); expect(bridge.request).not.toHaveBeenCalled();
+    expect(m2.host.textContent).toContain('Your saved microphone "Old headset" is not connected. Choose a microphone again.');
+    expect([...m2.host.querySelectorAll('button')].some((b) => /Choose a microphone/.test(b.textContent ?? ''))).toBe(true);
+    m2.unmount();
   });
 });

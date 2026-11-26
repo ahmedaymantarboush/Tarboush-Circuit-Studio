@@ -6,7 +6,7 @@ import { HostSpeakerPanel } from '../components/HostSpeakerPanel';
 import { HostLiveBadge } from '../components/HostLiveBadge';
 import { hostLive } from '../services/hostLive';
 import { getHostSpeakerSink } from '../services/hostSpeaker';
-import { hostPrefs, resetHostPrefs } from '../services/hostPrefs';
+import { hostPrefs, resetHostPrefs, rememberedSpeaker } from '../services/hostPrefs';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -115,5 +115,22 @@ describe('HostSpeakerPanel', () => {
     expect(ctxs[0].close).toHaveBeenCalled();
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     m.unmount();
+  });
+  it('a saved speaker that is present is used; one that is gone asks again and starts nothing', async () => {
+    const { ctxs } = setup();
+    rememberedSpeaker.set('amp1', { id: 'o2', label: 'Headphones' });
+    const m = mount(<HostSpeakerPanel partId="amp1" partName="MAX98357A" />);
+    await click(m.host, /Use my speaker/);
+    expect(m.host.textContent).toMatch(/Your speaker/);
+    expect(rememberedSpeaker.get('amp1')).toEqual({ id: 'o2', label: 'Headphones' });
+    m.unmount();
+    rememberedSpeaker.set('amp1', { id: 'gone', label: 'Old dock' });
+    const before = ctxs.length;
+    const m2 = mount(<HostSpeakerPanel partId="amp1" partName="MAX98357A" />);
+    await click(m2.host, /Use my speaker/);
+    expect(ctxs.length).toBe(before);
+    expect(m2.host.textContent).toContain('Your saved speaker "Old dock" is not connected. Choose a speaker again.');
+    expect([...m2.host.querySelectorAll('button')].some((b) => /Choose a speaker/.test(b.textContent ?? ''))).toBe(true);
+    m2.unmount();
   });
 });

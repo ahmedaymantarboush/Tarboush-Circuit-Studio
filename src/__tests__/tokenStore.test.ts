@@ -73,7 +73,7 @@ describe('tokenStore without OS encryption (session only)', () => {
     s.save(T);
     expect(s.get()).toBe(T);
     expect(filesUnder(dir)).toEqual([]);
-    expect(s.status()).toEqual({ connected: true, storage: 'session-only', warning: expect.stringMatching(/not saved|this session/i) });
+    expect(s.status()).toEqual({ connected: true, storage: 'session-only', warning: expect.stringMatching(/not saved|this session/i), warningCode: 'session-only' });
     expect(createTokenStore({ safeStorage: fakeSafe(false), userDataDir: dir }).get()).toBeNull();
   });
   it('never reads a stale blob when encryption is unavailable', () => {

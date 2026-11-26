@@ -373,4 +373,6 @@ export interface TcsProject {
   customComponents?: ComponentDefinition[];
   customBoards?: BoardDefinition[];
   notes?: string;
+  /** Host camera, microphone and speaker the user chose for each board or part. Ids are browser-specific, so a missing one makes the app ask again. */
+  hostDevices?: { camera?: Record<string, { id: string; label: string }>; mic?: Record<string, { id: string; label: string }>; speaker?: Record<string, { id: string; label: string }> };
 }
