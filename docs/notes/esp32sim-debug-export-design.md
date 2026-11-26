@@ -1,51 +1,97 @@
-# esp32sim debug export: real PC, SP and registers (design, item A)
+# esp32sim debug export: real PC, SP and registers (design, item A, revision 2)
 
-Status: DESIGN ONLY. No engine code, no wasm, no binary is part of this note. Written for review before any build.
+Status: DESIGN ONLY. No engine code, no wasm and no binary is part of this note. Revision 2 merges the Security and QA review lists on revision 1 (1fba673d).
 Accuracy label of anything this feeds: generic-model. A value read from the simulated core is a simulator state, not a measurement from a real device.
+Windows and macOS are UNVERIFIED. Everything below was checked on Linux only.
 
 ## Problem
-`CpuDebugSnapshot` for esp32sim cannot carry a real PC, SP or register set. The wasm exports (pinned engine b27f72a) have no read for them, so the app now reports pc, sp and registers as `unavailable` (branch p0/s2-s4-snap-v1). Cycles and insns are real.
+`CpuDebugSnapshot` for esp32sim cannot carry a real PC, SP or register set: the wasm has no read for them. The app now reports pc, sp and registers as `unavailable` (branch p0/s2-s4-snap-v2, 1cc45e1d). `insns` is real when the wasm has `esp32sim_insns` and omitted when it does not. The worker path does NOT transport `insns` today (the worker posts cycles only), so the worker-path snapshot has no insns.
 
-## What the engine already has (checked in the source at b27f72a)
+## What the engine already has (read in the source at b27f72a plus the existing local patch)
 - `emu_core::Core` has `pc()`, `insn_count()` and `regs(&self, out: &mut Vec<(&'static str, u32)>)`.
-- Xtensa (`xtensa-lx7/src/core.rs`): `regs()` returns the 16 visible address registers of the current window by name, plus `ps` and `wb`.
-- RISC-V (`riscv-rv32/src/state.rs`): `x: [u32; 32]`.
-- `esp-soc` machine holds `cores` (one or two); the wasm `Emu` wraps `MachineKind`.
-- Not found: any wasm export that returns them. So the change is: one small read-only export, no change to execution.
+- Xtensa `regs()` (xtensa-lx7/src/core.rs): names `a0`..`a15` of the CURRENT window, then `ps`, `wb`. SP is `a1`.
+- RISC-V `regs()` (riscv-rv32/src/core.rs:44): `X[1..]` (names `ra`, `sp`, `gp`, ... NOT `x0`/`zero`), then `mstatus`. SP is the register NAMED `sp` (x2). It is never `a1`: on RISC-V `a1` is x11. The per-chip rule is by name from the list, and the name set is checked below.
+- `Machine.cores: Vec<S::Core>` (esp-soc machine): one or two cores depending on the chip. The wasm `Emu` wraps `MachineKind` (several chips), so the export needs a per-variant dispatch. This match is the part Security must read closely.
+- No export exists today that returns any of this. The change is read-only exports. Execution is not touched.
+- The engine checkout already carries a LOCAL patch (git status: `wasm/src/gpio.rs` added, `wasm/src/lib.rs` modified, 147 insertions, 1 deletion; `git diff` sha256 prefix 5f6f66f5). This item adds a second patch on top of that one. Both hashes go in the ledger.
 
-## Proposed export (read-only, no engine behaviour change)
-1. `esp32sim_core_count(e) -> u32`: 1 or 2.
-2. `esp32sim_pc(e, core) -> u32`: PC of that core, or 0xFFFFFFFF if `core` is out of range.
-3. `esp32sim_regs_take(e, core) -> u32`: fills an internal list for that core from `Core::regs()` and returns the count (0 if out of range). Then `esp32sim_regs_name_ptr/len(e, i)` and `esp32sim_regs_value(e, i)`. Same take-then-index shape as the existing `out_take/out_kind/out_ptr/out_len`, so no new memory model.
-4. SP: Xtensa SP is a1 (register `a1`) in the windowed ABI, RISC-V SP is x2. The app reads it from the register list by name. The engine does not need a separate SP export.
-5. The exports never write guest state, never run the core, and cap the list at 64 entries.
+## Exports: six functions (the first revision said five)
+All take the `Emu*`. None run the core, write guest state or allocate guest memory. All are called ONLY between `esp32sim_run` calls, never from inside a JIT callback.
+
+| function | returns | invalid input |
+| --- | --- | --- |
+| `esp32sim_core_count(e)` | 1 or 2 | never invalid for a live `e` |
+| `esp32sim_pc(e, core)` | PC of that core | out-of-range core: see "two sentinels" |
+| `esp32sim_regs_take(e, core)` | register count (0..=64) for that core, and the internal list is filled | out-of-range core: 0 and the list is emptied |
+| `esp32sim_regs_name_ptr(e, i)` | pointer to the name bytes | `i >= count` or no take yet: null (0) |
+| `esp32sim_regs_name_len(e, i)` | name length in bytes | `i >= count` or no take yet: 0 |
+| `esp32sim_regs_value(e, i)` | the register value as u32 | `i >= count` or no take yet: 0 AND the name_len is 0, so the caller treats it as absent, not zero |
+
+Rules:
+- Two sentinels, kept apart. `esp32sim_pc` returns a PC and has no in-band error: a real PC can be 0xFFFFFFFF. So the validity of `core` is decided by the CALLER first through `core_count`, and `esp32sim_pc` for an out-of-range core returns 0 and is never used by the app (the app does not call it unless `core < count`). A test shows that a real PC of 0xFFFFFFFF (set through the fake) is shown as 0xffffffff and not as "unavailable". `regs_take` signals an invalid core with count 0, which is unambiguous because a valid core always has at least one register.
+- Count cap: the engine truncates to 64 entries. The app accepts 64 and REFUSES 65 or more (a bad engine is a poison-class failure, not a clipped list).
+- Name form: ASCII `[a-z][a-z0-9_]*`, 1 to 16 bytes. The app refuses a name with any other byte (control characters, non-ASCII, empty, too long). A name is copied out as a JS string immediately.
+- Pointer lifetime: a name pointer is valid until the NEXT `esp32sim_regs_take` or `esp32sim_delete` for that `e`. The app copies all names and values during one synchronous pass and never keeps a pointer. Calling index functions without a take, after a take for another core (the list belongs to the LAST take), or after a second take, returns the invalid-index results above. It never reads stale memory.
+- Values are u32. The app converts with `>>> 0` on every read so a value with the top bit set is not negative (tests: 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF).
+- Never signed, never float, no 64-bit reads.
+
+## Selected core and architecture
+A snapshot is for ONE core: core 0 by default (the app core on S3 is the PRO_CPU, core 0). The snapshot carries `core: 0|1` and `arch: 'xtensa'|'riscv'` (derived from the engine kind that the app already has, not from the register names). Registers from two cores are never mixed in one list: the app takes core 0, reads the pc and regs, and only then, if asked, takes core 1 in a separate snapshot. `core_count` is read first. On C3 (one core) core 1 is `unavailable`. On S3 (two cores) core 1 is real. A count of 0 or more than 2 is refused as an engine failure.
+SP: Xtensa from `a1`, RISC-V from `sp`. If that name is not in the list the SP is `unavailable`, never 0.
+
+## Feature test of the whole group
+The app checks all six exports together. If ANY of the six is missing the whole group is treated as absent, so a mixed partial wasm (pc without regs, or regs without pc) shows pc, sp and registers as `unavailable` and nothing is partly real. A test for each partial direction.
+The "old wasm" test also runs against the REAL pinned module (b27f72a esp32sim.wasm in ESP32SIM_DIR), which has none of the six: the snapshot stays `unavailable` and the module still boots.
+
+## Poison rule
+After the engine is poisoned (any export threw earlier) none of the six is called. The snapshot reports `unavailable` for pc, sp and registers, with no retry and no throw. A test calls the snapshot on a poisoned engine and counts export calls (must be zero).
+
+## Worker path
+The pin worker must carry the snapshot because the main thread cannot read worker memory.
+- New request `snapshot {seq}` and reply `snapshotData {seq, core, arch, pc, sp, regs}`. The request is ordered AFTER the run/advance message in the worker queue, so the snapshot reflects the state after the run that was sent before it. A message-order test in workerEntry proves this.
+- The worker builds the reply from validated reads. The MAIN-THREAD receiver validates it AGAIN (a worker can be wrong or hostile): all numbers integers in 0..=0xFFFFFFFF (NaN, fractions, negatives, Infinity refused); `core` 0 or 1; `arch` one of two strings; at most 64 registers; names match the name form; no extra fields (the object is rebuilt from the checked fields); the register map is a `Map` (or a null-prototype object), so a name like `__proto__` or `constructor` can never reach a plain object. A reply that fails any check is dropped and the snapshot says `unavailable`.
+- A reply for a request older than the latest one, or one that arrives after dispose, is dropped.
+- A worker that never answers: the snapshot says `unavailable` (not the last value, which could be minutes old). The last good value is never shown as current.
+- `insns` is still not transported over the worker path. This note does not claim it is.
 
 ## App side
-- `wasmEmu.ts`: a feature test (`typeof exports.esp32sim_pc === 'function'`), as is already done for `esp32sim_insns`. An older wasm without the exports keeps working and the snapshot stays `unavailable`.
-- `Esp32Runner.getDebugSnapshot()`: pc, sp and registers from the exports. Only fields actually read are removed from `unavailable`.
-- Worker path: the pin worker must send a snapshot message (a bounded, validated shape) because the main thread cannot read worker memory. A new `snapshot` request and a `snapshotData` reply, with a size and field-count check in `workerEntry` like the existing messages.
-- A poisoned engine: no call after poison (same rule as the other exports). The snapshot then says unavailable.
-- Values are shown as read from the simulator. The label stays "generic-model".
+- `wasmEmu.ts`: feature test over the six exports, as `esp32sim_insns` already does.
+- `Esp32Runner.getDebugSnapshot()` and the worker runner set a field `unavailable` only when it was not read. A field that was read is removed from the list. A partly read snapshot (pc read, registers refused) lists only what failed.
+- Display is the already merged `snapshotText`; it needs no change.
 
-## Tests (red-first)
-- Fake-export tests: present, absent (old wasm), out-of-range core, a throwing export (poison), more than 64 entries (refused), a bad name pointer (refused).
-- A real-engine test, skipped LOUDLY without ESP32SIM_DIR: boot the S3 hello app, assert the PC is inside the app/ROM range and changes between two runs; SP is a 16-byte aligned address in SRAM range.
-- Mutation checks on the bounds and the "remove from unavailable only if read" rule.
+## Tests (red-first) and mutants
+Deterministic fake-export tests:
+1. SP per chip: Xtensa a1; RISC-V `sp` (and never `a1`, which is x11); a list without the name gives SP unavailable.
+2. Unsigned: 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF for pc and for a register.
+3. core_count first; core 1 on one-core, unavailable; two-core real; count 0 and 3 refused.
+4. Index misuse: `i >= count`, index without a take, stale list after a take for the other core, double take. Name length cap; non-UTF8 and control characters refused.
+5. Exactly 64 registers accepted, 65 refused.
+6. Mixed partial wasm in both directions.
+7. Old wasm against the REAL pinned module.
+8. Worker reply validation (NaN, fraction, negative, extra fields, `__proto__` and `constructor` names, wrong types, more than 64), late reply after dispose, older request dropped, never-answering worker, and message order in workerEntry.
+9. Poison: no export called, no throw.
+Real-engine tests (skipped LOUDLY without ESP32SIM_DIR, and I will report whether they ran and what they printed):
+- Determinism, not "the PC changes" (a WFI idle loop makes that false). Two fresh boots run to the same instruction count give the same PC and registers. Runs to different early instruction counts differ.
+- S3 reset values are compared with the Technical Reference Manual and the test says at which point they are read. The SP alignment is read after a named number of cycles, not at reset.
+- A C3 real test (one core).
+Mutants: core bounds, 64 off-by-one, unavailable-only-if-read, per-chip SP name, unsigned conversion, poison guard, reply validation, late-reply drop. Every survivor gets a boundary test or is argued as equivalent in the report.
 
-## The wasm rebuild: what is needed, and why it needs review first
-- A rebuilt `esp32sim.wasm` is a binary. Nothing is committed to this repo. The app already loads the wasm from `ESP32SIM_DIR`, so the rebuilt file lives in the engine checkout, not here.
-- The engine change is a patch to the MIT engine at b27f72a. It must be reviewed as exact code (the Rust diff) by Security before building.
-- Toolchain seen in the sandbox: rustc 1.100.0 with the wasm32-unknown-unknown target installed. Nothing needs to be downloaded for the build. Cargo may fetch crates, so the build must be run with the crates already vendored or offline, and the lock file compared. If crates are missing, STOP and add a ledger entry before downloading anything.
-- Ledger entry (to write once the build exists): source commit b27f72a plus the patch hash, rustc version, command line, output sha256, size, licence (MIT engine, crates listed from Cargo.lock), and who reviewed which code.
-- Reproducibility is not yet shown. The build must be run twice and the two sha256 values compared. If they differ, say so in the ledger.
-- Windows and macOS builds and runs are UNVERIFIED.
+## Build: facts measured here
+- `rustc --version --verbose`: `rustc 1.100.0 (0ef1bc386 2026-11-09)`, commit-hash 0ef1bc386059596dada8fb65b50425aab2ea637a, host x86_64-unknown-linux-gnu, LLVM 23.1.5. `cargo --version`: `cargo 1.100.0 (3acc79c0c 2026-11-05)`. Toolchain list: `stable-x86_64-unknown-linux-gnu (active, default)`. (QA doubted 1.100.0. This is the verbatim output of the tool in this sandbox. I did not verify it against any other source.)
+- `rustup target list --installed`: `riscv32imc-unknown-none-elf`, `wasm32-unknown-unknown`, `x86_64-unknown-linux-gnu`.
+- Cargo.lock (sha256 prefix 05676230f37c443f1959) lists 14 packages: emu-core, esp-periph, esp-soc, esp32, esp32c3, esp32c6, esp32p4, esp32s3, esp32s31, esp32sim, esp32sim-wasm, esp32sim-wasm-jit, riscv-rv32, xtensa-lx7. None has a `source` line, so ALL are local path crates of the engine. There are no registry crates, no vendor directory and no cargo registry on this machine. So the build needs no crate download. If cargo ever asks to fetch anything, STOP and write a ledger entry first.
+- Licence inventory: the workspace licence is MIT (Cargo.toml `[workspace.package]`, licence MIT, copyright line in LICENSE). Each crate inherits it unless its own Cargo.toml says otherwise. I will list each crate's `license` field and any notice file in the ledger entry; I have not yet checked all 14 individually, so this is UNVERIFIED until then.
+- Features: default = `cache-inline` (wasm/Cargo.toml). The release profile is opt-level 3. The target is wasm32-unknown-unknown, crate type cdylib. The exact command and the feature list are recorded in the ledger with the output sha256.
+- Reproducibility is NOT shown. The build is run twice and the two sha256 values are compared and recorded, including a difference if there is one.
+- The rebuilt wasm stays in the engine checkout (the app loads it from there). Nothing is committed to the repo. `ESP32SIM_DIR` is used by tests only (they skip loudly without it). The app does not read it.
 
-## Risks and open questions
-- Reading registers while a JIT block is mid-run: the exports are only called between `esp32sim_run` calls (the same rule as the gpio reads). Needs a test that proves it.
-- Xtensa window rotation: `regs()` shows the current window only. The snapshot will say so. Backtraces are out of scope.
-- Does the project want the patch upstream (a PR to the engine) or carried as a local patch? That is the user's decision and is not assumed here.
-- Out of scope: a debugger UI, breakpoints, writes to registers or memory, activation.
+## Ledger entry (written once a build exists, not now)
+Source commit b27f72a; hash of the existing local patch; hash of this new patch; Cargo.lock sha256; rustc and cargo versions; target; features; exact command; output sha256 and size (twice); licence per crate; who reviewed which exact code.
+
+## Decisions kept
+- The engine patch stays LOCAL. No upstream PR without the user's approval. No download without a ledger entry.
+- Out of scope: a debugger UI, breakpoints, any write to registers or memory, backtraces (Xtensa `regs()` shows the current window only, and the snapshot says so), activation.
 
 ## Review asks
-Security: the 5 exports (bounds, no writes, poison rule), the patch scope, the build and ledger plan.
-QA: the test list above, especially the old-wasm path and the real-engine PC checks.
+Security: the six exports and the per-chip dispatch, the patch scope, pointer lifetime, the main-thread validation, the build and ledger plan.
+QA: the test and mutant list above.
