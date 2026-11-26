@@ -197,15 +197,16 @@ export class SimulationEngine {
         },
         readDistanceCm: () => {
           const us = this.project.components.find((c) => c.kind === 'hcsr04');
-          return Number(us?.props?.distanceCm ?? 42);
+          return us ? Number(us.props?.distanceCm ?? 42) : Number.NaN; // no sensor in the project: no echo
         },
         readDht: () => {
           const dht = this.project.components.find(
             (c) => c.kind === 'dht22' || c.kind === 'dht11'
           );
+          if (!dht) return { tempC: Number.NaN, humidity: Number.NaN }; // no sensor in the project: the library reports NaN
           return {
-            tempC: Number(dht?.props?.temperatureC ?? 24.5),
-            humidity: Number(dht?.props?.humidity ?? 52),
+            tempC: Number(dht.props?.temperatureC ?? 24.5),
+            humidity: Number(dht.props?.humidity ?? 52),
           };
         },
         readNfcUid: () => this.readNfcUid(),
