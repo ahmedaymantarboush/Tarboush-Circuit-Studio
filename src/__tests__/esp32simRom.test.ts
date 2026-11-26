@@ -169,6 +169,10 @@ describe('validateElf (bounded)', () => {
     expect(() => rom.validateElf(fakeElf(10, 94, (b) => { b.writeUInt32LE(100000, 68); }), 94)).toThrow(/segment outside the file|file size above/);
     expect(() => rom.validateElf(fakeElf(10, 94, (b) => { b.writeUInt32LE(1000, 32); b.writeUInt16LE(5, 48); }), 94)).toThrow(/section headers outside/);
     expect(() => rom.validateElf(Buffer.alloc(10), 94)).toThrow(/too short/);
+    // filesz above memsz, and a segment whose file bytes run past the end of the file
+    expect(() => rom.validateElf(fakeElf(10, 94, (b) => { b.writeUInt32LE(100, 68); b.writeUInt32LE(50, 72); }), 94)).toThrow(/file size above memory size/);
+    expect(() => rom.validateElf(fakeElf(10, 94, (b) => { b.writeUInt32LE(5000, 68); b.writeUInt32LE(5000, 72); }), 94)).toThrow(/segment outside the file/);
+    expect(() => rom.validateElf(fakeElf(10, 94, (b) => { b.writeUInt32LE(0xfffffff0, 56); }), 94)).toThrow(/segment outside the file/); // offset near 2^32
   });
 });
 

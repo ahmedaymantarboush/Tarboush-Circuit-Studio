@@ -2,16 +2,28 @@
 // provides, export the ABI wasmEmu uses, and keep its initial memory within a bound. This is not authenticity: the
 // desktop process verifies the SHA-256 recorded by the pinned install, and this only refuses a module that does not fit.
 //
-// Memory: a module may declare a maximum for its linear memory, and then the engine cannot grow past it. The pinned
-// esp32sim.wasm declares none, so growth is limited only by the browser. memoryCapEnforceable reports that honestly;
-// nothing here may be described as a memory cap when it is false.
+// Memory: the module must DECLARE a maximum for its linear memory, and that maximum must not exceed the app's ceiling. A
+// declared maximum is enforced by WebAssembly itself (memory.grow past it fails, for the engine and for the JIT modules that
+// share its memory), so this is a cap, not sampling. The engine installer writes the declaration into the build
+// (scripts/wasm-limits.mjs); a module without one, or above the ceiling, is refused here before it is instantiated.
 export const ALLOWED_IMPORTS: ReadonlySet<string> = new Set(['host_jit_compile', 'host_jit_release', 'host_log', 'host_profile_now']);
 export const REQUIRED_EXPORTS: readonly string[] = [
   'memory', '__indirect_function_table', 'esp32sim_alloc', 'esp32sim_free', 'esp32sim_new', 'esp32sim_delete', 'esp32sim_set_jit',
   'esp32sim_cpu_hz', 'esp32sim_cycles', 'esp32sim_load', 'esp32sim_boot', 'esp32sim_run', 'esp32sim_gpio_events_take',
   'esp32sim_gpio_events_ptr', 'esp32sim_gpio_set_input', 'esp32sim_gpio_state', 'esp32sim_gpio_pwm_duty', 'esp32sim_gpio_pwm_hz',
 ];
-export interface AbiOptions { maxInitialPages?: number; requireExports?: readonly string[] }
+/** Largest declared linear-memory maximum the app accepts: 2048 pages = 128 MiB (the engine needs about 46 MiB with 16 MB flash + 8 MB PSRAM). */
+export const MEMORY_MAX_PAGES_CEILING = 2048;
+export interface AbiOptions { maxInitialPages?: number; maxMemoryPages?: number; requireExports?: readonly string[] }
+
+function checkMemory(memory: { minPages: number; maxPages: number | null }, o: AbiOptions): void {
+  const cap = o.maxInitialPages ?? 1024; // 64 MiB initial
+  if (memory.minPages > cap) throw new Error(`engine module initial memory ${memory.minPages} pages is over the ${cap} page bound`);
+  const ceiling = o.maxMemoryPages ?? MEMORY_MAX_PAGES_CEILING;
+  if (memory.maxPages === null) throw new Error('engine module declares no linear-memory maximum, so its memory could grow without bound');
+  if (memory.maxPages > ceiling) throw new Error(`engine module declares a memory maximum of ${memory.maxPages} pages, over the ${ceiling} page ceiling`);
+  if (memory.maxPages < memory.minPages) throw new Error('engine module memory maximum is below its initial size');
+}
 export interface AbiReport { memory: { minPages: number; maxPages: number | null }; memoryCapEnforceable: boolean }
 
 function leb(b: Uint8Array, p: number): [number, number] {
@@ -29,10 +41,13 @@ function memoryLimits(b: Uint8Array): { minPages: number; maxPages: number | nul
     if (id === 5) {
       let r = p; let n: number;
       [n, r] = leb(b, r);
-      if (n < 1) break;
-      const flags = b[r++]; let min: number; [min, r] = leb(b, r);
+      if (n !== 1) throw new Error(`engine module must define exactly one memory (found ${n}): the cap is only meaningful for the exported one`);
+      const flags = b[r++];
+      if (flags !== 0 && flags !== 1) throw new Error(`engine module memory has unsupported limits flags ${flags} (shared or 64-bit memory)`);
+      let min: number; [min, r] = leb(b, r);
       let max: number | null = null;
-      if (flags & 1) [max] = leb(b, r);
+      if (flags & 1) [max, r] = leb(b, r);
+      if (r !== p + size) throw new Error('engine module memory section has trailing bytes');
       return { minPages: min, maxPages: max };
     }
     p += size;
@@ -54,9 +69,8 @@ export function inspectEngineModule(bytes: Uint8Array, o: AbiOptions = {}): AbiR
     if (kind !== want) throw new Error(`engine module export ${e} must be a ${want}, not a ${kind}`);
   }
   const memory = memoryLimits(bytes);
-  const cap = o.maxInitialPages ?? 1024; // 64 MiB initial
-  if (memory.minPages > cap) throw new Error(`engine module initial memory ${memory.minPages} pages is over the ${cap} page bound`);
-  return { memory, memoryCapEnforceable: memory.maxPages !== null && memory.maxPages <= 16384 };
+  checkMemory(memory, o);
+  return { memory, memoryCapEnforceable: true };
 }
 
 // ---- Inspection that never compiles ----
@@ -69,7 +83,7 @@ class Reader {
   byte(): number { if (this.p >= this.b.length) throw new Error('truncated'); return this.b[this.p++]; }
   u32(): number { let v = 0, s = 0, c: number; do { c = this.byte(); v += (c & 127) * 2 ** s; s += 7; if (s > 35) throw new Error('bad leb'); } while (c & 128); return v; }
   name(): string { const n = this.u32(); if (this.p + n > this.b.length || n > 256) throw new Error('bad name'); let t = ''; for (let i = 0; i < n; i++) t += String.fromCharCode(this.b[this.p + i]); this.p += n; return t; }
-  limits(): { min: number; max: number | null } { const f = this.byte(); const min = this.u32(); return { min, max: f & 1 ? this.u32() : null }; }
+  limits(): { min: number; max: number | null } { const f = this.byte(); if (f !== 0 && f !== 1) throw new Error(`engine module memory has unsupported limits flags ${f} (shared or 64-bit memory)`); const min = this.u32(); return { min, max: f & 1 ? this.u32() : null }; }
 }
 
 export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiReport {
@@ -91,7 +105,9 @@ export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiRe
         }
       } else if (id === 5) {
         const n = r.u32();
-        if (n >= 1) { const l = r.limits(); memory = { minPages: l.min, maxPages: l.max }; }
+        if (n !== 1) throw new Error(`engine module must define exactly one memory (found ${n}): the cap is only meaningful for the exported one`);
+        const l = r.limits(); memory = { minPages: l.min, maxPages: l.max };
+        if (r.p !== end) throw new Error('engine module memory section has trailing bytes');
       } else if (id === 7) {
         const n = r.u32();
         for (let i = 0; i < n; i++) { const name = r.name(); const k = r.byte(); r.u32(); exportsKinds.set(name, k === 0 ? 'function' : k === 1 ? 'table' : k === 2 ? 'memory' : 'global'); }
@@ -99,7 +115,7 @@ export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiRe
       r.p = end;
     }
   } catch (e) {
-    if (e instanceof Error && /disallowed import/.test(e.message)) throw e;
+    if (e instanceof Error && /disallowed import|exactly one memory|unsupported limits flags|trailing bytes/.test(e.message)) throw e;
     bad();
   }
   for (const e of o.requireExports ?? REQUIRED_EXPORTS) {
@@ -108,7 +124,6 @@ export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiRe
     const want = e === 'memory' ? 'memory' : e === '__indirect_function_table' ? 'table' : 'function';
     if (kind !== want) throw new Error(`engine module export ${e} must be a ${want}, not a ${kind}`);
   }
-  const cap = o.maxInitialPages ?? 1024;
-  if (memory.minPages > cap) throw new Error(`engine module initial memory ${memory.minPages} pages is over the ${cap} page bound`);
-  return { memory, memoryCapEnforceable: memory.maxPages !== null && memory.maxPages <= 16384 };
+  checkMemory(memory, o);
+  return { memory, memoryCapEnforceable: true };
 }

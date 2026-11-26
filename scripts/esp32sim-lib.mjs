@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { readMemoryLimits, setMemoryMax } from './wasm-limits.mjs';
 import { createRequire } from 'node:module';
 const { validatePolicy } = createRequire(import.meta.url)('../desktop/esp32simRom.cjs');
 
@@ -21,6 +22,7 @@ export function validatePin(pin) {
   }
   if (!Array.isArray(pin.outputs) || !pin.outputs.length) bad('outputs missing');
   for (const o of pin.outputs) if (o.includes('..') || path.isAbsolute(o)) bad(`unsafe output path ${o}`);
+  if (!Number.isInteger(pin.memoryMaxPages) || pin.memoryMaxPages < 64 || pin.memoryMaxPages > 2048) bad('memoryMaxPages must be an integer 64..2048 (64 KiB pages)');
   if (pin.romElfs !== undefined) validatePolicy(pin.romElfs);
   return pin;
 }
@@ -50,8 +52,42 @@ export function installStatus(pin, dest) {
       if (!fs.existsSync(out)) return { installed: false, reason: `missing ${path.basename(o)}` };
       if (m.files?.[path.basename(o)] !== sha256File(out)) return { installed: false, reason: `${path.basename(o)} changed since install` };
     }
+    // The installed engine must itself declare a linear-memory maximum within the pinned bound (an install from before this
+    // rule, or a hand-copied module without one, is reported as not installed).
+    const wasmOut = pin.outputs.find((o) => o.endsWith('.wasm'));
+    if (wasmOut) {
+      const lim = readMemoryLimits(new Uint8Array(fs.readFileSync(path.join(dest, path.basename(wasmOut)))));
+      if (lim.max === null || lim.max > pin.memoryMaxPages) return { installed: false, reason: 'installed engine declares no memory maximum within the pinned bound: run npm run esp32sim:fetch' };
+    }
     return { installed: true, reason: 'ok', manifest: m };
   } catch (e) {
     return { installed: false, reason: `unreadable install: ${e.message}` };
   }
+}
+
+/**
+ * Installs the build outputs from `src` into `dest`. The wasm gets its linear-memory maximum declared (scripts/wasm-limits.mjs), so
+ * the installed module, not just the pinned upstream binary, carries the cap; the recorded hash is of the installed file and the
+ * upstream build hash is kept as provenance. install.json is removed first and written last, so a refused or interrupted
+ * install is never reported as installed. Deterministic: the same build output always gives the same installed bytes.
+ */
+export function installBuiltOutputs(pin, src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  fs.rmSync(path.join(dest, 'install.json'), { force: true });
+  const files = {}; const built = {};
+  for (const o of pin.outputs) {
+    const from = path.join(src, o);
+    if (!fs.existsSync(from)) throw new Error(`build did not produce ${o}`);
+    const to = path.join(dest, path.basename(o));
+    if (to.endsWith('.wasm')) {
+      const raw = new Uint8Array(fs.readFileSync(from));
+      built[path.basename(o)] = crypto.createHash('sha256').update(raw).digest('hex');
+      const patched = setMemoryMax(raw, pin.memoryMaxPages);
+      if (!WebAssembly.validate(patched)) throw new Error('the transformed engine is not a valid WebAssembly module');
+      fs.writeFileSync(to, patched);
+    } else fs.copyFileSync(from, to);
+    files[path.basename(o)] = sha256File(to);
+  }
+  fs.writeFileSync(path.join(dest, 'install.json'), JSON.stringify({ name: pin.name, commit: pin.commit, license: pin.license, patchSha256: pin.patches.map((p) => p.sha256), files, builtSha256: built, memoryMaxPages: pin.memoryMaxPages, accuracyLabel: pin.accuracyLabel, builtAt: new Date().toISOString() }, null, 2) + '\n');
+  return files;
 }

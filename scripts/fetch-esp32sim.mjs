@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { validatePin, checkPatches, installStatus, sha256File } from './esp32sim-lib.mjs';
+import { validatePin, checkPatches, installStatus, installBuiltOutputs } from './esp32sim-lib.mjs';
 
 const ROM_HELP = `esp32sim mask ROMs (Espressif esp-rom-elfs, Apache-2.0; never committed, never bundled in the app)
   What: the two Xtensa chip ROMs the engine runs real firmware against.
@@ -71,15 +71,6 @@ if (out('git', ['rev-parse', 'HEAD'], src) !== pin.commit) { console.error('chec
 for (const p of pin.patches) run('git', ['apply', '--whitespace=nowarn', path.join(engineDir, p.file)], src);
 run('sh', ['tools/wasm-build.sh'], src);
 
-fs.mkdirSync(dest, { recursive: true });
-const files = {};
-for (const o of pin.outputs) {
-  const from = path.join(src, o);
-  if (!fs.existsSync(from)) { console.error(`build did not produce ${o}`); process.exit(1); }
-  const to = path.join(dest, path.basename(o));
-  fs.copyFileSync(from, to);
-  files[path.basename(o)] = sha256File(to);
-}
-fs.writeFileSync(path.join(dest, 'install.json'), JSON.stringify({ name: pin.name, commit: pin.commit, license: pin.license, patchSha256: pin.patches.map((p) => p.sha256), files, accuracyLabel: pin.accuracyLabel, builtAt: new Date().toISOString() }, null, 2) + '\n');
+try { installBuiltOutputs(pin, src, dest); } catch (e) { console.error(`install refused: ${e.message}`); process.exit(1); }
 console.log(`installed esp32sim to ${dest}`);
 try { await acquireRoms(); } catch (e) { console.error(`ROM install refused (engine installed without ROMs): ${e.message}`); process.exit(1); }

@@ -9,6 +9,7 @@
       "sha256": "5f6f66f55bf8178d86530836c29dc8e099e6c5529ff7672e7328de829f4b2570"
     }
   ],
+  "memoryMaxPages": 2048,
   "romElfs": {
     "license": "Apache-2.0",
     "source": "Espressif esp-rom-elfs release archive; same release, archive hash and per-ELF hashes as the pinned esp32sim tools/fetch-rom-elfs.sh. Never committed.",
