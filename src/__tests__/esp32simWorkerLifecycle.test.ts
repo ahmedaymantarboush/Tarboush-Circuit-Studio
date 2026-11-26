@@ -4,7 +4,8 @@ import { installEsp32simWorker, LIMITS } from '../simulation/esp32sim/workerEntr
 import type { WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 
 const WASM = new Uint8Array([0, 97, 115, 109]);
-const init = (over: Record<string, unknown> = {}) => ({ cmd: 'init', board: 'esp32c3', boardId: 'b', app: new Uint8Array([1]), outputPins: [2], inputPins: [3], wasm: WASM, ...over });
+import { appImg } from './helpers/espImage';
+const init = (over: Record<string, unknown> = {}) => ({ cmd: 'init', kind: 'esp32-c3', board: 'esp32c3', boardId: 'b', app: appImg(5), outputPins: [2], inputPins: [3], wasm: WASM, ...over });
 const adv = (over: Record<string, unknown> = {}) => ({ cmd: 'advance', seq: 1, dtMs: 1, volts: {}, ...over });
 
 function rig() {
@@ -82,7 +83,7 @@ describe('worker message bounds (each refused without booting)', () => {
     if (expectError) expect(errors(r.posted).length).toBe(1);
     return r;
   };
-  it('board allow-list', async () => { await refused(init({ board: 'esp32' })); });
+  it('board allow-list', async () => { await refused(init({ board: 'esp32' })); await refused(init({ kind: undefined })); await refused(init({ kind: 'nope' })); });
   it('empty or oversized board id', async () => { await refused(init({ boardId: '' })); await refused(init({ boardId: 'x'.repeat(LIMITS.idBytes + 1) })); });
   it('app image size: empty and over 4MB', async () => { await refused(init({ app: new Uint8Array(0) })); await refused(init({ app: new Uint8Array(LIMITS.appBytes + 1) })); });
   it('wasm size: empty and over the bound', async () => { await refused(init({ wasm: new Uint8Array(0) })); await refused(init({ wasm: new Uint8Array(LIMITS.wasmBytes + 1) })); });

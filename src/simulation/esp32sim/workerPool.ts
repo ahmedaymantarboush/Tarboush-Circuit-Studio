@@ -1,5 +1,6 @@
 // Bounds how many esp32sim workers can exist: one per board, MAX_WORKERS in total. A refused request returns null and the
 // caller keeps the built-in runner. Pure logic: the Worker itself is created by an injected function.
+import { tupleFor } from './engineKinds';
 import type { BoardDefinition, TcsBoard } from '../../types/circuit';
 import { AsyncEsp32Runner, type WorkerPort } from './asyncRunner';
 import { LIMITS } from './workerEntry';
@@ -32,7 +33,8 @@ export interface WorkerRunnerDeps {
 /** Builds the primary runner for one board, or null (no slot, no wasm, bad sizes, port failure). Nothing is left held on null. */
 export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard, def: BoardDefinition, app: Uint8Array) => AsyncEsp32Runner | null {
   return (board, def, app) => {
-    if (app.length === 0 || app.length > LIMITS.appBytes) return null;
+    const row = tupleFor(def.kind);
+    if (!row || app.length === 0 || app.length > LIMITS.appBytes) return null; // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
     try { wasm = d.getWasm(); pins = d.pinsFor(board, def); } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
@@ -47,7 +49,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       terminate: () => { release(); return port.terminate?.(); },
     };
     try {
-      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, board: 'esp32c3', app, wasm, outputPins: pins.outputPins, inputPins: pins.inputPins });
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, outputPins: pins.outputPins, inputPins: pins.inputPins });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
   };
 }

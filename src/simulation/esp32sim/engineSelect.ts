@@ -1,6 +1,7 @@
 // Decides, per board, whether the optional esp32sim engine runs it. Pure logic: no Worker, no IPC, no file access here.
 // The app probes the desktop status once at startup and calls setEsp32simStatus; a later step registers the factory that
 // builds the Worker-backed runner. Until both exist, every board keeps the runner it had before.
+import { tupleFor } from './engineKinds';
 import type { BoardDefinition, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
 import type { BoardMonitor } from '../monitor';
@@ -55,7 +56,6 @@ export function esp32simEngineName(engine: Esp32Engine, s: Esp32simStatus = stat
 // u32 LE at 4, chip_id u16 LE at 12 (ESP_CHIP_ID_ESP32C3 = 0x0005); segments start at 24, each an 8-byte header
 // (load_addr u32, data_len u32) followed by data_len bytes. The pinned engine reads the same layout (esp32p4 check_image).
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // the 4 MB flash the worker is created with
-const CHIP_ID: Record<string, number> = { 'esp32-c3': 5, 'esp32-c3-supermini': 5 };
 export type ImageCheck = { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
 
 // STRUCTURAL ONLY. This is a shape and bounds check on the bytes, not a proof the image is a good or trusted firmware:
@@ -77,7 +77,7 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
     b[i] = v;
   }
   if (b[0] !== 0xe9) return no('the image does not start with the app-image magic byte');
-  const want = CHIP_ID[def.kind];
+  const want = tupleFor(def.kind)?.chipId;
   if (want === undefined) return no('this chip is not supported by the engine');
   const chip = b[12] | (b[13] << 8);
   if (chip !== want) return no(`the image is built for chip id ${chip}, this board needs ${want}`);
