@@ -79,3 +79,26 @@ describe('l298n-driver thresholds, supply minimum and channel B', () => {
     expect(rigV({ enV: 0, inHiV: 5, ch: 'B' }).hi).toBeLessThan(0.1);
   });
 });
+
+describe('unwired enable pins are announced', () => {
+  const faultsFor = (kind: string, wired: string[]) => {
+    const src = (id: string, v: number) => ({ id, kind: 'power-5v', props: { voltage: v } });
+    const pins = kind === 'l298n-driver' ? { sup: 'V12', gnd: ['GND'] } : { sup: 'VCC2', gnd: ['GND', 'GND2', 'GND3', 'GND4'] };
+    const w = [wire('s', ['v', 'OUT'], ['d', pins.sup]), ...pins.gnd.map((p, i) => wire(`g${i}`, ['g', 'GND'], ['d', p])), ...wired.map((p, i) => wire(`e${i}`, ['h', 'OUT'], ['d', p]))];
+    if (kind === 'l293d') w.push(wire('l', ['h', 'OUT'], ['d', 'VCC1']));
+    return ((run(circuit([src('v', 12), src('h', 5), { id: 'g', kind: 'power-gnd' }, { id: 'd', kind }], w), 3).tel.faults ?? []) as { id: string; severity: string }[]);
+  };
+  it('l298n-driver with ENA and ENB unwired raises one warning per channel, wired ones do not', () => {
+    const f = faultsFor('l298n-driver', ['ENB']).map((x) => x.id);
+    expect(f).toContain('enable-unwired-d-ENA');
+    expect(f).not.toContain('enable-unwired-d-ENB');
+    expect(faultsFor('l298n-driver', []).map((x) => x.id)).toEqual(expect.arrayContaining(['enable-unwired-d-ENA', 'enable-unwired-d-ENB']));
+    expect(faultsFor('l298n-driver', ['ENA', 'ENB']).map((x) => x.id).some((i) => i.startsWith('enable-unwired'))).toBe(false);
+  });
+  it('l293d with EN1 and EN2 unwired warns for each', () => {
+    const f = faultsFor('l293d', []);
+    expect(f.map((x) => x.id)).toEqual(expect.arrayContaining(['enable-unwired-d-EN1', 'enable-unwired-d-EN2']));
+    expect(f.find((x) => x.id === 'enable-unwired-d-EN1')!.severity).toBe('warning');
+    expect(faultsFor('l293d', ['EN1', 'EN2']).map((x) => x.id).some((i) => i.startsWith('enable-unwired'))).toBe(false);
+  });
+});

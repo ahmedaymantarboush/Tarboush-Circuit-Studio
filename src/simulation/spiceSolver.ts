@@ -1807,6 +1807,21 @@ export function solveCircuitElectricalNetwork(
       });
     }
   }
+  // A bare enable pin leaves the bridge outputs off with no hint. (A real L298N module has a jumper that ties ENA/ENB high; this part has no jumper.)
+  for (const { comp, def } of compMap.values()) {
+    if (def.behavior !== 'h-bridge') continue;
+    for (const en of comp.kind === 'l293d' ? ['EN1', 'EN2'] : ['ENA', 'ENB']) {
+      const wiredEn = project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === en) || (w.to.nodeId === comp.id && w.to.pinId === en));
+      if (wiredEn) continue;
+      faults.push({
+        id: `enable-unwired-${comp.id}-${en}`,
+        severity: 'warning',
+        title: `${comp.label ?? comp.id}: ${en} is not connected`,
+        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor. A real L298N module has a jumper that holds ENA/ENB high; this part does not.`,
+        nodeIds: [comp.id],
+      });
+    }
+  }
   const overBridge = new Set<string>();
   for (const b of bridgeList) {
     if (!bridgeOn(b)) continue;
