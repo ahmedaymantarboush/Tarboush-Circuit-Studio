@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 // @ts-expect-error plain mjs helper
-import { validatePin, checkPatches, installStatus, sha256File } from '../../scripts/esp32sim-lib.mjs';
+import { validatePin, checkPatches, installStatus, sha256File, installBuiltOutputs } from '../../scripts/esp32sim-lib.mjs';
 
 const engineDir = path.resolve(__dirname, '../../engines/esp32sim');
 const pin = JSON.parse(fs.readFileSync(path.join(engineDir, 'pin.json'), 'utf8'));
@@ -64,5 +65,48 @@ describe('installStatus', () => {
     expect(installStatus(pin, d).reason).toMatch(/changed since install/);
     d = mk(); fs.writeFileSync(path.join(d, 'install.json'), '{nope');
     expect(installStatus(pin, d).installed).toBe(false);
+  });
+});
+
+describe('installBuiltOutputs (the install step of the fetch script)', () => {
+  const HEAD = [0, 97, 115, 109, 1, 0, 0, 0];
+  const BODY = [1, 4, 1, 0x60, 0, 0]; // a type section: unrelated bytes that must survive the rewrite
+  const built = (memory: number[]) => Buffer.from([...HEAD, ...BODY, ...memory, 10, 1, 0]);
+  const mkSrc = (wasm: Buffer) => {
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'e32src-'));
+    for (const o of pin.outputs) { fs.mkdirSync(path.dirname(path.join(src, o)), { recursive: true }); fs.writeFileSync(path.join(src, o), o.endsWith('.wasm') ? wasm : 'js'); }
+    return src;
+  };
+  const NO_MAX = [5, 3, 1, 0, 19];
+  it('writes a wasm that declares the pinned maximum, records its own hash and the upstream hash, and reports installed', () => {
+    const wasm = built(NO_MAX); const src = mkSrc(wasm); const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'e32d-'));
+    installBuiltOutputs(pin, src, dest);
+    const out = fs.readFileSync(path.join(dest, 'esp32sim.wasm'));
+    expect(out.equals(wasm)).toBe(false);
+    expect(out.subarray(0, 14).equals(wasm.subarray(0, 14))).toBe(true);
+    expect(out.subarray(out.length - 3).equals(wasm.subarray(wasm.length - 3))).toBe(true);
+    const m = JSON.parse(fs.readFileSync(path.join(dest, 'install.json'), 'utf8'));
+    expect(m.files['esp32sim.wasm']).toBe(sha256File(path.join(dest, 'esp32sim.wasm')));
+    expect(m.builtSha256['esp32sim.wasm']).toBe(crypto.createHash('sha256').update(wasm).digest('hex'));
+    expect(m.memoryMaxPages).toBe(pin.memoryMaxPages);
+    expect(installStatus(pin, dest).installed).toBe(true);
+  });
+  it('is deterministic: the same build output gives identical installed bytes and hash every time', () => {
+    const src = mkSrc(built(NO_MAX));
+    const hashes = [0, 1, 2].map(() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'e32d-')); installBuiltOutputs(pin, src, d); return sha256File(path.join(d, 'esp32sim.wasm')); });
+    expect(new Set(hashes).size).toBe(1);
+  });
+  it('refuses a build whose wasm cannot be given a maximum, and leaves nothing that reports as installed (even over an older install)', () => {
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'e32d-'));
+    installBuiltOutputs(pin, mkSrc(built(NO_MAX)), dest);
+    expect(installStatus(pin, dest).installed).toBe(true);
+    const above = built([5, 5, 1, 1, 19, 0x80, 0x40]); // declares 8192 pages already, above the pinned bound
+    expect(() => installBuiltOutputs(pin, mkSrc(above), dest)).toThrow(/already declares a maximum/);
+    expect(installStatus(pin, dest).installed).toBe(false);
+    const two = built([5, 5, 2, 0, 1, 0, 1]); // two memories
+    expect(() => installBuiltOutputs(pin, mkSrc(two), dest)).toThrow(/exactly one memory/);
+    const missing = mkSrc(built(NO_MAX)); fs.rmSync(path.join(missing, pin.outputs[1]));
+    expect(() => installBuiltOutputs(pin, missing, dest)).toThrow(/did not produce/);
+    expect(fs.existsSync(path.join(dest, 'install.json'))).toBe(false);
   });
 });

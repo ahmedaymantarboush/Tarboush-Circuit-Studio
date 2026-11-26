@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { readMemoryLimits } from './wasm-limits.mjs';
+import { readMemoryLimits, setMemoryMax } from './wasm-limits.mjs';
 import { createRequire } from 'node:module';
 const { validatePolicy } = createRequire(import.meta.url)('../desktop/esp32simRom.cjs');
 
@@ -63,4 +63,29 @@ export function installStatus(pin, dest) {
   } catch (e) {
     return { installed: false, reason: `unreadable install: ${e.message}` };
   }
+}
+
+/**
+ * Installs the build outputs from `src` into `dest`. The wasm gets its linear-memory maximum declared (scripts/wasm-limits.mjs), so
+ * the installed module, not just the pinned upstream binary, carries the cap; the recorded hash is of the installed file and the
+ * upstream build hash is kept as provenance. install.json is removed first and written last, so a refused or interrupted
+ * install is never reported as installed. Deterministic: the same build output always gives the same installed bytes.
+ */
+export function installBuiltOutputs(pin, src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  fs.rmSync(path.join(dest, 'install.json'), { force: true });
+  const files = {}; const built = {};
+  for (const o of pin.outputs) {
+    const from = path.join(src, o);
+    if (!fs.existsSync(from)) throw new Error(`build did not produce ${o}`);
+    const to = path.join(dest, path.basename(o));
+    if (to.endsWith('.wasm')) {
+      const raw = new Uint8Array(fs.readFileSync(from));
+      built[path.basename(o)] = crypto.createHash('sha256').update(raw).digest('hex');
+      fs.writeFileSync(to, setMemoryMax(raw, pin.memoryMaxPages));
+    } else fs.copyFileSync(from, to);
+    files[path.basename(o)] = sha256File(to);
+  }
+  fs.writeFileSync(path.join(dest, 'install.json'), JSON.stringify({ name: pin.name, commit: pin.commit, license: pin.license, patchSha256: pin.patches.map((p) => p.sha256), files, builtSha256: built, memoryMaxPages: pin.memoryMaxPages, accuracyLabel: pin.accuracyLabel, builtAt: new Date().toISOString() }, null, 2) + '\n');
+  return files;
 }
