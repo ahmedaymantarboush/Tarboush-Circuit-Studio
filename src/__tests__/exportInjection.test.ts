@@ -69,3 +69,23 @@ describe('KiCad and BOM exports escape user text', () => {
     expect(csv).not.toMatch(/(^|,)"?=1\+1/m);
   });
 });
+
+describe('SPICE export says when it replaced a value', () => {
+  const rc = (kind: string, props: Record<string, unknown>) => {
+    const p: any = circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind, props }], [wire('1', ['v', 'OUT'], ['u', 'A']), wire('2', ['u', 'B'], ['g', 'GND'])]);
+    return exportSpiceNetlist(p);
+  };
+  it('an out-of-range or non-numeric resistance writes the default and a comment line naming it', () => {
+    for (const bad of [-5, 'abc', Number.NaN, 1e30, '1; .include x']) {
+      const net = rc('resistor', { resistance: bad });
+      expect(net).toMatch(/^\* Value replaced: the resistance of \d+ is not a usable number, so 220 ohm is written\.$/m);
+      expect(badLines(net)).toEqual([]);
+    }
+  });
+  it('a bad capacitance gets the same comment, a good value and a missing value do not', () => {
+    expect(rc('capacitor-ceramic', { capacitanceUf: 'x' })).toMatch(/^\* Value replaced: the capacitance of \d+ is not a usable number, so 10 uF is written\.$/m);
+    expect(rc('capacitor-ceramic', { capacitanceUf: 4.7 })).not.toMatch(/Value replaced/);
+    expect(rc('resistor', { resistance: 330 })).not.toMatch(/Value replaced/);
+    expect(rc('resistor', {})).not.toMatch(/Value replaced/);
+  });
+});

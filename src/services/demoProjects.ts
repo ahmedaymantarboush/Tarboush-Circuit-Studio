@@ -247,7 +247,7 @@ void app_main(void) {
       },
       components: [
         { id: 'r-m', kind: 'resistor', x: 390, y: 120, label: 'R1', props: { resistance: 220 } },
-        { id: 'l-m', kind: 'led-blue', x: 520, y: 115, label: 'WIFI_LED', props: { color: '#3b82f6' } },
+        { id: 'l-m', kind: 'led-green', x: 520, y: 115, label: 'WIFI_LED', props: { color: '#22c55e' } },
       ],
       wires: [
         { id: 'wm1', from: { nodeId: 'esp-mqtt', pinId: 'GPIO2' }, to: { nodeId: 'r-m', pinId: 'A' }, color: '#3b82f6', signalType: 'digital' },
@@ -871,7 +871,7 @@ void app_main(void) {
         ],
       },
       components: [
-        { id: 'led-c3', kind: 'led-purple', x: 670, y: 120, label: 'D_C3', props: { color: '#a855f7' } },
+        { id: 'led-c3', kind: 'led-green', x: 670, y: 120, label: 'D_C3', props: { color: '#22c55e' } },
         { id: 'r-c3', kind: 'resistor', x: 670, y: 200, label: 'R1', props: { resistance: 220 } },
       ],
       wires: [
@@ -1038,7 +1038,7 @@ int main(void) {
       },
       components: [
         { id: 'r-bp', kind: 'resistor', x: 390, y: 110, label: 'R1', props: { resistance: 220 } },
-        { id: 'l-bp', kind: 'led-blue', x: 520, y: 105, label: 'PC13', props: { color: '#3b82f6' } },
+        { id: 'l-bp', kind: 'led-green', x: 520, y: 105, label: 'PC13', props: { color: '#22c55e' } },
       ],
       wires: [
         { id: 'wbp1', from: { nodeId: 'blackpill', pinId: 'PC13' }, to: { nodeId: 'r-bp', pinId: 'A' }, color: '#3b82f6', signalType: 'digital' },

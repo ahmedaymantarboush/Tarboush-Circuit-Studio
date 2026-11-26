@@ -101,4 +101,21 @@ describe('led-bar-graph against Broadcom HDSP-4830', () => {
     expect(s.Color).toBe('Red (AlInGaP)');
     expect((part.defaultProps as Record<string, number>).maxCurrentMa).toBe(30);
   });
+
+  it('the default per-segment limit is 30 mA with no maxCurrentMa prop: 30.7 mA (95 ohm) warns, 29.2 mA (100 ohm) does not', () => {
+    const one = (ohms: number) => rig([1], [1], ohms);
+    const hot = one(95), ok = one(100);
+    expect(hot.segs[0].currentMa).toBeGreaterThan(30);
+    expect(hot.ids).toContain('led-overcurrent-b-1');
+    expect(ok.segs[0].currentMa).toBeLessThan(30);
+    expect(ok.segs[0].currentMa).toBeGreaterThan(28);
+    expect(ok.ids).not.toContain('led-overcurrent-b-1');
+  });
+  it('lit means brightness above 0.05 of the 15 mA reference, i.e. above 0.75 mA: 0.80 mA (3.9 k) is lit, 0.74 mA (4.2 k) is not', () => {
+    const lit = rig([1], [1], 3900).segs[0], dark = rig([1], [1], 4200).segs[0];
+    expect(lit.currentMa).toBeGreaterThan(0.75);
+    expect(lit.lit).toBe(true);
+    expect(dark.currentMa).toBeLessThan(0.75);
+    expect(dark.lit).toBe(false);
+  });
 });

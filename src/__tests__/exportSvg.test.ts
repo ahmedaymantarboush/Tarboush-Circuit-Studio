@@ -5,6 +5,7 @@ import { circuit, wire } from './golden/harness';
 import { exportSchematicSvg } from '../services/exportService';
 import { normalizeTcsProject } from '../services/exportService';
 import { getComponentDefinition } from '../catalog/componentCatalog';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
 
 const QUOTE = '1" onload="alert(1)" x="';
 const EVIL_TEXT = 'Name <script>alert(1)</script> <img src=x onerror=alert(1)> [click](javascript:alert(1)) https://evil.example/a www.evil.example mail@evil.example\n# Injected heading\n- injected item\r| a | b |';
@@ -12,24 +13,27 @@ const EVIL_TEXT = 'Name <script>alert(1)</script> <img src=x onerror=alert(1)> [
 const base = () => circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 220 } }, { id: 'u', kind: 'led-bar-graph' }], [
   wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['u', 'A1']), wire('3', ['u', 'K1'], ['g', 'GND'])]) as any;
 
-/** Minimal XML check without a parser dependency: every tag, its attributes, and no forbidden constructs. */
+const ALLOWED = new Set(['svg', 'g', 'rect', 'circle', 'path', 'text']);
+/** Parses the output as XML (a parse error fails), then checks every element and attribute. */
 const inspectSvg = (svg: string) => {
-  expect(svg).not.toMatch(/<script|<foreignObject|<iframe|<object|<embed|<style|<image|<a[\s>]|<!\[CDATA|<!ENTITY|<!DOCTYPE/i);
-  const tags = svg.match(/<[^>]+>/g) ?? [];
-  for (const t of tags) {
-    // attribute names must be plain, and none may be an event handler or href
-    const names = [...t.replace(/="[^"]*"/g, '=V').matchAll(/\s([^\s=/>]+)=/g)].map((m) => m[1]);
-    for (const n of names) {
-      expect(n).toMatch(/^[A-Za-z-]+(:[a-z]+)?$/);
-      expect(n).not.toMatch(/^on/i);
-      expect(n).not.toMatch(/href/i);
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  expect(doc.getElementsByTagName('parsererror')).toHaveLength(0);
+  expect(doc.documentElement.tagName).toBe('svg');
+  for (const el of Array.from(doc.querySelectorAll('*'))) {
+    expect(ALLOWED.has(el.tagName)).toBe(true);
+    for (const a of Array.from(el.attributes)) {
+      expect(a.name).not.toMatch(/^on/i);
+      expect(a.name).not.toMatch(/href/i);
+      expect(a.value).not.toMatch(/javascript:/i);
     }
-    // every attribute value is double-quoted with no raw quote inside
-    const stripped = t.replace(/="[^"<>]*"/g, '=V');
-    expect(stripped).not.toMatch(/["']/);
+    for (const n of ['x', 'y', 'cx', 'cy', 'r', 'width', 'height']) {
+      const v = el.getAttribute(n);
+      if (v !== null && v !== '100%') expect(Math.abs(Number(v))).toBeLessThanOrEqual(400000 + 1);
+      if (v !== null && v !== '100%') expect(Number.isFinite(Number(v))).toBe(true);
+    }
+    if (el.tagName === 'text') expect(el.children).toHaveLength(0);
   }
-  // text content has no raw angle brackets or ampersands that are not entities
-  expect(svg.replace(/<[^>]+>/g, '')).not.toMatch(/[<>]|&(?!(amp|lt|gt|quot|apos|#\d+);)/);
+  return doc;
 };
 
 describe('SVG export with hostile imported data', () => {
@@ -73,6 +77,13 @@ describe('SVG export with hostile imported data', () => {
     raw.components[3].x = QUOTE;
     const { project } = normalizeTcsProject(raw);
     inspectSvg(exportSchematicSvg(project));
+  });  it('a hostile custom BOARD (size, pin offsets, colours, names, language mode) emits only escaped, bounded values and parses', () => {
+    const p = base();
+    const real: any = getBoardDefinition('esp32-devkit-v1', []);
+    const def: any = { ...real, kind: 'evil-board', name: EVIL_TEXT, shortName: EVIL_TEXT, width: QUOTE, height: Infinity, bodyColor: QUOTE, accentColor: '"/><script>alert(1)</script>', pins: [{ id: 'P1', label: 'P1', side: 'left', offset: QUOTE, type: 'gpio' }, { id: 'P2', label: 'P2', side: 'top', offset: 1e300, type: 'gpio' }] };
+    p.boards = [{ id: 'b1', boardKind: 'evil-board', x: QUOTE, y: -Infinity, languageMode: '"><script>alert(1)</script>' }];
+    const svg = exportSchematicSvg(p, [def], []);
+    const doc = inspectSvg(svg);
+    expect(doc.querySelectorAll('script')).toHaveLength(0);
   });
 });
-
