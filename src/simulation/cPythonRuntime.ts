@@ -2368,7 +2368,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     let start = stmt.cases.findIndex((c) => {
       if (!c.test) return false;
       const t = this.evalExpr(c.test, scope);
-      return v instanceof CChar || t instanceof CChar ? charCode(v) === charCode(t) : v == t;
+      return charEq(v, t);
     });
     if (start < 0) start = stmt.cases.findIndex((c) => !c.test);
     return start < 0 ? [] : stmt.cases.slice(start).flatMap((c) => c.body);
@@ -2810,7 +2810,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             return typeof l === 'string' || typeof r === 'string' ? String(l) + String(r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
           case '==': case '!=': {
             // a char compares by code with a number, a char or a one-char string
-            const eq = l instanceof CChar || r instanceof CChar ? charCode(l) === charCode(r) : l == r;
+            const eq = charEq(l, r);
             return (expr.op === '==') === eq ? 1 : 0;
           }
           case '-': return this.wrapExpr(expr, Number(l) - Number(r), scope);
@@ -4103,6 +4103,16 @@ function toCharValue(v: unknown): unknown {
   if (typeof v === 'number') return mkChar(v);
   if (typeof v === 'string' && v.length === 1) return mkChar(v.charCodeAt(0));
   return v;
+}
+
+/** C equality where a char is involved: char vs char compares bytes; char vs number compares the char's numeric value (signed on AVR: 200 is -56); a one-char string compares by code. */
+function charEq(l: unknown, r: unknown): boolean {
+  if (!(l instanceof CChar) && !(r instanceof CChar)) return l == r;
+  if (l instanceof CChar && r instanceof CChar) return l.code === r.code;
+  const c = (l instanceof CChar ? l : r) as CChar;
+  const o = l instanceof CChar ? r : l;
+  if (typeof o === 'string') return c.code === charCode(o);
+  return c.num() === Number(o);
 }
 
 /** Character code of a value: a char, a one-char string or a number. */

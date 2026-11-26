@@ -169,3 +169,24 @@ describe('plain char signedness by chip; pointer arrays; initialiser guards', ()
     expect(esp('', 'uint16_t w[1] = {70000}; Serial.println(w[0]); float f[1] = {300.5}; Serial.println(f[0]); bool q[2] = {5, 0}; Serial.println(q[0]);')).toEqual(['4464', '300.50', '1']);
   });
 });
+
+describe('char == int literal uses the numeric value of the char', () => {
+  it('Uno: signed char 200 is -56, so == 200 is false and == -56 is true', () => {
+    expect(uno('', 'char c = 200; Serial.println(c == 200); Serial.println(c == -56); Serial.println(c != 200);')).toEqual(['0', '1', '1']);
+  });
+  it('Uno: != and ordering follow the signed value', () => {
+    expect(uno('', 'char c = 200; Serial.println(c != -56); Serial.println(c > 100); Serial.println(c < 0); Serial.println(c <= -56); Serial.println(c >= -55); Serial.println(c >= -56);')).toEqual(['0', '0', '1', '1', '0', '1']);
+  });
+  it('ESP32: != and ordering follow the unsigned value', () => {
+    expect(esp('', 'char c = 200; Serial.println(c != 200); Serial.println(c > 100); Serial.println(c < 0);')).toEqual(['0', '1', '0']);
+  });
+  it('ESP32: unsigned char, == 200 is true', () => {
+    expect(esp('', 'char c = 200; Serial.println(c == 200); Serial.println(c == -56);')).toEqual(['1', '0']);
+  });
+  it('char vs char literal and ordinary ASCII compare as before', () => {
+    expect(uno('', 'char c = 65; Serial.println(c == \'A\'); Serial.println(c == 65); Serial.println(c == 66); char e = 200; Serial.println(e == e);')).toEqual(['1', '1', '0', '1']);
+  });
+  it('switch on a char uses the same rule', () => {
+    expect(uno('', 'char c = 200; switch(c){ case 200: Serial.println("u"); break; case -56: Serial.println("s"); break; }')).toEqual(['s']);
+  });
+});
