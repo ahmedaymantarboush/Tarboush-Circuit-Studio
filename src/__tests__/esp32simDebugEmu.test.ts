@@ -91,6 +91,10 @@ describe('debug snapshot: values and index discipline', () => {
     const small = fake(); small.emu.debugSnapshot(0); expect(small.maxValueIndex()).toBe(2);
     expect(Math.max(...small.calls.filter(([n]) => n.startsWith('esp32sim_regs_name')).map(([, a]) => a[1]))).toBe(2);
   });
+  it('a REAL list of 65 registers is refused at the boundary (cap 64), with no value read', () => {
+    const r65: Reg[] = Array.from({ length: 65 }, (_, i) => [`r${i}`, i]);
+    const f = fake({ regs: [r65, r65] }); expect(f.emu.debugSnapshot(0)).toBeUndefined(); expect(f.maxValueIndex()).toBe(-1);
+  });
   it('a name with length 0, over 16, or a pointer outside memory gives unavailable', () => {
     const base = fake();
     for (const ret of [{ esp32sim_regs_name_len: 0 }, { esp32sim_regs_name_len: 17 }, { esp32sim_regs_name_len: -1 }, { esp32sim_regs_name_ptr: 0 }, { esp32sim_regs_name_ptr: 65535 }, { esp32sim_regs_name_ptr: -1 }]) {
