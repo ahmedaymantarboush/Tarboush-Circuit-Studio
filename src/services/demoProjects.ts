@@ -1109,5 +1109,92 @@ void app_main(void) {
       activeBoardId: 'esp-c6',
     },
   },
+  {
+    id: 'arduino-rgb-colour-mixer',
+    title: 'Arduino RGB Colour Mixer',
+    badge: 'AVR8',
+    category: 'Arduino AVR',
+    difficulty: 'Beginner',
+    boardFamily: 'Arduino Uno',
+    description: 'Arduino Uno fading a common-cathode RGB LED through three resistors on PWM pins D9, D10 and D11, printing the mixed colour on the serial monitor.',
+    project: {
+      format: 'tarboush-project',
+      version: 1,
+      exportedAt: '2026-11-26T00:00:00Z',
+      name: 'Arduino RGB Colour Mixer',
+      boards: [
+        {
+          id: 'uno-1',
+          boardKind: 'arduino-uno',
+          x: 80,
+          y: 80,
+          activeFileGroupId: 'group-uno',
+          languageMode: 'arduino',
+          serialBaudRate: 115200,
+          libraries: [],
+        },
+      ],
+      fileGroups: {
+        'group-uno': [
+          {
+            name: 'sketch.ino',
+            content: `const int PIN_R = 9;
+const int PIN_G = 10;
+const int PIN_B = 11;
+
+int hue = 0;
+
+void setColour(int r, int g, int b) {
+  analogWrite(PIN_R, r);
+  analogWrite(PIN_G, g);
+  analogWrite(PIN_B, b);
+  Serial.print("R=");
+  Serial.print(r);
+  Serial.print(" G=");
+  Serial.print(g);
+  Serial.print(" B=");
+  Serial.println(b);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_R, OUTPUT);
+  pinMode(PIN_G, OUTPUT);
+  pinMode(PIN_B, OUTPUT);
+}
+
+void loop() {
+  // Three phase-shifted ramps give a smooth colour wheel.
+  int step = hue % 255;
+  int r = 0, g = 0, b = 0;
+  if (hue < 255) { r = 255 - step; g = step; }
+  else if (hue < 510) { g = 255 - step; b = step; }
+  else { b = 255 - step; r = step; }
+  setColour(r, g, b);
+  hue = (hue + 15) % 765;
+  delay(100);
+}
+`,
+          },
+        ],
+      },
+      components: [
+        { id: 'r-red', kind: 'resistor', x: 400, y: 80, label: 'R1', props: { resistance: 220 } },
+        { id: 'r-grn', kind: 'resistor', x: 400, y: 170, label: 'R2', props: { resistance: 150 } },
+        { id: 'r-blu', kind: 'resistor', x: 400, y: 260, label: 'R3', props: { resistance: 150 } },
+        { id: 'rgb1', kind: 'led-rgb', x: 600, y: 170, label: 'D1', props: {} },
+      ],
+      wires: [
+        { id: 'w1', from: { nodeId: 'uno-1', pinId: 'D9' }, to: { nodeId: 'r-red', pinId: 'A' }, color: '#ef4444', signalType: 'digital' },
+        { id: 'w2', from: { nodeId: 'uno-1', pinId: 'D10' }, to: { nodeId: 'r-grn', pinId: 'A' }, color: '#22c55e', signalType: 'digital' },
+        { id: 'w3', from: { nodeId: 'uno-1', pinId: 'D11' }, to: { nodeId: 'r-blu', pinId: 'A' }, color: '#3b82f6', signalType: 'digital' },
+        { id: 'w4', from: { nodeId: 'r-red', pinId: 'B' }, to: { nodeId: 'rgb1', pinId: 'R' }, color: '#ef4444', signalType: 'digital' },
+        { id: 'w5', from: { nodeId: 'r-grn', pinId: 'B' }, to: { nodeId: 'rgb1', pinId: 'G' }, color: '#22c55e', signalType: 'digital' },
+        { id: 'w6', from: { nodeId: 'r-blu', pinId: 'B' }, to: { nodeId: 'rgb1', pinId: 'B' }, color: '#3b82f6', signalType: 'digital' },
+        { id: 'w7', from: { nodeId: 'rgb1', pinId: 'GND' }, to: { nodeId: 'uno-1', pinId: 'GND' }, color: '#334155', signalType: 'ground' },
+      ],
+      activeBoardId: 'uno-1',
+    },
+  },
   ...IOT_SAMPLE_PROJECTS,
 ];
