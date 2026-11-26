@@ -800,6 +800,7 @@ class CParser {
       if (et) {
         const isChar = typeWords.includes('char') && !typeWords.includes('*');
         // char nm[16] = "hi": a NUL-padded 16-element char array, so sizeof, strcat and memset see a real buffer
+        if (isChar && init.kind === 'str' && dims.present && !dims.size) dims.size = { kind: 'num', value: init.value.length + 1 }; // char s[] = "hello": 6 bytes with the NUL
         if (isChar && init.kind === 'str' && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__strbuf' }, args: [init, dims.size] };
         init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }, { kind: 'num', value: isChar ? 1 : 0 }, { kind: 'str', value: widthKind(typeWords) ?? '' }] };
       }
@@ -2940,6 +2941,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             for (let i = 0; i < arr.length; i++) {
               if (Array.isArray(arr[i])) tagDeep(arr[i]);
               else if (Number(args[3]) !== 1 && arr[i] instanceof CChar) arr[i] = arr[i].code;
+              // initialiser values take the element type: uint8_t a[2] = {300} stores 44, int a[1] = {3.7} stores 3
+              if (typeof arr[i] === 'number' && args[4] && Number(args[2]) !== 1 && Number(args[3]) !== 1) arr[i] = this.ck(String(args[4]) as ValKind, arr[i]);
             }
           };
           tagDeep(args[0]);
@@ -3246,7 +3249,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'floor': return Math.floor(Number(args[0] ?? 0));
       case 'ceil': return Math.ceil(Number(args[0] ?? 0));
       case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
-      case 'sizeof': return Array.isArray(args[0]) ? args[0].length * ((args[0] as any).__esz ?? 4) : 4;
+      case 'sizeof': {
+        // an array's size is rows * row size, down to the element size
+        const arrBytes = (a: any[]): number => a.length * (Array.isArray(a[0]) ? arrBytes(a[0]) : ((a as any).__esz ?? 4));
+        return Array.isArray(args[0]) ? arrBytes(args[0]) : 4;
+      }
       case 'esp_camera_init':
         return this.camera ? this.camera.init(args[0] && typeof args[0] === 'object' ? args[0] : {}) : ESP_ERR_NOT_FOUND;
       case 'esp_camera_deinit':

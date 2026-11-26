@@ -110,3 +110,23 @@ describe('array length idiom, element ++ and compound wrap, struct initialisers'
     expect(uno('', 'Serial.println(sizeof(long)); Serial.println(sizeof(size_t)); int x = 3.9; int y = -3.9; Serial.println(x); Serial.println(y);')).toEqual(['4', '2', '3', '-3']);
   });
 });
+
+describe('array initialisers take the element type; sizeof of strings and 2D arrays', () => {
+  it('uint8 / int / short array initialisers wrap and truncate', () => {
+    expect(esp('', 'uint8_t a[2] = {300, 1}; Serial.println(a[0]); Serial.println(a[1]); int b[2] = {3.7, -2.9}; Serial.println(b[0]); Serial.println(b[1]);')).toEqual(['44', '1', '3', '-2']);
+    expect(esp('', 'int16_t s[1] = {40000}; Serial.println(s[0]);')).toEqual(['-25536']);
+  });
+  it('2D initialiser wraps every element; Uno int is 16 bits', () => {
+    expect(esp('', 'uint8_t m[2][2] = {{300, 1}, {257, 2}}; Serial.println(m[0][0]); Serial.println(m[1][0]);')).toEqual(['44', '1']);
+    expect(uno('', 'int a[2] = {40000, 1}; Serial.println(a[0]);')).toEqual(['-25536']);
+  });
+  it('float arrays keep their values', () => {
+    expect(esp('', 'float f[2] = {1.5, 2}; Serial.println(f[0]);')).toEqual(['1.50']);
+  });
+  it('char s[] = "hello": sizeof 6, strlen 5; explicit size keeps its size', () => {
+    expect(uno('', 'char s[] = "hello"; Serial.println(sizeof(s)); Serial.println(strlen(s)); char t[10] = "hi"; Serial.println(sizeof(t));')).toEqual(['6', '5', '10']);
+  });
+  it('2D sizeof: whole array, row count, columns', () => {
+    expect(uno('', 'int a[3][4]; Serial.println(sizeof(a)); Serial.println(sizeof(a)/sizeof(a[0])); Serial.println(sizeof(a[0])/sizeof(a[0][0]));')).toEqual(['24', '3', '4']);
+  });
+});
