@@ -1,5 +1,5 @@
 import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
-import { probeReading, wiredPinKeys } from '../simulation/probeReading';
+import { probeReading } from '../simulation/probeReading';
 import { pinLabelStyle } from '../canvas/pinLabel';
 import { insertWaypoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
@@ -1018,7 +1018,7 @@ export const CircuitCanvas: React.FC<Props> = ({
               onPointerDown={(e) => beginPartDrag(e, 'comp', comp.id, comp.x, comp.y)}
             >
               {/* Component Body */}
-              {renderComponentVisual(comp, def, props, state, isSel, peripheralState, telemetry.nodeVoltages, onUpdateCompProp, symbolStyle, project.wires)}
+              {renderComponentVisual(comp, def, props, state, isSel, peripheralState, telemetry.nodeVoltages, onUpdateCompProp, symbolStyle)}
 
               {/* Component Pins */}
               {def.pins.map((pin) => {
@@ -1175,8 +1175,7 @@ function renderComponentVisual(
   peripheralState: PeripheralVisualState,
   nodeVoltages: Record<string, number>,
   onUpdateProp: (compId: string, key: string, value: any) => void,
-  symbolStyle: SymbolStyle = 'realistic',
-  wires: TcsProject['wires'] = []
+  symbolStyle: SymbolStyle = 'realistic'
 ) {
   const sdkArt = renderSdkArt({ style: symbolStyle, comp, def, props, state, selected: isSel });
   if (sdkArt) return sdkArt;
@@ -1480,7 +1479,7 @@ function renderComponentVisual(
 
   // Voltage Probe & Multimeter live readout
   if (comp.kind === 'voltage-probe' || comp.kind === 'multimeter-node') {
-    const v = probeReading(comp.kind, comp.id, nodeVoltages, wiredPinKeys(wires));
+    const v = probeReading(comp.kind, comp.id, nodeVoltages);
     return (
       <div
         style={{

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { partCoverage } from '../catalog/partCoverage';
 import { SimulationEngine } from '../simulation/simulationEngine';
-import { probeReading, wiredPinKeys } from '../simulation/probeReading';
+import { probeReading } from '../simulation/probeReading';
 import { circuit, near, run, wire } from './golden/harness';
 
 const part = (k: string) => COMPONENT_CATALOG.find((c) => c.kind === k)!;
@@ -91,21 +91,28 @@ describe('probeReading, fed by the real solver (what the canvas shows)', () => {
   const loop = [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['g', 'GND'])];
   const read = (kind: 'voltage-probe' | 'multimeter-node', id: string, comps: any[], ws: any[]) => {
     const p = circuit(comps, ws);
-    return probeReading(kind, id, volts(p), wiredPinKeys(p.wires));
+    return probeReading(kind, id, volts(p));
   };
   it('a wired probe reads its net, and a probe on 0 V reads 0, not open', () => {
     expect(read('voltage-probe', 'p', [G, V, R('r'), { id: 'p', kind: 'voltage-probe' }], [...loop, wire('3', ['p', 'IN'], ['r', 'A'])])).toBe(5);
     expect(read('voltage-probe', 'p', [G, V, R('r'), { id: 'p', kind: 'voltage-probe' }], [...loop, wire('3', ['p', 'IN'], ['r', 'B'])])).toBe(0);
   });
-  it('an unwired probe is open (the solver reports 0 V for its pin)', () => {
+  it('an unwired probe is open (its pin has no value: no DC path to ground)', () => {
     const comps = [G, V, R('r'), { id: 'p', kind: 'voltage-probe' }];
-    expect(volts(circuit(comps, loop))['p:IN']).toBe(0);
+    expect(volts(circuit(comps, loop))['p:IN']).toBeUndefined();
     expect(read('voltage-probe', 'p', comps, loop)).toBeNull();
   });
-  it('a multimeter with COM unwired is open (the solver grounds the COM pin and would show 5 V)', () => {
+  it('an unwired instrument lead raises no floating-subnet warning (it reads open, it is not a circuit fault); a floating resistor still does', () => {
+    const f = (comps: any[], ws: any[]) => ((run(circuit(comps, ws), 3).tel as any).faults as any[]).filter((x) => x.id === 'floating-subnet');
+    expect(f([G, V, R('r'), { id: 'p', kind: 'voltage-probe' }, { id: 's', kind: 'oscilloscope-probe' }], loop)).toEqual([]);
+    const w = f([G, V, R('r'), R('f'), { id: 'p', kind: 'voltage-probe' }], [...loop, wire('3', ['p', 'IN'], ['f', 'A'])]);
+    expect(w).toHaveLength(1);
+    expect(w[0].nodeIds).toEqual(['f']);
+  });
+  it('a multimeter with COM unwired is open (the COM pin has no value, so it cannot be read as ground)', () => {
     const comps = [G, V, R('r'), { id: 'm', kind: 'multimeter-node' }];
     const ws = [...loop, wire('3', ['m', 'VPLUS'], ['r', 'A'])];
-    expect(volts(circuit(comps, ws))['m:COM']).toBe(0);
+    expect(volts(circuit(comps, ws))['m:COM']).toBeUndefined();
     expect(read('multimeter-node', 'm', comps, ws)).toBeNull();
   });
   it('a multimeter with V+ unwired is open; with both leads wired it reads V+ minus COM', () => {
@@ -113,11 +120,10 @@ describe('probeReading, fed by the real solver (what the canvas shows)', () => {
     expect(read('multimeter-node', 'm', comps, [...loop, wire('3', ['m', 'COM'], ['r', 'B'])])).toBeNull();
     expect(read('multimeter-node', 'm', comps, [...loop, wire('3', ['m', 'VPLUS'], ['r', 'A']), wire('4', ['m', 'COM'], ['r', 'B'])])).toBe(5);
   });
-  // Known gap (probe-floating-net-reads-zero): a lead on a net with no DC path to ground reads 0 V, not open.
-  it.fails('a probe on a floating net is open', () => {
+  it('a probe on a floating net is open', () => {
     expect(read('voltage-probe', 'p', [G, V, R('r'), R('f'), { id: 'p', kind: 'voltage-probe' }], [...loop, wire('3', ['p', 'IN'], ['f', 'A'])])).toBeNull();
   });
-  it.fails('a multimeter with both leads on a floating resistor is open', () => {
+  it('a multimeter with both leads on a floating resistor is open', () => {
     expect(read('multimeter-node', 'm', [G, V, R('r'), R('f'), { id: 'm', kind: 'multimeter-node' }], [...loop, wire('3', ['m', 'VPLUS'], ['f', 'A']), wire('4', ['m', 'COM'], ['f', 'B'])])).toBeNull();
   });
 });
