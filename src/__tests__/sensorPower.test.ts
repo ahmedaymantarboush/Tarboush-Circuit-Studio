@@ -125,3 +125,33 @@ describe('mutation survivors: scaling, saturation resistance and the Hall upper 
     expect(volts('hall-sensor', { magnetPresent: true }, 25, { pull: ['OUT', 10000, 5] }).v['s:OUT']).toBeGreaterThan(4.9);
   });
 });
+
+describe('power qualification uses the real transient state with every gated sensor off (Security regressions)', () => {
+  it('a sensor cannot power itself: rain AO wired to its own VCC with only GND connected stays off, with a warning', () => {
+    const comps = [{ id: 'g', kind: 'power-gnd' }, { id: 's', kind: 'rain-sensor', props: { wetnessPct: 0 } }];
+    const ws = [wire('1', ['s', 'GND'], ['g', 'GND']), wire('2', ['s', 'AO'], ['s', 'VCC'])];
+    const t: any = run(circuit(comps as never, ws), 5).tel;
+    expect(t.nodeVoltages['s:VCC']).toBeLessThan(0.05);
+    expect(t.nodeVoltages['s:AO']).toBeLessThan(0.05);
+    expect((t.faults ?? []).map((f: any) => f.id)).toContain('sensor-unpowered-s');
+  });
+  it('a sensor cannot power itself through DO either, or through a second sensor loop', () => {
+    const comps = [{ id: 'g', kind: 'power-gnd' }, { id: 'a', kind: 'mq2-gas', props: { ppm: 1000 } }, { id: 'b', kind: 'rain-sensor', props: { wetnessPct: 0 } }];
+    const ws = [wire('1', ['a', 'GND'], ['g', 'GND']), wire('2', ['b', 'GND'], ['g', 'GND']), wire('3', ['a', 'DO'], ['b', 'VCC']), wire('4', ['b', 'AO'], ['a', 'VCC'])];
+    const t: any = run(circuit(comps as never, ws), 5).tel;
+    expect(t.nodeVoltages['a:VCC']).toBeLessThan(0.05);
+    expect(t.nodeVoltages['b:VCC']).toBeLessThan(0.05);
+  });
+  it('PIR on a slowly charging capacitor (5 V, 1 kohm, 1000 uF): OUT follows the real VCC, not the future steady state', () => {
+    const comps = [{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } },
+      { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 1000 } }, { id: 's', kind: 'pir-hcsr501', props: { motion: true } }];
+    const ws = [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND']), wire('4', ['c', 'A'], ['s', 'VCC']), wire('5', ['s', 'GND'], ['g', 'GND'])];
+    const first: any = run(circuit(comps as never, ws), 1, 0.001).tel;
+    expect(first.nodeVoltages['s:VCC']).toBeLessThan(0.5);
+    expect(first.nodeVoltages['s:OUT']).toBeLessThan(0.05);
+    // after several time constants (1 s each) VCC is above 4.5 V and OUT is on
+    const late: any = run(circuit(comps as never, ws), 5000, 0.001).tel;
+    expect(late.nodeVoltages['s:VCC']).toBeGreaterThan(4.5);
+    expect(near(late.nodeVoltages['s:OUT'], 3.3)).toBe(true);
+  });
+});
