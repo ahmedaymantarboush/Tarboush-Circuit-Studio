@@ -292,6 +292,11 @@ function opampPinNames(def: ComponentDefinition): string[] {
 
 /** Resistance the solver stamps for dc-motor-behavior parts (hobby motor, solenoid). Not a datasheet value: a fixed stand-in. */
 const DC_MOTOR_R_OHM = 24;
+const L298_VTH = 1.9;
+const L298_RSRC = 1.35;
+const L298_RSINK = 1.2;
+const L298_VS_MIN = 4.8;
+const L298_IMAX_A = 2;
 
 export function solveCircuitElectricalNetwork(
   project: TcsProject,
@@ -553,6 +558,8 @@ export function solveCircuitElectricalNetwork(
   }
   const regulatorList: Regulator[] = [];
   const timerList: Timer555[] = [];
+  // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
+  const bridgeList: { id: string; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number }[] = [];
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -644,6 +651,11 @@ export function solveCircuitElectricalNetwork(
           label,
           ownerId: comp.id,
         });
+      }
+    } else if (def.behavior === 'h-bridge') {
+      const pk = (pin: string) => getNetIdx(pinEndpointKey(comp.id, pin));
+      for (const [inP, outP, enP] of [['IN1', 'OUT1', 'ENA'], ['IN2', 'OUT2', 'ENA'], ['IN3', 'OUT3', 'ENB'], ['IN4', 'OUT4', 'ENB']]) {
+        bridgeList.push({ id: comp.id, nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('V12'), nGnd: pk('GND') });
       }
     } else if (def.behavior === 'ne555' && comp.kind === 'ne555') {
       // Real 555 (TI xx555 functional block diagram): comparators on THRES (> CTRL) and TRIG (< CTRL / 2) set or reset an
@@ -986,6 +998,10 @@ export function solveCircuitElectricalNetwork(
         case 'level-shifter':
           for (const ch of [1, 2, 3, 4]) { u(pin(`LV${ch}`), pin('LV')); u(pin(`HV${ch}`), pin('HV')); } // 10k pull-ups
           break;
+        case 'h-bridge':
+          for (const o of ['OUT1', 'OUT2', 'OUT3', 'OUT4']) { u(pin(o), pin('V12')); u(pin(o), pin('GND')); } // either leg can conduct
+          for (const i of ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'V5']) safe(pin(i)); // logic inputs: never a false floating fault
+          break;
         case 'relay':
           u(pin('COM'), pin('NC'));
           u(pin('COM'), pin('NO'));
@@ -1063,6 +1079,7 @@ export function solveCircuitElectricalNetwork(
   if (!options.dcOp && memory.timerOut) for (const t of timerList) if (memory.timerOut[t.id] !== undefined) timerState.set(t.id, memory.timerOut[t.id]);
   let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
+  const bridgeOn = (b: { nEn: number; nVs: number; nGnd: number }) => nodeV[b.nEn] - nodeV[b.nGnd] > L298_VTH && nodeV[b.nVs] - nodeV[b.nGnd] >= L298_VS_MIN;
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
   // One Newton solve of step h: stamps the frame's components with h, iterates to
   // SPICE tolerances, then advances trapezoidal reactive state for the accepted step.
@@ -1123,6 +1140,14 @@ export function solveCircuitElectricalNetwork(
         stampResistor(t.nCtrl, 0, 10000);
       }
       if (!high && t.nDisch > 0) stampResistor(t.nDisch, 0, 19);
+    }
+    // L298 truth table (DS0218 Table 5): EN high, IN high turns the source transistor on (1.35 V at 1 A typ, as 1.35 ohm), IN low turns the
+    // sink on (1.2 V at 1 A typ, as 1.2 ohm). EN low is high impedance. Needs VS >= VIH + 2.5 = 4.8 V. Logic threshold 1.9 V is the
+    // midpoint of VIL max 1.5 V and VIH min 2.3 V.
+    for (const b of bridgeList) {
+      if (!bridgeOn(b)) continue;
+      if (nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH) stampResistor(b.nOut, b.nVs, L298_RSRC);
+      else stampResistor(b.nOut, b.nGnd, L298_RSINK);
     }
     for (const r of regulatorList) {
       if (r.srcK < 0) continue;
@@ -1760,6 +1785,21 @@ export function solveCircuitElectricalNetwork(
         severity: 'warning',
         title: `${b.id}: collector and emitter look swapped`,
         detail: `The collector pin is ${(-vce).toFixed(2)} V on the wrong side of the emitter pin and the base-collector junction conducts, so the transistor runs backwards (inverted mode, low gain). Check the C and E wiring. The reverse gain used here is an assumption (BR = 1), not a datasheet value.`,
+        nodeIds: [b.id],
+      });
+    }
+  }
+  const overBridge = new Set<string>();
+  for (const b of bridgeList) {
+    if (!bridgeOn(b)) continue;
+    const iA = nodeV[b.nIn] - nodeV[b.nGnd] > L298_VTH ? Math.abs(nodeV[b.nVs] - nodeV[b.nOut]) / L298_RSRC : Math.abs(nodeV[b.nOut] - nodeV[b.nGnd]) / L298_RSINK;
+    if (iA > L298_IMAX_A && !overBridge.has(b.id)) {
+      overBridge.add(b.id);
+      faults.push({
+        id: `l298-overcurrent-${b.id}`,
+        severity: 'warning',
+        title: `${b.id}: an L298 output carries ${iA.toFixed(1)} A`,
+        detail: 'The L298 allows 2 A DC per output (ST DS0218 Table 1). Use a motor that draws less, or parallel the outputs as in the datasheet. A real chip would overheat or shut down.',
         nodeIds: [b.id],
       });
     }

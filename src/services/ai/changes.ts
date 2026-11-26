@@ -255,7 +255,7 @@ function uniqueId(p: TcsProject, base: string): string {
 export const BEHAVIORS: readonly BehaviorModelType[] = [
   'none', 'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'bridge-rectifier', 'zener', 'buzzer', 'dc-motor',
   'vibration-motor', 'servo', 'stepper', 'relay', 'pushbutton', 'toggle-switch', 'dip-switch', 'keypad', 'encoder',
-  'joystick', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'level-shifter', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n', 'mosfet-p',
+  'joystick', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'level-shifter', 'h-bridge', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n', 'mosfet-p',
   'logic-gate', 'shift-register', 'analog-sensor', 'dht', 'ultrasonic', 'i2c-device', 'spi-device', 'uart-device',
   'lcd1602', 'oled-ssd1306', 'tft-ili9341', 'seven-segment', 'led-matrix', 'neopixel', 'i2s-mic', 'i2s-amp',
   'nfc-tag', 'breadboard', 'perfboard', 'custom-logic',

@@ -224,6 +224,7 @@ export type BehaviorModelType =
   | 'led-matrix'
   | 'servo'
   | 'dc-motor'
+  | 'h-bridge'
   | 'stepper'
   | 'relay'
   | 'buzzer'
