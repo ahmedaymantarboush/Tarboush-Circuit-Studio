@@ -2976,7 +2976,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const r = this.evalExpr(expr.right, scope);
         switch (expr.op) {
           case '+':
-            return typeof l === 'string' || typeof r === 'string' ? String(l) + String(r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
+            return typeof l === 'string' || typeof r === 'string'
+              ? strPiece(typeof l === 'number' && this.isFloatExpr(expr.left, scope) ? new CFloat(l) : l) + strPiece(typeof r === 'number' && this.isFloatExpr(expr.right, scope) ? new CFloat(r) : r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
           case '==': case '!=': {
             // a char compares by code with a number, a char or a one-char string
             const eq = charEq(l, r);
@@ -3003,7 +3004,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
       }
       case 'assign': {
-        const rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
+        let rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
+        if (expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope)) rVal = new CFloat(rVal); // s += 1.0 appends "1.00"
         if (expr.target.kind === 'id') {
           const cur = this.lookupVar(expr.target.name, scope);
           const next = applyAssignOp(expr.op, cur, rVal);
@@ -3057,6 +3059,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private evalCall(callee: ExprNode, argNodes: ExprNode[], scope: Map<string, any>): any {
+    if (callee.kind === 'id' && callee.name === 'String' && argNodes.length >= 1 && argNodes.length <= 2 && !this.functions.has('String')) {
+      const sargs = argNodes.map((a) => this.evalExpr(a, scope));
+      if (typeof sargs[0] === 'number' && this.isFloatExpr(argNodes[0], scope)) sargs[0] = new CFloat(sargs[0]); // String(3.0) is "3.00", not "3"
+      return this.stringCtor(sargs);
+    }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'str' && argNodes[0].value.startsWith('\u0000type:')) {
       const sz = this.sizeofWords(argNodes[0].value.slice(6));
       if (sz !== undefined) return sz;
@@ -3430,6 +3437,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return { data_bit_width: Number(args[0] ?? 32), slot_mode: Number(args[1] ?? 2), slot_mask: Number(args[1] ?? 2) === 1 ? 1 : 3 };
       case 'F':
         return args[0];
+      case 'String': return this.stringCtor(args);
       case 'sin': case 'sinf': return Math.sin(Number(args[0] ?? 0));
       case 'cos': case 'cosf': return Math.cos(Number(args[0] ?? 0));
       case 'sqrt': case 'sqrtf': return Math.sqrt(Number(args[0] ?? 0));
@@ -4049,6 +4057,36 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /**
+   * String(x[, base or decimals]) per ArduinoCore-avr and arduino-esp32 WString.cpp: ints use itoa/ltoa (lowercase digits; AVR gives a sign only in base 10,
+   * ESP32 a sign in any base), floats use dtostrf(value, decimals + 2, decimals) with 2 decimals by default, a char is itself, a string is copied.
+   */
+  private stringCtor(args: any[]): string {
+    if (args.length === 0) return '';
+    const v = args[0];
+    const opt = args[1];
+    if (typeof v === 'string') return v;
+    if (Array.isArray(v) && (v as any).__esz === 1) return cStr(v) ?? '';
+    if (v instanceof CChar && opt === undefined) return String.fromCharCode(v.code);
+    const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));
+    const num = v instanceof CFloat ? v.v : v instanceof CChar ? v.num() : Number(v);
+    if (isF) {
+      const d = Math.max(0, Math.min(typeof opt === 'number' ? Math.trunc(opt) : 2, 20));
+      const body = Number.isFinite(num) ? num.toFixed(d) : Number.isNaN(num) ? 'nan' : num > 0 ? 'inf' : '-inf';
+      return body.padStart(d + 2, ' ');
+    }
+    if (typeof v !== 'number' && !(v instanceof CChar)) {
+      this.eepromNote('string-ctor', 'String(x) of this value type is not supported', 'The simulator returned an empty String. String() supports numbers, chars, strings and char arrays.');
+      return '';
+    }
+    const base = typeof opt === 'number' && opt >= 2 && opt <= 16 ? Math.trunc(opt) : 10;
+    const n = Math.trunc(num);
+    if (base === 10) return String(n);
+    if (n < 0 && this.boardDef.family !== 'avr8') return '-' + Math.abs(n).toString(base); // arduino-esp32 ltoa: sign in any base (itoa of a negative int in a non-decimal base is UNVERIFIED)
+    const bits = this.boardDef.family === 'avr8' ? this.intBits : 32;
+    return (n < 0 ? (bits === 16 ? n & 0xffff : n >>> 0) : n).toString(base); // avr-libc itoa: sign only in base 10; lowercase digits
+  }
+
   private invokeString(str: string, method: string, args: any[], objNode: ExprNode, scope: Map<string, any>): any {
     const setSelf = (v: string) => {
       if (objNode.kind === 'id') this.assignVar(objNode.name, v, scope);
@@ -4071,10 +4109,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'toUpperCase': return setSelf(str.toUpperCase());
       case 'toLowerCase': return setSelf(str.toLowerCase());
       case 'trim': return setSelf(str.trim());
-      case 'concat': return setSelf(str + String(args[0] ?? ''));
+      case 'concat': return setSelf(str + strPiece(args[0] ?? ''));
       case 'replace': return setSelf(str.split(String(args[0] ?? '')).join(String(args[1] ?? '')));
       case 'remove': return setSelf(str.slice(0, Number(args[0] ?? 0)) + (args[1] === undefined ? '' : str.slice(Number(args[0] ?? 0) + Number(args[1]))));
-      default: return 0;
+      case 'compareTo': { const o = String(args[0] ?? ''); return str < o ? -1 : str > o ? 1 : 0; }
+      case 'setCharAt': { const i = Number(args[0] ?? 0); if (i >= 0 && i < str.length) setSelf(str.slice(0, i) + (args[1] instanceof CChar ? String.fromCharCode(args[1].code) : String(args[1] ?? '')).charAt(0) + str.slice(i + 1)); return 0; }
+      case 'reserve': return 1;
+      default:
+        this.reportUnsupported(`String.${method}`);
+        return 0;
     }
   }
 
@@ -4540,10 +4583,18 @@ function serialFormat(v: unknown, fmt?: unknown): string {
   return v.toFixed(f !== undefined && f >= 0 && f <= 9 ? f : 2);
 }
 
+/** Text a value contributes to a String concatenation: floats take 2 decimals (String::concat(double) goes through dtostrf with 2 places), everything else its usual text. */
+function strPiece(v: unknown): string {
+  const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));
+  if (!isF) return String(v);
+  const n = v instanceof CFloat ? v.v : Number(v);
+  return Number.isFinite(n) ? n.toFixed(2) : Number.isNaN(n) ? 'nan' : n > 0 ? 'inf' : '-inf';
+}
+
 function applyAssignOp(op: string, cur: any, val: any): any {
   switch (op) {
     case '=': return val;
-    case '+=': return typeof cur === 'string' ? cur + String(val) : Number(cur) + Number(val);
+    case '+=': return typeof cur === 'string' ? cur + strPiece(val) : Number(cur) + Number(val);
     case '-=': return Number(cur) - Number(val);
     case '*=': return Number(cur) * Number(val);
     case '/=': return Number(val) === 0 ? cur : Number(cur) / Number(val);
@@ -4557,8 +4608,11 @@ function applyAssignOp(op: string, cur: any, val: any): any {
 
 function formatPrintf(fmt: string, args: any[]): string {
   let idx = 0;
-  const out = fmt.replace(/%([-+ 0#]*)(\d+)?(?:\.(\d+))?(?:hh|h|ll|l|z|j|t)?([diuxXfFcseEgG%])/g, (spec, flags: string, width?: string, prec?: string, conv?: string) => {
+  const out = fmt.replace(/%([-+ 0#]*)(\d+|\*)?(?:\.(\d+|\*))?(?:hh|h|ll|l|z|j|t)?([diuxXfFcseEgG%])/g, (spec, flags: string, width?: string, prec?: string, conv?: string) => {
     if (conv === '%') return '%';
+    // '*' takes the width (then the precision) from the argument list; a negative width means left-justify
+    if (width === '*') { const wv = Math.trunc(Number(args[idx++] ?? 0)); if (wv < 0) { flags += '-'; width = String(-wv); } else width = String(wv); }
+    if (prec === '*') { const pv = Math.trunc(Number(args[idx++] ?? 0)); prec = pv < 0 ? undefined : String(pv); }
     const val = args[idx++];
     if (val === undefined) return spec;
     const left = flags.includes('-');
