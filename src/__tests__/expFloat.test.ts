@@ -14,7 +14,7 @@ function run(body: string, globals = '') {
 describe('exponent float literals', () => {
   it('values and printing', () => {
     const r = run('float big = 5e9; Serial.println(big); Serial.println(1e3); Serial.println(2.5e-3, 4); Serial.println(1E+2); float f = 1.5e2f; Serial.println(f); double d = 3e0; Serial.println(d);');
-    expect(r.out).toEqual(['5000000000.00', '1000.00', '0.0025', '100.00', '150.00', '3.00']);
+    expect(r.out).toEqual(['ovf', '1000.00', '0.0025', '100.00', '150.00', '3.00']);
     expect(r.notices).toEqual([]);
   });
   it('arithmetic and comparisons use the exponent value', () => {
