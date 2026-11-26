@@ -885,6 +885,8 @@ function transpileMicroPythonToCLike(src: string): string {
   return `void app_main(void) {\n${out.join('\n')}\n}\n`;
 }
 
+const SERIAL_BUF = 4096;
+
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private userGlobals = new Set<string>();
   private camera?: VirtualCamera;
@@ -907,7 +909,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private idfAdcBits = 12;
   private oneshotBits = new Map<string, number>();
   private rngState: number | null = null;
-  private serialRx: number[] = [];
+  private serialRx: number[][] = [[], [], []];
+  private uartTx: string[] = ['', '', ''];
   private touchValues = new Map<number, number>();
   private tempC = 25;
   private unsupportedSeen = new Set<string>();
@@ -1089,8 +1092,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       huart2: { __uart: 2 },
       WiFi: { __wifi: 1 },
       Serial: { __serial: 1 },
-      Serial1: { __serial: 1 },
-      Serial2: { __serial: 1 },
+      Serial1: { __serial: 1, __port: 1 },
+      Serial2: { __serial: 1, __port: 2 },
       Wire: { __wire: 1 },
       SPI: { __spi: 1 },
       SD: { __sd: 1 },
@@ -1163,8 +1166,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** Bytes the user typed into the serial monitor; Serial.available/read see them. */
   public sendSerialRx(text: string): void {
-    for (let i = 0; i < text.length; i++) this.serialRx.push(text.charCodeAt(i) & 0xff);
+    this.sendUartRx(0, text);
   }
+  /** Bytes into one UART's RX queue (0 monitor, 1 Serial1, 2 Serial2). Bounded: bytes past SERIAL_BUF are dropped like a full FIFO. */
+  public sendUartRx(port: number, text: string): void {
+    const q = this.serialRx[port];
+    if (!q) return;
+    for (let i = 0; i < text.length && q.length < SERIAL_BUF; i++) q.push(text.charCodeAt(i) & 0xff);
+  }
+  /** Everything Serial1 (port 1) or Serial2 (port 2) transmitted, last SERIAL_BUF characters. */
+  public getUartTx(port: number): string { return this.uartTx[port] ?? ''; }
   /** Host-side value for touchRead(pin). generic-model: no real touch sensor model. */
   public setTouchValue(pin: number, value: number): void { this.touchValues.set(pin, value); }
   /** Host-side die temperature for temperatureRead(), degrees C. */
@@ -3014,32 +3025,45 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     if (obj.__wifi) return this.invokeWifi(method, args);
 
-    // Serial
+    // Serial (port 0 is the monitor; Serial1 and Serial2 are separate streams with their own RX queue and TX log)
     if (obj.__serial) {
-      if (method === 'print') {
-        this.callbacks.onSerialOut(serialFormat(args[0], args[1]));
-      } else if (method === 'println') {
-        this.callbacks.onSerialOut(serialFormat(args[0], args[1]) + '\r\n');
-      } else if (method === 'printf') {
-        this.callbacks.onSerialOut(formatPrintf(String(args[0] ?? ''), args.slice(1)));
-      } else if (method === 'write') {
-        this.callbacks.onSerialOut(typeof args[0] === 'string' ? args[0] : String.fromCharCode(Number(args[0] ?? 0) & 0xff));
-      } else if (method === 'available') return this.serialRx.length;
-      else if (method === 'read') return this.serialRx.length ? this.serialRx.shift()! : -1;
-      else if (method === 'peek') return this.serialRx.length ? this.serialRx[0] : -1;
+      const port: number = obj.__port ?? 0;
+      const rx = this.serialRx[port];
+      const out = (text: string) => {
+        if (port === 0) this.callbacks.onSerialOut(text);
+        else this.uartTx[port] = (this.uartTx[port] + text).slice(-SERIAL_BUF);
+      };
+      const ch = (c: number) => String.fromCharCode(c);
+      if (method === 'print') out(serialFormat(args[0], args[1]));
+      else if (method === 'println') out(serialFormat(args[0], args[1]) + '\r\n');
+      else if (method === 'printf') out(formatPrintf(String(args[0] ?? ''), args.slice(1)));
+      else if (method === 'write') out(typeof args[0] === 'string' ? args[0] : ch(Number(args[0] ?? 0) & 0xff));
+      else if (method === 'available') return rx.length;
+      else if (method === 'read') return rx.length ? rx.shift()! : -1;
+      else if (method === 'peek') return rx.length ? rx[0] : -1;
       else if (method === 'readString' || method === 'readStringUntil') {
         const stop = method === 'readStringUntil' ? Number(typeof args[0] === 'string' ? args[0].charCodeAt(0) : args[0] ?? 10) : -1;
-        let out = '';
-        while (this.serialRx.length) {
-          const c = this.serialRx.shift()!;
+        let text = '';
+        while (rx.length) {
+          const c = rx.shift()!;
           if (c === stop) break;
-          out += String.fromCharCode(c);
+          text += ch(c);
         }
-        return out;
+        return text;
       } else if (method === 'parseInt' || method === 'parseFloat') {
-        while (this.serialRx.length && !/[-+0-9.]/.test(String.fromCharCode(this.serialRx[0]))) this.serialRx.shift();
+        // Arduino Stream::parseInt/parseFloat: skip until a digit or '-', then read digits (one '.' for float); the terminator stays queued.
+        const isDigit = (c: number) => c >= 48 && c <= 57;
+        while (rx.length && !isDigit(rx[0]) && rx[0] !== 45) rx.shift();
         let t = '';
-        while (this.serialRx.length && /[-+0-9.]/.test(String.fromCharCode(this.serialRx[0]))) t += String.fromCharCode(this.serialRx.shift()!);
+        let dot = false;
+        while (rx.length) {
+          const c = rx[0];
+          if (isDigit(c) || (c === 45 && t === '') || (method === 'parseFloat' && c === 46 && !dot)) {
+            if (c === 46) dot = true;
+            t += ch(c);
+            rx.shift();
+          } else break;
+        }
         return method === 'parseInt' ? Math.trunc(Number(t) || 0) : Number(t) || 0;
       }
       return 0;
