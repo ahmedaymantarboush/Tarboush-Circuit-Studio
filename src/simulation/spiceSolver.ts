@@ -705,6 +705,14 @@ export function solveCircuitElectricalNetwork(
     for (let k = 1; k <= (type === 'NOT' ? 6 : 4); k++) getNetIdx(`${comp.id}$Y${k}`);
   }
 
+  // Batteries: an internal node behind a user-supplied internal resistance (only when it is set above 0).
+  const batteryIr = (comp: TcsComponent, def: ComponentDefinition): number => {
+    if (!comp.kind.startsWith('battery-')) return 0;
+    const r = Number({ ...def.defaultProps, ...(comp.props ?? {}) }.internalResistanceOhm ?? 0);
+    return Number.isFinite(r) && r > 0 ? r : 0;
+  };
+  for (const { comp, def } of compMap.values()) if (batteryIr(comp, def) > 0) getNetIdx(`${comp.id}$ir`);
+
   // Traffic light module: one internal node per channel, between the series resistor and the LED anode.
   for (const { comp } of compMap.values()) {
     if (comp.kind !== 'traffic-light') continue;
@@ -748,7 +756,11 @@ export function solveCircuitElectricalNetwork(
     label: string;
     ownerId: string;
     isFiveVolt?: boolean;
+    /** Battery with a user-set internal resistance: the pin node the source feeds through that resistor (the short-circuit check uses it). */
+    pinNode?: number;
   }> = [];
+  /** Batteries with a user-supplied internal resistance: source on the internal node `${id}$ir`, resistor to the + pin node. */
+  const batteryIrList: Array<{ id: string; nInt: number; nPin: number; ohms: number }> = [];
 
   // Board power pins & MCU driven outputs
   for (const { board, def } of boardMap.values()) {
@@ -807,12 +819,16 @@ export function solveCircuitElectricalNetwork(
     if (def.behavior === 'power-vcc') {
       const pKey = comp.kind.startsWith('battery-') || comp.kind === 'bench-psu' ? 'A' : 'OUT';
       const v = Number(props.voltage ?? 5.0);
+      const irOhms = batteryIr(comp, def);
+      const nPin = getNetIdx(pinEndpointKey(comp.id, pKey));
+      if (irOhms > 0) batteryIrList.push({ id: comp.id, nInt: getNetIdx(`${comp.id}$ir`), nPin, ohms: irOhms });
       voltageSources.push({
-        nodePos: getNetIdx(pinEndpointKey(comp.id, pKey)),
+        nodePos: irOhms > 0 ? getNetIdx(`${comp.id}$ir`) : nPin,
         voltage: v,
         label: comp.id,
         ownerId: comp.id,
         isFiveVolt: v >= 4.5,
+        pinNode: irOhms > 0 ? nPin : undefined,
       });
     } else if (def.behavior === 'regulator') {
       const inIdx = getNetIdx(pinEndpointKey(comp.id, 'IN'));
@@ -956,7 +972,7 @@ export function solveCircuitElectricalNetwork(
   // Detect direct short-circuits (voltage source connected directly to GND or two conflicting sources)
   const netSourceMap = new Map<number, { voltage: number; ownerId: string; label: string }>();
   for (const vs of voltageSources) {
-    if (vs.nodePos === 0 && vs.voltage > 0.4) {
+    if ((vs.pinNode ?? vs.nodePos) === 0 && vs.voltage > 0.4) {
       faults.push({
         id: `short-gnd-${vs.label}`,
         severity: 'critical',
@@ -964,7 +980,8 @@ export function solveCircuitElectricalNetwork(
         detail: `${vs.voltage.toFixed(1)}V source on ${vs.label} is wired directly to Ground (0V)!`,
         nodeIds: [vs.ownerId],
       });
-      continue;
+      // An ideal source on ground is dropped from the matrix. A battery behind an internal resistance is not on ground: keep its row.
+      if (vs.nodePos === 0) continue;
     }
     const existing = netSourceMap.get(vs.nodePos);
     if (existing && Math.abs(existing.voltage - vs.voltage) > 0.6) {
@@ -1338,6 +1355,7 @@ export function solveCircuitElectricalNetwork(
     for (const { comp, def } of compMap.values()) {
       const pin = (p: string) => getNetIdx(pinEndpointKey(comp.id, p));
       const sdkSpec = sdkModels.get(comp.id);
+      if (batteryIrList.some((b) => b.id === comp.id)) u(pin('A'), getNetIdx(`${comp.id}$ir`));
       if (sdkSpec) {
         const topo = sdkDcTopology(sdkSpec, comp.kind);
         const resolve = (d: { pin?: string; internal?: string }) => (d.pin ? pin(d.pin) : getNetIdx(`${comp.id}$${d.internal}`));
@@ -1617,6 +1635,8 @@ export function solveCircuitElectricalNetwork(
       if (g.srcK >= 0) sourceList[g.srcK].voltage = (nodeV[g.nGnd] || 0) + (on && gateState.get(g.key) === true ? supply : 0);
       stampG(g.nInt, g.nOut, on ? 1 / R_OUT_74HC : 1e-9);
     }
+    // stampG, not stampResistor: stampResistor floors at 10 mohm. Internal resistance below 1 mohm is simulated as 1 mohm.
+    for (const b of batteryIrList) stampG(b.nInt, b.nPin, 1 / Math.max(1e-3, b.ohms));
     // L298 truth table (DS0218 Table 5): EN high, IN high turns the source transistor on (1.35 V at 1 A typ, as 1.35 ohm), IN low turns the
     // sink on (1.2 V at 1 A typ, as 1.2 ohm). EN low is high impedance. Needs VS >= VIH + 2.5 = 4.8 V. Logic threshold 1.9 V is the
     // midpoint of VIL max 1.5 V and VIH min 2.3 V.
