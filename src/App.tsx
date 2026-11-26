@@ -130,6 +130,7 @@ import { AboutPage } from './pages/AboutPage';
 import { AppsDownloadPage } from './pages/AppsDownloadPage';
 import { PLAIN_LABELS } from './services/plainLabels';
 import { pushHistory } from './canvas/history';
+import { createPartsMemory } from './services/ai/partsUndo';
 import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
 import { HostLiveBadge } from './components/HostLiveBadge';
 import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
@@ -240,6 +241,7 @@ export function App() {
     future: [],
   });
 
+  const partsMemory = useRef(createPartsMemory()).current; // custom parts that went with each undo step
   const [customComponents, setCustomComponents] = useState<ComponentDefinition[]>(() =>
     loadSavedCustomComponents()
   );
@@ -457,7 +459,9 @@ export function App() {
       future: [project, ...h.future],
     }));
     setProjectState(previous);
-    rebuildEngine(previous);
+    const prevParts = partsMemory.recall(previous);
+    if (prevParts) { partsMemory.remember(project, customComponents); setCustomComponents(prevParts); }
+    rebuildEngine(previous, prevParts ? mergeParts(prevParts) : undefined);
   };
 
   const handleRedo = () => {
@@ -468,7 +472,9 @@ export function App() {
       future: h.future.slice(1),
     }));
     setProjectState(next);
-    rebuildEngine(next);
+    const nextParts = partsMemory.recall(next);
+    if (nextParts) { partsMemory.remember(project, customComponents); setCustomComponents(nextParts); }
+    rebuildEngine(next, nextParts ? mergeParts(nextParts) : undefined);
   };
 
   const mergeParts = (custom: ComponentDefinition[]) => {
@@ -677,7 +683,7 @@ export function App() {
     // Custom parts live in app state (and localStorage), not inside the project object.
     const { customComponents: nextParts, ...next } = applied;
     const parts = nextParts ?? customComponents;
-    if (nextParts) setCustomComponents(nextParts);
+    if (nextParts) { partsMemory.remember(project, customComponents); partsMemory.remember(next, nextParts); setCustomComponents(nextParts); }
     setProject(next); // goes through undo history; nothing was saved before approval
     rebuildEngine(next, mergeParts(parts)); // new parts must be known to the engine immediately (state is not updated yet)
 
