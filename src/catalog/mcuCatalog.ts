@@ -243,7 +243,7 @@ const tivaLayout = (() => {
   return dualHeaderPins(left, right, 36, 16);
 })();
 
-/** Teensy 4.0. Pin numbers, A-numbers (A0..A13 = 14..27) and the default Wire/SPI/Serial1/PWM pins come from the Teensyduino core (cores/teensy4/pins_arduino.h). Side order from the PJRC card and teensy40.pinout.xyz (left edge: GND, 0-12; right edge: VIN, GND, 3.3V, 23..13); pins 24-39 are the bottom pads. Signal pins are not 5 V tolerant (PJRC card). */
+/** Teensy 4.0. From the Teensyduino core pins_arduino.h (opened 2026-11-26): only A0..A13 = pins 14..27 and LED_BUILTIN 13. UNVERIFIED (no page opened states them): the default Wire 18/19, SPI 10-13, Serial1 0/1 and the PWM pin set. Serial1 is not modelled, the pin types are labels only. Edge order (left GND, 0-12; right VIN, GND, 3.3V, 23..13; pads 24-39) is UNVERIFIED: it comes only from teensy40.pinout.xyz, which is marked BETA and has visible errors. The PJRC card opened is the back side only (pads 24-39, PWM badges, signal pins not 5 V tolerant). */
 const teensy40Layout = (() => {
   const d = (n: number, type: PinType = 'gpio', label?: string) => ({ id: `D${n}`, label: label ?? `${n}`, type, gpio: n });
   const a = (n: number, type: PinType = 'adc') => ({ id: `A${n}`, label: `${14 + n}/A${n}`, type, gpio: 14 + n, adc: n });
@@ -1500,7 +1500,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.pjrc.com/teensy/IMXRT1060CEC_rev0_1.pdf',
-    specs: { CPU: 'ARM Cortex-M7', Clock: '600 MHz', Flash: '2 MB', RAM: '1024 KB', Logic: '3.3V (not 5V tolerant)', 'Pinout source': 'Teensyduino pins_arduino.h and the PJRC pin card; A-numbers, Wire 18/19, SPI 10-13, Serial1 0/1, LED 13. Bottom pads 24-39 are listed after the edge pins' },
+    specs: { CPU: 'ARM Cortex-M7', Clock: '600 MHz', Flash: '2 MB', RAM: '1024 KB', Logic: '3.3V (not 5V tolerant)', 'Pinout source': 'pins_arduino.h gives A0..A13 = 14..27 and LED 13. UNVERIFIED: edge order (pinout.xyz BETA only), default Wire 18/19, SPI 10-13, PWM set; Serial1 is not modelled (labels only). Bottom pads 24-39 are listed after the edge pins' },
     pins: teensy40Layout.pins,
     hasUsb: true,
     builtInLedGpio: 13,

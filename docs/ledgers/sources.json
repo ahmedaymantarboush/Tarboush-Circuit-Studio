@@ -1384,7 +1384,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "A0..A13 = pins 14..27, Wire SDA 18 / SCL 19, SPI 10-13, Serial1 0/1, LED_BUILTIN 13, PWM pin set for Teensy 4.0. Opened 2026-11-26. Referenced not copied."
+      "notes": "Only A0..A13 = pins 14..27 and LED_BUILTIN 13 (it does not state Wire, SPI, Serial1 or PWM pins). Opened 2026-11-26. Referenced not copied."
     },
     {
       "name": "PJRC Teensy 4.0 back side card (PDF)",
@@ -1392,7 +1392,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "States the signal pins are not 5V tolerant. The pin table is a graphic and did not extract as text, so edge order is from the pinout.xyz page. Opened 2026-11-26. Referenced not copied."
+      "notes": "Back side of the card only (pads 24-39, PWM badges); states the signal pins are not 5V tolerant. It does not show the edge order, which is UNVERIFIED and from the pinout.xyz page. Opened 2026-11-26. Referenced not copied."
     },
     {
       "name": "pinout.xyz Teensy 4.0 (BETA)",

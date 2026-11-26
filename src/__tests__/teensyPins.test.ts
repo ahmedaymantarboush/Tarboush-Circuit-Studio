@@ -1,6 +1,6 @@
 // Teensy 4.0 used the Arduino Nano layout (5V, RST, AREF, A0-A7 only, D2-D13). Facts from the Teensyduino core
-// (https://github.com/PaulStoffregen/cores/blob/master/teensy4/pins_arduino.h, opened 2026-11-26): A0..A13 are pins 14..27, SDA 18, SCL 19,
-// SPI SS/MOSI/MISO/SCK 10/11/12/13, Serial1 RX/TX 0/1, LED_BUILTIN 13, PWM on 0-15, 18, 19, 22-25, 28, 29, 33-39.
+// (https://github.com/PaulStoffregen/cores/blob/master/teensy4/pins_arduino.h, opened 2026-11-26) states only: A0..A13 are pins 14..27 and LED_BUILTIN 13.
+// UNVERIFIED (no page opened states them): edge order (pinout.xyz BETA only), Wire 18/19, SPI 10-13, Serial1 0/1 and the PWM set. Serial1 is not modelled, types are labels only.
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { normalizeTcsProject } from '../services/exportService';
@@ -41,7 +41,7 @@ describe('Teensy 4.0 pins', () => {
     expect(t.pins.filter((p) => p.type === 'gnd').map((p) => p.id)).toEqual(['GND', 'GND2']);
   });
   it('states where the pinout comes from', () => {
-    expect(String((t.specs as Record<string, string>)['Pinout source'])).toMatch(/pins_arduino\.h/);
+    expect(String((t.specs as Record<string, string>)['Pinout source'])).toMatch(/pins_arduino\.h.*UNVERIFIED.*Serial1 is not modelled/);
   });
 });
 
