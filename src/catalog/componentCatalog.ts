@@ -537,7 +537,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'NPN Transistor (2N2222A)',
     '2N2222A',
     'Semiconductors & Analog ICs',
-    'General-purpose NPN BJT amplifier/switch (Ic max 800mA).',
+    'General-purpose NPN BJT amplifier/switch in TO-92 (Ic max 600mA continuous).',
     'three-pin',
     76,
     66,
@@ -549,7 +549,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'transistor-npn',
     'https://www.onsemi.com/pdf/datasheet/p2n2222a-d.pdf',
-    { Type: 'NPN', IcMax: '800 mA', hFE: '100–300' },
+    { Type: 'NPN', IcMax: '600 mA', hFE: '100–300' },
     { beta: 150 }
   ),
   makePart(
