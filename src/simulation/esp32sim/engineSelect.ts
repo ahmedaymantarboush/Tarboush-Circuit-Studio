@@ -152,7 +152,7 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
     quietDispose(p);
     notice(o, 'esp32sim engine stopped: this board now runs on the limited built-in executor', why);
     fallback = o.createFallback();
-    setRunnerEngine(fallback, 'generic-hex');
+    setRunnerEngine(fallback, 'generic-hex', true);
   };
   try {
     primary = o.createPrimary();
@@ -196,7 +196,7 @@ export function makeEsp32simFactory(d: { createPrimary: (board: TcsBoard, def: B
     if (!v.ok) {
       notice({ board, callbacks }, 'esp32sim engine not used: the firmware image was refused, so this board runs on the limited built-in executor', v.reason);
       const fb = d.createFallback(safeFallbackBoard(board, callbacks), def, callbacks);
-      setRunnerEngine(fb, 'generic-hex');
+      setRunnerEngine(fb, 'generic-hex', true);
       return fb;
     }
     return createSupervisedEsp32Runner({ board, def, callbacks, createPrimary: () => d.createPrimary(board, def, v.bytes, callbacks), createFallback: () => d.createFallback(safeFallbackBoard(board, callbacks), def, callbacks) });

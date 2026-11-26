@@ -243,3 +243,31 @@ describe('engine kind travels with the runner', () => {
     expect(createBoardRunner(board(image({ chip: 9 })), getBoardDefinition('esp32-c3'), '', cb).engineKind).toBe('generic-hex');
   });
 });
+
+describe('badge identity: engineKind and engineName change together on fallback', () => {
+  const def = getBoardDefinition('esp32-c3');
+  const make = (primary: any, fb: any) => createSupervisedEsp32Runner({ board: board(), def, callbacks: cb, createPrimary: () => primary, createFallback: () => fb });
+  it('primary running: kind esp32sim and the name says esp32sim', () => {
+    const r = make(Object.assign(fakeRunner(), { error: () => null, ready: () => new Promise(() => undefined) }), fakeRunner());
+    expect(r.engineKind).toBe('esp32sim'); expect(r.engineName).toMatch(/esp32sim/i);
+  });
+  it('after a crash: kind is generic-hex and the name is the limited executor, never one without the other', () => {
+    let err: Error | null = null;
+    const r = make(Object.assign(fakeRunner(), { error: () => err, ready: () => new Promise(() => undefined) }), fakeRunner());
+    err = new Error('boom'); r.step(1);
+    expect(r.engineKind).toBe('generic-hex'); expect(r.engineName).toMatch(/limited|generic/i); expect(r.engineName).not.toMatch(/esp32sim/i);
+  });
+  it('after ready() rejects and after a creation throw: same pair', async () => {
+    const a = make(Object.assign(fakeRunner(), { error: () => null, ready: () => Promise.reject(new Error('x')) }), fakeRunner());
+    await new Promise((res) => setTimeout(res, 0));
+    expect(a.engineKind).toBe('generic-hex'); expect(a.engineName).not.toMatch(/esp32sim/i);
+    const b = createSupervisedEsp32Runner({ board: board(), def, callbacks: cb, createPrimary: () => { throw new Error('no Worker'); }, createFallback: () => fakeRunner() });
+    expect(b.engineKind).toBe('generic-hex'); expect(b.engineName).not.toMatch(/esp32sim/i);
+  });
+  it('a fallback runner that arrives already labelled esp32sim (stale label) is relabelled as a pair', () => {
+    const stale: any = fakeRunner('esp32sim engine (generic model, not cycle-exact hardware)'); stale.engineKind = 'esp32sim';
+    const r = make(Object.assign(fakeRunner(), { error: () => new Error('dead'), ready: () => new Promise(() => undefined) }), stale);
+    r.step(1);
+    expect(r.engineKind).toBe('generic-hex'); expect(r.engineName).toMatch(/limited|generic/i); expect(r.engineName).not.toMatch(/esp32sim/i);
+  });
+});
