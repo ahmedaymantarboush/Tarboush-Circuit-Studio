@@ -393,3 +393,46 @@ describe('pointer cast width table, one case per run', () => {
     expect(r.out).toEqual(['20', '30']);
   });
 });
+
+describe('overloads follow C++ ranking: exact, promotion, conversion', () => {
+  const call = (board: string, defs: string, body: string) => runG(board, defs, body);
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: a char literal promotes to int, not to uint8_t`, () => {
+      const r = call(board, 'void g(uint8_t v) { Serial.println("u8"); }\nvoid g(int v) { Serial.println("int"); }', "g('a'); char c = 'b'; g(c);");
+      expect(r.out).toEqual(['int', 'int']);
+    });
+    it(`${board}: a byte variable promotes to int, not to a wider or unsigned type`, () => {
+      const r = call(board, 'void q(uint32_t v) { Serial.println("u32"); }\nvoid q(int v) { Serial.println("int"); }\nvoid h(int16_t v) { Serial.println("i16"); }\nvoid h(int32_t v) { Serial.println("i32"); }', 'byte b = 1; q(b); uint8_t u = 2; q(u);');
+      expect(r.out).toEqual(['int', 'int']);
+    });
+  }
+  it('esp32: long and int are distinct types at equal width', () => {
+    const r = call('esp32-s3', 'void f(int v) { Serial.println("int"); }\nvoid f(long v) { Serial.println("long"); }\nvoid f(unsigned v) { Serial.println("uint"); }', 'long l = 5; f(5L); f(l); f(5); f(5u); int i = 1; f(i);');
+    expect(r.out).toEqual(['long', 'long', 'int', 'uint', 'int']);
+  });
+  it('esp32: an int literal picks the exact int overload over long and unsigned long', () => {
+    const r = call('esp32-s3', 'void m(unsigned long v) { Serial.println("ulong"); }\nvoid m(long v) { Serial.println("long"); }\nvoid m(int v) { Serial.println("int"); }', 'm(5); m(5UL); m(5L);');
+    expect(r.out).toEqual(['int', 'ulong', 'long']);
+  });
+  it('arduino-uno: int16_t is int and a long stays long', () => {
+    const r = call('arduino-uno', 'void f(int v) { Serial.println("int"); }\nvoid f(long v) { Serial.println("long"); }', 'int16_t a = 1; f(a); f(5L); f(7);');
+    expect(r.out).toEqual(['int', 'long', 'int']);
+  });
+  it('a call that C++ would reject as ambiguous still runs but gives a notice', () => {
+    const r = call('esp32-s3', 'void w(long v) { Serial.println("wlong"); }\nvoid w(byte v) { Serial.println("wbyte"); }', 'w(7);');
+    expect(r.out).toEqual(['wlong']);
+    expect(r.notices.filter((x) => /ambiguous overload/.test(x)).length).toBe(1);
+  });
+  it('an exact or promoted call gives no ambiguity notice', () => {
+    const r = call('esp32-s3', 'void q(uint32_t v) { Serial.println("u32"); }\nvoid q(int v) { Serial.println("int"); }', 'byte b = 1; q(b); q(5); uint32_t w = 3; q(w);');
+    expect(r.notices.filter((x) => /ambiguous overload/.test(x)).length).toBe(0);
+  });
+});
+
+describe('overload ranking on AVR aliases', () => {
+  it('arduino-uno: an int literal is an exact match for an int16_t parameter, so no ambiguity against byte', () => {
+    const r = runG('arduino-uno', 'void k(int16_t v) { Serial.println("i16"); }\nvoid k(byte v) { Serial.println("byte"); }\nvoid z(uint16_t v) { Serial.println("u16"); }\nvoid z(byte v) { Serial.println("zbyte"); }', 'k(7); unsigned int u = 3; z(u);');
+    expect(r.out).toEqual(['i16', 'u16']);
+    expect(r.notices.filter((x) => /ambiguous overload/.test(x)).length).toBe(0);
+  });
+});

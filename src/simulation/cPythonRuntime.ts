@@ -3071,7 +3071,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (!cands || !cands.length) return undefined;
     const fits = cands.filter((c) => args.length <= c.params.length && c.params.every((_, i) => i < args.length || c.defaults?.[i]));
     const cats = args.map((a, i) => (a instanceof CChar ? 'char' : typeof a === 'string' || (a && typeof a === 'object') ? 'obj' : this.isFloatExpr(argNodes[i], scope) ? 'float' : 'int'));
-    const best = fits.length > 1 ? this.scoreOverloads(fits, cats, argNodes.map((a) => this.argWidth(a, scope))) : fits[0];
+    const best = fits.length > 1 ? this.scoreOverloads(fits, cats, argNodes.map((a) => this.argTag(a, scope))) : fits[0];
     if (!best) return undefined;
     const full = args.slice();
     for (let i = args.length; i < best.params.length; i++) full.push(this.evalExpr(best.defaults![i]!, this.globalScope));
@@ -3090,7 +3090,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (a.kind === 'id') { const v = this.lookupVar(a.name, scope); return v instanceof CChar ? 'char' : typeof v === 'string' || (v && typeof v === 'object') ? 'obj' : 'int'; }
       return 'int';
     });
-    return this.scoreOverloads(cands, cats, argNodes.map((a) => this.argWidth(a, scope)))?.retTy;
+    return this.scoreOverloads(cands, cats, argNodes.map((a) => this.argTag(a, scope)))?.retTy;
   }
 
   /** Width and signedness of an integer kind on this board, undefined for non-integers. */
@@ -3108,34 +3108,76 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
-  /** Width and signedness of an argument expression (declared kind of a variable, or the promoted kind of a literal or expression). */
-  private argWidth(n: ExprNode, scope: Map<string, any>): { bits: number; signed: boolean } | undefined {
+  /** Type tag of an argument expression: the declared kind of a variable, 'char' for a character, or the promoted kind of a literal or expression (long stays distinct from int). */
+  private argTag(n: ExprNode, scope: Map<string, any>): string | undefined {
+    if (n.kind === 'chr') return 'char';
     if (n.kind === 'id') {
       const key = `\u0000wk:${n.name}`;
       const wk = (scope.has(key) ? scope.get(key) : this.globalScope.get(key)) as ValKind | undefined;
-      if (wk) return this.kindWidth(wk);
+      if (wk) return this.normTag(wk);
+      if (this.lookupVar(n.name, scope) instanceof CChar) return 'char';
     }
     const pk = this.promotedKind(n, scope);
-    return pk === 'int' ? { bits: this.intBits, signed: true } : pk === 'uint' ? { bits: this.intBits, signed: false } : pk === 'long' ? { bits: 32, signed: true } : pk === 'ulong' ? { bits: 32, signed: false } : undefined;
+    return pk === 'int' ? 'int' : pk === 'uint' ? 'uint' : pk === 'long' ? 'i32' : pk === 'ulong' ? 'u32' : undefined;
   }
 
-  private scoreOverloads<T extends { params: string[]; ptypes?: Array<ValKind | undefined> }>(cands: T[], cats: string[], widths?: Array<{ bits: number; signed: boolean } | undefined>): T | undefined {
+  /** Canonical tag of a kind: 'i' is int, 'b' is uint8_t, and on AVR int16_t is int. */
+  private normTag(k: string | undefined): string | undefined {
+    if (k === 'i') k = 'int';
+    if (k === 'b') k = 'u8';
+    if (this.intBits === 16) { if (k === 'i16') k = 'int'; if (k === 'u16') k = 'uint'; }
+    return k;
+  }
+
+  /**
+   * C++ overload ranking per integer argument: exact type (3), integral promotion to int (2), any other conversion (1, with a small
+   * nearest-width bonus so the pick is deterministic). A call whose best pick is not at least as good as every other candidate on every
+   * argument is ambiguous in C++: it still picks one but reports a notice.
+   */
+  private scoreOverloads<T extends { params: string[]; ptypes?: Array<ValKind | undefined> }>(cands: T[], cats: string[], tags?: Array<string | undefined>): T | undefined {
+    const ranks = new Map<T, number[]>();
     let best: T | undefined;
     let bestScore = -Infinity;
     for (const c of cands) {
       let score = 0;
+      const rv: number[] = [];
       cats.forEach((ac, i) => {
         const k = c.ptypes?.[i];
         const pc = k === undefined ? 'obj' : k === 'c' ? 'char' : k === 'f' ? 'float' : 'int';
-        score += ac === pc ? 3 : ac === 'obj' || pc === 'obj' ? -100 : 1;
-        const aw = widths?.[i], pw = this.kindWidth(k);
-        if (ac === 'int' && pc === 'int' && aw && pw) {
-          // exact width and signedness first, then same width, then a promotion to a wider type, then a narrowing
-          score += aw.bits === pw.bits && aw.signed === pw.signed ? 2 : aw.bits === pw.bits ? 1.5 : pw.bits > aw.bits ? 1 - 0.01 * Math.log2(pw.bits / aw.bits) : 0.5 - 0.01 * Math.log2(aw.bits / pw.bits);
+        let r: number;
+        if (ac === 'obj' || pc === 'obj') r = ac === pc ? 3 : -100;
+        else if (ac === 'float' || pc === 'float' || (ac === 'char' && pc === 'char')) r = ac === pc ? 3 : 1;
+        else {
+          // integer or character argument against an integer or character parameter
+          const t = tags?.[i] ?? (ac === 'char' ? 'char' : undefined);
+          const p = pc === 'char' ? 'char' : this.normTag(k);
+          const aw = this.kindWidth(t as ValKind), pw = this.kindWidth(p as ValKind);
+
+          if (t !== undefined && t === p) r = 3;
+          else if (p === 'int' && (t === 'char' || t === 'u8' || t === 'i8' || t === 'i16' || t === 'u16')) r = 2;
+          else {
+            r = 1;
+            if (aw && pw) r += 0.001 * (aw.bits === pw.bits ? 3 : pw.bits > aw.bits ? 2 - 0.1 * Math.log2(pw.bits / aw.bits) : 1 - 0.1 * Math.log2(aw.bits / pw.bits));
+          }
         }
+        rv.push(r);
+        score += r;
       });
       score -= (c.params.length - cats.length) * 0.01; // prefer the call that needs fewer defaults
+      ranks.set(c, rv);
       if (score > bestScore) { best = c; bestScore = score; }
+    }
+    if (best && cands.length > 1) {
+      const b = ranks.get(best)!;
+      for (const c of cands) {
+        if (c === best) continue;
+        const o = ranks.get(c)!;
+        if (o.some((x) => x < 0) || o.length === 0) continue;
+        const sameTypes = c.ptypes?.slice(0, cats.length).join() === best.ptypes?.slice(0, cats.length).join();
+        const worse = o.some((x, i) => Math.floor(x) > Math.floor(b[i]));
+        const equalConv = o.every((x, i) => Math.floor(x) === Math.floor(b[i])) && b.some((x) => Math.floor(x) === 1);
+        if (!sameTypes && (worse || equalConv)) { this.reportUnsupported('ambiguous overload'); break; }
+      }
     }
     return best;
   }
