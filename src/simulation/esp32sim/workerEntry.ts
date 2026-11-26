@@ -1,13 +1,13 @@
 // Worker-side message gate. The bundled worker file calls installEsp32simWorker(self, ...). Every message is checked against a
 // fixed schema before it reaches the engine: unknown commands, wrong types, out-of-range numbers and oversized payloads are
 // dropped without a reply. One init per worker; advance sequence numbers must increase.
+import { appHeaderError, pinsAllowed, tupleFor } from './engineKinds';
 import { createPinWorkerHandler, type BootableEmulator, type WorkerMsgIn, type WorkerMsgOut } from './workerCore';
 
 export const LIMITS = { appBytes: 4 * 1024 * 1024, wasmBytes: 16 * 1024 * 1024, pins: 64, maxPin: 48, maxDtMs: 1000, flashMb: 16, idBytes: 64, errorChars: 200 };
-const BOARDS = new Set(['esp32c3']);
 
 export interface WorkerScope { onmessage: ((ev: unknown) => unknown) | null; postMessage(m: WorkerMsgOut): void }
-export interface WorkerDeps { createEmu: (o: { board: string; flashMb: number; wasm: Uint8Array }) => Promise<BootableEmulator>; handler?: undefined }
+export interface WorkerDeps { createEmu: (o: { board: string; flashMb: number; psramMb: number; wasm: Uint8Array }) => Promise<BootableEmulator>; handler?: undefined }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const intIn = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
@@ -31,15 +31,22 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     return { msg: { cmd: 'advance', seq: m.seq, dtMs: m.dtMs, volts } };
   }
   if (m.cmd === 'init') {
-    if (typeof m.board !== 'string' || !BOARDS.has(m.board)) return { msg: null, refuse: 'unsupported board' };
+    // The row for `kind` is the only source of engine board, flash, PSRAM, chip and pins. Fields in the message must AGREE with it.
+    const row = tupleFor(m.kind);
+    if (!row) return { msg: null, refuse: 'unsupported board kind' };
+    if (m.board !== row.engineBoard) return { msg: null, refuse: 'board does not match the kind' };
     if (typeof m.boardId !== 'string' || m.boardId.length === 0 || m.boardId.length > LIMITS.idBytes) return { msg: null, refuse: 'bad board id' };
     if (!(m.app instanceof Uint8Array) || m.app.length === 0 || m.app.length > LIMITS.appBytes) return { msg: null, refuse: 'bad app image size' };
+    const bad = appHeaderError(m.app, row);
+    if (bad) return { msg: null, refuse: bad };
     if (!(m.wasm instanceof Uint8Array)) return { msg: null, refuse: 'wasm bytes missing' };
     if (m.wasm.length === 0 || m.wasm.length > LIMITS.wasmBytes) return { msg: null, refuse: 'wasm bytes size out of bounds' };
     if (!pinList(m.outputPins) || !pinList(m.inputPins)) return { msg: null, refuse: 'bad pin list' };
+    if (!pinsAllowed(row, m.outputPins, m.inputPins)) return { msg: null, refuse: 'pin not allowed for this board kind' };
     if (m.vdd !== undefined && (typeof m.vdd !== 'number' || !Number.isFinite(m.vdd) || m.vdd < 1 || m.vdd > 5.5)) return { msg: null, refuse: 'bad vdd' };
-    if (m.flashMb !== undefined && !intIn(m.flashMb, 1, LIMITS.flashMb)) return { msg: null, refuse: 'bad flash size' };
-    return { msg: { cmd: 'init', board: m.board, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, flashMb: m.flashMb as number | undefined, wasm: m.wasm } as WorkerMsgIn };
+    if (m.flashMb !== undefined && m.flashMb !== row.flashMb) return { msg: null, refuse: 'flash size does not match the kind' };
+    if (m.psramMb !== undefined && m.psramMb !== row.psramMb) return { msg: null, refuse: 'PSRAM size does not match the kind' };
+    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, wasm: m.wasm } as WorkerMsgIn };
   }
   return { msg: null };
 }
@@ -52,7 +59,7 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
   const post = (m: WorkerMsgOut): void => {
     scope.postMessage(m.t === 'error' ? { t: 'error', message: String(m.message).slice(0, LIMITS.errorChars) } : m);
   };
-  const handle = createPinWorkerHandler({ createEmu: (o) => deps.createEmu({ board: o.board, flashMb: o.flashMb, wasm: wasm as Uint8Array }) });
+  const handle = createPinWorkerHandler({ createEmu: (o) => deps.createEmu({ board: o.board, flashMb: o.flashMb, psramMb: o.psramMb, wasm: wasm as Uint8Array }) });
   scope.onmessage = async (ev: unknown) => {
     if (disposed) return;
     const { msg, refuse } = checkMessage(ev);

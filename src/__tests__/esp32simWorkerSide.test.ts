@@ -6,6 +6,7 @@ import { createJitHost, jitBlockShapeError } from '../simulation/esp32sim/jitHos
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 import { installEsp32simWorker } from '../simulation/esp32sim/workerEntry';
 import { AsyncEsp32Runner } from '../simulation/esp32sim/asyncRunner';
+import { appImg } from './helpers/espImage';
 import { EMU_TEXT } from '../components/EmulationBadge';
 
 /** () -> () module importing env.memory and env.table and exporting run; the shape the engine's JIT emits. */
@@ -172,14 +173,14 @@ describe('worker entry', () => {
     const { scope, posted } = mkScope(); let got: any = null;
     const emu: any = { loadApp() {}, boot() {}, run() {}, cycles: () => 0 };
     installEsp32simWorker(scope, { createEmu: async (o: any) => { got = o; return emu; }, handler: undefined });
-    await scope.onmessage({ data: { cmd: 'init', board: 'esp32c3', boardId: 'b', app: new Uint8Array([1]), outputPins: [], inputPins: [], wasm: new Uint8Array([0, 97, 115, 109]) } });
+    await scope.onmessage({ data: { cmd: 'init', kind: 'esp32-c3', board: 'esp32c3', boardId: 'b', app: appImg(5), outputPins: [], inputPins: [], wasm: new Uint8Array([0, 97, 115, 109]) } });
     expect(got.wasm).toBeInstanceOf(Uint8Array);
     expect([...got.wasm]).toEqual([0, 97, 115, 109]);
   });
   it('init without wasm bytes is an error message, and nothing boots', async () => {
     const { scope, posted } = mkScope(); let created = 0;
     installEsp32simWorker(scope, { createEmu: async () => { created++; return {} as any; }, handler: undefined });
-    await scope.onmessage({ data: { cmd: 'init', board: 'esp32c3', boardId: 'b', app: new Uint8Array([1]), outputPins: [], inputPins: [] } });
+    await scope.onmessage({ data: { cmd: 'init', kind: 'esp32-c3', board: 'esp32c3', boardId: 'b', app: appImg(5), outputPins: [], inputPins: [] } });
     expect(created).toBe(0);
     expect(posted.some((m) => m.t === 'error' && /wasm/i.test(m.message))).toBe(true);
   });

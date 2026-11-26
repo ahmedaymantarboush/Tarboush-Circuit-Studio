@@ -5,13 +5,16 @@ import { isEngineFailure } from './engineGuard';
 
 export interface WorkerInit {
   cmd: 'init';
+  /** Engine board name; the worker entry derives it from `kind`. */
   board: string;
+  kind?: string;
   boardId: string;
   app: Uint8Array;
   outputPins: number[];
   inputPins: number[];
   vdd?: number;
   flashMb?: number;
+  psramMb?: number;
   /** The engine's esp32sim.wasm bytes (already hash-verified by the desktop process). */
   wasm?: Uint8Array;
 }
@@ -31,7 +34,7 @@ export interface BootableEmulator extends PinEmulator {
 }
 
 export function createPinWorkerHandler(deps: {
-  createEmu: (o: { board: string; flashMb: number }) => Promise<BootableEmulator>;
+  createEmu: (o: { board: string; flashMb: number; psramMb: number }) => Promise<BootableEmulator>;
   now?: () => number;
 }): (msg: WorkerMsgIn, post: (m: WorkerMsgOut) => void) => Promise<void> {
   const now = deps.now ?? (() => Date.now());
@@ -52,7 +55,7 @@ export function createPinWorkerHandler(deps: {
     try {
       if (msg.cmd === 'init') {
         initializing = true;
-        const emu = await deps.createEmu({ board: msg.board, flashMb: msg.flashMb ?? 4 });
+        const emu = await deps.createEmu({ board: msg.board, flashMb: msg.flashMb ?? 4, psramMb: msg.psramMb ?? 0 });
         if (disposed) { emu.dispose?.(); return; } // disposed while the factory was pending: drop the late emulator
         created = emu;
         emu.warmUp?.(msg.board); // lets V8 optimise the core before the first real frame

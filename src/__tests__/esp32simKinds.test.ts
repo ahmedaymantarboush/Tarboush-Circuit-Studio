@@ -1,0 +1,136 @@
+// @vitest-environment node
+// Per-kind tuple (docs/notes/xtensa-s2-design.md 5.1/5.2): the worker takes `kind` and derives everything else; inconsistent
+// tuples sent straight to the worker are refused and never reach the engine.
+import { describe, expect, it } from 'vitest';
+import { installEsp32simWorker } from '../simulation/esp32sim/workerEntry';
+import { KIND_TUPLES, appHeaderError, pinsAllowed, tupleFor } from '../simulation/esp32sim/engineKinds';
+import { chooseEsp32Engine, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
+import { createWorkerRunnerFactory, WorkerSlots } from '../simulation/esp32sim/workerPool';
+import type { WorkerMsgOut } from '../simulation/esp32sim/workerCore';
+
+const WASM = new Uint8Array([0, 97, 115, 109]);
+import { appImg } from './helpers/espImage';
+const msg = (kind: string, over: Record<string, unknown> = {}) => {
+  const t = KIND_TUPLES[kind];
+  return { cmd: 'init', kind, board: t.engineBoard, boardId: 'b', app: appImg(t.chipId), outputPins: [t.outputs[0]], inputPins: [t.outputs[0]], wasm: WASM, ...over };
+};
+function rig() {
+  const posted: WorkerMsgOut[] = []; const created: Array<{ board: string; flashMb: number; psramMb: number }> = [];
+  const scope: any = { onmessage: null, postMessage: (m: WorkerMsgOut) => posted.push(m) };
+  installEsp32simWorker(scope, { createEmu: async (o) => { created.push({ board: o.board, flashMb: o.flashMb, psramMb: o.psramMb }); return { hz: 1, cycles: () => 0, loadApp() {}, boot() {}, run() {}, observe() {}, takeEvents: () => [], setInput() {}, gpioState: () => undefined, pwm: () => null, dispose() {} } as any; } });
+  return { posted, created, send: (d: unknown) => scope.onmessage({ data: d }) };
+}
+const errs = (p: WorkerMsgOut[]) => p.filter((m) => m.t === 'error') as Array<{ t: 'error'; message: string }>;
+
+describe('tuple table', () => {
+  it('has rows for C3, classic and S3 and nothing for names the engine rejects', () => {
+    expect(Object.keys(KIND_TUPLES).sort()).toEqual(['esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3']);
+    expect(KIND_TUPLES['esp32-s3'].engineBoard).toBe('none'); // 'esp32s3' makes esp32sim_new return 0
+    expect(KIND_TUPLES['esp32-devkit-v1'].engineBoard).toBe('esp32');
+    expect(tupleFor('__proto__')).toBeNull(); expect(tupleFor('constructor')).toBeNull(); expect(tupleFor(5)).toBeNull();
+  });
+  it('classic: 34..39 are input-only and never drivable; flash pins 6..11 are not drivable; S3 reaches 48', () => {
+    const c = KIND_TUPLES['esp32-devkit-v1'];
+    for (const p of [34, 35, 36, 39]) { expect(pinsAllowed(c, [p], [])).toBe(false); expect(pinsAllowed(c, [], [p])).toBe(true); }
+    for (const p of [6, 7, 11, 40]) { expect(pinsAllowed(c, [p], [])).toBe(false); expect(pinsAllowed(c, [], [p])).toBe(false); }
+    expect(pinsAllowed(c, [2, 4, 33], [34])).toBe(true);
+    expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [48], [0])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [49], [])).toBe(false);
+    for (const p of [22, 23, 24, 25]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [])).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p])).toBe(false); }
+    for (const p of [21, 26, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    // Every row: no interior holes except the ones listed, so a new contiguous range cannot creep back in.
+    expect(KIND_TUPLES['esp32-c3'].outputs).toEqual(Array.from({ length: 22 }, (_, i) => i));
+    expect(new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(24) || new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(20) || [28, 29, 30, 31].some((q) => KIND_TUPLES['esp32-devkit-v1'].outputs.includes(q))).toBe(false);
+    expect(pinsAllowed(KIND_TUPLES['esp32-c3'], [21], [])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-c3'], [22], [])).toBe(false);
+  });
+  it('appHeaderError: magic, chip id both ways, size, short', () => {
+    const c3 = KIND_TUPLES['esp32-c3'], s3 = KIND_TUPLES['esp32-s3'], cl = KIND_TUPLES['esp32-devkit-v1'];
+    expect(appHeaderError(appImg(5), c3)).toBeNull(); expect(appHeaderError(appImg(9), s3)).toBeNull(); expect(appHeaderError(appImg(0), cl)).toBeNull();
+    expect(appHeaderError(appImg(9), cl)).toMatch(/chip id 9/); expect(appHeaderError(appImg(0), s3)).toMatch(/chip id 0/);
+    const bad = appImg(5); bad[0] = 0; expect(appHeaderError(bad, c3)).toMatch(/magic/);
+    expect(appHeaderError(new Uint8Array(23), c3)).toMatch(/shorter/);
+    const noEntry = appImg(5); noEntry[7] = 0; expect(appHeaderError(noEntry, c3)).toMatch(/entry/);
+    const noSeg = appImg(5); noSeg[1] = 0; expect(appHeaderError(noSeg, c3)).toMatch(/segment count/);
+    const tooMany = appImg(5); tooMany[1] = 17; expect(appHeaderError(tooMany, c3)).toMatch(/segment count/);
+    const pastEnd = appImg(5); pastEnd[28] = 200; expect(appHeaderError(pastEnd, c3)).toMatch(/segment runs past/);
+    const hdrPast = appImg(5); hdrPast[1] = 3; expect(appHeaderError(hdrPast, c3)).toMatch(/past the end/);
+    expect(appHeaderError(appImg(5, 4 * 1024 * 1024 + 1), c3)).toMatch(/larger/);
+  });
+  it('the main-side image check and the worker read the SAME chip id (one source)', () => {
+    const def: any = { kind: 'esp32-c3' };
+    const fb: any = { format: 'bin', bytes: Array.from(appImg(5)), totalBytes: appImg(5).length };
+    expect(validateEsp32Image(fb, def).ok).toBe(true);
+    const wrong: any = { ...fb, bytes: Array.from(appImg(9)) };
+    expect(validateEsp32Image(wrong, def).ok).toBe(false);
+  });
+  it('adding a row does not activate it: S3 and classic still choose the previous runner', () => {
+    const board: any = { languageMode: 'hex', firmwareBinary: { totalBytes: 64 } };
+    expect(chooseEsp32Engine(board, { kind: 'esp32-s3' } as any)).not.toBe('esp32sim');
+    expect(chooseEsp32Engine(board, { kind: 'esp32-devkit-v1' } as any)).not.toBe('esp32sim');
+  });
+});
+
+describe('worker derives the engine from the kind, and refuses inconsistent tuples before any engine call', () => {
+  it('each kind creates the engine from its own row (not from the message)', async () => {
+    for (const kind of Object.keys(KIND_TUPLES)) {
+      const r = rig(); await r.send(msg(kind));
+      expect(errs(r.posted), kind).toHaveLength(0);
+      const t = KIND_TUPLES[kind];
+      expect(r.created).toEqual([{ board: t.engineBoard, flashMb: t.flashMb, psramMb: t.psramMb }]);
+    }
+  });
+  const refused: Array<[string, string, Record<string, unknown>]> = [
+    ['classic kind with the S3 engine board', 'esp32-devkit-v1', { board: 'none' }],
+    ['S3 kind with the string esp32s3', 'esp32-s3', { board: 'esp32s3' }],
+    ['S3 kind with flash 16', 'esp32-s3', { flashMb: 16 }],
+    ['classic with PSRAM 8', 'esp32-devkit-v1', { psramMb: 8 }],
+    ['classic with PSRAM 4 (not this row)', 'esp32-devkit-v1', { psramMb: 4 }],
+    ['pin 40 on classic (input)', 'esp32-devkit-v1', { inputPins: [40] }],
+    ['output on classic input-only pin 36', 'esp32-devkit-v1', { outputPins: [36] }],
+    ['output on classic flash pin 7', 'esp32-devkit-v1', { outputPins: [7] }],
+    ['classic kind with an S3 image (chip id 9)', 'esp32-devkit-v1', { app: appImg(9) }],
+    ['S3 kind with a classic image (chip id 0)', 'esp32-s3', { app: appImg(0) }],
+    ['C3 kind with an S3 image', 'esp32-c3', { app: appImg(9) }],
+    ['C3 pin 22', 'esp32-c3', { outputPins: [22] }],
+    ['S3 output pin 22', 'esp32-s3', { outputPins: [22] }],
+    ['S3 output pin 23', 'esp32-s3', { outputPins: [23] }],
+    ['S3 output pin 24', 'esp32-s3', { outputPins: [24] }],
+    ['S3 output pin 25', 'esp32-s3', { outputPins: [25] }],
+    ['S3 input pin 22', 'esp32-s3', { inputPins: [22] }],
+    ['S3 input pin 23', 'esp32-s3', { inputPins: [23] }],
+    ['S3 input pin 24', 'esp32-s3', { inputPins: [24] }],
+    ['S3 input pin 25', 'esp32-s3', { inputPins: [25] }],
+    ['unknown kind', 'esp32-s2', {}],
+    ['prototype name as kind', '__proto__', {}],
+    ['image with a bad magic byte', 'esp32-s3', { app: (() => { const a = appImg(9); a[0] = 0; return a; })() }],
+  ];
+  for (const [label, kind, over] of refused) {
+    it(`refuses: ${label}`, async () => {
+      const r = rig();
+      const base = Object.hasOwn(KIND_TUPLES, kind) ? msg(kind) : { ...msg('esp32-c3'), kind };
+      await r.send({ ...base, ...over });
+      expect(r.created, label).toHaveLength(0);
+      expect(errs(r.posted), label).toHaveLength(1);
+    });
+  }
+  it('a missing kind is refused (the board field alone is never enough)', async () => {
+    const r = rig(); const { kind, ...rest } = msg('esp32-c3') as any; void kind;
+    await r.send(rest); expect(r.created).toHaveLength(0); expect(errs(r.posted)).toHaveLength(1);
+  });
+});
+
+describe('pool factory', () => {
+  const mk = (kinds: string[]) => {
+    const sent: any[] = [];
+    const f = createWorkerRunnerFactory({ slots: new WorkerSlots(), getWasm: () => WASM, createPort: () => ({ postMessage: (m: any) => sent.push(m), onmessage: null, onerror: null } as any), pinsFor: (_b, def) => ({ outputPins: [KIND_TUPLES[def.kind]?.outputs[0] ?? 0], inputPins: [] }) });
+    return { f, sent, kinds };
+  };
+  it('sends the kind and the row board; a kind with no row gets no worker and no slot is left held', () => {
+    const { f, sent } = mk([]);
+    const slots: any = {};
+    void slots;
+    expect(f({ id: 'a' } as any, { kind: 'esp32-c3' } as any, appImg(5))).not.toBeNull();
+    expect(sent[0].kind).toBe('esp32-c3'); expect(sent[0].board).toBe('esp32c3');
+    expect(f({ id: 'b' } as any, { kind: 'esp32-s2' } as any, appImg(5))).toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+});

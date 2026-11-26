@@ -1,0 +1,57 @@
+// ONE per-kind tuple table: the only place that says which engine board, flash, PSRAM, chip id and pins a board kind gets.
+// The main side and the worker both read it (docs/notes/xtensa-s2-design.md, 5.1 and 5.2). The worker takes only `kind` and
+// derives everything else from the row; any extra field in a message must equal the row. A kind with no row is not an
+// esp32sim kind. Adding a row does NOT activate it: SUPPORTED_KINDS in engineSelect.ts is the separate switch.
+export interface KindTuple {
+  /** The board string handed to esp32sim_new. Never taken from a message. */
+  engineBoard: string;
+  flashMb: number;
+  psramMb: number;
+  chip: 'esp32c3' | 'esp32' | 'esp32s3';
+  /** ESP image header chip id (u16 LE at byte 12). C3 = 5 is in use today; 0 (classic) and 9 (S3) are from the ESP-IDF header and still to be read from real images (slice 3 fixtures). */
+  chipId: number;
+  /** Flash offset of the second-stage bootloader image in a merged flash image (engine BOOTLOADER_OFFSET: classic 0x1000, S3 and C3 0). */
+  bootloaderOffset: number;
+  /** Pins the firmware may drive (GPIO numbers). */
+  outputs: readonly number[];
+  /** Input-only pins: may be observed, never driven. */
+  inputOnly: readonly number[];
+}
+const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, outputs: range(0, 21), inputOnly: [] };
+export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
+  'esp32-c3': C3,
+  'esp32-c3-supermini': C3,
+  // Classic ESP32: engine board `esp32` is the bare esp32dev. GPIO 34..39 are input-only; 20, 24, 28..31 do not exist; 6..11 are the SPI flash pins and are never driven by the app.
+  'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, chip: 'esp32', chipId: 0, bootloaderOffset: 0x1000, outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
+  // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are normally the flash/PSRAM pins on modules; the row follows the physical range and is not a module pin map.
+  // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
+  'esp32-s3': { engineBoard: 'none', flashMb: 4, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, outputs: [...range(0, 21), ...range(26, 48)], inputOnly: [] },
+});
+export function tupleFor(kind: unknown): KindTuple | null {
+  return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;
+}
+/** Every pin in the list must be an allowed pin of the row: drivable pins for outputs, drivable plus input-only for inputs. */
+export function pinsAllowed(t: KindTuple, outputPins: readonly number[], inputPins: readonly number[]): boolean {
+  const out = new Set(t.outputs); const inn = new Set([...t.outputs, ...t.inputOnly]);
+  return outputPins.every((p) => out.has(p)) && inputPins.every((p) => inn.has(p));
+}
+/** Structural header check of an ESP app image against a row: magic 0xE9, chip id at byte 12, and the size bound. Shape only. */
+export function appHeaderError(app: Uint8Array, t: KindTuple): string | null {
+  if (app.length < 24) return 'image is shorter than the 24-byte header';
+  if (app.length > t.flashMb * 1024 * 1024) return 'image is larger than the flash of this board';
+  if (app[0] !== 0xe9) return 'image does not start with the app-image magic byte';
+  const chip = app[12] | (app[13] << 8);
+  if (chip !== t.chipId) return `image is built for chip id ${chip}, this board needs ${t.chipId}`;
+  const u32 = (o: number) => (app[o] | (app[o + 1] << 8) | (app[o + 2] << 16) | (app[o + 3] << 24)) >>> 0;
+  if (u32(4) === 0) return 'image has no entry point';
+  const segs = app[1];
+  if (segs < 1 || segs > 16) return 'image segment count is outside 1..16';
+  let off = 24;
+  for (let i = 0; i < segs; i++) {
+    if (off + 8 > app.length) return 'a segment header runs past the end of the image';
+    off += 8 + u32(off + 4);
+    if (off > app.length) return 'a segment runs past the end of the image';
+  }
+  return null;
+}
