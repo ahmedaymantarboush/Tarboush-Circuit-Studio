@@ -182,7 +182,7 @@ The level says whether simulation code exists for the part, not that every datas
 | L293D Quad Half-H Driver IC | `l293d` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | PCA9685 16-Ch 12-Bit PWM Servo Driver | `pca9685` | I2C ACK only | I2C 0x40: answers address probes (scanner finds it), no register behaviour yet |
 | 5V 1-Channel Relay Module | `relay-1ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| 5V 2-Channel Relay Module | `relay-2ch` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| 5V 2-Channel Relay Module | `relay-2ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 5V Push-Pull Solenoid | `solenoid-5v` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Passive Piezo Buzzer (Tone) | `buzzer-passive` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Active 5V Buzzer | `buzzer-active` | Electrical model | solved with the circuit (voltages/currents); props change the result |

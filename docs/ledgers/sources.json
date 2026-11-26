@@ -753,6 +753,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Linear taper, tolerance +/-20 percent, 45 mm travel: residual resistance 20 ohm max and power rating 0.125 W (linear). Used for the slide-potentiometer spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "4 Channel 5V Optical Isolated Relay Module user guide (Handson Technology)",
+      "url": "https://www.handsontec.com/dataspecs/4Ch-relay.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "LOW level trigger board; per channel VCC to R1 to optocoupler pin 1, optocoupler pin 2 through an indicator LED to IN, phototransistor to a driver transistor, coil on JD-VCC with a flyback diode; R1 1000 ohm; digital inputs active LOW. R2 and the indicator LED colour are not printed. Used for the active-low relay input stage. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PC817 series photocoupler datasheet (Sharp)",
+      "url": "https://global.sharp/products/device/lineup/data/pdf/datasheet/PC817XxNSZ1B_e.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Forward voltage 1.2 V typ and 1.4 V max at IF 20 mA; collector current 2.5 to 30 mA at IF 5 mA and VCE 5 V; design note that CTR variation may increase at IF below 1 mA. Used for the relay input stage and its 1 mA assumption. Referenced not copied; parameters only."
+    },
+    {
+      "name": "SRD-05VDC-SL-C relay datasheet (Songle, hosted by Circuit Basics)",
+      "url": "https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Coil code 05, high sensitivity: 71.4 mA, 70 ohm +/-10 percent, pull-in 75 percent max of nominal, drop-out 10 percent min; operate time 10 ms max, release 5 ms max; contact resistance 100 mohm max; 10 A contacts. Referenced not copied; parameters only."
     }
   ]
 }
