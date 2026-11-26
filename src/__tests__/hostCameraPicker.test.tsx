@@ -77,9 +77,9 @@ describe('device picker', () => {
 });
 
 describe('host prefs (easy to change defaults)', () => {
-  it('defaults: pause on background ON, remember device OFF', () => {
+  it('defaults: pause on background ON, remember device ON (user decision Nov 26)', () => {
     expect(hostPrefs.pauseOnBackground).toBe(true);
-    expect(hostPrefs.rememberDevicePerProject).toBe(false);
+    expect(hostPrefs.rememberDevicePerProject).toBe(true);
   });
   it('with pauseOnBackground off, hiding the page does not stop the camera', async () => {
     hostPrefs.pauseOnBackground = false;
@@ -94,9 +94,8 @@ describe('host prefs (easy to change defaults)', () => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     m.unmount();
   });
-  it('remembered device is session memory only, and only when the pref is on; consent is still asked', async () => {
+  it('a saved device is used on the next start; consent is still asked', async () => {
     expect(rememberedDevice.get('b1')).toBeUndefined();
-    hostPrefs.rememberDevicePerProject = true;
     const devices = [{ kind: 'videoinput', deviceId: 'v2', label: 'USB cam' }];
     const mk = () => { const t = { kind: 'video', stop: vi.fn(), getSettings: () => ({}) }; return { getTracks: () => [t], getVideoTracks: () => [t], getAudioTracks: () => [] }; };
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn(async () => mk()), enumerateDevices: vi.fn(async () => devices) } });
@@ -106,6 +105,43 @@ describe('host prefs (easy to change defaults)', () => {
     const m = mount(<CameraPreview spec={spec} state={state} config={{ source: 'webcam' }} boardId="b1" boardName="U1" />);
     await click(m.host, /Use my camera/i);
     expect(bridge.request).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'v2' }));
+    m.unmount();
+  });
+  const bridgeOk = () => ({ request: vi.fn(async () => ({ granted: true })), beat: vi.fn(async () => true), revoke: vi.fn(async () => true), onRevoked: () => () => {} });
+  const mkStream = () => { const t = { kind: 'video', stop: vi.fn(), getSettings: () => ({}) }; return { getTracks: () => [t], getVideoTracks: () => [t], getAudioTracks: () => [] }; };
+  it('choosing a camera saves it for the project', async () => {
+    const devices = [{ kind: 'videoinput', deviceId: 'v1', label: 'Front' }, { kind: 'videoinput', deviceId: 'v2', label: 'USB cam' }];
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn(async () => mkStream()), enumerateDevices: vi.fn(async () => devices) } });
+    (window as unknown as { tarboushDesktop: unknown }).tarboushDesktop = { hostMedia: bridgeOk() };
+    const m = mount(<CameraPreview spec={spec} state={state} config={{ source: 'webcam' }} boardId="b1" boardName="U1" />);
+    await click(m.host, /Use my camera/i);
+    const sel = m.host.querySelector('select[aria-label="Camera"]') as HTMLSelectElement;
+    await act(async () => { sel.value = 'v2'; sel.dispatchEvent(new Event('change', { bubbles: true })); }); await flush();
+    expect(rememberedDevice.get('b1')).toEqual({ id: 'v2', label: 'USB cam' });
+    m.unmount();
+  });
+  it('a saved camera that is not connected is NOT replaced silently: nothing starts, the user is asked to choose again', async () => {
+    rememberedDevice.set('b1', { id: 'gone', label: 'USB cam' });
+    const gum = vi.fn(async () => mkStream()); const bridge = bridgeOk();
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: gum, enumerateDevices: vi.fn(async () => [{ kind: 'videoinput', deviceId: 'v1', label: 'Front' }]) } });
+    (window as unknown as { tarboushDesktop: unknown }).tarboushDesktop = { hostMedia: bridge };
+    const m = mount(<CameraPreview spec={spec} state={state} config={{ source: 'webcam' }} boardId="b1" boardName="U1" />);
+    await click(m.host, /Use my camera/i);
+    expect(gum).not.toHaveBeenCalled(); expect(bridge.request).not.toHaveBeenCalled();
+    expect(m.host.textContent).toContain('Your saved camera "USB cam" is not connected. Choose a camera again.');
+    await click(m.host, /Choose a camera/i);   // the user chooses again: consent is asked for the default device
+    expect(bridge.request).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'default' }));
+    m.unmount();
+  });
+  it('a saved camera the browser rejects as absent (no device list before permission) also asks again', async () => {
+    rememberedDevice.set('b1', { id: 'gone', label: 'USB cam' });
+    const gum = vi.fn(async () => { throw Object.assign(new Error('Requested device not found'), { name: 'NotFoundError' }); });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: gum, enumerateDevices: vi.fn(async () => []) } });
+    (window as unknown as { tarboushDesktop: unknown }).tarboushDesktop = { hostMedia: bridgeOk() };
+    const m = mount(<CameraPreview spec={spec} state={state} config={{ source: 'webcam' }} boardId="b1" boardName="U1" />);
+    await click(m.host, /Use my camera/i);
+    expect(m.host.textContent).toContain('is not connected. Choose a camera again.');
+    expect([...m.host.querySelectorAll('button')].some((b) => /Choose a camera/.test(b.textContent ?? ''))).toBe(true);
     m.unmount();
   });
 });
