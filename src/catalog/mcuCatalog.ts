@@ -1312,7 +1312,8 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasUsb: true,
     builtInLedGpio: 13,
   },
-  makeUnoBoard(
+  // ESP32-S3 on the board provides Wi-Fi and Bluetooth: https://docs.arduino.cc/hardware/uno-r4-wifi/
+  { ...makeUnoBoard(
     'arduino-uno-r4-wifi',
     'Arduino Uno R4 WiFi (RA4M1 + ESP32-S3)',
     'Uno R4 WiFi',
@@ -1327,7 +1328,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     '#38bdf8',
     ['arduino', 'hex'],
     'https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf'
-  ),
+  ), hasWifi: true, hasBle: true },
   makeUnoBoard(
     'arduino-due',
     'Arduino Due (SAM3X8E Cortex-M3)',

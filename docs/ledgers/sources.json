@@ -809,6 +809,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Rated voltage 6.3 to 450 V, capacitance 1 to 22000 uF, tolerance +/-20 percent at 120 Hz 20 C, tan delta max 0.08 to 0.28 for 6.3 to 100 V at 120 Hz (no ESR figure), leakage 0.03CV after 1 minute. Referenced not copied; parameters only. The previous catalog link (nichicon.co.jp) returned an HTML page, not the sheet."
+    },
+    {
+      "name": "Arduino UNO R4 WiFi hardware page (ESP32-S3 Wi-Fi and Bluetooth)",
+      "url": "https://docs.arduino.cc/hardware/uno-r4-wifi/",
+      "licence": "proprietary (Arduino documentation)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for one fact: the board has an ESP32-S3 for Wi-Fi/Bluetooth, so hasWifi and hasBle are true in src/catalog/mcuCatalog.ts. Fact only, no text copied."
     }
   ]
 }

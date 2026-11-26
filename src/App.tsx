@@ -356,7 +356,7 @@ export function App() {
   // Stable source over the running project's simulated radio; follows engine rebuilds.
   const radioHubRef = useRef<RadioHub | null>(null);
   if (!radioHubRef.current) radioHubRef.current = new RadioHub(() => engineRef.current, () => activeBoardIdRef.current);
-  const radioSource: RadioSource | null = radioHubRef.current;
+  const radioSource: RadioSource = radioHubRef.current;
   const [showNoise, setShowNoise] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
@@ -1139,7 +1139,7 @@ export function App() {
         onOpenNoise={() => setShowNoise(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
-      {showRadio && <RadioPanel radio={radioSource} lang={uiLang} onClose={() => setShowRadio(false)} />}
+      {showRadio && <RadioPanel radio={radioSource} board={activeBoardDef ? { name: activeBoardDef.name, kind: activeBoardDef.kind, hasWifi: activeBoardDef.hasWifi, hasBle: activeBoardDef.hasBle } : null} lang={uiLang} onClose={() => setShowRadio(false)} />}
       {showNoise && <NoisePanel noise={getNoise(project)} lang={uiLang} onChange={(n) => setProjectState((p) => withNoise(p, n))} onClose={() => setShowNoise(false)} />}
       {showFolder && <FolderTreePanel ws={workspace} lang={uiLang} onClose={() => setShowFolder(false)} />}
       {showGitHub && <GitHubPanel lang={uiLang} onClose={() => setShowGitHub(false)} workspace={workspace.rootId ? { rootId: workspace.rootId, name: workspace.name } : null} onFilesChanged={workspace.markDiskChanged} />}

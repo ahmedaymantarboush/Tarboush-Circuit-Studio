@@ -8,7 +8,11 @@ export interface RadioSource {
   wifi: { state(): WifiState; packets(): PacketLogEntry[] };
   ble: { state(): BleState };
 }
-interface Props { radio: RadioSource | null; onClose: () => void; lang?: string }
+/** The part of a board definition the panel needs. `null` means the circuit has no board; `undefined` means the caller does not say. */
+export interface RadioBoardInfo { name: string; kind?: string; hasWifi?: boolean; hasBle?: boolean }
+/** Wi-Fi or Bluetooth hardware, from the catalog flags. */
+export const boardHasRadio = (b: { hasWifi?: boolean; hasBle?: boolean }) => !!(b.hasWifi || b.hasBle);
+interface Props { radio: RadioSource; board?: RadioBoardInfo | null; onClose: () => void; lang?: string }
 
 const ltr: React.CSSProperties = { direction: 'ltr', unicodeBidi: 'isolate', textAlign: 'start' };
 const card: React.CSSProperties = { border: '1px solid var(--border)', borderRadius: 8, padding: 10, marginBlockEnd: 10, color: 'var(--text-main)' };
@@ -18,18 +22,18 @@ const MAX_PACKETS = 200;
 const MODE: Record<string, RKey> = { off: 'modeOff', sta: 'modeSta', ap: 'modeAp', apsta: 'modeApsta' };
 const ROLE: Record<string, RKey> = { off: 'roleOff', central: 'roleCentral', peripheral: 'rolePeripheral' };
 
-export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
+export const RadioPanel: React.FC<Props> = ({ radio, board, onClose, lang }) => {
   const t = makeRT(lang);
   const [tab, setTab] = useState<'wifi' | 'ble'>('wifi');
   const [, bump] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => (radio ? radio.subscribe(() => bump()) : undefined), [radio]);
+  useEffect(() => radio.subscribe(() => bump()), [radio]);
   const tabBtn = (k: 'wifi' | 'ble', label: string) => (
     <button role="tab" aria-selected={tab === k} className={tab === k ? 'btn btn-primary' : 'btn'} onClick={() => setTab(k)}>{label}</button>
   );
   const kv = (k: string, v: React.ReactNode) => (<div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0' }}><span style={{ ...muted, minWidth: 110 }}>{k}</span><span data-ltr style={ltr}>{v}</span></div>);
 
   const wifiView = () => {
-    const w = radio!.wifi.state(); const all = radio!.wifi.packets(); const pk = all.slice(-MAX_PACKETS);
+    const w = radio.wifi.state(); const all = radio.wifi.packets(); const pk = all.slice(-MAX_PACKETS);
     return (<>
       <section style={card}>
         <strong>{t('status')}</strong>
@@ -73,7 +77,7 @@ export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
   };
 
   const bleView = () => {
-    const b = radio!.ble.state();
+    const b = radio.ble.state();
     return (<>
       <p style={muted}>{t("bleNote")}</p>
       <section style={card}>
@@ -103,7 +107,7 @@ export const RadioPanel: React.FC<Props> = ({ radio, onClose, lang }) => {
             {lang === 'AR' && <strong style={{ display: 'block' }}>{t('simNote')}</strong>}<span style={{ ...ltr, ...(lang === 'AR' ? { display: 'block', marginBlockStart: 4, fontSize: 12 } : null) }}><strong>{SIMULATED_LABEL}</strong></span>
           </div>
           <p data-scope-note style={muted}>{t('scopeNote')}</p>
-          {!radio ? <p>{t('noRadio')}</p> : (<>
+          {board === null ? <p>{t('noBoard')}</p> : board && !boardHasRadio(board) ? <p>{t('noBoardRadio', lang === 'AR' ? `\u2066${board.name}\u2069` : board.name)}</p> : (<>
             <div role="tablist" style={{ display: 'flex', gap: 6, marginBlockEnd: 10 }}>{tabBtn('wifi', t('tabWifi'))}{tabBtn('ble', t('tabBle'))}</div>
             {tab === 'wifi' ? wifiView() : bleView()}
           </>)}
