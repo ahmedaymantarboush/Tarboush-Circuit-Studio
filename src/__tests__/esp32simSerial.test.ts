@@ -5,7 +5,7 @@ import { buildWasmEmulator, type Exports } from '../simulation/esp32sim/wasmEmu'
 import { EngineTrap } from '../simulation/esp32sim/engineGuard';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 import { checkMessage } from '../simulation/esp32sim/workerEntry';
-import { SERIAL_MAX_MESSAGES, SERIAL_MAX_CHUNK, SERIAL_MAX_TOTAL, SERIAL_MAX_INPUT } from '../simulation/esp32sim/engineKinds';
+import { SERIAL_MAX_MESSAGE_BYTES, SERIAL_MAX_PROCESS, SERIAL_MAX_MESSAGES, SERIAL_MAX_CHUNK, SERIAL_MAX_TOTAL, SERIAL_MAX_INPUT } from '../simulation/esp32sim/engineKinds';
 
 type Msg = [number, Uint8Array];
 const te = new TextEncoder();
@@ -61,6 +61,26 @@ describe('takeSerial: the outbox is always drained and only serial text is kept'
   it('more messages than the per-call bound: the rest are skipped and counted', () => {
     const many: Msg[] = Array.from({ length: SERIAL_MAX_MESSAGES + 5 }, (_, i) => ser('usb', String(i % 10)));
     const r = emu([many]).e.takeSerial!(); expect(r.chunks).toHaveLength(SERIAL_MAX_MESSAGES); expect(r.dropped).toBe(5);
+  });
+  const padded = (src: string, data: string, total: number): Msg => { const b = JSON.stringify({ t: 'serial', src, data }); return [1, te.encode(b + ' '.repeat(Math.max(0, total - b.length)))]; };
+  it('a message above the raw byte limit is dropped without being decoded or parsed (it would otherwise be a valid serial message)', () => {
+    const f = fake([[padded('usb', 'big', SERIAL_MAX_MESSAGE_BYTES + 1), padded('usb', 'ok', SERIAL_MAX_MESSAGE_BYTES)]]);
+    const r = buildWasmEmulator(f.x, { board: 'none' }).takeSerial!();
+    expect(r).toEqual({ chunks: [{ src: 'usb', data: 'ok' }], dropped: 1 });
+  });
+  it('the per-drain raw byte budget: messages past it are dropped unread, counted, and the earlier ones are kept', () => {
+    const each = SERIAL_MAX_MESSAGE_BYTES; const fit = Math.floor(SERIAL_MAX_PROCESS / each);
+    const r = emu([Array.from({ length: fit + 3 }, (_, i) => padded('usb', String(i), each))]).e.takeSerial!();
+    expect(r.chunks.map((c) => c.data)).toEqual(Array.from({ length: fit }, (_, i) => String(i))); expect(r.dropped).toBe(3);
+  });
+  it('the byte budget counts only messages that are read: binary frames of any size do not use it', () => {
+    const r = emu([[[2, new Uint8Array(SERIAL_MAX_PROCESS * 2)], ser('usb', 'after')]]).e.takeSerial!();
+    expect(r).toEqual({ chunks: [{ src: 'usb', data: 'after' }], dropped: 0 });
+  });
+  it('an outbox of thousands of messages is walked only up to the message bound; the rest is counted once, never visited', () => {
+    const many: Msg[] = Array.from({ length: 5000 }, () => [2, new Uint8Array(1)] as Msg);
+    const { e, calls } = emu([many]); const r = e.takeSerial!();
+    expect(r.dropped).toBe(5000 - SERIAL_MAX_MESSAGES); expect(calls.filter((c) => c === 'esp32sim_out_kind')).toHaveLength(SERIAL_MAX_MESSAGES);
   });
   it('the total bytes kept per call are bounded; chunks past the bound are counted as dropped', () => {
     const per = SERIAL_MAX_CHUNK; const n = Math.floor(SERIAL_MAX_TOTAL / per) + 2;

@@ -4,7 +4,7 @@ import type { BootableEmulator } from './workerCore';
 import { inspectEngineModule } from './moduleAbi';
 import type { PadState, PinEdge, PwmState } from './pinBridge';
 import { createEngineGuard } from './engineGuard';
-import { SERIAL_MAX_CHUNK, SERIAL_MAX_INPUT, SERIAL_MAX_MESSAGES, SERIAL_MAX_TOTAL, SERIAL_SOURCES, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
+import { SERIAL_MAX_CHUNK, SERIAL_MAX_INPUT, SERIAL_MAX_MESSAGES, SERIAL_MAX_MESSAGE_BYTES, SERIAL_MAX_PROCESS, SERIAL_MAX_TOTAL, SERIAL_SOURCES, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
 
 type Fn = (...a: number[]) => number;
 export interface Exports {
@@ -135,12 +135,14 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
         throw new Error('this engine build has no console output exports (esp32sim_out_*): rebuild it with npm run esp32sim:fetch');
       }
       const k = g.call('esp32sim_out_take', emu); // always drains, so the engine queue cannot grow
-      const chunks: SerialChunk[] = []; let dropped = 0, total = 0;
-      for (let i = 0; i < k; i++) {
-        if (i >= SERIAL_MAX_MESSAGES) { dropped++; continue; }
+      const chunks: SerialChunk[] = []; let dropped = Math.max(0, k - SERIAL_MAX_MESSAGES), total = 0, processed = 0;
+      for (let i = 0; i < Math.min(k, SERIAL_MAX_MESSAGES); i++) { // the rest is counted once above, never walked
         if (g.call('esp32sim_out_kind', emu, i) !== 1) continue; // 2 = binary (display, audio): not console
         const p = g.call('esp32sim_out_ptr', emu, i), n = g.call('esp32sim_out_len', emu, i);
-        if (!p || n <= 0 || n > 16 << 20) continue;
+        if (!p || n <= 0) continue;
+        // Bound the work before decoding or parsing anything: one message and the whole drain have a raw byte budget.
+        if (n > SERIAL_MAX_MESSAGE_BYTES || processed + n > SERIAL_MAX_PROCESS) { dropped++; continue; }
+        processed += n;
         let m: unknown;
         try { m = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, p, n))); } catch { continue; }
         const o = m as { t?: unknown; src?: unknown; data?: unknown } | null;
