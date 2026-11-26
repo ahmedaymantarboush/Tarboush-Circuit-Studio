@@ -21,6 +21,7 @@ describe('pushbutton-reset', () => {
     const d = COMPONENT_CATALOG.find((c) => c.kind === 'pushbutton-reset')!;
     expect(d.pins.map((p) => `${p.id}:${p.label}`)).toEqual(['A:RST', 'B:GND']);
     expect(d.behavior).toBe('pushbutton');
+    expect(d.partNumber).toBe('SW-RESET-PTS125');
     expect(d.datasheetUrl).toBe('https://www.ckswitches.com/media/1462/pts125.pdf');
     expect(d.specs).toMatchObject({ Rating: '50 mA @ 12 VDC' });
   });
