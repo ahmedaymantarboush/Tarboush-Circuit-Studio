@@ -134,7 +134,7 @@ export class SimulationEngine {
 
   private createRunner(board: TcsProject['boards'][number]): void {
     {
-      const boardDefForBus = getBoardDefinition(board.boardKind, this.customBoards);
+      const boardDefForBus = getBoardDefinition(board.boardKind, this.customBoards, board.revision);
       const startTime = this.i2c.get(board.id)?.['ctx']?.startTime ?? new Date();
       this.i2s.set(
         board.id,
@@ -178,7 +178,7 @@ export class SimulationEngine {
           boardDefForBus,
         ),
       );
-      const def = getBoardDefinition(board.boardKind, this.customBoards);
+      const def = getBoardDefinition(board.boardKind, this.customBoards, board.revision);
       const files = this.project.fileGroups[board.activeFileGroupId] ?? [];
       const mainFile = files[0]?.content ?? '';
       if (!this.serialLogs[board.id]) this.serialLogs[board.id] = '';
@@ -565,7 +565,7 @@ export class SimulationEngine {
     const activeBoard =
       this.project.boards.find((b) => b.id === this.project.activeBoardId) ?? this.project.boards[0];
     if (activeBoard) {
-      const def = getBoardDefinition(activeBoard.boardKind, this.customBoards);
+      const def = getBoardDefinition(activeBoard.boardKind, this.customBoards, activeBoard.revision);
       const gpios = def.pins.filter((p) => p.gpioNumber !== undefined).slice(0, 8);
       gpios.forEach((p, idx) => {
         const v = this.latestTelemetry.nodeVoltages[`${activeBoard.id}:${p.id}`] ?? 0;
@@ -599,7 +599,7 @@ export class SimulationEngine {
         wiredPins.push(w.to.pinId);
       }
     }
-    const def = getBoardDefinition(activeBoard.boardKind, this.customBoards);
+    const def = getBoardDefinition(activeBoard.boardKind, this.customBoards, activeBoard.revision);
     for (const p of def.pins) {
       if (wiredPins.length >= 4) break;
       if (p.type !== 'vcc' && p.type !== 'gnd' && !wiredPins.includes(p.id)) {

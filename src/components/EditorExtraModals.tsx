@@ -33,6 +33,7 @@ import {
   getBoardDefinition,
   getStarterTemplatesForBoard,
   isEspBoard,
+  REVISION_TEXT,
 } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 
@@ -309,7 +310,7 @@ export const CircuitVerificationModal: React.FC<VerifyProps> = ({
     });
 
     project.boards.forEach((b) => {
-      const def = getBoardDefinition(b.boardKind, customBoards);
+      const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
       if (isEspBoard(def)) {
         items.push({
           label: `ESP-IDF Strapping & 3.3V IO (${b.id})`,
@@ -673,6 +674,7 @@ export const BoardOptionsModal: React.FC<{
   board: TcsBoard;
   boardDef: BoardDefinition;
   canDelete: boolean;
+  lang?: string;
   onUpdateBoard: (patch: Partial<TcsBoard>) => void;
   onOpenSdkConfig: () => void;
   onOpenHexUpload: () => void;
@@ -683,6 +685,7 @@ export const BoardOptionsModal: React.FC<{
   board,
   boardDef,
   canDelete,
+  lang,
   onUpdateBoard,
   onOpenSdkConfig,
   onOpenHexUpload,
@@ -730,6 +733,23 @@ export const BoardOptionsModal: React.FC<{
             </div>
           ))}
         </div>
+
+        {boardDef.revisions && boardDef.revisions.length > 1 && (
+          <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <b style={{ fontSize: 12 }}>{REVISION_TEXT[lang === 'AR' ? 'AR' : 'EN'].title}</b>
+            <select
+              className="select"
+              aria-label="Board revision"
+              value={board.revision ?? boardDef.revisions[0].id}
+              onChange={(e) => onUpdateBoard({ revision: e.target.value })}
+            >
+              {boardDef.revisions.map((r) => (
+                <option key={r.id} value={r.id}>{lang === 'AR' ? r.labelAr : r.label}{r === boardDef.revisions![0] ? ` (${REVISION_TEXT[lang === 'AR' ? 'AR' : 'EN'].dflt})` : ''}</option>
+              ))}
+            </select>
+            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{REVISION_TEXT[lang === 'AR' ? 'AR' : 'EN'].note}</span>
+          </div>
+        )}
 
         {boardDef.camera && (
           <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>

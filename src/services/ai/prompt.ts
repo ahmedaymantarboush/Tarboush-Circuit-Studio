@@ -1,6 +1,6 @@
 import type { CircuitTelemetry, TcsProject } from '../../types/circuit';
 import { COMPONENT_CATALOG } from '../../catalog/componentCatalog';
-import { MCU_CATALOG } from '../../catalog/mcuCatalog';
+import { MCU_CATALOG, getBoardDefinition } from '../../catalog/mcuCatalog';
 import { listFiles } from './workspace';
 import { requiredPinsByBehavior } from './changes';
 import { getPropertyFields } from '../../catalog/propertySchemas';
@@ -83,7 +83,7 @@ const oneLine = (s: unknown, max = 160) => String(s ?? '').replace(/[\u0000-\u00
 export function projectContext(project: TcsProject, telemetry?: CircuitTelemetry, customBoardPins: Record<string, string[]> = {}, nonce = 'x'): string {
   const files = listFiles(project);
   const boards = project.boards.map((b) => {
-    const def = MCU_CATALOG.find((d) => d.kind === b.boardKind);
+    const def = MCU_CATALOG.some((d) => d.kind === b.boardKind) ? getBoardDefinition(b.boardKind, [], b.revision) : undefined; // the revision decides the header pins
     const pins = customBoardPins[b.boardKind] ?? def?.pins.map((p) => p.id) ?? [];
     return `- ${oneLine(b.id)}: ${oneLine(b.boardKind)}, ${oneLine(b.languageMode)}, ${oneLine(b.serialBaudRate)} baud; pins: ${pins.map((x) => oneLine(x, 40)).join(',')}`;
   });

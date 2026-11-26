@@ -242,7 +242,7 @@ export const CircuitCanvas: React.FC<Props> = ({
     const ch = rect?.height && rect.height > 0 ? rect.height : 460;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const b of project.boards) {
-      const def = getBoardDefinition(b.boardKind, customBoards);
+      const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
       minX = Math.min(minX, b.x);
       minY = Math.min(minY, b.y);
       maxX = Math.max(maxX, b.x + def.width);
@@ -303,7 +303,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   const pinCoords = useMemo(() => {
     const map = new Map<string, { x: number; y: number; pin: PinDef }>();
     for (const b of project.boards) {
-      const def = getBoardDefinition(b.boardKind, customBoards);
+      const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
       for (const p of def.pins) {
         const pt = getPinWorldXY(b.x, b.y, def.width, def.height, p, 0);
         map.set(`${b.id}:${p.id}`, { ...pt, pin: p });
@@ -654,7 +654,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 <button
                   className="btn btn-sm"
                   onClick={() => {
-                    const def = getBoardDefinition(selectedBoard.boardKind, customBoards);
+                    const def = getBoardDefinition(selectedBoard.boardKind, customBoards, selectedBoard.revision);
                     onOpenDatasheet(def.name, def.datasheetUrl);
                   }}
                 >
@@ -807,7 +807,7 @@ export const CircuitCanvas: React.FC<Props> = ({
 
         {/* MCU Boards Layer */}
         {project.boards.map((board) => {
-          const def = getBoardDefinition(board.boardKind, customBoards);
+          const def = getBoardDefinition(board.boardKind, customBoards, board.revision);
           const isSel = selectedNodeId === board.id;
           const ledGpio = def.builtInLedGpio;
           const builtInPin = ledGpio !== undefined ? def.pins.find((p) => p.gpioNumber === ledGpio) : undefined;

@@ -1,4 +1,4 @@
-import type { BoardDefinition, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType } from '../types/circuit';
+import type { BoardDefinition, BoardRevision, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType, TcsBoard } from '../types/circuit';
 
 function dualHeaderPins(
   leftSpecs: Array<{
@@ -783,6 +783,73 @@ function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<num
 // are annotated on their pins. Sources: Freenove ESP32S3_Pinout.png (maker repo),
 // tinkered.ai/components/esp32-s3-wroom-freenove (pin table), aloseed.com DevKitC-1 comparison.
 const camNote = (fn: string) => `Wired on-board to camera ${fn} (usable as GPIO when the camera is off)`;
+/**
+ * ESP32-P4-Function-EV-Board header J1, 40 pins numbered 1..40 as in the user guides (v1.5.2 and v1.4 Header Block tables).
+ * Odd numbers on the left and even on the right is the usual 2x20 header placement; the guides give only the numbering, so the
+ * left/right placement is UNVERIFIED. v1.5.2 has pins 27 and 28 as NC; v1.4 has GPIO24 and GPIO25 there.
+ */
+function p4HeaderPins(pin27: number | null, pin28: number | null) {
+  const nc = (n: number) => ({ id: `NC${n}`, label: 'NC', type: 'passive' as PinType });
+  const g = (n: number, extra: { type?: PinType; strappingNote?: string } = {}) => ({ id: `GPIO${n}`, label: `GPIO${n}`, type: (extra.type ?? 'gpio') as PinType, gpio: n, strappingNote: extra.strappingNote });
+  const xtal32 = 'No connection by default: needs R61 and R59 moved to R199 and R197 (disables XTAL_32K)';
+  const sdpwr = 'No connection by default: needs R231 moved to R100 (disables SD_PWRn)';
+  const counts: Record<string, number> = {};
+  const named = (base: string, type: PinType) => { counts[base] = (counts[base] ?? 0) + 1; return { id: counts[base] === 1 ? base : `${base}${counts[base]}`, label: base, type }; };
+  const header = [
+    named('3V3', 'vcc'), named('5V', 'vcc'), g(7), named('5V', 'vcc'), g(8), named('GND', 'gnd'), g(23), g(37, { type: 'uart_tx' }), named('GND', 'gnd'), g(38, { type: 'uart_rx' }),
+    g(21), g(22), g(20), named('GND', 'gnd'), g(6), g(5), named('3V3', 'vcc'), g(4), g(3), named('GND', 'gnd'),
+    g(2), g(1, { strappingNote: xtal32 }), g(0, { strappingNote: xtal32 }), g(36), named('GND', 'gnd'), g(32), pin27 === null ? nc(27) : g(pin27), pin28 === null ? nc(28) : g(pin28), g(33), named('GND', 'gnd'),
+    g(26), g(54), g(48), named('GND', 'gnd'), g(53), g(46), g(47), g(27), named('GND', 'gnd'), g(45, { strappingNote: sdpwr }),
+  ];
+  return dualHeaderPins(header.filter((_, i) => i % 2 === 0), header.filter((_, i) => i % 2 === 1));
+}
+const p4Layout = p4HeaderPins(null, null);
+const p4LayoutV14 = p4HeaderPins(24, 25);
+const P4_REVISIONS: BoardRevision[] = [
+  { id: 'v1.5.2', label: 'v1.5.2 (current; GPIO24 and GPIO25 not on the header)', labelAr: 'النسخة v1.5.2 (الحالية؛ GPIO24 و GPIO25 غير موجودين في الهيدر)' },
+  { id: 'v1.4', label: 'v1.4 (GPIO24 and GPIO25 on the header)', labelAr: 'النسخة v1.4 (GPIO24 و GPIO25 موجودان في الهيدر)', pins: p4LayoutV14.pins },
+];
+
+/** DevKitC-1 user guide, Hardware Revision Details: the initial version has the RGB LED on GPIO48, v1.1 on GPIO38. */
+const DEVKITC1_REVISIONS: BoardRevision[] = [
+  { id: 'initial', label: 'Initial version (RGB LED on GPIO48)', labelAr: 'النسخة الأولى (الـ LED الملوّن على GPIO48)', builtInLedGpio: 48 },
+  { id: 'v1.1', label: 'v1.1 (RGB LED on GPIO38)', labelAr: 'النسخة v1.1 (الـ LED الملوّن على GPIO38)', builtInLedGpio: 38 },
+];
+
+/** Text of the revision selector in Board options. */
+export const REVISION_TEXT = {
+  EN: { title: 'Board revision (vendor hardware versions)', note: 'Takes effect the next time the simulation starts.', dflt: 'default' },
+  AR: { title: 'نسخة اللوحة (إصدارات العتاد من الشركة المصنّعة)', note: 'يسري التغيير عند بدء المحاكاة في المرة القادمة.', dflt: 'الافتراضي' },
+} as const;
+
+/**
+ * micro:bit edge connector, from the micro:bit "Edge connector and pinout" page (table 1 = V2, nRF52833; table 2 = V1, nRF51822).
+ * Pins are named by their micro:bit number (P0..P16, P19, P20); the strip order is NOT the physical edge order (UNVERIFIED), the
+ * list is drawn in pin-number order.
+ */
+function microbitLayout(v: 'v1' | 'v2') {
+  const mcu: Record<number, string> = v === 'v2'
+    ? { 0: 'P0.02', 1: 'P0.03', 2: 'P0.04', 3: 'P0.31', 4: 'P0.28', 5: 'P0.14', 6: 'P1.05', 7: 'P0.11', 8: 'P0.10', 9: 'P0.09', 10: 'P0.30', 11: 'P0.23', 12: 'P0.12', 13: 'P0.17', 14: 'P0.01', 15: 'P0.13', 16: 'P1.02', 19: 'P0.26', 20: 'P1.00' }
+    : { 0: 'P0.03', 1: 'P0.02', 2: 'P0.01', 3: 'P0.04', 4: 'P0.05', 5: 'P0.17', 6: 'P0.12', 7: 'P0.11', 8: 'P0.18', 9: 'P0.10', 10: 'P0.06', 11: 'P0.26', 12: 'P0.20', 13: 'P0.23', 14: 'P0.22', 15: 'P0.21', 16: 'P0.16', 19: 'P0.00', 20: 'P0.30' };
+  const led: Record<number, number> = v === 'v2' ? { 3: 3, 4: 1, 6: 4, 7: 2, 10: 5 } : { 3: 1, 4: 2, 6: 9, 7: 8, 9: 7, 10: 3 };
+  const typeOf = (n: number): PinType => (n === 13 ? 'spi_sck' : n === 14 ? 'spi_miso' : n === 15 ? 'spi_mosi' : n === 19 ? 'i2c_scl' : n === 20 ? 'i2c_sda' : [0, 1, 2, 3, 4, 10].includes(n) ? 'adc' : 'gpio');
+  const specs: Array<{ id: string; label: string; type: PinType; gpio?: number; strappingNote?: string }> = Object.keys(mcu).map(Number).map((n) => {
+    const notes = [`nRF pin ${mcu[n]}`];
+    if (led[n]) notes.push(`shared with the LED display column ${led[n]}: use with caution`);
+    if (n === 5) notes.push('Button A');
+    if (n === 11) notes.push('Button B');
+    if (n === 12) notes.push('accessibility mode pin: use with caution');
+    if (v === 'v2' && n === 8) notes.push('can be configured as NFC2 (off by default)');
+    if (v === 'v2' && n === 9) notes.push('can be configured as NFC1 (off by default); V2 no longer shares it with the matrix');
+    return { id: `P${n}`, label: `P${n}`, type: typeOf(n), gpio: n, strappingNote: notes.join('. ') };
+  });
+  specs.push({ id: '3V', label: '3V', type: 'vcc' }, { id: 'GND', label: 'GND', type: 'gnd' });
+  const half = Math.ceil(specs.length / 2);
+  return dualHeaderPins(specs.slice(0, half), specs.slice(half));
+}
+const microbitV2Layout = microbitLayout('v2');
+const microbitV1Layout = microbitLayout('v1');
+
 const esp32S3CamLayout = dualHeaderPins(
   [
     { id: '3V3', label: '3V3', type: 'vcc' },
@@ -1427,14 +1494,38 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 210,
-    height: nanoLayout.height,
+    height: microbitV2Layout.height,
     bodyColor: '#18181b',
     accentColor: '#f43f5e',
     supportedLanguages: ['micropython', 'arduino', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://tech.microbit.org/hardware/',
     specs: { CPU: 'nRF52833', Display: '5x5 LED Matrix', Sensors: 'Accel/Mag/Mic' },
-    pins: nanoLayout.pins,
+    pins: microbitV2Layout.pins,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'microbit-v1',
+    name: 'BBC micro:bit V1 (nRF51822)',
+    shortName: 'micro:bit V1',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0',
+    cpu: 'Nordic nRF51822 Cortex-M0',
+    clockMhz: 16,
+    flashKb: 256,
+    ramKb: 16,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 210,
+    height: microbitV1Layout.height,
+    bodyColor: '#18181b',
+    accentColor: '#f43f5e',
+    supportedLanguages: ['micropython', 'arduino', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://tech.microbit.org/hardware/1-5-revision/',
+    specs: { CPU: 'nRF51822', Display: '5x5 LED Matrix', Sensors: 'Accel/Mag' },
+    pins: microbitV1Layout.pins,
     hasBle: true,
     hasUsb: true,
   },
@@ -1541,6 +1632,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
   },
   {
     kind: 'esp32-s3',
+    revisions: DEVKITC1_REVISIONS,
     name: 'ESP32-S3-DevKitC-1',
     shortName: 'ESP32-S3',
     family: 'esp-xtensa',
@@ -1567,6 +1659,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
   },
   {
     kind: 'esp32-s3-n16r8',
+    revisions: DEVKITC1_REVISIONS,
     name: 'ESP32-S3-DevKitC-1 N16R8',
     shortName: 'ESP32-S3 N16R8',
     family: 'esp-xtensa',
@@ -1738,14 +1831,15 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
-    height: esp32S3Layout.height,
+    height: p4Layout.height,
     bodyColor: '#18181b',
     accentColor: '#ec4899',
     supportedLanguages: ['espidf', 'arduino', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf',
     specs: { CPU: 'Dual RISC-V 400MHz', Flash: '16 MB', SRAM: '768 KB', Periph: 'MIPI-CSI/DSI + H.264' },
-    pins: esp32S3Layout.pins,
+    pins: p4Layout.pins,
+    revisions: P4_REVISIONS,
     hasUsb: true,
   },
   {
@@ -2186,14 +2280,21 @@ export function isEspBoard(board: BoardDefinition): boolean {
   return board.family === 'esp-xtensa' || board.family === 'esp-riscv' || board.kind.includes('esp');
 }
 
+const revisionCache = new Map<string, BoardDefinition>();
 export function getBoardDefinition(
   kind: string,
-  customBoards: BoardDefinition[] = []
+  customBoards: BoardDefinition[] = [],
+  revision?: string
 ): BoardDefinition {
   const normalized = kind === 'esp32' ? 'esp32-devkit-v1' : kind;
   const custom = customBoards.find((b) => b.kind === normalized || b.kind === kind);
-  if (custom) return custom;
-  return MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind) ?? MCU_CATALOG[0];
+  const base = custom ?? MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind) ?? MCU_CATALOG[0];
+  const rev = revision && !custom ? base.revisions?.find((r) => r.id === revision) : undefined;
+  if (!rev || rev === base.revisions![0]) return base;
+  const key = `${base.kind}@${rev.id}`;
+  let d = revisionCache.get(key);
+  if (!d) { d = { ...base, builtInLedGpio: rev.builtInLedGpio ?? base.builtInLedGpio, pins: rev.pins ?? base.pins }; revisionCache.set(key, d); }
+  return d;
 }
 
 export function getDefaultSdkConfig(board: BoardDefinition): EspSdkConfig {
@@ -2225,6 +2326,11 @@ export interface StarterTemplateOption {
   language: LanguageMode;
   fileName: string;
   code: string;
+}
+
+/** Starter templates for a board that is already in a project: uses the board's own revision (LED pin). */
+export function getStarterTemplatesForProjectBoard(board: TcsBoard, customBoards: BoardDefinition[] = []): StarterTemplateOption[] {
+  return getStarterTemplatesForBoard(getBoardDefinition(board.boardKind, customBoards, board.revision));
 }
 
 export function getStarterTemplatesForBoard(board: BoardDefinition): StarterTemplateOption[] {

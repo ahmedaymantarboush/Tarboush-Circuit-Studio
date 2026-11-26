@@ -57,6 +57,7 @@ import {
   getBoardDefinition,
   getDefaultSdkConfig,
   getStarterTemplatesForBoard,
+  getStarterTemplatesForProjectBoard,
   isEspBoard,
 } from './catalog/mcuCatalog';
 import {
@@ -587,7 +588,7 @@ export function App() {
     project.boards.find((b) => b.id === project.activeBoardId) ?? project.boards[0];
   activeBoardIdRef.current = activeBoard?.id ?? '';
   const activeBoardDef = activeBoard
-    ? getBoardDefinition(activeBoard.boardKind, customBoards)
+    ? getBoardDefinition(activeBoard.boardKind, customBoards, activeBoard.revision)
     : undefined;
   const activeFiles = activeBoard ? project.fileGroups[activeBoard.activeFileGroupId] ?? [] : [];
   const activeFile = activeFiles[activeFileIndex] ?? activeFiles[0];
@@ -606,7 +607,7 @@ export function App() {
       wires: project.wires.length,
       faults: telemetry.faults,
       boards: project.boards.map((b) => {
-        const def = getBoardDefinition(b.boardKind, customBoards);
+        const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
         return {
           id: b.id,
           name: def.name,
@@ -1080,7 +1081,7 @@ export function App() {
   const isWorkspaceRoute = route === 'editor' || route === 'analog';
   const boardOptionsBoard = project.boards.find((b) => b.id === boardOptionsId);
   const boardOptionsDef = boardOptionsBoard
-    ? getBoardDefinition(boardOptionsBoard.boardKind, customBoards)
+    ? getBoardDefinition(boardOptionsBoard.boardKind, customBoards, boardOptionsBoard.revision)
     : undefined;
 
   const frameClass =
@@ -1508,7 +1509,7 @@ export function App() {
                             style={{ flex: 1, minWidth: 130 }}
                             value=""
                             onChange={(e) => {
-                              const tpl = getStarterTemplatesForBoard(activeBoardDef).find((t) => t.id === e.target.value);
+                              const tpl = getStarterTemplatesForProjectBoard(activeBoard, customBoards).find((t) => t.id === e.target.value);
                               if (!tpl) return;
                               setProject((p) => ({
                                 ...p,
@@ -1525,7 +1526,7 @@ export function App() {
                             }}
                           >
                             <option value="">Starter Templates...</option>
-                            {getStarterTemplatesForBoard(activeBoardDef).map((t) => (
+                            {getStarterTemplatesForProjectBoard(activeBoard, customBoards).map((t) => (
                               <option key={t.id} value={t.id}>[{t.language.toUpperCase()}] {t.title}</option>
                             ))}
                           </select>
@@ -2207,6 +2208,7 @@ export function App() {
           boardDef={boardOptionsDef}
           lang={uiLang}
           canDelete={project.boards.length > 1}
+          lang={uiLang}
           onUpdateBoard={(patch) =>
             setProject((p) => ({
               ...p,
@@ -2366,7 +2368,8 @@ export function App() {
           board={project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!}
           boardDef={getBoardDefinition(
             (project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!).boardKind,
-            customBoards
+            customBoards,
+            (project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!).revision
           )}
           onFlashFirmware={handleFlashFirmware}
           onClose={() => setHexModalBoardId(null)}
@@ -2378,7 +2381,8 @@ export function App() {
           board={project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!}
           boardDef={getBoardDefinition(
             (project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!).boardKind,
-            customBoards
+            customBoards,
+            (project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!).revision
           )}
           onSave={(bId, cfg: EspSdkConfig) => {
             setProject((p) => ({

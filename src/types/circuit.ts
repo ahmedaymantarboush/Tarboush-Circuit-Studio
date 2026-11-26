@@ -114,6 +114,8 @@ export interface TcsBoard {
   serialBaudRate: number;
   libraries: string[];
   label?: string;
+  /** Id of a BoardDefinition.revisions entry; absent = the first (default) revision. */
+  revision?: string;
   sdkConfig?: EspSdkConfig;
   firmwareBinary?: FirmwareBinaryInfo;
   camera?: BoardCameraConfig;
@@ -281,7 +283,20 @@ export interface ComponentDefinition {
   isEdited?: boolean;
 }
 
+/** A vendor-documented hardware revision of a board. The first entry is the default. */
+export interface BoardRevision {
+  id: string;
+  /** Shown in the board options: says which revision it is and what differs. */
+  label: string;
+  /** Arabic label for the Arabic interface. */
+  labelAr: string;
+  builtInLedGpio?: number;
+  /** Replaces the board's pin list for this revision (header differences). */
+  pins?: PinDef[];
+}
+
 export interface BoardDefinition {
+  revisions?: BoardRevision[];
   kind: string;
   name: string;
   shortName: string;

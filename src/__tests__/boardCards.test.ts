@@ -54,8 +54,9 @@ describe('ESP32-S3-DevKitC-1 RGB LED: the initial version is GPIO48, v1.1 is GPI
     expect(note('esp32-s3-n16r8', 38)).toMatch(/v1\.1/);
     expect(note('esp32-s3-n16r8', 38)).toMatch(/initial version.*48/);
   });
-  it('known inconsistency, pinned: builtInLedGpio is still 48 (initial version) while the pin note leads with v1.1', () => {
+  it('both revisions are selectable (see boardRevisions.test.ts); the default stays the initial version, GPIO48', () => {
     expect(getBoardDefinition('esp32-s3-n16r8').builtInLedGpio).toBe(48);
+    expect(getBoardDefinition('esp32-s3-n16r8', [], 'v1.1').builtInLedGpio).toBe(38);
   });
 });
 
@@ -83,7 +84,7 @@ describe('AI-Thinker ESP32-CAM against the ESP32 datasheet and the AI-Thinker ca
   });
 });
 
-describe.each([['esp32-s3-n16r8', 'DevKitC-1'], ['esp32-s3-cam-n16r8', 'UNVERIFIED'], ['esp32-cam', 'UNVERIFIED']])('card for %s', (k, word) => {
+describe.each([['esp32-s3-n16r8', 'DevKitC-1'], ['esp32-s3-cam-n16r8', 'UNVERIFIED'], ['esp32-cam', 'UNVERIFIED'], ['esp32-p4', 'UNVERIFIED'], ['microbit-v2', 'UNVERIFIED']])('card for %s', (k, word) => {
   it('has the catalog kind, one accuracy label, the opened sources and the unverified list', () => {
     const t = card(k);
     expect(t).toContain(`Catalog kind: \`${k}\``);
@@ -97,5 +98,11 @@ describe.each([['esp32-s3-n16r8', 'DevKitC-1'], ['esp32-s3-cam-n16r8', 'UNVERIFI
     expect(urls.length).toBeGreaterThan(0);
     for (const h of ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status']) expect(t).toMatch(new RegExp(`^## ${h}\\b`, 'm'));
     for (const u of urls) expect(ledger).toContain(u);
+  });
+});
+
+describe('the micro:bit card covers both boards', () => {
+  it('names microbit-v1 as well', () => {
+    expect(card('microbit-v2')).toContain('`microbit-v1`');
   });
 });
