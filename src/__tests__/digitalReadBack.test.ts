@@ -15,6 +15,12 @@ describe.each([['arduino-uno', '13'], ['arduino-nano', '13'], ['arduino-pro-mini
     expect(run(board, pin, `digitalWrite(${pin}, HIGH); Serial.println(digitalRead(${pin})); digitalWrite(${pin}, LOW); Serial.println(digitalRead(${pin})); digitalWrite(${pin}, HIGH); Serial.println(digitalRead(${pin}));`)).toEqual(['1', '0', '1']);
   });
 });
+describe('INPUT_PULLUP', () => {
+  it('an unwired INPUT_PULLUP pin reads 1 and one wired to GND reads 0', () => {
+    expect(run('arduino-uno', '13', 'pinMode(12, INPUT_PULLUP); Serial.println(digitalRead(12));')).toEqual(['1']);
+    expect(run('arduino-uno', '13', 'pinMode(12, INPUT_PULLUP); Serial.println(digitalRead(12));', [{ id: 'w', from: { nodeId: 'b', pinId: 'D12' }, to: { nodeId: 'b', pinId: 'GND' } }])).toEqual(['0']);
+  });
+});
 describe('inputs are unchanged', () => {
   it('an unwired INPUT pin still reads 0 and an unwired INPUT_PULLUP pin reads what the solver gives (not the write level)', () => {
     expect(run('arduino-uno', '13', 'pinMode(12, INPUT); Serial.println(digitalRead(12));')).toEqual(['0']);
@@ -29,6 +35,9 @@ describe('the solved pin voltage wins once the solver can see the drive', () => 
   it('an output driven HIGH and shorted to GND reads 0 (not the latch), Uno', () => {
     expect(run('arduino-uno', '13', 'digitalWrite(13, HIGH); Serial.println(digitalRead(13));', short)).toEqual(['0']);
   });
+  it('Security repro: HIGH, delay(100), shorted to GND still reads 0 after the solver settled', () => {
+    expect(run('arduino-uno', '13', 'digitalWrite(13, HIGH); delay(100); Serial.println(digitalRead(13));', short)).toEqual(['0']);
+  });
   it('the same short on a LOW drive reads 0 and the unshorted HIGH reads 1 (control)', () => {
     expect(run('arduino-uno', '13', 'digitalWrite(13, LOW); Serial.println(digitalRead(13));', short)).toEqual(['0']);
     expect(run('arduino-uno', '13', 'digitalWrite(13, HIGH); Serial.println(digitalRead(13));')).toEqual(['1']);
@@ -38,5 +47,8 @@ describe('the solved pin voltage wins once the solver can see the drive', () => 
   });
   it('PWM pin: analogWrite(255) reads 1 and analogWrite(0) reads 0 on an unloaded pin', () => {
     expect(run('arduino-uno', '9', 'analogWrite(9, 255); Serial.println(digitalRead(9)); analogWrite(9, 0); Serial.println(digitalRead(9));')).toEqual(['1', '0']);
+  });
+  it('intermediate PWM follows the same rule: analogWrite(9,128) shorted to GND reads 0', () => {
+    expect(run('arduino-uno', '9', 'analogWrite(9, 128); Serial.println(digitalRead(9));', [{ id: 'w', from: { nodeId: 'b', pinId: 'D9' }, to: { nodeId: 'b', pinId: 'GND' } }])).toEqual(['0']);
   });
 });
