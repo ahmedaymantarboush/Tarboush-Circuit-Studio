@@ -35,6 +35,11 @@ describe('tuple table', () => {
     for (const p of [6, 7, 11, 40]) { expect(pinsAllowed(c, [p], [])).toBe(false); expect(pinsAllowed(c, [], [p])).toBe(false); }
     expect(pinsAllowed(c, [2, 4, 33], [34])).toBe(true);
     expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [48], [0])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [49], [])).toBe(false);
+    for (const p of [22, 23, 24, 25]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [])).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p])).toBe(false); }
+    for (const p of [21, 26, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    // Every row: no interior holes except the ones listed, so a new contiguous range cannot creep back in.
+    expect(KIND_TUPLES['esp32-c3'].outputs).toEqual(Array.from({ length: 22 }, (_, i) => i));
+    expect(new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(24) || new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(20) || [28, 29, 30, 31].some((q) => KIND_TUPLES['esp32-devkit-v1'].outputs.includes(q))).toBe(false);
     expect(pinsAllowed(KIND_TUPLES['esp32-c3'], [21], [])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-c3'], [22], [])).toBe(false);
   });
   it('appHeaderError: magic, chip id both ways, size, short', () => {
@@ -86,6 +91,14 @@ describe('worker derives the engine from the kind, and refuses inconsistent tupl
     ['S3 kind with a classic image (chip id 0)', 'esp32-s3', { app: appImg(0) }],
     ['C3 kind with an S3 image', 'esp32-c3', { app: appImg(9) }],
     ['C3 pin 22', 'esp32-c3', { outputPins: [22] }],
+    ['S3 output pin 22', 'esp32-s3', { outputPins: [22] }],
+    ['S3 output pin 23', 'esp32-s3', { outputPins: [23] }],
+    ['S3 output pin 24', 'esp32-s3', { outputPins: [24] }],
+    ['S3 output pin 25', 'esp32-s3', { outputPins: [25] }],
+    ['S3 input pin 22', 'esp32-s3', { inputPins: [22] }],
+    ['S3 input pin 23', 'esp32-s3', { inputPins: [23] }],
+    ['S3 input pin 24', 'esp32-s3', { inputPins: [24] }],
+    ['S3 input pin 25', 'esp32-s3', { inputPins: [25] }],
     ['unknown kind', 'esp32-s2', {}],
     ['prototype name as kind', '__proto__', {}],
     ['image with a bad magic byte', 'esp32-s3', { app: (() => { const a = appImg(9); a[0] = 0; return a; })() }],
