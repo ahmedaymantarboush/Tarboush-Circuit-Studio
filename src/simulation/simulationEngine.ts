@@ -114,6 +114,7 @@ export class SimulationEngine {
     const board = this.project.boards.find((b) => b.id === boardId);
     if (!board) return;
     this.runners.get(boardId)?.dispose?.();
+    for (const [k, v] of this.driveLevels) if (v.board === boardId) this.driveLevels.delete(k); // a reset board no longer holds its old pin levels
     this.createRunner(board);
     this.serialLogs[boardId] = (this.serialLogs[boardId] ?? '') + '\r\n--- RESET ---\r\n';
   }
@@ -304,14 +305,14 @@ export class SimulationEngine {
           if (!pin) return;
           const net = this.nets();
           const pinNet = net(board.id, pin.id);
-          this.driveLevels.set(pinNet, high); // the level the sketch last wrote on this net (the solver telemetry lags by a frame)
+          this.driveLevels.set(pinNet, { board: board.id, high }); // the level the sketch last wrote on this net (the solver telemetry lags by a frame)
           for (const r of this.project.components) {
             if (r.kind !== 'ic-74hc595') continue;
             const st = this.shiftRegState(r.id);
             // Bit-banged shifting: a rising edge on SRCLK shifts the level currently on SER into QA (datasheet function table).
             if (high && net(r.id, 'SRCLK') === pinNet && this.shiftRegPowered(r.id) && !this.clearHeldLow(r.id, net(r.id, 'SRCLR'))) {
               const serNet = net(r.id, 'SER');
-              const level = this.driveLevels.get(serNet)
+              const level = this.driveLevels.get(serNet)?.high
                 ?? ((this.latestTelemetry.nodeVoltages[`${r.id}:SER`] ?? 0) > 0.5 * (this.latestTelemetry.nodeVoltages[`${r.id}:VCC`] ?? 0));
               st.sr = ((st.sr << 1) | (level ? 1 : 0)) & 0xff;
             }
@@ -327,7 +328,8 @@ export class SimulationEngine {
     }
   }
 
-  private driveLevels = new Map<string, boolean>();
+  /** Level each board's sketch last wrote per net. Keyed by net; the board is kept so a board reset drops only its own writes. */
+  private driveLevels = new Map<string, { board: string; high: boolean }>();
   private netsCache?: { project: TcsProject; wires: unknown; wireCount: number; net: ReturnType<typeof buildNets> };
   /** Net lookup for the current project, rebuilt only when the project or its wires change (it runs on every GPIO edge). */
   private nets() {
@@ -352,7 +354,7 @@ export class SimulationEngine {
   /** SRCLR low right now: the level the sketch just wrote if a GPIO drives that net, else the last solved voltage. */
   private clearHeldLow(id: string, srclrNet: string): boolean {
     const w = this.driveLevels.get(srclrNet);
-    return w === undefined ? this.shiftRegCleared(id) : !w;
+    return w === undefined ? this.shiftRegCleared(id) : !w.high;
   }
 
   private shiftRegCleared(id: string): boolean {
