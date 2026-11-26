@@ -1,5 +1,7 @@
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
+import { GitHubPanel } from './components/GitHubPanel';
+import { getDesktopGit } from './services/githubBridge';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -333,6 +335,7 @@ export function App() {
   });
   const [cpuSnapshots, setCpuSnapshots] = useState<CpuDebugSnapshot[]>([]);
 
+  const [showGitHub, setShowGitHub] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -1098,7 +1101,9 @@ export function App() {
         onNavigate={navigate}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onNewProject={() => setShowNewProjectModal(true)}
+        onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
+      {showGitHub && <GitHubPanel onClose={() => setShowGitHub(false)} />}
 
       {/* ALL SITE / PLATFORM PAGES */}
       {!isWorkspaceRoute && (
