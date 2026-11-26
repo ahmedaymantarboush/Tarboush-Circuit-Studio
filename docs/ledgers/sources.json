@@ -1425,6 +1425,38 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "D0 GPIO44 RX, D1 GPIO43 TX, D2-D13 GPIOs, A0-A7 = GPIO1-4, 11-14, LED_BUILTIN = D13, RGB LED GPIO46/0/45. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "PJRC Teensyduino core pins_arduino.h (teensy4)",
+      "url": "https://raw.githubusercontent.com/PaulStoffregen/cores/master/teensy4/pins_arduino.h",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Only A0..A13 = pins 14..27 and LED_BUILTIN 13 (it does not state Wire, SPI, Serial1 or PWM pins). Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "PJRC Teensy 4.0 back side card (PDF)",
+      "url": "https://www.pjrc.com/teensy/card10b_rev2_web.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Back side of the card only (pads 24-39, PWM badges); states the signal pins are not 5V tolerant. It does not show the edge order, which is UNVERIFIED and from the pinout.xyz page. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "pinout.xyz Teensy 4.0 (BETA)",
+      "url": "https://teensy40.pinout.xyz/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Edge order only (left GND,0-12; right VIN,GND,3.3V,23..13; pads 24-39). The page is marked BETA and has visible errors (pin 16 shown as D17, pin 8 shown as I2C0 SDA), so no function claim relies on it. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "PJRC Teensy 4.0 product page",
+      "url": "https://www.pjrc.com/store/teensy40.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin 13 has an orange LED; 31 PWM pins; 3 I2C, 3 SPI, 7 serial ports. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }
