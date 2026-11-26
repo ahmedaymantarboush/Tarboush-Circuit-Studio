@@ -62,7 +62,7 @@ describe('partCoverage: parts proven electrical above (and the probes that read 
     const c = COMPONENT_CATALOG.find((p) => p.kind === kind)!;
     expect(partCoverage(c as never).level).toBe('electrical');
   });
-  it.each(['rotary-encoder', 'seven-seg-1digit', 'seven-seg-tm1637', 'keypad-4x4', 'mfrc522-rfid'])('%s stays classified visual (sketch probes found no effect on the pins: a pressed encoder and a set keypad key read as idle pull-ups, MFRC522 calls return 0 with a card present)', (kind) => {
+  it.each(['rotary-encoder', 'seven-seg-1digit', 'seven-seg-tm1637', 'keypad-4x4'])('%s stays classified visual (sketch probes found no effect on the pins: a pressed encoder and a set keypad key read as idle pull-ups)', (kind) => {
     const c = COMPONENT_CATALOG.find((p) => p.kind === kind)!;
     expect(partCoverage(c as never).level).toBe('visual');
   });
