@@ -3281,6 +3281,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return { __ref: true, get: () => this.lookupVar(name, scope), set: (x: unknown) => { this.assignVar(name, x, scope); } };
         }
         if (expr.op === '*' && v && typeof v === 'object' && v.__ref) return v.get();
+        if (expr.op === '*' && Array.isArray(v)) return v[0] ?? 0; // *p where p points at an array: its first element (a sub-array for a 2D array)
+        if (expr.op === '*' && typeof v === 'string') return mkChar(v.length ? v.charCodeAt(0) : 0);
         // Arduino File-style handles carry a `valid` flag so `if (!f)` works like the real operator bool
         if (expr.op === '!') return v && !(typeof v === 'object' && (v as any).valid === false) ? 0 : 1;
         if (expr.op === '-' || expr.op === '~') {
@@ -3294,7 +3296,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const next = Number(v) + (expr.op === '++' ? 1 : -1);
           return this.assignVar(expr.arg.name, next, scope);
         }
-        if ((expr.op === '++' || expr.op === '--') && (expr.arg.kind === 'member' || expr.arg.kind === 'index')) {
+        if ((expr.op === '++' || expr.op === '--') && (expr.arg.kind === 'member' || expr.arg.kind === 'index' || (expr.arg.kind === 'unary' && expr.arg.op === '*'))) {
           return this.evalExpr({ kind: 'assign', op: expr.op === '++' ? '+=' : '-=', target: expr.arg, value: { kind: 'num', value: 1 } } as ExprNode, scope);
         }
         return v;
@@ -3306,7 +3308,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           this.assignVar(expr.arg.name, next, scope);
           return old;
         }
-        if (expr.arg.kind === 'member' || expr.arg.kind === 'index') {
+        if (expr.arg.kind === 'member' || expr.arg.kind === 'index' || (expr.arg.kind === 'unary' && expr.arg.op === '*')) {
           const old = this.evalExpr(expr.arg, scope);
           this.evalExpr({ kind: 'assign', op: expr.op === '++' ? '+=' : '-=', target: expr.arg, value: { kind: 'num', value: 1 } } as ExprNode, scope);
           return old;
@@ -3367,6 +3369,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           }
           const next = applyOp(cur, rVal, floatRhs);
           return this.assignVar(expr.target.name, next, scope);
+        }
+        if (expr.target.kind === 'unary' && expr.target.op === '*') {
+          // write through a pointer: *p = v, *p += v, (*p)++ (the pointer is a &x reference or an array)
+          const pv = this.evalExpr(expr.target.arg, scope);
+          if (pv && typeof pv === 'object' && (pv as any).__ref) {
+            const nv = applyOp((pv as any).get(), rVal, floatRhs);
+            (pv as any).set(nv);
+            return (pv as any).get();
+          }
+          if (Array.isArray(pv) && pv.length > 0 && !Array.isArray(pv[0])) {
+            const nv = applyOp(pv[0] ?? 0, rVal, floatRhs);
+            pv[0] = (pv as any).__chr ? this.ck('c', nv) : (pv as any).__esz !== undefined ? this.ck((pv as any).__float ? 'f' : ((pv as any).__wk ?? 'i'), nv) : nv;
+            return pv[0];
+          }
+          return this.libcFail('write through a pointer', 'the pointer target is not a variable reference or an array start (pointer arithmetic such as *(p + 1) is not modelled yet); the write was dropped', rVal);
         }
         if (expr.target.kind === 'member') {
           const obj = this.evalExpr(expr.target.obj, scope);

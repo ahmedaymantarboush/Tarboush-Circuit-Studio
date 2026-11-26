@@ -166,3 +166,22 @@ describe('compound shift evaluates its target once', () => {
     });
   }
 });
+
+describe('writes through a dereferenced pointer', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: *o = v, *o += v, (*o)++, ++*o, --*o, *o <<= 1 through &x reach the variable`, () => {
+      const r = runG(board, 'void set(int* o) { *o = 5; }\nvoid bump(int* o) { *o += 2; (*o)++; ++*o; }\nvoid sh(int* o) { *o <<= 1; --*o; }\nvoid setf(float* f) { *f = 2.5; *f *= 2; }\nvoid setc(char* c) { *c = \'b\'; }', 'int x = 1; set(&x); Serial.println(x); bump(&x); Serial.println(x); sh(&x); Serial.println(x); float f = 0; setf(&f); Serial.println(f); char c = \'a\'; setc(&c); Serial.println(c); int y = 3; int* q = &y; *q = 10; (*q)--; Serial.println(y); Serial.println(*q);');
+      expect(r.out).toEqual(['5', '9', '17', '5.00', 'b', '9', '9']);
+      expect(r.notices).toEqual([]);
+    });
+    it(`${board}: a pointer that points at an array writes element 0, and *p reads it`, () => {
+      const r = runG(board, '', 'int a[2] = {8, 16}; int* p = a; *p += 1; (*p)++; ++*p; Serial.println(a[0]); Serial.println(*p); *p = *p * 2; Serial.println(a[0]); Serial.println(a[1]); int b[2][2] = {{1, 2}, {3, 4}}; Serial.println(*b[1]);');
+      expect(r.out).toEqual(['11', '11', '22', '16', '3']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+  it('a deref write the simulator cannot honour is loud (pointer arithmetic result), not dropped', () => {
+    const r = runG('esp32-s3', '', 'int a[2] = {8, 16}; int* p = a; *(p + 1) -= 3; Serial.println(a[1]);');
+    expect(r.notices.some((x) => /pointer|\*/.test(x))).toBe(true);
+  });
+});
