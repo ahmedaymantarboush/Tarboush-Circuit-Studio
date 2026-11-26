@@ -5551,7 +5551,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       default: break;
     }
-    if (PUT[method]) {
+    if (Object.prototype.hasOwnProperty.call(PUT, method) && PUT[method]) {
       const t = PUT[method];
       const m = store();
       if (!m || obj.ro || !keyOk(args[0], method)) return 0;
@@ -5569,7 +5569,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       m.set(args[0], { t, v });
       return SIZES[t];
     }
-    if (GET[method]) {
+    if (Object.prototype.hasOwnProperty.call(GET, method) && GET[method]) {
       const t = GET[method];
       if (t === 'i64' || t === 'u64') return this.libcFail(`Preferences.${method}`, '64-bit values are not modelled; 0 was returned', 0);
       const m = store();
@@ -6198,7 +6198,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return 0;
     }
     if (isPyList(obj)) return this.invokeList(obj, method, args);
-    if (hostDenied(obj, method)) return this.libcFail('object method', `calling ${JSON.stringify(method)} is not allowed (it is not a method the simulator models); nothing was called`, 0);
+    if (method !== 'toString' && hostDenied(obj, method)) return this.libcFail('object method', `calling ${JSON.stringify(method)} is not allowed (it is not a method the simulator models); nothing was called`, 0);
     if (obj.__esp) return this.invokeEsp(method);
 
     // MicroPython time.sleep / machine.Pin
