@@ -174,12 +174,13 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.err = e;
     this.rejectReady(e);
     this.inFlight = false;
+    this.pendingMs = 0; // a failed runner never sends the queued time, so nothing is left to wait for
     if (terminate) { try { void Promise.resolve(this.port.terminate?.()).catch(() => undefined); } catch { /* already gone */ } }
     this.notifyIdle();
   }
 
   private notifyIdle(): void {
-    if (!this.inFlight && this.pendingMs <= 0) {
+    if (this.err || (!this.inFlight && this.pendingMs <= 0)) {
       const w = this.idle;
       this.idle = [];
       w.forEach((f) => f());
