@@ -78,7 +78,7 @@ describe('esp32sim desktop IPC', () => {
     const r = await rig(e.dir).call('esp32sim:engine');
     expect(r.ok).toBe(true);
     expect(Buffer.from(r.data.wasm).equals(e.wasm)).toBe(true);
-    expect(r.data.jit).toBe(e.jit);
+    expect(r.data).not.toHaveProperty('jit'); // the JIT host is vendored reviewed TS; no JavaScript crosses IPC
   });
   it('arguments are refused: a path or any value passed to either channel does nothing', async () => {
     const { call } = rig(engine().dir);
