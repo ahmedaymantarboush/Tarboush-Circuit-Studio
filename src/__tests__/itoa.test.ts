@@ -46,3 +46,45 @@ describe('itoa family', () => {
     expect(run('arduino-uno', `dtostrf(3.14159, 8, 2, b); Serial.print("["); Serial.print(b); Serial.println("]"); dtostrf(2.5, -6, 1, b); Serial.print("["); Serial.print(b); Serial.println("]"); dtostrf(-1.5, 1, 3, b); Serial.println(b);`).out).toEqual(['[    3.14]', '[2.5   ]', '-1.500']);
   });
 });
+
+// arduino-esp32 cores/esp32/stdlib_noniso.c (master, opened): dtostrf has no left-justify for a negative width, nan and inf are bare
+// "nan"/"inf", the value is rounded by adding 0.5 ulp-of-precision and digits are cut one at a time; ltoa/ultoa with a bad base write "" and return the buffer.
+describe('ESP32 dtostrf and ltoa from stdlib_noniso.c', () => {
+  const br = (s: string) => `Serial.print("["); Serial.print(${s}); Serial.println("]"); `;
+  it('width pads on the left, a negative width does not left-justify (it pads nothing)', () => {
+    const r = run('esp32-s3', `dtostrf(3.14159, 8, 2, b); ${br('b')} dtostrf(2.5, -6, 1, b); ${br('b')} dtostrf(-2.5, 6, 1, b); ${br('b')} dtostrf(7, 0, 0, b); ${br('b')} dtostrf(0, 5, 0, b); ${br('b')}`);
+    expect(r.out).toEqual(['[    3.14]', '[2.5]', '[  -2.5]', '[7]', '[    0]']);
+    expect(r.notices).toEqual([]);
+  });
+  it('nan and inf are bare, with no padding and no sign', () => {
+    const r = run('esp32-s3', `dtostrf(NAN, 8, 2, b); ${br('b')} dtostrf(INFINITY, 8, 2, b); ${br('b')} dtostrf(-INFINITY, 8, 2, b); ${br('b')}`);
+    expect(r.out).toEqual(['[nan]', '[inf]', '[inf]']);
+  });
+  it('rounding follows the library algorithm (1.999 and 9.999 carry, a negative that rounds to zero keeps its sign)', () => {
+    const r = run('esp32-s3', `dtostrf(1.999, 1, 2, b); ${br('b')} dtostrf(9.999, 1, 2, b); ${br('b')} dtostrf(-0.001, 1, 2, b); ${br('b')} dtostrf(0.125, 1, 2, b); ${br('b')} dtostrf(123.456, 10, 1, b); ${br('b')}`);
+    expect(r.out).toEqual(['[2.00]', '[10.00]', '[-0.00]', '[0.13]', '[     123.5]']);
+  });
+  it('the digit-cutting algorithm differs from printf rounding on some values (0.285 gives 0.29, 123456789.125 gives .12, 1e21 prints all its digits)', () => {
+    const r = run('esp32-s3', `dtostrf(0.285, 1, 2, b); ${br('b')} dtostrf(123456789.125, 1, 2, b); ${br('b')}`);
+    expect(r.out).toEqual(['[0.29]', '[123456789.12]']);
+    expect(run('arduino-uno', `dtostrf(0.285, 1, 2, b); ${br('b')}`).out).toEqual(['[0.28]']);
+  });
+  it('a negative precision is refused loudly (the library takes an unsigned int and would run for billions of digits)', () => {
+    const r = run('esp32-s3', `b[0] = 'x'; b[1] = 0; dtostrf(1.5, 1, -1, b); ${br('b')}`);
+    expect(r.out).toEqual(['[x]']);
+    expect(r.notices.filter((x) => /dtostrf/.test(x)).length).toBe(1);
+  });
+  it('a precision above 40 is refused loudly, 40 still works', () => {
+    const r = run('esp32-s3', `char c[80]; c[0] = 'x'; c[1] = 0; dtostrf(1.5, 1, 41, c); Serial.print("["); Serial.print(c); Serial.println("]");`);
+    expect(r.out).toEqual(['[x]']);
+    expect(r.notices.filter((x) => /dtostrf/.test(x)).length).toBe(1);
+    const ok = run('esp32-s3', `char c[60]; dtostrf(1.5, 1, 40, c); Serial.println(strlen(c));`);
+    expect(ok.out).toEqual(['42']);
+    expect(ok.notices).toEqual([]);
+  });
+  it('ltoa and ultoa with a bad base write an empty string and return the buffer, not NULL', () => {
+    const r = run('esp32-s3', `b[0] = 'x'; b[1] = 0; char* p = ltoa(5, b, 17); ${br('b')} Serial.println(p ? "buf" : "null"); b[0] = 'y'; b[1] = 0; char* q = ultoa(5, b, 1); ${br('b')} Serial.println(q ? "buf" : "null"); ltoa(255, b, 16); ${br('b')} ltoa(-255, b, 16); ${br('b')}`);
+    expect(r.out).toEqual(['[]', 'buf', '[]', 'buf', '[ff]', '[-ff]']);
+  });
+});
+
