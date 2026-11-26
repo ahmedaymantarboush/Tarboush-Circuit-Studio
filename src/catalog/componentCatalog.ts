@@ -656,7 +656,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'regulator',
     'https://www.st.com/resource/en/datasheet/l78.pdf',
     { Vout: '5.0 V', IoutMax: '1.5 A' },
-    { outputVoltage: 5.0 }
+    { outputVoltage: 5.0, dropoutV: 2 }
   ),
   makePart(
     'reg-ams1117-3v3',
@@ -676,7 +676,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'regulator',
     'http://www.advanced-monolithic.com/pdf/ds1117.pdf',
     { Vout: '3.3 V', Dropout: '1.1 V', IoutMax: '1.0 A' },
-    { outputVoltage: 3.3 }
+    { outputVoltage: 3.3, dropoutV: 1.1 }
   ),
   makePart(
     'reg-lm317',

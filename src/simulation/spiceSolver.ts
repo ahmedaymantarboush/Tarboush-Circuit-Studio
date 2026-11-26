@@ -153,6 +153,21 @@ interface OpAmp {
   openCollector: boolean;
 }
 
+/** Linear regulator: output = min(set voltage, Vin - dropout), clamped at 0; no ground pin wired means no output. */
+interface Regulator {
+  id: string;
+  label: string;
+  nIn: number;
+  nGnd: number;
+  vSet: number;
+  dropout: number;
+  /** True when the GND pin has a real DC path to ground (checked after the net graph is built). Parts without a GND pin are always true. */
+  grounded: boolean;
+  hasGndPin: boolean;
+  name: string;
+  srcK: number;
+}
+
 interface Junction {
   id: string;
   isLed: boolean;
@@ -510,6 +525,7 @@ export function solveCircuitElectricalNetwork(
       sourceCurrentsMa: {},
     };
   }
+  const regulatorList: Regulator[] = [];
   const timerList: Timer555[] = [];
   const voltageSources: Array<{
     nodePos: number;
@@ -584,10 +600,29 @@ export function solveCircuitElectricalNetwork(
     } else if (def.behavior === 'regulator') {
       const inIdx = getNetIdx(pinEndpointKey(comp.id, 'IN'));
       if (inIdx !== 0) {
+        // A real linear regulator needs a wired ground pin and cannot output more than Vin - dropout (ST L7805: 2 V typ at 1 A;
+        // AMS1117: 1.1 V typ at 0.8 A). The set voltage and dropout come from the catalog props; the voltage is updated each iteration.
+        // The LM317 has no GND pin (its reference is ADJ). Its feedback model is not built yet, so it stays a fixed source and says so.
+        const hasGndPin = def.pins.some((pin) => pin.id === 'GND');
+        const grounded = true; // refined after the DC graph is built: a wire on the GND pin is not enough, it must reach ground
+        const label = `${comp.id}:reg`;
+        regulatorList.push({
+          id: comp.id, label, nIn: inIdx, nGnd: hasGndPin ? getNetIdx(pinEndpointKey(comp.id, 'GND')) : 0, vSet: Number(props.outputVoltage ?? 3.3),
+          dropout: Math.max(0, Number(props.dropoutV ?? 0)), grounded, hasGndPin, name: def.name, srcK: -1,
+        });
+        if (!hasGndPin) {
+          faults.push({
+            id: `regulator-fixed-adj-${comp.id}`,
+            severity: 'warning',
+            title: `${def.name}: output is fixed, the ADJ divider is ignored`,
+            detail: `This simulator does not model the adjust feedback yet, so the output stays at ${Number(props.outputVoltage ?? 3.3)} V whatever is wired to ADJ. Do not trust this output voltage.`,
+            nodeIds: [comp.id],
+          });
+        }
         voltageSources.push({
           nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')),
           voltage: Number(props.outputVoltage ?? 3.3),
-          label: comp.id,
+          label,
           ownerId: comp.id,
         });
       }
@@ -696,8 +731,9 @@ export function solveCircuitElectricalNetwork(
   // True MNA voltage-source rows: each source gets a branch-current unknown (no fake series resistance).
   const sourceList = [...netSourceMap.entries()]
     .filter(([nIdx]) => nIdx > 0)
-    .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label }));
+    .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label, nRef: 0 }));
   for (const t of timerList) t.srcK = sourceList.findIndex((x) => x.label === t.label);
+  for (const r of regulatorList) r.srcK = sourceList.findIndex((x) => x.label === r.label);
   // matrixSize is declared after the device lists below (op-amps add branch rows).
 
   // Shockley junctions (diode, LED, zener): the I(V) curve is pinned through the catalog's
@@ -856,7 +892,8 @@ export function solveCircuitElectricalNetwork(
       if (a > 0) dcSafeNodes.add(a);
     };
     // One-terminal sources and op-amp outputs are ground-referenced by construction.
-    for (const src of voltageSources) gnd(src.nodePos);
+    // A regulator's own OUT is not a ground reference for its GND pin; it is added below once its GND is shown to reach ground.
+    for (const src of voltageSources) if (!src.label.endsWith(':reg')) gnd(src.nodePos);
     for (const o of opampList) gnd(o.nOut);
     // Board pins: drive state is runtime-dependent, so exempt them (never a false fault).
     for (const { board, def } of boardMap.values()) {
@@ -918,10 +955,37 @@ export function solveCircuitElectricalNetwork(
         case 'capacitor':
         case 'power-gnd':
           break; // DC-open, or already node 0
+        case 'regulator':
+          safe(pin('IN'));
+          safe(pin('OUT'));
+          safe(pin('ADJ'));
+          break; // GND is deliberately not exempt: it is checked below
         default:
           for (const p of def.pins) safe(pin(p.id));
       }
     }
+  }
+  // Regulator GND must have a real DC path to ground (a wire to a dangling part is not one). A GND net that touches an unmodelled
+  // device is exempt (never a false fault). Only then does the regulator's OUT count as ground-referenced.
+  // Pass 1: decide every regulator from the same unchanged connectivity snapshot, so the answer does not depend on part order.
+  for (const r of regulatorList) {
+    if (r.hasGndPin) r.grounded = r.nGnd === 0 || dcSafeNodes.has(r.nGnd) || dcUf.find(dcKey(r.nGnd)) === dcUf.find(DC_GND);
+  }
+  // Pass 2: report, and only now touch the sets. The GND-net exemption below only silences a duplicate floating-subnet warning;
+  // it is never read as evidence that a node is grounded.
+  for (const r of regulatorList) {
+    if (r.hasGndPin && !r.grounded) {
+      faults.push({
+        id: `regulator-no-ground-${r.id}`,
+        severity: 'critical',
+        title: `${r.name}: GND pin has no path to ground`,
+        detail: 'A linear regulator needs its ground pin connected to the circuit ground. A wire to a part whose other end is open does not count. The output is off (0 V) here.',
+        nodeIds: [r.id],
+      });
+    }
+    if (r.hasGndPin && r.nGnd > 0) dcSafeNodes.add(r.nGnd);
+    const k = voltageSources.find((x) => x.label === r.label);
+    if (k && k.nodePos > 0 && r.grounded) dcUf.union(dcKey(k.nodePos), DC_GND);
   }
   const floatingNodes = new Set<number>();
   for (let n = 1; n <= numNodes; n++) {
@@ -1022,6 +1086,13 @@ export function solveCircuitElectricalNetwork(
       }
       if (!high && t.nDisch > 0) stampResistor(t.nDisch, 0, 19);
     }
+    for (const r of regulatorList) {
+      if (r.srcK < 0) continue;
+      const sk = sourceList[r.srcK];
+      // The output is referenced to the regulator's own GND pin: V(OUT) - V(GND) = min(set, Vin - Vgnd - dropout), so a lifted GND lifts OUT.
+      sk.nRef = r.grounded && r.hasGndPin ? r.nGnd : 0;
+      sk.voltage = r.grounded ? Math.max(0, Math.min(r.vSet, nodeV[r.nIn] - nodeV[r.nGnd] - r.dropout)) : 0;
+    }
     for (const o of logicOutList) {
       const k = sourceList.findIndex((x) => x.label === o.label);
       if (k >= 0) sourceList[k].voltage = o.high ? Math.max(0, nodeV[o.nVcc] || 0) : 0;
@@ -1033,6 +1104,7 @@ export function solveCircuitElectricalNetwork(
       const row = numNodes + k;
       G[j][row] += 1;
       G[row][j] += 1;
+      if (src.nRef > 0) G[row][src.nRef - 1] -= 1; // floating reference (regulator OUT - GND): constrains the difference, branch current enters OUT only
       I[row] = src.voltage;
     });
 
@@ -1623,6 +1695,17 @@ export function solveCircuitElectricalNetwork(
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  for (const r of regulatorList) {
+    if (r.grounded && r.dropout > 0 && nodeV[r.nIn] - nodeV[r.nGnd] < r.vSet + r.dropout - 0.01) {
+      faults.push({
+        id: `regulator-dropout-${r.id}`,
+        severity: 'warning',
+        title: `${r.id}: input too low for ${r.vSet} V out`,
+        detail: `The input is ${(nodeV[r.nIn] - nodeV[r.nGnd]).toFixed(2)} V. This regulator needs about ${(r.vSet + r.dropout).toFixed(2)} V in (set voltage plus ${r.dropout} V dropout), so the output follows the input minus the dropout.`,
+        nodeIds: [r.id],
+      });
+    }
+  }
   // Open-collector output that is high (transistor off) with nothing pulling it up: it floats and reads about 0 V. Tell the user why.
   for (const o of opampList) {
     if (o.openCollector && o.nOut > 0 && opampState.get(o.id) === 'high' && Math.abs(nodeV[o.nOut]) < 0.05) {
@@ -1630,7 +1713,7 @@ export function solveCircuitElectricalNetwork(
       faults.push({
         id: `open-collector-floating-${owner}${o.id === owner ? '' : '-2'}`,
         severity: 'warning',
-        title: `${owner}: open-collector output has no pull-up`,
+        title: `${owner}: released output still near 0 V`,
         detail: 'Output released but still near 0 V: the comparator wants the output high, so the output transistor is off. Check that a pull-up resistor goes from the output to the supply and that its supply is on.',
         nodeIds: [owner],
       });
