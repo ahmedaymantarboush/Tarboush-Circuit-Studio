@@ -1,8 +1,14 @@
 # Folder projects
 
-A project folder is any folder with one file at its root: `project.tcs`. It is the same JSON the app already exports and imports, so a folder project and a downloaded project file are the same thing.
+A project folder is any folder with a `project.tcs` file at its root. The folder is shown and edited as it really is: files are files, folders are folders, in their real places (for example `src/main.ino`, `wiring/notes.txt`). `project.tcs` holds only the circuit. Source files are never packed into it.
 
-## Format
+## What is where
+- `project.tcs`: the circuit (boards, parts, wires, name, notes) plus `sourceDirs`, a map from each board's file group to the folder that holds its code. `fileGroups` is written empty.
+- Default folders when `sourceDirs` is missing: `src` for one group, `src/<group id>` for several.
+- Everything else in the folder (docs, wiring notes, images, a README) is just files in the tree. The tree hides `.git` and `node_modules`.
+- A plain exported `.tcs` file (single-file project) keeps its sources inside, as before. Opening a legacy `project.tcs` that still has `fileGroups` works; the first save writes those files out as real files and empties `fileGroups`.
+
+## Format of project.tcs
 - Path: `<folder>/project.tcs`. A `project.tcs` in a subfolder is ignored.
 - Content: the normal project JSON, read through `normalizeTcsProject` (so older files still open).
 - Written with 2-space indent, a fixed top-level key order, nested keys sorted, and a trailing newline. The same project always gives the same text, so git diffs show only real changes.
@@ -11,7 +17,10 @@ A project folder is any folder with one file at its root: `project.tcs`. It is t
 
 ## Safety rules
 - Open and save go through the folder backend, so the picked-folder checks apply: no `.git` or `node_modules`, no traversal, size caps.
-- A save never overwrites a change made outside the app (a git pull, an editor). The app remembers a hash of the file as last read or written. If the file differs, the result is `conflict` and nothing is written. The UI then offers: reload from disk, save as a copy, or keep mine (force).
+- Save writes only what changed: project.tcs if the circuit changed, and each source file whose text changed. Nothing is deleted by a save; deleting is an explicit tree action that the UI must confirm.
+- Tree actions (create file, create folder, rename, delete) refuse to overwrite, stay inside the folder, and refuse `.git` and `node_modules`. Deleting a folder that contains a `.git` or `node_modules` anywhere inside is refused.
+- Binary files (with NUL bytes) are not loaded as source text.
+- A save never overwrites a change made outside the app (a git pull, an editor). The app remembers a hash of the file as last read or written. If any file to be written differs, the result is `conflict` with the list of paths and nothing at all is written. The UI then offers: reload from disk, save as a copy, or keep mine (force).
 - Conflicts are also reported if the file appeared or disappeared since the last open or save.
 - The read-only web folder can open a project but never saves (`read-only`).
 - An unreadable or non-project file gives `invalid` with a short message and is never modified.

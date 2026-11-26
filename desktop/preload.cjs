@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('tarboushDesktop', {
     read: (p) => ipcRenderer.invoke('folder:read', p),
     write: (p) => ipcRenderer.invoke('folder:write', p),
     scan: (p) => ipcRenderer.invoke('folder:scan', p),
+    mkdir: (p) => ipcRenderer.invoke('folder:mkdir', p),
+    remove: (p) => ipcRenderer.invoke('folder:remove', p),
+    rename: (p) => ipcRenderer.invoke('folder:rename', p),
   },
   vcs: {
     clone: (p) => ipcRenderer.invoke('vcs:clone', p),

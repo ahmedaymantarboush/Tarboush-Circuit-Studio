@@ -53,6 +53,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     name: String(raw?.name ?? 'Untitled Circuit'),
     boards,
     fileGroups: raw?.fileGroups && typeof raw.fileGroups === 'object' ? raw.fileGroups : {},
+    sourceDirs: cleanSourceDirs(raw?.sourceDirs),
     components: Array.isArray(raw?.components) ? raw.components : [],
     wires: Array.isArray(raw?.wires) ? raw.wires.map((w: any) => cleanWireWaypoints(w, diagnostics)) : [],
     activeBoardId: String(raw?.activeBoardId ?? boards[0]?.id ?? ''),
@@ -63,6 +64,19 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
   };
 
   return { project, diagnostics };
+}
+
+/** Folder projects: group id -> relative folder. Anything that is not a plain relative path inside the project is dropped. */
+function cleanSourceDirs(v: any): Record<string, string> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, d] of Object.entries(v)) {
+    if (typeof d !== 'string' || d === '' || d.includes('\0') || d.startsWith('/') || d.startsWith('\\') || /^[A-Za-z]:/.test(d)) continue;
+    const segs = d.replace(/\\/g, '/').split('/').filter((s) => s && s !== '.');
+    if (segs.length === 0 || segs.some((s) => s === '..' || s.toLowerCase() === '.git' || s.toLowerCase() === 'node_modules')) continue;
+    out[k] = segs.join('/');
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export const MAX_WIRE_WAYPOINTS = 64;
