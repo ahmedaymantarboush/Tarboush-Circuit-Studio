@@ -4535,17 +4535,51 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (text.length + 1 > dst.length) return this.libcFail(name, `would write ${text.length + 1} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
         for (let i = 0; i < text.length; i++) dst[i] = (dst as any).__chr ? mkChar(text.charCodeAt(i)) : text.charCodeAt(i);
         dst[text.length] = 0;
-        return base >= 2 && base <= maxBase ? dst : 0; // NULL for a bad base
+        return base >= 2 && base <= maxBase || (isLong && esp) ? dst : 0; // arduino-esp32 ltoa/ultoa write "" and return the buffer for a bad base; the others return NULL (UNVERIFIED for avr-libc)
       }
       case 'dtostrf': {
         // dtostrf(val, width, prec, buf): fixed notation, right-justified to width (a negative width left-justifies)
         const dst = args[3];
         if (!Array.isArray(dst) || ((dst as any).__esz ?? 1) !== 1) return this.libcFail(name, 'destination must be a char array', 0);
-        const prec = Math.max(0, Math.min(20, Math.trunc(n(2))));
-        const v = n(0);
-        let text = Number.isFinite(v) ? v.toFixed(prec) : Number.isNaN(v) ? 'nan' : v > 0 ? 'inf' : '-inf';
         const w = Math.trunc(n(1));
-        if (Math.abs(w) > text.length) text = w < 0 ? text.padEnd(-w) : text.padStart(w);
+        let text: string;
+        if (this.boardDef.family !== 'avr8') {
+          // arduino-esp32 stdlib_noniso.c (opened): the same steps in doubles. nan/inf are bare, a negative width pads nothing,
+          // the value gets +0.5 unit of the last digit and the digits are cut one at a time. prec is an unsigned int there.
+          const rawPrec = Math.trunc(n(2));
+          if (!(rawPrec >= 0 && rawPrec <= 40)) return this.libcFail(name, 'the precision must be between 0 and 40 (the library takes an unsigned int, so a negative one would loop for billions of digits and overflow the buffer)', 0);
+          let num = n(0);
+          if (Number.isNaN(num)) text = 'nan';
+          else if (!Number.isFinite(num)) text = 'inf';
+          else {
+            const neg = num < 0;
+            let fillme = w - (rawPrec > 0 ? rawPrec + 1 : 0) - (neg ? 1 : 0);
+            if (neg) num = -num;
+            let rounding = 2.0;
+            for (let i = 0; i < rawPrec; i++) rounding *= 10.0;
+            num += 1.0 / rounding;
+            let tenpow = 1.0;
+            let digitcount = 1;
+            while (num >= 10.0 * tenpow) { tenpow *= 10.0; digitcount++; }
+            num /= tenpow;
+            fillme -= digitcount;
+            text = ' '.repeat(Math.max(0, fillme)) + (neg ? '-' : '');
+            let left = digitcount + rawPrec;
+            while (left-- > 0) {
+              let digit = Math.trunc(num);
+              if (digit > 9) digit = 9;
+              text += String(digit);
+              if (left === rawPrec && rawPrec > 0) text += '.';
+              num -= digit;
+              num *= 10.0;
+            }
+          }
+        } else {
+          const prec = Math.max(0, Math.min(20, Math.trunc(n(2))));
+          const v = n(0);
+          text = Number.isFinite(v) ? v.toFixed(prec) : Number.isNaN(v) ? 'nan' : v > 0 ? 'inf' : '-inf';
+          if (Math.abs(w) > text.length) text = w < 0 ? text.padEnd(-w) : text.padStart(w);
+        }
         if (text.length + 1 > dst.length) return this.libcFail(name, `would write ${text.length + 1} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
         for (let i = 0; i < text.length; i++) dst[i] = (dst as any).__chr ? mkChar(text.charCodeAt(i)) : text.charCodeAt(i);
         dst[text.length] = 0;
