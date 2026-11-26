@@ -825,6 +825,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Pins 1 anode, 2 cathode, 3 emitter, 4 collector; VF 1.2 typ and 1.4 max V at IF 20 mA; IC 2.5 to 30 mA at IF 5 mA and VCE 5 V; CTR 50 to 600 percent at IF 5 mA; VCE(sat) 0.1 typ and 0.2 max V at IF 20 mA, IC 1 mA; BVCEO 80 V; Viso 5.0 kV rms; CTR variation may increase below IF 1 mA. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Adafruit Badger 2350 product page (RM2 Wi-Fi and Bluetooth)",
+      "url": "https://www.adafruit.com/product/6464",
+      "licence": "proprietary (Adafruit product page)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for facts only: RM2 module (CYW43439) gives Wi-Fi and Bluetooth, 2.7in e-paper, RP2350A at 250MHz. No text copied."
+    },
+    {
+      "name": "Pimoroni Badger 2350 product page (2.7in e-paper, 250MHz)",
+      "url": "https://shop.pimoroni.com/products/badger-2350",
+      "licence": "proprietary (Pimoroni product page)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for facts only: 2.7in four-level greyscale e-paper, RP2350A at 250MHz. No text copied."
     }
   ]
 }
