@@ -1,0 +1,53 @@
+// Bounds how many esp32sim workers can exist: one per board, MAX_WORKERS in total. A refused request returns null and the
+// caller keeps the built-in runner. Pure logic: the Worker itself is created by an injected function.
+import type { BoardDefinition, TcsBoard } from '../../types/circuit';
+import { AsyncEsp32Runner, type WorkerPort } from './asyncRunner';
+import { LIMITS } from './workerEntry';
+
+export const MAX_WORKERS = 4;
+
+export class WorkerSlots {
+  private readonly held = new Map<string, symbol>();
+  constructor(private readonly max: number = MAX_WORKERS) {
+    if (!Number.isInteger(max) || max < 1) throw new Error('worker slot limit must be a positive integer');
+  }
+  live(): number { return this.held.size; }
+  /** Returns a release function, or null when the board already holds a worker or the total is full. */
+  acquire(boardId: string): (() => void) | null {
+    if (this.held.has(boardId) || this.held.size >= this.max) return null;
+    const token = Symbol(boardId);
+    this.held.set(boardId, token);
+    return () => { if (this.held.get(boardId) === token) this.held.delete(boardId); };
+  }
+}
+
+export interface WorkerRunnerDeps {
+  slots: WorkerSlots;
+  /** The verified esp32sim.wasm bytes, or null when the engine is not available. */
+  getWasm: () => Uint8Array | null;
+  createPort: () => WorkerPort;
+  pinsFor: (board: TcsBoard, def: BoardDefinition) => { outputPins: number[]; inputPins: number[] };
+}
+
+/** Builds the primary runner for one board, or null (no slot, no wasm, bad sizes, port failure). Nothing is left held on null. */
+export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard, def: BoardDefinition, app: Uint8Array) => AsyncEsp32Runner | null {
+  return (board, def, app) => {
+    if (app.length === 0 || app.length > LIMITS.appBytes) return null;
+    let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
+    try { wasm = d.getWasm(); pins = d.pinsFor(board, def); } catch { return null; } // before any slot or worker exists
+    if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
+    const release = d.slots.acquire(board.id);
+    if (!release) return null;
+    let port: WorkerPort;
+    try { port = d.createPort(); } catch { release(); return null; }
+    const wrapped: WorkerPort = {
+      postMessage: (m) => port.postMessage(m),
+      get onmessage() { return port.onmessage; }, set onmessage(f) { port.onmessage = f; },
+      get onerror() { return port.onerror; }, set onerror(f) { port.onerror = f; },
+      terminate: () => { release(); return port.terminate?.(); },
+    };
+    try {
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, board: 'esp32c3', app, wasm, outputPins: pins.outputPins, inputPins: pins.inputPins });
+    } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
+  };
+}

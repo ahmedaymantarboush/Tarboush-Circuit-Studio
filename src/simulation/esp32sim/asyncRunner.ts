@@ -81,7 +81,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.readyP = new Promise((res, rej) => { this.resolveReady = res; this.rejectReady = rej; });
     this.readyP.catch(() => undefined);
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
-    o.port.onerror = (e) => this.fail(e instanceof Error ? e : new Error(String((e as { message?: string })?.message ?? e)));
+    o.port.onerror = (e) => this.fail(new Error(String((e as { message?: string })?.message ?? e).slice(0, MAX_ERROR_CHARS)), true); // a native error ends the worker: terminate and let the owner release it
     this.arm(o.readyTimeoutMs ?? 20000, 'The ESP32 worker did not become ready in time');
     o.port.postMessage({ cmd: 'init', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3 });
   }
