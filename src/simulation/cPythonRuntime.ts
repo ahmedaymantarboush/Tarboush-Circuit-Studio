@@ -63,6 +63,7 @@ type ValKind = 'c' | 'i' | 'f' | 'b' | 'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i3
 interface Token {
   type: 'id' | 'num' | 'str' | 'op' | 'punct' | 'eof';
   long?: boolean;
+  uns?: boolean;
   value: string;
   line: number;
   /** A one-character 'x' literal: a C char, not a string. */
@@ -70,7 +71,7 @@ interface Token {
 }
 
 type ExprNode =
-  | { kind: 'num'; value: number; float?: boolean; long?: boolean; single?: boolean }
+  | { kind: 'num'; value: number; float?: boolean; long?: boolean; uns?: boolean; single?: boolean }
   | { kind: 'str'; value: string }
   | { kind: 'chr'; value: number }
   | { kind: 'id'; name: string }
@@ -506,8 +507,9 @@ function tokenizeC(code: string): Token[] {
       }
       let longSuffix = false;
       let floatSuffix = false;
-      while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[lL]/.test(code[i])) longSuffix = true; if (/[fF]/.test(code[i]) && !/^0[xXbB]/.test(num)) floatSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
-      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}), ...(floatSuffix ? { single: true } : {}) });
+      let unsSuffix = false;
+      while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[uU]/.test(code[i])) unsSuffix = true; if (/[lL]/.test(code[i])) longSuffix = true; if (/[fF]/.test(code[i]) && !/^0[xXbB]/.test(num)) floatSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
+      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}), ...(unsSuffix && !/^0[xXbB]/.test(num) ? { uns: true } : {}), ...(floatSuffix ? { single: true } : {}) });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -1279,7 +1281,7 @@ class CParser {
       else if (t.value.startsWith('0b') || t.value.startsWith('0B')) val = parseInt(t.value.slice(2), 2);
       else val = parseFloat(t.value);
       const isFloat = !/^0[xXbB]/.test(t.value) && /[.eE]|[fF]$/.test(t.value);
-      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(isFloat && (t as any).single ? { single: true } : {}), ...(t.long ? { long: true } : {}) };
+      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(isFloat && (t as any).single ? { single: true } : {}), ...(t.long ? { long: true } : {}), ...(t.uns ? { uns: true } : {}) };
     }
     if (t.type === 'str') {
       if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
@@ -2930,6 +2932,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private wrapExpr(e: ExprNode, v: number, scope: Map<string, any>): number {
     if (!Number.isInteger(v) || (v >= 0 && v < 2 ** (this.intBits - 1))) return v;
     const k = this.promotedKind(e, scope);
+    if (k === 'ulong') return wrapWidth('u32', v, this.intBits);
     return k === 'int' || k === 'uint' ? wrapWidth(k, v, this.intBits) : v;
   }
 
@@ -3003,14 +3006,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return scope.has(k) ? scope.get(k) : this.globalScope.get(k);
   }
 
-  private promoteWk(wk: ValKind | undefined): 'int' | 'uint' | 'long' | undefined {
+  private promoteWk(wk: ValKind | undefined): 'int' | 'uint' | 'long' | 'ulong' | undefined {
     const bits = this.intBits;
     if (!wk) return undefined;
     if (wk === 'b' || wk === 'u8' || wk === 'i8' || wk === 'i16' || wk === 'int') return 'int';
     if (wk === 'u16') return bits > 16 ? 'int' : 'uint';
     if (wk === 'uint') return 'uint';
     if (wk === 'i32') return bits === 32 ? 'int' : 'long';
-    if (wk === 'u32') return bits === 32 ? 'uint' : 'long';
+    if (wk === 'u32') return bits === 32 ? 'uint' : 'ulong';
     return undefined;
   }
 
@@ -3018,11 +3021,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * C integer promotion of an expression: 'int' / 'uint' (plain int width of this board, wraps), 'long' (wider, not wrapped here),
    * undefined when a declared type is not known. Used so int arithmetic overflows like the board's int (16-bit on AVR).
    */
-  private promotedKind(e: ExprNode, scope: Map<string, any>): 'int' | 'uint' | 'long' | undefined {
+  private promotedKind(e: ExprNode, scope: Map<string, any>): 'int' | 'uint' | 'long' | 'ulong' | undefined {
     const bits = this.intBits;
     switch (e.kind) {
       case 'num': {
         if (e.float || !Number.isInteger(e.value)) return undefined;
+        if (e.uns) return bits === 32 ? 'uint' : e.long || e.value > 0xffff ? 'ulong' : 'uint'; // 5U, 100000UL: unsigned (on 32-bit boards unsigned long is unsigned int)
         if (e.long) return 'long';
         return Math.abs(e.value) <= 2 ** (bits - 1) - 1 ? 'int' : 'long';
       }
@@ -3046,12 +3050,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (e.op === '<<' || e.op === '>>') return a;
         const b = this.promotedKind(e.right, scope);
         if (!a || !b) return undefined;
+        if (a === 'ulong' || b === 'ulong') return 'ulong';
         if (a === 'long' || b === 'long') return 'long';
         return a === 'uint' || b === 'uint' ? 'uint' : 'int';
       }
       case 'call': {
         if (e.callee.kind !== 'id') return undefined;
-        if (e.callee.name === 'millis' || e.callee.name === 'micros') return 'long';
+        if (e.callee.name === 'millis' || e.callee.name === 'micros') return bits === 16 ? 'ulong' : 'uint'; // unsigned long
         return this.promoteWk(this.functions.get(e.callee.name)?.retTy); // a user function's result by its declared return type
       }
       default: return undefined;
