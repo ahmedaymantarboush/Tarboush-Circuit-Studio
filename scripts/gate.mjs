@@ -1,8 +1,10 @@
 // Local quality gate. No GitHub Actions: run `npm run gate` before every commit/PR.
 //   npm run gate            all steps
 //   npm run gate -- --fast  skip the production build
+//   npm run gate:static | gate:unit-1 | gate:unit-2   one part each (every part is under 2 minutes); together they equal the full gate
 import { spawnSync } from 'node:child_process';
 import { scrubGateEnv } from './gate-env.mjs';
+import { buildSteps } from './gate-plan.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 
@@ -11,18 +13,10 @@ const porcelain = () => { const r = spawnSync('git', ['status', '--porcelain', '
 const treeBefore = porcelain();
 
 const fast = process.argv.includes('--fast');
-const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-const node = process.execPath;
-const steps = [
-  ['typecheck', npx, ['tsc', '-b']],
-  ['lint', node, ['scripts/lint.mjs']],
-  ['ledgers', node, ['scripts/check-ledgers.mjs']],
-  ['known-gaps self-test', node, ['scripts/known-gaps.check.mjs']],
-  ['parts', node, ['scripts/check-parts.mjs']],
-  ['unit tests', npx, ['vitest', 'run', '--exclude', 'src/__tests__/golden/**', '--exclude', '**/node_modules/**']],
-  ['golden circuits', npx, ['vitest', 'run', 'src/__tests__/golden']],
-  ...(fast ? [] : [['build', npx, ['vite', 'build']]]),
-];
+const onlyArg = process.argv.find((a) => a.startsWith('--only='));
+const only = onlyArg ? onlyArg.slice('--only='.length) : undefined;
+let steps;
+try { steps = buildSteps({ fast, only }); } catch (e) { console.error(e.message); process.exit(2); }
 
 const results = [];
 for (const [name, cmd, args] of steps) {
@@ -43,5 +37,5 @@ if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && res
 console.log('\n=== gate summary ===');
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
 const failed = results.some((r) => !r.ok) || results.filter((r) => r.name !== 'tree untouched by tests').length < steps.length;
-console.log(failed ? '\nGATE FAILED' : '\nGATE PASSED');
+console.log(failed ? '\nGATE FAILED' : only ? `\nGATE PART PASSED: ${only} (not the full gate: run all three parts, or npm run gate)` : '\nGATE PASSED');
 process.exit(failed ? 1 : 0);
