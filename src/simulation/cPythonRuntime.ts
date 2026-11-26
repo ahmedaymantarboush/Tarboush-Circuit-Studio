@@ -2168,7 +2168,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (fnName === 'gpio_isr_handler_add' && argNodes[1]?.kind === 'id') {
         const gpio = Number(args[0] ?? 0);
-        this.isrs.set(gpio, { fn: argNodes[1].name, mask: this.intrType.get(gpio) ?? 0, last: this.readGpioDigital(gpio) });
+        this.isrs.set(gpio, { fn: argNodes[1].name, mask: this.isrMask(this.intrType.get(gpio) ?? 0), last: this.readGpioDigital(gpio) });
         return 0;
       }
       // bitSet / bitClear / bitWrite change their first argument (an Arduino macro on an lvalue)

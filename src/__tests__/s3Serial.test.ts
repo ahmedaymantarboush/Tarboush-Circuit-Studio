@@ -100,3 +100,18 @@ void loop(){ ${src} delay(10); }`, (x) => x.sendSerialInput('esp', input), 6)).f
     expect(q.length).toBe(4096);
   });
 });
+
+describe('Serial2 TX log and parseInt stop rules', () => {
+  it('the TX log keeps only the last 4096 characters', () => {
+    const chunk = 'a'.repeat(1000);
+    const e = run2(`void setup(){ Serial.begin(115200); ${('Serial2.print("' + chunk + '"); ').repeat(5)}Serial2.print("END"); } void loop(){ delay(10); }`, () => {}, 2);
+    const tx: string = rt(e).getUartTx(2);
+    expect(tx.length).toBe(4096);
+    expect(tx.endsWith('aEND')).toBe(true);
+  });
+  it("parseInt('5-3') stops at 5, then reads -3", () => {
+    const l = lines(run2(`void setup(){ Serial.begin(115200); }
+void loop(){ if (Serial.available()) { Serial.println(Serial.parseInt()); } delay(10); }`, (x) => x.sendSerialInput('esp', '5-3'), 6)).filter((x) => !x.startsWith('>'));
+    expect(l.slice(0, 2)).toEqual(['5', '-3']);
+  });
+});
