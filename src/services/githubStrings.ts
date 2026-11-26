@@ -26,7 +26,7 @@ export const EN = {
   e403: 'GitHub said no. Make sure the token can read and write Contents on this repository.',
   e404: 'GitHub could not find that repository, or the token cannot see it.',
   eFF: 'GitHub has newer changes. Pull first, then push again.',
-  fallback: 'Something went wrong.',
+  fallback: 'Something went wrong. Check your internet, then try again.',
   sessionOnly: 'OS secure storage is not available here, so the token is kept in memory for this session only and is not saved to disk. You will need to enter it again next time.',
 } as const;
 
@@ -55,7 +55,7 @@ export const AR: Record<StrKey, string> = {
   e403: 'جيت هاب رفض. اتأكد إن الرمز يقدر يقرا ويكتب Contents على المستودع ده.',
   e404: 'جيت هاب مالقاش المستودع ده، أو الرمز مش شايفه.',
   eFF: 'جيت هاب فيه تعديلات أحدث. هات الجديد الأول وبعدين ابعت تاني.',
-  fallback: 'حصل خطأ.',
+  fallback: 'حصل خطأ. اتأكد من النت وحاول تاني.',
   sessionOnly: 'التخزين الآمن بتاع النظام مش متاح هنا، فالرمز بيتحفظ في الذاكرة لحد ما تقفل البرنامج بس، ومش بيتكتب على القرص. هتحتاج تدخله تاني المرة الجاية.',
 };
 
