@@ -278,6 +278,39 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Implement setBrightness (brightness scaling at show), ColorHSV, gamma32 and rainbow to match the Adafruit NeoPixel library, tests first.",
       "added": "2026-11-26"
+    },
+    {
+      "id": "fw-ref-global-element-direct-read",
+      "summary": "Reference parameters: a global array element or struct member passed by reference and also read directly in the function body can show a stale value. This is a silent gap, no notice is shown.",
+      "nextStep": "Alias the reference to its storage slot so direct reads and writes see the same value, tests first.",
+      "area": "firmware",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/refParams.test.ts",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-ref-var-and-address",
+      "summary": "Reference parameters: a variable passed by reference while its address is also taken in the same function is not kept in sync. Silent gap, no notice.",
+      "nextStep": "Track the address-of alias together with the reference, tests first.",
+      "area": "firmware",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/refParams.test.ts",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-ref-same-element-two-subscripts",
+      "summary": "Reference parameters: two references to the same array element written with different subscript expressions are treated as different storage. Silent gap, no notice.",
+      "nextStep": "Resolve subscripts to a concrete slot before binding the reference, tests first.",
+      "area": "firmware",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/refParams.test.ts",
+      "added": "2026-11-26"
     }
   ]
 }
