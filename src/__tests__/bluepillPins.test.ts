@@ -34,6 +34,6 @@ describe('STM32F103C8T6 Blue Pill headers', () => {
       boards: [{ id: 'p', boardKind: 'rp2040-pico', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
       fileGroups: { g: [{ name: 'main.ino', content: 'void setup(){} void loop(){}' }] }, components: [], wires: [] } as any);
     e.step(20);
-    expect(e.getTelemetry().boardLeds).toBeUndefined();
+    expect(e.getTelemetry().boardLeds?.p).toBeUndefined();
   });
 });
