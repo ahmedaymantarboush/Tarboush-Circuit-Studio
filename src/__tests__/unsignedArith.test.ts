@@ -34,3 +34,27 @@ describe('unsigned long arithmetic', () => {
     expect(run('esp32-s3', 'uint16_t a = 5, b = 10; Serial.println(a - b);').out).toEqual(['-5']);
   });
 });
+
+describe('unsigned follow-ups', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: mixed signed/unsigned comparison converts the signed side to unsigned`, () => {
+      const r = run(board, 'unsigned long u = 5; long s = -1; Serial.println(u > s); Serial.println(s < u); Serial.println(u < s); Serial.println(s > u); unsigned int ui = 5; int si = -1; Serial.println(ui > si); Serial.println(si < ui); Serial.println(ui < si); Serial.println(si == 65535u); Serial.println(u == 5);');
+      expect(r.out).toEqual(['0', '0', '1', '1', '0', '0', '1', board === 'arduino-uno' ? '1' : '0', '1']);
+    });
+    it(`${board}: >> on an unsigned value is logical`, () => {
+      const r = run(board, 'Serial.println(3000000000UL >> 1); Serial.println(3000000000UL >> 31); Serial.println(0x80000000UL >> 4); unsigned long v = 3000000000UL; Serial.println(v >> 1); Serial.println(v << 1);');
+      expect(r.out).toEqual(['1500000000', '1', '134217728', '1500000000', '1705032704']);
+    });
+    it(`${board}: unary minus on an unsigned value wraps`, () => {
+      const r = run(board, 'unsigned long u = 1UL; Serial.println(-u); unsigned long w = 5; Serial.println(-w + 0); Serial.println(~u);');
+      expect(r.out).toEqual(['4294967295', '4294967291', '4294967294']);
+    });
+    it(`${board}: U/UL suffix on hex literals is unsigned`, () => {
+      const r = run(board, 'Serial.println(0xFFFFFFFFUL + 1); Serial.println(0xFFFFFFFFUL);');
+      expect(r.out).toEqual(['0', '4294967295']);
+    });
+  }
+  it('arduino-uno: signed long multiply wraps at 32 bits', () => {
+    expect(run('arduino-uno', 'Serial.println(100000L * 300000L); long a = 100000; long b = 300000; Serial.println(a * b); Serial.println(2147483647L + 1);').out).toEqual(['-64771072', '-64771072', '-2147483648']);
+  });
+});
