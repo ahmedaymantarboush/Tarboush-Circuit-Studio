@@ -13,6 +13,7 @@
 ## Sources
 
 - SD Physical Layer Simplified Specification, SD Association, https://www.sdcard.org/downloads/pls/, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
+- Pin check (2026-11-26): the linked page is the SD Association landing page for the Simplified Specifications, not the specification text, so it does not show the SPI signal list. The module header order CS SCK MOSI MISO VCC GND is UNVERIFIED against a sheet or vendor page; the SPI signal roles (chip select, clock, data in, data out) are standard SD SPI mode.
 
 ## Model
 

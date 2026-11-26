@@ -1281,6 +1281,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "SS-12D00: SPDT, 0.3 A, 50 VDC, contact resistance 30 mohm max, insulation 100 Mohm min, 50,000 cycles min. A vendor page, not a drawing: pin order not given. Referenced not copied; parameters only."
+    },
+    {
+      "name": "CHIRAYIL SciTech DS3231 module (ZS-042) pinout page",
+      "url": "https://chirayilscitech.com/pinouts/ds3231-module/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "ZS-042 header order 32K, SQW, SCL, SDA, VCC, GND; I2C 0x68, EEPROM 0x57; accuracy +-2 ppm. A reference page, not a manufacturer sheet; it says clones may order pins differently. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }

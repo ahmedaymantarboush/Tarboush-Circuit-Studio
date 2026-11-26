@@ -13,6 +13,7 @@
 ## Sources
 
 - RCD1027 vendor specification page, https://makerselectronics.com/product/mini-coin-vibration-motor-rcd1027-1-53-7v/, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
+- Pin check (2026-11-26, vendor page opened): the page gives operating voltage 1.5 to 3.7 V, rated 3 V, rated current 50 mA, 11000 +-2500 rpm, 10 mm x 2.7 mm. It does not say which lead is + (the red + / black - polarity in the catalog is UNVERIFIED). The page is a shop listing, not a manufacturer sheet.
 
 ## Model
 
