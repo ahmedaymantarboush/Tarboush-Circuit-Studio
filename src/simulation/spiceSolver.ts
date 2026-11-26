@@ -1817,7 +1817,7 @@ export function solveCircuitElectricalNetwork(
         id: `enable-unwired-${comp.id}-${en}`,
         severity: 'warning',
         title: `${comp.label ?? comp.id}: ${en} is not connected`,
-        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor. A real L298N module has a jumper that holds ENA/ENB high; this part does not.`,
+        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor.${comp.kind === 'l293d' ? '' : ' A real L298N module has a jumper that holds ENA/ENB high; this part does not.'}`,
         nodeIds: [comp.id],
       });
     }
