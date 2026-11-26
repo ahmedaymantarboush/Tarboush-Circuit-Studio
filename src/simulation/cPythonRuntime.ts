@@ -3677,7 +3677,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const fnName = callee.name;
       // Interrupt handlers are passed by function name
       if (fnName === 'attachInterrupt' && argNodes[1]?.kind === 'id') {
-        const gpio = Number(args[0] ?? 0);
+        let gpio = Number(args[0] ?? 0);
+        const avrTable = this.avrIntTable();
+        if (avrTable) {
+          // AVR attachInterrupt takes the interrupt number (digitalPinToInterrupt(pin)), not the pin
+          const pin = avrTable[Math.trunc(gpio)];
+          if (pin === undefined) return this.libcFail('attachInterrupt', `interrupt number ${Math.trunc(gpio)} does not exist on this board (AVR attachInterrupt takes an interrupt number, use digitalPinToInterrupt(pin) on an interrupt-capable pin); nothing was attached`, 0);
+          gpio = pin;
+        }
         const mode = Number(args[2] ?? 3);
         const mask = this.boardDef.family === 'avr8' ? (mode === 3 ? 1 : mode === 2 ? 2 : mode === 1 ? 3 : 0) : this.isrMask(mode);
         this.isrs.set(gpio, { fn: argNodes[1].name, mask, last: this.readGpioDigital(gpio) });
@@ -4417,6 +4424,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** A call the interpreter does not implement: tell the user once, instead of silently doing nothing. */
+  /**
+   * External interrupt table of the Arduino AVR cores (ArduinoCore-avr variants/standard and variants/mega pins_arduino.h, opened):
+   * standard (Uno, Nano, Pro Mini) 2 -> 0, 3 -> 1; Mega 2 -> 0, 3 -> 1, 18..21 -> 23 - pin. undefined for AVR boards whose variant is not modelled.
+   */
+  private avrIntTable(): Array<number | undefined> | undefined {
+    if (this.boardDef.family !== 'avr8') return undefined;
+    const k = this.boardDef.kind;
+    if (k === 'arduino-uno' || k === 'arduino-nano' || k === 'arduino-pro-mini-5v' || k === 'arduino-pro-mini-3v3') return [2, 3];
+    if (k === 'arduino-mega') return [2, 3, 21, 20, 19, 18];
+    return undefined;
+  }
+
   private reportUnsupported(name: string): void {
     if (C_TYPE_KEYWORDS.has(name) || this.unsupportedSeen.has(name)) return;
     this.unsupportedSeen.add(name);
@@ -4617,8 +4636,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return lo + Math.floor(this.nextRandom() * (hi - lo));
       }
       // ---- interrupts ----
-      case 'digitalPinToInterrupt': return n(0);
-      case 'detachInterrupt': case 'gpio_isr_handler_remove': this.isrs.delete(n(0)); return 0;
+      case 'digitalPinToInterrupt': {
+        const t = this.avrIntTable();
+        return t ? t.indexOf(Math.trunc(n(0))) : n(0); // NOT_AN_INTERRUPT is -1
+      }
+      case 'detachInterrupt': case 'gpio_isr_handler_remove': {
+        const t = name === 'detachInterrupt' ? this.avrIntTable() : undefined;
+        const pin = t ? t[Math.trunc(n(0))] : n(0);
+        if (pin !== undefined) this.isrs.delete(pin);
+        return 0;
+      }
       case 'noInterrupts': case 'interrupts': case 'cli': case 'sei': case 'gpio_install_isr_service': case 'gpio_uninstall_isr_service':
       case 'gpio_intr_enable': case 'gpio_intr_disable': return 0;
       case 'gpio_set_intr_type': this.intrType.set(n(0), n(1)); { const r = this.isrs.get(n(0)); if (r) r.mask = this.isrMask(n(1)); } return 0;
