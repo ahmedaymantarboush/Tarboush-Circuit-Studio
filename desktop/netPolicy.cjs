@@ -25,15 +25,9 @@ function parseIPv4Strict(s) {
 }
 
 function parseIPv6Strict(s) {
-  if (typeof s !== 'string' || s.includes('%') || !/^[0-9a-fA-F:.]+$/.test(s) || s.length > 45) return null;
-  let tail = null;
-  let str = s;
-  const lastColon = str.lastIndexOf(':');
-  if (str.includes('.')) {
-    tail = parseIPv4Strict(str.slice(lastColon + 1));
-    if (!tail) return null;
-    str = `${str.slice(0, lastColon + 1)}0:0`; // placeholder for the two groups the dotted quad occupies
-  }
+  // Hex groups only. A dotted IPv4 tail inside an IPv6 address (mixed syntax) is ambiguous and is rejected, not interpreted (design 4.2).
+  if (typeof s !== 'string' || !/^[0-9a-fA-F:]+$/.test(s) || s.length > 45) return null;
+  const str = s;
   const halves = str.split('::');
   if (halves.length > 2) return null;
   const toGroups = (h) => (h === '' ? [] : h.split(':'));
@@ -50,9 +44,7 @@ function parseIPv6Strict(s) {
     if (all.length !== 8) return null;
     groups = all;
   }
-  const g = groups.map((x) => parseInt(x, 16));
-  if (tail) { g[6] = (tail[0] << 8) | tail[1]; g[7] = (tail[2] << 8) | tail[3]; }
-  return g;
+  return groups.map((x) => parseInt(x, 16));
 }
 
 const V4_DENY = [

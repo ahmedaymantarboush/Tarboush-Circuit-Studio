@@ -23,6 +23,12 @@ function createGrantStore({ now = Date.now, limits = LIMITS } = {}) {
   /** Token buckets per PROJECT id, not per run: a new run does not get a fresh budget. */
   const buckets = new Map();
   const revokeListeners = [];
+  // Revocation generations. A ticket taken before a slow step (the consent dialog) is honoured afterwards only if no revoke, stop,
+  // project close, quit or hidden-window sweep happened in between, even when there was nothing to revoke at that moment.
+  let allGen = 0;
+  const projGen = new Map();
+  const runGen = new Map();
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
   let nextId = 1;
   let hiddenSince = null;
 
@@ -60,8 +66,24 @@ function createGrantStore({ now = Date.now, limits = LIMITS } = {}) {
         if (!p.ok || !listed.has(p.origin)) throw new Error('grant: a change grant must name an origin that is also in the allowlist');
         mutate.add(p.origin);
       }
-      if (credentials !== null && (!Array.isArray(credentials) || credentials.length > 8 || credentials.some((c) => typeof c !== 'string' || c.length > 64))) throw new Error('grant: bad credential labels');
+      // null means no credentials. A credentials grant names 1 to 8 distinct, non-empty labels; an empty list is refused, never read as "any".
+      if (credentials !== null && (!Array.isArray(credentials) || credentials.length < 1 || credentials.length > 8 || credentials.some((c) => typeof c !== 'string' || c.length < 1 || c.length > 64) || new Set(credentials).size !== credentials.length)) throw new Error('grant: bad credential labels');
       grants.set(keyOf(projectId, boardId, runId), { projectId, boardId, runId, allow, mutate, credentials: credentials === null ? null : new Set(credentials) });
+    },
+    /** Take a ticket for a run before something slow (the native dialog). */
+    ticket({ projectId, boardId, runId }) {
+      const key = keyOf(projectId, boardId, runId);
+      return { projectId, boardId, runId, all: allGen, proj: projGen.get(projectId) || 0, run: runGen.get(key) || 0 };
+    },
+    ticketCurrent(t) {
+      return !!t && t.all === allGen && t.proj === (projGen.get(t.projectId) || 0) && t.run === (runGen.get(keyOf(t.projectId, t.boardId, t.runId)) || 0);
+    },
+    /** Create the grant only if the ticket is still current. Returns whether it was created. */
+    grantIfCurrent(t, g) {
+      if (!store.ticketCurrent(t)) return false;
+      if (g.projectId !== t.projectId || g.boardId !== t.boardId || g.runId !== t.runId) return false;
+      store.grant(g);
+      return true;
     },
     has(projectId, boardId, runId) { return grants.has(keyOf(projectId, boardId, runId)); },
     /** What the grant covers, for the UI. Never contains credentials. */
@@ -73,7 +95,7 @@ function createGrantStore({ now = Date.now, limits = LIMITS } = {}) {
      * Admit one request. Returns { ok:true, id, url, method, headers, deadlineMs } and counts it as active until end(id), or a refusal.
      * `abort` is called when the grant is revoked, the run stops or the app quits.
      */
-    begin({ projectId, boardId, runId, method, url, headers = {}, bodyBytes = 0, abort }) {
+    begin({ projectId, boardId, runId, method, url, headers = {}, bodyBytes = 0, credentialLabel, abort }) {
       if (typeof abort !== 'function') return fail('abort callback required', 'bad-request');
       store.sweep();
       const g = grants.get(keyOf(projectId, boardId, runId));
@@ -82,8 +104,11 @@ function createGrantStore({ now = Date.now, limits = LIMITS } = {}) {
       if (!u.ok) return fail(u.reason, 'blocked');
       const m = policy.checkMethod(method, { mutateGranted: g.mutate.has(u.origin) });
       if (!m.ok) return fail(m.reason, 'blocked');
-      const h = policy.checkHeaders(headers, { credentialsGranted: g.credentials !== null });
+      // A credential header names the credential it uses by label. The label must be one the user saw in the dialog.
+      const labelOk = typeof credentialLabel === 'string' && g.credentials !== null && g.credentials.has(credentialLabel);
+      const h = policy.checkHeaders(headers, { credentialsGranted: labelOk });
       if (!h.ok) return fail(h.reason, 'blocked');
+      if (credentialLabel !== undefined && !labelOk) return fail('credential label is not part of this grant', 'blocked');
       if (!Number.isInteger(bodyBytes) || bodyBytes < 0 || bodyBytes > limits.requestBodyBytes) return fail('request body over 256 KiB', 'too-large');
       if (method === 'GET' && bodyBytes !== 0) return fail('a GET carries no body', 'blocked');
       if (active.size >= limits.activeGlobal) return fail('too many requests at once', 'busy');
@@ -102,17 +127,20 @@ function createGrantStore({ now = Date.now, limits = LIMITS } = {}) {
     /** Revoke one grant (a stopped run) and abort what it has in flight. */
     revokeRun(projectId, boardId, runId) {
       const key = keyOf(projectId, boardId, runId);
+      bump(runGen, key);
       const had = grants.delete(key);
       const n = abortWhere((a) => a.key === key);
       if (had || n) notify({ projectId, boardId, runId, aborted: n });
     },
     revokeProject(projectId) {
+      bump(projGen, projectId);
       let had = false;
       for (const [k, g] of [...grants]) if (g.projectId === projectId) { grants.delete(k); had = true; }
       const n = abortWhere((a) => a.projectId === projectId);
       if (had || n) notify({ projectId, aborted: n });
     },
     revokeAll() {
+      allGen++;
       const had = grants.size > 0;
       grants.clear();
       const n = abortWhere(() => true);

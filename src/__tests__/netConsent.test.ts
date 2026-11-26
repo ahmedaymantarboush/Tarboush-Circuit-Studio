@@ -9,9 +9,9 @@ const { createGrantStore } = req('../../desktop/netGrants.cjs');
 const IDS = { projectId: 'p1', boardId: 'b1', runId: 'r1' };
 const REQ = { origins: ['https://API.example.com', 'mqtts://b.example.com:8883'] };
 function rig(answer: unknown = { response: 0 }, over: Record<string, unknown> = {}) {
-  const store = createGrantStore(); const shown: Array<{ win: unknown; opts: any }> = []; let release: (() => void) | null = null;
-  const dialog = { showMessageBox: (win: unknown, opts: unknown) => { shown.push({ win, opts }); return typeof answer === 'function' ? (answer as any)() : Promise.resolve(answer); } };
   let t = 1000;
+  const store = createGrantStore({ now: () => t }); const shown: Array<{ win: unknown; opts: any }> = []; let release: (() => void) | null = null;
+  const dialog = { showMessageBox: (win: unknown, opts: unknown) => { shown.push({ win, opts }); return typeof answer === 'function' ? (answer as any)() : Promise.resolve(answer); } };
   const svc = createConsentService({ dialog, store, now: () => t, ...over });
   return { store, shown, svc, ask: (o: Record<string, unknown> = {}) => svc.request({ win: 'W', ids: IDS, request: REQ, ...o }), tick: (ms: number) => { t += ms; }, release: () => release?.(), setRelease: (f: () => void) => { release = f; } };
 }
@@ -19,7 +19,7 @@ function rig(answer: unknown = { response: 0 }, over: Record<string, unknown> = 
 describe('normalizeRequest', () => {
   it('returns canonical origins', () => expect(normalizeRequest(REQ)).toEqual({ origins: ['https://api.example.com:443', 'mqtts://b.example.com:8883'], mutateOrigins: [], credentials: null }));
   it('refuses bad input before any dialog', () => {
-    for (const r of [{ origins: [] }, { origins: 'https://a.com' }, { origins: Array.from({ length: 9 }, (_, i) => `https://a${i}.com`) }, { origins: ['http://a.com'] }, { origins: ['https://a.com/x'] }, { origins: ['https://u@a.com'] }, { origins: ['https://a.com'], mutateOrigins: ['https://b.com'] }, { origins: ['https://a.com'], credentials: [''] }, { origins: ['https://a.com'], credentials: 'k' }, { origins: ['https://a.com'], credentials: Array(9).fill('k') }, { origins: ['https://10.0.0.1'] }])
+    for (const r of [{ origins: [] }, { origins: 'https://a.com' }, { origins: Array.from({ length: 9 }, (_, i) => `https://a${i}.com`) }, { origins: ['http://a.com'] }, { origins: ['https://a.com/x'] }, { origins: ['https://u@a.com'] }, { origins: ['https://a.com'], mutateOrigins: ['https://b.com'] }, { origins: ['https://a.com'], credentials: [''] }, { origins: ['https://a.com'], credentials: [] }, { origins: ['https://a.com'], credentials: ['a', 'a'] }, { origins: ['https://a.com'], credentials: ['x'.repeat(65)] }, { origins: ['https://a.com'], credentials: ['a\n', 'a\r'] }, { origins: ['https://a.com'], credentials: 'k' }, { origins: ['https://a.com'], credentials: Array(9).fill('k') }, { origins: ['https://10.0.0.1'] }])
       expect(() => normalizeRequest(r), JSON.stringify(r)).toThrow();
     expect(() => normalizeRequest({ origins: Array.from({ length: 8 }, (_, i) => `https://a${i}.com`) })).not.toThrow();
   });
@@ -86,5 +86,45 @@ describe('createConsentService', () => {
   it('invalid requests do not use the per-minute budget', async () => {
     const r = rig({ response: 1 }); for (let i = 0; i < 20; i++) await r.ask({ request: { origins: [] } });
     expect((await r.ask()).reason).toBe('the user did not allow');
+  });
+});
+
+describe('a pending dialog cannot resurrect a revoked session (Security repro on 1d9f34d0)', () => {
+  function deferred() {
+    let resolve!: (v: unknown) => void;
+    const r = rig(() => new Promise((res) => { resolve = res; }), { maxPerMinute: 50 });
+    return { r, answer: (v: unknown) => resolve(v) };
+  }
+  const cases: Array<[string, (r: ReturnType<typeof rig>) => void]> = [
+    ['revokeRun of the same run', (r) => r.store.revokeRun('p1', 'b1', 'r1')],
+    ['revokeProject of the same project', (r) => r.store.revokeProject('p1')],
+    ['revokeAll', (r) => r.store.revokeAll()],
+    ['hidden window past 5 minutes (sweep)', (r) => { r.store.setHidden(true); r.tick(0); }],
+  ];
+  for (const [label, revoke] of cases.slice(0, 3)) {
+    it(`Allow after ${label} while the dialog was open grants nothing`, async () => {
+      const { r, answer } = deferred(); const pendingAsk = r.ask(); revoke(r); answer({ response: 0 });
+      const out = await pendingAsk; expect(out.granted).toBe(false); expect(out.reason).toMatch(/revoked|stopped|closed/); expect(r.store.has('p1', 'b1', 'r1')).toBe(false);
+    });
+  }
+  it('a revoke of a DIFFERENT run or project does not cancel the pending request', async () => {
+    const { r, answer } = deferred(); const pendingAsk = r.ask(); r.store.revokeRun('p1', 'b1', 'r2'); r.store.revokeRun('p1', 'b2', 'r1'); r.store.revokeProject('p2'); answer({ response: 0 });
+    expect((await pendingAsk).granted).toBe(true); expect(r.store.has('p1', 'b1', 'r1')).toBe(true);
+  });
+  it('a revoke BEFORE the request starts does not block a fresh request', async () => {
+    const r = rig(); r.store.revokeRun('p1', 'b1', 'r1'); r.store.revokeAll(); expect((await r.ask()).granted).toBe(true);
+  });
+  it('the hidden-window sweep that revokes everything also cancels a pending request', async () => {
+    const { r, answer } = deferred(); const pendingAsk = r.ask(); r.store.setHidden(true); r.tick(5 * 60_000 + 1); r.store.sweep(); answer({ response: 0 });
+    expect((await pendingAsk).granted).toBe(false); expect(r.store.has('p1', 'b1', 'r1')).toBe(false);
+  });
+  it('a stale ticket cannot grant even when called directly', () => {
+    const s = createGrantStore(); const t = s.ticket(IDS); s.revokeRun('p1', 'b1', 'r1');
+    expect(s.grantIfCurrent(t, { ...IDS, origins: ['https://a.com'] })).toBe(false); expect(s.has('p1', 'b1', 'r1')).toBe(false);
+    const t2 = s.ticket(IDS); expect(s.grantIfCurrent(t2, { ...IDS, origins: ['https://a.com'] })).toBe(true);
+  });
+  it('a revoke that happens while the dialog is open and a new run that starts do not mix: the old ticket never grants the new run', async () => {
+    const { r, answer } = deferred(); const pendingAsk = r.ask(); r.store.revokeAll(); r.store.grant({ projectId: 'p1', boardId: 'b1', runId: 'r1', origins: ['https://other.example.com'] }); answer({ response: 0 });
+    expect((await pendingAsk).granted).toBe(false); expect(r.store.describe('p1', 'b1', 'r1')?.origins).toEqual(['https://other.example.com:443']);
   });
 });

@@ -45,8 +45,9 @@ function normalizeRequest({ origins, mutateOrigins = [], credentials = null }) {
   }
   let labels = null;
   if (credentials !== null) {
-    if (!Array.isArray(credentials) || credentials.length > 8 || credentials.some((c) => typeof c !== 'string' || c.length === 0)) throw new Error('consent: bad credential labels');
+    if (!Array.isArray(credentials) || credentials.length < 1 || credentials.length > 8 || credentials.some((c) => typeof c !== 'string' || c.length === 0 || c.length > MAX_LABEL)) throw new Error('consent: 1 to 8 credential labels');
     labels = credentials.map(clean);
+    if (new Set(labels).size !== labels.length) throw new Error('consent: credential labels must be distinct');
   }
   return { origins: canon, mutateOrigins: mut, credentials: labels };
 }
@@ -77,12 +78,15 @@ function createConsentService({ dialog, store, now = Date.now, maxPerMinute = 5 
       try { norm = normalizeRequest(request); } catch (e) { return { granted: false, reason: String(e.message || e).slice(0, 200) }; }
       const spec = buildConsentSpec(norm, lang);
       const { allowIndex, ...opts } = spec;
+      const ticket = store.ticket(ids);
       pending = true; recent.push(t);
       try {
         const res = await dialog.showMessageBox(win, opts);
         const response = res && typeof res === 'object' ? res.response : undefined;
         if (response !== allowIndex) return { granted: false, reason: 'the user did not allow' };
-        store.grant({ ...ids, origins: norm.origins, mutateOrigins: norm.mutateOrigins, credentials: norm.credentials });
+        // The user may take a while. If this run was revoked, stopped, its project closed or the app told to revoke everything
+        // while the dialog was open, the answer no longer counts.
+        if (!store.grantIfCurrent(ticket, { ...ids, origins: norm.origins, mutateOrigins: norm.mutateOrigins, credentials: norm.credentials })) return { granted: false, reason: 'access was revoked or the run stopped while the dialog was open' };
         return { granted: true, describe: store.describe(ids.projectId, ids.boardId, ids.runId) };
       } catch (e) {
         return { granted: false, reason: 'the dialog failed' };

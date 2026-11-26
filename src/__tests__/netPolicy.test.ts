@@ -19,9 +19,13 @@ describe('classifyAddress', () => {
       expect(np.classifyAddress(a).ok, a).toBe(false);
     expect(np.classifyAddress(undefined as never).ok).toBe(false);
   });
-  it('an IPv4 tail in IPv6 is counted as two groups (not eight groups plus a tail)', () => {
-    expect(np.parseIPv6Strict('2606:4700:4700:0:0:0:8.8.8.8')).toEqual([0x2606, 0x4700, 0x4700, 0, 0, 0, 0x0808, 0x0808]);
-    expect(np.parseIPv6Strict('2606:4700:4700:0:0:0:0:8.8.8.8')).toBe(null);
+  it('a dotted IPv4 tail inside IPv6 is rejected as ambiguous mixed syntax, with global, mapped and private prefixes (Security item)', () => {
+    for (const a of ['2001:4860::192.168.1.1', '2001:4860::8.8.8.8', '2606:4700:4700:0:0:0:8.8.8.8', '::ffff:8.8.8.8', '::ffff:192.168.1.1', '64:ff9b::8.8.8.8', '2002::1.2.3.4', '2606:4700::1.1.1.1'])
+      expect(np.classifyAddress(a).ok, a).toBe(false);
+    for (const u of ['https://[2001:4860::192.168.1.1]/', 'https://[2606:4700::1.1.1.1]/', 'https://[::ffff:8.8.8.8]/']) expect(np.parseUrl(u).ok, u).toBe(false);
+    expect(np.parseIPv6Strict('2606:4700:4700:0:0:0:8.8.8.8')).toBe(null);
+    expect(np.parseIPv6Strict('2606:4700:4700::1111')).toEqual([0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111]);
+    expect(np.checkResolved(['1.1.1.1', '2001:4860::8.8.8.8']).ok).toBe(false);
   });
 });
 

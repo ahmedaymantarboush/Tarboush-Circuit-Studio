@@ -63,9 +63,26 @@ describe('admission rules', () => {
     expect(req({ method: 'DELETE', url: 'https://other.example.com:8443/x' })).toMatchObject({ ok: false, code: 'blocked' });
     s.revokeAll();
   });
-  it('credential headers pass only with a credentials grant', () => {
-    expect(rig({ credentials: ['k'] }).req({ headers: { Authorization: 'Bearer x' } }).ok).toBe(true);
-    expect(rig({ credentials: [] }).req({ headers: { 'X-Api-Key': 'x' } }).ok).toBe(true); // an empty label list is still a credentials grant
+  it('credential headers need a credentials grant AND a label that is part of it', () => {
+    const r0 = rig({ credentials: ['k', 'other'] }); const r = { req: (o: Record<string, unknown>) => { r0.tick(1000); const x = r0.req(o); if (x.ok) r0.s.end(x.id); return x; } };
+    expect(r.req({ headers: { Authorization: 'Bearer x' }, credentialLabel: 'k' }).ok).toBe(true);
+    expect(r.req({ headers: { 'X-Api-Key': 'x' }, credentialLabel: 'other' }).ok).toBe(true);
+    for (const label of [undefined, 'K', 'k ', 'nope', '', 5, null, ['k']]) expect(r.req({ headers: { Authorization: 'Bearer x' }, credentialLabel: label }).ok, String(label)).toBe(false);
+    expect(r.req({ credentialLabel: 'nope' })).toMatchObject({ ok: false, code: 'blocked' }); // a label that is not granted is refused even with no credential header
+    expect(r.req({ credentialLabel: 'k' }).ok).toBe(true); // a granted label with no credential header is harmless
+  });
+  it('an empty credentials list is refused at grant time and never authorizes Authorization or X-Api-Key', () => {
+    const s = createGrantStore(); expect(() => s.grant({ ...R, origins: ['https://api.example.com'], credentials: [] })).toThrow(/credential labels/);
+    expect(s.has('p1', 'b1', 'r1')).toBe(false);
+    for (const h of [{ Authorization: 'Bearer x' }, { 'X-Api-Key': 'x' }]) {
+      const none = rig(); expect(none.req({ headers: h, credentialLabel: 'k' }).ok).toBe(false); expect(none.req({ headers: h }).ok).toBe(false); // no credentials grant (null)
+    }
+  });
+  it('credential labels must be 1..8 distinct non-empty strings of at most 64 characters', () => {
+    const s = createGrantStore();
+    for (const c of [[], ['a', 'a'], [''], Array.from({ length: 9 }, (_, i) => `l${i}`), ['x'.repeat(65)], [5], 'k']) expect(() => s.grant({ ...R, origins: ['https://a.com'], credentials: c as never }), JSON.stringify(c)).toThrow();
+    expect(() => s.grant({ ...R, origins: ['https://a.com'], credentials: Array.from({ length: 8 }, (_, i) => `l${i}`) })).not.toThrow();
+    expect(() => s.grant({ ...R, origins: ['https://a.com'], credentials: ['x'.repeat(64)] })).not.toThrow();
   });
   it('returns the canonical request and ids are unique', () => {
     const { req } = rig();
