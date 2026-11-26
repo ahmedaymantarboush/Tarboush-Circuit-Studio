@@ -32,10 +32,14 @@ import { getBoardDefinition, isEspBoard } from '../catalog/mcuCatalog';
 import type { SiteRoute } from './SiteHeader';
 import { PLAIN_LABELS } from '../services/plainLabels';
 import { SpeedControl } from './SpeedControl';
+import { EmulationBadge, type EmuLevel } from './EmulationBadge';
 
 export type EditorLayoutMode = 'code' | 'both' | 'circuit';
 
 interface Props {
+  /** How the active board is simulated (real chip, simplified, limited). Omit to hide the badge. */
+  getEmulationLevel?: () => EmuLevel | null | undefined;
+  uiLang?: string;
   projectName: string;
   isMobile?: boolean;
   onRenameProject: (nextName: string) => void;
@@ -109,6 +113,8 @@ interface Props {
 export const EditorMenuBar: React.FC<Props> = ({
   projectName,
   isMobile = false,
+  getEmulationLevel,
+  uiLang,
   onRenameProject,
   boards,
   activeBoardId,
@@ -243,6 +249,7 @@ export const EditorMenuBar: React.FC<Props> = ({
             </select>
           )}
 
+          {getEmulationLevel && <EmulationBadge getLevel={getEmulationLevel} lang={uiLang} />}
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title="Add Part">
             <Plus size={12} /> {PLAIN_LABELS.addPart}
           </button>
@@ -482,6 +489,7 @@ export const EditorMenuBar: React.FC<Props> = ({
 
         {/* Center: Multi-Board Dock Pills */}
         <div className="board-dock-strip">
+          {getEmulationLevel && <EmulationBadge getLevel={getEmulationLevel} lang={uiLang} />}
           {boards.map((b) => {
             const def = getBoardDefinition(b.boardKind, customBoards);
             const active = b.id === activeBoardId;

@@ -3,7 +3,7 @@ import type { AiOperation, AiSettings, ChatMessage } from './types';
 import { generate, type GeminiContent } from './gemini';
 import { webSession } from './webSession';
 import { SYSTEM_INSTRUCTION, catalogReference, projectContext } from './prompt';
-import { filePath, numberLines, readFile, splitPath } from './workspace';
+import { contentHash, filePath, numberLines, readFile, splitPath } from './workspace';
 import { applyOperations } from './changes';
 
 export const MAX_ROUNDS = 6;
@@ -18,6 +18,8 @@ export interface TurnResult {
   message: string;
   filesRead: string[];
   operations: AiOperation[];
+  /** Hash of each file as the model was shown it; pass to applyOperations so edits to a file the user changed since are refused. */
+  baseHashes: Record<string, string>;
 }
 
 export interface TurnInput {
@@ -67,7 +69,8 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
 
   const filesRead: string[] = [];
   const messages: TurnResult['messages'] = [];
-  const done = (operations: AiOperation[]): TurnResult => ({ messages, message: messages[messages.length - 1]?.text ?? '', filesRead, operations });
+  const baseHashes: Record<string, string> = {};
+  const done = (operations: AiOperation[]): TurnResult => ({ messages, message: messages[messages.length - 1]?.text ?? '', filesRead, operations, baseHashes });
 
   const canon = (p: string) => {
     const loc = splitPath(project, p);
@@ -112,6 +115,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
         const content = readFile(project, path);
         if (content === null) return { path, error: 'file does not exist' };
         sent.add(path);
+        baseHashes[path] = contentHash(content);
         filesRead.push(path);
         readNow.push(path);
         const clipped = content.length > MAX_FILE_CHARS;
