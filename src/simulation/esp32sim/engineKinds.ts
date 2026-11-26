@@ -19,8 +19,8 @@ export interface KindTuple {
   /** Input-only pins: may be observed, never driven. */
   inputOnly: readonly number[];
 }
-/** Largest chip ROM ELF the worker accepts (real ones are under 1 MB). The desktop has already hash-verified it; this is a bound, not a check of trust. */
 /**
+ * Largest chip ROM ELF the worker accepts (real ones are under 1 MB). A bound, not a check of trust.
  * Worker ROM admission is SIZE + ELF MAGIC ONLY (4 bytes to ROM_MAX_BYTES, starts with 7f 45 4c 46). The worker cannot tell a genuine
  * chip ROM from any other ELF. It relies on main's ROM transport contract (future): main reads the ROM from a pinned location and
  * verifies its hash against the ledger before it posts it, and never takes ROM bytes from a project, a board or a renderer message.
