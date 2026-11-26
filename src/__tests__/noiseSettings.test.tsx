@@ -67,3 +67,11 @@ describe('noise panel', () => {
     expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb\(/);
   });
 });
+
+describe('phone entry', () => {
+  it('the phone/tablet drawer has a Realistic noise button wired to the panel', () => {
+    const header = readFileSync('src/components/SiteHeader.tsx', 'utf8');
+    expect(header).toMatch(/data-testid="drawer-noise"/); expect(header).toMatch(/onOpenNoise\?: \(\) => void/);
+    expect(readFileSync('src/App.tsx', 'utf8')).toMatch(/onOpenNoise=\{\(\) => setShowNoise\(true\)\}/);
+  });
+});

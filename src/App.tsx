@@ -1126,6 +1126,7 @@ export function App() {
         onNewProject={() => setShowNewProjectModal(true)}
         onOpenFolder={() => setShowFolder(true)}
         onOpenRadio={() => setShowRadio(true)}
+        onOpenNoise={() => setShowNoise(true)}
         onOpenGitHub={getDesktopGit() ? () => setShowGitHub(true) : undefined}
       />
       {showRadio && <RadioPanel radio={radioSource} lang={uiLang} onClose={() => setShowRadio(false)} />}
