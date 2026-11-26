@@ -36,10 +36,24 @@ export function createPinWorkerHandler(deps: {
   const now = deps.now ?? (() => Date.now());
   let runner: Esp32Runner | null = null;
   let volts: Record<number, number> = {};
+  // Terminal once disposed: nothing created, booted, posted or advanced after that point.
+  let disposed = false;
+  let initializing = false;
   return async (msg, post) => {
+    if (disposed) return;
+    if (msg.cmd === 'dispose') {
+      disposed = true;
+      runner?.dispose();
+      runner = null;
+      return;
+    }
+    let created: BootableEmulator | null = null;
     try {
       if (msg.cmd === 'init') {
+        initializing = true;
         const emu = await deps.createEmu({ board: msg.board, flashMb: msg.flashMb ?? 4 });
+        if (disposed) { emu.dispose?.(); return; } // disposed while the factory was pending: drop the late emulator
+        created = emu;
         emu.warmUp?.(msg.board); // lets V8 optimise the core before the first real frame
         emu.loadApp(msg.app);
         emu.boot();
@@ -47,18 +61,21 @@ export function createPinWorkerHandler(deps: {
           emu, boardId: msg.boardId, outputPins: msg.outputPins, inputPins: msg.inputPins,
           vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0,
         });
+        initializing = false;
+        created = null;
         post({ t: 'ready' });
       } else if (msg.cmd === 'advance') {
+        if (initializing) return;
         if (!runner) throw new Error('advance before init');
         volts = msg.volts ?? {};
         const t0 = now();
         runner.step(msg.dtMs);
         post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: runner.getDebugSnapshot().cycles, emuMs: msg.dtMs, wallMs: now() - t0 });
-      } else if (msg.cmd === 'dispose') {
-        runner?.dispose();
-        runner = null;
       }
     } catch (e) {
+      if (created) { try { created.dispose?.(); } catch { /* already failing */ } }
+      initializing = false;
+      if (disposed) return;
       post({ t: 'error', message: String((e as Error)?.message ?? e) });
     }
   };

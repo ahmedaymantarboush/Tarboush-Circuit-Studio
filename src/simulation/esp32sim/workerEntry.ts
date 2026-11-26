@@ -48,17 +48,21 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
   let wasm: Uint8Array | null = null;
   let inited = false;
   let lastSeq = -1;
+  let disposed = false;
   const post = (m: WorkerMsgOut): void => {
     scope.postMessage(m.t === 'error' ? { t: 'error', message: String(m.message).slice(0, LIMITS.errorChars) } : m);
   };
   const handle = createPinWorkerHandler({ createEmu: (o) => deps.createEmu({ board: o.board, flashMb: o.flashMb, wasm: wasm as Uint8Array }) });
   scope.onmessage = async (ev: unknown) => {
+    if (disposed) return;
     const { msg, refuse } = checkMessage(ev);
     if (!msg) { if (refuse) post({ t: 'error', message: `init refused: ${refuse}` }); return; }
     if (msg.cmd === 'init') {
       if (inited) { post({ t: 'error', message: 'init refused: already initialised' }); return; }
       inited = true;
       wasm = (msg as unknown as { wasm: Uint8Array }).wasm;
+    } else if (msg.cmd === 'dispose') {
+      disposed = true;
     } else if (msg.cmd === 'advance') {
       if (msg.seq <= lastSeq) return;
       lastSeq = msg.seq;
