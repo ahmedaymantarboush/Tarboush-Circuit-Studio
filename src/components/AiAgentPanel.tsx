@@ -18,7 +18,8 @@ interface Props {
   messages: ChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   /** Called only after the user approves. The caller owns saving / undo history / engine rebuild. */
-  onApply: (next: TcsProject, notice: string) => void;
+  /** `complete` is true only when every selected change worked (all or nothing). The receiver must refuse otherwise. */
+  onApply: (next: TcsProject, notice: string, complete: boolean) => void;
 }
 
 const opLabel = (o: AiOperation) =>
@@ -191,11 +192,12 @@ const DiffView: React.FC<{ before: string | null; after: string | null }> = ({ b
 };
 
 /** Review card for one proposal. Nothing is applied until "Apply". */
-const Proposal: React.FC<{
+export const Proposal: React.FC<{
   project: TcsProject;
   ops: AiOperation[];
   baseHashes?: Record<string, string>;
-  onApply: (next: TcsProject, notice: string) => void;
+  /** `complete` is true only when every selected change worked (all or nothing). The receiver must refuse otherwise. */
+  onApply: (next: TcsProject, notice: string, complete: boolean) => void;
   onResolve: (r: 'applied' | 'discarded', note?: string) => void;
   /** Unchecked operations live on the message, so the editor preview and this card always agree. */
   deselected: number[];
@@ -204,10 +206,11 @@ const Proposal: React.FC<{
   const accepted = ops.map((_, i) => !deselected.includes(i));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const chosen = ops.filter((_, i) => accepted[i]);
-  const { project: preview, results } = useMemo(() => applyOperations(project, chosen, { baseHashes }), [project, accepted, ops, baseHashes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { project: preview, results, applied } = useMemo(() => applyOperations(project, chosen, { baseHashes, atomic: true }), [project, accepted, ops, baseHashes]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileChanges = useMemo(() => diffFiles(project, preview), [project, preview]);
   const resultFor = new Map(chosen.map((op, i) => [op, results[i]]));
   const okCount = results.filter((r) => r.ok).length;
+  const failedCount = results.length - okCount;
 
   return (
     <div style={{ border: '1px solid var(--accent)', borderRadius: 8, background: 'var(--accent-soft)', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -256,15 +259,12 @@ const Proposal: React.FC<{
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <button
           className="btn btn-primary"
-          disabled={okCount === 0}
+          disabled={okCount === 0 || failedCount > 0 || !applied}
           onClick={() => {
-            const failed = results.filter((r) => !r.ok);
+            if (failedCount > 0 || !applied) return; // all or nothing
             const skipped = ops.length - chosen.length;
-            const note =
-              `Applied ${okCount} of ${ops.length} change${ops.length === 1 ? '' : 's'}` +
-              (skipped ? `; ${skipped} unchecked` : '') +
-              (failed.length ? `; ${failed.length} skipped: ${failed.map((f) => `${opLabel(f.op)} — ${f.summary}`).join(' | ')}` : '');
-            onApply(preview, `${note} (Ctrl+Z to undo)`);
+            const note = `Applied ${okCount} of ${ops.length} change${ops.length === 1 ? '' : 's'}` + (skipped ? `; ${skipped} unchecked` : '');
+            onApply(preview, `${note} (Ctrl+Z to undo)`, applied);
             onResolve('applied', note);
           }}
         >
@@ -273,7 +273,7 @@ const Proposal: React.FC<{
         <button className="btn" onClick={() => onResolve('discarded')}><Trash2 size={14} /> Discard</button>
         {results.some((r) => !r.ok) && (
           <span style={{ fontSize: 11, color: 'var(--syn-warn)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-            <AlertTriangle size={12} /> failed changes are skipped
+            <AlertTriangle size={12} /> Nothing is applied while a selected change fails. Uncheck it, or ask the AI to fix it.
           </span>
         )}
       </div>

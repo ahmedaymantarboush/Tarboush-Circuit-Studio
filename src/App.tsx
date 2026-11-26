@@ -678,7 +678,9 @@ export function App() {
     showToast(`Saved "${project.name}" to My Projects`);
   };
 
-  const applyAiProject = (applied: TcsProject, notice: string) => {
+  const applyAiProject = (applied: TcsProject, notice: string, complete = false) => {
+    // All or nothing: refuse anything that did not come from a fully working selection, whatever called us.
+    if (complete !== true) { showToast('Nothing was applied: a selected change failed.'); return; }
     // Custom parts live in app state (and localStorage), not inside the project object.
     const { customComponents: nextParts, ...next } = applied;
     const parts = nextParts ?? customComponents;
@@ -714,7 +716,7 @@ export function App() {
     if (!pending?.operations) return null;
     const full = { ...project, customComponents };
     const chosen = pending.operations.filter((_, i) => !(pending.deselected ?? []).includes(i));
-    const { project: preview } = applyOperations(full, chosen, { baseHashes: pending.baseHashes });
+    const { project: preview } = applyOperations(full, chosen, { baseHashes: pending.baseHashes, atomic: true });
     const changes = diffFiles(full, preview);
     return changes.length ? changes : null;
   }, [aiMessages, project, customComponents]);

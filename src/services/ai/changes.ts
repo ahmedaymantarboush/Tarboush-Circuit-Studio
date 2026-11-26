@@ -17,8 +17,11 @@ export interface OpResult {
 }
 
 export interface ApplyResult {
+  /** With `atomic` and any failure this is the unchanged input (a copy). */
   project: TcsProject;
   results: OpResult[];
+  /** True when every operation worked, i.e. `project` is the full result. */
+  applied: boolean;
 }
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -602,6 +605,8 @@ function applyOne(p: TcsProject, op: AiOperation, ctx: OpCtx): string {
 export interface ApplyOptions {
   /** Hash of each file as the assistant read it. Edits to a file whose hash no longer matches are refused. */
   baseHashes?: Record<string, string>;
+  /** All or nothing: if any operation fails, return the project unchanged (results still say what failed). */
+  atomic?: boolean;
 }
 
 export function applyOperations(project: TcsProject, ops: AiOperation[], opts: ApplyOptions = {}): ApplyResult {
@@ -619,7 +624,8 @@ export function applyOperations(project: TcsProject, ops: AiOperation[], opts: A
       results.push({ op, ok: false, summary: e instanceof Error ? e.message : String(e) });
     }
   }
-  return { project: work, results };
+  const applied = results.every((r) => r.ok);
+  return { project: opts.atomic && !applied ? clone(project) : work, results, applied };
 }
 
 // ───────────────────────────── diffs ─────────────────────────────
