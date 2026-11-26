@@ -112,6 +112,19 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(peak).toBeLessThanOrEqual(5.05);
     expect(near(trace[trace.length - 1].nodeVoltages['c:A'], 4.36, 0.03)).toBe(true);
   });
+
+  // Same trap-ringing class as the diode case, through a BJT cutting off: emitter follower at 5 V charges a 10 uF cap
+  // with 10k bleed. Physics caps the emitter at Vb - Vbe ~ 4.35 V; measured today: 5.98 V (worse than the diode case).
+  it('NPN emitter follower charging a 10 uF cap (10k bleed) never exceeds 4.45 V and settles near 4.37 V', () => {
+    const proj = circuit([V5, GND, { id: 'q', kind: 'bjt-2n2222' }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }, R('rl', 1e4)], [
+      wire('1', ['v', 'OUT'], ['q', 'B']), wire('2', ['v', 'OUT'], ['q', 'C']),
+      wire('3', ['q', 'E'], ['c', 'A']), wire('4', ['c', 'B'], ['g', 'GND']),
+      wire('5', ['q', 'E'], ['rl', 'A']), wire('6', ['rl', 'B'], ['g', 'GND'])]);
+    const { trace } = run(proj, 100, 0.005);
+    const peak = Math.max(...trace.map((t) => t.nodeVoltages['c:A']));
+    expect(peak).toBeLessThanOrEqual(4.45);
+    expect(near(trace[trace.length - 1].nodeVoltages['c:A'], 4.37, 0.03)).toBe(true);
+  });
 });
 
 describe('golden: BSS138 4-ch level shifter (SparkFun BOB-12009 topology)', () => {
@@ -169,5 +182,24 @@ describe('golden: small resistances (shunt range)', () => {
     const { tel } = run(circuit([V5, GND, R('ra', 0.01), R('rb', 100)], [
       wire('1', ['v', 'OUT'], ['ra', 'A']), wire('2', ['ra', 'B'], ['rb', 'A']), wire('3', ['rb', 'B'], ['g', 'GND'])]));
     expect(near(tel.nodeVoltages['ra:B'], 4.9995, 0.0002, 0.0005)).toBe(true);
+  });
+});
+
+describe('golden: op-amp stiff transitions (regression lock)', () => {
+  // LM358 comparator: in+ at 2.5 V (divider), in- an RC from 5 V crossing 2.5 V ~6.9 ms in; 100 nF on the
+  // output via 1k. When the output slams 3.5 V -> 0.01 V the rail state engages as an ideal clamp, which
+  // absorbs the cap's history current, so no overshoot is physical here. Locks that expectation: the BE
+  // re-solve on rail flips must not change it, and a future op-amp model with Rout in rail states must not ring.
+  it('LM358 comparator slam: output cap stays within the rails', () => {
+    const proj = circuit([V5, GND, { id: 'o', kind: 'lm358' }, R('r1', 1e4), R('r2', 1e4), R('rc', 1e4), { id: 'ci', kind: 'capacitor-ceramic', props: { capacitanceUf: 1 } }, R('ro', 1e3), { id: 'co', kind: 'capacitor-ceramic', props: { capacitanceUf: 0.1 } }], [
+      wire('1', ['v', 'OUT'], ['o', 'VCC']), wire('2', ['o', 'GND'], ['g', 'GND']),
+      wire('3', ['v', 'OUT'], ['r1', 'A']), wire('4', ['r1', 'B'], ['o', 'IN1+']), wire('5', ['o', 'IN1+'], ['r2', 'A']), wire('6', ['r2', 'B'], ['g', 'GND']),
+      wire('7', ['v', 'OUT'], ['rc', 'A']), wire('8', ['rc', 'B'], ['o', 'IN1-']), wire('9', ['o', 'IN1-'], ['ci', 'A']), wire('10', ['ci', 'B'], ['g', 'GND']),
+      wire('11', ['o', 'OUT1'], ['ro', 'A']), wire('12', ['ro', 'B'], ['co', 'A']), wire('13', ['co', 'B'], ['g', 'GND'])]);
+    const { trace } = run(proj, 100, 0.002);
+    const vs = trace.map((t) => t.nodeVoltages['co:A']);
+    expect(Math.max(...vs)).toBeLessThanOrEqual(3.55); // high rail is Vcc-1.5 = 3.5 V
+    expect(Math.min(...vs)).toBeGreaterThanOrEqual(-0.05);
+    expect(vs[vs.length - 1]).toBeLessThan(0.1); // ends slammed low
   });
 });

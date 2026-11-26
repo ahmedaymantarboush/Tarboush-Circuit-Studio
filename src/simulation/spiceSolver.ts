@@ -789,6 +789,7 @@ export function solveCircuitElectricalNetwork(
     // through it (a diode's history current pushes a capacitor above its source). Discard
     // the trap step and re-solve it as backward Euler, which is L-stable and cannot ring.
     const entryJunctionV = new Map(diodeGuess);
+    const entryOpampState = new Map(opampState);
     let forceBE = false;
     for (let beRetry = 0; beRetry < 2; beRetry++) {
     let stepConverged = false;
@@ -1152,10 +1153,26 @@ export function solveCircuitElectricalNetwork(
         const flipped = junctionList.some(
           (j) => conducting(j, entryJunctionV.get(j.id) ?? 0) !== conducting(j, diodeGuess.get(j.id) ?? 0),
         );
-        if (flipped) {
+        // BJT base-emitter / base-collector junctions (s-directed voltages, Ebers-Moll isSat):
+        // a transistor switching off is the same stiff opening as a diode cutting off.
+        const bjtFlipped = bjtList.some((b) => {
+          const cond = (key: string, v: number) => b.isSat * Math.exp(Math.min(v / VT, 80)) > 1e-6;
+          return (
+            cond('be', entryJunctionV.get(`${b.id}:be`) ?? 0) !== cond('be', diodeGuess.get(`${b.id}:be`) ?? 0) ||
+            cond('bc', entryJunctionV.get(`${b.id}:bc`) ?? 0) !== cond('bc', diodeGuess.get(`${b.id}:bc`) ?? 0)
+          );
+        });
+        // Op-amp rail transitions. Rail states stamp as ideal clamps that absorb history
+        // current (no ring measured), so this is protective symmetry, not a measured fix.
+        const opampFlipped = opampList.some(
+          (o) => (entryOpampState.get(o.id) ?? 'linear') !== (opampState.get(o.id) ?? 'linear'),
+        );
+        if (flipped || bjtFlipped || opampFlipped) {
           forceBE = true;
           diodeGuess.clear();
           for (const [k, v] of entryJunctionV) diodeGuess.set(k, v);
+          opampState.clear();
+          for (const [k, v] of entryOpampState) opampState.set(k, v);
           continue; // re-solve this step as backward Euler
         }
       }
