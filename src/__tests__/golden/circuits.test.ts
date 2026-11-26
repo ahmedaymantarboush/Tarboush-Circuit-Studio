@@ -100,6 +100,28 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     // after 1 ms the resistor node should be 5*(1-e^-1)=3.16 V, not an instant 5 V
     expect(near(trace[0].nodeVoltages['r:A'], 3.16, 0.05)).toBe(true);
   });
+  // ngspice-47 reference (scripts/ngspice-compare.ts): the cap node settles at 4.363 V and never exceeds the source.
+  // Ours rings through the stiff diode: 5.76 V at t=5 ms (dt 5 ms), worse as dt shrinks (5.88 V at 1 ms). Unphysical: a
+  // diode cannot push a capacitor above its source. Independent of ngspice: the 5 V ceiling is plain physics.
+  it.fails('diode charging a 10 uF cap (10k bleed) never exceeds the 5 V source and settles near 4.36 V', () => {
+    const proj = circuit([V5, GND, { id: 'd', kind: 'diode-1n4007' }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }, R('rl', 1e4)], [
+      wire('1', ['v', 'OUT'], ['d', 'A']), wire('2', ['d', 'K'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND']),
+      wire('4', ['d', 'K'], ['rl', 'A']), wire('5', ['rl', 'B'], ['g', 'GND'])]);
+    const { trace } = run(proj, 100, 0.005);
+    const peak = Math.max(...trace.map((t) => t.nodeVoltages['c:A']));
+    expect(peak).toBeLessThanOrEqual(5.05);
+    expect(near(trace[trace.length - 1].nodeVoltages['c:A'], 4.36, 0.03)).toBe(true);
+  });
+  // Found by ngspice compare: wiring a bridge rectifier (catalog behavior 'diode', pins AC1/AC2/PLUS/MINUS) throws
+  // TypeError in stampG because the junction looks up pins A and K that this part does not have. Expected: no throw and
+  // the + node about 2 diode drops below the 5 V input (ngspice with the catalog diode: see xcheck:solver).
+  it.fails('bridge rectifier MB10S with 5 V on AC1 does not crash the solver and powers a 1k load', () => {
+    const { tel } = run(circuit([V5, GND, R('r', 1e3), { id: 'b', kind: 'bridge-rectifier' }], [
+      wire('1', ['v', 'OUT'], ['b', 'AC1']), wire('2', ['b', 'AC2'], ['g', 'GND']), wire('3', ['b', 'PLUS'], ['r', 'A']),
+      wire('4', ['r', 'B'], ['b', 'MINUS']), wire('5', ['b', 'MINUS'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['r:A']).toBeGreaterThan(3.0);
+    expect(tel.nodeVoltages['r:A']).toBeLessThan(4.5);
+  });
 });
 
 describe('golden: BSS138 4-ch level shifter (SparkFun BOB-12009 topology)', () => {
