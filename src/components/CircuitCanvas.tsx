@@ -1,6 +1,6 @@
 import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
 import { pinLabelStyle } from '../canvas/pinLabel';
-import { insertWaypoint, labelPoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
+import { insertWaypoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
 import { renderSdkArt, resolveCompDef } from '../parts/sdkRender';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
@@ -10,7 +10,7 @@ import { CameraPreview } from './CameraPreview';
 import { HostMicPanel } from './HostMicPanel';
 import { HostSpeakerPanel } from './HostSpeakerPanel';
 import { OledScreen } from './OledScreen';
-import { WireValueChips } from './WireValueChips';
+import { WireValueChips, wireChipsFor } from './WireValueChips';
 import { SchematicSymbol } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -790,15 +790,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           })}
 
           {showElectricalOverlay && (
-            <WireValueChips
-              chips={project.wires.flatMap((w) => {
-                const p1 = pinCoords.get(`${w.from.nodeId}:${w.from.pinId}`);
-                const p2 = pinCoords.get(`${w.to.nodeId}:${w.to.pinId}`);
-                if (!p1 || !p2) return [];
-                const mid = labelPoint(p1, p2, w.waypoints ?? []);
-                return [{ id: w.id, x: mid.x, y: mid.y, v: telemetry.nodeVoltages[`${w.from.nodeId}:${w.from.pinId}`] ?? 0 }];
-              })}
-            />
+            <WireValueChips chips={wireChipsFor(project.wires, pinCoords, telemetry.nodeVoltages)} />
           )}
 
           {wiringFrom && (

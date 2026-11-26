@@ -1,4 +1,6 @@
 import React from 'react';
+import { labelPoint, type Pt } from '../canvas/wireRoute';
+import type { TcsWire } from '../types/circuit';
 
 export interface WireChip { id: string; x: number; y: number; v: number }
 
@@ -16,3 +18,14 @@ export const WireValueChips: React.FC<{ chips: WireChip[] }> = ({ chips }) => (
     })}
   </g>
 );
+
+/** One chip per wire that has both pins on the canvas: the FROM pin's voltage, at the wire's label point. */
+export function wireChipsFor(wires: TcsWire[], pinCoords: Map<string, Pt>, nodeVoltages: Record<string, number>): WireChip[] {
+  return wires.flatMap((w) => {
+    const p1 = pinCoords.get(`${w.from.nodeId}:${w.from.pinId}`);
+    const p2 = pinCoords.get(`${w.to.nodeId}:${w.to.pinId}`);
+    if (!p1 || !p2) return [];
+    const mid = labelPoint(p1, p2, w.waypoints ?? []);
+    return [{ id: w.id, x: mid.x, y: mid.y, v: nodeVoltages[`${w.from.nodeId}:${w.from.pinId}`] ?? 0 }];
+  });
+}

@@ -26,3 +26,27 @@ describe('wire value chips', () => {
     const wireBlock = src.slice(wires, chips); expect(wireBlock).not.toMatch(/<text[^>]*>\s*\{v1\.toFixed/);
   });
 });
+
+import { wireChipsFor } from '../components/WireValueChips';
+describe('wireChipsFor (what the canvas feeds the chips)', () => {
+  const pins = new Map([['a:p1', { x: 0, y: 0 }], ['b:p2', { x: 100, y: 40 }], ['c:p3', { x: 10, y: 10 }]]);
+  const wire = (id: string, from: string, to: string, waypoints?: { x: number; y: number }[]) => ({ id, from: { nodeId: from.split(':')[0], pinId: from.split(':')[1] }, to: { nodeId: to.split(':')[0], pinId: to.split(':')[1] }, waypoints }) as never;
+  it('uses the voltage of the FROM pin, not the to pin', () => {
+    const [c] = wireChipsFor([wire('w1', 'a:p1', 'b:p2')], pins, { 'a:p1': 3.3, 'b:p2': 0.4 });
+    expect(c.v).toBe(3.3);
+    const [d] = wireChipsFor([wire('w2', 'b:p2', 'a:p1')], pins, { 'a:p1': 3.3, 'b:p2': 0.4 });
+    expect(d.v).toBe(0.4);
+  });
+  it('sits at the middle of a wire with no bends, and at the middle bend when there are some', () => {
+    expect(wireChipsFor([wire('w1', 'a:p1', 'b:p2')], pins, {})[0]).toMatchObject({ id: 'w1', x: 50, y: 20 });
+    expect(wireChipsFor([wire('w1', 'a:p1', 'b:p2', [{ x: 7, y: 9 }])], pins, {})[0]).toMatchObject({ x: 7, y: 9 });
+  });
+  it('a missing voltage reads 0, and a wire with an unknown pin gets no chip', () => {
+    const out = wireChipsFor([wire('w1', 'a:p1', 'c:p3'), wire('w2', 'a:p1', 'zz:p9')], pins, {});
+    expect(out.length).toBe(1); expect(out[0].v).toBe(0);
+  });
+  it('the canvas shows no chips when the electrical overlay is off', () => {
+    const src = readFileSync('src/components/CircuitCanvas.tsx', 'utf8');
+    expect(src).toMatch(/\{showElectricalOverlay && \(\s*<WireValueChips chips=\{wireChipsFor\(/);
+  });
+});
