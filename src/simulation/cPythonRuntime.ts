@@ -678,7 +678,7 @@ class CParser {
         const isChar = typeWords.includes('char') && !typeWords.includes('*');
         // char nm[16] = "hi": a NUL-padded 16-element char array, so sizeof, strcat and memset see a real buffer
         if (isChar && init.kind === 'str' && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__strbuf' }, args: [init, dims.size] };
-        init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }, { kind: 'num', value: isChar ? 1 : 0 }] };
+        init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }, { kind: 'num', value: isChar ? 1 : 0 }, { kind: 'str', value: widthKind(typeWords) ?? '' }] };
       }
     }
 
@@ -874,6 +874,14 @@ class CParser {
     while (true) {
       if (this.match('(')) {
         const args: ExprNode[] = [];
+        if (expr.kind === 'id' && expr.name === 'sizeof' && this.peek().type === 'id' && C_TYPE_KEYWORDS.has(this.peek().value)) {
+          // sizeof(<type words>): kept as text, sized per board at run time
+          const words: string[] = [];
+          while (this.peek().value !== ')' && this.peek().type !== 'eof') words.push(this.next().value);
+          this.match(')');
+          expr = { kind: 'call', callee: expr, args: [{ kind: 'str', value: '\u0000type:' + words.join(' ') }] };
+          continue;
+        }
         while (this.peek().value !== ')' && this.peek().type !== 'eof') {
           args.push(this.parseExpr());
           if (!this.match(',')) break;
@@ -2192,6 +2200,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return k === 'int' || k === 'uint' ? wrapWidth(k, v, this.intBits) : v;
   }
 
+  /** sizeof of type words ("unsigned long", "long long", "char") per board. */
+  private sizeofWords(text: string): number | undefined {
+    const w = text.split(/\s+/).filter((x) => x && x !== 'const' && x !== 'volatile' && x !== 'static');
+    if (w.includes('*')) return this.boardDef.family === 'avr8' ? 2 : 4;
+    const longs = w.filter((x) => x === 'long').length;
+    if (w.includes('float')) return 4;
+    if (w.includes('double')) return longs > 0 ? 8 : this.boardDef.family === 'avr8' ? 4 : 8;
+    if (w.includes('char') || w.includes('byte') || w.includes('bool') || w.includes('boolean') || w.includes('int8_t') || w.includes('uint8_t')) return 1;
+    if (longs >= 2 || w.includes('int64_t') || w.includes('uint64_t')) return 8;
+    if (longs === 1 || w.includes('int32_t') || w.includes('uint32_t')) return 4;
+    if (w.includes('short') || w.includes('int16_t') || w.includes('uint16_t')) return 2;
+    if (w.includes('size_t')) return this.boardDef.family === 'avr8' ? 2 : 4;
+    if (w.includes('int') || w.includes('unsigned') || w.includes('signed')) return this.intBits / 8;
+    return undefined;
+  }
+
   /** sizeof of a single-word type or of a scalar variable, per board (int is 2 bytes on AVR). Undefined when not known. */
   private sizeofScalar(name: string, scope: Map<string, any>): number | undefined {
     const byType: Record<string, number> = {
@@ -2224,6 +2248,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return scope.has(k) ? scope.get(k) : this.globalScope.get(k);
   }
 
+  private promoteWk(wk: ValKind | undefined): 'int' | 'uint' | 'long' | undefined {
+    const bits = this.intBits;
+    if (!wk) return undefined;
+    if (wk === 'b' || wk === 'u8' || wk === 'i8' || wk === 'i16' || wk === 'int') return 'int';
+    if (wk === 'u16') return bits > 16 ? 'int' : 'uint';
+    if (wk === 'uint') return 'uint';
+    if (wk === 'i32') return bits === 32 ? 'int' : 'long';
+    if (wk === 'u32') return bits === 32 ? 'uint' : 'long';
+    return undefined;
+  }
+
   /**
    * C integer promotion of an expression: 'int' / 'uint' (plain int width of this board, wraps), 'long' (wider, not wrapped here),
    * undefined when a declared type is not known. Used so int arithmetic overflows like the board's int (16-bit on AVR).
@@ -2239,14 +2274,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'chr': return 'int';
       case 'id': {
         const k = `\u0000wk:${e.name}`;
-        const wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
-        if (!wk) return undefined;
-        if (wk === 'b' || wk === 'u8' || wk === 'i8' || wk === 'i16' || wk === 'int') return 'int';
-        if (wk === 'u16') return bits > 16 ? 'int' : 'uint';
-        if (wk === 'uint') return 'uint';
-        if (wk === 'i32') return bits === 32 ? 'int' : 'long';
-        if (wk === 'u32') return bits === 32 ? 'uint' : 'long';
-        return undefined;
+        return this.promoteWk((scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined);
+      }
+      case 'index': {
+        // an element of a declared integer array promotes by the array's element type
+        let base: ExprNode = e.obj;
+        while (base.kind === 'index') base = base.obj;
+        if (base.kind !== 'id') return undefined;
+        const arr = this.lookupVar(base.name, scope) as any;
+        return Array.isArray(arr) ? this.promoteWk((arr as any).__wk as ValKind | undefined) : undefined;
       }
       case 'unary': return e.op === '-' || e.op === '+' || e.op === '~' ? this.promotedKind(e.arg, scope) : undefined;
       case 'bin': {
@@ -2258,7 +2294,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (a === 'long' || b === 'long') return 'long';
         return a === 'uint' || b === 'uint' ? 'uint' : 'int';
       }
-      case 'call': return e.callee.kind === 'id' && (e.callee.name === 'millis' || e.callee.name === 'micros') ? 'long' : undefined;
+      case 'call': {
+        if (e.callee.kind !== 'id') return undefined;
+        if (e.callee.name === 'millis' || e.callee.name === 'micros') return 'long';
+        return this.promoteWk(this.functions.get(e.callee.name)?.retTy); // a user function's result by its declared return type
+      }
       default: return undefined;
     }
   }
@@ -2444,6 +2484,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private evalCall(callee: ExprNode, argNodes: ExprNode[], scope: Map<string, any>): any {
+    if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'str' && argNodes[0].value.startsWith('\u0000type:')) {
+      const sz = this.sizeofWords(argNodes[0].value.slice(6));
+      if (sz !== undefined) return sz;
+    }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'id') {
       const sz = this.sizeofScalar(argNodes[0].name, scope);
       if (sz !== undefined) return sz;
@@ -2485,9 +2529,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === '__tag') {
         if (Array.isArray(args[0])) {
           const tagDeep = (arr: any[]): void => {
-            Object.defineProperty(arr, '__esz', { value: Number(args[1]) || 4, enumerable: false, configurable: true });
+            Object.defineProperty(arr, '__esz', { value: args[4] === 'int' || args[4] === 'uint' ? this.intBits / 8 : Number(args[1]) || 4, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
             Object.defineProperty(arr, '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
+            if (args[4]) Object.defineProperty(arr, '__wk', { value: String(args[4]), enumerable: false, configurable: true });
             for (let i = 0; i < arr.length; i++) {
               if (Array.isArray(arr[i])) tagDeep(arr[i]);
               else if (Number(args[3]) !== 1 && arr[i] instanceof CChar) arr[i] = arr[i].code;

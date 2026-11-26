@@ -2,11 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
-function run(board: string, globals: string, body: string) {
+function run(board: string, globals: string, body: string, steps = 3) {
   const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Width check', activeBoardId: 'b',
     boards: [{ id: 'b', boardKind: board, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
     fileGroups: { g: [{ name: 'main.ino', content: `${globals}\nvoid setup(){ Serial.begin(9600); ${body} }\nvoid loop(){ delay(1000); }` }] }, components: [], wires: [] } as any);
-  for (let i = 0; i < 3; i++) e.step(20);
+  for (let i = 0; i < steps; i++) e.step(20);
   const logs = e.getSerialLogs() as Record<string, string>;
   return (Object.values(logs)[0] ?? '').split(/\r?\n/).filter(Boolean);
 }
@@ -36,5 +36,34 @@ describe('Uno: int is 16 bits', () => {
 describe('ESP32: int is 32 bits', () => {
   it('30000+5000 does not overflow, 2^31 does', () => {
     expect(esp('', 'int a=30000; int b=5000; Serial.println(a+b); int big=2147483647; Serial.println(big+1); Serial.println(sizeof(int));')).toEqual(['35000', '-2147483648', '4']);
+  });
+});
+
+describe('Uno: survivors and element/function arithmetic', () => {
+  it('sizeof of multi-word types and arrays', () => {
+    expect(uno('', 'Serial.println(sizeof(unsigned long)); Serial.println(sizeof(long long)); Serial.println(sizeof(unsigned char)); Serial.println(sizeof(unsigned short)); Serial.println(sizeof(long int)); int a[5]; Serial.println(sizeof(a)); long b[3]; Serial.println(sizeof(b));')).toEqual(['4', '8', '1', '2', '4', '10', '12']);
+  });
+  it('size_t is 2 bytes on AVR and 4 on ESP32', () => {
+    expect(uno('', 'Serial.println(sizeof(size_t));')).toEqual(['2']);
+    expect(esp('', 'Serial.println(sizeof(size_t));')).toEqual(['4']);
+  });
+  it('an int array element adds like an int; a long array element does not wrap', () => {
+    expect(uno('int a[2]={30000,5000}; long b[2]={30000,5000};', 'Serial.println(a[0]+a[1]); Serial.println(b[0]+b[1]);')).toEqual(['-30536', '35000']);
+  });
+  it('function results follow their return type', () => {
+    expect(uno('int f(){ return 30000; } long g(){ return 30000; }', 'Serial.println(f()+f()); Serial.println(g()+g());')).toEqual(['-5536', '60000']);
+  });
+  it('literal range: 32767+1 is int and wraps, 32768+1 is long and does not', () => {
+    expect(uno('', 'Serial.println(32767+1); Serial.println(32768+1);')).toEqual(['-32768', '32769']);
+  });
+  it('unsigned arithmetic below zero wraps (guard does not skip negatives)', () => {
+    expect(uno('', 'unsigned int u=0; Serial.println(u-1);')).toEqual(['65535']);
+  });
+  it('shift keeps the kind of its left operand', () => {
+    expect(uno('', 'int one=1; Serial.println(one<<15); Serial.println(1L<<15);')).toEqual(['-32768', '32768']);
+  });
+  it('micros() is long: adding to it does not wrap', () => {
+    const out = run('arduino-uno', '', 'delay(100); Serial.println(micros()+20000);', 10);
+    expect(Number(out[0])).toBeGreaterThan(100000);
   });
 });
