@@ -1,7 +1,8 @@
 // Worker-side message gate. The bundled worker file calls installEsp32simWorker(self, ...). Every message is checked against a
 // fixed schema before it reaches the engine: unknown commands, wrong types, out-of-range numbers and oversized payloads are
 // dropped without a reply. One init per worker; advance sequence numbers must increase.
-import { appHeaderError, pinsAllowed, tupleFor } from './engineKinds';
+import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES } from './engineKinds';
+import { validateMergedImage } from './mergedImage';
 import { createPinWorkerHandler, type BootableEmulator, type WorkerMsgIn, type WorkerMsgOut } from './workerCore';
 
 export const LIMITS = { appBytes: 4 * 1024 * 1024, wasmBytes: 16 * 1024 * 1024, pins: 64, maxPin: 48, maxDtMs: 1000, flashMb: 16, idBytes: 64, errorChars: 200 };
@@ -37,8 +38,17 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.board !== row.engineBoard) return { msg: null, refuse: 'board does not match the kind' };
     if (typeof m.boardId !== 'string' || m.boardId.length === 0 || m.boardId.length > LIMITS.idBytes) return { msg: null, refuse: 'bad board id' };
     if (!(m.app instanceof Uint8Array) || m.app.length === 0 || m.app.length > LIMITS.appBytes) return { msg: null, refuse: 'bad app image size' };
-    const bad = appHeaderError(m.app, row);
-    if (bad) return { msg: null, refuse: bad };
+    if (row.image === 'merged') {
+      // Classic and S3: the user's whole flash image, checked for shape here (never for compatibility or trust), and the chip ROM.
+      if (!(m.rom instanceof Uint8Array) || m.rom.length < 4 || m.rom.length > ROM_MAX_BYTES) return { msg: null, refuse: 'chip ROM missing or out of bounds: this board is stopped without it' };
+      if (m.rom[0] !== 0x7f || m.rom[1] !== 0x45 || m.rom[2] !== 0x4c || m.rom[3] !== 0x46) return { msg: null, refuse: 'chip ROM is not an ELF file' };
+      const v = validateMergedImage(m.app, row);
+      if (!v.ok) return { msg: null, refuse: `image refused: ${v.reason}` };
+    } else {
+      if (m.rom !== undefined) return { msg: null, refuse: 'a ROM is not accepted for this board kind' };
+      const bad = appHeaderError(m.app, row);
+      if (bad) return { msg: null, refuse: bad };
+    }
     if (!(m.wasm instanceof Uint8Array)) return { msg: null, refuse: 'wasm bytes missing' };
     if (m.wasm.length === 0 || m.wasm.length > LIMITS.wasmBytes) return { msg: null, refuse: 'wasm bytes size out of bounds' };
     if (!pinList(m.outputPins) || !pinList(m.inputPins)) return { msg: null, refuse: 'bad pin list' };
@@ -46,7 +56,7 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.vdd !== undefined && (typeof m.vdd !== 'number' || !Number.isFinite(m.vdd) || m.vdd < 1 || m.vdd > 5.5)) return { msg: null, refuse: 'bad vdd' };
     if (m.flashMb !== undefined && m.flashMb !== row.flashMb) return { msg: null, refuse: 'flash size does not match the kind' };
     if (m.psramMb !== undefined && m.psramMb !== row.psramMb) return { msg: null, refuse: 'PSRAM size does not match the kind' };
-    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, wasm: m.wasm } as WorkerMsgIn };
+    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm } as WorkerMsgIn };
   }
   return { msg: null };
 }
