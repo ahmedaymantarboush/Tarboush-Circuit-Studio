@@ -148,6 +148,14 @@ describe('declared linear-memory maximum (required, enforced by WebAssembly)', (
       expect(() => inspectEngineBytes(Uint8Array.from(b))).toThrow(/trailing bytes/);
     });
   });
+  it('wasm-limits readMemoryLimits and setMemoryMax (the build-time rewriter) refuse a memory section with trailing bytes', () => {
+    const b = Array.from(fake({}, 1, true, 8)); const i = Buffer.from(b).indexOf(Buffer.from([5, 4, 1, 1, 1, 8]));
+    expect(i).toBeGreaterThan(0);
+    expect(readMemoryLimits(Uint8Array.from(b))).toMatchObject({ min: 1, max: 8 }); // control: the untouched module parses
+    b.splice(i, 6, 5, 5, 1, 1, 1, 8, 0); // section size 5, one extra byte after the limits
+    expect(() => readMemoryLimits(Uint8Array.from(b))).toThrow(/trailing bytes/);
+    expect(() => setMemoryMax(Uint8Array.from(b), 4)).toThrow(/trailing bytes/);
+  });
   it('the declared maximum is a hard limit: memory.grow past it fails for the instantiated engine memory', async () => {
     const inst = new WebAssembly.Instance(new WebAssembly.Module(fake({}, 2, true, 3) as BufferSource));
     const mem = (inst.exports as { memory: WebAssembly.Memory }).memory;
