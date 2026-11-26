@@ -1651,7 +1651,7 @@ function transpileMicroPythonToCLike(src: string): string {
     // True/False and comparison results print as 1/0 in this runtime (Python prints True/False): say so
     if (/^print\(/.test(trimmed)) {
       let boolish = false;
-      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in)\b/.test(code)) boolish = true; return code; });
+      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in|bool)\b/.test(code)) boolish = true; return code; });
       if (boolish) emit('__note("a True/False value or a comparison is printed as 1 or 0 here; Python prints True or False");');
     }
     // `a in b` and `a not in b` become calls (the operands are a name, index, number, string or flat list literal)
@@ -1676,6 +1676,21 @@ function transpileMicroPythonToCLike(src: string): string {
       if (tm && !/\sif\s/.test(tm[2] + tm[4]) && !/lambda/.test(inSrc)) inSrc = `${tm[1]} (${tm[3]}) ? (${tm[2]}) : (${tm[4]})`;
       else emit('__note("a conditional expression (A if C else B) in this form is not modelled; its value is wrong");');
     }
+    // dict/set literals and tuples are not modelled: say so instead of running them as something else
+    if (!/^(for|while|if|elif|else|def|class|import|from)\b/.test(trimmed)) {
+      const parts: string[] = [];
+      mapOutsideStrings(trimmed, (c) => { parts.push(c); return c; });
+      const code = parts.join(' ');
+      if (/[{}]/.test(code)) emit('__note("a dict or set literal ({...}) is not modelled; reading it or its keys gives nothing useful");');
+      const topComma = (t: string, base: number): boolean => { let d = base; for (const ch of t) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ',' && d === 0) return true; } return false; };
+      const am = /^([^=()[\]{}]*?)=(?!=)(.*)$/.exec(code);
+      const rm = /^return\s+(.*)$/.exec(code);
+      const rhs = am ? am[2].trim() : rm ? rm[1].trim() : '';
+      const parenTuple = /^\(.*\)$/.test(rhs) && topComma(rhs.slice(1, -1), 0);
+      if ((am && (am[1].includes(',') || topComma(am[2], 0))) || (rm && topComma(rm[1], 0)) || parenTuple) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
+    }
+    // bool() prints as 1/0 like the other truth values
+    if (!/^print\(/.test(trimmed) && /\bbool\(/.test(trimmed)) emit('__note("bool() gives 1 or 0 here; Python prints True or False if it is printed");');
     // a comprehension or generator is not modelled
     if (!/^for\b/.test(trimmed)) {
       let comp = false;
@@ -4637,16 +4652,42 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return this.libcFail('list +', 'a list can only be added to a list (TypeError in MicroPython); 0 was used', 0);
     }
     if (op === '*') {
-      const lst = (lL ? l : r) as any[]; const n0 = Number(lL ? r : l);
-      if (!(lL !== rL) || !Number.isFinite(n0) || Math.max(0, Math.trunc(n0)) * lst.length > MAX_PY_LIST) return this.listFull('repeat', mkList([]));
-      const res: any[] = []; for (let k = 0; k < Math.max(0, Math.trunc(n0)); k++) for (const e of lst) res.push(e);
-      return mkList(res);
+      if (lL === rL) return this.listFull('repeat', mkList([]));
+      return this.repeatList((lL ? l : r) as any[], Number(lL ? r : l));
     }
     if (op === '==' || op === '!=') {
-      const same = lL && rL && l.length === r.length && l.every((e: any, i: number) => (isPyList(e) && isPyList(r[i]) ? this.listOp('==', e, r[i]) === 1 : charEq(e, r[i])));
+      const same0 = lL && rL ? this.listEq(l, r, 0, [], { n: 0 }) : false;
+      if (same0 === null) return this.libcFail('list ' + op, 'the lists are nested too deeply, shared too widely or refer to themselves, so they were not compared (MicroPython raises RecursionError); 0 was returned', 0);
+      const same = same0;
       return (op === '==') === same ? 1 : 0;
     }
     return this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; 0 was used`, 0);
+  }
+  /** src * n: an empty source gives an empty list at once; the count is checked on its own before any loop runs. */
+  private repeatList(src: any[], n0: number): any {
+    if (!Number.isFinite(n0)) return this.listFull('repeat', mkList([]));
+    const n = Math.max(0, Math.trunc(n0));
+    if (!src.length || n === 0) return mkList([]);
+    if (n > MAX_PY_LIST || n * src.length > MAX_PY_LIST) return this.listFull('repeat', mkList([]));
+    const res: any[] = [];
+    for (let k = 0; k < n; k++) for (const e of src) res.push(e);
+    return mkList(res);
+  }
+  /** Deep list equality with a depth, node and cycle budget; null means the budget ran out. */
+  private listEq(a: any, b: any, depth: number, seen: Array<[any, any]>, budget: { n: number }): boolean | null {
+    if (!isPyList(a) || !isPyList(b)) return charEq(a, b);
+    if (seen.some(([x, y]) => x === a && y === b)) return null;
+    if (depth >= 8 || ++budget.n > MAX_PY_REPR_NODES) return null;
+    if (a.length !== b.length) return false;
+    seen.push([a, b]);
+    let res: boolean | null = true;
+    for (let i = 0; i < a.length; i++) {
+      const e = this.listEq(a[i], b[i], depth + 1, seen, budget);
+      if (e === null) { res = null; break; }
+      if (!e) { res = false; break; }
+    }
+    seen.pop();
+    return res;
   }
   private listFull(what: string, fallback: any): any {
     return this.libcFail('list ' + what, `the list would be longer than ${MAX_PY_LIST} items, which the simulator does not hold (a real board runs out of memory first); nothing was changed`, fallback);
@@ -4708,15 +4749,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return kind === 'word' ? v & 0xffff : v >>> 0;
     }
     if (this.languageMode === 'micropython') {
+      if (name === 'bool' && args.length === 1) return this.truthy(args[0]) ? 1 : 0;
       if (name === '__list') { if (args.length > MAX_PY_LIST) return this.listFull('literal', mkList([])); return mkList(args.slice()); }
       if (name === '__listrep') {
-        const n0 = Number(args[1]);
-        const src = args[0] as any[];
-        if (!Number.isFinite(n0) || Math.max(0, Math.trunc(n0)) * src.length > MAX_PY_LIST) return this.listFull('repeat', mkList([]));
-        const n = Math.max(0, Math.trunc(n0));
-        const res: any[] = [];
-        for (let k = 0; k < n; k++) for (const e of src) res.push(e);
-        return mkList(res);
+        return this.repeatList(args[0] as any[], Number(args[1]));
       }
       if ((name === 'max' || name === 'min') && args.length === 1 && isPyList(args[0])) {
         const l = args[0];
