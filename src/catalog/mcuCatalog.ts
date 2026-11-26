@@ -243,6 +243,41 @@ const tivaLayout = (() => {
   return dualHeaderPins(left, right, 36, 16);
 })();
 
+/** Adafruit Feather nRF52840 Express. Arduino pin numbers and the nRF port pin behind each are from the Adafruit core (variants/feather_nrf52840_express/variant.cpp g_ADigitalPinMap, opened 2026-11-26); the number in gpio is the Arduino pin number a sketch uses. UNVERIFIED: the header edge order (the Adafruit pinout page shows it only as a graphic) and the exact header pin count. */
+const nrfFeatherLayout = dualHeaderPins(
+  [
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: '3V3', label: '3V', type: 'vcc' },
+    { id: 'AREF', label: 'AREF/P0.31', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'A0', label: 'A0/P0.04', type: 'adc', gpio: 14, adc: 0 },
+    { id: 'A1', label: 'A1/P0.05', type: 'adc', gpio: 15, adc: 1 },
+    { id: 'A2', label: 'A2/P0.30', type: 'adc', gpio: 16, adc: 2 },
+    { id: 'A3', label: 'A3/P0.28', type: 'adc', gpio: 17, adc: 3 },
+    { id: 'A4', label: 'A4/P0.02', type: 'adc', gpio: 18, adc: 4 },
+    { id: 'A5', label: 'A5/P0.03', type: 'adc', gpio: 19, adc: 5 },
+    { id: 'D26', label: 'SCK/P0.14', type: 'spi_sck', gpio: 26 },
+    { id: 'D25', label: 'MOSI/P0.13', type: 'spi_mosi', gpio: 25 },
+    { id: 'D24', label: 'MISO/P0.15', type: 'spi_miso', gpio: 24 },
+    { id: 'D1', label: 'RX/P0.24', type: 'uart_rx', gpio: 1 },
+    { id: 'D0', label: 'TX/P0.25', type: 'uart_tx', gpio: 0 },
+  ],
+  [
+    { id: 'VBAT', label: 'VBAT', type: 'vcc' },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'USB', label: 'USB', type: 'vcc' },
+    { id: 'D13', label: 'D13/P1.09', type: 'gpio', gpio: 13 },
+    { id: 'D12', label: 'D12/P0.08', type: 'gpio', gpio: 12 },
+    { id: 'D11', label: 'D11/P0.06', type: 'gpio', gpio: 11 },
+    { id: 'D10', label: 'D10/P0.27', type: 'gpio', gpio: 10 },
+    { id: 'D9', label: 'D9/P0.26', type: 'gpio', gpio: 9 },
+    { id: 'D6', label: 'D6/P0.07', type: 'gpio', gpio: 6 },
+    { id: 'D5', label: 'D5/P1.08', type: 'gpio', gpio: 5 },
+    { id: 'D23', label: 'SCL/P0.11', type: 'i2c_scl', gpio: 23 },
+    { id: 'D22', label: 'SDA/P0.12', type: 'i2c_sda', gpio: 22 },
+  ]
+);
+
 const megaLayout = dualHeaderPins(
   [
     { id: '5V', label: '5V', type: 'vcc' },
@@ -1528,14 +1563,15 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 196,
-    height: picoLayout.height,
+    height: nrfFeatherLayout.height,
+    builtInLedGpio: 3,
     bodyColor: '#1e293b',
     accentColor: '#38bdf8',
     supportedLanguages: ['arduino', 'micropython', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://infocenter.nordicsemi.com/pdf/nRF52840_PS_v1.7.pdf',
-    specs: { CPU: 'ARM Cortex-M4F', Radio: 'BLE 5 / Thread / Zigbee', Flash: '1 MB' },
-    pins: picoLayout.pins,
+    specs: { CPU: 'ARM Cortex-M4F', Radio: 'BLE 5 / Thread / Zigbee', Flash: '1 MB', 'Pinout source': 'Adafruit core variant.h/variant.cpp: Arduino pin numbers, nRF port pins, A0-A5 = 14-19, I2C 22/23, SPI 24-26, Serial1 0/1, LED_BUILTIN 3 (red LED, P1.15, not on a header). UNVERIFIED: header edge order and exact header pin count (pinout page is a graphic). Not on a header and not modelled: D2 (NFC), D4 blue LED, D7 button, D8 NeoPixel, QSPI flash' },
+    pins: nrfFeatherLayout.pins,
     hasBle: true,
     hasUsb: true,
   },
