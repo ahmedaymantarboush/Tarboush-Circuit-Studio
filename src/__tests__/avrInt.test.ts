@@ -146,3 +146,26 @@ describe('signed char is a number, and sizeof(pointer)', () => {
     expect(esp('', 'const char* p = "hi"; Serial.println(sizeof(p)); char b[6] = "hello"; Serial.println(sizeof(b));')).toEqual(['4', '6']);
   });
 });
+
+describe('plain char signedness by chip; pointer arrays; initialiser guards', () => {
+  it('Uno: plain char is signed (200 -> -56, 127++ -> -128, c<0, array element)', () => {
+    expect(uno('', 'char c = 200; int x = c; Serial.println(x); char d = 127; d++; int y = d; Serial.println(y); Serial.println(c < 0); char a[2] = {200, 3}; int z = a[0]; Serial.println(z); Serial.println(a[0] < 0);')).toEqual(['-56', '-128', '1', '-56', '1']);
+  });
+  it('Uno: a char still prints as its character, and a char compares equal to itself', () => {
+    expect(uno('', 'char k = 65; Serial.println(k); Serial.println(k == \'A\'); Serial.println(k + 1);')).toEqual(['A', '1', '66']);
+  });
+  it('ESP32: plain char stays unsigned (200 stays 200)', () => {
+    expect(esp('', 'char c = 200; int x = c; Serial.println(x); Serial.println(c < 0);')).toEqual(['200', '0']);
+  });
+  it('sizeof of a pointer array: 6 for 3 pointers on Uno, 12 on ESP32', () => {
+    expect(uno('', 'const char* t[3] = {"a", "b", "c"}; Serial.println(sizeof(t)); Serial.println(sizeof(t)/sizeof(t[0]));')).toEqual(['6', '3']);
+    expect(esp('', 'const char* t[3] = {"a", "b", "c"}; Serial.println(sizeof(t)); Serial.println(sizeof(t[0]));')).toEqual(['12', '4']);
+  });
+  it('1-wide arrays and empty strings take the same paths', () => {
+    expect(esp('', 'uint8_t a[1] = {300}; Serial.println(a[0]); int8_t b[1] = {200}; Serial.println(b[0]);')).toEqual(['44', '-56']);
+    expect(uno('', 'char e[] = ""; Serial.println(sizeof(e)); char one[1] = ""; Serial.println(sizeof(one));')).toEqual(['1', '1']);
+  });
+  it('initialiser wrap by width: uint16 70000 -> 4464; float arrays keep their value', () => {
+    expect(esp('', 'uint16_t w[1] = {70000}; Serial.println(w[0]); float f[1] = {300.5}; Serial.println(f[0]); bool q[2] = {5, 0}; Serial.println(q[0]);')).toEqual(['4464', '300.50', '1']);
+  });
+});
