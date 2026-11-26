@@ -22,7 +22,7 @@ const BY_BEHAVIOR: Partial<Record<ComponentDefinition['behavior'], Field[]>> = {
     num('resistance', 'Total resistance', 'Ω', 100, 10_000_000, 100),
     slider('position', 'Wiper position', '', 0, 1, 0.01),
   ],
-  capacitor: [num('capacitanceUf', 'Capacitance', 'µF', 0.0001, 100_000, 0.1)],
+  capacitor: [num('capacitanceUf', 'Capacitance', 'µF', 0.001, 100_000, 0.1)],
   led: [
     color('color', 'Color'),
     num('forwardVoltage', 'Forward voltage (Vf)', 'V', 0.5, 5, 0.05),
