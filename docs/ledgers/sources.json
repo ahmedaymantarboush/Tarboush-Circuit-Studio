@@ -227,6 +227,14 @@
       "notes": "Pin functions, function table, VOH VCC2 - 1.4 V typ and VOL 1.2 V typ at 0.6 A (L293D), 600 mA continuous output current. Referenced not copied; parameters only."
     },
     {
+      "name": "Mini Push-Pull Solenoid 5V product page, Adafruit 2776",
+      "url": "https://www.adafruit.com/product/2776",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Technical details: rated 5 V, 1.1 A at 5 V, DC resistance 4.5 ohm +/- 5 percent, throw 3 mm / 80 g at 5 V. Used for the solenoid-5v resistance and overvoltage warning. Referenced not copied; parameters only."
+    },
+    {
       "name": "AMS1117 1 A low dropout regulator datasheet (Advanced Monolithic Systems)",
       "url": "http://www.advanced-monolithic.com/pdf/ds1117.pdf",
       "licence": "proprietary-own",

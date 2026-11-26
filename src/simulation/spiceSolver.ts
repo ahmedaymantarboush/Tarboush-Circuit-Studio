@@ -292,6 +292,12 @@ function opampPinNames(def: ComponentDefinition): string[] {
 
 /** Resistance the solver stamps for dc-motor-behavior parts (hobby motor, solenoid). Not a datasheet value: a fixed stand-in. */
 const DC_MOTOR_R_OHM = 24;
+/** Adafruit product 2776 (5 V mini push-pull solenoid): DC resistance 4.5 ohm +/- 5 percent, 1.1 A at 5 V, rated 5 V. */
+const SOLENOID_R_OHM = 4.5;
+const SOLENOID_RATED_V = 5;
+/** Warn above the 5 V rating plus the 5 percent a 5 V rail normally varies by. The datasheet gives no maximum; this margin is a choice. */
+const SOLENOID_WARN_V = SOLENOID_RATED_V * 1.05;
+const motorOhms = (kind: string) => (kind === 'solenoid-5v' ? SOLENOID_R_OHM : DC_MOTOR_R_OHM);
 const L298_VTH = 1.9;
 /** Output stages as resistances from the datasheet saturation drops: L298 1 A typ (1.35 V source, 1.2 V sink), L293D 0.6 A typ (VCC2 - 1.4 V source, 1.2 V sink). vsMin: L298 VIH + 2.5 V, L293D 4.5 V. iMax: DC limit. */
 const BRIDGE_SPEC = {
@@ -1442,7 +1448,7 @@ export function solveCircuitElectricalNetwork(
       } else if (def.behavior === 'buzzer' || def.behavior === 'dc-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        stampResistor(nA, nB, def.behavior === 'dc-motor' ? DC_MOTOR_R_OHM : 180);
+        stampResistor(nA, nB, def.behavior === 'dc-motor' ? motorOhms(comp.kind) : 180);
       }
       if (def.behavior === 'optocoupler') {
         // Phototransistor side (PC817 pins 4C/3E), no base pin: Newton-linearized
@@ -2054,7 +2060,16 @@ export function solveCircuitElectricalNetwork(
       // Same fixed resistance the matrix stamps, so the reported current is the solved one (not a separate guess).
       // rpmIllustrative is a straight 1500 rpm per volt for the animation only. It is not a motor model (no load, no back-EMF) and the solenoid gets none.
       if (comp.kind !== 'solenoid-5v') componentStates[comp.id].rpmIllustrative = Math.round(vDiff * 1500);
-      totalCurrentMa += Math.abs(vDiff) / DC_MOTOR_R_OHM * 1000;
+      totalCurrentMa += Math.abs(vDiff) / motorOhms(comp.kind) * 1000;
+      if (comp.kind === 'solenoid-5v' && Math.abs(vDiff) > SOLENOID_WARN_V) {
+        faults.push({
+          id: `solenoid-overvoltage-${comp.id}`,
+          severity: 'warning',
+          title: `${comp.label ?? comp.id}: ${Math.abs(vDiff).toFixed(1)} V on a 5 V solenoid`,
+          detail: `The solenoid is rated 5 V (Adafruit product 2776) and draws ${(Math.abs(vDiff) / SOLENOID_R_OHM).toFixed(1)} A here, about ${(Math.abs(vDiff) / SOLENOID_R_OHM / 1.1).toFixed(1)} times its 1.1 A rated current. A real coil would overheat. Use the 5 V rail, or a series resistor or PWM.`,
+          nodeIds: [comp.id],
+        });
+      }
     } else if (def.behavior === 'vibration-motor') {
       // RCD1027 coin ERM: 3 V rated, 1.5–3.7 V operating, 11000 rpm at rated voltage.
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));

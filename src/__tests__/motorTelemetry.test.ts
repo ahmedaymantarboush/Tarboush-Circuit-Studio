@@ -10,8 +10,17 @@ describe('dc-motor behavior telemetry', () => {
   it('hobby motor at 5 V reports 5/24 A = 208 mA (matches the stamped 24 ohm)', () => {
     expect(rig('dc-motor', 5).totalCurrentMa).toBeCloseTo(208.3, 0);
   });
-  it('solenoid at 12 V reports 500 mA, not a made-up 25 mA per volt', () => {
-    expect(rig('solenoid-5v', 12).totalCurrentMa).toBeCloseTo(500, 0);
+  it('solenoid uses its own DC resistance, 4.5 ohm (Adafruit 2776 page: 4.5 +/- 5 percent ohm, 1.1 A at 5 V): 5 V gives 5/4.5 = 1111 mA, 12 V gives 2667 mA', () => {
+    expect(rig('solenoid-5v', 5).totalCurrentMa).toBeCloseTo(1111, -1);
+    expect(rig('solenoid-5v', 12).totalCurrentMa).toBeCloseTo(2667, -1);
+  });
+  it('solenoid warns above its 5 V rating plus 5 percent (5.25 V), not at 5 V or 5.2 V', () => {
+    const f = (v: number) => ((rig('solenoid-5v', v).faults ?? []) as { id: string }[]).map((x) => x.id);
+    expect(f(12)).toContain('solenoid-overvoltage-m');
+    expect(f(5.3)).toContain('solenoid-overvoltage-m');
+    expect(f(5.2)).not.toContain('solenoid-overvoltage-m');
+    expect(f(5)).not.toContain('solenoid-overvoltage-m');
+    expect(((rig('dc-motor', 12).faults ?? []) as { id: string }[]).map((x) => x.id)).not.toContain('solenoid-overvoltage-m');
   });
   it('motor gets an illustrative rpm only; solenoid gets no rpm at all', () => {
     const m = rig('dc-motor', 5).componentStates.m;
@@ -20,5 +29,10 @@ describe('dc-motor behavior telemetry', () => {
     const s = rig('solenoid-5v', 5).componentStates.m;
     expect(s.rpm).toBeUndefined();
     expect(s.rpmIllustrative).toBeUndefined();
+  });
+  it('the solved circuit uses the same 4.5 ohm: 5 V through 1 ohm into the solenoid leaves 5 x 4.5/5.5 = 4.09 V across it', () => {
+    const t = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1 } }, { id: 'm', kind: 'solenoid-5v' }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['m', 'A']), wire('3', ['m', 'B'], ['g', 'GND'])]), 5).tel as any;
+    expect(Math.abs(t.nodeVoltages['m:A'] - 4.0909)).toBeLessThan(0.01);
   });
 });
