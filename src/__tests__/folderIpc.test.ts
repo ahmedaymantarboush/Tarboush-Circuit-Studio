@@ -30,7 +30,7 @@ function rig() {
 describe('folder IPC', () => {
   it('registers exactly the folder channels and no generic path or shell channel', () => {
     const { handlers } = rig();
-    expect([...handlers.keys()].sort()).toEqual(['folder:list', 'folder:pick', 'folder:read', 'folder:scan', 'folder:write']);
+    expect([...handlers.keys()].sort()).toEqual(['folder:list', 'folder:mkdir', 'folder:pick', 'folder:read', 'folder:remove', 'folder:rename', 'folder:scan', 'folder:write']);
     expect([...handlers.keys()].sort()).toEqual([...CHANNELS].sort());
   });
   it('only the app frame may call', async () => {
@@ -72,10 +72,22 @@ describe('folder IPC', () => {
     expect(missing).toEqual({ ok: false, error: { message: 'File or folder not found.' } });
     const asFile = await call('folder:read', { rootId, path: 'src' });
     expect(asFile.ok).toBe(false); expect(JSON.stringify(asFile)).not.toContain(tmp); expect(JSON.stringify(asFile)).not.toMatch(/ENOENT|EISDIR|\/tmp|\\/);
-    const badWrite = await call('folder:write', { rootId, path: 'no-such-dir/x.txt', text: 'x' });
+    const badWrite = await call('folder:write', { rootId, path: 'src', text: 'x' });
     expect(badWrite.ok).toBe(false); expect(JSON.stringify(badWrite)).not.toContain(tmp);
     const listMissing = await call('folder:list', { rootId, path: 'ghost' });
     expect(listMissing).toEqual({ ok: false, error: { message: 'File or folder not found.' } });
+  });
+  it('mkdir, remove and rename are confined to the root, refuse .git and node_modules, and never show a real path', async () => {
+    const { call } = rig(); picked = proj; const { data: { rootId } } = await call('folder:pick');
+    expect((await call('folder:mkdir', { rootId, path: 'newdir/inner' })).ok).toBe(true);
+    for (const bad of ['../x', '/abs', '.git/x', 'a/node_modules/b', '', '.', './', './/']) {
+      for (const r of [await call('folder:mkdir', { rootId, path: bad }), await call('folder:remove', { rootId, path: bad }), await call('folder:rename', { rootId, from: bad, to: 'z' }), await call('folder:rename', { rootId, from: 'newdir', to: bad })]) {
+        expect(r.ok).toBe(false); expect(JSON.stringify(r)).not.toContain(tmp);
+      }
+    }
+    expect(await call('folder:remove', { rootId, path: 'ghost' })).toEqual({ ok: false, error: { message: 'File or folder not found.' } });
+    expect((await call('folder:remove', { rootId, path: 'newdir' })).ok).toBe(true);
+    expect((await call('folder:rename', { rootId, from: 'x', to: 'y', extra: 1 })).ok).toBe(false);
   });
   it('safeMessage: unknown errors, even ones that embed a path, become a fixed sentence; our own validation messages pass', () => {
     const { safeMessage } = require_('../../desktop/folderIpc.cjs');

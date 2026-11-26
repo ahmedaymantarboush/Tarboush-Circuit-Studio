@@ -364,7 +364,10 @@ export interface TcsProject {
   exportedAt: string;
   name: string;
   boards: TcsBoard[];
+  /** Single-file projects keep sources here. A folder project leaves it empty: its sources are real files, see `sourceDirs`. */
   fileGroups: Record<string, TcsFile[]>;
+  /** Folder projects only: file group id -> folder (relative to the project root) that holds that group's source files. */
+  sourceDirs?: Record<string, string>;
   components: TcsComponent[];
   wires: TcsWire[];
   activeBoardId: string;

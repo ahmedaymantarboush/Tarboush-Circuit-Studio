@@ -14,6 +14,9 @@ const SPECS = {
   'folder:read': { keys: { rootId: ID, path: PATH }, required: ['rootId', 'path'] },
   'folder:write': { keys: { rootId: ID, path: PATH, text: { type: 'string', max: 5 * 1024 * 1024 } }, required: ['rootId', 'path', 'text'] },
   'folder:scan': { keys: { rootId: ID }, required: ['rootId'] },
+  'folder:mkdir': { keys: { rootId: ID, path: PATH }, required: ['rootId', 'path'] },
+  'folder:remove': { keys: { rootId: ID, path: PATH }, required: ['rootId', 'path'] },
+  'folder:rename': { keys: { rootId: ID, from: PATH, to: PATH }, required: ['rootId', 'from', 'to'] },
 };
 const CHANNELS = Object.keys(SPECS);
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -64,6 +67,9 @@ function registerFolderIpc({ ipcMain, isAppFrame, registry, dialog, getWindow = 
     'folder:read': (a) => registry.read(a.rootId, a.path),
     'folder:write': (a) => { registry.write(a.rootId, a.path, a.text); return { written: true }; },
     'folder:scan': (a) => registry.scan(a.rootId),
+    'folder:mkdir': (a) => { registry.mkdir(a.rootId, a.path); return { done: true }; },
+    'folder:remove': (a) => { registry.remove(a.rootId, a.path); return { done: true }; },
+    'folder:rename': (a) => { registry.rename(a.rootId, a.from, a.to); return { done: true }; },
   };
   for (const channel of CHANNELS) {
     ipcMain.handle(channel, async (event, args) => {

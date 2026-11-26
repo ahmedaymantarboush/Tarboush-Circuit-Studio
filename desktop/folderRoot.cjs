@@ -50,6 +50,12 @@ function createRegistry(opts = {}) {
   const limits = { ...DEFAULTS, ...opts };
   const roots = new Map();
   const rootFor = (id) => { const r = roots.get(id); if (!r) throw new Error('unknown root'); return r; };
+  // Mutations never target the root itself ("." and "./" resolve to it); that would delete or replace the whole project.
+  const resolveBelowRoot = (id, rel) => {
+    const p = resolveInside(rootFor(id), rel);
+    if (p === fs.realpathSync(rootFor(id))) throw invalid('the project folder itself');
+    return p;
+  };
   const resolveOrRoot = (id, rel) => (rel === '' ? rootFor(id) : resolveInside(rootFor(id), rel));
   return {
     /** Main process only: the real path of a registered root. Never returned over IPC. */
@@ -93,7 +99,40 @@ function createRegistry(opts = {}) {
       rejectBlocked(rel);
       if (typeof text !== 'string') throw invalid('content must be text');
       if (Buffer.byteLength(text) > limits.maxFileBytes) throw new Error('file too large');
-      fs.writeFileSync(resolveInside(rootFor(id), rel), text);
+      const target = resolveBelowRoot(id, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (fs.existsSync(target) && fs.statSync(target).isDirectory()) throw Object.assign(new Error('is a directory'), { code: 'EISDIR' });
+      fs.writeFileSync(target, text);
+    },
+    mkdir(id, rel) {
+      rejectBlocked(rel);
+      fs.mkdirSync(resolveBelowRoot(id, rel), { recursive: true });
+    },
+    // Deletes a file or a folder with everything in it. Refuses the root itself, and refuses a folder that
+    // contains .git or node_modules anywhere inside (a nested repository is never deleted through this API).
+    remove(id, rel) {
+      rejectBlocked(rel);
+      const p = resolveBelowRoot(id, rel);
+      const st = fs.lstatSync(p);
+      if (st.isDirectory()) {
+        const stack = [p];
+        while (stack.length) {
+          const dir = stack.pop();
+          for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (SKIP_DIRS.has(e.name.toLowerCase())) throw new Error('path is not allowed: .git and node_modules are off limits');
+            if (e.isDirectory() && !e.isSymbolicLink()) stack.push(path.join(dir, e.name));
+          }
+        }
+        fs.rmSync(p, { recursive: true });
+      } else fs.unlinkSync(p);
+    },
+    rename(id, from, to) {
+      rejectBlocked(from); rejectBlocked(to);
+      const a = resolveBelowRoot(id, from); const b = resolveBelowRoot(id, to);
+      if (!fs.existsSync(a)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      if (fs.existsSync(b)) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+      fs.mkdirSync(path.dirname(b), { recursive: true });
+      fs.renameSync(a, b);
     },
   };
 }

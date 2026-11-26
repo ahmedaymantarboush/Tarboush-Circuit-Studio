@@ -13,12 +13,20 @@ export interface FolderBackend {
   kind: FolderKind;
   writable: boolean;
   unavailableReason?: string;
+  /** Desktop only: the id of the picked folder, which the git calls (vcs:*) use. Null before a pick and on the web, where git is not available. */
+  readonly rootId?: string | null;
   /** Opens the native/browser picker. Resolves to null when the user cancels. */
   pick(): Promise<{ name: string } | null>;
   list(rel?: string): Promise<FolderEntry[]>;
   read(rel: string): Promise<string>;
   write(rel: string, text: string): Promise<void>;
   scan(): Promise<ScanResult>;
+  /** Creates a folder (and missing parents). Writing a file also creates its parent folders. */
+  mkdir(rel: string): Promise<void>;
+  /** Deletes a file, or a folder with everything in it. Refuses a folder that contains .git or node_modules. The UI must ask first. */
+  remove(rel: string): Promise<void>;
+  /** Moves or renames. Fails if the target exists. */
+  rename(from: string, to: string): Promise<void>;
 }
 
 export const FOLDER_LIMITS = { maxFileBytes: 5 * 1024 * 1024, maxEntries: 5000, maxTotalBytes: 100 * 1024 * 1024 };
@@ -34,7 +42,9 @@ export function checkRelPath(rel: unknown, { allowEmpty = false } = {}): string[
   const segs = norm.split('/').filter(Boolean);
   if (segs.some((s) => s === '..')) throw new Error('path is outside the project root');
   if (segs.some((s) => BLOCKED.has(s.toLowerCase()))) throw new Error('path is not allowed: .git and node_modules are off limits');
-  return segs.filter((s) => s !== '.');
+  const clean = segs.filter((s) => s !== '.');
+  if (clean.length === 0 && !allowEmpty) throw new Error('invalid path: the project folder itself');
+  return clean;
 }
 
 const tooLarge = () => new Error('file too large');
@@ -53,11 +63,15 @@ export function desktopBackend(api: any): FolderBackend {
   const need = () => { if (!rootId) throw new Error('No folder is open. Pick a folder first.'); return rootId; };
   return {
     kind: 'desktop', writable: true,
+    get rootId() { return rootId; },
     async pick() { const r = await unwrap<{ rootId: string; name: string } | null>(api.pick()); if (!r) return null; rootId = r.rootId; return { name: r.name }; },
     async list(rel = '') { return unwrap<FolderEntry[]>(api.list({ rootId: need(), path: rel })); },
     async read(rel) { return unwrap<string>(api.read({ rootId: need(), path: rel })); },
     async write(rel, text) { await unwrap(api.write({ rootId: need(), path: rel, text })); },
     async scan() { return unwrap<ScanResult>(api.scan({ rootId: need() })); },
+    async mkdir(rel) { await unwrap(api.mkdir({ rootId: need(), path: rel })); },
+    async remove(rel) { await unwrap(api.remove({ rootId: need(), path: rel })); },
+    async rename(from, to) { await unwrap(api.rename({ rootId: need(), from, to })); },
   };
 }
 
@@ -66,6 +80,18 @@ export function webFsBackend(picker: () => Promise<FileSystemDirectoryHandle>): 
   let root: FileSystemDirectoryHandle | null = null;
   const need = () => { if (!root) throw new Error('No folder is open. Pick a folder first.'); return root; };
   const dirAt = async (segs: string[]) => { let d = need(); for (const s of segs) d = await d.getDirectoryHandle(s); return d; };
+  const dirAtCreate = async (segs: string[]) => { let d = need(); for (const s of segs) d = await d.getDirectoryHandle(s, { create: true }); return d; };
+  const tryEntry = async (d: FileSystemDirectoryHandle, name: string): Promise<FileSystemHandle | null> => {
+    try { return await d.getFileHandle(name); } catch { /* not a file */ }
+    try { return await d.getDirectoryHandle(name); } catch { return null; }
+  };
+  const findEntry = async (d: FileSystemDirectoryHandle, name: string) => { const h = await tryEntry(d, name); if (!h) throw new Error('File or folder not found.'); return h; };
+  const assertNoBlocked = async (d: FileSystemDirectoryHandle): Promise<void> => {
+    for await (const [name, h] of (d as any).entries() as AsyncIterable<[string, FileSystemHandle]>) {
+      if (BLOCKED.has(name.toLowerCase())) throw new Error('path is not allowed: .git and node_modules are off limits');
+      if (h.kind === 'directory') await assertNoBlocked(h as FileSystemDirectoryHandle);
+    }
+  };
   const ensureWrite = async (h: any) => {
     if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted'
       && (!h.requestPermission || (await h.requestPermission({ mode: 'readwrite' })) !== 'granted')) throw new Error('Write permission to the folder was denied.');
@@ -94,8 +120,28 @@ export function webFsBackend(picker: () => Promise<FileSystemDirectoryHandle>): 
       const segs = checkRelPath(rel); const name = segs.pop()!;
       if (new TextEncoder().encode(text).length > FOLDER_LIMITS.maxFileBytes) throw tooLarge();
       await ensureWrite(need());
-      const w = await (await (await dirAt(segs)).getFileHandle(name, { create: true })).createWritable();
+      const w = await (await (await dirAtCreate(segs)).getFileHandle(name, { create: true })).createWritable();
       await w.write(text); await w.close();
+    },
+    async mkdir(rel) { await ensureWrite(need()); await dirAtCreate(checkRelPath(rel)); },
+    async remove(rel) {
+      const segs = checkRelPath(rel); const name = segs.pop()!; await ensureWrite(need());
+      const parent = await dirAt(segs);
+      const h = await findEntry(parent, name);
+      if (h.kind === 'directory') await assertNoBlocked(h as FileSystemDirectoryHandle);
+      await (parent as any).removeEntry(name, { recursive: true });
+    },
+    async rename(from, to) {
+      const a = checkRelPath(from); const b = checkRelPath(to); await ensureWrite(need());
+      const an = a.pop()!; const bn = b.pop()!;
+      const src = await findEntry(await dirAt(a), an);
+      const dstDir = await dirAtCreate(b);
+      if (await tryEntry(dstDir, bn)) throw new Error('Already exists.');
+      if (src.kind === 'directory') throw new Error('Renaming a folder is not supported in this browser. Use the desktop app.');
+      // Copy the bytes as a Blob, never through text: binary files (images, firmware) must survive a rename.
+      const blob = await (src as FileSystemFileHandle).getFile();
+      const w = await (await dstDir.getFileHandle(bn, { create: true })).createWritable(); await w.write(blob); await w.close();
+      await (await dirAt(a) as any).removeEntry(an);
     },
     async scan() {
       const acc = { files: [] as ScanResult['files'], total: 0 };
@@ -113,6 +159,7 @@ export function webFsBackend(picker: () => Promise<FileSystemDirectoryHandle>): 
 }
 
 // ───────────── web, read-only fallback ─────────────
+const readOnlyError = () => new Error('This browser can only read folders. Use Chrome or Edge, or the desktop app, to save into a folder.');
 export function webReadonlyBackend(pickFiles: () => Promise<FileList | null>): FolderBackend {
   let files: Array<{ path: string; file: File }> = [];
   let opened = false;
@@ -144,7 +191,10 @@ export function webReadonlyBackend(pickFiles: () => Promise<FileList | null>): F
       if (f.file.size > FOLDER_LIMITS.maxFileBytes) throw tooLarge();
       return readText(f.file);
     },
-    async write() { throw new Error('This browser can only read folders. Use Chrome or Edge, or the desktop app, to save into a folder.'); },
+    async write() { throw readOnlyError(); },
+    async mkdir() { throw readOnlyError(); },
+    async remove() { throw readOnlyError(); },
+    async rename() { throw readOnlyError(); },
     async scan() {
       need(); const acc = { files: [] as ScanResult['files'], total: 0 };
       for (const f of files) addToScan(acc, f.path, f.file.size);
@@ -155,7 +205,7 @@ export function webReadonlyBackend(pickFiles: () => Promise<FileList | null>): F
 
 const none = (reason: string): FolderBackend => {
   const fail = async (): Promise<never> => { throw new Error(reason); };
-  return { kind: 'none', writable: false, unavailableReason: reason, pick: fail, list: fail, read: fail, write: fail, scan: fail };
+  return { kind: 'none', writable: false, unavailableReason: reason, pick: fail, list: fail, read: fail, write: fail, scan: fail, mkdir: fail, remove: fail, rename: fail };
 };
 
 /** Picks the best backend for this runtime. `none` never throws on creation; its calls explain why. */

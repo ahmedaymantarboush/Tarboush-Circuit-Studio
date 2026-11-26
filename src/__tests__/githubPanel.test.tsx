@@ -180,4 +180,15 @@ describe('helpers', () => {
     expect(friendlyError({ message: 'weird thing' })).toBe('weird thing');
     expect(friendlyError({ message: 'HTTP Error: 403' })).toMatch(/read and write Contents/);
   });
+  it('with a workspace folder it uses that folder, offers no second picker, and tells the app when git changed files', async () => {
+    const api = setup(); const changed = vi.fn();
+    const m = mount(<GitHubPanel onClose={() => {}} workspace={{ rootId: 'ws1', name: 'blinker' }} onFilesChanged={changed} />); await flush();
+    expect(api.folder.pick).not.toHaveBeenCalled();
+    expect(api.vcs.status).toHaveBeenCalledWith({ rootId: 'ws1' });
+    expect(m.host.textContent).toContain('blinker');
+    await click(m.host, /get.*latest|pull|update/i);
+    expect(api.vcs.pull).toHaveBeenCalledWith(expect.objectContaining({ rootId: 'ws1' }));
+    expect(changed).toHaveBeenCalledTimes(1);
+    m.unmount();
+  });
 });
