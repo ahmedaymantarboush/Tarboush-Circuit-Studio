@@ -32,6 +32,13 @@ export function chooseEsp32Engine(board: TcsBoard, def: BoardDefinition): Esp32E
   return 'generic-hex';
 }
 
+/** Records on a runner which engine it is, kind and words together, unless the runner already says. */
+export function setRunnerEngine(r: BoardRunner, kind: Exclude<Esp32Engine, 'not-esp32'>, force = false): void {
+  if (!force && r.engineKind) return;
+  r.engineKind = kind;
+  r.engineName = esp32simEngineName(kind) ?? undefined;
+}
+
 /** Words for the badge. Says which engine runs; null for boards this module does not decide. */
 export function esp32simEngineName(engine: Esp32Engine, s: Esp32simStatus = status): string | null {
   switch (engine) {
@@ -144,7 +151,7 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
     quietDispose(p);
     notice(o, 'esp32sim engine stopped: this board now runs on the limited built-in executor', why);
     fallback = o.createFallback();
-    fallback.engineName ??= esp32simEngineName('generic-hex') ?? undefined;
+    setRunnerEngine(fallback, 'generic-hex');
   };
   try {
     primary = o.createPrimary();
@@ -159,6 +166,7 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
   };
   return {
     get engineName() { return fallback ? fallback.engineName : esp32simEngineName('esp32sim'); },
+    get engineKind() { return fallback ? fallback.engineKind : 'esp32sim'; },
     step: (dt: number) => { cur()?.step(dt); },
     getPinDrives: () => cur()?.getPinDrives() ?? {},
     getDebugSnapshot: () => {
@@ -186,7 +194,7 @@ export function makeEsp32simFactory(d: { createPrimary: (board: TcsBoard, def: B
     if (!v.ok) {
       notice({ board, callbacks }, 'esp32sim engine not used: the firmware image was refused, so this board runs on the limited built-in executor', v.reason);
       const fb = d.createFallback(safeFallbackBoard(board, callbacks), def, callbacks);
-      fb.engineName ??= esp32simEngineName('generic-hex') ?? undefined;
+      setRunnerEngine(fb, 'generic-hex');
       return fb;
     }
     return createSupervisedEsp32Runner({ board, def, callbacks, createPrimary: () => d.createPrimary(board, def, v.bytes, callbacks), createFallback: () => d.createFallback(safeFallbackBoard(board, callbacks), def, callbacks) });

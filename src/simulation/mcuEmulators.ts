@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, esp32simEngineName, safeFallbackBoard } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, setRunnerEngine, safeFallbackBoard } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -57,7 +57,8 @@ export interface BoardRunner extends Partial<Monitorable> {
   /** Simulated Wi-Fi/BLE radio (ESP32 source runtimes). Null until firmware uses it. */
   getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;
-  /** Which engine runs this board, in words (shown next to the emulation badge). */
+  /** Which engine runs this board: a kind for the UI to translate, and words (shown next to the emulation badge). */
+  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex';
   engineName?: string;
 }
 
@@ -444,6 +445,7 @@ export class Rp2040HexRunner implements BoardRunner {
  * Lightweight ARM Cortex-M Thumb-1/2 + RISC-V RV32I binary runner for STM32 & ESP32-C3/S3 HEX/BIN/ELF files.
  */
 export class GenericArmRiscvHexRunner implements BoardRunner {
+  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex';
   engineName?: string;
   private flash = new Map<number, number>();
   private ram = new Map<number, number>();
@@ -754,7 +756,7 @@ export function createBoardRunner(
       // Optional engine: any failure falls back to the built-in runner so the board is never left without one.
       try {
         const r = getEsp32simFactory()?.(board, boardDef, callbacks);
-        if (r) { r.engineName ??= esp32simEngineName('esp32sim') ?? undefined; return r; }
+        if (r) { setRunnerEngine(r, 'esp32sim'); return r; }
       } catch { /* fall through */ }
     }
     if (boardDef.family === 'avr8') {
@@ -765,11 +767,11 @@ export function createBoardRunner(
     }
     const isEsp = boardDef.kind.startsWith('esp32');
     const g = new GenericArmRiscvHexRunner(board, boardDef, (isEsp ? safeFallbackBoard(board, callbacks).firmwareBinary : board.firmwareBinary)!, callbacks);
-    if (isEsp) g.engineName = esp32simEngineName('generic-hex') ?? undefined;
+    if (isEsp) setRunnerEngine(g, 'generic-hex', true);
     return g;
   }
 
   const src = new SourceFirmwareRuntime(board, boardDef, code, board.languageMode, callbacks);
-  if (boardDef.kind.startsWith('esp32')) (src as unknown as BoardRunner).engineName = esp32simEngineName('interpreter') ?? undefined;
+  if (boardDef.kind.startsWith('esp32')) setRunnerEngine(src as unknown as BoardRunner, 'interpreter', true);
   return src;
 }

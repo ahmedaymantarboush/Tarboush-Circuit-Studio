@@ -350,6 +350,7 @@ export function App() {
   const [showGitHub, setShowGitHub] = useState(false);
   const activeBoardIdRef = useRef('');
   const getEmulationLevel = useCallback(() => engineRef.current?.getBoardMonitor(activeBoardIdRef.current)?.level ?? null, []);
+  const getEngine = useCallback(() => engineRef.current?.getBoardEngine(activeBoardIdRef.current) ?? null, []);
   const [showFolder, setShowFolder] = useState(false);
   const [showRadio, setShowRadio] = useState(false);
   // Stable source over the running project's simulated radio; follows engine rebuilds.
@@ -1261,6 +1262,7 @@ export function App() {
         <div className="studio-shell" style={{ flex: 1, minHeight: 0 }}>
           <EditorMenuBar
             getEmulationLevel={getEmulationLevel}
+            getEngine={getEngine}
             uiLang={uiLang}
             projectName={project.name}
             isMobile={viewport.isMobile}
