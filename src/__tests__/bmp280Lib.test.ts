@@ -99,6 +99,22 @@ void loop() {}
     expect(num(out, 'T')).toBeCloseTo(22, 1);
     expect(num(out, 'H')).toBeCloseTo(63, 0);
   });
+  it('BME280 six-argument setSampling: filter and standby land in config (0xF5) at the right argument positions', () => {
+    const { out } = run(sk('Adafruit_BME280', 's.setSampling(Adafruit_BME280::MODE_NORMAL, Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::FILTER_X4, Adafruit_BME280::STANDBY_MS_500); Wire.beginTransmission(0x76); Wire.write(0xF4); Wire.endTransmission(); Wire.requestFrom(0x76, 2); Serial.print("M="); Serial.println(Wire.read()); Serial.print("C="); Serial.println(Wire.read());'), asBme);
+    expect(num(out, 'C')).toBe((4 << 5) | (2 << 2)); // standby 500 ms = 4, filter x4 = 2
+    expect(num(out, 'M')).toBe((1 << 5) | (1 << 2) | 3);
+  });
+  it('takeForcedMeasurement is what starts the conversion: after a reset (data registers 0x80000, sleep mode) T reads NaN until it is called', () => {
+    const { out } = run(sk('Adafruit_BMP280', 'Wire.beginTransmission(0x76); Wire.write(0xE0); Wire.write(0xB6); Wire.endTransmission(); Wire.beginTransmission(0x76); Wire.write(0xF4); Wire.write(0x24); Wire.endTransmission(); Serial.print("T0="); Serial.println(s.readTemperature()); Serial.print("R="); Serial.println(s.takeForcedMeasurement()); Serial.print("T1="); Serial.println(s.readTemperature());'), (p) => { p.components.find((c) => c.id === 'bmp1')!.props = { temperatureC: 27, pressureHpa: 1000 }; });
+    expect(out).toMatch(/T0=nan/i);
+    expect(num(out, 'R')).toBe(1);
+    expect(num(out, 'T1')).toBeCloseTo(27, 1);
+  });
+  it('readPressure is NaN when pressure oversampling is skipped (SAMPLING_NONE), temperature still reads', () => {
+    const { out } = run(sk('Adafruit_BMP280', 's.setSampling(Adafruit_BMP280::MODE_NORMAL, Adafruit_BMP280::SAMPLING_X2, Adafruit_BMP280::SAMPLING_NONE, Adafruit_BMP280::FILTER_OFF); Serial.print("P="); Serial.println(s.readPressure()); Serial.print("T="); Serial.println(s.readTemperature());'), (p) => { p.components.find((c) => c.id === 'bmp1')!.props = { temperatureC: 21, pressureHpa: 1000 }; });
+    expect(out).toMatch(/P=nan/i);
+    expect(num(out, 'T')).toBeCloseTo(21, 1);
+  });
   it('forced mode: sleep, takeForcedMeasurement() converts once and the reading is right; the part returns to sleep', () => {
     const { out } = run(sk('Adafruit_BMP280', 's.setSampling(Adafruit_BMP280::MODE_FORCED, Adafruit_BMP280::SAMPLING_X1, Adafruit_BMP280::SAMPLING_X1, Adafruit_BMP280::FILTER_OFF); Serial.print("R="); Serial.println(s.takeForcedMeasurement()); Serial.print("T="); Serial.println(s.readTemperature()); Serial.print("P="); Serial.println(s.readPressure()); Wire.beginTransmission(0x76); Wire.write(0xF4); Wire.endTransmission(); Wire.requestFrom(0x76, 1); Serial.print("M="); Serial.println(Wire.read());'), (p) => { p.components.find((c) => c.id === 'bmp1')!.props = { temperatureC: 18.5, pressureHpa: 990 }; });
     expect(num(out, 'R')).toBe(1);
@@ -110,7 +126,7 @@ void loop() {}
     const { out, events } = run(sk('Adafruit_BMP280', 'Serial.print("T="); Serial.println(s.readTemperature());'), (p) => { p.components.find((c) => c.id === 'bmp1')!.props = { temperatureC: 200 }; });
     expect(num(out, 'T')).toBeLessThan(190);
     const ev = events.find((e) => /clamped/.test(e.summary));
-    expect(ev?.bus).toBe('I2C');
+    expect(ev?.bus).toBe('Sim'); // the same bus the interpreter uses for its other not-simulated / adjusted notices
     expect(ev?.detail).toMatch(/temperature 200 C/);
   });
   it('two sensors on one bus (0x76 and 0x77) answer independently', () => {
