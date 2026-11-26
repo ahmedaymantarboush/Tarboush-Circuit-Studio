@@ -6,11 +6,14 @@ import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 
 interface Props {
+  lang?: string;
   onNavigate: (route: SiteRoute) => void;
   onOpenUserProject: () => void;
 }
 
-export const AboutPage: React.FC<Props> = ({ onNavigate, onOpenUserProject }) => (
+export const AboutPage: React.FC<Props> = ({ lang, onNavigate, onOpenUserProject }) => {
+  const ar = lang === 'AR';
+  return (
   <div className="site-scroll-page">
     <div className="site-container" style={{ padding: '30px 20px 60px' }}>
       <BrandLogo variant="horizontal" size={72} />
@@ -40,18 +43,19 @@ export const AboutPage: React.FC<Props> = ({ onNavigate, onOpenUserProject }) =>
 
       <div className="cta-banner" style={{ marginTop: 26 }}>
         <div>
-          <b style={{ fontSize: 15 }}>Jump straight into your project or explore the workbench</b>
+          <b style={{ fontSize: 15 }}>{ar ? 'افتح المثال الجاهز علطول أو اتفرج على المحرر' : 'Open the built-in sample or explore the workbench'}</b>
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-            Your `Projects/my-test-project` ESP32-S3 circuit is repaired, verified, and ready to run.
+            {ar ? 'المثال ده جزء من التطبيق، مش مجلد على جهازك. فيه بورد ESP32-S3 تقدر تفتحه وتشغّله.' : 'A ready-made ESP32-S3 sample that is part of the app, not a folder on your computer. Open it and run it.'}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-success" onClick={onOpenUserProject}>Open my-test-project</button>
+          <button className="btn btn-success" onClick={onOpenUserProject}>{ar ? 'افتح المثال الجاهز' : 'Open the built-in sample'}</button>
           <button className="btn btn-primary" onClick={() => onNavigate('editor')}>
-            Open Studio Editor <ArrowRight size={14} />
+            {ar ? 'افتح محرر الاستوديو' : 'Open Studio Editor'} <ArrowRight size={14} />
           </button>
         </div>
       </div>
     </div>
   </div>
 );
+};

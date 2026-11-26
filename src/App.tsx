@@ -444,7 +444,7 @@ export function App() {
   useEffect(() => onHostDevicesChange(() => setProjectState((p) => ({ ...p, hostDevices: exportHostDevices() }))), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (initialLoad.restoredAt) showToast(tt('restored', new Date(initialLoad.restoredAt).toLocaleString()));
+    if (initialLoad.restoredAt) showToast(tt('restored', new Date(initialLoad.restoredAt).toLocaleString(uiLang === 'AR' ? 'ar-EG' : undefined)));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reload guard: only when autosave is failing, since then a reload would lose work.
@@ -1225,6 +1225,8 @@ export function App() {
           )}
           {route === 'projects' && (
             <MyProjectsPage
+              lang={uiLang}
+              sampleCounts={(() => { const sp = getWorkspaceUserProject().project; return { boards: sp.boards.length, parts: sp.components.length, wires: sp.wires.length }; })()}
               currentProject={project}
               savedWorkspaces={savedWorkspaces}
               customComponents={customComponents}
@@ -1260,6 +1262,7 @@ export function App() {
           )}
           {route === 'about' && (
             <AboutPage
+              lang={uiLang}
               onNavigate={navigate}
               onOpenUserProject={handleOpenUserProject}
             />

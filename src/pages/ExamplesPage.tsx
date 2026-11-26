@@ -49,7 +49,7 @@ export const ExamplesPage: React.FC<Props> = ({ onOpenExample, onOpenUserProject
             </p>
           </div>
           <button className="btn btn-success" onClick={onOpenUserProject}>
-            <FolderOpen size={14} /> Open Your Workspace Project (my-test-project)
+            <FolderOpen size={14} /> Open the Built-in Sample Project (my-test-project)
           </button>
         </div>
 
