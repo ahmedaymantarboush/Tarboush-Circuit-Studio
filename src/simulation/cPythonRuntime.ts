@@ -3534,6 +3534,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const idx = Number(this.evalExpr(expr.idx, scope));
         if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
+        if (Array.isArray(obj) && (obj as any).__esz !== undefined && (idx < 0 || idx >= obj.length) && Number.isInteger(idx)) {
+          return this.libcFail('array index read', 'an index outside the array is undefined behaviour in C (real hardware reads whatever is next to the array); 0 was used', 0);
+        }
         if (obj instanceof CPtr) return obj.off + idx >= 0 && obj.off + idx < obj.arr.length ? obj.arr[obj.off + idx] : this.libcFail('read through a pointer', 'the index is outside the array the pointer points into (undefined behaviour in C); 0 was used', 0);
         return obj?.[idx] ?? 0;
       }
@@ -3623,7 +3626,26 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (Array.isArray(arr) && Number.isFinite(want) && want > arr.length && want <= 1 << 16) { while (arr.length < want) arr.push(0); }
         return arr;
       }
-      if (fnName === '__cast') return castValue(String(args[0]), args[1], this.intBits);
+      if (fnName === '__cast') {
+        const tn = String(args[0]);
+        const src = args[1] instanceof CPtr ? args[1].arr : args[1];
+        if (tn.includes('*') && Array.isArray(src) && (src as any).__esz !== undefined) {
+          // a pointer cast that changes how the bytes are read (uint8_t buffer read as uint32_t, int as float) is not modelled
+          const tw = tn.split(' ').filter((w) => w && !['const', 'volatile', '*', '&'].includes(w));
+          const isF = tw.some((w) => w === 'float' || w === 'double');
+          const longs = tw.filter((w) => w === 'long').length;
+          const tsz = tw.some((w) => ['char', 'int8_t', 'uint8_t', 'byte', 'bool', 'boolean'].includes(w)) ? 1
+            : tw.some((w) => ['short', 'int16_t', 'uint16_t'].includes(w)) ? 2
+            : tw.includes('double') ? (this.boardDef.family === 'avr8' ? 4 : 8)
+            : tw.some((w) => ['int64_t', 'uint64_t'].includes(w)) || longs >= 2 ? 8
+            : tw.some((w) => ['float', 'int32_t', 'uint32_t', 'size_t'].includes(w)) || longs === 1 ? (tw.includes('size_t') && this.boardDef.family === 'avr8' ? 2 : 4)
+            : tw.some((w) => w === 'int' || w === 'unsigned' || w === 'signed') ? this.intBits / 8 : undefined;
+          if (tsz !== undefined && (tsz !== (src as any).__esz || isF !== !!(src as any).__float)) {
+            this.libcFail('pointer cast', 'casting a pointer to a different element type or width (for example a uint8_t buffer read as uint32_t) is not modelled, so the value read through it is wrong; use memcpy into a variable of the target type, or shifts', 0);
+          }
+        }
+        return castValue(tn, args[1] instanceof CPtr && args[1].off === 0 ? args[1].arr : args[1], this.intBits);
+      }
       if (fnName === '__strbuf') {
         const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[1] ?? 0)) || 0));
         const t = String(args[0] ?? '');

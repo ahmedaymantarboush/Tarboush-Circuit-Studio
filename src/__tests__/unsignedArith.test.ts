@@ -281,3 +281,31 @@ describe('pointer sign and bounds', () => {
     expect(before.notices.filter((x) => /through a pointer/.test(x)).length).toBe(1); // one notice per kind, both are reads
   });
 });
+
+describe('pointer casts that reinterpret the element width, and index out of range', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: *(uint32_t*)buf over a uint8_t array is refused loudly, same-width casts are fine`, () => {
+      const r = runG(board, '', 'uint8_t buf[4] = {1, 2, 3, 4}; uint32_t w = *(uint32_t*)buf; Serial.println(w); const char* c = (const char*)buf; Serial.println((int)*(uint8_t*)buf); int8_t* q = (int8_t*)buf; Serial.println(q[1]);');
+      expect(r.notices.filter((x) => /pointer cast/.test(x)).length).toBe(1);
+      expect(r.out.slice(1)).toEqual(['1', '2']);
+    });
+    it(`${board}: reading a plain array outside its bounds is loud`, () => {
+      const r = runG(board, '', 'int a[3] = {1, 2, 3}; int* p = a; Serial.println(p[-1]); Serial.println(a[3]); Serial.println(a[2]); Serial.println(a[0]);');
+      expect(r.notices.filter((x) => /array index/.test(x)).length).toBe(1);
+      expect(r.out.slice(-2)).toEqual(['3', '1']);
+    });
+  }
+});
+
+describe('array index bounds, one case per run', () => {
+  const idxNotices = (body: string) => runG('esp32-s3', '', `int a[3] = {1, 2, 3}; int* p = a; ${body}`).notices.filter((x) => /array index/.test(x)).length;
+  it('-1 and length are out, 0 and length - 1 are in', () => {
+    expect(idxNotices('Serial.println(p[-1]);')).toBe(1);
+    expect(idxNotices('Serial.println(a[3]);')).toBe(1);
+    expect(idxNotices('Serial.println(a[0]); Serial.println(a[2]);')).toBe(0);
+  });
+  it('an int array read through a float pointer cast is refused', () => {
+    const r = runG('esp32-s3', '', 'int a[2] = {1, 2}; float* f = (float*)a; Serial.println(f[0]);');
+    expect(r.notices.filter((x) => /pointer cast/.test(x)).length).toBe(1);
+  });
+});
