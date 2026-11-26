@@ -25,7 +25,7 @@ Datasheet figures for reference (not modelled): supply 3.5 to 5.3 V absolute max
 ## Test cases
 
 - `src/__tests__/pinouts.test.ts` - "neopixel-strip-8 pins" (added with this card).
-- The supply-current estimate has a test in the existing solver tests (neopixel current).
+- `src/__tests__/golden/circuits.test.ts` - "golden: WS2812B supply current": strip-8 draws 8 mA dark and 488 mA all full white in the solver.
 
 ## Known limits
 
