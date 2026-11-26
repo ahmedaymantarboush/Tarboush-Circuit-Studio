@@ -154,6 +154,48 @@ describe('risk scan cannot be slowed down or sidestepped', () => {
   });
 });
 
+describe('more network patterns, the piece overlap and the size cap', () => {
+  const net = (c: string) => riskFlags([{ path: 'f', before: 'int a;', after: 'int a;\n' + c }]).network.length === 1;
+  it.each(['esp_mqtt_client_init(&cfg);', 'esp_mqtt_client_start(c);', 'my_mqtt = 1', 'requests .get(u)', 'requests\t.\tpost(u)', 'conn = http.client.HTTPConnection(h)', 'HTTPSConnection(h)', 'os.system("wget http://x")', 'curl -s x', 'ftp://host/file', 'ws://host/sock', 'mqtt://broker'])('network: %s', (c) => {
+    expect(net(c)).toBe(true);
+  });
+  it('a long word with underscores stays fast', () => {
+    const t0 = Date.now();
+    riskFlags([{ path: 'f', before: '', after: ('a_'.repeat(50_000)) + 'b'.repeat(100_000) }]);
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+  it('a call that straddles the 4,000-character piece edge is found (fails without the overlap)', () => {
+    for (const start of [3990, 3995, 3999, 4000]) {
+      const line = 'a'.repeat(start - 1) + ' WiFi.begin(a,b);';
+      expect(riskFlags([{ path: 'e', before: '', after: line }]).network, String(start)).toEqual(['e']);
+    }
+  });
+  it('the 1,000,000-character cap: at the limit it is scanned, one over it is flagged', () => {
+    const fill = (n: number) => 'x\n'.repeat(n / 2);
+    expect(riskFlags([{ path: 'k', before: '', after: fill(1_000_000) }])).toEqual({ network: [], files: [] });
+    expect(riskFlags([{ path: 'k', before: '', after: fill(1_000_000) + 'y' }])).toEqual({ network: ['k'], files: ['k'] });
+    expect(riskFlags([{ path: 'k', before: fill(1_000_000) + 'y', after: 'x' }])).toEqual({ network: ['k'], files: ['k'] });
+  });
+});
+
+describe('a long gap of any blank character cannot hide a call', () => {
+  const GAPS: Record<string, string> = { 'vertical tab': '\u000b', 'form feed': '\u000c', 'carriage return': '\r', 'no-break space': '\u00a0', 'ideographic space': '\u3000', 'zero-width space': '\u200b', 'tab': '\t', 'space': ' ' };
+  const NET = ['fetch', 'requests.get', 'socket.socket', 'client.connect'];
+  it.each(Object.keys(GAPS))('%s, 9,000 long, between a call name and its bracket', (k) => {
+    const g = GAPS[k].repeat(9000);
+    for (const call of ['fetch' + g + '(url)', 'requests' + g + '.get' + g + '(u)', 'client' + g + '.connect' + g + '(broker)']) {
+      expect(riskFlags([{ path: 'n', before: '', after: call }]).network, call.slice(0, 20)).toEqual(['n']);
+    }
+    for (const call of ['open' + g + '(path)', 'eval' + g + '(x)', '__import__' + g + '(m)', 'p' + g + '.write_text' + g + '(x)', 'os' + g + '.system' ]) {
+      expect(riskFlags([{ path: 'f', before: '', after: call }]).files, call.slice(0, 20)).toEqual(['f']);
+    }
+  });
+  it('the gap length makes no difference: 1, 3,999 and 9,000 give the same answer', () => {
+    for (const n of [1, 3999, 4000, 9000]) expect(riskFlags([{ path: 'n', before: '', after: 'fetch' + '\u000b'.repeat(n) + '(u)' }]).network).toEqual(['n']);
+  });
+  void NET;
+});
+
 describe('props preprocessing is bounded', () => {
   it('nested values are not walked or stringified, and a huge string is cut before cleanup', () => {
     let called = 0;

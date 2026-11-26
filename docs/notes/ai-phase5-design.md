@@ -108,3 +108,5 @@ Undo and redo of AI parts, in the whole App: `aiAppUndo.test.tsx` renders the re
 - Not solved here: a model that obeys text in a file can still propose a harmful change. The defence is the all-or-nothing check, the diff and the user's approval.
 - Props are cut before any cleanup runs: nested values are shown as {object} or [list of N] and never walked or stringified.
 - The risk scan is bounded: blank runs are collapsed, each line is scanned in 4,000-character pieces with overlap, a file over 1,000,000 characters is flagged instead of scanned, and the patterns avoid leading wildcards. Tests run 200,000-character hostile lines.
+
+- Risk scan whitespace: before splitting into pieces, every run of blanks of any kind (space, tab, vt, ff, cr, nbsp, unicode spaces, zero-width) becomes one space, so the length or kind of a gap cannot hide a call. Network patterns also cover mqtt names with underscores, more URL schemes, `requests .get(`, http.client, wget and curl.

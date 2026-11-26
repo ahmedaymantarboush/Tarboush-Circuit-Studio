@@ -6,33 +6,35 @@ export interface RiskInput { path: string; before: string | null; after: string 
 export interface RiskFlags { network: string[]; files: string[] }
 
 const NETWORK = new RegExp([
-  String.raw`https?:\/\/[^\s"'<>)]+`,
-  String.raw`\b(?:WiFi\.begin|WiFiClientSecure|WiFiClient|WiFiUDP|HTTPClient|esp_http_client\w*|esp_wifi\w*|esp_netif\w*|PubSubClient|AsyncMqtt\w*|urequests|network\.WLAN|WebSocket\w*|XMLHttpRequest|usocket|ArduinoOTA|WebServer|AsyncWebServer|esp_now\w*|Update\.begin)\b`,
-  String.raw`\brequests\.\w+\s*\(`,
-  String.raw`\burllib\w*(?:\.\w+)*`,
-  String.raw`\bsocket\.\w+`,
-  String.raw`\b[a-z]{0,6}mqtt\w*`, // umqtt, PubSub mqtt...: a short prefix only, so a long word cannot make this slow
-  String.raw`\b(?:client|mqtt\w*|http\w*|sock\w*)\.connect\s*\(`,
+  String.raw`\b(?:https?|ftps?|sftp|wss?|mqtts?|tcp|udp):\/\/[^\s"'<>)]+`,
+  String.raw`\b(?:WiFi\s*\.\s*begin|WiFiClientSecure|WiFiClient|WiFiUDP|HTTPClient|esp_http_client\w*|esp_wifi\w*|esp_netif\w*|PubSubClient|AsyncMqtt\w*|urequests|network\s*\.\s*WLAN|WebSocket\w*|XMLHttpRequest|usocket|ArduinoOTA|WebServer|AsyncWebServer|esp_now\w*|Update\s*\.\s*begin)\b`,
+  String.raw`\brequests\s*\.\s*\w+\s*\(`,
+  String.raw`\bhttp\s*\.\s*client\b|\bHTTPS?Connection\b`,
+  String.raw`\b(?:wget|curl)\b`,
+  String.raw`\burllib\w*(?:\s*\.\s*\w+)*`,
+  String.raw`\bsocket\s*\.\s*\w+`,
+  String.raw`\b(?:[a-z0-9]+_){0,3}[a-z]{0,6}mqtt\w*`, // umqtt, esp_mqtt_client_init, my_mqtt: bounded prefixes only, so a long word cannot make this slow // umqtt, PubSub mqtt...: a short prefix only, so a long word cannot make this slow
+  String.raw`\b(?:client|mqtt\w*|http\w*|sock\w*)\s*\.\s*connect\s*\(`,
   String.raw`\bfetch\s*\(`,
 ].join('|'), 'gi');
 
 const FILES = new RegExp([
-  String.raw`\b(?:SD|SPIFFS|LittleFS|FFat)\.\w+`,
-  String.raw`\.(?:write_text|write_bytes|unlink|rmdir)\s*\(`,
+  String.raw`\b(?:SD|SPIFFS|LittleFS|FFat)\s*\.\s*\w+`,
+  String.raw`\s*\.\s*(?:write_text|write_bytes|unlink|rmdir)\s*\(`,
   String.raw`\bshutil\b`,
   String.raw`__import__`,
   String.raw`\b(?:fopen|fwrite|fread|unlink)\s*\(`,
-  String.raw`\bos\.(?:system|remove|popen|listdir|rename|rmdir|mkdir)\b`,
+  String.raw`\bos\s*\.\s*(?:system|remove|popen|listdir|rename|rmdir|mkdir)\b`,
   String.raw`\bsubprocess\b`,
   String.raw`\b(?:eval|exec)\s*\(`,
   String.raw`\bopen\s*\(\s*[^\s)]`, // open("x") and open(path) alike
 ].join('|'), 'gi');
 
-// Defence against slow input: runs of blanks are collapsed, each line is scanned in pieces (with overlap, so a
+// Defence against slow input: every run of blanks of any kind is collapsed to one space, each line is scanned in pieces (with overlap, so a
 // call cannot hide at a boundary), and a file too large to scan is flagged for both kinds instead of skipped.
 const MAX_SCAN = 1_000_000, PIECE = 4000, OVERLAP = 200;
 const pieces = (line: string): string[] => {
-  const l = line.replace(/[ \t]{2,}/g, ' ');
+  const l = line.replace(/[\s\u200b-\u200d\u2060\ufeff]+/g, ' '); // every kind of blank (vt, ff, cr, nbsp, unicode spaces, zero-width) becomes one space, so gap length never matters
   if (l.length <= PIECE) return [l];
   const out: string[] = [];
   for (let i = 0; i < l.length; i += PIECE - OVERLAP) out.push(l.slice(i, i + PIECE));
