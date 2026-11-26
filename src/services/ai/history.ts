@@ -30,3 +30,33 @@ export function saveHistory(messages: ChatMessage[]): void {
     /* quota or private mode: history stays in memory */
   }
 }
+
+/** Most characters of earlier conversation sent with each request, and the most from any one message. */
+export const HISTORY_BUDGET = 20_000;
+export const MAX_HISTORY_MESSAGE = 2_000;
+
+interface Turn { role: 'user' | 'model'; parts: Array<{ text: string }> }
+
+/**
+ * Keeps what is sent to the model bounded. Each message is cut to MAX_HISTORY_MESSAGE; then the oldest turns are
+ * dropped until the rest fits HISTORY_BUDGET. The result still starts with a user turn and alternates roles, and the
+ * first turn says how many earlier messages were left out. Pure: the input is not changed.
+ */
+export function compactHistory<T extends Turn>(turns: T[], budget = HISTORY_BUDGET): T[] {
+  const cut = (t: string) => (t.length > MAX_HISTORY_MESSAGE ? `${t.slice(0, MAX_HISTORY_MESSAGE)} …[truncated]` : t);
+  let out = turns.map((t) => ({ ...t, parts: t.parts.map((p) => ({ ...p, text: cut(p.text) })) })) as T[];
+  const size = (t: T) => t.parts.reduce((s, p) => s + p.text.length, 0);
+  let dropped = 0;
+  let sum = out.reduce((s, t) => s + size(t), 0);
+  // Each turn can hold several merged messages; count them so the note is honest.
+  const count = (t: T) => t.parts.length;
+  while (out.length > 0 && (sum > budget || out[0].role !== 'user') && (sum > budget || dropped > 0)) {
+    sum -= size(out[0]);
+    dropped += count(out[0]);
+    out = out.slice(1);
+  }
+  if (dropped > 0 && out.length > 0) {
+    out[0] = { ...out[0], parts: [{ text: `(${dropped} earlier message${dropped === 1 ? '' : 's'} left out to keep this request small.)` }, ...out[0].parts] };
+  }
+  return out;
+}

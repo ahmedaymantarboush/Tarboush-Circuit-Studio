@@ -56,3 +56,7 @@ All-or-nothing, as built: the panel and the editor preview both call applyOperat
 
 ## Robustness (branch p5/ai-robust)
 A reply cut off by the token limit (Gemini MAX_TOKENS, OpenAI-compatible finish_reason length) is flagged with `cutOff`. The agent loop retries once per turn, adding an instruction to reply smaller (fewer operations, targeted edits); a second cut-off is reported as it is. Gemini schema negotiation (strict, flat, none) is now stored per provider instance instead of in a module variable, so two providers or two keys no longer affect each other. The module-level state remains only for legacy callers and tests.
+
+## History compaction (p5/ai-history)
+
+Every request used to send the whole saved chat (up to 200 messages). `compactHistory` in `history.ts` now bounds it: each earlier message is cut to 2,000 characters, then the oldest turns are dropped until the rest fits 20,000 characters. The history still starts with a user turn and alternates roles, and the first kept turn says how many earlier messages were left out. The new request and the project context are added after this step, so they are always sent. The saved chat on disk is unchanged. Limits are character counts, not tokens, and were chosen by judgement, not measured against a provider.
