@@ -79,7 +79,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
   const compat = providerId === 'openai-compat';
   const saveKey = async () => {
     if (!desktop) return;
-    const r = await desktop.saveKey(providerId, draftKey.trim());
+    const r = await desktop.saveKey(providerId, draftKey.trim(), compat ? settings.baseUrl : undefined);
     if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ?? 'Key saved in the OS keychain.'); } else setStatus(r.error.message);
   };
   const clearKey = async () => {
@@ -117,7 +117,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
         <div>
           <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Server address</label>
           <input className="input mono" spellCheck={false} placeholder="http://127.0.0.1:11434/v1" value={settings.baseUrl ?? ''} onChange={(e) => set({ baseUrl: e.target.value.trim() })} />
-          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>https, or http on this computer only. A key is optional for local servers.</div>
+          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>https, or http on this computer only. A key is optional for local servers. A saved key only works with the address it was saved for.</div>
         </div>
       )}
       <div>

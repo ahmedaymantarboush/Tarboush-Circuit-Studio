@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('tarboushDesktop', {
   // AI assistant. The key can be saved or cleared but never read back; main adds it to the one request it makes for us.
   ai: {
     status: (provider) => ipcRenderer.invoke('ai:status', { provider }),
-    saveKey: (provider, key) => ipcRenderer.invoke('ai:saveKey', { provider, key }),
+    saveKey: (provider, key, baseUrl) => ipcRenderer.invoke('ai:saveKey', baseUrl ? { provider, key, baseUrl } : { provider, key }),
     clearKey: (provider) => ipcRenderer.invoke('ai:clearKey', { provider }),
     request: (p) => ipcRenderer.invoke('ai:request', p),
     cancel: (requestId) => ipcRenderer.invoke('ai:cancel', { requestId }),

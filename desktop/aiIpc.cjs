@@ -16,7 +16,7 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const PROVIDER = { type: 'string', max: 32, provider: true };
 const SPECS = {
   'ai:status': { keys: { provider: PROVIDER }, required: ['provider'] },
-  'ai:saveKey': { keys: { provider: PROVIDER, key: { type: 'string', max: 512 } }, required: ['provider', 'key'] },
+  'ai:saveKey': { keys: { provider: PROVIDER, key: { type: 'string', max: 512 }, baseUrl: { type: 'string', max: 300 } }, required: ['provider', 'key'] },
   'ai:clearKey': { keys: { provider: PROVIDER }, required: ['provider'] },
   'ai:request': {
     keys: { provider: PROVIDER, baseUrl: { type: 'string', max: 300 }, url: { type: 'string', max: 2000 }, method: { type: 'string', max: 8 }, body: { type: 'string', max: MAX_BODY }, requestId: { type: 'string', max: 64, id: true } },
@@ -29,6 +29,20 @@ const CHANNELS = Object.keys(SPECS);
 function validateKey(k) {
   if (typeof k !== 'string' || k.length < 8 || k.length > 512 || !/^[\x21-\x7e]+$/.test(k)) throw new Error('The key must be 8 to 512 visible characters with no spaces.');
   return k;
+}
+
+// An openai-compat key is stored together with the origin it was saved for ("origin|key"), so it can only be sent there.
+function bindOrigin(baseUrl) {
+  if (!baseUrl) throw new Error('A base URL is required to save a key for this provider.');
+  const b = parseUrl(baseUrl);
+  const loop = b.protocol === 'http:' && LOOPBACK.has(b.hostname);
+  if (!(b.protocol === 'https:' || loop)) throw new Error('Only https addresses, or http on this computer (localhost), are allowed.');
+  return b.origin;
+}
+function splitBound(v) {
+  if (!v) return { key: null, origin: null };
+  const i = v.indexOf('|');
+  return i < 0 ? { key: v, origin: null } : { origin: v.slice(0, i), key: v.slice(i + 1) };
 }
 
 function validate(spec, args) {
@@ -80,7 +94,7 @@ function checkTarget(a) {
 function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImpl = globalThis.fetch }) {
   const stores = new Map();
   const store = (p) => {
-    if (!stores.has(p)) stores.set(p, createTokenStore({ safeStorage, userDataDir, blobName: `ai-key-${p}.bin`, validate: validateKey }));
+    if (!stores.has(p)) stores.set(p, createTokenStore({ safeStorage, userDataDir, blobName: `ai-key-${p}.bin`, validate: (v) => { if (v.length > 1000 || !/^[\x21-\x7e]+$/.test(v)) throw new Error('Invalid key.'); return v; } }));
     return stores.get(p);
   };
   const inflight = new Map();
@@ -89,7 +103,12 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
     if (a.method !== 'GET' && a.method !== 'POST') throw new Error('Method not allowed.');
     if (a.method === 'GET' && a.body !== undefined) throw new Error('GET takes no body.');
     const url = checkTarget(a);
-    const key = store(a.provider).get();
+    let key = store(a.provider).get();
+    if (a.provider === 'openai-compat' && key) {
+      const sp = splitBound(key);
+      key = sp.key;
+      if (sp.origin !== new URL(url).origin) throw new Error('The saved key belongs to a different server address. Save the key again for this address.');
+    }
     if (a.provider === 'gemini' && !key) throw new Error('No Gemini API key is saved. Add it in AI settings.');
     const headers = {};
     if (a.method === 'POST') headers['content-type'] = 'application/json';
@@ -112,7 +131,12 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
 
   const impl = {
     'ai:status': async (a) => store(a.provider).status(),
-    'ai:saveKey': async (a) => { store(a.provider).save(a.key); return store(a.provider).status(); },
+    'ai:saveKey': async (a) => {
+      validateKey(a.key);
+      const v = a.provider === 'openai-compat' ? `${bindOrigin(a.baseUrl)}|${a.key}` : a.key;
+      store(a.provider).save(v);
+      return store(a.provider).status();
+    },
     'ai:clearKey': async (a) => { store(a.provider).clear(); return store(a.provider).status(); },
     'ai:request': request,
     'ai:cancel': async (a) => { const c = inflight.get(a.requestId); if (c) c.abort(); return null; },
@@ -126,7 +150,7 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
         try { ok = !!isAppFrame(event); } catch { ok = false; }
         if (!ok) throw new Error('Not allowed from this page.');
         if (typeof args?.key === 'string') secrets.push(args.key);
-        for (const p of PROVIDERS) { try { const k = store(p).get(); if (k) secrets.push(k); } catch { /* ignore */ } }
+        for (const p of PROVIDERS) { try { const k = splitBound(store(p).get()).key; if (k) secrets.push(k); } catch { /* ignore */ } }
         const clean = validate(SPECS[channel], args);
         const data = await impl[channel](clean);
         return { ok: true, data: JSON.parse(redact(JSON.stringify(data ?? null), secrets)) };

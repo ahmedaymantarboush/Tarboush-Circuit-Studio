@@ -5,7 +5,7 @@ import type { Reply, TokenStatus } from './githubBridge';
 export interface ProxyRequest { provider: 'gemini' | 'openai-compat'; baseUrl?: string; url: string; method: 'GET' | 'POST'; body?: string; requestId: string }
 export interface DesktopAi {
   status(provider: string): Promise<Reply<TokenStatus>>;
-  saveKey(provider: string, key: string): Promise<Reply<TokenStatus>>;
+  saveKey(provider: string, key: string, baseUrl?: string): Promise<Reply<TokenStatus>>;
   clearKey(provider: string): Promise<Reply<TokenStatus>>;
   request(p: ProxyRequest): Promise<Reply<{ status: number; body: string }>>;
   cancel(requestId: string): Promise<Reply<null>>;

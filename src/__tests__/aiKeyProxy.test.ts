@@ -104,7 +104,7 @@ describe('ai:request (authenticated proxy)', () => {
     expect((await o({ baseUrl: 'http://example.com/v1', url: 'http://example.com/v1/chat/completions' })).ok).toBe(false);
     expect((await o({ url: 'http://127.0.0.1:11434/other' })).ok).toBe(false);
     expect((await o({ baseUrl: 'https://api.example.test/v1', url: 'https://api.example.test/v1/chat/completions' })).ok).toBe(true);
-    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789' });
+    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789', baseUrl: 'http://127.0.0.1:11434/v1' });
     await o({});
     expect(fetchImpl.mock.calls.at(-1)[1].headers.authorization).toBe('Bearer sk-test-0123456789');
   });
@@ -158,7 +158,7 @@ describe('token store generalisation', () => {
   it('AI keys live in their own per-provider files, separate from the GitHub token', async () => {
     const { call } = setup();
     await call('ai:saveKey', { provider: 'gemini', key: KEY });
-    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789' });
+    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789', baseUrl: 'https://api.example.test/v1' });
     expect(fs.readdirSync(dir).sort()).toEqual(['ai-key-gemini.bin', 'ai-key-openai-compat.bin']);
   });
   it('the packaged app includes aiIpc.cjs, and main/preload wire it', () => {
@@ -166,5 +166,35 @@ describe('token store generalisation', () => {
     expect(pkg.build.files).toContain('aiIpc.cjs');
     expect(fs.readFileSync(path.resolve(__dirname, '../../desktop/main.cjs'), 'utf8')).toMatch(/registerAiIpc\(/);
     expect(fs.readFileSync(path.resolve(__dirname, '../../desktop/preload.cjs'), 'utf8')).toMatch(/ai:saveKey/);
+  });
+});
+
+describe('openai-compat key is bound to the address it was saved for', () => {
+  const KEY2 = 'sk-bound-0123456789';
+  const o = (call: Function, baseUrl: string) => call('ai:request', { provider: 'openai-compat', baseUrl, url: baseUrl + '/chat/completions', method: 'POST', body: '{}', requestId: 'bind-0000001' });
+  it('refuses to save without a base URL, or with a bad one', async () => {
+    const { call } = setup();
+    expect((await call('ai:saveKey', { provider: 'openai-compat', key: KEY2 })).ok).toBe(false);
+    expect((await call('ai:saveKey', { provider: 'openai-compat', key: KEY2, baseUrl: 'http://example.com/v1' })).ok).toBe(false);
+  });
+  it('sends the key to the saved origin only; another host gets refused and nothing is sent', async () => {
+    const { call, fetchImpl } = setup();
+    await call('ai:saveKey', { provider: 'openai-compat', key: KEY2, baseUrl: 'https://api.good.test/v1' });
+    expect((await o(call, 'https://api.good.test/v1')).ok).toBe(true);
+    expect(fetchImpl.mock.calls[0][1].headers.authorization).toBe('Bearer ' + KEY2);
+    const bad = await o(call, 'https://evil.test/v1');
+    expect(bad.ok).toBe(false);
+    expect(bad.error.message).toMatch(/different server/i);
+    expect((await o(call, 'http://api.good.test/v1')).ok).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+  it('the bound key survives a restart and is not readable from disk or replies', async () => {
+    const a = setup();
+    const saved = await a.call('ai:saveKey', { provider: 'openai-compat', key: KEY2, baseUrl: 'https://api.good.test/v1' });
+    expect(JSON.stringify(saved)).not.toContain(KEY2);
+    const b = setup();
+    expect((await o(b.call, 'https://evil.test/v1')).ok).toBe(false);
+    expect((await o(b.call, 'https://api.good.test/v1')).ok).toBe(true);
+    for (const f of filesUnder(dir)) expect(fs.readFileSync(f).includes(Buffer.from(KEY2))).toBe(false);
   });
 });
