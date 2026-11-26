@@ -157,3 +157,62 @@ describe('probes leave the real state alone', () => {
     expect(ta.nodeVoltages['c:A']).toBe(tb.nodeVoltages['c:A']);
   });
 });
+
+describe('Security round: active-low overcurrent, failed probes, pins not nets', () => {
+  const ids = (t: any) => (t.faults ?? []).map((f: any) => f.id);
+  it('active-low single LED: 5 V, red LED, 22 ohm to the pin at 90 percent averages 14 mA but carries about 138 mA while the pin is low, so it warns, and the title prints the peak', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'r', kind: 'resistor', props: { resistance: 22 } }, { id: 'd', kind: 'led-red' }],
+      [wire('1', ['v', 'OUT'], ['d', 'A']), wire('2', ['d', 'K'], ['r', 'A']), wire('3', ['r', 'B'], ['uno', 'D9'])]);
+    const t = solve(p, { 'uno:D9': pwm(0.9) });
+    expect(t.componentStates.d.currentMa).toBeLessThan(30);
+    expect(ids(t)).toContain('led-overcurrent-d');
+    const title = t.faults.find((f: any) => f.id === 'led-overcurrent-d').title as string;
+    expect(Number(/: (\d+) mA/.exec(title)![1])).toBeGreaterThan(100);
+  });
+  it('active-low common-anode RGB channel and bar-graph segment also warn on the pin-low current, and print the peak', () => {
+    const rgb = project([{ id: 'v', kind: 'power-5v' }, { id: 'r', kind: 'resistor', props: { resistance: 22 } }, { id: 'l', kind: 'led-rgb', props: { commonAnode: true } }],
+      [wire('1', ['v', 'OUT'], ['l', 'VCC']), wire('2', ['l', 'R'], ['r', 'A']), wire('3', ['r', 'B'], ['uno', 'D9'])]);
+    const t = solve(rgb, { 'uno:D9': pwm(0.9) });
+    expect(ids(t)).toContain('led-overcurrent-l-R');
+    expect(Number(/: (\d+) mA/.exec(t.faults.find((f: any) => f.id === 'led-overcurrent-l-R').title)![1])).toBeGreaterThan(30);
+    const bar = project([{ id: 'v', kind: 'power-5v' }, { id: 'r', kind: 'resistor', props: { resistance: 22 } }, { id: 'b', kind: 'led-bar-graph' }],
+      [wire('1', ['v', 'OUT'], ['b', 'A1']), wire('2', ['b', 'K1'], ['r', 'A']), wire('3', ['r', 'B'], ['uno', 'D9'])]);
+    const tb = solve(bar, { 'uno:D9': pwm(0.9) });
+    expect(ids(tb)).toContain('led-overcurrent-b-1');
+    expect(Number(/: (\d+) mA/.exec(tb.faults.find((f: any) => f.id === 'led-overcurrent-b-1').title)![1])).toBeGreaterThan(30);
+  });
+  it('a PWM probe that does not converge is rejected: at every iteration cap the current is finite and sane, and a failed probe leaves the mean result with a pwm-probe-failed warning, including a cap where the main solve is clean and only the probe fails', () => {
+    const p = ledRig('led-green', 220);
+    const mean = solve(p, { 'uno:D9': pwm(0.3) }).componentStates.d.currentMa as number;
+    let sawProbeFail = false;
+    for (let cap = 2; cap <= 12; cap++) {
+      const mem = createSpiceMemory();
+      const t: any = solveCircuitElectricalNetwork(p, { 'uno:D9': pwm(0.3) }, mem, 0.02, [], [], { maxIterations: cap });
+      const cur = t.componentStates.d.currentMa as number;
+      expect(Number.isFinite(cur)).toBe(true);
+      expect(cur).toBeLessThan(60);
+      if (ids(t).includes('pwm-probe-failed-d')) { expect(cur).toBeLessThan(mean + 1e-9); if (!ids(t).includes('non-convergence')) sawProbeFail = true; }
+    }
+    expect(sawProbeFail).toBe(true);
+  });
+  it('two PWM pins on ONE net (D10 wired to D9) with different or equal duties: two owners, mean result and pwm-shared-path warning, no probe', () => {
+    for (const [d1, d2] of [[0.3, 0.6], [0.5, 0.5]]) {
+      const p = project([{ id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 220 } }, { id: 'd', kind: 'led-green' }],
+        [wire('1', ['uno', 'D9'], ['uno', 'D10']), wire('2', ['uno', 'D9'], ['r', 'A']), wire('3', ['r', 'B'], ['d', 'A']), wire('4', ['d', 'K'], ['g', 'GND'])]);
+      const b = probeStats.solves;
+      const t = solve(p, { 'uno:D9': pwm(d1), 'uno:D10': pwm(d2) });
+      expect(probeStats.solves - b).toBe(0);
+      expect(ids(t)).toContain('pwm-shared-path-d');
+    }
+  });
+  it('active-low red LED on 4.7 k at iteration caps 13 and 14: main solve is clean, a probe fails, and the result is rejected (mean result plus pwm-probe-failed)', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'r', kind: 'resistor', props: { resistance: 4700 } }, { id: 'd', kind: 'led-red' }],
+      [wire('1', ['v', 'OUT'], ['d', 'A']), wire('2', ['d', 'K'], ['r', 'A']), wire('3', ['r', 'B'], ['uno', 'D9'])]);
+    for (const cap of [13, 14]) {
+      const t: any = solveCircuitElectricalNetwork(p, { 'uno:D9': pwm(0.3) }, createSpiceMemory(), 0.02, [], [], { maxIterations: cap });
+      expect(ids(t)).not.toContain('non-convergence');
+      expect(ids(t)).toContain('pwm-probe-failed-d');
+      expect(t.componentStates.d.currentMa).toBeLessThan(1);
+    }
+  });
+});

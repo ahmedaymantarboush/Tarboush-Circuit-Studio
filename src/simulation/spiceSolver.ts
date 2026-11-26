@@ -706,7 +706,7 @@ export function solveCircuitElectricalNetwork(
   const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
   const hallDrive = new Map<string, number>();
   const pwmNodes = new Set<number>(); // nets driven by a PWM pin with 0 < duty < 1 (duty 0 and 1 are plain levels and stay byte-identical)
-  const pwmDutyAt = new Map<number, number>();
+  const pwmPinsAt = new Map<number, Array<{ key: string; duty: number }>>(); // every PWM pin per net: two pins on one net are two owners
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -746,7 +746,7 @@ export function solveCircuitElectricalNetwork(
             });
           } else if (drv.mode === 'pwm') {
             const duty = Math.max(0, Math.min(1, drv.pwmDuty));
-            if (duty > 0 && duty < 1 && nIdx > 0) { pwmNodes.add(nIdx); pwmDutyAt.set(nIdx, duty); }
+            if (duty > 0 && duty < 1 && nIdx > 0) { pwmNodes.add(nIdx); (pwmPinsAt.get(nIdx) ?? pwmPinsAt.set(nIdx, []).get(nIdx)!).push({ key: `${board.id}:${pin.id}`, duty }); }
             voltageSources.push({
               nodePos: nIdx,
               voltage: options.pwmForce && duty > 0 && duty < 1 ? (options.pwmForce === 'on' ? def.operatingVoltage : 0) : def.operatingVoltage * duty,
@@ -1067,7 +1067,7 @@ export function solveCircuitElectricalNetwork(
       (adj.get(a) ?? adj.set(a, []).get(a)!).push(b);
       (adj.get(b) ?? adj.set(b, []).get(b)!).push(a);
     }
-    const owners = new Map<string, Set<number>>();
+    const owners = new Map<string, Set<string>>();
     for (const start of pwmNodes) {
       const seen = new Set<number>([start]);
       const queue = [start];
@@ -1077,12 +1077,12 @@ export function solveCircuitElectricalNetwork(
       }
       for (const j of junctionList) {
         if (!j.isLed) continue;
-        if (seen.has(j.nA) || seen.has(j.nK)) (owners.get(j.id) ?? owners.set(j.id, new Set()).get(j.id)!).add(start);
+        if (seen.has(j.nA) || seen.has(j.nK)) { const set = owners.get(j.id) ?? owners.set(j.id, new Set()).get(j.id)!; for (const p of pwmPinsAt.get(start) ?? []) set.add(p.key); }
       }
     }
     const warned = new Set<string>();
     for (const [jid, pins] of owners) {
-      if (pins.size === 1) pwmLed.set(jid, pwmDutyAt.get([...pins][0])!);
+      if (pins.size === 1) pwmLed.set(jid, [...pwmPinsAt.values()].flat().find((p) => p.key === [...pins][0])!.duty);
       else if (!warned.has(jid.split(':')[0])) {
         const cid = jid.split(':')[0];
         warned.add(cid);
@@ -1099,19 +1099,27 @@ export function solveCircuitElectricalNetwork(
       const given = gatedSensors.length > 0 ? sensorDecisions() : undefined;
       const on = runProbe({ pwmForce: 'on', sensorPowered: given });
       const off = runProbe({ pwmForce: 'off', sensorPowered: given });
-      for (const jid of pwmLed.keys()) {
-        pwmOnMa[jid] = on.junctionMa?.[jid] ?? NaN;
-        pwmOffMa[jid] = off.junctionMa?.[jid] ?? NaN;
+      // A probe that did not converge is not a result: its currents are not used, the LEDs keep the mean-voltage solve, and a warning says so.
+      const bad = (t: CircuitTelemetry) => t.faults.some((f) => f.id === 'non-convergence');
+      if (bad(on) || bad(off)) {
+        for (const cid of new Set([...pwmLed.keys()].map((k) => k.split(':')[0]))) {
+          faults.push({ id: `pwm-probe-failed-${cid}`, severity: 'warning', title: `${cid}: PWM average not solved`, detail: 'The on or off state of the PWM drive did not converge, so this LED shows the mean-voltage result (a dim LED may show as dark).', nodeIds: [cid] });
+        }
+      } else {
+        for (const jid of pwmLed.keys()) {
+          pwmOnMa[jid] = on.junctionMa?.[jid] ?? NaN;
+          pwmOffMa[jid] = off.junctionMa?.[jid] ?? NaN;
+        }
       }
     }
   }
-  /** LED current: the on/off average for a PWM-owned junction (when both probes converged), else the solved current. peak is the on-state current, which the overcurrent warning judges. */
+  /** LED current: the on/off average for a PWM-owned junction (when both probes converged), else the solved current. peak is the larger of the pin-high and pin-low currents (an active-low LED conducts while the pin is low), which the overcurrent warning judges. */
   const ledCurrent = (jid: string, solved: number): { avg: number; peak: number } => {
     const d = pwmLed.get(jid);
     const hi = pwmOnMa[jid];
     const lo = pwmOffMa[jid];
     if (d === undefined || !Number.isFinite(hi) || !Number.isFinite(lo)) return { avg: solved, peak: solved };
-    return { avg: d * hi + (1 - d) * lo, peak: hi };
+    return { avg: d * hi + (1 - d) * lo, peak: Math.max(hi, lo) };
   };
 
   // Ebers-Moll (transport form) NPNs: two junctions + transport current, beta from the part props.
@@ -2389,7 +2397,7 @@ export function solveCircuitElectricalNetwork(
         faults.push({
           id: `led-overcurrent-${comp.id}`,
           severity: 'warning',
-          title: `LED Overcurrent (${comp.label ?? comp.id}: ${peakMa.toFixed(0)} mA${peakMa !== currentMa ? ' while on' : ''})`,
+          title: `LED Overcurrent (${comp.label ?? comp.id}: ${peakMa.toFixed(0)} mA${peakMa !== currentMa ? ' at its peak' : ''})`,
           detail: `Forward current exceeds the ${Number(props.maxCurrentMa ?? 40)} mA limit! Add a 220Ω–330Ω series resistor to protect this LED.`,
           nodeIds: [comp.id],
         });
@@ -2410,7 +2418,7 @@ export function solveCircuitElectricalNetwork(
           faults.push({
             id: `led-overcurrent-${comp.id}-${n}`,
             severity: 'warning',
-            title: `LED Overcurrent (${comp.label ?? comp.id} segment ${n}: ${currentMa.toFixed(0)} mA)`,
+            title: `LED Overcurrent (${comp.label ?? comp.id} segment ${n}: ${peakMa.toFixed(0)} mA)`,
             detail: `Segment ${n} forward current exceeds the ${limit} mA limit! Add a series resistor for each segment.`,
             nodeIds: [comp.id],
           });
@@ -2450,7 +2458,7 @@ export function solveCircuitElectricalNetwork(
           faults.push({
             id: `led-overcurrent-${comp.id}-${ch}`,
             severity: 'warning',
-            title: `LED Overcurrent (${comp.label ?? comp.id} ${ch}: ${currentMa.toFixed(0)} mA)`,
+            title: `LED Overcurrent (${comp.label ?? comp.id} ${ch}: ${peakMa.toFixed(0)} mA)`,
             detail: `The ${ch} channel forward current is above ${limit} mA (the sheet says to keep the input current below 20 mA). Add a series resistor for each channel.`,
             nodeIds: [comp.id],
           });
