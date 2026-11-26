@@ -40,4 +40,35 @@ describe('linear regulator dropout and ground', () => {
     const pins = COMPONENT_CATALOG.find((p) => p.kind === 'reg-7805')!.pins.slice().sort((a, b) => (a.side === b.side ? a.offset - b.offset : a.side === 'left' ? -1 : 1));
     expect(pins.map((p) => p.id)).toEqual(['IN', 'GND', 'OUT']);
   });
+
+  // Security review: the regulator output is referenced to its own GND pin, and GND must really reach ground (not just touch a wire).
+  const regGnd = (extra: any[], wires: any[]) => run(circuit(
+    [{ id: 'v', kind: 'power-5v', props: { voltage: 12 } }, { id: 'g', kind: 'power-gnd' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'u', kind: 'reg-7805' }, ...extra],
+    [wire('1', ['v', 'OUT'], ['u', 'IN']), wire('2', ['u', 'OUT'], ['rl', 'A']), wire('3', ['rl', 'B'], ['g', 'GND']), wire('4', ['v', 'GND'], ['g', 'GND']), ...wires]), 3).tel;
+  it('GND pin lifted 2 V above ground (second source): the 5 V output rides on it, 7 V to ground, input 12 V gives 7 V and no fault', () => {
+    const tl = regGnd([{ id: 'v2', kind: 'power-5v', props: { voltage: 2 } }], [wire('5', ['u', 'GND'], ['v2', 'OUT']), wire('6', ['v2', 'GND'], ['g', 'GND'])]);
+    expect(near(tl.nodeVoltages['u:OUT'], 7, 0.01)).toBe(true);
+    expect(tl.faults.some((f: any) => f.id === 'regulator-no-ground-u')).toBe(false);
+  });
+  it('GND pin lifted so far that Vin - Vgnd is under the dropout: output follows Vin - Vgnd - 2 V from the GND pin (11 V gnd, 12 V in gives 11 V)', () => {
+    const tl = regGnd([{ id: 'v2', kind: 'power-5v', props: { voltage: 11 } }], [wire('5', ['u', 'GND'], ['v2', 'OUT']), wire('6', ['v2', 'GND'], ['g', 'GND'])]);
+    expect(near(tl.nodeVoltages['u:OUT'], 11, 0.01)).toBe(true);
+  });
+  it('GND wired only to a dangling resistor (other end open): no real ground, critical fault on the regulator, output 0 V', () => {
+    const tl = regGnd([{ id: 'rd', kind: 'resistor', props: { resistance: 1e3 } }], [wire('5', ['u', 'GND'], ['rd', 'A'])]);
+    expect(tl.faults.find((f: any) => f.id === 'regulator-no-ground-u')?.severity).toBe('critical');
+    expect(Math.abs(tl.nodeVoltages['u:OUT'])).toBeLessThan(0.01);
+  });
+  it('GND reaching ground through a 1k resistor is still grounded: 5 V, no fault', () => {
+    const tl = regGnd([{ id: 'rd', kind: 'resistor', props: { resistance: 1e3 } }], [wire('5', ['u', 'GND'], ['rd', 'A']), wire('6', ['rd', 'B'], ['g', 'GND'])]);
+    expect(near(tl.nodeVoltages['u:OUT'], 5, 0.01)).toBe(true);
+    expect(tl.faults.some((f: any) => f.id === 'regulator-no-ground-u')).toBe(false);
+  });
+  it('GND wired to the regulator\'s own OUT through a resistor, no load: its own output is not a ground, critical fault, output 0 V', () => {
+    const tl = run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 12 } }, { id: 'g', kind: 'power-gnd' }, { id: 'rd', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'u', kind: 'reg-7805' }],
+      [wire('1', ['v', 'OUT'], ['u', 'IN']), wire('4', ['v', 'GND'], ['g', 'GND']), wire('5', ['u', 'GND'], ['rd', 'A']), wire('6', ['rd', 'B'], ['u', 'OUT'])]), 3).tel;
+    expect(tl.faults.find((f: any) => f.id === 'regulator-no-ground-u')?.severity).toBe('critical');
+    expect(Math.abs(tl.nodeVoltages['u:OUT'])).toBeLessThan(0.01);
+  });
 });
