@@ -4,7 +4,7 @@ import type { McuPinDriveState } from '../spiceSolver';
 /**
  * STM32F103 (Blue Pill, 64 KB flash / 20 KB SRAM) machine around the ARMv7-M core.
  * ACCURACY LABEL: generic-model. Modelled: flash (+ boot alias at 0), SRAM, RCC enable/ready bits, GPIO A-E
- * (CRL/CRH/IDR/ODR/BSRR/BRR), USART1 transmit, SysTick polling (no interrupt delivery). Everything else under
+ * (CRL/CRH/IDR/ODR/BSRR/BRR; push-pull and open-drain outputs, analog input reads 0), USART1 transmit, SysTick polling (no interrupt delivery). Everything else under
  * 0x4000_0000 and the core peripheral block is a plain read/write register store with no behaviour.
  * NOT modelled: interrupts/NVIC, DMA, timers, ADC, I2C, SPI, USB, alternate-function pin output, bit-band alias.
  * Access to unmapped memory stops the core with a bus-fault message.
@@ -47,8 +47,8 @@ export class Stm32F1Machine {
 
   /** Current SYSCLK in Hz from the RCC registers (HSI 8 MHz, HSE 8 MHz, or PLL). AHB prescaler is not modelled. */
   sysclkHz(): number {
-    const sws = (this.rccCfgr >> 2) & 3;
-    if (sws === 2) {
+    const sw = this.rccCfgr & 3; // SWS (read back) follows SW at once in this model
+    if (sw === 2) {
       const src = (this.rccCfgr >> 16) & 1 ? ((this.rccCfgr >> 17) & 1 ? 4e6 : 8e6) : 4e6;
       const mul = Math.min(16, ((this.rccCfgr >> 18) & 0xf) + 2);
       return src * mul;
@@ -91,8 +91,10 @@ export class Stm32F1Machine {
     let idr = 0;
     for (let n = 0; n < 16; n++) {
       const cr = n < 8 ? this.crl[port] : this.crh[port]; const f = (cr >>> (4 * (n % 8))) & 0xf; const mode = f & 3, cnf = f >> 2;
-      if (mode === 0) { if (this.io.readPin(`P${PORTS[port]}${n}`) >= 1.65) idr |= 1 << n; }
-      else if (cnf < 2 && (this.odr[port] >> n) & 1) idr |= 1 << n; // general-purpose output reads back the pin level
+      const odrHigh = ((this.odr[port] >> n) & 1) === 1; const ext = () => this.io.readPin(`P${PORTS[port]}${n}`) >= 1.65;
+      if (mode === 0) { if (cnf !== 0 && ext()) idr |= 1 << n; } // analog input (CNF 0) reads 0: the Schmitt trigger is disconnected
+      else if (cnf === 0) { if (odrHigh) idr |= 1 << n; } // push-pull output reads back what it drives
+      else if (cnf === 1) { if (odrHigh && ext()) idr |= 1 << n; } // open-drain: low pulls to 0, high releases the line to the circuit
     }
     return idr;
   }
@@ -135,7 +137,7 @@ export class Stm32F1Machine {
       switch (a - PORT_BASE[p]) {
         case 0: this.crl[p] = v; return; case 4: this.crh[p] = v; return;
         case 0xc: this.odr[p] = v & 0xffff; return;
-        case 0x10: this.odr[p] = ((this.odr[p] | (v & 0xffff)) & ~((v >>> 16) & 0xffff)) & 0xffff; return;
+        case 0x10: this.odr[p] = ((this.odr[p] & ~((v >>> 16) & 0xffff)) | (v & 0xffff)) & 0xffff; return; // BSy has priority over BRy
         case 0x14: this.odr[p] = this.odr[p] & ~(v & 0xffff); return;
         default: return;
       }
@@ -165,7 +167,9 @@ export class Stm32F1Machine {
     if (port < 0 || !(n >= 0 && n < 16) || !this.clockOn(port)) return idle;
     const cr = n < 8 ? this.crl[port] : this.crh[port]; const f = (cr >>> (4 * (n % 8))) & 0xf; const mode = f & 3, cnf = f >> 2;
     const high = ((this.odr[port] >> n) & 1) === 1;
-    if (mode !== 0 && cnf < 2) return { mode: 'output', digitalHigh: high, pwmDuty: high ? 1 : 0 };
+    if (mode !== 0 && cnf === 0) return { mode: 'output', digitalHigh: high, pwmDuty: high ? 1 : 0 }; // general-purpose push-pull
+    // General-purpose open-drain: ODR=1 releases the line (hi-Z, so it is an input to the circuit); ODR=0 pulls it low.
+    if (mode !== 0 && cnf === 1) return high ? idle : { mode: 'output', digitalHigh: false, pwmDuty: 0 };
     if (mode === 0 && cnf === 2 && high) return { mode: 'input_pullup', digitalHigh: false, pwmDuty: 0 };
     return idle;
   }
