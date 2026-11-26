@@ -755,9 +755,9 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'B', label: 'B', side: 'left', offset: 66, type: 'passive' },
     ],
     'rgb-led',
-    'https://cdn.sparkfun.com/datasheets/Components/LED/YSL-R596CR3G4B5C-C10.pdf',
-    { Type: 'Common Cathode', Vf_R: '2.0V', Vf_GB: '3.2V' },
-    { commonAnode: false }
+    'https://uelectronics.com/wp-content/uploads/2018/02/Led-RGB-Catodo-comun-YSL-R596CR3G4B5C-C10.pdf',
+    { Type: 'Common Cathode', Vf_R: '2.0V', Vf_G: '3.2V', Vf_B: '3.2V', TestCurrent: '20 mA' },
+    { commonAnode: false, vfR: 2.0, vfG: 3.2, vfB: 3.2, vfCurrentMa: 20, maxCurrentMa: 20 }
   ),
   makePart(
     'led-rgb-ca',
@@ -776,9 +776,9 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'B', label: 'B', side: 'left', offset: 66, type: 'passive' },
     ],
     'rgb-led',
-    'https://cdn.sparkfun.com/datasheets/Components/LED/YSL-R596CR3G4B5C-C10.pdf',
-    { Type: 'Common Anode' },
-    { commonAnode: true }
+    'https://uelectronics.com/wp-content/uploads/2018/02/Led-RGB-Catodo-comun-YSL-R596CR3G4B5C-C10.pdf',
+    { Type: 'Common Anode', Vf_R: '2.0V', Vf_G: '3.2V', Vf_B: '3.2V', TestCurrent: '20 mA' },
+    { commonAnode: true, vfR: 2.0, vfG: 3.2, vfB: 3.2, vfCurrentMa: 20, maxCurrentMa: 20 }
   ),
   makePart(
     'led-bar-graph',
