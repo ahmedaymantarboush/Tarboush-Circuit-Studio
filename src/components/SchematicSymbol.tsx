@@ -146,7 +146,7 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
         {comp.kind === 'led-bar-graph' && Array.from({ length: 10 }, (_, i) => {
           const y = 18 + i * 16;
           const lit = Boolean(Array.isArray(state.segments) && state.segments[i]?.lit);
-          return <rect key={`seg${i}`} data-seg={i + 1} data-lit={lit ? 'true' : 'false'} x={x0 + 22} y={y - 3} width={Math.max(8, x1 - x0 - 44)} height={6} rx={1.5} fill={lit ? '#ef4444' : 'none'} stroke={lit ? '#ef4444' : INK} strokeWidth={0.8} />;
+          return <rect key={`seg${i}`} data-seg={i + 1} data-lit={lit ? 'true' : 'false'} x={x0 + 22} y={y - 3} width={Math.max(8, x1 - x0 - 44)} height={6} rx={1.5} fill={lit ? 'var(--danger)' : 'none'} stroke={lit ? 'var(--danger)' : INK} strokeWidth={0.8} />;
         })}
         {!interior && def.pins.map((p) => {
           const { x, y } = pinPos(def, p);
