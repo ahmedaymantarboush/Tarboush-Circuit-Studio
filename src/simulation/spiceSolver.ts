@@ -634,6 +634,22 @@ export function solveCircuitElectricalNetwork(
         vth,
         kp,
       });
+    } else if (def.behavior === 'level-shifter') {
+      // SparkFun BOB-12009 topology (4x BSS138 + 10k pull-ups, sparkfun datasheet BSS138.pdf):
+      // gate to LV, source to LVx, drain to HVx. BSS138: Vgs(th) 0.8-1.5 V (typ 1.3), Rds(on) 3.5 ohm max @ Vgs=4.5 V.
+      const vth = 1.3;
+      const kp = 1 / (3.5 * Math.max(0.5, 4.5 - vth));
+      const nLV = getNetIdx(pinEndpointKey(comp.id, 'LV'));
+      for (const ch of [1, 2, 3, 4]) {
+        mosfetList.push({
+          id: `${comp.id}$ch${ch}`,
+          nG: nLV,
+          nD: getNetIdx(pinEndpointKey(comp.id, `HV${ch}`)),
+          nS: getNetIdx(pinEndpointKey(comp.id, `LV${ch}`)),
+          vth,
+          kp,
+        });
+      }
     } else if (def.behavior === 'opamp') {
       opampList.push({
         id: comp.id,
@@ -709,6 +725,9 @@ export function solveCircuitElectricalNetwork(
           break;
         case 'mosfet-n':
           u(pin('D'), pin('S')); // gate is insulated: no DC path
+          break;
+        case 'level-shifter':
+          for (const ch of [1, 2, 3, 4]) { u(pin(`LV${ch}`), pin('LV')); u(pin(`HV${ch}`), pin('HV')); } // 10k pull-ups
           break;
         case 'relay':
           u(pin('COM'), pin('NC'));
@@ -907,42 +926,56 @@ export function solveCircuitElectricalNetwork(
           stampG(j.nA, j.nK, 1 / 10);
           stampCurrentSource(j.nK, j.nA, j.zenerVoltage / 10);
         }
-      } else if (mosfetById.has(comp.id)) {
+      } else if (mosfetById.has(comp.id) || def.behavior === 'level-shifter') {
         // Level-1 (Shichman-Hodges): symmetric source/drain swap for negative Vds.
-        const m = mosfetById.get(comp.id)!;
-        let vgs = nodeV[m.nG] - nodeV[m.nS];
-        let vds = nodeV[m.nD] - nodeV[m.nS];
-        let vd = m.nD;
-        let vs = m.nS;
-        if (vds < 0) {
-          vgs = nodeV[m.nG] - nodeV[m.nD];
-          vds = -vds;
-          vd = m.nS;
-          vs = m.nD;
+        // A level-shifter comp carries four of these (one per BSS138 channel), a plain mosfet-n one.
+        const stampMosfet = (m: Mosfet) => {
+          let vgs = nodeV[m.nG] - nodeV[m.nS];
+          let vds = nodeV[m.nD] - nodeV[m.nS];
+          let vd = m.nD;
+          let vs = m.nS;
+          if (vds < 0) {
+            vgs = nodeV[m.nG] - nodeV[m.nD];
+            vds = -vds;
+            vd = m.nS;
+            vs = m.nD;
+          }
+          const vov = vgs - m.vth;
+          let id = 0;
+          let gm = 0;
+          let gds = 1e-9;
+          if (vov > 0 && vds < vov) {
+            id = m.kp * (vov * vds - (vds * vds) / 2);
+            gm = m.kp * vds;
+            gds = Math.max(1e-9, m.kp * (vov - vds));
+          } else if (vov > 0) {
+            id = (m.kp / 2) * vov * vov;
+            gm = m.kp * vov;
+          }
+          const ieq = id - gm * vgs - gds * vds;
+          stampG(vd, vs, gds);
+          if (vd > 0) {
+            if (m.nG > 0) G[vd - 1][m.nG - 1] += gm;
+            if (vs > 0) G[vd - 1][vs - 1] -= gm;
+          }
+          if (vs > 0) {
+            if (m.nG > 0) G[vs - 1][m.nG - 1] -= gm;
+            G[vs - 1][vs - 1] += gm;
+          }
+          stampCurrentSource(vs, vd, ieq);
+        };
+        const single = mosfetById.get(comp.id);
+        if (single) stampMosfet(single);
+        if (def.behavior === 'level-shifter') {
+          // 10k pull-up on every channel pin to its own rail (real board resistors)
+          const nLV = getNetIdx(pinEndpointKey(comp.id, 'LV'));
+          const nHV = getNetIdx(pinEndpointKey(comp.id, 'HV'));
+          for (const ch of [1, 2, 3, 4]) {
+            stampResistor(getNetIdx(pinEndpointKey(comp.id, `LV${ch}`)), nLV, 10000);
+            stampResistor(getNetIdx(pinEndpointKey(comp.id, `HV${ch}`)), nHV, 10000);
+            stampMosfet(mosfetById.get(`${comp.id}$ch${ch}`)!);
+          }
         }
-        const vov = vgs - m.vth;
-        let id = 0;
-        let gm = 0;
-        let gds = 1e-9;
-        if (vov > 0 && vds < vov) {
-          id = m.kp * (vov * vds - (vds * vds) / 2);
-          gm = m.kp * vds;
-          gds = Math.max(1e-9, m.kp * (vov - vds));
-        } else if (vov > 0) {
-          id = (m.kp / 2) * vov * vov;
-          gm = m.kp * vov;
-        }
-        const ieq = id - gm * vgs - gds * vds;
-        stampG(vd, vs, gds);
-        if (vd > 0) {
-          if (m.nG > 0) G[vd - 1][m.nG - 1] += gm;
-          if (vs > 0) G[vd - 1][vs - 1] -= gm;
-        }
-        if (vs > 0) {
-          if (m.nG > 0) G[vs - 1][m.nG - 1] -= gm;
-          G[vs - 1][vs - 1] += gm;
-        }
-        stampCurrentSource(vs, vd, ieq);
       } else if (bjtById.has(comp.id)) {
         // Ebers-Moll companion model at the pnjlim-limited junction guesses.
         // s-directed: for PNP the junction voltages are veb/vcb and terminal currents flip.

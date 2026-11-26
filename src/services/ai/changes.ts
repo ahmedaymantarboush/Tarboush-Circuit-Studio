@@ -225,7 +225,7 @@ function uniqueId(p: TcsProject, base: string): string {
 export const BEHAVIORS: readonly BehaviorModelType[] = [
   'none', 'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'buzzer', 'dc-motor',
   'vibration-motor', 'servo', 'stepper', 'relay', 'pushbutton', 'toggle-switch', 'dip-switch', 'keypad', 'encoder',
-  'joystick', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n',
+  'joystick', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'level-shifter', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n',
   'logic-gate', 'shift-register', 'analog-sensor', 'dht', 'ultrasonic', 'i2c-device', 'spi-device', 'uart-device',
   'lcd1602', 'oled-ssd1306', 'tft-ili9341', 'seven-segment', 'led-matrix', 'neopixel', 'i2s-mic', 'i2s-amp',
   'nfc-tag', 'breadboard', 'perfboard', 'custom-logic',
@@ -240,7 +240,7 @@ export const PIN_TYPES: readonly PinType[] = [
 /** Behaviors whose electrical model looks pins up BY ID — a custom part must provide them or it silently won't simulate. */
 const STRICT_BEHAVIORS: readonly BehaviorModelType[] = [
   'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'buzzer', 'dc-motor', 'vibration-motor',
-  'pushbutton', 'toggle-switch', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n',
+  'pushbutton', 'toggle-switch', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n', 'level-shifter',
 ];
 
 /** behavior → pin ids that at least half of the built-in parts with that behavior have (data-driven, so it tracks the catalog). */

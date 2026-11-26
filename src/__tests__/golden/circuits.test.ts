@@ -100,3 +100,31 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(near(trace[0].nodeVoltages['r:A'], 3.16, 0.05)).toBe(true);
   });
 });
+
+describe('golden: BSS138 4-ch level shifter (SparkFun BOB-12009 topology)', () => {
+  const V3 = { id: 'v3', kind: 'power-3v3' };
+  const LS = { id: 'ls', kind: 'level-shifter-4ch' };
+  const rails = [
+    wire('a', ['v', 'OUT'], ['ls', 'HV']), wire('b', ['v3', 'OUT'], ['ls', 'LV']), wire('c', ['g', 'GND'], ['ls', 'GND']),
+  ];
+
+  it('idle: LV side sits at 3.3 V, HV side at 5 V (10k pull-ups, channel off)', () => {
+    const { tel } = run(circuit([V5, V3, GND, LS], rails));
+    expect(near(tel.nodeVoltages['ls:LV1'], 3.3, 0.02)).toBe(true);
+    expect(near(tel.nodeVoltages['ls:HV1'], 5, 0.02)).toBe(true);
+  });
+
+  it('low from the LV side pulls the HV side low (channel on: Vgs = LV > Vth)', () => {
+    const { tel } = run(circuit([V5, V3, GND, LS], [...rails, wire('d', ['ls', 'LV1'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['ls:LV1']).toBeLessThan(0.01);
+    expect(tel.nodeVoltages['ls:HV1']).toBeLessThan(0.2); // 10k to 5 V vs on-channel, real boards read near 0
+    expect(near(tel.nodeVoltages['ls:HV2'], 5, 0.02)).toBe(true); // other channels unaffected
+  });
+
+  it('low from the HV side pulls the LV side low (reverse conduction through the symmetric channel)', () => {
+    const { tel } = run(circuit([V5, V3, GND, LS], [...rails, wire('d', ['ls', 'HV1'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['ls:HV1']).toBeLessThan(0.01);
+    expect(tel.nodeVoltages['ls:LV1']).toBeLessThan(0.5);
+    expect(near(tel.nodeVoltages['ls:LV2'], 3.3, 0.02)).toBe(true);
+  });
+});

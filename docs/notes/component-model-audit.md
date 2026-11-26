@@ -37,7 +37,7 @@ Six in `src/catalog/componentCatalog.ts` (addedParts/mcuCatalog have none):
 | Kind | What it is | Verdict |
 |---|---|---|
 | `crystal-16mhz` | HC-49S 16MHz crystal, two-pin passive | Low priority: crystals only matter with an oscillator circuit; open-circuit is acceptable, but should be labeled |
-| `level-shifter-4ch` | BSS138 4-ch bidirectional level shifter | **Real electrical gap**: currently a dead part - passes nothing between LV and HV sides |
+| `level-shifter-4ch` | BSS138 4-ch bidirectional level shifter | FILLED (p0/bss138): real stamp - 4x level-1 NMOS (G=LV, S=LVx, D=HVx, Vth 1.3 V, Rds(on) 3.5 ohm) + 8x 10k pull-ups; bidirectional, golden-tested both directions |
 | `stlink-v2` | SWD programmer | Host tool; 'none' acceptable |
 | `voltage-probe` | Live voltage probe | Instrument; values rendered from solver in CircuitCanvas:1479 - 'none' is intentional |
 | `multimeter-node` | DMM | Instrument; same UI-level readout - intentional |
