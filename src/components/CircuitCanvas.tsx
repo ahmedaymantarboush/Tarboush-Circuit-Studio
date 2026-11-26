@@ -45,7 +45,7 @@ import type {
   TcsProject,
   TcsWire,
 } from '../types/circuit';
-import { getBoardDefinition, builtInLedLit } from '../catalog/mcuCatalog';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import type { PeripheralVisualState } from '../simulation/simulationEngine';
 
