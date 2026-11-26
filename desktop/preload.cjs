@@ -12,6 +12,14 @@ contextBridge.exposeInMainWorld('tarboushDesktop', {
     saveToken: (token) => ipcRenderer.invoke('github:saveToken', { token }),
     clearToken: () => ipcRenderer.invoke('github:clearToken'),
   },
+  // AI assistant. The key can be saved or cleared but never read back; main adds it to the one request it makes for us.
+  ai: {
+    status: (provider) => ipcRenderer.invoke('ai:status', { provider }),
+    saveKey: (provider, key) => ipcRenderer.invoke('ai:saveKey', { provider, key }),
+    clearKey: (provider) => ipcRenderer.invoke('ai:clearKey', { provider }),
+    request: (p) => ipcRenderer.invoke('ai:request', p),
+    cancel: (requestId) => ipcRenderer.invoke('ai:cancel', { requestId }),
+  },
   folder: {
     pick: () => ipcRenderer.invoke('folder:pick'),
     list: (p) => ipcRenderer.invoke('folder:list', p),

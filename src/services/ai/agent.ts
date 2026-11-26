@@ -1,7 +1,7 @@
 import type { CircuitTelemetry, TcsProject } from '../../types/circuit';
 import type { AiOperation, AiSettings, ChatMessage } from './types';
-import { generate, type GeminiContent } from './gemini';
-import { webSession } from './webSession';
+import type { GeminiContent } from './gemini';
+import { createProvider, legacyProvider, type AiProvider } from './provider';
 import { SYSTEM_INSTRUCTION, catalogReference, projectContext } from './prompt';
 import { contentHash, filePath, numberLines, readFile, splitPath } from './workspace';
 import { applyOperations } from './changes';
@@ -28,6 +28,8 @@ export interface TurnInput {
   telemetry?: CircuitTelemetry;
   history: ChatMessage[];
   userText: string;
+  /** Defaults to the one the settings describe. Tests pass a fake. */
+  provider?: AiProvider;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   onStatus?: (s: string) => void;
@@ -47,6 +49,8 @@ function historyText(m: ChatMessage): string {
  */
 export async function runTurn(input: TurnInput): Promise<TurnResult> {
   const { settings, project, telemetry, history, userText, fetchImpl, signal, onStatus } = input;
+  const provider = input.provider ?? (settings.provider ? createProvider(settings, { fetchImpl }) : legacyProvider(settings, fetchImpl));
+  if (!provider) throw new Error('The AI is not set up yet. Open AI settings.');
   const system = [SYSTEM_INSTRUCTION, catalogReference(), settings.extraInstructions.trim() && `USER PREFERENCES:\n${settings.extraInstructions.trim()}`]
     .filter(Boolean)
     .join('\n\n');
@@ -94,10 +98,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
   let repairs = 0;
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     onStatus?.(round === 1 ? 'Thinking…' : repairs && round > 1 ? 'Fixing problems in the proposal…' : `Reading files (round ${round})…`);
-    // Official API when a key is entered; otherwise the unofficial web-session fallback (local backend).
-    const { reply, raw } = settings.apiKey
-      ? await generate(settings, system, contents, fetchImpl, signal)
-      : await webSession.generate(system, contents);
+    const { reply, raw } = await provider.generate({ system, contents, temperature: settings.temperature, model: settings.model, signal });
     const requested = [...new Set((reply.requestFiles ?? []).map(canon))].filter((p) => !attempted.has(p));
     const ops = reply.operations ?? [];
     const blind = blindPaths(ops);

@@ -9,6 +9,7 @@ const { createRegistry } = require('./folderRoot.cjs');
 const { createTokenStore } = require('./tokenStore.cjs');
 const { createVcs } = require('./vcs.cjs');
 const { registerVcsIpc } = require('./vcsIpc.cjs');
+const { registerAiIpc } = require('./aiIpc.cjs');
 const { registerFolderIpc } = require('./folderIpc.cjs');
 
 // Host devices (camera now, microphone later): per-kind, single-use consent that only a native dialog can create.
@@ -109,6 +110,12 @@ app.whenReady().then(() => {
     isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
     tokenStore,
     vcs: createVcs({ registry: folderRegistry, getToken: () => tokenStore.get() }),
+  });
+  registerAiIpc({
+    ipcMain,
+    isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
+    safeStorage,
+    userDataDir: app.getPath('userData'),
   });
   registerHostMedia({
     ipcMain,

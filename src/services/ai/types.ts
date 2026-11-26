@@ -142,7 +142,14 @@ export interface AiReply {
   operations?: AiOperation[];
 }
 
+export type AiProviderId = 'gemini' | 'openai-compat' | 'web-session';
+
 export interface AiSettings {
+  /** Which backend answers. Default: gemini. */
+  provider?: AiProviderId;
+  /** openai-compat: e.g. http://127.0.0.1:11434/v1 (Ollama) or http://127.0.0.1:1234/v1 (LM Studio). */
+  baseUrl?: string;
+  /** Browser only. On desktop the key lives in the OS keychain and this stays empty. */
   apiKey: string;
   model: string;
   extraInstructions: string;

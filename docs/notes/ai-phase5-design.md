@@ -1,0 +1,36 @@
+# Phase 5 AI: provider interface and key storage
+
+Status: implemented on branch `p5/ai-provider` (off `p5/ai-safety`). Secure-store behaviour on Windows and macOS is **unverified**: it is tested only with a fake `safeStorage`, and no real Electron run was possible.
+
+No external documentation is cited here. The OpenAI-compatible request shape (`POST {base}/chat/completions`, `response_format: {type: "json_object"}`, `choices[0].message.content`, `finish_reason: "length"`) is implemented from general knowledge and is exercised only against a fake fetch. It still needs a check against a real local server (Ollama or LM Studio) by Ahmed.
+
+## Provider interface (`src/services/ai/provider.ts`)
+`AiProvider { id, generate({system, contents, temperature, model, signal}) -> {reply, raw}, listModels? }`.
+`runTurn` takes `input.provider`; without one it uses the settings (`provider` set) or the old behaviour (key means Gemini, no key means the web-session fallback), so existing tests and users are unaffected.
+
+| id | file | key | notes |
+|---|---|---|---|
+| gemini | gemini.ts | required (browser) / in OS keychain (desktop) | strict, flat, then no-schema negotiation unchanged |
+| openai-compat | providers/openaiCompat.ts | optional | works with local servers, free; output contract added to the prompt |
+| web-session | webSession.ts | none | unofficial fallback, unchanged |
+| fake | providers/fake.ts | none | scripted replies, records calls, errors when the script runs out |
+
+`createProvider` returns `null` when nothing usable is configured, so no request is attempted. No paid service is selected by default.
+
+## Keys (desktop)
+- `desktop/aiIpc.cjs`, channels: `ai:status`, `ai:saveKey`, `ai:clearKey`, `ai:request`, `ai:cancel`. No channel returns a key.
+- Keys are encrypted with `safeStorage` through the same `createTokenStore` as the GitHub token (now with `blobName` and `validate` options), one file per provider: `ai-key-<provider>.bin`. Without OS encryption the key is session-only and nothing is written.
+- `ai:request` is a proxy. The page sends provider, URL, method, body and a request id. Main checks the URL, adds the key header itself, and returns `{status, body}`. Client headers are not accepted at all.
+  - Gemini: only `https://generativelanguage.googleapis.com/v1beta/...`, no credentials in URL, no `..`.
+  - OpenAI-compatible: https anywhere, or http on `127.0.0.1`, `localhost`, `[::1]`; the request URL must sit under the given base URL.
+  - GET or POST only, body at most 2 MB, reply at most 8 MB, 180 s timeout, redirects refused, key scrubbed from replies and errors, cancel by request id.
+  - Every call must come from the app's own main frame (`isAppFrame`).
+- Known limit: for openai-compat the base URL is chosen by the page, so a compromised app page could point a saved key at another https host. The page is already restricted by the CSP and frame check; binding the key to a base URL at save time is a possible hardening step.
+- The CSP is unchanged: requests go through main, not the renderer.
+- Renderer: on desktop `apiKey` is never kept in settings or localStorage; an old plain-text key is moved into the keychain once. In a plain browser the key stays in localStorage and the settings say so.
+
+## Tests
+`aiProviders.test.ts` (agent loop with the fake provider: read, edit, repair loop, blind-edit discard, failure; request shapes; desktop transport), `aiKeyProxy.test.ts` (allowlist, key injection, no key in replies, caps, cancel, blob names, packaging).
+
+## Not done in this slice
+Truncated-file guard, all-or-nothing apply, repair-loop round budget, MAX_TOKENS retry, prompt-injection delimiting, history compaction.

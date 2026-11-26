@@ -1,0 +1,170 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const req = createRequire(import.meta.url);
+const { registerAiIpc, CHANNELS, GEMINI_BASE } = req('../../desktop/aiIpc.cjs');
+const { createTokenStore } = req('../../desktop/tokenStore.cjs');
+
+const KEY = ['AIza', 'Sy', 'CANARY_key_value_0123456789abcd'].join('');
+const fakeSafe = (available = true) => ({
+  isEncryptionAvailable: () => available,
+  encryptString: (s: string) => Buffer.from('ENC1' + Buffer.from(s).reverse().toString('hex')),
+  decryptString: (b: Buffer) => { const t = b.toString(); if (!t.startsWith('ENC1')) throw new Error('bad'); return Buffer.from(Buffer.from(t.slice(4), 'hex').reverse()).toString(); },
+});
+let dir: string;
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aik-')); });
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+const filesUnder = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(path.join(d, e.name)) : [path.join(d, e.name)]));
+
+function setup(opts: { fetchImpl?: any; safe?: any; allow?: boolean } = {}) {
+  const handlers: Record<string, Function> = {};
+  const ipcMain = { handle: (c: string, f: Function) => (handlers[c] = f) };
+  const fetchImpl = opts.fetchImpl ?? vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
+  registerAiIpc({ ipcMain, isAppFrame: () => opts.allow !== false, safeStorage: opts.safe ?? fakeSafe(), userDataDir: dir, fetchImpl });
+  const call = (c: string, a?: unknown) => handlers[c]({ senderFrame: {} }, a);
+  return { handlers, call, fetchImpl };
+}
+
+describe('ai key IPC', () => {
+  it('exposes a fixed allowlist and no channel that returns a key', () => {
+    expect(CHANNELS.sort()).toEqual(['ai:cancel', 'ai:clearKey', 'ai:request', 'ai:saveKey', 'ai:status']);
+  });
+  it('saves the key encrypted, reports status without it, and clears it', async () => {
+    const { call } = setup();
+    expect(await call('ai:status', { provider: 'gemini' })).toEqual({ ok: true, data: { connected: false, storage: 'os-keychain' } });
+    const saved = await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    expect(saved).toEqual({ ok: true, data: { connected: true, storage: 'os-keychain' } });
+    expect(JSON.stringify(saved)).not.toContain(KEY);
+    const files = filesUnder(dir);
+    expect(files).toHaveLength(1);
+    expect(fs.readFileSync(files[0]).includes(Buffer.from(KEY))).toBe(false);
+    expect((await call('ai:clearKey', { provider: 'gemini' })).data.connected).toBe(false);
+    expect(filesUnder(dir)).toEqual([]);
+  });
+  it('without OS encryption the key is session-only and nothing is written', async () => {
+    const { call } = setup({ safe: fakeSafe(false) });
+    const r = await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    expect(r.data).toMatchObject({ connected: true, storage: 'session-only', warningCode: 'session-only' });
+    expect(filesUnder(dir)).toEqual([]);
+  });
+  it('rejects calls from outside the app frame', async () => {
+    const { call, fetchImpl } = setup({ allow: false });
+    for (const [c, a] of [['ai:status', { provider: 'gemini' }], ['ai:saveKey', { provider: 'gemini', key: KEY }], ['ai:request', { provider: 'gemini', url: GEMINI_BASE + 'models', method: 'GET', requestId: 'abcdefgh' }]] as const) {
+      const r = await call(c, a);
+      expect(r.ok, c).toBe(false);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it('validates provider names and arguments', async () => {
+    const { call } = setup();
+    expect((await call('ai:saveKey', { provider: '__proto__', key: KEY })).ok).toBe(false);
+    expect((await call('ai:saveKey', { provider: 'gemini', key: 'short' })).ok).toBe(false);
+    expect((await call('ai:saveKey', { provider: 'gemini', key: KEY, extra: 1 })).ok).toBe(false);
+    expect((await call('ai:status', undefined)).ok).toBe(false);
+  });
+});
+
+describe('ai:request (authenticated proxy)', () => {
+  const ask = (call: Function, over: Record<string, unknown> = {}) => call('ai:request', { provider: 'gemini', url: GEMINI_BASE + 'models/gemini-2.5-flash:generateContent', method: 'POST', body: '{"a":1}', requestId: 'req-00000001', ...over });
+  it('adds the stored key as a header in the main process and returns status + body', async () => {
+    const { call, fetchImpl } = setup();
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    const r = await ask(call);
+    expect(r).toEqual({ ok: true, data: { status: 200, body: '{"ok":true}' } });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(GEMINI_BASE + 'models/gemini-2.5-flash:generateContent');
+    expect(init.headers['x-goog-api-key']).toBe(KEY);
+    expect(init.method).toBe('POST');
+    expect(init.redirect).toBe('error');
+  });
+  it('refuses to call without a key for gemini', async () => {
+    const { call, fetchImpl } = setup();
+    const r = await ask(call);
+    expect(r.ok).toBe(false);
+    expect(r.error.message).toMatch(/key/i);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it('only talks to the real Gemini API path, never another host', async () => {
+    const { call, fetchImpl } = setup();
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    for (const url of ['https://evil.example/v1beta/models', 'http://generativelanguage.googleapis.com/v1beta/models', 'https://generativelanguage.googleapis.com.evil.example/v1beta/models', 'https://generativelanguage.googleapis.com/other', 'https://user:pw@generativelanguage.googleapis.com/v1beta/models', GEMINI_BASE + '../../x']) {
+      expect((await ask(call, { url })).ok, url).toBe(false);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it('openai-compat: https anywhere or http on loopback only; key optional and sent as bearer', async () => {
+    const { call, fetchImpl } = setup();
+    const o = (over: Record<string, unknown>) => ask(call, { provider: 'openai-compat', baseUrl: 'http://127.0.0.1:11434/v1', url: 'http://127.0.0.1:11434/v1/chat/completions', ...over });
+    expect((await o({})).ok).toBe(true);
+    expect(fetchImpl.mock.calls[0][1].headers.authorization).toBeUndefined();
+    expect((await o({ baseUrl: 'http://192.168.1.5:11434/v1', url: 'http://192.168.1.5:11434/v1/chat/completions' })).ok).toBe(false);
+    expect((await o({ baseUrl: 'http://example.com/v1', url: 'http://example.com/v1/chat/completions' })).ok).toBe(false);
+    expect((await o({ url: 'http://127.0.0.1:11434/other' })).ok).toBe(false);
+    expect((await o({ baseUrl: 'https://api.example.test/v1', url: 'https://api.example.test/v1/chat/completions' })).ok).toBe(true);
+    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789' });
+    await o({});
+    expect(fetchImpl.mock.calls.at(-1)[1].headers.authorization).toBe('Bearer sk-test-0123456789');
+  });
+  it('never lets the key come back: it is scrubbed from error bodies and messages', async () => {
+    const fetchImpl = vi.fn(async () => new Response(`bad key ${KEY} in request`, { status: 400 }));
+    const { call } = setup({ fetchImpl });
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    const r = await ask(call);
+    expect(r.ok).toBe(true);
+    expect(JSON.stringify(r)).not.toContain(KEY);
+    const boom = setup({ fetchImpl: vi.fn(async () => { throw new Error(`network down for ${KEY}`); }) });
+    await boom.call('ai:saveKey', { provider: 'gemini', key: KEY });
+    const e = await ask(boom.call);
+    expect(e.ok).toBe(false);
+    expect(JSON.stringify(e)).not.toContain(KEY);
+  });
+  it('ignores client-supplied headers, caps body and response size', async () => {
+    const big = vi.fn(async () => new Response('x'.repeat(9 * 1024 * 1024), { status: 200 }));
+    const { call, fetchImpl } = setup({ fetchImpl: big });
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    expect((await ask(call, { headers: { authorization: 'x' } })).ok).toBe(false); // unknown argument
+    expect((await ask(call, { body: 'x'.repeat(3 * 1024 * 1024) })).ok).toBe(false);
+    const r = await ask(call);
+    expect(r.ok).toBe(false);
+    expect(r.error.message).toMatch(/too large/i);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+  it('ai:cancel aborts an in-flight request', async () => {
+    let aborted = false;
+    const fetchImpl = vi.fn((_u: string, init: any) => new Promise((_res, rej) => init.signal.addEventListener('abort', () => { aborted = true; rej(new Error('aborted')); })));
+    const { call } = setup({ fetchImpl });
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    const pending = ask(call, { requestId: 'cancel-me-0001' });
+    await new Promise((r) => setTimeout(r, 10));
+    await call('ai:cancel', { requestId: 'cancel-me-0001' });
+    const r = await pending;
+    expect(aborted).toBe(true);
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe('token store generalisation', () => {
+  it('keeps the GitHub blob name by default and rejects odd blob names', () => {
+    const safe = fakeSafe();
+    const gh = createTokenStore({ safeStorage: safe, userDataDir: dir });
+    gh.save('ghp_exampletoken123');
+    expect(fs.readdirSync(dir)).toEqual(['github-token.bin']);
+    expect(() => createTokenStore({ safeStorage: safe, userDataDir: dir, blobName: '../x.bin' })).toThrow();
+    expect(() => createTokenStore({ safeStorage: safe, userDataDir: dir, blobName: 'a/b.bin' })).toThrow();
+  });
+  it('AI keys live in their own per-provider files, separate from the GitHub token', async () => {
+    const { call } = setup();
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789' });
+    expect(fs.readdirSync(dir).sort()).toEqual(['ai-key-gemini.bin', 'ai-key-openai-compat.bin']);
+  });
+  it('the packaged app includes aiIpc.cjs, and main/preload wire it', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../desktop/package.json'), 'utf8'));
+    expect(pkg.build.files).toContain('aiIpc.cjs');
+    expect(fs.readFileSync(path.resolve(__dirname, '../../desktop/main.cjs'), 'utf8')).toMatch(/registerAiIpc\(/);
+    expect(fs.readFileSync(path.resolve(__dirname, '../../desktop/preload.cjs'), 'utf8')).toMatch(/ai:saveKey/);
+  });
+});
