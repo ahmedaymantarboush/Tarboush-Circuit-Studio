@@ -1,4 +1,4 @@
-import { makeTT, describeError, sayNotice, type ToastNotice } from './services/toastStrings';
+import { makeTT, describeError, sayNotice, switchToast, type ToastNotice } from './services/toastStrings';
 import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
@@ -1977,7 +1977,9 @@ export function App() {
                             onChange={(e) => {
                               const res = switchModule(project, selectedComp.id, e.target.value, (k) => getComponentDefinition(k, mergedComponents).pins.map((q) => q.id));
                               setProject(() => res.project);
-                              if (res.dropped.length) showToast(res.dropped.length === 1 ? tt('switchedDroppedOne', familyOf(selectedComp.kind)!.members.find((m) => m.kind === e.target.value)?.label ?? e.target.value, res.dropped[0].pinId) : tt('switchedDropped', familyOf(selectedComp.kind)!.members.find((m) => m.kind === e.target.value)?.label ?? e.target.value, res.dropped.length, [...new Set(res.dropped.map((d) => d.pinId))].join(', ')));
+                              const label = familyOf(selectedComp.kind)!.members.find((m) => m.kind === e.target.value)?.label ?? e.target.value;
+                              const sw = switchToast(tt, label, res.dropped);
+                              if (sw) showToast(sw);
                             }}
                           >
                             {familyOf(selectedComp.kind)!.members.map((m) => (
