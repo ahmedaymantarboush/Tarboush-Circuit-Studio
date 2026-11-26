@@ -4014,7 +4014,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Value of an id/member/index chain without side effects (calls are not evaluated); undefined otherwise. */
   private pureValue(e: ExprNode, scope: Map<string, any>): any {
     if (e.kind === 'id') return this.lookupVar(e.name, scope);
-    if (e.kind === 'member') { const o = this.pureValue(e.obj, scope); return o && typeof o === 'object' ? (o as any)[e.prop] : undefined; }
+    if (e.kind === 'member') { const o = this.pureValue(e.obj, scope); return o && typeof o === 'object' && !isPyList(o) ? (o as any)[e.prop] : undefined; }
     if (e.kind === 'index') {
       const o = this.pureValue(e.obj, scope);
       const i = e.idx.kind === 'num' ? e.idx.value : e.idx.kind === 'id' ? Number(this.lookupVar(e.idx.name, scope)) : NaN;
@@ -4256,6 +4256,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         if (expr.target.kind === 'member') {
           const obj = this.evalExpr(expr.target.obj, scope);
+          if (isPyList(obj)) return this.libcFail('list attribute', `writing the attribute ${JSON.stringify(expr.target.prop)} of a list is not modelled (MicroPython lists have no writable attributes); nothing was changed`, rVal);
           if (obj && typeof obj === 'object') {
             let nv = applyOp(obj[expr.target.prop] ?? 0, rVal, floatRhs);
             const mk = (obj as any).__kd?.[expr.target.prop] as ValKind | undefined;
@@ -4303,6 +4304,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'member': {
         if (this.languageMode === 'micropython' && expr.obj.kind === 'id' && expr.obj.name === 'Pin' && !this.lookupVar('Pin', scope) && Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)) return MPY_PIN_CONST[expr.prop];
         const obj = this.evalExpr(expr.obj, scope);
+        if (isPyList(obj)) return this.libcFail('list attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a list is not modelled (use len(l) or a list method); 0 was returned`, 0);
         if (obj && typeof obj === 'object') return obj[expr.prop] ?? 0;
         return 0;
       }
