@@ -1,6 +1,6 @@
 // @vitest-environment node
 // S4 console: drain the engine outbox every slice (it has no cap of its own), keep only serial text, bound what is kept, and send input safely.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildWasmEmulator, type Exports } from '../simulation/esp32sim/wasmEmu';
 import { EngineTrap } from '../simulation/esp32sim/engineGuard';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
@@ -12,9 +12,9 @@ const te = new TextEncoder();
 const json = (o: unknown): Msg => [1, te.encode(typeof o === 'string' ? o : JSON.stringify(o))];
 const ser = (src: string, data: string) => json({ t: 'serial', src, data });
 
-function fake(batches: Msg[][], failOn?: string) {
+function fake(batches: Msg[][], failOn?: string, pages = 64, lie?: number) {
   const calls: string[] = []; const inputs: string[] = [];
-  const memory = new WebAssembly.Memory({ initial: 64 }); let bump = 1024; let cyc = 0; let cur: Msg[] = []; const ptrs: number[] = [];
+  const memory = new WebAssembly.Memory({ initial: pages }); let bump = 1024; let cyc = 0; let cur: Msg[] = []; const ptrs: number[] = [];
   const wrap = (name: string, f: (...a: number[]) => unknown) => (...a: number[]) => { calls.push(name); if (name === failOn) throw new WebAssembly.RuntimeError('unreachable'); return f(...a); };
   const x = {
     memory,
@@ -30,7 +30,7 @@ function fake(batches: Msg[][], failOn?: string) {
     esp32sim_out_take: wrap('esp32sim_out_take', () => { cur = batches.shift() ?? []; ptrs.length = 0; for (const m of cur) { const p = bump; bump += m[1].length + 8; new Uint8Array(memory.buffer).set(m[1], p); ptrs.push(p); } return cur.length; }),
     esp32sim_out_kind: wrap('esp32sim_out_kind', (_e, i) => cur[i]?.[0] ?? 0),
     esp32sim_out_ptr: wrap('esp32sim_out_ptr', (_e, i) => ptrs[i] ?? 0),
-    esp32sim_out_len: wrap('esp32sim_out_len', (_e, i) => cur[i]?.[1].length ?? 0),
+    esp32sim_out_len: wrap('esp32sim_out_len', (_e, i) => (lie !== undefined && cur[i] ? lie : cur[i]?.[1].length ?? 0)),
     esp32sim_in_text: wrap('esp32sim_in_text', (_e, p, n) => { inputs.push(new TextDecoder().decode(new Uint8Array(memory.buffer).slice(p, p + n))); }),
   } as unknown as Exports;
   return { x, calls, inputs };
@@ -77,6 +77,28 @@ describe('takeSerial: the outbox is always drained and only serial text is kept'
     const a = SERIAL_MAX_MESSAGE_BYTES, rest = SERIAL_MAX_PROCESS - a;
     expect(emu([[padded('usb', 'a', a), padded('usb', 'b', rest)]]).e.takeSerial!()).toEqual({ chunks: [{ src: 'usb', data: 'a' }, { src: 'usb', data: 'b' }], dropped: 0 });
     expect(emu([[padded('usb', 'a', a), padded('usb', 'b', rest + 1)]]).e.takeSerial!()).toEqual({ chunks: [{ src: 'usb', data: 'a' }], dropped: 1 });
+  });
+  it('decoded bytes are bounded: 32 messages that each expose a 16 MiB view hand nothing to the text decoder (no 512 MiB decode)', () => {
+    const huge = 16 * 1024 * 1024; const f = fake([Array.from({ length: 32 }, () => ser('usb', 'x'))], undefined, 300, huge);
+    const spy = vi.spyOn(TextDecoder.prototype, 'decode'); spy.mockClear();
+    try {
+      const r = buildWasmEmulator(f.x, { board: 'none' }).takeSerial!();
+      const decoded = spy.mock.calls.reduce((a, c) => a + ((c[0] as ArrayBufferView | undefined)?.byteLength ?? 0), 0);
+      expect(decoded).toBe(0); expect(r).toEqual({ chunks: [], dropped: 32 });
+    } finally { spy.mockRestore(); }
+  });
+  it('decoded bytes never exceed the per-drain budget even when every message is just under the per-message limit', () => {
+    const each = SERIAL_MAX_MESSAGE_BYTES; const spy = vi.spyOn(TextDecoder.prototype, 'decode'); spy.mockClear();
+    try {
+      { const f = fake([Array.from({ length: 40 }, () => padded('usb', 'z', each))], undefined, 400); buildWasmEmulator(f.x, { board: 'none' }).takeSerial!(); }
+      const decoded = spy.mock.calls.reduce((a, c) => a + ((c[0] as ArrayBufferView | undefined)?.byteLength ?? 0), 0);
+      expect(decoded).toBeLessThanOrEqual(SERIAL_MAX_PROCESS); expect(decoded).toBeGreaterThan(0);
+    } finally { spy.mockRestore(); }
+  });
+  it('the skipped remainder is computed, not walked: with 5000 messages no per-message export is called past the bound', () => {
+    const { e, calls } = emu([Array.from({ length: 5000 }, () => ser('usb', 'x'))]); const r = e.takeSerial!();
+    for (const n of ['esp32sim_out_kind', 'esp32sim_out_ptr', 'esp32sim_out_len']) expect(calls.filter((c) => c === n).length, n).toBeLessThanOrEqual(SERIAL_MAX_MESSAGES);
+    expect(r.dropped).toBe(5000 - SERIAL_MAX_MESSAGES);
   });
   it('the byte budget counts only messages that are read: binary frames of any size do not use it', () => {
     const r = emu([[[2, new Uint8Array(SERIAL_MAX_PROCESS * 2)], ser('usb', 'after')]]).e.takeSerial!();
