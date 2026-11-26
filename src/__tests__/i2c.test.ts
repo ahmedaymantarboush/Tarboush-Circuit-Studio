@@ -244,4 +244,17 @@ void loop() {}`;
     expect(f[0]).toBe(1); expect(f[7 * 128 + 127]).toBe(1); // page 0 full
     expect(f[8 * 128 + 0]).toBe(1); expect(f[8 * 128 + 1]).toBe(1); expect(f[8 * 128 + 2]).toBe(0); // page 1: 2 columns
   });
+
+  it('MPU6050 getMotion6 fills ax..gz by reference from one burst read (raw counts)', () => {
+    const code = `#include <MPU6050.h>
+MPU6050 mpu;
+void setup() { Serial.begin(9600); Wire.begin(); mpu.initialize();
+  int16_t ax, ay, az, gx, gy, gz; mpu.getMotion6(&ax, &ay, &az, &gx, &gy, &gz);
+  Serial.print("a="); Serial.print(ax); Serial.print(","); Serial.print(ay); Serial.print(","); Serial.println(az);
+  Serial.print("g="); Serial.print(gx); Serial.print(","); Serial.print(gy); Serial.print(","); Serial.println(gz); }
+void loop() {}`;
+    const out = serialOf(project('mpu6050', code, { props: { accelX: 0.5, accelY: -0.25, accelZ: 0.866, gyroX: 10, gyroY: -20, gyroZ: 30 } }));
+    expect(out).toContain('a=8192,-4096,14189'); // 16384 LSB/g at +-2 g
+    expect(out).toContain('g=1310,-2620,3930'); // 131 LSB/(deg/s) at +-250 deg/s
+  });
 });

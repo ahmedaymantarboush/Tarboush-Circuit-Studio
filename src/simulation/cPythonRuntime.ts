@@ -2275,6 +2275,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const b = reg(0x3b, 6);
         return b ? i16(b, 'XYZ'.indexOf(method.slice(-1)) * 2) : 0;
       }
+      case 'getMotion6': {
+        // MPU6050::getMotion6(&ax, &ay, &az, &gx, &gy, &gz): one burst read of registers 0x3B..0x48 (accel XYZ, temp, gyro XYZ), raw counts
+        const b = reg(0x3b, 14);
+        const vals = b ? [i16(b, 0), i16(b, 2), i16(b, 4), i16(b, 8), i16(b, 10), i16(b, 12)] : [0, 0, 0, 0, 0, 0];
+        vals.forEach((v, i) => { const r = args[i]; if (r && typeof r === 'object' && r.__ref) r.set(v); });
+        return 0;
+      }
       case 'getRotationX': case 'getRotationY': case 'getRotationZ': {
         const b = reg(0x43, 6);
         return b ? i16(b, 'XYZ'.indexOf(method.slice(-1)) * 2) : 0;
@@ -4393,6 +4400,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (method === 'getResults') return { __bleResults: true, list: ble.state().discovered };
       if (method === 'stop') { ble.stopScan(); return 0; }
+      // Scan tuning and callbacks: the simulated radio's results do not depend on them (generic-model), so they are quiet no-ops.
+      if (['setActiveScan', 'setInterval', 'setWindow', 'setAdvertisedDeviceCallbacks', 'clearResults'].includes(method)) return 0;
       this.reportUnsupported(`BLE.${method}`); return 0;
     }
     if (obj.__bleResults) {

@@ -34,6 +34,8 @@ describe('unknown methods on library objects are loud', () => {
     const inc = '#include <BLEDevice.h>\n#include <BLEScan.h>';
     expect(has(notices('esp32-s3', 'BLEDevice::init(""); BLEScan* s = BLEDevice::getScan(); s->foo();', inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
     expect(has(notices('esp32-s3', 'BLEDevice::init(""); BLEScan* s = BLEDevice::getScan(); s->start(1);', inc), /BLE\./)).toBe(false);
+    // scan tuning does not change the simulated results, so these are quiet no-ops
+    expect(has(notices('esp32-s3', 'BLEDevice::init(""); BLEScan* s = BLEDevice::getScan(); s->setActiveScan(true); s->setInterval(100); s->setWindow(99); s->clearResults();', inc), /BLE\./)).toBe(false);
     expect(has(notices('esp32-s3', 'BLEDevice::init(""); BLEDevice::foo();', inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
     expect(has(notices('esp32-s3', 'BLEDevice::init(""); BLEScan* s = BLEDevice::getScan(); BLEScanResults r = s->start(1, false); r.foo();', inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
   });
