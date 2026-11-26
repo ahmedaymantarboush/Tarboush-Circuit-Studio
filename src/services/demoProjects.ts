@@ -118,7 +118,7 @@ void app_main(void)
   },
   {
     id: 'esp32-weather-station',
-    title: 'ESP32 Weather Station (BMP280 + DHT22 + ILI9341 TFT)',
+    title: 'ESP32 Weather Station (DHT22)',
     badge: 'Arduino',
     category: 'ESP32 & IoT',
     difficulty: 'Pro',
