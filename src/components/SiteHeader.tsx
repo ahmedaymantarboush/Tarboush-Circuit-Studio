@@ -55,6 +55,8 @@ interface Props {
   devicePreview: DevicePreviewMode;
   onChangeDevicePreview: (mode: DevicePreviewMode) => void;
   onChangeUiLang: (lang: UiLang) => void;
+  /** Desktop app only: opens the GitHub and folders panel. Hidden when not given. */
+  onOpenGitHub?: () => void;
   onNavigate: (route: SiteRoute) => void;
   onToggleTheme: () => void;
   onNewProject: () => void;
@@ -70,6 +72,7 @@ export const SiteHeader: React.FC<Props> = ({
   devicePreview,
   onChangeDevicePreview,
   onChangeUiLang,
+  onOpenGitHub,
   onNavigate,
   onToggleTheme,
   onNewProject,
@@ -194,6 +197,10 @@ export const SiteHeader: React.FC<Props> = ({
             >
               <PlusCircle size={12} /> {!isMobile && !isTablet && 'New Project'}
             </button>
+
+            {onOpenGitHub && !isMobile && (
+              <button className="btn" onClick={onOpenGitHub} title="Connect GitHub or open a folder">GitHub</button>
+            )}
 
             {!isMobile && !isTablet && (
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title="Interface Language">
