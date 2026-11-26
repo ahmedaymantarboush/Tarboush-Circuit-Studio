@@ -13,6 +13,12 @@ function run(body: string) {
 }
 
 const GOOD: Array<[string, string[]]> = [
+  ["print(round(1, -1000))", ["0"]],
+  ["print(round(1, -309))", ["0"]],
+  ["print(round(123456, -400))", ["0"]],
+  ["print(round(1.5, 1000))", ["1.5"]],
+  ["print(round(1.55, 10**9))", ["1.55"]],
+  ["print(round(7, -2))", ["0"]],
   ["print(1 << 31)", ["2147483648"]],
   ["print(1 << 40)", ["1099511627776"]],
   ["print(-5 >> 1)", ["-3"]],
@@ -96,6 +102,11 @@ describe('python3 values, no notice', () => {
 
 // Cases where python3 raises or prints something the simulator cannot show exactly: a Sim notice must appear.
 const LOUD: Array<[string, RegExp]> = [
+  ["print(round(1, 10**9))", /float-print/],
+  ["print(round(1.5, -1000))", /float-print|round\(\)/],
+  ["print(round(1.5, -309))", /float-print|round\(\)/],
+  ["print(round(1.5, 1e300*1e300))", /ndigits that is inf or nan/],
+  ["print(round(1, 1e300*1e300))", /ndigits that is inf or nan/],
   ["print(round(2.04, 1))", /float-print/],
   ["print(float())", /float-print/],
   ["print(round(1.04, 0))", /float-print/],
