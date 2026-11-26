@@ -10,7 +10,7 @@ afterEach(() => { document.body.innerHTML = ''; });
 function mount(extra: Record<string, unknown>) {
   const host = document.createElement('div'); document.body.appendChild(host); const root = createRoot(host);
   const props: Record<string, unknown> = { activeRoute: 'editor', theme: 'dark', isMobile: true, uiLang: 'EN', devicePreview: 'auto', onChangeDevicePreview: () => {}, onChangeUiLang: () => {}, onNavigate: () => {}, onToggleTheme: () => {}, onNewProject: () => {}, ...extra };
-  act(() => root.render(<SiteHeader {...(props as never)} />));
+  act(() => root.render(<SiteHeader {...(props as unknown as React.ComponentProps<typeof SiteHeader>)} />));
   return host;
 }
 const openDrawer = (h: HTMLElement) => act(() => (h.querySelector('button[aria-label="Open Navigation Menu"]') as HTMLElement).click());
