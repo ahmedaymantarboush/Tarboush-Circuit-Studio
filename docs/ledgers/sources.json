@@ -1009,6 +1009,102 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Forward voltage at IF 20 mA: red 2.0 V typ (1.8 min, 2.2 max), green and blue 3.2 V typ (3.0 to 3.4). Wavelengths red 620-625 nm, green 515-520 nm, blue 465-467.5 nm. Note: keep the input current below 20 mA. The text of the sheet has no pin table (pinout is in a drawing not read for this card). The old SparkFun link returns an HTML page, not the sheet. Referenced not copied; parameters only."
+    },
+    {
+      "name": "HC-SR501 PIR motion sensor module (Tayda A-4432)",
+      "url": "https://www.taydaelectronics.com/datasheets/files/A-4432.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "LHI778 sensor and BISS0001 controller. Supply 5 to 20 VDC, output high 3.3 V and low 0 V, range 3 to 7 m, 110 degree cone, delay adjustable about 3 s to 5 min, about 3 s block after the delay, single or repeatable trigger jumper, about 1 minute start-up. The text has no pin order. The old mpja.com sheet link returns not found. Other vendor sheets give different delay and block ranges. Referenced not copied; parameters only."
+    },
+    {
+      "name": "LM35 precision centigrade temperature sensors (TI SNIS159H)",
+      "url": "https://www.ti.com/lit/ds/symlink/lm35.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (TO-92 bottom view: 1 +VS, 2 VOUT, 3 GND), supply 4 to 30 V, linear +10.0 mV/C, VOUT 250 mV at 25 C and 1500 mV at 150 C on the basic sensor (2 to 150 C), -550 mV at -55 C with a negative supply, output impedance 0.1 ohm at 1 mA, under 60 uA drain. Referenced not copied; parameters only."
+    },
+    {
+      "name": "TMP35/TMP36/TMP37 low voltage temperature sensors (Analog Devices, Rev H)",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/TMP35_36_37.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "TMP36: supply 2.7 to 5.5 V, 10 mV/C, 0.5 V offset (table 4), 750 mV at 25 C, output range 100 to 2000 mV, accuracy +-1 C typ at 25 C, supply current 50 uA max, TO-92 bottom view pins +VS, VOUT, GND, load regulation specified for 0 to 50 uA. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MQ-2 semiconductor sensor for combustible gas (copy on pololu.com)",
+      "url": "https://www.pololu.com/file/0J309/MQ2.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Detection 300-10000 ppm combustible gas; Vc 5.0 V +-0.2 V, heater VH 5.0 V +-0.1 V; heater resistance 31 ohm +-3 ohm (room temperature), heater power 900 mW max; Rs 2-20 kohm in 2000 ppm C3H8; preheat over 48 hours; 6-pin sensor (4 signal, 2 heater). The sheet has no module pin order and no AO/DO voltage curve. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MQ-135 gas sensor technical data (copy on olimex.com)",
+      "url": "https://www.olimex.com/Products/Components/Sensors/Gas/SNS-MQ135/resources/SNS-MQ135.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Vc 5 V +-0.1, VH 5 V +-0.1, heater 33 ohm +-5 percent, heating power under 800 mW; Rs 30-200 kohm in 100 ppm NH3; detecting scope NH3 10-300 ppm, benzene 10-1000 ppm, alcohol 10-300 ppm; CO2 appears only in the application list, with no concentration range. Preheat over 24 hours. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Gravity capacitive soil moisture sensor SEN0193 (DFRobot wiki)",
+      "url": "https://wiki.dfrobot.com/Capacitive_Soil_Moisture_Sensor_SKU_SEN0193",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Operating voltage 3.3 to 5.5 VDC, output voltage 0 to 3.0 VDC, operating current 5 mA, 3-pin PH2.0 interface. No curve of output against moisture was on the page opened. Referenced not copied; parameters only."
+    },
+    {
+      "name": "A3141, A3142, A3143, A3144 Hall-effect switches (Allegro)",
+      "url": "https://www.allegromicro.com/-/media/files/datasheets/a3141-2-3-4-datasheet.ashx",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin order (1 VCC, 2 GROUND, 3 OUTPUT), supply 4.5 to 24 V, absolute maximum VCC 28 V, output saturation 175 mV typ and 400 mV max at 20 mA, output leakage under 1 uA typ (10 uA max) at 24 V, A3144 operate point 70 to 350 G, release point 35 to 330 G; the output switches low when the field exceeds the operate point. Referenced not copied; parameters only."
+    },
+    {
+      "name": "ACS712 fully integrated Hall-effect current sensor (Allegro)",
+      "url": "https://www.allegromicro.com/-/media/files/datasheets/acs712-datasheet.ashx",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Supply 4.5 to 5.5 V, supply current 10 mA typ (13 max); ratiometric output, zero-current output 0.5 x VCC; sensitivity 185 mV/A typ (x05B), 100 mV/A (x20A), 66 mV/A (x30A); SOIC-8 pins 1-2 IP+, 3-4 IP-, 5 GND, 6 FILTER, 7 VIOUT, 8 VCC. Referenced not copied; parameters only."
+    },
+    {
+      "name": "TCRT5000 reflective optical sensor with transistor output (Vishay 83760)",
+      "url": "https://www.vishay.com/docs/83760/tcrt5000.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak operating distance 2.5 mm, range above 20 percent relative output 0.2 to 15 mm, emitter wavelength 950 nm in the features and 940 nm peak in the basic table, IF 60 mA max, VCEO 70 V, IC 100 mA max, collector current 0.5 / 1 / 2.1 mA (min/typ/max) at VCE 5 V, IF 10 mA, 12 mm, VCEsat 0.4 V, dark current 10 nA typ. It is a bare sensor, not a module with comparator or AO/DO pins. Referenced not copied; parameters only."
+    },
+    {
+      "name": "IR sensor module pinout and features (components101)",
+      "url": "https://components101.com/sensors/ir-sensor-module",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pins VCC, GND, OUT (active high output on that page), 5 VDC, range up to 20 cm, adjustable sensing range, 20 mA supply current, LM358 comparator. The page describes an LM358 module with an active-high output; many FC-51 modules use an LM393 and an active-low output. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Rain drop sensor module pinout and features (components101)",
+      "url": "https://components101.com/sensors/rain-drop-sensor-module",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pins VCC, GND, D0, A0 in that order; working voltage 5 V; LM393 comparator, comparator output drive over 15 mA; potentiometer sets sensitivity. No wetness-to-voltage curve and no DO polarity. Referenced not copied; parameters only."
+    },
+    {
+      "name": "KY-037 microphone sensor module (Joy-IT guide, copy on kamami.pl)",
+      "url": "https://download.kamami.pl/p587610-KY-037.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Digital out switches when a potentiometer-set extreme value is passed; analog out is the amplified microphone signal and the guide says the signal is inverted (a loud sound reads a low voltage). Pinout is an image on the page, not readable text, so the pin order is unverified. No supply range or dB scale. Referenced not copied; parameters only."
     }
   ]
 }
