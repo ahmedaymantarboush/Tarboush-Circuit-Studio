@@ -24,3 +24,37 @@ describe.each([2e-6, 1e-5])('frame of %s s', (dt) => {
     for (const n of [1, 5, 10]) expect(Math.abs(v[n - 1] - exact(10e-6, n, dt)) / exact(10e-6, n, dt)).toBeLessThan(0.01);
   });
 });
+
+// Security review: a companion conductance above 100 S used to be limited in the matrix (generic 0.01 ohm resistor floor) but not in the history source, which blew up
+// (1 ohm, 1000 uF, 1 ms frames gave 1e118 V). Matrix and history must use the same conductance.
+describe('capacitor companion conductance above 100 S', () => {
+  it('5 V through 1 ohm into 1000 uF, ten 1 ms frames: finite, near the closed form 5 (1 - exp(-10)) = 4.99977 V', () => {
+    const v = rc(10, 1e-3, 1, 1000);
+    expect(v.every(Number.isFinite)).toBe(true);
+    expect(v[9]).toBeGreaterThan(4.9);
+    expect(v[9]).toBeLessThanOrEqual(5.0001);
+  });
+  it('raw C/h of 100 to 10000 S (1000 uF at h = 10 us and 100 ns scale) follows the closed form tau = 1 ms within 2 percent', () => {
+    for (const dt of [1e-5, 1e-4]) {
+      const v = rc(10, dt, 1, 1000);
+      for (const n of [1, 5, 10]) {
+        const e = exact(1e-3, n, dt);
+        expect(Math.abs(v[n - 1] - e) / e).toBeLessThan(0.02);
+      }
+    }
+  });
+  it('conditioning sweep: R 0.01 ohm to 10 k, C 0.001 uF to 1000 uF, frames 1 us to 16 ms: every voltage finite and between 0 and 5.05 V (the trapezoid rule overshoots by up to 0.3 percent at R 0.01 ohm, same as before this change)', () => {
+    for (const ohms of [0.01, 1, 100, 10000]) for (const uf of [0.001, 1, 1000]) for (const dt of [1e-6, 1e-5, 1e-3, 0.016]) {
+      const v = rc(6, dt, ohms, uf);
+      for (const x of v) { expect(Number.isFinite(x)).toBe(true); expect(x).toBeGreaterThanOrEqual(-0.001); expect(x).toBeLessThanOrEqual(5.05); }
+    }
+  });
+});
+describe('floating capacitor', () => {
+  it('a capacitor with one end open, frames 1 us to 16 ms, 10 frames: all node voltages stay finite', () => {
+    for (const uf of [0.001, 1000]) for (const dt of [1e-6, 1e-3, 0.016]) {
+      const p = circuit([V5, GND, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: uf } }], [wire('1', ['v', 'OUT'], ['c', 'A'])]);
+      for (const t of run(p, 10, dt).trace) for (const x of Object.values(t.nodeVoltages as Record<string, number>)) expect(Number.isFinite(x)).toBe(true);
+    }
+  });
+});

@@ -1382,7 +1382,7 @@ export function solveCircuitElectricalNetwork(
           const prevIc = memory.capacitorCurrents[comp.id];
           const beStep = forceBE || prevIc === undefined;
           const geq = beStep ? Math.min(1e6, cFarads / h) : Math.min(1e6, (2 * cFarads) / h);
-          stampResistor(nA, nB, 1 / Math.max(1e-7, geq));
+          stampG(nA, nB, Math.max(1e-7, geq));
           stampCurrentSource(nA, nB, beStep ? geq * prevVc : geq * prevVc + (prevIc ?? 0));
         }
       } else if (junctionsByComp.has(comp.id) && !mosfetById.has(comp.id)) {
