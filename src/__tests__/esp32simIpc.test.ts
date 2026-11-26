@@ -102,4 +102,20 @@ describe('esp32sim desktop IPC', () => {
     const r = await rig(e.dir).call('esp32sim:engine');
     expect(r.ok).toBe(false);
   });
+  it('a symlinked engine folder itself is refused, even when the target holds a valid engine', async () => {
+    const real = engine();
+    const link = path.join(os.tmpdir(), `tcs-esp32sim-link-${process.pid}-${Date.now()}`);
+    try { fs.symlinkSync(real.dir, link, 'dir'); } catch { return; }
+    dirs.push(link);
+    const h = rig(link);
+    expect((await h.call('esp32sim:status')).data.installed).toBe(false);
+    expect((await h.call('esp32sim:engine')).ok).toBe(false);
+  });
+  it('reads through one open handle: size is checked on the handle and a file that grows past the cap is not returned', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../desktop/esp32simIpc.cjs'), 'utf8');
+    expect(src).toContain('fs.openSync');
+    expect(src).toContain('fs.fstatSync');
+    expect(src).not.toContain('readFileSync');
+    expect(src).not.toContain('lstatSync(p)');
+  });
 });

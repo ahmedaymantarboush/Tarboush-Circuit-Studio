@@ -12,17 +12,38 @@ const ENGINE_FILES = ['esp32sim.wasm', 'jit.mjs'];
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
+// One open handle: O_NOFOLLOW refuses a link at open time, fstat on that same handle checks type and size, and the read
+// is bounded by the cap (and by the size fstat reported), so nothing can swap or grow between the check and the read.
 function readRegular(dir, name, cap) {
-  const p = path.join(dir, name);
-  const st = fs.lstatSync(p);
-  if (!st.isFile()) throw new Error('not a regular file');
-  if (st.size > cap) throw new Error('file too large');
-  return fs.readFileSync(p);
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+  const fd = fs.openSync(path.join(dir, name), flags);
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) throw new Error('not a regular file');
+    if (st.size > cap) throw new Error('file too large');
+    const buf = Buffer.alloc(st.size);
+    let off = 0;
+    while (off < st.size) {
+      const n = fs.readSync(fd, buf, off, st.size - off, off);
+      if (n === 0) break;
+      off += n;
+    }
+    if (off !== st.size) throw new Error('short read');
+    return buf;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function checkDir(dir) {
+  const st = fs.lstatSync(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('engine folder is not a plain directory');
 }
 
 /** Verified engine, or { installed:false } when anything is missing, changed, oversized or a link. Never throws. */
 function loadEngine(dir) {
   try {
+    checkDir(dir);
     const manifest = JSON.parse(readRegular(dir, 'install.json', MAX_MANIFEST_BYTES).toString('utf8'));
     const hashes = manifest && typeof manifest.files === 'object' && manifest.files ? manifest.files : {};
     const bytes = {};
