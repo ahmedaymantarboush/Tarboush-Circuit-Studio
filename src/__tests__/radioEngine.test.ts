@@ -144,3 +144,23 @@ describe('packet log cap', () => {
     expect(p[0].seq).toBe(p[p.length - 1].seq - 1999);
   });
 });
+
+describe('packet log cap edges', () => {
+  const fill = (n: number) => { // exactly n packets after the connect handshake is cleared by counting
+    const r = new RadioEngine(scenario); r.ble.init('central'); r.ble.connect('AA:BB:CC:DD:EE:01');
+    const have = r.ble.packets().length;
+    for (let i = 0; i < (n - have) / 2; i++) r.ble.read('AA:BB:CC:DD:EE:01', '2a37');
+    return r;
+  };
+  it('exactly 2000 packets: nothing dropped; 2001: oldest dropped', () => {
+    const r = fill(1999); // connect adds 1 packet, so 1 + 2*999 = 1999
+    expect(r.ble.packets()).toHaveLength(1999);
+    const first = r.ble.packets()[0].seq;
+    r.ble.write('AA:BB:CC:DD:EE:01', '2a39', [1]); // one more packet -> exactly 2000
+    expect(r.ble.packets()).toHaveLength(2000);
+    expect(r.ble.packets()[0].seq).toBe(first);
+    r.ble.write('AA:BB:CC:DD:EE:01', '2a39', [2]); // 2001st -> oldest dropped
+    expect(r.ble.packets()).toHaveLength(2000);
+    expect(r.ble.packets()[0].seq).toBe(first + 1);
+  });
+});

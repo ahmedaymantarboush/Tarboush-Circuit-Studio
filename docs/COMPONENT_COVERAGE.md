@@ -6,11 +6,11 @@ The level says whether simulation code exists for the part, not that every datas
 
 | Level | Parts | Meaning |
 |---|---|---|
-| Electrical model | 81 | Part takes part in the circuit solution. |
-| Bus device model | 16 | Register-level I2C slave (real transactions, datasheet reset values). |
-| Firmware API | 16 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
+| Electrical model | 92 | Part takes part in the circuit solution. |
+| Bus device model | 15 | Register-level I2C slave (real transactions, datasheet reset values). |
+| Firmware API | 13 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
 | I2C ACK only | 11 | Detectable on the bus; reads return zeros. |
-| Visual only | 33 | Wiring and symbol only. |
+| Visual only | 26 | Wiring and symbol only. |
 
 ## Boards
 
@@ -18,7 +18,7 @@ The level says whether simulation code exists for the part, not that every datas
 |---|---|---|---|
 | Arduino Uno R3 | AVR8 (ATmega) | 28 | AVR (avr8js) |
 | Arduino Nano V3 | AVR8 (ATmega) | 30 | AVR (avr8js) |
-| Arduino Mega 2560 R3 | AVR8 (ATmega) | 40 | AVR (avr8js) |
+| Arduino Mega 2560 R3 | AVR8 (ATmega) | 50 | AVR (avr8js) |
 | Arduino Leonardo (ATmega32U4) | AVR8 (ATmega) | 28 | AVR (avr8js) |
 | Arduino Pro Mini (5V / 16MHz) | AVR8 (ATmega) | 30 | AVR (avr8js) |
 | Arduino Pro Mini (3.3V / 8MHz) | AVR8 (ATmega) | 30 | AVR (avr8js) |
@@ -100,11 +100,11 @@ The level says whether simulation code exists for the part, not that every datas
 | 1N5819 Schottky Diode | `diode-schottky-1n5819` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Bridge Rectifier (MB10S) | `bridge-rectifier` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | NPN Transistor (2N2222A) | `bjt-2n2222` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| PNP Transistor (2N3906) | `bjt-2n3906` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| PNP Transistor (2N3906) | `bjt-2n3906` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | N-MOSFET Logic Level (IRLZ44N) | `mosfet-irlz44n` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| P-MOSFET (IRF9540N) | `mosfet-irf9540` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| P-MOSFET (IRF9540N) | `mosfet-irf9540` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | ULN2003A 7-Ch Darlington Array | `uln2003a` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| PC817 Optocoupler | `optocoupler-pc817` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| PC817 Optocoupler | `optocoupler-pc817` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM358 Dual Op-Amp | `lm358` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM741 General Op-Amp | `lm741` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM393 Dual Comparator | `lm393` | Electrical model | solved with the circuit (voltages/currents); props change the result |
@@ -112,7 +112,7 @@ The level says whether simulation code exists for the part, not that every datas
 | L7805 5V Linear Regulator | `reg-7805` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | AMS1117-3.3 LDO Regulator | `reg-ams1117-3v3` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | LM317 Adjustable Regulator | `reg-lm317` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| 4-Ch Bidirectional Level Shifter (3.3V ↔ 5V) | `level-shifter-4ch` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| 4-Ch Bidirectional Level Shifter (3.3V ↔ 5V) | `level-shifter-4ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Red LED (5mm) | `led-red` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Green LED (5mm) | `led-green` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Blue LED (5mm) | `led-blue` | Electrical model | solved with the circuit (voltages/currents); props change the result |
@@ -132,12 +132,12 @@ The level says whether simulation code exists for the part, not that every datas
 | LCD 16x2 Parallel (HD44780) | `lcd-1602-parallel` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | LCD 20x4 Display (I2C) | `lcd-2004-i2c` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | SSD1306 OLED 128x64 (I2C) | `oled-ssd1306-i2c` | Bus device model | I2C 0x3c register model; needs SDA+SCL wired and VCC powered |
-| SSD1306 OLED 128x64 (SPI) | `oled-ssd1306-spi` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
+| SSD1306 OLED 128x64 (SPI) | `oled-ssd1306-spi` | Visual only | symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it |
 | ILI9341 2.4" Color TFT (240x320 SPI) | `tft-ili9341` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | 7-Segment 1-Digit Display | `seven-seg-1digit` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | 4-Digit 7-Segment (TM1637) | `seven-seg-tm1637` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | MAX7219 8x8 LED Matrix | `matrix-max7219` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| 2.13" e-Paper Display (SSD1680) | `epaper-ssd1680` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
+| 2.13" e-Paper Display (SSD1680) | `epaper-ssd1680` | Visual only | symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it |
 | Tactile Pushbutton (NO) | `pushbutton` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Toggle Switch (SPST) | `toggle-switch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | SPDT Slide Switch | `slide-switch-spdt` | Electrical model | solved with the circuit (voltages/currents); props change the result |
@@ -149,7 +149,7 @@ The level says whether simulation code exists for the part, not that every datas
 | Magnetic Reed Switch Module | `reed-switch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | DHT22 Temp & Humidity | `dht22` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | DHT11 Temp & Humidity | `dht11` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
-| DS18B20 1-Wire Temp Sensor | `ds18b20` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
+| DS18B20 1-Wire Temp Sensor | `ds18b20` | Visual only | symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it |
 | LM35 Precision Analog Temp | `lm35` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | TMP36 Low-Voltage Temp Sensor | `tmp36` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | BME280 Temp/Hum/Pressure (I2C) | `bme280` | Bus device model | I2C 0x76 register model; needs SDA+SCL wired and VCC powered |
@@ -182,13 +182,13 @@ The level says whether simulation code exists for the part, not that every datas
 | L293D Quad Half-H Driver IC | `l293d` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | PCA9685 16-Ch 12-Bit PWM Servo Driver | `pca9685` | I2C ACK only | I2C 0x40: answers address probes (scanner finds it), no register behaviour yet |
 | 5V 1-Channel Relay Module | `relay-1ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| 5V 2-Channel Relay Module | `relay-2ch` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| 5V 2-Channel Relay Module | `relay-2ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 5V Push-Pull Solenoid | `solenoid-5v` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Passive Piezo Buzzer (Tone) | `buzzer-passive` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Active 5V Buzzer | `buzzer-active` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 8Ω 0.5W Dynamic Speaker | `speaker-8ohm` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 74HC595 8-Bit Shift Register | `ic-74hc595` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
-| 74HC165 Parallel-In Shift Register | `ic-74hc165` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
+| 74HC165 Parallel-In Shift Register | `ic-74hc165` | Visual only | symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it |
 | PCF8574 I2C 8-Bit IO Expander | `pcf8574` | I2C ACK only | I2C 0x20: answers address probes (scanner finds it), no register behaviour yet |
 | MCP23017 16-Bit I2C Expander | `mcp23017` | I2C ACK only | I2C 0x20: answers address probes (scanner finds it), no register behaviour yet |
 | 74HC4067 16-Ch Analog Multiplexer | `cd74hc4067` | Electrical model | solved with the circuit (voltages/currents); props change the result |
@@ -204,7 +204,7 @@ The level says whether simulation code exists for the part, not that every datas
 | 74HC86 Quad 2-Input XOR Gate | `ic-74hc86` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | CD4017 Decade Counter (1-of-10) | `ic-cd4017` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | PN532 NFC / RFID Controller (I2C/SPI/HSU) | `pn532-nfc` | Bus device model | I2C 0x24 register model; needs SDA+SCL wired and VCC powered |
-| MFRC522 13.56MHz RFID Reader (SPI) | `mfrc522-rfid` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| MFRC522 13.56MHz RFID Reader (SPI) | `mfrc522-rfid` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | HC-05 Bluetooth SPP Module | `hc05-bluetooth` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | nRF24L01+ 2.4GHz Transceiver (SPI) | `nrf24l01` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | SX1278 LoRa RA-02 433MHz (SPI) | `sx1278-lora` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
@@ -214,13 +214,13 @@ The level says whether simulation code exists for the part, not that every datas
 | MAX485 RS-485 Transceiver | `max485-rs485` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | DFPlayer Mini MP3 Audio Player | `dfplayer-mp3` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | VS1838B 38kHz IR Receiver + Remote | `ir-receiver` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| Half Breadboard (400 Tie-Points) | `breadboard-half` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| Mini Breadboard (170 Tie-Points) | `breadboard-mini` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| Half Breadboard (400 Tie-Points) | `breadboard-half` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| Mini Breadboard (170 Tie-Points) | `breadboard-mini` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | FT232RL USB-to-TTL Serial Adapter | `ftdi232-uart` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | ST-Link V2 SWD Programmer | `stlink-v2` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| Live Voltage Test Probe | `voltage-probe` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| Digital Multimeter (V / I / Ω) | `multimeter-node` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| 4-Ch Oscilloscope Probe Pod | `oscilloscope-probe` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
+| Live Voltage Test Probe | `voltage-probe` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| Digital Multimeter (V / I / Ω) | `multimeter-node` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| 4-Ch Oscilloscope Probe Pod | `oscilloscope-probe` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Function Signal Generator | `siggen-node` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | INMP441 I2S MEMS Microphone Module | `inmp441` | Bus device model | I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules |
 | MAX98357A I2S Class-D Amplifier | `max98357a` | Bus device model | I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules |
@@ -231,6 +231,6 @@ The level says whether simulation code exists for the part, not that every datas
 | Dotted PCB Board (12 × 7) | `perfboard-12x7` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | DS3231 ZS-042 Clock Module | `ds3231-zs042` | Bus device model | own part model (src/parts or dedicated device model); see its validation card |
 | MPU6050 GY-521 Module | `mpu6050-gy521` | Bus device model | own part model (src/parts or dedicated device model); see its validation card |
-| NTC Thermistor 10k B3950 | `ntc-3950` | Bus device model | own part model (src/parts or dedicated device model); see its validation card |
+| NTC Thermistor 10k B3950 | `ntc-3950` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | OV2640 Camera Module (2.54 mm breakout) | `ov2640-camera` | Bus device model | own part model (src/parts or dedicated device model); see its validation card |
 | Elechouse PN532 NFC Module V3 | `pn532-elechouse` | Bus device model | own part model (src/parts or dedicated device model); see its validation card |

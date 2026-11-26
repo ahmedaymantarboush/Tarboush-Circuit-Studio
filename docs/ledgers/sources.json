@@ -520,7 +520,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for mfrc522-rfid, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Link from the catalog entry for mfrc522-rfid, kept as the part's reference link; its generic-model validation card opens no datasheet and takes no figures from it. Referenced not copied."
     },
     {
       "name": "NEO-6M datasheet link (catalog, not opened)",

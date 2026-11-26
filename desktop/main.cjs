@@ -10,6 +10,7 @@ const { createTokenStore } = require('./tokenStore.cjs');
 const { createVcs } = require('./vcs.cjs');
 const { registerVcsIpc } = require('./vcsIpc.cjs');
 const { registerAiIpc } = require('./aiIpc.cjs');
+const { registerEsp32simIpc } = require('./esp32simIpc.cjs');
 const { registerFolderIpc } = require('./folderIpc.cjs');
 
 // Host devices (camera now, microphone later): per-kind, single-use consent that only a native dialog can create.
@@ -116,6 +117,11 @@ app.whenReady().then(() => {
     isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
     safeStorage,
     userDataDir: app.getPath('userData'),
+  });
+  registerEsp32simIpc({
+    ipcMain,
+    isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
+    engineDir: path.join(__dirname, 'vendor', 'esp32sim'),
   });
   registerHostMedia({
     ipcMain,

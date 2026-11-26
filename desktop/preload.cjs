@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('tarboushDesktop', {
     request: (p) => ipcRenderer.invoke('ai:request', p),
     cancel: (requestId) => ipcRenderer.invoke('ai:cancel', { requestId }),
   },
+  // Optional esp32sim engine (WASM). Two fixed calls, no arguments; main reads and hash-checks the files itself.
+  esp32sim: {
+    status: () => ipcRenderer.invoke('esp32sim:status'),
+    engine: () => ipcRenderer.invoke('esp32sim:engine'),
+  },
   folder: {
     pick: () => ipcRenderer.invoke('folder:pick'),
     list: (p) => ipcRenderer.invoke('folder:list', p),

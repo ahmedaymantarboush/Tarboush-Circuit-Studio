@@ -62,3 +62,18 @@ describe('visual-only cards match the code', () => {
     }
   }
 });
+
+describe('mfrc522-rfid card matches the code', () => {
+  const c = COMPONENT_CATALOG.find((p) => p.kind === 'mfrc522-rfid')!;
+  it('mfrc522-rfid card: generic-model, pins match the catalog, classifier level is firmware-api', () => {
+    const text = cards.get('mfrc522-rfid')!;
+    expect(label(text)).toBe('generic-model');
+    expect(/^- Pins in the catalog: (.*?)\. The ids are/m.exec(text)![1].split(', ')).toEqual(c.pins.map((p) => p.id));
+    expect(partCoverage(c as never).level).toBe('firmware-api');
+    expect(text).toContain('Sim notice');
+    expect(text).toContain('SDA on the sketch');
+    expect(text).toContain('UNVERIFIED');
+    expect(text).not.toMatch(/not checked|does not read the SPI pins/i);
+    expect(text).not.toMatch(/nothing reads this part|Nothing in the simulator reads/i);
+  });
+});

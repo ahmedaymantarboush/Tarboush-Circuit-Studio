@@ -120,3 +120,17 @@ describe('WiFiClient tx buffer is bounded', () => {
     expect(notes).toHaveLength(1);
   });
 });
+describe('BLEAdvertisedDevice.toString (arduino-esp32 format)', () => {
+  it('prints Name, Address, serviceUUID and rssi like BLEAdvertisedDevice.cpp', () => {
+    const { lines } = run(`void setup(){ Serial.begin(115200); BLEDevice::init("e"); BLEScan* s = BLEDevice::getScan(); BLEScanResults r = s->start(2, false);
+      BLEAdvertisedDevice d = r.getDevice(0); Serial.println(d.toString().c_str()); Serial.println(d.toString()); } void loop(){}`);
+    expect(lines).toEqual(['Name: HR-Sensor, Address: AA:BB:CC:DD:EE:01, serviceUUID: 180d, rssi: -60', 'Name: HR-Sensor, Address: AA:BB:CC:DD:EE:01, serviceUUID: 180d, rssi: -60']);
+  });
+});
+describe('negative and odd scan durations', () => {
+  it('negative or NaN-like duration is treated as 0 s: no time passes, no results', () => {
+    const { lines } = run(`void setup(){ Serial.begin(115200); BLEDevice::init("e"); BLEScan* s = BLEDevice::getScan(); unsigned long t0 = millis();
+      BLEScanResults r = s->start(-5, false); Serial.println(r.getCount()); Serial.println(millis() - t0); } void loop(){}`);
+    expect(lines).toEqual(['0', '0']);
+  });
+});

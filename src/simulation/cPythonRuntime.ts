@@ -1654,7 +1654,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       for (const [k, v] of Object.entries(i2s)) g.set(k, v);
       for (const pre of ['SSD1306_', 'SH110X_', '']) { g.set(`${pre}WHITE`, 1); g.set(`${pre}BLACK`, 0); g.set(`${pre}INVERSE`, 2); }
       g.set('SSD1306_SWITCHCAPVCC', 2); g.set('SSD1306_EXTERNALVCC', 1); g.set('SCREEN_ADDRESS', 0x3c);
-      g.set('M_PI', Math.PI); g.set('PI', Math.PI); g.set('NULL', 0);
+      g.set('M_PI', Math.PI); g.set('PI', Math.PI); g.set('NAN', NaN); g.set('INFINITY', Infinity); g.set('HUGE_VAL', Infinity); g.set('NULL', 0);
       g.set('HEX', 16); g.set('DEC', 10); g.set('OCT', 8); g.set('BIN', 2);
       g.set('FILE_READ', 0); g.set('FILE_WRITE', 1);
     }
@@ -2940,6 +2940,27 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return undefined;
   }
 
+  /** Is a divide by zero an integer one? Float if either side is known float; int if either side is a known int (an unknown side then is int too); with both unknown, a whole-number dividend counts as int. */
+  private zeroDivIsInt(e: { left: ExprNode; right: ExprNode }, l: unknown, scope: Map<string, any>): boolean {
+    if (this.isFloatExpr(e.left, scope) || this.isFloatExpr(e.right, scope)) return false;
+    if (this.isIntExpr(e.left, scope) || this.isIntExpr(e.right, scope)) return true;
+    return Number.isInteger(Number(l));
+  }
+
+  /** Integer divide or modulo by zero: undefined in C. Say so loudly (once) instead of printing a quiet 0. */
+  private intDivByZero(): number {
+    const key = 'intdiv0';
+    if (!this.unsupportedSeen.has(key)) {
+      this.unsupportedSeen.add(key);
+      this.callbacks.onProtocolEvent({
+        bus: 'Sim', boardId: this.board.id,
+        summary: `Integer division by zero${this.currentLine ? ` (line ${this.currentLine})` : ''}`,
+        detail: 'In C this is undefined: on an ESP32 (Xtensa) it raises an exception and the board resets, on AVR the result is garbage. The simulator used 0. Check the divisor before dividing. UNVERIFIED per chip.',
+      });
+    }
+    return 0;
+  }
+
   private ck(kind: ValKind | undefined, v: unknown): unknown { return coerceKind(kind, v, this.intBits); }
 
   private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
@@ -3171,11 +3192,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '-': return this.wrapExpr(expr, Number(l) - Number(r), scope);
           case '*': return this.wrapExpr(expr, Number(l) * Number(r), scope);
           case '/': {
-            if (Number(r) === 0) return 0;
+            if (Number(r) === 0) {
+              if (this.zeroDivIsInt(expr, l, scope)) return this.intDivByZero();
+              return Number(l) / Number(r); // float: inf or nan
+            }
             const q = Number(l) / Number(r);
             return this.isIntExpr(expr.left, scope) && this.isIntExpr(expr.right, scope) ? Math.trunc(q) : q;
           }
-          case '%': return Number(r) === 0 ? 0 : Number(l) % Number(r);
+          case '%': return Number(r) === 0 ? this.intDivByZero() : Number(l) % Number(r);
           case '&': return Number(l) & Number(r);
           case '|': return Number(l) | Number(r);
           case '^': return Number(l) ^ Number(r);
@@ -3193,6 +3217,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const floatRhs = expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope); // only a String target turns this into text ("1.00")
         if (expr.target.kind === 'id') {
           const cur = this.lookupVar(expr.target.name, scope);
+          if ((expr.op === '/=' || expr.op === '%=') && Number(rVal) === 0) {
+            const isF = expr.op === '/=' && (this.isFloatExpr(expr.target, scope) || this.isFloatExpr(expr.value, scope));
+            return this.assignVar(expr.target.name, isF ? Number(cur) / 0 : (this.intDivByZero(), cur), scope);
+          }
           const next = applyAssignOp(expr.op, cur, rVal, floatRhs);
           return this.assignVar(expr.target.name, next, scope);
         }
@@ -3631,6 +3659,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'isinf': { const v = Number(args[0]); return v === Infinity || v === -Infinity ? 1 : 0; }
       case 'isfinite': return Number.isFinite(Number(args[0])) ? 1 : 0;
       case 'fabs': case 'fabsf': return Math.abs(Number(args[0] ?? 0));
+      case 'isnan': return Number.isNaN(Number(args[0] ?? 0)) ? 1 : 0;
+      case 'isinf': { const x = Number(args[0] ?? 0); return x === Infinity || x === -Infinity ? 1 : 0; }
+      case 'isfinite': return Number.isFinite(Number(args[0] ?? 0)) ? 1 : 0;
       case 'floor': return Math.floor(Number(args[0] ?? 0));
       case 'ceil': return Math.ceil(Number(args[0] ?? 0));
       case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
@@ -4416,6 +4447,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'getName': return a?.name ?? '';
       case 'getRSSI': return a?.rssi ?? 0;
       case 'getAddress': return { __bleAddr: true, address: a?.address ?? '' };
+      case 'toString': {
+        // Same field order as arduino-esp32 BLEAdvertisedDevice::toString (appearance, manufacturer data and txPower are not modelled).
+        if (!a) return '';
+        let r = `Name: ${a.name}, Address: ${a.address}`;
+        for (const u of a.serviceUuids ?? []) r += `, serviceUUID: ${u}`;
+        return r + `, rssi: ${a.rssi}`;
+      }
       case 'haveName': return a?.name ? 1 : 0;
       case 'haveServiceUUID': return a?.serviceUuids?.length ? 1 : 0;
       case 'getServiceUUID': return { __bleUuid: true, uuid: a?.serviceUuids?.[0] ?? '' };
@@ -4904,10 +4942,43 @@ function writeBytes(dst: unknown, bytes: number[], offset: number): boolean {
   return true;
 }
 
+/** Arduino Print::printFloat: nan, inf (either sign), ovf beyond +-4294967040.0 (ArduinoCore-avr and arduino-esp32 Print.cpp, per QA). */
+function serialFloat(v: number, d: number): string {
+  if (Number.isNaN(v)) return 'nan';
+  if (!Number.isFinite(v)) return 'inf';
+  if (Math.abs(v) > 4294967040.0) return 'ovf';
+  return v.toFixed(d);
+}
+
+/** C printf("%.Nf"): exact value of the double, ties to even (JS toFixed rounds an exact tie up: 2.25 -> 2.3, C gives 2.2). */
+function cFixed(x: number, d: number): string {
+  const neg = x < 0 || Object.is(x, -0);
+  const dv = new DataView(new ArrayBuffer(8));
+  dv.setFloat64(0, Math.abs(x));
+  const bits = dv.getBigUint64(0);
+  const ef = Number((bits >> 52n) & 0x7ffn);
+  const f = bits & ((1n << 52n) - 1n);
+  const mant = ef === 0 ? f : f | (1n << 52n);
+  const exp2 = ef === 0 ? -1074 : ef - 1075;
+  const num = mant * 10n ** BigInt(d);
+  let q: bigint;
+  if (exp2 >= 0) q = num << BigInt(exp2);
+  else {
+    const sh = BigInt(-exp2);
+    q = num >> sh;
+    const rem = num & ((1n << sh) - 1n);
+    const half = 1n << (sh - 1n);
+    if (rem > half || (rem === half && (q & 1n) === 1n)) q += 1n;
+  }
+  const digits = q.toString().padStart(d + 1, '0');
+  const body = d > 0 ? `${digits.slice(0, digits.length - d)}.${digits.slice(digits.length - d)}` : digits;
+  return (neg ? '-' : '') + body;
+}
+
 function serialFormat(v: unknown, fmt?: unknown): string {
   if (v instanceof CFloat) {
     const d = typeof fmt === 'number' && fmt >= 0 && fmt <= 9 ? fmt : 2;
-    return Number.isFinite(v.v) ? v.v.toFixed(d) : Number.isNaN(v.v) ? 'nan' : v.v > 0 ? 'inf' : '-inf';
+    return serialFloat(v.v, d);
   }
   if (Array.isArray(v) && (v as any).__esz === 1) return cStr(v) ?? String(v);
   if (v instanceof CChar && typeof fmt === 'number') return serialFormat(v.num(), fmt);
@@ -4918,6 +4989,7 @@ function serialFormat(v: unknown, fmt?: unknown): string {
     if (f !== undefined && f >= 0 && f <= 9 && f !== 2 && f !== 8) return v.toFixed(f);
     return String(v);
   }
+  if (!Number.isFinite(v) || Math.abs(v) > 4294967040.0) return serialFloat(v, 2);
   return v.toFixed(f !== undefined && f >= 0 && f <= 9 ? f : 2);
 }
 
@@ -4963,7 +5035,13 @@ function formatPrintf(fmt: string, args: any[]): string {
     let numeric = true;
     let neg = false;
     const sign = (n: number) => (n < 0 ? '-' : plus ? '+' : space ? ' ' : '');
-    switch (conv) {
+    const fv = Number(val);
+    if ('fFeEgG'.includes(conv!) && typeof val !== 'string' && !Number.isFinite(fv)) {
+      // C printf prints nan / inf (upper case for F, E, G), never "NaN" or "Infinity"
+      body = (Number.isNaN(fv) ? '' : sign(fv)) + (Number.isNaN(fv) ? 'nan' : 'inf');
+      if (conv === 'F' || conv === 'E' || conv === 'G') body = body.toUpperCase();
+      numeric = false;
+    } else switch (conv) {
       case 'd': case 'i': case 'u': {
         const n = Math.trunc(Number(val));
         neg = n < 0;
@@ -4982,7 +5060,7 @@ function formatPrintf(fmt: string, args: any[]): string {
       }
       case 'f': case 'F': {
         const n = Number(val);
-        body = sign(n) + Math.abs(n).toFixed(prec === undefined ? 6 : pr);
+        body = (n < 0 ? '' : sign(n)) + cFixed(n, prec === undefined ? 6 : pr);
         break;
       }
       case 'e': case 'E': {

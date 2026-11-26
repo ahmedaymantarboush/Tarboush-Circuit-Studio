@@ -49,3 +49,4 @@ radio.advance(ms)   // virtual time; nothing happens in real time
 - BLE: `getAddress().toString()` and `getServiceUUID().toString()` return the address / UUID.
 - Packet logs keep the newest 2000 entries per face.
 - WiFiClient send buffer is capped at 64 KB per connection. Beyond that without a complete HTTP request, data is dropped with one loud notice until the client reconnects.
+- `BLEAdvertisedDevice.toString()` follows arduino-esp32 order: Name, Address, serviceUUID (each), rssi. Appearance, manufacturer data and txPower are not modelled. UUIDs print as the scenario string (e.g. 180d), not the 128-bit form.
