@@ -969,6 +969,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "HDSP-4830 (red): 20 pins, anodes a to j on pins 1 to 10, cathodes a to j on pins 20 to 11; VF typ 2.05 V and max 2.5 V at IF 20 mA (+/-0.1 V); peak wavelength 631 nm, dominant 622 nm; DC forward current 30 mA per LED; peak forward current 90 mA; power dissipation 75 mW per LED; reverse voltage 3 V. Used for the led-bar-graph pins, spec text and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Energizer 522 (9 V alkaline) product datasheet, form 522GL1019",
+      "url": "https://data.energizer.com/pdfs/522.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Page 1: nominal voltage 9.0 V, Zn/MnO2 alkaline, ANSI 1604A / IEC 6LR61, capacity bar chart (continuous discharge to 4.8 V at 21 C, about 600, 560 and 440 mAh at 10, 25 and 50 mA, read off the bars, no numbers printed). Used for battery-9v voltage and capacity. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Energizer CR2032 lithium coin cell product datasheet, form 2032NA0618",
+      "url": "https://energizer.com/wp-content/uploads/2025/01/cr2032.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Page 1: nominal voltage 3.0 V, typical capacity 235 mAh to 2.0 V (rated at 15 kohm, 21 C), 0.19 mA drain at 2.9 V, internal resistance curve against capacity, pulse test 400 ohm about 6.8 mA at 2.7 V. Used for battery-cr2032 voltage and capacity. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Panasonic (SANYO) NCR18650B lithium-ion cell datasheet, version 13.11 R1 (copy on batteryspace.com)",
+      "url": "https://www.batteryspace.com/prod-specs/NCR18650B.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Page 1: nominal voltage 3.6 V, rated capacity min 3200 mAh (20 C), capacity min 3250 mAh and typ 3350 mAh (25 C), charge CC-CV 4.20 V, discharge cut-off 2.50 V. Used for battery-18650 voltage and capacity. Referenced not copied; parameters only."
     }
   ]
 }

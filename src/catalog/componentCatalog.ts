@@ -454,7 +454,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('+', '-'),
     'power-vcc',
     'https://data.energizer.com/pdfs/522.pdf',
-    { Voltage: '9.0 V', Capacity: '550 mAh' },
+    { Voltage: '9.0 V', Capacity: 'about 550 mAh (sheet chart: 600, 560, 440 at 10, 25, 50 mA)' },
     { voltage: 9.0, capacityMah: 550 }
   ),
   makePart(
@@ -462,23 +462,23 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'CR2032 3V Coin Cell',
     'BAT-CR2032',
     'Passives & Power',
-    '3.0V lithium coin cell (225mAh) for low-power IoT nodes and RTC backup.',
+    '3.0V lithium coin cell (235mAh typical to 2.0V) for low-power IoT nodes and RTC backup.',
     'power-source',
     78,
     56,
     '#64748b',
     twoPin('+', '-'),
     'power-vcc',
-    'https://data.energizer.com/pdfs/cr2032.pdf',
-    { Voltage: '3.0 V', Capacity: '225 mAh' },
-    { voltage: 3.0, capacityMah: 225 }
+    'https://energizer.com/wp-content/uploads/2025/01/cr2032.pdf',
+    { Voltage: '3.0 V', Capacity: '235 mAh (typ, to 2.0 V at 15 kohm)' },
+    { voltage: 3.0, capacityMah: 235 }
   ),
   makePart(
     'battery-18650',
-    '18650 Li-Ion Cell (3.7V)',
-    'BAT-18650-2600',
+    '18650 Li-Ion Cell (3.6V)',
+    'NCR18650B',
     'Passives & Power',
-    'Rechargeable 3.7V lithium-ion battery cell (2600mAh).',
+    'Rechargeable 3.6V lithium-ion battery cell (Panasonic NCR18650B, 3350mAh typical).',
     'power-source',
     102,
     52,
@@ -486,8 +486,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('+', '-'),
     'power-vcc',
     'https://www.batteryspace.com/prod-specs/NCR18650B.pdf',
-    { Nominal: '3.7 V', Capacity: '2600 mAh' },
-    { voltage: 3.7, capacityMah: 2600 }
+    { Nominal: '3.6 V', Capacity: '3350 mAh typ (3200 mAh min rated)' },
+    { voltage: 3.6, capacityMah: 3350 }
   ),
   makePart(
     'bench-psu',
