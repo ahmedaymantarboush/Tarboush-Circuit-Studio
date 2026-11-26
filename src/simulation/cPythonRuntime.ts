@@ -2090,7 +2090,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'peek':
         return (obj._rx ?? []).length ? obj._rx[0] : -1;
       default:
-        return 0; // setClock, setTimeOut, ...
+        if (!['setClock', 'setTimeOut', 'setTimeout', 'setPins', 'end', 'flush'].includes(method)) this.reportUnsupported(`Wire.${method}`); // setClock and friends do not change the simulated bus
+        return 0;
     }
   }
 
@@ -3779,7 +3780,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return w.state().scan.length;
       }
       case 'disconnect': w.disconnect(); return 1;
-      default: return 0;
+      default: this.reportUnsupported(`WiFi.${method}`); return 0;
     }
   }
 
@@ -4136,7 +4137,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'getCpuFreqMHz': return this.boardDef.clockMhz;
       case 'getFlashChipSize': return this.boardDef.flashKb * 1024;
       case 'getChipCores': return this.isS3() || !/c[236]/i.test(k) ? 2 : 1;
-      default: return 0;
+      default: this.reportUnsupported(`ESP.${method}`); return 0;
     }
   }
 
@@ -4369,12 +4370,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         return method === 'parseInt' ? Math.trunc(Number(t) || 0) : Number(t) || 0;
       }
+      // begin/end/flush and buffer settings have no effect in the simulator; anything else did nothing, so say so
+      if (!['print', 'println', 'printf', 'write', 'begin', 'end', 'flush', 'setTimeout', 'setRxBufferSize', 'setTxBufferSize', 'setDebugOutput', 'setPins'].includes(method)) this.reportUnsupported(`${port === 0 ? 'Serial' : 'Serial' + port}.${method}`);
       return 0;
     }
 
     // Wire (I2C): real transactions against the devices wired to this board's SDA/SCL
     if (obj.__wire) return this.invokeWire(obj, method, args);
     if (obj.__eeprom) return this.invokeEeprom(method, args);
+    // SPI.h: the simulator has no generic SPI bus for user code (SD has its own). Configuration calls do nothing; a transfer would read back 0, so say so.
+    if (obj.__spi) {
+      if (!['begin', 'end', 'beginTransaction', 'endTransaction', 'setBitOrder', 'setDataMode', 'setClockDivider', 'usingInterrupt'].includes(method)) this.reportUnsupported(`SPI.${method}`);
+      return 0;
+    }
 
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);
@@ -4400,6 +4408,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.setGpioState(obj.pin, { mode: 'pwm', digitalHigh: true, pwmDuty: angle / 180 });
         this.callbacks.onServoAngle?.(obj.pin, angle);
       }
+      if (method !== 'attach' && method !== 'write') this.reportUnsupported(`Servo.${method}`);
       return 0;
     }
 
@@ -4409,6 +4418,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       else if (method === 'clear') this.callbacks.onLcdCommand?.({ type: 'clear' });
       else if (method === 'setCursor') this.callbacks.onLcdCommand?.({ type: 'cursor', x: Number(args[0]), y: Number(args[1]) });
       else if (method === 'print') this.callbacks.onLcdCommand?.({ type: 'print', text: String(args[0] ?? '') });
+      else this.reportUnsupported(`LiquidCrystal.${method}`);
       return 0;
     }
 
@@ -4451,7 +4461,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.callbacks.onNeoPixelUpdate?.([...this.neoPixels]);
       } else if (method === 'clear') {
         this.neoPixels.fill([0, 0, 0]);
-      }
+      } else if (method !== 'begin') this.reportUnsupported(`NeoPixel.${method}`);
       return 0;
     }
 
