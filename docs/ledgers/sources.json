@@ -721,6 +721,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "VF typ 1.9 V and max 2.3 V at IF = 10 mA (+/-0.1 V), peak wavelength 627 nm, dominant 617 nm, DC forward current 30 mA, peak forward current 160 mA (1/10 duty, 0.1 ms), power dissipation 75 mW, reverse voltage 5 V. Used for led-red spec text and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "IRF9540NPbF HEXFET power MOSFET datasheet (International Rectifier PD-94790A, hosted by Infineon)",
+      "url": "https://www.infineon.com/dgdl/irf9540npbf.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VDSS -100 V, ID -23 A (25 C), RDS(on) 0.117 ohm max at VGS -10 V and ID -11 A, VGS(th) -2.0 to -4.0 V at -250 uA, VGS max +/-20 V, VSD max -1.6 V at IS -11 A, PD 140 W, TO-220AB leads 1 gate 2 drain 3 source. Used for mosfet-irf9540 spec text and card. Referenced not copied; parameters only."
     }
   ]
 }
