@@ -52,6 +52,23 @@ function locate(content: string, find: string): string {
   return find;
 }
 
+/** Which places a find-based edit would touch (same rule the edit itself uses), or a reason string when it cannot be resolved. */
+export function resolveFindHits(content: string, e: FileEdit): { needle: string; hits: number[] } | string {
+  if (!e.find) return `"find" is required for ${e.kind}`;
+  const needle = locate(content, e.find);
+  let hits = offsetsOf(content, needle);
+  if (hits.length === 0) return 'text to find was not found';
+  if (hits.length > 1 && !e.replaceAll) {
+    if (e.line === undefined) return `text to find matches ${hits.length} places — give its "line"/"column", add more context, or set replaceAll`;
+    const want = { line: Number(e.line), column: Number(e.column ?? 0) };
+    const dist = (o: number) => { const p = lineColOf(content, o); return Math.abs(p.line - want.line) * 10000 + Math.abs(p.column - want.column); };
+    hits = [hits.reduce((best, o) => (dist(o) < dist(best) ? o : best))];
+  } else if (!e.replaceAll) {
+    hits = [hits[0]];
+  }
+  return { needle, hits };
+}
+
 export function lineColOf(content: string, offset: number): { line: number; column: number } {
   const before = content.slice(0, offset);
   const line = before.split('\n').length;
@@ -117,17 +134,9 @@ export function applyFileEdit(content: string, e: FileEdit, index: number): Edit
     case 'insert_after':
     case 'insert_before': {
       if (!e.find) return fail(`${where}: "find" is required for ${e.kind}`);
-      const needle = locate(content, e.find);
-      let hits = offsetsOf(content, needle);
-      if (hits.length === 0) return fail(`${where}: text to find was not found`);
-      if (hits.length > 1 && !e.replaceAll) {
-        if (e.line === undefined) return fail(`${where}: text to find matches ${hits.length} places — give its "line"/"column", add more context, or set replaceAll`);
-        const want = { line: Number(e.line), column: Number(e.column ?? 0) };
-        const dist = (o: number) => { const p = lineColOf(content, o); return Math.abs(p.line - want.line) * 10000 + Math.abs(p.column - want.column); };
-        hits = [hits.reduce((best, o) => (dist(o) < dist(best) ? o : best))];
-      } else if (!e.replaceAll) {
-        hits = [hits[0]];
-      }
+      const res = resolveFindHits(content, e);
+      if (typeof res === 'string') return fail(`${where}: ${res}`);
+      const { needle, hits } = res;
       const replacement = e.kind === 'replace' ? text : e.kind === 'delete' ? '' : e.kind === 'insert_after' ? needle + text : text + needle;
       let out = '';
       let last = 0;

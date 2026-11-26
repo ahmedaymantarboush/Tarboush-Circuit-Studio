@@ -1,10 +1,10 @@
 import type { CircuitTelemetry, TcsProject } from '../../types/circuit';
-import type { AiOperation, AiSettings, ChatMessage } from './types';
+import type { AiOperation, AiSettings, ChatMessage, FileEdit } from './types';
 import type { GeminiContent } from './gemini';
 import { createProvider, legacyProvider, type AiProvider } from './provider';
 import { SYSTEM_INSTRUCTION, catalogReference, projectContext } from './prompt';
 import { contentHash, filePath, numberLines, readFile, splitPath } from './workspace';
-import { applyOperations } from './changes';
+import { applyOperations, resolveFindHits } from './changes';
 
 /** Model- or user-supplied text echoed back into a prompt or message: one line, bounded. */
 const flat = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -176,11 +176,11 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
       const seen = visibleLines.get(c) ?? 0;
       const vlen = visibleLen.get(c) ?? 0;
       const full = readFile(project, c) ?? '';
-      /** every occurrence of `find` in the whole file must lie inside the text the model saw */
-      const allVisible = (find: string) => {
-        if (!find) return true;
-        for (let i = full.indexOf(find); i >= 0; i = full.indexOf(find, i + 1)) if (i + find.length > vlen) return false;
-        return true;
+      /** every place this find-based edit would touch must lie inside the text the model saw */
+      const hitsVisible = (e: FileEdit) => {
+        const r = resolveFindHits(full, e);
+        if (typeof r === 'string') return true; // cannot be applied at all; the apply step reports why
+        return r.hits.every((off) => off + r.needle.length <= vlen);
       };
       const offsetOf = (line: number, col: number) => {
         let off = 0;
@@ -190,7 +190,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
       return (op.edits ?? []).some((e) => {
         if (e.kind === 'replace_lines') return (e.endLine ?? e.startLine ?? 0) > seen;
         if (e.kind === 'splice') return (e.line ?? 0) > seen || offsetOf(e.line ?? 1, e.column ?? 0) + (e.deleteLength ?? 0) > vlen;
-        if (e.kind === 'delete' || e.replaceAll) return !allVisible(e.find ?? '');
+        if (e.kind === 'replace' || e.kind === 'delete' || e.kind === 'insert_after' || e.kind === 'insert_before') return !hitsVisible(e);
         return false;
       });
     };

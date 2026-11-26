@@ -115,7 +115,9 @@ describe('clipped files: edits must stay inside the visible text', () => {
   });
   it('replaceAll or delete of text that also occurs in the hidden tail is dropped', async () => {
     expect((await run({ kind: 'replace', find: 'MARKER_LINE_REPEATED_TEXT', text: 'X', replaceAll: true })).operations).toEqual([]);
-    expect((await run({ kind: 'delete', find: 'MARKER_LINE_REPEATED_TEXT', line: 6, column: 0 })).operations).toEqual([]);
+    expect((await run({ kind: 'delete', find: 'MARKER_LINE_REPEATED_TEXT', line: 19001, column: 0 })).operations).toEqual([]);
+    // a hint at the visible copy is a legitimate single edit
+    expect((await run({ kind: 'delete', find: 'MARKER_LINE_REPEATED_TEXT', line: 6, column: 0 })).operations).toHaveLength(1);
   });
   it('replaceAll of text that occurs only in the visible part is kept', async () => {
     expect((await run({ kind: 'replace', find: '// line 7 padding padding', text: 'X', replaceAll: true })).operations).toHaveLength(1);
@@ -124,5 +126,52 @@ describe('clipped files: edits must stay inside the visible text', () => {
     const one = 'a'.repeat(130000) + '\nsecond\n';
     expect((await run({ kind: 'replace_lines', startLine: 1, endLine: 1, text: 'x' }, one)).operations).toEqual([]);
     expect((await run({ kind: 'prepend', text: '// hi\n' }, one)).operations).toHaveLength(1);
+  });
+});
+
+describe('find-based edits must hit visible text (every kind)', () => {
+  // Visible part: lines 1..~3870. HIDDEN_ONLY exists only far in the tail; TWICE occurs once visible (line 11) and once hidden.
+  const body = Array.from({ length: 20000 }, (_, i) => (i === 18000 ? 'HIDDEN_ONLY_TEXT' : i === 10 || i === 19000 ? 'TWICE_TEXT' : `// line ${i + 1} padding padding`));
+  const text = body.join('\n') + '\n';
+  const run = async (edit: any, content = text) => {
+    const fake = createFakeProvider([
+      { message: 'read', requestFiles: ['uno/main.ino'] },
+      ...[1, 2, 3].map(() => ({ message: 'edit', operations: [{ type: 'edit_file' as const, path: 'uno/main.ino', edits: [edit] }] })),
+    ]);
+    return runTurn({ settings, provider: fake, project: project(content), history: [], userText: 'x' });
+  };
+  for (const kind of ['replace', 'insert_after', 'insert_before', 'delete'] as const) {
+    it(`${kind}: find that exists only in the hidden tail is dropped`, async () => {
+      expect((await run({ kind, find: 'HIDDEN_ONLY_TEXT', text: 'X' })).operations).toEqual([]);
+    });
+    it(`${kind}: a line hint that points at the hidden copy is dropped`, async () => {
+      expect((await run({ kind, find: 'TWICE_TEXT', line: 19001, column: 0, text: 'X' })).operations).toEqual([]);
+    });
+    it(`${kind}: a line hint at the visible copy is kept`, async () => {
+      expect((await run({ kind, find: 'TWICE_TEXT', line: 11, column: 0, text: 'X' })).operations).toHaveLength(1);
+    });
+  }
+  it('a unique visible match without any hint is kept', async () => {
+    expect((await run({ kind: 'replace', find: '// line 7 padding padding', text: 'X' })).operations).toHaveLength(1);
+  });
+  it('a match that straddles the clip boundary is dropped', async () => {
+    const clip = text.slice(0, 120000);
+    const cut = clip.lastIndexOf('\n') + 1; // visible text ends here; the next line is partly shown
+    const nextEnd = text.indexOf('\n', cut);
+    const straddle = text.slice(cut - 4, nextEnd); // end of the last visible line + the whole next (partly shown) line: unique
+    expect(straddle.includes('\n')).toBe(true);
+    expect((await run({ kind: 'replace', find: straddle, text: 'X' })).operations).toEqual([]);
+  });
+  it('a match inside the partly shown last line is dropped too (the model never saw a complete line)', async () => {
+    const clip = text.slice(0, 120000);
+    const cut = clip.lastIndexOf('\n') + 1;
+    const partial = text.slice(cut, 120000 - 2);
+    expect((await run({ kind: 'replace', find: partial, text: 'X' })).operations).toEqual([]);
+  });
+  it('an empty find is never applied', async () => {
+    const r = await run({ kind: 'replace', find: '', text: 'X' });
+    const { applyOperations } = await import('../services/ai/changes');
+    const out = applyOperations(project(text), r.operations);
+    expect(out.results.every((x) => !x.ok)).toBe(true);
   });
 });
