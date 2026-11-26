@@ -235,3 +235,46 @@ describe('RCD1027 coin vibration motor', () => {
     expect(part.defaultProps.ratedCurrentMa).toBe(50);
   });
 });
+
+describe('DIP ICs: pin numbers 1..N counter-clockwise from the notch, as in the datasheet Pin Functions tables', () => {
+  // Left column top->bottom is pin 1..N/2; right column top->bottom is pin N..N/2+1.
+  const dip = (kind: string) => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === kind)!;
+    const side = (s: 'left' | 'right') => part.pins.filter((p) => p.side === s).sort((a, b) => a.offset - b.offset).map((p) => p.id);
+    return [...side('left'), ...side('right').reverse()]; // index i = pin i+1
+  };
+
+  it('lm358 (TI LM158/LM258/LM358 datasheet, Table 4-1 PDIP): 1 OUT1, 2 IN1-, 3 IN1+, 4 V-, 5 IN2+, 6 IN2-, 7 OUT2, 8 V+', () => {
+    expect(dip('lm358')).toEqual(['OUT1', 'IN1-', 'IN1+', 'GND', 'IN2+', 'IN2-', 'OUT2', 'VCC']);
+  });
+
+  it('ne555 (TI NA555/NE555 datasheet, pin diagram): 1 GND, 2 TRIG, 3 OUT, 4 RESET, 5 CONT, 6 THRES, 7 DISCH, 8 VCC', () => {
+    expect(dip('ne555')).toEqual(['GND', 'TRIG', 'OUT', 'RESET', 'CTRL', 'THRES', 'DISCH', 'VCC']);
+  });
+
+  it('ic-74hc595 (TI SN74HC595, Pin Functions): 1-7 QB..QH, 8 GND, 9 QH\', 10 SRCLR, 11 SRCLK, 12 RCLK, 13 OE, 14 SER, 15 QA, 16 VCC', () => {
+    expect(dip('ic-74hc595')).toEqual(['QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'GND', 'QH*', 'SRCLR', 'SRCLK', 'RCLK', 'OE', 'SER', 'QA', 'VCC']);
+  });
+});
+
+describe('sensor and display modules', () => {
+  it('hcsr04: Vcc Trig Echo GND (Elecfreaks HC-SR04 datasheet, wiring line), 40 kHz module, 2-400 cm', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'hcsr04')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'TRIG', 'ECHO', 'GND']);
+    expect(part.specs?.Range).toBe('2 cm – 400 cm');
+    expect(part.specs?.Angle).toBe('15°');
+  });
+
+  it('dht22: pin 1 VDD, 2 DATA, 3 not connected, 4 GND (AM2302 wiring diagram uses pins 1, 2, 4; its pin table prints pin 3 as GND, see docs/validation/dht22.md)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'dht22')!;
+    expect(part.pins.map((p) => p.label)).toEqual(['VCC', 'DATA', 'NC', 'GND']);
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'SDA', 'NC', 'GND']);
+    expect(part.specs?.Humidity).toBe('0–100% (±2%)');
+  });
+
+  it('oled-ssd1306-i2c: module header GND VCC SCL SDA at 0x3C (SSD1306 datasheet: SA0 low = 0111100)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'oled-ssd1306-i2c')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SCL', 'SDA']);
+    expect(part.i2cAddress).toBe(0x3c);
+  });
+});
