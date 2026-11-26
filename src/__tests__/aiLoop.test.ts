@@ -60,3 +60,36 @@ describe('truncated files are never overwritten', () => {
     expect(r.operations).toHaveLength(1);
   });
 });
+
+describe('read cap is exactly 5 file-read rounds', () => {
+  it('the 6th consecutive read request ends the turn', async () => {
+    const fake = createFakeProvider(Array.from({ length: 20 }, (_, i) => ({ message: `r${i}`, requestFiles: [`uno/f${i}`] })));
+    await runTurn({ settings, provider: fake, project: project(), history: [], userText: 'x' });
+    expect(fake.calls).toHaveLength(6);
+  });
+});
+
+describe('line-range edits on a clipped file', () => {
+  const lines = Array.from({ length: 20000 }, (_, i) => `// line ${i + 1} padding padding`).join('\n') + '\n';
+  const run = async (edit: any) => {
+    const fake = createFakeProvider([
+      { message: 'read', requestFiles: ['uno/main.ino'] },
+      { message: 'edit', operations: [{ type: 'edit_file', path: 'uno/main.ino', edits: [edit] }] },
+    ]);
+    return runTurn({ settings, provider: fake, project: project(lines), history: [], userText: 'x' });
+  };
+  it('replace_lines inside the visible part is allowed', async () => {
+    expect((await run({ kind: 'replace_lines', startLine: 2, endLine: 3, text: '// x' })).operations).toHaveLength(1);
+  });
+  it('replace_lines reaching past the last visible line is dropped', async () => {
+    const r = await run({ kind: 'replace_lines', startLine: 5, endLine: 19999, text: '' });
+    expect(r.operations).toEqual([]);
+    expect(r.messages.some((m) => /clipped/i.test(m.text))).toBe(true);
+  });
+  it('a range covering the whole file counts as a rewrite and is dropped', async () => {
+    expect((await run({ kind: 'replace_lines', startLine: 1, endLine: 20000, text: '// gone' })).operations).toEqual([]);
+  });
+  it('splice that starts beyond the visible part is dropped', async () => {
+    expect((await run({ kind: 'splice', line: 19000, column: 0, deleteLength: 0, text: 'x' })).operations).toEqual([]);
+  });
+});
