@@ -1377,6 +1377,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "TI support reply: R9 and R10 are shunts for compatibility with older hardware and can be removed (removable only; it does not say they are fitted). That they are fitted as shipped comes from the SPMU296 BOM and schematic, see the SPMU296 entry. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "Microchip ATtiny2313A/4313 data sheet (doc8246)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/doc8246.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Figure 1-1 PDIP/SOIC pinout (pin numbers, PA0-PA2, PB0-PB7, PD0-PD6 alternate functions). The chip has no ADC. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }
