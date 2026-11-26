@@ -1391,6 +1391,11 @@ export function solveCircuitElectricalNetwork(
         case 'capacitor':
         case 'power-gnd':
           break; // DC-open, or already node 0
+        case 'none':
+          // Instruments (probe, multimeter, scope pod) are ideal voltmeters: no DC path and no exemption, so a lead on a net with no other path to ground is reported floating (and read as open).
+          if (comp.kind === 'voltage-probe' || comp.kind === 'multimeter-node' || comp.kind === 'oscilloscope-probe') break;
+          for (const p of def.pins) safe(pin(p.id));
+          break;
         case 'regulator':
           safe(pin('IN'));
           safe(pin('OUT'));
@@ -1423,6 +1428,7 @@ export function solveCircuitElectricalNetwork(
     const k = voltageSources.find((x) => x.label === r.label);
     if (k && k.nodePos > 0 && r.grounded) dcUf.union(dcKey(k.nodePos), DC_GND);
   }
+  const instrumentIds = new Set([...compMap.values()].filter(({ comp }) => comp.kind === 'voltage-probe' || comp.kind === 'multimeter-node' || comp.kind === 'oscilloscope-probe').map(({ comp }) => comp.id));
   const floatingNodes = new Set<number>();
   for (let n = 1; n <= numNodes; n++) {
     if (dcSafeNodes.has(n)) continue;
@@ -1431,9 +1437,11 @@ export function solveCircuitElectricalNetwork(
   if (floatingNodes.size > 0) {
     const affected = new Set<string>();
     for (const ep of allEndpoints) {
-      if (floatingNodes.has(getNetIdx(ep))) affected.add(ep.split(':')[0]);
+      const owner = ep.split(':')[0];
+      if (instrumentIds.has(owner)) continue; // an open instrument lead reads as open; it is not a circuit fault
+      if (floatingNodes.has(getNetIdx(ep))) affected.add(owner);
     }
-    faults.push({
+    if (affected.size > 0) faults.push({
       id: 'floating-subnet',
       severity: 'warning',
       title: 'Floating subcircuit',

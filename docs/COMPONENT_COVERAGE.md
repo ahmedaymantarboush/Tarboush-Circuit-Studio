@@ -219,7 +219,7 @@ The level says whether simulation code exists for the part, not that every datas
 | FT232RL USB-to-TTL Serial Adapter | `ftdi232-uart` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | ST-Link V2 SWD Programmer | `stlink-v2` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | Live Voltage Test Probe | `voltage-probe` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| Digital Multimeter (V / I / Ω) | `multimeter-node` | Electrical model | solved with the circuit (voltages/currents); props change the result |
+| Digital Multimeter (DC voltage) | `multimeter-node` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 4-Ch Oscilloscope Probe Pod | `oscilloscope-probe` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Function Signal Generator | `siggen-node` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | INMP441 I2S MEMS Microphone Module | `inmp441` | Bus device model | I2S model: needs BCLK/WS/data wired to the MCU pins the firmware configured, and power; datasheet sensitivity / gain / SD_MODE rules |
