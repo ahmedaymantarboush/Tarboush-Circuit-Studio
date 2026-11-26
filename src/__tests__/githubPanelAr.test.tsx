@@ -15,6 +15,28 @@ function mount(lang: string) {
 }
 afterEach(() => { document.body.innerHTML = ''; delete (window as unknown as { tarboushDesktop?: unknown }).tarboushDesktop; });
 
+describe('session-only warning is translated by code', () => {
+  const setup = (warningCode?: string) => (window as unknown as { tarboushDesktop: unknown }).tarboushDesktop = {
+    github: { status: vi.fn(() => ok({ connected: true, storage: 'session-only', warning: 'English fallback text', ...(warningCode ? { warningCode } : {}) })), saveToken: vi.fn(), clearToken: vi.fn() },
+    folder: { pick: vi.fn() }, vcs: {},
+  };
+  it('AR shows the Arabic text for code session-only', async () => {
+    setup('session-only'); const h = mount('AR'); await flush();
+    const a = h.querySelector('[role="alert"]')!.textContent!;
+    expect(a).toBe(AR.sessionOnly); expect(a).toMatch(/[\u0600-\u06FF]/);
+  });
+  it('EN with the code shows the English warning text from the app', async () => {
+    setup('session-only'); const h = mount('EN'); await flush();
+    expect(h.querySelector('[role="alert"]')!.textContent).toBe('English fallback text');
+  });
+  it('an unknown or missing code falls back to the English text in AR', async () => {
+    setup('something-new'); let h = mount('AR'); await flush();
+    expect(h.querySelector('[role="alert"]')!.textContent).toBe('English fallback text');
+    document.body.innerHTML = ''; setup(); h = mount('AR'); await flush();
+    expect(h.querySelector('[role="alert"]')!.textContent).toBe('English fallback text');
+  });
+});
+
 describe('GitHub panel Arabic strings', () => {
   it('Arabic has every English key, nothing empty, and placeholders match', () => {
     for (const k of Object.keys(EN) as (keyof typeof EN)[]) {
