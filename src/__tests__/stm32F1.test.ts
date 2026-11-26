@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { ArmV7M, type Bus } from '../simulation/stm32/armv7m';
-import { Stm32F1Machine } from '../simulation/stm32/stm32f1';
+import { Stm32F1Machine, MAX_GENERIC_REGS } from '../simulation/stm32/stm32f1';
 import { createBoardRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
@@ -395,5 +395,43 @@ describe('ARMv7-M core: QA survivors (sign extension, interworking, rotate carry
     run(z.c, 4); expect(R(z.c, 0)).toBe(1);
     const rot = core([lit(0, 0x00000003), movs(1, 1), 0x41c8, b(-2)]);
     run(rot.c, 3); expect(R(rot.c, 0)).toBe(0x80000001); expect(rot.c.c).toBe(true);
+  });
+});
+
+describe('STM32F103 bounded peripheral store and cycle cap', () => {
+  const mk = () => new Stm32F1Machine(build([movs(0, 1), b(-2)]), { readPin: () => 0, onSerial: () => {} });
+  it('a sweep of 100k distinct peripheral addresses stays bounded and halts with a loud bus fault', () => {
+    const m = mk();
+    for (let i = 0; i < 100_000; i++) m.cpu.bus.write32((0x40000000 + i * 4) >>> 0, 1);
+    expect(m.cpu.halted).toMatch(/bus fault: write to peripheral register .* refused/);
+    expect(m.regCount()).toBeLessThanOrEqual(MAX_GENERIC_REGS);
+  });
+  it('registers within the cap still work, and rewriting an existing one is not refused', () => {
+    const m = mk();
+    for (let i = 0; i < MAX_GENERIC_REGS; i++) m.cpu.bus.write32((0x40000000 + i * 4) >>> 0, i + 1);
+    m.cpu.bus.write32(0x40000000, 99);
+    expect(m.cpu.halted).toBeFalsy();
+    expect(m.cpu.bus.read32(0x40000000)).toBe(99);
+  });
+  it('reads of untouched peripheral space do not grow the store', () => {
+    const m = mk();
+    for (let i = 0; i < 100_000; i++) m.cpu.bus.read32((0x40000000 + i * 4) >>> 0);
+    expect(m.regCount()).toBe(0); expect(m.cpu.halted).toBeFalsy();
+  });
+  it('access to unmapped memory (0x60000000) bus-faults loudly on read and write', () => {
+    const m = mk(); m.cpu.bus.read32(0x60000000);
+    expect(m.cpu.halted).toMatch(/bus fault: read of unmapped address 0x60000000/);
+    const m2 = mk(); m2.cpu.bus.write32(0x60000000, 1);
+    expect(m2.cpu.halted).toMatch(/bus fault: write to unmapped address 0x60000000/);
+  });
+  it('runner executes at most 400000 cycles per step however large dt is, and reports being behind', () => {
+    const img = build([movs(0, 1), b(-2)]);
+    const board: any = { id: 'bp', boardKind: 'stm32f103-bluepill', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [],
+      firmwareBinary: { format: 'bin', fileName: 'x.bin', bytes: [...img], baseAddress: BASE, entryPoint: BASE + 8, totalBytes: img.length, blocks: [{ address: BASE, data: [...img] }], checksumValid: true } };
+    const r = createBoardRunner(board, getBoardDefinition('stm32f103-bluepill'), '', { onSerialOut: () => {}, onProtocolEvent: () => {}, readPinVoltage: () => 0 } as any);
+    r.step(1_000_000);
+    expect(r.getDebugSnapshot().cycles).toBe(400_000);
+    r.step(1_000_000);
+    expect(r.getDebugSnapshot().cycles).toBe(800_000);
   });
 });

@@ -17,7 +17,7 @@ Own ARMv7-M (Cortex-M3) core in TypeScript, starting with the Blue Pill (the mos
 - Runner (runner.ts): hex/bin firmware on `stm32f103-bluepill`. SYSCLK comes from RCC (HSI 8 MHz, or PLL). At most 400k cycles per step, and the monitor shows "slower than real time" when behind.
 
 ## Not modelled
-Interrupts and NVIC, SysTick IRQ, timers/PWM, USART RX, ADC, I2C, SPI, DMA, flash wait states, FPU, most of Thumb-2, low-power modes.
+Unmodelled peripheral registers are a plain store capped at 1024 distinct addresses (then a loud bus fault). Interrupts and NVIC, SysTick IRQ, timers/PWM, USART RX, ADC, I2C, SPI, DMA, flash wait states, FPU, most of Thumb-2, low-power modes.
 
 ## Verification status
 - Tests use hand-assembled Thumb machine code (src/__tests__/stm32F1.test.ts).
