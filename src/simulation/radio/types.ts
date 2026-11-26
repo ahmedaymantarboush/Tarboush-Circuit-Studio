@@ -46,11 +46,20 @@ export interface VirtualAp {
   /** if false the AP has no uplink: connected but every host is unreachable */
   internet?: boolean;
 }
+/** One HTTP request as the virtual host received it (simulated, plain http only). */
+export interface HttpRequest {
+  method: string; host: string; path: string; query: string; body: string; headers: Record<string, string>;
+}
+export interface HttpRoute {
+  status: number; body: string; headers?: Record<string, string>;
+  /** Optional dynamic handler: sees method, path, query, body and headers sent by the firmware. */
+  respond?: (req: HttpRequest) => { status: number; body: string; headers?: Record<string, string> };
+}
 export interface VirtualHost {
   name: string;              // DNS name, e.g. "api.example.test"
   ip: string;
   /** static responses by "METHOD path" */
-  http?: Record<string, { status: number; body: string; headers?: Record<string, string> }>;
+  http?: Record<string, HttpRoute>;
   /** NTP: unix epoch seconds returned (deterministic) */
   ntpEpoch?: number;
   latencyMs?: number;
@@ -91,6 +100,8 @@ export type RadioEvent =
   | { kind: 'wifi-sta-disconnected'; ssid: string | null; reason: number; tMs: number }
   | { kind: 'wifi-got-ip'; ip: string; gateway: string; netmask: string; tMs: number }
   | { kind: 'packet'; entry: PacketLogEntry }
+  /** Something the firmware asked for is NOT simulated (for example TLS). Show it loudly. */
+  | { kind: 'notice'; message: string; tMs: number }
   | { kind: 'ble-state'; state: BleState; tMs: number }
   | { kind: 'ble-adv'; adv: BleAdvReport; tMs: number }
   | { kind: 'ble-connected'; address: string; tMs: number }

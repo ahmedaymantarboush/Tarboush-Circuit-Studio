@@ -4,6 +4,7 @@ import type { WifiAuth, WifiConnState, PacketProto } from '../simulation/radio/t
 export const REN = {
   title: 'Wi-Fi and Bluetooth', close: 'Close', tabWifi: 'Wi-Fi', tabBle: 'Bluetooth LE',
   simBanner: 'Simulated', simNote: 'Simulated (generic-model), not a real-device measurement',
+  scopeNote: 'Only the Wi-Fi link, DHCP, DNS, HTTP and NTP are simulated. MQTT, TLS and real internet traffic are not simulated, so no MQTT rows appear here.',
   bleNote: 'This is a simulated Bluetooth LE only. It does not use your computer\u2019s Bluetooth.',
   status: 'Status', network: 'Network', ip: 'IP address', gateway: 'Gateway', channel: 'Channel', signal: 'Signal', mode: 'Mode', lastError: 'Last problem', none: 'None',
   modeOff: 'Off', modeSta: 'Connects to a network', modeAp: 'Is a network (access point)', modeApsta: 'Both',
@@ -25,6 +26,7 @@ export type RKey = keyof typeof REN;
 export const RAR: Record<RKey, string> = {
   title: 'الواي فاي والبلوتوث', close: 'إغلاق', tabWifi: 'واي فاي', tabBle: 'بلوتوث LE',
   simBanner: 'محاكاة', simNote: 'محاكاة (نموذج عام)، مش قياس من جهاز حقيقي',
+  scopeNote: 'المحاكاة بتغطي اتصال الواي فاي وDHCP وDNS وHTTP وNTP بس. MQTT وTLS وأي اتصال إنترنت حقيقي مش متحاكيين، فمش هتلاقي صفوف MQTT هنا.',
   bleNote: 'ده بلوتوث LE محاكاة بس. مش بيستخدم البلوتوث بتاع جهازك.',
   status: 'الحالة', network: 'الشبكة', ip: 'عنوان IP', gateway: 'البوابة', channel: 'القناة', signal: 'الإشارة', mode: 'الوضع', lastError: 'آخر مشكلة', none: 'مفيش',
   modeOff: 'مقفول', modeSta: 'بيتصل بشبكة', modeAp: 'هو نفسه شبكة (نقطة وصول)', modeApsta: 'الاتنين',

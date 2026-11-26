@@ -2,6 +2,7 @@ import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
 import { FolderTreePanel } from './components/FolderTreePanel';
 import { RadioPanel, type RadioSource } from './components/RadioPanel';
+import { RadioHub } from './services/radioHub';
 import { NoisePanel } from './components/NoisePanel';
 import { getNoise, withNoise } from './services/simulationSettings';
 import { GitHubPanel } from './components/GitHubPanel';
@@ -349,8 +350,10 @@ export function App() {
   const getEmulationLevel = useCallback(() => engineRef.current?.getBoardMonitor(activeBoardIdRef.current)?.level ?? null, []);
   const [showFolder, setShowFolder] = useState(false);
   const [showRadio, setShowRadio] = useState(false);
-  // The RadioEngine class lands from the MCU team; until then the panel says it is not available.
-  const radioSource: RadioSource | null = null;
+  // Stable source over the running project's simulated radio; follows engine rebuilds.
+  const radioHubRef = useRef<RadioHub | null>(null);
+  if (!radioHubRef.current) radioHubRef.current = new RadioHub(() => engineRef.current, () => activeBoardIdRef.current);
+  const radioSource: RadioSource | null = radioHubRef.current;
   const [showNoise, setShowNoise] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
@@ -492,6 +495,7 @@ export function App() {
   const rebuildEngine = (proj: TcsProject, parts: ComponentDefinition[] = mergedComponents) => {
     const engine = new SimulationEngine(proj, customBoards, parts);
     engineRef.current = engine;
+    radioHubRef.current?.attach(engine);
     builtProjectRef.current = proj;
     setSimTimeMs(0);
     setTelemetry(engine.getTelemetry());
