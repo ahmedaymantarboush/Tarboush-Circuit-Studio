@@ -15,6 +15,7 @@
 - Elechouse PN532 Manual V3 (DIP switch table, pinout, level shifter, VCC 3.3-5 V):
   http://www.elechouse.com/elechouse/images/product/PN532_module_V3/PN532_%20Manual_V3.pdf
 - See docs/notes/module-variants-pinout.md for the full pin list with sources.
+- Pin check (2026-11-26, Elechouse V3 manual text opened): the manual lists the pins VCC, GND, SDA, SCL, SCK, MISO, MOSI, SS, gives VCC 3.3 to 5 V, I2C/UART 3.3 to 24 V TTL, SPI 3.3 V with 100 ohm series resistors, and a two-channel toggle switch that selects HSU, I2C or SPI. The extracted text does NOT give the physical header order, and does not mention RSTO, VCC2 or GND2: the catalog's order (GND VCC SDA SCL front, side header SCK MISO MOSI SS) and the IRQ/RSTO pins are UNVERIFIED against this source.
 
 ## Model
 

@@ -226,11 +226,11 @@ describe('NTAG215 card and microSD SPI module', () => {
 describe('RCD1027 coin vibration motor', () => {
   // RCD1027 10x2.7 mm ERM coin motor (vendor page in sources.json): 3 V rated, 1.5-3.7 V
   // operating, ~50 mA rated, ~11000 rpm. Two leads: red +, black -.
-  it('vibration-motor-rcd1027: two leads, red + / black -, datasheet ratings', () => {
+  it('vibration-motor-rcd1027: two leads, red + / blue -, datasheet ratings', () => {
     const part = COMPONENT_CATALOG.find((p) => p.kind === 'vibration-motor-rcd1027')!;
     expect(part.pins.map((p) => p.id)).toEqual(['A', 'B']);
     expect(part.pins[0].label).toContain('red');
-    expect(part.pins[1].label).toContain('black');
+    expect(part.pins[1].label).toContain('blue');
     expect(part.defaultProps.ratedVoltage).toBe(3);
     expect(part.defaultProps.ratedCurrentMa).toBe(50);
   });

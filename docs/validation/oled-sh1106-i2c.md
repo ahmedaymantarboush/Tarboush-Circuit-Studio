@@ -13,6 +13,7 @@
 ## Sources
 
 - SH1106 datasheet, Sino Wealth (Pololu mirror), https://www.pololu.com/file/0J1813/SH1106.pdf, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
+- Pin check (2026-11-26, SH1106 sheet text opened): the sheet confirms the I2C interface and two 7-bit slave addresses 0111100 and 0111101 (0x3C and 0x3D) chosen by the SA0 pad. It is a controller sheet, so the module header order GND VCC SCL SDA is NOT on it and is UNVERIFIED (it is the common order on 4-pin 1.3 inch modules, not checked against a vendor page). The catalog fixes the address at 0x3C.
 
 ## Model
 

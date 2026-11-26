@@ -1289,6 +1289,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "PTS125: SPST N.O. momentary, 12 VDC max, 50 mA max, contact resistance below 100 mohm, insulation resistance above 100 Mohm, bounce below 5 ms, operating force options 130/180/250/350 gf with travel 0.20/0.25/0.30/0.35 mm, 12 mm body. Opened 2026-11-26 via the Farnell copy; the ckswitches.com URL returns Access Denied. Referenced not copied; parameters only. The extracted text does not give which legs are paired."
+    },
+    {
+      "name": "CHIRAYIL SciTech DS3231 module (ZS-042) pinout page",
+      "url": "https://chirayilscitech.com/pinouts/ds3231-module/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "ZS-042 header order 32K, SQW, SCL, SDA, VCC, GND; I2C 0x68, EEPROM 0x57; accuracy +-2 ppm. A reference page, not a manufacturer sheet; it says clones may order pins differently. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }

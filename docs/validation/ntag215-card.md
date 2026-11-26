@@ -13,6 +13,7 @@
 ## Sources
 
 - NTAG213/215/216 datasheet, NXP, https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
+- Pin check (2026-11-26, NXP sheet text opened): NTAG215 is a passive tag; the sheet's pin table is for the chip's antenna contacts (LA, LB) on the SOT500-4 package, not a header. The catalog part has no pins, which matches a card or sticker. Nothing about pins is claimed beyond that.
 
 ## Model
 
