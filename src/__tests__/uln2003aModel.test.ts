@@ -21,7 +21,7 @@ const rig = (vs: number, rl: number, vin: number, rin = 10, com?: number, ch = 1
 
 describe('VCE(sat) at the three sheet points, input current set with an external resistor', () => {
   // [II uA, IC mA, typ V, max V, Rin ohm that gives that II from 5 V, load ohm from 5 V]
-  for (const [iiUa, icMa, typ, max, rin, rl] of [[250, 100, 0.9, 1.1, 12580, 41], [350, 200, 1.0, 1.3, 8212, 20], [500, 350, 1.2, 1.6, 4940, 10.86]] as const) {
+  for (const [iiUa, icMa, typ, max, rin, rl] of [[250, 100, 0.9, 1.1, 11781, 41], [350, 200, 1.0, 1.3, 7557, 20], [500, 350, 1.2, 1.6, 4428, 10.86]] as const) {
     it(`II ${iiUa} uA, IC about ${icMa} mA: input current within 8 percent, VCE within 0.1 V of ${typ} V and under the ${max} V maximum`, () => {
       const r = rig(5, rl, 5, rin);
       expect(Math.abs(r.ii * 1e6 - iiUa) / iiUa).toBeLessThan(0.08);
@@ -34,7 +34,7 @@ describe('VCE(sat) at the three sheet points, input current set with an external
 });
 
 describe('input current and turn-on', () => {
-  it('VI 3.85 V into the input: II within 0.9 to 1.2 mA (sheet 0.93 typ, 1.35 max; about 1.05 with the 1 kohm load, the channel is saturated)', () => {
+  it('VI 3.85 V into the input: II within 0.9 to 1.2 mA (sheet 0.93 typ, 1.35 max; 0.94 with the 1 kohm load)', () => {
     const r = rig(5, 1000, 3.95, 100);
     expect(r.vin).toBeGreaterThan(3.82);
     expect(r.vin).toBeLessThan(3.88);
@@ -49,10 +49,10 @@ describe('input current and turn-on', () => {
       expect(r.ic * 1000).toBeGreaterThan(icMa * 0.99);
     });
   }
-  it('turn-on knee (regression pin of the fitted model, not a sheet number): VI 1.3 V into 1 kohm from 7 V sinks 2.2 to 2.5 mA; the 3 kohm pulldown on the second transistor sets it', () => {
+  it('turn-on knee (regression pin of the fitted model, not a sheet number): VI 1.3 V into 1 kohm from 7 V sinks 0.03 to 0.06 mA, still below the Darlington turn-on', () => {
     const r = rig(7, 1000, 1.3, 10);
-    expect(r.ic * 1000).toBeGreaterThan(2.2);
-    expect(r.ic * 1000).toBeLessThan(2.5);
+    expect(r.ic * 1000).toBeGreaterThan(0.03);
+    expect(r.ic * 1000).toBeLessThan(0.06);
   });
   it('off: input at 0 V and at 0.8 V leaves the output at the supply (under 1 mA leakage into 1 kohm)', () => {
     for (const vi of [0, 0.8]) {
@@ -70,7 +70,7 @@ describe('channels are independent and each input drives its own output', () => 
       for (let j = 1; j <= 7; j++) { comps.push(R(`rl${j}`, 1000)); ws.push(wire(`s${j}`, ['vs', 'OUT'], [`rl${j}`, 'A']), wire(`o${j}`, [`rl${j}`, 'B'], ['u', `OUT${j}`])); }
       const v = (run(circuit(comps as never, ws), 6).tel as any).nodeVoltages as Record<string, number>;
       for (let j = 1; j <= 7; j++) {
-        if (j === k) expect(v[`u:OUT${j}`]).toBeLessThan(0.6);
+        if (j === k) expect(v[`u:OUT${j}`]).toBeLessThan(0.8); // a Darlington stays above one Vbe (about 0.7 V) at 5 mA
         else expect(v[`u:OUT${j}`]).toBeGreaterThan(4.9);
       }
     });
@@ -130,4 +130,44 @@ describe('conditioning sweep', () => {
       expect((t.faults ?? []).map((f: any) => f.id)).not.toContain('non-convergence');
     }
   });
+});
+
+describe('topology against figure 7-2, solved by a separate hand-written nodal solver', () => {
+  // Independent of spiceSolver: Ebers-Moll with the model constants, KCL at the base (after the 2.7 kohm), at the Q1-emitter/Q2-base node and at the output.
+  const VT = 0.025852;
+  const Q1 = { is: 1.03e-14, bf: 1.605 };
+  const Q2 = { is: 1.6785e-14, bf: 390.3 };
+  const em = (vb: number, vc: number, ve: number, q: { is: number; bf: number }) => {
+    const icc = q.is * (Math.exp(Math.min((vb - ve) / VT, 80)) - 1);
+    const ice = q.is * (Math.exp(Math.min((vb - vc) / VT, 80)) - 1);
+    return { ib: icc / q.bf + ice, ic: icc - 2 * ice };
+  };
+  const solve = (vpin: number, vs: number, rl: number) => {
+    const f = (x: number[]) => {
+      const [vc, vb, vm] = x;
+      const a = em(vb, vc, vm, Q1), b = em(vm, vc, 0, Q2);
+      return [(vs - vc) / rl - a.ic - b.ic, (vpin - vb) / 2700 - a.ib - (vb - vm) / 7200, a.ic + a.ib + (vb - vm) / 7200 - b.ib - vm / 3000];
+    };
+    let x = [vs / 2, 1.2, 0.7];
+    for (let it = 0; it < 400; it++) {
+      const f0 = f(x);
+      const J = [0, 1, 2].map((j) => { const y = x.slice(); y[j] += 1e-7; return f(y).map((v, i) => (v - f0[i]) / 1e-7); });
+      // J[j][i] = df_i/dx_j; solve Jt d = -f0 by Cramer
+      const m = [0, 1, 2].map((i) => [J[0][i], J[1][i], J[2][i]]);
+      const det = (a: number[][]) => a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+      const D = det(m);
+      const d = [0, 1, 2].map((k) => det(m.map((row, i) => row.map((v, j) => (j === k ? -f0[i] : v)))) / D);
+      const step = Math.min(1, 0.3 / Math.max(1e-12, ...d.map(Math.abs)));
+      x = x.map((v, i) => v + step * d[i]);
+      if (Math.max(...d.map(Math.abs)) < 1e-12) break;
+    }
+    return { vce: x[0], vb: x[1], vm: x[2] };
+  };
+  for (const [vs, rl, vin, rin] of [[5, 41, 5, 11781], [5, 20, 5, 7557], [5, 10.86, 5, 4428], [12, 1000, 3, 100], [5, 1000, 5, 10]] as const) {
+    it(`supply ${vs} V, load ${rl} ohm, input ${vin} V through ${rin} ohm: output voltage matches the hand-solved netlist within 30 mV (telemetry is rounded to 1 mV and the pin voltage is exponential in the base current)`, () => {
+      const r = rig(vs, rl, vin, rin);
+      const h = solve(r.vin, vs, rl);
+      expect(Math.abs(r.vce - h.vce)).toBeLessThan(0.03);
+    });
+  }
 });
