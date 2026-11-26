@@ -942,6 +942,36 @@ const nanoEsp32Layout = dualHeaderPins(
   18
 );
 
+/** WCH CH32V003F4P6 TSSOP20 (CH32V003DS0 V1.8 section 2.1/2.2, opened 2026-11-27). The number in gpio is the openwch arduino_core_ch32 digitalPin[] index (D0 PA1, D1 PA2, D2-D5 PC0-PC3, D6 PC4, D7-D9 PC5-PC7, D10 PD0, D11 PD1, D12 PD2, D13 PD3, D14 PD4, D15 PD5, D16 PD6, D17 PD7). FT (5 V tolerant) pins: PC1, PC2, PC5, PC6. */
+const ch32v003Layout = dualHeaderPins(
+  [
+    { id: 'PD4', label: '1 PD4/A7', type: 'adc', gpio: 14, adc: 7, arduinoName: 'A7' },
+    { id: 'PD5', label: '2 PD5/UTX/A5', type: 'uart_tx', gpio: 15, adc: 5, arduinoName: 'A5' },
+    { id: 'PD6', label: '3 PD6/URX/A6', type: 'uart_rx', gpio: 16, adc: 6, arduinoName: 'A6' },
+    { id: 'PD7', label: '4 PD7/NRST', type: 'gpio', gpio: 17, strappingNote: 'NRST after reset; a GPIO only when reconfigured' },
+    { id: 'PA1', label: '5 PA1/A1', type: 'adc', gpio: 0, adc: 1, arduinoName: 'A1' },
+    { id: 'PA2', label: '6 PA2/A0', type: 'adc', gpio: 1, adc: 0, arduinoName: 'A0' },
+    { id: 'VSS', label: '7 VSS', type: 'gnd' },
+    { id: 'PD0', label: '8 PD0/T1CH1N', type: 'gpio', gpio: 10 },
+    { id: 'VDD', label: '9 VDD', type: 'vcc' },
+    { id: 'PC0', label: '10 PC0/T2CH3', type: 'gpio', gpio: 2 },
+  ],
+  [
+    { id: 'PD3', label: '20 PD3/A4', type: 'adc', gpio: 13, adc: 4, arduinoName: 'A4' },
+    { id: 'PD2', label: '19 PD2/A3', type: 'adc', gpio: 12, adc: 3, arduinoName: 'A3' },
+    { id: 'PD1', label: '18 PD1/SWIO', type: 'gpio', gpio: 11 },
+    { id: 'PC7', label: '17 PC7/MISO', type: 'spi_miso', gpio: 9 },
+    { id: 'PC6', label: '16 PC6/MOSI', type: 'spi_mosi', gpio: 8, fiveVoltTolerant: true },
+    { id: 'PC5', label: '15 PC5/SCK', type: 'spi_sck', gpio: 7, fiveVoltTolerant: true },
+    { id: 'PC4', label: '14 PC4/A2', type: 'adc', gpio: 6, adc: 2, arduinoName: 'A2' },
+    { id: 'PC3', label: '13 PC3/T1CH3', type: 'pwm', gpio: 5 },
+    { id: 'PC2', label: '12 PC2/SCL', type: 'i2c_scl', gpio: 4, fiveVoltTolerant: true },
+    { id: 'PC1', label: '11 PC1/SDA', type: 'i2c_sda', gpio: 3, fiveVoltTolerant: true },
+  ],
+  36,
+  18
+);
+
 const esp8266Layout = dualHeaderPins(
   [
     { id: 'A0', label: 'A0/ADC0', type: 'adc', gpio: 17, adc: 0 },
@@ -2169,17 +2199,16 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 16,
     ramKb: 2,
     operatingVoltage: 3.3,
-    fiveVoltTolerantDefault: true,
+    fiveVoltTolerantDefault: false,
     width: 176,
-    height: esp32C3Layout.height,
+    height: ch32v003Layout.height,
     bodyColor: '#1e293b',
     accentColor: '#facc15',
     supportedLanguages: ['avrc', 'arduino', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.wch-ic.com/downloads/CH32V003DS0_PDF.html',
-    specs: { CPU: 'QingKe RV32EC', Clock: '48 MHz', Flash: '16 KB', SRAM: '2 KB' },
-    pins: esp32C3Layout.pins,
-    builtInLedGpio: 2,
+    specs: { CPU: 'QingKe RV32EC', Clock: '48 MHz', Flash: '16 KB', SRAM: '2 KB', 'Pinout source': 'WCH CH32V003DS0 V1.8 TSSOP20 pin table and the openwch arduino_core_ch32 variant (digital pin numbers, A0-A7). Only PC1, PC2, PC5, PC6 are 5 V tolerant. No on-board LED. UNVERIFIED: the numeric value of the core A0..A7 constants (the simulator uses the digital pin number)' },
+    pins: ch32v003Layout.pins,
   },
   // ---- PARTNER & EXTENDED ESP + ARM + LINUX BOARDS (12) ----
   {

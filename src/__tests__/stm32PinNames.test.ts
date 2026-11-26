@@ -34,9 +34,11 @@ describe('port pin names in sketches', () => {
     it('analogRead(name) reads a pot on that pin (an ADC pin that is not the first one)', () => {
       const pin = board.pins.filter((p) => p.type === 'adc' && p.adcChannel !== undefined && p.gpioNumber !== 0 && /^P[A-K]\d/.test(p.id))[0];
       expect(pin).toBeTruthy();
+      // the supply pins are named by their datasheet name (CH32V003: VDD / VSS, not 3V3 / GND), so the pot is powered from the board's own first vcc and gnd pin
+      const vcc = (board.pins.find((p) => p.id === '3V3') ?? board.pins.find((p) => p.id === 'VDD'))!; const gnd = (board.pins.find((p) => p.id === 'GND') ?? board.pins.find((p) => p.id === 'VSS'))!;
       const r = run(board.kind, `void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(${pin.id})); }\nvoid loop(){}`,
         [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
-        [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', pin.id], ['pot', 'SIG'])]);
+        [wire('a', ['b', vcc.id], ['pot', 'VCC']), wire('c', ['b', gnd.id], ['pot', 'GND']), wire('d', ['b', pin.id], ['pot', 'SIG'])]);
       expect(r.nums[0]).toBeGreaterThan(1900); expect(r.nums[0]).toBeLessThan(2200);
     });
     it('digitalWrite(name, HIGH) drives that pin and no other', () => {
