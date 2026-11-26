@@ -1701,6 +1701,22 @@ export function solveCircuitElectricalNetwork(
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  // Collector and emitter swapped: in the s-directed frame the emitter pin sits above the collector pin by 0.5 V or more while the
+  // base-collector junction conducts (inverted-active). The model then runs on the assumed reverse beta (BR = 1), so say so.
+  for (const b of bjtList) {
+    if (unmodelled.has(b.id)) continue;
+    const vce = b.sign * (nodeV[b.nC] - nodeV[b.nE]);
+    const vbc = b.sign * (nodeV[b.nB] - nodeV[b.nC]);
+    if (vce < -0.5 && vbc > 0.4) {
+      faults.push({
+        id: `bjt-reversed-${b.id}`,
+        severity: 'warning',
+        title: `${b.id}: collector and emitter look swapped`,
+        detail: `The collector pin is ${(-vce).toFixed(2)} V on the wrong side of the emitter pin and the base-collector junction conducts, so the transistor runs backwards (inverted mode, low gain). Check the C and E wiring. The reverse gain used here is an assumption (BR = 1), not a datasheet value.`,
+        nodeIds: [b.id],
+      });
+    }
+  }
   for (const r of regulatorList) {
     const target = r.isAdj ? nodeV[r.nAdj] + ADJ_REF_V : r.vSet;
     if (r.grounded && r.dropout > 0 && nodeV[r.nIn] - nodeV[r.nGnd] < target + r.dropout - 0.01) {
