@@ -2136,7 +2136,7 @@ export function App() {
         />
       )}
 
-      <GuidedTour open={showTour} onClose={() => setShowTour(false)} />
+      <GuidedTour open={showTour} lang={uiLang} onClose={() => setShowTour(false)} />
 
       {showShareModal && (
         <ShareEmbedModal
