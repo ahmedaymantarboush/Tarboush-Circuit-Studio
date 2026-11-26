@@ -10,6 +10,7 @@ import { CameraPreview } from './CameraPreview';
 import { HostMicPanel } from './HostMicPanel';
 import { HostSpeakerPanel } from './HostSpeakerPanel';
 import { OledScreen } from './OledScreen';
+import { WireValueChips } from './WireValueChips';
 import { SchematicSymbol } from './SchematicSymbol';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -725,7 +726,6 @@ export const CircuitCanvas: React.FC<Props> = ({
             if (!p1 || !p2) return null;
             const wps = w.waypoints ?? [];
             const d = wirePathD(p1, p2, wps);
-            const mid = labelPoint(p1, p2, wps);
             const isSel = w.id === selectedWireId;
             const v1 = telemetry.nodeVoltages[`${w.from.nodeId}:${w.from.pinId}`] ?? 0;
             const liveHigh = v1 >= 1.65;
@@ -785,17 +785,21 @@ export const CircuitCanvas: React.FC<Props> = ({
                     ))}
                   </g>
                 )}
-                {showElectricalOverlay && (
-                  <g transform={`translate(${mid.x}, ${mid.y})`} style={{ pointerEvents: 'none' }}>
-                    <rect x={-18} y={-8} width={36} height={14} rx={4} fill="var(--bg-elevated)" stroke={liveHigh ? 'var(--syn-ok)' : 'var(--border-bright)'} strokeWidth={0.8} opacity={0.92} />
-                    <text x={0} y={2} textAnchor="middle" fill={liveHigh ? 'var(--syn-ok)' : 'var(--text-muted)'} fontSize="8.5" fontFamily="monospace">
-                      {v1.toFixed(1)}V
-                    </text>
-                  </g>
-                )}
               </g>
             );
           })}
+
+          {showElectricalOverlay && (
+            <WireValueChips
+              chips={project.wires.flatMap((w) => {
+                const p1 = pinCoords.get(`${w.from.nodeId}:${w.from.pinId}`);
+                const p2 = pinCoords.get(`${w.to.nodeId}:${w.to.pinId}`);
+                if (!p1 || !p2) return [];
+                const mid = labelPoint(p1, p2, w.waypoints ?? []);
+                return [{ id: w.id, x: mid.x, y: mid.y, v: telemetry.nodeVoltages[`${w.from.nodeId}:${w.from.pinId}`] ?? 0 }];
+              })}
+            />
+          )}
 
           {wiringFrom && (
             <path
