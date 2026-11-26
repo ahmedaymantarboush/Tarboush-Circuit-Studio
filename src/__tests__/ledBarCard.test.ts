@@ -54,6 +54,25 @@ describe('led-bar-graph against Broadcom HDSP-4830', () => {
   it('a lit segment with a ground return raises no floating-subcircuit fault', () => {
     expect(rig([1], [1]).ids.filter((i) => /floating/.test(i))).toHaveLength(0);
   });
+  it('a hard drive (24 V through 1 ohm into one segment) converges and keeps the anode under 8 V', () => {
+    const t = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 24 } }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1 } }, { id: 'b', kind: 'led-bar-graph' }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['b', 'A7']), wire('3', ['b', 'K7'], ['g', 'GND'])]), 5).tel as any;
+    expect(t.nodeVoltages['b:A7']).toBeGreaterThan(0.5); expect(t.nodeVoltages['b:A7']).toBeLessThan(8);
+    expect((t.faults ?? []).filter((f: { id: string }) => /converge/.test(f.id))).toHaveLength(0);
+  });
+  it('a segment with a 3.8 V forward voltage prop (a different LED colour) also survives 24 V through 1 ohm: the exponent clamp follows the calibration point', () => {
+    const t = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 24 } }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1 } }, { id: 'b', kind: 'led-bar-graph', props: { forwardVoltage: 3.8 } }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['b', 'A7']), wire('3', ['b', 'K7'], ['g', 'GND'])]), 5).tel as any;
+    expect(Number.isFinite(t.nodeVoltages['b:A7'])).toBe(true);
+    expect((t.faults ?? []).filter((f: { id: string }) => /converge/.test(f.id))).toHaveLength(0);
+    expect(t.componentStates.b.segments[6].currentMa).toBeGreaterThan(15000);
+  });
+  it('a segment conducts DC like an LED: a node reached only through the segment (K2 into a dead-end resistor) is not called floating, same as led-red', () => {
+    const mk = (kind: string, a: string, k: string) => run(circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'r3', kind: 'resistor', props: { resistance: 1000 } }, { id: 'b', kind }], [
+      wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['b', a]), wire('3', ['b', k], ['r3', 'A'])]), 5).tel as any;
+    const ids = (t: any) => (t.faults ?? []).map((f: { id: string }) => f.id).filter((i: string) => /floating/.test(i));
+    expect(ids(mk('led-red', 'A', 'K'))).toEqual(ids(mk('led-bar-graph', 'A2', 'K2')));
+  });
   it('catalog: HDSP-4830, the Broadcom sheet link, 30 mA DC per segment, 631 nm red', () => {
     const s = part.specs as Record<string, string>;
     expect(part.partNumber).toBe('HDSP-4830');

@@ -2142,7 +2142,7 @@ export function solveCircuitElectricalNetwork(
       for (let n = 1; n <= 10; n++) {
         const j = junctionById.get(`${comp.id}:s${n}`);
         const vak = nodeV[getNetIdx(pinEndpointKey(comp.id, `A${n}`))] - nodeV[getNetIdx(pinEndpointKey(comp.id, `K${n}`))];
-        const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, 80)) - 1) * 1000) : 0;
+        const currentMa = j ? Math.max(0, j.isSat * (Math.exp(Math.min(vak / j.nVt, j.expMax ?? 80)) - 1) * 1000) : 0;
         const brightness = Math.max(0, Math.min(1, currentMa / 15));
         segments.push({ currentMa: Number(currentMa.toFixed(2)), brightness: Number(brightness.toFixed(3)), lit: brightness > 0.05 });
         totalCurrentMa += currentMa;
