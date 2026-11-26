@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, esp32simEngineName } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, esp32simEngineName, safeFallbackBoard } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -763,8 +763,9 @@ export function createBoardRunner(
     if (boardDef.kind.startsWith('rp2040') || boardDef.kind.startsWith('rp2350')) {
       return new Rp2040HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }
-    const g = new GenericArmRiscvHexRunner(board, boardDef, board.firmwareBinary, callbacks);
-    if (boardDef.kind.startsWith('esp32')) g.engineName = esp32simEngineName('generic-hex') ?? undefined;
+    const isEsp = boardDef.kind.startsWith('esp32');
+    const g = new GenericArmRiscvHexRunner(board, boardDef, (isEsp ? safeFallbackBoard(board, callbacks).firmwareBinary : board.firmwareBinary)!, callbacks);
+    if (isEsp) g.engineName = esp32simEngineName('generic-hex') ?? undefined;
     return g;
   }
 

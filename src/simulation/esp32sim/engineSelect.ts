@@ -50,6 +50,9 @@ const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // the 4 MB flash the worker is created
 const CHIP_ID: Record<string, number> = { 'esp32-c3': 5, 'esp32-c3-supermini': 5 };
 export type ImageCheck = { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
 
+// STRUCTURAL ONLY. This is a shape and bounds check on the bytes, not a proof the image is a good or trusted firmware:
+// it does not enforce a segment-count limit, load-address ranges, the image checksum byte or the optional SHA-256 trailer.
+// The engine itself decides whether the image boots.
 export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: BoardDefinition): ImageCheck {
   const no = (reason: string): ImageCheck => ({ ok: false, reason });
   if (!fb) return no('no firmware image is loaded');
@@ -83,6 +86,39 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
   return { ok: true, bytes: b };
 }
 
+// ---- Firmware blocks: the built-in runner copies every block byte by byte, so hostile blocks must be bounded first. ----
+const MAX_BLOCKS = 4096;
+export type BlocksCheck = { ok: true; firmware: FirmwareBinaryInfo } | { ok: false; reason: string };
+export function sanitizeFirmwareBlocks(fb: FirmwareBinaryInfo): BlocksCheck {
+  const no = (reason: string): BlocksCheck => ({ ok: false, reason });
+  const blocks = (fb as { blocks?: unknown }).blocks;
+  if (!Array.isArray(blocks)) return no('firmware.blocks is not a list');
+  if (blocks.length > MAX_BLOCKS) return no(`firmware.blocks has more than ${MAX_BLOCKS} blocks`);
+  let total = 0;
+  for (const b of blocks as Array<{ address?: unknown; data?: unknown }>) {
+    if (!b || typeof b !== 'object') return no('a firmware block is not an object');
+    const a = b.address;
+    if (typeof a !== 'number' || !Number.isInteger(a) || a < 0 || a > 0xffffffff) return no('a firmware block has an address outside 0..2^32-1');
+    if (!Array.isArray(b.data)) return no('a firmware block has data that is not an array');
+    total += b.data.length;
+    if (total > MAX_IMAGE_BYTES) return no('firmware.blocks holds more than 4 MB in total');
+    for (let i = 0; i < b.data.length; i++) {
+      const v = b.data[i];
+      if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 255) return no('a firmware block holds a value that is not a byte');
+    }
+  }
+  return { ok: true, firmware: fb };
+}
+/** The firmware the built-in runner may be given: the same firmware when its blocks pass, else the firmware with no blocks. */
+export function safeFallbackBoard(board: TcsBoard, callbacks: PeripheralBusCallbacks): TcsBoard {
+  const fb = board.firmwareBinary;
+  if (!fb) return board;
+  const r = sanitizeFirmwareBlocks(fb);
+  if (r.ok) return board;
+  notice({ board, callbacks }, 'firmware blocks refused: the built-in executor starts with an empty flash', r.reason);
+  return { ...board, firmwareBinary: { ...fb, blocks: [] } };
+}
+
 // ---- Runner supervision: the badge reads engineName from the runner that is actually running. ----
 export type PrimaryRunner = BoardRunner & { error(): Error | null; ready(): Promise<void> };
 export interface SupervisedOptions {
@@ -97,10 +133,14 @@ function notice(o: { board: TcsBoard; callbacks: PeripheralBusCallbacks }, summa
 export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
   let primary: PrimaryRunner | null = null;
   let fallback: BoardRunner | null = null;
+  let disposed = false;
+  const quietDispose = (r: BoardRunner | null): void => {
+    try { void Promise.resolve(r?.dispose?.()).catch(() => undefined); } catch { /* already gone */ }
+  };
   const useFallback = (why: string): void => {
-    if (fallback) return;
+    if (disposed || fallback) return; // after dispose nothing may be created: it would have no owner
     const p = primary; primary = null;
-    try { void Promise.resolve(p?.dispose?.()).catch(() => undefined); } catch { /* already gone */ }
+    quietDispose(p);
     notice(o, 'esp32sim engine stopped: this board now runs on the limited built-in executor', why);
     fallback = o.createFallback();
     fallback.engineName ??= esp32simEngineName('generic-hex') ?? undefined;
@@ -111,18 +151,25 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
   } catch (e) {
     useFallback(String((e as Error)?.message ?? e));
   }
-  const cur = (): BoardRunner => {
+  const cur = (): BoardRunner | null => {
+    if (disposed) return null;
     if (!fallback && primary) { const e = primary.error(); if (e) useFallback(e.message); }
-    return fallback ?? primary!;
+    return fallback ?? primary;
   };
   return {
     get engineName() { return fallback ? fallback.engineName : esp32simEngineName('esp32sim'); },
-    step: (dt: number) => cur().step(dt),
-    getPinDrives: () => cur().getPinDrives(),
-    getDebugSnapshot: () => cur().getDebugSnapshot(),
-    sendSerialRx: (t: string) => cur().sendSerialRx?.(t),
-    getRadio: () => cur().getRadio?.() ?? null,
-    dispose: () => { try { void Promise.resolve((fallback ?? primary)?.dispose?.()).catch(() => undefined); } catch { /* ignore */ } },
+    step: (dt: number) => { cur()?.step(dt); },
+    getPinDrives: () => cur()?.getPinDrives() ?? {},
+    getDebugSnapshot: () => (cur() ?? fallback ?? primary)!.getDebugSnapshot(),
+    sendSerialRx: (t: string) => cur()?.sendSerialRx?.(t),
+    getRadio: () => cur()?.getRadio?.() ?? null,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true; // set first: a pending ready() rejection must not create anything after this point
+      const r = fallback ?? primary;
+      primary = null;
+      quietDispose(r);
+    },
   } as BoardRunner;
 }
 
@@ -132,10 +179,10 @@ export function makeEsp32simFactory(d: { createPrimary: (board: TcsBoard, def: B
     const v = validateEsp32Image(board.firmwareBinary, def);
     if (!v.ok) {
       notice({ board, callbacks }, 'esp32sim engine not used: the firmware image was refused, so this board runs on the limited built-in executor', v.reason);
-      const fb = d.createFallback(board, def, callbacks);
+      const fb = d.createFallback(safeFallbackBoard(board, callbacks), def, callbacks);
       fb.engineName ??= esp32simEngineName('generic-hex') ?? undefined;
       return fb;
     }
-    return createSupervisedEsp32Runner({ board, def, callbacks, createPrimary: () => d.createPrimary(board, def, v.bytes, callbacks), createFallback: () => d.createFallback(board, def, callbacks) });
+    return createSupervisedEsp32Runner({ board, def, callbacks, createPrimary: () => d.createPrimary(board, def, v.bytes, callbacks), createFallback: () => d.createFallback(safeFallbackBoard(board, callbacks), def, callbacks) });
   };
 }

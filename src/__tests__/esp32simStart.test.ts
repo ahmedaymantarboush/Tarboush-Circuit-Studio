@@ -1,7 +1,7 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { createBoardRunner, type BoardRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
-import { registerEsp32simFactory, setEsp32simStatus, validateEsp32Image, createSupervisedEsp32Runner, makeEsp32simFactory } from '../simulation/esp32sim/engineSelect';
+import { sanitizeFirmwareBlocks, registerEsp32simFactory, setEsp32simStatus, validateEsp32Image, createSupervisedEsp32Runner, makeEsp32simFactory } from '../simulation/esp32sim/engineSelect';
 import type { TcsBoard } from '../types/circuit';
 
 /** A minimal ESP32-C3 app image: header(24) + one segment header(8) + data. chip id 5 = ESP_CHIP_ID_ESP32C3. */
@@ -113,5 +113,87 @@ describe('async worker failure falls back loudly', () => {
     r.step(5);
     expect(fb.steps).toBe(1);
     expect(events.some((e) => /esp32sim/i.test(e.summary))).toBe(true);
+  });
+});
+
+describe('disposal cannot be revived by a late failure', () => {
+  it('ready() rejecting after dispose does not create a fallback, notice or runner', async () => {
+    let rejectReady!: (e: Error) => void;
+    const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => new Promise<void>((_, rej) => { rejectReady = rej; }) });
+    let fallbacks = 0;
+    const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => { fallbacks++; return fakeRunner(); } });
+    r.dispose?.();
+    expect(primary.disposed).toBe(true);
+    rejectReady(new Error('late failure'));
+    await new Promise((res) => setTimeout(res, 0));
+    expect(fallbacks).toBe(0);
+    expect(events).toHaveLength(0);
+  });
+  it('dispose is idempotent, and a step or an error after dispose does not revive execution', () => {
+    let err: Error | null = null;
+    let disposes = 0;
+    const primary: any = Object.assign(fakeRunner(), { error: () => err, ready: () => new Promise<void>(() => undefined), dispose: () => { disposes++; } });
+    let fallbacks = 0;
+    const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => { fallbacks++; return fakeRunner(); } });
+    r.dispose?.(); r.dispose?.();
+    expect(disposes).toBe(1);
+    err = new Error('boom');
+    r.step(10);
+    expect(primary.steps).toBe(0);
+    expect(fallbacks).toBe(0);
+    expect(events).toHaveLength(0);
+  });
+  it('a fallback that was already running is disposed once, and not recreated afterwards', () => {
+    let err: Error | null = null;
+    const primary: any = Object.assign(fakeRunner(), { error: () => err, ready: () => new Promise<void>(() => undefined) });
+    const fb = fakeRunner(); let made = 0;
+    const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => { made++; return fb; } });
+    err = new Error('x'); r.step(1);
+    r.dispose?.(); r.dispose?.(); r.step(1);
+    expect(made).toBe(1);
+    expect(fb.disposed).toBe(true);
+    expect(fb.steps).toBe(1);
+  });
+});
+
+describe('firmware blocks are bounded before the built-in runner sees them', () => {
+  const hostile = (blocks: any) => ({ ...fwOf(image()), blocks });
+  it('accepts normal blocks unchanged', () => {
+    const r = sanitizeFirmwareBlocks(fwOf(image()));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.firmware.blocks).toEqual(fwOf(image()).blocks);
+  });
+  it.each([
+    ['one block of 5 million bytes', () => hostile([{ address: 0, data: new Array(5_000_000).fill(0) }])],
+    ['many blocks that sum past 4 MB', () => hostile(Array.from({ length: 5 }, (_, i) => ({ address: i * 0x100000, data: new Array(1 << 20).fill(1) })))],
+    ['10000 tiny blocks', () => hostile(Array.from({ length: 10000 }, (_, i) => ({ address: i, data: [1] })))],
+    ['a block whose data is not an array', () => hostile([{ address: 0, data: { length: 1e9 } }])],
+    ['a negative or fractional address', () => hostile([{ address: -5, data: [1] }, { address: 1.5, data: [1] }])],
+    ['an address past 32 bits', () => hostile([{ address: 2 ** 40, data: [1] }])],
+    ['a value that is not a byte', () => hostile([{ address: 0, data: [1, 2, 999] }])],
+    ['blocks that is not an array', () => hostile('x')],
+  ])('refuses %s', (_n, mk) => {
+    const r = sanitizeFirmwareBlocks(mk() as any);
+    expect(r.ok).toBe(false);
+  });
+  it('the fallback receives empty blocks and a loud notice when the blocks are hostile (never the hostile data)', () => {
+    setEsp32simStatus(INSTALLED);
+    let seen: any = null;
+    registerEsp32simFactory(makeEsp32simFactory({ createPrimary: () => { throw new Error('no'); }, createFallback: (b) => { seen = b.firmwareBinary; return fakeRunner(); } }));
+    const b = board(image({ chip: 9 }));
+    (b.firmwareBinary as any).blocks = [{ address: 0, data: new Array(5_000_000).fill(0) }];
+    const r = createBoardRunner(b, getBoardDefinition('esp32-c3'), '', cb);
+    expect(r.engineName).toMatch(/limited|generic/i);
+    expect(seen.blocks).toEqual([]);
+    expect(events.some((e) => /blocks/i.test(e.summary + (e.detail ?? '')))).toBe(true);
+  });
+  it('the generic hex path for an ESP32 board also caps hostile blocks (constructor loop cannot run away)', () => {
+    const b = board(image(), 'esp32-s3');
+    (b.firmwareBinary as any).blocks = [{ address: 0, data: { length: 1e9 } }];
+    const t0 = Date.now();
+    const r = createBoardRunner(b, getBoardDefinition('esp32-s3'), '', cb);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(r.engineName).toMatch(/limited|generic/i);
+    expect(events.some((e) => /blocks/i.test(e.summary + (e.detail ?? '')))).toBe(true);
   });
 });
