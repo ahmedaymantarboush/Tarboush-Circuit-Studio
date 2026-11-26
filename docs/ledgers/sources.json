@@ -281,6 +281,78 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "chip id 0x58, I2C address 0x76/0x77, pin-out for bmp280 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "DHT11 datasheet (Aosong, Adafruit mirror, Chinese)",
+      "url": "https://www.adafruit.com/datasheets/DHT11-chinese.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (page 6), ranges and accuracy (pages 1 and 2), supply 3 to 5.5 V and current (page 5) for dht11. Referenced not copied; parameters only."
+    },
+    {
+      "name": "DS18B20 datasheet (Dallas Semiconductor, SparkFun mirror)",
+      "url": "https://cdn.sparkfun.com/datasheets/Sensors/Temp/DS18B20.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "TO-92 pin table, range, accuracy and 1-Wire facts for ds18b20 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SN74HC165 datasheet (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc165.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin functions and supply range for ic-74hc165 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "SSD1680 datasheet (Solomon Systech, Adafruit mirror)",
+      "url": "https://cdn-learn.adafruit.com/assets/assets/000/097/631/original/SSD1680_Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Resolution, SPI interface and control pins for epaper-ssd1680 (visual-only). Referenced not copied; parameters only."
+    },
+    {
+      "name": "MG996R servo datasheet (Tower Pro, electronicoscaldas mirror)",
+      "url": "https://www.electronicoscaldas.com/datasheet/MG996R_Tower-Pro.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Specification list for servo-mg996r: rotation, torque, speed, voltage, current. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PN532/C1 short form data sheet (NXP, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/pn532ds.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Supply range, host interfaces and pin list for pn532-nfc. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PN532 User Manual UM0701-02 (NXP)",
+      "url": "https://www.nxp.com/docs/en/user-guide/141520.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "I2C address 0x48/0x49 and ACK frame bytes for pn532-nfc. Referenced not copied; parameters only."
+    },
+    {
+      "name": "MPU-6000/MPU-6050 register map RM-MPU-6000A rev 4.0 (InvenSense, SparkFun mirror)",
+      "url": "https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Register reset values, WHO_AM_I, sensitivity tables and temperature formula for mpu6050. Referenced not copied; parameters only."
+    },
+    {
+      "name": "DS3231 datasheet (Maxim, Adafruit mirror)",
+      "url": "https://cdn-shop.adafruit.com/product-files/3013/DS3231.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Address map, slave address 1101000, temperature registers, supply range for ds3231-rtc. Referenced not copied; parameters only."
     }
   ]
 }
