@@ -367,6 +367,17 @@
       "nextStep": "Export the floating endpoints from the solver (after its pass 2 pruning) and feed them to probeReading; flip the two it.fails tests to it in the same commit.",
       "added": "2026-11-26",
       "closedReason": "Instrument pins are no longer exempt from the solver's floating-net check, so a lead on a floating net or an unwired lead has no value and reads open (probeCards.test.ts, real solver)."
+    },
+    {
+      "id": "pwm-average-coupled-pins",
+      "area": "simulation",
+      "summary": "The PWM on/off average of an LED assumes no other PWM pin changes that LED's circuit. When another PWM pin reaches it through an IC, transistor or any non-LED part (for example D9 -> 74HC04 -> resistor -> LED with the cathode on D10), the average is skipped, the LED keeps the mean-voltage solve and the warning pwm-coupled-<id> is raised. Waveform-correct results for coupled PWM pins (phase, gate switching) are not modelled; the mean-voltage result may show such an LED dark or wrong.",
+      "severity": "medium",
+      "status": "mitigated",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/led-green.md",
+      "nextStep": "A time-domain PWM model with pin phases would be needed to average coupled circuits; until then the warning is the contract.",
+      "added": "2026-11-26"
     }
   ]
 }
