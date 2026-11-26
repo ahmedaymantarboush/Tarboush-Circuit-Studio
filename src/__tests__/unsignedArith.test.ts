@@ -505,7 +505,7 @@ describe('out-of-range access on arrays of structs and Strings (untagged arrays)
   }
 });
 
-describe('std containers are loud', () => {
+describe('std containers are loud, and String character writes work', () => {
   const nt = (r: { notices: string[] }, re: RegExp) => r.notices.filter((x) => re.test(x)).length;
   for (const board of ['esp32-s3', 'arduino-uno']) {
     it(`${board}: std::vector use gives one loud notice naming it (the container is not modelled)`, () => {
@@ -519,6 +519,23 @@ describe('std containers are loud', () => {
       expect(nt(runG(board, '', 'std::vector<int> a; std::vector<int> b; a.push_back(1); b.push_back(2);'), /std::vector/)).toBe(1);
       expect(nt(runG(board, '', 'int x = std::setfoo;'), /std::set is not/)).toBe(0);
       expect(nt(runG(board, '', 'int vector = 3; int x = vector < 4; Serial.println(x);'), /std::/)).toBe(0);
+    });
+    it(`${board}: s[i] = c on a String changes that character`, () => {
+      const r = runG(board, '', "String s = \"abc\"; s[1] = 'X'; Serial.println(s); s[0] = (char)89; Serial.println(s); s[2] += 1; Serial.println(s); s[2]++; Serial.println(s); Serial.println(s.length());");
+      expect(r.out).toEqual(['aXc', 'YXc', 'YXd', 'YXe', '3']);
+      expect(r.notices).toEqual([]);
+    });
+    it(`${board}: a String write outside the length is dropped with a notice, as is a write into a String element of an array`, () => {
+      const r = runG(board, '', "String s = \"abc\"; s[5] = 'X'; s[-1] = 'Y'; s[3] = 'Z'; Serial.println(s); Serial.println(s.length());");
+      expect(r.out).toEqual(['abc', '3']);
+      expect(nt(r, /String index write/)).toBe(1);
+      const t = runG(board, '', "String t[2]; t[1] = \"ab\"; t[1][0] = 'X'; Serial.println(t[1]);");
+      expect(nt(t, /String index write/)).toBe(1);
+    });
+    it(`${board}: writing through a string literal pointer is refused loudly`, () => {
+      const r = runG(board, '', "const char* p = \"abc\"; p[1] = 'X'; Serial.println(p);");
+      expect(r.out).toEqual(['abc']);
+      expect(nt(r, /String index write|string literal/)).toBe(1);
     });
   }
 });

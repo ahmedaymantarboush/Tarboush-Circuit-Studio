@@ -3601,6 +3601,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
           }
+          if (typeof arr === 'string') {
+            // String::operator[] returns a char& into the buffer (arduino WString.cpp: out of range returns a dummy char, so the write is lost)
+            const bn = expr.target.obj;
+            if (bn.kind !== 'id' || this.isStrPtrNode(bn, scope)) return this.libcFail('String index write', 'a character write into a string literal, a char pointer or a String held in an array or struct is not modelled; the write was dropped', rVal);
+            if (!Number.isInteger(idx) || idx < 0 || idx >= arr.length) return this.libcFail('String index write', 'the index is outside the String, so the write is lost (Arduino hands back a dummy char there); the write was dropped', rVal);
+            const nv = applyOp(mkChar(arr.charCodeAt(idx)), rVal, floatRhs);
+            const code = (nv instanceof CChar ? nv.num() : Number(nv)) & 0xff;
+            this.assignVar(bn.name, arr.slice(0, idx) + String.fromCharCode(code) + arr.slice(idx + 1), scope);
+            return mkChar(code);
+          }
           if (Array.isArray(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) {
             return this.libcFail('array index write', 'an index outside the array is undefined behaviour in C (real hardware overwrites whatever is next to the array); the write was dropped', rVal);
           }
