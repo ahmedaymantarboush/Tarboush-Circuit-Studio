@@ -279,3 +279,27 @@ describe('QA round: more binding cases', () => {
     expect(r.notices.join('|')).toMatch(/subscript has side effects/);
   });
 });
+
+describe('global reached through an element or member is loud as well', () => {
+  const G = 'struct P { int x; int y; };\nP gp; int arr[3] = {1,2,3};\n';
+  it('a global array element passed by reference and the array used in the body', () => {
+    const r = run(G + 'void f(int &x){ x = 2; Serial.println(arr[0]); }', 'f(arr[0]);');
+    expect(r.notices.join('|')).toMatch(/global "arr" is passed by reference/);
+  });
+  it('a global struct member', () => {
+    const r = run(G + 'void f(int &x){ x = 2; Serial.println(gp.y); }', 'f(gp.x);');
+    expect(r.notices.join('|')).toMatch(/global "gp" is passed by reference/);
+  });
+  it('an element of an element (2D) and a member of an element', () => {
+    expect(run('int m[2][2]; void f(int &x){ x = 2; Serial.println(m[0][1]); }', 'f(m[1][0]);').notices.join('|')).toMatch(/global "m" is passed/);
+    expect(run('struct P { int x; }; P ps[2];\nvoid f(int &x){ x = 2; Serial.println(ps[0].x); }', 'f(ps[1].x);').notices.join('|')).toMatch(/global "ps" is passed/);
+  });
+  it('a callee using the array is found', () => {
+    const r = run(G + 'void h(){ Serial.println(arr[1]); } void f(int &x){ x = 2; h(); }', 'f(arr[0]);');
+    expect(r.notices.join('|')).toMatch(/global "arr" is passed by reference/);
+  });
+  it('silent when the body does not name the root, and for a local array', () => {
+    expect(run(G + 'void f(int &x){ x = 2; }', 'f(arr[0]); Serial.println(arr[0]);')).toEqual({ out: ['2'], notices: [] });
+    expect(run('void f(int &x){ x = 2; Serial.println(7); }', 'int l[2] = {1,2}; f(l[0]); Serial.println(l[0]);').notices).toEqual([]);
+  });
+});

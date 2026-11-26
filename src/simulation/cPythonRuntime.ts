@@ -3383,8 +3383,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const key = JSON.stringify(n);
       if (seen.has(key)) this.libcFail('reference parameters', 'the same variable is passed to two reference parameters; the simulator copies values in and out, so the two names do not alias each other inside the function', 0);
       seen.add(key);
-      if (n.kind === 'id' && !scope.has(n.name) && this.globalScope.has(n.name) && bodyText.includes(`"kind":"id","name":${JSON.stringify(n.name)}`)) {
-        this.libcFail('reference parameters', `the global "${n.name}" is passed by reference and also used in the function or in a function it calls; the simulator copies values in and out, so the two views can differ inside the function`, 0);
+      let root: ExprNode = n;
+      while (root.kind === 'index' || root.kind === 'member') root = root.obj;
+      if (root.kind === 'id' && !scope.has(root.name) && this.globalScope.has(root.name) && bodyText.includes(`"kind":"id","name":${JSON.stringify(root.name)}`)) {
+        this.libcFail('reference parameters', `the global "${root.name}" is passed by reference (as a whole or through an element or member) and also used in the function or in a function it calls; the simulator copies values in and out, so the two views can differ inside the function`, 0);
       }
     });
   }
