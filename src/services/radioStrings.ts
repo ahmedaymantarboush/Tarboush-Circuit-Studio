@@ -1,0 +1,58 @@
+// Plain words for the Wi-Fi and Bluetooth panel. English is the source; Arabic is everyday wording.
+import type { WifiAuth, WifiConnState, PacketProto } from '../simulation/radio/types';
+
+export const REN = {
+  title: 'Wi-Fi and Bluetooth', close: 'Close', tabWifi: 'Wi-Fi', tabBle: 'Bluetooth LE',
+  simBanner: 'Simulated', simNote: 'Simulated (generic-model), not a real-device measurement',
+  bleNote: 'This is a simulated Bluetooth LE only. It does not use your computer\u2019s Bluetooth.',
+  status: 'Status', network: 'Network', ip: 'IP address', gateway: 'Gateway', channel: 'Channel', signal: 'Signal', mode: 'Mode', lastError: 'Last problem', none: 'None',
+  modeOff: 'Off', modeSta: 'Connects to a network', modeAp: 'Is a network (access point)', modeApsta: 'Both',
+  networks: 'Networks found', noNetworks: 'No networks found yet.', packets: 'Packets (simulated)', noPackets: 'No packets yet.',
+  time: 'Time', direction: 'Direction', kind: 'Type', what: 'What', sent: 'sent', received: 'received', showLast: 'Showing the last {0} packets.',
+  sStrong: 'Strong', sGood: 'Good', sWeak: 'Weak', hidden: 'hidden network', scenario: 'scenario value',
+  role: 'Role', roleOff: 'Off', roleCentral: 'Looks for and connects to devices', rolePeripheral: 'Is a device others can find',
+  scanning: 'Looking for devices', advertising: 'Announcing itself', yes: 'Yes', no: 'No',
+  devices: 'Devices found', noDevices: 'No devices found yet.', connectedTo: 'Connected to', nobody: 'Nobody',
+  canConnect: 'can connect', cannotConnect: 'cannot connect', services: 'Services',
+  noRadio: 'Wi-Fi and Bluetooth are not available for this project yet.',
+  cOff: 'Wi-Fi is off', cIdle: 'Wi-Fi is on, not connected', cScanning: 'Looking for networks…', cConnecting: 'Connecting…', cConnected: 'Connected', cFailed: 'Could not connect', cDisconnected: 'Disconnected',
+  r1: 'Unknown reason', r2: 'Sign-in expired', r3: 'The network disconnected', r8: 'The network disconnected', r15: 'Password check timed out', r200: 'Lost the signal', r201: 'No network with that name was found', r202: 'Wrong password, or sign-in failed', r203: 'The network refused the connection', r204: 'Password check timed out', r205: 'Connection failed', rOther: 'Problem code {0}',
+  aOpen: 'Open (no password)', aWep: 'WEP', aWpa: 'WPA', aWpa2: 'WPA2', aWpa3: 'WPA3', aWpa23: 'WPA2/WPA3',
+  pWifi: 'Wi-Fi', pDhcp: 'DHCP', pDns: 'DNS', pHttp: 'HTTP', pNtp: 'Time (NTP)', pBleLl: 'BLE link', pBleAtt: 'BLE data',
+} as const;
+export type RKey = keyof typeof REN;
+
+export const RAR: Record<RKey, string> = {
+  title: 'الواي فاي والبلوتوث', close: 'إغلاق', tabWifi: 'واي فاي', tabBle: 'بلوتوث LE',
+  simBanner: 'محاكاة', simNote: 'محاكاة (نموذج عام)، مش قياس من جهاز حقيقي',
+  bleNote: 'ده بلوتوث LE محاكاة بس. مش بيستخدم البلوتوث بتاع جهازك.',
+  status: 'الحالة', network: 'الشبكة', ip: 'عنوان IP', gateway: 'البوابة', channel: 'القناة', signal: 'الإشارة', mode: 'الوضع', lastError: 'آخر مشكلة', none: 'مفيش',
+  modeOff: 'مقفول', modeSta: 'بيتصل بشبكة', modeAp: 'هو نفسه شبكة (نقطة وصول)', modeApsta: 'الاتنين',
+  networks: 'الشبكات اللي اتلقت', noNetworks: 'لسه ما اتلقتش شبكات.', packets: 'الحزم (محاكاة)', noPackets: 'لسه مفيش حزم.',
+  time: 'الوقت', direction: 'الاتجاه', kind: 'النوع', what: 'إيه ده', sent: 'اتبعتت', received: 'اتستلمت', showLast: 'بيظهر آخر {0} حزمة.',
+  sStrong: 'قوية', sGood: 'كويسة', sWeak: 'ضعيفة', hidden: 'شبكة مخفية', scenario: 'قيمة من السيناريو',
+  role: 'الدور', roleOff: 'مقفول', roleCentral: 'بيدوّر على أجهزة ويتصل بيها', rolePeripheral: 'جهاز غيره يقدر يلاقيه',
+  scanning: 'بيدوّر على أجهزة', advertising: 'بيعلن عن نفسه', yes: 'أيوه', no: 'لأ',
+  devices: 'الأجهزة اللي اتلقت', noDevices: 'لسه ما اتلقتش أجهزة.', connectedTo: 'متصل بـ', nobody: 'حد',
+  canConnect: 'ينفع يتصل بيه', cannotConnect: 'مينفعش يتصل بيه', services: 'الخدمات',
+  noRadio: 'الواي فاي والبلوتوث لسه مش متاحين للمشروع ده.',
+  cOff: 'الواي فاي مقفول', cIdle: 'الواي فاي شغال ومش متصل', cScanning: 'بيدوّر على شبكات…', cConnecting: 'بيتصل…', cConnected: 'متصل', cFailed: 'معرفش يتصل', cDisconnected: 'اتفصل',
+  r1: 'سبب مجهول', r2: 'تسجيل الدخول انتهى', r3: 'الشبكة فصلت', r8: 'الشبكة فصلت', r15: 'فحص كلمة السر خد وقت طويل', r200: 'الإشارة اتقطعت', r201: 'مفيش شبكة بالاسم ده', r202: 'كلمة السر غلط، أو تسجيل الدخول فشل', r203: 'الشبكة رفضت الاتصال', r204: 'فحص كلمة السر خد وقت طويل', r205: 'الاتصال فشل', rOther: 'كود المشكلة {0}',
+  aOpen: 'مفتوحة (من غير كلمة سر)', aWep: 'WEP', aWpa: 'WPA', aWpa2: 'WPA2', aWpa3: 'WPA3', aWpa23: 'WPA2/WPA3',
+  pWifi: 'واي فاي', pDhcp: 'DHCP', pDns: 'DNS', pHttp: 'HTTP', pNtp: 'الوقت (NTP)', pBleLl: 'رابط BLE', pBleAtt: 'بيانات BLE',
+};
+
+export function makeRT(lang: string | undefined) {
+  const table: Record<RKey, string> = lang === 'AR' ? RAR : (REN as Record<RKey, string>);
+  return (k: RKey, ...v: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => v[Number(i)] ?? '');
+}
+export type RT = ReturnType<typeof makeRT>;
+
+const CONN: Record<WifiConnState, RKey> = { off: 'cOff', idle: 'cIdle', scanning: 'cScanning', connecting: 'cConnecting', connected: 'cConnected', failed: 'cFailed', disconnected: 'cDisconnected' };
+export const connLabel = (t: RT, c: WifiConnState) => t(CONN[c]);
+export const reasonLabel = (t: RT, code: number | null) => (code === null ? t('none') : ((`r${code}` in REN) ? t(`r${code}` as RKey) : t('rOther', String(code))));
+const AUTH: Record<WifiAuth, RKey> = { open: 'aOpen', wep: 'aWep', 'wpa-psk': 'aWpa', 'wpa2-psk': 'aWpa2', 'wpa3-psk': 'aWpa3', 'wpa2-wpa3-psk': 'aWpa23' };
+export const authLabel = (t: RT, a: WifiAuth) => t(AUTH[a]);
+const PROTO: Record<PacketProto, RKey> = { 'wifi-mgmt': 'pWifi', dhcp: 'pDhcp', dns: 'pDns', http: 'pHttp', ntp: 'pNtp', 'ble-ll': 'pBleLl', 'ble-att': 'pBleAtt' };
+export const protoLabel = (t: RT, p: PacketProto) => t(PROTO[p]);
+export const signalLabel = (t: RT, rssi: number | null) => (rssi === null ? t('none') : `${rssi >= -60 ? t('sStrong') : rssi >= -75 ? t('sGood') : t('sWeak')} (${rssi} dBm)`);
