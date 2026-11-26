@@ -5,6 +5,11 @@
 export interface RiskInput { path: string; before: string | null; after: string | null }
 export interface RiskFlags { network: string[]; files: string[] }
 
+// 'import sys, socket as s' and 'import machine, network': the module may follow up to 8 other names (bounded, so it stays linear)
+const IMPORT_LIST = String.raw`(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*){0,8}`;
+const NET_MODS = String.raw`socket\w*|socks|ssl|requests|urllib\w*|http|ftplib|smtplib|telnetlib|websockets?|aiohttp|httpx|paho|network|usocket|umqtt`;
+const FILE_MODS = String.raw`os|io|glob|pathlib|tempfile|fileinput|pty|ctypes|shutil|subprocess`;
+
 const NETWORK = new RegExp([
   String.raw`\b(?:https?|ftps?|sftp|wss?|mqtts?|tcp|udp):\/\/[^\s"'<>)]+`,
   String.raw`\b(?:WiFi\s*\.\s*begin|WiFiClientSecure|WiFiClient|WiFiUDP|HTTPClient|esp_http_client\w*|esp_wifi\w*|esp_netif\w*|PubSubClient|AsyncMqtt\w*|urequests|network\s*\.\s*WLAN|WebSocket\w*|XMLHttpRequest|usocket|ArduinoOTA|WebServer|AsyncWebServer|esp_now\w*|Update\s*\.\s*begin)\b`,
@@ -17,7 +22,7 @@ const NETWORK = new RegExp([
   String.raw`\b(?:client|mqtt\w*|http\w*|sock\w*)\s*\.\s*connect\s*\(`,
   String.raw`\bfetch\s*\(`,
   // importing a network module is itself a flag, so an alias (import socket as s) or a from-import cannot hide the later call
-  String.raw`\b(?:import|from)\s+(?:socket|ssl|requests|urllib\w*|http|ftplib|smtplib|telnetlib|websockets?|aiohttp|httpx|paho|network|usocket|umqtt)\b`,
+  String.raw`\b(?:import|from)\s+${IMPORT_LIST}(?:${NET_MODS})\b`,
 ].join('|'), 'gi');
 
 const FILES = new RegExp([
@@ -29,7 +34,7 @@ const FILES = new RegExp([
   String.raw`\bos\s*\.\s*(?:system|remove|popen|listdir|rename|rmdir|mkdir)\b`,
   String.raw`\bsubprocess\b`,
   String.raw`\b(?:eval|exec)\s*\(`,
-  String.raw`\b(?:import|from)\s+(?:os|io|glob|pathlib|tempfile|fileinput|pty|ctypes)\b`,
+  String.raw`\b(?:import|from)\s+${IMPORT_LIST}(?:${FILE_MODS})\b`,
   String.raw`\bopen\s*\(\s*[^\s)]`, // open("x") and open(path) alike
 ].join('|'), 'gi');
 
@@ -49,12 +54,14 @@ const matches = (re: RegExp, line: string): string[] => pieces(line).flatMap((p)
 // Linear: one pass over the lines, no regex across lines.
 const joinCalls = (text: string): string => {
   const out: string[] = [];
+  let last = -1; // index of the last non-blank line: blank lines between the pieces of a call do not break it
   let prevOpen = false;
   for (const line of text.split('\n')) {
     const t = line.trim();
-    if (out.length > 0 && t.length > 0 && (prevOpen || t[0] === '(' || t[0] === '.')) out[out.length - 1] += ' ' + t;
-    else out.push(line);
-    prevOpen = t.length > 0 && (t[t.length - 1] === '(' || t[t.length - 1] === '.');
+    if (t.length === 0) { out.push(line); continue; }
+    if (last >= 0 && (prevOpen || t[0] === '(' || t[0] === '.')) out[last] += ' ' + t;
+    else { out.push(line); last = out.length - 1; }
+    prevOpen = t[t.length - 1] === '(' || t[t.length - 1] === '.';
   }
   return out.join('\n');
 };

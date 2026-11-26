@@ -275,3 +275,35 @@ describe('calls split over lines and import aliases', () => {
     expect(Date.now() - t0).toBeLessThan(3000);
   });
 });
+
+describe('blank lines inside a split call, imports in lists, every module', () => {
+  const flag = (after: string, before = '') => riskFlags([{ path: 'x', before, after }]);
+  it.each(['fetch\n\n(url)', 'requests\n\n\n.get(u)', 'open(\n\n\npath)', 'os\n \n\t\n.system(c)', 'fetch\r\n\r\n(url)'])('joins across blank lines: %j', (c) => {
+    expect(flag(c).network.length + flag(c).files.length).toBe(1);
+  });
+  it.each(['import sys, socket', 'import machine, network', 'import machine, socket as s', 'import time, os', 'import json, os.path as p', 'from machine import Pin\nimport a, b, c, usocket', 'import socketserver', 'import socks'])('import in a list: %j', (c) => {
+    expect(flag(c).network.length + flag(c).files.length).toBe(1);
+  });
+  it.each(['socket', 'ssl', 'requests', 'urllib', 'urllib.request', 'urllib3', 'http', 'http.client', 'ftplib', 'smtplib', 'telnetlib', 'websocket', 'websockets', 'aiohttp', 'httpx', 'paho', 'network', 'usocket', 'umqtt', 'socketserver', 'socks'])('network module %s', (m) => {
+    expect(flag('import ' + m).network).toEqual(['x']);
+    expect(flag('from ' + m + ' import y').network).toEqual(['x']);
+    expect(flag('import sys, ' + m + ' as z').network).toEqual(['x']);
+  });
+  it.each(['os', 'io', 'glob', 'pathlib', 'tempfile', 'fileinput', 'pty', 'ctypes', 'shutil', 'subprocess'])('file module %s', (m) => {
+    expect(flag('import ' + m).files).toEqual(['x']);
+    expect(flag('from ' + m + ' import y').files).toEqual(['x']);
+    expect(flag('import sys, ' + m + ' as z').files).toEqual(['x']);
+  });
+  it('unchanged split calls and list imports stay quiet; a new one is flagged', () => {
+    const a = 'x=1\nfetch\n\n(url)\nimport sys, socket\nopen(\n\npath)\n';
+    expect(flag(a, a)).toEqual({ network: [], files: [] });
+    expect(flag(a + 'fetch\n(other)\n', a).network).toEqual(['x']);
+  });
+  it('words that only contain a module name do not flag', () => {
+    expect(flag('important osmosis\nimport sys, json, math\nfrom json import loads')).toEqual({ network: [], files: [] });
+  });
+  it('a list import with many commas stays fast', () => {
+    const t0 = Date.now(); flag('import ' + 'a, '.repeat(200000)); flag('import ' + 'a,'.repeat(200000) + 'zz');
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+});
