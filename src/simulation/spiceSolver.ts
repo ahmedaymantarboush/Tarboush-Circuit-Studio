@@ -75,6 +75,8 @@ export interface SolveOptions {
   reinitFromDcOp?: boolean;
   /** Live pixel colors per neopixel part, for the WS2812B supply-current model (engine supplies these). */
   neopixelPixels?: (compId: string) => Array<[number, number, number]> | undefined;
+  /** Internal: this call is the relay input probe (a DC solve on throwaway memory); active-low relay channels that follow a solved IN voltage stay de-energised in it. */
+  relayProbe?: boolean;
 }
 
 /** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
@@ -305,6 +307,15 @@ const BRIDGE_SPEC = {
   L293D: { rSrc: 1.4 / 0.6, rSink: 1.2 / 0.6, vsMin: 4.5, iMax: 0.6 },
 } as const;
 
+/** Active-low relay module input stage (Handsontec 4-channel guide, schematic p. 2): VCC -> R1 1 kohm -> PC817 LED (VF 1.2 V typ at 20 mA, Sharp sheet) -> indicator LED -> IN.
+ *  The indicator LED drop (2.0 V) is an assumption with no source. The 1 mA 'on' current is an assumption anchored on the PC817 note that CTR varies more below 1 mA. */
+const RELAY_R1_OHM = 1000;
+const RELAY_OPTO_VF = 1.2;
+const RELAY_LED_VF = 2.0;
+const RELAY_ON_MA = 1;
+const RELAY_NOTICE_LO_MA = 0.1;
+const RELAY_NOTICE_HI_MA = 1.5;
+
 export function solveCircuitElectricalNetwork(
   project: TcsProject,
   mcuPinDrives: McuRuntimePinMap,
@@ -467,6 +478,7 @@ export function solveCircuitElectricalNetwork(
   }
 
   // First pass: check relay coil energization using rough VCC/GND presence
+  let relayProbeV: Record<string, number> | undefined;
   for (const { comp, def } of compMap.values()) {
     if (def.behavior !== 'relay') continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
@@ -490,14 +502,45 @@ export function solveCircuitElectricalNetwork(
       // A coil needs VCC wired and not shorted to ground; an unconnected VCC pin is its own net, which is not a supply.
       const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
       const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
-      const energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
+      let energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
+      // An active-low module whose IN is not on a signal pin of a board (a battery, a source, a switch, a transistor, a board supply pin) follows the SOLVED IN voltage
+      // through its input stage. A board signal pin keeps the digital pin-drive rule (the pin voltage is the drive).
+      let onSignalPin = false;
+      for (const { board, def: bDef } of boardMap.values()) {
+        for (const p of bDef.pins) if (p.type !== 'vcc' && p.type !== 'gnd' && uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) onSignalPin = true;
+      }
+      const followsSolved = !!props.activeLow && project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === ch.inPin) || (w.to.nodeId === comp.id && w.to.pinId === ch.inPin)) && !onSignalPin;
+      if (followsSolved) {
+        energized = false;
+        if (!options.relayProbe && hasSupply) {
+          relayProbeV ??= solveCircuitElectricalNetwork(project, mcuPinDrives, {
+            capacitorVoltages: { ...memory.capacitorVoltages }, diodeVoltages: { ...memory.diodeVoltages }, capacitorCurrents: { ...memory.capacitorCurrents },
+            inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec, behaviors: {},
+          }, dtSec, customBoards, customComponents, { ...options, dcOp: true, relayProbe: true }).nodeVoltages;
+          const vcc = relayProbeV[`${comp.id}:VCC`];
+          const vin = relayProbeV[`${comp.id}:${ch.inPin}`];
+          if (Number.isFinite(vcc) && Number.isFinite(vin)) {
+            const ifMa = Math.round(((vcc - vin - RELAY_OPTO_VF - RELAY_LED_VF) / RELAY_R1_OHM) * 1e9) / 1e6; // mA, rounded so 3.3 V - 3.2 V is exactly 0.1 mA
+            energized = ifMa >= RELAY_ON_MA;
+            if (ifMa >= RELAY_NOTICE_LO_MA && ifMa < RELAY_NOTICE_HI_MA) {
+              faults.push({
+                id: `relay-in-threshold-${comp.id}${ch.n}`,
+                severity: 'warning',
+                title: `${comp.label ?? comp.id}: relay input current ${ifMa.toFixed(2)} mA is near the switching threshold`,
+                detail: `This active-low module is modelled as VCC, a 1 kohm resistor, the optocoupler LED (1.2 V, PC817 sheet) and an indicator LED assumed to drop 2.0 V, into IN. The coil is taken as on at 1 mA or more of input current (assumption: the PC817 sheet says the current transfer ratio varies more below 1 mA). Here the input current is ${ifMa.toFixed(2)} mA, close to that line, so a real board may switch differently from this simulation.`,
+                nodeIds: [comp.id],
+              });
+            }
+          }
+        }
+      }
       // This model sets the coil from the MCU pin drive state on the IN net (and activeLow), not from the solved voltage. A drive that is not a board pin on that very net is not followed, so say so without claiming which way the relay ends up.
       if (wired(ch.inPin)) {
         let onBoardNet = false;
         for (const { board, def: bDef } of boardMap.values()) {
           for (const p of bDef.pins) if (uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) onBoardNet = true;
         }
-        if (!onBoardNet) {
+        if (!onBoardNet && !followsSolved) {
           faults.push({
             id: `relay-in-no-mcu-${comp.id}${ch.n}`,
             severity: 'warning',
@@ -886,10 +929,11 @@ export function solveCircuitElectricalNetwork(
         p: def.behavior === 'mosfet-p',
       });
     } else if (def.behavior === 'level-shifter') {
-      // SparkFun BOB-12009 topology (4x BSS138 + 10k pull-ups, sparkfun datasheet BSS138.pdf):
-      // gate to LV, source to LVx, drain to HVx. BSS138: Vgs(th) 0.8-1.5 V (typ 1.3), Rds(on) 3.5 ohm max @ Vgs=4.5 V.
+      // SparkFun BOB-12009 topology (4x BSS138 + 10k pull-ups, schematic V13): gate to LV, source to LVx, drain to HVx.
+      // BSS138 sheet (Fairchild, linked by SparkFun): Vgs(th) 0.8 / 1.3 typ / 1.5 V at 1 mA; Rds(on) 6.0 ohm MAX at Vgs=4.5 V, 1.0 ohm typ (3.5 ohm max is the 10 V row).
+      // The model uses the 4.5 V maximum, a conservative stated choice.
       const vth = 1.3;
-      const kp = 1 / (3.5 * Math.max(0.5, 4.5 - vth));
+      const kp = 1 / (6.0 * Math.max(0.5, 4.5 - vth));
       const nLV = getNetIdx(pinEndpointKey(comp.id, 'LV'));
       for (const ch of [1, 2, 3, 4]) {
         mosfetList.push({

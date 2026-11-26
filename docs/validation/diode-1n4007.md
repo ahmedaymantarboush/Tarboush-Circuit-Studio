@@ -25,6 +25,7 @@ A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ide
 - `src/__tests__/diodeCards.test.ts` - "reverse leakage at 5 V is far below the 5 uA datasheet maximum at rated voltage".
 - `src/__tests__/diodeCards.test.ts` - "catalog spec shows the datasheet 1.1 V maximum at 1 A, 1000 V and 1 A".
 - `src/__tests__/flyback.test.ts` - "a 1N4007 across the motor, cathode to the supply, silences it".
+- `src/__tests__/diodeCards.test.ts` - "1N4007 at about 1 mA is 0.675 V and at about 100 mA is 0.889 V" (pins the n = 1.8 fit at a second current).
 
 ## Known limits
 

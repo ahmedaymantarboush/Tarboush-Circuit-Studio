@@ -8,7 +8,7 @@ import { SimulationEngine } from '../simulation/simulationEngine';
 
 const sample = () => normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === 'avr-uno-lcd-servo')!.project))).project;
 /** relay on VCC=5V, GND, IN pins on D7 (and D8 for IN2); COM at 5 V, NO to a 1k resistor to GND. Returns NO node voltages. */
-const build = (kind: 'relay-1ch' | 'relay-2ch', code: string, props: Record<string, unknown> = {}, noVcc = false) => {
+const build = (kind: 'relay-1ch' | 'relay-2ch', code: string, props: Record<string, unknown> = {}, noVcc = false, inPin?: string) => {
   const p = sample();
   p.components = p.components.filter((c) => c.id !== 'lcd1' && c.id !== 'srv1');
   p.wires = p.wires.filter((w) => !['lcd1', 'srv1'].includes(w.from.nodeId) && !['lcd1', 'srv1'].includes(w.to.nodeId));
@@ -21,7 +21,7 @@ const build = (kind: 'relay-1ch' | 'relay-2ch', code: string, props: Record<stri
   chans.forEach((n, i) => {
     const s = n === 0 ? '' : String(n);
     p.components.push({ id: `r${i}`, kind: 'resistor', x: 0, y: 0, props: { resistance: 1000 } } as never);
-    w(`in${i}`, [b, i === 0 ? 'D7' : 'D8'], ['ry', n === 0 ? 'IN' : `IN${n}`]);
+    w(`in${i}`, [b, inPin ?? (i === 0 ? 'D7' : 'D8')], ['ry', n === 0 ? 'IN' : `IN${n}`]);
     w(`c${i}`, [b, '5V'], ['ry', `COM${s}`]);
     w(`n${i}`, ['ry', `NO${s}`], [`r${i}`, 'A']);
     w(`gr${i}`, [`r${i}`, 'B'], [b, 'GND']);
@@ -72,6 +72,31 @@ describe('relay modules', () => {
   });
 });
 
+describe('active-low relay: which IN nets follow the solved voltage', () => {
+  const ids = (e: any) => (e.latestTelemetry.faults ?? []).map((f: any) => f.id as string);
+  it('IN on a board signal pin keeps the digital rule: low closes, high opens, and no threshold notice is raised', () => {
+    const lo = build('relay-1ch', SK('digitalWrite(7, LOW);'), { activeLow: true });
+    const hi = build('relay-1ch', SK('digitalWrite(7, HIGH);'), { activeLow: true });
+    expect(lo.v(0)).toBeGreaterThan(4.9);
+    expect(hi.v(0)).toBeLessThan(0.1);
+    expect(ids(lo.e).filter((i: string) => i.startsWith('relay-in-'))).toEqual([]);
+  });
+  it('a board signal pin left as an input reads on (the solver reads an undriven input pin as 0 V, so this equals the digital rule)', () => {
+    expect(build('relay-1ch', 'void setup(){ pinMode(7, INPUT); } void loop(){}', { activeLow: true }).v(0)).toBeGreaterThan(4.9);
+  });
+  it('IN on the board 5V pin follows the solved voltage: off', () => {
+    expect(build('relay-1ch', SK(''), { activeLow: true }, false, '5V').v(0)).toBeLessThan(0.1);
+  });
+  it('IN on the board GND pin follows the solved voltage: on', () => {
+    expect(build('relay-1ch', SK(''), { activeLow: true }, false, 'GND').v(0)).toBeGreaterThan(4.9);
+  });
+  it('active-low with nothing on VCC is off with no probe notice', () => {
+    const r = build('relay-1ch', SK('digitalWrite(7, LOW);'), { activeLow: true }, true);
+    expect(r.v(0)).toBeLessThan(0.1);
+    expect(ids(r.e).filter((i: string) => i.startsWith('relay-in-'))).toEqual([]);
+  });
+});
+
 describe('relay input not on an MCU pin (silent-open guard)', () => {
   const rig = (inFrom: [string, string]) => run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch' }, { id: 'rl', kind: 'resistor', props: { resistance: 1000 } }], [
     wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', inFrom, ['ry', 'IN']),
@@ -87,12 +112,13 @@ describe('relay input not on an MCU pin (silent-open guard)', () => {
     expect(f.some((x) => x.id.startsWith('relay-in-no-mcu'))).toBe(false);
   });
   const detailOf = (t: any, id: string) => String(t.faults?.find((f: { id: string }) => f.id === id)?.detail ?? '');
-  it('the text never claims the coil or contact state: activeLow with IN on a 5 V source shows energized, and the text still does not say off or open', () => {
+  it('the text never claims the coil or contact state: the default mode with IN on a 5 V source gives a warning that does not say off or open; active-low now follows the solved voltage (off at 5 V) and raises no such warning', () => {
     const run2 = (props: Record<string, unknown>) => run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch', props }], [
       wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', ['v', 'OUT'], ['ry', 'IN'])]), 5).tel as any;
     const low = run2({ activeLow: true });
-    expect(low.componentStates.ry.energized).toBe(true);
-    const d = detailOf(low, 'relay-in-no-mcu-ry');
+    expect(low.componentStates.ry.energized).toBe(false); // IN at the supply: no input current, so the active-low coil is off (see relayInput.test.ts)
+    expect(detailOf(low, 'relay-in-no-mcu-ry')).toBe('');
+    const d = detailOf(run2({}), 'relay-in-no-mcu-ry');
     expect(d.length).toBeGreaterThan(0);
     expect(d).not.toMatch(/stays off|stays open|contact open|never/i);
     expect(d).toMatch(/pin drive/);

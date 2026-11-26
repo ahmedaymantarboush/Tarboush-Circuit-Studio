@@ -260,8 +260,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     '#1d4ed8',
     twoPin('+ (A)', '- (K)'),
     'capacitor',
-    'https://www.nichicon.co.jp/english/products/pdfs/e-uvr.pdf',
-    { Capacitance: '10 µF – 4700 µF', Polarized: 'Yes', ESR: '0.2 Ω' },
+    'https://www.nichicon.com/getmedia/fbce3bfe-2a92-4d81-8c8d-1bee760e082f/e-uvr.pdf',
+    { Capacitance: '1 to 22000 µF (UVR series)', Tolerance: '±20 % at 120 Hz, 20 °C', 'tan δ': '0.08 to 0.28 max at 120 Hz (6.3 to 100 V ratings)', Polarized: 'Yes' },
     { capacitanceUf: 100, polarized: true },
     [{ key: 'capacitanceUf', label: 'Capacitance (µF)', kind: 'number', min: 1, max: 4700, step: 10, unit: 'µF' }]
   ),
@@ -278,7 +278,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('1', '2'),
     'inductor',
     'https://www.bourns.com/docs/Product-Datasheets/srn6045.pdf',
-    { Inductance: '100 µH', DCR: '0.18 Ω', Isat: '2.2 A' },
+    { Inductance: '100 µH ±20 %', DCR: '0.494 Ω max', Irms: '0.7 A', Isat: '0.8 A' },
     { inductanceUh: 100 },
     [{ key: 'inductanceUh', label: 'Inductance (µH)', kind: 'number', min: 1, max: 10000, step: 10, unit: 'µH' }]
   ),
@@ -299,7 +299,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'potentiometer',
     'https://www.bourns.com/docs/Product-Datasheets/PTV09.pdf',
-    { TotalResistance: '10 kΩ', Taper: 'Linear (B)', Power: '0.2 W' },
+    { TotalResistance: '10 kΩ', Taper: 'Linear (B)', Power: '0.05 W' },
     { resistance: 10000, position: 0.5 },
     [
       { key: 'position', label: 'Knob Position', kind: 'slider', min: 0, max: 1, step: 0.01 },
@@ -323,7 +323,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'potentiometer',
     'https://www.bourns.com/docs/Product-Datasheets/PTL.pdf',
-    { Travel: '45 mm', Resistance: '10 kΩ' },
+    { Travel: '45 mm', Resistance: '10 kΩ', Power: '0.125 W' },
     { resistance: 10000, position: 0.5 },
     [{ key: 'position', label: 'Slider Position', kind: 'slider', min: 0, max: 1, step: 0.01 }]
   ),
@@ -725,7 +725,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
     'level-shifter',
     'https://cdn.sparkfun.com/datasheets/BreakoutBoards/BSS138.pdf',
-    { Channels: '4 Bidirectional', LowSide: '1.8V–3.6V', HighSide: '3.6V–5.5V' },
+    { Channels: '4 bidirectional', PullUps: '10 kΩ to LV and to HV on every channel', BSS138: 'VGS(th) 0.8 to 1.5 V, RDS(on) 6.0 Ω max at VGS 4.5 V' },
     {}
   ),
 
@@ -1376,7 +1376,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   makePart('l298n-driver', 'L298N Dual H-Bridge Motor Driver', 'L298N', 'Motors & Actuators', 'Dual full-bridge driver for 2 DC motors or 1 bipolar stepper.', 'pcb-module', 148, 136, '#991b1b', [{ id: 'ENA', label: 'ENA', side: 'left', offset: 20, type: 'pwm' }, { id: 'IN1', label: 'IN1', side: 'left', offset: 36, type: 'gpio' }, { id: 'IN2', label: 'IN2', side: 'left', offset: 52, type: 'gpio' }, { id: 'IN3', label: 'IN3', side: 'left', offset: 68, type: 'gpio' }, { id: 'IN4', label: 'IN4', side: 'left', offset: 84, type: 'gpio' }, { id: 'ENB', label: 'ENB', side: 'left', offset: 100, type: 'pwm' }, { id: 'GND', label: 'GND', side: 'left', offset: 116, type: 'gnd' }, { id: 'V12', label: '+12V', side: 'right', offset: 20, type: 'vcc' }, { id: 'V5', label: '+5V', side: 'right', offset: 36, type: 'vcc' }, { id: 'OUT1', label: 'OUT1', side: 'right', offset: 56, type: 'passive' }, { id: 'OUT2', label: 'OUT2', side: 'right', offset: 74, type: 'passive' }, { id: 'OUT3', label: 'OUT3', side: 'right', offset: 94, type: 'passive' }, { id: 'OUT4', label: 'OUT4', side: 'right', offset: 112, type: 'passive' }], 'h-bridge', 'https://www.st.com/resource/en/datasheet/l298.pdf', { Channels: '2 H-Bridge', PeakCurrent: '2A/ch' }, {}),
   makePart('l293d', 'L293D Quad Half-H Driver IC', 'L293D', 'Motors & Actuators', '16-pin DIP dual DC motor driver with internal clamp diodes.', 'dip-ic', 124, dipL293d.height, '#18181b', dipL293d.pins, 'h-bridge', 'https://www.ti.com/lit/ds/symlink/l293.pdf', { Current: '600 mA/ch', Supply: '4.5V–36V' }, {}),
   makePart('pca9685', 'PCA9685 16-Ch 12-Bit PWM Servo Driver', 'PCA9685', 'Motors & Actuators', 'I2C (0x40) 16-channel PWM servo controller.', 'pcb-module', 142, 94, '#1e3a8a', [{ id: 'GND', label: 'GND', side: 'left', offset: 20, type: 'gnd' }, { id: 'VCC', label: 'VCC', side: 'left', offset: 36, type: 'vcc' }, { id: 'SCL', label: 'SCL', side: 'left', offset: 52, type: 'i2c_scl' }, { id: 'SDA', label: 'SDA', side: 'left', offset: 68, type: 'i2c_sda' }], 'i2c-device', 'https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf', { Channels: '16', Resolution: '12-bit', I2C: '0x40' }, {}, undefined, { i2cAddress: 0x40 }),
-  makePart('relay-1ch', '5V 1-Channel Relay Module', 'SRD-05VDC-SL-C', 'Motors & Actuators', 'Opto-isolated SPDT mechanical relay with live COM-NO/NC switching.', 'pcb-module', 128, 96, '#0284c7', [{ id: 'VCC', label: 'VCC', side: 'left', offset: 20, type: 'vcc' }, { id: 'IN', label: 'IN', side: 'left', offset: 44, type: 'gpio' }, { id: 'GND', label: 'GND', side: 'left', offset: 68, type: 'gnd' }, { id: 'NO', label: 'NO', side: 'right', offset: 20, type: 'passive' }, { id: 'COM', label: 'COM', side: 'right', offset: 44, type: 'passive' }, { id: 'NC', label: 'NC', side: 'right', offset: 68, type: 'passive' }], 'relay', 'https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-Datasheet.pdf', { Coil: '5V DC 70mA', Contact: '10A 250VAC' }, { energized: false, activeLow: false }, [{ key: 'activeLow', label: 'Active-LOW Trigger', kind: 'toggle' }]),
+  makePart('relay-1ch', '5V 1-Channel Relay Module', 'SRD-05VDC-SL-C', 'Motors & Actuators', 'Opto-isolated SPDT mechanical relay with live COM-NO/NC switching.', 'pcb-module', 128, 96, '#0284c7', [{ id: 'VCC', label: 'VCC', side: 'left', offset: 20, type: 'vcc' }, { id: 'IN', label: 'IN', side: 'left', offset: 44, type: 'gpio' }, { id: 'GND', label: 'GND', side: 'left', offset: 68, type: 'gnd' }, { id: 'NO', label: 'NO', side: 'right', offset: 20, type: 'passive' }, { id: 'COM', label: 'COM', side: 'right', offset: 44, type: 'passive' }, { id: 'NC', label: 'NC', side: 'right', offset: 68, type: 'passive' }], 'relay', 'https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-Datasheet.pdf', { Coil: '5V DC 71.4mA, 70 ohm', Contact: '10A 250VAC' }, { energized: false, activeLow: false }, [{ key: 'activeLow', label: 'Active-LOW Trigger', kind: 'toggle' }]),
   makePart('relay-2ch', '5V 2-Channel Relay Module', 'RELAY-2CH', 'Motors & Actuators', 'Two-channel relay board for AC/DC load control. Each channel has COM and NO contacts only (this part has no NC pins); each coil follows its own IN pin.', 'pcb-module', 136, 118, '#0369a1', [{ id: 'VCC', label: 'VCC', side: 'left', offset: 20, type: 'vcc' }, { id: 'IN1', label: 'IN1', side: 'left', offset: 42, type: 'gpio' }, { id: 'IN2', label: 'IN2', side: 'left', offset: 64, type: 'gpio' }, { id: 'GND', label: 'GND', side: 'left', offset: 86, type: 'gnd' }, { id: 'COM1', label: 'COM1', side: 'right', offset: 24, type: 'passive' }, { id: 'NO1', label: 'NO1', side: 'right', offset: 44, type: 'passive' }, { id: 'COM2', label: 'COM2', side: 'right', offset: 72, type: 'passive' }, { id: 'NO2', label: 'NO2', side: 'right', offset: 92, type: 'passive' }], 'relay', 'https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-Datasheet.pdf', { Channels: '2', Contact: '10A' }, { activeLow: false }, [{ key: 'activeLow', label: 'Active-LOW Trigger', kind: 'toggle' }]),
   makePart('solenoid-5v', '5V Push-Pull Solenoid', 'SOL-5V', 'Motors & Actuators', 'Linear electromagnetic solenoid actuator.', 'motor', 108, 66, '#475569', twoPin('+', '-'), 'dc-motor', 'https://www.adafruit.com/product/2776', { Force: '0.8 N', Supply: '5V' }, {}),
   makePart('buzzer-passive', 'Passive Piezo Buzzer (Tone)', 'PIEZO-PAS', 'Motors & Actuators', 'Tone/PWM piezo transducer with optional Web Audio playback.', 'motor', 76, 62, '#18181b', twoPin('+', '-'), 'buzzer', 'https://www.murata.com/en-us/products/sound/piezo-sounder', { Frequency: '20Hz–10kHz', Sound: '85 dB' }, { active: false, soundEnabled: true }, [{ key: 'soundEnabled', label: 'Play Audio Sound', kind: 'toggle' }]),

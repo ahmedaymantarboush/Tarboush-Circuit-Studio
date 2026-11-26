@@ -24,6 +24,7 @@ A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ide
 - `src/__tests__/diodeCards.test.ts` - "forward voltage at 10 mA is below the datasheet maximum of 1 V".
 - `src/__tests__/diodeCards.test.ts` - "reverse leakage at 5 V is far below the 5 uA datasheet maximum at 75 V".
 - `src/__tests__/diodeCards.test.ts` - "catalog spec shows the datasheet forward-voltage maximum and continuous current, not the old 0.72 V / 200 mA".
+- `src/__tests__/diodeCards.test.ts` - "1N4148 at about 1 mA is 0.625 V and at about 100 mA is 0.839 V" (pins the n = 1.8 fit at a second current).
 
 ## Known limits
 

@@ -737,6 +737,78 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "VRRM 1000 V, IO 0.8 A (0.5 A on the small pad), VF typ 0.93 V and max 1.1 V per element at 0.8 A, IFSM 30 A, IR max 5 uA at 1000 V, CT 8 pF, pins 1 +, 2 ~, 3 -, 4 ~. Used for the bridge-rectifier spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PTV09 series 9 mm potentiometer datasheet (Bourns)",
+      "url": "https://www.bourns.com/docs/Product-Datasheets/PTV09.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Taper linear and audio, standard resistance range 1 kohm to 1 Mohm, tolerance +/-20 percent, residual resistance 500 ohm or +/-1 percent max, power rating 0.05 W (linear), max operating voltage 20 VDC. Used for the potentiometer spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PTL series slide potentiometer datasheet (Bourns)",
+      "url": "https://www.bourns.com/docs/Product-Datasheets/PTL.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Linear taper, tolerance +/-20 percent, 45 mm travel: residual resistance 20 ohm max and power rating 0.125 W (linear). Used for the slide-potentiometer spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "4 Channel 5V Optical Isolated Relay Module user guide (Handson Technology)",
+      "url": "https://www.handsontec.com/dataspecs/4Ch-relay.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "LOW level trigger board; per channel VCC to R1 to optocoupler pin 1, optocoupler pin 2 through an indicator LED to IN, phototransistor to a driver transistor, coil on JD-VCC with a flyback diode; R1 1000 ohm; digital inputs active LOW. R2 and the indicator LED colour are not printed. Used for the active-low relay input stage. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PC817 series photocoupler datasheet (Sharp)",
+      "url": "https://global.sharp/products/device/lineup/data/pdf/datasheet/PC817XxNSZ1B_e.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Forward voltage 1.2 V typ and 1.4 V max at IF 20 mA; collector current 2.5 to 30 mA at IF 5 mA and VCE 5 V; design note that CTR variation may increase at IF below 1 mA. Used for the relay input stage and its 1 mA assumption. Referenced not copied; parameters only."
+    },
+    {
+      "name": "SRD-05VDC-SL-C relay datasheet (Songle, hosted by Circuit Basics)",
+      "url": "https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Coil code 05, high sensitivity: 71.4 mA, 70 ohm +/-10 percent, pull-in 75 percent max of nominal, drop-out 10 percent min; operate time 10 ms max, release 5 ms max; contact resistance 100 mohm max; 10 A contacts. Referenced not copied; parameters only."
+    },
+    {
+      "name": "SRN6045 series semi-shielded power inductors (Bourns)",
+      "url": "https://www.bourns.com/docs/Product-Datasheets/srn6045.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Row SRN6045-101M: 100 uH, tolerance 20 percent, Q 22 ref, test frequency 0.796 MHz, SRF 5 MHz typ, DCR 0.494 ohm max, Irms 0.7 A, Isat 0.8 A (inductance drops 30 percent at Isat). Referenced not copied; parameters only."
+    },
+    {
+      "name": "BSS138 N-channel logic level MOSFET datasheet (Fairchild, as hosted by SparkFun)",
+      "url": "https://cdn.sparkfun.com/datasheets/BreakoutBoards/BSS138.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VGS(th) 0.8 min, 1.3 typ, 1.5 max V at ID 1 mA; RDS(on) 0.7 typ and 3.5 max ohm at VGS 10 V, 1.0 typ and 6.0 max ohm at VGS 4.5 V (ID 0.22 A); body diode VSD 1.4 V max. Referenced not copied; parameters only."
+    },
+    {
+      "name": "SparkFun Logic Level Converter Bi-Directional BOB-12009 schematic V13",
+      "url": "https://cdn.sparkfun.com/assets/1/b/c/3/c/522637c5757b7fdc5d8b456b.pdf",
+      "licence": "CC-BY-SA-3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Copyleft (share-alike). Read for topology only: per channel one BSS138, gate to LV, 10k from LVn to LV, 10k from HVn to HV. No file, drawing or text copied."
+    },
+    {
+      "name": "UVR series aluminum electrolytic capacitors (Nichicon CAT.8100M)",
+      "url": "https://www.nichicon.com/getmedia/fbce3bfe-2a92-4d81-8c8d-1bee760e082f/e-uvr.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Rated voltage 6.3 to 450 V, capacitance 1 to 22000 uF, tolerance +/-20 percent at 120 Hz 20 C, tan delta max 0.08 to 0.28 for 6.3 to 100 V at 120 Hz (no ESR figure), leakage 0.03CV after 1 minute. Referenced not copied; parameters only. The previous catalog link (nichicon.co.jp) returned an HTML page, not the sheet."
     }
   ]
 }
