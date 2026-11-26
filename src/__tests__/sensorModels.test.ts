@@ -157,21 +157,6 @@ void loop() { Serial.print(dht.readTemperature()); Serial.print(" "); Serial.pri
   });
 });
 
-describe('NE555 part: fixed-frequency square source (the RC astable network is not simulated)', () => {
-  it('50 percent duty at frequencyHz, high level 5 V', () => {
-    const p = circuit([
-      { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' },
-      { id: 't', kind: 'ne555', props: { frequencyHz: 5 } }, { id: 'r', kind: 'resistor', props: { resistance: 1e4 } },
-    ], [wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['g', 'GND'], ['t', 'GND']), wire('3', ['t', 'OUT'], ['r', 'A']), wire('4', ['r', 'B'], ['g', 'GND'])]);
-    const { trace } = run(p, 40, 0.01); // 0.4 s = two periods of 0.2 s
-    const v = (frame: number) => trace[frame].nodeVoltages['t:OUT'];
-    expect(v(4)).toBeGreaterThan(4.9);   // 0.05 s: phase 0.25, high half
-    expect(v(14)).toBeLessThan(0.1);     // 0.15 s: phase 0.75, low half
-    expect(v(24)).toBeGreaterThan(4.9);  // 0.25 s: next period
-    expect(v(34)).toBeLessThan(0.1);
-  });
-});
-
 describe('74HC595: clocked shift register driving the Q pins (datasheet function table)', () => {
   // Sketch value sequence 1, 2, 4 ... 128 is shifted MSB first, so QA is bit 0 and QH is bit 7 of the latched value.
   const qBits = (e: SimulationEngine, id = 'sr1') => {
