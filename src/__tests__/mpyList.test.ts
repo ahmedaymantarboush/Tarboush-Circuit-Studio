@@ -104,3 +104,126 @@ describe('range edge cases and keywords', () => {
     expect(run('d = [1, 2, 3]\nd.insert(-1, 9)\nprint(d)\ne = [10, 9, 1]\ne.sort()\nprint(e)').out).toEqual(['[1, 2, 9, 3]', '[1, 9, 10]']);
   });
 });
+
+describe('list size and print guards', () => {
+  it('a huge repeat is refused loudly and gives an empty list', () => {
+    const r = run('z = [0] * 1000000000\nprint(len(z))');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/list repeat/);
+  });
+  it('a non-finite repeat count is refused', () => {
+    expect(run('z = [0] * (1 / 0)\nprint(1)').notices.join('|')).toMatch(/list repeat|division|zero/i);
+  });
+  it('a repeat that fits still works at the limit', () => {
+    expect(run('z = [0] * 10000\nprint(len(z))').out).toEqual(['10000']);
+  });
+  it('append stops at the limit with a notice', () => {
+    const r = run('z = [0] * 10000\nz.append(1)\nprint(len(z))');
+    expect(r.out).toEqual(['10000']);
+    expect(r.notices.join('|')).toMatch(/list append/);
+  });
+  it('extend and insert stop at the limit with a notice', () => {
+    const r = run('z = [0] * 10000\nz.extend([1])\nz.insert(0, 1)\nprint(len(z))');
+    expect(r.out).toEqual(['10000']);
+    expect(r.notices.join('|')).toMatch(/list extend/);
+    expect(r.notices.join('|')).toMatch(/list insert/);
+  });
+  it('extending a list with itself does not loop forever and doubles it', () => {
+    expect(run('d = [1, 2]\nd.extend(d)\nprint(d)').out).toEqual(['[1, 2, 1, 2]']);
+  });
+  it('a self-referencing list prints with [...] and does not overflow', () => {
+    expect(run('d = [1]\nd.append(d)\nprint(d)').out).toEqual(['[1, [...]]']);
+  });
+  it('deep nesting and very long lists print bounded', () => {
+    const deep = run('d = []\nfor i in range(50):\n    d = [d]\nprint(d)').out[0];
+    expect(deep).toContain('[...]');
+    const long = run('z = [12345] * 10000\nprint(z)').out[0];
+    expect(long.length).toBeLessThan(2100);
+    expect(long.endsWith('...]')).toBe(true);
+  });
+});
+
+describe('security guards, more cases', () => {
+  it('a mutual cycle prints bounded', () => {
+    expect(run('a = [1]\nb = [a]\na.append(b)\nprint(a)').out).toEqual(['[1, [[...]]]']);
+  });
+  it('a list shared twice prints in full (not a cycle)', () => {
+    expect(run('a = [1]\nd = [a, a]\nprint(d)').out).toEqual(['[[1], [1]]']);
+  });
+  it('a shared nested DAG does not blow up the printer', () => {
+    const r = run('a = [[], [], [], [], [], [], [], [], [], []]\nfor i in range(7):\n    a = [a, a, a, a, a, a, a, a, a, a]\nprint(len(a))\nprint(a)');
+    expect(r.out[0]).toBe('10');
+    expect(r.out.length).toBe(2);
+    expect(r.out[1].length).toBeLessThan(2100);
+  });
+  it('repeat at the limit works, one past is refused', () => {
+    expect(run('z = [0, 0] * 5000\nprint(len(z))').out).toEqual(['10000']);
+    const r = run('z = [0, 0] * 5001\nprint(len(z))');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/list repeat/);
+  });
+  it('an infinite or huge float repeat count is refused', () => {
+    expect(run('n = 1e308\nz = [0] * (n * 10)\nprint(len(z))').notices.join('|')).toMatch(/list repeat/);
+    expect(run('n = 1e308\nz = [0] * n\nprint(len(z))').notices.join('|')).toMatch(/list repeat/);
+  });
+  it('a negative repeat gives an empty list', () => {
+    expect(run('z = [0] * -3\nprint(len(z))').out).toEqual(['0']);
+  });
+});
+
+describe('forms that must not silently change (expected output is real python3 output)', () => {
+  it('case 1', () => { expect(run("l = [1,2]\nif 3 not in l:\n    print('a')\nelse:\n    print('b')").out).toEqual(["a"]); });
+  it('case 2', () => { expect(run("l = [1,2]\nif 2 not in l:\n    print('a')\nelse:\n    print('b')").out).toEqual(["b"]); });
+  it('case 3', () => { expect(run("l = ['a','c']\nif 'b' in l:\n    print('y')\nelse:\n    print('n')\nif 'c' in l:\n    print('y')").out).toEqual(["n", "y"]); });
+  it('case 4', () => { expect(run("l = [1,2,3,4]\nfor i in l:\n    if i in [2,3]:\n        print(i)").out).toEqual(["2", "3"]); });
+  it('case 5', () => { expect(run("a = [1,2]\nb = a + [3]\nprint(b)\nprint(a)\na += [3]\nprint(a)").out).toEqual(["[1, 2, 3]", "[1, 2]", "[1, 2, 3]"]); });
+  it('case 6', () => { expect(run("a = [1,2]\na *= 2\nprint(a)\nprint([1] + [2])\nprint(2 * [7])").out).toEqual(["[1, 2, 1, 2]", "[1, 2]", "[7, 7]"]); });
+  it('case 7', () => { expect(run("d = [3,9,2]\nprint(max(d))\nprint(min(d))\nprint(max(4, 7))").out).toEqual(["9", "2", "7"]); });
+  it('case 8', () => { expect(run("l = []\nif not l:\n    print('empty')\nelse:\n    print('full')\nif l:\n    print('T')\nelse:\n    print('F')\nl.append(1)\nif l:\n    print('T')\nwhile l:\n    l.pop()\nprint(len(l))").out).toEqual(["empty", "F", "T", "0"]); });
+  it('case 9', () => { expect(run("print([1, 2] == [1, 2])\nprint([1, 2] != [1, 3])\nprint([[1], 2] == [[1], 2])").out).toEqual(["1", "1", "1"]); });
+  it('case 10', () => { expect(run("x = 5 if [] else 6\nprint(x)\nprint(1 if [0] else 2)").out).toEqual(["6", "1"]); });
+  it('a comprehension is named', () => {
+    expect(run('l = [1, 2]\nm = [i for i in l]\nprint(1)').notices.join('|')).toMatch(/comprehension/);
+  });
+  it('list plus a number, max of an empty list and an unmodelled operator are named', () => {
+    expect(run('a = [1]\nb = a + 1\nprint(1)').notices.join('|')).toMatch(/list \+/);
+    expect(run('a = []\nprint(max(a))').notices.join('|')).toMatch(/max/);
+    expect(run('a = [1]\nb = a - [1]\nprint(1)').notices.join('|')).toMatch(/list -/);
+  });
+  it('a string containing in, for or not is left alone', () => {
+    expect(run("print('x in y')\nprint('for a in b')\nprint('a not in b')").out).toEqual(['x in y', 'for a in b', 'a not in b']);
+  });
+});
+
+describe('conditional expression and list rebind (python3 output)', () => {
+  it('case 1', () => { expect(run("x = 5 if 0 else 6\nprint(x)").out).toEqual(["6"]); });
+  it('case 2', () => { expect(run("def f(a):\n    return a if a else 9\nprint(f(0))\nprint(f(2))").out).toEqual(["9", "2"]); });
+  it('case 3', () => { expect(run("d = []\nd = [d]\nprint(d)\nd = [1]\nd = [2, 3]\nprint(d)").out).toEqual(["[[]]", "[2, 3]"]); });
+  it('case 4', () => { expect(run("x = [] if 1 else 2\nprint(x)").out).toEqual(["[]"]); });
+  it('a conditional expression in another form is named', () => {
+    expect(run('print(1 if 1 else 2)').notices.join('|')).toMatch(/conditional expression/);
+  });
+});
+
+describe('list operator limits', () => {
+  it('list + list past the limit is refused, at the limit works', () => {
+    expect(run('a = [0] * 5000\nb = a + a\nprint(len(b))').out).toEqual(['10000']);
+    const r = run('a = [0] * 5000\nb = a + a + [1]\nprint(len(b))');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/list \+/);
+  });
+  it('list * list is named, not a repeat', () => {
+    const r = run('a = [1] * [2]\nprint(len(a))');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/list repeat/);
+  });
+  it('lists of different length are not equal (python3: False)', () => {
+    expect(run('print([1, 2] == [1, 2, 3])\nprint([1, 2, 3] == [1, 2])').out).toEqual(['0', '0']);
+  });
+  it('+= past the limit is named and leaves the list; += itself doubles it', () => {
+    const r = run('a = [0] * 6000\nb = [1] * 5000\na += b\nprint(len(a))');
+    expect(r.out).toEqual(['6000']);
+    expect(r.notices.join('|')).toMatch(/list \+=/);
+    expect(run('d = [1, 2]\nd += d\nprint(d)').out).toEqual(['[1, 2, 1, 2]']);
+  });
+});
