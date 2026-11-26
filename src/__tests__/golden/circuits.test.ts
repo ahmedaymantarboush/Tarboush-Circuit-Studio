@@ -3,6 +3,7 @@
 // turns red the moment someone fixes the solver, which tells them to flip it to a plain `it`.
 import { describe, expect, it } from 'vitest';
 import { circuit, near, run, wire } from './harness';
+import { solveCircuitElectricalNetwork, createSpiceMemory } from '../../simulation/spiceSolver';
 
 const V5 = { id: 'v', kind: 'power-5v', props: { voltage: 5 } };
 const GND = { id: 'g', kind: 'power-gnd' };
@@ -98,5 +99,52 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
       wire('1', ['v', 'OUT'], ['l', 'A']), wire('2', ['l', 'B'], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]), 5, 0.001);
     // after 1 ms the resistor node should be 5*(1-e^-1)=3.16 V, not an instant 5 V
     expect(near(trace[0].nodeVoltages['r:A'], 3.16, 0.05)).toBe(true);
+  });
+});
+
+describe('golden: BSS138 4-ch level shifter (SparkFun BOB-12009 topology)', () => {
+  const V3 = { id: 'v3', kind: 'power-3v3' };
+  const LS = { id: 'ls', kind: 'level-shifter-4ch' };
+  const rails = [
+    wire('a', ['v', 'OUT'], ['ls', 'HV']), wire('b', ['v3', 'OUT'], ['ls', 'LV']), wire('c', ['g', 'GND'], ['ls', 'GND']),
+  ];
+
+  it('idle: LV side sits at 3.3 V, HV side at 5 V (10k pull-ups, channel off)', () => {
+    const { tel } = run(circuit([V5, V3, GND, LS], rails));
+    expect(near(tel.nodeVoltages['ls:LV1'], 3.3, 0.02)).toBe(true);
+    expect(near(tel.nodeVoltages['ls:HV1'], 5, 0.02)).toBe(true);
+  });
+
+  it('low from the LV side pulls the HV side low (channel on: Vgs = LV > Vth)', () => {
+    const { tel } = run(circuit([V5, V3, GND, LS], [...rails, wire('d', ['ls', 'LV1'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['ls:LV1']).toBeLessThan(0.01);
+    expect(tel.nodeVoltages['ls:HV1']).toBeLessThan(0.2); // 10k to 5 V vs on-channel, real boards read near 0
+    expect(near(tel.nodeVoltages['ls:HV2'], 5, 0.02)).toBe(true); // other channels unaffected
+  });
+
+  it('low from the HV side pulls the LV side low (reverse conduction through the symmetric channel)', () => {
+    const { tel } = run(circuit([V5, V3, GND, LS], [...rails, wire('d', ['ls', 'HV1'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['ls:HV1']).toBeLessThan(0.01);
+    expect(tel.nodeVoltages['ls:LV1']).toBeLessThan(0.5);
+    expect(near(tel.nodeVoltages['ls:LV2'], 3.3, 0.02)).toBe(true);
+  });
+});
+
+describe('golden: WS2812B supply current (datasheet: ~1 mA quiescent + 20 mA max per lit channel)', () => {
+  const mk = (kind: string, pixels?: [number, number, number][]) =>
+    solveCircuitElectricalNetwork(
+      circuit([V5, GND, { id: 'n', kind }], [wire('1', ['v', 'OUT'], ['n', 'VCC']), wire('2', ['g', 'GND'], ['n', 'GND'])]),
+      {}, createSpiceMemory(), 0.016, [], [], { neopixelPixels: () => pixels },
+    ).totalCurrentMa;
+
+  it('single pixel: 1 mA dark, 21 mA full red, 61 mA full white', () => {
+    expect(mk('neopixel-single')).toBeCloseTo(1, 1);
+    expect(mk('neopixel-single', [[255, 0, 0]])).toBeCloseTo(21, 1);
+    expect(mk('neopixel-single', [[255, 255, 255]])).toBeCloseTo(61, 1);
+  });
+
+  it('strip-8: 8 mA all dark, 488 mA all full white (matches the 480 mA spec on the entry)', () => {
+    expect(mk('neopixel-strip-8')).toBeCloseTo(8, 1);
+    expect(mk('neopixel-strip-8', Array.from({ length: 8 }, () => [255, 255, 255] as [number, number, number]))).toBeCloseTo(488, 0);
   });
 });

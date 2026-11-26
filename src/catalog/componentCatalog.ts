@@ -715,7 +715,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'HV4', label: 'HV4', side: 'right', offset: 84, type: 'gpio' },
       { id: 'GND2', label: 'GND', side: 'right', offset: 100, type: 'gnd' },
     ],
-    'none',
+    'level-shifter',
     'https://cdn.sparkfun.com/datasheets/BreakoutBoards/BSS138.pdf',
     { Channels: '4 Bidirectional', LowSide: '1.8V–3.6V', HighSide: '3.6V–5.5V' },
     {}
@@ -836,9 +836,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'neopixel',
     'https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf',
     { LEDs: '8 x WS2812B', MaxCurrent: '480 mA' },
-    { count: 8 },
-    undefined,
-    { typicalCurrentMa: 120 }
+    { count: 8 }
   ),
   makePart(
     'neopixel-ring-16',
@@ -858,9 +856,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'neopixel',
     'https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf',
     { LEDs: '16 x WS2812B', MaxCurrent: '960 mA' },
-    { count: 16 },
-    undefined,
-    { typicalCurrentMa: 200 }
+    { count: 16 }
   ),
   makePart(
     'traffic-light',

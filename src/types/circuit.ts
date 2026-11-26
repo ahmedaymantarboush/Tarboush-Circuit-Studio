@@ -214,6 +214,7 @@ export type BehaviorModelType =
   | 'shift-register'
   | 'i2c-device'
   | 'spi-device'
+  | 'level-shifter'
   | 'uart-device'
   | 'lcd1602'
   | 'oled-ssd1306'

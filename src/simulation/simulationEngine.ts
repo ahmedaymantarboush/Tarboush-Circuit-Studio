@@ -412,7 +412,7 @@ export class SimulationEngine {
       dtMs / 1000,
       this.customBoards,
       this.customComponents,
-      { reinitFromDcOp: this.dcOpReinitPending }
+      { reinitFromDcOp: this.dcOpReinitPending, neopixelPixels: (id) => this.peripheralState.neopixels[id] }
     );
     this.dcOpReinitPending = false;
 

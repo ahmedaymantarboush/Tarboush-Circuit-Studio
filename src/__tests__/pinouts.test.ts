@@ -18,9 +18,15 @@ describe('MCU header pinouts match the real boards (same pins, same order)', () 
     expect(col('esp32-devkit-v1', 'right')).toEqual(['GPIO23', 'GPIO22', 'GPIO1', 'GPIO3', 'GPIO21', 'GPIO19', 'GPIO18', 'GPIO5', 'GPIO17', 'GPIO16', 'GPIO4', 'GPIO2', 'GPIO15', 'GND2', '3V3']);
   });
 
-  it('ESP32-S3-DevKitC-1 (J1 / J3)', () => {
-    expect(col('esp32-s3', 'left').slice(0, 14)).toEqual(['3V3', '3V3_2', 'RST', 'GPIO4', 'GPIO5', 'GPIO6', 'GPIO7', 'GPIO15', 'GPIO16', 'GPIO17', 'GPIO18', 'GPIO8', 'GPIO3', 'GPIO46']);
-    expect(col('esp32-s3', 'right').slice(0, 5)).toEqual(['GND2', 'TX', 'RX', 'GPIO1', 'GPIO2']);
+  it('ESP32-S3-DevKitC-1 (full J1 / J3, v1.1)', () => {
+    // J1 and J3 pin order per the Espressif user guide v1.1 (URL in the sources block below).
+    expect(col('esp32-s3', 'left')).toEqual(['3V3', '3V3_2', 'RST', 'GPIO4', 'GPIO5', 'GPIO6', 'GPIO7', 'GPIO15', 'GPIO16', 'GPIO17', 'GPIO18', 'GPIO8', 'GPIO3', 'GPIO46', 'GPIO9', 'GPIO10', 'GPIO11', 'GPIO12', 'GPIO13', 'GPIO14', '5V', 'GND']);
+    expect(col('esp32-s3', 'right')).toEqual(['GND2', 'TX', 'RX', 'GPIO1', 'GPIO2', 'GPIO42', 'GPIO41', 'GPIO40', 'GPIO39', 'GPIO38', 'GPIO37', 'GPIO36', 'GPIO35', 'GPIO0', 'GPIO45', 'GPIO48', 'GPIO47', 'GPIO21', 'GPIO20', 'GPIO19', 'GND3', 'GND4']);
+    expect(col('esp32-s3-n16r8', 'right')).toEqual(col('esp32-s3', 'right')); // N16R8 shares the DevKitC-1 layout
+    // v1.1 moved the on-board WS2812 RGB LED from GPIO48 (v1.0) to GPIO38
+    const s3 = MCU_CATALOG.find((b) => b.kind === 'esp32-s3')!;
+    expect(s3.pins.find((p) => p.id === 'GPIO38')!.label).toContain('RGB');
+    expect(s3.pins.find((p) => p.id === 'GPIO48')!.label).not.toContain('RGB');
   });
 
   it('AI-Thinker ESP32-CAM: two rows of 8 (not the DevKit layout)', () => {
