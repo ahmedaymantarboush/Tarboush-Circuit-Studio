@@ -54,11 +54,14 @@ interface Token {
   type: 'id' | 'num' | 'str' | 'op' | 'punct' | 'eof';
   value: string;
   line: number;
+  /** A one-character 'x' literal: a C char, not a string. */
+  chr?: boolean;
 }
 
 type ExprNode =
   | { kind: 'num'; value: number }
   | { kind: 'str'; value: string }
+  | { kind: 'chr'; value: number }
   | { kind: 'id'; name: string }
   | { kind: 'arr'; elements: ExprNode[] }
   | { kind: 'unary'; op: string; arg: ExprNode }
@@ -72,7 +75,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[] }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -125,6 +128,15 @@ class Scope extends Map<string, any> {
     return this;
   }
 }
+
+/** A C char value. Prints as its character, counts as its code in arithmetic and comparisons. NUL is kept as the number 0. */
+class CChar {
+  constructor(public code: number) {}
+  toString(): string { return String.fromCharCode(this.code); }
+  valueOf(): number { return this.code; }
+  [Symbol.toPrimitive](hint: string): string | number { return hint === 'string' ? this.toString() : this.code; }
+}
+const mkChar = (n: number): number | CChar => ((n & 0xff) === 0 ? 0 : new CChar(n & 0xff));
 
 class ReturnSignal {
   constructor(public value: any) {}
@@ -271,6 +283,7 @@ function tokenizeC(code: string): Token[] {
           if (esc === 'n') s += '\n';
           else if (esc === 'r') s += '\r';
           else if (esc === 't') s += '\t';
+          else if (esc === '0') s += '\0';
           else s += esc;
         } else {
           if (code[i] === '\n') line++;
@@ -280,7 +293,7 @@ function tokenizeC(code: string): Token[] {
       }
       i++; // closing quote
       // NUL prefix keeps a string literal like "-" or "*" from ever matching the operator of the same spelling in the parser
-      tokens.push({ type: 'str', value: `\u0000${s}`, line });
+      tokens.push({ type: 'str', value: `\u0000${s}`, line, ...(q === "'" && s.length === 1 ? { chr: true } : {}) });
       continue;
     }
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(code[i + 1] ?? ''))) {
@@ -609,7 +622,8 @@ class CParser {
       }
     }
     this.match(';');
-    return { kind: 'var', name, init, line, ...(rest.length ? { rest } : {}) };
+    const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('*') && !dims.present;
+    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   private parseStructOrArrayInit(): ExprNode {
@@ -760,13 +774,17 @@ class CParser {
       this.next();
       return { kind: 'unary', op: v, arg: this.parseUnary() };
     }
-    // Handle C cast `(int)x`
-    if (v === '(' && (C_TYPE_KEYWORDS.has(this.peek(1).value) || (this.peek(1).type === 'id' && this.peek(1).value.endsWith('_t'))) && this.peek(2).value === ')') {
-      this.next();
-      const castType = this.next().value;
-      this.next();
-      const operand = this.parseUnary();
-      return { kind: 'call', callee: { kind: 'id', name: '__cast' }, args: [{ kind: 'str', value: castType }, operand] };
+    // Handle C casts such as (int)x, (unsigned char)x, (long long)x, (const char*)x, (uint8_t*)p
+    if (v === '(') {
+      let k = 1;
+      const words: string[] = [];
+      while (this.peek(k).type === 'id' && (C_TYPE_KEYWORDS.has(this.peek(k).value) || this.peek(k).value.endsWith('_t'))) words.push(this.peek(k++).value);
+      while (words.length && (this.peek(k).value === '*' || this.peek(k).value === '&')) words.push(this.peek(k++).value);
+      if (words.length && this.peek(k).value === ')') {
+        this.pos += k + 1;
+        const operand = this.parseUnary();
+        return { kind: 'call', callee: { kind: 'id', name: '__cast' }, args: [{ kind: 'str', value: words.join(' ') }, operand] };
+      }
     }
     return this.parsePostfix();
   }
@@ -809,6 +827,7 @@ class CParser {
       return { kind: 'num', value: Number.isFinite(val) ? val : 0 };
     }
     if (t.type === 'str') {
+      if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
       return { kind: 'str', value: t.value.slice(1) };
     }
     if (t.value === '(') {
@@ -986,8 +1005,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (stmt.kind === 'fn') {
         this.functions.set(stmt.name, { params: stmt.params, body: stmt.body });
       } else if (stmt.kind === 'var') {
-        const val = stmt.init ? this.evalExpr(stmt.init, this.globalScope) : 0;
+        const val = this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, this.globalScope) : 0);
         this.globalScope.set(stmt.name, val);
+        if (stmt.isChar) this.globalScope.set(`\u0000char:${stmt.name}`, true);
         this.userGlobals.add(stmt.name);
       }
     }
@@ -1975,8 +1995,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'var': {
-        const val = stmt.init ? this.evalExpr(stmt.init, scope) : 0;
+        const val = this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
         (scope as Scope).declare(stmt.name, val);
+        if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
         return;
       }
       case 'expr': {
@@ -2065,7 +2086,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
+  /** Initial value of a declaration: a plain char variable holds a char, whatever number it was given. */
+  private declValue(stmt: StmtNode, val: any): any {
+    if (stmt.kind === 'var' && stmt.isChar) return toCharValue(val);
+    return val;
+  }
+
   private assignVar(name: string, val: any, scope: Map<string, any>): any {
+    if (typeof val === 'number' && (scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`))) val = mkChar(val);
     if (scope.has(name)) scope.set(name, val);
     else this.globalScope.set(name, val);
     return val;
@@ -2077,13 +2105,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return expr.value;
       case 'str':
         return expr.value;
+      case 'chr':
+        return mkChar(expr.value);
       case 'id':
         return this.lookupVar(expr.name, scope);
       case 'arr':
         return expr.elements.map((e) => this.evalExpr(e, scope));
       case 'unary': {
         const v = this.evalExpr(expr.arg, scope);
-        if (expr.op === '&' && expr.arg.kind === 'id' && (v === null || typeof v !== 'object')) {
+        if (expr.op === '&' && expr.arg.kind === 'id' && (v === null || typeof v !== 'object' || v instanceof CChar)) {
           // address-of a plain variable = out-parameter reference (read with .get(), write with .set())
           const name = expr.arg.name;
           return { __ref: true, get: () => this.lookupVar(name, scope), set: (x: unknown) => { this.assignVar(name, x, scope); } };
@@ -2117,6 +2147,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         switch (expr.op) {
           case '+':
             return typeof l === 'string' || typeof r === 'string' ? String(l) + String(r) : Number(l) + Number(r);
+          case '==': case '!=': {
+            // a char compares by code with a number, a char or a one-char string
+            const eq = l instanceof CChar || r instanceof CChar ? charCode(l) === charCode(r) : l == r;
+            return (expr.op === '==') === eq ? 1 : 0;
+          }
           case '-': return Number(l) - Number(r);
           case '*': return Number(l) * Number(r);
           case '/': return Number(r) === 0 ? 0 : Number(l) / Number(r);
@@ -2126,8 +2161,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '^': return Number(l) ^ Number(r);
           case '<<': return Number(l) << Number(r);
           case '>>': return Number(l) >> Number(r);
-          case '==': return l == r ? 1 : 0;
-          case '!=': return l != r ? 1 : 0;
           case '<': return l < r ? 1 : 0;
           case '<=': return l <= r ? 1 : 0;
           case '>': return l > r ? 1 : 0;
@@ -2153,7 +2186,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const arr = this.evalExpr(expr.target.obj, scope);
           const idx = Number(this.evalExpr(expr.target.idx, scope));
           if (Array.isArray(arr)) {
-            arr[idx] = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
+            const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
+            arr[idx] = (arr as any).__chr && typeof nv === 'number' ? mkChar(nv) : nv;
             return arr[idx];
           }
         }
@@ -2171,6 +2205,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'index': {
         const obj = this.evalExpr(expr.obj, scope);
         const idx = Number(this.evalExpr(expr.idx, scope));
+        if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
         return obj?.[idx] ?? 0;
       }
       case 'call':
@@ -2208,7 +2243,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === '__strbuf') {
         const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[1] ?? 0)) || 0));
         const t = String(args[0] ?? '');
-        return Array.from({ length: n }, (_, i) => (i < t.length && i < n - 1 ? t[i] : 0));
+        return Array.from({ length: n }, (_, i) => (i < t.length && i < n - 1 ? mkChar(t.charCodeAt(i)) : 0));
       }
       if (fnName === '__tag') {
         if (Array.isArray(args[0])) {
@@ -2266,7 +2301,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'var':
-        (scope as Scope).declare(stmt.name, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
+        (scope as Scope).declare(stmt.name, this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0));
+        if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
         return;
       case 'expr':
         this.evalExpr(stmt.expr, scope);
@@ -2905,7 +2941,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const total = start + text.length + (name === 'strncpy' ? Math.max(0, limit - text.length) : 1);
         const need = name === 'strncpy' ? Math.max(limit, 0) : total;
         if (need > dst.length) return this.libcFail(name, `would write ${need} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
-        for (let i = 0; i < text.length; i++) dst[start + i] = (dst as any).__chr ? text[i] : text.charCodeAt(i);
+        for (let i = 0; i < text.length; i++) dst[start + i] = (dst as any).__chr ? mkChar(text.charCodeAt(i)) : text.charCodeAt(i);
         if (name === 'strncpy') for (let i = text.length; i < limit; i++) dst[i] = 0;
         else dst[start + text.length] = 0;
         return dst;
@@ -3300,28 +3336,38 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
 /** Arduino Print semantics: integers take a base (HEX/BIN/OCT/DEC), fractional numbers take a decimal count (default 2). */
 /** C string view of a value: a JS string, or a char array up to its first NUL. Null for anything else. */
-/** Character code of a value: a one-char string (the interpreter's char literal) or a number. */
+/** Value for a char variable: numbers and one-char strings become chars. */
+function toCharValue(v: unknown): unknown {
+  if (typeof v === 'number') return mkChar(v);
+  if (typeof v === 'string' && v.length === 1) return mkChar(v.charCodeAt(0));
+  return v;
+}
+
+/** Character code of a value: a char, a one-char string or a number. */
 function charCode(v: unknown): number {
+  if (v instanceof CChar) return v.code;
   if (typeof v === 'string') return v.length ? v.charCodeAt(0) : 0;
   return Number(v ?? 0) | 0;
 }
 
-/** C cast. (char) of a number gives the one-char string the interpreter uses for chars; integer casts of a char give its code and truncate numbers. Other casts keep the value. */
+/** C cast by full type name. (char) gives a char, integer casts give codes and wrap to their width, pointer casts pass the value through (this interpreter has no raw pointers). */
 function castValue(type: string, v: unknown): unknown {
-  switch (type) {
-    case 'char':
-      return typeof v === 'number' ? String.fromCharCode(v & 0xff) : v;
-    case 'int': case 'long': case 'int32_t': case 'short': case 'int16_t': case 'int8_t':
-      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) : v;
-    case 'uint8_t': case 'byte':
-      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) & 0xff : v;
-    case 'uint16_t':
-      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) & 0xffff : v;
-    case 'uint32_t': case 'size_t': case 'unsigned':
-      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) >>> 0 : v;
-    default:
-      return v;
-  }
+  if (type.includes('*')) return v;
+  const words = type.split(' ').filter((w) => w && !['const', 'volatile', 'static', 'register'].includes(w));
+  const has = (...n: string[]) => n.some((w) => words.includes(w));
+  const num = (): number => (v instanceof CChar ? v.code : typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : Number(v)) : Number(v));
+  if (has('float', 'double')) return num();
+  if (has('bool', 'boolean')) return num() ? 1 : 0;
+  if (words.includes('char') && !has('unsigned')) return has('signed') ? ((num() << 24) >> 24) : mkChar(Math.trunc(num()));
+  if (typeof v === 'string' && v.length !== 1 && Number.isNaN(Number(v))) return v;
+  const n = Math.trunc(num());
+  if (has('uint8_t', 'byte') || (has('unsigned') && has('char'))) return n & 0xff;
+  if (has('int8_t')) return (n << 24) >> 24;
+  if (has('uint16_t') || (has('unsigned') && has('short'))) return n & 0xffff;
+  if (has('int16_t', 'short')) return (n << 16) >> 16;
+  if (has('uint32_t', 'size_t') || has('unsigned')) return n >>> 0;
+  if (has('uint64_t')) return n < 0 ? n + 2 ** 64 : n;
+  return has('int', 'long', 'int32_t', 'int64_t', 'signed') ? (has('int64_t') || words.filter((w) => w === 'long').length >= 2 ? n : n | 0) : v;
 }
 
 function cStr(v: unknown): string | null {
@@ -3329,7 +3375,7 @@ function cStr(v: unknown): string | null {
   if (Array.isArray(v)) {
     if ((v as any).__float) return null;
     let t = '';
-    for (const e of v) { const c = typeof e === 'string' ? (e.length === 1 ? e.charCodeAt(0) : NaN) : e; if (typeof c !== 'number' || !Number.isFinite(c)) return null; if ((c & 0xff) === 0) break; t += String.fromCharCode(c & 0xff); }
+    for (const e of v) { const c = e instanceof CChar ? e.code : typeof e === 'string' ? (e.length === 1 ? e.charCodeAt(0) : NaN) : e; if (typeof c !== 'number' || !Number.isFinite(c)) return null; if ((c & 0xff) === 0) break; t += String.fromCharCode(c & 0xff); }
     return t;
   }
   return null;
@@ -3343,7 +3389,7 @@ function byteList(v: unknown): number[] | null {
   if (sz !== 1 && sz !== 2 && sz !== 4) return null;
   const out: number[] = [];
   for (const el of v) {
-    const e = typeof el === 'string' && el.length === 1 ? el.charCodeAt(0) : el;
+    const e = el instanceof CChar ? el.code : typeof el === 'string' && el.length === 1 ? el.charCodeAt(0) : el;
     if (typeof e !== 'number' || !Number.isInteger(e)) return null;
     for (let b = 0; b < sz; b++) out.push((e >>> (8 * b)) & 0xff);
   }
@@ -3359,7 +3405,7 @@ function writeBytes(dst: unknown, bytes: number[], offset: number): boolean {
   for (let i = 0; i < bytes.length; i += sz) {
     let val = 0;
     for (let b = 0; b < sz; b++) val |= bytes[i + b] << (8 * b);
-    dst[(offset + i) / sz] = (dst as any).__chr && sz === 1 ? (val === 0 ? 0 : String.fromCharCode(val)) : sz === 4 ? val | 0 : val;
+    dst[(offset + i) / sz] = (dst as any).__chr && sz === 1 ? mkChar(val) : sz === 4 ? val | 0 : val;
   }
   return true;
 }
