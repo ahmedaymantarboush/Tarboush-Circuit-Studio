@@ -1507,7 +1507,12 @@ class CParser {
 function transpileMicroPythonToCLike(src: string): string {
   const lines = src.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
+  const funcs: string[] = []; // def blocks are hoisted out of app_main so a body runs only when the function is called
+  const frames: boolean[] = [false]; // parallel to indentStack: true for the block of a def
+  let defDepth = 0;
+  let lambdaN = 0;
   const indentStack = [0];
+  const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(l); };
 
   for (let rawLine of lines) {
     // Remove # comments
@@ -1525,7 +1530,8 @@ function transpileMicroPythonToCLike(src: string): string {
     const indent = rawLine.search(/\S/);
     while (indentStack.length > 1 && indent < indentStack[indentStack.length - 1]) {
       indentStack.pop();
-      out.push('}');
+      emit('}');
+      if (frames.pop()) defDepth--;
     }
 
     let line = trimmed
@@ -1535,9 +1541,30 @@ function transpileMicroPythonToCLike(src: string): string {
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
       .replace(/\bnot\s+/g, '!');
+    // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
+    for (let at = line.indexOf('lambda '); at >= 0 && /(^|[^\w])lambda /.test(line); at = line.indexOf('lambda ')) {
+      const colon = line.indexOf(':', at);
+      if (colon < 0) break;
+      const params = line.slice(at + 7, colon).split(',').map((p) => p.trim()).filter(Boolean).map((p) => `int ${p}`).join(', ');
+      let depth = 0;
+      let end = colon + 1;
+      for (; end < line.length; end++) {
+        const c = line[end];
+        if (c === '(' || c === '[' || c === '{') depth++;
+        else if (c === ')' || c === ']' || c === '}') { if (depth === 0) break; depth--; }
+        else if (c === ',' && depth === 0) break;
+      }
+      // f = lambda ...: the function itself is named f, so f(4) is an ordinary call
+      const asg = /^([A-Za-z_]\w*)\s*=\s*$/.exec(line.slice(0, at));
+      const whole = end >= line.length;
+      const name = asg && whole ? asg[1] : `__lambda${lambdaN++}`;
+      funcs.push(`int ${name}(${params}) { return ${line.slice(colon + 1, end).trim()}; }`);
+      line = asg && whole ? '' : line.slice(0, at) + name + line.slice(end);
+      if (!line) break;
+    }
 
     if (line.startsWith('def ')) {
-      const m = /^def\s+([A-Za-z_]\w*)\(([^)]*)\)\s*:$/.exec(line);
+      const m = /^def\s+([A-Za-z_]\w*)\(([^)]*)\)\s*(?:->\s*[\w.\[\], ]+)?:$/.exec(line);
       if (m) {
         const params = m[2]
           .split(',')
@@ -1545,29 +1572,35 @@ function transpileMicroPythonToCLike(src: string): string {
           .filter(Boolean)
           .map((p) => `int ${p}`)
           .join(', ');
-        out.push(`void ${m[1]}(${params}) {`);
+        defDepth++;
+        emit(`void ${m[1]}(${params}) {`);
         indentStack.push(indent + 4);
+        frames.push(true);
         continue;
       }
     }
     if (line.startsWith('while ') && line.endsWith(':')) {
-      out.push(`while (${line.slice(6, -1)}) {`);
+      emit(`while (${line.slice(6, -1)}) {`);
       indentStack.push(indent + 4);
+      frames.push(false);
       continue;
     }
     if (line.startsWith('if ') && line.endsWith(':')) {
-      out.push(`if (${line.slice(3, -1)}) {`);
+      emit(`if (${line.slice(3, -1)}) {`);
       indentStack.push(indent + 4);
+      frames.push(false);
       continue;
     }
     if (line.startsWith('elif ') && line.endsWith(':')) {
-      out.push(`else if (${line.slice(5, -1)}) {`);
+      emit(`else if (${line.slice(5, -1)}) {`);
       indentStack.push(indent + 4);
+      frames.push(false);
       continue;
     }
     if (line === 'else:') {
-      out.push(`else {`);
+      emit(`else {`);
       indentStack.push(indent + 4);
+      frames.push(false);
       continue;
     }
     if (line.startsWith('for ') && line.includes(' in range(') && line.endsWith(':')) {
@@ -1576,18 +1609,21 @@ function transpileMicroPythonToCLike(src: string): string {
         const args = m[2].split(',').map((s) => s.trim());
         const start = args.length > 1 ? args[0] : '0';
         const end = args.length > 1 ? args[1] : args[0];
-        out.push(`for (int ${m[1]} = ${start}; ${m[1]} < ${end}; ${m[1]}++) {`);
+        emit(`for (int ${m[1]} = ${start}; ${m[1]} < ${end}; ${m[1]}++) {`);
         indentStack.push(indent + 4);
+        frames.push(false);
         continue;
       }
     }
-    out.push(line + ';');
+    if (/^global\s/.test(line) || !line) continue;
+    emit(line + ';');
   }
   while (indentStack.length > 1) {
     indentStack.pop();
-    out.push('}');
+    emit('}');
+    if (frames.pop()) defDepth--;
   }
-  return `void app_main(void) {\n${out.join('\n')}\n}\n`;
+  return `${funcs.join('\n')}\nvoid app_main(void) {\n${out.join('\n')}\n}\n`;
 }
 
 const SERIAL_BUF = 4096;
