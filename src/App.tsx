@@ -4,7 +4,7 @@ import { FolderTreePanel } from './components/FolderTreePanel';
 import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
 import { getDesktopGit } from './services/githubBridge';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -341,6 +341,8 @@ export function App() {
   const [cpuSnapshots, setCpuSnapshots] = useState<CpuDebugSnapshot[]>([]);
 
   const [showGitHub, setShowGitHub] = useState(false);
+  const activeBoardIdRef = useRef('');
+  const getEmulationLevel = useCallback(() => engineRef.current?.getBoardMonitor(activeBoardIdRef.current)?.level ?? null, []);
   const [showFolder, setShowFolder] = useState(false);
   const showToast = (msg: string) => {
     setToast(msg);
@@ -559,6 +561,7 @@ export function App() {
 
   const activeBoard =
     project.boards.find((b) => b.id === project.activeBoardId) ?? project.boards[0];
+  activeBoardIdRef.current = activeBoard?.id ?? '';
   const activeBoardDef = activeBoard
     ? getBoardDefinition(activeBoard.boardKind, customBoards)
     : undefined;
@@ -1237,6 +1240,8 @@ export function App() {
       {isWorkspaceRoute && (
         <div className="studio-shell" style={{ flex: 1, minHeight: 0 }}>
           <EditorMenuBar
+            getEmulationLevel={getEmulationLevel}
+            uiLang={uiLang}
             projectName={project.name}
             isMobile={viewport.isMobile}
             onRenameProject={(name) => setProject((p) => ({ ...p, name }), false)}
