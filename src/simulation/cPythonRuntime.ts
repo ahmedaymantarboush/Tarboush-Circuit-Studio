@@ -2864,6 +2864,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'ternary': return this.isFloatExpr(e.t, scope) && this.isFloatExpr(e.f, scope);
       case 'call': {
         if (e.callee.kind === 'member' && (e.callee.prop === 'toFloat' || e.callee.prop === 'toDouble')) return true; // String::toFloat()
+        if (e.callee.kind === 'member' && ['readTemperature', 'readHumidity', 'computeHeatIndex', 'convertCtoF', 'convertFtoC'].includes(e.callee.prop)) { const o = this.pureValue(e.callee.obj, scope); if (o && typeof o === 'object' && (o as any).__dht) return true; }
         if (e.callee.kind !== 'id') return false;
         const n = e.callee.name;
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
@@ -3454,6 +3455,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'sin': case 'sinf': return Math.sin(Number(args[0] ?? 0));
       case 'cos': case 'cosf': return Math.cos(Number(args[0] ?? 0));
       case 'sqrt': case 'sqrtf': return Math.sqrt(Number(args[0] ?? 0));
+      case 'isnan': return Number.isNaN(Number(args[0])) ? 1 : 0;
+      case 'isinf': { const v = Number(args[0]); return v === Infinity || v === -Infinity ? 1 : 0; }
+      case 'isfinite': return Number.isFinite(Number(args[0])) ? 1 : 0;
       case 'fabs': case 'fabsf': return Math.abs(Number(args[0] ?? 0));
       case 'floor': return Math.floor(Number(args[0] ?? 0));
       case 'ceil': return Math.ceil(Number(args[0] ?? 0));
@@ -4488,8 +4492,30 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // Like the real library: without begin(), or with no sensor of that type answering on the pin, the read is NaN.
         const dht = obj.began ? (this.callbacks.readDht ? this.callbacks.readDht(obj.pin, obj.type) : { tempC: 24.5, humidity: 52 }) : null;
         if (!dht) return NaN;
-        return method === 'readTemperature' ? dht.tempC : dht.humidity;
+        // readTemperature(S): S true gives Fahrenheit (Adafruit DHT.cpp: f = convertCtoF(f))
+        return method === 'readTemperature' ? (args[0] ? Math.fround(Math.fround(dht.tempC * 1.8) + 32) : dht.tempC) : dht.humidity;
       }
+      // Adafruit DHT.cpp (master): convertCtoF = c * 1.8 + 32, convertFtoC = (f - 32) * 0.55555, computeHeatIndex = Steadman then Rothfusz above 79 F
+      if (method === 'convertCtoF') return Math.fround(Math.fround(Number(args[0] ?? 0) * 1.8) + 32);
+      if (method === 'convertFtoC') return Math.fround((Number(args[0] ?? 0) - 32) * 0.55555);
+      if (method === 'computeHeatIndex') {
+        let t: number, h: number, isF: boolean;
+        if (args.length <= 1) {
+          isF = args.length === 0 ? true : !!args[0];
+          const d = obj.began ? (this.callbacks.readDht ? this.callbacks.readDht(obj.pin, obj.type) : { tempC: 24.5, humidity: 52 }) : null;
+          if (!d) return NaN;
+          t = isF ? d.tempC * 1.8 + 32 : d.tempC; h = d.humidity;
+        } else { t = Number(args[0]); h = Number(args[1]); isF = args.length > 2 ? !!args[2] : true; }
+        if (!isF) t = t * 1.8 + 32;
+        let hi = 0.5 * (t + 61.0 + ((t - 68.0) * 1.2) + (h * 0.094));
+        if (hi > 79) {
+          hi = -42.379 + 2.04901523 * t + 10.14333127 * h + -0.22475541 * t * h + -0.00683783 * t * t + -0.05481717 * h * h + 0.00122874 * t * t * h + 0.00085282 * t * h * h + -0.00000199 * t * t * h * h;
+          if (h < 13 && t >= 80.0 && t <= 112.0) hi -= ((13.0 - h) * 0.25) * Math.sqrt((17.0 - Math.abs(t - 95.0)) * 0.05882);
+          else if (h > 85.0 && t >= 80.0 && t <= 87.0) hi += ((h - 85.0) * 0.1) * ((87.0 - t) * 0.2);
+        }
+        return Math.fround(isF ? hi : (hi - 32) * 0.55555);
+      }
+      if (method !== 'begin') this.reportUnsupported(`DHT.${method}`);
     }
     if (obj.__mfrc522) {
       // MFRC522 (miguelbalboa): PICC_IsNewCardPresent() sees a card in the field, PICC_ReadCardSerial() fills uid. Other calls are not modelled.
