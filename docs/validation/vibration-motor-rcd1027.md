@@ -4,7 +4,7 @@
 
 - Catalog kind: `vibration-motor-rcd1027`
 - Manufacturer and part number: RCD1027 flat 10 mm ERM (eccentric rotating mass) coin vibration motor.
-- Package / dimensions source: 10 mm diameter x 2.7 mm body, two flying leads (red +, black -).
+- Package / dimensions source: 10 mm diameter x 2.7 mm body, two flying leads (red +, blue -, per the vendor listing).
 
 ## Accuracy label
 
@@ -13,7 +13,7 @@
 ## Sources
 
 - RCD1027 vendor specification page, https://makerselectronics.com/product/mini-coin-vibration-motor-rcd1027-1-53-7v/, proprietary-own, accessed 2026-11-26. Listed in docs/ledgers/sources.json.
-- Pin check (2026-11-26, vendor page opened): the page gives operating voltage 1.5 to 3.7 V, rated 3 V, rated current 50 mA, 11000 +-2500 rpm, 10 mm x 2.7 mm. It does not say which lead is + (the red + / black - polarity in the catalog is UNVERIFIED). The page is a shop listing, not a manufacturer sheet.
+- Pin check (2026-11-26, vendor page opened): the page gives operating voltage 1.5 to 3.7 V, rated 3 V, rated current 50 mA, 11000 +-2500 rpm, 10 mm x 2.7 mm, and "Wire Connection: Red (Positive Pole), Blue (Negative Pole)". The catalog said black for negative; corrected to blue. This is a shop listing, not a manufacturer sheet, so the lead colours are vendor-listed, not manufacturer-verified.
 
 ## Model
 
@@ -26,7 +26,7 @@ Electrical load + operating-point model in `src/simulation/spiceSolver.ts` (beha
 ## Test cases
 
 - `src/__tests__/demoSamples.test.ts` — the Motion-Triggered Vibration Alert sample drives the motor through a 2N2222 + 1N4007 flyback circuit and loads green.
-- `src/__tests__/pinouts.test.ts` — "vibration-motor-rcd1027: two leads, red + / black -, datasheet ratings".
+- `src/__tests__/pinouts.test.ts` — "vibration-motor-rcd1027: two leads, red + / blue -, datasheet ratings".
 
 ## Known limits
 
