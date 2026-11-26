@@ -24,7 +24,6 @@
     "mcp2515-can": "visual",
     "mcp4725": "ack-only",
     "mfrc522-rfid": "visual",
-    "mosfet-irf9540": "visual",
     "multimeter-node": "visual",
     "neo6m-gps": "visual",
     "nrf24l01": "visual",

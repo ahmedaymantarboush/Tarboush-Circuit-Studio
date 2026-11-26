@@ -3,7 +3,7 @@ export type Level = 'electrical' | 'bus-model' | 'firmware-api' | 'ack-only' | '
 
 /** Behaviors with a circuit-level (MNA) model or live electrical state in spiceSolver.ts. */
 const ELECTRICAL = new Set([
-  'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'mosfet-n', 'transistor-npn',
+  'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'mosfet-n', 'mosfet-p', 'transistor-npn',
   'buzzer', 'dc-motor', 'vibration-motor', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'logic-gate', 'pushbutton',
   'toggle-switch', 'dip-switch', 'joystick', 'analog-sensor',
 ]);

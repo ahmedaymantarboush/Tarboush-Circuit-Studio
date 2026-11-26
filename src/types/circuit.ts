@@ -234,6 +234,7 @@ export type BehaviorModelType =
   | 'transistor-pnp'
   | 'optocoupler'
   | 'mosfet-n'
+  | 'mosfet-p'
   | 'regulator'
   | 'breadboard'
   | 'perfboard'
