@@ -16,21 +16,21 @@
 
 ## Model
 
-The Adafruit_NeoPixel object holds one RGB triple per pixel, sized from the constructor count. `Color(r, g, b)` packs 0x00RRGGBB, `setPixelColor(n, packed)` and `setPixelColor(n, r, g, b)` store the same pixel, `fill`, `clear` and `numPixels` work as in the library, and `show()` publishes the array to `peripheralState.neopixels` for every `neopixel-*` part in the project. The 800 kHz one-wire protocol is not simulated. The catalog default `count` is 16.
+The Adafruit_NeoPixel object holds one RGB triple per pixel, sized from the constructor count (1 to 4096). `Color(r, g, b[, w])` packs 0xWWRRGGBB as an unsigned value, `setPixelColor(n, packed)` and `setPixelColor(n, r, g, b[, w])` store the same pixel (the white byte is dropped: these are RGB parts), the index and the `fill` arguments are 16-bit, `fill(c, first, count)` treats count 0 as to the end and clips at the end of the strip, `getPixelColor`, `numPixels`, `clear` and `begin` work as documented, and `show()` publishes the array to `peripheralState.neopixels` for every `neopixel-*` part in the project. `setBrightness`, `ColorHSV`, `gamma8`, `gamma32`, `rainbow` and any other method are not implemented: each raises a notice on the `Sim` bus (`Adafruit_NeoPixel.<name>() is not implemented in the simulator`) and does nothing. They were left out on purpose: Adafruit_NeoPixel is LGPL-3.0 (see docs/ledgers/sources.json, idea-reference-only) and the exact arithmetic of those functions cannot be written without translating its code. The 800 kHz one-wire protocol is not simulated. The catalog default `count` is 16.
 
 Supply draw in `spiceSolver.ts` is `(r + g + b) / 255 * 20` mA per pixel. The 20 mA per colour channel is a catalog assumption; see docs/validation/neopixel-strip-8.md for the datasheet figures (not modelled).
 
 ## Test cases
 
 - `src/__tests__/firmwareParts.test.ts` - "neopixel-ring-16 and neopixel-single: show() publishes the library pixels to every neopixel part".
-- `src/__tests__/neopixelApi.test.ts` - "Color() packs 0x00RRGGBB like the library", "setPixelColor(n, packed) and setPixelColor(n, r, g, b) give the same pixel", "fill(packed) sets every pixel and clear() blanks them", "the pixel array has the constructor count: 1 for a single pixel, 24 for a 24-LED strip".
+- `src/__tests__/neopixelApi.test.ts` - "Color(r,g,b,w) puts white in the top byte as an unsigned value", "setPixelColor(n, packed) keeps only the low 24 bits of RGB...", "setPixelColor ignores an index past the end and a negative one...", "fill(c, first, count)...", "getPixelColor returns the packed colour of a pixel, 0 out of range", and the `it.each` "is not implemented and says so on the Sim bus, naming the call" for setBrightness, ColorHSV, gamma32, rainbow and updateLength.
 - `src/__tests__/pinouts.test.ts` - "neopixel-ring-16 has VCC, DIN, GND and 16 pixels; neopixel-single adds DOUT on the other side and has 1 pixel (WS2812B pin table)".
 
 ## Known limits
 
 - No DIN wiring check: any `show()` colours every NeoPixel part, whatever pin the strip object was given.
 - One shared pixel array per sketch: two rings driven by two library objects both show the last array published.
-- No timing, colour order (the library handles GRB internally), `setBrightness` scaling, white channel (RGBW) or supply check.
+- No brightness scaling, colour helpers (ColorHSV, gamma) or rainbow: a sketch that uses them gets the Sim notice and unscaled colours. No timing, colour order (the library handles GRB internally), white channel (RGBW) or supply check.
 - No ring geometry beyond the part's drawing; the 20 mA per channel current model is an assumption.
 
 ## Status

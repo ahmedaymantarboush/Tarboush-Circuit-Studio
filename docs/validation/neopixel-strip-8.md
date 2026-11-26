@@ -32,7 +32,7 @@ Datasheet figures for reference (not modelled): supply 3.5 to 5.3 V absolute max
 - No DIN wiring check: any `show()` colours every NeoPixel part.
 - No timing check: a sketch that drives the wrong pin, speed or colour order is not detected; the library handles GRB internally.
 - Pixel chaining via DOUT is not modelled; the stick is eight independent display cells.
-- No voltage check against 3.5 to 5.3 V, no brightness nonlinearity, no colour mixing accuracy.
+- No voltage check against 3.5 to 5.3 V, no LED brightness nonlinearity, no colour mixing accuracy, no white channel. Brightness, ColorHSV, gamma and rainbow are not implemented (Sim notice), see docs/validation/neopixel-ring-16.md.
 - The 20 mA per channel current model is an assumption.
 
 ## Status

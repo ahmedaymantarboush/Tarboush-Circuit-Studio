@@ -44,3 +44,37 @@ describe('Adafruit_NeoPixel API on the neopixel parts', () => {
     expect(cleared.px['neopixel-ring-16'].every((c) => c[0] === 0 && c[1] === 0 && c[2] === 0)).toBe(true);
   });
 });
+
+describe('Adafruit_NeoPixel API in sketches', () => {
+  const rd = (n: number, body: string) => go(['neopixel-ring-16'], SK(n, body)).px['neopixel-ring-16'];
+  it('Color(r,g,b,w) puts white in the top byte as an unsigned value', () => {
+    const { serial } = go([], SK(4, 'Serial.println(strip.Color(1, 2, 3, 4)); Serial.println(strip.Color(0, 0, 0, 255));'));
+    expect(serial.trim().split(/\r?\n/)).toEqual(['67174915', '4278190080']);
+  });
+  it('setPixelColor(n, packed) keeps only the low 24 bits of RGB: the red byte is masked to 8 bits', () => {
+    expect(rd(4, 'strip.setPixelColor(0, 0x1FF0000);')[0]).toEqual([255, 0, 0]);
+    expect(rd(4, 'strip.setPixelColor(0, 300, 20, 400);')[0]).toEqual([44, 20, 144]);
+  });
+  it('setPixelColor ignores an index past the end and a negative one; the index is a uint16 (65537 is pixel 1)', () => {
+    const p = rd(4, 'strip.setPixelColor(4, 9, 9, 9); strip.setPixelColor(-1, 9, 9, 9);');
+    expect(p.length).toBe(4);
+    expect(p.every((c) => c.every((v) => v === 0))).toBe(true);
+    expect(rd(4, 'strip.setPixelColor(65537, 5, 6, 7);')[1]).toEqual([5, 6, 7]);
+  });
+  it('fill(c, first, count): a range, count 0 means to the end, a range past the end is clipped, first past the end does nothing', () => {
+    const f = (a: string) => rd(6, `strip.fill(strip.Color(7,7,7)${a});`).map((c) => c[0]);
+    expect(f(', 1, 2')).toEqual([0, 7, 7, 0, 0, 0]);
+    expect(f(', 2, 0')).toEqual([0, 0, 7, 7, 7, 7]);
+    expect(f(', 4, 10')).toEqual([0, 0, 0, 0, 7, 7]);
+    expect(f(', 6, 1')).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(f(', 5')).toEqual([0, 0, 0, 0, 0, 7]);
+  });
+  it('getPixelColor returns the packed colour of a pixel, 0 out of range', () => {
+    const { serial } = go([], SK(4, 'strip.setPixelColor(2, 1, 2, 3); Serial.println(strip.getPixelColor(2)); Serial.println(strip.getPixelColor(9));'));
+    expect(serial.trim().split(/\r?\n/)).toEqual(['66051', '0']);
+  });
+  it.each(['setBrightness(128)', 'ColorHSV(100, 255, 255)', 'gamma32(5)', 'rainbow()', 'updateLength(8)'])('%s is not implemented and says so on the Sim bus, naming the call', (call) => {
+    const { e } = go([], SK(4, `strip.${call};`));
+    expect(JSON.stringify(e.getProtocolEvents())).toContain(`Adafruit_NeoPixel.${call.split('(')[0]}`);
+  });
+});

@@ -4559,28 +4559,48 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return 0;
     }
 
-    // NeoPixel
+    // NeoPixel: the documented Adafruit_NeoPixel API. Brightness scaling, ColorHSV, gamma and rainbow are not implemented (reported on the Sim bus).
     if (obj.__neopixel) {
-      if (method === 'setPixelColor') {
-        const idx = Number(args[0] ?? 0);
-        if (idx >= 0 && idx < this.neoPixels.length) {
-          // Adafruit_NeoPixel: setPixelColor(n, 0x00RRGGBB) or setPixelColor(n, r, g, b[, w])
-          this.neoPixels[idx] = args.length >= 4
-            ? [Number(args[1]) & 255, Number(args[2]) & 255, Number(args[3]) & 255]
-            : unpackRgb(Number(args[1] ?? 0));
+      const px = this.neoPixels;
+      const setPx = (n: number, r: number, g: number, b: number) => {
+        const i = n & 0xffff; // uint16_t n
+        if (i < px.length) px[i] = [r & 255, g & 255, b & 255];
+      };
+      const packedSet = (n: number, c: number) => setPx(n, (c >>> 16) & 255, (c >>> 8) & 255, c & 255);
+      switch (method) {
+        case 'setPixelColor':
+          // setPixelColor(n, 0x00RRGGBB) or setPixelColor(n, r, g, b[, w]); the white byte is dropped on an RGB strip
+          if (args.length >= 4) setPx(Number(args[0] ?? 0), Number(args[1]), Number(args[2]), Number(args[3]));
+          else packedSet(Number(args[0] ?? 0), Number(args[1] ?? 0));
+          break;
+        case 'Color':
+          // Color(r, g, b[, w]): white in the most significant byte, then red, green, blue
+          return ((((Number(args[3] ?? 0) & 255) << 24) | ((Number(args[0] ?? 0) & 255) << 16) | ((Number(args[1] ?? 0) & 255) << 8) | (Number(args[2] ?? 0) & 255)) >>> 0);
+        case 'numPixels':
+          return px.length;
+        case 'getPixelColor': {
+          const i = Number(args[0] ?? 0) & 0xffff;
+          if (i >= px.length) return 0;
+          return (((px[i][0] << 16) | (px[i][1] << 8) | px[i][2]) >>> 0);
         }
-      } else if (method === 'Color') {
-        return ((Number(args[0] ?? 0) & 255) << 16) | ((Number(args[1] ?? 0) & 255) << 8) | (Number(args[2] ?? 0) & 255);
-      } else if (method === 'numPixels') {
-        return this.neoPixels.length;
-      } else if (method === 'fill') {
-        const first = Math.max(0, Math.trunc(Number(args[1] ?? 0)));
-        const n = args[2] === undefined || Number(args[2]) === 0 ? this.neoPixels.length : Math.trunc(Number(args[2]));
-        for (let i = first; i < Math.min(this.neoPixels.length, first + n); i++) this.neoPixels[i] = unpackRgb(Number(args[0] ?? 0));
-      } else if (method === 'show') {
-        this.callbacks.onNeoPixelUpdate?.([...this.neoPixels]);
-      } else if (method === 'clear') {
-        this.neoPixels = this.neoPixels.map(() => [0, 0, 0] as [number, number, number]);
+        case 'fill': {
+          // fill(c, first, count): count 0 fills to the end of the strip, first past the end does nothing, uint16_t arguments
+          const first = Number(args[1] ?? 0) & 0xffff, count = Number(args[2] ?? 0) & 0xffff;
+          if (first >= px.length) break;
+          const end = count === 0 ? px.length : Math.min(px.length, first + count);
+          for (let i = first; i < end; i++) packedSet(i, Number(args[0] ?? 0) >>> 0);
+          break;
+        }
+        case 'show':
+          this.callbacks.onNeoPixelUpdate?.([...px]);
+          break;
+        case 'clear':
+          this.neoPixels = px.map(() => [0, 0, 0] as [number, number, number]);
+          break;
+        case 'begin':
+          break;
+        default:
+          this.reportUnsupported(`Adafruit_NeoPixel.${method}`);
       }
       return 0;
     }
@@ -4616,10 +4636,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     return 0;
   }
-}
-
-function unpackRgb(c: number): [number, number, number] {
-  return [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 }
 
 /** Arduino Print semantics: integers take a base (HEX/BIN/OCT/DEC), fractional numbers take a decimal count (default 2). */
