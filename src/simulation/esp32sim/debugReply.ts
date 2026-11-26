@@ -24,7 +24,16 @@ const isU32 = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 /** SP register by arch: Xtensa a1, RISC-V the register named sp (x2; a1 there is x11). */
 const SP_NAME: Record<DebugArch, string> = { xtensa: 'a1', riscv: 'sp' };
 
-export function checkDebugReply(raw: unknown): DebugReplyCheck {
+/** What the APP knows and asked for. The reply is never allowed to choose these. */
+export interface DebugExpect { arch: DebugArch; core: 0 | 1; coreCount: number }
+
+export function checkDebugReply(raw: unknown, expect: DebugExpect): DebugReplyCheck {
+  try { return check(raw, expect); } catch { return no('reply could not be read'); }
+}
+
+function check(raw: unknown, expect: DebugExpect): DebugReplyCheck {
+  if (!Number.isInteger(expect.coreCount) || expect.coreCount < 1 || expect.coreCount > 2) return no('core count is not 1 or 2');
+  if (expect.core >= expect.coreCount) return no('that core does not exist on this chip');
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return no('reply is not an object');
   const o = raw as Record<string, unknown>;
   const keys = Object.keys(o);
@@ -34,6 +43,9 @@ export function checkDebugReply(raw: unknown): DebugReplyCheck {
   if (arch !== 'xtensa' && arch !== 'riscv') return no('unknown arch');
   if (!isU32(pc)) return no('pc is not an unsigned 32-bit integer');
   if (!Array.isArray(regs)) return no('regs is not a list');
+  if (core !== expect.core) return no('reply is for another core than the one asked');
+  if (arch !== expect.arch) return no('reply arch is not the arch of this chip');
+  if (regs.length === 0) return no('empty register list');
   if (regs.length > DEBUG_MAX_REGS) return no('too many registers');
   const registers: Record<string, number> = Object.create(null);
   for (const e of regs) {
