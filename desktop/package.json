@@ -24,6 +24,7 @@
     "files": [
       "build/icon.ico",
       "build/icon.png",
+      "folderRoot.cjs",
       "localServer.cjs",
       "main.cjs",
       "preload.cjs",

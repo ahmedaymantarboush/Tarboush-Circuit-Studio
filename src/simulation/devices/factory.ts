@@ -1,6 +1,6 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
-import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Ov2640Sccb, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. */
 export function buildNets(project: TcsProject) {
@@ -31,6 +31,7 @@ const MIN_VDD: Record<string, number> = {
   'oled-ssd1306-i2c': 2.5,
   'pn532-nfc': 2.7,
   'pn532-elechouse': 3.3,
+  'ov2640-camera': 3.0, // breakout LDO: 3.3 V or 5 V in
 };
 
 interface Ctx {
@@ -83,6 +84,16 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
       // DIP switch 1=ON 2=OFF selects I2C (manual V3 table); HSU (factory default) and SPI are not I2C-visible.
       const mode = String(comp.props?.interfaceMode ?? 'hsu');
       return mode === 'i2c' ? [new Pn532(ctx.nfcTag, supply)] : [];
+    }
+    case 'ov2640-camera': {
+      // Module pulls (Arducam/Waveshare breakout schematics): PWDN pulled down, RESET pulled up; explicit wiring wins.
+      // PWDN high or an explicitly wired RESET held low silences the SCCB interface, like the real sensor.
+      const rstWired = () =>
+        ctx.project().wires.some(
+          (wr) => (wr.from.nodeId === comp.id && wr.from.pinId === 'RST') || (wr.to.nodeId === comp.id && wr.to.pinId === 'RST'),
+        );
+      const active = () => supply() && ctx.voltage(comp.id, 'PWDN') < 1.65 && (!rstWired() || ctx.voltage(comp.id, 'RST') >= 1.65);
+      return [new Ov2640Sccb(0x30, active)];
     }
     default:
       return address ? [new AckDevice(address, def.partNumber || comp.kind, supply)] : [];

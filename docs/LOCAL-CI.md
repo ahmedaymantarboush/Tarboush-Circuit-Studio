@@ -58,3 +58,25 @@ git commit -m "Enable CI" && git push
 ```
 
 It runs the same `npm run gate`. To disable again, move the file back out of `.github/workflows`.
+
+## ngspice cross-check (item H)
+
+`scripts/ngspice-crosscheck.mjs` validates the solver's physics against real
+ngspice locally. It needs `ngspice` on PATH:
+
+- macOS: `brew install ngspice`
+- Debian/Ubuntu: `apt install ngspice`
+- Windows/others: <https://ngspice.sourceforge.io/download.html>
+
+**It fails loudly when ngspice is missing.** A skipped cross-check is a failed
+cross-check; the script exits 1 with install instructions and never passes
+silently.
+
+Each case mirrors a golden vitest (diode drop, LED current, NPN switch, RC and
+RL steps, zener clamp). Expected values are closed-form physics, not simulator
+output, and ngspice models are pinned to the same catalog points the solver uses
+(e.g. diode IS through (5 mA, 0.75 V), n=1.8; BJT IS=1e-14 BF=150 BR=1), so the
+two simulators are compared on identical physics.
+
+Run it before merging solver-core work, and after changing any device model,
+tolerance, or integration scheme in `src/simulation/`.
