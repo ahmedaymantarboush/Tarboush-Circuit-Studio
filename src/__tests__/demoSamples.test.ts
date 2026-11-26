@@ -210,4 +210,23 @@ describe('NTAG215 Access Badge: UID compare really works (byte loop, not memcmp)
     expect(states.led2?.lit).toBe(true);
     expect(states.led1?.lit ?? false).toBe(false);
   });
+
+  it('a UID differing only in the last byte is denied (the loop really checks all 7 bytes)', () => {
+    const { serial, states } = run40((p) => {
+      const tag = p.components.find((c: { kind: string }) => c.kind === 'ntag215-card')!;
+      tag.props = { ...tag.props, uid: '04:5B:2C:6A:91:4E:81' }; // only the last byte differs from the badge
+    });
+    expect(serial).toContain('access denied');
+    expect(serial).not.toContain('access granted');
+    expect(states.led2?.lit).toBe(true);
+  });
+
+  it('a shorter (4-byte) UID is denied on length alone', () => {
+    const { serial } = run40((p) => {
+      const tag = p.components.find((c: { kind: string }) => c.kind === 'ntag215-card')!;
+      tag.props = { ...tag.props, uid: '04:5B:2C:6A' };
+    });
+    expect(serial).toContain('access denied');
+    expect(serial).not.toContain('access granted');
+  });
 });
