@@ -138,6 +138,19 @@ class YieldSleepSignal {
 /** ESP32-S3 measurable input range per attenuation, mV: 0 dB, 2.5 dB, 6 dB, 12 dB (ESP-IDF v4.4 ESP32-S3 ADC doc, and the ESP FAQ for 12 dB). */
 const S3_ADC_RANGE_MV = [950, 1250, 1750, 3100];
 
+/** Element size in bytes of a declared array's type words ('const', 'unsigned', 'char', '*' ...). Null when the type is not a plain number type. */
+function elementTypeOf(words: string[]): { size: number; float: boolean } | null {
+  if (words.includes('*')) return { size: 4, float: false }; // pointer on a 32-bit MCU
+  const has = (...n: string[]) => n.some((w) => words.includes(w));
+  if (has('float')) return { size: 4, float: true };
+  if (has('double')) return { size: 8, float: true };
+  if (has('char', 'int8_t', 'uint8_t', 'byte', 'bool', 'boolean')) return { size: 1, float: false };
+  if (has('short', 'int16_t', 'uint16_t')) return { size: 2, float: false };
+  if (has('int64_t', 'uint64_t') || words.filter((w) => w === 'long').length >= 2) return { size: 8, float: false };
+  if (has('int', 'long', 'int32_t', 'uint32_t', 'size_t', 'unsigned', 'signed')) return { size: 4, float: false };
+  return null;
+}
+
 const C_TYPE_KEYWORDS = new Set([
   'void', 'int', 'char', 'float', 'double', 'long', 'short', 'bool', 'boolean', 'byte',
   'uint8_t', 'uint16_t', 'uint32_t', 'int8_t', 'int16_t', 'int32_t', 'size_t',
@@ -537,6 +550,7 @@ class CParser {
 
   private parseVarDecl(consumeMultiple: boolean): StmtNode | null {
     const line = this.peek().line;
+    const startPos = this.pos;
     const typeFirst = this.peek().value;
     this.skipTypeQualifiers();
     if (this.peek().type !== 'id') {
@@ -544,6 +558,7 @@ class CParser {
       this.match(';');
       return null;
     }
+    const typeWords = this.tokens.slice(startPos, this.pos).map((t) => t.value);
     const name = this.next().value;
     const dims = this.parseArrayDims();
     let init: ExprNode | undefined;
@@ -568,6 +583,10 @@ class CParser {
     if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [dims.size] };
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
+    if (init && dims.present) {
+      const et = elementTypeOf(typeWords);
+      if (et) init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }] };
+    }
 
     const rest: StmtNode[] = [];
     if (consumeMultiple) {
@@ -2179,6 +2198,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.assignVar(argNodes[0].name, set ? cur | (1 << bit) : cur & ~(1 << bit), scope);
         return 0;
       }
+      if (fnName === '__tag') {
+        if (Array.isArray(args[0])) {
+          Object.defineProperty(args[0], '__esz', { value: Number(args[1]) || 4, enumerable: false, configurable: true });
+          Object.defineProperty(args[0], '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
+        }
+        return args[0];
+      }
       if (fnName === '__newarr') {
         const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[0] ?? 0)) || 0));
         return new Array(n).fill(0);
@@ -2439,7 +2465,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'floor': return Math.floor(Number(args[0] ?? 0));
       case 'ceil': return Math.ceil(Number(args[0] ?? 0));
       case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
-      case 'sizeof': return Array.isArray(args[0]) ? args[0].length * 4 : 4;
+      case 'sizeof': return Array.isArray(args[0]) ? args[0].length * ((args[0] as any).__esz ?? 4) : 4;
       case 'esp_camera_init':
         return this.camera ? this.camera.init(args[0] && typeof args[0] === 'object' ? args[0] : {}) : ESP_ERR_NOT_FOUND;
       case 'esp_camera_deinit':
@@ -2745,6 +2771,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** A libc call whose arguments the byte model cannot honour: say so once per function and reason, then return the given fallback. */
+  private libcFail(name: string, reason: string, fallback: any): any {
+    const key = `${name}:${reason}`;
+    if (!this.unsupportedSeen.has(key)) {
+      this.unsupportedSeen.add(key);
+      this.callbacks.onProtocolEvent({
+        bus: 'Sim',
+        boardId: this.board.id,
+        summary: `${name}() could not run in the simulator`,
+        detail: `${reason}. The code is not wrong for real hardware.`,
+      });
+    }
+    return fallback;
+  }
+
   /** A call the interpreter does not implement: tell the user once, instead of silently doing nothing. */
   private reportUnsupported(name: string): void {
     if (C_TYPE_KEYWORDS.has(name) || this.unsupportedSeen.has(name)) return;
@@ -2810,6 +2851,70 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'degrees': return (n(0) * 180) / Math.PI;
       case 'touchRead': return this.touchValues.get(n(0)) ?? 20000;
       case 'temperatureRead': return this.tempC;
+      // ---- libc basics (byte view of the interpreter's value model: strings, number arrays tagged with their element size) ----
+      case 'strlen': { const t = cStr(args[0]); return t === null ? this.libcFail(name, 'argument is not a string or char array', 0) : t.length; }
+      case 'strnlen': { const t = cStr(args[0]); return t === null ? this.libcFail(name, 'argument is not a string or char array', 0) : Math.min(t.length, n(1)); }
+      case 'strcmp': case 'strncmp': case 'strcasecmp': case 'strncasecmp': {
+        let a = cStr(args[0]), b = cStr(args[1]);
+        if (a === null || b === null) return this.libcFail(name, 'argument is not a string or char array; returned 1 (not equal)', 1);
+        if (name.includes('case')) { a = a.toLowerCase(); b = b.toLowerCase(); }
+        if (name.startsWith('strn')) { a = a.slice(0, n(2)); b = b.slice(0, n(2)); }
+        for (let i = 0; i <= Math.max(a.length, b.length); i++) {
+          const x = i < a.length ? a.charCodeAt(i) : 0, y = i < b.length ? b.charCodeAt(i) : 0;
+          if (x !== y) return x - y;
+        }
+        return 0;
+      }
+      case 'memcmp': {
+        const len = n(2);
+        const a = byteList(args[0]), b = byteList(args[1]);
+        if (!a || !b || a.length < len || b.length < len) return this.libcFail(name, 'needs integer arrays or strings with at least n bytes (floats, structs and pointers are not supported); returned 1 (not equal)', 1);
+        for (let i = 0; i < len; i++) if (a[i] !== b[i]) return a[i] - b[i];
+        return 0;
+      }
+      case 'memcpy': case 'memmove': {
+        const len = n(2);
+        const src = byteList(args[1]);
+        if (!src || src.length < len) return this.libcFail(name, 'source must be an integer array or string with at least n bytes', 0);
+        return writeBytes(args[0], src.slice(0, len), 0) ? args[0] : this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
+      }
+      case 'memset': {
+        const len = n(2);
+        return writeBytes(args[0], new Array(len).fill(n(1) & 0xff), 0) ? args[0] : this.libcFail(name, 'destination must be an integer array that fits n bytes (n a multiple of the element size)', 0);
+      }
+      case 'strcpy': case 'strncpy': case 'strcat': case 'strncat': {
+        const dst = args[0], src = cStr(args[1]);
+        if (!Array.isArray(dst) || src === null || ((dst as any).__esz ?? 1) !== 1) return this.libcFail(name, 'destination must be a char array (a string literal buffer cannot be changed in place) and source a string or char array', 0);
+        const append = name === 'strcat' || name === 'strncat';
+        const start = append ? (cStr(dst) ?? '').length : 0;
+        const limit = name === 'strcpy' || name === 'strcat' ? Infinity : n(2);
+        const text = src.slice(0, limit);
+        const total = start + text.length + (name === 'strncpy' ? Math.max(0, limit - text.length) : 1);
+        const need = name === 'strncpy' ? Math.max(limit, 0) : total;
+        if (need > dst.length) return this.libcFail(name, `would write ${need} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
+        for (let i = 0; i < text.length; i++) dst[start + i] = text.charCodeAt(i);
+        if (name === 'strncpy') for (let i = text.length; i < limit; i++) dst[i] = 0;
+        else dst[start + text.length] = 0;
+        return dst;
+      }
+      case 'atoi': case 'atol': { const t = cStr(args[0]); if (t === null) return this.libcFail(name, 'argument is not a string or char array', 0); const m = /^\s*[-+]?\d+/.exec(t); return m ? Math.trunc(Number(m[0])) : 0; }
+      case 'atof': { const t = cStr(args[0]); if (t === null) return this.libcFail(name, 'argument is not a string or char array', 0); const m = /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/.exec(t); return m ? Number(m[0]) : 0; }
+      case 'toupper': return n(0) >= 97 && n(0) <= 122 ? n(0) - 32 : n(0);
+      case 'tolower': return n(0) >= 65 && n(0) <= 90 ? n(0) + 32 : n(0);
+      case 'isdigit': return n(0) >= 48 && n(0) <= 57 ? 1 : 0;
+      case 'isalpha': return (n(0) >= 65 && n(0) <= 90) || (n(0) >= 97 && n(0) <= 122) ? 1 : 0;
+      case 'isalnum': return (n(0) >= 48 && n(0) <= 57) || (n(0) >= 65 && n(0) <= 90) || (n(0) >= 97 && n(0) <= 122) ? 1 : 0;
+      case 'isupper': return n(0) >= 65 && n(0) <= 90 ? 1 : 0;
+      case 'islower': return n(0) >= 97 && n(0) <= 122 ? 1 : 0;
+      case 'isspace': return n(0) === 32 || (n(0) >= 9 && n(0) <= 13) ? 1 : 0;
+      case 'isxdigit': return (n(0) >= 48 && n(0) <= 57) || (n(0) >= 65 && n(0) <= 70) || (n(0) >= 97 && n(0) <= 102) ? 1 : 0;
+      case 'isprint': return n(0) >= 32 && n(0) <= 126 ? 1 : 0;
+      case 'ispunct': return n(0) > 32 && n(0) <= 126 && !/[A-Za-z0-9]/.test(String.fromCharCode(n(0))) ? 1 : 0;
+      // pointer-returning string search: no pointers in this interpreter, so say so instead of returning NULL
+      case 'strchr': case 'strrchr': case 'strstr': case 'strtok': case 'strdup': case 'memchr':
+        return this.libcFail(name, 'returns a pointer, which this interpreter cannot represent; returned 0 (NULL)', 0);
+      case 'strtol': case 'strtoul': case 'strtod': case 'sscanf': case 'strncasestr':
+        return this.libcFail(name, 'not implemented; returned 0', 0);
       // ---- bits ----
       case 'bitRead': return (n(0) >>> n(1)) & 1;
       case 'lowByte': return n(0) & 0xff;
@@ -3181,7 +3286,48 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 }
 
 /** Arduino Print semantics: integers take a base (HEX/BIN/OCT/DEC), fractional numbers take a decimal count (default 2). */
+/** C string view of a value: a JS string, or a char array up to its first NUL. Null for anything else. */
+function cStr(v: unknown): string | null {
+  if (typeof v === 'string') { const z = v.indexOf('\0'); return z < 0 ? v : v.slice(0, z); }
+  if (Array.isArray(v)) {
+    if ((v as any).__float) return null;
+    let t = '';
+    for (const c of v) { if (typeof c !== 'number' || !Number.isFinite(c)) return null; if ((c & 0xff) === 0) break; t += String.fromCharCode(c & 0xff); }
+    return t;
+  }
+  return null;
+}
+
+/** Little-endian byte view of a string (with its NUL) or an integer array of known element size. Null for floats, structs and mixed arrays. */
+function byteList(v: unknown): number[] | null {
+  if (typeof v === 'string') return [...Array.from(v, (c) => c.charCodeAt(0) & 0xff), 0];
+  if (!Array.isArray(v) || (v as any).__float) return null;
+  const sz = (v as any).__esz ?? 4;
+  if (sz !== 1 && sz !== 2 && sz !== 4) return null;
+  const out: number[] = [];
+  for (const e of v) {
+    if (typeof e !== 'number' || !Number.isInteger(e)) return null;
+    for (let b = 0; b < sz; b++) out.push((e >>> (8 * b)) & 0xff);
+  }
+  return out;
+}
+
+/** Write bytes into an integer array of known element size; false when the destination cannot take them as asked. */
+function writeBytes(dst: unknown, bytes: number[], offset: number): boolean {
+  if (!Array.isArray(dst) || (dst as any).__float) return false;
+  const sz = (dst as any).__esz ?? 4;
+  if (sz !== 1 && sz !== 2 && sz !== 4) return false;
+  if (offset % sz !== 0 || bytes.length % sz !== 0 || offset + bytes.length > dst.length * sz) return false;
+  for (let i = 0; i < bytes.length; i += sz) {
+    let val = 0;
+    for (let b = 0; b < sz; b++) val |= bytes[i + b] << (8 * b);
+    dst[(offset + i) / sz] = sz === 4 ? val | 0 : val;
+  }
+  return true;
+}
+
 function serialFormat(v: unknown, fmt?: unknown): string {
+  if (Array.isArray(v) && (v as any).__esz === 1) return cStr(v) ?? String(v);
   if (typeof v !== 'number') return String(v ?? '');
   const f = typeof fmt === 'number' ? fmt : undefined;
   if (Number.isInteger(v)) {
