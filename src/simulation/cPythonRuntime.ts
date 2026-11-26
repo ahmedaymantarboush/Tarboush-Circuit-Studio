@@ -144,6 +144,9 @@ const mkChar = (n: number): number | CChar => ((n & 0xff) === 0 ? 0 : new CChar(
 class ReturnSignal {
   constructor(public value: any) {}
 }
+/** A number known (from declared types) to be a float: Serial prints it with decimals even when it is whole, like Arduino (3.00). */
+class CFloat { constructor(readonly v: number) {} }
+
 class BreakSignal {}
 class ContinueSignal {}
 class YieldSleepSignal {
@@ -2148,6 +2151,30 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return scope.has(k) ? scope.get(k) : this.globalScope.get(k);
   }
 
+  /** True when the expression is a float by construction (C promotes to float when any operand is a float). */
+  private isFloatExpr(e: ExprNode, scope: Map<string, any>): boolean {
+    switch (e.kind) {
+      case 'num': return !!e.float;
+      case 'id': return this.varType(e.name, scope) === 'f';
+      case 'index': {
+        if (e.obj.kind !== 'id') return false;
+        const arr = this.lookupVar(e.obj.name, scope) as any;
+        return Array.isArray(arr) && !!(arr as any).__float;
+      }
+      case 'unary': return ['-', '+'].includes(e.op) && this.isFloatExpr(e.arg, scope);
+      case 'bin': return ['+', '-', '*', '/'].includes(e.op) && (this.isFloatExpr(e.left, scope) || this.isFloatExpr(e.right, scope));
+      case 'ternary': return this.isFloatExpr(e.t, scope) && this.isFloatExpr(e.f, scope);
+      case 'call': {
+        if (e.callee.kind !== 'id') return false;
+        const n = e.callee.name;
+        if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
+        if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp'].includes(n)) return true;
+        return this.functions.get(n)?.retTy === 'f';
+      }
+      default: return false;
+    }
+  }
+
   /** True only when the expression is integral by construction (int literals, int-typed variables, casts to int types). Then C divides as integers. */
   private isIntExpr(e: ExprNode, scope: Map<string, any>): boolean {
     switch (e.kind) {
@@ -2301,6 +2328,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private evalCall(callee: ExprNode, argNodes: ExprNode[], scope: Map<string, any>): any {
     const args = argNodes.map((a) => this.evalExpr(a, scope));
+    if (callee.kind === 'member' && (callee.prop === 'print' || callee.prop === 'println') && argNodes.length >= 1 && typeof args[0] === 'number' && this.isFloatExpr(argNodes[0], scope)) {
+      args[0] = new CFloat(args[0]);
+    }
 
     if (callee.kind === 'id') {
       const fnName = callee.name;
@@ -3506,6 +3536,10 @@ function writeBytes(dst: unknown, bytes: number[], offset: number): boolean {
 }
 
 function serialFormat(v: unknown, fmt?: unknown): string {
+  if (v instanceof CFloat) {
+    const d = typeof fmt === 'number' && fmt >= 0 && fmt <= 9 ? fmt : 2;
+    return Number.isFinite(v.v) ? v.v.toFixed(d) : Number.isNaN(v.v) ? 'nan' : v.v > 0 ? 'inf' : '-inf';
+  }
   if (Array.isArray(v) && (v as any).__esz === 1) return cStr(v) ?? String(v);
   if (v instanceof CChar && typeof fmt === 'number') return serialFormat(v.code, fmt);
   if (typeof v !== 'number') return String(v ?? '');
