@@ -31,12 +31,12 @@ describe('pins and specs', () => {
   });
 });
 
-describe('Hall switch OUT (solver: 0 V with the magnet, 3.3 V without)', () => {
+describe('Hall switch OUT (open collector: 0 V with the magnet, floating without)', () => {
   it('magnet present pulls OUT to 0 V (sheet: VOUT(SAT) 175 mV typ, 400 mV max at 20 mA)', () => {
     expect(Math.abs(nodes('hall-sensor', { magnetPresent: true })['s:OUT'])).toBeLessThan(0.005);
   });
-  it('no magnet reads 3.3 V (ideal source; the real output is open collector and floats without a pull-up: gap pinned below)', () => {
-    expect(Math.abs(nodes('hall-sensor', { magnetPresent: false })['s:OUT'] - 3.3)).toBeLessThan(0.005);
+  it('no magnet: OUT floats, with nothing attached it reads under 0.05 V (pull-up behaviour is in sensorPower.test.ts)', () => {
+    expect(Math.abs(nodes('hall-sensor', { magnetPresent: false })['s:OUT'])).toBeLessThan(0.05);
   });
 });
 
@@ -47,17 +47,17 @@ describe('IR obstacle OUT (solver: active low, 0 V with an obstacle, 3.3 V witho
   });
 });
 
-describe('known gaps pinned (a fix turns these red: flip to it)', () => {
-  it.fails('Hall switch without a magnet should float (open collector), not drive 3.3 V: with a 10 kohm load to ground it should read about 0 V', () => {
+describe('former gaps, now fixed (sensor supply rule and missing outputs)', () => {
+  it('Hall switch without a magnet floats (open collector): with a 10 kohm load to ground it reads about 0 V', () => {
     expect(nodes('hall-sensor', { magnetPresent: false }, [['OUT', 10000]])['s:OUT']).toBeLessThan(0.1);
   });
-  it.fails('ACS712 has no output: at 0 A it should read VCC/2 = 2.5 V', () => {
+  it('ACS712 has no output: at 0 A it should read VCC/2 = 2.5 V', () => {
     expect(Math.abs(nodes('acs712', { currentAmps: 0 })['s:OUT'] - 2.5)).toBeLessThan(0.05);
   });
-  it.fails('ACS712 at +2 A should read 2.5 V + 2 x 0.185 V = 2.87 V (sheet 185 mV/A)', () => {
+  it('ACS712 at +2 A should read 2.5 V + 2 x 0.185 V = 2.87 V (sheet 185 mV/A)', () => {
     expect(Math.abs(nodes('acs712', { currentAmps: 2 })['s:OUT'] - 2.87)).toBeLessThan(0.02);
   });
-  it.fails('TCRT5000 has no output: over a black line AO should be higher than over a white surface', () => {
+  it('TCRT5000 has no output: over a black line AO should be higher than over a white surface', () => {
     const black = nodes('tcrt5000', { onBlackLine: true })['s:AO'];
     const white = nodes('tcrt5000', { onBlackLine: false })['s:AO'];
     expect(Math.abs(black - white)).toBeGreaterThan(0.5);

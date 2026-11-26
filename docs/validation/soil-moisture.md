@@ -30,7 +30,7 @@ AOUT is an ideal voltage source of 3.0 V - 1.8 V x (moisturePct / 100): 3.0 V dr
 ## Known limits
 
 - The curve is illustrative; a real module needs calibration for its soil (the sheet's example code takes calibration values).
-- The 5 mA operating current is not drawn from VCC. The output does not depend on VCC (unpowered-sensor change is ticketed).
+- The 5 mA operating current is not drawn from VCC. AOUT is off outside the sheet 3.3 to 5.5 V and the warning `sensor-unpowered-<id>` is raised.
 - No response time, no temperature effect.
 - Pin order unverified. Windows and macOS are unverified.
 

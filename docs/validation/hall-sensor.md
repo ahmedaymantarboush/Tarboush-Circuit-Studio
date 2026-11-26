@@ -17,20 +17,21 @@
 
 ## Model
 
-The `magnetPresent` toggle sets OUT to an ideal 0 V (magnet) or 3.3 V (no magnet). `ideal`: a level from a toggle. No gauss value, hysteresis (BOP/BRP), saturation voltage (the sheet's 175 mV typ is modelled as 0 V) or supply dependence.
+Open collector, as the sheet: with `magnetPresent` the output pin is a resistor of 8.75 ohm to the part's GND (the sheet saturation 175 mV at 20 mA), without it 24 MOhm to GND (the sheet leakage under 1 uA at 24 V); so the pin pulls an external pull-up low or floats up to it. The output only acts while VCC to GND is 4.5 to 24 V (sheet). No gauss value, hysteresis (BOP/BRP), 20 mA output limit or supply current. `ideal`.
 
 ## Test cases
 
 - `src/__tests__/switchSensorCards.test.ts` - "A3144 pins VCC, GND, OUT in the order of the sheet (pin 1 VCC, 2 GND, 3 OUT); specs carry 4.5-24 V and BOP 70-350 G".
 - `src/__tests__/switchSensorCards.test.ts` - "magnet present pulls OUT to 0 V (sheet: VOUT(SAT) 175 mV typ, 400 mV max at 20 mA)".
-- `src/__tests__/switchSensorCards.test.ts` - "no magnet reads 3.3 V (ideal source; the real output is open collector and floats without a pull-up: gap pinned below)".
-- `src/__tests__/switchSensorCards.test.ts` - "Hall switch without a magnet should float (open collector), not drive 3.3 V (pinned as it.fails)".
+- `src/__tests__/switchSensorCards.test.ts` - "no magnet: OUT floats, with nothing attached it reads under 0.05 V (pull-up behaviour is in sensorPower.test.ts)".
+- `src/__tests__/switchSensorCards.test.ts` - "Hall switch without a magnet floats (open collector): with a 10 kohm load to ground it reads about 0 V".
+- `src/__tests__/sensorPower.test.ts` - open collector at 5 V with a 10 kohm pull-up (magnet reads under 0.02 V, no magnet 5 V, 3.3 V pull-up reads 3.3 V), and "powered below 4.5 V the output does not switch".
 
 ## Known limits
 
-- The real output is open collector: without a pull-up it floats. The model drives 3.3 V instead (pinned gap), so a 10 kohm load to ground still reads 3.3 V and a pull-up to 5 V is not seen as 5 V.
-- Output saturation 175 mV typ (400 mV max) is modelled as 0 V.
-- No field strength, no hysteresis, no 20 mA output current limit, no supply current, no VCC range.
+- Saturation is a fixed 8.75 ohm, so a load over 20 mA reads a higher drop than the sheet 400 mV max would allow and no current limit is applied.
+- No field strength, no hysteresis, no supply current.
+- Outside 4.5 to 24 V the output floats and the warning `sensor-unpowered-<id>` is raised.
 - Windows and macOS are unverified.
 
 ## Status

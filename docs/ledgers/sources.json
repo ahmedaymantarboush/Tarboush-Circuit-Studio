@@ -1089,6 +1089,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Pins VCC, GND, OUT (active high output on that page), 5 VDC, range up to 20 cm, adjustable sensing range, 20 mA supply current, LM358 comparator. The page describes an LM358 module with an active-high output; many FC-51 modules use an LM393 and an active-low output. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Rain drop sensor module pinout and features (components101)",
+      "url": "https://components101.com/sensors/rain-drop-sensor-module",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pins VCC, GND, D0, A0 in that order; working voltage 5 V; LM393 comparator, comparator output drive over 15 mA; potentiometer sets sensitivity. No wetness-to-voltage curve and no DO polarity. Referenced not copied; parameters only."
+    },
+    {
+      "name": "KY-037 microphone sensor module (Joy-IT guide, copy on kamami.pl)",
+      "url": "https://download.kamami.pl/p587610-KY-037.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Digital out switches when a potentiometer-set extreme value is passed; analog out is the amplified microphone signal and the guide says the signal is inverted (a loud sound reads a low voltage). Pinout is an image on the page, not readable text, so the pin order is unverified. No supply range or dB scale. Referenced not copied; parameters only."
     }
   ]
 }

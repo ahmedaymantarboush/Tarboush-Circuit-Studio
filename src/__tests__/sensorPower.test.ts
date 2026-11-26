@@ -1,6 +1,7 @@
 // Powered-sensor rule and the missing sensor outputs (rain, sound, ACS712, TCRT5000, open-collector Hall).
 // A sensor drives its output only when VCC-GND is inside the supply range of its sheet; otherwise its output pins float.
 import { describe, expect, it } from 'vitest';
+import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { circuit, run, wire } from './golden/harness';
 
 const volts = (kind: string, props: Record<string, unknown>, vcc: number | null, opts: { pull?: [string, number, number] } = {}) => {
@@ -29,6 +30,7 @@ describe('unpowered rule: output only inside the sheet supply range', () => {
       expect(volts(kind, props, lo - 0.3).v[`s:${pin}`]).toBeLessThan(0.05);
       expect(near(volts(kind, props, lo).v[`s:${pin}`], on)).toBe(true);
       expect(near(volts(kind, props, hi).v[`s:${pin}`], on)).toBe(true);
+      expect(volts(kind, props, hi + 0.1).v[`s:${pin}`]).toBeLessThan(0.05);
     });
   }
   it('tmp36 above 5.5 V is out of range: no output at 7 V', () => { expect(volts('tmp36', { temperatureC: 25 }, 7).v['s:OUT']).toBeLessThan(0.05); });
@@ -88,5 +90,38 @@ describe('rain, sound and TCRT5000 outputs (illustrative curves; DO polarity unv
     expect(volts('rain-sensor', { wetnessPct: 0 }, null).v['s:AO']).toBeLessThan(0.05);
     expect(volts('sound-sensor', { soundDb: 65 }, null).v['s:AO']).toBeLessThan(0.05);
     expect(volts('tcrt5000', { onBlackLine: true }, null).v['s:AO']).toBeLessThan(0.05);
+  });
+});
+
+describe('rain-sensor and sound-sensor pins', () => {
+  it('rain-sensor and sound-sensor pins: pin order matches the opened page for rain, KY-037 order unverified', () => {
+    const ids = (k: string) => (COMPONENT_CATALOG.find((c) => c.kind === k) as any).pins.map((p: any) => p.id);
+    expect(ids('rain-sensor')).toEqual(['VCC', 'GND', 'DO', 'AO']);
+    expect(ids('sound-sensor').sort()).toEqual(['AO', 'DO', 'GND', 'VCC']);
+  });
+});
+
+describe('conditioning: sensor supply sweep', () => {
+  it('sweeping VCC 0 to 30 V in 0.5 V steps keeps every sensor output finite and bounded for all powered sensors', () => {
+    for (const kind of ['pir-hcsr501', 'lm35', 'tmp36', 'acs712', 'hall-sensor', 'soil-moisture', 'rain-sensor', 'sound-sensor', 'tcrt5000', 'mq2-gas', 'mq135-air']) {
+      for (let v = 0; v <= 30; v += 0.5) {
+        const r = volts(kind, {}, v);
+        for (const x of Object.values(r.v)) { expect(Number.isFinite(x as number)).toBe(true); expect(Math.abs(x as number)).toBeLessThan(40); }
+      }
+    }
+  });
+});
+
+describe('mutation survivors: scaling, saturation resistance and the Hall upper bound', () => {
+  it('acs712 is ratiometric in sensitivity too: +2 A at 4.5 V reads 2.25 V + 2 x 0.185 x 0.9 = 2.583 V', () => {
+    expect(near(volts('acs712', { currentAmps: 2 }, 4.5).v['s:OUT'], 2.583)).toBe(true);
+  });
+  it('acs712 above 5.5 V is out of range: no output at 6 V', () => { expect(volts('acs712', { currentAmps: 0 }, 6).v['s:OUT']).toBeLessThan(0.05); });
+  it('hall magnet saturation is 175 mV at 20 mA: 5 V through 225 ohm reads about 0.175 V', () => {
+    const v = volts('hall-sensor', { magnetPresent: true }, 5, { pull: ['OUT', 225, 5] }).v['s:OUT'];
+    expect(near(v, 0.1875, 0.01)).toBe(true);
+  });
+  it('hall above 24 V is out of range: with the magnet and a 10 kohm pull-up to 5 V the output does not switch at 25 V', () => {
+    expect(volts('hall-sensor', { magnetPresent: true }, 25, { pull: ['OUT', 10000, 5] }).v['s:OUT']).toBeGreaterThan(4.9);
   });
 });

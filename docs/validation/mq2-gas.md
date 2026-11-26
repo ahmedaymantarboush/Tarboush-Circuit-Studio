@@ -29,7 +29,7 @@ AO is an ideal voltage source of 0.4 V + 4.0 V x ppm / 2000, capped at 4.8 V; DO
 ## Known limits
 
 - The AO and DO levels and the 500 ppm threshold are illustrative, not derived from the sheet's Rs/Ro curves or from any module's comparator setting.
-- The output does not depend on VCC (no unpowered rule yet; the unpowered-sensor solver change is ticketed for all powered sensors).
+- Outputs are off outside 3.0 to 5.5 V (an assumed module range; the sheet gives Vc 5 V +-0.2 V for the heater circuit only) and the warning `sensor-unpowered-<id>` is raised.
 - The heater (5 V, 31 ohm, up to 900 mW) draws no current, and the preheat time (over 48 hours) is not modelled.
 - No temperature or humidity dependence, no response time, no drift.
 - Pin order unverified. Windows and macOS are unverified.

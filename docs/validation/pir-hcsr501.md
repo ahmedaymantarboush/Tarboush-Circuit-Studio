@@ -19,7 +19,7 @@
 
 ## Model
 
-`motion` is a toggle in the part panel. In the solver, OUT is an ideal voltage source of 3.3 V when `motion` is on and 0 V when off (sheet: high 3.3 V, low 0 V). That is all: no delay, no block time, no trigger jumper, no start-up period, no sensitivity or range, no supply current, and OUT does not depend on VCC. The model is `ideal`: a fixed level chosen by the user.
+`motion` is a toggle in the part panel. In the solver, OUT is an ideal voltage source of 3.3 V when `motion` is on and 0 V when off (sheet: high 3.3 V, low 0 V). That is all: no delay, no block time, no trigger jumper, no start-up period, no sensitivity or range, no supply current. OUT is off when VCC to GND is outside 4.5 to 20 V. The model is `ideal`: a fixed level chosen by the user.
 
 ## Test cases
 
@@ -30,11 +30,12 @@
 - `src/__tests__/pirCard.test.ts` - "motion off: 0 V within 5 mV".
 - `src/__tests__/pirCard.test.ts` - "is an ideal source: a 1 kohm load still reads 3.3 V (3.3 mA)".
 - `src/__tests__/pirCard.test.ts` - "no fault is raised for the part".
-- `src/__tests__/pirCard.test.ts` - "an unpowered module (VCC floating) should not drive OUT high" (pinned as `it.fails`).
+- `src/__tests__/pirCard.test.ts` - "an unpowered module (VCC floating) does not drive OUT high".
+- `src/__tests__/sensorPower.test.ts` - "pir-hcsr501: VCC unconnected gives no output" and "just under 4.5 V gives no output, at 4.5 V and at 20 V it drives 3.3 V" and the unpowered warning `sensor-unpowered-<id>`.
 
 ## Known limits
 
-- OUT is driven even when VCC is not connected (pinned as a known gap). A real module needs 4.5 to 20 V.
+- OUT is driven only while VCC to GND is 4.5 to 20 V (assumed range from the vendor sheets, which differ: 4.5 or 5 V minimum); outside it OUT floats and the warning `sensor-unpowered-<id>` is raised. The supply is found with a DC probe solve on throwaway memory, done only when the project has such a sensor.
 - OUT is an ideal source: any load is driven to 3.3 V. The sheet gives no output current limit, and the BISS0001 output cannot source a large current.
 - No output hold time, block time, retriggering or start-up period, so firmware written for the real timing is not exercised.
 - No supply current: the quiescent current on the sheet (under 50 uA on the Particle sheet) is not drawn from VCC.

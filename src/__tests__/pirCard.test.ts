@@ -45,8 +45,8 @@ describe('OUT level (sheet: high 3.3 V, low 0 V)', () => {
   });
 });
 
-describe('known gaps pinned (a fix turns these red: flip to it)', () => {
-  it.fails('an unpowered module (VCC floating) should not drive OUT high', () => {
+describe('former gaps, now fixed (sensor supply rule and missing outputs)', () => {
+  it('an unpowered module (VCC floating) does not drive OUT high', () => {
     expect(pir(true, null).out).toBeLessThan(0.1);
   });
 });

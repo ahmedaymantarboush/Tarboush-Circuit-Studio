@@ -77,6 +77,8 @@ export interface SolveOptions {
   neopixelPixels?: (compId: string) => Array<[number, number, number]> | undefined;
   /** Internal: this call is the relay input probe (a DC solve on throwaway memory); active-low relay channels that follow a solved IN voltage stay de-energised in it. */
   relayProbe?: boolean;
+  /** Internal: this call is the sensor supply probe (a DC solve on throwaway memory); every sensor counts as powered in it. */
+  sensorProbe?: boolean;
 }
 
 /** ngspice DEVpnjlim: limit the new junction-voltage guess so the exponential never overshoots. */
@@ -329,6 +331,17 @@ const BRIDGE_SPEC = {
   L298: { rSrc: 1.35, rSink: 1.2, vsMin: 4.8, iMax: 2 },
   L293D: { rSrc: 1.4 / 0.6, rSink: 1.2 / 0.6, vsMin: 4.5, iMax: 0.6 },
 } as const;
+
+/** Supply range (V, VCC to GND) inside which a sensor drives its output pins; outside it the pins float. Sheet ranges: HC-SR501 4.5-20 (vendor sheets), LM35 4-30 (TI SNIS159H),
+ *  TMP36 2.7-5.5 (ADI TMP35/36/37), ACS712 4.5-5.5 (Allegro), A3144 4.5-24 (Allegro), soil sensor 3.3-5.5 (DFRobot SEN0193).
+ *  Rain, sound, TCRT5000 and the MQ modules have no sheet range for the module: 3.0-5.5 V is an ASSUMPTION. */
+const SENSOR_SUPPLY: Record<string, [number, number]> = {
+  'pir-hcsr501': [4.5, 20], lm35: [4, 30], tmp36: [2.7, 5.5], acs712: [4.5, 5.5], 'hall-sensor': [4.5, 24], 'soil-moisture': [3.3, 5.5],
+  'rain-sensor': [3, 5.5], 'sound-sensor': [3, 5.5], tcrt5000: [3, 5.5], 'mq2-gas': [3, 5.5], 'mq135-air': [3, 5.5],
+};
+/** A3144 open-collector output: saturation 175 mV at 20 mA (Allegro sheet) as a resistor to the part's GND with the magnet, 24 V / 1 uA leakage without it. */
+const HALL_SAT_OHM = 0.175 / 0.02;
+const HALL_OFF_OHM = 24 / 1e-6;
 
 /** Active-low relay module input stage (Handsontec 4-channel guide, schematic p. 2): VCC -> R1 1 kohm -> PC817 LED (VF 1.2 V typ at 20 mA, Sharp sheet) -> indicator LED -> IN.
  *  The indicator LED drop (2.0 V) is an assumption with no source. The 1 mA 'on' current is an assumption anchored on the PC817 note that CTR varies more below 1 mA. */
@@ -651,6 +664,8 @@ export function solveCircuitElectricalNetwork(
   const timerList: Timer555[] = [];
   // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
   const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
+  let sensorProbeV: Record<string, number> | undefined;
+  const hallDrive = new Map<string, number>();
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -782,29 +797,64 @@ export function solveCircuitElectricalNetwork(
       });
       componentStates[comp.id].outputVoltage = v;
     } else if (def.behavior === 'analog-sensor') {
-      if (comp.kind === 'lm35') {
-        const v = Math.max(0, Math.min(1.5, Number(props.temperatureC ?? 25) * 0.01));
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')), voltage: v, label: comp.id, ownerId: comp.id });
+      const range = SENSOR_SUPPLY[comp.kind];
+      let powered = true;
+      let vccV = 5;
+      if (range && !options.sensorProbe) {
+        sensorProbeV ??= solveCircuitElectricalNetwork(project, mcuPinDrives, {
+          capacitorVoltages: { ...memory.capacitorVoltages }, diodeVoltages: { ...memory.diodeVoltages }, capacitorCurrents: { ...memory.capacitorCurrents },
+          inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec, behaviors: {},
+        }, dtSec, customBoards, customComponents, { ...options, dcOp: true, sensorProbe: true }).nodeVoltages;
+        const supply = sensorProbeV[`${comp.id}:VCC`] - sensorProbeV[`${comp.id}:GND`];
+        vccV = supply;
+        powered = Number.isFinite(supply) && supply >= range[0] - 0.001 && supply <= range[1] + 0.001;
+        if (!powered) {
+          faults.push({
+            id: `sensor-unpowered-${comp.id}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: supply ${Number.isFinite(supply) ? supply.toFixed(1) : '0.0'} V is outside ${range[0]} to ${range[1]} V, so its outputs are off`,
+            detail: `This sensor drives its output pins only when VCC to GND is inside ${range[0]} to ${range[1]} V. Outside that range the output pins float.`,
+            nodeIds: [comp.id],
+          });
+        }
+      }
+      const drive = (pin: string, voltage: number) => voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, pin)), voltage, label: comp.id, ownerId: comp.id });
+      if (!powered) {
+        // Outputs float.
+      } else if (comp.kind === 'lm35') {
+        drive('OUT', Math.max(0, Math.min(1.5, Number(props.temperatureC ?? 25) * 0.01)));
       } else if (comp.kind === 'tmp36') {
-        const v = Math.max(0, Math.min(2.0, 0.5 + Number(props.temperatureC ?? 25) * 0.01));
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')), voltage: v, label: comp.id, ownerId: comp.id });
+        drive('OUT', Math.max(0, Math.min(2.0, 0.5 + Number(props.temperatureC ?? 25) * 0.01)));
       } else if (comp.kind === 'soil-moisture') {
-        const pct = Number(props.moisturePct ?? 45) / 100;
-        const v = 3.0 - pct * 1.8;
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'AOUT')), voltage: v, label: comp.id, ownerId: comp.id });
+        drive('AOUT', 3.0 - (Number(props.moisturePct ?? 45) / 100) * 1.8);
       } else if (comp.kind === 'mq2-gas' || comp.kind === 'mq135-air') {
         const ppm = Number(props.ppm ?? 120);
-        const v = Math.min(4.8, 0.4 + (ppm / 2000) * 4.0);
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'AO')), voltage: v, label: comp.id, ownerId: comp.id });
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'DO')), voltage: ppm > 500 ? 3.3 : 0, label: comp.id, ownerId: comp.id });
+        drive('AO', Math.min(4.8, 0.4 + (ppm / 2000) * 4.0));
+        drive('DO', ppm > 500 ? 3.3 : 0);
       } else if (comp.kind === 'pir-hcsr501') {
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')), voltage: props.motion ? 3.3 : 0, label: comp.id, ownerId: comp.id });
+        drive('OUT', props.motion ? 3.3 : 0);
       } else if (comp.kind === 'ttp223-touch') {
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'SIG')), voltage: props.touched ? 3.3 : 0, label: comp.id, ownerId: comp.id });
-      } else if (comp.kind === 'hall-sensor' || comp.kind === 'ir-obstacle' || comp.kind === 'reed-switch') {
-        const active = Boolean(props.magnetPresent || props.obstacle || props.triggered);
-        const pin = comp.kind === 'reed-switch' ? 'DO' : 'OUT';
-        voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, pin)), voltage: active ? 0 : 3.3, label: comp.id, ownerId: comp.id });
+        drive('SIG', props.touched ? 3.3 : 0);
+      } else if (comp.kind === 'acs712') {
+        // Allegro ACS712 x05B: VIOUT = 0.5 x VCC + 185 mV/A x (VCC / 5 V) x IP (ratiometric), kept between 0 V and VCC.
+        const amps = Number(props.currentAmps ?? 0);
+        drive('OUT', Math.max(0, Math.min(vccV, 0.5 * vccV + 0.185 * (vccV / 5) * amps)));
+      } else if (comp.kind === 'rain-sensor') {
+        const wet = Math.max(0, Math.min(100, Number(props.wetnessPct ?? 0)));
+        drive('AO', 3.3 - 3.0 * (wet / 100));
+        drive('DO', wet >= 50 ? 0 : 3.3);
+      } else if (comp.kind === 'sound-sensor') {
+        const db = Number(props.soundDb ?? 45);
+        drive('AO', Math.max(0.2, Math.min(3.2, 0.2 + (3.0 * (db - 20)) / 90)));
+        drive('DO', db >= 80 ? 3.3 : 0);
+      } else if (comp.kind === 'tcrt5000') {
+        drive('AO', props.onBlackLine ? 3.0 : 0.4);
+        drive('DO', props.onBlackLine ? 3.3 : 0);
+      } else if (comp.kind === 'hall-sensor') {
+        hallDrive.set(comp.id, props.magnetPresent ? HALL_SAT_OHM : HALL_OFF_OHM);
+      } else if (comp.kind === 'ir-obstacle' || comp.kind === 'reed-switch') {
+        const active = Boolean(props.obstacle || props.triggered);
+        drive(comp.kind === 'reed-switch' ? 'DO' : 'OUT', active ? 0 : 3.3);
       }
     } else if (def.behavior === 'joystick') {
       const vx = Number(props.x ?? 0.5) * 3.3;
@@ -1592,6 +1642,9 @@ export function solveCircuitElectricalNetwork(
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         stampResistor(nA, nB, def.behavior === 'dc-motor' ? motorOhms(comp.kind) : comp.kind === 'speaker-8ohm' ? Math.max(0.1, Number(props.impedanceOhm ?? 8)) : comp.kind === 'buzzer-active' ? Math.max(1, Number(props.loadOhm ?? 180)) : 180);
+      }
+      if (comp.kind === 'hall-sensor' && hallDrive.has(comp.id)) {
+        stampResistor(getNetIdx(pinEndpointKey(comp.id, 'OUT')), getNetIdx(pinEndpointKey(comp.id, 'GND')), hallDrive.get(comp.id)!);
       }
       if (comp.kind === 'uln2003a' && !unmodelled.has(comp.id)) {
         const nE = getNetIdx(pinEndpointKey(comp.id, 'GND'));

@@ -17,7 +17,7 @@
 
 ## Model
 
-OUT is an ideal voltage source of 0.5 V plus 10 mV per degree C times the `temperatureC` prop (slider -40 to 125 C), clamped between 0 V and 2.0 V (the sheet output range is 100 to 2000 mV; the part itself reaches 100 mV at -40 C so the lower clamp is never reached by the slider). The model is `ideal`. Accuracy (+-1 C typ at 25 C), load regulation, shutdown (not on the TO-92) and supply current (50 uA max) are not modelled. OUT does not depend on VS.
+OUT is an ideal voltage source of 0.5 V plus 10 mV per degree C times the `temperatureC` prop (slider -40 to 125 C), clamped between 0 V and 2.0 V (the sheet output range is 100 to 2000 mV; the part itself reaches 100 mV at -40 C so the lower clamp is never reached by the slider). The model is `ideal`. Accuracy (+-1 C typ at 25 C), load regulation, shutdown (not on the TO-92) and supply current (50 uA max) are not modelled. OUT is off when VS is outside 2.7 to 5.5 V.
 
 ## Test cases
 
@@ -26,14 +26,13 @@ OUT is an ideal voltage source of 0.5 V plus 10 mV per degree C times the `tempe
 - `src/__tests__/tempSensorCards.test.ts` - "-40, 0, 25, 100 and 125 C read 100, 500, 750, 1500 and 1750 mV within 2 mV".
 - `src/__tests__/tempSensorCards.test.ts` - "the output is capped at the 2000 mV top of the sheet output range".
 - `src/__tests__/tempSensorCards.test.ts` - "no fault raised".
-- `src/__tests__/tempSensorCards.test.ts` - "an unpowered TMP36 (VS floating) should not drive its output (pinned as it.fails)".
+- `src/__tests__/tempSensorCards.test.ts` - "an unpowered TMP36 (VS floating) does not drive its output"; `src/__tests__/sensorPower.test.ts` "tmp36: VCC unconnected gives no output", the 2.7 V and 5.5 V limits and "above 5.5 V is out of range: no output at 7 V".
 
 ## Known limits
 
-- OUT is driven even with VS unconnected (pinned gap). A real part needs 2.7 to 5.5 V.
+- OUT is driven only while VS to GND is 2.7 to 5.5 V (sheet); outside it OUT floats and the warning `sensor-unpowered-<id>` is raised. The sheet absolute maximum is above 5.5 V, so 7 V is treated as out of range, not as damage.
 - Ideal source: the sheet specifies load regulation only for 0 to 50 uA, and the model drives any load.
 - No accuracy spread, no nonlinearity, no self-heating, no response time, no shutdown pin (TO-92 has none).
-- The catalog supply spec 2.7 to 5.5 V is shown but not enforced.
 - Windows and macOS are unverified.
 
 ## Status

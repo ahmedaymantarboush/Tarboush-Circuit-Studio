@@ -59,7 +59,7 @@ describe('TMP36: 500 mV offset plus 10 mV/degC (sheet table 4: 0.5 V offset, 750
   it('no fault raised', () => { expect(out('tmp36', 25).faults).toEqual([]); });
 });
 
-describe('known gaps pinned (a fix turns these red: flip to it)', () => {
-  it.fails('an unpowered LM35 (VS floating) should not drive its output', () => { expect(out('lm35', 25, 0, null).v).toBeLessThan(0.05); });
-  it.fails('an unpowered TMP36 (VS floating) should not drive its output', () => { expect(out('tmp36', 25, 0, null).v).toBeLessThan(0.05); });
+describe('former gaps, now fixed (sensor supply rule and missing outputs)', () => {
+  it('an unpowered LM35 (VS floating) does not drive its output', () => { expect(out('lm35', 25, 0, null).v).toBeLessThan(0.05); });
+  it('an unpowered TMP36 (VS floating) does not drive its output', () => { expect(out('tmp36', 25, 0, null).v).toBeLessThan(0.05); });
 });
