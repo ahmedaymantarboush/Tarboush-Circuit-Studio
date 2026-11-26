@@ -146,6 +146,17 @@
       "evidence": "docs/notes/ble-host-adapter-design.md",
       "nextStep": "Prototype Web Bluetooth in the Electron window in the Wi-Fi/BLE phase on a real Mac and Windows machine.",
       "added": "2026-11-25"
+    },
+    {
+      "id": "desktop-rootfs-absolute-symlinks-refused",
+      "area": "security",
+      "summary": "rootFs refuses every absolute or drive-qualified symlink target (POSIX absolute, Windows drive-letter absolute and drive-relative c:foo, UNC), including targets that would resolve inside the project root: a checked-out link is only meaningful relative to the project, so checking out a repository that contains such a link fails loudly instead of linking.",
+      "severity": "low",
+      "status": "mitigated",
+      "owner": "security",
+      "evidence": "desktop/rootFs.cjs",
+      "nextStep": "If a real project ever needs an absolute in-root link, resolve the target against the root with realpath and allow only the in-root case; revisit with a concrete repo.",
+      "added": "2026-11-26"
     }
   ]
 }
