@@ -1,6 +1,8 @@
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { webSession } from '../services/ai/webSession';
+import { DEFAULT_AI_SETTINGS, saveAiSettings } from '../services/ai/settings';
 import { AiAgentPanel, Proposal, statusText } from '../components/AiAgentPanel';
 import { EN, AR, makeAiT } from '../services/aiStrings';
 import { friendlyAiError } from '../services/ai/errors';
@@ -114,5 +116,60 @@ describe('errors and progress texts follow the language', () => {
     expect(statusText('Fixing problems in the proposal…', t)).toBe(AR.fixing);
     expect(statusText('Reading files (round 3)…', t)).toBe(AR.readingRound.replace('{0}', '3'));
     expect(statusText('something else', t)).toBe('something else');
+  });
+});
+
+describe('Arabic polish', () => {
+  it('board is called "بورد" everywhere (add, update, remove), never "لوحة"', () => {
+    expect(AR['op.remove_board']).toBe('مسح بورد');
+    for (const k of ['op.add_board', 'op.update_board', 'op.remove_board'] as const) { expect(AR[k], k).toContain('بورد'); expect(AR[k], k).not.toContain('لوحة'); }
+  });
+  it('the keychain is "مخزن مفاتيح النظام" in both places, not a Windows/device keychain', () => {
+    expect(AR.savedInKeychain).toContain('مخزن مفاتيح النظام');
+    expect(AR.savedInKeychain).not.toMatch(/ويندوز|الجهاز/);
+    expect(AR.keySaved).toContain('مخزن مفاتيح النظام');
+  });
+  it('one word per idea: the AI is "الذكاء الاصطناعي", a model is "الموديل", a server is "سيرفر", never "النموذج" or "خادم"', () => {
+    const all = Object.values(AR).join(' \n ');
+    expect(all).not.toMatch(/نموذج|النموذج|خادم|الخادم/);
+    expect(AR.provider).toContain('الموديل');
+    expect(AR.model).toBe('الموديل');
+    expect(AR.eNetwork).toContain('سيرفر الذكاء الاصطناعي');
+  });
+  it('the web-session textarea is left-to-right (it holds a pasted request), also in Arabic', async () => {
+    const spy = vi.spyOn(webSession, 'status').mockResolvedValue({ available: true, configured: false });
+    try {
+      const host = mountPanel('AR');
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const ta = host.querySelector('textarea.mono') as HTMLTextAreaElement | null;
+      expect(ta, 'the web-session textarea must be on screen for this test').not.toBeNull();
+      expect(ta!.getAttribute('dir')).toBe('ltr');
+      expect(ta!.getAttribute('placeholder')).toBe(AR.webPlaceholder);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+describe('a network error in the middle of a chat is shown in the panel language', () => {
+  async function sendWithFailingNetwork(lang: string) {
+    saveAiSettings({ ...DEFAULT_AI_SETTINGS, apiKey: 'AIzaTestKey123456789' });
+    const orig = globalThis.fetch;
+    globalThis.fetch = vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))) as unknown as typeof fetch;
+    try {
+      const host = mountPanel(lang);
+      const ta = host.querySelector('textarea[placeholder]:not(.mono)') as HTMLTextAreaElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      await act(async () => { setter.call(ta, 'hello'); ta.dispatchEvent(new Event('input', { bubbles: true })); });
+      const btn = [...host.querySelectorAll('button')].find((b) => b.className.includes('btn-primary') && !b.disabled)!;
+      await act(async () => { btn.click(); await new Promise((r) => setTimeout(r, 20)); });
+      return host.textContent ?? '';
+    } finally { globalThis.fetch = orig; }
+  }
+  it('Arabic panel: the Arabic network message, not the English one', async () => {
+    const text = await sendWithFailingNetwork('AR');
+    expect(text).toContain(AR.eNetwork);
+    expect(text).not.toContain(EN.eNetwork);
+  });
+  it('English panel: the English network message', async () => {
+    expect(await sendWithFailingNetwork('EN')).toContain(EN.eNetwork);
   });
 });
