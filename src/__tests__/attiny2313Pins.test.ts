@@ -66,15 +66,17 @@ describe('ATtiny2313A simulator numbers and the missing LED', () => {
     for (const [id, n] of Object.entries(NUM)) expect(byId(id).gpioNumber).toBe(n);
     expect(b.pins.filter((p) => p.gpioNumber !== undefined)).toHaveLength(18);
   });
-  it('the chip has no on-board LED: no builtInLedGpio, and the spec says LED_BUILTIN falls back to 13 (PB5) in this build', () => {
+  it('the chip has no on-board LED: no builtInLedGpio and the spec says there is none', () => {
     expect(b.builtInLedGpio).toBeUndefined();
-    expect(String((b.specs as Record<string, string>)['On-board LED'])).toMatch(/none.*LED_BUILTIN.*13.*PB5/);
+    expect(String((b.specs as Record<string, string>)['On-board LED'])).toMatch(/none.*LED_BUILTIN.*notice/);
   });
-  it('LED_BUILTIN really is 13 (PB5) in a sketch, as the spec says', () => {
+  it('LED_BUILTIN in a sketch gives the no-on-board-LED notice and does not alias PB5', () => {
     const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
       boards: [{ id: 'b', boardKind: 'attiny2313-dip20', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 9600, libraries: [] }],
-      fileGroups: { g: [{ name: 'main.ino', content: 'void setup(){ Serial.begin(9600); Serial.println(LED_BUILTIN); }\nvoid loop(){}' }] }, components: [], wires: [] } as any);
+      fileGroups: { g: [{ name: 'main.ino', content: 'void setup(){ Serial.begin(9600); pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, HIGH); Serial.println(LED_BUILTIN); }\nvoid loop(){}' }] }, components: [], wires: [] } as any);
     for (let i = 0; i < 10; i++) e.step(20);
-    expect((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').trim()).toBe('13');
+    const notes = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' ' + String(x.detail ?? '')).join('|');
+    expect(notes).toMatch(/no on-board LED/i);
+    expect((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').trim()).toBe('-1');
   });
 });
