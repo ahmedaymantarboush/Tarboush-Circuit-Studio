@@ -7,7 +7,7 @@
 //    time lags wall time visibly (stats().droppedMs) rather than blocking the UI or growing memory.
 // Port: { postMessage(msg), set onmessage(fn), set onerror(fn), terminate() }.
 export class AsyncPinRunner {
-  constructor({ port, boardId, board, app, outputPins = [], inputPins = [], vdd = 3.3, readPinVoltage = () => 0, maxQueuedMs = 100 }) {
+  constructor({ port, boardId, board, app, outputPins = [], inputPins = [], vdd = 3.3, chip, readPinVoltage = () => 0, maxQueuedMs = 100 }) {
     Object.assign(this, { port, boardId, inputPins, readPinVoltage, maxQueuedMs });
     this.drives = {}; this.pendingMs = 0; this.inFlight = false; this.seq = 0;
     this.s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, requestedMs: 0 };
@@ -17,7 +17,7 @@ export class AsyncPinRunner {
     this._ready.catch(() => {});
     port.onmessage = (m) => this._onMessage(m && m.data !== undefined && m.t === undefined ? m.data : m);
     port.onerror = (e) => this._fail(e);
-    port.postMessage({ cmd: 'init', board, boardId, app, outputPins, inputPins, vdd });
+    port.postMessage({ cmd: 'init', board, boardId, app, outputPins, inputPins, vdd, chip });
   }
   ready() { return this._ready; }
   step(dtMs) {
