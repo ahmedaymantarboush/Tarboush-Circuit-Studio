@@ -69,4 +69,32 @@ export class SpiBusFactory {
     }
     return null;
   }
+
+  /**
+   * The MFRC522 reader module wired to this board for an `MFRC522 rfid(ss, rst)` object, or null: SCK/MOSI/MISO must net to the board's
+   * SPI pins, SDA(SS) to the sketch's SS GPIO, RST to the sketch's RST GPIO when it gave one, and VCC must be powered
+   * (>= 2.5 V; the datasheet supply range is UNVERIFIED here, the catalog lists 3.3 V).
+   */
+  rfidReader(ssGpio: number, rstGpio?: number): string | null {
+    const project = this.ctx.project();
+    const net = buildNets(project);
+    const ssPin = this.boardDef.pins.find((p) => p.gpioNumber === ssGpio);
+    if (!ssPin) return null;
+    const ssNet = net(this.boardId, ssPin.id);
+    const sckNets = new Set(this.boardPins('spi_sck').map((p) => net(this.boardId, p)));
+    const mosiNets = new Set(this.boardPins('spi_mosi').map((p) => net(this.boardId, p)));
+    const misoNets = new Set(this.boardPins('spi_miso').map((p) => net(this.boardId, p)));
+    const rstPin = rstGpio === undefined ? undefined : this.boardDef.pins.find((p) => p.gpioNumber === rstGpio);
+    for (const comp of project.components) {
+      if (comp.kind !== 'mfrc522-rfid') continue;
+      if (net(comp.id, 'SDA') !== ssNet) continue;
+      if (!sckNets.has(net(comp.id, 'SCK')) || !mosiNets.has(net(comp.id, 'MOSI')) || !misoNets.has(net(comp.id, 'MISO'))) continue;
+      if (rstPin && net(comp.id, 'RST') !== net(this.boardId, rstPin.id)) continue;
+      // an unwired GND pin reads 0 V in the solver, which would look like a good ground: the module needs a real wire on GND
+      if (!project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === 'GND') || (w.to.nodeId === comp.id && w.to.pinId === 'GND'))) continue;
+      if (this.ctx.voltage(comp.id, 'VCC') - this.ctx.voltage(comp.id, 'GND') < 2.5) continue;
+      return comp.id;
+    }
+    return null;
+  }
 }
