@@ -87,6 +87,28 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     }
   }
 
+  // A board's pin set can change between versions (the micro:bit was corrected to its real edge connector). Wires saved on a pin id the
+  // board no longer has are kept, but each one is listed, in English and Arabic, so the user can reconnect it.
+  const boardById = new Map<string, any>((project.boards as any[]).map((b) => [b.id, b]));
+  const pinSets = new Map<string, Set<string> | null>();
+  const pinsOfBoard = (b: any) => {
+    if (!pinSets.has(b.id)) {
+      const def = getBoardDefinition(b.boardKind, (project.customBoards as any[]) ?? [], b.revision);
+      pinSets.set(b.id, def.kind === b.boardKind || b.boardKind === 'esp32' ? new Set(def.pins.map((p) => p.id)) : null); // unknown kind: the catalog falls back to its first board, so do not judge
+    }
+    return pinSets.get(b.id);
+  };
+  for (const wire of project.wires as any[]) {
+    for (const end of [wire?.from, wire?.to]) {
+      const b = end ? boardById.get(end.nodeId) : undefined;
+      const pins = b ? pinsOfBoard(b) : undefined;
+      if (!b || !pins || pins.has(end.pinId)) continue;
+      const list = [...pins].join(', ');
+      const name = getBoardDefinition(b.boardKind, (project.customBoards as any[]) ?? [], b.revision).shortName;
+      diagnostics.push(`Wire "${wire.id}" was on pin ${end.pinId} of board "${b.id}" (${name}), which this board does not have. The wire was kept but is not connected to any pin: reconnect it to one of ${list}. / السلك "${wire.id}" كان على الطرف ${end.pinId} في اللوحة "${b.id}" (${name}) وهذا الطرف غير موجود في هذه اللوحة. تم الإبقاء على السلك لكنه غير موصول بأي طرف: أعد توصيله بأحد الأطراف التالية: ${list}.`);
+    }
+  }
+
   // The half breadboard used to join its top and bottom rails inside the part; a real board does not (the BB400 sheet has four rails).
   // Say so for saved projects whose behaviour changes: wires on both rails of a pair that no other wiring joins. Nothing is edited.
   const bbs = project.components.filter((c: any) => c?.kind === 'breadboard-half');

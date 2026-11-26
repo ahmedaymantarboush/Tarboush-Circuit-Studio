@@ -820,6 +820,34 @@ export const REVISION_TEXT = {
   AR: { title: 'نسخة اللوحة (إصدارات العتاد من الشركة المصنّعة)', note: 'يسري التغيير عند بدء المحاكاة في المرة القادمة.', dflt: 'الافتراضي' },
 } as const;
 
+/**
+ * micro:bit edge connector, from the micro:bit "Edge connector and pinout" page (table 1 = V2, nRF52833; table 2 = V1, nRF51822).
+ * Pins are named by their micro:bit number (P0..P16, P19, P20); the strip order is NOT the physical edge order (UNVERIFIED), the
+ * list is drawn in pin-number order.
+ */
+function microbitLayout(v: 'v1' | 'v2') {
+  const mcu: Record<number, string> = v === 'v2'
+    ? { 0: 'P0.02', 1: 'P0.03', 2: 'P0.04', 3: 'P0.31', 4: 'P0.28', 5: 'P0.14', 6: 'P1.05', 7: 'P0.11', 8: 'P0.10', 9: 'P0.09', 10: 'P0.30', 11: 'P0.23', 12: 'P0.12', 13: 'P0.17', 14: 'P0.01', 15: 'P0.13', 16: 'P1.02', 19: 'P0.26', 20: 'P1.00' }
+    : { 0: 'P0.03', 1: 'P0.02', 2: 'P0.01', 3: 'P0.04', 4: 'P0.05', 5: 'P0.17', 6: 'P0.12', 7: 'P0.11', 8: 'P0.18', 9: 'P0.10', 10: 'P0.06', 11: 'P0.26', 12: 'P0.20', 13: 'P0.23', 14: 'P0.22', 15: 'P0.21', 16: 'P0.16', 19: 'P0.00', 20: 'P0.30' };
+  const led: Record<number, number> = v === 'v2' ? { 3: 3, 4: 1, 6: 4, 7: 2, 10: 5 } : { 3: 1, 4: 2, 6: 9, 7: 8, 9: 7, 10: 3 };
+  const typeOf = (n: number): PinType => (n === 13 ? 'spi_sck' : n === 14 ? 'spi_miso' : n === 15 ? 'spi_mosi' : n === 19 ? 'i2c_scl' : n === 20 ? 'i2c_sda' : [0, 1, 2, 3, 4, 10].includes(n) ? 'adc' : 'gpio');
+  const specs: Array<{ id: string; label: string; type: PinType; gpio?: number; strappingNote?: string }> = Object.keys(mcu).map(Number).map((n) => {
+    const notes = [`nRF pin ${mcu[n]}`];
+    if (led[n]) notes.push(`shared with the LED display column ${led[n]}: use with caution`);
+    if (n === 5) notes.push('Button A');
+    if (n === 11) notes.push('Button B');
+    if (n === 12) notes.push('accessibility mode pin: use with caution');
+    if (v === 'v2' && n === 8) notes.push('can be configured as NFC2 (off by default)');
+    if (v === 'v2' && n === 9) notes.push('can be configured as NFC1 (off by default); V2 no longer shares it with the matrix');
+    return { id: `P${n}`, label: `P${n}`, type: typeOf(n), gpio: n, strappingNote: notes.join('. ') };
+  });
+  specs.push({ id: '3V', label: '3V', type: 'vcc' }, { id: 'GND', label: 'GND', type: 'gnd' });
+  const half = Math.ceil(specs.length / 2);
+  return dualHeaderPins(specs.slice(0, half), specs.slice(half));
+}
+const microbitV2Layout = microbitLayout('v2');
+const microbitV1Layout = microbitLayout('v1');
+
 const esp32S3CamLayout = dualHeaderPins(
   [
     { id: '3V3', label: '3V3', type: 'vcc' },
@@ -1461,14 +1489,38 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 210,
-    height: nanoLayout.height,
+    height: microbitV2Layout.height,
     bodyColor: '#18181b',
     accentColor: '#f43f5e',
     supportedLanguages: ['micropython', 'arduino', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://tech.microbit.org/hardware/',
     specs: { CPU: 'nRF52833', Display: '5x5 LED Matrix', Sensors: 'Accel/Mag/Mic' },
-    pins: nanoLayout.pins,
+    pins: microbitV2Layout.pins,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'microbit-v1',
+    name: 'BBC micro:bit V1 (nRF51822)',
+    shortName: 'micro:bit V1',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0',
+    cpu: 'Nordic nRF51822 Cortex-M0',
+    clockMhz: 16,
+    flashKb: 256,
+    ramKb: 16,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 210,
+    height: microbitV1Layout.height,
+    bodyColor: '#18181b',
+    accentColor: '#f43f5e',
+    supportedLanguages: ['micropython', 'arduino', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://tech.microbit.org/hardware/1-5-revision/',
+    specs: { CPU: 'nRF51822', Display: '5x5 LED Matrix', Sensors: 'Accel/Mag' },
+    pins: microbitV1Layout.pins,
     hasBle: true,
     hasUsb: true,
   },
