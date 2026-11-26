@@ -205,10 +205,14 @@ export const Proposal: React.FC<{
 }> = ({ project, ops, baseHashes, onApply, onResolve, deselected, onToggle }) => {
   const accepted = ops.map((_, i) => !deselected.includes(i));
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Few files: show the diffs straight away. Many files: collapsed, and Apply says none were opened.
+  const AUTO_OPEN_MAX = 3;
   const chosen = ops.filter((_, i) => accepted[i]);
   const { project: preview, results, applied } = useMemo(() => applyOperations(project, chosen, { baseHashes, atomic: true }), [project, accepted, ops, baseHashes]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileChanges = useMemo(() => diffFiles(project, preview), [project, preview]);
   const resultFor = new Map(chosen.map((op, i) => [op, results[i]]));
+  const isOpen = (path: string) => open[path] ?? fileChanges.length <= AUTO_OPEN_MAX;
+  const noneOpened = fileChanges.length > AUTO_OPEN_MAX && !fileChanges.some((c) => isOpen(c.path));
   const okCount = results.filter((r) => r.ok).length;
   const failedCount = results.length - okCount;
 
@@ -244,13 +248,13 @@ export const Proposal: React.FC<{
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {fileChanges.map((c) => (
             <div key={c.path}>
-              <button className="btn btn-sm" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setOpen((o) => ({ ...o, [c.path]: !o[c.path] }))}>
-                {open[c.path] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              <button className="btn btn-sm" style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setOpen((o) => ({ ...o, [c.path]: !isOpen(c.path) }))}>
+                {isOpen(c.path) ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 <FileText size={12} />
                 <span className="mono" style={{ flex: 1, textAlign: 'left' }}>{c.path}</span>
                 <span style={{ color: c.kind === 'created' ? 'var(--syn-ok)' : c.kind === 'deleted' ? 'var(--syn-err)' : 'var(--syn-warn)' }}>{c.kind}</span>
               </button>
-              {open[c.path] && <DiffView before={c.before} after={c.after} />}
+              {isOpen(c.path) && <DiffView before={c.before} after={c.after} />}
             </div>
           ))}
         </div>
@@ -271,6 +275,7 @@ export const Proposal: React.FC<{
           <Check size={14} /> Apply {okCount} change{okCount === 1 ? '' : 's'}
         </button>
         <button className="btn" onClick={() => onResolve('discarded')}><Trash2 size={14} /> Discard</button>
+        {noneOpened && <span data-testid="none-opened" style={{ fontSize: 11, color: 'var(--syn-warn)' }}>{fileChanges.length} files changed, none opened</span>}
         {results.some((r) => !r.ok) && (
           <span style={{ fontSize: 11, color: 'var(--syn-warn)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
             <AlertTriangle size={12} /> Nothing is applied while a selected change fails. Uncheck it, or ask the AI to fix it.
