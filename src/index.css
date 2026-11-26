@@ -460,6 +460,10 @@ button {
 
 .mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* logs, serial and code stay left-to-right even in Arabic layout */
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
 }
 
 .banner-toast {
@@ -1417,4 +1421,12 @@ button {
   .modal-card textarea { min-height: 44px; }
   .modal-card input:not([type=checkbox]):not([type=radio]):not([type=range]) { min-height: 44px; }
   .modal-card input[type=range] { min-height: 44px; }
+}
+
+/* Mixed Arabic/English labels: each control takes its direction from its own text, so '++' and '...' stay put */
+select,
+option,
+button,
+label {
+  unicode-bidi: plaintext;
 }
