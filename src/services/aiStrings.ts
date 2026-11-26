@@ -66,7 +66,7 @@ export const AR: Record<AiStrKey, string> = {
   line: 'سطر', col: 'عمود',
   provider: 'مزوّد الموديل', provGemini: 'Google Gemini (في نسخة مجانية)', provCompat: 'سيرفر محلي أو متوافق مع OpenAI (Ollama, LM Studio…)',
   serverAddr: 'عنوان السيرفر', serverHelp: 'https، أو http على الجهاز ده بس. المفتاح اختياري للسيرفرات المحلية. المفتاح المحفوظ بيشتغل بس مع العنوان اللي اتحفظ له.',
-  keyCompat: 'مفتاح API (اختياري)', keyGemini: 'مفتاح Google Gemini API', savedInKeychain: 'محفوظ في مخزن مفاتيح الويندوز/الجهاز', optional: 'اختياري',
+  keyCompat: 'مفتاح API (اختياري)', keyGemini: 'مفتاح Google Gemini API', savedInKeychain: 'محفوظ في مخزن مفاتيح النظام', optional: 'اختياري',
   hideKey: 'إخفاء المفتاح', showKey: 'إظهار المفتاح', save: 'حفظ', remove: 'مسح',
   keyHelpDesktop: 'التطبيق بيحتفظ بالمفتاح في مخزن مفاتيح نظام التشغيل، مش في الصفحة، وعمره ما بيظهر تاني.',
   keyHelpWeb: 'بيتخزّن كنص عادي في المتصفح ده (مفيش مخزن آمن هنا)؛ استخدم تطبيق سطح المكتب عشان يتحفظ في مخزن مفاتيح النظام.',
@@ -88,7 +88,7 @@ export const AR: Record<AiStrKey, string> = {
   e5xx: '{0} (سيرفر الذكاء الاصطناعي فيه مشكلة: جرّب تاني بعد شوية)',
   'op.create_file': 'عمل ملف', 'op.write_file': 'إعادة كتابة ملف', 'op.edit_file': 'تعديل ملف', 'op.delete_file': 'حذف ملف', 'op.move_file': 'نقل ملف', 'op.copy_file': 'نسخ ملف',
   'op.add_component': 'إضافة مكوّن', 'op.update_component': 'تعديل مكوّن', 'op.remove_component': 'مسح مكوّن',
-  'op.add_wire': 'إضافة سلك', 'op.remove_wire': 'مسح سلك', 'op.add_board': 'إضافة بورد', 'op.update_board': 'تعديل بورد', 'op.remove_board': 'مسح لوحة',
+  'op.add_wire': 'إضافة سلك', 'op.remove_wire': 'مسح سلك', 'op.add_board': 'إضافة بورد', 'op.update_board': 'تعديل بورد', 'op.remove_board': 'مسح بورد',
   'op.create_component_definition': 'عمل قطعة', 'op.update_component_definition': 'تعديل قطعة', 'op.delete_component_definition': 'حذف قطعة',
 };
 
