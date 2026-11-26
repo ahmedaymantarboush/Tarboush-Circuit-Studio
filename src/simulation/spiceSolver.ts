@@ -800,11 +800,13 @@ export function solveCircuitElectricalNetwork(
       const range = SENSOR_SUPPLY[comp.kind];
       let powered = true;
       let vccV = 5;
+      // Qualification pass: every gated sensor is off, so a sensor can never power itself.
+      if (range && options.sensorProbe) powered = false;
       if (range && !options.sensorProbe) {
         sensorProbeV ??= solveCircuitElectricalNetwork(project, mcuPinDrives, {
           capacitorVoltages: { ...memory.capacitorVoltages }, diodeVoltages: { ...memory.diodeVoltages }, capacitorCurrents: { ...memory.capacitorCurrents },
-          inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec, behaviors: {},
-        }, dtSec, customBoards, customComponents, { ...options, dcOp: true, sensorProbe: true }).nodeVoltages;
+          inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec - dtSec, behaviors: {},
+        }, dtSec, customBoards, customComponents, { ...options, reinitFromDcOp: false, sensorProbe: true }).nodeVoltages;
         const supply = sensorProbeV[`${comp.id}:VCC`] - sensorProbeV[`${comp.id}:GND`];
         vccV = supply;
         powered = Number.isFinite(supply) && supply >= range[0] - 0.001 && supply <= range[1] + 0.001;
