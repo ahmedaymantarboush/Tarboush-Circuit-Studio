@@ -114,14 +114,22 @@ describe('vendored JIT host (same results as the pinned jit.mjs on valid blocks;
         expect(h.stats.rejected, label).toBe(1);
       }
     });
-    const withSection = (id: number, body: number[]) => { const b = Array.from(GOOD); const i = b.length; b.splice(i, 0, id, body.length, ...body); return new Uint8Array(b); };
-    it('rejects a block that defines its own memory (a huge minimum would allocate at instantiation), table, global, data or start', () => {
-      for (const [id, body] of [[5, [1, 0, 255, 255, 3]], [4, [1, 0x70, 0, 1]], [6, [0]], [8, [0]], [11, [0]], [12, [0]], [0, [1, 97]]] as Array<[number, number[]]>) {
+    // Insert the section at its LEGAL position (before the first section with a larger id; id 0 right after the header), so the
+    // order check passes and only the allow-list can refuse it.
+    const withSection = (id: number, body: number[]) => {
+      const b = Array.from(GOOD); let p = 8; let at = b.length;
+      if (id === 0) at = 8;
+      else while (p < b.length) { const sid = b[p]; let q = p + 1, size = 0, sh = 0, c: number; do { c = b[q++]; size += (c & 127) * 2 ** sh; sh += 7; } while (c & 128); if (sid > id) { at = p; break; } p = q + size; }
+      b.splice(at, 0, id, body.length, ...body); return new Uint8Array(b);
+    };
+    it('rejects a block that defines its own memory (a huge minimum would allocate at instantiation), table, global, start, data count, data or custom section, each in its legal position', () => {
+      for (const [id, body] of [[5, [1, 0, 255, 255, 3]], [4, [1, 0x70, 0, 1]], [6, [0]], [8, [0]], [12, [0]], [11, [0]], [0, [1, 97]]] as Array<[number, number[]]>) {
         const bad = withSection(id, body);
         const w = fakeExports(); const h = createJitHost(() => w); put(w, bad);
-        expect(jitBlockShapeError(bad)).not.toBeNull();
-        expect(quiet(() => call(h, 100, bad.length))).toBe(0);
-        expect(h.stats.rejected).toBe(1); expect(h.stats.compiled).toBe(0);
+        // legal position: the same bytes with the allow-list question removed would pass the order check, so this is the allow-list speaking
+        expect(jitBlockShapeError(bad), `section ${id}`).toBe(`section ${id} is not allowed in a JIT block`);
+        expect(quiet(() => call(h, 100, bad.length)), `section ${id}`).toBe(0);
+        expect(h.stats.rejected, `section ${id}`).toBe(1); expect(h.stats.compiled, `section ${id}`).toBe(0);
       }
     });
     it('rejects out-of-order, repeated and truncated sections', () => {
