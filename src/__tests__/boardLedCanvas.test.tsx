@@ -13,7 +13,8 @@ function dots(boardLeds: Record<string, boolean> | undefined, nodeVoltages: Reco
     fileGroups: { g: [] }, components: [], wires: [] };
   const telemetry: any = { nodeVoltages, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0, boardLeds };
   const host = document.createElement('div'); const root = createRoot(host);
-  act(() => root.render(<CircuitCanvas project={project} telemetry={telemetry} peripheralState={{} as any} customBoards={[]} customComponents={[]} selectedNodeId={null} selectedWireId={null} isRunning={true} />));
+  const Canvas = CircuitCanvas as unknown as React.ComponentType<any>;
+  act(() => root.render(<Canvas project={project} telemetry={telemetry} peripheralState={{} as any} customBoards={[]} customComponents={[]} selectedNodeId={null} selectedWireId={null} isRunning={true} />));
   const out: Record<string, boolean> = {};
   host.querySelectorAll('.board-card').forEach((card, i) => {
     const led = card.querySelector('[title*="LED"]') as HTMLElement | null;
