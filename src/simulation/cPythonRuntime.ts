@@ -79,7 +79,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -798,7 +798,7 @@ class CParser {
     if (init && dims.present) {
       const et = elementTypeOf(typeWords);
       if (et) {
-        const isChar = typeWords.includes('char') && !typeWords.includes('*');
+        const isChar = typeWords.includes('char') && !typeWords.includes('signed') && !typeWords.includes('*');
         // char nm[16] = "hi": a NUL-padded 16-element char array, so sizeof, strcat and memset see a real buffer
         if (isChar && init.kind === 'str' && dims.present && !dims.size) dims.size = { kind: 'num', value: init.value.length + 1 }; // char s[] = "hello": 6 bytes with the NUL
         if (isChar && init.kind === 'str' && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__strbuf' }, args: [init, dims.size] };
@@ -820,14 +820,14 @@ class CParser {
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
-        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}) });
+        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}) });
       }
     }
     this.match(';');
-    const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('*') && !dims.present;
+    const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') && !typeWords.includes('*') && !dims.present;
     const scalar = !dims.present && !typeWords.includes('*');
     const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
-    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(rest.length ? { rest } : {}) };
+    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   /** struct / union / enum definitions, with typedef. Registers the type; enums become int constants. */
@@ -2549,6 +2549,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
     if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
     if (stmt.wk) (scope as Scope).declare(`\u0000wk:${stmt.name}`, stmt.wk);
+    if (stmt.ptr) (scope as Scope).declare(`\u0000ptr:${stmt.name}`, true);
   }
 
   private intBits = 32;
@@ -2584,6 +2585,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       float: 4, double: this.boardDef.family === 'avr8' ? 4 : 8, int64_t: 8, uint64_t: 8,
     };
     if (C_TYPE_KEYWORDS.has(name) || /^u?int\d+_t$/.test(name)) return byType[name];
+    if (scope.has(`\u0000ptr:${name}`) || this.globalScope.has(`\u0000ptr:${name}`)) return this.boardDef.family === 'avr8' ? 2 : 4; // a pointer, whatever it points at
     const k = `\u0000wk:${name}`;
     const wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
     if (wk) return wk === 'b' || wk === 'u8' || wk === 'i8' ? 1 : wk === 'i16' || wk === 'u16' ? 2 : wk === 'int' || wk === 'uint' ? this.intBits / 8 : 4;

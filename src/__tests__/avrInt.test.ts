@@ -130,3 +130,19 @@ describe('array initialisers take the element type; sizeof of strings and 2D arr
     expect(uno('', 'int a[3][4]; Serial.println(sizeof(a)); Serial.println(sizeof(a)/sizeof(a[0])); Serial.println(sizeof(a[0])/sizeof(a[0][0]));')).toEqual(['24', '3', '4']);
   });
 });
+
+describe('signed char is a number, and sizeof(pointer)', () => {
+  it('signed char wraps at 8 bits and prints as a number', () => {
+    expect(uno('', 'signed char c = 200; Serial.println(c); signed char d = 127; d++; Serial.println(d);')).toEqual(['-56', '-128']);
+  });
+  it('signed char arrays, struct members and casts wrap', () => {
+    expect(uno('struct S { signed char v; };', 'signed char a[2] = {200, 3}; a[1] += 130; Serial.println(a[0]); Serial.println(a[1]); S s = {200}; Serial.println(s.v); Serial.println((signed char)130);')).toEqual(['-56', '-123', '-56', '-126']);
+  });
+  it('plain char still prints as a character, unsigned char as its code after arithmetic', () => {
+    expect(uno('', 'char k = 65; Serial.println(k); unsigned char u = 255; u++; Serial.println(u);')).toEqual(['A', '0']);
+  });
+  it('sizeof(pointer variable) is the pointer size: 2 on Uno, 4 on ESP32', () => {
+    expect(uno('', 'const char* p = "hi"; int x = 1; int* q = &x; Serial.println(sizeof(p)); Serial.println(sizeof(q));')).toEqual(['2', '2']);
+    expect(esp('', 'const char* p = "hi"; Serial.println(sizeof(p)); char b[6] = "hello"; Serial.println(sizeof(b));')).toEqual(['4', '6']);
+  });
+});
