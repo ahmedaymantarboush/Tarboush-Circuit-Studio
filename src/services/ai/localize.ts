@@ -1,6 +1,10 @@
 // Shows the studio's own English result lines (what happened to each proposed change) in Arabic.
 // The English text is what the model reads, so it never changes; this only changes what the user sees.
 // A line that has no Arabic form here is shown in English, never dropped.
+import { makeAiT } from '../aiStrings';
+import type { TurnResult } from './agent';
+import type { ChatMessage } from './types';
+
 type Rule = [RegExp, (m: RegExpExecArray) => string];
 
 const RULES: Rule[] = [
@@ -60,4 +64,26 @@ export function localizeLine(text: string, lang?: string): string {
     if (m) return fn(m);
   }
   return text;
+}
+
+/**
+ * Chat bubbles for one finished turn. `text` is canonical English (it is what the model reads on the next turn);
+ * `display` is the same words in the UI language and is only ever drawn on screen.
+ */
+export function turnToBubbles(r: TurnResult, lang?: string): ChatMessage[] {
+  const t = makeAiT(lang);
+  const tEn = makeAiT('EN');
+  return r.messages.map((m, i) => {
+    const last = i === r.messages.length - 1;
+    const fb = (f: typeof t) => (r.operations.length ? f('hereChanges') : f('noMessage'));
+    const text = m.text || (last ? fb(tEn) : '');
+    const display = m.display ?? (!m.text && last ? fb(t) : undefined);
+    return {
+      role: 'assistant' as const,
+      text,
+      ...(display && display !== text ? { display } : {}),
+      filesRead: m.filesRead.length ? m.filesRead : undefined,
+      ...(last && r.operations.length ? { operations: r.operations, baseHashes: r.baseHashes } : {}),
+    };
+  });
 }

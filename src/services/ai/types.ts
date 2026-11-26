@@ -159,6 +159,8 @@ export interface AiSettings {
 export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
+  /** Display-only text in the UI language, when it differs from `text`. Never sent to the model. */
+  display?: string;
   /** Assistant turns: files the model asked to read this turn. */
   filesRead?: string[];
   /** Assistant turns: proposed (not yet applied) operations. */

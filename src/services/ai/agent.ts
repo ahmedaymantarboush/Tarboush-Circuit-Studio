@@ -18,7 +18,8 @@ const MAX_FILE_CHARS = 120_000;
 
 export interface TurnResult {
   /** Every model message of this turn, in order (one per round). The last one belongs to `operations`. */
-  messages: Array<{ text: string; filesRead: string[] }>;
+  /** `text` is canonical English (what the model is shown next turn); `display` is the same notice in the UI language. */
+  messages: Array<{ text: string; filesRead: string[]; display?: string }>;
   /** Convenience: the last message text. */
   message: string;
   filesRead: string[];
@@ -57,6 +58,8 @@ function historyText(m: ChatMessage): string {
 export async function runTurn(input: TurnInput): Promise<TurnResult> {
   const { settings, project, telemetry, history, userText, fetchImpl, signal, onStatus } = input;
   const t = makeAiT(input.lang);
+  const tEn = makeAiT('EN');
+  const notice = (key: Parameters<typeof t>[0], ...args: Array<string | number>) => ({ text: tEn(key, ...args), display: t(key, ...args), filesRead: [] as string[] });
   const provider = input.provider ?? (settings.provider ? createProvider(settings, { fetchImpl }) : legacyProvider(settings, fetchImpl));
   if (!provider) throw new Error('The AI is not set up yet. Open AI settings.');
   const nonce = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -218,13 +221,13 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
     say();
     const clippedDropped = ops.filter(clippedWrite);
     if (clippedDropped.length) {
-      messages.push({ text: t('nClipped', [...new Set(clippedDropped.map((o) => flat(canon(o.path!))))].join(', '), MAX_FILE_CHARS), filesRead: [] });
+      messages.push(notice('nClipped', [...new Set(clippedDropped.map((o) => flat(canon(o.path!))))].join(', '), MAX_FILE_CHARS));
     }
     if (safe.length < ops.length - clippedDropped.length) {
-      messages.push({ text: t('nBlind', ops.length - clippedDropped.length - safe.length, blind.map(flat).join(', ')), filesRead: [] });
+      messages.push(notice('nBlind', ops.length - clippedDropped.length - safe.length, blind.map(flat).join(', ')));
     }
     return done(safe);
   }
-  messages.push({ text: t('nTooMany'), filesRead: [] });
+  messages.push(notice('nTooMany'));
   return done([]);
 }

@@ -4,6 +4,7 @@ import type { TcsProject } from '../types/circuit';
 import { applyOperations } from '../services/ai/changes';
 import { localizeLine } from '../services/ai/localize';
 import { runTurn } from '../services/ai/agent';
+import { turnToBubbles } from '../services/ai/localize';
 import { DEFAULT_AI_SETTINGS } from '../services/ai/settings';
 import { createFakeProvider } from '../services/ai/providers/fake';
 import { AR, EN } from '../services/aiStrings';
@@ -96,9 +97,9 @@ describe('notices the agent loop adds follow the language', () => {
   });
   it('Arabic: the dropped-rewrite notice is Arabic and keeps the file name', async () => {
     const r = await run('AR');
-    const n = r.messages.map((m) => m.text).find((x) => arabic.test(x) && x.includes('uno/main.ino'));
+    const n = r.messages.map((m) => m.display ?? '').find((x) => arabic.test(x) && x.includes('uno/main.ino'));
     expect(n).toBeTruthy();
-    expect(r.messages.some((m) => m.text.includes('too long'))).toBe(false);
+    expect(r.messages.every((m) => !arabic.test(m.text))).toBe(true); // canonical text stays English
   });
   it('English (and no language) stay as before', async () => {
     for (const lang of [undefined, 'EN']) {
@@ -108,5 +109,25 @@ describe('notices the agent loop adds follow the language', () => {
   });
   it('tables carry the three notices with their placeholders', () => {
     expect(EN.nClipped).toContain('{0}'); expect(AR.nClipped).toContain('{1}'); expect(AR.nBlind).toContain('{1}');
+  });
+});
+
+describe('the model never sees Arabic, even on the next turn', () => {
+  const big = 'x'.repeat(130_000) + '\nvoid loop() {}\n';
+  it('two Arabic turns: the second provider call carries only English', async () => {
+    const project = base(); project.fileGroups.g1[0].content = big;
+    const fake = createFakeProvider([
+      { message: 'r', requestFiles: ['uno/main.ino'] },
+      { message: 'w', operations: [{ type: 'write_file', path: 'uno/main.ino', content: 'void setup(){}' }] },
+      { message: 'ok' },
+    ]);
+    const settings = { ...DEFAULT_AI_SETTINGS, apiKey: '' };
+    const r1 = await runTurn({ settings, project, history: [], userText: 'one', lang: 'AR', provider: fake });
+    expect(r1.messages.some((m) => arabic.test(m.display ?? ''))).toBe(true); // the notice was really produced
+    const history = [{ role: 'user' as const, text: 'one' }, ...turnToBubbles(r1, 'AR')];
+    expect(history.some((m) => arabic.test(m.display ?? ''))).toBe(true);
+    const before = fake.calls.length;
+    await runTurn({ settings, project, history, userText: 'two', lang: 'AR', provider: fake });
+    for (const c of fake.calls.slice(before)) expect(JSON.stringify(c.contents)).not.toMatch(arabic);
   });
 });

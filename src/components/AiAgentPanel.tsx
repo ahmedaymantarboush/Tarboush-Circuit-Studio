@@ -5,6 +5,7 @@ import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types
 import type { AiOperation, AiSettings, ChatMessage } from '../services/ai/types';
 import { applyOperations, diffFiles, lineDiff } from '../services/ai/changes';
 import { runTurn } from '../services/ai/agent';
+import { turnToBubbles } from '../services/ai/localize';
 import { DEFAULT_MODELS } from '../services/ai/gemini';
 import { createProvider, type AiProvider } from '../services/ai/provider';
 import { getDesktopAi, type DesktopAi } from '../services/aiBridge';
@@ -370,15 +371,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
     try {
       const r = await runTurn({ settings, provider, project, telemetry, history, userText: text, signal: ctrl.signal, lang, onStatus: (st) => setBusy(statusText(st, t)) });
       // Every model message is shown (one bubble per round), the proposal hangs off the last one.
-      const bubbles: ChatMessage[] = r.messages.map((m, i) => {
-        const last = i === r.messages.length - 1;
-        return {
-          role: 'assistant',
-          text: m.text || (last ? (r.operations.length ? t('hereChanges') : t('noMessage')) : ''),
-          filesRead: m.filesRead.length ? m.filesRead : undefined,
-          ...(last && r.operations.length ? { operations: r.operations, baseHashes: r.baseHashes } : {}),
-        };
-      });
+      const bubbles = turnToBubbles(r, lang);
       setMessages((all) => [...all, ...bubbles]);
     } catch (e) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
@@ -428,7 +421,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
                 borderRadius: 10, padding: '8px 11px', fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.5,
               }}
             >
-              {m.text || (m.operations ? t('hereChanges') : '…')}
+              {m.display || m.text || (m.operations ? t('hereChanges') : '…')}
               {m.filesRead && m.filesRead.length > 0 && (
                 <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>{t('read')}: <span dir="ltr">{m.filesRead.join(', ')}</span></div>
               )}

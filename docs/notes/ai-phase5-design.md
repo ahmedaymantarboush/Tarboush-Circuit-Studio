@@ -91,3 +91,5 @@ All panel text now lives in `aiStrings.ts` (English source, plain Arabic transla
 ## Arabic result lines and loop notices
 
 The model keeps reading English summaries and errors. Only the display is translated: `src/services/ai/localize.ts` maps each studio line (change summaries, common failures, the pin-id warning) to Arabic with a rule table, and the proposal card applies it when the UI language is Arabic. A line with no rule is shown in English. The three agent-loop notices (clipped file, blind rewrite dropped, too many steps) now come from `aiStrings.ts` and follow `lang`. A test runs every change type through the real `applyOperations` so a new summary without a rule fails.
+
+Canonical text vs display: a chat bubble keeps the English notice in `text` (this is what the model is shown on the next turn) and the Arabic in `display`, which only the panel draws. `turnToBubbles` builds both. A two-turn test checks that the second provider call has no Arabic.
