@@ -897,6 +897,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Optimum voltage 5 V, operating range about 3 to 7 V, current consumption max 30 mA, loudness more than 85 dB at 7 V and about 79 dB at 5 V, resonance frequency 2300 Hz +-500, 12 mm diameter, 9.5 mm height, -20 to +60 C; longer leg is plus. Retailer sheet for a generic part, no absolute maximum ratings given. Referenced not copied; parameters only."
+    },
+    {
+      "name": "PKM13EPYH4000-A0 piezoelectric sounder specification JGB40-1586A (Murata, platan.ru mirror)",
+      "url": "https://doc.platan.ru/pdf/datasheets/murata/SPEC-PKM13EPYH4000-A0.pdf_1517839212000.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Murata specification JGB40-1586A, issued December 26, 2017 (pages 1 and 2 and the dimension drawing read): maximum input voltage +-15.0 V o-p, operating -40 to +85 C, sound pressure level 70 dB min at 0.1 m with a +-1.5 V o-p 4 kHz square wave, electrostatic capacity 5.5 nF +-30 percent at 1 kHz, 12.6 mm diameter. A third-party mirror of the Murata document; the sheet gives no resonant frequency in the pages read. Referenced not copied; parameters only."
     }
   ]
 }
