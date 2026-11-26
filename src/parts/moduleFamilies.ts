@@ -15,8 +15,6 @@ export const familyOf = (kind: string): ModuleFamily | undefined => MODULE_FAMIL
 export interface SwitchResult {
   project: TcsProject;
   dropped: { wireId: string; pinId: string }[];
-  /** Text for the user. Empty when nothing was lost. */
-  message: string;
 }
 
 /**
@@ -27,7 +25,7 @@ export function switchModule(project: TcsProject, compId: string, toKind: string
   const comp = project.components.find((c) => c.id === compId);
   const fam = comp ? familyOf(comp.kind) : undefined;
   const target = fam?.members.find((m) => m.kind === toKind);
-  if (!comp || !fam || !target) return { project, dropped: [], message: '' };
+  if (!comp || !fam || !target) return { project, dropped: [] };
   const keep = new Set(pinIdsOf(toKind));
   const dropped: { wireId: string; pinId: string }[] = [];
   const wires = project.wires.filter((w) => {
@@ -36,8 +34,5 @@ export function switchModule(project: TcsProject, compId: string, toKind: string
     return !bad;
   });
   const next: TcsProject = { ...project, components: project.components.map((c) => (c.id === compId ? { ...c, kind: toKind } : c)), wires };
-  const message = dropped.length
-    ? `Switched to ${target.label}. ${dropped.length} ${dropped.length === 1 ? 'wire was' : 'wires were'} removed because this version has no pin ${[...new Set(dropped.map((d) => d.pinId))].join(', ')}.`
-    : '';
-  return { project: next, dropped, message };
+  return { project: next, dropped };
 }
