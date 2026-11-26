@@ -59,7 +59,7 @@ interface Token {
 }
 
 type ExprNode =
-  | { kind: 'num'; value: number }
+  | { kind: 'num'; value: number; float?: boolean }
   | { kind: 'str'; value: string }
   | { kind: 'chr'; value: number }
   | { kind: 'id'; name: string }
@@ -75,7 +75,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f' }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -149,6 +149,13 @@ class YieldSleepSignal {
 
 /** ESP32-S3 measurable input range per attenuation, mV: 0 dB, 2.5 dB, 6 dB, 12 dB (ESP-IDF v4.4 ESP32-S3 ADC doc, and the ESP FAQ for 12 dB). */
 const S3_ADC_RANGE_MV = [950, 1250, 1750, 3100];
+
+/** 'f' for float/double, 'i' for integer-like scalar types, undefined for anything else (classes, structs). */
+function varScalarType(words: string[]): 'i' | 'f' | undefined {
+  if (words.some((w) => w === 'float' || w === 'double')) return 'f';
+  if (words.some((w) => ['int', 'long', 'short', 'char', 'byte', 'bool', 'boolean', 'unsigned', 'signed', 'size_t'].includes(w) || /^u?int\d+_t$/.test(w))) return 'i';
+  return undefined;
+}
 
 /** Element size in bytes of a declared array's type words ('const', 'unsigned', 'char', '*' ...). Null when the type is not a plain number type. */
 function elementTypeOf(words: string[]): { size: number; float: boolean } | null {
@@ -618,12 +625,16 @@ class CParser {
         if (!extra && d2.present && d2.size) extra = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [d2.size] };
         if (!extra && DEFAULT_CONSTRUCTED.has(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
-        rest.push({ kind: 'var', name: n, init: extra, line });
+        const restPlain = !d2.present && !typeWords.includes('*');
+        const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
+        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}) });
       }
     }
     this.match(';');
     const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('*') && !dims.present;
-    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(rest.length ? { rest } : {}) };
+    const scalar = !dims.present && !typeWords.includes('*');
+    const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
+    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   private parseStructOrArrayInit(): ExprNode {
@@ -824,7 +835,8 @@ class CParser {
       if (t.value.startsWith('0x') || t.value.startsWith('0X')) val = parseInt(t.value.slice(2), 16);
       else if (t.value.startsWith('0b') || t.value.startsWith('0B')) val = parseInt(t.value.slice(2), 2);
       else val = parseFloat(t.value);
-      return { kind: 'num', value: Number.isFinite(val) ? val : 0 };
+      const isFloat = !/^0[xXbB]/.test(t.value) && /[.eE]|[fF]$/.test(t.value);
+      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}) };
     }
     if (t.type === 'str') {
       if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
@@ -1008,6 +1020,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const val = this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, this.globalScope) : 0);
         this.globalScope.set(stmt.name, val);
         if (stmt.isChar) this.globalScope.set(`\u0000char:${stmt.name}`, true);
+        if (stmt.ty) this.globalScope.set(`\u0000ty:${stmt.name}`, stmt.ty);
         this.userGlobals.add(stmt.name);
       }
     }
@@ -1998,6 +2011,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const val = this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
         (scope as Scope).declare(stmt.name, val);
         if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
+        if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
         return;
       }
       case 'expr': {
@@ -2089,11 +2103,37 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Initial value of a declaration: a plain char variable holds a char, whatever number it was given. */
   private declValue(stmt: StmtNode, val: any): any {
     if (stmt.kind === 'var' && stmt.isChar) return toCharValue(val);
+    if (stmt.kind === 'var' && stmt.ty === 'i' && typeof val === 'number') return Math.trunc(val);
     return val;
   }
 
+  private varType(name: string, scope: Map<string, any>): 'i' | 'f' | undefined {
+    const k = `\u0000ty:${name}`;
+    return scope.has(k) ? scope.get(k) : this.globalScope.get(k);
+  }
+
+  /** True only when the expression is integral by construction (int literals, int-typed variables, casts to int types). Then C divides as integers. */
+  private isIntExpr(e: ExprNode, scope: Map<string, any>): boolean {
+    switch (e.kind) {
+      case 'num': return !e.float && Number.isInteger(e.value);
+      case 'chr': return true;
+      case 'id': return this.varType(e.name, scope) === 'i';
+      case 'unary': return ['-', '+', '~'].includes(e.op) && this.isIntExpr(e.arg, scope);
+      case 'bin': return ['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>'].includes(e.op) && this.isIntExpr(e.left, scope) && this.isIntExpr(e.right, scope);
+      case 'call': {
+        if (e.callee.kind !== 'id') return false;
+        if (e.callee.name === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && !/float|double/.test(t.value) && /\b(int|long|short|char|byte|bool|unsigned|signed|u?int\d+_t|size_t)\b/.test(t.value); }
+        return ['millis', 'micros', 'strlen', 'digitalRead', 'analogRead', 'sizeof'].includes(e.callee.name);
+      }
+      default: return false;
+    }
+  }
+
   private assignVar(name: string, val: any, scope: Map<string, any>): any {
-    if (typeof val === 'number' && (scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`))) val = mkChar(val);
+    if (typeof val === 'number') {
+      if (scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`)) val = mkChar(val);
+      else if (this.varType(name, scope) === 'i') val = Math.trunc(val);
+    }
     if (scope.has(name)) scope.set(name, val);
     else this.globalScope.set(name, val);
     return val;
@@ -2154,7 +2194,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           }
           case '-': return Number(l) - Number(r);
           case '*': return Number(l) * Number(r);
-          case '/': return Number(r) === 0 ? 0 : Number(l) / Number(r);
+          case '/': {
+            if (Number(r) === 0) return 0;
+            const q = Number(l) / Number(r);
+            return this.isIntExpr(expr.left, scope) && this.isIntExpr(expr.right, scope) ? Math.trunc(q) : q;
+          }
           case '%': return Number(r) === 0 ? 0 : Number(l) % Number(r);
           case '&': return Number(l) & Number(r);
           case '|': return Number(l) | Number(r);
@@ -2303,6 +2347,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'var':
         (scope as Scope).declare(stmt.name, this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0));
         if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
+        if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
         return;
       case 'expr':
         this.evalExpr(stmt.expr, scope);
@@ -2623,8 +2668,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       }
       case 'pulseIn': {
-        const cm = this.callbacks.readDistanceCm?.() ?? 42;
-        return Math.round(cm * 58);
+        // No echo source wired: nothing to time, so pulseIn times out (0). With one, the echo width is 58 us per cm.
+        const cm = this.callbacks.readDistanceCm?.();
+        if (cm === undefined || cm === null || !Number.isFinite(cm)) return 0;
+        const width = Math.round(cm * 58);
+        const timeoutUs = args.length >= 3 ? Number(args[2]) : 1_000_000;
+        return width > timeoutUs ? 0 : width;
       }
       case 'shiftOut': {
         const val = Number(args[3] ?? 0) & 0xff;
