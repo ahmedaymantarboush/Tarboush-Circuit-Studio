@@ -252,6 +252,27 @@ describe('DIP ICs: pin numbers 1..N counter-clockwise from the notch, as in the 
     expect(dip('lm393')).toEqual(['OUT1', 'IN1-', 'IN1+', 'GND', 'IN2+', 'IN2-', 'OUT2', 'VCC']);
   });
 
+  it('bjt-2n2222 (onsemi P2N2222A, TO-92 case 29 style 17): 1 collector, 2 base, 3 emitter, drawn top to bottom', () => {
+    const pins = COMPONENT_CATALOG.find((p) => p.kind === 'bjt-2n2222')!.pins.slice().sort((a, b) => a.offset - b.offset);
+    expect(pins.map((p) => p.id)).toEqual(['C', 'B', 'E']);
+  });
+
+  it('bjt-2n3906 (onsemi 2N3906, TO-92 case 29 style 1): 1 emitter, 2 base, 3 collector, drawn top to bottom', () => {
+    const pins = COMPONENT_CATALOG.find((p) => p.kind === 'bjt-2n3906')!.pins.slice().sort((a, b) => a.offset - b.offset);
+    expect(pins.map((p) => p.id)).toEqual(['E', 'B', 'C']);
+  });
+
+  it('mosfet-irlz44n (Infineon IRLZ44N, TO-220AB): leads 1 gate, 2 drain, 3 source (tab is drain); drain drawn above source', () => {
+    const pins = COMPONENT_CATALOG.find((p) => p.kind === 'mosfet-irlz44n')!.pins;
+    expect(pins.map((p) => p.id).sort()).toEqual(['D', 'G', 'S']);
+    expect(pins.find((p) => p.id === 'D')!.offset).toBeLessThan(pins.find((p) => p.id === 'S')!.offset);
+  });
+
+  it('catalog ratings quoted from the datasheet pages: 2N2222A card IcMax 600 mA, 2N3906 IcMax 200 mA', () => {
+    expect(COMPONENT_CATALOG.find((p) => p.kind === 'bjt-2n2222')!.specs?.IcMax).toBe('600 mA');
+    expect(COMPONENT_CATALOG.find((p) => p.kind === 'bjt-2n3906')!.specs?.IcMax).toBe('200 mA');
+  });
+
   it('lm741 (TI LM741 datasheet SNOSC25D, section 5, PDIP): 1 OFFSET NULL, 2 IN-, 3 IN+, 4 V-, 5 OFFSET NULL, 6 OUT, 7 V+, 8 NC', () => {
     expect(dip('lm741')).toEqual(['NULL1', 'IN-', 'IN+', 'V-', 'NULL2', 'OUT', 'V+', 'NC']);
   });
