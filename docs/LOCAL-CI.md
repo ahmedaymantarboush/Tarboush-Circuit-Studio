@@ -93,7 +93,7 @@ tolerance, or integration scheme in `src/simulation/`.
 
 ## Solver vs ngspice (`npm run xcheck:solver`)
 
-`scripts/ngspice-compare.ts` runs our solver and ngspice on the same 14 small
+`scripts/ngspice-compare.ts` runs our solver and ngspice on the same 18 small
 circuits and diffs node voltages. Local only, never in the gate. It needs
 ngspice (47 tested; set `NGSPICE=/path/to/ngspice`) and fails loudly without it.
 Verified on Linux only; Windows and macOS are unverified.
@@ -101,3 +101,6 @@ A case flagged `knownGap` prints `KNOWN-GAP` and does not fail the run, but if
 it starts matching ngspice the run fails so the flag gets removed.
 Current known gap: diode charging a capacitor overshoots the source (see the
 `it.fails` golden test in `src/__tests__/golden/circuits.test.ts`).
+Second known gap: wiring a `bridge-rectifier` throws a TypeError in the solver
+(golden `it.fails`). The NE555 is a behavioural emulation with no ngspice
+equivalent on the same model, so it is not compared.

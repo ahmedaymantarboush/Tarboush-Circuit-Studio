@@ -109,6 +109,35 @@ const CASES: Case[] = [
     probes: [{ ng: 'd', key: 'm:D' }], dc: { relTol: 5e-3, absTol: 5e-3 },
   },
   {
+    name: 'zener 5.1 V reverse biased from 9 V through 1k',
+    comps: [{ id: 'v', kind: 'power-5v', props: { voltage: 9 } }, GND, R('r', 1e3), { id: 'z', kind: 'diode-zener-5v1' }],
+    wires: [W_('1', ['v', 'OUT'], ['r', 'A']), W_('2', ['r', 'B'], ['z', 'K']), W_('3', ['z', 'A'], ['g', 'GND'])],
+    netlist: `V1 in 0 9\nR1 in x 1k\nD1 0 x ZD\n.model ZD D(IS=${dIs} N=1.8 BV=5.1 IBV=1m)\n.op`,
+    probes: [{ ng: 'x', key: 'r:B' }], dc: { relTol: 2e-2, absTol: 0.1 },
+  },
+  {
+    name: 'PNP 2N3906 high side, active: 5 V, 470k base to GND, 1k collector load',
+    comps: [V5, GND, R('rb', 4.7e5), R('rc', 1e3), { id: 'q', kind: 'bjt-2n3906' }],
+    wires: [W_('1', ['v', 'OUT'], ['q', 'E']), W_('2', ['q', 'B'], ['rb', 'A']), W_('3', ['rb', 'B'], ['g', 'GND']), W_('4', ['q', 'C'], ['rc', 'A']), W_('5', ['rc', 'B'], ['g', 'GND'])],
+    netlist: 'V1 cc 0 5\nRB b 0 470k\nRC c 0 1k\nQ1 c b cc QP\n.model QP PNP(IS=1e-14 BF=150 BR=1)\n.op',
+    probes: [{ ng: 'b', key: 'q:B' }, { ng: 'c', key: 'q:C' }], dc: { relTol: 5e-3, absTol: 5e-3 },
+  },
+  {
+    name: 'N-MOSFET saturation: IRLZ44N, gate 1.6 V, 10 ohm drain',
+    comps: [V5, { id: 'vg', kind: 'power-5v', props: { voltage: 1.6 } }, GND, R('rd', 10), { id: 'm', kind: 'mosfet-irlz44n' }],
+    wires: [W_('1', ['v', 'OUT'], ['rd', 'A']), W_('2', ['rd', 'B'], ['m', 'D']), W_('3', ['vg', 'OUT'], ['m', 'G']), W_('4', ['m', 'S'], ['g', 'GND'])],
+    netlist: 'V1 cc 0 5\nVG g 0 1.6\nRD cc d 10\nM1 d g 0 0 NM W=1u L=1u\n.model NM NMOS(LEVEL=1 VTO=1.5 KP=13.0)\n.op',
+    probes: [{ ng: 'd', key: 'm:D' }], dc: { relTol: 5e-3, absTol: 5e-3 },
+  },
+  {
+    name: 'bridge rectifier MB10S, DC: AC1 5 V, AC2 GND, 1k load on +/-',
+    comps: [V5, GND, R('r', 1e3), { id: 'b', kind: 'bridge-rectifier' }],
+    wires: [W_('1', ['v', 'OUT'], ['b', 'AC1']), W_('2', ['b', 'AC2'], ['g', 'GND']), W_('3', ['b', 'PLUS'], ['r', 'A']), W_('4', ['r', 'B'], ['b', 'MINUS']), W_('5', ['b', 'MINUS'], ['g', 'GND'])],
+    netlist: `V1 ac1 0 5\nD1 ac1 p DIO\nD2 0 p DIO\nD3 m ac1 DIO\nD4 m 0 DIO\nR1 p m 1k\nV0 m 0 0\n.model DIO D(IS=${dIs} N=1.8)\n.op`,
+    knownGap: 'solver throws TypeError on bridge-rectifier (behavior diode, pins AC1/AC2/PLUS/MINUS have no A/K); see golden it.fails',
+    probes: [{ ng: 'p', key: 'r:A' }], dc: { relTol: 5e-2, absTol: 0.05 },
+  },
+  {
     name: 'LM358 follower of a 1.25 V divider (gain 1e5, 25 ohm out, rail limits as documented)',
     comps: [V5, GND, R('ra', 3e3), R('rb', 1e3), { id: 'o', kind: 'lm358' }],
     wires: [W_('1', ['v', 'OUT'], ['ra', 'A']), W_('2', ['ra', 'B'], ['rb', 'A']), W_('3', ['rb', 'B'], ['g', 'GND']), W_('4', ['ra', 'B'], ['o', 'IN1+']), W_('5', ['o', 'IN1-'], ['o', 'OUT1']), W_('6', ['v', 'OUT'], ['o', 'VCC']), W_('7', ['g', 'GND'], ['o', 'GND'])],
@@ -178,7 +207,8 @@ for (const c of CASES) {
       });
     }
   } else {
-    const { tel } = run(proj, 3, 0.02);
+    let tel: ReturnType<typeof run>['tel'];
+    try { tel = run(proj, 3, 0.02).tel; } catch (e) { failures += c.knownGap ? 0 : 1; rows.push(`${c.knownGap ? 'KNOWN-GAP' : 'FAIL'}  ${c.name}: our solver threw ${(e as Error).message}`); continue; }
     c.probes.forEach((p, i) => {
       const sim = tel.nodeVoltages[p.key]; const ng = table[0][i * 2 + 1];
       const err = Math.abs(sim - ng); const ok = err <= Math.max(c.dc!.absTol, Math.abs(ng) * c.dc!.relTol);

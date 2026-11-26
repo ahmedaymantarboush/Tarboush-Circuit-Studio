@@ -112,6 +112,16 @@ describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then chang
     expect(peak).toBeLessThanOrEqual(5.05);
     expect(near(trace[trace.length - 1].nodeVoltages['c:A'], 4.36, 0.03)).toBe(true);
   });
+  // Found by ngspice compare: wiring a bridge rectifier (catalog behavior 'diode', pins AC1/AC2/PLUS/MINUS) throws
+  // TypeError in stampG because the junction looks up pins A and K that this part does not have. Expected: no throw and
+  // the + node about 2 diode drops below the 5 V input (ngspice with the catalog diode: see xcheck:solver).
+  it.fails('bridge rectifier MB10S with 5 V on AC1 does not crash the solver and powers a 1k load', () => {
+    const { tel } = run(circuit([V5, GND, R('r', 1e3), { id: 'b', kind: 'bridge-rectifier' }], [
+      wire('1', ['v', 'OUT'], ['b', 'AC1']), wire('2', ['b', 'AC2'], ['g', 'GND']), wire('3', ['b', 'PLUS'], ['r', 'A']),
+      wire('4', ['r', 'B'], ['b', 'MINUS']), wire('5', ['b', 'MINUS'], ['g', 'GND'])]));
+    expect(tel.nodeVoltages['r:A']).toBeGreaterThan(3.0);
+    expect(tel.nodeVoltages['r:A']).toBeLessThan(4.5);
+  });
 });
 
 describe('golden: BSS138 4-ch level shifter (SparkFun BOB-12009 topology)', () => {
