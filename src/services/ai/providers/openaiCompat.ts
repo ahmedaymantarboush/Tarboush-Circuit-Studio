@@ -46,7 +46,7 @@ export function createOpenAiCompatProvider(o: OpenAiCompatOptions): AiProvider {
       const j = await res.json();
       const choice = j?.choices?.[0];
       const raw: string = typeof choice?.message?.content === 'string' ? choice.message.content : '';
-      if (choice?.finish_reason === 'length') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.');
+      if (choice?.finish_reason === 'length') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.', undefined, true);
       if (!raw) throw new GeminiError('The model server returned no content.');
       const reply: AiReply = parseReply(raw);
       return { reply, raw };

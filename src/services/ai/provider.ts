@@ -1,5 +1,5 @@
 import type { AiReply, AiSettings } from './types';
-import { generate as geminiGenerate, listModels as geminiListModels, DEFAULT_MODELS, GEMINI_BASE, type GeminiContent } from './gemini';
+import { generate as geminiGenerate, listModels as geminiListModels, DEFAULT_MODELS, GEMINI_BASE, type GeminiContent, type SchemaState } from './gemini';
 import { webSession } from './webSession';
 import { createOpenAiCompatProvider } from './providers/openaiCompat';
 import { desktopFetch, type DesktopAi } from '../aiBridge';
@@ -40,9 +40,10 @@ export function createProvider(settings: AiSettings, env: ProviderEnv = {}): AiP
     if (onDesktop ? !env.desktopKeyStored : !settings.apiKey) return null;
     const fetchImpl = onDesktop ? desktopFetch(env.desktop!, 'gemini') : env.fetchImpl;
     const apiKey = onDesktop ? '' : settings.apiKey;
+    const state: SchemaState = { mode: 'strict' }; // this provider's own negotiation result
     return {
       id: 'gemini',
-      generate: (c) => geminiGenerate({ ...settings, apiKey, model: c.model ?? settings.model, temperature: c.temperature ?? settings.temperature }, c.system, c.contents, fetchImpl, c.signal, onDesktop),
+      generate: (c) => geminiGenerate({ ...settings, apiKey, model: c.model ?? settings.model, temperature: c.temperature ?? settings.temperature }, c.system, c.contents, fetchImpl, c.signal, onDesktop, state),
       listModels: (signal) => geminiListModels(apiKey, fetchImpl, signal),
     };
   }

@@ -7,7 +7,7 @@ export const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 export const DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'];
 
 export class GeminiError extends Error {
-  constructor(message: string, public status?: number) {
+  constructor(message: string, public status?: number, public cutOff?: boolean) {
     super(message);
   }
 }
@@ -105,11 +105,13 @@ export function parseReply(text: string): AiReply {
  * Structured output negotiation. Strict (union) schema first; if the model rejects it, the flat schema; if it rejects
  * that too, plain JSON mode with the contract written into the prompt. The level that worked is remembered.
  */
-type SchemaMode = 'strict' | 'flat' | 'none';
+export type SchemaMode = 'strict' | 'flat' | 'none';
 const ORDER: SchemaMode[] = ['strict', 'flat', 'none'];
-let schemaMode: SchemaMode = 'strict';
+/** Negotiation state. Each provider instance owns one; the module-level one only serves legacy callers and tests. */
+export interface SchemaState { mode: SchemaMode }
+const legacyState: SchemaState = { mode: 'strict' };
 export const resetSchemaMode = () => {
-  schemaMode = 'strict';
+  legacyState.mode = 'strict';
 };
 const SCHEMA_REJECTED = /schema|anyof|any_of|nesting|too many|too complex|constraint|states|unsupported/i;
 
@@ -121,6 +123,7 @@ export async function generate(
   signal?: AbortSignal,
   /** Desktop: the key is added by the main process, so none is needed here. */
   keyless = false,
+  state: SchemaState = legacyState,
 ): Promise<{ reply: AiReply; raw: string }> {
   if (!settings.apiKey && !keyless) throw new GeminiError('Add your Gemini API key in AI settings first.');
   const call = (mode: SchemaMode) =>
@@ -139,12 +142,12 @@ export async function generate(
       }),
     });
 
-  let res = await call(schemaMode);
-  while (!res.ok && res.status === 400 && schemaMode !== 'none') {
+  let res = await call(state.mode);
+  while (!res.ok && res.status === 400 && state.mode !== 'none') {
     const msg = await readError(res.clone());
     if (!SCHEMA_REJECTED.test(msg) || /api key/i.test(msg)) break;
-    schemaMode = ORDER[ORDER.indexOf(schemaMode) + 1];
-    res = await call(schemaMode);
+    state.mode = ORDER[ORDER.indexOf(state.mode) + 1];
+    res = await call(state.mode);
   }
   if (!res.ok) {
     const msg = await readError(res);
@@ -160,6 +163,6 @@ export async function generate(
   const cand = j.candidates?.[0];
   const raw = (cand?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
   if (!raw) throw new GeminiError(`Gemini returned no content${cand?.finishReason ? ` (${cand.finishReason})` : ''}.`);
-  if (cand.finishReason === 'MAX_TOKENS') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.');
+  if (cand.finishReason === 'MAX_TOKENS') throw new GeminiError('The reply was cut off (token limit). Ask for a smaller change or split the task.', undefined, true);
   return { reply: parseReply(raw), raw };
 }
