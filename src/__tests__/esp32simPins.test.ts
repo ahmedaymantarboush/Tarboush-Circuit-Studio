@@ -94,6 +94,22 @@ describe('UART TX pad edges (8N1 and friends)', async () => {
     const edges = r.uartTxEdges([0x41], 115200);
     expect(edges[0]).toEqual({ cycle: 4096, level: 0 });
   });
+
+  it('plays queued UART edges onto the TX pad as emulated time passes, and decodes back', async () => {
+    const { Esp32PinRunner } = await import('../../spikes/esp32sim/pins/pinBridge.mjs');
+    const { decodeUartEdges } = await import('../../spikes/esp32sim/pins/uartPad.mjs');
+    let cyc = 0;
+    const emu = { observe() {}, cycles: () => cyc, hz: HZ, run(n: number) { cyc += n; }, takeEvents: () => [], gpioState: () => ({ valid: true, out: 1, oe: 1, pu: 0, pd: 0 }), pwm: () => null, setInput() {}, dispose() {} };
+    const r = new Esp32PinRunner({ emu, boardId: 'b', outputPins: [43], inputPins: [], readPinVoltage: () => 0, uartTxPin: 43 });
+    r.sendUart([0x41, 0x42], 115200);
+    r.sendUart([0x43], 115200);
+    const got: Array<{ cycle: number; level: number | boolean }> = [];
+    let drive: any;
+    for (let i = 0; i < 20; i++) { r.step(1); got.push(...r.takeUartPadEdges()); drive = r.getPinDrives()['b:GPIO43'] ?? drive; }
+    expect(r.takeUartPadEdges()).toEqual([]);
+    expect(decodeUartEdges(got, 115200, { hz: HZ }).bytes).toEqual([0x41, 0x42, 0x43]);
+    expect(drive).toBeDefined();
+  });
 });
 
 describe('async pin layer reports its latency instead of hiding it', async () => {
