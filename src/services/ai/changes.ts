@@ -223,7 +223,7 @@ function uniqueId(p: TcsProject, base: string): string {
 // ───────────────────────────── custom component definitions ─────────────────────────────
 
 export const BEHAVIORS: readonly BehaviorModelType[] = [
-  'none', 'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'buzzer', 'dc-motor',
+  'none', 'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'bridge-rectifier', 'zener', 'buzzer', 'dc-motor',
   'vibration-motor', 'servo', 'stepper', 'relay', 'pushbutton', 'toggle-switch', 'dip-switch', 'keypad', 'encoder',
   'joystick', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'level-shifter', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n',
   'logic-gate', 'shift-register', 'analog-sensor', 'dht', 'ultrasonic', 'i2c-device', 'spi-device', 'uart-device',
@@ -239,7 +239,7 @@ export const PIN_TYPES: readonly PinType[] = [
 ];
 /** Behaviors whose electrical model looks pins up BY ID — a custom part must provide them or it silently won't simulate. */
 const STRICT_BEHAVIORS: readonly BehaviorModelType[] = [
-  'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'zener', 'buzzer', 'dc-motor', 'vibration-motor',
+  'resistor', 'capacitor', 'inductor', 'potentiometer', 'led', 'rgb-led', 'diode', 'bridge-rectifier', 'zener', 'buzzer', 'dc-motor', 'vibration-motor',
   'pushbutton', 'toggle-switch', 'power-vcc', 'power-gnd', 'regulator', 'ne555', 'opamp', 'transistor-npn', 'transistor-pnp', 'optocoupler', 'mosfet-n', 'level-shifter',
 ];
 

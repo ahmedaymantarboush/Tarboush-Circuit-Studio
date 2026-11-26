@@ -520,10 +520,10 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
       { id: 'PLUS', label: '+', side: 'right', offset: 22, type: 'vcc' },
       { id: 'MINUS', label: '-', side: 'right', offset: 42, type: 'gnd' },
     ],
-    'diode',
+    'bridge-rectifier',
     'https://www.vishay.com/docs/88661/mb2s.pdf',
     { Vrrm: '1000V', Io: '0.8A' },
-    {}
+    { forwardVoltage: 1.0 }
   ),
   makePart(
     'bjt-2n2222',

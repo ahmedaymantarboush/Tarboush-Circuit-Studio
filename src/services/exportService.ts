@@ -194,6 +194,12 @@ export function exportSpiceNetlist(
       lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.capacitanceUf ?? 10}u`);
     } else if (def.behavior === 'led' || def.behavior === 'diode') {
       lines.push(`D_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'K')} D_${def.partNumber}`);
+    } else if (def.behavior === 'bridge-rectifier') {
+      // Four junctions of the full-wave bridge, same model as a rectifier diode.
+      lines.push(`D_${ref}1 ${getNet(c.id, 'AC1')} ${getNet(c.id, 'PLUS')} D_${def.partNumber}`);
+      lines.push(`D_${ref}2 ${getNet(c.id, 'AC2')} ${getNet(c.id, 'PLUS')} D_${def.partNumber}`);
+      lines.push(`D_${ref}3 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC1')} D_${def.partNumber}`);
+      lines.push(`D_${ref}4 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC2')} D_${def.partNumber}`);
     } else {
       const pNets = def.pins.map((p) => getNet(c.id, p.id)).join(' ');
       lines.push(`X_${ref} ${pNets} ${def.partNumber.replace(/\s+/g, '_')}`);

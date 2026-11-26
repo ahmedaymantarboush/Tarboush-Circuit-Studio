@@ -196,6 +196,7 @@ export type BehaviorModelType =
   | 'capacitor'
   | 'inductor'
   | 'diode'
+  | 'bridge-rectifier'
   | 'zener'
   | 'led'
   | 'rgb-led'
