@@ -125,3 +125,35 @@ describe('arrays with a partial initializer keep their declared size', () => {
     expect(r.out).toEqual(['20', '3']);
   });
 });
+
+function runG(board: string, globals: string, body: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Fn check', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: board, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.ino', content: `${globals}\nvoid setup(){ Serial.begin(9600); ${body} }\nvoid loop(){ delay(1000); }` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 4; i++) e.step(20);
+  const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter(Boolean);
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary));
+  return { out, notices };
+}
+
+describe('default arguments and overloads', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: default arguments, including one given only on the prototype`, () => {
+      const r = runG(board, 'int add(int a, int b = 10) { return a + b; }\nint mul(int a, int b = 2, int c = 3);\nint mul(int a, int b, int c) { return a * b * c; }\nvoid blink(int pin, int ms = 100, bool inv = false) { Serial.println(pin * 1000 + ms + (inv ? 1 : 0)); }', 'Serial.println(add(1)); Serial.println(add(1, 2)); Serial.println(mul(2)); Serial.println(mul(2, 5)); Serial.println(mul(2, 5, 7)); blink(3); blink(3, 50); blink(3, 50, true);');
+      expect(r.out).toEqual(['11', '3', '12', '30', '70', '3100', '3050', '3051']);
+      expect(r.notices).toEqual([]);
+    });
+    it(`${board}: overloads chosen by argument count and type`, () => {
+      const r = runG(board, 'void show(int v) { Serial.println(v + 1000); }\nvoid show(float v) { Serial.println(v * 2); }\nvoid show(const char* s) { Serial.println(s); }\nvoid show(int a, int b) { Serial.println(a + b); }\nint twice(int x) { return x * 2; }\nlong twice(long x, long y) { return x * y; }', 'show(5); show(1.5); show("hi"); show(3, 4); Serial.println(twice(4)); Serial.println(twice(4L, 5L));');
+      expect(r.out).toEqual(['1005', '3.00', 'hi', '7', '8', '20']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+});
+
+describe('overload return types and default preference', () => {
+  it('the call picks the matching return type (float vs int) and the overload needing fewer defaults', () => {
+    const r = runG('esp32-s3', 'float sq(float x) { return x * x; }\nint sq(int x) { return x * x; }\nint f(int a) { return 1; }\nint f(int a, int b = 5) { return 2; }', 'Serial.println(sq(3)); Serial.println(sq(1.5)); Serial.println(f(1)); Serial.println(f(1, 2));');
+    expect(r.out).toEqual(['9', '2.25', '1', '2']);
+  });
+});

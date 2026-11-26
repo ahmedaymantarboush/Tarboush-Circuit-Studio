@@ -97,7 +97,7 @@ type StmtNode =
   | { kind: 'return'; value?: ExprNode; line: number }
   | { kind: 'break'; line: number }
   | { kind: 'continue'; line: number }
-  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; retTy?: ValKind; body: StmtNode[]; line: number };
+  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[]; line: number };
 
 interface TaskFrame {
   stmts: StmtNode[];
@@ -600,6 +600,8 @@ class CParser {
     return stmts;
   }
 
+  private protoDefaults = new Map<string, Array<ExprNode | undefined>>();
+
   private parseTopOrStmt(): StmtNode | null {
     const line = this.peek().line;
     if (this.peek().value === ';') {
@@ -628,6 +630,7 @@ class CParser {
         this.next(); // '('
         const params: string[] = [];
         const ptypes: Array<ValKind | undefined> = [];
+        const defaults: Array<ExprNode | undefined> = [];
         while (this.peek().value !== ')' && this.peek().type !== 'eof') {
           if (this.peek().value === 'void' && this.peek(1).value === ')') {
             this.next();
@@ -640,19 +643,30 @@ class CParser {
           if (this.peek().type === 'id') {
             params.push(this.next().value);
             ptypes.push(this.peek().value === '[' ? undefined : scalarKind(pWords));
+            defaults.push(undefined);
           }
           if (this.peek().value === '[') {
             while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
             this.match(']');
           }
+          if (this.peek().value === '=' && defaults.length) {
+            // default argument: int add(int a, int b = 10)
+            this.next();
+            defaults[defaults.length - 1] = this.parseTernary();
+          }
           if (!this.match(',')) break;
         }
         this.match(')');
+        const protoKey = `${fnName}/${params.length}`;
         if (this.peek().value === '{') {
           const block = this.parseBlock();
-          return { kind: 'fn', name: fnName, params, ptypes, retTy: scalarKind(retWords), body: block.body, line };
+          // a default given only on the prototype (declared above, defined below) still applies
+          const pd = this.protoDefaults.get(protoKey);
+          const merged = defaults.map((d, i) => d ?? pd?.[i]);
+          return { kind: 'fn', name: fnName, params, ptypes, ...(merged.some(Boolean) ? { defaults: merged } : {}), retTy: scalarKind(retWords), body: block.body, line };
         }
         // Forward prototype; skip ';'
+        if (defaults.some(Boolean)) this.protoDefaults.set(protoKey, defaults);
         this.match(';');
         return null;
       }
@@ -1402,7 +1416,9 @@ const SERIAL_BUF = 4096;
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private userGlobals = new Set<string>();
   private camera?: VirtualCamera;
-  private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; retTy?: ValKind; body: StmtNode[] }>();
+  private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[] }>();
+  /** Every definition of an overloaded function name (the same name with different parameter lists). */
+  private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[] }>>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
   private pinDrives: Record<string, McuPinDriveState> = {};
@@ -1493,7 +1509,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
-        this.functions.set(stmt.name, { params: stmt.params, ptypes: stmt.ptypes, retTy: stmt.retTy, body: stmt.body });
+        const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, retTy: stmt.retTy, body: stmt.body };
+        const list = this.overloads.get(stmt.name) ?? [];
+        list.push(def);
+        this.overloads.set(stmt.name, list);
+        if (!this.functions.has(stmt.name)) this.functions.set(stmt.name, def); // the first definition answers name-only lookups (return type); calls pick by arguments
       } else if (stmt.kind === 'var') {
         const val = this.declValue(stmt, stmt.init ? this.evalExpr(stmt.init, this.globalScope) : 0);
         this.globalScope.set(stmt.name, val);
@@ -3021,6 +3041,53 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private ck(kind: ValKind | undefined, v: unknown): unknown { return coerceKind(kind, v, this.intBits); }
 
+  /**
+   * Choose the definition of a user function for a call: by argument count (default arguments fill the tail), then by how well each
+   * argument's kind fits the parameter (int, float, char, text/pointer). Returns the arguments with defaults filled in.
+   */
+  private pickOverload(name: string, argNodes: ExprNode[], args: any[], scope: Map<string, any>): { fn: { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[] }; args: any[] } | undefined {
+    const cands = this.overloads.get(name);
+    if (!cands || !cands.length) return undefined;
+    const fits = cands.filter((c) => args.length <= c.params.length && c.params.every((_, i) => i < args.length || c.defaults?.[i]));
+    const cats = args.map((a, i) => (a instanceof CChar ? 'char' : typeof a === 'string' || (a && typeof a === 'object') ? 'obj' : this.isFloatExpr(argNodes[i], scope) ? 'float' : 'int'));
+    const best = fits.length > 1 ? this.scoreOverloads(fits, cats) : fits[0];
+    if (!best) return undefined;
+    const full = args.slice();
+    for (let i = args.length; i < best.params.length; i++) full.push(this.evalExpr(best.defaults![i]!, this.globalScope));
+    return { fn: best, args: full };
+  }
+
+  /** Declared return type of the user function a call resolves to (overloads are told apart by their argument kinds, without running the arguments). */
+  private userRetTy(name: string, argNodes: ExprNode[], scope: Map<string, any>): ValKind | undefined {
+    const cands = (this.overloads.get(name) ?? []).filter((c) => argNodes.length <= c.params.length && c.params.every((_, i) => i < argNodes.length || c.defaults?.[i]));
+    if (cands.length <= 1) return cands[0]?.retTy ?? this.functions.get(name)?.retTy;
+    if (cands.every((c) => c.retTy === cands[0].retTy)) return cands[0].retTy;
+    const cats = argNodes.map((a) => {
+      if (a.kind === 'str') return 'obj';
+      if (a.kind === 'chr') return 'char';
+      if (this.isFloatExpr(a, scope)) return 'float';
+      if (a.kind === 'id') { const v = this.lookupVar(a.name, scope); return v instanceof CChar ? 'char' : typeof v === 'string' || (v && typeof v === 'object') ? 'obj' : 'int'; }
+      return 'int';
+    });
+    return this.scoreOverloads(cands, cats)?.retTy;
+  }
+
+  private scoreOverloads<T extends { params: string[]; ptypes?: Array<ValKind | undefined> }>(cands: T[], cats: string[]): T | undefined {
+    let best: T | undefined;
+    let bestScore = -Infinity;
+    for (const c of cands) {
+      let score = 0;
+      cats.forEach((ac, i) => {
+        const k = c.ptypes?.[i];
+        const pc = k === undefined ? 'obj' : k === 'c' ? 'char' : k === 'f' ? 'float' : 'int';
+        score += ac === pc ? 3 : ac === 'obj' || pc === 'obj' ? -100 : 1;
+      });
+      score -= (c.params.length - cats.length) * 0.01; // prefer the call that needs fewer defaults
+      if (score > bestScore) { best = c; bestScore = score; }
+    }
+    return best;
+  }
+
   private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
     fn.params.forEach((p, idx) => {
       const k = fn.ptypes?.[idx];
@@ -3092,7 +3159,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return t.kind === 'str' ? this.promoteWk(castKind(t.value)) : undefined;
         }
         if (e.callee.name === 'millis' || e.callee.name === 'micros') return bits === 16 ? 'ulong' : 'uint'; // unsigned long
-        return this.promoteWk(this.functions.get(e.callee.name)?.retTy); // a user function's result by its declared return type
+        return this.promoteWk(this.userRetTy(e.callee.name, e.args, scope)); // a user function's result by its declared return type
       }
       default: return undefined;
     }
@@ -3130,7 +3197,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // Arduino's max/min/abs/constrain macros keep the type of their arguments; round() is a macro that returns a long, so it is not here
         if ((n === 'round' || n === 'roundf') && (/^esp-/.test(this.boardDef.family) || /^(rp2040|rp2350|xiao-rp2040|badger-2350)/.test(this.boardDef.kind))) return true; // arduino-pico cores/rp2040/Arduino.h line 56-58: `using std::round` unless __riscv (the Pico 2 builds as ARM by default; its optional RISC-V build is not modelled) // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
         if (['max', 'min', 'abs', 'constrain'].includes(n)) return e.args.some((a) => this.isFloatExpr(a, scope));
-        return this.functions.get(n)?.retTy === 'f';
+        return this.userRetTy(n, e.args, scope) === 'f';
       }
       default: return false;
     }
@@ -3484,10 +3551,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (res !== undefined) return res;
 
       // User-defined synchronous call (for helper functions without yields)
-      const userFn = this.functions.get(fnName);
+      const picked = this.pickOverload(fnName, argNodes, args, scope);
+      const userFn = picked?.fn;
       if (userFn) {
         const local = new Scope();
-        this.bindParams(userFn, local, args);
+        this.bindParams(userFn, local, picked!.args);
         try {
           for (const st of userFn.body) {
             this.execSyncStmt(st, local);
