@@ -6,9 +6,6 @@
     "adxl345": "ack-only",
     "at24c256": "ack-only",
     "bh1750": "ack-only",
-    "bjt-2n3906": "visual",
-    "breadboard-half": "visual",
-    "breadboard-mini": "visual",
     "crystal-16mhz": "visual",
     "dfplayer-mp3": "visual",
     "ftdi232-uart": "visual",
@@ -16,7 +13,6 @@
     "hx711-loadcell": "visual",
     "ina219": "ack-only",
     "keypad-4x4": "visual",
-    "level-shifter-4ch": "visual",
     "matrix-max7219": "visual",
     "max30102": "ack-only",
     "max485-rs485": "visual",
@@ -24,15 +20,11 @@
     "mcp2515-can": "visual",
     "mcp4725": "ack-only",
     "mfrc522-rfid": "visual",
-    "multimeter-node": "visual",
     "neo6m-gps": "visual",
     "nrf24l01": "visual",
-    "optocoupler-pc817": "visual",
-    "oscilloscope-probe": "visual",
     "pca9685": "ack-only",
     "pcf8574": "ack-only",
     "perfboard-12x7": "visual",
-    "relay-2ch": "visual",
     "rotary-encoder": "visual",
     "seven-seg-1digit": "visual",
     "seven-seg-tm1637": "visual",
@@ -41,10 +33,7 @@
     "stepper-nema17": "visual",
     "stlink-v2": "visual",
     "sx1278-lora": "visual",
-    "vl53l0x": "ack-only",
-    "voltage-probe": "visual"
+    "vl53l0x": "ack-only"
   },
-  "wrongLabel": {
-    "ic-74hc595": "firmware-api part, card says visual-only"
-  }
+  "wrongLabel": {}
 }
