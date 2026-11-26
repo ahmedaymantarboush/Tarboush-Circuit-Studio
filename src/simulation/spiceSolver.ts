@@ -774,6 +774,25 @@ export function solveCircuitElectricalNetwork(
       junctionList.push(mkJunction(comp.id, 'A', 'K'));
     }
   }
+  // MOSFET body diode (anode on the source for an N channel, on the drain for a P channel). Generic silicon junction, 0.7 V at 5 mA:
+  // the forward drop is NOT a datasheet value. It makes a part wired backwards conduct instead of staying silently off.
+  for (const { comp, def } of compMap.values()) {
+    if (def.behavior !== 'mosfet-n' && def.behavior !== 'mosfet-p') continue;
+    if (unmodelled.has(comp.id)) continue; // already reported as a pin mismatch
+    const nVt = 1.8 * VT;
+    const isSat = Math.max(1e-24, 0.005 / (Math.exp(0.7 / nVt) - 1));
+    const pCh = def.behavior === 'mosfet-p';
+    junctionList.push({
+      id: `${comp.id}:body`,
+      isLed: false,
+      isZener: false,
+      nA: getNetIdx(pinEndpointKey(comp.id, pCh ? 'D' : 'S')),
+      nK: getNetIdx(pinEndpointKey(comp.id, pCh ? 'S' : 'D')),
+      isSat,
+      nVt,
+      vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
+    });
+  }
   const junctionById = new Map(junctionList.map((j) => [j.id, j]));
   const junctionsByComp = new Map<string, Junction[]>();
   for (const j of junctionList) {
@@ -1151,6 +1170,15 @@ export function solveCircuitElectricalNetwork(
     });
 
     // Stamp passive and active components
+    // MOSFET body diodes stamp here (the part's own channel is stamped in the component loop below).
+    for (const m of junctionList) {
+      if (!m.id.endsWith(':body')) continue;
+      const g = Math.max(-40 * m.nVt, diodeGuess.get(m.id) ?? 0);
+      const ev = Math.exp(Math.min(g / m.nVt, 80));
+      const geq = Math.max(1e-9, (m.isSat * ev) / m.nVt);
+      stampG(m.nA, m.nK, geq);
+      stampCurrentSource(m.nK, m.nA, m.isSat * (ev - 1) - geq * g);
+    }
     for (const { comp, def } of compMap.values()) {
       const props = { ...def.defaultProps, ...(comp.props ?? {}) };
       const sdkSpec = sdkModels.get(comp.id);
@@ -1210,7 +1238,7 @@ export function solveCircuitElectricalNetwork(
           stampResistor(nA, nB, 1 / Math.max(1e-7, geq));
           stampCurrentSource(nA, nB, beStep ? geq * prevVc : geq * prevVc + (prevIc ?? 0));
         }
-      } else if (junctionsByComp.has(comp.id)) {
+      } else if (junctionsByComp.has(comp.id) && !mosfetById.has(comp.id)) {
         for (const j of junctionsByComp.get(comp.id)!) {
         // Zeners need the guess to reach past breakdown; the -40*nVt floor (1.9 V)
         // would keep a 5.1 V zener out of reverse breakdown forever.
