@@ -27,4 +27,12 @@ describe('solver is loud about parts it cannot model', () => {
     const tel = solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, [], custom);
     expect(tel.faults.some((x: any) => x.id === 'pin-mismatch-q')).toBe(true);
   });
+  it('an op-amp definition missing IN1+/IN1-/OUT1/VCC raises a pin-mismatch fault, and every catalog op-amp has all four', () => {
+    const custom = [{ kind: 'bad-amp', name: 'bad', category: 'Active', behavior: 'opamp', pins: [{ id: 'A', label: 'A', x: 0, y: 0 }], defaultProps: {} }] as any;
+    const tel = solveCircuitElectricalNetwork(base('bad-amp'), {}, createSpiceMemory(), 0.02, [], custom);
+    const f = tel.faults.find((x: any) => x.id === 'pin-mismatch-q');
+    expect(f?.severity).toBe('critical');
+    expect(f?.detail).toContain('IN1+/IN1-/OUT1/VCC');
+    for (const k of ['lm358', 'lm741', 'lm393']) expect(run(base(k)).tel.faults.filter((x: any) => x.id.startsWith('pin-mismatch'))).toEqual([]);
+  });
 });
