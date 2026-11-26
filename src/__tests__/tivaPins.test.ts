@@ -153,4 +153,8 @@ describe('Tiva-C features keyed by pin type', () => {
   it('the spec says removing R9/R10 cannot be modelled yet', () => {
     expect(String((tiva.specs as Record<string, string>)['R9/R10'])).toMatch(/cannot yet model removing R9\/R10/);
   });
+  it('the spec says PWM pins are not typed as PWM yet, and the pins in question are typed gpio', () => {
+    expect(String((tiva.specs as Record<string, string>)['PWM'])).toMatch(/PF1-PF3.*not typed as PWM yet/);
+    for (const id of ['PF1', 'PF2', 'PF3']) expect(tiva.pins.find((p) => p.id === id)!.type).toBe('gpio');
+  });
 });
