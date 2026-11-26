@@ -65,3 +65,15 @@ export function appHeaderError(app: Uint8Array, t: KindTuple): string | null {
   }
   return null;
 }
+
+/** Console bounds (S4). The engine's own output queue has no cap, so the host drains it every slice and keeps only what fits here. */
+export const SERIAL_MAX_MESSAGES = 256;   // outbox messages examined per drain
+export const SERIAL_MAX_CHUNK = 64 * 1024; // characters kept from one serial message
+export const SERIAL_MAX_TOTAL = 256 * 1024; // characters kept per drain
+export const SERIAL_MAX_MESSAGE_BYTES = 512 * 1024; // raw bytes of one outbox message that are decoded and parsed; a larger one is dropped unread
+export const SERIAL_MAX_PROCESS = 1024 * 1024; // raw bytes decoded and parsed per drain in total; later messages are dropped unread
+export const SERIAL_MAX_INPUT = 1024;      // characters per input message
+export const SERIAL_SOURCES = ['usb', 'uart0', 'uart1'] as const;
+export type SerialSource = (typeof SERIAL_SOURCES)[number];
+export interface SerialChunk { src: SerialSource; data: string }
+export interface SerialBatch { chunks: SerialChunk[]; dropped: number }

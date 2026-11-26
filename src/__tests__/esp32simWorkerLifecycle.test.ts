@@ -118,6 +118,18 @@ describe('advance bounds and sequence', () => {
     await r.send(adv({ seq: 3 })); await r.send(adv({ seq: 2 }));
     expect(r.stepped()).toBe(n);
   });
+  it('step and advance share one sequence: a step with an old or repeated seq is ignored, and so is an advance after a step', async () => {
+    const r = await ready();
+    await r.send(adv({ seq: 5 })); const n = r.stepped();
+    await r.send({ cmd: 'step', seq: 5, cycles: 10 }); await r.send({ cmd: 'step', seq: 4, cycles: 10 }); expect(r.stepped()).toBe(n);
+    await r.send({ cmd: 'step', seq: 6, cycles: 10 }); expect(r.stepped()).toBeGreaterThan(n); const m = r.stepped();
+    await r.send(adv({ seq: 6 })); expect(r.stepped()).toBe(m);
+  });
+  it('a bad step reports an error and does not burn its sequence number', async () => {
+    const r = await ready();
+    await r.send({ cmd: 'step', seq: 9, cycles: 0 }); expect(errors(r.posted).join(' ')).toMatch(/step: cycles must be/);
+    const n = r.stepped(); await r.send({ cmd: 'step', seq: 9, cycles: 5 }); expect(r.stepped()).toBeGreaterThan(n);
+  });
   it('a bad advance does not burn its sequence number', async () => {
     const r = await ready();
     await r.send(adv({ seq: 7, dtMs: -1 })); await r.send(adv({ seq: 7 }));

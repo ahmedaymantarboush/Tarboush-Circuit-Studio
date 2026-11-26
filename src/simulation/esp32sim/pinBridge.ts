@@ -32,6 +32,7 @@ export interface PinEmulator {
   setInput(pin: number, level: boolean): void;
   gpioState(pin: number): PadState | undefined;
   pwm(pin: number): PwmState | null;
+  insns?(): number | undefined;
   dispose?(): void;
 }
 
@@ -87,6 +88,9 @@ export interface Esp32RunnerOptions {
   chip?: string;
 }
 
+/** Largest single debug step, in engine cycles (about 12 ms at 160 MHz). */
+export const STEP_MAX_CYCLES = 2_000_000;
+
 export class Esp32Runner implements BoardRunner {
   private readonly emu: PinEmulator;
   private readonly boardId: string;
@@ -114,6 +118,16 @@ export class Esp32Runner implements BoardRunner {
   }
 
   step(dtMs: number): void {
+    this.runCycles(Math.max(1, Math.round((dtMs / 1000) * this.emu.hz)));
+  }
+
+  /** Run exactly `cycles` engine cycles (a debug step while the host is paused). Integer 1..STEP_MAX_CYCLES, else it throws before the engine is touched. */
+  stepCycles(cycles: number): void {
+    if (!Number.isInteger(cycles) || cycles < 1 || cycles > STEP_MAX_CYCLES) throw new Error(`step refused: cycles must be an integer from 1 to ${STEP_MAX_CYCLES}`);
+    this.runCycles(cycles);
+  }
+
+  private runCycles(n: number): void {
     for (const pin of this.inputPins) {
       const prev = this.logic.get(pin);
       const lv = voltsToLogic(this.readPinVoltage(pin), prev, this.vdd, this.chip);
@@ -123,7 +137,7 @@ export class Esp32Runner implements BoardRunner {
       }
     }
     const start = this.emu.cycles();
-    this.emu.run(Math.max(1, Math.round((dtMs / 1000) * this.emu.hz)));
+    this.emu.run(n);
     this.refresh(this.emu.takeEvents(), start, this.emu.cycles());
   }
 
@@ -155,7 +169,15 @@ export class Esp32Runner implements BoardRunner {
       cycles: this.emu.cycles(),
       halted: false,
       registers: {},
+      unavailable: ['pc', 'sp', 'registers'],
+      ...this.insnsField(),
     };
+  }
+
+  /** insns only when the engine really reported one. */
+  private insnsField(): { insns?: number } {
+    const n = this.emu.insns?.();
+    return typeof n === 'number' && Number.isFinite(n) ? { insns: n } : {};
   }
 
   dispose(): void { this.emu.dispose?.(); }

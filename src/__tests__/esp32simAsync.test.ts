@@ -75,7 +75,7 @@ describe('AsyncEsp32Runner', () => {
     port.reply({ t: 'ready' });
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 800, emuMs: 5, wallMs: 1 });
-    expect(runner.getDebugSnapshot()).toMatchObject({ boardId: 's3', cycles: 800, halted: false });
+    expect(runner.getDebugSnapshot()).toMatchObject({ boardId: 's3', cycles: 800, halted: false, unavailable: ['pc', 'sp', 'registers'] });
   });
 });
 

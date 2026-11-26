@@ -1,7 +1,8 @@
 // Worker-side message gate. The bundled worker file calls installEsp32simWorker(self, ...). Every message is checked against a
 // fixed schema before it reaches the engine: unknown commands, wrong types, out-of-range numbers and oversized payloads are
 // dropped without a reply. One init per worker; advance sequence numbers must increase.
-import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES } from './engineKinds';
+import { STEP_MAX_CYCLES } from './pinBridge';
+import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES, SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialSource } from './engineKinds';
 import { validateMergedImage } from './mergedImage';
 import { createPinWorkerHandler, type BootableEmulator, type WorkerMsgIn, type WorkerMsgOut } from './workerCore';
 
@@ -19,17 +20,34 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
   const m = isObj(raw) && 'data' in raw && isObj(raw.data) ? raw.data : raw;
   if (!isObj(m)) return { msg: null };
   if (m.cmd === 'dispose') return { msg: { cmd: 'dispose' } };
-  if (m.cmd === 'advance') {
-    if (!intIn(m.seq, 0, 0x7fffffff) || typeof m.dtMs !== 'number' || !Number.isFinite(m.dtMs) || m.dtMs <= 0 || m.dtMs > LIMITS.maxDtMs || !isObj(m.volts)) return { msg: null };
-    const keys = Object.keys(m.volts);
-    if (keys.length > LIMITS.pins) return { msg: null };
-    const volts: Record<number, number> = {};
-    for (const k of keys) {
-      const v = (m.volts as Record<string, unknown>)[k];
-      if (!/^\d{1,2}$/.test(k) || !intIn(Number(k), 0, LIMITS.maxPin) || typeof v !== 'number' || !Number.isFinite(v) || v < -10 || v > 10) return { msg: null };
-      volts[Number(k)] = v;
+  if (m.cmd === 'advance' || m.cmd === 'step') {
+    if (!intIn(m.seq, 0, 0x7fffffff)) return { msg: null };
+    if (m.cmd === 'advance' && (typeof m.dtMs !== 'number' || !Number.isFinite(m.dtMs) || m.dtMs <= 0 || m.dtMs > LIMITS.maxDtMs || !isObj(m.volts))) return { msg: null };
+    if (m.cmd === 'step' && !intIn(m.cycles, 1, STEP_MAX_CYCLES)) return { msg: null, refuse: `step: cycles must be an integer from 1 to ${STEP_MAX_CYCLES}` };
+    let volts: Record<number, number> | undefined;
+    if (m.cmd === 'advance' || m.volts !== undefined) {
+      if (!isObj(m.volts)) return { msg: null };
+      const keys = Object.keys(m.volts);
+      if (keys.length > LIMITS.pins) return { msg: null };
+      volts = {};
+      for (const k of keys) {
+        const v = (m.volts as Record<string, unknown>)[k];
+        if (!/^\d{1,2}$/.test(k) || !intIn(Number(k), 0, LIMITS.maxPin) || typeof v !== 'number' || !Number.isFinite(v) || v < -10 || v > 10) return { msg: null };
+        volts[Number(k)] = v;
+      }
     }
-    return { msg: { cmd: 'advance', seq: m.seq, dtMs: m.dtMs, volts } };
+    if (m.cmd === 'step') return { msg: { cmd: 'step', seq: m.seq, cycles: m.cycles as number, ...(volts ? { volts } : {}) } };
+    return { msg: { cmd: 'advance', seq: m.seq, dtMs: m.dtMs as number, volts: volts! } };
+  }
+  if (m.cmd === 'debug-snap') {
+    if (!intIn(m.seq, 0, 0x7fffffff) || (m.core !== 0 && m.core !== 1)) return { msg: null };
+    return { msg: { cmd: 'debug-snap', seq: m.seq, core: m.core } };
+  }
+  if (m.cmd === 'serial-in') {
+    // console input: rebuilt from checked fields only, so nothing else from the message reaches the engine
+    if (typeof m.src !== 'string' || !(SERIAL_SOURCES as readonly string[]).includes(m.src)) return { msg: null, refuse: 'serial-in: unknown source' };
+    if (typeof m.data !== 'string' || m.data.length < 1 || m.data.length > SERIAL_MAX_INPUT) return { msg: null, refuse: 'serial-in: text must be 1 to 1024 characters' };
+    return { msg: { cmd: 'serial-in', src: m.src as SerialSource, data: m.data } };
   }
   if (m.cmd === 'init') {
     // The row for `kind` is the only source of engine board, flash, PSRAM, chip and pins. Fields in the message must AGREE with it.
@@ -65,6 +83,7 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
   let wasm: Uint8Array | null = null;
   let inited = false;
   let lastSeq = -1;
+  let lastDebugSeq = -1; // its own counter: a snapshot must not eat the run sequence
   let disposed = false;
   const post = (m: WorkerMsgOut): void => {
     scope.postMessage(m.t === 'error' ? { t: 'error', message: String(m.message).slice(0, LIMITS.errorChars) } : m);
@@ -73,16 +92,20 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
   scope.onmessage = async (ev: unknown) => {
     if (disposed) return;
     const { msg, refuse } = checkMessage(ev);
-    if (!msg) { if (refuse) post({ t: 'error', message: `init refused: ${refuse}` }); return; }
+    if (!msg) { if (refuse) post({ t: 'error', message: `${/^(serial-in|step)/.test(refuse) ? 'message' : 'init'} refused: ${refuse}` }); return; }
     if (msg.cmd === 'init') {
       if (inited) { post({ t: 'error', message: 'init refused: already initialised' }); return; }
       inited = true;
       wasm = (msg as unknown as { wasm: Uint8Array }).wasm;
     } else if (msg.cmd === 'dispose') {
       disposed = true;
-    } else if (msg.cmd === 'advance') {
+    } else if (msg.cmd === 'advance' || msg.cmd === 'step') {
       if (msg.seq <= lastSeq) return;
       lastSeq = msg.seq;
+    }
+    if (msg.cmd === 'debug-snap') {
+      if (msg.seq <= lastDebugSeq) return;
+      lastDebugSeq = msg.seq;
     }
     await handle(msg, post);
   };

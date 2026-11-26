@@ -40,6 +40,8 @@ function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError(
     esp32sim_gpio_pwm_duty: wrap('esp32sim_gpio_pwm_duty', () => 5),
     esp32sim_gpio_pwm_hz: wrap('esp32sim_gpio_pwm_hz', () => 1000),
     esp32sim_insns: wrap('esp32sim_insns', () => 3),
+    esp32sim_out_take: wrap('esp32sim_out_take', () => 0), esp32sim_out_kind: wrap('esp32sim_out_kind', () => 0), esp32sim_out_ptr: wrap('esp32sim_out_ptr', () => 0), esp32sim_out_len: wrap('esp32sim_out_len', () => 0),
+    esp32sim_in_text: wrap('esp32sim_in_text', () => undefined),
   } as unknown as Exports;
   return { x, calls, loads, boots };
 }
@@ -48,6 +50,8 @@ function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError(
 const methods = (e: ReturnType<typeof buildWasmEmulator>): Array<[string, () => unknown]> => [
   ['loadApp', () => e.loadApp(new Uint8Array([1, 2, 3]))],
   ['loadMerged', () => e.loadMerged!(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), new Uint8Array([1, 2, 3, 4, 5]))],
+  ['takeSerial', () => e.takeSerial!()],
+  ['sendSerial', () => e.sendSerial!('usb', 'x')],
   ['boot', () => e.boot()],
   ['run', () => e.run(100)],
   ['cycles', () => e.cycles()],
@@ -72,7 +76,7 @@ describe('engine poison: no export call after a trap', () => {
 
   // Each case: [export that throws, the method that reaches it]. Order matters little; every method is tried after the trap.
   const cases: Array<[string, string]> = [
-    ['esp32sim_load', 'loadApp'], ['esp32sim_load', 'loadMerged'], ['esp32sim_boot', 'boot'], ['esp32sim_run', 'run'], ['esp32sim_cycles', 'cycles'],
+    ['esp32sim_load', 'loadApp'], ['esp32sim_out_take', 'takeSerial'], ['esp32sim_in_text', 'sendSerial'], ['esp32sim_load', 'loadMerged'], ['esp32sim_boot', 'boot'], ['esp32sim_run', 'run'], ['esp32sim_cycles', 'cycles'],
     ['esp32sim_insns', 'insns'], ['esp32sim_gpio_observe', 'observe'], ['esp32sim_gpio_events_take', 'takeEvents'],
     ['esp32sim_gpio_set_input', 'setInput'], ['esp32sim_gpio_state', 'gpioState'], ['esp32sim_gpio_pwm_duty', 'pwm'],
     ['esp32sim_gpio_events_ptr', 'takeEvents'], ['esp32sim_gpio_pwm_hz', 'pwm'], ['esp32sim_delete', 'dispose'],

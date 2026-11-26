@@ -4,6 +4,9 @@ import type { BootableEmulator } from './workerCore';
 import { inspectEngineModule } from './moduleAbi';
 import type { PadState, PinEdge, PwmState } from './pinBridge';
 import { createEngineGuard } from './engineGuard';
+import { DEBUG_EXPORTS } from './debugFeature';
+import { DEBUG_MAX_REGS } from './debugReply';
+import { SERIAL_MAX_CHUNK, SERIAL_MAX_INPUT, SERIAL_MAX_MESSAGES, SERIAL_MAX_MESSAGE_BYTES, SERIAL_MAX_PROCESS, SERIAL_MAX_TOTAL, SERIAL_SOURCES, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
 
 type Fn = (...a: number[]) => number;
 export interface Exports {
@@ -25,6 +28,8 @@ export interface Exports {
   esp32sim_gpio_state(e: number, pin: number): number;
   esp32sim_gpio_pwm_duty(e: number, pin: number): number;
   esp32sim_gpio_pwm_hz(e: number, pin: number): number;
+  esp32sim_core_count?: Fn; esp32sim_pc?: Fn; esp32sim_regs_take?: Fn; esp32sim_regs_name_ptr?: Fn; esp32sim_regs_name_len?: Fn; esp32sim_regs_value?: Fn;
+  esp32sim_out_take?: Fn; esp32sim_out_kind?: Fn; esp32sim_out_ptr?: Fn; esp32sim_out_len?: Fn; esp32sim_in_text?: Fn;
 }
 export interface JitHost { imports: Record<string, unknown> }
 
@@ -40,7 +45,13 @@ export interface WasmEmulator extends BootableEmulator {
   logs: string[];
   /** True after any export threw: the instance is never called again (no free, no delete). */
   poisoned(): boolean;
-  insns(): number;
+  /** Retired instructions, or undefined when this wasm has no esp32sim_insns (never a made-up 0). */
+  insns(): number | undefined;
+  /** True only when ALL six debug exports are functions. A partial module (pc without regs, or regs without pc) is unavailable. */
+  debugAvailable(): boolean;
+  /** RAW result: register names are bytes read from engine memory and are NOT checked here. Every consumer must pass the result (plus the arch it knows) through checkDebugReply. A value that is not a 32-bit integer gives undefined WITHOUT poisoning; only a trap poisons.
+   * pc and registers of one core, or undefined (never a made-up value): old module, bad core, poisoned engine, bad lengths. A trap inside an export throws once and poisons. */
+  debugSnapshot(core: number): { core: number; pc: number; regs: Array<[string, number]> } | undefined;
 }
 
 const dec = new TextDecoder();
@@ -82,12 +93,34 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
   const hz = g.call('esp32sim_cpu_hz', emu);
   const cycles = () => Number(g.call<bigint | number>('esp32sim_cycles', emu));
 
+  const debugAvailable = () => !g.poisoned() && DEBUG_EXPORTS.every((n) => typeof (x as unknown as Record<string, unknown>)[n] === 'function');
+  const u32 = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= -0x80000000 && v <= 0xffffffff ? v >>> 0 : undefined);
+  function debugSnapshot(core: number) {
+    if (!debugAvailable() || !Number.isInteger(core) || core < 0 || core > 1) return undefined;
+    const count = g.call('esp32sim_core_count', emu);
+    if (!Number.isInteger(count) || count < 1 || count > 2 || core >= count) return undefined; // before pc: a real pc can be 0 or 0xFFFFFFFF
+    const pc = u32(g.call('esp32sim_pc', emu, core));
+    const n = g.call('esp32sim_regs_take', emu, core);
+    if (pc === undefined || !Number.isInteger(n) || n < 1 || n > DEBUG_MAX_REGS) return undefined;
+    const regs: Array<[string, number]> = [];
+    for (let i = 0; i < n; i++) { // i is always below the count the take returned
+      const len = g.call('esp32sim_regs_name_len', emu, i), ptr = u32(g.call('esp32sim_regs_name_ptr', emu, i));
+      if (!Number.isInteger(len) || len < 1 || len > 16 || ptr === undefined || ptr === 0 || ptr + len > x.memory.buffer.byteLength) return undefined;
+      const value = u32(g.call('esp32sim_regs_value', emu, i));
+      if (value === undefined) return undefined;
+      regs.push([String.fromCharCode(...mem().subarray(ptr, ptr + len)), value]);
+    }
+    return { core, pc, regs };
+  }
+
   return {
     hz,
     logs,
+    debugAvailable,
+    debugSnapshot,
     poisoned: () => g.poisoned(),
     cycles,
-    insns: () => (typeof (x as unknown as Record<string, unknown>).esp32sim_insns === 'function' ? Number(g.call<bigint | number>('esp32sim_insns', emu)) : 0),
+    insns: () => (typeof (x as unknown as Record<string, unknown>).esp32sim_insns === 'function' ? Number(g.call<bigint | number>('esp32sim_insns', emu)) : undefined),
     loadApp(img) {
       if (withBytes(img, (p, n) => g.call('esp32sim_load', emu, 3, p, n)) !== 0) throw new Error('load failed: ' + logs.join(' | '));
     },
@@ -125,6 +158,39 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
     pwm(pin): PwmState | null {
       const d = g.call('esp32sim_gpio_pwm_duty', emu, pin);
       return d < 0 ? null : { hz: g.call('esp32sim_gpio_pwm_hz', emu, pin), duty: d };
+    },
+    takeSerial(): SerialBatch {
+      if (g.poisoned()) g.call('esp32sim_out_take', emu); // a poisoned engine answers with the poison error, never with a missing-export message
+      const xs = x as unknown as Record<string, unknown>;
+      if (typeof xs.esp32sim_out_take !== 'function' || typeof xs.esp32sim_out_kind !== 'function' || typeof xs.esp32sim_out_ptr !== 'function' || typeof xs.esp32sim_out_len !== 'function') {
+        throw new Error('this engine build has no console output exports (esp32sim_out_*): rebuild it with npm run esp32sim:fetch');
+      }
+      const k = g.call('esp32sim_out_take', emu); // always drains, so the engine queue cannot grow
+      const chunks: SerialChunk[] = []; let dropped = Math.max(0, k - SERIAL_MAX_MESSAGES), total = 0, processed = 0;
+      for (let i = 0; i < Math.min(k, SERIAL_MAX_MESSAGES); i++) { // the rest is counted once above, never walked
+        if (g.call('esp32sim_out_kind', emu, i) !== 1) continue; // 2 = binary (display, audio): not console
+        const p = g.call('esp32sim_out_ptr', emu, i), n = g.call('esp32sim_out_len', emu, i);
+        if (!p || n <= 0) continue;
+        // Bound the work before decoding or parsing anything: one message and the whole drain have a raw byte budget.
+        if (n > SERIAL_MAX_MESSAGE_BYTES || processed + n > SERIAL_MAX_PROCESS) { dropped++; continue; }
+        processed += n;
+        let m: unknown;
+        try { m = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, p, n))); } catch { continue; }
+        const o = m as { t?: unknown; src?: unknown; data?: unknown } | null;
+        if (!o || typeof o !== 'object' || o.t !== 'serial' || typeof o.data !== 'string' || typeof o.src !== 'string' || !(SERIAL_SOURCES as readonly string[]).includes(o.src)) continue;
+        let data = o.data;
+        if (data.length > SERIAL_MAX_CHUNK) { data = data.slice(0, SERIAL_MAX_CHUNK); dropped++; }
+        if (total + data.length > SERIAL_MAX_TOTAL) { dropped++; continue; }
+        total += data.length; chunks.push({ src: o.src as SerialSource, data });
+      }
+      return { chunks, dropped };
+    },
+    sendSerial(src: SerialSource, data: string) {
+      if (!(SERIAL_SOURCES as readonly string[]).includes(src) || typeof data !== 'string' || data.length < 1 || data.length > SERIAL_MAX_INPUT) throw new Error('serial input refused: bad source or text');
+      if (g.poisoned()) g.call('esp32sim_in_text', emu);
+      const typed = x as unknown as Record<string, unknown>;
+      if (typeof typed.esp32sim_in_text !== 'function') throw new Error('this engine build has no console input export (esp32sim_in_text)');
+      withBytes(enc.encode(JSON.stringify({ t: 'key', src, data })), (p, n) => g.call('esp32sim_in_text', emu, p, n));
     },
     dispose() { g.cleanup('esp32sim_delete', emu); },
   };

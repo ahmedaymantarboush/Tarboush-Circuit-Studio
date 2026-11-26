@@ -1,7 +1,8 @@
 // Worker side of the async pin layer. Transport-agnostic: `post` sends to the main thread.
-import { Esp32Runner, type PinEmulator } from './pinBridge';
+import { Esp32Runner, STEP_MAX_CYCLES, type PinEmulator } from './pinBridge';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
+import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
 
 export interface WorkerInit {
   cmd: 'init';
@@ -22,11 +23,19 @@ export interface WorkerInit {
   wasm?: Uint8Array;
 }
 export interface WorkerAdvance { cmd: 'advance'; seq: number; dtMs: number; volts: Record<number, number> }
+/** Debug step: run exactly `cycles` cycles (1..STEP_MAX_CYCLES). The host sends it while paused; `volts` keeps the last input voltages when absent. */
+export interface WorkerStep { cmd: 'step'; seq: number; cycles: number; volts?: Record<number, number> }
 export interface WorkerDispose { cmd: 'dispose' }
-export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerDispose;
+/** Console input: text as typed on one of the chip's serial sources (usb, uart0, uart1). */
+export interface WorkerSerialIn { cmd: 'serial-in'; src: SerialSource; data: string }
+/** Ask for the pc and registers of one core. Answered with `debug` (raw null = unavailable). Never moves the engine. */
+export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
+export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerDebugSnap;
 export type WorkerMsgOut =
   | { t: 'ready' }
   | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number }
+  | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
+  | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
   | { t: 'error'; message: string };
 
 /** The emulator the worker drives: the pin surface plus loading, booting and JIT warm-up. */
@@ -37,6 +46,11 @@ export interface BootableEmulator extends PinEmulator {
   /** direct = true boots the app directly (C3 path); false runs the ROM and bootloader. */
   boot(direct?: boolean): void;
   warmUp?(board: string): void;
+  /** Drain the engine's console output (always drains; keeps serial text only, bounded). */
+  takeSerial?(): SerialBatch;
+  sendSerial?(src: SerialSource, data: string): void;
+  /** pc and registers of a core, or undefined when unavailable. Optional: an old engine has none. */
+  debugSnapshot?(core: number): { core: number; pc: number; regs: Array<[string, number]> } | undefined;
 }
 
 export function createPinWorkerHandler(deps: {
@@ -49,18 +63,21 @@ export function createPinWorkerHandler(deps: {
   // Terminal once disposed: nothing created, booted, posted or advanced after that point.
   let disposed = false;
   let initializing = false;
+  let console_: BootableEmulator | null = null;
+  let arch: 'xtensa' | 'riscv' = 'xtensa';
   return async (msg, post) => {
     if (disposed) return;
     if (msg.cmd === 'dispose') {
       disposed = true;
       runner?.dispose();
-      runner = null;
+      runner = null; console_ = null;
       return;
     }
     let created: BootableEmulator | null = null;
     try {
       if (msg.cmd === 'init') {
         initializing = true;
+        arch = msg.board === 'esp32c3' ? 'riscv' : 'xtensa';
         const emu = await deps.createEmu({ board: msg.board, flashMb: msg.flashMb ?? 4, psramMb: msg.psramMb ?? 0 });
         if (disposed) { emu.dispose?.(); return; } // disposed while the factory was pending: drop the late emulator
         created = emu;
@@ -78,15 +95,36 @@ export function createPinWorkerHandler(deps: {
           vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0,
         });
         initializing = false;
-        created = null;
+        created = null; console_ = emu;
         post({ t: 'ready' });
-      } else if (msg.cmd === 'advance') {
+      } else if (msg.cmd === 'advance' || msg.cmd === 'step') {
         if (initializing) return;
-        if (!runner) throw new Error('advance before init');
-        volts = msg.volts ?? {};
+        if (!runner) throw new Error(`${msg.cmd} before init`);
+        if (msg.cmd === 'step' && (!Number.isInteger(msg.cycles) || msg.cycles < 1 || msg.cycles > STEP_MAX_CYCLES)) throw new Error('step refused: bad cycle count');
+        if (msg.volts) volts = msg.volts; else if (msg.cmd === 'advance') volts = {};
         const t0 = now();
-        runner.step(msg.dtMs);
-        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: runner.getDebugSnapshot().cycles, emuMs: msg.dtMs, wallMs: now() - t0 });
+        if (msg.cmd === 'advance') runner.step(msg.dtMs); else runner.stepCycles(msg.cycles);
+        const c1 = runner.getDebugSnapshot().cycles;
+        const emuMs = msg.cmd === 'advance' ? msg.dtMs : (msg.cycles / console_!.hz) * 1000;
+        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0 });
+        // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
+        const b = console_?.takeSerial?.();
+        if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
+      } else if (msg.cmd === 'debug-snap') {
+        // Never an error for the user: anything that is not a clean snapshot is "unavailable" (raw null).
+        let raw: Extract<WorkerMsgOut, { t: 'debug' }>['raw'] = null;
+        if (!initializing && runner && console_?.debugSnapshot) {
+          try {
+            const r = console_.debugSnapshot(msg.core);
+            if (r) raw = { core: r.core, arch, pc: r.pc, regs: r.regs };
+          } catch (e) { if (isEngineFailure(e)) throw e; raw = null; }
+        }
+        post({ t: 'debug', seq: msg.seq, core: msg.core, raw });
+      } else if (msg.cmd === 'serial-in') {
+        if (initializing || !runner || !console_) throw new Error('serial-in before init');
+        if (!SERIAL_SOURCES.includes(msg.src) || typeof msg.data !== 'string' || msg.data.length < 1 || msg.data.length > SERIAL_MAX_INPUT) throw new Error('serial-in refused: bad source or text');
+        if (!console_.sendSerial) throw new Error('serial-in refused: this engine cannot take console input');
+        console_.sendSerial(msg.src, msg.data);
       }
     } catch (e) {
       initializing = false;

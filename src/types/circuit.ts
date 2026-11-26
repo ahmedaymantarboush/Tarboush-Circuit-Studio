@@ -387,6 +387,10 @@ export interface CpuDebugSnapshot {
   cycles: number;
   halted: boolean;
   registers: Record<string, string | number>;
+  /** Fields the engine cannot read. Their numeric value is a placeholder, not a measurement: show them as unavailable. */
+  unavailable?: Array<'pc' | 'sp' | 'registers'>;
+  /** Retired instruction count, when the engine reports one. */
+  insns?: number;
   activeLine?: number;
   currentTask?: string;
 }
