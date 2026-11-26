@@ -1807,19 +1807,68 @@ export function solveCircuitElectricalNetwork(
       });
     }
   }
-  // A bare enable pin leaves the bridge outputs off with no hint. (A real L298N module has a jumper that ties ENA/ENB high; this part has no jumper.)
+  // A bare enable pin leaves the bridge outputs off with no hint. Only channels in use (an IN pin wired) are checked. (A real L298N module has a jumper that ties ENA/ENB high; this part has no jumper.)
   for (const { comp, def } of compMap.values()) {
     if (def.behavior !== 'h-bridge') continue;
-    for (const en of comp.kind === 'l293d' ? ['EN1', 'EN2'] : ['ENA', 'ENB']) {
-      const wiredEn = project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === en) || (w.to.nodeId === comp.id && w.to.pinId === en));
-      if (wiredEn) continue;
+    const isWired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
+    const l293 = comp.kind === 'l293d';
+    for (const [en, ins] of l293 ? [['EN1', ['IN1', 'IN2']], ['EN2', ['IN3', 'IN4']]] as const : [['ENA', ['IN1', 'IN2']], ['ENB', ['IN3', 'IN4']]] as const) {
+      if (isWired(en) || !ins.some(isWired)) continue;
       faults.push({
         id: `enable-unwired-${comp.id}-${en}`,
         severity: 'warning',
         title: `${comp.label ?? comp.id}: ${en} is not connected`,
-        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor. A real L298N module has a jumper that holds ENA/ENB high; this part does not.`,
+        detail: `The ${en} enable pin is floating, so the outputs it controls stay off. Wire it to a logic high (or a PWM pin) to run the motor.${l293 ? '' : ' A real L298N module has a jumper that holds ENA/ENB high; this part does not.'}`,
         nodeIds: [comp.id],
       });
+    }
+    if (l293 && !isWired('VCC1')) {
+      faults.push({
+        id: `logic-supply-unwired-${comp.id}`,
+        severity: 'warning',
+        title: `${comp.label ?? comp.id}: VCC1 is not connected`,
+        detail: 'VCC1 is the 5 V logic supply (TI SLRS008D pin 16). With it unwired the outputs stay off. Connect it to 5 V in addition to VCC2.',
+        nodeIds: [comp.id],
+      });
+    }
+  }
+
+  // Static flyback check: an inductive load (motor, solenoid, vibration motor) with a BJT collector, MOSFET drain or board pin on one end
+  // and no diode across it (cathode on the other end) spikes when switched off. Wiring only, no transient model.
+  {
+    const mcuNets = new Set<number>();
+    for (const { board, def: bDef } of boardMap.values()) {
+      for (const p of bDef.pins) {
+        if (p.type === 'vcc' || p.type === 'gnd') continue; // a supply or ground pin is not a switch
+        const idx = rootToIdx.get(uf.find(pinEndpointKey(board.id, p.id)));
+        if (idx !== undefined && idx > 0) mcuNets.add(idx);
+      }
+    }
+    for (const { comp, def } of compMap.values()) {
+      if (def.behavior !== 'dc-motor' && def.behavior !== 'vibration-motor') continue;
+      const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
+      const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
+      if (nA === nB) continue;
+      // Which way the switch pulls that end decides which diode direction clamps it. NPN collector and N-channel drain pull the end down (low side:
+      // clamp diode anode on the switched end). PNP collector and P-channel drain pull it up (high side: anode on the other end). A board pin can do
+      // either, so for a pin both directions count (never a false warning).
+      const pullsDown = (n: number) => mcuNets.has(n) || bjtList.some((q) => q.nC === n && q.sign === 1) || mosfetList.some((m) => m.nD === n && !m.p);
+      const pullsUp = (n: number) => mcuNets.has(n) || bjtList.some((q) => q.nC === n && q.sign === -1) || mosfetList.some((m) => m.nD === n && m.p === true);
+      const diodeAcross = (anode: number, cathode: number) => junctionList.some((j) => !j.isLed && !j.isZener && !j.id.endsWith(':body') && j.nA === anode && j.nK === cathode);
+      for (const [sw, sup] of [[nA, nB], [nB, nA]]) {
+        if (sw <= 0 || !(pullsDown(sw) || pullsUp(sw))) continue;
+        const clamped = (pullsDown(sw) && diodeAcross(sw, sup)) || (pullsUp(sw) && diodeAcross(sup, sw));
+        if (!clamped) {
+          faults.push({
+            id: `no-flyback-${comp.id}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: no flyback diode`,
+            detail: 'This coil is switched by a transistor or a microcontroller pin and no diode sits across it in the clamping direction (anode on the switched end for a low-side switch, cathode on it for a high-side switch). A real circuit makes a damaging voltage transient when it switches off and can destroy the switch. This simulator does not model that transient. Add a diode such as a 1N4007 across the load.',
+            nodeIds: [comp.id],
+          });
+          break;
+        }
+      }
     }
   }
   const overBridge = new Set<string>();
