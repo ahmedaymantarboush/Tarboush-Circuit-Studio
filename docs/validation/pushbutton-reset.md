@@ -12,7 +12,7 @@
 
 ## Sources
 
-- CTS PTS125 series datasheet, https://www.ckswitches.com/media/1462/pts125.pdf, proprietary-own, opened 2026-11-26 (listed in `docs/ledgers/sources.json`). Read: contact arrangement 1 make contact, SPST N.O., momentary; max voltage 12 VDC; max current 50 mA; contact resistance below 100 mohm; insulation resistance above 100 Mohm; bounce time below 5 ms; operating force options 130, 180, 250, 350 gf with travel 0.20, 0.25, 0.30, 0.35 mm.
+- CTS PTS125 series datasheet, https://www.farnell.com/datasheets/3743015.pdf, proprietary-own, opened 2026-11-26 via the Farnell copy (the ckswitches.com URL returns Access Denied, not a PDF) (listed in `docs/ledgers/sources.json`). Read: contact arrangement 1 make contact, SPST N.O., momentary; max voltage 12 VDC; max current 50 mA; contact resistance below 100 mohm; insulation resistance above 100 Mohm; bounce time below 5 ms; operating force options 130, 180, 250, 350 gf with travel 0.20, 0.25, 0.30, 0.35 mm.
 
 ## Model
 
@@ -28,6 +28,7 @@ Electrically the `pushbutton` behaviour: `pressed` joins A and B into one net in
 
 - No contact resistance (sheet below 100 mohm), no bounce (below 5 ms), no load rating check (12 VDC, 50 mA).
 - The reset is found from the wire between the button and the board pin only: a button wired to RST through a net with another part in between does not reset the board.
+- A plain pushbutton wired to RST does not reset the board in the engine (only this part kind does); electrically it still pulls the net low.
 - The AI-Thinker ESP32-CAM catalog board has no RST, RESET or EN pin, so this button cannot be wired to it.
 - Leg-to-pin mapping of the four-leg switch is unverified. Windows and macOS are unverified.
 
