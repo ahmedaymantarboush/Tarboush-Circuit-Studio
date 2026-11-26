@@ -382,6 +382,7 @@ export function App() {
         const analogDemo = DEMO_PROJECTS.find((d) => d.id === 'analog-ne555-oscillator');
         if (analogDemo) {
           const clone = JSON.parse(JSON.stringify(analogDemo.project));
+          setOpenNotices([]);
           setProjectState(clone);
           rebuildEngine(clone);
         }
@@ -390,6 +391,7 @@ export function App() {
       if (project.boards.length === 0 && lastMcuProjectRef.current) {
         const restored = lastMcuProjectRef.current;
         lastMcuProjectRef.current = null;
+        setOpenNotices([]);
         setProjectState(restored);
         rebuildEngine(restored);
         setViewMode('both');
@@ -816,6 +818,7 @@ export function App() {
     };
     setIsRunning(false);
     importHostDevices(undefined); // a new workspace starts with no saved devices
+    setOpenNotices([]);
     setProjectState(nextProj);
     rebuildEngine(nextProj);
     setSelectedNodeId(id);
@@ -830,6 +833,7 @@ export function App() {
     if (!found) return;
     const clone = JSON.parse(JSON.stringify(found.project)) as TcsProject;
     setIsRunning(false);
+    setOpenNotices([]);
     setProjectState(clone);
     rebuildEngine(clone);
     setSelectedNodeId(clone.activeBoardId || clone.components[0]?.id || null);
@@ -841,6 +845,7 @@ export function App() {
   const handleOpenUserProject = () => {
     const res = getWorkspaceUserProject();
     setIsRunning(false);
+    setOpenNotices([]);
     setProjectState(res.project);
     rebuildEngine(res.project);
     setSelectedNodeId(res.project.activeBoardId || null);
@@ -1221,6 +1226,7 @@ export function App() {
               onSaveCurrentProject={handleSaveToBrowser}
               onLoadSavedProject={(proj) => {
                 setIsRunning(false);
+                setOpenNotices([]);
                 setProjectState(JSON.parse(JSON.stringify(proj)));
                 rebuildEngine(proj);
                 navigate('editor');
@@ -2420,7 +2426,7 @@ export function App() {
         />
       )}
 
-      <OpenNotices notices={openNotices} lang={uiLang} onClose={() => setOpenNotices([])} />
+      {!showTour && <OpenNotices notices={openNotices} lang={uiLang} onClose={() => setOpenNotices([])} />}
 
       {toast && (
         <div className="banner-toast">

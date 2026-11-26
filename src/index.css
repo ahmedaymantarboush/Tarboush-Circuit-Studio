@@ -472,9 +472,9 @@ button {
 
 .open-notices {
   position: fixed;
-  inset-block-end: 16px;
+  inset-block-end: 84px; /* above the bottom toast (16px + up to two lines) */
   inset-inline-start: 16px;
-  z-index: 150;
+  z-index: 160; /* above .banner-toast (150); the tour (200) hides it until dismissed, see App */
   inline-size: min(520px, calc(100vw - 32px));
   max-block-size: 45vh;
   overflow: auto;

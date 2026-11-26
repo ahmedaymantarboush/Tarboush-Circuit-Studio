@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { OpenNotices } from '../components/OpenNotices';
 import { ONEN, ONAR } from '../services/openNoticeStrings';
+import App from '../App';
+import { DEMO_PROJECTS } from '../services/demoProjects';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { document.body.innerHTML = ''; });
@@ -47,10 +49,52 @@ describe('OpenNotices', () => {
   });
 });
 
-describe('App wiring', () => {
-  const app = readFileSync('src/App.tsx', 'utf8');
-  it('no longer reduces the importer notices to diagnostics[0]', () => {
-    expect(app).not.toMatch(/diagnostics\[0\]/);
-    expect(app).toContain('<OpenNotices');
+describe('real App: notices belong to the project that produced them', () => {
+  const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+  const find = (sel: string, text: string) => [...document.querySelectorAll(sel)].find((e) => (e.textContent ?? '').includes(text));
+  const openFile = async (project: unknown) => {
+    click(find('button', 'File')!);
+    const input = document.querySelector('input[type=file]') as HTMLInputElement;
+    const file = new File([JSON.stringify(project)], 'p.tcs', { type: 'application/json' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); });
+  };
+  const notices = () => document.querySelector('.open-notices');
+  const mountApp = async () => {
+    localStorage.setItem('tcs-guided-tour-seen-v1', '1');
+    const host = document.createElement('div'); document.body.appendChild(host);
+    await act(async () => { createRoot(host).render(<App />); });
+  };
+  const withNotices = () => {
+    const p = JSON.parse(JSON.stringify(DEMO_PROJECTS[0].project));
+    p.boards[0].serialBaudRate = 0; // the importer reports this as a notice
+    return p;
+  };
+
+  it('opening a file with notices shows ALL of them, opening a clean file clears them', async () => {
+    await mountApp();
+    const p = withNotices();
+    p.wires.push({ id: 'wx', from: { nodeId: 'nope', pinId: 'GND' }, to: { nodeId: 'nope2', pinId: 'GND' }, waypoints: 'bad' });
+    await openFile(p);
+    expect(notices()).not.toBeNull();
+    expect(notices()!.querySelectorAll('li').length).toBeGreaterThanOrEqual(2);
+    await openFile(JSON.parse(JSON.stringify(DEMO_PROJECTS[0].project)));
+    expect(notices()).toBeNull();
+  });
+  it('opening my-test-project afterwards removes them', async () => {
+    await mountApp();
+    await openFile(withNotices());
+    expect(notices()).not.toBeNull();
+    click(find('button', 'File')!);
+    click(find('button', 'Open my-test-project')!);
+    expect(notices()).toBeNull();
+  });
+  it('starting a new analog circuit afterwards removes them', async () => {
+    await mountApp();
+    await openFile(withNotices());
+    expect(notices()).not.toBeNull();
+    click(find('button', 'File')!);
+    click(find('button', 'New Pure Analog')!);
+    expect(notices()).toBeNull();
   });
 });
