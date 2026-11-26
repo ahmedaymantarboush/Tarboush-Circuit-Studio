@@ -310,6 +310,73 @@ void loop() {
     expect(value(qBits(e))).toBe(0);
   });
 
+  // --- Mutation-killing tests for the bit-bang path (QA follow-up) ---
+  const w = (id: string, from: [string, string], to: [string, string]) => ({ id, from: { nodeId: from[0], pinId: from[1] }, to: { nodeId: to[0], pinId: to[1] }, color: '#888', signalType: 'digital' }) as never;
+  const dropPin = (p: ReturnType<typeof sample>, pin: string) => { p.wires = p.wires.filter((x) => !(x.to.pinId === pin || x.from.pinId === pin)); };
+  const clockOnly = `void setup() { pinMode(10, OUTPUT); pinMode(13, OUTPUT); }
+void loop() {
+  digitalWrite(10, LOW);
+  for (int i = 0; i < 8; i++) { digitalWrite(13, HIGH); digitalWrite(13, LOW); }
+  digitalWrite(10, HIGH);
+  delay(100000);
+}
+`;
+  const divider = (p: ReturnType<typeof sample>, topOhm: number, bottomOhm: number) => {
+    dropPin(p, 'SER');
+    p.components.push({ id: 'rdt', kind: 'resistor', x: 0, y: 0, props: { resistance: topOhm } } as never, { id: 'rdb', kind: 'resistor', x: 0, y: 0, props: { resistance: bottomOhm } } as never);
+    p.wires.push(w('d1', ['uno-sr', '5V'], ['rdt', 'A']), w('d2', ['rdt', 'B'], ['sr1', 'SER']), w('d3', ['rdt', 'B'], ['rdb', 'A']), w('d4', ['rdb', 'B'], ['uno-sr', 'GND']));
+  };
+
+  it('SRCLR held low by a rail blocks bit-banged shifting (solved-voltage fallback), and held high lets it through', () => {
+    const lowRail = withSketch(bitBang(0xff, true), (p) => { dropPin(p, 'SRCLR'); p.wires.push(w('c1', ['uno-sr', 'GND'], ['sr1', 'SRCLR'])); });
+    expect(value(qBits(lowRail))).toBe(0);
+    expect(value(qBits(withSketch(bitBang(0xff, true))))).toBe(0xff); // sample wiring: SRCLR on 5 V
+  });
+
+  it('SRCLR driven low by a GPIO blocks bit-banged shifting after the clear (no data enters while it is low)', () => {
+    const code = `void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); pinMode(8, OUTPUT); digitalWrite(8, HIGH); }
+void loop() {
+  digitalWrite(8, LOW);
+  digitalWrite(11, HIGH);
+  for (int i = 0; i < 8; i++) { digitalWrite(13, HIGH); digitalWrite(13, LOW); }
+  digitalWrite(10, HIGH);
+  delay(100000);
+}
+`;
+    const e = withSketch(code, (p) => { dropPin(p, 'SRCLR'); p.wires.push(w('c2', ['uno-sr', 'D8'], ['sr1', 'SRCLR'])); });
+    expect(value(qBits(e))).toBe(0);
+  });
+
+  it('SER with no GPIO on it is read from the solved voltage against 0.5 x VCC: 3 V of 5 V is a 1, 2 V is a 0', () => {
+    expect(value(qBits(withSketch(clockOnly, (p) => divider(p, 2000, 3000))))).toBe(0xff); // SER = 3.0 V
+    expect(value(qBits(withSketch(clockOnly, (p) => divider(p, 3000, 2000))))).toBe(0); // SER = 2.0 V
+    expect(value(qBits(withSketch(clockOnly, (p) => { dropPin(p, 'SER'); p.wires.push(w('s1', ['uno-sr', '5V'], ['sr1', 'SER'])); })))).toBe(0xff);
+  });
+
+  it('a board reset forgets the pin levels it wrote: nothing leaks into the next run', () => {
+    // Run 1 writes SER high and shifts it in. The sketch is then swapped for one that never writes SER and the board is reset:
+    // the net is undriven (0 V), so run 2 must shift zeros, not the stale high from run 1.
+    const sketch = (writeSer: boolean) => `void setup() { pinMode(11, OUTPUT); pinMode(10, OUTPUT); pinMode(13, OUTPUT); }
+void loop() {
+  ${writeSer ? 'digitalWrite(11, HIGH);' : ''}
+  delay(500);
+  for (int i = 0; i < 8; i++) { digitalWrite(13, HIGH); digitalWrite(13, LOW); }
+  digitalWrite(10, LOW);
+  digitalWrite(10, HIGH);
+}
+`;
+    const p = sample('avr-74hc595-counter');
+    const group = p.boards[0].activeFileGroupId!;
+    p.fileGroups[group] = [{ name: 'sketch.ino', content: sketch(true) }] as never;
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 60; i++) e.step(50);
+    expect(value(qBits(e))).toBe(0xff); // SER high was shifted in
+    p.fileGroups[group] = [{ name: 'sketch.ino', content: sketch(false) }] as never;
+    e.resetBoard('uno-sr');
+    for (let i = 0; i < 60; i++) e.step(50);
+    expect(value(qBits(e))).toBe(0); // run 2 shifts the undriven (low) SER, not the stale high from run 1
+  });
+
   it('the power gate matters: an unpowered 595 never latches (register readout stays 0 as well as the pins)', () => {
     const p = sample('avr-74hc595-counter');
     p.wires = p.wires.filter((w) => !(w.to.pinId === 'VCC' && w.to.nodeId === 'sr1'));
