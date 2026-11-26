@@ -181,7 +181,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
 const DiffView: React.FC<{ before: string | null; after: string | null }> = ({ before, after }) => {
   const lines = useMemo(() => lineDiff(before, after), [before, after]);
   return (
-    <pre style={{ margin: 0, maxHeight: 240, overflow: 'auto', fontSize: 11, lineHeight: 1.45, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
+    <pre className="mono" style={{ margin: 0, maxHeight: 240, overflow: 'auto', fontSize: 11, lineHeight: 1.45, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
       {lines.map((l, i) => (
         <div key={i} style={{ whiteSpace: 'pre', color: l.t === 'add' ? 'var(--syn-ok)' : l.t === 'del' ? 'var(--syn-err)' : 'var(--text-muted)', background: l.t === 'add' ? 'rgba(34,197,94,0.10)' : l.t === 'del' ? 'rgba(239,68,68,0.10)' : undefined }}>
           {l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  '}{l.text}

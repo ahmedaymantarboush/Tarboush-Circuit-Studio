@@ -180,8 +180,8 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang, workspace, onFiles
                   {diff.binary ? <p style={muted}>{t('notText')}</p> : (
                     <>
                       {diff.truncated && <p style={muted}>{t('large')}</p>}
-                      <p style={muted}>{t('before')}</p><pre style={{ maxHeight: 140, overflow: 'auto' }}>{diff.before || t('empty')}</pre>
-                      <p style={muted}>{t('now')}</p><pre style={{ maxHeight: 140, overflow: 'auto' }}>{diff.after || t('empty')}</pre>
+                      <p style={muted}>{t('before')}</p><pre className="mono" style={{ maxHeight: 140, overflow: 'auto' }}>{diff.before || t('empty')}</pre>
+                      <p style={muted}>{t('now')}</p><pre className="mono" style={{ maxHeight: 140, overflow: 'auto' }}>{diff.after || t('empty')}</pre>
                     </>
                   )}
                   <button className="btn" onClick={() => setDiff(null)}>{t('hide')}</button>

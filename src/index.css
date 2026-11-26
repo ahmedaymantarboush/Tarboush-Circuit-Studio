@@ -460,6 +460,10 @@ button {
 
 .mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* logs, serial and code stay left-to-right even in Arabic layout */
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
 }
 
 .banner-toast {
