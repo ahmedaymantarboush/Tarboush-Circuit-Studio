@@ -91,8 +91,12 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
     loadApp(img) {
       if (withBytes(img, (p, n) => g.call('esp32sim_load', emu, 3, p, n)) !== 0) throw new Error('load failed: ' + logs.join(' | '));
     },
-    boot() {
-      if (g.call('esp32sim_boot', emu, 1) !== 0) throw new Error('boot failed: ' + logs.join(' | '));
+    loadMerged(rom, flash) {
+      if (withBytes(rom, (p, n) => g.call('esp32sim_load', emu, 0, p, n)) !== 0) throw new Error('rom load rejected: ' + logs.join(' | '));
+      if (withBytes(flash, (p, n) => g.call('esp32sim_load', emu, 5, p, n)) !== 0) throw new Error('flash load failed: ' + logs.join(' | '));
+    },
+    boot(direct = true) {
+      if (g.call('esp32sim_boot', emu, direct ? 1 : 0) !== 0) throw new Error('boot failed: ' + logs.join(' | '));
     },
     run(n) {
       const target = cycles() + n;

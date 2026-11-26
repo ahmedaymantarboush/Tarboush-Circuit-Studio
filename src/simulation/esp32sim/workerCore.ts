@@ -15,6 +15,9 @@ export interface WorkerInit {
   vdd?: number;
   flashMb?: number;
   psramMb?: number;
+  /** 'merged': app is a whole flash image and rom is the chip ROM (booted through the ROM). Derived from the kind by the worker entry. */
+  image?: 'app' | 'merged';
+  rom?: Uint8Array;
   /** The engine's esp32sim.wasm bytes (already hash-verified by the desktop process). */
   wasm?: Uint8Array;
 }
@@ -29,7 +32,10 @@ export type WorkerMsgOut =
 /** The emulator the worker drives: the pin surface plus loading, booting and JIT warm-up. */
 export interface BootableEmulator extends PinEmulator {
   loadApp(img: Uint8Array): void;
-  boot(): void;
+  /** Load the chip ROM, then a whole flash image at offset 0 (the bootloader and partition table are inside it). */
+  loadMerged?(rom: Uint8Array, flash: Uint8Array): void;
+  /** direct = true boots the app directly (C3 path); false runs the ROM and bootloader. */
+  boot(direct?: boolean): void;
   warmUp?(board: string): void;
 }
 
@@ -59,8 +65,14 @@ export function createPinWorkerHandler(deps: {
         if (disposed) { emu.dispose?.(); return; } // disposed while the factory was pending: drop the late emulator
         created = emu;
         emu.warmUp?.(msg.board); // lets V8 optimise the core before the first real frame
-        emu.loadApp(msg.app);
-        emu.boot();
+        if (msg.image === 'merged') {
+          if (!emu.loadMerged || !msg.rom) throw new Error('rom load rejected: the engine cannot load a merged image or the chip ROM is missing');
+          emu.loadMerged(msg.rom, msg.app);
+          emu.boot(false);
+        } else {
+          emu.loadApp(msg.app);
+          emu.boot();
+        }
         runner = new Esp32Runner({
           emu, boardId: msg.boardId, outputPins: msg.outputPins, inputPins: msg.inputPins,
           vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0,

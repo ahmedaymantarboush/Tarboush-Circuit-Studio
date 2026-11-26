@@ -12,21 +12,31 @@ export interface KindTuple {
   chipId: number;
   /** Flash offset of the second-stage bootloader image in a merged flash image (engine BOOTLOADER_OFFSET: classic 0x1000, S3 and C3 0). */
   bootloaderOffset: number;
+  /** What the user supplies: one app image (C3, loaded as an app) or a merged flash image (classic and S3: bootloader, table, apps; booted through the chip ROM). */
+  image: 'app' | 'merged';
   /** Pins the firmware may drive (GPIO numbers). */
   outputs: readonly number[];
   /** Input-only pins: may be observed, never driven. */
   inputOnly: readonly number[];
 }
+/**
+ * Largest chip ROM ELF the worker accepts (real ones are under 1 MB). A bound, not a check of trust.
+ * Worker ROM admission is SIZE + ELF MAGIC ONLY (4 bytes to ROM_MAX_BYTES, starts with 7f 45 4c 46). The worker cannot tell a genuine
+ * chip ROM from any other ELF. It relies on main's ROM transport contract (future): main reads the ROM from a pinned location and
+ * verifies its hash against the ledger before it posts it, and never takes ROM bytes from a project, a board or a renderer message.
+ * Until that contract exists nothing sends a ROM and the kinds stay inactive.
+ */
+export const ROM_MAX_BYTES = 4 * 1024 * 1024;
 const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, outputs: range(0, 21), inputOnly: [] };
+const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, image: 'app', outputs: range(0, 21), inputOnly: [] };
 export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'esp32-c3': C3,
   'esp32-c3-supermini': C3,
   // Classic ESP32: engine board `esp32` is the bare esp32dev. GPIO 34..39 are input-only; 20, 24, 28..31 do not exist; 6..11 are the SPI flash pins and are never driven by the app.
-  'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, chip: 'esp32', chipId: 0, bootloaderOffset: 0x1000, outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
+  'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, chip: 'esp32', chipId: 0, bootloaderOffset: 0x1000, image: 'merged', outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
   // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are normally the flash/PSRAM pins on modules; the row follows the physical range and is not a module pin map.
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
-  'esp32-s3': { engineBoard: 'none', flashMb: 4, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, outputs: [...range(0, 21), ...range(26, 48)], inputOnly: [] },
+  'esp32-s3': { engineBoard: 'none', flashMb: 4, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(26, 48)], inputOnly: [] },
 });
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;
