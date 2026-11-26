@@ -1,0 +1,56 @@
+'use strict';
+// A filesystem for isomorphic-git that cannot leave the chosen root, even through symlinks inside it.
+// Reads that follow links must resolve inside the root. Writes, mkdir, unlink and so on are checked on the real path of
+// the containing directory (and of the target when it exists), so a repository that contains a symlink to somewhere else
+// cannot make a checkout write there.
+const nodeFs = require('node:fs');
+const path = require('node:path');
+
+function createRootFs(root) {
+  const rootReal = nodeFs.realpathSync(root);
+  const outside = () => new Error('path is outside the project root');
+  const inside = (p) => { const r = path.relative(rootReal, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+
+  const nearestRealPath = (p) => {
+    let cur = p; const tail = [];
+    for (;;) {
+      try { return path.join(nodeFs.realpathSync(cur), ...tail); } catch (e) {
+        if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+        const parent = path.dirname(cur);
+        if (parent === cur) throw e;
+        tail.unshift(path.basename(cur)); cur = parent;
+      }
+    }
+  };
+  const abs = (p) => {
+    if (typeof p !== 'string' || p.includes('\0')) throw outside();
+    const a = path.resolve(rootReal, p);
+    if (!inside(a)) throw outside();
+    return a;
+  };
+  // follow: the operation follows a final symlink (read/stat/write); otherwise it acts on the entry itself.
+  const check = (p, follow) => {
+    const a = abs(p);
+    if (a === rootReal) return a;
+    if (follow) { if (!inside(nearestRealPath(a))) throw outside(); } else if (!inside(nearestRealPath(path.dirname(a)))) throw outside();
+    return a;
+  };
+
+  const P = nodeFs.promises;
+  const promises = {
+    readFile: (p, o) => { try { return P.readFile(check(p, true), o); } catch (e) { return Promise.reject(e); } },
+    writeFile: (p, d, o) => { try { return P.writeFile(check(p, true), d, o); } catch (e) { return Promise.reject(e); } },
+    unlink: (p) => { try { return P.unlink(check(p, false)); } catch (e) { return Promise.reject(e); } },
+    readdir: (p, o) => { try { return P.readdir(check(p, true), o); } catch (e) { return Promise.reject(e); } },
+    mkdir: (p, o) => { try { return P.mkdir(check(p, false), o); } catch (e) { return Promise.reject(e); } },
+    rmdir: (p) => { try { return P.rmdir(check(p, false)); } catch (e) { return Promise.reject(e); } },
+    stat: (p) => { try { return P.stat(check(p, true)); } catch (e) { return Promise.reject(e); } },
+    lstat: (p) => { try { return P.lstat(check(p, false)); } catch (e) { return Promise.reject(e); } },
+    readlink: (p, o) => { try { return P.readlink(check(p, false), o); } catch (e) { return Promise.reject(e); } },
+    symlink: (target, p) => { try { return P.symlink(target, check(p, false)); } catch (e) { return Promise.reject(e); } },
+    chmod: (p, m) => { try { return P.chmod(check(p, true), m); } catch (e) { return Promise.reject(e); } },
+  };
+  return { promises };
+}
+
+module.exports = { createRootFs };

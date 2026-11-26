@@ -73,3 +73,12 @@ GitHub OAuth device flow, SSH keys, other git hosts, submodules, LFS, force push
 ## Known limits (stated, not hidden)
 - isomorphic-git is slower than native git on large repos.
 - Keychain behaviour on Windows and macOS is UNVERIFIED until tested by a person.
+
+## Phase 1 status (implemented)
+Files: `desktop/redact.cjs`, `tokenStore.cjs`, `rootFs.cjs`, `vcs.cjs`, `vcsIpc.cjs`; preload exposes `tarboushDesktop.github` and `tarboushDesktop.vcs` (fixed calls, no passthrough, no token getter). Tests: `src/__tests__/{redact,tokenStore,vcs,vcsIpc}.test.ts`, with a real smart-HTTP git server on 127.0.0.1 (`helpers/gitHttpServer.ts`), no network.
+- Token canary tests: a fake token never appears in `.git/` (every byte), `.git/config`, request URLs, errors or IPC replies. The credential reaches the server only as the Basic header that isomorphic-git builds from `onAuth`, and `onAuth` and every transport request are refused for any host that is not `https://github.com`.
+- `rootFs` stops git writes through a symlink that points outside the chosen root (a hostile repository cannot make a checkout write elsewhere).
+- Push is fast-forward only with no `force` argument anywhere in the chain. Pull is fast-forward or conflict-free merge; a conflict returns the file list and leaves HEAD and the tree unchanged. Checkout and pull refuse when tracked files have uncommitted changes.
+- `main.cjs` registers these channels with a folder registry. The Phase 2 folder IPC must use that same registry so a `rootId` from a user pick is what `vcs:*` receives.
+- Not verified: real OS keychain behaviour (Linux sandbox without libsecret ran in session-only mode, Windows and macOS not run), real github.com (tests use a local server), large repositories, GitHub rate limits, token scope errors beyond 401 and 403.
+- Not built yet: `vcs:diff` returns before/after text for one file (no unified diff, 200 KB cap), remote-only branches are not listed, no stash or discard.

@@ -92,3 +92,12 @@ describe('root registry + operations', () => {
     expect(() => many.scan(id2)).toThrow(/too many files/);
   });
 });
+
+describe('registry.rootPath (main process only)', () => {
+  it('returns the real path of a registered root and throws for an unknown id', () => {
+    const reg = fr.createRegistry();
+    const id = reg.register(root);
+    expect(reg.rootPath(id)).toBe(fs.realpathSync(root));
+    expect(() => reg.rootPath('nope')).toThrow(/unknown root/);
+  });
+});
