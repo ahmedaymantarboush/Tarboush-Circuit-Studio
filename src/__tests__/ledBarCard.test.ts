@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { circuit, run, wire } from './golden/harness';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
+import { normalizeTcsProject } from '../services/exportService';
 
 const part = COMPONENT_CATALOG.find((c) => c.kind === 'led-bar-graph')!;
 type Seg = { currentMa: number; lit: boolean };
@@ -72,6 +73,23 @@ describe('led-bar-graph against Broadcom HDSP-4830', () => {
       wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['b', a]), wire('3', ['b', k], ['r3', 'A'])]), 5).tel as any;
     const ids = (t: any) => (t.faults ?? []).map((f: { id: string }) => f.id).filter((i: string) => /floating/.test(i));
     expect(ids(mk('led-red', 'A', 'K'))).toEqual(ids(mk('led-bar-graph', 'A2', 'K2')));
+  });
+  it('a saved project that wired the old shared GND pin loads with a loud notice and a simulation warning (the wire is kept, nothing is silently dropped)', () => {
+    const p = circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 220 } }, { id: 'b', kind: 'led-bar-graph' }],
+      [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['b', 'A1']), wire('oldgnd', ['b', 'GND'], ['g', 'GND'])]);
+    const n = normalizeTcsProject(JSON.parse(JSON.stringify(p)));
+    expect(n.project.wires).toHaveLength(3);
+    expect(n.diagnostics.some((d) => /oldgnd/.test(d) && /K1/.test(d) && /GND/.test(d))).toBe(true);
+    const t = run(n.project, 5).tel as any;
+    expect((t.faults ?? []).map((f: { id: string }) => f.id)).toContain('led-bar-old-gnd-b');
+    expect(t.componentStates.b.segments[0].lit).toBe(false);
+  });
+  it('a project without the old pin gets neither the notice nor the warning', () => {
+    const p = circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 220 } }, { id: 'b', kind: 'led-bar-graph' }],
+      [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['b', 'A1']), wire('3', ['b', 'K1'], ['g', 'GND'])]);
+    const n = normalizeTcsProject(JSON.parse(JSON.stringify(p)));
+    expect(n.diagnostics.filter((d) => /bar graph/i.test(d))).toHaveLength(0);
+    expect((run(n.project, 5).tel as any).faults.map((f: { id: string }) => f.id)).not.toContain('led-bar-old-gnd-b');
   });
   it('catalog: HDSP-4830, the Broadcom sheet link, 30 mA DC per segment, 631 nm red', () => {
     const s = part.specs as Record<string, string>;

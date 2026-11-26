@@ -2157,6 +2157,16 @@ export function solveCircuitElectricalNetwork(
         }
       }
       componentStates[comp.id].segments = segments;
+      if (allEndpoints.has(pinEndpointKey(comp.id, 'GND'))) {
+        // Saved before the pinout fix: the old shared GND pin does not exist on the HDSP-4830 (ten separate cathodes K1..K10).
+        faults.push({
+          id: `led-bar-old-gnd-${comp.id}`,
+          severity: 'warning',
+          title: `LED bar graph ${comp.label ?? comp.id}: GND pin no longer exists`,
+          detail: 'This bar graph is wired to a GND pin from an older version. The real HDSP-4830 has ten separate cathodes K1 to K10, so no segment can light through that wire. Move it to the cathode of each segment you light.',
+          nodeIds: [comp.id],
+        });
+      }
     } else if (comp.kind === 'traffic-light') {
       const nGnd = getNetIdx(pinEndpointKey(comp.id, 'GND'));
       const vg = nodeV[nGnd];

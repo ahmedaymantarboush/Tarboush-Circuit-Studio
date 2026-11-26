@@ -65,6 +65,16 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     hostDevices: raw?.hostDevices && typeof raw.hostDevices === 'object' && !Array.isArray(raw.hostDevices) ? raw.hostDevices : undefined,
   };
 
+  // led-bar-graph used to have one shared GND pin; the real HDSP-4830 has ten separate cathodes K1..K10. Keep such wires, but say so.
+  const barIds = new Set(project.components.filter((c: any) => c?.kind === 'led-bar-graph').map((c: any) => c.id));
+  for (const w of project.wires as any[]) {
+    for (const end of [w?.from, w?.to]) {
+      if (end && barIds.has(end.nodeId) && end.pinId === 'GND') {
+        diagnostics.push(`Wire "${w.id}" goes to the GND pin of the LED bar graph "${end.nodeId}", which no longer exists: the HDSP-4830 has ten separate cathodes K1 to K10. Move that wire to the cathode of each segment you light.`);
+      }
+    }
+  }
+
   return { project, diagnostics };
 }
 

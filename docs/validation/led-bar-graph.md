@@ -36,11 +36,13 @@ The SPICE export now writes ten diodes per bar, one per segment.
 - `src/__tests__/ledBarCard.test.ts` - "a hard drive (24 V through 1 ohm into one segment) converges and keeps the anode under 8 V".
 - `src/__tests__/ledBarCard.test.ts` - "a segment with a 3.8 V forward voltage prop (a different LED colour) also survives 24 V through 1 ohm: the exponent clamp follows the calibration point".
 - `src/__tests__/ledBarCard.test.ts` - "a segment conducts DC like an LED: a node reached only through the segment (K2 into a dead-end resistor) is not called floating, same as led-red".
+- `src/__tests__/ledBarCard.test.ts` - "a saved project that wired the old shared GND pin loads with a loud notice and a simulation warning (the wire is kept, nothing is silently dropped)".
+- `src/__tests__/ledBarCard.test.ts` - "a project without the old pin gets neither the notice nor the warning".
 - `src/__tests__/ledBarCard.test.ts` - "catalog: HDSP-4830, the Broadcom sheet link, 30 mA DC per segment, 631 nm red".
 
 ## Known limits
 
-- The catalog pin set changed: the old shared `GND` pin is gone, and the part now has `K1`..`K10`. A saved project that wired the bar's `GND` pin needs that wire moved to the segment cathodes.
+- The catalog pin set changed: the old shared `GND` pin is gone, and the part now has `K1`..`K10`. A saved project that wired the bar's `GND` pin keeps the wire (nothing is dropped) but now gets a load notice naming the wire and a `led-bar-old-gnd-<id>` simulation warning; the wire has to be moved to the segment cathodes by hand.
 - The canvas does not draw the lit segments yet; the state is in telemetry only (`segments`). This is a display gap, not a model gap.
 - Only the red HDSP-4830 is modelled. The yellow, green and multicolour parts of the family have other VF values and limits.
 - The forward curve is a fit through one point. No temperature derating (the sheet derates DC current with temperature), no luminous intensity, no reverse breakdown (reverse voltage 3 V is not checked), no peak current or power dissipation check.
