@@ -43,6 +43,16 @@ export interface PeripheralVisualState {
 
 export class SimulationEngine {
   private runners = new Map<string, BoardRunner>();
+  private radioListeners = new Set<(e: import('./radio').RadioEvent) => void>();
+  /** Every radio event from every board (simulated). Returns unsubscribe. */
+  public subscribeRadio(l: (e: import('./radio').RadioEvent) => void): () => void { this.radioListeners.add(l); return () => this.radioListeners.delete(l); }
+  /** Radio of the given board, else the first board whose firmware has started one. */
+  public getRadio(boardId?: string): import('./radio').RadioEngine | null {
+    const own = boardId ? this.runners.get(boardId)?.getRadio?.() : null;
+    if (own) return own;
+    for (const r of this.runners.values()) { const x = r.getRadio?.(); if (x) return x; }
+    return null;
+  }
   private i2c = new Map<string, I2cBusFactory>();
   private spi = new Map<string, SpiBusFactory>();
   private i2s = new Map<string, I2sRouter>();
@@ -162,6 +172,7 @@ export class SimulationEngine {
       if (!this.serialLogs[board.id]) this.serialLogs[board.id] = '';
 
       const runner = createBoardRunner(board, def, mainFile, {
+        onRadioEvent: (e) => { for (const l of [...this.radioListeners]) l(e); },
         onSerialOut: (txt) => {
           const prev = this.serialLogs[board.id] ?? '';
           const next = (prev + txt).slice(-12000);

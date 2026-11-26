@@ -2666,6 +2666,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private radio: RadioEngine | null = null;
+  /** The simulated radio if firmware has touched it yet, else null. Does not create it. */
+  getRadio(): RadioEngine | null { return this.radio; }
   /** Lazily created simulated radio. Virtual time follows the firmware clock (simTimeMs). */
   radioEngine(): RadioEngine {
     if (!this.radio) {

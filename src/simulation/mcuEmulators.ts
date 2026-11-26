@@ -53,6 +53,8 @@ export interface BoardRunner extends Partial<Monitorable> {
   getPinDrives(): Record<string, McuPinDriveState>;
   getDebugSnapshot(): CpuDebugSnapshot;
   sendSerialRx?(text: string): void;
+  /** Simulated Wi-Fi/BLE radio (ESP32 source runtimes). Null until firmware uses it. */
+  getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;
 }
 
