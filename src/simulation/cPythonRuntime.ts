@@ -312,10 +312,10 @@ const C_TYPE_KEYWORDS = new Set([
   'unsigned', 'signed', 'const', 'static', 'volatile', 'extern', 'struct', 'auto',
   'String', 'ledc_timer_config_t', 'ledc_channel_config_t', 'i2c_config_t',
   'gpio_config_t', 'esp_err_t', 'BaseType_t', 'TaskHandle_t', 'QueueHandle_t',
-  'Servo', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
+  'Servo', 'SPISettings', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
-  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MPU6050', 'Adafruit_BME280', 'Adafruit_BMP280',
+  'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MFRC522', 'MPU6050', 'Adafruit_BME280', 'Adafruit_BMP280',
   'BLEScan', 'BLEScanResults', 'BLEAdvertisedDevice', 'HTTPClient', 'WiFiClient',
 ]);
 
@@ -841,6 +841,7 @@ class CParser {
     }
     if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: dims.sizes };
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
+    if (!init && typeFirst === 'String' && !typeWords.includes('*')) init = { kind: 'str', value: '' }; // String q; is the empty String, not 0
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
     if (init && dims.present) {
       const et = elementTypeOf(typeWords);
@@ -864,6 +865,7 @@ class CParser {
         if (this.match('=')) extra = this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr();
         if (!extra && d2.present && d2.size) extra = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: d2.sizes };
         if (!extra && DEFAULT_CONSTRUCTED.has(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
+        if (!extra && typeFirst === 'String' && !d2.present && !typeWords.includes('*')) extra = { kind: 'str', value: '' };
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
@@ -1448,7 +1450,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const topLevel = parser.parseProgram();
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
-    if (/^rp2040/.test(this.boardDef.kind)) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
+    if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     this.initBuiltInConstants();
     // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
     for (const issue of this.languageMode === 'micropython' ? [] : parser.issues.slice(0, 5)) {
@@ -1619,7 +1621,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
     for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
-    if (/^rp2040/.test(this.boardDef.kind)) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
+    if (this.isPico()) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
     // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
     if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);
     // compile-time macros used by RTClib examples
@@ -2118,7 +2120,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'peek':
         return (obj._rx ?? []).length ? obj._rx[0] : -1;
       default:
-        return 0; // setClock, setTimeOut, ...
+        if (!['setClock', 'setTimeOut', 'setTimeout', 'setPins', 'end', 'flush'].includes(method)) this.reportUnsupported(`Wire.${method}`); // setClock and friends do not change the simulated bus
+        return 0;
     }
   }
 
@@ -2541,7 +2544,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return null;
   }
 
-  private isPico(): boolean { return /^rp2040/.test(this.boardDef.kind); }
+  private isPico(): boolean { return /^(rp2040|rp2350|xiao-rp2040|badger-2350)/.test(this.boardDef.kind); } // arduino-pico family boards
   private isEsp8266(): boolean { return /esp8266|wemos-d1/.test(this.boardDef.kind); }
 
   private readAnalogRaw(pinOrChan: number): number {
@@ -3004,16 +3007,26 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const arr = this.lookupVar(base.name, scope) as any;
         return Array.isArray(arr) && !!(arr as any).__float;
       }
+      case 'member': {
+        // a float member of a struct (the struct carries the declared kind of each field)
+        const o = this.pureValue(e.obj, scope);
+        return !!o && typeof o === 'object' && (o as any).__kd?.[e.prop] === 'f';
+      }
       case 'unary': return ['-', '+'].includes(e.op) && this.isFloatExpr(e.arg, scope);
       case 'bin': return ['+', '-', '*', '/'].includes(e.op) && (this.isFloatExpr(e.left, scope) || this.isFloatExpr(e.right, scope));
       case 'ternary': return this.isFloatExpr(e.t, scope) && this.isFloatExpr(e.f, scope);
       case 'call': {
+        if (e.callee.kind === 'member' && (e.callee.prop === 'toFloat' || e.callee.prop === 'toDouble')) return true; // String::toFloat()
         // Library methods declared float in DHT.h / Adafruit_BMP280.h / Adafruit_BME280.h: a whole value still prints with decimals (12.00, not 12).
         if (e.callee.kind === 'member' && FLOAT_LIBRARY_METHODS.has(e.callee.prop)) return true;
+        if (e.callee.kind === 'member' && ['readTemperature', 'readHumidity', 'computeHeatIndex', 'convertCtoF', 'convertFtoC'].includes(e.callee.prop)) { const o = this.pureValue(e.callee.obj, scope); if (o && typeof o === 'object' && (o as any).__dht) return true; }
         if (e.callee.kind !== 'id') return false;
         const n = e.callee.name;
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
-        if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp'].includes(n)) return true;
+        if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp', 'floor', 'ceil', 'trunc', 'fmod', 'cbrt', 'atan', 'asin', 'acos', 'sinh', 'cosh', 'tanh', 'fmax', 'fmin', 'hypot', 'exp2', 'log2', 'radians', 'degrees'].includes(n)) return true;
+        // Arduino's max/min/abs/constrain macros keep the type of their arguments; round() is a macro that returns a long, so it is not here
+        if ((n === 'round' || n === 'roundf') && (/^esp-/.test(this.boardDef.family) || /^(rp2040|rp2350|xiao-rp2040|badger-2350)/.test(this.boardDef.kind))) return true; // arduino-pico cores/rp2040/Arduino.h line 56-58: `using std::round` unless __riscv (the Pico 2 builds as ARM by default; its optional RISC-V build is not modelled) // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
+        if (['max', 'min', 'abs', 'constrain'].includes(n)) return e.args.some((a) => this.isFloatExpr(a, scope));
         return this.functions.get(n)?.retTy === 'f';
       }
       default: return false;
@@ -3131,7 +3144,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const r = this.evalExpr(expr.right, scope);
         switch (expr.op) {
           case '+':
-            return typeof l === 'string' || typeof r === 'string' ? String(l) + String(r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
+            return typeof l === 'string' || typeof r === 'string'
+              ? strPiece(typeof l === 'number' && this.isFloatExpr(expr.left, scope) ? new CFloat(l) : l) + strPiece(typeof r === 'number' && this.isFloatExpr(expr.right, scope) ? new CFloat(r) : r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
           case '==': case '!=': {
             // a char compares by code with a number, a char or a one-char string
             const eq = charEq(l, r);
@@ -3159,15 +3173,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'assign': {
         const rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
+        const floatRhs = expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope); // only a String target turns this into text ("1.00")
         if (expr.target.kind === 'id') {
           const cur = this.lookupVar(expr.target.name, scope);
-          const next = applyAssignOp(expr.op, cur, rVal);
+          const next = applyAssignOp(expr.op, cur, rVal, floatRhs);
           return this.assignVar(expr.target.name, next, scope);
         }
         if (expr.target.kind === 'member') {
           const obj = this.evalExpr(expr.target.obj, scope);
           if (obj && typeof obj === 'object') {
-            let nv = applyAssignOp(expr.op, obj[expr.target.prop] ?? 0, rVal);
+            let nv = applyAssignOp(expr.op, obj[expr.target.prop] ?? 0, rVal, floatRhs);
             const mk = (obj as any).__kd?.[expr.target.prop] as ValKind | undefined;
             if (mk && (typeof nv === 'number' || nv instanceof CChar)) nv = this.ck(mk, nv);
             obj[expr.target.prop] = nv;
@@ -3178,12 +3193,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const arr = this.evalExpr(expr.target.obj, scope);
           const idx = Number(this.evalExpr(expr.target.idx, scope));
           if (arr && typeof arr === 'object' && (arr as any).__eeprom) {
-            const nv = applyAssignOp(expr.op, this.eepromRead(idx), rVal);
+            const nv = applyAssignOp(expr.op, this.eepromRead(idx), rVal, floatRhs);
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
           }
           if (Array.isArray(arr)) {
-            const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
+            const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal, floatRhs);
             arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : ((arr as any).__wk ?? 'i'), nv) : nv;
             return arr[idx];
           }
@@ -3212,6 +3227,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private evalCall(callee: ExprNode, argNodes: ExprNode[], scope: Map<string, any>): any {
+    if (callee.kind === 'id' && callee.name === 'String' && argNodes.length >= 1 && argNodes.length <= 2 && !this.functions.has('String')) {
+      const sargs = argNodes.map((a) => this.evalExpr(a, scope));
+      if (typeof sargs[0] === 'number' && this.isFloatExpr(argNodes[0], scope)) sargs[0] = new CFloat(sargs[0]); // String(3.0) is "3.00", not "3"
+      return this.stringCtor(sargs);
+    }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'str' && argNodes[0].value.startsWith('\u0000type:')) {
       const sz = this.sizeofWords(argNodes[0].value.slice(6));
       if (sz !== undefined) return sz;
@@ -3585,9 +3605,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return { data_bit_width: Number(args[0] ?? 32), slot_mode: Number(args[1] ?? 2), slot_mask: Number(args[1] ?? 2) === 1 ? 1 : 3 };
       case 'F':
         return args[0];
+      case 'String': return this.stringCtor(args);
+      case 'SPISettings': return 0; // a settings value for SPI.beginTransaction; the simulator has no SPI timing to change
       case 'sin': case 'sinf': return Math.sin(Number(args[0] ?? 0));
       case 'cos': case 'cosf': return Math.cos(Number(args[0] ?? 0));
       case 'sqrt': case 'sqrtf': return Math.sqrt(Number(args[0] ?? 0));
+      case 'isnan': return Number.isNaN(Number(args[0])) ? 1 : 0;
+      case 'isinf': { const v = Number(args[0]); return v === Infinity || v === -Infinity ? 1 : 0; }
+      case 'isfinite': return Number.isFinite(Number(args[0])) ? 1 : 0;
       case 'fabs': case 'fabsf': return Math.abs(Number(args[0] ?? 0));
       case 'floor': return Math.floor(Number(args[0] ?? 0));
       case 'ceil': return Math.ceil(Number(args[0] ?? 0));
@@ -3853,6 +3878,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'Adafruit_PN532':
         return { __pn532: true };
+      case 'MFRC522':
+        return { __mfrc522: true, uid: { size: 0, uidByte: new Array(10).fill(0), sak: 0 }, presented: false };
       case 'MPU6050':
         return { __mpu6050: true, addr: Number(args[0] ?? 0x68), fsAccel: 0, fsGyro: 0 };
       case 'Adafruit_MPU6050':
@@ -3931,7 +3958,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return w.state().scan.length;
       }
       case 'disconnect': w.disconnect(); return 1;
-      default: return 0;
+      default: this.reportUnsupported(`WiFi.${method}`); return 0;
     }
   }
 
@@ -4222,6 +4249,36 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /**
+   * String(x[, base or decimals]) per ArduinoCore-avr and arduino-esp32 WString.cpp: ints use itoa/ltoa (lowercase digits; AVR gives a sign only in base 10,
+   * ESP32 a sign in any base), floats use dtostrf(value, decimals + 2, decimals) with 2 decimals by default, a char is itself, a string is copied.
+   */
+  private stringCtor(args: any[]): string {
+    if (args.length === 0) return '';
+    const v = args[0];
+    const opt = args[1];
+    if (typeof v === 'string') return v;
+    if (Array.isArray(v) && (v as any).__esz === 1) return cStr(v) ?? '';
+    if (v instanceof CChar && opt === undefined) return String.fromCharCode(v.code);
+    const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));
+    const num = v instanceof CFloat ? v.v : v instanceof CChar ? v.num() : Number(v);
+    if (isF) {
+      const d = Math.max(0, Math.min(typeof opt === 'number' ? Math.trunc(opt) : 2, 20));
+      const body = Number.isFinite(num) ? num.toFixed(d) : Number.isNaN(num) ? 'nan' : num > 0 ? 'inf' : '-inf';
+      return body.padStart(d + 2, ' ');
+    }
+    if (typeof v !== 'number' && !(v instanceof CChar)) {
+      this.eepromNote('string-ctor', 'String(x) of this value type is not supported', 'The simulator returned an empty String. String() supports numbers, chars, strings and char arrays.');
+      return '';
+    }
+    const base = typeof opt === 'number' && opt >= 2 && opt <= 16 ? Math.trunc(opt) : 10;
+    const n = Math.trunc(num);
+    if (base === 10) return String(n);
+    if (n < 0 && this.boardDef.family !== 'avr8') return '-' + Math.abs(n).toString(base); // arduino-esp32 ltoa: sign in any base (itoa of a negative int in a non-decimal base is UNVERIFIED)
+    const bits = this.boardDef.family === 'avr8' ? this.intBits : 32;
+    return (n < 0 ? (bits === 16 ? n & 0xffff : n >>> 0) : n).toString(base); // avr-libc itoa: sign only in base 10; lowercase digits
+  }
+
   private invokeString(str: string, method: string, args: any[], objNode: ExprNode, scope: Map<string, any>): any {
     const setSelf = (v: string) => {
       if (objNode.kind === 'id') this.assignVar(objNode.name, v, scope);
@@ -4244,10 +4301,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'toUpperCase': return setSelf(str.toUpperCase());
       case 'toLowerCase': return setSelf(str.toLowerCase());
       case 'trim': return setSelf(str.trim());
-      case 'concat': return setSelf(str + String(args[0] ?? ''));
+      case 'concat': return setSelf(str + strPiece(args[0] ?? ''));
       case 'replace': return setSelf(str.split(String(args[0] ?? '')).join(String(args[1] ?? '')));
       case 'remove': return setSelf(str.slice(0, Number(args[0] ?? 0)) + (args[1] === undefined ? '' : str.slice(Number(args[0] ?? 0) + Number(args[1]))));
-      default: return 0;
+      case 'compareTo': { const o = String(args[0] ?? ''); return str < o ? -1 : str > o ? 1 : 0; }
+      case 'setCharAt': { const i = Number(args[0] ?? 0); if (i >= 0 && i < str.length) setSelf(str.slice(0, i) + (args[1] instanceof CChar ? String.fromCharCode(args[1].code) : String(args[1] ?? '')).charAt(0) + str.slice(i + 1)); return 0; }
+      case 'reserve': return 1;
+      default:
+        this.reportUnsupported(`String.${method}`);
+        return 0;
     }
   }
 
@@ -4258,7 +4320,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'getCpuFreqMHz': return this.boardDef.clockMhz;
       case 'getFlashChipSize': return this.boardDef.flashKb * 1024;
       case 'getChipCores': return this.isS3() || !/c[236]/i.test(k) ? 2 : 1;
-      default: return 0;
+      default: this.reportUnsupported(`ESP.${method}`); return 0;
     }
   }
 
@@ -4491,12 +4553,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         return method === 'parseInt' ? Math.trunc(Number(t) || 0) : Number(t) || 0;
       }
+      // begin/end/flush and buffer settings have no effect in the simulator; anything else did nothing, so say so
+      if (!['print', 'println', 'printf', 'write', 'begin', 'end', 'flush', 'setTimeout', 'setRxBufferSize', 'setTxBufferSize', 'setDebugOutput', 'setPins'].includes(method)) this.reportUnsupported(`${port === 0 ? 'Serial' : 'Serial' + port}.${method}`);
       return 0;
     }
 
     // Wire (I2C): real transactions against the devices wired to this board's SDA/SCL
     if (obj.__wire) return this.invokeWire(obj, method, args);
     if (obj.__eeprom) return this.invokeEeprom(method, args);
+    // SPI.h: the simulator has no generic SPI bus for user code (SD has its own). Configuration calls do nothing; a transfer would read back 0, so say so.
+    if (obj.__spi) {
+      if (!['begin', 'end', 'beginTransaction', 'endTransaction', 'setBitOrder', 'setDataMode', 'setClockDivider', 'usingInterrupt'].includes(method)) this.reportUnsupported(`SPI.${method}`);
+      return 0;
+    }
 
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);
@@ -4525,6 +4594,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.setGpioState(obj.pin, { mode: 'pwm', digitalHigh: true, pwmDuty: angle / 180 });
         this.callbacks.onServoAngle?.(obj.pin, angle);
       }
+      if (method !== 'attach' && method !== 'write') this.reportUnsupported(`Servo.${method}`);
       return 0;
     }
 
@@ -4534,6 +4604,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       else if (method === 'clear') this.callbacks.onLcdCommand?.({ type: 'clear' });
       else if (method === 'setCursor') this.callbacks.onLcdCommand?.({ type: 'cursor', x: Number(args[0]), y: Number(args[1]) });
       else if (method === 'print') this.callbacks.onLcdCommand?.({ type: 'print', text: String(args[0] ?? '') });
+      else if (method !== 'backlight') this.reportUnsupported(`LiquidCrystal.${method}`); // backlight() is cosmetic here; noBacklight() still says so
       return 0;
     }
 
@@ -4616,8 +4687,53 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // Like the real library: without begin(), or with no sensor of that type answering on the pin, the read is NaN.
         const dht = obj.began ? (this.callbacks.readDht ? this.callbacks.readDht(obj.pin, obj.type) : { tempC: 24.5, humidity: 52 }) : null;
         if (!dht) return NaN;
-        return method === 'readTemperature' ? dht.tempC : dht.humidity;
+        // readTemperature(S): S true gives Fahrenheit (Adafruit DHT.cpp: f = convertCtoF(f))
+        return method === 'readTemperature' ? (args[0] ? Math.fround(Math.fround(dht.tempC * 1.8) + 32) : dht.tempC) : dht.humidity;
       }
+      // Adafruit DHT.cpp (master): convertCtoF = c * 1.8 + 32, convertFtoC = (f - 32) * 0.55555, computeHeatIndex = Steadman then Rothfusz above 79 F
+      if (method === 'convertCtoF') return Math.fround(Math.fround(Number(args[0] ?? 0) * 1.8) + 32);
+      if (method === 'convertFtoC') return Math.fround((Number(args[0] ?? 0) - 32) * 0.55555);
+      if (method === 'computeHeatIndex') {
+        let t: number, h: number, isF: boolean;
+        if (args.length <= 1) {
+          isF = args.length === 0 ? true : !!args[0];
+          const d = obj.began ? (this.callbacks.readDht ? this.callbacks.readDht(obj.pin, obj.type) : { tempC: 24.5, humidity: 52 }) : null;
+          if (!d) return NaN;
+          t = isF ? d.tempC * 1.8 + 32 : d.tempC; h = d.humidity;
+        } else { t = Number(args[0]); h = Number(args[1]); isF = args.length > 2 ? !!args[2] : true; }
+        if (!isF) t = t * 1.8 + 32;
+        let hi = 0.5 * (t + 61.0 + ((t - 68.0) * 1.2) + (h * 0.094));
+        if (hi > 79) {
+          hi = -42.379 + 2.04901523 * t + 10.14333127 * h + -0.22475541 * t * h + -0.00683783 * t * t + -0.05481717 * h * h + 0.00122874 * t * t * h + 0.00085282 * t * h * h + -0.00000199 * t * t * h * h;
+          if (h < 13 && t >= 80.0 && t <= 112.0) hi -= ((13.0 - h) * 0.25) * Math.sqrt((17.0 - Math.abs(t - 95.0)) * 0.05882);
+          else if (h > 85.0 && t >= 80.0 && t <= 87.0) hi += ((h - 85.0) * 0.1) * ((87.0 - t) * 0.2);
+        }
+        return Math.fround(isF ? hi : (hi - 32) * 0.55555);
+      }
+      if (method !== 'begin') this.reportUnsupported(`DHT.${method}`);
+    }
+    if (obj.__mfrc522) {
+      // MFRC522 (miguelbalboa): PICC_IsNewCardPresent() sees a card in the field, PICC_ReadCardSerial() fills uid. Other calls are not modelled.
+      if (method === 'PCD_Init') return 0;
+      if (method === 'PICC_IsNewCardPresent') {
+        const uid = this.callbacks.readNfcUid?.();
+        if (!uid) { obj.presented = false; obj.seen = null; return 0; }
+        if (obj.seen === uid) return 0; // the same card is not "new" until it leaves the field (a halted card needs a wake-up)
+        obj.seen = uid; obj.presented = true;
+        return 1;
+      }
+      if (method === 'PICC_ReadCardSerial') {
+        const uid = this.callbacks.readNfcUid?.();
+        if (!uid || !obj.presented) return 0;
+        const bytes = uid.split(':').map((h) => parseInt(h, 16)).filter((n) => !Number.isNaN(n));
+        obj.uid.size = bytes.length;
+        bytes.forEach((v, i) => { obj.uid.uidByte[i] = v; });
+        this.callbacks.onProtocolEvent({ bus: 'NFC', boardId: this.board.id, summary: `MFRC522 Tag Read UID: ${uid}`, detail: 'ISO14443A' });
+        return 1;
+      }
+      if (method === 'PICC_HaltA' || method === 'PCD_StopCrypto1') return 0;
+      this.reportUnsupported(`MFRC522.${method}`);
+      return 0;
     }
     if (obj.__pn532) {
       if (method === 'getFirmwareVersion') return 0x32010607;
@@ -4745,10 +4861,18 @@ function serialFormat(v: unknown, fmt?: unknown): string {
   return v.toFixed(f !== undefined && f >= 0 && f <= 9 ? f : 2);
 }
 
-function applyAssignOp(op: string, cur: any, val: any): any {
+/** Text a value contributes to a String concatenation: floats take 2 decimals (String::concat(double) goes through dtostrf with 2 places), everything else its usual text. */
+function strPiece(v: unknown): string {
+  const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));
+  if (!isF) return String(v);
+  const n = v instanceof CFloat ? v.v : Number(v);
+  return Number.isFinite(n) ? n.toFixed(2) : Number.isNaN(n) ? 'nan' : n > 0 ? 'inf' : '-inf';
+}
+
+function applyAssignOp(op: string, cur: any, val: any, floatRhs = false): any {
   switch (op) {
     case '=': return val;
-    case '+=': return typeof cur === 'string' ? cur + String(val) : Number(cur) + Number(val);
+    case '+=': return typeof cur === 'string' ? cur + strPiece(floatRhs && typeof val === 'number' ? new CFloat(val) : val) : Number(cur) + Number(val);
     case '-=': return Number(cur) - Number(val);
     case '*=': return Number(cur) * Number(val);
     case '/=': return Number(val) === 0 ? cur : Number(cur) / Number(val);
@@ -4762,8 +4886,11 @@ function applyAssignOp(op: string, cur: any, val: any): any {
 
 function formatPrintf(fmt: string, args: any[]): string {
   let idx = 0;
-  const out = fmt.replace(/%([-+ 0#]*)(\d+)?(?:\.(\d+))?(?:hh|h|ll|l|z|j|t)?([diuxXfFcseEgG%])/g, (spec, flags: string, width?: string, prec?: string, conv?: string) => {
+  const out = fmt.replace(/%([-+ 0#]*)(\d+|\*)?(?:\.(\d+|\*))?(?:hh|h|ll|l|z|j|t)?([diuxXfFcseEgG%])/g, (spec, flags: string, width?: string, prec?: string, conv?: string) => {
     if (conv === '%') return '%';
+    // '*' takes the width (then the precision) from the argument list; a negative width means left-justify
+    if (width === '*') { const wv = Math.trunc(Number(args[idx++] ?? 0)); if (wv < 0) { flags += '-'; width = String(-wv); } else width = String(wv); }
+    if (prec === '*') { const pv = Math.trunc(Number(args[idx++] ?? 0)); prec = pv < 0 ? undefined : String(pv); }
     const val = args[idx++];
     if (val === undefined) return spec;
     const left = flags.includes('-');

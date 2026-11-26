@@ -190,6 +190,94 @@
       "evidence": "desktop/vcs.cjs",
       "nextStep": "Clone now uses depth 1 (p0/vcs-clone-depth; verified end-to-end on a real repository: shallow clone, status, fetch + fast-forward merge + checkout pull path). A pull fetches without depth and deepens history on first update, which is intended. Remaining: measure a very large repository's shallow-clone footprint once on a real machine, then close.",
       "added": "2026-11-26"
+    },
+    {
+      "id": "fw-pico-a0-pin-mapping-unverified",
+      "area": "firmware",
+      "summary": "The analog pin A0 is mapped to GPIO 26 for every Pico-family board in the catalog (rp2040-pico, pico-w, xiao-rp2040, pico2, badger). The mapping was not checked against each board's own pinout documentation, so a sketch that reads A0 on any of them may read the wrong pin.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Check A0..A3 against the pinout of each Pico-family board (rp2040-pico, pico-w, xiao-rp2040, pico2, badger), correct the catalog where it differs, and add a test per board.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-tiny-mega16-eeprom-size-unverified",
+      "area": "firmware",
+      "summary": "The EEPROM size for the ATtiny84 and the ATmega16A was not looked up in their datasheets. The EEPROM simulation uses a size that has not been checked for these two parts.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Read the EEPROM size from each datasheet, set it in the catalog and add a test for the last valid address.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-mega-a6-a15-ports-unverified",
+      "area": "firmware",
+      "summary": "The port and bit assignments for the Mega analog pins A6 to A15 were not verified against the board schematic or the datasheet. Direct port access on those pins may not match the real Mega.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Check each of A6..A15 against the ATmega2560 datasheet port table and add a test for the mapping.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-esp32-char-signedness-unverified",
+      "area": "firmware",
+      "summary": "Plain char is treated as one fixed signedness for every ESP32 variant. The default signedness of char on each variant (classic, S3, C3) was not checked against the toolchain, so a sketch that depends on negative char values may differ.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Confirm the default char signedness per ESP32 variant with the real toolchain, then set it per variant and test it.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-pico-round-riscv-long-unverified",
+      "area": "firmware",
+      "summary": "round() on the Pico family now returns a double (ARM builds: arduino-pico's Arduino.h uses std::round in C++), as on ESP32 and ESP8266. Open part: on an RP2350 RISC-V build arduino-pico keeps the long-returning macro, and the simulator does not model that case, so round() there may differ. Not checked on real hardware or with a real RISC-V build.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "If the RP2350 RISC-V build is supported, make round() return a long for it and add a test. Sources (read 2026-11-26): github.com/earlephilhower/arduino-pico cores/rp2040/Arduino.h, github.com/espressif/arduino-esp32 cores/esp32/Arduino.h, github.com/esp8266/Arduino cores/esp8266/Arduino.h.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-esp32-adc-models-per-chip-not-validated",
+      "area": "firmware",
+      "summary": "The simulated ADC reading at half scale differs per chip (DevKit about 3102, S3 about 2180, C3 about 2048). These values come from the model, were not validated against measurements on real boards, and the real ADC is also non-linear and attenuation dependent.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Measure half-scale readings on real boards for each attenuation setting and replace the model numbers with measured ones.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-digitalread-output-pin-unprobed",
+      "area": "firmware",
+      "summary": "digitalRead() on a pin set to OUTPUT returns the external voltage, not the level the sketch wrote. This was not probed on every board, and the real behaviour can differ per chip (many parts return the output latch).",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Probe each supported board family with a real sketch, then make the simulator return what the chip returns and test each family.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "fw-neopixel-api-partial",
+      "area": "firmware",
+      "summary": "NeoPixel: getPixelColor, packed Color() and fill() are implemented. setBrightness, ColorHSV, gamma32 and rainbow are not: a sketch that calls them gets a loud unsupported notice and no effect.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Implement setBrightness (brightness scaling at show), ColorHSV, gamma32 and rainbow to match the Adafruit NeoPixel library, tests first.",
+      "added": "2026-11-26"
     }
   ]
 }

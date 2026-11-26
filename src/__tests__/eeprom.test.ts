@@ -106,3 +106,10 @@ describe('EEPROM double and float widths', () => {
     expect(uno('double d = 1.5; EEPROM.put(0, d); Serial.println(EEPROM.read(3)); Serial.println(EEPROM.read(4)); double e = 0; EEPROM.get(0, e); Serial.println(e);').out).toEqual(['63', '255', '1.50']);
   });
 });
+
+describe('EEPROM multi-declarator double', () => {
+  it('double a = 1.5, b = 2.5: both are 8 bytes on ESP32 (the second declarator keeps the double flag)', () => {
+    const r = esp('EEPROM.begin(64); double a = 1.5, b = 2.5; EEPROM.put(0, a); EEPROM.put(16, b); Serial.println(EEPROM.read(7)); Serial.println(EEPROM.read(23)); double c = 0; EEPROM.get(16, c); Serial.println(c); double d = 0; d = b; EEPROM.get(16, d); Serial.println(d);');
+    expect(r.out).toEqual(['63', '64', '2.50', '2.50']);
+  });
+});
