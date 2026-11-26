@@ -92,7 +92,7 @@ void setup() { Serial.begin(9600); Wire.begin();
   while (Wire.available()) { Serial.print((char)Wire.read()); }
   Serial.println(); }
 void loop() {}`;
-    expect(serialOf(project('ds3231-zs042', code))).toContain('979899'); // sim Serial.print((char)) prints the byte value
+    expect(serialOf(project('ds3231-zs042', code))).toContain('abc'); // (char) is now a real cast: Serial.print((char)b) prints the character, as on hardware
   });
 });
 

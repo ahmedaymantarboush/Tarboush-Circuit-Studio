@@ -585,7 +585,12 @@ class CParser {
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
     if (init && dims.present) {
       const et = elementTypeOf(typeWords);
-      if (et) init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }] };
+      if (et) {
+        const isChar = typeWords.includes('char') && !typeWords.includes('*');
+        // char nm[16] = "hi": a NUL-padded 16-element char array, so sizeof, strcat and memset see a real buffer
+        if (isChar && init.kind === 'str' && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__strbuf' }, args: [init, dims.size] };
+        init = { kind: 'call', callee: { kind: 'id', name: '__tag' }, args: [init, { kind: 'num', value: et.size }, { kind: 'num', value: et.float ? 1 : 0 }, { kind: 'num', value: isChar ? 1 : 0 }] };
+      }
     }
 
     const rest: StmtNode[] = [];
@@ -758,9 +763,10 @@ class CParser {
     // Handle C cast `(int)x`
     if (v === '(' && (C_TYPE_KEYWORDS.has(this.peek(1).value) || (this.peek(1).type === 'id' && this.peek(1).value.endsWith('_t'))) && this.peek(2).value === ')') {
       this.next();
+      const castType = this.next().value;
       this.next();
-      this.next();
-      return this.parseUnary();
+      const operand = this.parseUnary();
+      return { kind: 'call', callee: { kind: 'id', name: '__cast' }, args: [{ kind: 'str', value: castType }, operand] };
     }
     return this.parsePostfix();
   }
@@ -2198,10 +2204,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.assignVar(argNodes[0].name, set ? cur | (1 << bit) : cur & ~(1 << bit), scope);
         return 0;
       }
+      if (fnName === '__cast') return castValue(String(args[0]), args[1]);
+      if (fnName === '__strbuf') {
+        const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[1] ?? 0)) || 0));
+        const t = String(args[0] ?? '');
+        return Array.from({ length: n }, (_, i) => (i < t.length && i < n - 1 ? t[i] : 0));
+      }
       if (fnName === '__tag') {
         if (Array.isArray(args[0])) {
           Object.defineProperty(args[0], '__esz', { value: Number(args[1]) || 4, enumerable: false, configurable: true });
           Object.defineProperty(args[0], '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
+          Object.defineProperty(args[0], '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
         }
         return args[0];
       }
@@ -2892,24 +2905,24 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const total = start + text.length + (name === 'strncpy' ? Math.max(0, limit - text.length) : 1);
         const need = name === 'strncpy' ? Math.max(limit, 0) : total;
         if (need > dst.length) return this.libcFail(name, `would write ${need} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
-        for (let i = 0; i < text.length; i++) dst[start + i] = text.charCodeAt(i);
+        for (let i = 0; i < text.length; i++) dst[start + i] = (dst as any).__chr ? text[i] : text.charCodeAt(i);
         if (name === 'strncpy') for (let i = text.length; i < limit; i++) dst[i] = 0;
         else dst[start + text.length] = 0;
         return dst;
       }
       case 'atoi': case 'atol': { const t = cStr(args[0]); if (t === null) return this.libcFail(name, 'argument is not a string or char array', 0); const m = /^\s*[-+]?\d+/.exec(t); return m ? Math.trunc(Number(m[0])) : 0; }
       case 'atof': { const t = cStr(args[0]); if (t === null) return this.libcFail(name, 'argument is not a string or char array', 0); const m = /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/.exec(t); return m ? Number(m[0]) : 0; }
-      case 'toupper': return n(0) >= 97 && n(0) <= 122 ? n(0) - 32 : n(0);
-      case 'tolower': return n(0) >= 65 && n(0) <= 90 ? n(0) + 32 : n(0);
-      case 'isdigit': return n(0) >= 48 && n(0) <= 57 ? 1 : 0;
-      case 'isalpha': return (n(0) >= 65 && n(0) <= 90) || (n(0) >= 97 && n(0) <= 122) ? 1 : 0;
-      case 'isalnum': return (n(0) >= 48 && n(0) <= 57) || (n(0) >= 65 && n(0) <= 90) || (n(0) >= 97 && n(0) <= 122) ? 1 : 0;
-      case 'isupper': return n(0) >= 65 && n(0) <= 90 ? 1 : 0;
-      case 'islower': return n(0) >= 97 && n(0) <= 122 ? 1 : 0;
-      case 'isspace': return n(0) === 32 || (n(0) >= 9 && n(0) <= 13) ? 1 : 0;
-      case 'isxdigit': return (n(0) >= 48 && n(0) <= 57) || (n(0) >= 65 && n(0) <= 70) || (n(0) >= 97 && n(0) <= 102) ? 1 : 0;
-      case 'isprint': return n(0) >= 32 && n(0) <= 126 ? 1 : 0;
-      case 'ispunct': return n(0) > 32 && n(0) <= 126 && !/[A-Za-z0-9]/.test(String.fromCharCode(n(0))) ? 1 : 0;
+      case 'toupper': { const c = charCode(args[0]); return c >= 97 && c <= 122 ? c - 32 : c; }
+      case 'tolower': { const c = charCode(args[0]); return c >= 65 && c <= 90 ? c + 32 : c; }
+      case 'isdigit': { const c = charCode(args[0]); return c >= 48 && c <= 57 ? 1 : 0; }
+      case 'isalpha': { const c = charCode(args[0]); return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ? 1 : 0; }
+      case 'isalnum': { const c = charCode(args[0]); return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ? 1 : 0; }
+      case 'isupper': { const c = charCode(args[0]); return c >= 65 && c <= 90 ? 1 : 0; }
+      case 'islower': { const c = charCode(args[0]); return c >= 97 && c <= 122 ? 1 : 0; }
+      case 'isspace': { const c = charCode(args[0]); return c === 32 || (c >= 9 && c <= 13) ? 1 : 0; }
+      case 'isxdigit': { const c = charCode(args[0]); return (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102) ? 1 : 0; }
+      case 'isprint': { const c = charCode(args[0]); return c >= 32 && c <= 126 ? 1 : 0; }
+      case 'ispunct': { const c = charCode(args[0]); return c > 32 && c <= 126 && !/[A-Za-z0-9]/.test(String.fromCharCode(c)) ? 1 : 0; }
       // pointer-returning string search: no pointers in this interpreter, so say so instead of returning NULL
       case 'strchr': case 'strrchr': case 'strstr': case 'strtok': case 'strdup': case 'memchr':
         return this.libcFail(name, 'returns a pointer, which this interpreter cannot represent; returned 0 (NULL)', 0);
@@ -3287,12 +3300,36 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
 /** Arduino Print semantics: integers take a base (HEX/BIN/OCT/DEC), fractional numbers take a decimal count (default 2). */
 /** C string view of a value: a JS string, or a char array up to its first NUL. Null for anything else. */
+/** Character code of a value: a one-char string (the interpreter's char literal) or a number. */
+function charCode(v: unknown): number {
+  if (typeof v === 'string') return v.length ? v.charCodeAt(0) : 0;
+  return Number(v ?? 0) | 0;
+}
+
+/** C cast. (char) of a number gives the one-char string the interpreter uses for chars; integer casts of a char give its code and truncate numbers. Other casts keep the value. */
+function castValue(type: string, v: unknown): unknown {
+  switch (type) {
+    case 'char':
+      return typeof v === 'number' ? String.fromCharCode(v & 0xff) : v;
+    case 'int': case 'long': case 'int32_t': case 'short': case 'int16_t': case 'int8_t':
+      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) : v;
+    case 'uint8_t': case 'byte':
+      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) & 0xff : v;
+    case 'uint16_t':
+      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) & 0xffff : v;
+    case 'uint32_t': case 'size_t': case 'unsigned':
+      return typeof v === 'string' ? (v.length === 1 ? v.charCodeAt(0) : v) : typeof v === 'number' ? Math.trunc(v) >>> 0 : v;
+    default:
+      return v;
+  }
+}
+
 function cStr(v: unknown): string | null {
   if (typeof v === 'string') { const z = v.indexOf('\0'); return z < 0 ? v : v.slice(0, z); }
   if (Array.isArray(v)) {
     if ((v as any).__float) return null;
     let t = '';
-    for (const c of v) { if (typeof c !== 'number' || !Number.isFinite(c)) return null; if ((c & 0xff) === 0) break; t += String.fromCharCode(c & 0xff); }
+    for (const e of v) { const c = typeof e === 'string' ? (e.length === 1 ? e.charCodeAt(0) : NaN) : e; if (typeof c !== 'number' || !Number.isFinite(c)) return null; if ((c & 0xff) === 0) break; t += String.fromCharCode(c & 0xff); }
     return t;
   }
   return null;
@@ -3305,7 +3342,8 @@ function byteList(v: unknown): number[] | null {
   const sz = (v as any).__esz ?? 4;
   if (sz !== 1 && sz !== 2 && sz !== 4) return null;
   const out: number[] = [];
-  for (const e of v) {
+  for (const el of v) {
+    const e = typeof el === 'string' && el.length === 1 ? el.charCodeAt(0) : el;
     if (typeof e !== 'number' || !Number.isInteger(e)) return null;
     for (let b = 0; b < sz; b++) out.push((e >>> (8 * b)) & 0xff);
   }
@@ -3321,7 +3359,7 @@ function writeBytes(dst: unknown, bytes: number[], offset: number): boolean {
   for (let i = 0; i < bytes.length; i += sz) {
     let val = 0;
     for (let b = 0; b < sz; b++) val |= bytes[i + b] << (8 * b);
-    dst[(offset + i) / sz] = sz === 4 ? val | 0 : val;
+    dst[(offset + i) / sz] = (dst as any).__chr && sz === 1 ? (val === 0 ? 0 : String.fromCharCode(val)) : sz === 4 ? val | 0 : val;
   }
   return true;
 }
