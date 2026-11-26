@@ -10,6 +10,7 @@ import type {
 } from '../types/circuit';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
+import { cleanSimulation } from './simulationSettings';
 
 export interface TcsImportResult {
   project: TcsProject;
@@ -57,6 +58,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     components: Array.isArray(raw?.components) ? raw.components : [],
     wires: Array.isArray(raw?.wires) ? raw.wires.map((w: any) => cleanWireWaypoints(w, diagnostics)) : [],
     activeBoardId: String(raw?.activeBoardId ?? boards[0]?.id ?? ''),
+    simulation: cleanSimulation(raw?.simulation),
     customComponents: Array.isArray(raw?.customComponents) ? raw.customComponents : undefined,
     customBoards: Array.isArray(raw?.customBoards) ? raw.customBoards : undefined,
     notes: raw?.notes,
