@@ -157,16 +157,17 @@ const DiffView: React.FC<{ before: string | null; after: string | null }> = ({ b
 const Proposal: React.FC<{
   project: TcsProject;
   ops: AiOperation[];
+  baseHashes?: Record<string, string>;
   onApply: (next: TcsProject, notice: string) => void;
   onResolve: (r: 'applied' | 'discarded', note?: string) => void;
   /** Unchecked operations live on the message, so the editor preview and this card always agree. */
   deselected: number[];
   onToggle: (index: number) => void;
-}> = ({ project, ops, onApply, onResolve, deselected, onToggle }) => {
+}> = ({ project, ops, baseHashes, onApply, onResolve, deselected, onToggle }) => {
   const accepted = ops.map((_, i) => !deselected.includes(i));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const chosen = ops.filter((_, i) => accepted[i]);
-  const { project: preview, results } = useMemo(() => applyOperations(project, chosen), [project, accepted, ops]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { project: preview, results } = useMemo(() => applyOperations(project, chosen, { baseHashes }), [project, accepted, ops, baseHashes]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileChanges = useMemo(() => diffFiles(project, preview), [project, preview]);
   const resultFor = new Map(chosen.map((op, i) => [op, results[i]]));
   const okCount = results.filter((r) => r.ok).length;
@@ -291,7 +292,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
           role: 'assistant',
           text: m.text || (last ? (r.operations.length ? 'Here are my proposed changes.' : '(no message)') : ''),
           filesRead: m.filesRead.length ? m.filesRead : undefined,
-          ...(last && r.operations.length ? { operations: r.operations } : {}),
+          ...(last && r.operations.length ? { operations: r.operations, baseHashes: r.baseHashes } : {}),
         };
       });
       setMessages((all) => [...all, ...bubbles]);
@@ -363,6 +364,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
                 <Proposal
                   project={project}
                   ops={m.operations}
+                  baseHashes={m.baseHashes}
                   onApply={onApply}
                   deselected={m.deselected ?? []}
                   onToggle={(k) => setMessages((all) => all.map((x, j) => (j === i ? { ...x, deselected: (x.deselected ?? []).includes(k) ? (x.deselected ?? []).filter((n) => n !== k) : [...(x.deselected ?? []), k] } : x)))}
