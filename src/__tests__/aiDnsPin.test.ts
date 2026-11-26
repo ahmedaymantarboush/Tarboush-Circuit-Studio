@@ -38,8 +38,10 @@ describe('parseIp / isPrivateIp', () => {
     expect(isPrivateIp(ip)).toBe(false);
   });
   it('unparseable input is not a public IP', () => {
-    for (const bad of ['', 'not-an-ip', '1.2.3.256', '1.2.3.4.5', ':::1', 'gg::1', '::ffff:999.1.1.1', '12345::1']) expect(isPrivateIp(bad)).toBe(true);
+    for (const bad of ['', 'not-an-ip', '1.2.3.256', '1.2.3.4.5', ':::1', 'gg::1', '::ffff:999.1.1.1', '12345::1', '1:', ':1', '1::2::3', '1:2:3:4:5:6:7', '1:2:3:4:5:6:7:8:9', '::1::']) expect(isPrivateIp(bad)).toBe(true);
     expect(parseIp('not-an-ip')).toBe(null);
+    expect(parseIp('1:')).toBe(null);
+    expect(parseIp(':1')).toBe(null);
   });
   it('isPrivateHost routes IP literals through the same rules, brackets or not', () => {
     expect(isPrivateHost('[64:ff9b::1]')).toBe(true);

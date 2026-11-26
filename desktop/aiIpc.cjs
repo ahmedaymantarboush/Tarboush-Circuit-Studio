@@ -59,15 +59,28 @@ function parseIp(ip) {
     if (!v4tail.every((x) => x <= 255)) return null;
     parts = parts.slice(0, -1);
   }
-  const emptyAt = parts.indexOf('');
-  if (parts.filter((x) => x === '').length > 1 && !(parts[0] === '' && parts[1] === '') && !(parts[parts.length - 1] === '' && parts[parts.length - 2] === '')) return null;
-  const hex = parts.filter((x) => x !== '');
+  // One '::' compression mark at most: interior (a single empty segment), at the very start ('', '', rest) or at
+  // the very end (rest, '', ''). A lone leading or trailing colon ('1:', ':1') is not an address.
+  const empties = parts.map((x, i) => (x === '' ? i : -1)).filter((i) => i >= 0);
+  let head = []; let tail = []; let compressed = false;
+  if (empties.length === 0) { head = parts; }
+  else if (empties.length === 1) {
+    const i = empties[0];
+    if (i === 0 || i === parts.length - 1) return null;
+    head = parts.slice(0, i); tail = parts.slice(i + 1); compressed = true;
+  } else if (empties.length === 2 && empties[1] === empties[0] + 1 && (empties[0] === 0 || empties[1] === parts.length - 1)) {
+    head = parts.slice(0, empties[0]); tail = parts.slice(empties[1] + 1); compressed = true;
+  } else return null;
+  const hex = head.concat(tail);
   if (hex.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return null;
-  const head = emptyAt === -1 ? hex : parts.slice(0, emptyAt).filter(Boolean);
-  const tail = emptyAt === -1 ? [] : parts.slice(emptyAt).filter(Boolean);
-  let words = head.concat(tail).map((x) => parseInt(x, 16));
-  if (emptyAt === -1 && words.length !== (v4tail ? 6 : 8)) return null;
-  if (emptyAt !== -1) { const missing = (v4tail ? 6 : 8) - words.length; if (missing < 0) return null; words = head.map((x) => parseInt(x, 16)).concat(new Array(missing).fill(0), tail.map((x) => parseInt(x, 16))); }
+  const need = v4tail ? 6 : 8;
+  let words = hex.map((x) => parseInt(x, 16));
+  if (!compressed && words.length !== need) return null;
+  if (compressed) {
+    const missing = need - words.length;
+    if (missing < 0) return null;
+    words = head.map((x) => parseInt(x, 16)).concat(new Array(missing).fill(0), tail.map((x) => parseInt(x, 16)));
+  }
   const bytes = [];
   for (const w of words) { bytes.push((w >> 8) & 0xff, w & 0xff); }
   if (v4tail) bytes.push(v4tail[0], v4tail[1], v4tail[2], v4tail[3]);
