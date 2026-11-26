@@ -154,6 +154,9 @@ interface OpAmp {
 }
 
 /** Linear regulator: output = min(set voltage, Vin - dropout), clamped at 0; no ground pin wired means no output. */
+/** LM317 reference voltage between OUT and ADJ: 1.25 V typ (1.2 to 1.3), TI SLVS044Z electrical characteristics. */
+const ADJ_REF_V = 1.25;
+
 interface Regulator {
   id: string;
   label: string;
@@ -164,6 +167,10 @@ interface Regulator {
   /** True when the GND pin has a real DC path to ground (checked after the net graph is built). Parts without a GND pin are always true. */
   grounded: boolean;
   hasGndPin: boolean;
+  /** Adjustable part (LM317): ADJ net index, output = V(ADJ) + 1.25 V reference. 0 for fixed parts. */
+  nAdj: number;
+  /** True for an adjustable part. Kept apart from nAdj because net index 0 is a valid net (ADJ wired straight to ground). */
+  isAdj: boolean;
   name: string;
   srcK: number;
 }
@@ -602,23 +609,16 @@ export function solveCircuitElectricalNetwork(
       if (inIdx !== 0) {
         // A real linear regulator needs a wired ground pin and cannot output more than Vin - dropout (ST L7805: 2 V typ at 1 A;
         // AMS1117: 1.1 V typ at 0.8 A). The set voltage and dropout come from the catalog props; the voltage is updated each iteration.
-        // The LM317 has no GND pin (its reference is ADJ). Its feedback model is not built yet, so it stays a fixed source and says so.
+        // The LM317 has no GND pin: its reference is the 1.25 V between OUT and ADJ (TI SLVS044Z), solved as a floating branch row.
         const hasGndPin = def.pins.some((pin) => pin.id === 'GND');
         const grounded = true; // refined after the DC graph is built: a wire on the GND pin is not enough, it must reach ground
         const label = `${comp.id}:reg`;
         regulatorList.push({
           id: comp.id, label, nIn: inIdx, nGnd: hasGndPin ? getNetIdx(pinEndpointKey(comp.id, 'GND')) : 0, vSet: Number(props.outputVoltage ?? 3.3),
-          dropout: Math.max(0, Number(props.dropoutV ?? 0)), grounded, hasGndPin, name: def.name, srcK: -1,
+          dropout: Math.max(0, Number(props.dropoutV ?? 0)), grounded, hasGndPin, name: def.name,
+          isAdj: def.pins.some((pin) => pin.id === 'ADJ'),
+          nAdj: def.pins.some((pin) => pin.id === 'ADJ') ? getNetIdx(pinEndpointKey(comp.id, 'ADJ')) : 0, srcK: -1,
         });
-        if (!hasGndPin) {
-          faults.push({
-            id: `regulator-fixed-adj-${comp.id}`,
-            severity: 'warning',
-            title: `${def.name}: output is fixed, the ADJ divider is ignored`,
-            detail: `This simulator does not model the adjust feedback yet, so the output stays at ${Number(props.outputVoltage ?? 3.3)} V whatever is wired to ADJ. Do not trust this output voltage.`,
-            nodeIds: [comp.id],
-          });
-        }
         voltageSources.push({
           nodePos: getNetIdx(pinEndpointKey(comp.id, 'OUT')),
           voltage: Number(props.outputVoltage ?? 3.3),
@@ -1090,6 +1090,12 @@ export function solveCircuitElectricalNetwork(
       if (r.srcK < 0) continue;
       const sk = sourceList[r.srcK];
       // The output is referenced to the regulator's own GND pin: V(OUT) - V(GND) = min(set, Vin - Vgnd - dropout), so a lifted GND lifts OUT.
+      if (r.isAdj) {
+        // Adjustable: hold 1.25 V between OUT and ADJ while there is headroom, otherwise follow Vin - dropout.
+        if (nodeV[r.nAdj] + ADJ_REF_V <= nodeV[r.nIn] - r.dropout) { sk.nRef = r.nAdj; sk.voltage = ADJ_REF_V; } // nAdj 0 = ADJ on ground: the row then constrains V(OUT) alone
+        else { sk.nRef = 0; sk.voltage = Math.max(0, nodeV[r.nIn] - r.dropout); }
+        continue;
+      }
       sk.nRef = r.grounded && r.hasGndPin ? r.nGnd : 0;
       sk.voltage = r.grounded ? Math.max(0, Math.min(r.vSet, nodeV[r.nIn] - nodeV[r.nGnd] - r.dropout)) : 0;
     }
@@ -1696,7 +1702,8 @@ export function solveCircuitElectricalNetwork(
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
   for (const r of regulatorList) {
-    if (r.grounded && r.dropout > 0 && nodeV[r.nIn] - nodeV[r.nGnd] < r.vSet + r.dropout - 0.01) {
+    const target = r.isAdj ? nodeV[r.nAdj] + ADJ_REF_V : r.vSet;
+    if (r.grounded && r.dropout > 0 && nodeV[r.nIn] - nodeV[r.nGnd] < target + r.dropout - 0.01) {
       faults.push({
         id: `regulator-dropout-${r.id}`,
         severity: 'warning',
