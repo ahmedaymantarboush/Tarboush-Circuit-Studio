@@ -1501,7 +1501,7 @@ export function solveCircuitElectricalNetwork(
       } else if (def.behavior === 'buzzer' || def.behavior === 'dc-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        stampResistor(nA, nB, def.behavior === 'dc-motor' ? motorOhms(comp.kind) : 180);
+        stampResistor(nA, nB, def.behavior === 'dc-motor' ? motorOhms(comp.kind) : comp.kind === 'speaker-8ohm' ? Math.max(0.1, Number(props.impedanceOhm ?? 8)) : comp.kind === 'buzzer-active' ? Math.max(1, Number(props.loadOhm ?? 180)) : 180);
       }
       if (def.behavior === 'optocoupler') {
         // Phototransistor side (PC817 pins 4C/3E), no base pin: Newton-linearized
@@ -2201,9 +2201,41 @@ export function solveCircuitElectricalNetwork(
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
       const vDiff = Math.abs(nodeV[nA] - nodeV[nB]);
-      componentStates[comp.id].active = vDiff > 1.5;
+      componentStates[comp.id].active = vDiff > (comp.kind === 'buzzer-active' ? Number(props.minVoltage ?? 3) : 1.5);
       componentStates[comp.id].voltage = vDiff;
-      if (vDiff > 1.5) totalCurrentMa += 12;
+      if (comp.kind === 'speaker-8ohm') {
+        // CMS-15118D-SP: 8 ohm at 2 kHz (props.impedanceOhm, same value the matrix stamps); the coil draws V / Z, not a flat 12 mA.
+        const zOhm = Math.max(0.1, Number(props.impedanceOhm ?? 8));
+        const watts = (vDiff * vDiff) / zOhm;
+        const maxW = Number(props.maxPowerW ?? 1);
+        componentStates[comp.id].currentMa = Number(((vDiff / zOhm) * 1000).toFixed(2));
+        totalCurrentMa += (vDiff / zOhm) * 1000;
+        if (watts > maxW) {
+          faults.push({
+            id: `speaker-over-power-${comp.id}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: ${watts.toFixed(1)} W into a ${zOhm} ohm speaker`,
+            detail: `${vDiff.toFixed(1)} V across ${zOhm} ohm is ${watts.toFixed(1)} W. The sheet (CMS-15118D-SP) gives input power 0.7 W typ and ${maxW.toFixed(1)} W max, measured with filtered noise (60 s on, 120 s off), so a steady level this high would overheat the coil. This simulator does not model heating. A PWM pin is replaced by its duty-averaged voltage, so power from a PWM drive is under-reported: a 5 V square wave at 50 percent duty into 8 ohm really averages 1.6 W, but this check sees only the 2.5 V average (0.8 W) and stays quiet. Use a series resistor or an amplifier stage.`,
+            nodeIds: [comp.id],
+          });
+        }
+      } else if (comp.kind === 'buzzer-active') {
+        // Net4web 5 V active buzzer: the sheet gives only a 30 mA maximum, so the draw is V / loadOhm with loadOhm 180 as an assumption (27.8 mA at 5 V).
+        const loadOhm = Math.max(1, Number(props.loadOhm ?? 180));
+        const onV = Number(props.minVoltage ?? 3);
+        const maxV = Number(props.maxVoltage ?? 7);
+        componentStates[comp.id].currentMa = Number(((vDiff / loadOhm) * 1000).toFixed(2));
+        totalCurrentMa += (vDiff / loadOhm) * 1000;
+        if (vDiff > maxV) {
+          faults.push({
+            id: `buzzer-over-voltage-${comp.id}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: ${vDiff.toFixed(1)} V on a 5 V active buzzer`,
+            detail: `The sheet gives an operating range of about 3 to ${maxV} V (5 V optimum) and a 30 mA maximum current. ${vDiff.toFixed(1)} V is above the ${maxV} V upper end of that range, so a real buzzer may be damaged. The sheet gives no absolute maximum rating.`,
+            nodeIds: [comp.id],
+          });
+        }
+      } else if (vDiff > 1.5) totalCurrentMa += 12;
     } else if (def.behavior === 'logic-gate') {
       // Evaluate 74HC00/04/08/32/86 first gate live
       const gndV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];

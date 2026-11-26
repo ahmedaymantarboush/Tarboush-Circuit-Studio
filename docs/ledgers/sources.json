@@ -881,6 +881,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "60R050: Ihold 0.50 A, Itrip 1.00 A, Vmax 60 Vdc, Imax 40 A, Pd max 0.77 W, max time to trip 4.0 s at 2.5 A, R min 0.500 ohm, R 1max 1.170 ohm; hold current derates 0.78 A at -40 C to 0.20 A at 85 C (60R050 row); revised January 1, 2010. Referenced not copied; parameters only."
+    },
+    {
+      "name": "CMS-15118D-SP micro-speaker (Same Sky, formerly CUI Devices)",
+      "url": "https://www.sameskydevices.com/product/resource/cms-15118d-sp.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Impedance 8 ohm typ (6.8 to 9.2) at 2.0 kHz; input power 0.7 W typ and 1.0 W max (IEC-60268-5 filtered noise, 60 s on / 120 s off, 10 cycles, 1 cc closed box); Fo 500 Hz typ at 1.0 V (425 to 575; 950 Hz in 1 cc closed box); SPL 91 dB typ at 0.7 W, 0.1 m, 1 kHz; 15 x 11 x 3 mm; -30 to 75 C. Sheet dated 02/07/2025 (page 1 read as an image). Referenced not copied; parameters only."
+    },
+    {
+      "name": "Active buzzer 5 V datasheet (net4web, part 0711906114370, rev 2023/05/19)",
+      "url": "https://www.net4web.de/downloads/datasheets/datasheet_active_buzzer_5v_english_190523.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Optimum voltage 5 V, operating range about 3 to 7 V, current consumption max 30 mA, loudness more than 85 dB at 7 V and about 79 dB at 5 V, resonance frequency 2300 Hz +-500, 12 mm diameter, 9.5 mm height, -20 to +60 C; longer leg is plus. Retailer sheet for a generic part, no absolute maximum ratings given. Referenced not copied; parameters only."
     }
   ]
 }
