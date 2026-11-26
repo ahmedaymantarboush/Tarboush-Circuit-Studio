@@ -474,9 +474,8 @@ const stm32BluePillLayout = dualHeaderPins(
     { id: 'GND2', label: 'GND', type: 'gnd' },
   ],
   [
-    { id: 'GND3', label: 'GND', type: 'gnd' },
-    { id: 'GND4', label: 'GND', type: 'gnd' },
     { id: '3V3_2', label: '3.3V', type: 'vcc' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
     { id: '5V', label: '5V', type: 'vcc' },
     { id: 'PB9', label: 'PB9/SDA1', type: 'i2c_sda', gpio: 25, stmPort: 'B', stmPin: 9, fiveVoltTolerant: true },
     { id: 'PB8', label: 'PB8/SCL1', type: 'i2c_scl', gpio: 24, stmPort: 'B', stmPin: 8, fiveVoltTolerant: true },
@@ -494,6 +493,7 @@ const stm32BluePillLayout = dualHeaderPins(
     { id: 'PB15', label: 'PB15/MOSI2', type: 'spi_mosi', gpio: 31, stmPort: 'B', stmPin: 15, fiveVoltTolerant: true },
     { id: 'PB14', label: 'PB14/MISO2', type: 'spi_miso', gpio: 30, stmPort: 'B', stmPin: 14, fiveVoltTolerant: true },
     { id: 'PB13', label: 'PB13/SCK2', type: 'spi_sck', gpio: 29, stmPort: 'B', stmPin: 13, fiveVoltTolerant: true },
+    { id: 'PB12', label: 'PB12/NSS2', type: 'spi_cs', gpio: 28, stmPort: 'B', stmPin: 12 },
   ],
   36,
   15
@@ -1193,6 +1193,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     pins: stm32BluePillLayout.pins,
     hasUsb: true,
     builtInLedGpio: 45,
+    builtInLedActiveLow: true,
   },
   {
     kind: 'stm32f401-blackpill',
@@ -2525,4 +2526,9 @@ while True:
   }
 
   return templates;
+}
+
+/** Whether a board's on-board LED is lit with its pin at `volts` (active-low LEDs, like the Blue Pill's PC13, light when the pin is low). */
+export function builtInLedLit(def: Pick<BoardDefinition, 'builtInLedActiveLow'>, volts: number): boolean {
+  return def.builtInLedActiveLow ? volts < 1.65 : volts >= 1.65;
 }

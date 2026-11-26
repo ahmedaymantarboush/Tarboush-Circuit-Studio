@@ -45,7 +45,7 @@ import type {
   TcsProject,
   TcsWire,
 } from '../types/circuit';
-import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { getBoardDefinition, builtInLedLit } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import type { PeripheralVisualState } from '../simulation/simulationEngine';
 
@@ -813,7 +813,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           const builtInPin = ledGpio !== undefined ? def.pins.find((p) => p.gpioNumber === ledGpio) : undefined;
           const builtInV = builtInPin ? telemetry.nodeVoltages[`${board.id}:${builtInPin.id}`] ?? 0 : 0;
           const internalLed = def.internalLed; // an LED with no header pin (Pico, Pico W): the engine reports its state
-          const builtInOn = internalLed ? telemetry.boardLeds?.[board.id] === true : builtInV >= 1.65;
+          const builtInOn = internalLed || def.builtInLedActiveLow ? telemetry.boardLeds?.[board.id] === true : builtInV >= 1.65;
 
           return (
             <div
