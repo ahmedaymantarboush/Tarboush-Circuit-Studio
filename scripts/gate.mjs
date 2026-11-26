@@ -2,6 +2,9 @@
 //   npm run gate            all steps
 //   npm run gate -- --fast  skip the production build
 import { spawnSync } from 'node:child_process';
+import { scrubGateEnv } from './gate-env.mjs';
+
+scrubGateEnv(process.env); // before any step: see gate-env.mjs
 
 // Tests must not leave files behind in the repo (parallel tests read the real tree). Compare the working tree before and after.
 const porcelain = () => { const r = spawnSync('git', ['status', '--porcelain', '-uall'], { encoding: 'utf8' }); return r.status === 0 ? r.stdout : null; };
@@ -31,8 +34,10 @@ for (const [name, cmd, args] of steps) {
 }
 const treeAfter = porcelain();
 if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && results.every((r) => r.ok)) {
-  const before = new Set(treeBefore.split('\n')); const changed = treeAfter.split('\n').filter((l) => l && !before.has(l));
-  console.error(`\nThe tests changed files in the repo (they must use a temp folder):\n${changed.join('\n')}`);
+  const before = new Set(treeBefore.split('\n')); const after = new Set(treeAfter.split('\n'));
+  const added = treeAfter.split('\n').filter((l) => l && !before.has(l));
+  const gone = treeBefore.split('\n').filter((l) => l && !after.has(l)).map((l) => `(was in the status before, gone now) ${l}`);
+  console.error(`\nThe tests changed files in the repo (they must use a temp folder):\n${[...added, ...gone].join('\n')}`);
   results.push({ name: 'tree untouched by tests', ok: false, sec: '0.0' });
 } else if (treeBefore !== null) results.push({ name: 'tree untouched by tests', ok: true, sec: '0.0' });
 console.log('\n=== gate summary ===');
