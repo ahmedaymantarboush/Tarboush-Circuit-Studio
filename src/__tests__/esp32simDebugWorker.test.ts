@@ -36,6 +36,17 @@ describe('worker debug-snap', () => {
     const r = rig(); await r.send({ cmd: 'debug-snap', seq: 1, core: 0 });
     expect(dbg(r)).toEqual([{ t: 'debug', seq: 1, core: 0, raw: null }]); expect(r.m.log).toEqual([]);
   });
+  it('while a (re)init is still creating the engine, a snapshot is answered raw null and the engine is not touched, even if an earlier runner exists', async () => {
+    const m = emu(); const posted: WorkerMsgOut[] = []; let release: () => void = () => undefined; let first = true;
+    const h = createPinWorkerHandler({ createEmu: () => (first ? ((first = false), Promise.resolve(m.e as never)) : new Promise((res) => { release = () => res(m.e as never); })) });
+    const post = (x: WorkerMsgOut) => posted.push(x);
+    await h(INIT, post); // runner now exists
+    const pending = h(INIT, post); // second init: initializing = true, factory pending
+    const callsBefore = m.log.length;
+    await h({ cmd: 'debug-snap', seq: 1, core: 0 } as never, post);
+    expect(m.log.length).toBe(callsBefore); expect(posted.filter((x) => (x as { t: string }).t === 'debug')).toEqual([{ t: 'debug', seq: 1, core: 0, raw: null }]);
+    release(); await pending;
+  });
   it('an engine without the debug methods (old wasm) gives raw null, never a zero', async () => {
     const r = rig({ noDebug: true }); await r.send(INIT); await r.send({ cmd: 'debug-snap', seq: 4, core: 0 });
     expect(dbg(r)).toEqual([{ t: 'debug', seq: 4, core: 0, raw: null }]);
