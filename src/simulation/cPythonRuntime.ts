@@ -5320,7 +5320,7 @@ function applyAssignOp(op: string, cur: any, val: any, floatRhs = false): any {
 
 function formatPrintf(fmt: string, args: any[], intBits = 32, noFloat = false): string {
   let idx = 0;
-  const out = fmt.replace(/%([-+ 0#]*)(\d+|\*)?(?:\.(\d+|\*))?(hh|h|ll|l|z|j|t)?([diuxXfFcsSeEgG%])/g, (spec, flags: string, width?: string, prec?: string, lenMod?: string, conv?: string) => {
+  const out = fmt.replace(/%([-+ 0#]*)(\d+|\*)?(?:\.(\d+|\*))?(hh|h|ll|l|z|j|t)?([diuoxXfFcsSeEgG%])/g, (spec, flags: string, width?: string, prec?: string, lenMod?: string, conv?: string) => {
     if (conv === '%') return '%';
     // integer argument width: plain int is the board's int (16 bits on AVR), l is 32, h 16, hh 8
     const ibits = lenMod === 'hh' ? 8 : lenMod === 'h' ? 16 : lenMod === 'l' ? 32 : lenMod === 'll' || lenMod === 'j' ? 64 : intBits;
@@ -5364,6 +5364,13 @@ function formatPrintf(fmt: string, args: any[], intBits = 32, noFloat = false): 
         body = sign(n) + body;
         break;
       }
+      case 'o': {
+        const n = wrapI(Math.trunc(Number(val)), false);
+        body = n.toString(8);
+        if (prec !== undefined) body = body.padStart(pr, '0');
+        if (flags.includes('#') && !body.startsWith('0')) body = '0' + body;
+        break;
+      }
       case 'x': case 'X': {
         const n = wrapI(Math.trunc(Number(val)), false);
         body = n.toString(16);
@@ -5399,8 +5406,8 @@ function formatPrintf(fmt: string, args: any[], intBits = 32, noFloat = false): 
     }
     if (body.length >= w) return body;
     if (left) return body.padEnd(w, ' ');
-    if (zero && numeric && !(prec !== undefined && 'diuxX'.includes(conv!))) {
-      const signLen = neg || /^[+ ]/.test(body) ? 1 : 0;
+    if (zero && numeric && !(prec !== undefined && 'diuoxX'.includes(conv!))) {
+      const signLen = /^0[xX]/.test(body) ? 2 : /^[-+ ]/.test(body) ? 1 : 0; // zeros go after the sign or the 0x prefix
       return body.slice(0, signLen) + body.slice(signLen).padStart(w - signLen, '0');
     }
     return body.padStart(w, ' ');

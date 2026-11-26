@@ -309,3 +309,17 @@ describe('array index bounds, one case per run', () => {
     expect(r.notices.filter((x) => /pointer cast/.test(x)).length).toBe(1);
   });
 });
+
+describe('printf %o and zero padding', () => {
+  for (const board of ['arduino-uno', 'esp32-s3']) {
+    it(`${board}: %o octal, and zero padding goes after the sign and the 0x prefix`, () => {
+      const r = runG(board, '', 'char b[96]; sprintf(b, "%o|%#o|%5o|%05d|%06d|%+05d", 8, 8, 64, -42, 42, 42); Serial.println(b); sprintf(b, "%#08x|%#x|%08X", 255, 255, 48879); Serial.println(b);');
+      expect(r.out).toEqual(['10|010|  100|-0042|000042|+0042', '0x0000ff|0xff|0000BEEF']);
+      expect(r.notices).toEqual([]);
+    });
+  }
+  it('esp32-s3: zero-padded negative floats keep the sign first (%06.1f of -1.5 is -001.5)', () => {
+    const r = runG('esp32-s3', '', 'char b[96]; sprintf(b, "%06.1f|%08.3f|%+07.2f|%07.2f|%e", -1.5, -2.25, 3.14159, 2.5, -1234.5); Serial.println(b); sprintf(b, "%08.2e|%-8.1f|%8.1f", -12.5, -1.5, -1.5); Serial.println(b);');
+    expect(r.out).toEqual(['-001.5|-002.250|+003.14|0002.50|-1.234500e+03', '-1.25e+01|-1.5    |    -1.5']);
+  });
+});
