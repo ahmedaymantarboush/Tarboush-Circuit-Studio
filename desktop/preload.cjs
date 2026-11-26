@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('tarboushDesktop', {
     saveToken: (token) => ipcRenderer.invoke('github:saveToken', { token }),
     clearToken: () => ipcRenderer.invoke('github:clearToken'),
   },
+  folder: {
+    pick: () => ipcRenderer.invoke('folder:pick'),
+    list: (p) => ipcRenderer.invoke('folder:list', p),
+    read: (p) => ipcRenderer.invoke('folder:read', p),
+    write: (p) => ipcRenderer.invoke('folder:write', p),
+    scan: (p) => ipcRenderer.invoke('folder:scan', p),
+  },
   vcs: {
     clone: (p) => ipcRenderer.invoke('vcs:clone', p),
     status: (p) => ipcRenderer.invoke('vcs:status', p),

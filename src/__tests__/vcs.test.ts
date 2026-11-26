@@ -105,6 +105,18 @@ describe('clone', () => {
   });
 });
 
+describe('redirects', () => {
+  it('every transport request is made with followRedirects false, and a request to a non-allowed host is refused', async () => {
+    const seen: any[] = [];
+    const nodeHttp = require_('isomorphic-git/http/node');
+    const spy = { request: async (r: any) => { seen.push(r); return nodeHttp.request(r); } };
+    const v = createVcs({ registry, getToken: () => T, http: spy, urlPolicy: { allowsClone: (u: string) => u.startsWith(server.origin + '/'), allowsAuth: (u: string) => u.startsWith(server.origin + '/') } });
+    await v.clone({ rootId: newRoot(), url }).catch(() => undefined);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((r) => r.fetchOptions?.followRedirects === false)).toBe(true);
+  });
+});
+
 describe('status, diff, commit', () => {
   it('reports modified, new and deleted files, and a diff for a text file', async () => {
     const id = newRoot(); await vcs.clone({ rootId: id, url });

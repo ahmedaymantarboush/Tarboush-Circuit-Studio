@@ -55,11 +55,12 @@ function createVcs({ registry, getToken, urlPolicy = defaultPolicy, git = isoGit
   const secrets = () => { const t = getToken(); return t ? [t] : []; };
 
   // The only way a credential leaves: onAuth, and only for a host the policy accepts. Every transport request is
-  // checked against the same policy, so a redirect to another host is refused before it is made.
+  // checked against the same policy. Redirects are not followed at all (followRedirects: false), so a redirect to
+  // another host is never requested; the git call fails with a plain error instead.
   const guardedHttp = {
     request: async (req) => {
       if (!urlPolicy.allowsAuth(req.url)) throw new Error('Blocked request to a host that is not allowed.');
-      return http.request(req);
+      return http.request({ ...req, fetchOptions: { ...(req.fetchOptions || {}), followRedirects: false } });
     },
   };
   const auth = {

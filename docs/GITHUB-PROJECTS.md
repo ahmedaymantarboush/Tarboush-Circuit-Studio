@@ -25,8 +25,8 @@ renderer (UI)  --IPC allowlist-->  main: vcs service  --> isomorphic-git --> san
 ### Token store (`desktop/tokenStore.cjs`)
 - `save(token)`: validates shape (non-empty, no whitespace, length cap), encrypts with `safeStorage.encryptString`, writes the ciphertext blob under `app.getPath('userData')`. If encryption is unavailable: memory only.
 - `get()` is main-process only. It is never exposed over IPC.
-- `status()` returns `{ connected, login, storage: 'os-keychain' | 'session-only' }` (login comes from `GET /user`). `clear()` deletes the blob.
-- isomorphic-git receives credentials only through the `onAuth` callback, per request. The remote URL stays `https://github.com/owner/repo.git` with no embedded credentials, and no credential helper or token is written to `.git/config`.
+- `status()` returns `{ connected, storage: 'os-keychain' | 'session-only', warning? }`. It does not return a login name in v1 (that needs a `GET /user` call, planned later). `clear()` deletes the blob.
+- isomorphic-git receives credentials only through the `onAuth` callback, per request. Every transport request is checked against the host policy and HTTP redirects are not followed (`followRedirects: false`), so a redirect to another host is never requested. The remote URL stays `https://github.com/owner/repo.git` with no embedded credentials, and no credential helper or token is written to `.git/config`.
 - A redaction helper scrubs the token (and `Authorization`/`Basic` values) from every error, log line and IPC reply. Unit test: a fake token never appears in any of them.
 
 ### Token guidance shown in the UI
