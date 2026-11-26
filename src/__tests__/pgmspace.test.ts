@@ -90,6 +90,19 @@ describe('more pgm cases', () => {
   });
 });
 
+describe('alias and width cases', () => {
+  it('strcasecmp_P compares case-insensitively and orders', () => {
+    const r = run(U, 'const char s[] PROGMEM = "abc";', 'Serial.println(strcasecmp_P("ABC", s)); Serial.println(strcasecmp_P("ABD", s) > 0); Serial.println(strcasecmp_P("AB", s) < 0);');
+    expect(r).toEqual({ out: ['0', '1', '1'], notices: [] });
+  });
+  it('pgm_read_dword of a uint32_t table above 65535 keeps the whole value', () => {
+    expect(run(U, 'const uint32_t t[] PROGMEM = {70000UL, 4000000000UL};', 'Serial.println(pgm_read_dword(&t[0])); Serial.println(pgm_read_dword(&t[1]));')).toEqual({ out: ['70000', '4000000000'], notices: [] });
+  });
+  it('pgm_read_word of a uint32_t table is truncated to 16 bits', () => {
+    expect(run(U, 'const uint32_t t[] PROGMEM = {70000UL};', 'Serial.println(pgm_read_word(&t[0]));').out).toEqual(['4464']);
+  });
+});
+
 describe('strstr_P', () => {
   it('is loud like strstr (pointer result not representable)', () => {
     const r = run(U, 'const char s[] PROGMEM = "abcdef";', 'Serial.println(strstr_P(s, "cd") != 0);');
