@@ -509,7 +509,7 @@ function tokenizeC(code: string): Token[] {
       let floatSuffix = false;
       let unsSuffix = false;
       while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[uU]/.test(code[i])) unsSuffix = true; if (/[lL]/.test(code[i])) longSuffix = true; if (/[fF]/.test(code[i]) && !/^0[xXbB]/.test(num)) floatSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
-      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}), ...(unsSuffix && !/^0[xXbB]/.test(num) ? { uns: true } : {}), ...(floatSuffix ? { single: true } : {}) });
+      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}), ...(unsSuffix ? { uns: true } : {}), ...(floatSuffix ? { single: true } : {}) });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -2925,6 +2925,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.declareTyped(scope, stmt, stmt.init ? this.evalExpr(stmt.init, scope) : 0);
   }
 
+  /** Width in bits when a promoted kind is unsigned (plain unsigned int or unsigned long), else undefined. */
+  private unsignedBits(k: 'int' | 'uint' | 'long' | 'ulong' | undefined): number | undefined {
+    return k === 'ulong' ? 32 : k === 'uint' ? this.intBits : undefined;
+  }
+
+  /** Operands of a comparison converted per the usual arithmetic conversions, or null when no conversion applies. */
+  private unsignedOperands(e: ExprNode & { kind: 'bin' }, l: unknown, r: unknown, scope: Map<string, any>): [number, number] | null {
+    if (typeof l !== 'number' || typeof r !== 'number' || !Number.isInteger(l) || !Number.isInteger(r)) return null;
+    const ka = this.promotedKind(e.left, scope);
+    const kb = this.promotedKind(e.right, scope);
+    if (!ka || !kb) return null;
+    let bits: number | undefined;
+    if (ka === 'ulong' || kb === 'ulong') bits = 32;
+    else if ((ka === 'uint' || kb === 'uint') && ka !== 'long' && kb !== 'long') bits = this.intBits; // a wider signed long (AVR) holds every unsigned int
+    if (!bits) return null;
+    const w = (v: number) => Number(BigInt.asUintN(bits!, BigInt(v)));
+    return [w(l), w(r)];
+  }
+
   private intBits = 32;
   private staticHolders = new WeakMap<object, Scope>();
 
@@ -2933,6 +2952,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (!Number.isInteger(v) || (v >= 0 && v < 2 ** (this.intBits - 1))) return v;
     const k = this.promotedKind(e, scope);
     if (k === 'ulong') return wrapWidth('u32', v, this.intBits);
+    if (k === 'long') return wrapWidth('i32', v, this.intBits); // signed 32-bit overflow wraps (AVR long, or an int literal beyond 16 bits)
     return k === 'int' || k === 'uint' ? wrapWidth(k, v, this.intBits) : v;
   }
 
@@ -3179,6 +3199,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.op === '*' && v && typeof v === 'object' && v.__ref) return v.get();
         // Arduino File-style handles carry a `valid` flag so `if (!f)` works like the real operator bool
         if (expr.op === '!') return v && !(typeof v === 'object' && (v as any).valid === false) ? 0 : 1;
+        if (expr.op === '-' || expr.op === '~') {
+          const ub = typeof v === 'number' ? this.unsignedBits(this.promotedKind(expr, scope)) : undefined;
+          if (ub) return Number(BigInt.asUintN(ub, expr.op === '-' ? -BigInt(Math.trunc(v as number)) : ~BigInt(Math.trunc(v as number)))); // unsigned: wraps
+        }
         if (expr.op === '-') return -Number(v);
         if (expr.op === '+') return +Number(v);
         if (expr.op === '~') return ~Number(v);
@@ -3208,8 +3232,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'bin': {
         if (expr.op === '&&') return this.evalExpr(expr.left, scope) && this.evalExpr(expr.right, scope) ? 1 : 0;
         if (expr.op === '||') return this.evalExpr(expr.left, scope) || this.evalExpr(expr.right, scope) ? 1 : 0;
-        const l = this.evalExpr(expr.left, scope);
-        const r = this.evalExpr(expr.right, scope);
+        let l = this.evalExpr(expr.left, scope);
+        let r = this.evalExpr(expr.right, scope);
+        if (['<', '<=', '>', '>=', '==', '!='].includes(expr.op)) {
+          // usual arithmetic conversions: a signed operand compared with an unsigned one is converted to unsigned
+          const u = this.unsignedOperands(expr, l, r, scope);
+          if (u) { l = u[0]; r = u[1]; }
+        }
         switch (expr.op) {
           case '+':
             return typeof l === 'string' || typeof r === 'string'
@@ -3233,8 +3262,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '&': return Number(l) & Number(r);
           case '|': return Number(l) | Number(r);
           case '^': return Number(l) ^ Number(r);
-          case '<<': return this.wrapExpr(expr, Number(l) << Number(r), scope);
-          case '>>': return Number(l) >> Number(r);
+          case '<<': {
+            const ub = this.unsignedBits(this.promotedKind(expr.left, scope));
+            if (ub && Number(r) >= 0 && Number(r) < 64) return Number(BigInt.asUintN(ub, BigInt(Math.trunc(Number(l))) << BigInt(Math.trunc(Number(r)))));
+            return this.wrapExpr(expr, Number(l) << Number(r), scope);
+          }
+          case '>>': {
+            const ub = this.unsignedBits(this.promotedKind(expr.left, scope));
+            if (ub && Number(r) >= 0 && Number(r) < 64) return Number(BigInt.asUintN(ub, BigInt(Math.trunc(Number(l)))) >> BigInt(Math.trunc(Number(r)))); // logical shift
+            return Number(l) >> Number(r);
+          }
           case '<': return l < r ? 1 : 0;
           case '<=': return l <= r ? 1 : 0;
           case '>': return l > r ? 1 : 0;
