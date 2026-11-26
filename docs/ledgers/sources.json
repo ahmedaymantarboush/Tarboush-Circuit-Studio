@@ -219,6 +219,14 @@
       "notes": "Table 4 saturation drops at IL = 1 A (source 1.35 V typ, sink 1.2 V typ), supply minimum VIH + 2.5 V, Table 5 truth table, Table 1 DC output current 2 A. Referenced not copied; parameters only."
     },
     {
+      "name": "L293, L293D quadruple half-H drivers datasheet SLRS008D (Texas Instruments)",
+      "url": "https://www.ti.com/lit/ds/symlink/l293.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin functions, function table, VOH VCC2 - 1.4 V typ and VOL 1.2 V typ at 0.6 A (L293D), 600 mA continuous output current. Referenced not copied; parameters only."
+    },
+    {
       "name": "AMS1117 1 A low dropout regulator datasheet (Advanced Monolithic Systems)",
       "url": "http://www.advanced-monolithic.com/pdf/ds1117.pdf",
       "licence": "proprietary-own",
