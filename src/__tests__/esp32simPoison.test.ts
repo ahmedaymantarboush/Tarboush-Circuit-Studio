@@ -6,7 +6,7 @@ import { EnginePoisoned, EngineTrap } from '../simulation/esp32sim/engineGuard';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 
 /** Fake exports with a call counter per name. `failOn` throws a RuntimeError the first time that export is called. */
-function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError('unreachable')) {
+function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError('unreachable'), eventsK = 0) {
   const calls: string[] = [];
   const memory = new WebAssembly.Memory({ initial: 1 });
   let bump = 1024; let cyc = 0;
@@ -28,8 +28,8 @@ function fake(failOn?: string, failWith: unknown = new WebAssembly.RuntimeError(
     esp32sim_boot: wrap('esp32sim_boot', () => 0),
     esp32sim_run: wrap('esp32sim_run', (_e, n) => { cyc += n; return 0; }),
     esp32sim_gpio_observe: wrap('esp32sim_gpio_observe', () => 0),
-    esp32sim_gpio_events_take: wrap('esp32sim_gpio_events_take', () => 0),
-    esp32sim_gpio_events_ptr: wrap('esp32sim_gpio_events_ptr', () => 0),
+    esp32sim_gpio_events_take: wrap('esp32sim_gpio_events_take', () => eventsK),
+    esp32sim_gpio_events_ptr: wrap('esp32sim_gpio_events_ptr', () => 64),
     esp32sim_gpio_set_input: wrap('esp32sim_gpio_set_input', () => 0),
     esp32sim_gpio_state: wrap('esp32sim_gpio_state', () => 19),
     esp32sim_gpio_pwm_duty: wrap('esp32sim_gpio_pwm_duty', () => 5),
@@ -69,19 +69,29 @@ describe('engine poison: no export call after a trap', () => {
     ['esp32sim_load', 'loadApp'], ['esp32sim_boot', 'boot'], ['esp32sim_run', 'run'], ['esp32sim_cycles', 'cycles'],
     ['esp32sim_insns', 'insns'], ['esp32sim_gpio_observe', 'observe'], ['esp32sim_gpio_events_take', 'takeEvents'],
     ['esp32sim_gpio_set_input', 'setInput'], ['esp32sim_gpio_state', 'gpioState'], ['esp32sim_gpio_pwm_duty', 'pwm'],
+    ['esp32sim_gpio_events_ptr', 'takeEvents'], ['esp32sim_gpio_pwm_hz', 'pwm'], ['esp32sim_delete', 'dispose'],
   ];
   for (const [exp, method] of cases) {
     it(`a trap in ${exp} freezes the call count: every method, free and delete included`, () => {
-      const { x, calls } = fake(exp);
+      const { x, calls } = fake(exp, undefined, exp === 'esp32sim_gpio_events_ptr' ? 2 : 0);
       const e = buildWasmEmulator(x, opts);
       const m = methods(e);
-      const first = m.find(([n]) => n === method)![1];
-      expect(first).toThrow(EngineTrap);
+      const first = method === 'dispose' ? () => e.dispose?.() : m.find(([n]) => n === method)![1];
+      if (method === 'dispose') first(); else expect(first).toThrow(EngineTrap); // a trap in delete is swallowed by cleanup, but poisons
       expect(e.poisoned()).toBe(true);
       const frozen = calls.length;
       for (const [n, f] of m) expect(f, n).toThrow(EnginePoisoned);
       expect(() => e.dispose?.()).not.toThrow();
       expect(calls.length).toBe(frozen);
+    });
+  }
+
+  for (const exp of ['esp32sim_set_jit', 'esp32sim_cpu_hz']) {
+    it(`a trap in ${exp} during creation: construction throws EngineTrap and nothing is called after it`, () => {
+      const { x, calls } = fake(exp);
+      expect(() => buildWasmEmulator(x, opts)).toThrow(EngineTrap);
+      expect(calls[calls.length - 1]).toBe(exp);
+      expect(calls.filter((c) => c === exp)).toHaveLength(1);
     });
   }
 
@@ -149,6 +159,31 @@ describe('worker handler after an engine trap', () => {
     expect(posted).toHaveLength(2);
     expect(calls.length).toBe(frozen);
     expect(calls).not.toContain('esp32sim_delete');
+  });
+  it('dispose while createEmu is pending, then createEmu rejects with an EngineTrap: nothing is posted after the dispose', async () => {
+    const posted: WorkerMsgOut[] = [];
+    let reject!: (e: unknown) => void;
+    const pending = new Promise<never>((_, r) => { reject = r; });
+    const handle = createPinWorkerHandler({ createEmu: () => pending });
+    const initDone = handle(init, (m) => posted.push(m));
+    await handle({ cmd: 'dispose' }, (m) => posted.push(m));
+    reject(new EngineTrap('esp32sim_new', new WebAssembly.RuntimeError('unreachable')));
+    await initDone;
+    expect(posted).toHaveLength(0);
+  });
+  it('dispose while createEmu is pending, then it resolves with a poisoned emulator: no post and no export call', async () => {
+    const { x, calls } = fake('esp32sim_delete');
+    const emu = buildWasmEmulator(x, opts); emu.dispose?.(); // poisons through a swallowed cleanup trap
+    expect(emu.poisoned()).toBe(true);
+    const frozen = calls.length;
+    const posted: WorkerMsgOut[] = [];
+    let resolve!: (e: typeof emu) => void;
+    const pending = new Promise<typeof emu>((r) => { resolve = r; });
+    const handle = createPinWorkerHandler({ createEmu: () => pending });
+    const initDone = handle(init, (m) => posted.push(m));
+    await handle({ cmd: 'dispose' }, (m) => posted.push(m));
+    resolve(emu); await initDone;
+    expect(posted).toHaveLength(0); expect(calls.length).toBe(frozen);
   });
   it('a trap during init (boot) posts one error and calls no export afterwards, not even delete', async () => {
     const { x, calls } = fake('esp32sim_boot');

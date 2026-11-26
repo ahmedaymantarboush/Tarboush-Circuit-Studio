@@ -76,9 +76,10 @@ export function createPinWorkerHandler(deps: {
     } catch (e) {
       initializing = false;
       if (isEngineFailure(e)) {
-        // Poisoned engine: terminal. No dispose, no further message touches the emulator; the host terminates the worker.
+        // Poisoned engine: terminal. Never a cleanup call, and nothing is posted after a dispose; the host terminates the worker.
+        const alreadyDisposed = disposed;
         disposed = true; runner = null; created = null;
-        post({ t: 'error', message: String((e as Error).message) });
+        if (!alreadyDisposed) post({ t: 'error', message: String((e as Error).message) });
         return;
       }
       if (created) { try { created.dispose?.(); } catch { /* already failing */ } }
