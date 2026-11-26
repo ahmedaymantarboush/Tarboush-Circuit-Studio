@@ -36,6 +36,7 @@ import type {
   TcsBoard,
 } from '../types/circuit';
 import type { McuPinDriveState } from './spiceSolver';
+import { Stm32F1Runner } from './stm32/runner';
 import { SourceFirmwareRuntime, type PeripheralBusCallbacks } from './cPythonRuntime';
 import {
   ATMEGA328P_IO,
@@ -764,6 +765,9 @@ export function createBoardRunner(
     }
     if (boardDef.kind.startsWith('rp2040') || boardDef.kind.startsWith('rp2350')) {
       return new Rp2040HexRunner(board, boardDef, board.firmwareBinary, callbacks);
+    }
+    if (boardDef.kind === 'stm32f103-bluepill') {
+      return new Stm32F1Runner(board, boardDef, board.firmwareBinary, callbacks);
     }
     const isEsp = boardDef.kind.startsWith('esp32');
     const g = new GenericArmRiscvHexRunner(board, boardDef, (isEsp ? safeFallbackBoard(board, callbacks).firmwareBinary : board.firmwareBinary)!, callbacks);
