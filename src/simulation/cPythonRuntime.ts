@@ -2089,6 +2089,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       g.set(`GPIO_${pin}`, pin);
       if (pin < 16) g.set(`GPIO_PIN_${pin}`, 1 << pin);
     }
+    // After the generic D0..D48 numbers: boards whose pin ids are STM32 port pins but whose sketches use Arduino names (Nucleo: D13, A0): the name is that pin's number.
+    for (const p of this.boardDef.pins) if (p.arduinoName && p.gpioNumber !== undefined) g.set(p.arduinoName, p.gpioNumber);
     for (const p of ['A', 'B', 'C', 'D'] as const) {
       g.set(`DDR${p}`, 0);
       g.set(`PORT${p}`, 0);

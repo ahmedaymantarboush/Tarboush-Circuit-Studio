@@ -47,6 +47,8 @@ export interface PinDef {
   stmPin?: number;
   fiveVoltTolerant?: boolean;
   strappingNote?: string;
+  /** Name a sketch uses for this pin when it differs from the id (Nucleo: D13, A0). Defined as a constant equal to gpioNumber. */
+  arduinoName?: string;
   inputOnly?: boolean;
   /** Absolute position inside the part body (px). Overrides side/offset for interior pads (perfboard). */
   x?: number;

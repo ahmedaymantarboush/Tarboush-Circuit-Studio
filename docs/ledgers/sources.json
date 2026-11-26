@@ -1377,6 +1377,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "TI support reply: R9 and R10 are shunts for compatibility with older hardware and can be removed (removable only; it does not say they are fitted). That they are fitted as shipped comes from the SPMU296 BOM and schematic, see the SPMU296 entry. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "Arduino Nano ESP32 datasheet (ABX00083)",
+      "url": "https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pinout tables 12.1 (JP1) and 12.2 (JP2) header order; no 5V pin, 5 V only on VBUS (11.4). The description column swaps D0/D1. Opened 2026-11-26. Referenced not copied."
+    },
+    {
+      "name": "arduino-esp32 variant arduino_nano_nora pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/master/variants/arduino_nano_nora/pins_arduino.h",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "D0 GPIO44 RX, D1 GPIO43 TX, D2-D13 GPIOs, A0-A7 = GPIO1-4, 11-14, LED_BUILTIN = D13, RGB LED GPIO46/0/45. Opened 2026-11-26. Referenced not copied."
     }
   ]
 }
