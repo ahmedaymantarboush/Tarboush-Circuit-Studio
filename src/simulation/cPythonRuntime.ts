@@ -97,7 +97,7 @@ type StmtNode =
   | { kind: 'return'; value?: ExprNode; line: number }
   | { kind: 'break'; line: number }
   | { kind: 'continue'; line: number }
-  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[]; line: number };
+  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean; retTy?: ValKind; body: StmtNode[]; line: number };
 
 interface TaskFrame {
   stmts: StmtNode[];
@@ -243,6 +243,8 @@ class ReturnSignal {
 /** Library methods whose C++ return type is float. */
 const FLOAT_LIBRARY_METHODS = new Set(['readTemperature', 'readHumidity', 'readPressure', 'readAltitude', 'computeHeatIndex', 'convertCtoF', 'convertFtoC']);
 class CFloat { constructor(readonly v: number) {} }
+/** A va_list: the variadic arguments of the running call and how many have been read */
+class VaState { constructor(public items: any[], public i = 0) {} }
 /**
  * First obvious Python syntax error: an unterminated string, unbalanced brackets, or a block statement without its colon.
  * Deliberately small: it only reports what it is sure about, so working code is never flagged.
@@ -392,7 +394,7 @@ function elementTypeOf(words: string[]): { size: number; float: boolean } | null
 const C_TYPE_KEYWORDS = new Set([
   'void', 'int', 'char', 'float', 'double', 'long', 'short', 'bool', 'boolean', 'byte',
   'uint8_t', 'uint16_t', 'uint32_t', 'int8_t', 'int16_t', 'int32_t', 'size_t',
-  'unsigned', 'signed', 'const', 'static', 'volatile', 'extern', 'struct', 'auto',
+  'unsigned', 'signed', 'const', 'static', 'volatile', 'extern', 'struct', 'auto', 'va_list',
   'String', 'ledc_timer_config_t', 'ledc_channel_config_t', 'i2c_config_t',
   'gpio_config_t', 'esp_err_t', 'BaseType_t', 'TaskHandle_t', 'QueueHandle_t',
   'Servo', 'SPISettings', 'LiquidCrystal_I2C', 'LiquidCrystal', 'Adafruit_SSD1306',
@@ -713,11 +715,13 @@ class CParser {
         const defaults: Array<ExprNode | undefined> = [];
         const pptr: boolean[] = [];
         const pref: boolean[] = [];
+        let variadic = false;
         while (this.peek().value !== ')' && this.peek().type !== 'eof') {
           if (this.peek().value === 'void' && this.peek(1).value === ')') {
             this.next();
             break;
           }
+          if (this.peek().value === '.' && this.peek(1).value === '.' && this.peek(2).value === '.') { this.next(); this.next(); this.next(); variadic = true; break; }
           const pStart = this.pos;
           this.skipTypeQualifiers();
           const pWords = this.tokens.slice(pStart, this.pos).map((t) => t.value);
@@ -748,7 +752,7 @@ class CParser {
           // a default given only on the prototype (declared above, defined below) still applies
           const pd = this.protoDefaults.get(protoKey);
           const merged = defaults.map((d, i) => d ?? pd?.[i]);
-          return { kind: 'fn', name: fnName, params, ptypes, ...(pptr.some(Boolean) ? { pptr } : {}), ...(pref.some(Boolean) ? { pref } : {}), ...(merged.some(Boolean) ? { defaults: merged } : {}), retTy: scalarKind(retWords), body: block.body, line };
+          return { kind: 'fn', name: fnName, params, ptypes, ...(pptr.some(Boolean) ? { pptr } : {}), ...(pref.some(Boolean) ? { pref } : {}), ...(variadic ? { variadic: true } : {}), ...(merged.some(Boolean) ? { defaults: merged } : {}), retTy: scalarKind(retWords), body: block.body, line };
         }
         // Forward prototype; skip ';'
         if (defaults.some(Boolean)) this.protoDefaults.set(protoKey, defaults);
@@ -1434,6 +1438,16 @@ class CParser {
           expr = { kind: 'call', callee: expr, args: [{ kind: 'str', value: '\u0000type:' + words.join(' ') }] };
           continue;
         }
+        if (expr.kind === 'id' && expr.name === 'va_arg') {
+          // va_arg(ap, <type words>): the type is kept as text
+          const ap = this.parseExpr();
+          this.match(',');
+          const words: string[] = [];
+          while (this.peek().value !== ')' && this.peek().type !== 'eof') words.push(this.next().value);
+          this.match(')');
+          expr = { kind: 'call', callee: expr, args: [ap, { kind: 'str', value: '\u0000type:' + words.join(' ') }] };
+          continue;
+        }
         while (this.peek().value !== ')' && this.peek().type !== 'eof') {
           args.push(this.parseExpr());
           if (!this.match(',')) break;
@@ -1583,7 +1597,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private camera?: VirtualCamera;
   private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[] }>();
   /** Every definition of an overloaded function name (the same name with different parameter lists). */
-  private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[] }>>();
+  private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean; retTy?: ValKind; body: StmtNode[] }>>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
   private pinDrives: Record<string, McuPinDriveState> = {};
@@ -1703,7 +1717,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
-        const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, pptr: stmt.pptr, pref: stmt.pref, retTy: stmt.retTy, body: stmt.body };
+        const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, pptr: stmt.pptr, pref: stmt.pref, variadic: stmt.variadic, retTy: stmt.retTy, body: stmt.body };
         const list = this.overloads.get(stmt.name) ?? [];
         list.push(def);
         this.overloads.set(stmt.name, list);
@@ -3281,10 +3295,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * Choose the definition of a user function for a call: by argument count (default arguments fill the tail), then by how well each
    * argument's kind fits the parameter (int, float, char, text/pointer). Returns the arguments with defaults filled in.
    */
-  private pickOverload(name: string, argNodes: ExprNode[], args: any[], scope: Map<string, any>): { fn: { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[] }; args: any[] } | undefined {
+  private pickOverload(name: string, argNodes: ExprNode[], args: any[], scope: Map<string, any>): { fn: { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean; retTy?: ValKind; body: StmtNode[] }; args: any[] } | undefined {
     const cands = this.overloads.get(name);
     if (!cands || !cands.length) return undefined;
-    const fits = cands.filter((c) => args.length <= c.params.length && c.params.every((_, i) => i < args.length || c.defaults?.[i]));
+    const fits = cands.filter((c) => (args.length <= c.params.length || c.variadic) && c.params.every((_, i) => i < args.length || c.defaults?.[i]));
     const cats = args.map((a, i) => (a instanceof CChar ? 'char' : typeof a === 'string' || (a && typeof a === 'object') ? 'obj' : this.isFloatExpr(argNodes[i], scope) ? 'float' : 'int'));
     const best = fits.length > 1 ? this.scoreOverloads(fits, cats, argNodes.map((a) => this.argTag(a, scope))) : fits[0];
     if (!best) return undefined;
@@ -3295,7 +3309,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** Declared return type of the user function a call resolves to (overloads are told apart by their argument kinds, without running the arguments). */
   private userRetTy(name: string, argNodes: ExprNode[], scope: Map<string, any>): ValKind | undefined {
-    const cands = (this.overloads.get(name) ?? []).filter((c) => argNodes.length <= c.params.length && c.params.every((_, i) => i < argNodes.length || c.defaults?.[i]));
+    const cands = (this.overloads.get(name) ?? []).filter((c) => (argNodes.length <= c.params.length || c.variadic) && c.params.every((_, i) => i < argNodes.length || c.defaults?.[i]));
     if (cands.length <= 1) return cands[0]?.retTy ?? this.functions.get(name)?.retTy;
     if (cands.every((c) => c.retTy === cands[0].retTy)) return cands[0].retTy;
     const cats = argNodes.map((a) => {
@@ -3425,7 +3439,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return v instanceof CPtr || Array.isArray(v);
   }
 
-  private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined>; pptr?: boolean[]; pref?: boolean[] }, local: Scope, args: any[]): void {
+  private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean }, local: Scope, args: any[]): void {
+    if (fn.variadic) local.declare('\u0000va', args.slice(fn.params.length).map((a) => (a instanceof CPtr ? a : a)));
     fn.params.forEach((p, idx) => {
       if (fn.pptr?.[idx]) local.declare(`\u0000ptr:${p}`, true);
       const k = fn.ptypes?.[idx];
@@ -3593,6 +3608,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'bin': return ['+', '-', '*', '/'].includes(e.op) && (this.isFloatExpr(e.left, scope) || this.isFloatExpr(e.right, scope));
       case 'ternary': return this.isFloatExpr(e.t, scope) && this.isFloatExpr(e.f, scope);
       case 'call': {
+        if (e.callee.kind === 'id' && e.callee.name === 'va_arg' && e.args[1]?.kind === 'str') return /\b(float|double)\b/.test(e.args[1].value) && !e.args[1].value.includes('*');
         if (e.callee.kind === 'member' && (e.callee.prop === 'toFloat' || e.callee.prop === 'toDouble')) return true; // String::toFloat()
         // Library methods declared float in DHT.h / Adafruit_BMP280.h / Adafruit_BME280.h: a whole value still prints with decimals (12.00, not 12).
         if (e.callee.kind === 'member' && FLOAT_LIBRARY_METHODS.has(e.callee.prop)) return true;
@@ -3933,7 +3949,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (args.some((v) => v instanceof CPtr) && !(callee.kind === 'id' && this.overloads.has(callee.name))) {
       // a library call sees the array from the pointer's offset on: offset 0 is the array itself, otherwise a copy (reads are right,
       // writes would be lost, so a call that writes through its pointer argument is refused loudly)
-      const writers = new Set(['memset', 'memcpy', 'memmove', 'strcpy', 'strncpy', 'strcat', 'strncat', 'sprintf', 'snprintf', 'sprintf_P', 'snprintf_P', 'itoa', 'ltoa', 'utoa', 'ultoa', 'dtostrf', 'readBytes', 'readBytesUntil', 'read', 'getBytes', 'toCharArray', 'readStringUntil']);
+      const writers = new Set(['vsnprintf', 'vsprintf', 'memset', 'memcpy', 'memmove', 'strcpy', 'strncpy', 'strcat', 'strncat', 'sprintf', 'snprintf', 'sprintf_P', 'snprintf_P', 'itoa', 'ltoa', 'utoa', 'ultoa', 'dtostrf', 'readBytes', 'readBytesUntil', 'read', 'getBytes', 'toCharArray', 'readStringUntil']);
       for (let i = 0; i < args.length; i++) {
         const v = args[i];
         if (!(v instanceof CPtr)) continue;
@@ -4075,6 +4091,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const [x, inMin, inMax, outMin, outMax] = args.map((a) => (a instanceof CChar ? a.num() : Math.trunc(Number(a))));
         return inMax === inMin ? outMin : Math.trunc(((x - inMin) * (outMax - outMin)) / (inMax - inMin)) + outMin;
       }
+      if (fnName === 'va_start' || fnName === 'va_end' || fnName === 'va_copy' || fnName === 'va_arg') {
+        const apNode = argNodes[0];
+        if (fnName === 'va_start') {
+          const items = this.lookupVar('\u0000va', scope);
+          if (apNode?.kind !== 'id' || !Array.isArray(items)) return this.libcFail('va_start', 'used outside a function declared with "..."; 0 was returned', 0);
+          this.assignVar(apNode.name, new VaState(items.slice()), scope);
+          return 0;
+        }
+        if (fnName === 'va_end') return 0;
+        if (fnName === 'va_copy') {
+          const src = args[1];
+          if (apNode?.kind !== 'id' || !(src instanceof VaState)) return this.libcFail('va_copy', 'the source is not a va_list started with va_start', 0);
+          this.assignVar(apNode.name, new VaState(src.items.slice(), src.i), scope);
+          return 0;
+        }
+        const ap = args[0];
+        if (!(ap instanceof VaState)) return this.libcFail('va_arg', 'the va_list was not started with va_start', 0);
+        if (ap.i >= ap.items.length) return this.libcFail('va_arg', 'more arguments were read than the caller passed (undefined behaviour in C); 0 was returned', 0);
+        const raw = ap.items[ap.i++];
+        const ty = String(args[1]).slice(6);
+        if (ty.includes('*')) return raw;
+        return castValue(ty, raw, this.intBits);
+      }
       const res = this.invokeBuiltin(fnName, args);
       if (res !== undefined) return res;
 
@@ -4183,6 +4222,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // PROGMEM: flash and RAM are one address space here, so the _P string functions are the plain ones and pgm_read_* is an element read
     const pgmAlias: Record<string, string> = { strlen_P: 'strlen', strcpy_P: 'strcpy', strncpy_P: 'strncpy', strcat_P: 'strcat', strncat_P: 'strncat', strcmp_P: 'strcmp', strncmp_P: 'strncmp', strcasecmp_P: 'strcasecmp', strncasecmp_P: 'strncasecmp', memcpy_P: 'memcpy', memcmp_P: 'memcmp', strstr_P: 'strstr', strchr_P: 'strchr', strrchr_P: 'strrchr', memchr_P: 'memchr' };
     if (pgmAlias[name]) name = pgmAlias[name];
+    if (name === 'vsnprintf' || name === 'vsprintf') {
+      const ap = args[args.length - 1];
+      if (!(ap instanceof VaState)) return this.libcFail(name, 'the last argument is not a va_list started with va_start', 0);
+      args = [...args.slice(0, -1), ...ap.items.slice(ap.i)];
+      name = name.slice(1);
+    }
     if (/^pgm_read_(byte|word|dword|float|ptr)(_near|_far)?$/.test(name)) {
       const kind = /^pgm_read_(\w+?)(?:_near|_far)?$/.exec(name)![1];
       const p = args[0];
