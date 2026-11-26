@@ -1185,7 +1185,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['avrc', 'hex'],
     defaultLanguage: 'avrc',
     datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/doc8246.pdf',
-    specs: { Package: 'PDIP-20', Flash: '2 KB', SRAM: '128 B', Logic: '5.0V', 'Pinout source': 'Microchip doc8246 Figure 1-1. No ADC. UNVERIFIED: the simulator pin numbers (PA0-2 = 0-2, PB = 8-15, PD = 16-22) are a port-order convention, not an Arduino core numbering' },
+    specs: { Package: 'PDIP-20', Flash: '2 KB', SRAM: '128 B', Logic: '5.0V', 'On-board LED': 'none (bare chip). Sketches that use LED_BUILTIN get 13 (PB5, the SDA/MOSI pin) in this build and nothing lights; digitalWrite on a number the chip does not have (23 and up) is silent', 'Pinout source': 'Microchip doc8246 Figure 1-1. No ADC. UNVERIFIED: the simulator pin numbers (PA0-2 = 0-2, PB = 8-15, PD = 16-22) are a port-order convention, not an Arduino core numbering' },
     pins: attiny2313Layout.pins,
     isBareMcu: true,
   },
