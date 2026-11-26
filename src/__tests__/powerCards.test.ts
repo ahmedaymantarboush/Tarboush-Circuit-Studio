@@ -51,3 +51,17 @@ describe('ideal source behaviour', () => {
     for (const ohms of [1000, 1]) { expect(rail('power-5v', ohms)).toBeCloseTo(5.0, 3); expect(rail('power-3v3', ohms)).toBeCloseTo(3.3, 3); }
   });
 });
+
+describe('no invented ratings', () => {
+  it('rails and the bench supply show no MaxCurrent or numeric current limit, since none is modelled or sourced', () => {
+    for (const k of ['power-5v', 'power-3v3', 'bench-psu']) {
+      const sp: any = part(k).specs;
+      expect(sp.MaxCurrent).toBeUndefined();
+      expect(sp.CurrentLimit).toMatch(/not enforced/);
+    }
+  });
+  it('bench-psu: ideal adjustable source, + pin at the voltage prop at 1 kohm and 1 ohm', () => {
+    for (const v of [1.2, 5, 24]) { expect(load('bench-psu', 1000, { voltage: v }).nodeVoltages['r:A']).toBeCloseTo(v, 3); expect(load('bench-psu', 1, { voltage: v }).nodeVoltages['r:A']).toBeCloseTo(v, 3); }
+  });
+});
+

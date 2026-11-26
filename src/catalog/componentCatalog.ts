@@ -406,7 +406,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     [{ id: 'OUT', label: '+5V', side: 'right', offset: 22, type: 'vcc' }],
     'power-vcc',
     'https://www.ti.com/lit/ds/symlink/lm7805.pdf',
-    { Voltage: '5.0 V', MaxCurrent: '2.0 A' },
+    { Voltage: '5.0 V', CurrentLimit: 'none (ideal source, not enforced)' },
     { voltage: 5.0 }
   ),
   makePart(
@@ -422,7 +422,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     [{ id: 'OUT', label: '+3.3V', side: 'right', offset: 22, type: 'vcc' }],
     'power-vcc',
     'https://www.ti.com/lit/ds/symlink/lm1117.pdf',
-    { Voltage: '3.3 V', MaxCurrent: '1.0 A' },
+    { Voltage: '3.3 V', CurrentLimit: 'none (ideal source, not enforced)' },
     { voltage: 3.3 }
   ),
   makePart(
@@ -502,7 +502,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('+', '-'),
     'power-vcc',
     'https://www.ti.com/lit/ds/symlink/lm317.pdf',
-    { Range: '1.2V – 24.0V', CurrentLimit: '3.0 A' },
+    { Range: '1.2V - 24.0V (slider range)', CurrentLimit: 'none (ideal source, not enforced)' },
     { voltage: 5.0 },
     [{ key: 'voltage', label: 'Output Voltage (V)', kind: 'slider', min: 1.2, max: 24, step: 0.1, unit: 'V' }]
   ),

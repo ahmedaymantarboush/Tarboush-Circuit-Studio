@@ -25,7 +25,7 @@ An ideal voltage source of the `voltage` prop (default 5.0 V) on pin OUT, refere
 
 ## Known limits
 
-- The catalog shows `MaxCurrent` 2.0 A. It is not modelled (no current limit, no overload fault) and the number is not from any sheet opened for this card.
+- The catalog used to show `MaxCurrent` 2.0 A, which is not from any datasheet and was never enforced. It now shows `CurrentLimit: none (ideal source, not enforced)`. There is no current limit and no overload fault.
 - It is not a regulator: no dropout, line or load regulation. See `docs/validation/reg-7805.md` for a regulator model.
 - Windows and macOS are unverified.
 
