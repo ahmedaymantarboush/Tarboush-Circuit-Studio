@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { startHostSpeaker, createOutputLimiter, createSpeakerPlayer, setHostSpeakerSink, listAudioOutputs, SPEAKER_RATE_HZ, HOST_CEILING_DBFS, type AudioOutput, type SpeakerBridge } from '../services/hostSpeaker';
-import { hostPrefs } from '../services/hostPrefs';
+import { hostPrefs, rememberedSpeaker, rememberHostDevice, isMissingDeviceError, isSavedDeviceMissing, missingDeviceMessage } from '../services/hostPrefs';
 import { hostLive } from '../services/hostLive';
 
 interface Props {
@@ -23,6 +23,7 @@ export const HostSpeakerPanel: React.FC<Props> = ({ partId, partName, state }) =
   const [err, setErr] = useState('');
   const [outputs, setOutputs] = useState<AudioOutput[]>([]);
   const [deviceId, setDeviceId] = useState('default');
+  const [missing, setMissing] = useState(false);
   const [micLive, setMicLive] = useState(false);
 
   const stopSpeaker = () => {
@@ -39,12 +40,16 @@ export const HostSpeakerPanel: React.FC<Props> = ({ partId, partName, state }) =
     setErr('');
     const Ctx = typeof window !== 'undefined' ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : undefined;
     if (!Ctx) { setErr('No Web Audio in this environment'); return; }
+    const saved = hostPrefs.rememberDevicePerProject ? rememberedSpeaker.get(partId) : undefined;
+    const chosen = device ?? saved;
     try {
+      const md0 = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+      if (!device && saved && typeof md0?.enumerateDevices === 'function' && isSavedDeviceMissing(saved, await listAudioOutputs(md0).catch(() => []))) { setMissing(true); setErr(missingDeviceMessage('speaker', saved.label)); return; }
       const bridge = (window as unknown as { tarboushDesktop?: { hostMedia?: SpeakerBridge } }).tarboushDesktop?.hostMedia;
       const h = await startHostSpeaker({
         bridge,
         part: { id: partId, name: partName },
-        device: device ?? { id: 'default', label: 'Default speaker' },
+        device: chosen ?? { id: 'default', label: 'Default speaker' },
         setInterval: (fn, ms) => window.setInterval(fn, ms),
         clearInterval: (id) => window.clearInterval(id as number),
         onStop: () => { playerRef.current?.stop(); playerRef.current = null; setHostSpeakerSink(partId, null); setLive(false); setOutputs([]); },
@@ -52,14 +57,17 @@ export const HostSpeakerPanel: React.FC<Props> = ({ partId, partName, state }) =
       handleRef.current = h;
       const ctx = new Ctx();
       const player = createSpeakerPlayer({ ctx, limiter: createOutputLimiter({ muted: () => hostPrefs.speakerMuted }) });
-      if (device && device.id !== 'default') void player.setSink(device.id).catch(() => setErr('Could not switch the output device'));
+      if (chosen && chosen.id !== 'default') void player.setSink(chosen.id).catch(() => setErr(!device && saved ? missingDeviceMessage('speaker', saved.label) : 'Could not switch the output device'));
       playerRef.current = player;
       setHostSpeakerSink(partId, player);
-      setDeviceId(device?.id ?? 'default');
+      setDeviceId(chosen?.id ?? 'default');
+      setMissing(false);
+      if (chosen) rememberHostDevice('speaker', partId, chosen);
       setLive(true);
       const md = navigator.mediaDevices;
       if (typeof md?.enumerateDevices === 'function') void listAudioOutputs(md).then(setOutputs).catch(() => setOutputs([]));
     } catch (e) {
+      if (!device && saved && isMissingDeviceError(e)) { setMissing(true); setErr(missingDeviceMessage('speaker', saved.label)); return; }
       setErr(e instanceof Error ? e.message : 'Speaker unavailable');
     }
   };
@@ -96,7 +104,7 @@ export const HostSpeakerPanel: React.FC<Props> = ({ partId, partName, state }) =
       </div>
       {!live ? (
         <>
-          <button className="btn btn-sm" onClick={() => { void startSpeaker(); }} style={{ minHeight: 32, marginTop: 4 }}>Use my speaker</button>
+          <button className="btn btn-sm" onClick={() => { void startSpeaker(missing ? { id: 'default', label: 'Default speaker' } : undefined); }} style={{ minHeight: 32, marginTop: 4 }}>{missing ? 'Choose a speaker' : 'Use my speaker'}</button>
           <div style={{ color: '#94a3b8', marginTop: 4 }}>MAX98357A: 8-96 kHz. Volume is capped and fades in. You will be asked first.</div>
         </>
       ) : (

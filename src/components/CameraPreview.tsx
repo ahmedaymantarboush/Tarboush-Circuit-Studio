@@ -4,7 +4,7 @@ import type { BoardCameraConfig, CameraSpec } from '../types/circuit';
 import type { CameraVisualState } from '../simulation/camera';
 import { createVideoGrabber } from '../services/hostFrameCanvas';
 import { setHostFrameSource } from '../services/hostFrames';
-import { hostPrefs, rememberedDevice } from '../services/hostPrefs';
+import { hostPrefs, rememberedDevice, rememberHostDevice, isMissingDeviceError, isSavedDeviceMissing, missingDeviceMessage } from '../services/hostPrefs';
 import { startHostCamera, listVideoInputs, type VideoInput, maxFpsFor, type HostCameraHandle, type HostMediaBridge } from '../services/hostCamera';
 
 interface Props {
@@ -51,18 +51,23 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
 
   const [inputs, setInputs] = useState<VideoInput[]>([]);
   const [deviceId, setDeviceId] = useState('default');
+  const [missing, setMissing] = useState(false);
 
   const startCamera = async (device?: VideoInput) => {
     setCamError('');
     const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
     if (!md?.getUserMedia) { setCamError('No camera API in this environment'); return; }
+    const saved = hostPrefs.rememberDevicePerProject ? rememberedDevice.get(boardId) : undefined;
+    const chosen = device ?? saved;
     try {
+      // A saved camera that is no longer connected is never swapped for another one silently: ask again.
+      if (!device && saved && isSavedDeviceMissing(saved, await listVideoInputs(md).catch(() => []))) { setMissing(true); setCamError(missingDeviceMessage('camera', saved.label)); return; }
       const bridge = (window as unknown as { tarboushDesktop?: { hostMedia?: HostMediaBridge } }).tarboushDesktop?.hostMedia;
       const h = await startHostCamera({
         bridge,
         mediaDevices: md,
         part: { id: boardId, name: boardName },
-        device: device ?? (hostPrefs.rememberDevicePerProject ? rememberedDevice.get(boardId) : undefined) ?? { id: 'default', label: 'Default camera' },
+        device: chosen ?? { id: 'default', label: 'Default camera' },
         sensor: spec.sensor,
         size: { width: 640, height: 480 },
         setInterval: (fn, ms) => window.setInterval(fn, ms),
@@ -71,13 +76,14 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
       handleRef.current = h;
       if (videoRef.current) videoRef.current.srcObject = h.stream;
       h.stream.getVideoTracks()[0]?.addEventListener?.('ended', () => h.onEnded?.());
-      const used = device ?? (hostPrefs.rememberDevicePerProject ? rememberedDevice.get(boardId) : undefined);
-      setDeviceId(used?.id ?? 'default');
-      if (hostPrefs.rememberDevicePerProject && used) rememberedDevice.set(boardId, used);
+      setMissing(false);
+      setDeviceId(chosen?.id ?? 'default');
+      if (chosen) rememberHostDevice('camera', boardId, chosen);
       setLive({ maxFps: h.maxFps, size: h.size });
       // Ids and labels are only available after the first consent.
       void listVideoInputs(md).then(setInputs).catch(() => setInputs([]));
     } catch (e) {
+      if (!device && saved && isMissingDeviceError(e)) { setMissing(true); setCamError(missingDeviceMessage('camera', saved.label)); return; }
       setCamError(e instanceof Error ? e.message : 'Camera unavailable');
     }
   };
@@ -126,7 +132,7 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
             <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', display: live ? 'block' : 'none' }} />
             {!live && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 8, textAlign: 'center', fontSize: 10.5, color: '#94a3b8' }}>
-                <button className="btn btn-sm" onClick={() => { void startCamera(); }} style={{ minHeight: 32 }}>Use my camera</button>
+                <button className="btn btn-sm" onClick={() => { void startCamera(missing ? { id: 'default', label: 'Default camera' } : undefined); }} style={{ minHeight: 32 }}>{missing ? 'Choose a camera' : 'Use my camera'}</button>
                 <span>{spec.sensor} limit: up to 640×480 @ {maxFpsFor(spec.sensor, 640, 480)} fps here. You will be asked first.</span>
               </div>
             )}
