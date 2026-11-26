@@ -103,6 +103,31 @@ describe('alias and width cases', () => {
   });
 });
 
+describe('pointer before the start of an array is loud', () => {
+  const T = 'const uint8_t t[] PROGMEM = {5,6,7};';
+  it('pgm_read_byte(&t[-1])', () => {
+    const r = run(U, T, 'Serial.println(pgm_read_byte(&t[-1]));');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\) could not run/);
+  });
+  it('pgm_read_byte(t - 1)', () => {
+    const r = run(U, T, 'Serial.println(pgm_read_byte(t - 1));');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\) could not run/);
+  });
+  it('a plain library call with a pointer before the array, strlen(s - 1)', () => {
+    const r = run(U, '', 'char s[] = "abc"; Serial.println(strlen(s - 1));');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/strlen\(\) could not run/);
+  });
+  it('a pointer one past the end is still allowed for a library call (empty string)', () => {
+    expect(run(U, '', 'char s[] = "abc"; Serial.println(strlen(s + 4));').notices).toEqual([]);
+  });
+  it('in-range offsets still work: pgm_read_byte(&t[2])', () => {
+    expect(run(U, T, 'Serial.println(pgm_read_byte(&t[2]));')).toEqual({ out: ['7'], notices: [] });
+  });
+});
+
 describe('strstr_P', () => {
   it('is loud like strstr (pointer result not representable)', () => {
     const r = run(U, 'const char s[] PROGMEM = "abcdef";', 'Serial.println(strstr_P(s, "cd") != 0);');

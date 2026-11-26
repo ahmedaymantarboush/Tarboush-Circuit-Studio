@@ -3713,6 +3713,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const v = args[i];
         if (!(v instanceof CPtr)) continue;
         if (v.off === 0) { args[i] = v.arr; continue; }
+        if (v.off < 0 || v.off > v.arr.length) return this.libcFail(calleeName || 'call', 'a pointer argument points outside its array (before its start or past its end); real hardware reads whatever memory is there, so 0 was returned instead of a guess', 0);
         if (writers.has(calleeName) && (i === 0 || callee.kind === 'member')) return this.libcFail(calleeName, 'a pointer into the middle of an array (such as a + 1) is not supported as a destination here; nothing was written', 0);
         const cp: any = v.arr.slice(Math.max(0, v.off));
         for (const k of ['__esz', '__float', '__chr', '__wk']) if ((v.arr as any)[k] !== undefined) Object.defineProperty(cp, k, { value: (v.arr as any)[k], enumerable: false, configurable: true });
