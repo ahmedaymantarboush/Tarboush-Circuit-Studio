@@ -278,39 +278,6 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Implement setBrightness (brightness scaling at show), ColorHSV, gamma32 and rainbow to match the Adafruit NeoPixel library, tests first.",
       "added": "2026-11-26"
-    },
-    {
-      "id": "fw-dht-fahrenheit-ignored",
-      "area": "firmware",
-      "summary": "dht.readTemperature(true) ignores the Fahrenheit flag and returns Celsius, so a sketch that asks for Fahrenheit gets the wrong number.",
-      "severity": "low",
-      "status": "open",
-      "owner": "firmware",
-      "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Honour the isFahrenheit argument and add a test (firmware is fixing; remove this entry when it lands).",
-      "added": "2026-11-26"
-    },
-    {
-      "id": "fw-dht-helpers-return-zero",
-      "area": "firmware",
-      "summary": "DHT helper calls computeHeatIndex and convertCtoF return 0 silently, so a sketch that prints them shows 0 with no notice.",
-      "severity": "low",
-      "status": "open",
-      "owner": "firmware",
-      "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Implement them to match the DHT sensor library or report them as unsupported loudly (firmware is fixing; remove this entry when it lands).",
-      "added": "2026-11-26"
-    },
-    {
-      "id": "fw-isnan-not-implemented",
-      "area": "firmware",
-      "summary": "isnan() is not implemented in the sketch runtime, so a sketch that checks a failed DHT read with isnan() does not behave like the real board.",
-      "severity": "low",
-      "status": "open",
-      "owner": "firmware",
-      "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Implement isnan (and isinf) for float values and add a test (firmware is fixing; remove this entry when it lands).",
-      "added": "2026-11-26"
     }
   ]
 }
