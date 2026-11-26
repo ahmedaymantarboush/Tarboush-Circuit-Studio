@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+const { validatePolicy } = createRequire(import.meta.url)('../desktop/esp32simRom.cjs');
 
 export const sha256File = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 
@@ -19,6 +21,7 @@ export function validatePin(pin) {
   }
   if (!Array.isArray(pin.outputs) || !pin.outputs.length) bad('outputs missing');
   for (const o of pin.outputs) if (o.includes('..') || path.isAbsolute(o)) bad(`unsafe output path ${o}`);
+  if (pin.romElfs !== undefined) validatePolicy(pin.romElfs);
   return pin;
 }
 
