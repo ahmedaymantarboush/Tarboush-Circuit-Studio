@@ -1009,6 +1009,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Forward voltage at IF 20 mA: red 2.0 V typ (1.8 min, 2.2 max), green and blue 3.2 V typ (3.0 to 3.4). Wavelengths red 620-625 nm, green 515-520 nm, blue 465-467.5 nm. Note: keep the input current below 20 mA. The text of the sheet has no pin table (pinout is in a drawing not read for this card). The old SparkFun link returns an HTML page, not the sheet. Referenced not copied; parameters only."
+    },
+    {
+      "name": "HC-SR501 PIR motion sensor module (Tayda A-4432)",
+      "url": "https://www.taydaelectronics.com/datasheets/files/A-4432.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "LHI778 sensor and BISS0001 controller. Supply 5 to 20 VDC, output high 3.3 V and low 0 V, range 3 to 7 m, 110 degree cone, delay adjustable about 3 s to 5 min, about 3 s block after the delay, single or repeatable trigger jumper, about 1 minute start-up. The text has no pin order. The old mpja.com sheet link returns not found. Other vendor sheets give different delay and block ranges. Referenced not copied; parameters only."
     }
   ]
 }
