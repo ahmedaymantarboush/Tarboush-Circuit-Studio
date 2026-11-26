@@ -1109,6 +1109,12 @@ class CParser {
   private parseAssign(): ExprNode {
     const left = this.parseTernary();
     const op = this.peek().value;
+    if ((op === '<<' || op === '>>') && this.peek(1).value === '=' && this.peek(1).type === this.peek().type) {
+      // compound shift: x >>= n is x = x >> n (the lexer yields the operator and the '=' as two tokens)
+      this.next(); this.next();
+      const right = this.parseAssign();
+      return { kind: 'assign', op: '=', target: left, value: { kind: 'bin', op, left, right } } as ExprNode;
+    }
     if (['=', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^='].includes(op)) {
       this.next();
       const right = this.parseAssign();
@@ -1188,7 +1194,7 @@ class CParser {
 
   private parseShift(): ExprNode {
     let left = this.parseAdd();
-    while (this.peek().value === '<<' || this.peek().value === '>>') {
+    while ((this.peek().value === '<<' || this.peek().value === '>>') && !(this.peek(1).value === '=' && this.peek(1).type === this.peek().type)) {
       const op = this.next().value;
       left = { kind: 'bin', op, left, right: this.parseAdd() };
     }
@@ -1281,7 +1287,7 @@ class CParser {
       else if (t.value.startsWith('0b') || t.value.startsWith('0B')) val = parseInt(t.value.slice(2), 2);
       else val = parseFloat(t.value);
       const isFloat = !/^0[xXbB]/.test(t.value) && /[.eE]|[fF]$/.test(t.value);
-      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(isFloat && (t as any).single ? { single: true } : {}), ...(t.long ? { long: true } : {}), ...(t.uns ? { uns: true } : {}) };
+      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(isFloat && (t as any).single ? { single: true } : {}), ...(t.long ? { long: true } : {}), ...(t.uns ? { uns: true } : {}), ...(/^0[xXbB]/.test(t.value) ? { hex: true } : {}) };
     }
     if (t.type === 'str') {
       if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
@@ -3039,6 +3045,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (e.float || !Number.isInteger(e.value)) return undefined;
         if (e.uns) return bits === 32 ? 'uint' : e.long || e.value > 0xffff ? 'ulong' : 'uint'; // 5U, 100000UL: unsigned (on 32-bit boards unsigned long is unsigned int)
         if (e.long) return 'long';
+        if ((e as any).hex && e.value > 2 ** (bits - 1) - 1) return e.value <= 2 ** bits - 1 ? 'uint' : e.value <= 0x7fffffff ? 'long' : 'ulong'; // C: an unsuffixed hex literal that does not fit int becomes unsigned int first (0xFFFF on AVR)
         return Math.abs(e.value) <= 2 ** (bits - 1) - 1 ? 'int' : 'long';
       }
       case 'chr': return 'int';
