@@ -205,7 +205,7 @@ export const BottomDock: React.FC<Props> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, flexWrap: 'wrap', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ color: 'var(--text-muted)' }}>
-                  UART — <b>{activeBoard?.id ?? 'No board'}</b>
+                  UART — <b>{activeBoard?.id ?? t('sbNoBoard')}</b>
                 </span>
                 <select
                   className="select"
@@ -214,12 +214,12 @@ export const BottomDock: React.FC<Props> = ({
                   onChange={(e) => onUpdateBaud?.(Number(e.target.value))}
                 >
                   {[9600, 38400, 57600, 115200, 921600].map((b) => (
-                    <option key={b} value={b}>{b} baud</option>
+                    <option key={b} value={b}>{t('sbBaud', b)}</option>
                   ))}
                 </select>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', color: 'var(--text-muted)' }}>
                   <input type="checkbox" checked={showTimestamps} onChange={(e) => setShowTimestamps(e.target.checked)} />
-                  Timestamps
+                  {t('sbTime')}
                 </label>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -229,8 +229,8 @@ export const BottomDock: React.FC<Props> = ({
                   value={lineEnding}
                   onChange={(e) => setLineEnding(e.target.value as '\\n' | '\\r\\n')}
                 >
-                  <option value="\\n">Newline (LF)</option>
-                  <option value="\\r\\n">Both NL & CR</option>
+                  <option value="\\n">{t('sbLf')}</option>
+                  <option value="\\r\\n">{t('sbBoth')}</option>
                 </select>
                 <button
                   className="btn btn-sm"
@@ -244,10 +244,10 @@ export const BottomDock: React.FC<Props> = ({
                     URL.revokeObjectURL(url);
                   }}
                 >
-                  <Download size={11} /> Log
+                  <Download size={11} /> {t('sbLog')}
                 </button>
                 <button className="btn btn-sm" onClick={onClearSerial}>
-                  <Trash2 size={11} /> Clear
+                  <Trash2 size={11} /> {t('sbClear')}
                 </button>
               </div>
             </div>
@@ -266,7 +266,7 @@ export const BottomDock: React.FC<Props> = ({
                 whiteSpace: 'pre-wrap',
               }}
             >
-              {formattedSerial || 'Press Compile & Run to capture Serial / ESP_LOG output...'}
+              {formattedSerial || t('sbEmpty')}
             </pre>
             <form
               onSubmit={(e) => {
@@ -281,10 +281,10 @@ export const BottomDock: React.FC<Props> = ({
                 className="input mono"
                 value={txInput}
                 onChange={(e) => setTxInput(e.target.value)}
-                placeholder="Send UART command to active MCU..."
+                placeholder={t('sbPh')}
               />
               <button type="submit" className="btn btn-sm btn-primary">
-                <Send size={12} /> Send
+                <Send size={12} /> {t('sbSend')}
               </button>
             </form>
           </div>

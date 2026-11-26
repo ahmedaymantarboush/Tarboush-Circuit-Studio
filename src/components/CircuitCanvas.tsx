@@ -48,6 +48,7 @@ import type {
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import type { PeripheralVisualState } from '../simulation/simulationEngine';
+import { makeEB } from '../services/editorBarStrings';
 
 interface Props {
   project: TcsProject;
@@ -59,6 +60,7 @@ interface Props {
   selectedWireId: string | null;
   isRunning: boolean;
   isMobile?: boolean;
+  lang?: string;
   activeWireColor?: string;
   showElectricalOverlay?: boolean;
   snapToGrid?: boolean;
@@ -170,6 +172,7 @@ function pinColor(type: PinDef['type']): string {
 const WIRE_PALETTE = ['#22c55e', '#ef4444', '#64748b', '#3b82f6', '#eab308', '#f97316', '#a855f7', '#06b6d4', '#f8fafc'];
 
 export const CircuitCanvas: React.FC<Props> = ({
+  lang,
   project,
   telemetry,
   peripheralState,
@@ -215,6 +218,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   onDropFirmwareFile,
   onSmartAutoWire,
 }) => {
+  const t = makeEB(lang);
   const containerRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 24, y: 20 });
@@ -558,24 +562,24 @@ export const CircuitCanvas: React.FC<Props> = ({
       >
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', pointerEvents: 'auto' }}>
           <div className="btn-group" style={{ display: 'flex', gap: 3, background: 'color-mix(in srgb, var(--bg-panel) 92%, transparent)', padding: 4, borderRadius: 8, border: '1px solid var(--border)' }}>
-            <button className="btn btn-sm" onClick={() => zoomByButton(1.2)} title="Zoom In">
+            <button className="btn btn-sm" onClick={() => zoomByButton(1.2)} title={t('cvZoomIn')}>
               <ZoomIn size={13} />
             </button>
             <span style={{ fontSize: 11, padding: '2px 5px', color: 'var(--text-muted)' }}>{Math.round(zoom * 100)}%</span>
-            <button className="btn btn-sm" onClick={() => zoomByButton(1 / 1.2)} title="Zoom Out">
+            <button className="btn btn-sm" onClick={() => zoomByButton(1 / 1.2)} title={t('cvZoomOut')}>
               <ZoomOut size={13} />
             </button>
             {onChangeSymbolStyle && (
               <button
                 className="btn btn-sm"
                 onClick={() => onChangeSymbolStyle(symbolStyle === 'realistic' ? 'schematic' : 'realistic')}
-                title="Switch between realistic part images and schematic symbols"
+                title={t('cvSymTip')}
               >
-                {symbolStyle === 'realistic' ? 'Real' : 'Schematic'}
+                {symbolStyle === 'realistic' ? t('cvReal') : t('cvSchematic')}
               </button>
             )}
-            <button className="btn btn-sm" onClick={fitToView} title="Fit Circuit to Screen">
-              <Maximize2 size={13} /> Fit
+            <button className="btn btn-sm" onClick={fitToView} title={t('cvFitTip')}>
+              <Maximize2 size={13} /> {t('cvFit')}
             </button>
           </div>
 
@@ -1096,12 +1100,12 @@ export const CircuitCanvas: React.FC<Props> = ({
       {/* Bottom-Center Floating Canvas Toolbar (compact on phones, full on tablet/desktop) */}
       <div className="canvas-floating-bar">
         {onOpenPicker && (
-          <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title="Add Hardware Part">
-            <Plus size={12} /> {!isMobile && 'Part'}
+          <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title={t('cvPartTip')}>
+            <Plus size={12} /> {!isMobile && t('cvPart')}
           </button>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px' }} title="Wire Color (click wire or start wiring)">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px' }} title={t('cvWireColor')}>
           {(isMobile ? WIRE_PALETTE.slice(0, 5) : WIRE_PALETTE).map((col) => {
             const active = activeWireColor === col;
             return (
@@ -1122,7 +1126,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                   ['--dot' as string]: col,
                 }}
                 data-active={active ? 'true' : undefined}
-                title={`Wire Color ${col}`}
+                title={t('cvWireColorN', col)}
               />
             );
           })}
@@ -1131,35 +1135,35 @@ export const CircuitCanvas: React.FC<Props> = ({
         <button
           className={`btn btn-sm ${showElectricalOverlay ? 'btn-primary' : ''}`}
           onClick={() => onToggleElectricalOverlay?.()}
-          title="Toggle Live Wire Voltage Overlay"
+          title={t('cvVTip')}
         >
-          <Eye size={12} /> {!isMobile && 'V-Overlay'}
+          <Eye size={12} /> {!isMobile && t('cvVOverlay')}
         </button>
 
         <button
           className={`btn btn-sm ${snapToGrid ? 'btn-primary' : ''}`}
           onClick={() => onToggleSnapToGrid?.()}
-          title="Toggle 10px Grid Snap"
+          title={t('cvSnapTip')}
         >
-          <Grid size={12} /> {!isMobile && 'Snap'}
+          <Grid size={12} /> {!isMobile && t('cvSnap')}
         </button>
 
         {!isMobile && onOpenScope && (
-          <button className="btn btn-sm" onClick={onOpenScope} title="Open 4-Ch Oscilloscope">
-            <Activity size={12} /> Scope
+          <button className="btn btn-sm" onClick={onOpenScope} title={t('cvScopeTip')}>
+            <Activity size={12} /> {t('cvScope')}
           </button>
         )}
 
         {!isMobile && onOpenVerify && (
-          <button className="btn btn-sm" onClick={onOpenVerify} title="Verify Circuit & Pre-Flight">
+          <button className="btn btn-sm" onClick={onOpenVerify} title={t('cvVerifyTip')}>
             <ShieldCheck size={12} color="#4ade80" />
           </button>
         )}
 
-        <button className="btn btn-sm" disabled={!canUndo} onClick={() => onUndo?.()} title="Undo (Ctrl+Z)" aria-label="Undo">
+        <button className="btn btn-sm" disabled={!canUndo} onClick={() => onUndo?.()} title={t('cvUndoTip')} aria-label={t('cvUndo')}>
           <Undo2 size={12} />
         </button>
-        <button className="btn btn-sm" disabled={!canRedo} onClick={() => onRedo?.()} title="Redo (Ctrl+Y)" aria-label="Redo">
+        <button className="btn btn-sm" disabled={!canRedo} onClick={() => onRedo?.()} title={t('cvRedoTip')} aria-label={t('cvRedo')}>
           <Redo2 size={12} />
         </button>
       </div>

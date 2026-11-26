@@ -1445,7 +1445,7 @@ export function App() {
                         className={`tab-btn ${leftPaneTab === 'code' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('code')}
                       >
-                        <Code2 size={12} /> Code IDE
+                        <Code2 size={12} /> {ebt('tabCode')}
                       </button>
                       <button
                         className={`tab-btn ${leftPaneTab === 'hex' ? 'active' : ''}`}
@@ -1457,13 +1457,13 @@ export function App() {
                         className={`tab-btn ${leftPaneTab === 'cli' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('cli')}
                       >
-                        <Terminal size={12} /> {activeBoardDef.family === 'arm-cortex-a' ? 'Linux Bash' : 'SDK CLI'}
+                        <Terminal size={12} /> {activeBoardDef.family === 'arm-cortex-a' ? ebt('tabBash') : ebt('tabCli')}
                       </button>
                       <button
                         className={`tab-btn ${leftPaneTab === 'vfs' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('vfs')}
                       >
-                        <HardDrive size={12} /> Virtual FS
+                        <HardDrive size={12} /> {ebt('tabVfs')}
                       </button>
                     </div>
                   </div>
@@ -1569,6 +1569,7 @@ export function App() {
                       </div>
 
                       <SyntaxCodeEditor
+                        lang={uiLang}
                         boardId={activeBoard.id}
                         boardDef={activeBoardDef}
                         languageMode={activeBoard.languageMode}
@@ -1683,6 +1684,7 @@ export function App() {
                 {(!viewport.isMobile || mobileEditorTab === 'circuit') && (
                   <div style={{ flex: 1, position: 'relative', display: 'flex', minHeight: 0 }}>
                     <CircuitCanvas
+                      lang={uiLang}
                       project={project}
                       telemetry={telemetry}
                       peripheralState={peripheralState}
