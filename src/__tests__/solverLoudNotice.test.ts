@@ -1,6 +1,6 @@
 // A catalog kind the solver cannot model must show up as a critical fault instead of silently reading 0 V everywhere.
 import { describe, expect, it } from 'vitest';
-import { circuit, run, wire } from './golden/harness';
+import { circuit, near, run, wire } from './golden/harness';
 import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
 
 const base = (kind: string) => circuit(
@@ -34,5 +34,15 @@ describe('solver is loud about parts it cannot model', () => {
     expect(f?.severity).toBe('critical');
     expect(f?.detail).toContain('IN1+/IN1-/OUT1/VCC');
     for (const k of ['lm358', 'lm741', 'lm393']) expect(run(base(k)).tel.faults.filter((x: any) => x.id.startsWith('pin-mismatch'))).toEqual([]);
+  });
+  it('an unknown kind wired across the lower half of a 10k/10k divider stamps nothing: the midpoint stays at 5 * 10k / 20k = 2.5 V', () => {
+    const p = circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' },
+        { id: 'r1', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'r2', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'q', kind: 'transistor-pnp' }],
+      [wire('1', ['v', 'OUT'], ['r1', 'A']), wire('2', ['r1', 'B'], ['r2', 'A']), wire('3', ['r2', 'B'], ['g', 'GND']),
+        wire('4', ['q', 'A'], ['r2', 'A']), wire('5', ['q', 'B'], ['g', 'GND'])]);
+    const { tel } = run(p);
+    expect(near(tel.nodeVoltages['r2:A'], 2.5, 0.001)).toBe(true);
+    expect(tel.faults.some((x: any) => x.id === 'unknown-kind-q')).toBe(true);
   });
 });

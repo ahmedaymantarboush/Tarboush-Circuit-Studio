@@ -298,19 +298,21 @@ export function solveCircuitElectricalNetwork(
   const unmodelled = new Set<string>(); // transistor/MOSFET parts whose definition lacks the pins the model needs
   for (const c of project.components) {
     const def = getComponentDefinition(c.kind, customComponents);
-    compMap.set(c.id, { comp: c, def });
-    // (transistor, MOSFET and op-amp pins are checked here.)
-    // Loud, not silent: getComponentDefinition falls back to the first catalog entry for a kind it does not know, and a transistor
-    // definition without its pins would be stamped against nets that do not exist. Either way the part would read as 0 V.
+    // Loud, not silent: getComponentDefinition falls back to the first catalog entry (a resistor) for a kind it does not know, which would
+    // stamp a made-up 1k resistor into the live nets. An unknown part is left out of the network entirely and reported instead.
+    // A transistor, MOSFET or op-amp definition without its pins would be stamped against nets that do not exist: also reported and skipped.
     if (def.kind !== c.kind) {
       faults.push({
         id: `unknown-kind-${c.id}`,
         severity: 'critical',
         title: `Unknown component kind "${c.kind}"`,
-        detail: `"${c.kind}" is not in the catalog, so the simulator cannot model it and its pins read 0 V. Pick a catalog part.`,
+        detail: `"${c.kind}" is not in the catalog, so the simulator cannot model it. It is left out of the circuit (nothing is simulated for it). Pick a catalog part.`,
         nodeIds: [c.id],
       });
-    } else {
+      continue;
+    }
+    compMap.set(c.id, { comp: c, def });
+    {
       const need = def.behavior === 'transistor-npn' || def.behavior === 'transistor-pnp' ? ['B', 'C', 'E']
         : def.behavior === 'mosfet-n' || def.behavior === 'mosfet-p' ? ['G', 'D', 'S']
         : def.behavior === 'opamp' ? ['IN1+', 'IN1-', 'OUT1', 'VCC'] : [];
