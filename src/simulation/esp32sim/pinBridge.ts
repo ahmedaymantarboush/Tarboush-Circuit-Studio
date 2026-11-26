@@ -11,6 +11,13 @@ export const pinKey = (boardId: string, pin: number): string => `${boardId}:GPIO
 // input is undefined; holding the previous level is this bridge's modelling choice.
 export const VIH_FRAC = 0.75;
 export const VIL_FRAC = 0.25;
+// Per chip. Same numbers on all three because each datasheet was read and says so (not assumed).
+// Sources (opened and read): ESP32-S3 datasheet DC Characteristics (documentation.espressif.com ESP32-S3 datasheet, read earlier); ESP32-C3 datasheet v1.0 Table 13 "DC Characteristics (3.3 V, 25 C)" (cdn.sparkfun.com/assets/1/a/5/a/6/esp32-c3_datasheet_en.pdf); classic ESP32 datasheet Table 13 (alldatasheet.net ESP32-D0WD page 41 and qdatasheet.com ESP32-D0WDQ6-V3 page 43). All three list VIH min 0.75 x VDD and VIL max 0.25 x VDD, VDD being the pad's own power domain.
+export const CHIP_INPUT_THRESHOLDS: Record<string, { vih: number; vil: number }> = {
+  'esp32-s3': { vih: 0.75, vil: 0.25 },
+  'esp32-c3': { vih: 0.75, vil: 0.25 },
+  esp32: { vih: 0.75, vil: 0.25 },
+};
 
 export interface PadState { valid: boolean; out: boolean; oe: boolean; pu: boolean; pd: boolean }
 export interface PinEdge { cycle: number; pin: number; level: boolean }
@@ -28,9 +35,10 @@ export interface PinEmulator {
   dispose?(): void;
 }
 
-export function voltsToLogic(volts: number, prev: boolean | undefined, vdd = 3.3): boolean {
-  if (volts >= VIH_FRAC * vdd) return true;
-  if (volts <= VIL_FRAC * vdd) return false;
+export function voltsToLogic(volts: number, prev: boolean | undefined, vdd = 3.3, chip?: string): boolean {
+  const t = (chip && CHIP_INPUT_THRESHOLDS[chip]) || { vih: VIH_FRAC, vil: VIL_FRAC };
+  if (volts >= t.vih * vdd) return true;
+  if (volts <= t.vil * vdd) return false;
   return !!prev;
 }
 

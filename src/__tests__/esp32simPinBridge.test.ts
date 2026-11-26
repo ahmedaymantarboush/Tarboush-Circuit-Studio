@@ -8,6 +8,7 @@ import {
   pinKey,
   voltsToAdcRaw,
   voltsToLogic,
+  CHIP_INPUT_THRESHOLDS,
   type PinEmulator,
   type PinEdge,
   type PadState,
@@ -43,6 +44,13 @@ describe('esp32sim pin bridge: pure mapping', () => {
     expect(voltsToLogic(1.65, true)).toBe(true);
     expect(voltsToLogic(1.65, false)).toBe(false);
     expect(voltsToLogic(2.0, false, 5)).toBe(false);
+  });
+  it('has a threshold entry per chip, and voltsToLogic uses the chip entry', () => {
+    expect(Object.keys(CHIP_INPUT_THRESHOLDS).sort()).toEqual(['esp32', 'esp32-c3', 'esp32-s3']);
+    for (const c of Object.values(CHIP_INPUT_THRESHOLDS)) expect(c).toEqual({ vih: 0.75, vil: 0.25 });
+    expect(voltsToLogic(2.5, false, 3.3, 'esp32-c3')).toBe(true);
+    expect(voltsToLogic(2.4, false, 3.3, 'esp32-c3')).toBe(false);
+    expect(voltsToLogic(2.4, false, 3.3, 'unknown-chip')).toBe(false);
   });
   it('maps volts to a clamped 12-bit count', () => {
     expect(voltsToAdcRaw(0)).toBe(0);
