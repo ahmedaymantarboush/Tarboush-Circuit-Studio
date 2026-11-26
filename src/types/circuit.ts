@@ -342,6 +342,8 @@ export interface CircuitTelemetry {
   sourceCurrentsMa?: Record<string, number>;
   /** Only in a PWM probe solve: forward current of each LED junction in mA, so the caller can average the on and off states. */
   junctionMa?: Record<string, number>;
+  /** On-board LED state by board id, from the firmware's pin drive (boards whose LED depends on drive mode, not just voltage). */
+  boardLeds?: Record<string, boolean>;
 }
 
 export interface ProtocolEvent {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MCU_CATALOG, builtInLedLit } from '../catalog/mcuCatalog';
+import { MCU_CATALOG, activeLowLedLit } from '../catalog/mcuCatalog';
+import { SimulationEngine } from '../simulation/simulationEngine';
 
 const bp = MCU_CATALOG.find((b) => b.kind === 'stm32f103-bluepill')!;
 const col = (side: 'left' | 'right') => bp.pins.filter((p) => p.side === side).sort((a, b) => a.offset - b.offset).map((p) => p.id);
@@ -18,16 +19,21 @@ describe('STM32F103C8T6 Blue Pill headers', () => {
     const nums = bp.pins.map((x) => x.gpioNumber).filter((n) => n !== undefined);
     expect(new Set(nums).size).toBe(nums.length);
   });
-  it('the user LED sinks current into PC13, so it is lit when the pin is LOW', () => {
+  it('the user LED sinks current into PC13, so the board is flagged active-low', () => {
     expect(bp.builtInLedActiveLow).toBe(true);
-    expect(builtInLedLit(bp, 0)).toBe(true);
-    expect(builtInLedLit(bp, 3.3)).toBe(false);
-    expect(builtInLedLit(bp, 1.0)).toBe(true);
-    expect(builtInLedLit(bp, 2.0)).toBe(false);
+    expect(bp.builtInLedGpio).toBe(45);
   });
-  it('other boards stay active-high', () => {
-    const pico = MCU_CATALOG.find((b) => b.kind === 'rp2040-pico')!;
-    expect(builtInLedLit(pico, 3.3)).toBe(true);
-    expect(builtInLedLit(pico, 0)).toBe(false);
+  it('lit only while the pin is an output driven low; no drive, input and output high are all off', () => {
+    expect(activeLowLedLit(undefined)).toBe(false);
+    expect(activeLowLedLit({ mode: 'input', digitalHigh: false })).toBe(false);
+    expect(activeLowLedLit({ mode: 'output', digitalHigh: true })).toBe(false);
+    expect(activeLowLedLit({ mode: 'output', digitalHigh: false })).toBe(true);
+  });
+  it('an active-high board gets no boardLeds entry (its LED follows the pin voltage)', () => {
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'p', activeBoardId: 'p',
+      boards: [{ id: 'p', boardKind: 'rp2040-pico', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [{ name: 'main.ino', content: 'void setup(){} void loop(){}' }] }, components: [], wires: [] } as any);
+    e.step(20);
+    expect(e.getTelemetry().boardLeds).toBeUndefined();
   });
 });

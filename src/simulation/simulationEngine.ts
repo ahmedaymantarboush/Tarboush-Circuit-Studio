@@ -6,7 +6,7 @@ import type {
   ProtocolEvent,
   TcsProject,
 } from '../types/circuit';
-import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { getBoardDefinition, activeLowLedLit } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { I2cBusFactory, buildNets } from './devices/factory';
@@ -610,7 +610,22 @@ export class SimulationEngine {
     ];
   }
 
+  /** Active-low on-board LEDs (Blue Pill PC13): lit only while the firmware drives the pin low, so they come from the drive state, not the net voltage. */
+  private activeLowBoardLeds(): Record<string, boolean> | undefined {
+    let out: Record<string, boolean> | undefined;
+    for (const board of this.project.boards) {
+      const def = getBoardDefinition(board.boardKind, this.customBoards);
+      if (!def.builtInLedActiveLow || def.builtInLedGpio === undefined) continue;
+      const pin = def.pins.find((p) => p.gpioNumber === def.builtInLedGpio);
+      const drive = pin ? this.runners.get(board.id)?.getPinDrives()[`${board.id}:${pin.id}`] : undefined;
+      (out ??= {})[board.id] = activeLowLedLit(drive);
+    }
+    return out;
+  }
+
   public getTelemetry(): CircuitTelemetry {
+    const leds = this.activeLowBoardLeds();
+    if (leds) this.latestTelemetry.boardLeds = leds;
     return this.latestTelemetry;
   }
 

@@ -2526,7 +2526,7 @@ while True:
   return templates;
 }
 
-/** Whether a board's on-board LED is lit with its pin at `volts` (active-low LEDs, like the Blue Pill's PC13, light when the pin is low). */
-export function builtInLedLit(def: Pick<BoardDefinition, 'builtInLedActiveLow'>, volts: number): boolean {
-  return def.builtInLedActiveLow ? volts < 1.65 : volts >= 1.65;
+/** An active-low on-board LED (Blue Pill PC13) lights only while its pin is an output driven low; an input or undriven pin leaves it off (the real LED has no current path then). */
+export function activeLowLedLit(drive: { mode: string; digitalHigh: boolean } | undefined): boolean {
+  return drive !== undefined && drive.mode === 'output' && !drive.digitalHigh;
 }
