@@ -473,6 +473,22 @@ export function solveCircuitElectricalNetwork(
       const wired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
       const hasSupply = wired('VCC') && uf.find(vccKey) !== uf.find(GND_NET);
       const energized = hasSupply && (props.activeLow ? !drivenHigh : drivenHigh);
+      // The coil follows an MCU output pin only. An IN wired to a net with no board pin (battery, switch, transistor) never energizes it, so say so instead of staying silently open.
+      if (wired(ch.inPin)) {
+        let onBoardNet = false;
+        for (const { board, def: bDef } of boardMap.values()) {
+          for (const p of bDef.pins) if (uf.find(pinEndpointKey(board.id, p.id)) === uf.find(inKey)) onBoardNet = true;
+        }
+        if (!onBoardNet) {
+          faults.push({
+            id: `relay-in-no-mcu-${comp.id}${ch.n}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: input is not on a microcontroller pin`,
+            detail: 'The relay coil only follows an MCU output pin. This input is on a net with no board pin (a battery, switch or transistor), so the coil stays off and the contact stays open whatever the voltage is.',
+            nodeIds: [comp.id],
+          });
+        }
+      }
       componentStates[comp.id][ch.n === '' ? 'energized' : `energized${ch.n}`] = energized;
       if (ch.n !== '') componentStates[comp.id].energized = !!(componentStates[comp.id].energized1 || componentStates[comp.id].energized2);
       const contact = energized ? ch.no : ch.nc;

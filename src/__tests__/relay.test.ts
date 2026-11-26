@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_PROJECTS } from '../services/demoProjects';
 import { normalizeTcsProject } from '../services/exportService';
+import { circuit, run, wire } from './golden/harness';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
 const sample = () => normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === 'avr-uno-lcd-servo')!.project))).project;
@@ -68,5 +69,21 @@ describe('relay modules', () => {
     expect(flag(SK('digitalWrite(7, HIGH); digitalWrite(8, LOW);'))).toBe(true);
     expect(flag(SK('digitalWrite(7, LOW); digitalWrite(8, HIGH);'))).toBe(true);
     expect(flag(SK('digitalWrite(7, LOW); digitalWrite(8, LOW);'))).toBe(false);
+  });
+});
+
+describe('relay input not on an MCU pin (silent-open guard)', () => {
+  const rig = (inFrom: [string, string]) => run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch' }, { id: 'rl', kind: 'resistor', props: { resistance: 1000 } }], [
+    wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', inFrom, ['ry', 'IN']),
+    wire('4', ['v', 'OUT'], ['ry', 'COM']), wire('5', ['ry', 'NO'], ['rl', 'A']), wire('6', ['rl', 'B'], ['g', 'GND'])]), 5).tel;
+  it('IN wired to a 5 V source warns that the coil cannot follow it, and the contact stays open', () => {
+    const t = rig(['v', 'OUT']);
+    expect(t.faults?.some((f) => f.id === 'relay-in-no-mcu-ry' && f.severity === 'warning')).toBe(true);
+    expect(t.nodeVoltages['ry:NO']).toBeLessThan(0.1);
+  });
+  it('IN wired to an MCU pin raises no such warning', () => {
+    const { e } = build('relay-1ch', SK('digitalWrite(7, HIGH);'));
+    const f = ((e as any).latestTelemetry.faults ?? []) as { id: string }[];
+    expect(f.some((x) => x.id.startsWith('relay-in-no-mcu'))).toBe(false);
   });
 });
