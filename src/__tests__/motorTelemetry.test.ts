@@ -35,4 +35,10 @@ describe('dc-motor behavior telemetry', () => {
       wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['m', 'A']), wire('3', ['m', 'B'], ['g', 'GND'])]), 5).tel as any;
     expect(Math.abs(t.nodeVoltages['m:A'] - 4.0909)).toBeLessThan(0.01);
   });
+  it('the overvoltage text says risk of overheating, not that the coil will overheat', () => {
+    const d = String((rig('solenoid-5v', 12).faults as { id: string; detail: string }[]).find((f) => f.id === 'solenoid-overvoltage-m')!.detail);
+    expect(d).toMatch(/risks overheating/);
+    expect(d).toMatch(/does not model heating/);
+    expect(d).not.toMatch(/would overheat|will overheat/);
+  });
 });

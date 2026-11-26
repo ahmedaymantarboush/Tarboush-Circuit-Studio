@@ -2066,7 +2066,7 @@ export function solveCircuitElectricalNetwork(
           id: `solenoid-overvoltage-${comp.id}`,
           severity: 'warning',
           title: `${comp.label ?? comp.id}: ${Math.abs(vDiff).toFixed(1)} V on a 5 V solenoid`,
-          detail: `The solenoid is rated 5 V (Adafruit product 2776) and draws ${(Math.abs(vDiff) / SOLENOID_R_OHM).toFixed(1)} A here, about ${(Math.abs(vDiff) / SOLENOID_R_OHM / 1.1).toFixed(1)} times its 1.1 A rated current. A real coil would overheat. Use the 5 V rail, or a series resistor or PWM.`,
+          detail: `The solenoid is rated 5 V (Adafruit product 2776) and draws ${(Math.abs(vDiff) / SOLENOID_R_OHM).toFixed(1)} A here, about ${(Math.abs(vDiff) / SOLENOID_R_OHM / 1.1).toFixed(1)} times its 1.1 A rated current. A real coil risks overheating (this simulator does not model heating or duty cycle). Use the 5 V rail, or a series resistor or PWM.`,
           nodeIds: [comp.id],
         });
       }
