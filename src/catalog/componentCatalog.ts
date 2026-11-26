@@ -332,7 +332,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'Photoresistor (GL5528 LDR)',
     'LDR-GL5528',
     'Passives & Power',
-    'Light-dependent resistor changing resistance from ~200kΩ (dark) to ~500Ω (bright light).',
+    'CdS light-dependent resistor: 8 to 20 kΩ at 10 lux, 1 MΩ minimum in the dark, gamma 0.7.',
     'axial-passive',
     82,
     46,
@@ -340,9 +340,9 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     twoPin('1', '2'),
     'resistor',
     'https://cdn.sparkfun.com/datasheets/Sensors/LightImaging/SEN-09088.pdf',
-    { DarkRes: '1 MΩ', LightRes10Lux: '10–20 kΩ' },
-    { resistance: 10000, lux: 400 },
-    [{ key: 'lux', label: 'Ambient Light (Lux)', kind: 'slider', min: 1, max: 2000, step: 10, unit: 'lx' }]
+    { DarkRes: '1 MΩ min (0 lux)', LightRes10Lux: '8 to 20 kΩ', Gamma: '0.7 (10 to 100 lux)', Power: '100 mW', Vmax: '150 V' },
+    { resistance: 10000, lux: 400, ldrR10Ohm: 14000, ldrGamma: 0.7 },
+    [{ key: 'lux', label: 'Ambient Light (Lux)', kind: 'slider', min: 0, max: 2000, step: 10, unit: 'lx' }]
   ),
   makePart(
     'thermistor-ntc',
