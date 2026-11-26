@@ -37,6 +37,14 @@ describe('unknown methods on library objects are loud', () => {
     expect(has(notices('esp32-s3', 'BLEDevice::init(""); BLEDevice::foo();', inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
     expect(has(notices('esp32-s3', 'BLEDevice::init(""); BLEScan* s = BLEDevice::getScan(); BLEScanResults r = s->start(1, false); r.foo();', inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
   });
+  it('BLE advertised device, address and UUID objects', () => {
+    const inc = '#include <BLEDevice.h>\n#include <BLEScan.h>\n#include <BLEAdvertisedDevice.h>';
+    const pre = 'BLEDevice::init(""); BLEScan* s = BLEDevice::getScan(); BLEScanResults r = s->start(1, false); BLEAdvertisedDevice d = r.getDevice(0);';
+    expect(has(notices('esp32-s3', `${pre} d.foo();`, inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
+    expect(has(notices('esp32-s3', `${pre} d.getAddress().foo();`, inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
+    expect(has(notices('esp32-s3', `${pre} d.getServiceUUID().foo();`, inc), /BLE\.foo\(\) is not implemented/)).toBe(true);
+    expect(has(notices('esp32-s3', `${pre} Serial.println(d.getName().c_str()); Serial.println(d.getRSSI()); Serial.println(d.getAddress().toString().c_str()); Serial.println(d.getServiceUUID().toString().c_str());`, inc), /BLE\./)).toBe(false);
+  });
   it('OLED: an unhandled method on a wired display is loud; drawing calls stay quiet', () => {
     const w = (id: string, a: [string, string], b: [string, string]) => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
     const run = (body: string) => {
