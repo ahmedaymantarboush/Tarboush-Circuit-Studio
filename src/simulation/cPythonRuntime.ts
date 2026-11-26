@@ -787,6 +787,47 @@ class CParser {
     if (t.value === 'for') {
       this.next();
       this.match('(');
+      {
+        // range-for: for (T x : arr) / for (T &x : arr) over an array, desugared to an indexed loop
+        const p0 = this.pos;
+        this.skipTypeQualifiers();
+        if (this.peek().type === 'id' && this.peek(1).value === ':') {
+          const words = this.tokens.slice(p0, this.pos).map((tk) => tk.value);
+          const vname = this.next().value;
+          this.next(); // ':'
+          const seq = this.parseExpr();
+          this.match(')');
+          const ri = `__ri${line}_${p0}`;
+          const idNode = { kind: 'id', name: ri } as ExprNode;
+          const elem = { kind: 'index', obj: seq, idx: idNode } as ExprNode;
+          const outerAliases = new Map(this.aliases);
+          const isRef = words.includes('&') && !words.includes('const');
+          const notVar = seq.kind !== 'id';
+          if (notVar) this.issues.push({ line, text: 'range-based for over something other than a plain array variable is not supported by the simulator: the loop does not run' });
+          let decl: StmtNode;
+          if (isRef && !notVar) {
+            this.aliases.set(vname, elem);
+            decl = { kind: 'expr', expr: { kind: 'num', value: 0 }, line };
+          } else {
+            this.aliases.delete(vname);
+            const plain = words.includes('char') && !words.includes('unsigned') && !words.includes('signed') && !words.includes('*');
+            const ty = varScalarType(words);
+            decl = { kind: 'var', name: vname, init: elem, line, ...(plain ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(!plain && widthKind(words) ? { wk: widthKind(words) } : {}) };
+          }
+          const inner = this.parseStmt() ?? { kind: 'block', body: [], line };
+          this.aliases = outerAliases;
+          const count = notVar ? ({ kind: 'num', value: 0 } as ExprNode) : ({ kind: 'bin', op: '/', left: { kind: 'call', callee: { kind: 'id', name: 'sizeof' }, args: [seq] }, right: { kind: 'call', callee: { kind: 'id', name: 'sizeof' }, args: [{ kind: 'index', obj: seq, idx: { kind: 'num', value: 0 } }] } } as ExprNode);
+          return {
+            kind: 'for',
+            init: { kind: 'var', name: ri, init: { kind: 'num', value: 0 }, line, ty: 'i' },
+            cond: { kind: 'bin', op: '<', left: idNode, right: count },
+            post: { kind: 'assign', op: '+=', target: idNode, value: { kind: 'num', value: 1 } },
+            body: { kind: 'block', body: [decl, inner], line },
+            line,
+          };
+        }
+        this.pos = p0;
+      }
       let init: StmtNode | undefined;
       if (this.peek().value !== ';') {
         if (this.isTypeStart()) {
@@ -3275,6 +3316,24 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     });
   }
 
+  private refBodyIds = new WeakMap<object, string>();
+  /** Reference parameters are copy-in/copy-out: say so loudly where that differs from a true alias. */
+  private checkRefAliasing(fn: { params: string[]; pref?: boolean[]; body: StmtNode[] }, argNodes: ExprNode[], scope: Map<string, any>): void {
+    const seen = new Set<string>();
+    let bodyText = this.refBodyIds.get(fn);
+    if (bodyText === undefined) { bodyText = JSON.stringify(fn.body); this.refBodyIds.set(fn, bodyText); }
+    fn.pref!.forEach((isRef, i) => {
+      const n = argNodes[i];
+      if (!isRef || !n) return;
+      const key = JSON.stringify(n);
+      if (seen.has(key)) this.libcFail('reference parameters', 'the same variable is passed to two reference parameters; the simulator copies values in and out, so the two names do not alias each other inside the function', 0);
+      seen.add(key);
+      if (n.kind === 'id' && !scope.has(n.name) && this.globalScope.has(n.name) && bodyText!.includes(`"kind":"id","name":${JSON.stringify(n.name)}`)) {
+        this.libcFail('reference parameters', `the global "${n.name}" is passed by reference and also used directly in the function; the simulator copies values in and out, so the two views can differ inside the function`, 0);
+      }
+    });
+  }
+
   private varType(name: string, scope: Map<string, any>): 'i' | 'f' | undefined {
     const k = `\u0000ty:${name}`;
     return scope.has(k) ? scope.get(k) : this.globalScope.get(k);
@@ -3853,6 +3912,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const local = new Scope();
         this.bindParams(userFn, local, picked!.args);
         const refIn = userFn.pref ? userFn.params.map((p) => local.get(p)) : [];
+        if (userFn.pref) this.checkRefAliasing(userFn, argNodes, scope);
         try {
           for (const st of userFn.body) {
             this.execSyncStmt(st, local);
