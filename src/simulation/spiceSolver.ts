@@ -110,6 +110,19 @@ interface Mosfet {
   kp: number;
 }
 
+/** 555-style timer pins (net indices). Latch and comparators follow the TI xx555 functional description. */
+interface Timer555 {
+  id: string;
+  label: string;
+  nVcc: number;
+  nTrig: number;
+  nThres: number;
+  nReset: number;
+  nCtrl: number;
+  nDisch: number;
+  srcK: number;
+}
+
 interface OpAmp {
   id: string;
   nP: number;
@@ -142,6 +155,8 @@ export interface SpiceMemoryState {
   inductorVoltages: Record<string, number>;
   /** Last accepted adaptive sub-step (s); warm start for the next frame. */
   adaptiveStepSec?: number;
+  /** 555 timer output latch (true = output high) per component id, kept between frames. */
+  timerOut?: Record<string, boolean>;
   simTimeSec: number;
   /** Live behavioral-part instances (SDK behavior.ts), keyed by component id. */
   behaviors: Record<string, PartBehavior>;
@@ -410,6 +425,7 @@ export function solveCircuitElectricalNetwork(
       sourceCurrentsMa: {},
     };
   }
+  const timerList: Timer555[] = [];
   const voltageSources: Array<{
     nodePos: number;
     voltage: number;
@@ -490,6 +506,12 @@ export function solveCircuitElectricalNetwork(
           ownerId: comp.id,
         });
       }
+    } else if (def.behavior === 'ne555' && comp.kind === 'ne555') {
+      // Real 555 (TI xx555 functional block diagram): comparators on THRES (> CTRL) and TRIG (< CTRL / 2) set or reset an
+      // output latch that drives OUT and turns the DISCH transistor on while the output is low.
+      const pk = (pin: string) => getNetIdx(pinEndpointKey(comp.id, pin));
+      timerList.push({ id: comp.id, label: `${comp.id}:OUT`, nVcc: pk('VCC'), nTrig: pk('TRIG'), nThres: pk('THRES'), nReset: pk('RESET'), nCtrl: pk('CTRL'), nDisch: pk('DISCH'), srcK: -1 });
+      voltageSources.push({ nodePos: pk('OUT'), voltage: 0, label: `${comp.id}:OUT`, ownerId: comp.id });
     } else if (def.behavior === 'ne555') {
       const freq = Math.max(0.2, Number(props.frequencyHz ?? 2));
       const amp = Number(props.amplitudeV ?? (comp.kind === 'siggen-node' ? 3.3 : 5.0));
@@ -575,6 +597,7 @@ export function solveCircuitElectricalNetwork(
   const sourceList = [...netSourceMap.entries()]
     .filter(([nIdx]) => nIdx > 0)
     .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label }));
+  for (const t of timerList) t.srcK = sourceList.findIndex((x) => x.label === t.label);
   // matrixSize is declared after the device lists below (op-amps add branch rows).
 
   // Shockley junctions (diode, LED, zener): the I(V) curve is pinned through the catalog's
@@ -776,6 +799,8 @@ export function solveCircuitElectricalNetwork(
     diodeGuess.set(`${b.id}:bc`, memory.diodeVoltages[`${b.id}:bc`] ?? 0);
   }
   const opampState = new Map<string, 'linear' | 'high' | 'low'>();
+  const timerState = new Map<string, boolean>();
+  if (!options.dcOp && memory.timerOut) for (const t of timerList) if (memory.timerOut[t.id] !== undefined) timerState.set(t.id, memory.timerOut[t.id]);
   let converged = false;
   let nodeV = new Array<number>(numNodes + 1).fill(0);
   let branchCurrents = new Array<number>(sourceList.length).fill(0);
@@ -814,6 +839,18 @@ export function solveCircuitElectricalNetwork(
     // Tiny leakage to GND ensures every floating node has a well-conditioned matrix
     for (let n = 1; n <= numNodes; n++) {
       G[n - 1][n - 1] += 1e-9;
+    }
+
+    // 555 timers: output level follows the latch (ideal, up to VCC), CTRL sits on the internal 5k divider (2/3 VCC open),
+    // DISCH is the discharge transistor to ground while the output is low (0.15 V at 8 mA, TI table: about 19 ohm).
+    for (const t of timerList) {
+      const high = timerState.get(t.id) === true;
+      if (t.srcK >= 0) sourceList[t.srcK].voltage = high ? Math.max(0, nodeV[t.nVcc] || 0) : 0;
+      if (t.nCtrl > 0 && t.nVcc > 0) {
+        stampResistor(t.nCtrl, t.nVcc, 5000);
+        stampResistor(t.nCtrl, 0, 10000);
+      }
+      if (!high && t.nDisch > 0) stampResistor(t.nDisch, 0, 19);
     }
 
     // Stamp independent voltage sources as MNA branch rows: v(node) = V, unknown = branch current.
@@ -1118,6 +1155,18 @@ export function solveCircuitElectricalNetwork(
       }
       void k;
     });
+    for (const t of timerList) {
+      const vCtrl = nextV[t.nCtrl];
+      const prev = timerState.get(t.id) === true;
+      let next = prev;
+      if (nextV[t.nReset] < 0.7) next = false; // RESET (active low) overrides TRIG, which overrides THRES
+      else if (nextV[t.nTrig] < vCtrl / 2) next = true;
+      else if (nextV[t.nThres] > vCtrl) next = false;
+      if (next !== prev || !timerState.has(t.id)) {
+        if (next !== prev) settled = false;
+        timerState.set(t.id, next);
+      }
+    }
 
     nodeV = nextV;
     branchCurrents = solved.slice(numNodes, numNodes + sourceList.length);
@@ -1205,6 +1254,7 @@ export function solveCircuitElectricalNetwork(
     dv: { ...memory.diodeVoltages },
     dg: new Map(diodeGuess),
     os: new Map(opampState),
+    ts: new Map(timerState),
   });
   const restoreReactive = (snap: ReturnType<typeof captureReactive>) => {
     // Fresh copies: after a restore the live records must not alias the snapshot,
@@ -1218,6 +1268,8 @@ export function solveCircuitElectricalNetwork(
     for (const [k, v] of snap.dg) diodeGuess.set(k, v);
     opampState.clear();
     for (const [k, v] of snap.os) opampState.set(k, v);
+    timerState.clear();
+    for (const [k, v] of snap.ts) timerState.set(k, v);
   };
   const hasReactive =
     !options.dcOp &&
@@ -1280,6 +1332,7 @@ export function solveCircuitElectricalNetwork(
     }
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
+  if (timerList.length > 0) { memory.timerOut = {}; for (const t of timerList) memory.timerOut[t.id] = timerState.get(t.id) === true; }
   for (const b of bjtList) {
     memory.diodeVoltages[`${b.id}:be`] = diodeGuess.get(`${b.id}:be`) ?? 0;
     memory.diodeVoltages[`${b.id}:bc`] = diodeGuess.get(`${b.id}:bc`) ?? 0;
