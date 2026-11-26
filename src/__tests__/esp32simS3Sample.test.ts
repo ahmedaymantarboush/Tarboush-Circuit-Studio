@@ -15,6 +15,9 @@ const D = process.env.ESP32SIM_DIR;
 const jitPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/jit.mjs');
 const FW = 'web/wasm/fw/public/';
 const PIN: Record<string, string> = { 'hello-bootloader.bin': '7efecb4df4463ece11ab286068a505ecd174f66fd4aacc53d887fcb9c18f0579', 'hello-ptable.bin': '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820', 'hello_world.bin': 'd9142e72453e8b71f6903f4dd869a4ee09c34d94cfafcb4f4309f8d2bf9040c9' };
+// The S3 mask ROM is pinned too (a stable third-party file). The wasm is NOT pinned: it is rebuilt locally, so its sha256 is printed in the measured line instead.
+const ROM = 'web/wasm/fw/esp32s3_rev0_rom.elf';
+const ROM_SHA = 'c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd';
 const need = ['web/wasm/esp32sim.wasm', 'web/wasm/fw/esp32s3_rev0_rom.elf', ...Object.keys(PIN).map((f) => FW + f)];
 const ok = !!D && need.every((f) => fs.existsSync(path.join(D, f))) && fs.existsSync(jitPath);
 if (!ok) console.warn('[esp32simS3Sample SKIPPED] set ESP32SIM_DIR to the pinned esp32sim checkout and install desktop/vendor/esp32sim/jit.mjs (npm run esp32sim:fetch)');
@@ -47,6 +50,7 @@ function s3Image(): Uint8Array {
 d('S3 sample firmware from ESP32SIM_DIR (nothing committed)', () => {
   it('the three files match their pinned sha256 (the checkout cannot drift silently)', () => {
     for (const [f, h] of Object.entries(PIN)) expect(sha(rd(FW + f)), f).toBe(h);
+    expect(sha(rd(ROM)), ROM).toBe(ROM_SHA);
   });
   it('the merged 8 MB image passes our validator, and a bad bootloader header is refused', () => {
     const t = { ...tupleFor('esp32-s3')!, flashMb: 8 };
@@ -60,12 +64,13 @@ d('S3 sample firmware from ESP32SIM_DIR (nothing committed)', () => {
   });
   it('boots on the real engine and prints on the console (usb), with no dropped bytes', async () => {
     const { emu } = await engine('none', 8);
-    emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), s3Image()); emu.boot(false);
+    const rom = rd(ROM); if (sha(rom) !== ROM_SHA) throw new Error(`${ROM}: sha256 ${sha(rom)} is not the pinned ${ROM_SHA}`);
+    emu.loadMerged!(rom, s3Image()); emu.boot(false);
     let usb = ''; let dropped = 0;
     for (let i = 0; i < 20; i++) { emu.run(4_000_000); const b = emu.takeSerial!(); dropped += b.dropped; for (const c of b.chunks) if (c.src === 'usb') usb += c.data; }
     expect(usb).toContain('ESP-ROM:esp32s3'); expect(dropped).toBe(0);
     expect(usb.length).toBeGreaterThan(400);
     expect(usb).toContain('Calling app_main()'); expect(usb).toContain('Hello world!'); expect(usb).toContain('This is esp32s3 chip with 2 CPU core(s)');
-    console.log(`[measured, Linux, one run] S3 hello sample: usb ${usb.length} chars in 80M cycles; app printed Hello world: ${usb.includes('Hello world!')}`);
+    console.log(`[measured, Linux, one run] S3 hello sample: usb ${usb.length} chars in 80M cycles; app printed Hello world: ${usb.includes('Hello world!')}; esp32sim.wasm sha256 ${sha(rd('web/wasm/esp32sim.wasm'))}; ROM sha256 ${ROM_SHA}`);
   }, 60_000);
 });
