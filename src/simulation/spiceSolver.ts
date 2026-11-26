@@ -229,6 +229,14 @@ function pinEndpointKey(nodeId: string, pinId: string): string {
   return `${nodeId}:${pinId}`;
 }
 
+/** Capacitor-like parts: capacitors and the passive piezo (a 5.5 nF ceramic disc, Murata PKM13EPYH4000-A0) share one transient stamp. */
+function isCapLike(comp: TcsComponent, def: ComponentDefinition): boolean {
+  return def.behavior === 'capacitor' || comp.kind === 'buzzer-passive';
+}
+function capFarads(comp: TcsComponent, props: Record<string, unknown>): number {
+  return comp.kind === 'buzzer-passive' ? Math.max(1e-12, Number(props.capacitanceNf ?? 5.5) * 1e-9) : Math.max(1e-9, Number(props.capacitanceUf ?? 10) * 1e-6);
+}
+
 function getEffectiveResistance(comp: TcsComponent, def: ComponentDefinition): number {
   const props = { ...def.defaultProps, ...(comp.props ?? {}) };
   if (comp.kind === 'ldr') {
@@ -1035,6 +1043,7 @@ export function solveCircuitElectricalNetwork(
         case 'buzzer':
         case 'dc-motor':
         case 'vibration-motor':
+          if (comp.kind === 'buzzer-passive') break; // a piezo disc is DC-open, like a capacitor
           u(pin('A'), pin('B'));
           break;
         case 'potentiometer':
@@ -1344,10 +1353,10 @@ export function solveCircuitElectricalNetwork(
         const nGnd = getNetIdx(pinEndpointKey(comp.id, 'GND'));
         stampResistor(nVcc, nSig, total * (1 - pos));
         stampResistor(nSig, nGnd, total * pos);
-      } else if (def.behavior === 'capacitor') {
+      } else if (isCapLike(comp, def)) {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
-        const cFarads = Math.max(1e-9, Number(props.capacitanceUf ?? 10) * 1e-6);
+        const cFarads = capFarads(comp, props);
         if (!options.dcOp) {
           // Trapezoidal companion (geq = 2C/h + history current); first step after a
           // breakpoint (no committed current) uses backward Euler (order 1).
@@ -1657,7 +1666,7 @@ export function solveCircuitElectricalNetwork(
       // (a first/backward-Euler step cannot ring, so skip the detector there).
       const trapUsed = [...compMap.values()].some(
         ({ comp, def }) =>
-          (def.behavior === 'capacitor' && memory.capacitorCurrents[comp.id] !== undefined) ||
+          (isCapLike(comp, def) && memory.capacitorCurrents[comp.id] !== undefined) ||
           (def.behavior === 'inductor' && memory.inductorCurrents[comp.id] !== undefined),
       );
       if (trapUsed) {
@@ -1695,7 +1704,7 @@ export function solveCircuitElectricalNetwork(
     for (const { comp, def } of compMap.values()) {
       if (sdkModels.has(comp.id)) continue;
       const props = { ...def.defaultProps, ...(comp.props ?? {}) };
-      if (def.behavior === 'capacitor') {
+      if (isCapLike(comp, def)) {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         const vNew = nodeV[nA] - nodeV[nB];
@@ -1703,7 +1712,7 @@ export function solveCircuitElectricalNetwork(
           memory.capacitorVoltages[comp.id] = vNew;
           memory.capacitorCurrents[comp.id] = 0; // no displacement current at the operating point
         } else {
-          const cFarads = Math.max(1e-9, Number(props.capacitanceUf ?? 10) * 1e-6);
+          const cFarads = capFarads(comp, props);
           const h = Math.max(1e-6, stepH);
           const vPrev = memory.capacitorVoltages[comp.id] ?? 0;
           const iPrev = memory.capacitorCurrents[comp.id];
@@ -1795,7 +1804,7 @@ export function solveCircuitElectricalNetwork(
     [...compMap.values()].some(({ comp, def }) => {
       const spec = sdkModels.get(comp.id);
       if (spec) return sdkUsesReactive(spec, comp.kind);
-      return def.behavior === 'capacitor' || def.behavior === 'inductor';
+      return isCapLike(comp, def) || def.behavior === 'inductor';
     });
   if (!hasReactive) {
     converged = solveOneStep(dtSec);
@@ -2029,7 +2038,7 @@ export function solveCircuitElectricalNetwork(
 
   // Update transient capacitor memory
   for (const { comp, def } of compMap.values()) {
-    if (def.behavior === 'capacitor') {
+    if (isCapLike(comp, def)) {
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
       const vc = nodeV[nA] - nodeV[nB];
@@ -2232,6 +2241,18 @@ export function solveCircuitElectricalNetwork(
             severity: 'warning',
             title: `${comp.label ?? comp.id}: ${vDiff.toFixed(1)} V on a 5 V active buzzer`,
             detail: `The sheet gives an operating range of about 3 to ${maxV} V (5 V optimum) and a 30 mA maximum current. ${vDiff.toFixed(1)} V is above the ${maxV} V upper end of that range, so a real buzzer may be damaged. The sheet gives no absolute maximum rating.`,
+            nodeIds: [comp.id],
+          });
+        }
+      } else if (comp.kind === 'buzzer-passive') {
+        // Murata PKM13EPYH4000-A0: a 5.5 nF disc, so no steady current (the stamp is a capacitor); nothing is added to the supply total, since only the small charge/discharge current of a drive signal flows.
+        const maxIn = Number(props.maxInputV ?? 15);
+        if (vDiff > maxIn) {
+          faults.push({
+            id: `buzzer-over-voltage-${comp.id}`,
+            severity: 'warning',
+            title: `${comp.label ?? comp.id}: ${vDiff.toFixed(1)} V on a piezo sounder`,
+            detail: `The Murata PKM13EPYH4000-A0 sheet gives a maximum input of ${maxIn} V o-p (peak to peak). ${vDiff.toFixed(1)} V is above it, so a real disc may be damaged.`,
             nodeIds: [comp.id],
           });
         }
