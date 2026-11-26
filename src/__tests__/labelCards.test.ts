@@ -71,6 +71,9 @@ describe('mfrc522-rfid card matches the code', () => {
     expect(/^- Pins in the catalog: (.*?)\. The ids are/m.exec(text)![1].split(', ')).toEqual(c.pins.map((p) => p.id));
     expect(partCoverage(c as never).level).toBe('firmware-api');
     expect(text).toContain('Sim notice');
+    expect(text).toContain('SDA on the sketch');
+    expect(text).toContain('UNVERIFIED');
+    expect(text).not.toMatch(/not checked|does not read the SPI pins/i);
     expect(text).not.toMatch(/nothing reads this part|Nothing in the simulator reads/i);
   });
 });
