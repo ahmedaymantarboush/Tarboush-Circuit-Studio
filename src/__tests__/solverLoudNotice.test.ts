@@ -77,4 +77,11 @@ describe('solver is loud about parts it cannot model', () => {
     expect(near(dual('lm358', 2).tel.nodeVoltages['u:OUT2'], 2, 0.01)).toBe(true);
     expect(near(dual('lm358', 1).tel.nodeVoltages['u:OUT1'], 2, 0.01)).toBe(true);
   });
+  it('lm741 clips near its own V+ pin: V+ 9 V, IN+ 12 V above the supply, IN- grounded drives the output to V+ - 1.5 V = 7.5 V (a V+/V- pin mix-up gives 3.5 V instead)', () => {
+    const { tel } = run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 9 } }, { id: 'v2', kind: 'power-5v', props: { voltage: 12 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'lm741' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }],
+      [wire('1', ['v', 'OUT'], ['u', 'V+']), wire('2', ['u', 'V-'], ['g', 'GND']), wire('3', ['v2', 'OUT'], ['u', 'IN+']), wire('4', ['u', 'IN-'], ['g', 'GND']),
+        wire('5', ['u', 'OUT'], ['rl', 'A']), wire('6', ['rl', 'B'], ['g', 'GND']), wire('7', ['v2', 'GND'], ['g', 'GND']), wire('8', ['v', 'GND'], ['g', 'GND'])]), 3);
+    expect(near(tel.nodeVoltages['u:OUT'], 7.5, 0.02)).toBe(true);
+  });
 });
