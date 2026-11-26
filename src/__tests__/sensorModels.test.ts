@@ -31,6 +31,8 @@ describe('DHT22 / AM2302: temperature and humidity reach the firmware library at
     const p = sample('avr-uno-lcd-servo');
     p.components.push({ id: 'dht1', kind: 'dht22', x: 0, y: 0, props: { temperatureC: 31.5, humidity: 64 } } as never);
     const board = p.boards[0];
+    // DATA on D2, powered from 5 V: the DHT library only answers a wired and powered sensor.
+    p.wires.push({ id: 'dh1', from: { nodeId: board.id, pinId: 'D2' }, to: { nodeId: 'dht1', pinId: 'SDA' } }, { id: 'dh2', from: { nodeId: board.id, pinId: '5V' }, to: { nodeId: 'dht1', pinId: 'VCC' } }, { id: 'dh3', from: { nodeId: board.id, pinId: 'GND' }, to: { nodeId: 'dht1', pinId: 'GND' } } as never);
     p.fileGroups[board.activeFileGroupId!] = [{ name: 'sketch.ino', content: `#include <DHT.h>
 DHT dht(2, DHT22);
 void setup() { Serial.begin(115200); dht.begin(); }
@@ -120,6 +122,53 @@ describe('NE555: real astable from the pins (RA, RB, C, thresholds 1/3 and 2/3 V
     p.wires.push(wire('3b', ['g', 'GND'], ['t', 'RESET']));
     const out = run(p, 200, 0.002).trace.map((t) => t.nodeVoltages['t:OUT']);
     expect(Math.max(...out.slice(5))).toBeLessThan(0.1);
+  });
+});
+
+describe('DHT22 noise reaches the firmware through the wired, powered sensor (merge of dht-wiring and noise)', () => {
+  const dhtSketch = (noise: boolean, wired = true) => {
+    const p = sample('avr-uno-lcd-servo');
+    p.components.push({ id: 'dht1', kind: 'dht22', x: 0, y: 0, props: { temperatureC: 31.5, humidity: 64 } } as never);
+    const board = p.boards[0];
+    if (wired) p.wires.push({ id: 'dh1', from: { nodeId: board.id, pinId: 'D2' }, to: { nodeId: 'dht1', pinId: 'SDA' } }, { id: 'dh2', from: { nodeId: board.id, pinId: '5V' }, to: { nodeId: 'dht1', pinId: 'VCC' } }, { id: 'dh3', from: { nodeId: board.id, pinId: 'GND' }, to: { nodeId: 'dht1', pinId: 'GND' } } as never);
+    p.simulation = { ...(p.simulation ?? {}), noise: { enabled: noise, seed: 7 } } as never;
+    p.fileGroups[board.activeFileGroupId!] = [{ name: 'sketch.ino', content: `#include <DHT.h>
+DHT dht(2, DHT22);
+void setup() { Serial.begin(115200); dht.begin(); }
+void loop() { Serial.print(dht.readTemperature()); Serial.print(" "); Serial.println(dht.readHumidity()); delay(2000); }
+` }] as never;
+    return serialOf(p, board.id, 400).serial.trim().split(/\r?\n/).map((l) => l.split(' ').map(Number));
+  };
+  it('noise off: exactly the set values every sample', () => {
+    for (const [t, h] of dhtSketch(false)) { expect(t).toBe(31.5); expect(h).toBe(64); }
+  });
+  it('noise on: readings vary, stay within repeatability, 0.1 resolution', () => {
+    const rows = dhtSketch(true);
+    expect(rows.length).toBeGreaterThan(5);
+    expect(new Set(rows.map((r) => r[1])).size).toBeGreaterThan(1); // humidity scatter (sigma 0.33) is wider than the 0.1 step; temperature (sigma 0.067) mostly rounds back
+    for (const [t, h] of rows) {
+      expect(Math.abs(t - 31.5)).toBeLessThanOrEqual(0.2 + 0.1 + 1e-9);
+      expect(Math.abs(h - 64)).toBeLessThanOrEqual(1 + 0.1 + 1e-9);
+      expect(Math.abs(t * 10 - Math.round(t * 10))).toBeLessThan(1e-6);
+    }
+  });
+  it('noise on but sensor not wired: still NaN, never a noisy value', () => {
+    for (const [t, h] of dhtSketch(true, false)) { expect(Number.isNaN(t)).toBe(true); expect(Number.isNaN(h)).toBe(true); }
+  });
+});
+
+describe('NE555 part: fixed-frequency square source (the RC astable network is not simulated)', () => {
+  it('50 percent duty at frequencyHz, high level 5 V', () => {
+    const p = circuit([
+      { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' },
+      { id: 't', kind: 'ne555', props: { frequencyHz: 5 } }, { id: 'r', kind: 'resistor', props: { resistance: 1e4 } },
+    ], [wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['g', 'GND'], ['t', 'GND']), wire('3', ['t', 'OUT'], ['r', 'A']), wire('4', ['r', 'B'], ['g', 'GND'])]);
+    const { trace } = run(p, 40, 0.01); // 0.4 s = two periods of 0.2 s
+    const v = (frame: number) => trace[frame].nodeVoltages['t:OUT'];
+    expect(v(4)).toBeGreaterThan(4.9);   // 0.05 s: phase 0.25, high half
+    expect(v(14)).toBeLessThan(0.1);     // 0.15 s: phase 0.75, low half
+    expect(v(24)).toBeGreaterThan(4.9);  // 0.25 s: next period
+    expect(v(34)).toBeLessThan(0.1);
   });
 });
 

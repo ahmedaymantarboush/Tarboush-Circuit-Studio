@@ -8,11 +8,16 @@ export const DHT22_REPEATABILITY_RH = 1;
 export const DHT22_SAMPLE_PERIOD_MS = 2000;
 
 /**
- * What the DHT library reads: the part's set values, plus seeded repeatability noise on a dht22 (AM2302) only when
+ * What the DHT library reads from the given (or first) sensor: the part's set values, plus seeded repeatability noise on a dht22 (AM2302) only when
  * project.simulation.noise.enabled. Every other sensor kind and the noise-off case return the set values untouched.
  */
-export function dhtReading(project: TcsProject, simTimeMs: number): { tempC: number; humidity: number } {
-  const dht = project.components.find((c) => c.kind === 'dht22' || c.kind === 'dht11');
+export function dhtReading(
+  project: TcsProject,
+  simTimeMs: number,
+  found?: TcsProject['components'][number]
+): { tempC: number; humidity: number } {
+  // `found` is the sensor the sketch actually reached (wired, powered); without it the first dht22/dht11 stands in.
+  const dht = found ?? project.components.find((c) => c.kind === 'dht22' || c.kind === 'dht11');
   const tempC = Number(dht?.props?.temperatureC ?? 24.5);
   const humidity = Number(dht?.props?.humidity ?? 52);
   const noise = project.simulation?.noise;
