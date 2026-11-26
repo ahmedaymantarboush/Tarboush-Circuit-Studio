@@ -63,4 +63,32 @@ describe('root registry + operations', () => {
     expect(names).not.toContain('node_modules');
     expect(names.length).toBeLessThanOrEqual(1);
   });
+  it.each([['.git/config'], ['.GIT/config'], ['src/.git/HEAD'], ['node_modules/x/index.js'], ['a\\node_modules\\b.js']])(
+    'read and write refuse %s', (p) => {
+    fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.git', 'config'), 'token=abc');
+    const reg = fr.createRegistry(); const id = reg.register(root);
+    expect(() => reg.read(id, p)).toThrow(/not allowed/);
+    expect(() => reg.write(id, p, 'x')).toThrow(/not allowed/);
+  });
+  it('still reads ordinary files whose names merely contain git', () => {
+    fs.writeFileSync(path.join(root, 'src', 'gitignore-notes.txt'), 'ok');
+    const reg = fr.createRegistry(); const id = reg.register(root);
+    expect(reg.read(id, 'src/gitignore-notes.txt')).toBe('ok');
+  });
+  it('scan skips .git, node_modules and symlinks, and returns sizes', () => {
+    const reg = fr.createRegistry(); const id = reg.register(root);
+    const r = reg.scan(id);
+    const paths = r.files.map((f: { path: string }) => f.path);
+    expect(paths).toContain('src/a.txt');
+    expect(paths.some((p: string) => /(^|\/)(\.git|node_modules)(\/|$)/.test(p))).toBe(false);
+    expect(paths).not.toContain('link-in');
+    expect(paths.every((p: string) => !p.startsWith('link-out'))).toBe(true);
+  });
+  it('scan enforces the total-bytes cap and the file-count cap', () => {
+    const big = fr.createRegistry({ maxTotalBytes: 3 }); const id = big.register(root);
+    expect(() => big.scan(id)).toThrow(/total size/);
+    const many = fr.createRegistry({ maxEntries: 1 }); const id2 = many.register(root);
+    expect(() => many.scan(id2)).toThrow(/too many files/);
+  });
 });

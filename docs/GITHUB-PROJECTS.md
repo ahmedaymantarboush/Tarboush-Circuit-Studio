@@ -37,6 +37,9 @@ Use a fine-grained personal access token, limited to the selected repositories, 
 - Main stores a root id mapped to `fs.realpath(root)`. Every later request carries `(rootId, relativePath)`.
 - `resolveInside(root, rel)`: reject absolute paths, drive letters, UNC paths, NUL bytes, `..` segments; join, then `realpath` the result (or its parent for new files) and require it to stay under the root real path. Symlinks that point outside the root are rejected.
 - Limits: max file size per read, max files and total size on the import scan; skip `node_modules`, `.git` internals in the scan list (git itself still reads `.git`).
+- `folder:read` and `folder:write` reject any path that has a `.git` or `node_modules` segment (case-insensitive, so `.GIT` on Windows or macOS is refused too). The list and the import scan skip them as well. Git operations read `.git` in the main process through isomorphic-git, never through these two calls.
+- The import scan (`scan`) stops with an error when it passes the file-count cap (5000) or the total-size cap (100 MB). It skips symlinks.
+- Accepted risk (TOCTOU): `resolveInside` checks the real path and the read or write happens a moment later. A local process that can already write inside the picked folder could swap a path for a symlink in that gap. v1 accepts this, because anything able to do that already has write access to the folder, and the check still blocks the renderer from naming a path outside the root.
 - Web: `showDirectoryPicker()` with the same relative-path rules inside our wrapper; otherwise hidden.
 
 ### IPC surface (allowlist, all inputs validated, no generic `invoke(channel, ...)` passthrough)

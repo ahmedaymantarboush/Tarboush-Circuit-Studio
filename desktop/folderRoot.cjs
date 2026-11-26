@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const SKIP_DIRS = new Set(['node_modules', '.git']);
-const DEFAULTS = { maxFileBytes: 5 * 1024 * 1024, maxEntries: 5000 };
+const DEFAULTS = { maxFileBytes: 5 * 1024 * 1024, maxEntries: 5000, maxTotalBytes: 100 * 1024 * 1024 };
 
 function invalid(msg) { return new Error(`invalid path: ${msg}`); }
 function outside() { return new Error('path is outside the project root'); }
@@ -40,6 +40,12 @@ function resolveInside(root, rel) {
   return real;
 }
 
+// Case-insensitive on purpose: Windows and default macOS volumes treat `.GIT` and `.git` as the same folder.
+function hasBlockedSegment(rel) {
+  return String(rel).replace(/\\/g, '/').split('/').some((seg) => SKIP_DIRS.has(seg.toLowerCase()));
+}
+function rejectBlocked(rel) { if (hasBlockedSegment(rel)) throw new Error('path is not allowed: .git and node_modules are off limits'); }
+
 function createRegistry(opts = {}) {
   const limits = { ...DEFAULTS, ...opts };
   const roots = new Map();
@@ -51,18 +57,38 @@ function createRegistry(opts = {}) {
       const dir = resolveOrRoot(id, rel);
       const out = [];
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (SKIP_DIRS.has(e.name)) continue;
+        if (SKIP_DIRS.has(e.name.toLowerCase())) continue;
         if (out.length >= limits.maxEntries) break;
         out.push({ name: e.name, dir: e.isDirectory() });
       }
       return out;
     },
+    // Import scan: walks the root (no symlinks, skips node_modules and .git) and stops at maxEntries files or maxTotalBytes.
+    scan(id) {
+      const rootDir = rootFor(id); const files = []; let total = 0; const stack = [''];
+      while (stack.length) {
+        const rel = stack.pop();
+        for (const e of fs.readdirSync(path.join(rootDir, rel), { withFileTypes: true })) {
+          if (SKIP_DIRS.has(e.name.toLowerCase()) || e.isSymbolicLink()) continue;
+          const r = rel ? `${rel}/${e.name}` : e.name;
+          if (e.isDirectory()) { stack.push(r); continue; }
+          if (!e.isFile()) continue;
+          const size = fs.statSync(path.join(rootDir, r)).size;
+          if (files.length + 1 > limits.maxEntries) throw new Error('import too large: too many files');
+          if (total + size > limits.maxTotalBytes) throw new Error('import too large: total size over the limit');
+          total += size; files.push({ path: r, size });
+        }
+      }
+      return { files, totalBytes: total };
+    },
     read(id, rel) {
+      rejectBlocked(rel);
       const p = resolveInside(rootFor(id), rel);
       if (fs.statSync(p).size > limits.maxFileBytes) throw new Error('file too large');
       return fs.readFileSync(p, 'utf8');
     },
     write(id, rel, text) {
+      rejectBlocked(rel);
       if (typeof text !== 'string') throw invalid('content must be text');
       if (Buffer.byteLength(text) > limits.maxFileBytes) throw new Error('file too large');
       fs.writeFileSync(resolveInside(rootFor(id), rel), text);
