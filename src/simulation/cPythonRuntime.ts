@@ -85,6 +85,7 @@ type StmtNode =
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
   | { kind: 'doWhile'; body: StmtNode; cond: ExprNode; line: number }
   | { kind: 'for'; init?: StmtNode; cond?: ExprNode; post?: ExprNode; body: StmtNode; line: number }
+  | { kind: 'switch'; expr: ExprNode; cases: Array<{ test?: ExprNode; body: StmtNode[] }>; line: number }
   | { kind: 'return'; value?: ExprNode; line: number }
   | { kind: 'break'; line: number }
   | { kind: 'continue'; line: number }
@@ -95,6 +96,8 @@ interface TaskFrame {
   ip: number;
   scope: Map<string, any>;
   loopKind?: 'while' | 'for' | 'doWhile';
+  /** A switch body: break leaves it, continue passes through to the enclosing loop. */
+  isSwitch?: boolean;
   cond?: ExprNode;
   post?: ExprNode;
   loopPhase?: 'cond' | 'body' | 'post';
@@ -626,6 +629,29 @@ class CParser {
         elseBranch = this.parseStmt() ?? { kind: 'block', body: [], line };
       }
       return { kind: 'if', cond, thenBranch, elseBranch, line };
+    }
+    if (t.value === 'switch' && this.peek(1).value === '(') {
+      this.next();
+      this.match('(');
+      const sexpr = this.parseExpr();
+      this.match(')');
+      this.match('{');
+      const cases: Array<{ test?: ExprNode; body: StmtNode[] }> = [];
+      while (this.peek().value !== '}' && this.peek().type !== 'eof') {
+        let test: ExprNode | undefined;
+        if (this.peek().value === 'case') { this.next(); test = this.parseExpr(); this.match(':'); }
+        else if (this.peek().value === 'default') { this.next(); this.match(':'); }
+        else if (cases.length === 0) { this.issues.push({ line: this.peek().line, text: 'statements before the first case of a switch never run' }); this.next(); continue; }
+        else { this.next(); continue; }
+        const cbody: StmtNode[] = [];
+        while (this.peek().value !== 'case' && this.peek().value !== 'default' && this.peek().value !== '}' && this.peek().type !== 'eof') {
+          const st = this.parseStmt();
+          if (st) { cbody.push(st); if (st.kind === 'var' && st.rest) cbody.push(...st.rest); }
+        }
+        cases.push({ test, body: cbody });
+      }
+      this.match('}');
+      return { kind: 'switch', expr: sexpr, cases, line };
     }
     if (t.value === 'while') {
       this.next();
@@ -2330,6 +2356,33 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** The statements a switch runs: from the matching case (or default) to the end, falling through. */
+  private switchStmts(stmt: { expr: ExprNode; cases: Array<{ test?: ExprNode; body: StmtNode[] }> }, scope: Map<string, any>): StmtNode[] {
+    const v = this.evalExpr(stmt.expr, scope);
+    let start = stmt.cases.findIndex((c) => {
+      if (!c.test) return false;
+      const t = this.evalExpr(c.test, scope);
+      return v instanceof CChar || t instanceof CChar ? charCode(v) === charCode(t) : v == t;
+    });
+    if (start < 0) start = stmt.cases.findIndex((c) => !c.test);
+    return start < 0 ? [] : stmt.cases.slice(start).flatMap((c) => c.body);
+  }
+
+  /** break / continue thrown from a nested block frame: unwind to the nearest loop (or switch for break). Returns true when handled. */
+  private unwindJump(task: CooperativeTask, sig: unknown): boolean {
+    const isBreak = sig instanceof BreakSignal;
+    if (!isBreak && !(sig instanceof ContinueSignal)) return false;
+    for (let i = task.stack.length - 1; i >= 0; i--) {
+      const fr = task.stack[i];
+      if (fr.loopKind || (isBreak && fr.isSwitch)) {
+        if (isBreak) task.stack.length = i;
+        else { task.stack.length = i + 1; fr.loopPhase = fr.post ? 'post' : 'cond'; }
+        return true;
+      }
+    }
+    return false;
+  }
+
   private stepTaskOnce(task: CooperativeTask): boolean {
     if (task.stack.length === 0) return true;
     const frame = task.stack[task.stack.length - 1];
@@ -2354,14 +2407,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         try {
           this.execStmt(stmt, frame.scope, task);
         } catch (sig) {
-          if (sig instanceof BreakSignal) {
-            task.stack.pop();
-            return task.stack.length === 0;
-          }
-          if (sig instanceof ContinueSignal) {
-            frame.loopPhase = frame.post ? 'post' : 'cond';
-            return false;
-          }
+          if (this.unwindJump(task, sig)) return task.stack.length === 0;
           throw sig;
         }
         return false;
@@ -2378,7 +2424,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return task.stack.length === 0;
     }
     const stmt = frame.stmts[frame.ip++];
-    this.execStmt(stmt, frame.scope, task);
+    try {
+      this.execStmt(stmt, frame.scope, task);
+    } catch (sig) {
+      if (this.unwindJump(task, sig)) return task.stack.length === 0;
+      throw sig;
+    }
     return false;
   }
 
@@ -2458,6 +2509,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           post: stmt.post,
           loopPhase: 'cond',
         });
+        return;
+      }
+      case 'switch': {
+        const stmts = this.switchStmts(stmt, scope);
+        if (stmts.length) task.stack.push({ stmts, ip: 0, scope: new Scope(scope as Scope), isSwitch: true });
         return;
       }
       case 'return': {
@@ -2978,6 +3034,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (this.evalExpr(stmt.cond, scope)) this.execSyncStmt(stmt.thenBranch, scope);
         else if (stmt.elseBranch) this.execSyncStmt(stmt.elseBranch, scope);
         return;
+      case 'switch': {
+        const sw = new Scope(scope as Scope);
+        try {
+          for (const st of this.switchStmts(stmt, sw)) this.execSyncStmt(st, sw);
+        } catch (sig) {
+          if (!(sig instanceof BreakSignal)) throw sig;
+        }
+        return;
+      }
       case 'return':
         throw new ReturnSignal(stmt.value ? this.evalExpr(stmt.value, scope) : undefined);
       case 'break':
