@@ -71,6 +71,23 @@ describe('worker runner factory', () => {
     port.onmessage({ data: { t: 'error', message: 'boom' } });
     expect(t.deps.slots.live()).toBe(0);
   });
+  it('a native worker error event terminates the worker and frees the slot', () => {
+    let port: any; let term = 0;
+    const t = mk({ createPort: () => (port = { postMessage() {}, onmessage: null, onerror: null, terminate() { term++; } }) });
+    const r: any = t.f(board, def, app)!;
+    port.onerror(new Error('script load failed'));
+    expect(term).toBe(1); expect(t.deps.slots.live()).toBe(0); expect(r.error()).not.toBeNull();
+  });
+  it('pinsFor throwing: no throw out of the factory, the worker is not created, no slot is held', () => {
+    const t = mk({ pinsFor: () => { throw new Error('bad pins'); } });
+    expect(() => t.f(board, def, app)).not.toThrow();
+    expect(t.f(board, def, app)).toBeNull();
+    expect(t.workers()).toBe(0); expect(t.deps.slots.live()).toBe(0);
+  });
+  it('getWasm throwing is also contained', () => {
+    const t = mk({ getWasm: () => { throw new Error('ipc'); } });
+    expect(t.f(board, def, app)).toBeNull(); expect(t.deps.slots.live()).toBe(0);
+  });
   it('dispose twice is harmless', async () => {
     const t = mk(); const r: any = t.f(board, def, app)!;
     await r.dispose(); await r.dispose();

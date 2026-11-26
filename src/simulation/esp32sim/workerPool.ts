@@ -33,7 +33,8 @@ export interface WorkerRunnerDeps {
 export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard, def: BoardDefinition, app: Uint8Array) => AsyncEsp32Runner | null {
   return (board, def, app) => {
     if (app.length === 0 || app.length > LIMITS.appBytes) return null;
-    const wasm = d.getWasm();
+    let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
+    try { wasm = d.getWasm(); pins = d.pinsFor(board, def); } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
     const release = d.slots.acquire(board.id);
     if (!release) return null;
@@ -45,7 +46,6 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       get onerror() { return port.onerror; }, set onerror(f) { port.onerror = f; },
       terminate: () => { release(); return port.terminate?.(); },
     };
-    const pins = d.pinsFor(board, def);
     try {
       return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, board: 'esp32c3', app, wasm, outputPins: pins.outputPins, inputPins: pins.inputPins });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
