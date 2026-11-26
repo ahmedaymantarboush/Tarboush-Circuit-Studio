@@ -89,3 +89,27 @@ describe('casts to unsigned', () => {
     expect(r.out).toEqual(['2147483647', '4294967295', '127', '70000']);
   });
 });
+
+describe('sprintf / snprintf', () => {
+  it('esp32-s3: formats ints, floats, strings, chars, hex and padding into a buffer', () => {
+    const r = run('esp32-s3', 'char b[64]; int n = sprintf(b, "%d|%5d|%-5d|%05d|%x|%X|%c|%s|%.2f|%8.3f|%u|%ld", 42, 42, 42, 42, 255, 255, \'A\', "hi", 3.14159, 2.5, -1, 123456L); Serial.println(b); Serial.println(n); char t[8]; int m = snprintf(t, sizeof(t), "value=%d", 123456); Serial.println(t); Serial.println(m);');
+    expect(r.out).toEqual(['42|   42|42   |00042|ff|FF|A|hi|3.14|   2.500|4294967295|123456', '63', 'value=1', '12']);
+    expect(r.notices).toEqual([]);
+  });
+  it('arduino-uno: %d is 16 bits, %ld is 32 bits, %u wraps to 16 bits, and %f prints ? (avr-libc default vfprintf)', () => {
+    const r = run('arduino-uno', 'char b[48]; sprintf(b, "%d|%ld|%u|%x|%f|%5.1f|", 70000L, 70000L, -1, -1, 1.5, 2.5); Serial.println(b); char c[16]; snprintf(c, sizeof(c), "%s-%d", "ab", 7); Serial.println(c);');
+    expect(r.out).toEqual(['4464|70000|65535|ffff|?|    ?|', 'ab-7']);
+  });
+  it('a char array argument works for %s, and an overflowing sprintf is loud and writes nothing', () => {
+    const r = run('esp32-s3', 'char name[8] = "bob"; char b[10]; sprintf(b, "hi %s", name); Serial.println(b); char s[4] = "xyz"; sprintf(s, "%d", 123456); Serial.println(s);');
+    expect(r.out).toEqual(['hi bob', 'xyz']);
+    expect(r.notices.some((x) => x.includes('sprintf'))).toBe(true);
+  });
+});
+
+describe('sprintf details', () => {
+  it('%ld wraps to signed 32 bits, %lu does not, and the result is NUL terminated over old contents', () => {
+    const r = run('arduino-uno', 'char b[32] = "abcdefgh"; sprintf(b, "%ld|%lu", 3000000000UL, 3000000000UL); Serial.println(b); sprintf(b, "x"); Serial.println(b); Serial.println(strlen(b));');
+    expect(r.out).toEqual(['-1294967296|3000000000', 'x', '1']);
+  });
+});
