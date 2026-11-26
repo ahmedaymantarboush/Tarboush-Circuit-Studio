@@ -194,6 +194,8 @@ export function exportSpiceNetlist(
       lines.push(`R_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.resistance ?? 220}`);
     } else if (def.behavior === 'capacitor') {
       lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.capacitanceUf ?? 10}u`);
+    } else if (c.kind === 'led-bar-graph') {
+      for (let n = 1; n <= 10; n++) lines.push(`D_${ref}_${n} ${getNet(c.id, `A${n}`)} ${getNet(c.id, `K${n}`)} D_${def.partNumber}`);
     } else if (def.behavior === 'led' || def.behavior === 'diode') {
       lines.push(`D_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'K')} D_${def.partNumber}`);
     } else if (def.behavior === 'bridge-rectifier') {
