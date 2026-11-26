@@ -203,7 +203,68 @@ const GenericIc: React.FC<ArtProps> = ({ def, selected }) => (
   </Svg>
 );
 
+/** HDSP-4830 style bar: ten separate segments, each one lit from its own telemetry (state.segments[i]). */
+const LedBar: React.FC<ArtProps> = ({ def, selected, state }) => {
+  const segs: { brightness?: number; lit?: boolean }[] = Array.isArray(state.segments) ? state.segments : [];
+  return (
+    <Svg def={def} selected={selected}>
+      <rect x={14} y={4} width={def.width - 28} height={def.height - 8} rx={4} fill="#0f172a" stroke="#475569" strokeWidth={1.5} />
+      {Array.from({ length: 10 }, (_, i) => {
+        const y = 18 + i * 16;
+        const sg = segs[i];
+        const lit = Boolean(sg?.lit);
+        const b = lit ? Math.max(0, Math.min(1, Number(sg?.brightness ?? 0))) : 0;
+        return (
+          <g key={i}>
+            <line x1={0} y1={y} x2={14} y2={y} stroke="#94a3b8" strokeWidth={2} />
+            <line x1={def.width - 14} y1={y} x2={def.width} y2={y} stroke="#94a3b8" strokeWidth={2} />
+            {lit && <rect x={20} y={y - 8} width={def.width - 40} height={16} rx={4} fill="#ef4444" fillOpacity={0.12 + 0.25 * b} />}
+            <rect data-seg={i + 1} data-lit={lit ? 'true' : 'false'} x={24} y={y - 5} width={def.width - 48} height={10} rx={2} fill={lit ? '#ef4444' : '#7f1d1d'} fillOpacity={lit ? 0.4 + 0.6 * b : 0.5} stroke={lit ? '#fecaca' : '#450a0a'} strokeWidth={0.6} />
+          </g>
+        );
+      })}
+    </Svg>
+  );
+};
+
+/** Piezo buzzers: sound waves are drawn only while the part is sounding (state.active). Active = sealed can, passive = bare disc. */
+const Buzzer: React.FC<ArtProps> = ({ def, selected, state, props, comp }) => {
+  const sounding = Boolean(state.active);
+  const isActive = comp.kind === 'buzzer-active';
+  const muted = props.soundEnabled === false;
+  const cx = 38, cy = 33;
+  const arc = (r: number) => {
+    const a = (d: number) => [cx + r * Math.cos((d * Math.PI) / 180), cy + r * Math.sin((d * Math.PI) / 180)];
+    const [x1, y1] = a(-70), [x2, y2] = a(-20);
+    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  };
+  return (
+    <Svg def={def} selected={selected}>
+      <line x1={0} y1={22} x2={16} y2={22} stroke="#94a3b8" strokeWidth={2.5} />
+      <line x1={60} y1={22} x2={def.width} y2={22} stroke="#94a3b8" strokeWidth={2.5} />
+      {isActive ? (
+        <g>
+          <circle cx={cx} cy={cy} r={24} fill="#0f172a" stroke="#475569" strokeWidth={2} />
+          <circle cx={cx} cy={cy} r={4} fill="#1e293b" stroke="#64748b" />
+          <text x={cx - 14} y={cy - 8} fontSize={9} fill="#e2e8f0" fontFamily="monospace" fontWeight={700}>+</text>
+        </g>
+      ) : (
+        <g>
+          <circle cx={cx} cy={cy} r={24} fill="#b45309" stroke="#78350f" strokeWidth={2} />
+          <circle cx={cx} cy={cy} r={15} fill="#d6b37c" stroke="#92400e" />
+          <circle cx={cx} cy={cy} r={4} fill="#92400e" />
+        </g>
+      )}
+      {sounding && [28, 34, 40].map((r, i) => <path key={r} data-sound-wave={i + 1} d={arc(r)} stroke="#38bdf8" strokeWidth={1.6} fill="none" strokeLinecap="round" opacity={muted ? 0.3 : 0.9 - i * 0.2} />)}
+      {sounding && muted && <line data-muted="true" x1={58} y1={52} x2={70} y2={40} stroke="#ef4444" strokeWidth={2} strokeLinecap="round" />}
+    </Svg>
+  );
+};
+
 const DEDICATED: Record<string, React.FC<ArtProps>> = {
+  'led-bar-graph': LedBar,
+  'buzzer-active': Buzzer,
+  'buzzer-passive': Buzzer,
   inmp441: Inmp441,
   max98357a: Max98357a,
   'ds3231-rtc': Ds3231,
