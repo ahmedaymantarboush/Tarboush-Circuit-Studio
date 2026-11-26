@@ -2,7 +2,7 @@ import {
   WL, WIFI_REASON, WIFI_AUTH_CODE,
   type RadioScenario, type RadioListener, type RadioEvent, type WifiState, type BleState,
   type PacketLogEntry, type PacketProto, type ScannedNetwork, type VirtualAp, type VirtualBlePeripheral,
-  type BleAdvReport, type GattCharacteristic, type BleRole,
+  type BleAdvReport, type GattCharacteristic, type BleRole, type HttpRequest,
 } from './types';
 
 /** Deterministic, virtual-time radio engine. generic-model / visual-only: see types.ts. */
@@ -166,15 +166,31 @@ class WifiApi {
     this.h.packet('rx', 'dns', host ? `DNS answer ${host.ip}` : 'DNS NXDOMAIN', { name });
     return host ? host.ip : null;
   }
-  httpRequest(method: string, host: string, path: string): { status: number; body: string; headers: Record<string, string>; latencyMs: number } | null {
+  private reqs: HttpRequest[] = [];
+  /** Requests the virtual hosts received (newest 200). Lets scenarios and tests check what firmware sent. */
+  requests(): HttpRequest[] { return [...this.reqs]; }
+  /** Tell the user something is not simulated. Logged as a packet row and emitted as a notice event. */
+  notice(message: string): void {
+    this.h.packet('tx', 'http', `NOT SIMULATED: ${message}`);
+    this.h.emit({ kind: 'notice', message, tMs: this.h.now() });
+  }
+  httpRequest(method: string, host: string, pathAndQuery: string, opts: { body?: string; headers?: Record<string, string> } = {}): { status: number; body: string; headers: Record<string, string>; latencyMs: number } | null {
     if (!this.online()) return null;
     const h = this.hostByName(host);
     if (!h) return null;
-    this.h.packet('tx', 'http', `${method} http://${host}${path}`);
+    const qi = pathAndQuery.indexOf('?');
+    const path = qi >= 0 ? pathAndQuery.slice(0, qi) : pathAndQuery;
+    const query = qi >= 0 ? pathAndQuery.slice(qi + 1) : '';
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(opts.headers ?? {})) headers[k.toLowerCase()] = v;
+    const body = opts.body ?? '';
+    const req: HttpRequest = { method, host, path, query, body, headers };
+    this.reqs.push(req); if (this.reqs.length > 200) this.reqs.shift();
+    this.h.packet('tx', 'http', `${method} http://${host}${path}${query ? '?' + query : ''}`, { query, bodyBytes: body.length, headers });
     const r = h.http?.[`${method} ${path}`];
-    const res = r ? { status: r.status, body: r.body, headers: r.headers ?? {} } : { status: 404, body: 'Not Found', headers: {} };
+    const res = r ? (r.respond ? r.respond(req) : { status: r.status, body: r.body, headers: r.headers }) : { status: 404, body: 'Not Found', headers: {} as Record<string, string> };
     this.h.packet('rx', 'http', `HTTP ${res.status} (${res.body.length} bytes)`);
-    return { ...res, latencyMs: h.latencyMs ?? 50 };
+    return { status: res.status, body: res.body, headers: res.headers ?? {}, latencyMs: h.latencyMs ?? 50 };
   }
   ntp(host: string): number | null {
     if (!this.online()) return null;

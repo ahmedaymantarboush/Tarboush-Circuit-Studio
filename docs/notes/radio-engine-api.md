@@ -39,3 +39,12 @@ radio.advance(ms)   // virtual time; nothing happens in real time
 - `HTTPClient begin/GET/POST/PUT/getString/getSize/end`: plain `http://` URLs against virtual hosts only. Returns -1 when Wi-Fi is down, the AP has no uplink, or the host is unknown; 404 for unknown paths. No TLS.
 - `WiFiClient connect/connected/stop`: reachability check only. There is no byte stream (print/read are no-ops).
 - Still not done: BLEClient connect/GATT from firmware, BLE server role, NimBLE API, MQTT. The panel states that MQTT and TLS are not simulated.
+
+## QA fixes (HTTP, WiFiClient, BLE strings)
+- POST/PUT/PATCH/DELETE send body and headers (`addHeader`) to the virtual host. A route can have `respond(req)`; `wifi.requests()` lists what hosts received.
+- `?query` is split off before route lookup and logged in the packet detail.
+- `https://` and port 443 are refused with -1/0 and a loud `notice` event (also a packet row "NOT SIMULATED", a protocol line and a `[SIM NOTICE]` serial line). No fake secure 200.
+- `HTTPClient::errorToString` / `http.errorToString` return the real arduino-esp32 text (-1 "connection refused", ... -11 "read Timeout"), empty for non-errors.
+- WiFiClient is a small byte stream: HTTP requests written with print/println/write get a response via available/read/readString/readStringUntil/peek; `HTTPClient::getStreamPtr` gives the response body as a stream. Any other protocol (MQTT, raw TCP) gets a loud notice and no reply.
+- BLE: `getAddress().toString()` and `getServiceUUID().toString()` return the address / UUID.
+- Packet logs keep the newest 2000 entries per face.

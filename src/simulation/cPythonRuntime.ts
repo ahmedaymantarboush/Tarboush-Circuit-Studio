@@ -162,6 +162,24 @@ const DEFAULT_RADIO_SCENARIO: RadioScenario = {
   ble: { peripherals: [{ address: 'AA:BB:CC:00:00:01', name: 'Virtual-HR-Sensor', rssi: -62, connectable: true, services: [{ uuid: '180d', characteristics: [{ uuid: '2a37', props: { read: true, notify: true }, value: [0, 72] }] }] }] },
 };
 
+/** Text from arduino-esp32 HTTPClient::errorToString (HTTPClient.cpp); empty for non-error codes. */
+function httpErrorToString(code: number): string {
+  switch (code) {
+    case -1: return 'connection refused';
+    case -2: return 'send header failed';
+    case -3: return 'send payload failed';
+    case -4: return 'not connected';
+    case -5: return 'connection lost';
+    case -6: return 'no stream';
+    case -7: return 'no HTTP server';
+    case -8: return 'too less ram';
+    case -9: return 'Transfer-Encoding not supported';
+    case -10: return 'Stream write error';
+    case -11: return 'read Timeout';
+    default: return '';
+  }
+}
+
 function preprocessCCode(raw: string): { code: string; defines: Map<string, string> } {
   const defines = new Map<string, string>();
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
@@ -1091,6 +1109,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       huart2: { __uart: 2 },
       WiFi: { __wifi: 1 },
       BLEDevice: { __bleDevice: 1 },
+      HTTPClient: { __httpStatic: 1 },
       Serial: { __serial: 1 },
       Serial1: { __serial: 1 },
       Serial2: { __serial: 1 },
@@ -2665,9 +2684,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'Adafruit_BME280':
         return { __bme280: true };
       case 'HTTPClient':
-        return { __http: true, host: '', path: '/', body: '', size: -1 };
+        return { __http: true, host: '', path: '/', body: '', size: -1, headers: {}, tls: false };
       case 'WiFiClient':
-        return { __wclient: true, up: false };
+        return { __wclient: true, up: false, host: '', port: 0, tx: '', rx: '', warned: false };
       case 'BLEScanResults':
         return { __bleResults: true, list: [] };
       case 'BLEAdvertisedDevice':
@@ -2691,6 +2710,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (e.kind === 'wifi-sta-connected') say('Wi-Fi connected', `${e.ssid} ch${e.channel}`);
         else if (e.kind === 'wifi-got-ip') say('Wi-Fi got IP', `${e.ip} gw ${e.gateway}`);
         else if (e.kind === 'wifi-sta-disconnected') say('Wi-Fi disconnected', `${e.ssid ?? '-'} reason ${e.reason}`);
+        else if (e.kind === 'notice') { say('Not simulated', e.message); this.callbacks.onSerialOut(`[SIM NOTICE] ${e.message}\r\n`); }
         else if (e.kind === 'wifi-scan-done') say('Wi-Fi scan done', `${e.networks.length} networks`);
       });
     }
@@ -2992,30 +3012,41 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'getDevice') return { __bleAdv: true, adv: obj.list[Number(args[0] ?? 0)] ?? null };
       return 0;
     }
+    if (obj.__bleAddr) return method === 'toString' ? obj.address : 0;
+    if (obj.__bleUuid) return method === 'toString' ? obj.uuid : 0;
     const a = obj.adv;
     switch (method) {
       case 'getName': return a?.name ?? '';
       case 'getRSSI': return a?.rssi ?? 0;
-      case 'getAddress': return { __bleAddr: a?.address ?? '', toString: () => a?.address ?? '' };
+      case 'getAddress': return { __bleAddr: true, address: a?.address ?? '' };
       case 'haveName': return a?.name ? 1 : 0;
       case 'haveServiceUUID': return a?.serviceUuids?.length ? 1 : 0;
-      case 'getServiceUUID': return a?.serviceUuids?.[0] ?? '';
+      case 'getServiceUUID': return { __bleUuid: true, uuid: a?.serviceUuids?.[0] ?? '' };
       default: return 0;
     }
   }
 
-  /** Arduino HTTPClient on the fake internet. Plain HTTP only; no TLS, no real network. */
+  /** Arduino HTTPClient on the fake internet. Plain HTTP only; https is refused with a loud notice. */
   private invokeHttp(obj: any, method: string, args: any[]): any {
     switch (method) {
       case 'begin': {
-        const m = /^https?:\/\/([^/:]+)(?::\d+)?(\/.*)?$/.exec(String(args[0] ?? ''));
-        obj.host = m ? m[1] : ''; obj.path = m?.[2] ?? '/'; obj.body = ''; obj.size = -1;
+        const url = String(args[0] ?? '');
+        const m = /^(https?):\/\/([^/:?]+)(?::\d+)?([/?].*)?$/.exec(url);
+        obj.tls = m?.[1] === 'https';
+        obj.host = m ? m[2] : ''; obj.path = m?.[3] ?? '/'; if (obj.path[0] === '?') obj.path = '/' + obj.path;
+        obj.body = ''; obj.size = -1; obj.headers = {};
         return m ? 1 : 0;
       }
-      case 'GET': case 'POST': case 'PUT': case 'sendRequest': {
+      case 'addHeader': obj.headers[String(args[0] ?? '')] = String(args[1] ?? ''); return 0;
+      case 'GET': case 'POST': case 'PUT': case 'PATCH': case 'DELETE': case 'sendRequest': {
         const verb = method === 'sendRequest' ? String(args[0] ?? 'GET') : method;
+        const payload = method === 'sendRequest' ? args[1] : args[0];
         const w = this.radioEngine().wifi;
-        const res = obj.host ? w.httpRequest(verb, obj.host, obj.path) : null;
+        if (obj.tls) {
+          w.notice('TLS is not simulated: https:// requests are refused (no fake secure 200). Use http:// against a virtual host.');
+          return -1;
+        }
+        const res = obj.host ? w.httpRequest(verb, obj.host, obj.path, { body: typeof payload === 'string' ? payload : '', headers: obj.headers }) : null;
         if (!res) return -1; // HTTPC_ERROR_CONNECTION_REFUSED
         this.simTimeMs += res.latencyMs; this.radioEngine();
         obj.body = res.body; obj.size = res.body.length;
@@ -3023,21 +3054,65 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'getString': return obj.body;
       case 'getSize': return obj.size;
-      case 'addHeader': case 'setTimeout': case 'setReuse': case 'setUserAgent': return 0;
+      case 'getStreamPtr': case 'getStream': return { __wclient: true, up: true, host: obj.host, port: 80, tx: '', rx: obj.body, warned: false };
+      case 'errorToString': return httpErrorToString(Number(args[0]));
+      case 'setTimeout': case 'setReuse': case 'setUserAgent': case 'setConnectTimeout': return 0;
       case 'end': obj.body = ''; return 0;
       default: return 0;
     }
   }
 
-  /** Arduino WiFiClient: only a reachability check against the fake internet (no byte stream yet). */
+  /** Arduino WiFiClient: a small byte stream. HTTP requests are answered by virtual hosts; other protocols get a loud notice. */
   private invokeWClient(obj: any, method: string, args: any[]): any {
+    const w = this.radioEngine().wifi;
+    const take = (n: number) => { const t = obj.rx.slice(0, n); obj.rx = obj.rx.slice(n); return t; };
+    const send = (text: string) => {
+      if (!obj.up) return;
+      obj.tx += text;
+      if (/^(GET|POST|PUT|PATCH|DELETE|HEAD) /.test(obj.tx)) {
+        const end = obj.tx.indexOf('\r\n\r\n');
+        if (end < 0) return;
+        const head = obj.tx.slice(0, end).split('\r\n');
+        const [verb, target] = head[0].split(' ');
+        const headers: Record<string, string> = {};
+        for (const l of head.slice(1)) { const i = l.indexOf(':'); if (i > 0) headers[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
+        const body = obj.tx.slice(end + 4);
+        obj.tx = '';
+        const host = Object.entries(headers).find(([k]) => k.toLowerCase() === 'host')?.[1] ?? obj.host;
+        const res = w.httpRequest(verb, host.split(':')[0], target ?? '/', { body, headers });
+        if (!res) { obj.rx += 'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n'; return; }
+        this.simTimeMs += res.latencyMs; this.radioEngine();
+        const text = res.status === 200 ? 'OK' : res.status === 404 ? 'Not Found' : '';
+        obj.rx += `HTTP/1.1 ${res.status} ${text}\r\nContent-Length: ${res.body.length}\r\n\r\n${res.body}`;
+      } else if (!obj.warned) {
+        obj.warned = true;
+        w.notice('Raw TCP is not simulated (only HTTP requests to virtual hosts). No reply will arrive for this data, for example MQTT.');
+      }
+    };
     switch (method) {
       case 'connect': {
-        const ip = this.radioEngine().wifi.resolve(String(args[0] ?? ''));
-        obj.up = ip !== null; return obj.up ? 1 : 0;
+        if (Number(args[1]) === 443) { w.notice('TLS is not simulated: connections to port 443 are refused.'); return 0; }
+        const ip = w.resolve(String(args[0] ?? ''));
+        obj.up = ip !== null; obj.host = String(args[0] ?? ''); obj.port = Number(args[1] ?? 80); obj.tx = ''; obj.rx = ''; obj.warned = false;
+        return obj.up ? 1 : 0;
       }
       case 'connected': return obj.up ? 1 : 0;
       case 'stop': obj.up = false; return 0;
+      case 'print': case 'println': case 'write': {
+        const v = args[0];
+        const text = (typeof v === 'number' && method === 'write' ? String.fromCharCode(v) : String(v ?? '')) + (method === 'println' ? '\r\n' : '');
+        send(text); return text.length;
+      }
+      case 'available': return obj.rx.length;
+      case 'read': { if (!obj.rx.length) return -1; return take(1).charCodeAt(0); }
+      case 'peek': return obj.rx.length ? obj.rx.charCodeAt(0) : -1;
+      case 'readString': return take(obj.rx.length);
+      case 'readStringUntil': {
+        const t = args[0]; const ch = typeof t === 'number' ? String.fromCharCode(t) : String(t ?? '\n');
+        const i = obj.rx.indexOf(ch);
+        return i < 0 ? take(obj.rx.length) : (() => { const r = take(i + 1); return r.slice(0, -1); })();
+      }
+      case 'flush': return 0;
       default: return 0;
     }
   }
@@ -3088,7 +3163,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
 
     if (obj.__wifi) return this.invokeWifi(method, args);
-    if (obj.__bleDevice || obj.__bleScan || obj.__bleResults || obj.__bleAdv) return this.invokeBle(obj, method, args);
+    if (obj.__bleDevice || obj.__bleScan || obj.__bleResults || obj.__bleAdv || obj.__bleAddr || obj.__bleUuid) return this.invokeBle(obj, method, args);
+    if (obj.__httpStatic) return method === 'errorToString' ? httpErrorToString(Number(args[0])) : 0;
     if (obj.__http) return this.invokeHttp(obj, method, args);
     if (obj.__wclient) return this.invokeWClient(obj, method, args);
 
