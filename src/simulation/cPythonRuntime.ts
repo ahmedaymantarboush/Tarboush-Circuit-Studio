@@ -3783,8 +3783,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'ledcWrite': {
         const r = this.ledcResolve(n(0));
         if (!r || r.setup.pin < 0) return 0;
-        this.ledcChannels.set(r.ch, { gpio: r.setup.pin, duty: n(1), resolutionBits: r.setup.bits });
-        this.ledcDrive(r.setup.pin, n(1), r.setup.bits, r.setup.freq);
+        // arduino-esp32 master esp32-hal-ledc.c ledcWrite: duty is a uint32 and is clamped to [0, 2^resolution] with a warning
+        const maxDuty = 2 ** r.setup.bits;
+        let duty = Math.trunc(n(1)) >>> 0;
+        if (duty > maxDuty) {
+          if (!this.unsupportedSeen.has(`ledcclamp:${r.ch}`)) {
+            this.unsupportedSeen.add(`ledcclamp:${r.ch}`);
+            this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `ledcWrite duty ${duty} was adjusted to ${maxDuty}`, detail: `The duty cannot exceed 2^resolution (${r.setup.bits} bits). A negative value counts as a very large unsigned number, so it clamps to the maximum.` });
+          }
+          duty = maxDuty;
+        }
+        this.ledcChannels.set(r.ch, { gpio: r.setup.pin, duty, resolutionBits: r.setup.bits });
+        this.ledcDrive(r.setup.pin, duty, r.setup.bits, r.setup.freq);
         return 0;
       }
       case 'ledcWriteTone': {
