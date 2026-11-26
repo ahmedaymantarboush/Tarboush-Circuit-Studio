@@ -29,7 +29,8 @@ export interface PeripheralBusCallbacks {
   onProtocolEvent: (ev: Omit<ProtocolEvent, 'id' | 'timeMs'>) => void;
   readPinVoltage: (pinIdOrGpio: string | number) => number;
   /** Re-solve the DC levels with the pin drives as they are right now, so a read straight after pinMode() sees the pull-up. */
-  refreshPinLevels?: () => void;
+  /** `driveKey` identifies the drives being solved: the host may skip the solve when the key and the solved circuit are unchanged since the last refresh. */
+  refreshPinLevels?: (driveKey?: string) => void;
   readDistanceCm?: () => number;
   /** DHT library read for a sensor on `pin` of the given type (11, 21 or 22): null when nothing valid answers (wrong pin, wrong type, unpowered). */
   readDht?: (pin: number, type: number) => { tempC: number; humidity: number } | null;
@@ -3002,6 +3003,30 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** Identity of the drives of this board as they are now: equal keys mean the same solve. */
+  private driveKey(): string {
+    let k = '';
+    for (const id in this.pinDrives) { const d = this.pinDrives[id]; k += `${id}=${d.mode}${d.digitalHigh ? 1 : 0}${d.pwmDuty}${d.dacVoltage ?? ''};`; }
+    return `${this.board.id}|${k}`;
+  }
+
+  /** digitalRead: the internal LED and pins that are not on the header read as before. A pin the sketch drives (output or PWM) is solved with the drive just
+   *  written (cached while drives and circuit are unchanged), so a loaded or shorted output reads the pin voltage (AVR PINx / GPIO_IN show the pin, not the
+   *  latch). A host without the callback reads the last solved level. Input pins read as before. */
+  private arduinoDigitalRead(gpio: number): number {
+    if (gpio === NO_LED || (this.boardDef.internalLed && gpio === this.boardDef.internalLed.gpio)) return this.readGpioDigital(gpio);
+    const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
+    const p = this.boardDef.pins.find((x) => x.gpioNumber === gpio);
+    // only the board's declared LED pin (builtInLedGpio, e.g. the Pico 2 LED on GPIO25, not on the header and with no internalLed entry) reads back its drive:
+    // nothing outside can load it. Any other pin that is not on the header keeps the normal missing-pin behaviour.
+    if (d && !p && gpio === this.boardDef.builtInLedGpio && (d.mode === 'output' || d.mode === 'pwm')) return d.digitalHigh ? 1 : 0;
+    if (d && p && (d.mode === 'output' || d.mode === 'pwm')) {
+      this.callbacks.refreshPinLevels?.(this.driveKey()); // the engine always provides it; a host without it reads the last solved level
+      return this.callbacks.readPinVoltage(p.id) >= 1.65 ? 1 : 0;
+    }
+    return this.readGpioDigital(gpio);
+  }
+
   private readGpioDigital(gpio: number): number {
     if (gpio === INVALID_PIN) return 0;
     if (gpio === NO_LED) { this.noLedNote(); return 0; }
@@ -4809,12 +4834,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'pinMode': {
         const pin = Number(args[0]);
         const mode = Number(args[1]);
+        const wasDriven = ['output', 'pwm'].includes(this.pinDrives[`${this.board.id}:GPIO${pin}`]?.mode ?? '');
         this.setGpioState(pin, {
           mode: mode === 1 ? 'output' : mode === 2 ? 'input_pullup' : 'input',
           digitalHigh: false,
           pwmDuty: 0,
         });
-        if (mode === 2) this.callbacks.refreshPinLevels?.();
+        if (mode === 2 || (mode === 0 && wasDriven)) this.callbacks.refreshPinLevels?.(this.driveKey()); // leaving a drive: the stale solved level must not be read
         return 0;
       }
       case 'digitalWrite': {
@@ -4824,7 +4850,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       }
       case 'digitalRead':
-        return this.readGpioDigital(Number(args[0]));
+        return this.arduinoDigitalRead(Number(args[0]));
       case 'analogRead': {
         if (this.isEsp8266()) {
           // esp8266 core_esp8266_wiring_analog.cpp: pin 17 (A0) or 0 reads the ADC (10 bit); any other pin is digitalRead(pin) * 1023.
