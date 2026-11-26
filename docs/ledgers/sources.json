@@ -1105,6 +1105,86 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Digital out switches when a potentiometer-set extreme value is passed; analog out is the amplified microphone signal and the guide says the signal is inverted (a loud sound reads a low voltage). Pinout is an image on the page, not readable text, so the pin order is unverified. No supply range or dB scale. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Texas Instruments SN74HC00 datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc00.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (14-pin), supply 2 to 6 V, VIH/VIL, VOH/VOL for ic-74hc00 (NAND). Referenced not copied; parameters only."
+    },
+    {
+      "name": "Texas Instruments SN74HC04 datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc04.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (14-pin), supply 2 to 6 V, VIH/VIL, VOH/VOL for ic-74hc04 (NOT). Referenced not copied; parameters only."
+    },
+    {
+      "name": "Texas Instruments SN74HC08 datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc08.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (14-pin), supply 2 to 6 V, VIH/VIL, VOH/VOL for ic-74hc08 (AND). Referenced not copied; parameters only."
+    },
+    {
+      "name": "Texas Instruments SN74HC32 datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc32.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (14-pin), supply 2 to 6 V, VIH/VIL, VOH/VOL for ic-74hc32 (OR). Referenced not copied; parameters only."
+    },
+    {
+      "name": "Texas Instruments SN74HC86 datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/sn74hc86.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (14-pin), supply 2 to 6 V, VIH/VIL, VOH/VOL for ic-74hc86 (XOR). Referenced not copied; parameters only."
+    },
+    {
+      "name": "onsemi MC14017B decade counter datasheet",
+      "url": "https://www.onsemi.com/pdf/datasheet/mc14017b-d.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Block diagram pin numbers for ic-cd4017 (CLOCK 14, CLOCK ENABLE 13, RESET 15, Q0 3, Q1 2, Q2 4, Q3 7, Q4 10, Q5 1, Q6 5, Q7 6, Q8 9, Q9 11, Cout 12, VDD 16, VSS 8) and supply 3.0 to 18 V. Same function as the TI CD4017B; used because the fetched TI text has no pin table. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Texas Instruments CD4017B / CD4022B datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/cd4017b.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Catalog link for ic-cd4017. The fetched text held the packaging pages only (no pin table, no supply figure read). Referenced not copied."
+    },
+    {
+      "name": "Texas Instruments CD74HC4067 / CD74HCT4067 datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/cd74hc4067.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "24-pin pin table (COMMON I/O 1, I7..I0 2-9, S0 10, S1 11, GND 12, S3 13, S2 14, E 15, I15..I8 16-23, VCC 24), supply 2 to 6 V, RON 70 ohm typ at 4.5 V. Referenced not copied; parameters only."
+    },
+    {
+      "name": "VS1838B infrared receiver datasheet (copy on uelectronics.com)",
+      "url": "https://uelectronics.com/wp-content/uploads/2017/06/VS1838B-Infrared-Receiver.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Operating voltage 2.7 to 5.5 V, carrier 38 kHz, quiescent current 0.8 mA typ, VOL 0.2 V typ / 0.4 V max and VOH 4.5 V min at 5 V. The pin assignment is a drawing not in the text. Referenced not copied; parameters only."
+    },
+    {
+      "name": "NetSonic VS1838b datasheet and pinout page",
+      "url": "https://netsonic.fi/en/vs1838b-ir-remote-control-infrared-receiver-datasheet-and-pinout/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin 1 OUT, pin 2 GND, pin 3 VCC (secondary source; the same page later calls pin three the output, so it is not fully consistent). Referenced not copied."
     }
   ]
 }
