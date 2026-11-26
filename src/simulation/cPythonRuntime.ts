@@ -97,7 +97,7 @@ type StmtNode =
   | { kind: 'return'; value?: ExprNode; line: number }
   | { kind: 'break'; line: number }
   | { kind: 'continue'; line: number }
-  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[]; line: number };
+  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[]; line: number };
 
 interface TaskFrame {
   stmts: StmtNode[];
@@ -170,6 +170,14 @@ function ptrArith(op: string, l: unknown, r: unknown): CPtr | number | undefined
   if (op === '-' && isP(l) && typeof r === 'number') { const [a, o] = base(l); return new CPtr(a, o - Math.trunc(r)); }
   if (op === '-' && isP(l) && isP(r)) { const [a, o] = base(l); const [b, q] = base(r); if (a === b) return o - q; }
   return undefined;
+}
+
+/** A string literal or C string used as a pointer: its characters (codes plus the NUL), remembering the string so p - s can be told apart. */
+function strToCharArray(str: string): any[] {
+  const a: any[] = Array.from(str, (c) => mkChar(c.charCodeAt(0)));
+  a.push(0);
+  for (const [k, v] of [['__esz', 1], ['__float', false], ['__chr', true], ['__src', str]] as const) Object.defineProperty(a, k, { value: v, enumerable: false, configurable: true });
+  return a;
 }
 
 class CChar {
@@ -647,6 +655,7 @@ class CParser {
         const params: string[] = [];
         const ptypes: Array<ValKind | undefined> = [];
         const defaults: Array<ExprNode | undefined> = [];
+        const pptr: boolean[] = [];
         while (this.peek().value !== ')' && this.peek().type !== 'eof') {
           if (this.peek().value === 'void' && this.peek(1).value === ')') {
             this.next();
@@ -660,6 +669,7 @@ class CParser {
             params.push(this.next().value);
             ptypes.push(this.peek().value === '[' ? undefined : scalarKind(pWords));
             defaults.push(undefined);
+            pptr.push(pWords.includes('*'));
           }
           if (this.peek().value === '[') {
             while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
@@ -679,7 +689,7 @@ class CParser {
           // a default given only on the prototype (declared above, defined below) still applies
           const pd = this.protoDefaults.get(protoKey);
           const merged = defaults.map((d, i) => d ?? pd?.[i]);
-          return { kind: 'fn', name: fnName, params, ptypes, ...(merged.some(Boolean) ? { defaults: merged } : {}), retTy: scalarKind(retWords), body: block.body, line };
+          return { kind: 'fn', name: fnName, params, ptypes, ...(pptr.some(Boolean) ? { pptr } : {}), ...(merged.some(Boolean) ? { defaults: merged } : {}), retTy: scalarKind(retWords), body: block.body, line };
         }
         // Forward prototype; skip ';'
         if (defaults.some(Boolean)) this.protoDefaults.set(protoKey, defaults);
@@ -1436,9 +1446,9 @@ const SERIAL_BUF = 4096;
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private userGlobals = new Set<string>();
   private camera?: VirtualCamera;
-  private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[] }>();
+  private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[] }>();
   /** Every definition of an overloaded function name (the same name with different parameter lists). */
-  private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[] }>>();
+  private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[] }>>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
   private pinDrives: Record<string, McuPinDriveState> = {};
@@ -1529,7 +1539,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
-        const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, retTy: stmt.retTy, body: stmt.body };
+        const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, pptr: stmt.pptr, retTy: stmt.retTy, body: stmt.body };
         const list = this.overloads.get(stmt.name) ?? [];
         list.push(def);
         this.overloads.set(stmt.name, list);
@@ -3056,7 +3066,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * Choose the definition of a user function for a call: by argument count (default arguments fill the tail), then by how well each
    * argument's kind fits the parameter (int, float, char, text/pointer). Returns the arguments with defaults filled in.
    */
-  private pickOverload(name: string, argNodes: ExprNode[], args: any[], scope: Map<string, any>): { fn: { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; retTy?: ValKind; body: StmtNode[] }; args: any[] } | undefined {
+  private pickOverload(name: string, argNodes: ExprNode[], args: any[], scope: Map<string, any>): { fn: { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[] }; args: any[] } | undefined {
     const cands = this.overloads.get(name);
     if (!cands || !cands.length) return undefined;
     const fits = cands.filter((c) => args.length <= c.params.length && c.params.every((_, i) => i < args.length || c.defaults?.[i]));
@@ -3110,6 +3120,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return Number(l) >> Number(r);
   }
 
+  /** True for an expression that is a C string pointer: a string literal, a pointer variable, c_str(), or pointer arithmetic on one of those. */
+  private isStrPtrNode(n: ExprNode, scope: Map<string, any>): boolean {
+    if (n.kind === 'str') return !n.value.startsWith('\u0000');
+    if (n.kind === 'id') return scope.has(`\u0000ptr:${n.name}`) || this.globalScope.has(`\u0000ptr:${n.name}`);
+    if (n.kind === 'call' && n.callee.kind === 'member') return n.callee.prop === 'c_str';
+    if (n.kind === 'bin' && (n.op === '+' || n.op === '-')) return this.isStrPtrNode(n.left, scope);
+    return false;
+  }
+
   /** True when an id node currently holds a pointer or array (used to find the pointer side of p + n). */
   private pointerLike(n: ExprNode, scope: Map<string, any>): boolean {
     if (n.kind === 'bin' && (n.op === '+' || n.op === '-')) return this.pointerLike(n.left, scope) || this.pointerLike(n.right, scope);
@@ -3118,8 +3137,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return v instanceof CPtr || Array.isArray(v);
   }
 
-  private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
+  private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined>; pptr?: boolean[] }, local: Scope, args: any[]): void {
     fn.params.forEach((p, idx) => {
+      if (fn.pptr?.[idx]) local.declare(`\u0000ptr:${p}`, true);
       const k = fn.ptypes?.[idx];
       local.declare(p, cloneStruct(this.ck(k, args[idx] ?? 0)));
       if (k === 'c') local.declare(`\u0000char:${p}`, true);
@@ -3339,8 +3359,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.op === '-') return -Number(v);
         if (expr.op === '+') return +Number(v);
         if (expr.op === '~') return ~Number(v);
-        if ((expr.op === '++' || expr.op === '--') && expr.arg.kind === 'id' && (v instanceof CPtr || Array.isArray(v))) {
-          return this.assignVar(expr.arg.name, ptrArith(expr.op === '++' ? '+' : '-', v, 1), scope); // ++p moves the pointer
+        if ((expr.op === '++' || expr.op === '--') && expr.arg.kind === 'id' && (v instanceof CPtr || Array.isArray(v) || typeof v === 'string')) {
+          return this.assignVar(expr.arg.name, ptrArith(expr.op === '++' ? '+' : '-', typeof v === 'string' ? new CPtr(strToCharArray(v), 0) : v, 1), scope); // ++p moves the pointer
         }
         if ((expr.op === '++' || expr.op === '--') && expr.arg.kind === 'id') {
           const next = Number(v) + (expr.op === '++' ? 1 : -1);
@@ -3354,8 +3374,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'postfix': {
         if (expr.arg.kind === 'id') {
           const oldv = this.lookupVar(expr.arg.name, scope);
-          if (oldv instanceof CPtr || Array.isArray(oldv)) {
-            this.assignVar(expr.arg.name, ptrArith(expr.op === '++' ? '+' : '-', oldv, 1), scope); // p++ moves the pointer, yields the old one
+          if (oldv instanceof CPtr || Array.isArray(oldv) || typeof oldv === 'string') {
+            this.assignVar(expr.arg.name, ptrArith(expr.op === '++' ? '+' : '-', typeof oldv === 'string' ? new CPtr(strToCharArray(oldv), 0) : oldv, 1), scope); // p++ moves the pointer, yields the old one
             return oldv;
           }
           const old = Number(this.lookupVar(expr.arg.name, scope));
@@ -3381,8 +3401,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (u) { l = u[0]; r = u[1]; }
         }
         if (expr.op === '+' || expr.op === '-') {
+          // a C string used as a pointer (literal, const char* variable, c_str()): pointer arithmetic, not String concatenation
+          if (typeof l === 'string' && typeof r === 'number' && this.isStrPtrNode(expr.left, scope)) l = new CPtr(strToCharArray(l), 0);
+          else if (expr.op === '+' && typeof r === 'string' && typeof l === 'number' && this.isStrPtrNode(expr.right, scope)) r = new CPtr(strToCharArray(r), 0);
+          else if (expr.op === '-' && l instanceof CPtr && typeof r === 'string' && (l.arr as any).__src === r) return l.off;
           const pa = ptrArith(expr.op, l, r);
           if (pa !== undefined) return pa;
+        }
+        if (['<', '<=', '>', '>=', '==', '!='].includes(expr.op) && ((l instanceof CPtr && typeof r === 'string' && (l.arr as any).__src === r) || (r instanceof CPtr && typeof l === 'string' && (r.arr as any).__src === l))) {
+          l = l instanceof CPtr ? l.off : 0; r = r instanceof CPtr ? r.off : 0; // p == s where p walks the string s
         }
         if (['<', '<=', '>', '>=', '==', '!='].includes(expr.op) && (l instanceof CPtr || r instanceof CPtr) && (l instanceof CPtr || Array.isArray(l)) && (r instanceof CPtr || Array.isArray(r))) {
           // compare pointers by element offset (same array)
@@ -3429,6 +3456,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if ((expr.op === '/=' || expr.op === '%=') && Number(rVal) === 0) {
             const isF = expr.op === '/=' && (this.isFloatExpr(expr.target, scope) || this.isFloatExpr(expr.value, scope));
             return this.assignVar(expr.target.name, isF ? Number(cur) / 0 : (this.intDivByZero(), cur), scope);
+          }
+          if ((expr.op === '+=' || expr.op === '-=') && typeof cur === 'string' && typeof rVal === 'number' && this.isStrPtrNode(expr.target, scope)) {
+            return this.assignVar(expr.target.name, ptrArith(expr.op[0], new CPtr(strToCharArray(cur), 0), rVal), scope);
           }
           if ((expr.op === '+=' || expr.op === '-=') && (cur instanceof CPtr || Array.isArray(cur)) && typeof rVal === 'number') {
             return this.assignVar(expr.target.name, ptrArith(expr.op[0], cur, rVal), scope); // p += n moves the pointer
