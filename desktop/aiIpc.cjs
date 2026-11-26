@@ -5,6 +5,10 @@
 // Secure-store behaviour on Windows and macOS is unverified (tested only with a fake safeStorage).
 const { createTokenStore } = require('./tokenStore.cjs');
 const { redact, redactError } = require('./redact.cjs');
+const nodeDns = require('node:dns');
+const nodeNet = require('node:net');
+const nodeHttp = require('node:http');
+const nodeHttps = require('node:https');
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/';
 const PROVIDERS = new Set(['gemini', 'openai-compat']);
@@ -40,6 +44,67 @@ function isPrivateHost(h) {
   const bare = host.replace(/\.+$/, '');
   return bare !== host || bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local') || bare.endsWith('.internal');
 }
+// A resolved IP (not a hostname string). Anything not globally routable is refused: this is what stops DNS
+// rebinding, where a public-looking name resolves to a private address.
+function isPrivateIp(ip) {
+  const a = String(ip).toLowerCase();
+  const m = a.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const [o1, o2] = [Number(m[1]), Number(m[2])];
+    return o1 === 0 || o1 === 10 || o1 === 127 || (o1 === 169 && o2 === 254) || (o1 === 172 && o2 >= 16 && o2 <= 31)
+      || (o1 === 192 && o2 === 168) || o1 >= 224 || (o1 === 100 && o2 >= 64 && o2 <= 127);
+  }
+  if (a.includes(':')) {
+    if (a === '::' || a === '::1') return true;
+    if (a.startsWith('::ffff:')) return true; // IPv4-mapped: refuse outright, never unwrap
+    return /^f[cd]/.test(a) || /^fe[89ab]/.test(a); // ULA fc00::/7, link-local fe80::/10
+  }
+  return false;
+}
+
+// A fetch-shaped transport that pins DNS: the hostname is resolved once, every result must be a public IP, and the
+// connection goes to that pinned IP through a custom lookup, so the TLS stack never resolves the name again (SNI and
+// the Host header still carry the hostname). Rebinding to a private address after a public answer gets nothing.
+function createPinnedFetch({ resolveImpl, httpImpl = nodeHttp, httpsImpl = nodeHttps } = {}) {
+  const resolve = resolveImpl || ((h) => nodeDns.promises.lookup(h, { all: true, verbatim: true }));
+  return function pinnedFetch(url, init = {}) {
+    const u = new URL(url);
+    const mod = u.protocol === 'http:' ? httpImpl : httpsImpl;
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    return Promise.resolve()
+      .then(async () => {
+        const opts = { method: init.method || 'GET', headers: init.headers || {} };
+        if (u.protocol === 'https:' && nodeNet.isIP(host) === 0 && !LOOPBACK.has(u.hostname)) {
+          const raw = await resolve(host);
+          const list = (Array.isArray(raw) ? raw : [raw]).map((x) => (typeof x === 'string' ? { address: x, family: nodeNet.isIP(x) } : x));
+          if (list.length === 0 || list.some((x) => !x || isPrivateIp(x.address))) throw new Error('That server name resolves to a private network address, which is not allowed.');
+          const first = list[0];
+          opts.lookup = (_h, _o, cb) => cb(null, first.address, first.family);
+          opts.servername = host;
+        }
+        return opts;
+      })
+      .then((opts) => new Promise((done, fail) => {
+        const req = mod.request(u, opts, (res) => {
+          const chunks = [];
+          let n = 0;
+          res.on('data', (c) => {
+            n += c.length;
+            if (n > MAX_RESPONSE) req.destroy(Object.assign(new Error('The reply was too large.'), { name: 'AiResponseError' }));
+            else chunks.push(c);
+          });
+          res.on('end', () => done(new Response(Buffer.concat(chunks), { status: res.statusCode, headers: res.headers })));
+          res.on('error', fail);
+        });
+        const onAbort = () => req.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        if (init.signal) { if (init.signal.aborted) onAbort(); else init.signal.addEventListener('abort', onAbort, { once: true }); }
+        req.on('error', fail);
+        if (init.body !== undefined) req.write(init.body);
+        req.end();
+      }));
+  };
+}
+
 function checkBase(baseUrl) {
   const b = parseUrl(baseUrl);
   const loop = b.protocol === 'http:' && LOOPBACK.has(b.hostname);
@@ -121,7 +186,9 @@ async function readLimited(res, max) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImpl = globalThis.fetch }) {
+function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImpl, resolveImpl }) {
+  // Default transport is the DNS-pinning one; an injected fetchImpl (tests) bypasses pinning on purpose.
+  const transport = fetchImpl || createPinnedFetch({ resolveImpl });
   const stores = new Map();
   const store = (p) => {
     if (!stores.has(p)) stores.set(p, createTokenStore({ safeStorage, userDataDir, blobName: `ai-key-${p}.bin`, validate: (v) => { if (v.length > 1000 || !/^[\x21-\x7e\n]+$/.test(v)) throw new Error('Invalid key.'); return v; } }));
@@ -149,7 +216,7 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
     inflight.set(a.requestId, ctl);
     const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
-      const res = await fetchImpl(url, { method: a.method, headers, body: a.method === 'POST' ? (a.body ?? '') : undefined, redirect: 'error', signal: ctl.signal });
+      const res = await transport(url, { method: a.method, headers, body: a.method === 'POST' ? (a.body ?? '') : undefined, redirect: 'error', signal: ctl.signal });
       const len = Number(res.headers?.get?.('content-length'));
       if (Number.isFinite(len) && len > MAX_RESPONSE) throw new Error('The reply was too large.');
       const text = await readLimited(res, MAX_RESPONSE);
@@ -197,4 +264,4 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
   }
 }
 
-module.exports = { registerAiIpc, CHANNELS, GEMINI_BASE, isPrivateHost, MAX_RESPONSE };
+module.exports = { registerAiIpc, CHANNELS, GEMINI_BASE, isPrivateHost, isPrivateIp, createPinnedFetch, MAX_RESPONSE };
