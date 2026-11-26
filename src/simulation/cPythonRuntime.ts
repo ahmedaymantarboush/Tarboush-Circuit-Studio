@@ -120,6 +120,52 @@ interface CooperativeTask {
 }
 
 /**
+ * avr-libc dtostrf digits (avr-libc 1.7.1 libc/stdlib dtoa_prf.c and ftoa_engine.S, opened; later versions UNVERIFIED): the double is a 32-bit float,
+ * the engine keeps at most 8 significant digits (digits = prec + 1 + exponent, clamped to 1..8), rounds half up on the exact value of the float,
+ * and dtoa_prf fills every further place with '0'. When the first digit sits one place past the last printed one, a 5 or more prints 1 there.
+ */
+function avrDtostrf(val: number, prec: number): string {
+  const dv = new DataView(new ArrayBuffer(4));
+  dv.setFloat32(0, val);
+  const bits = dv.getUint32(0);
+  const neg = (bits >>> 31) === 1;
+  const be = (bits >>> 23) & 0xff;
+  const frac = bits & 0x7fffff;
+  const mant = BigInt(be === 0 ? frac : frac | 0x800000);
+  const e2 = (be === 0 ? 1 : be) - 150; // value = mant * 2^e2
+  let digits: string; // exact decimal digits, no leading zeros
+  let pointShift: number; // number of digits after the decimal point in `digits`
+  if (mant === 0n) { digits = '0'; pointShift = 0; }
+  else if (e2 >= 0) { digits = (mant << BigInt(e2)).toString(); pointShift = 0; }
+  else { digits = (mant * 5n ** BigInt(-e2)).toString(); pointShift = -e2; }
+  let exp = mant === 0n ? 0 : digits.length - 1 - pointShift;
+  const count = Math.max(1, Math.min(8, prec + 1 + exp));
+  let buf = digits.slice(0, count).padEnd(count, '0').split('');
+  let carry = false;
+  if (mant !== 0n && digits.length > count && digits.charCodeAt(count) >= 53) {
+    let i = count - 1;
+    for (; i >= 0; i--) {
+      if (buf[i] === '9') buf[i] = '0';
+      else { buf[i] = String.fromCharCode(buf[i].charCodeAt(0) + 1); break; }
+    }
+    if (i < 0) { buf = ['1', ...buf.slice(0, count - 1).map(() => '0')]; buf.push('0'); exp += 1; carry = true; }
+  }
+  let nd = prec + 1 + exp;
+  if (carry && buf[0] === '1') nd -= 1;
+  nd = Math.max(1, Math.min(8, nd));
+  let out = neg ? '-' : '';
+  const top = exp > 0 ? exp : 0;
+  const cell = (p: number): string => (p <= exp && p > exp - nd && exp - p < buf.length ? buf[exp - p] : '0');
+  for (let p = top; p >= -prec; p--) {
+    if (p === -1) out += '.';
+    out += cell(p);
+  }
+  if (prec === 0) out = out.replace('.', '');
+  if (exp === -prec - 1 && (buf[0] > '5' || (buf[0] === '5' && !carry))) out = out.slice(0, -1) + '1';
+  return out;
+}
+
+/**
  * Lexical scope chain. A block's scope sees (and assigns to) its parents' variables; `declare` creates a new
  * (possibly shadowing) variable. Plain `Map` copies lost every assignment made inside an `if` / loop body.
  */
@@ -4877,9 +4923,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             }
           }
         } else {
-          const prec = Math.max(0, Math.min(20, Math.trunc(n(2))));
+          const rawPrec = Math.trunc(n(2));
+          if (!(rawPrec >= 0 && rawPrec <= 40)) return this.libcFail(name, 'the precision must be between 0 and 40 (the library takes an unsigned char; a larger one would overflow the buffer)', 0);
           const v = n(0);
-          text = Number.isFinite(v) ? v.toFixed(prec) : Number.isNaN(v) ? 'nan' : v > 0 ? 'inf' : '-inf';
+          if (Number.isNaN(v)) text = 'nan';
+          else if (!Number.isFinite(v)) text = v > 0 ? 'inf' : '-inf';
+          else text = avrDtostrf(v, rawPrec);
           if (Math.abs(w) > text.length) text = w < 0 ? text.padEnd(-w) : text.padStart(w);
         }
         if (text.length + 1 > dst.length) return this.libcFail(name, `would write ${text.length + 1} bytes into a ${dst.length}-byte buffer; nothing was written`, 0);
