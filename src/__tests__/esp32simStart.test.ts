@@ -271,3 +271,14 @@ describe('badge identity: engineKind and engineName change together on fallback'
     expect(r.engineKind).toBe('generic-hex'); expect(r.engineName).toMatch(/limited|generic/i); expect(r.engineName).not.toMatch(/esp32sim/i);
   });
 });
+
+describe('badge identity on the image-refusal fallback path', () => {
+  it('a fallback that arrives already labelled esp32sim is relabelled as a pair when the image is refused', () => {
+    const stale: any = fakeRunner('esp32sim engine (generic model, not cycle-exact hardware)'); stale.engineKind = 'esp32sim';
+    const f = makeEsp32simFactory({ createPrimary: () => { throw new Error('must not start'); }, createFallback: () => stale });
+    const bad = board(image({ magic: 0x7f }));
+    const r = f(bad, getBoardDefinition('esp32-c3'), cb)!;
+    expect(r.engineKind).toBe('generic-hex');
+    expect(r.engineName).toMatch(/limited|generic/i); expect(r.engineName).not.toMatch(/esp32sim/i);
+  });
+});
