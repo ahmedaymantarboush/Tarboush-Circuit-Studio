@@ -1,5 +1,5 @@
 import type { CircuitTelemetry, TcsProject } from '../../types/circuit';
-import type { AiOperation, AiSettings, ChatMessage, FileEdit } from './types';
+import type { AiOperation, AiReply, AiSettings, ChatMessage, FileEdit } from './types';
 import type { GeminiContent } from './gemini';
 import { createProvider, legacyProvider, type AiProvider } from './provider';
 import { SYSTEM_INSTRUCTION, catalogReference, projectContext } from './prompt';
@@ -100,13 +100,27 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
   };
 
   let repairs = 0;
+  let cutOffRetried = false;
   let reads = 0; // rounds spent reading files; repairs have their own budget
   const visibleLen = new Map<string, number>(); // characters in the complete lines the model saw, per clipped file
   const visibleLines = new Map<string, number>(); // complete lines the model saw, per clipped file
   const truncated = new Set<string>(); // files shown to the model clipped at MAX_FILE_CHARS
   for (let round = 1; round <= MAX_ROUNDS + MAX_REPAIRS; round++) {
     onStatus?.(round === 1 ? 'Thinking…' : repairs && round > 1 ? 'Fixing problems in the proposal…' : `Reading files (round ${round})…`);
-    const { reply, raw } = await provider.generate({ system, contents, temperature: settings.temperature, model: settings.model, signal });
+    let out: { reply: AiReply; raw: string };
+    try {
+      out = await provider.generate({ system, contents, temperature: settings.temperature, model: settings.model, signal });
+    } catch (e) {
+      // Token limit hit: ask once for a smaller reply. A second cut-off is reported as it is.
+      if (!(e as { cutOff?: boolean })?.cutOff || cutOffRetried) throw e;
+      cutOffRetried = true;
+      const last = contents[contents.length - 1];
+      const note = 'Your previous reply was cut off by the token limit. Reply again with a SMALLER response: fewer operations, targeted edits instead of whole-file rewrites, and say in "message" what you left for a follow-up request.';
+      if (last?.role === 'user') last.parts.push({ text: note });
+      else contents.push({ role: 'user', parts: [{ text: note }] });
+      continue;
+    }
+    const { reply, raw } = out;
     const requested = [...new Set((reply.requestFiles ?? []).map(canon))].filter((p) => !attempted.has(p));
     const ops = reply.operations ?? [];
     const blind = blindPaths(ops);
