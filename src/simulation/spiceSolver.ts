@@ -141,6 +141,8 @@ interface Timer555 {
 
 interface OpAmp {
   id: string;
+  /** Catalog component this channel belongs to (ids may contain colons, so it is stored, not parsed out of `id`). */
+  compId: string;
   nP: number;
   nM: number;
   nOut: number;
@@ -810,6 +812,7 @@ export function solveCircuitElectricalNetwork(
       }
       opampList.push({
         id: comp.id,
+        compId: comp.id,
         nP: getNetIdx(pinEndpointKey(comp.id, pP)),
         nM: getNetIdx(pinEndpointKey(comp.id, pM)),
         nOut: getNetIdx(pinEndpointKey(comp.id, pO)),
@@ -821,6 +824,7 @@ export function solveCircuitElectricalNetwork(
       if (def.pins.some((p) => p.id === 'OUT2')) {
         opampList.push({
           id: `${comp.id}:2`,
+          compId: comp.id,
           nP: getNetIdx(pinEndpointKey(comp.id, 'IN2+')),
           nM: getNetIdx(pinEndpointKey(comp.id, 'IN2-')),
           nOut: getNetIdx(pinEndpointKey(comp.id, 'OUT2')),
@@ -1622,12 +1626,12 @@ export function solveCircuitElectricalNetwork(
   // Open-collector output that is high (transistor off) with nothing pulling it up: it floats and reads about 0 V. Tell the user why.
   for (const o of opampList) {
     if (o.openCollector && o.nOut > 0 && opampState.get(o.id) === 'high' && Math.abs(nodeV[o.nOut]) < 0.05) {
-      const owner = o.id.split(':')[0];
+      const owner = o.compId;
       faults.push({
-        id: `open-collector-floating-${owner}${o.id.includes(':') ? '-2' : ''}`,
+        id: `open-collector-floating-${owner}${o.id === owner ? '' : '-2'}`,
         severity: 'warning',
         title: `${owner}: open-collector output has no pull-up`,
-        detail: 'The comparator output is high, which means the output transistor is off and the pin floats. Add a pull-up resistor from the output to the supply, or it reads 0 V.',
+        detail: 'Output released but still near 0 V: the comparator wants the output high, so the output transistor is off. Check that a pull-up resistor goes from the output to the supply and that its supply is on.',
         nodeIds: [owner],
       });
     }
