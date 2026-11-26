@@ -45,6 +45,10 @@ describe('variadic functions', () => {
     const g = 'int two(int n, ...) { va_list a, b; va_start(a, n); va_copy(b, a); int x = va_arg(a, int); int y = va_arg(b, int); va_end(a); va_end(b); return x * 10 + y; }';
     expect(run(U, g, 'Serial.println(two(1, 4));').out).toEqual(['44']);
   });
+  it('va_copy after one va_arg keeps the position', () => {
+    const g = 'int mid(int n, ...) { va_list a, b; va_start(a, n); int x = va_arg(a, int); va_copy(b, a); int y = va_arg(b, int); int z = va_arg(a, int); va_end(a); va_end(b); return x * 100 + y * 10 + z; }';
+    expect(run(U, g, 'Serial.println(mid(2, 1, 2));').out).toEqual(['122']);
+  });
   it('a va_list can be handed to a helper', () => {
     const g = 'int take(va_list ap) { return va_arg(ap, int); } int first(int n, ...) { va_list ap; va_start(ap, n); int v = take(ap); va_end(ap); return v; }';
     expect(run(U, g, 'Serial.println(first(1, 42));').out).toEqual(['42']);
