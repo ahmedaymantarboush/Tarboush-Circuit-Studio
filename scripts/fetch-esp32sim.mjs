@@ -1,17 +1,46 @@
 // Optional engine add-on: builds the pinned esp32sim (MIT) to WebAssembly into desktop/vendor/esp32sim (git-ignored).
 //   node scripts/fetch-esp32sim.mjs            install (needs git, rustup with wasm32-unknown-unknown, sh)
+//   node scripts/fetch-esp32sim.mjs --roms    only (re)install the verified mask ROMs; safe to re-run after a failed or partial download
+//   node scripts/fetch-esp32sim.mjs --help    describe what is downloaded
 //   node scripts/fetch-esp32sim.mjs --status   print whether a matching build is installed (exit 0 either way)
 // The app runs without it: S3/ESP32 then use the built-in interpreter and say so.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { validatePin, checkPatches, installStatus, sha256File } from './esp32sim-lib.mjs';
+
+const ROM_HELP = `esp32sim mask ROMs (Espressif esp-rom-elfs, Apache-2.0; never committed, never bundled in the app)
+  What: the two Xtensa chip ROMs the engine runs real firmware against.
+    esp32s3_rev0_rom.elf   ESP32-S3 mask ROM,        949,552 bytes   (used for ESP32-S3 boards)
+    esp32_rev300_rom.elf   classic ESP32 mask ROM,   857,500 bytes   (used for classic ESP32 boards)
+  Download: one archive of about 4.9 MB (esp-rom-elfs release 20260528, 17 files). Only these two files are kept, about 1.8 MB on disk.
+  Checked before anything is used: archive size cap and SHA-256, bounded unpack, then each file's size, SHA-256 and ELF structure,
+  all against the values pinned in engines/esp32sim/pin.json. Hosts: github.com and GitHub release asset hosts, https only.
+  Installed to: <dest>/roms (default desktop/vendor/esp32sim/roms), replaced atomically; a failed run leaves the old install.
+  ROMs are not used by the app yet (the ESP32-S3 and classic boards still run on the built-in interpreter).`;
+if (process.argv.includes('--help') || process.argv.includes('-h')) { console.log(`usage: node scripts/fetch-esp32sim.mjs [--roms | --status | --help]\n\n${ROM_HELP}`); process.exit(0); }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const engineDir = path.join(root, 'engines', 'esp32sim');
 const dest = process.env.ESP32SIM_DEST || path.join(root, 'desktop', 'vendor', 'esp32sim');
 const pin = validatePin(JSON.parse(fs.readFileSync(path.join(engineDir, 'pin.json'), 'utf8')));
+
+const rom = createRequire(import.meta.url)('../desktop/esp32simRom.cjs');
+// Mask ROMs: pinned release, archive hash and per-ELF hashes from pin.json (never from the download); bounded size, strict
+// tar reader, atomic install into <dest>/roms. The upstream fetch script is not used: it has no size or link limits.
+async function acquireRoms() {
+  const policy = rom.validatePolicy(pin.romElfs);
+  const romDir = path.join(dest, 'roms');
+  try { for (const n of Object.keys(policy.files)) rom.loadRom(romDir, n, policy); console.log(`mask ROMs already installed and verified in ${romDir}`); return; } catch { /* fetch below */ }
+  const files = rom.extractRoms(await rom.downloadArchive(policy), policy);
+  rom.installRoms(romDir, files, policy);
+  console.log(`mask ROMs (esp-rom-elfs ${policy.release}) verified and installed to ${romDir}`);
+}
+if (process.argv.includes('--roms')) {
+  try { await acquireRoms(); process.exit(0); } catch (e) { console.error(`ROM install refused: ${e.message}`); process.exit(1); }
+}
 
 if (process.argv.includes('--status')) {
   const s = installStatus(pin, dest);
@@ -40,7 +69,6 @@ run('git', ['reset', '--quiet', '--hard', pin.commit], src);
 run('git', ['clean', '-fdq'], src);
 if (out('git', ['rev-parse', 'HEAD'], src) !== pin.commit) { console.error('checked-out commit does not match the pin'); process.exit(1); }
 for (const p of pin.patches) run('git', ['apply', '--whitespace=nowarn', path.join(engineDir, p.file)], src);
-run('sh', ['tools/fetch-rom-elfs.sh', 'web/wasm/fw'], src);
 run('sh', ['tools/wasm-build.sh'], src);
 
 fs.mkdirSync(dest, { recursive: true });
@@ -54,3 +82,4 @@ for (const o of pin.outputs) {
 }
 fs.writeFileSync(path.join(dest, 'install.json'), JSON.stringify({ name: pin.name, commit: pin.commit, license: pin.license, patchSha256: pin.patches.map((p) => p.sha256), files, accuracyLabel: pin.accuracyLabel, builtAt: new Date().toISOString() }, null, 2) + '\n');
 console.log(`installed esp32sim to ${dest}`);
+try { await acquireRoms(); } catch (e) { console.error(`ROM install refused (engine installed without ROMs): ${e.message}`); process.exit(1); }

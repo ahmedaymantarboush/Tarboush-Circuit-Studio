@@ -4,9 +4,43 @@
   "commit": "b27f72a06f2c162ac75c7ddb5daa16a274abd05a",
   "license": "MIT",
   "patches": [
-    { "file": "patches/0001-wasm-gpio-pin-bridge-abi.patch", "sha256": "5f6f66f55bf8178d86530836c29dc8e099e6c5529ff7672e7328de829f4b2570" }
+    {
+      "file": "patches/0001-wasm-gpio-pin-bridge-abi.patch",
+      "sha256": "5f6f66f55bf8178d86530836c29dc8e099e6c5529ff7672e7328de829f4b2570"
+    }
   ],
-  "romElfs": { "license": "Apache-2.0", "source": "Espressif esp-rom-elfs, fetched by the upstream tools/fetch-rom-elfs.sh, never committed" },
-  "outputs": ["web/wasm/esp32sim.wasm", "web/wasm/jit.mjs"],
+  "romElfs": {
+    "license": "Apache-2.0",
+    "source": "Espressif esp-rom-elfs release archive; same release, archive hash and per-ELF hashes as the pinned esp32sim tools/fetch-rom-elfs.sh. Never committed.",
+    "release": "20260528",
+    "hosts": [
+      "github.com",
+      "objects.githubusercontent.com",
+      "release-assets.githubusercontent.com"
+    ],
+    "tarball": {
+      "sha256": "caa463d3cbef2430a5a35847c1d9f2f152403b17a802050927ff60c8da54fe46",
+      "maxBytes": 8388608,
+      "expandedMaxBytes": 16777216
+    },
+    "files": {
+      "esp32s3_rev0_rom.elf": {
+        "chip": "esp32s3",
+        "machine": 94,
+        "size": 949552,
+        "sha256": "c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd"
+      },
+      "esp32_rev300_rom.elf": {
+        "chip": "esp32",
+        "machine": 94,
+        "size": 857500,
+        "sha256": "920b70635440517866aab2230964a570d2cf2b676658d93c52fbac108c1cca31"
+      }
+    }
+  },
+  "outputs": [
+    "web/wasm/esp32sim.wasm",
+    "web/wasm/jit.mjs"
+  ],
   "accuracyLabel": "generic-model"
 }
