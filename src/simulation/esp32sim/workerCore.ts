@@ -1,6 +1,7 @@
 // Worker side of the async pin layer. Transport-agnostic: `post` sends to the main thread.
 import { Esp32Runner, type PinEmulator } from './pinBridge';
 import type { McuPinDriveState } from '../spiceSolver';
+import { isEngineFailure } from './engineGuard';
 
 export interface WorkerInit {
   cmd: 'init';
@@ -73,8 +74,14 @@ export function createPinWorkerHandler(deps: {
         post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: runner.getDebugSnapshot().cycles, emuMs: msg.dtMs, wallMs: now() - t0 });
       }
     } catch (e) {
-      if (created) { try { created.dispose?.(); } catch { /* already failing */ } }
       initializing = false;
+      if (isEngineFailure(e)) {
+        // Poisoned engine: terminal. No dispose, no further message touches the emulator; the host terminates the worker.
+        disposed = true; runner = null; created = null;
+        post({ t: 'error', message: String((e as Error).message) });
+        return;
+      }
+      if (created) { try { created.dispose?.(); } catch { /* already failing */ } }
       if (disposed) return;
       post({ t: 'error', message: String((e as Error)?.message ?? e) });
     }
