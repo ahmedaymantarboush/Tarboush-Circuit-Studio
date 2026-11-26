@@ -1,0 +1,56 @@
+// A catalog kind the solver cannot model must show up as a critical fault instead of silently reading 0 V everywhere.
+import { describe, expect, it } from 'vitest';
+import { circuit, near, run, wire } from './golden/harness';
+import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
+
+const base = (kind: string) => circuit(
+  [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'q', kind }],
+  [wire('1', ['v', 'OUT'], ['rl', 'A']), wire('2', ['rl', 'B'], ['g', 'GND'])]);
+
+describe('solver is loud about parts it cannot model', () => {
+  it('a component kind that is not in the catalog raises a critical unknown-kind fault naming the kind', () => {
+    const { tel } = run(base('transistor-pnp'));
+    const f = tel.faults.find((x: any) => x.id === 'unknown-kind-q');
+    expect(f?.severity).toBe('critical');
+    expect(f?.detail).toContain('transistor-pnp');
+    expect(f?.nodeIds).toEqual(['q']);
+  });
+  it('a known kind raises no unknown-kind or pin-mismatch fault', () => {
+    const { tel } = run(base('mosfet-irf9540'));
+    expect(tel.faults.filter((x: any) => /unknown-kind|pin-mismatch/.test(x.id))).toEqual([]);
+  });
+  it('a transistor or MOSFET definition missing its G/D/S or B/C/E pins raises a pin-mismatch fault', () => {
+    const custom = [
+      { kind: 'bad-fet', name: 'bad', category: 'Active', behavior: 'mosfet-p', pins: [{ id: 'B', label: 'B', x: 0, y: 0 }, { id: 'C', label: 'C', x: 0, y: 1 }, { id: 'E', label: 'E', x: 0, y: 2 }], defaultProps: {} },
+    ] as any;
+    const p = base('bad-fet');
+    const tel = solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, [], custom);
+    expect(tel.faults.some((x: any) => x.id === 'pin-mismatch-q')).toBe(true);
+  });
+  it('an op-amp definition missing IN1+/IN1-/OUT1/VCC raises a pin-mismatch fault, and every catalog op-amp has all four', () => {
+    const custom = [{ kind: 'bad-amp', name: 'bad', category: 'Active', behavior: 'opamp', pins: [{ id: 'A', label: 'A', x: 0, y: 0 }], defaultProps: {} }] as any;
+    const tel = solveCircuitElectricalNetwork(base('bad-amp'), {}, createSpiceMemory(), 0.02, [], custom);
+    const f = tel.faults.find((x: any) => x.id === 'pin-mismatch-q');
+    expect(f?.severity).toBe('critical');
+    expect(f?.detail).toContain('IN1+/IN1-/OUT1/VCC');
+    for (const k of ['lm358', 'lm741', 'lm393']) expect(run(base(k)).tel.faults.filter((x: any) => x.id.startsWith('pin-mismatch'))).toEqual([]);
+  });
+  it('an unknown kind wired across the lower half of a 10k/10k divider stamps nothing: the midpoint stays at 5 * 10k / 20k = 2.5 V', () => {
+    const p = circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' },
+        { id: 'r1', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'r2', kind: 'resistor', props: { resistance: 1e4 } }, { id: 'q', kind: 'transistor-pnp' }],
+      [wire('1', ['v', 'OUT'], ['r1', 'A']), wire('2', ['r1', 'B'], ['r2', 'A']), wire('3', ['r2', 'B'], ['g', 'GND']),
+        wire('4', ['q', 'A'], ['r2', 'A']), wire('5', ['q', 'B'], ['g', 'GND'])]);
+    const { tel } = run(p);
+    expect(near(tel.nodeVoltages['r2:A'], 2.5, 0.001)).toBe(true);
+    expect(tel.faults.some((x: any) => x.id === 'unknown-kind-q')).toBe(true);
+  });
+  it('a transistor-pnp definition that only has G/S/D pins (the old irf9540 shape) raises a pin-mismatch fault naming B/C/E and does not throw', () => {
+    const custom = [{ kind: 'bad-pnp', name: 'bad', category: 'Active', behavior: 'transistor-pnp', pins: ['G', 'S', 'D'].map((id, n) => ({ id, label: id, x: 0, y: n })), defaultProps: {} }] as any;
+    const tel = solveCircuitElectricalNetwork(base('bad-pnp'), {}, createSpiceMemory(), 0.02, [], custom);
+    const f = tel.faults.find((x: any) => x.id === 'pin-mismatch-q');
+    expect(f?.severity).toBe('critical');
+    expect(f?.detail).toContain('B/C/E');
+    expect(f?.detail).toContain('no B/C/E');
+  });
+});

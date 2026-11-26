@@ -49,4 +49,19 @@ describe('DHT API', () => {
   it('an unmodelled DHT method is loud', () => {
     expect(run('dht.foo();').sim.some((x) => /DHT\.foo\(\) is not implemented/.test(x))).toBe(true);
   });
+  // Expected values computed independently in Python from the published Rothfusz/Steadman equations (Adafruit DHT.cpp constants).
+  it('NOAA adjustments: RH < 13 at 100 F, RH > 85 at 85 F', () => {
+    expect(Number(run('Serial.println(dht.computeHeatIndex(100.0, 10.0, true));').first)).toBeCloseTo(94.12, 1);
+    expect(Number(run('Serial.println(dht.computeHeatIndex(85.0, 90.0, true));').first)).toBeCloseTo(101.78, 1);
+  });
+  it('threshold: Steadman 79.11 at 80 F / 30 % is above 79, so Rothfusz (79.19) applies', () => {
+    expect(Number(run('Serial.println(dht.computeHeatIndex(80.0, 30.0, true));').first)).toBeCloseTo(79.19, 2);
+  });
+  it('convertFtoC uses 0.55555 (537.77 for 1000 F, not 537.78 from /1.8)', () => {
+    expect(run('Serial.println(dht.convertFtoC(1000));').first).toBe('537.77');
+  });
+  it('computeHeatIndex() with no arguments defaults to Fahrenheit', () => {
+    const f = Number(run('Serial.println(dht.computeHeatIndex());').first);
+    expect(f).toBeGreaterThan(95);
+  });
 });
