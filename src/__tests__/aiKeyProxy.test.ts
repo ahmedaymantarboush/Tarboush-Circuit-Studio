@@ -185,6 +185,11 @@ describe('openai-compat key is bound to the address it was saved for', () => {
     const bad = await o(call, 'https://evil.test/v1');
     expect(bad.ok).toBe(false);
     expect(bad.error.message).toMatch(/different server/i);
+    // the page's own baseUrl is ignored: a lying baseUrl cannot move the key
+    const lie = await call('ai:request', { provider: 'openai-compat', baseUrl: 'https://evil.test/v1', url: 'https://evil.test/v1/chat/completions', method: 'POST', body: '{}', requestId: 'bind-0000002' });
+    expect(lie.ok).toBe(false);
+    // same host, outside the saved path
+    expect((await call('ai:request', { provider: 'openai-compat', baseUrl: 'https://api.good.test/v1', url: 'https://api.good.test/admin', method: 'POST', body: '{}', requestId: 'bind-0000003' })).ok).toBe(false);
     expect((await o(call, 'http://api.good.test/v1')).ok).toBe(false);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
@@ -196,5 +201,47 @@ describe('openai-compat key is bound to the address it was saved for', () => {
     expect((await o(b.call, 'https://evil.test/v1')).ok).toBe(false);
     expect((await o(b.call, 'https://api.good.test/v1')).ok).toBe(true);
     for (const f of filesUnder(dir)) expect(fs.readFileSync(f).includes(Buffer.from(KEY2))).toBe(false);
+  });
+});
+
+describe('hardening pins', () => {
+  const { isPrivateHost, MAX_RESPONSE } = req('../../desktop/aiIpc.cjs');
+  it('refuses private, link-local and metadata addresses over https, on save', async () => {
+    const { call } = setup();
+    for (const h of ['169.254.169.254', '10.0.0.5', '192.168.1.1', '172.16.0.1', '[fd00::1]', '[fe80::1]', 'box.local', '0.0.0.0'])
+      expect((await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789', baseUrl: `https://${h}/v1` })).ok, h).toBe(false);
+    expect(isPrivateHost('8.8.8.8')).toBe(false);
+    expect(isPrivateHost('api.openai.com')).toBe(false);
+  });
+  it('a loopback key is bound to its port: another port is refused', async () => {
+    const { call, fetchImpl } = setup();
+    await call('ai:saveKey', { provider: 'openai-compat', key: 'sk-test-0123456789', baseUrl: 'http://127.0.0.1:11434/v1' });
+    const r = await call('ai:request', { provider: 'openai-compat', url: 'http://127.0.0.1:9999/v1/chat/completions', method: 'POST', body: '{}', requestId: 'port-00000001' });
+    expect(r.ok).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it('rejects userinfo and look-alike hosts for Gemini and openai-compat', async () => {
+    const { call, fetchImpl } = setup();
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    for (const url of ['https://generativelanguage.googleapis.com:444/v1beta/models', 'https://generativelanguage.googleapis.com@evil.test/v1beta/models', 'https://generativelanguage.googleapis.com:pw@evil.test/v1beta/models'])
+      expect((await call('ai:request', { provider: 'gemini', url, method: 'GET', requestId: 'userinfo-0001' })).ok, url).toBe(false);
+    expect((await call('ai:request', { provider: 'openai-compat', baseUrl: 'https://u:p@api.good.test/v1', url: 'https://api.good.test/v1/x', method: 'GET', requestId: 'userinfo-0002' })).ok).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it('stops reading a huge streamed reply (no content-length) at the limit', async () => {
+    let pulled = 0;
+    const body = new ReadableStream({ pull(c) { pulled += 1024 * 1024; c.enqueue(new Uint8Array(1024 * 1024)); if (pulled > 64 * 1024 * 1024) c.close(); } });
+    const { call } = setup({ fetchImpl: vi.fn(async () => new Response(body, { status: 200 })) });
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    const r = await call('ai:request', { provider: 'gemini', url: GEMINI_BASE + 'models', method: 'GET', requestId: 'stream-000001' });
+    expect(r.ok).toBe(false);
+    expect(r.error.message).toMatch(/too large/i);
+    expect(pulled).toBeLessThan(MAX_RESPONSE + 4 * 1024 * 1024);
+  });
+  it('rejects a declared content-length over the limit before reading', async () => {
+    const res = new Response('x', { status: 200, headers: { 'content-length': String(MAX_RESPONSE + 1) } });
+    const { call } = setup({ fetchImpl: vi.fn(async () => res) });
+    await call('ai:saveKey', { provider: 'gemini', key: KEY });
+    expect((await call('ai:request', { provider: 'gemini', url: GEMINI_BASE + 'models', method: 'GET', requestId: 'clen-0000001' })).error.message).toMatch(/too large/i);
   });
 });

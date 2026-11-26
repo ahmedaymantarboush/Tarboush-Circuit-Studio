@@ -25,7 +25,7 @@ No external documentation is cited here. The OpenAI-compatible request shape (`P
   - OpenAI-compatible: https anywhere, or http on `127.0.0.1`, `localhost`, `[::1]`; the request URL must sit under the given base URL.
   - GET or POST only, body at most 2 MB, reply at most 8 MB, 180 s timeout, redirects refused, key scrubbed from replies and errors, cancel by request id.
   - Every call must come from the app's own main frame (`isAppFrame`).
-- OpenAI-compatible keys are bound to the origin they were saved for (stored inside the encrypted blob as origin and key). A request whose address has a different origin is refused before anything is sent, so a compromised page cannot redirect a saved key to another host. Changing the address means saving the key again.
+- OpenAI-compatible keys are bound to the origin they were saved for (the saved base URL, origin plus path, is stored inside the encrypted blob with the key; the page's own baseUrl is ignored when a key is saved). A request whose address has a different origin is refused before anything is sent, so a compromised page cannot redirect a saved key to another host. Changing the address means saving the key again.
 - The CSP is unchanged: requests go through main, not the renderer.
 - Renderer: on desktop `apiKey` is never kept in settings or localStorage; an old plain-text key is moved into the keychain once. In a plain browser the key stays in localStorage and the settings say so.
 
@@ -34,3 +34,7 @@ No external documentation is cited here. The OpenAI-compatible request shape (`P
 
 ## Not done in this slice
 Truncated-file guard, all-or-nothing apply, repair-loop round budget, MAX_TOKENS retry, prompt-injection delimiting, history compaction.
+
+
+## Hardening after QA
+Private, link-local and metadata IP literals (and .local/.internal names) are refused over https. Replies are read as a stream and cut off at 8 MB instead of buffering with res.text(). Pin tests cover userinfo, hostname/port look-alikes, other loopback ports and content-length.

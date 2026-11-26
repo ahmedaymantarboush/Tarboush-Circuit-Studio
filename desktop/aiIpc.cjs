@@ -32,12 +32,23 @@ function validateKey(k) {
 }
 
 // An openai-compat key is stored together with the origin it was saved for ("origin|key"), so it can only be sent there.
-function bindOrigin(baseUrl) {
-  if (!baseUrl) throw new Error('A base URL is required to save a key for this provider.');
+function isPrivateHost(h) {
+  const host = h.replace(/^\[|\]$/g, '').toLowerCase();
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) { const [a, b] = [Number(m[1]), Number(m[2])]; return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224; }
+  if (host.includes(':')) return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith('::ffff:');
+  return host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal');
+}
+function checkBase(baseUrl) {
   const b = parseUrl(baseUrl);
   const loop = b.protocol === 'http:' && LOOPBACK.has(b.hostname);
   if (!(b.protocol === 'https:' || loop)) throw new Error('Only https addresses, or http on this computer (localhost), are allowed.');
-  return b.origin;
+  if (b.protocol === 'https:' && isPrivateHost(b.hostname)) throw new Error('Private and link-local network addresses are not allowed.');
+  return `${b.origin}${b.pathname.replace(/\/+$/, '')}/`;
+}
+function bindOrigin(baseUrl) {
+  if (!baseUrl) throw new Error('A base URL is required to save a key for this provider.');
+  return checkBase(baseUrl); // origin + path prefix, trailing slash
 }
 function splitBound(v) {
   if (!v) return { key: null, origin: null };
@@ -75,20 +86,38 @@ function parseUrl(s) {
 }
 
 /** Returns the exact URL string main may call, or throws. */
-function checkTarget(a) {
+function checkTarget(a, savedBase) {
   const u = parseUrl(a.url);
   if (a.provider === 'gemini') {
     if (u.protocol !== 'https:' || u.hostname !== 'generativelanguage.googleapis.com' || u.port) throw new Error('This address is not allowed for Gemini.');
     if (!u.href.startsWith(GEMINI_BASE)) throw new Error('This address is not allowed for Gemini.');
     return u.href;
   }
-  if (!a.baseUrl) throw new Error('A base URL is required.');
-  const b = parseUrl(a.baseUrl);
-  const loop = b.protocol === 'http:' && LOOPBACK.has(b.hostname);
-  if (!(b.protocol === 'https:' || loop)) throw new Error('Only https addresses, or http on this computer (localhost), are allowed.');
-  const base = `${b.origin}${b.pathname.replace(/\/+$/, '')}/`;
-  if (u.origin !== b.origin || !`${u.origin}${u.pathname}`.startsWith(base)) throw new Error('The request address does not match the base URL.');
+  // With a saved key the base is the one stored with it; the page's baseUrl is ignored. Without a key nothing secret is sent.
+  const base = savedBase || (a.baseUrl ? checkBase(a.baseUrl) : null);
+  if (!base) throw new Error('A base URL is required.');
+  const bu = new URL(base);
+  if (u.origin !== bu.origin || !`${u.origin}${u.pathname}`.startsWith(bu.href)) throw new Error('The request address does not match the saved server address.');
   return u.href;
+}
+
+async function readLimited(res, max) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const t = await res.text();
+    if (Buffer.byteLength(t) > max) throw new Error('The reply was too large.');
+    return t;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error('The reply was too large.'); }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImpl = globalThis.fetch }) {
@@ -102,12 +131,13 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
   async function request(a) {
     if (a.method !== 'GET' && a.method !== 'POST') throw new Error('Method not allowed.');
     if (a.method === 'GET' && a.body !== undefined) throw new Error('GET takes no body.');
-    const url = checkTarget(a);
     let key = store(a.provider).get();
-    if (a.provider === 'openai-compat' && key) {
-      const sp = splitBound(key);
-      key = sp.key;
-      if (sp.origin !== new URL(url).origin) throw new Error('The saved key belongs to a different server address. Save the key again for this address.');
+    let savedBase = null;
+    if (a.provider === 'openai-compat' && key) { const sp = splitBound(key); key = sp.key; savedBase = sp.origin; }
+    let url;
+    try { url = checkTarget(a, savedBase); } catch (e) {
+      if (savedBase) throw new Error('The saved key belongs to a different server address. Save the key again for this address.');
+      throw e;
     }
     if (a.provider === 'gemini' && !key) throw new Error('No Gemini API key is saved. Add it in AI settings.');
     const headers = {};
@@ -120,8 +150,7 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
       const res = await fetchImpl(url, { method: a.method, headers, body: a.method === 'POST' ? (a.body ?? '') : undefined, redirect: 'error', signal: ctl.signal });
       const len = Number(res.headers?.get?.('content-length'));
       if (Number.isFinite(len) && len > MAX_RESPONSE) throw new Error('The reply was too large.');
-      const text = await res.text();
-      if (text.length > MAX_RESPONSE) throw new Error('The reply was too large.');
+      const text = await readLimited(res, MAX_RESPONSE);
       return { status: res.status, body: redact(text, key ? [key] : []) };
     } finally {
       clearTimeout(timer);
@@ -162,4 +191,4 @@ function registerAiIpc({ ipcMain, isAppFrame, safeStorage, userDataDir, fetchImp
   }
 }
 
-module.exports = { registerAiIpc, CHANNELS, GEMINI_BASE };
+module.exports = { registerAiIpc, CHANNELS, GEMINI_BASE, isPrivateHost, MAX_RESPONSE };
