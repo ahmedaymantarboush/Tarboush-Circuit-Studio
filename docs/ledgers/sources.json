@@ -137,6 +137,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Sensitivity -26 dBFS @ 94 dB SPL, SNR 61 dBA, AOP 120 dB SPL, L/R slot select for src/parts inmp441 (generic-model). Referenced not copied; parameters only."
+    },
+    {
+      "name": "MAX98357A/MAX98357B datasheet (Analog Devices / Maxim)",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX98357A-MAX98357B.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "GAIN strap table (3/6/9/12/15 dB), SD_MODE thresholds, 3.2 W @ 4 ohm for src/parts max98357a (generic-model). Referenced not copied; parameters only."
     }
   ]
 }

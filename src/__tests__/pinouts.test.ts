@@ -174,3 +174,18 @@ describe('module pinouts match the real breakout boards', () => {
     expect(part.pins.find((p) => p.id === 'GND')!.type).toBe('gnd');
   });
 });
+
+describe('MAX98357A module pinout', () => {
+  // MAX98357A datasheet (analog.com MAX98357A-MAX98357B.pdf), Pin Description table: the IC's
+  // BCLK, LRC (LRCLK), DIN, GAIN_SLOT, SD_MODE, VDD, GND, OUTP/OUTN map to the breakout's
+  // VIN GND SD GAIN DIN BCLK LRC header and the SPK+/SPK- speaker terminal. GAIN strap table
+  // (GAIN pin section): 100k->VIN 3 dB, VIN 6 dB, open 9 dB, GND 12 dB, 100k->GND 15 dB.
+  it('max98357a: VIN GND SD GAIN DIN BCLK LRC + SPK+/SPK-, datasheet pin names', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'max98357a')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VIN', 'GND', 'SD', 'GAIN', 'DIN', 'BCLK', 'LRC', 'SPK+', 'SPK-']);
+    expect(part.pins.find((p) => p.id === 'VIN')!.type).toBe('vcc');
+    expect(part.pins.find((p) => p.id === 'GND')!.type).toBe('gnd');
+    expect(part.specs.Gain).toContain('15 dB');
+    expect(part.specs.Gain).toContain('3 dB');
+  });
+});
