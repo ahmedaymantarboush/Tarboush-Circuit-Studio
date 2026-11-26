@@ -488,6 +488,12 @@ function tokenizeC(code: string): Token[] {
         while (i < code.length && /[01]/.test(code[i])) num += code[i++];
       } else {
         while (i < code.length && /[0-9.]/.test(code[i])) num += code[i++];
+        // decimal exponent: 1e3, 2.5e-3, 5E+9 (only when digits follow, so an identifier suffix is never eaten)
+        if ((code[i] === 'e' || code[i] === 'E') && /^[+-]?[0-9]/.test(code.slice(i + 1, i + 3))) {
+          num += code[i++];
+          if (code[i] === '+' || code[i] === '-') num += code[i++];
+          while (i < code.length && /[0-9]/.test(code[i])) num += code[i++];
+        }
       }
       let longSuffix = false;
       let floatSuffix = false;
