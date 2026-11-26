@@ -124,8 +124,8 @@ describe('declared linear-memory maximum (required, enforced by WebAssembly)', (
     expect(() => inspectEngineBytes(fake({}, 19, true, 18))).toThrow(/below its initial size/);
   });
   it('the declared maximum is a hard limit: memory.grow past it fails for the instantiated engine memory', async () => {
-    const inst = await WebAssembly.instantiate(fake({}, 2, true, 3));
-    const mem = (inst.instance.exports as { memory: WebAssembly.Memory }).memory;
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(fake({}, 2, true, 3) as BufferSource));
+    const mem = (inst.exports as { memory: WebAssembly.Memory }).memory;
     expect(mem.grow(1)).toBe(2);
     expect(() => mem.grow(1)).toThrow(RangeError);
     expect(mem.buffer.byteLength).toBe(3 * 65536);
@@ -167,7 +167,7 @@ describe('scripts/wasm-limits.mjs (build step that declares the maximum)', () =>
     expect(() => inspectEngineModule(built)).toThrow(/declares no linear-memory maximum/);
     const patched = setMemoryMax(built, 2048) as Uint8Array;
     expect(inspectEngineModule(patched).memory.maxPages).toBe(2048);
-    const emu = await createWasmEmulator({ wasmBytes: patched, createJitHost: createJitHost as never, board: 'esp32c3', useJit: false });
+    const emu = await createWasmEmulator({ wasmBytes: patched as BufferSource, createJitHost: createJitHost as never, board: 'esp32c3', useJit: false });
     expect(emu.hz).toBeGreaterThan(0);
     emu.dispose?.();
   });
