@@ -94,7 +94,8 @@ function makePart(
 }
 
 // Helper for 2-pin LED variants
-function ledPart(kind: string, name: string, colorHex: string, vf: number, wavelength: string): ComponentDefinition {
+/** `dcMaxMa` is the datasheet DC forward-current limit when one was read for this colour (it sets the overcurrent warning); other colours keep the solver default. */
+function ledPart(kind: string, name: string, colorHex: string, vf: number, wavelength: string, dcMaxMa?: number): ComponentDefinition {
   return makePart(
     kind,
     name,
@@ -108,8 +109,8 @@ function ledPart(kind: string, name: string, colorHex: string, vf: number, wavel
     ledPins(),
     'led',
     'https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf',
-    { ForwardVoltage: `${vf}V`, MaxCurrent: '20 mA (35mA abs)', Peak: wavelength },
-    { color: colorHex, forwardVoltage: vf },
+    { ForwardVoltage: `${vf}V`, MaxCurrent: dcMaxMa ? `${dcMaxMa} mA DC` : '20 mA (35mA abs)', Peak: wavelength },
+    dcMaxMa ? { color: colorHex, forwardVoltage: vf, maxCurrentMa: dcMaxMa } : { color: colorHex, forwardVoltage: vf },
     [{ key: 'color', label: 'Color', kind: 'color' }],
     { typicalCurrentMa: 15, accentColor: colorHex }
   );
@@ -729,7 +730,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   ),
 
   // ============ 3. LEDs & LIGHTING (15) ============
-  ledPart('led-red', 'Red LED (5mm)', '#ef4444', 1.85, '630 nm'),
+  ledPart('led-red', 'Red LED (5mm)', '#ef4444', 1.85, '627 nm', 30),
   ledPart('led-green', 'Green LED (5mm)', '#22c55e', 2.1, '525 nm'),
   ledPart('led-blue', 'Blue LED (5mm)', '#3b82f6', 3.0, '470 nm'),
   ledPart('led-yellow', 'Yellow LED (5mm)', '#eab308', 2.0, '590 nm'),

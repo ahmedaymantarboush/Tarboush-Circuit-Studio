@@ -713,6 +713,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "1N4007 column: VRRM 1000 V, IF(AV) 1.0 A, IFSM 30 A (8.3 ms), VF max 1.1 V at 1.0 A, IR max 5.0 uA at 25 C and 50 uA at 125 C, CJ typ 15 pF. Used for the diode-1n4007 spec text and card. Referenced not copied; parameters only."
+    },
+    {
+      "name": "WP7113ID T-1 3/4 (5 mm) high efficiency red LED datasheet, Kingbright Spec DSAF0012 V.14A",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "VF typ 1.9 V and max 2.3 V at IF = 10 mA (+/-0.1 V), peak wavelength 627 nm, dominant 617 nm, DC forward current 30 mA, peak forward current 160 mA (1/10 duty, 0.1 ms), power dissipation 75 mW, reverse voltage 5 V. Used for led-red spec text and overcurrent limit. Referenced not copied; parameters only."
     }
   ]
 }
