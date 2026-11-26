@@ -2614,8 +2614,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const w = Number(args[0] ?? 128) || 128, h = Number(args[1] ?? 64) || 64;
         return { __oled: true, sh1106: name !== 'Adafruit_SSD1306', gfx: new Gfx(w, h), addr: 0x3c };
       }
-      case 'Adafruit_NeoPixel':
-        return { __neopixel: true, count: Number(args[0] ?? 8) };
+      case 'Adafruit_NeoPixel': {
+        const count = Math.max(1, Math.min(4096, Math.trunc(Number(args[0] ?? 8)) || 8));
+        this.neoPixels = Array.from({ length: count }, () => [0, 0, 0] as [number, number, number]);
+        return { __neopixel: true, count };
+      }
       case 'DHT':
         return { __dht: true };
       case 'Adafruit_PN532':
@@ -2766,14 +2769,23 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'setPixelColor') {
         const idx = Number(args[0] ?? 0);
         if (idx >= 0 && idx < this.neoPixels.length) {
-          this.neoPixels[idx] = [Number(args[1] ?? 0), Number(args[2] ?? 0), Number(args[3] ?? 0)];
+          // Adafruit_NeoPixel: setPixelColor(n, 0x00RRGGBB) or setPixelColor(n, r, g, b[, w])
+          this.neoPixels[idx] = args.length >= 4
+            ? [Number(args[1]) & 255, Number(args[2]) & 255, Number(args[3]) & 255]
+            : unpackRgb(Number(args[1] ?? 0));
         }
       } else if (method === 'Color') {
-        return [Number(args[0] ?? 0), Number(args[1] ?? 0), Number(args[2] ?? 0)];
+        return ((Number(args[0] ?? 0) & 255) << 16) | ((Number(args[1] ?? 0) & 255) << 8) | (Number(args[2] ?? 0) & 255);
+      } else if (method === 'numPixels') {
+        return this.neoPixels.length;
+      } else if (method === 'fill') {
+        const first = Math.max(0, Math.trunc(Number(args[1] ?? 0)));
+        const n = args[2] === undefined || Number(args[2]) === 0 ? this.neoPixels.length : Math.trunc(Number(args[2]));
+        for (let i = first; i < Math.min(this.neoPixels.length, first + n); i++) this.neoPixels[i] = unpackRgb(Number(args[0] ?? 0));
       } else if (method === 'show') {
         this.callbacks.onNeoPixelUpdate?.([...this.neoPixels]);
       } else if (method === 'clear') {
-        this.neoPixels.fill([0, 0, 0]);
+        this.neoPixels = this.neoPixels.map(() => [0, 0, 0] as [number, number, number]);
       }
       return 0;
     }
@@ -2805,6 +2817,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     return 0;
   }
+}
+
+function unpackRgb(c: number): [number, number, number] {
+  return [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 }
 
 /** Arduino Print semantics: integers take a base (HEX/BIN/OCT/DEC), fractional numbers take a decimal count (default 2). */
