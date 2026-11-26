@@ -1,11 +1,10 @@
 // Validates docs/ledgers/*.json and docs/validation/*.md. Run by `npm run gate`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { validateKnownGaps } from './known-gaps.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { repoRoot as root } from './repo-root.mjs';
 const read = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
 const errors = [];
 const err = (m) => errors.push(m);

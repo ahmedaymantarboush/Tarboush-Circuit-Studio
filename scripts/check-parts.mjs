@@ -3,9 +3,8 @@
 // in part.ts must equal the one in the card. Deep validation is done by the registry at load time (unit tests).
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { repoRoot as root } from './repo-root.mjs';
 const partsDir = path.join(root, 'src/parts');
 const errors = [];
 for (const e of fs.readdirSync(partsDir, { withFileTypes: true })) {
