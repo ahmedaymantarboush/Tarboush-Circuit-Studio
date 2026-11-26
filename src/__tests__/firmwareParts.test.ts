@@ -8,11 +8,15 @@ import { normalizeTcsProject } from '../services/exportService';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
 const sample = (id: string) => normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === id)!.project))).project;
-const go = (parts: Array<[string, Record<string, unknown>]>, code: string) => {
+const go = (parts: Array<[string, Record<string, unknown>]>, code: string, wireToD2 = false) => {
   const p = sample('avr-uno-lcd-servo');
   p.components = p.components.filter((c) => c.id !== 'lcd1' && c.id !== 'srv1');
   p.wires = p.wires.filter((w) => w.from.nodeId !== 'lcd1' && w.to.nodeId !== 'lcd1' && w.from.nodeId !== 'srv1' && w.to.nodeId !== 'srv1');
   for (const [k, props] of parts) p.components.push({ id: k, kind: k, x: 0, y: 0, props } as never);
+  if (wireToD2) {
+    const b = p.boards[0].id, k = parts[0][0];
+    p.wires.push({ id: 'w1', from: { nodeId: b, pinId: 'D2' }, to: { nodeId: k, pinId: 'SDA' } }, { id: 'w2', from: { nodeId: b, pinId: '5V' }, to: { nodeId: k, pinId: 'VCC' } }, { id: 'w3', from: { nodeId: b, pinId: 'GND' }, to: { nodeId: k, pinId: 'GND' } } as never);
+  }
   p.fileGroups[p.boards[0].activeFileGroupId!] = [{ name: 'sketch.ino', content: code }] as never;
   const e = new SimulationEngine(p);
   for (let i = 0; i < 30; i++) e.step(50);
@@ -20,12 +24,12 @@ const go = (parts: Array<[string, Record<string, unknown>]>, code: string) => {
 };
 
 describe('firmware-API parts: what reaches the part', () => {
-  it('dht11: DHT library returns the part temperature and humidity', () => {
-    const { serial } = go([['dht11', { temperatureC: 12.5, humidity: 33 }]], `#include <DHT.h>
+  it('dht11: DHT library returns the part temperature and humidity in whole units', () => {
+    const { serial } = go([['dht11', { temperatureC: 12.4, humidity: 33 }]], `#include <DHT.h>
 DHT d(2, DHT11);
 void setup(){ Serial.begin(9600); d.begin(); Serial.println(d.readTemperature()); Serial.println(d.readHumidity()); }
-void loop(){}`);
-    expect(serial.slice(0, 2)).toEqual(['12.50', '33']);
+void loop(){}`, true);
+    expect(serial.slice(0, 2)).toEqual(['12.00', '33.00']);
   });
   it('lcd-1602-parallel and lcd-2004-i2c: LiquidCrystal print lands at the cursor in each part buffer (16x2 and 20x4)', () => {
     const { state } = go([['lcd-1602-parallel', {}], ['lcd-2004-i2c', {}]], `#include <LiquidCrystal.h>
@@ -61,7 +65,7 @@ describe('parts with no firmware path are visual-only', () => {
     const c = COMPONENT_CATALOG.find((p) => p.kind === kind)!;
     expect(partCoverage(c as never).level).toBe('visual');
   });
-  it('ds18b20: OneWire / DallasTemperature read 0, the DHT library does not see the part (default 24.50 instead of 31)', () => {
+  it('ds18b20: OneWire / DallasTemperature read 0, the DHT library does not see the part (reads nan, the 31 set on it never arrives)', () => {
     const dallas = go([['ds18b20', { temperatureC: 31 }]], `#include <OneWire.h>
 #include <DallasTemperature.h>
 OneWire ow(2); DallasTemperature s(&ow);
@@ -72,7 +76,7 @@ void loop(){}`);
 DHT d(2, DHT11);
 void setup(){ Serial.begin(9600); d.begin(); Serial.println(d.readTemperature()); }
 void loop(){}`);
-    expect(dht.serial[0]).toBe('24.50');
+    expect(dht.serial[0]).toBe('nan');
   });
   it('ic-74hc165: shiftIn returns 0 whatever the part holds', () => {
     expect(go([['ic-74hc165', {}]], `void setup(){ Serial.begin(9600); pinMode(2,INPUT); Serial.println(shiftIn(2,3,MSBFIRST)); }

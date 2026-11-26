@@ -158,6 +158,8 @@ class ReturnSignal {
   constructor(public value: any) {}
 }
 /** A number known (from declared types) to be a float: Serial prints it with decimals even when it is whole, like Arduino (3.00). */
+/** Library methods whose C++ return type is float. */
+const FLOAT_LIBRARY_METHODS = new Set(['readTemperature', 'readHumidity', 'readPressure', 'readAltitude', 'computeHeatIndex', 'convertCtoF', 'convertFtoC']);
 class CFloat { constructor(readonly v: number) {} }
 /**
  * First obvious Python syntax error: an unterminated string, unbalanced brackets, or a block statement without its colon.
@@ -3006,6 +3008,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'bin': return ['+', '-', '*', '/'].includes(e.op) && (this.isFloatExpr(e.left, scope) || this.isFloatExpr(e.right, scope));
       case 'ternary': return this.isFloatExpr(e.t, scope) && this.isFloatExpr(e.f, scope);
       case 'call': {
+        // Library methods declared float in DHT.h / Adafruit_BMP280.h / Adafruit_BME280.h: a whole value still prints with decimals (12.00, not 12).
+        if (e.callee.kind === 'member' && FLOAT_LIBRARY_METHODS.has(e.callee.prop)) return true;
         if (e.callee.kind !== 'id') return false;
         const n = e.callee.name;
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
