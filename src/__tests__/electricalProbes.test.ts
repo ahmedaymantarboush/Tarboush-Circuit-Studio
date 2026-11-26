@@ -13,9 +13,9 @@ describe('optocoupler-pc817', () => {
   const opto = (ledOn: boolean) => {
     const w = [wire('1', ['v', 'OUT'], ['rf', 'A']), wire('2', ['rf', 'B'], ['u', 'A']), wire('3', ['u', 'K'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['rc', 'A']), wire('5', ['rc', 'B'], ['u', 'C']), wire('6', ['u', 'E'], ['g', 'GND'])];
     if (!ledOn) w.shift();
-    return run(circuit([V('v', 5), GND, R('rf', 330), R('rc', 1000), { id: 'u', kind: 'optocoupler-pc817' }], w), 5).tel.nodeVoltages;
+    return run(circuit([V('v', 5), GND, R('rf', 190), R('rc', 1000), { id: 'u', kind: 'optocoupler-pc817' }], w), 5).tel.nodeVoltages;
   };
-  it('LED side from 5 V through 330 ohm drops the 1.2 V forward voltage (PC817 sheet VF typ 1.2 V) and saturates the output: C near 0 V', () => {
+  it('LED side from 5 V through 190 ohm (IF about 20 mA, the sheet condition) drops the 1.2 V forward voltage (PC817 sheet VF typ 1.2 V) and saturates the output: C near 0 V', () => {
     const n = opto(true);
     expect(near(n['u:A'], 1.2, 0.02)).toBe(true);
     expect(n['u:C']).toBeLessThan(0.5);

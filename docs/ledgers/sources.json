@@ -817,6 +817,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Read for one fact: the board has an ESP32-S3 for Wi-Fi/Bluetooth, so hasWifi and hasBle are true in src/catalog/mcuCatalog.ts. Fact only, no text copied."
+    },
+    {
+      "name": "PC817X series photocoupler datasheet (Sharp, Farnell copy)",
+      "url": "https://www.farnell.com/datasheets/73758.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pins 1 anode, 2 cathode, 3 emitter, 4 collector; VF 1.2 typ and 1.4 max V at IF 20 mA; IC 2.5 to 30 mA at IF 5 mA and VCE 5 V; CTR 50 to 600 percent at IF 5 mA; VCE(sat) 0.1 typ and 0.2 max V at IF 20 mA, IC 1 mA; BVCEO 80 V; Viso 5.0 kV rms; CTR variation may increase below IF 1 mA. Referenced not copied; parameters only."
     }
   ]
 }
