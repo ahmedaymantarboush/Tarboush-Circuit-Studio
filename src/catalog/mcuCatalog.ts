@@ -215,6 +215,25 @@ const nanoLayout = dualHeaderPins(
   16
 );
 
+/** Arduino Pro Mini 328 header (SparkFun datasheet ProMini16MHzv2.pdf): the Nano's AVR pins on the Pro Mini's own edges, with RAW/VCC instead of VIN/5V/3V3/AREF. */
+const proMiniLayout = (() => {
+  const nano = new Map(nanoLayout.pins.map((p) => [p.id, p]));
+  const pick = (id: string) => nano.get(id)!;
+  const power = (id: string, label: string, type: PinDef['type']): PinDef => ({ id, label, side: 'left', offset: 0, type });
+  const left = ['D1', 'D0', 'RST', 'GND', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9'].map((id) => ({ ...pick(id) }));
+  const right: PinDef[] = [
+    power('RAW', 'RAW (5-16V in, regulator not simulated)', 'passive'),
+    { ...pick('GND2') },
+    { ...pick('RST2') },
+    power('VCC', 'VCC', 'vcc'),
+    ...['A3', 'A2', 'A1', 'A0', 'D13', 'D12', 'D11', 'D10', 'A4', 'A5', 'A6', 'A7'].map((id) => ({ ...pick(id) })),
+  ];
+  const startY = 36, pitch = 16;
+  left.forEach((p, i) => { p.side = 'left'; p.offset = startY + i * pitch; });
+  right.forEach((p, i) => { p.side = 'right'; p.offset = startY + i * pitch; });
+  return { pins: [...left, ...right], height: startY + (right.length - 1) * pitch + 24 };
+})();
+
 const megaLayout = dualHeaderPins(
   [
     { id: '5V', label: '5V', type: 'vcc' },
@@ -920,14 +939,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 5.0,
     fiveVoltTolerantDefault: true,
     width: 170,
-    height: nanoLayout.height,
+    height: proMiniLayout.height,
     bodyColor: '#1e3a8a',
     accentColor: '#60a5fa',
     supportedLanguages: ['arduino', 'avrc', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: uno.datasheetUrl,
     specs: { CPU: 'ATmega328P', Clock: '16 MHz', Flash: '32 KB', Logic: '5.0V' },
-    pins: nanoLayout.pins,
+    pins: proMiniLayout.pins,
     builtInLedGpio: 13,
   },
   {
@@ -943,14 +962,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 170,
-    height: nanoLayout.height,
+    height: proMiniLayout.height,
     bodyColor: '#1e3a8a',
     accentColor: '#93c5fd',
     supportedLanguages: ['arduino', 'avrc', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: uno.datasheetUrl,
     specs: { CPU: 'ATmega328P', Clock: '8 MHz', Flash: '32 KB', Logic: '3.3V' },
-    pins: nanoLayout.pins,
+    pins: proMiniLayout.pins,
     builtInLedGpio: 13,
   },
   {
