@@ -241,7 +241,7 @@ class ReturnSignal {
 }
 /** A number known (from declared types) to be a float: Serial prints it with decimals even when it is whole, like Arduino (3.00). */
 /** Library methods whose C++ return type is float. */
-const FLOAT_LIBRARY_METHODS = new Set(['readTemperature', 'readHumidity', 'readPressure', 'readAltitude', 'computeHeatIndex', 'convertCtoF', 'convertFtoC']);
+const FLOAT_LIBRARY_METHODS = new Set(['getFloat', 'getDouble', 'readTemperature', 'readHumidity', 'readPressure', 'readAltitude', 'computeHeatIndex', 'convertCtoF', 'convertFtoC']);
 class CFloat { constructor(readonly v: number) {} }
 /** A va_list: the variadic arguments of the running call and how many have been read */
 class VaState { constructor(public items: any[], public i = 0) {} }
@@ -401,11 +401,11 @@ const C_TYPE_KEYWORDS = new Set([
   'Adafruit_MPU6050', 'sensors_event_t', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_SH1106G', 'Adafruit_SH110X',
   'camera_config_t', 'camera_fb_t', 'sensor_t', 'framesize_t', 'pixformat_t',
   'Adafruit_NeoPixel', 'DHT', 'Adafruit_PN532', 'MFRC522', 'MPU6050', 'Adafruit_BME280', 'Adafruit_BMP280',
-  'BLEScan', 'BLEScanResults', 'BLEAdvertisedDevice', 'HTTPClient', 'WiFiClient',
+  'BLEScan', 'BLEScanResults', 'BLEAdvertisedDevice', 'HTTPClient', 'WiFiClient', 'Preferences',
 ]);
 
 /** Library classes that can be declared without parentheses: `Servo s;`, `MPU6050 mpu;`, `RTC_DS3231 rtc;`. */
-const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280', 'Adafruit_BMP280', 'HTTPClient', 'WiFiClient', 'BLEScanResults', 'BLEAdvertisedDevice']);
+const DEFAULT_CONSTRUCTED = new Set(['Servo', 'MPU6050', 'Adafruit_MPU6050', 'RTC_DS3231', 'RTC_DS1307', 'DateTime', 'Adafruit_BME280', 'Adafruit_BMP280', 'HTTPClient', 'WiFiClient', 'BLEScanResults', 'BLEAdvertisedDevice', 'Preferences']);
 
 /** Used when the project defines no radio scenario. Open AP so legacy esp_wifi_connect() demos still connect. */
 const DEFAULT_RADIO_SCENARIO: RadioScenario = {
@@ -4687,6 +4687,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // ---- Arduino library constructors ----
       case 'Servo':
         return { __servo: true, pin: -1 };
+      case 'Preferences':
+        return { __prefs: true, ns: null as string | null, ro: false };
       case 'LiquidCrystal_I2C':
       case 'LiquidCrystal':
         return { __lcd: true };
@@ -4901,6 +4903,117 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (k === 'arduino-uno' || k === 'arduino-nano' || k === 'arduino-pro-mini-5v' || k === 'arduino-pro-mini-3v3') return new Set([3, 5, 6, 9, 10, 11]);
     if (k === 'arduino-mega') return new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 44, 45, 46]);
     return undefined;
+  }
+
+  private nvs = new Map<string, Map<string, { t: string; v: any }>>();
+
+  /**
+   * Preferences (Arduino-ESP32) over NVS: namespaced typed key/value pairs. Keys and namespaces are at most 15 characters
+   * (ESP-IDF NVS docs, opened). A get of a different stored type returns the default, as nvs_get_* fails on a type
+   * mismatch. Contents live for the simulation run only (real NVS flash keeps them across resets).
+   */
+  private invokePrefs(obj: { ns: string | null; ro: boolean }, method: string, args: any[]): any {
+    const wrapInt = (t: string, x: number): number => {
+      const n = Math.trunc(Number(x));
+      switch (t) {
+        case 'i8': return (n << 24) >> 24;
+        case 'u8': return n & 0xff;
+        case 'i16': return (n << 16) >> 16;
+        case 'u16': return n & 0xffff;
+        case 'i32': return n | 0;
+        case 'u32': return n >>> 0;
+        default: return n;
+      }
+    };
+    const SIZES: Record<string, number> = { i8: 1, u8: 1, i16: 2, u16: 2, i32: 4, u32: 4, i64: 8, u64: 8, f: 4, d: 8 };
+    const PUT: Record<string, string> = { putChar: 'i8', putUChar: 'u8', putShort: 'i16', putUShort: 'u16', putInt: 'i32', putUInt: 'u32', putLong: 'i32', putULong: 'u32', putLong64: 'i64', putULong64: 'u64', putFloat: 'f', putDouble: 'd', putBool: 'u8' };
+    const GET: Record<string, string> = { getChar: 'i8', getUChar: 'u8', getShort: 'i16', getUShort: 'u16', getInt: 'i32', getUInt: 'u32', getLong: 'i32', getULong: 'u32', getLong64: 'i64', getULong64: 'u64', getFloat: 'f', getDouble: 'd', getBool: 'u8' };
+    const store = (): Map<string, { t: string; v: any }> | null => (obj.ns === null ? null : this.nvs.get(obj.ns) ?? null);
+    const keyOk = (k: unknown, what: string): k is string => {
+      if (typeof k !== 'string' || k.length === 0 || k.length > 15) { this.libcFail(`Preferences.${what}`, 'NVS keys must be 1 to 15 characters (ESP-IDF NVS documentation); the call failed and returned its failure value', 0); return false; }
+      return true;
+    };
+    switch (method) {
+      case 'begin': {
+        const ns = args[0];
+        if (typeof ns !== 'string' || ns.length === 0 || ns.length > 15) { this.libcFail('Preferences.begin', 'a namespace must be 1 to 15 characters (ESP-IDF NVS documentation); begin returned false', 0); return 0; }
+        obj.ns = ns;
+        obj.ro = !!args[1];
+        if (!this.nvs.has(ns)) { if (obj.ro) { return 0; } this.nvs.set(ns, new Map()); }
+        return 1;
+      }
+      case 'end': obj.ns = null; return 0;
+      case 'clear': { const m = store(); if (!m || obj.ro) return 0; m.clear(); return 1; }
+      case 'remove': { const m = store(); if (!m || obj.ro || !keyOk(args[0], 'remove')) return 0; return m.delete(args[0]) ? 1 : 0; }
+      case 'isKey': { const m = store(); if (!m || !keyOk(args[0], 'isKey')) return 0; return m.has(args[0]) ? 1 : 0; }
+      case 'putString': {
+        const m = store();
+        if (!m || obj.ro || !keyOk(args[0], 'putString')) return 0;
+        const v = typeof args[1] === 'string' ? args[1] : Array.isArray(args[1]) ? (cStr(args[1]) ?? '') : String(args[1] ?? '');
+        m.set(args[0], { t: 's', v });
+        return v.length;
+      }
+      case 'getString': {
+        const m = store();
+        if (!m || !keyOk(args[0], 'getString')) return typeof args[1] === 'string' ? args[1] : '';
+        const e = m.get(args[0]);
+        return e && e.t === 's' ? e.v : typeof args[1] === 'string' ? args[1] : '';
+      }
+      case 'putBytes': {
+        const m = store();
+        const len = Math.trunc(Number(args[2]));
+        if (!m || obj.ro || !keyOk(args[0], 'putBytes')) return 0;
+        const esz = Array.isArray(args[1]) ? ((args[1] as any).__esz ?? 1) : 1;
+        if (!Array.isArray(args[1]) || !(len >= 0) || len > args[1].length) return this.libcFail('Preferences.putBytes', 'the buffer is not an array of at least the given length; nothing was stored', 0);
+        if (esz !== 1) return this.libcFail('Preferences.putBytes', 'only byte buffers are supported (uint8_t or char arrays); nothing was stored', 0);
+        m.set(args[0], { t: 'blob', v: (args[1] as any[]).slice(0, len).map((x) => (x instanceof CChar ? x.num() & 0xff : Number(x) & 0xff)) });
+        return len;
+      }
+      case 'getBytesLength': {
+        const m = store();
+        if (!m || !keyOk(args[0], 'getBytesLength')) return 0;
+        const e = m.get(args[0]);
+        return e && e.t === 'blob' ? e.v.length : 0;
+      }
+      case 'getBytes': {
+        const m = store();
+        if (!m || !keyOk(args[0], 'getBytes')) return 0;
+        const e = m.get(args[0]);
+        const dst = args[1];
+        const len = Math.trunc(Number(args[2]));
+        if (!e || e.t !== 'blob') return 0;
+        if (!Array.isArray(dst) || ((dst as any).__esz ?? 1) !== 1) return this.libcFail('Preferences.getBytes', 'the destination must be a byte buffer', 0);
+        if (len < e.v.length || len > dst.length) return 0; // getBytes fails when the buffer is too small
+        e.v.forEach((b: number, i: number) => { dst[i] = (dst as any).__chr ? mkChar(b) : b; });
+        return e.v.length;
+      }
+      default: break;
+    }
+    if (PUT[method]) {
+      const t = PUT[method];
+      const m = store();
+      if (!m || obj.ro || !keyOk(args[0], method)) return 0;
+      let v: any = args[1] instanceof CChar ? args[1].num() : args[1];
+      if (t === 'i64' || t === 'u64') return this.libcFail(`Preferences.${method}`, '64-bit values are not modelled (JavaScript numbers are exact only to 53 bits); nothing was stored', 0);
+      if (method === 'putBool') v = v ? 1 : 0;
+      else if (t === 'f') v = Math.fround(Number(v));
+      else if (t === 'd') v = Number(v);
+      else v = wrapInt(t, v);
+      m.set(args[0], { t, v });
+      return SIZES[t];
+    }
+    if (GET[method]) {
+      const t = GET[method];
+      if (t === 'i64' || t === 'u64') return this.libcFail(`Preferences.${method}`, '64-bit values are not modelled; 0 was returned', 0);
+      const m = store();
+      const def = args[1] instanceof CChar ? args[1].num() : args[1];
+      const dflt = def === undefined ? 0 : method === 'getBool' ? (def ? 1 : 0) : t === 'f' || t === 'd' ? Number(def) : wrapInt(t, def);
+      if (!m || !keyOk(args[0], method)) return dflt;
+      const e = m.get(args[0]);
+      return e && e.t === t ? e.v : dflt;
+    }
+    this.reportUnsupported(`Preferences.${method}`);
+    return 0;
   }
 
   private reportUnsupported(name: string): void {
@@ -5624,6 +5737,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
 
     // Servo
+    if (obj.__prefs) return this.invokePrefs(obj, method, args);
     if (obj.__servo && (this.boardDef.family === 'avr8' || /^esp-/.test(this.boardDef.family))) return this.invokeServo(obj, method, args);
     if (obj.__servo) {
       if (method === 'attach') obj.pin = Number(args[0] ?? 9);
