@@ -1858,7 +1858,7 @@ export function solveCircuitElectricalNetwork(
       id: `uln-com-unwired-${comp.id}`,
       severity: 'warning',
       title: `${comp.label ?? comp.id}: COM is not connected`,
-      detail: 'COM (pin 9) is the common cathode of the flyback diodes inside the ULN2003A and TI marks it required for inductive loads. With it unwired a relay or motor on an output has no clamp path. Connect COM to the load supply.',
+      detail: 'COM (pin 9) is the common cathode of the flyback diodes inside the ULN2003A, and TI marks it required for inductive loads. If you drive an inductive load (relay, motor, solenoid), leaving COM unwired loses the internal clamp path; connect it to the load supply or add an external clamp. A purely resistive load does not need it.',
       nodeIds: [comp.id],
     });
   }
