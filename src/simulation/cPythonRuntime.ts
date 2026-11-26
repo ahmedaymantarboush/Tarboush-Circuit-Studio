@@ -299,6 +299,7 @@ function cloneStruct(v: any): any {
   Object.defineProperty(out, '__isStruct', { value: true, enumerable: false });
   if (v.__ty) Object.defineProperty(out, '__ty', { value: v.__ty, enumerable: false });
   if (v.__kd) Object.defineProperty(out, '__kd', { value: v.__kd, enumerable: false });
+  if (v.__lay !== undefined) Object.defineProperty(out, '__lay', { value: v.__lay, enumerable: false });
   return out;
 }
 function cloneArr(a: any[]): any[] {
@@ -612,12 +613,15 @@ function tokenizeC(code: string): Token[] {
 }
 
 /** A member of a user struct: its name, a user struct type or an inline struct, and array dimensions. */
-interface StructField { name: string; utype?: string; nested?: StructField[]; dims?: ExprNode[]; ty?: 'i' | 'f'; kd?: ValKind }
+interface StructField { name: string; utype?: string; nested?: StructField[]; dims?: ExprNode[]; ty?: 'i' | 'f'; kd?: ValKind; words?: string[]; ptr?: boolean; unsafe?: boolean }
 
 class CParser {
   private pos = 0;
   /** User struct types by name (fields) and enum type names (null: plain int). */
   private userTypes = new Map<string, StructField[] | null>();
+  /** layouts[i] is the member list of struct values tagged \0lay:i, so sizeof(value) can be answered per board */
+  layouts: StructField[][] = [];
+  get types(): Map<string, StructField[] | null> { return this.userTypes; }
   /** Names declared as pointers to user structs, so "->" is only flagged on those (library structs such as camera frames are fine). */
   private userPtrs = new Set<string>();
   /** Places where the parser had to guess; the runtime shows them as Sim notices, never silently. */
@@ -1142,7 +1146,8 @@ class CParser {
         this.next();
         if (this.peek().value !== '{') this.next();
         const inner = this.parseStructBody();
-        while (this.peek().type === 'id') { fields.push({ name: this.next().value, nested: inner }); if (!this.match(',')) break; }
+        const isUnion = kw === 'union';
+        while (this.peek().type === 'id') { fields.push({ name: this.next().value, nested: inner, ...(isUnion ? { unsafe: true } : {}) }); if (!this.match(',')) break; }
         this.match(';');
         continue;
       }
@@ -1155,13 +1160,15 @@ class CParser {
       while (this.peek().value === '*') this.next();
       if (this.pos === start && this.peek().type !== 'id') { this.next(); continue; }
       const ptr = this.tokens.slice(start, this.pos).some((t) => t.value === '*');
+      const typeToks = this.tokens.slice(start, this.pos).map((t) => t.value).filter((w) => w !== 'const' && w !== 'volatile' && w !== 'static' && w !== 'struct' && w !== '*');
       for (;;) {
         if (this.peek().type !== 'id') break;
         const fname = this.next().value;
         const d = this.parseArrayDims();
-        if (this.match(':')) { this.issues.push({ line: this.peek().line, text: `bit-field "${fname}" is not supported by the simulator: it is stored as a whole number` }); this.parseExpr(); }
+        let bitField = false;
+        if (this.match(':')) { bitField = true; this.issues.push({ line: this.peek().line, text: `bit-field "${fname}" is not supported by the simulator: it is stored as a whole number` }); this.parseExpr(); }
         const memberTy = !utype && !ptr && !d.present ? varScalarType(this.tokens.slice(start, this.pos).map((t) => t.value)) : undefined;
-        fields.push({ name: fname, ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: [d.size] } : {}), ...(memberTy ? { ty: memberTy } : {}), ...(!utype && !ptr && !d.present && scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) ? { kd: scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) } : {}) });
+        fields.push({ name: fname, words: typeToks, ...(ptr ? { ptr: true } : {}), ...(bitField ? { unsafe: true } : {}), ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: d.sizes } : {}), ...(d.present && !d.size ? { unsafe: true } : {}), ...(memberTy ? { ty: memberTy } : {}), ...(!utype && !ptr && !d.present && scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) ? { kd: scalarKind(this.tokens.slice(start, this.pos).map((t) => t.value)) } : {}) });
         if (!this.match(',')) break;
         while (this.peek().value === '*') this.next();
       }
@@ -1179,7 +1186,9 @@ class CParser {
   private tyPair(fields: StructField[]): ExprNode[] {
     const spec = fields.filter((f) => f.ty).map((f) => `${f.name}:${f.ty}`).join(',');
     const kd = fields.filter((f) => f.kd).map((f) => `${f.name}:${f.kd}`).join(',');
-    return [...(spec ? [{ kind: 'str', value: '\u0000ty' } as ExprNode, { kind: 'str', value: spec } as ExprNode] : []), ...(kd ? [{ kind: 'str', value: '\u0000kd' } as ExprNode, { kind: 'str', value: kd } as ExprNode] : [])];
+    this.layouts.push(fields);
+    const lay: ExprNode[] = [{ kind: 'str', value: '\u0000lay' } as ExprNode, { kind: 'str', value: String(this.layouts.length - 1) } as ExprNode];
+    return [...lay, ...(spec ? [{ kind: 'str', value: '\u0000ty' } as ExprNode, { kind: 'str', value: spec } as ExprNode] : []), ...(kd ? [{ kind: 'str', value: '\u0000kd' } as ExprNode, { kind: 'str', value: kd } as ExprNode] : [])];
   }
 
   private defaultStruct(fields: StructField[]): ExprNode {
@@ -1430,7 +1439,7 @@ class CParser {
           if (!this.match(',')) break;
         }
         this.match(')');
-        if (expr.kind === 'id' && expr.name === 'sizeof' && args[0]?.kind === 'id' && this.userTypes.get(args[0].name)) this.issues.push({ line: this.peek().line, text: `sizeof(${args[0].name}) of a struct is not supported by the simulator` });
+        if (expr.kind === 'id' && expr.name === 'sizeof' && args.length === 1 && args[0]?.kind === 'id' && this.userTypes.get(args[0].name)) { expr = { kind: 'call', callee: expr, args: [{ kind: 'str', value: '\u0000type:' + args[0].name }] }; continue; }
         expr = { kind: 'call', callee: expr, args };
       } else if (this.peek().value === '.' || this.peek().value === '->' || this.peek().value === '::') {
         if (this.peek().value === '->' && expr.kind === 'id' && this.userPtrs.has(expr.name)) this.issues.push({ line: this.peek().line, text: 'pointer to a struct ("->") is not supported by the simulator: this access does not follow the pointer' });
@@ -1649,6 +1658,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const tokens = tokenizeC(code);
     const parser = new CParser(tokens);
     const topLevel = parser.parseProgram();
+    this.structLayouts = parser.layouts;
+    this.structTypes = parser.types;
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
     if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
@@ -3171,7 +3182,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** sizeof of type words ("unsigned long", "long long", "char") per board. */
   private sizeofWords(text: string): number | undefined {
-    const w = text.split(/\s+/).filter((x) => x && x !== 'const' && x !== 'volatile' && x !== 'static');
+    const w = text.split(/\s+/).filter((x) => x && x !== 'const' && x !== 'volatile' && x !== 'static' && x !== 'struct');
+    if (!w.includes('*')) {
+      const ut = w.find((x) => this.structTypes.get(x));
+      if (ut) return this.structLayout(this.structTypes.get(ut)!)?.size;
+    }
     if (w.includes('*')) return this.boardDef.family === 'avr8' ? 2 : 4;
     const longs = w.filter((x) => x === 'long').length;
     if (w.includes('float')) return 4;
@@ -3183,6 +3198,44 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (w.includes('size_t')) return this.boardDef.family === 'avr8' ? 2 : 4;
     if (w.includes('int') || w.includes('unsigned') || w.includes('signed')) return this.intBits / 8;
     return undefined;
+  }
+
+  private structLayouts: StructField[][] = [];
+  private structTypes = new Map<string, StructField[] | null>();
+
+  /**
+   * Size and alignment of a struct per board. AVR is packed (alignment 1, int is 2 bytes); the other families use natural
+   * alignment (each member aligned to its own size, at most 8).
+   * Sources opened: GCC gcc/config/avr/avr.h (BIGGEST_ALIGNMENT 8 bits, "no data type wants to be aligned rounder than
+   * this", so every AVR member has alignment 1); RISC-V psABI "C/C++ type sizes and alignments" table for RV32 (ESP32-C3:
+   * char 1, short 2, int/long/pointer 4, long long and double 8, aligned to their size; structs aligned to the most
+   * strictly aligned member, size a multiple of alignment); GCC gcc/config/xtensa/xtensa.h (BIGGEST_ALIGNMENT 128 bits, no
+   * field-alignment override, so members keep their natural alignment; that a double or long long is 8-aligned is the GCC
+   * default and is not shown in that header, so the Xtensa 8-byte case is inferred, UNVERIFIED). generic-model: not checked
+   * by a real compile. Pico (ARM) uses the same natural rule and is not sourced here (UNVERIFIED). Undefined when a member's size is
+   * not known (bit-fields, nested unions, enum members, non-literal array sizes).
+   */
+  private structLayout(fields: StructField[]): { size: number; align: number } | undefined {
+    const avr = this.boardDef.family === 'avr8';
+    let off = 0;
+    let maxAlign = 1;
+    for (const f of fields) {
+      if (f.unsafe) return undefined;
+      let sz: number | undefined;
+      let al: number;
+      const sub = f.nested ?? (!f.ptr && f.utype ? this.structTypes.get(f.utype) : undefined);
+      if (f.ptr) { sz = avr ? 2 : 4; al = sz; }
+      else if (sub) { const l = this.structLayout(sub); if (!l) return undefined; sz = l.size; al = l.align; }
+      else { sz = this.sizeofWords((f.words ?? []).join(' ')); al = sz ?? 1; }
+      if (sz === undefined) return undefined;
+      let count = 1;
+      for (const d of f.dims ?? []) { if (d.kind !== 'num' || !(d.value >= 0)) return undefined; count *= d.value; }
+      if (avr) al = 1; else al = Math.min(al, 8);
+      off = Math.ceil(off / al) * al + sz * count;
+      maxAlign = Math.max(maxAlign, al);
+    }
+    // an empty struct is 1 byte in C++ (sketches are C++)
+    return { size: Math.max(1, Math.ceil(off / maxAlign) * maxAlign), align: maxAlign };
   }
 
   /** sizeof of a single-word type or of a scalar variable, per board (int is 2 bytes on AVR). Undefined when not known. */
@@ -3851,6 +3904,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'str' && argNodes[0].value.startsWith('\u0000type:')) {
       const sz = this.sizeofWords(argNodes[0].value.slice(6));
       if (sz !== undefined) return sz;
+      if (argNodes[0].value.slice(6).split(/\s+/).some((x) => this.structTypes.get(x))) return this.libcFail('sizeof', 'the size of this struct is not modelled (bit-field, nested union, enum member or non-literal array size); 0 was returned', 0);
     }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'index') {
       // sizeof(a[0]): the element (or a sub-array of a 2D array), not the value of the element
@@ -3997,7 +4051,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === '__struct') {
         const obj: Record<string, any> = {};
         for (let i = 0; i + 1 < args.length; i += 2) {
-          if (args[i] === '\u0000kd') {
+          if (args[i] === '\u0000lay') {
+            Object.defineProperty(obj, '__lay', { value: Number(args[i + 1]), enumerable: false });
+          } else if (args[i] === '\u0000kd') {
             const kd: Record<string, string> = {};
             for (const part of String(args[i + 1]).split(',')) { const [k, t] = part.split(':'); if (k) kd[k] = t; }
             Object.defineProperty(obj, '__kd', { value: kd, enumerable: false });
@@ -4329,8 +4385,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'pow': return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0));
       case 'sizeof': {
         // an array's size is rows * row size, down to the element size
-        const arrBytes = (a: any[]): number => a.length * (Array.isArray(a[0]) && !(a as any).__ptrtbl ? arrBytes(a[0]) : ((a as any).__esz ?? 4));
-        return Array.isArray(args[0]) ? arrBytes(args[0]) : 4;
+        const structBytes = (o: any): number | undefined => (o && typeof o === 'object' && !Array.isArray(o) && o.__isStruct && o.__lay !== undefined ? this.structLayout(this.structLayouts[o.__lay])?.size : undefined);
+        const structFail = (): number => this.libcFail('sizeof', 'the size of this struct is not modelled (bit-field, nested union, enum member or non-literal array size); 0 was returned', 0);
+        const arrBytes = (a: any[]): number | undefined => {
+          if (a.length === 0) return 0;
+          if (a[0] && typeof a[0] === 'object' && !Array.isArray(a[0]) && a[0].__isStruct) { const e = structBytes(a[0]); return e === undefined ? undefined : e * a.length; }
+          if (Array.isArray(a[0]) && !(a as any).__ptrtbl) { const e = arrBytes(a[0]); return e === undefined ? undefined : e * a.length; }
+          return a.length * ((a as any).__esz ?? 4);
+        };
+        if (Array.isArray(args[0])) return arrBytes(args[0]) ?? structFail();
+        if (args[0] && typeof args[0] === 'object' && (args[0] as any).__isStruct) return structBytes(args[0]) ?? structFail();
+        return 4;
       }
       case 'esp_camera_init':
         return this.camera ? this.camera.init(args[0] && typeof args[0] === 'object' ? args[0] : {}) : ESP_ERR_NOT_FOUND;
