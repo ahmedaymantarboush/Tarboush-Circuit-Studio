@@ -1,0 +1,40 @@
+// Board-dependent int: 16 bits on AVR (Uno), 32 bits on ESP32. Wraps stored values and arithmetic results; sizeof follows the board.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(board: string, globals: string, body: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Width check', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: board, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.ino', content: `${globals}\nvoid setup(){ Serial.begin(9600); ${body} }\nvoid loop(){ delay(1000); }` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 3; i++) e.step(20);
+  const logs = e.getSerialLogs() as Record<string, string>;
+  return (Object.values(logs)[0] ?? '').split(/\r?\n/).filter(Boolean);
+}
+const uno = (g: string, b: string) => run('arduino-uno', g, b);
+const esp = (g: string, b: string) => run('esp32-s3', g, b);
+
+describe('Uno: int is 16 bits', () => {
+  it('stored int wraps', () => {
+    expect(uno('', 'int x=32767; x++; Serial.println(x);')).toEqual(['-32768']);
+  });
+  it('unsigned long is 32 bits and wraps at 2^32', () => {
+    expect(uno('', 'unsigned long m=4294967295UL; m++; Serial.println(m); unsigned int w=65535; w++; Serial.println(w);')).toEqual(['0', '0']);
+  });
+  it('64-bit types are not wrapped', () => {
+    expect(uno('', 'long long x=5000000000LL; Serial.println(x);')).toEqual(['5000000000']);
+  });
+  it('arithmetic on ints overflows in the expression: 30000+5000 is -30536', () => {
+    expect(uno('', 'int a=30000; int b=5000; Serial.println(a+b); Serial.println(a*2);')).toEqual(['-30536', '-5536']);
+  });
+  it('1000*60 with int literals overflows; a long operand does not', () => {
+    expect(uno('', 'Serial.println(1000*60); long l=1000; Serial.println(l*60); Serial.println(1000L*60);')).toEqual(['-5536', '60000', '60000']);
+  });
+  it('sizeof follows the board', () => {
+    expect(uno('', 'int i=0; Serial.println(sizeof(int)); Serial.println(sizeof(i)); Serial.println(sizeof(long)); uint8_t u=0; Serial.println(sizeof(u));')).toEqual(['2', '2', '4', '1']);
+  });
+});
+describe('ESP32: int is 32 bits', () => {
+  it('30000+5000 does not overflow, 2^31 does', () => {
+    expect(esp('', 'int a=30000; int b=5000; Serial.println(a+b); int big=2147483647; Serial.println(big+1); Serial.println(sizeof(int));')).toEqual(['35000', '-2147483648', '4']);
+  });
+});

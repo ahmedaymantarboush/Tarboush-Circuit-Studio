@@ -55,6 +55,7 @@ type ValKind = 'c' | 'i' | 'f' | 'b' | 'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i3
 
 interface Token {
   type: 'id' | 'num' | 'str' | 'op' | 'punct' | 'eof';
+  long?: boolean;
   value: string;
   line: number;
   /** A one-character 'x' literal: a C char, not a string. */
@@ -62,7 +63,7 @@ interface Token {
 }
 
 type ExprNode =
-  | { kind: 'num'; value: number; float?: boolean }
+  | { kind: 'num'; value: number; float?: boolean; long?: boolean }
   | { kind: 'str'; value: string }
   | { kind: 'chr'; value: number }
   | { kind: 'id'; name: string }
@@ -374,8 +375,9 @@ function tokenizeC(code: string): Token[] {
       } else {
         while (i < code.length && /[0-9.]/.test(code[i])) num += code[i++];
       }
-      while (i < code.length && /[uUlLfF]/.test(code[i])) i++; // strip C suffixes
-      tokens.push({ type: 'num', value: num, line });
+      let longSuffix = false;
+      while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[lL]/.test(code[i])) longSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
+      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}) });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -903,7 +905,7 @@ class CParser {
       else if (t.value.startsWith('0b') || t.value.startsWith('0B')) val = parseInt(t.value.slice(2), 2);
       else val = parseFloat(t.value);
       const isFloat = !/^0[xXbB]/.test(t.value) && /[.eE]|[fF]$/.test(t.value);
-      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}) };
+      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(t.long ? { long: true } : {}) };
     }
     if (t.type === 'str') {
       if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
@@ -2182,6 +2184,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private intBits = 32;
+
+  /** Wrap an arithmetic result to the board's int when both operands are known to be int-sized (overflow like C). */
+  private wrapExpr(e: ExprNode, v: number, scope: Map<string, any>): number {
+    if (!Number.isInteger(v) || (v >= 0 && v < 2 ** (this.intBits - 1))) return v;
+    const k = this.promotedKind(e, scope);
+    return k === 'int' || k === 'uint' ? wrapWidth(k, v, this.intBits) : v;
+  }
+
+  /** sizeof of a single-word type or of a scalar variable, per board (int is 2 bytes on AVR). Undefined when not known. */
+  private sizeofScalar(name: string, scope: Map<string, any>): number | undefined {
+    const byType: Record<string, number> = {
+      char: 1, byte: 1, bool: 1, boolean: 1, int8_t: 1, uint8_t: 1, short: 2, int16_t: 2, uint16_t: 2,
+      int: this.intBits / 8, unsigned: this.intBits / 8, long: 4, int32_t: 4, uint32_t: 4, size_t: this.boardDef.family === 'avr8' ? 2 : 4,
+      float: 4, double: this.boardDef.family === 'avr8' ? 4 : 8, int64_t: 8, uint64_t: 8,
+    };
+    if (C_TYPE_KEYWORDS.has(name) || /^u?int\d+_t$/.test(name)) return byType[name];
+    const k = `\u0000wk:${name}`;
+    const wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
+    if (wk) return wk === 'b' || wk === 'u8' || wk === 'i8' ? 1 : wk === 'i16' || wk === 'u16' ? 2 : wk === 'int' || wk === 'uint' ? this.intBits / 8 : 4;
+    if (scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`)) return 1;
+    return undefined;
+  }
+
   private ck(kind: ValKind | undefined, v: unknown): unknown { return coerceKind(kind, v, this.intBits); }
 
   private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
@@ -2197,6 +2222,45 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private varType(name: string, scope: Map<string, any>): 'i' | 'f' | undefined {
     const k = `\u0000ty:${name}`;
     return scope.has(k) ? scope.get(k) : this.globalScope.get(k);
+  }
+
+  /**
+   * C integer promotion of an expression: 'int' / 'uint' (plain int width of this board, wraps), 'long' (wider, not wrapped here),
+   * undefined when a declared type is not known. Used so int arithmetic overflows like the board's int (16-bit on AVR).
+   */
+  private promotedKind(e: ExprNode, scope: Map<string, any>): 'int' | 'uint' | 'long' | undefined {
+    const bits = this.intBits;
+    switch (e.kind) {
+      case 'num': {
+        if (e.float || !Number.isInteger(e.value)) return undefined;
+        if (e.long) return 'long';
+        return Math.abs(e.value) <= 2 ** (bits - 1) - 1 ? 'int' : 'long';
+      }
+      case 'chr': return 'int';
+      case 'id': {
+        const k = `\u0000wk:${e.name}`;
+        const wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
+        if (!wk) return undefined;
+        if (wk === 'b' || wk === 'u8' || wk === 'i8' || wk === 'i16' || wk === 'int') return 'int';
+        if (wk === 'u16') return bits > 16 ? 'int' : 'uint';
+        if (wk === 'uint') return 'uint';
+        if (wk === 'i32') return bits === 32 ? 'int' : 'long';
+        if (wk === 'u32') return bits === 32 ? 'uint' : 'long';
+        return undefined;
+      }
+      case 'unary': return e.op === '-' || e.op === '+' || e.op === '~' ? this.promotedKind(e.arg, scope) : undefined;
+      case 'bin': {
+        if (!['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>'].includes(e.op)) return undefined;
+        const a = this.promotedKind(e.left, scope);
+        if (e.op === '<<' || e.op === '>>') return a;
+        const b = this.promotedKind(e.right, scope);
+        if (!a || !b) return undefined;
+        if (a === 'long' || b === 'long') return 'long';
+        return a === 'uint' || b === 'uint' ? 'uint' : 'int';
+      }
+      case 'call': return e.callee.kind === 'id' && (e.callee.name === 'millis' || e.callee.name === 'micros') ? 'long' : undefined;
+      default: return undefined;
+    }
   }
 
   /** True when the expression is a float by construction (C promotes to float when any operand is a float). */
@@ -2308,14 +2372,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const r = this.evalExpr(expr.right, scope);
         switch (expr.op) {
           case '+':
-            return typeof l === 'string' || typeof r === 'string' ? String(l) + String(r) : Number(l) + Number(r);
+            return typeof l === 'string' || typeof r === 'string' ? String(l) + String(r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
           case '==': case '!=': {
             // a char compares by code with a number, a char or a one-char string
             const eq = l instanceof CChar || r instanceof CChar ? charCode(l) === charCode(r) : l == r;
             return (expr.op === '==') === eq ? 1 : 0;
           }
-          case '-': return Number(l) - Number(r);
-          case '*': return Number(l) * Number(r);
+          case '-': return this.wrapExpr(expr, Number(l) - Number(r), scope);
+          case '*': return this.wrapExpr(expr, Number(l) * Number(r), scope);
           case '/': {
             if (Number(r) === 0) return 0;
             const q = Number(l) / Number(r);
@@ -2325,7 +2389,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '&': return Number(l) & Number(r);
           case '|': return Number(l) | Number(r);
           case '^': return Number(l) ^ Number(r);
-          case '<<': return Number(l) << Number(r);
+          case '<<': return this.wrapExpr(expr, Number(l) << Number(r), scope);
           case '>>': return Number(l) >> Number(r);
           case '<': return l < r ? 1 : 0;
           case '<=': return l <= r ? 1 : 0;
@@ -2380,6 +2444,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private evalCall(callee: ExprNode, argNodes: ExprNode[], scope: Map<string, any>): any {
+    if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'id') {
+      const sz = this.sizeofScalar(argNodes[0].name, scope);
+      if (sz !== undefined) return sz;
+    }
     const args = argNodes.map((a) => this.evalExpr(a, scope));
     if (callee.kind === 'member' && (callee.prop === 'print' || callee.prop === 'println') && argNodes.length >= 1 && typeof args[0] === 'number' && this.isFloatExpr(argNodes[0], scope)) {
       args[0] = new CFloat(args[0]);
