@@ -680,7 +680,6 @@ export const BoardOptionsModal: React.FC<{
   onOpenHexUpload: () => void;
   onDeleteBoard: () => void;
   onClose: () => void;
-  lang?: string;
 }> = ({
   board,
   boardDef,
@@ -691,7 +690,6 @@ export const BoardOptionsModal: React.FC<{
   onOpenHexUpload,
   onDeleteBoard,
   onClose,
-  lang,
 }) => (
   <div className="modal-backdrop" onClick={onClose}>
     <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>

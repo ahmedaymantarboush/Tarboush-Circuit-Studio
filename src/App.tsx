@@ -2208,7 +2208,6 @@ export function App() {
           boardDef={boardOptionsDef}
           lang={uiLang}
           canDelete={project.boards.length > 1}
-          lang={uiLang}
           onUpdateBoard={(patch) =>
             setProject((p) => ({
               ...p,
