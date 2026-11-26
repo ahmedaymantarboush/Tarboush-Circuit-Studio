@@ -377,3 +377,82 @@ describe('toString stays a modelled method, and never reaches a JS lookup table'
     expect(out).toEqual(["0", "0", "0", "0", "9"]);
   });
 });
+
+describe('augmented assignment limits on every target form', () => {
+  const big = "s = 'ab' * 5000\n";
+  it('identifier: 10000 ok, 10001 refused, string unchanged', () => {
+    expect(run("a = 'x' * 5000\na += 'y' * 5000\nprint(len(a))").out).toEqual(['10000']);
+    const r = run("a = 'x' * 5000\na += 'y' * 5001\nprint(len(a))");
+    expect(r.out).toEqual(['5000']);
+    expect(r.notices.join('|')).toMatch(/str concat/);
+  });
+  it('list element: a[0] += s is refused past the limit', () => {
+    const r = run(big + 'a = [s]\na[0] += s\nprint(len(a[0]))');
+    expect(r.out).toEqual(['10000']);
+    expect(r.notices.join('|')).toMatch(/str concat/);
+  });
+  it('list element: 10000 ok, 10001 refused', () => {
+    expect(run("a = ['x' * 5000]\na[0] += 'y' * 5000\nprint(len(a[0]))").out).toEqual(['10000']);
+    const r = run("a = ['x' * 5000]\na[0] += 'y' * 5001\nprint(len(a[0]))");
+    expect(r.out).toEqual(['5000']);
+    expect(r.notices.join('|')).toMatch(/str concat/);
+  });
+  it('nested element and negative index', () => {
+    const r = run("m = [['x' * 6000]]\nm[0][0] += 'y' * 5000\nm[-1][-1] += 'z'\nprint(len(m[0][0]))");
+    expect(r.out).toEqual(['6001']);
+    expect(r.notices.join('|')).toMatch(/str concat/);
+  });
+  it('repeated doubling through an element stops at the limit', () => {
+    const r = run("a = ['ab']\nfor i in range(20):\n    a[0] += a[0]\nprint(len(a[0]))");
+    expect(r.out).toEqual(['8192']);
+    expect(r.notices.join('|')).toMatch(/str concat/);
+  });
+  it('text *= is checked: 10000 ok, 10001 refused, on a name and on an element', () => {
+    expect(run("s = 'ab'\ns *= 5000\nprint(len(s))").out).toEqual(['10000']);
+    expect(run("s = 'ab'\ns *= 5001\nprint(len(s))").out).toEqual(['2']);
+    expect(run("a = ['ab']\na[0] *= 5000\nprint(len(a[0]))").out).toEqual(['10000']);
+    expect(run("a = ['ab']\na[0] *= 5001\nprint(len(a[0]))").out).toEqual(['2']);
+  });
+  it('list element that is a list: += checked at 10000 / 10001, doubling stops', () => {
+    expect(run('a = [[0] * 5000]\na[0] += [1] * 5000\nprint(len(a[0]))').out).toEqual(['10000']);
+    const r = run('a = [[0] * 5000]\na[0] += [1] * 5001\nprint(len(a[0]))');
+    expect(r.out).toEqual(['5000']);
+    expect(r.notices.join('|')).toMatch(/list \+=/);
+    const d = run('a = [[1, 2]]\nfor i in range(20):\n    a[0] += a[0]\nprint(len(a[0]))');
+    expect(d.out).toEqual(['8192']);
+  });
+  it('list element *= is checked', () => {
+    expect(run('a = [[1] * 2]\na[0] *= 5000\nprint(len(a[0]))').out).toEqual(['10000']);
+    const r = run('a = [[1] * 2]\na[0] *= 5001\nprint(len(a[0]))');
+    expect(r.notices.join('|')).toMatch(/list repeat/);
+  });
+  it('an operator that is not modelled on a list or text element is named and changes nothing', () => {
+    const r = run("a = [[1], 'q']\na[0] -= 1\na[1] -= 1\nprint(len(a[0]))\nprint(a[1])");
+    expect(r.out).toEqual(['1', 'q']);
+    expect(r.notices.join('|')).toMatch(/list -=/);
+    expect(r.notices.join('|')).toMatch(/text -=/);
+  });
+  it('numbers still use +=, -=, *= on names and elements', () => {
+    expect(run('n = 1\nn += 2\nn *= 3\na = [4]\na[0] += 1\na[0] -= 2\nprint(n)\nprint(a[0])').out).toEqual(['9', '3']);
+  });
+});
+
+describe('augmented assignment, remaining boundaries', () => {
+  it('text *= with a one-character text: 10000 ok, 10001 refused', () => {
+    expect(run("s = 'a'\ns *= 10000\nprint(len(s))").out).toEqual(['10000']);
+    const r = run("s = 'a'\ns *= 10001\nprint(len(s))");
+    expect(r.out).toEqual(['1']);
+    expect(r.notices.join('|')).toMatch(/str repeat/);
+  });
+  it('a list += number is named and the list is unchanged (not pointer arithmetic)', () => {
+    const r = run('l = [1, 2]\nl += 3\nprint(l)\nl -= 1\nprint(len(l))');
+    expect(r.out).toEqual(['[1, 2]', '2']);
+    expect(r.notices.join('|')).toMatch(/list \+=/);
+  });
+});
+
+describe('len of a one-character text', () => {
+  it("len('a') is 1 (python3: 1)", () => {
+    expect(run("s = 'a'\nprint(len(s))\nprint(len('b'))\nl = ['c']\nprint(len(l[0]))").out).toEqual(['1', '1', '1']);
+  });
+});

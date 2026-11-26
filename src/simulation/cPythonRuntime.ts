@@ -4209,7 +4209,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'assign': {
         const rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
-        const applyOp = (cur: unknown, val: unknown, fr: boolean): any => (expr.op === '<<=' || expr.op === '>>=' ? this.shiftOp(expr.op === '<<=' ? '<<' : '>>', cur, val, expr.target, { kind: 'bin', op: expr.op.slice(0, 2), left: expr.target, right: expr.value } as ExprNode, scope) : applyAssignOp(expr.op, cur, val, fr));
+        const applyOp = (cur: unknown, val: unknown, fr: boolean): any => { if (this.languageMode === 'micropython' && expr.op !== '=') { const pa = this.pyAug(expr.op, cur, val); if (pa) return pa.v; } return applyOp0(cur, val, fr); };
+        const applyOp0 = (cur: unknown, val: unknown, fr: boolean): any => (expr.op === '<<=' || expr.op === '>>=' ? this.shiftOp(expr.op === '<<=' ? '<<' : '>>', cur, val, expr.target, { kind: 'bin', op: expr.op.slice(0, 2), left: expr.target, right: expr.value } as ExprNode, scope) : applyAssignOp(expr.op, cur, val, fr));
         const floatRhs = expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope); // only a String target turns this into text ("1.00")
         if (expr.target.kind === 'id') {
           const pr = this.languageMode === 'micropython' && expr.op !== '=' && scope instanceof Scope ? scope.root() : undefined;
@@ -4224,18 +4225,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if ((expr.op === '+=' || expr.op === '-=') && typeof cur === 'string' && typeof rVal === 'number' && this.isStrPtrNode(expr.target, scope)) {
             return this.assignVar(expr.target.name, ptrArith(expr.op[0], new CPtr(strToCharArray(cur), 0), rVal), scope);
           }
-          if ((expr.op === '+=' || expr.op === '-=') && (cur instanceof CPtr || Array.isArray(cur)) && typeof rVal === 'number') {
+          if ((expr.op === '+=' || expr.op === '-=') && (cur instanceof CPtr || (Array.isArray(cur) && !(this.languageMode === 'micropython' && isPyList(cur)))) && typeof rVal === 'number') {
             return this.assignVar(expr.target.name, ptrArith(expr.op[0], cur, rVal), scope); // p += n moves the pointer
-          }
-          if (this.languageMode === 'micropython' && expr.op === '+=' && (cur instanceof CChar || typeof cur === 'string') && (rVal instanceof CChar || typeof rVal === 'string')) return String(cur).length + String(rVal).length > MAX_PY_LIST ? this.libcFail('str concat', `the text would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; the string was left unchanged`, cur) : this.assignVar(expr.target.name, String(cur) + String(rVal), scope);
-          if (this.languageMode === 'micropython' && expr.op !== '=' && isPyList(cur)) {
-            if (expr.op === '+=' && isPyList(rVal)) {
-              if (cur.length + rVal.length > MAX_PY_LIST) return this.listFull('+=', cur);
-              for (const e of rVal.slice()) cur.push(e);
-              return cur;
-            }
-            if (expr.op === '*=' && typeof rVal === 'number') { const rr = this.listOp('*', cur, rVal); if (isPyList(rr)) { cur.length = 0; for (const e of rr) cur.push(e); } return cur; }
-            return this.libcFail('list ' + expr.op, `the operator ${expr.op} on a list is not modelled; the list was left unchanged`, cur);
           }
           const next = applyOp(cur, rVal, floatRhs);
           return this.assignVar(expr.target.name, next, scope);
@@ -4679,6 +4670,32 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; 0 was used`, 0);
   }
   /** src * n: an empty source gives an empty list at once; the count is checked on its own before any loop runs. */
+  /** Augmented assignment (+=, *=, ...) when the target holds a MicroPython list or text: the same limits and loud notices on every target form. Returns the value to store, or undefined for the ordinary path. */
+  private pyAug(op: string, cur: unknown, val: unknown): { v: any } | undefined {
+    const textCur = cur instanceof CChar || typeof cur === 'string';
+    const textVal = val instanceof CChar || typeof val === 'string';
+    if (isPyList(cur)) {
+      if (op === '+=' && isPyList(val)) {
+        if (cur.length + val.length > MAX_PY_LIST) return { v: this.listFull('+=', cur) };
+        for (const e of val.slice()) cur.push(e);
+        return { v: cur };
+      }
+      if (op === '*=' && typeof val === 'number') { const rr = this.listOp('*', cur, val); if (isPyList(rr)) { cur.length = 0; for (const e of rr) cur.push(e); } return { v: cur }; }
+      return { v: this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; the list was left unchanged`, cur) };
+    }
+    if (textCur) {
+      if (op === '+=' && textVal) {
+        return { v: String(cur).length + String(val).length > MAX_PY_LIST ? this.libcFail('str concat', `the text would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; the string was left unchanged`, cur) : String(cur) + String(val) };
+      }
+      if (op === '*=' && typeof val === 'number') {
+        const n = Math.max(0, Math.trunc(val));
+        if (!Number.isFinite(n) || n * String(cur).length > MAX_PY_LIST) return { v: this.libcFail('str repeat', `the text would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; the string was left unchanged`, cur) };
+        return { v: String(cur).repeat(n) };
+      }
+      return { v: this.libcFail('text ' + op, `the operator ${op} with this operand on text is not modelled (TypeError in MicroPython); the text was left unchanged`, cur) };
+    }
+    return undefined;
+  }
   private repeatList(src: any[], n0: number): any {
     if (!Number.isFinite(n0)) return this.listFull('repeat', mkList([]));
     const n = Math.max(0, Math.trunc(n0));
@@ -4785,6 +4802,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === 'len') {
         const v = args[0];
         if (typeof v === 'string' || Array.isArray(v)) return v.length;
+        if (v instanceof CChar) return 1; // a one-character str is a char here
         return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
       }
     }
