@@ -1,6 +1,6 @@
 import type { BehaviorModelType, ComponentCategory, ComponentDefinition, PackageStyle, PinDef, PinType, TcsBoard, TcsComponent, TcsProject, TcsWire } from '../../types/circuit';
 import { COMPONENT_CATALOG, COMPONENT_CATEGORIES } from '../../catalog/componentCatalog';
-import { MCU_CATALOG, getStarterTemplatesForBoard, isEspBoard, getDefaultSdkConfig } from '../../catalog/mcuCatalog';
+import { MCU_CATALOG, getBoardDefinition, getStarterTemplatesForBoard, isEspBoard, getDefaultSdkConfig } from '../../catalog/mcuCatalog';
 import type { AiOperation, EditDetail, FileEdit, PropEntry } from './types';
 import { boardFiles, contentHash, filePath, splitPath, snapshotFiles } from './workspace';
 import { validateProps } from './validate';
@@ -230,7 +230,7 @@ function pinsOf(p: TcsProject, nodeId: string): string[] {
   }
   const board = p.boards.find((b) => b.id === nodeId);
   if (board) {
-    const def = (p.customBoards ?? []).find((b) => b.kind === board.boardKind) ?? MCU_CATALOG.find((b) => b.kind === board.boardKind);
+    const def = (p.customBoards ?? []).find((b) => b.kind === board.boardKind) ?? (MCU_CATALOG.some((b) => b.kind === board.boardKind) ? getBoardDefinition(board.boardKind, [], board.revision) : undefined); // the revision decides the header pins
     return def ? def.pins.map((x) => x.id) : [];
   }
   return fail(`Unknown component or board "${nodeId}"`) as never;
