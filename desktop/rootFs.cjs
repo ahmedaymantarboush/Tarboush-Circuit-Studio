@@ -47,7 +47,18 @@ function createRootFs(root) {
     stat: (p) => { try { return P.stat(check(p, true)); } catch (e) { return Promise.reject(e); } },
     lstat: (p) => { try { return P.lstat(check(p, false)); } catch (e) { return Promise.reject(e); } },
     readlink: (p, o) => { try { return P.readlink(check(p, false), o); } catch (e) { return Promise.reject(e); } },
-    symlink: (target, p) => { try { return P.symlink(target, check(p, false)); } catch (e) { return Promise.reject(e); } },
+    // The link itself must sit inside the root, and so must its target: an absolute target or a ../ escape would
+    // create a link out of the project (app operations through it are blocked by the realpath checks, but the link
+    // itself should never be created).
+    symlink: (target, p) => {
+      try {
+        const a = check(p, false);
+        if (typeof target !== 'string' || target.includes('\0')) throw outside();
+        const realDir = a === rootReal ? rootReal : nearestRealPath(path.dirname(a));
+        if (!inside(path.resolve(realDir, target))) throw outside();
+        return P.symlink(target, a);
+      } catch (e) { return Promise.reject(e); }
+    },
     chmod: (p, m) => { try { return P.chmod(check(p, true), m); } catch (e) { return Promise.reject(e); } },
   };
   return { promises };
