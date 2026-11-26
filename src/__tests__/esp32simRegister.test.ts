@@ -46,12 +46,37 @@ describe('activation of the esp32sim runtime (probe once, register only when ins
       expect(getEsp32simStatus().installed).toBe(false); expect(getEsp32simFactory()).toBeNull();
     }
   });
-  it('the registered factory falls back (never throws) when the worker cannot be created, and holds no slot afterwards', async () => {
-    const slots = new WorkerSlots(1); let fb = 0;
-    await activateEsp32sim(deps({ slots, createPort: () => { throw new Error('Worker is not defined'); }, createFallback: () => { fb++; return { engineName: 'f', step() {}, getPinDrives: () => ({}), getDebugSnapshot: () => ({}), dispose() {} } as never; } }));
+  const IMG = (() => { const b = new Array(32).fill(0); b[0] = 0xe9; b[1] = 1; b[7] = 0x42; b[12] = 5; return b; })();
+  const mkBoard = () => ({ id: 'b1', boardKind: 'esp32-c3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [], firmwareBinary: { format: 'bin', fileName: 'a.bin', bytes: IMG, baseAddress: 0, entryPoint: 0, totalBytes: IMG.length, blocks: [{ address: 0, data: IMG }] } }) as any;
+  const cb: any = { onRadioEvent() {}, onSerialOut() {}, onProtocolEvent() {} };
+  const fakeFb = () => { const f: any = { engineName: 'stale esp32sim label', engineKind: 'esp32sim', step() {}, getPinDrives: () => ({}), getDebugSnapshot: () => ({}), dispose() {} }; return f; };
+  it('the REGISTERED factory with a valid image: worker creation fails, so the board gets the fallback, relabelled, and no slot stays held', async () => {
+    const slots = new WorkerSlots(1); let fb = 0; let ports = 0;
+    await activateEsp32sim(deps({ slots, createPort: () => { ports++; throw new Error('Worker is not defined'); }, createFallback: () => { fb++; return fakeFb(); } }));
+    const { getBoardDefinition } = await import('../catalog/mcuCatalog');
+    const r: any = getEsp32simFactory()!(mkBoard(), getBoardDefinition('esp32-c3'), cb);
+    expect(ports).toBe(1); expect(fb).toBe(1);
+    r.step(1); // the supervised wrapper switches to the fallback
+    expect(r.engineKind).toBe('generic-hex'); expect(r.engineName).not.toMatch(/esp32sim/i);
     expect(slots.live()).toBe(0);
-    expect(C3_PINS.length).toBe(22); expect(Math.max(...C3_PINS)).toBe(21);
-    expect(fb).toBe(0);
+  });
+  it('the REGISTERED factory with a valid image and a working port: runs on the primary, holds one slot, releases it on dispose', async () => {
+    const slots = new WorkerSlots(1); let fb = 0; let term = 0;
+    await activateEsp32sim(deps({ slots, createPort: () => ({ postMessage() {}, onmessage: null, onerror: null, terminate: () => { term++; } }), createFallback: () => { fb++; return fakeFb(); } }));
+    const { getBoardDefinition } = await import('../catalog/mcuCatalog');
+    const r: any = getEsp32simFactory()!(mkBoard(), getBoardDefinition('esp32-c3'), cb);
+    expect(r.engineKind).toBe('esp32sim'); expect(fb).toBe(0); expect(slots.live()).toBe(1);
+    await r.dispose();
+    expect(term).toBe(1); expect(slots.live()).toBe(0);
+  });
+  it('a second board while the cap is full falls back and the first board keeps its slot', async () => {
+    const slots = new WorkerSlots(1); let fb = 0;
+    await activateEsp32sim(deps({ slots, createPort: () => ({ postMessage() {}, onmessage: null, onerror: null, terminate() {} }), createFallback: () => { fb++; return fakeFb(); } }));
+    const { getBoardDefinition } = await import('../catalog/mcuCatalog');
+    const def = getBoardDefinition('esp32-c3');
+    const a: any = getEsp32simFactory()!(mkBoard(), def, cb);
+    const b: any = getEsp32simFactory()!({ ...mkBoard(), id: 'b2' }, def, cb); b.step(1);
+    expect(a.engineKind).toBe('esp32sim'); expect(b.engineKind).toBe('generic-hex'); expect(fb).toBe(1); expect(slots.live()).toBe(1);
   });
   it('activation is idempotent: a second call does not replace the status or stack a second factory', async () => {
     await activateEsp32sim(deps()); const f = getEsp32simFactory();

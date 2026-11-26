@@ -58,3 +58,57 @@ export function inspectEngineModule(bytes: Uint8Array, o: AbiOptions = {}): AbiR
   if (memory.minPages > cap) throw new Error(`engine module initial memory ${memory.minPages} pages is over the ${cap} page bound`);
   return { memory, memoryCapEnforceable: memory.maxPages !== null && memory.maxPages <= 16384 };
 }
+
+// ---- Inspection that never compiles ----
+// The page CSP has no 'wasm-unsafe-eval', so the page cannot construct a WebAssembly.Module. This reads the binary's import,
+// memory and export sections by hand, bounds-checked, and applies the same rules as inspectEngineModule. The worker, which
+// is allowed to compile, still runs the compiling check before boot.
+class Reader {
+  p: number;
+  constructor(private readonly b: Uint8Array, start: number) { this.p = start; }
+  byte(): number { if (this.p >= this.b.length) throw new Error('truncated'); return this.b[this.p++]; }
+  u32(): number { let v = 0, s = 0, c: number; do { c = this.byte(); v += (c & 127) * 2 ** s; s += 7; if (s > 35) throw new Error('bad leb'); } while (c & 128); return v; }
+  name(): string { const n = this.u32(); if (this.p + n > this.b.length || n > 256) throw new Error('bad name'); let t = ''; for (let i = 0; i < n; i++) t += String.fromCharCode(this.b[this.p + i]); this.p += n; return t; }
+  limits(): { min: number; max: number | null } { const f = this.byte(); const min = this.u32(); return { min, max: f & 1 ? this.u32() : null }; }
+}
+
+export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiReport {
+  const bad = (): never => { throw new Error('engine module is not a valid WebAssembly module'); };
+  if (bytes.length < 8 || bytes[0] !== 0 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d || bytes[4] !== 1 || bytes[5] || bytes[6] || bytes[7]) bad();
+  const exportsKinds = new Map<string, string>();
+  let memory = { minPages: 0, maxPages: null as number | null };
+  try {
+    const r = new Reader(bytes, 8);
+    while (r.p < bytes.length) {
+      const id = r.byte(); const size = r.u32(); const end = r.p + size;
+      if (end > bytes.length) bad();
+      if (id === 2) {
+        const n = r.u32();
+        for (let i = 0; i < n; i++) {
+          const mod = r.name(); const field = r.name(); const kind = r.byte();
+          if (mod !== 'env' || kind !== 0 || !ALLOWED_IMPORTS.has(field)) throw new Error(`engine module has a disallowed import ${mod}.${field}`);
+          r.u32(); // type index
+        }
+      } else if (id === 5) {
+        const n = r.u32();
+        if (n >= 1) { const l = r.limits(); memory = { minPages: l.min, maxPages: l.max }; }
+      } else if (id === 7) {
+        const n = r.u32();
+        for (let i = 0; i < n; i++) { const name = r.name(); const k = r.byte(); r.u32(); exportsKinds.set(name, k === 0 ? 'function' : k === 1 ? 'table' : k === 2 ? 'memory' : 'global'); }
+      }
+      r.p = end;
+    }
+  } catch (e) {
+    if (e instanceof Error && /disallowed import/.test(e.message)) throw e;
+    bad();
+  }
+  for (const e of o.requireExports ?? REQUIRED_EXPORTS) {
+    const kind = exportsKinds.get(e);
+    if (kind === undefined) throw new Error(`engine module is missing export ${e}`);
+    const want = e === 'memory' ? 'memory' : e === '__indirect_function_table' ? 'table' : 'function';
+    if (kind !== want) throw new Error(`engine module export ${e} must be a ${want}, not a ${kind}`);
+  }
+  const cap = o.maxInitialPages ?? 1024;
+  if (memory.minPages > cap) throw new Error(`engine module initial memory ${memory.minPages} pages is over the ${cap} page bound`);
+  return { memory, memoryCapEnforceable: memory.maxPages !== null && memory.maxPages <= 16384 };
+}

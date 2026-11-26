@@ -5,7 +5,7 @@ import type { BoardDefinition, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
 import type { PeripheralBusCallbacks } from '../cPythonRuntime';
 import { LIMITS } from './workerEntry';
-import { inspectEngineModule } from './moduleAbi';
+import { inspectEngineBytes } from './moduleAbi';
 import { createWorkerRunnerFactory, type WorkerSlots } from './workerPool';
 import type { WorkerPort } from './asyncRunner';
 import { getEsp32simFactory, makeEsp32simFactory, registerEsp32simFactory, setEsp32simStatus, type PrimaryRunner } from './engineSelect';
@@ -40,7 +40,7 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
     if (!isRec(r) || r.ok !== true || !isRec(r.data)) throw new Error('engine reply');
     const w = r.data.wasm;
     if (!(w instanceof Uint8Array) || w.length === 0 || w.length > LIMITS.wasmBytes) throw new Error('engine bytes');
-    inspectEngineModule(w);
+    inspectEngineBytes(w);
     wasmBytes = w;
   } catch { wasmBytes = null; setEsp32simStatus({ installed: false }); return 'refused'; }
   setEsp32simStatus({ installed: true, commit: String(st.commit ?? ''), license: String(st.license ?? ''), accuracyLabel: typeof st.accuracyLabel === 'string' ? st.accuracyLabel : undefined });
