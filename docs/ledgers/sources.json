@@ -849,6 +849,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "1N4733A: VZ 5.1 V nom. at IZT 49 mA (tolerance 5 percent), ZZT 7 ohm typ at 49 mA, ZZK 550 ohm max at 1 mA, IR 10 uA max at 1 V, IZM 178 mA max, surge 890 mA, Ptot 1300 mW (leads at ambient), VF 1.2 V max at 200 mA. Referenced not copied; parameters only."
+    },
+    {
+      "name": "1N5817, 1N5818, 1N5819 Schottky rectifiers (Vishay 88525)",
+      "url": "https://www.vishay.com/docs/88525/1n5817.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "1N5819: VRRM 40 V, IF(AV) 1 A, IFSM 25 A (8.3 ms), VF max 0.60 V at 1 A and 0.90 V at 3.1 A (pulse, 25 C), IR max 1 mA at 25 C and 10 mA at 100 C, CJ 110 pF typ. Referenced not copied; parameters only."
     }
   ]
 }
