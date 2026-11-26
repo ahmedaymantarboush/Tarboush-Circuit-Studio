@@ -4714,7 +4714,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if ((textL || textR) && !(textL && textR && op === '+')) return { v: this.libcFail('TypeError', `the operator ${opName} cannot be used with this mix of text and numbers (TypeError in MicroPython); 0 was used`, 0) };
     if (typeof l !== 'number' || typeof r !== 'number') return undefined;
     const zero = (): { v: any } => ({ v: this.libcFail('ZeroDivisionError', `division by zero with ${opName} (ZeroDivisionError in MicroPython, the program would stop); 0 was returned`, 0) });
-    const exact = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) && !Number.isSafeInteger(v) ? { v: this.libcFail(opName, 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) } : { v });
+    const exact = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) && Number.isFinite(v) && !Number.isSafeInteger(v) ? { v: this.libcFail(opName, 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) } : { v });
     const floatShown = (v: number): { v: any } => (Number.isInteger(v) ? { v: this.libcFail('float-print', `a float result of ${opName} that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`, v) } : { v });
     const mixed = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) ? exact(v) : floatShown(v));
     switch (op) {
