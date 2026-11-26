@@ -1853,6 +1853,12 @@ export function App() {
                   <button className="btn" onClick={() => setShowIotModal(true)}>
                     <Wifi size={14} /> Wi-Fi & MQTT
                   </button>
+                  <button className="btn" data-testid="tools-radio" onClick={() => setShowRadio(true)}>
+                    <Wifi size={14} /> Wi-Fi / BLE (simulated)
+                  </button>
+                  <button className="btn" data-testid="tools-noise" onClick={() => setShowNoise(true)}>
+                    <Activity size={14} /> Realistic noise
+                  </button>
                   <button className="btn" onClick={() => setShowShareModal(true)}>
                     <Share2 size={14} /> Share / Embed
                   </button>
