@@ -44,5 +44,6 @@ describe('loud where the simulator cannot follow', () => {
   it('union', () => expect(notes('union U { int i; float f; };', 'U u;')).toMatch(/union is not supported/));
   it('bit-field', () => expect(notes('struct B { int f : 3; };', 'B b;')).toMatch(/bit-field/));
   it('sizeof(struct)', () => expect(notes(G, 'Serial.println(sizeof(P));')).toMatch(/sizeof\(P\)/));
-  it('struct reference parameter', () => expect(notes(G + ' void bump(P& p){ p.x=50; }', 'P a={1,2}; bump(a);')).toMatch(/by reference or pointer/));
+  it('struct reference parameter is modelled (no notice; the write is tested in refParams.test.ts)', () => expect(notes(G + ' void bump(P& p){ p.x=50; }', 'P a={1,2}; bump(a);')).toBe(''));
+  it('struct pointer parameter is loud', () => expect(notes(G + ' void bump(P* p){ p->x=50; }', 'P a={1,2}; bump(&a);')).toMatch(/by pointer/));
 });

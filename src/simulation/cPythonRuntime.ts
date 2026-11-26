@@ -97,7 +97,7 @@ type StmtNode =
   | { kind: 'return'; value?: ExprNode; line: number }
   | { kind: 'break'; line: number }
   | { kind: 'continue'; line: number }
-  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[]; line: number };
+  | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[]; line: number };
 
 interface TaskFrame {
   stmts: StmtNode[];
@@ -576,6 +576,8 @@ class CParser {
   private userPtrs = new Set<string>();
   /** Places where the parser had to guess; the runtime shows them as Sim notices, never silently. */
   readonly issues: Array<{ line: number; text: string }> = [];
+  /** Local reference aliases in scope: name of `T &r = target;` to the target expression. */
+  private aliases = new Map<string, ExprNode>();
   constructor(private tokens: Token[]) {}
 
   private peek(offset = 0): Token {
@@ -656,6 +658,7 @@ class CParser {
         const ptypes: Array<ValKind | undefined> = [];
         const defaults: Array<ExprNode | undefined> = [];
         const pptr: boolean[] = [];
+        const pref: boolean[] = [];
         while (this.peek().value !== ')' && this.peek().type !== 'eof') {
           if (this.peek().value === 'void' && this.peek(1).value === ')') {
             this.next();
@@ -664,12 +667,14 @@ class CParser {
           const pStart = this.pos;
           this.skipTypeQualifiers();
           const pWords = this.tokens.slice(pStart, this.pos).map((t) => t.value);
-          if (pWords.some((w) => this.userTypes.get(w)) && (pWords.includes('&') || pWords.includes('*'))) this.issues.push({ line: this.peek().line, text: 'struct passed by reference or pointer is not supported by the simulator: the function works on a copy' });
+          if (pWords.some((w) => this.userTypes.get(w)) && pWords.includes('*')) this.issues.push({ line: this.peek().line, text: 'struct passed by pointer is not supported by the simulator: the function works on a copy' });
           if (this.peek().type === 'id') {
             params.push(this.next().value);
+            this.aliases.delete(params[params.length - 1]);
             ptypes.push(this.peek().value === '[' ? undefined : scalarKind(pWords));
             defaults.push(undefined);
             pptr.push(pWords.includes('*'));
+            pref.push(pWords.includes('&') && !pWords.includes('const')); // T& p: writes reach the caller's variable (const T& cannot write)
           }
           if (this.peek().value === '[') {
             while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
@@ -689,7 +694,7 @@ class CParser {
           // a default given only on the prototype (declared above, defined below) still applies
           const pd = this.protoDefaults.get(protoKey);
           const merged = defaults.map((d, i) => d ?? pd?.[i]);
-          return { kind: 'fn', name: fnName, params, ptypes, ...(pptr.some(Boolean) ? { pptr } : {}), ...(merged.some(Boolean) ? { defaults: merged } : {}), retTy: scalarKind(retWords), body: block.body, line };
+          return { kind: 'fn', name: fnName, params, ptypes, ...(pptr.some(Boolean) ? { pptr } : {}), ...(pref.some(Boolean) ? { pref } : {}), ...(merged.some(Boolean) ? { defaults: merged } : {}), retTy: scalarKind(retWords), body: block.body, line };
         }
         // Forward prototype; skip ';'
         if (defaults.some(Boolean)) this.protoDefaults.set(protoKey, defaults);
@@ -705,6 +710,7 @@ class CParser {
     const line = this.peek().line;
     this.match('{');
     const body: StmtNode[] = [];
+    const outerAliases = new Map(this.aliases);
     while (this.peek().value !== '}' && this.peek().type !== 'eof') {
       const s = this.parseStmt();
       if (s) {
@@ -713,6 +719,7 @@ class CParser {
       }
     }
     this.match('}');
+    this.aliases = outerAliases;
     return { kind: 'block', body, line };
   }
 
@@ -780,6 +787,47 @@ class CParser {
     if (t.value === 'for') {
       this.next();
       this.match('(');
+      {
+        // range-for: for (T x : arr) / for (T &x : arr) over an array, desugared to an indexed loop
+        const p0 = this.pos;
+        this.skipTypeQualifiers();
+        if (this.peek().type === 'id' && this.peek(1).value === ':') {
+          const words = this.tokens.slice(p0, this.pos).map((tk) => tk.value);
+          const vname = this.next().value;
+          this.next(); // ':'
+          const seq = this.parseExpr();
+          this.match(')');
+          const ri = `__ri${line}_${p0}`;
+          const idNode = { kind: 'id', name: ri } as ExprNode;
+          const elem = { kind: 'index', obj: seq, idx: idNode } as ExprNode;
+          const outerAliases = new Map(this.aliases);
+          const isRef = words.includes('&') && !words.includes('const');
+          const notVar = seq.kind !== 'id';
+          if (notVar) this.issues.push({ line, text: 'range-based for over something other than a plain array variable is not supported by the simulator: the loop does not run' });
+          let decl: StmtNode;
+          if (isRef && !notVar) {
+            this.aliases.set(vname, elem);
+            decl = { kind: 'expr', expr: { kind: 'num', value: 0 }, line };
+          } else {
+            this.aliases.delete(vname);
+            const plain = words.includes('char') && !words.includes('unsigned') && !words.includes('signed') && !words.includes('*');
+            const ty = varScalarType(words);
+            decl = { kind: 'var', name: vname, init: elem, line, ...(plain ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(!plain && widthKind(words) ? { wk: widthKind(words) } : {}) };
+          }
+          const inner = this.parseStmt() ?? { kind: 'block', body: [], line };
+          this.aliases = outerAliases;
+          const count = notVar ? ({ kind: 'num', value: 0 } as ExprNode) : ({ kind: 'bin', op: '/', left: { kind: 'call', callee: { kind: 'id', name: 'sizeof' }, args: [seq] }, right: { kind: 'call', callee: { kind: 'id', name: 'sizeof' }, args: [{ kind: 'index', obj: seq, idx: { kind: 'num', value: 0 } }] } } as ExprNode);
+          return {
+            kind: 'for',
+            init: { kind: 'var', name: ri, init: { kind: 'num', value: 0 }, line, ty: 'i' },
+            cond: { kind: 'bin', op: '<', left: idNode, right: count },
+            post: { kind: 'assign', op: '+=', target: idNode, value: { kind: 'num', value: 1 } },
+            body: { kind: 'block', body: [decl, inner], line },
+            line,
+          };
+        }
+        this.pos = p0;
+      }
       let init: StmtNode | undefined;
       if (this.peek().value !== ';') {
         if (this.isTypeStart()) {
@@ -863,10 +911,36 @@ class CParser {
     if (userT && this.userTypes.get(userT) && typeWords.includes('*')) this.issues.push({ line, text: 'pointer to a struct is not supported by the simulator: "->" and *p on it will not reach the struct' });
     if (userT && this.userTypes.get(userT) === null) typeWords.push('int'); // enum type: a plain int
     const name = this.next().value;
+    this.aliases.delete(name); // a new variable shadows an alias of the same name
     if (userT && this.userTypes.get(userT) && typeWords.includes('*')) this.userPtrs.add(name);
     const dims = this.parseArrayDims();
     let init: ExprNode | undefined;
-    if (this.match('=')) {
+    if (typeWords.includes('&') && !typeWords.includes('*') && !dims.present && this.peek().value === '=') {
+      // local reference: T &r = target;
+      this.next();
+      const target = this.parseExpr();
+      const base = (e: ExprNode): boolean => e.kind === 'id' || (e.kind === 'index' && base(e.obj)) || (e.kind === 'member' && base(e.obj));
+      if ((target.kind === 'id' || target.kind === 'index' || target.kind === 'member') && base(target)) {
+        // subscripts are evaluated once, here: hidden variables hold them, so a later change of i does not move the alias
+        const hidden: StmtNode[] = [];
+        const fix = (e: ExprNode): ExprNode => {
+          if (e.kind === 'member') return { kind: 'member', obj: fix(e.obj), prop: e.prop };
+          if (e.kind !== 'index') return e;
+          const obj = fix(e.obj);
+          if (e.idx.kind === 'num' || e.idx.kind === 'chr') return { kind: 'index', obj, idx: e.idx };
+          const hn = `__al${name}_${this.pos}_${hidden.length}`;
+          hidden.push({ kind: 'var', name: hn, init: e.idx, line, ty: 'i' });
+          return { kind: 'index', obj, idx: { kind: 'id', name: hn } };
+        };
+        this.aliases.set(name, fix(target));
+        this.match(';');
+        if (!hidden.length) return null;
+        const [first, ...others] = hidden as Array<Extract<StmtNode, { kind: 'var' }>>;
+        return { ...first, rest: others };
+      }
+      if (!typeWords.includes('const')) this.issues.push({ line, text: `reference "${name}" to something other than a variable, array element or member is not supported by the simulator: it works on a copy` });
+      init = target;
+    } else if (this.match('=')) {
       if (this.peek().value === '{') {
         init = this.parseStructOrArrayInit();
       } else {
@@ -1347,6 +1421,8 @@ class CParser {
       return e;
     }
     if (t.type !== 'id') this.issues.push({ line: t.line, text: t.type === 'eof' ? 'unexpected end of file' : `unexpected "${t.value}"` });
+    const alias = this.aliases.get(t.value);
+    if (alias) return structuredClone(alias); // a local reference (int &r = x): every use of r is a use of x
     return { kind: 'id', name: t.value };
   }
 }
@@ -1446,9 +1522,9 @@ const SERIAL_BUF = 4096;
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private userGlobals = new Set<string>();
   private camera?: VirtualCamera;
-  private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[] }>();
+  private functions = new Map<string, { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[] }>();
   /** Every definition of an overloaded function name (the same name with different parameter lists). */
-  private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[] }>>();
+  private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[] }>>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
   private pinDrives: Record<string, McuPinDriveState> = {};
@@ -1546,6 +1622,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const hits: string[] = [];
       for (const m of code.matchAll(new RegExp(full, 'g'))) hits.push(m[1]);
       if (usingStd) for (const m of code.matchAll(new RegExp(bare, 'g'))) hits.push(m[1]);
+      else {
+        // using std::vector; makes just that bare name count
+        const picked = [...code.matchAll(/\busing\s+std\s*::\s*(\w+)\s*;/g)].map((m) => m[1]).filter((n) => names.split('|').includes(n));
+        if (picked.length) for (const m of code.matchAll(new RegExp(bare, 'g'))) if (picked.includes(m[1])) hits.push(m[1]);
+      }
       for (const h of hits) {
         const nm = `std::${h}`;
         if (this.unsupportedSeen.has(nm)) continue;
@@ -1561,7 +1642,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Evaluate top-level declarations & collect functions
     for (const stmt of topLevel) {
       if (stmt.kind === 'fn') {
-        const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, pptr: stmt.pptr, retTy: stmt.retTy, body: stmt.body };
+        const def = { params: stmt.params, ptypes: stmt.ptypes, defaults: stmt.defaults, pptr: stmt.pptr, pref: stmt.pref, retTy: stmt.retTy, body: stmt.body };
         const list = this.overloads.get(stmt.name) ?? [];
         list.push(def);
         this.overloads.set(stmt.name, list);
@@ -3097,7 +3178,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * Choose the definition of a user function for a call: by argument count (default arguments fill the tail), then by how well each
    * argument's kind fits the parameter (int, float, char, text/pointer). Returns the arguments with defaults filled in.
    */
-  private pickOverload(name: string, argNodes: ExprNode[], args: any[], scope: Map<string, any>): { fn: { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; retTy?: ValKind; body: StmtNode[] }; args: any[] } | undefined {
+  private pickOverload(name: string, argNodes: ExprNode[], args: any[], scope: Map<string, any>): { fn: { params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; retTy?: ValKind; body: StmtNode[] }; args: any[] } | undefined {
     const cands = this.overloads.get(name);
     if (!cands || !cands.length) return undefined;
     const fits = cands.filter((c) => args.length <= c.params.length && c.params.every((_, i) => i < args.length || c.defaults?.[i]));
@@ -3241,14 +3322,70 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return v instanceof CPtr || Array.isArray(v);
   }
 
-  private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined>; pptr?: boolean[] }, local: Scope, args: any[]): void {
+  private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined>; pptr?: boolean[]; pref?: boolean[] }, local: Scope, args: any[]): void {
     fn.params.forEach((p, idx) => {
       if (fn.pptr?.[idx]) local.declare(`\u0000ptr:${p}`, true);
       const k = fn.ptypes?.[idx];
-      local.declare(p, cloneStruct(this.ck(k, args[idx] ?? 0)));
+      const bound = this.ck(k, args[idx] ?? 0);
+      local.declare(p, fn.pref?.[idx] && bound !== null && typeof bound === 'object' && !(bound instanceof CChar) ? bound : cloneStruct(bound)); // a reference to a struct/array shares the caller's object
       if (k === 'c') local.declare(`\u0000char:${p}`, true);
       if (k !== undefined) local.declare(`\u0000ty:${p}`, k === 'f' ? 'f' : 'i');
       if (k !== undefined && k !== 'c' && k !== 'f' && k !== 'i') local.declare(`\u0000wk:${p}`, k);
+    });
+  }
+
+  /**
+   * The caller's lvalue for a reference argument, with its subscripts fixed at call time (a[i] stays a[old i] even if the body changes i).
+   * undefined when the argument is not an lvalue; null (and a notice) when a subscript has side effects, so the write-back is skipped rather than guessed.
+   */
+  private resolveRefTarget(n: ExprNode, scope: Map<string, any>): ExprNode | undefined | null {
+    if (n.kind === 'id') return n;
+    if (n.kind !== 'index' && n.kind !== 'member') return undefined;
+    const obj = this.resolveRefTarget(n.obj, scope);
+    if (obj === undefined) return undefined;
+    if (obj === null) return null;
+    if (n.kind === 'member') return { kind: 'member', obj, prop: n.prop };
+    if (n.idx.kind === 'num' || n.idx.kind === 'chr') return { kind: 'index', obj, idx: n.idx };
+    if (/"kind":"(postfix|assign|call)"|"op":"(\+\+|--)"/.test(JSON.stringify(n.idx))) {
+      this.libcFail('reference parameters', 'a reference argument whose subscript has side effects (a[i++]) is not modelled; the write-back to it was dropped', 0);
+      return null;
+    }
+    const v = this.evalExpr(n.idx, scope);
+    return { kind: 'index', obj, idx: { kind: 'num', value: v instanceof CChar ? v.num() : Number(v) } };
+  }
+
+  private refBodyIds = new WeakMap<object, string>();
+  /** Text of a function body plus every user function it names, transitively. */
+  private deepBodyText(fn: { body: StmtNode[] }): string {
+    const cached = this.refBodyIds.get(fn);
+    if (cached !== undefined) return cached;
+    const seen = new Set<object>([fn]);
+    const todo: Array<{ body: StmtNode[] }> = [fn];
+    let all = '';
+    while (todo.length) {
+      const f = todo.pop()!;
+      const text = JSON.stringify(f.body);
+      all += text;
+      for (const m of text.matchAll(/"kind":"id","name":("(?:[^"\\]|\\.)*")/g)) {
+        for (const o of this.overloads.get(JSON.parse(m[1])) ?? []) if (!seen.has(o)) { seen.add(o); todo.push(o); }
+      }
+    }
+    this.refBodyIds.set(fn, all);
+    return all;
+  }
+  /** Reference parameters are copy-in/copy-out: say so loudly where that differs from a true alias. */
+  private checkRefAliasing(fn: { params: string[]; pref?: boolean[]; body: StmtNode[] }, argNodes: ExprNode[], scope: Map<string, any>): void {
+    const seen = new Set<string>();
+    const bodyText = this.deepBodyText(fn);
+    fn.pref!.forEach((isRef, i) => {
+      const n = argNodes[i];
+      if (!isRef || !n) return;
+      const key = JSON.stringify(n);
+      if (seen.has(key)) this.libcFail('reference parameters', 'the same variable is passed to two reference parameters; the simulator copies values in and out, so the two names do not alias each other inside the function', 0);
+      seen.add(key);
+      if (n.kind === 'id' && !scope.has(n.name) && this.globalScope.has(n.name) && bodyText.includes(`"kind":"id","name":${JSON.stringify(n.name)}`)) {
+        this.libcFail('reference parameters', `the global "${n.name}" is passed by reference and also used in the function or in a function it calls; the simulator copies values in and out, so the two views can differ inside the function`, 0);
+      }
     });
   }
 
@@ -3837,6 +3974,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (userFn) {
         const local = new Scope();
         this.bindParams(userFn, local, picked!.args);
+        const refIn = userFn.pref ? userFn.params.map((p) => local.get(p)) : [];
+        if (userFn.pref) this.checkRefAliasing(userFn, argNodes, scope);
+        const refTargets: Array<ExprNode | undefined | null> = userFn.pref ? userFn.pref.map((r, i) => (r && argNodes[i] ? this.resolveRefTarget(argNodes[i], scope) : undefined)) : [];
         try {
           for (const st of userFn.body) {
             this.execSyncStmt(st, local);
@@ -3844,6 +3984,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         } catch (sig) {
           if (sig instanceof ReturnSignal) return cloneStruct(this.ck(userFn.retTy, sig.value));
           if (sig instanceof Error) throw sig; // a real failure (stack overflow, bad access) must reach the task and be reported
+        } finally {
+          // reference parameters: copy the final value back into the caller's variable (only when the body changed it)
+          userFn.pref?.forEach((isRef, i) => {
+            if (!isRef || i >= argNodes.length) return;
+            const nv = local.get(userFn.params[i]);
+            if (nv === refIn[i] || (nv !== null && typeof nv === 'object' && !(nv instanceof CChar))) return;
+            const t = refTargets[i];
+            if (!t) return;
+            const tmp = new Scope(scope as Scope);
+            tmp.declare('\u0000refv', nv);
+            this.evalExpr({ kind: 'assign', op: '=', target: t, value: { kind: 'id', name: '\u0000refv' } } as ExprNode, tmp);
+          });
         }
         return 0;
       }
