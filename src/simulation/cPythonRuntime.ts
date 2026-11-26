@@ -2851,14 +2851,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const arr = this.lookupVar(base.name, scope) as any;
         return Array.isArray(arr) && !!(arr as any).__float;
       }
+      case 'member': {
+        // a float member of a struct (the struct carries the declared kind of each field)
+        const o = this.pureValue(e.obj, scope);
+        return !!o && typeof o === 'object' && (o as any).__kd?.[e.prop] === 'f';
+      }
       case 'unary': return ['-', '+'].includes(e.op) && this.isFloatExpr(e.arg, scope);
       case 'bin': return ['+', '-', '*', '/'].includes(e.op) && (this.isFloatExpr(e.left, scope) || this.isFloatExpr(e.right, scope));
       case 'ternary': return this.isFloatExpr(e.t, scope) && this.isFloatExpr(e.f, scope);
       case 'call': {
+        if (e.callee.kind === 'member' && (e.callee.prop === 'toFloat' || e.callee.prop === 'toDouble')) return true; // String::toFloat()
         if (e.callee.kind !== 'id') return false;
         const n = e.callee.name;
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
-        if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp'].includes(n)) return true;
+        if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp', 'floor', 'ceil', 'trunc', 'fmod', 'cbrt', 'atan', 'asin', 'acos', 'sinh', 'cosh', 'tanh', 'fmax', 'fmin', 'hypot', 'exp2', 'log2', 'radians', 'degrees'].includes(n)) return true;
+        // Arduino's max/min/abs/constrain macros keep the type of their arguments; round() is a macro that returns a long, so it is not here
+        if (['max', 'min', 'abs', 'constrain'].includes(n)) return e.args.some((a) => this.isFloatExpr(a, scope));
         return this.functions.get(n)?.retTy === 'f';
       }
       default: return false;
@@ -3004,17 +3012,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
       }
       case 'assign': {
-        let rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
-        if (expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope)) rVal = new CFloat(rVal); // s += 1.0 appends "1.00"
+        const rVal = expr.op === '=' ? cloneStruct(this.evalExpr(expr.value, scope)) : this.evalExpr(expr.value, scope);
+        const floatRhs = expr.op === '+=' && typeof rVal === 'number' && this.isFloatExpr(expr.value, scope); // only a String target turns this into text ("1.00")
         if (expr.target.kind === 'id') {
           const cur = this.lookupVar(expr.target.name, scope);
-          const next = applyAssignOp(expr.op, cur, rVal);
+          const next = applyAssignOp(expr.op, cur, rVal, floatRhs);
           return this.assignVar(expr.target.name, next, scope);
         }
         if (expr.target.kind === 'member') {
           const obj = this.evalExpr(expr.target.obj, scope);
           if (obj && typeof obj === 'object') {
-            let nv = applyAssignOp(expr.op, obj[expr.target.prop] ?? 0, rVal);
+            let nv = applyAssignOp(expr.op, obj[expr.target.prop] ?? 0, rVal, floatRhs);
             const mk = (obj as any).__kd?.[expr.target.prop] as ValKind | undefined;
             if (mk && (typeof nv === 'number' || nv instanceof CChar)) nv = this.ck(mk, nv);
             obj[expr.target.prop] = nv;
@@ -3025,12 +3033,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const arr = this.evalExpr(expr.target.obj, scope);
           const idx = Number(this.evalExpr(expr.target.idx, scope));
           if (arr && typeof arr === 'object' && (arr as any).__eeprom) {
-            const nv = applyAssignOp(expr.op, this.eepromRead(idx), rVal);
+            const nv = applyAssignOp(expr.op, this.eepromRead(idx), rVal, floatRhs);
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
           }
           if (Array.isArray(arr)) {
-            const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
+            const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal, floatRhs);
             arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : ((arr as any).__wk ?? 'i'), nv) : nv;
             return arr[idx];
           }
@@ -4591,10 +4599,10 @@ function strPiece(v: unknown): string {
   return Number.isFinite(n) ? n.toFixed(2) : Number.isNaN(n) ? 'nan' : n > 0 ? 'inf' : '-inf';
 }
 
-function applyAssignOp(op: string, cur: any, val: any): any {
+function applyAssignOp(op: string, cur: any, val: any, floatRhs = false): any {
   switch (op) {
     case '=': return val;
-    case '+=': return typeof cur === 'string' ? cur + strPiece(val) : Number(cur) + Number(val);
+    case '+=': return typeof cur === 'string' ? cur + strPiece(floatRhs && typeof val === 'number' ? new CFloat(val) : val) : Number(cur) + Number(val);
     case '-=': return Number(cur) - Number(val);
     case '*=': return Number(cur) * Number(val);
     case '/=': return Number(val) === 0 ? cur : Number(cur) / Number(val);

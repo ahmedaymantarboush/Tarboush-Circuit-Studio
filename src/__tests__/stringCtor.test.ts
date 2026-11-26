@@ -12,7 +12,7 @@ function run(board: string, body: string, globals = '') {
   const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary));
   return { out, notices };
 }
-const uno = (b: string) => run('arduino-uno', b);
+const uno = (b: string, g = '') => run('arduino-uno', b, g);
 const esp = (b: string) => run('esp32-s3', b);
 
 describe('String() constructor', () => {
@@ -76,5 +76,29 @@ describe('unknown String method', () => {
   });
   it('compareTo, setCharAt, reserve work', () => {
     expect(uno('String a = "abc"; Serial.println(a.compareTo("abd")); Serial.println(a.compareTo("abc")); a.setCharAt(1, \'X\'); Serial.println(a); a.reserve(20); Serial.println(a.length());').out).toEqual(['-1', '0', 'aXc', '3']);
+  });
+});
+
+describe('float += is arithmetic, not text (QA regression)', () => {
+  it('float += float, double +=, int += float, += sqrt, += array element, += literal', () => {
+    expect(uno('float r = 1.0; r += 1.5; Serial.println(r); double d = 0; d += 0.1; d += 0.1; Serial.println(d); int n = 3; n += 2.5; Serial.println(n); float q = 0; q += sqrt(4.0); Serial.println(q); float a[3] = {1.5, 2.5, 3.0}; float s = 0; for (int i = 0; i < 3; i++) s += a[i]; Serial.println(s); Serial.println(s / 4);').out)
+      .toEqual(['2.50', '0.20', '5', '2.00', '7.00', '1.75']);
+  });
+  it('int array sum, float struct member +=', () => {
+    expect(uno('int a[3] = {1, 2, 3}; int s = 0; for (int i = 0; i < 3; i++) s += a[i]; Serial.println(s);').out).toEqual(['6']);
+    expect(uno('Serial.println(t.x);', 'struct P { float x; int n; }; P t = {1.5, 2};').out.length).toBe(1);
+  });
+  it('String += float still appends text with 2 decimals', () => {
+    expect(uno('float f = 2.0; String s = "v="; s += f; s += 1.5; Serial.println(s);').out).toEqual(['v=2.001.50']);
+  });
+});
+
+describe('isFloatExpr: integer-valued results of float functions print with 2 decimals', () => {
+  it('floor, ceil, trunc, fmod, max/min of floats, String.toFloat, struct float member', () => {
+    expect(uno('Serial.println(floor(2.7)); Serial.println(ceil(2.1)); Serial.println(trunc(2.9)); Serial.println(fmod(7.0, 2.0)); float a = 1.0, b = 3.0; Serial.println(max(a, b)); Serial.println(min(a, b)); String s = "4"; Serial.println(s.toFloat()); Serial.println(String(floor(2.7)));').out)
+      .toEqual(['2.00', '3.00', '2.00', '1.00', '3.00', '1.00', '4.00', '2.00']);
+  });
+  it('struct float member prints 2 decimals, int member none; round() stays an integer (Arduino macro)', () => {
+    expect(uno('Serial.println(t.x); Serial.println(t.n); Serial.println(round(2.5)); Serial.println(max(2, 3));', 'struct P { float x; int n; }; P t = {2.0, 2};').out).toEqual(['2.00', '2', '3', '3']);
   });
 });
