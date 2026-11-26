@@ -5,6 +5,8 @@ import { DEMO_PROJECTS } from '../services/demoProjects';
 import { normalizeTcsProject } from '../services/exportService';
 import { SimulationEngine } from '../simulation/simulationEngine';
 import { circuit, run, wire } from './golden/harness';
+import { getComponentDefinition } from '../catalog/componentCatalog';
+import { getPropertyFields } from '../catalog/propertySchemas';
 
 const sample = (id: string) => normalizeTcsProject(JSON.parse(JSON.stringify(DEMO_PROJECTS.find((d) => d.id === id)!.project))).project;
 const serialOf = (project: ReturnType<typeof sample>, board: string, frames = 40) => {
@@ -42,18 +44,82 @@ void loop() { Serial.print(dht.readTemperature()); Serial.print(" "); Serial.pri
   });
 });
 
-describe('NE555 part: fixed-frequency square source (the RC astable network is not simulated)', () => {
-  it('50 percent duty at frequencyHz, high level 5 V', () => {
-    const p = circuit([
-      { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' },
-      { id: 't', kind: 'ne555', props: { frequencyHz: 5 } }, { id: 'r', kind: 'resistor', props: { resistance: 1e4 } },
-    ], [wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['g', 'GND'], ['t', 'GND']), wire('3', ['t', 'OUT'], ['r', 'A']), wire('4', ['r', 'B'], ['g', 'GND'])]);
-    const { trace } = run(p, 40, 0.01); // 0.4 s = two periods of 0.2 s
-    const v = (frame: number) => trace[frame].nodeVoltages['t:OUT'];
-    expect(v(4)).toBeGreaterThan(4.9);   // 0.05 s: phase 0.25, high half
-    expect(v(14)).toBeLessThan(0.1);     // 0.15 s: phase 0.75, low half
-    expect(v(24)).toBeGreaterThan(4.9);  // 0.25 s: next period
-    expect(v(34)).toBeLessThan(0.1);
+describe('NE555: real astable from the pins (RA, RB, C, thresholds 1/3 and 2/3 VCC)', () => {
+  const astable = (ra: number, rb: number, cUf: number, vcc = 5, ctrlCapNf = 0) => circuit([
+    { id: 'v', kind: 'power-5v', props: { voltage: vcc } }, { id: 'g', kind: 'power-gnd' },
+    { id: 't', kind: 'ne555' }, { id: 'ra', kind: 'resistor', props: { resistance: ra } }, { id: 'rb', kind: 'resistor', props: { resistance: rb } },
+    { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: cUf } }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } },
+  ], [
+    wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['g', 'GND'], ['t', 'GND']), wire('3', ['v', 'OUT'], ['t', 'RESET']),
+    wire('4', ['v', 'OUT'], ['ra', 'A']), wire('5', ['ra', 'B'], ['t', 'DISCH']), wire('6', ['t', 'DISCH'], ['rb', 'A']),
+    wire('7', ['rb', 'B'], ['t', 'THRES']), wire('8', ['t', 'THRES'], ['t', 'TRIG']), wire('9', ['t', 'THRES'], ['c', 'A']), wire('10', ['c', 'B'], ['g', 'GND']),
+    wire('11', ['t', 'OUT'], ['rl', 'A']), wire('12', ['rl', 'B'], ['g', 'GND'])]);
+  const edges = (vs: number[], level: number, dt: number) => {
+    const rise: number[] = []; const fall: number[] = [];
+    for (let i = 1; i < vs.length; i++) { if (vs[i] > level && vs[i - 1] <= level) rise.push(i * dt); if (vs[i] <= level && vs[i - 1] > level) fall.push(i * dt); }
+    return { rise, fall };
+  };
+
+  it('RA = 1k, RB = 10k, C = 10 uF: f = 1.44 / ((RA + 2 RB) C) = 6.86 Hz, high time 0.693 (RA + RB) C', () => {
+    const dt = 0.002;
+    const { trace } = run(astable(1e3, 1e4, 10), 400, dt);
+    const out = trace.map((t) => t.nodeVoltages['t:OUT']);
+    const { rise, fall } = edges(out, 2.5, dt);
+    expect(rise.length).toBeGreaterThanOrEqual(4);
+    const period = (rise[rise.length - 1] - rise[1]) / (rise.length - 2);
+    const expected = 1 / (1.44 / ((1e3 + 2e4) * 10e-6)); // datasheet equation (4)
+    expect(Math.abs(period - expected) / expected).toBeLessThan(0.07);
+    // high time from rising to the next falling edge, datasheet equation (1)
+    const tHigh = fall.find((f) => f > rise[1])! - rise[1];
+    expect(Math.abs(tHigh - 0.693 * 11e3 * 10e-6) / (0.693 * 11e3 * 10e-6)).toBeLessThan(0.08);
+    expect(Math.max(...out)).toBeGreaterThan(4.9);
+    expect(Math.min(...out.slice(10))).toBeLessThan(0.1);
+  });
+
+  it('the capacitor swings between 1/3 and 2/3 of VCC', () => {
+    const { trace } = run(astable(1e3, 1e4, 10), 400, 0.002);
+    const vc = trace.slice(150).map((t) => t.nodeVoltages['t:THRES']);
+    expect(Math.min(...vc)).toBeGreaterThan(5 / 3 - 0.1);
+    expect(Math.min(...vc)).toBeLessThan(5 / 3 + 0.1);
+    expect(Math.max(...vc)).toBeGreaterThan(10 / 3 - 0.1);
+    expect(Math.max(...vc)).toBeLessThan(10 / 3 + 0.1);
+  });
+
+  it('the frequency follows the components: doubling C halves it', () => {
+    const dt = 0.002;
+    const period = (cUf: number) => {
+      const out = run(astable(1e3, 1e4, cUf), 600, dt).trace.map((t) => t.nodeVoltages['t:OUT']);
+      const r = edges(out, 2.5, dt).rise;
+      return (r[r.length - 1] - r[1]) / (r.length - 2);
+    };
+    const ratio = period(20) / period(10);
+    expect(ratio).toBeGreaterThan(1.85);
+    expect(ratio).toBeLessThan(2.15);
+  });
+
+  it('the 555 part exposes no frequency or waveform field (the solver ignores them), siggen-node still does', () => {
+    const keys = getPropertyFields(getComponentDefinition('ne555')).map((f) => f.key);
+    expect(keys).not.toContain('frequencyHz');
+    expect(keys).not.toContain('waveform');
+    expect(getComponentDefinition('ne555').defaultProps.frequencyHz).toBeUndefined();
+    const sg = getPropertyFields(getComponentDefinition('siggen-node')).map((f) => f.key);
+    expect(sg).toContain('frequencyHz');
+    expect(sg).toContain('waveform');
+  });
+
+  it('warns when RESET, TRIG or THRES is unwired (an old project wiring only VCC, GND, OUT)', () => {
+    const p = circuit([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 't', kind: 'ne555' }],
+      [wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['g', 'GND'], ['t', 'GND'])]);
+    const f = run(p, 5, 0.002).tel.faults;
+    expect(f.some((x) => x.id === 'ne555-unwired-t')).toBe(true);
+  });
+
+  it('RESET held low (below 0.7 V) forces the output low', () => {
+    const p = astable(1e3, 1e4, 10);
+    p.wires = p.wires.filter((w) => w.id !== '3');
+    p.wires.push(wire('3b', ['g', 'GND'], ['t', 'RESET']));
+    const out = run(p, 200, 0.002).trace.map((t) => t.nodeVoltages['t:OUT']);
+    expect(Math.max(...out.slice(5))).toBeLessThan(0.1);
   });
 });
 
