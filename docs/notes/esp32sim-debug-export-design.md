@@ -83,10 +83,32 @@ Mutants: core bounds, 64 off-by-one, unavailable-only-if-read, per-chip SP name,
 - Licence inventory: the workspace licence is MIT (Cargo.toml `[workspace.package]`, licence MIT, copyright line in LICENSE). Each crate inherits it unless its own Cargo.toml says otherwise. I will list each crate's `license` field and any notice file in the ledger entry; I have not yet checked all 14 individually, so this is UNVERIFIED until then.
 - Features: default = `cache-inline` (wasm/Cargo.toml). The release profile is opt-level 3. The target is wasm32-unknown-unknown, crate type cdylib. The exact command and the feature list are recorded in the ledger with the output sha256.
 - Reproducibility is NOT shown. The build is run twice and the two sha256 values are compared and recorded, including a difference if there is one.
-- The rebuilt wasm stays in the engine checkout (the app loads it from there). Nothing is committed to the repo. `ESP32SIM_DIR` is used by tests only (they skip loudly without it). The app does not read it.
+- Nothing built is committed to the repo. `ESP32SIM_DIR` is used by TESTS only (they skip loudly without it). The app does not read it. How a rebuilt module would reach the app is NOT decided here and needs its own ledger and review.
 
 ## Ledger entry (written once a build exists, not now)
 Source commit b27f72a; hash of the existing local patch; hash of this new patch; Cargo.lock sha256; rustc and cargo versions; target; features; exact command; output sha256 and size (twice); licence per crate; who reviewed which exact code.
+
+## Revision 3 additions (Security and QA, second round)
+- Take semantics: the LAST take wins. A stale index that is valid in the new list returns the new list's value. A failed take (core out of range) clears the list. No pointer is kept anywhere. Tested natively (see the patch tests).
+- Explicit availability: every snapshot reply carries, per field (pc, sp, registers), whether it was read. For an old wasm, or a failed, refused or timed-out read, the field is marked unavailable and its value is not shown. An absent value is never a valid zero.
+- Old-module test: keep a copy of the pinned b27f72a wasm OUTSIDE the repo under its sha256. The test loads that file and fails LOUDLY on a hash mismatch (it never passes on the wrong file).
+- Real-engine test: every name returned by `regs()` on S3 and on C3 passes the app's name validator.
+- Determinism means: the same sequence of run calls with the same arguments gives the same PC and registers. It does not mean "same instruction count".
+- One outstanding snapshot request at a time, with a timeout in milliseconds. Tests: a duplicate reply with the same seq is dropped, and a reused seq is refused.
+- The app never calls `regs_value` with an index at or past the count returned by the take. A test checks that with a call-recording fake.
+
+## The Rust patch (written, not built, not applied to the real engine checkout)
+File: docs/notes/patches/esp32sim-debug-export.patch (unified diff, `patch -p1`, against the engine checkout that already carries the gpio patch). 6 files. 214 added lines and 1 changed line (the `Emu { ... }` constructor gains one field). Nothing else is touched.
+- wasm/src/debug.rs (new): the six exports and the 64 cap.
+- wasm/src/machine.rs: three read-only methods on the `MachineApi` trait, implemented once for `Machine<S>` (reads `cores`) and once for the P4 + C6 pair (delegates to the P4 only).
+- wasm/src/lib.rs: the `debug` module and one `dbg_regs` field on `Emu`.
+- wasm/Cargo.toml and Cargo.lock: the `emu-core` path crate added as a dependency of `esp32sim-wasm`. It is already in the workspace, so no new package and no download. The only Cargo.lock change is one line.
+- wasm/tests/debug.rs (new): native tests.
+Checks done (all offline, Linux): `cargo check --offline -p esp32sim-wasm --target wasm32-unknown-unknown` passed (a type check, no wasm file is kept or used). `cargo test --offline -p esp32sim-wasm --test debug` 5 passed, plus a unit test in debug.rs for the 64 cap, 1 passed. These ran in a scratch copy of the engine at ~/spike/esp32sim-dbg, not in the real checkout. The patch applies cleanly (`patch -p1 --dry-run`) to the real checkout's files.
+Patch sha256: fcc46ddbb68664bc9104a258071c0e63ed5eb87cc545fd49869fa29f8526dfcb. The existing gpio patch (`git diff` of the real checkout) sha256: 5f6f66f55bf8178d86530836c29dc8e099e6c5529ff7672e7328de829f4b2570.
+Process: the Rust code was written first and the tests after, so it was NOT red-first. Mutants show the tests can fail: removing the clear on a failed take, an index wrapped with `% 18` (on both value and name length), a `core + 1` read in pc, and a cap of 65 were all killed (the first round missed the wrap, the pc core and the cap, so I added a test for each). One mutant survives as equivalent: changing `core >= count` to `core > count` in `regs_take`, because `core_regs` bounds-checks again and the list stays empty.
+What the native tests do NOT cover: a real PC after code has run (no ROM is loaded), JIT interaction (the exports only read between runs, and no test proves it yet), the app and worker side. The cap of 64 is checked on the helper only, because no chip here has more than 18 registers.
+Licences, per crate `license` field in Cargo.toml: esp32, esp32c3, esp32c6, esp32p4, esp32s3, esp32s31, emu-core, esp-soc, esp-periph, riscv-rv32, xtensa-lx7, esp32sim-wasm-jit and the cli all say `license.workspace = true`, and the workspace says `MIT`. The `esp32sim-wasm` crate does too. esp-periph also holds a file `LICENSE-ADC` that is the Apache License 2.0 text. It is not yet known which source file it covers, so that is OPEN and goes to the ledger as an open question. I did not read every source file header.
 
 ## Decisions kept
 - The engine patch stays LOCAL. No upstream PR without the user's approval. No download without a ledger entry.
