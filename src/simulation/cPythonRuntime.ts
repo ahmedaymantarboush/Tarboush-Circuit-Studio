@@ -1406,7 +1406,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const topLevel = parser.parseProgram();
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
-    if (/^rp2040/.test(this.boardDef.kind)) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
+    if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     this.initBuiltInConstants();
     // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
     for (const issue of this.languageMode === 'micropython' ? [] : parser.issues.slice(0, 5)) {
@@ -1570,7 +1570,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
     for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
-    if (/^rp2040/.test(this.boardDef.kind)) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
+    if (this.isPico()) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
     // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
     if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);
     // compile-time macros used by RTClib examples
@@ -2390,7 +2390,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return null;
   }
 
-  private isPico(): boolean { return /^rp2040/.test(this.boardDef.kind); }
+  private isPico(): boolean { return /^(rp2040|rp2350|xiao-rp2040|badger-2350)/.test(this.boardDef.kind); } // arduino-pico family boards
   private isEsp8266(): boolean { return /esp8266|wemos-d1/.test(this.boardDef.kind); }
 
   private readAnalogRaw(pinOrChan: number): number {
