@@ -1,9 +1,8 @@
 // Dependency-free lint. Fails on things that must never reach a commit.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { repoRoot as root } from './repo-root.mjs';
 const SCAN = ['src', 'server', 'scripts', 'desktop', 'mobile', 'public', 'spikes'];
 const SKIP = new Set(['node_modules', 'dist', 'release', '.cache', 'build', '.esp32sim-src']);
 const TEXT = /\.(ts|tsx|js|mjs|cjs|json|css|html|md|svg|webmanifest)$/;

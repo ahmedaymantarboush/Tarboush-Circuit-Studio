@@ -3,9 +3,8 @@
 // The registry picks it up automatically. The card starts with TODOs so `npm run gate` fails until it is filled in.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { repoRoot as root } from './repo-root.mjs';
 const args = process.argv.slice(2);
 const behavioral = args.includes('--behavioral');
 const name = args.filter((a) => !a.startsWith('--')).join(' ').trim();
