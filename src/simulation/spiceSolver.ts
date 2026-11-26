@@ -62,7 +62,7 @@ class UnionFind {
 /** ngspice default convergence tolerances (manual sec. 1.4): 0.1% relative, 1 uV / 1 pA absolute. */
 export const SPICE_TOLERANCES = { reltol: 1e-3, abstol: 1e-12, vntol: 1e-6, maxIterations: 50 } as const;
 
-/** Test hook: number of power-probe solves started (the bound is two per frame: sensors off, then sensors on for relay inputs). */
+/** Test hook: number of power-probe solves started (the bound is two per pass: sensors off, then sensors on for relay inputs; a frame with a DC prepass, i.e. startFromDcOperatingPoint on the first frame or reinitFromDcOp, has two passes and so up to four). */
 export const probeStats = { solves: 0 };
 
 /** Thermal voltage at ~300 K. */
@@ -78,7 +78,7 @@ export interface SolveOptions {
   reinitFromDcOp?: boolean;
   /** Live pixel colors per neopixel part, for the WS2812B supply-current model (engine supplies these). */
   neopixelPixels?: (compId: string) => Array<[number, number, number]> | undefined;
-  /** Internal: this call is a side-effect-free power probe on cloned memory (a real transient step). Inside it no probe is started, gated sensors are off
+  /** Internal: this call is a side-effect-free power probe on cloned memory. In a transient pass it is a real transient step; in the DC prepass pass (dcOp) it stays a DC solve. Inside it no probe is started, gated sensors are off
    *  (or follow `sensorPowered`), SDK behaviours are not created or stepped, and the neopixel callback is not called. */
   powerProbe?: boolean;
   /** Internal: sensor power decided by the first probe, used by the second (relay) probe. */
@@ -517,11 +517,11 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
-  // Power probes: at most two extra solves per frame, shared by sensors and relays, run on cloned memory as a real transient step.
+  // Power probes: at most two extra solves per pass (four on a frame that also has a DC prepass), shared by sensors and relays, run on cloned memory: a real transient step in a transient pass, a DC solve in the DC pass.
   const gatedSensors = [...compMap.values()].filter(({ comp, def }) => def.behavior === 'analog-sensor' && SENSOR_SUPPLY[comp.kind]);
   const runProbe = (extra: SolveOptions) => {
     probeStats.solves++;
-    // A full copy of the real state (reactive, junction, 555 latch, op-amp rails, adaptive step), so the probe is the same transient step; behaviours are not copied.
+    // A full copy of the real state (reactive, junction, 555 latch, op-amp rails, adaptive step), so the probe is the same kind of step as its pass; behaviours are not copied.
     const clone: SpiceMemoryState = { ...memory, behaviors: {} };
     for (const k of Object.keys(clone) as Array<keyof SpiceMemoryState>) {
       const val = clone[k];
