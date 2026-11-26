@@ -1813,7 +1813,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** Edge interrupts are polled once per solver frame: an edge pair inside one frame is lost, like the pin latency gap. */
-  /** ISR mask: 1 rising, 2 falling, 3 both, 4 while low, 5 while high (ESP32 core ONLOW/ONHIGH and IDF LOW_LEVEL/HIGH_LEVEL, incl. wake-up variants). */
+  /** Values read from esp-idf v5.2/v5.4 components/hal/include/hal/gpio_types.h (GPIO_INTR_LOW_LEVEL = 4, HIGH_LEVEL = 5) and arduino-esp32 cores/esp32/esp32-hal-gpio.h (ONLOW 0x04, ONHIGH 0x05, ONLOW_WE 0x0C, ONHIGH_WE 0x0D).
+   * ISR mask: 1 rising, 2 falling, 3 both, 4 while low, 5 while high (ESP32 core ONLOW/ONHIGH and IDF LOW_LEVEL/HIGH_LEVEL, incl. wake-up variants). */
   private isrMask(mode: number): number {
     if (mode === 1 || mode === 2 || mode === 3) return mode;
     if (mode === 4 || mode === 12) return 4;
