@@ -54,10 +54,10 @@ describe('golden: transient (should pass within tolerance today)', () => {
 });
 
 // ---- Known solver gaps. Each is a real bug found in review (spiceSolver.ts at 192e9ea). ----
-  it('zener 1N4733A (5.1 V) reverse breakdown: 12 V through 1k clamps the cathode at 5.1 V', () => {
+  it('zener 1N4733A reverse breakdown: 12 V through 1k (about 6.9 mA) clamps the cathode at 5.1 V - (49 - 6.9) mA x 7 ohm = 4.81 V (sheet: 5.1 V at 49 mA, ZZT 7 ohm)', () => {
     const { tel } = run(circuit([{ id: 'v', kind: 'power-5v', props: { voltage: 12 } }, GND, R('r', 1e3), { id: 'z', kind: 'diode-zener-5v1' }], [
       wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['z', 'K']), wire('3', ['z', 'A'], ['g', 'GND'])]));
-    expect(near(tel.nodeVoltages['z:K'], 5.1, 0.05)).toBe(true);
+    expect(near(tel.nodeVoltages['z:K'], 4.81, 0.05)).toBe(true);
   });
 
 describe('golden: KNOWN GAPS (it.fails = wrong today; fix the solver, then change to it)', () => {

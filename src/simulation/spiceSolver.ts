@@ -187,6 +187,9 @@ interface Junction {
   nVt: number;
   vcrit: number;
   zenerVoltage?: number;
+  /** Breakdown line V = zenerKnee + I * zenerRz: the sheet's VZ is given at the test current IZT, so the knee is VZ - IZT * ZZT. */
+  zenerKnee?: number;
+  zenerRz?: number;
 }
 
 export interface SpiceMemoryState {
@@ -861,6 +864,8 @@ export function solveCircuitElectricalNetwork(
       nVt,
       vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
       zenerVoltage: def.behavior === 'zener' ? Number(props.zenerVoltage ?? 5.1) : undefined,
+      zenerRz: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10)) : undefined,
+      zenerKnee: def.behavior === 'zener' ? Math.max(0.1, Number(props.zenerVoltage ?? 5.1) - (Number(props.zenerTestMa ?? 0) / 1000) * Math.max(0.1, Number(props.zenerImpedanceOhm ?? 10))) : undefined,
     });
     if (isBridge) {
       // Full-wave bridge: AC1->PLUS, AC2->PLUS sourcing; MINUS->AC1, MINUS->AC2 sinking.
@@ -1371,9 +1376,9 @@ export function solveCircuitElectricalNetwork(
         const ieq = idc - geq * g;
         stampG(j.nA, j.nK, geq);
         stampCurrentSource(j.nK, j.nA, ieq);
-        if (j.isZener && j.zenerVoltage !== undefined && -g >= j.zenerVoltage) {
-          stampG(j.nA, j.nK, 1 / 10);
-          stampCurrentSource(j.nK, j.nA, j.zenerVoltage / 10);
+        if (j.isZener && j.zenerKnee !== undefined && j.zenerRz !== undefined && -g >= j.zenerKnee) {
+          stampG(j.nA, j.nK, 1 / j.zenerRz);
+          stampCurrentSource(j.nK, j.nA, j.zenerKnee / j.zenerRz);
         }
         }
       } else if (mosfetById.has(comp.id) || def.behavior === 'level-shifter') {
@@ -1663,7 +1668,7 @@ export function solveCircuitElectricalNetwork(
       if (trapUsed) {
         const conducting = (j: Junction, v: number) =>
           j.isSat * Math.exp(Math.min(v / j.nVt, 80)) > 1e-6 ||
-          (j.isZener === true && j.zenerVoltage !== undefined && v < -j.zenerVoltage);
+          (j.isZener === true && j.zenerKnee !== undefined && v < -j.zenerKnee);
         const flipped = junctionList.some(
           (j) => conducting(j, entryJunctionV.get(j.id) ?? 0) !== conducting(j, diodeGuess.get(j.id) ?? 0),
         );
