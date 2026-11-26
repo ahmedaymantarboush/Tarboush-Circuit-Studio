@@ -144,6 +144,51 @@ const mkChar = (n: number): number | CChar => ((n & 0xff) === 0 ? 0 : new CChar(
 class ReturnSignal {
   constructor(public value: any) {}
 }
+/**
+ * First obvious Python syntax error: an unterminated string, unbalanced brackets, or a block statement without its colon.
+ * Deliberately small: it only reports what it is sure about, so working code is never flagged.
+ */
+function pythonSyntaxIssue(code: string): { line: number; text: string } | null {
+  const stack: Array<{ ch: string; line: number }> = [];
+  const pairs: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+  const lines = code.split(/\r?\n/);
+  let triple: string | null = null;
+  for (let ln = 0; ln < lines.length; ln++) {
+    const line = lines[ln];
+    let i = 0;
+    let colonDepth0 = false;
+    const startDepth = stack.length;
+    while (i < line.length) {
+      if (triple) {
+        const end = line.indexOf(triple, i);
+        if (end < 0) { i = line.length; break; }
+        i = end + 3; triple = null; continue;
+      }
+      const c = line[i];
+      if (c === '#') break;
+      if (c === '"' || c === "'") {
+        if (line.startsWith(c.repeat(3), i)) { triple = c.repeat(3); i += 3; continue; }
+        let j = i + 1;
+        while (j < line.length && line[j] !== c) j += line[j] === '\\' ? 2 : 1;
+        if (j >= line.length) return { line: ln + 1, text: 'unterminated string' };
+        i = j + 1; continue;
+      }
+      if ('([{'.includes(c)) stack.push({ ch: c, line: ln + 1 });
+      else if (')]}'.includes(c)) {
+        const top = stack.pop();
+        if (!top || top.ch !== pairs[c]) return { line: ln + 1, text: `unmatched "${c}"` };
+      } else if (c === ':' && stack.length === 0) colonDepth0 = true;
+      i++;
+    }
+    const t = line.trim();
+    if (startDepth === 0 && stack.length === 0 && !triple && /^(def|class|if|elif|else|for|while|try|except|finally|with)\b/.test(t) && !t.endsWith('\\') && !colonDepth0) {
+      return { line: ln + 1, text: 'expected ":" at the end of the statement' };
+    }
+  }
+  if (stack.length) return { line: stack[stack.length - 1].line, text: `"${stack[stack.length - 1].ch}" was never closed` };
+  return null;
+}
+
 class BreakSignal {}
 class ContinueSignal {}
 class YieldSleepSignal {
@@ -367,8 +412,13 @@ function tokenizeC(code: string): Token[] {
   return tokens.filter((t) => !(t.type === 'id' && PLACEMENT_ATTRIBUTES.has(t.value)));
 }
 
+/** A member of a user struct: its name, a user struct type or an inline struct, and array dimensions. */
+interface StructField { name: string; utype?: string; nested?: StructField[]; dims?: ExprNode[] }
+
 class CParser {
   private pos = 0;
+  /** User struct types by name (fields) and enum type names (null: plain int). */
+  private userTypes = new Map<string, StructField[] | null>();
   /** Places where the parser had to guess; the runtime shows them as Sim notices, never silently. */
   readonly issues: Array<{ line: number; text: string }> = [];
   constructor(private tokens: Token[]) {}
@@ -391,6 +441,7 @@ class CParser {
     const t = this.peek();
     if (t.type !== 'id') return false;
     if (C_TYPE_KEYWORDS.has(t.value)) return true;
+    if (this.userTypes.has(t.value) && (this.peek(1).type === 'id' || this.peek(1).value === '*')) return true;
     // Heuristic: type_t name ...
     if (t.value.endsWith('_t') && this.peek(1).type === 'id') return true;
     return false;
@@ -399,7 +450,7 @@ class CParser {
   private skipTypeQualifiers(): void {
     while (
       this.peek().type === 'id' &&
-      (C_TYPE_KEYWORDS.has(this.peek().value) || this.peek().value.endsWith('_t'))
+      (C_TYPE_KEYWORDS.has(this.peek().value) || this.peek().value.endsWith('_t') || (this.userTypes.has(this.peek().value) && this.peek(1).type === 'id'))
     ) {
       this.next();
     }
@@ -424,6 +475,9 @@ class CParser {
       this.next();
       return null;
     }
+
+    const td = this.tryParseTypeDecl();
+    if (td.handled) return td.stmt;
 
     // Look ahead for function declaration/definition: <type...> <name>(...) { ... }
     if (this.isTypeStart()) {
@@ -565,6 +619,8 @@ class CParser {
       this.match(';');
       return { kind: 'continue', line };
     }
+    const td = this.tryParseTypeDecl();
+    if (td.handled) return td.stmt;
     if (this.isTypeStart()) {
       return this.parseVarDecl(true);
     }
@@ -604,6 +660,8 @@ class CParser {
       return null;
     }
     const typeWords = this.tokens.slice(startPos, this.pos).map((t) => t.value);
+    const userT = typeWords.find((w) => this.userTypes.has(w));
+    if (userT && this.userTypes.get(userT) === null) typeWords.push('int'); // enum type: a plain int
     const name = this.next().value;
     const dims = this.parseArrayDims();
     let init: ExprNode | undefined;
@@ -625,6 +683,8 @@ class CParser {
       init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args };
     }
 
+    const structFields = userT && !typeWords.includes('*') && !dims.present ? this.userTypes.get(userT) : undefined;
+    if (structFields) init = this.fillStruct(structFields, init);
     if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [dims.size] };
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
@@ -660,6 +720,140 @@ class CParser {
     const scalar = !dims.present && !typeWords.includes('*');
     const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
     return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(rest.length ? { rest } : {}) };
+  }
+
+  /** struct / union / enum definitions, with typedef. Registers the type; enums become int constants. */
+  private tryParseTypeDecl(): { handled: boolean; stmt: StmtNode | null } {
+    const no = { handled: false, stmt: null };
+    const line = this.peek().line;
+    const isTypedef = this.peek().value === 'typedef';
+    const p = isTypedef ? 1 : 0;
+    const kw = this.peek(p).value;
+    if (this.peek(p).type !== 'id' || !['struct', 'union', 'enum'].includes(kw)) return no;
+    let q = p + 1;
+    let name: string | undefined;
+    if (this.peek(q).type === 'id' && this.peek(q + 1).value === '{') name = this.peek(q++).value;
+    if (this.peek(q).value !== '{') {
+      // `typedef struct S Alias;` names an existing type; `struct S s;` is an ordinary declaration.
+      if (isTypedef && this.peek(q).type === 'id' && this.peek(q + 1).type === 'id' && this.peek(q + 2).value === ';') {
+        const existing = this.userTypes.get(this.peek(q).value);
+        this.userTypes.set(this.peek(q + 1).value, existing === undefined ? null : existing);
+        this.pos += q + 3;
+        return { handled: true, stmt: null };
+      }
+      return no;
+    }
+    this.pos += q;
+    if (kw === 'enum') {
+      const consts: StmtNode[] = [];
+      this.match('{');
+      let prev: ExprNode | undefined;
+      while (this.peek().value !== '}' && this.peek().type !== 'eof') {
+        const cname = this.next().value;
+        let val: ExprNode = prev ? { kind: 'bin', op: '+', left: prev, right: { kind: 'num', value: 1 } } : { kind: 'num', value: 0 };
+        if (this.match('=')) val = this.parseExpr();
+        consts.push({ kind: 'var', name: cname, init: val, line, ty: 'i' });
+        prev = { kind: 'id', name: cname };
+        if (!this.match(',')) break;
+      }
+      this.match('}');
+      if (name) this.userTypes.set(name, null);
+      if (isTypedef && this.peek().type === 'id') this.userTypes.set(this.next().value, null);
+      this.match(';');
+      if (consts.length === 0) return { handled: true, stmt: null };
+      const [first, ...rest] = consts;
+      return { handled: true, stmt: { ...(first as Extract<StmtNode, { kind: 'var' }>), rest } };
+    }
+    const fields = this.parseStructBody();
+    if (name) this.userTypes.set(name, fields);
+    if (isTypedef) {
+      while (this.peek().type === 'id') { this.userTypes.set(this.next().value, fields); if (!this.match(',')) break; }
+      this.match(';');
+      return { handled: true, stmt: null };
+    }
+    // `struct S { ... } a, b;` declares variables of the new type.
+    const vars: StmtNode[] = [];
+    while (this.peek().type === 'id') {
+      vars.push({ kind: 'var', name: this.next().value, init: this.defaultStruct(fields), line });
+      if (!this.match(',')) break;
+    }
+    this.match(';');
+    if (vars.length === 0) return { handled: true, stmt: null };
+    const [first, ...rest] = vars;
+    return { handled: true, stmt: { ...(first as Extract<StmtNode, { kind: 'var' }>), rest } };
+  }
+
+  /** Reads `{ members }` of a struct; supports `int a, b;`, arrays, user struct members and inline nested structs. */
+  private parseStructBody(): StructField[] {
+    const fields: StructField[] = [];
+    this.match('{');
+    while (this.peek().value !== '}' && this.peek().type !== 'eof') {
+      const kw = this.peek().value;
+      if ((kw === 'struct' || kw === 'union') && (this.peek(1).value === '{' || (this.peek(1).type === 'id' && this.peek(2).value === '{'))) {
+        this.next();
+        if (this.peek().value !== '{') this.next();
+        const inner = this.parseStructBody();
+        while (this.peek().type === 'id') { fields.push({ name: this.next().value, nested: inner }); if (!this.match(',')) break; }
+        this.match(';');
+        continue;
+      }
+      let utype: string | undefined;
+      const start = this.pos;
+      while (this.peek().type === 'id' && this.peek(1).type !== 'eof' && !(this.peek(1).value === ';' || this.peek(1).value === ',' || this.peek(1).value === '[' || this.peek(1).value === ':')) {
+        if (this.userTypes.has(this.peek().value)) utype = this.peek().value;
+        this.next();
+      }
+      while (this.peek().value === '*') this.next();
+      if (this.pos === start && this.peek().type !== 'id') { this.next(); continue; }
+      const ptr = this.tokens.slice(start, this.pos).some((t) => t.value === '*');
+      for (;;) {
+        if (this.peek().type !== 'id') break;
+        const fname = this.next().value;
+        const d = this.parseArrayDims();
+        if (this.match(':')) this.parseExpr(); // bit-field width: ignored
+        fields.push({ name: fname, ...(utype && !ptr ? { utype } : {}), ...(d.present && d.size ? { dims: [d.size] } : {}) });
+        if (!this.match(',')) break;
+        while (this.peek().value === '*') this.next();
+      }
+      while (this.peek().value !== ';' && this.peek().value !== '}' && this.peek().type !== 'eof') this.next();
+      this.match(';');
+    }
+    this.match('}');
+    return fields;
+  }
+
+  private fieldsOf(f: StructField): StructField[] | null | undefined {
+    return f.nested ?? (f.utype ? this.userTypes.get(f.utype) : undefined);
+  }
+
+  private defaultStruct(fields: StructField[]): ExprNode {
+    return { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: fields.flatMap((f) => [{ kind: 'str', value: f.name } as ExprNode, this.defaultField(f)]) };
+  }
+
+  private defaultField(f: StructField): ExprNode {
+    if (f.dims) return { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: f.dims };
+    const sub = this.fieldsOf(f);
+    return sub ? this.defaultStruct(sub) : { kind: 'num', value: 0 };
+  }
+
+  /** Complete a struct initialiser: designated or positional, nested, with missing members zeroed. */
+  private fillStruct(fields: StructField[], init: ExprNode | undefined): ExprNode {
+    if (!init) return this.defaultStruct(fields);
+    const given = new Map<string, ExprNode>();
+    if (init.kind === 'call' && init.callee.kind === 'id' && init.callee.name === '__struct') {
+      for (let i = 0; i + 1 < init.args.length; i += 2) given.set((init.args[i] as { value: string }).value, init.args[i + 1]);
+    } else if (init.kind === 'arr') {
+      init.elements.forEach((e, i) => { if (fields[i]) given.set(fields[i].name, e); });
+    } else return init; // another struct value (copy), leave as is
+    return {
+      kind: 'call', callee: { kind: 'id', name: '__struct' },
+      args: fields.flatMap((f) => {
+        const g = given.get(f.name);
+        const sub = this.fieldsOf(f);
+        const v = g === undefined ? this.defaultField(f) : sub && !f.dims ? this.fillStruct(sub, g) : g;
+        return [{ kind: 'str', value: f.name } as ExprNode, v];
+      }),
+    };
   }
 
   private parseStructOrArrayInit(): ExprNode {
@@ -1060,6 +1254,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private compileAndBoot(): void {
+    if (this.languageMode === 'micropython') {
+      // Real MicroPython refuses to run a file with a syntax error. Say so, with the line, and do not run a guessed version.
+      const issue = pythonSyntaxIssue(this.code);
+      if (issue) {
+        this.callbacks.onProtocolEvent({
+          bus: 'Sim', boardId: this.board.id,
+          summary: `Python syntax error on line ${issue.line}: ${issue.text}`,
+          detail: 'MicroPython would stop here with a SyntaxError, so the simulator did not run this program. Fix the line and run again.',
+        });
+        return;
+      }
+    }
     const raw =
       this.languageMode === 'micropython' ? transpileMicroPythonToCLike(this.code) : this.code;
     const { code } = preprocessCCode(raw);
