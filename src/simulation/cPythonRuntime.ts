@@ -3585,6 +3585,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
           }
+          if (Array.isArray(arr) && (arr as any).__esz !== undefined && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) {
+            return this.libcFail('array index write', 'an index outside the array is undefined behaviour in C (real hardware overwrites whatever is next to the array); the write was dropped', rVal);
+          }
           if (Array.isArray(arr)) {
             const nv = applyOp(arr[idx] ?? 0, rVal, floatRhs);
             arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : ((arr as any).__wk ?? 'i'), nv) : nv;
