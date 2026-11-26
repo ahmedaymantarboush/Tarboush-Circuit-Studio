@@ -642,6 +642,12 @@ export class SimulationEngine {
     return this.runners.get(boardId)?.getMonitor?.() ?? null;
   }
 
+  /** Which engine runs a board, from the runner that was actually created; null for boards that name none. */
+  public getBoardEngine(boardId: string): { kind: 'esp32sim' | 'interpreter' | 'generic-hex'; name: string } | null {
+    const r = this.runners.get(boardId);
+    return r?.engineKind && r.engineName ? { kind: r.engineKind, name: r.engineName } : null;
+  }
+
   public readBoardMemory(boardId: string, regionId: string, offset: number, length: number): Uint8Array {
     return this.runners.get(boardId)?.readMemory?.(regionId, offset, length) ?? new Uint8Array(length);
   }

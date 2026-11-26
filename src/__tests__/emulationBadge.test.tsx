@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { EmulationBadge, EMU_TEXT } from '../components/EmulationBadge';
+import { EmulationBadge, EMU_TEXT, ENGINE_TEXT } from '../components/EmulationBadge';
 import { EditorMenuBar } from '../components/EditorMenuBar';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -66,4 +66,43 @@ describe('toolbar', () => {
     expect(bar(true, () => 'emulated').querySelector('[data-emulation]')!.textContent).toBe('Real chip');
   });
   it('no source, no badge', () => { expect(bar(false).querySelector('[data-emulation]')).toBeNull(); });
+});
+
+describe('engine name next to the badge', () => {
+  it('shows which engine runs, as visible text (EN and AR), from the engine the app reports', () => {
+    for (const kind of ['esp32sim', 'interpreter', 'generic-hex'] as const) {
+      document.body.innerHTML = '';
+      const en = mount(<EmulationBadge getLevel={() => 'emulated'} getEngine={() => ({ kind, name: 'full name for ' + kind })} />).host.querySelector('[data-engine]') as HTMLElement;
+      expect(en.getAttribute('data-engine')).toBe(kind);
+      expect(en.textContent).toBe(ENGINE_TEXT.EN[kind]);
+      expect(en.getAttribute('title')).toBe('full name for ' + kind);
+      document.body.innerHTML = '';
+      const ar = mount(<EmulationBadge getLevel={() => 'emulated'} getEngine={() => ({ kind, name: 'x' })} lang="AR" />).host.querySelector('[data-engine]') as HTMLElement;
+      expect(ar.textContent).toBe(ENGINE_TEXT.AR[kind]);
+      expect(ar.textContent).toMatch(/[\u0600-\u06FF]/);
+    }
+  });
+  it('the esp32sim label says it is a generic model, not cycle-exact hardware', () => {
+    expect(ENGINE_TEXT.EN.esp32sim).toMatch(/esp32sim/i);
+    expect(ENGINE_TEXT.EN.esp32sim).toMatch(/generic|model/i);
+  });
+  it('a runner that reports an engine but no level (the esp32sim worker) still shows the engine, and no level chip', () => {
+    const { host } = mount(<EmulationBadge getLevel={() => null} getEngine={() => ({ kind: 'esp32sim', name: 'n' })} />);
+    expect(host.querySelector('[data-emulation]')).toBeNull();
+    expect(host.querySelector('[data-engine="esp32sim"]')).not.toBeNull();
+  });
+  it('no engine reported: no engine label (boards this feature does not decide)', () => {
+    expect(mount(<EmulationBadge getLevel={() => 'emulated'} getEngine={() => null} />).host.querySelector('[data-engine]')).toBeNull();
+  });
+  it('follows a change of runner: the label updates when the board falls back (re-read every second)', () => {
+    vi.useFakeTimers(); let kind: 'esp32sim' | 'generic-hex' = 'esp32sim';
+    const { host } = mount(<EmulationBadge getLevel={() => 'emulated'} getEngine={() => ({ kind, name: kind })} />);
+    expect(host.querySelector('[data-engine]')!.getAttribute('data-engine')).toBe('esp32sim');
+    kind = 'generic-hex'; act(() => { vi.advanceTimersByTime(1100); });
+    expect(host.querySelector('[data-engine]')!.getAttribute('data-engine')).toBe('generic-hex');
+  });
+  it('the toolbar passes the engine source through on desktop and phone', () => {
+    const props: any = (isMobile: boolean) => new Proxy({ projectName: 'p', isMobile, boards: [], activeBoardId: '', customBoards: [], isRunning: false, isRecording: false, simTimeMs: 0, simSpeed: 1, viewMode: 'both', explorerOpen: true, bottomDockOpen: true, getEmulationLevel: () => 'emulated', getEngine: () => ({ kind: 'esp32sim', name: 'n' }) }, { get: (t: any, k: string) => (k in t ? t[k] : noop) });
+    for (const m of [false, true]) { document.body.innerHTML = ''; expect(mount(<EditorMenuBar {...props(m)} />).host.querySelector('[data-engine="esp32sim"]')).not.toBeNull(); }
+  });
 });

@@ -231,3 +231,15 @@ describe('firmware blocks are bounded before the built-in runner sees them', () 
     expect(events.some((e) => /blocks/i.test(e.summary + (e.detail ?? '')))).toBe(true);
   });
 });
+
+describe('engine kind travels with the runner', () => {
+  it('each way a board can end up reports its kind and name together', () => {
+    setEsp32simStatus(INSTALLED);
+    const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => new Promise<void>(() => undefined) });
+    registerEsp32simFactory(makeEsp32simFactory({ createPrimary: () => primary, createFallback: () => fakeRunner() }));
+    expect(createBoardRunner(board(), getBoardDefinition('esp32-c3'), '', cb).engineKind).toBe('esp32sim');
+    expect(createBoardRunner(board(image(), 'esp32-s3'), getBoardDefinition('esp32-s3'), '', cb).engineKind).toBe('generic-hex');
+    expect(createBoardRunner({ ...board(), languageMode: 'arduino', firmwareBinary: undefined } as any, getBoardDefinition('esp32-c3'), '', cb).engineKind).toBe('interpreter');
+    expect(createBoardRunner(board(image({ chip: 9 })), getBoardDefinition('esp32-c3'), '', cb).engineKind).toBe('generic-hex');
+  });
+});

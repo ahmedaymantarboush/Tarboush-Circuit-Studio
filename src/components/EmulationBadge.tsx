@@ -19,18 +19,36 @@ export const EMU_TEXT: Record<'EN' | 'AR', Record<EmuLevel, { label: string; tip
   },
 };
 
-interface Props { getLevel: () => EmuLevel | null | undefined; lang?: string }
+export type EngineKind = 'esp32sim' | 'interpreter' | 'generic-hex';
+export const ENGINE_TEXT: Record<'EN' | 'AR', Record<EngineKind, string>> = {
+  EN: { esp32sim: 'esp32sim engine (generic model)', interpreter: 'Source interpreter', 'generic-hex': 'Limited built-in executor' },
+  AR: { esp32sim: 'محرك esp32sim (نموذج عام)', interpreter: 'مفسّر الكود', 'generic-hex': 'منفّذ داخلي محدود' },
+};
+
+interface Props { getLevel: () => EmuLevel | null | undefined; lang?: string; getEngine?: () => { kind: EngineKind; name: string } | null | undefined }
 
 /** Always-visible label of how the active board is simulated. Re-reads every second because a reset replaces the engine. */
-export const EmulationBadge: React.FC<Props> = ({ getLevel, lang }) => {
+export const EmulationBadge: React.FC<Props> = ({ getLevel, lang, getEngine }) => {
   const [level, setLevel] = useState<EmuLevel | null>(() => getLevel() ?? null);
+  const [engine, setEngine] = useState<{ kind: EngineKind; name: string } | null>(() => getEngine?.() ?? null);
   useEffect(() => {
-    const read = () => setLevel(getLevel() ?? null);
+    const read = () => {
+      setLevel(getLevel() ?? null);
+      const e = getEngine?.() ?? null;
+      setEngine((prev) => (prev?.kind === e?.kind && prev?.name === e?.name ? prev : e));
+    };
     read();
     const id = window.setInterval(read, 1000);
     return () => window.clearInterval(id);
-  }, [getLevel]);
-  if (!level) return null;
-  const x = EMU_TEXT[lang === 'AR' ? 'AR' : 'EN'][level];
-  return <span role="status" data-emulation={level} className={CLS[level]} title={x.tip} style={{ whiteSpace: 'nowrap' }}>{x.label}</span>;
+  }, [getLevel, getEngine]);
+  if (!level && !engine) return null;
+  const x = level ? EMU_TEXT[lang === 'AR' ? 'AR' : 'EN'][level] : null;
+  const chip = !level || !x ? null : <span role="status" data-emulation={level} className={CLS[level]} title={x.tip} style={{ whiteSpace: 'nowrap' }}>{x.label}</span>;
+  if (!engine) return chip;
+  return (
+    <>
+      {chip}
+      <span data-engine={engine.kind} className="chip" title={engine.name} style={{ whiteSpace: 'nowrap' }}>{ENGINE_TEXT[lang === 'AR' ? 'AR' : 'EN'][engine.kind]}</span>
+    </>
+  );
 };
