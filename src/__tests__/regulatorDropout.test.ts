@@ -103,4 +103,18 @@ describe('linear regulator dropout and ground', () => {
   it('reg-lm317 has the three TI pin functions ADJUST, INPUT, OUTPUT (TI SLVS044Z pin functions table)', () => {
     expect(COMPONENT_CATALOG.find((p) => p.kind === 'reg-lm317')!.pins.map((p) => p.id).sort()).toEqual(['ADJ', 'IN', 'OUT']);
   });
+  it('LM317 with ADJ wired straight to ground (net 0, no resistor): 1.25 V, not the fixed 3.3 V, and the dropout warning uses the same target', () => {
+    const base = (vin: number) => run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: vin } }, { id: 'g', kind: 'power-gnd' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e3 } }, { id: 'u', kind: 'reg-lm317' }],
+      [wire('1', ['v', 'OUT'], ['u', 'IN']), wire('2', ['u', 'OUT'], ['rl', 'A']), wire('3', ['rl', 'B'], ['g', 'GND']), wire('4', ['v', 'GND'], ['g', 'GND']), wire('5', ['u', 'ADJ'], ['g', 'GND'])]), 3).tel;
+    const ok = base(12);
+    expect(near(ok.nodeVoltages['u:OUT'], 1.25, 0.01)).toBe(true);
+    expect(ok.faults.some((f: any) => /^regulator-/.test(f.id))).toBe(false);
+    const mid = base(5); // 5 V in is enough for 1.25 V out (needs 4.25 V): no warning, which the wrong 3.3 V target would raise
+    expect(near(mid.nodeVoltages['u:OUT'], 1.25, 0.01)).toBe(true);
+    expect(mid.faults.some((f: any) => f.id === 'regulator-dropout-u')).toBe(false);
+    const low = base(3); // 3 V in, needs 1.25 + 3 = 4.25 V
+    expect(near(low.nodeVoltages['u:OUT'], 0, 0.01)).toBe(true);
+    expect(low.faults.find((f: any) => f.id === 'regulator-dropout-u')?.severity).toBe('warning');
+  });
 });

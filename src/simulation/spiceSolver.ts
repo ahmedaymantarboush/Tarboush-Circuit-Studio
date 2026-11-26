@@ -169,6 +169,8 @@ interface Regulator {
   hasGndPin: boolean;
   /** Adjustable part (LM317): ADJ net index, output = V(ADJ) + 1.25 V reference. 0 for fixed parts. */
   nAdj: number;
+  /** True for an adjustable part. Kept apart from nAdj because net index 0 is a valid net (ADJ wired straight to ground). */
+  isAdj: boolean;
   name: string;
   srcK: number;
 }
@@ -614,6 +616,7 @@ export function solveCircuitElectricalNetwork(
         regulatorList.push({
           id: comp.id, label, nIn: inIdx, nGnd: hasGndPin ? getNetIdx(pinEndpointKey(comp.id, 'GND')) : 0, vSet: Number(props.outputVoltage ?? 3.3),
           dropout: Math.max(0, Number(props.dropoutV ?? 0)), grounded, hasGndPin, name: def.name,
+          isAdj: def.pins.some((pin) => pin.id === 'ADJ'),
           nAdj: def.pins.some((pin) => pin.id === 'ADJ') ? getNetIdx(pinEndpointKey(comp.id, 'ADJ')) : 0, srcK: -1,
         });
         voltageSources.push({
@@ -1087,9 +1090,9 @@ export function solveCircuitElectricalNetwork(
       if (r.srcK < 0) continue;
       const sk = sourceList[r.srcK];
       // The output is referenced to the regulator's own GND pin: V(OUT) - V(GND) = min(set, Vin - Vgnd - dropout), so a lifted GND lifts OUT.
-      if (r.nAdj > 0) {
+      if (r.isAdj) {
         // Adjustable: hold 1.25 V between OUT and ADJ while there is headroom, otherwise follow Vin - dropout.
-        if (nodeV[r.nAdj] + ADJ_REF_V <= nodeV[r.nIn] - r.dropout) { sk.nRef = r.nAdj; sk.voltage = ADJ_REF_V; }
+        if (nodeV[r.nAdj] + ADJ_REF_V <= nodeV[r.nIn] - r.dropout) { sk.nRef = r.nAdj; sk.voltage = ADJ_REF_V; } // nAdj 0 = ADJ on ground: the row then constrains V(OUT) alone
         else { sk.nRef = 0; sk.voltage = Math.max(0, nodeV[r.nIn] - r.dropout); }
         continue;
       }
@@ -1699,7 +1702,7 @@ export function solveCircuitElectricalNetwork(
   }
   for (const j of junctionList) memory.diodeVoltages[j.id] = diodeGuess.get(j.id) ?? 0;
   for (const r of regulatorList) {
-    const target = r.nAdj > 0 ? nodeV[r.nAdj] + ADJ_REF_V : r.vSet;
+    const target = r.isAdj ? nodeV[r.nAdj] + ADJ_REF_V : r.vSet;
     if (r.grounded && r.dropout > 0 && nodeV[r.nIn] - nodeV[r.nGnd] < target + r.dropout - 0.01) {
       faults.push({
         id: `regulator-dropout-${r.id}`,
