@@ -138,3 +138,30 @@ describe('number and character helpers', () => {
     expect(out).toEqual(['42', '-7', '0', '3.25', '65', '98', '1', '0', '1', '1']);
   });
 });
+
+describe('char arithmetic and typed casts', () => {
+  it('(char)65 stored in an int is a number; char variables keep printing as chars', () => {
+    const { out } = exec("char c = 'a';", "int x = (char)65; Serial.println(x + 1); c = c + 1; Serial.println(c); c++; Serial.println(c); Serial.println(c - 'a'); Serial.println(c == 'c'); Serial.println(c > 'b'); c += 2; Serial.println(c);");
+    expect(out.slice(0, 7)).toEqual(['66', 'b', 'c', '2', '1', '1', 'e']);
+  });
+  it("digit conversions: (char)('0' + d) and c - '0'", () => {
+    const { out } = exec('', "int d = 7; Serial.println((char)('0' + d)); char c = '5'; Serial.println(c - '0'); Serial.println('9' - '0' + 1); const char* s = \"42\"; Serial.println((s[0] - '0') * 10 + (s[1] - '0'));");
+    expect(out.slice(0, 4)).toEqual(['7', '5', '10', '42']);
+  });
+  it('char arrays take arithmetic results as chars', () => {
+    const { out } = exec('char b[4];', "b[0] = 'a' + 2; b[1] = 0; Serial.println(b); Serial.println(strlen(b)); String s = \"x\"; s += 'y'; s = s + 'z'; Serial.println(s);");
+    expect(out.slice(0, 3)).toEqual(['c', '1', 'xyz']);
+  });
+  it("'\\0' is the NUL char", () => {
+    const { out } = exec("char z = '\\0';", 'Serial.println(z == 0); Serial.println(strlen("ab"));');
+    expect(out.slice(0, 2)).toEqual(['1', '2']);
+  });
+  it('full cast type names', () => {
+    const { out } = exec('', 'Serial.println((unsigned char)300); Serial.println((unsigned int)-1); Serial.println((long long)5 + 1); Serial.println((signed char)200); Serial.println((uint16_t)70000); Serial.println((uint32_t)-1); Serial.println((int16_t)40000); Serial.println((bool)7);');
+    expect(out.slice(0, 8)).toEqual(['44', '4294967295', '6', '-56', '4464', '4294967295', '-25536', '1']);
+  });
+  it('pointer casts pass the value through instead of giving 0', () => {
+    const { out } = exec('char buf[8] = "hey";', 'const char* p = (const char*)buf; Serial.println(strlen(p)); uint8_t* q = (uint8_t*)buf; Serial.println(q[0]);');
+    expect(out[0]).toBe('3');
+  });
+});
