@@ -152,10 +152,10 @@
       "area": "desktop-security",
       "summary": "The openai-compat base URL was checked by hostname string only (isPrivateHost): a public name that resolves to a private, loopback, CGNAT or link-local address (DNS rebinding) would still be fetched by Electron main.",
       "severity": "high",
-      "status": "mitigated",
+      "status": "open",
       "owner": "desktop",
       "evidence": "desktop/aiIpc.cjs",
-      "nextStep": "Fix on branch p0/ai-dns-pin: resolve once, refuse any private result (isPrivateIp: RFC1918, loopback, CGNAT 100.64/10, link-local, multicast, ULA fc00::/7, fe80::/10, IPv4-mapped), connect to the pinned IP through a custom lookup so TLS never re-resolves (SNI/Host unchanged). Live-network smoke test not run in the dev sandbox (egress shim); verify once on a real machine, then close.",
+      "nextStep": "Fix on branch p0/ai-dns-pin2 (supersedes p0/ai-dns-pin, rejected in review): resolve once, refuse any non-public result (full IPv6 parser: NAT64, 6to4, site-local, multicast, mapped/compatible embedded-v4 forms; plus 192.0.0.0/24 and 198.18.0.0/15), connect to the pinned IP through a custom lookup that honours options.all on Node 20+, null-body Response for 204/205/304. Unit teeth: 67 tests incl. real local-server and real-net lookup-contract tests. Still needed before closing: run once on a real machine against a real HTTPS endpoint (the dev sandbox egress blocks it).",
       "added": "2026-11-26"
     },
     {
