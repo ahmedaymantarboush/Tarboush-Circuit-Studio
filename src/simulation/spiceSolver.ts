@@ -2026,7 +2026,7 @@ export function solveCircuitElectricalNetwork(
       const vc = nodeV[nA] - nodeV[nB];
       memory.capacitorVoltages[comp.id] = vc;
       componentStates[comp.id].voltage = vc;
-      if (comp.props?.polarized && vc < -0.5) {
+      if (({ ...def.defaultProps, ...comp.props } as Record<string, unknown>).polarized && vc < -0.5) {
         faults.push({
           id: `rev-cap-${comp.id}`,
           severity: 'warning',

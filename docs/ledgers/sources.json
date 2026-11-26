@@ -801,6 +801,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Copyleft (share-alike). Read for topology only: per channel one BSS138, gate to LV, 10k from LVn to LV, 10k from HVn to HV. No file, drawing or text copied."
+    },
+    {
+      "name": "UVR series aluminum electrolytic capacitors (Nichicon CAT.8100M)",
+      "url": "https://www.nichicon.com/getmedia/fbce3bfe-2a92-4d81-8c8d-1bee760e082f/e-uvr.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Rated voltage 6.3 to 450 V, capacitance 1 to 22000 uF, tolerance +/-20 percent at 120 Hz 20 C, tan delta max 0.08 to 0.28 for 6.3 to 100 V at 120 Hz (no ESR figure), leakage 0.03CV after 1 minute. Referenced not copied; parameters only. The previous catalog link (nichicon.co.jp) returned an HTML page, not the sheet."
     }
   ]
 }

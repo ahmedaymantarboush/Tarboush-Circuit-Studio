@@ -260,8 +260,8 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     '#1d4ed8',
     twoPin('+ (A)', '- (K)'),
     'capacitor',
-    'https://www.nichicon.co.jp/english/products/pdfs/e-uvr.pdf',
-    { Capacitance: '10 µF – 4700 µF', Polarized: 'Yes', ESR: '0.2 Ω' },
+    'https://www.nichicon.com/getmedia/fbce3bfe-2a92-4d81-8c8d-1bee760e082f/e-uvr.pdf',
+    { Capacitance: '1 to 22000 µF (UVR series)', Tolerance: '±20 % at 120 Hz, 20 °C', 'tan δ': '0.08 to 0.28 max at 120 Hz (6.3 to 100 V ratings)', Polarized: 'Yes' },
     { capacitanceUf: 100, polarized: true },
     [{ key: 'capacitanceUf', label: 'Capacitance (µF)', kind: 'number', min: 1, max: 4700, step: 10, unit: 'µF' }]
   ),
