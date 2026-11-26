@@ -84,3 +84,13 @@ describe('caller notices are keys, so App can say them in either language', () =
     expect(app).not.toMatch(/showToast\(res\.message\)/);
   });
 });
+
+import { TAR as _TAR } from '../services/toastStrings';
+describe('Arabic toasts keep Latin tokens whole in RTL', () => {
+  it('every file-name token like .tcs or project.tcs sits inside a left-to-right isolate', () => {
+    for (const [k, v] of Object.entries(_TAR)) {
+      const bare = v.replace(/\u2066[^\u2069]*\u2069/g, '');
+      expect(bare, k).not.toMatch(/\.tcs/);
+    }
+  });
+});
