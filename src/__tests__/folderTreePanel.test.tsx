@@ -20,6 +20,7 @@ function fakeWs(over: Record<string, unknown> = {}) {
     status: 'ready', name: 'my-circuit', message: '', diagnostics: [], busy: false, conflict: null, tree: TREE, truncated: false, treeRevision: 1,
     kind: 'desktop', writable: true, rootId: 'r1', diskChanged: false, dirty: false, dirtyFiles: [], buffers: {}, activeFile: null,
     markDiskChanged: vi.fn(), setActiveFile: vi.fn(), openFolder: vi.fn(async () => true), closeFolder: vi.fn(), reload: vi.fn(async () => {}), save: vi.fn(async () => 'saved'), dismissConflict: vi.fn(),
+    saveProjectCopy: vi.fn(async () => ({ status: 'saved', name: 'backup' })),
     openFile: vi.fn(async () => {}), editFile: vi.fn(), saveFile: vi.fn(async () => 'saved'), reloadFile: vi.fn(async () => {}), closeFile: vi.fn(),
     newFile: vi.fn(ok), newFolder: vi.fn(ok), rename: vi.fn(ok), remove: vi.fn(ok), refreshTree: vi.fn(async () => {}), sourceOf: vi.fn(() => null),
     ...over,
@@ -191,11 +192,43 @@ describe('conflict dialog', () => {
     expect(h.textContent).toContain('src/main.ino');
     await click(h, /^Keep mine$/); await click(h, /Yes, replace it/); expect(ws.save).toHaveBeenCalledWith({ force: true });
   });
-  it('the default (focused first) button is never Keep mine, and Save as copy is hidden for a project conflict', async () => {
+  it('the default (focused first) button is never Keep mine, and a project conflict also offers Save as copy', async () => {
     const ws = fakeWs({ conflict: { scope: 'project', paths: [{ path: 'project.tcs', reason: 'changed-on-disk' }] } });
     const h = mount(ws).host; await flush();
     const first = h.querySelector('[data-conflict] button') as HTMLButtonElement; expect(first.textContent).toBe(FEN.reloadFromDisk);
-    expect([...h.querySelectorAll('button')].some((b) => b.textContent === FEN.saveAsCopy)).toBe(false);
+    expect([...h.querySelectorAll('button')].some((b) => b.textContent === FEN.saveAsCopy)).toBe(true);
+  });
+});
+
+describe('project conflict: save as copy', () => {
+  const pc = (over: Record<string, unknown> = {}) => fakeWs({ conflict: { scope: 'project', paths: [{ path: 'project.tcs', reason: 'changed-on-disk' }] }, ...over });
+  it('asks the hook to save the project into another folder, says where, and leaves the dialog open', async () => {
+    const ws = pc(); const h = mount(ws).host; await flush();
+    await click(h, /^Save as copy$/);
+    expect(ws.saveProjectCopy).toHaveBeenCalledTimes(1);
+    expect(h.querySelector('[role="status"]')!.textContent).toBe(FEN.copyFolderSaved.replace('{0}', 'backup'));
+    expect(h.querySelector('[data-conflict]')).not.toBeNull(); // the person still chooses reload or keep mine
+    expect(ws.save).not.toHaveBeenCalled(); expect(ws.reload).not.toHaveBeenCalled(); expect(ws.newFile).not.toHaveBeenCalled();
+  });
+  it('a cancelled folder pick says nothing and changes nothing', async () => {
+    const ws = pc({ saveProjectCopy: vi.fn(async () => ({ status: 'cancelled' })) }); const h = mount(ws).host; await flush();
+    await click(h, /^Save as copy$/);
+    expect(h.querySelector('[role="status"]')).toBeNull(); expect(h.querySelector('[data-conflict]')).not.toBeNull();
+  });
+  it('a folder that already has a project is refused in plain words, nothing written', async () => {
+    const ws = pc({ saveProjectCopy: vi.fn(async () => ({ status: 'conflict', paths: [{ path: 'project.tcs', reason: 'appeared-on-disk' }] })) }); const h = mount(ws).host; await flush();
+    await click(h, /^Save as copy$/);
+    expect(h.querySelector('[role="status"]')!.textContent).toBe(FEN.copyTaken);
+  });
+  it('errors and read-only come from the hook message, shown once', async () => {
+    const ws = pc({ message: 'Could not save the copy.', saveProjectCopy: vi.fn(async () => ({ status: 'error', message: 'Could not save the copy.' })) }); const h = mount(ws).host; await flush();
+    await click(h, /^Save as copy$/);
+    expect(h.querySelectorAll('[role="status"]').length).toBe(1); expect(h.querySelector('[role="status"]')!.textContent).toBe('Could not save the copy.');
+  });
+  it('is disabled while busy, and Arabic words exist for the two new messages', async () => {
+    const h = mount(pc({ busy: true })).host; await flush();
+    expect((btn(h, /^Save as copy$/) as HTMLButtonElement).disabled).toBe(true);
+    expect(FAR.copyFolderSaved).toMatch(/\{0\}/); expect(FAR.copyTaken).toMatch(/[\u0600-\u06FF]/);
   });
 });
 
