@@ -70,27 +70,46 @@ export class Stm32F1Machine {
   }
   private store(arr: Uint8Array, off: number, v: number, size: number) { for (let i = 0; i < size; i++) arr[off + i] = (v >>> (8 * i)) & 0xff; }
 
+  // Every access is validated over its WHOLE span [a, a+size) before any byte is read or written. An access whose first byte is
+  // in a region but whose span leaves it, and a peripheral access that straddles a 32-bit register word, is a bus fault: never a
+  // partial transaction, never zero-fill or dropped bytes. Unaligned access inside one memory region is allowed (Cortex-M3
+  // supports it for LDR/STR); unaligned access across a peripheral word is refused explicitly.
+  private region(a: number, size: number): { kind: 'flash' | 'sram' | 'periph' | 'none'; lo: number; hi: number } {
+    const fl = this.flash.length;
+    if (a < fl) return { kind: 'flash', lo: 0, hi: fl }; // boot alias
+    if (a >= FLASH_BASE && a < FLASH_BASE + fl) return { kind: 'flash', lo: FLASH_BASE, hi: FLASH_BASE + fl };
+    if (a >= SRAM_BASE && a < SRAM_BASE + this.sram.length) return { kind: 'sram', lo: SRAM_BASE, hi: SRAM_BASE + this.sram.length };
+    if (a >= 0x40000000 && a < 0x50000000) return { kind: 'periph', lo: 0x40000000, hi: 0x50000000 };
+    if (a >= 0xe0000000 && a < 0xe0100000) return { kind: 'periph', lo: 0xe0000000, hi: 0xe0100000 };
+    void size;
+    return { kind: 'none', lo: 0, hi: 0 };
+  }
+  /** True when the whole span is valid; otherwise raises the bus fault and returns false. */
+  private spanOk(a: number, size: number, what: 'read' | 'write'): boolean {
+    const r = this.region(a, size);
+    const hex = `0x${a.toString(16).padStart(8, '0')}`;
+    if (r.kind === 'none') { this.fault(`${what} ${what === 'read' ? 'of' : 'to'} unmapped address ${hex}`); return false; }
+    if (a + size > r.hi) { this.fault(`${what} of ${size} bytes at ${hex} crosses the end of the region`); return false; }
+    if (r.kind === 'periph' && (a & 3) + size > 4) { this.fault(`${what} of ${size} bytes at ${hex} straddles a 32-bit peripheral register: unaligned peripheral access is not supported`); return false; }
+    return true;
+  }
+
   private read(a: number, size: number): number {
-    if (a < this.flash.length) return this.mem(this.flash, a, size); // boot alias
-    if (a >= FLASH_BASE && a < FLASH_BASE + this.flash.length) return this.mem(this.flash, a - FLASH_BASE, size);
-    if (a >= SRAM_BASE && a < SRAM_BASE + this.sram.length) return this.mem(this.sram, a - SRAM_BASE, size);
-    if ((a >= 0x40000000 && a < 0x50000000) || (a >= 0xe0000000 && a < 0xe0100000)) {
-      const word = this.regRead((a & ~3) >>> 0);
-      return size === 4 ? word : ((word >>> (8 * (a & 3))) & (size === 2 ? 0xffff : 0xff));
-    }
-    this.fault(`read of unmapped address 0x${a.toString(16).padStart(8, '0')}`);
-    return 0;
+    if (!this.spanOk(a, size, 'read')) return 0;
+    const r = this.region(a, size);
+    if (r.kind === 'flash') return this.mem(this.flash, a - r.lo, size);
+    if (r.kind === 'sram') return this.mem(this.sram, a - r.lo, size);
+    const word = this.regRead((a & ~3) >>> 0);
+    return size === 4 ? word : ((word >>> (8 * (a & 3))) & (size === 2 ? 0xffff : 0xff));
   }
   private write(a: number, v: number, size: number): void {
-    if (a < this.flash.length || (a >= FLASH_BASE && a < FLASH_BASE + this.flash.length)) return; // flash writes need the FPEC: ignored
-    if (a >= SRAM_BASE && a < SRAM_BASE + this.sram.length) { this.store(this.sram, a - SRAM_BASE, v, size); return; }
-    if ((a >= 0x40000000 && a < 0x50000000) || (a >= 0xe0000000 && a < 0xe0100000)) {
-      let word = v >>> 0;
-      if (size !== 4) { const sh = 8 * (a & 3); const mask = (size === 2 ? 0xffff : 0xff) << sh; word = (((this.regRead((a & ~3) >>> 0) & ~mask) | ((v << sh) & mask)) >>> 0); }
-      this.regWrite((a & ~3) >>> 0, word);
-      return;
-    }
-    this.fault(`write to unmapped address 0x${a.toString(16).padStart(8, '0')}`);
+    if (!this.spanOk(a, size, 'write')) return;
+    const r = this.region(a, size);
+    if (r.kind === 'flash') return; // flash writes need the FPEC: ignored
+    if (r.kind === 'sram') { this.store(this.sram, a - r.lo, v, size); return; }
+    let word = v >>> 0;
+    if (size !== 4) { const sh = 8 * (a & 3); const mask = (size === 2 ? 0xffff : 0xff) << sh; word = (((this.regRead((a & ~3) >>> 0) & ~mask) | ((v << sh) & mask)) >>> 0); }
+    this.regWrite((a & ~3) >>> 0, word);
   }
 
   private gpioIdr(port: number): number {
