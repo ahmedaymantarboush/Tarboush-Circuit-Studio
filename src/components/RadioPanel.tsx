@@ -10,8 +10,8 @@ export interface RadioSource {
 }
 /** The part of a board definition the panel needs. `null` means the circuit has no board; `undefined` means the caller does not say. */
 export interface RadioBoardInfo { name: string; kind?: string; hasWifi?: boolean; hasBle?: boolean }
-/** Wi-Fi or Bluetooth hardware. The catalog flags are the source; a kind with "wifi" in it counts too, because the Uno R4 WiFi entry has no flags yet. */
-export const boardHasRadio = (b: { kind?: string; hasWifi?: boolean; hasBle?: boolean }) => !!(b.hasWifi || b.hasBle || /wifi/i.test(b.kind ?? ''));
+/** Wi-Fi or Bluetooth hardware, from the catalog flags. */
+export const boardHasRadio = (b: { hasWifi?: boolean; hasBle?: boolean }) => !!(b.hasWifi || b.hasBle);
 interface Props { radio: RadioSource; board?: RadioBoardInfo | null; onClose: () => void; lang?: string }
 
 const ltr: React.CSSProperties = { direction: 'ltr', unicodeBidi: 'isolate', textAlign: 'start' };

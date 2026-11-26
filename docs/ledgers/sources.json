@@ -697,6 +697,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Link from the catalog entry for vl53l0x, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+    },
+    {
+      "name": "Arduino UNO R4 WiFi hardware page (ESP32-S3 Wi-Fi and Bluetooth)",
+      "url": "https://docs.arduino.cc/hardware/uno-r4-wifi/",
+      "licence": "proprietary (Arduino documentation)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for one fact: the board has an ESP32-S3 for Wi-Fi/Bluetooth, so hasWifi and hasBle are true in src/catalog/mcuCatalog.ts. Fact only, no text copied."
     }
   ]
 }
