@@ -59,6 +59,7 @@ export interface PeripheralBusCallbacks {
 
 /** The pin number of an on-board LED the board does not have: driving it is a notice, never another pin. */
 const NO_LED = -1;
+const INVALID_PIN = -2; // a pin-shaped name the board lacks (PK19): drives and reads nothing, and is not the no-LED case
 
 /** Value kind of a declared scalar: 'c' char, 'i' integer, 'f' floating point. */
 type ValKind = 'c' | 'i' | 'f' | 'b' | 'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i32' | 'int' | 'uint';
@@ -243,6 +244,8 @@ class CChar {
   [Symbol.toPrimitive](hint: string): string | number { return hint === 'string' ? this.toString() : this.num(); }
 }
 const mkChar = (n: number): number | CChar => ((n & 0xff) === 0 ? 0 : new CChar(n & 0xff));
+
+const PIN_NAME_RE = /^P[A-K]\d{1,2}$/; // STM32 / Tiva port pin names: PA0, PB11, PC13
 
 class ReturnSignal {
   constructor(public value: any) {}
@@ -2029,6 +2032,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
     if (this.languageMode === 'micropython') g.set('__None', undefined); // Python None
+    // STM32 / Tiva style pin names (PA0, PB1, PC13): the Arduino pin number of that pin on THIS board. Not on AVR, where PB5 etc. are avr/io.h bit numbers.
+    if (this.boardDef.family !== 'avr8') for (const p of this.boardDef.pins) if (PIN_NAME_RE.test(p.id) && p.gpioNumber !== undefined) g.set(p.id, p.gpioNumber);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
     for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
     if (this.isPico()) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
@@ -2975,6 +2980,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private setGpioState(gpio: number | string, state: McuPinDriveState): void {
+    if (gpio === INVALID_PIN) return; // the unknown-name notice already told the user
     if (gpio === NO_LED) { this.noLedNote(); return; }
     const gNum = typeof gpio === 'number' ? gpio : parseInt(String(gpio).replace(/\D/g, ''), 10);
     if (!Number.isNaN(gNum)) {
@@ -2997,6 +3003,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private readGpioDigital(gpio: number): number {
+    if (gpio === INVALID_PIN) return 0;
     if (gpio === NO_LED) { this.noLedNote(); return 0; }
     if (this.boardDef.internalLed && gpio === this.boardDef.internalLed.gpio) return this.pinDrives[`${this.board.id}:GPIO${gpio}`]?.digitalHigh ? 1 : 0;
     for (const p of this.boardDef.pins) {
@@ -3389,6 +3396,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private lookupVar(name: string, scope: Map<string, any>): any {
     if (scope.has(name)) return scope.get(name);
     if (this.globalScope.has(name)) return this.globalScope.get(name);
+    // A pin-shaped name this board does not have (PB11 on a Black Pill, PA1 typed on a board without it) used to read as 0 and silently alias pin 0.
+    // It is now an invalid pin (-1: no pin has that number) so digitalWrite/analogRead on it touch nothing, and the sketch gets a notice.
+    if (PIN_NAME_RE.test(name) && this.boardDef.family !== 'avr8') {
+      this.eepromNote(`pin-name-${name}`, `${name} is not a pin on ${this.boardDef.name}`, `The sketch used ${name}, which this board does not have. The simulator treats it as an invalid pin (-2), so nothing is driven or read. Use one of the pin names printed on the board.`);
+      return INVALID_PIN;
+    }
     return 0;
   }
 
