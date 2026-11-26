@@ -121,6 +121,26 @@ function cleanWireWaypoints(w: any, diagnostics: string[]): any {
   return good.length > 0 ? { ...rest, waypoints: good } : rest;
 }
 
+// User text (labels, ids, pin ids, names, props) must never become netlist syntax. Free text is flattened to one line (control characters and
+// line separators become spaces) and only ever written after a comment prefix or inside an escaped string; identifiers are generated from
+// indexes or reduced to [A-Za-z0-9_]; numbers must be finite and inside a bound or the default is written.
+const oneLine = (v: unknown, max = 160): string =>
+  String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .trim()
+    .slice(0, max);
+const plainId = (v: unknown): string => String(v ?? '').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 48) || 'X';
+const spiceNum = (v: unknown, fallback: number, min = 1e-12, max = 1e15): string => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Number(v) : Number.NaN;
+  const ok = Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+  return String(Number(ok.toPrecision(9)));
+};
+const kicadStr = (v: unknown): string => oneLine(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+const csvCell = (v: unknown): string => {
+  const t = oneLine(v, 240);
+  return `"${(/^[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+};
+
 export function exportBomCsv(
   project: TcsProject,
   customBoards: BoardDefinition[] = [],
@@ -133,7 +153,7 @@ export function exportBomCsv(
   project.boards.forEach((b, i) => {
     const def = getBoardDefinition(b.boardKind, customBoards);
     rows.push(
-      `U${i + 1},"${def.name}","${def.shortName}","MCU / DevKit (${def.familyLabel})",1,"${def.cpu} @ ${def.clockMhz}MHz","${def.datasheetUrl}"`
+      `U${i + 1},${csvCell(def.name)},${csvCell(def.shortName)},${csvCell(`MCU / DevKit (${def.familyLabel})`)},1,${csvCell(`${def.cpu} @ ${def.clockMhz}MHz`)},${csvCell(def.datasheetUrl)}`
     );
   });
 
@@ -158,7 +178,7 @@ export function exportBomCsv(
 
   for (const item of grouped.values()) {
     rows.push(
-      `"${item.refs.join(' ')}","${item.def.name}","${item.def.partNumber}","${item.def.category}",${item.count},"${item.spec}","${item.def.datasheetUrl}"`
+      `${csvCell(item.refs.join(' '))},${csvCell(item.def.name)},${csvCell(item.def.partNumber)},${csvCell(item.def.category)},${item.count},${csvCell(item.spec)},${csvCell(item.def.datasheetUrl)}`
     );
   }
   return rows.join('\n') + '\n';
@@ -170,56 +190,76 @@ export function exportSpiceNetlist(
   customComponents: ComponentDefinition[] = []
 ): string {
   const lines = [
-    `* Tarboush Circuit Studio — SPICE Netlist`,
-    `* Project: ${project.name}`,
+    `* Tarboush Circuit Studio - SPICE Netlist`,
+    `* Project: ${oneLine(project.name)}`,
     `* Exported: ${new Date().toISOString()}`,
     '',
   ];
 
   const netAlias = new Map<string, string>();
   let netCounter = 1;
+  let ncCounter = 1;
   for (const w of project.wires) {
     const k1 = `${w.from.nodeId}:${w.from.pinId}`;
     const k2 = `${w.to.nodeId}:${w.to.pinId}`;
-    const isGnd = w.from.pinId.includes('GND') || w.to.pinId.includes('GND');
+    const isGnd = String(w.from.pinId).includes('GND') || String(w.to.pinId).includes('GND');
     const name = isGnd ? '0' : netAlias.get(k1) ?? netAlias.get(k2) ?? `N${String(netCounter++).padStart(3, '0')}`;
     netAlias.set(k1, name);
     netAlias.set(k2, name);
   }
+  // Net names are always generated (N001..., NC001...), never taken from node or pin ids.
   const getNet = (nodeId: string, pinId: string) => {
-    if (pinId.includes('GND')) return '0';
-    return netAlias.get(`${nodeId}:${pinId}`) ?? `NC_${nodeId}_${pinId}`;
+    if (String(pinId).includes('GND')) return '0';
+    const key = `${nodeId}:${pinId}`;
+    let n = netAlias.get(key);
+    if (!n) {
+      n = `NC${String(ncCounter++).padStart(3, '0')}`;
+      netAlias.set(key, n);
+    }
+    return n;
   };
+  const missingModels = new Set<string>();
 
-  project.boards.forEach((b) => {
+  project.boards.forEach((b, i) => {
     const def = getBoardDefinition(b.boardKind, customBoards);
-    lines.push(`* MCU ${b.id} (${def.name}, ${def.operatingVoltage}V)`);
-    lines.push(`V_${b.id}_VCC ${getNet(b.id, def.pins.find((p) => p.type === 'vcc')?.id ?? '3V3')} 0 DC ${def.operatingVoltage}`);
+    const volts = spiceNum(def.operatingVoltage, 3.3, 0, 1e4);
+    lines.push(`* MCU B${i + 1} = ${oneLine(b.id)} (${oneLine(def.name)}, ${volts}V)`);
+    lines.push(`V_B${i + 1}_VCC ${getNet(b.id, def.pins.find((p) => p.type === 'vcc')?.id ?? '3V3')} 0 DC ${volts}`);
   });
 
   project.components.forEach((c, i) => {
     const def = getComponentDefinition(c.kind, customComponents);
-    const ref = c.label || `X${i + 1}`;
+    const ref = String(i + 1); // generated designator, independent of the label
+    const model = `D_${plainId(def.partNumber)}`;
+    lines.push(`* ${ref} = ${oneLine(c.label || c.id)} (${oneLine(c.kind)})`);
     if (def.behavior === 'resistor') {
-      lines.push(`R_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.resistance ?? 220}`);
+      lines.push(`R_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${spiceNum(c.props?.resistance, 220)}`);
     } else if (def.behavior === 'capacitor') {
-      lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${c.props?.capacitanceUf ?? 10}u`);
+      lines.push(`C_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'B')} ${spiceNum(c.props?.capacitanceUf, 10, 1e-9, 1e9)}u`);
     } else if (c.kind === 'led-bar-graph') {
-      for (let n = 1; n <= 10; n++) lines.push(`D_${ref}_${n} ${getNet(c.id, `A${n}`)} ${getNet(c.id, `K${n}`)} D_${def.partNumber}`);
+      missingModels.add(model);
+      for (let n = 1; n <= 10; n++) lines.push(`D_${ref}_${n} ${getNet(c.id, `A${n}`)} ${getNet(c.id, `K${n}`)} ${model}`);
     } else if (def.behavior === 'led' || def.behavior === 'diode') {
-      lines.push(`D_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'K')} D_${def.partNumber}`);
+      missingModels.add(model);
+      lines.push(`D_${ref} ${getNet(c.id, 'A')} ${getNet(c.id, 'K')} ${model}`);
     } else if (def.behavior === 'bridge-rectifier') {
       // Four junctions of the full-wave bridge, same model as a rectifier diode.
-      lines.push(`D_${ref}1 ${getNet(c.id, 'AC1')} ${getNet(c.id, 'PLUS')} D_${def.partNumber}`);
-      lines.push(`D_${ref}2 ${getNet(c.id, 'AC2')} ${getNet(c.id, 'PLUS')} D_${def.partNumber}`);
-      lines.push(`D_${ref}3 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC1')} D_${def.partNumber}`);
-      lines.push(`D_${ref}4 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC2')} D_${def.partNumber}`);
+      missingModels.add(model);
+      lines.push(`D_${ref}_1 ${getNet(c.id, 'AC1')} ${getNet(c.id, 'PLUS')} ${model}`);
+      lines.push(`D_${ref}_2 ${getNet(c.id, 'AC2')} ${getNet(c.id, 'PLUS')} ${model}`);
+      lines.push(`D_${ref}_3 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC1')} ${model}`);
+      lines.push(`D_${ref}_4 ${getNet(c.id, 'MINUS')} ${getNet(c.id, 'AC2')} ${model}`);
     } else {
       const pNets = def.pins.map((p) => getNet(c.id, p.id)).join(' ');
-      lines.push(`X_${ref} ${pNets} ${def.partNumber.replace(/\s+/g, '_')}`);
+      const sub = plainId(def.partNumber);
+      missingModels.add(sub);
+      lines.push(`X_${ref} ${pNets} ${sub}`);
     }
   });
 
+  if (missingModels.size > 0) {
+    lines.push('', `* No .model or .subckt line is written for: ${[...missingModels].join(', ')}. Add the vendor model lines before simulating.`);
+  }
   lines.push('.tran 1m 100m', '.end');
   return lines.join('\n') + '\n';
 }
@@ -232,22 +272,22 @@ export function exportKicadNetlist(
   const comps = [
     ...project.boards.map((b) => {
       const def = getBoardDefinition(b.boardKind, customBoards);
-      return `    (comp (ref "${b.id}") (value "${def.shortName}") (footprint "TarboushStudio:${b.boardKind}"))`;
+      return `    (comp (ref "${kicadStr(b.id)}") (value "${kicadStr(def.shortName)}") (footprint "TarboushStudio:${kicadStr(b.boardKind)}"))`;
     }),
     ...project.components.map((c) => {
       const def = getComponentDefinition(c.kind, customComponents);
-      return `    (comp (ref "${c.label || c.id}") (value "${def.partNumber}") (footprint "TarboushStudio:${def.packageStyle}"))`;
+      return `    (comp (ref "${kicadStr(c.label || c.id)}") (value "${kicadStr(def.partNumber)}") (footprint "TarboushStudio:${kicadStr(def.packageStyle)}"))`;
     }),
   ].join('\n');
 
   const nets = project.wires
     .map(
       (w, idx) =>
-        `    (net (code "${idx + 1}") (name "NET_${w.id}") (node (ref "${w.from.nodeId}") (pin "${w.from.pinId}")) (node (ref "${w.to.nodeId}") (pin "${w.to.pinId}")))`
+        `    (net (code "${idx + 1}") (name "NET_${kicadStr(w.id)}") (node (ref "${kicadStr(w.from.nodeId)}") (pin "${kicadStr(w.from.pinId)}")) (node (ref "${kicadStr(w.to.nodeId)}") (pin "${kicadStr(w.to.pinId)}")))`
     )
     .join('\n');
 
-  return `(export (version "E")\n  (design (source "${project.name}.tcs") (tool "Tarboush Circuit Studio"))\n  (components\n${comps}\n  )\n  (nets\n${nets}\n  )\n)\n`;
+  return `(export (version "E")\n  (design (source "${kicadStr(project.name)}.tcs") (tool "Tarboush Circuit Studio"))\n  (components\n${comps}\n  )\n  (nets\n${nets}\n  )\n)\n`;
 }
 
 export function exportMarkdownReport(

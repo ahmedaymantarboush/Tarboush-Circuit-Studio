@@ -23,7 +23,7 @@ Ten independent Shockley junctions (`junctionList` in `src/simulation/spiceSolve
 
 Segment pins are never reported as floating subcircuits: a bar normally drives fewer than ten segments, so an unused segment is a normal state, and this also hides a segment whose resistor goes nowhere.
 
-The SPICE export now writes ten diodes per bar, one per segment.
+The SPICE export writes ten diodes per bar, one per segment, all naming the model `D_HDSP_4830`. No `.model` line is written for it (no sheet value is invented): the file ends with a comment naming the models that are missing, and they must be added before simulating. The exporters no longer put user text into netlist syntax (generated designators and net names, one-line comment text, bounded numbers, escaped KiCad strings and CSV cells); tests are in `src/__tests__/exportInjection.test.ts`.
 
 ## Test cases
 
