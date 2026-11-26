@@ -40,4 +40,5 @@ Windows and macOS packaged runs are unverified until a person runs the checklist
 - `dirty`: the circuit or a source file differs from the folder. `dirtyFiles`: plain files with unsaved edits.
 - `diskChanged`: git pulled, switched branch or cloned. The app never replaces the project by itself; the UI asks, then calls `reload()`. Unsaved work is never discarded without that choice.
 - `conflict`: `{ scope: 'project' | 'file', paths: [{ path, reason }] }`. Choices: `reload()` or `reloadFile(path)` (use disk), `save({ force: true })` or `saveFile(path, { force: true })` (keep mine), `dismissConflict()`.
+- `saveProjectCopy()`: "Save as copy". Asks for another folder and writes the current project there; never overwrites (a folder that already has a project.tcs, including the open one, returns `conflict`); leaves the open folder and the conflict as they are. Returns `saved | cancelled | read-only | conflict | error`.
 - Files: `openFile`, `editFile`, `saveFile`, `closeFile`, `newFile`, `newFolder`, `rename`, `remove` (ask first). A board's code file edits the project (and is saved by `save()`); any other file is its own buffer.

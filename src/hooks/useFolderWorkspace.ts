@@ -19,6 +19,8 @@ export interface UseFolderWorkspaceOptions {
   onProjectChange: (update: (p: TcsProject) => TcsProject) => void;
   /** Tests inject a backend; the app uses the platform default. */
   backend?: FolderBackend;
+  /** Tests inject the backend used by saveProjectCopy; the app uses the platform default. */
+  copyBackend?: () => FolderBackend;
 }
 
 export function useFolderWorkspace(opts: UseFolderWorkspaceOptions) {
@@ -97,6 +99,27 @@ export function useFolderWorkspace(opts: UseFolderWorkspaceOptions) {
   }), [refreshTree]);
   /** Git (pull, checkout, clone) changed files in the folder. Refreshes the tree and sets `diskChanged` so the UI can offer a reload. Never replaces the app's project by itself. */
   const markDiskChanged = useCallback(() => { setDiskChanged(true); void refreshTree(); }, [refreshTree]);
+  /**
+   * "Save as copy": asks the user for ANOTHER folder and writes the app's current project there (project.tcs plus source files).
+   * The open folder, its files, the conflict and the app's project are left as they are. Never overwrites: a folder that already
+   * has a project.tcs (including the open one) comes back as `conflict`. Call from a click (it opens the folder picker).
+   */
+  const saveProjectCopy = useCallback(async (): Promise<{ status: 'saved'; name: string } | { status: 'cancelled' } | { status: 'read-only' } | { status: 'conflict'; paths: Array<{ path: string; reason: ConflictReason }> } | { status: 'error'; message: string }> => {
+    setBusy(true);
+    try {
+      const target = o.current.copyBackend?.() ?? getFolderBackend();
+      if (target.kind === 'none') return { status: 'error', message: target.unavailableReason ?? 'Folders are not available here.' };
+      if (!target.writable) { setMessage('This browser can only read folders. Use Chrome, Edge or the desktop app to save a copy.'); return { status: 'read-only' }; }
+      const picked = await target.pick(); if (!picked) return { status: 'cancelled' };
+      const r = await saveFolderProject(target, o.current.project, emptyFolderState());
+      if (r.status === 'saved') return { status: 'saved', name: picked.name };
+      if (r.status === 'conflict') return { status: 'conflict', paths: r.conflicts };
+      if (r.status === 'read-only') return { status: 'read-only' };
+      if (r.status === 'error') { setMessage(r.message); return { status: 'error', message: r.message }; }
+      return { status: 'error', message: 'Nothing was saved.' };
+    } catch (e) { const m = e instanceof Error ? e.message : 'Could not save the copy.'; setMessage(m); return { status: 'error', message: m }; }
+    finally { setBusy(false); }
+  }, []);
   const dismissConflict = useCallback(() => setConflict(null), []);
 
   // ── files in the tree ──
@@ -160,7 +183,7 @@ export function useFolderWorkspace(opts: UseFolderWorkspaceOptions) {
     rootId: b?.rootId ?? null,
     /** The project (circuit or source) has unsaved changes compared with the folder. */
     diskChanged, markDiskChanged, dirty, dirtyFiles, buffers, activeFile: active, setActiveFile: setActive,
-    openFolder, closeFolder, reload, save, dismissConflict,
+    openFolder, closeFolder, reload, save, saveProjectCopy, dismissConflict,
     openFile, editFile, saveFile, reloadFile, closeFile, newFile, newFolder, rename, remove, refreshTree, sourceOf,
   };
 }

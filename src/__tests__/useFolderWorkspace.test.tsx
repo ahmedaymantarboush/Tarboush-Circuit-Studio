@@ -26,12 +26,12 @@ function backendFor(dir: string): FolderBackend {
 }
 const proj = (over: Partial<TcsProject> = {}): TcsProject => ({ format: 'tarboush-project', version: 1, exportedAt: 'T', name: 'Blinker', boards: [], fileGroups: { g: [{ name: 'main.ino', content: 'v1' }] }, components: [], wires: [], activeBoardId: '', ...over } as TcsProject);
 
-function rig(backend: FolderBackend, initial = proj()) {
+function rig(backend: FolderBackend, initial = proj(), copyBackend?: () => FolderBackend) {
   const out: { ws: FolderWorkspace; project: TcsProject; loaded: Array<[TcsProject, string]> } = { ws: null as never, project: initial, loaded: [] };
   const H = () => {
     const [project, setProject] = React.useState(initial);
     out.project = project;
-    out.ws = useFolderWorkspace({ project, backend, onProjectLoaded: (p, notice) => { out.loaded.push([p, notice]); setProject(p); }, onProjectChange: setProject });
+    out.ws = useFolderWorkspace({ project, backend, copyBackend, onProjectLoaded: (p, notice) => { out.loaded.push([p, notice]); setProject(p); }, onProjectChange: setProject });
     return null;
   };
   const host = document.createElement('div'); document.body.appendChild(host);
@@ -142,5 +142,34 @@ describe('useFolderWorkspace', () => {
     expect(r.ws.diskChanged).toBe(true); expect(r.ws.tree.map((x) => x.name)).toEqual(['src', 'project.tcs']); expect(r.project.name).toBe('mine');
     await act(async () => { await r.ws.reload(); });
     expect(r.ws.status).toBe('ready'); expect(r.project.name).toBe('Cloned'); expect(r.project.fileGroups.g[0].name).toBe('a.ino');
+  it('save as copy writes the app project into a different folder, leaves the open folder and its conflict untouched', async () => {
+    const d = dir('orig'); const copy = dir('copy');
+    const r = rig(backendFor(d), proj(), () => backendFor(copy));
+    await act(async () => { await r.ws.openFolder(); }); await act(async () => { await r.ws.save(); });
+    fs.writeFileSync(path.join(d, 'src/main.ino'), 'from git'); act(() => r.ws.editFile('src/main.ino', 'mine'));
+    await act(async () => { await r.ws.save(); }); expect(r.ws.conflict).not.toBeNull();
+    let res: any; await act(async () => { res = await r.ws.saveProjectCopy(); });
+    expect(res).toEqual({ status: 'saved', name: path.basename(copy) });
+    expect(fs.readFileSync(path.join(copy, 'src/main.ino'), 'utf8')).toBe('mine'); expect(JSON.parse(fs.readFileSync(path.join(copy, PROJECT_FILE), 'utf8')).name).toBe('Blinker');
+    expect(fs.readFileSync(path.join(d, 'src/main.ino'), 'utf8')).toBe('from git');
+    expect(r.ws.conflict).not.toBeNull(); expect(r.ws.name).toBe(path.basename(d)); expect(r.project.fileGroups.g[0].content).toBe('mine');
+  });
+  it('save as copy refuses a folder that already has a project (including the open one) and a cancelled pick does nothing', async () => {
+    const d = dir('same'); let target = d;
+    const r = rig(backendFor(d), proj(), () => backendFor(target));
+    await act(async () => { await r.ws.openFolder(); }); await act(async () => { await r.ws.save(); });
+    let res: any; await act(async () => { res = await r.ws.saveProjectCopy(); });
+    expect(res.status).toBe('conflict'); expect(res.paths.map((p: any) => p.path)).toContain(PROJECT_FILE);
+    const other = dir('taken'); fs.writeFileSync(path.join(other, 'project.tcs'), 'theirs'); target = other;
+    await act(async () => { res = await r.ws.saveProjectCopy(); }); expect(res.status).toBe('conflict'); expect(fs.readFileSync(path.join(other, 'project.tcs'), 'utf8')).toBe('theirs');
+    const cancel = backendFor(dir('c')); vi.spyOn(cancel, 'pick').mockResolvedValue(null);
+    const r2 = rig(backendFor(dir('o2')), proj(), () => cancel);
+    await act(async () => { await r2.ws.openFolder(); }); await act(async () => { res = await r2.ws.saveProjectCopy(); }); expect(res).toEqual({ status: 'cancelled' });
+  });
+  it('save as copy in a read-only browser says so', async () => {
+    const f = (rel: string) => Object.assign(new File(['x'], rel.split('/').pop()!), { webkitRelativePath: rel });
+    const ro = webReadonlyBackend(async () => [f('p/a.txt')] as unknown as FileList);
+    const r = rig(backendFor(dir('o3')), proj(), () => ro); await act(async () => { await r.ws.openFolder(); });
+    let res: any; await act(async () => { res = await r.ws.saveProjectCopy(); }); expect(res).toEqual({ status: 'read-only' });
   });
 });
