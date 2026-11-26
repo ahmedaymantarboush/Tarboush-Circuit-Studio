@@ -49,13 +49,14 @@
     {
       "id": "mcu-vih-vil-s3-only",
       "area": "mcu-emulation",
-      "summary": "VIH/VIL (0.75/0.25 VDD) were read from the ESP32-S3 datasheet only; C3 and classic assumed equal. The band between is undefined on silicon; we hold the previous level.",
+      "summary": "VIH 0.75 x VDD min and VIL 0.25 x VDD max were read in the ESP32-S3, ESP32-C3 (v1.0) and classic ESP32 datasheet DC tables and are identical. Per-chip constants exist (CHIP_INPUT_THRESHOLDS). The band between is undefined on silicon; we hold the previous level.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "docs/notes/mcu-esp32-docs-study.md",
-      "nextStep": "Read the C3 and classic datasheet DC tables and add per-chip constants.",
-      "added": "2026-11-25"
+      "evidence": "spikes/esp32sim/pins/pinBridge.mjs",
+      "nextStep": "None. Re-check the C3 numbers against the newest datasheet revision if one changes the DC table.",
+      "added": "2026-11-25",
+      "closedReason": "Per-chip VIH/VIL constants added from the three datasheets, all read. Remaining limit: VDD is taken per board, not per pad power domain; C3 numbers come from v1.0, not the latest revision."
     },
     {
       "id": "mcu-classic-pad1-pullup",
