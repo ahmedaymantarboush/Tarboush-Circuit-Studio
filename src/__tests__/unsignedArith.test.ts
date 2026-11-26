@@ -78,3 +78,14 @@ describe('unsigned follow-ups 2', () => {
     });
   }
 });
+
+describe('casts to unsigned', () => {
+  it('arduino-uno: (unsigned int)s >> 1 is logical on the 16-bit value; (unsigned)/(int) casts wrap at 16 bits', () => {
+    const r = run('arduino-uno', 'int s = -1; Serial.println((unsigned int)s >> 1); Serial.println((unsigned)s); Serial.println((unsigned long)s); Serial.println((int)70000L); Serial.println((unsigned int)70000L); Serial.println((unsigned long)s >> 28);');
+    expect(r.out).toEqual(['32767', '65535', '4294967295', '4464', '4464', '15']);
+  });
+  it('esp32-s3: (unsigned int)s >> 1 is logical on the 32-bit value', () => {
+    const r = run('esp32-s3', 'int s = -1; Serial.println((unsigned int)s >> 1); Serial.println((unsigned)s); Serial.println((uint8_t)s >> 1); Serial.println((int)70000L);');
+    expect(r.out).toEqual(['2147483647', '4294967295', '127', '70000']);
+  });
+});

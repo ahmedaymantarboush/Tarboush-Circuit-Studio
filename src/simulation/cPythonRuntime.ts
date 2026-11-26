@@ -3083,6 +3083,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'call': {
         if (e.callee.kind !== 'id') return undefined;
+        if (e.callee.name === '__cast') {
+          const t = e.args[0];
+          return t.kind === 'str' ? this.promoteWk(castKind(t.value)) : undefined;
+        }
         if (e.callee.name === 'millis' || e.callee.name === 'micros') return bits === 16 ? 'ulong' : 'uint'; // unsigned long
         return this.promoteWk(this.functions.get(e.callee.name)?.retTy); // a user function's result by its declared return type
       }
@@ -3405,7 +3409,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.assignVar(argNodes[0].name, set ? cur | (1 << bit) : cur & ~(1 << bit), scope);
         return 0;
       }
-      if (fnName === '__cast') return castValue(String(args[0]), args[1]);
+      if (fnName === '__cast') return castValue(String(args[0]), args[1], this.intBits);
       if (fnName === '__strbuf') {
         const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[1] ?? 0)) || 0));
         const t = String(args[0] ?? '');
@@ -4956,8 +4960,26 @@ function charCode(v: unknown): number {
   return Number(v ?? 0) | 0;
 }
 
+/** Declared-kind equivalent of a C cast type name (for integer promotion of the cast result), undefined when not a plain integer type. */
+function castKind(type: string): ValKind | undefined {
+  if (type.includes('*')) return undefined;
+  const words = type.split(' ').filter((w) => w && !['const', 'volatile', 'static', 'register'].includes(w));
+  const has = (...n: string[]) => n.some((w) => words.includes(w));
+  const longs = words.filter((w) => w === 'long').length;
+  if (has('float', 'double', 'bool', 'boolean', 'int64_t', 'uint64_t') || longs >= 2) return undefined;
+  const uns = has('unsigned', 'uint8_t', 'uint16_t', 'uint32_t', 'size_t', 'byte');
+  if (has('char', 'int8_t', 'uint8_t', 'byte')) return uns ? 'u8' : 'i8';
+  if (has('short', 'int16_t', 'uint16_t')) return uns ? 'u16' : 'i16';
+  if (has('uint32_t') || (has('unsigned') && longs === 1)) return 'u32';
+  if (has('int32_t') || longs === 1) return 'i32';
+  if (has('size_t')) return 'uint';
+  if (has('unsigned')) return 'uint';
+  if (has('int', 'signed')) return 'int';
+  return undefined;
+}
+
 /** C cast by full type name. (char) gives a char, integer casts give codes and wrap to their width, pointer casts pass the value through (this interpreter has no raw pointers). */
-function castValue(type: string, v: unknown): unknown {
+function castValue(type: string, v: unknown, intBits = 32): unknown {
   if (type.includes('*')) return v;
   const words = type.split(' ').filter((w) => w && !['const', 'volatile', 'static', 'register'].includes(w));
   const has = (...n: string[]) => n.some((w) => words.includes(w));
@@ -4971,8 +4993,11 @@ function castValue(type: string, v: unknown): unknown {
   if (has('int8_t')) return (n << 24) >> 24;
   if (has('uint16_t') || (has('unsigned') && has('short'))) return n & 0xffff;
   if (has('int16_t', 'short')) return (n << 16) >> 16;
-  if (has('uint32_t', 'size_t') || has('unsigned')) return n >>> 0;
+  if (has('size_t') && intBits === 16) return n & 0xffff; // AVR size_t is an unsigned int
+  if (has('uint32_t', 'size_t') || (has('unsigned') && words.includes('long'))) return n >>> 0;
+  if (has('unsigned')) return intBits === 16 ? n & 0xffff : n >>> 0; // unsigned int is the board's int width
   if (has('uint64_t')) return n < 0 ? n + 2 ** 64 : n;
+  if (intBits === 16 && has('int', 'signed') && !has('long', 'int32_t', 'int64_t')) return (n << 16) >> 16; // AVR int is 16 bits
   return has('int', 'long', 'int32_t', 'int64_t', 'signed') ? (has('int64_t') || words.filter((w) => w === 'long').length >= 2 ? n : n | 0) : v;
 }
 
