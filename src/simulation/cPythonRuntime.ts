@@ -2154,11 +2154,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'num': return !e.float && Number.isInteger(e.value);
       case 'chr': return true;
       case 'id': return this.varType(e.name, scope) === 'i';
+      case 'index': {
+        if (e.obj.kind !== 'id') return false;
+        const arr = this.lookupVar(e.obj.name, scope) as any;
+        return Array.isArray(arr) && arr.__esz !== undefined && !arr.__float;
+      }
       case 'unary': return ['-', '+', '~'].includes(e.op) && this.isIntExpr(e.arg, scope);
       case 'bin': return ['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>'].includes(e.op) && this.isIntExpr(e.left, scope) && this.isIntExpr(e.right, scope);
       case 'call': {
         if (e.callee.kind !== 'id') return false;
         if (e.callee.name === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && !/float|double/.test(t.value) && /\b(int|long|short|char|byte|bool|unsigned|signed|u?int\d+_t|size_t)\b/.test(t.value); }
+        if (e.callee.name === 'map') return e.args.length === 5 && e.args.every((a) => this.isIntExpr(a, scope));
         return ['millis', 'micros', 'strlen', 'digitalRead', 'analogRead', 'sizeof'].includes(e.callee.name);
       }
       default: return false;
@@ -2344,6 +2350,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           obj[String(args[i])] = args[i + 1];
         }
         return obj;
+      }
+      if (fnName === 'map' && argNodes.length === 5 && argNodes.every((a) => this.isIntExpr(a, scope))) {
+        // Arduino's map() on integer arguments is integer arithmetic (long, truncating division), not the float formula.
+        const [x, inMin, inMax, outMin, outMax] = args.map((a) => (a instanceof CChar ? a.code : Math.trunc(Number(a))));
+        return inMax === inMin ? outMin : Math.trunc(((x - inMin) * (outMax - outMin)) / (inMax - inMin)) + outMin;
       }
       const res = this.invokeBuiltin(fnName, args);
       if (res !== undefined) return res;
