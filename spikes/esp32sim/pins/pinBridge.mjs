@@ -95,6 +95,8 @@ export class Esp32PinRunner {
     const bitsPerFrame = 1 + (opts.dataBits ?? 8) + (opts.parity && opts.parity !== 'none' ? 1 : 0) + (opts.stopBits ?? 1);
     this.uartEnd = start + bytes.length * bitsPerFrame * Math.round(this.emu.hz / baud); // next frame starts after this one's stop bit
   }
+  /** Drop pending UART frames and the frame-end marker (call when the emulated chip resets; cycles restart). */
+  reset() { this.uartQueue = []; this.uartEnd = 0; this.padEdges = []; this.emu.reset?.(); }
   /** Raw TX pad edges that fell inside the last step() window. */
   takeUartPadEdges() { const e = this.padEdges; this.padEdges = []; return e; }
   step(dtMs) {

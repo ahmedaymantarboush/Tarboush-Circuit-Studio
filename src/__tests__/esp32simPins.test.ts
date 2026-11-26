@@ -151,3 +151,46 @@ describe('async pin layer reports its latency instead of hiding it', async () =>
     expect(lost.text).toMatch(/300 ms/);
   });
 });
+
+describe('UART pad queue edge cases', async () => {
+  const { Esp32PinRunner } = await import('../../spikes/esp32sim/pins/pinBridge.mjs');
+  const BIT = Math.round(HZ / 115200);
+  const mk = (uartTxPin: number | null) => {
+    let cyc = 0;
+    const emu: any = { observe() {}, cycles: () => cyc, hz: HZ, run(n: number) { cyc += n; }, takeEvents: () => [], gpioState: () => ({ valid: true, out: 1, oe: 1, pu: 0, pd: 0 }), pwm: () => null, setInput() {}, dispose() {}, reset() { cyc = 0; } };
+    return new Esp32PinRunner({ emu, boardId: 'b', outputPins: [43], inputPins: [], readPinVoltage: () => 0, uartTxPin });
+  };
+  const stepBits = (r: any, bits: number) => r.step((bits * BIT / HZ) * 1000);
+  it('an edge exactly at the end of the window waits for the next step', () => {
+    const r = mk(43);
+    r.sendUart([0x41], 115200);
+    stepBits(r, 1);
+    expect(r.takeUartPadEdges().map((e: any) => e.cycle)).toEqual([0]);
+    stepBits(r, 1);
+    expect(r.takeUartPadEdges().map((e: any) => e.cycle)).toEqual([BIT]);
+  });
+  it('played edges leave the queue and the rest stay queued', () => {
+    const r = mk(43);
+    r.sendUart([0x41], 115200);
+    const total = r.uartQueue.length;
+    stepBits(r, 2);
+    const played = r.takeUartPadEdges().length;
+    expect(played).toBeGreaterThan(0);
+    expect(r.uartQueue.length).toBe(total - played);
+  });
+  it('with no uartTxPin nothing is played and nothing is reported', () => {
+    const r = mk(null);
+    r.sendUart([0x41], 115200);
+    stepBits(r, 12);
+    expect(r.takeUartPadEdges()).toEqual([]);
+  });
+  it('reset clears queued frames and the frame-end marker', () => {
+    const r = mk(43);
+    r.sendUart([0x41, 0x42, 0x43], 115200);
+    stepBits(r, 1);
+    r.reset();
+    expect(r.uartQueue).toEqual([]);
+    r.sendUart([0x41], 115200);
+    expect(r.uartQueue[0].cycle).toBe(0);
+  });
+});
