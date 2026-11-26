@@ -48,3 +48,27 @@ describe('editor preview (computeAiPreview)', () => {
     expect(computeAiPreview([], proj())).toBeNull();
   });
 });
+
+import { contentHash } from '../services/ai/workspace';
+describe('computeAiPreview details', () => {
+  const edit = { type: 'edit_file', path: 'uno/main.ino', edits: [{ kind: 'append', text: '// x\n' }] } as any;
+  it('passes baseHashes: a file the user changed since the AI read it gives no preview', () => {
+    const p = proj();
+    const stale = { 'uno/main.ino': contentHash('something else entirely') };
+    expect(computeAiPreview([{ role: 'assistant', text: 'x', operations: [edit], baseHashes: stale }], p)).toBeNull();
+    const fresh = { 'uno/main.ino': contentHash('void setup() {}\n') };
+    expect(computeAiPreview([{ role: 'assistant', text: 'x', operations: [edit], baseHashes: fresh }], p)?.map((c) => c.path)).toEqual(['uno/main.ino']);
+  });
+  it('with two pending proposals the latest one is previewed (not the first)', () => {
+    const first = { type: 'create_file', path: 'uno/first.ino', content: '1\n' } as any;
+    const second = { type: 'create_file', path: 'uno/second.ino', content: '2\n' } as any;
+    const r = computeAiPreview([{ role: 'assistant', text: 'a', operations: [first] }, { role: 'user', text: 'u' }, { role: 'assistant', text: 'b', operations: [second] }], proj());
+    expect(r?.map((c) => c.path)).toEqual(['uno/second.ino']);
+  });
+  it('an older resolved proposal is skipped in favour of the pending one after it', () => {
+    const a = { type: 'create_file', path: 'uno/a.ino', content: '1\n' } as any;
+    const b = { type: 'create_file', path: 'uno/b.ino', content: '2\n' } as any;
+    const r = computeAiPreview([{ role: 'assistant', text: 'a', operations: [a] }, { role: 'assistant', text: 'b', operations: [b], resolution: 'discarded' }], proj());
+    expect(r?.map((c) => c.path)).toEqual(['uno/a.ino']);
+  });
+});

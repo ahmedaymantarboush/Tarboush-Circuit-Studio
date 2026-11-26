@@ -115,7 +115,7 @@ import {
 import type { ChatMessage } from './services/ai/types';
 import { loadHistory, saveHistory } from './services/ai/history';
 import { applyIfComplete, computeAiPreview } from './services/ai/applyGuard';
-import { applyOperations, changedLineNumbers, diffFiles, type FileChange } from './services/ai/changes';
+import { changedLineNumbers, diffFiles, type FileChange } from './services/ai/changes';
 import type { SymbolStyle } from './components/PartArt';
 import { PropertiesModal, PropertyControl } from './components/PropertiesModal';
 import { getPropertyFields } from './catalog/propertySchemas';
