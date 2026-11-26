@@ -1,5 +1,7 @@
 // @vitest-environment node
-// Runs the probe fixture in headless Chrome under the app's real headers, with controls. Skipped without Chrome or the engine.
+// Runs the probe fixture in headless Chrome twice: once under the app's real headers (restricted) and once with no headers (control).
+// A restriction only counts when the API failed with the expected error AND a matching violation event fired AND the counted endpoint
+// saw nothing. Timeouts and wrong error types are inconclusive and fail. Skipped without Chrome or the engine file.
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,30 +13,38 @@ const chrome = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromiu
 const engine = path.resolve('desktop/vendor/esp32sim/esp32sim.wasm');
 
 describe.skipIf(!chrome || !fs.existsSync(engine))('CSP probe under real production headers (headless Chrome)', () => {
-  it('page and worker restrictions hold, controls succeed, nothing reaches the denied endpoint', async () => {
+  it('every restriction is proven blocked, every control works, and nothing reaches the counted endpoints', async () => {
     const { startProbe } = require_('../../scripts/csp-probe/serve.cjs');
+    const { judge } = require_('../../scripts/csp-probe/judge.cjs');
     const p = await startProbe(engine);
     try {
-      const child = execFile(chrome!, ['--headless=new', '--no-sandbox', '--disable-gpu', '--user-data-dir=' + fs.mkdtempSync('/tmp/cspprobe-'), `http://127.0.0.1:${p.port}/?denied=${p.deniedPort}`], () => {});
-      const timer = new Promise<null>((r) => setTimeout(() => r(null), 60000));
-      const r = await Promise.race([p.result, timer]); // the page posts its awaited results back to the probe server
-      child.kill();
-      expect(r, 'probe page did not report').not.toBeNull();
-      // controls: the probe can see success
-      expect(r.page.control_fetch_same_origin).toBe('allowed');
-      expect(r.worker.results.control_wasm_tiny).toBe('allowed');
-      // page: wasm, eval and Function blocked
-      expect(r.page.wasm_compile).toMatch(/^blocked/); expect(r.page.eval).toMatch(/^blocked/); expect(r.page.new_function).toMatch(/^blocked/);
-      // worker: real engine compiles and instantiates; eval/Function blocked
-      const w = r.worker.results;
-      expect(w.engine_compile_instantiate).toBe('allowed');
-      expect(w.eval).toMatch(/^blocked/); expect(w.new_function).toMatch(/^blocked/);
-      // worker network and nested workers blocked
-      for (const k of ['fetch_same_origin', 'fetch_external', 'xhr_external', 'websocket', 'nested_worker']) expect(w[k], k).toMatch(/^rejected|^blocked/);
-      expect(w.import_scripts_module_worker_api).toMatch(/^blocked:TypeError/); // API restriction of module workers, not a CSP result
-      // CSP violations were recorded for the blocked network use, and nothing arrived at the denied endpoint
-      expect(r.worker.violations.some((v: { directive: string }) => v.directive === 'connect-src')).toBe(true);
-      expect(r.deniedHits).toBe(0);
+      const run = async (mode: string) => {
+        const child = execFile(chrome!, ['--headless=new', '--no-sandbox', '--disable-gpu', '--user-data-dir=' + fs.mkdtempSync('/tmp/cspprobe-'), `http://127.0.0.1:${p.port}/${mode}.html?denied=${p.deniedPort}`], () => {});
+        const timer = new Promise<null>((r) => setTimeout(() => r(null), 60000));
+        const r = await Promise.race([p.result(mode), timer]);
+        child.kill();
+        expect(r, `${mode} probe page did not report`).not.toBeNull();
+        return r;
+      };
+      const restricted = await run('restricted');
+      const control = await run('control');
+      const lines: string[] = judge(restricted, control, p.counts());
+      if (process.env.CSP_PROBE_VERBOSE) console.log(lines.join('\n'));
+      expect(lines.filter((l) => l.startsWith('FAIL')), lines.join('\n')).toEqual([]);
+      expect(lines.length).toBe(30);
     } finally { p.close(); }
-  }, 120000);
+  }, 180000);
+  it('the judge treats a timeout, a wrong error type or a missing violation as FAIL, never as blocked', () => {
+    const { judge } = require_('../../scripts/csp-probe/judge.cjs');
+    const ok = { status: 'blocked' };
+    const page = { wasm_compile: ok, eval: ok, new_function: ok };
+    const good = { page, worker: { results: { engine_compile_instantiate: { status: 'allowed' }, eval: ok, new_function: ok, fetch_same_origin: ok, fetch_external: ok, xhr_external: ok, websocket: ok, nested_worker: ok, import_scripts_module_worker_api: { status: 'api-restricted' } } } };
+    const ctl = { page: { wasm_compile: { status: 'allowed' }, eval: { status: 'allowed' }, new_function: { status: 'allowed' } }, worker: { results: Object.fromEntries(['eval', 'new_function', 'fetch_same_origin', 'fetch_external', 'xhr_external', 'websocket', 'nested_worker'].map((k) => [k, { status: 'allowed' }])) } };
+    const counts = { 'same:/control/counted': 1, 'denied:/control/ext-fetch': 1, 'denied:/control/xhr': 1, 'denied-upgrade:/control/ws': 1 };
+    expect(judge(good, ctl, counts).some((l: string) => l.startsWith('FAIL'))).toBe(false);
+    const bad = JSON.parse(JSON.stringify(good)); bad.worker.results.websocket = { status: 'inconclusive', error: 'HungNoResult' };
+    expect(judge(bad, ctl, counts).some((l: string) => l.startsWith('FAIL') && l.includes('websocket'))).toBe(true);
+    expect(judge(good, ctl, { ...counts, 'denied-upgrade:/restricted/ws': 1 }).some((l: string) => l.startsWith('FAIL') && l.includes('WebSocket upgrade'))).toBe(true);
+    expect(judge(good, { ...ctl, worker: { results: {} } }, counts).some((l: string) => l.startsWith('FAIL') && l.includes('control worker'))).toBe(true);
+  });
 });

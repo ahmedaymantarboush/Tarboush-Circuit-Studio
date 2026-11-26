@@ -7,7 +7,7 @@ What is being checked: the optional esp32sim engine runs an ESP32-C3 firmware im
 ## Before you start
 
 1. Build the desktop app from the integration head and note the commit sha shown in About (or `git rev-parse HEAD`).
-2. Install the engine add-on the normal way (`npm run esp32sim:fetch`). Confirm `desktop/vendor/esp32sim/install.json` exists and lists commit `b27f72a06f2c162ac75c7ddb5daa16a274abd05a`.
+2. Install the engine add-on with `npm run esp32sim:fetch`. This BUILDS the engine from source: it needs `git`, `cargo` with the `wasm32-unknown-unknown` target (install with rustup), and `sh`, and it downloads the ESP32 ROM files over the network. There is no prebuilt route today. If you cannot install Rust, write "not testable" for the whole plan. Confirm `desktop/vendor/esp32sim/install.json` exists and lists commit `b27f72a06f2c162ac75c7ddb5daa16a274abd05a`.
 3. Have a compiled ESP32-C3 app image (`.bin`, a blink sketch is enough). Do not use an image from an untrusted source.
 4. Open DevTools in the app window (View menu or the usual shortcut) for the Network tab. Do not use the Console to test CSP (see B).
 
@@ -20,42 +20,39 @@ What is being checked: the optional esp32sim engine runs an ESP32-C3 firmware im
 | A3 | Page Console (a read-only query, not a CSP test), run `performance.getEntriesByType('resource').filter(e => e.name.includes('esp32simWorker'))`. | Exactly one entry, no query string. |
 | A4 | The sketch toggles a pin that drives an LED in the circuit. | The LED follows. Timing is approximate, which the badge already says. |
 
-## B. Page and worker restrictions, checked with the probe fixture
+## B. Page and worker restrictions: one command, PASS or FAIL lines
 
 Why a fixture: DevTools Console `eval` and `new Function` are not a valid CSP test, because the Console's evaluate call allows unsafe eval even when the page policy forbids it. So the probes run as ordinary scripts under the real response headers.
 
-The fixture is `scripts/csp-probe/`. It is a test fixture only: it lives outside `desktop/`, so it is not in the desktop package `files` list and not in the vite build, and the production worker accepts no code messages. It serves a probe page and a probe worker with the app's own `securityHeadersFor` from `desktop/security.cjs`. The probe worker is a module worker served at `/assets/esp32simWorker.js`, so it gets the real worker CSP. A second local server ("denied endpoint") counts requests, so a leak is visible as a count above 0.
+The fixture is `scripts/csp-probe/`. It is a test fixture only: it lives outside `desktop/`, so it is not in the desktop package `files` list and not in the vite build, and the production worker accepts no code messages. It serves two probe pages with the app's own `securityHeadersFor` from `desktop/security.cjs`:
 
-What has run: `src/__tests__/esp32simCspProbe.test.ts` ran it in headless Chrome 157 on Linux. It passed, including controls (a same-origin page fetch and a tiny wasm module in the worker succeed, so a "blocked" result is not a broken probe). It has NOT run in Electron.
+- the RESTRICTED run: the probe module worker is served at `/assets/esp32simWorker.js`, so it gets the real worker CSP;
+- the CONTROL run: the same page and worker with no security headers, to show every API works when allowed.
 
-Run it on a real desktop (macOS or Windows), from the repo root after `npm install` and `npm run esp32sim:fetch`:
+Each probe ends as `allowed`, `blocked` or `inconclusive`. `blocked` needs all of: the API failed with the expected error type, a `securitypolicyviolation` event matching that exact attempt (the URL for fetch, XHR and WebSocket, `worker-src` for the nested worker, `eval` or `wasm-eval` for the code probes), and a counter of 0 on a dedicated counted endpoint (a same-origin `/restricted/counted` path, and a local "denied endpoint" that counts plain requests and WebSocket upgrades). A timeout, a ReferenceError or any other unexpected failure is `inconclusive` and shows as FAIL. A failure is never attributed to CSP without its matching violation event.
+
+Run it on the real desktop (macOS or Windows), from the repo root after step 2 above:
 
 `cd desktop && npx electron ../scripts/csp-probe/electron-main.cjs`
 
-It prints one `CSP_PROBE_RESULT {...}` line. `electron-main.cjs` itself is untested, because no Electron was available where it was written. If it fails to start, write "not testable". Do not guess.
+It prints 30 lines, each starting `PASS` or `FAIL`, then one `RAW` line. All 30 must say PASS. Copy the whole output into the result table notes. `electron-main.cjs` itself is UNTESTED: no Electron was run where it was written. If it does not start, write "not testable". Do not guess.
 
-| # | Probe key in the printed result | Expected |
-|---|---------------------------------|----------|
-| B1 | `page.wasm_compile`, `page.eval`, `page.new_function` | All start with `blocked`. `violations` has `script-src` entries from the page. |
-| B2 | `page.control_fetch_same_origin` and `worker.results.control_wasm_tiny` | Both `allowed` (controls). |
-| B3 | `worker.results.engine_compile_instantiate` | `allowed`: the real engine file compiles and instantiates in the worker. |
-| B4 | `worker.results.eval`, `worker.results.new_function` | Both `blocked`. |
-| B5 | `deniedHits` | `0`. Nothing reached the denied endpoint. |
+What the 30 lines cover: page wasm, eval and Function blocked, with the same three allowed in the control page; the worker compiles and instantiates the real engine file; worker eval and Function blocked; worker same-origin fetch, external fetch, XHR, WebSocket and nested worker each blocked, and each allowed in the control worker; `importScripts` throws TypeError in a module worker (an API restriction of module workers, reported separately, not a CSP result and not a claim that same-origin script imports are forbidden); the counted endpoints saw 0 requests in the restricted run (including 0 WebSocket upgrades) and at least 1 each in the control run.
+
+What has run, and what has not: `src/__tests__/esp32simCspProbe.test.ts` runs the same fixture in headless Chrome 157 on Linux and passed all 30 lines with the real engine file. QA reproduced the probe with a stand-in wasm file (no Rust toolchain there), so QA's run does not show the real engine compiling. Nothing has run in Electron.
 
 B6, response headers (do this in the real app, not the fixture): in the app window, run a same-origin `fetch('/assets/esp32simWorker.js').then(r => r.headers.get('content-security-policy'))` and the same for `/index.html`. Expected: the worker file's policy has `script-src 'self' 'wasm-unsafe-eval'` and `connect-src 'none'`. The `/index.html` policy has no `wasm-unsafe-eval`. A fetch only reads headers, so it needs no new window.
 
-## C. Forbidden things fail inside the worker
+## C. What the probe lines mean (read with B, no extra steps)
 
-These are the `worker.results` keys from the same run. Each probe is awaited and the result is recorded, with `securitypolicyviolation` events. A CSP violation and a plain network failure look alike (`TypeError`), so check `worker.violations` for the matching directive.
-
-| # | Probe key | Expected |
-|---|-----------|----------|
-| C1 | `fetch_same_origin`, `fetch_external` | Both `rejected`. `violations` has `connect-src` entries for both URLs. |
-| C2 | `xhr_external`, `websocket` | Both `rejected`. `violations` has a `connect-src` entry for each (the `ws:` one for the WebSocket). |
-| C3 | `nested_worker` | `rejected`. `violations` has a `worker-src` entry. |
-| C4 | `import_scripts_module_worker_api` | `blocked:TypeError`. This is an API restriction: `importScripts` always throws TypeError in a module worker, whatever the CSP says. It does not show that same-origin script imports are forbidden (`script-src 'self'` allows them). |
-
-Result seen in headless Chrome 157 on Linux (not Electron): every key above came out as expected, with violation entries for `connect-src` (3 fetch/XHR, 1 WebSocket), `worker-src`, and the page's `script-src`, and `deniedHits` 0.
+| Line starts with | Meaning if it says FAIL |
+|------------------|--------------------------|
+| `page ...` | The page can compile wasm or use eval, or the probe was inconclusive. |
+| `worker compiles and instantiates` | The worker cannot run the real engine. The engine is unusable. |
+| `worker eval`, `worker new_function` | The worker can run eval, or inconclusive. |
+| `worker fetch_*`, `xhr_external`, `websocket`, `nested_worker` | The worker may reach the network or start workers, or inconclusive. |
+| `control ...` | The probe itself is broken, so the blocked lines prove nothing. Do not trust that run. |
+| `nothing reached the endpoint ...` | Something got through to a counted endpoint. Treat as a security failure and report it. |
 
 ## D. Bad or hostile input does not freeze the app
 
@@ -76,8 +73,15 @@ Result seen in headless Chrome 157 on Linux (not Electron): every key above came
 
 ## Not covered here (say so if asked)
 
-- Touch gestures, Windows and Linux desktops, other chips, Wi-Fi, Bluetooth, and timing accuracy against real hardware are not part of this plan.
+- Touch gestures, Linux desktop (it ran only in headless Chrome, not as an app), other chips, Wi-Fi, Bluetooth, and timing accuracy against real hardware are not part of this plan.
 - The wasm module declares no memory maximum, so there is no memory cap on the engine. The plan does not test one and none is claimed.
+
+## Arabic summary for the UI-only steps (A, D, E)
+
+أ (التشغيل): ضيف بورد ESP32-C3، حمّل ملف .bin، اضغط Run. الشارة لازم تقول "Generic model" مش "Real chip". الـ LED يتبع الـ pin، والتوقيت تقريبي.
+د (ملفات وحشة): ملف نصي بامتداد .bin، أو ملف لشريحة تانية (ESP32-S3): لازم يترفض، والبورد يكمل بالمنفّذ المحدود، والواجهة متهنجش. شغّل 5 بوردات: 4 بس على esp32sim والخامس يرجع للمنفّذ المحدود. اعمل Stop وRun 20 مرة بسرعة: مفيش workers فاضلة ولا أخطاء.
+هـ (لو الإضافة ناقصة): غيّر اسم مجلد desktop/vendor/esp32sim وشغّل: مفيش crash والشارة تقول "Limited built-in executor". رجّعه وبوّظ بايت واحد في esp32sim.wasm: التطبيق يرفضه ويكمل بالمنفّذ المحدود.
+أي حاجة مش واضحة اكتب "مش قادر أجرّب" ومتخمّنش.
 
 ## Record the result
 
