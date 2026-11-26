@@ -147,6 +147,7 @@ import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
 const CUSTOM_COMP_STORAGE = 'tarboush_custom_components_v1';
 const SAVED_PROJ_STORAGE = 'tarboush_saved_workspaces_v1';
 const THEME_STORAGE = 'tarboush_theme_v1';
+const UI_LANG_STORAGE = 'tarboush_ui_lang_v1';
 
 function loadSavedCustomComponents(): ComponentDefinition[] {
   try {
@@ -234,7 +235,11 @@ export function App() {
   const [mobileEditorTab, setMobileEditorTab] = useState<'circuit' | 'code' | 'console' | 'inspector' | 'tools'>('circuit');
   const [leftPaneWidth, setLeftPaneWidth] = useState(465);
   const [dockHeight, setDockHeight] = useState(224);
-  const [uiLang, setUiLang] = useState<UiLang>('EN');
+  const [uiLang, setUiLangState] = useState<UiLang>(() => {
+    const v = readPref(UI_LANG_STORAGE);
+    return v === 'AR' || v === 'ES' || v === 'FR' || v === 'DE' ? v : 'EN';
+  });
+  const setUiLang = (lang: UiLang) => { setUiLangState(lang); writePref(UI_LANG_STORAGE, lang); };
   const tt = makeTT(uiLang);
   const ebt = makeEB(uiLang);
   const ttRef = useRef(tt);

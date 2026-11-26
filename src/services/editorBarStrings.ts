@@ -267,7 +267,7 @@ export const EBAR: Record<EBKey, string> = {
   tipDock: 'فتح/قفل لوحة النتايج والأوسيلوسكوب',
   hdStudio: 'محرر الاستوديو',
   hdHome: 'الرئيسية',
-  hdAnalog: 'أنالوج بحت',
+  hdAnalog: 'أنالوج من غير بورد',
   hdExamples: 'أمثلة',
   hdSims: 'المحاكيات (+54)',
   hdDocs: 'الشرح',
