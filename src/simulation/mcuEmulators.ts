@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, esp32simEngineName } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -444,6 +444,7 @@ export class Rp2040HexRunner implements BoardRunner {
  * Lightweight ARM Cortex-M Thumb-1/2 + RISC-V RV32I binary runner for STM32 & ESP32-C3/S3 HEX/BIN/ELF files.
  */
 export class GenericArmRiscvHexRunner implements BoardRunner {
+  engineName?: string;
   private flash = new Map<number, number>();
   private ram = new Map<number, number>();
   private regs = new Int32Array(32);
@@ -753,7 +754,7 @@ export function createBoardRunner(
       // Optional engine: any failure falls back to the built-in runner so the board is never left without one.
       try {
         const r = getEsp32simFactory()?.(board, boardDef, callbacks);
-        if (r) return r;
+        if (r) { r.engineName ??= esp32simEngineName('esp32sim') ?? undefined; return r; }
       } catch { /* fall through */ }
     }
     if (boardDef.family === 'avr8') {
@@ -762,8 +763,12 @@ export function createBoardRunner(
     if (boardDef.kind.startsWith('rp2040') || boardDef.kind.startsWith('rp2350')) {
       return new Rp2040HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }
-    return new GenericArmRiscvHexRunner(board, boardDef, board.firmwareBinary, callbacks);
+    const g = new GenericArmRiscvHexRunner(board, boardDef, board.firmwareBinary, callbacks);
+    if (boardDef.kind.startsWith('esp32')) g.engineName = esp32simEngineName('generic-hex') ?? undefined;
+    return g;
   }
 
-  return new SourceFirmwareRuntime(board, boardDef, code, board.languageMode, callbacks);
+  const src = new SourceFirmwareRuntime(board, boardDef, code, board.languageMode, callbacks);
+  if (boardDef.kind.startsWith('esp32')) (src as unknown as BoardRunner).engineName = esp32simEngineName('interpreter') ?? undefined;
+  return src;
 }
