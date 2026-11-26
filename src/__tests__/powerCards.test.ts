@@ -65,3 +65,17 @@ describe('no invented ratings', () => {
   });
 });
 
+
+describe('bottom dock battery-life numbers match the catalog capacities', () => {
+  it('the CR2032 and 18650 lines use the catalog capacityMah (235 and 3350), the 9 V line uses 550', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/components/BottomDock.tsx', 'utf8');
+    for (const [kind, label] of [['battery-cr2032', 'CR2032 Coin Cell'], ['battery-18650', '18650 Li-Ion'], ['battery-9v', '9V']] as const) {
+      const mah = (part(kind).defaultProps as any).capacityMah as number;
+      const line = src.split('\n').find((l) => l.includes(label) && l.includes('formatHours'));
+      expect(line, label).toBeDefined();
+      expect(line).toContain(`(${mah} mAh)`);
+      expect(line).toContain(`formatHours(${mah})`);
+    }
+  });
+});
