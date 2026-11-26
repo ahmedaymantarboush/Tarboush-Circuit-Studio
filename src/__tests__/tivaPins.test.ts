@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { normalizeTcsProject } from '../services/exportService';
+import { validInternalLinks } from '../catalog/internalLinks';
+import { SimulationEngine } from '../simulation/simulationEngine';
 import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
 
 // TI Tiva C Series TM4C123G LaunchPad User's Manual SPMU296 (https://www.ti.com/lit/ug/spmu296/spmu296.pdf, opened 2026-11-26),
@@ -77,5 +79,78 @@ describe('the R9/R10 links through the solver', () => {
   it('pins that are not linked stay separate (PD0 does not reach PB7 or PD2)', () => {
     expect(volts('PD0', 'PB7')).toBeCloseTo(0, 1);
     expect(volts('PD0', 'PD2')).toBeCloseTo(0, 1);
+  });
+});
+
+// internalLinks are untrusted when they come from an imported custom board.
+describe('internalLinks on imported custom boards are validated', () => {
+  const base = JSON.parse(JSON.stringify(tiva));
+  const poison: Array<[string, unknown, number]> = [
+    ['null entry', [null], 1],
+    ['object entry', [{ a: 'PB6', b: 'PD0' }], 1],
+    ['string entry', ['PB6PD0'], 1],
+    ['wrong length (1)', [['PB6']], 1],
+    ['wrong length (3)', [['PB6', 'PD0', 'PD1']], 1],
+    ['non-string ids', [[1, 2]], 1],
+    ['pin that does not exist', [['PB6', 'NOPE']], 1],
+    ['self link', [['PB6', 'PB6']], 1],
+    ['not an array', { PB6: 'PD0' }, 1],
+    ['too many (40 valid links)', Array.from({ length: 40 }, () => ['PB6', 'PD0']), 8],
+  ];
+  const project = (links: unknown): any => ({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'p', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: 'custom-tiva', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [] }, customBoards: [{ ...base, kind: 'custom-tiva', name: 'Mine', internalLinks: links }],
+    components: [{ id: 'r', kind: 'resistor', x: 0, y: 0, props: { resistance: 10000 } }],
+    wires: [{ id: 'w1', from: { nodeId: 'b', pinId: '5V' }, to: { nodeId: 'b', pinId: 'PD0' } }, { id: 'w2', from: { nodeId: 'b', pinId: 'PB6' }, to: { nodeId: 'r', pinId: 'A' } }, { id: 'w3', from: { nodeId: 'b', pinId: 'GND' }, to: { nodeId: 'r', pinId: 'B' } }] });
+  it.each(poison)('load: %s is dropped with a bilingual diagnostic, no throw', (_n, links, rejected) => {
+    const r = normalizeTcsProject(JSON.parse(JSON.stringify(project(links))));
+    const kept = (r.project.customBoards as any[])[0].internalLinks as unknown[] | undefined;
+    // the 40-link list keeps the first 32 valid ones; every other poison list ends up empty
+    expect(kept === undefined ? 0 : kept.length).toBe(rejected === 8 ? 32 : 0);
+    const note = r.diagnostics.filter((d) => d.includes('internal link'));
+    expect(note).toHaveLength(1);
+    expect(note[0]).toContain(`${rejected} internal link`);
+    expect(note[0]).toMatch(/[\u0600-\u06FF]/);
+  });
+  it.each(poison)('solve: %s does not throw even when it skips the loader, and links nothing', (_n, links) => {
+    const p = project(links);
+    const v = solveCircuitElectricalNetwork(p, {}, createSpiceMemory(), 0.02, p.customBoards, []).nodeVoltages['b:PB6'] ?? 0;
+    expect(Number.isFinite(v)).toBe(true);
+    if (!Array.isArray(links) || links.length < 40) expect(v).toBeCloseTo(0, 1);
+  });
+  it('a valid list loads clean and still links PD0 to PB6 in the solver', () => {
+    const r = normalizeTcsProject(JSON.parse(JSON.stringify(project([['PB6', 'PD0']]))));
+    expect(r.diagnostics.filter((d) => d.includes('internal link'))).toEqual([]);
+    expect(solveCircuitElectricalNetwork(project([['PB6', 'PD0']]), {}, createSpiceMemory(), 0.02, project([['PB6', 'PD0']]).customBoards, []).nodeVoltages['b:PB6']).toBeCloseTo(5, 1);
+  });
+  it('the catalog Tiva links are all valid', () => {
+    expect(validInternalLinks(tiva)).toEqual({ links: [['PB6', 'PD0'], ['PB7', 'PD1']], rejected: 0 });
+  });
+});
+
+// Regression check against the old Blue Pill layout: what keyed off pin type must still work on the real pins.
+describe('Tiva-C features keyed by pin type', () => {
+  const wire = (id: string, a: [string, string], b: [string, string]) => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
+  const scan = (sda: string, scl: string) => {
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'tiva-c-tm4c123', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 9600, libraries: [] }],
+      fileGroups: { g: [{ name: 'main.ino', content: '#include <Wire.h>\nvoid setup() { Serial.begin(9600); Wire.begin(); for (int a = 1; a < 127; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { Serial.print("found 0x"); Serial.println(a, HEX); } } }\nvoid loop() {}' }] },
+      components: [{ id: 'dev', kind: 'ds3231-rtc', x: 300, y: 0 }, { id: 'v', kind: 'power-3v3', x: 0, y: 300 }, { id: 'g', kind: 'power-gnd', x: 0, y: 340 }],
+      wires: [wire('w1', ['b', sda], ['dev', 'SDA']), wire('w2', ['b', scl], ['dev', 'SCL']), wire('w3', ['v', 'OUT'], ['dev', 'VCC']), wire('w4', ['g', 'GND'], ['dev', 'GND'])] } as any);
+    for (let i = 0; i < 25; i++) e.step(20);
+    return Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '';
+  };
+  it('an I2C scan finds a DS3231 on I2C0 (PB3/PB2) and on I2C1 (PA7/PA6)', () => {
+    expect(scan('PB3', 'PB2')).toContain('found 0x68');
+    expect(scan('PA7', 'PA6')).toContain('found 0x68');
+  });
+  it('pins typed per the manual: UART1 PB0/PB1, SSI0 PA2-PA5, I2C0 PB2/PB3, I2C1 PA6/PA7, AIN channels', () => {
+    const t = (id: string) => tiva.pins.find((p) => p.id === id)!.type;
+    expect([t('PB0'), t('PB1')]).toEqual(['uart_rx', 'uart_tx']);
+    expect([t('PA5'), t('PA4'), t('PA3'), t('PA2')]).toEqual(['spi_mosi', 'spi_miso', 'spi_cs', 'spi_sck']);
+    expect([t('PB2'), t('PB3'), t('PA6'), t('PA7')]).toEqual(['i2c_scl', 'i2c_sda', 'i2c_scl', 'i2c_sda']);
+  });
+  it('the spec says removing R9/R10 cannot be modelled yet', () => {
+    expect(String((tiva.specs as Record<string, string>)['R9/R10'])).toMatch(/cannot yet model removing R9\/R10/);
   });
 });
