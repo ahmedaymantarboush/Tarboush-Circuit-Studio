@@ -21,3 +21,15 @@ radio.advance(ms)   // virtual time; nothing happens in real time
 - Packet log: `packets()` and `packet` events. Each entry is flagged `simulated: true`.
 - Scenario: `RadioScenario` (virtual APs, virtual hosts, virtual BLE peripherals), deterministic.
 - Codes: arduino-esp32 `wl_status_t`, ESP-IDF v5.4 disconnect reasons (201 no AP, 202 auth fail, ...).
+
+## Implemented (this branch)
+- `RadioEngine` (src/simulation/radio/engine.ts): virtual-time Wi-Fi station (scan, connect, auth fail 202, no AP 201, DHCP, disconnect 8), fake internet (DNS/HTTP/NTP, offline AP), BLE central (scan, connect, read/write/notify with GATT property checks), packet log.
+- Firmware wiring: Arduino `WiFi.begin/status/localIP/gatewayIP/subnetMask/dnsIP/SSID/RSSI/channel/scanNetworks/disconnect/isConnected/mode` and `esp_wifi_init/start/connect/disconnect/stop` in SourceFirmwareRuntime. Virtual time follows the firmware clock. Callbacks: `radioScenario()` (input), `onRadioEvent()` (output).
+- Protocol monitor lines are prefixed `[SIMULATED]`.
+
+## Known limits (not done yet)
+- No project-file field for the scenario yet; without `radioScenario()` a single open AP "VirtualAP-2.4GHz" exists so old esp_wifi_connect() demos keep working.
+- `esp_wifi_set_config` does not parse the config struct, so `esp_wifi_connect()` always targets the default AP. Arduino `WiFi.begin(ssid, pass)` is the full path.
+- BLE engine exists and is tested, but firmware APIs (Arduino BLEDevice, NimBLE, esp_ble_*) are not wired yet. GATT server role (ESP32 as peripheral) is not implemented.
+- HTTPClient/WiFiClient/MQTT are not wired to the fake internet yet; engine methods exist (resolve/httpRequest/ntp).
+- Host bridge (real adapter) stays design only.
