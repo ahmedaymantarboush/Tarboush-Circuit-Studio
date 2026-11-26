@@ -105,4 +105,28 @@ describe('solver is loud about parts it cannot model', () => {
     expect(Math.abs(tel.nodeVoltages['u:OUT1'] - (2 + k1))).toBeLessThan(2e-4);
     expect(Math.abs(tel.nodeVoltages['u:OUT2'] - (2 + k2))).toBeLessThan(2e-4);
   });
+
+  // LM393 comparator, channel 1: open-collector output (TI LM393 datasheet: the output can sink, it cannot source; a pull-up makes the high level).
+  const comp = (vp: number, vm: number, load: 'pullup' | 'pulldown') => run(circuit(
+    [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'vp', kind: 'power-5v', props: { voltage: vp } }, { id: 'vm', kind: 'power-5v', props: { voltage: vm } },
+      { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'lm393' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }],
+    [wire('1', ['v', 'OUT'], ['u', 'VCC']), wire('2', ['u', 'GND'], ['g', 'GND']), wire('3', ['vp', 'OUT'], ['u', 'IN1+']), wire('4', ['vm', 'OUT'], ['u', 'IN1-']),
+      wire('5', ['vp', 'GND'], ['g', 'GND']), wire('6', ['vm', 'GND'], ['g', 'GND']), wire('7', ['v', 'GND'], ['g', 'GND']), wire('8', ['u', 'OUT1'], ['rl', 'A']),
+      wire('9', ['rl', 'B'], load === 'pullup' ? ['v', 'OUT'] : ['g', 'GND'])]), 3);
+  it('lm393 output high (IN+ above IN-) is open: with a 10k pull-up to 5 V the output is 5 V, not the op-amp rail V+ - 1.5 V', () => {
+    expect(near(comp(3, 1, 'pullup').tel.nodeVoltages['u:OUT1'], 5, 0.01)).toBe(true);
+  });
+  it('lm393 output high with only a pull-down load sources nothing: it stays at 0 V', () => {
+    expect(Math.abs(comp(3, 1, 'pulldown').tel.nodeVoltages['u:OUT1'])).toBeLessThan(0.01);
+  });
+  it('lm393 output low (IN+ below IN-) sinks the pull-up current: output near 0 V', () => {
+    expect(comp(1, 3, 'pullup').tel.nodeVoltages['u:OUT1']).toBeLessThan(0.1);
+  });
+  it('lm358 keeps its push-pull output: the same high input into a pull-down load still drives the output above 3 V', () => {
+    const t = run(circuit(
+      [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'vp', kind: 'power-5v', props: { voltage: 3 } }, { id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'lm358' }, { id: 'rl', kind: 'resistor', props: { resistance: 1e4 } }],
+      [wire('1', ['v', 'OUT'], ['u', 'VCC']), wire('2', ['u', 'GND'], ['g', 'GND']), wire('3', ['vp', 'OUT'], ['u', 'IN1+']), wire('4', ['u', 'IN1-'], ['g', 'GND']), wire('5', ['vp', 'GND'], ['g', 'GND']),
+        wire('6', ['v', 'GND'], ['g', 'GND']), wire('7', ['u', 'OUT1'], ['rl', 'A']), wire('8', ['rl', 'B'], ['g', 'GND'])]), 3);
+    expect(t.tel.nodeVoltages['u:OUT1']).toBeGreaterThan(3);
+  });
 });

@@ -147,6 +147,8 @@ interface OpAmp {
   nVcc: number;
   /** Seeded start-up kick (V), referred to the inputs; 0 unless project.simulation.noise.enabled. */
   vos: number;
+  /** Open-collector output (LM393): can sink, cannot source. In the high state the output is high impedance and a pull-up makes the level. */
+  openCollector: boolean;
 }
 
 interface Junction {
@@ -813,6 +815,7 @@ export function solveCircuitElectricalNetwork(
         nOut: getNetIdx(pinEndpointKey(comp.id, pO)),
         nVcc: getNetIdx(pinEndpointKey(comp.id, pV)),
         vos: noiseKick(project.simulation?.noise, comp.id),
+        openCollector: props.openCollector === true,
       });
       // Second channel of the dual parts (LM358, LM393 layout: IN2+, IN2-, OUT2 share the VCC pin).
       if (def.pins.some((p) => p.id === 'OUT2')) {
@@ -823,6 +826,7 @@ export function solveCircuitElectricalNetwork(
           nOut: getNetIdx(pinEndpointKey(comp.id, 'OUT2')),
           nVcc: getNetIdx(pinEndpointKey(comp.id, pV)),
           vos: noiseKick(project.simulation?.noise, `${comp.id}:2`),
+          openCollector: props.openCollector === true,
         });
       }
     }
@@ -1301,6 +1305,11 @@ export function solveCircuitElectricalNetwork(
         if (o.nM > 0) G[row][o.nM - 1] += 1e5;
         G[row][row] -= 25;
         I[row] = 1e5 * o.vos;
+      } else if (o.openCollector && state === 'high') {
+        // Output transistor off: no branch current (high impedance), the pull-up sets the level.
+        G[row][o.nOut - 1] -= 1;
+        G[row][row] = 1;
+        I[row] = 0;
       } else {
         const vcc = nodeV[o.nVcc] || 5;
         I[row] = state === 'high' ? Math.max(0.2, vcc - 1.5) : 0.01;
