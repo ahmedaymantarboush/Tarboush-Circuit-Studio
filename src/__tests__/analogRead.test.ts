@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
 const wire = (id: string, a: [string, string], b: [string, string]) => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
-function run(board: string, body: string, sigPin?: string, vcc = '5V') {
-  const comps = sigPin ? [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }] : [];
+function run(board: string, body: string, sigPin?: string, vcc = '5V', position = 0.5) {
+  const comps = sigPin ? [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position } }] : [];
   const wires = sigPin ? [wire('a', ['b', vcc], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', sigPin], ['pot', 'SIG'])] : [];
   const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Adc check', activeBoardId: 'b',
     boards: [{ id: 'b', boardKind: board, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
@@ -102,8 +102,8 @@ describe('analogRead regressions (QA): A4/A5, Mega A6..A15, Pico, ESP8266', () =
     expect(r.out[1]).toBe(r.out[0]);
     expect(r.out[2]).toBe(0);
   });
-  it('ESP8266: analogRead(5) on a pin driven high is 1023 (digitalRead * 1023)', () => {
-    const r = run('esp8266-nodemcu', 'pinMode(5, OUTPUT); digitalWrite(5, HIGH); Serial.println(analogRead(5)); digitalWrite(5, LOW); Serial.println(analogRead(5));');
-    expect(r.out).toEqual([1023, 0]);
+  it('ESP8266: analogRead(5) on a pin held high is 1023 (digitalRead * 1023), low is 0', () => {
+    expect(run('esp8266-nodemcu', 'Serial.println(analogRead(5));', 'GPIO5', '3V3', 1).out).toEqual([1023]);
+    expect(run('esp8266-nodemcu', 'Serial.println(analogRead(5));', 'GPIO5', '3V3', 0).out).toEqual([0]);
   });
 });
