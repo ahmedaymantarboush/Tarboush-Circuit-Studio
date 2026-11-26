@@ -25,11 +25,12 @@ Datasheet values (section 3 and 7): supply 3.3 V to 5.5 V in the specification t
 ## Test cases
 
 - `src/__tests__/sensorModels.test.ts` - "DHT22 / AM2302: temperature and humidity reach the firmware library": 31.5 C and 64 percent set on the part are read back within 0.05.
+- `src/__tests__/demoSamples.test.ts` - "weather station sample reads its DHT22": the sample prints the temperature and humidity set on the part (31.5 C / 64 percent and -5.5 C / 12 percent).
 - `src/__tests__/pinouts.test.ts` - "dht22: pin 1 VDD, 2 DATA, 3 not connected, 4 GND" (records the table-versus-diagram difference).
 
 ## Known limits
 
-- No 1-wire timing or checksum on the pin; libraries that bit-bang DATA themselves (or the weather-station sample's ESP-IDF code path, which prints fixed text) get nothing from the part.
+- No 1-wire timing or checksum on the pin; libraries that bit-bang DATA themselves get nothing from the part. ESP-IDF code has no DHT API path in the interpreter; the weather-station sample therefore uses the Arduino DHT library.
 - Accuracy, repeatability, 2 s collecting period, power-up 1 s settle time and supply range are not modelled; values are exact and update instantly.
 - Values are not quantised to 0.1.
 - No pull-up check: a missing 1 k pull-up on DATA is not a fault.
