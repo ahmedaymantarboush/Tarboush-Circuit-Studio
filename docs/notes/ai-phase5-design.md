@@ -56,3 +56,6 @@ All-or-nothing, as built: the panel and the editor preview both call applyOperat
 
 ## Robustness (branch p5/ai-robust)
 A reply cut off by the token limit (Gemini MAX_TOKENS, OpenAI-compatible finish_reason length) is flagged with `cutOff`. The agent loop retries once per turn, adding an instruction to reply smaller (fewer operations, targeted edits); a second cut-off is reported as it is. Gemini schema negotiation (strict, flat, none) is now stored per provider instance instead of in a module variable, so two providers or two keys no longer affect each other. The module-level state remains only for legacy callers and tests.
+
+## Diff display (branch p5/ai-diffopen)
+DiffView never truncated changed lines. The gap was that each file started collapsed. Now a proposal touching 3 or fewer files shows its diffs open, and a larger one starts collapsed with a hint beside Apply: "N files changed, none opened", which clears once any diff is opened. Apply is not blocked by it.
