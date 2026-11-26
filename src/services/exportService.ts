@@ -107,6 +107,16 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     }
   }
 
+  // The solver never simulates a capacitor below 1 nF (capFarads). Older versions let the property go down to 100 pF, so such a part
+  // was silently simulated as 1 nF. Say so; nothing is edited.
+  for (const c of project.components as any[]) {
+    if (typeof c?.kind !== 'string' || !c.kind.startsWith('capacitor-')) continue;
+    const uf = c.props?.capacitanceUf;
+    if (typeof uf === 'number' && Number.isFinite(uf) && uf >= 0 && uf < 0.001) {
+      diagnostics.push(`Capacitor "${c.id}" is set to ${mdNum(uf * 1e6)} pF; the simulator does not go below 1 nF, so it is simulated as 1 nF. Set 0.001 uF or more to make the number match.`);
+    }
+  }
+
   return { project, diagnostics };
 }
 
