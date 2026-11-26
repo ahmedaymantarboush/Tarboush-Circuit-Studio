@@ -118,12 +118,12 @@ void app_main(void)
   },
   {
     id: 'esp32-weather-station',
-    title: 'ESP32 Weather Station (BMP280 + DHT22 + ILI9341 TFT)',
-    badge: 'ESP-IDF',
+    title: 'ESP32 Weather Station (DHT22)',
+    badge: 'Arduino',
     category: 'ESP32 & IoT',
     difficulty: 'Pro',
     boardFamily: 'ESP32',
-    description: 'Simultaneous I2C barometer, 1-Wire humidity/temp sensor, and SPI color TFT display driven by ESP32.',
+    description: 'ESP32 reading a DHT22 humidity and temperature sensor and printing the live values to the serial monitor. The BMP280 barometer and ILI9341 TFT are placed and wired for the layout; this firmware does not drive them.',
     project: {
       format: 'tarboush-project',
       version: 1,
@@ -136,41 +136,36 @@ void app_main(void)
           x: 80,
           y: 70,
           activeFileGroupId: 'grp-wx',
-          languageMode: 'espidf',
+          languageMode: 'arduino',
           serialBaudRate: 115200,
-          libraries: ['Adafruit BMP280', 'DHT', 'Adafruit ILI9341'],
+          libraries: ['DHT'],
         },
       ],
       fileGroups: {
         'grp-wx': [
           {
-            name: 'main.c',
-            content: `// ESP32 Weather Station (I2C BMP280 + DHT22 + SPI TFT)
-#include <stdio.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "driver/gpio.h"
-#include "driver/i2c.h"
-#include "esp_log.h"
+            name: 'sketch.ino',
+            content: `// ESP32 weather station: reads the DHT22 on GPIO4 and prints what the sensor reports.
+#include <DHT.h>
 
-static const char *TAG = "WX_STATION";
+DHT dht(4, DHT22);
 
-void app_main(void) {
-    i2c_config_t conf = { .mode = I2C_MODE_MASTER, .sda_io_num = 21, .scl_io_num = 22, .master.clk_speed = 400000 };
-    i2c_param_config(I2C_NUM_0, &conf);
-    i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);
-    gpio_set_direction(GPIO_NUM_2, GPIO_MODE_OUTPUT);
-
-    int sample = 1;
-    while (1) {
-        gpio_set_level(GPIO_NUM_2, 1);
-        ESP_LOGI(TAG, "Sample #%d | Temp: 24.5C | RH: 52%% | 1013.2 hPa", sample++);
-        vTaskDelay(pdMS_TO_TICKS(600));
-        gpio_set_level(GPIO_NUM_2, 0);
-        vTaskDelay(pdMS_TO_TICKS(400));
-    }
+void setup() {
+  Serial.begin(115200);
+  pinMode(2, OUTPUT);
+  dht.begin();
 }
-`,
+
+void loop() {
+  digitalWrite(2, HIGH);
+  float t = dht.readTemperature();
+  float h = dht.readHumidity();
+  Serial.printf("Temp: %.1fC | RH: %.0f%%\n", t, h);
+  delay(600);
+  digitalWrite(2, LOW);
+  delay(1400);
+}
+`
           },
         ],
       },
@@ -185,6 +180,8 @@ void app_main(void) {
         { id: 'wx3', from: { nodeId: 'esp-wx', pinId: 'GPIO21' }, to: { nodeId: 'bmp1', pinId: 'SDA' }, color: '#eab308', signalType: 'i2c' },
         { id: 'wx4', from: { nodeId: 'esp-wx', pinId: 'GPIO22' }, to: { nodeId: 'bmp1', pinId: 'SCL' }, color: '#f59e0b', signalType: 'i2c' },
         { id: 'wx5', from: { nodeId: 'esp-wx', pinId: 'GPIO4' }, to: { nodeId: 'dht1', pinId: 'SDA' }, color: '#22c55e', signalType: 'digital' },
+        { id: 'wx9', from: { nodeId: 'esp-wx', pinId: '3V3' }, to: { nodeId: 'dht1', pinId: 'VCC' }, color: '#ef4444', signalType: 'power' },
+        { id: 'wx10', from: { nodeId: 'esp-wx', pinId: 'GND2' }, to: { nodeId: 'dht1', pinId: 'GND' }, color: '#334155', signalType: 'ground' },
         { id: 'wx6', from: { nodeId: 'esp-wx', pinId: 'GPIO23' }, to: { nodeId: 'tft1', pinId: 'MOSI' }, color: '#a855f7', signalType: 'spi' },
         { id: 'wx7', from: { nodeId: 'esp-wx', pinId: 'GPIO18' }, to: { nodeId: 'tft1', pinId: 'SCK' }, color: '#9333ea', signalType: 'spi' },
         { id: 'wx8', from: { nodeId: 'esp-wx', pinId: 'GPIO5' }, to: { nodeId: 'tft1', pinId: 'CS' }, color: '#7e22ce', signalType: 'spi' },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
+import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 
 /** Header order as printed on the real boards (top→bottom, USB at the bottom unless stated), from the vendors' pinout diagrams. */
 const col = (kind: string, side: 'left' | 'right') =>
@@ -158,5 +159,122 @@ describe('ESP32-S3 board pinouts vs maker documents', () => {
     expect(note(2).toLowerCase()).toContain('led');
     expect(note(48).toLowerCase()).toContain('ws2812');
     for (const g of [35, 36, 37]) expect(note(g).toLowerCase()).toContain('psram');
+  });
+});
+
+describe('module pinouts match the real breakout boards', () => {
+  // INMP441: TDK InvenSense datasheet (invensense.tdk.com INMP441.pdf), section 5 "Pinout and
+  // Package Dimensions" - pins SCK, WS, SD, L/R, VDD, GND. L/R selects the TDM slot:
+  // L/R=GND -> data valid while WS is low (left), L/R=VDD -> WS high (right); the unused slot
+  // is tri-stated within 5 BCLK cycles so two mics can share SD.
+  it('INMP441 module: SCK WS SD L/R VDD GND, datasheet pin names', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'inmp441')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['SCK', 'WS', 'SD', 'L/R', 'VDD', 'GND']);
+    expect(part.pins.find((p) => p.id === 'VDD')!.type).toBe('vcc');
+    expect(part.pins.find((p) => p.id === 'GND')!.type).toBe('gnd');
+  });
+});
+
+describe('MAX98357A module pinout', () => {
+  // MAX98357A datasheet (analog.com MAX98357A-MAX98357B.pdf), Pin Description table: the IC's
+  // BCLK, LRC (LRCLK), DIN, GAIN_SLOT, SD_MODE, VDD, GND, OUTP/OUTN map to the breakout's
+  // VIN GND SD GAIN DIN BCLK LRC header and the SPK+/SPK- speaker terminal. GAIN strap table
+  // (GAIN pin section): 100k->VIN 3 dB, VIN 6 dB, open 9 dB, GND 12 dB, 100k->GND 15 dB.
+  it('max98357a: VIN GND SD GAIN DIN BCLK LRC + SPK+/SPK-, datasheet pin names', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'max98357a')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VIN', 'GND', 'SD', 'GAIN', 'DIN', 'BCLK', 'LRC', 'SPK+', 'SPK-']);
+    expect(part.pins.find((p) => p.id === 'VIN')!.type).toBe('vcc');
+    expect(part.pins.find((p) => p.id === 'GND')!.type).toBe('gnd');
+    expect(part.specs.Gain).toContain('15 dB');
+    expect(part.specs.Gain).toContain('3 dB');
+  });
+});
+
+describe('SH1106 OLED module pinout', () => {
+  // 4-pin SH1106 1.3" I2C module silkscreen: GND VCC SCL SDA. Controller datasheet (pololu.com
+  // SH1106.pdf): 132x64 GDDRAM, page addressing only; the module's visible 128 columns start at
+  // RAM column 2; I2C slave 0x3C (0x3D when SA0 is high).
+  it('oled-sh1106-i2c: GND VCC SCL SDA at 0x3C, 2-column RAM offset', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'oled-sh1106-i2c')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SCL', 'SDA']);
+    expect(part.i2cAddress).toBe(0x3c);
+    expect(part.defaultProps.columnOffset).toBe(2);
+  });
+});
+
+describe('NTAG215 card and microSD SPI module', () => {
+  // NXP NTAG213/215/216 datasheet (nxp.com NTAG213_215_216.pdf): NTAG215 = 540 B total,
+  // 504 B user memory in pages 4-129, 7-byte UID starting 0x04 (NXP manufacturer code),
+  // ISO/IEC 14443-3A / NFC Forum Type 2. The passive card has no pins - the part-level check
+  // is its datasheet identity defaults.
+  it('ntag215-card: datasheet identity (7-byte NXP UID, 3 cm default read range)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'ntag215-card')!;
+    expect(part.pins).toEqual([]);
+    expect(String(part.defaultProps.uid).startsWith('04:')).toBe(true);
+    expect(String(part.defaultProps.uid).split(':')).toHaveLength(7);
+    expect(part.defaultProps.readRangeCm).toBe(3);
+  });
+
+  // Generic SPI microSD module (Catalex-style, 3.3 V LDO + level shifters on board): header
+  // CS SCK MOSI MISO VCC GND; card interface per the SD Physical Layer Simplified Spec.
+  it('microsd-module: CS SCK MOSI MISO VCC GND', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'microsd-module')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['CS', 'SCK', 'MOSI', 'MISO', 'VCC', 'GND']);
+  });
+});
+
+describe('RCD1027 coin vibration motor', () => {
+  // RCD1027 10x2.7 mm ERM coin motor (vendor page in sources.json): 3 V rated, 1.5-3.7 V
+  // operating, ~50 mA rated, ~11000 rpm. Two leads: red +, black -.
+  it('vibration-motor-rcd1027: two leads, red + / black -, datasheet ratings', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'vibration-motor-rcd1027')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['A', 'B']);
+    expect(part.pins[0].label).toContain('red');
+    expect(part.pins[1].label).toContain('black');
+    expect(part.defaultProps.ratedVoltage).toBe(3);
+    expect(part.defaultProps.ratedCurrentMa).toBe(50);
+  });
+});
+
+describe('DIP ICs: pin numbers 1..N counter-clockwise from the notch, as in the datasheet Pin Functions tables', () => {
+  // Left column top->bottom is pin 1..N/2; right column top->bottom is pin N..N/2+1.
+  const dip = (kind: string) => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === kind)!;
+    const side = (s: 'left' | 'right') => part.pins.filter((p) => p.side === s).sort((a, b) => a.offset - b.offset).map((p) => p.id);
+    return [...side('left'), ...side('right').reverse()]; // index i = pin i+1
+  };
+
+  it('lm358 (TI LM158/LM258/LM358 datasheet, Table 4-1 PDIP): 1 OUT1, 2 IN1-, 3 IN1+, 4 V-, 5 IN2+, 6 IN2-, 7 OUT2, 8 V+', () => {
+    expect(dip('lm358')).toEqual(['OUT1', 'IN1-', 'IN1+', 'GND', 'IN2+', 'IN2-', 'OUT2', 'VCC']);
+  });
+
+  it('ne555 (TI NA555/NE555 datasheet, pin diagram): 1 GND, 2 TRIG, 3 OUT, 4 RESET, 5 CONT, 6 THRES, 7 DISCH, 8 VCC', () => {
+    expect(dip('ne555')).toEqual(['GND', 'TRIG', 'OUT', 'RESET', 'CTRL', 'THRES', 'DISCH', 'VCC']);
+  });
+
+  it('ic-74hc595 (TI SN74HC595, Pin Functions): 1-7 QB..QH, 8 GND, 9 QH\', 10 SRCLR, 11 SRCLK, 12 RCLK, 13 OE, 14 SER, 15 QA, 16 VCC', () => {
+    expect(dip('ic-74hc595')).toEqual(['QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'GND', 'QH*', 'SRCLR', 'SRCLK', 'RCLK', 'OE', 'SER', 'QA', 'VCC']);
+  });
+});
+
+describe('sensor and display modules', () => {
+  it('hcsr04: Vcc Trig Echo GND (Elecfreaks HC-SR04 datasheet, wiring line), 40 kHz module, 2-400 cm', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'hcsr04')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'TRIG', 'ECHO', 'GND']);
+    expect(part.specs?.Range).toBe('2 cm – 400 cm');
+    expect(part.specs?.Angle).toBe('15°');
+  });
+
+  it('dht22: pin 1 VDD, 2 DATA, 3 not connected, 4 GND (AM2302 wiring diagram uses pins 1, 2, 4; its pin table prints pin 3 as GND, see docs/validation/dht22.md)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'dht22')!;
+    expect(part.pins.map((p) => p.label)).toEqual(['VCC', 'DATA', 'NC', 'GND']);
+    expect(part.pins.map((p) => p.id)).toEqual(['VCC', 'SDA', 'NC', 'GND']);
+    expect(part.specs?.Humidity).toBe('0–100% (±2%)');
+  });
+
+  it('oled-ssd1306-i2c: module header GND VCC SCL SDA at 0x3C (SSD1306 datasheet: SA0 low = 0111100)', () => {
+    const part = COMPONENT_CATALOG.find((p) => p.kind === 'oled-ssd1306-i2c')!;
+    expect(part.pins.map((p) => p.id)).toEqual(['GND', 'VCC', 'SCL', 'SDA']);
+    expect(part.i2cAddress).toBe(0x3c);
   });
 });

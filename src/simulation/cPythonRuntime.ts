@@ -29,7 +29,8 @@ export interface PeripheralBusCallbacks {
   /** Re-solve the DC levels with the pin drives as they are right now, so a read straight after pinMode() sees the pull-up. */
   refreshPinLevels?: () => void;
   readDistanceCm?: () => number;
-  readDht?: () => { tempC: number; humidity: number };
+  /** DHT library read for a sensor on `pin` of the given type (11, 21 or 22): null when nothing valid answers (wrong pin, wrong type, unpowered). */
+  readDht?: (pin: number, type: number) => { tempC: number; humidity: number } | null;
   readNfcUid?: () => string | null;
   onLcdCommand?: (cmd: { type: 'init' | 'clear' | 'cursor' | 'print'; x?: number; y?: number; text?: string }) => void;
   onOledCommand?: (cmd: { type: 'clear' | 'text' | 'rect' | 'pixel' | 'display'; x?: number; y?: number; w?: number; h?: number; text?: string; size?: number }) => void;
@@ -1029,6 +1030,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       OUTPUT: 1,
       INPUT: 0,
       INPUT_PULLUP: 2,
+      // DHT library type constants (Adafruit DHT.h: DHT11 11, DHT12 12, DHT21 21, DHT22 22, AM2301 21)
+      DHT11: 11, DHT12: 12, DHT21: 21, DHT22: 22, AM2301: 21,
       PN532_MIFARE_ISO14443A: 0,
       GPIO_MODE_DISABLE: 0,
       GPIO_MODE_INPUT: 0,
@@ -2645,8 +2648,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'Adafruit_NeoPixel':
         return { __neopixel: true, count: Number(args[0] ?? 8) };
-      case 'DHT':
-        return { __dht: true };
+      case 'DHT': {
+        // DHT dht(pin, type): the type is the library constant DHT11 (11), DHT21 (21) or DHT22 (22).
+        const t = args[1];
+        const type = typeof t === 'string' ? Number(t.replace(/\D/g, '')) : Number(t ?? 0);
+        return { __dht: true, pin: Number(args[0] ?? 0), type, began: false };
+      }
       case 'Adafruit_PN532':
         return { __pn532: true };
       case 'MPU6050':
@@ -3113,9 +3120,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     // DHT / PN532
     if (obj.__dht) {
-      const dht = this.callbacks.readDht?.() ?? { tempC: 24.5, humidity: 52 };
-      if (method === 'readTemperature') return dht.tempC;
-      if (method === 'readHumidity') return dht.humidity;
+      if (method === 'begin') { obj.began = true; return 0; }
+      if (method === 'readTemperature' || method === 'readHumidity') {
+        // Like the real library: without begin(), or with no sensor of that type answering on the pin, the read is NaN.
+        const dht = obj.began ? (this.callbacks.readDht ? this.callbacks.readDht(obj.pin, obj.type) : { tempC: 24.5, humidity: 52 }) : null;
+        if (!dht) return NaN;
+        return method === 'readTemperature' ? dht.tempC : dht.humidity;
+      }
     }
     if (obj.__pn532) {
       if (method === 'getFirmwareVersion') return 0x32010607;
