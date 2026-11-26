@@ -1,5 +1,6 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
+import { BoschEnv } from './bosch';
 import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Ov2640Sccb, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. */
@@ -74,6 +75,13 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
     case 'ds3231-zs042':
       // The ZS-042 board carries the RTC at 0x68 AND an AT24C32 EEPROM at 0x57 (A0-A2 pads open), both on the bus.
       return [new Ds3231(ctx.startTime, () => prop(live(), def, 'temperatureC', 24.5), supply), new At24c32(0x57, supply)];
+    case 'bme280':
+    case 'bmp280':
+      return [new BoschEnv(address || 0x76, comp.kind === 'bme280' ? 0x60 : 0x58, () => ({
+        temperatureC: prop(live(), def, 'temperatureC', 24),
+        pressureHpa: prop(live(), def, 'pressureHpa', 1013.25),
+        humidity: prop(live(), def, 'humidity', 50),
+      }), supply)];
     case 'oled-sh1106-i2c':
       return [new Sh1106(address || 0x3c, supply)];
     case 'oled-ssd1306-i2c':
