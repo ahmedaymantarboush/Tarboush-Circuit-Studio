@@ -37,6 +37,11 @@ export const TEN = {
   errQuota: 'Browser storage is full. Export your project to a file.',
   errPermission: 'The browser did not allow this. Check the permission and try again.',
   errAbort: 'Cancelled.',
+  errOffline: 'Could not reach the internet. Check your connection and try again.',
+  errAuth: 'GitHub did not accept your login. Connect GitHub again with a new token.',
+  errForbidden: 'You do not have permission for this. Check the token or folder access.',
+  errRateLimit: 'Too many requests. Wait a few minutes and try again.',
+  errConflict: 'Your changes clash with newer ones on GitHub. Get the latest first, then send again.',
   errGeneric: 'Something went wrong. Try again.',
   langChanged: 'Interface language: {0}',
   addedFile: 'Added {0} to {1}.',
@@ -93,6 +98,11 @@ export const TAR: Record<TKey, string> = {
   errQuota: 'مساحة المتصفح مليانة. صدّر مشروعك في ملف.',
   errPermission: 'المتصفح مسمحش بده. اتأكد من الإذن وحاول تاني.',
   errAbort: 'اتلغى.',
+  errOffline: 'مفيش اتصال بالنت. اتأكد من الاتصال وحاول تاني.',
+  errAuth: 'GitHub مقبلش تسجيل الدخول. اربط GitHub تاني بتوكن جديد.',
+  errForbidden: 'معندكش صلاحية لده. اتأكد من التوكن أو من صلاحية المجلد.',
+  errRateLimit: 'طلبات كتير أوي. استنى كام دقيقة وحاول تاني.',
+  errConflict: 'تغييراتك بتتعارض مع تغييرات أحدث على GitHub. هات آخر التغييرات الأول وبعدين ابعت تاني.',
   errGeneric: 'حصل خطأ. حاول تاني.',
   langChanged: 'لغة الواجهة: {0}',
   addedFile: 'اتضاف {0} إلى {1}.',
@@ -130,6 +140,19 @@ export function describeError(e: unknown, tt: TT): string {
   if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') return tt('errQuota');
   if (name === 'NotAllowedError' || name === 'SecurityError') return tt('errPermission');
   if (name === 'AbortError') return tt('errAbort');
+  const m = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
+  if (/rate.?limit|429|too many requests/i.test(m)) return tt('errRateLimit');
+  if (/enotfound|econnrefused|econnreset|etimedout|failed to fetch|fetch failed|network|offline|could not resolve host/i.test(m)) return tt('errOffline');
+  if (/non.?fast.?forward|\brejected\b|conflict/i.test(m)) return tt('errConflict');
+  if (/401|bad credentials|authentication|invalid username or password/i.test(m)) return tt('errAuth');
+  if (/403|forbidden|permission denied/i.test(m)) return tt('errForbidden');
   console.warn('[toast] unexpected error:', e);
   return tt('errGeneric');
+}
+
+/** The toast after switching a module version: only when wires were lost; singular for one. */
+export function switchToast(tt: TT, label: string, dropped: { pinId: string }[]): string | null {
+  if (dropped.length === 0) return null;
+  if (dropped.length === 1) return tt('switchedDroppedOne', label, dropped[0].pinId);
+  return tt('switchedDropped', label, dropped.length, [...new Set(dropped.map((d) => d.pinId))].join(', '));
 }
