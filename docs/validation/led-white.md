@@ -1,0 +1,43 @@
+# Validation card: White LED (5mm)
+
+## Part
+
+- Catalog kind: `led-white`
+- Manufacturer and part number: Kingbright WP7113QWC-D, T-1 3/4 (5 mm) white InGaN LED, water clear lens, Spec DSAI6407 Rev V.6B (10/09/2023).
+- Package / dimensions source: the same datasheet, page 1 drawing, 5 mm round lamp. Pin A is the anode and pin K the cathode (catalog `ledPins`).
+- Part choice: the catalog had no part number (`LED-WHITE`) and linked the red WP7113ID sheet for every colour. This card names the WP7113QWC-D as the part (visible judgment call) and the catalog now shows it.
+
+## Accuracy label
+
+`generic-model`
+
+## Sources
+
+- Kingbright WP7113QWC-D datasheet, https://www.kingbrightusa.com/images/catalog/SPEC/WP7113QWC-D.pdf (listed in `docs/ledgers/sources.json`). Pages 1 and 2 were opened: electrical and optical characteristics, absolute maximum ratings.
+- Values read: chromaticity x 0.31, y 0.31 at IF 20 mA (tolerance +/-0.02); VF typ 3.3 V and max 4.0 V at IF 20 mA (+/-0.1 V); IR max 50 uA at VR 5 V; capacitance 100 pF; DC forward current 30 mA; peak forward current 150 mA; power dissipation 120 mW; reverse voltage 5 V.
+- The earlier catalog values (Vf 3.1 V, "6000K") did not match this sheet. The sheet gives chromaticity coordinates, not a colour temperature, so the card shows those and claims no kelvin value.
+
+## Model
+
+A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ideality factor 2, pinned through the catalog point `forwardVoltage` 3.3 V at 15 mA (the sheet typical VF, which the sheet gives at 20 mA), then solved exactly. At the sheet test current the curve is within about 0.02 V of the sheet typical value, inside the sheet band of +/-0.1 V. The 15 mA reference current is the solver's LED default, not a sheet number. The `led-overcurrent-<id>` warning fires above `maxCurrentMa` 30 mA, the sheet DC forward current. Brightness is current / 15 mA, capped at 1, a display value only.
+
+Solver fix in the same commit: the junction saturation current had a floor of 1e-24 A, which bent the curve for any LED above about 2.7 V (blue, white and UV read about 2.67 V at 15 mA whatever their Vf). The floor is now 1e-60 A. The earlier blue (3.0 V) and white (3.1 V) were affected too. With the lower floor the old exponent clamp (80) capped the curve of the high-VF LEDs below a hard supply (the UV part did not converge at 24 V through 1 ohm), so each LED junction now clamps at (calibration VF)/nVt + ln(1e8), with nVt = 2 x 25.85 mV,: the curve reaches 1e8 times the 15 mA reference (about 1.5e6 A) before it flattens. Above that the solver reports non-convergence instead of a result. Swept 864 circuits (8 LED kinds, 9 supplies from 1.5 V to 1000 V, 6 resistors from 0.1 ohm to 1 Mohm, both polarities): no NaN or Inf and no non-convergence, same as the old floor.
+
+## Test cases
+
+- `src/__tests__/ledColorsCard.test.ts`, suite titled `led-white against WP7113QWC-D` (one `describe.each` row per colour, so the title is filled from the table): "forward voltage at the sheet test current sits inside the typical band (typ +/- 0.1 V) and under the sheet maximum".
+- `src/__tests__/ledColorsCard.test.ts`, same suite: "catalog shows the sheet part number, link, DC limit and peak wavelength".
+- `src/__tests__/ledColorsCard.test.ts`, same suite: "overcurrent warning follows the sheet DC limit: 15 percent above warns, 15 percent below does not".
+- `src/__tests__/ledColorsCard.test.ts`, suite titled `hard drive (24 V and 100 V through 1 ohm, 1000 V through 0.1 ohm)`: "led-white at 24 V through 1 ohm converges with a finite anode voltage under 8 V" (and the same title with 100 V through 1 ohm and 1000 V through 0.1 ohm).
+
+## Known limits
+
+- The forward curve is a fit through one point (the sheet typical VF). No temperature coefficient, no wavelength shift, no luminous intensity in mcd, no capacitance.
+- Power dissipation, peak forward current (its pulse conditions were not recorded here) and reverse voltage 5 V are not checked; reverse breakdown is not modelled.
+- Warning text says the current exceeds the limit; it does not claim damage.
+- Earlier catalog values for this part: 3.1 V, 6000K; they were replaced by the sheet values above.
+- Windows and macOS are unverified.
+
+## Status
+
+draft, reviewer: pending QA, date: 2026-11-26

@@ -905,6 +905,62 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Murata specification JGB40-1586A, issued December 26, 2017 (pages 1 and 2 and the dimension drawing read): maximum input voltage +-15.0 V o-p, operating -40 to +85 C, sound pressure level 70 dB min at 0.1 m with a +-1.5 V o-p 4 kHz square wave, electrostatic capacity 5.5 nF +-30 percent at 1 kHz, 12.6 mm diameter. A third-party mirror of the Murata document; the sheet gives no resonant frequency in the pages read. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Kingbright WP7113GD T-1 3/4 (5 mm) LED datasheet, Kingbright DSAE9335 Rev V.12B",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113GD.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak wavelength 565 nm, dominant 568 nm (IF 10 mA); VF typ 2.0 V and max 2.4 V at IF 10 mA (+/-0.1 V); IR max 10 uA at VR 5 V; DC forward current 25 mA; peak forward current 140 mA; power dissipation 62.5 mW; reverse voltage 5 V. Used for led-green spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Kingbright WP7113YD T-1 3/4 (5 mm) LED datasheet, Kingbright DSAF2448 Rev V.11B",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113YD.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak wavelength 590 nm, dominant 588 nm (IF 10 mA); VF typ 1.95 V and max 2.4 V at IF 10 mA (+/-0.1 V); IR max 10 uA at VR 5 V; DC forward current 30 mA; peak forward current 140 mA; power dissipation 75 mW; reverse voltage 5 V. Used for led-yellow spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Kingbright WP7113QBC-D T-1 3/4 (5 mm) LED datasheet, Kingbright DSAG3481 Rev V.18B",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113QBC-D.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak wavelength 460 nm, dominant 465 nm (IF 20 mA); VF typ 3.3 V and max 4.0 V at IF 20 mA (+/-0.1 V); IR max 50 uA at VR 5 V; DC forward current 30 mA; peak forward current 150 mA; power dissipation 120 mW; reverse voltage 5 V. Used for led-blue spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Kingbright WP7113SEC T-1 3/4 (5 mm) LED datasheet, Kingbright DSAF2420 Rev V.9A",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113SEC.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak wavelength 610 nm, dominant 605 nm (IF 20 mA); VF typ 2.0 V and max 2.5 V at IF 20 mA (+/-0.1 V); IR max 10 uA at VR 5 V; DC forward current 30 mA; peak forward current 195 mA; power dissipation 75 mW; reverse voltage 5 V. Used for led-orange spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Kingbright WP7113QWC-D T-1 3/4 (5 mm) LED datasheet, Kingbright DSAI6407 Rev V.6B",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113QWC-D.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Chromaticity x 0.31, y 0.31 at IF 20 mA (tolerance +/-0.02); VF typ 3.3 V and max 4.0 V at IF 20 mA (+/-0.1 V); IR max 50 uA at VR 5 V; capacitance 100 pF; DC forward current 30 mA; peak forward current 150 mA; power dissipation 120 mW; reverse voltage 5 V. Used for led-white spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Kingbright WP7113F3C T-1 3/4 (5 mm) LED datasheet, Kingbright DSAF8808 Rev V.11A",
+      "url": "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113F3C.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak wavelength 940 nm (IF 20 mA); VF typ 1.2 V and max 1.6 V at IF 20 mA (+/-0.1 V); IR max 10 uA at VR 5 V; DC forward current 50 mA; peak forward current 1.2 A; power dissipation 90 mW; reverse voltage 5 V. Used for led-ir spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Kingbright L-7113UVC T-1 3/4 (5 mm) LED datasheet, Kingbright DSAA7106 Rev V.6",
+      "url": "https://www.rcscomponents.kiev.ua/datasheets/l7113uvc.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Peak wavelength 400 nm, dominant 395 nm, half-width 26 nm (IF 20 mA); VF typ 3.8 V and max 4.2 V at IF 20 mA; IR 10 uA at VR 5 V; capacitance 30 pF; DC forward current 30 mA; peak forward current 100 mA; power dissipation 100 mW; reverse voltage 5 V. Used for led-purple spec text, forward voltage and overcurrent limit. Referenced not copied; parameters only."
     }
   ]
 }

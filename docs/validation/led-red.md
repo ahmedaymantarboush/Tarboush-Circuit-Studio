@@ -17,14 +17,13 @@
 
 ## Model
 
-A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ideality factor 2, pinned through the catalog point `forwardVoltage` 1.85 V at 15 mA, then solved exactly. At 10 mA this gives about 1.83 V, inside the datasheet typical band 1.9 V +/- 0.1 V. The 1.85 V at 15 mA point is a generic value, not a datasheet number. Brightness is current / 15 mA, capped at 1, and is a display value only. The catalog spec text shows 30 mA DC and 627 nm, and the part's default `maxCurrentMa` is 30, so the `led-overcurrent-<id>` warning fires above the datasheet DC limit. Other LED colours keep the solver default of 40 mA, because only this part's datasheet was read.
+A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ideality factor 2, pinned through the catalog point `forwardVoltage` 1.85 V at 15 mA, then solved exactly. At 10 mA this gives about 1.83 V, inside the datasheet typical band 1.9 V +/- 0.1 V. The 1.85 V at 15 mA point is a generic value, not a datasheet number. Brightness is current / 15 mA, capped at 1, and is a display value only. The catalog spec text shows 30 mA DC and 627 nm, and the part's default `maxCurrentMa` is 30, so the `led-overcurrent-<id>` warning fires above the datasheet DC limit. The other colours have their own cards and sheets (`led-green.md` and so on).
 
 ## Test cases
 
 - `src/__tests__/ledRedCard.test.ts` - "forward voltage at 10 mA sits inside the datasheet typical band 1.9 V +/- 0.1 V (and under the 2.3 V maximum)".
 - `src/__tests__/ledRedCard.test.ts` - "catalog spec shows the datasheet 30 mA DC limit and 627 nm peak, not 20/35 mA and 630 nm".
 - `src/__tests__/ledRedCard.test.ts` - "overcurrent warning follows the 30 mA datasheet limit: 22 ohm (about 143 mA) warns, 120 ohm (about 26 mA) does not".
-- `src/__tests__/ledRedCard.test.ts` - "other LED colours keep their own default limit (not changed by the red card)".
 - `src/__tests__/golden/circuits.test.ts` - "LED + 220 ohm from 5 V (catalog led-red Vf 1.85 V): current within 10 percent of (5-1.85)/220 = 14.3 mA".
 
 ## Known limits
@@ -32,7 +31,6 @@ A Shockley junction (`junctionList` in `src/simulation/spiceSolver.ts`) with ide
 - The forward curve is a fit through one generic point. No temperature coefficient (datasheet -1.9 mV/C), no wavelength shift, no luminous intensity in mcd.
 - Power dissipation (75 mW), peak current (160 mA) and reverse voltage (5 V) are not checked; reverse breakdown is not modelled.
 - Warning text says the current exceeds the limit; it does not claim damage.
-- The other LED colours in the catalog link the same WP7113ID sheet but their cards are not written, so their specs are unverified.
 - Windows and macOS are unverified.
 
 ## Status
