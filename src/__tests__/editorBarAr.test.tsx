@@ -9,7 +9,7 @@ import { EditorMenuBar } from '../components/EditorMenuBar';
 afterEach(() => { document.body.innerHTML = ''; });
 
 // Names that stay English on purpose (formats, products, code).
-const KEEP = /\b(ESP|ESP32|ESP-IDF|IDE|GPIO|SPICE|KiCad|WebSerial|MQTT|Wi-Fi|OLED|USB|SDK|TCS|JSON|CSV|PNG|SVG|CIR|NET|MD|HEX|UF2|BIN|ELF|ZIP|BOM|Mouser|DigiKey|GitHub|Git|AI|IC|MCU|MCUs|C|S|Z|Y|W|Ctrl|Space|sdkconfig|chip|json|hex|my-test-project|[\d.]+s?)\b/gi;
+const KEEP = /\b(ESP|ESP32|ESP-IDF|IDF|IDE|GPIO|SPICE|KiCad|WebSerial|MQTT|Wi-Fi|OLED|USB|SDK|TCS|JSON|CSV|PNG|SVG|CIR|NET|MD|HEX|UF2|BIN|ELF|ZIP|BOM|Mouser|DigiKey|GitHub|Git|AI|IC|MCU|MCUs|C|S|Z|Y|W|Ctrl|Space|sdkconfig|chip|json|hex|my-test-project|[\d.]+s?)\b/gi;
 const englishLeft = (txt: string) => (txt.replace(KEEP, '').match(/[A-Za-z]{3,}/g) ?? []);
 
 async function mount(lang: string, mobile = false) {

@@ -234,7 +234,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm" onClick={onReset} title={t('tipReset')}>
             <RotateCcw size={12} />
           </button>
-          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} compact />
+          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} compact lang={uiLang} />
 
           {boards.length > 0 && (
             <select
@@ -487,7 +487,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm" disabled={!canRedo} onClick={onRedo} title={t('tipRedo')} aria-label={t('redo')}>
             <Redo2 size={12} /> {t('redo')}
           </button>
-          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} />
+          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} lang={uiLang} />
           <button className="btn btn-sm" onClick={() => onOpenVerify('verify')} title={t('tipPre')}>
             <ShieldCheck size={12} color="#4ade80" /> {t('checkCircuit')}
           </button>
