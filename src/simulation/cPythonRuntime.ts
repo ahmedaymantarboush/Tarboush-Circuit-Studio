@@ -1052,7 +1052,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       ESP: { __esp: true },
       // attachInterrupt modes: the AVR core numbers them differently from the ESP32 core
       ...(this.boardDef.family === 'avr8' ? { CHANGE: 1, FALLING: 2, RISING: 3 } : { RISING: 1, FALLING: 2, CHANGE: 3 }),
-      GPIO_INTR_DISABLE: 0, GPIO_INTR_POSEDGE: 1, GPIO_INTR_NEGEDGE: 2, GPIO_INTR_ANYEDGE: 3,
+      GPIO_INTR_DISABLE: 0, GPIO_INTR_POSEDGE: 1, GPIO_INTR_NEGEDGE: 2, GPIO_INTR_ANYEDGE: 3, GPIO_INTR_LOW_LEVEL: 4, GPIO_INTR_HIGH_LEVEL: 5,
+      ...(this.boardDef.family === 'avr8' ? {} : { ONLOW: 4, ONHIGH: 5, ONLOW_WE: 12, ONHIGH_WE: 13 }),
       LEDC_TIMER_8_BIT: 8,
       LEDC_TIMER_10_BIT: 10,
       LEDC_TIMER_12_BIT: 12,
@@ -1812,9 +1813,24 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** Edge interrupts are polled once per solver frame: an edge pair inside one frame is lost, like the pin latency gap. */
+  /** Values read from esp-idf v5.2/v5.4 components/hal/include/hal/gpio_types.h (GPIO_INTR_LOW_LEVEL = 4, HIGH_LEVEL = 5) and arduino-esp32 cores/esp32/esp32-hal-gpio.h (ONLOW 0x04, ONHIGH 0x05, ONLOW_WE 0x0C, ONHIGH_WE 0x0D).
+   * ISR mask: 1 rising, 2 falling, 3 both, 4 while low, 5 while high (ESP32 core ONLOW/ONHIGH and IDF LOW_LEVEL/HIGH_LEVEL, incl. wake-up variants). */
+  private isrMask(mode: number): number {
+    if (mode === 1 || mode === 2 || mode === 3) return mode;
+    if (mode === 4 || mode === 12) return 4;
+    if (mode === 5 || mode === 13) return 5;
+    return 0;
+  }
+
+  /** Level interrupts run the handler once per solver frame while the level holds. Real silicon re-enters continuously: generic-model. */
   private pollInterrupts(): void {
-    for (const [gpio, isr] of this.isrs) { 
+    for (const [gpio, isr] of this.isrs) {
       const level = this.readGpioDigital(gpio);
+      if (isr.mask === 4 || isr.mask === 5) {
+        isr.last = level;
+        if (level === (isr.mask === 5 ? 1 : 0)) this.callUserFunctionSync(isr.fn, []);
+        continue;
+      }
       if (level === isr.last) continue;
       const rising = level === 1;
       isr.last = level;
@@ -2135,7 +2151,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fnName === 'attachInterrupt' && argNodes[1]?.kind === 'id') {
         const gpio = Number(args[0] ?? 0);
         const mode = Number(args[2] ?? 3);
-        const mask = this.boardDef.family === 'avr8' ? (mode === 3 ? 1 : mode === 2 ? 2 : mode === 1 ? 3 : 0) : mode === 1 ? 1 : mode === 2 ? 2 : mode === 3 ? 3 : 0;
+        const mask = this.boardDef.family === 'avr8' ? (mode === 3 ? 1 : mode === 2 ? 2 : mode === 1 ? 3 : 0) : this.isrMask(mode);
         this.isrs.set(gpio, { fn: argNodes[1].name, mask, last: this.readGpioDigital(gpio) });
         return 0;
       }
@@ -2800,7 +2816,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'detachInterrupt': case 'gpio_isr_handler_remove': this.isrs.delete(n(0)); return 0;
       case 'noInterrupts': case 'interrupts': case 'cli': case 'sei': case 'gpio_install_isr_service': case 'gpio_uninstall_isr_service':
       case 'gpio_intr_enable': case 'gpio_intr_disable': return 0;
-      case 'gpio_set_intr_type': this.intrType.set(n(0), n(1)); { const r = this.isrs.get(n(0)); if (r) r.mask = n(1) & 3; } return 0;
+      case 'gpio_set_intr_type': this.intrType.set(n(0), n(1)); { const r = this.isrs.get(n(0)); if (r) r.mask = this.isrMask(n(1)); } return 0;
       // ---- chip info ----
       case 'getCpuFrequencyMhz': return this.boardDef.clockMhz;
       // ---- ADC (Arduino) ----
