@@ -10,21 +10,23 @@ export interface KindTuple {
   chip: 'esp32c3' | 'esp32' | 'esp32s3';
   /** ESP image header chip id (u16 LE at byte 12). C3 = 5 is in use today; 0 (classic) and 9 (S3) are from the ESP-IDF header and still to be read from real images (slice 3 fixtures). */
   chipId: number;
+  /** Flash offset of the second-stage bootloader image in a merged flash image (engine BOOTLOADER_OFFSET: classic 0x1000, S3 and C3 0). */
+  bootloaderOffset: number;
   /** Pins the firmware may drive (GPIO numbers). */
   outputs: readonly number[];
   /** Input-only pins: may be observed, never driven. */
   inputOnly: readonly number[];
 }
 const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, outputs: range(0, 21), inputOnly: [] };
+const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, outputs: range(0, 21), inputOnly: [] };
 export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'esp32-c3': C3,
   'esp32-c3-supermini': C3,
   // Classic ESP32: engine board `esp32` is the bare esp32dev. GPIO 34..39 are input-only; 20, 24, 28..31 do not exist; 6..11 are the SPI flash pins and are never driven by the app.
-  'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, chip: 'esp32', chipId: 0, outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
+  'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, chip: 'esp32', chipId: 0, bootloaderOffset: 0x1000, outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
   // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are normally the flash/PSRAM pins on modules; the row follows the physical range and is not a module pin map.
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
-  'esp32-s3': { engineBoard: 'none', flashMb: 4, psramMb: 0, chip: 'esp32s3', chipId: 9, outputs: [...range(0, 21), ...range(26, 48)], inputOnly: [] },
+  'esp32-s3': { engineBoard: 'none', flashMb: 4, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, outputs: [...range(0, 21), ...range(26, 48)], inputOnly: [] },
 });
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;
