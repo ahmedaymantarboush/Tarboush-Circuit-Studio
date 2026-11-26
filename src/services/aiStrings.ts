@@ -5,6 +5,7 @@ export const EN = {
   // header and chat
   localCompat: 'Local/compatible', gemini: 'Gemini', webSession: 'Gemini web session (unofficial, no key)',
   noServer: 'No server address', noKey: 'No API key', proposalsNote: 'changes are proposals until you apply them',
+  mTitle: 'Tarboush AI — Gemini Agent', mClose: 'Close', mAgent: 'Agent (Gemini)', mChecks: 'Circuit checks', mPart: 'Part from template',
   clearChat: 'Clear chat', aiSettings: 'AI settings',
   intro: 'Ask for firmware, wiring, fixes or whole new parts. The AI sees your file tree and asks for the files it needs; every change is a proposal you approve.',
   ex1: 'Why does my LED stay off? Check the wiring and code.', ex2: 'Add a DS3231 and print the time every second',
@@ -43,6 +44,10 @@ export const EN = {
   eApp: 'Something went wrong in the app ({0}). Try again; if it keeps happening, report it with this text.',
   e429: '{0} (too many requests: wait a minute and try again)', e403: '{0} (the key may not be allowed to use this model)',
   e5xx: '{0} (the AI server is having trouble: try again in a moment)',
+  // notices the agent loop adds to the chat
+  nClipped: 'A rewrite of {0} was dropped: the file is too long to show in full (it was clipped at {1} characters), so replacing it would delete the rest. Ask for an edit inside the part that was shown.',
+  nBlind: '{0} proposed change(s) were dropped because they modify files the assistant was never shown ({1}). Ask again and it will read them first.',
+  nTooMany: 'Stopped after too many file-read rounds.',
   // operation names
   'op.create_file': 'create file', 'op.write_file': 'rewrite file', 'op.edit_file': 'edit file', 'op.delete_file': 'delete file', 'op.move_file': 'move file', 'op.copy_file': 'copy file',
   'op.add_component': 'add component', 'op.update_component': 'update component', 'op.remove_component': 'remove component',
@@ -52,6 +57,7 @@ export const EN = {
 export const AR: Record<AiStrKey, string> = {
   localCompat: 'محلي / متوافق', gemini: 'Gemini', webSession: 'جلسة ويب Gemini (غير رسمية، من غير مفتاح)',
   noServer: 'مفيش عنوان سيرفر', noKey: 'مفيش مفتاح API', proposalsNote: 'التغييرات اقتراحات بس لحد ما تطبّقها',
+  mTitle: 'ذكاء طربوش الاصطناعي — وكيل Gemini', mClose: 'إغلاق', mAgent: 'الوكيل (Gemini)', mChecks: 'فحوصات الدايرة', mPart: 'قطعة من قالب',
   clearChat: 'مسح المحادثة', aiSettings: 'إعدادات الذكاء الاصطناعي',
   intro: 'اطلب كود للبورد، توصيلات، إصلاحات أو قطع جديدة كاملة. الذكاء الاصطناعي بيشوف شجرة ملفاتك وبيطلب الملفات اللي محتاجها، وكل تغيير بيجي كاقتراح وإنت اللي بتوافق عليه.',
   ex1: 'ليه الـ LED مش بيشتغل؟ راجع التوصيلات والكود.', ex2: 'ضيف DS3231 واطبع الوقت كل ثانية',
@@ -86,6 +92,9 @@ export const AR: Record<AiStrKey, string> = {
   eApp: 'حصلت مشكلة جوه التطبيق ({0}). جرّب تاني، ولو اتكررت ابعت لنا الرسالة دي.',
   e429: '{0} (طلبات كتير أوي: استنى دقيقة وجرّب تاني)', e403: '{0} (ممكن المفتاح مش مسموح له يستخدم الموديل ده)',
   e5xx: '{0} (سيرفر الذكاء الاصطناعي فيه مشكلة: جرّب تاني بعد شوية)',
+  nClipped: 'اتشال تعديل بيعيد كتابة {0}: الملف طويل ومقدرناش نعرضه كله (اتقطع عند {1} حرف)، فاستبداله كان هيمسح الباقي. اطلب تعديل جوه الجزء اللي اتعرض.',
+  nBlind: 'اتشال {0} تغيير مقترح لأنهم بيعدّلوا ملفات الذكاء الاصطناعي ماشافهاش ({1}). اطلب تاني وهو هيقراها الأول.',
+  nTooMany: 'اتوقف بعد جولات قراءة ملفات كتير أوي.',
   'op.create_file': 'عمل ملف', 'op.write_file': 'إعادة كتابة ملف', 'op.edit_file': 'تعديل ملف', 'op.delete_file': 'حذف ملف', 'op.move_file': 'نقل ملف', 'op.copy_file': 'نسخ ملف',
   'op.add_component': 'إضافة مكوّن', 'op.update_component': 'تعديل مكوّن', 'op.remove_component': 'مسح مكوّن',
   'op.add_wire': 'إضافة سلك', 'op.remove_wire': 'مسح سلك', 'op.add_board': 'إضافة بورد', 'op.update_board': 'تعديل بورد', 'op.remove_board': 'مسح بورد',

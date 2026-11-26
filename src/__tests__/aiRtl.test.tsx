@@ -136,14 +136,15 @@ describe('Arabic polish', () => {
     expect(AR.model).toBe('الموديل');
     expect(AR.eNetwork).toContain('سيرفر الذكاء الاصطناعي');
   });
-  it('the web-session textarea is left-to-right (it holds a pasted request), also in Arabic', async () => {
+  it('the web-session textarea reads right to left while empty in Arabic (so the arrows point the right way)', async () => {
     const spy = vi.spyOn(webSession, 'status').mockResolvedValue({ available: true, configured: false });
     try {
       const host = mountPanel('AR');
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       const ta = host.querySelector('textarea.mono') as HTMLTextAreaElement | null;
       expect(ta, 'the web-session textarea must be on screen for this test').not.toBeNull();
-      expect(ta!.getAttribute('dir')).toBe('ltr');
+      // An empty box reads the Arabic steps right to left, so each ← points to the next step; pasted code stays left to right.
+      expect(ta!.getAttribute('dir')).toBe('rtl');
       expect(ta!.getAttribute('placeholder')).toBe(AR.webPlaceholder);
     } finally { spy.mockRestore(); }
   });
@@ -171,5 +172,54 @@ describe('a network error in the middle of a chat is shown in the panel language
   });
   it('English panel: the English network message', async () => {
     expect(await sendWithFailingNetwork('EN')).toContain(EN.eNetwork);
+  });
+});
+
+describe('proposal card shows the studio result lines in Arabic', () => {
+  function mountOps(lang: string, ops: any[]) {
+    const Wrap = () => <Proposal project={project()} ops={ops} deselected={[]} onToggle={() => {}} onApply={() => {}} onResolve={() => {}} lang={lang} />;
+    const host = document.createElement('div'); document.body.appendChild(host); act(() => createRoot(host).render(<Wrap />)); return host;
+  }
+  it('a working change and a failing one, in Arabic, with English kept for English', () => {
+    const ops = [{ type: 'create_file', path: 'uno/a.ino', content: 'int a;\n' }, { type: 'edit_file', path: 'uno/main.ino', edits: [{ kind: 'replace', find: 'NOPE', text: 'x' }] }];
+    const ar = mountOps('AR', ops).textContent!;
+    expect(ar).toContain('إنشاء ملف uno/a.ino');
+    expect(ar).toContain('النص المطلوب البحث عنه مش موجود');
+    expect(ar).not.toContain('text to find was not found');
+    document.body.innerHTML = '';
+    const en = mountOps('EN', ops).textContent!;
+    expect(en).toContain('Create uno/a.ino');
+    expect(en).toContain('text to find was not found');
+  });
+});
+
+describe('AI assistant modal header follows the UI language', () => {
+  async function mountModal(lang?: string) {
+    const { AiAssistantModal } = await import('../components/AiAssistantModal');
+    const host = document.createElement('div'); document.body.appendChild(host);
+    act(() => createRoot(host).render(<AiAssistantModal project={project()} customComponents={[]} telemetry={{ totalCurrentMa: 0, totalPowerMw: 0, faults: [] } as any} aiPanel={null} onCreateAiPart={() => {}} onClose={() => {}} lang={lang} />));
+    return host.textContent!;
+  }
+  it('Arabic: title, tabs and Close are Arabic (Gemini kept); English is unchanged', async () => {
+    const ar = await mountModal('AR');
+    for (const k of ['mTitle', 'mClose', 'mAgent', 'mChecks', 'mPart'] as const) expect(ar).toContain(AR[k]);
+    for (const w of ['Circuit checks', 'Part from template', 'Close']) expect(ar).not.toContain(w);
+    expect(ar).toContain('Gemini');
+    document.body.innerHTML = '';
+    const en = await mountModal('EN');
+    for (const w of ['Circuit checks', 'Part from template', 'Close', 'Agent (Gemini)']) expect(en).toContain(w);
+  });
+  it('uses the narrow-screen layout classes, and the stylesheet defines them (layout itself was checked in a real browser at 320 and 390 px)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/index.css', 'utf8');
+    const { AiAssistantModal } = await import('../components/AiAssistantModal');
+    const host = document.createElement('div'); document.body.appendChild(host);
+    act(() => createRoot(host).render(<AiAssistantModal project={project()} customComponents={[]} telemetry={{ totalCurrentMa: 0, totalPowerMw: 0, faults: [] } as any} aiPanel={null} onCreateAiPart={() => {}} onClose={() => {}} lang="AR" />));
+    for (const c of ['ai-modal-header', 'ai-modal-title', 'ai-modal-tabs']) {
+      expect(host.querySelector('.' + c), c).not.toBeNull();
+      expect(css).toContain('.' + c);
+    }
+    expect(css).toMatch(/\.ai-modal-header\s*\{\s*flex-wrap:\s*nowrap/);
+    expect(css).toMatch(/\.tab-strip\.ai-modal-tabs\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/);
   });
 });

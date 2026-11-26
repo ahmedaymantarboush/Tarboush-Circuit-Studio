@@ -5,11 +5,13 @@ import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types
 import type { AiOperation, AiSettings, ChatMessage } from '../services/ai/types';
 import { applyOperations, diffFiles, lineDiff } from '../services/ai/changes';
 import { runTurn } from '../services/ai/agent';
+import { turnToBubbles } from '../services/ai/localize';
 import { DEFAULT_MODELS } from '../services/ai/gemini';
 import { createProvider, type AiProvider } from '../services/ai/provider';
 import { getDesktopAi, type DesktopAi } from '../services/aiBridge';
 import { loadAiSettings, saveAiSettings } from '../services/ai/settings';
 import { webSession } from '../services/ai/webSession';
+import { localizeLine } from '../services/ai/localize';
 import { makeAiT, type AiT, type AiStrKey } from '../services/aiStrings';
 
 interface Props {
@@ -71,7 +73,7 @@ const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => voi
             rows={3}
             spellCheck={false}
             placeholder={t('webPlaceholder')}
-            dir="ltr" style={{ textAlign: 'start' }}
+            dir={lang === 'AR' && !capture ? 'rtl' : 'ltr'} style={{ textAlign: 'start' }}
             value={capture}
             onChange={(e) => setCapture(e.target.value)}
           />
@@ -243,11 +245,11 @@ export const Proposal: React.FC<{
             <input type="checkbox" checked={accepted[i]} onChange={() => onToggle(i)} style={{ marginTop: 2 }} />
             <span style={{ flex: 1 }}>
               <span style={{ color: r && !r.ok ? 'var(--syn-err)' : undefined }}>
-                {r ? (r.ok ? r.summary : `✗ ${opLabel(op, t)} — ${r.summary}`) : opLabel(op, t)}
+                {r ? (r.ok ? localizeLine(r.summary, lang) : `✗ ${opLabel(op, t)} — ${localizeLine(r.summary, lang)}`) : opLabel(op, t)}
               </span>
               {op.reason && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>{op.reason}</div>}
               {r?.ok && r.warnings?.map((w, k) => (
-                <div key={`w${k}`} style={{ color: 'var(--syn-warn)', fontSize: 11 }}>⚠ {w}</div>
+                <div key={`w${k}`} style={{ color: 'var(--syn-warn)', fontSize: 11 }}>⚠ {localizeLine(w, lang)}</div>
               ))}
               {r?.ok && r.edits?.map((d, k) => (
                 <div key={k} className="mono" dir="ltr" style={{ textAlign: 'left', fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
@@ -374,17 +376,9 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const r = await runTurn({ settings, provider, project, telemetry, history, userText: text, signal: ctrl.signal, onStatus: (st) => setBusy(statusText(st, t)) });
+      const r = await runTurn({ settings, provider, project, telemetry, history, userText: text, signal: ctrl.signal, lang, onStatus: (st) => setBusy(statusText(st, t)) });
       // Every model message is shown (one bubble per round), the proposal hangs off the last one.
-      const bubbles: ChatMessage[] = r.messages.map((m, i) => {
-        const last = i === r.messages.length - 1;
-        return {
-          role: 'assistant',
-          text: m.text || (last ? (r.operations.length ? t('hereChanges') : t('noMessage')) : ''),
-          filesRead: m.filesRead.length ? m.filesRead : undefined,
-          ...(last && r.operations.length ? { operations: r.operations, baseHashes: r.baseHashes } : {}),
-        };
-      });
+      const bubbles = turnToBubbles(r, lang);
       setMessages((all) => [...all, ...bubbles]);
     } catch (e) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
@@ -434,7 +428,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
                 borderRadius: 10, padding: '8px 11px', fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.5,
               }}
             >
-              {m.text || (m.operations ? t('hereChanges') : '…')}
+              {m.display || m.text || (m.operations ? t('hereChanges') : '…')}
               {m.filesRead && m.filesRead.length > 0 && (
                 <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>{t('read')}: <span dir="ltr">{m.filesRead.join(', ')}</span></div>
               )}

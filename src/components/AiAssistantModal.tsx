@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Bot, GraduationCap, PlusCircle, Sparkles, X } from 'lucide-react';
 import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types/circuit';
+import { makeAiT } from '../services/aiStrings';
 import { inferComponentDraftFromDatasheet } from '../services/datasheetService';
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   aiPanel: React.ReactNode;
   onCreateAiPart: (def: ComponentDefinition) => void;
   onClose: () => void;
+  lang?: string;
 }
 
 export const AiAssistantModal: React.FC<Props> = ({
@@ -20,7 +22,9 @@ export const AiAssistantModal: React.FC<Props> = ({
   aiPanel,
   onCreateAiPart,
   onClose,
+  lang,
 }) => {
+  const t = makeAiT(lang);
   const [tab, setTab] = useState<'agent' | 'tutor' | 'part'>('agent');
   const [partPrompt, setPartPrompt] = useState('MAX31855 K-Type Thermocouple SPI Sensor (3.3V)');
 
@@ -51,26 +55,26 @@ export const AiAssistantModal: React.FC<Props> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ maxWidth: 920 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
+        <div className="modal-header ai-modal-header">
+          <div className="ai-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Sparkles size={17} color="#fbbf24" />
-            Tarboush AI — Gemini Agent
+            {t('mTitle')}
           </div>
           <button className="btn btn-sm" onClick={onClose}>
-            <X size={14} /> Close
+            <X size={14} /> {t('mClose')}
           </button>
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="tab-strip">
+          <div className="tab-strip ai-modal-tabs">
             <button className={`tab-btn ${tab === 'agent' ? 'active' : ''}`} onClick={() => setTab('agent')}>
-              <Bot size={14} /> Agent (Gemini)
+              <Bot size={14} /> {t('mAgent')}
             </button>
             <button className={`tab-btn ${tab === 'tutor' ? 'active' : ''}`} onClick={() => setTab('tutor')}>
-              <GraduationCap size={14} /> Circuit checks
+              <GraduationCap size={14} /> {t('mChecks')}
             </button>
             <button className={`tab-btn ${tab === 'part' ? 'active' : ''}`} onClick={() => setTab('part')}>
-              <PlusCircle size={14} /> Part from template
+              <PlusCircle size={14} /> {t('mPart')}
             </button>
           </div>
 

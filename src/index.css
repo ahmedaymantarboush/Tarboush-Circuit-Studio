@@ -1438,3 +1438,10 @@ button,
 label {
   unicode-bidi: plaintext;
 }
+
+/* AI assistant dialog on narrow screens: Close stays beside the title, tabs stay on one row and scroll if they must. */
+.ai-modal-header { flex-wrap: nowrap; }
+.ai-modal-header .ai-modal-title { flex: 1 1 0%; min-width: 0; }
+.ai-modal-header .btn { flex: none; }
+.modal-card .tab-strip.ai-modal-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; max-width: 100%; }
+.ai-modal-tabs .tab-btn { flex: none; padding-left: 8px; padding-right: 8px; }
