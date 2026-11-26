@@ -75,6 +75,7 @@ const HC_VIH = 0.7;
 const HC_VIL = 0.3;
 /** Derived from the sheet typ figures at 4.5 V: VOH 4.3 V at -4 mA (50 ohm) and VOL 0.17 V at 4 mA (42.5 ohm), taken as their midpoint. Not a sheet number. */
 const R_OUT_74HC = 47;
+const HC_IO_MAX_MA = 25; // SN74HC04 absolute maximum continuous output current, +/-25 mA
 
 /** Thermal voltage at ~300 K. */
 const VT = 0.025852;
@@ -2574,15 +2575,29 @@ export function solveCircuitElectricalNetwork(
       const gndV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
       const vccV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'VCC'))];
       if (GATE_FN[String(props.gateType ?? '')] && vccV - gndV >= HC_VCC_MIN) {
-        const a = nodeV[getNetIdx(pinEndpointKey(comp.id, '1A'))] > 1.6;
-        const b = nodeV[getNetIdx(pinEndpointKey(comp.id, '1B'))] > 1.6;
-        let out = false;
-        if (props.gateType === 'NAND') out = !(a && b);
-        else if (props.gateType === 'AND') out = a && b;
-        else if (props.gateType === 'OR') out = a || b;
-        else if (props.gateType === 'XOR') out = a !== b;
-        else if (props.gateType === 'NOT') out = !a;
-        componentStates[comp.id].gate1Out = out;
+        // The solved (held) gate state per channel; the dead band holds, so there is no second threshold test here.
+        const mine = gateList.filter((g) => g.id === comp.id);
+        const gateOut: Record<number, boolean> = {};
+        for (const g of mine) {
+          const k = Number(g.key.slice(comp.id.length + 1));
+          gateOut[k] = gateState.get(g.key) === true;
+          // Output stage current: the internal source node to the pin through R_out. The sheet allows +/-25 mA continuous (SN74HC04 absolute maximum IO).
+          const iMa = ((nodeV[g.nInt] - nodeV[g.nOut]) / R_OUT_74HC) * 1000;
+          if (Math.abs(iMa) > HC_IO_MAX_MA) {
+            const hard = Math.abs(iMa) >= (0.7 * (vccV - gndV) / R_OUT_74HC) * 1000;
+            const sourcing = iMa > 0;
+            faults.push({
+              id: `gate-output-${comp.id}-${k}`,
+              severity: hard ? 'critical' : 'warning',
+              title: `${comp.label ?? comp.id} output ${k}Y ${hard ? (sourcing ? 'shorted low or fighting another driver' : 'shorted high or fighting another driver') : 'overloaded'} (${Math.abs(iMa).toFixed(0)} mA)`,
+              detail: `The ${sourcing ? 'high' : 'low'} output ${k}Y ${sourcing ? 'sources' : 'sinks'} ${Math.abs(iMa).toFixed(0)} mA through its modelled 47 ohm output stage. The TI sheet allows +/-25 mA continuous per output. ${hard ? 'This looks like a short to the opposite rail or two drivers fighting on one wire.' : 'The load is heavier than the sheet allows.'}`,
+              nodeIds: [comp.id],
+            });
+            totalCurrentMa += Math.abs(iMa);
+          }
+        }
+        componentStates[comp.id].gateOut = gateOut;
+        componentStates[comp.id].gate1Out = gateOut[1];
       }
     } else if (def.behavior === 'neopixel') {
       // WS2812B datasheet: each pixel draws ~1 mA quiescent plus up to 20 mA per lit channel

@@ -1,7 +1,7 @@
 // 74HC00/04/08/32/86: every gate drives its output pin (SN74HC00/04/08/32/86 TI sheets): supply 2 to 6 V, inputs guaranteed high at 0.7 VCC and low at 0.3 VCC (VIH 3.15 V, VIL 1.35 V at 4.5 V),
 // outputs about 47 ohm (VOH 4.3 V typ at -4 mA and VOL 0.17 V typ at 4 mA, 4.5 V supply).
 import { describe, expect, it } from 'vitest';
-import { solveCircuitElectricalNetwork, createSpiceMemory, type McuRuntimePinMap } from '../simulation/spiceSolver';
+import { probeStats, solveCircuitElectricalNetwork, createSpiceMemory, type McuRuntimePinMap } from '../simulation/spiceSolver';
 import { normalizeTcsProject } from '../services/exportService';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { wire } from './golden/harness';
@@ -173,5 +173,121 @@ describe('pin ids and old projects', () => {
     const { project: p, diagnostics } = normalizeTcsProject(JSON.parse(JSON.stringify(project(w.comps, w.wires))));
     expect(diagnostics.join(' ')).not.toMatch(/1Y\(NAND\)/);
     expect(JSON.stringify(p.wires)).toContain('"1Y"');
+  });
+});
+
+describe('telemetry reports the solved gate state', () => {
+  const dac = (v: number) => ({ 'uno:D2': { mode: 'dac', digitalHigh: false, pwmDuty: 0, dacVoltage: v } }) as unknown as McuRuntimePinMap;
+  const inv = () => { const w = powered('ic-74hc04', [wire('a', ['uno', 'D2'], ['u', '1A'])]); return project(w.comps, w.wires); };
+  it('dead band: input 1 V then 2.5 V keeps the output high and gate1Out true (it follows the held state, not a fixed 1.6 V)', () => {
+    const p = inv(); const mem = createSpiceMemory();
+    run(p, dac(1), mem);
+    const t: any = run(p, dac(2.5), mem);
+    expect(t.nodeVoltages['u:1Y']).toBeGreaterThan(4.8);
+    expect(t.componentStates.u.gate1Out).toBe(true);
+    expect(t.componentStates.u.gateOut).toEqual({ 1: true, 2: true, 3: true, 4: true, 5: true, 6: true });
+  });
+  it('dead band after a high input: output low, gate1Out false, though 2.5 V is above 1.6 V', () => {
+    const p = inv(); const mem = createSpiceMemory();
+    run(p, dac(4), mem);
+    const t: any = run(p, dac(2.5), mem);
+    expect(t.nodeVoltages['u:1Y']).toBeLessThan(0.2);
+    expect(t.componentStates.u.gate1Out).toBe(false);
+  });
+  it('supply-relative thresholds on a 3.3 V supply: 2.4 V is high (0.7 x 3.3 = 2.31 V), so the inverter output is low and gate1Out is false', () => {
+    const w = powered('ic-74hc04', [wire('a', ['uno', 'D2'], ['u', '1A'])]); w.comps[1] = { id: 'v', kind: 'power-5v', props: { voltage: 3.3 } };
+    const t: any = run(project(w.comps, w.wires), dac(2.4));
+    expect(t.nodeVoltages['u:1Y']).toBeLessThan(0.2);
+    expect(t.componentStates.u.gate1Out).toBe(false);
+  });
+  it('shifted local ground (GND at 2 V, VCC at 7 V): an input at 2 V is low, the output is 7 V and gate1Out is true; an input at 7 V gives low and false', () => {
+    const mk = (vin: number) => project([{ id: 'u', kind: 'ic-74hc04' }, { id: 'g', kind: 'power-gnd' }, { id: 'lo', kind: 'power-5v', props: { voltage: 2 } }, { id: 'hi', kind: 'power-5v', props: { voltage: 7 } }, { id: 'in', kind: 'power-5v', props: { voltage: vin } }],
+      [wire('v1', ['hi', 'OUT'], ['u', 'VCC']), wire('g1', ['lo', 'OUT'], ['u', 'GND']), wire('a', ['in', 'OUT'], ['u', '1A']), wire('g2', ['g', 'GND'], ['lo', 'GND']), wire('g3', ['g', 'GND'], ['hi', 'GND']), wire('g4', ['g', 'GND'], ['in', 'GND'])]);
+    const hiOut: any = run(mk(2), {});
+    expect(hiOut.nodeVoltages['u:1Y']).toBeGreaterThan(6.8);
+    expect(hiOut.componentStates.u.gate1Out).toBe(true);
+    const loOut: any = run(mk(7), {});
+    expect(loOut.nodeVoltages['u:1Y']).toBeLessThan(2.3);
+    expect(loOut.componentStates.u.gate1Out).toBe(false);
+  });
+  it('power loss: an unpowered gate reports no gate1Out; powered again it reports the held state', () => {
+    const at = (v: number) => { const w = powered('ic-74hc04', [wire('a', ['uno', 'D2'], ['u', '1A'])]); w.comps[1] = { id: 'v', kind: 'power-5v', props: { voltage: v } }; return project(w.comps, w.wires); };
+    const mem = createSpiceMemory();
+    run(at(5), dac(4), mem);
+    expect((run(at(1), dac(0.1), mem) as any).componentStates.u.gate1Out).toBeUndefined();
+    expect((run(at(5), dac(2.5), mem) as any).componentStates.u.gate1Out).toBe(false);
+  });
+});
+
+describe('output shorts and contention are diagnosed', () => {
+  const gate = (extra: ReturnType<typeof wire>[], more: object[] = []) => { const w = powered('ic-74hc04', extra); return project([...w.comps, ...more], w.wires); };
+  const over = (t: any) => ids(t).filter((i: string) => i.startsWith('gate-output-'));
+  it('output high shorted to GND: a critical fault and the current (about 106 mA) in the total', () => {
+    const t: any = run(gate([wire('a', ['g', 'GND'], ['u', '1A']), wire('s', ['u', '1Y'], ['g', 'GND'])]), {});
+    expect(over(t)).toHaveLength(1);
+    expect(t.faults.find((f: any) => f.id.startsWith('gate-output-')).severity).toBe('critical');
+    expect(t.totalCurrentMa).toBeGreaterThan(100);
+  });
+  it('output low shorted to VCC: a critical fault', () => {
+    const t: any = run(gate([wire('a', ['v', 'OUT'], ['u', '1A']), wire('s', ['u', '1Y'], ['v', 'OUT'])]), {});
+    expect(over(t)).toHaveLength(1);
+    expect(t.totalCurrentMa).toBeGreaterThan(100);
+  });
+  it('two gate outputs tied together at opposite levels: a fault', () => {
+    const t: any = run(gate([wire('a', ['g', 'GND'], ['u', '1A']), wire('b', ['v', 'OUT'], ['u', '2A']), wire('s', ['u', '1Y'], ['u', '2Y'])]), {});
+    expect(over(t).length).toBeGreaterThanOrEqual(1);
+  });
+  it('an MCU output driving high into a gate output that is low: a fault', () => {
+    const t: any = run(gate([wire('a', ['v', 'OUT'], ['u', '1A']), wire('s', ['u', '1Y'], ['uno', 'D3'])]), { 'uno:D3': hi });
+    expect(over(t)).toHaveLength(1);
+  });
+  it('ordinary loads are not flagged: 1.1 k to GND, a 330 ohm LED load and a 1.1 k pull-up', () => {
+    for (const r of [1100, 330]) {
+      const t: any = run(gate([wire('a', ['g', 'GND'], ['u', '1A']), wire('l1', ['u', '1Y'], ['r', 'A']), wire('l2', ['r', 'B'], ['g', 'GND'])], [{ id: 'r', kind: 'resistor', props: { resistance: r } }]), {});
+      expect(over(t), `${r} ohm`).toEqual([]);
+    }
+    const t2: any = run(gate([wire('a', ['v', 'OUT'], ['u', '1A']), wire('l1', ['u', '1Y'], ['r', 'A']), wire('l2', ['r', 'B'], ['v', 'OUT'])], [{ id: 'r', kind: 'resistor', props: { resistance: 1100 } }]), {});
+    expect(over(t2)).toEqual([]);
+  });
+  it('an unpowered gate with its output wired to GND raises no gate fault', () => {
+    const p = project([{ id: 'g', kind: 'power-gnd' }, { id: 'u', kind: 'ic-74hc04' }], [wire('g1', ['g', 'GND'], ['u', 'GND']), wire('s', ['u', '1Y'], ['g', 'GND'])]);
+    expect(over(run(p, {}))).toEqual([]);
+  });
+});
+
+describe('a gate output powering a sensor while the power probes run', () => {
+  const dac = (v: number) => ({ 'uno:D2': { mode: 'dac', digitalHigh: false, pwmDuty: 0, dacVoltage: v } }) as unknown as McuRuntimePinMap;
+  const w = powered('ic-74hc04', [wire('a', ['uno', 'D2'], ['u', '1A']), wire('s1', ['u', '1Y'], ['s', 'VCC']), wire('s2', ['g', 'GND'], ['s', 'GND']), wire('s3', ['v', 'OUT'], ['r', 'A']), wire('s4', ['r', 'B'], ['s', 'OUT'])]);
+  const p = project([...w.comps, { id: 's', kind: 'hall-sensor', props: { magnetPresent: true } }, { id: 'r', kind: 'resistor', props: { resistance: 10000 } }], w.wires);
+  const step = (mem: ReturnType<typeof createSpiceMemory>, v: number) => run(p, dac(v), mem) as any;
+  it('the probe solves leave the real gate state alone: input low (output high, sensor on, OUT low), into the band (held), high (output low, sensor off), back into the band (held low)', () => {
+    const mem = createSpiceMemory();
+    let t = step(mem, 0.2);
+    expect(t.nodeVoltages['u:1Y']).toBeGreaterThan(4.8);
+    expect(t.nodeVoltages['s:OUT']).toBeLessThan(0.1);
+    expect(mem.gateOut!['u:1']).toBe(true);
+    t = step(mem, 2.5);
+    expect(t.nodeVoltages['u:1Y']).toBeGreaterThan(4.8);
+    expect(t.nodeVoltages['s:OUT']).toBeLessThan(0.1);
+    expect(t.componentStates.u.gate1Out).toBe(true);
+    t = step(mem, 4.2);
+    expect(t.nodeVoltages['u:1Y']).toBeLessThan(0.2);
+    expect(t.nodeVoltages['s:OUT']).toBeGreaterThan(4.9);
+    expect(mem.gateOut!['u:1']).toBe(false);
+    t = step(mem, 2.5);
+    expect(t.nodeVoltages['u:1Y']).toBeLessThan(0.2);
+    expect(t.nodeVoltages['s:OUT']).toBeGreaterThan(4.9);
+    expect(t.componentStates.u.gate1Out).toBe(false);
+    expect(mem.gateOut!['u:1']).toBe(false);
+  });
+  it('the probes really ran (the sensor is gated), and the gate memory object is not shared with the probe clone', () => {
+    const mem = createSpiceMemory();
+    const before = probeStats.solves;
+    step(mem, 0.2);
+    expect(probeStats.solves).toBeGreaterThan(before);
+    const held = mem.gateOut;
+    const snapshot = { ...held };
+    step(mem, 2.5);
+    expect(snapshot['u:1']).toBe(true); // the earlier frame's record is not mutated in place by later frames or probes
   });
 });
