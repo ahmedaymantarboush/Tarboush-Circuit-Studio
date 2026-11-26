@@ -40,3 +40,6 @@ Truncated-file guard, all-or-nothing apply, repair-loop round budget, MAX_TOKENS
 Private, link-local and metadata IP literals (and .local/.internal names) are refused over https. Replies are read as a stream and cut off at 8 MB instead of buffering with res.text(). Pin tests cover userinfo, hostname/port look-alikes, other loopback ports and content-length.
 
 Origin and key are stored separated by a newline (it cannot occur in a URL or a key). A blob without a bound address is treated as not saved. Also refused over https: `localhost.` with a trailing dot, `*.localhost`, and 100.64.0.0/10 (carrier-grade NAT). **Not covered:** DNS rebinding, where a public-looking name resolves to a private IP. Closing that needs a resolve-and-check step in main.
+
+## Agent loop (branch p5/ai-agent-loop)
+Repairs now have their own budget (2) and no longer share the file-read round limit, so a turn with several read rounds can still be repaired. A `write_file` over a file that was shown to the model clipped at 120,000 characters is dropped with an explanation (it would delete the unseen rest); targeted edits are still allowed. Still open: MAX_TOKENS retry, all-or-nothing apply, prompt-injection delimiting, history compaction.

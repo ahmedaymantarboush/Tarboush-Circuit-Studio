@@ -96,7 +96,9 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
   };
 
   let repairs = 0;
-  for (let round = 1; round <= MAX_ROUNDS; round++) {
+  let reads = 0; // rounds spent reading files; repairs have their own budget
+  const truncated = new Set<string>(); // files shown to the model clipped at MAX_FILE_CHARS
+  for (let round = 1; round <= MAX_ROUNDS + MAX_REPAIRS; round++) {
     onStatus?.(round === 1 ? 'Thinking…' : repairs && round > 1 ? 'Fixing problems in the proposal…' : `Reading files (round ${round})…`);
     const { reply, raw } = await provider.generate({ system, contents, temperature: settings.temperature, model: settings.model, signal });
     const requested = [...new Set((reply.requestFiles ?? []).map(canon))].filter((p) => !attempted.has(p));
@@ -109,7 +111,8 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
 
     // The model must see a file before it changes it. If it asked for files, or proposed edits to files it was never
     // shown, send the contents and ask again; whatever it proposed blind is discarded, never applied.
-    if (need.length > 0 && round < MAX_ROUNDS) {
+    if (need.length > 0 && reads < MAX_ROUNDS - 1) {
+      reads++;
       contents.push({ role: 'model', parts: [{ text: raw }] });
       const files = need.map((path) => {
         attempted.add(path);
@@ -120,6 +123,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
         filesRead.push(path);
         readNow.push(path);
         const clipped = content.length > MAX_FILE_CHARS;
+        if (clipped) truncated.add(path);
         return {
           path,
           lines: content === '' ? 0 : content.split('\n').length,
@@ -141,7 +145,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
 
     // Dry-run the proposal. Operations the studio cannot apply (missing file text, wrong pin, text not found, ...) go back
     // to the model with the exact reason, so it can resend them — instead of the user seeing a broken proposal.
-    if (ops.length > 0 && repairs < MAX_REPAIRS && round < MAX_ROUNDS) {
+    if (ops.length > 0 && repairs < MAX_REPAIRS) {
       const failed = applyOperations(project, ops).results.filter((r) => !r.ok);
       if (failed.length > 0) {
         repairs++;
@@ -157,10 +161,15 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
     }
 
     // Out of rounds (or nothing needed): keep only operations that are safe to show.
-    const safe = ops.filter((op) => !((op.type === 'write_file' || op.type === 'edit_file') && op.path && blind.includes(canon(op.path))));
+    const clippedWrite = (op: AiOperation) => op.type === 'write_file' && !!op.path && truncated.has(canon(op.path));
+    const safe = ops.filter((op) => !((op.type === 'write_file' || op.type === 'edit_file') && op.path && blind.includes(canon(op.path))) && !clippedWrite(op));
     say();
-    if (safe.length < ops.length) {
-      messages.push({ text: `${ops.length - safe.length} proposed change(s) were dropped because they modify files the assistant was never shown (${blind.join(', ')}). Ask again and it will read them first.`, filesRead: [] });
+    const clippedDropped = ops.filter(clippedWrite);
+    if (clippedDropped.length) {
+      messages.push({ text: `A full rewrite of ${[...new Set(clippedDropped.map((o) => canon(o.path!)))].join(', ')} was dropped: the file is too long to show in full (it was clipped at ${MAX_FILE_CHARS} characters), so replacing it would delete the rest. Ask for a targeted edit instead.`, filesRead: [] });
+    }
+    if (safe.length < ops.length - clippedDropped.length) {
+      messages.push({ text: `${ops.length - clippedDropped.length - safe.length} proposed change(s) were dropped because they modify files the assistant was never shown (${blind.join(', ')}). Ask again and it will read them first.`, filesRead: [] });
     }
     return done(safe);
   }
