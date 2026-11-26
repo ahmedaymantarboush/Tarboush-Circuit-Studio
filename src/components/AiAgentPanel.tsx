@@ -1,3 +1,4 @@
+import { friendlyAiError } from '../services/ai/errors';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Eye, EyeOff, FileText, RefreshCw, Send, Settings, Square, Trash2 } from 'lucide-react';
 import type { CircuitTelemetry, ComponentDefinition, TcsProject } from '../types/circuit';
@@ -369,7 +370,7 @@ export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customCompo
       setMessages((all) => [...all, ...bubbles]);
     } catch (e) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
-      setMessages((m) => [...m, { role: 'assistant', text: aborted ? 'Stopped.' : e instanceof Error ? e.message : String(e), error: true }]);
+      setMessages((m) => [...m, { role: 'assistant', text: aborted ? 'Stopped.' : friendlyAiError(e), error: true }]);
     } finally {
       setBusy('');
       abortRef.current = null;
