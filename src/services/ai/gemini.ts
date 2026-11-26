@@ -19,10 +19,20 @@ export interface GeminiContent {
 
 type FetchLike = typeof fetch;
 
-async function readError(res: Response): Promise<string> {
+/** Server error text can echo the request key. Remove the known key (when long enough to be a key) and key-shaped strings before the text is shown. */
+export function redactSecrets(text: string, apiKey: string): string {
+  let out = text;
+  if (apiKey && apiKey.length >= 8) out = out.split(apiKey).join('[redacted]');
+  return out
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[redacted]')
+    .replace(/\bsk-[0-9A-Za-z_-]{16,}/g, '[redacted]')
+    .replace(/(Bearer\s+)[0-9A-Za-z._~+/=-]+/gi, '$1[redacted]');
+}
+
+async function readError(res: Response, apiKey = ''): Promise<string> {
   try {
     const j = await res.json();
-    return j?.error?.message ?? `HTTP ${res.status}`;
+    return redactSecrets(String(j?.error?.message ?? `HTTP ${res.status}`), apiKey);
   } catch {
     return `HTTP ${res.status}`;
   }
@@ -33,7 +43,7 @@ const headers = (apiKey: string): Record<string, string> => ({ 'content-type': '
 
 export async function listModels(apiKey: string, fetchImpl: FetchLike = fetch, signal?: AbortSignal): Promise<string[]> {
   const res = await fetchImpl(`${GEMINI_BASE}/models?pageSize=200`, { headers: headers(apiKey), signal });
-  if (!res.ok) throw new GeminiError(await readError(res), res.status);
+  if (!res.ok) throw new GeminiError(await readError(res, apiKey), res.status);
   const j = await res.json();
   return (j.models ?? [])
     .filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
@@ -144,13 +154,13 @@ export async function generate(
 
   let res = await call(state.mode);
   while (!res.ok && res.status === 400 && state.mode !== 'none') {
-    const msg = await readError(res.clone());
+    const msg = await readError(res.clone(), settings.apiKey);
     if (!SCHEMA_REJECTED.test(msg) || /api key/i.test(msg)) break;
     state.mode = ORDER[ORDER.indexOf(state.mode) + 1];
     res = await call(state.mode);
   }
   if (!res.ok) {
-    const msg = await readError(res);
+    const msg = await readError(res, settings.apiKey);
     const hint =
       res.status === 400 && /api key/i.test(msg) ? ' — check the key in AI settings'
       : res.status === 429 ? ' — rate limit or quota reached'

@@ -1,5 +1,5 @@
 import type { AiReply } from '../types';
-import { parseReply, GeminiError } from '../gemini';
+import { parseReply, GeminiError, redactSecrets } from '../gemini';
 import { WEB_JSON_ADDENDUM } from '../prompt';
 import type { AiProvider } from '../provider';
 
@@ -12,10 +12,11 @@ export interface OpenAiCompatOptions {
   fetchImpl?: typeof fetch;
 }
 
-async function readError(res: Response): Promise<string> {
+/** The server can echo the Authorization header back in its error text: redact the key before the text is shown. */
+async function readError(res: Response, apiKey = ''): Promise<string> {
   try {
     const j = await res.json();
-    return j?.error?.message ?? (typeof j?.error === 'string' ? j.error : `HTTP ${res.status}`);
+    return redactSecrets(String(j?.error?.message ?? (typeof j?.error === 'string' ? j.error : `HTTP ${res.status}`)), apiKey);
   } catch {
     return `HTTP ${res.status}`;
   }
@@ -40,7 +41,7 @@ export function createOpenAiCompatProvider(o: OpenAiCompatOptions): AiProvider {
         body: JSON.stringify({ model: model ?? o.model, messages, temperature: temperature ?? o.temperature, response_format: { type: 'json_object' }, stream: false }),
       });
       if (!res.ok) {
-        const msg = await readError(res);
+        const msg = await readError(res, o.apiKey ?? '');
         throw new GeminiError(`Model server: ${msg}${res.status === 401 ? ' (check the key)' : res.status === 404 ? ' (model or address not found)' : ''}`, res.status);
       }
       const j = await res.json();
@@ -53,7 +54,7 @@ export function createOpenAiCompatProvider(o: OpenAiCompatOptions): AiProvider {
     },
     async listModels(signal) {
       const res = await f(`${base}/models`, { headers: headers(o.apiKey), signal });
-      if (!res.ok) throw new GeminiError(await readError(res), res.status);
+      if (!res.ok) throw new GeminiError(await readError(res, o.apiKey ?? ''), res.status);
       const j = await res.json();
       return (j.data ?? []).map((m: any) => String(m.id)).sort();
     },

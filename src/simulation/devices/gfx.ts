@@ -33,8 +33,15 @@ export class Gfx {
   textColor = WHITE;
   wrap = true;
 
-  constructor(readonly width = 128, readonly height = 64) {
-    this.px = new Uint8Array(width * height);
+  readonly width: number;
+  readonly height: number;
+
+  /** Surface sides are clamped to 1..1024: a sketch size such as 1e9 must not allocate a giant buffer. */
+  constructor(width = 128, height = 64) {
+    const side = (v: number) => (Number.isNaN(Number(v)) ? 1 : Math.max(1, Math.min(1024, Math.trunc(Number(v)))));
+    this.width = side(width);
+    this.height = side(height);
+    this.px = new Uint8Array(this.width * this.height);
   }
 
   clear() { this.px.fill(0); }
@@ -47,8 +54,15 @@ export class Gfx {
     this.px[i] = c === INVERSE ? this.px[i] ^ 1 : c ? 1 : 0;
   }
 
-  drawFastHLine(x: number, y: number, w: number, c: number = WHITE) { for (let i = 0; i < w; i++) this.drawPixel(x + i, y, c); }
-  drawFastVLine(x: number, y: number, h: number, c: number = WHITE) { for (let i = 0; i < h; i++) this.drawPixel(x, y + i, c); }
+  /** Index range [from, to) of `start + i` that lies inside 0..limit, for i in 0..len. Keeps loops at surface size whatever the sketch passes. */
+  private span(start: number, len: number, limit: number): [number, number] {
+    start = Math.trunc(start); len = Math.trunc(len);
+    if (!Number.isFinite(start) || !Number.isFinite(len) || len <= 0) return [0, 0];
+    return [Math.max(0, -start), Math.min(len, limit - start)];
+  }
+
+  drawFastHLine(x: number, y: number, w: number, c: number = WHITE) { const [a, b] = this.span(x, w, this.width); for (let i = a; i < b; i++) this.drawPixel(x + i, y, c); }
+  drawFastVLine(x: number, y: number, h: number, c: number = WHITE) { const [a, b] = this.span(y, h, this.height); for (let i = a; i < b; i++) this.drawPixel(x, y + i, c); }
 
   drawLine(x0: number, y0: number, x1: number, y1: number, c: number = WHITE) {
     x0 = Math.trunc(x0); y0 = Math.trunc(y0); x1 = Math.trunc(x1); y1 = Math.trunc(y1);
@@ -69,9 +83,11 @@ export class Gfx {
     this.drawFastVLine(x, y, h, c); this.drawFastVLine(x + w - 1, y, h, c);
   }
 
-  fillRect(x: number, y: number, w: number, h: number, c: number = WHITE) { for (let i = 0; i < w; i++) this.drawFastVLine(x + i, y, h, c); }
+  fillRect(x: number, y: number, w: number, h: number, c: number = WHITE) { const [a, b] = this.span(x, w, this.width); for (let i = a; i < b; i++) this.drawFastVLine(x + i, y, h, c); }
 
   drawCircle(cx: number, cy: number, r: number, c: number = WHITE) {
+    r = Math.trunc(r);
+    if (!Number.isFinite(r) || r < 0 || r > 4096) return; // an outline this large lies outside any surface
     let x = r, y = 0, err = 1 - r;
     while (x >= y) {
       for (const [a, b] of [[x, y], [y, x], [-y, x], [-x, y], [-x, -y], [-y, -x], [y, -x], [x, -y]]) this.drawPixel(cx + a, cy + b, c);
@@ -82,7 +98,9 @@ export class Gfx {
   }
 
   fillCircle(cx: number, cy: number, r: number, c: number = WHITE) {
-    for (let dy = -r; dy <= r; dy++) {
+    r = Math.trunc(r); cy = Math.trunc(cy);
+    if (!Number.isFinite(r) || !Number.isFinite(cy) || r < 0) return;
+    for (let dy = Math.max(-r, -cy); dy <= Math.min(r, this.height - 1 - cy); dy++) { // visible rows only
       const half = Math.floor(Math.sqrt(r * r - dy * dy));
       this.drawFastHLine(cx - half, cy + dy, 2 * half + 1, c);
     }
@@ -91,7 +109,8 @@ export class Gfx {
   /** `bitmap`: rows of ceil(w/8) bytes, MSB = leftmost pixel (Arduino PROGMEM bitmap layout). */
   drawBitmap(x: number, y: number, bitmap: ArrayLike<number>, w: number, h: number, c: number = WHITE) {
     const stride = Math.ceil(w / 8);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const [j0, j1] = this.span(y, h, this.height), [i0, i1] = this.span(x, w, this.width);
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
       if ((Number(bitmap[j * stride + (i >> 3)] ?? 0) >> (7 - (i & 7))) & 1) this.drawPixel(x + i, y + j, c);
     }
   }
