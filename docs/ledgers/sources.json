@@ -89,6 +89,46 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Pin names and order for src/parts/ov2640-camera (visual-only). Referenced, not copied; pin names only."
+    },
+    {
+      "name": "RobTillaart GY521 README",
+      "url": "https://github.com/RobTillaart/GY521",
+      "licence": "MIT",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "GY-521 header pin names and order for src/parts/mpu6050-gy521 (visual-only). Nothing copied."
+    },
+    {
+      "name": "Analog Devices DS3231 datasheet",
+      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/DS3231.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin names for src/parts/ds3231-zs042 (visual-only). Referenced, not copied."
+    },
+    {
+      "name": "Elechouse PN532 NFC Module V3 manual",
+      "url": "http://www.elechouse.com/elechouse/images/product/PN532_module_V3/PN532_%20Manual_V3.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header pins and interface switch for src/parts/pn532-elechouse (visual-only). Referenced, not copied."
+    },
+    {
+      "name": "MPU-6000/MPU-6050 datasheet",
+      "url": "https://invensense.tdk.com/wp-content/uploads/2015/02/MPU-6000-Datasheet1.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "MPU-6050 register map and AD0 addressing for src/parts/mpu6050-gy521. Referenced not copied; parameters only."
+    },
+    {
+      "name": "AT24C32 datasheet (Atmel/Microchip AT24C32D)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/doc0336.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "2-byte word address, 32-byte pages, tWR 5 ms for the AT24C32 device on ds3231-zs042. Referenced not copied; parameters only."
     }
   ]
 }

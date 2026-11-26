@@ -1,6 +1,7 @@
 import { workspaceProjects } from 'virtual:workspace-projects';
 import type { TcsProject } from '../types/circuit';
 import { normalizeTcsProject } from './exportService';
+import { IOT_SAMPLE_PROJECTS } from './demoSamplesIot';
 import { assembleAvrBlinkHex, parseIntelHex } from '../simulation/firmwareParsers';
 
 export interface DemoProjectEntry {
@@ -271,7 +272,7 @@ void app_main(void) {
       format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
-      name: 'M5Stack Core ESP-IDF Demo',
+      name: 'M5Stack Core ESP-IDF Controller',
       boards: [
         {
           id: 'm5-core',
@@ -576,7 +577,7 @@ void loop() {
       format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
-      name: 'STM32 BluePill HAL Demo',
+      name: 'STM32 Blue Pill HAL OLED',
       boards: [
         {
           id: 'stm32-1',
@@ -881,7 +882,7 @@ void app_main(void) {
     category: 'Pure Analog SPICE',
     difficulty: 'Intermediate',
     boardFamily: 'No MCU (SPICE)',
-    description: 'Boardless analog circuit testing an interactive potentiometer voltage divider feeding an LM358 Op-Amp.',
+    description: 'Boardless analog circuit with an interactive potentiometer voltage divider feeding an LM358 Op-Amp.',
     project: {
       format: 'tarboush-project',
       version: 1,
@@ -1054,4 +1055,5 @@ void app_main(void) {
       activeBoardId: 'esp-c6',
     },
   },
+  ...IOT_SAMPLE_PROJECTS,
 ];

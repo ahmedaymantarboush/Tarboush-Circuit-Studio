@@ -128,6 +128,7 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
     const right = def.pins.filter((p) => p.side === 'right');
     const top = def.pins.filter((p) => p.side === 'top' && p.x === undefined);
     const interior = def.pins.some((p) => p.x !== undefined);
+    const firstPinY = Math.min(...[...left, ...right].map((p) => pinPos(def, p).y), 999);
     const x0 = left.length ? 22 : 4;
     const x1 = def.width - (right.length ? 22 : 4);
     body = (
@@ -153,7 +154,7 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
         })}
         {top.map((p) => <circle key={p.id} cx={p.offset} cy={3} r={2} fill={INK} />)}
         {!interior && (
-          <text x={(x0 + x1) / 2} y={13} fontSize={8} fill="var(--sym-accent)" fontFamily="monospace" textAnchor="middle" fontWeight={700}>
+          <text x={(x0 + x1) / 2} y={firstPinY - 13 < 9 ? -3 : 13} fontSize={8} fill="var(--sym-accent)" fontFamily="monospace" textAnchor="middle" fontWeight={700}>
             {def.partNumber.slice(0, 16)}
           </text>
         )}
@@ -167,7 +168,9 @@ export const SchematicSymbol: React.FC<Props> = ({ comp, def, props, state, sele
     );
   }
 
-  const label = comp.label ?? comp.id;
+  const rawLabel = String(comp.label ?? comp.id);
+  const maxLabel = Math.max(4, Math.floor(def.width / (8.5 * 0.62)));
+  const label = rawLabel.length > maxLabel ? `${rawLabel.slice(0, maxLabel - 1)}…` : rawLabel;
   const value =
     def.behavior === 'resistor' ? `${props.resistance ?? 220} Ω`
     : def.behavior === 'capacitor' ? `${props.capacitanceUf ?? 10} µF`

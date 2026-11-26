@@ -9,6 +9,9 @@ import type { McuPinDriveState } from './spiceSolver';
 import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './monitor';
 import type { I2cBus } from './devices/i2c';
 import { Gfx } from './devices/gfx';
+import type { SdCard } from './devices/sd';
+import { sdSpiInit, SpiBlockIO } from './sdHost';
+import { mountFat32 } from './fat32';
 import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
 import { getHostFrameSource } from '../services/hostFrames';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
@@ -17,6 +20,8 @@ export interface PeripheralBusCallbacks {
   onSerialOut: (text: string) => void;
   onProtocolEvent: (ev: Omit<ProtocolEvent, 'id' | 'timeMs'>) => void;
   readPinVoltage: (pinIdOrGpio: string | number) => number;
+  /** Re-solve the DC levels with the pin drives as they are right now, so a read straight after pinMode() sees the pull-up. */
+  refreshPinLevels?: () => void;
   readDistanceCm?: () => number;
   readDht?: () => { tempC: number; humidity: number };
   readNfcUid?: () => string | null;
@@ -33,6 +38,10 @@ export interface PeripheralBusCallbacks {
   i2cBus?: (sdaGpio?: number, sclGpio?: number) => I2cBus;
   /** I2S routing to wired microphones / amplifiers. */
   i2sRouter?: () => I2sRouter;
+  /** The SD card wired to this board's SPI bus with CS on the given GPIO (null when not wired/powered). */
+  sdCard?: (csGpio: number, sckGpio?: number, mosiGpio?: number, misoGpio?: number) => SdCard | null;
+  /** Default chip-select GPIO for SD.begin() with no argument (board's SS pin). */
+  sdDefaultCs?: () => number | undefined;
 }
 
 interface Token {
@@ -983,6 +992,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       OUTPUT: 1,
       INPUT: 0,
       INPUT_PULLUP: 2,
+      PN532_MIFARE_ISO14443A: 0,
       GPIO_MODE_DISABLE: 0,
       GPIO_MODE_INPUT: 0,
       GPIO_MODE_OUTPUT: 1,
@@ -1032,6 +1042,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       Serial1: { __serial: 1 },
       Wire: { __wire: 1 },
       SPI: { __spi: 1 },
+      SD: { __sd: 1 },
       GPIO: { __rpiGpio: 1, OUT: 1, IN: 0, BCM: 11, BOARD: 10, HIGH: 1, LOW: 0 },
       machine: { __machine: 1 },
       time: { __time: 1 },
@@ -1061,6 +1072,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       g.set('SSD1306_SWITCHCAPVCC', 2); g.set('SSD1306_EXTERNALVCC', 1); g.set('SCREEN_ADDRESS', 0x3c);
       g.set('M_PI', Math.PI); g.set('PI', Math.PI); g.set('NULL', 0);
       g.set('HEX', 16); g.set('DEC', 10); g.set('OCT', 8); g.set('BIN', 2);
+      g.set('FILE_READ', 0); g.set('FILE_WRITE', 1);
     }
     // ---- esp32-camera driver constants + the board's camera_pins.h macros ----
     FRAME_SIZES.forEach(([n], i) => g.set(`FRAMESIZE_${n}`, i));
@@ -1222,6 +1234,101 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private wireObj: any;
+
+  // ---- SD.h state: one active card per board; volumes cached per physical card ----
+  private sdActiveCard: SdCard | null = null;
+  private sdReady = new Set<SdCard>();
+  private sdVolumes = new Map<SdCard, ReturnType<typeof mountFat32>>();
+
+  private sdVolume() {
+    const card = this.sdActiveCard;
+    if (!card || !this.sdReady.has(card)) return null;
+    let v = this.sdVolumes.get(card);
+    if (!v) {
+      v = mountFat32(new SpiBlockIO(card));
+      this.sdVolumes.set(card, v);
+    }
+    return v;
+  }
+
+  private invokeSd(method: string, args: any[]): any {
+    if (method === 'begin') {
+      const cs = args[0] !== undefined ? Number(args[0]) : (this.callbacks.sdDefaultCs?.() ?? 10);
+      const card = this.callbacks.sdCard?.(cs, args[1] !== undefined ? Number(args[1]) : undefined, args[2] !== undefined ? Number(args[2]) : undefined, args[3] !== undefined ? Number(args[3]) : undefined) ?? null;
+      if (!card) return 0; // no card on those pins: begin fails like the real library
+      this.sdActiveCard = card;
+      if (!this.sdReady.has(card)) {
+        if (!sdSpiInit(card)) return 0;
+        this.sdReady.add(card);
+      }
+      this.callbacks.onProtocolEvent({ bus: 'SPI', boardId: this.board.id, summary: 'SD card init (SDHC, SPI mode)', detail: `CS=GPIO${cs}, FAT32 ${card.blockCount / 2048} MB` });
+      return 1;
+    }
+    const vol = this.sdVolume();
+    if (!vol) return method === 'open' ? { __file: true, valid: false } : 0;
+    if (method === 'exists') return vol.exists(String(args[0] ?? '')) ? 1 : 0;
+    if (method === 'mkdir') {
+      try {
+        vol.mkdir(String(args[0] ?? ''));
+        return 1;
+      } catch {
+        return 0;
+      }
+    }
+    if (method === 'remove') {
+      try {
+        vol.remove(String(args[0] ?? ''));
+        return 1;
+      } catch {
+        return 0;
+      }
+    }
+    if (method === 'open') {
+      const path = String(args[0] ?? '');
+      const write = Number(args[1] ?? 0) === 1; // FILE_WRITE: open for append (Arduino SD semantics)
+      try {
+        if (write) {
+          const existing = vol.exists(path) ? vol.readFile(path) : new Uint8Array(0);
+          return { __file: true, valid: true, vol, path, write: true, buf: Array.from(existing) };
+        }
+        return { __file: true, valid: true, vol, path, write: false, buf: Array.from(vol.readFile(path)), pos: 0 };
+      } catch {
+        return { __file: true, valid: false };
+      }
+    }
+    return 0;
+  }
+
+  private invokeFile(obj: any, method: string, args: any[]): any {
+    if (!obj.valid) return 0;
+    if (method === 'print' || method === 'println' || method === 'write') {
+      if (!obj.write) return 0;
+      const text =
+        method === 'write'
+          ? typeof args[0] === 'number'
+            ? String.fromCharCode(Number(args[0]) & 0xff)
+            : String(args[0] ?? '')
+          : serialFormat(args[0], args[1]) + (method === 'println' ? '\r\n' : '');
+      for (const ch of text) obj.buf.push(ch.charCodeAt(0));
+      return text.length;
+    }
+    if (method === 'flush' || method === 'close') {
+      if (obj.write) obj.vol.writeFile(obj.path, Uint8Array.from(obj.buf));
+      obj.valid = false;
+      return 0;
+    }
+    if (method === 'size') return obj.buf.length;
+    if (method === 'available') return obj.write ? 0 : obj.buf.length - (obj.pos ?? 0);
+    if (method === 'read') {
+      if (obj.write || (obj.pos ?? 0) >= obj.buf.length) return -1;
+      return obj.buf[obj.pos++];
+    }
+    if (method === 'peek') {
+      return obj.write || (obj.pos ?? 0) >= obj.buf.length ? -1 : obj.buf[obj.pos];
+    }
+    if (method === 'name') return obj.path;
+    return 0;
+  }
 
   private i2cWrite(addr: number, bytes: number[], wire?: { sda?: number; scl?: number }): boolean {
     const bus = this.i2cBusFor(wire);
@@ -1817,7 +1924,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return { __ref: true, get: () => this.lookupVar(name, scope), set: (x: unknown) => { this.assignVar(name, x, scope); } };
         }
         if (expr.op === '*' && v && typeof v === 'object' && v.__ref) return v.get();
-        if (expr.op === '!') return v ? 0 : 1;
+        // Arduino File-style handles carry a `valid` flag so `if (!f)` works like the real operator bool
+        if (expr.op === '!') return v && !(typeof v === 'object' && (v as any).valid === false) ? 0 : 1;
         if (expr.op === '-') return -Number(v);
         if (expr.op === '+') return +Number(v);
         if (expr.op === '~') return ~Number(v);
@@ -2279,6 +2387,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           digitalHigh: false,
           pwmDuty: 0,
         });
+        if (mode === 2) this.callbacks.refreshPinLevels?.();
         return 0;
       }
       case 'digitalWrite': {
@@ -2512,6 +2621,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Wire (I2C): real transactions against the devices wired to this board's SDA/SCL
     if (obj.__wire) return this.invokeWire(obj, method, args);
 
+    // SD.h: real SPI transactions into the wired card, FAT on the host side
+    if (obj.__sd) return this.invokeSd(method, args);
+    if (obj.__file) return this.invokeFile(obj, method, args);
+
     // MPU-6050 (jrowberg/ElectronicCats `MPU6050` and `Adafruit_MPU6050`) — every call is an I2C transaction
     if (obj.__mpu6050) return this.invokeMpu(obj, method, args);
 
@@ -2604,6 +2717,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             summary: `PN532 Tag Read UID: ${uid}`,
             detail: 'ISO14443A 106kbps',
           });
+          const bytes = uid.split(':').map((h) => parseInt(h, 16)).filter((n) => !Number.isNaN(n));
+          if (Array.isArray(args[1])) bytes.forEach((v, i) => { args[1][i] = v; });
+          if (args[2] && args[2].__ref) args[2].set(bytes.length);
           return 1;
         }
         return 0;
@@ -2642,16 +2758,68 @@ function applyAssignOp(op: string, cur: any, val: any): any {
 
 function formatPrintf(fmt: string, args: any[]): string {
   let idx = 0;
-  return fmt
-    .replace(/%[+-]?[0-9.]*[dixXufcs]/g, (spec) => {
-      const val = args[idx++];
-      if (val === undefined) return spec;
-      if (spec.endsWith('x')) return Number(val).toString(16);
-      if (spec.endsWith('X')) return Number(val).toString(16).toUpperCase();
-      if (spec.endsWith('f')) return Number(val).toFixed(2);
-      if (spec.endsWith('d') || spec.endsWith('i') || spec.endsWith('u')) return String(Math.trunc(Number(val)));
-      return String(val);
-    })
-    .replace(/\\n/g, '\n')
-    .replace(/\\r/g, '\r');
+  const out = fmt.replace(/%([-+ 0#]*)(\d+)?(?:\.(\d+))?(?:hh|h|ll|l|z|j|t)?([diuxXfFcseEgG%])/g, (spec, flags: string, width?: string, prec?: string, conv?: string) => {
+    if (conv === '%') return '%';
+    const val = args[idx++];
+    if (val === undefined) return spec;
+    const left = flags.includes('-');
+    const plus = flags.includes('+');
+    const space = flags.includes(' ');
+    const zero = flags.includes('0') && !left;
+    const w = width ? Number(width) : 0;
+    let body: string;
+    let numeric = true;
+    let neg = false;
+    const sign = (n: number) => (n < 0 ? '-' : plus ? '+' : space ? ' ' : '');
+    switch (conv) {
+      case 'd': case 'i': case 'u': {
+        const n = Math.trunc(Number(val));
+        neg = n < 0;
+        body = String(Math.abs(n));
+        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        body = sign(n) + body;
+        break;
+      }
+      case 'x': case 'X': {
+        const n = Number(val);
+        body = (n < 0 ? n >>> 0 : Math.trunc(n)).toString(16);
+        if (conv === 'X') body = body.toUpperCase();
+        if (prec !== undefined) body = body.padStart(Number(prec), '0');
+        if (flags.includes('#') && n !== 0) body = (conv === 'X' ? '0X' : '0x') + body;
+        break;
+      }
+      case 'f': case 'F': {
+        const n = Number(val);
+        body = sign(n) + Math.abs(n).toFixed(prec === undefined ? 6 : Number(prec));
+        break;
+      }
+      case 'e': case 'E': {
+        const n = Number(val);
+        body = sign(n) + Math.abs(n).toExponential(prec === undefined ? 6 : Number(prec)).replace(/e([+-])(\d)$/, 'e$10$2');
+        if (conv === 'E') body = body.toUpperCase();
+        break;
+      }
+      case 'g': case 'G': {
+        const n = Number(val);
+        body = sign(n) + String(Number(Math.abs(n).toPrecision(prec === undefined ? 6 : Math.max(1, Number(prec)))));
+        break;
+      }
+      case 'c':
+        numeric = false;
+        body = typeof val === 'number' ? String.fromCharCode(val) : String(val).charAt(0);
+        break;
+      default:
+        numeric = false;
+        body = String(val);
+        if (prec !== undefined) body = body.slice(0, Number(prec));
+    }
+    if (body.length >= w) return body;
+    if (left) return body.padEnd(w, ' ');
+    if (zero && numeric && !(prec !== undefined && 'diuxX'.includes(conv!))) {
+      const signLen = neg || /^[+ ]/.test(body) ? 1 : 0;
+      return body.slice(0, signLen) + body.slice(signLen).padStart(w - signLen, '0');
+    }
+    return body.padStart(w, ' ');
+  });
+  return out.replace(/\\n/g, '\n').replace(/\\r/g, '\r');
 }
