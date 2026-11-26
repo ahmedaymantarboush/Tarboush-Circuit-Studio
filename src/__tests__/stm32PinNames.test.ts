@@ -39,7 +39,9 @@ describe('port pin names in sketches', () => {
       const r = run(board.kind, `void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(${pin.id})); }\nvoid loop(){}`,
         [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
         [wire('a', ['b', vcc.id], ['pot', 'VCC']), wire('c', ['b', gnd.id], ['pot', 'GND']), wire('d', ['b', pin.id], ['pot', 'SIG'])]);
-      expect(r.nums[0]).toBeGreaterThan(1900); expect(r.nums[0]).toBeLessThan(2200);
+      // analogRead full scale of a board: 4095 unless its Arduino core defaults to 10 bits (CH32V003: variant_CH32V003F4.h ADC_RESOLUTION 10)
+      const full = board.kind === 'ch32v003-dev' ? 1023 : 4095;
+      expect(r.nums[0]).toBeGreaterThan(full * 0.46); expect(r.nums[0]).toBeLessThan(full * 0.54);
     });
     it('digitalWrite(name, HIGH) drives that pin and no other', () => {
       const pins = named.filter((p) => p.type === 'gpio' && p.gpioNumber !== 0 && p.id !== 'PC13');

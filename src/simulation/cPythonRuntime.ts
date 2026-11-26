@@ -1954,6 +1954,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.structTypes = parser.types;
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
+    if (this.boardDef.kind === 'ch32v003-dev') this.adcReadBits = 10; // openwch variant_CH32V003F4.h: #define ADC_RESOLUTION 10; wiring_analog.h: analogRead default is 10 bits (0..1023); the chip has one 10-bit ADC
     if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     this.initBuiltInConstants();
     // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
