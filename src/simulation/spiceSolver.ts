@@ -367,9 +367,9 @@ export function solveCircuitElectricalNetwork(
 ): CircuitTelemetry {
   const isFirstFrame = memory.simTimeSec === 0;
   if (!options.dcOp) {
-    const wantsDcOp =
+    const wantsDcOp = !options.powerProbe && (
       options.reinitFromDcOp === true ||
-      (isFirstFrame && project.simulation?.startFromDcOperatingPoint === true);
+      (isFirstFrame && project.simulation?.startFromDcOperatingPoint === true));
     if (wantsDcOp) {
       // SPICE-style operating point: capacitors open, NR to convergence, states snap to it.
       solveCircuitElectricalNetwork(project, mcuPinDrives, memory, dtSec, customBoards, customComponents, { ...options, dcOp: true });
@@ -521,10 +521,14 @@ export function solveCircuitElectricalNetwork(
   const gatedSensors = [...compMap.values()].filter(({ comp, def }) => def.behavior === 'analog-sensor' && SENSOR_SUPPLY[comp.kind]);
   const runProbe = (extra: SolveOptions) => {
     probeStats.solves++;
-    return solveCircuitElectricalNetwork(project, mcuPinDrives, {
-      capacitorVoltages: { ...memory.capacitorVoltages }, diodeVoltages: { ...memory.diodeVoltages }, capacitorCurrents: { ...memory.capacitorCurrents },
-      inductorCurrents: { ...memory.inductorCurrents }, inductorVoltages: { ...memory.inductorVoltages }, simTimeSec: memory.simTimeSec - dtSec, behaviors: {},
-    }, dtSec, customBoards, customComponents, { ...options, dcOp: false, reinitFromDcOp: false, neopixelPixels: undefined, powerProbe: true, ...extra });
+    // A full copy of the real state (reactive, junction, 555 latch, op-amp rails, adaptive step), so the probe is the same transient step; behaviours are not copied.
+    const clone: SpiceMemoryState = { ...memory, behaviors: {} };
+    for (const k of Object.keys(clone) as Array<keyof SpiceMemoryState>) {
+      const val = clone[k];
+      if (k !== 'behaviors' && val && typeof val === 'object') (clone as unknown as Record<string, unknown>)[k] = { ...(val as object) };
+    }
+    clone.simTimeSec = options.dcOp ? memory.simTimeSec : memory.simTimeSec - dtSec;
+    return solveCircuitElectricalNetwork(project, mcuPinDrives, clone, dtSec, customBoards, customComponents, { ...options, dcOp: !!options.dcOp, reinitFromDcOp: false, neopixelPixels: undefined, powerProbe: true, ...extra });
   };
   let probeAT: CircuitTelemetry | undefined;
   let probeBT: CircuitTelemetry | undefined;

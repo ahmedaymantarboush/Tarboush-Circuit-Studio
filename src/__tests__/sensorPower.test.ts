@@ -245,3 +245,84 @@ describe('Security round 2: extra coverage for probe sharing', () => {
     expect(calls.n).toBe(plain);
   });
 });
+
+describe('Security round 3: the probe uses the full real state, startup cost is pinned, probes never touch real memory', () => {
+  const timerRig = (trig: number) => circuit([
+    { id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'x', kind: 'power-5v', props: { voltage: trig } },
+    { id: 't', kind: 'ne555' }, { id: 's', kind: 'lm35', props: { temperatureC: 25 } },
+  ] as never, [
+    wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['v', 'OUT'], ['t', 'RESET']), wire('3', ['g', 'GND'], ['t', 'GND']),
+    wire('4', ['x', 'OUT'], ['t', 'TRIG']), wire('5', ['x', 'OUT'], ['t', 'THRES']),
+    wire('6', ['t', 'OUT'], ['s', 'VCC']), wire('7', ['s', 'GND'], ['g', 'GND']),
+  ]);
+  it('a 555 latched high by TRIG low keeps powering an LM35 from OUT when TRIG/THRES sit at 2.5 V (latch is cloned into the probe)', () => {
+    const mem = createSpiceMemory();
+    const t1: any = solveCircuitElectricalNetwork(timerRig(0), {}, mem, 0.02, [], []);
+    expect(t1.nodeVoltages['t:OUT']).toBeGreaterThan(3.5);
+    const t2: any = solveCircuitElectricalNetwork(timerRig(2.5), {}, mem, 0.02, [], []);
+    expect(t2.nodeVoltages['t:OUT']).toBeGreaterThan(3.5);
+    expect(near(t2.nodeVoltages['s:OUT'], 0.25, 0.02)).toBe(true);
+    expect((t2.faults ?? []).map((f: any) => f.id)).not.toContain('sensor-unpowered-s');
+  });
+  it('a Schmitt-trigger op-amp output that stays high on its hysteresis keeps powering an LM35 across frames (opamp rails are cloned)', () => {
+    const rig = (inp: number) => circuit([
+      { id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'x', kind: 'power-5v', props: { voltage: inp } }, { id: 'rf', kind: 'power-5v', props: { voltage: 2.5 } },
+      { id: 'o', kind: 'lm358' }, { id: 'r1', kind: 'resistor', props: { resistance: 10000 } }, { id: 'r2', kind: 'resistor', props: { resistance: 100000 } }, { id: 's', kind: 'tmp36', props: { temperatureC: 25 } },
+    ] as never, [
+      wire('1', ['v', 'OUT'], ['o', 'VCC']), wire('2', ['g', 'GND'], ['o', 'GND']), wire('3', ['x', 'OUT'], ['r1', 'A']), wire('4', ['r1', 'B'], ['o', 'IN1+']), wire('5', ['o', 'OUT1'], ['r2', 'A']), wire('6', ['r2', 'B'], ['o', 'IN1+']),
+      wire('7', ['rf', 'OUT'], ['o', 'IN1-']), wire('8', ['o', 'OUT1'], ['s', 'VCC']), wire('9', ['s', 'GND'], ['g', 'GND']),
+    ]);
+    const mem = createSpiceMemory();
+    let t: any;
+    for (let i = 0; i < 4; i++) t = solveCircuitElectricalNetwork(rig(3), {}, mem, 0.02, [], []);
+    expect(t.nodeVoltages['o:OUT1']).toBeGreaterThan(3.4);
+    for (let i = 0; i < 4; i++) t = solveCircuitElectricalNetwork(rig(2.45), {}, mem, 0.02, [], []);
+    expect(t.nodeVoltages['o:OUT1']).toBeGreaterThan(3.4);
+    expect(near(t.nodeVoltages['s:OUT'], 0.75, 0.02)).toBe(true);
+  });
+  const withDcStart = (p: any) => { p.simulation = { ...(p.simulation ?? {}), startFromDcOperatingPoint: true }; return p; };
+  it('pinned exception: with startFromDcOperatingPoint the first public solve qualifies power twice (DC pass, then transient pass), 4 probes; later frames 2', () => {
+    const proj = withDcStart(relayRigForCount());
+    const mem = createSpiceMemory();
+    const b = probeStats.solves;
+    solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], []);
+    expect(probeStats.solves - b).toBe(4);
+    const b2 = probeStats.solves;
+    solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], []);
+    expect(probeStats.solves - b2).toBe(2);
+  });
+  it('pinned exception: reinitFromDcOp costs the same 4 probes on that frame', () => {
+    const proj = relayRigForCount();
+    const mem = createSpiceMemory();
+    solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], []);
+    const b = probeStats.solves;
+    solveCircuitElectricalNetwork(proj, {}, mem, 0.02, [], [], { reinitFromDcOp: true });
+    expect(probeStats.solves - b).toBe(4);
+  });
+  it('a powered sensor never changes the rest of the circuit: RC charge curve and a free-running 555 match the same circuit without the sensor, frame by frame', () => {
+    const rc = (withSensor: boolean) => {
+      const comps: object[] = [{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 100 } }, { id: 'l', kind: 'resistor', props: { resistance: 100 } }];
+      const ws = [wire('1', ['v', 'OUT'], ['r', 'A']), wire('2', ['r', 'B'], ['c', 'A']), wire('3', ['c', 'B'], ['g', 'GND']), wire('4', ['r', 'B'], ['l', 'A']), wire('5', ['l', 'B'], ['g', 'GND'])];
+      if (withSensor) { comps.push({ id: 's', kind: 'lm35' }); ws.push(wire('6', ['v', 'OUT'], ['s', 'VCC']), wire('7', ['s', 'GND'], ['g', 'GND'])); }
+      return circuit(comps as never, ws);
+    };
+    const a = run(rc(false), 30, 0.01).trace, b = run(rc(true), 30, 0.01).trace;
+    for (let i = 0; i < a.length; i++) expect(Math.abs((a[i] as any).nodeVoltages['c:A'] - (b[i] as any).nodeVoltages['c:A'])).toBeLessThan(1e-6);
+    const osc = (withSensor: boolean) => {
+      const comps: object[] = [{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v' }, { id: 't', kind: 'ne555' }, { id: 'ra', kind: 'resistor', props: { resistance: 1000 } }, { id: 'rb', kind: 'resistor', props: { resistance: 10000 } }, { id: 'c', kind: 'capacitor-ceramic', props: { capacitanceUf: 10 } }];
+      const ws = [wire('1', ['v', 'OUT'], ['t', 'VCC']), wire('2', ['v', 'OUT'], ['t', 'RESET']), wire('3', ['g', 'GND'], ['t', 'GND']), wire('4', ['v', 'OUT'], ['ra', 'A']), wire('5', ['ra', 'B'], ['t', 'DISCH']), wire('6', ['t', 'DISCH'], ['rb', 'A']), wire('7', ['rb', 'B'], ['t', 'THRES']), wire('8', ['t', 'THRES'], ['t', 'TRIG']), wire('9', ['t', 'TRIG'], ['c', 'A']), wire('10', ['c', 'B'], ['g', 'GND'])];
+      if (withSensor) { comps.push({ id: 's', kind: 'lm35' }); ws.push(wire('11', ['v', 'OUT'], ['s', 'VCC']), wire('12', ['s', 'GND'], ['g', 'GND'])); }
+      return circuit(comps as never, ws);
+    };
+    const oa = run(osc(false), 300, 0.01).trace, ob = run(osc(true), 300, 0.01).trace;
+    for (let i = 0; i < oa.length; i++) {
+      expect(Math.abs((oa[i] as any).nodeVoltages['t:OUT'] - (ob[i] as any).nodeVoltages['t:OUT'])).toBeLessThan(1e-6);
+      expect(Math.abs((oa[i] as any).nodeVoltages['c:A'] - (ob[i] as any).nodeVoltages['c:A'])).toBeLessThan(1e-6);
+    }
+  });
+});
+function relayRigForCount() {
+  const comps: object[] = [{ id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'g', kind: 'power-gnd' }, { id: 'ry', kind: 'relay-1ch', props: { activeLow: true } }, { id: 's', kind: 'lm35', props: { temperatureC: 25 } }];
+  const ws = [wire('1', ['v', 'OUT'], ['ry', 'VCC']), wire('2', ['g', 'GND'], ['ry', 'GND']), wire('3', ['v', 'OUT'], ['s', 'VCC']), wire('4', ['s', 'GND'], ['g', 'GND']), wire('5', ['s', 'OUT'], ['ry', 'IN'])];
+  return circuit(comps as never, ws);
+}
