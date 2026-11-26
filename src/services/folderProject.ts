@@ -50,10 +50,9 @@ function sortDeep(v: unknown): unknown {
   return v;
 }
 
-/** Canonical text: fixed top-level order, nested keys sorted, 2 spaces, trailing newline. `hostDevices` is never written (machine specific). */
+/** Canonical text: fixed top-level order, nested keys sorted, 2 spaces, trailing newline. `hostDevices` (the user's chosen camera, microphone, speaker) is saved with the project. */
 export function serializeFolderProject(project: TcsProject, exportedAt: string): string {
-  const { hostDevices: _drop, ...rest } = project as TcsProject & { hostDevices?: unknown };
-  const withTime = { ...rest, fileGroups: {}, exportedAt } as Record<string, unknown>;
+  const withTime = { ...project, fileGroups: {}, exportedAt } as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of TOP_ORDER) if (k in withTime && withTime[k] !== undefined) out[k] = sortDeep(withTime[k]);
   for (const k of Object.keys(withTime).filter((k) => !TOP_ORDER.includes(k)).sort()) if (withTime[k] !== undefined) out[k] = sortDeep(withTime[k]);

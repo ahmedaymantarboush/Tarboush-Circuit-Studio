@@ -80,7 +80,7 @@ describe('folder IPC', () => {
   it('mkdir, remove and rename are confined to the root, refuse .git and node_modules, and never show a real path', async () => {
     const { call } = rig(); picked = proj; const { data: { rootId } } = await call('folder:pick');
     expect((await call('folder:mkdir', { rootId, path: 'newdir/inner' })).ok).toBe(true);
-    for (const bad of ['../x', '/abs', '.git/x', 'a/node_modules/b', '']) {
+    for (const bad of ['../x', '/abs', '.git/x', 'a/node_modules/b', '', '.', './', './/']) {
       for (const r of [await call('folder:mkdir', { rootId, path: bad }), await call('folder:remove', { rootId, path: bad }), await call('folder:rename', { rootId, from: bad, to: 'z' }), await call('folder:rename', { rootId, from: 'newdir', to: bad })]) {
         expect(r.ok).toBe(false); expect(JSON.stringify(r)).not.toContain(tmp);
       }
