@@ -68,7 +68,7 @@ interface Token {
 }
 
 type ExprNode =
-  | { kind: 'num'; value: number; float?: boolean; long?: boolean }
+  | { kind: 'num'; value: number; float?: boolean; long?: boolean; single?: boolean }
   | { kind: 'str'; value: string }
   | { kind: 'chr'; value: number }
   | { kind: 'id'; name: string }
@@ -84,7 +84,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind; ptr?: boolean; dbl?: boolean }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -486,8 +486,9 @@ function tokenizeC(code: string): Token[] {
         while (i < code.length && /[0-9.]/.test(code[i])) num += code[i++];
       }
       let longSuffix = false;
-      while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[lL]/.test(code[i])) longSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
-      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}) });
+      let floatSuffix = false;
+      while (i < code.length && /[uUlLfF]/.test(code[i])) { if (/[lL]/.test(code[i])) longSuffix = true; if (/[fF]/.test(code[i]) && !/^0[xXbB]/.test(num)) floatSuffix = true; i++; } // strip C suffixes (L is remembered: the literal is long)
+      tokens.push({ type: 'num', value: num, line, ...(longSuffix ? { long: true } : {}), ...(floatSuffix ? { single: true } : {}) });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -864,14 +865,14 @@ class CParser {
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
-        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}) });
+        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(restPlain && typeWords.includes('double') ? { dbl: true } : {}) });
       }
     }
     this.match(';');
     const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('signed') && !typeWords.includes('*') && !dims.present;
     const scalar = !dims.present && !typeWords.includes('*');
     const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
-    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(rest.length ? { rest } : {}) };
+    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(typeWords.includes('*') && !dims.present ? { ptr: true } : {}), ...(scalar && typeWords.includes('double') ? { dbl: true } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   /** struct / union / enum definitions, with typedef. Registers the type; enums become int constants. */
@@ -1257,7 +1258,7 @@ class CParser {
       else if (t.value.startsWith('0b') || t.value.startsWith('0B')) val = parseInt(t.value.slice(2), 2);
       else val = parseFloat(t.value);
       const isFloat = !/^0[xXbB]/.test(t.value) && /[.eE]|[fF]$/.test(t.value);
-      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(t.long ? { long: true } : {}) };
+      return { kind: 'num', value: Number.isFinite(val) ? val : 0, ...(isFloat ? { float: true } : {}), ...(isFloat && (t as any).single ? { single: true } : {}), ...(t.long ? { long: true } : {}) };
     }
     if (t.type === 'str') {
       if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
@@ -1383,7 +1384,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private ledcPinChannel = new Map<number, number>(); // pin -> channel (core 3.x ledcAttach)
   private adcAtten = new Map<string, number>();
   private adcDefaultAtten = 3;
-  private adcReadBits = 12;
+  private adcReadBits = 12; // arduino-pico defaults to 10 (set in the constructor path for rp2040)
   private idfAdcBits = 12;
   private oneshotBits = new Map<string, number>();
   private rngState: number | null = null;
@@ -1445,6 +1446,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const topLevel = parser.parseProgram();
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
+    if (/^rp2040/.test(this.boardDef.kind)) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     this.initBuiltInConstants();
     // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
     for (const issue of this.languageMode === 'micropython' ? [] : parser.issues.slice(0, 5)) {
@@ -1465,6 +1467,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (stmt.isChar) this.globalScope.set(`\u0000char:${stmt.name}`, true);
         if (stmt.ty) this.globalScope.set(`\u0000ty:${stmt.name}`, stmt.ty);
         if (stmt.wk) this.globalScope.set(`\u0000wk:${stmt.name}`, stmt.wk);
+        if (stmt.dbl) this.globalScope.set(`\u0000dbl:${stmt.name}`, true);
         this.userGlobals.add(stmt.name);
       }
     }
@@ -1612,6 +1615,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       time: { __time: 1 },
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
+    // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
+    for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
+    if (/^rp2040/.test(this.boardDef.kind)) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
+    // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
+    if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);
     // compile-time macros used by RTClib examples
     {
       const now = new Date();
@@ -1978,13 +1986,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** Bytes of a value as stored by EEPROM.put: ints little-endian at their C width, floats as IEEE single. */
   private eepromBytes(v: unknown, size: number, isFloat: boolean): number[] {
-    if (isFloat && size === 4) { const dv = new DataView(new ArrayBuffer(4)); dv.setFloat32(0, Number(v), true); return [0, 1, 2, 3].map((i) => dv.getUint8(i)); }
+    if (isFloat && (size === 4 || size === 8)) { const dv = new DataView(new ArrayBuffer(size)); if (size === 8) dv.setFloat64(0, Number(v), true); else dv.setFloat32(0, Number(v), true); return Array.from({ length: size }, (_, i) => dv.getUint8(i)); }
     const n = Math.trunc(Number(v instanceof CChar ? v.num() : v)) >>> 0;
     return Array.from({ length: size }, (_, i) => (i < 4 ? (n >>> (8 * i)) & 0xff : 0));
   }
 
   private eepromValue(bytes: number[], size: number, isFloat: boolean, wk: ValKind | undefined): number {
-    if (isFloat && size === 4) { const dv = new DataView(new ArrayBuffer(4)); bytes.forEach((b, i) => dv.setUint8(i, b)); return dv.getFloat32(0, true); }
+    if (isFloat && (size === 4 || size === 8)) { const dv = new DataView(new ArrayBuffer(size)); bytes.forEach((b, i) => dv.setUint8(i, b)); return size === 8 ? dv.getFloat64(0, true) : dv.getFloat32(0, true); }
     let n = 0;
     for (let i = Math.min(size, 4) - 1; i >= 0; i--) n = (n << 8) | bytes[i];
     n >>>= 0;
@@ -1996,7 +2004,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'begin': {
         if (this.boardDef.family === 'avr8') return 0;
         const size = Math.trunc(Number(args[0] ?? 0));
-        if (!(size > 0 && size <= 4096)) { this.eepromNote('eeprom-begin', `EEPROM.begin(${size}) failed`, 'ESP32 EEPROM size must be 1..4096. begin returned false.'); return 0; }
+        if (!(size > 0)) { this.eepromNote('eeprom-begin', `EEPROM.begin(${size}) failed`, 'ESP32 EEPROM.begin needs a size above 0 (arduino-esp32 EEPROM.cpp returns false for 0). begin returned false.'); return 0; }
         if (!this.eepromMem || this.eepromMem.length !== size) { const old = this.eepromMem; this.eepromMem = new Uint8Array(size).fill(0xff); if (old) this.eepromMem.set(old.subarray(0, Math.min(old.length, size))); }
         this.eepromBegun = true;
         return 1;
@@ -2029,14 +2037,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const cur = this.lookupVar(node.name, scope);
       const isCh = scope.has(`\u0000char:${node.name}`) || this.globalScope.has(`\u0000char:${node.name}`);
       isFloat = this.varType(node.name, scope) === 'f';
-      size = isFloat ? 4 : sz;
+      const isDbl = this.boardDef.family !== 'avr8' && (scope.has(`\u0000dbl:${node.name}`) || this.globalScope.has(`\u0000dbl:${node.name}`)); // double is 8 bytes on ESP32, 4 on AVR
+      size = isFloat ? (isDbl ? 8 : 4) : sz;
       if (typeof cur === 'object' && cur !== null && !(cur instanceof CChar)) size = undefined; // struct or array
       const k = `\u0000wk:${node.name}`;
       wk = (scope.has(k) ? scope.get(k) : this.globalScope.get(k)) as ValKind | undefined;
       if (isCh) wk = 'i8';
     } else if (method === 'put' && node.kind === 'num') {
       isFloat = !!node.float;
-      size = isFloat ? 4 : node.long ? 4 : this.intBits / 8;
+      size = isFloat ? (this.boardDef.family !== 'avr8' && !node.single ? 8 : 4) : node.long ? 4 : this.intBits / 8; // an unsuffixed 1.5 is a double
     } else if (method === 'put' && node.kind === 'chr') size = 1;
     if (size === undefined) return undefined;
     if (method === 'put') {
@@ -2504,6 +2513,35 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return b === 12 ? raw12 : b < 12 ? raw12 >> (12 - b) : raw12 << (b - 12);
   }
 
+  /**
+   * analogRead(pin) pin resolution. AVR core: a number at or above A0's pin number is A0+n, a small number is the channel itself
+   * (analogRead(2) reads A2, not digital pin 2). ESP32: the argument is a GPIO number and must be an ADC pin. Anything else
+   * gives a loud notice and 0 (real hardware reads an unrelated channel or logs an error).
+   */
+  private analogReadPinNumber(arg: number): number | null {
+    const pins = this.boardDef.pins;
+    if (this.boardDef.family === 'avr8') {
+      const a0 = pins.find((p) => p.adcChannel === 0 && p.type === 'adc');
+      const first = a0?.gpioNumber ?? 14;
+      const ch = arg >= first ? arg - first : arg;
+      const hit = pins.find((p) => p.adcChannel === ch && p.gpioNumber !== undefined); // A4/A5 are typed i2c on the Uno but are ADC channels 4 and 5
+      if (hit) return hit.gpioNumber as number;
+    } else if (this.isPico()) {
+      // arduino-pico wiring_analog.cpp: only GPIO 26..29 are accepted; 0..3 is "Illegal analogRead pin" and returns 0. GPIO29 (VSYS/3 on a Pico) is not on the catalog pin list.
+      const hit = pins.find((p) => p.gpioNumber === arg && p.adcChannel !== undefined);
+      if (hit) return arg;
+      if (arg === 29) { this.eepromNote('adc-pico-29', 'analogRead(29) (A3, VSYS/3) is not modelled', 'GPIO29 reads VSYS divided by 3 on a Pico. The simulator returns 0.'); return null; }
+    } else {
+      const hit = pins.find((p) => p.gpioNumber === arg && p.adcChannel !== undefined);
+      if (hit) return arg;
+    }
+    this.eepromNote(`adc-pin-${arg}`, `analogRead(${arg}) is not an analog input on ${this.boardDef.name}`, 'The simulator returns 0. Real hardware reads an unrelated channel (AVR) or logs an error (ESP32). Use an A-pin (AVR) or an ADC-capable GPIO (ESP32).');
+    return null;
+  }
+
+  private isPico(): boolean { return /^rp2040/.test(this.boardDef.kind); }
+  private isEsp8266(): boolean { return /esp8266|wemos-d1/.test(this.boardDef.kind); }
+
   private readAnalogRaw(pinOrChan: number): number {
     return this.scaleAdcBits(this.readAnalogRaw12(pinOrChan), this.adcReadBits);
   }
@@ -2836,6 +2874,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
     if (stmt.wk) (scope as Scope).declare(`\u0000wk:${stmt.name}`, stmt.wk);
     if (stmt.ptr) (scope as Scope).declare(`\u0000ptr:${stmt.name}`, true);
+    if (stmt.dbl) (scope as Scope).declare(`\u0000dbl:${stmt.name}`, true);
   }
 
   private intBits = 32;
@@ -3641,8 +3680,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'digitalRead':
         return this.readGpioDigital(Number(args[0]));
-      case 'analogRead':
-        return this.readAnalogRaw(Number(args[0]));
+      case 'analogRead': {
+        if (this.isEsp8266()) {
+          // esp8266 core_esp8266_wiring_analog.cpp: pin 17 (A0) or 0 reads the ADC (10 bit); any other pin is digitalRead(pin) * 1023.
+          const a = Number(args[0]);
+          if (a === 17 || a === 0) return this.scaleAdcBits(this.readAnalogRaw12(17), 10);
+          return this.readGpioDigital(a) ? 1023 : 0;
+        }
+        const ap = this.analogReadPinNumber(Number(args[0]));
+        return ap === null ? 0 : this.readAnalogRaw(ap);
+      }
       case 'analogWrite': {
         const pin = Number(args[0]);
         const duty = Math.max(0, Math.min(1, Number(args[1]) / 255));
@@ -4049,7 +4096,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // ---- chip info ----
       case 'getCpuFrequencyMhz': return this.boardDef.clockMhz;
       // ---- ADC (Arduino) ----
-      case 'analogReadResolution': case 'analogSetWidth': this.adcReadBits = Math.max(1, Math.min(16, n(0))); return 0;
+      case 'analogReadResolution': case 'analogSetWidth':
+        if (this.boardDef.family === 'avr8') { this.eepromNote('adc-res-avr', `${name}() does not exist on classic AVR boards`, 'The Uno, Nano and Mega cores have a fixed 10 bit analogRead; this call does not compile on real hardware. The simulator ignores it.'); return 0; }
+        this.adcReadBits = Math.max(1, Math.min(16, n(0))); return 0;
       case 'analogSetAttenuation': this.adcDefaultAtten = Math.max(0, Math.min(3, n(0))); this.adcAtten.clear(); return 0;
       case 'analogSetPinAttenuation': this.adcAtten.set(this.adcPin(n(0))?.id ?? String(n(0)), Math.max(0, Math.min(3, n(1)))); return 0;
       case 'analogReadMilliVolts': {
