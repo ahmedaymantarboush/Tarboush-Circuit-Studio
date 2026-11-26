@@ -3,6 +3,8 @@
 // Pure ESM, no node: imports, so it runs in a Worker, the renderer or Node.
 // Accuracy label for everything electrical here: generic-model (logic thresholds, linear ADC), see README.
 
+import { uartFrameEdges } from './uartPad.mjs';
+
 export const pinKey = (boardId, pin) => `${boardId}:GPIO${pin}`;
 
 // VIH/VIL as fractions of VDD. Source: ESP32-S3 Series Datasheet, DC Characteristics (3.3 V, 25 C):
@@ -22,6 +24,20 @@ export function voltsToLogic(volts, prev, vdd = 3.3) {
 /** Linear volts -> 12-bit count. APPROXIMATION: ignores attenuation, calibration curve and noise of the real SAR ADC. */
 export function voltsToAdcRaw(volts, vref = 3.3) {
   return Math.max(0, Math.min(4095, Math.round((volts / vref) * 4095)));
+}
+
+/**
+ * ESP32-S3 measurable input range per attenuation setting, in mV: 0 dB, 2.5 dB, 6 dB, 12 dB. Source: ESP-IDF ESP32-S3 ADC doc
+ * (https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32s3/api-reference/peripherals/adc.html) and, for 12 dB, the ESP FAQ
+ * (0 ~ 3100 mV). Classic ESP32 and C3 ranges differ and were not checked.
+ */
+export const S3_ADC_RANGE_MV = [950, 1250, 1750, 3100];
+
+/** Volts at the pad -> ADC count for the S3: full scale is the attenuation range, saturating above it. No calibration curve, no noise. generic-model. */
+export function voltsToAdcRawS3(volts, { atten = 3, bits = 12 } = {}) {
+  const fullScaleV = S3_ADC_RANGE_MV[Math.max(0, Math.min(3, atten))] / 1000;
+  const max = 2 ** bits - 1;
+  return Math.max(0, Math.min(max, Math.round((volts / fullScaleV) * max)));
 }
 
 /**
@@ -56,8 +72,9 @@ export function dutyFromEdges(edges, start, end, startLevel) {
  * Synchronous on purpose: the same object runs inside the Worker, and the main-thread proxy (see README) caches getPinDrives().
  */
 export class Esp32PinRunner {
-  constructor({ emu, boardId, outputPins = [], inputPins = [], vdd = 3.3, readPinVoltage = () => 0, bitBangMinEdges = 4 }) {
-    Object.assign(this, { emu, boardId, outputPins, inputPins, vdd, readPinVoltage, bitBangMinEdges });
+  constructor({ emu, boardId, outputPins = [], inputPins = [], adcPins = [], vdd = 3.3, readPinVoltage = () => 0, bitBangMinEdges = 4 }) {
+    Object.assign(this, { emu, boardId, outputPins, inputPins, adcPins, vdd, readPinVoltage, bitBangMinEdges });
+    this.atten = new Map(); // per ADC pin, 0..3; the firmware's own setting is not readable from the emulator, so the host sets it
     this.pins = [...new Set([...outputPins, ...inputPins])];
     this.logic = new Map();   // last logic level applied per input pin
     this.last = new Map();    // last known output level per pin (for the duty estimate)
@@ -65,7 +82,12 @@ export class Esp32PinRunner {
     this.emu.observe(true);
     this._refresh([], this.emu.cycles(), this.emu.cycles());
   }
+  /** Attenuation of one ADC pad (0 0 dB, 1 2.5 dB, 2 6 dB, 3 12 dB). Default 12 dB. */
+  setAttenuation(pin, atten) { this.atten.set(pin, atten); }
+  /** Edges the console UART would put on its TX pad for these bytes, starting at the emulator's current cycle. generic-model: synthesized from bytes. */
+  uartTxEdges(bytes, baud, opts = {}) { return uartFrameEdges(bytes, baud, { hz: this.emu.hz, startCycle: this.emu.cycles(), ...opts }); }
   step(dtMs) {
+    for (const pin of this.adcPins) this.emu.setAdcRaw(pin, voltsToAdcRawS3(this.readPinVoltage(pin), { atten: this.atten.get(pin) ?? 3 }));
     for (const pin of this.inputPins) {
       const prev = this.logic.get(pin);
       const lv = voltsToLogic(this.readPinVoltage(pin), prev, this.vdd);
