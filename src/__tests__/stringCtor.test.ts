@@ -14,6 +14,7 @@ function run(board: string, body: string, globals = '') {
 }
 const uno = (b: string, g = '') => run('arduino-uno', b, g);
 const esp = (b: string) => run('esp32-s3', b);
+const pico = (k: string, b: string) => run(k, b);
 
 describe('String() constructor', () => {
   it('int, negative int, string, char, float, char array', () => {
@@ -120,5 +121,11 @@ describe('uninitialised String, abs, struct member +=, round per core', () => {
   it('round: AVR macro returns a long (3), arduino-esp32 uses std::round (a double: 3.00)', () => {
     expect(uno('Serial.println(round(2.5)); Serial.println(round(-2.5));').out).toEqual(['3', '-3']);
     expect(esp('Serial.println(round(2.5)); Serial.println(round(-2.5)); long r = round(2.5); Serial.println(r);').out).toEqual(['3.00', '-3.00', '3']);
+  });
+  it.each(['rp2040-pico', 'rp2040-pico-w', 'rp2350-pico2', 'xiao-rp2040', 'badger-2350'])('round on %s is arduino-pico std::round (a double)', (k) => {
+    expect(pico(k, 'Serial.println(round(2.5)); long r = round(2.5); Serial.println(r);').out).toEqual(['3.00', '3']);
+  });
+  it('SPISettings(...) on Pico and ESP32 gives no notice', () => {
+    for (const k of ['rp2040-pico', 'esp32-s3']) expect(pico(k, 'SPI.begin(); SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0)); SPI.endTransaction();').notices).toEqual([]);
   });
 });
