@@ -24,11 +24,11 @@ Forward: a Shockley junction with Vf 0.7 V at 5 mA (shared diode default, n 1.8 
 - `src/__tests__/zenerCard.test.ts` - "dynamic resistance between 25 mA and 49 mA is ZZT 7 ohm typ, within 1 ohm".
 - `src/__tests__/zenerCard.test.ts` - "forward at about 200 mA stays at or below the sheet maximum VF 1.2 V".
 - `src/__tests__/zenerCard.test.ts` - "catalog specs: VZ 5.1 V at 49 mA, Ptot 1300 mW (not 1 W), IZM 178 mA".
-- `src/__tests__/golden/circuits.test.ts` - "zener 1N4733A reverse breakdown: 12 V through 1k (about 6.9 mA) clamps the cathode at 5.1 V - (49 - 6.9) mA x 7 ohm = 4.81 V (sheet: 5.1 V at 49 mA, ZZT 7 ohm)".
+- `src/__tests__/golden/circuits.test.ts` - "zener 1N4733A reverse breakdown: 12 V through 1k (about 6.9 mA) gives 5.1 V - (49 - 6.9) mA x 7 ohm = 4.81 V. DERIVED ..." (a model-derived value, not a sheet value).
 
 ## Known limits
 
-- Linear breakdown above the knee only: the sheet's soft knee (ZZK 550 ohm at 1 mA) is not modelled, so below about 1 mA the model is a little stiffer than the real part. Tolerance (5 percent), temperature coefficient and leakage (IR 10 uA at 1 V) are not modelled.
+- Linear breakdown above the knee only: the model is a straight line through the sheet's two numbers (5.1 V at 49 mA, ZZT 7 ohm). Away from 49 mA it is an extrapolation, not a sheet value: at 6.9 mA it gives 4.81 V and at 1 mA 4.76 V, and the sheet gives no voltage at those currents. The sheet's soft knee (ZZK 550 ohm max at 1 mA, a higher slope at low current) is not modelled, so at low current the real voltage falls faster than the line: the model reads higher than the part, by an amount this sheet does not let us state. Treat any zener reading far from 49 mA as approximate. Tolerance (5 percent), temperature coefficient and leakage (IR 10 uA at 1 V) are not modelled.
 - No power or current limit: Ptot 1300 mW and IZM 178 mA are not checked, so a zener without a series resistor is not flagged.
 - Catalog Power was 1 W, changed to the sheet's Ptot 1300 mW (JEDEC rates the 1N47xx at 1 W; this sheet says 1300 mW with leads at ambient). Only this sheet was opened.
 - The 7 ohm and 49 mA figures are for the 5.1 V part; another zener value needs its own props.
