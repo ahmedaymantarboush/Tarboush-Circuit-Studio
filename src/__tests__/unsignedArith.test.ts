@@ -113,3 +113,15 @@ describe('sprintf details', () => {
     expect(r.out).toEqual(['-1294967296|3000000000', 'x', '1']);
   });
 });
+
+describe('arrays with a partial initializer keep their declared size', () => {
+  it('arduino-uno: int h[5] = {1,2} has 5 elements (sizeof 10), the rest zero and writable; long and float too', () => {
+    const r = run('arduino-uno', 'int h[5] = {1, 2}; Serial.println(sizeof(h)); Serial.println(sizeof(h) / sizeof(h[0])); Serial.println(h[4]); h[4] = 9; Serial.println(h[4]); long l[4] = {7}; Serial.println(sizeof(l)); Serial.println(l[3]); float f[3] = {1.5}; Serial.println(sizeof(f)); Serial.println(f[2]); char c[6] = {\'a\', \'b\'}; Serial.println(sizeof(c)); Serial.println(strlen(c)); int full[3] = {1, 2, 3}; Serial.println(sizeof(full));');
+    expect(r.out).toEqual(['10', '5', '0', '9', '16', '0', '12', '0.00', '6', '2', '6']);
+    expect(r.notices).toEqual([]);
+  });
+  it('esp32-s3: int h[5] = {1,2} is 20 bytes and the tail is zero', () => {
+    const r = run('esp32-s3', 'int h[5] = {1, 2}; int sum = 0; for (unsigned i = 0; i < sizeof(h) / sizeof(h[0]); i++) sum += h[i]; Serial.println(sizeof(h)); Serial.println(sum);');
+    expect(r.out).toEqual(['20', '3']);
+  });
+});
