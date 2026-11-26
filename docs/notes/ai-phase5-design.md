@@ -79,3 +79,7 @@ Known gap, fixed in p5/ai-undoparts: custom part definitions live in app state, 
 ## Plain error messages (p5/ai-errors)
 
 `friendlyAiError` (errors.ts) is used by the AI panel for every failed request. It turns browser network failures, timeouts, empty messages, and 429, 403 and 5xx replies into one sentence with an action. Messages that already carry advice are left as they were. Tested on the function; the panel wiring is one line and is not rendered in a test.
+
+## Follow-ups (p5/ai-followups)
+
+The prompt now describes the repair loop exactly: the studio test-applies operations, hands failures back at most 2 times (MAX_REPAIRS) asking for the COMPLETE list, then shows what still fails. friendlyAiError treats a TypeError as a network failure only when its message matches the fetch patterns; other TypeErrors say "Something went wrong in the app" with details. More tests for partsForStep and the history note count.

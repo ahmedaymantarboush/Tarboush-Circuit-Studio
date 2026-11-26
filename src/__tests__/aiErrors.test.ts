@@ -23,4 +23,22 @@ describe('friendlyAiError', () => {
     expect(friendlyAiError(new Error(''))).toMatch(/unknown reason/);
     expect(friendlyAiError(undefined)).not.toBe('');
   });
+  it('a plain programming TypeError is NOT called a network problem, and keeps its details', () => {
+    const m = friendlyAiError(new TypeError("Cannot read properties of undefined (reading 'x')"));
+    expect(m).not.toMatch(/Could not reach/);
+    expect(m).toMatch(/^Something went wrong in the app/);
+    expect(m).toContain("Cannot read properties of undefined (reading 'x')");
+  });
+  it('a TypeError with an empty message still says something', () => expect(friendlyAiError(new TypeError(''))).toMatch(/Something went wrong in the app \(TypeError\)/));
+  it('a non-TypeError with a fetch-style message still counts as a network failure', () => {
+    expect(friendlyAiError(new Error('Failed to fetch'))).toMatch(/Could not reach the AI server/);
+  });
+  it('status 500 exactly gets the server-trouble advice, 499 does not', () => {
+    expect(friendlyAiError(new GeminiError('Model server: boom', 500))).toMatch(/try again in a moment/);
+    expect(friendlyAiError(new GeminiError('Model server: odd', 499))).toBe('Model server: odd');
+  });
+  it('a whitespace-only message is treated as empty', () => {
+    expect(friendlyAiError(new Error('   \n '))).toMatch(/unknown reason/);
+    expect(friendlyAiError('  ')).toMatch(/unknown reason/);
+  });
 });

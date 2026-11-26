@@ -83,3 +83,23 @@ describe('PartsMemory', () => {
     expect(m.recall({ ...p })).toBeUndefined();
   });
 });
+
+describe('partsForStep', () => {
+  const parts = (k: string) => [{ kind: k }] as unknown as ComponentDefinition[];
+  it('an unrecorded target returns undefined, so the caller leaves the parts alone, and nothing is remembered', () => {
+    const m = createPartsMemory(); const cur = base(); const target = base();
+    expect(partsForStep(m, { project: cur, parts: parts('a') }, target)).toBeUndefined();
+    expect(m.recall(cur)).toBeUndefined(); // the "leaving" parts are only remembered when we are restoring some
+  });
+  it('a recorded target returns its parts and remembers the ones being left (so the reverse step works)', () => {
+    const m = createPartsMemory(); const cur = base(); const target = base();
+    m.remember(target, parts('old'));
+    expect(partsForStep(m, { project: cur, parts: parts('new') }, target)).toEqual(parts('old'));
+    expect(m.recall(cur)).toEqual(parts('new'));
+  });
+  it('a recorded EMPTY parts list is restored as empty, not mistaken for "nothing recorded"', () => {
+    const m = createPartsMemory(); const target = base();
+    m.remember(target, []);
+    expect(partsForStep(m, { project: base(), parts: parts('x') }, target)).toEqual([]);
+  });
+});
