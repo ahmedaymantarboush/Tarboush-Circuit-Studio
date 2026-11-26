@@ -97,4 +97,20 @@ describe('real App: notices belong to the project that produced them', () => {
     click(find('button', 'New Pure Analog')!);
     expect(notices()).toBeNull();
   });
+  it('steps aside while any dialog is open, so it never covers a dialog button, and returns when it closes', async () => {
+    await mountApp();
+    await openFile(withNotices());
+    expect(notices()).not.toBeNull();
+    click(find('button', 'File')!);
+    click(find('button', 'New Workspace Wizard')!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.querySelector('.modal-backdrop')).not.toBeNull();
+    expect(notices()).toBeNull();
+    const close = document.querySelector('.modal-backdrop .modal-header button');
+    expect(close).toBeTruthy();
+    click(close!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.querySelector('.modal-backdrop')).toBeNull();
+    expect(notices()).not.toBeNull();
+  });
 });

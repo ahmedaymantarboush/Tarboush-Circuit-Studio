@@ -1,9 +1,24 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { makeONT } from '../services/openNoticeStrings';
+
+const MODAL = '.modal-backdrop';
+/** True while any dialog is on screen. The panel steps aside so it never covers a dialog button. */
+function useDialogOpen() {
+  const [open, setOpen] = useState(() => typeof document !== 'undefined' && !!document.querySelector(MODAL));
+  useEffect(() => {
+    const check = () => setOpen(!!document.querySelector(MODAL));
+    check();
+    const mo = new MutationObserver(check);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
+  return open;
+}
 
 /** Every notice from opening a project, kept on screen until closed (a toast would hide all but one). */
 export function OpenNotices({ notices, lang, onClose }: { notices: string[]; lang?: string; onClose: () => void }) {
-  if (notices.length === 0) return null;
+  const dialogOpen = useDialogOpen();
+  if (notices.length === 0 || dialogOpen) return null;
   const { t, count } = makeONT(lang);
   return (
     <section className="open-notices" role="region" aria-label={t('region')} dir={lang === 'AR' ? 'rtl' : undefined}>
