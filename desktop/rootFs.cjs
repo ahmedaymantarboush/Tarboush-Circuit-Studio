@@ -48,8 +48,9 @@ function createRootFs(root) {
     lstat: (p) => { try { return P.lstat(check(p, false)); } catch (e) { return Promise.reject(e); } },
     readlink: (p, o) => { try { return P.readlink(check(p, false), o); } catch (e) { return Promise.reject(e); } },
     // The link itself must sit inside the root, and so must its target. Absolute targets are refused outright:
-    // POSIX (/..., including bare '/', '//', '/.'), Windows drive-letter and UNC forms - a checked-out link is
-    // only ever meaningful relative to the project. A relative target is walked component by component ('/' and
+    // POSIX (/..., including bare '/', '//', '/.'), Windows drive-letter forms (absolute 'C:\...', and
+    // drive-relative 'c:' / 'C:foo', which resolve against the process CWD, not the root) and UNC forms - a
+    // checked-out link is only ever meaningful relative to the project. A relative target is walked component by component ('/' and
     // '\\' both separate, so a Windows-style '..\\..\\x' cannot slip through): every existing component is
     // resolved with realpath (a '..' then applies to the RESOLVED dir, so 'inlink/../x' with inlink -> outside
     // cannot collapse lexically), and every step must stay inside the root. Components past the first
@@ -59,7 +60,7 @@ function createRootFs(root) {
       try {
         const a = check(p, false);
         if (typeof target !== 'string' || target.includes('\0')) throw outside();
-        if (path.isAbsolute(target) || /^[A-Za-z]:[\\/]/.test(target) || target.startsWith('//') || target.startsWith('\\\\')) throw outside();
+        if (path.isAbsolute(target) || /^[A-Za-z]:/.test(target) || target.startsWith('//') || target.startsWith('\\\\')) throw outside();
         const realDir = a === rootReal ? rootReal : nearestRealPath(path.dirname(a));
         let cur = realDir;
         let lexical = false; // past a non-existent component nothing can be a symlink any more

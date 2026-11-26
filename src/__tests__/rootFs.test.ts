@@ -28,6 +28,10 @@ describe('rootFs symlink targets', () => {
     await expect(rfs.promises.symlink(t, 'abs-link')).rejects.toThrow(/outside/);
     expect(fs.existsSync(path.join(root, 'abs-link'))).toBe(false);
   });
+  it.each([`${String.fromCharCode(99)}:`, `${String.fromCharCode(67)}:foo`, `${String.fromCharCode(99)}:foo\\bar`])('refuses a drive-relative target %j', async (t) => {
+    await expect(rfs.promises.symlink(t, 'drv-link')).rejects.toThrow(/outside/);
+    expect(fs.existsSync(path.join(root, 'drv-link'))).toBe(false);
+  });
   it('refuses a Windows-style backslash escape even on POSIX', async () => {
     await expect(rfs.promises.symlink('..\\..\\secret', 'win-rel')).rejects.toThrow(/outside/);
     expect(fs.existsSync(path.join(root, 'win-rel'))).toBe(false);
