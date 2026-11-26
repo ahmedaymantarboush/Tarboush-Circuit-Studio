@@ -92,6 +92,18 @@ describe('machine.ADC', () => {
     const r = run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read_u16())', wired);
     expect(Number(r.out[0])).toBeGreaterThan(60000);
   });
+  it('read_u16 widens the 12-bit value as (raw<<4)|(raw>>8): full scale is 65535, not 65520', () => {
+    expect(run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read_u16())', wired).out).toEqual(['65535']);
+  });
+  it('read_u16 of a non-full-scale input follows the same formula', () => {
+    const half = { components: [{ id: 'r1', kind: 'resistor', x: 0, y: 0, props: { resistance: 1000 } } as any, { id: 'r2', kind: 'resistor', x: 0, y: 0, props: { resistance: 1000 } } as any, v, { id: 'g', kind: 'power-gnd', x: 0, y: 0 } as any],
+      wires: [w({ id: 'a', n: 'v', p: 'OUT' }, { id: 'b', n: 'r1', p: 'A' }), w({ id: 'c', n: 'r1', p: 'B' }, { id: 'd', n: 'r2', p: 'A' }), w({ id: 'e', n: 'r2', p: 'B' }, { id: 'f', n: 'g', p: 'GND' }), w({ id: 'h', n: 'b', p: 'GP26' }, { id: 'i', n: 'r1', p: 'B' })] };
+    const o = Number(run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read_u16())', half).out[0]);
+    const raw = o >> 4;
+    expect(raw).toBeGreaterThan(1900);
+    expect(raw).toBeLessThan(2200);
+    expect(o).toBe((raw << 4) | (raw >> 8));
+  });
   it('ADC.read() on a Pico is not a MicroPython method here and is named', () => {
     expect(run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read())').notices.join('|')).toMatch(/ADC\.read\(\) could not run/);
   });

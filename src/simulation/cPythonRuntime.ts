@@ -5678,7 +5678,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
     }
     if (obj.__pyAdc !== undefined) {
-      if (method === 'read_u16') return Math.round((this.readAnalogRaw12(obj.__pyAdc) * 65535) / 4095); // 12-bit conversion scaled to 16 bits (scaling UNVERIFIED)
+      if (method === 'read_u16') { const raw = this.readAnalogRaw12(obj.__pyAdc); return (raw << 4) | (raw >> 8); } // 12-bit conversion widened to 16 bits by repeating the top bits (formula given by QA from MicroPython; docs not opened here, UNVERIFIED)
       if (method === 'read' && !this.isPico()) return this.readAnalogRaw12(obj.__pyAdc);
       return this.libcFail(`ADC.${method}`, `ADC.${method}() is not modelled on this board; it returned 0`, 0);
     }
