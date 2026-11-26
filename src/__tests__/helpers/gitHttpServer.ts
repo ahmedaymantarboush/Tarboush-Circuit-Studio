@@ -36,6 +36,8 @@ export async function startGitServer(projectRoot: string, o: { user: string; tok
           GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.receivepack', GIT_CONFIG_VALUE_0: 'true',
         },
       });
+      // git may exit before it has read the whole body (bad path, auth, size). Ignore only that EPIPE; anything else is a real fault.
+      p.stdin.on('error', (e: NodeJS.ErrnoException) => { if (e.code !== 'EPIPE') throw e; });
       p.stdin.end(body);
       const out: Buffer[] = [];
       p.stdout.on('data', (c) => out.push(c));
