@@ -49,10 +49,15 @@ describe('port pin names in sketches', () => {
       expect(v['r1:A']).toBeGreaterThan(2.5);
       expect(v['r2:A'] ?? 0).toBeLessThan(0.5);
     });
-    it('a pin-shaped name the board does not have gives a loud notice and is an invalid pin (-1): nothing is driven, not even pin 0', () => {
+    it('a pin-shaped name the board does not have gives a loud notice and is an invalid pin (-2): nothing is driven, not even pin 0', () => {
       const r = run(board.kind, `void setup(){ Serial.begin(9600); Serial.println(PK19); }\nvoid loop(){}`);
       expect(r.notices.some((n) => /PK19 is not a pin on/.test(n))).toBe(true);
-      expect(r.nums).toEqual([-1]);
+      expect(r.nums).toEqual([-2]);
+    });
+    it('pinMode/digitalWrite/digitalRead on an unknown name give the unknown-name notice and NOT the no-on-board-LED notice (even though the sketch never mentions LED_BUILTIN)', () => {
+      const r = run(board.kind, `void setup(){ Serial.begin(9600); pinMode(PK19, OUTPUT); digitalWrite(PK19, HIGH); Serial.println(digitalRead(PK19)); }\nvoid loop(){}`);
+      expect(r.notices.some((n) => /PK19 is not a pin on/.test(n))).toBe(true);
+      expect(r.notices.filter((n) => /no on-board LED/i.test(n))).toEqual([]);
     });
     it('digitalWrite(PK19, HIGH) drives nothing: a resistor on pin 0 and on pin 1 both stay low', () => {
       const p0 = board.pins.find((p) => p.gpioNumber === 0 && p.type !== 'vcc' && p.type !== 'gnd');
