@@ -278,3 +278,18 @@ describe('tuple forms, one at a time', () => {
     expect(run('x = 1, 2\nprint(1)').notices.join('|')).toMatch(/tuple/);
   });
 });
+
+describe('text + and * (python3 output)', () => {
+  it('case 1', () => { expect(run("l = ['a', 'b']\nprint(l[0] + l[1])").out).toEqual(["ab"]); });
+  it('case 2', () => { expect(run("a = 'x'\nb = 'y'\nprint(a + b)\nprint(a + 'z')\nprint('p' + 'q')").out).toEqual(["xy", "xz", "pq"]); });
+  it('case 3', () => { expect(run("c = 'a'\nc += 'b'\nc += 'cd'\nprint(c)\nprint(len(c))").out).toEqual(["abcd", "4"]); });
+  it('case 4', () => { expect(run("l = ['a']\nprint(l[0] + 'bc')\nprint('ab' + l[0])\nprint(1 + 2)").out).toEqual(["abc", "aba", "3"]); });
+  it('case 5', () => { expect(run("print('a' * 3)\nprint(2 * 'ab')\nl = ['x']\nprint(l[0] * 2)").out).toEqual(["aaa", "abab", "xx"]); });
+  it('case 6', () => { expect(run("l = ['ab', 'cd']\nprint(l[0] + l[1])\ns = l[0]\ns += 'z'\nprint(s)").out).toEqual(["abcd", "abz"]); });
+  it('a text repeat past the limit is named', () => {
+    const r = run("print(len('ab' * 6000))");
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/str repeat/);
+    expect(run("print(len('ab' * 5000))").out).toEqual(['10000']);
+  });
+});
