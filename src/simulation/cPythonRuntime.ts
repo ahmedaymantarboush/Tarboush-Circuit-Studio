@@ -51,7 +51,7 @@ export interface PeripheralBusCallbacks {
 }
 
 /** Value kind of a declared scalar: 'c' char, 'i' integer, 'f' floating point. */
-type ValKind = 'c' | 'i' | 'f';
+type ValKind = 'c' | 'i' | 'f' | 'b' | 'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i32' | 'int' | 'uint';
 
 interface Token {
   type: 'id' | 'num' | 'str' | 'op' | 'punct' | 'eof';
@@ -78,7 +78,7 @@ type ExprNode =
 
 type StmtNode =
   | { kind: 'block'; body: StmtNode[]; line: number }
-  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f' }
+  | { kind: 'var'; name: string; init?: ExprNode; line: number; rest?: StmtNode[]; isChar?: boolean; ty?: 'i' | 'f'; wk?: ValKind }
   | { kind: 'expr'; expr: ExprNode; line: number }
   | { kind: 'if'; cond: ExprNode; thenBranch: StmtNode; elseBranch?: StmtNode; line: number }
   | { kind: 'while'; cond: ExprNode; body: StmtNode; line: number }
@@ -156,18 +156,55 @@ class YieldSleepSignal {
 /** ESP32-S3 measurable input range per attenuation, mV: 0 dB, 2.5 dB, 6 dB, 12 dB (ESP-IDF v4.4 ESP32-S3 ADC doc, and the ESP FAQ for 12 dB). */
 const S3_ADC_RANGE_MV = [950, 1250, 1750, 3100];
 
-/** Kind of a declared scalar from its type words: plain char is 'c'; other integer types 'i'; float and double 'f'; pointers and classes undefined. */
-function scalarKind(words: string[]): ValKind | undefined {
-  if (words.includes('*')) return undefined;
-  if (words.includes('char') && !words.includes('unsigned')) return 'c';
-  return varScalarType(words);
+/**
+ * Width kind of a declared integer scalar, so values wrap like the C type. 'int'/'uint' are 32 bits except on AVR (16).
+ * Not modelled (undefined): 64-bit types, plain char (a char value), pointers, classes.
+ */
+function widthKind(words: string[]): ValKind | undefined {
+  const has = (...n: string[]) => n.some((w) => words.includes(w));
+  const longs = words.filter((w) => w === 'long').length;
+  if (has('bool', 'boolean')) return 'b';
+  if (has('uint8_t', 'byte') || (has('char') && has('unsigned'))) return 'u8';
+  if (has('int8_t') || (has('char') && has('signed'))) return 'i8';
+  if (has('int64_t', 'uint64_t') || longs >= 2) return undefined;
+  if (has('uint16_t') || (has('short') && has('unsigned'))) return 'u16';
+  if (has('int16_t', 'short')) return 'i16';
+  if (has('uint32_t', 'size_t') || (longs === 1 && has('unsigned'))) return 'u32';
+  if (has('int32_t') || longs === 1) return 'i32';
+  if (has('int', 'signed', 'unsigned')) return has('unsigned') ? 'uint' : 'int';
+  return undefined;
 }
 
-/** Convert a value for a destination of the given kind. A char stored in a non-char destination becomes its number. */
-function coerceKind(kind: ValKind | undefined, v: unknown): unknown {
+/** Kind of a declared scalar from its type words: plain char is 'c'; integer types their width kind; float and double 'f'; pointers and classes undefined. */
+function scalarKind(words: string[]): ValKind | undefined {
+  if (words.includes('*')) return undefined;
+  if (words.includes('char') && !words.includes('unsigned') && !words.includes('signed')) return 'c';
+  if (words.some((w) => w === 'float' || w === 'double')) return 'f';
+  return widthKind(words) ?? varScalarType(words);
+}
+
+/** Wrap an integer to a C width. intBits is the width of plain int (16 on AVR, 32 elsewhere). */
+function wrapWidth(kind: ValKind, v: number, intBits: number): number {
+  if (!Number.isFinite(v)) return kind === 'b' ? (Number.isNaN(v) ? 1 : 1) : 0;
+  if (kind === 'b') return v !== 0 ? 1 : 0;
+  const t = Math.trunc(v);
+  const bits = kind === 'u8' || kind === 'i8' ? 8 : kind === 'u16' || kind === 'i16' ? 16 : kind === 'int' || kind === 'uint' ? intBits : 32;
+  const signed = kind === 'i8' || kind === 'i16' || kind === 'i32' || kind === 'int';
+  const mod = 2 ** bits;
+  let r = ((t % mod) + mod) % mod;
+  if (signed && r >= mod / 2) r -= mod;
+  return r;
+}
+
+/** Convert a value for a destination of the given kind. A char stored in a non-char destination becomes its number; integer kinds wrap to their width. */
+function coerceKind(kind: ValKind | undefined, v: unknown, intBits = 32): unknown {
   if (kind === 'c') return toCharValue(v);
-  if (kind === 'i') return v instanceof CChar ? v.code : typeof v === 'number' ? Math.trunc(v) : v;
+  if (kind === undefined) return v;
   if (kind === 'f') return v instanceof CChar ? v.code : v;
+  if (typeof v === 'number' || v instanceof CChar) {
+    const n = v instanceof CChar ? v.code : v;
+    return kind === 'i' ? Math.trunc(n) : wrapWidth(kind, n, intBits);
+  }
   return v;
 }
 
@@ -575,23 +612,27 @@ class CParser {
   }
 
   /** `[N]` after a declarator: returns the size expression (undefined for `[]`), skipping any further dimensions. */
-  private parseArrayDims(): { present: boolean; size?: ExprNode } {
-    if (this.peek().value !== '[') return { present: false };
-    this.next();
-    let size: ExprNode | undefined;
-    if (this.peek().value !== ']') {
-      try {
-        size = this.parseExpr();
-      } catch {
-        while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
-      }
-    }
-    this.match(']');
+  private parseArrayDims(): { present: boolean; size?: ExprNode; sizes: ExprNode[] } {
+    if (this.peek().value !== '[') return { present: false, sizes: [] };
+    const sizes: ExprNode[] = [];
+    let first: ExprNode | undefined;
+    let n = 0;
     while (this.peek().value === '[') {
-      while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
+      this.next();
+      let size: ExprNode | undefined;
+      if (this.peek().value !== ']') {
+        try {
+          size = this.parseExpr();
+        } catch {
+          while (this.peek().value !== ']' && this.peek().type !== 'eof') this.next();
+        }
+      }
       this.match(']');
+      if (n++ === 0) first = size;
+      if (size) sizes.push(size);
     }
-    return { present: true, size };
+    // sizes lists every given dimension; a leading empty one (a[][3] = {...}) leaves the first size unknown.
+    return { present: true, size: first, sizes: first ? sizes : [] };
   }
 
   private parseVarDecl(consumeMultiple: boolean): StmtNode | null {
@@ -626,7 +667,7 @@ class CParser {
       init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args };
     }
 
-    if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [dims.size] };
+    if (!init && dims.present && dims.size) init = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: dims.sizes };
     if (!init && DEFAULT_CONSTRUCTED.has(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
     if (!init && /(_config_t|^sensors_event_t)$/.test(typeFirst)) init = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
     if (init && dims.present) {
@@ -648,19 +689,19 @@ class CParser {
         const d2 = this.parseArrayDims();
         let extra: ExprNode | undefined;
         if (this.match('=')) extra = this.peek().value === '{' ? this.parseStructOrArrayInit() : this.parseExpr();
-        if (!extra && d2.present && d2.size) extra = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: [d2.size] };
+        if (!extra && d2.present && d2.size) extra = { kind: 'call', callee: { kind: 'id', name: '__newarr' }, args: d2.sizes };
         if (!extra && DEFAULT_CONSTRUCTED.has(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: typeFirst }, args: [] };
         if (!extra && /(_config_t|^sensors_event_t)$/.test(typeFirst)) extra = { kind: 'call', callee: { kind: 'id', name: '__struct' }, args: [] };
         const restPlain = !d2.present && !typeWords.includes('*');
         const restTy: 'i' | 'f' | undefined = !restPlain ? undefined : varScalarType(typeWords);
-        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}) });
+        rest.push({ kind: 'var', name: n, init: extra, line, ...(restPlain && typeWords.includes('char') && !typeWords.includes('unsigned') ? { isChar: true } : {}), ...(restTy ? { ty: restTy } : {}), ...(restPlain && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}) });
       }
     }
     this.match(';');
     const plainChar = typeWords.includes('char') && !typeWords.includes('unsigned') && !typeWords.includes('*') && !dims.present;
     const scalar = !dims.present && !typeWords.includes('*');
     const ty: 'i' | 'f' | undefined = !scalar ? undefined : varScalarType(typeWords);
-    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(rest.length ? { rest } : {}) };
+    return { kind: 'var', name, init, line, ...(plainChar ? { isChar: true } : {}), ...(ty ? { ty } : {}), ...(scalar && !plainChar && widthKind(typeWords) ? { wk: widthKind(typeWords) } : {}), ...(rest.length ? { rest } : {}) };
   }
 
   private parseStructOrArrayInit(): ExprNode {
@@ -1036,6 +1077,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const parser = new CParser(tokens);
     const topLevel = parser.parseProgram();
 
+    this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
     this.initBuiltInConstants();
 
     // Evaluate top-level declarations & collect functions
@@ -1047,6 +1089,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.globalScope.set(stmt.name, val);
         if (stmt.isChar) this.globalScope.set(`\u0000char:${stmt.name}`, true);
         if (stmt.ty) this.globalScope.set(`\u0000ty:${stmt.name}`, stmt.ty);
+        if (stmt.wk) this.globalScope.set(`\u0000wk:${stmt.name}`, stmt.wk);
         this.userGlobals.add(stmt.name);
       }
     }
@@ -1941,7 +1984,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     try {
       for (const st of userFn.body) this.execSyncStmt(st, local);
     } catch (sig) {
-      if (sig instanceof ReturnSignal) return coerceKind(userFn.retTy, sig.value);
+      if (sig instanceof ReturnSignal) return this.ck(userFn.retTy, sig.value);
       if (!(sig instanceof YieldSleepSignal)) throw sig;
     }
     return 0;
@@ -2126,7 +2169,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Initial value of a declaration: coerced to the declared kind (a char stored in an int is its number). */
   private declValue(stmt: StmtNode, val: any): any {
     if (stmt.kind !== 'var') return val;
-    return coerceKind(stmt.isChar ? 'c' : stmt.ty, val);
+    return this.ck(stmt.isChar ? 'c' : stmt.wk ?? stmt.ty, val);
   }
 
   /** Declare a variable with its type markers; used by every declaration path. */
@@ -2135,14 +2178,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     (scope as Scope).declare(stmt.name, this.declValue(stmt, val));
     if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
     if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
+    if (stmt.wk) (scope as Scope).declare(`\u0000wk:${stmt.name}`, stmt.wk);
   }
+
+  private intBits = 32;
+  private ck(kind: ValKind | undefined, v: unknown): unknown { return coerceKind(kind, v, this.intBits); }
 
   private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined> }, local: Scope, args: any[]): void {
     fn.params.forEach((p, idx) => {
       const k = fn.ptypes?.[idx];
-      local.declare(p, coerceKind(k, args[idx] ?? 0));
+      local.declare(p, this.ck(k, args[idx] ?? 0));
       if (k === 'c') local.declare(`\u0000char:${p}`, true);
-      if (k === 'c' || k === 'i' || k === 'f') local.declare(`\u0000ty:${p}`, k === 'c' ? 'i' : k);
+      if (k !== undefined) local.declare(`\u0000ty:${p}`, k === 'f' ? 'f' : 'i');
+      if (k !== undefined && k !== 'c' && k !== 'f' && k !== 'i') local.declare(`\u0000wk:${p}`, k);
     });
   }
 
@@ -2157,8 +2205,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'num': return !!e.float;
       case 'id': return this.varType(e.name, scope) === 'f';
       case 'index': {
-        if (e.obj.kind !== 'id') return false;
-        const arr = this.lookupVar(e.obj.name, scope) as any;
+        let base: ExprNode = e.obj;
+        while (base.kind === 'index') base = base.obj;
+        if (base.kind !== 'id') return false;
+        const arr = this.lookupVar(base.name, scope) as any;
         return Array.isArray(arr) && !!(arr as any).__float;
       }
       case 'unary': return ['-', '+'].includes(e.op) && this.isFloatExpr(e.arg, scope);
@@ -2182,8 +2232,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'chr': return true;
       case 'id': return this.varType(e.name, scope) === 'i';
       case 'index': {
-        if (e.obj.kind !== 'id') return false;
-        const arr = this.lookupVar(e.obj.name, scope) as any;
+        let base: ExprNode = e.obj;
+        while (base.kind === 'index') base = base.obj;
+        if (base.kind !== 'id') return false;
+        const arr = this.lookupVar(base.name, scope) as any;
         return Array.isArray(arr) && (arr as any).__esz !== undefined && !(arr as any).__float;
       }
       case 'unary': return ['-', '+', '~'].includes(e.op) && this.isIntExpr(e.arg, scope);
@@ -2191,7 +2243,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'call': {
         if (e.callee.kind !== 'id') return false;
         if (e.callee.name === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && !/float|double/.test(t.value) && /\b(int|long|short|char|byte|bool|unsigned|signed|u?int\d+_t|size_t)\b/.test(t.value); }
-        if (e.callee.name === 'map') return e.args.length === 5 && e.args.every((a) => this.isIntExpr(a, scope));
+        if (e.callee.name === 'map') return e.args.length === 5;
         return ['millis', 'micros', 'strlen', 'digitalRead', 'analogRead', 'sizeof'].includes(e.callee.name);
       }
       default: return false;
@@ -2200,8 +2252,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private assignVar(name: string, val: any, scope: Map<string, any>): any {
     if (typeof val === 'number' || val instanceof CChar) {
-      const kind: ValKind | undefined = scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`) ? 'c' : this.varType(name, scope);
-      val = coerceKind(kind, val);
+      const wkKey = `\u0000wk:${name}`;
+      const kind: ValKind | undefined = scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`) ? 'c' : (scope.has(wkKey) ? scope.get(wkKey) : this.globalScope.get(wkKey)) ?? this.varType(name, scope);
+      val = this.ck(kind, val);
     }
     if (scope.has(name)) scope.set(name, val);
     else this.globalScope.set(name, val);
@@ -2300,7 +2353,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const idx = Number(this.evalExpr(expr.target.idx, scope));
           if (Array.isArray(arr)) {
             const nv = applyAssignOp(expr.op, arr[idx] ?? 0, rVal);
-            arr[idx] = (arr as any).__chr ? coerceKind('c', nv) : (arr as any).__esz !== undefined ? coerceKind((arr as any).__float ? 'f' : 'i', nv) : nv;
+            arr[idx] = (arr as any).__chr ? this.ck('c', nv) : (arr as any).__esz !== undefined ? this.ck((arr as any).__float ? 'f' : 'i', nv) : nv;
             return arr[idx];
           }
         }
@@ -2363,16 +2416,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (fnName === '__tag') {
         if (Array.isArray(args[0])) {
-          Object.defineProperty(args[0], '__esz', { value: Number(args[1]) || 4, enumerable: false, configurable: true });
-          Object.defineProperty(args[0], '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
-          Object.defineProperty(args[0], '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
-          if (Number(args[3]) !== 1) for (let i = 0; i < args[0].length; i++) if (args[0][i] instanceof CChar) args[0][i] = args[0][i].code;
+          const tagDeep = (arr: any[]): void => {
+            Object.defineProperty(arr, '__esz', { value: Number(args[1]) || 4, enumerable: false, configurable: true });
+            Object.defineProperty(arr, '__float', { value: Number(args[2]) === 1, enumerable: false, configurable: true });
+            Object.defineProperty(arr, '__chr', { value: Number(args[3]) === 1, enumerable: false, configurable: true });
+            for (let i = 0; i < arr.length; i++) {
+              if (Array.isArray(arr[i])) tagDeep(arr[i]);
+              else if (Number(args[3]) !== 1 && arr[i] instanceof CChar) arr[i] = arr[i].code;
+            }
+          };
+          tagDeep(args[0]);
         }
         return args[0];
       }
       if (fnName === '__newarr') {
-        const n = Math.max(0, Math.min(1 << 20, Math.trunc(Number(args[0] ?? 0)) || 0));
-        return new Array(n).fill(0);
+        // int m[R][C]: nested arrays, total elements capped so a bad size cannot hang the UI.
+        const dimsN = args.map((x) => Math.max(0, Math.trunc(Number(x)) || 0));
+        let budget = 1 << 20;
+        const mk = (level: number): any => {
+          const n = Math.min(dimsN[level] ?? 0, budget);
+          if (level === dimsN.length - 1) { budget -= n; return new Array(n).fill(0); }
+          return Array.from({ length: n }, () => mk(level + 1));
+        };
+        return mk(0);
       }
       if (fnName === '__struct') {
         const obj: Record<string, any> = {};
@@ -2381,8 +2447,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         return obj;
       }
-      if (fnName === 'map' && argNodes.length === 5 && argNodes.every((a) => this.isIntExpr(a, scope))) {
-        // Arduino's map() on integer arguments is integer arithmetic (long, truncating division), not the float formula.
+      if (fnName === 'map' && argNodes.length === 5) {
+        // Arduino's map() takes and returns long: float arguments are truncated first, then the arithmetic is integer with truncating division.
         const [x, inMin, inMax, outMin, outMax] = args.map((a) => (a instanceof CChar ? a.code : Math.trunc(Number(a))));
         return inMax === inMin ? outMin : Math.trunc(((x - inMin) * (outMax - outMin)) / (inMax - inMin)) + outMin;
       }
@@ -2399,7 +2465,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.execSyncStmt(st, local);
           }
         } catch (sig) {
-          if (sig instanceof ReturnSignal) return coerceKind(userFn.retTy, sig.value);
+          if (sig instanceof ReturnSignal) return this.ck(userFn.retTy, sig.value);
         }
         return 0;
       }
