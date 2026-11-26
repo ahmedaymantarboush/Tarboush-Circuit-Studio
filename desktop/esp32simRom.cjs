@@ -145,6 +145,17 @@ function extractRoms(archive, policy) {
 
 const plainDir = (dir, io) => { const st = io.lstatSync(dir); if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('ROM folder is not a plain directory'); };
 
+/** Writes all of `data`, looping over short writes. A write that makes no progress is an error, never a silent truncation. */
+function writeAll(io, fd, data) {
+  const b = typeof data === 'string' ? Buffer.from(data) : data;
+  let off = 0;
+  while (off < b.length) {
+    const n = io.writeSync(fd, b, off, b.length - off);
+    if (!Number.isInteger(n) || n <= 0) throw new Error('ROM install write made no progress');
+    off += n;
+  }
+}
+
 /** Atomic install of verified files into `dir`. Only policy names are written; the old install stays until the new one is in place. */
 function installRoms(dir, files, policy, io = fs) {
   validatePolicy(policy);
@@ -161,11 +172,13 @@ function installRoms(dir, files, policy, io = fs) {
   try {
     for (const n of names) {
       const fd = io.openSync(path.join(tmp, n), 'wx', 0o600);
-      try { io.writeSync(fd, files.get(n)); io.fsyncSync(fd); } finally { io.closeSync(fd); }
+      try { writeAll(io, fd, files.get(n)); io.fsyncSync(fd); } finally { io.closeSync(fd); }
     }
     const meta = { release: policy.release, license: policy.license, files: Object.fromEntries(names.map((n) => [n, policy.files[n].sha256])) };
     const fd = io.openSync(path.join(tmp, 'roms.json'), 'wx', 0o600);
-    try { io.writeSync(fd, JSON.stringify(meta)); io.fsyncSync(fd); } finally { io.closeSync(fd); }
+    try { writeAll(io, fd, JSON.stringify(meta)); io.fsyncSync(fd); } finally { io.closeSync(fd); }
+    // Verify what was staged (size, SHA-256, ELF) from disk BEFORE the old install is touched.
+    for (const n of names) loadRom(tmp, n, policy, io);
     let hadOld = false;
     try { io.renameSync(dir, old); hadOld = true; } catch (e) { if (e.code !== 'ENOENT') throw e; }
     try { io.renameSync(tmp, dir); } catch (e) { if (hadOld) { try { io.renameSync(old, dir); } catch { /* keep going: report the first error */ } } throw e; }
@@ -214,33 +227,51 @@ function verifyUserRom(bytes, chip, policy) {
   return buf;
 }
 
-/** Real transport: https only, allow-listed hosts, bounded redirects, byte cap, timeout. `get` is the seam tests replace. */
-function httpsGet(url, { maxBytes, hosts, timeoutMs = 60000, maxRedirects = 4 }, https = require('node:https')) {
+/** Real transport: https only, allow-listed hosts, bounded redirects, byte cap, an inactivity timeout AND a wall-clock deadline for
+ *  the whole download (all redirects included). Unused redirect/error bodies are destroyed, never drained, and the promise settles
+ *  exactly once, including when the connection is aborted or closed early. `https` is the seam tests replace. */
+function httpsGet(url, { maxBytes, hosts, timeoutMs = 60000, totalMs = 120000, maxRedirects = 4 }, https = require('node:https')) {
   return new Promise((resolve, reject) => {
+    let done = false, curReq = null, curRes = null;
+    const finish = (err, val) => {
+      if (done) return;
+      done = true;
+      clearTimeout(deadline);
+      try { if (curRes) curRes.destroy(); } catch { /* already gone */ }
+      try { if (curReq) curReq.destroy(); } catch { /* already gone */ }
+      if (err) reject(err); else resolve(val);
+    };
+    const deadline = setTimeout(() => finish(new Error('ROM download exceeded the total time limit')), totalMs);
+    if (deadline.unref) deadline.unref();
     const step = (u, left) => {
       let parsed;
-      try { parsed = new URL(u); } catch { reject(new Error('bad ROM download URL')); return; }
-      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || !hosts.includes(parsed.hostname)) { reject(new Error('ROM download host is not allowed')); return; }
+      try { parsed = new URL(u); } catch { finish(new Error('bad ROM download URL')); return; }
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || !hosts.includes(parsed.hostname)) { finish(new Error('ROM download host is not allowed')); return; }
       const req = https.get(parsed, { timeout: timeoutMs }, (res) => {
+        if (done) { res.destroy(); return; }
+        curRes = res;
         const code = res.statusCode || 0;
         if (code >= 300 && code < 400 && res.headers.location) {
-          res.resume();
-          if (left <= 0) { reject(new Error('too many redirects')); return; }
+          res.destroy(); // the redirect body is never read
+          if (left <= 0) { finish(new Error('too many redirects')); return; }
           let next;
-          try { next = new URL(res.headers.location, parsed).href; } catch { reject(new Error('bad redirect')); return; }
+          try { next = new URL(res.headers.location, parsed).href; } catch { finish(new Error('bad redirect')); return; }
           step(next, left - 1);
           return;
         }
-        if (code !== 200) { res.resume(); reject(new Error(`ROM download failed: HTTP ${code}`)); return; }
+        if (code !== 200) { finish(new Error(`ROM download failed: HTTP ${code}`)); return; }
         const len = Number(res.headers['content-length']);
-        if (Number.isFinite(len) && len > maxBytes) { res.destroy(); reject(new Error('ROM download is larger than allowed')); return; }
-        const chunks = []; let n = 0;
-        res.on('data', (c) => { n += c.length; if (n > maxBytes) { res.destroy(); reject(new Error('ROM download is larger than allowed')); } else chunks.push(c); });
-        res.on('end', () => resolve(Buffer.concat(chunks)));
-        res.on('error', reject);
+        if (Number.isFinite(len) && len > maxBytes) { finish(new Error('ROM download is larger than allowed')); return; }
+        const chunks = []; let n = 0, ended = false;
+        res.on('data', (c) => { n += c.length; if (n > maxBytes) finish(new Error('ROM download is larger than allowed')); else chunks.push(c); });
+        res.on('end', () => { ended = true; finish(null, Buffer.concat(chunks)); });
+        res.on('aborted', () => finish(new Error('ROM download was cut off')));
+        res.on('close', () => { if (!ended) finish(new Error('ROM download was cut off')); });
+        res.on('error', (e) => finish(e));
       });
-      req.on('timeout', () => req.destroy(new Error('ROM download timed out')));
-      req.on('error', reject);
+      curReq = req;
+      req.on('timeout', () => finish(new Error('ROM download timed out')));
+      req.on('error', (e) => finish(e));
     };
     step(url, maxRedirects);
   });
