@@ -18,7 +18,7 @@ describe('ULN2003A pin numbers match the TI sheet', () => {
     const right = part.pins.filter((p) => p.side === 'right').sort((a, b) => a.offset - b.offset).map((p) => p.id);
     expect(right).toEqual(['OUT1', 'OUT2', 'OUT3', 'OUT4', 'OUT5', 'OUT6', 'OUT7', 'COM']);
   });
-  it('the catalog spec says 500 mA per channel and 50 V as the sheet absolute maximum (IC 500 mA, output 50 V)', () => {
-    expect(part.specs).toMatchObject({ Channels: '7', IcPerCh: '500 mA', VceMax: '50V' });
+  it('the catalog specs carry the sheet absolute maximum (500 mA peak, 50 V) and the VCE(sat) and clamp points the model is fitted to', () => {
+    expect(part.specs).toMatchObject({ Channels: '7', IcPerCh: '500 mA peak', VceMax: '50V', VceSat: '1.0 V typ at 200 mA', ClampVf: '1.7 V typ at 350 mA' });
   });
 });

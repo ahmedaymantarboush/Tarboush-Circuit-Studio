@@ -91,6 +91,21 @@ function pnjlim(vnew: number, vold: number, vt: number, vcrit: number): number {
   return vnew;
 }
 
+/**
+ * ULN2003A channel (TI SLRS027T figure 7-2): input pin -> 2.7 kohm -> base of Q1; Q1 emitter -> base of Q2; both collectors on the output; 7.2 kohm base-emitter on Q1 and 3 kohm on Q2.
+ * The two transistors use the Ebers-Moll model with Is and beta fitted to the ULN2003A sheet points (25 C): VCE(sat) 0.9 V at II 250 uA / IC 100 mA, 1.0 V at 350 uA / 200 mA, 1.2 V at 500 uA / 350 mA,
+ * and II 0.93 mA at VI 3.85 V (fit within 4 percent of all four, scripts in the card). The fit is a stated model choice, not a transistor datasheet value (the sheet gives no Is or beta).
+ */
+const ULN_Q1 = { isSat: 2.25e-13, bf: 175 };
+const ULN_Q2 = { isSat: 6.5e-10, bf: 5.1 };
+const ULN_RB = 2700;
+const ULN_R1 = 7200;
+const ULN_R2 = 3000;
+/** Clamp diode OUT -> COM: VF 1.7 V typ at IF 350 mA (sheet), slope n = 2.0 assumed. */
+const ULN_CLAMP_VF = 1.7;
+const ULN_CLAMP_IF = 0.35;
+const ULN_CH = [1, 2, 3, 4, 5, 6, 7];
+
 interface Bjt {
   id: string;
   nB: number;
@@ -604,6 +619,12 @@ export function solveCircuitElectricalNetwork(
     for (const n of sdkInternalNodes(mod.electrical, comp.kind)) getNetIdx(`${comp.id}$${n}`);
   }
 
+  // ULN2003A: two internal nodes per channel (Q1 base after the 2.7 kohm, Q1 emitter / Q2 base).
+  for (const { comp } of compMap.values()) {
+    if (comp.kind !== 'uln2003a') continue;
+    for (const k of ULN_CH) { getNetIdx(`${comp.id}$b${k}`); getNetIdx(`${comp.id}$m${k}`); }
+  }
+
   const numNodes = netRoots.length - 1; // excluding GND (node 0)
 
   // Floating circuit: no ground symbol, no board GND pin, no battery negative terminal.
@@ -920,6 +941,17 @@ export function solveCircuitElectricalNetwork(
       vcrit: nVt * Math.log(nVt / (Math.SQRT2 * isSat)),
     });
   }
+  // ULN2003A output clamp diodes (OUT anode, COM cathode).
+  for (const { comp } of compMap.values()) {
+    if (comp.kind !== 'uln2003a' || unmodelled.has(comp.id)) continue;
+    const nCom = getNetIdx(pinEndpointKey(comp.id, 'COM'));
+    for (const k of ULN_CH) {
+      const nOut = getNetIdx(pinEndpointKey(comp.id, `OUT${k}`));
+      const nVtC = 2.0 * VT;
+      const isSatC = Math.max(1e-60, ULN_CLAMP_IF / (Math.exp(ULN_CLAMP_VF / nVtC) - 1));
+      junctionList.push({ id: `${comp.id}:d${k}`, isLed: false, isZener: false, nA: nOut, nK: nCom, isSat: isSatC, nVt: nVtC, vcrit: nVtC * Math.log(nVtC / (Math.SQRT2 * isSatC)) });
+    }
+  }
   const junctionById = new Map(junctionList.map((j) => [j.id, j]));
   const junctionsByComp = new Map<string, Junction[]>();
   for (const j of junctionList) {
@@ -933,6 +965,17 @@ export function solveCircuitElectricalNetwork(
   const bjtList: Bjt[] = [];
   const mosfetList: Mosfet[] = [];
   const opampList: OpAmp[] = [];
+  for (const { comp } of compMap.values()) {
+    if (comp.kind !== 'uln2003a' || unmodelled.has(comp.id)) continue;
+    const nE = getNetIdx(pinEndpointKey(comp.id, 'GND'));
+    for (const k of ULN_CH) {
+      const nOut = getNetIdx(pinEndpointKey(comp.id, `OUT${k}`));
+      const nB = getNetIdx(`${comp.id}$b${k}`);
+      const nM = getNetIdx(`${comp.id}$m${k}`);
+      bjtList.push({ id: `${comp.id}$q1_${k}`, nB, nC: nOut, nE: nM, sign: 1, isSat: ULN_Q1.isSat, bf: ULN_Q1.bf, br: 1, vcrit: VT * Math.log(VT / (Math.SQRT2 * ULN_Q1.isSat)) });
+      bjtList.push({ id: `${comp.id}$q2_${k}`, nB: nM, nC: nOut, nE, sign: 1, isSat: ULN_Q2.isSat, bf: ULN_Q2.bf, br: 1, vcrit: VT * Math.log(VT / (Math.SQRT2 * ULN_Q2.isSat)) });
+    }
+  }
   for (const { comp, def } of compMap.values()) {
     if (unmodelled.has(comp.id)) continue;
     const props = { ...def.defaultProps, ...(comp.props ?? {}) };
@@ -1054,6 +1097,10 @@ export function solveCircuitElectricalNetwork(
         const resolve = (d: { pin?: string; internal?: string }) => (d.pin ? pin(d.pin) : getNetIdx(`${comp.id}$${d.internal}`));
         for (const group of topo.conducts) for (let i = 1; i < group.length; i++) u(resolve(group[0]), resolve(group[i]));
         for (const d of topo.safe) safe(resolve(d));
+        continue;
+      }
+      if (comp.kind === 'uln2003a') {
+        for (const k of ULN_CH) { u(pin(`IN${k}`), pin('GND')); u(pin(`OUT${k}`), pin('GND')); u(pin(`OUT${k}`), pin('COM')); }
         continue;
       }
       switch (def.behavior) {
@@ -1239,6 +1286,42 @@ export function solveCircuitElectricalNetwork(
     const stampCurrentSource = (nPos: number, nNeg: number, amps: number) => {
       if (nPos > 0) I[nPos - 1] += amps;
       if (nNeg > 0) I[nNeg - 1] -= amps;
+    };
+
+    // Ebers-Moll companion model at the pnjlim-limited junction guesses.
+    // s-directed: for PNP the junction voltages are veb/vcb and terminal currents flip.
+    const stampBjt = (b: Bjt) => {
+      const sgn = b.sign;
+      const vbe = diodeGuess.get(`${b.id}:be`) ?? 0;
+      const vbc = diodeGuess.get(`${b.id}:bc`) ?? 0;
+      const evbe = Math.exp(Math.min(vbe / VT, 80));
+      const evbc = Math.exp(Math.min(vbc / VT, 80));
+      const icc = b.isSat * (evbe - 1);
+      const ice = b.isSat * (evbc - 1);
+      const gmf = (b.isSat * evbe) / VT;
+      const gmr = (b.isSat * evbc) / VT;
+      const gbe = Math.max(1e-12, gmf / b.bf);
+      stampG(b.nB, b.nE, gbe);
+      stampCurrentSource(b.nE, b.nB, sgn * (icc / b.bf - gbe * vbe));
+      const gbc = Math.max(1e-12, gmr / b.br);
+      stampG(b.nB, b.nC, gbc);
+      stampCurrentSource(b.nC, b.nB, sgn * (ice / b.br - gbc * vbc));
+      // Transport current C->E: icc - ice*(1+1/br); linearized into two VCCS + a constant.
+      const gmrP = gmr * (1 + 1 / b.br);
+      const iceFull = ice * (1 + 1 / b.br);
+      if (b.nC > 0) {
+        if (b.nB > 0) G[b.nC - 1][b.nB - 1] += gmf;
+        if (b.nE > 0) G[b.nC - 1][b.nE - 1] -= gmf;
+        G[b.nC - 1][b.nC - 1] += gmrP;
+        if (b.nB > 0) G[b.nC - 1][b.nB - 1] -= gmrP;
+      }
+      if (b.nE > 0) {
+        if (b.nB > 0) G[b.nE - 1][b.nB - 1] -= gmf;
+        G[b.nE - 1][b.nE - 1] += gmf;
+        if (b.nC > 0) G[b.nE - 1][b.nC - 1] -= gmrP;
+        if (b.nB > 0) G[b.nE - 1][b.nB - 1] += gmrP;
+      }
+      stampCurrentSource(b.nE, b.nC, sgn * (icc - iceFull - gmf * vbe + gmrP * vbc));
     };
 
     // Tiny leakage to GND ensures every floating node has a well-conditioned matrix
@@ -1500,40 +1583,7 @@ export function solveCircuitElectricalNetwork(
           }
         }
       } else if (bjtById.has(comp.id)) {
-        // Ebers-Moll companion model at the pnjlim-limited junction guesses.
-        // s-directed: for PNP the junction voltages are veb/vcb and terminal currents flip.
-        const b = bjtById.get(comp.id)!;
-        const sgn = b.sign;
-        const vbe = diodeGuess.get(`${b.id}:be`) ?? 0;
-        const vbc = diodeGuess.get(`${b.id}:bc`) ?? 0;
-        const evbe = Math.exp(Math.min(vbe / VT, 80));
-        const evbc = Math.exp(Math.min(vbc / VT, 80));
-        const icc = b.isSat * (evbe - 1);
-        const ice = b.isSat * (evbc - 1);
-        const gmf = (b.isSat * evbe) / VT;
-        const gmr = (b.isSat * evbc) / VT;
-        const gbe = Math.max(1e-12, gmf / b.bf);
-        stampG(b.nB, b.nE, gbe);
-        stampCurrentSource(b.nE, b.nB, sgn * (icc / b.bf - gbe * vbe));
-        const gbc = Math.max(1e-12, gmr / b.br);
-        stampG(b.nB, b.nC, gbc);
-        stampCurrentSource(b.nC, b.nB, sgn * (ice / b.br - gbc * vbc));
-        // Transport current C->E: icc - ice*(1+1/br); linearized into two VCCS + a constant.
-        const gmrP = gmr * (1 + 1 / b.br);
-        const iceFull = ice * (1 + 1 / b.br);
-        if (b.nC > 0) {
-          if (b.nB > 0) G[b.nC - 1][b.nB - 1] += gmf;
-          if (b.nE > 0) G[b.nC - 1][b.nE - 1] -= gmf;
-          G[b.nC - 1][b.nC - 1] += gmrP;
-          if (b.nB > 0) G[b.nC - 1][b.nB - 1] -= gmrP;
-        }
-        if (b.nE > 0) {
-          if (b.nB > 0) G[b.nE - 1][b.nB - 1] -= gmf;
-          G[b.nE - 1][b.nE - 1] += gmf;
-          if (b.nC > 0) G[b.nE - 1][b.nC - 1] -= gmrP;
-          if (b.nB > 0) G[b.nE - 1][b.nB - 1] += gmrP;
-        }
-        stampCurrentSource(b.nE, b.nC, sgn * (icc - iceFull - gmf * vbe + gmrP * vbc));
+        stampBjt(bjtById.get(comp.id)!);
       } else if (def.behavior === 'vibration-motor') {
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
@@ -1542,6 +1592,19 @@ export function solveCircuitElectricalNetwork(
         const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
         const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
         stampResistor(nA, nB, def.behavior === 'dc-motor' ? motorOhms(comp.kind) : comp.kind === 'speaker-8ohm' ? Math.max(0.1, Number(props.impedanceOhm ?? 8)) : comp.kind === 'buzzer-active' ? Math.max(1, Number(props.loadOhm ?? 180)) : 180);
+      }
+      if (comp.kind === 'uln2003a' && !unmodelled.has(comp.id)) {
+        const nE = getNetIdx(pinEndpointKey(comp.id, 'GND'));
+        for (const k of ULN_CH) {
+          const nIn = getNetIdx(pinEndpointKey(comp.id, `IN${k}`));
+          const nB = getNetIdx(`${comp.id}$b${k}`);
+          const nM = getNetIdx(`${comp.id}$m${k}`);
+          stampResistor(nIn, nB, ULN_RB);
+          stampResistor(nB, nE, ULN_R1);
+          stampResistor(nM, nE, ULN_R2);
+          stampBjt(bjtById.get(`${comp.id}$q1_${k}`)!);
+          stampBjt(bjtById.get(`${comp.id}$q2_${k}`)!);
+        }
       }
       if (def.behavior === 'optocoupler') {
         // Phototransistor side (PC817 pins 4C/3E), no base pin: Newton-linearized
@@ -1937,15 +2000,39 @@ export function solveCircuitElectricalNetwork(
     if (comp.kind !== 'uln2003a') continue;
     const isWired = (pin: string) => project.wires.some((w) => (w.from.nodeId === comp.id && w.from.pinId === pin) || (w.to.nodeId === comp.id && w.to.pinId === pin));
     const outs = ['OUT1', 'OUT2', 'OUT3', 'OUT4', 'OUT5', 'OUT6', 'OUT7'];
-    if (outs.some(isWired)) {
-      faults.push({
-        id: `uln-not-modelled-${comp.id}`,
-        severity: 'warning',
-        title: `${comp.label ?? comp.id}: the Darlington outputs are not simulated`,
-        detail: 'The ULN2003A is not simulated: its outputs do not sink current in this model, so a load wired to an output will not run here even when the input is high. The real part sinks it.',
-        nodeIds: [comp.id],
-      });
+    // Per channel sink current (both collectors) against the sheet peak collector current 500 mA, and the output against the 50 V collector-emitter maximum.
+    const bjtIc = (b: Bjt) => {
+      const vbe = b.sign * (nodeV[b.nB] - nodeV[b.nE]);
+      const vbc = b.sign * (nodeV[b.nB] - nodeV[b.nC]);
+      return b.isSat * (Math.exp(Math.min(vbe / VT, 80)) - 1) - b.isSat * (Math.exp(Math.min(vbc / VT, 80)) - 1) * 2;
+    };
+    const channels: { currentMa: number; on: boolean }[] = [];
+    for (const k of ULN_CH) {
+      const q1 = bjtById.get(`${comp.id}$q1_${k}`);
+      const q2 = bjtById.get(`${comp.id}$q2_${k}`);
+      const iMa = q1 && q2 ? Math.max(0, (bjtIc(q1) + bjtIc(q2)) * 1000) : 0;
+      const vOut = nodeV[getNetIdx(pinEndpointKey(comp.id, `OUT${k}`))] - nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
+      channels.push({ currentMa: Number(iMa.toFixed(2)), on: iMa > 1 });
+      if (iMa > 500) {
+        faults.push({
+          id: `uln-overcurrent-${comp.id}-${k}`,
+          severity: 'warning',
+          title: `${comp.label ?? comp.id}: channel ${k} sinks ${iMa.toFixed(0)} mA`,
+          detail: `The TI sheet gives 500 mA as the peak collector current maximum per channel. The model has no current limit, so a real part would be past its rating (and its VCE(sat) would rise) here.`,
+          nodeIds: [comp.id],
+        });
+      }
+      if (vOut > 50) {
+        faults.push({
+          id: `uln-vce-high-${comp.id}-${k}`,
+          severity: 'warning',
+          title: `${comp.label ?? comp.id}: output ${k} is ${vOut.toFixed(0)} V above the emitter pin`,
+          detail: 'The TI sheet gives 50 V as the collector-emitter maximum. The model does not break down, so the voltage shown is not what a real part would survive.',
+          nodeIds: [comp.id],
+        });
+      }
     }
+    componentStates[comp.id].channels = channels;
     if (isWired('COM') || !outs.some(isWired)) continue;
     faults.push({
       id: `uln-com-unwired-${comp.id}`,
@@ -2331,7 +2418,7 @@ export function solveCircuitElectricalNetwork(
           });
         }
       } else if (vDiff > 1.5) totalCurrentMa += 12;
-    } else if (def.behavior === 'logic-gate') {
+    } else if (def.behavior === 'logic-gate' && comp.kind !== 'uln2003a') {
       // Evaluate 74HC00/04/08/32/86 first gate live
       const gndV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
       const vccV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'VCC'))];
