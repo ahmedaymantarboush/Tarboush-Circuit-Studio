@@ -1,4 +1,4 @@
-import type { ToastNotice } from '../services/toastStrings';
+import { makeTT, describeError, type ToastNotice, type TT } from '../services/toastStrings';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderOpen, GitBranch, GitCommit, Github, Download, RefreshCw, Save, Upload, X } from 'lucide-react';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
@@ -26,13 +26,15 @@ interface Props {
   onOpen: (raw: unknown, link: ProjectLink | null, notice: ToastNotice) => void;
   onLinkChange: (link: ProjectLink | null) => void;
   onToast: (msg: string) => void;
+  /** Says a table message in the current UI language. English when not given. */
+  tt?: TT;
   onClose: () => void;
 }
 
 type Tab = 'computer' | 'git' | 'public';
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName, link, initialTab = 'computer', onOpen, onLinkChange, onToast, onClose }) => {
+export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName, link, initialTab = 'computer', onOpen, onLinkChange, onToast, onClose, tt: ttProp }) => {
+  const tt = ttProp ?? makeTT('EN');
   const [tab, setTab] = useState<Tab>(initialTab);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -58,7 +60,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
     try {
       await fn();
     } catch (e) {
-      setError(errText(e));
+      setError(describeError(e, tt));
     } finally {
       setBusy('');
     }
@@ -89,12 +91,12 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
         onOpen(JSON.parse(projFile.content), handle ? { type: 'folder', name, handle } : null, { key: 'opened', args: [name] });
         onClose();
       } catch {
-        setError(`${projFile.path} is not valid JSON.`);
+        setError(tt('badJsonAt', projFile.path));
       }
       return;
     }
     if (!files.length) {
-      setError('No source files found in that folder.');
+      setError(tt('noSourceFiles'));
       return;
     }
     setPending({ name, files, handle });
@@ -121,7 +123,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
     run('Saving…', async () => {
       if (link?.type !== 'folder') return;
       await saveProjectToHandle(link.handle, JSON.stringify(getProjectJson(), null, 2));
-      onToast(`Saved project.tcs to "${link.name}"`);
+      onToast(tt('savedTcsTo', link.name));
     });
 
   // ───── git ─────
@@ -134,7 +136,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
         onOpen(raw, { type: 'repo', folder }, { key: 'clonedOpened', args: [folder] });
         onClose();
       } else {
-        setError(`Cloned into Projects/${folder}, but it has no project.tcs. Use "Open" below to import its source files.`);
+        setError(tt('clonedNoTcs', folder));
       }
     });
 
@@ -166,7 +168,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
           pollTimer.current = setTimeout(poll, Math.max(5, d.interval) * 1000);
         } catch (e) {
           setDevice(null);
-          setError(errText(e));
+          setError(describeError(e, tt));
         }
       };
       pollTimer.current = setTimeout(poll, Math.max(5, d.interval) * 1000);
@@ -177,7 +179,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
       await folders.save(folder, getProjectJson());
       const c = await git.commit(folder, commitMsg);
       await git.push(folder);
-      onToast(c.committed ? `Committed and pushed "${folder}"` : `Nothing new to commit; pushed "${folder}"`);
+      onToast(tt(c.committed ? 'committedPushed' : 'nothingNewPushed', folder));
       onLinkChange({ type: 'repo', folder });
       await refresh();
     });
@@ -185,7 +187,7 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
   const pullRepo = (folder: string) =>
     run('Pulling…', async () => {
       await git.pull(folder);
-      onToast(`Pulled "${folder}"`);
+      onToast(tt('pulledRepo', folder));
       await refresh();
     });
 

@@ -27,11 +27,11 @@ function backendFor(dir: string): FolderBackend {
 const proj = (over: Partial<TcsProject> = {}): TcsProject => ({ format: 'tarboush-project', version: 1, exportedAt: 'T', name: 'Blinker', boards: [], fileGroups: { g: [{ name: 'main.ino', content: 'v1' }] }, components: [], wires: [], activeBoardId: '', ...over } as TcsProject);
 
 function rig(backend: FolderBackend, initial = proj(), copyBackend?: () => FolderBackend) {
-  const out: { ws: FolderWorkspace; project: TcsProject; loaded: Array<[TcsProject, unknown]> } = { ws: null as never, project: initial, loaded: [] };
+  const out: { ws: FolderWorkspace; project: TcsProject; loaded: Array<[TcsProject, unknown, string[]]> } = { ws: null as never, project: initial, loaded: [] };
   const H = () => {
     const [project, setProject] = React.useState(initial);
     out.project = project;
-    out.ws = useFolderWorkspace({ project, backend, copyBackend, onProjectLoaded: (p, notice) => { out.loaded.push([p, notice]); setProject(p); }, onProjectChange: setProject });
+    out.ws = useFolderWorkspace({ project, backend, copyBackend, onProjectLoaded: (p, notice, diag) => { out.loaded.push([p, notice, diag]); setProject(p); }, onProjectChange: setProject });
     return null;
   };
   const host = document.createElement('div'); document.body.appendChild(host);
@@ -62,12 +62,23 @@ describe('useFolderWorkspace', () => {
     await act(async () => { await r.ws.save(); });
     expect(fs.readFileSync(path.join(d, 'src/main.ino'), 'utf8')).toBe('v2'); expect(r.ws.dirty).toBe(false);
   });
+  it('hands the skipped-file notes to the app so they can be shown, and counts them in the toast', async () => {
+    const d = dir('notes'); const first = rig(backendFor(d));
+    await act(async () => { await first.ws.openFolder(); }); await act(async () => { await first.ws.save(); });
+    fs.rmSync(path.join(d, 'src'), { recursive: true, force: true });
+    const second = rig(backendFor(d), proj({ name: 'other', fileGroups: {} }));
+    await act(async () => { await second.ws.openFolder(); });
+    expect(second.loaded).toHaveLength(1);
+    expect(second.loaded[0][2].length).toBeGreaterThan(0);
+    expect(second.loaded[0][1]).toEqual({ key: 'folderOpenedNotes', args: [second.loaded[0][2].length] });
+  });
   it('opens an existing folder project and hands it to the app', async () => {
     const d = dir('existing'); const first = rig(backendFor(d));
     await act(async () => { await first.ws.openFolder(); }); await act(async () => { await first.ws.save(); });
     const second = rig(backendFor(d), proj({ name: 'other', fileGroups: {} }));
     await act(async () => { await second.ws.openFolder(); });
     expect(second.ws.status).toBe('ready'); expect(second.loaded).toHaveLength(1); expect(second.project.fileGroups.g[0].content).toBe('v1'); expect(second.project.name).toBe('Blinker');
+    expect(second.loaded[0][1]).toEqual({ key: 'folderOpened' }); expect(second.loaded[0][2]).toEqual([]);
   });
   it('an outside edit makes save report a conflict and write nothing; reload brings the disk version', async () => {
     const d = dir('conf'); const r = rig(backendFor(d));

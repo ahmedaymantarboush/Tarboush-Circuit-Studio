@@ -245,7 +245,7 @@ export function App() {
   });
 
   const [project, setProjectState] = useState<TcsProject>(initialLoad.project);
-  const workspace = useFolderWorkspace({ project, onProjectLoaded: (p, notice) => openProjectFromRaw(p, null, notice), onProjectChange: setProjectState });
+  const workspace = useFolderWorkspace({ project, onProjectLoaded: (p, notice, diag) => { openProjectFromRaw(p, null, notice); if (diag.length) setOpenNotices((prev) => [...prev, ...diag]); }, onProjectChange: setProjectState });
   const [history, setHistory] = useState<{ past: TcsProject[]; future: TcsProject[] }>({
     past: [],
     future: [],
@@ -1976,7 +1976,7 @@ export function App() {
                             onChange={(e) => {
                               const res = switchModule(project, selectedComp.id, e.target.value, (k) => getComponentDefinition(k, mergedComponents).pins.map((q) => q.id));
                               setProject(() => res.project);
-                              if (res.dropped.length) showToast(tt('switchedDropped', familyOf(selectedComp.kind)!.members.find((m) => m.kind === e.target.value)?.label ?? e.target.value, res.dropped.length, [...new Set(res.dropped.map((d) => d.pinId))].join(', ')));
+                              if (res.dropped.length) showToast(res.dropped.length === 1 ? tt('switchedDroppedOne', familyOf(selectedComp.kind)!.members.find((m) => m.kind === e.target.value)?.label ?? e.target.value, res.dropped[0].pinId) : tt('switchedDropped', familyOf(selectedComp.kind)!.members.find((m) => m.kind === e.target.value)?.label ?? e.target.value, res.dropped.length, [...new Set(res.dropped.map((d) => d.pinId))].join(', ')));
                             }}
                           >
                             {familyOf(selectedComp.kind)!.members.map((m) => (
@@ -2316,6 +2316,7 @@ export function App() {
           onOpen={openProjectFromRaw}
           onLinkChange={setProjectLink}
           onToast={showToast}
+          tt={tt}
           onClose={() => setOpenProjectTab(null)}
         />
       )}

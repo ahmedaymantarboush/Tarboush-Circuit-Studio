@@ -105,7 +105,9 @@ describe('caller notices are keys, so App can say them in either language', () =
   it('open-project notices and switch-module notice render in EN and AR with no leftover English', () => {
     const en = _mk('EN'); const ar = _mk('AR');
     for (const n of [{ key: 'importedFiles', args: [3, 'demo'] }, { key: 'clonedOpened', args: ['demo'] }, { key: 'folderOpened' }, { key: 'folderOpenedNotes', args: [2] }, { key: 'switchedDropped', args: ['Bar', 2, 'A1'] }] as const) {
-      expect(sayNotice(en, { ...n, args: n.args ? [...n.args] : undefined })).not.toMatch(/\{\d\}/);
+      const e = sayNotice(en, { ...n, args: n.args ? [...n.args] : undefined });
+      expect(e).not.toMatch(/\{\d\}/);
+      for (const a of n.args ?? []) expect(e).toContain(String(a));
       const a = sayNotice(ar, { ...n, args: n.args ? [...n.args] : undefined });
       expect(a).toMatch(/[\u0600-\u06FF]/); expect(a).not.toMatch(/\{\d\}/);
     }
@@ -128,5 +130,25 @@ describe('Arabic toasts keep Latin tokens whole in RTL', () => {
       const bare = v.replace(/\u2066[^\u2069]*\u2069/g, '');
       expect(bare, k).not.toMatch(/\.tcs/);
     }
+  });
+});
+
+describe('open-project dialog texts follow the language and carry their values', () => {
+  it('each dialog message shows its name or count in EN and AR', () => {
+    for (const lang of ['EN', 'AR']) {
+      const tt = makeTT(lang);
+      for (const [k, a] of [['savedTcsTo', 'my folder'], ['committedPushed', 'proj1'], ['nothingNewPushed', 'proj1'], ['pulledRepo', 'proj1'], ['badJsonAt', 'a/b.tcs'], ['clonedNoTcs', 'proj1']] as const) {
+        expect(tt(k, a), `${lang} ${k}`).toContain(a);
+      }
+      expect(tt('switchedDroppedOne', 'Bar', 'AD0')).toMatch(/AD0/);
+      expect(tt('switchedDropped', 'Bar', 3, 'AD0, XDA')).toContain('3');
+    }
+    expect(makeTT('AR')('pulledRepo', 'p')).toMatch(/[\u0600-\u06FF]/);
+  });
+  it('the dialog has no English sentence left in onToast or setError', () => {
+    const src = readFileSync('src/components/OpenProjectModal.tsx', 'utf8');
+    expect(src).not.toMatch(/onToast\(\s*[`'"]/);
+    expect(src).not.toMatch(/setError\(\s*[`'"][^`'"]/);
+    expect(src).not.toMatch(/c\.committed \? `/);
   });
 });

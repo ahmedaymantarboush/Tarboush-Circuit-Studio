@@ -83,9 +83,6 @@ describe('module families', () => {
     expect(r.project.components.find((c) => c.id === 'm1')!.kind).toBe('mpu6050');
     expect(r.project.wires.map((w) => w.id)).toEqual(['w1', 'w4']);
     expect(r.dropped.map((d) => d.pinId).sort()).toEqual(['AD0', 'XDA']);
-    expect(r.message).toMatch(/2 wires/);
-    expect(r.message).toMatch(/AD0/);
-    expect(r.message).toMatch(/XDA/);
   });
   it('keeps the part settings and moves nothing else', () => {
     const r = switchModule(project('mpu6050-gy521'), 'm1', 'mpu6050', pins);
@@ -95,7 +92,6 @@ describe('module families', () => {
   it('keeps everything and says nothing when all pins match', () => {
     const ok = switchModule({ ...project('mpu6050-gy521'), wires: [project('x').wires[0]] }, 'm1', 'mpu6050', pins);
     expect(ok.dropped).toEqual([]);
-    expect(ok.message).toBe('');
   });
   it('refuses to switch to a kind outside the family', () => {
     const r = switchModule(project('mpu6050-gy521'), 'm1', 'ds3231-rtc', pins);
