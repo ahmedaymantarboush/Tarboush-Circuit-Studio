@@ -432,13 +432,8 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
-  // Group breadboard internal power rails
-  for (const { comp } of compMap.values()) {
-    if (comp.kind === 'breadboard-half') {
-      uf.union(pinEndpointKey(comp.id, 'TOP_PLUS'), pinEndpointKey(comp.id, 'BOT_PLUS'));
-      uf.union(pinEndpointKey(comp.id, 'TOP_MINUS'), pinEndpointKey(comp.id, 'BOT_MINUS'));
-    }
-  }
+  // Breadboards need no grouping here: every pin is one whole strip (a rail or a column of 5 holes), and the
+  // four rails of the half board are four separate strips (Jameco BB400 sheet), so nothing is joined inside the part.
 
   // Pin id <-> silkscreen label aliases: axial diodes declare id B with label K, and saved
   // projects (UI, demos) wire by id while hand-written circuits wire by label. Union the two

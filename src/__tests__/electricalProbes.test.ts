@@ -39,8 +39,9 @@ describe('level-shifter-4ch (4 x BSS138 + pull-ups)', () => {
 describe('breadboard-half power rails', () => {
   const bb = (a: string, b: string) => run(circuit([V('v', 5), GND, R('r', 1000), { id: 'b', kind: 'breadboard-half' }], [
     wire('1', ['v', 'OUT'], ['b', a]), wire('2', ['b', b], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]), 3).tel.nodeVoltages;
-  it('top and bottom + rails are one net, top and bottom - rails are one net', () => {
-    expect(near(bb('TOP_PLUS', 'BOT_PLUS')['r:A'], 5, 0.001)).toBe(true);
+  it('top and bottom rails are separate strips (the Jameco BB400 sheet has four rails); a wire to the same rail pin carries through', () => {
+    expect(bb('TOP_PLUS', 'BOT_PLUS')['r:A']).toBeLessThan(0.1);
+    expect(near(bb('TOP_PLUS', 'TOP_PLUS')['r:A'], 5, 0.001)).toBe(true);
   });
   it('a + rail is not joined to a row pin, and two row pins are separate points (no row strips are modelled)', () => {
     expect(bb('TOP_PLUS', 'ROW_1')['r:A']).toBeLessThan(0.1);

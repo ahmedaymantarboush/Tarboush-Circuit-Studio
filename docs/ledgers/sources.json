@@ -1129,6 +1129,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Digital out switches when a magnetic field is detected past a potentiometer-set level (comparator); analog out is the amplified sensor signal and the guide says it is inverted; LED1 power, LED2 field detected. Pinout is an image on the page, so the pin order and the digital polarity are unverified. No supply range. Referenced not copied; parameters only."
+    },
+    {
+      "name": "BPS BB300/BB400/BB400T plug-in breadboards (Jameco copy)",
+      "url": "https://www.jameco.com/Jameco/Products/ProdDS/2123830.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "BB400: 60 vertical columns of 5 connected holes plus 4 rails (distribution strips) running horizontally; 0.1 in pitch; rating 36 V 2 A; stray capacitance 2 to 25 pF per contact, contact resistance relatively high. Referenced not copied; parameters only."
+    },
+    {
+      "name": "BPS BB170 plug-in breadboard (Jameco copy)",
+      "url": "https://www.jameco.com/Jameco/Products/ProdDS/2890287.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "170 tie points, 0.1 in pitch, rating 36 V 2 A max; the sheet does not describe the strip layout. Referenced not copied; parameters only."
+    },
+    {
+      "name": "Pimoroni, Anatomy of a Mini Breadboard",
+      "url": "https://learn.pimoroni.com/article/anatomy-of-a-mini-breadboard",
+      "licence": "proprietary-own",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "170pt board: 17 columns of 10 holes split by a centre notch into two 5-hole strips, each strip isolated; no power and ground busses. Tutorial, not a manufacturer sheet. Referenced not copied; facts only."
     }
   ]
 }
