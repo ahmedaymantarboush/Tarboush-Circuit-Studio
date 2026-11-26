@@ -365,6 +365,7 @@ const BRIDGE_SPEC = {
 const SENSOR_SUPPLY: Record<string, [number, number]> = {
   'pir-hcsr501': [4.5, 20], lm35: [4, 30], tmp36: [2.7, 5.5], acs712: [4.5, 5.5], 'hall-sensor': [4.5, 24], 'soil-moisture': [3.3, 5.5],
   'rain-sensor': [3, 5.5], 'sound-sensor': [3, 5.5], tcrt5000: [3, 5.5], 'mq2-gas': [3, 5.5], 'mq135-air': [3, 5.5],
+  'ttp223-touch': [2, 5.5], // TTP223-BA6 sheet: VDD 2.0 to 5.5 V
 };
 /** A3144 open-collector output: saturation 175 mV at 20 mA (Allegro sheet) as a resistor to the part's GND with the magnet, 24 V / 1 uA leakage without it. */
 const HALL_SAT_OHM = 0.175 / 0.02;
@@ -917,7 +918,7 @@ export function solveCircuitElectricalNetwork(
       } else if (comp.kind === 'pir-hcsr501') {
         drive('OUT', props.motion ? 3.3 : 0);
       } else if (comp.kind === 'ttp223-touch') {
-        drive('SIG', props.touched ? 3.3 : 0);
+        drive('SIG', props.touched ? vccV : 0); // CMOS output: the high level is VDD (TTP223-BA6 sheet)
       } else if (comp.kind === 'acs712') {
         // Allegro ACS712 x05B: VIOUT = 0.5 x VCC + 185 mV/A x (VCC / 5 V) x IP (ratiometric), kept between 0 V and VCC.
         const amps = Number(props.currentAmps ?? 0);

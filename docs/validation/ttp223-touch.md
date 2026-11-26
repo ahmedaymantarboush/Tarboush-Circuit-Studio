@@ -19,20 +19,19 @@
 
 ## Model
 
-SIG is an ideal voltage source: 3.3 V while the `touched` toggle is on, 0 V while it is off (direct mode, active high, as the sheets' default). It does not depend on the supply. `ideal`.
+SIG is an ideal voltage source: VDD (the solved VCC to GND voltage) while the `touched` toggle is on, 0 V while it is off (direct mode, active high, CMOS output as the sheets' default). It is driven only while VCC to GND is inside 2.0 to 5.5 V (TTP223-BA6 sheet); outside that range or with VCC unwired, SIG floats and the warning `sensor-unpowered-<id>` is raised (the powered-sensor rule). `ideal`.
 
 ## Test cases
 
-- `src/__tests__/touchReedCards.test.ts` - "ttp223-touch: SIG is 3.3 V touched and 0 V untouched".
+- `src/__tests__/touchReedCards.test.ts` - "ttp223-touch: SIG follows VDD when touched ..." plus the VDD levels at 3.3, 2.0 and 5.5 V and the unpowered cases (1.5 V, 6 V, VCC unwired).
 - `src/__tests__/touchReedCards.test.ts` - "ttp223-touch specs carry the sheet supply range 2.0 to 5.5 V and active-high output; the pin order is not on the sheets".
 - `src/__tests__/touchReedCards.test.ts` - "ttp223-touch and reed-switch datasheet links point at opened sources listed in the ledger".
 
 ## Known limits
 
-- The high level is fixed at 3.3 V; the sheet's output follows VDD (a 5 V part drives about 5 V). A 5 V sketch reads it as high all the same, but the level is wrong.
+- The 2.0 to 5.5 V window is a hard edge; the real part's behaviour just outside it is not on the sheet.
 - Output current limits (8 mA sink, 4 mA source at 3 V) are not applied: any load is driven.
 - No power-on stable time (0.5 s), response time (60 or 220 ms), auto calibration, toggle mode, active-low option, 100 s maximum on time or sensitivity (pad size, Cs).
-- The output does not depend on VCC: unpowered, the sensor still drives SIG (this card is on a base without the powered-sensor rule).
 - Pin order of the module unverified. Windows and macOS are unverified.
 
 ## Status
