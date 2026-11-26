@@ -57,12 +57,64 @@ describe('NE555 part: fixed-frequency square source (the RC astable network is n
   });
 });
 
-describe('74HC595: firmware shiftOut value is held as the register contents', () => {
-  it('the counter sample walks the single set bit 1, 2, 4 ... 128 on sr1', () => {
+describe('74HC595: clocked shift register driving the Q pins (datasheet function table)', () => {
+  // Sketch value sequence 1, 2, 4 ... 128 is shifted MSB first, so QA is bit 0 and QH is bit 7 of the latched value.
+  const qBits = (e: SimulationEngine, id = 'sr1') => {
+    const n = e.getTelemetry().nodeVoltages;
+    return 'ABCDEFGH'.split('').map((c) => (n[`${id}:Q${c}`] ?? 0) > 2.5 ? 1 : 0);
+  };
+  const value = (bits: number[]) => bits.reduce((a, b, i) => a | (b << i), 0);
+
+  it('the counter sample puts 1, 2, 4 ... 128 on QA..QH as real voltages after each RCLK rising edge', () => {
+    const e = new SimulationEngine(sample('avr-74hc595-counter'));
+    const seen = new Set<number>();
+    for (let i = 0; i < 60; i++) { e.step(50); seen.add(value(qBits(e))); }
+    for (const b of [1, 2, 4, 8, 16, 32, 64, 128]) expect(seen.has(b), `QA..QH = ${b}`).toBe(true);
+    // register contents mirrored for the UI readout
+    expect([1, 2, 4, 8, 16, 32, 64, 128]).toContain(e.getPeripheralState().shiftRegisterBits.sr1);
+  });
+
+  it('Q high is the part VCC, not a fixed level', () => {
     const p = sample('avr-74hc595-counter');
     const e = new SimulationEngine(p);
-    const seen = new Set<number>();
-    for (let i = 0; i < 60; i++) { e.step(50); seen.add(e.getPeripheralState().shiftRegisterBits.sr1); }
-    for (const b of [1, 2, 4, 8, 16, 32, 64, 128]) expect(seen.has(b), `bit value ${b}`).toBe(true);
+    for (let i = 0; i < 30; i++) e.step(50);
+    const n = e.getTelemetry().nodeVoltages;
+    const hi = Math.max(...'ABCDEFGH'.split('').map((c) => n[`sr1:Q${c}`] ?? 0));
+    expect(hi).toBeGreaterThan(4.9);
+  });
+
+  it('a 595 whose SER is not wired to the sketch data pin never sees the bits', () => {
+    const p = sample('avr-74hc595-counter');
+    p.wires = p.wires.filter((w) => !(w.to.pinId === 'SER' || w.from.pinId === 'SER'));
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 40; i++) e.step(50);
+    expect(value(qBits(e))).toBe(0);
+  });
+
+  it('OE high floats the outputs (no drive)', () => {
+    const p = sample('avr-74hc595-counter');
+    p.wires = p.wires.filter((w) => !(w.to.pinId === 'OE' || w.from.pinId === 'OE'));
+    p.wires.push({ id: 'oe-hi', from: { nodeId: 'uno-sr', pinId: '5V' }, to: { nodeId: 'sr1', pinId: 'OE' }, color: '#ef4444', signalType: 'power' } as never);
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 40; i++) e.step(50);
+    expect(value(qBits(e))).toBe(0);
+    // with LEDs on the outputs and OE released, nothing lights; compare with the driven case in the first test
+  });
+
+  it('without power (VCC unwired) the part does nothing', () => {
+    const p = sample('avr-74hc595-counter');
+    p.wires = p.wires.filter((w) => !(w.to.pinId === 'VCC' && w.to.nodeId === 'sr1'));
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 40; i++) e.step(50);
+    expect(value(qBits(e))).toBe(0);
+  });
+
+  it('SRCLR held low clears the shift register so the latch loads zero', () => {
+    const p = sample('avr-74hc595-counter');
+    p.wires = p.wires.filter((w) => !(w.to.pinId === 'SRCLR' || w.from.pinId === 'SRCLR'));
+    p.wires.push({ id: 'clr-lo', from: { nodeId: 'uno-sr', pinId: 'GND' }, to: { nodeId: 'sr1', pinId: 'SRCLR' }, color: '#334155', signalType: 'ground' } as never);
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 40; i++) e.step(50);
+    expect(value(qBits(e))).toBe(0);
   });
 });
