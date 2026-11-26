@@ -41,6 +41,8 @@ interface Ctx {
   nfcTag: () => { uid: string; ndefText: string } | null;
   customComponents: ComponentDefinition[];
   startTime: Date;
+  /** Optional loud message to the protocol log (e.g. a property clamped by the part). */
+  notice?: (summary: string, detail: string) => void;
 }
 
 const prop = (c: TcsComponent | undefined, def: ComponentDefinition, key: string, d: number) => {
@@ -81,7 +83,7 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
         temperatureC: prop(live(), def, 'temperatureC', 24),
         pressureHpa: prop(live(), def, 'pressureHpa', 1013.25),
         humidity: prop(live(), def, 'humidity', 50),
-      }), supply)];
+      }), supply, ctx.notice)];
     case 'oled-sh1106-i2c':
       return [new Sh1106(address || 0x3c, supply)];
     case 'oled-ssd1306-i2c':

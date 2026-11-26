@@ -92,7 +92,10 @@ export class BoschEnv implements I2cDevice {
   private osrsH = 0;
 
   /** chipId 0x58 = BMP280 (no humidity), 0x60 = BME280. */
-  constructor(public address: number, readonly chipId: 0x58 | 0x60, private source: () => BoschSource, private supply: () => boolean = () => true) {
+  private lastNotice = '';
+
+  /** `notice` is told, once per distinct message, when a set property is outside what the part can represent and the register holds the clamped value. */
+  constructor(public address: number, readonly chipId: 0x58 | 0x60, private source: () => BoschSource, private supply: () => boolean = () => true, private notice: (summary: string, detail: string) => void = () => {}) {
     this.label = chipId === 0x60 ? 'BME280' : 'BMP280';
     this.reset();
   }
@@ -120,9 +123,26 @@ export class BoschEnv implements I2cDevice {
     this.osrsH = 0;
   }
 
+  /** Compare what the registers will hold (datasheet compensation of the raw words) with the requested property; tell the user when it was clamped. */
+  private checkRange(s: BoschSource, adcT: number, adcP: number, adcH: number) {
+    const { t, tFine } = compensateT(BOSCH_TRIM, adcT);
+    const clamped: string[] = [];
+    if (Math.abs(t / 100 - s.temperatureC) > 0.05) clamped.push(`temperature ${s.temperatureC} C -> ${(t / 100).toFixed(2)} C`);
+    const hPa = compensateP(BOSCH_TRIM, adcP, tFine) / 256 / 100;
+    if (Math.abs(hPa - s.pressureHpa) > 0.1) clamped.push(`pressure ${s.pressureHpa} hPa -> ${hPa.toFixed(2)} hPa`);
+    if (this.chipId === 0x60) {
+      const rh = compensateH(BOSCH_TRIM, adcH, tFine) / 1024;
+      if (Math.abs(rh - s.humidity) > 0.5) clamped.push(`humidity ${s.humidity} % -> ${rh.toFixed(2)} %`);
+    }
+    const msg = clamped.join('; ');
+    if (msg && msg !== this.lastNotice) this.notice(`${this.label} property out of range, clamped`, `${msg}. The ADC word saturates; the sketch reads the clamped value.`);
+    this.lastNotice = msg;
+  }
+
   private measure() {
     const s = this.source();
     const { adcT, adcP, adcH } = rawFromEnvironment(BOSCH_TRIM, s.temperatureC, s.pressureHpa, s.humidity);
+    this.checkRange(s, adcT, adcP, adcH);
     const meas = this.regs[0xf4];
     const osrsT = (meas >> 5) & 7, osrsP = (meas >> 2) & 7;
     const put20 = (r: number, v: number, on: boolean) => {
