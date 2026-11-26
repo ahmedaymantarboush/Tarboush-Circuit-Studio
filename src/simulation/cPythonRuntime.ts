@@ -1560,6 +1560,33 @@ function splitOneLineBlocks(lines: string[]): string[] {
   return res;
 }
 
+const mkList = (items: any[]): any[] => { Object.defineProperty(items, '__pylist', { value: true, enumerable: false }); return items; };
+const isPyList = (v: unknown): v is any[] => Array.isArray(v) && (v as any).__pylist === true;
+const pyRepr = (v: any): string => (typeof v === 'string' ? `'${v}'` : isPyList(v) ? `[${v.map(pyRepr).join(', ')}]` : v === undefined ? 'None' : v instanceof CChar ? `'${String(v)}'` : String(v));
+
+/** Rewrite list literals [a, b] to __list(a, b) (index brackets stay), outside strings. A slice inside an index is flagged. */
+function rewriteLists(line: string): { text: string; slice: boolean } {
+  let out = '';
+  let q = '';
+  let slice = false;
+  const stack: string[] = [];
+  let prev = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { out += c; if (c === '\\' && i + 1 < line.length) out += line[++i]; else if (c === q) q = ''; continue; }
+    if (c === '"' || c === "'") { q = c; out += c; prev = c; continue; }
+    if (c === '[') {
+      if (/[\w\])]/.test(prev) || prev === '"' || prev === "'") { stack.push('i'); out += '['; } else { stack.push('l'); out += '__list('; }
+    } else if (c === ']') {
+      const k = stack.pop();
+      out += k === 'l' ? ')' : ']';
+    } else if (c === ':' && stack[stack.length - 1] === 'i') { slice = true; out += c; }
+    else out += c;
+    if (c !== ' ') prev = c;
+  }
+  return { text: out, slice };
+}
+
 function transpileMicroPythonToCLike(src: string): string {
   const lines = splitOneLineBlocks(src.replace(/\r\n/g, '\n').split('\n'));
   const out: string[] = [];
@@ -1606,11 +1633,33 @@ function transpileMicroPythonToCLike(src: string): string {
       .replace(/\bTrue\b/g, '1')
       .replace(/\bFalse\b/g, '0')
       .replace(/\bNone\b/g, '__None')
+      .replace(/(?<![\w.])([A-Za-z_]\w*|-?\d+)\s+in\s+([A-Za-z_]\w*)(?!\s*\()/g, (m0, a, b) => (/^for\b/.test(trimmed) ? m0 : `__in(${a}, ${b})`))
       .replace(/\bis\s+not\b/g, '!=')
       .replace(/\bis\b/g, '==')
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
       .replace(/\bnot\s+/g, '!'));
+    {
+      const lr = rewriteLists(line);
+      if (lr.text !== line) {
+        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*(\w+)/g, '__listrep(__list($1), $2)');
+      }
+      if (lr.slice) emit('__note("slicing a list or string (x[a:b]) is not modelled; the slice reads 0");');
+    }
+    // for x in name:  ->  iterate by index
+    {
+      const fi = /^for\s+([A-Za-z_]\w*)\s+in\s+([A-Za-z_]\w*)\s*:$/.exec(line);
+      if (fi && !/^range$/.test(fi[2])) {
+        const hid = `__fi${forN++}`;
+        if (defDepth === 0) modAssigned.add(fi[1]);
+        emit(`for (int ${hid} = 0; ${hid} < len(${fi[2]}); ${hid}++) {`);
+        indentStack.push(indent + 4);
+        frames.push(false);
+        emit(`${fi[1]} = ${fi[2]}[${hid}];`);
+        continue;
+      }
+      if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop body does not run correctly");');
+    }
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
     for (let at = line.indexOf('lambda '); at >= 0 && /(^|[^\w])lambda /.test(line); at = line.indexOf('lambda ')) {
       const colon = line.indexOf(':', at);
@@ -1683,17 +1732,28 @@ function transpileMicroPythonToCLike(src: string): string {
     if (line.startsWith('for ') && line.includes(' in range(') && line.endsWith(':')) {
       const m = /^for\s+([A-Za-z_]\w*)\s+in\s+range\((.+)\)\s*:$/.exec(line);
       if (m) {
-        const args = m[2].split(',').map((x) => x.trim());
+        const args: string[] = [];
+        { let dep = 0, cur = '', q = '';
+          for (const ch of m[2]) {
+            if (q) { cur += ch; if (ch === q) q = ''; continue; }
+            if (ch === '"' || ch === "'") { q = ch; cur += ch; continue; }
+            if (ch === '(' || ch === '[') dep++;
+            if (ch === ')' || ch === ']') dep--;
+            if (ch === ',' && dep === 0) { args.push(cur.trim()); cur = ''; } else cur += ch;
+          }
+          args.push(cur.trim()); }
         const start = args.length > 1 ? args[0] : '0';
         const end = args.length > 1 ? args[1] : args[0];
         const step = args.length > 2 ? args[2] : '1';
         const stepNum = Number(step);
         if (args.length > 2 && !Number.isFinite(stepNum)) emit('__note("range() with a step that is not a plain number is not modelled; a step of 1 was used");');
         const neg = Number.isFinite(stepNum) && stepNum < 0;
+        const zeroStep = args.length > 2 && stepNum === 0;
+        if (zeroStep) emit('__note("range() with a step of 0 is a ValueError in MicroPython; the loop was skipped");');
         const hid = `__fi${forN++}`;
         // the loop variable keeps its last value after the loop, and changing it in the body does not change the iteration (Python semantics)
         if (defDepth === 0) modAssigned.add(m[1]);
-        emit(`for (int ${hid} = ${start}; ${hid} ${neg ? '>' : '<'} ${end}; ${hid} += ${Number.isFinite(stepNum) && stepNum !== 0 ? stepNum : 1}) {`);
+        emit(`for (int ${hid} = ${start}; ${hid} ${neg ? '>' : '<'} ${zeroStep ? start : end}; ${hid} += ${Number.isFinite(stepNum) && stepNum !== 0 ? stepNum : 1}) {`);
         indentStack.push(indent + 4);
         frames.push(false);
         emit(`${m[1]} = ${hid};`);
@@ -1712,8 +1772,6 @@ function transpileMicroPythonToCLike(src: string): string {
       const fm = /^for\s+([A-Za-z_]\w*)\s+in\b/.exec(line);
       if (fm) modAssigned.add(fm[1]);
     }
-    // a list literal (not an index) is not modelled: say so instead of reading 0
-    if (/(^|[=(,:+]\s*)\[/.test(line.replace(/(["']).*?\1/g, '""'))) emit('__note("list literals are not modelled in MicroPython programs here (d = [1, 2], f([..])); the list reads as 0");');
     emit(line + ';');
   }
   while (indentStack.length > 1) {
@@ -4140,6 +4198,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.assignVar(bn.name, arr.slice(0, idx) + String.fromCharCode(code) + arr.slice(idx + 1), scope);
             return mkChar(code);
           }
+          if (isPyList(arr) && Number.isInteger(idx) && idx < 0 && idx >= -arr.length) idx += arr.length;
+          if (isPyList(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) return this.libcFail('list index', 'the index is outside the list (IndexError in MicroPython); the write was dropped', rVal);
           if (Array.isArray(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) {
             return this.libcFail('array index write', 'an index outside the array is undefined behaviour in C (real hardware overwrites whatever is next to the array); the write was dropped', rVal);
           }
@@ -4166,6 +4226,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const idx = Number(this.evalExpr(expr.idx, scope));
         if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
+        if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
+        if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.libcFail('list index', 'the index is outside the list (IndexError in MicroPython); 0 was used', 0);
         if (Array.isArray(obj) && (idx < 0 || idx >= obj.length) && Number.isInteger(idx)) {
           return this.libcFail('array index read', 'an index outside the array is undefined behaviour in C (real hardware reads whatever is next to the array); 0 was used', 0);
         }
@@ -4499,6 +4561,31 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** Python list methods. Anything else is named, not silently ignored. */
+  private invokeList(l: any[], method: string, args: any[]): any {
+    const eq = (a: any, b: any) => (a instanceof CChar ? a.num() : a) === (b instanceof CChar ? b.num() : b);
+    switch (method) {
+      case 'append': l.push(args[0]); return undefined;
+      case 'extend': if (Array.isArray(args[0])) { l.push(...args[0]); return undefined; } break;
+      case 'insert': { const i = Math.trunc(Number(args[0])); l.splice(i < 0 ? Math.max(0, l.length + i) : Math.min(i, l.length), 0, args[1]); return undefined; }
+      case 'pop': {
+        if (!l.length) return this.libcFail('list.pop', 'pop from an empty list (IndexError in MicroPython); None was returned', undefined);
+        const i = args.length ? Math.trunc(Number(args[0])) : -1;
+        const k = i < 0 ? l.length + i : i;
+        if (!(k >= 0 && k < l.length)) return this.libcFail('list.pop', 'the index is outside the list (IndexError in MicroPython); None was returned', undefined);
+        return l.splice(k, 1)[0];
+      }
+      case 'remove': { const k = l.findIndex((e) => eq(e, args[0])); if (k < 0) return this.libcFail('list.remove', 'the value is not in the list (ValueError in MicroPython); nothing was removed', undefined); l.splice(k, 1); return undefined; }
+      case 'index': { const k = l.findIndex((e) => eq(e, args[0])); if (k < 0) return this.libcFail('list.index', 'the value is not in the list (ValueError in MicroPython); -1 was returned', -1); return k; }
+      case 'count': return l.filter((e) => eq(e, args[0])).length;
+      case 'clear': l.length = 0; return undefined;
+      case 'reverse': l.reverse(); return undefined;
+      case 'sort': if (args.length === 0 && l.every((e) => typeof e === 'number')) { l.sort((a, b) => a - b); return undefined; } break;
+      default: break;
+    }
+    return this.libcFail(`list.${method}`, `list.${method}() with these arguments is not modelled; the list was not changed`, undefined);
+  }
+
   private invokeBuiltin(name: string, args: any[]): any {
     // PROGMEM: flash and RAM are one address space here, so the _P string functions are the plain ones and pgm_read_* is an element read
     const pgmAlias: Record<string, string> = { strlen_P: 'strlen', strcpy_P: 'strcpy', strncpy_P: 'strncpy', strcat_P: 'strcat', strncat_P: 'strncat', strcmp_P: 'strcmp', strncmp_P: 'strncmp', strcasecmp_P: 'strcasecmp', strncasecmp_P: 'strncasecmp', memcpy_P: 'memcpy', memcmp_P: 'memcmp', strstr_P: 'strstr', strchr_P: 'strchr', strrchr_P: 'strrchr', memchr_P: 'memchr' };
@@ -4530,6 +4617,27 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         v += (e & (esz === 1 ? 0xff : 0xffff)) * 2 ** (8 * got);
       }
       return kind === 'word' ? v & 0xffff : v >>> 0;
+    }
+    if (this.languageMode === 'micropython') {
+      if (name === '__list') return mkList(args.slice());
+      if (name === '__listrep') {
+        const n = Math.max(0, Math.trunc(Number(args[1])));
+        const src = args[0] as any[];
+        const res: any[] = [];
+        for (let k = 0; k < n; k++) res.push(...src);
+        return mkList(res);
+      }
+      if (name === '__in') {
+        const [x, c] = args;
+        if (typeof c === 'string') return c.includes(String(x)) ? 1 : 0;
+        if (Array.isArray(c)) return c.some((e) => (e instanceof CChar ? e.num() : e) === (x instanceof CChar ? x.num() : x)) ? 1 : 0;
+        return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
+      }
+      if (name === 'len') {
+        const v = args[0];
+        if (typeof v === 'string' || Array.isArray(v)) return v.length;
+        return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
+      }
     }
     const ext = this.invokeCoreExtras(name, args);
     if (ext !== undefined) return ext;
@@ -4949,7 +5057,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
       // ---- MicroPython builtins ----
       case 'print': {
-        this.callbacks.onSerialOut(args.map((a) => (a === undefined && this.languageMode === 'micropython' ? 'None' : String(a))).join(' ') + '\r\n');
+        this.callbacks.onSerialOut(args.map((a) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a)) ? pyRepr(a) : String(a))).join(' ') + '\r\n');
         return 0;
       }
       case 'Pin': {
@@ -5940,6 +6048,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (_objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope)) this.reportUnsupported(`${_objNode.name}.${method}`);
       return 0;
     }
+    if (isPyList(obj)) return this.invokeList(obj, method, args);
     if (obj.__esp) return this.invokeEsp(method);
 
     // MicroPython time.sleep / machine.Pin
