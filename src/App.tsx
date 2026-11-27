@@ -1184,6 +1184,7 @@ export function App() {
           )}
           {route === 'examples' && (
             <ExamplesPage
+              lang={uiLang}
               onOpenExample={handleOpenExample}
               onOpenUserProject={handleOpenUserProject}
             />
@@ -1215,6 +1216,7 @@ export function App() {
           )}
           {route === 'docs' && (
             <DocsPage
+              lang={uiLang}
               onOpenDatasheet={(q) => setDatasheetModal({ query: q })}
               onOpenEditor={() => navigate('editor')}
             />

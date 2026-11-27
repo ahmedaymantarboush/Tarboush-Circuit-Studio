@@ -1,13 +1,15 @@
 import React, { useMemo, useState } from 'react';
+import { pageTitle } from '../services/pageTitles';
 import { ArrowRight, Code2, Cpu, Eye, FolderOpen, Search, X } from 'lucide-react';
 import { DEMO_PROJECTS, type DemoProjectEntry } from '../services/demoProjects';
 
 interface Props {
+  lang?: string;
   onOpenExample: (exampleId: string) => void;
   onOpenUserProject: () => void;
 }
 
-export const ExamplesPage: React.FC<Props> = ({ onOpenExample, onOpenUserProject }) => {
+export const ExamplesPage: React.FC<Props> = ({ lang, onOpenExample, onOpenUserProject }) => {
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState<string>('ALL');
   const [diff, setDiff] = useState<string>('ALL');
@@ -43,7 +45,7 @@ export const ExamplesPage: React.FC<Props> = ({ onOpenExample, onOpenUserProject
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
           <div>
             <span className="chip">READY-TO-RUN WORKSPACES</span>
-            <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>Circuit & Firmware Examples Gallery</h1>
+            <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>{pageTitle('examples', lang)}</h1>
             <p style={{ margin: 0, color: 'var(--text-muted)' }}>
               Inspect BOMs & source code or launch any circuit directly in Tarboush Circuit Studio.
             </p>

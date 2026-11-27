@@ -1,4 +1,5 @@
 import { BrandLogo } from '../components/BrandLogo';
+import { pageTitle } from '../services/pageTitles';
 import React from 'react';
 import { ArrowRight, BookOpen, Cpu, Globe, Layers, ShieldCheck, Zap } from 'lucide-react';
 import type { SiteRoute } from '../components/SiteHeader';
@@ -18,7 +19,7 @@ export const AboutPage: React.FC<Props> = ({ lang, onNavigate, onOpenUserProject
     <div className="site-container" style={{ padding: '30px 20px 60px' }}>
       <BrandLogo variant="horizontal" size={72} />
       <span className="chip" style={{ marginTop: 14, display: 'inline-block' }}>ARCHITECTURE & CREDITS</span>
-      <h1 style={{ margin: '8px 0 6px', fontSize: 28 }}>About Tarboush Circuit Studio</h1>
+      <h1 style={{ margin: '8px 0 6px', fontSize: 28 }}>{pageTitle('about', lang)}</h1>
       <p style={{ margin: 0, fontSize: 14.5, color: 'var(--text-muted)', maxWidth: 820, lineHeight: 1.6 }}>
         Built for <b>Ahmed Tarboush</b> as a browser-native hardware engineering environment uniting cycle-accurate AVR8 & RP2040 CPU emulation, ESP-IDF across all Espressif MCUs, STM32Cube HAL, Raspberry Pi Linux bash/VFS, live SPICE circuit physics, internet datasheet search, and visual component creation.
       </p>
