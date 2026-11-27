@@ -1480,7 +1480,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Header 1 and 2 pin tables, user LED PC13 (sink). Opened 2026-11-26. Referenced not copied."
+      "notes": "Header 1 and 2 pin tables, user LED PC13 (sink). Opened 2026-11-26 and 2026-11-27. Referenced not copied."
     },
     {
       "name": "STM32-base WeAct Black Pill V2.0 (STM32F411CEU6)",
@@ -1488,7 +1488,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Header 1 and 2 pin tables, user LED PC13 (sink). Opened 2026-11-26. Referenced not copied."
+      "notes": "Header 1 and 2 pin tables, user LED PC13 (sink). Opened 2026-11-26 and 2026-11-27. Referenced not copied."
     },
     {
       "name": "STM32duino PeripheralPins.c, STM32F401CC",
@@ -1825,6 +1825,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Section 1 Pin Configurations, Figure 1-1 PDIP pins 1 to 40 with alternate functions, for atmega32a-dip40. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Arduino Pro Mini 5V/16MHz datasheet (DEV-11113)",
+      "url": "https://cdn.sparkfun.com/assets/d/5/2/f/0/ProMini16MHzv2.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table, User LED D13, VCC 5V, Raw 5V-16V, for arduino-pro-mini-5v. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Arduino Pro Mini 3.3V/8MHz datasheet (DEV-11114)",
+      "url": "https://cdn.sparkfun.com/assets/c/6/2/2/1/ProMini8MHzv2.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table, User LED D13, VCC 3.3V, Raw 3.3V-16V, for arduino-pro-mini-3v3. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
