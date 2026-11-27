@@ -1456,7 +1456,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Back side of the card only (pads 24-39, PWM badges); states the signal pins are not 5V tolerant. It does not show the edge order, which is UNVERIFIED and from the pinout.xyz page. Opened 2026-11-26. Referenced not copied."
+      "notes": "Back side of the card only (pads 24-39, PWM badges); states the signal pins are not 5V tolerant. It does not show the edge order; that comes from the front card (card10a_rev2_web.pdf). Opened 2026-11-26 and 2026-11-27. Referenced not copied."
     },
     {
       "name": "pinout.xyz Teensy 4.0 (BETA)",
@@ -2217,6 +2217,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Repo LICENSE read: MIT License. Read for one fact: static int _analogRequestedReadResolution = 10 (analogRead scales the fixed hardware resolution to the requested one, default 10 bits). Nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "PJRC Teensy 4.0 front card (PDF)",
+      "url": "https://www.pjrc.com/teensy/card10a_rev2_web.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "The official front card (linked from the PJRC Teensy 4.0 product page), rendered and read: bottom edge GND, 0 to 12; top edge Vin, GND, 3.3V, 23 down to 13; per pin analog, serial, I2C (Wire 18/19, Wire1 17/16), SPI 10 to 13, PWM, CAN, audio badges. Licence checked: no licence text on the card or the product page, so it is read as a reference only (nothing copied). Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
