@@ -856,7 +856,7 @@
       "licence": "proprietary (Pimoroni product page)",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Read for facts only: 2.7in four-level greyscale e-paper, RP2350A at 250MHz. No text copied."
+      "notes": "Read for facts only: 2.7in four-level greyscale e-paper 264 x 176, RP2350A dual Cortex-M33 at 250MHz with 520KB SRAM, 16MB QSPI flash, 8MB PSRAM, RM2 (CYW43439) Wi-Fi and Bluetooth, five front buttons plus reset and home, USB-C, Qw/ST, SWD. Licence: Pimoroni product page, no open licence. Re-read 2026-11-27. No text copied."
     },
     {
       "name": "1N4728A to 1N4761A zener diodes (Vishay 85816)",
@@ -1589,10 +1589,10 @@
     {
       "name": "Pimoroni badger2350 board/pins.csv",
       "url": "https://raw.githubusercontent.com/pimoroni/badger2350/main/board/pins.csv",
-      "licence": "proprietary-own",
+      "licence": "MIT",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Badger 2350 net to GPIO map: CL0-3 GPIO0-3, I2C SDA GPIO4 / SCL GPIO5, buttons DOWN 6, A 7, B 9, C 10, UP 11, HOME 22, RESET 14, INT 15, VBUS_DETECT 12, RTC_ALARM 13, e-paper BUSY 16, CS 17, SCLK 18, MOSI 19, DC 20, RES 21, VBAT_SENSE 26, POWER_EN 27, SENSE_1V1 28. No GPIO25 user LED. Opened 2026-11-27. Referenced not copied."
+      "notes": "Badger 2350 net to GPIO map: CL0-3 GPIO0-3, I2C SDA GPIO4 / SCL GPIO5, buttons DOWN 6, A 7, B 9, C 10, UP 11, HOME 22, RESET 14, INT 15, VBUS_DETECT 12, RTC_ALARM 13, e-paper BUSY 16, CS 17, SCLK 18, MOSI 19, DC 20, RES 21, VBAT_SENSE 26, POWER_EN 27, SENSE_1V1 28. No GPIO25 user LED. CHARGE_STAT is EXT_GPIO2 (expander, not an RP2350 GPIO). Licence checked: the repository LICENSE file is the MIT License, Copyright (c) 2026 Pimoroni Ltd (GitHub also reports MIT). Not copied, so allowedInRepo stays false. Opened 2026-11-27. Referenced not copied."
     },
     {
       "name": "MPU-6000/MPU-6050 product specification rev 3.4 (InvenSense, Mikroe mirror)",
