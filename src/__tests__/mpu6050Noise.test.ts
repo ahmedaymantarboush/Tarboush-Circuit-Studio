@@ -16,6 +16,23 @@ const s16 = (h: number, l: number) => ((h << 8) | l) << 16 >> 16;
 const sample = (d: Mpu6050) => { d.write([0x3b]); const b = d.read(14); return { ax: s16(b[0], b[1]), az: s16(b[4], b[5]), gx: s16(b[8], b[9]), gz: s16(b[12], b[13]), t: s16(b[6], b[7]) }; };
 const std = (a: number[]) => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
 
+describe('MPU-6050 noise never touches the caller source', () => {
+  it('a retained source object is unchanged after many noisy reads (no random walk into ground truth)', () => {
+    const kept = { accelG: [0, 0, 1] as [number, number, number], gyroDps: [0, 0, 0] as [number, number, number], temperatureC: 24 };
+    const d = new Mpu6050(0x68, () => kept, () => true, () => true); d.write([0x6b, 0]); d.write([0x1a, 0]);
+    for (let i = 0; i < 500; i++) sample(d);
+    expect(kept.accelG).toEqual([0, 0, 1]); expect(kept.gyroDps).toEqual([0, 0, 0]); expect(kept.temperatureC).toBe(24);
+  });
+  it('noise on, then off, on the same retained source: the clean readings are exactly the true values again', () => {
+    const kept = { accelG: [0, 0, 1] as [number, number, number], gyroDps: [0, 0, 0] as [number, number, number], temperatureC: 24 };
+    let on = true;
+    const d = new Mpu6050(0x68, () => kept, () => true, () => on); d.write([0x6b, 0]); d.write([0x1a, 0]);
+    for (let i = 0; i < 200; i++) sample(d);
+    on = false;
+    for (let i = 0; i < 5; i++) { const s = sample(d); expect(s.gx).toBe(0); expect(s.gz).toBe(0); expect(s.az).toBe(16384); expect(s.ax).toBe(0); }
+  });
+});
+
 describe('MPU-6050 noise (opt-in)', () => {
   it('off by default: repeated reads are identical', () => {
     const d = mk(false); const a = sample(d);

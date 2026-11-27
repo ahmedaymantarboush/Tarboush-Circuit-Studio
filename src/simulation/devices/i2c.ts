@@ -87,12 +87,14 @@ export class Mpu6050 implements I2cDevice {
     const sleeping = (this.regs[0x6b] & 0x40) !== 0;
     const afsLsbPerG = [16384, 8192, 4096, 2048][(this.regs[0x1c] >> 3) & 3];
     const gyroLsbPerDps = [131, 65.5, 32.8, 16.4][(this.regs[0x1b] >> 3) & 3];
-    const s = this.source();
+    const src = this.source();
+    let accelG = src.accelG, gyroDps = src.gyroDps; // never written back: the callback may return a retained object
     if (!sleeping && this.noise()) {
       const sg = mpu6050NoiseSigma(this.regs[0x1a] & 7);
-      s.accelG = s.accelG.map((g) => g + this.gauss() * sg.accelG) as [number, number, number];
-      s.gyroDps = s.gyroDps.map((d) => d + this.gauss() * sg.gyroDps) as [number, number, number];
+      accelG = accelG.map((g) => g + this.gauss() * sg.accelG) as [number, number, number];
+      gyroDps = gyroDps.map((d) => d + this.gauss() * sg.gyroDps) as [number, number, number];
     }
+    const s = { accelG, gyroDps, temperatureC: src.temperatureC };
     const vals = sleeping
       ? [0, 0, 0, 0, 0, 0, 0]
       : [
