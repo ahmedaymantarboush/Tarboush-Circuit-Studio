@@ -50,6 +50,10 @@ describe('finally after an exit from try', () => {
   it('continue inside try with finally: notice', () => {
     expect(run('for i in range(2):\n    try:\n        continue\n    finally:\n        print(9)\nprint(1)').notices.join('|')).toMatch(NOTE);
   });
+  it('return in try with except and else before the finally: still noted', () => {
+    const r = run('def f():\n    try:\n        return 7\n    except ValueError:\n        print(1)\n    else:\n        print(2)\n    finally:\n        print(9)\nprint(f())');
+    expect(r.out).toEqual(['7']); expect(r.notices.join('|')).toMatch(NOTE);
+  });
   it('no finally: no finally-skip notice', () => {
     expect(run('def f():\n    try:\n        return 7\n    except:\n        pass\nprint(f())').notices.join('|')).not.toMatch(NOTE);
   });

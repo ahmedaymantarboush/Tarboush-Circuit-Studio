@@ -6201,8 +6201,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const bad = (why: string): any => this.libcFail(`str.${method}`, `${why}; 0 was returned`, 0);
     const ws = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
     switch (method) {
-      case 'upper': return args.length ? bad('upper() takes no arguments (TypeError in MicroPython)') : str.toUpperCase();
-      case 'lower': return args.length ? bad('lower() takes no arguments (TypeError in MicroPython)') : str.toLowerCase();
+      case 'upper': { if (args.length) return bad('upper() takes no arguments (TypeError in MicroPython)'); const u = str.toUpperCase(); return u.length > MAX_PY_LIST ? this.libcFail('str.upper', `the result would be longer than ${MAX_PY_LIST} characters; the text was left unchanged`, str) : u; }
+      case 'lower': { if (args.length) return bad('lower() takes no arguments (TypeError in MicroPython)'); const u = str.toLowerCase(); return u.length > MAX_PY_LIST ? this.libcFail('str.lower', `the result would be longer than ${MAX_PY_LIST} characters; the text was left unchanged`, str) : u; }
       case 'strip': case 'lstrip': case 'rstrip': {
         if (args.length) { if (a0 === undefined) return bad('the argument must be text (TypeError in MicroPython)'); const set = new Set(a0); let i = 0; let j = str.length; if (method !== 'rstrip') while (i < j && set.has(str[i])) i++; if (method !== 'lstrip') while (j > i && set.has(str[j - 1])) j--; return str.slice(i, j); }
         return method === 'strip' ? str.replace(ws, '') : method === 'lstrip' ? str.replace(/^[ \t\n\r\f\v]+/, '') : str.replace(/[ \t\n\r\f\v]+$/, '');
@@ -6212,7 +6212,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (a0 === undefined || b0 === undefined) return bad('replace() needs two text arguments (TypeError in MicroPython)');
         if (args[2] !== undefined && typeof args[2] !== 'number') return bad('the count must be a number (TypeError in MicroPython)');
         if (a0 === '') return bad('replace() of an empty text is not modelled');
-        let left = args[2] === undefined || args[2] < 0 ? Infinity : Math.trunc(args[2]); let out = ''; let i = 0;
+        const cap = args[2] === undefined || args[2] < 0 ? Infinity : Math.trunc(args[2]);
+        let occ = 0; // count matches first, so the result length is known before anything is built
+        for (let p = str.indexOf(a0); p >= 0 && occ < cap; p = str.indexOf(a0, p + a0.length)) occ++;
+        if (str.length + occ * (b0.length - a0.length) > MAX_PY_LIST) return this.libcFail('str.replace', `the result would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; the text was left unchanged`, str);
+        let left = cap; let out = ''; let i = 0;
         while (i < str.length) { if (left > 0 && str.startsWith(a0, i)) { out += b0; i += a0.length; left--; } else out += str[i++]; }
         return out;
       }
@@ -6222,7 +6226,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (k < 0 && (method === 'index' || method === 'rindex')) return this.libcFail(`str.${method}`, 'substring not found (ValueError in MicroPython, the program would stop); -1 was returned', -1);
         return k;
       }
-      case 'count': { if (a0 === undefined || a0 === '') return bad('count() needs non-empty text'); return str.split(a0).length - 1; }
+      case 'count': { if (a0 === undefined || a0 === '') return bad('count() needs non-empty text'); let c = 0; for (let p = str.indexOf(a0); p >= 0; p = str.indexOf(a0, p + a0.length)) c++; return c; }
       case 'startswith': case 'endswith': { if (a0 === undefined) return bad('the argument must be text (TypeError in MicroPython)'); return (method === 'startswith' ? str.startsWith(a0) : str.endsWith(a0)) ? 1 : 0; }
       case 'isdigit': return /^[0-9]+$/.test(str) ? 1 : 0;
       case 'isalpha': return /^[A-Za-z]+$/.test(str) ? 1 : 0;
@@ -6233,13 +6237,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (args.length > 1) return bad(`${method}() with a limit is not modelled`);
         if (args.length === 1 && a0 === undefined) return bad('the separator must be text (TypeError in MicroPython)');
         if (a0 === '') return this.libcFail(`str.${method}`, 'empty separator (ValueError in MicroPython, the program would stop); an empty list was returned', mkList([]));
+        let pieces = 0; // count the pieces before allocating them
+        if (a0 === undefined) { let inTok = false; for (const ch of str) { const w = ' \t\n\r\f\v'.includes(ch); if (!w && !inTok) pieces++; inTok = !w; } }
+        else { pieces = 1; for (let p = str.indexOf(a0); p >= 0; p = str.indexOf(a0, p + a0.length)) pieces++; }
+        if (pieces > MAX_PY_LIST) return this.libcFail(`str.${method}`, `the result would have more than ${MAX_PY_LIST} items, which the simulator does not hold; an empty list was returned`, mkList([]));
         return mkList(a0 === undefined ? str.split(/[ \t\n\r\f\v]+/).filter((x) => x !== '') : str.split(a0));
       }
       case 'join': {
         const it = args[0];
-        const items = isPyList(it) ? it : typeof it === 'string' ? Array.from(it) : undefined;
-        if (!items || !items.every((x: any) => txt(x) !== undefined)) return bad('join() needs a list of text (TypeError in MicroPython)');
-        return items.map((x: any) => txt(x)).join(str);
+        const n = isPyList(it) ? it.length : typeof it === 'string' ? it.length : -1;
+        if (n < 0) return bad('join() needs a list of text (TypeError in MicroPython)');
+        let total = Math.max(0, n - 1) * str.length; // sized from the lengths alone, before any array or text is built
+        for (let k = 0; k < n; k++) { const e = isPyList(it) ? it[k] : (it as string)[k]; const t = txt(e); if (t === undefined) return bad('join() needs a list of text (TypeError in MicroPython)'); total += t.length; if (total > MAX_PY_LIST) break; }
+        if (total > MAX_PY_LIST) return this.libcFail('str.join', `the result would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; an empty text was returned`, '');
+        let out = '';
+        for (let k = 0; k < n; k++) out += (k ? str : '') + txt(isPyList(it) ? it[k] : (it as string)[k]);
+        return out;
       }
       default: return this.libcFail(`str.${method}`, `the text method ${method}() is not modelled (or does not exist in MicroPython); 0 was returned`, 0);
     }

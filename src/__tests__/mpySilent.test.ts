@@ -13,6 +13,23 @@ function run(body: string) {
 }
 
 const GOOD: Array<[string, string[]]> = [
+  ["print(len(('a'*5000).replace('a','bb')))", ["10000"]],
+  ["print(len(('a'*100).replace('a','b'*100)))", ["10000"]],
+  ["print(len(('a'*10000).replace('a','b')))", ["10000"]],
+  ["print(len(('a'*10000).replace('a','b',3)))", ["10000"]],
+  ["x=['aa']*5000\nprint(len(''.join(x)))", ["10000"]],
+  ["x=['aa']*3333\nprint(len(','.join(x)))", ["9998"]],
+  ["x=['a']*5000\nprint(len('x'.join(x)))", ["9999"]],
+  ["x=['a']*5000\nprint(len(''.join(x)))", ["5000"]],
+  ["print(len((','*9999).split(',')))", ["10000"]],
+  ["print(len(('a,'*5000).split(',')))", ["5001"]],
+  ["print(len(('a '*5000).split()))", ["5000"]],
+  ["print(len(('a'*10000).split(',')))", ["1"]],
+  ["print(('a'*10000).count('a'))", ["10000"]],
+  ["print(('ab'*5000).count('ab'))", ["5000"]],
+  ["print(('aaaa'*2500).count('aa'))", ["5000"]],
+  ["print(len(('\u00df'*5000).upper()))", ["10000"]],
+  ["print(len(('A'*10000).lower()))", ["10000"]],
   ["print(' a b '.split())", ["['a', 'b']"]],
   ["print('abab'.rfind('b'))", ["3"]],
   ["print('aba'.index('a'))", ["0"]],
@@ -74,4 +91,17 @@ describe('python3 values, no notice', () => {
 });
 describe('loud, never silent', () => {
   for (const [src, re] of LOUD) it(src.replace(/\n/g, ' ; '), () => { expect(run(src).notices.join('|')).toMatch(re); });
+});
+
+// One over the 10000 ceiling: a Sim notice and a safe fallback (the text unchanged, or empty), never a silent result and never a big allocation.
+const OVER: Array<[string, string, string]> = [
+  ["print(len(('a'*10000).replace('a','bb')))", "10000", "str.replace"],
+  ["print(len(('a'*100).replace('a','b'*101)))", "100", "str.replace"],
+  ["x=['aa']*6000\nprint(len(','.join(x)))", "0", "str.join"],
+  ["x=['a']*5000\nprint(len('xx'.join(x)))", "0", "str.join"],
+  ["print(len((','*10000).split(',')))", "0", "str.split"],
+  ["print(len(('\u00df'*5001).upper()))", "5001", "str.upper"],
+];
+describe('one over the ceiling is refused with a notice', () => {
+  for (const [src, fallback, name] of OVER) it(src.replace(/\n/g, ' ; '), () => { const r = run(src); expect(r.out).toEqual([fallback]); expect(r.notices.join('|')).toContain(name); });
 });
