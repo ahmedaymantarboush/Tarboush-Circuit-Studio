@@ -2393,6 +2393,54 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "ADC map for ESP32-C3: GPIO0 to GPIO4 = ADC1_CH0 to CH4, GPIO5 = ADC2_CH0. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Adafruit Feather M4 Express pinout diagram",
+      "url": "https://raw.githubusercontent.com/adafruit/Adafruit-Feather-M4-Express-PCB/master/Adafruit%20Feather%20M4%20Express%20Pinout.pdf",
+      "licence": "CC-BY-SA 3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The board's own pinout drawing, read as text and as a 300 dpi render: left header 16 pads RESET, 3.3V, AREF, GND, A0-A5, SCK, MOSI, MISO, D0, D1, D4; right header 12 pads starting four rows lower, VBAT, EN, VBUS, D13, D12, D11, D10, D9, D6, D5, SCL, SDA; the port pin and the Arduino number printed for each pad (A1 15 PA05, SDA 21 PA12, SCL 22 PA13, MISO 23 PB22, MOSI 24 PB23, SCK 25 PA17); the top-edge NeoPixel pad (pin 8, PB03). The diagram's numbers agree with the Adafruit SAMD core variant for this board. Licence: license.txt in that repository is the Creative Commons Attribution-ShareAlike 3.0 Unported legal code and the README says 'Creative Commons Attribution/Share-Alike'; share-alike, so reference only and nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit ArduinoCore-samd feather_m4 variant (variant.h and variant.cpp)",
+      "url": "https://raw.githubusercontent.com/adafruit/ArduinoCore-samd/master/variants/feather_m4/variant.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Arduino numbers and port pins for the Feather M4: NUM_DIGITAL_PINS 20, NUM_ANALOG_INPUTS 6, LED_BUILTIN 13 (PA23), PIN_NEOPIXEL 8 (PB03), PIN_A0 14 to PIN_A5 19, PIN_A6 20, PIN_DAC0 14, PIN_DAC1 15 (A1), PIN_SERIAL1_RX 0 / TX 1, PIN_SPI_MISO 23 / MOSI 24 / SCK 25, PIN_WIRE_SDA 21 / SCL 22, PIN_ATN 31; g_APinDescription carries the port pin and ADC channel of every entry (14 PA02 ch0, 15 PA05 ch5, 16 PB08 ch2, 17 PB09 ch3, 18 PA04 ch4, 19 PA06 ch6, 20 PB01 ch13 'A6, D20 - VDiv!'). Licence: file headers are the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "CircuitPython feather_m4_express pins.c",
+      "url": "https://raw.githubusercontent.com/adafruit/circuitpython/main/ports/atmel-samd/boards/feather_m4_express/pins.c",
+      "licence": "MIT",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The CircuitPython board definition for the Feather M4 Express, read as a cross-check of the pad to port pin map: A0 PA02, A1 PA05, A2 PB08, A3 PB09, A4 PA04, A5 PA06, SCK PA17, MOSI PB23, MISO PB22, D0/RX PB17, D1/TX PB16, SDA PA12, SCL PA13, D4 PA14, D5 PA16, D6 PA18, D9 PA19, D10 PA20, D11 PA21, D12 PA22, LED/D13 PA23, NEOPIXEL PB03. Licence: the file header carries 'SPDX-License-Identifier: MIT'. Used as a reference only; nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit learn guide, Feather M4 Express pinouts page",
+      "url": "https://learn.adafruit.com/adafruit-feather-m4-express-atsamd51/pinouts",
+      "licence": "no open grant found",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The product guide's pinouts page, read for the board's own description of the pads and the board facts (ATSAMD51J19 at 120 MHz, 512 KB flash, 192 KB SRAM, 3.3 V logic, the NeoPixel and the QSPI flash on the board but not on a header). Licence: no open grant found on the page (checked 2026-11-27); reference only, nothing copied."
+    },
+    {
+      "name": "Adafruit product page 3857 (Feather M4 Express)",
+      "url": "https://www.adafruit.com/product/3857",
+      "licence": "no open grant found",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The product page for the Feather M4 Express, read for the board name, the part number behind the pinout and the chip (ATSAMD51J19, 120 MHz, 512 KB flash, 192 KB SRAM). Licence: no open grant found on the page (checked 2026-11-27); reference only, nothing copied."
+    },
+    {
+      "name": "Microchip SAM D5x/E5x family datasheet DS60001507",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D5x-E5x-Family-Data-Sheet-DS60001507.pdf",
+      "licence": "proprietary-own",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Chip facts for the Feather M4 card: Arm Cortex-M4F at up to 120 MHz, 512 KB flash and 192 KB SRAM on the ATSAMD51J19, two 12-bit ADCs (ADC0 and ADC1, up to 16 channels each) and one 12-bit two-channel DAC. Licence: a Microchip data sheet, proprietary-own, reference only. Opened 2026-11-27."
     }
   ]
 }

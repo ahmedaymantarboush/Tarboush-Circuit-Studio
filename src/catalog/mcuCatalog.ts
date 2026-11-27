@@ -129,8 +129,52 @@ const featherM0Layout = dualHeaderPins(
   100
 );
 
+/** Adafruit Feather M4 Express (SAMD51): the 16 + 12 Feather header with the right header starting four rows lower. Pad order and the port
+ *  pin behind each pad are from the official Adafruit pinout PDF read at 300 dpi; the Arduino number of each pad is from the Adafruit SAMD
+ *  core variants/feather_m4 (variant.h and variant.cpp, opened 2026-11-27), which is the table a sketch's number indexes. The diagram and
+ *  the core agree on every number here. See docs/validation/boards/feather-m4.md. */
+const featherM4Layout = dualHeaderPins(
+  [
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: 'AREF', label: 'AREF/PA03', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'A0', label: 'A0/PA02', type: 'adc', gpio: 14, adc: 0 },
+    { id: 'A1', label: 'A1/PA05', type: 'adc', gpio: 15, adc: 5 },
+    { id: 'A2', label: 'A2/PB08', type: 'adc', gpio: 16, adc: 2 },
+    { id: 'A3', label: 'A3/PB09', type: 'adc', gpio: 17, adc: 3 },
+    { id: 'A4', label: 'A4/PA04', type: 'adc', gpio: 18, adc: 4 },
+    { id: 'A5', label: 'A5/PA06', type: 'adc', gpio: 19, adc: 6 },
+    { id: 'SCK', label: 'SCK/PA17', type: 'spi_sck', gpio: 25 },
+    { id: 'MOSI', label: 'MOSI/PB23', type: 'spi_mosi', gpio: 24 },
+    { id: 'MISO', label: 'MISO/PB22', type: 'spi_miso', gpio: 23 },
+    { id: 'D0', label: 'D0/PB17', type: 'uart_rx', gpio: 0 },
+    { id: 'D1', label: 'D1/PB16', type: 'uart_tx', gpio: 1 },
+    { id: 'D4', label: 'D4/PA14', type: 'gpio', gpio: 4 },
+  ],
+  [
+    { id: 'VBAT', label: 'VBAT', type: 'vcc' },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'VBUS', label: 'VBUS', type: 'vcc' },
+    { id: 'D13', label: 'D13/PA23', type: 'gpio', gpio: 13 },
+    { id: 'D12', label: 'D12/PA22', type: 'gpio', gpio: 12 },
+    { id: 'D11', label: 'D11/PA21', type: 'gpio', gpio: 11 },
+    { id: 'D10', label: 'D10/PA20', type: 'gpio', gpio: 10 },
+    { id: 'D9', label: 'D9/PA19', type: 'gpio', gpio: 9 },
+    { id: 'D6', label: 'D6/PA18', type: 'gpio', gpio: 6 },
+    { id: 'D5', label: 'D5/PA16', type: 'gpio', gpio: 5 },
+    { id: 'SCL', label: 'SCL/PA13', type: 'i2c_scl', gpio: 22 },
+    { id: 'SDA', label: 'SDA/PA12', type: 'i2c_sda', gpio: 21 },
+  ],
+  36,
+  16,
+  100
+);
+
 // What the Feather M0 card records, kept beside the layout so the board info panel and docs/validation/boards/feather-m0.md say the same thing.
 const FEATHER_M0_SOURCE = 'Adafruit pinout PDF (Adafruit Feather M0 Express pinout.pdf, CC BY-SA 3.0, read at 300 dpi) for the pad order and the port pin of each pad: 16 left pads RST 3V AREF GND A0-A5 SCK MOSI MISO RX TX GND and 12 right pads VBAT EN VBUS D13 D12 D11 D10 D9 D6 D5 SCL SDA, the right header starting four rows lower. Arduino numbers from the Adafruit SAMD core variants/feather_m0/variant.h and variant.cpp: A0 PA02 to A5 PB02, D9 PA07 (also A7, ADC channel 7), D5-D13 = 5-13, SDA 20 / SCL 21, MISO 22 / MOSI 23 / SCK 24, RX 0 / TX 1, LED_BUILTIN 13, AREF at index 42. The diagram prints 26/27 for SDA/SCL, 28/29/30 for MISO/MOSI/SCK and "41/A12" for AREF; the core numbering is the one a sketch uses, so the core wins and the diagram numbers are recorded here as a cross-check only. UNVERIFIED: the header current limits and the charge LED wiring. Not on a header and not modelled: the D8/A6 NeoPixel pad (PA06, ADC channel 6), the bottom-edge GND and 3.3V pads, the SWD pads, the SPI flash chip, the CHG LED';
+// What the Feather M4 card records, kept beside the layout so the board info panel and docs/validation/boards/feather-m4.md say the same thing.
+const FEATHER_M4_SOURCE = 'Adafruit pinout PDF (Adafruit Feather M4 Express Pinout.pdf, CC BY-SA 3.0, read at 300 dpi) for the pad order and the port pin of each pad: 16 left pads RESET 3.3V AREF GND A0-A5 SCK MOSI MISO D0 D1 D4 and 12 right pads VBAT EN VBUS D13 D12 D11 D10 D9 D6 D5 SCL SDA, the right header starting four rows lower. Arduino numbers from the Adafruit SAMD core variants/feather_m4/variant.cpp, which agrees with the diagram here: A0 PA02 to A5 PA06 (A1 is also DAC1), D5-D13 = 5-13, D4 4, D0 0 / D1 1 (Serial1), SDA 21 / SCL 22, MISO 23 / MOSI 24 / SCK 25, LED_BUILTIN 13, A6 20 (the battery voltage divider, not on a header). UNVERIFIED: the header current limits, the charge LED wiring and the QSPI flash lines. Not on a header and not modelled: the NeoPixel pad (Arduino pin 8, PB03), the A6 divider pad, the bottom-edge GND and 3.3V pads, the SWD pads, the QSPI flash, the CHG LED';
 
 function makeUnoBoard(
   kind: string,
@@ -2692,6 +2736,39 @@ export const MCU_CATALOG: BoardDefinition[] = [
       'Pinout source': FEATHER_M0_SOURCE,
     },
     pins: featherM0Layout.pins,
+    hasUsb: true,
+  },
+  {
+    kind: 'feather-m4',
+    name: 'Adafruit Feather M4 Express (SAMD51)',
+    shortName: 'Feather M4',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F',
+    cpu: 'ATSAMD51J19 Cortex-M4F',
+    clockMhz: 120,
+    flashKb: 512,
+    ramKb: 192,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: featherM4Layout.height,
+    builtInLedGpio: 13,
+    bodyColor: '#1e293b',
+    accentColor: '#a78bfa',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D5x-E5x-Family-Data-Sheet-DS60001507.pdf',
+    specs: {
+      CPU: 'ARM Cortex-M4F',
+      Clock: '120 MHz',
+      Flash: '512 KB',
+      SRAM: '192 KB',
+      Logic: '3.3V (not 5V tolerant)',
+      ADC: '12-bit; A0-A5 on the header (10-bit reads by default in the Arduino API)',
+      DAC: '2 channels, 12-bit: A0 (DAC0) and A1 (DAC1)',
+      'Pinout source': FEATHER_M4_SOURCE,
+    },
+    pins: featherM4Layout.pins,
     hasUsb: true,
   },
   {
