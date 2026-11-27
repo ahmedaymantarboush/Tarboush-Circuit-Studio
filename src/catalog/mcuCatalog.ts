@@ -1138,6 +1138,32 @@ const esp8266Layout = dualHeaderPins(
 );
 
 
+/** WEMOS D1 mini: 2 x 8 header, schematic V3.0.0 P1 (RST A0 D0 D5 D6 D7 D8 3V3 / TX RX D1 D2 D3 D4 GND 5V). The 5V pin keeps the id VIN so saved wires stay connected. */
+const d1MiniLayout = dualHeaderPins(
+  [
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'A0', label: 'A0/ADC0', type: 'adc', gpio: 17, adc: 0 },
+    { id: 'GPIO16', label: 'D0/G16', type: 'gpio', gpio: 16 },
+    { id: 'GPIO14', label: 'D5/G14 SCK', type: 'spi_sck', gpio: 14 },
+    { id: 'GPIO12', label: 'D6/G12 MISO', type: 'spi_miso', gpio: 12 },
+    { id: 'GPIO13', label: 'D7/G13 MOSI', type: 'spi_mosi', gpio: 13 },
+    { id: 'GPIO15', label: 'D8/G15 CS', type: 'spi_cs', gpio: 15 },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+  ],
+  [
+    { id: 'GPIO1', label: 'TX/G1', type: 'uart_tx', gpio: 1 },
+    { id: 'GPIO3', label: 'RX/G3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO5', label: 'D1/G5 SCL', type: 'i2c_scl', gpio: 5 },
+    { id: 'GPIO4', label: 'D2/G4 SDA', type: 'i2c_sda', gpio: 4 },
+    { id: 'GPIO0', label: 'D3/G0', type: 'gpio', gpio: 0, strappingNote: 'Boot strapping pin' },
+    { id: 'GPIO2', label: 'D4/G2 LED', type: 'gpio', gpio: 2, strappingNote: 'Boot strapping pin' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: '5V', type: 'vcc' },
+  ],
+  36,
+  18
+);
+
 /** ESP32-S3 N16R8 modules: 16 MB quad flash + 8 MB octal PSRAM. GPIO35/36/37 are wired to the octal PSRAM and are not usable. */
 const S3_OCTAL_PSRAM_GPIOS = new Set([35, 36, 37]);
 function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<number, string> = {}): PinDef[] {
@@ -2318,14 +2344,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 176,
-    height: esp8266Layout.height,
+    height: d1MiniLayout.height,
     bodyColor: '#1e3a8a',
     accentColor: '#60a5fa',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf',
     specs: { CPU: 'ESP8266EX', Clock: '80 MHz', SDK: 'ESP8266_RTOS_SDK (ESP-IDF API)' },
-    pins: esp8266Layout.pins,
+    pins: d1MiniLayout.pins,
     hasWifi: true,
     hasUsb: true,
     builtInLedGpio: 2,
