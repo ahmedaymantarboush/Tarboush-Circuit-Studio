@@ -20,9 +20,13 @@ Pin lists in `src/catalog/mcuCatalog.ts` (`microbitLayout`). Pins are named by m
 
 ## Test cases
 
+- `src/__tests__/microbitAdc.test.ts` (both boards): the six analog pins (P0 to P4, P10) carry an ADC channel; analogRead reads a pot as 10 bit (about 512 at half, near 1023 at the top); MicroPython `pin0.read_analog()` gives 0 to 1023, `read_digital()` and `write_digital()` work, `machine.ADC(Pin(0)).read_u16()` still works.
 - `src/__tests__/microbitBoard.test.ts`: pin set, nRF pin per pin for both boards, SPI and I2C and analog pins, LED-matrix columns per board, buttons, 3V and GND, the P9 difference, V1 CPU numbers.
 
 ## Known limits
+
+- The Arduino analogRead scale is 10 bit by default (the sandeepmistry arduino-nRF5 core sets `readResolution = 10` in wiring_analog_nRF52.c and wiring_analog_nRF51.c, line 54, opened 2026-11-27: https://raw.githubusercontent.com/sandeepmistry/arduino-nRF5/master/cores/nRF5/wiring_analog_nRF52.c). Whether a given micro:bit Arduino setup uses that core is UNVERIFIED.
+- MicroPython `from microbit import *` is only modelled for the pin objects pin0 to pin16, pin19 and pin20 with `read_analog`, `read_digital`, `write_digital` and `write_analog`; other micro:bit module features (display, buttons, sleep and so on) are not part of this change. Other Pin methods on them say they are not modelled.
 
 - UNVERIFIED: the table order (first V2, second V1) is inferred from the pin names; only the nRF52833 has port 1.
 - UNVERIFIED: the physical order of the strips; the pins are drawn in number order.

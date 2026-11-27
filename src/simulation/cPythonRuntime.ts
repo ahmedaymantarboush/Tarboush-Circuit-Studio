@@ -2543,7 +2543,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // analogRead scale each Arduino core starts with (analogReadResolution() changes it): STM32duino pins_arduino.h '#ifndef ADC_RESOLUTION / #define ADC_RESOLUTION 10'
     // (no variant of the catalog's STM32 boards redefines it), Teensy 4 analog.c 'analog_config_bits = 10', Adafruit nRF52 wiring_analog_nRF52.c 'readResolution = 10',
     // arduino-esp32 esp32-hal-adc.c '__analogReturnedWidth = SOC_ADC_RTC_MAX_BITWIDTH' (13 on the ESP32-S2, 12 on the other ESP32 chips in the catalog), Energia lm4f '_readResolution = 12'.
-    if (/^(stm32|nucleo)/.test(this.boardDef.kind) || /^teensy/.test(this.boardDef.kind) || /^nrf52/.test(this.boardDef.kind)) this.adcReadBits = 10;
+    if (/^(stm32|nucleo)/.test(this.boardDef.kind) || /^teensy/.test(this.boardDef.kind) || /^nrf52/.test(this.boardDef.kind) || /^microbit/.test(this.boardDef.kind)) this.adcReadBits = 10; // micro:bit boards run the sandeepmistry arduino-nRF5 core: wiring_analog_nRF52.c and wiring_analog_nRF51.c both set 'readResolution = 10' (line 54)
     else if (this.boardDef.kind === 'esp32-s2') this.adcReadBits = 13;
     this.initBuiltInConstants();
     // MicroPython is transpiled to C first, so guesses there are the transpiler's, not the user's code: only C/Arduino sources are reported.
@@ -4144,11 +4144,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  private isMicrobit(): boolean { return /^microbit/.test(this.boardDef.kind); }
+
   private lookupVar(name: string, scope: Map<string, any>): any {
     if (scope.has(name)) return scope.get(name);
     if (this.globalScope.has(name)) return this.globalScope.get(name);
     // A pin-shaped name this board does not have (PB11 on a Black Pill, PA1 typed on a board without it) used to read as 0 and silently alias pin 0.
     // It is now an invalid pin (-1: no pin has that number) so digitalWrite/analogRead on it touch nothing, and the sketch gets a notice.
+    // micro:bit MicroPython (from microbit import *): pin0, pin1 ... are the edge-connector pin objects (pin0.read_analog() and so on).
+    if (this.isMicrobit()) {
+      const mb = /^pin(\d+)$/.exec(name);
+      if (mb && this.boardDef.pins.some((p) => p.gpioNumber === Number(mb[1]))) return { __pyPin: Number(mb[1]), __mbPin: true };
+    }
     if (PIN_NAME_RE.test(name) && this.boardDef.family !== 'avr8') {
       this.eepromNote(`pin-name-${name}`, `${name} is not a pin on ${this.boardDef.name}`, `The sketch used ${name}, which this board does not have. The simulator treats it as an invalid pin (-2), so nothing is driven or read. Use one of the pin names printed on the board.`);
       return INVALID_PIN;
@@ -7077,6 +7084,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (args.length === 0) return this.mpyPinLevel(obj.__pyPin);
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: Boolean(args[0]), pwmDuty: args[0] ? 1 : 0 });
           return 0;
+        case 'read_analog': case 'read_digital': case 'write_digital': case 'write_analog':
+          if (!obj.__mbPin) return this.libcFail(`Pin.${method}`, `Pin.${method}() is a micro:bit method; machine.Pin has no ${method}(), so it returned 0 and did nothing`, 0);
+          if (method === 'read_analog') return this.scaleAdcBits(this.readAnalogRaw12(obj.__pyPin), 10); // micro:bit MicroPython: 0..1023
+          if (method === 'read_digital') return this.mpyPinLevel(obj.__pyPin);
+          if (method === 'write_digital') { this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: Boolean(args[0]), pwmDuty: args[0] ? 1 : 0 }); return 0; }
+          this.mpyPwmDuty({ __pyPwm: obj.__pyPin }, Math.max(0, Math.min(1023, Number(args[0]))) / 1023); return 0; // write_analog: 0..1023
         case 'on': case 'high':
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: true, pwmDuty: 1 });
           return 0;

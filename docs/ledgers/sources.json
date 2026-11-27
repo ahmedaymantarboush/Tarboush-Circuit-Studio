@@ -1586,6 +1586,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Gyro rate noise spectral density, total RMS noise and accel power spectral density for the mpu6050 noise option. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "arduino-nRF5 core wiring_analog (sandeepmistry)",
+      "url": "https://raw.githubusercontent.com/sandeepmistry/arduino-nRF5/master/cores/nRF5/wiring_analog_nRF52.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Default analogRead resolution (readResolution = 10, line 54; the nRF51 sibling file wiring_analog_nRF51.c says the same) for the micro:bit boards. Read to learn one default value only; no code copied. Opened 2026-11-27."
     }
   ]
 }
