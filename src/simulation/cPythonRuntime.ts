@@ -3834,16 +3834,35 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.adcAtten.get(id) ?? this.adcDefaultAtten;
   }
 
+  /**
+   * rBottom / (rTop + rBottom) of the board's declared ADC divider, or null when none is declared or the metadata is unusable
+   * (imported custom boards are not trusted): resistors must be finite numbers (Number.isFinite rejects strings and null) with rTop >= 0 and rBottom > 0, the full scale finite and > 0.
+   * Computed as 1 / (1 + rTop / rBottom) so huge values cannot overflow a sum. Unusable metadata gives a notice once and the plain VDD-linear model.
+   */
+  private adcDividerRatio(): number | null {
+    const d = this.boardDef.adcDivider as { rTopOhm: number; rBottomOhm: number; fullScaleV: number } | undefined;
+    if (!d) return null;
+    const t = d.rTopOhm, b = d.rBottomOhm, f = d.fullScaleV;
+    if (Number.isFinite(t) && Number.isFinite(b) && Number.isFinite(f) && t >= 0 && b > 0 && f > 0) {
+      const r = 1 / (1 + t / b);
+      if (Number.isFinite(r) && r > 0) return r;
+    }
+    this.eepromNote('adc-divider-invalid', `${this.boardDef.name}: the ADC divider values are not usable`, 'The board declares an ADC divider whose resistors or full scale are missing, not finite or not positive. The simulator ignores the divider and reads the pin directly against the supply voltage.');
+    return null;
+  }
+
   /** Raw count at 12 bit. S3: the full-scale voltage is the attenuation range (ESP-IDF docs). Other boards keep the plain VDD-linear model. */
   private readAnalogRaw12(pinOrChan: number): number {
     const v = this.adcVolts(pinOrChan);
     if (this.boardDef.family === 'avr8') {
       return Math.round(Math.max(0, Math.min(1, v / Math.max(1, this.boardDef.operatingVoltage))) * 1023);
     }
-    const div = this.boardDef.adcDivider;
-    if (div) {
-      // header pin -> rTop -> ADC node, rBottom to GND; the source is taken as ideal (the 320 kohm load is not fed back into the net)
-      return Math.round(Math.max(0, Math.min(1, (v * div.rBottomOhm) / (div.rTopOhm + div.rBottomOhm) / div.fullScaleV)) * 4095);
+    const ratio = this.adcDividerRatio();
+    if (ratio !== null) {
+      const div = this.boardDef.adcDivider as { fullScaleV: number };
+      // header pin -> rTop -> ADC node, rBottom to GND; the source is taken as ideal (the load is not fed back into the net)
+      const node = v * ratio;
+      return Math.round(Math.max(0, Math.min(1, node / div.fullScaleV)) * 4095);
     }
     const fullScaleV = this.isS3() ? S3_ADC_RANGE_MV[this.adcAttenOf(pinOrChan)] / 1000 : this.boardDef.operatingVoltage;
     return Math.round(Math.max(0, Math.min(1, v / Math.max(0.001, fullScaleV))) * 4095);
