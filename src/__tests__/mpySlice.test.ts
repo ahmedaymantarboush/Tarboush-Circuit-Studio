@@ -13,6 +13,19 @@ function run(body: string) {
 }
 
 const GOOD: Array<[string, string[]]> = [
+  ["a=[1,2,3]\nprint(a[len([1.5, 2.5]):])", ["[3]"]],
+  ["a=[1,2,3]\nprint(a['x/y'.find('y')-1:])", ["[2, 3]"]],
+  ["a=[1,2,3]\nprint(a['a.5'.find('5')-1:])", ["[2, 3]"]],
+  ["a=[1,2,3]\nx=1.0\nprint(a[len('x'):])", ["[2, 3]"]],
+  ["a=[1,2,3]\nx=1.0\nprint(a['x'.find('x')+1:])", ["[2, 3]"]],
+  ["a=[1,2,3]\nprint(a[ 'math.pi'.find('p')-4:])", ["[2, 3]"]],
+  ["a=[1,2,3]\nprint(a[int(1.5):])", ["[2, 3]"]],
+  ["a=[1,2,3]\nprint(a[len('math.x')-5:])", ["[2, 3]"]],
+  ["a=[1,2,3]\nprint(a[len('a.5'):])", ["[]"]],
+  ["a=[1,2,3]\nprint(a[round(1.4):])", ["[2, 3]"]],
+  ["a=[1,2,3]\nprint(a[int(2.5):])", ["[3]"]],
+  ["a=[1,2,3]\nprint(a[len(\"x/y\")-2:])", ["[2, 3]"]],
+  ["a=[1,2,3]\nprint(a[len('1e5')-2:])", ["[2, 3]"]],
   ["a=[1,2,3]\nprint(a[1//1:])", ["[2, 3]"]],
   ["a=['x.y','b']\nprint(a[0][1:2])", ["."]],
   ["a=[1,2,3,4]\nn=2\nprint(a[n*1:n+1])", ["[3]"]],
@@ -60,6 +73,10 @@ const GOOD: Array<[string, string[]]> = [
   ["a=[1,2,3]\nn=0\nwhile n<len(a[:]):\n    n+=1\nprint(n)", ["3"]],
 ];
 const LOUD: Array<[string, RegExp]> = [
+  ["a=[1,2,3]\nprint(a[round(1.4, 1):])", /float is a TypeError/],
+  ["a=[1,2,3]\nx=1.0\nprint(a[x:])", /assigned a float elsewhere/],
+  ["a=[1,2,3]\nx=1.5\nprint(a[:x])", /assigned a float elsewhere/],
+  ["a=[1,2,3]\nx=2/1\nprint(a[::x])", /assigned a float elsewhere/],
   ["a=[1,2,3]\nprint(a[math.sqrt(1):])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a[1.0:])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a[-0.0:])", /float is a TypeError/],
@@ -68,7 +85,6 @@ const LOUD: Array<[string, RegExp]> = [
   ["a=[1,2,3]\nprint(a[:2.5])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a[::1e0])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a[.5:])", /float is a TypeError/],
-  ["a=[1,2,3]\nprint(a[int(1.5):])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a[1:2.0])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a[::-1.0])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a[math.floor(1)/1:])", /float is a TypeError/],
