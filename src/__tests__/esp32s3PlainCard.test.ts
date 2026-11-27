@@ -34,6 +34,8 @@ describe('esp32-s3 (ESP32-S3-DevKitC-1) against the user guide v1.1', () => {
   it('does not claim a module the guide does not list: no "8 MB Octal" PSRAM spec', () => {
     expect(JSON.stringify(def.specs)).not.toMatch(/octal/i);
     expect(def.flashKb).toBe(8192);
+    // Guide module table: N8 has no PSRAM, N8R2 has 2 MB. Both 8 MB flash parts must be named.
+    expect(def.specs.PSRAM).toBe('None (N8) or 2 MB (N8R2)');
   });
   it('the card names its source and the module variants, and flags the unknown module', () => {
     expect(card).toContain('https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html');
