@@ -2024,7 +2024,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Figure 1-1 PDIP pinout with alternate functions (PB5 RESET/ADC0, PB3 ADC3, PB4 ADC2, PB2 SCK/SCL/ADC1, PB1 MISO/OC0B/OC1A, PB0 MOSI/SDA/OC0A/OC1A/AREF), front page (8 KB flash, 512 B SRAM and EEPROM, 2.7 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says \u00a9 2013 Atmel Corporation. All rights reserved. (quoted), so it is read as a reference only (nothing copied, no text or figure in the repo). Opened 2026-11-27. Referenced not copied."
+      "notes": "Figure 1-1 PDIP pinout with alternate functions (PB5 RESET/ADC0, PB3 ADC3, PB4 ADC2, PB2 SCK/SCL/ADC1, PB1 MISO/OC0B/OC1A, PB0 MOSI/SDA/OC0A/OC1A/AREF), front page (8 KB flash, 512 B SRAM and EEPROM, 2.7 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says © 2013 Atmel Corporation. All rights reserved. (quoted), so it is read as a reference only (nothing copied, no text or figure in the repo). Opened 2026-11-27. Referenced not copied."
     },
     {
       "name": "Seeed Studio XIAO ESP32C3 getting started page",
@@ -2192,7 +2192,7 @@
       "licence": "proprietary-own",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '\u00a9 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
+      "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '© 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
     },
     {
       "name": "Arduino UNO R4 WiFi datasheet (ABX00087)",
