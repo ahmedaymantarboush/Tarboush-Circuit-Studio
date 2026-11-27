@@ -81,9 +81,15 @@ describe('MAX98357A feeding the host speaker', () => {
   const amp = (sink: { play: ReturnType<typeof vi.fn>; live: () => boolean } | undefined, gainDb = 9, mode: 'mix' | 'left' | 'right' | 'shutdown' = 'mix', vdd = 3.3) =>
     new Max98357a({ mode: () => mode, gainDb: () => gainDb, vdd: () => vdd }, () => sink);
   const sink = () => ({ play: vi.fn(), live: () => true });
+  /** Past the datasheet turn-on time (7 ms typ): feed silence for ceil(0.007 x rate) frames, then forget the sink calls. */
+  const warm = <T extends Max98357a>(a: T, s: { play: ReturnType<typeof vi.fn> } | undefined, rate: number): T => {
+    a.consume(new Array(Math.ceil(0.007 * rate)).fill(0), fs(rate));
+    s?.play.mockClear();
+    return a;
+  };
   it('sends the amp output (mix of the slots) to the sink at the firmware sample rate', () => {
     const s = sink();
-    amp(s).consume([16384, 16384, 16384, 16384], fs(16000, 16, 'stereo'));
+    warm(amp(s), s, 16000).consume([16384, 16384, 16384, 16384], fs(16000, 16, 'stereo'));
     expect(s.play).toHaveBeenCalledTimes(1);
     const [data, rate] = s.play.mock.calls[0];
     expect(rate).toBe(16000);
@@ -92,16 +98,16 @@ describe('MAX98357A feeding the host speaker', () => {
   });
   it('applies the GAIN setting (generic-model, relative to the 3 dB setting) and clips at full scale', () => {
     const lo = sink(), hi = sink();
-    amp(lo, 3).consume([3000, 3000], fs(16000));
-    amp(hi, 15).consume([3000, 3000], fs(16000));
+    warm(amp(lo, 3), lo, 16000).consume([3000, 3000], fs(16000));
+    warm(amp(hi, 15), hi, 16000).consume([3000, 3000], fs(16000));
     expect(hi.play.mock.calls[0][0][0] / lo.play.mock.calls[0][0][0]).toBeCloseTo(10 ** (12 / 20), 2);
     const loud = sink();
-    amp(loud, 15).consume([32767, 32767], fs(16000));
+    warm(amp(loud, 15), loud, 16000).consume([32767, 32767], fs(16000));
     expect(peak(loud.play.mock.calls[0][0])).toBeLessThanOrEqual(1);
   });
   it.each([[8000, true], [96000, true], [7999, false], [97000, false], [4000, false]])('sample rate %i Hz plays: %s (8-96 kHz; outside, silence and a flag)', (rate, ok) => {
     const s = sink();
-    const a = amp(s);
+    const a = warm(amp(s), s, rate);
     a.consume([1000, 1000, 1000, 1000], fs(rate));
     expect(s.play.mock.calls.length > 0 && peak(s.play.mock.calls[0][0]) > 0).toBe(ok);
     expect(a.state.rateOutOfRange).toBe(!ok);
@@ -114,7 +120,7 @@ describe('MAX98357A feeding the host speaker', () => {
     }
   });
   it('without a sink the model behaves exactly as before', () => {
-    const a = amp(undefined, 9, 'left');
+    const a = warm(amp(undefined, 9, 'left'), undefined, 16000);
     a.consume([32767, 32767], fs(16000));
     expect(a.state.clipping).toBe(true);
   });
