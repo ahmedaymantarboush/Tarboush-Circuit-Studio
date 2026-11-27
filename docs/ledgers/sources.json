@@ -2329,6 +2329,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "The core the Feather RP2040 runs on arduino-pico: PIN_LED 13, PIN_NEOPIXEL 16, PIN_SERIAL1_TX 0 / RX 1, PIN_SPI0_MISO 20 / MOSI 19 / SCK 18 / SS 17, PIN_WIRE0_SDA 2 / SCL 3 (i2c1) with WIRE_HOWMANY 1, and __PIN_D4 6 / __PIN_D5 7 / __PIN_D6 8 (the board's D4/D5/D6 pads are GPIO6/7/8). Repository licence: LGPL-2.1. Idea-reference only, nothing copied."
+    },
+    {
+      "name": "ESP-IDF GPIO and RTC GPIO programming guide, ESP32-S3",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/gpio.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "ADC map for ESP32-S3: GPIO1 to GPIO10 = ADC1_CH0 to CH9, GPIO11 to GPIO20 = ADC2_CH0 to CH9; GPIO19/GPIO20 USB-JTAG; GPIO26 to GPIO37 SPI0/1. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
