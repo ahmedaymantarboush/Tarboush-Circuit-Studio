@@ -91,7 +91,9 @@ function makeUnoBoard(
   bodyColor: string,
   accentColor: string,
   supportedLanguages: LanguageMode[],
-  datasheetUrl: string
+  datasheetUrl: string,
+  /** The Uno R3 digital header (JDIGITAL pin 15) has a GND pin next to AREF; set only where that is checked against the vendor datasheet. */
+  digitalGnd = false
 ): BoardDefinition {
   const layout = dualHeaderPins(
     [
@@ -111,6 +113,7 @@ function makeUnoBoard(
     ],
     [
       { id: 'AREF', label: 'AREF', type: 'passive' },
+      ...(digitalGnd ? [{ id: 'GND3', label: 'GND', type: 'gnd' as PinType }] : []),
       { id: 'D13', label: 'D13/SCK', type: 'spi_sck', gpio: 13, avrPort: 'B', avrBit: 5, fiveVoltTolerant: true },
       { id: 'D12', label: 'D12/MISO', type: 'spi_miso', gpio: 12, avrPort: 'B', avrBit: 4, fiveVoltTolerant: true },
       { id: 'D11', label: 'D11~MOSI', type: 'spi_mosi', gpio: 11, avrPort: 'B', avrBit: 3, fiveVoltTolerant: true },
@@ -177,7 +180,8 @@ const uno = makeUnoBoard(
   '#0f5c6e',
   '#14b8a6',
   ['arduino', 'avrc', 'hex'],
-  'https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf'
+  'https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf',
+  true
 );
 
 const nanoLayout = dualHeaderPins(
