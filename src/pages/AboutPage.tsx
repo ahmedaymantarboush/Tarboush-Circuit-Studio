@@ -15,6 +15,7 @@ interface Props {
 
 export const AboutPage: React.FC<Props> = ({ lang, onNavigate, onOpenUserProject }) => {
   const ar = isAr(lang);
+  const msa = lang === 'MSA';
   return (
   <div className="site-scroll-page">
     <div className="site-container" style={{ padding: '30px 20px 60px' }}>
@@ -45,15 +46,15 @@ export const AboutPage: React.FC<Props> = ({ lang, onNavigate, onOpenUserProject
 
       <div className="cta-banner" style={{ marginTop: 26 }}>
         <div>
-          <b style={{ fontSize: 15 }}>{ar ? 'افتح المثال الجاهز علطول أو اتفرج على المحرر' : 'Open the built-in sample or explore the workbench'}</b>
+          <b style={{ fontSize: 15 }}>{msa ? 'افتح المثال الجاهز مباشرة أو تصفّح المحرر' : ar ? 'افتح المثال الجاهز علطول أو اتفرج على المحرر' : 'Open the built-in sample or explore the workbench'}</b>
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-            {ar ? 'المثال ده جزء من التطبيق، مش مجلد على جهازك. فيه بورد ESP32-S3 تقدر تفتحه وتشغّله.' : 'A ready-made ESP32-S3 sample that is part of the app, not a folder on your computer. Open it and run it.'}
+            {msa ? 'هذا المثال جزء من التطبيق وليس مجلدًا على جهازك. يتضمن لوحة ESP32-S3 يمكنك فتحها وتشغيلها.' : ar ? 'المثال ده جزء من التطبيق، مش مجلد على جهازك. فيه بورد ESP32-S3 تقدر تفتحه وتشغّله.' : 'A ready-made ESP32-S3 sample that is part of the app, not a folder on your computer. Open it and run it.'}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-success" onClick={onOpenUserProject}>{ar ? 'افتح المثال الجاهز' : 'Open the built-in sample'}</button>
+          <button className="btn btn-success" onClick={onOpenUserProject}>{msa ? 'افتح المثال الجاهز' : ar ? 'افتح المثال الجاهز' : 'Open the built-in sample'}</button>
           <button className="btn btn-primary" onClick={() => onNavigate('editor')}>
-            {ar ? 'افتح محرر الاستوديو' : 'Open Studio Editor'} <ArrowRight size={14} />
+            {msa ? 'افتح محرر الاستوديو' : ar ? 'افتح محرر الاستوديو' : 'Open Studio Editor'} <ArrowRight size={14} />
           </button>
         </div>
       </div>

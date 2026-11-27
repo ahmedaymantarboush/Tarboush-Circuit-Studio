@@ -1658,6 +1658,7 @@ const DEVKITC1_REVISIONS: BoardRevision[] = [
 export const REVISION_TEXT = {
   EN: { title: 'Board revision (vendor hardware versions)', note: 'Takes effect the next time the simulation starts.', dflt: 'default' },
   AR: { title: 'نسخة اللوحة (إصدارات العتاد من الشركة المصنّعة)', note: 'يسري التغيير عند بدء المحاكاة في المرة القادمة.', dflt: 'الافتراضي' },
+  MSA: { title: 'إصدار اللوحة (إصدارات العتاد من الشركة المصنّعة)', note: 'يسري التغيير عند بدء المحاكاة في المرة التالية.', dflt: 'الافتراضي' },
 } as const;
 
 /**
