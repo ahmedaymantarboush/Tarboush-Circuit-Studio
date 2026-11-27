@@ -1,3 +1,4 @@
+import { fillPlural } from './arPlural';
 import { isAr } from './uiLang';
 // Short messages shown at the bottom of the app. English is the source; Arabic is plain, everyday wording.
 // Names (parts, boards, files, paths) stay left-to-right inside Arabic sentences.
@@ -128,7 +129,7 @@ export const TMSA: Record<TKey, string> = {
   workspacesSaveFail: 'تعذّر حفظ "مشاريعي". ربما مساحة المتصفح ممتلئة.',
   restored: 'تمت استعادة مشروعك المحفوظ تلقائيًا ({0}).',
   checkOk: 'نجح الفحص. لم تتم ترجمة أي شيء.',
-  checkFail: 'وجد الفحص {0} مشكلة. افتح تبويب البناء (Build) لعرضها.',
+  checkFail: 'وجد الفحص {0|مشكلة واحدة|مشكلتين|مشكلات|مشكلة}. افتح تبويب البناء (Build) لعرضها.',
   formatted: 'تم تنسيق الملف {0}.',
   savedMine: 'تم حفظ "{0}" في مشاريعي.',
   addedBoard: 'تمت إضافة {0} ({1}).',
@@ -141,7 +142,7 @@ export const TMSA: Record<TKey, string> = {
   fwBadDefault: 'الصيغة غير معروفة.',
   pickPart: 'اختر قطعة أولًا، وتأكد من وجود لوحة على مساحة العمل.',
   noFreePins: 'لا توجد أطراف حرة مناسبة للتوصيل، أو أنها موصولة بالفعل.',
-  autoWired: 'تم توصيل {0} طرف بـ {1}.',
+  autoWired: 'تم توصيل {0|طرف واحد|طرفين|أطراف|طرفًا} بـ {1}.',
   openFail: 'تعذّر فتح هذا المشروع. {0}',
   saveFailed: 'تعذّر الحفظ. {0}',
   notJson: 'تعذّرت قراءة الملف كمشروع (ليس JSON سليمًا).',
@@ -168,11 +169,11 @@ export const TMSA: Record<TKey, string> = {
   langChanged: 'لغة الواجهة: {0}',
   addedFile: 'تمت إضافة {0} إلى {1}.',
   opened: 'تم فتح "{0}".',
-  importedFiles: 'تم استيراد {0} ملف من "{1}".',
+  importedFiles: 'تم استيراد {0|ملف واحد|ملفين|ملفات|ملفًا} من "{1}".',
   clonedOpened: 'تم التنزيل والفتح: "{0}".',
   folderOpened: 'تم فتح مشروع المجلد.',
-  folderOpenedNotes: 'تم فتح مشروع المجلد. توجد {0} ملاحظة عن ملفات تم تخطيها.',
-  switchedDropped: 'تم التبديل إلى {0}. حُذف {1} سلك لأن هذه النسخة لا تحتوي على الطرف {2}.',
+  folderOpenedNotes: 'تم فتح مشروع المجلد. عدد الملاحظات عن الملفات التي تم تخطيها: {0}.',
+  switchedDropped: 'تم التبديل إلى {0}. حُذف {1|سلك واحد|سلكان|أسلاك|سلكًا} لأن هذه النسخة لا تحتوي على الطرف {2}.',
   resetAll: 'تمت إعادة ضبط اللوحة والدائرة.',
   autoFwWired: 'تم إنشاء كود بداية من القطع الموصولة.',
   autoFwCircuit: 'تم إنشاء كود بداية من دائرتك.',
@@ -187,7 +188,7 @@ export function makeTT(lang: string | undefined) {
   const ar = isAr(lang);
   const table: Record<TKey, string> = lang === 'MSA' ? TMSA : ar ? TAR : (TEN as Record<TKey, string>);
   return (k: TKey, ...v: (string | number)[]) =>
-    table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = String(v[Number(i)] ?? ''); return ar && x ? `${FSI}${x}${PDI}` : x; });
+    fillPlural(table[k], v).replace(/\{(\d)\}/g, (_m, i) => { const x = String(v[Number(i)] ?? ''); return ar && x ? `${FSI}${x}${PDI}` : x; });
 }
 export type TT = ReturnType<typeof makeTT>;
 /** A toast line a caller hands over as a key plus values, so App can say it in the current language. */

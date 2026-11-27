@@ -1,5 +1,6 @@
 // Plain words for the Wi-Fi and Bluetooth panel. English is the source; Arabic is everyday wording.
 import type { WifiAuth, WifiConnState, PacketProto } from '../simulation/radio/types';
+import { fillPlural } from './arPlural';
 import { isAr } from './uiLang';
 
 export const REN = {
@@ -56,7 +57,7 @@ export const RMSA: Record<RKey, string> = {
   status: 'الحالة', network: 'الشبكة', ip: 'عنوان IP', gateway: 'البوابة', channel: 'القناة', signal: 'الإشارة', mode: 'الوضع', lastError: 'آخر مشكلة', none: 'لا يوجد',
   modeOff: 'متوقف', modeSta: 'يتصل بشبكة', modeAp: 'هو نفسه شبكة (نقطة وصول)', modeApsta: 'الاثنان',
   networks: 'الشبكات التي تم العثور عليها', noNetworks: 'لم يتم العثور على شبكات بعد. اضغط تشغيل ودع الكود يبحث عن واي فاي.', packets: 'الحزم (محاكاة)', noPackets: 'لا توجد حزم بعد. ستظهر بعد أن يتصل الكود بالواي فاي.',
-  time: 'الوقت', direction: 'الاتجاه', kind: 'النوع', what: 'التفاصيل', sent: 'مُرسلة', received: 'مُستلمة', showLast: 'تُعرض آخر {0} حزمة.',
+  time: 'الوقت', direction: 'الاتجاه', kind: 'النوع', what: 'التفاصيل', sent: 'مُرسلة', received: 'مُستلمة', showLast: 'تُعرض آخر {0|حزمة|حزمتين|حزم|حزمة}.',
   sStrong: 'قوية', sGood: 'جيدة', sWeak: 'ضعيفة', hidden: 'شبكة مخفية', scenario: 'قيمة من السيناريو',
   role: 'الدور', roleOff: 'متوقف', roleCentral: 'يبحث عن الأجهزة ويتصل بها', rolePeripheral: 'جهاز يمكن لغيره العثور عليه',
   scanning: 'يبحث عن أجهزة', advertising: 'يعلن عن نفسه', yes: 'نعم', no: 'لا',
@@ -72,7 +73,7 @@ export const RMSA: Record<RKey, string> = {
 
 export function makeRT(lang: string | undefined) {
   const table: Record<RKey, string> = lang === 'MSA' ? RMSA : isAr(lang) ? RAR : (REN as Record<RKey, string>);
-  return (k: RKey, ...v: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => v[Number(i)] ?? '');
+  return (k: RKey, ...v: string[]) => fillPlural(table[k], v).replace(/\{(\d)\}/g, (_m, i) => v[Number(i)] ?? '');
 }
 export type RT = ReturnType<typeof makeRT>;
 
