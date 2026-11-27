@@ -1715,7 +1715,7 @@ function transpileMicroPythonToCLike(src: string): string {
     // True/False and comparison results print as 1/0 in this runtime (Python prints True/False): say so
     if (/^print\(/.test(trimmed)) {
       let boolish = false;
-      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in|bool)\b/.test(code)) boolish = true; return code; });
+      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in|bool)\b|\.(startswith|endswith|isdigit|isalpha|isspace|isupper|islower)\(/.test(code)) boolish = true; return code; });
       if (boolish) emit('__note("a True/False value or a comparison is printed as 1 or 0 here; Python prints True or False");');
     }
     // `a in b` and `a not in b` become calls (the operands are a name, index, number, string or flat list literal)
@@ -1769,11 +1769,11 @@ function transpileMicroPythonToCLike(src: string): string {
       if (/(?<![\w'"])[fF][rR]?(['"])/.test(trimmed) && !unterminatedString(trimmed)) emit('__note("an f-string (f\'...{x}...\') is not modelled; its text is wrong");');
       if (/^print\(/.test(trimmed) && /\b(sep|end|file|flush)\s*=(?!=)/.test(code)) emit('__note("print() keyword arguments (sep=, end=) are not modelled; they are printed as ordinary values");');
       if (!/^(def|class)\b/.test(trimmed)) { const m = /\b([A-Za-z_]\w*)\s*\((?:[^()]|\([^()]*\))*\b[A-Za-z_]\w*\s*=(?!=)/.exec(code); if (m && pyDefNames.has(m[1])) emit('__note("a keyword argument in a call to a function defined in the program is not modelled; arguments are bound by position, so the values can be wrong");'); }
-      if (/^del\b/.test(trimmed) && !/^del\s+[A-Za-z_]\w*\s*\[[^\[\]]+\]\s*$/.test(trimmed)) emit('__note("this del form is not modelled; nothing was deleted");');
+      if (/^del\b/.test(trimmed) && !/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) emit('__note("this del form is not modelled; nothing was deleted");');
       if (/(?<![\w.])(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code)) emit('__note("a float literal in exponent form (1e3): the simulator keeps no int/float types, so a whole-number value prints without the .0 MicroPython prints");');
     }
     // `del x[i]` on a list is x.pop(i); 1_000 and 0o17 literals; math.pi and math.e
-    if (/^del\s+[A-Za-z_]\w*\s*\[[^\[\]]+\]\s*$/.test(trimmed)) inSrc = inSrc.replace(/^del\s+([A-Za-z_]\w*)\s*\[([^\[\]]+)\]\s*$/, '$1.pop($2)');
+    if (/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) inSrc = inSrc.replace(/^del\s+([A-Za-z_]\w*)\s*\[([^\[\]:]+)\]\s*$/, '$1.pop($2)');
     inSrc = mapOutsideStrings(inSrc, (code) => code
       .replace(/(?<=\d)_(?=\d)/g, '')
       .replace(/(?<![\w.])0[oO]([0-7]+)\b/g, (_m, d) => String(parseInt(d, 8)))
@@ -6220,14 +6220,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         while (i < str.length) { if (left > 0 && str.startsWith(a0, i)) { out += b0; i += a0.length; left--; } else out += str[i++]; }
         return out;
       }
-      case 'find': case 'rfind': case 'index': case 'rindex': {
+      case 'find': case 'rfind': case 'index': case 'rindex': case 'count': case 'startswith': case 'endswith': {
         if (a0 === undefined) return bad('the argument must be text (TypeError in MicroPython)');
-        const k = method === 'find' || method === 'index' ? str.indexOf(a0) : str.lastIndexOf(a0);
+        if (args.length > 3 || args.slice(1).some((v) => v !== undefined && !Number.isInteger(v))) return bad('start and end must be whole numbers (TypeError in MicroPython)');
+        const clampIdx = (v: number | undefined, dflt: number): number => (v === undefined ? dflt : Math.max(0, Math.min(str.length, v < 0 ? str.length + v : v)));
+        const st = clampIdx(args[1], 0);
+        const en = clampIdx(args[2], str.length);
+        const sub = st <= en ? str.slice(st, en) : '';
+        if (method === 'startswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.startsWith(a0)) ? 1 : 0;
+        if (method === 'endswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.endsWith(a0)) ? 1 : 0;
+        if (method === 'count') { if (a0 === '') return bad('count() needs non-empty text'); let c = 0; for (let p = sub.indexOf(a0); p >= 0; p = sub.indexOf(a0, p + a0.length)) c++; return c; }
+        const k0 = method === 'find' || method === 'index' ? sub.indexOf(a0) : sub.lastIndexOf(a0);
+        const k = k0 < 0 ? -1 : k0 + st;
         if (k < 0 && (method === 'index' || method === 'rindex')) return this.libcFail(`str.${method}`, 'substring not found (ValueError in MicroPython, the program would stop); -1 was returned', -1);
         return k;
       }
-      case 'count': { if (a0 === undefined || a0 === '') return bad('count() needs non-empty text'); let c = 0; for (let p = str.indexOf(a0); p >= 0; p = str.indexOf(a0, p + a0.length)) c++; return c; }
-      case 'startswith': case 'endswith': { if (a0 === undefined) return bad('the argument must be text (TypeError in MicroPython)'); return (method === 'startswith' ? str.startsWith(a0) : str.endsWith(a0)) ? 1 : 0; }
       case 'isdigit': return /^[0-9]+$/.test(str) ? 1 : 0;
       case 'isalpha': return /^[A-Za-z]+$/.test(str) ? 1 : 0;
       case 'isspace': return /^[ \t\n\r\f\v]+$/.test(str) ? 1 : 0;

@@ -13,6 +13,20 @@ function run(body: string) {
 }
 
 const GOOD: Array<[string, string[]]> = [
+  ["print('hello'.find('l',3))", ["3"]],
+  ["print('hello'.find('l',0,2))", ["-1"]],
+  ["print('hello'.count('l',3))", ["1"]],
+  ["print('abcabc'.rfind('b',0,3))", ["1"]],
+  ["print('hello'.find('l',-2))", ["3"]],
+  ["print('hello'.find('l',10))", ["-1"]],
+  ["print('hello'.count('l',1,3))", ["1"]],
+  ["print('hello'.index('l',3))", ["3"]],
+  ["print('hello'.rindex('l',0,3))", ["2"]],
+  ["print('abc'.find('',1))", ["1"]],
+  ["print('hello'.count('l',-3))", ["2"]],
+  ["print('hello'.find('h',2,1))", ["-1"]],
+  ["x=[1,2,3,4]\ndel x[1]\nprint(x)", ["[1, 3, 4]"]],
+  ["print('xx'.replace('x','xx'))", ["xxxx"]],
   ["print(len(('a'*5000).replace('a','bb')))", ["10000"]],
   ["print(len(('a'*100).replace('a','b'*100)))", ["10000"]],
   ["print(len(('a'*10000).replace('a','b')))", ["10000"]],
@@ -69,7 +83,22 @@ const GOOD: Array<[string, string[]]> = [
   ["print('ab'.rstrip('b'))", ["a"]],
   ["print(len(' a b '.split(' ')))", ["4"]],
 ];
+const BOOLS: Array<[string, string[]]> = [
+  ["print('hello'.startswith('',10))", ["0"]],
+  ["print('hello'.endswith('',10))", ["0"]],
+  ["print('hello'.startswith('',6))", ["0"]],
+  ["print('hello'.startswith('el',1))", ["1"]],
+  ["print('hello'.endswith('l',0,4))", ["1"]],
+  ["print('hello'.startswith('h',10))", ["0"]],
+  ["print('hello'.endswith('lo',-2))", ["1"]],
+  ["print('hello'.startswith('',5))", ["1"]],
+];
 const LOUD: Array<[string, RegExp]> = [
+  ["x=[1,2,3,4]\ndel x[1:3]\nprint(len(x))", /del form/],
+  ["x=[1,2,3,4]\ndel x[1:3]\nprint(x)", /del form/],
+  ["t='xx'\nfor i in range(40):\n    t=t.replace('x','xx')\nprint(len(t))", /str.replace/],
+  ["print('hello'.find('l',1.5))", /whole numbers/],
+  ["print('hello'.find('l',1,2,3))", /whole numbers/],
   ["print(f'{1+1}')", /f-string/],
   ["x=5\nprint(f'v={x}')", /f-string/],
   ["print('a','b',sep='-')", /print\(\) keyword/],
@@ -104,4 +133,8 @@ const OVER: Array<[string, string, string]> = [
 ];
 describe('one over the ceiling is refused with a notice', () => {
   for (const [src, fallback, name] of OVER) it(src.replace(/\n/g, ' ; '), () => { const r = run(src); expect(r.out).toEqual([fallback]); expect(r.notices.join('|')).toContain(name); });
+});
+
+describe('text methods that return True/False print 1/0 with a notice', () => {
+  for (const [src, want] of BOOLS) it(src, () => { const r = run(src); expect(r.out).toEqual(want); expect(r.notices.join('|')).toMatch(/True or False/); });
 });
