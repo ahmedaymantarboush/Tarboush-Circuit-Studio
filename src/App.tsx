@@ -1,5 +1,5 @@
 import { makeEB } from './services/editorBarStrings';
-import { makeTT, describeError, sayNotice, switchToast, type ToastNotice } from './services/toastStrings';
+import { formatWhen, makeTT, describeError, sayNotice, switchToast, type ToastNotice } from './services/toastStrings';
 import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
@@ -423,6 +423,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.lang = uiLang.toLowerCase();
+  }, [uiLang]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(THEME_STORAGE, theme);
     } catch {
@@ -451,7 +455,7 @@ export function App() {
   useEffect(() => onHostDevicesChange(() => setProjectState((p) => ({ ...p, hostDevices: exportHostDevices() }))), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (initialLoad.restoredAt) showToast(tt('restored', new Date(initialLoad.restoredAt).toLocaleString()));
+    if (initialLoad.restoredAt) showToast(tt('restored', formatWhen(uiLang, initialLoad.restoredAt)));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reload guard: only when autosave is failing, since then a reload would lose work.

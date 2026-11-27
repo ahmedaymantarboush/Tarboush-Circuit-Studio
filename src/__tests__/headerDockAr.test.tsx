@@ -32,3 +32,13 @@ describe('header and dock tab names', () => {
   it('AR dock tabs are Arabic', () => { const tabs = dock('AR'); expect(tabs.length).toBe(10); expect(left(tabs.join(' '))).toEqual([]); });
   it('EN dock tabs still English', () => { expect(dock('EN').join('|')).toContain('Compiler Output'); });
 });
+
+describe('mobile drawer in Arabic', () => {
+  it('title, Close, Wi-Fi row and the rest have no English words', () => {
+    const txt = header('AR', true);
+    expect(txt).toContain('كل الصفحات');
+    expect(left(txt.replace(/Wi-Fi|BLE|ENARESFRDE/g, ''))).toEqual([]);
+    expect(txt).not.toContain('Close');
+    expect(txt).not.toContain('Studio Views');
+  });
+});

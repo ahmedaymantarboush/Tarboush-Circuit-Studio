@@ -249,7 +249,7 @@ export const SiteHeader: React.FC<Props> = ({
               <button
                 className="btn btn-sm"
                 onClick={() => setDrawerOpen((o) => !o)}
-                aria-label="Open Navigation Menu"
+                aria-label={t('hdMenuBtn')}
               >
                 {drawerOpen ? <X size={15} /> : <Menu size={15} />}
               </button>
@@ -262,9 +262,9 @@ export const SiteHeader: React.FC<Props> = ({
       {drawerOpen && (
         <div className="mobile-drawer">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <b>All Pages & Studio Views</b>
+            <b>{t('hdDrawerTitle')}</b>
             <button className="btn btn-sm" onClick={() => setDrawerOpen(false)}>
-              <X size={14} /> Close
+              <X size={14} /> {t('hdClose')}
             </button>
           </div>
 

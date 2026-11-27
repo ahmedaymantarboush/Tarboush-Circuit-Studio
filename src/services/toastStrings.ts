@@ -158,3 +158,8 @@ export function switchToast(tt: TT, label: string, dropped: { pinId: string }[])
   if (dropped.length === 1) return tt('switchedDroppedOne', label, dropped[0].pinId);
   return tt('switchedDropped', label, dropped.length, [...new Set(dropped.map((d) => d.pinId))].join(', '));
 }
+
+/** A date and time for a toast: Arabic digits and words in AR, the browser default otherwise. */
+export function formatWhen(lang: string | undefined, ts: number): string {
+  return new Date(ts).toLocaleString(lang === 'AR' ? 'ar-EG' : undefined);
+}
