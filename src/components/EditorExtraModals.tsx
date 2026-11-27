@@ -1,4 +1,4 @@
-import { makeBT } from '../services/boardOptionsStrings';
+import { makeBT, isolateLatin } from '../services/boardOptionsStrings';
 import React, { useMemo, useState } from 'react';
 import { checkCameraImage } from '../services/exportService';
 import {
@@ -749,7 +749,7 @@ export const BoardOptionsModal: React.FC<{
               onChange={(e) => onUpdateBoard({ revision: e.target.value })}
             >
               {boardDef.revisions.map((r) => (
-                <option key={r.id} value={r.id}>{isAr(lang) ? r.labelAr : r.label}{r === boardDef.revisions![0] ? ` (${REVISION_TEXT[L].dflt})` : ''}</option>
+                <option key={r.id} value={r.id}>{ar ? isolateLatin(r.labelAr) : r.label}{r === boardDef.revisions![0] ? ` (${REVISION_TEXT[L].dflt})` : ''}</option>
               ))}
             </select>
             <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{REVISION_TEXT[L].note}</span>
@@ -812,7 +812,7 @@ export const BoardOptionsModal: React.FC<{
             </button>
           )}
           <button className="btn btn-sm btn-primary" onClick={() => { onClose(); onOpenHexUpload(); }}>
-            <Upload size={12} /> {t('flashFile')}
+            <Upload size={12} /> {t('flashFile')} <span dir="ltr" lang="en">{t('flashExt')}</span>
           </button>
           {canDelete && (
             <button className="btn btn-sm btn-danger" onClick={() => { onDeleteBoard(); onClose(); }}>
