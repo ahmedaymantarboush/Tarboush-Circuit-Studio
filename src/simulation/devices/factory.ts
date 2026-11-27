@@ -68,12 +68,13 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
     gyroDps: [prop(live(), def, 'gyroX', 0), prop(live(), def, 'gyroY', 0), prop(live(), def, 'gyroZ', 0)] as [number, number, number],
     temperatureC: prop(live(), def, 'temperatureC', 24),
   });
+  const mpuNoise = () => (live()?.props?.noise ?? def.defaultProps.noise) === true;
   switch (comp.kind) {
     case 'mpu6050':
-      return [new Mpu6050(address || 0x68, mpuSource, supply)];
+      return [new Mpu6050(address || 0x68, mpuSource, supply, mpuNoise)];
     case 'mpu6050-gy521':
       // AD0 pin selects 0x68 (low/floating; module has a pulldown) or 0x69 (high), per the GY-521 schematic.
-      return [new Mpu6050(ctx.voltage(comp.id, 'AD0') >= 1.7 ? 0x69 : 0x68, mpuSource, supply)];
+      return [new Mpu6050(ctx.voltage(comp.id, 'AD0') >= 1.7 ? 0x69 : 0x68, mpuSource, supply, mpuNoise)];
     case 'ds3231-rtc':
       return [new Ds3231(ctx.startTime, () => prop(live(), def, 'temperatureC', 24.5), supply)];
     case 'ds3231-zs042':
