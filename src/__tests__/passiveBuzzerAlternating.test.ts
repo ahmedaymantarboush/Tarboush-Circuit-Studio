@@ -1,0 +1,61 @@
+// A passive piezo makes sound only from an alternating drive. A steady DC level (even above the old 1.5 V display threshold) is silent.
+// PKM13EPYH4000-A0 sheet: SPL is given at +-1.5 V o-p, 4 kHz square (docs/validation/buzzer-passive.md).
+import { describe, expect, it } from 'vitest';
+import { solveCircuitElectricalNetwork, createSpiceMemory, type McuRuntimePinMap } from '../simulation/spiceSolver';
+import { wire } from './golden/harness';
+import type { TcsProject } from '../types/circuit';
+
+const uno = { id: 'uno', boardKind: 'arduino-uno', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 9600, libraries: [] };
+const project = (components: object[], wires: ReturnType<typeof wire>[]) =>
+  ({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'pz', boards: [uno], fileGroups: { g: [] }, activeBoardId: 'uno', components: components.map((c) => ({ ...c, x: 0, y: 0 })), wires }) as unknown as TcsProject;
+const direct = (kind = 'buzzer-passive') => project([{ id: 'g', kind: 'power-gnd' }, { id: 'b', kind }], [wire('1', ['uno', 'D9'], ['b', '+']), wire('2', ['b', '-'], ['g', 'GND'])]);
+const viaR = () => project([{ id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 100 } }, { id: 'b', kind: 'buzzer-passive' }],
+  [wire('1', ['uno', 'D9'], ['r', 'A']), wire('2', ['r', 'B'], ['b', '+']), wire('3', ['b', '-'], ['g', 'GND'])]);
+const level = (high: boolean) => ({ mode: 'output', digitalHigh: high, pwmDuty: 0 }) as const;
+const pwm = (duty: number) => ({ mode: 'pwm', digitalHigh: true, pwmDuty: duty }) as const;
+const frames = (p: TcsProject, drives: McuRuntimePinMap[], mem = createSpiceMemory()) => {
+  let t: any;
+  for (const d of drives) t = solveCircuitElectricalNetwork(p, d, mem, 0.02, [], []);
+  return t.componentStates.b;
+};
+const rep = (d: McuRuntimePinMap, n: number) => Array.from({ length: n }, () => ({ ...d }));
+
+describe('passive piezo display state follows an alternating drive', () => {
+  it('steady 5 V from a pin stays silent (was flagged sounding above 1.5 V)', () => {
+    const s = frames(direct(), rep({ 'uno:D9': level(true) }, 30));
+    expect(s.voltage).toBeGreaterThan(4.5);
+    expect(s.active).toBe(false);
+  });
+  it('steady 5 V from a supply rail stays silent', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'b', kind: 'buzzer-passive' }], [wire('1', ['v', 'OUT'], ['b', '+']), wire('2', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({}, 30)).active).toBe(false);
+  });
+  it('a PWM pin (what tone() sets: duty 0.5) sounds, directly and through a series resistor', () => {
+    expect(frames(direct(), rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+    expect(frames(viaR(), rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+  });
+  it('duty 0 and duty 1 are plain levels: silent', () => {
+    expect(frames(direct(), rep({ 'uno:D9': pwm(1) }, 30)).active).toBe(false);
+    expect(frames(direct(), rep({ 'uno:D9': pwm(0) }, 30)).active).toBe(false);
+  });
+  it('a pin toggled every frame (a sketch bit-banging a tone) sounds', () => {
+    const d = Array.from({ length: 12 }, (_, i) => ({ 'uno:D9': level(i % 2 === 0) }));
+    expect(frames(direct(), d).active).toBe(true);
+  });
+  it('one switch-on step (low, then high and held) is a DC change, not an alternating drive: silent right after the step', () => {
+    expect(frames(direct(), [...rep({ 'uno:D9': level(false) }, 10), ...rep({ 'uno:D9': level(true) }, 2)]).active).toBe(false);
+  });
+  it('a one-way ramp (0 V, 2 V, 4 V, held) never reverses, so it is silent', () => {
+    const dac = (v: number) => ({ 'uno:D9': { mode: 'dac', digitalHigh: false, pwmDuty: 0, dacVoltage: v } }) as unknown as McuRuntimePinMap;
+    expect(frames(direct(), [dac(0), dac(0), dac(2), dac(4), dac(4)]).active).toBe(false);
+    expect(frames(direct(), [dac(0), dac(2), dac(0), dac(2)]).active).toBe(true);
+  });
+  it('stopping the tone (noTone: output low) silences it after the hold time', () => {
+    const mem = createSpiceMemory();
+    expect(frames(direct(), rep({ 'uno:D9': pwm(0.5) }, 5), mem).active).toBe(true);
+    expect(frames(direct(), rep({ 'uno:D9': level(false) }, 20), mem).active).toBe(false);
+  });
+  it('the active (self-oscillating) buzzer is unchanged: steady 5 V sounds', () => {
+    expect(frames(direct('buzzer-active'), rep({ 'uno:D9': level(true) }, 5)).active).toBe(true);
+  });
+});

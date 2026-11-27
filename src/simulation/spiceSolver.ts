@@ -255,6 +255,10 @@ export interface SpiceMemoryState {
   timerOut?: Record<string, boolean>;
   /** 74HC gate output levels (true = high) per `${id}:${channel}`, kept between frames (the input dead band holds the last level). */
   gateOut?: Record<string, boolean>;
+  /** Passive piezo: last terminal voltage, last significant step (V) and the sim time until which the drive counts as alternating, per component id. */
+  buzzerLastV?: Record<string, number>;
+  buzzerLastStep?: Record<string, number>;
+  buzzerSoundUntil?: Record<string, number>;
   simTimeSec: number;
   /** Live behavioral-part instances (SDK behavior.ts), keyed by component id. */
   behaviors: Record<string, PartBehavior>;
@@ -750,6 +754,7 @@ export function solveCircuitElectricalNetwork(
   // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
   const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
   const hallDrive = new Map<string, number>();
+  const pwmPeak = new Map<number, number>(); // net -> peak volts of the PWM pin on it (the node solve holds only the mean)
   const pwmNodes = new Set<number>(); // nets driven by a PWM pin with 0 < duty < 1 (duty 0 and 1 are plain levels and stay byte-identical)
   const pwmPinsAt = new Map<number, Array<{ key: string; duty: number }>>(); // every PWM pin per net: two pins on one net are two owners
   const voltageSources: Array<{
@@ -795,7 +800,7 @@ export function solveCircuitElectricalNetwork(
             });
           } else if (drv.mode === 'pwm') {
             const duty = Math.max(0, Math.min(1, drv.pwmDuty));
-            if (duty > 0 && duty < 1 && nIdx > 0) { pwmNodes.add(nIdx); (pwmPinsAt.get(nIdx) ?? pwmPinsAt.set(nIdx, []).get(nIdx)!).push({ key: `${board.id}:${pin.id}`, duty }); }
+            if (duty > 0 && duty < 1 && nIdx > 0) { pwmNodes.add(nIdx); pwmPeak.set(nIdx, Math.max(pwmPeak.get(nIdx) ?? 0, def.operatingVoltage)); (pwmPinsAt.get(nIdx) ?? pwmPinsAt.set(nIdx, []).get(nIdx)!).push({ key: `${board.id}:${pin.id}`, duty }); }
             voltageSources.push({
               nodePos: nIdx,
               voltage: options.pwmForce && duty > 0 && duty < 1 ? (options.pwmForce === 'on' ? def.operatingVoltage : 0) : def.operatingVoltage * duty,
@@ -2718,7 +2723,35 @@ export function solveCircuitElectricalNetwork(
       const nA = getNetIdx(pinEndpointKey(comp.id, 'A'));
       const nB = getNetIdx(pinEndpointKey(comp.id, 'B'));
       const vDiff = Math.abs(nodeV[nA] - nodeV[nB]);
-      componentStates[comp.id].active = vDiff > (comp.kind === 'buzzer-active' ? Number(props.minVoltage ?? 3) : 1.5);
+      if (comp.kind === 'buzzer-passive') {
+        // A piezo sounds only from a changing voltage. Two sources of one: (1) a PWM pin on its net, or reached through resistors (the node solve holds only the mean, so the pin's peak is the swing);
+        // (2) a node voltage that reverses direction between frames by more than 0.5 V (a bit-banged tone, an oscillator), held for 0.1 s of sim time. 1.5 V o-p is the sheet's SPL test level.
+        let swing = 0;
+        if (pwmPeak.size > 0) {
+          const adjR = new Map<number, number[]>();
+          for (const { comp: rc, def: rd } of compMap.values()) {
+            if (rd.behavior !== 'resistor') continue;
+            const ra = getNetIdx(pinEndpointKey(rc.id, 'A')); const rb = getNetIdx(pinEndpointKey(rc.id, 'B'));
+            if (ra === rb) continue;
+            (adjR.get(ra) ?? adjR.set(ra, []).get(ra)!).push(rb); (adjR.get(rb) ?? adjR.set(rb, []).get(rb)!).push(ra);
+          }
+          const seen = new Set<number>([nA, nB]);
+          const queue = [nA, nB];
+          while (queue.length) { const n = queue.pop()!; swing = Math.max(swing, pwmPeak.get(n) ?? 0); for (const m of adjR.get(n) ?? []) if (m > 0 && !seen.has(m)) { seen.add(m); queue.push(m); } }
+        }
+        const lastV = (memory.buzzerLastV ??= {});
+        const lastStep = (memory.buzzerLastStep ??= {});
+        const until = (memory.buzzerSoundUntil ??= {});
+        const step = comp.id in lastV ? nodeV[nA] - nodeV[nB] - lastV[comp.id] : 0;
+        if (Math.abs(step) > 0.5) {
+          if (lastStep[comp.id] !== undefined && Math.sign(step) !== Math.sign(lastStep[comp.id])) until[comp.id] = memory.simTimeSec + 0.1;
+          lastStep[comp.id] = step;
+        }
+        lastV[comp.id] = nodeV[nA] - nodeV[nB];
+        componentStates[comp.id].active = swing >= 1.5 || memory.simTimeSec < (until[comp.id] ?? -1);
+      } else {
+        componentStates[comp.id].active = vDiff > (comp.kind === 'buzzer-active' ? Number(props.minVoltage ?? 3) : 1.5);
+      }
       componentStates[comp.id].voltage = vDiff;
       if (comp.kind === 'speaker-8ohm') {
         // CMS-15118D-SP: 8 ohm at 2 kHz (props.impedanceOhm, same value the matrix stamps); the coil draws V / Z, not a flat 12 mA.

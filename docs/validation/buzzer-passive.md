@@ -29,13 +29,14 @@ A 5.5 nF capacitor between the two pins (`capacitanceNf`), using the same trapez
 - `src/__tests__/passiveBuzzerCard.test.ts` - "a piezo with only one pin wired is a floating subcircuit (DC-open like a capacitor), and says so".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "a diode charging the piezo (1 Mohm bleed, 1 ms frames) never rings above the 5 V source: the stiff diode cut-off is caught for the piezo like for a capacitor".
 - `src/__tests__/passiveBuzzerCard.test.ts` - "specs and link: PKM13EPYH4000-A0, 5.5 nF +-30 % at 1 kHz, 15 V o-p max, 70 dB min; no 85 dB or 20 Hz to 10 kHz".
+- `src/__tests__/passiveBuzzerAlternating.test.ts` - "steady 5 V from a pin stays silent", "a PWM pin sounds, directly and through a series resistor", "a one-way ramp never reverses" and 6 more.
 
 ## Known limits
 
 - A pure capacitor. A real disc has a mechanical resonance (the part number suggests about 4 kHz, but the pages read do not state it), series resistance and acoustic output; none are modelled, and no sound is produced by the simulator itself.
 - The 5.5 nF value has a +-30 percent tolerance, not modelled. The 15 V limit is peak to peak and checked as the instantaneous voltage across the part.
 - The charge and discharge current of a drive signal is real but small (C dV/dt); it is not added to the supply total.
-- The `active` display flag (above 1.5 V) is not a sheet value; it is the earlier threshold kept as it was.
+- The `active` display flag follows an alternating drive, not a DC level: a PWM pin (what `tone()` sets, duty 0.5; the node solve holds only the mean) on the piezo's net or reached through resistors with a peak of at least 1.5 V (the sheet's SPL test level, +-1.5 V o-p), or a terminal voltage that reverses by more than 0.5 V between frames (held 0.1 s). Steady DC and a one-way ramp are silent. The frame-to-frame rule samples at the frame rate, so a source faster than the frame rate can alias; the 0.5 V and 0.1 s values are not sheet values. The simulator makes no sound itself.
 - Frames far longer than the time constant (for example a 10 ms frame with 1 kohm and 5.5 nF) can end in a "did not converge" fault. A ceramic capacitor does the same, so this is a solver limit shared with all capacitors, not specific to the piezo.
 - The sheet is read from a third-party mirror, not murata.com.
 - Windows and macOS are unverified.
