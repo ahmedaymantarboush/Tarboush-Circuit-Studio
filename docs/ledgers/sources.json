@@ -1689,6 +1689,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Third-party pin list used for the UNVERIFIED Lite pin set and order. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP32-S2-Saola-1 user guide v1.2 page (Espressif)",
+      "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s2/esp32-s2-saola-1/user_guide_v1.2.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header tables J2 and J3 (21 rows each), RGB LED on GPIO18, revision details (first revision only) for esp32-s2. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "M5Stack Cardputer-Adv docs (PinMap)",
+      "url": "https://docs.m5stack.com/en/core/Cardputer-Adv",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "EXT 2.54-14P table, HY2.0-4P port (G1, G2), on-board signal map, RGB LED switch on G38, for m5stack-cardputer. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "arduino-esp32 esp32s2 variant",
+      "url": "https://github.com/espressif/arduino-esp32/blob/master/variants/esp32s2/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LGPL-2.1. Read only for TX, RX, SDA, SCL, SS, MOSI, MISO, SCK and RGB LED pin numbers; no code copied. Used for esp32-s2. Opened 2026-11-27."
     }
   ]
 }
