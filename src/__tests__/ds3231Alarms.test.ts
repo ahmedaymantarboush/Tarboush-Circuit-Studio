@@ -137,3 +137,13 @@ describe('Day-of-week register is the one the program wrote (user-defined number
     const d = mk(); d.write([0x03, 0]); d.write([0x03]); expect(d.read(1)[0]).toBe(6); d.write([0x03, 8]); d.write([0x03]); expect(d.read(1)[0]).toBe(6);
   });
 });
+
+describe('The alarm scan is capped at one year of days', () => {
+  it('the cap is 366 days (a year and a leap day), not more', () => { expect(Ds3231.ALARM_SCAN_DAYS).toBe(366); });
+  it('a date-31 alarm from a start in February still flags inside a 400-day step (the cap does not cut a real match)', () => {
+    const d = mk('2026-02-01T00:00:00Z'); setA1(d, bcd(0), bcd(0), bcd(0), bcd(31)); d.tick(400 * 86400 * 1000); expect(status(d) & 1).toBe(1);
+  });
+  it('a never-matching alarm (date 00) over the largest step finishes quickly and does not flag', () => {
+    const d = mk(); setA1(d, bcd(0), bcd(0), bcd(0), 0x00); const t = Date.now(); d.tick(1e15); expect(Date.now() - t).toBeLessThan(500); expect(status(d) & 1).toBe(0);
+  });
+});
