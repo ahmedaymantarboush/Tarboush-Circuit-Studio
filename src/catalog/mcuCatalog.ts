@@ -220,9 +220,18 @@ const nanoLayout = dualHeaderPins(
 );
 
 /** TI Tiva C Series TM4C123G LaunchPad (SPMU296 tables 2-3 to 2-6): J1 and J3 on the left, J2 and J4 on the right. GPIO number = port * 8 + pin (A=0 ... F=5). */
+/** Energia tivac-core variants/EK-TM4C123GXL/pins_energia.h (opened 2026-11-27): the number a sketch uses for each port pin (PB_5 = 2 ... PF_2 = 40). */
+const TIVA_ENERGIA_NUMBER: Record<string, number> = { PB5: 2, PB0: 3, PB1: 4, PE4: 5, PE5: 6, PB4: 7, PA5: 8, PA6: 9, PA7: 10, PA2: 11, PA3: 12, PA4: 13, PB6: 14, PB7: 15, PF0: 17, PE0: 18, PB2: 19,
+  PD0: 23, PD1: 24, PD2: 25, PD3: 26, PE1: 27, PE2: 28, PE3: 29, PF1: 30, PF4: 31, PD7: 32, PD6: 33, PC7: 34, PC6: 35, PC5: 36, PC4: 37, PB3: 38, PF3: 39, PF2: 40 };
+/** The same file's A0..A11 (A0 = PE_3 ... A11 = PB_5), RED_LED/GREEN_LED/BLUE_LED, PUSH1/PUSH2, and the PF_4 spelling of every port pin. */
+const TIVA_SKETCH_ALIASES: Record<string, string> = {
+  ...Object.fromEntries(['PE3', 'PE2', 'PE1', 'PE0', 'PD3', 'PD2', 'PD1', 'PD0', 'PE5', 'PE4', 'PB4', 'PB5'].map((id, i) => [`A${i}`, id])),
+  RED_LED: 'PF1', GREEN_LED: 'PF3', BLUE_LED: 'PF2', PUSH1: 'PF4', PUSH2: 'PF0',
+  ...Object.fromEntries(Object.keys(TIVA_ENERGIA_NUMBER).map((id) => [`${id.slice(0, 2)}_${id.slice(2)}`, id])),
+};
 const tivaLayout = (() => {
   const g = (id: string, label: string, port: string, bit: number, type: PinType, extra: { adc?: number } = {}) => ({
-    id, label, type, gpio: 'ABCDEF'.indexOf(port) * 8 + bit, ...extra,
+    id, label, type, gpio: TIVA_ENERGIA_NUMBER[`P${port}${bit}`], ...extra,
   });
   const left = [
     { id: '3V3', label: 'J1.1 3V3', type: 'vcc' as PinType },
@@ -1903,6 +1912,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tol)', 'RGB LED': 'PF1 red, PF2 blue, PF3 green', Switches: 'PF4 = SW1, PF0 = SW2', 'R9/R10': '0 ohm links as shipped (SPMU296 BOM and schematic): PB6 is tied to PD0 and PB7 to PD1. The simulator cannot yet model removing R9/R10 (no way to open a link); the electrical solver only joins them, SPI/I2C/camera routing does not follow the links', PWM: 'The PWM-capable pins (PF1-PF3 and others) are not typed as PWM yet: the catalog lists them as plain gpio pins', 'Pinout source': 'SPMU296 tables 2-2 to 2-6; 5 V tolerance flags unverified' },
     pins: tivaLayout.pins,
     internalLinks: [['PB6', 'PD0'], ['PB7', 'PD1']],
+    sketchAliases: TIVA_SKETCH_ALIASES,
     hasUsb: true,
   },
   {
