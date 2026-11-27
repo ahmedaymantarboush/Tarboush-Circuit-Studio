@@ -1,3 +1,4 @@
+import { makeEB } from '../services/editorBarStrings';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -17,6 +18,7 @@ interface Props {
   boardId: string;
   boardDef: BoardDefinition;
   languageMode: LanguageMode;
+  lang?: string;
   files: TcsFile[];
   activeFileIndex: number;
   explorerOpen: boolean;
@@ -74,6 +76,7 @@ function highlightLine(line: string): React.ReactNode[] {
 }
 
 export const SyntaxCodeEditor: React.FC<Props> = ({
+  lang,
   boardId,
   boardDef,
   languageMode,
@@ -90,6 +93,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
   aiMarks,
   onClearAiMarks,
 }) => {
+  const t = makeEB(lang);
   const [viewCurrent, setViewCurrent] = useState(false);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const [newFileName, setNewFileName] = useState('');
@@ -159,7 +163,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
               <button
                 className="btn btn-sm"
                 style={{ padding: '2px 5px' }}
-                title="New Source / Header File"
+                title={t('ceNewSrc')}
                 onClick={() => setAddingFile((v) => !v)}
               >
                 <FilePlus size={12} />
@@ -251,7 +255,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                     )
                   }
                 >
-                  + Add CMakeLists.txt
+                  {t('ceAddCmake')}
                 </button>
               )}
             </div>
@@ -275,7 +279,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                 className="btn btn-sm"
                 style={{ padding: '2px 6px' }}
                 onClick={onToggleExplorer}
-                title={explorerOpen ? 'Hide Explorer' : 'Show Explorer'}
+                title={explorerOpen ? t('ceHide') : t('ceShow')}
               >
                 {explorerOpen ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
               </button>
@@ -297,7 +301,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
                   URL.revokeObjectURL(url);
                 }}
               >
-                <Download size={11} /> Save File
+                <Download size={11} /> {t('ceSaveFile')}
               </button>
             )}
           </div>
@@ -473,7 +477,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
           <CheckCircle2 size={12} /> Ready ({boardDef.shortName} · {languageMode.toUpperCase()})
         </span>
         <span>
-          Flash est: <b>{(estimatedBytes / 1024).toFixed(1)} KB</b> / {boardDef.flashKb} KB ({flashPct}%)
+          {t('ceFlash')} <b>{(estimatedBytes / 1024).toFixed(1)} KB</b> / {boardDef.flashKb} KB ({flashPct}%)
         </span>
       </div>
     </div>

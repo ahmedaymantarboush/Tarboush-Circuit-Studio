@@ -1,4 +1,5 @@
-import { makeTT, describeError, sayNotice, switchToast, type ToastNotice } from './services/toastStrings';
+import { makeEB } from './services/editorBarStrings';
+import { formatWhen, makeTT, describeError, sayNotice, switchToast, type ToastNotice } from './services/toastStrings';
 import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
 import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
@@ -146,6 +147,7 @@ import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
 const CUSTOM_COMP_STORAGE = 'tarboush_custom_components_v1';
 const SAVED_PROJ_STORAGE = 'tarboush_saved_workspaces_v1';
 const THEME_STORAGE = 'tarboush_theme_v1';
+const UI_LANG_STORAGE = 'tarboush_ui_lang_v1';
 
 function loadSavedCustomComponents(): ComponentDefinition[] {
   try {
@@ -233,8 +235,13 @@ export function App() {
   const [mobileEditorTab, setMobileEditorTab] = useState<'circuit' | 'code' | 'console' | 'inspector' | 'tools'>('circuit');
   const [leftPaneWidth, setLeftPaneWidth] = useState(465);
   const [dockHeight, setDockHeight] = useState(224);
-  const [uiLang, setUiLang] = useState<UiLang>('EN');
+  const [uiLang, setUiLangState] = useState<UiLang>(() => {
+    const v = readPref(UI_LANG_STORAGE);
+    return v === 'AR' || v === 'ES' || v === 'FR' || v === 'DE' ? v : 'EN';
+  });
+  const setUiLang = (lang: UiLang) => { setUiLangState(lang); writePref(UI_LANG_STORAGE, lang); };
   const tt = makeTT(uiLang);
+  const ebt = makeEB(uiLang);
   const ttRef = useRef(tt);
   ttRef.current = tt;
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -416,6 +423,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.lang = uiLang.toLowerCase();
+  }, [uiLang]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(THEME_STORAGE, theme);
     } catch {
@@ -444,7 +455,7 @@ export function App() {
   useEffect(() => onHostDevicesChange(() => setProjectState((p) => ({ ...p, hostDevices: exportHostDevices() }))), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (initialLoad.restoredAt) showToast(tt('restored', new Date(initialLoad.restoredAt).toLocaleString(uiLang === 'AR' ? 'ar-EG' : undefined)));
+    if (initialLoad.restoredAt) showToast(tt('restored', formatWhen(uiLang, initialLoad.restoredAt)));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reload guard: only when autosave is failing, since then a reload would lose work.
@@ -1441,7 +1452,7 @@ export function App() {
                         className={`tab-btn ${leftPaneTab === 'code' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('code')}
                       >
-                        <Code2 size={12} /> Code IDE
+                        <Code2 size={12} /> {ebt('tabCode')}
                       </button>
                       <button
                         className={`tab-btn ${leftPaneTab === 'hex' ? 'active' : ''}`}
@@ -1453,13 +1464,13 @@ export function App() {
                         className={`tab-btn ${leftPaneTab === 'cli' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('cli')}
                       >
-                        <Terminal size={12} /> {activeBoardDef.family === 'arm-cortex-a' ? 'Linux Bash' : 'SDK CLI'}
+                        <Terminal size={12} /> {activeBoardDef.family === 'arm-cortex-a' ? ebt('tabBash') : ebt('tabCli')}
                       </button>
                       <button
                         className={`tab-btn ${leftPaneTab === 'vfs' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('vfs')}
                       >
-                        <HardDrive size={12} /> Virtual FS
+                        <HardDrive size={12} /> {ebt('tabVfs')}
                       </button>
                     </div>
                   </div>
@@ -1532,7 +1543,7 @@ export function App() {
                               showToast(tt('loaded', tpl.title));
                             }}
                           >
-                            <option value="">Starter Templates...</option>
+                            <option value="">{ebt('tplPick')}</option>
                             {getStarterTemplatesForProjectBoard(activeBoard, customBoards).map((t) => (
                               <option key={t.id} value={t.id}>[{t.language.toUpperCase()}] {t.title}</option>
                             ))}
@@ -1551,10 +1562,10 @@ export function App() {
                               showToast(tt('autoFwWired'));
                             }}
                           >
-                            <Wand2 size={11} /> Auto-Code
+                            <Wand2 size={11} /> {ebt('autoCode')}
                           </button>
                           <button className="btn btn-sm" onClick={() => setShowLibraryModal(true)}>
-                            <Package size={11} /> Libs ({activeBoard.libraries.length})
+                            <Package size={11} /> {ebt('libs', activeBoard.libraries.length)}
                           </button>
                           {isEspBoard(activeBoardDef) && (
                             <button className="btn btn-sm" onClick={() => setShowIotModal(true)} title="Wi-Fi & MQTT Gateway">
@@ -1565,6 +1576,7 @@ export function App() {
                       </div>
 
                       <SyntaxCodeEditor
+                        lang={uiLang}
                         boardId={activeBoard.id}
                         boardDef={activeBoardDef}
                         languageMode={activeBoard.languageMode}
@@ -1679,6 +1691,7 @@ export function App() {
                 {(!viewport.isMobile || mobileEditorTab === 'circuit') && (
                   <div style={{ flex: 1, position: 'relative', display: 'flex', minHeight: 0 }}>
                     <CircuitCanvas
+                      lang={uiLang}
                       project={project}
                       telemetry={telemetry}
                       peripheralState={peripheralState}
@@ -1807,6 +1820,7 @@ export function App() {
                     }
                   >
                     <BottomDock
+                      lang={uiLang}
                       activeTab={dockTab}
                       onChangeTab={setDockTab}
                       activeBoard={activeBoard}
@@ -2136,7 +2150,7 @@ export function App() {
         />
       )}
 
-      <GuidedTour open={showTour} onClose={() => setShowTour(false)} />
+      <GuidedTour open={showTour} lang={uiLang} onClose={() => setShowTour(false)} />
 
       {showShareModal && (
         <ShareEmbedModal

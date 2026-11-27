@@ -51,12 +51,15 @@ export function formatSpeed(x: number): string {
   return `${Number(x.toPrecision(2))}x`;
 }
 
-export function describeSpeed(o: { running: boolean; target: number; achieved: number | null }): string {
-  if (!o.running) return 'paused';
-  if (o.achieved === null) return 'starting';
-  if (o.target === MAX_SPEED) return `running ${formatSpeed(o.achieved)} (max)`;
-  if (Math.abs(o.achieved / o.target - 1) <= 0.1) return `running ${formatSpeed(o.achieved)}`;
-  return `running ${formatSpeed(o.achieved)} (target ${formatSpeed(o.target)}, ${o.achieved < o.target ? 'machine limit' : 'ahead of target'})`;
+/** `say` turns a message key into text so the UI can show it in its language; without it the English wording is used. */
+export type SpeedSay = (key: 'spPaused' | 'spStarting' | 'spRunning' | 'spRunningMax' | 'spRunningTarget' | 'spLimit' | 'spAhead', ...v: string[]) => string;
+const EN_SAY: SpeedSay = (k, ...v) => ({ spPaused: 'paused', spStarting: 'starting', spRunning: `running ${v[0]}`, spRunningMax: `running ${v[0]} (max)`, spRunningTarget: `running ${v[0]} (target ${v[1]}, ${v[2]})`, spLimit: 'machine limit', spAhead: 'ahead of target' })[k];
+export function describeSpeed(o: { running: boolean; target: number; achieved: number | null }, say: SpeedSay = EN_SAY): string {
+  if (!o.running) return say('spPaused');
+  if (o.achieved === null) return say('spStarting');
+  if (o.target === MAX_SPEED) return say('spRunningMax', formatSpeed(o.achieved));
+  if (Math.abs(o.achieved / o.target - 1) <= 0.1) return say('spRunning', formatSpeed(o.achieved));
+  return say('spRunningTarget', formatSpeed(o.achieved), formatSpeed(o.target), say(o.achieved < o.target ? 'spLimit' : 'spAhead'));
 }
 
 export interface FrameResult {

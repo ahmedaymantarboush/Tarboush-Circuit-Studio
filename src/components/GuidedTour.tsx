@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TOUR_AR } from '../services/tourStrings';
 
 const TOUR_KEY = 'tcs-guided-tour-seen-v1';
 
@@ -58,9 +59,12 @@ export const TOUR_STEPS: TourStep[] = [
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** UI language code; AR shows the Arabic text and flips the card right-to-left. */
+  lang?: string;
 }
 
-export const GuidedTour: React.FC<Props> = ({ open, onClose }) => {
+export const GuidedTour: React.FC<Props> = ({ open, onClose, lang }) => {
+  const ar = lang === 'AR';
   const [step, setStep] = useState(0);
 
   useEffect(() => {
@@ -86,13 +90,14 @@ export const GuidedTour: React.FC<Props> = ({ open, onClose }) => {
 
   if (!open) return null;
   const total = TOUR_STEPS.length;
-  const s = TOUR_STEPS[step];
+  const s = ar ? TOUR_AR.steps[step] : TOUR_STEPS[step];
   const last = step === total - 1;
 
   return (
     <div className="modal-backdrop" style={{ alignItems: 'flex-end', justifyContent: 'center', zIndex: 200 }}>
       <div
         role="dialog"
+        dir={ar ? 'rtl' : undefined}
         aria-modal="true"
         aria-labelledby="tour-title"
         className="modal-card"
@@ -100,19 +105,19 @@ export const GuidedTour: React.FC<Props> = ({ open, onClose }) => {
       >
         <div className="modal-body" style={{ padding: 18 }}>
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
-            Step {step + 1} of {total}
+            {ar ? TOUR_AR.step.replace('{0}', String(step + 1)).replace('{1}', String(total)) : `Step ${step + 1} of ${total}`}
           </div>
           <h2 id="tour-title" style={{ fontSize: 17, margin: '0 0 8px' }}>{s.title}</h2>
           <p style={{ fontSize: 14, lineHeight: 1.5, margin: 0, color: 'var(--text-main)' }}>{s.body}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, padding: '10px 14px 14px', justifyContent: 'space-between', alignItems: 'center' }}>
-          <button className="btn" onClick={finish}>Skip tour</button>
+          <button className="btn" onClick={finish}>{ar ? TOUR_AR.skip : 'Skip tour'}</button>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn" disabled={step === 0} onClick={() => setStep((n) => Math.max(0, n - 1))}>Back</button>
+            <button className="btn" disabled={step === 0} onClick={() => setStep((n) => Math.max(0, n - 1))}>{ar ? TOUR_AR.back : 'Back'}</button>
             {last ? (
-              <button className="btn btn-primary" onClick={finish}>Done</button>
+              <button className="btn btn-primary" onClick={finish}>{ar ? TOUR_AR.done : 'Done'}</button>
             ) : (
-              <button className="btn btn-primary" onClick={() => setStep((n) => Math.min(total - 1, n + 1))}>Next</button>
+              <button className="btn btn-primary" onClick={() => setStep((n) => Math.min(total - 1, n + 1))}>{ar ? TOUR_AR.next : 'Next'}</button>
             )}
           </div>
         </div>

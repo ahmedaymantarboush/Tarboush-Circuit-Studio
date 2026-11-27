@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import type { DevicePreviewMode } from '../hooks/useViewport';
+import { makeEB } from '../services/editorBarStrings';
 
 export type SiteRoute =
   | 'editor'
@@ -85,21 +86,22 @@ export const SiteHeader: React.FC<Props> = ({
   onNewProject,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const t = makeEB(uiLang);
 
   const links: Array<{ route: SiteRoute; label: string; icon: React.ReactNode }> = [
-    { route: 'editor', label: 'Studio Editor', icon: <Code2 size={12} /> },
-    { route: 'home', label: 'Home', icon: <Home size={12} /> },
-    { route: 'analog', label: 'Pure Analog', icon: <Activity size={12} /> },
-    { route: 'examples', label: 'Examples', icon: <Layers size={12} /> },
-    { route: 'simulators', label: 'Simulators (54+)', icon: <Cpu size={12} /> },
-    { route: 'docs', label: 'Docs', icon: <BookOpen size={12} /> },
-    { route: 'pricing', label: 'Plans & Pro', icon: <Sparkles size={12} /> },
-    { route: 'classroom', label: 'For Schools', icon: <GraduationCap size={12} /> },
-    { route: 'image-to-code', label: 'Image-to-Code', icon: <ImageIcon size={12} /> },
-    { route: 'projects', label: 'My Projects', icon: <FolderKanban size={12} /> },
-    { route: 'apps', label: 'Apps & Offline', icon: <Smartphone size={12} /> },
-    { route: 'blog', label: "What's New", icon: <Newspaper size={12} /> },
-    { route: 'about', label: 'About', icon: <Info size={12} /> },
+    { route: 'editor', label: t('hdStudio'), icon: <Code2 size={12} /> },
+    { route: 'home', label: t('hdHome'), icon: <Home size={12} /> },
+    { route: 'analog', label: t('hdAnalog'), icon: <Activity size={12} /> },
+    { route: 'examples', label: t('hdExamples'), icon: <Layers size={12} /> },
+    { route: 'simulators', label: t('hdSims'), icon: <Cpu size={12} /> },
+    { route: 'docs', label: t('hdDocs'), icon: <BookOpen size={12} /> },
+    { route: 'pricing', label: t('hdPricing'), icon: <Sparkles size={12} /> },
+    { route: 'classroom', label: t('hdSchools'), icon: <GraduationCap size={12} /> },
+    { route: 'image-to-code', label: t('hdImg'), icon: <ImageIcon size={12} /> },
+    { route: 'projects', label: t('hdProjects'), icon: <FolderKanban size={12} /> },
+    { route: 'apps', label: t('hdApps'), icon: <Smartphone size={12} /> },
+    { route: 'blog', label: t('hdBlog'), icon: <Newspaper size={12} /> },
+    { route: 'about', label: t('hdAbout'), icon: <Info size={12} /> },
   ];
 
   useEffect(() => {
@@ -123,7 +125,7 @@ export const SiteHeader: React.FC<Props> = ({
           <button
             className="site-brand-btn"
             onClick={() => handleNav('home')}
-            title="Tarboush Circuit Studio — Home"
+            title={t('hdHomeTip')}
           >
             <BrandLogo variant="mark" size={compact || isMobile ? 24 : 30} />
             <span>{compact || isMobile ? 'Tarboush' : 'Tarboush Circuit Studio'}</span>
@@ -131,7 +133,7 @@ export const SiteHeader: React.FC<Props> = ({
           </button>
 
           {!isMobile && !isTablet && (
-            <nav className="site-nav site-nav-scrollable" aria-label="Platform Pages">
+            <nav className="site-nav site-nav-scrollable" aria-label={t('hdNav')}>
               {links.slice(0, INLINE_LINKS).map((l) => (
                 <button
                   key={l.route}
@@ -144,7 +146,7 @@ export const SiteHeader: React.FC<Props> = ({
               ))}
               <button className="site-nav-link" onClick={() => setDrawerOpen((o) => !o)} aria-expanded={drawerOpen}>
                 <Menu size={12} />
-                <span>All pages</span>
+                <span>{t('hdAllPages')}</span>
               </button>
             </nav>
           )}
@@ -160,21 +162,21 @@ export const SiteHeader: React.FC<Props> = ({
                   padding: 2,
                   gap: 1,
                 }}
-                title="Switch Responsive Layout Mode (Auto / Mobile / Tablet / Desktop)"
+                title={t('hdLayoutTip')}
               >
                 <button
                   className={`btn btn-sm ${devicePreview === 'auto' ? 'btn-primary' : ''}`}
                   style={{ border: 'none', padding: '2px 5px', fontSize: 10 }}
                   onClick={() => onChangeDevicePreview('auto')}
-                  title="Auto Responsive"
+                  title={t('hdAutoTip')}
                 >
-                  Auto
+                  {t('hdAuto')}
                 </button>
                 <button
                   className={`btn btn-sm ${devicePreview === 'mobile' ? 'btn-primary' : ''}`}
                   style={{ border: 'none', padding: '2px 5px' }}
                   onClick={() => onChangeDevicePreview('mobile')}
-                  title="Preview Mobile Screen"
+                  title={t('hdMobTip')}
                 >
                   <Smartphone size={11} />
                 </button>
@@ -182,7 +184,7 @@ export const SiteHeader: React.FC<Props> = ({
                   className={`btn btn-sm ${devicePreview === 'tablet' ? 'btn-primary' : ''}`}
                   style={{ border: 'none', padding: '2px 5px' }}
                   onClick={() => onChangeDevicePreview('tablet')}
-                  title="Preview Tablet Screen"
+                  title={t('hdTabTip')}
                 >
                   <Tablet size={11} />
                 </button>
@@ -190,7 +192,7 @@ export const SiteHeader: React.FC<Props> = ({
                   className={`btn btn-sm ${devicePreview === 'desktop' ? 'btn-primary' : ''}`}
                   style={{ border: 'none', padding: '2px 5px' }}
                   onClick={() => onChangeDevicePreview('desktop')}
-                  title="Desktop Widescreen"
+                  title={t('hdDeskTip')}
                 >
                   <Monitor size={11} />
                 </button>
@@ -200,23 +202,23 @@ export const SiteHeader: React.FC<Props> = ({
             <button
               className="btn btn-sm btn-primary"
               onClick={onNewProject}
-              title="Start New Board / Analog Project"
+              title={t('hdNewTip')}
             >
-              <PlusCircle size={12} /> {!isMobile && !isTablet && 'New Project'}
+              <PlusCircle size={12} /> {!isMobile && !isTablet && t('hdNew')}
             </button>
 
             {onOpenFolder && !isMobile && (
-              <button className="btn" onClick={onOpenFolder} title="Open a project folder and see its files">Folder</button>
+              <button className="btn" onClick={onOpenFolder} title={t('hdFolderTip')}>{t('hdFolder')}</button>
             )}
             {onOpenRadio && !isMobile && (
-              <button className="btn" onClick={onOpenRadio} title="See the simulated Wi-Fi and Bluetooth of your board">Wi-Fi / BLE</button>
+              <button className="btn" onClick={onOpenRadio} title={t('hdRadioTip')}>{t('hdRadio')}</button>
             )}
             {onOpenGitHub && !isMobile && (
-              <button className="btn" onClick={onOpenGitHub} title="Connect GitHub or open a folder">GitHub</button>
+              <button className="btn" onClick={onOpenGitHub} title={t('hdGhTip')}>GitHub</button>
             )}
 
             {!isMobile && !isTablet && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title="Interface Language">
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={t('hdLangTip')}>
                 <Globe size={12} color="#94a3b8" />
                 <select
                   className="select"
@@ -233,7 +235,7 @@ export const SiteHeader: React.FC<Props> = ({
               </label>
             )}
 
-            <button className="btn btn-sm" onClick={onToggleTheme} title="Toggle Dark / Light Theme">
+            <button className="btn btn-sm" onClick={onToggleTheme} title={t('hdThemeTip')}>
               {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
             </button>
 
@@ -247,7 +249,7 @@ export const SiteHeader: React.FC<Props> = ({
               <button
                 className="btn btn-sm"
                 onClick={() => setDrawerOpen((o) => !o)}
-                aria-label="Open Navigation Menu"
+                aria-label={t('hdMenuBtn')}
               >
                 {drawerOpen ? <X size={15} /> : <Menu size={15} />}
               </button>
@@ -260,9 +262,9 @@ export const SiteHeader: React.FC<Props> = ({
       {drawerOpen && (
         <div className="mobile-drawer">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <b>All Pages & Studio Views</b>
+            <b>{t('hdDrawerTitle')}</b>
             <button className="btn btn-sm" onClick={() => setDrawerOpen(false)}>
-              <X size={14} /> Close
+              <X size={14} /> {t('hdClose')}
             </button>
           </div>
 
@@ -282,26 +284,26 @@ export const SiteHeader: React.FC<Props> = ({
 
           {onOpenRadio && (
             <button className="btn btn-sm" data-testid="drawer-radio" style={{ justifyContent: 'flex-start' }} onClick={() => { setDrawerOpen(false); onOpenRadio(); }}>
-              Wi-Fi / BLE (simulated)
+              {t('hdRadioDrawer')}
             </button>
           )}
           {onOpenNoise && (
             <button className="btn btn-sm" data-testid="drawer-noise" style={{ justifyContent: 'flex-start' }} onClick={() => { setDrawerOpen(false); onOpenNoise(); }}>
-              Realistic noise
+              {t('hdNoise')}
             </button>
           )}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
             <button className={`btn btn-sm ${devicePreview === 'auto' ? 'btn-primary' : ''}`} onClick={() => onChangeDevicePreview('auto')}>
-              Auto Layout
+              {t('hdAutoL')}
             </button>
             <button className={`btn btn-sm ${devicePreview === 'mobile' ? 'btn-primary' : ''}`} onClick={() => onChangeDevicePreview('mobile')}>
-              Mobile View
+              {t('hdMobL')}
             </button>
             <button className={`btn btn-sm ${devicePreview === 'tablet' ? 'btn-primary' : ''}`} onClick={() => onChangeDevicePreview('tablet')}>
-              Tablet View
+              {t('hdTabL')}
             </button>
             <button className={`btn btn-sm ${devicePreview === 'desktop' ? 'btn-primary' : ''}`} onClick={() => onChangeDevicePreview('desktop')}>
-              Desktop View
+              {t('hdDeskL')}
             </button>
             <select
               className="select"

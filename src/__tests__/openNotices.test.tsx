@@ -124,7 +124,7 @@ describe('real App: notices belong to the project that produced them', () => {
     await openFile(withNotices());
     expect(notices()).not.toBeNull();
     click(find('button', 'File')!);
-    click(find('button', 'Open my-test-project')!);
+    click(find('button', 'Open the built-in sample')!);
     expect(notices()).toBeNull();
   });
   it('starting a new analog circuit afterwards removes them', async () => {

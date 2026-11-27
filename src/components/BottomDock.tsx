@@ -26,6 +26,7 @@ import type {
 } from '../types/circuit';
 import type { LogicSample, ScopeSample } from '../simulation/simulationEngine';
 import { snapshotText } from '../simulation/esp32sim/snapshotText';
+import { makeEB } from '../services/editorBarStrings';
 
 export type DockTab =
   | 'monitor'
@@ -60,9 +61,12 @@ interface Props {
   aiPanel?: React.ReactNode;
   /** Full device monitor (registers, memories, variables, components). */
   monitorPanel?: React.ReactNode;
+  /** UI language code (EN or AR); only the tab names are translated so far. */
+  lang?: string;
 }
 
 export const BottomDock: React.FC<Props> = ({
+  lang,
   activeTab,
   onChangeTab,
   activeBoard,
@@ -119,40 +123,41 @@ export const BottomDock: React.FC<Props> = ({
       .join('\n');
   }, [serialLog, showTimestamps]);
 
+  const t = makeEB(lang);
   return (
     <div className="bottom-dock">
       <div className="panel-header" style={{ padding: '4px 10px' }}>
         <div className="tab-strip">
           <button className={`tab-btn ${activeTab === 'build' ? 'active' : ''}`} onClick={() => onChangeTab('build')}>
-            <Hammer size={12} /> Compiler Output
+            <Hammer size={12} /> {t('dkBuild')}
           </button>
           <button className={`tab-btn ${activeTab === 'serial' ? 'active' : ''}`} onClick={() => onChangeTab('serial')}>
-            <Terminal size={12} /> Serial Monitor
+            <Terminal size={12} /> {t('dkSerial')}
           </button>
           <button className={`tab-btn ${activeTab === 'plotter' ? 'active' : ''}`} onClick={() => onChangeTab('plotter')}>
-            <LineChart size={12} /> Plotter
+            <LineChart size={12} /> {t('dkPlotter')}
           </button>
           <button className={`tab-btn ${activeTab === 'scope' ? 'active' : ''}`} onClick={() => onChangeTab('scope')}>
-            <Activity size={12} /> 4-Ch Scope
+            <Activity size={12} /> {t('dkScope')}
           </button>
           <button className={`tab-btn ${activeTab === 'logic' ? 'active' : ''}`} onClick={() => onChangeTab('logic')}>
-            <Activity size={12} /> Logic ({protocolEvents.length})
+            <Activity size={12} /> {t('dkLogic', protocolEvents.length)}
           </button>
           <button className={`tab-btn ${activeTab === 'faults' ? 'active' : ''}`} onClick={() => onChangeTab('faults')}>
             <ShieldAlert size={12} color={criticalCount > 0 ? '#ef4444' : warnCount > 0 ? '#f59e0b' : '#22c55e'} />
-            Faults ({telemetry.faults.length})
+            {t('dkFaults', telemetry.faults.length)}
           </button>
           <button className={`tab-btn ${activeTab === 'cpu' ? 'active' : ''}`} onClick={() => onChangeTab('cpu')}>
-            <Cpu size={12} /> CPU
+            <Cpu size={12} /> {t('dkCpu')}
           </button>
           <button className={`tab-btn ${activeTab === 'monitor' ? 'active' : ''}`} onClick={() => onChangeTab('monitor')}>
-            <Cpu size={12} /> Monitor
+            <Cpu size={12} /> {t('dkMonitor')}
           </button>
           <button className={`tab-btn ${activeTab === 'pinout' ? 'active' : ''}`} onClick={() => onChangeTab('pinout')}>
-            <Grid size={12} /> Pinout
+            <Grid size={12} /> {t('dkPinout')}
           </button>
           <button className={`tab-btn ${activeTab === 'aitutor' ? 'active' : ''}`} onClick={() => onChangeTab('aitutor')}>
-            <Bot size={12} color="#fbbf24" /> AI Agent
+            <Bot size={12} color="#fbbf24" /> {t('dkAi')}
           </button>
         </div>
 
@@ -200,7 +205,7 @@ export const BottomDock: React.FC<Props> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, flexWrap: 'wrap', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ color: 'var(--text-muted)' }}>
-                  UART — <b>{activeBoard?.id ?? 'No board'}</b>
+                  UART — <b>{activeBoard?.id ?? t('sbNoBoard')}</b>
                 </span>
                 <select
                   className="select"
@@ -209,12 +214,12 @@ export const BottomDock: React.FC<Props> = ({
                   onChange={(e) => onUpdateBaud?.(Number(e.target.value))}
                 >
                   {[9600, 38400, 57600, 115200, 921600].map((b) => (
-                    <option key={b} value={b}>{b} baud</option>
+                    <option key={b} value={b}>{t('sbBaud', b)}</option>
                   ))}
                 </select>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', color: 'var(--text-muted)' }}>
                   <input type="checkbox" checked={showTimestamps} onChange={(e) => setShowTimestamps(e.target.checked)} />
-                  Timestamps
+                  {t('sbTime')}
                 </label>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -224,8 +229,8 @@ export const BottomDock: React.FC<Props> = ({
                   value={lineEnding}
                   onChange={(e) => setLineEnding(e.target.value as '\\n' | '\\r\\n')}
                 >
-                  <option value="\\n">Newline (LF)</option>
-                  <option value="\\r\\n">Both NL & CR</option>
+                  <option value="\\n">{t('sbLf')}</option>
+                  <option value="\\r\\n">{t('sbBoth')}</option>
                 </select>
                 <button
                   className="btn btn-sm"
@@ -239,10 +244,10 @@ export const BottomDock: React.FC<Props> = ({
                     URL.revokeObjectURL(url);
                   }}
                 >
-                  <Download size={11} /> Log
+                  <Download size={11} /> {t('sbLog')}
                 </button>
                 <button className="btn btn-sm" onClick={onClearSerial}>
-                  <Trash2 size={11} /> Clear
+                  <Trash2 size={11} /> {t('sbClear')}
                 </button>
               </div>
             </div>
@@ -261,7 +266,7 @@ export const BottomDock: React.FC<Props> = ({
                 whiteSpace: 'pre-wrap',
               }}
             >
-              {formattedSerial || 'Press Compile & Run to capture Serial / ESP_LOG output...'}
+              {formattedSerial || t('sbEmpty')}
             </pre>
             <form
               onSubmit={(e) => {
@@ -276,10 +281,10 @@ export const BottomDock: React.FC<Props> = ({
                 className="input mono"
                 value={txInput}
                 onChange={(e) => setTxInput(e.target.value)}
-                placeholder="Send UART command to active MCU..."
+                placeholder={t('sbPh')}
               />
               <button type="submit" className="btn btn-sm btn-primary">
-                <Send size={12} /> Send
+                <Send size={12} /> {t('sbSend')}
               </button>
             </form>
           </div>
