@@ -121,11 +121,71 @@ export const TAR: Record<TKey, string> = {
   sdkUpdated: 'اتحدّثت إعدادات ESP-IDF ({0} ميجاهرتز، {1} ميجابايت فلاش).',
 };
 
+// Modern Standard Arabic. All of this table is NEW for native review.
+export const TMSA: Record<TKey, string> = {
+  customSaveFail: 'تعذّر حفظ القطع التي أنشأتها. ربما مساحة المتصفح ممتلئة.',
+  autosaveFail: 'فشل الحفظ التلقائي. احفظ مشروعك في ملف حتى لا يضيع عملك.',
+  workspacesSaveFail: 'تعذّر حفظ "مشاريعي". ربما مساحة المتصفح ممتلئة.',
+  restored: 'تمت استعادة مشروعك المحفوظ تلقائيًا ({0}).',
+  checkOk: 'نجح الفحص. لم تتم ترجمة أي شيء.',
+  checkFail: 'وجد الفحص {0} مشكلة. افتح تبويب البناء (Build) لعرضها.',
+  formatted: 'تم تنسيق الملف {0}.',
+  savedMine: 'تم حفظ "{0}" في مشاريعي.',
+  addedBoard: 'تمت إضافة {0} ({1}).',
+  booted: 'تم تشغيل {0} بلغة {1}.',
+  loaded: 'تم فتح "{0}".',
+  loadedWorkspace: 'تم فتح المشروع التجريبي الجاهز (my-test-project).',
+  savedStudio: 'تم حفظ "{0}" في استوديو القطع.',
+  flashed: 'تم تحميل {0} ({1} بايت) على {2}.',
+  fwBad: 'هذا ليس ملف برنامج ثابت سليمًا. {0}',
+  fwBadDefault: 'الصيغة غير معروفة.',
+  pickPart: 'اختر قطعة أولًا، وتأكد من وجود لوحة على مساحة العمل.',
+  noFreePins: 'لا توجد أطراف حرة مناسبة للتوصيل، أو أنها موصولة بالفعل.',
+  autoWired: 'تم توصيل {0} طرف بـ {1}.',
+  openFail: 'تعذّر فتح هذا المشروع. {0}',
+  saveFailed: 'تعذّر الحفظ. {0}',
+  notJson: 'تعذّرت قراءة الملف كمشروع (ليس JSON سليمًا).',
+  savedFolder: 'تم الحفظ في المجلد "{0}".',
+  savedProjectFile: 'تم حفظ \u2066Projects/{0}/project.tcs\u2069. نفّذ له commit من فتح > GitHub.',
+  invalidTcs: 'هذا ليس ملف مشروع \u2066.tcs\u2069 سليمًا.',
+  savedTcsTo: 'تم حفظ \u2066project.tcs\u2069 في "{0}".',
+  committedPushed: 'تم حفظ تغييراتك وإرسالها إلى GitHub ("{0}").',
+  nothingNewPushed: 'لا توجد تغييرات جديدة للحفظ. تم إرسال "{0}" إلى GitHub على أي حال.',
+  pulledRepo: 'تم جلب آخر التغييرات لـ "{0}".',
+  badJsonAt: '{0} ليس JSON سليمًا.',
+  noSourceFiles: 'لا توجد ملفات كود في هذا المجلد.',
+  clonedNoTcs: 'تم التنزيل في Projects/{0}، لكنه لا يحتوي على \u2066project.tcs\u2069. استخدم "فتح" أدناه لاستيراد ملفات الكود.',
+  switchedDroppedOne: 'تم التبديل إلى {0}. حُذف سلك واحد لأن هذه النسخة لا تحتوي على الطرف {1}.',
+  errQuota: 'مساحة المتصفح ممتلئة. صدّر مشروعك إلى ملف.',
+  errPermission: 'لم يسمح المتصفح بذلك. تحقق من الإذن وحاول مرة أخرى.',
+  errAbort: 'تم الإلغاء.',
+  errOffline: 'لا يوجد اتصال بالإنترنت. تحقق من الاتصال وحاول مرة أخرى.',
+  errAuth: 'لم يقبل GitHub تسجيل الدخول. اربط GitHub مرة أخرى برمز جديد.',
+  errForbidden: 'ليست لديك صلاحية لهذا. تحقق من الرمز أو من صلاحية المجلد.',
+  errRateLimit: 'طلبات كثيرة جدًا. انتظر بضع دقائق وحاول مرة أخرى.',
+  errConflict: 'تتعارض تغييراتك مع تغييرات أحدث على GitHub. اجلب آخر التغييرات أولًا ثم أرسل مرة أخرى.',
+  errGeneric: 'حدث خطأ. حاول مرة أخرى.',
+  langChanged: 'لغة الواجهة: {0}',
+  addedFile: 'تمت إضافة {0} إلى {1}.',
+  opened: 'تم فتح "{0}".',
+  importedFiles: 'تم استيراد {0} ملف من "{1}".',
+  clonedOpened: 'تم التنزيل والفتح: "{0}".',
+  folderOpened: 'تم فتح مشروع المجلد.',
+  folderOpenedNotes: 'تم فتح مشروع المجلد. توجد {0} ملاحظة عن ملفات تم تخطيها.',
+  switchedDropped: 'تم التبديل إلى {0}. حُذف {1} سلك لأن هذه النسخة لا تحتوي على الطرف {2}.',
+  resetAll: 'تمت إعادة ضبط اللوحة والدائرة.',
+  autoFwWired: 'تم إنشاء كود بداية من القطع الموصولة.',
+  autoFwCircuit: 'تم إنشاء كود بداية من دائرتك.',
+  createdAnalog: 'تم إنشاء "{0}" (دائرة أنالوج).',
+  restoredDefaults: 'تمت استعادة الإعدادات الأصلية للقطع.',
+  sdkUpdated: 'تم تحديث إعدادات ESP-IDF ({0} ميغاهرتز، {1} ميغابايت فلاش).',
+};
+
 const FSI = '\u2068', PDI = '\u2069';
 /** Message builder. In Arabic every inserted name is isolated so it keeps its own direction. */
 export function makeTT(lang: string | undefined) {
   const ar = isAr(lang);
-  const table: Record<TKey, string> = ar ? TAR : (TEN as Record<TKey, string>);
+  const table: Record<TKey, string> = lang === 'MSA' ? TMSA : ar ? TAR : (TEN as Record<TKey, string>);
   return (k: TKey, ...v: (string | number)[]) =>
     table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = String(v[Number(i)] ?? ''); return ar && x ? `${FSI}${x}${PDI}` : x; });
 }

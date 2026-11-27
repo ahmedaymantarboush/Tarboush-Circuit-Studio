@@ -41,7 +41,7 @@ export const AR: Record<StrKey, string> = {
   chooseTitle: '٢. اختار مجلد', chooseHelp: 'اختار مجلد على جهازك. التطبيق بيشوف اللي جوه المجلد ده بس.', chooseBtn: 'اختار مجلد…',
   copyTitle: '٣. انسخ مستودع من جيت هاب', copyHelp: 'لازم المجلد يكون فاضي. اتخطى الخطوة دي لو المجلد مشروع git أصلاً.',
   repoLabel: 'رابط المستودع', repoPlaceholder: 'https://github.com/name/repository', copyBtn: 'انسخ',
-  badLink: 'استخدم رابط زي https://github.com/name/repository', copied: 'اتنسخ المستودع. إنت دلوقتي على الفرع "{0}".',
+  badLink: 'استخدم رابط زي \u2066https://github.com/name/repository\u2069', copied: 'اتنسخ المستودع. إنت دلوقتي على الفرع "{0}".',
   changesTitle: '٤. تعديلاتك', branch: 'الفرع', newBranchLabel: 'اسم الفرع الجديد', newBranchPlaceholder: 'new-branch-name', newBranchBtn: 'فرع جديد',
   noChanges: 'مفيش تعديلات. كل حاجة محفوظة.', sAdded: 'جديد (جاهز للحفظ)', sModified: 'اتعدّل', sDeleted: 'اتمسح', sUntracked: 'جديد',
   seeChanges: 'شوف التعديلات', fileChanges: 'تعديلات الملف', notText: 'الملف ده مش نص، فمينفعش يتعرض.', large: 'الملف كبير. بيظهر أوله بس.',
@@ -60,7 +60,37 @@ export const AR: Record<StrKey, string> = {
   sessionOnly: 'التخزين الآمن بتاع النظام مش متاح هنا، فالرمز بيتحفظ في الذاكرة لحد ما تقفل البرنامج بس، ومش بيتكتب على القرص. هتحتاج تدخله تاني المرة الجاية.',
 };
 
+// Modern Standard Arabic. All of this table is NEW for native review.
+export const MSA: Record<StrKey, string> = {
+  title: 'جيت هاب والمجلدات', close: 'إغلاق',
+  webOnly: 'ربط جيت هاب وفتح المجلدات من جهازك يعملان في تطبيق سطح المكتب فقط. لا تستطيع صفحة الويب هذه فعل ذلك.',
+  connectTitle: '١. اربط جيت هاب', status: 'الحالة:', connected: 'مربوط', notConnected: 'غير مربوط',
+  guidance: 'أنشئ رمز وصول شخصيًا دقيق الصلاحيات (fine-grained token) على جيت هاب. اختر المستودعات التي تحتاجها فقط. امنحه صلاحية Contents: قراءة وكتابة، وMetadata: قراءة. حدّد تاريخ انتهاء. لا يطلب التطبيق كلمة مرورك أبدًا.',
+  tokenLabel: 'رمز جيت هاب', tokenPlaceholder: 'الصق الرمز هنا', connect: 'ربط', disconnect: 'فصل',
+  pasteFirst: 'الصق الرمز أولًا.', connectedOk: 'تم ربط جيت هاب.', disconnectedOk: 'تم الفصل. حُذف الرمز من هذا الجهاز.',
+  chooseTitle: '٢. اختر مجلدًا', chooseHelp: 'اختر مجلدًا على جهازك. لا يرى التطبيق إلا ما بداخل المجلد الذي تختاره.', chooseBtn: 'اختر مجلدًا…',
+  copyTitle: '٣. انسخ مستودعًا من جيت هاب', copyHelp: 'يجب أن يكون المجلد فارغًا. تخطَّ هذه الخطوة إذا كان المجلد مشروع git بالفعل.',
+  repoLabel: 'رابط المستودع', repoPlaceholder: 'https://github.com/name/repository', copyBtn: 'نسخ',
+  badLink: 'استخدم رابطًا مثل \u2066https://github.com/name/repository\u2069', copied: 'تم نسخ المستودع. أنت الآن على الفرع "{0}".',
+  changesTitle: '٤. تعديلاتك', branch: 'الفرع', newBranchLabel: 'اسم الفرع الجديد', newBranchPlaceholder: 'new-branch-name', newBranchBtn: 'فرع جديد',
+  noChanges: 'لا توجد تعديلات. كل شيء محفوظ.', sAdded: 'جديد (جاهز للحفظ)', sModified: 'معدَّل', sDeleted: 'محذوف', sUntracked: 'جديد',
+  seeChanges: 'عرض التعديلات', fileChanges: 'تعديلات الملف', notText: 'هذا الملف ليس نصًا، لذلك لا يمكن عرضه.', large: 'الملف كبير. يظهر بدايته فقط.',
+  before: 'قبل', now: 'الآن', empty: '(فارغ)', hide: 'إخفاء',
+  commitLabel: 'رسالة الحفظ', commitPlaceholder: 'ماذا عدّلت؟', nameLabel: 'اسمك', emailLabel: 'بريدك الإلكتروني',
+  saveChanges: 'حفظ التعديلات', getLatest: 'جلب الجديد', send: 'إرسال إلى جيت هاب',
+  sendNote: 'لا يمحو الإرسال عمل أي شخص آخر أبدًا. إذا كانت في جيت هاب تعديلات أحدث، فسيُطلب منك جلب الجديد أولًا.',
+  needFields: 'اكتب رسالة قصيرة واسمك وبريدك الإلكتروني.', saved: 'تم حفظ تعديلاتك.',
+  conflict: 'تعذّر دمج التعديلات. لم يتغير شيء. الملفات المتعارضة: {0}', upToDate: 'كل شيء محدّث بالفعل.', gotLatest: 'تم جلب آخر التعديلات.',
+  sent: 'تم إرسال تعديلاتك إلى جيت هاب.', nowOn: 'أنت الآن على "{0}".',
+  e401: 'لم يقبل جيت هاب الرمز. تأكد من صحته ومن أنه لم تنتهِ صلاحيته.',
+  e403: 'رفض جيت هاب. تأكد من أن الرمز يستطيع قراءة Contents وكتابتها في هذا المستودع.',
+  e404: 'لم يجد جيت هاب هذا المستودع، أو أن الرمز لا يراه.',
+  eFF: 'في جيت هاب تعديلات أحدث. اجلب الجديد أولًا ثم أرسل مرة أخرى.',
+  fallback: 'حدث خطأ. تحقق من الإنترنت وحاول مرة أخرى.',
+  sessionOnly: 'التخزين الآمن للنظام غير متاح هنا، لذلك يُحفظ الرمز في الذاكرة حتى تُغلق البرنامج فقط، ولا يُكتب على القرص. ستحتاج إلى إدخاله مرة أخرى في المرة القادمة.',
+};
+
 export function makeT(lang: string | undefined) {
-  const table: Record<StrKey, string> = isAr(lang) ? AR : (EN as Record<StrKey, string>);
+  const table: Record<StrKey, string> = lang === 'MSA' ? MSA : isAr(lang) ? AR : (EN as Record<StrKey, string>);
   return (k: StrKey, ...vars: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => vars[Number(i)] ?? '');
 }

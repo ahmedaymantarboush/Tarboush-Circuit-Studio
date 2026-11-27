@@ -36,9 +36,26 @@ export const MPAR: Record<MPKey, string> = {
   customEmpty: 'لسه مفيش قطع من عندك. اعمل حساس أو شريحة جديدة، أو عدّل أي قطعة جاهزة من استوديو القطع أو متصفح الداتاشيت!',
   pins: '{0} رجل', behavior: 'السلوك: {0}', editPart: 'عدّل القطعة', placeInEditor: 'حطها في المحرر',
 };
+export const MPMSA: Record<MPKey, string> = {
+  badge: 'مساحة عملك',
+  title: 'مشاريعي والدوائر المحفوظة وشرائحي',
+  intro: 'افتح المشروع التجريبي الجاهز، والنسخ المحفوظة في المتصفح، وملفات \u2066.tcs\u2069 التي استوردتها، والقطع التي أنشأتها.',
+  save: 'حفظ "{0}"', importTcs: 'استيراد ملف \u2066.tcs\u2069', newProject: 'مشروع جديد',
+  localTitle: 'مشروع تجريبي جاهز',
+  sampleTag: 'مشروع جاهز في التطبيق',
+  localBlurb: 'مشروع تجريبي جاهز للوحة ESP32-S3 يمكنك فتحه وتشغيله. هو جزء من التطبيق وليس مجلدًا على جهازك.',
+  openStudio: 'افتح في المحرر',
+  savedTitle: 'النسخ المحفوظة في المتصفح ({0})',
+  savedEmpty: 'لا توجد نسخ محفوظة في المتصفح بعد. اضغط "حفظ" أعلاه أو Ctrl+S داخل المحرر لحفظ نسخة من أي مشروع هنا.',
+  savedAt: 'تم الحفظ {0}', deleteSnap: 'حذف النسخة',
+  openWorkspace: 'افتح المشروع',
+  customTitle: 'القطع التي أنشأتها أو عدّلتها ({0})', createComp: 'إنشاء قطعة جديدة',
+  customEmpty: 'لا توجد قطع من إنشائك بعد. أنشئ حساسًا أو شريحة جديدة، أو عدّل أي قطعة جاهزة من استوديو القطع أو متصفح الداتاشيت!',
+  pins: '{0} طرف', behavior: 'السلوك: {0}', editPart: 'تعديل القطعة', placeInEditor: 'ضعها في المحرر',
+};
 export function makeMP(lang: string | undefined) {
   const ar = isAr(lang);
-  const table: Record<MPKey, string> = ar ? MPAR : (MPEN as Record<MPKey, string>);
+  const table: Record<MPKey, string> = lang === 'MSA' ? MPMSA : ar ? MPAR : (MPEN as Record<MPKey, string>);
   return (k: MPKey, ...v: (string | number)[]) =>
     table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
 }
@@ -47,6 +64,9 @@ const arCount = (n: number, one: string, two: string, few: string, many: string)
   n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `\u2068${n}\u2069 ${few}` : `\u2068${n}\u2069 ${many}`;
 /** "1 Board · 4 Parts · 11 Wires" with the right singular or plural, in English or Arabic. */
 export function formatCounts(lang: string | undefined, boards: number, parts: number, wires: number): string {
+  if (lang === 'MSA') {
+    return [arCount(boards, 'لوحة واحدة', 'لوحتان', 'لوحات', 'لوحة'), arCount(parts, 'قطعة واحدة', 'قطعتان', 'قطع', 'قطعة'), arCount(wires, 'سلك واحد', 'سلكان', 'أسلاك', 'سلك')].join(' · ');
+  }
   if (isAr(lang)) {
     return [arCount(boards, 'بورد واحد', 'بوردين', 'بوردات', 'بورد'), arCount(parts, 'قطعة واحدة', 'قطعتين', 'قطع', 'قطعة'), arCount(wires, 'سلك واحد', 'سلكين', 'أسلاك', 'سلك')].join(' · ');
   }
