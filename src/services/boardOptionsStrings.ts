@@ -37,4 +37,4 @@ export function makeBT(lang: string | undefined) {
 }
 
 /** Wraps each English word or code (v1.5.2, GPIO48, LED) in its own left-to-right isolate so it keeps its shape inside Arabic text. */
-export const isolateLatin = (s: string): string => s.replace(/[A-Za-z][A-Za-z0-9._-]*/g, (m) => `\u2066${m}\u2069`);
+export const isolateLatin = (s: string): string => s.replace(/(?<![\u2066A-Za-z0-9._-])\.?[A-Za-z][A-Za-z0-9._-]*(?!\u2069)/g, (m) => `\u2066${m}\u2069`);

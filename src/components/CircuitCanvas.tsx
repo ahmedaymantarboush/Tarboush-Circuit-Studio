@@ -631,18 +631,18 @@ export const CircuitCanvas: React.FC<Props> = ({
                       onOpenDatasheet(def.partNumber || def.name, def.datasheetUrl);
                     }}
                   >
-                    <BookOpen size={12} /> Datasheet
+                    <BookOpen size={12} /> {t('barDatasheet')}
                   </button>
                 )}
                 <button className="btn btn-sm" onClick={() => onRotateComponent(selectedComp.id)} title="Rotate 90°">
                   <RotateCw size={12} />
                 </button>
                 {!isMobile && (
-                  <button className="btn btn-sm" onClick={() => onDuplicateComp(selectedComp.id)} title="Duplicate">
+                  <button className="btn btn-sm" onClick={() => onDuplicateComp(selectedComp.id)} title={t('tipDuplicate')}>
                     <Copy size={12} />
                   </button>
                 )}
-                <button className="btn btn-sm btn-danger" onClick={() => onDeleteNode(selectedComp.id)} title="Delete">
+                <button className="btn btn-sm btn-danger" onClick={() => onDeleteNode(selectedComp.id)} title={t('tipDelete')}>
                   <Trash2 size={12} />
                 </button>
               </>
@@ -662,16 +662,16 @@ export const CircuitCanvas: React.FC<Props> = ({
                     onOpenDatasheet(def.name, def.datasheetUrl);
                   }}
                 >
-                  <BookOpen size={12} /> Datasheet
+                  <BookOpen size={12} /> {t('barDatasheet')}
                 </button>
-                <button className="btn btn-sm btn-danger" onClick={() => onDeleteNode(selectedBoard.id)} title="Remove Board">
+                <button className="btn btn-sm btn-danger" onClick={() => onDeleteNode(selectedBoard.id)} title={t('tipRemoveBoard')}>
                   <Trash2 size={12} />
                 </button>
               </>
             )}
             {selectedWireId && !selectedComp && !selectedBoard && (
               <>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', alignSelf: 'center' }}>Wire Selected</span>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', alignSelf: 'center' }}>{t('barWireSelected')}</span>
                 {onUpdateWire && (project.wires.find((w) => w.id === selectedWireId)?.waypoints?.length ?? 0) > 0 && (
                   <button className="btn btn-sm" title="Remove all bends from this wire" onClick={() => { onBeginGesture?.(); onUpdateWire(selectedWireId, undefined); }}>
                     Remove bends
