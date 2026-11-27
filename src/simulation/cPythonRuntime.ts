@@ -1915,6 +1915,94 @@ function mergeAdjacentStrings(line: string): string {
   return out;
 }
 
+/** Text literal contents blanked, so a word or digit inside a string is never read as code. */
+function maskText(p: string): string {
+  let out = '';
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '"' || c === "'") { const e = strLitEnd(p, i); if (e < 0) { out += p.slice(i); break; } out += c + ' '.repeat(Math.max(0, e - i - 2)) + c; i = e - 1; continue; }
+    out += c;
+  }
+  return out;
+}
+
+/** The simulator keeps no int/float types. An expression is visibly a float when it has a float literal (dot or exponent), float(), math., or a / division, outside text and outside int(...), len(...), ord(...) and one-argument round(...), which always give an integer. */
+function looksFloat(p0: string): boolean {
+  let p = maskText(p0);
+  for (let guard = 0; guard < 50; guard++) {
+    const m = /\b(int|len|ord|round)\s*\(/.exec(p);
+    if (!m) break;
+    const open = m.index + m[0].length - 1;
+    const close = matchClose(p, open);
+    if (close < 0) break;
+    const inner = p.slice(open + 1, close);
+    const keep = m[1] === 'round' && (splitTopLevel(inner)?.length ?? 2) !== 1; // round(x, n) can stay a float
+    p = p.slice(0, m.index) + (keep ? 'rnd_' : '_i_') + (keep ? '(' + inner + ')' : '(' + ' '.repeat(inner.length) + ')') + p.slice(close + 1);
+  }
+  return /(^|[^\w.])(\d+\.\d*|\.\d+|\d+[eE][+-]?\d+)/.test(p) || /\bfloat\s*\(|\bmath\./.test(p) || /(^|[^\/])\/(?!\/)/.test(p);
+}
+
+/** x[a:b], x[a:], x[:b], x[a:b:c], x[::-1] read forms -> __slice(x, a, b, c) (a missing part is None). A slice that is assigned to or deleted, or one whose operand cannot be located safely, is left unchanged (the caller then gives a notice). */
+function rewriteSlices(line: string, floatNames: Set<string> = new Set()): string {
+  if (/^\s*del\b/.test(line)) return line;
+  let res = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"' || c === "'") { const e = strLitEnd(line, i); if (e < 0) { res += line.slice(i); break; } res += line.slice(i, e); i = e - 1; continue; }
+    if (c !== '[' || i === 0 || !/[\w)\]'"]/.test(line[i - 1])) { res += c; continue; }
+    const close = matchClose(line, i);
+    if (close < 0) { res += c; continue; }
+    const inner = line.slice(i + 1, close);
+    const cols: number[] = [];
+    let depth = 0;
+    for (let k = 0; k < inner.length; k++) {
+      const ch = inner[k];
+      if (ch === '"' || ch === "'") { const e = strLitEnd(inner, k); if (e < 0) break; k = e - 1; continue; }
+      if ('([{'.includes(ch)) depth++; else if (')]}'.includes(ch)) depth--;
+      else if (ch === ':' && depth === 0) cols.push(k);
+    }
+    if (cols.length < 1 || cols.length > 2) { res += c; continue; }
+    let k2 = close + 1; while (line[k2] === ' ') k2++;
+    if (/^(?:[-+*\/%&|^@]|<<|>>|\/\/|\*\*)?=(?!=)/.test(line.slice(k2))) { res += c; continue; }
+    // operand: identifier/dots, call and subscript groups, going left
+    let j = res.length; let bail = false;
+    for (;;) {
+      while (j > 0 && /[\w.]/.test(res[j - 1])) j--;
+      if (j > 0 && (res[j - 1] === '"' || res[j - 1] === "'")) { // a text literal operand: find its opening quote
+        const qc = res[j - 1]; let p = j - 2;
+        while (p >= 0 && !(res[p] === qc && !/\\$/.test(res.slice(0, p).replace(/(\\\\)+$/, '')))) p--;
+        if (p < 0 || (p > 0 && /\w/.test(res[p - 1]))) { bail = true; break; }
+        j = p;
+        break;
+      }
+      if (j > 0 && (res[j - 1] === ')' || res[j - 1] === ']')) {
+        let d = 0; let p = j - 1;
+        for (; p >= 0; p--) {
+          const ch = res[p];
+          if (ch === '"' || ch === "'") { bail = true; break; }
+          if (')]}'.includes(ch)) d++; else if ('([{'.includes(ch)) { d--; if (d === 0) break; }
+        }
+        if (bail || p < 0) { bail = true; break; }
+        j = p;
+        continue;
+      }
+      break;
+    }
+    if (bail || j >= res.length) { res += c; continue; }
+    const operand = res.slice(j);
+    const bounds: number[] = [-1, ...cols, inner.length];
+    const sub: string[] = [];
+    for (let b = 0; b + 1 < bounds.length; b++) { const piece = rewriteSlices(inner.slice(bounds[b] + 1, bounds[b + 1]), floatNames).trim(); sub.push(piece === '' ? 'None' : piece); }
+    while (sub.length < 3) sub.push('None');
+    // the simulator keeps no int/float types: a bound that is visibly a float (literal with . or exponent, float(), math., or a / division) is flagged so it fails loudly like Python's TypeError
+    const floaty = sub.some((p) => looksFloat(p));
+    const viaVar = !floaty && floatNames.size > 0 && sub.some((p) => { const m = maskText(p).match(/[A-Za-z_]\w*/g); return !!m && m.some((w) => floatNames.has(w)); });
+    res = res.slice(0, j) + '__slice(' + [operand, ...sub, ...(floaty ? ['1'] : viaVar ? ['2'] : [])].join(', ') + ')';
+    i = close;
+  }
+  return res;
+}
+
 /** f'..{x:spec}..' -> '..{:spec}..'.format(x); "fmt" % x or "fmt" % (a, b) -> __pct("fmt", a, b); print(.., sep='x', end='y') -> __printkw(sep, end, ..). A form that is not understood is left unchanged (the caller notes it). */
 function rewriteFmt(line0: string): string {
   const line = mergeAdjacentStrings(line0);
@@ -2068,6 +2156,7 @@ function transpileMicroPythonToCLike(src: string): string {
   const indentStack = [0];
   const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(l); };
 
+  const floatNames = new Set<string>(); // names assigned a visibly float value (for the slice-bound notice)
   let lineNo = -1;
   const finTry = new Set<number>(); // indents of open try blocks that have a finally
   const hasFinally = (from: number, ind: number): boolean => {
@@ -2090,7 +2179,9 @@ function transpileMicroPythonToCLike(src: string): string {
       const qCount = (before.match(/["']/g) ?? []).length;
       if (qCount % 2 === 0) rawLine = before;
     }
-    const trimmed = rewriteFmt(rewritePyOps(rawLine.trim()));
+    const fnm = /^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$/.exec(rewritePyOps(rawLine.trim()));
+    if (fnm && looksFloat(fnm[2])) floatNames.add(fnm[1]);
+    const trimmed = rewriteSlices(rewriteFmt(rewritePyOps(rawLine.trim())), floatNames);
     if (!trimmed) continue;
     if (trimmed.startsWith('import ') || trimmed.startsWith('from ')) continue;
 
@@ -5399,6 +5490,30 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const nums = l.map((e: any) => (e instanceof CChar ? e.num() : e));
         if (!nums.every((e: any) => typeof e === 'number')) return this.libcFail(name, `${name}() of a list that is not all numbers is not modelled; 0 was returned`, 0);
         return name === 'max' ? nums.reduce((a: number, b: number) => (b > a ? b : a)) : nums.reduce((a: number, b: number) => (b < a ? b : a));
+      }
+      if (name === '__slice') {
+        const [obj, lo, hi, stp, floaty] = args;
+        if (floaty === 2) this.libcFail('slice', 'a slice bound uses a variable that was assigned a float elsewhere; if it is still a float MicroPython raises a TypeError (the program would stop), the simulator slices it as a whole number (not checked)', 0);
+        if (floaty === 1) return this.libcFail('slice', 'a slice bound or step that is a float is a TypeError in MicroPython (the program would stop); an empty result was returned', isPyList(obj) ? mkList([]) : '');
+        const isInt = (v: any): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v)); // a character or text bound is a TypeError in Python, never a char code
+        const iv = (v: any): number | undefined => (v === undefined ? undefined : v);
+        const src = isPyList(obj) ? obj : typeof obj === 'string' ? obj : obj instanceof CChar ? String.fromCharCode(obj.num()) : undefined;
+        if (src === undefined) return this.libcFail('slice', 'only a list or a text can be sliced here; an empty text was returned', '');
+        if (![lo, hi, stp].every(isInt)) return this.libcFail('slice', 'slice bounds must be whole numbers (TypeError in MicroPython); an empty result was returned', typeof src === 'string' ? '' : mkList([]));
+        const step = iv(stp) ?? 1;
+        if (step === 0) return this.libcFail('slice', 'slice step cannot be zero (ValueError in MicroPython, the program would stop); an empty result was returned', typeof src === 'string' ? '' : mkList([]));
+        const n = src.length;
+        const clamp = (v: number | undefined, dflt: number): number => {
+          if (v === undefined) return dflt;
+          if (v < 0) { v += n; if (v < 0) v = step < 0 ? -1 : 0; } else if (v >= n) v = step < 0 ? n - 1 : n;
+          return v;
+        };
+        const a = clamp(iv(lo), step < 0 ? n - 1 : 0);
+        const b = clamp(iv(hi), step < 0 ? -1 : n);
+        const picked: any[] = [];
+        if (step > 0) { for (let k = a; k < b; k += step) picked.push(typeof src === 'string' ? src[k] : src[k]); }
+        else { for (let k = a; k > b; k += step) picked.push(typeof src === 'string' ? src[k] : src[k]); }
+        return typeof src === 'string' ? picked.join('') : mkList(picked);
       }
       if (name === '__pct' || name === '__printkw') {
         const t0 = (v: any): string | undefined => (typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : undefined);

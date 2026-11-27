@@ -78,8 +78,8 @@ describe('errors and limits are loud', () => {
   it('remove of a missing value is named', () => {
     expect(run('d = [1]\nd.remove(4)\nprint(d)').notices.join('|')).toMatch(/list\.remove/);
   });
-  it('a slice is named', () => {
-    expect(run('d = [1, 2, 3]\nprint(d[1:2])').notices.join('|')).toMatch(/slicing/);
+  it('a slice that is assigned to is named', () => {
+    expect(run('d = [1, 2, 3]\nd[1:2] = [5]\nprint(d[0])').notices.join('|')).toMatch(/slicing|Python limit/);
   });
   it('a for loop over something that is not a list name or range is named', () => {
     expect(run('for x in [1, 2]:\n    print(x)').notices.join('|')).toMatch(/for loop over something/);
