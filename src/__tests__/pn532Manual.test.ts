@@ -40,11 +40,33 @@ describe('PN532 command layouts (UM0701-02)', () => {
     expect(reply(cmd(0x14, 0x02, 0x10)).slice(5, 7)).toEqual([0xd5, 0x15]);
   });
 
-  it('RFConfiguration: valid CfgItem answers D5 33; invalid or missing CfgItem is a syntax error (7.3.1)', () => {
+  it('RFConfiguration: each supported CfgItem needs its exact payload length (7.3.1)', () => {
     const { cmd } = rig();
-    expect(reply(cmd(0x32, 0x01, 0x03)).slice(5, 7)).toEqual([0xd5, 0x33]);
-    expect(reply(cmd(0x32, 0x0d, 0x00)).slice(5, 7)).toEqual([0xd5, 0x33]);
-    for (const bad of [0x00, 0x03, 0x06, 0x09, 0x0e]) expect(reply(cmd(0x32, bad)).slice(0, 8)).toEqual(ERROR_FRAME);
+    const ok = (...a: number[]) => reply(cmd(0x32, ...a)).slice(5, 7);
+    const bad = (...a: number[]) => reply(cmd(0x32, ...a)).slice(0, 8);
+    const z = (n: number) => new Array(n).fill(0x01);
+    const LEN: Record<number, number> = { 0x01: 1, 0x02: 3, 0x04: 1, 0x05: 3, 0x0a: 11, 0x0b: 8, 0x0c: 3, 0x0d: 9 };
+    for (const [item, len] of Object.entries(LEN)) {
+      const it = Number(item);
+      expect(ok(it, ...z(len))).toEqual([0xd5, 0x33]);
+      expect(bad(it, ...z(len - 1))).toEqual(ERROR_FRAME); // short payload (item 0x01..: len-1 may be 0 = missing payload)
+      expect(bad(it, ...z(len + 1))).toEqual(ERROR_FRAME); // long payload
+    }
+    expect(bad(0x01)).toEqual(ERROR_FRAME); // D4 32 01 with no config byte
+    expect(bad(0x0d, 0x00)).toEqual(ERROR_FRAME); // item 0x0D with 1 byte
+  });
+
+  it('RFConfiguration item 2 (timings): bytes 2 and 3 above 0x10 are syntax errors, 0x10 is accepted (7.3.1, Table 17)', () => {
+    const { cmd } = rig();
+    expect(reply(cmd(0x32, 0x02, 0x00, 0x10, 0x10)).slice(5, 7)).toEqual([0xd5, 0x33]);
+    expect(reply(cmd(0x32, 0x02, 0x00, 0x11, 0x01)).slice(0, 8)).toEqual(ERROR_FRAME);
+    expect(reply(cmd(0x32, 0x02, 0x00, 0x01, 0x11)).slice(0, 8)).toEqual(ERROR_FRAME);
+    expect(reply(cmd(0x32, 0x02, 0xff, 0x01, 0x01)).slice(5, 7)).toEqual([0xd5, 0x33]); // byte 1 is RFU
+  });
+
+  it('RFConfiguration: invalid or missing CfgItem is a syntax error (7.3.1)', () => {
+    const { cmd } = rig();
+    for (const badItem of [0x00, 0x03, 0x06, 0x07, 0x08, 0x09, 0x0e, 0xff]) expect(reply(cmd(0x32, badItem, 0x01)).slice(0, 8)).toEqual(ERROR_FRAME);
     expect(reply(cmd(0x32)).slice(0, 8)).toEqual(ERROR_FRAME);
   });
 
