@@ -2777,6 +2777,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.boardDef.kind === 'feather-m0') { g.set('A6', 44); g.set('A7', 45); }
     // Leonardo core (variants/leonardo/pins_arduino.h): A0..A5 = 18..23 (the catalog gpio numbers, applied by the generic A0 rule below), A6..A11 = 24..29 are D4, D6, D8, D9, D10, D12.
     if (this.boardDef.kind === 'arduino-leonardo') for (let i = 0; i <= 11; i++) g.set(`A${i}`, 18 + i);
+    // SparkFun Arduino_Boards variants/promicro/pins_arduino.h: the same A0..A11 = 18..29 (A4 and A5, 22 and 23, have no pad on the Pro Micro).
+    if (/^sparkfun-pro-micro-/.test(this.boardDef.kind)) for (let i = 0; i <= 11; i++) g.set(`A${i}`, 18 + i);
     // compile-time macros used by RTClib examples
     {
       const now = new Date();
@@ -6350,6 +6352,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (k === 'arduino-uno' || k === 'arduino-nano' || k === 'arduino-pro-mini-5v' || k === 'arduino-pro-mini-3v3') return new Set([3, 5, 6, 9, 10, 11]);
     if (k === 'arduino-mega') return new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 44, 45, 46]);
     if (k === 'arduino-leonardo') return new Set([3, 5, 6, 9, 10, 11, 13]); // variants/leonardo/pins_arduino.h digitalPinHasPWM
+    if (/^sparkfun-pro-micro-/.test(k)) return new Set([3, 5, 6, 9, 10, 11, 13]); // variants/promicro/pins_arduino.h digital_pin_to_timer_PGM: TIMER0B 3, TIMER3A 5, TIMER4D 6, TIMER1A 9, TIMER1B 10, TIMER0A 11, TIMER4A 13
     return undefined;
   }
 
