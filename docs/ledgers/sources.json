@@ -1649,6 +1649,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Header P1 pin order (RST A0 D0 D5 D6 D7 D8 3V3 / TX RX D1 D2 D3 D4 GND 5V) for wemos-d1-mini. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "M5Stack Core Basic docs (M5Stack)",
+      "url": "https://docs.m5stack.com/en/core/Basic",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "M-Bus 30-pin table, LCD/TF card, button, speaker and Grove port A pin maps for m5stack-core. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }

@@ -1164,6 +1164,46 @@ const d1MiniLayout = dualHeaderPins(
   18
 );
 
+/** M5Stack Core (Basic) M-Bus, docs table: left column = odd pins 1..29, right column = even pins 2..30. The 5V pin keeps the id VIN, G36 keeps the id VP. LCD, TF card and button GPIOs are not on the bus. */
+const m5coreLayout = dualHeaderPins(
+  [
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'GPIO23', label: 'G23/MOSI', type: 'spi_mosi', gpio: 23 },
+    { id: 'GPIO19', label: 'G19/MISO', type: 'spi_miso', gpio: 19 },
+    { id: 'GPIO18', label: 'G18/SCK', type: 'spi_sck', gpio: 18 },
+    { id: 'GPIO3', label: 'RX0/G3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO16', label: 'G16/RX2', type: 'uart_rx', gpio: 16 },
+    { id: 'GPIO21', label: 'G21/SDA', type: 'i2c_sda', gpio: 21 },
+    { id: 'GPIO2', label: 'G2', type: 'gpio', gpio: 2, strappingNote: 'Strapping pin: LOW for UART download' },
+    { id: 'GPIO12', label: 'G12/I2S_SK (Boot)', type: 'gpio', gpio: 12, strappingNote: 'MTDI strapping pin: avoid pull-up at boot' },
+    { id: 'GPIO15', label: 'G15/I2S_OUT', type: 'gpio', gpio: 15, strappingNote: 'Strapping pin: controls boot ROM log' },
+    { id: 'HPWR', label: 'HPWR', type: 'passive' },
+    { id: 'HPWR2', label: 'HPWR', type: 'passive' },
+    { id: 'HPWR3', label: 'HPWR', type: 'passive' },
+  ],
+  [
+    { id: 'GPIO35', label: 'G35 (ADC)', type: 'adc', gpio: 35, adc: 7, inputOnly: true },
+    { id: 'VP', label: 'G36 (ADC)', type: 'adc', gpio: 36, adc: 0, inputOnly: true },
+    { id: 'EN', label: 'EN/RST', type: 'passive' },
+    { id: 'GPIO25', label: 'G25/DAC1', type: 'gpio', gpio: 25 },
+    { id: 'GPIO26', label: 'G26/DAC2', type: 'gpio', gpio: 26 },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'GPIO1', label: 'TX0/G1', type: 'uart_tx', gpio: 1 },
+    { id: 'GPIO17', label: 'G17/TX2', type: 'uart_tx', gpio: 17 },
+    { id: 'GPIO22', label: 'G22/SCL', type: 'i2c_scl', gpio: 22 },
+    { id: 'GPIO5', label: 'G5', type: 'gpio', gpio: 5, strappingNote: 'Strapping pin (SDIO timing)' },
+    { id: 'GPIO13', label: 'G13/I2S_WS', type: 'gpio', gpio: 13 },
+    { id: 'GPIO0', label: 'G0/I2S_MK (Boot)', type: 'gpio', gpio: 0, strappingNote: 'Strapping pin: LOW at reset selects UART download' },
+    { id: 'GPIO34', label: 'G34/I2S_IN (In)', type: 'adc', gpio: 34, adc: 6, inputOnly: true },
+    { id: 'VIN', label: '5V', type: 'vcc' },
+    { id: 'BAT', label: 'BAT', type: 'passive' },
+  ],
+  36,
+  17
+);
+
 /** ESP32-S3 N16R8 modules: 16 MB quad flash + 8 MB octal PSRAM. GPIO35/36/37 are wired to the octal PSRAM and are not usable. */
 const S3_OCTAL_PSRAM_GPIOS = new Set([35, 36, 37]);
 function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<number, string> = {}): PinDef[] {
@@ -2522,14 +2562,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 210,
-    height: esp32ClassicLayout.height,
+    height: m5coreLayout.height,
     bodyColor: '#18181b',
     accentColor: '#f97316',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
     specs: { CPU: 'ESP32 240MHz', Screen: '2.0" ILI9342C', Flash: '16 MB', Buttons: 'A/B/C' },
-    pins: esp32ClassicLayout.pins,
+    pins: m5coreLayout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
