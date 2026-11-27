@@ -46,7 +46,7 @@ describe('Leonardo header', () => {
     for (const [id, [port, bit, gpio]] of Object.entries(want)) { const p = byId(id); expect([id, p.avrPort, p.avrBit, p.gpioNumber]).toEqual([id, port, bit, gpio]); }
     expect(def.pins.filter((p: any) => p.avrPort).length).toBe(20);
   });
-  it('analog inputs: A0..A5 are channels 0..5 and A6..A11 sit on D4, D6, D8, D9, D10, D12', () => {
+  it('analog inputs: the catalog adc value is the Arduino analog index (A0..A5 are 0..5; the chip ADC numbers differ, A0 = ADC7) and A6..A11 sit on D4, D6, D8, D9, D10, D12', () => {
     for (let n = 0; n < 6; n++) expect(byId(`A${n}`).adcChannel).toBe(n);
     const onDigital: Record<string, number> = { D4: 6, D6: 7, D8: 8, D9: 9, D10: 10, D12: 11 };
     for (const [id, ch] of Object.entries(onDigital)) expect([id, byId(id).adcChannel]).toEqual([id, ch]);
