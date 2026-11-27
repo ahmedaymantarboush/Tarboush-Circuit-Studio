@@ -57,6 +57,12 @@ describe('ESP32 DevKit V1 (30-pin) against the pinout pages', () => {
     expect(ch.every((c) => c !== undefined)).toBe(true);
     expect(new Set(ch).size).toBe(6);
   });
+  it('ADC2 pins (25, 26, 27, 14, 12, 13, 15, 2, 4) stay plain gpio or serial/SPI roles, not adc: ADC2 does not work with Wi-Fi on (Espressif datasheet, ChipTron notes)', () => {
+    for (const n of [25, 26, 27, 14, 12, 13, 15, 2, 4]) {
+      expect(byGpio(n).type, `GPIO${n}`).toBe('gpio');
+      expect(byGpio(n).adcChannel, `GPIO${n}`).toBeUndefined();
+    }
+  });
   it('strapping pins 5, 12, 15 and 2 carry a note', () => {
     for (const n of [5, 12, 15, 2]) expect(byGpio(n).strappingNote, `GPIO${n}`).toBeTruthy();
   });
