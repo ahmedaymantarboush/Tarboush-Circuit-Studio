@@ -1,0 +1,3187 @@
+import type { BoardDefinition, BoardRevision, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType, TcsBoard } from '../types/circuit';
+
+function dualHeaderPins(
+  leftSpecs: Array<{
+    id: string;
+    label: string;
+    type: PinType;
+    gpio?: number;
+    adc?: number;
+    avrPort?: PinDef['avrPort'];
+    avrBit?: number;
+    stmPort?: string;
+    stmPin?: number;
+    fiveVoltTolerant?: boolean;
+    strappingNote?: string;
+    arduinoName?: string;
+    inputOnly?: boolean;
+  }>,
+  rightSpecs: Array<{
+    id: string;
+    label: string;
+    type: PinType;
+    gpio?: number;
+    adc?: number;
+    avrPort?: PinDef['avrPort'];
+    avrBit?: number;
+    stmPort?: string;
+    stmPin?: number;
+    fiveVoltTolerant?: boolean;
+    strappingNote?: string;
+    arduinoName?: string;
+    inputOnly?: boolean;
+  }>,
+  startY = 36,
+  pitch = 16
+): { pins: PinDef[]; height: number } {
+  const pins: PinDef[] = [];
+  leftSpecs.forEach((p, idx) => {
+    pins.push({
+      id: p.id,
+      label: p.label,
+      side: 'left',
+      offset: startY + idx * pitch,
+      type: p.type,
+      gpioNumber: p.gpio,
+      adcChannel: p.adc,
+      avrPort: p.avrPort,
+      avrBit: p.avrBit,
+      stmPort: p.stmPort,
+      stmPin: p.stmPin,
+      fiveVoltTolerant: p.fiveVoltTolerant,
+      strappingNote: p.strappingNote,
+      arduinoName: p.arduinoName,
+      inputOnly: p.inputOnly,
+    });
+  });
+  rightSpecs.forEach((p, idx) => {
+    pins.push({
+      id: p.id,
+      label: p.label,
+      side: 'right',
+      offset: startY + idx * pitch,
+      type: p.type,
+      gpioNumber: p.gpio,
+      adcChannel: p.adc,
+      avrPort: p.avrPort,
+      avrBit: p.avrBit,
+      stmPort: p.stmPort,
+      stmPin: p.stmPin,
+      fiveVoltTolerant: p.fiveVoltTolerant,
+      strappingNote: p.strappingNote,
+      arduinoName: p.arduinoName,
+      inputOnly: p.inputOnly,
+    });
+  });
+  const count = Math.max(leftSpecs.length, rightSpecs.length);
+  return { pins, height: startY + Math.max(0, count - 1) * pitch + 24 };
+}
+
+function makeUnoBoard(
+  kind: string,
+  name: string,
+  shortName: string,
+  family: BoardDefinition['family'],
+  familyLabel: string,
+  cpu: string,
+  clockMhz: number,
+  flashKb: number,
+  ramKb: number,
+  operatingVoltage: number,
+  bodyColor: string,
+  accentColor: string,
+  supportedLanguages: LanguageMode[],
+  datasheetUrl: string
+): BoardDefinition {
+  const layout = dualHeaderPins(
+    [
+      { id: 'IOREF', label: 'IOREF', type: 'vcc' },
+      { id: 'RESET', label: 'RESET', type: 'passive' },
+      { id: '3V3', label: '3.3V', type: 'vcc' },
+      { id: '5V', label: '5V', type: 'vcc' },
+      { id: 'GND', label: 'GND', type: 'gnd' },
+      { id: 'GND2', label: 'GND', type: 'gnd' },
+      { id: 'VIN', label: 'VIN', type: 'vcc' },
+      { id: 'A0', label: 'A0', type: 'adc', gpio: 14, adc: 0, avrPort: 'C', avrBit: 0, fiveVoltTolerant: true },
+      { id: 'A1', label: 'A1', type: 'adc', gpio: 15, adc: 1, avrPort: 'C', avrBit: 1, fiveVoltTolerant: true },
+      { id: 'A2', label: 'A2', type: 'adc', gpio: 16, adc: 2, avrPort: 'C', avrBit: 2, fiveVoltTolerant: true },
+      { id: 'A3', label: 'A3', type: 'adc', gpio: 17, adc: 3, avrPort: 'C', avrBit: 3, fiveVoltTolerant: true },
+      { id: 'A4', label: 'A4/SDA', type: 'i2c_sda', gpio: 18, adc: 4, avrPort: 'C', avrBit: 4, fiveVoltTolerant: true },
+      { id: 'A5', label: 'A5/SCL', type: 'i2c_scl', gpio: 19, adc: 5, avrPort: 'C', avrBit: 5, fiveVoltTolerant: true },
+    ],
+    [
+      { id: 'AREF', label: 'AREF', type: 'passive' },
+      { id: 'D13', label: 'D13/SCK', type: 'spi_sck', gpio: 13, avrPort: 'B', avrBit: 5, fiveVoltTolerant: true },
+      { id: 'D12', label: 'D12/MISO', type: 'spi_miso', gpio: 12, avrPort: 'B', avrBit: 4, fiveVoltTolerant: true },
+      { id: 'D11', label: 'D11~MOSI', type: 'spi_mosi', gpio: 11, avrPort: 'B', avrBit: 3, fiveVoltTolerant: true },
+      { id: 'D10', label: 'D10~SS', type: 'spi_cs', gpio: 10, avrPort: 'B', avrBit: 2, fiveVoltTolerant: true },
+      { id: 'D9', label: 'D9~', type: 'pwm', gpio: 9, avrPort: 'B', avrBit: 1, fiveVoltTolerant: true },
+      { id: 'D8', label: 'D8', type: 'gpio', gpio: 8, avrPort: 'B', avrBit: 0, fiveVoltTolerant: true },
+      { id: 'D7', label: 'D7', type: 'gpio', gpio: 7, avrPort: 'D', avrBit: 7, fiveVoltTolerant: true },
+      { id: 'D6', label: 'D6~', type: 'pwm', gpio: 6, avrPort: 'D', avrBit: 6, fiveVoltTolerant: true },
+      { id: 'D5', label: 'D5~', type: 'pwm', gpio: 5, avrPort: 'D', avrBit: 5, fiveVoltTolerant: true },
+      { id: 'D4', label: 'D4', type: 'gpio', gpio: 4, avrPort: 'D', avrBit: 4, fiveVoltTolerant: true },
+      { id: 'D3', label: 'D3~', type: 'pwm', gpio: 3, avrPort: 'D', avrBit: 3, fiveVoltTolerant: true },
+      { id: 'D2', label: 'D2', type: 'gpio', gpio: 2, avrPort: 'D', avrBit: 2, fiveVoltTolerant: true },
+      { id: 'D1', label: 'D1/TX', type: 'uart_tx', gpio: 1, avrPort: 'D', avrBit: 1, fiveVoltTolerant: true },
+      { id: 'D0', label: 'D0/RX', type: 'uart_rx', gpio: 0, avrPort: 'D', avrBit: 0, fiveVoltTolerant: true },
+    ],
+    44,
+    18
+  );
+
+  return {
+    kind,
+    name,
+    shortName,
+    family,
+    familyLabel,
+    cpu,
+    clockMhz,
+    flashKb,
+    ramKb,
+    operatingVoltage,
+    fiveVoltTolerantDefault: operatingVoltage >= 4.5,
+    width: 224,
+    height: layout.height,
+    bodyColor,
+    accentColor,
+    supportedLanguages,
+    defaultLanguage: supportedLanguages[0],
+    datasheetUrl,
+    specs: {
+      CPU: cpu,
+      Clock: `${clockMhz} MHz`,
+      Flash: `${flashKb} KB`,
+      SRAM: `${ramKb} KB`,
+      Logic: `${operatingVoltage}V`,
+    },
+    pins: layout.pins,
+    hasUsb: true,
+    builtInLedGpio: 13,
+  };
+}
+
+// ---------- AVR8 Boards & Bare MCUs ----------
+const uno = makeUnoBoard(
+  'arduino-uno',
+  'Arduino Uno R3',
+  'Uno R3',
+  'avr8',
+  'AVR8 (ATmega)',
+  'ATmega328P (8-bit AVR)',
+  16,
+  32,
+  2,
+  5.0,
+  '#0f5c6e',
+  '#14b8a6',
+  ['arduino', 'avrc', 'hex'],
+  'https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf'
+);
+
+const nanoLayout = dualHeaderPins(
+  [
+    { id: 'D12', label: 'D12/MISO', type: 'spi_miso', gpio: 12, avrPort: 'B', avrBit: 4, fiveVoltTolerant: true },
+    { id: 'D11', label: 'D11~MOSI', type: 'spi_mosi', gpio: 11, avrPort: 'B', avrBit: 3, fiveVoltTolerant: true },
+    { id: 'D10', label: 'D10~SS', type: 'spi_cs', gpio: 10, avrPort: 'B', avrBit: 2, fiveVoltTolerant: true },
+    { id: 'D9', label: 'D9~', type: 'pwm', gpio: 9, avrPort: 'B', avrBit: 1, fiveVoltTolerant: true },
+    { id: 'D8', label: 'D8', type: 'gpio', gpio: 8, avrPort: 'B', avrBit: 0, fiveVoltTolerant: true },
+    { id: 'D7', label: 'D7', type: 'gpio', gpio: 7, avrPort: 'D', avrBit: 7, fiveVoltTolerant: true },
+    { id: 'D6', label: 'D6~', type: 'pwm', gpio: 6, avrPort: 'D', avrBit: 6, fiveVoltTolerant: true },
+    { id: 'D5', label: 'D5~', type: 'pwm', gpio: 5, avrPort: 'D', avrBit: 5, fiveVoltTolerant: true },
+    { id: 'D4', label: 'D4', type: 'gpio', gpio: 4, avrPort: 'D', avrBit: 4, fiveVoltTolerant: true },
+    { id: 'D3', label: 'D3~', type: 'pwm', gpio: 3, avrPort: 'D', avrBit: 3, fiveVoltTolerant: true },
+    { id: 'D2', label: 'D2', type: 'gpio', gpio: 2, avrPort: 'D', avrBit: 2, fiveVoltTolerant: true },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'D0', label: 'RX0', type: 'uart_rx', gpio: 0, avrPort: 'D', avrBit: 0, fiveVoltTolerant: true },
+    { id: 'D1', label: 'TX1', type: 'uart_tx', gpio: 1, avrPort: 'D', avrBit: 1, fiveVoltTolerant: true },
+  ],
+  [
+    { id: 'D13', label: 'D13/SCK', type: 'spi_sck', gpio: 13, avrPort: 'B', avrBit: 5, fiveVoltTolerant: true },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'AREF', label: 'AREF', type: 'passive' },
+    { id: 'A0', label: 'A0', type: 'adc', gpio: 14, adc: 0, avrPort: 'C', avrBit: 0, fiveVoltTolerant: true },
+    { id: 'A1', label: 'A1', type: 'adc', gpio: 15, adc: 1, avrPort: 'C', avrBit: 1, fiveVoltTolerant: true },
+    { id: 'A2', label: 'A2', type: 'adc', gpio: 16, adc: 2, avrPort: 'C', avrBit: 2, fiveVoltTolerant: true },
+    { id: 'A3', label: 'A3', type: 'adc', gpio: 17, adc: 3, avrPort: 'C', avrBit: 3, fiveVoltTolerant: true },
+    { id: 'A4', label: 'A4/SDA', type: 'i2c_sda', gpio: 18, adc: 4, avrPort: 'C', avrBit: 4, fiveVoltTolerant: true },
+    { id: 'A5', label: 'A5/SCL', type: 'i2c_scl', gpio: 19, adc: 5, avrPort: 'C', avrBit: 5, fiveVoltTolerant: true },
+    { id: 'A6', label: 'A6', type: 'adc', gpio: 20, adc: 6, inputOnly: true },
+    { id: 'A7', label: 'A7', type: 'adc', gpio: 21, adc: 7, inputOnly: true },
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'RST2', label: 'RST', type: 'passive' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+  ],
+  36,
+  16
+);
+
+/** TI Tiva C Series TM4C123G LaunchPad (SPMU296 tables 2-3 to 2-6): J1 and J3 on the left, J2 and J4 on the right. GPIO number = port * 8 + pin (A=0 ... F=5). */
+/** Energia tivac-core variants/EK-TM4C123GXL/pins_energia.h (opened 2026-11-27): the number a sketch uses for each port pin (PB_5 = 2 ... PF_2 = 40). */
+const TIVA_ENERGIA_NUMBER: Record<string, number> = { PB5: 2, PB0: 3, PB1: 4, PE4: 5, PE5: 6, PB4: 7, PA5: 8, PA6: 9, PA7: 10, PA2: 11, PA3: 12, PA4: 13, PB6: 14, PB7: 15, PF0: 17, PE0: 18, PB2: 19,
+  PD0: 23, PD1: 24, PD2: 25, PD3: 26, PE1: 27, PE2: 28, PE3: 29, PF1: 30, PF4: 31, PD7: 32, PD6: 33, PC7: 34, PC6: 35, PC5: 36, PC4: 37, PB3: 38, PF3: 39, PF2: 40 };
+/** The same file's A0..A11 (A0 = PE_3 ... A11 = PB_5), RED_LED/GREEN_LED/BLUE_LED, PUSH1/PUSH2, and the PF_4 spelling of every port pin. */
+const TIVA_SKETCH_ALIASES: Record<string, string> = {
+  ...Object.fromEntries(['PE3', 'PE2', 'PE1', 'PE0', 'PD3', 'PD2', 'PD1', 'PD0', 'PE5', 'PE4', 'PB4', 'PB5'].map((id, i) => [`A${i}`, id])),
+  RED_LED: 'PF1', GREEN_LED: 'PF3', BLUE_LED: 'PF2', PUSH1: 'PF4', PUSH2: 'PF0',
+  ...Object.fromEntries(Object.keys(TIVA_ENERGIA_NUMBER).map((id) => [`${id.slice(0, 2)}_${id.slice(2)}`, id])),
+};
+const tivaLayout = (() => {
+  const g = (id: string, label: string, port: string, bit: number, type: PinType, extra: { adc?: number } = {}) => ({
+    id, label, type, gpio: TIVA_ENERGIA_NUMBER[`P${port}${bit}`], ...extra,
+  });
+  const left = [
+    { id: '3V3', label: 'J1.1 3V3', type: 'vcc' as PinType },
+    g('PB5', 'J1.2 PB5/AIN11', 'B', 5, 'adc', { adc: 11 }), g('PB0', 'J1.3 PB0/U1Rx', 'B', 0, 'uart_rx'), g('PB1', 'J1.4 PB1/U1Tx', 'B', 1, 'uart_tx'),
+    g('PE4', 'J1.5 PE4/AIN9', 'E', 4, 'adc', { adc: 9 }), g('PE5', 'J1.6 PE5/AIN8', 'E', 5, 'adc', { adc: 8 }), g('PB4', 'J1.7 PB4/AIN10', 'B', 4, 'adc', { adc: 10 }),
+    g('PA5', 'J1.8 PA5/SSI0Tx', 'A', 5, 'spi_mosi'), g('PA6', 'J1.9 PA6/I2C1SCL', 'A', 6, 'i2c_scl'), g('PA7', 'J1.10 PA7/I2C1SDA', 'A', 7, 'i2c_sda'),
+    { id: '5V', label: 'J3.1 5V', type: 'vcc' as PinType }, { id: 'GND2', label: 'J3.2 GND', type: 'gnd' as PinType },
+    g('PD0', 'J3.3 PD0/AIN7', 'D', 0, 'adc', { adc: 7 }), g('PD1', 'J3.4 PD1/AIN6', 'D', 1, 'adc', { adc: 6 }), g('PD2', 'J3.5 PD2/AIN5', 'D', 2, 'adc', { adc: 5 }),
+    g('PD3', 'J3.6 PD3/AIN4', 'D', 3, 'adc', { adc: 4 }), g('PE1', 'J3.7 PE1/AIN2', 'E', 1, 'adc', { adc: 2 }), g('PE2', 'J3.8 PE2/AIN1', 'E', 2, 'adc', { adc: 1 }),
+    g('PE3', 'J3.9 PE3/AIN0', 'E', 3, 'adc', { adc: 0 }), g('PF1', 'J3.10 PF1 (RGB red)', 'F', 1, 'gpio'),
+  ];
+  const right = [
+    { id: 'GND', label: 'J2.1 GND', type: 'gnd' as PinType },
+    g('PB2', 'J2.2 PB2/I2C0SCL', 'B', 2, 'i2c_scl'), g('PE0', 'J2.3 PE0/AIN3', 'E', 0, 'adc', { adc: 3 }), g('PF0', 'J2.4 PF0 (SW2)', 'F', 0, 'gpio'),
+    { id: 'RESET', label: 'J2.5 RESET', type: 'passive' as PinType },
+    g('PB7', 'J2.6 PB7/SSI2Tx', 'B', 7, 'gpio'), g('PB6', 'J2.7 PB6/SSI2Rx', 'B', 6, 'gpio'),
+    g('PA4', 'J2.8 PA4/SSI0Rx', 'A', 4, 'spi_miso'), g('PA3', 'J2.9 PA3/SSI0Fss', 'A', 3, 'spi_cs'), g('PA2', 'J2.10 PA2/SSI0Clk', 'A', 2, 'spi_sck'),
+    g('PF2', 'J4.1 PF2 (RGB blue)', 'F', 2, 'gpio'), g('PF3', 'J4.2 PF3 (RGB green)', 'F', 3, 'gpio'), g('PB3', 'J4.3 PB3/I2C0SDA', 'B', 3, 'i2c_sda'),
+    g('PC4', 'J4.4 PC4', 'C', 4, 'gpio'), g('PC5', 'J4.5 PC5', 'C', 5, 'gpio'), g('PC6', 'J4.6 PC6', 'C', 6, 'gpio'), g('PC7', 'J4.7 PC7', 'C', 7, 'gpio'),
+    g('PD6', 'J4.8 PD6', 'D', 6, 'gpio'), g('PD7', 'J4.9 PD7', 'D', 7, 'gpio'), g('PF4', 'J4.10 PF4 (SW1)', 'F', 4, 'gpio'),
+  ];
+  return dualHeaderPins(left, right, 36, 16);
+})();
+
+/** Adafruit Feather nRF52840 Express. Arduino pin numbers and the nRF port pin behind each are from the Adafruit core (variants/feather_nrf52840_express/variant.cpp g_ADigitalPinMap, opened 2026-11-26); the number in gpio is the Arduino pin number a sketch uses. UNVERIFIED: the header edge order (the Adafruit pinout page shows it only as a graphic) and the exact header pin count. */
+const nrfFeatherLayout = dualHeaderPins(
+  [
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: '3V3', label: '3V', type: 'vcc' },
+    { id: 'AREF', label: 'AREF/P0.31', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'A0', label: 'A0/P0.04', type: 'adc', gpio: 14, adc: 0 },
+    { id: 'A1', label: 'A1/P0.05', type: 'adc', gpio: 15, adc: 1 },
+    { id: 'A2', label: 'A2/P0.30', type: 'adc', gpio: 16, adc: 2 },
+    { id: 'A3', label: 'A3/P0.28', type: 'adc', gpio: 17, adc: 3 },
+    { id: 'A4', label: 'A4/P0.02', type: 'adc', gpio: 18, adc: 4 },
+    { id: 'A5', label: 'A5/P0.03', type: 'adc', gpio: 19, adc: 5 },
+    { id: 'D26', label: 'SCK/P0.14', type: 'spi_sck', gpio: 26 },
+    { id: 'D25', label: 'MOSI/P0.13', type: 'spi_mosi', gpio: 25 },
+    { id: 'D24', label: 'MISO/P0.15', type: 'spi_miso', gpio: 24 },
+    { id: 'D1', label: 'RX/P0.24', type: 'uart_rx', gpio: 1 },
+    { id: 'D0', label: 'TX/P0.25', type: 'uart_tx', gpio: 0 },
+  ],
+  [
+    { id: 'VBAT', label: 'VBAT', type: 'vcc' },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'USB', label: 'USB', type: 'vcc' },
+    { id: 'D13', label: 'D13/P1.09', type: 'gpio', gpio: 13 },
+    { id: 'D12', label: 'D12/P0.08', type: 'gpio', gpio: 12 },
+    { id: 'D11', label: 'D11/P0.06', type: 'gpio', gpio: 11 },
+    { id: 'D10', label: 'D10/P0.27', type: 'gpio', gpio: 10 },
+    { id: 'D9', label: 'D9/P0.26', type: 'gpio', gpio: 9 },
+    { id: 'D6', label: 'D6/P0.07', type: 'gpio', gpio: 6 },
+    { id: 'D5', label: 'D5/P1.08', type: 'gpio', gpio: 5 },
+    { id: 'D23', label: 'SCL/P0.11', type: 'i2c_scl', gpio: 23 },
+    { id: 'D22', label: 'SDA/P0.12', type: 'i2c_sda', gpio: 22 },
+  ]
+);
+
+/** Teensy 4.0. From the Teensyduino core pins_arduino.h (opened 2026-11-26): only A0..A13 = pins 14..27 and LED_BUILTIN 13. UNVERIFIED (no page opened states them): the default Wire 18/19, SPI 10-13, Serial1 0/1 and the PWM pin set. Serial1 is not modelled, the pin types are labels only. Edge order (left GND, 0-12; right VIN, GND, 3.3V, 23..13; pads 24-39) is UNVERIFIED: it comes only from teensy40.pinout.xyz, which is marked BETA and has visible errors. The PJRC card opened is the back side only (pads 24-39, PWM badges, signal pins not 5 V tolerant). */
+const teensy40Layout = (() => {
+  const d = (n: number, type: PinType = 'gpio', label?: string) => ({ id: `D${n}`, label: label ?? `${n}`, type, gpio: n });
+  const a = (n: number, type: PinType = 'adc') => ({ id: `A${n}`, label: `${14 + n}/A${n}`, type, gpio: 14 + n, adc: n });
+  const left = [
+    { id: 'GND', label: 'GND', type: 'gnd' as PinType },
+    d(0, 'uart_rx', '0/RX1'), d(1, 'uart_tx', '1/TX1'), d(2, 'pwm'), d(3, 'pwm'), d(4, 'pwm'), d(5, 'pwm'), d(6, 'pwm'), d(7, 'pwm'), d(8, 'pwm'), d(9, 'pwm'),
+    d(10, 'spi_cs', '10/CS'), d(11, 'spi_mosi', '11/MOSI'), d(12, 'spi_miso', '12/MISO'),
+    a(10), a(11), a(12), a(13), { ...d(28, 'pwm'), label: '28 (pad)' }, { ...d(29, 'pwm'), label: '29 (pad)' }, { ...d(30), label: '30 (pad)' }, { ...d(31), label: '31 (pad)' },
+  ].map((p) => (['A10', 'A11', 'A12', 'A13'].includes(p.id) ? { ...p, label: `${p.label} (pad)` } : p));
+  const right = [
+    { id: 'VIN', label: 'VIN', type: 'vcc' as PinType }, { id: 'GND2', label: 'GND', type: 'gnd' as PinType }, { id: '3V3', label: '3.3V', type: 'vcc' as PinType },
+    a(9), a(8), a(7), a(6), a(5, 'i2c_scl'), a(4, 'i2c_sda'), a(3), a(2), a(1), a(0),
+    { ...d(13, 'spi_sck', '13/SCK (LED)') },
+    { ...d(32), label: '32 (pad)' }, { ...d(33, 'pwm'), label: '33 (pad)' },
+    ...[34, 35, 36, 37, 38, 39].map((n) => ({ ...d(n, 'pwm'), label: `${n} (pad)` })),
+  ];
+  return dualHeaderPins(left, right, 36, 15);
+})();
+
+/** WeAct Black Pill (F401CC / F411CE). Header order from the STM32-base board pages. GPIO number = port base (A 0, B 16, C 32) + pin, as on the Blue Pill. Pin types follow the first-listed peripheral of the STM32duino PeripheralPins tables for these two chips (ADC1 IN0-9 on PA0-7, PB0, PB1; I2C1 on PB6/PB7 and PB8/PB9; USART1 PA9/PA10, USART2 PA2/PA3; SPI1 PA4-PA7; SPI2 PB12-PB15; TIM1_CH1 on PA8). */
+const blackPillLayout = (() => {
+  const base = { A: 0, B: 16, C: 32 };
+  const p = (port: 'A' | 'B' | 'C', bit: number, type: PinType = 'gpio', adc?: number) => ({ id: `P${port}${bit}`, label: `P${port}${bit}`, type, gpio: base[port] + bit, stmPort: port, stmPin: bit, ...(adc !== undefined ? { adc } : {}) });
+  const left = [
+    { id: '5V', label: '5V', type: 'vcc' as PinType }, { id: 'GND', label: 'GND', type: 'gnd' as PinType }, { id: '3V3', label: '3.3V', type: 'vcc' as PinType },
+    p('B', 10), p('B', 2), p('B', 1, 'adc', 9), p('B', 0, 'adc', 8), p('A', 7, 'spi_mosi', 7), p('A', 6, 'spi_miso', 6), p('A', 5, 'spi_sck', 5), p('A', 4, 'spi_cs', 4), p('A', 3, 'uart_rx', 3), p('A', 2, 'uart_tx', 2), p('A', 1, 'adc', 1), p('A', 0, 'adc', 0),
+    { id: 'RST', label: 'NRST', type: 'passive' as PinType }, p('C', 15), p('C', 14), { ...p('C', 13), label: 'PC13 (LED)' }, { id: 'VBAT', label: 'VBAT', type: 'vcc' as PinType },
+  ];
+  const right = [
+    p('B', 12, 'spi_cs'), p('B', 13, 'spi_sck'), p('B', 14, 'spi_miso'), p('B', 15, 'spi_mosi'), p('A', 8, 'pwm'), p('A', 9, 'uart_tx'), p('A', 10, 'uart_rx'), p('A', 11), p('A', 12), p('A', 15),
+    p('B', 3), p('B', 4), p('B', 5), p('B', 6, 'i2c_scl'), p('B', 7, 'i2c_sda'), p('B', 8, 'i2c_scl'), p('B', 9, 'i2c_sda'),
+    { id: '5V_2', label: '5V', type: 'vcc' as PinType }, { id: 'GND2', label: 'GND', type: 'gnd' as PinType }, { id: '3V3_2', label: '3.3V', type: 'vcc' as PinType },
+  ];
+  return dualHeaderPins(left, right, 36, 15);
+})();
+
+/** STM32F4DISCOVERY / STM32F407G-DISC1 (UM1472 Rev 9, Table 7 'STM32 pin description versus board functions'): connector P1 down the left edge, P2 down the right, in connector pin order. The label starts with the connector pin number. GPIO number = port base (A 0, B 16, C 32, D 48, E 64, H 80) + pin. Types: ADC1 IN0-IN7 on PA0-PA7, IN8/IN9 on PB0/PB1, IN10-IN15 on PC0-PC5; USART2 PA2/PA3; SPI1 PA4-PA7; I2C1 PB7 SDA / PB8 SCL as the STM32duino DISCO_F407VG variant sets Wire; the four user LEDs PD12-PD15 are typed pwm (TIM4 CH1-CH4). P1 pin 48 is not listed in Table 7 and has no entry. */
+const f407DiscoveryLayout = dualHeaderPins(
+  [
+    { id: 'GND', label: 'P1-1 GND', type: 'gnd' },
+    { id: 'GND2', label: 'P1-2 GND', type: 'gnd' },
+    { id: 'VDD', label: 'P1-3 VDD', type: 'vcc' },
+    { id: 'VDD2', label: 'P1-4 VDD', type: 'vcc' },
+    { id: 'GND3', label: 'P1-5 GND', type: 'gnd' },
+    { id: 'RST', label: 'P1-6 NRST', type: 'passive' },
+    { id: 'PC1', label: 'P1-7 PC1', type: 'adc', gpio: 33, adc: 11, stmPort: 'C', stmPin: 1 },
+    { id: 'PC0', label: 'P1-8 PC0 (USB power switch)', type: 'adc', gpio: 32, adc: 10, stmPort: 'C', stmPin: 0 },
+    { id: 'PC3', label: 'P1-9 PC3', type: 'adc', gpio: 35, adc: 13, stmPort: 'C', stmPin: 3 },
+    { id: 'PC2', label: 'P1-10 PC2', type: 'adc', gpio: 34, adc: 12, stmPort: 'C', stmPin: 2 },
+    { id: 'PA1', label: 'P1-11 PA1', type: 'adc', gpio: 1, adc: 1, stmPort: 'A', stmPin: 1 },
+    { id: 'PA0', label: 'P1-12 PA0 (B1 USER)', type: 'adc', gpio: 0, adc: 0, stmPort: 'A', stmPin: 0 },
+    { id: 'PA3', label: 'P1-13 PA3', type: 'uart_rx', gpio: 3, adc: 3, stmPort: 'A', stmPin: 3 },
+    { id: 'PA2', label: 'P1-14 PA2', type: 'uart_tx', gpio: 2, adc: 2, stmPort: 'A', stmPin: 2 },
+    { id: 'PA5', label: 'P1-15 PA5', type: 'spi_sck', gpio: 5, adc: 5, stmPort: 'A', stmPin: 5 },
+    { id: 'PA4', label: 'P1-16 PA4', type: 'spi_cs', gpio: 4, adc: 4, stmPort: 'A', stmPin: 4 },
+    { id: 'PA7', label: 'P1-17 PA7', type: 'spi_mosi', gpio: 7, adc: 7, stmPort: 'A', stmPin: 7 },
+    { id: 'PA6', label: 'P1-18 PA6', type: 'spi_miso', gpio: 6, adc: 6, stmPort: 'A', stmPin: 6 },
+    { id: 'PC5', label: 'P1-19 PC5', type: 'adc', gpio: 37, adc: 15, stmPort: 'C', stmPin: 5 },
+    { id: 'PC4', label: 'P1-20 PC4', type: 'adc', gpio: 36, adc: 14, stmPort: 'C', stmPin: 4 },
+    { id: 'PB1', label: 'P1-21 PB1', type: 'adc', gpio: 17, adc: 9, stmPort: 'B', stmPin: 1 },
+    { id: 'PB0', label: 'P1-22 PB0', type: 'adc', gpio: 16, adc: 8, stmPort: 'B', stmPin: 0 },
+    { id: 'GND4', label: 'P1-23 GND', type: 'gnd' },
+    { id: 'PB2', label: 'P1-24 PB2 (BOOT1)', type: 'gpio', gpio: 18, stmPort: 'B', stmPin: 2 },
+    { id: 'PE7', label: 'P1-25 PE7', type: 'gpio', gpio: 71, stmPort: 'E', stmPin: 7 },
+    { id: 'PE8', label: 'P1-26 PE8', type: 'gpio', gpio: 72, stmPort: 'E', stmPin: 8 },
+    { id: 'PE9', label: 'P1-27 PE9', type: 'gpio', gpio: 73, stmPort: 'E', stmPin: 9 },
+    { id: 'PE10', label: 'P1-28 PE10', type: 'gpio', gpio: 74, stmPort: 'E', stmPin: 10 },
+    { id: 'PE11', label: 'P1-29 PE11', type: 'gpio', gpio: 75, stmPort: 'E', stmPin: 11 },
+    { id: 'PE12', label: 'P1-30 PE12', type: 'gpio', gpio: 76, stmPort: 'E', stmPin: 12 },
+    { id: 'PE13', label: 'P1-31 PE13', type: 'gpio', gpio: 77, stmPort: 'E', stmPin: 13 },
+    { id: 'PE14', label: 'P1-32 PE14', type: 'gpio', gpio: 78, stmPort: 'E', stmPin: 14 },
+    { id: 'PE15', label: 'P1-33 PE15', type: 'gpio', gpio: 79, stmPort: 'E', stmPin: 15 },
+    { id: 'PB10', label: 'P1-34 PB10', type: 'uart_tx', gpio: 26, stmPort: 'B', stmPin: 10 },
+    { id: 'PB11', label: 'P1-35 PB11', type: 'uart_rx', gpio: 27, stmPort: 'B', stmPin: 11 },
+    { id: 'PB12', label: 'P1-36 PB12', type: 'spi_cs', gpio: 28, stmPort: 'B', stmPin: 12 },
+    { id: 'PB13', label: 'P1-37 PB13', type: 'spi_sck', gpio: 29, stmPort: 'B', stmPin: 13 },
+    { id: 'PB14', label: 'P1-38 PB14', type: 'spi_miso', gpio: 30, stmPort: 'B', stmPin: 14 },
+    { id: 'PB15', label: 'P1-39 PB15', type: 'spi_mosi', gpio: 31, stmPort: 'B', stmPin: 15 },
+    { id: 'PD8', label: 'P1-40 PD8', type: 'gpio', gpio: 56, stmPort: 'D', stmPin: 8 },
+    { id: 'PD9', label: 'P1-41 PD9', type: 'gpio', gpio: 57, stmPort: 'D', stmPin: 9 },
+    { id: 'PD10', label: 'P1-42 PD10', type: 'gpio', gpio: 58, stmPort: 'D', stmPin: 10 },
+    { id: 'PD11', label: 'P1-43 PD11', type: 'gpio', gpio: 59, stmPort: 'D', stmPin: 11 },
+    { id: 'PD12', label: 'P1-44 PD12 (LD4 green)', type: 'pwm', gpio: 60, stmPort: 'D', stmPin: 12 },
+    { id: 'PD13', label: 'P1-45 PD13 (LD3 orange)', type: 'pwm', gpio: 61, stmPort: 'D', stmPin: 13 },
+    { id: 'PD14', label: 'P1-46 PD14 (LD5 red)', type: 'pwm', gpio: 62, stmPort: 'D', stmPin: 14 },
+    { id: 'PD15', label: 'P1-47 PD15 (LD6 blue)', type: 'pwm', gpio: 63, stmPort: 'D', stmPin: 15 },
+    { id: 'GND5', label: 'P1-49 GND', type: 'gnd' },
+    { id: 'GND6', label: 'P1-50 GND', type: 'gnd' },
+  ],
+  [
+    { id: 'GND7', label: 'P2-1 GND', type: 'gnd' },
+    { id: 'GND8', label: 'P2-2 GND', type: 'gnd' },
+    { id: '5V', label: 'P2-3 5V', type: 'vcc' },
+    { id: '5V_2', label: 'P2-4 5V', type: 'vcc' },
+    { id: '3V3', label: 'P2-5 3V', type: 'vcc' },
+    { id: '3V3_2', label: 'P2-6 3V', type: 'vcc' },
+    { id: 'PH0', label: 'P2-7 PH0 (OSC_IN)', type: 'gpio', gpio: 80, stmPort: 'H', stmPin: 0 },
+    { id: 'PH1', label: 'P2-8 PH1 (OSC_OUT)', type: 'gpio', gpio: 81, stmPort: 'H', stmPin: 1 },
+    { id: 'PC14', label: 'P2-9 PC14 (OSC32_IN)', type: 'gpio', gpio: 46, stmPort: 'C', stmPin: 14 },
+    { id: 'PC15', label: 'P2-10 PC15 (OSC32_OUT)', type: 'gpio', gpio: 47, stmPort: 'C', stmPin: 15 },
+    { id: 'PE6', label: 'P2-11 PE6', type: 'gpio', gpio: 70, stmPort: 'E', stmPin: 6 },
+    { id: 'PC13', label: 'P2-12 PC13', type: 'gpio', gpio: 45, stmPort: 'C', stmPin: 13 },
+    { id: 'PE4', label: 'P2-13 PE4', type: 'gpio', gpio: 68, stmPort: 'E', stmPin: 4 },
+    { id: 'PE5', label: 'P2-14 PE5', type: 'gpio', gpio: 69, stmPort: 'E', stmPin: 5 },
+    { id: 'PE2', label: 'P2-15 PE2', type: 'gpio', gpio: 66, stmPort: 'E', stmPin: 2 },
+    { id: 'PE3', label: 'P2-16 PE3', type: 'gpio', gpio: 67, stmPort: 'E', stmPin: 3 },
+    { id: 'PE0', label: 'P2-17 PE0', type: 'gpio', gpio: 64, stmPort: 'E', stmPin: 0 },
+    { id: 'PE1', label: 'P2-18 PE1', type: 'gpio', gpio: 65, stmPort: 'E', stmPin: 1 },
+    { id: 'PB8', label: 'P2-19 PB8', type: 'i2c_scl', gpio: 24, stmPort: 'B', stmPin: 8 },
+    { id: 'PB9', label: 'P2-20 PB9', type: 'gpio', gpio: 25, stmPort: 'B', stmPin: 9 },
+    { id: 'BOOT0', label: 'P2-21 BOOT0', type: 'passive' },
+    { id: 'VDD3', label: 'P2-22 VDD', type: 'vcc' },
+    { id: 'PB6', label: 'P2-23 PB6', type: 'gpio', gpio: 22, stmPort: 'B', stmPin: 6 },
+    { id: 'PB7', label: 'P2-24 PB7', type: 'i2c_sda', gpio: 23, stmPort: 'B', stmPin: 7 },
+    { id: 'PB4', label: 'P2-25 PB4', type: 'gpio', gpio: 20, stmPort: 'B', stmPin: 4 },
+    { id: 'PB5', label: 'P2-26 PB5', type: 'gpio', gpio: 21, stmPort: 'B', stmPin: 5 },
+    { id: 'PD7', label: 'P2-27 PD7', type: 'gpio', gpio: 55, stmPort: 'D', stmPin: 7 },
+    { id: 'PB3', label: 'P2-28 PB3 (SWO)', type: 'gpio', gpio: 19, stmPort: 'B', stmPin: 3 },
+    { id: 'PD5', label: 'P2-29 PD5 (USB overcurrent)', type: 'gpio', gpio: 53, stmPort: 'D', stmPin: 5 },
+    { id: 'PD6', label: 'P2-30 PD6', type: 'gpio', gpio: 54, stmPort: 'D', stmPin: 6 },
+    { id: 'PD3', label: 'P2-31 PD3', type: 'gpio', gpio: 51, stmPort: 'D', stmPin: 3 },
+    { id: 'PD4', label: 'P2-32 PD4', type: 'gpio', gpio: 52, stmPort: 'D', stmPin: 4 },
+    { id: 'PD1', label: 'P2-33 PD1', type: 'gpio', gpio: 49, stmPort: 'D', stmPin: 1 },
+    { id: 'PD2', label: 'P2-34 PD2', type: 'gpio', gpio: 50, stmPort: 'D', stmPin: 2 },
+    { id: 'PC12', label: 'P2-35 PC12', type: 'gpio', gpio: 44, stmPort: 'C', stmPin: 12 },
+    { id: 'PD0', label: 'P2-36 PD0', type: 'gpio', gpio: 48, stmPort: 'D', stmPin: 0 },
+    { id: 'PC10', label: 'P2-37 PC10', type: 'gpio', gpio: 42, stmPort: 'C', stmPin: 10 },
+    { id: 'PC11', label: 'P2-38 PC11', type: 'gpio', gpio: 43, stmPort: 'C', stmPin: 11 },
+    { id: 'PA14', label: 'P2-39 PA14 (SWCLK)', type: 'gpio', gpio: 14, stmPort: 'A', stmPin: 14 },
+    { id: 'PA15', label: 'P2-40 PA15', type: 'gpio', gpio: 15, stmPort: 'A', stmPin: 15 },
+    { id: 'PA10', label: 'P2-41 PA10', type: 'uart_rx', gpio: 10, stmPort: 'A', stmPin: 10 },
+    { id: 'PA13', label: 'P2-42 PA13 (SWDIO)', type: 'gpio', gpio: 13, stmPort: 'A', stmPin: 13 },
+    { id: 'PA8', label: 'P2-43 PA8', type: 'pwm', gpio: 8, stmPort: 'A', stmPin: 8 },
+    { id: 'PA9', label: 'P2-44 PA9 (VBUS sense)', type: 'uart_tx', gpio: 9, stmPort: 'A', stmPin: 9 },
+    { id: 'PC8', label: 'P2-45 PC8', type: 'gpio', gpio: 40, stmPort: 'C', stmPin: 8 },
+    { id: 'PC9', label: 'P2-46 PC9', type: 'gpio', gpio: 41, stmPort: 'C', stmPin: 9 },
+    { id: 'PC6', label: 'P2-47 PC6', type: 'gpio', gpio: 38, stmPort: 'C', stmPin: 6 },
+    { id: 'PC7', label: 'P2-48 PC7', type: 'gpio', gpio: 39, stmPort: 'C', stmPin: 7 },
+    { id: 'GND9', label: 'P2-49 GND', type: 'gnd' },
+    { id: 'GND10', label: 'P2-50 GND', type: 'gnd' },
+  ],
+  36,
+  16
+);
+
+/** Arduino Pro Mini 328 header (SparkFun datasheet ProMini16MHzv2.pdf): the Nano's AVR pins on the Pro Mini's own edges, with RAW/VCC instead of VIN/5V/3V3/AREF. */
+const proMiniLayout = (() => {
+  const nano = new Map(nanoLayout.pins.map((p) => [p.id, p]));
+  const pick = (id: string) => nano.get(id)!;
+  const power = (id: string, label: string, type: PinDef['type']): PinDef => ({ id, label, side: 'left', offset: 0, type });
+  const left = ['D1', 'D0', 'RST', 'GND', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9'].map((id) => ({ ...pick(id) }));
+  const right: PinDef[] = [
+    power('RAW', 'RAW (5-16V in, regulator not simulated)', 'passive'),
+    { ...pick('GND2') },
+    { ...pick('RST2') },
+    power('VCC', 'VCC', 'vcc'),
+    ...['A3', 'A2', 'A1', 'A0', 'D13', 'D12', 'D11', 'D10', 'A4', 'A5', 'A6', 'A7'].map((id) => ({ ...pick(id) })),
+  ];
+  const startY = 36, pitch = 16;
+  left.forEach((p, i) => { p.side = 'left'; p.offset = startY + i * pitch; });
+  right.forEach((p, i) => { p.side = 'right'; p.offset = startY + i * pitch; });
+  return { pins: [...left, ...right], height: startY + (right.length - 1) * pitch + 24 };
+})();
+
+/** ST Nucleo-64 (F446RE and L476RG): the ARDUINO connectors CN5, CN6, CN8, CN9 as in UM1724 (Table 19 for the F446RE, Table 23 for the L476RG: the same pin map). Pin ids are the STM32 port pins (PA5), as the HAL code path drives them; `arduinoName` gives the D/A names. A4/A5 are PC1/PC0 (ADC) as shipped (SB56/SB51 ON); I2C is D14/D15 = PB9/PB8. The ST morpho connectors CN7/CN10 are not modelled. GPIO number = port base (A 0, B 16, C 32) + pin. */
+const nucleo64Layout = (() => {
+  const base: Record<string, number> = { A: 0, B: 16, C: 32 };
+  const p = (name: string, port: 'A' | 'B' | 'C', bit: number, type: PinType, extra: { adc?: number } = {}) => ({ id: `P${port}${bit}`, label: `${name}/P${port}${bit}`, type, gpio: base[port] + bit, stmPort: port, stmPin: bit, arduinoName: name, ...extra });
+  const left = [
+    { id: 'IOREF', label: 'IOREF', type: 'vcc' as PinType }, { id: 'RESET', label: 'NRST', type: 'passive' as PinType }, { id: '3V3', label: '3.3V', type: 'vcc' as PinType },
+    { id: '5V', label: '5V', type: 'vcc' as PinType }, { id: 'GND', label: 'GND', type: 'gnd' as PinType }, { id: 'GND2', label: 'GND', type: 'gnd' as PinType }, { id: 'VIN', label: 'VIN', type: 'vcc' as PinType },
+    p('A0', 'A', 0, 'adc', { adc: 0 }), p('A1', 'A', 1, 'adc', { adc: 1 }), p('A2', 'A', 4, 'adc', { adc: 2 }), p('A3', 'B', 0, 'adc', { adc: 3 }), p('A4', 'C', 1, 'adc', { adc: 4 }), p('A5', 'C', 0, 'adc', { adc: 5 }),
+  ];
+  const right = [
+    p('D15', 'B', 8, 'i2c_scl'), p('D14', 'B', 9, 'i2c_sda'), { id: 'AREF', label: 'AVDD', type: 'passive' as PinType }, { id: 'GND3', label: 'GND', type: 'gnd' as PinType },
+    p('D13', 'A', 5, 'spi_sck'), p('D12', 'A', 6, 'spi_miso'), p('D11', 'A', 7, 'spi_mosi'), p('D10', 'B', 6, 'spi_cs'), p('D9', 'C', 7, 'pwm'), p('D8', 'A', 9, 'gpio'),
+    p('D7', 'A', 8, 'gpio'), p('D6', 'B', 10, 'pwm'), p('D5', 'B', 4, 'pwm'), p('D4', 'B', 5, 'gpio'), p('D3', 'B', 3, 'pwm'), p('D2', 'A', 10, 'gpio'), p('D1', 'A', 2, 'uart_tx'), p('D0', 'A', 3, 'uart_rx'),
+  ];
+  return dualHeaderPins(left, right, 44, 18);
+})();
+
+const megaLayout = dualHeaderPins(
+  [
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+    { id: 'A0', label: 'A0', type: 'adc', gpio: 54, adc: 0, avrPort: 'F', avrBit: 0 },
+    { id: 'A1', label: 'A1', type: 'adc', gpio: 55, adc: 1, avrPort: 'F', avrBit: 1 },
+    { id: 'A2', label: 'A2', type: 'adc', gpio: 56, adc: 2, avrPort: 'F', avrBit: 2 },
+    { id: 'A3', label: 'A3', type: 'adc', gpio: 57, adc: 3, avrPort: 'F', avrBit: 3 },
+    { id: 'A4', label: 'A4', type: 'adc', gpio: 58, adc: 4, avrPort: 'F', avrBit: 4 },
+    { id: 'A5', label: 'A5', type: 'adc', gpio: 59, adc: 5, avrPort: 'F', avrBit: 5 },
+    { id: 'A6', label: 'A6', type: 'adc', gpio: 60, adc: 6, avrPort: 'F', avrBit: 6 },
+    { id: 'A7', label: 'A7', type: 'adc', gpio: 61, adc: 7, avrPort: 'F', avrBit: 7 },
+    { id: 'A8', label: 'A8', type: 'adc', gpio: 62, adc: 8, avrPort: 'K', avrBit: 0 },
+    { id: 'A9', label: 'A9', type: 'adc', gpio: 63, adc: 9, avrPort: 'K', avrBit: 1 },
+    { id: 'A10', label: 'A10', type: 'adc', gpio: 64, adc: 10, avrPort: 'K', avrBit: 2 },
+    { id: 'A11', label: 'A11', type: 'adc', gpio: 65, adc: 11, avrPort: 'K', avrBit: 3 },
+    { id: 'A12', label: 'A12', type: 'adc', gpio: 66, adc: 12, avrPort: 'K', avrBit: 4 },
+    { id: 'A13', label: 'A13', type: 'adc', gpio: 67, adc: 13, avrPort: 'K', avrBit: 5 },
+    { id: 'A14', label: 'A14', type: 'adc', gpio: 68, adc: 14, avrPort: 'K', avrBit: 6 },
+    { id: 'A15', label: 'A15', type: 'adc', gpio: 69, adc: 15, avrPort: 'K', avrBit: 7 },
+    { id: 'D20', label: 'D20/SDA', type: 'i2c_sda', gpio: 20, avrPort: 'D', avrBit: 1 },
+    { id: 'D21', label: 'D21/SCL', type: 'i2c_scl', gpio: 21, avrPort: 'D', avrBit: 0 },
+    { id: 'D22', label: 'D22/PA0', type: 'gpio', gpio: 22, avrPort: 'A', avrBit: 0 },
+    { id: 'D23', label: 'D23/PA1', type: 'gpio', gpio: 23, avrPort: 'A', avrBit: 1 },
+    { id: 'D24', label: 'D24/PA2', type: 'gpio', gpio: 24, avrPort: 'A', avrBit: 2 },
+    { id: 'D25', label: 'D25/PA3', type: 'gpio', gpio: 25, avrPort: 'A', avrBit: 3 },
+    { id: 'D50', label: 'D50/MISO', type: 'spi_miso', gpio: 50, avrPort: 'B', avrBit: 3 },
+    { id: 'D51', label: 'D51/MOSI', type: 'spi_mosi', gpio: 51, avrPort: 'B', avrBit: 2 },
+    { id: 'D52', label: 'D52/SCK', type: 'spi_sck', gpio: 52, avrPort: 'B', avrBit: 1 },
+    { id: 'D53', label: 'D53/SS', type: 'spi_cs', gpio: 53, avrPort: 'B', avrBit: 0 },
+  ],
+  [
+    { id: 'D13', label: 'D13~', type: 'pwm', gpio: 13, avrPort: 'B', avrBit: 7 },
+    { id: 'D12', label: 'D12~', type: 'pwm', gpio: 12, avrPort: 'B', avrBit: 6 },
+    { id: 'D11', label: 'D11~', type: 'pwm', gpio: 11, avrPort: 'B', avrBit: 5 },
+    { id: 'D10', label: 'D10~', type: 'pwm', gpio: 10, avrPort: 'B', avrBit: 4 },
+    { id: 'D9', label: 'D9~', type: 'pwm', gpio: 9, avrPort: 'H', avrBit: 6 },
+    { id: 'D8', label: 'D8~', type: 'pwm', gpio: 8, avrPort: 'H', avrBit: 5 },
+    { id: 'D7', label: 'D7~', type: 'pwm', gpio: 7, avrPort: 'H', avrBit: 4 },
+    { id: 'D6', label: 'D6~', type: 'pwm', gpio: 6, avrPort: 'H', avrBit: 3 },
+    { id: 'D5', label: 'D5~', type: 'pwm', gpio: 5, avrPort: 'E', avrBit: 3 },
+    { id: 'D4', label: 'D4~', type: 'pwm', gpio: 4, avrPort: 'G', avrBit: 5 },
+    { id: 'D3', label: 'D3~', type: 'pwm', gpio: 3, avrPort: 'E', avrBit: 5 },
+    { id: 'D2', label: 'D2~', type: 'pwm', gpio: 2, avrPort: 'E', avrBit: 4 },
+    { id: 'D1', label: 'D1/TX0', type: 'uart_tx', gpio: 1, avrPort: 'E', avrBit: 1 },
+    { id: 'D0', label: 'D0/RX0', type: 'uart_rx', gpio: 0, avrPort: 'E', avrBit: 0 },
+    { id: 'D14', label: 'D14/TX3', type: 'uart_tx', gpio: 14, avrPort: 'J', avrBit: 1 },
+    { id: 'D15', label: 'D15/RX3', type: 'uart_rx', gpio: 15, avrPort: 'J', avrBit: 0 },
+    { id: 'D16', label: 'D16/TX2', type: 'uart_tx', gpio: 16, avrPort: 'H', avrBit: 1 },
+    { id: 'D17', label: 'D17/RX2', type: 'uart_rx', gpio: 17, avrPort: 'H', avrBit: 0 },
+    { id: 'D18', label: 'D18/TX1', type: 'uart_tx', gpio: 18, avrPort: 'D', avrBit: 3 },
+    { id: 'D19', label: 'D19/RX1', type: 'uart_rx', gpio: 19, avrPort: 'D', avrBit: 2 },
+  ],
+  38,
+  16
+);
+
+const atmega328DipLayout = dualHeaderPins(
+  [
+    { id: 'PC6', label: '1 PC6/RST', type: 'passive', gpio: 22 },
+    { id: 'PD0', label: '2 PD0/RXD', type: 'uart_rx', gpio: 0, avrPort: 'D', avrBit: 0 },
+    { id: 'PD1', label: '3 PD1/TXD', type: 'uart_tx', gpio: 1, avrPort: 'D', avrBit: 1 },
+    { id: 'PD2', label: '4 PD2/INT0', type: 'gpio', gpio: 2, avrPort: 'D', avrBit: 2 },
+    { id: 'PD3', label: '5 PD3/PWM', type: 'pwm', gpio: 3, avrPort: 'D', avrBit: 3 },
+    { id: 'PD4', label: '6 PD4', type: 'gpio', gpio: 4, avrPort: 'D', avrBit: 4 },
+    { id: 'VCC', label: '7 VCC', type: 'vcc' },
+    { id: 'GND', label: '8 GND', type: 'gnd' },
+    { id: 'PB6', label: '9 PB6/XT1', type: 'gpio', gpio: 20, avrPort: 'B', avrBit: 6 },
+    { id: 'PB7', label: '10 PB7/XT2', type: 'gpio', gpio: 21, avrPort: 'B', avrBit: 7 },
+    { id: 'PD5', label: '11 PD5/PWM', type: 'pwm', gpio: 5, avrPort: 'D', avrBit: 5 },
+    { id: 'PD6', label: '12 PD6/PWM', type: 'pwm', gpio: 6, avrPort: 'D', avrBit: 6 },
+    { id: 'PD7', label: '13 PD7', type: 'gpio', gpio: 7, avrPort: 'D', avrBit: 7 },
+    { id: 'PB0', label: '14 PB0', type: 'gpio', gpio: 8, avrPort: 'B', avrBit: 0 },
+  ],
+  [
+    { id: 'PC5', label: '28 PC5/SCL', type: 'i2c_scl', gpio: 19, adc: 5, avrPort: 'C', avrBit: 5 },
+    { id: 'PC4', label: '27 PC4/SDA', type: 'i2c_sda', gpio: 18, adc: 4, avrPort: 'C', avrBit: 4 },
+    { id: 'PC3', label: '26 PC3/ADC3', type: 'adc', gpio: 17, adc: 3, avrPort: 'C', avrBit: 3 },
+    { id: 'PC2', label: '25 PC2/ADC2', type: 'adc', gpio: 16, adc: 2, avrPort: 'C', avrBit: 2 },
+    { id: 'PC1', label: '24 PC1/ADC1', type: 'adc', gpio: 15, adc: 1, avrPort: 'C', avrBit: 1 },
+    { id: 'PC0', label: '23 PC0/ADC0', type: 'adc', gpio: 14, adc: 0, avrPort: 'C', avrBit: 0 },
+    { id: 'GND2', label: '22 GND', type: 'gnd' },
+    { id: 'AREF', label: '21 AREF', type: 'passive' },
+    { id: 'AVCC', label: '20 AVCC', type: 'vcc' },
+    { id: 'PB5', label: '19 PB5/SCK', type: 'spi_sck', gpio: 13, avrPort: 'B', avrBit: 5 },
+    { id: 'PB4', label: '18 PB4/MISO', type: 'spi_miso', gpio: 12, avrPort: 'B', avrBit: 4 },
+    { id: 'PB3', label: '17 PB3/MOSI', type: 'spi_mosi', gpio: 11, avrPort: 'B', avrBit: 3 },
+    { id: 'PB2', label: '16 PB2/SS', type: 'spi_cs', gpio: 10, avrPort: 'B', avrBit: 2 },
+    { id: 'PB1', label: '15 PB1/PWM', type: 'pwm', gpio: 9, avrPort: 'B', avrBit: 1 },
+  ],
+  34,
+  16
+);
+
+const atmega32Dip40Layout = dualHeaderPins(
+  [
+    { id: 'PB0', label: '1 PB0', type: 'gpio', gpio: 0, avrPort: 'B', avrBit: 0 },
+    { id: 'PB1', label: '2 PB1', type: 'gpio', gpio: 1, avrPort: 'B', avrBit: 1 },
+    { id: 'PB2', label: '3 PB2', type: 'gpio', gpio: 2, avrPort: 'B', avrBit: 2 },
+    { id: 'PB3', label: '4 PB3/PWM', type: 'pwm', gpio: 3, avrPort: 'B', avrBit: 3 },
+    { id: 'PB4', label: '5 PB4/SS', type: 'spi_cs', gpio: 4, avrPort: 'B', avrBit: 4 },
+    { id: 'PB5', label: '6 PB5/MOSI', type: 'spi_mosi', gpio: 5, avrPort: 'B', avrBit: 5 },
+    { id: 'PB6', label: '7 PB6/MISO', type: 'spi_miso', gpio: 6, avrPort: 'B', avrBit: 6 },
+    { id: 'PB7', label: '8 PB7/SCK', type: 'spi_sck', gpio: 7, avrPort: 'B', avrBit: 7 },
+    { id: 'RESET', label: '9 RESET', type: 'passive' },
+    { id: 'VCC', label: '10 VCC', type: 'vcc' },
+    { id: 'GND', label: '11 GND', type: 'gnd' },
+    { id: 'XTAL2', label: '12 XTAL2', type: 'passive' },
+    { id: 'XTAL1', label: '13 XTAL1', type: 'passive' },
+    { id: 'PD0', label: '14 PD0/RXD', type: 'uart_rx', gpio: 24, avrPort: 'D', avrBit: 0 },
+    { id: 'PD1', label: '15 PD1/TXD', type: 'uart_tx', gpio: 25, avrPort: 'D', avrBit: 1 },
+    { id: 'PD2', label: '16 PD2/INT0', type: 'gpio', gpio: 26, avrPort: 'D', avrBit: 2 },
+    { id: 'PD3', label: '17 PD3/INT1', type: 'gpio', gpio: 27, avrPort: 'D', avrBit: 3 },
+    { id: 'PD4', label: '18 PD4/OC1B', type: 'pwm', gpio: 28, avrPort: 'D', avrBit: 4 },
+    { id: 'PD5', label: '19 PD5/OC1A', type: 'pwm', gpio: 29, avrPort: 'D', avrBit: 5 },
+    { id: 'PD6', label: '20 PD6', type: 'gpio', gpio: 30, avrPort: 'D', avrBit: 6 },
+  ],
+  [
+    { id: 'PA0', label: '40 PA0/ADC0', type: 'adc', gpio: 8, adc: 0, avrPort: 'A', avrBit: 0 },
+    { id: 'PA1', label: '39 PA1/ADC1', type: 'adc', gpio: 9, adc: 1, avrPort: 'A', avrBit: 1 },
+    { id: 'PA2', label: '38 PA2/ADC2', type: 'adc', gpio: 10, adc: 2, avrPort: 'A', avrBit: 2 },
+    { id: 'PA3', label: '37 PA3/ADC3', type: 'adc', gpio: 11, adc: 3, avrPort: 'A', avrBit: 3 },
+    { id: 'PA4', label: '36 PA4/ADC4', type: 'adc', gpio: 12, adc: 4, avrPort: 'A', avrBit: 4 },
+    { id: 'PA5', label: '35 PA5/ADC5', type: 'adc', gpio: 13, adc: 5, avrPort: 'A', avrBit: 5 },
+    { id: 'PA6', label: '34 PA6/ADC6', type: 'adc', gpio: 14, adc: 6, avrPort: 'A', avrBit: 6 },
+    { id: 'PA7', label: '33 PA7/ADC7', type: 'adc', gpio: 15, adc: 7, avrPort: 'A', avrBit: 7 },
+    { id: 'AREF', label: '32 AREF', type: 'passive' },
+    { id: 'GND2', label: '31 GND', type: 'gnd' },
+    { id: 'AVCC', label: '30 AVCC', type: 'vcc' },
+    { id: 'PC7', label: '29 PC7', type: 'gpio', gpio: 23, avrPort: 'C', avrBit: 7 },
+    { id: 'PC6', label: '28 PC6', type: 'gpio', gpio: 22, avrPort: 'C', avrBit: 6 },
+    { id: 'PC5', label: '27 PC5', type: 'gpio', gpio: 21, avrPort: 'C', avrBit: 5 },
+    { id: 'PC4', label: '26 PC4', type: 'gpio', gpio: 20, avrPort: 'C', avrBit: 4 },
+    { id: 'PC3', label: '25 PC3', type: 'gpio', gpio: 19, avrPort: 'C', avrBit: 3 },
+    { id: 'PC2', label: '24 PC2', type: 'gpio', gpio: 18, avrPort: 'C', avrBit: 2 },
+    { id: 'PC1', label: '23 PC1/SDA', type: 'i2c_sda', gpio: 17, avrPort: 'C', avrBit: 1 },
+    { id: 'PC0', label: '22 PC0/SCL', type: 'i2c_scl', gpio: 16, avrPort: 'C', avrBit: 0 },
+    { id: 'PD7', label: '21 PD7/OC2', type: 'pwm', gpio: 31, avrPort: 'D', avrBit: 7 },
+  ],
+  34,
+  15
+);
+
+const attiny85Layout = dualHeaderPins(
+  [
+    { id: 'PB5', label: '1 PB5/RST', type: 'gpio', gpio: 5, avrPort: 'B', avrBit: 5 },
+    { id: 'PB3', label: '2 PB3/A3', type: 'adc', gpio: 3, adc: 3, avrPort: 'B', avrBit: 3 },
+    { id: 'PB4', label: '3 PB4/A2', type: 'adc', gpio: 4, adc: 2, avrPort: 'B', avrBit: 4 },
+    { id: 'GND', label: '4 GND', type: 'gnd' },
+  ],
+  [
+    { id: 'VCC', label: '8 VCC', type: 'vcc' },
+    { id: 'PB2', label: '7 PB2/SCL', type: 'i2c_scl', gpio: 2, adc: 1, avrPort: 'B', avrBit: 2 },
+    { id: 'PB1', label: '6 PB1/PWM', type: 'pwm', gpio: 1, avrPort: 'B', avrBit: 1 },
+    { id: 'PB0', label: '5 PB0/SDA', type: 'i2c_sda', gpio: 0, avrPort: 'B', avrBit: 0 },
+  ],
+  34,
+  20
+);
+
+const attiny84Layout = dualHeaderPins(
+  [
+    { id: 'VCC', label: '1 VCC', type: 'vcc' },
+    { id: 'PB0', label: '2 PB0', type: 'gpio', gpio: 8, avrPort: 'B', avrBit: 0 },
+    { id: 'PB1', label: '3 PB1', type: 'gpio', gpio: 9, avrPort: 'B', avrBit: 1 },
+    { id: 'PB3', label: '4 PB3/RST', type: 'gpio', gpio: 11, avrPort: 'B', avrBit: 3 },
+    { id: 'PB2', label: '5 PB2/PWM', type: 'pwm', gpio: 10, avrPort: 'B', avrBit: 2 },
+    { id: 'PA7', label: '6 PA7/PWM', type: 'pwm', gpio: 7, adc: 7, avrPort: 'A', avrBit: 7 },
+    { id: 'PA6', label: '7 PA6/SDA', type: 'i2c_sda', gpio: 6, adc: 6, avrPort: 'A', avrBit: 6 },
+  ],
+  [
+    { id: 'GND', label: '14 GND', type: 'gnd' },
+    { id: 'PA0', label: '13 PA0/A0', type: 'adc', gpio: 0, adc: 0, avrPort: 'A', avrBit: 0 },
+    { id: 'PA1', label: '12 PA1/A1', type: 'adc', gpio: 1, adc: 1, avrPort: 'A', avrBit: 1 },
+    { id: 'PA2', label: '11 PA2/A2', type: 'adc', gpio: 2, adc: 2, avrPort: 'A', avrBit: 2 },
+    { id: 'PA3', label: '10 PA3/A3', type: 'adc', gpio: 3, adc: 3, avrPort: 'A', avrBit: 3 },
+    { id: 'PA4', label: '9 PA4/SCL', type: 'i2c_scl', gpio: 4, adc: 4, avrPort: 'A', avrBit: 4 },
+    { id: 'PA5', label: '8 PA5/MISO', type: 'spi_miso', gpio: 5, adc: 5, avrPort: 'A', avrBit: 5 },
+  ],
+  34,
+  18
+);
+
+/** ATtiny2313A PDIP-20 (Microchip doc8246 Figure 1-1, opened 2026-11-26). No ADC. gpio numbers are the simulator's port-order convention (PA 0-, PB 8-, PD 16-), UNVERIFIED against an Arduino core. */
+const attiny2313Layout = dualHeaderPins(
+  [
+    { id: 'PA2', label: '1 PA2/RESET', type: 'gpio', gpio: 2, avrPort: 'A', avrBit: 2 },
+    { id: 'PD0', label: '2 PD0/RXD', type: 'uart_rx', gpio: 16, avrPort: 'D', avrBit: 0 },
+    { id: 'PD1', label: '3 PD1/TXD', type: 'uart_tx', gpio: 17, avrPort: 'D', avrBit: 1 },
+    { id: 'PA1', label: '4 PA1/XTAL2', type: 'gpio', gpio: 1, avrPort: 'A', avrBit: 1 },
+    { id: 'PA0', label: '5 PA0/XTAL1', type: 'gpio', gpio: 0, avrPort: 'A', avrBit: 0 },
+    { id: 'PD2', label: '6 PD2/INT0', type: 'gpio', gpio: 18, avrPort: 'D', avrBit: 2 },
+    { id: 'PD3', label: '7 PD3/INT1', type: 'gpio', gpio: 19, avrPort: 'D', avrBit: 3 },
+    { id: 'PD4', label: '8 PD4/T0', type: 'gpio', gpio: 20, avrPort: 'D', avrBit: 4 },
+    { id: 'PD5', label: '9 PD5/OC0B', type: 'pwm', gpio: 21, avrPort: 'D', avrBit: 5 },
+    { id: 'GND', label: '10 GND', type: 'gnd' },
+  ],
+  [
+    { id: 'VCC', label: '20 VCC', type: 'vcc' },
+    { id: 'PB7', label: '19 PB7/SCK/SCL', type: 'i2c_scl', gpio: 15, avrPort: 'B', avrBit: 7 },
+    { id: 'PB6', label: '18 PB6/MISO', type: 'spi_miso', gpio: 14, avrPort: 'B', avrBit: 6 },
+    { id: 'PB5', label: '17 PB5/MOSI/SDA', type: 'i2c_sda', gpio: 13, avrPort: 'B', avrBit: 5 },
+    { id: 'PB4', label: '16 PB4/OC1B', type: 'pwm', gpio: 12, avrPort: 'B', avrBit: 4 },
+    { id: 'PB3', label: '15 PB3/OC1A', type: 'pwm', gpio: 11, avrPort: 'B', avrBit: 3 },
+    { id: 'PB2', label: '14 PB2/OC0A', type: 'pwm', gpio: 10, avrPort: 'B', avrBit: 2 },
+    { id: 'PB1', label: '13 PB1/AIN1', type: 'gpio', gpio: 9, avrPort: 'B', avrBit: 1 },
+    { id: 'PB0', label: '12 PB0/AIN0', type: 'gpio', gpio: 8, avrPort: 'B', avrBit: 0 },
+    { id: 'PD6', label: '11 PD6/ICP', type: 'gpio', gpio: 22, avrPort: 'D', avrBit: 6 },
+  ],
+  34,
+  18
+);
+
+// ---------- ARM Cortex-M & Cortex-A Boards ----------
+/** Pimoroni Badger 2350: not a Pico header. Signals from pimoroni/badger2350 board/pins.csv (opened 2026-11-27); the board exposes only the Qw/ST connector (3V3, GND, SDA, SCL), so the rest are its on-board nets, listed so a sketch can use them. UNVERIFIED: the on-screen order (the real board has no pin rows) and the Qw/ST supply being 3V3. */
+const badgerLayout = (() => {
+  const g = (n: number, name: string, type: PinType = 'gpio', extra: { adc?: number } = {}) => ({ id: `GP${n}`, label: `GP${n} ${name}`, type, gpio: n, ...extra });
+  return dualHeaderPins(
+    [
+      { id: '3V3', label: 'Qw/ST 3V3', type: 'vcc' as PinType }, { id: 'GND', label: 'Qw/ST GND', type: 'gnd' as PinType },
+      g(4, 'I2C_SDA (Qw/ST)', 'i2c_sda'), g(5, 'I2C_SCL (Qw/ST)', 'i2c_scl'),
+      g(0, 'CL0 case light'), g(1, 'CL1 case light'), g(2, 'CL2 case light'), g(3, 'CL3 case light'),
+      g(7, 'BUTTON_A'), g(9, 'BUTTON_B'), g(10, 'BUTTON_C'), g(11, 'BUTTON_UP'), g(6, 'BUTTON_DOWN'), g(22, 'BUTTON_HOME'),
+    ],
+    [
+      g(14, 'BUTTON_RESET'), g(15, 'BUTTON_INT'), g(12, 'VBUS_DETECT'), g(13, 'RTC_ALARM'),
+      g(16, 'INKY_BUSY'), g(17, 'INKY_CS', 'spi_cs'), g(18, 'INKY_SCLK', 'spi_sck'), g(19, 'INKY_MOSI', 'spi_mosi'), g(20, 'INKY_DC'), g(21, 'INKY_RES'),
+      g(26, 'VBAT_SENSE', 'adc', { adc: 0 }), g(27, 'POWER_EN'), g(28, 'SENSE_1V1', 'adc', { adc: 2 }),
+    ],
+  );
+})();
+
+const picoLayout = dualHeaderPins(
+  [
+    { id: 'GP0', label: 'GP0/TX0', type: 'uart_tx', gpio: 0 },
+    { id: 'GP1', label: 'GP1/RX0', type: 'uart_rx', gpio: 1 },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GP2', label: 'GP2', type: 'gpio', gpio: 2 },
+    { id: 'GP3', label: 'GP3', type: 'gpio', gpio: 3 },
+    { id: 'GP4', label: 'GP4/SDA0', type: 'i2c_sda', gpio: 4 },
+    { id: 'GP5', label: 'GP5/SCL0', type: 'i2c_scl', gpio: 5 },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'GP6', label: 'GP6', type: 'gpio', gpio: 6 },
+    { id: 'GP7', label: 'GP7', type: 'gpio', gpio: 7 },
+    { id: 'GP8', label: 'GP8', type: 'gpio', gpio: 8 },
+    { id: 'GP9', label: 'GP9', type: 'gpio', gpio: 9 },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'GP10', label: 'GP10', type: 'gpio', gpio: 10 },
+    { id: 'GP11', label: 'GP11', type: 'gpio', gpio: 11 },
+    { id: 'GP12', label: 'GP12', type: 'gpio', gpio: 12 },
+    { id: 'GP13', label: 'GP13', type: 'gpio', gpio: 13 },
+    { id: 'GND4', label: 'GND', type: 'gnd' },
+    { id: 'GP14', label: 'GP14', type: 'gpio', gpio: 14 },
+    { id: 'GP15', label: 'GP15', type: 'gpio', gpio: 15 },
+  ],
+  [
+    { id: 'VBUS', label: 'VBUS', type: 'vcc' },
+    { id: 'VSYS', label: 'VSYS', type: 'vcc' },
+    { id: 'GND5', label: 'GND', type: 'gnd' },
+    { id: '3V3_EN', label: '3V3_EN', type: 'passive' },
+    { id: '3V3', label: '3V3(OUT)', type: 'vcc' },
+    { id: 'ADC_VREF', label: 'ADC_VREF', type: 'passive' },
+    { id: 'GP28', label: 'GP28/A2', type: 'adc', gpio: 28, adc: 2 },
+    { id: 'AGND', label: 'AGND', type: 'gnd' },
+    { id: 'GP27', label: 'GP27/A1', type: 'adc', gpio: 27, adc: 1 },
+    { id: 'GP26', label: 'GP26/A0', type: 'adc', gpio: 26, adc: 0 },
+    { id: 'RUN', label: 'RUN', type: 'passive' },
+    { id: 'GP22', label: 'GP22', type: 'gpio', gpio: 22 },
+    { id: 'GND6', label: 'GND', type: 'gnd' },
+    { id: 'GP21', label: 'GP21', type: 'gpio', gpio: 21 },
+    { id: 'GP20', label: 'GP20', type: 'gpio', gpio: 20 },
+    { id: 'GP19', label: 'GP19/MOSI', type: 'spi_mosi', gpio: 19 },
+    { id: 'GP18', label: 'GP18/SCK', type: 'spi_sck', gpio: 18 },
+    { id: 'GND7', label: 'GND', type: 'gnd' },
+    { id: 'GP17', label: 'GP17/CS', type: 'spi_cs', gpio: 17 },
+    { id: 'GP16', label: 'GP16/MISO', type: 'spi_miso', gpio: 16 },
+  ],
+  36,
+  15
+);
+
+const stm32BluePillLayout = dualHeaderPins(
+  [
+    { id: 'VBAT', label: 'VBAT', type: 'vcc' },
+    { id: 'PC13', label: 'PC13 (LED)', type: 'gpio', gpio: 45, stmPort: 'C', stmPin: 13 },
+    { id: 'PC14', label: 'PC14', type: 'gpio', gpio: 46, stmPort: 'C', stmPin: 14 },
+    { id: 'PC15', label: 'PC15', type: 'gpio', gpio: 47, stmPort: 'C', stmPin: 15 },
+    { id: 'PA0', label: 'PA0/ADC0', type: 'adc', gpio: 0, adc: 0, stmPort: 'A', stmPin: 0 },
+    { id: 'PA1', label: 'PA1/ADC1', type: 'adc', gpio: 1, adc: 1, stmPort: 'A', stmPin: 1 },
+    { id: 'PA2', label: 'PA2/TX2', type: 'uart_tx', gpio: 2, adc: 2, stmPort: 'A', stmPin: 2 },
+    { id: 'PA3', label: 'PA3/RX2', type: 'uart_rx', gpio: 3, adc: 3, stmPort: 'A', stmPin: 3 },
+    { id: 'PA4', label: 'PA4/NSS', type: 'spi_cs', gpio: 4, adc: 4, stmPort: 'A', stmPin: 4 },
+    { id: 'PA5', label: 'PA5/SCK1', type: 'spi_sck', gpio: 5, adc: 5, stmPort: 'A', stmPin: 5 },
+    { id: 'PA6', label: 'PA6/MISO1', type: 'spi_miso', gpio: 6, adc: 6, stmPort: 'A', stmPin: 6 },
+    { id: 'PA7', label: 'PA7/MOSI1', type: 'spi_mosi', gpio: 7, adc: 7, stmPort: 'A', stmPin: 7 },
+    { id: 'PB0', label: 'PB0/PWM', type: 'pwm', gpio: 16, adc: 8, stmPort: 'B', stmPin: 0 },
+    { id: 'PB1', label: 'PB1/PWM', type: 'pwm', gpio: 17, adc: 9, stmPort: 'B', stmPin: 1 },
+    { id: 'PB10', label: 'PB10/TX3', type: 'uart_tx', gpio: 26, stmPort: 'B', stmPin: 10, fiveVoltTolerant: true },
+    { id: 'PB11', label: 'PB11/RX3', type: 'uart_rx', gpio: 27, stmPort: 'B', stmPin: 11, fiveVoltTolerant: true },
+    { id: 'RST', label: 'NRST', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+  ],
+  [
+    { id: '3V3_2', label: '3.3V', type: 'vcc' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'PB9', label: 'PB9/SDA1', type: 'i2c_sda', gpio: 25, stmPort: 'B', stmPin: 9, fiveVoltTolerant: true },
+    { id: 'PB8', label: 'PB8/SCL1', type: 'i2c_scl', gpio: 24, stmPort: 'B', stmPin: 8, fiveVoltTolerant: true },
+    { id: 'PB7', label: 'PB7/SDA1', type: 'i2c_sda', gpio: 23, stmPort: 'B', stmPin: 7, fiveVoltTolerant: true },
+    { id: 'PB6', label: 'PB6/SCL1', type: 'i2c_scl', gpio: 22, stmPort: 'B', stmPin: 6, fiveVoltTolerant: true },
+    { id: 'PB5', label: 'PB5', type: 'gpio', gpio: 21, stmPort: 'B', stmPin: 5 },
+    { id: 'PB4', label: 'PB4', type: 'gpio', gpio: 20, stmPort: 'B', stmPin: 4, fiveVoltTolerant: true },
+    { id: 'PB3', label: 'PB3', type: 'gpio', gpio: 19, stmPort: 'B', stmPin: 3, fiveVoltTolerant: true },
+    { id: 'PA15', label: 'PA15', type: 'gpio', gpio: 15, stmPort: 'A', stmPin: 15, fiveVoltTolerant: true },
+    { id: 'PA12', label: 'PA12/USB+', type: 'gpio', gpio: 12, stmPort: 'A', stmPin: 12, fiveVoltTolerant: true },
+    { id: 'PA11', label: 'PA11/USB-', type: 'gpio', gpio: 11, stmPort: 'A', stmPin: 11, fiveVoltTolerant: true },
+    { id: 'PA10', label: 'PA10/RX1', type: 'uart_rx', gpio: 10, stmPort: 'A', stmPin: 10, fiveVoltTolerant: true },
+    { id: 'PA9', label: 'PA9/TX1', type: 'uart_tx', gpio: 9, stmPort: 'A', stmPin: 9, fiveVoltTolerant: true },
+    { id: 'PA8', label: 'PA8/PWM', type: 'pwm', gpio: 8, stmPort: 'A', stmPin: 8, fiveVoltTolerant: true },
+    { id: 'PB15', label: 'PB15/MOSI2', type: 'spi_mosi', gpio: 31, stmPort: 'B', stmPin: 15, fiveVoltTolerant: true },
+    { id: 'PB14', label: 'PB14/MISO2', type: 'spi_miso', gpio: 30, stmPort: 'B', stmPin: 14, fiveVoltTolerant: true },
+    { id: 'PB13', label: 'PB13/SCK2', type: 'spi_sck', gpio: 29, stmPort: 'B', stmPin: 13, fiveVoltTolerant: true },
+    { id: 'PB12', label: 'PB12/NSS2', type: 'spi_cs', gpio: 28, stmPort: 'B', stmPin: 12 },
+  ],
+  36,
+  15
+);
+
+const rpi40Layout = dualHeaderPins(
+  [
+    { id: '3V3', label: '1 3V3', type: 'vcc' },
+    { id: 'GPIO2', label: '3 GPIO2/SDA1', type: 'i2c_sda', gpio: 2 },
+    { id: 'GPIO3', label: '5 GPIO3/SCL1', type: 'i2c_scl', gpio: 3 },
+    { id: 'GPIO4', label: '7 GPIO4', type: 'gpio', gpio: 4 },
+    { id: 'GND', label: '9 GND', type: 'gnd' },
+    { id: 'GPIO17', label: '11 GPIO17', type: 'gpio', gpio: 17 },
+    { id: 'GPIO27', label: '13 GPIO27', type: 'gpio', gpio: 27 },
+    { id: 'GPIO22', label: '15 GPIO22', type: 'gpio', gpio: 22 },
+    { id: '3V3_2', label: '17 3V3', type: 'vcc' },
+    { id: 'GPIO10', label: '19 GPIO10/MOSI', type: 'spi_mosi', gpio: 10 },
+    { id: 'GPIO9', label: '21 GPIO9/MISO', type: 'spi_miso', gpio: 9 },
+    { id: 'GPIO11', label: '23 GPIO11/SCK', type: 'spi_sck', gpio: 11 },
+    { id: 'GND2', label: '25 GND', type: 'gnd' },
+    { id: 'GPIO0', label: '27 GPIO0/ID_SD', type: 'gpio', gpio: 0 },
+    { id: 'GPIO5', label: '29 GPIO5', type: 'gpio', gpio: 5 },
+    { id: 'GPIO6', label: '31 GPIO6', type: 'gpio', gpio: 6 },
+    { id: 'GPIO13', label: '33 GPIO13/PWM1', type: 'pwm', gpio: 13 },
+    { id: 'GPIO19', label: '35 GPIO19', type: 'gpio', gpio: 19 },
+    { id: 'GPIO26', label: '37 GPIO26', type: 'gpio', gpio: 26 },
+    { id: 'GND3', label: '39 GND', type: 'gnd' },
+  ],
+  [
+    { id: '5V', label: '2 5V', type: 'vcc' },
+    { id: '5V_2', label: '4 5V', type: 'vcc' },
+    { id: 'GND4', label: '6 GND', type: 'gnd' },
+    { id: 'GPIO14', label: '8 GPIO14/TX', type: 'uart_tx', gpio: 14 },
+    { id: 'GPIO15', label: '10 GPIO15/RX', type: 'uart_rx', gpio: 15 },
+    { id: 'GPIO18', label: '12 GPIO18/PWM0', type: 'pwm', gpio: 18 },
+    { id: 'GND5', label: '14 GND', type: 'gnd' },
+    { id: 'GPIO23', label: '16 GPIO23', type: 'gpio', gpio: 23 },
+    { id: 'GPIO24', label: '18 GPIO24', type: 'gpio', gpio: 24 },
+    { id: 'GND6', label: '20 GND', type: 'gnd' },
+    { id: 'GPIO25', label: '22 GPIO25', type: 'gpio', gpio: 25 },
+    { id: 'GPIO8', label: '24 GPIO8/CE0', type: 'spi_cs', gpio: 8 },
+    { id: 'GPIO7', label: '26 GPIO7/CE1', type: 'spi_cs', gpio: 7 },
+    { id: 'GPIO1', label: '28 GPIO1/ID_SC', type: 'gpio', gpio: 1 },
+    { id: 'GND7', label: '30 GND', type: 'gnd' },
+    { id: 'GPIO12', label: '32 GPIO12/PWM0', type: 'pwm', gpio: 12 },
+    { id: 'GND8', label: '34 GND', type: 'gnd' },
+    { id: 'GPIO16', label: '36 GPIO16', type: 'gpio', gpio: 16 },
+    { id: 'GPIO20', label: '38 GPIO20', type: 'gpio', gpio: 20 },
+    { id: 'GPIO21', label: '40 GPIO21', type: 'gpio', gpio: 21 },
+  ],
+  36,
+  16
+);
+
+// ---------- ESP32 / ESP8266 Layouts ----------
+const esp32ClassicLayout = dualHeaderPins(
+  [
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'VP', label: 'VP/GPIO36', type: 'adc', gpio: 36, adc: 0, inputOnly: true },
+    { id: 'VN', label: 'VN/GPIO39', type: 'adc', gpio: 39, adc: 3, inputOnly: true },
+    { id: 'GPIO34', label: 'G34 (In)', type: 'adc', gpio: 34, adc: 6, inputOnly: true },
+    { id: 'GPIO35', label: 'G35 (In)', type: 'adc', gpio: 35, adc: 7, inputOnly: true },
+    { id: 'GPIO32', label: 'G32/ADC4', type: 'adc', gpio: 32, adc: 4 },
+    { id: 'GPIO33', label: 'G33/ADC5', type: 'adc', gpio: 33, adc: 5 },
+    { id: 'GPIO25', label: 'G25/DAC1', type: 'gpio', gpio: 25 },
+    { id: 'GPIO26', label: 'G26/DAC2', type: 'gpio', gpio: 26 },
+    { id: 'GPIO27', label: 'G27', type: 'gpio', gpio: 27 },
+    { id: 'GPIO14', label: 'G14', type: 'gpio', gpio: 14 },
+    { id: 'GPIO12', label: 'G12 (Boot)', type: 'gpio', gpio: 12, strappingNote: 'MTDI strapping pin: avoid pull-up at boot' },
+    { id: 'GPIO13', label: 'G13', type: 'gpio', gpio: 13 },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN/5V', type: 'vcc' },
+  ],
+  [
+    { id: 'GPIO23', label: 'G23/MOSI', type: 'spi_mosi', gpio: 23 },
+    { id: 'GPIO22', label: 'G22/SCL', type: 'i2c_scl', gpio: 22 },
+    { id: 'GPIO1', label: 'TX0/G1', type: 'uart_tx', gpio: 1 },
+    { id: 'GPIO3', label: 'RX0/G3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO21', label: 'G21/SDA', type: 'i2c_sda', gpio: 21 },
+    { id: 'GPIO19', label: 'G19/MISO', type: 'spi_miso', gpio: 19 },
+    { id: 'GPIO18', label: 'G18/SCK', type: 'spi_sck', gpio: 18 },
+    { id: 'GPIO5', label: 'G5/CS', type: 'spi_cs', gpio: 5, strappingNote: 'Strapping pin (SDIO timing)' },
+    { id: 'GPIO17', label: 'G17/TX2', type: 'uart_tx', gpio: 17 },
+    { id: 'GPIO16', label: 'G16/RX2', type: 'uart_rx', gpio: 16 },
+    { id: 'GPIO4', label: 'G4', type: 'gpio', gpio: 4 },
+    { id: 'GPIO2', label: 'G2 (LED)', type: 'gpio', gpio: 2, strappingNote: 'Strapping pin: LOW for UART download' },
+    { id: 'GPIO15', label: 'G15', type: 'gpio', gpio: 15, strappingNote: 'Strapping pin: controls boot ROM log' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+  ],
+  36,
+  17
+);
+
+
+/** AI-Thinker ESP32-CAM: two 8-pin rows (most camera / SD lines are internal and not on the header). */
+const esp32CamLayout = dualHeaderPins(
+  [
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GPIO12', label: 'IO12', type: 'gpio', gpio: 12, strappingNote: 'MTDI strapping pin; also SD HS2_DATA2' },
+    { id: 'GPIO13', label: 'IO13', type: 'gpio', gpio: 13, strappingNote: 'SD HS2_DATA3' },
+    { id: 'GPIO15', label: 'IO15', type: 'gpio', gpio: 15, strappingNote: 'Strapping pin; SD HS2_CMD' },
+    { id: 'GPIO14', label: 'IO14', type: 'gpio', gpio: 14, strappingNote: 'SD HS2_CLK' },
+    { id: 'GPIO2', label: 'IO2', type: 'gpio', gpio: 2, strappingNote: 'Strapping pin (must be LOW/floating to flash); SD HS2_DATA0' },
+    { id: 'GPIO4', label: 'IO4 (Flash LED)', type: 'gpio', gpio: 4, strappingNote: 'Drives the white flash LED; SD HS2_DATA1' },
+  ],
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'GPIO16', label: 'IO16', type: 'gpio', gpio: 16, strappingNote: 'Wired to the PSRAM chip-select on boards with PSRAM' },
+    { id: 'GPIO0', label: 'IO0 (flash)', type: 'gpio', gpio: 0, strappingNote: 'Tie to GND while resetting to enter flash mode; camera XCLK when running' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: '5V2', label: 'VCC (5V)', type: 'vcc' },
+    { id: 'GPIO3', label: 'U0R / IO3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO1', label: 'U0T / IO1', type: 'uart_tx', gpio: 1 },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  17
+);
+
+/** Seeed XIAO family: 7 castellated pads per side, D0–D6 left, then 5V GND 3V3 D10 D9 D8 D7 right (USB at the top). */
+function xiaoLayout(
+  d: Array<[gpio: number, type: PinType, adc?: number]>,
+  right: Array<[gpio: number, type: PinType, label: string]>
+) {
+  const names = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'];
+  return dualHeaderPins(
+    d.map(([gpio, type, adc], i) => ({ id: `GPIO${gpio}`, label: `${names[i]}/G${gpio}`, type, gpio, adc })),
+    [
+      { id: '5V', label: '5V', type: 'vcc' as PinType },
+      { id: 'GND', label: 'GND', type: 'gnd' as PinType },
+      { id: '3V3', label: '3V3', type: 'vcc' as PinType },
+      ...right.map(([gpio, type, label]) => ({ id: `GPIO${gpio}`, label: `${label}/G${gpio}`, type, gpio })),
+    ],
+    36,
+    17
+  );
+}
+const xiaoS3Layout = xiaoLayout(
+  [[1, 'adc', 0], [2, 'adc', 1], [3, 'adc', 2], [4, 'adc', 3], [5, 'i2c_sda'], [6, 'i2c_scl'], [43, 'uart_tx']],
+  [[9, 'spi_mosi', 'D10'], [8, 'spi_miso', 'D9'], [7, 'spi_sck', 'D8'], [44, 'uart_rx', 'D7']]
+);
+const xiaoC3Layout = xiaoLayout(
+  [[2, 'adc', 2], [3, 'adc', 3], [4, 'adc', 4], [5, 'adc', 0], [6, 'i2c_sda'], [7, 'i2c_scl'], [21, 'uart_tx']],
+  [[10, 'spi_mosi', 'D10'], [9, 'spi_miso', 'D9'], [8, 'spi_sck', 'D8'], [20, 'uart_rx', 'D7']]
+);
+const xiaoC6Layout = xiaoLayout(
+  [[0, 'adc', 0], [1, 'adc', 1], [2, 'adc', 2], [21, 'gpio'], [22, 'i2c_sda'], [23, 'i2c_scl'], [16, 'uart_tx']],
+  [[18, 'spi_mosi', 'D10'], [20, 'spi_miso', 'D9'], [19, 'spi_sck', 'D8'], [17, 'uart_rx', 'D7']]
+);
+const xiaoRp2040Layout = xiaoLayout(
+  [[26, 'adc', 0], [27, 'adc', 1], [28, 'adc', 2], [29, 'adc', 3], [6, 'i2c_sda'], [7, 'i2c_scl'], [0, 'uart_tx']],
+  [[3, 'spi_mosi', 'D10'], [4, 'spi_miso', 'D9'], [2, 'spi_sck', 'D8'], [1, 'uart_rx', 'D7']]
+);
+
+const esp32S3Layout = dualHeaderPins(
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: '3V3_2', label: '3V3', type: 'vcc' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'GPIO4', label: 'GPIO4/A3', type: 'adc', gpio: 4, adc: 3 },
+    { id: 'GPIO5', label: 'GPIO5/A4', type: 'adc', gpio: 5, adc: 4 },
+    { id: 'GPIO6', label: 'GPIO6/A5', type: 'adc', gpio: 6, adc: 5 },
+    { id: 'GPIO7', label: 'GPIO7/A6', type: 'adc', gpio: 7, adc: 6 },
+    { id: 'GPIO15', label: 'GPIO15', type: 'gpio', gpio: 15 },
+    { id: 'GPIO16', label: 'GPIO16', type: 'gpio', gpio: 16 },
+    { id: 'GPIO17', label: 'GPIO17', type: 'gpio', gpio: 17 },
+    { id: 'GPIO18', label: 'GPIO18', type: 'gpio', gpio: 18 },
+    { id: 'GPIO8', label: 'GPIO8/SDA', type: 'i2c_sda', gpio: 8 },
+    { id: 'GPIO3', label: 'GPIO3', type: 'gpio', gpio: 3, strappingNote: 'JTAG strapping pin' },
+    { id: 'GPIO46', label: 'GPIO46', type: 'gpio', gpio: 46, strappingNote: 'Boot strapping pin' },
+    { id: 'GPIO9', label: 'GPIO9/SCL', type: 'i2c_scl', gpio: 9 },
+    { id: 'GPIO10', label: 'GPIO10/CS', type: 'spi_cs', gpio: 10 },
+    { id: 'GPIO11', label: 'GPIO11/MOSI', type: 'spi_mosi', gpio: 11 },
+    { id: 'GPIO12', label: 'GPIO12/SCK', type: 'spi_sck', gpio: 12 },
+    { id: 'GPIO13', label: 'GPIO13/MISO', type: 'spi_miso', gpio: 13 },
+    { id: 'GPIO14', label: 'GPIO14', type: 'gpio', gpio: 14 },
+    { id: '5V', label: '5V/VIN', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+  ],
+  [
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'TX', label: 'TX/G43', type: 'uart_tx', gpio: 43 },
+    { id: 'RX', label: 'RX/G44', type: 'uart_rx', gpio: 44 },
+    { id: 'GPIO1', label: 'GPIO1/A0', type: 'adc', gpio: 1, adc: 0 },
+    { id: 'GPIO2', label: 'GPIO2/A1', type: 'gpio', gpio: 2, adc: 1 },
+    { id: 'GPIO42', label: 'GPIO42', type: 'gpio', gpio: 42 },
+    { id: 'GPIO41', label: 'GPIO41', type: 'gpio', gpio: 41 },
+    { id: 'GPIO40', label: 'GPIO40', type: 'gpio', gpio: 40 },
+    { id: 'GPIO39', label: 'GPIO39', type: 'gpio', gpio: 39 },
+    { id: 'GPIO38', label: 'GPIO38/RGB', type: 'gpio', gpio: 38, strappingNote: 'On-board WS2812 RGB LED (DevKitC-1 v1.1; the initial version had it on GPIO48)' },
+    { id: 'GPIO37', label: 'GPIO37', type: 'gpio', gpio: 37 },
+    { id: 'GPIO36', label: 'GPIO36', type: 'gpio', gpio: 36 },
+    { id: 'GPIO35', label: 'GPIO35', type: 'gpio', gpio: 35 },
+    { id: 'GPIO0', label: 'GPIO0/BOOT', type: 'gpio', gpio: 0, strappingNote: 'Boot button strapping pin' },
+    { id: 'GPIO45', label: 'GPIO45', type: 'gpio', gpio: 45, strappingNote: 'VDD_SPI voltage strapping pin' },
+    { id: 'GPIO48', label: 'GPIO48', type: 'gpio', gpio: 48 },
+    { id: 'GPIO47', label: 'GPIO47', type: 'gpio', gpio: 47 },
+    { id: 'GPIO21', label: 'GPIO21', type: 'gpio', gpio: 21 },
+    { id: 'GPIO20', label: 'GPIO20/D+', type: 'gpio', gpio: 20 },
+    { id: 'GPIO19', label: 'GPIO19/D-', type: 'gpio', gpio: 19 },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'GND4', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  15
+);
+
+const esp32C3Layout = dualHeaderPins(
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'EN', label: 'RST/EN', type: 'passive' },
+    { id: 'GPIO0', label: 'GPIO0/A0', type: 'adc', gpio: 0, adc: 0 },
+    { id: 'GPIO1', label: 'GPIO1/A1', type: 'adc', gpio: 1, adc: 1 },
+    { id: 'GPIO2', label: 'GPIO2/A2', type: 'gpio', gpio: 2, adc: 2, strappingNote: 'Boot mode strapping pin' },
+    { id: 'GPIO3', label: 'GPIO3/A3', type: 'adc', gpio: 3, adc: 3 },
+    { id: 'GPIO4', label: 'GPIO4/SCK', type: 'spi_sck', gpio: 4, adc: 4 },
+    { id: 'GPIO5', label: 'GPIO5/MISO', type: 'spi_miso', gpio: 5 },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: '5V', label: '5V/VBUS', type: 'vcc' },
+  ],
+  [
+    { id: 'GPIO21', label: 'TX/G21', type: 'uart_tx', gpio: 21 },
+    { id: 'GPIO20', label: 'RX/G20', type: 'uart_rx', gpio: 20 },
+    { id: 'GPIO10', label: 'GPIO10', type: 'gpio', gpio: 10 },
+    { id: 'GPIO9', label: 'GPIO9/BOOT', type: 'gpio', gpio: 9, strappingNote: 'LOW enters download mode' },
+    { id: 'GPIO8', label: 'GPIO8/SDA', type: 'i2c_sda', gpio: 8, strappingNote: 'Must not be pulled LOW at boot' },
+    { id: 'GPIO7', label: 'GPIO7/CS', type: 'spi_cs', gpio: 7 },
+    { id: 'GPIO6', label: 'GPIO6/MOSI', type: 'spi_mosi', gpio: 6 },
+    { id: 'GPIO18', label: 'GPIO18/D-', type: 'gpio', gpio: 18 },
+    { id: 'GPIO19', label: 'GPIO19/D+', type: 'gpio', gpio: 19 },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  18
+);
+
+/** Arduino Nano ESP32 (ABX00083): header order from the Arduino datasheet pinout tables 12.1/12.2, GPIO behind each Arduino name from the arduino-esp32 variant arduino_nano_nora (both opened 2026-11-26). BOOT0/BOOT1 are unconnected labels (UNVERIFIED what they connect to). */
+const nanoEsp32Layout = dualHeaderPins(
+  [
+    { id: 'GPIO48', label: 'D13/SCK', type: 'spi_sck', gpio: 48, arduinoName: 'D13' },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'BOOT0', label: 'BOOT0', type: 'passive' },
+    { id: 'GPIO1', label: 'A0', type: 'adc', gpio: 1, adc: 0, arduinoName: 'A0' },
+    { id: 'GPIO2', label: 'A1', type: 'adc', gpio: 2, adc: 1, arduinoName: 'A1' },
+    { id: 'GPIO3', label: 'A2', type: 'adc', gpio: 3, adc: 2, arduinoName: 'A2' },
+    { id: 'GPIO4', label: 'A3', type: 'adc', gpio: 4, adc: 3, arduinoName: 'A3' },
+    { id: 'GPIO11', label: 'A4/SDA', type: 'i2c_sda', gpio: 11, adc: 4, arduinoName: 'A4' },
+    { id: 'GPIO12', label: 'A5/SCL', type: 'i2c_scl', gpio: 12, adc: 5, arduinoName: 'A5' },
+    { id: 'GPIO13', label: 'A6', type: 'adc', gpio: 13, adc: 6, arduinoName: 'A6' },
+    { id: 'GPIO14', label: 'A7', type: 'adc', gpio: 14, adc: 7, arduinoName: 'A7' },
+    { id: 'VBUS', label: 'VBUS', type: 'vcc' },
+    { id: 'BOOT1', label: 'BOOT1', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+  ],
+  [
+    { id: 'GPIO47', label: 'D12/CIPO', type: 'spi_miso', gpio: 47, arduinoName: 'D12' },
+    { id: 'GPIO38', label: 'D11/COPI', type: 'spi_mosi', gpio: 38, arduinoName: 'D11' },
+    { id: 'GPIO21', label: 'D10/CS', type: 'spi_cs', gpio: 21, arduinoName: 'D10' },
+    { id: 'GPIO18', label: 'D9', type: 'gpio', gpio: 18, arduinoName: 'D9' },
+    { id: 'GPIO17', label: 'D8', type: 'gpio', gpio: 17, arduinoName: 'D8' },
+    { id: 'GPIO10', label: 'D7', type: 'gpio', gpio: 10, arduinoName: 'D7' },
+    { id: 'GPIO9', label: 'D6', type: 'gpio', gpio: 9, arduinoName: 'D6' },
+    { id: 'GPIO8', label: 'D5', type: 'gpio', gpio: 8, arduinoName: 'D5' },
+    { id: 'GPIO7', label: 'D4', type: 'gpio', gpio: 7, arduinoName: 'D4' },
+    { id: 'GPIO6', label: 'D3', type: 'gpio', gpio: 6, arduinoName: 'D3' },
+    { id: 'GPIO5', label: 'D2', type: 'gpio', gpio: 5, arduinoName: 'D2' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'GPIO44', label: 'D0/RX', type: 'uart_rx', gpio: 44, arduinoName: 'D0' },
+    { id: 'GPIO43', label: 'D1/TX', type: 'uart_tx', gpio: 43, arduinoName: 'D1' },
+  ],
+  36,
+  18
+);
+
+/** WCH CH32V003F4P6 TSSOP20 (CH32V003DS0 V1.8 section 2.1/2.2, opened 2026-11-27). The number in gpio is the openwch arduino_core_ch32 digitalPin[] index (D0 PA1, D1 PA2, D2-D5 PC0-PC3, D6 PC4, D7-D9 PC5-PC7, D10 PD0, D11 PD1, D12 PD2, D13 PD3, D14 PD4, D15 PD5, D16 PD6, D17 PD7). FT (5 V tolerant) pins: PC1, PC2, PC5, PC6. */
+const ch32v003Layout = dualHeaderPins(
+  [
+    { id: 'PD4', label: '1 PD4/A7', type: 'adc', gpio: 14, adc: 7, arduinoName: 'A7' },
+    { id: 'PD5', label: '2 PD5/UTX/A5', type: 'uart_tx', gpio: 15, adc: 5, arduinoName: 'A5' },
+    { id: 'PD6', label: '3 PD6/URX/A6', type: 'uart_rx', gpio: 16, adc: 6, arduinoName: 'A6' },
+    { id: 'PD7', label: '4 PD7/NRST', type: 'gpio', gpio: 17, strappingNote: 'NRST after reset; a GPIO only when reconfigured' },
+    { id: 'PA1', label: '5 PA1/A1', type: 'adc', gpio: 0, adc: 1, arduinoName: 'A1' },
+    { id: 'PA2', label: '6 PA2/A0', type: 'adc', gpio: 1, adc: 0, arduinoName: 'A0' },
+    { id: 'VSS', label: '7 VSS', type: 'gnd' },
+    { id: 'PD0', label: '8 PD0/T1CH1N', type: 'gpio', gpio: 10 },
+    { id: 'VDD', label: '9 VDD', type: 'vcc' },
+    { id: 'PC0', label: '10 PC0/T2CH3', type: 'gpio', gpio: 2 },
+  ],
+  [
+    { id: 'PD3', label: '20 PD3/A4', type: 'adc', gpio: 13, adc: 4, arduinoName: 'A4' },
+    { id: 'PD2', label: '19 PD2/A3', type: 'adc', gpio: 12, adc: 3, arduinoName: 'A3' },
+    { id: 'PD1', label: '18 PD1/SWIO', type: 'gpio', gpio: 11 },
+    { id: 'PC7', label: '17 PC7/MISO', type: 'spi_miso', gpio: 9 },
+    { id: 'PC6', label: '16 PC6/MOSI', type: 'spi_mosi', gpio: 8, fiveVoltTolerant: true },
+    { id: 'PC5', label: '15 PC5/SCK', type: 'spi_sck', gpio: 7, fiveVoltTolerant: true },
+    { id: 'PC4', label: '14 PC4/A2', type: 'adc', gpio: 6, adc: 2, arduinoName: 'A2' },
+    { id: 'PC3', label: '13 PC3/T1CH3', type: 'pwm', gpio: 5 },
+    { id: 'PC2', label: '12 PC2/SCL', type: 'i2c_scl', gpio: 4, fiveVoltTolerant: true },
+    { id: 'PC1', label: '11 PC1/SDA', type: 'i2c_sda', gpio: 3, fiveVoltTolerant: true },
+  ],
+  36,
+  18
+);
+
+const esp8266Layout = dualHeaderPins(
+  [
+    { id: 'A0', label: 'A0/ADC0', type: 'adc', gpio: 17, adc: 0 },
+    { id: 'RSV', label: 'RSV', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GPIO10', label: 'SD3/G10', type: 'gpio', gpio: 10 },
+    { id: 'GPIO9', label: 'SD2/G9', type: 'gpio', gpio: 9 },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'VIN', label: 'VIN/5V', type: 'vcc' },
+  ],
+  [
+    { id: 'GPIO16', label: 'D0/G16', type: 'gpio', gpio: 16 },
+    { id: 'GPIO5', label: 'D1/G5 SCL', type: 'i2c_scl', gpio: 5 },
+    { id: 'GPIO4', label: 'D2/G4 SDA', type: 'i2c_sda', gpio: 4 },
+    { id: 'GPIO0', label: 'D3/G0', type: 'gpio', gpio: 0, strappingNote: 'Boot strapping pin' },
+    { id: 'GPIO2', label: 'D4/G2 LED', type: 'gpio', gpio: 2, strappingNote: 'Boot strapping pin' },
+    { id: 'GPIO14', label: 'D5/G14 SCK', type: 'spi_sck', gpio: 14 },
+    { id: 'GPIO12', label: 'D6/G12 MISO', type: 'spi_miso', gpio: 12 },
+    { id: 'GPIO13', label: 'D7/G13 MOSI', type: 'spi_mosi', gpio: 13 },
+    { id: 'GPIO15', label: 'D8/G15 CS', type: 'spi_cs', gpio: 15 },
+    { id: 'GPIO3', label: 'RX/G3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO1', label: 'TX/G1', type: 'uart_tx', gpio: 1 },
+  ],
+  36,
+  18
+);
+
+
+/** WEMOS D1 mini: 2 x 8 header, schematic V3.0.0 P1 (RST A0 D0 D5 D6 D7 D8 3V3 / TX RX D1 D2 D3 D4 GND 5V). The 5V pin keeps the id VIN so saved wires stay connected. */
+const d1MiniLayout = dualHeaderPins(
+  [
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'A0', label: 'A0/ADC0', type: 'adc', gpio: 17, adc: 0 },
+    { id: 'GPIO16', label: 'D0/G16', type: 'gpio', gpio: 16 },
+    { id: 'GPIO14', label: 'D5/G14 SCK', type: 'spi_sck', gpio: 14 },
+    { id: 'GPIO12', label: 'D6/G12 MISO', type: 'spi_miso', gpio: 12 },
+    { id: 'GPIO13', label: 'D7/G13 MOSI', type: 'spi_mosi', gpio: 13 },
+    { id: 'GPIO15', label: 'D8/G15 CS', type: 'spi_cs', gpio: 15 },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+  ],
+  [
+    { id: 'GPIO1', label: 'TX/G1', type: 'uart_tx', gpio: 1 },
+    { id: 'GPIO3', label: 'RX/G3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO5', label: 'D1/G5 SCL', type: 'i2c_scl', gpio: 5 },
+    { id: 'GPIO4', label: 'D2/G4 SDA', type: 'i2c_sda', gpio: 4 },
+    { id: 'GPIO0', label: 'D3/G0', type: 'gpio', gpio: 0, strappingNote: 'Boot strapping pin' },
+    { id: 'GPIO2', label: 'D4/G2 LED', type: 'gpio', gpio: 2, strappingNote: 'Boot strapping pin' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: '5V', type: 'vcc' },
+  ],
+  36,
+  18
+);
+
+/** LOLIN32 v1.0.0, schematic headers P2 (16) and P3 (20). Ids follow the generic ESP32 ids (GPIOn, VP, VN, EN, VIN for the 5V pin); repeated supply pins get _2/_3 or a number. */
+const lolin32Layout = dualHeaderPins(
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'VP', label: 'VP/GPIO36', type: 'adc', gpio: 36, adc: 0, inputOnly: true },
+    { id: 'VN', label: 'VN/GPIO39', type: 'adc', gpio: 39, adc: 3, inputOnly: true },
+    { id: 'GPIO32', label: 'G32/ADC4', type: 'adc', gpio: 32, adc: 4 },
+    { id: 'GPIO33', label: 'G33/ADC5', type: 'adc', gpio: 33, adc: 5 },
+    { id: 'GPIO34', label: 'G34 (In)', type: 'adc', gpio: 34, adc: 6, inputOnly: true },
+    { id: 'GPIO35', label: 'G35 (In)', type: 'adc', gpio: 35, adc: 7, inputOnly: true },
+    { id: 'GPIO25', label: 'G25/DAC1', type: 'gpio', gpio: 25 },
+    { id: 'GPIO26', label: 'G26/DAC2', type: 'gpio', gpio: 26 },
+    { id: 'GPIO27', label: 'G27', type: 'gpio', gpio: 27 },
+    { id: 'GPIO14', label: 'G14', type: 'gpio', gpio: 14 },
+    { id: 'GPIO12', label: 'G12 (Boot)', type: 'gpio', gpio: 12, strappingNote: 'MTDI strapping pin: avoid pull-up at boot' },
+    { id: 'GPIO13', label: 'G13', type: 'gpio', gpio: 13 },
+    { id: 'VIN', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+  ],
+  [
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'GPIO1', label: 'TX0/G1', type: 'uart_tx', gpio: 1 },
+    { id: 'GPIO3', label: 'RX0/G3', type: 'uart_rx', gpio: 3 },
+    { id: '3V3_2', label: '3V3', type: 'vcc' },
+    { id: 'GPIO22', label: 'G22/SCL', type: 'i2c_scl', gpio: 22 },
+    { id: 'GPIO21', label: 'G21/SDA', type: 'i2c_sda', gpio: 21 },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'GND4', label: 'GND', type: 'gnd' },
+    { id: 'GPIO19', label: 'G19/MISO', type: 'spi_miso', gpio: 19 },
+    { id: 'GPIO23', label: 'G23/MOSI', type: 'spi_mosi', gpio: 23 },
+    { id: 'GPIO18', label: 'G18/SCK', type: 'spi_sck', gpio: 18 },
+    { id: 'GPIO5', label: 'G5/CS (LED)', type: 'spi_cs', gpio: 5, strappingNote: 'Strapping pin (SDIO timing); the on-board LED is on this pin (lights when LOW)' },
+    { id: '3V3_3', label: '3V3', type: 'vcc' },
+    { id: 'GPIO17', label: 'G17/TX2', type: 'uart_tx', gpio: 17 },
+    { id: 'GPIO16', label: 'G16/RX2', type: 'uart_rx', gpio: 16 },
+    { id: 'GPIO4', label: 'G4', type: 'gpio', gpio: 4 },
+    { id: 'GPIO0', label: 'G0 (Boot)', type: 'gpio', gpio: 0, strappingNote: 'Strapping pin: LOW at reset selects UART download' },
+    { id: 'GND5', label: 'GND', type: 'gnd' },
+    { id: 'GPIO2', label: 'G2', type: 'gpio', gpio: 2, strappingNote: 'Strapping pin: LOW for UART download' },
+    { id: 'GPIO15', label: 'G15', type: 'gpio', gpio: 15, strappingNote: 'Strapping pin: controls boot ROM log' },
+  ],
+  36,
+  17
+);
+
+/** LOLIN32 Lite. UNVERIFIED: the pin set (third-party espboards.dev list) and the order (no vendor schematic found). Bus pins follow the arduino-esp32 variant (SDA 19, SCL 23, SS 5, MOSI 23, MISO 19, SCK 18, LED 22). */
+const lolin32LiteLayout = dualHeaderPins(
+  [
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'GPIO0', label: 'G0 (Boot)', type: 'gpio', gpio: 0, strappingNote: 'Strapping pin: LOW at reset selects UART download' },
+    { id: 'GPIO2', label: 'G2', type: 'gpio', gpio: 2, strappingNote: 'Strapping pin: LOW for UART download' },
+    { id: 'GPIO4', label: 'G4', type: 'gpio', gpio: 4 },
+    { id: 'GPIO5', label: 'G5/SS', type: 'spi_cs', gpio: 5, strappingNote: 'Strapping pin (SDIO timing)' },
+    { id: 'GPIO12', label: 'G12 (Boot)', type: 'gpio', gpio: 12, strappingNote: 'MTDI strapping pin: avoid pull-up at boot' },
+    { id: 'GPIO13', label: 'G13', type: 'gpio', gpio: 13 },
+    { id: 'GPIO14', label: 'G14', type: 'gpio', gpio: 14 },
+    { id: 'GPIO15', label: 'G15', type: 'gpio', gpio: 15, strappingNote: 'Strapping pin: controls boot ROM log' },
+    { id: 'GPIO16', label: 'G16', type: 'gpio', gpio: 16 },
+    { id: 'GPIO17', label: 'G17', type: 'gpio', gpio: 17 },
+    { id: 'GPIO18', label: 'G18/SCK', type: 'spi_sck', gpio: 18 },
+  ],
+  [
+    { id: 'GPIO19', label: 'G19/SDA/MISO', type: 'i2c_sda', gpio: 19 },
+    { id: 'GPIO22', label: 'G22 (LED)', type: 'gpio', gpio: 22 },
+    { id: 'GPIO23', label: 'G23/SCL/MOSI', type: 'i2c_scl', gpio: 23 },
+    { id: 'GPIO25', label: 'G25/DAC1', type: 'gpio', gpio: 25 },
+    { id: 'GPIO26', label: 'G26/DAC2', type: 'gpio', gpio: 26 },
+    { id: 'GPIO27', label: 'G27', type: 'gpio', gpio: 27 },
+    { id: 'GPIO32', label: 'G32/ADC4', type: 'adc', gpio: 32, adc: 4 },
+    { id: 'GPIO33', label: 'G33/ADC5', type: 'adc', gpio: 33, adc: 5 },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'GPIO34', label: 'G34 (In)', type: 'adc', gpio: 34, adc: 6, inputOnly: true },
+    { id: 'GPIO35', label: 'G35 (In)', type: 'adc', gpio: 35, adc: 7, inputOnly: true },
+    { id: 'VP', label: 'VP/GPIO36', type: 'adc', gpio: 36, adc: 0, inputOnly: true },
+    { id: 'VN', label: 'VN/GPIO39', type: 'adc', gpio: 39, adc: 3, inputOnly: true },
+  ],
+  36,
+  17
+);
+
+/** ESP32-S3 N16R8 modules: 16 MB quad flash + 8 MB octal PSRAM. GPIO35/36/37 are wired to the octal PSRAM and are not usable. */
+const S3_OCTAL_PSRAM_GPIOS = new Set([35, 36, 37]);
+function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<number, string> = {}): PinDef[] {
+  return esp32S3Layout.pins.map((p) => {
+    const g = p.gpioNumber;
+    if (g === undefined) return p;
+    const reserved = S3_OCTAL_PSRAM_GPIOS.has(g);
+    return {
+      ...p,
+      label: labels[g] ?? p.label,
+      strappingNote: reserved ? 'Reserved: octal PSRAM (N16R8) - do not use' : (notes[g] ?? p.strappingNote),
+    };
+  });
+}
+
+// ESP32-S3-CAM (Freenove ESP32-S3-WROOM, FNK0085): the board has its OWN 20-pin-per-side
+// header - one 3V3, 5V at bottom left, single GND bottom right - NOT the 22-pin DevKitC-1
+// arrangement. Camera DVP (CAMERA_MODEL_ESP32S3_EYE map), on-board microSD slot and LEDs
+// are annotated on their pins. Sources: Freenove ESP32S3_Pinout.png (maker repo),
+// tinkered.ai/components/esp32-s3-wroom-freenove (pin table), aloseed.com DevKitC-1 comparison.
+const camNote = (fn: string) => `Wired on-board to camera ${fn} (usable as GPIO when the camera is off)`;
+/**
+ * ESP32-P4-Function-EV-Board header J1, 40 pins numbered 1..40 as in the user guides (v1.5.2 and v1.4 Header Block tables).
+ * Odd numbers on the left and even on the right is the usual 2x20 header placement; the guides give only the numbering, so the
+ * left/right placement is UNVERIFIED. v1.5.2 has pins 27 and 28 as NC; v1.4 has GPIO24 and GPIO25 there.
+ */
+function p4HeaderPins(pin27: number | null, pin28: number | null) {
+  const nc = (n: number) => ({ id: `NC${n}`, label: 'NC', type: 'passive' as PinType });
+  const g = (n: number, extra: { type?: PinType; strappingNote?: string } = {}) => ({ id: `GPIO${n}`, label: `GPIO${n}`, type: (extra.type ?? 'gpio') as PinType, gpio: n, strappingNote: extra.strappingNote });
+  const xtal32 = 'No connection by default: needs R61 and R59 moved to R199 and R197 (disables XTAL_32K)';
+  const sdpwr = 'No connection by default: needs R231 moved to R100 (disables SD_PWRn)';
+  const counts: Record<string, number> = {};
+  const named = (base: string, type: PinType) => { counts[base] = (counts[base] ?? 0) + 1; return { id: counts[base] === 1 ? base : `${base}${counts[base]}`, label: base, type }; };
+  const header = [
+    named('3V3', 'vcc'), named('5V', 'vcc'), g(7), named('5V', 'vcc'), g(8), named('GND', 'gnd'), g(23), g(37, { type: 'uart_tx' }), named('GND', 'gnd'), g(38, { type: 'uart_rx' }),
+    g(21), g(22), g(20), named('GND', 'gnd'), g(6), g(5), named('3V3', 'vcc'), g(4), g(3), named('GND', 'gnd'),
+    g(2), g(1, { strappingNote: xtal32 }), g(0, { strappingNote: xtal32 }), g(36), named('GND', 'gnd'), g(32), pin27 === null ? nc(27) : g(pin27), pin28 === null ? nc(28) : g(pin28), g(33), named('GND', 'gnd'),
+    g(26), g(54), g(48), named('GND', 'gnd'), g(53), g(46), g(47), g(27), named('GND', 'gnd'), g(45, { strappingNote: sdpwr }),
+  ];
+  return dualHeaderPins(header.filter((_, i) => i % 2 === 0), header.filter((_, i) => i % 2 === 1));
+}
+const p4Layout = p4HeaderPins(null, null);
+const p4LayoutV14 = p4HeaderPins(24, 25);
+const P4_REVISIONS: BoardRevision[] = [
+  { id: 'v1.5.2', label: 'v1.5.2 (current; GPIO24 and GPIO25 not on the header)', labelAr: 'النسخة v1.5.2 (الحالية؛ GPIO24 و GPIO25 غير موجودين في الهيدر)' },
+  { id: 'v1.4', label: 'v1.4 (GPIO24 and GPIO25 on the header)', labelAr: 'النسخة v1.4 (GPIO24 و GPIO25 موجودان في الهيدر)', pins: p4LayoutV14.pins },
+];
+
+/** DevKitC-1 user guide, Hardware Revision Details: the initial version has the RGB LED on GPIO48, v1.1 on GPIO38. */
+const DEVKITC1_REVISIONS: BoardRevision[] = [
+  { id: 'initial', label: 'Initial version (RGB LED on GPIO48)', labelAr: 'النسخة الأولى (الـ LED الملوّن على GPIO48)', builtInLedGpio: 48 },
+  { id: 'v1.1', label: 'v1.1 (RGB LED on GPIO38)', labelAr: 'النسخة v1.1 (الـ LED الملوّن على GPIO38)', builtInLedGpio: 38 },
+];
+
+/** Text of the revision selector in Board options. */
+export const REVISION_TEXT = {
+  EN: { title: 'Board revision (vendor hardware versions)', note: 'Takes effect the next time the simulation starts.', dflt: 'default' },
+  AR: { title: 'نسخة اللوحة (إصدارات العتاد من الشركة المصنّعة)', note: 'يسري التغيير عند بدء المحاكاة في المرة القادمة.', dflt: 'الافتراضي' },
+} as const;
+
+/**
+ * micro:bit edge connector, from the micro:bit "Edge connector and pinout" page (table 1 = V2, nRF52833; table 2 = V1, nRF51822).
+ * Pins are named by their micro:bit number (P0..P16, P19, P20); the strip order is NOT the physical edge order (UNVERIFIED), the
+ * list is drawn in pin-number order.
+ */
+function microbitLayout(v: 'v1' | 'v2') {
+  const mcu: Record<number, string> = v === 'v2'
+    ? { 0: 'P0.02', 1: 'P0.03', 2: 'P0.04', 3: 'P0.31', 4: 'P0.28', 5: 'P0.14', 6: 'P1.05', 7: 'P0.11', 8: 'P0.10', 9: 'P0.09', 10: 'P0.30', 11: 'P0.23', 12: 'P0.12', 13: 'P0.17', 14: 'P0.01', 15: 'P0.13', 16: 'P1.02', 19: 'P0.26', 20: 'P1.00' }
+    : { 0: 'P0.03', 1: 'P0.02', 2: 'P0.01', 3: 'P0.04', 4: 'P0.05', 5: 'P0.17', 6: 'P0.12', 7: 'P0.11', 8: 'P0.18', 9: 'P0.10', 10: 'P0.06', 11: 'P0.26', 12: 'P0.20', 13: 'P0.23', 14: 'P0.22', 15: 'P0.21', 16: 'P0.16', 19: 'P0.00', 20: 'P0.30' };
+  const led: Record<number, number> = v === 'v2' ? { 3: 3, 4: 1, 6: 4, 7: 2, 10: 5 } : { 3: 1, 4: 2, 6: 9, 7: 8, 9: 7, 10: 3 };
+  const typeOf = (n: number): PinType => (n === 13 ? 'spi_sck' : n === 14 ? 'spi_miso' : n === 15 ? 'spi_mosi' : n === 19 ? 'i2c_scl' : n === 20 ? 'i2c_sda' : [0, 1, 2, 3, 4, 10].includes(n) ? 'adc' : 'gpio');
+  const specs: Array<{ id: string; label: string; type: PinType; gpio?: number; adc?: number; strappingNote?: string }> = Object.keys(mcu).map(Number).map((n) => {
+    const notes = [`nRF pin ${mcu[n]}`];
+    if (led[n]) notes.push(`shared with the LED display column ${led[n]}: use with caution`);
+    if (n === 5) notes.push('Button A');
+    if (n === 11) notes.push('Button B');
+    if (n === 12) notes.push('accessibility mode pin: use with caution');
+    if (v === 'v2' && n === 8) notes.push('can be configured as NFC2 (off by default)');
+    if (v === 'v2' && n === 9) notes.push('can be configured as NFC1 (off by default); V2 no longer shares it with the matrix');
+    return { id: `P${n}`, label: `P${n}`, type: typeOf(n), gpio: n, adc: [0, 1, 2, 3, 4, 10].includes(n) ? n : undefined, strappingNote: notes.join('. ') };
+  });
+  specs.push({ id: '3V', label: '3V', type: 'vcc' }, { id: 'GND', label: 'GND', type: 'gnd' });
+  const half = Math.ceil(specs.length / 2);
+  return dualHeaderPins(specs.slice(0, half), specs.slice(half));
+}
+const microbitV2Layout = microbitLayout('v2');
+const microbitV1Layout = microbitLayout('v1');
+
+/** UNIHIKER M10 edge connector (micro:bit-compatible numbering): P0..P16, P19, P20, 3V3, GND. Pin functions from the M10 schematic and the PinPong docs, see src/__tests__/unihikerBoard.test.ts. */
+function unihikerLayout() {
+  const pwm = [0, 2, 3, 8, 9, 10, 16];
+  const typeOf = (n: number): PinType => (n === 13 ? 'spi_sck' : n === 14 ? 'spi_miso' : n === 15 ? 'spi_mosi' : n === 19 ? 'i2c_scl' : n === 20 ? 'i2c_sda' : [0, 1, 2, 3, 4, 10].includes(n) ? 'adc' : 'gpio');
+  const edge = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20];
+  const specs: Array<{ id: string; label: string; type: PinType; gpio?: number; adc?: number; strappingNote?: string }> = edge.map((n) => {
+    const notes: string[] = [];
+    if ([0, 1, 2, 3, 4, 10].includes(n)) notes.push('12-bit ADC');
+    if (pwm.includes(n)) notes.push('10-bit PWM');
+    if (n === 8 || n === 9) notes.push('PWM channel shared in the P8/P9 group: not usable together with the P2/P10 group');
+    if (n === 2 || n === 10) notes.push('PWM channel shared in the P2/P10 group: not usable together with the P8/P9 group');
+    if (n === 0) notes.push('UART RX');
+    if (n === 3) notes.push('UART TX');
+    if (n === 1) notes.push('SPI0 SCK');
+    if (n === 10) notes.push('SPI0 MISO');
+    if (n === 2) notes.push('SPI0 MOSI');
+    if (n === 13) notes.push('SPI1 SCK');
+    if (n === 14) notes.push('SPI1 MISO');
+    if (n === 15) notes.push('SPI1 MOSI');
+    if (n === 19) notes.push('I2C SCL');
+    if (n === 20) notes.push('I2C SDA');
+    if (n === 5) notes.push('Button A');
+    if (n === 11) notes.push('Button B');
+    return { id: `P${n}`, label: `P${n}`, type: typeOf(n), gpio: n, adc: [0, 1, 2, 3, 4, 10].includes(n) ? n : undefined, strappingNote: notes.join('. ') || undefined };
+  });
+  specs.push({ id: '3V3', label: '3V3', type: 'vcc' }, { id: 'GND', label: 'GND', type: 'gnd' });
+  const half = Math.ceil(specs.length / 2);
+  return dualHeaderPins(specs.slice(0, half), specs.slice(half));
+}
+const unihikerLayoutDef = unihikerLayout();
+
+const esp32S3CamLayout = dualHeaderPins(
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'GPIO4', label: 'GPIO4/A3', type: 'adc', gpio: 4, adc: 3, strappingNote: camNote('SIOD (SCCB SDA)') },
+    { id: 'GPIO5', label: 'GPIO5/A4', type: 'adc', gpio: 5, adc: 4, strappingNote: camNote('SIOC (SCCB SCL)') },
+    { id: 'GPIO6', label: 'GPIO6/A5', type: 'adc', gpio: 6, adc: 5, strappingNote: camNote('VSYNC') },
+    { id: 'GPIO7', label: 'GPIO7/A6', type: 'adc', gpio: 7, adc: 6, strappingNote: camNote('HREF') },
+    { id: 'GPIO15', label: 'GPIO15', type: 'gpio', gpio: 15, strappingNote: camNote('XCLK') },
+    { id: 'GPIO16', label: 'GPIO16', type: 'gpio', gpio: 16, strappingNote: camNote('Y9') },
+    { id: 'GPIO17', label: 'GPIO17', type: 'gpio', gpio: 17, strappingNote: camNote('Y8') },
+    { id: 'GPIO18', label: 'GPIO18', type: 'gpio', gpio: 18, strappingNote: camNote('Y7') },
+    { id: 'GPIO8', label: 'GPIO8/SDA', type: 'i2c_sda', gpio: 8, adc: 7, strappingNote: `Default I2C SDA. ${camNote('Y4')}` },
+    { id: 'GPIO3', label: 'GPIO3', type: 'gpio', gpio: 3, strappingNote: 'JTAG strapping pin' },
+    { id: 'GPIO46', label: 'GPIO46', type: 'gpio', gpio: 46, strappingNote: 'Boot strapping pin' },
+    { id: 'GPIO9', label: 'GPIO9/SCL', type: 'i2c_scl', gpio: 9, strappingNote: `Default I2C SCL. ${camNote('Y3')}` },
+    { id: 'GPIO10', label: 'GPIO10/CS', type: 'spi_cs', gpio: 10, strappingNote: camNote('Y5') },
+    { id: 'GPIO11', label: 'GPIO11/MOSI', type: 'spi_mosi', gpio: 11, strappingNote: camNote('Y2') },
+    { id: 'GPIO12', label: 'GPIO12/SCK', type: 'spi_sck', gpio: 12, strappingNote: camNote('Y6') },
+    { id: 'GPIO13', label: 'GPIO13/MISO', type: 'spi_miso', gpio: 13, strappingNote: camNote('PCLK') },
+    { id: 'GPIO14', label: 'GPIO14', type: 'gpio', gpio: 14 },
+    { id: '5V', label: '5V/VIN', type: 'vcc' },
+  ],
+  [
+    { id: 'TX', label: 'TX/G43', type: 'uart_tx', gpio: 43 },
+    { id: 'RX', label: 'RX/G44', type: 'uart_rx', gpio: 44 },
+    { id: 'GPIO1', label: 'GPIO1/A0', type: 'adc', gpio: 1, adc: 0 },
+    { id: 'GPIO2', label: 'GPIO2/A1', type: 'adc', gpio: 2, adc: 1, strappingNote: 'On-board user LED' },
+    { id: 'GPIO42', label: 'GPIO42', type: 'gpio', gpio: 42 },
+    { id: 'GPIO41', label: 'GPIO41', type: 'gpio', gpio: 41 },
+    { id: 'GPIO40', label: 'GPIO40/SD_D0', type: 'gpio', gpio: 40, strappingNote: 'On-board microSD slot (SD_MMC D0)' },
+    { id: 'GPIO39', label: 'GPIO39/SD_CLK', type: 'gpio', gpio: 39, strappingNote: 'On-board microSD slot (SD_CLK)' },
+    { id: 'GPIO38', label: 'GPIO38/SD_CMD', type: 'gpio', gpio: 38, strappingNote: 'On-board microSD slot (SD_CMD)' },
+    { id: 'GPIO37', label: 'GPIO37', type: 'gpio', gpio: 37, strappingNote: 'Reserved: octal PSRAM (N16R8) - do not use' },
+    { id: 'GPIO36', label: 'GPIO36', type: 'gpio', gpio: 36, strappingNote: 'Reserved: octal PSRAM (N16R8) - do not use' },
+    { id: 'GPIO35', label: 'GPIO35', type: 'gpio', gpio: 35, strappingNote: 'Reserved: octal PSRAM (N16R8) - do not use' },
+    { id: 'GPIO0', label: 'GPIO0/BOOT', type: 'gpio', gpio: 0, strappingNote: 'Boot button strapping pin' },
+    { id: 'GPIO45', label: 'GPIO45', type: 'gpio', gpio: 45, strappingNote: 'VDD_SPI voltage strapping pin' },
+    { id: 'GPIO48', label: 'GPIO48/RGB', type: 'gpio', gpio: 48, strappingNote: 'On-board WS2812 flash LED' },
+    { id: 'GPIO47', label: 'GPIO47', type: 'gpio', gpio: 47 },
+    { id: 'GPIO21', label: 'GPIO21', type: 'gpio', gpio: 21 },
+    { id: 'GPIO20', label: 'GPIO20/D+', type: 'gpio', gpio: 20, strappingNote: 'Native USB D+' },
+    { id: 'GPIO19', label: 'GPIO19/D-', type: 'gpio', gpio: 19, strappingNote: 'Native USB D-' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  15
+);
+/** AI-Thinker ESP32-CAM (OV2640). */
+const AI_THINKER_CAMERA: CameraSpec = {
+  sensor: 'OV2640', pid: 0x26, ver: 0x42, flashLedGpio: 4,
+  pins: { pwdn: 32, reset: -1, xclk: 0, siod: 26, sioc: 27, d0: 5, d1: 18, d2: 19, d3: 21, d4: 36, d5: 39, d6: 34, d7: 35, vsync: 25, href: 23, pclk: 22 },
+};
+/** ESP32-S3-CAM N16R8, Freenove / Keyestudio mapping (OV2640). */
+const S3_CAM_CAMERA: CameraSpec = {
+  sensor: 'OV2640', pid: 0x26, ver: 0x42,
+  pins: { pwdn: -1, reset: -1, xclk: 15, siod: 4, sioc: 5, d0: 11, d1: 9, d2: 8, d3: 10, d4: 12, d5: 18, d6: 17, d7: 16, vsync: 6, href: 7, pclk: 13 },
+};
+
+export const MCU_CATALOG: BoardDefinition[] = [
+  // ---- AVR FAMILY (12) ----
+  uno,
+  {
+    kind: 'arduino-nano',
+    name: 'Arduino Nano V3',
+    shortName: 'Nano V3',
+    family: 'avr8',
+    familyLabel: 'AVR8 (ATmega)',
+    cpu: 'ATmega328P (8-bit AVR)',
+    clockMhz: 16,
+    flashKb: 32,
+    ramKb: 2,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 176,
+    height: nanoLayout.height,
+    bodyColor: '#0e4c66',
+    accentColor: '#38bdf8',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: uno.datasheetUrl,
+    specs: { CPU: 'ATmega328P', Clock: '16 MHz', Flash: '32 KB', SRAM: '2 KB', Logic: '5.0V' },
+    pins: nanoLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 13,
+  },
+  {
+    kind: 'arduino-mega',
+    name: 'Arduino Mega 2560 R3',
+    shortName: 'Mega 2560',
+    family: 'avr8',
+    familyLabel: 'AVR8 (ATmega)',
+    cpu: 'ATmega2560 (8-bit AVR)',
+    clockMhz: 16,
+    flashKb: 256,
+    ramKb: 8,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 248,
+    height: megaLayout.height,
+    bodyColor: '#0f5c6e',
+    accentColor: '#2dd4bf',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/devicedoc/atmel-2549-8-bit-avr-microcontroller-atmega640-1280-1281-2560-2561_datasheet.pdf',
+    specs: { CPU: 'ATmega2560', Clock: '16 MHz', Flash: '256 KB', SRAM: '8 KB', UARTs: '4x Hardware' },
+    pins: megaLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 13,
+  },
+  makeUnoBoard(
+    'arduino-leonardo',
+    'Arduino Leonardo (ATmega32U4)',
+    'Leonardo',
+    'avr8',
+    'AVR8 (ATmega)',
+    'ATmega32U4 (Native USB)',
+    16,
+    32,
+    2.5,
+    5.0,
+    '#164e63',
+    '#22d3ee',
+    ['arduino', 'avrc', 'hex'],
+    'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7766-8-bit-AVR-ATmega16U4-32U4_Datasheet.pdf'
+  ),
+  {
+    kind: 'arduino-pro-mini-5v',
+    name: 'Arduino Pro Mini (5V / 16MHz)',
+    shortName: 'Pro Mini 5V',
+    family: 'avr8',
+    familyLabel: 'AVR8 (ATmega)',
+    cpu: 'ATmega328P',
+    clockMhz: 16,
+    flashKb: 32,
+    ramKb: 2,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 170,
+    height: proMiniLayout.height,
+    bodyColor: '#1e3a8a',
+    accentColor: '#60a5fa',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: uno.datasheetUrl,
+    specs: { CPU: 'ATmega328P', Clock: '16 MHz', Flash: '32 KB', Logic: '5.0V' },
+    pins: proMiniLayout.pins,
+    builtInLedGpio: 13,
+  },
+  {
+    kind: 'arduino-pro-mini-3v3',
+    name: 'Arduino Pro Mini (3.3V / 8MHz)',
+    shortName: 'Pro Mini 3.3V',
+    family: 'avr8',
+    familyLabel: 'AVR8 (ATmega)',
+    cpu: 'ATmega328P',
+    clockMhz: 8,
+    flashKb: 32,
+    ramKb: 2,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 170,
+    height: proMiniLayout.height,
+    bodyColor: '#1e3a8a',
+    accentColor: '#93c5fd',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: uno.datasheetUrl,
+    specs: { CPU: 'ATmega328P', Clock: '8 MHz', Flash: '32 KB', Logic: '3.3V' , 'Pinout source': 'SparkFun 5V/16MHz datasheet; the 3.3V/8MHz board is stated to be the same PCB (SparkFun repo README), its own sheet was not opened'},
+    pins: proMiniLayout.pins,
+    builtInLedGpio: 13,
+  },
+  {
+    kind: 'atmega328p-dip28',
+    name: 'ATmega328P Bare MCU (DIP-28)',
+    shortName: 'ATmega328P',
+    family: 'avr8',
+    familyLabel: 'AVR8 Bare MCU',
+    cpu: 'ATmega328P DIP-28',
+    clockMhz: 16,
+    flashKb: 32,
+    ramKb: 2,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 172,
+    height: atmega328DipLayout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#94a3b8',
+    supportedLanguages: ['avrc', 'arduino', 'hex'],
+    defaultLanguage: 'avrc',
+    datasheetUrl: uno.datasheetUrl,
+    specs: { Package: 'PDIP-28', Flash: '32 KB', EEPROM: '1 KB', Logic: '1.8V–5.5V' },
+    pins: atmega328DipLayout.pins,
+    isBareMcu: true,
+  },
+  {
+    kind: 'atmega32a-dip40',
+    name: 'ATmega32A Bare MCU (DIP-40)',
+    shortName: 'ATmega32A',
+    family: 'avr8',
+    familyLabel: 'AVR8 Bare MCU',
+    cpu: 'ATmega32A DIP-40',
+    clockMhz: 16,
+    flashKb: 32,
+    ramKb: 2,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 186,
+    height: atmega32Dip40Layout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#cbd5e1',
+    supportedLanguages: ['avrc', 'arduino', 'hex'],
+    defaultLanguage: 'avrc',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega32A-DataSheet-Complete-DS40002072A.pdf',
+    specs: { Package: 'PDIP-40', Ports: 'PORTA/B/C/D', Flash: '32 KB', Logic: '5.0V' },
+    pins: atmega32Dip40Layout.pins,
+    isBareMcu: true,
+  },
+  {
+    kind: 'atmega16a-dip40',
+    name: 'ATmega16A Bare MCU (DIP-40)',
+    shortName: 'ATmega16A',
+    family: 'avr8',
+    familyLabel: 'AVR8 Bare MCU',
+    cpu: 'ATmega16A DIP-40',
+    clockMhz: 16,
+    flashKb: 16,
+    ramKb: 1,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 186,
+    height: atmega32Dip40Layout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#94a3b8',
+    supportedLanguages: ['avrc', 'arduino', 'hex'],
+    defaultLanguage: 'avrc',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-8154-8-bit-AVR-ATmega16A_Datasheet.pdf',
+    specs: { Package: 'PDIP-40', Flash: '16 KB', SRAM: '1 KB', Logic: '5.0V' },
+    pins: atmega32Dip40Layout.pins,
+    isBareMcu: true,
+  },
+  {
+    kind: 'attiny85-dip8',
+    name: 'ATtiny85 Bare MCU (DIP-8)',
+    shortName: 'ATtiny85',
+    family: 'avr8',
+    familyLabel: 'AVR8 Bare MCU',
+    cpu: 'ATtiny85 8-bit AVR',
+    clockMhz: 8,
+    flashKb: 8,
+    ramKb: 0.5,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 146,
+    height: attiny85Layout.height,
+    bodyColor: '#1f2937',
+    accentColor: '#fbbf24',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2586-AVR-8-bit-Microcontroller-ATtiny25-ATtiny45-ATtiny85_Datasheet.pdf',
+    specs: { Package: 'PDIP-8', Flash: '8 KB', SRAM: '512 B', Logic: '2.7V–5.5V' },
+    pins: attiny85Layout.pins,
+    isBareMcu: true,
+    builtInLedGpio: 0,
+  },
+  {
+    kind: 'attiny84-dip14',
+    name: 'ATtiny84 Bare MCU (DIP-14)',
+    shortName: 'ATtiny84',
+    family: 'avr8',
+    familyLabel: 'AVR8 Bare MCU',
+    cpu: 'ATtiny84 8-bit AVR',
+    clockMhz: 8,
+    flashKb: 8,
+    ramKb: 0.5,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 158,
+    height: attiny84Layout.height,
+    bodyColor: '#1f2937',
+    accentColor: '#f59e0b',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/doc8006.pdf',
+    specs: { Package: 'PDIP-14', Flash: '8 KB', SRAM: '512 B', Logic: '1.8V–5.5V' },
+    pins: attiny84Layout.pins,
+    isBareMcu: true,
+  },
+  {
+    kind: 'attiny2313-dip20',
+    name: 'ATtiny2313A Bare MCU (DIP-20)',
+    shortName: 'ATtiny2313A',
+    family: 'avr8',
+    familyLabel: 'AVR8 Bare MCU',
+    cpu: 'ATtiny2313A AVR',
+    clockMhz: 20,
+    flashKb: 2,
+    ramKb: 0.125,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 162,
+    height: attiny2313Layout.height,
+    bodyColor: '#1f2937',
+    accentColor: '#d97706',
+    supportedLanguages: ['avrc', 'hex'],
+    defaultLanguage: 'avrc',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/doc8246.pdf',
+    specs: { Package: 'PDIP-20', Flash: '2 KB', SRAM: '128 B', Logic: '5.0V', 'On-board LED': 'none (bare chip). A sketch that uses LED_BUILTIN gets a no-on-board-LED notice and nothing is driven. digitalWrite on any number that is not a pin of this chip is silent', 'Pinout source': 'Microchip doc8246 Figure 1-1. No ADC. UNVERIFIED: the simulator pin numbers (PA0-2 = 0-2, PB = 8-15, PD = 16-22) are a port-order convention, not an Arduino core numbering' },
+    pins: attiny2313Layout.pins,
+    isBareMcu: true,
+  },
+
+  // ---- ARM FAMILY (17) ----
+  {
+    kind: 'rp2040-pico',
+    name: 'Raspberry Pi Pico (RP2040)',
+    shortName: 'Pi Pico',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0+',
+    cpu: 'RP2040 Dual Cortex-M0+',
+    clockMhz: 133,
+    flashKb: 2048,
+    ramKb: 264,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: picoLayout.height,
+    bodyColor: '#14532d',
+    accentColor: '#4ade80',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf',
+    specs: { CPU: 'Dual Cortex-M0+', Clock: '133 MHz', Flash: '2 MB', SRAM: '264 KB', Logic: '3.3V' },
+    pins: picoLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 25,
+    internalLed: { gpio: 25, name: 'GPIO25', label: 'On-board LED (GPIO25, not on the header)', labelAr: 'الـ LED المدمج (GPIO25، غير موجود في الهيدر)', aliases: ['LED', 'GPIO25', 'GP25'] },
+  },
+  {
+    kind: 'rp2040-pico-w',
+    name: 'Raspberry Pi Pico W (Wi-Fi + BLE)',
+    shortName: 'Pi Pico W',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0+',
+    cpu: 'RP2040 + CYW43439 Wi-Fi',
+    clockMhz: 133,
+    flashKb: 2048,
+    ramKb: 264,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: picoLayout.height,
+    bodyColor: '#166534',
+    accentColor: '#86efac',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf',
+    specs: { CPU: 'Dual Cortex-M0+', Wireless: 'Wi-Fi 4 + BLE 5.2', Flash: '2 MB', Logic: '3.3V', LED: 'On the Wi-Fi chip (WL_GPIO0), not on an RP2040 pin', 'LED_BUILTIN value': 'Simulator-internal (100), UNVERIFIED against the real arduino-pico core' },
+    pins: picoLayout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    // The user LED is WL_GPIO0 on the wireless chip (Pico W datasheet); GPIO25 there is the wireless SPI chip select. 100 is the simulator's own number for it.
+    internalLed: { gpio: 100, name: 'WL_GPIO0', label: 'Wireless-chip LED (WL_GPIO0)', labelAr: 'الـ LED الموصول بشريحة الواي فاي (WL_GPIO0)', aliases: ['LED', 'WL_GPIO0'] },
+  },
+  {
+    kind: 'rp2350-pico2',
+    name: 'Raspberry Pi Pico 2 (RP2350)',
+    shortName: 'Pi Pico 2',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M33',
+    cpu: 'RP2350 Dual Cortex-M33 / Hazard3',
+    clockMhz: 150,
+    flashKb: 4096,
+    ramKb: 520,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: picoLayout.height,
+    bodyColor: '#064e3b',
+    accentColor: '#34d399',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf',
+    specs: { CPU: 'Dual Cortex-M33', Clock: '150 MHz', Flash: '4 MB', SRAM: '520 KB', Logic: '3.3V' },
+    pins: picoLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 25,
+  },
+  {
+    kind: 'stm32f103-bluepill',
+    name: 'STM32F103C8T6 Blue Pill',
+    shortName: 'STM32 BluePill',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M3 (STM32)',
+    cpu: 'STM32F103C8T6 Cortex-M3',
+    clockMhz: 72,
+    flashKb: 64,
+    ramKb: 20,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 204,
+    height: stm32BluePillLayout.height,
+    bodyColor: '#1d4ed8',
+    accentColor: '#93c5fd',
+    supportedLanguages: ['stm32hal', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'stm32hal',
+    datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f103c8.pdf',
+    specs: { CPU: 'ARM Cortex-M3', Clock: '72 MHz', Flash: '64 KB', SRAM: '20 KB', Logic: '3.3V (FT pins)' },
+    pins: stm32BluePillLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 45,
+    builtInLedActiveLow: true,
+  },
+  {
+    kind: 'stm32f401-blackpill',
+    name: 'STM32F401CCU6 Black Pill',
+    shortName: 'F401 BlackPill',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F (STM32)',
+    cpu: 'STM32F401CC Cortex-M4F',
+    clockMhz: 84,
+    flashKb: 256,
+    ramKb: 64,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 204,
+    height: blackPillLayout.height,
+    bodyColor: '#111827',
+    accentColor: '#38bdf8',
+    supportedLanguages: ['stm32hal', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'stm32hal',
+    datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f401cc.pdf',
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '84 MHz', Flash: '256 KB', SRAM: '64 KB', 'Pinout source': 'STM32-base WeAct Black Pill page (header order, PC13 LED, sink); pin types from STM32duino PeripheralPins tables; 5V tolerance not set (ST datasheet AF table not opened)' },
+    pins: blackPillLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 45,
+    builtInLedActiveLow: true,
+  },
+  {
+    kind: 'stm32f411-blackpill',
+    name: 'STM32F411CEU6 Black Pill',
+    shortName: 'F411 BlackPill',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F (STM32)',
+    cpu: 'STM32F411CE Cortex-M4F',
+    clockMhz: 100,
+    flashKb: 512,
+    ramKb: 128,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 204,
+    height: blackPillLayout.height,
+    bodyColor: '#0f172a',
+    accentColor: '#818cf8',
+    supportedLanguages: ['stm32hal', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'stm32hal',
+    datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f411ce.pdf',
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '100 MHz', Flash: '512 KB', SRAM: '128 KB', 'Pinout source': 'STM32-base WeAct Black Pill page (header order, PC13 LED, sink); pin types from STM32duino PeripheralPins tables; 5V tolerance not set (ST datasheet AF table not opened)' },
+    pins: blackPillLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 45,
+    builtInLedActiveLow: true,
+  },
+  {
+    kind: 'stm32f407-discovery',
+    name: 'STM32F407G-DISC1 Discovery',
+    shortName: 'F407 Discovery',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F (STM32)',
+    cpu: 'STM32F407VGT6 Cortex-M4F',
+    clockMhz: 168,
+    flashKb: 1024,
+    ramKb: 192,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 214,
+    height: f407DiscoveryLayout.height,
+    bodyColor: '#0369a1',
+    accentColor: '#facc15',
+    supportedLanguages: ['stm32hal', 'arduino', 'hex'],
+    defaultLanguage: 'stm32hal',
+    datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f407vg.pdf',
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '168 MHz', Flash: '1 MB', SRAM: '192 KB' },
+    pins: f407DiscoveryLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 60, // LD4 green on PD12 (UM1472 7.5; STM32duino LED_BUILTIN = LED_GREEN = PD12); LD3 PD13 orange, LD5 PD14 red, LD6 PD15 blue are plain pins here
+  },
+  {
+    kind: 'nucleo-f446re',
+    name: 'STM32 Nucleo-64 F446RE',
+    shortName: 'Nucleo F446RE',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F (STM32)',
+    cpu: 'STM32F446RET6 Cortex-M4F',
+    clockMhz: 180,
+    flashKb: 512,
+    ramKb: 128,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 224,
+    height: nucleo64Layout.height,
+    bodyColor: '#f8fafc',
+    accentColor: '#0284c7',
+    supportedLanguages: ['stm32hal', 'arduino', 'hex'],
+    defaultLanguage: 'stm32hal',
+    datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f446re.pdf',
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '180 MHz', Flash: '512 KB', Logic: '3.3V' },
+    pins: nucleo64Layout.pins,
+    hasUsb: true,
+    builtInLedGpio: 5,
+  },
+  {
+    kind: 'nucleo-l476rg',
+    name: 'STM32 Nucleo-64 L476RG',
+    shortName: 'Nucleo L476RG',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F Ultra-Low-Power',
+    cpu: 'STM32L476RGT6 Cortex-M4F',
+    clockMhz: 80,
+    flashKb: 1024,
+    ramKb: 128,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 224,
+    height: nucleo64Layout.height,
+    bodyColor: '#e2e8f0',
+    accentColor: '#0369a1',
+    supportedLanguages: ['stm32hal', 'arduino', 'hex'],
+    defaultLanguage: 'stm32hal',
+    datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32l476rg.pdf',
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '1 MB', Logic: '3.3V' },
+    pins: nucleo64Layout.pins,
+    hasUsb: true,
+    builtInLedGpio: 5,
+  },
+  // ESP32-S3 on the board provides Wi-Fi and Bluetooth: https://docs.arduino.cc/hardware/uno-r4-wifi/
+  { ...makeUnoBoard(
+    'arduino-uno-r4-wifi',
+    'Arduino Uno R4 WiFi (RA4M1 + ESP32-S3)',
+    'Uno R4 WiFi',
+    'arm-cortex-m',
+    'ARM Cortex-M4',
+    'Renesas RA4M1 + ESP32-S3',
+    48,
+    256,
+    32,
+    5.0,
+    '#0e7490',
+    '#38bdf8',
+    ['arduino', 'hex'],
+    'https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf'
+  ), hasWifi: true, hasBle: true },
+  makeUnoBoard(
+    'arduino-due',
+    'Arduino Due (SAM3X8E Cortex-M3)',
+    'Due',
+    'arm-cortex-m',
+    'ARM Cortex-M3',
+    'ATSAM3X8E Cortex-M3',
+    84,
+    512,
+    96,
+    3.3,
+    '#155e75',
+    '#22d3ee',
+    ['arduino', 'hex'],
+    'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-11057-32-bit-Cortex-M3-Microcontroller-SAM3X-SAM3A_Datasheet.pdf'
+  ),
+  makeUnoBoard(
+    'arduino-zero',
+    'Arduino Zero (SAMD21G18)',
+    'Zero',
+    'arm-cortex-m',
+    'ARM Cortex-M0+',
+    'ATSAMD21G18 Cortex-M0+',
+    48,
+    256,
+    32,
+    3.3,
+    '#0f766e',
+    '#5eead4',
+    ['arduino', 'micropython', 'hex'],
+    'https://ww1.microchip.com/downloads/en/DeviceDoc/SAM_D21_DA1_Family_DataSheet_DS40001882F.pdf'
+  ),
+  {
+    kind: 'teensy-40',
+    name: 'Teensy 4.0 (i.MX RT1062)',
+    shortName: 'Teensy 4.0',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M7',
+    cpu: 'NXP i.MX RT1062 Cortex-M7',
+    clockMhz: 600,
+    flashKb: 2048,
+    ramKb: 1024,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: teensy40Layout.height,
+    bodyColor: '#065f46',
+    accentColor: '#10b981',
+    supportedLanguages: ['arduino', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://www.pjrc.com/teensy/IMXRT1060CEC_rev0_1.pdf',
+    specs: { CPU: 'ARM Cortex-M7', Clock: '600 MHz', Flash: '2 MB', RAM: '1024 KB', Logic: '3.3V (not 5V tolerant)', 'Pinout source': 'pins_arduino.h gives A0..A13 = 14..27 and LED 13. UNVERIFIED: edge order (pinout.xyz BETA only), default Wire 18/19, SPI 10-13, PWM set; Serial1 is not modelled (labels only). Bottom pads 24-39 are listed after the edge pins' },
+    pins: teensy40Layout.pins,
+    hasUsb: true,
+    builtInLedGpio: 13,
+  },
+  {
+    kind: 'nrf52840-feather',
+    name: 'Adafruit Feather nRF52840 Express',
+    shortName: 'nRF52840',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F (BLE)',
+    cpu: 'Nordic nRF52840 Cortex-M4F',
+    clockMhz: 64,
+    flashKb: 1024,
+    ramKb: 256,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: nrfFeatherLayout.height,
+    builtInLedGpio: 3,
+    bodyColor: '#1e293b',
+    accentColor: '#38bdf8',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://infocenter.nordicsemi.com/pdf/nRF52840_PS_v1.7.pdf',
+    specs: { CPU: 'ARM Cortex-M4F', Radio: 'BLE 5 / Thread / Zigbee', Flash: '1 MB', 'Pinout source': 'Adafruit core variant.h/variant.cpp: Arduino pin numbers, nRF port pins, A0-A5 = 14-19, I2C 22/23, SPI 24-26, Serial1 0/1, LED_BUILTIN 3 (red LED, P1.15, not on a header). UNVERIFIED: header edge order and exact header pin count (pinout page is a graphic). Not on a header and not modelled: D2 (NFC), D4 blue LED, D7 button, D8 NeoPixel, QSPI flash' },
+    pins: nrfFeatherLayout.pins,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'microbit-v2',
+    name: 'BBC micro:bit v2 (nRF52833)',
+    shortName: 'micro:bit v2',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F',
+    cpu: 'Nordic nRF52833 Cortex-M4F',
+    clockMhz: 64,
+    flashKb: 512,
+    ramKb: 128,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 210,
+    height: microbitV2Layout.height,
+    bodyColor: '#18181b',
+    accentColor: '#f43f5e',
+    supportedLanguages: ['micropython', 'arduino', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://tech.microbit.org/hardware/',
+    specs: { CPU: 'nRF52833', Display: '5x5 LED Matrix', Sensors: 'Accel/Mag/Mic' },
+    pins: microbitV2Layout.pins,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'microbit-v1',
+    name: 'BBC micro:bit V1 (nRF51822)',
+    shortName: 'micro:bit V1',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0',
+    cpu: 'Nordic nRF51822 Cortex-M0',
+    clockMhz: 16,
+    flashKb: 256,
+    ramKb: 16,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 210,
+    height: microbitV1Layout.height,
+    bodyColor: '#18181b',
+    accentColor: '#f43f5e',
+    supportedLanguages: ['micropython', 'arduino', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://tech.microbit.org/hardware/1-5-revision/',
+    specs: { CPU: 'nRF51822', Display: '5x5 LED Matrix', Sensors: 'Accel/Mag' },
+    pins: microbitV1Layout.pins,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'tiva-c-tm4c123',
+    name: 'TI Tiva-C LaunchPad (TM4C123GXL)',
+    shortName: 'Tiva-C M4',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F',
+    cpu: 'TM4C123GH6PM Cortex-M4F',
+    clockMhz: 80,
+    flashKb: 256,
+    ramKb: 32,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: true,
+    width: 204,
+    height: tivaLayout.height,
+    bodyColor: '#991b1b',
+    accentColor: '#f87171',
+    supportedLanguages: ['arduino', 'stm32hal', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://www.ti.com/lit/ds/symlink/tm4c123gh6pm.pdf',
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tol)', 'RGB LED': 'PF1 red, PF2 blue, PF3 green', Switches: 'PF4 = SW1, PF0 = SW2', 'R9/R10': '0 ohm links as shipped (SPMU296 BOM and schematic): PB6 is tied to PD0 and PB7 to PD1. The simulator cannot yet model removing R9/R10 (no way to open a link); the electrical solver only joins them, SPI/I2C/camera routing does not follow the links', PWM: 'The PWM-capable pins (PF1-PF3 and others) are not typed as PWM yet: the catalog lists them as plain gpio pins', 'Pinout source': 'SPMU296 tables 2-2 to 2-6; 5 V tolerance flags unverified' },
+    pins: tivaLayout.pins,
+    internalLinks: [['PB6', 'PD0'], ['PB7', 'PD1']],
+    sketchAliases: TIVA_SKETCH_ALIASES,
+    hasUsb: true,
+  },
+  {
+    kind: 'rpi-4b',
+    name: 'Raspberry Pi 4 Model B (40-Pin GPIO)',
+    shortName: 'Raspberry Pi 4',
+    family: 'arm-cortex-a',
+    familyLabel: 'ARM Cortex-A72 (SBC)',
+    cpu: 'BCM2711 Quad Cortex-A72',
+    clockMhz: 1500,
+    flashKb: 65536,
+    ramKb: 4194304,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 244,
+    height: rpi40Layout.height,
+    bodyColor: '#15803d',
+    accentColor: '#4ade80',
+    supportedLanguages: ['micropython', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rpi4/raspberry-pi-4-datasheet.pdf',
+    specs: { CPU: 'Quad Cortex-A72', Clock: '1.5 GHz', RAM: '4 GB', GPIO: '40-pin 3.3V' },
+    pins: rpi40Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+  },
+
+  // ---- ESP FAMILY (12) — ALL SUPPORT ESP-IDF! ----
+  {
+    kind: 'esp32-devkit-v1',
+    name: 'ESP32 DevKit V1 (ESP-WROOM-32)',
+    shortName: 'ESP32 DevKit',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32 Xtensa LX6',
+    cpu: 'Dual Xtensa LX6 @ 240MHz',
+    clockMhz: 240,
+    flashKb: 4096,
+    ramKb: 520,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: esp32ClassicLayout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#ef4444',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
+    specs: { CPU: 'Dual Xtensa LX6', Clock: '240 MHz', Flash: '4 MB', WiFi_BLE: '802.11b/g/n + BT4.2' },
+    pins: esp32ClassicLayout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 2,
+  },
+  {
+    kind: 'esp32-s2',
+    name: 'ESP32-S2 Saola-1',
+    shortName: 'ESP32-S2',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32 Xtensa LX7',
+    cpu: 'Single Xtensa LX7 @ 240MHz',
+    clockMhz: 240,
+    flashKb: 4096,
+    ramKb: 320,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 204,
+    height: esp32S3Layout.height,
+    bodyColor: '#0f172a',
+    accentColor: '#f97316',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s2_datasheet_en.pdf',
+    specs: { CPU: 'Xtensa LX7', Clock: '240 MHz', Flash: '4 MB', USB_OTG: 'Native USB' },
+    pins: esp32S3Layout.pins,
+    hasWifi: true,
+    hasUsb: true,
+    builtInLedGpio: 18,
+  },
+  {
+    kind: 'esp32-s3',
+    revisions: DEVKITC1_REVISIONS,
+    name: 'ESP32-S3-DevKitC-1',
+    shortName: 'ESP32-S3',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Dual LX7',
+    cpu: 'Dual Xtensa LX7 + AI SIMD',
+    clockMhz: 240,
+    flashKb: 8192,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 212,
+    height: esp32S3Layout.height,
+    bodyColor: '#111827',
+    accentColor: '#f59e0b',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
+    specs: { CPU: 'Dual Xtensa LX7', Clock: '240 MHz', Flash: '8 MB', PSRAM: '8 MB Octal', Wireless: 'Wi-Fi + BLE 5' },
+    pins: esp32S3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 48,
+  },
+  {
+    kind: 'esp32-s3-n16r8',
+    revisions: DEVKITC1_REVISIONS,
+    name: 'ESP32-S3-DevKitC-1 N16R8',
+    shortName: 'ESP32-S3 N16R8',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Dual LX7',
+    cpu: 'Dual Xtensa LX7 + AI SIMD',
+    clockMhz: 240,
+    flashKb: 16384,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 212,
+    height: esp32S3Layout.height,
+    bodyColor: '#111827',
+    accentColor: '#f59e0b',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf',
+    specs: { Module: 'ESP32-S3-WROOM-1-N16R8', Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI', Reserved: 'GPIO35/36/37 (octal PSRAM)', Wireless: 'Wi-Fi 4 + BLE 5' },
+    pins: esp32S3N16R8Pins(),
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 48,
+  },
+  {
+    kind: 'esp32-s3-cam-n16r8',
+    name: 'ESP32-S3-CAM N16R8 (OV2640)',
+    shortName: 'ESP32-S3 CAM',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Dual LX7',
+    cpu: 'Dual Xtensa LX7 + AI SIMD',
+    clockMhz: 240,
+    flashKb: 16384,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 212,
+    height: esp32S3CamLayout.height,
+    bodyColor: '#0b3b2e',
+    accentColor: '#22c55e',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf',
+    specs: {
+      Module: 'ESP32-S3-WROOM-1-N16R8', Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI',
+      Camera: 'OV2640 DVP (24-pin FPC)', SD: 'microSD via SD_MMC 1-bit (CLK39 CMD38 D0 40)',
+      CameraPins: 'XCLK15 SIOD4 SIOC5 VSYNC6 HREF7 PCLK13 Y2-Y9 = 11,9,8,10,12,18,17,16',
+    },
+    pins: esp32S3CamLayout.pins,
+    camera: S3_CAM_CAMERA,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 2,
+  },
+  {
+    kind: 'esp32-c3',
+    name: 'ESP32-C3-DevKitM-1 (RISC-V)',
+    shortName: 'ESP32-C3',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32 RISC-V',
+    cpu: '32-bit RISC-V RV32IMC',
+    clockMhz: 160,
+    flashKb: 4096,
+    ramKb: 400,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 192,
+    height: esp32C3Layout.height,
+    bodyColor: '#1e1b4b',
+    accentColor: '#a78bfa',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf',
+    specs: { CPU: 'RISC-V RV32IMC', Clock: '160 MHz', Flash: '4 MB', Wireless: 'Wi-Fi + BLE 5' },
+    pins: esp32C3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 8,
+  },
+  {
+    kind: 'esp32-c3-supermini',
+    name: 'ESP32-C3 SuperMini',
+    shortName: 'C3 SuperMini',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32 RISC-V',
+    cpu: 'RISC-V RV32IMC @ 160MHz',
+    clockMhz: 160,
+    flashKb: 4096,
+    ramKb: 400,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: esp32C3Layout.height,
+    bodyColor: '#312e81',
+    accentColor: '#c4b5fd',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf',
+    specs: { CPU: 'RISC-V RV32IMC', Clock: '160 MHz', Form: 'SuperMini USB-C' },
+    pins: esp32C3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 8,
+  },
+  {
+    kind: 'esp32-c6',
+    name: 'ESP32-C6-DevKitC-1 (Wi-Fi 6 / Zigbee)',
+    shortName: 'ESP32-C6',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32-C6 RISC-V',
+    cpu: 'HP + LP RISC-V RV32IMAC',
+    clockMhz: 160,
+    flashKb: 8192,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: esp32C3Layout.height,
+    bodyColor: '#0f172a',
+    accentColor: '#22d3ee',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf',
+    specs: { CPU: 'RISC-V 160MHz', Radio: 'Wi-Fi 6 + BLE 5.3 + 802.15.4', Flash: '8 MB' },
+    pins: esp32C3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 8,
+  },
+  {
+    kind: 'esp32-h2',
+    name: 'ESP32-H2-DevKitM-1 (Matter / Thread)',
+    shortName: 'ESP32-H2',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32-H2 RISC-V',
+    cpu: '32-bit RISC-V @ 96MHz',
+    clockMhz: 96,
+    flashKb: 4096,
+    ramKb: 320,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 192,
+    height: esp32C3Layout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#34d399',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-h2_datasheet_en.pdf',
+    specs: { CPU: 'RISC-V 96MHz', Radio: 'BLE 5.3 + Thread/Zigbee/Matter', Flash: '4 MB' },
+    pins: esp32C3Layout.pins,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 8,
+  },
+  {
+    kind: 'esp32-p4',
+    name: 'ESP32-P4 Function EV Board',
+    shortName: 'ESP32-P4',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32-P4 Dual RISC-V',
+    cpu: 'Dual HP RISC-V @ 400MHz',
+    clockMhz: 400,
+    flashKb: 16384,
+    ramKb: 768,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 212,
+    height: p4Layout.height,
+    bodyColor: '#18181b',
+    accentColor: '#ec4899',
+    supportedLanguages: ['espidf', 'arduino', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf',
+    specs: { CPU: 'Dual RISC-V 400MHz', Flash: '16 MB', SRAM: '768 KB', Periph: 'MIPI-CSI/DSI + H.264' },
+    pins: p4Layout.pins,
+    revisions: P4_REVISIONS,
+    hasUsb: true,
+  },
+  {
+    kind: 'esp32-cam',
+    name: 'AI-Thinker ESP32-CAM (OV2640)',
+    shortName: 'ESP32-CAM',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-CAM Xtensa',
+    cpu: 'Dual Xtensa LX6 + OV2640',
+    clockMhz: 240,
+    flashKb: 4096,
+    ramKb: 520,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: esp32CamLayout.height,
+    bodyColor: '#0f172a',
+    accentColor: '#f43f5e',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
+    specs: { CPU: 'Dual Xtensa LX6', Camera: 'OV2640 2MP', FlashLED: 'GPIO4' },
+    pins: esp32CamLayout.pins,
+    hasWifi: true,
+    hasBle: true,
+    builtInLedGpio: 4,
+    camera: AI_THINKER_CAMERA,
+  },
+  {
+    kind: 'esp8266-nodemcu',
+    name: 'NodeMCU v3 (ESP8266 ESP-12E)',
+    shortName: 'NodeMCU 8266',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP8266 Xtensa L106',
+    cpu: 'Tensilica L106 @ 80MHz',
+    clockMhz: 80,
+    flashKb: 4096,
+    ramKb: 80,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: esp8266Layout.height,
+    bodyColor: '#0f172a',
+    accentColor: '#fb7185',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf',
+    specs: { CPU: 'Xtensa L106', Clock: '80/160 MHz', SDK: 'ESP8266_RTOS_SDK (ESP-IDF API)', WiFi: '802.11b/g/n' },
+    pins: esp8266Layout.pins,
+    hasWifi: true,
+    hasUsb: true,
+    builtInLedGpio: 2,
+  },
+  {
+    kind: 'wemos-d1-mini',
+    name: 'Wemos D1 Mini (ESP8266)',
+    shortName: 'D1 Mini',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP8266 Xtensa L106',
+    cpu: 'ESP8266EX @ 80MHz',
+    clockMhz: 80,
+    flashKb: 4096,
+    ramKb: 80,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: d1MiniLayout.height,
+    bodyColor: '#1e3a8a',
+    accentColor: '#60a5fa',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf',
+    specs: { CPU: 'ESP8266EX', Clock: '80 MHz', SDK: 'ESP8266_RTOS_SDK (ESP-IDF API)' },
+    pins: d1MiniLayout.pins,
+    hasWifi: true,
+    hasUsb: true,
+    builtInLedGpio: 2,
+  },
+  {
+    kind: 'xiao-esp32c3',
+    name: 'Seeed Studio XIAO ESP32C3',
+    shortName: 'XIAO C3',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32 RISC-V',
+    cpu: 'ESP32-C3 RISC-V @ 160MHz',
+    clockMhz: 160,
+    flashKb: 4096,
+    ramKb: 400,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 168,
+    height: xiaoC3Layout.height,
+    bodyColor: '#111827',
+    accentColor: '#34d399',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf',
+    specs: { CPU: 'ESP32-C3 RISC-V', Form: 'XIAO Thumb-Size', Wireless: 'Wi-Fi + BLE 5' },
+    pins: xiaoC3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 8,
+  },
+  {
+    kind: 'ch32v003-dev',
+    name: 'WCH CH32V003F4P6 RISC-V',
+    shortName: 'CH32V003',
+    family: 'riscv',
+    familyLabel: 'RISC-V RV32EC',
+    cpu: 'QingKe V2A RV32EC @ 48MHz',
+    clockMhz: 48,
+    flashKb: 16,
+    ramKb: 2,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: ch32v003Layout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#facc15',
+    supportedLanguages: ['avrc', 'arduino', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://www.wch-ic.com/downloads/CH32V003DS0_PDF.html',
+    specs: { CPU: 'QingKe RV32EC', Clock: '48 MHz', Flash: '16 KB', SRAM: '2 KB', 'Pinout source': 'WCH CH32V003DS0 V1.8 TSSOP20 pin table and the openwch arduino_core_ch32 variant (digital pin numbers, A0-A7). Only PC1, PC2, PC5, PC6 are 5 V tolerant. No on-board LED. UNVERIFIED: the numeric value of the core A0..A7 constants (the simulator uses the digital pin number)' },
+    pins: ch32v003Layout.pins,
+  },
+  // ---- PARTNER & EXTENDED ESP + ARM + LINUX BOARDS (12) ----
+  {
+    kind: 'xiao-esp32-s3',
+    name: 'Seeed Studio XIAO ESP32-S3 Sense',
+    shortName: 'XIAO S3',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Xtensa LX7',
+    cpu: 'Dual Xtensa LX7 + Camera/Mic',
+    clockMhz: 240,
+    flashKb: 8192,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: xiaoS3Layout.height,
+    bodyColor: '#0f172a',
+    accentColor: '#10b981',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
+    specs: { CPU: 'Dual LX7 240MHz', PSRAM: '8 MB', Camera: 'OV2640 Sense', Wireless: 'Wi-Fi + BLE 5' },
+    pins: xiaoS3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 21,
+  },
+  {
+    kind: 'xiao-esp32-c6',
+    name: 'Seeed Studio XIAO ESP32-C6',
+    shortName: 'XIAO C6',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32-C6 RISC-V',
+    cpu: 'ESP32-C6 RISC-V @ 160MHz',
+    clockMhz: 160,
+    flashKb: 4096,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: xiaoC6Layout.height,
+    bodyColor: '#0f172a',
+    accentColor: '#06b6d4',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf',
+    specs: { CPU: 'RISC-V 160MHz', Radio: 'Wi-Fi 6 + BLE 5.3 + Thread/Zigbee' },
+    pins: xiaoC6Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 15,
+  },
+  {
+    kind: 'arduino-nano-esp32',
+    name: 'Arduino Nano ESP32 (ESP32-S3)',
+    shortName: 'Nano ESP32',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Nano',
+    cpu: 'u-blox NORA-W106 (ESP32-S3)',
+    clockMhz: 240,
+    flashKb: 16384,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 190,
+    height: nanoEsp32Layout.height,
+    bodyColor: '#0e7490',
+    accentColor: '#38bdf8',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf',
+    specs: { CPU: 'ESP32-S3 LX7', Clock: '240 MHz', Flash: '16 MB', Form: 'Arduino Nano', 'Pinout source': 'Arduino datasheet ABX00083 tables 12.1/12.2 (header order) and the arduino-esp32 arduino_nano_nora variant (GPIO behind D0-D13, A0-A7; D0 = RX, D1 = TX, which the datasheet description column swaps). 5 V only on VBUS. RGB LED (GPIO46/0/45) is not on a header and not modelled. UNVERIFIED: what BOOT0/BOOT1 connect to' },
+    pins: nanoEsp32Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 48,
+  },
+  {
+    kind: 'wemos-lolin32',
+    name: 'Wemos LOLIN32 Lite (ESP32)',
+    shortName: 'LOLIN32 Lite',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32 Xtensa LX6',
+    cpu: 'ESP32-D0WDQ6 Dual LX6',
+    clockMhz: 240,
+    flashKb: 4096,
+    ramKb: 520,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: lolin32LiteLayout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#38bdf8',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
+    specs: { CPU: 'Dual Xtensa LX6', Charger: 'LiPo JST', Wireless: 'Wi-Fi + BT', 'Pinout source': 'UNVERIFIED: pin set and order from a third-party list; bus pins and LED from the arduino-esp32 variant' },
+    pins: lolin32LiteLayout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 22,
+  },
+  {
+    kind: 'wemos-lolin32-v1',
+    name: 'Wemos LOLIN32 v1.0.0 (ESP32)',
+    shortName: 'LOLIN32 v1',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32 Xtensa LX6',
+    cpu: 'ESP32 (ESP-WROOM-32) Dual LX6',
+    clockMhz: 240,
+    flashKb: 4096,
+    ramKb: 520,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: lolin32Layout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#38bdf8',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
+    specs: { CPU: 'Dual Xtensa LX6', Charger: 'LiPo JST', Wireless: 'Wi-Fi + BT' },
+    pins: lolin32Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 5,
+    builtInLedActiveLow: true,
+  },
+  {
+    kind: 'm5stack-core',
+    name: 'M5Stack Core (ESP32 + TFT + Speaker)',
+    shortName: 'M5Stack Core',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32 Modular Kit',
+    cpu: 'ESP32-D0WDQ6-V3 @ 240MHz',
+    clockMhz: 240,
+    flashKb: 16384,
+    ramKb: 520,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 210,
+    height: esp32ClassicLayout.height,
+    bodyColor: '#18181b',
+    accentColor: '#f97316',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
+    specs: { CPU: 'ESP32 240MHz', Screen: '2.0" ILI9342C', Flash: '16 MB', Buttons: 'A/B/C' },
+    pins: esp32ClassicLayout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 2,
+  },
+  {
+    kind: 'm5stack-cardputer',
+    name: 'M5Stack Cardputer ADV (ESP32-S3)',
+    shortName: 'Cardputer S3',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Handheld',
+    cpu: 'M5StampS3 (ESP32-S3FN8)',
+    clockMhz: 240,
+    flashKb: 8192,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 214,
+    height: esp32S3Layout.height,
+    bodyColor: '#27272a',
+    accentColor: '#fb923c',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
+    specs: { CPU: 'ESP32-S3', Display: '1.14" ST7789V2', Keyboard: '56-Key Matrix', IR: 'TX Built-in' },
+    pins: esp32S3Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 21,
+  },
+  {
+    kind: 'xiao-rp2040',
+    name: 'Seeed Studio XIAO RP2040',
+    shortName: 'XIAO RP2040',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0+',
+    cpu: 'RP2040 Dual Cortex-M0+',
+    clockMhz: 133,
+    flashKb: 2048,
+    ramKb: 264,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: xiaoRp2040Layout.height,
+    bodyColor: '#064e3b',
+    accentColor: '#34d399',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf',
+    specs: { CPU: 'RP2040 133MHz', Form: 'XIAO Stamp', RGB: 'WS2812 Built-in' },
+    pins: xiaoRp2040Layout.pins,
+    hasUsb: true,
+    builtInLedGpio: 25,
+  },
+  {
+    kind: 'badger-2350',
+    name: 'Pimoroni Badger 2350 (RP2350 + ePaper)',
+    shortName: 'Badger 2350',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M33',
+    cpu: 'RP2350A Dual Cortex-M33',
+    clockMhz: 250,
+    flashKb: 16384,
+    ramKb: 520,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 210,
+    height: badgerLayout.height,
+    bodyColor: '#1e1b4b',
+    accentColor: '#f472b6',
+    supportedLanguages: ['micropython', 'arduino', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf',
+    specs: { CPU: 'RP2350 250MHz', Display: '2.7" e-Ink', PSRAM: '8 MB' },
+    pins: badgerLayout.pins,
+    hasUsb: true,
+    hasWifi: true,
+    hasBle: true,
+  },
+  {
+    kind: 'rpi-zero-2w',
+    name: 'Raspberry Pi Zero 2 W (40-Pin)',
+    shortName: 'RPi Zero 2W',
+    family: 'arm-cortex-a',
+    familyLabel: 'ARM Cortex-A53 (Linux)',
+    cpu: 'RP3A0 Quad Cortex-A53 @ 1GHz',
+    clockMhz: 1000,
+    flashKb: 65536,
+    ramKb: 524288,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 236,
+    height: rpi40Layout.height,
+    bodyColor: '#166534',
+    accentColor: '#86efac',
+    supportedLanguages: ['micropython', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rpizero2/raspberry-pi-zero-2-w-datasheet.pdf',
+    specs: { CPU: 'Quad Cortex-A53', Clock: '1 GHz', RAM: '512 MB', Wireless: 'Wi-Fi + BLE' },
+    pins: rpi40Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'rpi-3b',
+    name: 'Raspberry Pi 3 Model B+ (40-Pin)',
+    shortName: 'RPi 3B+',
+    family: 'arm-cortex-a',
+    familyLabel: 'ARM Cortex-A53 (Linux)',
+    cpu: 'BCM2837B0 Quad Cortex-A53',
+    clockMhz: 1400,
+    flashKb: 65536,
+    ramKb: 1048576,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 244,
+    height: rpi40Layout.height,
+    bodyColor: '#15803d',
+    accentColor: '#4ade80',
+    supportedLanguages: ['micropython', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rpi3/raspberry-pi-3-b-plus-datasheet.pdf',
+    specs: { CPU: 'Quad Cortex-A53', Clock: '1.4 GHz', RAM: '1 GB', GPIO: '40-Pin' },
+    pins: rpi40Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'rpi-5',
+    name: 'Raspberry Pi 5 (BCM2712 40-Pin)',
+    shortName: 'Raspberry Pi 5',
+    family: 'arm-cortex-a',
+    familyLabel: 'ARM Cortex-A76 (Linux)',
+    cpu: 'BCM2712 Quad Cortex-A76 @ 2.4GHz',
+    clockMhz: 2400,
+    flashKb: 65536,
+    ramKb: 8388608,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 248,
+    height: rpi40Layout.height,
+    bodyColor: '#14532d',
+    accentColor: '#22c55e',
+    supportedLanguages: ['micropython', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-datasheet.pdf',
+    specs: { CPU: 'Quad Cortex-A76', Clock: '2.4 GHz', RAM: '8 GB', Southbridge: 'RP1 I/O' },
+    pins: rpi40Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+  },
+  {
+    kind: 'unihiker-m10',
+    name: 'DFRobot UNIHIKER M10 (Linux + Co-MCU)',
+    shortName: 'UNIHIKER M10',
+    family: 'arm-cortex-a',
+    familyLabel: 'ARM Cortex-A35 (Python SBC)',
+    cpu: 'Quad Cortex-A35 + GD32VF103',
+    clockMhz: 1200,
+    flashKb: 16777216,
+    ramKb: 524288,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 220,
+    height: unihikerLayoutDef.height,
+    bodyColor: '#0f172a',
+    accentColor: '#f59e0b',
+    supportedLanguages: ['micropython', 'arduino', 'hex'],
+    defaultLanguage: 'micropython',
+    datasheetUrl: 'https://www.unihiker.com/wiki/hardware-spec',
+    specs: { CPU: 'Quad Cortex-A35', Screen: '2.8" Touchscreen', Sensors: 'IMU + Mic + Light' },
+    pins: unihikerLayoutDef.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+  },
+];
+
+export function isEspBoard(board: BoardDefinition): boolean {
+  return board.family === 'esp-xtensa' || board.family === 'esp-riscv' || board.kind.includes('esp');
+}
+
+const revisionCache = new Map<string, BoardDefinition>();
+export function getBoardDefinition(
+  kind: string,
+  customBoards: BoardDefinition[] = [],
+  revision?: string
+): BoardDefinition {
+  const normalized = kind === 'esp32' ? 'esp32-devkit-v1' : kind;
+  const custom = customBoards.find((b) => b.kind === normalized || b.kind === kind);
+  const base = custom ?? MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind) ?? MCU_CATALOG[0];
+  const rev = revision && !custom ? base.revisions?.find((r) => r.id === revision) : undefined;
+  if (!rev || rev === base.revisions![0]) return base;
+  const key = `${base.kind}@${rev.id}`;
+  let d = revisionCache.get(key);
+  if (!d) { d = { ...base, builtInLedGpio: rev.builtInLedGpio ?? base.builtInLedGpio, pins: rev.pins ?? base.pins }; revisionCache.set(key, d); }
+  return d;
+}
+
+export function getDefaultSdkConfig(board: BoardDefinition): EspSdkConfig {
+  let target = 'esp32';
+  if (board.kind.includes('s3')) target = 'esp32s3';
+  else if (board.kind.includes('s2')) target = 'esp32s2';
+  else if (board.kind.includes('c3')) target = 'esp32c3';
+  else if (board.kind.includes('c6')) target = 'esp32c6';
+  else if (board.kind.includes('h2')) target = 'esp32h2';
+  else if (board.kind.includes('p4')) target = 'esp32p4';
+  else if (board.kind.includes('8266') || board.kind.includes('d1-mini')) target = 'esp8266';
+
+  return {
+    target,
+    cpuFreqMhz: board.clockMhz,
+    flashSizeMb: Math.max(2, Math.round(board.flashKb / 1024)),
+    freeRtosHz: 1000,
+    logLevel: 'INFO',
+    wifiEnabled: Boolean(board.hasWifi),
+    bleEnabled: Boolean(board.hasBle),
+    psramEnabled: board.kind.includes('s3') || board.kind.includes('cam'),
+    stackSizeBytes: 4096,
+  };
+}
+
+export interface StarterTemplateOption {
+  id: string;
+  title: string;
+  language: LanguageMode;
+  fileName: string;
+  code: string;
+}
+
+/** Starter templates for a board that is already in a project: uses the board's own revision (LED pin). */
+export function getStarterTemplatesForProjectBoard(board: TcsBoard, customBoards: BoardDefinition[] = []): StarterTemplateOption[] {
+  return getStarterTemplatesForBoard(getBoardDefinition(board.boardKind, customBoards, board.revision));
+}
+
+export function getStarterTemplatesForBoard(board: BoardDefinition): StarterTemplateOption[] {
+  const ledGpio = board.builtInLedGpio ?? 2;
+  const templates: StarterTemplateOption[] = [];
+
+  if (board.camera && board.supportedLanguages.includes('arduino')) {
+    // Camera boards start with a working capture sketch; camera_pins macros come from this board's own wiring.
+    templates.push({
+      id: 'camera-capture',
+      title: `${board.camera.sensor} camera capture (Arduino)`,
+      language: 'arduino',
+      fileName: 'camera_capture.ino',
+      code: `// ${board.shortName}: initialise the on-board ${board.camera.sensor} and grab frames.
+// Set what the camera sees in Board settings -> Camera (test pattern, picture or webcam).
+#include "esp_camera.h"
+#include "camera_pins.h"   // PWDN_GPIO_NUM, XCLK_GPIO_NUM, Y2..Y9_GPIO_NUM ... for this board
+
+camera_config_t config;
+
+void setup() {
+  Serial.begin(115200);
+
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer   = LEDC_TIMER_0;
+  config.pin_d0 = Y2_GPIO_NUM;  config.pin_d1 = Y3_GPIO_NUM;
+  config.pin_d2 = Y4_GPIO_NUM;  config.pin_d3 = Y5_GPIO_NUM;
+  config.pin_d4 = Y6_GPIO_NUM;  config.pin_d5 = Y7_GPIO_NUM;
+  config.pin_d6 = Y8_GPIO_NUM;  config.pin_d7 = Y9_GPIO_NUM;
+  config.pin_xclk  = XCLK_GPIO_NUM;
+  config.pin_pclk  = PCLK_GPIO_NUM;
+  config.pin_vsync = VSYNC_GPIO_NUM;
+  config.pin_href  = HREF_GPIO_NUM;
+  config.pin_sccb_sda = SIOD_GPIO_NUM;
+  config.pin_sccb_scl = SIOC_GPIO_NUM;
+  config.pin_pwdn  = PWDN_GPIO_NUM;
+  config.pin_reset = RESET_GPIO_NUM;
+  config.xclk_freq_hz = 20000000;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.frame_size   = FRAMESIZE_VGA;
+  config.jpeg_quality = 12;
+  config.fb_count     = 1;
+
+  esp_err_t err = esp_camera_init(&config);
+  if (err != ESP_OK) {
+    Serial.printf("Camera init failed with error 0x%x\n", err);
+    return;
+  }
+
+  sensor_t * s = esp_camera_sensor_get();
+  s->set_framesize(s, FRAMESIZE_QVGA);
+  Serial.printf("Sensor PID=0x%x\n", s->id.PID);
+}
+
+void loop() {
+  camera_fb_t * fb = esp_camera_fb_get();
+  if (!fb) {
+    Serial.println("Camera capture failed");
+    delay(1000);
+    return;
+  }
+  Serial.printf("Frame %dx%d, %d bytes\n", fb->width, fb->height, fb->len);
+  esp_camera_fb_return(fb);   // always give the buffer back
+  delay(1000);
+}
+`,
+    });
+  }
+
+  if (board.supportedLanguages.includes('espidf')) {
+    templates.push(
+      {
+        id: 'espidf-blink',
+        title: 'ESP-IDF GPIO Blink (FreeRTOS)',
+        language: 'espidf',
+        fileName: 'main.c',
+        code: `// ESP-IDF Blink & Telemetry Example (${board.shortName})
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
+#include "esp_log.h"
+
+static const char *TAG = "MAIN";
+#define LED_PIN GPIO_NUM_${ledGpio}
+
+void app_main(void)
+{
+    gpio_reset_pin(LED_PIN);
+    gpio_set_direction(LED_PIN, GPIO_MODE_OUTPUT);
+    ESP_LOGI(TAG, "Starting ${board.shortName} ESP-IDF Blink on GPIO%d", LED_PIN);
+
+    int tick = 0;
+    while (1) {
+        gpio_set_level(LED_PIN, 1);
+        ESP_LOGI(TAG, "[%d] LED ON", tick);
+        vTaskDelay(pdMS_TO_TICKS(500));
+
+        gpio_set_level(LED_PIN, 0);
+        ESP_LOGI(TAG, "[%d] LED OFF", tick++);
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+`,
+      },
+      {
+        id: 'espidf-ledc-pwm',
+        title: 'ESP-IDF LEDC PWM Breathing',
+        language: 'espidf',
+        fileName: 'main.c',
+        code: `// ESP-IDF LEDC Hardware PWM Fade (${board.shortName})
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/ledc.h"
+#include "esp_log.h"
+
+#define PWM_GPIO GPIO_NUM_${ledGpio}
+
+void app_main(void)
+{
+    ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_8_BIT,
+        .timer_num = LEDC_TIMER_0,
+        .freq_hz = 5000
+    };
+    ledc_timer_config(&timer);
+
+    ledc_channel_config_t ch = {
+        .gpio_num = PWM_GPIO,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_0,
+        .duty = 0
+    };
+    ledc_channel_config(&ch);
+    ESP_LOGI("LEDC", "Breathing PWM initialized on GPIO%d", PWM_GPIO);
+
+    while (1) {
+        for (int duty = 0; duty <= 255; duty += 25) {
+            ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty);
+            ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+            vTaskDelay(pdMS_TO_TICKS(60));
+        }
+        for (int duty = 255; duty >= 0; duty -= 25) {
+            ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty);
+            ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+            vTaskDelay(pdMS_TO_TICKS(60));
+        }
+    }
+}
+`,
+      },
+      {
+        id: 'espidf-i2c-pn532',
+        title: 'ESP-IDF I2C Scanner + PN532 NFC + FreeRTOS',
+        language: 'espidf',
+        fileName: 'main.c',
+        code: `// ESP-IDF I2C + FreeRTOS Multi-Task Demo
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
+#include "driver/i2c.h"
+#include "esp_log.h"
+
+static const char *TAG = "IDF_I2C";
+#define LED_GPIO GPIO_NUM_${ledGpio}
+
+void blink_task(void *pvParam) {
+    gpio_reset_pin(LED_GPIO);
+    gpio_set_direction(LED_GPIO, GPIO_MODE_OUTPUT);
+    while (1) {
+        gpio_set_level(LED_GPIO, 1);
+        vTaskDelay(pdMS_TO_TICKS(400));
+        gpio_set_level(LED_GPIO, 0);
+        vTaskDelay(pdMS_TO_TICKS(400));
+    }
+}
+
+void app_main(void)
+{
+    i2c_config_t conf = {
+        .mode = I2C_MODE_MASTER,
+        .sda_io_num = 8,
+        .scl_io_num = 9,
+        .master.clk_speed = 400000
+    };
+    i2c_param_config(I2C_NUM_0, &conf);
+    i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);
+    ESP_LOGI(TAG, "I2C Master ready (SDA=8, SCL=9)");
+
+    xTaskCreate(blink_task, "blink_task", 2048, NULL, 5, NULL);
+
+    while (1) {
+        ESP_LOGI(TAG, "Polling I2C bus for PN532 / OLED / BME280...");
+        vTaskDelay(pdMS_TO_TICKS(1500));
+    }
+}
+`,
+      }
+    );
+  }
+
+  if (board.supportedLanguages.includes('arduino')) {
+    templates.push({
+      id: 'arduino-blink-serial',
+      title: 'Arduino C++ Blink + Serial Monitor',
+      language: 'arduino',
+      fileName: 'sketch.ino',
+      code: `// Arduino C++ Sketch (${board.shortName})
+#define LED_PIN ${ledGpio}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_PIN, OUTPUT);
+  Serial.println("${board.shortName} ready!");
+}
+
+void loop() {
+  digitalWrite(LED_PIN, HIGH);
+  Serial.println("LED -> HIGH");
+  delay(500);
+  digitalWrite(LED_PIN, LOW);
+  Serial.println("LED -> LOW");
+  delay(500);
+}
+`,
+    });
+  }
+
+  if (board.supportedLanguages.includes('stm32hal')) {
+    templates.push({
+      id: 'stm32-hal-blink',
+      title: 'STM32 HAL GPIO Toggle (PC13 / PA5)',
+      language: 'stm32hal',
+      fileName: 'main.c',
+      code: `// STM32Cube HAL Firmware (${board.shortName})
+#include "main.h"
+
+int main(void) {
+  HAL_Init();
+  SystemClock_Config();
+  MX_GPIO_Init();
+
+  while (1) {
+    HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+    HAL_UART_Transmit(&huart1, "STM32 HAL Tick\\r\\n", 16, 100);
+    HAL_Delay(500);
+  }
+}
+`,
+    });
+  }
+
+  if (board.supportedLanguages.includes('avrc')) {
+    const portLetter = board.kind.includes('atmega32a') || board.kind.includes('atmega16a') ? 'A' : 'B';
+    const bit = board.kind === 'arduino-uno' || board.kind === 'arduino-nano' || board.kind === 'atmega328p-dip28' ? 5 : 0;
+    templates.push({
+      id: 'avr-bare-metal',
+      title: `AVR Bare-Metal DDR${portLetter}/PORT${portLetter} Registers`,
+      language: 'avrc',
+      fileName: 'main.c',
+      code: `// Bare-Metal AVR C Register Programming (${board.shortName})
+#include <avr/io.h>
+#include <util/delay.h>
+
+int main(void) {
+  DDR${portLetter} |= (1 << ${bit});
+  while (1) {
+    PORT${portLetter} ^= (1 << ${bit});
+    _delay_ms(500);
+  }
+}
+`,
+    });
+  }
+
+  if (board.supportedLanguages.includes('micropython')) {
+    templates.push({
+      id: 'micropython-blink',
+      title: 'MicroPython machine.Pin Blink',
+      language: 'micropython',
+      fileName: 'main.py',
+      code: `# MicroPython Firmware (${board.shortName})
+from machine import Pin
+import time
+
+led = Pin(${ledGpio}, Pin.OUT)
+print("${board.shortName} MicroPython Booted")
+
+while True:
+    led.value(1)
+    print("LED ON")
+    time.sleep(0.5)
+    led.value(0)
+    print("LED OFF")
+    time.sleep(0.5)
+`,
+    });
+  }
+
+  return templates;
+}
+
+/** An active-low on-board LED (Blue Pill PC13) lights only while its pin is an output driven low; an input or undriven pin leaves it off (the real LED has no current path then). */
+export function activeLowLedLit(drive: { mode: string; digitalHigh: boolean } | undefined): boolean {
+  return drive !== undefined && drive.mode === 'output' && !drive.digitalHigh;
+}
