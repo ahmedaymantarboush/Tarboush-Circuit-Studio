@@ -116,12 +116,20 @@ interface TaskFrame {
   loopPhase?: 'cond' | 'body' | 'post';
 }
 
+/** Hard limits for source-mode FreeRTOS: live tasks, and the work all tasks share in one step (a task that makes tasks cannot make one step unbounded). */
+const MAX_LIVE_TASKS = 32;
+const STEP_OP_BUDGET = 36000;
+
 interface CooperativeTask {
   name: string;
   stack: TaskFrame[];
   sleepUntilMs: number;
   finished: boolean;
   returnValue?: any;
+  /** Made by xTaskCreate: its finished record is reclaimed at the end of the step. */
+  spawned?: boolean;
+  /** The scheduler's own Arduino tasks. Set only by the scheduler: never derived from `name`, which xTaskCreate lets a program choose freely. */
+  role?: 'arduino_setup' | 'arduino_loop';
 }
 
 /**
@@ -2461,6 +2469,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean; retTy?: ValKind; body: StmtNode[] }>>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
+  private taskCapSaid = false;
+  /** Where the next step starts when the shared budget ran out before every task had run. */
+  private taskResume = 0;
   private pinDrives: Record<string, McuPinDriveState> = {};
   private simTimeMs = 0;
   private cycleCount = 0;
@@ -2642,6 +2653,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const fn = this.functions.get('setup')!;
         this.tasks.push({
           name: 'arduino_setup',
+          role: 'arduino_setup',
           stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
           sleepUntilMs: 0,
           finished: false,
@@ -2652,6 +2664,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const fn = this.functions.get('loop')!;
           this.tasks.push({
             name: 'arduino_loop',
+            role: 'arduino_loop',
             stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
             sleepUntilMs: 0,
             finished: false,
@@ -3959,31 +3972,42 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.pollInterrupts();
 
     // Sync AVR bare-metal DDRx/PORTx registers if modified directly in code
-    for (const task of this.tasks) {
+    // A snapshot: tasks made during this step start in the next one. All tasks share one op budget; if it runs out, the next step resumes at the first task that did not run.
+    const snapshot = this.tasks.slice();
+    const start = this.taskResume < snapshot.length ? this.taskResume : 0;
+    let budget = STEP_OP_BUDGET;
+    this.taskResume = 0;
+    for (let k = 0; k < snapshot.length; k++) {
+      const task = snapshot[(start + k) % snapshot.length];
       if (task.finished) continue;
       if (this.simTimeMs < task.sleepUntilMs) continue;
+      if (budget <= 0) { this.taskResume = (start + k) % snapshot.length; break; }
 
       let ops = 0;
       try {
-        while (!task.finished && ops < maxOpsPerTick) {
+        while (!task.finished && ops < maxOpsPerTick && budget > 0) {
           ops++;
+          budget--;
           this.cycleCount += 12;
           const done = this.stepTaskOnce(task);
           if (done) {
-            if (this.arduinoMode && task.name === 'arduino_setup') {
+            if (this.arduinoMode && task.role === 'arduino_setup') {
               this.setupCalled = true;
               task.finished = true;
               if (this.functions.has('loop')) {
                 const fn = this.functions.get('loop')!;
-                this.tasks.push({
+                const loopTask: CooperativeTask = {
                   name: 'arduino_loop',
+                  role: 'arduino_loop',
                   stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
                   sleepUntilMs: this.simTimeMs,
                   finished: false,
-                });
+                };
+                this.tasks.push(loopTask);
+                snapshot.push(loopTask); // loop() follows setup() in the same step, as before (one internal task, not a user-made one)
               }
               break;
-            } else if (this.arduinoMode && task.name === 'arduino_loop') {
+            } else if (this.arduinoMode && task.role === 'arduino_loop') {
               // Restart Arduino loop() on next frame
               const fn = this.functions.get('loop')!;
               task.stack = [{ stmts: fn.body, ip: 0, scope: new Scope() }];
@@ -4011,6 +4035,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
       }
     }
+
+    // Finished records of tasks made by xTaskCreate are dropped so a task that keeps making short tasks cannot grow the list.
+    if (this.tasks.some((t) => t.spawned && t.finished)) this.tasks = this.tasks.filter((t) => !(t.spawned && t.finished));
 
     // Also update AVR / STM32 bare-metal port registers if mutated in globalScope
     this.syncBareMetalRegisters();
@@ -4258,6 +4285,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private isMicrobit(): boolean { return /^microbit/.test(this.boardDef.kind); }
+
+  private scopeHasVar(name: string, scope: Map<string, any>): boolean { return scope.has(name) || this.globalScope.has(name); }
 
   private lookupVar(name: string, scope: Map<string, any>): any {
     if (scope.has(name)) return scope.get(name);
@@ -5173,6 +5202,31 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.isrs.set(gpio, { fn: argNodes[1].name, mask, last: this.readGpioDigital(gpio) });
         return 0;
       }
+      if (fnName === 'xTaskCreate' || fnName === 'xTaskCreatePinnedToCore') {
+        // FreeRTOS: start the function that was PASSED (xTaskCreate(fn, ...) or &fn), with pvParameters bound to its first parameter.
+        const n0 = argNodes[0];
+        const fnArg = n0?.kind === 'id' ? n0.name : n0?.kind === 'unary' && n0.op === '&' && n0.arg.kind === 'id' ? n0.arg.name : undefined;
+        if (fnArg !== undefined && !this.scopeHasVar(fnArg, scope)) { // a variable holding a function pointer is not resolved here: the builtin below says so
+          const fn = this.functions.get(fnArg);
+          if (!fn) {
+            // Not libcFail: that wording says the code is fine on hardware, and an undefined task function would not even link.
+            this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${fnName}(): the task function ${fnArg} is not defined in this project`, detail: 'No task was started. A C build would fail to link this call.' });
+            return 0;
+          }
+          if (this.tasks.filter((t) => !t.finished).length >= MAX_LIVE_TASKS) {
+            // Like FreeRTOS out of heap: the call fails (pdFAIL = 0) and the program can see it.
+            if (!this.taskCapSaid) {
+              this.taskCapSaid = true;
+              this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${fnName}(): too many tasks, creation refused`, detail: `The simulator keeps at most ${MAX_LIVE_TASKS} live tasks (a generic-model limit; a real chip is limited by heap). The call returned 0 (pdFAIL).` });
+            }
+            return 0;
+          }
+          const local = new Scope();
+          this.bindParams(fn, local, [args[3] ?? 0]);
+          this.tasks.push({ name: String(args[1] ?? fnArg), stack: [{ stmts: fn.body, ip: 0, scope: local }], sleepUntilMs: this.simTimeMs, finished: false, spawned: true });
+          return 1;
+        }
+      }
       if (fnName === 'gpio_isr_handler_add' && argNodes[1]?.kind === 'id') {
         const gpio = Number(args[0] ?? 0);
         this.isrs.set(gpio, { fn: argNodes[1].name, mask: this.isrMask(this.intrType.get(gpio) ?? 0), last: this.readGpioDigital(gpio) });
@@ -5754,28 +5808,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'ets_delay_us':
         throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10) / 1000)));
       case 'xTaskCreate':
-      case 'xTaskCreatePinnedToCore': {
-        // Spawn parallel FreeRTOS task!
-        const taskFnNode = args[0];
-        const taskName = String(args[1] ?? 'freertos_task');
-        // Note: first arg might be evaluated to 0 because functions live in this.functions;
-        // find matching function in this.functions if possible
-        void taskFnNode;
-        for (const [fnName, fn] of this.functions.entries()) {
-          if (fnName !== 'app_main' && (fnName === taskName || fnName.includes('task') || fnName.includes('blink'))) {
-            if (!this.tasks.some((t) => t.name === fnName)) {
-              this.tasks.push({
-                name: fnName,
-                stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
-                sleepUntilMs: this.simTimeMs,
-                finished: false,
-              });
-              break;
-            }
-          }
-        }
-        return 1;
-      }
+      case 'xTaskCreatePinnedToCore':
+        // The task function is passed by name and handled where the argument nodes are known (see the call path). Reaching here means the
+        // first argument was not a plain function name (a function-pointer variable, a cast, a call): no task is guessed from names.
+        return this.libcFail(name, 'the task function is not a plain function name here (a function-pointer variable or an expression), so no task was started; real hardware would run it', 0);
       case 'ESP_LOGI':
       case 'ESP_LOGW':
       case 'ESP_LOGE':
