@@ -1985,6 +1985,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Vendor schematic, ver 1.0 25/01/2015, in a repo under the MIT licence (LICENSE: Copyright (c) 2014 NODE MCU TEAM, https://raw.githubusercontent.com/nodemcu/nodemcu-devkit-v1.0/master/LICENSE, opened 2026-11-27). Referenced for the pin names and connections only; the PDF is not copied into this repo. Page 5 IO CONN (J1 and J2, 1x15 each), page 2 ESP-12 pin names, page 7 ADC divider R13 220k and R14 100k. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP8266EX datasheet (section 4.9 ADC)",
+      "url": "https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 4.9: 10-bit SAR ADC on TOUT (pin 6); the input voltage range is 0 to 1.0 V when TOUT is connected to an external circuit. Opened 2026-11-27. Referenced not copied."
     }
 
   ]

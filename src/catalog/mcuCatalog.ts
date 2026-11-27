@@ -1176,7 +1176,7 @@ const esp8266Layout = dualHeaderPins(
     { id: 'GPIO14', label: 'D5/G14 SCK', type: 'spi_sck', gpio: 14 },
     { id: 'GPIO12', label: 'D6/G12 MISO', type: 'spi_miso', gpio: 12 },
     { id: 'GPIO13', label: 'D7/G13 MOSI', type: 'spi_mosi', gpio: 13 },
-    { id: 'GPIO15', label: 'D8/G15 CS', type: 'spi_cs', gpio: 15 },
+    { id: 'GPIO15', label: 'D8/G15 CS', type: 'spi_cs', gpio: 15, strappingNote: 'Boot strapping pin: must stay LOW on every boot, reset and wakeup' },
     { id: 'GPIO3', label: 'D9/RX/G3', type: 'uart_rx', gpio: 3 },
     { id: 'GPIO1', label: 'D10/TX/G1', type: 'uart_tx', gpio: 1 },
     { id: 'GND4', label: 'GND', type: 'gnd' },
@@ -2721,6 +2721,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf',
     specs: { CPU: 'Xtensa L106', Clock: '80/160 MHz', SDK: 'ESP8266_RTOS_SDK (ESP-IDF API)', WiFi: '802.11b/g/n' },
     pins: esp8266Layout.pins,
+    adcDivider: { rTopOhm: 220000, rBottomOhm: 100000, fullScaleV: 1 }, // schematic page 7 R13 220k / R14 100k; ESP8266EX TOUT range 0 to 1.0 V
     hasWifi: true,
     hasUsb: true,
     builtInLedGpio: 2,
