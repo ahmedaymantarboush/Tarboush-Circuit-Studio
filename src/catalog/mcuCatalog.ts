@@ -2747,6 +2747,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf',
     specs: { CPU: 'ESP8266EX', Clock: '80 MHz', SDK: 'ESP8266_RTOS_SDK (ESP-IDF API)' },
     pins: d1MiniLayout.pins,
+    adcDivider: { rTopOhm: 220000, rBottomOhm: 100000, fullScaleV: 1 }, // Wemos D1 mini V3.0.0 schematic R1 220k / R2 100k; ESP8266EX TOUT range 0 to 1.0 V
     hasWifi: true,
     hasUsb: true,
     builtInLedGpio: 2,

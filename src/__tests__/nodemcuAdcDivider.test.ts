@@ -36,11 +36,14 @@ describe('NodeMCU A0 divider', () => {
   it('a quarter of the pot travel reads 264 (the pot model is not exactly linear at the ends)', () => {
     expect(read('esp8266-nodemcu', 'A0', 0.25)).toBe(264);
   });
-  it('the D1 mini keeps its own behaviour (no divider declared, VDD-linear)', () => {
+  it('the D1 mini declares the same divider (Wemos V3.0.0 schematic: R1 220k from A0, R2 100k to GND) and reads 527 at half travel', () => {
     const d1: any = (MCU_CATALOG as any[]).find((b) => b.kind === 'wemos-d1-mini');
-    expect(d1.adcDivider).toBeUndefined();
-    const v = read('wemos-d1-mini', 'A0', 0.5);
-    expect(v).toBeGreaterThan(505); expect(v).toBeLessThan(518);
+    expect(d1.adcDivider).toEqual({ rTopOhm: 220000, rBottomOhm: 100000, fullScaleV: 1 });
+    expect(read('wemos-d1-mini', 'A0', 0.5)).toBe(527);
+    expect(read('wemos-d1-mini', 'A0', 1)).toBe(1023);
+  });
+  it('a board with no on-board divider (Pico W) declares none', () => {
+    for (const k of ['rp2040-pico-w']) expect((MCU_CATALOG as any[]).find((b) => b.kind === k).adcDivider).toBeUndefined();
   });
   it('GPIO15 carries the boot note (schematic page 2: GPIO15 must keep LOW on every boot)', () => {
     const n = String(def.pins.find((p: any) => p.id === 'GPIO15').strappingNote ?? '');
@@ -81,6 +84,11 @@ describe('imported custom boards with a bad adcDivider (not trusted)', () => {
   it('a valid divider on a custom board works and gives no notice', () => {
     const r = run('esp8266-custom-adc', 'A0', 0.5, clone({ rTopOhm: 220000, rBottomOhm: 100000, fullScaleV: 1 }));
     expect(r.out).toBe(527);
+    expect(r.notices).toEqual([]);
+  });
+  it('a valid rTop of 0 ohm passes the whole voltage (no divider): 1.65 V of a 2.0 V range reads 844, no notice', () => {
+    const r = run('esp8266-custom-adc', 'A0', 0.5, clone({ rTopOhm: 0, rBottomOhm: 100000, fullScaleV: 2 }));
+    expect(r.out).toBe(844);
     expect(r.notices).toEqual([]);
   });
   it('huge but valid resistors (1e308 and 1e308, whose sum overflows) halve the voltage without overflow: 0.825 V of 1.0 V reads 844', () => {
