@@ -7204,6 +7204,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     if (obj.__pyAdc !== undefined) {
       if (method === 'read_u16') { const raw = this.readAnalogRaw12(obj.__pyAdc); return (raw << 4) | (raw >> 8); } // 12-bit conversion widened to 16 bits by repeating the top bits (formula given by QA from MicroPython; docs not opened here, UNVERIFIED)
+      // ESP8266 port: read() is 0-1024 for 0 to 1.0 V (docs.micropython.org esp8266 quickref and tutorial/adc.html); the chip's ADC is 10-bit, so the simulator gives 0..1023 like analogRead
+      if (method === 'read' && this.isEsp8266()) return this.scaleAdcBits(this.readAnalogRaw12(obj.__pyAdc), 10);
       if (method === 'read' && !this.isPico()) return this.readAnalogRaw12(obj.__pyAdc);
       return this.libcFail(`ADC.${method}`, `ADC.${method}() is not modelled on this board; it returned 0`, 0);
     }
