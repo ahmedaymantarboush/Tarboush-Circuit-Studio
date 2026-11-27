@@ -3862,6 +3862,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** Raw count at 12 bit. S3: the full-scale voltage is the attenuation range (ESP-IDF docs). Other boards keep the plain VDD-linear model. */
+  /** ESP-IDF adc1_* and adc_oneshot_* calls take an ADC channel, not a GPIO number: find the pin that carries that channel (ADC1 channels 0 to 9). Falls back to the number itself. */
+  private idfChannelPin(ch: number): number {
+    const hit = this.boardDef.pins.find((p) => p.adcChannel === ch && p.gpioNumber !== undefined);
+    return hit ? (hit.gpioNumber as number) : ch;
+  }
+
   private readAnalogRaw12(pinOrChan: number): number {
     const v = this.adcVolts(pinOrChan);
     if (this.boardDef.family === 'avr8') {
@@ -6743,20 +6749,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       // ---- ADC (ESP-IDF) ----
       case 'adc1_config_width': this.idfAdcBits = 9 + Math.max(0, Math.min(3, n(0))); return 0;
-      case 'adc1_config_channel_atten': this.adcAtten.set(this.adcPin(n(0))?.id ?? String(n(0)), Math.max(0, Math.min(3, n(1)))); return 0;
-      case 'adc1_get_raw': return this.scaleAdcBits(this.readAnalogRaw12(n(0)), this.idfAdcBits);
+      case 'adc1_config_channel_atten': { const gp = this.idfChannelPin(n(0)); this.adcAtten.set(this.adcPin(gp)?.id ?? String(gp), Math.max(0, Math.min(3, n(1)))); return 0; }
+      case 'adc1_get_raw': return this.scaleAdcBits(this.readAnalogRaw12(this.idfChannelPin(n(0))), this.idfAdcBits);
       case 'adc_oneshot_new_unit': if (args[1] && args[1].__ref) args[1].set({ __adcUnit: true }); return 0;
       case 'adc_oneshot_config_channel': {
         const cfg = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as Record<string, any>;
-        const id = this.adcPin(n(1))?.id ?? String(n(1));
+        const gp = this.idfChannelPin(n(1));
+        const id = this.adcPin(gp)?.id ?? String(gp);
         this.adcAtten.set(id, Math.max(0, Math.min(3, Number(cfg.atten ?? 3))));
         const bw = Number(cfg.bitwidth ?? 0);
         this.oneshotBits.set(id, bw >= 9 && bw <= 12 ? bw : 12);
         return 0;
       }
       case 'adc_oneshot_read': {
-        const id = this.adcPin(n(1))?.id ?? String(n(1));
-        const raw = this.scaleAdcBits(this.readAnalogRaw12(n(1)), this.oneshotBits.get(id) ?? 12);
+        const gp = this.idfChannelPin(n(1));
+        const id = this.adcPin(gp)?.id ?? String(gp);
+        const raw = this.scaleAdcBits(this.readAnalogRaw12(gp), this.oneshotBits.get(id) ?? 12);
         if (args[2] && args[2].__ref) args[2].set(raw);
         return 0;
       }

@@ -69,3 +69,16 @@ describe('Arduino analogRead on the newly mapped pins', () => {
     expect(Number(out[out.length - 1])).toBe(4095);
   });
 });
+
+describe('ESP-IDF adc1_get_raw takes a channel, not a GPIO number', () => {
+  it('ADC1_CHANNEL_2 reads GPIO3 even though GPIO2 is a pin number (S3 ADC1 channel 2 is GPIO3)', () => {
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Adc', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [{ name: 'sketch.ino', content: 'void setup() { Serial.begin(115200); adc1_config_width(ADC_WIDTH_BIT_12); adc1_config_channel_atten(ADC1_CHANNEL_2, ADC_ATTEN_DB_12); }\nvoid loop() { Serial.println(adc1_get_raw(ADC1_CHANNEL_2)); delay(100); }\n' }] },
+      components: [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 1 } }],
+      wires: [{ id: 'a', from: { nodeId: 'b', pinId: '3V3' }, to: { nodeId: 'pot', pinId: 'VCC' } }, { id: 'c', from: { nodeId: 'b', pinId: 'GND' }, to: { nodeId: 'pot', pinId: 'GND' } }, { id: 'd', from: { nodeId: 'b', pinId: 'GPIO3' }, to: { nodeId: 'pot', pinId: 'SIG' } }] } as any);
+    for (let i = 0; i < 6; i++) e.step(50);
+    const out = (Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/).filter(Boolean);
+    expect(Number(out[out.length - 1])).toBeGreaterThan(3000);
+  });
+});
