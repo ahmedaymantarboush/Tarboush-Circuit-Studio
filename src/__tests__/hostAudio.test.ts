@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Inmp441, type I2sFormat } from '../simulation/devices/i2s';
+import { Inmp441, INMP441_STARTUP_FRAMES, type I2sFormat } from '../simulation/devices/i2s';
 import { SimulationEngine } from '../simulation/simulationEngine';
 import { createAudioRing, setHostAudioSource, getHostAudioSource, INMP441_RATE_HZ } from '../services/hostAudio';
 import type { TcsProject, TcsWire, TcsComponent } from '../types/circuit';
@@ -13,6 +13,7 @@ const noProps = () => ({ toneHz: 440, soundLevelDbSpl: 70 });
 function hostMic(opts: { gainDb?: number; channel?: 'left' | 'right' } = {}) {
   const ring = createAudioRing({});
   const mic = new Inmp441(noProps, opts.channel ?? 'left', () => ({ source: ring, gainDb: opts.gainDb ?? 0 }));
+  mic.read(INMP441_STARTUP_FRAMES, { sampleRate: 16000, bits: 24, slots: 'left' }); // past the datasheet startup (zero output for the first 4096 frames)
   return { ring, mic };
 }
 
@@ -107,6 +108,7 @@ describe('INMP441 fed by the host microphone (limits of the real part)', () => {
   });
   it('without a host source it behaves exactly as before (synthetic tone)', () => {
     const mic = new Inmp441(() => ({ toneHz: 440, soundLevelDbSpl: 94 }), 'left');
+    mic.read(INMP441_STARTUP_FRAMES, fmt(16000));
     expect(peak(mic.read(256, fmt(16000)))).toBeGreaterThan(0.04 * FS24);
     expect(mic.hostActive).toBe(false);
   });
@@ -114,6 +116,7 @@ describe('INMP441 fed by the host microphone (limits of the real part)', () => {
     const ring = createAudioRing({});
     ring.stop();
     const mic = new Inmp441(() => ({ toneHz: 440, soundLevelDbSpl: 94 }), 'left', () => (ring.live() ? { source: ring, gainDb: 0 } : undefined));
+    mic.read(INMP441_STARTUP_FRAMES, fmt(16000));
     expect(peak(mic.read(256, fmt(16000)))).toBeGreaterThan(0.04 * FS24);
   });
 });
@@ -129,6 +132,7 @@ void setup() {
   i2s_driver_install(I2S_NUM_0, &cfg, 0, NULL);
   i2s_set_pin(I2S_NUM_0, &pins);
   int32_t buf[256]; size_t got = 0;
+  for (int k = 0; k < 16; k++) i2s_read(I2S_NUM_0, buf, 1024, &got, portMAX_DELAY); // startup: zero output for the first 4096 frames
   i2s_read(I2S_NUM_0, buf, 1024, &got, portMAX_DELAY);
   int peak = 0;
   for (int i = 0; i < 256; i++) { int v = buf[i] >> 8; if (v < 0) v = -v; if (v > peak) peak = v; }

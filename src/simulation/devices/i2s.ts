@@ -42,8 +42,13 @@ class Noise {
  * AOP 120 dB SPL (= 0 dBFS), data MSB-first in the slot chosen by L/R (GND = left / WS low, VDD = right / WS high);
  * the unselected slot is tri-stated, so the receiver reads zeros there.
  */
+/** INMP441 startup: zero output for the first 2^18 SCK cycles after power-up; a WS frame is 64 SCK cycles, so 4096 frames at any rate (datasheet, Startup). */
+export const INMP441_STARTUP_FRAMES = 2 ** 18 / 64;
+
 export class Inmp441 {
   private phase = 0;
+  /** Frames delivered since power-up (the router drops the mic when VDD is lost, which restarts this). */
+  private frames = 0;
   private noise = new Noise();
   lastLevelDbfs = -120;
   /** True while the last read came from the host microphone instead of the simulated tone. */
@@ -77,7 +82,8 @@ export class Inmp441 {
     const perFrame = fmt.slots === 'stereo' ? 2 : 1;
     const frames = Math.ceil(count / perFrame);
     for (let f = 0; f < frames && out.length < count; f++) {
-      const s = amp * Math.sin(2 * Math.PI * toneHz * (this.phase++ / fmt.sampleRate)) + noiseAmp * this.noise.next();
+      const warm = this.frames++ >= INMP441_STARTUP_FRAMES;
+      const s = warm ? amp * Math.sin(2 * Math.PI * toneHz * (this.phase++ / fmt.sampleRate)) + noiseAmp * this.noise.next() : 0;
       const clipped = Math.max(-1, Math.min(1, s));
       const word = this.word(clipped, fmt.bits);
       for (const slot of ['left', 'right'] as const) {
@@ -87,7 +93,7 @@ export class Inmp441 {
         out.push(slot === this.channel ? word : 0);
       }
     }
-    this.lastLevelDbfs = amp > 0 ? 20 * Math.log10(amp) : -120;
+    this.lastLevelDbfs = amp > 0 && this.frames > INMP441_STARTUP_FRAMES ? 20 * Math.log10(amp) : -120;
     return out;
   }
 
@@ -100,7 +106,10 @@ export class Inmp441 {
     const perFrame = fmt.slots === 'stereo' ? 2 : 1;
     const frames = Math.ceil(count / perFrame);
     const inRange = fmt.sampleRate >= INMP441_RATE_HZ.min && fmt.sampleRate <= INMP441_RATE_HZ.max;
-    const x = inRange ? h.source.read(frames, fmt.sampleRate) : new Float32Array(frames);
+    // The startup frames output zero and do not drain the host ring (it is a real-time buffer; the source is read only for the frames after startup).
+    const skip = Math.min(frames, Math.max(0, INMP441_STARTUP_FRAMES - this.frames));
+    const x = new Float32Array(frames);
+    if (inRange && frames > skip) x.set(h.source.read(frames - skip, fmt.sampleRate), skip);
     this.lp.setCutoff(Math.min(15000, 0.423 * fmt.sampleRate), fmt.sampleRate);
     const gain = 10 ** (h.gainDb / 20);
     const noiseAmp = 10 ** (-87 / 20);
@@ -108,7 +117,9 @@ export class Inmp441 {
     let sumSq = 0;
     for (let f = 0; f < frames && out.length < count; f++) {
       let word = 0;
-      if (inRange) {
+      if (this.frames++ < INMP441_STARTUP_FRAMES) {
+        // still starting up: zero output
+      } else if (inRange) {
         const s = Math.max(-1, Math.min(1, this.lp.process(x[f]) * gain + noiseAmp * this.noise.next()));
         sumSq += s * s;
         word = this.word(s, fmt.bits);
@@ -163,6 +174,9 @@ class LowPass4 {
   }
 }
 
+/** MAX98357A turn-on time, typical (datasheet: 7 ms typ, 7.5 ms max). */
+const AMP_TURN_ON_S = 0.007;
+
 export type AmpMode = 'shutdown' | 'mix' | 'left' | 'right';
 
 /**
@@ -171,6 +185,9 @@ export type AmpMode = 'shutdown' | 'mix' | 'left' | 'right';
  */
 export class Max98357a {
   state: AudioState = { active: false, shutdown: false, gainDb: 9, rmsDbfs: -120, peakDbfs: -120, freqHz: 0, clipping: false, buffers: 0 };
+
+  /** Frames since the amp last left shutdown or power loss: the 7 ms turn-on time is counted in frames at the stream's rate. */
+  private onFrames = 0;
 
   constructor(private env: { mode: () => AmpMode; gainDb: () => number; vdd: () => number }, private sink?: () => HostSpeakerSink | undefined) {}
 
@@ -194,6 +211,7 @@ export class Max98357a {
     const gainDb = this.env.gainDb();
     const powered = vdd >= 2.5 && vdd <= 5.5;
     this.state = { ...this.state, gainDb, shutdown: mode === 'shutdown', active: false };
+    if (!powered || mode === 'shutdown') this.onFrames = 0;
     if (!powered || mode === 'shutdown' || samples.length === 0) {
       this.state.rmsDbfs = -120; this.state.peakDbfs = -120; this.state.freqHz = 0; this.state.clipping = false;
       return;
@@ -209,7 +227,16 @@ export class Max98357a {
     const out: number[] = [];
     for (let i = 0; i < n; i++) out.push(mode === 'left' ? l[i] : mode === 'right' ? r[i] : (l[i] + r[i]) / 2);
 
+    // Turn-on time 7 ms typ (datasheet, Electrical Characteristics): the first ceil(0.007 x fs) frames after leaving shutdown are not output.
+    const mute = Math.min(out.length, Math.max(0, Math.ceil(AMP_TURN_ON_S * fmt.sampleRate) - this.onFrames));
+    this.onFrames += out.length;
+    for (let i = 0; i < mute; i++) out[i] = 0;
     this.toHost(out, fmt.sampleRate, gainDb);
+    if (mute >= out.length) {
+      this.state.rmsDbfs = -120; this.state.peakDbfs = -120; this.state.freqHz = 0; this.state.clipping = false;
+      return;
+    }
+    out.splice(0, mute);
 
     const peak = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     const rms = Math.sqrt(out.reduce((a, v) => a + v * v, 0) / Math.max(1, out.length));
@@ -264,7 +291,7 @@ export class I2sRouter {
       const same = (pin: string, boardPin: string) => net(c.id, pin) === net(this.boardId, boardPin);
       if (!same('SCK', b) || !same('WS', w) || !same('SD', d)) continue;
       const vdd = this.ctx.voltage(c.id, 'VDD');
-      if (vdd < 1.6) continue; // unpowered: no clock-synchronised output
+      if (vdd < 1.6) { this.mics.delete(c.id); continue; } // unpowered: no clock-synchronised output, and the next power-up starts again
       const def = getComponentDefinition(c.kind, this.ctx.customComponents);
       // L/R strapped to the supply net → right slot; to ground (or floating, internal low) → left.
       const lr = net(c.id, 'L/R');
