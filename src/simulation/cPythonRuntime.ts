@@ -1605,6 +1605,7 @@ function fixedHalfEven(x: number, p: number): string {
 
 /** Python format-spec and %-format engine. Returns the text, or { err } when the spec or value is outside what is modelled (the caller raises a notice and uses a fallback). */
 type FmtResult = string | { err: string };
+const CAP: { err: string } = { err: `the result would be longer than ${MAX_PY_LIST} characters` };
 function pyFormatField(v: any, specIn: string, conv: string): FmtResult {
   const num = (x: any): number | undefined => (typeof x === 'number' ? x : undefined);
   let value = v instanceof CChar ? String.fromCharCode(v.num()) : v;
@@ -1699,7 +1700,7 @@ function pyStrFormat(fmt: string, args: any[]): FmtResult {
   for (let i = 0; i < fmt.length; i++) {
     const c = fmt[i];
     if (c === '{') {
-      if (fmt[i + 1] === '{') { out += '{'; i++; continue; }
+      if (fmt[i + 1] === '{') { if (out.length + 1 > MAX_PY_LIST) return CAP; out += '{'; i++; continue; }
       const close = fmt.indexOf('}', i);
       if (close < 0) return { err: "a '{' without a closing '}' (ValueError in MicroPython)" };
       const field = fmt.slice(i + 1, close);
@@ -1712,13 +1713,13 @@ function pyStrFormat(fmt: string, args: any[]): FmtResult {
       if (idx >= args.length) return { err: 'a format field has no matching argument (IndexError in MicroPython)' };
       const r = pyFormatField(args[idx], fm[3] ?? '', fm[2] ?? '');
       if (typeof r !== 'string') return r;
+      if (out.length + r.length > MAX_PY_LIST) return CAP;
       out += r;
       i = close;
-      if (out.length > MAX_PY_LIST) return { err: `the result would be longer than ${MAX_PY_LIST} characters` };
     } else if (c === '}') {
-      if (fmt[i + 1] === '}') { out += '}'; i++; continue; }
+      if (fmt[i + 1] === '}') { if (out.length + 1 > MAX_PY_LIST) return CAP; out += '}'; i++; continue; }
       return { err: "a single '}' (ValueError in MicroPython)" };
-    } else out += c;
+    } else { if (out.length + 1 > MAX_PY_LIST) return CAP; out += c; }
   }
   return out;
 }
@@ -1729,12 +1730,12 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
   let k = 0;
   for (let i = 0; i < fmt.length; i++) {
     const c = fmt[i];
-    if (c !== '%') { out += c; continue; }
+    if (c !== '%') { if (out.length + 1 > MAX_PY_LIST) return CAP; out += c; continue; }
     const m = /^%([-+ 0#]*)(\d+)?(?:\.(\d+))?([diouxXeEfFgGcrsa%])/.exec(fmt.slice(i));
     if (!m) return { err: 'a % format code is not modelled (or is incomplete: ValueError in MicroPython)' };
     i += m[0].length - 1;
     const [, flags, w, p, t] = m;
-    if (t === '%') { out += '%'; continue; }
+    if (t === '%') { if (out.length + 1 > MAX_PY_LIST) return CAP; out += '%'; continue; }
     if (k >= args.length) return { err: 'not enough arguments for the % format (TypeError in MicroPython)' };
     const v = args[k++];
     let spec = '';
@@ -1762,8 +1763,8 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
       else r = pyFormatField(v, spec + code, '');
     }
     if (typeof r !== 'string') return r;
+    if (out.length + r.length > MAX_PY_LIST) return CAP;
     out += r;
-    if (out.length > MAX_PY_LIST) return { err: `the result would be longer than ${MAX_PY_LIST} characters` };
   }
   if (k < args.length) return { err: 'not all arguments were used by the % format (TypeError in MicroPython)' };
   return out;

@@ -13,6 +13,17 @@ function run(body: string) {
 }
 
 const GOOD: Array<[string, string[]]> = [
+  ["print(len('{:5000}{:5000}'.format('a','b')))", ["10000"]],
+  ["print(len('%5000s%5000s' % ('a','b')))", ["10000"]],
+  ["print(len('{:9999}{{'.format('a')))", ["10000"]],
+  ["print(len('%9999s%%' % 'a'))", ["10000"]],
+  ["print(len('{:9999}x'.format('a')))", ["10000"]],
+  ["print(len('{:10000}'.format('a')))", ["10000"]],
+  ["print(len('%9999sx' % 'a'))", ["10000"]],
+  ["print(len('%10000s' % 'a'))", ["10000"]],
+  ["print(len('{:9998}{{}}'.format('a')))", ["10000"]],
+  ["print(len('%9998s%%' % 'a'))", ["9999"]],
+  ["print(len('{:9999}}}'.format('a')))", ["10000"]],
   ["print(1,2,3,sep='-')", ["1-2-3"]],
   ["print('a','b',end='!')\nprint('c')", ["a b!c"]],
   ["print('x',end='')\nprint('y',sep='|')", ["xy"]],
@@ -101,6 +112,15 @@ const GOOD: Array<[string, string[]]> = [
   ["print(len('{:.100f}'.format(0.1)))", ["102"]],
 ];
 const LOUD: Array<[string, RegExp]> = [
+  ["print('{:9999}{{{{'.format('a'))", /longer than 10000/],
+  ["print('{:5000}{:5001}'.format('a','b'))", /longer than 10000/],
+  ["print('%5000s%5001s' % ('a','b'))", /longer than 10000/],
+  ["print('{:10000}x'.format('a'))", /longer than 10000/],
+  ["print('{:10000}{{}}'.format('a'))", /longer than 10000/],
+  ["print('{:10000}}}'.format('a'))", /longer than 10000/],
+  ["print('%10000sx' % 'a')", /longer than 10000/],
+  ["print('%10000s%%' % 'a')", /longer than 10000/],
+  ["print('%9999sxx' % 'a')", /longer than 10000/],
   ["print('abc'.index('',9))", /substring not found/],
   ["print('{:.0e}'.format(25000))", /tie/],
   ["w=3\nprint('%*d' % (w,5))", /not modelled/],
