@@ -33,6 +33,18 @@ describe('INMP441 startup: zero output for the first 2^18 SCK cycles', () => {
     expect(peak(m.read(2 * 4096, { sampleRate: 16000, bits: 24, slots: 'stereo' }))).toBe(0);
     expect(peak(m.read(2 * 200, { sampleRate: 16000, bits: 24, slots: 'stereo' }))).toBeGreaterThan(0);
   });
+  it('the frame counter saturates at readiness instead of growing without bound', () => {
+    const m = new Inmp441(() => ({ toneHz: 1000, soundLevelDbSpl: 94 }), 'left');
+    for (let i = 0; i < 20; i++) m.read(4096, { sampleRate: 16000, bits: 24, slots: 'left' });
+    expect((m as any).frames).toBeLessThanOrEqual(4097);
+    expect(peak(m.read(100, { sampleRate: 16000, bits: 24, slots: 'left' }))).toBeGreaterThan(0);
+  });
+  it('a sample-rate change does not matter: startup is 4096 frames at any rate (2^18 SCK / 64 per frame)', () => {
+    const m = new Inmp441(() => ({ toneHz: 1000, soundLevelDbSpl: 94 }), 'left');
+    expect(peak(m.read(2048, { sampleRate: 48000, bits: 24, slots: 'left' }))).toBe(0);
+    expect(peak(m.read(2048, { sampleRate: 16000, bits: 24, slots: 'left' }))).toBe(0);
+    expect(m.read(1, { sampleRate: 16000, bits: 24, slots: 'left' })[0]).not.toBe(0);
+  });
   it('a mono left-only read counts one frame per word', () => {
     const m = new Inmp441(() => ({ toneHz: 1000, soundLevelDbSpl: 94 }), 'left');
     expect(peak(m.read(4096, { sampleRate: 16000, bits: 24, slots: 'left' }))).toBe(0);
@@ -77,6 +89,39 @@ describe('MAX98357A turn-on time: 7 ms before the output follows the input', () 
     a.consume(dc, { sampleRate: 48000, bits: 16, slots: 'stereo' });
     expect(a.state.rmsDbfs).toBeCloseTo(-6.02, 1);
     expect(a.state.peakDbfs).toBeCloseTo(-6.02, 1);
+  });
+  it('the 7 ms is elapsed time, so a sample-rate change keeps what already passed (3.5 ms at 96 kHz + 3.5 ms at 48 kHz)', () => {
+    const sinks: any[] = [];
+    const a = new Max98357a({ mode: () => 'mix', gainDb: () => 9, vdd: () => 5 }, () => ({ live: () => true, play: (d: Float32Array) => sinks.push(d) }) as any);
+    a.consume(new Array(336).fill(16384), { sampleRate: 96000, bits: 16, slots: 'left' }); // 3.5 ms
+    a.consume(new Array(168).fill(16384), { sampleRate: 48000, bits: 16, slots: 'left' }); // 3.5 ms more: still inside the 7 ms
+    expect(a.state.active).toBe(false);
+    expect(Math.max(...sinks[1].map(Math.abs))).toBe(0); // every frame to the host speaker is zero
+    a.consume(new Array(48).fill(16384), { sampleRate: 48000, bits: 16, slots: 'left' });
+    expect(a.state.active).toBe(true);
+  });
+  it('the other way: 3.5 ms at 48 kHz then a 96 kHz buffer mutes exactly the rest (336 frames)', () => {
+    const a = amp();
+    a.consume(new Array(168).fill(16384), { sampleRate: 48000, bits: 16, slots: 'left' });
+    a.consume(new Array(336).fill(16384), { sampleRate: 96000, bits: 16, slots: 'left' });
+    expect(a.state.active).toBe(false);
+    a.consume(new Array(10).fill(16384), { sampleRate: 96000, bits: 16, slots: 'left' });
+    expect(a.state.active).toBe(true);
+  });
+  it('after turn-on the counter stops growing (bounded state) and the amp stays on', () => {
+    const a = amp();
+    const fmt = { sampleRate: 48000, bits: 16 as const, slots: 'left' as const };
+    for (let i = 0; i < 50; i++) a.consume(new Array(4800).fill(16384), fmt);
+    expect(a.state.active).toBe(true);
+    expect((a as any).onSeconds).toBeLessThanOrEqual(0.007);
+  });
+  it('float accumulation does not mute an extra frame: 672 single frames at 96 kHz, then the next one is audible', () => {
+    const a = amp();
+    const fmt = { sampleRate: 96000, bits: 16 as const, slots: 'left' as const };
+    for (let i = 0; i < 672; i++) a.consume([16384], fmt);
+    expect(a.state.active).toBe(false);
+    a.consume([16384], fmt);
+    expect(a.state.active).toBe(true);
   });
   it('the 7 ms scales with the sample rate (16 kHz: 112 frames)', () => {
     const a = amp();

@@ -62,6 +62,13 @@ export class Inmp441 {
     private host?: () => { source: HostAudioSource; gainDb: number } | undefined,
   ) {}
 
+  /** One frame delivered. True once startup is over. The counter stops one past readiness, so it stays small. */
+  private tick(): boolean {
+    const warm = this.frames >= INMP441_STARTUP_FRAMES;
+    if (this.frames <= INMP441_STARTUP_FRAMES) this.frames++;
+    return warm;
+  }
+
   /** Linear amplitude (fraction of full scale) of the acoustic input. */
   amplitude(): number {
     const { soundLevelDbSpl } = this.props();
@@ -82,7 +89,7 @@ export class Inmp441 {
     const perFrame = fmt.slots === 'stereo' ? 2 : 1;
     const frames = Math.ceil(count / perFrame);
     for (let f = 0; f < frames && out.length < count; f++) {
-      const warm = this.frames++ >= INMP441_STARTUP_FRAMES;
+      const warm = this.tick();
       const s = warm ? amp * Math.sin(2 * Math.PI * toneHz * (this.phase++ / fmt.sampleRate)) + noiseAmp * this.noise.next() : 0;
       const clipped = Math.max(-1, Math.min(1, s));
       const word = this.word(clipped, fmt.bits);
@@ -117,7 +124,7 @@ export class Inmp441 {
     let sumSq = 0;
     for (let f = 0; f < frames && out.length < count; f++) {
       let word = 0;
-      if (this.frames++ < INMP441_STARTUP_FRAMES) {
+      if (!this.tick()) {
         // still starting up: zero output
       } else if (inRange) {
         const s = Math.max(-1, Math.min(1, this.lp.process(x[f]) * gain + noiseAmp * this.noise.next()));
@@ -186,8 +193,8 @@ export type AmpMode = 'shutdown' | 'mix' | 'left' | 'right';
 export class Max98357a {
   state: AudioState = { active: false, shutdown: false, gainDb: 9, rmsDbfs: -120, peakDbfs: -120, freqHz: 0, clipping: false, buffers: 0 };
 
-  /** Frames since the amp last left shutdown or power loss: the 7 ms turn-on time is counted in frames at the stream's rate. */
-  private onFrames = 0;
+  /** Seconds of audio since the amp last left shutdown or power loss, capped at the turn-on time. Time, not frames, so a sample-rate change keeps what already passed. */
+  private onSeconds = 0;
 
   constructor(private env: { mode: () => AmpMode; gainDb: () => number; vdd: () => number }, private sink?: () => HostSpeakerSink | undefined) {}
 
@@ -211,7 +218,7 @@ export class Max98357a {
     const gainDb = this.env.gainDb();
     const powered = vdd >= 2.5 && vdd <= 5.5;
     this.state = { ...this.state, gainDb, shutdown: mode === 'shutdown', active: false };
-    if (!powered || mode === 'shutdown') this.onFrames = 0;
+    if (!powered || mode === 'shutdown') this.onSeconds = 0;
     if (!powered || mode === 'shutdown' || samples.length === 0) {
       this.state.rmsDbfs = -120; this.state.peakDbfs = -120; this.state.freqHz = 0; this.state.clipping = false;
       return;
@@ -228,8 +235,8 @@ export class Max98357a {
     for (let i = 0; i < n; i++) out.push(mode === 'left' ? l[i] : mode === 'right' ? r[i] : (l[i] + r[i]) / 2);
 
     // Turn-on time 7 ms typ (datasheet, Electrical Characteristics): the first ceil(0.007 x fs) frames after leaving shutdown are not output.
-    const mute = Math.min(out.length, Math.max(0, Math.ceil(AMP_TURN_ON_S * fmt.sampleRate) - this.onFrames));
-    this.onFrames += out.length;
+    const mute = Math.min(out.length, Math.max(0, Math.ceil((AMP_TURN_ON_S - this.onSeconds) * fmt.sampleRate - 1e-9)));
+    this.onSeconds = Math.min(AMP_TURN_ON_S, this.onSeconds + out.length / fmt.sampleRate);
     for (let i = 0; i < mute; i++) out[i] = 0;
     this.toHost(out, fmt.sampleRate, gainDb);
     if (mute >= out.length) {
