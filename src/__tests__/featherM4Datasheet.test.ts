@@ -114,6 +114,12 @@ describe('Feather M4 Express: analogRead follows the Adafruit SAMD core', () => 
     expect(notices.some((n) => n.includes('A6, the battery divider pad'))).toBe(true);
     expect(notices.some((n) => n.includes('analogRead(6) is not an analog input'))).toBe(false);
   });
+  it('analogRead(6) never reads the A5 pad: with a pot on A5, analogRead(5) is about 512 and analogRead(6) and analogRead(A6) are 0', () => {
+    const { out } = run('void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(5)); Serial.println(analogRead(6)); Serial.println(analogRead(A6)); }\nvoid loop(){}', [pot()], potWires('A5'));
+    const [a5, six, a6] = out.trim().split(/\r?\n/).map(Number);
+    expect(a5).toBeGreaterThan(470); expect(a5).toBeLessThan(550);
+    expect(six).toBe(0); expect(a6).toBe(0);
+  });
   it('analogReadResolution(12) gives the 12 bits of the SAMD51 ADC (the datasheet lists two 12-bit ADCs, ADC0 and ADC1)', () => {
     const { out } = run('void setup(){ Serial.begin(9600); delay(30); analogReadResolution(12); Serial.println(analogRead(A1)); }\nvoid loop(){}', [pot()], potWires('A1'));
     const v = value(out);
