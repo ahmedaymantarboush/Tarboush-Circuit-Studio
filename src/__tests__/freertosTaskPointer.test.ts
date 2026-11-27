@@ -173,6 +173,20 @@ void loop() { printf("LOOP\\n"); delay(50); }`), 'arduino');
     for (let i = 0; i < 10; i++) eng.step(20);
     expect(count(eng.getSerialLogs()['esp32-devkit-v1'], 'SETUP')).toBe(1); expect(internalLoops(runner)).toBe(1);
   });
+  it('ONE step: loop() output appears right after setup() output in that same step', () => {
+    const proj: TcsProject = {
+      format: 'tarboush-project', version: 1, exportedAt: new Date().toISOString(), name: 'rtos',
+      boards: [{ id: 'esp32-devkit-v1', boardKind: 'esp32-devkit-v1', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] } as never],
+      fileGroups: { g: [{ name: 'main.c', content: ARD(`
+void setup() { Serial.begin(115200); printf("SETUP\\n"); }
+void loop() { printf("LOOP\\n"); delay(50); }`) }] } as never, components: [], wires: [], activeBoardId: 'esp32-devkit-v1',
+    } as never;
+    const eng = new SimulationEngine(proj);
+    eng.step(20); // the very first step: setup() runs and loop() follows in it
+    const log = eng.getSerialLogs()['esp32-devkit-v1'] ?? '';
+    expect(log.indexOf('SETUP')).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf('LOOP')).toBeGreaterThan(log.indexOf('SETUP'));
+  });
   it('a sketch with loop() and no setup() keeps looping', () => {
     const { eng, runner } = engineFor(ARD(`
 void loop() { printf("LOOP\\n"); delay(50); }`), 'arduino');
