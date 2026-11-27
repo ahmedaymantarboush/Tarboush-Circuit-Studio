@@ -1432,15 +1432,15 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Pinout tables 12.1 (JP1) and 12.2 (JP2) header order; no 5V pin, 5 V only on VBUS (11.4). The description column swaps D0/D1. Opened 2026-11-26. Referenced not copied."
+      "notes": "Pinout tables 12.1 (JP1) and 12.2 (JP2) header order; no 5V pin, 5 V only on VBUS (11.4). The description column swaps D0/D1. Opened 2026-11-26. Referenced not copied. The document states no licence grant (no Creative Commons or other licence text inside it); recorded as proprietary-own and referenced, not copied."
     },
     {
       "name": "arduino-esp32 variant arduino_nano_nora pins_arduino.h",
       "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/master/variants/arduino_nano_nora/pins_arduino.h",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "D0 GPIO44 RX, D1 GPIO43 TX, D2-D13 GPIOs, A0-A7 = GPIO1-4, 11-14, LED_BUILTIN = D13, RGB LED GPIO46/0/45. Opened 2026-11-26. Referenced not copied."
+      "notes": "D0 GPIO44 RX, D1 GPIO43 TX, D2-D13 GPIOs, A0-A7 = GPIO1-4, 11-14, LED_BUILTIN = D13, RGB LED GPIO46/0/45. Opened 2026-11-26. Referenced not copied. Licence: the arduino-esp32 repository is LGPL-2.1 (https://github.com/espressif/arduino-esp32, \"License: GNU Lesser General Public License v2.1\"). Read for the pin numbers only; no code copied."
     },
     {
       "name": "PJRC Teensyduino core pins_arduino.h (teensy4)",

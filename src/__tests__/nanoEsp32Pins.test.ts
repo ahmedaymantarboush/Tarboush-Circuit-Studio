@@ -3,6 +3,7 @@
 // (variants/arduino_nano_nora/pins_arduino.h, opened 2026-11-26) for the GPIO behind each name: D0 44 RX, D1 43 TX, D2-D9 5 6 7 8 9 10 17 18, D10 21, D11 38, D12 47, D13 48,
 // A0-A7 1 2 3 4 11 12 13 14, LED_BUILTIN = D13. The datasheet's description column swaps D0/D1 (it says "Digital pin 1 / RX"); the variant, which the code uses, has D0 = RX.
 // UNVERIFIED: what BOOT0/BOOT1 connect to (the datasheet says "Board Reset 0/1"), so they are listed as unconnected labels.
+import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { normalizeTcsProject } from '../services/exportService';
@@ -82,5 +83,32 @@ describe('Arduino Nano ESP32 behaviour on the real pins', () => {
   it('digitalWrite(D13) drives GPIO48: a jumper to D12 (GPIO47) reads HIGH', () => {
     const { out } = run('void setup(){ Serial.begin(9600); pinMode(D13, OUTPUT); pinMode(D12, INPUT); digitalWrite(D13, HIGH); delay(30); Serial.println(digitalRead(D12)); }\nvoid loop(){}', [], [wire('j', ['b', 'GPIO48'], ['b', 'GPIO47'])]);
     expect(out.trim()).toBe('1');
+  });
+});
+
+describe('Arduino Nano ESP32 card and source licences', () => {
+  const card = readFileSync(`${__dirname}/../../docs/validation/boards/arduino-nano-esp32.md`, 'utf8');
+  const ledger = JSON.parse(readFileSync(`${__dirname}/../../docs/ledgers/sources.json`, 'utf8'));
+  const entry = (u: string) => ledger.entries.find((e: any) => e.url === u)!;
+  it('the card exists, is labelled generic-model and names both sources', () => {
+    expect(card).toContain('`generic-model`');
+    for (const h of ['## Part', '## Accuracy label', '## Sources', '## Model', '## Test cases', '## Known limits', '## Status']) expect(card).toContain(h);
+    expect(card).toContain('https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf');
+    expect(card).toContain('https://raw.githubusercontent.com/espressif/arduino-esp32/master/variants/arduino_nano_nora/pins_arduino.h');
+    expect(card).toMatch(/UNVERIFIED/);
+  });
+  it('the variant is LGPL-2.1, idea-reference-only, never in the repo; the datasheet is proprietary-own', () => {
+    const v = entry('https://raw.githubusercontent.com/espressif/arduino-esp32/master/variants/arduino_nano_nora/pins_arduino.h');
+    expect(v.licence).toBe('LGPL-2.1');
+    expect(v.use).toBe('idea-reference-only');
+    expect(v.allowedInRepo).toBe(false);
+    expect(entry('https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf').licence).toBe('proprietary-own');
+  });
+  it('the board note records the 8 MB PSRAM, the 16 MB flash part and the GPIO0 green channel', () => {
+    const note = String((b.specs as Record<string, string>)['Pinout source']);
+    expect(note).toMatch(/8 MB octal PSRAM/);
+    expect(note).toMatch(/GD25B128EWIGR/);
+    expect(note).toMatch(/GPIO0/);
+    expect((b.specs as Record<string, string>)['PSRAM']).toBe('8 MB (octal)');
   });
 });
