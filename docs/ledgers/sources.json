@@ -2009,6 +2009,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "File header: GNU Lesser General Public License version 2.1 or later. Read to corroborate the core numbers and ports: A0 to A11 = 18 to 29, SDA 2, SCL 3, LED_BUILTIN 13, SPI on D14 to D17 (ICSP), digitalPinHasPWM 3 5 6 9 10 11 13, digital_pin_to_port and bit mask tables, analog_pin_to_channel. Nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Microchip ATtiny25/45/85 datasheet (2586Q)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2586-AVR-8-bit-Microcontroller-ATtiny25-ATtiny45-ATtiny85_Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Figure 1-1 PDIP pinout with alternate functions (PB5 RESET/ADC0, PB3 ADC3, PB4 ADC2, PB2 SCK/SCL/ADC1, PB1 MISO/OC0B/OC1A, PB0 MOSI/SDA/OC0A/OC1A/AREF), front page (8 KB flash, 512 B SRAM and EEPROM, 2.7 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says © 2013 Atmel Corporation. All rights reserved. (quoted), so it is read as a reference only (nothing copied, no text or figure in the repo). Opened 2026-11-27. Referenced not copied."
     }
 
   ]

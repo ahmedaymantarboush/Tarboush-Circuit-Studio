@@ -727,7 +727,7 @@ const atmega32Dip40Layout = dualHeaderPins(
 
 const attiny85Layout = dualHeaderPins(
   [
-    { id: 'PB5', label: '1 PB5/RST', type: 'gpio', gpio: 5, avrPort: 'B', avrBit: 5 },
+    { id: 'PB5', label: '1 PB5/RST/A0', type: 'gpio', gpio: 5, adc: 0, avrPort: 'B', avrBit: 5 },
     { id: 'PB3', label: '2 PB3/A3', type: 'adc', gpio: 3, adc: 3, avrPort: 'B', avrBit: 3 },
     { id: 'PB4', label: '3 PB4/A2', type: 'adc', gpio: 4, adc: 2, avrPort: 'B', avrBit: 4 },
     { id: 'GND', label: '4 GND', type: 'gnd' },
