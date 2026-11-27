@@ -1578,6 +1578,30 @@
       "allowedInRepo": false,
       "notes": "Badger 2350 net to GPIO map: CL0-3 GPIO0-3, I2C SDA GPIO4 / SCL GPIO5, buttons DOWN 6, A 7, B 9, C 10, UP 11, HOME 22, RESET 14, INT 15, VBUS_DETECT 12, RTC_ALARM 13, e-paper BUSY 16, CS 17, SCLK 18, MOSI 19, DC 20, RES 21, VBAT_SENSE 26, POWER_EN 27, SENSE_1V1 28. No GPIO25 user LED. Opened 2026-11-27. Referenced not copied."
 
+    },
+    {
+      "name": "UNIHIKER M10 schematic DFR0706 (DFRobot)",
+      "url": "https://www.unihiker.com/wiki/HardwareReference/assets/UNIHIKER-M10-Schematic.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Edge connector pad names and functions for unihiker-m10. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "UNIHIKER PinPong library docs (ADC, PWM, UART, SPI)",
+      "url": "https://www.unihiker.com/wiki/LanguageReference/PinPong_Library/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin functions per bus for unihiker-m10. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "UNIHIKER M10 wiki (DFRobot)",
+      "url": "https://wiki.dfrobot.com/dfr0706-en/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Edge connector micro:bit compatibility and I/O counts for unihiker-m10. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }

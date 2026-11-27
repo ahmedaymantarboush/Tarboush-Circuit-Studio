@@ -1226,6 +1226,37 @@ function microbitLayout(v: 'v1' | 'v2') {
 const microbitV2Layout = microbitLayout('v2');
 const microbitV1Layout = microbitLayout('v1');
 
+/** UNIHIKER M10 edge connector (micro:bit-compatible numbering): P0..P16, P19, P20, 3V3, GND. Pin functions from the M10 schematic and the PinPong docs, see src/__tests__/unihikerBoard.test.ts. */
+function unihikerLayout() {
+  const pwm = [0, 2, 3, 8, 9, 10, 16];
+  const typeOf = (n: number): PinType => (n === 13 ? 'spi_sck' : n === 14 ? 'spi_miso' : n === 15 ? 'spi_mosi' : n === 19 ? 'i2c_scl' : n === 20 ? 'i2c_sda' : [0, 1, 2, 3, 4, 10].includes(n) ? 'adc' : 'gpio');
+  const edge = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20];
+  const specs: Array<{ id: string; label: string; type: PinType; gpio?: number; adc?: number; strappingNote?: string }> = edge.map((n) => {
+    const notes: string[] = [];
+    if ([0, 1, 2, 3, 4, 10].includes(n)) notes.push('12-bit ADC');
+    if (pwm.includes(n)) notes.push('10-bit PWM');
+    if (n === 8 || n === 9) notes.push('PWM channel shared in the P8/P9 group: not usable together with the P2/P10 group');
+    if (n === 2 || n === 10) notes.push('PWM channel shared in the P2/P10 group: not usable together with the P8/P9 group');
+    if (n === 0) notes.push('UART RX');
+    if (n === 3) notes.push('UART TX');
+    if (n === 1) notes.push('SPI0 SCK');
+    if (n === 10) notes.push('SPI0 MISO');
+    if (n === 2) notes.push('SPI0 MOSI');
+    if (n === 13) notes.push('SPI1 SCK');
+    if (n === 14) notes.push('SPI1 MISO');
+    if (n === 15) notes.push('SPI1 MOSI');
+    if (n === 19) notes.push('I2C SCL');
+    if (n === 20) notes.push('I2C SDA');
+    if (n === 5) notes.push('Button A');
+    if (n === 11) notes.push('Button B');
+    return { id: `P${n}`, label: `P${n}`, type: typeOf(n), gpio: n, adc: [0, 1, 2, 3, 4, 10].includes(n) ? n : undefined, strappingNote: notes.join('. ') || undefined };
+  });
+  specs.push({ id: '3V3', label: '3V3', type: 'vcc' }, { id: 'GND', label: 'GND', type: 'gnd' });
+  const half = Math.ceil(specs.length / 2);
+  return dualHeaderPins(specs.slice(0, half), specs.slice(half));
+}
+const unihikerLayoutDef = unihikerLayout();
+
 const esp32S3CamLayout = dualHeaderPins(
   [
     { id: '3V3', label: '3V3', type: 'vcc' },
@@ -2641,14 +2672,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 220,
-    height: rpi40Layout.height,
+    height: unihikerLayoutDef.height,
     bodyColor: '#0f172a',
     accentColor: '#f59e0b',
     supportedLanguages: ['micropython', 'arduino', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://www.unihiker.com/wiki/hardware-spec',
     specs: { CPU: 'Quad Cortex-A35', Screen: '2.8" Touchscreen', Sensors: 'IMU + Mic + Light' },
-    pins: rpi40Layout.pins,
+    pins: unihikerLayoutDef.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
