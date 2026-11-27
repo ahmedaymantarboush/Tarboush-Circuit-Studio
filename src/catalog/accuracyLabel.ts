@@ -1,3 +1,4 @@
+import { isAr } from '../services/uiLang';
 // The honest accuracy label of a catalog part, read from its validation card (docs/validation/<kind>.md), shown in the part panel and the catalog.
 // A part with no card has not been validated: the UI says so instead of showing nothing. English is the source; Arabic is plain Egyptian.
 export type AccuracyLabel = 'vendor-model' | 'generic-model' | 'ideal' | 'visual-only';
@@ -36,5 +37,5 @@ export const ACCURACY_TEXT: Record<'EN' | 'AR', Record<Accuracy, string>> = {
 };
 
 export function accuracyText(a: Accuracy, lang?: string): string {
-  return ACCURACY_TEXT[lang === 'AR' ? 'AR' : 'EN'][a];
+  return ACCURACY_TEXT[isAr(lang) ? 'AR' : 'EN'][a];
 }

@@ -4,6 +4,7 @@
 import { makeAiT } from '../aiStrings';
 import type { TurnResult } from './agent';
 import type { ChatMessage } from './types';
+import { isAr } from '../uiLang';
 
 type Rule = [RegExp, (m: RegExpExecArray) => string];
 
@@ -58,7 +59,7 @@ const RULES: Rule[] = [
 ];
 
 export function localizeLine(text: string, lang?: string): string {
-  if (lang !== 'AR') return text;
+  if (!isAr(lang)) return text;
   for (const [re, fn] of RULES) {
     const m = re.exec(text);
     if (m) return fn(m);

@@ -1,6 +1,7 @@
 import React from 'react';
 import { cleanNoise, type NoiseSetting } from '../services/simulationSettings';
 import { makeNT } from '../services/noiseStrings';
+import { isAr } from '../services/uiLang';
 
 interface Props { noise: NoiseSetting; onChange: (n: NoiseSetting) => void; onClose: () => void; lang?: string }
 const muted: React.CSSProperties = { color: 'var(--text-muted)', fontSize: 12, margin: '4px 0' };
@@ -12,7 +13,7 @@ export const NoisePanel: React.FC<Props> = ({ noise, onChange, onClose, lang }) 
     <div className="modal-backdrop">
       <div className="modal-card" role="dialog" aria-label={t('title')} style={{ maxWidth: 460, width: '96vw' }}>
         <div className="modal-header"><strong>{t('title')}</strong><button className="btn" onClick={onClose}>{t('close')}</button></div>
-        <div className="modal-body" dir={lang === 'AR' ? 'rtl' : undefined}>
+        <div className="modal-body" dir={isAr(lang) ? 'rtl' : undefined}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-main)' }}>
             <button
               role="switch" aria-checked={noise.enabled} aria-label={t('switchLabel')} className={noise.enabled ? 'btn btn-primary' : 'btn'}

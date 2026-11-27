@@ -8,10 +8,10 @@ import App from '../App';
 afterEach(() => { document.body.innerHTML = ''; localStorage.clear(); document.documentElement.removeAttribute('lang'); });
 const mount = async () => { const h = document.createElement('div'); document.body.appendChild(h); await act(async () => { createRoot(h).render(<App />); }); };
 describe('document language follows the chosen language', () => {
-  it('AR sets lang="ar"', async () => {
+  it('AR (Egyptian) sets lang="ar-EG"', async () => {
     localStorage.setItem('tcs-guided-tour-seen-v1', '1'); localStorage.setItem('tarboush_ui_lang_v1', 'AR');
     await mount();
-    expect(document.documentElement.lang).toBe('ar');
+    expect(document.documentElement.lang).toBe('ar-EG');
   });
   it('EN sets lang="en"', async () => {
     localStorage.setItem('tcs-guided-tour-seen-v1', '1');

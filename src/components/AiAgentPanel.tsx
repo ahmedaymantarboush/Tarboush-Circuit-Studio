@@ -14,6 +14,7 @@ import { loadAiSettings, saveAiSettings } from '../services/ai/settings';
 import { webSession } from '../services/ai/webSession';
 import { localizeLine } from '../services/ai/localize';
 import { makeAiT, type AiT, type AiStrKey } from '../services/aiStrings';
+import { isAr } from '../services/uiLang';
 
 interface Props {
   project: TcsProject;
@@ -74,7 +75,7 @@ const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => voi
             rows={3}
             spellCheck={false}
             placeholder={t('webPlaceholder')}
-            dir={lang === 'AR' && !capture ? 'rtl' : 'ltr'} style={{ textAlign: 'start' }}
+            dir={isAr(lang) && !capture ? 'rtl' : 'ltr'} style={{ textAlign: 'start' }}
             value={capture}
             onChange={(e) => setCapture(e.target.value)}
           />
@@ -98,7 +99,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
   const saveKey = async () => {
     if (!desktop) return;
     const r = await desktop.saveKey(providerId, draftKey.trim(), compat ? settings.baseUrl : undefined);
-    if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ? (lang === 'AR' && r.data.warningCode === 'session-only' ? t('sessionOnlyKey') : r.data.warning) : t('keySaved')); } else setStatus(r.error.message);
+    if (r.ok) { setDraftKey(''); onKeyStored(r.data.connected); setStatus(r.data.warning ? (isAr(lang) && r.data.warningCode === 'session-only' ? t('sessionOnlyKey') : r.data.warning) : t('keySaved')); } else setStatus(r.error.message);
   };
   const clearKey = async () => {
     if (!desktop) return;
@@ -229,7 +230,7 @@ export const Proposal: React.FC<{
   lang?: string;
 }> = ({ project, ops, baseHashes, onApply, onResolve, deselected, onToggle, lang }) => {
   const t = makeAiT(lang);
-  const rtl = lang === 'AR';
+  const rtl = isAr(lang);
   const accepted = ops.map((_, i) => !deselected.includes(i));
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // Few files: show the diffs straight away. Many files: collapsed, and Apply says none were opened.
@@ -323,7 +324,7 @@ export const Proposal: React.FC<{
 
 export const AiAgentPanel: React.FC<Props> = ({ project: appProject, customComponents, telemetry, messages, setMessages, onApply, lang }) => {
   const t = makeAiT(lang);
-  const rtl = lang === 'AR';
+  const rtl = isAr(lang);
   const project = useMemo<TcsProject>(() => ({ ...appProject, customComponents }), [appProject, customComponents]);
   const [settings, setSettingsState] = useState<AiSettings>(loadAiSettings);
   const [web, setWeb] = useState<WebStatus>({ available: false, configured: false });

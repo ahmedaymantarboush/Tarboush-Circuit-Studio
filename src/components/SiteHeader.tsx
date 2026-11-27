@@ -1,4 +1,5 @@
 import { BrandLogo } from './BrandLogo';
+import type { UiLang } from '../services/uiLang';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -44,7 +45,7 @@ export type SiteRoute =
 
 const INLINE_LINKS = 5; // the rest live under "All pages" so nothing is clipped off-screen
 
-export type UiLang = 'EN' | 'AR' | 'ES' | 'FR' | 'DE';
+export type { UiLang };
 
 interface Props {
   activeRoute: SiteRoute;
@@ -227,7 +228,8 @@ export const SiteHeader: React.FC<Props> = ({
                   onChange={(e) => onChangeUiLang(e.target.value as UiLang)}
                 >
                   <option value="EN">EN</option>
-                  <option value="AR">AR</option>
+                  <option value="AR">AR · مصري</option>
+                  <option value="MSA">AR · فصحى</option>
                   <option value="ES">ES</option>
                   <option value="FR">FR</option>
                   <option value="DE">DE</option>
@@ -311,7 +313,8 @@ export const SiteHeader: React.FC<Props> = ({
               onChange={(e) => onChangeUiLang(e.target.value as UiLang)}
             >
               <option value="EN">EN</option>
-              <option value="AR">AR</option>
+              <option value="AR">AR · مصري</option>
+                  <option value="MSA">AR · فصحى</option>
               <option value="ES">ES</option>
               <option value="FR">FR</option>
               <option value="DE">DE</option>

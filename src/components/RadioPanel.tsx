@@ -1,6 +1,7 @@
 import React, { useEffect, useReducer, useState } from 'react';
 import { SIMULATED_LABEL, type BleState, type PacketLogEntry, type RadioListener, type WifiState } from '../simulation/radio/types';
 import { makeRT, connLabel, reasonLabel, authLabel, protoLabel, signalLabel, type RKey } from '../services/radioStrings';
+import { isAr } from '../services/uiLang';
 
 /** What the panel needs from the radio engine. The real RadioEngine class is expected to satisfy this. */
 export interface RadioSource {
@@ -102,12 +103,12 @@ export const RadioPanel: React.FC<Props> = ({ radio, board, onClose, lang }) => 
     <div className="modal-backdrop">
       <div className="modal-card" role="dialog" aria-label={t('title')} style={{ maxWidth: 680, width: '96vw' }}>
         <div className="modal-header"><strong>{t('title')}</strong><button className="btn" onClick={onClose}>{t('close')}</button></div>
-        <div className="modal-body" style={{ maxHeight: '75vh', overflow: 'auto' }} dir={lang === 'AR' ? 'rtl' : undefined}>
+        <div className="modal-body" style={{ maxHeight: '75vh', overflow: 'auto' }} dir={isAr(lang) ? 'rtl' : undefined}>
           <div data-simulated style={{ ...card, background: 'var(--chip-warn-bg, transparent)' }}>
-            {lang === 'AR' && <strong style={{ display: 'block' }}>{t('simNote')}</strong>}<span style={{ ...ltr, ...(lang === 'AR' ? { display: 'block', marginBlockStart: 4, fontSize: 12 } : null) }}><strong>{SIMULATED_LABEL}</strong></span>
+            {isAr(lang) && <strong style={{ display: 'block' }}>{t('simNote')}</strong>}<span style={{ ...ltr, ...(isAr(lang) ? { display: 'block', marginBlockStart: 4, fontSize: 12 } : null) }}><strong>{SIMULATED_LABEL}</strong></span>
           </div>
           <p data-scope-note style={muted}>{t('scopeNote')}</p>
-          {board === null ? <p>{t('noBoard')}</p> : board && !boardHasRadio(board) ? <p>{t('noBoardRadio', lang === 'AR' ? `\u2066${board.name}\u2069` : board.name)}</p> : (<>
+          {board === null ? <p>{t('noBoard')}</p> : board && !boardHasRadio(board) ? <p>{t('noBoardRadio', isAr(lang) ? `\u2066${board.name}\u2069` : board.name)}</p> : (<>
             <div role="tablist" style={{ display: 'flex', gap: 6, marginBlockEnd: 10 }}>{tabBtn('wifi', t('tabWifi'))}{tabBtn('ble', t('tabBle'))}</div>
             {tab === 'wifi' ? wifiView() : bleView()}
           </>)}

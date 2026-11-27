@@ -1,3 +1,4 @@
+import { isAr } from './uiLang';
 // Plain words for the noise setting. English is the source; Arabic is everyday wording.
 export const NEN = {
   title: 'Realistic noise', close: 'Close',
@@ -17,6 +18,6 @@ export const NAR: Record<NKey, string> = {
   on: 'شغّال', off: 'مقفول',
 };
 export function makeNT(lang: string | undefined) {
-  const table: Record<NKey, string> = lang === 'AR' ? NAR : (NEN as Record<NKey, string>);
+  const table: Record<NKey, string> = isAr(lang) ? NAR : (NEN as Record<NKey, string>);
   return (k: NKey) => table[k];
 }

@@ -5,6 +5,7 @@ import { ArrowRight, BookOpen, Cpu, Globe, Layers, ShieldCheck, Zap } from 'luci
 import type { SiteRoute } from '../components/SiteHeader';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
+import { isAr } from '../services/uiLang';
 
 interface Props {
   lang?: string;
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export const AboutPage: React.FC<Props> = ({ lang, onNavigate, onOpenUserProject }) => {
-  const ar = lang === 'AR';
+  const ar = isAr(lang);
   return (
   <div className="site-scroll-page">
     <div className="site-container" style={{ padding: '30px 20px 60px' }}>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isAr } from '../services/uiLang';
 
 export type EmuLevel = 'emulated' | 'experimental' | 'interpreted' | 'modeled';
 const CLS: Record<EmuLevel, string> = { emulated: 'chip chip-green', interpreted: 'chip chip-amber', experimental: 'chip chip-red', modeled: 'chip chip-amber' };
@@ -39,7 +40,7 @@ export const ENGINE_TIP: Record<'EN' | 'AR', Record<EngineKind, string>> = {
   },
 };
 const engineTip = (lang: string | undefined, e: { kind: EngineKind; name: string }) => {
-  if (lang !== 'AR') return `${ENGINE_TIP.EN[e.kind]} (${e.name})`;
+  if (!isAr(lang)) return `${ENGINE_TIP.EN[e.kind]} (${e.name})`;
   return `${ENGINE_TIP.AR[e.kind]} (\u2066${e.name}\u2069)`; // keep the English name left-to-right
 };
 
@@ -60,13 +61,13 @@ export const EmulationBadge: React.FC<Props> = ({ getLevel, lang, getEngine }) =
     return () => window.clearInterval(id);
   }, [getLevel, getEngine]);
   if (!level && !engine) return null;
-  const x = level ? EMU_TEXT[lang === 'AR' ? 'AR' : 'EN'][level] : null;
+  const x = level ? EMU_TEXT[isAr(lang) ? 'AR' : 'EN'][level] : null;
   const chip = !level || !x ? null : <span role="status" data-emulation={level} className={CLS[level]} title={x.tip} style={{ whiteSpace: 'nowrap' }}>{x.label}</span>;
   if (!engine) return chip;
   return (
     <>
       {chip}
-      <span data-engine={engine.kind} className="chip" title={engineTip(lang, engine)} style={{ whiteSpace: 'nowrap' }}>{ENGINE_TEXT[lang === 'AR' ? 'AR' : 'EN'][engine.kind]}</span>
+      <span data-engine={engine.kind} className="chip" title={engineTip(lang, engine)} style={{ whiteSpace: 'nowrap' }}>{ENGINE_TEXT[isAr(lang) ? 'AR' : 'EN'][engine.kind]}</span>
     </>
   );
 };
