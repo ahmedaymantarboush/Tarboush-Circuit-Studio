@@ -12,7 +12,7 @@
 
 ## Sources
 
-- Arduino Nano full pinout (A000005), https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf, proprietary-own, opened 2026-11-27 (ledger). Read: both columns with D and A numbers and port names, A6 and A7 as ADC6 and ADC7 only, LED_BUILTIN on PB5, VIN 7 to 12 V.
+- Arduino Nano full pinout (A000005), https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf, CC-BY-SA-4.0 (footer notice, ledger corrected from proprietary-own), idea-reference-only, opened 2026-11-27 (ledger). Read: both columns with D and A numbers and port names, A6 and A7 as ADC6 and ADC7 only, LED_BUILTIN on PB5, VIN 7 to 12 V.
 - Arduino Nano datasheet A000005, https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf, proprietary-own, opened 2026-11-27 (ledger). Read: section 5 pinout tables and the power tree. Its tables omit AREF and list Reset and GND at other positions than the drawing, so only the drawing decides order.
 
 ## Model

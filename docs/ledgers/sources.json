@@ -1893,8 +1893,8 @@
     {
       "name": "Arduino Nano full pinout (A000005)",
       "url": "https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Pinout drawing (last update 30/06/2021): both header columns with D/A numbers and ATmega328P port names (PB5 D13 ... PC0 A0 D14 ... PC5 A5 D19, ADC6/ADC7 analog only, PC6 RESET, PD0 RX, PD1 TX), LED_BUILTIN PB5, VIN 7-12 V, max 20 mA per I/O pin, for arduino-nano. Opened 2026-11-27. Referenced not copied."
     },
@@ -1917,16 +1917,16 @@
     {
       "name": "Arduino Mega 2560 Rev3 full pinout (A000067)",
       "url": "https://docs.arduino.cc/resources/pinouts/A000067-full-pinout.pdf",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Pinout drawing (last update 16/12/2020): ATmega2560 port names for D0 to D21 and A0 to A15, LED_BUILTIN on PB7, VIN 6 to 20 V, max 20 mA per I/O pin. The drawing does not show the D22 to D53 header. Opened 2026-11-27. Referenced not copied."
     },
     {
       "name": "Arduino Mega 2560 Rev3 schematic (A000067)",
       "url": "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Page 1, the 18x2 header drawing: the Arduino number and ATmega2560 port of every pin D22 to D53 (22 PA0 ... 29 PA7, 30 PC7 ... 37 PC0, 38 PD7, 39 PG2, 40 PG1, 41 PG0, 42 PL7 ... 49 PL0, 50 PB3 (MISO), 51 PB2 (MOSI), 52 PB1 (SCK), 53 PB0 (SS)), +5V on pins 1 and 2 and GND on 35 and 36. Read as an image. For arduino-mega. Opened 2026-11-27. Referenced not copied."
     },
@@ -1997,8 +1997,8 @@
     {
       "name": "Arduino Leonardo full pinout (A000057)",
       "url": "https://docs.arduino.cc/resources/pinouts/A000057-full-pinout.pdf",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Pinout drawing (last update 25/11/2025, 3 pages), rendered and read: left header NC, IOREF, RESET, +3V3, +5V, GND, GND, VIN, A0 to A5 (PF7, PF6, PF5, PF4, PF1, PF0 = D18 to D23); right header SCL, SDA, AREF, GND, D13 PC7, D12/A11 PD6, D11 PB7, D10/A10 PB6, D9/A9 PB5, D8/A8 PB4, D7 PE6, D6/A7 PD7, D5 PC6, D4/A6 PD4, D3/SCL PD0, D2/SDA PD1, D1/TX PD3, D0/RX PD2; LED_BUILTIN PC7. Opened 2026-11-27. Referenced not copied."
     },
