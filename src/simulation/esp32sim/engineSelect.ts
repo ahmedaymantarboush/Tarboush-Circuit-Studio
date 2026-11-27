@@ -2,6 +2,7 @@
 // The app probes the desktop status once at startup and calls setEsp32simStatus; a later step registers the factory that
 // builds the Worker-backed runner. Until both exist, every board keeps the runner it had before.
 import { tupleFor } from './engineKinds';
+import { validateMergedImage } from './mergedImage';
 import type { BoardDefinition, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
 import type { BoardMonitor } from '../monitor';
@@ -13,6 +14,19 @@ export type Esp32simFactory = (board: TcsBoard, def: BoardDefinition, callbacks:
 
 /** Chips the pinned engine build supports. Source-mode boards are never listed: there is no ESP32 compiler in the app. */
 const SUPPORTED_KINDS = new Set(['esp32-c3', 'esp32-c3-supermini']);
+
+/** Kinds that also need the pinned chip ROM (Xtensa, booted through the mask ROM from a merged flash image). */
+const ROM_KINDS: Readonly<Record<string, 'esp32s3'>> = { 'esp32-s3': 'esp32s3' };
+const roms: { esp32s3: Uint8Array | null } = { esp32s3: null };
+/** The desktop-verified mask ROM bytes for a chip, or null. Only esp32s3 is served today. */
+export function setEsp32simRom(chip: 'esp32s3', bytes: Uint8Array | null): void { if (chip === 'esp32s3') roms.esp32s3 = bytes instanceof Uint8Array && bytes.length > 0 ? bytes : null; }
+export function getEsp32simRom(chip: string): Uint8Array | null { return chip === 'esp32s3' ? roms.esp32s3 : null; }
+export function romChipFor(kind: string): 'esp32s3' | null { return Object.prototype.hasOwnProperty.call(ROM_KINDS, kind) ? ROM_KINDS[kind] : null; }
+const kindServed = (kind: string): boolean => {
+  if (SUPPORTED_KINDS.has(kind)) return true;
+  const chip = romChipFor(kind);
+  return chip !== null && getEsp32simRom(chip) !== null; // no ROM, no engine: the board keeps the runner it had
+};
 
 let status: Esp32simStatus = { installed: false };
 let factory: Esp32simFactory | null = null;
@@ -30,7 +44,7 @@ const hasImage = (b: TcsBoard): boolean => b.languageMode === 'hex' && !!b.firmw
 export function chooseEsp32Engine(board: TcsBoard, def: BoardDefinition): Esp32Engine {
   if (!isEsp32(def)) return 'not-esp32';
   if (!hasImage(board)) return 'interpreter';
-  if (status.installed && SUPPORTED_KINDS.has(def.kind)) return 'esp32sim';
+  if (status.installed && kindServed(def.kind)) return 'esp32sim';
   return 'generic-hex';
 }
 
@@ -67,6 +81,16 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
   if (fb.format !== 'bin') return no(`the image is ${fb.format}, not a raw ESP-IDF app image (.bin)`);
   const raw = fb.bytes;
   if (!Array.isArray(raw)) return no('the image bytes are missing');
+  const row = tupleFor(def.kind);
+  if (row && row.image === 'merged') {
+    // Xtensa boards take the user's whole flash image (bootloader, partition table, apps), checked for shape only.
+    if (raw.length !== fb.totalBytes) return no('the image size does not match its recorded size');
+    if (raw.length > row.flashMb * 1024 * 1024) return no('the image is larger than the flash of this board');
+    const m = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) { const v = raw[i]; if (!Number.isInteger(v) || v < 0 || v > 255) return no('the image contains a value that is not a byte'); m[i] = v; }
+    const mv = validateMergedImage(m, row);
+    return mv.ok ? { ok: true, bytes: m } : no(`this board needs a merged flash image (bootloader, partition table and app): ${mv.reason}`);
+  }
   if (raw.length !== fb.totalBytes) return no('the image size does not match its recorded size');
   if (raw.length < 24) return no('the image is shorter than the 24-byte header');
   if (raw.length > MAX_IMAGE_BYTES) return no('the image is larger than the 4 MB flash');

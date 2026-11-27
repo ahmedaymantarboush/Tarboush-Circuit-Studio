@@ -1,0 +1,128 @@
+// ESP32-S3 activation of the esp32sim engine: merged flash image + pinned chip ROM, same registration path as the C3.
+// Everything here runs with fakes (no wasm, no ROM file): it checks selection, validation, the init message and loud fallback.
+import { afterEach, describe, expect, it } from 'vitest';
+import { activateEsp32sim, C3_PINS } from '../simulation/esp32sim/register';
+import { chooseEsp32Engine, getEsp32simFactory, registerEsp32simFactory, setEsp32simStatus, setEsp32simRom, getEsp32simRom, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
+import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
+import { WorkerSlots } from '../simulation/esp32sim/workerPool';
+import { REQUIRED_EXPORTS } from '../simulation/esp32sim/moduleAbi';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { mergedImage } from './helpers/mergedFixture';
+
+afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); });
+
+const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); return o; };
+const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
+const str = (x: string) => [...u(x.length), ...[...x].map((c) => c.charCodeAt(0))];
+function goodWasm(): Uint8Array {
+  const names = [...REQUIRED_EXPORTS];
+  const exp = names.map((n, i) => { const k = n === 'memory' ? 2 : n === '__indirect_function_table' ? 1 : 0; return [...str(n), k, ...u(k === 0 ? i : 0)]; });
+  return new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, ...sec(1, [1, 0x60, 0, 0]), ...sec(3, [...u(names.length), ...names.map(() => 0)]), ...sec(4, [1, 0x70, 0, 1]), ...sec(5, [1, 1, 1, 16]), ...sec(7, [...u(exp.length), ...exp.flat()]), ...sec(10, [...u(names.length), ...names.flatMap(() => [2, 0, 0x0b])])]);
+}
+const ROM = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1, 2, 3, 4]);
+const ok = (data: unknown) => ({ ok: true, data });
+const S3 = KIND_TUPLES['esp32-s3'];
+const S3_IMG = mergedImage(S3);
+const fb = (bytes: Uint8Array) => ({ format: 'bin', fileName: 'merged.bin', bytes: Array.from(bytes), baseAddress: 0, entryPoint: 0, totalBytes: bytes.length, blocks: [] });
+const board = (kind: string, bytes: Uint8Array, id = 'b1') => ({ id, boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [], firmwareBinary: fb(bytes) }) as any;
+const cb = (events: any[] = []): any => ({ onRadioEvent() {}, onSerialOut() {}, onProtocolEvent: (e: any) => events.push(e) });
+const fakeFb = () => ({ engineName: 'x', engineKind: 'generic-hex', step() {}, getPinDrives: () => ({}), getDebugSnapshot: () => ({}), dispose() {} }) as any;
+const deps = (sent: any[], api: Record<string, unknown> = {}) => ({
+  api: { status: async () => ok({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => ok({ wasm: goodWasm() }), romS3: async () => ok({ rom: ROM }), ...api },
+  slots: new WorkerSlots(4), createPort: () => ({ postMessage: (m: any) => sent.push(m), onmessage: null, onerror: null, terminate() {} }) as never,
+  createFallback: () => fakeFb(),
+}) as never;
+
+describe('S3 engine choice needs the engine, the pinned ROM and a merged image', () => {
+  it('without a ROM the S3 keeps the built-in executor; with one it is an esp32sim board; classic ESP32 is unchanged', () => {
+    setEsp32simStatus({ installed: true, accuracyLabel: 'generic-model' });
+    const def = getBoardDefinition('esp32-s3');
+    expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('generic-hex');
+    setEsp32simRom('esp32s3', ROM);
+    expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('esp32sim');
+    expect(chooseEsp32Engine({ ...board('esp32-s3', S3_IMG), languageMode: 'arduino', firmwareBinary: undefined }, def)).toBe('interpreter');
+    expect(chooseEsp32Engine(board('esp32-devkit-v1', S3_IMG), getBoardDefinition('esp32-devkit-v1'))).toBe('generic-hex');
+    setEsp32simStatus({ installed: false });
+    expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('generic-hex');
+  });
+  it('the ROM is kept only for esp32s3 and only as bytes', () => {
+    setEsp32simRom('esp32s3', ROM); expect(getEsp32simRom('esp32s3')).toBe(ROM);
+    expect(getEsp32simRom('esp32')).toBeNull();
+    setEsp32simRom('esp32s3', null); expect(getEsp32simRom('esp32s3')).toBeNull();
+    setEsp32simRom('esp32s3', new Uint8Array(0)); expect(getEsp32simRom('esp32s3')).toBeNull();
+    setEsp32simRom('esp32s3', 'abc' as never); expect(getEsp32simRom('esp32s3')).toBeNull();
+  });
+});
+
+describe('S3 image validation is the merged-image check, not the app-image check', () => {
+  const def = getBoardDefinition('esp32-s3');
+  it('accepts a merged flash image', () => { expect(validateEsp32Image(fb(S3_IMG) as any, def).ok).toBe(true); });
+  it('refuses a bare app image with the merged-image reason, and a wrong-chip merged image', () => {
+    const app = new Uint8Array(64); app[0] = 0xe9; app[1] = 1; app[7] = 0x40; app[12] = 9;
+    const r = validateEsp32Image(fb(app) as any, def); expect(r.ok).toBe(false);
+    const wrong = mergedImage(KIND_TUPLES['esp32-c3']);
+    const w = validateEsp32Image(fb(wrong) as any, def); expect(w.ok).toBe(false);
+  });
+  it('C3 still takes a raw app image', () => {
+    const app = new Array(32).fill(0); app[0] = 0xe9; app[1] = 1; app[7] = 0x42; app[12] = 5;
+    expect(validateEsp32Image({ format: 'bin', fileName: 'a', bytes: app, baseAddress: 0, entryPoint: 0, totalBytes: 32, blocks: [] } as any, getBoardDefinition('esp32-c3')).ok).toBe(true);
+  });
+});
+
+describe('registered factory on an S3 board', () => {
+  it('init carries kind esp32-s3, engine board none, the ROM and the S3 pin ranges; C3 init carries no ROM', async () => {
+    const sent: any[] = [];
+    expect(await activateEsp32sim(deps(sent))).toBe('active');
+    const r: any = getEsp32simFactory()!(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'), cb());
+    expect(r.engineKind).toBe('esp32sim');
+    const init = sent.find((m) => m.cmd === 'init');
+    expect(init.kind).toBe('esp32-s3'); expect(init.board).toBe('none');
+    expect(init.rom).toBeInstanceOf(Uint8Array); expect([...init.rom]).toEqual([...ROM]);
+    expect(init.outputPins).toContain(48); expect(init.outputPins).toContain(26); expect(init.outputPins).not.toContain(22);
+    const c3img = new Array(32).fill(0); c3img[0] = 0xe9; c3img[1] = 1; c3img[7] = 0x42; c3img[12] = 5;
+    const c3: any = { ...board('esp32-c3', S3_IMG, 'c3'), firmwareBinary: { format: 'bin', fileName: 'a', bytes: c3img, baseAddress: 0, entryPoint: 0, totalBytes: 32, blocks: [] } };
+    getEsp32simFactory()!(c3, getBoardDefinition('esp32-c3'), cb());
+    const initC3 = sent.filter((m) => m.cmd === 'init')[1];
+    expect(initC3.rom).toBeUndefined(); expect(initC3.outputPins).toEqual(C3_PINS);
+    r.dispose?.();
+  });
+  it('a bare app image on an S3 is refused loudly and the board runs on the built-in executor', async () => {
+    const sent: any[] = []; const events: any[] = [];
+    await activateEsp32sim(deps(sent));
+    const app = new Uint8Array(64); app[0] = 0xe9; app[1] = 1; app[7] = 0x40; app[12] = 9;
+    const r: any = getEsp32simFactory()!(board('esp32-s3', app), getBoardDefinition('esp32-s3'), cb(events));
+    expect(sent.some((m) => m.cmd === 'init')).toBe(false);
+    expect(r.engineKind).toBe('generic-hex');
+    expect(events.some((e) => /not used|refused/i.test(e.summary))).toBe(true);
+  });
+  it('no ROM from the desktop: S3 never reaches the worker, the C3 still activates', async () => {
+    const sent: any[] = [];
+    for (const romS3 of [async () => ({ ok: false, error: { message: 'missing' } }), async () => ok({ rom: 'abc' }), async () => ok({ rom: new Uint8Array(0) }), async () => { throw new Error('ipc'); }]) {
+      expect(await activateEsp32sim(deps(sent, { romS3 }))).toBe('active');
+      expect(getEsp32simRom('esp32s3')).toBeNull();
+      expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'))).toBe('generic-hex');
+      registerEsp32simFactory(null); setEsp32simStatus({ installed: false });
+    }
+    expect(sent).toHaveLength(0);
+  });
+  it('a ROM from an earlier activation is not kept when the next activation gets none', async () => {
+    await activateEsp32sim(deps([])); expect(getEsp32simRom('esp32s3')).not.toBeNull();
+    registerEsp32simFactory(null); // a fresh activation, e.g. after the engine was reinstalled
+    await activateEsp32sim(deps([], { romS3: async () => ({ ok: false }) }));
+    expect(getEsp32simRom('esp32s3')).toBeNull();
+  });
+  it('the pool never makes a worker or holds a slot for an S3 board with no ROM', async () => {
+    const { createWorkerRunnerFactory } = await import('../simulation/esp32sim/workerPool');
+    const sent: any[] = []; const slots = new WorkerSlots(1);
+    const mk = (rom: Uint8Array | null) => createWorkerRunnerFactory({ slots, getWasm: () => goodWasm(), romFor: () => rom, createPort: () => ({ postMessage: (m: any) => sent.push(m), onmessage: null, onerror: null, terminate() {} }) as never, pinsFor: () => ({ outputPins: [0], inputPins: [] }) });
+    expect(mk(null)(board('esp32-s3', S3_IMG) , getBoardDefinition('esp32-s3'), S3_IMG)).toBeNull();
+    expect(sent).toHaveLength(0); expect(slots.live()).toBe(0);
+    expect(mk(ROM)(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'), S3_IMG)).not.toBeNull();
+    expect(slots.live()).toBe(1);
+  });
+  it('a bridge without a ROM call (older desktop) leaves the S3 on the built-in executor', async () => {
+    const d: any = deps([], { romS3: undefined });
+    expect(await activateEsp32sim(d)).toBe('active');
+    expect(getEsp32simRom('esp32s3')).toBeNull();
+  });
+});

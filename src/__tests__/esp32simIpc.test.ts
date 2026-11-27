@@ -34,10 +34,10 @@ function rig(engineDir: string) {
 }
 
 describe('esp32sim desktop IPC', () => {
-  it('registers exactly two fixed channels and no path-taking or generic channel', () => {
+  it('registers exactly three fixed channels and no path-taking or generic channel', () => {
     const { handlers } = rig(engine().dir);
-    expect([...handlers.keys()].sort()).toEqual(['esp32sim:engine', 'esp32sim:status']);
-    expect([...CHANNELS].sort()).toEqual(['esp32sim:engine', 'esp32sim:status']);
+    expect([...handlers.keys()].sort()).toEqual(['esp32sim:engine', 'esp32sim:rom-esp32s3', 'esp32sim:status']);
+    expect([...CHANNELS].sort()).toEqual(['esp32sim:engine', 'esp32sim:rom-esp32s3', 'esp32sim:status']);
     expect(ENGINE_FILES).toEqual(['esp32sim.wasm', 'jit.mjs']);
   });
   it('only the app frame may call; other origins, no frame and a throwing guard are rejected', async () => {

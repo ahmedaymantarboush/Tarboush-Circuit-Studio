@@ -27,6 +27,8 @@ export interface WorkerRunnerDeps {
   /** The verified esp32sim.wasm bytes, or null when the engine is not available. */
   getWasm: () => Uint8Array | null;
   createPort: () => WorkerPort;
+  /** The verified chip ROM for a kind that boots through one (S3), else null. A merged kind with no ROM gets no worker. */
+  romFor?: (kind: string) => Uint8Array | null;
   pinsFor: (board: TcsBoard, def: BoardDefinition) => { outputPins: number[]; inputPins: number[] };
 }
 
@@ -38,6 +40,13 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
     try { wasm = d.getWasm(); pins = d.pinsFor(board, def); } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
+    let rom: Uint8Array | undefined;
+    if (row.image === 'merged') {
+      let r: Uint8Array | null = null;
+      try { r = d.romFor?.(def.kind) ?? null; } catch { return null; }
+      if (!r) return null; // before any slot or worker exists
+      rom = r;
+    }
     const release = d.slots.acquire(board.id);
     if (!release) return null;
     let port: WorkerPort;
@@ -49,7 +58,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       terminate: () => { release(); return port.terminate?.(); },
     };
     try {
-      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, outputPins: pins.outputPins, inputPins: pins.inputPins });
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
   };
 }
