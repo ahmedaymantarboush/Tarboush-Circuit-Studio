@@ -4237,6 +4237,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private isMicrobit(): boolean { return /^microbit/.test(this.boardDef.kind); }
 
+  private scopeHasVar(name: string, scope: Map<string, any>): boolean { return scope.has(name) || this.globalScope.has(name); }
+
   private lookupVar(name: string, scope: Map<string, any>): any {
     if (scope.has(name)) return scope.get(name);
     if (this.globalScope.has(name)) return this.globalScope.get(name);
@@ -5151,6 +5153,23 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.isrs.set(gpio, { fn: argNodes[1].name, mask, last: this.readGpioDigital(gpio) });
         return 0;
       }
+      if (fnName === 'xTaskCreate' || fnName === 'xTaskCreatePinnedToCore') {
+        // FreeRTOS: start the function that was PASSED (xTaskCreate(fn, ...) or &fn), with pvParameters bound to its first parameter.
+        const n0 = argNodes[0];
+        const fnArg = n0?.kind === 'id' ? n0.name : n0?.kind === 'unary' && n0.op === '&' && n0.arg.kind === 'id' ? n0.arg.name : undefined;
+        if (fnArg !== undefined && !this.scopeHasVar(fnArg, scope)) { // a variable holding a function pointer is not resolved here: the builtin below says so
+          const fn = this.functions.get(fnArg);
+          if (!fn) {
+            // Not libcFail: that wording says the code is fine on hardware, and an undefined task function would not even link.
+            this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${fnName}(): the task function ${fnArg} is not defined in this project`, detail: 'No task was started. A C build would fail to link this call.' });
+            return 0;
+          }
+          const local = new Scope();
+          this.bindParams(fn, local, [args[3] ?? 0]);
+          this.tasks.push({ name: String(args[1] ?? fnArg), stack: [{ stmts: fn.body, ip: 0, scope: local }], sleepUntilMs: this.simTimeMs, finished: false });
+          return 1;
+        }
+      }
       if (fnName === 'gpio_isr_handler_add' && argNodes[1]?.kind === 'id') {
         const gpio = Number(args[0] ?? 0);
         this.isrs.set(gpio, { fn: argNodes[1].name, mask: this.isrMask(this.intrType.get(gpio) ?? 0), last: this.readGpioDigital(gpio) });
@@ -5732,28 +5751,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'ets_delay_us':
         throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10) / 1000)));
       case 'xTaskCreate':
-      case 'xTaskCreatePinnedToCore': {
-        // Spawn parallel FreeRTOS task!
-        const taskFnNode = args[0];
-        const taskName = String(args[1] ?? 'freertos_task');
-        // Note: first arg might be evaluated to 0 because functions live in this.functions;
-        // find matching function in this.functions if possible
-        void taskFnNode;
-        for (const [fnName, fn] of this.functions.entries()) {
-          if (fnName !== 'app_main' && (fnName === taskName || fnName.includes('task') || fnName.includes('blink'))) {
-            if (!this.tasks.some((t) => t.name === fnName)) {
-              this.tasks.push({
-                name: fnName,
-                stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
-                sleepUntilMs: this.simTimeMs,
-                finished: false,
-              });
-              break;
-            }
-          }
-        }
-        return 1;
-      }
+      case 'xTaskCreatePinnedToCore':
+        // The task function is passed by name and handled where the argument nodes are known (see the call path). Reaching here means the
+        // first argument was not a plain function name (a function-pointer variable, a cast, a call): no task is guessed from names.
+        return this.libcFail(name, 'the task function is not a plain function name here (a function-pointer variable or an expression), so no task was started; real hardware would run it', 0);
       case 'ESP_LOGI':
       case 'ESP_LOGW':
       case 'ESP_LOGE':
