@@ -38,6 +38,32 @@ describe('try without a raise', () => {
 describe('a passing assert is silent', () => {
   for (const [src, want] of OK) it(src.replace(/\n/g, ' ; '), () => { const r = run(src); expect(r.out).toEqual(want); expect(r.notices).toEqual([]); });
 });
+describe('finally after an exit from try', () => {
+  const NOTE = /skips the finally block/;
+  it('return inside try with finally: notice, value still returned', () => {
+    const r = run('def f():\n    try:\n        return 7\n    finally:\n        print(9)\nprint(f())');
+    expect(r.out).toEqual(['7']); expect(r.notices.join('|')).toMatch(NOTE);
+  });
+  it('break inside try with finally: notice', () => {
+    expect(run('for i in range(3):\n    try:\n        break\n    finally:\n        print(9)\nprint(1)').notices.join('|')).toMatch(NOTE);
+  });
+  it('continue inside try with finally: notice', () => {
+    expect(run('for i in range(2):\n    try:\n        continue\n    finally:\n        print(9)\nprint(1)').notices.join('|')).toMatch(NOTE);
+  });
+  it('no finally: no finally-skip notice', () => {
+    expect(run('def f():\n    try:\n        return 7\n    except:\n        pass\nprint(f())').notices.join('|')).not.toMatch(NOTE);
+  });
+  it('a return outside any try is silent about finally', () => {
+    expect(run('def f():\n    return 1\nprint(f())').notices.join('|')).not.toMatch(NOTE);
+  });
+  it('a return after a finished try/finally block does not claim the finally was skipped', () => {
+    expect(run('try:\n    print(1)\nfinally:\n    print(2)\ndef f():\n    return 1\nprint(f())').notices.join('|')).not.toMatch(NOTE);
+  });
+  it('finally after a try that falls through still runs', () => {
+    expect(run('try:\n    print(1)\nfinally:\n    print(2)').out).toEqual(['1', '2']);
+  });
+});
+
 describe('loud, never silent', () => {
   for (const [src, m] of LOUD) it(src.replace(/\n/g, ' ; '), () => { expect(run(src).notices.join('|')).toContain(m); });
   it('a class body is dropped with a notice and its lines do not run at top level', () => {

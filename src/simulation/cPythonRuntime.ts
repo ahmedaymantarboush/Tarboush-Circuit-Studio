@@ -1663,7 +1663,20 @@ function transpileMicroPythonToCLike(src: string): string {
   const indentStack = [0];
   const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(l); };
 
+  let lineNo = -1;
+  const finTry = new Set<number>(); // indents of open try blocks that have a finally
+  const hasFinally = (from: number, ind: number): boolean => {
+    for (let k = from + 1; k < lines.length; k++) {
+      const t = lines[k].trim();
+      if (!t || t.startsWith('#')) continue;
+      const ki = lines[k].search(/\S/);
+      if (ki < ind) return false;
+      if (ki === ind) { if (/^finally\s*:/.test(t)) return true; if (!/^(except|else)\b/.test(t)) return false; }
+    }
+    return false;
+  };
   for (let rawLine of lines) {
+    lineNo++;
     // Remove # comments
     const hashIdx = rawLine.indexOf('#');
     if (hashIdx >= 0) {
@@ -1687,14 +1700,17 @@ function transpileMicroPythonToCLike(src: string): string {
     if (classSkip >= 0) { if (indent > classSkip) continue; classSkip = -1; }
     if (!/^(except|finally|else)\b/.test(trimmed)) tryAt.delete(indent);
     if (/^class\s/.test(trimmed)) { emit('__note("a class definition is not modelled; its methods and attributes do not exist, so using the class gives wrong results");'); classSkip = indent; continue; }
-    // try/except: the try body runs, except bodies are skipped (the simulator raises no Python exception here), finally always runs
+    // try/except: the try body runs, except bodies are skipped (the simulator raises no Python exception here); finally runs when the try body falls through, but NOT after a return, break or continue inside try (that is noted loudly)
     if (/^try\s*:$/.test(trimmed)) {
+      if (hasFinally(lineNo, indent)) finTry.add(indent); else finTry.delete(indent);
       emit('__note("try/except is not modelled: the except blocks are skipped, so an error inside try is not caught; a program that relies on catching an error behaves differently");');
       emit('if (1) {'); indentStack.push(indent + 4); frames.push(false); tryAt.add(indent); continue;
     }
     if (/^except\b.*:$/.test(trimmed) && tryAt.has(indent)) { emit('else if (0) {'); indentStack.push(indent + 4); frames.push(false); continue; }
     if (/^finally\s*:$/.test(trimmed)) { emit('{'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
     if (trimmed === 'else:' && tryAt.has(indent)) { emit('if (1) {'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
+    // return/break/continue inside a try that has a finally: the finally block does NOT run on that exit here (Python runs it first)
+    if (/^(return|break|continue)\b/.test(trimmed) && [...finTry].some((t) => t < indent && tryAt.has(t))) emit('__note("a return, break or continue inside try skips the finally block here; Python runs finally first, so what it prints or releases is missing");');
     // True/False and comparison results print as 1/0 in this runtime (Python prints True/False): say so
     if (/^print\(/.test(trimmed)) {
       let boolish = false;
