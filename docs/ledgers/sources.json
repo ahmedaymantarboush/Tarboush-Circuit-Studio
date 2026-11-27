@@ -1992,7 +1992,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Section 4.9: 10-bit SAR ADC on TOUT (pin 6); the input voltage range is 0 to 1.0 V when TOUT is connected to an external circuit. Opened 2026-11-27. Referenced not copied."
+      "notes": "Section 4.9: 10-bit SAR ADC on TOUT (pin 6); the input voltage range is 0 to 1.0 V when TOUT is connected to an external circuit. Opened 2026-11-27. Also Table 2-1 (pin 8 XPD_DCDC is GPIO16 and deep-sleep wake-up, pins 18 to 23 are SDIO_DATA_2, DATA_3, CMD, CLK, DATA_0, DATA_1 = GPIO9, 10, 11, 6, 7, 8), the note under Table 2-1 (GPIO2, GPIO0 and MTDO select the boot mode) and Tables 4-1 and 4-2 (the same pins as SDIO and SPI). Licence: Disclaimer and Copyright Notice, copyright 2025 Espressif Systems. Referenced not copied."
     },
     {
       "name": "Arduino Leonardo full pinout (A000057)",
