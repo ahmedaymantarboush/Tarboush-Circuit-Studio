@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
+import { pageTitle } from '../services/pageTitles';
 import { BookOpen, Cpu, FileCode2, Globe, Search, ShieldCheck, Sparkles, Terminal, Wrench } from 'lucide-react';
 
 interface Props {
+  lang?: string;
   onOpenDatasheet: (query: string) => void;
   onOpenEditor: () => void;
 }
 
-export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => {
+export const DocsPage: React.FC<Props> = ({ lang, onOpenDatasheet, onOpenEditor }) => {
   const [search, setSearch] = useState('');
   const [activeId, setActiveId] = useState('getting-started');
 
@@ -127,7 +129,7 @@ export const DocsPage: React.FC<Props> = ({ onOpenDatasheet, onOpenEditor }) => 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <span className="chip">REFERENCE & GUIDES</span>
-            <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>Tarboush Circuit Studio Documentation</h1>
+            <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>{pageTitle('docs', lang)}</h1>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn" onClick={() => onOpenDatasheet('ESP32-S3')}>
