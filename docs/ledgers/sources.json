@@ -1536,7 +1536,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "LD2 on PA5 (D13); SB56/SB51 default ON so A4/A5 are PC1/PC0 ADC. Morpho CN7/CN10 not modelled. Opened 2026-11-26. Referenced not copied."
+      "notes": "LD2 on PA5 (D13); SB56/SB51 default ON so A4/A5 are PC1/PC0 ADC. Rev 17: morpho connector tables CN7/CN10 (Table 29 F446RE, Table 32 L476RG), positions 1 to 38 with names and notes 1 to 4, for nucleo-f446re and nucleo-l476rg. Opened 2026-11-26 and 2026-11-27. Referenced not copied."
     },
     {
       "name": "WCH CH32V003 datasheet (CH32V003DS0 V1.8)",

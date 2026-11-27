@@ -50,6 +50,8 @@ export interface PinDef {
   /** Name a sketch uses for this pin when it differs from the id (Nucleo: D13, A0). Defined as a constant equal to gpioNumber. */
   arduinoName?: string;
   inputOnly?: boolean;
+  /** Nucleo: the ST morpho connector positions this net is on, e.g. ['CN7-28']. */
+  morphoPos?: string[];
   /** Absolute position inside the part body (px). Overrides side/offset for interior pads (perfboard). */
   x?: number;
   y?: number;
