@@ -51,6 +51,10 @@ describe('ATmega328P DIP-28 against datasheet Figure 1-1 (PDIP)', () => {
     expect(byId('PC6').type).toBe('passive');
     expect(byId('PC6').avrPort).toBeUndefined();
   });
+  it('PC6 (the RESET pin) keeps simulator number 22 (convention, UNVERIFIED), after PC0 to PC5 = 14 to 19 and PB6, PB7 = 20, 21', () => {
+    expect(byId('PC6').gpioNumber).toBe(22);
+    expect([byId('PB6').gpioNumber, byId('PB7').gpioNumber]).toEqual([20, 21]);
+  });
   it('ADC0 to ADC5 are PC0 to PC5', () => {
     for (let n = 0; n < 6; n++) expect([n, byId(`PC${n}`).adcChannel]).toEqual([n, n]);
     expect(b.pins.filter((p: any) => p.adcChannel !== undefined)).toHaveLength(6);
@@ -75,6 +79,8 @@ describe('ATmega328P DIP-28 card and ledger', () => {
     expect(card).toContain('`generic-model`');
     expect(card).toMatch(/UNVERIFIED/);
     expect(card).toMatch(/Windows and macOS are unverified/);
+    expect(card).toContain('28 SPDIP');
+    expect(card).not.toMatch(/28 PDIP|28-pin PDIP/);
     expect(card).toContain(URL);
     expect(ledger).toContain(URL);
   });
