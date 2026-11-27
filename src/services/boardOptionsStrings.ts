@@ -1,4 +1,5 @@
 // Board Settings window text in English, Egyptian Arabic and Modern Standard Arabic.
+import { isAr } from './uiLang';
 // Register names, chip names, file types and baud values stay English; only the words around them are translated.
 // {0} stays a placeholder (the board id or the camera sensor).
 export type BoardOptKey =
@@ -31,6 +32,6 @@ export const BMSA: Record<BoardOptKey, string> = {
   flashFile: 'تحميل ملف .HEX / .BIN (Flash)', remove: 'حذف اللوحة',
 };
 export function makeBT(lang: string | undefined) {
-  const set = lang === 'MSA' ? BMSA : lang === 'AR' ? BAR : BEN;
+  const set = lang === 'MSA' ? BMSA : isAr(lang) ? BAR : BEN;
   return (k: BoardOptKey, a?: string | number) => set[k].replace('{0}', a === undefined ? '' : String(a));
 }
