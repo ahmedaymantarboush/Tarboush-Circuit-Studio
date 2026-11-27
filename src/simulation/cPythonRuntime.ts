@@ -3867,7 +3867,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** ESP-IDF adc1_* and adc_oneshot_* calls take an ADC channel, not a GPIO number: find the pin that carries that channel (ADC1 channels 0 to 9). Falls back to the number itself. */
   private idfChannelPin(ch: number): number {
     const hit = this.boardDef.pins.find((p) => p.adcChannel === ch && p.gpioNumber !== undefined);
-    return hit ? (hit.gpioNumber as number) : ch;
+    if (hit) return hit.gpioNumber as number;
+    // an ESP32-family board that does not expose that channel (the 30-pin DevKit V1 has no GPIO37 or GPIO38, ADC1 channels 1 and 2): no pin, never the pin that has the same number
+    return this.boardDef.family === 'esp-xtensa' || this.boardDef.family === 'esp-riscv' ? -1 : ch;
   }
 
   private readAnalogRaw12(pinOrChan: number): number {
@@ -6767,6 +6769,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'adc1_config_width': this.idfAdcBits = 9 + Math.max(0, Math.min(3, n(0))); return 0;
       case 'adc1_config_channel_atten': { const gp = this.idfChannelPin(n(0)); this.adcAtten.set(this.adcPin(gp)?.id ?? String(gp), Math.max(0, Math.min(3, n(1)))); return 0; }
       case 'adc1_get_raw': return this.scaleAdcBits(this.readAnalogRaw12(this.idfChannelPin(n(0))), this.idfAdcBits);
+      // Known limit: the requested unit (ADC_UNIT_1 or ADC_UNIT_2) is discarded; every channel is looked up across the whole board, so a channel number is read as ADC1 first.
       case 'adc_oneshot_new_unit': if (args[1] && args[1].__ref) args[1].set({ __adcUnit: true }); return 0;
       case 'adc_oneshot_config_channel': {
         const cfg = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as Record<string, any>;
