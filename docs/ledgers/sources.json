@@ -1581,10 +1581,10 @@
     {
       "name": "STM32duino variant_DISCO_F407VG.h",
       "url": "https://raw.githubusercontent.com/stm32duino/Arduino_Core_STM32/main/variants/STM32F4xx/F407V(E-G)T_F417V(E-G)T/variant_DISCO_F407VG.h",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "BSD-3-Clause",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "LED_BUILTIN is LED_GREEN = PD12; Wire PB7 SDA / PB8 SCL; SPI PA5 SCK, PA6 MISO, PA7 MOSI; Serial PA2 TX / PA3 RX. LED polarity not stated (active high assumed, UNVERIFIED). Opened 2026-11-27. Referenced not copied."
+      "notes": "LED_BUILTIN is LED_GREEN = PD12; Wire PB7 SDA / PB8 SCL; SPI PA5 SCK, PA6 MISO, PA7 MOSI; Serial PA2 TX / PA3 RX. LED polarity not stated (active high assumed, UNVERIFIED). File header: licensed by ST under BSD 3-Clause. Opened 2026-11-27. Nothing copied."
     },
     {
       "name": "Pimoroni badger2350 board/pins.csv",
