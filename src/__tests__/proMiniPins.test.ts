@@ -5,7 +5,7 @@ import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/
 
 // SparkFun Arduino Pro Mini 328 datasheet PDF (https://cdn.sparkfun.com/assets/d/5/2/f/0/ProMini16MHzv2.pdf), opened 2026-11-26:
 // left edge TX0 RXI RST GND 2..9, right edge RAW GND RST VCC A3 A2 A1 A0 13 12 11 10, A4/A5/A6/A7 on the inner pads, "User (D13): Green" LED,
-// "Raw: 5V-16V", "VCC: 5V". The board has no USB, no 3V3 pin, no AREF pad and no 5V pin. The 3.3V/8MHz board is the same PCB.
+// "Raw: 5V-16V", "VCC: 5V". The board has no USB, no 3V3 pin, no AREF pad and no 5V pin. The 3.3V/8MHz sheet (DEV-11114, https://cdn.sparkfun.com/assets/c/6/2/2/1/ProMini8MHzv2.pdf, opened 2026-11-27) has the identical pin table, Raw 3.3V-16V, VCC 3.3V.
 const kinds = ['arduino-pro-mini-5v', 'arduino-pro-mini-3v3'];
 const def = (k: string) => MCU_CATALOG.find((b) => b.kind === k)!;
 const col = (k: string, side: 'left' | 'right') => def(k).pins.filter((p) => p.side === side).sort((a, b) => a.offset - b.offset).map((p) => p.id);
@@ -72,6 +72,6 @@ describe('saved projects wired to the pins the Pro Mini never had', () => {
     expect(notes(load(k, ['D13', 'A0', 'A7', 'GND', 'RST', 'D0']))).toEqual([]);
   });
   it('the 3.3V board says where its pinout comes from', () => {
-    expect(String((def('arduino-pro-mini-3v3').specs as Record<string, string>)['Pinout source'])).toMatch(/same PCB.*not opened/);
+    expect(String((def('arduino-pro-mini-3v3').specs as Record<string, string>)['Pinout source'])).toMatch(/DEV-11114.*identical to the 5V\/16MHz sheet/);
   });
 });
