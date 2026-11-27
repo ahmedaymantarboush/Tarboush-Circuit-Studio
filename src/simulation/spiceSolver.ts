@@ -2726,6 +2726,9 @@ export function solveCircuitElectricalNetwork(
       if (comp.kind === 'buzzer-passive') {
         // A piezo sounds only from a changing voltage. Two sources of one: (1) a PWM pin on its net, or reached through resistors (the node solve holds only the mean, so the pin's peak is the swing);
         // (2) a node voltage that reverses direction between frames by more than 0.5 V (a bit-banged tone, an oscillator), held for 0.1 s of sim time. 1.5 V o-p is the sheet's SPL test level.
+        // Differential swing at the two terminals. Each terminal collects the PWM pins it reaches through resistors, never through ground or a fixed-source net (that would couple unrelated devices
+        // through the shared reference). A pin's peak is scaled by the divider ratio the mean solve shows (terminal mean / pin mean): the piezo is DC-open, so its mean voltage is the resistive divider.
+        // Approximation: the 5.5 nF load is ignored in the ratio (it only shrinks the real swing further through large resistors), and several reachable pins take the largest.
         let swing = 0;
         if (pwmPeak.size > 0) {
           const adjR = new Map<number, number[]>();
@@ -2735,9 +2738,21 @@ export function solveCircuitElectricalNetwork(
             if (ra === rb) continue;
             (adjR.get(ra) ?? adjR.set(ra, []).get(ra)!).push(rb); (adjR.get(rb) ?? adjR.set(rb, []).get(rb)!).push(ra);
           }
-          const seen = new Set<number>([nA, nB]);
-          const queue = [nA, nB];
-          while (queue.length) { const n = queue.pop()!; swing = Math.max(swing, pwmPeak.get(n) ?? 0); for (const m of adjR.get(n) ?? []) if (m > 0 && !seen.has(m)) { seen.add(m); queue.push(m); } }
+          const isBarrier = (n: number) => n <= 0 || (netSourceMap.has(n) && !pwmNodes.has(n));
+          const terminalSwing = (start: number): number => {
+            let best = 0;
+            if (isBarrier(start)) return 0;
+            const seen = new Set<number>([start]);
+            const queue = [start];
+            while (queue.length) {
+              const n = queue.pop()!;
+              const peak = pwmPeak.get(n);
+              if (peak !== undefined && nodeV[n] > 1e-6) best = Math.max(best, peak * Math.min(1, Math.max(0, nodeV[start]) / nodeV[n]));
+              for (const m of adjR.get(n) ?? []) if (!seen.has(m) && !isBarrier(m)) { seen.add(m); queue.push(m); }
+            }
+            return best;
+          };
+          swing = nA === nB ? 0 : Math.abs(terminalSwing(nA) - terminalSwing(nB));
         }
         const lastV = (memory.buzzerLastV ??= {});
         const lastStep = (memory.buzzerLastStep ??= {});

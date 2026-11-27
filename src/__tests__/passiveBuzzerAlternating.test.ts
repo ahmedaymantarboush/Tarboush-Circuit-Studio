@@ -50,6 +50,42 @@ describe('passive piezo display state follows an alternating drive', () => {
     expect(frames(direct(), [dac(0), dac(0), dac(2), dac(4), dac(4)]).active).toBe(false);
     expect(frames(direct(), [dac(0), dac(2), dac(0), dac(2)]).active).toBe(true);
   });
+  it('an unrelated resistor from the PWM pin to ground does not make a piezo across 5 V / GND sound (no walk through ground or supply nets)', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r', 'A']), wire('2', ['r', 'B'], ['g', 'GND']), wire('3', ['v', 'OUT'], ['b', '+']), wire('4', ['b', '-'], ['g', 'GND'])]);
+    const s = frames(p, rep({ 'uno:D9': pwm(0.5) }, 5));
+    expect(s.voltage).toBeGreaterThan(4.9);
+    expect(s.active).toBe(false);
+  });
+  it('both piezo terminals on the same PWM net see no differential swing: silent', () => {
+    const p = project([{ id: 'b', kind: 'buzzer-passive' }], [wire('1', ['uno', 'D9'], ['b', '+']), wire('2', ['uno', 'D9'], ['b', '-'])]);
+    const s = frames(p, rep({ 'uno:D9': pwm(0.5) }, 5));
+    expect(s.voltage).toBeLessThan(0.01);
+    expect(s.active).toBe(false);
+  });
+  it('a resistive divider after the PWM pin attenuates the swing: 5 V peak through 1 kohm over 330 ohm is about 1.2 V o-p, under the 1.5 V level, silent; without the divider it sounds', () => {
+    const div = (rg: number) => project([{ id: 'g', kind: 'power-gnd' }, { id: 'r1', kind: 'resistor', props: { resistance: 1000 } }, { id: 'r2', kind: 'resistor', props: { resistance: rg } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r1', 'A']), wire('2', ['r1', 'B'], ['b', '+']), wire('3', ['r1', 'B'], ['r2', 'A']), wire('4', ['r2', 'B'], ['g', 'GND']), wire('5', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(div(330), rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
+    expect(frames(div(10000), rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+  });
+  it('an unrelated PWM load on the 5 V rail does not make a piezo across 5 V / GND sound', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r', 'A']), wire('2', ['r', 'B'], ['v', 'OUT']), wire('3', ['v', 'OUT'], ['b', '+']), wire('4', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
+  });
+  it('a piezo with both pins on ground (0 V) never reads active, even with an unrelated PWM pin on a resistor to ground', () => {
+    const p = project([{ id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r', 'A']), wire('2', ['r', 'B'], ['g', 'GND']), wire('3', ['b', '+'], ['g', 'GND']), wire('4', ['b', '-'], ['g', 'GND'])]);
+    const s = frames(p, rep({ 'uno:D9': pwm(0.5) }, 5));
+    expect(s.voltage).toBeLessThan(0.01);
+    expect(s.active).toBe(false);
+  });
+  it('PWM through 10 Mohm into the piezo still reads active (accepted: the DC-open piezo passes the swing; the 5.5 nF load is not in the ratio)', () => {
+    const p = project([{ id: 'g', kind: 'power-gnd' }, { id: 'r', kind: 'resistor', props: { resistance: 1e7 } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r', 'A']), wire('2', ['r', 'B'], ['b', '+']), wire('3', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+  });
   it('stopping the tone (noTone: output low) silences it after the hold time', () => {
     const mem = createSpiceMemory();
     expect(frames(direct(), rep({ 'uno:D9': pwm(0.5) }, 5), mem).active).toBe(true);
