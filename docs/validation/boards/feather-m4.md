@@ -34,7 +34,7 @@
 
 - `analogRead` follows the Adafruit SAMD core: `analogRead(0..5)` reads A0..A5, `analogRead(6)` is A6, and any number of 7 or more is a pin number. This variant defines `PIN_A6` (20) but no `PIN_A7`, so there is no A7 pad.
 - A6 is PB01, ADC channel 13, the battery voltage divider ("A6, D20 - VDiv!" in the variant table). It is not on a header, so `analogRead(6)` and `analogRead(A6)` return 0 with a notice that A6 is not modelled.
-- Reads are 10 bits by default (`static int _readResolution = 10`); `analogReadResolution(12)` gives the ADC's 12 bits.
+- Reads are 10 bits by default (`static int _readResolution = 10`); `analogReadResolution(12)` gives 12 bits, which both of the chip's ADCs (ADC0 and ADC1) support.
 
 ## Test cases
 
