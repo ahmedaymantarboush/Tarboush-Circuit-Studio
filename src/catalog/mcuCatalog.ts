@@ -342,7 +342,7 @@ const nrfFeatherLayout = dualHeaderPins(
   ]
 );
 
-/** Teensy 4.0. From the Teensyduino core pins_arduino.h (opened 2026-11-26): only A0..A13 = pins 14..27 and LED_BUILTIN 13. UNVERIFIED (no page opened states them): the default Wire 18/19, SPI 10-13, Serial1 0/1 and the PWM pin set. Serial1 is not modelled, the pin types are labels only. Edge order (left GND, 0-12; right VIN, GND, 3.3V, 23..13; pads 24-39) is UNVERIFIED: it comes only from teensy40.pinout.xyz, which is marked BETA and has visible errors. The PJRC card opened is the back side only (pads 24-39, PWM badges, signal pins not 5 V tolerant). */
+/** Teensy 4.0. From the Teensyduino core pins_arduino.h (opened 2026-11-26): only A0..A13 = pins 14..27 and LED_BUILTIN 13. Serial1 is not modelled, the pin types are labels only. Edge order (left GND, 0-12; right VIN, GND, 3.3V, 23..13; pads 24-39) is confirmed by the official PJRC front card (card10a_rev2_web.pdf) and back card (card10b_rev2_web.pdf), opened 2026-11-27, together with Wire 18/19, SPI 10-13, Serial1 0/1 and the PWM set (the front card shows PWM badges on the top row for 23, 22, 19, 18, 15, 14, 13 only). Signal pins are not 5 V tolerant (back card). */
 const teensy40Layout = (() => {
   const d = (n: number, type: PinType = 'gpio', label?: string) => ({ id: `D${n}`, label: label ?? `${n}`, type, gpio: n });
   const a = (n: number, type: PinType = 'adc') => ({ id: `A${n}`, label: `${14 + n}/A${n}`, type, gpio: 14 + n, adc: n });
@@ -2405,7 +2405,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.pjrc.com/teensy/IMXRT1060CEC_rev0_1.pdf',
-    specs: { CPU: 'ARM Cortex-M7', Clock: '600 MHz', Flash: '2 MB', RAM: '1024 KB', Logic: '3.3V (not 5V tolerant)', 'Pinout source': 'pins_arduino.h gives A0..A13 = 14..27 and LED 13. UNVERIFIED: edge order (pinout.xyz BETA only), default Wire 18/19, SPI 10-13, PWM set; Serial1 is not modelled (labels only). Bottom pads 24-39 are listed after the edge pins' },
+    specs: { CPU: 'ARM Cortex-M7', Clock: '600 MHz', Flash: '2 MB', RAM: '1024 KB', Logic: '3.3V (not 5V tolerant)', 'Pinout source': 'pins_arduino.h gives A0..A13 = 14..27 and LED 13. The edge order, Wire 18/19, SPI 10-13, Serial1 0/1 and the PWM pins are from the official PJRC front card (card10a_rev2_web.pdf) and back card (card10b_rev2_web.pdf), opened 2026-11-27. UNVERIFIED: the on-screen order of the bottom pads 24-39 (listed after the edge pins); Serial1 is not modelled (labels only)' },
     pins: teensy40Layout.pins,
     hasUsb: true,
     builtInLedGpio: 13,
