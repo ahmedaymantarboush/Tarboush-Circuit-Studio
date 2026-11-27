@@ -20,9 +20,13 @@ Pin lists in `src/catalog/mcuCatalog.ts` (`microbitLayout`). Pins are named by m
 
 ## Test cases
 
+- `src/__tests__/microbitAdc.test.ts` (both boards): the six analog pins (P0 to P4, P10) carry an ADC channel; analogRead reads a pot as 10 bit (about 512 at half, near 1023 at the top); MicroPython `pin0.read_analog()` gives 0 to 1023, `read_digital()` and `write_digital()` work, `machine.ADC(Pin(0)).read_u16()` still works.
 - `src/__tests__/microbitBoard.test.ts`: pin set, nRF pin per pin for both boards, SPI and I2C and analog pins, LED-matrix columns per board, buttons, 3V and GND, the P9 difference, V1 CPU numbers.
 
 ## Known limits
+
+- The Arduino analogRead scale is 10 bit by default (the sandeepmistry arduino-nRF5 core sets `readResolution = 10` in wiring_analog_nRF52.c and wiring_analog_nRF51.c, line 54, opened 2026-11-27: https://raw.githubusercontent.com/sandeepmistry/arduino-nRF5/master/cores/nRF5/wiring_analog_nRF52.c). Whether a given micro:bit Arduino setup uses that core is UNVERIFIED.
+- MicroPython `from microbit import *` is only modelled for the pin objects pin0 to pin16, pin19 and pin20 with `read_analog`, `read_digital`, `write_digital` and `write_analog`, plus `sleep(ms)` and `running_time()`. Bad calls are refused with a Sim notice and the pin is left unchanged: wrong argument count, `write_digital` with anything but 0, 1, True or False, `write_analog` with a non-number, a non-finite or fractional number, or a value outside 0 to 1023, `read_analog` or `write_analog` on a digital-only pin (analog pins are pin0 to pin4 and pin10), and any pin number the board lacks. `read_digital` and `read_analog` put the pin in input mode first. `is_touched`, pull and pulse methods are refused as not modelled. Display, buttons and the rest of the micro:bit module are not modelled. UNVERIFIED: that a real micro:bit raises on each refused call (the notice says so; the exception text and type are not read from a page).
 
 - UNVERIFIED: the table order (first V2, second V1) is inferred from the pin names; only the nRF52833 has port 1.
 - UNVERIFIED: the physical order of the strips; the pins are drawn in number order.
