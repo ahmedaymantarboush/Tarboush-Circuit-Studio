@@ -2121,6 +2121,46 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "States: \"This work (product documents, tutorials and associated images) are licensed under a Creative Commons Attribution-ShareAlike 4.0 International License.\" The same page puts the demo software and code examples under MIT and says third-party datasheets and images keep their own licences; the wiki repository GPL/MIT terms are separate and are not what the pages are under. Recorded so the eight Seeed sources on the XIAO cards carry the right licence. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Due datasheet A000062",
+      "url": "https://docs.arduino.cc/resources/datasheets/A000062-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Board datasheet rev 2 (20/10/2026). Header tables 6.2.1-6.2.5, specifications 5.1 (54 digital I/O, 12 analog, 12 PWM, 4 UART, 2 TWI, 2 DAC, 2 CAN, 84 MHz, 512 KB flash, 96 KB SRAM, 3.3 V, not 5 V compatible, VIN 7-12 V with 6-16 V permissible, 8 mA per I/O). Used for the Arduino Due card and test. Opened 2026-11-27. Licence: the PDF states no licence; arduino.cc terms-conditions 8.4 forbids copying or mirroring platform content without written authorisation, so no reuse is granted. Reference only, nothing copied."
+    },
+    {
+      "name": "Arduino Due full pinout (A000062)",
+      "url": "https://content.arduino.cc/assets/Pinout-Due_latest.pdf",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing, read as an image and as text: SAM port line of every pad (D0 PA8 ... D19 PA10, D20 PB12, D21 PB13, A0 PA16 ... A11 PB20, DAC0 PB15, DAC1 PB16, CANRX PA1, CANTX PA0), the two top digital-header pads on PA18/PA17, LED_BUILTIN PB27, TX LED PA21, RX LED PC30, 'ADC channel 15 is not available because connected to the ATSAM3X8E temperature sensor', VIN '6-20 V input'. Licence: the last page states the work is licensed under a Creative Commons Attribution-ShareAlike 4.0 International License. Reference only, nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "ArduinoCore-sam arduino_due_x variant (variant.h and variant.cpp)",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-sam/master/variants/arduino_due_x/variant.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Arduino pin numbers for the Due: A0-A11 = 54-65, DAC0/DAC1 = 66/67, CANRX/CANTX = 68/69, SDA1/SCL1 = 70/71, LED_BUILTIN 13, RX LED 72, TX LED 73, SDA 20, SCL 21, SPI 74/75/76, Serial UART0 on D0/D1, Serial1 D18/D19, Serial2 D16/D17, Serial3 D14/D15, and the pin-to-port table for D0-D53. Licence: the file header is the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing is copied into the repo. Opened 2026-11-27."
+    },
+    {
+      "name": "ArduinoCore-sam wiring_analog.c",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-sam/master/cores/arduino/wiring_analog.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "analogRead behaviour of the SAM core: 'if (ulPin < A0) ulPin += A0;' (a number below A0 is the analog channel, so analogRead(0) reads A0) and 'static int _readResolution = 10' (10-bit reads by default from the 12-bit ADC). Used for the Arduino Due card and for the SAM branch of analogRead in the simulator. Licence: file header is LGPL-2.1 or later, idea-reference only; nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "ArduinoCore-samd wiring_analog.c",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-samd/master/cores/arduino/wiring_analog.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "analogRead behaviour of the SAMD core (Arduino Zero): 'static int _readResolution = 10', 'static int _ADCResolution = 10' and 'static int _writeResolution = 8' (10-bit reads and 8-bit writes by default from a 12-bit ADC, analogReadResolution(12) for the full range), plus the same 'if (ulPin < A0) ulPin += A0;' channel rule the SAM core uses. Recorded for the Due/Zero 10-bit default and for the Arduino Zero card. Licence: the file header is the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing is copied. Opened 2026-11-27."
     }
   ]
 }
