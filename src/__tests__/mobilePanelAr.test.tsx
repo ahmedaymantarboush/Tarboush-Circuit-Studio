@@ -3,7 +3,9 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import App from '../App';
-import { makeEB } from '../services/editorBarStrings';
+import { makeEB, EBAR } from '../services/editorBarStrings';
+import { EBMSA } from '../services/editorBarStringsMsa';
+import { isolateLatin } from '../services/boardOptionsStrings';
 import { EGYPTIAN_ONLY } from './helpers/egyptian';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { document.body.innerHTML = ''; localStorage.clear(); });
@@ -70,3 +72,27 @@ for (const lang of ['MSA', 'AR'] as const) {
     });
   });
 }
+
+describe('English file types in the mobile strings are LTR isolates (the dot must not jump)', () => {
+  const CASES: [string, string][] = [['mobFlashHex', '.HEX'], ['mobExportTcs', '.TCS'], ['mobExportBom', '.CSV']];
+  for (const [name, table] of [['AR', EBAR], ['MSA', EBMSA]] as const) for (const [k, ext] of CASES) {
+    it(`${name} ${k}: the raw string and the rendered text wrap ${ext} in one isolate`, () => {
+      const raw = (table as Record<string, string>)[k];
+      expect(raw).toContain(`\u2066${ext}\u2069`);
+      const out = makeEB(name)(k as 'mobFlashHex');
+      expect(out).toContain(`\u2066${ext}\u2069`);
+      expect(out.split(`\u2066${ext}\u2069`).length).toBe(2);
+      expect(out.replace(/\u2066[^\u2069]*\u2069/g, '')).not.toMatch(/[A-Za-z]/);
+      expect(out).not.toMatch(/\u2066[^\u2069]*\u2066/);
+    });
+  }
+  it('isolateLatin does not wrap twice and still wraps bare words and dotted extensions', () => {
+    expect(isolateLatin('\u2066.HEX\u2069')).toBe('\u2066.HEX\u2069');
+    expect(isolateLatin('ملف .HEX و Wi-Fi')).toBe('ملف \u2066.HEX\u2069 و \u2066Wi-Fi\u2069');
+  });
+  it('the rendered Tools tab has the isolated extensions in the buttons', async () => {
+    await mount('MSA'); await tab(4);
+    const t = texts().join(' ');
+    expect(t).toContain('\u2066.TCS\u2069'); expect(t).toContain('\u2066.CSV\u2069');
+  });
+});
