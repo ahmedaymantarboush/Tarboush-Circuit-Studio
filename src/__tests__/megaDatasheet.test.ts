@@ -9,7 +9,7 @@
 // PWM: the 15 outputs OC0A..OC5C are exactly D13 D4 D11 D12 D10 D9 D5 D2 D3 D6 D7 D8 D46 D45 D44, matching "15 PWM Output": D2 to D13 and D44 to D46.
 // Judgment calls: the +5V and GND pins of the D22 to D53 header (and D20/D21 listed twice in 5.2) are the same nets as 5V, GND, SDA, SCL:
 // one pin per net (GND4 for the header ground; the 5V pin of that header is not modelled, 5V is on the power header).
-// UNVERIFIED: the physical column order of D22 to D53 in the catalog is sorted numbering, not the 2x18 layout of the real board.
+// KNOWN DEVIATION (verified, not modelled): the A000067 schematic (page 1, text read 2026-11-27) shows the D22 to D53 header as 2x18 rows with the odd number in the left column and the even in the right, top to bottom (53,52), (51,50), (49,48), (47,46), (45,44), (43,42), (41,40), (39,38), (37,36), (35,34), (33,32), (31,30), (29,28), (27,26), (25,24), (23,22). The catalog is a left and right stack and lists these pins in sorted numbering (D22 to D37 and D50 to D53 left, D38 to D49 right); the layout model has no double-row block, so the on-screen order differs from the board. Pin ids and numbers are unaffected.
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
@@ -95,6 +95,10 @@ describe('Arduino Mega 2560 against the Arduino datasheet A000067', () => {
   it('LED_BUILTIN is D13 (PB7) and the logic level is 5 V', () => {
     expect(b.builtInLedGpio).toBe(13);
     expect(b.operatingVoltage).toBe(5);
+  });
+  it('the card records the real 2x18 row order as a known deviation, not as unverified', () => {
+    expect(card).toContain('(53,52), (51,50)');
+    expect(card).not.toMatch(/UNVERIFIED: the catalog places D22 to D53/);
   });
   it('card exists with the label and UNVERIFIED lines; its URLs are in the ledger', () => {
     expect(card).toContain('`generic-model`');
