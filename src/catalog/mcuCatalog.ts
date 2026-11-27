@@ -1612,7 +1612,7 @@ const esp32H2DevKitLayout = dualHeaderPins(
     { id: 'GPIO23', label: 'RX/G23', type: 'uart_rx', gpio: 23 },
     { id: 'GPIO10', label: 'GPIO10/SCK', type: 'spi_sck', gpio: 10 },
     { id: 'GPIO11', label: 'GPIO11/MISO', type: 'spi_miso', gpio: 11 },
-    { id: 'GPIO25', label: 'GPIO25/MOSI', type: 'spi_mosi', gpio: 25 },
+    { id: 'GPIO25', label: 'GPIO25/MOSI', type: 'spi_mosi', gpio: 25, strappingNote: 'Strapping pin (JTAG source select at reset; floating by default)' },
     { id: 'GPIO12', label: 'GPIO12/SDA', type: 'i2c_sda', gpio: 12 },
     { id: 'GPIO8', label: 'GPIO8/LED', type: 'gpio', gpio: 8, strappingNote: 'Strapping pin (also drives the RGB LED)' },
     { id: 'GPIO22', label: 'GPIO22/SCL', type: 'i2c_scl', gpio: 22 },

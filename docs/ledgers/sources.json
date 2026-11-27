@@ -2281,6 +2281,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Section 10.1 and 24.13.1: all GPIO signals are 5-V tolerant as inputs except PD4, PD5, PB0 and PB1 (limited to 3.6 V); AINx analog signals are not 5-V tolerant (section 23). Licence checked: the document's Important Notice and Disclaimer grants use only for developing with TI products and prohibits other reproduction, no open licence, so reference only. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP32-H2 series datasheet v1.3",
+      "url": "https://www.espressif.com/sites/default/files/documentation/esp32-h2_datasheet_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Strapping pins: feature list and Table 3-1 (GPIO8 floating, GPIO9 weak pull-up, GPIO25 floating), section 3 boot mode and JTAG source select. Licence: Disclaimer and Copyright Notice, copyright 2026 Espressif Systems (Shanghai) Co., Ltd., all rights reserved. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP-IDF GPIO and RTC GPIO programming guide, ESP32-H2",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32h2/api-reference/peripherals/gpio.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "ADC1 channel map for ESP32-H2 (GPIO1 to GPIO5 = ADC1_CH0 to CH4). Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
     }
 
   ]
