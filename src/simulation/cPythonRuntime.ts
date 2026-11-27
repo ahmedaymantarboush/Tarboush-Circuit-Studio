@@ -3970,12 +3970,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
               task.finished = true;
               if (this.functions.has('loop')) {
                 const fn = this.functions.get('loop')!;
-                this.tasks.push({
+                const loopTask: CooperativeTask = {
                   name: 'arduino_loop',
                   stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
                   sleepUntilMs: this.simTimeMs,
                   finished: false,
-                });
+                };
+                this.tasks.push(loopTask);
+                snapshot.push(loopTask); // loop() follows setup() in the same step, as before (one internal task, not a user-made one)
               }
               break;
             } else if (this.arduinoMode && task.name === 'arduino_loop') {
