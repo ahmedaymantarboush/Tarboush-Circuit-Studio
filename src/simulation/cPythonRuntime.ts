@@ -1963,7 +1963,9 @@ function rewriteSlices(line: string): string {
     const sub: string[] = [];
     for (let b = 0; b + 1 < bounds.length; b++) { const piece = rewriteSlices(inner.slice(bounds[b] + 1, bounds[b + 1])).trim(); sub.push(piece === '' ? 'None' : piece); }
     while (sub.length < 3) sub.push('None');
-    res = res.slice(0, j) + '__slice(' + [operand, ...sub].join(', ') + ')';
+    // the simulator keeps no int/float types: a bound that is visibly a float (literal with . or exponent, float(), math., or a / division) is flagged so it fails loudly like Python's TypeError
+    const floaty = sub.some((p) => /(^|[^\w.])(\d+\.\d*|\.\d+|\d+[eE][+-]?\d+)/.test(p.replace(/'[^']*'|"[^"]*"/g, '')) || /\bfloat\s*\(|\bmath\./.test(p) || /(^|[^\/])\/(?!\/)/.test(p.replace(/'[^']*'|"[^"]*"/g, '')));
+    res = res.slice(0, j) + '__slice(' + [operand, ...sub, ...(floaty ? ['1'] : [])].join(', ') + ')';
     i = close;
   }
   return res;
@@ -5407,7 +5409,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return name === 'max' ? nums.reduce((a: number, b: number) => (b > a ? b : a)) : nums.reduce((a: number, b: number) => (b < a ? b : a));
       }
       if (name === '__slice') {
-        const [obj, lo, hi, stp] = args;
+        const [obj, lo, hi, stp, floaty] = args;
+        if (floaty === 1) return this.libcFail('slice', 'a slice bound or step that is a float is a TypeError in MicroPython (the program would stop); an empty result was returned', isPyList(obj) ? mkList([]) : '');
         const isInt = (v: any): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v)); // a character or text bound is a TypeError in Python, never a char code
         const iv = (v: any): number | undefined => (v === undefined ? undefined : v);
         const src = isPyList(obj) ? obj : typeof obj === 'string' ? obj : obj instanceof CChar ? String.fromCharCode(obj.num()) : undefined;

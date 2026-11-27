@@ -13,6 +13,10 @@ function run(body: string) {
 }
 
 const GOOD: Array<[string, string[]]> = [
+  ["a=[1,2,3]\nprint(a[1//1:])", ["[2, 3]"]],
+  ["a=['x.y','b']\nprint(a[0][1:2])", ["."]],
+  ["a=[1,2,3,4]\nn=2\nprint(a[n*1:n+1])", ["[3]"]],
+  ["print('a.b'[1:])", [".b"]],
   ["a=[1,2,3]\nb=[1,2]\nprint(a[b[0:1][0]:])", ["[2, 3]"]],
   ["s='hello'\nprint(s[1:3])", ["el"]],
   ["a=[1,2,3,4]\nprint(a[1:3])", ["[2, 3]"]],
@@ -56,6 +60,18 @@ const GOOD: Array<[string, string[]]> = [
   ["a=[1,2,3]\nn=0\nwhile n<len(a[:]):\n    n+=1\nprint(n)", ["3"]],
 ];
 const LOUD: Array<[string, RegExp]> = [
+  ["a=[1,2,3]\nprint(a[math.sqrt(1):])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[1.0:])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[-0.0:])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[float(1):])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[1/1:])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[:2.5])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[::1e0])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[.5:])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[int(1.5):])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[1:2.0])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[::-1.0])", /float is a TypeError/],
+  ["a=[1,2,3]\nprint(a[math.floor(1)/1:])", /float is a TypeError/],
   ["a=[1,2,3]\nprint(a['a':])", /whole numbers/],
   ["a=[1,2,3]\nprint(a[:'a'])", /whole numbers/],
   ["a=[1,2,3]\nprint(a[::'a'])", /whole numbers/],
@@ -68,7 +84,7 @@ const LOUD: Array<[string, RegExp]> = [
   ["a=[1,2,3]\na[0:2]=[9]\nprint(a)", /Python limit|assign/],
   ["a=[1,2,3]\ndel a[0:1]\nprint(a)", /Python limit|del/],
   ["a=[1,2,3]\nprint(a[::0])", /slice step cannot be zero/],
-  ["a=[1,2,3]\nprint(a[1.5:2])", /whole numbers/],
+  ["a=[1,2,3]\nprint(a[1.5:2])", /float is a TypeError/],
   ["x=5\nprint(x[1:2])", /only a list or a text/],
 ];
 describe('python3 output, no notice', () => {
