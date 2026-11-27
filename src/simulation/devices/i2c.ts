@@ -110,6 +110,8 @@ export class Ds3231 implements I2cDevice {
 
   /** Longest single step the clock follows (about 100 years of seconds): a bigger or non-finite dtMs must not hang the simulator or push the Date out of range. */
   private static readonly MAX_STEP_S = 3.2e9;
+  /** Days of one alarm scan: every alarm repeats within a year (date alarms at most 31 days apart in the months that have the date, day-of-week alarms 7), so more days can only cost time. */
+  static readonly ALARM_SCAN_DAYS = 366;
 
   tick(dtMs: number) {
     if (!Number.isFinite(dtMs) || dtMs <= 0) return; // NaN, Infinity and negative steps are ignored
@@ -146,7 +148,7 @@ export class Ds3231 implements I2cDevice {
     const dd = r[i];
     if (!secs.length || !mins.length || !hours.length) return false;
     const firstDay = Math.floor((fromS + 1) / 86400);
-    const lastDay = Math.min(Math.floor(toS / 86400), firstDay + 365);
+    const lastDay = Math.min(Math.floor(toS / 86400), firstDay + Ds3231.ALARM_SCAN_DAYS - 1);
     for (let day = firstDay; day <= lastDay; day++) {
       const d = new Date(day * 86400000);
       // day/date: bit 6 = DY/DT, 1 = day of week (1-7, the clock's own day register), 0 = date of month
