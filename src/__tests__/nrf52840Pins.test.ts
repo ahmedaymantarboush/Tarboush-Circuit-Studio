@@ -1,7 +1,7 @@
 // The Feather nRF52840 Express used the Raspberry Pi Pico layout (GP0..GP28, VBUS, RUN). Verified from the Adafruit core
 // (variants/feather_nrf52840_express/variant.h and variant.cpp g_ADigitalPinMap, opened 2026-11-26): Arduino pin numbers, the nRF port pin behind each,
 // A0..A5 = 14..19, I2C 22/23, SPI 24/25/26, Serial1 TX 0 / RX 1, LED_BUILTIN = 3 (red LED, P1.15, not on a header).
-// UNVERIFIED (the Adafruit pinout page shows the edge order only as a graphic): the header edge order and the exact header pin count.
+// Header edge order and pin count: confirmed from the official Adafruit pinout PDF on 2026-11-27, see nrf52840Card.test.ts.
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { normalizeTcsProject } from '../services/exportService';
@@ -11,7 +11,7 @@ const b = MCU_CATALOG.find((x) => x.kind === 'nrf52840-feather')!;
 const byId = (id: string) => b.pins.find((p) => p.id === id)!;
 // Arduino number -> nRF port pin, from g_ADigitalPinMap
 const MAP: Record<string, [number, string]> = {
-  D0: [0, 'P0.25'], D1: [1, 'P0.24'], D5: [5, 'P1.08'], D6: [6, 'P0.07'], D9: [9, 'P0.26'], D10: [10, 'P0.27'], D11: [11, 'P0.06'], D12: [12, 'P0.08'], D13: [13, 'P1.09'],
+  D0: [0, 'P0.25'], D1: [1, 'P0.24'], D2: [2, 'P0.10'], D5: [5, 'P1.08'], D6: [6, 'P0.07'], D9: [9, 'P0.26'], D10: [10, 'P0.27'], D11: [11, 'P0.06'], D12: [12, 'P0.08'], D13: [13, 'P1.09'],
   A0: [14, 'P0.04'], A1: [15, 'P0.05'], A2: [16, 'P0.30'], A3: [17, 'P0.28'], A4: [18, 'P0.02'], A5: [19, 'P0.03'],
   D22: [22, 'P0.12'], D23: [23, 'P0.11'], D24: [24, 'P0.15'], D25: [25, 'P0.13'], D26: [26, 'P0.14'],
 };
@@ -31,9 +31,9 @@ describe('Feather nRF52840 pins', () => {
     for (const id of ['3V3', 'GND', 'EN', 'USB', 'VBAT', 'RST', 'AREF']) expect(byId(id)).toBeDefined();
     expect(b.pins.filter((p) => p.fiveVoltTolerant)).toEqual([]);
   });
-  it('LED_BUILTIN is 3 and the spec marks the edge order UNVERIFIED', () => {
+  it('LED_BUILTIN is 3 and the spec names the official pinout PDF', () => {
     expect(b.builtInLedGpio).toBe(3);
-    expect(String((b.specs as Record<string, string>)['Pinout source'])).toMatch(/UNVERIFIED.*edge order/i);
+    expect(String((b.specs as Record<string, string>)['Pinout source'])).toMatch(/official Adafruit pinout PDF/i);
   });
 });
 
