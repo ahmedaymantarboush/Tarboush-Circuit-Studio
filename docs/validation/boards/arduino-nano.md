@@ -27,7 +27,7 @@ The catalog 'left' column is the D12 side, top to bottom: D12, D11, D10, D9, D8,
 ## Known limits
 
 - UNVERIFIED: the drawing gives no digital number for A6 and A7; the catalog uses 20 and 21.
-- UNVERIFIED: the I2C role of A4 and A5 comes from the ATmega328P port names (SDA, SCL), not from the Nano drawing.
+- Drawing page 2 shows SDA on A4/PC4 and SCL on A5/PC5 (also labelled D18 and D19); the I2C roles are read from that page.
 - The datasheet tables disagree with the drawing (AREF missing, Reset and GND positions); the drawing is used.
 - The USB bridge, ICSP header, TX and RX LEDs and the 3.3 V regulator limits are not modelled.
 - Windows and macOS are unverified.

@@ -5,7 +5,7 @@
 // Drawing, column with D13 at the top: D13 (PB5), 3V3, AREF, A0 (PC0, D14) ... A5 (PC5, D19), A6, A7 (ADC6, ADC7 only), +5V, RESET, GND, VIN.
 // Drawing, other column: D12 (PB4), D11 (PB3), D10 (PB2), D9 (PB1), D8 (PB0), D7 (PD7), D6 ... D2 (PD2), GND, RESET (PC6), D0/RX (PD0), D1/TX (PD1).
 // The catalog names the D12 column 'left' and the D13 column 'right'.
-// UNVERIFIED: the drawing gives no digital numbers for A6/A7 (the catalog uses 20 and 21); I2C on A4/A5 comes from the ATmega328P port names, not the drawing.
+// UNVERIFIED: the drawing gives no digital numbers for A6/A7 (the catalog uses 20 and 21); I2C on A4 (SDA, PC4) and A5 (SCL, PC5) is shown on drawing page 2.
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
