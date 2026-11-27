@@ -20,6 +20,8 @@
 
 Pin list in `src/catalog/mcuCatalog.ts` (`lolin32LiteLayout`): the third-party list split into two columns of 13, in that order. Bus pin types follow the variant file: GPIO19 is typed I2C SDA and GPIO23 I2C SCL (they are also MISO and MOSI, a pin has one type), GPIO18 SCK, GPIO5 CS. The LED is GPIO22 (as before). The board's specs show a "Pinout source" line saying UNVERIFIED. Before this card the board used the generic ESP32 DevKit header (SDA 21, SCL 22, GPIO1, GPIO3 and a 5V pin).
 
+ADC map (ESP-IDF GPIO guide for the ESP32, https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html, Apache-2.0 repo licence, reference only, ledger): ADC1 is GPIO36 to 39 (channels 0 to 3) and GPIO32 to 35 (channels 4 to 7); ADC2 is GPIO4, 0, 2, 15, 13, 12, 14, 27, 25, 26 (channels 0 to 9). The catalog `adc` value is the channel for ADC1 and ADC2 channel n is stored as 10 plus n (GPIO4 is 10, GPIO26 is 19), as on the S2, S3 and C3. A sketch still addresses the pin by its GPIO number. ADC2 cannot be read while Wi-Fi is on (ESP-IDF ADC guidance); UNVERIFIED here: the simulator does not model that limit. Before this the ADC2 pins had no channel, so analogRead on them returned 0 with a notice. Pin ids and types are unchanged.
+
 ## Test cases
 
 - `src/__tests__/lolin32Pins.test.ts` (shared with the v1 card; on the old layout the Lite I2C scan on GPIO19/GPIO23 failed because those pins were typed SPI, analogRead, Serial and PWM passed): LED GPIO22, the four bus pin types, the pin set and the UNVERIFIED specs line, analogRead, I2C scan on GPIO19/GPIO23, Serial and PWM readback, the 3V3 supply, the load notes (English and Arabic) for the pins the Lite no longer has, and this card.
