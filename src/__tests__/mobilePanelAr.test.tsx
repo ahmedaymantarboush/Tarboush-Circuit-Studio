@@ -96,3 +96,33 @@ describe('English file types in the mobile strings are LTR isolates (the dot mus
     expect(t).toContain('\u2066.TCS\u2069'); expect(t).toContain('\u2066.CSV\u2069');
   });
 });
+
+describe('MSA Tools tab keeps its exact Modern Standard wording and differs from Egyptian', () => {
+  const MSA_TOOLS: Record<string, string> = {
+    mobToolsTitle: 'أدوات الاستوديو والتصدير السريع', mobTour: 'ابدأ الجولة التعريفية', mobAddPartBoard: 'إضافة قطعة أو لوحة',
+    mobNoise: 'ضوضاء واقعية', mobShare: 'مشاركة أو تضمين', mobRecord: 'تسجيل والتقاط لقطة', mobSaveSnap: 'حفظ لقطة',
+    mobExportTcs: 'تصدير ملف \u2066.TCS\u2069', mobExportBom: 'تصدير \u2066BOM\u2069 بصيغة \u2066.CSV\u2069', mobInstallApp: 'تثبيت التطبيق (جوال أو حاسوب)',
+  };
+  const iso = (x: string) => x.replace(/\u2066[^\u2069]*\u2069/g, '').replace(/[\u2068\u2069]/g, '');
+  it('the rendered MSA Tools tab shows the exact MSA strings, each Arabic, with no English outside isolates and no Egyptian-only words', async () => {
+    await mount('MSA'); await tab(4);
+    const body = document.body.textContent ?? '';
+    for (const [k, v] of Object.entries(MSA_TOOLS)) {
+      expect(body, k).toContain(v);
+      expect(v, k).toMatch(/[\u0600-\u06FF]/);
+      expect(iso(v), k).not.toMatch(/[A-Za-z]/);
+      expect(v, k).not.toMatch(EGYPTIAN_ONLY);
+      expect(makeEB('MSA')(k as 'mobTour'), k).toBe(v);
+    }
+  });
+  it('the Egyptian set words are different from MSA for the same keys, and not Egyptian in MSA', () => {
+    for (const k of ['mobTour', 'mobAddPartBoard', 'mobShare', 'mobSaveSnap', 'mobExportTcs', 'mobExportBom', 'mobInstallApp'] as const) {
+      expect(EBMSA[k], k).not.toBe(EBAR[k]);
+    }
+  });
+  it('the rendered Egyptian Tools tab shows the Egyptian strings, not the MSA ones', async () => {
+    await mount('AR'); await tab(4);
+    const body = document.body.textContent ?? '';
+    for (const k of ['mobTour', 'mobExportTcs', 'mobExportBom'] as const) { expect(body).toContain(makeEB('AR')(k)); expect(body).not.toContain(makeEB('MSA')(k)); }
+  });
+});
