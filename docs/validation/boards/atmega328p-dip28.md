@@ -3,8 +3,8 @@
 ## Part
 
 - Catalog kind: `atmega328p-dip28`
-- Part: ATmega328P (Microchip, same die family as ATmega48A/PA/88A/PA/168A/PA/328), 28-pin PDIP, 32 KB flash, 2 KB SRAM, 1 KB EEPROM.
-- Header source: Figure 1-1 "Pinout ATmega48A/PA/88A/PA/168A/PA/328/P", 28 PDIP view, pins 1 to 28.
+- Part: ATmega328P (Microchip, same die family as ATmega48A/PA/88A/PA/168A/PA/328), 28-pin SPDIP, 32 KB flash, 2 KB SRAM, 1 KB EEPROM.
+- Header source: Figure 1-1 "Pinout ATmega48A/PA/88A/PA/168A/PA/328/P", 28 SPDIP view, pins 1 to 28.
 
 ## Accuracy label
 
@@ -12,13 +12,13 @@
 
 ## Sources
 
-- ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B, https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf, proprietary-own, opened 2026-11-27 (ledger). Read: the 28 PDIP pinout with every alternate function; the front page (1.8 to 5.5 V, 23 programmable I/O lines, speed grades 0 to 4 MHz at 1.8 to 5.5 V, 0 to 10 MHz at 2.7 to 5.5 V, 0 to 20 MHz at 4.5 to 5.5 V).
+- ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B, https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf, proprietary-own, opened 2026-11-27 (ledger). Read: the 28 SPDIP pinout with every alternate function; the front page (1.8 to 5.5 V, 23 programmable I/O lines, speed grades 0 to 4 MHz at 1.8 to 5.5 V, 0 to 10 MHz at 2.7 to 5.5 V, 0 to 20 MHz at 4.5 to 5.5 V).
 
 ## Model
 
 `atmega328DipLayout` in `src/catalog/mcuCatalog.ts`: pins 1 to 14 on the left, pins 28 to 15 on the right, exactly as the figure. The test compared all 28 pins with the figure; no pin differed, so the catalog is unchanged.
 - Types follow the figure: RXD and TXD on PD0 and PD1, SCL and SDA on PC5 and PC4, SCK, MISO, MOSI, SS on PB5 to PB2, ADC0 to ADC5 on PC0 to PC5, PWM-typed pins PD3, PD5, PD6 and PB1 (OC2B, OC0B, OC0A, OC1A). PB2 and PB3 also carry OC1B and OC2A but show their SPI role (one type per pin).
-- The PDIP has no ADC6 and ADC7 (TQFP and VQFN only), and the catalog has none.
+- The SPDIP has no ADC6 and ADC7 (TQFP and VQFN only), and the catalog has none.
 - PC6 is the RESET pin as shipped (the RSTDISBL fuse can turn it into an I/O pin; that fuse is not modelled).
 - The catalog numbers are the Arduino Uno numbers: PD0 to PD7 = 0 to 7, PB0 to PB5 = 8 to 13, PC0 to PC5 = 14 to 19.
 - Clock 16 MHz at 5 V is inside the datasheet speed grade (20 MHz at 4.5 to 5.5 V).
