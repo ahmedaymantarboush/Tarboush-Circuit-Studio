@@ -2539,6 +2539,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
     if (this.boardDef.kind === 'ch32v003-dev') this.adcReadBits = 10; // openwch variant_CH32V003F4.h: #define ADC_RESOLUTION 10; wiring_analog.h: analogRead default is 10 bits (0..1023); the chip has one 10-bit ADC
+    // Arduino SAM core (Due) and SAMD core (Zero) both start at 10 bits: cores/arduino/wiring_analog.c 'static int _readResolution = 10', with a 12-bit ADC
+    // behind it, so analogReadResolution(12) is what gives the full range.
+    if (this.isSam()) this.adcReadBits = 10;
     if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     // analogRead scale each Arduino core starts with (analogReadResolution() changes it): STM32duino pins_arduino.h '#ifndef ADC_RESOLUTION / #define ADC_RESOLUTION 10'
     // (no variant of the catalog's STM32 boards redefines it), Teensy 4 analog.c 'analog_config_bits = 10', Adafruit nRF52 wiring_analog_nRF52.c 'readResolution = 10',
@@ -3889,6 +3892,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const ch = arg >= first ? arg - first : arg;
       const hit = pins.find((p) => p.adcChannel === ch && p.gpioNumber !== undefined); // A4/A5 are typed i2c on the Uno but are ADC channels 4 and 5
       if (hit) return hit.gpioNumber as number;
+    } else if (this.isSam()) {
+      // Arduino SAM core wiring_analog.c: "if (ulPin < A0) ulPin += A0;" — analogRead(0) is A0 (pin 54 on the Due, 14 on the Zero), analogRead(A0) is A0 too,
+      // and a number from A0 upwards is a pin number. The SAM3X8E has ADC channels 0-11 on A0-A11.
+      const a0 = pins.find((p) => p.id === 'A0' && p.type === 'adc');
+      const first = a0?.gpioNumber ?? 54;
+      const ch = arg >= first ? arg - first : arg;
+      const hit = pins.find((p) => p.adcChannel === ch && p.gpioNumber !== undefined);
+      if (hit) return hit.gpioNumber as number;
     } else if (this.isPico()) {
       // arduino-pico wiring_analog.cpp: only GPIO 26..29 are accepted; 0..3 is "Illegal analogRead pin" and returns 0. GPIO29 (VSYS/3 on a Pico) is not on the catalog pin list.
       const hit = pins.find((p) => p.gpioNumber === arg && p.adcChannel !== undefined);
@@ -3903,6 +3914,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private isPico(): boolean { return /^(rp2040|rp2350|xiao-rp2040|badger-2350)/.test(this.boardDef.kind); } // arduino-pico family boards
+  private isSam(): boolean { return /^arduino-(due|zero)$/.test(this.boardDef.kind); } // Arduino SAM core (Due) and SAMD core (Zero) boards
   private isEsp8266(): boolean { return /esp8266|wemos-d1/.test(this.boardDef.kind); }
 
   private readAnalogRaw(pinOrChan: number): number {

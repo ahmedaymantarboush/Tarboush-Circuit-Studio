@@ -56,7 +56,8 @@ describe('Arduino UNO R3 against the Arduino datasheet', () => {
     for (const p of uno.pins.filter((q) => q.avrPort)) expect([p.id, p.fiveVoltTolerant]).toEqual([p.id, true]);
   });
   it('scope guard: the digital-header GND is opt-in, so the Uno-form-factor boards not yet checked against their own documents keep their pins', () => {
-    for (const k of ['arduino-uno-r4-wifi', 'arduino-due', 'arduino-zero']) expect(MCU_CATALOG.find((b) => b.kind === k)!.pins.some((p) => p.id === 'GND3'), k).toBe(false);
+    // arduino-due left this list when its own card replaced the Uno-shaped layout: its 26-pin digital header has a GND (datasheet 6.2.2 pin 4).
+    for (const k of ['arduino-uno-r4-wifi', 'arduino-zero']) expect(MCU_CATALOG.find((b) => b.kind === k)!.pins.some((p) => p.id === 'GND3'), k).toBe(false);
   });
   it('card exists, is labelled, cites both sources, and the ledger has them', () => {
     const card = readFileSync(`${__dirname}/../../docs/validation/boards/arduino-uno.md`, 'utf8');

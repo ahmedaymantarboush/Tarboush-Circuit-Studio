@@ -639,6 +639,57 @@ const megaLayout = dualHeaderPins(
   16
 );
 
+/**
+ * Arduino Due (A000062): the 24-pin power and analog header on the left, the 26-pin digital header on the right, then the two 18-pin
+ * D22-D53 headers. Order, pin numbers and roles are from the Arduino Due datasheet 6.2.1-6.2.5 and the Arduino Due full pinout; the
+ * pins of both D22-D53 headers are the SAM3X8E's own GPIOs (variant.cpp). Three documentation errors are resolved against
+ * ArduinoCore-sam variant.h/.cpp and the pinout's port lines, see docs/validation/boards/arduino-due.md:
+ * the two pads at the top of the digital header are SCL1 and SDA1 (Arduino pins 71 and 70, PA18/PA17), not D20/D21 (PB13/PB12);
+ * D0 is the Serial0 receiver, not a second transmitter; the DAC pads are DAC0 and DAC1 (pins 66 and 67).
+ * The NC pad of the 24-pin header and the +5V pads of the D22-D53 headers are the same nets as nothing and 5V, so they are not pins.
+ */
+const dueLayout = dualHeaderPins(
+  [
+    { id: 'IOREF', label: 'IOREF', type: 'vcc' },
+    { id: 'RESET', label: 'RESET', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+    ...Array.from({ length: 12 }, (_, n) => ({ id: `A${n}`, label: `A${n}`, type: 'adc' as PinType, gpio: 54 + n, adc: n })),
+    { id: 'DAC0', label: 'DAC0', type: 'gpio', gpio: 66 },
+    { id: 'DAC1', label: 'DAC1', type: 'gpio', gpio: 67 },
+    { id: 'CANRX', label: 'CANRX', type: 'gpio', gpio: 68 },
+    { id: 'CANTX', label: 'CANTX', type: 'gpio', gpio: 69 },
+    ...Array.from({ length: 16 }, (_, i) => ({ id: `D${22 + 2 * i}`, label: `D${22 + 2 * i}`, type: 'gpio' as PinType, gpio: 22 + 2 * i })),
+    { id: 'GND4', label: 'GND', type: 'gnd' },
+  ],
+  [
+    { id: 'SCL1', label: 'SCL1', type: 'i2c_scl', gpio: 71 },
+    { id: 'SDA1', label: 'SDA1', type: 'i2c_sda', gpio: 70 },
+    { id: 'AREF', label: 'AREF', type: 'passive' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `D${13 - i}`, label: `D${13 - i}~`, type: 'pwm' as PinType, gpio: 13 - i })),
+    { id: 'D1', label: 'D1/TX0', type: 'uart_tx', gpio: 1 },
+    { id: 'D0', label: 'D0/RX0', type: 'uart_rx', gpio: 0 },
+    { id: 'D14', label: 'D14/TX3', type: 'uart_tx', gpio: 14 },
+    { id: 'D15', label: 'D15/RX3', type: 'uart_rx', gpio: 15 },
+    { id: 'D16', label: 'D16/TX2', type: 'uart_tx', gpio: 16 },
+    { id: 'D17', label: 'D17/RX2', type: 'uart_rx', gpio: 17 },
+    { id: 'D18', label: 'D18/TX1', type: 'uart_tx', gpio: 18 },
+    { id: 'D19', label: 'D19/RX1', type: 'uart_rx', gpio: 19 },
+    { id: 'D20', label: 'D20/SDA', type: 'i2c_sda', gpio: 20 },
+    { id: 'D21', label: 'D21/SCL', type: 'i2c_scl', gpio: 21 },
+    ...Array.from({ length: 16 }, (_, i) => ({ id: `D${23 + 2 * i}`, label: `D${23 + 2 * i}`, type: 'gpio' as PinType, gpio: 23 + 2 * i })),
+    { id: 'GND5', label: 'GND', type: 'gnd' },
+  ],
+  36,
+  16
+);
+
+// What the Due card records, kept beside the layout so the board info panel shows the same caveats as docs/validation/boards/arduino-due.md.
+const DUE_SOURCE = 'Arduino Due datasheet A000062 6.2.1-6.2.5 and the Arduino Due full pinout: 54 digital pins D0-D53 (12 PWM on D2-D13), 12 analog inputs A0-A11 on ADC channels 0-11, DAC0/DAC1 (pins 66/67), CANRX/CANTX (68/69), four UARTs (Serial D0/D1, Serial1 D18/D19, Serial2 D16/D17, Serial3 D14/D15) and two I2C buses (SDA/SCL on D20/D21, SDA1/SCL1 at the top of the digital header, pins 70/71). The board runs at 3.3V and no pin is 5V tolerant; VIN takes 7-12V (6-16V permissible) and each I/O pin sources 8mA. UNVERIFIED: the SPI header (CIPO/COPI/SCK on pins 74-76), the JTAG header, the two USB ports, the RX/TX LEDs and the NC pad of the 24-pin header are not modelled; the +5V and GND pads of the D22-D53 headers are the same nets as 5V and GND, so only the grounds are pins.';
 const atmega328DipLayout = dualHeaderPins(
   [
     { id: 'PC6', label: '1 PC6/RST', type: 'passive', gpio: 22 },
@@ -2285,22 +2336,40 @@ export const MCU_CATALOG: BoardDefinition[] = [
     ['arduino', 'hex'],
     'https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf'
   ), hasWifi: true, hasBle: true },
-  makeUnoBoard(
-    'arduino-due',
-    'Arduino Due (SAM3X8E Cortex-M3)',
-    'Due',
-    'arm-cortex-m',
-    'ARM Cortex-M3',
-    'ATSAM3X8E Cortex-M3',
-    84,
-    512,
-    96,
-    3.3,
-    '#155e75',
-    '#22d3ee',
-    ['arduino', 'hex'],
-    'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-11057-32-bit-Cortex-M3-Microcontroller-SAM3X-SAM3A_Datasheet.pdf'
-  ),
+  {
+    kind: 'arduino-due',
+    name: 'Arduino Due (SAM3X8E Cortex-M3)',
+    shortName: 'Due',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M3',
+    cpu: 'ATSAM3X8E Cortex-M3',
+    clockMhz: 84,
+    flashKb: 512,
+    ramKb: 96,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 224,
+    height: dueLayout.height,
+    bodyColor: '#155e75',
+    accentColor: '#22d3ee',
+    supportedLanguages: ['arduino', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://docs.arduino.cc/resources/datasheets/A000062-datasheet.pdf',
+    specs: {
+      CPU: 'ARM Cortex-M3',
+      Clock: '84 MHz',
+      Flash: '512 KB',
+      SRAM: '96 KB',
+      Logic: '3.3V (not 5V tolerant)',
+      ADC: '12-bit, 12 inputs (10-bit reads by default in the Arduino API)',
+      DAC: '2 channels, 12-bit',
+      PWM: '12 pins (D2-D13), 8-bit analogWrite by default',
+      'Pinout source': DUE_SOURCE,
+    },
+    pins: dueLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 13,
+  },
   makeUnoBoard(
     'arduino-zero',
     'Arduino Zero (SAMD21G18)',
