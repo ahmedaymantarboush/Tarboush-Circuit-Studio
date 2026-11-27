@@ -28,6 +28,7 @@
 ## Test cases
 
 - `src/__tests__/metroM4Datasheet.test.ts`: both columns in order and 34 pads, unique ids and offsets, supply types, the core number of every pad, the ADC channels, roles, the port pin in every label, voltage and clock, analogRead(A0, 14, 0, A5, 5, A6, 6, 20, A7, 7, 21), the sketch names, an I2C scan on SDA and SCL, LED_BUILTIN on D13, 10-bit reads, and this card and its ledger entries.
+- Mutation checks (each restored afterwards): removing `metro-m4` from the 10-bit ADC default, dropping the 6 and 7 remap, changing the SDA pad number, changing SS from A2, removing the A7 constant, and changing an ADC channel each make a test fail.
 
 ## Known limits
 
