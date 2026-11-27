@@ -1,5 +1,6 @@
 // Words for the editor menu bar and toolbar. English is the source; Arabic is plain, everyday wording.
 // Code, file formats and product names (.HEX, SPICE, KiCad, WebSerial, MQTT) stay English inside Arabic text.
+import { EBMSA } from './editorBarStringsMsa';
 import { PLAIN_LABELS } from './plainLabels';
 import { isAr } from './uiLang';
 
@@ -322,7 +323,7 @@ export const EBAR: Record<EBKey, string> = {
   openSample: 'افتح المثال الجاهز (my-test-project)',
   mySaved: 'مشاريعي المحفوظة وقطعي',
   openFolder: 'افتح مشروع من مجلد…',
-  openGit: 'افتح من GitHub / Git (نزّل، احفظ، ابعت)…',
+  openGit: 'افتح من \u2066GitHub / Git\u2069 (نزّل، احفظ، ابعت)…',
   openPublic: 'افتح مشروع GitHub عام (للقراءة بس)…',
   importTcs: 'استورد مشروع \u2066.TCS / .JSON\u2069...',
   saveBrowser: 'احفظ المشروع في المتصفح (Ctrl+S)',
@@ -514,15 +515,15 @@ export const EBAR: Record<EBKey, string> = {
   bdScale36: 'المقياس: 3.6 فولت (3.3 فولت)',
   bdScale55: 'المقياس: 5.5 فولت (5 فولت)',
   bdScale12: 'المقياس: 12 فولت (طاقة)',
-  bdBusHead: 'البيانات اللي عدّت على الخطوط (UART / I2C / SPI / NFC / Wi-Fi)',
+  bdBusHead: 'البيانات اللي عدّت على الخطوط (\u2066UART / I2C / SPI / NFC / Wi-Fi\u2069)',
   bdBusEmpty: 'لسه مفيش بيانات اتسجلت.',
   bdSmokeOk: 'فحص الحريق نجح:',
   bdSmokeBody: 'مفيش ولا ماس كهربي ولا تيار زيادة على ليد ولا مشكلة بين 5 فولت و3.3 فولت.',
   bdBattery: 'تقدير عمر البطارية',
-  bdCoin: 'بطارية زرار CR2032 (235 mAh)',
-  bd9v: 'بطارية 9 فولت قلوية (550 mAh)',
-  bdAA: '2 بطارية AA قابلة للشحن (2200 mAh)',
-  bdLi: 'بطارية 18650 ليثيوم (3350 mAh)',
+  bdCoin: 'بطارية زرار CR2032 (\u2066235 mAh\u2069)',
+  bd9v: 'بطارية 9 فولت قلوية (\u2066550 mAh\u2069)',
+  bdAA: '2 بطارية AA قابلة للشحن (\u20662200 mAh\u2069)',
+  bdLi: 'بطارية 18650 ليثيوم (\u20663350 mAh\u2069)',
   bdHrs: '{0} ساعة',
   bdDays: '{0} يوم',
   bdPcLine: 'PC/السطر:',
@@ -603,7 +604,7 @@ export const EBAR: Record<EBKey, string> = {
 };
 export function makeEB(lang: string | undefined) {
   const ar = isAr(lang);
-  const table: Record<EBKey, string> = ar ? EBAR : (EBEN as Record<EBKey, string>);
+  const table: Record<EBKey, string> = lang === 'MSA' ? EBMSA : ar ? EBAR : (EBEN as Record<EBKey, string>);
   return (k: EBKey, ...v: (string | number)[]) =>
     table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
 }
