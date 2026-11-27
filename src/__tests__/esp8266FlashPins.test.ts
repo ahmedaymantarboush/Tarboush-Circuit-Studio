@@ -20,6 +20,9 @@ describe('ESP8266 flash-line pins', () => {
   it('GPIO16 notes the deep-sleep wake-up link to RST', () => {
     expect(by(16).strappingNote).toMatch(/deep-sleep/);
     expect(by(16).strappingNote).toMatch(/RST/);
+    // ESP8266 Arduino core reference: interrupts work on any GPIO except GPIO16; software PWM works on pins 0 to 16, so the note must not claim a PWM limit
+    expect(by(16).strappingNote).toMatch(/interrupts work on any GPIO except GPIO16/);
+    expect(by(16).strappingNote).not.toMatch(/no PWM/i);
   });
   it('no other NodeMCU GPIO pin is in 6 to 11, and the D1 mini exposes none of them', () => {
     expect(nm.pins.filter((p) => p.gpioNumber !== undefined && p.gpioNumber >= 6 && p.gpioNumber <= 11).map((p) => p.gpioNumber).sort((a, b) => (a as number) - (b as number))).toEqual([9, 10]);
@@ -29,6 +32,7 @@ describe('ESP8266 flash-line pins', () => {
     const t = readFileSync('docs/validation/boards/esp8266-nodemcu.md', 'utf8');
     expect(t).toMatch(/GPIO9 and GPIO10/);
     expect(t).toMatch(/Table 2-1/);
+    expect(t).toContain('https://arduino-esp8266.readthedocs.io/en/latest/reference.html');
     expect(t).toContain('https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf');
   });
 });

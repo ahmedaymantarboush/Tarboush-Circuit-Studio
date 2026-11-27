@@ -1474,7 +1474,7 @@ const esp8266Layout = dualHeaderPins(
     { id: 'VIN', label: 'VIN/5V', type: 'vcc' },
   ],
   [
-    { id: 'GPIO16', label: 'D0/G16', type: 'gpio', gpio: 16, strappingNote: 'Shares pin 8 (XPD_DCDC) with deep-sleep wake-up: connect GPIO16 to RST for timed wake (datasheet Table 2-1). Boards also give it fewer functions than other GPIOs (no PWM or interrupt, UNVERIFIED in this repo).' },
+    { id: 'GPIO16', label: 'D0/G16', type: 'gpio', gpio: 16, strappingNote: 'Shares pin 8 (XPD_DCDC) with deep-sleep wake-up: connect GPIO16 to RST for timed wake (datasheet Table 2-1). The ESP8266 Arduino core reference says pin interrupts work on any GPIO except GPIO16 (software PWM works on pins 0 to 16, so PWM is not a limit); that is not modelled or checked in this repo.' },
     { id: 'GPIO5', label: 'D1/G5 SCL', type: 'i2c_scl', gpio: 5 },
     { id: 'GPIO4', label: 'D2/G4 SDA', type: 'i2c_sda', gpio: 4 },
     { id: 'GPIO0', label: 'D3/G0', type: 'gpio', gpio: 0, strappingNote: 'Boot strapping pin' },
