@@ -1143,16 +1143,26 @@ const ch32v003Layout = dualHeaderPins(
   18
 );
 
+/**
+ * NodeMCU DevKit v1.0: headers J1 and J2, 15 pins each in schematic order (page 5, nodemcu/nodemcu-devkit-v1.0 NODEMCU_DEVKIT_V1.0.PDF).
+ * The SD_D1, SD_CMD, SD_D0, SD_CLK flash pins have no GPIO numbers on the schematic, so they are passive.
+ */
 const esp8266Layout = dualHeaderPins(
   [
     { id: 'A0', label: 'A0/ADC0', type: 'adc', gpio: 17, adc: 0 },
+    { id: 'ADC', label: 'ADC', type: 'passive' },
     { id: 'RSV', label: 'RSV', type: 'passive' },
+    { id: 'GPIO10', label: 'D12/SD3/G10', type: 'gpio', gpio: 10 },
+    { id: 'GPIO9', label: 'D11/SD2/G9', type: 'gpio', gpio: 9 },
+    { id: 'SD1', label: 'SD1', type: 'passive' },
+    { id: 'CMD', label: 'CMD', type: 'passive' },
+    { id: 'SD0', label: 'SD0', type: 'passive' },
+    { id: 'CLK', label: 'CLK', type: 'passive' },
     { id: 'GND', label: 'GND', type: 'gnd' },
-    { id: 'GPIO10', label: 'SD3/G10', type: 'gpio', gpio: 10 },
-    { id: 'GPIO9', label: 'SD2/G9', type: 'gpio', gpio: 9 },
+    { id: '3V3', label: '3V3', type: 'vcc' },
     { id: 'EN', label: 'EN', type: 'passive' },
     { id: 'RST', label: 'RST', type: 'passive' },
-    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
     { id: 'VIN', label: 'VIN/5V', type: 'vcc' },
   ],
   [
@@ -1161,17 +1171,20 @@ const esp8266Layout = dualHeaderPins(
     { id: 'GPIO4', label: 'D2/G4 SDA', type: 'i2c_sda', gpio: 4 },
     { id: 'GPIO0', label: 'D3/G0', type: 'gpio', gpio: 0, strappingNote: 'Boot strapping pin' },
     { id: 'GPIO2', label: 'D4/G2 LED', type: 'gpio', gpio: 2, strappingNote: 'Boot strapping pin' },
+    { id: '3V3_2', label: '3V3', type: 'vcc' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
     { id: 'GPIO14', label: 'D5/G14 SCK', type: 'spi_sck', gpio: 14 },
     { id: 'GPIO12', label: 'D6/G12 MISO', type: 'spi_miso', gpio: 12 },
     { id: 'GPIO13', label: 'D7/G13 MOSI', type: 'spi_mosi', gpio: 13 },
     { id: 'GPIO15', label: 'D8/G15 CS', type: 'spi_cs', gpio: 15 },
-    { id: 'GPIO3', label: 'RX/G3', type: 'uart_rx', gpio: 3 },
-    { id: 'GPIO1', label: 'TX/G1', type: 'uart_tx', gpio: 1 },
+    { id: 'GPIO3', label: 'D9/RX/G3', type: 'uart_rx', gpio: 3 },
+    { id: 'GPIO1', label: 'D10/TX/G1', type: 'uart_tx', gpio: 1 },
+    { id: 'GND4', label: 'GND', type: 'gnd' },
+    { id: '3V3_3', label: '3V3', type: 'vcc' },
   ],
   36,
   18
 );
-
 
 /** WEMOS D1 mini: 2 x 8 header, schematic V3.0.0 P1 (RST A0 D0 D5 D6 D7 D8 3V3 / TX RX D1 D2 D3 D4 GND 5V). The 5V pin keeps the id VIN so saved wires stay connected. */
 const d1MiniLayout = dualHeaderPins(
