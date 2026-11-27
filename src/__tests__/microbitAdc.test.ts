@@ -164,3 +164,34 @@ describe.each(['microbit-v2', 'microbit-v1'])('%s write_analog follows the Micro
     expect(loop(kind, 'from microbit import *\npin5.write_analog(100)').notes).toEqual([]);
   });
 });
+
+// QA follow-up: exact duty, 511.5 not rounded, 1023.5 refused. The pin method is called on a runtime so the stored duty is read exactly, not through the ADC.
+describe.each(['microbit-v2', 'microbit-v1'])('%s write_analog exact duty and bounds', (kind) => {
+  const call = (v: number) => {
+    const events: any[] = [];
+    const cb: any = new Proxy({}, { get: (_t, k) => (k === 'onProtocolEvent' ? (x: any) => events.push(x) : () => 0) });
+    const rt: any = new SourceFirmwareRuntime({ id: 'b', boardKind: kind } as any, getBoardDefinition(kind) as any, 'x = 1', 'micropython', cb);
+    rt.microbitPinMethod({ __pyPin: 1, __mbPin: true }, 'write_analog', [v]);
+    const drives = Object.values(rt.getPinDrives() as Record<string, any>).filter((d) => d.mode === 'pwm');
+    return { drives, events };
+  };
+  it.each([[0, 0], [1, 1 / 1023], [511.5, 511.5 / 1023], [512, 512 / 1023], [1023, 1]])('write_analog(%s) stores duty exactly value/1023', (v, duty) => {
+    const { drives, events } = call(v);
+    expect(drives.length).toBeGreaterThan(0); // the pin is stored under more than one key, every one must carry the exact duty
+    for (const d of drives) expect(d.pwmDuty).toBe(duty); // exact: kills a /1024 or a rounded value
+    expect(events).toEqual([]);
+  });
+  it('511.5 is not rounded to 511 or 512', () => {
+    for (const x of call(511.5).drives) { expect(x.pwmDuty).not.toBe(511 / 1023); expect(x.pwmDuty).not.toBe(512 / 1023); }
+  });
+  it('write_analog(1023.5) is refused: no drive is stored and the notice names the call', () => {
+    const { drives, events } = call(1023.5);
+    expect(drives).toHaveLength(0);
+    expect(events.map((x) => x.summary).join('|')).toMatch(/pin1\.write_analog\(\) was refused/);
+  });
+  it('write_analog(1023.5) in a sketch leaves the pin as it was', () => {
+    const r = loop(kind, 'from microbit import *\npin1.write_digital(1)\nsleep(30)\npin1.write_analog(1023.5)\nsleep(100)\nprint(pin0.read_digital())');
+    expect(r.lines).toEqual(['1']);
+    expect(r.notes.join('|')).toMatch(/pin1\.write_analog\(\) was refused/);
+  });
+});
