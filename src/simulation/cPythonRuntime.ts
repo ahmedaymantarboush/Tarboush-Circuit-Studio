@@ -1578,6 +1578,197 @@ const MAX_PY_LIST = 10000;
 const hostDenied = (obj: object, prop: string): boolean => (prop in Object.prototype || prop === 'prototype' || prop === '__proto__') && !Object.prototype.hasOwnProperty.call(obj, prop);
 const MAX_PY_REPR = 2000;
 const MAX_PY_REPR_NODES = 5000;
+
+
+/** x.toFixed(p) for x >= 0 with Python's rounding: exact decimal value of the double, ties to even (JS rounds an exact tie up). */
+function fixedHalfEven(x: number, p: number): string {
+  const dv = new DataView(new ArrayBuffer(8));
+  dv.setFloat64(0, x);
+  const hi = dv.getUint32(0); const lo = dv.getUint32(4);
+  const expBits = (hi >>> 20) & 0x7ff;
+  let m = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
+  let e: number;
+  if (expBits === 0) e = -1074; else { m |= 1n << 52n; e = expBits - 1075; }
+  const scale = 10n ** BigInt(p);
+  let n: bigint;
+  if (e >= 0) n = (m << BigInt(e)) * scale;
+  else {
+    const num = m * scale; const den = 1n << BigInt(-e);
+    n = num / den; const r2 = (num % den) * 2n;
+    if (r2 > den || (r2 === den && (n & 1n) === 1n)) n += 1n;
+  }
+  let digits = n.toString();
+  if (p === 0) return digits;
+  digits = digits.padStart(p + 1, '0');
+  return digits.slice(0, digits.length - p) + '.' + digits.slice(digits.length - p);
+}
+
+/** Python format-spec and %-format engine. Returns the text, or { err } when the spec or value is outside what is modelled (the caller raises a notice and uses a fallback). */
+type FmtResult = string | { err: string };
+function pyFormatField(v: any, specIn: string, conv: string): FmtResult {
+  const num = (x: any): number | undefined => (typeof x === 'number' ? x : undefined);
+  let value = v instanceof CChar ? String.fromCharCode(v.num()) : v;
+  if (conv === 'r') value = typeof value === 'string' ? `'${value}'` : value;
+  if (conv === 's' && typeof value !== 'string') value = value === undefined ? 'None' : isPyList(value) ? pyRepr(value) : String(value);
+  const m = /^(?:(.)?([<>=^]))?([+\- ])?(#)?(0)?(\d+)?([,_])?(?:\.(\d+))?([bdeEfFosxX%])?$/s.exec(specIn);
+  if (!m) return { err: `the format spec ${JSON.stringify(specIn)} is not modelled` };
+  const [, fill0, align0, sign = '-', alt, zero, widthS, group, precS, type] = m;
+  const width = widthS ? Number(widthS) : 0;
+  const prec = precS !== undefined ? Number(precS) : undefined;
+  if (width > MAX_PY_LIST || (prec !== undefined && prec > 100)) return { err: `a width or precision above ${MAX_PY_LIST} (100 for the precision) is not modelled` };
+  let body: string;
+  let numeric = false;
+  let neg = false;
+  if (typeof value === 'string' || value === undefined || isPyList(value)) {
+    const text = typeof value === 'string' ? value : value === undefined ? 'None' : pyRepr(value);
+    if (type && type !== 's') return { err: `the format code ${type} needs a number (ValueError in MicroPython)` };
+    if (sign !== '-' || alt || group || (zero && !align0 && false)) return { err: 'a sign, # or grouping with text is not allowed (ValueError in MicroPython)' };
+    body = prec !== undefined ? text.slice(0, prec) : text;
+  } else if (typeof value === 'number') {
+    numeric = true;
+    if (type === 's') return { err: 'the format code s needs text (ValueError in MicroPython)' };
+    if (!Number.isFinite(value)) return { err: 'inf and nan formatting is not modelled (the simulator and MicroPython spell them differently)' };
+    neg = value < 0 || Object.is(value, -0);
+    const a = Math.abs(value);
+    const intLike = Number.isInteger(value);
+    const t = type ?? (intLike ? 'd' : '');
+    const groupify = (digits: string): string => (group ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, group) : digits);
+    switch (t) {
+      case 'd': {
+        if (!intLike) return { err: 'the format code d needs an integer (ValueError in MicroPython)' };
+        if (prec !== undefined) return { err: 'a precision with d is not allowed (ValueError in MicroPython)' };
+        if (!Number.isSafeInteger(a)) return { err: 'an integer beyond 2**53 is not modelled' };
+        body = groupify(String(a)); break;
+      }
+      case 'x': case 'X': case 'o': case 'b': {
+        if (!intLike || !Number.isSafeInteger(a)) return { err: `the format code ${t} needs an integer within 2**53` };
+        if (prec !== undefined || group) return { err: 'a precision or grouping with this code is not allowed' };
+        const radix = t === 'o' ? 8 : t === 'b' ? 2 : 16;
+        body = a.toString(radix); if (t === 'X') body = body.toUpperCase();
+        if (alt) body = (t === 'o' ? '0o' : t === 'b' ? '0b' : t === 'X' ? '0X' : '0x') + body;
+        break;
+      }
+      case 'f': case 'F': case '%': {
+        const x = t === '%' ? a * 100 : a;
+        if (x >= 1e21) return { err: 'a number this large with f is not modelled' };
+        const fixed = fixedHalfEven(x, prec ?? 6);
+        const [ip, fp] = fixed.split('.');
+        body = groupify(ip) + (fp !== undefined ? '.' + fp : alt ? '.' : '') + (t === '%' ? '%' : '');
+        break;
+      }
+      case 'e': case 'E': {
+        if (group) return { err: 'grouping with e is not allowed' };
+        const pe = prec ?? 6;
+        const long = a.toExponential(Math.min(100, pe + 40));
+        const lm = /^(\d)(?:\.(\d+))?e/.exec(long);
+        const tail = lm ? (lm[2] ?? '').slice(pe) : '';
+        if (/^50*$/.test(tail)) return { err: 'an exact tie in e formatting (round half to even) is not modelled' };
+        body = a.toExponential(pe).replace(/e([+-])(\d)$/, 'e$10$2');
+        if (t === 'E') body = body.toUpperCase();
+        break;
+      }
+      default: {
+        // no type on a non-integer: Python's repr. Only plain forms match between engines.
+        if (prec !== undefined || group) return { err: 'a precision or grouping without a type on a float is not modelled' };
+        if (a !== 0 && (a < 1e-4 || a >= 1e16)) return { err: 'a float this small or large prints in exponent form, which is not modelled' };
+        body = String(a);
+      }
+    }
+  } else {
+    return { err: 'this value cannot be formatted here' };
+  }
+  const signStr = numeric ? (neg ? '-' : sign === '+' ? '+' : sign === ' ' ? ' ' : '') : '';
+  let fill = fill0 ?? ' ';
+  let align = align0 ?? (numeric ? '>' : '<');
+  if (zero && !align0) { fill = '0'; align = '='; }
+  const total = signStr.length + body.length;
+  const padN = Math.max(0, width - total);
+  const pad = fill.repeat(padN);
+  if (signStr.length + body.length + padN > MAX_PY_LIST) return { err: `the result would be longer than ${MAX_PY_LIST} characters` };
+  if (align === '<') return signStr + body + pad;
+  if (align === '^') { const l = Math.floor(padN / 2); return fill.repeat(l) + signStr + body + fill.repeat(padN - l); }
+  if (align === '=') { if (!numeric) return { err: 'the = alignment needs a number (ValueError in MicroPython)' }; return signStr + pad + body; }
+  return pad + signStr + body;
+}
+
+/** str.format: positional {} and {0} fields with !r/!s and a spec. Returns text or { err }. */
+function pyStrFormat(fmt: string, args: any[]): FmtResult {
+  let out = '';
+  let auto = 0;
+  let manual = false;
+  for (let i = 0; i < fmt.length; i++) {
+    const c = fmt[i];
+    if (c === '{') {
+      if (fmt[i + 1] === '{') { out += '{'; i++; continue; }
+      const close = fmt.indexOf('}', i);
+      if (close < 0) return { err: "a '{' without a closing '}' (ValueError in MicroPython)" };
+      const field = fmt.slice(i + 1, close);
+      if (field.includes('{')) return { err: 'a nested {} field inside a format spec is not modelled' };
+      const fm = /^(\d*)(?:!([rs]))?(?::(.*))?$/s.exec(field);
+      if (!fm) return { err: `the format field {${field}} is not modelled (names, attributes and indexes are not supported)` };
+      let idx: number;
+      if (fm[1] === '') { if (manual) return { err: 'mixing {} and {0} fields (ValueError in MicroPython)' }; idx = auto++; }
+      else { if (auto > 0) return { err: 'mixing {} and {0} fields (ValueError in MicroPython)' }; manual = true; idx = Number(fm[1]); }
+      if (idx >= args.length) return { err: 'a format field has no matching argument (IndexError in MicroPython)' };
+      const r = pyFormatField(args[idx], fm[3] ?? '', fm[2] ?? '');
+      if (typeof r !== 'string') return r;
+      out += r;
+      i = close;
+      if (out.length > MAX_PY_LIST) return { err: `the result would be longer than ${MAX_PY_LIST} characters` };
+    } else if (c === '}') {
+      if (fmt[i + 1] === '}') { out += '}'; i++; continue; }
+      return { err: "a single '}' (ValueError in MicroPython)" };
+    } else out += c;
+  }
+  return out;
+}
+
+/** "fmt" % args (args already a flat list: a tuple's items or the single operand). */
+function pyPercentFormat(fmt: string, args: any[]): FmtResult {
+  let out = '';
+  let k = 0;
+  for (let i = 0; i < fmt.length; i++) {
+    const c = fmt[i];
+    if (c !== '%') { out += c; continue; }
+    const m = /^%([-+ 0#]*)(\d+)?(?:\.(\d+))?([diouxXeEfFgGcrsa%])/.exec(fmt.slice(i));
+    if (!m) return { err: 'a % format code is not modelled (or is incomplete: ValueError in MicroPython)' };
+    i += m[0].length - 1;
+    const [, flags, w, p, t] = m;
+    if (t === '%') { out += '%'; continue; }
+    if (k >= args.length) return { err: 'not enough arguments for the % format (TypeError in MicroPython)' };
+    const v = args[k++];
+    let spec = '';
+    if (flags.includes('-')) spec += '<';
+    if (flags.includes('+')) spec += '+'; else if (flags.includes(' ')) spec += ' ';
+    if (flags.includes('#')) spec += '#';
+    if (flags.includes('0') && !flags.includes('-')) spec += '0';
+    spec += (w ?? '') + (p !== undefined ? '.' + p : '');
+    let r: FmtResult;
+    if (t === 's' || t === 'r' || t === 'a') {
+      if (t !== 's') return { err: 'the %r and %a codes are not modelled' };
+      const text = typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v === undefined ? 'None' : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? String(v) : undefined;
+      if (text === undefined) return { err: 'this value cannot be formatted with %s here' };
+      if (typeof v === 'number' && !Number.isInteger(v) && (Math.abs(v) < 1e-4 || Math.abs(v) >= 1e16)) return { err: 'a float this small or large prints in exponent form, which is not modelled' };
+      r = pyFormatField(text, (flags.includes('-') ? '<' : '>') + (w ?? '') + (p !== undefined ? '.' + p : ''), '');
+    } else if (t === 'c') {
+      const ch = typeof v === 'number' ? String.fromCharCode(v) : typeof v === 'string' && v.length === 1 ? v : v instanceof CChar ? String.fromCharCode(v.num()) : undefined;
+      if (ch === undefined) return { err: 'the %c code needs a number or one character (TypeError in MicroPython)' };
+      r = pyFormatField(ch, (flags.includes('-') ? '<' : '>') + (w ?? ''), '');
+    } else {
+      if (typeof v !== 'number') return { err: `the %${t} code needs a number (TypeError in MicroPython)` };
+      const code = t === 'i' || t === 'u' ? 'd' : t === 'g' || t === 'G' ? '' : t;
+      if (t === 'g' || t === 'G') return { err: 'the %g code is not modelled' };
+      if ((code === 'd') && !Number.isInteger(v)) { r = pyFormatField(Math.trunc(v), spec + 'd', ''); }
+      else r = pyFormatField(v, spec + code, '');
+    }
+    if (typeof r !== 'string') return r;
+    out += r;
+    if (out.length > MAX_PY_LIST) return { err: `the result would be longer than ${MAX_PY_LIST} characters` };
+  }
+  if (k < args.length) return { err: 'not all arguments were used by the % format (TypeError in MicroPython)' };
+  return out;
+}
+
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return `'${v}'`;
   if (isPyList(v)) {
@@ -1646,6 +1837,154 @@ function rewritePyOps(t: string): string {
   return m.replace(/\u0001(\d+)\u0001/g, (_x, k) => strs[Number(k)]);
 }
 
+
+/** Index just past the string literal that starts at i (a ' or " quote), or -1 when it is not closed on this line. Triple quotes are not handled (-1). */
+function strLitEnd(t: string, i: number): number {
+  const q = t[i];
+  if (t.startsWith(q + q + q, i)) return -1;
+  for (let k = i + 1; k < t.length; k++) {
+    if (t[k] === '\\') { k++; continue; }
+    if (t[k] === q) return k + 1;
+  }
+  return -1;
+}
+
+/** Split on top-level commas (outside strings and brackets). Returns undefined when a string or bracket is unbalanced. */
+function splitTopLevel(t: string): string[] | undefined {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '"' || c === "'") { const e = strLitEnd(t, i); if (e < 0) return undefined; i = e - 1; continue; }
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) { depth--; if (depth < 0) return undefined; }
+    else if (c === ',' && depth === 0) { parts.push(t.slice(start, i)); start = i + 1; }
+  }
+  if (depth !== 0) return undefined;
+  parts.push(t.slice(start));
+  return parts;
+}
+
+/** Index of the bracket that closes the one at i, or -1. */
+function matchClose(t: string, i: number): number {
+  let depth = 0;
+  for (let k = i; k < t.length; k++) {
+    const c = t[k];
+    if (c === '"' || c === "'") { const e = strLitEnd(t, k); if (e < 0) return -1; k = e - 1; continue; }
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) { depth--; if (depth === 0) return k; }
+  }
+  return -1;
+}
+
+/** f'..{x:spec}..' -> '..{:spec}..'.format(x); "fmt" % x or "fmt" % (a, b) -> __pct("fmt", a, b); print(.., sep='x', end='y') -> __printkw(sep, end, ..). A form that is not understood is left unchanged (the caller notes it). */
+function rewriteFmt(line: string): string {
+  // 1. f-strings
+  let out = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"' || c === "'") {
+      const isF = /[fF]$/.test(out) && !/[\w]$/.test(out.slice(0, -1));
+      const e = strLitEnd(line, i);
+      if (e < 0) { out += line.slice(i); break; }
+      if (!isF) { out += line.slice(i, e); i = e - 1; continue; }
+      const body = line.slice(i + 1, e - 1);
+      let lit = '';
+      const exprs: string[] = [];
+      let ok = true;
+      for (let k = 0; k < body.length && ok; k++) {
+        const ch = body[k];
+        if (ch === '\\') { lit += ch + (body[k + 1] ?? ''); k++; continue; }
+        if (ch === '{') {
+          if (body[k + 1] === '{') { lit += '{{'; k++; continue; }
+          const close = matchClose(body, k);
+          if (close < 0) { ok = false; break; }
+          const inner = body.slice(k + 1, close);
+          let depth = 0; let split = -1; let bang = -1;
+          for (let j = 0; j < inner.length; j++) {
+            const cj = inner[j];
+            if (cj === '"' || cj === "'") { const ee = strLitEnd(inner, j); if (ee < 0) { ok = false; break; } j = ee - 1; continue; }
+            if ('([{'.includes(cj)) depth++; else if (')]}'.includes(cj)) depth--;
+            else if (depth === 0 && cj === '!' && inner[j + 1] !== '=' && bang < 0 && split < 0) bang = j;
+            else if (depth === 0 && cj === ':' && split < 0) { split = j; break; }
+          }
+          if (!ok) break;
+          const exprEnd = bang >= 0 ? bang : split >= 0 ? split : inner.length;
+          const expr = inner.slice(0, exprEnd).trim();
+          const conv = bang >= 0 ? inner.slice(bang + 1, split >= 0 ? split : inner.length) : '';
+          const spec = split >= 0 ? inner.slice(split + 1) : '';
+          if (!expr || /=$/.test(expr) || (conv !== '' && !/^[rs]$/.test(conv)) || /[{}]/.test(spec) || /\\/.test(inner)) { ok = false; break; }
+          exprs.push(expr);
+          lit += '{' + (conv ? '!' + conv : '') + (spec ? ':' + spec : '') + '}';
+          k = close;
+        } else if (ch === '}') {
+          if (body[k + 1] === '}') { lit += '}}'; k++; continue; }
+          ok = false; break;
+        } else lit += ch === '"' ? '\\"' : ch;
+      }
+      if (!ok) { out = out + line.slice(i, e); i = e - 1; continue; }
+      out = out.slice(0, -1) + '"' + lit + '".format(' + exprs.join(', ') + ')';
+      i = e - 1;
+      continue;
+    }
+    out += c;
+  }
+  // 2. "fmt" % operand
+  let res = '';
+  for (let i = 0; i < out.length; i++) {
+    const c = out[i];
+    if (c === '"' || c === "'") {
+      const e = strLitEnd(out, i);
+      if (e < 0) { res += out.slice(i); break; }
+      const lit = out.slice(i, e);
+      let j = e;
+      while (out[j] === ' ') j++;
+      if (out[j] === '%' && out[j + 1] !== '=' && !/\.format\($/.test(res)) {
+        j++;
+        while (out[j] === ' ') j++;
+        let operandEnd = -1; let items: string[] | undefined;
+        if (out[j] === '(') {
+          const cl = matchClose(out, j);
+          if (cl > 0) { items = splitTopLevel(out.slice(j + 1, cl)); if (items && items.length > 1 && items[items.length - 1].trim() === '') items.pop(); operandEnd = cl + 1; }
+        } else {
+          const m = /^(?:-?\d+(?:\.\d+)?|[A-Za-z_][\w.]*(?:\[[^\[\]]*\])*(?![\w.(\[]))/.exec(out.slice(j));
+          if (m) { items = [m[0]]; operandEnd = j + m[0].length; }
+          else if (out[j] === '"' || out[j] === "'") { const e2 = strLitEnd(out, j); if (e2 > 0) { items = [out.slice(j, e2)]; operandEnd = e2; } }
+        }
+        let after = operandEnd;
+        while (after >= 0 && out[after] === ' ') after++;
+        if (items && operandEnd > 0 && (after >= out.length || out[after] === ')' || out[after] === ',') && items.every((x) => x.trim() !== '')) {
+          res += '__pct(' + [lit, ...items.map((x) => x.trim())].join(', ') + ')';
+          i = operandEnd - 1;
+          continue;
+        }
+      }
+      res += lit; i = e - 1; continue;
+    }
+    res += c;
+  }
+  // 3. print(.., sep=<literal>, end=<literal>)
+  if (/^print\(/.test(res) && matchClose(res, 5) === res.length - 1) {
+    const parts = splitTopLevel(res.slice(6, -1));
+    if (parts) {
+      let sep = 'None'; let end = 'None'; let found = false; let bad = false;
+      const rest: string[] = [];
+      for (const p of parts) {
+        const km = /^\s*(sep|end)\s*=(?!=)\s*(.*?)\s*$/s.exec(p);
+        if (km) {
+          const e = (km[2][0] === '"' || km[2][0] === "'") ? strLitEnd(km[2], 0) : -1;
+          if (e !== km[2].length) { bad = true; break; }
+          if (km[1] === 'sep') sep = km[2]; else end = km[2];
+          found = true;
+        } else rest.push(p.trim());
+      }
+      if (found && !bad && rest.every((x) => x !== '' && !/^\*|^[A-Za-z_]\w*\s*=(?!=)/.test(x))) res = '__printkw(' + [sep, end, ...rest].join(', ') + ')';
+    }
+  }
+  return res;
+}
+
 function transpileMicroPythonToCLike(src: string): string {
   const lines = splitOneLineBlocks(src.replace(/\r\n/g, '\n').split('\n'));
   const out: string[] = [];
@@ -1686,7 +2025,7 @@ function transpileMicroPythonToCLike(src: string): string {
       const qCount = (before.match(/["']/g) ?? []).length;
       if (qCount % 2 === 0) rawLine = before;
     }
-    const trimmed = rewritePyOps(rawLine.trim());
+    const trimmed = rewriteFmt(rewritePyOps(rawLine.trim()));
     if (!trimmed) continue;
     if (trimmed.startsWith('import ') || trimmed.startsWith('from ')) continue;
 
@@ -4948,6 +5287,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!nums.every((e: any) => typeof e === 'number')) return this.libcFail(name, `${name}() of a list that is not all numbers is not modelled; 0 was returned`, 0);
         return name === 'max' ? nums.reduce((a: number, b: number) => (b > a ? b : a)) : nums.reduce((a: number, b: number) => (b < a ? b : a));
       }
+      if (name === '__pct' || name === '__printkw') {
+        const t0 = (v: any): string | undefined => (typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : undefined);
+        if (name === '__pct') {
+          const fmt = t0(args[0]);
+          if (fmt === undefined) return this.libcFail('%', 'the left side of % must be text here; an empty text was returned', '');
+          const r = pyPercentFormat(fmt, args.slice(1));
+          return typeof r === 'string' ? r : this.libcFail('% format', `${r.err}; an empty text was returned`, '');
+        }
+        const sep = args[0] === undefined ? ' ' : t0(args[0]);
+        const end = args[1] === undefined ? '\n' : t0(args[1]);
+        if (sep === undefined || end === undefined) return this.libcFail('print', 'sep and end must be text here; nothing was printed', 0);
+        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) ? pyRepr(a) : String(a)));
+        this.callbacks.onSerialOut(shown.join(sep) + end.replace(/\n/g, '\r\n'));
+        return 0;
+      }
       if (name === '__in') {
         const [x, c] = args;
         if (typeof c === 'string') return c.includes(String(x)) ? 1 : 0;
@@ -6230,10 +6584,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (method === 'startswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.startsWith(a0)) ? 1 : 0;
         if (method === 'endswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.endsWith(a0)) ? 1 : 0;
         if (method === 'count') { if (a0 === '') return bad('count() needs non-empty text'); let c = 0; for (let p = sub.indexOf(a0); p >= 0; p = sub.indexOf(a0, p + a0.length)) c++; return c; }
-        const k0 = method === 'find' || method === 'index' ? sub.indexOf(a0) : sub.lastIndexOf(a0);
+        const rawSt = args[1] === undefined ? 0 : args[1] < 0 ? Math.max(0, str.length + args[1]) : args[1];
+        const k0 = rawSt > str.length || st > en ? -1 : method === 'find' || method === 'index' ? sub.indexOf(a0) : sub.lastIndexOf(a0);
         const k = k0 < 0 ? -1 : k0 + st;
         if (k < 0 && (method === 'index' || method === 'rindex')) return this.libcFail(`str.${method}`, 'substring not found (ValueError in MicroPython, the program would stop); -1 was returned', -1);
         return k;
+      }
+      case 'format': {
+        const r = pyStrFormat(str, args);
+        return typeof r === 'string' ? r : this.libcFail('str.format', `${r.err}; an empty text was returned`, '');
       }
       case 'isdigit': return /^[0-9]+$/.test(str) ? 1 : 0;
       case 'isalpha': return /^[A-Za-z]+$/.test(str) ? 1 : 0;
@@ -6465,7 +6824,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     _scope: Map<string, any>
   ): any {
     if (typeof obj === 'string') return this.invokeString(obj, method, args, _objNode, _scope);
-    if (this.languageMode === 'micropython' && obj instanceof CChar && ['upper','lower','strip','lstrip','rstrip','replace','find','rfind','index','rindex','count','startswith','endswith','isdigit','isalpha','isspace','isupper','islower','split','rsplit','join'].includes(method)) return this.invokePyStr(String.fromCharCode(obj.num()), method, args);
+    if (this.languageMode === 'micropython' && obj instanceof CChar && ['upper','lower','strip','lstrip','rstrip','replace','find','rfind','index','rindex','count','startswith','endswith','isdigit','isalpha','isspace','isupper','islower','split','rsplit','join','format'].includes(method)) return this.invokePyStr(String.fromCharCode(obj.num()), method, args);
     if (!obj || typeof obj !== 'object') {
       // a method call on an object the simulator does not know (a library class it does not model): loud, never a quiet 0
       if (_objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope)) this.reportUnsupported(`${_objNode.name}.${method}`);
