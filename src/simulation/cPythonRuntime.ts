@@ -2765,6 +2765,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.isPico()) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
     // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
     if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);
+    // Leonardo core (variants/leonardo/pins_arduino.h): A0..A5 = 18..23 (the catalog gpio numbers, applied by the generic A0 rule below), A6..A11 = 24..29 are D4, D6, D8, D9, D10, D12.
+    if (this.boardDef.kind === 'arduino-leonardo') for (let i = 0; i <= 11; i++) g.set(`A${i}`, 18 + i);
     // compile-time macros used by RTClib examples
     {
       const now = new Date();
@@ -6308,6 +6310,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const k = this.boardDef.kind;
     if (k === 'arduino-uno' || k === 'arduino-nano' || k === 'arduino-pro-mini-5v' || k === 'arduino-pro-mini-3v3') return new Set([3, 5, 6, 9, 10, 11]);
     if (k === 'arduino-mega') return new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 44, 45, 46]);
+    if (k === 'arduino-leonardo') return new Set([3, 5, 6, 9, 10, 11, 13]); // variants/leonardo/pins_arduino.h digitalPinHasPWM
     return undefined;
   }
 
