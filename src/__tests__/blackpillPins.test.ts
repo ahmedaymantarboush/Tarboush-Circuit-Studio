@@ -51,7 +51,7 @@ describe.each(['stm32f401-blackpill', 'stm32f411-blackpill'])('%s keeps what wor
       [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
       [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', pin], ['pot', 'SIG'])]);
     const v = Number(out.split(/\r?\n/).filter(Boolean)[0]);
-    expect(v).toBeGreaterThan(1900); expect(v).toBeLessThan(2200);
+    expect(v).toBeGreaterThan(470); expect(v).toBeLessThan(550); // 10 bit: STM32duino ADC_RESOLUTION 10
   });
   it.each([['PB9', 'PB8'], ['PB7', 'PB6']])('an I2C scan finds a DS3231 on SDA %s / SCL %s', (sda, scl) => {
     const out = engine(kind, SCAN,

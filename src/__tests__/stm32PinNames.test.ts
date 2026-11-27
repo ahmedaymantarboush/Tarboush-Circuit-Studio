@@ -39,8 +39,8 @@ describe('port pin names in sketches', () => {
       const r = run(board.kind, `void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(${pin.id})); }\nvoid loop(){}`,
         [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
         [wire('a', ['b', vcc.id], ['pot', 'VCC']), wire('c', ['b', gnd.id], ['pot', 'GND']), wire('d', ['b', pin.id], ['pot', 'SIG'])]);
-      // analogRead full scale of a board: 4095 unless its Arduino core defaults to 10 bits (CH32V003: variant_CH32V003F4.h ADC_RESOLUTION 10)
-      const full = board.kind === 'ch32v003-dev' ? 1023 : 4095;
+      // analogRead full scale of a board is its Arduino core's default: 10 bits on STM32duino (pins_arduino.h ADC_RESOLUTION 10) and CH32V003 (variant_CH32V003F4.h ADC_RESOLUTION 10), 12 on Tiva (Energia lm4f _readResolution = 12)
+      const full = board.kind === 'tiva-c-tm4c123' ? 4095 : 1023;
       expect(r.nums[0]).toBeGreaterThan(full * 0.46); expect(r.nums[0]).toBeLessThan(full * 0.54);
     });
     it('digitalWrite(name, HIGH) drives that pin and no other', () => {
