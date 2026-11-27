@@ -985,36 +985,44 @@ const esp32CamLayout = dualHeaderPins(
   17
 );
 
-/** Seeed XIAO family: 7 castellated pads per side, D0–D6 left, then 5V GND 3V3 D10 D9 D8 D7 right (USB at the top). */
+/** Seeed XIAO family: 7 castellated pads per side, D0–D6 left, then 5V GND 3V3 D10 D9 D8 D7 right (USB at the top). Each pad takes the ADC channel and the strapping note its vendor pinout sheet and chip datasheet give (docs/validation/boards/xiao-*.md). */
 function xiaoLayout(
-  d: Array<[gpio: number, type: PinType, adc?: number]>,
-  right: Array<[gpio: number, type: PinType, label: string]>
+  d: Array<[gpio: number, type: PinType, adc?: number, note?: string]>,
+  right: Array<[gpio: number, type: PinType, label: string, adc?: number, note?: string]>
 ) {
   const names = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'];
   return dualHeaderPins(
-    d.map(([gpio, type, adc], i) => ({ id: `GPIO${gpio}`, label: `${names[i]}/G${gpio}`, type, gpio, adc })),
+    d.map(([gpio, type, adc, note], i) => ({ id: `GPIO${gpio}`, label: `${names[i]}/G${gpio}`, type, gpio, adc, strappingNote: note })),
     [
       { id: '5V', label: '5V', type: 'vcc' as PinType },
       { id: 'GND', label: 'GND', type: 'gnd' as PinType },
       { id: '3V3', label: '3V3', type: 'vcc' as PinType },
-      ...right.map(([gpio, type, label]) => ({ id: `GPIO${gpio}`, label: `${label}/G${gpio}`, type, gpio })),
+      ...right.map(([gpio, type, label, adc, note]) => ({ id: `GPIO${gpio}`, label: `${label}/G${gpio}`, type, gpio, adc, strappingNote: note })),
     ],
     36,
     17
   );
 }
+// Seeed XIAO ESP32-S3 pinout sheet: D0-D5 and D8-D10 are all analog (ADC1 channel 0-8 on GPIO1-9); D6/D7 are UART0; user LED GPIO21.
 const xiaoS3Layout = xiaoLayout(
-  [[1, 'adc', 0], [2, 'adc', 1], [3, 'adc', 2], [4, 'adc', 3], [5, 'i2c_sda'], [6, 'i2c_scl'], [43, 'uart_tx']],
-  [[9, 'spi_mosi', 'D10'], [8, 'spi_miso', 'D9'], [7, 'spi_sck', 'D8'], [44, 'uart_rx', 'D7']]
+  [[1, 'adc', 0], [2, 'adc', 1], [3, 'adc', 2], [4, 'adc', 3], [5, 'i2c_sda', 4], [6, 'i2c_scl', 5], [43, 'uart_tx']],
+  [[9, 'spi_mosi', 'D10', 8], [8, 'spi_miso', 'D9', 7], [7, 'spi_sck', 'D8', 6], [44, 'uart_rx', 'D7']]
 );
+// Seeed XIAO ESP32-C3 pinout sheet: D0-D2 are ADC1 channels 2-4, D3 is ADC2 channel 0; GPIO2, GPIO8 and GPIO9 are the ESP32-C3 strapping pins
+// (datasheet 2.3.3) and GPIO9 is the BOOT pad. The board has no user LED (wiki: no LED_BUILTIN; the pinout sheet shows only CHARGE_LED).
 const xiaoC3Layout = xiaoLayout(
-  [[2, 'adc', 2], [3, 'adc', 3], [4, 'adc', 4], [5, 'adc', 0], [6, 'i2c_sda'], [7, 'i2c_scl'], [21, 'uart_tx']],
-  [[10, 'spi_mosi', 'D10'], [9, 'spi_miso', 'D9'], [8, 'spi_sck', 'D8'], [20, 'uart_rx', 'D7']]
+  [[2, 'adc', 2, 'Boot strapping pin: LOW at reset enters download mode'], [3, 'adc', 3], [4, 'adc', 4], [5, 'adc', 0], [6, 'i2c_sda'], [7, 'i2c_scl'], [21, 'uart_tx']],
+  [[10, 'spi_mosi', 'D10'], [9, 'spi_miso', 'D9', undefined, 'Boot strapping pin: LOW at reset enters download mode'], [8, 'spi_sck', 'D8', undefined, 'Boot strapping pin: must not be pulled LOW at boot'], [20, 'uart_rx', 'D7']]
 );
 const xiaoC6Layout = xiaoLayout(
   [[0, 'adc', 0], [1, 'adc', 1], [2, 'adc', 2], [21, 'gpio'], [22, 'i2c_sda'], [23, 'i2c_scl'], [16, 'uart_tx']],
   [[18, 'spi_mosi', 'D10'], [20, 'spi_miso', 'D9'], [19, 'spi_sck', 'D8'], [17, 'uart_rx', 'D7']]
 );
+// What each XIAO card records, kept beside the layouts so the board info panel shows the same caveats as docs/validation/boards/xiao-*.md.
+const XIAO_C3_SOURCE = 'Seeed XIAO ESP32-C3 pinout sheet and wiki pin table: D0-D6 = GPIO2 3 4 5 6 7 21, right side D10 D9 D8 D7 = GPIO10 9 8 20; D4/D5 are I2C SDA/SCL and D6/D7 UART0 TX/RX; D0-D2 are ADC1 channels 2-4 and D3 (GPIO5) is ADC2 channel 0, which the wiki says may become inoperative (use A0-A2 for reliable analog reads). No user LED: the wiki says there is no LED_BUILTIN and the pinout sheet shows only CHARGE_LED, which is not a GPIO. GPIO2, GPIO8 and GPIO9 are strapping pins. UNVERIFIED: the back-side JTAG pads (GPIO4-7 as MTMS/MTDI/MTCK/MTDO) and the antenna switch are not on the header and not modelled.';
+const XIAO_S3_SOURCE = 'Seeed XIAO ESP32-S3 pinout sheet and wiki pin table: D0-D5 = GPIO1-6, D6/D7 = GPIO43/44, D8 D9 D10 = GPIO7 8 9; D0-D5 and D8-D10 are ADC1 channels 0-8. User LED GPIO21. The Sense adds D11/D12 (GPIO42/41) and the camera and microSD pins on a B2B connector that is not on the header. UNVERIFIED: the B2B connector, the camera and microSD wiring are not modelled; on the Sense GPIO21 is shared by the user LED and the microSD chip select.';
+const XIAO_C6_SOURCE = 'Seeed XIAO ESP32-C6 pinout sheet and wiki pin table: D0-D2 = GPIO0-2 (ADC1 channels 0-2), D3 = GPIO21 (digital), D4/D5 = GPIO22/23 (I2C), D6/D7 = GPIO16/17 (UART0), D8 D9 D10 = GPIO19 20 18 (SPI). User LED GPIO15. D3-D5 are SDIO_DATA1-3 on the chip; the RF switch is GPIO14 (level picks the internal or external antenna) with GPIO3 as its enable, neither on the header. UNVERIFIED: the antenna switch and the SDIO interface are not modelled.';
+const XIAO_RP2040_SOURCE = 'Seeed XIAO RP2040 pinout sheet and wiki pin table: D0-D3 = GPIO26-29 (ADC channels 0-3), D4/D5 = GPIO6/7 (I2C0), D6/D7 = GPIO0/1 (UART0), D8 D9 D10 = GPIO2 4 3 (SPI0). LED_BUILTIN is GPIO25, the blue channel of the three-pin RGB LED (RGB-R GPIO17, RGB-G GPIO16, RGB-B GPIO25); the addressable RGB LED data pin is GPIO12 and is not on the header. UNVERIFIED: the RGB LED, RUN and BOOT pads are not on the header and not modelled.';
 const xiaoRp2040Layout = xiaoLayout(
   [[26, 'adc', 0], [27, 'adc', 1], [28, 'adc', 2], [29, 'adc', 3], [6, 'i2c_sda'], [7, 'i2c_scl'], [0, 'uart_tx']],
   [[3, 'spi_mosi', 'D10'], [4, 'spi_miso', 'D9'], [2, 'spi_sck', 'D8'], [1, 'uart_rx', 'D7']]
@@ -2771,12 +2779,11 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf',
-    specs: { CPU: 'ESP32-C3 RISC-V', Form: 'XIAO Thumb-Size', Wireless: 'Wi-Fi + BLE 5' },
+    specs: { CPU: 'ESP32-C3 RISC-V', Form: 'XIAO Thumb-Size', Wireless: 'Wi-Fi + BLE 5', 'Pinout source': XIAO_C3_SOURCE },
     pins: xiaoC3Layout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
-    builtInLedGpio: 8,
   },
   {
     kind: 'ch32v003-dev',
@@ -2820,7 +2827,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
-    specs: { CPU: 'Dual LX7 240MHz', PSRAM: '8 MB', Camera: 'OV2640 Sense', Wireless: 'Wi-Fi + BLE 5' },
+    specs: { CPU: 'Dual LX7 240MHz', PSRAM: '8 MB', Camera: 'OV2640 Sense', Wireless: 'Wi-Fi + BLE 5', 'Pinout source': XIAO_S3_SOURCE },
     pins: xiaoS3Layout.pins,
     hasWifi: true,
     hasBle: true,
@@ -2846,7 +2853,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf',
-    specs: { CPU: 'RISC-V 160MHz', Radio: 'Wi-Fi 6 + BLE 5.3 + Thread/Zigbee' },
+    specs: { CPU: 'RISC-V 160MHz', Radio: 'Wi-Fi 6 + BLE 5.3 + Thread/Zigbee', 'Pinout source': XIAO_C6_SOURCE },
     pins: xiaoC6Layout.pins,
     hasWifi: true,
     hasBle: true,
@@ -3003,7 +3010,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'micropython', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf',
-    specs: { CPU: 'RP2040 133MHz', Form: 'XIAO Stamp', RGB: 'WS2812 Built-in' },
+    specs: { CPU: 'RP2040 133MHz', Form: 'XIAO Stamp', RGB: 'WS2812 Built-in', 'Pinout source': XIAO_RP2040_SOURCE },
     pins: xiaoRp2040Layout.pins,
     hasUsb: true,
     builtInLedGpio: 25,
