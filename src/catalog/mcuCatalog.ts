@@ -553,7 +553,7 @@ const nucleo64Layout = (pin18: string) => {
 const nucleoF446Layout = nucleo64Layout('-');
 const nucleoL476Layout = nucleo64Layout('PB11');
 
-const megaLayout = dualHeaderPins(
+const megaStacks = dualHeaderPins(
   [
     { id: 'IOREF', label: 'IOREF', type: 'vcc' },
     { id: 'RESET', label: 'RESET', type: 'passive' },
@@ -580,27 +580,6 @@ const megaLayout = dualHeaderPins(
     { id: 'A15', label: 'A15', type: 'adc', gpio: 69, adc: 15, avrPort: 'K', avrBit: 7 },
     { id: 'D20', label: 'D20/SDA', type: 'i2c_sda', gpio: 20, avrPort: 'D', avrBit: 1 },
     { id: 'D21', label: 'D21/SCL', type: 'i2c_scl', gpio: 21, avrPort: 'D', avrBit: 0 },
-    { id: 'D22', label: 'D22/PA0', type: 'gpio', gpio: 22, avrPort: 'A', avrBit: 0 },
-    { id: 'D23', label: 'D23/PA1', type: 'gpio', gpio: 23, avrPort: 'A', avrBit: 1 },
-    { id: 'D24', label: 'D24/PA2', type: 'gpio', gpio: 24, avrPort: 'A', avrBit: 2 },
-    { id: 'D25', label: 'D25/PA3', type: 'gpio', gpio: 25, avrPort: 'A', avrBit: 3 },
-    { id: 'D26', label: 'D26/PA4', type: 'gpio', gpio: 26, avrPort: 'A', avrBit: 4 },
-    { id: 'D27', label: 'D27/PA5', type: 'gpio', gpio: 27, avrPort: 'A', avrBit: 5 },
-    { id: 'D28', label: 'D28/PA6', type: 'gpio', gpio: 28, avrPort: 'A', avrBit: 6 },
-    { id: 'D29', label: 'D29/PA7', type: 'gpio', gpio: 29, avrPort: 'A', avrBit: 7 },
-    { id: 'D30', label: 'D30/PC7', type: 'gpio', gpio: 30, avrPort: 'C', avrBit: 7 },
-    { id: 'D31', label: 'D31/PC6', type: 'gpio', gpio: 31, avrPort: 'C', avrBit: 6 },
-    { id: 'D32', label: 'D32/PC5', type: 'gpio', gpio: 32, avrPort: 'C', avrBit: 5 },
-    { id: 'D33', label: 'D33/PC4', type: 'gpio', gpio: 33, avrPort: 'C', avrBit: 4 },
-    { id: 'D34', label: 'D34/PC3', type: 'gpio', gpio: 34, avrPort: 'C', avrBit: 3 },
-    { id: 'D35', label: 'D35/PC2', type: 'gpio', gpio: 35, avrPort: 'C', avrBit: 2 },
-    { id: 'D36', label: 'D36/PC1', type: 'gpio', gpio: 36, avrPort: 'C', avrBit: 1 },
-    { id: 'D37', label: 'D37/PC0', type: 'gpio', gpio: 37, avrPort: 'C', avrBit: 0 },
-    { id: 'D50', label: 'D50/MISO', type: 'spi_miso', gpio: 50, avrPort: 'B', avrBit: 3 },
-    { id: 'D51', label: 'D51/MOSI', type: 'spi_mosi', gpio: 51, avrPort: 'B', avrBit: 2 },
-    { id: 'D52', label: 'D52/SCK', type: 'spi_sck', gpio: 52, avrPort: 'B', avrBit: 1 },
-    { id: 'D53', label: 'D53/SS', type: 'spi_cs', gpio: 53, avrPort: 'B', avrBit: 0 },
-    { id: 'GND4', label: 'GND', type: 'gnd' },
   ],
   [
     { id: 'AREF', label: 'AREF', type: 'passive' },
@@ -625,22 +604,67 @@ const megaLayout = dualHeaderPins(
     { id: 'D17', label: 'D17/RX2', type: 'uart_rx', gpio: 17, avrPort: 'H', avrBit: 0 },
     { id: 'D18', label: 'D18/TX1', type: 'uart_tx', gpio: 18, avrPort: 'D', avrBit: 3 },
     { id: 'D19', label: 'D19/RX1', type: 'uart_rx', gpio: 19, avrPort: 'D', avrBit: 2 },
-    { id: 'D38', label: 'D38/PD7', type: 'gpio', gpio: 38, avrPort: 'D', avrBit: 7 },
-    { id: 'D39', label: 'D39/PG2', type: 'gpio', gpio: 39, avrPort: 'G', avrBit: 2 },
-    { id: 'D40', label: 'D40/PG1', type: 'gpio', gpio: 40, avrPort: 'G', avrBit: 1 },
-    { id: 'D41', label: 'D41/PG0', type: 'gpio', gpio: 41, avrPort: 'G', avrBit: 0 },
-    { id: 'D42', label: 'D42/PL7', type: 'gpio', gpio: 42, avrPort: 'L', avrBit: 7 },
-    { id: 'D43', label: 'D43/PL6', type: 'gpio', gpio: 43, avrPort: 'L', avrBit: 6 },
-    { id: 'D44', label: 'D44/PL5', type: 'pwm', gpio: 44, avrPort: 'L', avrBit: 5 },
-    { id: 'D45', label: 'D45/PL4', type: 'pwm', gpio: 45, avrPort: 'L', avrBit: 4 },
-    { id: 'D46', label: 'D46/PL3', type: 'pwm', gpio: 46, avrPort: 'L', avrBit: 3 },
-    { id: 'D47', label: 'D47/PL2', type: 'gpio', gpio: 47, avrPort: 'L', avrBit: 2 },
-    { id: 'D48', label: 'D48/PL1', type: 'gpio', gpio: 48, avrPort: 'L', avrBit: 1 },
-    { id: 'D49', label: 'D49/PL0', type: 'gpio', gpio: 49, avrPort: 'L', avrBit: 0 },
   ],
   38,
   16
 );
+
+/**
+ * The D22 to D53 header as the real 2x18 double row (A000067 full pinout drawing, "Digital pins D22-D53", USB at the top): D22/D23 in the top row
+ * down to D52/D53, even numbers in the left column, odd in the right, then the header ground. The schematic draws the same header as (53,52) on top,
+ * which is this block turned 180 degrees. Pins keep their ids; they carry absolute x/y. The side of a block pin only says which way its label points:
+ * the left column says 'right' (label to its left), the right column says 'left' (label to its right), so the labels never overlap.
+ * The +5V pair and the second GND of the header are the same nets as 5V and GND, so they are not separate pins.
+ */
+const MEGA_BLOCK_GAP = 56;
+const megaBlockRaw = dualHeaderPins(
+  [
+    { id: 'D22', label: 'D22/PA0', type: 'gpio', gpio: 22, avrPort: 'A', avrBit: 0 },
+    { id: 'D24', label: 'D24/PA2', type: 'gpio', gpio: 24, avrPort: 'A', avrBit: 2 },
+    { id: 'D26', label: 'D26/PA4', type: 'gpio', gpio: 26, avrPort: 'A', avrBit: 4 },
+    { id: 'D28', label: 'D28/PA6', type: 'gpio', gpio: 28, avrPort: 'A', avrBit: 6 },
+    { id: 'D30', label: 'D30/PC7', type: 'gpio', gpio: 30, avrPort: 'C', avrBit: 7 },
+    { id: 'D32', label: 'D32/PC5', type: 'gpio', gpio: 32, avrPort: 'C', avrBit: 5 },
+    { id: 'D34', label: 'D34/PC3', type: 'gpio', gpio: 34, avrPort: 'C', avrBit: 3 },
+    { id: 'D36', label: 'D36/PC1', type: 'gpio', gpio: 36, avrPort: 'C', avrBit: 1 },
+    { id: 'D38', label: 'D38/PD7', type: 'gpio', gpio: 38, avrPort: 'D', avrBit: 7 },
+    { id: 'D40', label: 'D40/PG1', type: 'gpio', gpio: 40, avrPort: 'G', avrBit: 1 },
+    { id: 'D42', label: 'D42/PL7', type: 'gpio', gpio: 42, avrPort: 'L', avrBit: 7 },
+    { id: 'D44', label: 'D44/PL5', type: 'pwm', gpio: 44, avrPort: 'L', avrBit: 5 },
+    { id: 'D46', label: 'D46/PL3', type: 'pwm', gpio: 46, avrPort: 'L', avrBit: 3 },
+    { id: 'D48', label: 'D48/PL1', type: 'gpio', gpio: 48, avrPort: 'L', avrBit: 1 },
+    { id: 'D50', label: 'D50/MISO', type: 'spi_miso', gpio: 50, avrPort: 'B', avrBit: 3 },
+    { id: 'D52', label: 'D52/SCK', type: 'spi_sck', gpio: 52, avrPort: 'B', avrBit: 1 },
+    { id: 'GND4', label: 'GND', type: 'gnd' },
+  ],
+  [
+    { id: 'D23', label: 'D23/PA1', type: 'gpio', gpio: 23, avrPort: 'A', avrBit: 1 },
+    { id: 'D25', label: 'D25/PA3', type: 'gpio', gpio: 25, avrPort: 'A', avrBit: 3 },
+    { id: 'D27', label: 'D27/PA5', type: 'gpio', gpio: 27, avrPort: 'A', avrBit: 5 },
+    { id: 'D29', label: 'D29/PA7', type: 'gpio', gpio: 29, avrPort: 'A', avrBit: 7 },
+    { id: 'D31', label: 'D31/PC6', type: 'gpio', gpio: 31, avrPort: 'C', avrBit: 6 },
+    { id: 'D33', label: 'D33/PC4', type: 'gpio', gpio: 33, avrPort: 'C', avrBit: 4 },
+    { id: 'D35', label: 'D35/PC2', type: 'gpio', gpio: 35, avrPort: 'C', avrBit: 2 },
+    { id: 'D37', label: 'D37/PC0', type: 'gpio', gpio: 37, avrPort: 'C', avrBit: 0 },
+    { id: 'D39', label: 'D39/PG2', type: 'gpio', gpio: 39, avrPort: 'G', avrBit: 2 },
+    { id: 'D41', label: 'D41/PG0', type: 'gpio', gpio: 41, avrPort: 'G', avrBit: 0 },
+    { id: 'D43', label: 'D43/PL6', type: 'gpio', gpio: 43, avrPort: 'L', avrBit: 6 },
+    { id: 'D45', label: 'D45/PL4', type: 'pwm', gpio: 45, avrPort: 'L', avrBit: 4 },
+    { id: 'D47', label: 'D47/PL2', type: 'gpio', gpio: 47, avrPort: 'L', avrBit: 2 },
+    { id: 'D49', label: 'D49/PL0', type: 'gpio', gpio: 49, avrPort: 'L', avrBit: 0 },
+    { id: 'D51', label: 'D51/MOSI', type: 'spi_mosi', gpio: 51, avrPort: 'B', avrBit: 2 },
+    { id: 'D53', label: 'D53/SS', type: 'spi_cs', gpio: 53, avrPort: 'B', avrBit: 0 },
+  ],
+  megaStacks.height + 8,
+  16
+);
+const megaBlockPins: PinDef[] = megaBlockRaw.pins.map((p) => ({
+  ...p,
+  side: p.side === 'left' ? 'right' : 'left',
+  x: p.side === 'left' ? 124 - MEGA_BLOCK_GAP / 2 : 124 + MEGA_BLOCK_GAP / 2,
+  y: p.offset,
+}));
+const megaLayout = { pins: [...megaStacks.pins, ...megaBlockPins], height: megaBlockRaw.height };
 
 /**
  * Arduino Due (A000062): the 24-pin power and analog header on the left, the 26-pin digital header on the right, then the two 18-pin
