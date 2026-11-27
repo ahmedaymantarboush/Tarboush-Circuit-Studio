@@ -20,15 +20,13 @@ describe('ESP8266 machine.ADC(0).read() is 10-bit', () => {
   it('NodeMCU: half of 3.3 V reads 527 (the same as analogRead(A0)), not the 12-bit 2111', () => {
     expect(run('esp8266-nodemcu', 'print(ADC(0).read())')).toEqual(['527']);
   });
-  it('D1 mini: half of 3.3 V reads on the 10-bit scale (505 to 527 depending on whether its divider is modelled), not 2048', () => {
-    const v = Number(run('wemos-d1-mini', 'print(ADC(0).read())')[0]);
-    expect(v).toBeGreaterThanOrEqual(505); expect(v).toBeLessThanOrEqual(527);
+  it('D1 mini: half of 3.3 V reads 527 like the NodeMCU (same R1 220k / R2 100k divider), not 2048', () => {
+    expect(run('wemos-d1-mini', 'print(ADC(0).read())')).toEqual(['527']);
   });
   it('NodeMCU: a 3.3 V input clips at 1023, never above the documented 1024', () => {
     expect(run('esp8266-nodemcu', 'print(ADC(0).read())', 1)).toEqual(['1023']);
   });
-  it('D1 mini: a 3.3 V input reads 1000 to 1024 (the pot model tops out near 3.3 V), not 4054', () => {
-    const v = Number(run('wemos-d1-mini', 'print(ADC(0).read())', 1)[0]);
-    expect(v).toBeGreaterThanOrEqual(1000); expect(v).toBeLessThanOrEqual(1024);
+  it('D1 mini: a 3.3 V input clips at 1023 behind the divider, not 4054', () => {
+    expect(run('wemos-d1-mini', 'print(ADC(0).read())', 1)).toEqual(['1023']);
   });
 });
