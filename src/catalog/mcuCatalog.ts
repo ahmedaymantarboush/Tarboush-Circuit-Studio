@@ -34,7 +34,8 @@ function dualHeaderPins(
     morphoPos?: string[];
   }>,
   startY = 36,
-  pitch = 16
+  pitch = 16,
+  rightStartY = startY
 ): { pins: PinDef[]; height: number } {
   const pins: PinDef[] = [];
   leftSpecs.forEach((p, idx) => {
@@ -62,7 +63,7 @@ function dualHeaderPins(
       id: p.id,
       label: p.label,
       side: 'right',
-      offset: startY + idx * pitch,
+      offset: rightStartY + idx * pitch,
       type: p.type,
       gpioNumber: p.gpio,
       adcChannel: p.adc,
@@ -1228,6 +1229,51 @@ const xiaoSamd21Layout = dualHeaderPins(
 
 // What the XIAO SAMD21 card records, kept beside the layout so the board info panel and docs/validation/boards/xiao-samd21.md say the same thing.
 const XIAO_SAMD21_SOURCE = 'Seeed XIAO SAMD21 wiki pin map and the Seeed-Studio ArduinoCore-samd variant XIAO_m0: 14 pads (7 a side), D0-D10 = Arduino pins 0-10 with A0-A10 on the same numbers, D0 is ADC channel 0 and the DAC pad, D1-D10 are the 10 PWM pads. ADC channels D0 0, D1 4, D2 18, D3 19, D4 16, D5 17, D6 2, D7 3, D8 7, D9 5, D10 6. D4/D5 are the only I2C pads (SERCOM2), D6/D7 the UART (SERCOM4), D8/D9/D10 SPI (SERCOM0). The 5V pad is VBUS, not a regulator input. USER_LED is PA17 (Arduino pin 13) and TX/RX LEDs PA19/PA18 (pins 11/12), all active low and none on a header pad. The board runs at 3.3V and no pin is 5V tolerant. UNVERIFIED: the SWD pads (PA30/PA31), the battery pads and the Type-C only power path are not modelled.';
+/** Adafruit Feather RP2040 (product 4884). Pad order from the Adafruit Feather RP2040 pinout diagram in the board's PCB repo (opened 2026-11-27): left column
+ * RESET, 3.3V, 3.3V, GND, A0-A3, D24, D25, SCK, MOSI, MISO, RX, TX, D4; right column VBAT, EN, VBUS, D13, D12, D11, D10, D9, D6, D5, SCL, SDA.
+ * The GPIO behind each pad is from the same diagram and from the arduino-pico variant adafruit_feather (PIN_LED 13, PIN_NEOPIXEL 16, Serial1 0/1,
+ * SPI0 18/19/20, Wire0 2/3, __PIN_D4/D5/D6 6/7/8). A pad keeps the name printed on the board, so D4 is GPIO6 and D6 is GPIO8.
+ * See docs/validation/boards/feather-rp2040.md. */
+const featherRp2040Layout = dualHeaderPins(
+  [
+    { id: 'RESET', label: 'RESET', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: '3V3_2', label: '3.3V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'A0', label: 'A0/GP26', type: 'adc', gpio: 26, adc: 0 },
+    { id: 'A1', label: 'A1/GP27', type: 'adc', gpio: 27, adc: 1 },
+    { id: 'A2', label: 'A2/GP28', type: 'adc', gpio: 28, adc: 2 },
+    { id: 'A3', label: 'A3/GP29', type: 'adc', gpio: 29, adc: 3 },
+    { id: 'D24', label: 'D24/GP24', type: 'gpio', gpio: 24 },
+    { id: 'D25', label: 'D25/GP25', type: 'gpio', gpio: 25 },
+    { id: 'SCK', label: 'SCK/GP18', type: 'spi_sck', gpio: 18 },
+    { id: 'MOSI', label: 'MO/GP19', type: 'spi_mosi', gpio: 19 },
+    { id: 'MISO', label: 'MI/GP20', type: 'spi_miso', gpio: 20 },
+    { id: 'RX', label: 'RX/GP01', type: 'uart_rx', gpio: 1 },
+    { id: 'TX', label: 'TX/GP00', type: 'uart_tx', gpio: 0 },
+    { id: 'D4', label: 'D4/GP06', type: 'gpio', gpio: 6 },
+  ],
+  [
+    { id: 'VBAT', label: 'VBAT', type: 'vcc' },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'VBUS', label: 'VBUS', type: 'vcc' },
+    { id: 'D13', label: 'D13/GP13 (LED)', type: 'gpio', gpio: 13 },
+    { id: 'D12', label: 'D12/GP12', type: 'gpio', gpio: 12 },
+    { id: 'D11', label: 'D11/GP11', type: 'gpio', gpio: 11 },
+    { id: 'D10', label: 'D10/GP10', type: 'gpio', gpio: 10 },
+    { id: 'D9', label: 'D9/GP09', type: 'gpio', gpio: 9 },
+    { id: 'D6', label: 'D6/GP08', type: 'gpio', gpio: 8 },
+    { id: 'D5', label: 'D5/GP07', type: 'gpio', gpio: 7 },
+    { id: 'SCL', label: 'SCL/GP03', type: 'i2c_scl', gpio: 3 },
+    { id: 'SDA', label: 'SDA/GP02', type: 'i2c_sda', gpio: 2 },
+  ],
+  36,
+  16,
+  100 // the right header starts four rows (4 x 16) below the left top: the GND and VBAT marks above it belong to the JST battery connector
+);
+
+// What the Feather RP2040 card records, kept beside the layout so the board info panel and docs/validation/boards/feather-rp2040.md say the same thing.
+const FEATHER_RP2040_SOURCE = 'Adafruit Feather RP2040 (product 4884) pinout diagram and pinouts guide, and the arduino-pico variant adafruit_feather: 28 pads. Left: RESET, 3.3V, 3.3V, GND, A0 GP26 (ADC0), A1 GP27 (ADC1), A2 GP28 (ADC2), A3 GP29 (ADC3), D24 GP24, D25 GP25, SCK GP18, MO GP19, MI GP20, RX GP1, TX GP0, D4 GP6. Right (the header starts four rows below the left top): VBAT, EN, VBUS, D13 GP13 (red LED), D12 GP12, D11 GP11, D10 GP10, D9 GP9, D6 GP8, D5 GP7, SCL GP3, SDA GP2. I2C is the STEMMA QT pair SDA GP2 / SCL GP3 (Wire0), the only pair typed I2C in the catalog; the variant also defines Wire1 on D24 GP24 / D25 GP25 (PIN_WIRE1_SDA 24 / SCL 25) with WIRE_HOWMANY 1; SPI0 is SCK GP18 / MOSI GP19 / MISO GP20, with SS GP17 not on a pad; UART0 is TX GP0 / RX GP1. The RGB NeoPixel is GP16 and BOOTSEL is GP4, neither on a pad. RP2040 dual Cortex-M0+ at 133 MHz, 264 KB SRAM, 8 MB QSPI flash on the board. The board is 3.3 V logic and its pins are not 5 V tolerant. UNVERIFIED: the JST battery charger, the STEMMA QT connector as a separate part, the NeoPixel and the BOOTSEL button are not modelled.';
 
 const esp32S3Layout = dualHeaderPins(
   [
@@ -3298,6 +3344,39 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasUsb: true,
     internalLed: { gpio: 13, name: 'USER_LED', label: 'On-board user LED (PA17, not on a header pad)', labelAr: 'الـ LED المدمج (PA17، غير موجود في الهيدر)', aliases: ['LED', 'USER_LED'] },
     builtInLedActiveLow: true,
+  },
+  {
+    kind: 'feather-rp2040',
+    name: 'Adafruit Feather RP2040',
+    shortName: 'Feather RP2040',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0+',
+    cpu: 'RP2040 Dual Cortex-M0+',
+    clockMhz: 133,
+    flashKb: 8192,
+    ramKb: 264,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: featherRp2040Layout.height,
+    bodyColor: '#1f2937',
+    accentColor: '#f472b6',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf',
+    specs: {
+      CPU: 'Dual Cortex-M0+',
+      Clock: '133 MHz',
+      Flash: '8 MB QSPI',
+      SRAM: '264 KB',
+      Logic: '3.3V (not 5V tolerant)',
+      ADC: '12-bit, 4 inputs on A0-A3 (10-bit reads by default in the Arduino API)',
+      PWM: 'All GPIOs (8 slices, 16 channels)',
+      'Pinout source': FEATHER_RP2040_SOURCE,
+    },
+    pins: featherRp2040Layout.pins,
+    hasUsb: true,
+    builtInLedGpio: 13,
   },
   {
     kind: 'badger-2350',
