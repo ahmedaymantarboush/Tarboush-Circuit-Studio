@@ -1961,6 +1961,23 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Table 5 pin definitions (LQFP48): I/O level FT, default and remap functions, ADC12_IN channels. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Raspberry Pi Pico W datasheet",
+      "url": "https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Figure 2 (Pico W Rev3 pinout, pins 1 to 40), section 2.1 (internal GPIO23, 24, 25, 29 and WL_GPIO0 to 2), feature list (2 MB flash, 264 kB SRAM, 133 MHz, 802.11n, Bluetooth 5.2). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Raspberry Pi Pico 2 datasheet",
+      "url": "https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Figure 2 (Pico 2 pinout, pins 1 to 40, LED on GP25), feature list (4 MB flash, 520 kB SRAM, 150 MHz). Opened 2026-11-27. Referenced not copied."
     }
+
   ]
 }
