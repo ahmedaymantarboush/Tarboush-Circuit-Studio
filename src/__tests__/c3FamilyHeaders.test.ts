@@ -16,20 +16,20 @@ import { normalizeTcsProject } from '../services/exportService';
 import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
-type Spec = { kind: string; left: string[]; right: string[]; sda: number; scl: number; adc: number; removed: string[]; led: number; ledLow: boolean; urls: string[] };
+type Spec = { kind: string; left: string[]; right: string[]; sda: number; scl: number; adc: number; removed: string[]; adcs: Record<number, number>; led: number; ledLow: boolean; urls: string[] };
 const SPECS: Spec[] = [
-  { kind: 'esp32-c3', sda: 8, scl: 9, adc: 3, led: 8, ledLow: false, removed: [],
+  { kind: 'esp32-c3', adcs: { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4 }, sda: 8, scl: 9, adc: 3, led: 8, ledLow: false, removed: [],
     left: ['GND', '3V3', '3V3', 'G2', 'G3', 'GND', 'RST', 'GND', 'G0', 'G1', 'G10', 'GND', '5V', '5V', 'GND'],
     right: ['GND', 'G21', 'G20', 'GND', 'G9', 'G8', 'GND', 'G7', 'G6', 'G5', 'G4', 'GND', 'G18', 'G19', 'GND'],
     urls: ['https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c3/esp32-c3-devkitm-1/user_guide.html', 'https://github.com/espressif/arduino-esp32/blob/master/variants/esp32c3/pins_arduino.h'] },
-  { kind: 'esp32-c3-supermini', sda: 8, scl: 9, adc: 3, led: 8, ledLow: true, removed: ['EN', 'GPIO18', 'GPIO19', 'GND2'],
+  { kind: 'esp32-c3-supermini', adcs: { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4 }, sda: 8, scl: 9, adc: 3, led: 8, ledLow: true, removed: ['EN', 'GPIO18', 'GPIO19', 'GND2'],
     left: ['5V', 'GND', '3V3', 'G4', 'G3', 'G2', 'G1', 'G0'], right: ['G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G20', 'G21'],
     urls: ['https://nuttx.apache.org/docs/latest/platforms/risc-v/esp32c3/boards/esp32c3-supermini/index.html', 'https://github.com/espressif/arduino-esp32/blob/master/variants/nologo_esp32c3_super_mini/pins_arduino.h'] },
-  { kind: 'esp32-c6', sda: 23, scl: 22, adc: 3, led: 8, ledLow: false, removed: [],
+  { kind: 'esp32-c6', adcs: { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6 }, sda: 23, scl: 22, adc: 3, led: 8, ledLow: false, removed: [],
     left: ['3V3', 'RST', 'G4', 'G5', 'G6', 'G7', 'G0', 'G1', 'G8', 'G10', 'G11', 'G2', 'G3', '5V', 'GND'],
     right: ['GND', 'G16', 'G17', 'G15', 'G23', 'G22', 'G21', 'G20', 'G19', 'G18', 'G9', 'GND', 'G13', 'G12', 'GND'],
     urls: ['https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c6/esp32-c6-devkitc-1/user_guide.html', 'https://github.com/espressif/arduino-esp32/blob/master/variants/esp32c6/pins_arduino.h'] },
-  { kind: 'esp32-h2', sda: 12, scl: 22, adc: 3, led: 8, ledLow: false, removed: ['GPIO6', 'GPIO7', 'GPIO18', 'GPIO19', 'GPIO20', 'GPIO21'],
+  { kind: 'esp32-h2', adcs: { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4 }, sda: 12, scl: 22, adc: 3, led: 8, ledLow: false, removed: ['GPIO6', 'GPIO7', 'GPIO18', 'GPIO19', 'GPIO20', 'GPIO21'],
     left: ['3V3', 'RST', 'G0', 'G1', 'G2', 'G3', 'G13', 'G14', 'G4', 'G5', 'VBAT', 'GND', '5V', 'GND'],
     right: ['GND', 'G24', 'G23', 'G10', 'G11', 'G25', 'G12', 'G8', 'G22', 'GND', 'G9', 'GND', 'G27', 'G26', 'GND'],
     urls: ['https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32h2/esp32-h2-devkitm-1/user_guide.html', 'https://github.com/espressif/arduino-esp32/blob/master/variants/esp32h2/pins_arduino.h'] },
@@ -68,6 +68,11 @@ describe.each(SPECS)('$kind header follows the vendor tables', (s) => {
     expect([t(ss), t(mosi), t(miso), t(sck)]).toEqual([s.kind === 'esp32-h2' ? 'gpio' : 'spi_cs', 'spi_mosi', 'spi_miso', 'spi_sck']);
     const vbat = defOf(s.kind).pins.find((p) => p.id === 'VBAT');
     expect(vbat?.type).toBe(s.kind === 'esp32-h2' ? 'passive' : undefined);
+  });
+  it('ADC channel numbers of the analog pins follow the vendor tables, and no other pin has one', () => {
+    const got: Record<number, number> = {};
+    for (const p of defOf(s.kind).pins) if (p.adcChannel !== undefined) got[p.gpioNumber!] = p.adcChannel;
+    expect(got).toEqual(s.adcs);
   });
   it('LED GPIO and polarity', () => {
     expect(defOf(s.kind).builtInLedGpio).toBe(s.led);

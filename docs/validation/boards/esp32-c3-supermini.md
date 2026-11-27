@@ -25,6 +25,7 @@ Layout `esp32C3SuperMiniLayout`. Left: 5V G 3V3 4 3 2 1 0. Right: 5 6 7 8 9 10 2
 
 ## Known limits
 
+- UNVERIFIED: the NuttX page contradicts itself about which end the USB-C connector is on, so the vertical orientation of the right column is not verifiable.
 - UNVERIFIED: pin labels vary by vendor; the model follows the NuttX page and the V1601 rows.
 - Removed ids EN, GPIO18, GPIO19 and GND2 load with a note when a saved wire used them.
 - Saved wires are kept, not moved.
