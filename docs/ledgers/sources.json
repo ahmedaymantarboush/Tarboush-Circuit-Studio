@@ -1400,7 +1400,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Figure 1-1 PDIP/SOIC pinout (pin numbers, PA0-PA2, PB0-PB7, PD0-PD6 alternate functions). The chip has no ADC. Opened 2026-11-26. Referenced not copied."
+      "notes": "Figure 1-1 PDIP/SOIC pinout (pin numbers, PA0-PA2, PB0-PB7, PD0-PD6 alternate functions). The chip has no ADC. Also read for the board card: front page (18 I/O lines, 2/4 KB flash, 1.8 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says 2011 Atmel Corporation, All rights reserved, so it is read as a reference only (nothing copied). Opened 2026-11-26 and 2026-11-27. Referenced not copied."
     },
     {
       "name": "Adafruit nRF52 Arduino core, feather_nrf52840_express variant.h",
