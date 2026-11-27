@@ -586,6 +586,53 @@ const f407DiscoveryLayout = dualHeaderPins(
   16
 );
 
+/**
+ * SparkFun Pro Micro (ATmega32U4, DEV-12640 5V/16MHz and DEV-12587 3.3V/8MHz). Pad order, port pins and Arduino names are from the SparkFun
+ * datasheet drawings ProMicro16MHzv2.pdf and ProMicro8MHzv2.pdf (rendered and read; the two pin tables are identical). The Arduino numbers are from the
+ * SparkFun Arduino_Boards variants/promicro/pins_arduino.h (opened 2026-11-27): D0 PD2 ... D10 PB6, MISO 14, SCK 15, MOSI 16, A0 18 ... A3 21,
+ * A6..A11 = 24..29 on D4, D6, D8, D9, D10, D12. Left edge TXO RXI GND GND 2..9; right edge RAW GND RST VCC A3 A2 A1 A0 15 14 16 10.
+ * D11, D12, D13, A4 and A5 (PB7, PD6, PC7, PF1, PF0) are not broken out. See docs/validation/boards/sparkfun-pro-micro-5v.md.
+ */
+function makeProMicroLayout(tolerant: boolean) {
+  const t = tolerant;
+  return dualHeaderPins(
+    [
+      { id: 'D1', label: 'D1/TX', type: 'uart_tx', gpio: 1, avrPort: 'D', avrBit: 3, fiveVoltTolerant: t },
+      { id: 'D0', label: 'D0/RX', type: 'uart_rx', gpio: 0, avrPort: 'D', avrBit: 2, fiveVoltTolerant: t },
+      { id: 'GND', label: 'GND', type: 'gnd' },
+      { id: 'GND2', label: 'GND', type: 'gnd' },
+      { id: 'D2', label: 'D2/SDA', type: 'i2c_sda', gpio: 2, avrPort: 'D', avrBit: 1, fiveVoltTolerant: t },
+      { id: 'D3', label: 'D3~/SCL', type: 'i2c_scl', gpio: 3, avrPort: 'D', avrBit: 0, fiveVoltTolerant: t },
+      { id: 'D4', label: 'D4/A6', type: 'gpio', gpio: 4, adc: 6, avrPort: 'D', avrBit: 4, fiveVoltTolerant: t },
+      { id: 'D5', label: 'D5~', type: 'pwm', gpio: 5, avrPort: 'C', avrBit: 6, fiveVoltTolerant: t },
+      { id: 'D6', label: 'D6~/A7', type: 'pwm', gpio: 6, adc: 7, avrPort: 'D', avrBit: 7, fiveVoltTolerant: t },
+      { id: 'D7', label: 'D7', type: 'gpio', gpio: 7, avrPort: 'E', avrBit: 6, fiveVoltTolerant: t },
+      { id: 'D8', label: 'D8/A8', type: 'gpio', gpio: 8, adc: 8, avrPort: 'B', avrBit: 4, fiveVoltTolerant: t },
+      { id: 'D9', label: 'D9~/A9', type: 'pwm', gpio: 9, adc: 9, avrPort: 'B', avrBit: 5, fiveVoltTolerant: t },
+    ],
+    [
+      { id: 'RAW', label: 'RAW', type: 'passive' },
+      { id: 'GND3', label: 'GND', type: 'gnd' },
+      { id: 'RST', label: 'RST', type: 'passive' },
+      { id: 'VCC', label: 'VCC', type: 'vcc' },
+      { id: 'A3', label: 'A3', type: 'adc', gpio: 21, adc: 3, avrPort: 'F', avrBit: 4, fiveVoltTolerant: t },
+      { id: 'A2', label: 'A2', type: 'adc', gpio: 20, adc: 2, avrPort: 'F', avrBit: 5, fiveVoltTolerant: t },
+      { id: 'A1', label: 'A1', type: 'adc', gpio: 19, adc: 1, avrPort: 'F', avrBit: 6, fiveVoltTolerant: t },
+      { id: 'A0', label: 'A0', type: 'adc', gpio: 18, adc: 0, avrPort: 'F', avrBit: 7, fiveVoltTolerant: t },
+      { id: 'D15', label: 'D15/SCK', type: 'spi_sck', gpio: 15, avrPort: 'B', avrBit: 1, fiveVoltTolerant: t },
+      { id: 'D14', label: 'D14/MISO', type: 'spi_miso', gpio: 14, avrPort: 'B', avrBit: 3, fiveVoltTolerant: t },
+      { id: 'D16', label: 'D16/MOSI', type: 'spi_mosi', gpio: 16, avrPort: 'B', avrBit: 2, fiveVoltTolerant: t },
+      { id: 'D10', label: 'D10~/A10', type: 'pwm', gpio: 10, adc: 10, avrPort: 'B', avrBit: 6, fiveVoltTolerant: t },
+    ],
+    36,
+    16
+  );
+}
+/** Names the promicro core defines for its pads (variants/promicro/pins_arduino.h: SDA 2, SCL 3, MOSI 16, MISO 14, SCK 15). SS is 17, the RX LED pin, which has no pad. */
+const PRO_MICRO_ALIASES: Record<string, string> = { SDA: 'D2', SCL: 'D3', MOSI: 'D16', MISO: 'D14', SCK: 'D15' };
+const proMicroLayout5v = makeProMicroLayout(true);
+const proMicroLayout3v3 = makeProMicroLayout(false);
+
 /** Arduino Pro Mini 328 header (SparkFun datasheet ProMini16MHzv2.pdf): the Nano's AVR pins on the Pro Mini's own edges, with RAW/VCC instead of VIN/5V/3V3/AREF. */
 const proMiniLayout = (() => {
   const nano = new Map(nanoLayout.pins.map((p) => [p.id, p]));
@@ -2160,6 +2207,54 @@ export const MCU_CATALOG: BoardDefinition[] = [
     ['arduino', 'avrc', 'hex'],
     'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7766-8-bit-AVR-ATmega16U4-32U4_Datasheet.pdf'
   ), pins: leonardoLayout.pins, height: leonardoLayout.height },
+  {
+    kind: 'sparkfun-pro-micro-5v',
+    name: 'SparkFun Pro Micro (5V / 16MHz)',
+    shortName: 'Pro Micro 5V',
+    family: 'avr8',
+    familyLabel: 'AVR8 (ATmega)',
+    cpu: 'ATmega32U4 (Native USB)',
+    clockMhz: 16,
+    flashKb: 32,
+    ramKb: 2.5,
+    operatingVoltage: 5.0,
+    fiveVoltTolerantDefault: true,
+    width: 170,
+    height: proMicroLayout5v.height,
+    bodyColor: '#7f1d1d',
+    accentColor: '#f87171',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7766-8-bit-AVR-ATmega16U4-32U4_Datasheet.pdf',
+    specs: { CPU: 'ATmega32U4', Clock: '16 MHz', Flash: '32 KB', SRAM: '2.5 KB', EEPROM: '1 KB', Logic: '5.0V', 'Pinout source': 'SparkFun DEV-12640 datasheet ProMicro16MHzv2.pdf (CC BY-SA, read as rendered): 12 left pads TXO RXI GND GND 2-9 and 12 right pads RAW GND RST VCC A3 A2 A1 A0 15 14 16 10 with the port pin of each; Arduino numbers from SparkFun Arduino_Boards variants/promicro' },
+    pins: proMicroLayout5v.pins,
+    hasUsb: true,
+    sketchAliases: PRO_MICRO_ALIASES,
+  },
+  {
+    kind: 'sparkfun-pro-micro-3v3',
+    name: 'SparkFun Pro Micro (3.3V / 8MHz)',
+    shortName: 'Pro Micro 3.3V',
+    family: 'avr8',
+    familyLabel: 'AVR8 (ATmega)',
+    cpu: 'ATmega32U4 (Native USB)',
+    clockMhz: 8,
+    flashKb: 32,
+    ramKb: 2.5,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 170,
+    height: proMicroLayout3v3.height,
+    bodyColor: '#7f1d1d',
+    accentColor: '#fca5a5',
+    supportedLanguages: ['arduino', 'avrc', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7766-8-bit-AVR-ATmega16U4-32U4_Datasheet.pdf',
+    specs: { CPU: 'ATmega32U4', Clock: '8 MHz', Flash: '32 KB', SRAM: '2.5 KB', EEPROM: '1 KB', Logic: '3.3V', 'Pinout source': 'SparkFun DEV-12587 datasheet ProMicro8MHzv2.pdf (CC BY-SA, read as rendered): the same pin table as the 5V board; Arduino numbers from SparkFun Arduino_Boards variants/promicro' },
+    pins: proMicroLayout3v3.pins,
+    hasUsb: true,
+    sketchAliases: PRO_MICRO_ALIASES,
+  },
   {
     kind: 'arduino-pro-mini-5v',
     name: 'Arduino Pro Mini (5V / 16MHz)',
