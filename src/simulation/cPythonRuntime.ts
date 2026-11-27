@@ -2542,6 +2542,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // Arduino SAM core (Due) and SAMD core (Zero) both start at 10 bits: cores/arduino/wiring_analog.c 'static int _readResolution = 10', with a 12-bit ADC
     // behind it, so analogReadResolution(12) is what gives the full range.
     if (this.isSam()) this.adcReadBits = 10;
+    if (this.boardDef.kind === 'arduino-uno-r4-wifi') this.adcReadBits = 10; // ArduinoCore-renesas cores/arduino/analog.cpp: static int _analogRequestedReadResolution = 10
     if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     // analogRead scale each Arduino core starts with (analogReadResolution() changes it): STM32duino pins_arduino.h '#ifndef ADC_RESOLUTION / #define ADC_RESOLUTION 10'
     // (no variant of the catalog's STM32 boards redefines it), Teensy 4 analog.c 'analog_config_bits = 10', Adafruit nRF52 wiring_analog_nRF52.c 'readResolution = 10',
