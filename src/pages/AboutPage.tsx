@@ -54,7 +54,7 @@ export const AboutPage: React.FC<Props> = ({ lang, onNavigate, onOpenUserProject
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-success" onClick={onOpenUserProject}>{msa ? 'افتح المثال الجاهز' : ar ? 'افتح المثال الجاهز' : 'Open the built-in sample'}</button>
           <button className="btn btn-primary" onClick={() => onNavigate('editor')}>
-            {msa ? 'افتح محرر الاستوديو' : ar ? 'افتح محرر الاستوديو' : 'Open Studio Editor'} <ArrowRight size={14} />
+            {msa ? 'افتح محرر الاستوديو' : ar ? 'افتح محرر الاستوديو' : 'Open Studio Editor'} <ArrowRight size={14} style={ar ? { transform: "scaleX(-1)" } : undefined} />
           </button>
         </div>
       </div>
