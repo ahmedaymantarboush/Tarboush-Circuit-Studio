@@ -12,7 +12,7 @@
 
 ## Sources
 
-- Arduino Leonardo full pinout A000057, https://docs.arduino.cc/resources/pinouts/A000057-full-pinout.pdf, proprietary-own, opened 2026-11-27 (ledger), rendered and read: both header columns, the D and A numbers, the ATmega32U4 port of every pin, the SCL and SDA pins at the top of the digital header, LED_BUILTIN on PC7.
+- Arduino Leonardo full pinout A000057, https://docs.arduino.cc/resources/pinouts/A000057-full-pinout.pdf, CC-BY-SA-4.0 (footer notice, ledger corrected from proprietary-own), idea-reference-only, opened 2026-11-27 (ledger), rendered and read: both header columns, the D and A numbers, the ATmega32U4 port of every pin, the SCL and SDA pins at the top of the digital header, LED_BUILTIN on PC7.
 - ArduinoCore-avr leonardo variant, https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/leonardo/pins_arduino.h, LGPL-2.1-or-later, idea-reference-only, opened 2026-11-27 (ledger). Read: A0 to A11 = 18 to 29, SDA 2, SCL 3, LED_BUILTIN 13, SPI on D14 to D17, digitalPinHasPWM (3, 5, 6, 9, 10, 11, 13), the port and bit tables, analog_pin_to_channel.
 
 ## Model
