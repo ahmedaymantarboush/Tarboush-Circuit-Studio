@@ -2792,6 +2792,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.boardDef.kind === 'feather-m4') g.set('A6', 20);
     // Leonardo core (variants/leonardo/pins_arduino.h): A0..A5 = 18..23 (the catalog gpio numbers, applied by the generic A0 rule below), A6..A11 = 24..29 are D4, D6, D8, D9, D10, D12.
     if (this.boardDef.kind === 'arduino-leonardo') for (let i = 0; i <= 11; i++) g.set(`A${i}`, 18 + i);
+    // AVR sketch names from each board's own core variant file (ArduinoCore-avr). A name is the Arduino pin number, not the pad, so the Uno SDA is 18 (A4) and the Leonardo SDA is 2 (D2).
+    {
+      const std = { SS: 10, MOSI: 11, MISO: 12, SCK: 13, SDA: 18, SCL: 19, A6: 20, A7: 21, LED_BUILTIN: 13 }; // variants/standard and variants/eightanaloginputs (Uno, Nano, Pro Mini)
+      const avrNames: Record<string, Record<string, number>> = {
+        'arduino-uno': std, 'arduino-nano': std, 'arduino-pro-mini-5v': std, 'arduino-pro-mini-3v3': std,
+        'arduino-mega': { SS: 53, MOSI: 51, MISO: 50, SCK: 52, SDA: 20, SCL: 21, LED_BUILTIN: 13 }, // variants/mega
+        'arduino-leonardo': { SS: 17, MOSI: 16, MISO: 14, SCK: 15, SDA: 2, SCL: 3, LED_BUILTIN: 13 }, // variants/leonardo
+      };
+      for (const [n, v] of Object.entries(avrNames[this.boardDef.kind] ?? {})) g.set(n, v);
+    }
     // compile-time macros used by RTClib examples
     {
       const now = new Date();

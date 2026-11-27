@@ -42,3 +42,7 @@ Before this card the Leonardo reused the Uno (ATmega328P) layout. Now: left head
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 17, MOSI 16, MISO 14, SCK 15, SDA 2, SCL 3, A0 to A11 = 18 to 29, LED_BUILTIN 13 (variants/leonardo). SS 17 and the ICSP SPI numbers have no header pad here; they are sketch names only. Pinned by src/__tests__/avrSketchNames.test.ts.
