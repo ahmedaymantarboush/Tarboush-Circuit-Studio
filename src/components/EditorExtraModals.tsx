@@ -1,3 +1,4 @@
+import { makeBT } from '../services/boardOptionsStrings';
 import React, { useMemo, useState } from 'react';
 import { checkCameraImage } from '../services/exportService';
 import {
@@ -692,23 +693,27 @@ export const BoardOptionsModal: React.FC<{
   onOpenHexUpload,
   onDeleteBoard,
   onClose,
-}) => (
+}) => {
+  const t = makeBT(lang);
+  const ar = isAr(lang);
+  const L = lang === 'MSA' ? 'MSA' : ar ? 'AR' : 'EN';
+  return (
   <div className="modal-backdrop" onClick={onClose}>
-    <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-card" dir={ar ? 'rtl' : undefined} style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Sliders size={16} color="#FF9852" />
-          <b>Board Settings — {board.id}</b>
+          <b>{t('title', `\u2066${board.id}\u2069`)}</b>
         </div>
         <button className="btn btn-sm" onClick={onClose}><X size={14} /></button>
       </div>
       <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+        <div dir="ltr" lang="en" style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'start' }}>
           {boardDef.name} · {boardDef.cpu} · {boardDef.clockMhz} MHz · {boardDef.operatingVoltage}V IO
         </div>
 
         <div>
-          <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Label</label>
+          <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('label')}</label>
           <input
             className="input"
             style={{ width: '100%', marginTop: 4 }}
@@ -720,60 +725,60 @@ export const BoardOptionsModal: React.FC<{
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 12px', fontSize: 11.5, background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
           {([
-            ['Family', boardDef.familyLabel],
-            ['Clock', `${boardDef.clockMhz} MHz`],
-            ['Flash', `${boardDef.flashKb} KB`],
-            ['RAM', `${boardDef.ramKb} KB`],
-            ['I/O voltage', `${boardDef.operatingVoltage} V${boardDef.fiveVoltTolerantDefault ? ' (5V tolerant)' : ''}`],
-            ['Pins', String(boardDef.pins.length)],
-            ['Firmware', board.firmwareBinary ? `${board.firmwareBinary.fileName} (${board.firmwareBinary.totalBytes} B)` : 'source code'],
+            [t('family'), boardDef.familyLabel],
+            [t('clock'), `${boardDef.clockMhz} MHz`],
+            [t('flash'), `${boardDef.flashKb} KB`],
+            [t('ram'), `${boardDef.ramKb} KB`],
+            [t('io'), `${boardDef.operatingVoltage} V${boardDef.fiveVoltTolerantDefault ? ` (${t('tolerant')})` : ''}`],
+            [t('pins'), String(boardDef.pins.length)],
+            [t('firmware'), board.firmwareBinary ? `${board.firmwareBinary.fileName} (${board.firmwareBinary.totalBytes} B)` : t('source')],
           ] as const).map(([k, v]) => (
             <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ color: 'var(--text-muted)' }}>{k}</span><b className="mono">{v}</b>
+              <span style={{ color: 'var(--text-muted)' }}>{k}</span><b className={v === t('source') ? undefined : 'mono'} dir={v === t('source') ? undefined : 'ltr'}>{v}</b>
             </div>
           ))}
         </div>
 
         {boardDef.revisions && boardDef.revisions.length > 1 && (
           <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <b style={{ fontSize: 12 }}>{REVISION_TEXT[lang === 'MSA' ? 'MSA' : isAr(lang) ? 'AR' : 'EN'].title}</b>
+            <b style={{ fontSize: 12 }}>{REVISION_TEXT[L].title}</b>
             <select
               className="select"
-              aria-label="Board revision"
+              aria-label={t('revision')}
               value={board.revision ?? boardDef.revisions[0].id}
               onChange={(e) => onUpdateBoard({ revision: e.target.value })}
             >
               {boardDef.revisions.map((r) => (
-                <option key={r.id} value={r.id}>{isAr(lang) ? r.labelAr : r.label}{r === boardDef.revisions![0] ? ` (${REVISION_TEXT[lang === 'MSA' ? 'MSA' : isAr(lang) ? 'AR' : 'EN'].dflt})` : ''}</option>
+                <option key={r.id} value={r.id}>{isAr(lang) ? r.labelAr : r.label}{r === boardDef.revisions![0] ? ` (${REVISION_TEXT[L].dflt})` : ''}</option>
               ))}
             </select>
-            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{REVISION_TEXT[lang === 'MSA' ? 'MSA' : isAr(lang) ? 'AR' : 'EN'].note}</span>
+            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{REVISION_TEXT[L].note}</span>
           </div>
         )}
 
         {boardDef.camera && (
           <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <b style={{ fontSize: 12 }}>Camera ({boardDef.camera.sensor}) — what it sees</b>
+            <b style={{ fontSize: 12 }}>{t('camera', `\u2066${boardDef.camera.sensor}\u2069`)}</b>
             <select
               className="select"
               value={board.camera?.source ?? 'pattern'}
               onChange={(e) => onUpdateBoard({ camera: { ...board.camera, source: e.target.value as 'pattern' | 'image' | 'webcam' } })}
             >
-              <option value="pattern">Test pattern</option>
-              <option value="image">A picture I upload</option>
-              <option value="webcam">My computer's webcam (asks permission)</option>
+              <option value="pattern">{t('camPattern')}</option>
+              <option value="image">{t('camImage')}</option>
+              <option value="webcam">{t('camWebcam')}</option>
             </select>
             {board.camera?.source === 'image' && (
               <CameraImagePicker lang={lang} onPick={(url) => onUpdateBoard({ camera: { source: 'image', imageDataUrl: url } })} />
             )}
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              The preview appears next to the board once the firmware calls <span className="mono">esp_camera_init()</span>. Wrong camera pins fail to probe, exactly like the real driver.
+              {t('camNote1')} <span className="mono" dir="ltr">esp_camera_init()</span>{t('camNote2')}
             </div>
           </div>
         )}
 
         <div>
-          <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Language / Runtime Mode</label>
+          <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('language')}</label>
           <select
             className="select"
             style={{ width: '100%', marginTop: 4 }}
@@ -787,7 +792,7 @@ export const BoardOptionsModal: React.FC<{
         </div>
 
         <div>
-          <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Serial UART Baud Rate</label>
+          <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('baud')}</label>
           <select
             className="select"
             style={{ width: '100%', marginTop: 4 }}
@@ -795,7 +800,7 @@ export const BoardOptionsModal: React.FC<{
             onChange={(e) => onUpdateBoard({ serialBaudRate: Number(e.target.value) })}
           >
             {[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((b) => (
-              <option key={b} value={b}>{b} baud</option>
+              <option key={b} value={b}>{b} {t('baudUnit')}</option>
             ))}
           </select>
         </div>
@@ -803,19 +808,20 @@ export const BoardOptionsModal: React.FC<{
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {isEspBoard(boardDef) && (
             <button className="btn btn-sm btn-warning" onClick={() => { onClose(); onOpenSdkConfig(); }}>
-              Open ESP-IDF sdkconfig
+              {t('sdkconfig')}
             </button>
           )}
           <button className="btn btn-sm btn-primary" onClick={() => { onClose(); onOpenHexUpload(); }}>
-            <Upload size={12} /> Flash .HEX / .BIN
+            <Upload size={12} /> {t('flashFile')}
           </button>
           {canDelete && (
             <button className="btn btn-sm btn-danger" onClick={() => { onDeleteBoard(); onClose(); }}>
-              <Trash2 size={12} /> Remove Board
+              <Trash2 size={12} /> {t('remove')}
             </button>
           )}
         </div>
       </div>
     </div>
   </div>
-);
+  );
+};
