@@ -2281,7 +2281,38 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Section 10.1 and 24.13.1: all GPIO signals are 5-V tolerant as inputs except PD4, PD5, PB0 and PB1 (limited to 3.6 V); AINx analog signals are not 5-V tolerant (section 23). Licence checked: the document's Important Notice and Disclaimer grants use only for developing with TI products and prohibits other reproduction, no open licence, so reference only. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Adafruit Feather RP2040 pinout diagram",
+      "url": "https://raw.githubusercontent.com/adafruit/Adafruit-Feather-RP2040-PCB/main/Adafruit%20Feather%20RP2040%20pinout.pdf",
+      "licence": "CC-BY-SA (version not stated)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing, read as an image and as text (rendered at 300 dpi to check the pad rows): left column RESET, 3.3V, 3.3V, GND, A0 GP26 (ADC0, PWM5A), A1 GP27 (ADC1, PWM5B), A2 GP28 (ADC2, PWM6A), A3 GP29 (ADC3, PWM6B), D24 GP24 (PWM4A), D25 GP25 (PWM4B), SCK GP18 (SPI0 SCK, PWM1A), MOSI GP19 (SPI0 MOSI, PWM1B), MISO GP20 (SPI0 MISO, PWM2A), RX GP1 (UART0 RX, PWM0B), TX GP0 (UART0 TX, PWM0A), D4 GP6 (PWM3A); right column, starting four pad rows below the left top: VBAT, EN, VBUS, D13 GP13, D12 GP12, D11 GP11, D10 GP10, D9 GP9, D6 GP8, D5 GP7, SCL GP3 (I2C1 SCL, PWM1B), SDA GP2 (I2C1 SDA, PWM1A). The GND and VBAT marks above the right header are dots on the JST battery connector, not pads, so the board has 28 header pads. The STEMMA QT pads repeat SCL GP3 / SDA GP2 and the top edge carries NEOPIXEL GP16. Licence: the repository README grants 'Creative Commons Attribution, Share-Alike license' without naming a version and points at a license.txt that is not in the repository (checked 2026-11-27: the tree has README.md, the .brd/.sch files, the pinout PDF/SVG and a feather_test folder, and no licence file; GitHub reports no licence for the repo), so the licence of record is CC BY-SA with the version not stated. Reference only, nothing copied."
+    },
+    {
+      "name": "Adafruit Feather RP2040 pinouts guide",
+      "url": "https://learn.adafruit.com/adafruit-feather-rp2040-pico/pinouts",
+      "licence": "proprietary-own",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Adafruit Learning System page, read as text: the power pads (GND, BAT, USB, EN, 3.3V output from the regulator), the analog pads A0/GP26 (ADC0, SPI1 SCK, I2C1 SDA, PWM5A) to A3/GP29 (ADC3, SPI1 CS, I2C0 SCL, PWM6B), the digital pads D24/GP24 to SDA/GP02 with their alternate functions, BOOTSEL on GPIO4, the NeoPixel on GPIO16 and the STEMMA QT I2C pads. Licence: no open grant found on the page (checked 2026-11-27); it is not a PCB repository, so the PCB repository's Creative Commons grant does not reach it. Reference only."
+    },
+    {
+      "name": "Adafruit Feather RP2040 product page (4884)",
+      "url": "https://www.adafruit.com/product/4884",
+      "licence": "proprietary-own",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Board specs for the card: RP2040 dual ARM Cortex-M0+ at 133 MHz, 264 KB on-chip SRAM in six banks, 8 MB SPI (QSPI) flash on the board, 3.3 V logic and power, RGB NeoPixel, STEMMA QT I2C connector, BOOTSEL button and UF2 bootloader in ROM. Licence: no open grant found on the product page (checked 2026-11-27); reference only."
+    },
+    {
+      "name": "arduino-pico adafruit_feather variant (pins_arduino.h)",
+      "url": "https://raw.githubusercontent.com/earlephilhower/arduino-pico/master/variants/adafruit_feather/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The core the Feather RP2040 runs on arduino-pico: PIN_LED 13, PIN_NEOPIXEL 16, PIN_SERIAL1_TX 0 / RX 1, PIN_SPI0_MISO 20 / MOSI 19 / SCK 18 / SS 17, PIN_WIRE0_SDA 2 / SCL 3 (i2c1) with WIRE_HOWMANY 1, and __PIN_D4 6 / __PIN_D5 7 / __PIN_D6 8 (the board's D4/D5/D6 pads are GPIO6/7/8). Repository licence: LGPL-2.1. Idea-reference only, nothing copied."
     }
-
   ]
 }
