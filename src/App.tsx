@@ -741,6 +741,7 @@ export function App() {
       boards={project.boards.map((b) => ({ id: b.id, label: b.label ?? b.id }))}
       getEngine={() => engineRef.current}
       activeBoardId={activeBoard?.id}
+      lang={uiLang}
     />
   );
 

@@ -101,8 +101,8 @@ export const BottomDock: React.FC<Props> = ({
   const currentMa = Math.max(1, telemetry.totalCurrentMa);
   const formatHours = (mah: number) => {
     const hrs = mah / currentMa;
-    if (hrs >= 48) return `${(hrs / 24).toFixed(1)} days`;
-    return `${hrs.toFixed(1)} hrs`;
+    if (hrs >= 48) return t('bdDays', (hrs / 24).toFixed(1));
+    return t('bdHrs', hrs.toFixed(1));
   };
 
   const plotterSeries = useMemo(() => {
@@ -172,10 +172,10 @@ export const BottomDock: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
               <span style={{ color: 'var(--text-muted)' }}>
-                Toolchain Output — <b>{activeBoardDef?.shortName ?? 'Workspace'}</b> ({activeBoard?.languageMode.toUpperCase() ?? 'SPICE'})
+                {t('bdToolchain')} <b>{activeBoardDef?.shortName ?? t('bdWorkspace')}</b> ({activeBoard?.languageMode.toUpperCase() ?? 'SPICE'})
               </span>
               <button className="btn btn-sm btn-primary" onClick={onRunCompile}>
-                <CheckCircle2 size={11} /> Re-Compile Now
+                <CheckCircle2 size={11} /> {t('bdRecompile')}
               </button>
             </div>
             <pre
@@ -195,7 +195,7 @@ export const BottomDock: React.FC<Props> = ({
             >
               {buildLogs.length > 0
                 ? buildLogs.join('\n')
-                : `Ready. Click "Compile" or "Compile & Run" to build firmware for ${activeBoardDef?.name ?? 'selected board'}.`}
+                : t('bdReady', activeBoardDef?.name ?? t('bdSelectedBoard'))}
             </pre>
           </div>
         )}
@@ -293,13 +293,13 @@ export const BottomDock: React.FC<Props> = ({
         {activeTab === 'plotter' && (
           <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
-              <span>Auto-Plotting Numeric Streams from Serial Output ({plotterSeries.length} points)</span>
-              <span>Latest: <b style={{ color: 'var(--accent-text)' }}>{plotterSeries.length > 0 ? plotterSeries[plotterSeries.length - 1] : '—'}</b></span>
+              <span>{t('bdPlotHead', plotterSeries.length)}</span>
+              <span>{t('bdLatest')} <b style={{ color: 'var(--accent-text)' }}>{plotterSeries.length > 0 ? plotterSeries[plotterSeries.length - 1] : '—'}</b></span>
             </div>
             <div style={{ flex: 1, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
               {plotterSeries.length < 2 ? (
                 <div style={{ padding: 16, fontSize: 12, color: 'var(--text-faint)' }}>
-                  Print numbers to Serial (e.g. analogRead or sensor readings) to see live curves plotted here.
+                  {t('bdPlotEmpty')}
                 </div>
               ) : (
                 <svg width="100%" height="100%" viewBox="0 0 800 130" preserveAspectRatio="none">
@@ -345,9 +345,9 @@ export const BottomDock: React.FC<Props> = ({
             </div>
             <div className="scope-readout-col">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <b>4-Ch Readout</b>
+                <b>{t('bdReadout')}</b>
                 <button className={`btn btn-sm ${scopeHold ? 'btn-warning' : ''}`} onClick={() => setScopeHold((h) => !h)}>
-                  {scopeHold ? <Play size={10} /> : <Pause size={10} />} {scopeHold ? 'Resume' : 'Hold'}
+                  {scopeHold ? <Play size={10} /> : <Pause size={10} />} {scopeHold ? t('bdResume') : t('bdHold')}
                 </button>
               </div>
               {[0, 1, 2, 3].map((ch) => {
@@ -361,19 +361,19 @@ export const BottomDock: React.FC<Props> = ({
               })}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, marginTop: 2 }}>
                 <select className="select" style={{ fontSize: 10.5 }} value={scopeTrigger} onChange={(e) => setScopeTrigger(e.target.value as any)}>
-                  <option value="Auto">Trig: Auto</option>
-                  <option value="Normal">Trig: Norm</option>
-                  <option value="Single">Trig: Single</option>
+                  <option value="Auto">{t('bdTrigAuto')}</option>
+                  <option value="Normal">{t('bdTrigNorm')}</option>
+                  <option value="Single">{t('bdTrigSingle')}</option>
                 </select>
                 <select className="select" style={{ fontSize: 10.5 }} value={scopeEdge} onChange={(e) => setScopeEdge(e.target.value as any)}>
-                  <option value="Rising">Rising ↑</option>
-                  <option value="Falling">Falling ↓</option>
+                  <option value="Rising">{t('bdRising')}</option>
+                  <option value="Falling">{t('bdFalling')}</option>
                 </select>
               </div>
               <select className="select" style={{ width: '100%', fontSize: 10.5 }} value={scopeScaleV} onChange={(e) => setScopeScaleV(Number(e.target.value))}>
-                <option value={3.6}>Scale: 3.6V (3.3V IO)</option>
-                <option value={5.5}>Scale: 5.5V (5V IO)</option>
-                <option value={12}>Scale: 12.0V (Power)</option>
+                <option value={3.6}>{t('bdScale36')}</option>
+                <option value={5.5}>{t('bdScale55')}</option>
+                <option value={12}>{t('bdScale12')}</option>
               </select>
             </div>
           </div>
@@ -405,10 +405,10 @@ export const BottomDock: React.FC<Props> = ({
             </div>
             <div style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 7, padding: 6, overflowY: 'auto' }}>
               <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, color: 'var(--text-muted)' }}>
-                Decoded Bus Transactions (UART / I2C / SPI / NFC / Wi-Fi)
+                {t('bdBusHead')}
               </div>
               {protocolEvents.length === 0 && (
-                <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>No protocol bus frames captured yet.</div>
+                <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('bdBusEmpty')}</div>
               )}
               {protocolEvents.map((ev) => (
                 <div key={ev.id} style={{ fontSize: 11, padding: '3px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
@@ -425,7 +425,7 @@ export const BottomDock: React.FC<Props> = ({
             <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
               {telemetry.faults.length === 0 ? (
                 <div style={{ padding: 14, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.35)', borderRadius: 8, color: 'var(--syn-ok)' }}>
-                  <b>Smoke Test Passed:</b> Zero short circuits, LED overcurrents, or 5V/3.3V logic mismatches detected.
+                  <b>{t('bdSmokeOk')}</b> {t('bdSmokeBody')}
                 </div>
               ) : (
                 telemetry.faults.map((f) => (
@@ -448,13 +448,13 @@ export const BottomDock: React.FC<Props> = ({
             </div>
             <div style={{ background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, overflowY: 'auto' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8 }}>
-                <BatteryCharging size={15} color="#4ade80" /> Live Battery Life Estimator
+                <BatteryCharging size={15} color="#4ade80" /> {t('bdBattery')}
               </div>
               <div style={{ fontSize: 11.5, display: 'grid', gridTemplateColumns: '1fr auto', gap: 5 }}>
-                <span>CR2032 Coin Cell (235 mAh)</span><b>{formatHours(235)}</b>
-                <span>9V Alkaline (550 mAh)</span><b>{formatHours(550)}</b>
-                <span>2x AA NiMH (2200 mAh)</span><b>{formatHours(2200)}</b>
-                <span>18650 Li-Ion (3350 mAh)</span><b>{formatHours(3350)}</b>
+                <span>{t('bdCoin')}</span><b>{formatHours(235)}</b>
+                <span>{t('bd9v')}</span><b>{formatHours(550)}</b>
+                <span>{t('bdAA')}</span><b>{formatHours(2200)}</b>
+                <span>{t('bdLi')}</span><b>{formatHours(3350)}</b>
               </div>
             </div>
           </div>
@@ -478,10 +478,10 @@ export const BottomDock: React.FC<Props> = ({
                   <span className="chip">{snap.engine}</span>
                 </div>
                 <div className="mono" style={{ fontSize: 11.5, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                  <div>PC/Line: <b>{snapshotText(snap).pc}</b></div>
+                  <div>{t('bdPcLine')} <b>{snapshotText(snap).pc}</b></div>
                   <div>SP: <b>{snapshotText(snap).sp}</b></div>
-                  <div>Cycles: <b>{snap.cycles.toLocaleString()}</b></div>
-                  <div>Task: <b>{snap.currentTask ?? 'running'}</b></div>
+                  <div>{t('bdCycles')} <b>{snap.cycles.toLocaleString()}</b></div>
+                  <div>{t('bdTask')} <b>{snap.currentTask ?? t('bdRunning')}</b></div>
                   {Object.entries(snap.registers).map(([k, v]) => (
                     <div key={k}>
                       <span style={{ color: 'var(--text-faint)' }}>{k}:</span> <b>{String(v)}</b>
@@ -498,12 +498,12 @@ export const BottomDock: React.FC<Props> = ({
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
               <thead>
                 <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}>
-                  <th style={{ padding: '4px 6px' }}>Pin ID</th>
-                  <th>Label</th>
-                  <th>Function</th>
-                  <th>Voltage</th>
-                  <th>5V Tolerant</th>
-                  <th>Hardware & Strapping Notes</th>
+                  <th style={{ padding: '4px 6px' }}>{t('bdPinId')}</th>
+                  <th>{t('bdLabel')}</th>
+                  <th>{t('bdFunction')}</th>
+                  <th>{t('bdVoltage')}</th>
+                  <th>{t('bd5vTol')}</th>
+                  <th>{t('bdNotes')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -515,9 +515,9 @@ export const BottomDock: React.FC<Props> = ({
                       <td>{p.label}</td>
                       <td><span className="chip">{p.type}</span></td>
                       <td className="mono" style={{ color: v >= 1.65 ? 'var(--syn-ok)' : 'var(--text-muted)' }}>{v.toFixed(2)} V</td>
-                      <td>{p.fiveVoltTolerant || activeBoardDef.fiveVoltTolerantDefault ? 'Yes' : '3.3V Only'}</td>
+                      <td>{p.fiveVoltTolerant || activeBoardDef.fiveVoltTolerantDefault ? t('bdYes') : t('bd33Only')}</td>
                       <td style={{ color: p.strappingNote || p.inputOnly ? 'var(--syn-warn)' : 'var(--text-faint)' }}>
-                        {p.strappingNote ?? (p.inputOnly ? 'Input-Only Pin (No output driver)' : '—')}
+                        {p.strappingNote ?? (p.inputOnly ? t('bdInputOnly') : '—')}
                       </td>
                     </tr>
                   );
@@ -533,7 +533,7 @@ export const BottomDock: React.FC<Props> = ({
           <div style={{ height: '100%', overflowY: 'auto' }}>
             {aiPanel ?? (
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {onOpenFullAi && <button className="btn btn-sm btn-warning" onClick={onOpenFullAi}><Sparkles size={11} /> Open AI Agent</button>}
+                {onOpenFullAi && <button className="btn btn-sm btn-warning" onClick={onOpenFullAi}><Sparkles size={11} /> {t('bdOpenAi')}</button>}
               </div>
             )}
           </div>

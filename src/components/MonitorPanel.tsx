@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { SimulationEngine } from '../simulation/simulationEngine';
 import type { BoardMonitor, ComponentMonitorEntry, MemoryRegion, RegisterEntry } from '../simulation/monitor';
 import { hex } from '../simulation/monitor';
+import { makeEB } from '../services/editorBarStrings';
 
 type MonitorEngine = Pick<SimulationEngine, 'getBoardMonitor' | 'readBoardMemory' | 'getComponentMonitor'>;
 
@@ -10,6 +11,8 @@ interface Props {
   /** read the CURRENT engine each tick (the engine instance is replaced on reset) */
   getEngine: () => MonitorEngine | null;
   activeBoardId?: string;
+  /** UI language code (EN or AR) */
+  lang?: string;
 }
 
 type Tab = 'registers' | 'memory' | 'variables' | 'components';
@@ -61,7 +64,8 @@ const KeyValues: React.FC<{ title: string; data: Record<string, unknown> }> = ({
   );
 };
 
-export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId }) => {
+export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId, lang }) => {
+  const t = makeEB(lang);
   const [boardId, setBoardId] = useState(activeBoardId ?? boards[0]?.id ?? '');
   const [tab, setTab] = useState<Tab>('registers');
   const [fmt, setFmt] = useState<Fmt>('hex');
@@ -138,14 +142,14 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
   const renderRegisters = (m: BoardMonitor) => (
     <div style={{ display: 'grid', gap: 8 }}>
       <label style={{ ...muted, fontSize: 11 }}>
-        Value display{' '}
+        {t('mpValueDisplay')}{' '}
         <select className="select" value={fmt} onChange={(e) => setFmt(e.target.value as Fmt)}>
           <option value="hex">hex</option>
           <option value="dec">dec</option>
           <option value="bin">bin</option>
         </select>
       </label>
-      {m.groups.length === 0 && <div style={muted}>No registers exposed by this engine.</div>}
+      {m.groups.length === 0 && <div style={muted}>{t('mpNoRegs')}</div>}
       {m.groups.map((g, i) => {
         const isOpen = open[g.id] ?? i === 0;
         return (
@@ -155,7 +159,7 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
             </button>
             {isOpen && (
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead><tr><th style={th}>Name</th><th style={th}>Addr</th><th style={th}>Value</th><th style={th}>Note</th></tr></thead>
+                <thead><tr><th style={th}>{t('mpName')}</th><th style={th}>{t('mpAddr')}</th><th style={th}>{t('mpValue')}</th><th style={th}>{t('mpNote')}</th></tr></thead>
                 <tbody>
                   {g.entries.map((e) => {
                     const hot = changed.has(`${boardId}/${g.id}/${e.name}`);
@@ -186,7 +190,7 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
 
   const renderMemory = (m: BoardMonitor) => {
     const region = m.regions.find((r) => r.id === regionId) ?? m.regions[0];
-    if (!region) return <div style={muted}>No memory regions exposed.</div>;
+    if (!region) return <div style={muted}>{t('mpNoMem')}</div>;
     const flashLike = FLASH_LIKE.test(region.id);
     const usage = region.used !== undefined ? Math.min(100, (region.used / Math.max(1, region.size)) * 100) : null;
     const bytes = snap.pageKey === `${boardId}/${region.id}/${offset}` ? snap.page : null;
@@ -203,43 +207,43 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
           </select>
           {region.readable && (
             <>
-              <button className="btn btn-sm" disabled={offset <= 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Prev</button>
-              <button className="btn btn-sm" disabled={offset >= lastPage} onClick={() => setOffset(Math.min(lastPage, offset + PAGE))}>Next</button>
+              <button className="btn btn-sm" disabled={offset <= 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t('mpPrev')}</button>
+              <button className="btn btn-sm" disabled={offset >= lastPage} onClick={() => setOffset(Math.min(lastPage, offset + PAGE))}>{t('mpNext')}</button>
               <input
                 className="input mono"
                 style={{ width: 130 }}
-                placeholder="Go to address (hex)"
+                placeholder={t('mpGoTo')}
                 value={gotoText}
                 onChange={(e) => setGotoText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') goTo(region); }}
               />
-              <button className="btn btn-sm" onClick={() => goTo(region)}>Go</button>
+              <button className="btn btn-sm" onClick={() => goTo(region)}>{t('mpGo')}</button>
             </>
           )}
         </div>
         {usage !== null && (
-          <div title={`${region.used} / ${region.size} bytes`}>
+          <div title={t('mpBytes', region.used ?? 0, region.size ?? 0)}>
             <div style={{ height: 6, borderRadius: 3, background: 'var(--border)', overflow: 'hidden' }}>
               <div style={{ width: `${usage}%`, height: '100%', background: 'var(--accent)' }} />
             </div>
-            <div className="mono" style={{ ...muted, fontSize: 11 }}>{region.used} / {region.size} bytes used</div>
+            <div className="mono" style={{ ...muted, fontSize: 11 }}>{t('mpBytesUsed', region.used ?? 0, region.size ?? 0)}</div>
           </div>
         )}
         {region.note && <div style={{ ...muted, fontSize: 11 }}>{region.note}</div>}
         {!region.readable ? (
           <table style={{ ...box, borderCollapse: 'collapse' }}>
-            <thead><tr><th style={th}>Base</th><th style={th}>Size</th><th style={th}>Contents</th></tr></thead>
+            <thead><tr><th style={th}>{t('mpBase')}</th><th style={th}>{t('mpSize')}</th><th style={th}>{t('mpContents')}</th></tr></thead>
             <tbody>
               <tr className="layout-row">
                 <td className="mono" style={td}>{hex(region.base, 32)}</td>
                 <td className="mono" style={td}>{region.size} B</td>
-                <td style={{ ...td, ...muted }}>Layout only - contents are not emulated.</td>
+                <td style={{ ...td, ...muted }}>{t('mpLayoutOnly')}</td>
               </tr>
             </tbody>
           </table>
         ) : (
           <div className="mono" style={{ ...box, padding: 6, fontSize: 12, overflowX: 'auto' }}>
-            {rows.length === 0 && <span style={muted}>Reading...</span>}
+            {rows.length === 0 && <span style={muted}>{t('mpReading')}</span>}
             {rows.map((r) => {
               const slice = Array.from(bytes!.subarray(r, r + ROW));
               const addr = region.base + offset + r;
@@ -272,12 +276,12 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
     const vars = m.variables.filter((v) => !q || `${v.scope} ${v.name} ${v.value}`.toLowerCase().includes(q));
     return (
       <div style={{ display: 'grid', gap: 8 }}>
-        <input className="input" placeholder="Filter variables" value={varFilter} onChange={(e) => setVarFilter(e.target.value)} />
+        <input className="input" placeholder={t('mpFilterVars')} value={varFilter} onChange={(e) => setVarFilter(e.target.value)} />
         {vars.length === 0 ? (
-          <div style={muted}>No variables to show.</div>
+          <div style={muted}>{t('mpNoVars')}</div>
         ) : (
           <table style={{ ...box, borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr><th style={th}>Scope</th><th style={th}>Name</th><th style={th}>Value</th></tr></thead>
+            <thead><tr><th style={th}>{t('mpScope')}</th><th style={th}>{t('mpName')}</th><th style={th}>{t('mpValue')}</th></tr></thead>
             <tbody>
               {vars.map((v, i) => (
                 <tr key={`${v.scope}/${v.name}/${i}`} className="var-row" style={{ borderTop: '1px solid var(--border)' }}>
@@ -289,9 +293,9 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
             </tbody>
           </table>
         )}
-        <div style={{ ...muted, fontSize: 11 }}>Tasks</div>
+        <div style={{ ...muted, fontSize: 11 }}>{t('mpTasks')}</div>
         {m.tasks.length === 0 ? (
-          <div style={muted}>No tasks.</div>
+          <div style={muted}>{t('mpNoTasks')}</div>
         ) : (
           <ul className="task-list" style={{ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'grid', gap: 4 }}>
             {m.tasks.map((t, i) => (
@@ -308,8 +312,8 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
     const list = snap.components.filter((c) => !q || `${c.label} ${c.kind}`.toLowerCase().includes(q));
     return (
       <div style={{ display: 'grid', gap: 8 }}>
-        <input className="input" placeholder="Filter by label or kind" value={compFilter} onChange={(e) => setCompFilter(e.target.value)} />
-        {list.length === 0 && <div style={muted}>No components to show.</div>}
+        <input className="input" placeholder={t('mpFilterComps')} value={compFilter} onChange={(e) => setCompFilter(e.target.value)} />
+        {list.length === 0 && <div style={muted}>{t('mpNoComps')}</div>}
         {list.map((c) => (
           <div key={c.id} className="component-card" style={{ ...box, padding: 8 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
@@ -317,10 +321,10 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
               <span style={muted}>{c.name} ({c.partNumber})</span>
               {c.i2cAddress !== undefined && <span className="chip mono">I2C {hex(c.i2cAddress)}</span>}
             </div>
-            <KeyValues title="State" data={c.state} />
-            <KeyValues title="Props" data={c.props} />
+            <KeyValues title={t('mpState')} data={c.state} />
+            <KeyValues title={t('mpProps')} data={c.props} />
             <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
-              <thead><tr><th style={th}>Pin</th><th style={th}>Type</th><th style={th}>Voltage</th><th style={th}>Wired</th></tr></thead>
+              <thead><tr><th style={th}>{t('mpPin')}</th><th style={th}>{t('mpType')}</th><th style={th}>{t('mpVoltage')}</th><th style={th}>{t('mpWired')}</th></tr></thead>
               <tbody>
                 {c.pins.map((p) => (
                   <tr key={p.id} style={{ borderTop: '1px solid var(--border)' }}>
@@ -328,7 +332,7 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
                     <td style={{ ...td, ...muted }}>{p.type}</td>
                     <td className="mono" style={td}>{p.voltage.toFixed(2)} V</td>
                     <td style={td}>
-                      <span title={p.wired ? 'wired' : 'not connected'} style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: p.wired ? '#22c55e' : 'var(--border)' }} />
+                      <span title={p.wired ? t('mpWiredTip') : t('mpNotConn')} style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: p.wired ? '#22c55e' : 'var(--border)' }} />
                     </td>
                   </tr>
                 ))}
@@ -340,12 +344,12 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
     );
   };
 
-  const tabs: Array<[Tab, string]> = [['registers', 'Registers'], ['memory', 'Memory'], ['variables', 'Variables'], ['components', 'Components']];
+  const tabs: Array<[Tab, string]> = [['registers', t('mpTabRegs')], ['memory', t('mpTabMem')], ['variables', t('mpTabVars')], ['components', t('mpTabComps')]];
 
   return (
     <div className="monitor-panel" style={{ display: 'grid', gap: 8, padding: 8, fontSize: 12 }}>
       {boards.length > 1 && (
-        <select className="select" aria-label="Board" value={boardId} onChange={(e) => selectBoard(e.target.value)}>
+        <select className="select" aria-label={t('mpBoard')} value={boardId} onChange={(e) => selectBoard(e.target.value)}>
           {boards.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
         </select>
       )}
@@ -353,18 +357,18 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <strong>{monitor.engine}</strong>
           {monitor.level === 'emulated' ? (
-            <span className="chip chip-green" title="Real machine state is being emulated">emulated</span>
+            <span className="chip chip-green" title={t('mpEmulatedTip')}>{t('mpEmulated')}</span>
           ) : monitor.level === 'experimental' ? (
-            <span className="chip chip-red" title="Only a few instructions are implemented and most peripherals are silent no-ops. Real firmware will not run correctly.">experimental subset</span>
+            <span className="chip chip-red" title={t('mpExpTip')}>{t('mpExp')}</span>
           ) : (
-            <span className="chip chip-amber" title="Source-level interpreter: there is no machine memory to inspect, only variables and runtime state">interpreted</span>
+            <span className="chip chip-amber" title={t('mpInterpTip')}>{t('mpInterp')}</span>
           )}
           {monitor.summary.map(([k, v]) => (
             <span key={k} className="mono"><span style={muted}>{k}</span> {v}</span>
           ))}
         </div>
       ) : (
-        <div style={muted}>No firmware running on this board</div>
+        <div style={muted}>{t('mpNoFw')}</div>
       )}
       <div className="tab-strip">
         {tabs.map(([id, label]) => (
