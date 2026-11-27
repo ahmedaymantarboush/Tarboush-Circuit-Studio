@@ -20,6 +20,8 @@
 
 `badgerLayout` in `src/catalog/mcuCatalog.ts`. The audit found the pin map correct: all 25 GPIO nets of pins.csv (CL0 to CL3 on GPIO0 to 3, SDA 4, SCL 5, buttons, e-paper SPI on 17 to 19 with DC 20, RES 21, BUSY 16, VBUS_DETECT 12, RTC_ALARM 13, VBAT_SENSE 26, POWER_EN 27, SENSE_1V1 28), the I2C, SPI and ADC types, and no GPIO25 LED. The specs match the product page. Changes: the specs now state the display resolution (264 x 176) and the 16 MB flash, and name the sources. The licence record of pins.csv was wrong ("proprietary-own"); it is MIT. No pin changed.
 
+- Runtime family lists: `badger-2350` is already in the two arduino-pico kind regexes in `src/simulation/cPythonRuntime.ts` (`isPico()`, about line 3917, and the `round`/`roundf` check, about line 4741). I searched the rest of `src` for the kind and found no other list that names it.
+
 ## Test cases
 
 - `src/__tests__/badgerCard.test.ts` (new): clock, SRAM, flash, PSRAM and voltage, radio and USB flags, display size, CHARGE_STAT absent, this card, the corrected MIT licence entry and the product page facts in the ledger. The ledger and display tests were red before the change.
