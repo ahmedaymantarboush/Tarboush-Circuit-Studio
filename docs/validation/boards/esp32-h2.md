@@ -15,12 +15,17 @@
 - Espressif user guide, https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32h2/esp32-h2-devkitm-1/user_guide.html, proprietary-own, opened 2026-11-27 (ledger). Read: the header block tables.
 - arduino-esp32 variant, https://github.com/espressif/arduino-esp32/blob/master/variants/esp32h2/pins_arduino.h, LGPL-2.1, idea-reference-only, opened 2026-11-27 (ledger). Read: default SDA, SCL, SS, MOSI, MISO, SCK and LED numbers.
 
+- Espressif ESP32-H2 series datasheet v1.3, https://www.espressif.com/sites/default/files/documentation/esp32-h2_datasheet_en.pdf, proprietary-own (copyright notice), reference only, opened 2026-11-27 (ledger). Read: the strapping pins (GPIO8, GPIO9 and GPIO25, Table 3-1).
+
 ## Model
 
 Layout `esp32H2DevKitLayout`. Bus pins follow the variant: SDA 12, SCL 22, SS 0, MOSI 25, MISO 11, SCK 10, UART on G24/G23. VBAT is passive. ADC channels are GPIO1 to GPIO5 as channels 0 to 4. The RGB LED is GPIO8. Pin ids that exist on both the old and new header keep their id so saved wires stay connected. Repeated supply pins are `3V3_2`, `5V_2` and `GND2` onward.
 
+Strapping pins: GPIO8, GPIO9 and GPIO25 (datasheet Table 3-1); GPIO8 and GPIO9 pick the boot mode, GPIO25 picks the JTAG signal source. GPIO25 was missing before; the pin id and the MOSI type are unchanged.
+
 ## Test cases
 
+- `src/__tests__/esp32h2Strapping.test.ts`: exactly GPIO8, GPIO9 and GPIO25 carry a strapping note; the card and ledger cite the datasheet.
 - `src/__tests__/c3FamilyHeaders.test.ts` (53 tests for the four boards): both columns in order, unique ids and pin count, SDA/SCL/SPI/UART pin types match the variant, I2C scan, analogRead, Serial and PWM through the engine, saved-project load notes in English and Arabic for removed pins, and these cards with their ledger entries. Before the change 28 failed; analogRead, Serial and PWM passed on the old layout and still pass.
 
 ## Known limits
