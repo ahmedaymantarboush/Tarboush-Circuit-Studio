@@ -1883,8 +1883,41 @@ function matchClose(t: string, i: number): number {
   return -1;
 }
 
+/** 'a' 'b' and f'{x}' f'{y}' (implicit concatenation, also mixed): one literal. Plain parts get their braces doubled when an f part is present. A prefix other than f (r, b, u) is left alone. */
+function mergeAdjacentStrings(line: string): string {
+  let out = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c !== '"' && c !== "'") { out += c; continue; }
+    const isF0 = /[fF]$/.test(out) && !/\w$/.test(out.slice(0, -1));
+    const prefixed = /[\w]$/.test(out) && !isF0;
+    const e0 = strLitEnd(line, i);
+    if (e0 < 0 || prefixed) { out += e0 < 0 ? line.slice(i) : line.slice(i, e0); if (e0 < 0) break; i = e0 - 1; continue; }
+    const parts: Array<{ body: string; f: boolean }> = [{ body: line.slice(i + 1, e0 - 1), f: isF0 }];
+    let e = e0;
+    for (;;) {
+      let j = e; while (line[j] === ' ' || line[j] === '\t') j++;
+      let f = false; let q = j;
+      if (/[fF]/.test(line[j] ?? '') && (line[j + 1] === '"' || line[j + 1] === "'")) { f = true; q = j + 1; }
+      if (line[q] !== '"' && line[q] !== "'") break;
+      const e2 = strLitEnd(line, q);
+      if (e2 < 0) break;
+      parts.push({ body: line.slice(q + 1, e2 - 1), f });
+      e = e2;
+    }
+    if (parts.length === 1) { out += line.slice(i, e0); i = e0 - 1; continue; }
+    const anyF = parts.some((p) => p.f);
+    const body = parts.map((p) => (anyF && !p.f ? p.body.replace(/[{}]/g, (m) => m + m) : p.body).replace(/(\\.)|"/g, (m, esc) => (esc ? m : '\\"'))).join('');
+    if (isF0) out = out.slice(0, -1);
+    out += (anyF ? 'f' : '') + '"' + body + '"';
+    i = e - 1;
+  }
+  return out;
+}
+
 /** f'..{x:spec}..' -> '..{:spec}..'.format(x); "fmt" % x or "fmt" % (a, b) -> __pct("fmt", a, b); print(.., sep='x', end='y') -> __printkw(sep, end, ..). A form that is not understood is left unchanged (the caller notes it). */
-function rewriteFmt(line: string): string {
+function rewriteFmt(line0: string): string {
+  const line = mergeAdjacentStrings(line0);
   // 1. f-strings
   let out = '';
   for (let i = 0; i < line.length; i++) {
@@ -1990,8 +2023,35 @@ function rewriteFmt(line: string): string {
   return res;
 }
 
+/** A statement spread over several lines inside ( [ { or after a trailing backslash becomes one line (the comment text is dropped; a triple-quoted text is left as it is). */
+function joinContinuationLines(lines: string[]): string[] {
+  const res: string[] = [];
+  let acc: string | undefined;
+  let depth = 0;
+  for (const raw of lines) {
+    if (/'''|"""/.test(raw)) { if (acc !== undefined) { res.push(acc); acc = undefined; depth = 0; } res.push(raw); continue; }
+    let q = ''; let code = '';
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i];
+      if (q) { code += c; if (c === '\\') { code += raw[i + 1] ?? ''; i++; } else if (c === q) q = ''; continue; }
+      if (c === '"' || c === "'") { q = c; code += c; continue; }
+      if (c === '#') break;
+      if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) depth = Math.max(0, depth - 1);
+      code += c;
+    }
+    const cont = /\\\s*$/.test(code);
+    if (cont) code = code.replace(/\\\s*$/, '');
+    if (acc === undefined) acc = code; else acc += ' ' + code.trim();
+    if (depth > 0 || cont) continue;
+    res.push(acc === code ? raw : acc);
+    acc = undefined;
+  }
+  if (acc !== undefined) res.push(acc);
+  return res;
+}
+
 function transpileMicroPythonToCLike(src: string): string {
-  const lines = splitOneLineBlocks(src.replace(/\r\n/g, '\n').split('\n'));
+  const lines = splitOneLineBlocks(joinContinuationLines(src.replace(/\r\n/g, '\n').split('\n')));
   const out: string[] = [];
   const pyDefNames = new Set<string>(lines.map((l) => /^\s*def\s+([A-Za-z_]\w*)/.exec(l)?.[1]).filter((x): x is string => !!x));
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
