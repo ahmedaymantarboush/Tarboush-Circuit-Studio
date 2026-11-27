@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Which hex runner an RP board gets (createBoardRunner in src/simulation/mcuEmulators.ts, checked 2026-11-27):
 // rp2040js emulates the RP2040 chip, so every board whose chip is an RP2040 must get Rp2040HexRunner, including xiao-rp2040 whose kind does not start with "rp2040".
-// UNVERIFIED / open: RP2350 boards (rp2350-pico2 takes the RP2040 runner by its kind prefix, badger-2350 takes the generic runner); rp2040js has no RP2350 core.
+// RP2350 boards take the generic runner: rp2040js has no RP2350 core and RP2350 firmware must not run on an RP2040 emulator.
 import { describe, expect, it } from 'vitest';
 import { createBoardRunner, GenericArmRiscvHexRunner, Rp2040HexRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
@@ -19,9 +19,11 @@ describe('hex runner for RP boards', () => {
     expect(r).toBeInstanceOf(Rp2040HexRunner);
     r.step(1);
   });
-  it('an RP2350 board is not an RP2040 chip: badger-2350 stays on the generic runner (unchanged)', () => {
-    const def = getBoardDefinition('badger-2350');
+  it.each(['rp2350-pico2', 'badger-2350'])('%s (RP2350 chip) never gets the RP2040 runner; no RP2350 emulator exists, so it takes the generic runner', (kind) => {
+    const def = getBoardDefinition(kind);
     expect(def.cpu).toMatch(/^RP2350/);
-    expect(createBoardRunner(mk('badger-2350'), def, '', cb)).toBeInstanceOf(GenericArmRiscvHexRunner);
+    const r = createBoardRunner(mk(kind), def, '', cb);
+    expect(r).not.toBeInstanceOf(Rp2040HexRunner);
+    expect(r).toBeInstanceOf(GenericArmRiscvHexRunner);
   });
 });

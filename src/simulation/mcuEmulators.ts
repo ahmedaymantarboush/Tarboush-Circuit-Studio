@@ -763,9 +763,9 @@ export function createBoardRunner(
     if (boardDef.family === 'avr8') {
       return new Avr8HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }
-    // rp2040js emulates the RP2040 (Cortex-M0+) chip: choose by the chip, not by the kind prefix, so xiao-rp2040 (an RP2040 board) gets it too.
-    // The prefix test for rp2350 is kept as it was (rp2350-pico2); an RP2350 board with another kind name (badger-2350) still takes the generic runner.
-    if (/^RP2040/.test(boardDef.cpu) || boardDef.kind.startsWith('rp2040') || boardDef.kind.startsWith('rp2350')) {
+    // rp2040js emulates the RP2040 chip (Cortex-M0+) only. Choose by chip so xiao-rp2040 gets it too.
+    // RP2350 boards (rp2350-pico2, badger-2350) must never run on the RP2040 emulator: no RP2350 emulator exists, so they take the generic runner.
+    if (/^RP2040/.test(boardDef.cpu) || boardDef.kind.startsWith('rp2040')) {
       return new Rp2040HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }
     if (boardDef.kind === 'stm32f103-bluepill') {
