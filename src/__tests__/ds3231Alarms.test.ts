@@ -78,3 +78,42 @@ describe('Status flags', () => {
     const d = mk(); d.write([0x00, bcd(0), bcd(0), bcd(0), 1, bcd(1), bcd(1), bcd(26)]); expect(status(d) & 0x83).toBe(0);
   });
 });
+
+describe('Long and invalid steps stay bounded and keep intermediate matches', () => {
+  const timed = (fn: () => void) => { const t = Date.now(); fn(); return Date.now() - t; };
+  it('tick(1e15) returns at once, the clock stays a valid date, and an every-second alarm set before it is flagged', () => {
+    const d = mk(); setA1(d, M, M, M, M);
+    expect(timed(() => d.tick(1e15))).toBeLessThan(500);
+    expect(status(d) & 1).toBe(1);
+    d.write([0x00]); const t = d.read(7); expect(t.every((x) => Number.isFinite(x))).toBe(true);
+  });
+  it('Infinity, -Infinity, NaN, negative and 1e300 steps return at once and change nothing (1e300 is capped, not ignored)', () => {
+    for (const dt of [Infinity, -Infinity, NaN, -5000]) {
+      const d = mk(); setA1(d, M, M, M, M); d.write([0x00]); const before = d.read(7);
+      expect(timed(() => d.tick(dt))).toBeLessThan(200);
+      d.write([0x00]); expect(d.read(7)).toEqual(before); expect(status(d) & 1).toBe(0);
+    }
+    const big = mk(); setA1(big, M, M, M, M); expect(timed(() => big.tick(1e300))).toBeLessThan(500);
+    big.write([0x00]); const t = big.read(7); expect(t[5] & 0x1f).toBeGreaterThanOrEqual(1); expect(t[4] & 0x3f).toBeGreaterThanOrEqual(1); // still a real date (month and day are not 0)
+  });
+  it('a huge step keeps a match in the middle: a date alarm and a day-of-week alarm both flag (a match that is not at the end of the span)', () => {
+    const d = mk('2026-11-27T10:29:55Z'); setA1(d, bcd(0), bcd(0), bcd(0), bcd(15)); d.tick(40 * 86400 * 1000); // the 15th of December and of January pass in the step
+    expect(status(d) & 1).toBe(1);
+    const w = mk('2026-11-27T10:29:55Z'); setA2(w, bcd(30), bcd(12), 0x40 | 2); w.tick(4 * 86400 * 1000); // Monday 12:30 is inside the 4 days (Fri 27 10:29 -> Tue 1 10:29), not at the end
+    expect(status(w) & 2).toBe(2);
+  });
+  it('a step that ends after the match does not flag an alarm whose time was not inside it', () => {
+    const d = mk('2026-11-27T10:29:55Z'); setA1(d, bcd(0), bcd(0), bcd(3), bcd(27)); d.tick(3600 * 1000); // 03:00:00 on the 27th is before the start
+    expect(status(d) & 1).toBe(0);
+  });
+  it('a match at the second the step starts from is not counted again (the step covers the seconds after it)', () => {
+    const d = mk('2026-11-27T10:29:55Z'); setA1(d, bcd(55), M, M, M); d.tick(1000); expect(status(d) & 1).toBe(0);
+    const e = mk('2026-11-27T10:29:55Z'); setA1(e, bcd(56), M, M, M); e.tick(1000); expect(status(e) & 1).toBe(1);
+  });
+  it('a single long step equals second-by-second stepping for a mid-span match', () => {
+    const a = mk('2026-11-27T10:29:55Z'); const b = mk('2026-11-27T10:29:55Z');
+    setA1(a, bcd(0), bcd(15), bcd(14), M); setA1(b, bcd(0), bcd(15), bcd(14), M);
+    a.tick(5 * 3600 * 1000); run(b, 5 * 3600);
+    expect(status(a) & 1).toBe(status(b) & 1); expect(status(a) & 1).toBe(1);
+  });
+});

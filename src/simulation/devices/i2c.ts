@@ -105,47 +105,53 @@ export class Ds3231 implements I2cDevice {
 
   powered() { return this.supply(); }
 
+  /** Longest single step the clock follows (about 100 years of seconds): a bigger or non-finite dtMs must not hang the simulator or push the Date out of range. */
+  private static readonly MAX_STEP_S = 3.2e9;
+
   tick(dtMs: number) {
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return; // NaN, Infinity and negative steps are ignored
     this.subMs += dtMs;
-    const whole = Math.floor(this.subMs / 1000);
+    const whole = Math.min(Math.floor(this.subMs / 1000), Ds3231.MAX_STEP_S);
+    this.subMs = this.subMs % 1000;
     if (whole > 0) {
-      this.subMs -= whole * 1000;
-      // Alarms are compared every time the time registers update (once per second), so a long step is walked second by second
-      for (let i = 0; i < whole; i++) {
-        this.time = new Date(this.time.getTime() + 1000);
-        this.sync();
-        this.checkAlarms();
+      const from = Math.floor(this.time.getTime() / 1000);
+      this.time = new Date((from + whole) * 1000);
+      this.sync();
+      // Alarms are tested on every once-per-second update, so a match anywhere inside the step sets the flag. This is worked out arithmetically (no walk per second).
+      if (this.alarmMatchesIn(0x07, true, from, from + whole)) this.regs[0x0f] |= 0x01; // A1F
+      if (this.alarmMatchesIn(0x0b, false, from, from + whole)) this.regs[0x0f] |= 0x02; // A2F
+    }
+  }
+
+  /**
+   * DS3231 datasheet, alarm registers: A1 07h-0Ah (seconds, minutes, hours, day/date), A2 0Bh-0Dh (minutes, hours, day/date; matches at seconds 00). A set bit 7 (AxMy) ignores that field.
+   * Is there a second in (fromS, toS] (Unix seconds) at which the alarm matches? Days are scanned for at most 366 of them: every alarm repeats within a year, so a longer step
+   * cannot contain a match that the first 366 days do not.
+   */
+  private alarmMatchesIn(base: number, hasSeconds: boolean, fromS: number, toS: number): boolean {
+    const r = this.regs;
+    const range = (n: number, ok: (v: number) => boolean) => Array.from({ length: n }, (_, v) => v).filter(ok);
+    let i = base;
+    const secs = hasSeconds ? (() => { const g = r[i++]; return range(60, (v) => (g & 0x80) !== 0 || fromBcd(g & 0x7f) === v); })() : [0];
+    const mg = r[i++];
+    const mins = range(60, (v) => (mg & 0x80) !== 0 || fromBcd(mg & 0x7f) === v);
+    // hours: bit 6 = 12 hour mode (bit 5 = PM, bits 4:0 the hour 1-12), else 24 hour mode (bits 5:0)
+    const hg = r[i++];
+    const hours = range(24, (v) => (hg & 0x80) !== 0 || (hg & 0x40 ? (fromBcd(hg & 0x1f) % 12) + (hg & 0x20 ? 12 : 0) : fromBcd(hg & 0x3f)) === v);
+    const dd = r[i];
+    if (!secs.length || !mins.length || !hours.length) return false;
+    const firstDay = Math.floor((fromS + 1) / 86400);
+    const lastDay = Math.min(Math.floor(toS / 86400), firstDay + 365);
+    for (let day = firstDay; day <= lastDay; day++) {
+      const d = new Date(day * 86400000);
+      // day/date: bit 6 = DY/DT, 1 = day of week (1-7, the clock's own day register), 0 = date of month
+      if (!(dd & 0x80) && (dd & 0x40 ? (dd & 0x0f) !== d.getUTCDay() + 1 : fromBcd(dd & 0x3f) !== d.getUTCDate())) continue;
+      for (const h of hours) for (const m of mins) for (const sec of secs) {
+        const t = day * 86400 + h * 3600 + m * 60 + sec;
+        if (t > fromS && t <= toS) return true;
       }
     }
-  }
-
-  /** DS3231 datasheet, alarm registers: A1 07h-0Ah (seconds, minutes, hours, day/date), A2 0Bh-0Dh (minutes, hours, day/date; matches at seconds 00). A set bit 7 (AxMy) ignores that field. */
-  private alarmMatches(base: number, hasSeconds: boolean): boolean {
-    const r = this.regs;
-    const t = this.time;
-    let i = base;
-    const bcdField = (reg: number, current: number) => (reg & 0x80) !== 0 || fromBcd(reg & 0x7f) === current;
-    if (hasSeconds) { if (!bcdField(r[i++], t.getUTCSeconds())) return false; }
-    else if (t.getUTCSeconds() !== 0) return false;
-    if (!bcdField(r[i++], t.getUTCMinutes())) return false;
-    // hours: bit 6 = 12 hour mode (bit 5 = PM, bits 4:0 the hour 1-12), else 24 hour mode (bits 5:0)
-    const hr = r[i++];
-    if (!(hr & 0x80)) {
-      const h = hr & 0x40 ? (fromBcd(hr & 0x1f) % 12) + (hr & 0x20 ? 12 : 0) : fromBcd(hr & 0x3f);
-      if (h !== t.getUTCHours()) return false;
-    }
-    // day/date: bit 6 = DY/DT, 1 = day of week (1-7, the clock's own day register), 0 = date of month
-    const dd = r[i];
-    if (!(dd & 0x80)) {
-      if (dd & 0x40) { if ((dd & 0x0f) !== t.getUTCDay() + 1) return false; }
-      else if (fromBcd(dd & 0x3f) !== t.getUTCDate()) return false;
-    }
-    return true;
-  }
-
-  private checkAlarms() {
-    if (this.alarmMatches(0x07, true)) this.regs[0x0f] |= 0x01; // A1F
-    if (this.alarmMatches(0x0b, false)) this.regs[0x0f] |= 0x02; // A2F
+    return false;
   }
 
   private sync() {
