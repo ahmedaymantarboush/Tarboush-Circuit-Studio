@@ -2401,6 +2401,15 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "ADC map for the classic ESP32: GPIO32 to GPIO39 = ADC1 (CH4, CH5, CH6, CH7, CH0, CH1, CH2, CH3), ADC2: GPIO4 CH0, GPIO0 CH1, GPIO2 CH2, GPIO15 CH3, GPIO13 CH4, GPIO12 CH5, GPIO14 CH6, GPIO27 CH7, GPIO25 CH8 (DAC), GPIO26 CH9 (DAC); GPIO34 to GPIO39 input only. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "MicroPython ESP32 port machine_adc.c",
+      "url": "https://github.com/micropython/micropython/blob/master/ports/esp32/machine_adc.c",
+      "licence": "MIT",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Read mp_machine_adc_make_new: ADC(pin) searches the ADC blocks for the GPIO and raises ValueError(invalid pin) when none has it. Repo LICENSE is the MIT licence (Copyright (c) 2013-2026 Damien P. George, https://github.com/micropython/micropython/blob/master/LICENSE, opened 2026-11-27). Behaviour referenced only, nothing copied. Opened 2026-11-27."
     }
+
   ]
 }

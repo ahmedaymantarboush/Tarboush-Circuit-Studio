@@ -6125,8 +6125,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'PWM':
         return { __pyPwm: Number(args[0]?.__pyPin ?? args[0] ?? 2) };
-      case 'ADC':
-        return { __pyAdc: Number(args[0]?.__pyPin ?? args[0] ?? 0) };
+      case 'ADC': {
+        const adcPin = Number(args[0]?.__pyPin ?? args[0] ?? 0);
+        // ESP32 port machine_adc.c: ADC(pin) raises ValueError("invalid pin") when the pin has no ADC channel. The simulator cannot stop the program here, so it says so once and the ADC then reads nothing (-1 is no pin).
+        const espFamily = (this.boardDef.family === 'esp-xtensa' || this.boardDef.family === 'esp-riscv') && !this.isEsp8266();
+        if (espFamily && args[0]?.__pyPin !== undefined && !this.boardDef.pins.some((p) => p.gpioNumber === adcPin && p.adcChannel !== undefined)) {
+          return this.libcFail('ADC', `ADC(Pin(${adcPin})): GPIO${adcPin} has no ADC channel on ${this.boardDef.name}, so real MicroPython raises ValueError: invalid pin and the program would stop; the ADC reads 0 here`, { __pyAdc: -1 });
+        }
+        return { __pyAdc: adcPin };
+      }
       case 'NeoPixel':
         return { __neopixel: true, count: Number(args[1] ?? 8) };
 

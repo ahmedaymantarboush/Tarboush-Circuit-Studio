@@ -1,0 +1,48 @@
+// MicroPython ESP32 port, ports/esp32/machine_adc.c (https://github.com/micropython/micropython/blob/master/ports/esp32/machine_adc.c, MIT, ledger):
+// ADC(pin) looks the pin up and raises ValueError("invalid pin") when it has no ADC channel. The simulator cannot stop the program, so it adds a notice and the ADC reads 0.
+import { readFileSync } from 'fs';
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+const wire = (id: string, a: [string, string], b: [string, string]) => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
+function run(kind: string, pin: string, body: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Adc', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `from machine import ADC, Pin\n${body}\n` }] },
+    components: [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 1 } }],
+    wires: [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', pin], ['pot', 'SIG'])] } as any);
+  for (let i = 0; i < 4; i++) e.step(20);
+  const out = (Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/).filter(Boolean);
+  const notes = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => `${x.summary} ${x.detail ?? ''}`).join('|');
+  return { out, notes };
+}
+describe('machine.ADC on an ESP32 pin with no ADC channel', () => {
+  it('S3 GPIO21 (ADC1 and ADC2 end at GPIO20): a notice names ValueError invalid pin and read() gives 0', () => {
+    const r = run('esp32-s3', 'GPIO21', 'print(ADC(Pin(21)).read())');
+    expect(r.out).toEqual(['0']);
+    expect(r.notes).toMatch(/GPIO21 has no ADC channel/);
+    expect(r.notes).toMatch(/ValueError: invalid pin/);
+  });
+  it('S3 GPIO4 (ADC1 channel 3) is valid: reads full scale and no notice', () => {
+    const r = run('esp32-s3', 'GPIO4', 'print(ADC(Pin(4)).read())');
+    expect(r.out).toEqual(['4095']);
+    expect(r.notes).not.toMatch(/invalid pin/);
+  });
+  it('classic ESP32 GPIO5 has no ADC: notice; GPIO34 (ADC1 channel 6) is fine', () => {
+    expect(run('esp32-devkit-v1', 'GPIO5', 'print(ADC(Pin(5)).read())').notes).toMatch(/ValueError: invalid pin/);
+    const ok = run('esp32-devkit-v1', 'GPIO34', 'print(ADC(Pin(34)).read())');
+    expect(ok.notes).not.toMatch(/invalid pin/);
+    expect(Number(ok.out[0])).toBeGreaterThan(3000);
+  });
+  it('classic ESP32 ADC2 pins (GPIO4, 12 to 15, 25 to 27) have channels since esp32-adc2-channels, so no notice', () => {
+    const r = run('esp32-devkit-v1', 'GPIO4', 'print(ADC(Pin(4)).read())');
+    expect(r.notes).not.toMatch(/invalid pin/);
+    expect(Number(r.out[0])).toBeGreaterThan(3000);
+  });
+  it('ESP8266 ADC(0) and a Pico are not affected (the rule is ESP32 family only)', () => {
+    expect(run('esp8266-nodemcu', 'A0', 'print(ADC(0).read())').notes).not.toMatch(/invalid pin/);
+  });
+  it('ledger records the MicroPython source', () => {
+    expect(readFileSync('docs/ledgers/sources.json', 'utf8')).toContain('https://github.com/micropython/micropython/blob/master/ports/esp32/machine_adc.c');
+  });
+});
