@@ -8,7 +8,7 @@ import { EGYPTIAN_ONLY } from './helpers/egyptian';
 
 vi.mock('../services/datasheetService', async (orig) => ({
   ...(await orig<typeof import('../services/datasheetService')>()),
-  searchDatasheetOnline: vi.fn(async (q: string) => ({ query: q, summary: 'Tiny test chip.', specs: { Supply: '3.3V' }, hits: [{ source: 'Test', title: 'Doc', url: 'https://example.com/a.pdf', embedUrl: 'https://example.com/e' }], fetchedOnline: true })),
+  searchDatasheetOnline: vi.fn(async (q: string) => ({ query: q, summary: 'Tiny test chip.', specs: { Supply: '3.3V' }, errorNote: 'Note: "quoted".', hits: [{ source: 'Test', title: 'Doc "A".', subtitle: 'Sub (rev. B).', url: 'https://example.com/a.pdf', embedUrl: 'https://example.com/e' }], fetchedOnline: true })),
 }));
 import { DatasheetModal } from '../components/DatasheetModal';
 import { ComponentStudioModal } from '../components/ComponentStudioModal';
@@ -36,6 +36,10 @@ describe('studio strings', () => {
     const diff = keys.filter((k) => SMSA[k] !== SAR[k]).length;
     expect(diff / keys.length).toBeGreaterThan(0.6);
   });
+  it('MSA says صمام ثنائي for diode', () => { expect(SMSA.bDiode).toContain('صمام ثنائي'); });
+  it('the Egyptian-only list catches the words QA named', () => {
+    for (const w of ['هات', 'اتملا', 'بنجيب', 'بندوّر', 'املا']) expect(`x ${w} y`).toMatch(EGYPTIAN_ONLY);
+  });
   it('makeST picks the right table and fills values', () => {
     expect(makeST('EN')('pins', 3)).toBe('Pins (3)');
     expect(makeST('AR')('pins', 3)).toBe(SAR.pins.replace('{0}', '3'));
@@ -61,6 +65,13 @@ describe('windows follow the UI language', () => {
       expect(h.querySelector('.modal-card')?.getAttribute('dir')).toBe(lang === 'EN' ? null : 'rtl');
       if (lang !== 'EN') { expect(txt).not.toContain('Component Name'); expect(txt).not.toContain('Save Component'); }
       expect((h.querySelector('input[placeholder="https://..."]') as HTMLInputElement).dir).toBe('ltr');
+      expect((h.querySelector('textarea') as HTMLTextAreaElement).dir).toBe('auto');
+      const pinId = h.querySelector(`input[placeholder="${T.pinId}"]`) as HTMLInputElement;
+      expect(pinId, 'pin id placeholder is translated').toBeTruthy(); expect(pinId.dir).toBe('ltr');
+      expect((h.querySelector(`input[placeholder="${T.pinLabel}"]`) as HTMLInputElement).dir).toBe('ltr');
+      const cats = [...h.querySelectorAll('select')][0].textContent ?? '';
+      expect(cats).toContain(T.catPassives); expect(cats).toContain(T.catCustom);
+      if (lang !== 'EN') expect(cats).not.toContain('Sensors');
     });
     it(`Datasheet window in ${lang}`, async () => {
       const h = await mount(<DatasheetModal initialQuery="TST1" lang={lang} onClose={() => {}} onCreateComponentFromDatasheet={() => {}} />);
@@ -69,6 +80,13 @@ describe('windows follow the UI language', () => {
       expect(txt).toContain(T.dsDocs.replace('{0}', '1')); expect(txt).toContain(T.dsOpen); expect(txt).toContain(T.dsPreview);
       expect((h.querySelector('input.input') as HTMLInputElement).placeholder).toBe(T.dsSearchPh);
       expect(h.querySelector('p')?.getAttribute('dir')).toBe('ltr');
+      // every English datasheet text (source chip, title, subtitle, note, spec chip) is LTR English inside the RTL card
+      for (const needle of ['Test', 'Doc "A".', 'Sub (rev. B).', 'Note: "quoted".', 'Supply: ']) {
+        const el = [...h.querySelectorAll('span,div')].find((e) => e.children.length === 0 && (e.textContent ?? '').startsWith(needle));
+        expect(el, needle).toBeTruthy();
+        expect(el!.closest('[dir="ltr"]'), needle).toBeTruthy();
+        expect(el!.closest('[lang="en"]'), needle).toBeTruthy();
+      }
       if (lang !== 'EN') expect(txt).not.toContain('Fetch from Internet');
     });
   }

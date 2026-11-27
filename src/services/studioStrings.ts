@@ -20,6 +20,7 @@ export const SEN = {
   reset: 'Reset to Built-in Default', save: 'Save Component to Studio',
   stQuerying: 'Querying online datasheet index…', stFilled: 'Auto-filled datasheet & specs from the internet!', stLoadedLink: 'Loaded verified datasheet link & specs.',
   stJsonOk: 'Loaded component JSON.', stJsonBad: 'Invalid component JSON file.',
+  catPassives: 'Passives & Power', catSemi: 'Semiconductors & Analog ICs', catLed: 'LEDs & Lighting', catDisplays: 'Displays', catSwitches: 'Switches & Inputs', catSensors: 'Sensors', catMotors: 'Motors & Actuators', catLogic: 'Logic, Memory & Expanders', catWireless: 'Wireless, RFID & Comms', catProto: 'Prototyping & Instruments', catCustom: 'Custom',
   // Simulation behavior list
   bResistor: 'SPICE Resistor / Load', bCapacitor: 'SPICE Capacitor', bDiode: 'SPICE Diode', bLed: 'LED / Optical Indicator', bPush: 'Momentary Pushbutton',
   bToggle: 'Toggle Switch', bAnalog: 'Interactive Analog / Digital Sensor', bI2c: 'I2C Virtual Peripheral (Custom Hex Addr)', bSpi: 'SPI Virtual Peripheral',
@@ -41,6 +42,7 @@ export const SAR: Record<SKey, string> = {
   reset: 'رجّع الافتراضي الأصلي', save: 'احفظ القطعة في الاستوديو',
   stQuerying: 'بندوّر في فهرس الداتاشيت على النت…', stFilled: 'اتملا الداتاشيت والمواصفات من النت!', stLoadedLink: 'اتحمّل لينك داتاشيت موثوق والمواصفات.',
   stJsonOk: 'اتحمّل ملف JSON بتاع القطعة.', stJsonBad: 'ملف JSON بتاع القطعة مش صحيح.',
+  catPassives: 'مقاومات ومكثفات وطاقة', catSemi: 'أشباه موصلات وشرائح أنالوج', catLed: 'LED وإضاءة', catDisplays: 'شاشات', catSwitches: 'مفاتيح ومدخلات', catSensors: 'سنسورات', catMotors: 'موتورات ومحرّكات', catLogic: 'منطق وذاكرة وموسّعات', catWireless: 'لاسلكي وRFID واتصالات', catProto: 'تجارب وأجهزة قياس', catCustom: 'مخصص',
   bResistor: 'مقاومة / حِمل (SPICE)', bCapacitor: 'مكثّف (SPICE)', bDiode: 'دايود (SPICE)', bLed: 'LED / مؤشر ضوئي', bPush: 'زرار ضغط لحظي',
   bToggle: 'مفتاح تشغيل/إيقاف', bAnalog: 'سنسور أنالوج / ديجيتال تفاعلي', bI2c: 'جهاز I2C افتراضي (عنوان Hex تحدده)', bSpi: 'جهاز SPI افتراضي',
   bUart: 'جهاز UART تسلسلي', bLogic: 'دايرة منطقية ديجيتال (IC)', bServo: 'سيرفو / محرّك', bReg: 'منظّم جهد', bCustom: 'معادلة منطقية مخصصة (OUT = ...)',
@@ -61,7 +63,8 @@ export const SMSA: Record<SKey, string> = {
   reset: 'استعادة الإعداد الافتراضي الأصلي', save: 'حفظ القطعة في الاستوديو',
   stQuerying: 'جارٍ البحث في فهرس أوراق البيانات على الإنترنت…', stFilled: 'تمت تعبئة ورقة البيانات والمواصفات من الإنترنت!', stLoadedLink: 'تم تحميل رابط ورقة بيانات موثوق والمواصفات.',
   stJsonOk: 'تم تحميل ملف JSON الخاص بالقطعة.', stJsonBad: 'ملف JSON الخاص بالقطعة غير صالح.',
-  bResistor: 'مقاومة / حِمل (SPICE)', bCapacitor: 'مكثّف (SPICE)', bDiode: 'ثنائي (SPICE)', bLed: 'LED / مؤشر ضوئي', bPush: 'زر ضغط لحظي',
+  catPassives: 'العناصر السلبية والطاقة', catSemi: 'أشباه الموصلات والدارات المتكاملة التماثلية', catLed: 'LED والإضاءة', catDisplays: 'شاشات العرض', catSwitches: 'المفاتيح والمدخلات', catSensors: 'المستشعرات', catMotors: 'المحركات والمشغّلات', catLogic: 'المنطق والذاكرة والموسّعات', catWireless: 'اللاسلكي وRFID والاتصالات', catProto: 'النماذج الأولية وأجهزة القياس', catCustom: 'مخصص',
+  bResistor: 'مقاومة / حِمل (SPICE)', bCapacitor: 'مكثّف (SPICE)', bDiode: 'صمام ثنائي (SPICE)', bLed: 'LED / مؤشر ضوئي', bPush: 'زر ضغط لحظي',
   bToggle: 'مفتاح تبديل', bAnalog: 'مستشعر تماثلي / رقمي تفاعلي', bI2c: 'جهاز I2C افتراضي (عنوان Hex يحدده المستخدم)', bSpi: 'جهاز SPI افتراضي',
   bUart: 'جهاز UART تسلسلي', bLogic: 'دارة منطقية رقمية (IC)', bServo: 'سيرفو / مشغّل', bReg: 'منظّم جهد', bCustom: 'معادلة منطقية مخصصة (OUT = ...)',
 };

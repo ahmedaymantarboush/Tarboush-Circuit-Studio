@@ -96,7 +96,7 @@ export const DatasheetModal: React.FC<Props> = ({
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--syn-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
                       <BookOpen size={15} color="#FF9852" />
-                      {result.query}
+                      <span dir="ltr" lang="en">{result.query}</span>
                       {result.fetchedOnline ? (
                         <span className="chip chip-green">{t('dsLive')}</span>
                       ) : (
@@ -105,7 +105,7 @@ export const DatasheetModal: React.FC<Props> = ({
                     </div>
                     <p dir="ltr" lang="en" style={{ margin: '8px 0', color: 'var(--syn-text)', lineHeight: 1.5, textAlign: isAr(lang) ? 'right' : undefined }}>{result.summary}</p>
                     {result.errorNote && (
-                      <div style={{ fontSize: 11, color: 'var(--syn-warn)' }}>{result.errorNote}</div>
+                      <div dir="ltr" lang="en" style={{ fontSize: 11, color: 'var(--syn-warn)', textAlign: isAr(lang) ? 'right' : undefined }}>{result.errorNote}</div>
                     )}
                   </div>
                   <button
@@ -128,6 +128,8 @@ export const DatasheetModal: React.FC<Props> = ({
                     {Object.entries(result.specs).map(([k, v]) => (
                       <div
                         key={k}
+                        dir="ltr"
+                        lang="en"
                         style={{
                           background: 'var(--code-bg)',
                           border: '1px solid var(--border)',
@@ -164,10 +166,10 @@ export const DatasheetModal: React.FC<Props> = ({
                     }}
                   >
                     <div>
-                      <span className="chip" style={{ marginBottom: 4 }}>{hit.source}</span>
-                      <div style={{ fontWeight: 600, fontSize: 12.5 }}>{hit.title}</div>
+                      <span className="chip" dir="ltr" lang="en" style={{ marginBottom: 4 }}>{hit.source}</span>
+                      <div dir="ltr" lang="en" style={{ fontWeight: 600, fontSize: 12.5, textAlign: isAr(lang) ? 'right' : undefined }}>{hit.title}</div>
                       {hit.subtitle && (
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{hit.subtitle}</div>
+                        <div dir="ltr" lang="en" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2, textAlign: isAr(lang) ? 'right' : undefined }}>{hit.subtitle}</div>
                       )}
                     </div>
                     <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>

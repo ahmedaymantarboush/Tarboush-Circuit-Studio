@@ -64,6 +64,12 @@ const BEHAVIOR_OPTIONS: Array<{ value: BehaviorModelType; label: SKey }> = [
   { value: 'custom-logic', label: 'bCustom' },
 ];
 
+const CATEGORY_KEY: Record<string, SKey> = {
+  'Passives & Power': 'catPassives', 'Semiconductors & Analog ICs': 'catSemi', 'LEDs & Lighting': 'catLed', Displays: 'catDisplays',
+  'Switches & Inputs': 'catSwitches', Sensors: 'catSensors', 'Motors & Actuators': 'catMotors', 'Logic, Memory & Expanders': 'catLogic',
+  'Wireless, RFID & Comms': 'catWireless', 'Prototyping & Instruments': 'catProto', Custom: 'catCustom',
+};
+
 const PIN_TYPES: PinType[] = [
   'vcc',
   'gnd',
@@ -252,7 +258,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   onChange={(e) => setDraft({ ...draft, category: e.target.value as ComponentCategory })}
                 >
                   {COMPONENT_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                    <option key={c} value={c}>{CATEGORY_KEY[c] ? t(CATEGORY_KEY[c]) : c}</option>
                   ))}
                 </select>
               </div>
@@ -322,6 +328,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('desc')}</label>
               <textarea
                 className="input"
+                dir="auto"
                 rows={2}
                 value={draft.description}
                 onChange={(e) => setDraft({ ...draft, description: e.target.value })}
