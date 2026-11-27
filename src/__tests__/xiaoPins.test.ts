@@ -55,10 +55,10 @@ describe.each(HEADERS)('%s header (Seeed pinout sheet)', (kind, left, right) => 
 
 describe('XIAO ESP32-C3: analog pins, strapping pins and the missing user LED', () => {
   const k = 'xiao-esp32c3';
-  it('ADC channels: D0-D2 are ADC1 channels 2, 3 and 4; D3 is ADC2 channel 0', () => {
+  it('ADC channels: D0-D2 are ADC1 channels 2, 3 and 4; D3 is ADC2 channel 0, stored as 10 (10 plus the channel, ESP-IDF table)', () => {
     const got: Record<number, number> = {};
     for (const p of defOf(k).pins) if (p.adcChannel !== undefined) got[p.gpioNumber!] = p.adcChannel;
-    expect(got).toEqual({ 2: 2, 3: 3, 4: 4, 5: 0 });
+    expect(got).toEqual({ 2: 2, 3: 3, 4: 4, 5: 10 });
   });
   it('the board has no user LED: the Seeed wiki says there is no LED_BUILTIN and the pinout sheet shows only CHARGE_LED', () => {
     expect(defOf(k).builtInLedGpio).toBeUndefined();

@@ -1158,7 +1158,7 @@ const xiaoS3Layout = xiaoLayout(
 // not pick the boot mode at all, it only wants a pull-up against glitches (datasheet v2.5 Table 3-3 and note 2). GPIO9 is the BOOT pad.
 // The board has no user LED (wiki: no LED_BUILTIN; the pinout sheet shows only CHARGE_LED).
 const xiaoC3Layout = xiaoLayout(
-  [[2, 'adc', 2, 'Strapping pin: does not pick the boot mode, but pull it up (datasheet Table 3-3 note 2)'], [3, 'adc', 3], [4, 'adc', 4], [5, 'adc', 0], [6, 'i2c_sda'], [7, 'i2c_scl'], [21, 'uart_tx']],
+  [[2, 'adc', 2, 'Strapping pin: does not pick the boot mode, but pull it up (datasheet Table 3-3 note 2)'], [3, 'adc', 3], [4, 'adc', 4], [5, 'adc', 10], [6, 'i2c_sda'], [7, 'i2c_scl'], [21, 'uart_tx']],
   [[10, 'spi_mosi', 'D10'], [9, 'spi_miso', 'D9', undefined, 'Boot strapping pin: LOW at reset enters download mode'], [8, 'spi_sck', 'D8', undefined, 'Strapping pin: must be HIGH to enter download mode; also controls ROM messages'], [20, 'uart_rx', 'D7']]
 );
 const xiaoC6Layout = xiaoLayout(
@@ -1511,7 +1511,7 @@ const esp32C3DevKitLayout = dualHeaderPins(
     { id: 'GND8', label: 'GND', type: 'gnd' },
     { id: 'GPIO7', label: 'GPIO7/CS', type: 'spi_cs', gpio: 7 },
     { id: 'GPIO6', label: 'GPIO6/MOSI', type: 'spi_mosi', gpio: 6 },
-    { id: 'GPIO5', label: 'GPIO5/MISO', type: 'spi_miso', gpio: 5 },
+    { id: 'GPIO5', label: 'GPIO5/MISO', type: 'spi_miso', gpio: 5, adc: 10 },
     { id: 'GPIO4', label: 'GPIO4/SCK', type: 'spi_sck', gpio: 4, adc: 4 },
     { id: 'GND9', label: 'GND', type: 'gnd' },
     { id: 'GPIO18', label: 'GPIO18/D-', type: 'gpio', gpio: 18 },
@@ -1535,7 +1535,7 @@ const esp32C3SuperMiniLayout = dualHeaderPins(
     { id: 'GPIO0', label: 'GPIO0/A0', type: 'adc', gpio: 0, adc: 0 },
   ],
   [
-    { id: 'GPIO5', label: 'GPIO5/MISO', type: 'spi_miso', gpio: 5 },
+    { id: 'GPIO5', label: 'GPIO5/MISO', type: 'spi_miso', gpio: 5, adc: 10 },
     { id: 'GPIO6', label: 'GPIO6/MOSI', type: 'spi_mosi', gpio: 6 },
     { id: 'GPIO7', label: 'GPIO7/CS', type: 'spi_cs', gpio: 7 },
     { id: 'GPIO8', label: 'GPIO8/SDA/LED', type: 'i2c_sda', gpio: 8, strappingNote: 'Must not be pulled LOW at boot' },
