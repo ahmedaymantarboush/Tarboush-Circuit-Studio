@@ -63,8 +63,8 @@ describe('GitHub panel Arabic strings', () => {
       vcs: { status: vi.fn(() => ok({ branch: 'main', files: [{ path: 'a.ino', state: 'modified' }] })), branches: vi.fn(() => ok({ current: 'main', branches: ['main'] })), diff: vi.fn(), clone: vi.fn(), commit: vi.fn(), checkout: vi.fn(), pull: vi.fn(), push: vi.fn() },
     };
     const h = mount('AR'); await flush();
-    expect(h.textContent).toMatch(/اربط جيت هاب/); expect(h.textContent).not.toMatch(/Connect GitHub/);
-    expect((h.querySelector('[aria-label="رمز جيت هاب"]') as HTMLInputElement).dir).toBe('ltr');
+    expect(h.textContent).toMatch(/اربط GitHub/); expect(h.textContent).not.toMatch(/Connect GitHub/);
+    expect((h.querySelector('[aria-label="رمز GitHub"]') as HTMLInputElement).dir).toBe('ltr');
     await act(async () => { [...h.querySelectorAll('button')].find((b) => /اختار مجلد/.test(b.textContent ?? ''))!.click(); }); await flush();
     expect(h.textContent).toMatch(/اتعدّل/); expect(h.textContent).toContain('a.ino');
     expect((h.querySelector('[aria-label="رابط المستودع"]') as HTMLInputElement).dir).toBe('ltr');
