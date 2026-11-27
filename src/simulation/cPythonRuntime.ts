@@ -2539,6 +2539,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     this.intBits = this.boardDef.family === 'avr8' ? 16 : 32;
     if (this.boardDef.kind === 'ch32v003-dev') this.adcReadBits = 10; // openwch variant_CH32V003F4.h: #define ADC_RESOLUTION 10; wiring_analog.h: analogRead default is 10 bits (0..1023); the chip has one 10-bit ADC
+    if (this.boardDef.kind === 'arduino-uno-r4-wifi') this.adcReadBits = 10; // ArduinoCore-renesas cores/arduino/analog.cpp: static int _analogRequestedReadResolution = 10
     if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
     // analogRead scale each Arduino core starts with (analogReadResolution() changes it): STM32duino pins_arduino.h '#ifndef ADC_RESOLUTION / #define ADC_RESOLUTION 10'
     // (no variant of the catalog's STM32 boards redefines it), Teensy 4 analog.c 'analog_config_bits = 10', Adafruit nRF52 wiring_analog_nRF52.c 'readResolution = 10',
