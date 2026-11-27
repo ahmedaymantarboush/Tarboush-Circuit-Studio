@@ -3700,6 +3700,56 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return undefined;
   }
 
+  /** micro:bit MicroPython pin methods. Bad calls are refused: the pin is left as it was, a Sim notice says why, and nothing non-finite reaches the solver. */
+  private microbitPinMethod(obj: any, method: string, args: any[]): any {
+    const n: number = obj.__pyPin;
+    const name = obj.__mbMissing !== undefined ? `pin${obj.__mbMissing}` : `pin${n}`;
+    const refuse = (why: string): 0 => {
+      const key = `mb:${name}.${method}:${why}`;
+      if (!this.unsupportedSeen.has(key)) {
+        this.unsupportedSeen.add(key);
+        this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}.${method}() was refused`, detail: `${why}. The pin was left unchanged and the call returned 0. On a real micro:bit this raises an error.` });
+      }
+      return 0;
+    };
+    if (obj.__mbMissing !== undefined) return refuse(`${name} is not an edge-connector pin of ${this.boardDef.name}`);
+    const analogPin = this.boardDef.pins.some((p) => p.gpioNumber === n && p.adcChannel !== undefined);
+    const arity = (want: number) => (args.length === want ? true : (refuse(`${method}() takes ${want} argument${want === 1 ? '' : 's'}, ${args.length} given`), false));
+    switch (method) {
+      case 'read_digital':
+        if (!arity(0)) return 0;
+        // like Pin(n, Pin.IN): reading puts the pin in input mode, so what a wire carries is what is read
+        this.setGpioState(n, { mode: 'input', digitalHigh: false, pwmDuty: 0 });
+        return this.readGpioDigital(n);
+      case 'read_analog':
+        if (!arity(0)) return 0;
+        if (!analogPin) return refuse(`${name} has no analog input (analog pins: pin0 to pin4 and pin10)`);
+        this.setGpioState(n, { mode: 'input', digitalHigh: false, pwmDuty: 0 });
+        return this.scaleAdcBits(this.readAnalogRaw12(n), 10); // micro:bit MicroPython: 0..1023
+      case 'write_digital': {
+        if (!arity(1)) return 0;
+        const v = args[0];
+        const bit = v === true ? 1 : v === false ? 0 : typeof v === 'number' && (v === 0 || v === 1) ? v : -1;
+        if (bit < 0) return refuse('write_digital() takes 0, 1, True or False');
+        this.setGpioState(n, { mode: 'output', digitalHigh: bit === 1, pwmDuty: bit });
+        return 0;
+      }
+      case 'write_analog': {
+        if (!arity(1)) return 0;
+        const v = args[0];
+        if (typeof v !== 'number') return refuse('write_analog() takes a number from 0 to 1023');
+        if (!Number.isFinite(v)) return refuse('write_analog() got a value that is not finite');
+        if (!Number.isInteger(v)) return refuse('write_analog() takes a whole number from 0 to 1023');
+        if (v < 0 || v > 1023) return refuse('write_analog() takes a value from 0 to 1023');
+        if (!analogPin) return refuse(`${name} has no analog output (analog pins: pin0 to pin4 and pin10)`);
+        this.mpyPwmDuty({ __pyPwm: n }, v / 1023);
+        return 0;
+      }
+      default:
+        return refuse(`${method}() is not modelled`);
+    }
+  }
+
   private mpyPwmDuty(pwm: any, frac: number): void {
     pwm.duty = Math.max(0, Math.min(1, frac));
     this.setGpioState(pwm.__pyPwm, { mode: 'pwm', digitalHigh: pwm.duty >= 0.5, pwmDuty: pwm.duty });
@@ -4155,6 +4205,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.isMicrobit()) {
       const mb = /^pin(\d+)$/.exec(name);
       if (mb && this.boardDef.pins.some((p) => p.gpioNumber === Number(mb[1]))) return { __pyPin: Number(mb[1]), __mbPin: true };
+      if (mb) return { __pyPin: INVALID_PIN, __mbPin: true, __mbMissing: Number(mb[1]) }; // pin99: every method on it says so (see invokeMethod)
     }
     if (PIN_NAME_RE.test(name) && this.boardDef.family !== 'avr8') {
       this.eepromNote(`pin-name-${name}`, `${name} is not a pin on ${this.boardDef.name}`, `The sketch used ${name}, which this board does not have. The simulator treats it as an invalid pin (-2), so nothing is driven or read. Use one of the pin names printed on the board.`);
@@ -5915,6 +5966,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case '_delay_ms':
       case 'HAL_Delay':
         throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
+      case 'sleep': // micro:bit MicroPython (from microbit import *): sleep(ms)
+        if (this.isMicrobit() && this.languageMode === 'micropython') throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 0))));
+        return undefined;
+      case 'running_time':
+        if (this.isMicrobit() && this.languageMode === 'micropython') return Math.round(this.simTimeMs);
+        return undefined;
       case 'delayMicroseconds':
       case '_delay_us':
         throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10) / 1000)));
@@ -7084,12 +7141,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (args.length === 0) return this.mpyPinLevel(obj.__pyPin);
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: Boolean(args[0]), pwmDuty: args[0] ? 1 : 0 });
           return 0;
-        case 'read_analog': case 'read_digital': case 'write_digital': case 'write_analog':
+        case 'read_analog': case 'read_digital': case 'write_digital': case 'write_analog': case 'is_touched': case 'set_pull': case 'get_pull': case 'get_mode': case 'set_analog_period': case 'set_analog_period_microseconds': case 'read_pulse_high': case 'read_pulse_low':
           if (!obj.__mbPin) return this.libcFail(`Pin.${method}`, `Pin.${method}() is a micro:bit method; machine.Pin has no ${method}(), so it returned 0 and did nothing`, 0);
-          if (method === 'read_analog') return this.scaleAdcBits(this.readAnalogRaw12(obj.__pyPin), 10); // micro:bit MicroPython: 0..1023
-          if (method === 'read_digital') return this.mpyPinLevel(obj.__pyPin);
-          if (method === 'write_digital') { this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: Boolean(args[0]), pwmDuty: args[0] ? 1 : 0 }); return 0; }
-          this.mpyPwmDuty({ __pyPwm: obj.__pyPin }, Math.max(0, Math.min(1023, Number(args[0]))) / 1023); return 0; // write_analog: 0..1023
+          return this.microbitPinMethod(obj, method, args);
         case 'on': case 'high':
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: true, pwmDuty: 1 });
           return 0;
