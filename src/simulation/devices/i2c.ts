@@ -551,6 +551,8 @@ export class Pn532 implements I2cDevice {
   readonly label = 'PN532';
   private out: number[] = [];
   private tagMem: Uint8Array | null = null;
+  /** Application-level syntax error frame, manual 6.2.1.5: 00 00 FF 01 FF 7F 81 00. */
+  private static readonly ERROR_FRAME = [0x00, 0x00, 0xff, 0x01, 0xff, 0x7f, 0x81, 0x00];
 
   constructor(private tag: () => { uid: string; ndefText: string } | null, private supply: () => boolean = () => true) {}
   powered() { return this.supply(); }
@@ -577,8 +579,16 @@ export class Pn532 implements I2cDevice {
   private respond(cmd: number, args: number[]): number[] {
     switch (cmd) {
       case 0x02: return this.frame([0xd5, 0x03, 0x32, 0x01, 0x06, 0x07]); // IC=PN532, Ver 1.6, support 0x07
-      case 0x14: return this.frame([0xd5, 0x15]); // SAMConfiguration
-      case 0x32: return this.frame([0xd5, 0x33]); // RFConfiguration
+      case 0x14: { // SAMConfiguration (manual 7.2.10): Mode 1..4, Timeout mandatory in Virtual Card (mode 2)
+        const mode = args[0];
+        if (mode === undefined || mode < 1 || mode > 4 || (mode === 2 && args[1] === undefined)) return Pn532.ERROR_FRAME;
+        return this.frame([0xd5, 0x15]);
+      }
+      case 0x32: { // RFConfiguration (manual 7.3.1): CfgItem 0x00, 0x03, 0x06..0x09 and >0x0D are syntax errors
+        const item = args[0];
+        if (item === undefined || item === 0x00 || item === 0x03 || (item >= 0x06 && item <= 0x09) || item > 0x0d) return Pn532.ERROR_FRAME;
+        return this.frame([0xd5, 0x33]);
+      }
       case 0x4a: {
         const t = this.tag();
         if (!t || args[1] !== 0x00) return this.frame([0xd5, 0x4b, 0x00]);
@@ -588,7 +598,9 @@ export class Pn532 implements I2cDevice {
       }
       case 0x40: {
         const mem = this.tagMem;
-        if (!mem || !this.tag()) return this.frame([0xd5, 0x41, 0x27]); // 0x27: wrong state / no target
+        // 0x27: unknown target number or no target listed (manual 7.3.8); the only logical number handed out is 1
+        if (!mem || (args[0] & 0x3f) !== 0x01) return this.frame([0xd5, 0x41, 0x27]);
+        if (!this.tag()) return this.frame([0xd5, 0x41, 0x01]); // 0x01: the target has not answered (Table 13)
         const op = args[1];
         const page = args[2];
         if (op === 0x30) {
@@ -604,7 +616,7 @@ export class Pn532 implements I2cDevice {
         }
         return this.frame([0xd5, 0x41, 0x01]);
       }
-      default: return this.frame([0xd5, cmd + 1]);
+      default: return Pn532.ERROR_FRAME; // unsupported command: syntax error frame (manual 6.2.1.5)
     }
   }
 
