@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, setRunnerEngine, safeFallbackBoard } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomFallback, setRunnerEngine, safeFallbackBoard } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -760,6 +760,7 @@ export function createBoardRunner(
         if (r) { setRunnerEngine(r, 'esp32sim'); return r; }
       } catch { /* fall through */ }
     }
+    if (boardDef.kind.startsWith('esp32')) noticeEsp32RomFallback(board, boardDef, callbacks);
     if (boardDef.family === 'avr8') {
       return new Avr8HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }

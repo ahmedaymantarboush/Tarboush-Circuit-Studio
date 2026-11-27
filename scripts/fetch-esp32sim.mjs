@@ -19,7 +19,7 @@ const ROM_HELP = `esp32sim mask ROMs (Espressif esp-rom-elfs, Apache-2.0; never 
   Checked before anything is used: archive size cap and SHA-256, bounded unpack, then each file's size, SHA-256 and ELF structure,
   all against the values pinned in engines/esp32sim/pin.json. Hosts: github.com and GitHub release asset hosts, https only.
   Installed to: <dest>/roms (default desktop/vendor/esp32sim/roms), replaced atomically; a failed run leaves the old install.
-  ROMs are not used by the app yet (the ESP32-S3 and classic boards still run on the built-in interpreter).`;
+  The desktop app uses the ESP32-S3 ROM for an ESP32-S3 board that has a merged flash image loaded. The classic ESP32 ROM is not used by the app yet.`;
 if (process.argv.includes('--help') || process.argv.includes('-h')) { console.log(`usage: node scripts/fetch-esp32sim.mjs [--roms | --status | --help]\n\n${ROM_HELP}`); process.exit(0); }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

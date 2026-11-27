@@ -7,7 +7,10 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const CHANNELS = ['esp32sim:status', 'esp32sim:engine'];
+const { loadRom } = require('./esp32simRom.cjs');
+
+const CHANNELS = ['esp32sim:status', 'esp32sim:engine', 'esp32sim:rom-esp32s3'];
+const ROM_S3_NAME = 'esp32s3_rev0_rom.elf'; // the only ROM this channel serves; the page cannot name another
 const ENGINE_FILES = ['esp32sim.wasm', 'jit.mjs'];
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -71,7 +74,9 @@ function loadEngine(dir, io = fs) {
   }
 }
 
-function registerEsp32simIpc({ ipcMain, isAppFrame, engineDir }) {
+// romDir and romPolicy are chosen by main (policy = the romElfs object of engines/esp32sim/pin.json). A ROM is served only when
+// its size and SHA-256 match that policy; the page never supplies a path, a name or a hash.
+function registerEsp32simIpc({ ipcMain, isAppFrame, engineDir, romDir, romPolicy }) {
   const guard = (event) => {
     let ok = false;
     try { ok = !!isAppFrame(event); } catch { ok = false; }
@@ -88,6 +93,15 @@ function registerEsp32simIpc({ ipcMain, isAppFrame, engineDir }) {
       if (!e.installed) throw new Error('The esp32sim engine is not installed.');
       const w = e.bytes['esp32sim.wasm'];
       return { wasm: new Uint8Array(w.buffer, w.byteOffset, w.byteLength) };
+    },
+    'esp32sim:rom-esp32s3': () => {
+      if (!romDir || !romPolicy) throw new Error('The ESP32-S3 ROM is not configured.');
+      // Fixed, path-free words only: the raw error carries absolute host paths and errno text.
+      let r;
+      try { r = loadRom(romDir, ROM_S3_NAME, romPolicy); } catch (e) {
+        throw new Error(e && e.code === 'ENOENT' ? 'The ESP32-S3 ROM is not installed.' : 'The ESP32-S3 ROM failed its check.');
+      }
+      return { rom: new Uint8Array(r.buffer, r.byteOffset, r.byteLength) };
     },
   };
   for (const channel of CHANNELS) {
