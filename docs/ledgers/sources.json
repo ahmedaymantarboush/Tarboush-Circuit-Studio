@@ -1841,6 +1841,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Pin table, User LED D13, VCC 3.3V, Raw 3.3V-16V, for arduino-pro-mini-3v3. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Espressif ESP32 series datasheet (HTML edition)",
+      "url": "https://documentation.espressif.com/esp32_datasheet_en.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin overview table: GPIO25 = ADC2_CH8 / DAC_1, GPIO26 = ADC2_CH9 / DAC_2, GPIO27 = ADC2_CH7, six input-only GPIOs, five strapping GPIOs. Chip-level only, not the DOIT board. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP32 DevKit V1 pinout (ChipTron, third party)",
+      "url": "https://chiptron.eu/pinouts/esp32-devkit-v1-pinout/",
+      "licence": "third-party-unlicensed",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Third-party site, not DOIT. Read for the 30-pin table (pins 1 to 30: 3V3, GND, 15, 2, 4, 16, 17, 5, 18, 19, 21, 3, 1, 22, 23, EN, 36, 39, 34, 35, 32, 33, 25, 26, 27, 14, 12, 13, GND, VIN) and notes (input-only GPIOs, strapping pins, ADC2 and Wi-Fi). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "DOIT ESP32 DevKit V1 pinout (CircuitState, third party)",
+      "url": "https://www.circuitstate.com/pinouts/doit-esp32-devkit-v1-wifi-development-board-pinout-diagram-and-reference/",
+      "licence": "third-party-unlicensed",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Third-party site, not DOIT. Its PDF drawing lists the same two header columns (EN, VP, VN, D34, D35, D32, D33, D25, D26, D27, D14, D12, D13, GND, VIN and 3V3, GND, D15, D2, D4, RX2, TX2, D5, D18, D19, D21, RX0, TX0, D22, D23); page notes GPIO34/35/36/39 input only, LED on GPIO2, boards vary by vendor. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
