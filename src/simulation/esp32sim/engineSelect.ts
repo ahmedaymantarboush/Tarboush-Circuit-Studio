@@ -22,6 +22,10 @@ const roms: { esp32s3: Uint8Array | null } = { esp32s3: null };
 export function setEsp32simRom(chip: 'esp32s3', bytes: Uint8Array | null): void { if (chip === 'esp32s3') roms.esp32s3 = bytes instanceof Uint8Array && bytes.length > 0 ? bytes : null; }
 export function getEsp32simRom(chip: string): Uint8Array | null { return chip === 'esp32s3' ? roms.esp32s3 : null; }
 export function romChipFor(kind: string): 'esp32s3' | null { return Object.prototype.hasOwnProperty.call(ROM_KINDS, kind) ? ROM_KINDS[kind] : null; }
+/** Why the ROM is absent, kept only to word the Sim notice. 'old-desktop': the bridge has no ROM call. 'missing': the call failed or returned nothing usable. */
+export type RomIssue = 'missing' | 'old-desktop';
+let romIssue: RomIssue = 'missing';
+export function setEsp32simRomIssue(i: RomIssue): void { romIssue = i === 'old-desktop' ? 'old-desktop' : 'missing'; }
 const kindServed = (kind: string): boolean => {
   if (SUPPORTED_KINDS.has(kind)) return true;
   const chip = romChipFor(kind);
@@ -46,6 +50,19 @@ export function chooseEsp32Engine(board: TcsBoard, def: BoardDefinition): Esp32E
   if (!hasImage(board)) return 'interpreter';
   if (status.installed && kindServed(def.kind)) return 'esp32sim';
   return 'generic-hex';
+}
+
+/** Fixed words (no host data) for an S3 image loaded while the engine is installed but its ROM is not; null when this does not apply. */
+export function esp32RomFallbackReason(kind: string): string | null {
+  if (!status.installed || romChipFor(kind) === null || SUPPORTED_KINDS.has(kind)) return null;
+  const chip = romChipFor(kind);
+  if (chip === null || getEsp32simRom(chip) !== null) return null;
+  return romIssue === 'old-desktop' ? 'this desktop build cannot supply the ESP32-S3 ROM' : 'the pinned ESP32-S3 ROM is missing or failed its check';
+}
+/** One Sim notice when the S3 image falls back for lack of the ROM. Never throws. */
+export function noticeEsp32RomFallback(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {
+  const why = esp32RomFallbackReason(def.kind);
+  if (why) notice({ board, callbacks }, 'esp32sim engine not used for the ESP32-S3: its ROM is unavailable, so this board runs on the limited built-in executor', why);
 }
 
 /** Records on a runner which engine it is, kind and words together, unless the runner already says. */

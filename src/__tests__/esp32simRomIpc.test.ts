@@ -62,4 +62,15 @@ describe('esp32sim:rom-esp32s3', () => {
     registerEsp32simIpc({ ipcMain: { handle: (c: string, f: any) => handlers.set(c, f) }, isAppFrame: () => true, engineDir: os.tmpdir() });
     const nc = await handlers.get('esp32sim:rom-esp32s3')(GOOD); expect(nc.ok).toBe(false); expect(nc.error.message).toMatch(/not configured/);
   });
+  it('ROM failures carry fixed path-free messages: no absolute path, temp dir or errno text reaches the page', async () => {
+    const FIXED = /^The ESP32-S3 ROM (is not installed|failed its check)\.$/;
+    const bad = fakeElf(64); bad[100] ^= 1;
+    for (const s of [setup({ skip: true }), setup({ rom: bad })]) {
+      const r = await s.call('esp32sim:rom-esp32s3');
+      expect(r.ok).toBe(false); expect(r.error.message).toMatch(FIXED);
+      expect(r.error.message).not.toContain(os.tmpdir()); expect(r.error.message).not.toMatch(/[\\/]|ENOENT|errno/i);
+    }
+    expect((await setup({ skip: true }).call('esp32sim:rom-esp32s3')).error.message).toBe('The ESP32-S3 ROM is not installed.');
+    expect((await setup({ rom: bad }).call('esp32sim:rom-esp32s3')).error.message).toBe('The ESP32-S3 ROM failed its check.');
+  });
 });

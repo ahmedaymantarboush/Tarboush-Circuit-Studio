@@ -17,7 +17,7 @@
 ## Model
 
 - An S3 board in firmware-binary mode uses the engine only when all hold: the engine is installed and verified, the desktop returned the pinned S3 ROM, and the loaded file passes the merged-image shape check (bootloader at 0, partition table at 0x8000, factory or ota_0 app, chip id 9). Anything else keeps the limited built-in executor and says so with a Sim notice.
-- ROM transport: one fixed desktop call with no arguments, answered only to the app frame, hash and ELF checked against `pin.json` before the bytes leave the main process. The renderer never supplies a path, a name or a hash. The worker accepts a merged kind only with a ROM.
+- ROM transport: one fixed desktop call with no arguments, answered only to the app frame, hash and ELF checked against `pin.json` before the bytes leave the main process. ROM failures reach the page only as two fixed path-free messages (not installed, failed its check). The renderer never supplies a path, a name or a hash. The worker accepts a merged kind only with a ROM.
 - Pins: the S3 row of `KIND_TUPLES` (GPIO 0 to 21 and 26 to 48). This is the physical range, not a module pin map.
 - The badge names the engine that actually runs.
 

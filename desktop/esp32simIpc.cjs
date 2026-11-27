@@ -96,7 +96,11 @@ function registerEsp32simIpc({ ipcMain, isAppFrame, engineDir, romDir, romPolicy
     },
     'esp32sim:rom-esp32s3': () => {
       if (!romDir || !romPolicy) throw new Error('The ESP32-S3 ROM is not configured.');
-      const r = loadRom(romDir, ROM_S3_NAME, romPolicy);
+      // Fixed, path-free words only: the raw error carries absolute host paths and errno text.
+      let r;
+      try { r = loadRom(romDir, ROM_S3_NAME, romPolicy); } catch (e) {
+        throw new Error(e && e.code === 'ENOENT' ? 'The ESP32-S3 ROM is not installed.' : 'The ESP32-S3 ROM failed its check.');
+      }
       return { rom: new Uint8Array(r.buffer, r.byteOffset, r.byteLength) };
     },
   };

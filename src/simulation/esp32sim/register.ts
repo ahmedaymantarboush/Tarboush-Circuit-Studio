@@ -8,7 +8,7 @@ import { LIMITS } from './workerEntry';
 import { inspectEngineBytes } from './moduleAbi';
 import { createWorkerRunnerFactory, type WorkerSlots } from './workerPool';
 import type { WorkerPort } from './asyncRunner';
-import { getEsp32simFactory, getEsp32simRom, makeEsp32simFactory, registerEsp32simFactory, setEsp32simRom, setEsp32simStatus, type PrimaryRunner } from './engineSelect';
+import { getEsp32simFactory, getEsp32simRom, makeEsp32simFactory, registerEsp32simFactory, setEsp32simRom, setEsp32simRomIssue, setEsp32simStatus, type PrimaryRunner } from './engineSelect';
 import { tupleFor } from './engineKinds';
 
 /** ESP32-C3 has GPIO0..GPIO21. The same list is observed and driven. */
@@ -47,6 +47,7 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
   } catch { wasmBytes = null; setEsp32simStatus({ installed: false }); return 'refused'; }
   // The S3 boots through its mask ROM. Without a verified ROM the S3 stays off the engine; the C3 does not need one.
   setEsp32simRom('esp32s3', null);
+  setEsp32simRomIssue(d.api.romS3 ? 'missing' : 'old-desktop');
   try {
     const r = d.api.romS3 ? await d.api.romS3() : null;
     if (isRec(r) && r.ok === true && isRec(r.data) && r.data.rom instanceof Uint8Array && r.data.rom.length > 0) setEsp32simRom('esp32s3', r.data.rom);
