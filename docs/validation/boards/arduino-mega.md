@@ -37,3 +37,7 @@ Left column: IOREF, RESET, 3V3, 5V, GND, GND2, VIN (5.1 pins 2 to 8), A0 to A15,
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 53, MOSI 51, MISO 50, SCK 52, SDA 20, SCL 21, A0 to A15 = 54 to 69, LED_BUILTIN 13 (variants/mega). Pinned by src/__tests__/avrSketchNames.test.ts.

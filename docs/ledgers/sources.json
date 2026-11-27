@@ -2449,6 +2449,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Chip facts for the Feather M4 card: Arm Cortex-M4F at up to 120 MHz, 512 KB flash and 192 KB SRAM on the ATSAMD51J19, two 12-bit ADCs (ADC0 and ADC1, up to 16 channels each) and one 12-bit two-channel DAC. Licence: a Microchip data sheet, proprietary-own, reference only. Opened 2026-11-27."
+    },
+    {
+      "name": "ArduinoCore-avr eightanaloginputs variant pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/eightanaloginputs/pins_arduino.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Read to confirm that the Nano and Pro Mini variant includes the standard variant file (so SS 10, MOSI 11, MISO 12, SCK 13, SDA 18, SCL 19, LED_BUILTIN 13) and adds A6 = 20 and A7 = 21. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }

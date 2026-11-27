@@ -37,3 +37,7 @@ The catalog 'left' column is the D12 side, top to bottom: D12, D11, D10, D9, D8,
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 10, MOSI 11, MISO 12, SCK 13, SDA 18, SCL 19, A6 20, A7 21, LED_BUILTIN 13 (variants/eightanaloginputs, which includes variants/standard). Pinned by src/__tests__/avrSketchNames.test.ts.
