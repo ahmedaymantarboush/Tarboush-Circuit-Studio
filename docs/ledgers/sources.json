@@ -1577,7 +1577,6 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Badger 2350 net to GPIO map: CL0-3 GPIO0-3, I2C SDA GPIO4 / SCL GPIO5, buttons DOWN 6, A 7, B 9, C 10, UP 11, HOME 22, RESET 14, INT 15, VBUS_DETECT 12, RTC_ALARM 13, e-paper BUSY 16, CS 17, SCLK 18, MOSI 19, DC 20, RES 21, VBAT_SENSE 26, POWER_EN 27, SENSE_1V1 28. No GPIO25 user LED. Opened 2026-11-27. Referenced not copied."
-
     },
     {
       "name": "MPU-6000/MPU-6050 product specification rev 3.4 (InvenSense, Mikroe mirror)",
@@ -1618,6 +1617,22 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Default analogRead resolution (readResolution = 10, line 54; the nRF51 sibling file wiring_analog_nRF51.c says the same) for the micro:bit boards. Read to learn one default value only; no code copied. Opened 2026-11-27."
+    },
+    {
+      "name": "LOLIN D1 mini v3.1.0 page (WEMOS)",
+      "url": "https://docs.wemos.cc/en/latest/d1/d1_mini_3.1.0.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin table (D0..D8, A0, TX, RX, 5V, 3V3, RST, GPIO numbers), 11 digital IO, 3.2 V analog input, version list for wemos-d1-mini. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "WEMOS D1 mini schematic V3.0.0",
+      "url": "https://docs.wemos.cc/en/latest/_static/files/sch_d1_mini_v3.0.0.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header P1 pin order (RST A0 D0 D5 D6 D7 D8 3V3 / TX RX D1 D2 D3 D4 GND 5V) for wemos-d1-mini. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
