@@ -1857,6 +1857,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "PDIP-28 pin figure with port and alternate-function names (PD0 RXD, PD1 TXD, PC4 ADC4/SDA, PC5 ADC5/SCL, PB5 SCK, OC2B/OC0B/OC0A/OC1A/OC1B/OC2A), for arduino-uno (the catalog datasheet link). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Nano full pinout (A000005)",
+      "url": "https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing (last update 30/06/2021): both header columns with D/A numbers and ATmega328P port names (PB5 D13 ... PC0 A0 D14 ... PC5 A5 D19, ADC6/ADC7 analog only, PC6 RESET, PD0 RX, PD1 TX), LED_BUILTIN PB5, VIN 7-12 V, max 20 mA per I/O pin, for arduino-nano. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Nano datasheet A000005",
+      "url": "https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 5 connector pinouts (analog and digital tables) and the power tree (VIN pin 30, 5V pin 27). The tables omit AREF and place Reset and GND differently from the pinout drawing, so the drawing is used for pin order. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
