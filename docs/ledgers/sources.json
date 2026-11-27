@@ -147,6 +147,14 @@
       "notes": "Opened 2026-11-27: Startup section (zero output for the first 2^18 SCK cycles), power modes, electrical characteristics for src/parts inmp441. Referenced not copied; parameters only."
     },
     {
+      "name": "micro:bit MicroPython pin documentation",
+      "url": "https://microbit-micropython.readthedocs.io/en/latest/pin.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-11-27: read_analog 0..1023, write_analog integer or float 0..1023, pin type table, default pull modes, for the microbit MicroPython pin objects. Referenced not copied."
+    },
+    {
       "name": "MAX98357A/MAX98357B datasheet (Analog Devices / Maxim)",
       "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX98357A-MAX98357B.pdf",
       "licence": "proprietary-own",

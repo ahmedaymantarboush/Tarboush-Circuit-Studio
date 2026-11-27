@@ -3708,7 +3708,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const key = `mb:${name}.${method}:${why}`;
       if (!this.unsupportedSeen.has(key)) {
         this.unsupportedSeen.add(key);
-        this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}.${method}() was refused`, detail: `${why}. The pin was left unchanged and the call returned 0. On a real micro:bit this raises an error.` });
+        this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}.${method}() was refused`, detail: `${why}. The simulator refused the call: the pin was left unchanged and the call returned 0.` });
       }
       return 0;
     };
@@ -3739,9 +3739,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const v = args[0];
         if (typeof v !== 'number') return refuse('write_analog() takes a number from 0 to 1023');
         if (!Number.isFinite(v)) return refuse('write_analog() got a value that is not finite');
-        if (!Number.isInteger(v)) return refuse('write_analog() takes a whole number from 0 to 1023');
         if (v < 0 || v > 1023) return refuse('write_analog() takes a value from 0 to 1023');
-        if (!analogPin) return refuse(`${name} has no analog output (analog pins: pin0 to pin4 and pin10)`);
         this.mpyPwmDuty({ __pyPwm: n }, v / 1023);
         return 0;
       }
