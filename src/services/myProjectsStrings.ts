@@ -1,3 +1,4 @@
+import { fillPlural } from './arPlural';
 import { isAr } from './uiLang';
 // Words for the My Projects page. English is the source; Arabic is plain, everyday wording.
 // Names stay left-to-right inside Arabic sentences (isolates are added around inserted values).
@@ -51,13 +52,13 @@ export const MPMSA: Record<MPKey, string> = {
   openWorkspace: 'افتح المشروع',
   customTitle: 'القطع التي أنشأتها أو عدّلتها ({0})', createComp: 'إنشاء قطعة جديدة',
   customEmpty: 'لا توجد قطع من إنشائك بعد. أنشئ حساسًا أو شريحة جديدة، أو عدّل أي قطعة جاهزة من استوديو القطع أو متصفح الداتاشيت!',
-  pins: '{0} طرف', behavior: 'السلوك: {0}', editPart: 'تعديل القطعة', placeInEditor: 'ضعها في المحرر',
+  pins: '{0|طرف واحد|طرفان|أطراف|طرفًا}', behavior: 'السلوك: {0}', editPart: 'تعديل القطعة', placeInEditor: 'ضعها في المحرر',
 };
 export function makeMP(lang: string | undefined) {
   const ar = isAr(lang);
   const table: Record<MPKey, string> = lang === 'MSA' ? MPMSA : ar ? MPAR : (MPEN as Record<MPKey, string>);
   return (k: MPKey, ...v: (string | number)[]) =>
-    table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
+    fillPlural(table[k], v).replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
 }
 
 const arCount = (n: number, one: string, two: string, few: string, many: string) =>

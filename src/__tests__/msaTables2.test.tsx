@@ -5,11 +5,12 @@ import { FEN, FAR, FMSA, makeFT } from '../services/folderStrings';
 import { REN, RAR, RMSA, makeRT } from '../services/radioStrings';
 import { EN as GEN, AR as GAR, MSA as GMSA, makeT } from '../services/githubStrings';
 import { EN as AEN, AR as AAR, MSA as AMSA, makeAiT } from '../services/aiStrings';
+import { plainPlaceholders } from '../services/arPlural';
 import { localizeLine } from '../services/ai/localize';
 import { EGYPTIAN_ONLY } from './helpers/egyptian';
 
 const clean = (s: string) => s.replace(/[\u2066-\u2069]/g, ' ');
-const ph = (s: string) => (s.match(/\{\d\}/g) ?? []).sort().join(',');
+const ph = (s: string) => (plainPlaceholders(s).match(/\{\d\}/g) ?? []).sort().join(',');
 type Tbl = Record<string, string>;
 const sets: [string, Tbl, Tbl, Tbl][] = [
   ['toast', TEN as Tbl, TAR, TMSA], ['myProjects', MPEN as Tbl, MPAR, MPMSA], ['folder', FEN as Tbl, FAR, FMSA],
@@ -93,4 +94,34 @@ describe('direction in mixed Arabic and English strings (all new tables, both Ar
       });
     }
   }
+});
+
+const clean2 = (s: string) => s.replace(/[\u2066-\u2069]/g, '').trim();
+describe('MSA number agreement (1, 2, 3, 11)', () => {
+  const t0 = makeTT('MSA'); const t = (k: string, ...a: any[]) => clean2((t0 as any)(k, ...a));
+  it('toast counts agree', () => {
+    expect(t('importedFiles', 1, 'a')).toContain('ملف واحد');
+    expect(t('importedFiles', 2, 'a')).toContain('ملفين');
+    expect(t('importedFiles', 3, 'a')).toContain('3 ملفات');
+    expect(t('importedFiles', 11, 'a')).toContain('11 ملفًا');
+    expect(t('importedFiles', 2, 'a')).not.toContain('2 ملف ');
+  });
+  it('my projects pins agree', () => {
+    const mp0 = makeMP('MSA'); const mp = (k: string, ...a: any[]) => clean2((mp0 as any)(k, ...a));
+    expect(mp('pins', 1)).toBe('طرف واحد');
+    expect(mp('pins', 2)).toBe('طرفان');
+    expect(mp('pins', 3)).toBe('3 أطراف');
+    expect(mp('pins', 11)).toBe('11 طرفًا');
+  });
+  it('localizeLine pins and edits agree', () => {
+    const c = (n: number) => clean2(localizeLine(`Create part "X" (Y, ${n} pins, Z)`, 'MSA'));
+    expect(c(1)).toContain('طرف واحد'); expect(c(2)).toContain('طرفان');
+    expect(c(3)).toContain('3 أطراف'); expect(c(11)).toContain('11 طرفًا');
+    const e = (n: number) => clean2(localizeLine(`Edit a.ino (${n} changes)`, 'MSA'));
+    expect(e(2)).toContain('تعديلان'); expect(e(3)).toContain('3 تعديلات'); expect(e(11)).toContain('11 تعديلًا');
+  });
+  it('ai strings agree', () => {
+    const a0 = makeAiT('MSA'); const a = (k: string, ...x: any[]) => clean2((a0 as any)(k, ...x));
+    expect(a('nChanges', 1)).toContain('تغيير مقترح واحد'); expect(a('nChanges', 2)).toContain('تغييران'); expect(a('nChanges', 3)).toContain('3 تغييرات'); expect(a('nChanges', 11)).toContain('11 تغييرًا');
+  });
 });

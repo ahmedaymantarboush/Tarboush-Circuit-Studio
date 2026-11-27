@@ -1,3 +1,4 @@
+import { arForm } from '../arPlural';
 // Shows the studio's own English result lines (what happened to each proposed change) in Arabic.
 // The English text is what the model reads, so it never changes; this only changes what the user sees.
 // A line that has no Arabic form here is shown in English, never dropped.
@@ -60,12 +61,12 @@ const RULES: Rule[] = [
 
 /** Modern Standard Arabic wording of the same lines. */
 const RULES_MSA: Rule[] = [
-  [/^Create part "(.+)" \((.+), (\d+) pins, (.+)\)$/, (m) => `إنشاء قطعة "${m[1]}" (${m[2]}، ${m[3]} أطراف، ${m[4]})`],
+  [/^Create part "(.+)" \((.+), (\d+) pins, (.+)\)$/, (m) => `إنشاء قطعة "${m[1]}" (${m[2]}، ${arForm(Number(m[3]), 'طرف واحد', 'طرفان', 'أطراف', 'طرفًا')}، ${m[4]})`],
   [/^Update part "(.+)" \((.+)\)$/, (m) => `تعديل قطعة "${m[1]}" (${m[2]})`],
   [/^Delete part "(.+)"$/, (m) => `حذف قطعة "${m[1]}"`],
   [/^Create (\S+)$/, (m) => `إنشاء ملف ${m[1]}`],
   [/^Rewrite (\S+)$/, (m) => `إعادة كتابة ملف ${m[1]}`],
-  [/^Edit (\S+) \((\d+) changes?\)$/, (m) => `تعديل ملف ${m[1]} (${m[2]} تعديل)`],
+  [/^Edit (\S+) \((\d+) changes?\)$/, (m) => `تعديل ملف ${m[1]} (${arForm(Number(m[2]), 'تعديل واحد', 'تعديلان', 'تعديلات', 'تعديلًا')})`],
   [/^Delete (\S+)$/, (m) => `حذف ملف ${m[1]}`],
   [/^Move (\S+) → (\S+)$/, (m) => `نقل ${m[1]} ← ${m[2]}`],
   [/^Copy (\S+) → (\S+)$/, (m) => `نسخ ${m[1]} ← ${m[2]}`],
@@ -77,9 +78,9 @@ const RULES_MSA: Rule[] = [
   [/^Remove "(.+)" and its wires$/, (m) => `حذف "${m[1]}" وأسلاكه`],
   [/^Wire (\S+) → (\S+)$/, (m) => `توصيل ${m[1]} ← ${m[2]}`],
   [/^(.+): text to find was not found$/, (m) => `${m[1]}: لم يُعثر على النص المطلوب البحث عنه`],
-  [/^(.+): text to find matches (\d+) places — .*$/, (m) => `${m[1]}: يظهر النص المطلوب في ${m[2]} أماكن، يجب تحديد السطر والعمود أو إضافة سياق أكثر`],
+  [/^(.+): text to find matches (\d+) places — .*$/, (m) => `${m[1]}: يظهر النص المطلوب في ${arForm(Number(m[2]), 'مكان واحد', 'مكانين', 'أماكن', 'مكانًا')}، يجب تحديد السطر والعمود أو إضافة سياق أكثر`],
   [/^(.+): line (\d+), column (\d+) is outside the file$/, (m) => `${m[1]}: السطر ${m[2]} والعمود ${m[3]} خارج الملف`],
-  [/^(.+): invalid line range (\d+)-(\d+) \(file has (\d+) lines\)$/, (m) => `${m[1]}: نطاق أسطر غير صحيح ${m[2]}-${m[3]} (في الملف ${m[4]} سطر)`],
+  [/^(.+): invalid line range (\d+)-(\d+) \(file has (\d+) lines\)$/, (m) => `${m[1]}: نطاق أسطر غير صحيح ${m[2]}-${m[3]} (في الملف ${arForm(Number(m[4]), 'سطر واحد', 'سطران', 'أسطر', 'سطرًا')})`],
   [/^"(.+)" changed since the assistant read it — .*$/, (m) => `"${m[1]}" تغيّر بعد أن قرأه الذكاء الاصطناعي، اطلب مرة أخرى ليقرأ النص الحالي`],
   [/^"(.+)" already exists — use write_file or edit_file$/, (m) => `"${m[1]}" موجود بالفعل، استخدم إعادة الكتابة أو التعديل`],
   [/^"(.+)" does not exist$/, (m) => `"${m[1]}" غير موجود`],
@@ -94,7 +95,7 @@ const RULES_MSA: Rule[] = [
   [/^No matching wire$/, () => 'لا يوجد سلك مطابق'],
   [/^create_file needs the file text in "content" — none was received$/, () => 'إنشاء الملف يحتاج إلى نص الملف ولم يصل'],
   [/^write_file needs the COMPLETE new file .* so (\S+) was left untouched$/, (m) => `إعادة الكتابة تحتاج إلى الملف الجديد كاملًا ولم يصل، لذلك بقي ${m[1]} كما هو`],
-  [/^write_file got empty content and would erase (\d+) lines of (\S+) — .*$/, (m) => `المحتوى فارغ وكان سيحذف ${m[1]} سطرًا من ${m[2]}، لذلك رُفض`],
+  [/^write_file got empty content and would erase (\d+) lines of (\S+) — .*$/, (m) => `المحتوى فارغ وكان سيحذف ${arForm(Number(m[1]), 'سطرًا واحدًا', 'سطرين', 'أسطر', 'سطرًا')} من ${m[2]}، لذلك رُفض`],
   [/^edit_file needs at least one edit$/, () => 'تعديل الملف يحتاج إلى تعديل واحد على الأقل'],
   [/^pin\(s\) (.+) are still wired \(wire (.+)\) — .*$/, (m) => `الأطراف ${m[1]} لا تزال موصولة (سلك ${m[2]})، اتركها أو احذف الأسلاك أولًا`],
   [/^"(.+)" is used by (.+) — remove those first$/, (m) => `"${m[1]}" مستخدم في ${m[2]}، احذفها أولًا`],

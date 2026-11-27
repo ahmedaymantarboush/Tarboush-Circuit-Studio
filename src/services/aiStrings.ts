@@ -1,3 +1,4 @@
+import { fillPlural } from './arPlural';
 import { isAr } from './uiLang';
 // Words for the AI panel. English is the source; Arabic is a plain, everyday translation.
 // Other interface languages fall back to English. Keep every user-visible sentence of the panel here.
@@ -153,7 +154,7 @@ export const MSA: Record<AiStrKey, string> = {
   noKey: 'لا يوجد مفتاح API',
   proposalsNote: 'التغييرات مجرد اقتراحات حتى تطبّقها',
   cwTitle: 'جولة مباشرة في مشروع "{0}"',
-  cwAnalog: 'وضع تماثلي بحت: لديك {0} قطعة و{1} سلكًا تُحَلّ بالمحلّل العقدي المدمج (المبسّط).',
+  cwAnalog: 'وضع تماثلي بحت: لديك {0|قطعة واحدة|قطعتان|قطع|قطعة} و{1|سلك واحد|سلكان|أسلاك|سلكًا} تُحَلّ بالمحلّل العقدي المدمج (المبسّط).',
   cwBoard: 'اللوحة "{0}" ({1}) مضبوطة على تنفيذ {2} بسرعة {3} baud.',
   cwFault: '⚠ فحص الأعطال — {0}: {1}',
   cwSafe: '✓ فحص السلامة الكهربائية: لا توجد دوائر قصر ولا تيار زائد على LED ولا تعارض بين منطق 5V و3.3V.',
@@ -181,7 +182,7 @@ export const MSA: Record<AiStrKey, string> = {
   stopped: 'تم الإيقاف.',
   read: 'قرأ',
   discarded: 'تم التجاهل',
-  nChanges: '{0} تغيير مقترح',
+  nChanges: '{0|تغيير مقترح واحد|تغييران مقترحان|تغييرات مقترحة|تغييرًا مقترحًا}',
   superseded: 'تم استبداله باقتراح أحدث.',
   placeholder: 'اكتب ما تريده… (Ctrl+Enter للإرسال)',
   stop: 'إيقاف',
@@ -190,9 +191,9 @@ export const MSA: Record<AiStrKey, string> = {
   fixing: 'يصلح مشكلات في الاقتراح…',
   readingRound: 'يقرأ الملفات (الجولة {0})…',
   proposedTitle: 'تغييرات مقترحة — لم تُطبَّق بعد',
-  applyN: 'تطبيق {0} تغيير',
+  applyN: 'تطبيق {0|تغيير واحد|تغييرين|تغييرات|تغييرًا}',
   discard: 'تجاهل',
-  appliedNote: 'تم تطبيق {0} من {1} تغيير',
+  appliedNote: 'تم تطبيق {0} من أصل {1|تغيير واحد|تغييرين|تغييرات|تغييرًا}',
   uncheckedNote: '{0} غير محدد',
   undoHint: 'Ctrl+Z للتراجع',
   failNotice: 'لن يُطبَّق شيء ما دام هناك تغيير محدد فاشل. أزل علامته أو اطلب من الذكاء الاصطناعي إصلاحه.',
@@ -255,8 +256,8 @@ export const MSA: Record<AiStrKey, string> = {
   e429: '{0} (طلبات كثيرة جدًا: انتظر دقيقة وحاول مرة أخرى)',
   e403: '{0} (قد لا يكون المفتاح مسموحًا له باستخدام هذا النموذج)',
   e5xx: '{0} (يواجه خادم الذكاء الاصطناعي مشكلة: حاول مرة أخرى بعد قليل)',
-  nClipped: 'تم استبعاد تعديل يعيد كتابة {0}: الملف طويل ولم نستطع عرضه كاملًا (قُطع عند {1} حرف)، واستبداله كان سيحذف الباقي. اطلب تعديلًا داخل الجزء المعروض.',
-  nBlind: 'تم استبعاد {0} تغيير مقترح لأنها تعدّل ملفات لم يرها الذكاء الاصطناعي ({1}). اطلب مرة أخرى وسيقرؤها أولًا.',
+  nClipped: 'تم استبعاد تعديل يعيد كتابة {0}: الملف طويل ولم نستطع عرضه كاملًا (قُطع عند {1|حرف واحد|حرفين|أحرف|حرفًا})، واستبداله كان سيحذف الباقي. اطلب تعديلًا داخل الجزء المعروض.',
+  nBlind: 'تم استبعاد تغييرات مقترحة لأنها تعدّل ملفات لم يرها الذكاء الاصطناعي ({1}). عددها: {0}. اطلب مرة أخرى وسيقرؤها أولًا.',
   nTooMany: 'توقف بعد جولات كثيرة جدًا من قراءة الملفات.',
   'op.create_file': 'إنشاء ملف',
   'op.write_file': 'إعادة كتابة ملف',
@@ -280,5 +281,5 @@ export const MSA: Record<AiStrKey, string> = {
 export type AiT = (k: AiStrKey, ...vars: Array<string | number>) => string;
 export function makeAiT(lang: string | undefined): AiT {
   const table: Record<AiStrKey, string> = lang === 'MSA' ? MSA : isAr(lang) ? AR : (EN as Record<AiStrKey, string>);
-  return (k, ...vars) => table[k].replace(/\{(\d)\}/g, (_m, i) => String(vars[Number(i)] ?? ''));
+  return (k, ...vars) => fillPlural(table[k], vars).replace(/\{(\d)\}/g, (_m, i) => String(vars[Number(i)] ?? ''));
 }
