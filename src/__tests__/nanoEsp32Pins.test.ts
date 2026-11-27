@@ -23,7 +23,9 @@ describe('Arduino Nano ESP32 pins', () => {
     for (const [n, g] of Object.entries(GPIO)) { expect(byName(n)?.gpioNumber).toBe(g); expect(byName(n).id).toBe(`GPIO${g}`); }
   });
   it('A0..A7 are ADC channels 0-7; SDA on A4 and SCL on A5; SPI D10-D13; UART D0 RX / D1 TX', () => {
-    for (let n = 0; n < 8; n++) expect(byName(`A${n}`).adcChannel).toBe(n);
+    // ESP32-S3 IDF table: GPIO1 to 4 are ADC1 channels 0 to 3; GPIO11 to 14 are ADC2 channels 0 to 3, stored as 10 + channel (A4 to A7 are not channels 4 to 7)
+    for (let n = 0; n < 4; n++) expect(byName(`A${n}`).adcChannel).toBe(n);
+    for (let n = 4; n < 8; n++) expect(byName(`A${n}`).adcChannel).toBe(10 + (n - 4));
     for (const n of [0, 1, 2, 3, 6, 7]) expect(byName(`A${n}`).type).toBe('adc');
     expect([byName('A4').type, byName('A5').type]).toEqual(['i2c_sda', 'i2c_scl']);
     expect([byName('D10').type, byName('D11').type, byName('D12').type, byName('D13').type]).toEqual(['spi_cs', 'spi_mosi', 'spi_miso', 'spi_sck']);
