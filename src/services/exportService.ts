@@ -493,8 +493,8 @@ export function exportSchematicSvg(
     for (const p of def.pins) {
       const po = svgNum(p.offset);
       const inner = p.x !== undefined && p.y !== undefined; // pins with an absolute position inside the body (Mega D22 to D53 block, perfboard)
-      const px = inner ? cx0 + svgNum(p.x) : p.side === 'left' ? cx0 : p.side === 'right' ? cx0 + bw : cx0 + po;
-      const py = inner ? cy0 + svgNum(p.y) : p.side === 'top' ? cy0 : p.side === 'bottom' ? cy0 + bh : cy0 + po;
+      const px = inner ? cx0 + svgNum(p.x) : p.side === 'left' ? cx0 : p.side === 'right' ? cx0 + cw : cx0 + po;
+      const py = inner ? cy0 + svgNum(p.y) : p.side === 'top' ? cy0 : p.side === 'bottom' ? cy0 + ch : cy0 + po;
       pinPos.set(`${c.id}:${p.id}`, { x: px, y: py });
       rects.push(`<circle cx="${px}" cy="${py}" r="3" fill="#22c55e"/>`);
     }
