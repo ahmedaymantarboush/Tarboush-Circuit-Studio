@@ -40,8 +40,8 @@ describe('active buzzer 5 V', () => {
     expect(at(5).faults).toHaveLength(0);
     expect(at(6.9).faults).toHaveLength(0);
   });
-  it('the passive piezo is untouched by this change: it still reads active at 2 V', () => {
-    expect(at(2, 'buzzer-passive').st.active).toBe(true);
+  it('the passive piezo does not read active at a steady 2 V (it sounds only from an alternating drive, see passiveBuzzerAlternating.test.ts)', () => {
+    expect(at(2, 'buzzer-passive').st.active).toBe(false);
   });
 });
 describe('active buzzer catalog', () => {
