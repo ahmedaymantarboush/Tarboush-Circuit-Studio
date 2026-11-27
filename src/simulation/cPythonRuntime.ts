@@ -3937,10 +3937,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     } else if (this.boardDef.kind === 'metro-m4') {
       // Adafruit SAMD core wiring_analog.c analogRead(): "if (pin == 6) { pin = PIN_A6; } else if (pin == 7) { pin = PIN_A7; } else if (pin <= 5) { pin += A0; }".
       // variants/metro_m4: PIN_A0 14 to PIN_A5 19, PIN_A6 20 and PIN_A7 21, and variant.cpp entries 20 and 21 are PB02 (ADC channel 14) and PB03 (ADC channel 15),
-      // "same as sda" and "same as scl", so analogRead(6) and analogRead(7) read the SDA and SCL pads. A number of 8 or more is used as it is.
+      // "same as sda" and "same as scl", so analogRead(6) and analogRead(7) read the SDA and SCL pads. Entries 22 and 23 (the Wire numbers) are SERCOM pad entries with No_ADC_Channel,
+      // so analogRead(22) and analogRead(23) read nothing (wiring_analog.c returns 0 for a pin that is not analog). A number of 8 or more is otherwise used as it is.
       const target = arg === 6 ? 20 : arg === 7 ? 21 : arg <= 5 ? arg + 14 : arg;
-      const pin = target === 20 || target === 22 ? pins.find((p) => p.id === 'SDA')
-        : target === 21 || target === 23 ? pins.find((p) => p.id === 'SCL')
+      const pin = target === 20 ? pins.find((p) => p.id === 'SDA')
+        : target === 21 ? pins.find((p) => p.id === 'SCL')
         : target >= 14 && target <= 19 ? pins.find((p) => p.id === `A${target - 14}`)
         : undefined;
       if (pin?.gpioNumber !== undefined) return pin.gpioNumber;

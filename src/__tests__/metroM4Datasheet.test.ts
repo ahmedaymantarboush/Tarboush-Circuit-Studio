@@ -93,6 +93,16 @@ describe('Metro M4 behaviour', () => {
     [...a.out, ...b.out].map(Number).forEach(near512);
     expect(a.notices).toEqual([]);
   });
+  it('analogRead(22), analogRead(23), analogRead(SDA) and analogRead(SCL) read 0: the Wire entries 22 and 23 have no ADC channel in variant.cpp (only 20 and 21 do)', () => {
+    const sda = pot('SDA'); const scl = pot('SCL');
+    const a = run('void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(22)); Serial.println(analogRead(SDA)); Serial.println(analogRead(A6)); }\nvoid loop(){}', sda.comps, sda.wires);
+    const b = run('void setup(){ Serial.begin(9600); delay(30); Serial.println(analogRead(23)); Serial.println(analogRead(SCL)); Serial.println(analogRead(A7)); }\nvoid loop(){}', scl.comps, scl.wires);
+    expect(a.out.map(Number).slice(0, 2)).toEqual([0, 0]);
+    expect(b.out.map(Number).slice(0, 2)).toEqual([0, 0]);
+    near512(Number(a.out[2])); near512(Number(b.out[2]));
+    expect(a.notices.some((n) => /analogRead\(22\) is not an analog input/.test(n))).toBe(true);
+    expect(b.notices.some((n) => /analogRead\(23\) is not an analog input/.test(n))).toBe(true);
+  });
   it('the sketch names follow the core: A0 14, A6 20, A7 21, SDA 22, SCL 23, MISO 24, SCK 25, MOSI 26, SS 16, LED_BUILTIN 13', () => {
     const r = run('void setup(){ Serial.begin(9600); Serial.println(A0); Serial.println(A6); Serial.println(A7); Serial.println(SDA); Serial.println(SCL); Serial.println(MISO); Serial.println(SCK); Serial.println(MOSI); Serial.println(SS); Serial.println(LED_BUILTIN); }\nvoid loop(){}');
     expect(r.out).toEqual(['14', '20', '21', '22', '23', '24', '25', '26', '16', '13']);
