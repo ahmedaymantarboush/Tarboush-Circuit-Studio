@@ -1192,6 +1192,7 @@ export function App() {
           )}
           {route === 'simulators' && (
             <BoardSimulatorsPage
+              lang={uiLang}
               onLaunchBoard={(b) => handleLaunchFreshBoard(b)}
               onOpenDatasheet={(query, url) => setDatasheetModal({ query, url })}
             />
