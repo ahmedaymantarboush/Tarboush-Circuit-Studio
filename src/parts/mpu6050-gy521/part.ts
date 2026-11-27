@@ -21,7 +21,7 @@ export default definePart({
     },
     variants: [{ id: 'gy-521', label: 'GY-521' }],
     defaultVariant: 'gy-521',
-    defaultProps: { accelX: 0, accelY: 0, accelZ: 1, gyroX: 0, gyroY: 0, gyroZ: 0, temperatureC: 24 },
+    defaultProps: { accelX: 0, accelY: 0, accelZ: 1, gyroX: 0, gyroY: 0, gyroZ: 0, temperatureC: 24, noise: false },
     source: { datasheetUrl: 'https://github.com/RobTillaart/GY521' },
     views: { realistic: { id: 'gy521-board' }, schematic: { id: 'gy521-symbol' } },
   },

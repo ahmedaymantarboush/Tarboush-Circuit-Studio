@@ -1578,6 +1578,14 @@
       "allowedInRepo": false,
       "notes": "Badger 2350 net to GPIO map: CL0-3 GPIO0-3, I2C SDA GPIO4 / SCL GPIO5, buttons DOWN 6, A 7, B 9, C 10, UP 11, HOME 22, RESET 14, INT 15, VBUS_DETECT 12, RTC_ALARM 13, e-paper BUSY 16, CS 17, SCLK 18, MOSI 19, DC 20, RES 21, VBAT_SENSE 26, POWER_EN 27, SENSE_1V1 28. No GPIO25 user LED. Opened 2026-11-27. Referenced not copied."
 
+    },
+    {
+      "name": "MPU-6000/MPU-6050 product specification rev 3.4 (InvenSense, Mikroe mirror)",
+      "url": "https://download.mikroe.com/documents/datasheets/MPU_6050.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Gyro rate noise spectral density, total RMS noise and accel power spectral density for the mpu6050 noise option. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }

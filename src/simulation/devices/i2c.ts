@@ -15,23 +15,49 @@ export interface SensorSource {
   temperatureC: number;
 }
 
+const mulberry32 = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
 const clamp16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v)));
 const hi = (v: number) => (v >> 8) & 0xff;
 const lo = (v: number) => v & 0xff;
 
 // ───────────────────────────── MPU-6050 (InvenSense RM-MPU-6000A) ─────────────────────────────
+/** DLPF_CFG bandwidth in Hz (Register Map rev 4.2, section 4.3 table): index = DLPF_CFG; 7 is reserved and treated like 0. */
+const MPU_ACCEL_BW_HZ = [260, 184, 94, 44, 21, 10, 5, 260];
+const MPU_GYRO_BW_HZ = [256, 188, 98, 42, 20, 10, 5, 256];
+/** Rate noise spectral density 0.005 dps/rtHz and accel power spectral density 400 ug/rtHz (Product Specification rev 3.4, sections 6.1 and 6.2, at 10 Hz, FS_SEL/AFS_SEL 0). */
+const MPU_GYRO_ND_DPS = 0.005;
+const MPU_ACCEL_ND_G = 400e-6;
+/** RMS noise for a DLPF_CFG: density x sqrt(bandwidth). An approximation: the noise-equivalent bandwidth is taken equal to the listed bandwidth. */
+export const mpu6050NoiseSigma = (dlpfCfg: number) => ({
+  gyroDps: MPU_GYRO_ND_DPS * Math.sqrt(MPU_GYRO_BW_HZ[dlpfCfg & 7]),
+  accelG: MPU_ACCEL_ND_G * Math.sqrt(MPU_ACCEL_BW_HZ[dlpfCfg & 7]),
+});
 export class Mpu6050 implements I2cDevice {
   readonly label = 'MPU-6050';
   private regs = new Uint8Array(128);
   private ptr = 0;
   /** Milliseconds since the last sample tick, for the data-ready interrupt. */
   private sampleAccMs = 0;
+  private rng: () => number;
+
+  private gauss() {
+    const u = Math.max(this.rng(), 1e-12);
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * this.rng());
+  }
 
   constructor(
     public address: number,
     private source: () => SensorSource,
     private supply: () => boolean = () => true,
+    /** Opt-in sensor noise (default off): seeded, so a run is repeatable. */
+    private noise: () => boolean = () => false,
   ) {
+    this.rng = mulberry32(0x6050 + address);
     this.reset();
   }
 
@@ -62,6 +88,11 @@ export class Mpu6050 implements I2cDevice {
     const afsLsbPerG = [16384, 8192, 4096, 2048][(this.regs[0x1c] >> 3) & 3];
     const gyroLsbPerDps = [131, 65.5, 32.8, 16.4][(this.regs[0x1b] >> 3) & 3];
     const s = this.source();
+    if (!sleeping && this.noise()) {
+      const sg = mpu6050NoiseSigma(this.regs[0x1a] & 7);
+      s.accelG = s.accelG.map((g) => g + this.gauss() * sg.accelG) as [number, number, number];
+      s.gyroDps = s.gyroDps.map((d) => d + this.gauss() * sg.gyroDps) as [number, number, number];
+    }
     const vals = sleeping
       ? [0, 0, 0, 0, 0, 0, 0]
       : [

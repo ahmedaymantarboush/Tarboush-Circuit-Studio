@@ -48,6 +48,14 @@ const BY_BEHAVIOR: Partial<Record<ComponentDefinition['behavior'], Field[]>> = {
   dht: [slider('temperatureC', 'Temperature', '°C', -40, 80, 0.5), slider('humidity', 'Humidity', '%', 0, 100, 1)],
 };
 
+/** MPU-6050 sliders and the opt-in noise toggle, shared by the breakout and the GY-521 module. */
+const MPU6050_FIELDS: Field[] = [
+    slider('accelX', 'Acceleration X', 'g', -16, 16, 0.05), slider('accelY', 'Acceleration Y', 'g', -16, 16, 0.05), slider('accelZ', 'Acceleration Z', 'g', -16, 16, 0.05),
+    slider('gyroX', 'Gyro X', '°/s', -2000, 2000, 5), slider('gyroY', 'Gyro Y', '°/s', -2000, 2000, 5), slider('gyroZ', 'Gyro Z', '°/s', -2000, 2000, 5),
+    slider('temperatureC', 'Die temperature', '°C', -40, 85, 0.5),
+    toggle('noise', 'Sensor noise (datasheet density)'),
+];
+
 /** Part-specific extras keyed by `kind`. */
 const BY_KIND: Record<string, Field[]> = {
   'battery-9v': [num('internalResistanceOhm', 'Internal resistance (user-supplied)', 'Ω', 0, 1000, 0.1)],
@@ -66,11 +74,8 @@ const BY_KIND: Record<string, Field[]> = {
   'microsd-module': [toggle('cardPresent', 'Card inserted')],
   'mfrc522-rfid': [toggle('cardPresent', 'Card present')],
   'pn532-nfc': [toggle('cardPresent', 'Card present')],
-  mpu6050: [
-    slider('accelX', 'Acceleration X', 'g', -16, 16, 0.05), slider('accelY', 'Acceleration Y', 'g', -16, 16, 0.05), slider('accelZ', 'Acceleration Z', 'g', -16, 16, 0.05),
-    slider('gyroX', 'Gyro X', '°/s', -2000, 2000, 5), slider('gyroY', 'Gyro Y', '°/s', -2000, 2000, 5), slider('gyroZ', 'Gyro Z', '°/s', -2000, 2000, 5),
-    slider('temperatureC', 'Die temperature', '°C', -40, 85, 0.5),
-  ],
+  mpu6050: MPU6050_FIELDS,
+  'mpu6050-gy521': MPU6050_FIELDS,
   'ds3231-rtc': [slider('temperatureC', 'Temperature', '°C', -40, 85, 0.25)],
   lm35: [slider('temperatureC', 'Temperature', '°C', -55, 150, 0.5)],
   tmp36: [slider('temperatureC', 'Temperature', '°C', -40, 125, 0.5)],
