@@ -2438,7 +2438,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
-    specs: { CPU: 'Dual Xtensa LX7', Clock: '240 MHz', Flash: '8 MB', PSRAM: '8 MB Octal', Wireless: 'Wi-Fi + BLE 5' },
+    specs: { CPU: 'Dual Xtensa LX7', Clock: '240 MHz', Flash: '8 MB', PSRAM: 'None (N8) or 2 MB (N8R2)', Wireless: 'Wi-Fi + BLE 5' },
     pins: esp32S3Layout.pins,
     hasWifi: true,
     hasBle: true,
