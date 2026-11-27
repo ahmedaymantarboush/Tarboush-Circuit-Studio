@@ -2457,6 +2457,46 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "File header: GNU Lesser General Public License version 2.1 or later. Read to confirm that the Nano and Pro Mini variant includes the standard variant file (so SS 10, MOSI 11, MISO 12, SCK 13, SDA 18, SCL 19, LED_BUILTIN 13) and adds A6 = 20 and A7 = 21. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "adafruit ArduinoCore-samd feather_m0 variant.h",
+      "url": "https://raw.githubusercontent.com/adafruit/ArduinoCore-samd/master/variants/feather_m0/variant.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Sketch names: SS = PIN_A2 (16, reference only), MOSI 23, MISO 22, SCK 24, SDA 20, SCL 21, LED_BUILTIN 13, PIN_A6 44, PIN_A7 45. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "arduino ArduinoCore-samd arduino_zero variant.h",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-samd/master/variants/arduino_zero/variant.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Sketch names: SS = PIN_A2 (16, reference only), MOSI 23, MISO 22, SCK 24, SDA 20, SCL 21, LED_BUILTIN 13. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "arduino ArduinoCore-sam arduino_due_x variant.h",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-sam/master/variants/arduino_due_x/variant.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Sketch names: SS = BOARD_SPI_SS0 (77), MOSI 75, MISO 74, SCK 76, SDA 20, SCL 21 (SDA1/SCL1 are Wire1), LED_BUILTIN 13. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Seeed ArduinoCore-samd XIAO_m0 variant.h",
+      "url": "https://raw.githubusercontent.com/Seeed-Studio/ArduinoCore-samd/master/variants/XIAO_m0/variant.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Sketch names: SS 4, MOSI 10, MISO 9, SCK 8, SDA 4, SCL 5, LED_BUILTIN = PIN_LED_13 = 13. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "arduino-pico variants/generic/common.h",
+      "url": "https://raw.githubusercontent.com/earlephilhower/arduino-pico/master/variants/generic/common.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "No file header; the arduino-pico repository licence applies, same as the adafruit_feather pins_arduino.h entry. Read to confirm SS, MOSI, MISO, SCK come from PIN_SPI0_*, SDA and SCL from PIN_WIRE0_*, and LED_BUILTIN is PIN_LED (Feather RP2040: SS 17, MOSI 19, MISO 20, SCK 18, SDA 2, SCL 3, LED 13). Opened 2026-11-27. Referenced not copied."
     }
   ]
 }

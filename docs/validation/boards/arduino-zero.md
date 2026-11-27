@@ -41,3 +41,7 @@ Analog reads follow the SAMD core: `analogRead(0)` reads A0, `analogRead(14)` is
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 16 (the core sets it to A2, for reference only), MOSI 23, MISO 22, SCK 24, SDA 20, SCL 21, LED_BUILTIN 13 (variants/arduino_zero/variant.h). Pinned by src/__tests__/coreSketchNames.test.ts.

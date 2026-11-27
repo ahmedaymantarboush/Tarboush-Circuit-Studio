@@ -49,3 +49,7 @@ The supply table (7-12 V, 6-16 V permissible) and the pinout note ("VIN 6-20 V i
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 77, MOSI 75, MISO 74, SCK 76, SDA 20, SCL 21, LED_BUILTIN 13 (variants/arduino_due_x/variant.h). Pinned by src/__tests__/coreSketchNames.test.ts.

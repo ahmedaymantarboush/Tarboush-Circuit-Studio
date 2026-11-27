@@ -48,3 +48,7 @@ Judgment calls recorded here:
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 17, MOSI 19, MISO 20, SCK 18, SDA 2, SCL 3, LED_BUILTIN 13 (arduino-pico variants/adafruit_feather/pins_arduino.h and generic/common.h). Pinned by src/__tests__/coreSketchNames.test.ts.

@@ -36,3 +36,7 @@ This card was missing, so the board was documented as `visual-only` even though 
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 21, MOSI 38, MISO 47, SCK 48, SDA 11, SCL 12, LED_BUILTIN 48 (variants/arduino_nano_nora/pins_arduino.h, ESP32-style GPIO numbering, the default; with the Arduino-style remap option these would be D10 to D13 and A4 and A5). Pinned by src/__tests__/coreSketchNames.test.ts.

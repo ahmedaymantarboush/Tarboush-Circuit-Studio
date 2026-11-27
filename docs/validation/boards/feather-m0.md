@@ -59,3 +59,7 @@ The pinout diagram and the Adafruit SAMD core disagree, and the core wins becaus
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 16 (the core sets it to A2, for reference only), MOSI 23, MISO 22, SCK 24, SDA 20, SCL 21, LED_BUILTIN 13 (adafruit variants/feather_m0/variant.h). Pinned by src/__tests__/coreSketchNames.test.ts.

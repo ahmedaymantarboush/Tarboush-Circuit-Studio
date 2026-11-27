@@ -2792,13 +2792,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.boardDef.kind === 'feather-m4') g.set('A6', 20);
     // Leonardo core (variants/leonardo/pins_arduino.h): A0..A5 = 18..23 (the catalog gpio numbers, applied by the generic A0 rule below), A6..A11 = 24..29 are D4, D6, D8, D9, D10, D12.
     if (this.boardDef.kind === 'arduino-leonardo') for (let i = 0; i <= 11; i++) g.set(`A${i}`, 18 + i);
-    // AVR sketch names from each board's own core variant file (ArduinoCore-avr). A name is the Arduino pin number, not the pad, so the Uno SDA is 18 (A4) and the Leonardo SDA is 2 (D2).
+    // Sketch names from each board's own core variant file (ArduinoCore-avr for AVR). A name is the Arduino pin number, not the pad, so the Uno SDA is 18 (A4) and the Leonardo SDA is 2 (D2).
     {
       const std = { SS: 10, MOSI: 11, MISO: 12, SCK: 13, SDA: 18, SCL: 19, A6: 20, A7: 21, LED_BUILTIN: 13 }; // variants/standard and variants/eightanaloginputs (Uno, Nano, Pro Mini)
       const avrNames: Record<string, Record<string, number>> = {
         'arduino-uno': std, 'arduino-nano': std, 'arduino-pro-mini-5v': std, 'arduino-pro-mini-3v3': std,
         'arduino-mega': { SS: 53, MOSI: 51, MISO: 50, SCK: 52, SDA: 20, SCL: 21, LED_BUILTIN: 13 }, // variants/mega
         'arduino-leonardo': { SS: 17, MOSI: 16, MISO: 14, SCK: 15, SDA: 2, SCL: 3, LED_BUILTIN: 13 }, // variants/leonardo
+        // ARM and RP2040 boards, from their own variant files (Arduino pin numbers, not pad positions).
+        'feather-m0': { SS: 16, MOSI: 23, MISO: 22, SCK: 24, SDA: 20, SCL: 21, LED_BUILTIN: 13 }, // adafruit samd variants/feather_m0/variant.h (SS is A2, reference only)
+        'arduino-zero': { SS: 16, MOSI: 23, MISO: 22, SCK: 24, SDA: 20, SCL: 21, LED_BUILTIN: 13 }, // arduino samd variants/arduino_zero/variant.h
+        'arduino-due': { SS: 77, MOSI: 75, MISO: 74, SCK: 76, SDA: 20, SCL: 21, LED_BUILTIN: 13 }, // arduino sam variants/arduino_due_x/variant.h
+        'xiao-samd21': { SS: 4, MOSI: 10, MISO: 9, SCK: 8, SDA: 4, SCL: 5, LED_BUILTIN: 13 }, // Seeed samd variants/XIAO_m0/variant.h
+        'feather-rp2040': { SS: 17, MOSI: 19, MISO: 20, SCK: 18, SDA: 2, SCL: 3, LED_BUILTIN: 13 }, // arduino-pico variants/adafruit_feather/pins_arduino.h + generic/common.h
+        'arduino-nano-esp32': { SS: 21, MOSI: 38, MISO: 47, SCK: 48, SDA: 11, SCL: 12, LED_BUILTIN: 48 }, // arduino-esp32 variants/arduino_nano_nora/pins_arduino.h, ESP32-style GPIO numbering (the default)
       };
       for (const [n, v] of Object.entries(avrNames[this.boardDef.kind] ?? {})) g.set(n, v);
     }
