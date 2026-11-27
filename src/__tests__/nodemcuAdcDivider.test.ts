@@ -86,6 +86,11 @@ describe('imported custom boards with a bad adcDivider (not trusted)', () => {
     expect(r.out).toBe(527);
     expect(r.notices).toEqual([]);
   });
+  it('a valid rTop of 0 ohm passes the whole voltage (no divider): 1.65 V of a 2.0 V range reads 844, no notice', () => {
+    const r = run('esp8266-custom-adc', 'A0', 0.5, clone({ rTopOhm: 0, rBottomOhm: 100000, fullScaleV: 2 }));
+    expect(r.out).toBe(844);
+    expect(r.notices).toEqual([]);
+  });
   it('huge but valid resistors (1e308 and 1e308, whose sum overflows) halve the voltage without overflow: 0.825 V of 1.0 V reads 844', () => {
     expect(run('esp8266-custom-adc', 'A0', 0.5, clone({ rTopOhm: 1e308, rBottomOhm: 1e308, fullScaleV: 1 })).out).toBe(844);
   });
