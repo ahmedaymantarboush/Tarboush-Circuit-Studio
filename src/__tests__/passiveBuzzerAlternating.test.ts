@@ -135,6 +135,39 @@ describe('passive piezo display state follows an alternating drive', () => {
       [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['ra', 'A']), wire('5', ['ra', 'B'], ['b', '+']), wire('6', ['b', '+'], ['rc', 'A']), wire('7', ['rc', 'B'], ['g', 'GND']), wire('8', ['b', '-'], ['q', 'C'])]);
     expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
   });
+  it('an ordinary PWM transistor load elsewhere does not make an unrelated steady piezo (5 V rail to GND) sound, and raises no switched-estimate fault', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'rl', kind: 'resistor', props: { resistance: 330 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['rl', 'A']), wire('5', ['rl', 'B'], ['q', 'C']), wire('6', ['v', 'OUT'], ['b', '+']), wire('7', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
+    expect(faultsOf(p, rep({ 'uno:D9': pwm(0.5) }, 5)).some((f) => f.id.startsWith('buzzer-switched'))).toBe(false);
+  });
+  it('same with the piezo + held high by D10 instead of the 5 V rail: silent', () => {
+    const p = project([{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'rl', kind: 'resistor', props: { resistance: 330 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['rl', 'A']), wire('5', ['rl', 'B'], ['q', 'C']), wire('6', ['uno', 'D10'], ['b', '+']), wire('7', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5), 'uno:D10': level(true) }, 5)).active).toBe(false);
+  });
+  it('unrelated grounded BJT with the collector open (piezo across 5 V / GND): silent, no switched-estimate fault', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['b', '+']), wire('5', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
+    expect(faultsOf(p, rep({ 'uno:D9': pwm(0.5) }, 5)).some((f) => f.id.startsWith('buzzer-switched'))).toBe(false);
+  });
+  it('unrelated grounded N-MOSFET (source on GND, drain on a separate load) with a PWM gate: an unrelated steady piezo stays silent', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rg', kind: 'resistor', props: { resistance: 100 } }, { id: 'rl', kind: 'resistor', props: { resistance: 330 } }, { id: 'q', kind: 'mosfet-irlz44n' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rg', 'A']), wire('2', ['rg', 'B'], ['q', 'G']), wire('3', ['q', 'S'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['rl', 'A']), wire('5', ['rl', 'B'], ['q', 'D']), wire('6', ['v', 'OUT'], ['b', '+']), wire('7', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
+  });
+  const pmos = () => project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rg', kind: 'resistor', props: { resistance: 100 } }, { id: 'rp', kind: 'resistor', props: { resistance: 100000 } }, { id: 'q', kind: 'mosfet-irf9540' }, { id: 'b', kind: 'buzzer-passive' }],
+    [wire('1', ['uno', 'D9'], ['rg', 'A']), wire('2', ['rg', 'B'], ['q', 'G']), wire('3', ['rg', 'B'], ['rp', 'A']), wire('4', ['rp', 'B'], ['v', 'OUT']), wire('5', ['q', 'S'], ['v', 'OUT']), wire('6', ['q', 'D'], ['b', '+']), wire('7', ['b', '-'], ['g', 'GND'])]);
+  it('P-channel high-side switch with the piezo wired the other way round (drain on piezo-, piezo+ on GND) sounds too', () => {
+    const p = pmos(); p.wires = p.wires.map((x) => x.id === '6' ? wire('6', ['q', 'D'], ['b', '-']) : x.id === '7' ? wire('7', ['b', '+'], ['g', 'GND']) : x);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+  });
+  it('P-channel high-side switch (IRF9540: source on 5 V, drain to piezo+, piezo- on GND, gate pulled up): PWM on the gate sounds; a steady low gate (always on) and a steady high gate (off) are silent', () => {
+    expect(frames(pmos(), rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+    expect(frames(pmos(), rep({ 'uno:D9': level(false) }, 30)).active).toBe(false);
+    expect(frames(pmos(), rep({ 'uno:D9': level(true) }, 30)).active).toBe(false);
+  });
   it('transistor-driven piezo with a logic MOSFET (IRLZ44N) on a PWM gate sounds; steady gate is silent', () => {
     const m = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rg', kind: 'resistor', props: { resistance: 100 } }, { id: 'q', kind: 'mosfet-irlz44n' }, { id: 'b', kind: 'buzzer-passive' }],
       [wire('1', ['uno', 'D9'], ['rg', 'A']), wire('2', ['rg', 'B'], ['q', 'G']), wire('3', ['q', 'S'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['b', '+']), wire('5', ['b', '-'], ['q', 'D'])]);

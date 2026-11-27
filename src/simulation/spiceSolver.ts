@@ -2801,15 +2801,20 @@ export function solveCircuitElectricalNetwork(
             if (!bipolar && td.behavior !== 'mosfet-n' && td.behavior !== 'mosfet-p') continue;
             const sw = bipolar ? ['C', 'E'] : ['D', 'S'];
             const swNets = sw.map((pn) => getNetIdx(pinEndpointKey(tc.id, pn)));
-            if (!swNets.some((n) => n === nA || n === nB)) continue;
-            const ref = swNets.find((n) => n !== nA && n !== nB) ?? 0;
+            // The transistor must switch one of the piezo's own signal terminals: a piezo net that is ground or a fixed source (a shared rail) does not count, or any grounded transistor would match.
+            const own = swNets.findIndex((n) => (n === nA || n === nB) && !isFixed(n));
+            if (own < 0) continue;
+            const ref = swNets[1 - own];
             const ctl = getNetIdx(pinEndpointKey(tc.id, bipolar ? 'B' : 'G'));
             const need = bipolar ? 0.7 : Math.max(0.2, Number(tc.props?.vth ?? td.defaultProps?.vth ?? 1.5));
-            if (swingBetween(ctl, ref) >= need && vDiff >= 1.5) { swing = Math.max(swing, vDiff); switchedBy = tc.id; break; }
+            // On-state voltage across the piezo: the span from the transistor's far switched pin to the piezo's other terminal (the mean solve can show the device half on, e.g. a PMOS with a 2.5 V mean gate).
+            const pzOther = swNets[own] === nA ? nB : nA;
+            const onV = Math.max(vDiff, Math.abs(nodeV[ref] - nodeV[pzOther]));
+            if (swingBetween(ctl, ref) >= need && onV >= 1.5) { swing = Math.max(swing, onV); switchedBy = tc.id; break; }
           }
         }
         if (switchedBy) {
-          faults.push({ id: `buzzer-switched-estimate-${comp.id}`, severity: 'info', title: `${comp.label ?? comp.id}: switched by ${switchedBy}, sound state is an estimate`, detail: `A PWM net reaches the control pin of ${switchedBy}, which switches this piezo. The solve holds only the mean, so the piezo swing is taken as its on-state voltage (${vDiff.toFixed(1)} V).`, nodeIds: [comp.id] });
+          faults.push({ id: `buzzer-switched-estimate-${comp.id}`, severity: 'info', title: `${comp.label ?? comp.id}: switched by ${switchedBy}, sound state is an estimate`, detail: `A PWM net reaches the control pin of ${switchedBy}, which switches this piezo. The solve holds only the mean, so the piezo swing is taken as its on-state voltage (${swing.toFixed(1)} V).`, nodeIds: [comp.id] });
         }
         if (unsolved) {
           faults.push({ id: `buzzer-swing-unsolved-${comp.id}`, severity: 'warning', title: `${comp.label ?? comp.id}: sound state not decided`, detail: 'A PWM pin reaches this piezo through more than 48 resistor nets. The swing is not computed, so it reads silent even if a tone is playing.', nodeIds: [comp.id] });
