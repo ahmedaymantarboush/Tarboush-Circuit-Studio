@@ -30,6 +30,7 @@ void setup() {
   i2s_set_pin(I2S_NUM_0, &pins);
   int32_t buf[256];
   size_t got = 0;
+  for (int k = 0; k < 16; k++) i2s_read(I2S_NUM_0, buf, 1024, &got, portMAX_DELAY); // startup: the part outputs zero for its first 4096 frames
   i2s_read(I2S_NUM_0, buf, 1024, &got, portMAX_DELAY);
   int peak = 0;
   for (int i = 0; i < 256; i++) { int v = buf[i] >> 8; if (v < 0) v = -v; if (v > peak) peak = v; }
@@ -91,6 +92,7 @@ void setup() {
   i2s_channel_enable(rx);
   int32_t buf[128];
   size_t got = 0;
+  for (int k = 0; k < 32; k++) i2s_channel_read(rx, buf, 512, &got, 1000); // startup: zero output for the first 4096 frames
   i2s_channel_read(rx, buf, 512, &got, 1000);
   int peak = 0;
   for (int i = 0; i < 128; i++) { int v = buf[i] >> 8; if (v < 0) v = -v; if (v > peak) peak = v; }
@@ -104,6 +106,7 @@ void loop() {}`;
 
   it('model: slot words and mic level state', () => {
     const m = new Inmp441(() => ({ toneHz: 1000, soundLevelDbSpl: 94 }), 'left');
+    m.read(2 * 4096, { sampleRate: 16000, bits: 24, slots: 'stereo' }); // startup frames
     const stereo = m.read(8, { sampleRate: 16000, bits: 24, slots: 'stereo' });
     expect(stereo.filter((_, i) => i % 2 === 1).every((v) => v === 0)).toBe(true); // right slot tri-stated
     expect(m.lastLevelDbfs).toBeCloseTo(-26, 0);
@@ -173,7 +176,7 @@ describe('MAX98357A amplifier', () => {
 
   it('model: channel selection follows SD_MODE', () => {
     const fmt = { sampleRate: 16000, bits: 16 as const, slots: 'stereo' as const };
-    const samples = Array.from({ length: 64 }, (_, i) => (i % 2 === 0 ? 16384 : 0)); // left loud, right silent
+    const samples = Array.from({ length: 2 * 400 }, (_, i) => (i % 2 === 0 ? 16384 : 0)); // left loud, right silent; 400 frames > the 7 ms (112 frames at 16 kHz) turn-on time
     const level = (mode: 'left' | 'right' | 'mix') => {
       const a = new Max98357a({ mode: () => mode, gainDb: () => 9, vdd: () => 5 });
       a.consume(samples, fmt);
