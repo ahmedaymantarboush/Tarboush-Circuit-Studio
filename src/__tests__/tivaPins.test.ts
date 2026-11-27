@@ -23,13 +23,13 @@ describe('TM4C123 LaunchPad headers', () => {
     const ids = tiva.pins.map((p) => p.id);
     for (const bad of ['VBAT', 'PA0', 'PC13', 'PB12']) expect(ids).not.toContain(bad);
   });
-  it('every GPIO pin has its own number and its port/pin in the id (PF4 is port F pin 4)', () => {
+  it('every GPIO pin has its own number (the Energia number, see tivaEnergiaNames.test.ts) and its port/pin in the id', () => {
     const g = tiva.pins.filter((p) => p.gpioNumber !== undefined);
     expect(g).toHaveLength(35);
     expect(new Set(g.map((p) => p.gpioNumber)).size).toBe(35);
     const pf4 = tiva.pins.find((p) => p.id === 'PF4')!;
     const pa2 = tiva.pins.find((p) => p.id === 'PA2')!;
-    expect(pf4.gpioNumber! - pa2.gpioNumber!).toBe(5 * 8 + 4 - 2);
+    expect([pf4.gpioNumber, pa2.gpioNumber]).toEqual([31, 11]); // Energia pins_energia.h: PF_4 = 31, PA_2 = 11 (not port*8+bit)
   });
   it('analog inputs carry the manual\'s AIN numbers', () => {
     const ain = (id: string) => tiva.pins.find((p) => p.id === id)!.adcChannel;

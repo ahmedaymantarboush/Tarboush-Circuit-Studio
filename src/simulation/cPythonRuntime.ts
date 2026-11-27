@@ -2168,6 +2168,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.boardDef.family !== 'avr8') for (const p of this.boardDef.pins) if (PIN_NAME_RE.test(p.id) && p.gpioNumber !== undefined) g.set(p.id, p.gpioNumber);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
     for (const p of this.boardDef.pins) if (/^A\d+$/.test(p.id) && p.gpioNumber !== undefined && p.type === 'adc') g.set(p.id, p.gpioNumber);
+    // Names the board's own core defines (Energia: A0 = 29, RED_LED, PF_4). Applied last so they win over the Uno-style A0..A5 above; an alias to a pin the board lacks is skipped.
+    for (const [name, id] of Object.entries(this.boardDef.sketchAliases ?? {})) {
+      const p = this.boardDef.pins.find((q) => q.id === id);
+      if (/^[A-Za-z_]\w{0,15}$/.test(name) && p?.gpioNumber !== undefined) g.set(name, p.gpioNumber);
+    }
     if (this.isPico()) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
     // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
     if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);

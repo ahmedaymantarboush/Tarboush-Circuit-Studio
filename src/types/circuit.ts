@@ -333,6 +333,8 @@ export interface BoardDefinition {
   builtInLedActiveLow?: boolean;
   /** Pins the board's PCB ties together (for example 0 ohm links), so the solver treats each pair as one net. */
   internalLinks?: Array<[string, string]>;
+  /** Names a sketch can use for a pin of this board (Energia: A0, RED_LED, PF_4), name -> pin id. Only the catalog sets it; the runtime ignores unknown pin ids. */
+  sketchAliases?: Record<string, string>;
   camera?: CameraSpec;
   isCustom?: boolean;
   isEdited?: boolean;
