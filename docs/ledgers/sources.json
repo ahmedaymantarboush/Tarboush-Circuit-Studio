@@ -1905,6 +1905,46 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Section 5 connector pinouts (analog and digital tables) and the power tree (VIN pin 30, 5V pin 27). The tables omit AREF and place Reset and GND differently from the pinout drawing, so the drawing is used for pin order. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Mega 2560 Rev3 datasheet A000067",
+      "url": "https://docs.arduino.cc/resources/datasheets/A000067-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 5.1 analog header pins 1 to 24 (NC, IOREF, Reset, +3V3, +5V, GND, GND, VIN, A0 to A15), 5.2 digital header (D21, D20, AREF, GND, D13 to D0, D14 to D21), 5.5 and 5.6 D22 to D53 left and right columns (+5V, GND), '15 PWM Output' (12 on D2 to D13 plus 3 more, see the ATmega2560 datasheet entry), for arduino-mega. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Mega 2560 Rev3 full pinout (A000067)",
+      "url": "https://docs.arduino.cc/resources/pinouts/A000067-full-pinout.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing (last update 16/12/2020): ATmega2560 port names for D0 to D21 and A0 to A15, LED_BUILTIN on PB7, VIN 6 to 20 V, max 20 mA per I/O pin. The drawing does not show the D22 to D53 header. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Mega 2560 Rev3 schematic (A000067)",
+      "url": "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Page 1, the 18x2 header drawing: the Arduino number and ATmega2560 port of every pin D22 to D53 (22 PA0 ... 29 PA7, 30 PC7 ... 37 PC0, 38 PD7, 39 PG2, 40 PG1, 41 PG0, 42 PL7 ... 49 PL0, 50 PB3 (MISO), 51 PB2 (MOSI), 52 PB1 (SCK), 53 PB0 (SS)), +5V on pins 1 and 2 and GND on 35 and 36. Read as an image. For arduino-mega. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ATmega640/1280/1281/2560/2561 datasheet (Microchip, Atmel-2549)",
+      "url": "https://ww1.microchip.com/downloads/en/devicedoc/atmel-2549-8-bit-avr-microcontroller-atmega640-1280-1281-2560-2561_datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin configurations (port bits and alternate functions: PB0 SS, PB1 SCK, PB2 MOSI, PB3 MISO, PD0 SCL, PD1 SDA, PH0/PH1 RXD2/TXD2), port descriptions (Port A, C and L 8 bits, Port G 6 bits) and the OC5A/OC5B/OC5C outputs on PL3/PL4/PL5, for arduino-mega. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ArduinoCore-avr mega variant pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/mega/pins_arduino.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Read only to corroborate the port and bit of Arduino pins 0 to 69 (digital_pin_to_port_PGM); the numbers come from the Arduino schematic and drawing. Nothing copied. Opened 2026-11-27."
     }
   ]
 }
