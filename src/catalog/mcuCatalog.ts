@@ -2120,7 +2120,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'avrc', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://ww1.microchip.com/downloads/en/DeviceDoc/doc8006.pdf',
-    specs: { Package: 'PDIP-14', Flash: '8 KB', SRAM: '512 B', Logic: '1.8V–5.5V' },
+    specs: { Package: 'PDIP-14', Flash: '8 KB', SRAM: '512 B', Logic: '2.7V–5.5V' },
     pins: attiny84Layout.pins,
     isBareMcu: true,
   },

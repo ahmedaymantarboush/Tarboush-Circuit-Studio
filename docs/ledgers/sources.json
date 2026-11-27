@@ -2225,6 +2225,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "The official front card (linked from the PJRC Teensy 4.0 product page), rendered and read: bottom edge GND, 0 to 12; top edge Vin, GND, 3.3V, 23 down to 13; per pin analog, serial, I2C (Wire 18/19, Wire1 17/16), SPI 10 to 13, PWM, CAN, audio badges. Licence checked: no licence text on the card or the product page, so it is read as a reference only (nothing copied). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Microchip ATtiny24/44/84 datasheet (8006K)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/doc8006.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Figure 1-1 PDIP/SOIC pinout with alternate functions, front page (12 I/O lines, 8 ADC channels, 2/4/8 KB flash, speed grades 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says 2010 Atmel Corporation, All rights reserved, so it is read as a reference only (nothing copied). Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
