@@ -15,6 +15,7 @@ function dualHeaderPins(
     strappingNote?: string;
     arduinoName?: string;
     inputOnly?: boolean;
+    morphoPos?: string[];
   }>,
   rightSpecs: Array<{
     id: string;
@@ -30,6 +31,7 @@ function dualHeaderPins(
     strappingNote?: string;
     arduinoName?: string;
     inputOnly?: boolean;
+    morphoPos?: string[];
   }>,
   startY = 36,
   pitch = 16
@@ -52,6 +54,7 @@ function dualHeaderPins(
       strappingNote: p.strappingNote,
       arduinoName: p.arduinoName,
       inputOnly: p.inputOnly,
+      morphoPos: p.morphoPos,
     });
   });
   rightSpecs.forEach((p, idx) => {
@@ -71,6 +74,7 @@ function dualHeaderPins(
       strappingNote: p.strappingNote,
       arduinoName: p.arduinoName,
       inputOnly: p.inputOnly,
+      morphoPos: p.morphoPos,
     });
   });
   const count = Math.max(leftSpecs.length, rightSpecs.length);
@@ -456,9 +460,9 @@ const proMiniLayout = (() => {
   return { pins: [...left, ...right], height: startY + (right.length - 1) * pitch + 24 };
 })();
 
-/** ST Nucleo-64 (F446RE and L476RG): the ARDUINO connectors CN5, CN6, CN8, CN9 as in UM1724 (Table 19 for the F446RE, Table 23 for the L476RG: the same pin map). Pin ids are the STM32 port pins (PA5), as the HAL code path drives them; `arduinoName` gives the D/A names. A4/A5 are PC1/PC0 (ADC) as shipped (SB56/SB51 ON); I2C is D14/D15 = PB9/PB8. The ST morpho connectors CN7/CN10 are not modelled. GPIO number = port base (A 0, B 16, C 32) + pin. */
-const nucleo64Layout = (() => {
-  const base: Record<string, number> = { A: 0, B: 16, C: 32 };
+/** ST Nucleo-64 (F446RE and L476RG): the ARDUINO connectors CN5, CN6, CN8, CN9 as in UM1724 (Table 19 for the F446RE, Table 23 for the L476RG: the same pin map). Pin ids are the STM32 port pins (PA5), as the HAL code path drives them; `arduinoName` gives the D/A names. A4/A5 are PC1/PC0 (ADC) as shipped (SB56/SB51 ON); I2C is D14/D15 = PB9/PB8. The ST morpho connectors CN7 (left) and CN10 (right) are Table 29 (F446RE) / Table 32 (L476RG): a signal on a morpho position and an ARDUINO connector is one pin listing both positions in morphoPos. GPIO number = port base (A 0, B 16, C 32) + pin. */
+const nucleo64Layout = (pin18: string) => {
+  const base: Record<string, number> = { A: 0, B: 16, C: 32, D: 48, H: 80 };
   const p = (name: string, port: 'A' | 'B' | 'C', bit: number, type: PinType, extra: { adc?: number } = {}) => ({ id: `P${port}${bit}`, label: `${name}/P${port}${bit}`, type, gpio: base[port] + bit, stmPort: port, stmPin: bit, arduinoName: name, ...extra });
   const left = [
     { id: 'IOREF', label: 'IOREF', type: 'vcc' as PinType }, { id: 'RESET', label: 'NRST', type: 'passive' as PinType }, { id: '3V3', label: '3.3V', type: 'vcc' as PinType },
@@ -470,8 +474,34 @@ const nucleo64Layout = (() => {
     p('D13', 'A', 5, 'spi_sck'), p('D12', 'A', 6, 'spi_miso'), p('D11', 'A', 7, 'spi_mosi'), p('D10', 'B', 6, 'spi_cs'), p('D9', 'C', 7, 'pwm'), p('D8', 'A', 9, 'gpio'),
     p('D7', 'A', 8, 'gpio'), p('D6', 'B', 10, 'pwm'), p('D5', 'B', 4, 'pwm'), p('D4', 'B', 5, 'gpio'), p('D3', 'B', 3, 'pwm'), p('D2', 'A', 10, 'gpio'), p('D1', 'A', 2, 'uart_tx'), p('D0', 'A', 3, 'uart_rx'),
   ];
-  return dualHeaderPins(left, right, 44, 18);
-})();
+  // ST morpho connectors CN7 (left) and CN10 (right), UM1724 Rev 17 Table 29 (F446RE) / Table 32 (L476RG), names by position 1..38; '-' is not connected.
+  // A signal on a morpho position and on an ARDUINO connector is one net, so it stays one pin and lists both positions in morphoPos.
+  const cn7Odd = ['PC10', 'PC12', 'VDD', 'BOOT0', '-', '-', 'PA13', 'PA14', 'PA15', 'GND', 'PB7', 'PC13', 'PC14', 'PC15', 'PH0', 'PH1', 'VBAT', 'PC2', 'PC3'];
+  const cn7Even = ['PC11', 'PD2', 'E5V', 'GND', '-', 'IOREF', 'RESET', '+3.3V', '+5V', 'GND', 'GND', 'VIN', '-', 'PA0', 'PA1', 'PA4', 'PB0', 'PC1', 'PC0'];
+  const cn10Odd = ['PC9', 'PB8', 'PB9', 'AVDD', 'GND', 'PA5', 'PA6', 'PA7', 'PB6', 'PC7', 'PA9', 'PA8', 'PB10', 'PB4', 'PB5', 'PB3', 'PA10', 'PA2', 'PA3'];
+  const cn10Even = ['PC8', 'PC6', 'PC5', 'U5V', '-', 'PA12', 'PA11', 'PB12', pin18, 'GND', 'PB2', 'PB1', 'PB15', 'PB14', 'PB13', 'AGND', 'PC4', '-', '-'];
+  const idOf: Record<string, string> = { '+3.3V': '3V3', '+5V': '5V', AVDD: 'AREF' };
+  const pos = new Map<string, string[]>();
+  const put = (cn: string, odd: string[], even: string[]) => {
+    odd.forEach((n, i) => n !== '-' && pos.set(idOf[n] ?? n, [...(pos.get(idOf[n] ?? n) ?? []), `${cn}-${2 * i + 1}`]));
+    even.forEach((n, i) => n !== '-' && pos.set(idOf[n] ?? n, [...(pos.get(idOf[n] ?? n) ?? []), `${cn}-${2 * i + 2}`]));
+  };
+  put('CN7', cn7Odd, cn7Even);
+  put('CN10', cn10Odd, cn10Even);
+  const port = (id: string) => ({ id, label: `${id} (${pos.get(id)!.join(', ')})`, type: 'gpio' as PinType, gpio: base[id[1]] + Number(id.slice(2)), stmPort: id[1], stmPin: Number(id.slice(2)) });
+  const sp = (id: string, note: string) => ({ ...port(id), strappingNote: note });
+  const swd = 'Shares SWD with the ST-LINK/V2-1 on the board; not recommended as an IO pin unless the ST-LINK part is cut (UM1724 morpho table note 3).';
+  const pas = (id: string, label: string, note?: string) => ({ id, label: `${label} (${pos.get(id)!.join(', ')})`, type: 'passive' as PinType, ...(note ? { strappingNote: note } : {}) });
+  const cn7Only = [port('PC10'), port('PC11'), port('PC12'), port('PD2'), pas('VDD', 'VDD'), pas('E5V', 'E5V'), pas('BOOT0', 'BOOT0', 'Default state LOW; HIGH with a jumper on CN7 pins 5-7 (UM1724 morpho table note 1).'),
+    sp('PA13', swd), sp('PA14', swd), port('PA15'), port('PB7'), port('PC13'), port('PC14'), port('PC15'), port('PH0'), port('PH1'), pas('VBAT', 'VBAT'), port('PC2'), port('PC3')];
+  const cn10Only = [port('PC9'), port('PC8'), port('PC6'), port('PC5'), pas('U5V', 'U5V'), port('PA12'), port('PA11'), port('PB12'), ...(pin18 === 'PB11' ? [port('PB11')] : []),
+    port('PB2'), port('PB1'), port('PB15'), port('PB14'), port('PB13'), pas('AGND', 'AGND'), port('PC4')];
+  const all = dualHeaderPins([...left, ...cn7Only], [...right, ...cn10Only], 44, 18);
+  for (const q of all.pins) if (pos.has(q.id)) q.morphoPos = pos.get(q.id);
+  return all;
+};
+const nucleoF446Layout = nucleo64Layout('-');
+const nucleoL476Layout = nucleo64Layout('PB11');
 
 const megaLayout = dualHeaderPins(
   [
@@ -2100,14 +2130,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 224,
-    height: nucleo64Layout.height,
+    height: nucleoF446Layout.height,
     bodyColor: '#f8fafc',
     accentColor: '#0284c7',
     supportedLanguages: ['stm32hal', 'arduino', 'hex'],
     defaultLanguage: 'stm32hal',
     datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32f446re.pdf',
     specs: { CPU: 'ARM Cortex-M4F', Clock: '180 MHz', Flash: '512 KB', Logic: '3.3V' },
-    pins: nucleo64Layout.pins,
+    pins: nucleoF446Layout.pins,
     hasUsb: true,
     builtInLedGpio: 5,
   },
@@ -2124,14 +2154,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 224,
-    height: nucleo64Layout.height,
+    height: nucleoL476Layout.height,
     bodyColor: '#e2e8f0',
     accentColor: '#0369a1',
     supportedLanguages: ['stm32hal', 'arduino', 'hex'],
     defaultLanguage: 'stm32hal',
     datasheetUrl: 'https://www.st.com/resource/en/datasheet/stm32l476rg.pdf',
     specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '1 MB', Logic: '3.3V' },
-    pins: nucleo64Layout.pins,
+    pins: nucleoL476Layout.pins,
     hasUsb: true,
     builtInLedGpio: 5,
   },
