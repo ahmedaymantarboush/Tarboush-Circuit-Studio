@@ -21,10 +21,13 @@ import type {
 } from '../types/circuit';
 import { COMPONENT_CATEGORIES, COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { searchDatasheetOnline } from '../services/datasheetService';
+import { makeST, type SKey } from '../services/studioStrings';
+import { isAr } from '../services/uiLang';
 
 interface Props {
   initialDraft: ComponentDefinition | null;
   isEditingBuiltin: boolean;
+  lang?: string;
   onSave: (def: ComponentDefinition) => void;
   onResetBuiltin?: (kind: string) => void;
   onClose: () => void;
@@ -44,21 +47,21 @@ const PACKAGE_OPTIONS: PackageStyle[] = [
   'power-source',
 ];
 
-const BEHAVIOR_OPTIONS: Array<{ value: BehaviorModelType; label: string }> = [
-  { value: 'resistor', label: 'SPICE Resistor / Load' },
-  { value: 'capacitor', label: 'SPICE Capacitor' },
-  { value: 'diode', label: 'SPICE Diode' },
-  { value: 'led', label: 'LED / Optical Indicator' },
-  { value: 'pushbutton', label: 'Momentary Pushbutton' },
-  { value: 'toggle-switch', label: 'Toggle Switch' },
-  { value: 'analog-sensor', label: 'Interactive Analog / Digital Sensor' },
-  { value: 'i2c-device', label: 'I2C Virtual Peripheral (Custom Hex Addr)' },
-  { value: 'spi-device', label: 'SPI Virtual Peripheral' },
-  { value: 'uart-device', label: 'UART Serial Peripheral' },
-  { value: 'logic-gate', label: 'Digital Logic IC' },
-  { value: 'servo', label: 'Servo / Actuator' },
-  { value: 'regulator', label: 'Voltage Regulator' },
-  { value: 'custom-logic', label: 'Custom Boolean Equation (OUT = ...)' },
+const BEHAVIOR_OPTIONS: Array<{ value: BehaviorModelType; label: SKey }> = [
+  { value: 'resistor', label: 'bResistor' },
+  { value: 'capacitor', label: 'bCapacitor' },
+  { value: 'diode', label: 'bDiode' },
+  { value: 'led', label: 'bLed' },
+  { value: 'pushbutton', label: 'bPush' },
+  { value: 'toggle-switch', label: 'bToggle' },
+  { value: 'analog-sensor', label: 'bAnalog' },
+  { value: 'i2c-device', label: 'bI2c' },
+  { value: 'spi-device', label: 'bSpi' },
+  { value: 'uart-device', label: 'bUart' },
+  { value: 'logic-gate', label: 'bLogic' },
+  { value: 'servo', label: 'bServo' },
+  { value: 'regulator', label: 'bReg' },
+  { value: 'custom-logic', label: 'bCustom' },
 ];
 
 const PIN_TYPES: PinType[] = [
@@ -82,6 +85,7 @@ const PIN_TYPES: PinType[] = [
 export const ComponentStudioModal: React.FC<Props> = ({
   initialDraft,
   isEditingBuiltin,
+  lang,
   onSave,
   onResetBuiltin,
   onClose,
@@ -113,6 +117,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
     };
   });
 
+  const t = makeST(lang);
   const [fetchingDs, setFetchingDs] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -150,7 +155,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
     const query = draft.partNumber || draft.name;
     if (!query.trim()) return;
     setFetchingDs(true);
-    setStatusMsg('Querying online datasheet index...');
+    setStatusMsg(t('stQuerying'));
     const res = await searchDatasheetOnline(query, draft.datasheetUrl);
     setDraft((d) => ({
       ...d,
@@ -159,7 +164,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
       specs: { ...d.specs, ...res.specs },
     }));
     setFetchingDs(false);
-    setStatusMsg(res.fetchedOnline ? 'Auto-filled datasheet & specs from the internet!' : 'Loaded verified datasheet link & specs.');
+    setStatusMsg(res.fetchedOnline ? t('stFilled') : t('stLoadedLink'));
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -171,10 +176,10 @@ export const ComponentStudioModal: React.FC<Props> = ({
         const parsed = JSON.parse(String(reader.result));
         if (parsed?.kind && Array.isArray(parsed?.pins)) {
           setDraft({ ...parsed, isCustom: true });
-          setStatusMsg('Loaded component JSON.');
+          setStatusMsg(t('stJsonOk'));
         }
       } catch {
-        setStatusMsg('Invalid component JSON file.');
+        setStatusMsg(t('stJsonBad'));
       }
     };
     reader.readAsText(file);
@@ -194,22 +199,22 @@ export const ComponentStudioModal: React.FC<Props> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: 960 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" dir={isAr(lang) ? 'rtl' : undefined} style={{ maxWidth: 960 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Wrench size={16} color="#FF9852" />
-            {isEditingBuiltin ? `Edit Component: ${draft.name}` : 'Component Studio — Easy Create & Edit'}
+            {isEditingBuiltin ? t('stEdit', draft.name) : t('stNew')}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-              <Upload size={12} /> Import JSON
+              <Upload size={12} /> {t('importJson')}
               <input type="file" accept=".json" hidden onChange={handleImportJson} />
             </label>
             <button className="btn btn-sm" onClick={handleExportJson}>
-              <Download size={12} /> Export JSON
+              <Download size={12} /> {t('exportJson')}
             </button>
             <button className="btn btn-sm" onClick={onClose}>
-              <X size={14} /> Close
+              <X size={14} /> {t('close')}
             </button>
           </div>
         </div>
@@ -219,7 +224,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="resp-grid-2" style={{ gap: 8 }}>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Component Name</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('name')}</label>
                 <input
                   className="input"
                   value={draft.name}
@@ -227,9 +232,10 @@ export const ComponentStudioModal: React.FC<Props> = ({
                 />
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Part Number</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('partNo')}</label>
                 <input
                   className="input"
+                  dir="ltr"
                   value={draft.partNumber}
                   onChange={(e) => setDraft({ ...draft, partNumber: e.target.value })}
                 />
@@ -238,7 +244,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
 
             <div className="resp-grid-3" style={{ gap: 8 }}>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Category</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('category')}</label>
                 <select
                   className="select"
                   style={{ width: '100%' }}
@@ -251,7 +257,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                 </select>
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Package Style</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('pkg')}</label>
                 <select
                   className="select"
                   style={{ width: '100%' }}
@@ -264,7 +270,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                 </select>
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Body Color</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('bodyColor')}</label>
                 <input
                   type="color"
                   value={draft.bodyColor}
@@ -276,7 +282,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Width (px)</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('width')}</label>
                 <input
                   type="number"
                   className="input"
@@ -285,7 +291,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                 />
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Height (px)</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('height')}</label>
                 <input
                   type="number"
                   className="input"
@@ -296,23 +302,24 @@ export const ComponentStudioModal: React.FC<Props> = ({
             </div>
 
             <div>
-              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Datasheet URL (or Auto-Fetch from Internet)</label>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('dsUrl')}</label>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input
                   className="input"
+                  dir="ltr"
                   value={draft.datasheetUrl}
                   onChange={(e) => setDraft({ ...draft, datasheetUrl: e.target.value })}
                   placeholder="https://..."
                 />
                 <button className="btn btn-sm btn-primary" onClick={handleAutoFillFromInternet} disabled={fetchingDs}>
-                  <Globe size={12} /> {fetchingDs ? 'Fetching...' : 'Internet Auto-Fill'}
+                  <Globe size={12} /> {fetchingDs ? t('fetching') : t('autoFill')}
                 </button>
               </div>
               {statusMsg && <div style={{ fontSize: 11, color: 'var(--syn-ok)', marginTop: 4 }}>{statusMsg}</div>}
             </div>
 
             <div>
-              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Description</label>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('desc')}</label>
               <textarea
                 className="input"
                 rows={2}
@@ -322,7 +329,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
             </div>
 
             <div>
-              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Simulation Behavior Model</label>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('behavior')}</label>
               <select
                 className="select"
                 style={{ width: '100%' }}
@@ -330,16 +337,17 @@ export const ComponentStudioModal: React.FC<Props> = ({
                 onChange={(e) => setDraft({ ...draft, behavior: e.target.value as BehaviorModelType })}
               >
                 {BEHAVIOR_OPTIONS.map((b) => (
-                  <option key={b.value} value={b.value}>{b.label}</option>
+                  <option key={b.value} value={b.value}>{t(b.label)}</option>
                 ))}
               </select>
             </div>
 
             {draft.behavior === 'custom-logic' && (
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Boolean Logic Equation</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('logicEq')}</label>
                 <input
                   className="input mono"
+                  dir="ltr"
                   value={draft.logicExpression ?? 'OUT = IN1 & !IN2'}
                   onChange={(e) => setDraft({ ...draft, logicExpression: e.target.value })}
                 />
@@ -348,9 +356,10 @@ export const ComponentStudioModal: React.FC<Props> = ({
 
             {draft.behavior === 'i2c-device' && (
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>I2C Address (Hex, e.g. 0x48)</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('i2cAddr')}</label>
                 <input
                   className="input mono"
+                  dir="ltr"
                   value={`0x${(draft.i2cAddress ?? 0x40).toString(16)}`}
                   onChange={(e) => {
                     const parsed = parseInt(e.target.value, 16);
@@ -363,7 +372,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
 
           {/* Right Column: Live Preview + Visual Pin Designer */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12, fontWeight: 600 }}>Live Package Preview</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{t('preview')}</div>
             <div
               style={{
                 background: 'var(--code-bg)',
@@ -414,11 +423,11 @@ export const ComponentStudioModal: React.FC<Props> = ({
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 12, fontWeight: 600 }}>Pins ({draft.pins.length})</span>
+              <span style={{ fontSize: 12, fontWeight: 600 }}>{t('pins', draft.pins.length)}</span>
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                 {[2, 4, 8, 14, 16, 28].map((n) => (
                   <button key={n} className="btn btn-sm" onClick={() => applyPinPreset(n)}>
-                    {n}-Pin
+                    {t('nPin', n)}
                   </button>
                 ))}
                 <button
@@ -434,7 +443,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                     })
                   }
                 >
-                  <Plus size={12} /> Add Pin
+                  <Plus size={12} /> {t('addPin')}
                 </button>
               </div>
             </div>
@@ -456,24 +465,26 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   <input
                     className="input"
                     style={{ flex: "1 1 70px", minWidth: 0 }}
-                    value={p.id}
+                    dir="ltr"
+                  value={p.id}
                     onChange={(e) => {
                       const pins = [...draft.pins];
                       pins[idx] = { ...p, id: e.target.value };
                       setDraft({ ...draft, pins });
                     }}
-                    placeholder="ID"
+                    placeholder={t('pinId')}
                   />
                   <input
                     className="input"
                     style={{ flex: "1 1 70px", minWidth: 0 }}
-                    value={p.label}
+                    dir="ltr"
+                  value={p.label}
                     onChange={(e) => {
                       const pins = [...draft.pins];
                       pins[idx] = { ...p, label: e.target.value };
                       setDraft({ ...draft, pins });
                     }}
-                    placeholder="Label"
+                    placeholder={t('pinLabel')}
                   />
                   <select
                     className="select"
@@ -485,10 +496,10 @@ export const ComponentStudioModal: React.FC<Props> = ({
                       setDraft({ ...draft, pins });
                     }}
                   >
-                    <option value="left">left</option>
-                    <option value="right">right</option>
-                    <option value="top">top</option>
-                    <option value="bottom">bottom</option>
+                    <option value="left">{t('left')}</option>
+                    <option value="right">{t('right')}</option>
+                    <option value="top">{t('top')}</option>
+                    <option value="bottom">{t('bottom')}</option>
                   </select>
                   <select
                     className="select"
@@ -517,6 +528,8 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   />
                   <button
                     className="btn btn-sm btn-danger"
+                    title={t('removePin')}
+                    aria-label={t('removePin')}
                     onClick={() => {
                       const pins = draft.pins.filter((_, i) => i !== idx);
                       setDraft({ ...draft, pins });
@@ -538,7 +551,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                       onClose();
                     }}
                   >
-                    <RotateCcw size={13} /> Reset to Built-in Default
+                    <RotateCcw size={13} /> {t('reset')}
                   </button>
                 )}
               </div>
@@ -553,7 +566,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                   onClose();
                 }}
               >
-                <Check size={14} /> Save Component to Studio
+                <Check size={14} /> {t('save')}
               </button>
             </div>
           </div>
