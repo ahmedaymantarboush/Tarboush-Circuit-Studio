@@ -86,6 +86,26 @@ describe('passive piezo display state follows an alternating drive', () => {
       [wire('1', ['uno', 'D9'], ['r', 'A']), wire('2', ['r', 'B'], ['b', '+']), wire('3', ['b', '-'], ['g', 'GND'])]);
     expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
   });
+  it('pull-up divider: D9 PWM -> 1k -> piezo+, 330 ohm piezo+ to the fixed 5 V rail: the PWM-driven swing is 5 V x 330/1330 = 1.24 V, under 1.5 V, silent (the 5 V bias is not swing)', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r1', kind: 'resistor', props: { resistance: 1000 } }, { id: 'r2', kind: 'resistor', props: { resistance: 330 } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r1', 'A']), wire('2', ['r1', 'B'], ['b', '+']), wire('3', ['r1', 'B'], ['r2', 'A']), wire('4', ['r2', 'B'], ['v', 'OUT']), wire('5', ['b', '-'], ['g', 'GND'])]);
+    const s = frames(p, rep({ 'uno:D9': pwm(0.5) }, 5));
+    expect(s.voltage).toBeGreaterThan(3.5);
+    expect(s.active).toBe(false);
+  });
+  it('pull-up divider with a weaker pull-up (1k to the PWM pin, 10k to 5 V): the swing is 5 x 10/11 = 4.5 V, sounds', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'r1', kind: 'resistor', props: { resistance: 1000 } }, { id: 'r2', kind: 'resistor', props: { resistance: 10000 } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r1', 'A']), wire('2', ['r1', 'B'], ['b', '+']), wire('3', ['r1', 'B'], ['r2', 'A']), wire('4', ['r2', 'B'], ['v', 'OUT']), wire('5', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+  });
+  it('the same PWM pin reaches both terminals through equal 1k / 10k dividers: equal gains cancel (differential 0), silent', () => {
+    const p = project([{ id: 'g', kind: 'power-gnd' }, { id: 'r1', kind: 'resistor', props: { resistance: 1000 } }, { id: 'r2', kind: 'resistor', props: { resistance: 1000 } }, { id: 'r3', kind: 'resistor', props: { resistance: 10000 } }, { id: 'r4', kind: 'resistor', props: { resistance: 10000 } }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['r1', 'A']), wire('2', ['r1', 'B'], ['b', '+']), wire('3', ['b', '+'], ['r3', 'A']), wire('4', ['r3', 'B'], ['g', 'GND']),
+        wire('5', ['uno', 'D9'], ['r2', 'A']), wire('6', ['r2', 'B'], ['b', '-']), wire('7', ['b', '-'], ['r4', 'A']), wire('8', ['r4', 'B'], ['g', 'GND'])]);
+    const s = frames(p, rep({ 'uno:D9': pwm(0.5) }, 5));
+    expect(s.voltage).toBeLessThan(0.01);
+    expect(s.active).toBe(false);
+  });
   it('stopping the tone (noTone: output low) silences it after the hold time', () => {
     const mem = createSpiceMemory();
     expect(frames(direct(), rep({ 'uno:D9': pwm(0.5) }, 5), mem).active).toBe(true);

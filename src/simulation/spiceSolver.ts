@@ -2726,33 +2726,60 @@ export function solveCircuitElectricalNetwork(
       if (comp.kind === 'buzzer-passive') {
         // A piezo sounds only from a changing voltage. Two sources of one: (1) a PWM pin on its net, or reached through resistors (the node solve holds only the mean, so the pin's peak is the swing);
         // (2) a node voltage that reverses direction between frames by more than 0.5 V (a bit-banged tone, an oscillator), held for 0.1 s of sim time. 1.5 V o-p is the sheet's SPL test level.
-        // Differential swing at the two terminals. Each terminal collects the PWM pins it reaches through resistors, never through ground or a fixed-source net (that would couple unrelated devices
-        // through the shared reference). A pin's peak is scaled by the divider ratio the mean solve shows (terminal mean / pin mean): the piezo is DC-open, so its mean voltage is the resistive divider.
-        // Approximation: the 5.5 nF load is ignored in the ratio (it only shrinks the real swing further through large resistors), and several reachable pins take the largest.
+        // Differential swing at the two terminals, by superposition: for each PWM pin net p, set p to 1 V and every other fixed net (ground, supplies, other pins) to 0 V, solve the resistor network
+        // between them, and take |gain(A) - gain(B)| x pin peak. A DC bias from a rail is a fixed net, so it adds nothing to the swing; a divider to a rail or to ground attenuates it.
+        // Limits: only resistors are in the network (other parts on those nets are ignored), the 5.5 nF load is left out (a swing through very large resistors is overstated), the largest pin counts,
+        // and a network of more than 48 unknown nets is not solved (the swing reads 0 and the rule-(2) reversal check still applies).
         let swing = 0;
-        if (pwmPeak.size > 0) {
-          const adjR = new Map<number, number[]>();
+        if (pwmPeak.size > 0 && nA !== nB) {
+          const isFixed = (n: number) => n <= 0 || netSourceMap.has(n);
+          const adjG = new Map<number, Array<[number, number]>>();
           for (const { comp: rc, def: rd } of compMap.values()) {
             if (rd.behavior !== 'resistor') continue;
             const ra = getNetIdx(pinEndpointKey(rc.id, 'A')); const rb = getNetIdx(pinEndpointKey(rc.id, 'B'));
             if (ra === rb) continue;
-            (adjR.get(ra) ?? adjR.set(ra, []).get(ra)!).push(rb); (adjR.get(rb) ?? adjR.set(rb, []).get(rb)!).push(ra);
+            const g = 1 / Math.max(0.01, getEffectiveResistance(rc, rd));
+            (adjG.get(ra) ?? adjG.set(ra, []).get(ra)!).push([rb, g]); (adjG.get(rb) ?? adjG.set(rb, []).get(rb)!).push([ra, g]);
           }
-          const isBarrier = (n: number) => n <= 0 || (netSourceMap.has(n) && !pwmNodes.has(n));
-          const terminalSwing = (start: number): number => {
-            let best = 0;
-            if (isBarrier(start)) return 0;
-            const seen = new Set<number>([start]);
-            const queue = [start];
-            while (queue.length) {
-              const n = queue.pop()!;
-              const peak = pwmPeak.get(n);
-              if (peak !== undefined && nodeV[n] > 1e-6) best = Math.max(best, peak * Math.min(1, Math.max(0, nodeV[start]) / nodeV[n]));
-              for (const m of adjR.get(n) ?? []) if (!seen.has(m) && !isBarrier(m)) { seen.add(m); queue.push(m); }
+          const unknown: number[] = [];
+          const pins = new Set<number>();
+          const seen = new Set<number>();
+          const queue: number[] = [];
+          for (const t of [nA, nB]) { if (isFixed(t)) { if (pwmPeak.has(t)) pins.add(t); } else if (!seen.has(t)) { seen.add(t); queue.push(t); } }
+          while (queue.length && unknown.length <= 48) {
+            const n = queue.pop()!;
+            unknown.push(n);
+            for (const [m] of adjG.get(n) ?? []) {
+              if (isFixed(m)) { if (pwmPeak.has(m)) pins.add(m); } else if (!seen.has(m)) { seen.add(m); queue.push(m); }
             }
-            return best;
-          };
-          swing = nA === nB ? 0 : Math.abs(terminalSwing(nA) - terminalSwing(nB));
+          }
+          if (unknown.length <= 48) {
+            const idx = new Map(unknown.map((n, k) => [n, k] as const));
+            for (const p of pins) {
+              const N = unknown.length;
+              const M = Array.from({ length: N }, () => new Array<number>(N + 1).fill(0));
+              unknown.forEach((n, r) => {
+                for (const [m, g] of adjG.get(n) ?? []) {
+                  M[r][r] += g;
+                  const c = idx.get(m);
+                  if (c !== undefined) M[r][c] -= g; else if (m === p) M[r][N] += g;
+                }
+              });
+              for (let c = 0; c < N; c++) {
+                let piv = c;
+                for (let r = c + 1; r < N; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+                if (Math.abs(M[piv][c]) < 1e-18) continue;
+                [M[c], M[piv]] = [M[piv], M[c]];
+                for (let r = 0; r < N; r++) {
+                  if (r === c) continue;
+                  const k = M[r][c] / M[c][c];
+                  if (k !== 0) for (let q = c; q <= N; q++) M[r][q] -= k * M[c][q];
+                }
+              }
+              const gain = (t: number) => { const r = idx.get(t); return r === undefined ? (t === p ? 1 : 0) : (Math.abs(M[r][r]) < 1e-18 ? 0 : M[r][N] / M[r][r]); };
+              swing = Math.max(swing, (pwmPeak.get(p) ?? 0) * Math.abs(gain(nA) - gain(nB)));
+            }
+          }
         }
         const lastV = (memory.buzzerLastV ??= {});
         const lastStep = (memory.buzzerLastStep ??= {});
