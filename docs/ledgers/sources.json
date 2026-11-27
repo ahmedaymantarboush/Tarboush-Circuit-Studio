@@ -2385,6 +2385,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "The product page for the Feather M0 Express, read for the board name and the part number behind the pinout. Licence: no open grant found on the page (checked 2026-11-27); reference only, nothing copied."
+    },
+    {
+      "name": "ESP-IDF GPIO and RTC GPIO programming guide, ESP32-C3",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-reference/peripherals/gpio.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "ADC map for ESP32-C3: GPIO0 to GPIO4 = ADC1_CH0 to CH4, GPIO5 = ADC2_CH0. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }

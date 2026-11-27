@@ -22,9 +22,12 @@ Pin list in `src/catalog/mcuCatalog.ts` (`xiaoC3Layout`). 14 castellated pads: l
 
 Before this card the board was credited with a built-in LED on GPIO8, which is the SPI clock pad: `LED_BUILTIN` aliased D8, so a sketch that blinked the "on-board LED" lit an LED wired to D8 instead of nothing. It now has no built-in LED and `LED_BUILTIN` gives the no-on-board-LED notice and prints -1.
 
+ADC2: GPIO5 is ADC2 channel 0, stored as 10 (ADC1 channels keep their number; ESP-IDF GPIO guide for the ESP32-C3, https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-reference/peripherals/gpio.html, Apache-2.0 repo licence, reference only, ledger). ADC2 cannot be read while Wi-Fi is on; UNVERIFIED here: the simulator does not model that limit. A sketch still addresses the pin by its GPIO number.
+
 ## Test cases
 
-- `src/__tests__/xiaoPins.test.ts`: both pad columns in order, 14 pads and the unchanged ids, the ADC channels (D0-D2 = ADC1 2/3/4, D3 = ADC2 0), no built-in LED, `LED_BUILTIN` driving nothing on D8 and printing -1, the three strapping notes word for word (GPIO9, GPIO8, GPIO2) and no strapping note on any other pad, the ADC2 warning in the board note, an I2C scan finding a DS3231 on D4/D5, Serial on the UART pads, 3V3 and 5V through the solver, and a saved project loading every pad without a note. Before the change the LED and strapping tests failed.
+- `src/__tests__/esp32c3Gpio5Adc.test.ts`: GPIO5 is channel 10 on all three C3 boards, ids unchanged, analogRead(5) reads a pot.
+- `src/__tests__/xiaoPins.test.ts`: both pad columns in order, 14 pads and the unchanged ids, the ADC channels (D0-D2 = ADC1 2/3/4, D3 = ADC2 0, stored as 10), no built-in LED, `LED_BUILTIN` driving nothing on D8 and printing -1, the three strapping notes word for word (GPIO9, GPIO8, GPIO2) and no strapping note on any other pad, the ADC2 warning in the board note, an I2C scan finding a DS3231 on D4/D5, Serial on the UART pads, 3V3 and 5V through the solver, and a saved project loading every pad without a note. Before the change the LED and strapping tests failed.
 
 ## Known limits
 

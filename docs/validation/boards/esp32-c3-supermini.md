@@ -19,6 +19,8 @@
 
 Layout `esp32C3SuperMiniLayout`. Left: 5V G 3V3 4 3 2 1 0. Right: 5 6 7 8 9 10 20 21. Bus pins follow the `nologo_esp32c3_super_mini` variant: SDA 8, SCL 9, SS 7, MOSI 6, MISO 5, SCK 4. The LED is GPIO8 and active low (`builtInLedActiveLow`). GPIO18 and GPIO19 are the USB pins and are not broken out. This is not an Espressif board. Pin ids that exist on both the old and new header keep their id so saved wires stay connected. Repeated supply pins are `3V3_2`, `5V_2` and `GND2` onward.
 
+ADC2: GPIO5 is ADC2 channel 0, stored as 10 (ADC1 channels keep their number; ESP-IDF GPIO guide for the ESP32-C3, https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-reference/peripherals/gpio.html, Apache-2.0 repo licence, reference only, ledger). ADC2 cannot be read while Wi-Fi is on; UNVERIFIED here: the simulator does not model that limit. A sketch still addresses the pin by its GPIO number.
+
 ## Test cases
 
 - `src/__tests__/c3FamilyHeaders.test.ts` (53 tests for the four boards): both columns in order, unique ids and pin count, SDA/SCL/SPI/UART pin types match the variant, I2C scan, analogRead, Serial and PWM through the engine, saved-project load notes in English and Arabic for removed pins, and these cards with their ledger entries. Before the change 28 failed; analogRead, Serial and PWM passed on the old layout and still pass.
