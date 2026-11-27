@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { EBEN, EBAR, makeEB, type EBKey } from '../services/editorBarStrings';
 import { EBMSA } from '../services/editorBarStringsMsa';
+import { EGYPTIAN_ONLY } from './helpers/egyptian';
 
-/** Words that only Egyptian speech uses. They must not appear in the Modern Standard set. */
-export const EGYPTIAN_ONLY = /(^|[\s(\u2066\u2069"'،:؛.])(بس|مفيش|دلوقتي|ده|دي|دول|عايز\S*|علشان|عشان|اللي|ازاي|إزاي|لسه|لسة|مش|ابعت|ضيف|دوس|خُد|خد|اقفل|اعمل|شوف|روح|كمّل|دوّر|ارجّع|وقّف|بيسجّل|بيقرا|بيبدأ|بيتبني|بتتحاكى|مبتعملش|قايمة|دايرة|الدايرة|اخفي|بتطلع|فيه)(?=$|[\s)\u2066\u2069"'،:؛.…!?؟])/;
 const keys = Object.keys(EBEN) as EBKey[];
 const ph = (s: string) => (s.match(/\{\d\}/g) ?? []).sort().join(',');
 const LTR_RUN = /[A-Za-z0-9][A-Za-z0-9 ./+_\-:→]*[A-Za-z0-9]/g;

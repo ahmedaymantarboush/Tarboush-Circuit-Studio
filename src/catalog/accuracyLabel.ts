@@ -36,6 +36,14 @@ export const ACCURACY_TEXT: Record<'EN' | 'AR', Record<Accuracy, string>> = {
   },
 };
 
+export const ACCURACY_MSA: Record<Accuracy, string> = {
+  'vendor-model': 'نموذج الشركة المصنّعة',
+  'generic-model': 'نموذج عام من قيم الداتاشيت',
+  ideal: 'نموذج مثالي ومبسّط',
+  'visual-only': 'شكل فقط، لا تتم محاكاته',
+  unvalidated: 'لم تتم مراجعته بعد',
+};
+
 export function accuracyText(a: Accuracy, lang?: string): string {
-  return ACCURACY_TEXT[isAr(lang) ? 'AR' : 'EN'][a];
+  return lang === 'MSA' ? ACCURACY_MSA[a] : ACCURACY_TEXT[isAr(lang) ? 'AR' : 'EN'][a];
 }

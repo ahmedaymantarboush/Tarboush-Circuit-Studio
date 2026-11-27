@@ -53,3 +53,12 @@ describe('three UI languages: Egyptian (AR), Modern Standard (MSA), English (EN)
     expect(document.documentElement.lang).toBe('ar');
   });
 });
+
+describe('guard (a source scan, not behaviour): no component or table tests for Arabic with a bare lang === "AR"', () => {
+  it('everything asks isAr(lang), so MSA is never treated as English', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const walk = (d: string): string[] => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; return statSync(p).isDirectory() ? (n === '__tests__' ? [] : walk(p)) : /\.tsx?$/.test(n) ? [p] : []; });
+    const bad = walk('src').filter((f) => !f.endsWith('services/uiLang.ts')).filter((f) => /\b(lang|uiLang|Lang) (===|!==) 'AR'/.test(readFileSync(f, 'utf8')));
+    expect(bad).toEqual([]);
+  });
+});
