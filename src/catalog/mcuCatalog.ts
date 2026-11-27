@@ -689,6 +689,24 @@ const attiny2313Layout = dualHeaderPins(
 );
 
 // ---------- ARM Cortex-M & Cortex-A Boards ----------
+/** Pimoroni Badger 2350: not a Pico header. Signals from pimoroni/badger2350 board/pins.csv (opened 2026-11-27); the board exposes only the Qw/ST connector (3V3, GND, SDA, SCL), so the rest are its on-board nets, listed so a sketch can use them. UNVERIFIED: the on-screen order (the real board has no pin rows) and the Qw/ST supply being 3V3. */
+const badgerLayout = (() => {
+  const g = (n: number, name: string, type: PinType = 'gpio', extra: { adc?: number } = {}) => ({ id: `GP${n}`, label: `GP${n} ${name}`, type, gpio: n, ...extra });
+  return dualHeaderPins(
+    [
+      { id: '3V3', label: 'Qw/ST 3V3', type: 'vcc' as PinType }, { id: 'GND', label: 'Qw/ST GND', type: 'gnd' as PinType },
+      g(4, 'I2C_SDA (Qw/ST)', 'i2c_sda'), g(5, 'I2C_SCL (Qw/ST)', 'i2c_scl'),
+      g(0, 'CL0 case light'), g(1, 'CL1 case light'), g(2, 'CL2 case light'), g(3, 'CL3 case light'),
+      g(7, 'BUTTON_A'), g(9, 'BUTTON_B'), g(10, 'BUTTON_C'), g(11, 'BUTTON_UP'), g(6, 'BUTTON_DOWN'), g(22, 'BUTTON_HOME'),
+    ],
+    [
+      g(14, 'BUTTON_RESET'), g(15, 'BUTTON_INT'), g(12, 'VBUS_DETECT'), g(13, 'RTC_ALARM'),
+      g(16, 'INKY_BUSY'), g(17, 'INKY_CS', 'spi_cs'), g(18, 'INKY_SCLK', 'spi_sck'), g(19, 'INKY_MOSI', 'spi_mosi'), g(20, 'INKY_DC'), g(21, 'INKY_RES'),
+      g(26, 'VBAT_SENSE', 'adc', { adc: 0 }), g(27, 'POWER_EN'), g(28, 'SENSE_1V1', 'adc', { adc: 2 }),
+    ],
+  );
+})();
+
 const picoLayout = dualHeaderPins(
   [
     { id: 'GP0', label: 'GP0/TX0', type: 'uart_tx', gpio: 0 },
@@ -2523,18 +2541,17 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 210,
-    height: picoLayout.height,
+    height: badgerLayout.height,
     bodyColor: '#1e1b4b',
     accentColor: '#f472b6',
     supportedLanguages: ['micropython', 'arduino', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf',
     specs: { CPU: 'RP2350 250MHz', Display: '2.7" e-Ink', PSRAM: '8 MB' },
-    pins: picoLayout.pins,
+    pins: badgerLayout.pins,
     hasUsb: true,
     hasWifi: true,
     hasBle: true,
-    builtInLedGpio: 25,
   },
   {
     kind: 'rpi-zero-2w',
