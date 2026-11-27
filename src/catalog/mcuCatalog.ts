@@ -3294,7 +3294,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['micropython', 'arduino', 'hex'],
     defaultLanguage: 'micropython',
     datasheetUrl: 'https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf',
-    specs: { CPU: 'RP2350 250MHz', Display: '2.7" e-Ink', PSRAM: '8 MB' },
+    specs: { CPU: 'RP2350 250MHz', Display: '2.7" four-level greyscale e-paper, 264 x 176', Flash: '16 MB QSPI', PSRAM: '8 MB', 'Pinout source': 'pimoroni/badger2350 board/pins.csv and the Pimoroni product page (opened 2026-11-27). UNVERIFIED: on-screen pin order (the board has no header) and the RM2 radio lines' },
     pins: badgerLayout.pins,
     hasUsb: true,
     hasWifi: true,

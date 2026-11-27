@@ -25,6 +25,6 @@ describe('Badger 2350 specs', () => {
   it('shows the 2.7in display and 250MHz clock the sellers list', () => {
     expect(b.clockMhz).toBe(250);
     expect(b.specs.CPU).toBe('RP2350 250MHz');
-    expect(b.specs.Display).toBe('2.7" e-Ink');
+    expect(b.specs.Display).toMatch(/^2\.7" .*e-paper/);
   });
 });
