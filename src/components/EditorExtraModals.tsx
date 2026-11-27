@@ -645,6 +645,7 @@ export const RecordSimModal: React.FC<{
 const CAMERA_UPLOAD_TEXT = {
   EN: { 'too-big': 'That picture is too big (limit about 6 MB). Pick a smaller one; the test pattern stays in use.', 'not-image': 'That file is not a picture. Pick a PNG, JPEG, GIF, WebP or SVG image.' },
   AR: { 'too-big': 'الصورة كبيرة جدا (الحد حوالي 6 ميجابايت). اختر صورة أصغر، وسيبقى نمط الاختبار مستخدما.', 'not-image': 'هذا الملف ليس صورة. اختر صورة PNG أو JPEG أو GIF أو WebP أو SVG.' },
+  MSA: { 'too-big': 'الصورة كبيرة جدًا (الحد الأقصى نحو 6 ميغابايت). اختر صورة أصغر، وسيبقى نمط الاختبار قيد الاستخدام.', 'not-image': 'هذا الملف ليس صورة. اختر صورة بصيغة PNG أو JPEG أو GIF أو WebP أو SVG.' },
 } as const;
 
 const CameraImagePicker: React.FC<{ lang?: string; onPick: (url: string) => void }> = ({ lang, onPick }) => {
@@ -666,7 +667,7 @@ const CameraImagePicker: React.FC<{ lang?: string; onPick: (url: string) => void
           r.readAsDataURL(f);
         }}
       />
-      {problem && <div role="alert" style={{ fontSize: 11.5, color: '#ff6b6b' }}>{CAMERA_UPLOAD_TEXT[isAr(lang) ? 'AR' : 'EN'][problem]}</div>}
+      {problem && <div role="alert" style={{ fontSize: 11.5, color: '#ff6b6b' }}>{CAMERA_UPLOAD_TEXT[lang === 'MSA' ? 'MSA' : isAr(lang) ? 'AR' : 'EN'][problem]}</div>}
     </>
   );
 };
@@ -735,7 +736,7 @@ export const BoardOptionsModal: React.FC<{
 
         {boardDef.revisions && boardDef.revisions.length > 1 && (
           <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <b style={{ fontSize: 12 }}>{REVISION_TEXT[isAr(lang) ? 'AR' : 'EN'].title}</b>
+            <b style={{ fontSize: 12 }}>{REVISION_TEXT[lang === 'MSA' ? 'MSA' : isAr(lang) ? 'AR' : 'EN'].title}</b>
             <select
               className="select"
               aria-label="Board revision"
@@ -743,10 +744,10 @@ export const BoardOptionsModal: React.FC<{
               onChange={(e) => onUpdateBoard({ revision: e.target.value })}
             >
               {boardDef.revisions.map((r) => (
-                <option key={r.id} value={r.id}>{isAr(lang) ? r.labelAr : r.label}{r === boardDef.revisions![0] ? ` (${REVISION_TEXT[isAr(lang) ? 'AR' : 'EN'].dflt})` : ''}</option>
+                <option key={r.id} value={r.id}>{isAr(lang) ? r.labelAr : r.label}{r === boardDef.revisions![0] ? ` (${REVISION_TEXT[lang === 'MSA' ? 'MSA' : isAr(lang) ? 'AR' : 'EN'].dflt})` : ''}</option>
               ))}
             </select>
-            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{REVISION_TEXT[isAr(lang) ? 'AR' : 'EN'].note}</span>
+            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{REVISION_TEXT[lang === 'MSA' ? 'MSA' : isAr(lang) ? 'AR' : 'EN'].note}</span>
           </div>
         )}
 

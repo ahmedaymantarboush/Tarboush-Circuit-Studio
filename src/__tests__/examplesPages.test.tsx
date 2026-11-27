@@ -163,3 +163,19 @@ describe('f2 review fixes', () => {
     expect(plainPlaceholders('{1|a|b|c|d} {0}')).toBe('{1} {0}');
   });
 });
+
+describe('inspect window open-in-editor arrow', () => {
+  const arrowOf = (lang: 'AR' | 'MSA' | 'EN') => {
+    const h = mount(<ExamplesPage lang={lang} onOpenExample={() => {}} onOpenUserProject={() => {}} />);
+    const T = lang === 'MSA' ? XMSA : lang === 'AR' ? XAR : XEN;
+    const open = [...h.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes(T.exInspect)) as HTMLButtonElement;
+    act(() => open.click());
+    const btn = [...h.querySelectorAll('.modal-card button')].find((b) => (b.textContent ?? '').includes(T.exOpenStudio)) as HTMLButtonElement;
+    return btn.querySelector('svg.lucide-arrow-right') as SVGElement;
+  };
+  it('is flipped in Egyptian and MSA and not flipped in English', () => {
+    expect(arrowOf('AR').style.transform).toBe('scaleX(-1)');
+    expect(arrowOf('MSA').style.transform).toBe('scaleX(-1)');
+    expect(arrowOf('EN').style.transform).toBe('');
+  });
+});
