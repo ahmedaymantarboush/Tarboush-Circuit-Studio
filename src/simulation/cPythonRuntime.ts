@@ -128,6 +128,8 @@ interface CooperativeTask {
   returnValue?: any;
   /** Made by xTaskCreate: its finished record is reclaimed at the end of the step. */
   spawned?: boolean;
+  /** The scheduler's own Arduino tasks. Set only by the scheduler: never derived from `name`, which xTaskCreate lets a program choose freely. */
+  role?: 'arduino_setup' | 'arduino_loop';
 }
 
 /**
@@ -2651,6 +2653,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const fn = this.functions.get('setup')!;
         this.tasks.push({
           name: 'arduino_setup',
+          role: 'arduino_setup',
           stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
           sleepUntilMs: 0,
           finished: false,
@@ -2661,6 +2664,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const fn = this.functions.get('loop')!;
           this.tasks.push({
             name: 'arduino_loop',
+            role: 'arduino_loop',
             stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
             sleepUntilMs: 0,
             finished: false,
@@ -3965,13 +3969,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           this.cycleCount += 12;
           const done = this.stepTaskOnce(task);
           if (done) {
-            if (this.arduinoMode && task.name === 'arduino_setup') {
+            if (this.arduinoMode && task.role === 'arduino_setup') {
               this.setupCalled = true;
               task.finished = true;
               if (this.functions.has('loop')) {
                 const fn = this.functions.get('loop')!;
                 const loopTask: CooperativeTask = {
                   name: 'arduino_loop',
+                  role: 'arduino_loop',
                   stack: [{ stmts: fn.body, ip: 0, scope: new Scope() }],
                   sleepUntilMs: this.simTimeMs,
                   finished: false,
@@ -3980,7 +3985,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
                 snapshot.push(loopTask); // loop() follows setup() in the same step, as before (one internal task, not a user-made one)
               }
               break;
-            } else if (this.arduinoMode && task.name === 'arduino_loop') {
+            } else if (this.arduinoMode && task.role === 'arduino_loop') {
               // Restart Arduino loop() on next frame
               const fn = this.functions.get('loop')!;
               task.stack = [{ stmts: fn.body, ip: 0, scope: new Scope() }];

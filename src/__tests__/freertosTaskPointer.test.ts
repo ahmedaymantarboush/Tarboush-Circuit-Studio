@@ -76,10 +76,10 @@ void app_main(void) { int r = xTaskCreate(&w, "my_worker", 2048, NULL, 1, NULL);
 });
 
 // ---- Bounds: a task that makes more tasks must not make one step unbounded or the task list grow without limit. All runs are finite. ----
-function engineFor(code: string): { eng: SimulationEngine; runner: any; ev: any[] } {
+function engineFor(code: string, mode = 'espidf'): { eng: SimulationEngine; runner: any; ev: any[] } {
   const proj: TcsProject = {
     format: 'tarboush-project', version: 1, exportedAt: new Date().toISOString(), name: 'rtos',
-    boards: [{ id: 'esp32-devkit-v1', boardKind: 'esp32-devkit-v1', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'espidf', serialBaudRate: 115200, libraries: [] } as never],
+    boards: [{ id: 'esp32-devkit-v1', boardKind: 'esp32-devkit-v1', x: 0, y: 0, activeFileGroupId: 'g', languageMode: mode, serialBaudRate: 115200, libraries: [] } as never],
     fileGroups: { g: [{ name: 'main.c', content: code }] } as never, components: [], wires: [], activeBoardId: 'esp32-devkit-v1',
   } as never;
   const eng = new SimulationEngine(proj);
@@ -135,5 +135,58 @@ void last(void *p) { printf("LAST\\n"); while (1) { vTaskDelay(pdMS_TO_TICKS(100
 void app_main(void) { for (int i = 0; i < 12; i++) xTaskCreate(busy, "b", 2048, NULL, 1, NULL); xTaskCreate(last, "l", 2048, NULL, 1, NULL); }`);
     for (let i = 0; i < 6; i++) runner.step(1);
     expect(eng.getSerialLogs()['esp32-devkit-v1']).toContain('LAST');
+  });
+});
+
+// ---- Internal scheduler roles are not read from the task's display name: a worker may be called anything. ----
+const ARD = (extra: string) => `#include "freertos/FreeRTOS.h"\n#include "freertos/task.h"\n${extra}`;
+const internalLoops = (r: any): number => r.tasks.filter((t: any) => !t.spawned && t.name === 'arduino_loop').length;
+const count = (log: string, word: string): number => (log.match(new RegExp(word, 'g')) ?? []).length;
+
+describe('xTaskCreate with the scheduler\'s own task names', () => {
+  it('a one-shot worker called "arduino_setup" finishes like any worker: exactly one real loop task, loop() keeps running', () => {
+    const { eng, runner } = engineFor(ARD(`
+void w(void *p) { printf("WORKER\\n"); }
+void setup() { Serial.begin(115200); xTaskCreate(w, "arduino_setup", 2048, NULL, 1, NULL); printf("SETUP\\n"); }
+void loop() { printf("LOOP\\n"); delay(50); }`), 'arduino');
+    for (let i = 0; i < 20; i++) eng.step(20);
+    const log = eng.getSerialLogs()['esp32-devkit-v1'];
+    expect(count(log, 'WORKER')).toBe(1); expect(count(log, 'SETUP')).toBe(1);
+    expect(count(log, 'LOOP')).toBeGreaterThan(2);
+    expect(internalLoops(runner)).toBe(1);
+  });
+  it('a one-shot worker called "arduino_loop" is not restarted with the program\'s loop body', () => {
+    const { eng, runner } = engineFor(ARD(`
+void w(void *p) { printf("WORKER\\n"); }
+void setup() { Serial.begin(115200); xTaskCreate(w, "arduino_loop", 2048, NULL, 1, NULL); }
+void loop() { printf("LOOP\\n"); delay(50); }`), 'arduino');
+    for (let i = 0; i < 20; i++) eng.step(20);
+    const log = eng.getSerialLogs()['esp32-devkit-v1'];
+    expect(count(log, 'WORKER')).toBe(1); expect(count(log, 'LOOP')).toBeGreaterThan(2);
+    expect(internalLoops(runner)).toBe(1);
+    expect(runner.tasks.filter((t: any) => t.spawned && !t.finished)).toHaveLength(0);
+  });
+  it('the real setup() still hands over to exactly one loop(), with and without workers', () => {
+    const { eng, runner } = engineFor(ARD(`
+void setup() { Serial.begin(115200); printf("SETUP\\n"); }
+void loop() { printf("LOOP\\n"); delay(50); }`), 'arduino');
+    for (let i = 0; i < 10; i++) eng.step(20);
+    expect(count(eng.getSerialLogs()['esp32-devkit-v1'], 'SETUP')).toBe(1); expect(internalLoops(runner)).toBe(1);
+  });
+  it('a sketch with loop() and no setup() keeps looping', () => {
+    const { eng, runner } = engineFor(ARD(`
+void loop() { printf("LOOP\\n"); delay(50); }`), 'arduino');
+    for (let i = 0; i < 20; i++) eng.step(20);
+    expect(count(eng.getSerialLogs()['esp32-devkit-v1'], 'LOOP')).toBeGreaterThan(2); expect(internalLoops(runner)).toBe(1);
+  });
+  it('the live-task cap counts every scheduler record, internal ones too', () => {
+    const { eng, runner } = engineFor(ARD(`
+void w(void *p) { while (1) { vTaskDelay(pdMS_TO_TICKS(100)); } }
+void setup() { Serial.begin(115200); int f = 0; for (int i = 0; i < 40; i++) { if (xTaskCreate(w, "arduino_loop", 2048, NULL, 1, NULL) != 1) f++; } printf("FAILS=%d\\n", f); }
+void loop() { delay(50); }`), 'arduino');
+    for (let i = 0; i < 6; i++) eng.step(20);
+    expect(eng.getSerialLogs()['esp32-devkit-v1']).toContain('FAILS=9');
+    expect(live(runner)).toBeLessThanOrEqual(32);
+    expect(internalLoops(runner)).toBe(1);
   });
 });
