@@ -30,6 +30,7 @@
 ## Test cases
 
 - `src/__tests__/sparkfunProMicro.test.ts` (both kinds): both edges in order and 24 pads, the pads the board lacks, supply and ground types, port, bit and number of all 18 I/O pads, analog indices, roles, USB and the missing LED pin, voltage and clock of each board, VCC through the solver (5 V and 3.3 V), analogRead(A0, 18, 0, A6, 24), the sketch names, an I2C scan on D2 and D3, the analogWrite PWM set, direct PORTD and PORTB writes, Serial, and these cards and their ledger entries.
+- Mutation checks (each restored afterwards): swapping the MOSI and MISO aliases, removing the PWM table, removing the A0 to A11 constants, dropping the analog index from D4, and making the 3.3V board 5 V tolerant each make a test fail.
 
 ## Known limits
 
