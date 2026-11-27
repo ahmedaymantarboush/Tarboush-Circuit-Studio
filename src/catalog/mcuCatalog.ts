@@ -1172,6 +1172,36 @@ const xiaoRp2040Layout = xiaoLayout(
   [[3, 'spi_mosi', 'D10'], [4, 'spi_miso', 'D9'], [2, 'spi_sck', 'D8'], [1, 'uart_rx', 'D7']]
 );
 
+/** Seeed Studio XIAO SAMD21 (the first XIAO, ATSAMD21G18A): the 14-pad XIAO form, 7 pads a side with the USB socket at the top. Pin numbers are the Seeed core's
+ * Arduino pins (variants/XIAO_m0: D0-D10 = 0-10, so A0-A10 are the same numbers, unlike the Zero) and the ADC channels come from its g_APinDescription
+ * (D0 ch0, D1 ch4, D2 ch18, D3 ch19, D4 ch16, D5 ch17, D6 ch2, D7 ch3, D8 ch7, D9 ch5, D10 ch6). D0 is the DAC pad and has no PWM channel; D1-D10 are the
+ * 10 PWM pads the wiki counts. See docs/validation/boards/xiao-samd21.md. */
+const xiaoSamd21Layout = dualHeaderPins(
+  [
+    { id: 'D0', label: 'D0/A0/DAC', type: 'adc', gpio: 0, adc: 0 },
+    { id: 'D1', label: '~D1/A1', type: 'adc', gpio: 1, adc: 4 },
+    { id: 'D2', label: '~D2/A2', type: 'adc', gpio: 2, adc: 18 },
+    { id: 'D3', label: '~D3/A3', type: 'adc', gpio: 3, adc: 19 },
+    { id: 'D4', label: '~D4/SDA', type: 'i2c_sda', gpio: 4, adc: 16 },
+    { id: 'D5', label: '~D5/SCL', type: 'i2c_scl', gpio: 5, adc: 17 },
+    { id: 'D6', label: '~D6/TX', type: 'uart_tx', gpio: 6, adc: 2 },
+  ],
+  [
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'D10', label: '~D10/MOSI', type: 'spi_mosi', gpio: 10, adc: 6 },
+    { id: 'D9', label: '~D9/MISO', type: 'spi_miso', gpio: 9, adc: 5 },
+    { id: 'D8', label: '~D8/SCK', type: 'spi_sck', gpio: 8, adc: 7 },
+    { id: 'D7', label: '~D7/RX', type: 'uart_rx', gpio: 7, adc: 3 },
+  ],
+  36,
+  17
+);
+
+// What the XIAO SAMD21 card records, kept beside the layout so the board info panel and docs/validation/boards/xiao-samd21.md say the same thing.
+const XIAO_SAMD21_SOURCE = 'Seeed XIAO SAMD21 wiki pin map and the Seeed-Studio ArduinoCore-samd variant XIAO_m0: 14 pads (7 a side), D0-D10 = Arduino pins 0-10 with A0-A10 on the same numbers, D0 is ADC channel 0 and the DAC pad, D1-D10 are the 10 PWM pads. ADC channels D0 0, D1 4, D2 18, D3 19, D4 16, D5 17, D6 2, D7 3, D8 7, D9 5, D10 6. D4/D5 are the only I2C pads (SERCOM2), D6/D7 the UART (SERCOM4), D8/D9/D10 SPI (SERCOM0). The 5V pad is VBUS, not a regulator input. USER_LED is PA17 (Arduino pin 13) and TX/RX LEDs PA19/PA18 (pins 11/12), all active low and none on a header pad. The board runs at 3.3V and no pin is 5V tolerant. UNVERIFIED: the SWD pads (PA30/PA31), the battery pads and the Type-C only power path are not modelled.';
+
 const esp32S3Layout = dualHeaderPins(
   [
     { id: '3V3', label: '3V3', type: 'vcc' },
@@ -3197,6 +3227,43 @@ export const MCU_CATALOG: BoardDefinition[] = [
     pins: xiaoRp2040Layout.pins,
     hasUsb: true,
     builtInLedGpio: 25,
+  },
+  {
+    kind: 'xiao-samd21',
+    name: 'Seeed Studio XIAO SAMD21 (SAMD21G18)',
+    shortName: 'XIAO SAMD21',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0+',
+    cpu: 'ATSAMD21G18A Cortex-M0+',
+    clockMhz: 48,
+    flashKb: 256,
+    ramKb: 32,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 176,
+    height: xiaoSamd21Layout.height,
+    bodyColor: '#0b1220',
+    accentColor: '#fbbf24',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D21-DA1-Family-Data-Sheet-DS40001882H.pdf',
+    specs: {
+      CPU: 'ARM Cortex-M0+',
+      Clock: '48 MHz',
+      Flash: '256 KB',
+      SRAM: '32 KB',
+      Logic: '3.3V (not 5V tolerant)',
+      ADC: '12-bit, 11 inputs on D0-D10 (10-bit reads by default in the Arduino API)',
+      DAC: '1 channel, 10-bit, on D0',
+      PWM: '10 pads (D1-D10); D0 has no PWM channel',
+      'Pinout source': XIAO_SAMD21_SOURCE,
+    },
+    pins: xiaoSamd21Layout.pins,
+    // The Seeed core defines A0..A10 as the same numbers as D0..D10 (variant XIAO_m0: PIN_A0 0 to PIN_A10 10), so a sketch can write analogRead(A2) for the D2 pad.
+    sketchAliases: { A0: 'D0', A1: 'D1', A2: 'D2', A3: 'D3', A4: 'D4', A5: 'D5', A6: 'D6', A7: 'D7', A8: 'D8', A9: 'D9', A10: 'D10' },
+    hasUsb: true,
+    internalLed: { gpio: 13, name: 'USER_LED', label: 'On-board user LED (PA17, not on a header pad)', labelAr: 'الـ LED المدمج (PA17، غير موجود في الهيدر)', aliases: ['LED', 'USER_LED'] },
+    builtInLedActiveLow: true,
   },
   {
     kind: 'badger-2350',

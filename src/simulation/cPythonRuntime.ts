@@ -2543,6 +2543,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // behind it, so analogReadResolution(12) is what gives the full range.
     if (this.isSam()) this.adcReadBits = 10;
     if (this.isPico()) this.adcReadBits = 10; // arduino-pico wiring_analog.cpp: static uint8_t _readBits = 10
+    // Seeed's SAMD fork of the Arduino SAMD core does the same for the XIAO SAMD21: Seeed-Studio/ArduinoCore-samd cores/arduino/wiring_analog.c 'static int _readResolution = 10'.
+    // That board takes the generic analog pin lookup rather than a SAM-style channel remap: its A0 is Arduino pin 0 (variant XIAO_m0 defines PIN_A0 0), so there is
+    // no number below A0, and the pad itself carries its ADC channel (D1 is channel 4, D2 channel 18).
+    if (this.boardDef.kind === 'xiao-samd21') this.adcReadBits = 10;
     // analogRead scale each Arduino core starts with (analogReadResolution() changes it): STM32duino pins_arduino.h '#ifndef ADC_RESOLUTION / #define ADC_RESOLUTION 10'
     // (no variant of the catalog's STM32 boards redefines it), Teensy 4 analog.c 'analog_config_bits = 10', Adafruit nRF52 wiring_analog_nRF52.c 'readResolution = 10',
     // arduino-esp32 esp32-hal-adc.c '__analogReturnedWidth = SOC_ADC_RTC_MAX_BITWIDTH' (13 on the ESP32-S2, 12 on the other ESP32 chips in the catalog), Energia lm4f '_readResolution = 12'.

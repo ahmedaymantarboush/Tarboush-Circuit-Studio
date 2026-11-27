@@ -2185,6 +2185,30 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '© 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
+    },
+    {
+      "name": "Seeed Studio XIAO SAMD21 wiki page (pin map, specifications)",
+      "url": "https://wiki.seeedstudio.com/Seeeduino-XIAO/",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Pin map read as text: D0 PA02 (A0, DAC, no PWM), D1 PA04, D2 PA10, D3 PA11, D4 PA08 (SDA), D5 PA09 (SCL), D6 PB08 (TX), D7 PB09 (RX), D8 PA07 (SCK), D9 PA05 (MISO), D10 PA06 (MOSI), D11 PA19 (TX_LED), D12 PA18 (RX_LED), D13 PA17 (USER_LED); 5V pad is VBUS, 3V3 is the regulator output; 11 analog inputs, 10 PWM pads (D1-D10), one DAC on D0; 48 MHz, 256 KB flash, 32 KB SRAM. The same page also lists the newer XIAO SAMD21 Plus and its extra back-side pads, which this card does not model. Licence: the Seeed wiki licence page https://wiki.seeedstudio.com/License/ states the wiki content is CC BY-SA 4.0 (checked 2026-11-27); reference only, nothing copied."
+    },
+    {
+      "name": "Seeed-Studio ArduinoCore-samd XIAO_m0 variant (variant.h and variant.cpp)",
+      "url": "https://raw.githubusercontent.com/Seeed-Studio/ArduinoCore-samd/master/variants/XIAO_m0/variant.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Arduino pin numbers for the XIAO SAMD21: PINS_COUNT 17, NUM_DIGITAL_PINS 17, NUM_ANALOG_INPUTS 11, NUM_ANALOG_OUTPUTS 1, PIN_A0 0 to PIN_A10 10 (A0 is the same number as D0, unlike the Zero), PIN_DAC0 0, ADC_RESOLUTION 12, PIN_WIRE_SDA 4 / SCL 5 (SERCOM2), PIN_SPI_MISO 9 / SCK 8 / MOSI 10 (SERCOM0), PIN_SERIAL1_TX 6 / RX 7 (SERCOM4), LED_BUILTIN 13 (PIN_LED_13), PIN_LED2 12 (RX LED), PIN_LED3 11 (TX LED), and the g_APinDescription port/ADC-channel table (PA02 ch0, PA04 ch4, PA10 ch18, PA11 ch19, PA08 ch16, PA09 ch17, PB08 ch2, PB09 ch3, PA07 ch7, PA05 ch5, PA06 ch6, PA19/PA18/PA17 for the three LEDs). Licence: every file header is LGPL-2.1 or later; the repository has no top-level LICENSE file and GitHub reports no licence, so the per-file header is the licence of record. Idea-reference only, nothing copied."
+    },
+    {
+      "name": "Seeed-Studio ArduinoCore-samd wiring_analog.c",
+      "url": "https://raw.githubusercontent.com/Seeed-Studio/ArduinoCore-samd/master/cores/arduino/wiring_analog.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "analogRead behaviour of the core the XIAO SAMD21 runs on: 'static int _readResolution = 10' (10-bit reads by default from a 12-bit ADC; analogReadResolution(12) for the full range). The fork indexes g_APinDescription by the Arduino pin number and has no 'ulPin < A0' remap, so on this board analogRead(0) is the D0 pad and analogRead(1) the D1 pad (ADC channel 4). Licence: file header is LGPL-2.1 or later, idea-reference only; nothing copied."
     }
   ]
 }
