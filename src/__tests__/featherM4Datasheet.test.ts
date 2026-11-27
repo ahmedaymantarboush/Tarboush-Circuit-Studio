@@ -14,14 +14,14 @@
 //     16 PB08 (2), 17 PB09 (3), 18 PA04 (4), 19 PA06 (6), 20 PB01 (13, "A6, D20 - VDiv!"), 21 PA12 SDA, 22 PA13 SCL, 23 PB22 MISO,
 //     24 PB23 MOSI, 25 PA17 SCK, 31 PA03 (AREF), 32 PA02 (DAC0), 33 PA05 (DAC1), 34-39 the QSPI flash lines.
 //   https://raw.githubusercontent.com/adafruit/ArduinoCore-samd/master/cores/arduino/wiring_analog.c (LGPL-2.1, idea-reference only):
-//     'static int _readResolution = 10' (10-bit reads by default from the 12-bit ADC) and analogRead() remaps its argument with
+//     'static int _readResolution = 10' (10-bit reads by default from the 12-bit ADCs) and analogRead() remaps its argument with
 //     'if (pin == 6) pin = PIN_A6; else if (pin == 7) pin = PIN_A7; else if (pin <= 5) pin += A0;'. This variant defines PIN_A6 (20) but
 //     no PIN_A7, so analogRead(0..5) reads A0..A5, analogRead(6) reads A6 (the voltage-divider pad, not on a header) and 7 or more is a pin number.
 //   https://raw.githubusercontent.com/adafruit/circuitpython/main/ports/atmel-samd/boards/feather_m4_express/pins.c (MIT, read as text):
 //     A0 PA02, A1 PA05, A2 PB08, A3 PB09, A4 PA04, A5 PA06, SCK PA17, MOSI PB23, MISO PB22, D0/RX PB17, D1/TX PB16, SDA PA12, SCL PA13,
 //     D4 PA14, D5 PA16, D6 PA18, D9 PA19, D10 PA20, D11 PA21, D12 PA22, LED/D13 PA23, NEOPIXEL PB03.
 //   Microchip SAM D5x/E5x family datasheet DS60001507 (proprietary-own): Cortex-M4F at up to 120 MHz, 512 KB flash and 192 KB SRAM on the
-//     ATSAMD51J19, one 12-bit ADC, one 12-bit DAC with two channels.
+//     ATSAMD51J19, two 12-bit ADCs (ADC0 and ADC1), one 12-bit DAC with two channels.
 // Judgment calls recorded in the card: the diagram and the core agree on every number here (unlike the Feather M0, where they do not);
 // A1 is PA05 and is also DAC1; A6 is the battery voltage-divider pad, not on a header, so analogRead(6) returns 0 with a notice; the left
 // column's last three pads are labelled D0, D1 and D4 on the board, and D0/D1 are the Serial1 pair.
@@ -114,7 +114,7 @@ describe('Feather M4 Express: analogRead follows the Adafruit SAMD core', () => 
     expect(notices.some((n) => n.includes('A6, the battery divider pad'))).toBe(true);
     expect(notices.some((n) => n.includes('analogRead(6) is not an analog input'))).toBe(false);
   });
-  it('analogReadResolution(12) gives the 12 bits of the SAMD51 ADC', () => {
+  it('analogReadResolution(12) gives the 12 bits of the SAMD51 ADC (the datasheet lists two 12-bit ADCs, ADC0 and ADC1)', () => {
     const { out } = run('void setup(){ Serial.begin(9600); delay(30); analogReadResolution(12); Serial.println(analogRead(A1)); }\nvoid loop(){}', [pot()], potWires('A1'));
     const v = value(out);
     expect(v).toBeGreaterThan(1900); expect(v).toBeLessThan(2200);

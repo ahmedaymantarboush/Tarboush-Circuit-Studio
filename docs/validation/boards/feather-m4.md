@@ -18,7 +18,7 @@
 - Adafruit CircuitPython board definition, ports/atmel-samd/boards/feather_m4_express/pins.c, https://raw.githubusercontent.com/adafruit/circuitpython/main/ports/atmel-samd/boards/feather_m4_express/pins.c, MIT (SPDX header), opened 2026-11-27 (ledger). Read: the pad to port pin map and the NeoPixel on PB03.
 - Adafruit learn guide, Pinouts page, https://learn.adafruit.com/adafruit-feather-m4-express-atsamd51/pinouts, no open grant found on the page (checked 2026-11-27), idea-reference-only (ledger).
 - Adafruit product page 3857, https://www.adafruit.com/product/3857, no open grant found on the page (checked 2026-11-27), idea-reference only (ledger).
-- Microchip SAM D5x/E5x family datasheet DS60001507, https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D5x-E5x-Family-Data-Sheet-DS60001507.pdf, proprietary-own, idea-reference-only, opened 2026-11-27 (ledger). Read: Cortex-M4F up to 120 MHz, 512 KB flash, 192 KB SRAM, one 12-bit ADC, one 12-bit two-channel DAC.
+- Microchip SAM D5x/E5x family datasheet DS60001507, https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D5x-E5x-Family-Data-Sheet-DS60001507.pdf, proprietary-own, idea-reference-only, opened 2026-11-27 (ledger). Read: Cortex-M4F up to 120 MHz, 512 KB flash, 192 KB SRAM, two 12-bit ADCs (ADC0 and ADC1), one 12-bit two-channel DAC.
 
 ## Model
 
