@@ -2161,6 +2161,30 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "analogRead behaviour of the SAMD core (Arduino Zero): 'static int _readResolution = 10', 'static int _ADCResolution = 10' and 'static int _writeResolution = 8' (10-bit reads and 8-bit writes by default from a 12-bit ADC, analogReadResolution(12) for the full range), plus the same 'if (ulPin < A0) ulPin += A0;' channel rule the SAM core uses. Recorded for the Due/Zero 10-bit default and for the Arduino Zero card. Licence: the file header is the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing is copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Arduino Zero full pinout (ABX00003)",
+      "url": "https://docs.arduino.cc/resources/pinouts/ABX00003-full-pinout.pdf",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing, read as an image and as text: digital header order (D21/SCL PA23, D20/SDA PA22, AREF PA03, GND, ~D13 PA17 SCK, ~D12 PA19 CIPO, ~D11 PA16 COPI, ~D10 PA18 SS, ~D9 PA07, ~D8 PA06, D7 PA21, ~D6 PA20, ~D5 PA15, ~D4 PA08, ~D3 PA09, D2 PA14, D1/TX PA10, D0/RX PA11), power header IOREF RESET +3V3 +5V GND GND VIN, analog A0 PA02 (A0D14) to A5 PB02 (A5D19), LED_BUILTIN PA17, TX LED PA27, RX LED PB03, 'MAXIMUM current per pin is 7mA', 46mA max source, 65mA max sink per pin group. Licence: the last page states the work is licensed under a Creative Commons Attribution-ShareAlike 4.0 International License. Reference only, nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "ArduinoCore-samd arduino_zero variant (variant.h and variant.cpp)",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-samd/master/variants/arduino_zero/variant.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Arduino pin numbers for the Zero: NUM_DIGITAL_PINS 20, NUM_ANALOG_INPUTS 6, NUM_ANALOG_OUTPUTS 1, PIN_A0 14 to PIN_A5 19, PIN_DAC0 14 (the A0 pad), PIN_WIRE_SDA 20, PIN_WIRE_SCL 21, PIN_SPI_MISO 22 / MOSI 23 / SCK 24 (ICSP header), LED_BUILTIN 13. Licence: file header is LGPL-2.1 or later, idea-reference only; nothing copied into the repo. Opened 2026-11-27."
+    },
+    {
+      "name": "Microchip SAM D21/DA1 family datasheet DS40001882H",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D21-DA1-Family-Data-Sheet-DS40001882H.pdf",
+      "licence": "proprietary-own",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '© 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
     }
   ]
 }
