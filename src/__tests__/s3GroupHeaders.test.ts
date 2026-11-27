@@ -13,13 +13,13 @@ import { normalizeTcsProject } from '../services/exportService';
 import { solveCircuitElectricalNetwork, createSpiceMemory } from '../simulation/spiceSolver';
 import { SimulationEngine } from '../simulation/simulationEngine';
 
-type Spec = { kind: string; left: string[]; right: string[]; sda: number; scl: number; adcPin: number; supply: string; removed: string[]; led: number; urls: string[]; spi: [number, number, number, number]; pwm: number; low: number; supplies: [string, number][]; potPos: number; adcLo: number; adcHi: number };
+type Spec = { kind: string; left: string[]; right: string[]; sda: number; scl: number; adcPin: number; supply: string; removed: string[]; led: number; urls: string[]; spi: [number, number, number, number]; pwm: number; low: number; supplies: [string, number][]; adcs: Record<number, number>; inputOnly: number[]; labels?: string[]; potPos: number; adcLo: number; adcHi: number };
 const SPECS: Spec[] = [
-  { kind: 'esp32-s2', sda: 8, scl: 9, adcPin: 1, supply: '3V3', led: 18, spi: [34, 35, 37, 36], pwm: 10, low: 0, supplies: [['3V3', 3.3], ['5V', 5]], potPos: 0.5, adcLo: 3900, adcHi: 4300, removed: ['3V3_2', 'GPIO48', 'GPIO47', 'GND3', 'GND4'],
+  { kind: 'esp32-s2', adcs: { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 10: 9, 11: 10, 12: 11, 13: 12, 14: 13, 15: 14, 16: 15, 17: 16, 18: 17, 19: 18, 20: 19 }, inputOnly: [46], sda: 8, scl: 9, adcPin: 1, supply: '3V3', led: 18, spi: [34, 35, 37, 36], pwm: 10, low: 0, supplies: [['3V3', 3.3], ['5V', 5]], potPos: 0.5, adcLo: 3900, adcHi: 4300, removed: ['3V3_2', 'GPIO48', 'GPIO47', 'GND3', 'GND4'],
     left: ['3V3', 'G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11', 'G12', 'G13', 'G14', 'G15', 'G16', 'G17', '5V', 'GND'],
     right: ['GND', 'RST', 'G46', 'G45', 'G44', 'G43', 'G42', 'G41', 'G40', 'G39', 'G38', 'G37', 'G36', 'G35', 'G34', 'G33', 'G26', 'G21', 'G20', 'G19', 'G18'],
     urls: ['https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s2/esp32-s2-saola-1/user_guide_v1.2.html', 'https://github.com/espressif/arduino-esp32/blob/master/variants/esp32s2/pins_arduino.h'] },
-  { kind: 'm5stack-cardputer', sda: 8, scl: 9, adcPin: 4, supply: '5V', led: 21, spi: [5, 14, 39, 40], pwm: 13, low: 15, supplies: [['5V', 5], ['5VOUT', 5]], potPos: 0.2, adcLo: 1100, adcHi: 1400, removed: ['3V3', '3V3_2', 'RST', 'GPIO7', 'GPIO16', 'GPIO17', 'GPIO18', 'GPIO46', 'GPIO10', 'GPIO11', 'GPIO12', 'GND2', 'TX', 'RX', 'GPIO42', 'GPIO41', 'GPIO38', 'GPIO37', 'GPIO36', 'GPIO35', 'GPIO0', 'GPIO45', 'GPIO48', 'GPIO47', 'GPIO21', 'GPIO20', 'GPIO19', 'GND3', 'GND4'],
+  { kind: 'm5stack-cardputer', adcs: { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5 }, inputOnly: [], labels: ['G3/RESET', 'G4/INT', 'G6/BUSY', 'G40/SCK', 'G14/MOSI', 'G39/MISO', 'G5/CS', 'G1/PORT', '5VIN', 'GND', '5VOUT', 'G8/SDA', 'G9/SCL', 'G13/TX', 'G15/RX', 'G2/PORT'], sda: 8, scl: 9, adcPin: 4, supply: '5V', led: 21, spi: [5, 14, 39, 40], pwm: 13, low: 15, supplies: [['5V', 5], ['5VOUT', 5]], potPos: 0.2, adcLo: 1100, adcHi: 1400, removed: ['3V3', '3V3_2', 'RST', 'GPIO7', 'GPIO16', 'GPIO17', 'GPIO18', 'GPIO46', 'GPIO10', 'GPIO11', 'GPIO12', 'GND2', 'TX', 'RX', 'GPIO42', 'GPIO41', 'GPIO38', 'GPIO37', 'GPIO36', 'GPIO35', 'GPIO0', 'GPIO45', 'GPIO48', 'GPIO47', 'GPIO21', 'GPIO20', 'GPIO19', 'GND3', 'GND4'],
     left: ['G3', 'G4', 'G6', 'G40', 'G14', 'G39', 'G5', 'G1'],
     right: ['5VIN', 'GND', '5VOUT', 'G8', 'G9', 'G13', 'G15', 'G2'],
     urls: ['https://docs.m5stack.com/en/core/Cardputer-Adv'] },
@@ -52,6 +52,19 @@ describe.each(SPECS)('$kind header follows the vendor tables', (s) => {
   it('SPI pin types follow the variant or the EXT table (SS, MOSI, MISO, SCK)', () => {
     const t = (n: number) => defOf(s.kind).pins.find((p) => p.gpioNumber === n)?.type;
     expect(s.spi.map(t)).toEqual(['spi_cs', 'spi_mosi', 'spi_miso', 'spi_sck']);
+  });
+  it('ADC channel numbers (Arduino analog index, GPIO minus 1 on the S2 and S3) match the variant, and no other pin has one', () => {
+    const got: Record<number, number> = {};
+    for (const p of defOf(s.kind).pins) if (p.adcChannel !== undefined) got[p.gpioNumber!] = p.adcChannel;
+    expect(got).toEqual(s.adcs);
+  });
+  it('input-only pins are exactly the ones the vendor table marks as input', () => {
+    expect(defOf(s.kind).pins.filter((p) => p.inputOnly).map((p) => p.gpioNumber)).toEqual(s.inputOnly);
+  });
+  it('pin labels follow the vendor table names', () => {
+    if (!s.labels) return;
+    const pins = defOf(s.kind).pins;
+    expect([...pins.filter((p) => p.side === 'left'), ...pins.filter((p) => p.side === 'right')].sort((a, b) => (a.side === b.side ? a.offset - b.offset : a.side === 'left' ? -1 : 1)).map((p) => p.label)).toEqual(s.labels);
   });
   it('LED GPIO and polarity', () => {
     expect(defOf(s.kind).builtInLedGpio).toBe(s.led);

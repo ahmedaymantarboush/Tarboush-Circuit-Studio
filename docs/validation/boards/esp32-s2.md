@@ -17,7 +17,7 @@
 
 ## Model
 
-Layout `esp32S2SaolaLayout` in `src/catalog/mcuCatalog.ts`. J2 is the left column and J3 the right column as the guide lists them. GPIO1 to GPIO10 are ADC1 channels 0 to 9 and GPIO11 to GPIO20 are ADC2 channels 0 to 9. The RGB LED moves to GPIO18 (`builtInLedGpio` was 2). The old header was the ESP32-S3 DevKitC one and had GPIO47 and GPIO48, which the S2 does not have. analogRead returns 13 bits on this board (runtime, unchanged). Pin ids that exist on both the old and new header keep their id so saved wires stay connected.
+Layout `esp32S2SaolaLayout` in `src/catalog/mcuCatalog.ts`. J2 is the left column and J3 the right column as the guide lists them. GPIO1 to GPIO10 are ADC1 channels 0 to 9 and GPIO11 to GPIO20 are ADC2 channels 0 to 9 on the chip (Espressif table). The catalog `adc` number is the Arduino analog index A0 to A19 (GPIO minus 1, as in the arduino-esp32 esp32s2 variant), so GPIO11 has adc 10; the tests assert that map and that only GPIO46 is input only. The RGB LED moves to GPIO18 (`builtInLedGpio` was 2). The old header was the ESP32-S3 DevKitC one and had GPIO47 and GPIO48, which the S2 does not have. analogRead returns 13 bits on this board (runtime, unchanged). Pin ids that exist on both the old and new header keep their id so saved wires stay connected.
 
 ## Test cases
 
