@@ -1653,6 +1653,7 @@ function rewritePyOps(t: string): string {
 function transpileMicroPythonToCLike(src: string): string {
   const lines = splitOneLineBlocks(src.replace(/\r\n/g, '\n').split('\n'));
   const out: string[] = [];
+  const pyDefNames = new Set<string>(lines.map((l) => /^\s*def\s+([A-Za-z_]\w*)/.exec(l)?.[1]).filter((x): x is string => !!x));
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
   const allDefLocals = new Set<string>(); // every name assigned inside any def
   const modAssigned = new Set<string>(); // names bound at module level
@@ -1718,7 +1719,7 @@ function transpileMicroPythonToCLike(src: string): string {
     // True/False and comparison results print as 1/0 in this runtime (Python prints True/False): say so
     if (/^print\(/.test(trimmed)) {
       let boolish = false;
-      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in|bool)\b/.test(code)) boolish = true; return code; });
+      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in|bool)\b|\.(startswith|endswith|isdigit|isalpha|isspace|isupper|islower)\(/.test(code)) boolish = true; return code; });
       if (boolish) emit('__note("a True/False value or a comparison is printed as 1 or 0 here; Python prints True or False");');
     }
     // `a in b` and `a not in b` become calls (the operands are a name, index, number, string or flat list literal)
@@ -1764,6 +1765,25 @@ function transpileMicroPythonToCLike(src: string): string {
       mapOutsideStrings(trimmed, (code) => { if (/\bfor\b/.test(code)) comp = true; return code; });
       if (comp) emit('__note("a comprehension or generator expression ([x for x in ...]) is not modelled; its result is wrong");');
     }
+    // f-strings, print(sep=/end=), keyword arguments to a program function and `del` are not modelled by the C parser: say so
+    {
+      const parts: string[] = [];
+      mapOutsideStrings(trimmed, (c) => { parts.push(c); return c; });
+      const code = parts.join(' ');
+      if (/(?<![\w'"])[fF][rR]?(['"])/.test(trimmed) && !unterminatedString(trimmed)) emit('__note("an f-string (f\'...{x}...\') is not modelled; its text is wrong");');
+      if (/^print\(/.test(trimmed) && /\b(sep|end|file|flush)\s*=(?!=)/.test(code)) emit('__note("print() keyword arguments (sep=, end=) are not modelled; they are printed as ordinary values");');
+      if (!/^(def|class)\b/.test(trimmed)) { const m = /\b([A-Za-z_]\w*)\s*\((?:[^()]|\([^()]*\))*\b[A-Za-z_]\w*\s*=(?!=)/.exec(code); if (m && pyDefNames.has(m[1])) emit('__note("a keyword argument in a call to a function defined in the program is not modelled; arguments are bound by position, so the values can be wrong");'); }
+      if (/^del\b/.test(trimmed) && !/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) emit('__note("this del form is not modelled; nothing was deleted");');
+      if (/(?<![\w.])(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code)) emit('__note("a float literal in exponent form (1e3): the simulator keeps no int/float types, so a whole-number value prints without the .0 MicroPython prints");');
+    }
+    // `del x[i]` on a list is x.pop(i); 1_000 and 0o17 literals; math.pi and math.e
+    if (/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) inSrc = inSrc.replace(/^del\s+([A-Za-z_]\w*)\s*\[([^\[\]:]+)\]\s*$/, '$1.pop($2)');
+    inSrc = mapOutsideStrings(inSrc, (code) => code
+      .replace(/(?<=\d)_(?=\d)/g, '')
+      .replace(/(?<![\w.])0[oO]([0-7]+)\b/g, (_m, d) => String(parseInt(d, 8)))
+      .replace(/\bmath\.pi\b/g, '3.141592653589793')
+      .replace(/\bmath\.e\b/g, '2.718281828459045')
+      .replace(/\bmath\.tau\b/g, '6.283185307179586'));
     // keyword mapping touches code only, never the text inside a string literal
     let line = mapOutsideStrings(inSrc, (code) => code
       .replace(/\bTrue\b/g, '1')
@@ -4432,6 +4452,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'index': {
         const obj = this.evalExpr(expr.obj, scope);
         const idx = Number(this.evalExpr(expr.idx, scope));
+        if (typeof obj === 'string' && this.languageMode === 'micropython') {
+          if (!Number.isInteger(idx)) return this.libcFail('str index', 'a text index must be a whole number (TypeError in MicroPython); 0 was used', 0);
+          const k = idx < 0 ? obj.length + idx : idx;
+          return k >= 0 && k < obj.length ? mkChar(obj.charCodeAt(k)) : this.libcFail('str index', 'the index is outside the text (IndexError in MicroPython, the program would stop); 0 was used', 0);
+        }
         if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
         if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
@@ -6214,7 +6239,79 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return (n < 0 ? (bits === 16 ? n & 0xffff : n >>> 0) : n).toString(base); // avr-libc itoa: sign only in base 10; lowercase digits
   }
 
+  /** Python str methods with Python results (they return a new value; text is immutable). Anything else is loud. */
+  private invokePyStr(str: string, method: string, args: any[]): any {
+    const txt = (v: any): string | undefined => (typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : undefined);
+    const a0 = txt(args[0]);
+    const bad = (why: string): any => this.libcFail(`str.${method}`, `${why}; 0 was returned`, 0);
+    const ws = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
+    switch (method) {
+      case 'upper': { if (args.length) return bad('upper() takes no arguments (TypeError in MicroPython)'); const u = str.toUpperCase(); return u.length > MAX_PY_LIST ? this.libcFail('str.upper', `the result would be longer than ${MAX_PY_LIST} characters; the text was left unchanged`, str) : u; }
+      case 'lower': { if (args.length) return bad('lower() takes no arguments (TypeError in MicroPython)'); const u = str.toLowerCase(); return u.length > MAX_PY_LIST ? this.libcFail('str.lower', `the result would be longer than ${MAX_PY_LIST} characters; the text was left unchanged`, str) : u; }
+      case 'strip': case 'lstrip': case 'rstrip': {
+        if (args.length) { if (a0 === undefined) return bad('the argument must be text (TypeError in MicroPython)'); const set = new Set(a0); let i = 0; let j = str.length; if (method !== 'rstrip') while (i < j && set.has(str[i])) i++; if (method !== 'lstrip') while (j > i && set.has(str[j - 1])) j--; return str.slice(i, j); }
+        return method === 'strip' ? str.replace(ws, '') : method === 'lstrip' ? str.replace(/^[ \t\n\r\f\v]+/, '') : str.replace(/[ \t\n\r\f\v]+$/, '');
+      }
+      case 'replace': {
+        const b0 = txt(args[1]);
+        if (a0 === undefined || b0 === undefined) return bad('replace() needs two text arguments (TypeError in MicroPython)');
+        if (args[2] !== undefined && typeof args[2] !== 'number') return bad('the count must be a number (TypeError in MicroPython)');
+        if (a0 === '') return bad('replace() of an empty text is not modelled');
+        const cap = args[2] === undefined || args[2] < 0 ? Infinity : Math.trunc(args[2]);
+        let occ = 0; // count matches first, so the result length is known before anything is built
+        for (let p = str.indexOf(a0); p >= 0 && occ < cap; p = str.indexOf(a0, p + a0.length)) occ++;
+        if (str.length + occ * (b0.length - a0.length) > MAX_PY_LIST) return this.libcFail('str.replace', `the result would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; the text was left unchanged`, str);
+        let left = cap; let out = ''; let i = 0;
+        while (i < str.length) { if (left > 0 && str.startsWith(a0, i)) { out += b0; i += a0.length; left--; } else out += str[i++]; }
+        return out;
+      }
+      case 'find': case 'rfind': case 'index': case 'rindex': case 'count': case 'startswith': case 'endswith': {
+        if (a0 === undefined) return bad('the argument must be text (TypeError in MicroPython)');
+        if (args.length > 3 || args.slice(1).some((v) => v !== undefined && !Number.isInteger(v))) return bad('start and end must be whole numbers (TypeError in MicroPython)');
+        const clampIdx = (v: number | undefined, dflt: number): number => (v === undefined ? dflt : Math.max(0, Math.min(str.length, v < 0 ? str.length + v : v)));
+        const st = clampIdx(args[1], 0);
+        const en = clampIdx(args[2], str.length);
+        const sub = st <= en ? str.slice(st, en) : '';
+        if (method === 'startswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.startsWith(a0)) ? 1 : 0;
+        if (method === 'endswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.endsWith(a0)) ? 1 : 0;
+        if (method === 'count') { if (a0 === '') return bad('count() needs non-empty text'); let c = 0; for (let p = sub.indexOf(a0); p >= 0; p = sub.indexOf(a0, p + a0.length)) c++; return c; }
+        const k0 = method === 'find' || method === 'index' ? sub.indexOf(a0) : sub.lastIndexOf(a0);
+        const k = k0 < 0 ? -1 : k0 + st;
+        if (k < 0 && (method === 'index' || method === 'rindex')) return this.libcFail(`str.${method}`, 'substring not found (ValueError in MicroPython, the program would stop); -1 was returned', -1);
+        return k;
+      }
+      case 'isdigit': return /^[0-9]+$/.test(str) ? 1 : 0;
+      case 'isalpha': return /^[A-Za-z]+$/.test(str) ? 1 : 0;
+      case 'isspace': return /^[ \t\n\r\f\v]+$/.test(str) ? 1 : 0;
+      case 'isupper': return /[A-Z]/.test(str) && !/[a-z]/.test(str) ? 1 : 0;
+      case 'islower': return /[a-z]/.test(str) && !/[A-Z]/.test(str) ? 1 : 0;
+      case 'split': case 'rsplit': {
+        if (args.length > 1) return bad(`${method}() with a limit is not modelled`);
+        if (args.length === 1 && a0 === undefined) return bad('the separator must be text (TypeError in MicroPython)');
+        if (a0 === '') return this.libcFail(`str.${method}`, 'empty separator (ValueError in MicroPython, the program would stop); an empty list was returned', mkList([]));
+        let pieces = 0; // count the pieces before allocating them
+        if (a0 === undefined) { let inTok = false; for (const ch of str) { const w = ' \t\n\r\f\v'.includes(ch); if (!w && !inTok) pieces++; inTok = !w; } }
+        else { pieces = 1; for (let p = str.indexOf(a0); p >= 0; p = str.indexOf(a0, p + a0.length)) pieces++; }
+        if (pieces > MAX_PY_LIST) return this.libcFail(`str.${method}`, `the result would have more than ${MAX_PY_LIST} items, which the simulator does not hold; an empty list was returned`, mkList([]));
+        return mkList(a0 === undefined ? str.split(/[ \t\n\r\f\v]+/).filter((x) => x !== '') : str.split(a0));
+      }
+      case 'join': {
+        const it = args[0];
+        const n = isPyList(it) ? it.length : typeof it === 'string' ? it.length : -1;
+        if (n < 0) return bad('join() needs a list of text (TypeError in MicroPython)');
+        let total = Math.max(0, n - 1) * str.length; // sized from the lengths alone, before any array or text is built
+        for (let k = 0; k < n; k++) { const e = isPyList(it) ? it[k] : (it as string)[k]; const t = txt(e); if (t === undefined) return bad('join() needs a list of text (TypeError in MicroPython)'); total += t.length; if (total > MAX_PY_LIST) break; }
+        if (total > MAX_PY_LIST) return this.libcFail('str.join', `the result would be longer than ${MAX_PY_LIST} characters, which the simulator does not hold; an empty text was returned`, '');
+        let out = '';
+        for (let k = 0; k < n; k++) out += (k ? str : '') + txt(isPyList(it) ? it[k] : (it as string)[k]);
+        return out;
+      }
+      default: return this.libcFail(`str.${method}`, `the text method ${method}() is not modelled (or does not exist in MicroPython); 0 was returned`, 0);
+    }
+  }
+
   private invokeString(str: string, method: string, args: any[], objNode: ExprNode, scope: Map<string, any>): any {
+    if (this.languageMode === 'micropython') return this.invokePyStr(str, method, args);
     const setSelf = (v: string) => {
       if (objNode.kind === 'id') this.assignVar(objNode.name, v, scope);
       return 0;
@@ -6413,6 +6510,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     _scope: Map<string, any>
   ): any {
     if (typeof obj === 'string') return this.invokeString(obj, method, args, _objNode, _scope);
+    if (this.languageMode === 'micropython' && obj instanceof CChar && ['upper','lower','strip','lstrip','rstrip','replace','find','rfind','index','rindex','count','startswith','endswith','isdigit','isalpha','isspace','isupper','islower','split','rsplit','join'].includes(method)) return this.invokePyStr(String.fromCharCode(obj.num()), method, args);
     if (!obj || typeof obj !== 'object') {
       // a method call on an object the simulator does not know (a library class it does not model): loud, never a quiet 0
       if (_objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope)) this.reportUnsupported(`${_objNode.name}.${method}`);
