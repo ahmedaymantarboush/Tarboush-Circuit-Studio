@@ -283,6 +283,8 @@ const TIVA_SKETCH_ALIASES: Record<string, string> = {
 const tivaLayout = (() => {
   const g = (id: string, label: string, port: string, bit: number, type: PinType, extra: { adc?: number } = {}) => ({
     id, label, type, gpio: TIVA_ENERGIA_NUMBER[`P${port}${bit}`], ...extra,
+    // TM4C123GH6PM datasheet (June 2014) section 10.1 and 24.13.1: every GPIO is 5 V tolerant as an input except PD4, PD5, PB0 and PB1 (limited to 3.6 V).
+    fiveVoltTolerant: !(port === 'B' && (bit === 0 || bit === 1)),
   });
   const left = [
     { id: '3V3', label: 'J1.1 3V3', type: 'vcc' as PinType },
@@ -2566,7 +2568,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 256,
     ramKb: 32,
     operatingVoltage: 3.3,
-    fiveVoltTolerantDefault: true,
+    fiveVoltTolerantDefault: false,
     width: 204,
     height: tivaLayout.height,
     bodyColor: '#991b1b',
@@ -2574,7 +2576,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'stm32hal', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.ti.com/lit/ds/symlink/tm4c123gh6pm.pdf',
-    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tol)', 'RGB LED': 'PF1 red, PF2 blue, PF3 green', Switches: 'PF4 = SW1, PF0 = SW2', 'R9/R10': '0 ohm links as shipped (SPMU296 BOM and schematic): PB6 is tied to PD0 and PB7 to PD1. The simulator cannot yet model removing R9/R10 (no way to open a link); the electrical solver only joins them, SPI/I2C/camera routing does not follow the links', PWM: 'The PWM-capable pins (PF1-PF3 and others) are not typed as PWM yet: the catalog lists them as plain gpio pins', 'Pinout source': 'SPMU296 tables 2-2 to 2-6; 5 V tolerance flags unverified' },
+    specs: { CPU: 'ARM Cortex-M4F', Clock: '80 MHz', Flash: '256 KB', Logic: '3.3V (5V tolerant inputs except PB0 and PB1)', 'RGB LED': 'PF1 red, PF2 blue, PF3 green', Switches: 'PF4 = SW1, PF0 = SW2', 'R9/R10': '0 ohm links as shipped (SPMU296 BOM and schematic): PB6 is tied to PD0 and PB7 to PD1. The simulator cannot yet model removing R9/R10 (no way to open a link); the electrical solver only joins them, SPI/I2C/camera routing does not follow the links', PWM: 'The PWM-capable pins (PF1-PF3 and others) are not typed as PWM yet: the catalog lists them as plain gpio pins', 'Pinout source': 'SPMU296 tables 2-2 to 2-6 (all header pins and AIN numbers confirmed 2026-11-27); 5 V tolerance from the TM4C123GH6PM datasheet sections 10.1 and 24.13.1: all GPIO 5 V tolerant as inputs except PD4, PD5, PB0, PB1 (limited to 3.6 V); the AIN analog mode is not 5 V tolerant (UNVERIFIED how the simulator should treat a pin used in analog mode)' },
     pins: tivaLayout.pins,
     internalLinks: [['PB6', 'PD0'], ['PB7', 'PD1']],
     sketchAliases: TIVA_SKETCH_ALIASES,

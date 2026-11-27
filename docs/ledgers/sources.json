@@ -1384,7 +1384,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "J1 to J4 header tables 2-3 to 2-6, user switches and RGB LED table 2-2. Bill of materials lists R9 and R10 among the 0 ohm parts and the schematic shows them as 0 ohm (source for fitted as shipped). Opened 2026-11-26. Referenced not copied."
+      "notes": "J1 to J4 header tables 2-3 to 2-6, user switches and RGB LED table 2-2. Bill of materials lists R9 and R10 among the 0 ohm parts and the schematic shows them as 0 ohm (source for fitted as shipped). Re-read 2026-11-27 for the card audit: all four header tables match the catalog. Licence checked: the document's Important Notice grants use only for developing with TI products and prohibits other reproduction, so reference only. Referenced not copied."
     },
     {
       "name": "TI E2E: EK-TM4C123GXL shunt resistors R9 and R10",
@@ -2217,6 +2217,15 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Repo LICENSE read: MIT License. Read for one fact: static int _analogRequestedReadResolution = 10 (analogRead scales the fixed hardware resolution to the requested one, default 10 bits). Nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "TI TM4C123GH6PM Tiva C Series microcontroller data sheet",
+      "url": "https://www.ti.com/lit/ds/symlink/tm4c123gh6pm.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 10.1 and 24.13.1: all GPIO signals are 5-V tolerant as inputs except PD4, PD5, PB0 and PB1 (limited to 3.6 V); AINx analog signals are not 5-V tolerant (section 23). Licence checked: the document's Important Notice and Disclaimer grants use only for developing with TI products and prohibits other reproduction, no open licence, so reference only. Opened 2026-11-27. Referenced not copied."
     }
+
   ]
 }
