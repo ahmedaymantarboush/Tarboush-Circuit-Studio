@@ -321,6 +321,8 @@ export interface BoardDefinition {
   datasheetUrl: string;
   specs: Record<string, string>;
   pins: PinDef[];
+  /** An on-board resistor divider in front of the analog input (header pin -> rTop -> ADC node, rBottom to GND) and the ADC full scale at that node. NodeMCU v1.0: 220k / 100k, 1.0 V. */
+  adcDivider?: { rTopOhm: number; rBottomOhm: number; fullScaleV: number };
   hasWifi?: boolean;
   hasBle?: boolean;
   hasUsb?: boolean;

@@ -3840,6 +3840,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.boardDef.family === 'avr8') {
       return Math.round(Math.max(0, Math.min(1, v / Math.max(1, this.boardDef.operatingVoltage))) * 1023);
     }
+    const div = this.boardDef.adcDivider;
+    if (div) {
+      // header pin -> rTop -> ADC node, rBottom to GND; the source is taken as ideal (the 320 kohm load is not fed back into the net)
+      return Math.round(Math.max(0, Math.min(1, (v * div.rBottomOhm) / (div.rTopOhm + div.rBottomOhm) / div.fullScaleV)) * 4095);
+    }
     const fullScaleV = this.isS3() ? S3_ADC_RANGE_MV[this.adcAttenOf(pinOrChan)] / 1000 : this.boardDef.operatingVoltage;
     return Math.round(Math.max(0, Math.min(1, v / Math.max(0.001, fullScaleV))) * 4095);
   }
