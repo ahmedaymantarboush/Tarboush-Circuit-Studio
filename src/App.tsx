@@ -2368,6 +2368,7 @@ export function App() {
         <DatasheetModal
           initialQuery={datasheetModal.query}
           initialUrl={datasheetModal.url}
+          lang={uiLang}
           onClose={() => setDatasheetModal(null)}
           onCreateComponentFromDatasheet={(draft) => {
             setDatasheetModal(null);
@@ -2380,6 +2381,7 @@ export function App() {
         <ComponentStudioModal
           initialDraft={compStudioModal.draft}
           isEditingBuiltin={compStudioModal.isEditingBuiltin}
+          lang={uiLang}
           onSave={handleSaveCustomComponent}
           onResetBuiltin={(kind) => {
             setCustomComponents((prev) => prev.filter((c) => c.kind !== kind));
