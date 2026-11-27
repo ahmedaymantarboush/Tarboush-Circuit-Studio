@@ -662,7 +662,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                     onOpenDatasheet(def.name, def.datasheetUrl);
                   }}
                 >
-                  <BookOpen size={12} /> Datasheet
+                  <BookOpen size={12} /> {t('barDatasheet')}
                 </button>
                 <button className="btn btn-sm btn-danger" onClick={() => onDeleteNode(selectedBoard.id)} title={t('tipRemoveBoard')}>
                   <Trash2 size={12} />

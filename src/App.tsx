@@ -1873,7 +1873,7 @@ export function App() {
                     <Plus size={14} /> Add Part / Board
                   </button>
                   <button className="btn" onClick={() => setShowNewProjectModal(true)}>
-                    <Cpu size={14} /> New Project Wizard
+                    <Cpu size={14} /> {ebt('mobNewProject')}
                   </button>
                   <button className="btn" onClick={() => activeBoard && setHexModalBoardId(activeBoard.id)}>
                     <Upload size={14} /> {PLAIN_LABELS.loadFirmware}
@@ -1885,13 +1885,13 @@ export function App() {
                     <Cpu size={14} /> {PLAIN_LABELS.buildChip}
                   </button>
                   <button className="btn" onClick={() => setDatasheetModal({ query: activeBoardDef?.shortName || 'ESP32-S3', url: activeBoardDef?.datasheetUrl })}>
-                    <BookOpen size={14} /> Datasheets (Offline/Live)
+                    <BookOpen size={14} /> {ebt('mobDatasheets')}
                   </button>
                   <button className="btn" onClick={() => setVerifyModalTab('verify')}>
                     <ShieldCheck size={14} color="#4ade80" /> {PLAIN_LABELS.checkCircuit}
                   </button>
                   <button className="btn btn-warning" onClick={() => setShowAiModal(true)}>
-                    <Sparkles size={14} /> AI Circuit Studio
+                    <Sparkles size={14} /> {ebt('mobAiStudio')}
                   </button>
                   <button className="btn" onClick={() => setShowFlashModal(true)}>
                     <Usb size={14} /> {PLAIN_LABELS.sendToBoard}
@@ -2041,21 +2041,21 @@ export function App() {
                           })
                         }
                       >
-                        <BookOpen size={12} /> Fetch Datasheet
+                        <BookOpen size={12} /> {ebt('mobFetchDatasheet')}
                       </button>
                     </div>
                   </>
                 ) : (
                   <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <b>No Component Selected</b>
+                    <b>{ebt('mobNoComp')}</b>
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                      Tap any resistor, LED, sensor, or MCU board on the Circuit tab to inspect live pin voltages and sliders here.
+                      {ebt('mobNoCompHint')}
                     </div>
                     {activeBoard && activeBoardDef && (
                       <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
                         <div style={{ fontWeight: 700, fontSize: 13 }}>{activeBoardDef.name}</div>
                         <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                          Mode: {activeBoard.languageMode.toUpperCase()} · {activeBoard.serialBaudRate} baud
+                          {ebt('mobMode', activeBoard.languageMode.toUpperCase(), activeBoard.serialBaudRate)}
                         </div>
                         <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                           <button className="btn btn-sm btn-primary" onClick={() => setBoardOptionsId(activeBoard.id)}>
@@ -2084,35 +2084,35 @@ export function App() {
                 onClick={() => setMobileEditorTab('circuit')}
               >
                 <Activity size={16} />
-                <span>Circuit</span>
+                <span>{ebt('mobTabCircuit')}</span>
               </button>
               <button
                 className={`mobile-tab-btn ${mobileEditorTab === 'code' ? 'active' : ''}`}
                 onClick={() => setMobileEditorTab('code')}
               >
                 <Code2 size={16} />
-                <span>Code</span>
+                <span>{ebt('mobTabCode')}</span>
               </button>
               <button
                 className={`mobile-tab-btn ${mobileEditorTab === 'console' ? 'active' : ''}`}
                 onClick={() => setMobileEditorTab('console')}
               >
                 <Terminal size={16} />
-                <span>Console</span>
+                <span>{ebt('mobTabConsole')}</span>
               </button>
               <button
                 className={`mobile-tab-btn ${mobileEditorTab === 'inspector' ? 'active' : ''}`}
                 onClick={() => setMobileEditorTab('inspector')}
               >
                 <Sliders size={16} />
-                <span>Inspector</span>
+                <span>{ebt('mobTabInspector')}</span>
               </button>
               <button
                 className={`mobile-tab-btn ${mobileEditorTab === 'tools' ? 'active' : ''}`}
                 onClick={() => setMobileEditorTab('tools')}
               >
                 <Wrench size={16} />
-                <span>Tools</span>
+                <span>{ebt('mobTabTools')}</span>
               </button>
             </nav>
           )}
