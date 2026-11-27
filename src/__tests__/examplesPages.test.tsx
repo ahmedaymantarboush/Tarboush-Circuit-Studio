@@ -10,6 +10,7 @@ import { MCU_CATALOG } from '../catalog/mcuCatalog';
 import { ExamplesPage } from '../pages/ExamplesPage';
 import { BoardSimulatorsPage } from '../pages/BoardSimulatorsPage';
 import { EGYPTIAN_ONLY } from './helpers/egyptian';
+import { arForm, fillPlural, plainPlaceholders } from '../services/arPlural';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const ARABIC = /[\u0600-\u06FF]/;
@@ -107,4 +108,58 @@ describe('Boards page follows the UI language', () => {
       if (lang !== 'EN') { expect(txt).not.toContain('Launch Simulator'); expect(txt).not.toContain('SUPPORTED HARDWARE'); }
     });
   }
+});
+
+describe('f2 review fixes', () => {
+  it('MSA wording is consistent: one word for code, microcontrollers, open in editor, diode, arpeggio', () => {
+    const all = Object.values(XMSA).join(' ') + ' ' + Object.values(DEMO_DESC_MSA).join(' ');
+    expect(all).not.toMatch(/الكود|معاينة الكود|فتحه/);
+    expect(all).not.toContain('ثنائي حماية');
+    expect(all).not.toContain('أرپيجيو');
+    expect(XMSA.exOpenStudio).toBe('فتح في المحرر');
+    expect(XMSA.bdTitle).toContain('المتحكمات الدقيقة');
+    expect(XMSA.exFirmware).toContain('الشيفرة');
+  });
+  it('the Egyptian-only list catches Egyptian verbs in MSA descriptions', () => {
+    for (const w of ['بينشر', 'بيشتغل', 'هات', 'لما']) expect(` ${w} `).toMatch(EGYPTIAN_ONLY);
+  });
+  it('the inspect window shows the MSA text, not the Egyptian one, with LTR English runs', () => {
+    const h = mount(<ExamplesPage lang="MSA" onOpenExample={() => {}} onOpenUserProject={() => {}} />);
+    const btn = [...h.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes(XMSA.exInspect)) as HTMLButtonElement;
+    act(() => btn.click());
+    const card = h.querySelector('.modal-card') as HTMLElement;
+    expect(card.getAttribute('dir')).toBe('rtl');
+    expect(card.textContent).toContain(DEMO_DESC_MSA[DEMO_PROJECTS[0].id]);
+    expect(card.textContent).not.toContain(DEMO_DESC_AR[DEMO_PROJECTS[0].id]);
+    expect(card.querySelector('b')?.getAttribute('dir')).toBe('ltr');
+    expect(card.querySelector('pre')?.getAttribute('dir')).toBe('ltr');
+  });
+  it('card title is LTR and the arrows flip in Arabic only', () => {
+    for (const lang of ['AR', 'MSA'] as const) {
+      const h = mount(<ExamplesPage lang={lang} onOpenExample={() => {}} onOpenUserProject={() => {}} />);
+      expect(h.querySelector('.showcase-card h3')?.getAttribute('dir')).toBe('ltr');
+      expect((h.querySelector('.showcase-card svg.lucide-arrow-right') as SVGElement).style.transform).toBe('scaleX(-1)');
+    }
+    const en = mount(<ExamplesPage lang="EN" onOpenExample={() => {}} onOpenUserProject={() => {}} />);
+    expect((en.querySelector('.showcase-card svg.lucide-arrow-right') as SVGElement).style.transform).toBe('');
+  });
+  it('board name and spec line are LTR in Arabic', () => {
+    const h = mount(<BoardSimulatorsPage lang="MSA" onLaunchBoard={() => {}} onOpenDatasheet={() => {}} />);
+    const card = h.querySelector('.showcase-card') as HTMLElement;
+    expect([...card.querySelectorAll('span[dir="ltr"]')].length).toBeGreaterThanOrEqual(2);
+  });
+  it('arForm and fillPlural edge cases', () => {
+    const iso = (x: string) => x.replace(/[\u2066-\u2069]/g, '');
+    expect(iso(arForm(0, 'a', 'b', 'c', 'd'))).toBe('0 d');
+    expect(arForm(1, 'a', 'b', 'c', 'd')).toBe('a');
+    expect(arForm(2, 'a', 'b', 'c', 'd')).toBe('b');
+    expect(iso(arForm(10, 'a', 'b', 'c', 'd'))).toBe('10 c');
+    expect(iso(arForm(11, 'a', 'b', 'c', 'd'))).toBe('11 d');
+    const out = (n: number) => fillPlural('x {1|واحد|اثنان|عدة|كثير} {0}', ['p', n]).replace(/[\u2066-\u2069]/g, '');
+    expect(out(1)).toBe('x واحد {0}'); expect(out(2)).toBe('x اثنان {0}');
+    expect(out(3)).toBe('x 3 عدة {0}'); expect(out(11)).toBe('x 11 كثير {0}');
+    expect(iso(fillPlural('{0|a|b|c|d}', ['abc']))).toBe('abc');
+    expect(fillPlural('{0|a|b|c|d}', [undefined])).toBe('');
+    expect(plainPlaceholders('{1|a|b|c|d} {0}')).toBe('{1} {0}');
+  });
 });
