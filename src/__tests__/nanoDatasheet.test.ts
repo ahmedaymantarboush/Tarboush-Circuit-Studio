@@ -5,7 +5,8 @@
 // Drawing, column with D13 at the top: D13 (PB5), 3V3, AREF, A0 (PC0, D14) ... A5 (PC5, D19), A6, A7 (ADC6, ADC7 only), +5V, RESET, GND, VIN.
 // Drawing, other column: D12 (PB4), D11 (PB3), D10 (PB2), D9 (PB1), D8 (PB0), D7 (PD7), D6 ... D2 (PD2), GND, RESET (PC6), D0/RX (PD0), D1/TX (PD1).
 // The catalog names the D12 column 'left' and the D13 column 'right'.
-// UNVERIFIED: the drawing gives no digital numbers for A6/A7 (the catalog uses 20 and 21); I2C on A4 (SDA, PC4) and A5 (SCL, PC5) is shown on drawing page 2.
+// A6 and A7 are digital numbers 20 and 21: the drawing gives none, the Arduino AVR core confirms them (variants/standard/pins_arduino.h PIN_A6 (20), PIN_A7 (21); the Nano's eightanaloginputs variant includes it; LGPL-2.1-or-later, idea reference only, nothing copied, opened 2026-11-27).
+// UNVERIFIED: I2C on A4 (SDA, PC4) and A5 (SCL, PC5) is shown on drawing page 2.
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';
@@ -41,6 +42,12 @@ describe('Arduino Nano against the Arduino Nano pinout drawing', () => {
   it('Arduino numbers: D0 to D13 are gpio 0 to 13, A0 to A5 are 14 to 19', () => {
     for (let n = 0; n <= 13; n++) expect(id(`D${n}`).gpioNumber, `D${n}`).toBe(n);
     for (let n = 0; n <= 5; n++) { expect(id(`A${n}`).gpioNumber, `A${n}`).toBe(14 + n); expect(id(`A${n}`).adcChannel, `A${n}`).toBe(n); }
+  });
+  it('A6 and A7 carry the core numbers 20 and 21 (ArduinoCore-avr standard pins_arduino.h)', () => {
+    expect([id('A6').gpioNumber, id('A7').gpioNumber]).toEqual([20, 21]);
+    expect(ledger).toContain('variants/standard/pins_arduino.h');
+    expect(card).toContain('variants/standard/pins_arduino.h');
+    expect(card).not.toMatch(/UNVERIFIED: the drawing gives no digital number/);
   });
   it('A6 and A7 are analog only (ADC6, ADC7): adc type, input only, no port', () => {
     for (const [k, c] of [['A6', 6], ['A7', 7]] as const) {

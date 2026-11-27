@@ -2003,6 +2003,14 @@
       "notes": "Pinout drawing (last update 25/11/2025, 3 pages), rendered and read: left header NC, IOREF, RESET, +3V3, +5V, GND, GND, VIN, A0 to A5 (PF7, PF6, PF5, PF4, PF1, PF0 = D18 to D23); right header SCL, SDA, AREF, GND, D13 PC7, D12/A11 PD6, D11 PB7, D10/A10 PB6, D9/A9 PB5, D8/A8 PB4, D7 PE6, D6/A7 PD7, D5 PC6, D4/A6 PD4, D3/SCL PD0, D2/SDA PD1, D1/TX PD3, D0/RX PD2; LED_BUILTIN PC7. Opened 2026-11-27. Referenced not copied."
     },
     {
+      "name": "ArduinoCore-avr standard variant pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/standard/pins_arduino.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Read to confirm the Nano analog pin numbers: PIN_A0 (14) to PIN_A7 (21); the eightanaloginputs variant (Nano) includes this file and sets NUM_ANALOG_INPUTS 8. Opened 2026-11-27. Referenced not copied."
+    },
+    {
       "name": "ArduinoCore-avr leonardo variant pins_arduino.h",
       "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/leonardo/pins_arduino.h",
       "licence": "LGPL-2.1-or-later",
