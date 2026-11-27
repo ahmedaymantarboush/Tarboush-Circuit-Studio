@@ -1778,6 +1778,11 @@ const S3_CAM_CAMERA: CameraSpec = {
   pins: { pwdn: -1, reset: -1, xclk: 15, siod: 4, sioc: 5, d0: 11, d1: 9, d2: 8, d3: 10, d4: 12, d5: 18, d6: 17, d7: 16, vsync: 6, href: 7, pclk: 13 },
 };
 
+/** Uno-form-factor boards with a non-AVR chip (the Uno R4's RA4M1) share the Uno header, but ATmega port names (PORTD...) do not exist on them: drop avrPort and avrBit. */
+function withoutAvrPorts(b: BoardDefinition): BoardDefinition {
+  return { ...b, pins: b.pins.map(({ avrPort: _p, avrBit: _b, ...rest }) => rest) };
+}
+
 export const MCU_CATALOG: BoardDefinition[] = [
   // ---- AVR FAMILY (12) ----
   uno,
@@ -2256,7 +2261,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     builtInLedGpio: 5,
   },
   // ESP32-S3 on the board provides Wi-Fi and Bluetooth: https://docs.arduino.cc/hardware/uno-r4-wifi/
-  { ...makeUnoBoard(
+  withoutAvrPorts({ ...makeUnoBoard(
     'arduino-uno-r4-wifi',
     'Arduino Uno R4 WiFi (RA4M1 + ESP32-S3)',
     'Uno R4 WiFi',
@@ -2270,8 +2275,9 @@ export const MCU_CATALOG: BoardDefinition[] = [
     '#0e7490',
     '#38bdf8',
     ['arduino', 'hex'],
-    'https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf'
-  ), hasWifi: true, hasBle: true },
+    'https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf',
+    true // ABX00087 section 12.2: JDIGITAL pin 4 is GND
+  ), hasWifi: true, hasBle: true }),
   makeUnoBoard(
     'arduino-due',
     'Arduino Due (SAM3X8E Cortex-M3)',
