@@ -19,7 +19,7 @@
 
 Before this card the Leonardo reused the Uno (ATmega328P) layout. Now: left header IOREF, RESET, 3V3, 5V, GND, GND2, VIN, A0 to A5 (pin 1 NC has no pin). Right header AREF, GND (new id `GND3`), D13 down to D0. All ids the Uno layout had are kept (D0 to D13, A0 to A5, IOREF, RESET, 3V3, 5V, GND, GND2, VIN, AREF); `GND3` is new. The top SCL and SDA pins carry the same nets as D3 and D2, so there is one pin per net.
 - Ports: D0 PD2, D1 PD3, D2 PD1, D3 PD0, D4 PD4, D5 PC6, D6 PD7, D7 PE6, D8 PB4, D9 PB5, D10 PB6, D11 PB7, D12 PD6, D13 PC7, A0 to A5 PF7, PF6, PF5, PF4, PF1, PF0. Arduino numbers: A0 to A5 are 18 to 23 (they were 14 to 19).
-- Analog: A0 to A5 are channels 0 to 5; D4, D6, D8, D9, D10, D12 are also A6 to A11 (core numbers 24 to 29).
+- Analog: the catalog `adc` value is the Arduino analog index (A0 = 0 ... A11 = 11), not the chip's ADC number. The chip numbers differ (pins_arduino.h analog_pin_to_channel: A0 ADC7, A1 ADC6, A2 ADC5, A3 ADC4, A4 ADC1, A5 ADC0, A6 ADC8, A7 ADC10, A8 ADC11, A9 ADC12, A10 ADC13, A11 ADC9) and are not modelled. D4, D6, D8, D9, D10, D12 are also A6 to A11 (core numbers 24 to 29).
 - I2C is on D2 (SDA) and D3 (SCL). A4 and A5 are plain analog pins (they were typed I2C, which is the Uno's layout).
 - No SPI pins on the header: SPI is on the ICSP header only (core pins D14 to D17), so D10 to D13 lost their Uno SPI roles. PWM pins are D3 (also SCL), D5, D6, D9, D10, D11, D13.
 - analogWrite follows digitalPinHasPWM (3, 5, 6, 9, 10, 11, 13); other pins get a digital level. Before, Leonardo had no PWM table and every pin was treated as PWM with a notice.
@@ -27,7 +27,7 @@ Before this card the Leonardo reused the Uno (ATmega328P) layout. Now: left head
 
 ## Test cases
 
-- `src/__tests__/leonardoPins.test.ts`: both header columns in order, unique ids and offsets, supply and ground types, port, bit and number of all 20 I/O pins, analog channels (including A6 to A11 on digital pins), pin roles and no SPI types, LED, analogRead(A0, 18, 0, A5, A6, 24), I2C scan on D2 and D3 and none on A4 and A5, Serial, analogWrite PWM set, direct PORTD, PORTB and PORTC writes, and this card and its ledger entries.
+- `src/__tests__/leonardoPins.test.ts`: both header columns in order, unique ids and offsets, supply and ground types, port, bit and number of all 20 I/O pins, analog indices (including A6 to A11 on digital pins), pin roles and no SPI types, LED, analogRead(A0, 18, 0, A5, A6, 24), I2C scan on D2 and D3 and none on A4 and A5, Serial, analogWrite PWM set, direct PORTD, PORTB and PORTC writes, and this card and its ledger entries.
 - `src/__tests__/unoDatasheet.test.ts` (one list changed: Leonardo now has GND3) and the existing Uno behaviour tests.
 
 ## Known limits
