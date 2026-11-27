@@ -3,6 +3,7 @@
 import { EBMSA } from './editorBarStringsMsa';
 import { PLAIN_LABELS } from './plainLabels';
 import { isAr } from './uiLang';
+import { isolateLatin } from './boardOptionsStrings';
 
 export const EBEN = {
   ...PLAIN_LABELS,
@@ -89,6 +90,19 @@ export const EBEN = {
   tipRedo: 'Redo (Ctrl+Y)',
   tipPre: 'Pre-Flight Electrical Verification',
   tipBoardSet: 'Board Settings',
+  mobToolsTitle: 'Studio Tools & Quick Exports',
+  mobTour: 'Take the tour',
+  mobAddPartBoard: 'Add Part / Board',
+  mobWifiMqtt: 'Wi-Fi & MQTT',
+  mobRadio: 'Wi-Fi / BLE (simulated)',
+  mobNoise: 'Realistic noise',
+  mobShare: 'Share / Embed',
+  mobRecord: 'Record & Snapshot',
+  mobSaveSnap: 'Save Snapshot',
+  mobExportTcs: 'Export .TCS',
+  mobExportBom: 'Export BOM .CSV',
+  mobInstallApp: 'Install Mobile/Desktop App',
+  mobBackCanvas: 'Back to Circuit Canvas',
   mobTabCircuit: 'Circuit',
   mobTabCode: 'Code',
   mobTabConsole: 'Console',
@@ -414,6 +428,19 @@ export const EBAR: Record<EBKey, string> = {
   tipRedo: 'إعادة (Ctrl+Y)',
   tipPre: 'فحص كهربائي قبل التشغيل',
   tipBoardSet: 'إعدادات البورد',
+  mobToolsTitle: 'أدوات الاستوديو والتصدير السريع',
+  mobTour: 'ابدأ الجولة',
+  mobAddPartBoard: 'ضيف قطعة أو بورد',
+  mobWifiMqtt: 'Wi-Fi و MQTT',
+  mobRadio: 'Wi-Fi و BLE (محاكاة)',
+  mobNoise: 'ضوضاء حقيقية',
+  mobShare: 'شارك أو ضمّن',
+  mobRecord: 'سجّل والتقط لقطة',
+  mobSaveSnap: 'احفظ لقطة',
+  mobExportTcs: 'صدّر ملف .TCS',
+  mobExportBom: 'صدّر BOM بصيغة .CSV',
+  mobInstallApp: 'ثبّت التطبيق (موبايل أو كمبيوتر)',
+  mobBackCanvas: 'ارجع لشاشة الدايرة',
   mobTabCircuit: 'الدايرة',
   mobTabCode: 'الكود',
   mobTabConsole: 'الكونسول',
@@ -425,7 +452,7 @@ export const EBAR: Record<EBKey, string> = {
   mobFetchDatasheet: 'هات الداتاشيت',
   mobNoComp: 'مفيش قطعة متحددة',
   mobNoCompHint: 'اضغط على أي مقاومة أو LED أو سنسور أو بورد من تبويب الدايرة عشان تشوف جهود الأرجل الحيّة والمنزلقات هنا.',
-  mobMode: 'الوضع: {0} · {1} baud',
+  mobMode: 'الوضع: {0} · \u2066{1} baud\u2069',
   barDatasheet: 'الداتاشيت',
   tipRemoveBoard: 'امسح البورد',
   tipDuplicate: 'انسخ',
@@ -643,6 +670,9 @@ export const EBAR: Record<EBKey, string> = {
 export function makeEB(lang: string | undefined) {
   const ar = isAr(lang);
   const table: Record<EBKey, string> = lang === 'MSA' ? EBMSA : ar ? EBAR : (EBEN as Record<EBKey, string>);
-  return (k: EBKey, ...v: (string | number)[]) =>
-    table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
+  return (k: EBKey, ...v: (string | number)[]) => {
+    const out = table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
+    // The mobile panel strings mix Arabic words with Wi-Fi, MQTT, .HEX and the like: keep each English run in its own isolate.
+    return ar && k.startsWith('mob') && k !== 'mobMode' ? isolateLatin(out) : out;
+  };
 }
