@@ -1586,6 +1586,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Gyro rate noise spectral density, total RMS noise and accel power spectral density for the mpu6050 noise option. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "UNIHIKER M10 schematic DFR0706 (DFRobot)",
+      "url": "https://www.unihiker.com/wiki/HardwareReference/assets/UNIHIKER-M10-Schematic.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Edge connector pad names and functions for unihiker-m10. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "UNIHIKER PinPong library docs (ADC, PWM, UART, SPI)",
+      "url": "https://www.unihiker.com/wiki/LanguageReference/PinPong_Library/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pin functions per bus for unihiker-m10. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "UNIHIKER M10 wiki (DFRobot)",
+      "url": "https://wiki.dfrobot.com/dfr0706-en/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Edge connector micro:bit compatibility and I/O counts for unihiker-m10. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
