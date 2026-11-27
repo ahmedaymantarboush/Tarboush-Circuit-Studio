@@ -1889,6 +1889,22 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Figure 2 pinout (pins 1 to 40 with GP numbers and default UART, I2C, SPI, ADC functions), section 2.1 text (VBUS 40, VSYS 39, 3V3_EN 37, 3V3 36, ADC_VREF 35, AGND 33, RUN 30; GPIO23, 24, 25, 29 are used on board and not on the header), for rp2040-pico. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Nano full pinout (A000005)",
+      "url": "https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing (last update 30/06/2021): both header columns with D/A numbers and ATmega328P port names (PB5 D13 ... PC0 A0 D14 ... PC5 A5 D19, ADC6/ADC7 analog only, PC6 RESET, PD0 RX, PD1 TX), LED_BUILTIN PB5, VIN 7-12 V, max 20 mA per I/O pin, for arduino-nano. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Nano datasheet A000005",
+      "url": "https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 5 connector pinouts (analog and digital tables) and the power tree (VIN pin 30, 5V pin 27). The tables omit AREF and place Reset and GND differently from the pinout drawing, so the drawing is used for pin order. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
