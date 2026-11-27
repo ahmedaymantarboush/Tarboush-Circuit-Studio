@@ -42,6 +42,16 @@ describe('machine.ADC on an ESP32 pin with no ADC channel', () => {
   it('ESP8266 ADC(0) and a Pico are not affected (the rule is ESP32 family only)', () => {
     expect(run('esp8266-nodemcu', 'A0', 'print(ADC(0).read())').notes).not.toMatch(/invalid pin/);
   });
+  it('boards with incomplete adcChannel data: no false notice on real ADC pins (m5stack-core GPIO25 and 12, nano-esp32 GPIO5, cardputer GPIO8, esp32-p4 unknown chip)', () => {
+    for (const [k, g] of [['m5stack-core', 25], ['m5stack-core', 12], ['arduino-nano-esp32', 5], ['m5stack-cardputer', 8], ['esp32-p4', 20]] as const) {
+      const r = run(k, `GPIO${g}`, `print(ADC(Pin(${g})).read())`);
+      expect(r.notes, `${k} GPIO${g}`).not.toMatch(/invalid pin/);
+      if (k === 'm5stack-core' || k === 'esp32-p4') expect(Number(r.out[0]), `${k} GPIO${g}`).toBeGreaterThan(3000);
+    }
+  });
+  it('m5stack-core GPIO5 (not an ADC pin) still gets the notice', () => {
+    expect(run('m5stack-core', 'GPIO5', 'print(ADC(Pin(5)).read())').notes).toMatch(/invalid pin/);
+  });
   it('ledger records the MicroPython source', () => {
     expect(readFileSync('docs/ledgers/sources.json', 'utf8')).toContain('https://github.com/micropython/micropython/blob/master/ports/esp32/machine_adc.c');
   });
