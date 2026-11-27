@@ -46,3 +46,7 @@ Judgment calls recorded here:
 ## Status
 
 draft, reviewer: pending QA, date: 2026-11-27
+
+## Sketch names
+
+The sketch names are the Arduino pin numbers from the board's own core variant file: SS 4, MOSI 10, MISO 9, SCK 8, SDA 4, SCL 5, LED_BUILTIN 13 (Seeed variants/XIAO_m0/variant.h). SS and SDA are both 4 in the core. Pinned by src/__tests__/coreSketchNames.test.ts.
