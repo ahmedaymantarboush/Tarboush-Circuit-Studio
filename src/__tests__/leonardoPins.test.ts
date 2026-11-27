@@ -2,7 +2,8 @@
 //   https://docs.arduino.cc/resources/pinouts/A000057-full-pinout.pdf  (rendered and read: left header NC IOREF RESET +3V3 +5V GND GND VIN A0..A5; right header SCL SDA AREF GND D13..D0; ports PF7..PF0, PC7 PD6 PB7 PB6 PB5 PB4 PE6 PD7 PC6 PD4 PD0 PD1 PD3 PD2)
 //   https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/leonardo/pins_arduino.h  (A0 = 18 ... A11 = 29, SDA = 2, SCL = 3, LED_BUILTIN 13, SPI on D14..D17, digitalPinHasPWM 3 5 6 9 10 11 13, analog_pin_to_channel)
 // Judgment: the top SCL and SDA pins of the digital header carry the same nets as D3 and D2, so there is one pin per net (as for the Uno A4 and A5).
-// UNVERIFIED: the ICSP header (the only place SPI is exposed), the USB pins, the TX and RX LEDs and the PORTE/PORTF registers are not modelled.
+// The core also gives the SPI numbers (PIN_SPI_SS 17, MOSI 16, MISO 14, SCK 15 on the ICSP header) and the TX/RX LED lines (RX LED PB0 = 17, TX LED PD5 = 30; LED_BUILTIN_RX, LED_BUILTIN_TX), which the catalog does not model.
+// UNVERIFIED: the ICSP header pin order, the USB pins and the PORTE/PORTF registers are not modelled (the ATmega32U4 datasheet was not opened).
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { MCU_CATALOG } from '../catalog/mcuCatalog';

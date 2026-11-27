@@ -32,7 +32,8 @@ Before this card the Leonardo reused the Uno (ATmega328P) layout. Now: left head
 
 ## Known limits
 
-- UNVERIFIED: the ICSP header (the only place SPI is exposed) is not modelled, nor the USB pins, the TX and RX LEDs, the ATmega32U4 datasheet itself (not opened; only the drawing and the core header).
+- The core header confirms the SPI numbers on the ICSP header (SS 17, MOSI 16, MISO 14, SCK 15) and the TX and RX LED lines (RX LED PB0 = 17, TX LED PD5 = 30), but the catalog does not model the ICSP header or the LEDs.
+- UNVERIFIED: the ICSP header pin order, the USB pins, and the ATmega32U4 datasheet itself (not opened; only the drawing and the core header).
 - Not modelled: the PORTE and PORTF registers (D7 and A0 to A5); direct port writes to ports A to D only, the same limit as the Mega's ports E to L. Bit-banged hex files run on the 328P core and are not Leonardo-accurate.
 - digitalWrite and digitalRead of the names A6 to A11 (core 24 to 29) are not mapped; analogRead of them is.
 - Saved projects that wired an I2C device to A4 and A5, or an SPI device to D10 to D13, on a Leonardo now find no I2C or SPI there. A real Leonardo has none either; the wires are kept.

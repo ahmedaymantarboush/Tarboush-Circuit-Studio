@@ -14,6 +14,7 @@
 
 - Arduino Nano full pinout (A000005), https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf, proprietary-own, opened 2026-11-27 (ledger). Read: both columns with D and A numbers and port names, A6 and A7 as ADC6 and ADC7 only, LED_BUILTIN on PB5, VIN 7 to 12 V.
 - Arduino Nano datasheet A000005, https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf, proprietary-own, opened 2026-11-27 (ledger). Read: section 5 pinout tables and the power tree. Its tables omit AREF and list Reset and GND at other positions than the drawing, so only the drawing decides order.
+- ArduinoCore-avr variants/standard/pins_arduino.h, https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/standard/pins_arduino.h, LGPL-2.1-or-later (file header), idea-reference-only, nothing copied, opened 2026-11-27 (ledger). Read: PIN_A0 (14) to PIN_A7 (21).
 
 ## Model
 
@@ -26,7 +27,8 @@ The catalog 'left' column is the D12 side, top to bottom: D12, D11, D10, D9, D8,
 
 ## Known limits
 
-- UNVERIFIED: the drawing gives no digital number for A6 and A7; the catalog uses 20 and 21.
+- A6 and A7 use the digital numbers 20 and 21. The drawing gives none; the Arduino AVR core confirms them (variants/standard/pins_arduino.h, PIN_A6 (20), PIN_A7 (21), included by the Nano's eightanaloginputs variant).
+- UNVERIFIED: I2C on A4 (SDA, PC4) and A5 (SCL, PC5) is shown on the drawing's second page only; no ATmega328P-specific Nano I2C test beyond the Uno model.
 - Drawing page 2 shows SDA on A4/PC4 and SCL on A5/PC5 (also labelled D18 and D19); the I2C roles are read from that page.
 - The datasheet tables disagree with the drawing (AREF missing, Reset and GND positions); the drawing is used.
 - The USB bridge, ICSP header, TX and RX LEDs and the 3.3 V regulator limits are not modelled.
