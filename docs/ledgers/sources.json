@@ -2393,6 +2393,30 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "ADC map for ESP32-C3: GPIO0 to GPIO4 = ADC1_CH0 to CH4, GPIO5 = ADC2_CH0. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Pro Micro 5V/16MHz datasheet drawing (DEV-12640)",
+      "url": "https://cdn.sparkfun.com/assets/f/d/8/0/d/ProMicro16MHzv2.pdf",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "One-page pinout drawing, rendered at 150 dpi and read: left edge TXO RXI GND GND 2 to 9, right edge RAW GND RST VCC A3 A2 A1 A0 15 14 16 10, the port pin of every pad, RX LED PB0 D17 and TX LED PD5 D30, RAW 6V-16V, VCC 5V at 500mA, 8-bit PWM note. Licence: the drawing carries the CC BY SA logo, and the sparkfun/Pro_Micro repo LICENSE.md says SparkFun hardware is Creative Commons Share-alike 4.0 (read 2026-11-27). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Pro Micro 3.3V/8MHz datasheet drawing (DEV-12587)",
+      "url": "https://cdn.sparkfun.com/assets/7/6/c/a/c/ProMicro8MHzv2.pdf",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "One-page pinout drawing, rendered at 110 dpi and read: the same pin table as the 5V drawing, RAW 4V-16V, VCC 3.3V at 500mA. Licence: the drawing carries the CC BY SA logo, and the sparkfun/Pro_Micro repo LICENSE.md says SparkFun hardware is Creative Commons Share-alike 4.0 (read 2026-11-27). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Arduino_Boards promicro variant pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/sparkfun/Arduino_Boards/master/sparkfun/avr/variants/promicro/pins_arduino.h",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later (Copyright David A. Mellis). Read for the core numbers: SDA 2, SCL 3, MOSI 16, MISO 14, SCK 15, SS 17, A0 to A5 = 18 to 23, A6 to A11 = 24 to 29, LED_BUILTIN 13, the port and bit tables, digital_pin_to_timer_PGM (TIMER0B 3, TIMER3A 5, TIMER4D 6, TIMER1A 9, TIMER1B 10, TIMER0A 11, TIMER4A 13), analog_pin_to_channel, digitalPinToInterrupt. Nothing copied. Opened 2026-11-27."
     }
   ]
 }

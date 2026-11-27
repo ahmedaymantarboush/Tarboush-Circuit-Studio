@@ -584,6 +584,8 @@ function makeProMicroLayout(tolerant: boolean) {
     16
   );
 }
+/** Names the promicro core defines for its pads (variants/promicro/pins_arduino.h: SDA 2, SCL 3, MOSI 16, MISO 14, SCK 15). SS is 17, the RX LED pin, which has no pad. */
+const PRO_MICRO_ALIASES: Record<string, string> = { SDA: 'D2', SCL: 'D3', MOSI: 'D16', MISO: 'D14', SCK: 'D15' };
 const proMicroLayout5v = makeProMicroLayout(true);
 const proMicroLayout3v3 = makeProMicroLayout(false);
 
@@ -2183,6 +2185,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     specs: { CPU: 'ATmega32U4', Clock: '16 MHz', Flash: '32 KB', SRAM: '2.5 KB', EEPROM: '1 KB', Logic: '5.0V', 'Pinout source': 'SparkFun DEV-12640 datasheet ProMicro16MHzv2.pdf (CC BY-SA, read as rendered): 12 left pads TXO RXI GND GND 2-9 and 12 right pads RAW GND RST VCC A3 A2 A1 A0 15 14 16 10 with the port pin of each; Arduino numbers from SparkFun Arduino_Boards variants/promicro' },
     pins: proMicroLayout5v.pins,
     hasUsb: true,
+    sketchAliases: PRO_MICRO_ALIASES,
   },
   {
     kind: 'sparkfun-pro-micro-3v3',
@@ -2206,6 +2209,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     specs: { CPU: 'ATmega32U4', Clock: '8 MHz', Flash: '32 KB', SRAM: '2.5 KB', EEPROM: '1 KB', Logic: '3.3V', 'Pinout source': 'SparkFun DEV-12587 datasheet ProMicro8MHzv2.pdf (CC BY-SA, read as rendered): the same pin table as the 5V board; Arduino numbers from SparkFun Arduino_Boards variants/promicro' },
     pins: proMicroLayout3v3.pins,
     hasUsb: true,
+    sketchAliases: PRO_MICRO_ALIASES,
   },
   {
     kind: 'arduino-pro-mini-5v',
