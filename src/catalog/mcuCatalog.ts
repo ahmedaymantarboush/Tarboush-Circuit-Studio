@@ -1209,7 +1209,7 @@ function microbitLayout(v: 'v1' | 'v2') {
     : { 0: 'P0.03', 1: 'P0.02', 2: 'P0.01', 3: 'P0.04', 4: 'P0.05', 5: 'P0.17', 6: 'P0.12', 7: 'P0.11', 8: 'P0.18', 9: 'P0.10', 10: 'P0.06', 11: 'P0.26', 12: 'P0.20', 13: 'P0.23', 14: 'P0.22', 15: 'P0.21', 16: 'P0.16', 19: 'P0.00', 20: 'P0.30' };
   const led: Record<number, number> = v === 'v2' ? { 3: 3, 4: 1, 6: 4, 7: 2, 10: 5 } : { 3: 1, 4: 2, 6: 9, 7: 8, 9: 7, 10: 3 };
   const typeOf = (n: number): PinType => (n === 13 ? 'spi_sck' : n === 14 ? 'spi_miso' : n === 15 ? 'spi_mosi' : n === 19 ? 'i2c_scl' : n === 20 ? 'i2c_sda' : [0, 1, 2, 3, 4, 10].includes(n) ? 'adc' : 'gpio');
-  const specs: Array<{ id: string; label: string; type: PinType; gpio?: number; strappingNote?: string }> = Object.keys(mcu).map(Number).map((n) => {
+  const specs: Array<{ id: string; label: string; type: PinType; gpio?: number; adc?: number; strappingNote?: string }> = Object.keys(mcu).map(Number).map((n) => {
     const notes = [`nRF pin ${mcu[n]}`];
     if (led[n]) notes.push(`shared with the LED display column ${led[n]}: use with caution`);
     if (n === 5) notes.push('Button A');
@@ -1217,7 +1217,7 @@ function microbitLayout(v: 'v1' | 'v2') {
     if (n === 12) notes.push('accessibility mode pin: use with caution');
     if (v === 'v2' && n === 8) notes.push('can be configured as NFC2 (off by default)');
     if (v === 'v2' && n === 9) notes.push('can be configured as NFC1 (off by default); V2 no longer shares it with the matrix');
-    return { id: `P${n}`, label: `P${n}`, type: typeOf(n), gpio: n, strappingNote: notes.join('. ') };
+    return { id: `P${n}`, label: `P${n}`, type: typeOf(n), gpio: n, adc: [0, 1, 2, 3, 4, 10].includes(n) ? n : undefined, strappingNote: notes.join('. ') };
   });
   specs.push({ id: '3V', label: '3V', type: 'vcc' }, { id: 'GND', label: 'GND', type: 'gnd' });
   const half = Math.ceil(specs.length / 2);
