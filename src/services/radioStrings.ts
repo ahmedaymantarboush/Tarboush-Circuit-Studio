@@ -47,8 +47,31 @@ export const RAR: Record<RKey, string> = {
   pWifi: 'واي فاي', pDhcp: 'DHCP', pDns: 'DNS', pHttp: 'HTTP', pNtp: 'الوقت (NTP)', pBleLl: 'رابط BLE', pBleAtt: 'بيانات BLE',
 };
 
+// Modern Standard Arabic. All of this table is NEW for native review.
+export const RMSA: Record<RKey, string> = {
+  title: 'الواي فاي والبلوتوث', close: 'إغلاق', tabWifi: 'واي فاي', tabBle: 'بلوتوث LE',
+  simBanner: 'محاكاة', simNote: 'محاكاة (نموذج عام)، وليست قياسًا من جهاز حقيقي',
+  scopeNote: 'تغطي المحاكاة اتصال الواي فاي وDHCP وDNS وHTTP وNTP فقط. أما MQTT وTLS وأي اتصال إنترنت حقيقي فلا تتم محاكاتها، لذلك لن تجد صفوف MQTT هنا.',
+  bleNote: 'هذا بلوتوث LE محاكى فقط. ولا يستخدم بلوتوث جهازك.',
+  status: 'الحالة', network: 'الشبكة', ip: 'عنوان IP', gateway: 'البوابة', channel: 'القناة', signal: 'الإشارة', mode: 'الوضع', lastError: 'آخر مشكلة', none: 'لا يوجد',
+  modeOff: 'متوقف', modeSta: 'يتصل بشبكة', modeAp: 'هو نفسه شبكة (نقطة وصول)', modeApsta: 'الاثنان',
+  networks: 'الشبكات التي تم العثور عليها', noNetworks: 'لم يتم العثور على شبكات بعد. اضغط تشغيل ودع الكود يبحث عن واي فاي.', packets: 'الحزم (محاكاة)', noPackets: 'لا توجد حزم بعد. ستظهر بعد أن يتصل الكود بالواي فاي.',
+  time: 'الوقت', direction: 'الاتجاه', kind: 'النوع', what: 'التفاصيل', sent: 'مُرسلة', received: 'مُستلمة', showLast: 'تُعرض آخر {0} حزمة.',
+  sStrong: 'قوية', sGood: 'جيدة', sWeak: 'ضعيفة', hidden: 'شبكة مخفية', scenario: 'قيمة من السيناريو',
+  role: 'الدور', roleOff: 'متوقف', roleCentral: 'يبحث عن الأجهزة ويتصل بها', rolePeripheral: 'جهاز يمكن لغيره العثور عليه',
+  scanning: 'يبحث عن أجهزة', advertising: 'يعلن عن نفسه', yes: 'نعم', no: 'لا',
+  devices: 'الأجهزة التي تم العثور عليها', noDevices: 'لم يتم العثور على أجهزة بعد. ابدأ بحث بلوتوث (Bluetooth scan) في الكود.', connectedTo: 'متصل بـ', nobody: 'لا أحد',
+  canConnect: 'يمكن الاتصال به', cannotConnect: 'لا يمكن الاتصال به', services: 'الخدمات',
+  noBoard: 'لا توجد لوحة في الدائرة بعد. أضف لوحة ESP32 لترى الواي فاي والبلوتوث هنا.',
+  noBoardRadio: 'اللوحة {0} لا تحتوي على واي فاي ولا بلوتوث، لذلك لا يوجد شيء لعرضه. استخدم لوحة ESP32، أو أي لوحة فيها واي فاي، للتجربة.',
+  cOff: 'الواي فاي متوقف', cIdle: 'الواي فاي يعمل وغير متصل', cScanning: 'يبحث عن شبكات…', cConnecting: 'جارٍ الاتصال…', cConnected: 'متصل', cFailed: 'تعذّر الاتصال', cDisconnected: 'انقطع الاتصال',
+  r1: 'سبب غير معروف', r2: 'انتهت صلاحية تسجيل الدخول', r3: 'انقطعت الشبكة', r8: 'انقطعت الشبكة', r15: 'استغرق فحص كلمة المرور وقتًا طويلًا', r200: 'انقطعت الإشارة', r201: 'لا توجد شبكة بهذا الاسم', r202: 'كلمة المرور خاطئة، أو فشل تسجيل الدخول', r203: 'رفضت الشبكة الاتصال', r204: 'استغرق فحص كلمة المرور وقتًا طويلًا', r205: 'فشل الاتصال', rOther: 'رمز المشكلة {0}',
+  aOpen: 'مفتوحة (بدون كلمة مرور)', aWep: 'WEP', aWpa: 'WPA', aWpa2: 'WPA2', aWpa3: 'WPA3', aWpa23: 'WPA2/WPA3',
+  pWifi: 'واي فاي', pDhcp: 'DHCP', pDns: 'DNS', pHttp: 'HTTP', pNtp: 'الوقت (NTP)', pBleLl: 'رابط BLE', pBleAtt: 'بيانات BLE',
+};
+
 export function makeRT(lang: string | undefined) {
-  const table: Record<RKey, string> = isAr(lang) ? RAR : (REN as Record<RKey, string>);
+  const table: Record<RKey, string> = lang === 'MSA' ? RMSA : isAr(lang) ? RAR : (REN as Record<RKey, string>);
   return (k: RKey, ...v: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => v[Number(i)] ?? '');
 }
 export type RT = ReturnType<typeof makeRT>;
