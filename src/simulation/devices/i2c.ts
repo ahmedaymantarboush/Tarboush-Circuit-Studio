@@ -110,9 +110,42 @@ export class Ds3231 implements I2cDevice {
     const whole = Math.floor(this.subMs / 1000);
     if (whole > 0) {
       this.subMs -= whole * 1000;
-      this.time = new Date(this.time.getTime() + whole * 1000);
-      this.sync();
+      // Alarms are compared every time the time registers update (once per second), so a long step is walked second by second
+      for (let i = 0; i < whole; i++) {
+        this.time = new Date(this.time.getTime() + 1000);
+        this.sync();
+        this.checkAlarms();
+      }
     }
+  }
+
+  /** DS3231 datasheet, alarm registers: A1 07h-0Ah (seconds, minutes, hours, day/date), A2 0Bh-0Dh (minutes, hours, day/date; matches at seconds 00). A set bit 7 (AxMy) ignores that field. */
+  private alarmMatches(base: number, hasSeconds: boolean): boolean {
+    const r = this.regs;
+    const t = this.time;
+    let i = base;
+    const bcdField = (reg: number, current: number) => (reg & 0x80) !== 0 || fromBcd(reg & 0x7f) === current;
+    if (hasSeconds) { if (!bcdField(r[i++], t.getUTCSeconds())) return false; }
+    else if (t.getUTCSeconds() !== 0) return false;
+    if (!bcdField(r[i++], t.getUTCMinutes())) return false;
+    // hours: bit 6 = 12 hour mode (bit 5 = PM, bits 4:0 the hour 1-12), else 24 hour mode (bits 5:0)
+    const hr = r[i++];
+    if (!(hr & 0x80)) {
+      const h = hr & 0x40 ? (fromBcd(hr & 0x1f) % 12) + (hr & 0x20 ? 12 : 0) : fromBcd(hr & 0x3f);
+      if (h !== t.getUTCHours()) return false;
+    }
+    // day/date: bit 6 = DY/DT, 1 = day of week (1-7, the clock's own day register), 0 = date of month
+    const dd = r[i];
+    if (!(dd & 0x80)) {
+      if (dd & 0x40) { if ((dd & 0x0f) !== t.getUTCDay() + 1) return false; }
+      else if (fromBcd(dd & 0x3f) !== t.getUTCDate()) return false;
+    }
+    return true;
+  }
+
+  private checkAlarms() {
+    if (this.alarmMatches(0x07, true)) this.regs[0x0f] |= 0x01; // A1F
+    if (this.alarmMatches(0x0b, false)) this.regs[0x0f] |= 0x02; // A2F
   }
 
   private sync() {

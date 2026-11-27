@@ -1,0 +1,80 @@
+// DS3231 alarms, Analog Devices / Maxim DS3231 datasheet (https://cdn-shop.adafruit.com/product-files/3013/DS3231.pdf): Alarm 1 registers 07h-0Ah (seconds, minutes, hours,
+// day/date), Alarm 2 registers 0Bh-0Dh (minutes, hours, day/date, matches when the seconds are 00). Bit 7 of each is the mask bit (AxMy), bit 6 of the day/date register
+// is DY/DT (1 = day of week, 0 = date). Status 0Fh: bit 0 = A1F, bit 1 = A2F, set on a match and cleared only by writing 0 to them.
+import { describe, expect, it } from 'vitest';
+import { Ds3231 } from '../simulation/devices/i2c';
+
+const bcd = (n: number) => ((Math.floor(n / 10) << 4) | (n % 10));
+// 2026-11-27 is a Friday: day-of-week register 6 when Sunday = 1 (the clock's own rule: getUTCDay() + 1)
+const mk = (iso = '2026-11-27T10:29:55Z') => new Ds3231(new Date(iso), () => 25);
+const status = (d: Ds3231) => { d.write([0x0f]); return d.read(1)[0]; };
+const setA1 = (d: Ds3231, s: number, m: number, h: number, dd: number) => d.write([0x07, s, m, h, dd]);
+const setA2 = (d: Ds3231, m: number, h: number, dd: number) => d.write([0x0b, m, h, dd]);
+const run = (d: Ds3231, sec: number) => { for (let i = 0; i < sec; i++) d.tick(1000); };
+const M = 0x80;
+
+describe('Alarm 1', () => {
+  it('every second (A1M1-A1M4 all set): the flag is set one second after start', () => {
+    const d = mk(); setA1(d, M, M, M, M); expect(status(d) & 1).toBe(0); run(d, 1); expect(status(d) & 1).toBe(1);
+  });
+  it('seconds match (A1M2-4 set): fires at hh:mm:30 and only then', () => {
+    const d = mk('2026-11-27T10:29:25Z'); setA1(d, bcd(30), M, M, M); run(d, 4); expect(status(d) & 1).toBe(0); run(d, 1); expect(status(d) & 1).toBe(1);
+  });
+  it('minutes and seconds match: 10:30:00 fires, 10:29:00 and 11:30:00 do not matter', () => {
+    const d = mk('2026-11-27T10:29:58Z'); setA1(d, bcd(0), bcd(30), M, M); run(d, 1); expect(status(d) & 1).toBe(0); run(d, 1); expect(status(d) & 1).toBe(1);
+  });
+  it('hours, minutes and seconds match', () => {
+    const d = mk('2026-11-27T10:29:58Z'); setA1(d, bcd(0), bcd(30), bcd(11), M); run(d, 2); expect(status(d) & 1).toBe(0); // 10:30:00 is not 11:30:00
+    run(d, 3600); expect(status(d) & 1).toBe(1);
+  });
+  it('12-hour alarm register: 11 PM (bit 6 = 12 h mode, bit 5 = PM) fires at 23:00:00', () => {
+    const d = mk('2026-11-27T22:59:58Z'); setA1(d, bcd(0), bcd(0), 0x40 | 0x20 | 0x11, M); run(d, 1); expect(status(d) & 1).toBe(0); run(d, 1); expect(status(d) & 1).toBe(1);
+  });
+  it('12-hour alarm register: 12 AM is hour 0 and 12 PM is hour 12', () => {
+    const am = mk('2026-11-27T23:59:58Z'); setA1(am, bcd(0), bcd(0), 0x40 | 0x12, M); run(am, 2); expect(status(am) & 1).toBe(1);
+    const pm = mk('2026-11-27T11:59:58Z'); setA1(pm, bcd(0), bcd(0), 0x40 | 0x20 | 0x12, M); run(pm, 2); expect(status(pm) & 1).toBe(1);
+  });
+  it('date match (DY/DT = 0): midnight into the 28th fires a date-28 alarm and not a date-29 alarm', () => {
+    const d = mk('2026-11-27T23:59:58Z'); setA1(d, bcd(0), bcd(0), bcd(0), bcd(29)); run(d, 2); expect(status(d) & 1).toBe(0);
+    const e = mk('2026-11-27T23:59:58Z'); setA1(e, bcd(0), bcd(0), bcd(0), bcd(28)); run(e, 2); expect(status(e) & 1).toBe(1);
+  });
+  it('day-of-week match (DY/DT = 1): Saturday (7) fires at midnight after Friday, 6 does not', () => {
+    const sat = mk('2026-11-27T23:59:58Z'); setA1(sat, bcd(0), bcd(0), bcd(0), 0x40 | 7); run(sat, 2); expect(status(sat) & 1).toBe(1);
+    const fri = mk('2026-11-27T23:59:58Z'); setA1(fri, bcd(0), bcd(0), bcd(0), 0x40 | 6); run(fri, 2); expect(status(fri) & 1).toBe(0);
+  });
+  it('the flag does not set on a non-match, and A2F stays clear', () => {
+    const d = mk(); setA1(d, bcd(59), bcd(59), bcd(23), bcd(1)); run(d, 10); expect(status(d) & 3).toBe(0);
+  });
+});
+
+describe('Alarm 2 (no seconds register: matches when the seconds are 00)', () => {
+  it('once per minute (A2M2-4 set): fires at the next :00 second, sets A2F (bit 1) and not A1F', () => {
+    const d = mk('2026-11-27T10:29:55Z'); setA2(d, M, M, M); run(d, 4); expect(status(d) & 2).toBe(0); run(d, 1); expect(status(d) & 3).toBe(2);
+  });
+  it('minutes match: 10:30:00 fires, and not at 10:30:30', () => {
+    const d = mk('2026-11-27T10:29:55Z'); setA2(d, bcd(30), M, M); run(d, 4); expect(status(d) & 2).toBe(0); run(d, 1); expect(status(d) & 2).toBe(2);
+    const e = mk('2026-11-27T10:30:01Z'); setA2(e, bcd(30), M, M); run(e, 40); expect(status(e) & 2).toBe(0);
+  });
+  it('day-of-week match in Alarm 2 uses its own DY/DT bit', () => {
+    const d = mk('2026-11-27T23:59:58Z'); setA2(d, bcd(0), bcd(0), 0x40 | 7); run(d, 2); expect(status(d) & 2).toBe(2);
+  });
+});
+
+describe('Status flags', () => {
+  it('A1F and A2F clear only by writing 0 to them; writing 1 does not clear them and cannot set them', () => {
+    const d = mk(); setA1(d, M, M, M, M); run(d, 1);
+    expect(status(d) & 1).toBe(1);
+    d.write([0x0f, 0xff]); expect(status(d) & 1).toBe(1); // writing 1s keeps A1F
+    d.write([0x0f, 0x00]); expect(status(d) & 1).toBe(0); // writing 0 clears it (and the next second sets it again, so read straight away)
+    const e = mk(); e.write([0x0f, 0xff]); expect(status(e) & 3).toBe(0);
+  });
+  it('a cleared flag is set again by the next match', () => {
+    const d = mk(); setA1(d, M, M, M, M); run(d, 1); d.write([0x0f, 0x00]); expect(status(d) & 1).toBe(0); run(d, 1); expect(status(d) & 1).toBe(1);
+  });
+  it('a 5 second step is checked second by second (a match in the middle is not skipped)', () => {
+    const d = mk('2026-11-27T10:29:55Z'); setA1(d, bcd(58), M, M, M); d.tick(5000); expect(status(d) & 1).toBe(1);
+  });
+  it('setting the time over I2C does not set a flag by itself, and OSF handling is unchanged', () => {
+    const d = mk(); d.write([0x00, bcd(0), bcd(0), bcd(0), 1, bcd(1), bcd(1), bcd(26)]); expect(status(d) & 0x83).toBe(0);
+  });
+});
