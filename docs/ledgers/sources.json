@@ -1689,6 +1689,70 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Third-party pin list used for the UNVERIFIED Lite pin set and order. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP32-C3-DevKitM-1 user guide (Espressif)",
+      "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c3/esp32-c3-devkitm-1/user_guide.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header blocks J1 and J3 (15 pins each) for esp32-c3. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP32-C6-DevKitC-1 user guide (Espressif)",
+      "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c6/esp32-c6-devkitc-1/user_guide.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header blocks J1 and J3 (NC row omitted), v1.1 and v1.2 share the header, for esp32-c6. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP32-H2-DevKitM-1 user guide (Espressif)",
+      "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32h2/esp32-h2-devkitm-1/user_guide.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header blocks J1 and J3 (NC rows omitted) for esp32-h2. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP32-C3 SuperMini page (NuttX docs)",
+      "url": "https://nuttx.apache.org/docs/latest/platforms/risc-v/esp32c3/boards/esp32c3-supermini/index.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Two 8-pin rows (5V G 3.3 4 3 2 1 0 / 5 6 7 8 9 10 20 21) and the GPIO8 LED for esp32-c3-supermini. Third-party board, labels vary by vendor. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "arduino-esp32 esp32c3 variant",
+      "url": "https://github.com/espressif/arduino-esp32/blob/master/variants/esp32c3/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LGPL-2.1. Read only for the default SDA/SCL/SS/MOSI/MISO/SCK and LED pin numbers; no code copied. esp32-c3. Opened 2026-11-27."
+    },
+    {
+      "name": "arduino-esp32 nologo_esp32c3_super_mini variant",
+      "url": "https://github.com/espressif/arduino-esp32/blob/master/variants/nologo_esp32c3_super_mini/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LGPL-2.1. Read only for the default SDA/SCL/SS/MOSI/MISO/SCK and LED pin numbers; no code copied. esp32-c3-supermini. Opened 2026-11-27."
+    },
+    {
+      "name": "arduino-esp32 esp32c6 variant",
+      "url": "https://github.com/espressif/arduino-esp32/blob/master/variants/esp32c6/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LGPL-2.1. Read only for the default SDA/SCL/SS/MOSI/MISO/SCK and LED pin numbers; no code copied. esp32-c6. Opened 2026-11-27."
+    },
+    {
+      "name": "arduino-esp32 esp32h2 variant",
+      "url": "https://github.com/espressif/arduino-esp32/blob/master/variants/esp32h2/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LGPL-2.1. Read only for the default SDA/SCL/SS/MOSI/MISO/SCK and LED pin numbers; no code copied. esp32-h2. Opened 2026-11-27."
     }
   ]
 }
