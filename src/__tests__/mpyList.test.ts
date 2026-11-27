@@ -238,7 +238,7 @@ describe('v4 guards', () => {
   it('an empty list repeated by a huge finite count is empty at once (python3: [])', () => {
     const r = run('z = [] * 1e308\nprint(len(z))\ny = 1e300 * [] \nprint(len(y))');
     expect(r.out).toEqual(['0', '0']);
-    expect(r.notices).toEqual([]);
+    expect(r.notices.filter((x) => !/exponent form/.test(x))).toEqual([]) // the 1e308 literal itself carries the float-literal notice;
   });
   it('a count that is infinite is refused even for an empty list', () => {
     expect(run('z = [] * (1e308 * 10)\nprint(len(z))').notices.join('|')).toMatch(/list repeat/);
@@ -483,6 +483,6 @@ describe('a refused list *= leaves the target and every alias unchanged', () => 
   it('an empty list *= a huge finite count stays empty (python3: [])', () => {
     const r = run('a = []\na *= 1e308\nprint(a)');
     expect(r.out).toEqual(['[]']);
-    expect(r.notices).toEqual([]);
+    expect(r.notices.filter((x) => !/exponent form/.test(x))).toEqual([]) // the 1e308 literal itself carries the float-literal notice;
   });
 });
