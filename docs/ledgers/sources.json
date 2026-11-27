@@ -2337,6 +2337,54 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "ADC map for ESP32-S3: GPIO1 to GPIO10 = ADC1_CH0 to CH9, GPIO11 to GPIO20 = ADC2_CH0 to CH9; GPIO19/GPIO20 USB-JTAG; GPIO26 to GPIO37 SPI0/1. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Adafruit Feather M0 Express pinout diagram",
+      "url": "https://raw.githubusercontent.com/adafruit/Adafruit-Feather-M0-Express-PCB/master/Adafruit%20Feather%20M0%20Express%20pinout.pdf",
+      "licence": "CC-BY-SA 3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The board's own pinout drawing, read as text and as a 300 dpi render: left header 16 pads RST, 3V, AREF, GND, A0-A5, SCK, MOSI, MISO, RX, TX, GND; right header 12 pads starting four rows lower, VBAT, EN, VBUS, D13, D12, D11, D10, D9, D6, D5, SCL, SDA; the port pin, the Arduino number and the ADC channel printed for each pad; the bottom-edge GND and 3.3V pads; NEOPIXEL on the D8/A6 pad. Licence: license.txt in that repository is the Creative Commons Attribution-ShareAlike 3.0 Unported legal code and the README says 'Creative Commons Attribution/Share-Alike, all text above must be included in any redistribution' (GitHub reports the repository licence as Other/NOASSERTION). Share-alike, so reference only and nothing copied. Its printed numbers are not the Arduino pin identity for five pads and for AREF: the diagram prints SDA 26, SCL 27, MISO 28, MOSI 29, SCK 30 and \"41/A12\" for AREF, while the Adafruit SAMD core variant numbers those pads SDA 20, SCL 21, MISO 22, MOSI 23, SCK 24 and puts AREF at index 42. The card and the catalog use the core numbering and record the diagram numbers only as a cross-check. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit ArduinoCore-samd feather_m0 variant (variant.h and variant.cpp)",
+      "url": "https://raw.githubusercontent.com/adafruit/ArduinoCore-samd/master/variants/feather_m0/variant.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Arduino numbers and port pins for the Feather M0: PIN_A0 14 to PIN_A5 19, PIN_A6 44, PIN_A7 45, PIN_WIRE_SDA 20 / SCL 21, PIN_SPI_MISO 22 / MOSI 23 / SCK 24, PIN_SERIAL1_RX 0 / TX 1, PIN_SERIAL_RX 31 / TX 30, LED_BUILTIN 13 (PA17), PIN_LED_RXL 25, PIN_LED_TXL 26, PIN_ATN 38, PIN_DAC0 14; g_APinDescription carries the port pin and ADC channel of every entry, including 44 PA06 (channel 6, 'A6 ... same as D8') and 45 PA07 (channel 7, 'A7 ... same as D9'). Licence: file headers are the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit ArduinoCore-samd wiring_analog.c",
+      "url": "https://raw.githubusercontent.com/adafruit/ArduinoCore-samd/master/cores/arduino/wiring_analog.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "analogRead behaviour of the Adafruit SAMD core, which is not the generic SAM rule: 'static int _readResolution = 10' (10-bit reads by default from the 12-bit ADC) and the remap 'if (pin == 6) { pin = PIN_A6; } else if (pin == 7) { pin = PIN_A7; } else if (pin <= 5) { pin += A0; }', so analogRead(0..5) reads A0..A5, analogRead(6) reads A6 and analogRead(7) reads A7, and a number of 8 or more is a pin number. Licence: file header is the GNU Lesser General Public License 2.1 or later (SAMD51 support by Adafruit, Copyright (c) 2018 Dean Miller), idea-reference only; nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "CircuitPython feather_m0_express pins.c",
+      "url": "https://raw.githubusercontent.com/adafruit/circuitpython/main/ports/atmel-samd/boards/feather_m0_express/pins.c",
+      "licence": "MIT",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The CircuitPython board definition for the Feather M0 Express, read as a cross-check of the pad to port pin map: A0 PA02, A1 PB08, A2 PB09, A3 PA04, A4 PA05, A5 PB02, SCK PB11, MOSI PB10, MISO PA12, D0/RX PA11, D1/TX PA10, SDA PA22, SCL PA23, D5 PA15, D6 PA20, D9 PA07 (also VOLTAGE_MONITOR and BATTERY), D10 PA18, D11 PA16, D12 PA19, LED and D13 PA17, NEOPIXEL PA06. Licence: the file header carries 'SPDX-License-Identifier: MIT'. Used as a reference only; nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit learn guide, Feather M0 Express pinouts page",
+      "url": "https://learn.adafruit.com/adafruit-feather-m0-express-designed-for-circuit-python-circuitpython/pinouts",
+      "licence": "no open grant found",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The product guide's pinouts page, read for the board's own description of the pads and the board facts (SAMD21G18 at 48 MHz, 256 KB flash, 32 KB SRAM, 3.3 V logic, the NeoPixel and the SPI flash on the board but not on a header). Licence: no open grant found on the page (checked 2026-11-27); reference only, nothing copied."
+    },
+    {
+      "name": "Adafruit product page 3403 (Feather M0 Express)",
+      "url": "https://www.adafruit.com/product/3403",
+      "licence": "no open grant found",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The product page for the Feather M0 Express, read for the board name and the part number behind the pinout. Licence: no open grant found on the page (checked 2026-11-27); reference only, nothing copied."
     }
   ]
 }
