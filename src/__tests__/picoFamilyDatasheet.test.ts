@@ -71,6 +71,8 @@ describe('what differs between the three boards', () => {
     // GPIO25 is the wireless SPI chip select on the Pico W, so the LED must not use it; 100 is the simulator's own number (above any RP2040 GPIO).
     expect(w.internalLed.gpio).toBe(100);
     expect(w.hasWifi && w.hasBle).toBe(true);
+    // Datasheet feature list: 802.11n (Wi-Fi 4) and Bluetooth 5.2.
+    expect(w.specs.Wireless).toBe('Wi-Fi 4 + BLE 5.2');
   });
   it('Pico 2: 4 MB flash, 520 KB SRAM, 150 MHz; the LED is GP25 (figure: LED (GP25)), not on the header', () => {
     const p = get('rp2350-pico2');
