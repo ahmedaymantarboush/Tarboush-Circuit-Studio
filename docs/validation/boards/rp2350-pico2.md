@@ -26,7 +26,7 @@ The catalog shares the Pico layout object. Figure 2 of the Pico 2 shows the same
 
 - UNVERIFIED: Figure 2 is an image, read from a page rendered at 110 dpi. Alternate functions beyond the defaults are not modelled.
 - UNVERIFIED: the catalog lists the Cortex-M33 core. The datasheet says M33 or Hazard3 (RISC-V); the choice is not modelled.
-- Hex firmware: no RP2350 emulator exists (rp2040js emulates the RP2040 only), so this board uses the generic ARM/RISC-V hex runner and never the RP2040 runner. Covered by src/__tests__/rpHexRunnerSelect.test.ts.
+- Hex firmware: there is no RP2350 emulator in this application (rp2040js emulates the RP2040 only), so this board uses the generic ARM/RISC-V hex runner and never the RP2040 runner. Covered by src/__tests__/rpHexRunnerSelect.test.ts.
 - The RP2350 chip datasheet (the catalog datasheetUrl) was not opened for this card.
 - SWD debug pads and test points are not modelled.
 - Windows and macOS are unverified.
