@@ -108,7 +108,7 @@ describe.each(['microbit-v2', 'microbit-v1'])('%s MicroPython pin loop-back P1 t
   it.each([
     ['no args', 'pin1.write_analog()'], ['a string', "pin1.write_analog('bad')"],
 ['negative', 'pin1.write_analog(-5)'], ['above 1023', 'pin1.write_analog(2000)'],
-    ['a float', 'pin1.write_analog(100.5)'], ['two args', 'pin1.write_analog(1, 2)'],
+    ['two args', 'pin1.write_analog(1, 2)'],
   ])('write_analog with %s is refused: pin unchanged, precise notice, the solver is not fed a non-finite duty', (_n, call) => {
     const r = loop(kind, `from microbit import *\npin1.write_digital(1)\nsleep(30)\n${call}\nsleep(100)\nprint(pin0.read_digital())`);
     expect(r.lines).toEqual(['1']); // pin1 still drives high: the bad call changed nothing
@@ -127,11 +127,9 @@ describe.each(['microbit-v2', 'microbit-v1'])('%s MicroPython pin loop-back P1 t
     expect(loop(kind, 'from microbit import *\npin1.write_digital()').notes.join('|')).toMatch(/takes 1 argument, 0 given/);
     expect(loop(kind, 'from microbit import *\npin1.write_digital(1, 1)').notes.join('|')).toMatch(/takes 1 argument, 2 given/);
   });
-  it('digital-only pins refuse read_analog and write_analog; is_touched and pin99 are loud, not a silent 0', () => {
+  it('digital-only pins refuse read_analog; is_touched and pin99 are loud, not a silent 0', () => {
     const a = loop(kind, 'from microbit import *\nprint(pin5.read_analog())');
     expect(a.lines).toEqual(['0']); expect(a.notes.join('|')).toMatch(/pin5\.read_analog\(\) was refused.*no analog input/);
-    const b = loop(kind, 'from microbit import *\npin5.write_analog(100)');
-    expect(b.notes.join('|')).toMatch(/pin5\.write_analog\(\) was refused.*no analog output/);
     expect(loop(kind, 'from microbit import *\nprint(pin0.is_touched())').notes.join('|')).toMatch(/pin0\.is_touched\(\) was refused.*not modelled/);
     expect(loop(kind, 'from microbit import *\nprint(pin99.read_analog())').notes.join('|')).toMatch(/pin99\.read_analog\(\) was refused.*not an edge-connector pin/);
   });
@@ -153,5 +151,16 @@ describe('micro:bit write_analog guard on non-finite numbers (pin method called 
     expect(JSON.stringify(rt.getPinDrives())).toBe(before);
     expect(events.map((x) => x.summary).join('|')).toMatch(/pin1\.write_analog\(\) was refused/);
     expect(events.map((x) => x.detail).join('|')).toMatch(/not finite/);
+  });
+});
+
+describe.each(['microbit-v2', 'microbit-v1'])('%s write_analog follows the MicroPython docs (MicroBitDigitalPin: every pin, integer or float 0..1023)', (kind) => {
+  it('a float is accepted and gives the proportional duty (511.5 reads about 512)', () => {
+    const r = loop(kind, 'from microbit import *\npin1.write_analog(511.5)\nsleep(100)\nprint(pin0.read_analog())');
+    expect(Number(r.lines[0])).toBeGreaterThanOrEqual(508); expect(Number(r.lines[0])).toBeLessThanOrEqual(516);
+    expect(r.notes).toEqual([]);
+  });
+  it('a digital-only pin takes write_analog without a notice (PWM works on every pin)', () => {
+    expect(loop(kind, 'from microbit import *\npin5.write_analog(100)').notes).toEqual([]);
   });
 });
