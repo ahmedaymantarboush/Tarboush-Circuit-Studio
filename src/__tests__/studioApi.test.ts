@@ -65,7 +65,7 @@ describe('studio backend', () => {
     const ok = await call('POST', '/tools', { id: 'git', path: gitTool.path });
     expect(ok.json.tools.find((t: any) => t.id === 'git').source).toBe('override');
     await call('POST', '/tools', { id: 'git', path: null });
-  });
+  }, 20000); // GET /tools spawns tool probes; under a loaded gate (two shards at once) it once exceeded the 5000 ms default
 
   it('clones, saves, commits and pushes a project', async () => {
     expect((await call('POST', '/git/clone', { url: remote, folder: 'demo' })).json.folder).toBe('demo');
