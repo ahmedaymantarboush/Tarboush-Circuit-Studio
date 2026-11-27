@@ -1116,6 +1116,9 @@ const esp32S3Layout = dualHeaderPins(
   15
 );
 
+// The Nano ESP32 card, kept beside the layout so the board info panel and docs/validation/boards/arduino-nano-esp32.md say the same thing.
+const NANO_ESP32_SOURCE = 'Arduino datasheet ABX00083 tables 12.1/12.2 (header order) and the arduino-esp32 arduino_nano_nora variant (GPIO behind D0-D13, A0-A7; D0 = RX, D1 = TX, which the datasheet description column swaps). No 5 V pin: 5 V only on VBUS (datasheet 11.4). 16 MB external flash GD25B128EWIGR (section 9) and 8 MB octal PSRAM (section 6.4). The RGB LED (GPIO46 red, GPIO0 green, GPIO45 blue) is not on a header and not modelled; the green channel is on GPIO0, the ESP32-S3 boot strapping pin. UNVERIFIED: what BOOT0/BOOT1 connect to';
+
 /** Arduino Nano ESP32 (ABX00083): header order from the Arduino datasheet pinout tables 12.1/12.2, GPIO behind each Arduino name from the arduino-esp32 variant arduino_nano_nora (both opened 2026-11-26). BOOT0/BOOT1 are unconnected labels (UNVERIFIED what they connect to). */
 const nanoEsp32Layout = dualHeaderPins(
   [
@@ -2915,7 +2918,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf',
-    specs: { CPU: 'ESP32-S3 LX7', Clock: '240 MHz', Flash: '16 MB', Form: 'Arduino Nano', 'Pinout source': 'Arduino datasheet ABX00083 tables 12.1/12.2 (header order) and the arduino-esp32 arduino_nano_nora variant (GPIO behind D0-D13, A0-A7; D0 = RX, D1 = TX, which the datasheet description column swaps). 5 V only on VBUS. RGB LED (GPIO46/0/45) is not on a header and not modelled. UNVERIFIED: what BOOT0/BOOT1 connect to' },
+    specs: { CPU: 'ESP32-S3 LX7', Clock: '240 MHz', Flash: '16 MB', PSRAM: '8 MB (octal)', Form: 'Arduino Nano', 'Pinout source': NANO_ESP32_SOURCE },
     pins: nanoEsp32Layout.pins,
     hasWifi: true,
     hasBle: true,
