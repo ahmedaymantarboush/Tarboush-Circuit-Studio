@@ -18,6 +18,7 @@ const frames = (p: TcsProject, drives: McuRuntimePinMap[], mem = createSpiceMemo
   for (const d of drives) t = solveCircuitElectricalNetwork(p, d, mem, 0.02, [], []);
   return t.componentStates.b;
 };
+const faultsOf = (p: TcsProject, drives: McuRuntimePinMap[]) => { const mem = createSpiceMemory(); let t: any; for (const d of drives) t = solveCircuitElectricalNetwork(p, d, mem, 0.02, [], []); return t.faults as Array<{ id: string; severity: string }>; };
 const rep = (d: McuRuntimePinMap, n: number) => Array.from({ length: n }, () => ({ ...d }));
 
 describe('passive piezo display state follows an alternating drive', () => {
@@ -105,6 +106,51 @@ describe('passive piezo display state follows an alternating drive', () => {
     const s = frames(p, rep({ 'uno:D9': pwm(0.5) }, 5));
     expect(s.voltage).toBeLessThan(0.01);
     expect(s.active).toBe(false);
+  });
+  const bjt = (rBase: number, rToGnd?: number) => project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: rBase } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' },
+    ...(rToGnd ? [{ id: 'rg', kind: 'resistor', props: { resistance: rToGnd } }] : [])],
+    [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['b', '+']), wire('5', ['b', '-'], ['q', 'C']),
+      ...(rToGnd ? [wire('6', ['rb', 'B'], ['rg', 'A']), wire('7', ['rg', 'B'], ['g', 'GND'])] : [])]);
+  it('transistor-driven piezo (the usual way): D9 PWM -> 1k -> 2N2222 base, piezo from 5 V to the collector, sounds; the same circuit on a steady level is silent', () => {
+    expect(frames(bjt(1000), rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+    expect(frames(bjt(1000), rep({ 'uno:D9': level(true) }, 30)).active).toBe(false);
+  });
+  it('a PWM that cannot turn the transistor on (base held down by 100 ohm against 10k) leaves the piezo silent', () => {
+    expect(frames(bjt(10000, 100), rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
+  });
+  it('a base biased on by a pull-up (10k to 5 V) with only a 0.45 V PWM swing (100k from the pin) does not toggle the transistor: silent', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: 100000 } }, { id: 'rp', kind: 'resistor', props: { resistance: 10000 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['rb', 'B'], ['rp', 'A']), wire('4', ['rp', 'B'], ['v', 'OUT']), wire('5', ['q', 'E'], ['g', 'GND']), wire('6', ['v', 'OUT'], ['b', '+']), wire('7', ['b', '-'], ['q', 'C'])]);
+    const s = frames(p, rep({ 'uno:D9': pwm(0.5) }, 5));
+    expect(s.voltage).toBeGreaterThan(1.5);
+    expect(s.active).toBe(false);
+  });
+  it('a steady-driven transistor switch is silent even when an unrelated PWM pin exists (the control pin must be reached by the PWM)', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'rl', kind: 'resistor', props: { resistance: 1000 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['b', '+']), wire('5', ['b', '-'], ['q', 'C']), wire('6', ['uno', 'D10'], ['rl', 'A']), wire('7', ['rl', 'B'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': level(true), 'uno:D10': pwm(0.5) }, 5)).active).toBe(false);
+  });
+  it('a switched piezo whose on-state voltage is under 1.5 V (1.15 V from a 10k / 3k divider) stays silent', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'ra', kind: 'resistor', props: { resistance: 10000 } }, { id: 'rc', kind: 'resistor', props: { resistance: 3000 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['ra', 'A']), wire('5', ['ra', 'B'], ['b', '+']), wire('6', ['b', '+'], ['rc', 'A']), wire('7', ['rc', 'B'], ['g', 'GND']), wire('8', ['b', '-'], ['q', 'C'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(false);
+  });
+  it('transistor-driven piezo with a logic MOSFET (IRLZ44N) on a PWM gate sounds; steady gate is silent', () => {
+    const m = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rg', kind: 'resistor', props: { resistance: 100 } }, { id: 'q', kind: 'mosfet-irlz44n' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rg', 'A']), wire('2', ['rg', 'B'], ['q', 'G']), wire('3', ['q', 'S'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['b', '+']), wire('5', ['b', '-'], ['q', 'D'])]);
+    expect(frames(m, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+    expect(frames(m, rep({ 'uno:D9': level(true) }, 30)).active).toBe(false);
+  });
+  it('the switched case is an estimate and says so: an info fault names the piezo', () => {
+    expect(faultsOf(bjt(1000), rep({ 'uno:D9': pwm(0.5) }, 5)).some((f) => f.id === 'buzzer-switched-estimate-b' && f.severity === 'info')).toBe(true);
+    expect(faultsOf(bjt(1000), rep({ 'uno:D9': level(true) }, 5)).some((f) => f.id.startsWith('buzzer-switched'))).toBe(false);
+  });
+  it('a ladder of 60 resistors from the PWM pin to the piezo is above the 48-net solve cap: it reads silent LOUDLY (a warning fault names the piezo)', () => {
+    const comps: object[] = [{ id: 'g', kind: 'power-gnd' }, { id: 'b', kind: 'buzzer-passive' }];
+    const ws: ReturnType<typeof wire>[] = [wire('s', ['uno', 'D9'], ['r0', 'A']), wire('e', ['r59', 'B'], ['b', '+']), wire('g', ['b', '-'], ['g', 'GND'])];
+    for (let i = 0; i < 60; i++) { comps.push({ id: `r${i}`, kind: 'resistor', props: { resistance: 100 } }); if (i > 0) ws.push(wire(`l${i}`, [`r${i - 1}`, 'B'], [`r${i}`, 'A'])); }
+    const f = faultsOf(project(comps, ws), rep({ 'uno:D9': pwm(0.5) }, 3));
+    expect(f.some((x) => x.id === 'buzzer-swing-unsolved-b' && x.severity === 'warning')).toBe(true);
   });
   it('stopping the tone (noTone: output low) silences it after the hold time', () => {
     const mem = createSpiceMemory();

@@ -2731,9 +2731,12 @@ export function solveCircuitElectricalNetwork(
         // Limits: only resistors are in the network (other parts on those nets are ignored), the 5.5 nF load is left out (a swing through very large resistors is overstated), the largest pin counts,
         // and a network of more than 48 unknown nets is not solved (the swing reads 0 and the rule-(2) reversal check still applies).
         let swing = 0;
-        if (pwmPeak.size > 0 && nA !== nB) {
-          const isFixed = (n: number) => n <= 0 || netSourceMap.has(n);
-          const adjG = new Map<number, Array<[number, number]>>();
+        let unsolved = false;
+        let adjG: Map<number, Array<[number, number]>> | undefined;
+        const isFixed = (n: number) => n <= 0 || netSourceMap.has(n);
+        const resistorGraph = () => {
+          if (adjG) return adjG;
+          adjG = new Map<number, Array<[number, number]>>();
           for (const { comp: rc, def: rd } of compMap.values()) {
             if (rd.behavior !== 'resistor') continue;
             const ra = getNetIdx(pinEndpointKey(rc.id, 'A')); const rb = getNetIdx(pinEndpointKey(rc.id, 'B'));
@@ -2741,45 +2744,75 @@ export function solveCircuitElectricalNetwork(
             const g = 1 / Math.max(0.01, getEffectiveResistance(rc, rd));
             (adjG.get(ra) ?? adjG.set(ra, []).get(ra)!).push([rb, g]); (adjG.get(rb) ?? adjG.set(rb, []).get(rb)!).push([ra, g]);
           }
+          return adjG;
+        };
+        /** Largest PWM pin peak x |gain(a) - gain(b)| over the resistor network around nets a and b (see the comment above). Sets `unsolved` above the 48-net cap. */
+        const swingBetween = (a: number, b: number): number => {
+          if (pwmPeak.size === 0 || a === b) return 0;
+          const adj = resistorGraph();
           const unknown: number[] = [];
           const pins = new Set<number>();
           const seen = new Set<number>();
           const queue: number[] = [];
-          for (const t of [nA, nB]) { if (isFixed(t)) { if (pwmPeak.has(t)) pins.add(t); } else if (!seen.has(t)) { seen.add(t); queue.push(t); } }
+          for (const t of [a, b]) { if (isFixed(t)) { if (pwmPeak.has(t)) pins.add(t); } else if (!seen.has(t)) { seen.add(t); queue.push(t); } }
           while (queue.length && unknown.length <= 48) {
             const n = queue.pop()!;
             unknown.push(n);
-            for (const [m] of adjG.get(n) ?? []) {
+            for (const [m] of adj.get(n) ?? []) {
               if (isFixed(m)) { if (pwmPeak.has(m)) pins.add(m); } else if (!seen.has(m)) { seen.add(m); queue.push(m); }
             }
           }
-          if (unknown.length <= 48) {
-            const idx = new Map(unknown.map((n, k) => [n, k] as const));
-            for (const p of pins) {
-              const N = unknown.length;
-              const M = Array.from({ length: N }, () => new Array<number>(N + 1).fill(0));
-              unknown.forEach((n, r) => {
-                for (const [m, g] of adjG.get(n) ?? []) {
-                  M[r][r] += g;
-                  const c = idx.get(m);
-                  if (c !== undefined) M[r][c] -= g; else if (m === p) M[r][N] += g;
-                }
-              });
-              for (let c = 0; c < N; c++) {
-                let piv = c;
-                for (let r = c + 1; r < N; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
-                if (Math.abs(M[piv][c]) < 1e-18) continue;
-                [M[c], M[piv]] = [M[piv], M[c]];
-                for (let r = 0; r < N; r++) {
-                  if (r === c) continue;
-                  const k = M[r][c] / M[c][c];
-                  if (k !== 0) for (let q = c; q <= N; q++) M[r][q] -= k * M[c][q];
-                }
+          if (unknown.length > 48) { unsolved = true; return 0; }
+          let best = 0;
+          const idx = new Map(unknown.map((n, k) => [n, k] as const));
+          for (const p of pins) {
+            const N = unknown.length;
+            const M = Array.from({ length: N }, () => new Array<number>(N + 1).fill(0));
+            unknown.forEach((n, r) => {
+              for (const [m, g] of adj.get(n) ?? []) {
+                M[r][r] += g;
+                const c = idx.get(m);
+                if (c !== undefined) M[r][c] -= g; else if (m === p) M[r][N] += g;
               }
-              const gain = (t: number) => { const r = idx.get(t); return r === undefined ? (t === p ? 1 : 0) : (Math.abs(M[r][r]) < 1e-18 ? 0 : M[r][N] / M[r][r]); };
-              swing = Math.max(swing, (pwmPeak.get(p) ?? 0) * Math.abs(gain(nA) - gain(nB)));
+            });
+            for (let c = 0; c < N; c++) {
+              let piv = c;
+              for (let r = c + 1; r < N; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+              if (Math.abs(M[piv][c]) < 1e-18) continue;
+              [M[c], M[piv]] = [M[piv], M[c]];
+              for (let r = 0; r < N; r++) {
+                if (r === c) continue;
+                const k = M[r][c] / M[c][c];
+                if (k !== 0) for (let q = c; q <= N; q++) M[r][q] -= k * M[c][q];
+              }
             }
+            const gain = (t: number) => { const r = idx.get(t); return r === undefined ? (t === p ? 1 : 0) : (Math.abs(M[r][r]) < 1e-18 ? 0 : M[r][N] / M[r][r]); };
+            best = Math.max(best, (pwmPeak.get(p) ?? 0) * Math.abs(gain(a) - gain(b)));
           }
+          return best;
+        };
+        swing = swingBetween(nA, nB);
+        // Transistor-switched piezo (the usual way to drive one): a PWM net that reaches the control pin (base / gate) with enough swing to turn the transistor on, with a switched pin on a piezo net,
+        // makes the piezo's own terminals toggle between about the supply and ground. The on-state differential from the mean solve stands in for that swing: an estimate, reported as an info fault.
+        let switchedBy = '';
+        if (swing < 1.5 && pwmPeak.size > 0) {
+          for (const { comp: tc, def: td } of compMap.values()) {
+            const bipolar = td.behavior === 'transistor-npn' || td.behavior === 'transistor-pnp';
+            if (!bipolar && td.behavior !== 'mosfet-n' && td.behavior !== 'mosfet-p') continue;
+            const sw = bipolar ? ['C', 'E'] : ['D', 'S'];
+            const swNets = sw.map((pn) => getNetIdx(pinEndpointKey(tc.id, pn)));
+            if (!swNets.some((n) => n === nA || n === nB)) continue;
+            const ref = swNets.find((n) => n !== nA && n !== nB) ?? 0;
+            const ctl = getNetIdx(pinEndpointKey(tc.id, bipolar ? 'B' : 'G'));
+            const need = bipolar ? 0.7 : Math.max(0.2, Number(tc.props?.vth ?? td.defaultProps?.vth ?? 1.5));
+            if (swingBetween(ctl, ref) >= need && vDiff >= 1.5) { swing = Math.max(swing, vDiff); switchedBy = tc.id; break; }
+          }
+        }
+        if (switchedBy) {
+          faults.push({ id: `buzzer-switched-estimate-${comp.id}`, severity: 'info', title: `${comp.label ?? comp.id}: switched by ${switchedBy}, sound state is an estimate`, detail: `A PWM net reaches the control pin of ${switchedBy}, which switches this piezo. The solve holds only the mean, so the piezo swing is taken as its on-state voltage (${vDiff.toFixed(1)} V).`, nodeIds: [comp.id] });
+        }
+        if (unsolved) {
+          faults.push({ id: `buzzer-swing-unsolved-${comp.id}`, severity: 'warning', title: `${comp.label ?? comp.id}: sound state not decided`, detail: 'A PWM pin reaches this piezo through more than 48 resistor nets. The swing is not computed, so it reads silent even if a tone is playing.', nodeIds: [comp.id] });
         }
         const lastV = (memory.buzzerLastV ??= {});
         const lastStep = (memory.buzzerLastStep ??= {});
