@@ -1,3 +1,4 @@
+import { isAr } from './uiLang';
 // Short messages shown at the bottom of the app. English is the source; Arabic is plain, everyday wording.
 // Names (parts, boards, files, paths) stay left-to-right inside Arabic sentences.
 export const TEN = {
@@ -123,7 +124,7 @@ export const TAR: Record<TKey, string> = {
 const FSI = '\u2068', PDI = '\u2069';
 /** Message builder. In Arabic every inserted name is isolated so it keeps its own direction. */
 export function makeTT(lang: string | undefined) {
-  const ar = lang === 'AR';
+  const ar = isAr(lang);
   const table: Record<TKey, string> = ar ? TAR : (TEN as Record<TKey, string>);
   return (k: TKey, ...v: (string | number)[]) =>
     table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = String(v[Number(i)] ?? ''); return ar && x ? `${FSI}${x}${PDI}` : x; });
@@ -161,5 +162,5 @@ export function switchToast(tt: TT, label: string, dropped: { pinId: string }[])
 
 /** A date and time for a toast: Arabic digits and words in AR, the browser default otherwise. */
 export function formatWhen(lang: string | undefined, ts: number): string {
-  return new Date(ts).toLocaleString(lang === 'AR' ? 'ar-EG' : undefined);
+  return new Date(ts).toLocaleString(isAr(lang) ? 'ar-EG' : undefined);
 }

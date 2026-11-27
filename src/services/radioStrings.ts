@@ -1,5 +1,6 @@
 // Plain words for the Wi-Fi and Bluetooth panel. English is the source; Arabic is everyday wording.
 import type { WifiAuth, WifiConnState, PacketProto } from '../simulation/radio/types';
+import { isAr } from './uiLang';
 
 export const REN = {
   title: 'Wi-Fi and Bluetooth', close: 'Close', tabWifi: 'Wi-Fi', tabBle: 'Bluetooth LE',
@@ -47,7 +48,7 @@ export const RAR: Record<RKey, string> = {
 };
 
 export function makeRT(lang: string | undefined) {
-  const table: Record<RKey, string> = lang === 'AR' ? RAR : (REN as Record<RKey, string>);
+  const table: Record<RKey, string> = isAr(lang) ? RAR : (REN as Record<RKey, string>);
   return (k: RKey, ...v: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => v[Number(i)] ?? '');
 }
 export type RT = ReturnType<typeof makeRT>;

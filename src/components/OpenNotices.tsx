@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { makeONT } from '../services/openNoticeStrings';
+import { isAr } from '../services/uiLang';
 
 const MODAL = '.modal-backdrop';
 /** True while any dialog is on screen. The panel steps aside so it never covers a dialog button. */
@@ -26,7 +27,7 @@ function NoticesList({ notices, lang, onClose }: { notices: string[]; lang?: str
   if (dialogOpen) return null;
   const { t, count } = makeONT(lang);
   return (
-    <section className="open-notices" role="region" aria-label={t('region')} dir={lang === 'AR' ? 'rtl' : undefined}>
+    <section className="open-notices" role="region" aria-label={t('region')} dir={isAr(lang) ? 'rtl' : undefined}>
       <div className="open-notices-head">
         <strong>{count(notices.length)}</strong>
         <button type="button" className="open-notices-close" onClick={onClose}>{t('close')}</button>

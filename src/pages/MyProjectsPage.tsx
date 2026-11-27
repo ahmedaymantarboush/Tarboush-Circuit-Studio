@@ -10,6 +10,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { ComponentDefinition, TcsProject } from '../types/circuit';
+import { isAr } from '../services/uiLang';
 
 export interface SavedWorkspaceEntry {
   id: string;
@@ -38,7 +39,7 @@ interface Props {
 function fmtSaved(raw: string, lang?: string): string {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return raw;
-  return d.toLocaleString(lang === 'AR' ? 'ar-EG' : undefined);
+  return d.toLocaleString(isAr(lang) ? 'ar-EG' : undefined);
 }
 
 export const MyProjectsPage: React.FC<Props> = ({
@@ -58,7 +59,7 @@ export const MyProjectsPage: React.FC<Props> = ({
 }) => {
   const t = makeMP(lang);
   return (
-  <div className="site-scroll-page" dir={lang === 'AR' ? 'rtl' : undefined}>
+  <div className="site-scroll-page" dir={isAr(lang) ? 'rtl' : undefined}>
     <div className="site-container" style={{ padding: '30px 20px 60px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
         <div>
@@ -119,7 +120,7 @@ export const MyProjectsPage: React.FC<Props> = ({
                 {formatCounts(lang, entry.project.boards.length, entry.project.components.length, entry.project.wires.length)}
               </div>
               <button className="btn btn-sm btn-primary" style={{ marginTop: 10 }} onClick={() => onLoadSavedProject(entry.project)}>
-                {t('openWorkspace')} {lang === 'AR' ? '←' : '→'}
+                {t('openWorkspace')} {isAr(lang) ? '←' : '→'}
               </button>
             </div>
           ))}

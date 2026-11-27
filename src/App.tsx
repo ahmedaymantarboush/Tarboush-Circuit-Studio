@@ -143,6 +143,7 @@ import { createPartsMemory, partsForStep, recordPartsStep } from './services/ai/
 import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
 import { HostLiveBadge } from './components/HostLiveBadge';
 import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
+import { isAr, htmlLangOf, parseUiLang } from './services/uiLang';
 
 const CUSTOM_COMP_STORAGE = 'tarboush_custom_components_v1';
 const SAVED_PROJ_STORAGE = 'tarboush_saved_workspaces_v1';
@@ -236,8 +237,7 @@ export function App() {
   const [leftPaneWidth, setLeftPaneWidth] = useState(465);
   const [dockHeight, setDockHeight] = useState(224);
   const [uiLang, setUiLangState] = useState<UiLang>(() => {
-    const v = readPref(UI_LANG_STORAGE);
-    return v === 'AR' || v === 'ES' || v === 'FR' || v === 'DE' ? v : 'EN';
+    return parseUiLang(readPref(UI_LANG_STORAGE));
   });
   const setUiLang = (lang: UiLang) => { setUiLangState(lang); writePref(UI_LANG_STORAGE, lang); };
   const tt = makeTT(uiLang);
@@ -423,7 +423,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (typeof document !== 'undefined') document.documentElement.lang = uiLang.toLowerCase();
+    if (typeof document !== 'undefined') document.documentElement.lang = htmlLangOf(uiLang);
   }, [uiLang]);
 
   useEffect(() => {
@@ -1142,7 +1142,7 @@ export function App() {
   const effectiveDockHeight = Math.min(dockHeight, Math.max(150, Math.round(viewport.height * 0.34)));
 
   return (
-    <div className={`platform-shell ${frameClass}`} data-theme={theme} dir={uiLang === 'AR' ? 'rtl' : 'ltr'}>
+    <div className={`platform-shell ${frameClass}`} data-theme={theme} dir={isAr(uiLang) ? 'rtl' : 'ltr'}>
       <HostLiveBadge />
       {/* PERSISTENT GLOBAL PLATFORM HEADER WITH ALL PAGE TABS */}
       <SiteHeader

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { makeT } from '../services/githubStrings';
 import { getDesktopGit, friendlyError, isValidRepoUrl, type BranchList, type DiffResult, type PickedFolder, type RepoStatus, type TokenStatus } from '../services/githubBridge';
+import { isAr } from '../services/uiLang';
 
 const ltr: React.CSSProperties = { direction: 'ltr', unicodeBidi: 'isolate', textAlign: 'start' };
 const card: React.CSSProperties = { border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBlockEnd: 12, background: 'var(--bg-panel, transparent)', color: 'var(--text-main)' };
@@ -120,7 +121,7 @@ export const GitHubPanel: React.FC<Props> = ({ onClose, lang, workspace, onFiles
           <section style={card} aria-label={t('connectTitle')}>
             <h3 style={{ margin: 0 }}>{t('connectTitle')}</h3>
             <p style={muted}>{t('status')} {tok?.connected ? t('connected') : t('notConnected')}</p>
-            {tok?.warning && <p role="alert" style={{ ...muted, color: 'var(--text-main)' }}>{lang === 'AR' && tok.warningCode === 'session-only' ? t('sessionOnly') : tok.warning}</p>}
+            {tok?.warning && <p role="alert" style={{ ...muted, color: 'var(--text-main)' }}>{isAr(lang) && tok.warningCode === 'session-only' ? t('sessionOnly') : tok.warning}</p>}
             <p style={muted}>{t('guidance')}</p>
             {!tok?.connected && (
               <div style={row}>

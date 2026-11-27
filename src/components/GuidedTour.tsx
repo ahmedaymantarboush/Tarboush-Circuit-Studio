@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { TOUR_AR } from '../services/tourStrings';
+import { isAr } from '../services/uiLang';
 
 const TOUR_KEY = 'tcs-guided-tour-seen-v1';
 
@@ -64,7 +65,7 @@ interface Props {
 }
 
 export const GuidedTour: React.FC<Props> = ({ open, onClose, lang }) => {
-  const ar = lang === 'AR';
+  const ar = isAr(lang);
   const [step, setStep] = useState(0);
 
   useEffect(() => {

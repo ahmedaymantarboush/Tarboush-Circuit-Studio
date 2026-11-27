@@ -1,3 +1,4 @@
+import { isAr } from './uiLang';
 // Words for the folder tree panel. English is the source; Arabic is plain everyday wording. Other languages use English.
 export type FKey = keyof typeof FEN;
 export const FEN = {
@@ -49,6 +50,6 @@ export const FAR: Record<FKey, string> = {
 };
 
 export function makeFT(lang: string | undefined) {
-  const table: Record<FKey, string> = lang === 'AR' ? FAR : (FEN as Record<FKey, string>);
+  const table: Record<FKey, string> = isAr(lang) ? FAR : (FEN as Record<FKey, string>);
   return (k: FKey, ...v: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => v[Number(i)] ?? '');
 }

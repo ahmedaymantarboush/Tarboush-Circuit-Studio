@@ -1,6 +1,7 @@
 // Words for the editor menu bar and toolbar. English is the source; Arabic is plain, everyday wording.
 // Code, file formats and product names (.HEX, SPICE, KiCad, WebSerial, MQTT) stay English inside Arabic text.
 import { PLAIN_LABELS } from './plainLabels';
+import { isAr } from './uiLang';
 
 export const EBEN = {
   ...PLAIN_LABELS,
@@ -423,7 +424,7 @@ export const EBAR: Record<EBKey, string> = {
   saveLinkedNone: 'احفظ في المجلد أو المشروع المربوط',
 };
 export function makeEB(lang: string | undefined) {
-  const ar = lang === 'AR';
+  const ar = isAr(lang);
   const table: Record<EBKey, string> = ar ? EBAR : (EBEN as Record<EBKey, string>);
   return (k: EBKey, ...v: (string | number)[]) =>
     table[k].replace(/\{(\d)\}/g, (_m, i) => { const x = v[Number(i)] === undefined ? '' : String(v[Number(i)]); return ar && x ? `\u2068${x}\u2069` : x; });
