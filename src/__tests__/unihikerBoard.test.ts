@@ -41,6 +41,21 @@ describe('UNIHIKER M10 edge connector', () => {
     expect(String(sw(5).strappingNote)).toContain('Button A');
     expect(String(sw(11).strappingNote)).toContain('Button B');
   });
+  it('exact per-pin table: type, ADC channel and the note that names the function (schematic / PinPong)', () => {
+    const table: Record<number, [string, number | undefined, string[]]> = {
+      0: ['adc', 0, ['UART RX', '12-bit ADC']], 1: ['adc', 1, ['SPI0 SCK']], 2: ['adc', 2, ['SPI0 MOSI']], 3: ['adc', 3, ['UART TX']], 4: ['adc', 4, ['12-bit ADC']],
+      5: ['gpio', undefined, ['Button A']], 6: ['gpio', undefined, []], 7: ['gpio', undefined, []], 8: ['gpio', undefined, ['10-bit PWM']], 9: ['gpio', undefined, ['10-bit PWM']],
+      10: ['adc', 10, ['SPI0 MISO', '12-bit ADC', '10-bit PWM']], 11: ['gpio', undefined, ['Button B']], 12: ['gpio', undefined, []],
+      13: ['spi_sck', undefined, ['SPI1 SCK']], 14: ['spi_miso', undefined, ['SPI1 MISO']], 15: ['spi_mosi', undefined, ['SPI1 MOSI']], 16: ['gpio', undefined, ['10-bit PWM']],
+      19: ['i2c_scl', undefined, ['I2C SCL']], 20: ['i2c_sda', undefined, ['I2C SDA']],
+    };
+    for (const [n, [type, adc, notes]] of Object.entries(table)) {
+      const p = sw(Number(n));
+      expect([n, p.type]).toEqual([n, type]);
+      expect([n, p.adcChannel]).toEqual([n, adc]);
+      for (const t of notes) expect(String(p.strappingNote)).toContain(t);
+    }
+  });
   it('3V3 is a supply pin and GND is ground; the board is a 3.3 V part', () => {
     expect(pins().find((p) => p.id === '3V3').type).toBe('vcc');
     expect(pins().find((p) => p.id === 'GND').type).toBe('gnd');

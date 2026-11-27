@@ -22,7 +22,7 @@ Pin list in `src/catalog/mcuCatalog.ts` (`unihikerLayout`). Before this card the
 
 ## Test cases
 
-- `src/__tests__/unihikerBoard.test.ts` (7 tests): the pin set, `gpioNumber`, types, ADC pins, notes (PWM, UART, SPI0, shared PWM groups, I2C, buttons), supply pins, and that the Raspberry Pi 5 header is unchanged.
+- `src/__tests__/unihikerBoard.test.ts` (8 tests): the pin set, `gpioNumber`, an exact per-pin table (type, ADC channel, note), types, ADC pins, notes (PWM, UART, SPI0, shared PWM groups, I2C, buttons), supply pins, and that the Raspberry Pi 5 header is unchanged.
 - `src/__tests__/unihikerRegression.test.ts` (5 tests): analogRead, I2C scan, UART output and PWM readback through the engine, and the saved-project load note. Before the change: analogRead read 0 and the PWM readback read 0 (no analog pins), I2C and UART worked. After: analogRead of a half-way pot reads 2048 (12 bit), the PWM readback is about 2055, I2C and UART still work.
 
 ## Known limits
@@ -30,6 +30,7 @@ Pin list in `src/catalog/mcuCatalog.ts` (`unihikerLayout`). Before this card the
 - UNVERIFIED: the physical order of the edge pads and which side each is drawn on; the pins are placed in micro:bit order.
 - UNVERIFIED: the Gravity 3-pin ports (P21 to P23) and the on-board parts (L LED on P25, buttons, buzzer, IMU) are not on the header and are not modelled as board pins. The wiki says the edge connector on the back has no electrical connection; this card follows the schematic, which lists the pads.
 - UNVERIFIED: the SPI pair on P1/P10/P2 (SPI0) is given in a note only; the pin type follows SPI1 from the schematic.
+- A sketch that reads a pin the header does not have (analogRead(21), P22, the L LED on P25) gets 0 with no notice: those Gravity and onboard pins are not board pins here. Kept as a named limit.
 - A Python sketch runs through the same engine as the other Cortex-A boards; the Linux side is not emulated.
 - Saved projects with wires on the old Raspberry Pi header ids (GPIO2 and so on) load with a visible note per wire end in English and Arabic (the generic missing-pin diagnostic); wires are kept, not moved.
 - Windows and macOS are unverified.
