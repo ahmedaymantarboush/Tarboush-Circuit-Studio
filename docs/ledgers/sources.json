@@ -1753,6 +1753,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "LGPL-2.1. Read only for the default SDA/SCL/SS/MOSI/MISO/SCK and LED pin numbers; no code copied. esp32-h2. Opened 2026-11-27."
+    },
+    {
+      "name": "M5Stack Core Basic docs (M5Stack)",
+      "url": "https://docs.m5stack.com/en/core/Basic",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "M-Bus 30-pin table, LCD/TF card, button, speaker and Grove port A pin maps for m5stack-core. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
