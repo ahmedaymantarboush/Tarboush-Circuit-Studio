@@ -55,7 +55,7 @@ describe('D1 mini behaviour that worked on the NodeMCU layout still works (regre
       [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
       [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', 'A0'], ['pot', 'SIG'])]);
     const v = Number(out.split(/\r?\n/).filter(Boolean)[0]);
-    expect(v).toBeGreaterThan(505); expect(v).toBeLessThan(518);
+    expect(v).toBe(527); // changed from 505..518: R1 220k / R2 100k divider and 1.0 V ADC range modelled (nodemcuAdcDivider.test.ts)
   });
   it('an I2C scan finds a DS3231 on D2 (SDA, GPIO4) / D1 (SCL, GPIO5)', () => {
     const { out } = run('#include <Wire.h>\nvoid setup() { Serial.begin(9600); Wire.begin(); for (int a = 1; a < 127; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { Serial.print("found 0x"); Serial.println(a, HEX); } } }\nvoid loop() {}',

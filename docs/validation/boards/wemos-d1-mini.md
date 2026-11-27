@@ -21,12 +21,14 @@ Pin list in `src/catalog/mcuCatalog.ts` (`d1MiniLayout`). Before this card the b
 
 ## Test cases
 
-- `src/__tests__/d1MiniPins.test.ts` (15 tests): both header columns in order, the GPIO number of each D pin, 11 digital IO plus A0, the four removed pins, bus pin types, the NodeMCU layout unchanged, analogRead(A0), I2C scan (DS3231 on GPIO4/GPIO5), Serial, PWM and digital output readback through the engine, the 3V3 and 5V supply through the solver, and the saved-project load note (English and Arabic) for the four removed pins. Before the change the six header and note tests failed; the analogRead, I2C, UART and PWM tests passed on the old layout and still pass.
+- `src/__tests__/nodemcuAdcDivider.test.ts` also covers the D1 mini divider (declared values, 527 at half travel, clip at 3.3 V).
+- `src/__tests__/d1MiniPins.test.ts` (15 tests): both header columns in order, the GPIO number of each D pin, 11 digital IO plus A0, the four removed pins, bus pin types, the NodeMCU layout unchanged, analogRead(A0) (527 at half travel after the divider change; it was 505..518), I2C scan (DS3231 on GPIO4/GPIO5), Serial, PWM and digital output readback through the engine, the 3V3 and 5V supply through the solver, and the saved-project load note (English and Arabic) for the four removed pins. Before the change the six header and note tests failed; the analogRead, I2C, UART and PWM tests passed on the old layout and still pass.
 
 ## Known limits
 
 - UNVERIFIED: the V3.1.0 schematic (its link serves an HTML page); the V3.0.0 schematic was used for the header order, and the V3.1.0 pin table matches it.
 - UNVERIFIED: revisions V2.3.0 and V2.2.0 are listed on the vendor page but their pin tables were not opened, so they are not selectable.
+- Modelled: A0 goes through R1 220k and R2 100k on the V3.0.0 schematic (rendered and read), so the ADC node sees 100/320 of the pin voltage against the ESP8266EX 0 to 1.0 V TOUT range (datasheet 4.9, https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf). Half of 3.3 V reads 527 and 3.3 V clips at 1023. The source is treated as ideal. UNVERIFIED: the V3.1.0 vendor page's stated A0 input range was not opened for this change.
 - SPI: the Arduino runtime does not implement SPI.transfer on any board, so there is no SPI behaviour to compare before and after; the spi_* pin types are tested.
 - The ESP-12F module's own pins (GPIO9, GPIO10 and the flash pins) are not on the header and are not modelled.
 - Saved projects with wires on GPIO9, GPIO10, RSV or EN load with a visible note per wire in English and Arabic; wires are kept, not moved.
