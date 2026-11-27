@@ -30,7 +30,7 @@ export const FAR: Record<FKey, string> = {
   readOnly: 'المتصفح ده بيقرا المجلدات بس. استخدم Chrome أو Edge أو تطبيق سطح المكتب عشان تحفظ وتعدّل الملفات.',
   noProject: 'المجلد ده لسه مفيهوش مشروع. احفظ مشروعك الحالي هنا عشان تبدأ.', noProjectBtn: 'احفظ المشروع هنا',
   saveProject: 'احفظ المشروع', unsaved: 'عندك تعديلات لسه ما اتحفظتش في المجلد.',
-  diskChanged: 'الملفات اللي في المجلد اتغيرت (مثلاً بعد ما جبت الجديد من جيت هاب).', reloadDisk: 'حمّل من القرص تاني',
+  diskChanged: 'الملفات اللي في المجلد اتغيرت (مثلاً بعد ما جبت الجديد من GitHub).', reloadDisk: 'حمّل من القرص تاني',
   reloadAsk: 'التحميل من القرص هيبدّل المشروع اللي في التطبيق باللي على القرص. تعديلاتك اللي ما اتحفظتش هتضيع.', reloadYes: 'أيوه، حمّل',
   truncated: 'المجلد كبير جداً. بيظهر أول جزء منه بس.', empty: 'المجلد ده فاضي.',
   newFile: 'ملف جديد', newFolder: 'مجلد جديد', rename: 'غيّر الاسم', delete: 'امسح', create: 'اعمل', cancel: 'إلغاء', namePlaceholder: 'الاسم',
@@ -49,7 +49,32 @@ export const FAR: Record<FKey, string> = {
   noFolder: 'لسه مفيش مجلد مفتوح. افتح مجلد عشان تشوف ملفاته هنا.', folderTree: 'الملفات',
 };
 
+// Modern Standard Arabic. All of this table is NEW for native review.
+export const FMSA: Record<FKey, string> = {
+  title: 'مجلد المشروع', close: 'إغلاق', openFolder: 'فتح مجلد…', closeFolder: 'إغلاق المجلد',
+  readOnly: 'هذا المتصفح يقرأ المجلدات فقط. استخدم Chrome أو Edge أو تطبيق سطح المكتب لحفظ الملفات وتعديلها.',
+  noProject: 'لا يوجد مشروع في هذا المجلد بعد. احفظ مشروعك الحالي هنا للبدء.', noProjectBtn: 'احفظ المشروع هنا',
+  saveProject: 'حفظ المشروع', unsaved: 'لديك تعديلات لم تُحفظ في المجلد بعد.',
+  diskChanged: 'تغيّرت الملفات في هذا المجلد (مثلًا بعد جلب الجديد من GitHub).', reloadDisk: 'إعادة التحميل من القرص',
+  reloadAsk: 'ستستبدل إعادة التحميل المشروعَ الموجود في التطبيق بما هو على القرص. وستضيع تعديلاتك غير المحفوظة.', reloadYes: 'نعم، أعد التحميل',
+  truncated: 'هذا المجلد كبير جدًا. يظهر الجزء الأول منه فقط.', empty: 'هذا المجلد فارغ.',
+  newFile: 'ملف جديد', newFolder: 'مجلد جديد', rename: 'إعادة تسمية', delete: 'حذف', create: 'إنشاء', cancel: 'إلغاء', namePlaceholder: 'الاسم',
+  badName: 'استخدم اسمًا بسيطًا بدون شرطات مائلة.',
+  exists: 'يوجد ملف أو مجلد بهذا الاسم بالفعل.',
+  deleteFileAsk: 'هل تريد حذف الملف {0}؟', deleteFolderAsk: 'هل تريد حذف المجلد {0} وكل ما بداخله؟', deleteWarn: 'لا يمكن التراجع عن هذا.', deleteYes: 'نعم، احذف',
+  saveFile: 'حفظ الملف', closeFile: 'إغلاق الملف', pickFile: 'اختر ملفًا لفتحه.', editing: 'تعديل {0}', unsavedFile: 'غير محفوظ',
+  conflictTitle: 'تغيّر هذا الملف في مكان آخر',
+  cChanged: 'تم تغيير {0} خارج التطبيق.', cAppeared: 'تم إنشاء {0} خارج التطبيق.', cRemoved: 'تم حذف {0} خارج التطبيق.',
+  cNothing: 'لم يُكتب فوق أي شيء.',
+  reloadFromDisk: 'تحميل من القرص', saveAsCopy: 'حفظ كنسخة', keepMine: 'الإبقاء على نسختي',
+  keepMineWarn: '"الإبقاء على نسختي" يستبدل النسخة الموجودة على القرص بنسختك. وتضيع النسخة الأخرى.', keepMineYes: 'نعم، استبدلها',
+  copySaved: 'تم حفظ نسخة باسم {0}.', copyFolderSaved: 'تم حفظ نسخة من المشروع في المجلد {0}. لم يتغير هذا المجلد.',
+  copyTaken: 'يوجد مشروع في هذا المجلد بالفعل، لذلك لم يُكتب شيء. اختر مجلدًا فارغًا.',
+  mModified: 'معدَّل', mNew: 'جديد', mDeleted: 'محذوف', mAdded: 'جديد (جاهز للحفظ)', mInside: 'يحتوي على تعديلات',
+  noFolder: 'لا يوجد مجلد مفتوح بعد. افتح مجلدًا لعرض ملفاته هنا.', folderTree: 'الملفات',
+};
+
 export function makeFT(lang: string | undefined) {
-  const table: Record<FKey, string> = isAr(lang) ? FAR : (FEN as Record<FKey, string>);
+  const table: Record<FKey, string> = lang === 'MSA' ? FMSA : isAr(lang) ? FAR : (FEN as Record<FKey, string>);
   return (k: FKey, ...v: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => v[Number(i)] ?? '');
 }
