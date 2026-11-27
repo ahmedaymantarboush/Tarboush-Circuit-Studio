@@ -18,7 +18,7 @@
 
 `atmega328DipLayout` in `src/catalog/mcuCatalog.ts`: pins 1 to 14 on the left, pins 28 to 15 on the right, exactly as the figure. The test compared all 28 pins with the figure; no pin differed, so the catalog is unchanged.
 - Types follow the figure: RXD and TXD on PD0 and PD1, SCL and SDA on PC5 and PC4, SCK, MISO, MOSI, SS on PB5 to PB2, ADC0 to ADC5 on PC0 to PC5, PWM-typed pins PD3, PD5, PD6 and PB1 (OC2B, OC0B, OC0A, OC1A). PB2 and PB3 also carry OC1B and OC2A but show their SPI role (one type per pin).
-- The SPDIP has no ADC6 and ADC7 (TQFP and VQFN only), and the catalog has none.
+- The SPDIP has no ADC6 and ADC7 (they exist only on the 32-pin TQFP and 32-pin VQFN in the Figure 1-1 pinouts, not on the 28-pin VQFN), and the catalog has none.
 - PC6 is the RESET pin as shipped (the RSTDISBL fuse can turn it into an I/O pin; that fuse is not modelled).
 - The catalog numbers are the Arduino Uno numbers: PD0 to PD7 = 0 to 7, PB0 to PB5 = 8 to 13, PC0 to PC5 = 14 to 19.
 - Clock 16 MHz at 5 V is inside the datasheet speed grade (20 MHz at 4.5 to 5.5 V).

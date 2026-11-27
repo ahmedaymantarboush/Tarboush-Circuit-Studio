@@ -1,8 +1,8 @@
-// ATmega328P bare chip, 28-pin PDIP, against the Microchip datasheet DS40002061B, Figure 1-1 "Pinout ATmega48A/PA/88A/PA/168A/PA/328/P" (28 PDIP view), opened 2026-11-27:
+// ATmega328P bare chip, 28-pin SPDIP, against the Microchip datasheet DS40002061B, Figure 1-1 "Pinout ATmega48A/PA/88A/PA/168A/PA/328/P" (28 SPDIP view), opened 2026-11-27:
 //   https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf
 // Left column pins 1 to 14: PC6/RESET PD0/RXD PD1/TXD PD2/INT0 PD3/INT1/OC2B PD4/XCK/T0 VCC GND PB6/XTAL1 PB7/XTAL2 PD5/OC0B/T1 PD6/OC0A/AIN0 PD7/AIN1 PB0/CLKO/ICP1.
 // Right column pins 28 down to 15: PC5/ADC5/SCL PC4/ADC4/SDA PC3/ADC3 PC2/ADC2 PC1/ADC1 PC0/ADC0 GND AREF AVCC PB5/SCK PB4/MISO PB3/MOSI/OC2A PB2/SS/OC1B PB1/OC1A.
-// The PDIP has no ADC6 and ADC7 (they exist only on the TQFP and VQFN packages).
+// The SPDIP has no ADC6 and ADC7 (datasheet 1.1.9; the figure shows them only on the 32-pin TQFP and 32-pin VQFN, not on the 28-pin VQFN).
 // The catalog gpio number is the Arduino Uno number (PD0..PD7 = 0..7, PB0..PB5 = 8..13, PC0..PC5 = 14..19).
 // UNVERIFIED: the numbers 20 (PB6), 21 (PB7) and 22 (PC6) are this simulator's convention. The Uno has no Arduino number for those pins and no Arduino core was opened for the bare chip.
 // UNVERIFIED: analogWrite on this board is loud ("PWM pin table not modelled"), see the card; no timer behaviour is tested here.
@@ -26,14 +26,14 @@ const IO: Record<string, [string, number, number, string]> = {
   PC0: ['C', 0, 14, 'adc'], PC1: ['C', 1, 15, 'adc'], PC2: ['C', 2, 16, 'adc'], PC3: ['C', 3, 17, 'adc'], PC4: ['C', 4, 18, 'i2c_sda'], PC5: ['C', 5, 19, 'i2c_scl'],
 };
 
-describe('ATmega328P DIP-28 against datasheet Figure 1-1 (PDIP)', () => {
+describe('ATmega328P DIP-28 against datasheet Figure 1-1 (SPDIP)', () => {
   it('left column is pins 1 to 14 and right column is pins 28 down to 15, in the datasheet order', () => {
     expect(col('left').map((p: any) => p.id)).toEqual(LEFT);
     expect(col('right').map((p: any) => p.id)).toEqual(RIGHT);
     expect(col('left').map((p: any) => Number(p.label.split(' ')[0]))).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
     expect(col('right').map((p: any) => Number(p.label.split(' ')[0]))).toEqual(Array.from({ length: 14 }, (_, i) => 28 - i));
   });
-  it('28 pins, unique ids, and no ADC6 or ADC7 (not on the PDIP)', () => {
+  it('28 pins, unique ids, and no ADC6 or ADC7 (not on the SPDIP)', () => {
     expect(b.pins).toHaveLength(28);
     expect(new Set(b.pins.map((p: any) => p.id)).size).toBe(28);
     expect(b.pins.some((p: any) => p.adcChannel !== undefined && p.adcChannel > 5)).toBe(false);
@@ -81,6 +81,8 @@ describe('ATmega328P DIP-28 card and ledger', () => {
     expect(card).toMatch(/Windows and macOS are unverified/);
     expect(card).toContain('28 SPDIP');
     expect(card).not.toMatch(/28 PDIP|28-pin PDIP/);
+    expect(card).toContain('32-pin TQFP and 32-pin VQFN');
+    expect(card).not.toMatch(/TQFP and VQFN only/);
     expect(card).toContain(URL);
     expect(ledger).toContain(URL);
   });
