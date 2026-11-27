@@ -1577,7 +1577,6 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Badger 2350 net to GPIO map: CL0-3 GPIO0-3, I2C SDA GPIO4 / SCL GPIO5, buttons DOWN 6, A 7, B 9, C 10, UP 11, HOME 22, RESET 14, INT 15, VBUS_DETECT 12, RTC_ALARM 13, e-paper BUSY 16, CS 17, SCLK 18, MOSI 19, DC 20, RES 21, VBAT_SENSE 26, POWER_EN 27, SENSE_1V1 28. No GPIO25 user LED. Opened 2026-11-27. Referenced not copied."
-
     },
     {
       "name": "MPU-6000/MPU-6050 product specification rev 3.4 (InvenSense, Mikroe mirror)",
@@ -1618,6 +1617,46 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Default analogRead resolution (readResolution = 10, line 54; the nRF51 sibling file wiring_analog_nRF51.c says the same) for the micro:bit boards. Read to learn one default value only; no code copied. Opened 2026-11-27."
+    },
+    {
+      "name": "WEMOS LOLIN32 v1.0.0 schematic",
+      "url": "https://mischianti.org/wp-content/uploads/2023/11/schematic_wemos_lolin32_v1.0.0.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Headers P2 and P3 pin order and LED2 on IO5 for wemos-lolin32-v1 (copy of the WEMOS schematic). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "LOLIN32 (Retired) wiki page (WEMOS, archive)",
+      "url": "https://web.archive.org/web/20181114100348/wiki.wemos.cc/products:lolin32:lolin32",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "26 digital IO, 12 analog inputs, 4 MB flash for wemos-lolin32-v1. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "LOLIN32 Lite (Retired) wiki page (WEMOS, archive)",
+      "url": "https://web.archive.org/web/20181114100401/https:/wiki.wemos.cc/products:lolin32:lolin32_lite",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "19 digital IO, 6 analog inputs for wemos-lolin32 (Lite). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "arduino-esp32 variant lolin32-lite pins_arduino.h",
+      "url": "https://github.com/espressif/arduino-esp32/blob/master/variants/lolin32-lite/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LED_BUILTIN 22, SDA 19, SCL 23, SS 5, MOSI 23, MISO 19, SCK 18, TX 1, RX 3 for wemos-lolin32 (Lite). Read to learn pin numbers only; no code copied. Opened 2026-11-27."
+    },
+    {
+      "name": "espboards.dev LOLIN32 Lite pinout (third party)",
+      "url": "https://www.espboards.dev/esp32/lolin32-lite/",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Third-party pin list used for the UNVERIFIED Lite pin set and order. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
