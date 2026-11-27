@@ -170,6 +170,49 @@ function makeUnoBoard(
 }
 
 // ---------- AVR8 Boards & Bare MCUs ----------
+/**
+ * Arduino Leonardo (A000057, ATmega32U4): power and analog header on the left, digital header on the right. Ports and numbers from the Arduino
+ * pinout PDF (docs.arduino.cc A000057-full-pinout.pdf, rendered and read) and ArduinoCore-avr variants/leonardo/pins_arduino.h (D0 PD2 ... D13 PC7, A0 = D18 PF7 ... A5 = D23 PF0).
+ * The top pair SCL and SDA of the digital header carry the same nets as D3 and D2, so there is one pin per net (as for the Uno's A4 and A5). SPI is on the ICSP header only, so D10 to D13 have no SPI role.
+ */
+const leonardoLayout = dualHeaderPins(
+  [
+    { id: 'IOREF', label: 'IOREF', type: 'vcc' },
+    { id: 'RESET', label: 'RESET', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+    { id: 'A0', label: 'A0', type: 'adc', gpio: 18, adc: 0, avrPort: 'F', avrBit: 7, fiveVoltTolerant: true },
+    { id: 'A1', label: 'A1', type: 'adc', gpio: 19, adc: 1, avrPort: 'F', avrBit: 6, fiveVoltTolerant: true },
+    { id: 'A2', label: 'A2', type: 'adc', gpio: 20, adc: 2, avrPort: 'F', avrBit: 5, fiveVoltTolerant: true },
+    { id: 'A3', label: 'A3', type: 'adc', gpio: 21, adc: 3, avrPort: 'F', avrBit: 4, fiveVoltTolerant: true },
+    { id: 'A4', label: 'A4', type: 'adc', gpio: 22, adc: 4, avrPort: 'F', avrBit: 1, fiveVoltTolerant: true },
+    { id: 'A5', label: 'A5', type: 'adc', gpio: 23, adc: 5, avrPort: 'F', avrBit: 0, fiveVoltTolerant: true },
+  ],
+  [
+    { id: 'AREF', label: 'AREF', type: 'passive' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'D13', label: 'D13~', type: 'pwm', gpio: 13, avrPort: 'C', avrBit: 7, fiveVoltTolerant: true },
+    { id: 'D12', label: 'D12/A11', type: 'gpio', gpio: 12, adc: 11, avrPort: 'D', avrBit: 6, fiveVoltTolerant: true },
+    { id: 'D11', label: 'D11~', type: 'pwm', gpio: 11, avrPort: 'B', avrBit: 7, fiveVoltTolerant: true },
+    { id: 'D10', label: 'D10~/A10', type: 'pwm', gpio: 10, adc: 10, avrPort: 'B', avrBit: 6, fiveVoltTolerant: true },
+    { id: 'D9', label: 'D9~/A9', type: 'pwm', gpio: 9, adc: 9, avrPort: 'B', avrBit: 5, fiveVoltTolerant: true },
+    { id: 'D8', label: 'D8/A8', type: 'gpio', gpio: 8, adc: 8, avrPort: 'B', avrBit: 4, fiveVoltTolerant: true },
+    { id: 'D7', label: 'D7', type: 'gpio', gpio: 7, avrPort: 'E', avrBit: 6, fiveVoltTolerant: true },
+    { id: 'D6', label: 'D6~/A7', type: 'pwm', gpio: 6, adc: 7, avrPort: 'D', avrBit: 7, fiveVoltTolerant: true },
+    { id: 'D5', label: 'D5~', type: 'pwm', gpio: 5, avrPort: 'C', avrBit: 6, fiveVoltTolerant: true },
+    { id: 'D4', label: 'D4/A6', type: 'gpio', gpio: 4, adc: 6, avrPort: 'D', avrBit: 4, fiveVoltTolerant: true },
+    { id: 'D3', label: 'D3~/SCL', type: 'i2c_scl', gpio: 3, avrPort: 'D', avrBit: 0, fiveVoltTolerant: true },
+    { id: 'D2', label: 'D2/SDA', type: 'i2c_sda', gpio: 2, avrPort: 'D', avrBit: 1, fiveVoltTolerant: true },
+    { id: 'D1', label: 'D1/TX', type: 'uart_tx', gpio: 1, avrPort: 'D', avrBit: 3, fiveVoltTolerant: true },
+    { id: 'D0', label: 'D0/RX', type: 'uart_rx', gpio: 0, avrPort: 'D', avrBit: 2, fiveVoltTolerant: true },
+  ],
+  44,
+  18
+);
+
 const uno = makeUnoBoard(
   'arduino-uno',
   'Arduino Uno R3',
@@ -1786,7 +1829,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasUsb: true,
     builtInLedGpio: 13,
   },
-  makeUnoBoard(
+  { ...makeUnoBoard(
     'arduino-leonardo',
     'Arduino Leonardo (ATmega32U4)',
     'Leonardo',
@@ -1801,7 +1844,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     '#22d3ee',
     ['arduino', 'avrc', 'hex'],
     'https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7766-8-bit-AVR-ATmega16U4-32U4_Datasheet.pdf'
-  ),
+  ), pins: leonardoLayout.pins, height: leonardoLayout.height },
   {
     kind: 'arduino-pro-mini-5v',
     name: 'Arduino Pro Mini (5V / 16MHz)',

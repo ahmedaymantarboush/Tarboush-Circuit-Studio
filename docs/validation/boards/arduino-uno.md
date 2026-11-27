@@ -28,7 +28,7 @@ The left header is JANALOG pins 2 to 14 (pin 1 is NC and has no pin). The right 
 
 - UNVERIFIED: the Arduino datasheet calls D0 and D1 plain digital pins; the UART type comes from the ATmega328P port names RXD and TXD.
 - UNVERIFIED: the ICSP header, the USB bridge pins and the reset circuit are not modelled.
-- Boards that reuse the Uno layout (Leonardo, Uno R4 WiFi, Due, Zero) are not covered by this card and still lack the digital GND pin until checked against their own documents.
+- Boards that reuse the Uno layout (Uno R4 WiFi, Due, Zero; the Leonardo now has its own card) are not covered by this card and still lack the digital GND pin until checked against their own documents.
 - Windows and macOS are unverified.
 
 ## Status
