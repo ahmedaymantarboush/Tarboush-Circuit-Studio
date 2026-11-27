@@ -30,8 +30,8 @@ Left column: IOREF, RESET, 3V3, 5V, GND, GND2, VIN (5.1 pins 2 to 8), A0 to A15,
 ## Known limits
 
 - The `+5V` and `GND` pins of the D22 to D53 header, and D20 and D21 listed again in 5.2, are the same nets as 5V, GND, SDA and SCL: one pin per net (GND4 for the header ground; the header 5V pin is not modelled).
-- UNVERIFIED: the catalog places D22 to D53 in sorted numbering, not in the 2x18 layout of the real board (the schematic shows that layout; it is not modelled).
-- The ICSP headers, the USB bridge and the second 5V and GND pins are not modelled.
+- Known deviation (verified from the A000067 schematic, not modelled): the real D22 to D53 header is 2x18 rows with the odd number on the left and the even on the right, top to bottom (53,52), (51,50), (49,48), (47,46), (45,44), (43,42), (41,40), (39,38), (37,36), (35,34), (33,32), (31,30), (29,28), (27,26), (25,24), (23,22). The catalog lists these pins in sorted numbering on two stacks (D22 to D37 and D50 to D53 left, D38 to D49 right) because the layout model has no double-row block. Ids and numbers are right.
+- UNVERIFIED and not modelled: the ICSP headers, the USB bridge and the second 5V and GND pins.
 - Windows and macOS are unverified.
 
 ## Status
