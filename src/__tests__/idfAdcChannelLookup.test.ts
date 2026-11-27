@@ -34,4 +34,13 @@ describe('ESP-IDF ADC channel lookup', () => {
     expect(pins.find((p) => p.gpioNumber === 5)?.adcChannel).toBe(10);
     expect(run('xiao-esp32c3', 'Serial.println(adc1_get_raw(ADC1_CHANNEL_0));', 'adc1_config_width(ADC_WIDTH_BIT_12);', 'GPIO5')).toBe(0);
   });
+  it('RISC-V C3 (DevKitM-1): a channel no pin carries reads no pin, never the pin that has the same number (esp-riscv path of idfChannelPin)', () => {
+    const pins = getBoardDefinition('esp32-c3').pins;
+    expect(pins.some((p) => p.adcChannel === 5)).toBe(false); // the C3 has ADC1 channels 0 to 4 and ADC2 channel 10 (GPIO5)
+    expect(pins.find((p) => p.gpioNumber === 5)?.adcChannel).toBe(10);
+    // adc1_get_raw(5) must not fall back to GPIO5, which carries a pot at full scale here
+    expect(run('esp32-c3', 'Serial.println(adc1_get_raw(5));', 'adc1_config_width(ADC_WIDTH_BIT_12);', 'GPIO5')).toBe(0);
+    // and the real channel 10 does read GPIO5 (so the pot is wired and the 0 above is the lookup, not a dead wire)
+    expect(run('esp32-c3', 'Serial.println(adc1_get_raw(10));', 'adc1_config_width(ADC_WIDTH_BIT_12);', 'GPIO5')).toBeGreaterThan(3000);
+  });
 });
