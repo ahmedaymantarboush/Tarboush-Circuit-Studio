@@ -1945,6 +1945,22 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "File header: GNU Lesser General Public License version 2.1 or later. Read only to corroborate the port and bit of Arduino pins 0 to 69 (digital_pin_to_port_PGM); the numbers come from the Arduino schematic and drawing. Nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "STM32-base Blue Pill (STM32F103C8T6)",
+      "url": "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill.html",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Header 1 and 2 pin tables, user LED PC13 (sink). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ST STM32F103x8 and xB datasheet DS5319 Rev 20",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f103c8.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Table 5 pin definitions (LQFP48): I/O level FT, default and remap functions, ADC12_IN channels. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
