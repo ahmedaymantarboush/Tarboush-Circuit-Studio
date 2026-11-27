@@ -1,0 +1,722 @@
+[
+ {
+  "id": "3V3",
+  "label": "3.3V",
+  "type": "vcc",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "5V",
+  "label": "5V",
+  "type": "vcc",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "A0",
+  "label": "A0",
+  "type": "adc",
+  "gpioNumber": 54,
+  "adcChannel": 0,
+  "avrPort": "F",
+  "avrBit": 0
+ },
+ {
+  "id": "A1",
+  "label": "A1",
+  "type": "adc",
+  "gpioNumber": 55,
+  "adcChannel": 1,
+  "avrPort": "F",
+  "avrBit": 1
+ },
+ {
+  "id": "A10",
+  "label": "A10",
+  "type": "adc",
+  "gpioNumber": 64,
+  "adcChannel": 10,
+  "avrPort": "K",
+  "avrBit": 2
+ },
+ {
+  "id": "A11",
+  "label": "A11",
+  "type": "adc",
+  "gpioNumber": 65,
+  "adcChannel": 11,
+  "avrPort": "K",
+  "avrBit": 3
+ },
+ {
+  "id": "A12",
+  "label": "A12",
+  "type": "adc",
+  "gpioNumber": 66,
+  "adcChannel": 12,
+  "avrPort": "K",
+  "avrBit": 4
+ },
+ {
+  "id": "A13",
+  "label": "A13",
+  "type": "adc",
+  "gpioNumber": 67,
+  "adcChannel": 13,
+  "avrPort": "K",
+  "avrBit": 5
+ },
+ {
+  "id": "A14",
+  "label": "A14",
+  "type": "adc",
+  "gpioNumber": 68,
+  "adcChannel": 14,
+  "avrPort": "K",
+  "avrBit": 6
+ },
+ {
+  "id": "A15",
+  "label": "A15",
+  "type": "adc",
+  "gpioNumber": 69,
+  "adcChannel": 15,
+  "avrPort": "K",
+  "avrBit": 7
+ },
+ {
+  "id": "A2",
+  "label": "A2",
+  "type": "adc",
+  "gpioNumber": 56,
+  "adcChannel": 2,
+  "avrPort": "F",
+  "avrBit": 2
+ },
+ {
+  "id": "A3",
+  "label": "A3",
+  "type": "adc",
+  "gpioNumber": 57,
+  "adcChannel": 3,
+  "avrPort": "F",
+  "avrBit": 3
+ },
+ {
+  "id": "A4",
+  "label": "A4",
+  "type": "adc",
+  "gpioNumber": 58,
+  "adcChannel": 4,
+  "avrPort": "F",
+  "avrBit": 4
+ },
+ {
+  "id": "A5",
+  "label": "A5",
+  "type": "adc",
+  "gpioNumber": 59,
+  "adcChannel": 5,
+  "avrPort": "F",
+  "avrBit": 5
+ },
+ {
+  "id": "A6",
+  "label": "A6",
+  "type": "adc",
+  "gpioNumber": 60,
+  "adcChannel": 6,
+  "avrPort": "F",
+  "avrBit": 6
+ },
+ {
+  "id": "A7",
+  "label": "A7",
+  "type": "adc",
+  "gpioNumber": 61,
+  "adcChannel": 7,
+  "avrPort": "F",
+  "avrBit": 7
+ },
+ {
+  "id": "A8",
+  "label": "A8",
+  "type": "adc",
+  "gpioNumber": 62,
+  "adcChannel": 8,
+  "avrPort": "K",
+  "avrBit": 0
+ },
+ {
+  "id": "A9",
+  "label": "A9",
+  "type": "adc",
+  "gpioNumber": 63,
+  "adcChannel": 9,
+  "avrPort": "K",
+  "avrBit": 1
+ },
+ {
+  "id": "AREF",
+  "label": "AREF",
+  "type": "passive",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "D0",
+  "label": "D0/RX0",
+  "type": "uart_rx",
+  "gpioNumber": 0,
+  "adcChannel": null,
+  "avrPort": "E",
+  "avrBit": 0
+ },
+ {
+  "id": "D1",
+  "label": "D1/TX0",
+  "type": "uart_tx",
+  "gpioNumber": 1,
+  "adcChannel": null,
+  "avrPort": "E",
+  "avrBit": 1
+ },
+ {
+  "id": "D10",
+  "label": "D10~",
+  "type": "pwm",
+  "gpioNumber": 10,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 4
+ },
+ {
+  "id": "D11",
+  "label": "D11~",
+  "type": "pwm",
+  "gpioNumber": 11,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 5
+ },
+ {
+  "id": "D12",
+  "label": "D12~",
+  "type": "pwm",
+  "gpioNumber": 12,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 6
+ },
+ {
+  "id": "D13",
+  "label": "D13~",
+  "type": "pwm",
+  "gpioNumber": 13,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 7
+ },
+ {
+  "id": "D14",
+  "label": "D14/TX3",
+  "type": "uart_tx",
+  "gpioNumber": 14,
+  "adcChannel": null,
+  "avrPort": "J",
+  "avrBit": 1
+ },
+ {
+  "id": "D15",
+  "label": "D15/RX3",
+  "type": "uart_rx",
+  "gpioNumber": 15,
+  "adcChannel": null,
+  "avrPort": "J",
+  "avrBit": 0
+ },
+ {
+  "id": "D16",
+  "label": "D16/TX2",
+  "type": "uart_tx",
+  "gpioNumber": 16,
+  "adcChannel": null,
+  "avrPort": "H",
+  "avrBit": 1
+ },
+ {
+  "id": "D17",
+  "label": "D17/RX2",
+  "type": "uart_rx",
+  "gpioNumber": 17,
+  "adcChannel": null,
+  "avrPort": "H",
+  "avrBit": 0
+ },
+ {
+  "id": "D18",
+  "label": "D18/TX1",
+  "type": "uart_tx",
+  "gpioNumber": 18,
+  "adcChannel": null,
+  "avrPort": "D",
+  "avrBit": 3
+ },
+ {
+  "id": "D19",
+  "label": "D19/RX1",
+  "type": "uart_rx",
+  "gpioNumber": 19,
+  "adcChannel": null,
+  "avrPort": "D",
+  "avrBit": 2
+ },
+ {
+  "id": "D2",
+  "label": "D2~",
+  "type": "pwm",
+  "gpioNumber": 2,
+  "adcChannel": null,
+  "avrPort": "E",
+  "avrBit": 4
+ },
+ {
+  "id": "D20",
+  "label": "D20/SDA",
+  "type": "i2c_sda",
+  "gpioNumber": 20,
+  "adcChannel": null,
+  "avrPort": "D",
+  "avrBit": 1
+ },
+ {
+  "id": "D21",
+  "label": "D21/SCL",
+  "type": "i2c_scl",
+  "gpioNumber": 21,
+  "adcChannel": null,
+  "avrPort": "D",
+  "avrBit": 0
+ },
+ {
+  "id": "D22",
+  "label": "D22/PA0",
+  "type": "gpio",
+  "gpioNumber": 22,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 0
+ },
+ {
+  "id": "D23",
+  "label": "D23/PA1",
+  "type": "gpio",
+  "gpioNumber": 23,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 1
+ },
+ {
+  "id": "D24",
+  "label": "D24/PA2",
+  "type": "gpio",
+  "gpioNumber": 24,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 2
+ },
+ {
+  "id": "D25",
+  "label": "D25/PA3",
+  "type": "gpio",
+  "gpioNumber": 25,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 3
+ },
+ {
+  "id": "D26",
+  "label": "D26/PA4",
+  "type": "gpio",
+  "gpioNumber": 26,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 4
+ },
+ {
+  "id": "D27",
+  "label": "D27/PA5",
+  "type": "gpio",
+  "gpioNumber": 27,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 5
+ },
+ {
+  "id": "D28",
+  "label": "D28/PA6",
+  "type": "gpio",
+  "gpioNumber": 28,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 6
+ },
+ {
+  "id": "D29",
+  "label": "D29/PA7",
+  "type": "gpio",
+  "gpioNumber": 29,
+  "adcChannel": null,
+  "avrPort": "A",
+  "avrBit": 7
+ },
+ {
+  "id": "D3",
+  "label": "D3~",
+  "type": "pwm",
+  "gpioNumber": 3,
+  "adcChannel": null,
+  "avrPort": "E",
+  "avrBit": 5
+ },
+ {
+  "id": "D30",
+  "label": "D30/PC7",
+  "type": "gpio",
+  "gpioNumber": 30,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 7
+ },
+ {
+  "id": "D31",
+  "label": "D31/PC6",
+  "type": "gpio",
+  "gpioNumber": 31,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 6
+ },
+ {
+  "id": "D32",
+  "label": "D32/PC5",
+  "type": "gpio",
+  "gpioNumber": 32,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 5
+ },
+ {
+  "id": "D33",
+  "label": "D33/PC4",
+  "type": "gpio",
+  "gpioNumber": 33,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 4
+ },
+ {
+  "id": "D34",
+  "label": "D34/PC3",
+  "type": "gpio",
+  "gpioNumber": 34,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 3
+ },
+ {
+  "id": "D35",
+  "label": "D35/PC2",
+  "type": "gpio",
+  "gpioNumber": 35,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 2
+ },
+ {
+  "id": "D36",
+  "label": "D36/PC1",
+  "type": "gpio",
+  "gpioNumber": 36,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 1
+ },
+ {
+  "id": "D37",
+  "label": "D37/PC0",
+  "type": "gpio",
+  "gpioNumber": 37,
+  "adcChannel": null,
+  "avrPort": "C",
+  "avrBit": 0
+ },
+ {
+  "id": "D38",
+  "label": "D38/PD7",
+  "type": "gpio",
+  "gpioNumber": 38,
+  "adcChannel": null,
+  "avrPort": "D",
+  "avrBit": 7
+ },
+ {
+  "id": "D39",
+  "label": "D39/PG2",
+  "type": "gpio",
+  "gpioNumber": 39,
+  "adcChannel": null,
+  "avrPort": "G",
+  "avrBit": 2
+ },
+ {
+  "id": "D4",
+  "label": "D4~",
+  "type": "pwm",
+  "gpioNumber": 4,
+  "adcChannel": null,
+  "avrPort": "G",
+  "avrBit": 5
+ },
+ {
+  "id": "D40",
+  "label": "D40/PG1",
+  "type": "gpio",
+  "gpioNumber": 40,
+  "adcChannel": null,
+  "avrPort": "G",
+  "avrBit": 1
+ },
+ {
+  "id": "D41",
+  "label": "D41/PG0",
+  "type": "gpio",
+  "gpioNumber": 41,
+  "adcChannel": null,
+  "avrPort": "G",
+  "avrBit": 0
+ },
+ {
+  "id": "D42",
+  "label": "D42/PL7",
+  "type": "gpio",
+  "gpioNumber": 42,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 7
+ },
+ {
+  "id": "D43",
+  "label": "D43/PL6",
+  "type": "gpio",
+  "gpioNumber": 43,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 6
+ },
+ {
+  "id": "D44",
+  "label": "D44/PL5",
+  "type": "pwm",
+  "gpioNumber": 44,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 5
+ },
+ {
+  "id": "D45",
+  "label": "D45/PL4",
+  "type": "pwm",
+  "gpioNumber": 45,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 4
+ },
+ {
+  "id": "D46",
+  "label": "D46/PL3",
+  "type": "pwm",
+  "gpioNumber": 46,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 3
+ },
+ {
+  "id": "D47",
+  "label": "D47/PL2",
+  "type": "gpio",
+  "gpioNumber": 47,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 2
+ },
+ {
+  "id": "D48",
+  "label": "D48/PL1",
+  "type": "gpio",
+  "gpioNumber": 48,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 1
+ },
+ {
+  "id": "D49",
+  "label": "D49/PL0",
+  "type": "gpio",
+  "gpioNumber": 49,
+  "adcChannel": null,
+  "avrPort": "L",
+  "avrBit": 0
+ },
+ {
+  "id": "D5",
+  "label": "D5~",
+  "type": "pwm",
+  "gpioNumber": 5,
+  "adcChannel": null,
+  "avrPort": "E",
+  "avrBit": 3
+ },
+ {
+  "id": "D50",
+  "label": "D50/MISO",
+  "type": "spi_miso",
+  "gpioNumber": 50,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 3
+ },
+ {
+  "id": "D51",
+  "label": "D51/MOSI",
+  "type": "spi_mosi",
+  "gpioNumber": 51,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 2
+ },
+ {
+  "id": "D52",
+  "label": "D52/SCK",
+  "type": "spi_sck",
+  "gpioNumber": 52,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 1
+ },
+ {
+  "id": "D53",
+  "label": "D53/SS",
+  "type": "spi_cs",
+  "gpioNumber": 53,
+  "adcChannel": null,
+  "avrPort": "B",
+  "avrBit": 0
+ },
+ {
+  "id": "D6",
+  "label": "D6~",
+  "type": "pwm",
+  "gpioNumber": 6,
+  "adcChannel": null,
+  "avrPort": "H",
+  "avrBit": 3
+ },
+ {
+  "id": "D7",
+  "label": "D7~",
+  "type": "pwm",
+  "gpioNumber": 7,
+  "adcChannel": null,
+  "avrPort": "H",
+  "avrBit": 4
+ },
+ {
+  "id": "D8",
+  "label": "D8~",
+  "type": "pwm",
+  "gpioNumber": 8,
+  "adcChannel": null,
+  "avrPort": "H",
+  "avrBit": 5
+ },
+ {
+  "id": "D9",
+  "label": "D9~",
+  "type": "pwm",
+  "gpioNumber": 9,
+  "adcChannel": null,
+  "avrPort": "H",
+  "avrBit": 6
+ },
+ {
+  "id": "GND",
+  "label": "GND",
+  "type": "gnd",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "GND2",
+  "label": "GND",
+  "type": "gnd",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "GND3",
+  "label": "GND",
+  "type": "gnd",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "GND4",
+  "label": "GND",
+  "type": "gnd",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "IOREF",
+  "label": "IOREF",
+  "type": "vcc",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "RESET",
+  "label": "RESET",
+  "type": "passive",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ },
+ {
+  "id": "VIN",
+  "label": "VIN",
+  "type": "vcc",
+  "gpioNumber": null,
+  "adcChannel": null,
+  "avrPort": null,
+  "avrBit": null
+ }
+]

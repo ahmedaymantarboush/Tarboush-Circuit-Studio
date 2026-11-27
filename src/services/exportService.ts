@@ -471,8 +471,9 @@ export function exportSchematicSvg(
     );
     for (const p of def.pins) {
       const po = svgNum(p.offset);
-      const px = p.side === 'left' ? bx : p.side === 'right' ? bx + bw : bx + po;
-      const py = p.side === 'top' ? by : p.side === 'bottom' ? by + bh : by + po;
+      const inner = p.x !== undefined && p.y !== undefined; // pins with an absolute position inside the body (Mega D22 to D53 block, perfboard)
+      const px = inner ? bx + svgNum(p.x) : p.side === 'left' ? bx : p.side === 'right' ? bx + bw : bx + po;
+      const py = inner ? by + svgNum(p.y) : p.side === 'top' ? by : p.side === 'bottom' ? by + bh : by + po;
       pinPos.set(`${b.id}:${p.id}`, { x: px, y: py });
       rects.push(`<circle cx="${px}" cy="${py}" r="3.5" fill="#38bdf8"/>`);
     }
@@ -491,8 +492,9 @@ export function exportSchematicSvg(
     );
     for (const p of def.pins) {
       const po = svgNum(p.offset);
-      const px = p.side === 'left' ? cx0 : p.side === 'right' ? cx0 + cw : cx0 + po;
-      const py = p.side === 'top' ? cy0 : p.side === 'bottom' ? cy0 + ch : cy0 + po;
+      const inner = p.x !== undefined && p.y !== undefined; // pins with an absolute position inside the body (Mega D22 to D53 block, perfboard)
+      const px = inner ? cx0 + svgNum(p.x) : p.side === 'left' ? cx0 : p.side === 'right' ? cx0 + cw : cx0 + po;
+      const py = inner ? cy0 + svgNum(p.y) : p.side === 'top' ? cy0 : p.side === 'bottom' ? cy0 + ch : cy0 + po;
       pinPos.set(`${c.id}:${p.id}`, { x: px, y: py });
       rects.push(`<circle cx="${px}" cy="${py}" r="3" fill="#22c55e"/>`);
     }
