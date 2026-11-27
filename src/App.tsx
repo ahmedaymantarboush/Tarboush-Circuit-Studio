@@ -2059,10 +2059,10 @@ export function App() {
                         </div>
                         <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                           <button className="btn btn-sm btn-primary" onClick={() => setBoardOptionsId(activeBoard.id)}>
-                            Board Options
+                            {ebt('mobBoardOptions')}
                           </button>
                           <button className="btn btn-sm" onClick={() => setHexModalBoardId(activeBoard.id)}>
-                            Flash .HEX
+                            {ebt('mobFlashHex')}
                           </button>
                         </div>
                       </div>
