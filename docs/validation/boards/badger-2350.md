@@ -32,7 +32,7 @@
 - UNVERIFIED: the on-screen order of the pins (the board has no header).
 - Not in the catalog: CHARGE_STAT (an expander line, EXT_GPIO2) and the RM2 radio lines (GPIO23 to 25 and 29 are not in pins.csv).
 - Not modelled: the e-paper panel, battery and charger, RTC, case lighting, SWD.
-- Hex firmware: no RP2350 emulator exists (rp2040js emulates the RP2040 only), so this board uses the generic hex runner and never the RP2040 runner (src/__tests__/rpHexRunnerSelect.test.ts).
+- Hex firmware: there is no RP2350 emulator in this application (rp2040js emulates the RP2040 only), so this board uses the generic hex runner and never the RP2040 runner (src/__tests__/rpHexRunnerSelect.test.ts).
 - Windows and macOS are unverified.
 
 ## Status
