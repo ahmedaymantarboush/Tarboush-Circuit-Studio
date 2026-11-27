@@ -1552,7 +1552,7 @@ function splitOneLineBlocks(lines: string[]): string[] {
   const res: string[] = [];
   for (const raw of lines) {
     const t = raw.trim();
-    if (!/^(if|elif|else|while|for|def)\b/.test(t) || t.startsWith('#')) { res.push(raw); continue; }
+    if (!/^(if|elif|else|while|for|def|except|finally|try)\b/.test(t) || t.startsWith('#')) { res.push(raw); continue; }
     let depth = 0;
     let q = '';
     let at = -1;
@@ -1662,10 +1662,25 @@ function transpileMicroPythonToCLike(src: string): string {
   let defDepth = 0;
   let lambdaN = 0;
   let forN = 0;
+  let classSkip = -1; // indent of a class line whose body is being dropped
+  const tryAt = new Set<number>(); // indents where a try/except chain just closed (an else: there runs when nothing was raised)
   const indentStack = [0];
   const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(l); };
 
+  let lineNo = -1;
+  const finTry = new Set<number>(); // indents of open try blocks that have a finally
+  const hasFinally = (from: number, ind: number): boolean => {
+    for (let k = from + 1; k < lines.length; k++) {
+      const t = lines[k].trim();
+      if (!t || t.startsWith('#')) continue;
+      const ki = lines[k].search(/\S/);
+      if (ki < ind) return false;
+      if (ki === ind) { if (/^finally\s*:/.test(t)) return true; if (!/^(except|else)\b/.test(t)) return false; }
+    }
+    return false;
+  };
   for (let rawLine of lines) {
+    lineNo++;
     // Remove # comments
     const hashIdx = rawLine.indexOf('#');
     if (hashIdx >= 0) {
@@ -1685,6 +1700,21 @@ function transpileMicroPythonToCLike(src: string): string {
       if (frames.pop()) { defDepth--; defVars.pop(); }
     }
 
+    // a class body is dropped (not modelled); the class line says so
+    if (classSkip >= 0) { if (indent > classSkip) continue; classSkip = -1; }
+    if (!/^(except|finally|else)\b/.test(trimmed)) tryAt.delete(indent);
+    if (/^class\s/.test(trimmed)) { emit('__note("a class definition is not modelled; its methods and attributes do not exist, so using the class gives wrong results");'); classSkip = indent; continue; }
+    // try/except: the try body runs, except bodies are skipped (the simulator raises no Python exception here); finally runs when the try body falls through, but NOT after a return, break or continue inside try (that is noted loudly)
+    if (/^try\s*:$/.test(trimmed)) {
+      if (hasFinally(lineNo, indent)) finTry.add(indent); else finTry.delete(indent);
+      emit('__note("try/except is not modelled: the except blocks are skipped, so an error inside try is not caught; a program that relies on catching an error behaves differently");');
+      emit('if (1) {'); indentStack.push(indent + 4); frames.push(false); tryAt.add(indent); continue;
+    }
+    if (/^except\b.*:$/.test(trimmed) && tryAt.has(indent)) { emit('else if (0) {'); indentStack.push(indent + 4); frames.push(false); continue; }
+    if (/^finally\s*:$/.test(trimmed)) { emit('{'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
+    if (trimmed === 'else:' && tryAt.has(indent)) { emit('if (1) {'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
+    // return/break/continue inside a try that has a finally: the finally block does NOT run on that exit here (Python runs it first)
+    if (/^(return|break|continue)\b/.test(trimmed) && [...finTry].some((t) => t < indent && tryAt.has(t))) emit('__note("a return, break or continue inside try skips the finally block here; Python runs finally first, so what it prints or releases is missing");');
     // True/False and comparison results print as 1/0 in this runtime (Python prints True/False): say so
     if (/^print\(/.test(trimmed)) {
       let boolish = false;
@@ -1809,6 +1839,18 @@ function transpileMicroPythonToCLike(src: string): string {
         frames.push(true);
         continue;
       }
+    }
+    if (/^raise\b/.test(line)) { emit('__note("raise is not modelled: Python would jump to an except block or stop the program here; the simulator continues with the next line");'); continue; }
+    if (/^assert\s/.test(line)) {
+      let d = 0, q = '', cut = -1;
+      const body = line.slice(7);
+      for (let i = 0; i < body.length; i++) {
+        const c = body[i];
+        if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; }
+        if (c === '"' || c === "'") q = c; else if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; else if (c === ',' && d === 0) { cut = i; break; }
+      }
+      emit(`if (!(${(cut < 0 ? body : body.slice(0, cut)).trim()})) { __note("assertion failed: Python raises AssertionError and stops the program here; the simulator continues"); }`);
+      continue;
     }
     if (line.startsWith('while ') && line.endsWith(':')) {
       emit(`while (${line.slice(6, -1)}) {`);
