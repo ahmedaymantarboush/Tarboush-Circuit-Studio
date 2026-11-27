@@ -36,8 +36,16 @@ for (const lang of ['MSA', 'AR'] as const) {
       await mount(lang); await tab(4);
       const b = texts();
       for (const k of ['mobNewProject', 'mobDatasheets', 'mobAiStudio'] as const) expect(b.some((x) => x.includes(T(k))), k).toBe(true);
+      const MORE = ['mobToolsTitle', 'mobTour', 'mobAddPartBoard', 'mobWifiMqtt', 'mobRadio', 'mobNoise', 'mobShare', 'mobRecord', 'mobSaveSnap', 'mobExportTcs', 'mobExportBom', 'mobInstallApp'] as const;
+      for (const k of MORE) expect((document.body.textContent ?? '').includes(T(k)), k).toBe(true);
+      for (const k of ['loadFirmware', 'buildPart', 'buildChip', 'checkCircuit', 'sendToBoard'] as const) expect(b.some((x) => x.includes(T(k))), k).toBe(true);
       const all = document.body.textContent ?? '';
+      for (const w of ['Take the tour', 'Add Part / Board', 'Load firmware', 'Build a chip', 'Build a part', 'Check circuit', 'Send to real board', 'Wi-Fi & MQTT', 'simulated', 'Realistic noise', 'Save Snapshot', 'Record & Snapshot', 'Export BOM', 'Export .TCS', 'Share / Embed', 'Install Mobile', 'Quick Exports']) expect(all, w).not.toContain(w);
       for (const w of ['New Project Wizard', 'AI Circuit Studio', 'Datasheets (Offline/Live)']) expect(all).not.toContain(w);
+    });
+    it('Tools-tab buttons can wrap (the clipped-text fix is in the stylesheet)', async () => {
+      const css = (await import('node:fs')).readFileSync('src/index.css', 'utf8');
+      expect(css).toMatch(/\.mobile-nav-grid > \.btn \{[^}]*white-space: normal/);
     });
     it('Inspector tab with nothing selected is translated', async () => {
       await mount(lang); await tab(3);
@@ -49,11 +57,16 @@ for (const lang of ['MSA', 'AR'] as const) {
       expect(b.some((x) => x.includes(T('mobFlashHex')))).toBe(true);
       expect(all).not.toContain('Board Options'); expect(all).not.toContain('Flash .HEX'); expect(all).not.toMatch(/Mode: /);
       expect(all).toContain(T('mobMode', 'ARDUINO', 115200).replace(/\u2068|\u2069/g, '').split(' ')[0]);
-      if (lang === 'MSA') expect(T('mobFlashHex')).toBe('رفع ملف .HEX');
-      if (lang === 'AR') expect(T('mobFlashHex')).toBe('ارفع ملف .HEX');
+      expect(all).toContain(T('mobNoCompHint')); expect(all).not.toContain('Tap any resistor');
+      // bidi: .HEX and the baud run are each their own left-to-right isolate
+      expect(T('mobFlashHex')).toMatch(/\u2066\.HEX\u2069/);
+      expect(T('mobMode', 'ESPIDF', 115200)).toMatch(/\u2066\u2068115200\u2069 baud\u2069/);
+      expect(all).toContain('\u2066\u2068115200\u2069 baud\u2069');
+      if (lang === 'MSA') expect(T('mobFlashHex').replace(/[\u2066-\u2069]/g, '')).toBe('رفع ملف .HEX');
+      if (lang === 'AR') expect(T('mobFlashHex').replace(/[\u2066-\u2069]/g, '')).toBe('ارفع ملف .HEX');
     });
     if (lang === 'MSA') it('MSA words of this panel pass the Egyptian-only list', () => {
-      for (const k of ['mobTabCircuit', 'mobTabCode', 'mobTabConsole', 'mobTabInspector', 'mobTabTools', 'mobNoComp', 'mobNoCompHint', 'mobFetchDatasheet', 'mobDatasheets', 'mobAiStudio', 'barDatasheet'] as const) expect(T(k), k).not.toMatch(EGYPTIAN_ONLY);
+      for (const k of ['mobTabCircuit', 'mobTabCode', 'mobTabConsole', 'mobTabInspector', 'mobTabTools', 'mobNoComp', 'mobNoCompHint', 'mobFetchDatasheet', 'mobDatasheets', 'mobAiStudio', 'barDatasheet', 'mobToolsTitle', 'mobTour', 'mobAddPartBoard', 'mobWifiMqtt', 'mobRadio', 'mobNoise', 'mobShare', 'mobRecord', 'mobSaveSnap', 'mobExportTcs', 'mobExportBom', 'mobInstallApp', 'mobBackCanvas'] as const) expect(T(k), k).not.toMatch(EGYPTIAN_ONLY);
     });
   });
 }
