@@ -1977,6 +1977,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Figure 2 (Pico 2 pinout, pins 1 to 40, LED on GP25), feature list (4 MB flash, 520 kB SRAM, 150 MHz). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "NodeMCU DevKit v1.0 schematic (nodemcu/nodemcu-devkit-v1.0)",
+      "url": "https://github.com/nodemcu/nodemcu-devkit-v1.0/raw/master/NODEMCU_DEVKIT_V1.0.PDF",
+      "licence": "MIT",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Vendor schematic, ver 1.0 25/01/2015, in a repo under the MIT licence (LICENSE: Copyright (c) 2014 NODE MCU TEAM, https://raw.githubusercontent.com/nodemcu/nodemcu-devkit-v1.0/master/LICENSE, opened 2026-11-27). Referenced for the pin names and connections only; the PDF is not copied into this repo. Page 5 IO CONN (J1 and J2, 1x15 each), page 2 ESP-12 pin names, page 7 ADC divider R13 220k and R14 100k. Opened 2026-11-27. Referenced not copied."
     }
 
   ]
