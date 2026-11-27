@@ -5408,8 +5408,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === '__slice') {
         const [obj, lo, hi, stp] = args;
-        const isInt = (v: any): boolean => v === undefined || Number.isInteger(v instanceof CChar ? v.num() : v);
-        const iv = (v: any): number | undefined => (v === undefined ? undefined : v instanceof CChar ? v.num() : v);
+        const isInt = (v: any): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v)); // a character or text bound is a TypeError in Python, never a char code
+        const iv = (v: any): number | undefined => (v === undefined ? undefined : v);
         const src = isPyList(obj) ? obj : typeof obj === 'string' ? obj : obj instanceof CChar ? String.fromCharCode(obj.num()) : undefined;
         if (src === undefined) return this.libcFail('slice', 'only a list or a text can be sliced here; an empty text was returned', '');
         if (![lo, hi, stp].every(isInt)) return this.libcFail('slice', 'slice bounds must be whole numbers (TypeError in MicroPython); an empty result was returned', typeof src === 'string' ? '' : mkList([]));

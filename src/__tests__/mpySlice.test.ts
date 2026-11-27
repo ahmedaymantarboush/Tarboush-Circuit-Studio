@@ -56,6 +56,12 @@ const GOOD: Array<[string, string[]]> = [
   ["a=[1,2,3]\nn=0\nwhile n<len(a[:]):\n    n+=1\nprint(n)", ["3"]],
 ];
 const LOUD: Array<[string, RegExp]> = [
+  ["a=[1,2,3]\nprint(a['a':])", /whole numbers/],
+  ["a=[1,2,3]\nprint(a[:'a'])", /whole numbers/],
+  ["a=[1,2,3]\nprint(a[::'a'])", /whole numbers/],
+  ["s='hello'\nprint(s['e':])", /whole numbers/],
+  ["s='hello'\nc='e'\nprint(s[c:])", /whole numbers/],
+  ["a=[1,2,3]\nprint(a['ab':])", /whole numbers/],
   ["print('{}'.format('xy')[1:])", /Python limit/],
   ["a=[1,2,3]\nfor v in a[1:]:\n    print(v)", /for loop over/],
   ["a=[1,2,3]\nfor v in a[::-1]:\n    print(v)", /for loop over/],
