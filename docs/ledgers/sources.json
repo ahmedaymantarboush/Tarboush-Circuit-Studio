@@ -1889,6 +1889,30 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Figure 2 pinout (pins 1 to 40 with GP numbers and default UART, I2C, SPI, ADC functions), section 2.1 text (VBUS 40, VSYS 39, 3V3_EN 37, 3V3 36, ADC_VREF 35, AGND 33, RUN 30; GPIO23, 24, 25, 29 are used on board and not on the header), for rp2040-pico. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Mega 2560 Rev3 datasheet A000067",
+      "url": "https://docs.arduino.cc/resources/datasheets/A000067-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 5.1 analog header pins 1 to 24 (NC, IOREF, Reset, +3V3, +5V, GND, GND, VIN, A0 to A15), 5.2 digital header (D21, D20, AREF, GND, D13 to D0, D14 to D21), 5.5 and 5.6 D22 to D53 left and right columns (+5V, GND), '15 PWM Output', for arduino-mega. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino Mega 2560 Rev3 full pinout (A000067)",
+      "url": "https://docs.arduino.cc/resources/pinouts/A000067-full-pinout.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing (last update 16/12/2020): ATmega2560 port names for D0 to D21 and A0 to A15, LED_BUILTIN on PB7, VIN 6 to 20 V, max 20 mA per I/O pin. The drawing does not show the D22 to D53 header. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ArduinoCore-avr mega variant pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/variants/mega/pins_arduino.h",
+      "licence": "third-party-unlicensed",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Official Arduino AVR core variant file, read for digital_pin_to_port_PGM: the port and bit of Arduino pin 0 to 69 (D22 to D29 PA0 to PA7, D30 to D37 PC7 to PC0, D38 PD7, D39 to D41 PG2 to PG0, D42 to D49 PL7 to PL0, D50 to D53 PB3 to PB0). Licence of the file was not checked, so recorded as unlicensed idea reference. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
