@@ -1,5 +1,5 @@
 // BBC micro:bit edge connector, from the micro:bit "Edge connector and pinout" page (opened 2026-11-26): table 1 is the V2 board
-// (nRF52833, MCU pins P0.xx and P1.xx), table 2 is the V1 board (nRF51822). Table order is inferred from the pin names:
+// (nRF52833, MCU pins P0.xx and P1.xx), table 2 is the V1 board (nRF51822). The page labels the tables with V2 and V1 tabs (V2 first):
 // only the nRF52833 has a port 1.
 import { describe, expect, it } from 'vitest';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
