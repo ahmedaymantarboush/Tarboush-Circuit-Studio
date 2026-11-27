@@ -130,6 +130,11 @@ describe('passive piezo display state follows an alternating drive', () => {
       [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['b', '+']), wire('5', ['b', '-'], ['q', 'C']), wire('6', ['uno', 'D10'], ['rl', 'A']), wire('7', ['rl', 'B'], ['g', 'GND'])]);
     expect(frames(p, rep({ 'uno:D9': level(true), 'uno:D10': pwm(0.5) }, 5)).active).toBe(false);
   });
+  it.fails('KNOWN LIMIT (documented in the card): a piezo from the transistor collector node (pull-up load net) to GND toggles 0/5 V in reality but reads silent, no fault; flip to it() when the model follows it', () => {
+    const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'rl', kind: 'resistor', props: { resistance: 1000 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
+      [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['rl', 'A']), wire('5', ['rl', 'B'], ['q', 'C']), wire('6', ['q', 'C'], ['b', '+']), wire('7', ['b', '-'], ['g', 'GND'])]);
+    expect(frames(p, rep({ 'uno:D9': pwm(0.5) }, 5)).active).toBe(true);
+  });
   it('a switched piezo whose on-state voltage is under 1.5 V (1.15 V from a 10k / 3k divider) stays silent', () => {
     const p = project([{ id: 'v', kind: 'power-5v' }, { id: 'g', kind: 'power-gnd' }, { id: 'rb', kind: 'resistor', props: { resistance: 1000 } }, { id: 'ra', kind: 'resistor', props: { resistance: 10000 } }, { id: 'rc', kind: 'resistor', props: { resistance: 3000 } }, { id: 'q', kind: 'bjt-2n2222' }, { id: 'b', kind: 'buzzer-passive' }],
       [wire('1', ['uno', 'D9'], ['rb', 'A']), wire('2', ['rb', 'B'], ['q', 'B']), wire('3', ['q', 'E'], ['g', 'GND']), wire('4', ['v', 'OUT'], ['ra', 'A']), wire('5', ['ra', 'B'], ['b', '+']), wire('6', ['b', '+'], ['rc', 'A']), wire('7', ['rc', 'B'], ['g', 'GND']), wire('8', ['b', '-'], ['q', 'C'])]);
