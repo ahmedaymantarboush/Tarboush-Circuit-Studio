@@ -1809,6 +1809,22 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Third-party site, not Raspberry Pi. Read for the full 1 to 40 pin order, names and I2C0/I2C1, SPI0, UART0, PWM0 functions; corroborates the pin table. Used for rpi-3b, rpi-4b, rpi-5 and rpi-zero-2w. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ATmega16A datasheet (Microchip, Atmel-8154)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-8154-8-bit-AVR-ATmega16A_Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 1 Pin Configurations, Figure 1-1 PDIP pins 1 to 40 with alternate functions, for atmega16a-dip40. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ATmega32A datasheet (Microchip, DS40002072A)",
+      "url": "https://www.microchip.com/content/dam/mchp/documents/OTH/ProductDocuments/DataSheets/ATmega32A-DataSheet-Complete-DS40002072A.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 1 Pin Configurations, Figure 1-1 PDIP pins 1 to 40 with alternate functions, for atmega32a-dip40. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
