@@ -11,7 +11,7 @@ function run(code: string, ms = 400, events?: any[], names?: string[]): string {
     fileGroups: { g: [{ name: 'main.c', content: code }] } as never, components: [], wires: [], activeBoardId: 'esp32-devkit-v1',
   } as never;
   const eng = new SimulationEngine(proj);
-  eng.step(ms);
+  for (let i = 0; i < 10; i++) eng.step(ms / 10); // a task made in one step starts in the next
   if (names) for (const sn of eng.getCpuSnapshots() as any[]) if (sn.currentTask) names.push(sn.currentTask);
   if (events) events.push(...eng.getProtocolEvents());
   return eng.getSerialLogs()['esp32-devkit-v1'] ?? '';
@@ -72,5 +72,68 @@ void app_main(void) { xTaskCreate(w, "w", 2048, NULL, 1, NULL); }`, 600);
 void w(void *p) { while (1) { printf("RUN\\n"); vTaskDelay(pdMS_TO_TICKS(100)); } }
 void app_main(void) { int r = xTaskCreate(&w, "my_worker", 2048, NULL, 1, NULL); if (r == 1) printf("CREATED\\n"); }`, 400, undefined, names);
     expect(log).toContain('RUN'); expect(log).toContain('CREATED'); expect(names).toContain('my_worker');
+  });
+});
+
+// ---- Bounds: a task that makes more tasks must not make one step unbounded or the task list grow without limit. All runs are finite. ----
+function engineFor(code: string): { eng: SimulationEngine; runner: any; ev: any[] } {
+  const proj: TcsProject = {
+    format: 'tarboush-project', version: 1, exportedAt: new Date().toISOString(), name: 'rtos',
+    boards: [{ id: 'esp32-devkit-v1', boardKind: 'esp32-devkit-v1', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'espidf', serialBaudRate: 115200, libraries: [] } as never],
+    fileGroups: { g: [{ name: 'main.c', content: code }] } as never, components: [], wires: [], activeBoardId: 'esp32-devkit-v1',
+  } as never;
+  const eng = new SimulationEngine(proj);
+  eng.step(1); // creates the runner
+  return { eng, runner: (eng as any).runners.get('esp32-devkit-v1'), ev: [] };
+}
+const live = (r: any): number => r.tasks.filter((t: any) => !t.finished).length;
+
+describe('FreeRTOS task creation is bounded', () => {
+  it('a hard cap on live tasks: the extra creations fail with pdFAIL (0) and one Sim notice', () => {
+    const { eng, runner } = engineFor(HEAD + `
+void w(void *p) { while (1) { vTaskDelay(pdMS_TO_TICKS(100)); } }
+void app_main(void) { int fails = 0; for (int i = 0; i < 40; i++) { if (xTaskCreate(w, "w", 2048, NULL, 1, NULL) != 1) fails++; } printf("FAILS=%d\\n", fails); while (1) { vTaskDelay(pdMS_TO_TICKS(100)); } }`);
+    expect(eng.getSerialLogs()['esp32-devkit-v1']).toContain('FAILS=9'); // 32 live tasks in all, app_main being one of them
+    expect(live(runner)).toBe(32);
+    const n = eng.getProtocolEvents().filter((e: any) => /xTaskCreate/.test(e.summary) && /too many tasks/.test(e.summary));
+    expect(n).toHaveLength(1);
+  });
+  it('a task that makes two copies of itself and returns: the task list stays under the cap and finished records are reclaimed', () => {
+    const { eng, runner } = engineFor(HEAD + `
+void sp(void *p) { xTaskCreate(sp, "s", 2048, NULL, 1, NULL); xTaskCreate(sp, "s", 2048, NULL, 1, NULL); }
+void app_main(void) { xTaskCreate(sp, "s", 2048, NULL, 1, NULL); }`);
+    let max = 0;
+    for (let i = 0; i < 60; i++) { eng.step(1); max = Math.max(max, live(runner), runner.tasks.length); }
+    expect(max).toBeLessThanOrEqual(32);
+    expect(eng.getProtocolEvents().some((e: any) => /too many tasks/.test(e.summary))).toBe(true);
+  });
+  it('a 200-link chain (each task makes the next and returns) advances one link per step, not all in one step', () => {
+    const { eng, runner } = engineFor(HEAD + `
+void chain(void *p) { int n = (int)p; printf("C%d\\n", n); if (n < 200) xTaskCreate(chain, "c", 2048, (void *)(n + 1), 1, NULL); }
+void app_main(void) { xTaskCreate(chain, "c", 2048, (void *)0, 1, NULL); }`);
+    for (let i = 0; i < 4; i++) runner.step(1);
+    const runs = (eng.getSerialLogs()['esp32-devkit-v1'].match(/C\d+/g) ?? []).length;
+    expect(runs).toBeGreaterThanOrEqual(1); expect(runs).toBeLessThanOrEqual(4);
+  });
+  it('the total work of one step is shared by all tasks: 20 busy tasks cannot cost 20 full budgets', () => {
+    const { runner } = engineFor(HEAD + `
+volatile int counter = 0;
+void busy(void *p) { while (1) { counter++; } }
+void app_main(void) { for (int i = 0; i < 20; i++) xTaskCreate(busy, "b", 2048, NULL, 1, NULL); }`);
+    runner.step(1); // the busy tasks exist now
+    const before = runner.getDebugSnapshot().cycles;
+    runner.step(1);
+    const used = runner.getDebugSnapshot().cycles - before;
+    expect(used).toBeGreaterThan(0);
+    expect(used).toBeLessThanOrEqual(12 * 36000);
+  });
+  it('a busy task does not starve the tasks after it for ever (the next step resumes where the budget ran out)', () => {
+    const { eng, runner } = engineFor(HEAD + `
+volatile int counter = 0;
+void busy(void *p) { while (1) { counter++; } }
+void last(void *p) { printf("LAST\\n"); while (1) { vTaskDelay(pdMS_TO_TICKS(100)); } }
+void app_main(void) { for (int i = 0; i < 12; i++) xTaskCreate(busy, "b", 2048, NULL, 1, NULL); xTaskCreate(last, "l", 2048, NULL, 1, NULL); }`);
+    for (let i = 0; i < 6; i++) runner.step(1);
+    expect(eng.getSerialLogs()['esp32-devkit-v1']).toContain('LAST');
   });
 });

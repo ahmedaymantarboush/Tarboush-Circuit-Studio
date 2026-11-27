@@ -116,12 +116,18 @@ interface TaskFrame {
   loopPhase?: 'cond' | 'body' | 'post';
 }
 
+/** Hard limits for source-mode FreeRTOS: live tasks, and the work all tasks share in one step (a task that makes tasks cannot make one step unbounded). */
+const MAX_LIVE_TASKS = 32;
+const STEP_OP_BUDGET = 36000;
+
 interface CooperativeTask {
   name: string;
   stack: TaskFrame[];
   sleepUntilMs: number;
   finished: boolean;
   returnValue?: any;
+  /** Made by xTaskCreate: its finished record is reclaimed at the end of the step. */
+  spawned?: boolean;
 }
 
 /**
@@ -2461,6 +2467,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private overloads = new Map<string, Array<{ params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean; retTy?: ValKind; body: StmtNode[] }>>();
   private globalScope = new Map<string, any>();
   private tasks: CooperativeTask[] = [];
+  private taskCapSaid = false;
+  /** Where the next step starts when the shared budget ran out before every task had run. */
+  private taskResume = 0;
   private pinDrives: Record<string, McuPinDriveState> = {};
   private simTimeMs = 0;
   private cycleCount = 0;
@@ -3937,14 +3946,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.pollInterrupts();
 
     // Sync AVR bare-metal DDRx/PORTx registers if modified directly in code
-    for (const task of this.tasks) {
+    // A snapshot: tasks made during this step start in the next one. All tasks share one op budget; if it runs out, the next step resumes at the first task that did not run.
+    const snapshot = this.tasks.slice();
+    const start = this.taskResume < snapshot.length ? this.taskResume : 0;
+    let budget = STEP_OP_BUDGET;
+    this.taskResume = 0;
+    for (let k = 0; k < snapshot.length; k++) {
+      const task = snapshot[(start + k) % snapshot.length];
       if (task.finished) continue;
       if (this.simTimeMs < task.sleepUntilMs) continue;
+      if (budget <= 0) { this.taskResume = (start + k) % snapshot.length; break; }
 
       let ops = 0;
       try {
-        while (!task.finished && ops < maxOpsPerTick) {
+        while (!task.finished && ops < maxOpsPerTick && budget > 0) {
           ops++;
+          budget--;
           this.cycleCount += 12;
           const done = this.stepTaskOnce(task);
           if (done) {
@@ -3989,6 +4006,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
       }
     }
+
+    // Finished records of tasks made by xTaskCreate are dropped so a task that keeps making short tasks cannot grow the list.
+    if (this.tasks.some((t) => t.spawned && t.finished)) this.tasks = this.tasks.filter((t) => !(t.spawned && t.finished));
 
     // Also update AVR / STM32 bare-metal port registers if mutated in globalScope
     this.syncBareMetalRegisters();
@@ -5164,9 +5184,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${fnName}(): the task function ${fnArg} is not defined in this project`, detail: 'No task was started. A C build would fail to link this call.' });
             return 0;
           }
+          if (this.tasks.filter((t) => !t.finished).length >= MAX_LIVE_TASKS) {
+            // Like FreeRTOS out of heap: the call fails (pdFAIL = 0) and the program can see it.
+            if (!this.taskCapSaid) {
+              this.taskCapSaid = true;
+              this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${fnName}(): too many tasks, creation refused`, detail: `The simulator keeps at most ${MAX_LIVE_TASKS} live tasks (a generic-model limit; a real chip is limited by heap). The call returned 0 (pdFAIL).` });
+            }
+            return 0;
+          }
           const local = new Scope();
           this.bindParams(fn, local, [args[3] ?? 0]);
-          this.tasks.push({ name: String(args[1] ?? fnArg), stack: [{ stmts: fn.body, ip: 0, scope: local }], sleepUntilMs: this.simTimeMs, finished: false });
+          this.tasks.push({ name: String(args[1] ?? fnArg), stack: [{ stmts: fn.body, ip: 0, scope: local }], sleepUntilMs: this.simTimeMs, finished: false, spawned: true });
           return 1;
         }
       }
