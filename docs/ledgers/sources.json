@@ -2121,6 +2121,38 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "States: \"This work (product documents, tutorials and associated images) are licensed under a Creative Commons Attribution-ShareAlike 4.0 International License.\" The same page puts the demo software and code examples under MIT and says third-party datasheets and images keep their own licences; the wiki repository GPL/MIT terms are separate and are not what the pages are under. Recorded so the eight Seeed sources on the XIAO cards carry the right licence. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Arduino UNO R4 WiFi datasheet (ABX00087)",
+      "url": "https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "24 pages, opened 2026-11-27. Read: RA4M1 operating voltage fixed at 5 V (ESP32-S3 3.3 V); section 12.1 JANALOG pins 1 to 14 (BOOT, IOREF, Reset, +3V3, +5V, GND, GND, VIN, A0 DAC, A1 OPAMP+, A2 OPAMP-, A3 OPAMPOut, A4 SDA, A5 SCL); section 12.2 JDIGITAL pins 1 to 18 (SCL, SDA, AREF, GND, D13 to D0; PWM on D11, D10, D9, D6, D5, D3); A4 and A5 are the main I2C bus. Referenced not copied."
+    },
+    {
+      "name": "Arduino UNO R4 WiFi full pinout (ABX00087)",
+      "url": "https://docs.arduino.cc/resources/pinouts/ABX00087-full-pinout.pdf",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Pinout drawing page 1 of 4 (last update 23 Apr 2025), rendered and read: RA4M1 port of each pin (A0 P014 AN009 with DAC, A1 P000, A2 P001, A3 P002, A4 P101 SDA1, A5 P100 SCL1; D0 P301, D1 P302, D2 P104, D3 P105, D4 P106, D5 P107, D6 P111, D7 P112, D8 P304, D9 P303, D10 P103, D11 P411, D12 P410, D13 P102, D18/SDA P101, D19/SCL P100); Qwiic on IIC0 P400 and P401 at 3.3 V; ESP32-S3 header. Opened 2026-11-27. Page 1 footer: this work is licensed under CC BY-SA 4.0 (Creative Commons Attribution-ShareAlike 4.0 International). Reference only, no copy bundled."
+    },
+    {
+      "name": "ArduinoCore-renesas UNOWIFIR4 pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-renesas/main/variants/UNOWIFIR4/pins_arduino.h",
+      "licence": "MIT",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Repo LICENSE read: MIT License, Copyright 2022-2023 Arduino SA. Read for the core numbers: A0 to A5 = 14 to 19, DAC = A0, 20 digital pins, 6 analog inputs, LED_BUILTIN. Nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "ArduinoCore-renesas analog.cpp",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-renesas/main/cores/arduino/analog.cpp",
+      "licence": "MIT",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Repo LICENSE read: MIT License. Read for one fact: static int _analogRequestedReadResolution = 10 (analogRead scales the fixed hardware resolution to the requested one, default 10 bits). Nothing copied. Opened 2026-11-27."
     }
   ]
 }
