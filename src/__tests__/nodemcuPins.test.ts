@@ -73,7 +73,7 @@ describe('NodeMCU DevKit v1.0 header (schematic page 5, J1 and J2)', () => {
     const n = (id: string) => String(def.pins.find((p: any) => p.id === id).strappingNote ?? '');
     expect(n('GPIO0')).toMatch(/strapping/i);
     expect(n('GPIO2')).toMatch(/strapping/i);
-    expect(n('GPIO15')).toBe('');
+    expect(n('GPIO15')).toMatch(/LOW/);
   });
   it('the on-board LED stays on GPIO2 (schematic: GPIO2 / TXD1 pin D4)', () => {
     expect(def.builtInLedGpio).toBe(2);
@@ -86,7 +86,7 @@ describe('NodeMCU behaviour before and after the layout change (regression guard
       [{ id: 'pot', kind: 'potentiometer', x: 300, y: 0, props: { position: 0.5 } }],
       [wire('a', ['b', '3V3'], ['pot', 'VCC']), wire('c', ['b', 'GND'], ['pot', 'GND']), wire('d', ['b', 'A0'], ['pot', 'SIG'])]);
     const v = Number(out.split(/\r?\n/).filter(Boolean)[0]);
-    expect(v).toBeGreaterThan(505); expect(v).toBeLessThan(518);
+    expect(v).toBe(527); // changed from 505..518: R13/R14 divider and 1.0 V ADC range modelled (nodemcuAdcDivider.test.ts)
   });
   it('an I2C scan finds a DS3231 on GPIO4 (SDA) / GPIO5 (SCL)', () => {
     const { out } = run('#include <Wire.h>\nvoid setup() { Serial.begin(9600); Wire.begin(); for (int a = 1; a < 127; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { Serial.print("found 0x"); Serial.println(a, HEX); } } }\nvoid loop(){}',

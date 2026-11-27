@@ -21,13 +21,15 @@ Left column is J1 and right column is J2, each in pin order, 30 pins. Before thi
 ## Test cases
 
 - `src/__tests__/nodemcuPins.test.ts`: J1 and J2 order, 30 pins with the old ids kept, the D labels, GPIO numbers, bus pin types, passive pins, supplies and four grounds, the LED, and a before-and-after guard: analogRead(A0), I2C scan (DS3231 on GPIO4 and GPIO5), Serial, analogWrite and digitalWrite, the 3V3 pins and VIN through the solver with every GND pin as return, and this card and its ledger source.
+- `src/__tests__/nodemcuAdcDivider.test.ts`: the declared divider, clipping at 3.3 V, 527 at half travel, 264 at a quarter, the D1 mini unchanged, the GPIO15 note. The A0 expectations in nodemcuPins.test.ts and analogRead.test.ts changed from 505..518 to 527.
 - `src/__tests__/d1MiniPins.test.ts` (existing, unchanged): the NodeMCU still has GPIO9, GPIO10, RSV and EN.
 
 ## Known limits
 
 - UNVERIFIED: the schematic does not print GPIO numbers for SD_D1, SD_CMD, SD_D0, SD_CLK (it shows SPI_INT, SPI_MOSI, SPI_MISO, SPI_CLK), so those four pins are passive, not gpio.
 - UNVERIFIED: which edge of a real board J1 and J2 sit on, and the USB end. The schematic is not a board drawing.
-- Not modelled: the A0 header pin goes through a divider (R13 220k to the ADC pin, R14 100k to ground, page 7), so the real header A0 reads 100/320 of its voltage; the catalog A0 pin still goes straight to the ADC and the raw ADC header pin is passive. The existing analogRead tests keep their behaviour.
+- Modelled: header A0 goes through R13 220k and R14 100k (schematic page 7), so the ADC node sees 100/320 of the pin voltage, and the ESP8266EX TOUT range is 0 to 1.0 V (datasheet 4.9, https://www.espressif.com/sites/default/files/documentation/0a-esp8266ex_datasheet_en.pdf). 3.3 V at A0 therefore clips at 1023 and the 3.3 V half point reads 527. The source is treated as ideal: the 320 kohm load is not fed back into the net, so a high-impedance source reads low. The raw ADC header pin is still passive. The Wemos D1 mini keeps its older VDD-linear behaviour (its own schematic shows the same 220k/100k, not changed here).
+- GPIO15 carries a strapping note (schematic page 2: GPIO15 must keep LOW on every boot, reset and wakeup).
 - Not modelled: the USB-UART bridge, auto-program circuit, reset and flash keys, power regulator (page 3, 4, 6).
 - The schematic is the vendor design from 2015. Clone boards (Amica, Lolin V3, CH340 variants) differ and are not covered.
 - Windows and macOS are unverified.

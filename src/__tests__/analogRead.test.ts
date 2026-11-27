@@ -98,7 +98,7 @@ describe('analogRead regressions (QA): A4/A5, Mega A6..A15, Pico, ESP8266', () =
   it('ESP8266: analogRead(A0) and analogRead(0) read the 10 bit ADC; other pins are digitalRead * 1023 with no notice', () => {
     const r = run('esp8266-nodemcu', 'Serial.println(analogRead(A0)); Serial.println(analogRead(0)); Serial.println(analogRead(5));', 'A0', '3V3');
     expect(r.notices).toEqual([]);
-    expect(r.out[0]).toBeGreaterThan(505); expect(r.out[0]).toBeLessThan(518);
+    expect(r.out[0]).toBe(527); // NodeMCU divider 220k/100k and 1.0 V range: 1.65 V * 100/320 / 1.0 V
     expect(r.out[1]).toBe(r.out[0]);
     expect(r.out[2]).toBe(0);
   });
