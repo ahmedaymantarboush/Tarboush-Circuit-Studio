@@ -95,9 +95,12 @@ export class Ds3231 implements I2cDevice {
   private ptr = 0;
   private time: Date;
   private subMs = 0;
+  /** The day-of-week register (1-7): user-defined numbering, it only counts up at midnight (datasheet page 11). Starts as Sunday = 1. */
+  private dow: number;
 
   constructor(startTime: Date, private temperatureC: () => number, private supply: () => boolean = () => true) {
     this.time = new Date(startTime);
+    this.dow = this.time.getUTCDay() + 1;
     this.regs[0x0e] = 0x1c; // control: INTCN=1, RS2=RS1=1
     this.regs[0x0f] = 0x88; // status: OSF=1 until the time is set, EN32kHz=1
     this.sync();
@@ -115,11 +118,13 @@ export class Ds3231 implements I2cDevice {
     this.subMs = this.subMs % 1000;
     if (whole > 0) {
       const from = Math.floor(this.time.getTime() / 1000);
+      const dowFrom = this.dow;
       this.time = new Date((from + whole) * 1000);
+      this.dow = (((dowFrom - 1 + Math.floor((from + whole) / 86400) - Math.floor(from / 86400)) % 7) + 7) % 7 + 1;
       this.sync();
       // Alarms are tested on every once-per-second update, so a match anywhere inside the step sets the flag. This is worked out arithmetically (no walk per second).
-      if (this.alarmMatchesIn(0x07, true, from, from + whole)) this.regs[0x0f] |= 0x01; // A1F
-      if (this.alarmMatchesIn(0x0b, false, from, from + whole)) this.regs[0x0f] |= 0x02; // A2F
+      if (this.alarmMatchesIn(0x07, true, from, from + whole, dowFrom)) this.regs[0x0f] |= 0x01; // A1F
+      if (this.alarmMatchesIn(0x0b, false, from, from + whole, dowFrom)) this.regs[0x0f] |= 0x02; // A2F
     }
   }
 
@@ -128,7 +133,7 @@ export class Ds3231 implements I2cDevice {
    * Is there a second in (fromS, toS] (Unix seconds) at which the alarm matches? Days are scanned for at most 366 of them: every alarm repeats within a year, so a longer step
    * cannot contain a match that the first 366 days do not.
    */
-  private alarmMatchesIn(base: number, hasSeconds: boolean, fromS: number, toS: number): boolean {
+  private alarmMatchesIn(base: number, hasSeconds: boolean, fromS: number, toS: number, dowFrom: number): boolean {
     const r = this.regs;
     const range = (n: number, ok: (v: number) => boolean) => Array.from({ length: n }, (_, v) => v).filter(ok);
     let i = base;
@@ -145,7 +150,7 @@ export class Ds3231 implements I2cDevice {
     for (let day = firstDay; day <= lastDay; day++) {
       const d = new Date(day * 86400000);
       // day/date: bit 6 = DY/DT, 1 = day of week (1-7, the clock's own day register), 0 = date of month
-      if (!(dd & 0x80) && (dd & 0x40 ? (dd & 0x0f) !== d.getUTCDay() + 1 : fromBcd(dd & 0x3f) !== d.getUTCDate())) continue;
+      if (!(dd & 0x80) && (dd & 0x40 ? (dd & 0x0f) !== ((dowFrom - 1 + day - Math.floor(fromS / 86400)) % 7 + 7) % 7 + 1 : fromBcd(dd & 0x3f) !== d.getUTCDate())) continue;
       for (const h of hours) for (const m of mins) for (const sec of secs) {
         const t = day * 86400 + h * 3600 + m * 60 + sec;
         if (t > fromS && t <= toS) return true;
@@ -159,7 +164,7 @@ export class Ds3231 implements I2cDevice {
     this.regs[0] = toBcd(t.getUTCSeconds());
     this.regs[1] = toBcd(t.getUTCMinutes());
     this.regs[2] = toBcd(t.getUTCHours()); // 24-hour mode (bit 6 = 0)
-    this.regs[3] = t.getUTCDay() + 1; // 1..7
+    this.regs[3] = this.dow; // 1..7, user-defined numbering
     this.regs[4] = toBcd(t.getUTCDate());
     this.regs[5] = toBcd(t.getUTCMonth() + 1) | (t.getUTCFullYear() >= 2100 ? 0x80 : 0);
     this.regs[6] = toBcd(t.getUTCFullYear() % 100);
@@ -181,6 +186,7 @@ export class Ds3231 implements I2cDevice {
       } else if (r <= 0x0e || r === 0x10) {
         this.regs[r] = b;
       }
+      if (r === 3 && b >= 1 && b <= 7) this.dow = b; // illogical values (0, 8-255) are ignored: the sheet calls that undefined
       if (r <= 6) timeWritten = true;
       this.ptr = (this.ptr + 1) % 0x13;
     }

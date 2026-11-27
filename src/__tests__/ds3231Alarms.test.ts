@@ -117,3 +117,23 @@ describe('Long and invalid steps stay bounded and keep intermediate matches', ()
     expect(status(a) & 1).toBe(status(b) & 1); expect(status(a) & 1).toBe(1);
   });
 });
+
+describe('Day-of-week register is the one the program wrote (user-defined numbering)', () => {
+  // RTClib numbers Monday = 1: Friday is 5. The chip only counts the register up at midnight and wraps 7 to 1.
+  const setMon1 = (iso: string, dow: number) => { const d = mk(iso); const t = new Date(iso);
+    d.write([0x00, bcd(t.getUTCSeconds()), bcd(t.getUTCMinutes()), bcd(t.getUTCHours()), dow, bcd(t.getUTCDate()), bcd(t.getUTCMonth() + 1), bcd(t.getUTCFullYear() % 100)]); return d; };
+  it('with Monday = 1, an alarm on day 6 fires at midnight after Friday (5) and an alarm on day 7 does not', () => {
+    const six = setMon1('2026-11-27T23:59:58Z', 5); setA1(six, bcd(0), bcd(0), bcd(0), 0x40 | 6); run(six, 2); expect(status(six) & 1).toBe(1);
+    const seven = setMon1('2026-11-27T23:59:58Z', 5); setA1(seven, bcd(0), bcd(0), bcd(0), 0x40 | 7); run(seven, 2); expect(status(seven) & 1).toBe(0);
+  });
+  it('the register counts up at midnight, wraps 7 to 1, and a long step moves it by the days crossed', () => {
+    const d = setMon1('2026-11-29T23:59:58Z', 7); run(d, 2); d.write([0x03]); expect(d.read(1)[0]).toBe(1);
+    const e = setMon1('2026-11-27T12:00:00Z', 5); e.tick(10 * 86400 * 1000); e.write([0x03]); expect(e.read(1)[0]).toBe(1 + ((5 - 1 + 10) % 7)); // 5 + 10 days = 15 -> 1
+  });
+  it('a long step honours the written numbering for an alarm in the middle of it', () => {
+    const d = setMon1('2026-11-27T10:00:00Z', 5); setA2(d, bcd(0), bcd(8), 0x40 | 1); d.tick(5 * 86400 * 1000); expect(status(d) & 2).toBe(2); // day 1 = Monday 8:00 on Nov 30
+  });
+  it('an illogical day value (0 or 8) is ignored', () => {
+    const d = mk(); d.write([0x03, 0]); d.write([0x03]); expect(d.read(1)[0]).toBe(6); d.write([0x03, 8]); d.write([0x03]); expect(d.read(1)[0]).toBe(6);
+  });
+});
