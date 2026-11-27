@@ -325,6 +325,7 @@ const nrfFeatherLayout = dualHeaderPins(
     { id: 'D24', label: 'MISO/P0.15', type: 'spi_miso', gpio: 24 },
     { id: 'D1', label: 'RX/P0.24', type: 'uart_rx', gpio: 1 },
     { id: 'D0', label: 'TX/P0.25', type: 'uart_tx', gpio: 0 },
+    { id: 'D2', label: 'D2/P0.10 (NFC2)', type: 'gpio', gpio: 2 },
   ],
   [
     { id: 'VBAT', label: 'VBAT', type: 'vcc' },
@@ -2430,7 +2431,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['arduino', 'micropython', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://infocenter.nordicsemi.com/pdf/nRF52840_PS_v1.7.pdf',
-    specs: { CPU: 'ARM Cortex-M4F', Radio: 'BLE 5 / Thread / Zigbee', Flash: '1 MB', 'Pinout source': 'Adafruit core variant.h/variant.cpp: Arduino pin numbers, nRF port pins, A0-A5 = 14-19, I2C 22/23, SPI 24-26, Serial1 0/1, LED_BUILTIN 3 (red LED, P1.15, not on a header). UNVERIFIED: header edge order and exact header pin count (pinout page is a graphic). Not on a header and not modelled: D2 (NFC), D4 blue LED, D7 button, D8 NeoPixel, QSPI flash' },
+    specs: { CPU: 'ARM Cortex-M4F', Radio: 'BLE 5 / Thread / Zigbee', Flash: '1 MB', 'Pinout source': 'Adafruit core variant.h/variant.cpp: Arduino pin numbers, nRF port pins, A0-A5 = 14-19, I2C 22/23, SPI 24-26, Serial1 0/1, LED_BUILTIN 3 (red LED, P1.15, not on a header). Header edge order and the 16 + 12 header pins from the official Adafruit pinout PDF (Adafruit nRF52840 Feather pinout.pdf in the Adafruit PCB repo, opened 2026-11-27); D2 (P0.10, NFC2) is the last left pin. UNVERIFIED: the NFC use of D2 (the board ships it as GPIO). Not on a header and not modelled: D4 blue LED, D7 button, D8 NeoPixel, QSPI flash' },
     pins: nrfFeatherLayout.pins,
     hasBle: true,
     hasUsb: true,

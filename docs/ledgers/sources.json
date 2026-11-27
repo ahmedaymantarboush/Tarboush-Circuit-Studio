@@ -1405,26 +1405,26 @@
     {
       "name": "Adafruit nRF52 Arduino core, feather_nrf52840_express variant.h",
       "url": "https://raw.githubusercontent.com/adafruit/Adafruit_nRF52_Arduino/master/variants/feather_nrf52840_express/variant.h",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "A0..A5 = 14..19, Serial1 RX 1 / TX 0, SPI 24/25/26, I2C 22/23, LED_BUILTIN = 3, NeoPixel 8, button 7. Opened 2026-11-26. Referenced not copied."
+      "notes": "A0..A5 = 14..19, Serial1 RX 1 / TX 0, SPI 24/25/26, I2C 22/23, LED_BUILTIN = 3, NeoPixel 8, button 7. Opened 2026-11-26. Licence checked: the file header is the GNU LGPL 2.1 or later, so it is idea reference only. Referenced not copied."
     },
     {
       "name": "Adafruit nRF52 Arduino core, feather_nrf52840_express variant.cpp",
       "url": "https://raw.githubusercontent.com/adafruit/Adafruit_nRF52_Arduino/master/variants/feather_nrf52840_express/variant.cpp",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "LGPL-2.1-or-later",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "g_ADigitalPinMap: Arduino pin number to nRF port pin (D13 = P1.09, A0 = P0.04, SDA P0.12, SCL P0.11 ...). Opened 2026-11-26. Referenced not copied."
+      "notes": "g_ADigitalPinMap: Arduino pin number to nRF port pin (D13 = P1.09, A0 = P0.04, SDA P0.12, SCL P0.11 ...). Opened 2026-11-26. Licence checked: the file header is the GNU LGPL 2.1 or later, so it is idea reference only. Referenced not copied."
     },
     {
       "name": "Adafruit Feather nRF52840 pinouts guide",
       "url": "https://learn.adafruit.com/introducing-the-adafruit-nrf52840-feather/pinouts",
-      "licence": "proprietary-own",
-      "use": "datasheet",
+      "licence": "third-party-unlicensed",
+      "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Text only: power pins (3V, Bat, En, USB), A0-A5, any GPIO can be PWM, I2C needs external pullups. The header edge order is a graphic and is not read, so it is UNVERIFIED. Opened 2026-11-26. Referenced not copied."
+      "notes": "Text only: power pins (3V, Bat, En, USB), A0-A5, any GPIO can be PWM, I2C needs external pullups. The header edge order is read from the official pinout PDF (separate entry). Opened 2026-11-26 and 2026-11-27. No licence text found on the page, so it is idea reference only. Referenced not copied."
     },
     {
       "name": "Arduino Nano ESP32 datasheet (ABX00083)",
@@ -2161,6 +2161,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "analogRead behaviour of the SAMD core (Arduino Zero): 'static int _readResolution = 10', 'static int _ADCResolution = 10' and 'static int _writeResolution = 8' (10-bit reads and 8-bit writes by default from a 12-bit ADC, analogReadResolution(12) for the full range), plus the same 'if (ulPin < A0) ulPin += A0;' channel rule the SAM core uses. Recorded for the Due/Zero 10-bit default and for the Arduino Zero card. Licence: the file header is the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing is copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit Feather nRF52840 pinout PDF (Adafruit nRF52 Bluefruit Feather PCB repo)",
+      "url": "https://raw.githubusercontent.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB/master/Adafruit%20Feather%20nRF52840%20pinout.pdf",
+      "licence": "CC-BY-SA (version not stated)",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Official pinout diagram, rendered and read: left header RESET, 3.3V, AREF, GND, A0 to A5, SCK, MOSI, MISO, RX, TX, D2; right header VBAT, EN, VBUS, 13, 12, 11, 10, 9, 6, 5, SCL, SDA, with the nRF port pin and Arduino number of each; off-header pins D3, D4, D7, D8, A6, NFC1. Licence checked: the repository README says Creative Commons Attribution, Share-Alike and points at a license.txt that is not in the repo (version unknown), so it is idea reference only. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
