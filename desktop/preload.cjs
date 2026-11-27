@@ -20,10 +20,11 @@ contextBridge.exposeInMainWorld('tarboushDesktop', {
     request: (p) => ipcRenderer.invoke('ai:request', p),
     cancel: (requestId) => ipcRenderer.invoke('ai:cancel', { requestId }),
   },
-  // Optional esp32sim engine (WASM). Two fixed calls, no arguments; main reads and hash-checks the files itself.
+  // Optional esp32sim engine (WASM). Three fixed calls (status, engine, ESP32-S3 ROM), no arguments; main reads and hash-checks the files itself.
   esp32sim: {
     status: () => ipcRenderer.invoke('esp32sim:status'),
     engine: () => ipcRenderer.invoke('esp32sim:engine'),
+    romS3: () => ipcRenderer.invoke('esp32sim:rom-esp32s3'),
   },
   folder: {
     pick: () => ipcRenderer.invoke('folder:pick'),

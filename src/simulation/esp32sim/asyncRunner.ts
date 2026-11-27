@@ -27,6 +27,8 @@ export interface AsyncEsp32RunnerOptions {
   app: Uint8Array;
   /** esp32sim.wasm bytes for the worker (sent once in init). */
   wasm?: Uint8Array;
+  /** Chip ROM for merged-image kinds (S3); the worker refuses a merged kind without it. */
+  rom?: Uint8Array;
   outputPins?: number[];
   inputPins?: number[];
   vdd?: number;
@@ -85,7 +87,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
     o.port.onerror = (e) => this.fail(new Error(String((e as { message?: string })?.message ?? e).slice(0, MAX_ERROR_CHARS)), true); // a native error ends the worker: terminate and let the owner release it
     this.arm(o.readyTimeoutMs ?? 20000, 'The ESP32 worker did not become ready in time');
-    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3 });
+    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3 });
   }
 
   private arm(ms: number, why: string): void {
