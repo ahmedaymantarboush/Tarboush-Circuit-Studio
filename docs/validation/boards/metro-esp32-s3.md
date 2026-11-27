@@ -33,3 +33,7 @@
 - The NeoPixel (GPIO46), the BOOT button (GPIO0), VBAT, the JTAG header, the microSD data lines and the DEBUG UART pads (GPIO43, GPIO44) are not modelled.
 - UNVERIFIED: flash and PSRAM sizes are read from the silkscreen N16R8 in the PDF only; the strapping behaviour of GPIO45 (SD_CS) is not checked.
 - Windows and macOS are UNVERIFIED.
+
+## Status
+
+draft, reviewer: pending QA, date: 2026-11-28
