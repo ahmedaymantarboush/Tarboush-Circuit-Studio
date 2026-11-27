@@ -1402,6 +1402,84 @@ const m5coreLayout = dualHeaderPins(
   17
 );
 
+/** ESP32-S2-Saola-1 (first and only documented revision): tables J2 (left, 21) and J3 (right, 21). Bus pins follow the arduino-esp32 esp32s2 variant (SDA 8, SCL 9, SS 34, MOSI 35, MISO 37, SCK 36). GPIO1..10 are ADC1 channels 0..9, GPIO11..20 are ADC2 channels 0..9. */
+const esp32S2SaolaLayout = dualHeaderPins(
+  [
+    { id: '3V3', label: '3V3', type: 'vcc' },
+    { id: 'GPIO0', label: 'GPIO0/BOOT', type: 'gpio', gpio: 0, strappingNote: 'Boot button strapping pin' },
+    { id: 'GPIO1', label: 'GPIO1', type: 'adc', gpio: 1, adc: 0 },
+    { id: 'GPIO2', label: 'GPIO2', type: 'adc', gpio: 2, adc: 1 },
+    { id: 'GPIO3', label: 'GPIO3', type: 'adc', gpio: 3, adc: 2 },
+    { id: 'GPIO4', label: 'GPIO4', type: 'adc', gpio: 4, adc: 3 },
+    { id: 'GPIO5', label: 'GPIO5', type: 'adc', gpio: 5, adc: 4 },
+    { id: 'GPIO6', label: 'GPIO6', type: 'adc', gpio: 6, adc: 5 },
+    { id: 'GPIO7', label: 'GPIO7', type: 'adc', gpio: 7, adc: 6 },
+    { id: 'GPIO8', label: 'GPIO8/SDA', type: 'i2c_sda', gpio: 8, adc: 7 },
+    { id: 'GPIO9', label: 'GPIO9/SCL', type: 'i2c_scl', gpio: 9, adc: 8 },
+    { id: 'GPIO10', label: 'GPIO10', type: 'adc', gpio: 10, adc: 9 },
+    { id: 'GPIO11', label: 'GPIO11', type: 'adc', gpio: 11, adc: 10 },
+    { id: 'GPIO12', label: 'GPIO12', type: 'adc', gpio: 12, adc: 11 },
+    { id: 'GPIO13', label: 'GPIO13', type: 'adc', gpio: 13, adc: 12 },
+    { id: 'GPIO14', label: 'GPIO14', type: 'adc', gpio: 14, adc: 13 },
+    { id: 'GPIO15', label: 'GPIO15', type: 'adc', gpio: 15, adc: 14 },
+    { id: 'GPIO16', label: 'GPIO16', type: 'adc', gpio: 16, adc: 15 },
+    { id: 'GPIO17', label: 'GPIO17', type: 'adc', gpio: 17, adc: 16 },
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+  ],
+  [
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'RST', label: 'RST', type: 'passive' },
+    { id: 'GPIO46', label: 'GPIO46', type: 'gpio', gpio: 46, inputOnly: true, strappingNote: 'Strapping pin (input only)' },
+    { id: 'GPIO45', label: 'GPIO45', type: 'gpio', gpio: 45, strappingNote: 'VDD_SPI voltage strapping pin' },
+    { id: 'RX', label: 'RX/G44', type: 'uart_rx', gpio: 44 },
+    { id: 'TX', label: 'TX/G43', type: 'uart_tx', gpio: 43 },
+    { id: 'GPIO42', label: 'GPIO42/MTMS', type: 'gpio', gpio: 42 },
+    { id: 'GPIO41', label: 'GPIO41/MTDI', type: 'gpio', gpio: 41 },
+    { id: 'GPIO40', label: 'GPIO40/MTDO', type: 'gpio', gpio: 40 },
+    { id: 'GPIO39', label: 'GPIO39/MTCK', type: 'gpio', gpio: 39 },
+    { id: 'GPIO38', label: 'GPIO38', type: 'gpio', gpio: 38 },
+    { id: 'GPIO37', label: 'GPIO37/MISO', type: 'spi_miso', gpio: 37 },
+    { id: 'GPIO36', label: 'GPIO36/SCK', type: 'spi_sck', gpio: 36 },
+    { id: 'GPIO35', label: 'GPIO35/MOSI', type: 'spi_mosi', gpio: 35 },
+    { id: 'GPIO34', label: 'GPIO34/CS', type: 'spi_cs', gpio: 34 },
+    { id: 'GPIO33', label: 'GPIO33', type: 'gpio', gpio: 33 },
+    { id: 'GPIO26', label: 'GPIO26', type: 'gpio', gpio: 26 },
+    { id: 'GPIO21', label: 'GPIO21', type: 'gpio', gpio: 21 },
+    { id: 'GPIO20', label: 'GPIO20/D+', type: 'adc', gpio: 20, adc: 19 },
+    { id: 'GPIO19', label: 'GPIO19/D-', type: 'adc', gpio: 19, adc: 18 },
+    { id: 'GPIO18', label: 'GPIO18/RGB', type: 'adc', gpio: 18, adc: 17, strappingNote: 'On-board WS2812 RGB LED' },
+  ],
+  36,
+  21
+);
+
+/** M5Stack Cardputer-Adv: EXT 2.54-14P (left = odd pins 1..13, right = even pins 2..14) plus the HY2.0-4P port signals G1 and G2 as the last row. The LCD, audio, IR, battery, keyboard and microSD signals are on-board and not header pins. */
+const m5CardputerLayout = dualHeaderPins(
+  [
+    { id: 'GPIO3', label: 'G3/RESET', type: 'adc', gpio: 3, adc: 2 },
+    { id: 'GPIO4', label: 'G4/INT', type: 'adc', gpio: 4, adc: 3 },
+    { id: 'GPIO6', label: 'G6/BUSY', type: 'adc', gpio: 6, adc: 5 },
+    { id: 'GPIO40', label: 'G40/SCK', type: 'spi_sck', gpio: 40 },
+    { id: 'GPIO14', label: 'G14/MOSI', type: 'spi_mosi', gpio: 14 },
+    { id: 'GPIO39', label: 'G39/MISO', type: 'spi_miso', gpio: 39 },
+    { id: 'GPIO5', label: 'G5/CS', type: 'spi_cs', gpio: 5, adc: 4 },
+    { id: 'GPIO1', label: 'G1/PORT', type: 'adc', gpio: 1, adc: 0 },
+  ],
+  [
+    { id: '5V', label: '5VIN', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: '5VOUT', label: '5VOUT', type: 'vcc' },
+    { id: 'GPIO8', label: 'G8/SDA', type: 'i2c_sda', gpio: 8 },
+    { id: 'GPIO9', label: 'G9/SCL', type: 'i2c_scl', gpio: 9 },
+    { id: 'GPIO13', label: 'G13/TX', type: 'uart_tx', gpio: 13 },
+    { id: 'GPIO15', label: 'G15/RX', type: 'uart_rx', gpio: 15 },
+    { id: 'GPIO2', label: 'G2/PORT', type: 'adc', gpio: 2, adc: 1 },
+  ],
+  36,
+  13
+);
+
 /** ESP32-S3 N16R8 modules: 16 MB quad flash + 8 MB octal PSRAM. GPIO35/36/37 are wired to the octal PSRAM and are not usable. */
 const S3_OCTAL_PSRAM_GPIOS = new Set([35, 36, 37]);
 function esp32S3N16R8Pins(labels: Record<number, string> = {}, notes: Record<number, string> = {}): PinDef[] {
@@ -2294,14 +2372,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 204,
-    height: esp32S3Layout.height,
+    height: esp32S2SaolaLayout.height,
     bodyColor: '#0f172a',
     accentColor: '#f97316',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s2_datasheet_en.pdf',
     specs: { CPU: 'Xtensa LX7', Clock: '240 MHz', Flash: '4 MB', USB_OTG: 'Native USB' },
-    pins: esp32S3Layout.pins,
+    pins: esp32S2SaolaLayout.pins,
     hasWifi: true,
     hasUsb: true,
     builtInLedGpio: 18,
@@ -2814,14 +2892,14 @@ export const MCU_CATALOG: BoardDefinition[] = [
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 214,
-    height: esp32S3Layout.height,
+    height: m5CardputerLayout.height,
     bodyColor: '#27272a',
     accentColor: '#fb923c',
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
     specs: { CPU: 'ESP32-S3', Display: '1.14" ST7789V2', Keyboard: '56-Key Matrix', IR: 'TX Built-in' },
-    pins: esp32S3Layout.pins,
+    pins: m5CardputerLayout.pins,
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
