@@ -2281,6 +2281,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Section 10.1 and 24.13.1: all GPIO signals are 5-V tolerant as inputs except PD4, PD5, PB0 and PB1 (limited to 3.6 V); AINx analog signals are not 5-V tolerant (section 23). Licence checked: the document's Important Notice and Disclaimer grants use only for developing with TI products and prohibits other reproduction, no open licence, so reference only. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP-IDF GPIO and RTC GPIO programming guide, ESP32",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "ADC map for the classic ESP32: GPIO32 to GPIO39 = ADC1 (CH4, CH5, CH6, CH7, CH0, CH1, CH2, CH3), ADC2: GPIO4 CH0, GPIO0 CH1, GPIO2 CH2, GPIO15 CH3, GPIO13 CH4, GPIO12 CH5, GPIO14 CH6, GPIO27 CH7, GPIO25 CH8 (DAC), GPIO26 CH9 (DAC); GPIO34 to GPIO39 input only. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source (docs/en/api-reference/peripherals/gpio.rst); the rendered page footer was not separately checked. Opened 2026-11-27. Referenced not copied."
     }
 
   ]

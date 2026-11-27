@@ -20,6 +20,8 @@
 
 Left header, top to bottom: EN, VP (GPIO36), VN (GPIO39), GPIO34, 35, 32, 33, 25, 26, 27, 14, 12, 13, GND, VIN. Right header, top to bottom: GPIO23, 22, 1 (TX0), 3 (RX0), 21, 19, 18, 5, 17 (TX2), 16 (RX2), 4, 2, 15, GND, 3V3. That is ChipTron pins 16 to 30 and pins 15 down to 1. GPIO34, 35, 36 and 39 are input only. SPI is VSPI (23, 19, 18, 5), I2C is 21 and 22, UART0 is 1 and 3. The catalog already matched these pages; this card adds the test that pins it.
 
+ADC map (ESP-IDF GPIO guide for the ESP32, https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html, Apache-2.0 repo licence, reference only, ledger): ADC1 is GPIO36 to 39 (channels 0 to 3) and GPIO32 to 35 (channels 4 to 7); ADC2 is GPIO4, 0, 2, 15, 13, 12, 14, 27, 25, 26 (channels 0 to 9). The catalog `adc` value is the channel for ADC1 and ADC2 channel n is stored as 10 plus n (GPIO4 is 10, GPIO26 is 19), as on the S2, S3 and C3. A sketch still addresses the pin by its GPIO number. ADC2 cannot be read while Wi-Fi is on (ESP-IDF ADC guidance); UNVERIFIED here: the simulator does not model that limit. Before this the ADC2 pins had no channel, so analogRead on them returned 0 with a notice. Pin ids and types are unchanged.
+
 ## Test cases
 
 - `src/__tests__/esp32DevkitV1.test.ts`: pin count, both header orders, unique ids, offsets and gpio numbers, supply and ground types, input-only set, SPI, I2C and UART types, ADC types, strapping notes, LED, 5 V tolerance, this card and its ledger URLs.

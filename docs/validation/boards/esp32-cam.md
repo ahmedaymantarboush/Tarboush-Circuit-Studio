@@ -18,6 +18,8 @@
 
 Pin list in `src/catalog/mcuCatalog.ts` (`esp32CamLayout`), camera in `AI_THINKER_CAMERA`. The engine runs the firmware on the ESP32 core model.
 
+ADC map (ESP-IDF GPIO guide for the ESP32, https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html, Apache-2.0 repo licence, reference only, ledger): ADC1 is GPIO36 to 39 (channels 0 to 3) and GPIO32 to 35 (channels 4 to 7); ADC2 is GPIO4, 0, 2, 15, 13, 12, 14, 27, 25, 26 (channels 0 to 9). The catalog `adc` value is the channel for ADC1 and ADC2 channel n is stored as 10 plus n (GPIO4 is 10, GPIO26 is 19), as on the S2, S3 and C3. A sketch still addresses the pin by its GPIO number. ADC2 cannot be read while Wi-Fi is on (ESP-IDF ADC guidance); UNVERIFIED here: the simulator does not model that limit. Before this the ADC2 pins had no channel, so analogRead on them returned 0 with a notice. Pin ids and types are unchanged.
+
 ## Test cases
 
 - `src/__tests__/boardCards.test.ts`: no input-only or flash GPIO on the header, strapping and SD HS2 notes match the datasheet functions, camera map equals the AI-Thinker sample, UART0 on GPIO3/GPIO1. `src/__tests__/resetButton.test.ts` pins that the board has no RST, RESET or EN pin.
