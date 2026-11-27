@@ -137,7 +137,6 @@ import { MyProjectsPage, type SavedWorkspaceEntry } from './pages/MyProjectsPage
 import { BlogPage } from './pages/BlogPage';
 import { AboutPage } from './pages/AboutPage';
 import { AppsDownloadPage } from './pages/AppsDownloadPage';
-import { PLAIN_LABELS } from './services/plainLabels';
 import { pushHistory } from './canvas/history';
 import { createPartsMemory, partsForStep, recordPartsStep } from './services/ai/partsUndo';
 import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
@@ -1864,55 +1863,55 @@ export function App() {
             {/* MOBILE FULL-WIDTH TOOLS LAUNCHPAD TAB */}
             {viewport.isMobile && mobileEditorTab === 'tools' && (
               <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>Studio Tools & Quick Exports</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{ebt('mobToolsTitle')}</div>
                 <div className="mobile-nav-grid">
                   <button className="btn btn-primary" onClick={() => setShowTour(true)}>
-                    <BookOpen size={14} /> Take the tour
+                    <BookOpen size={14} /> {ebt('mobTour')}
                   </button>
                   <button className="btn btn-primary" onClick={() => setShowPickerModal(true)}>
-                    <Plus size={14} /> Add Part / Board
+                    <Plus size={14} /> {ebt('mobAddPartBoard')}
                   </button>
                   <button className="btn" onClick={() => setShowNewProjectModal(true)}>
                     <Cpu size={14} /> {ebt('mobNewProject')}
                   </button>
                   <button className="btn" onClick={() => activeBoard && setHexModalBoardId(activeBoard.id)}>
-                    <Upload size={14} /> {PLAIN_LABELS.loadFirmware}
+                    <Upload size={14} /> {ebt('loadFirmware')}
                   </button>
                   <button className="btn" onClick={() => setCompStudioModal({ draft: null, isEditingBuiltin: false })}>
-                    <Wrench size={14} /> {PLAIN_LABELS.buildPart}
+                    <Wrench size={14} /> {ebt('buildPart')}
                   </button>
                   <button className="btn" onClick={() => setShowCustomChipModal(true)}>
-                    <Cpu size={14} /> {PLAIN_LABELS.buildChip}
+                    <Cpu size={14} /> {ebt('buildChip')}
                   </button>
                   <button className="btn" onClick={() => setDatasheetModal({ query: activeBoardDef?.shortName || 'ESP32-S3', url: activeBoardDef?.datasheetUrl })}>
                     <BookOpen size={14} /> {ebt('mobDatasheets')}
                   </button>
                   <button className="btn" onClick={() => setVerifyModalTab('verify')}>
-                    <ShieldCheck size={14} color="#4ade80" /> {PLAIN_LABELS.checkCircuit}
+                    <ShieldCheck size={14} color="#4ade80" /> {ebt('checkCircuit')}
                   </button>
                   <button className="btn btn-warning" onClick={() => setShowAiModal(true)}>
                     <Sparkles size={14} /> {ebt('mobAiStudio')}
                   </button>
                   <button className="btn" onClick={() => setShowFlashModal(true)}>
-                    <Usb size={14} /> {PLAIN_LABELS.sendToBoard}
+                    <Usb size={14} /> {ebt('sendToBoard')}
                   </button>
                   <button className="btn" onClick={() => setShowIotModal(true)}>
-                    <Wifi size={14} /> Wi-Fi & MQTT
+                    <Wifi size={14} /> {ebt('mobWifiMqtt')}
                   </button>
                   <button className="btn" data-testid="tools-radio" onClick={() => setShowRadio(true)}>
-                    <Wifi size={14} /> Wi-Fi / BLE (simulated)
+                    <Wifi size={14} /> {ebt('mobRadio')}
                   </button>
                   <button className="btn" data-testid="tools-noise" onClick={() => setShowNoise(true)}>
-                    <Activity size={14} /> Realistic noise
+                    <Activity size={14} /> {ebt('mobNoise')}
                   </button>
                   <button className="btn" onClick={() => setShowShareModal(true)}>
-                    <Share2 size={14} /> Share / Embed
+                    <Share2 size={14} /> {ebt('mobShare')}
                   </button>
                   <button className="btn" onClick={() => setShowRecordModal(true)}>
-                    <Video size={14} /> Record & Snapshot
+                    <Video size={14} /> {ebt('mobRecord')}
                   </button>
                   <button className="btn" onClick={handleSaveToBrowser}>
-                    <Save size={14} /> Save Snapshot
+                    <Save size={14} /> {ebt('mobSaveSnap')}
                   </button>
                   <button
                     className="btn btn-success"
@@ -1924,7 +1923,7 @@ export function App() {
                       )
                     }
                   >
-                    <Download size={14} /> Export .TCS
+                    <Download size={14} /> {ebt('mobExportTcs')}
                   </button>
                   <button
                     className="btn"
@@ -1936,10 +1935,10 @@ export function App() {
                       )
                     }
                   >
-                    <Download size={14} /> Export BOM .CSV
+                    <Download size={14} /> {ebt('mobExportBom')}
                   </button>
                   <button className="btn" onClick={() => navigate('apps')}>
-                    <Smartphone size={14} /> Install Mobile/Desktop App
+                    <Smartphone size={14} /> {ebt('mobInstallApp')}
                   </button>
                 </div>
               </div>
@@ -2068,7 +2067,7 @@ export function App() {
                       </div>
                     )}
                     <button className="btn btn-primary" onClick={() => setMobileEditorTab('circuit')}>
-                      Back to Circuit Canvas
+                      {ebt('mobBackCanvas')}
                     </button>
                   </div>
                 )}
