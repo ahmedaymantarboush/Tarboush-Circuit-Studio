@@ -1753,6 +1753,22 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "LGPL-2.1. Read only for the default SDA/SCL/SS/MOSI/MISO/SCK and LED pin numbers; no code copied. esp32-h2. Opened 2026-11-27."
+    },
+    {
+      "name": "GPIO on Raspberry Pi (Raspberry Pi documentation)",
+      "url": "https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/raspberry-pi/gpio-on-raspberry-pi.adoc",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "40-pin header statement (B+ and later, all Zero models), pin table 1 to 40 with names and typical functions, ID_SD/ID_SC on pins 27 and 28, for rpi-3b, rpi-4b, rpi-5 and rpi-zero-2w. Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "Raspberry Pi 4 datasheet (GPIO alternate functions)",
+      "url": "https://datasheets.raspberrypi.com/rpi4/raspberry-pi-4-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "28 GPIOs on a standard 40-pin header, backwards compatible with all previous 40-way boards; 5.1.2 alternate functions (SDA1/SCL1, SPI0, TXD0/RXD0, PWM0/PWM1). The pin-position figure is an image and was not read as text. Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
