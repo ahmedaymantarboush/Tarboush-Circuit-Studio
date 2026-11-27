@@ -2773,6 +2773,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.isPico()) for (let i = 0; i < 4; i++) g.set(`A${i}`, 26 + i); // Pico A0..A3 are GPIO26..29 (UNVERIFIED: pins_arduino.h not opened)
     // The Mega 2560 has A0..A15 (pins 54..69); the catalog lists A0..A5 only, so the constants come from A0.
     if (this.boardDef.family === 'avr8' && this.boardDef.pins.some((p) => p.id === 'A0' && p.gpioNumber === 54)) for (let i = 6; i <= 15; i++) g.set(`A${i}`, 54 + i);
+    // Adafruit SAMD core variants/feather_m0/variant.h: PIN_A6 44 and PIN_A7 45 are the D8 and D9 pads, so a sketch can write analogRead(A6)/analogRead(A7).
+    if (this.boardDef.kind === 'feather-m0') { g.set('A6', 44); g.set('A7', 45); }
     // Leonardo core (variants/leonardo/pins_arduino.h): A0..A5 = 18..23 (the catalog gpio numbers, applied by the generic A0 rule below), A6..A11 = 24..29 are D4, D6, D8, D9, D10, D12.
     if (this.boardDef.kind === 'arduino-leonardo') for (let i = 0; i <= 11; i++) g.set(`A${i}`, 18 + i);
     // compile-time macros used by RTClib examples
@@ -3897,6 +3899,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const ch = arg >= first ? arg - first : arg;
       const hit = pins.find((p) => p.adcChannel === ch && p.gpioNumber !== undefined); // A4/A5 are typed i2c on the Uno but are ADC channels 4 and 5
       if (hit) return hit.gpioNumber as number;
+    } else if (this.boardDef.kind === 'feather-m0') {
+      // Adafruit SAMD core wiring_analog.c analogRead(): "if (pin == 6) { pin = PIN_A6; } else if (pin == 7) { pin = PIN_A7; } else if (pin <= 5) { pin += A0; }".
+      // variants/feather_m0: PIN_A0 14 to PIN_A5 19, PIN_A6 44 and PIN_A7 45, and the variant.cpp entries 44/45 are "A6 & A7 (same as D8 and D9)":
+      // PA06 (ADC channel 6, the NeoPixel pad, not on a header) and PA07 (ADC channel 7, which is the D9 pad). A number of 8 or more is used as it is,
+      // so analogRead(9) reads the D9 pad, while 8 and 10..13 have no ADC channel in the variant table.
+      const target = arg === 6 ? 44 : arg === 7 ? 45 : arg <= 5 ? arg + 14 : arg;
+      if (target === 44) {
+        this.eepromNote('adc-feather-m0-a6', 'analogRead(6) is A6, the D8 pad, and is not modelled on this board', 'A6 is PA06, the pad behind the D8 NeoPixel data line, and D8 is not on a header. The simulator returns 0.');
+        return null;
+      }
+      const pin = target === 45 || target === 9 ? pins.find((p) => p.id === 'D9')
+        : target >= 14 && target <= 19 ? pins.find((p) => p.id === `A${target - 14}`)
+        : undefined;
+      if (pin?.gpioNumber !== undefined) return pin.gpioNumber;
     } else if (this.isSam()) {
       // Arduino SAM core wiring_analog.c: "if (ulPin < A0) ulPin += A0;" — analogRead(0) is A0 (pin 54 on the Due, 14 on the Zero), analogRead(A0) is A0 too,
       // and a number from A0 upwards is a pin number. The SAM3X8E has ADC channels 0-11 on A0-A11.
@@ -3919,7 +3935,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private isPico(): boolean { return /^(rp2040|rp2350|xiao-rp2040|badger-2350)/.test(this.boardDef.kind); } // arduino-pico family boards
-  private isSam(): boolean { return /^arduino-(due|zero)$/.test(this.boardDef.kind); } // Arduino SAM core (Due) and SAMD core (Zero) boards
+  private isSam(): boolean { return /^(arduino-(due|zero)|feather-m0)$/.test(this.boardDef.kind); } // Arduino SAM core (Due), SAMD core (Zero) and the Adafruit SAMD core (Feather M0): 10-bit reads by default
   private isEsp8266(): boolean { return /esp8266|wemos-d1/.test(this.boardDef.kind); }
 
   private readAnalogRaw(pinOrChan: number): number {
