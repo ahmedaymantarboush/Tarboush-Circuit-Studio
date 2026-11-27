@@ -2161,6 +2161,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "analogRead behaviour of the SAMD core (Arduino Zero): 'static int _readResolution = 10', 'static int _ADCResolution = 10' and 'static int _writeResolution = 8' (10-bit reads and 8-bit writes by default from a 12-bit ADC, analogReadResolution(12) for the full range), plus the same 'if (ulPin < A0) ulPin += A0;' channel rule the SAM core uses. Recorded for the Due/Zero 10-bit default and for the Arduino Zero card. Licence: the file header is the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing is copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Microchip ATtiny24/44/84 datasheet (8006K)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/doc8006.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Figure 1-1 PDIP/SOIC pinout with alternate functions, front page (12 I/O lines, 8 ADC channels, 2/4/8 KB flash, speed grades 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says 2010 Atmel Corporation, All rights reserved, so it is read as a reference only (nothing copied). Opened 2026-11-27. Referenced not copied."
     }
   ]
 }
