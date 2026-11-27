@@ -2480,7 +2480,7 @@
       "licence": "LGPL-2.1-or-later",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Sketch names: SS = BOARD_SPI_SS0 (77), MOSI 75, MISO 74, SCK 76, SDA 20, SCL 21 (SDA1/SCL1 are Wire1), LED_BUILTIN 13. Opened 2026-11-27. Referenced not copied."
+      "notes": "File header: GNU Lesser General Public License version 2.1 or later. Sketch names: SS = BOARD_SPI_SS0 (10; PIN_SPI_SS0 77 is the internal SPI pin, not the sketch name), MOSI 75, MISO 74, SCK 76, SDA 20, SCL 21 (SDA1/SCL1 are Wire1), LED_BUILTIN 13. Opened 2026-11-27. Referenced not copied."
     },
     {
       "name": "Seeed ArduinoCore-samd XIAO_m0 variant.h",
