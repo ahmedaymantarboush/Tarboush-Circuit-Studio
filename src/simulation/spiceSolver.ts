@@ -971,6 +971,14 @@ export function solveCircuitElectricalNetwork(
     }
   }
 
+  // MPU-6050 INT (keys `${id}:INT`): the engine decides the level from INT_PIN_CFG / INT_STATUS; an ideal source at the module's 3.3 V logic level (high) or 0 V (low). Released pins have no drive.
+  for (const { comp, def } of compMap.values()) {
+    if ((comp.kind !== 'mpu6050-gy521' && comp.kind !== 'mpu6050') || !def.pins.some((q) => q.id === 'INT')) continue;
+    const drv = mcuPinDrives[`${comp.id}:INT`];
+    if (!drv || drv.mode !== 'output') continue;
+    voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'INT')), voltage: drv.digitalHigh ? 3.3 : 0, label: `${comp.id}:INT`, ownerId: comp.id });
+  }
+
   // Detect direct short-circuits (voltage source connected directly to GND or two conflicting sources)
   const netSourceMap = new Map<number, { voltage: number; ownerId: string; label: string }>();
   for (const vs of voltageSources) {

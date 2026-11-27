@@ -24,6 +24,8 @@ export class Mpu6050 implements I2cDevice {
   readonly label = 'MPU-6050';
   private regs = new Uint8Array(128);
   private ptr = 0;
+  /** Milliseconds since the last sample tick, for the data-ready interrupt. */
+  private sampleAccMs = 0;
 
   constructor(
     public address: number,
@@ -39,6 +41,7 @@ export class Mpu6050 implements I2cDevice {
     this.regs.fill(0);
     this.regs[0x6b] = 0x40; // PWR_MGMT_1: SLEEP=1 after reset
     this.regs[0x75] = 0x68; // WHO_AM_I
+    this.sampleAccMs = 0;
   }
 
   write(bytes: number[]) {
@@ -47,7 +50,7 @@ export class Mpu6050 implements I2cDevice {
     for (const b of bytes.slice(1)) {
       if (this.ptr === 0x6b && b & 0x80) {
         this.reset(); // DEVICE_RESET
-      } else if (this.ptr !== 0x75 && this.ptr < 0x3b || this.ptr > 0x48) {
+      } else if (this.ptr < 0x3a || (this.ptr > 0x48 && this.ptr !== 0x75)) { // INT_STATUS (0x3A), the sensor registers (0x3B-0x48) and WHO_AM_I (0x75) are read-only
         this.regs[this.ptr] = b;
       }
       this.ptr = (this.ptr + 1) & 0x7f;
@@ -76,11 +79,47 @@ export class Mpu6050 implements I2cDevice {
   read(count: number): number[] {
     this.refresh();
     const out: number[] = [];
+    let readsStatus = false;
     for (let i = 0; i < count; i++) {
+      if (this.ptr === 0x3a) readsStatus = true;
       out.push(this.regs[this.ptr]);
       this.ptr = (this.ptr + 1) & 0x7f;
     }
+    // Register Map 4.14 / 4.16: the status bit clears when INT_STATUS is read, or on any read when INT_RD_CLEAR (INT_PIN_CFG bit 4) is 1.
+    if (readsStatus || (this.regs[0x37] & 0x10) !== 0) this.regs[0x3a] = 0;
     return out;
+  }
+
+  /** Data-ready interrupt (Register Map 4.2, 4.15, 4.16): once per sample period = (1 + SMPLRT_DIV) / gyro output rate (8 kHz with the DLPF off, DLPF_CFG 0 or 7, else 1 kHz). */
+  tick(dtMs: number) {
+    const enabled = (this.regs[0x38] & 0x01) !== 0 && (this.regs[0x6b] & 0x40) === 0 && this.supply();
+    if (!enabled) { this.sampleAccMs = 0; return; }
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return;
+    const dlpf = this.regs[0x1a] & 7;
+    const rateHz = dlpf === 0 || dlpf === 7 ? 8000 : 1000;
+    const periodMs = ((1 + this.regs[0x19]) * 1000) / rateHz;
+    this.sampleAccMs += Math.min(dtMs, 1e9);
+    if (this.sampleAccMs >= periodMs) {
+      this.regs[0x3a] |= 0x01;
+      this.sampleAccMs %= periodMs;
+    }
+  }
+
+  /** INT_STATUS as the pin logic sees it (no read side effect). */
+  intStatusBits() { return this.regs[0x3a]; }
+
+  /**
+   * Level the INT pin drives. Not driven ('released') while the chip is unpowered, or until an interrupt source is enabled in INT_ENABLE (a judgment call so a floating INT of a saved
+   * project stays floating until a sketch configures it; the real pin drives its idle level from power-up). INT_LEVEL (bit 7) picks active low, INT_OPEN (bit 6) open drain (pulls low only,
+   * released otherwise), LATCH_INT_EN (bit 5) holds the level until cleared. Unlatched, the sheet's 50 us pulse is far shorter than a solver frame, so the pin stays at its idle level.
+   */
+  intPin(): 'high' | 'low' | 'released' {
+    if (!this.supply() || (this.regs[0x38] & 0x01) === 0) return 'released';
+    const cfg = this.regs[0x37];
+    const activeLow = (cfg & 0x80) !== 0;
+    const asserted = (cfg & 0x20) !== 0 && (this.regs[0x3a] & 0x01) !== 0;
+    const level: 'high' | 'low' = asserted === activeLow ? 'low' : 'high';
+    return (cfg & 0x40) !== 0 && level === 'high' ? 'released' : level;
   }
 }
 

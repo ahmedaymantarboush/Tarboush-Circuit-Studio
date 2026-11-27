@@ -210,7 +210,7 @@ export class SimulationEngine {
           // DC-only solve on a copy of the solver memory: it never advances time or capacitor state.
           const drives: McuRuntimePinMap = {};
           for (const r of this.runners.values()) Object.assign(drives, r.getPinDrives());
-          Object.assign(drives, this.shiftRegisterDrives());
+          Object.assign(drives, this.shiftRegisterDrives(), this.i2cPinDrives());
           this.latestTelemetry = solveCircuitElectricalNetwork(
             this.project, drives, this.scratchSpiceMemory(), 0.016, this.customBoards, this.customComponents, { dcOp: true }
           );
@@ -401,6 +401,13 @@ export class SimulationEngine {
   }
 
   /** Output drives for every 74HC595: QA..QH follow the storage register, QH' follows the shift register, OE high floats them. */
+  /** Pins that I2C devices drive (MPU-6050 INT). Only components that have the pin and sit on a board's bus appear. */
+  private i2cPinDrives(): McuRuntimePinMap {
+    const drives: McuRuntimePinMap = {};
+    for (const f of this.i2c.values()) Object.assign(drives, f.pinDrives());
+    return drives;
+  }
+
   private shiftRegisterDrives(): McuRuntimePinMap {
     const drives: McuRuntimePinMap = {};
     for (const r of this.project.components) {
@@ -525,7 +532,7 @@ export class SimulationEngine {
       runner.step(dtMs);
       Object.assign(allPinDrives, runner.getPinDrives());
     }
-    Object.assign(allPinDrives, this.shiftRegisterDrives());
+    Object.assign(allPinDrives, this.shiftRegisterDrives(), this.i2cPinDrives());
 
     // Update interactive PWM servos connected to PWM pins
     for (const comp of this.project.components) {

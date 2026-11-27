@@ -149,6 +149,19 @@ export class I2cBusFactory {
     return out;
   }
 
+  /** Pins I2C devices drive by themselves (the MPU-6050 INT line), keyed `${componentId}:${pinId}`; a released pin has no entry. */
+  pinDrives(): Record<string, { mode: 'output'; digitalHigh: boolean; pwmDuty: number }> {
+    const out: Record<string, { mode: 'output'; digitalHigh: boolean; pwmDuty: number }> = {};
+    for (const [id, { devices }] of this.cache) {
+      for (const device of devices) {
+        if (!(device instanceof Mpu6050)) continue;
+        const level = device.intPin();
+        if (level !== 'released') out[`${id}:INT`] = { mode: 'output', digitalHigh: level === 'high', pwmDuty: 0 };
+      }
+    }
+    return out;
+  }
+
   /** Advance device clocks (RTC) by simulated time. */
   tick(dtMs: number) {
     for (const { devices } of this.cache.values()) for (const device of devices) device.tick?.(dtMs);
