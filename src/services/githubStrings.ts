@@ -1,3 +1,4 @@
+import { isAr } from './uiLang';
 // Words for the GitHub and folders panel. English is the source; Arabic is a plain, everyday translation.
 // Other interface languages fall back to English.
 export type StrKey = keyof typeof EN;
@@ -60,6 +61,6 @@ export const AR: Record<StrKey, string> = {
 };
 
 export function makeT(lang: string | undefined) {
-  const table: Record<StrKey, string> = lang === 'AR' ? AR : (EN as Record<StrKey, string>);
+  const table: Record<StrKey, string> = isAr(lang) ? AR : (EN as Record<StrKey, string>);
   return (k: StrKey, ...vars: string[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => vars[Number(i)] ?? '');
 }

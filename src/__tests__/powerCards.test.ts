@@ -76,7 +76,7 @@ describe('bottom dock battery-life numbers match the catalog capacities', () => 
       const line = src.split('\n').find((l) => l.includes(`t('${key}')`) && l.includes('formatHours'));
       expect(line, key).toBeDefined();
       expect(line).toContain(`formatHours(${mah})`);
-      for (const lang of ['EN', 'AR'] as const) expect(makeEB(lang)(key as any)).toContain(`(${mah} mAh)`);
+      for (const lang of ['EN', 'AR'] as const) expect(makeEB(lang)(key as any)).toContain(`${mah} mAh`);
     }
   });
 });

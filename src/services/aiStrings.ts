@@ -1,3 +1,4 @@
+import { isAr } from './uiLang';
 // Words for the AI panel. English is the source; Arabic is a plain, everyday translation.
 // Other interface languages fall back to English. Keep every user-visible sentence of the panel here.
 export type AiStrKey = keyof typeof EN;
@@ -145,6 +146,6 @@ export const AR: Record<AiStrKey, string> = {
 
 export type AiT = (k: AiStrKey, ...vars: Array<string | number>) => string;
 export function makeAiT(lang: string | undefined): AiT {
-  const table: Record<AiStrKey, string> = lang === 'AR' ? AR : (EN as Record<AiStrKey, string>);
+  const table: Record<AiStrKey, string> = isAr(lang) ? AR : (EN as Record<AiStrKey, string>);
   return (k, ...vars) => table[k].replace(/\{(\d)\}/g, (_m, i) => String(vars[Number(i)] ?? ''));
 }
