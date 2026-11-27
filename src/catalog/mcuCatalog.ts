@@ -863,7 +863,7 @@ const stm32BluePillLayout = dualHeaderPins(
     { id: 'PB15', label: 'PB15/MOSI2', type: 'spi_mosi', gpio: 31, stmPort: 'B', stmPin: 15, fiveVoltTolerant: true },
     { id: 'PB14', label: 'PB14/MISO2', type: 'spi_miso', gpio: 30, stmPort: 'B', stmPin: 14, fiveVoltTolerant: true },
     { id: 'PB13', label: 'PB13/SCK2', type: 'spi_sck', gpio: 29, stmPort: 'B', stmPin: 13, fiveVoltTolerant: true },
-    { id: 'PB12', label: 'PB12/NSS2', type: 'spi_cs', gpio: 28, stmPort: 'B', stmPin: 12 },
+    { id: 'PB12', label: 'PB12/NSS2', type: 'spi_cs', gpio: 28, stmPort: 'B', stmPin: 12, fiveVoltTolerant: true },
   ],
   36,
   15
