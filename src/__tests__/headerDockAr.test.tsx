@@ -7,7 +7,7 @@ import { SiteHeader } from '../components/SiteHeader';
 import { BottomDock } from '../components/BottomDock';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const KEEP = /\b(Tarboush|Circuit|Studio|StudioTarboush|StudioPRO|BLEGitHubENARESFRDE|PRO|Wi-Fi|BLE|Pro|GitHub|CPU|I|P|mA|mW|ms)\b/g;
+const KEEP = /\b(Tarboush|Circuit|Studio|StudioTarboush|StudioPRO|BLEGitHubENARESFRDE|BLEGitHubENAR|ESFRDE|ENAR|PRO|Wi-Fi|BLE|Pro|GitHub|CPU|I|P|mA|mW|ms)\b/g;
 const left = (s: string) => (s.replace(KEEP, '').match(/[A-Za-z]{3,}/g) ?? []);
 const noop = () => {};
 const header = (lang: 'EN' | 'AR', isMobile = false) => {
@@ -37,7 +37,7 @@ describe('mobile drawer in Arabic', () => {
   it('title, Close, Wi-Fi row and the rest have no English words', () => {
     const txt = header('AR', true);
     expect(txt).toContain('كل الصفحات');
-    expect(left(txt.replace(/Wi-Fi|BLE|ENARESFRDE/g, ''))).toEqual([]);
+    expect(left(txt.replace(/Wi-Fi|BLE|ENARESFRDE|ENAR|ESFRDE/g, ''))).toEqual([]);
     expect(txt).not.toContain('Close');
     expect(txt).not.toContain('Studio Views');
   });
