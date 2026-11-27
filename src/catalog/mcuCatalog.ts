@@ -690,6 +690,54 @@ const dueLayout = dualHeaderPins(
 
 // What the Due card records, kept beside the layout so the board info panel shows the same caveats as docs/validation/boards/arduino-due.md.
 const DUE_SOURCE = 'Arduino Due datasheet A000062 6.2.1-6.2.5 and the Arduino Due full pinout: 54 digital pins D0-D53 (12 PWM on D2-D13), 12 analog inputs A0-A11 on ADC channels 0-11, DAC0/DAC1 (pins 66/67), CANRX/CANTX (68/69), four UARTs (Serial D0/D1, Serial1 D18/D19, Serial2 D16/D17, Serial3 D14/D15) and two I2C buses (SDA/SCL on D20/D21, SDA1/SCL1 at the top of the digital header, pins 70/71). The board runs at 3.3V and no pin is 5V tolerant; VIN takes 7-12V (6-16V permissible) and each I/O pin sources 8mA. UNVERIFIED: the SPI header (CIPO/COPI/SCK on pins 74-76), the JTAG header, the two USB ports, the RX/TX LEDs and the NC pad of the 24-pin header are not modelled; the +5V and GND pads of the D22-D53 headers are the same nets as 5V and GND, so only the grounds are pins.';
+/**
+ * Arduino Zero (ABX00003): the 7-pin power header and A0-A5 on the left, the 18-pin digital header on the right.
+ * Order, pin numbers and roles from the Arduino Zero full pinout (ABX00003, CC BY-SA 4.0) and ArduinoCore-samd variants/arduino_zero
+ * (LGPL-2.1, idea-reference only): A0-A5 are Arduino pins 14-19 on ADC channels 0-5, A0 is also the DAC pad, SDA/SCL are D20/D21,
+ * SPI is on D13/D12/D11/D10 (SCK/CIPO/COPI/SS) and the 10 PWM pads are D3-D6 and D8-D13. See docs/validation/boards/arduino-zero.md.
+ */
+const zeroLayout = dualHeaderPins(
+  [
+    { id: 'IOREF', label: 'IOREF', type: 'vcc' },
+    { id: 'RESET', label: 'RESET', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+    { id: 'A0', label: 'A0/DAC0', type: 'adc', gpio: 14, adc: 0 },
+    { id: 'A1', label: 'A1', type: 'adc', gpio: 15, adc: 1 },
+    { id: 'A2', label: 'A2', type: 'adc', gpio: 16, adc: 2 },
+    { id: 'A3', label: 'A3', type: 'adc', gpio: 17, adc: 3 },
+    { id: 'A4', label: 'A4', type: 'adc', gpio: 18, adc: 4 },
+    { id: 'A5', label: 'A5', type: 'adc', gpio: 19, adc: 5 },
+  ],
+  [
+    { id: 'D21', label: 'D21/SCL', type: 'i2c_scl', gpio: 21 },
+    { id: 'D20', label: 'D20/SDA', type: 'i2c_sda', gpio: 20 },
+    { id: 'AREF', label: 'AREF', type: 'passive' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'D13', label: 'D13~/SCK', type: 'spi_sck', gpio: 13 },
+    { id: 'D12', label: 'D12~/CIPO', type: 'spi_miso', gpio: 12 },
+    { id: 'D11', label: 'D11~/COPI', type: 'spi_mosi', gpio: 11 },
+    { id: 'D10', label: 'D10~/SS', type: 'spi_cs', gpio: 10 },
+    { id: 'D9', label: 'D9~', type: 'pwm', gpio: 9 },
+    { id: 'D8', label: 'D8~', type: 'pwm', gpio: 8 },
+    { id: 'D7', label: 'D7', type: 'gpio', gpio: 7 },
+    { id: 'D6', label: 'D6~', type: 'pwm', gpio: 6 },
+    { id: 'D5', label: 'D5~', type: 'pwm', gpio: 5 },
+    { id: 'D4', label: 'D4~', type: 'pwm', gpio: 4 },
+    { id: 'D3', label: 'D3~', type: 'pwm', gpio: 3 },
+    { id: 'D2', label: 'D2', type: 'gpio', gpio: 2 },
+    { id: 'D1', label: 'D1/TX', type: 'uart_tx', gpio: 1 },
+    { id: 'D0', label: 'D0/RX', type: 'uart_rx', gpio: 0 },
+  ],
+  36,
+  16
+);
+
+// What the Zero card records, kept beside the layout so the board info panel shows the same caveats as docs/validation/boards/arduino-zero.md.
+const ZERO_SOURCE = 'Arduino Zero pinout ABX00003 and ArduinoCore-samd variants/arduino_zero: 14 digital pins D0-D13 plus the I2C pads D20/D21, 6 analog inputs A0-A5 (Arduino pins 14-19, ADC channels 0-5) and 10 PWM pins (D3-D6, D8-D13). The A0 pad is also DAC0 (10-bit). SPI is on D13/D12/D11/D10 (SCK/CIPO/COPI/SS) as well as the ICSP header. The board runs at 3.3V and no pin is 5V tolerant; each pin takes 7mA, 46mA max source and 65mA max sink per pin group. UNVERIFIED: the ICSP header (chip pins 22/23/24), the EDBG debugger, the two USB ports, the TX/RX LEDs and the ATN pad are not modelled.';
 const atmega328DipLayout = dualHeaderPins(
   [
     { id: 'PC6', label: '1 PC6/RST', type: 'passive', gpio: 22 },
@@ -2370,22 +2418,40 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasUsb: true,
     builtInLedGpio: 13,
   },
-  makeUnoBoard(
-    'arduino-zero',
-    'Arduino Zero (SAMD21G18)',
-    'Zero',
-    'arm-cortex-m',
-    'ARM Cortex-M0+',
-    'ATSAMD21G18 Cortex-M0+',
-    48,
-    256,
-    32,
-    3.3,
-    '#0f766e',
-    '#5eead4',
-    ['arduino', 'micropython', 'hex'],
-    'https://ww1.microchip.com/downloads/en/DeviceDoc/SAM_D21_DA1_Family_DataSheet_DS40001882F.pdf'
-  ),
+  {
+    kind: 'arduino-zero',
+    name: 'Arduino Zero (SAMD21G18)',
+    shortName: 'Zero',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0+',
+    cpu: 'ATSAMD21G18 Cortex-M0+',
+    clockMhz: 48,
+    flashKb: 256,
+    ramKb: 32,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 224,
+    height: zeroLayout.height,
+    bodyColor: '#0f766e',
+    accentColor: '#5eead4',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D21-DA1-Family-Data-Sheet-DS40001882H.pdf',
+    specs: {
+      CPU: 'ARM Cortex-M0+',
+      Clock: '48 MHz',
+      Flash: '256 KB',
+      SRAM: '32 KB',
+      Logic: '3.3V (not 5V tolerant)',
+      ADC: '12-bit, 6 inputs (10-bit reads by default in the Arduino API)',
+      DAC: '1 channel, 10-bit, on the A0 pad',
+      PWM: '10 pins (D3-D6, D8-D13)',
+      'Pinout source': ZERO_SOURCE,
+    },
+    pins: zeroLayout.pins,
+    hasUsb: true,
+    builtInLedGpio: 13,
+  },
   {
     kind: 'teensy-40',
     name: 'Teensy 4.0 (i.MX RT1062)',
