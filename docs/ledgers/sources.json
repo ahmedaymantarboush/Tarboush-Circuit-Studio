@@ -2691,6 +2691,134 @@
       "use": "data",
       "allowedInRepo": false,
       "notes": "Composite firmware binary built and published by upstream. Per upstream classic-hello-NOTICE.txt the linked code is ESP-IDF v5.5.4 and Mbed TLS (Apache-2.0), FreeRTOS and Xtensa HAL (MIT), TLSF (BSD-3-Clause), newlib (per-file licences) and the GCC runtime (GPLv3 with the GCC Runtime Library Exception 3.1); only the application SOURCE is Espressif's CC0-1.0 hello_world example; the upstream README likewise says third-party and demo files keep their own licences. Read from ESP32SIM_DIR by the S3 and classic sample tests with every file sha256-pinned inside the tests; nothing committed. Binary redistribution is NOT approved (allowedInRepo stays false): committing any of these binaries needs Security approval and a NOTICE inventory first. Open gap: no GPIO-blink sample exists upstream and none can be built in this sandbox (no Xtensa toolchain), so the S3 pins-to-solver blink check runs on fakes until a reviewed image exists."
+    },
+    {
+      "name": "ATmega328P datasheet (Microchip, 8-bit AVR, section 13.2.4)",
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 13.2.4 Reading the Pin Value (PINxn readable whatever DDxn is). Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "STM32F103 reference manual RM0008",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Sections 9.1.1 and 9.1.8 (IDR and the output configuration). Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "STM32F405/407 reference manual RM0090",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0090-stm32f405415-stm32f407417-stm32f427437-and-stm32f429439-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 8.3.4 and the output configuration list. Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "STM32L47x reference manual RM0351",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0351-stm32l47xxx-stm32l48xxx-stm32l49xxx-and-stm32l4axxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Output configuration list. Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "STM32F401 reference manual RM0368",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0368-stm32f401xbc-and-stm32f401xde-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Output configuration list. Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "STM32F411 reference manual RM0383",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0383-stm32f411xce-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Output configuration list. Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "STM32F446 reference manual RM0390",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0390-stm32f446xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Output configuration list. Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "ESP32 Technical Reference Manual",
+      "url": "https://www.espressif.com/sites/default/files/documentation/esp32_technical_reference_manual_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Section 6.2.3 Simple GPIO Input (GPIO_IN_REG, FUN_IE). Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "Raspberry Pi RP2350 datasheet",
+      "url": "https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "SIO GPIO_IN register description. Opened 2026-11-28. Used for docs/notes/digitalread-output-pin.md: what a read of the input data register returns for an output pin. Referenced not copied."
+    },
+    {
+      "name": "ArduinoCore-avr wiring_digital.c",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-avr/master/cores/arduino/wiring_digital.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "digitalRead reads PINx after turning PWM off. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "ArduinoCore-sam wiring_digital.c",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-sam/master/cores/arduino/wiring_digital.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "digitalRead returns the stored written level for a digital output pin. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "ArduinoCore-samd wiring_digital.c",
+      "url": "https://raw.githubusercontent.com/arduino/ArduinoCore-samd/master/cores/arduino/wiring_digital.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "pinMode(OUTPUT) sets INEN, digitalRead reads PORT IN. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "Adafruit_nRF52_Arduino wiring_digital.c",
+      "url": "https://raw.githubusercontent.com/adafruit/Adafruit_nRF52_Arduino/master/cores/nRF5/wiring_digital.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "digitalRead returns OUT while DIR is output. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "arduino-pico wiring_digital.cpp",
+      "url": "https://raw.githubusercontent.com/earlephilhower/arduino-pico/master/cores/rp2040/wiring_digital.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "digitalRead is gpio_get. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "arduino-esp32 esp32-hal-gpio.c",
+      "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/master/cores/esp32/esp32-hal-gpio.c",
+      "licence": "Apache-2.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "pinMode passes INPUT|OUTPUT to gpio_config, digitalRead is gpio_get_level (file header: Apache License 2.0). Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "esp8266/Arduino core_esp8266_wiring_digital.cpp",
+      "url": "https://raw.githubusercontent.com/esp8266/Arduino/master/cores/esp8266/core_esp8266_wiring_digital.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "digitalRead returns the GPIO_IN bit. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
     }
   ]
 }

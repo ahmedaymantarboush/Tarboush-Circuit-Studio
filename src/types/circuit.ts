@@ -333,6 +333,8 @@ export interface BoardDefinition {
    * simulator uses for it; `aliases` are the names MicroPython's Pin() accepts for it. Its state is shown on the canvas and never reaches a header pin.
    */
   internalLed?: { gpio: number; name: string; label: string; labelAr: string; aliases: string[] };
+  /** Arduino digitalRead() of a pin the sketch set to OUTPUT: 'latch' when the core returns the written level (ArduinoCore-sam, Adafruit nRF52); absent means the pad is read. */
+  digitalReadOfOutput?: 'latch';
   /** The on-board LED is wired from the supply to the pin, so it lights when the pin is LOW (Blue Pill PC13). */
   builtInLedActiveLow?: boolean;
   /** Pins the board's PCB ties together (for example 0 ohm links), so the solver treats each pair as one net. */

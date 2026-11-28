@@ -260,12 +260,12 @@
     {
       "id": "fw-digitalread-output-pin-unprobed",
       "area": "firmware",
-      "summary": "digitalRead() on a pin set to OUTPUT returns the external voltage, not the level the sketch wrote. This was not probed on every board, and the real behaviour can differ per chip (many parts return the output latch).",
+      "summary": "digitalRead() of an OUTPUT pin reads the pad voltage on every board except the Arduino Due and the Adafruit nRF52840 Feather, whose cores return the written level. Checked against vendor manuals and core sources for AVR ATmega328P, STM32F4/L4, ESP32 classic, Due, nRF52 core, RP2040/RP2350 (input value, not spelled out), STM32F103 (push-pull not spelled out) and SAMD21 (core only). Every other family is UNVERIFIED, listed in docs/notes/digitalread-output-pin.md.",
       "severity": "low",
-      "status": "open",
+      "status": "mitigated",
       "owner": "firmware",
-      "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Probe each supported board family with a real sketch, then make the simulator return what the chip returns and test each family.",
+      "evidence": "docs/notes/digitalread-output-pin.md",
+      "nextStep": "Open the manual or core source for each UNVERIFIED family in docs/notes/digitalread-output-pin.md and add a test per family that differs.",
       "added": "2026-11-26"
     },
     {
