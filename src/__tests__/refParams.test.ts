@@ -346,3 +346,15 @@ describe('a defaulted reference binds its default in the global scope', () => {
     expect(run('int d = 100; void f(int &x = d){ x = x + 1; } void show(){ Serial.println(d); }', 'int d = 5; f(); f(); show(); Serial.println(d);').out).toEqual(['102', '5']);
   });
 });
+
+describe('reference bound through an offset pointer', () => {
+  it('p = a + 1: f(p[0]) writes a[1], and p++ in the callee does not move it', () => {
+    expect(run('int a[3] = {1, 2, 3}; int *p = a + 1; void f(int &x){ p++; x = 9; }', 'f(p[0]); Serial.println(a[0]); Serial.println(a[1]); Serial.println(a[2]);').out).toEqual(['1', '9', '3']);
+  });
+  it('p = &a[1]: f(p[1]) writes a[2]', () => {
+    expect(run('int a[3] = {1, 2, 3}; int *p = &a[1]; void f(int &x){ p = a; x = 7; }', 'f(p[1]); Serial.println(a[0]); Serial.println(a[2]);').out).toEqual(['1', '7']);
+  });
+  it('an offset pointer, read after the pointer moved', () => {
+    expect(run('int a[3] = {1, 2, 3}; int *p = a + 2; void f(int &x){ p--; Serial.println(x); x = 5; }', 'f(p[0]); Serial.println(a[2]); Serial.println(a[1]);').out).toEqual(['3', '5', '2']);
+  });
+});

@@ -316,6 +316,17 @@
       "closedReason": "A T& parameter is now the caller storage slot (Scope.bindRef, subscripts fixed at the call); tests in src/__tests__/refParams.test.ts."
     },
     {
+      "id": "fw-ref-bound-to-dereference",
+      "summary": "Reference parameters: a reference bound to a dereference, f(*p) or f(*(p+1)), is silently a copy, so a write in the function does not reach the pointed-to element. No notice is shown. Not checked on a real board.",
+      "nextStep": "Resolve a unary * target to the pointed-to slot at the call (the way a pointer base is captured), with tests.",
+      "area": "firmware",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "added": "2026-11-28"
+    },
+    {
       "id": "cd4017-no-model",
       "area": "ic-cd4017",
       "summary": "The CD4017 counts rising clock edges with CLOCK ENABLE and RESET, drives Q0..Q9 and Cout as net voltages, and checks the 3 to 18 V supply and the sheet input levels. Left out: output impedance, propagation delay, maximum clock frequency, and a clock from another part faster than one edge per frame.",
