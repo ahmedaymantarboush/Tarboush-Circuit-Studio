@@ -845,10 +845,10 @@
     {
       "name": "esp32sim hello_world sample firmware (ESP32-S3 and classic ESP32)",
       "url": "https://github.com/mikroverk/esp32sim/tree/main/web/wasm/fw/public",
-      "licence": "CC0 (ESP-IDF hello_world example sources, built and published by upstream; NOTICE files alongside the binaries)",
-      "use": "test-fixture-external",
+      "licence": "CC0-1.0",
+      "use": "data",
       "allowedInRepo": false,
-      "notes": "Read from ESP32SIM_DIR by src/__tests__/esp32simS3Sample.test.ts and esp32simClassicSample.test.ts; every file is pinned by sha256 inside the tests and the classic ROM sha matches engines/esp32sim/pin.json. Nothing committed. Committing any of these binaries needs Security approval first. Open gap: no GPIO-blink sample exists upstream and none can be built in this sandbox (no Xtensa toolchain), so the S3 pins-to-solver blink check runs on fakes until a reviewed image exists."
+      "notes": "Binaries built and published by upstream from the ESP-IDF CC0 hello_world example sources (NOTICE files alongside). Read from ESP32SIM_DIR by src/__tests__/esp32simS3Sample.test.ts and esp32simClassicSample.test.ts; every file is pinned by sha256 inside the tests and the classic ROM sha matches engines/esp32sim/pin.json. Nothing committed. Committing any of these binaries needs Security approval first. Open gap: no GPIO-blink sample exists upstream and none can be built in this sandbox (no Xtensa toolchain), so the S3 pins-to-solver blink check runs on fakes until a reviewed image exists."
     }
   ]
 }
