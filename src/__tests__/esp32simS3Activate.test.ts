@@ -35,10 +35,10 @@ const deps = (sent: any[], api: Record<string, unknown> = {}) => ({
 }) as never;
 
 describe('S3 engine choice needs the engine, the pinned ROM and a merged image', () => {
-  it('without a ROM the S3 keeps the built-in executor; with one it is an esp32sim board; classic ESP32 is unchanged', () => {
+  it('without a ROM the S3 is stopped; with one it is an esp32sim board; classic ESP32 is unchanged', () => {
     setEsp32simStatus({ installed: true, accuracyLabel: 'generic-model' });
     const def = getBoardDefinition('esp32-s3');
-    expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('generic-hex');
+    expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('stopped');
     setEsp32simRom('esp32s3', ROM);
     expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('esp32sim');
     expect(chooseEsp32Engine({ ...board('esp32-s3', S3_IMG), languageMode: 'arduino', firmwareBinary: undefined }, def)).toBe('interpreter');
@@ -87,21 +87,24 @@ describe('registered factory on an S3 board', () => {
     expect(initC3.rom).toBeUndefined(); expect(initC3.outputPins).toEqual(C3_PINS);
     r.dispose?.();
   });
-  it('a bare app image on an S3 is refused loudly and the board runs on the built-in executor', async () => {
+  it('a bare app image on an S3 is refused loudly and the board is stopped (never the built-in executor)', async () => {
     const sent: any[] = []; const events: any[] = [];
     await activateEsp32sim(deps(sent));
     const app = new Uint8Array(64); app[0] = 0xe9; app[1] = 1; app[7] = 0x40; app[12] = 9;
     const r: any = getEsp32simFactory()!(board('esp32-s3', app), getBoardDefinition('esp32-s3'), cb(events));
     expect(sent.some((m) => m.cmd === 'init')).toBe(false);
-    expect(r.engineKind).toBe('generic-hex');
-    expect(events.some((e) => /not used|refused/i.test(e.summary))).toBe(true);
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/refused/);
+    r.step(16);
+    expect(r.getPinDrives()).toEqual({});
+    expect(events.some((e) => /stopped/i.test(e.summary) && /refused/i.test(e.summary))).toBe(true);
   });
   it('no ROM from the desktop: S3 never reaches the worker, the C3 still activates', async () => {
     const sent: any[] = [];
     for (const romS3 of [async () => ({ ok: false, error: { message: 'missing' } }), async () => ok({ rom: 'abc' }), async () => ok({ rom: new Uint8Array(0) }), async () => { throw new Error('ipc'); }]) {
       expect(await activateEsp32sim(deps(sent, { romS3 }))).toBe('active');
       expect(getEsp32simRom('esp32s3')).toBeNull();
-      expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'))).toBe('generic-hex');
+      expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'))).toBe('stopped');
       registerEsp32simFactory(null); setEsp32simStatus({ installed: false });
     }
     expect(sent).toHaveLength(0);
@@ -121,7 +124,7 @@ describe('registered factory on an S3 board', () => {
     expect(mk(ROM)(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'), S3_IMG)).not.toBeNull();
     expect(slots.live()).toBe(1);
   });
-  it('a bridge without a ROM call (older desktop) leaves the S3 on the built-in executor', async () => {
+  it('a bridge without a ROM call (older desktop) leaves the S3 without a ROM', async () => {
     const d: any = deps([], { romS3: undefined });
     expect(await activateEsp32sim(d)).toBe('active');
     expect(getEsp32simRom('esp32s3')).toBeNull();
@@ -131,12 +134,12 @@ describe('registered factory on an S3 board', () => {
 describe('an S3 firmware image loaded without the ROM says so (a Sim notice, not only a badge)', () => {
   const sim = (events: any[]) => events.filter((e) => e.bus === 'Sim' && /ROM/.test(e.summary));
   const load = (events: any[]) => createBoardRunner(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'), '', cb(events)) as any;
-  it('ROM call failed: one bounded notice naming the S3 ROM, and the board runs on the built-in executor', async () => {
+  it('ROM call failed: one bounded notice naming the S3 ROM, and the board is stopped (never the built-in executor)', async () => {
     await activateEsp32sim(deps([], { romS3: async () => ({ ok: false, error: { message: 'The ESP32-S3 ROM is not installed.' } }) }));
     const events: any[] = []; const r = load(events);
-    expect(r.engineKind).toBe('generic-hex');
+    expect(r.engineKind).toBe('stopped');
     const n = sim(events); expect(n).toHaveLength(1);
-    expect(n[0].boardId).toBe('b1'); expect(n[0].detail).toMatch(/missing or failed/); expect(n[0].summary).toMatch(/ESP32-S3/); expect(n[0].summary).toMatch(/built-in executor/);
+    expect(n[0].boardId).toBe('b1'); expect(n[0].detail).toMatch(/missing or failed/); expect(n[0].summary).toMatch(/ESP32-S3/); expect(n[0].summary).toMatch(/stopped/);
     expect(n[0].summary.length).toBeLessThan(220); expect(String(n[0].detail ?? '').length).toBeLessThan(220);
     expect(JSON.stringify(n[0])).not.toMatch(/[\\/]/);
     r.dispose?.();
@@ -158,6 +161,24 @@ describe('an S3 firmware image loaded without the ROM says so (a Sim notice, not
     setEsp32simRom('esp32s3', null);
     expect(esp32RomFallbackReason('esp32-s3')).toMatch(/ROM/);
     expect(esp32RomFallbackReason('esp32-c3')).toBeNull(); expect(esp32RomFallbackReason('esp32-devkit-v1')).toBeNull();
+  });
+  it('the stopped board never runs: no steps, no pin drives, a halted snapshot that claims no registers', async () => {
+    await activateEsp32sim(deps([], { romS3: async () => ({ ok: false }) }));
+    const events: any[] = []; const r = load(events);
+    expect(r.engineKind).toBe('stopped');
+    r.step(16); r.step(16);
+    expect(r.getPinDrives()).toEqual({});
+    const snap = r.getDebugSnapshot();
+    expect(snap.halted).toBe(true);
+    expect(snap.cycles).toBe(0);
+    expect(snap.unavailable).toEqual(['pc', 'sp', 'registers']);
+    expect(sim(events)).toHaveLength(1); // the loud notice, once
+  });
+  it('with no engine installed at all the S3 keeps the labelled generic-hex runner (design section 4 carve-out)', () => {
+    registerEsp32simFactory(null); setEsp32simStatus({ installed: false });
+    const r: any = createBoardRunner(board('esp32-s3', S3_IMG), getBoardDefinition('esp32-s3'), '', cb());
+    expect(r.getDebugSnapshot().engine).toMatch(/Binary Executor/);
+    expect(r.engineKind).toBe('generic-hex');
   });
   it('a C3 or a source-mode S3 never gets it', async () => {
     await activateEsp32sim(deps([], { romS3: async () => ({ ok: false }) }));

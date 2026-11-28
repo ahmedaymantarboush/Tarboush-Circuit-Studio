@@ -74,7 +74,7 @@ describe('the badge names the runner that actually started', () => {
     const src = createBoardRunner({ ...board(), languageMode: 'arduino', firmwareBinary: undefined } as any, getBoardDefinition('esp32-c3'), '', cb);
     expect(src.engineName).toMatch(/interpreter/i);
     const s3 = createBoardRunner(board(image(), 'esp32-s3'), getBoardDefinition('esp32-s3'), '', cb);
-    expect(s3.engineName).toMatch(/limited|generic/i);
+    expect(s3.engineName).toMatch(/stopped/i); // engine installed but no ROM: STOPPED, and the badge name says so
   });
 });
 
@@ -95,6 +95,45 @@ describe('async worker failure falls back loudly', () => {
     expect(events.filter((e) => /esp32sim/i.test(e.summary))).toHaveLength(1); // one notice, not one per frame
     r.step(10);
     expect(events.filter((e) => /esp32sim/i.test(e.summary))).toHaveLength(1);
+  });
+  it('worker error after start on an S3 (ROM kind): the board stops loudly, never a generic-hex swap', () => {
+    let err: Error | null = null;
+    const primary: any = Object.assign(fakeRunner(), { error: () => err, ready: () => Promise.resolve() });
+    const fb = fakeRunner();
+    const r = createSupervisedEsp32Runner({ board: board(image({ chip: 9 }), 'esp32-s3'), def: getBoardDefinition('esp32-s3'), callbacks: cb, createPrimary: () => primary, createFallback: () => fb });
+    r.step(10);
+    expect(primary.steps).toBe(1);
+    err = new Error('worker crashed');
+    r.step(10);
+    expect(fb.steps).toBe(0); // the fallback never runs
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/failed while running/);
+    expect(r.engineName).not.toMatch(/ROM/i); // the ROM was there; the engine failed
+    expect(primary.disposed).toBe(true);
+    const notes = events.filter((e) => /esp32sim/i.test(e.summary));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].summary).toMatch(/stopped/i);
+    expect(notes[0].summary).not.toMatch(/built-in executor/i);
+    r.step(10);
+    expect(events.filter((e) => /esp32sim/i.test(e.summary))).toHaveLength(1); // one notice, not one per frame
+  });
+  it('createPrimary throws before anything runs on an S3 (no worker slot): start-failed, not run-failed', () => {
+    const r = createSupervisedEsp32Runner({ board: board(image({ chip: 9 }), 'esp32-s3'), def: getBoardDefinition('esp32-s3'), callbacks: cb, createPrimary: () => { throw new Error('no worker slot'); }, createFallback: () => fakeRunner() });
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/could not start/);
+    expect(r.engineName).not.toMatch(/while running/);
+    r.step(10);
+    expect(r.getPinDrives()).toEqual({});
+    const notes = events.filter((e) => /esp32sim/i.test(e.summary));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].summary).toMatch(/stopped/i);
+  });
+  it('ready() rejects before the first step on an S3: start-failed, not run-failed', async () => {
+    const r = createSupervisedEsp32Runner({ board: board(image({ chip: 9 }), 'esp32-s3'), def: getBoardDefinition('esp32-s3'), callbacks: cb, createPrimary: () => Object.assign(fakeRunner(), { error: () => null, ready: () => Promise.reject(new Error('wasm instantiate failed')) }), createFallback: () => fakeRunner() });
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/could not start/);
+    expect(r.engineName).not.toMatch(/while running/);
   });
   it('after dispose the terminal snapshot says pc, sp and registers are unavailable (not real zeros)', () => {
     const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => Promise.resolve() });
@@ -244,7 +283,7 @@ describe('engine kind travels with the runner', () => {
     const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => new Promise<void>(() => undefined) });
     registerEsp32simFactory(makeEsp32simFactory({ createPrimary: () => primary, createFallback: () => fakeRunner() }));
     expect(createBoardRunner(board(), getBoardDefinition('esp32-c3'), '', cb).engineKind).toBe('esp32sim');
-    expect(createBoardRunner(board(image(), 'esp32-s3'), getBoardDefinition('esp32-s3'), '', cb).engineKind).toBe('generic-hex');
+    expect(createBoardRunner(board(image(), 'esp32-s3'), getBoardDefinition('esp32-s3'), '', cb).engineKind).toBe('stopped');
     expect(createBoardRunner({ ...board(), languageMode: 'arduino', firmwareBinary: undefined } as any, getBoardDefinition('esp32-c3'), '', cb).engineKind).toBe('interpreter');
     expect(createBoardRunner(board(image({ chip: 9 })), getBoardDefinition('esp32-c3'), '', cb).engineKind).toBe('generic-hex');
   });

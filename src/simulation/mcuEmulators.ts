@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomFallback, setRunnerEngine, safeFallbackBoard } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomStopped, noticeEsp32StartStopped, romChipFor, setRunnerEngine, safeFallbackBoard, StoppedBoardRunner } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -59,7 +59,7 @@ export interface BoardRunner extends Partial<Monitorable> {
   getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;
   /** Which engine runs this board: a kind for the UI to translate, and words (shown next to the emulation badge). */
-  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex';
+  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped';
   engineName?: string;
 }
 
@@ -446,7 +446,7 @@ export class Rp2040HexRunner implements BoardRunner {
  * Lightweight ARM Cortex-M Thumb-1/2 + RISC-V RV32I binary runner for STM32 & ESP32-C3/S3 HEX/BIN/ELF files.
  */
 export class GenericArmRiscvHexRunner implements BoardRunner {
-  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex';
+  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped';
   engineName?: string;
   private flash = new Map<number, number>();
   private ram = new Map<number, number>();
@@ -754,13 +754,24 @@ export function createBoardRunner(
 ): BoardRunner {
   if (board.languageMode === 'hex' && board.firmwareBinary && board.firmwareBinary.totalBytes > 0) {
     if (chooseEsp32Engine(board, boardDef) === 'esp32sim') {
-      // Optional engine: any failure falls back to the built-in runner so the board is never left without one.
+      // Optional engine: a failure on a C3 falls back to the built-in runner so the board is never left without one.
       try {
         const r = getEsp32simFactory()?.(board, boardDef, callbacks);
         if (r) { setRunnerEngine(r, 'esp32sim'); return r; }
       } catch { /* fall through */ }
+      // A ROM kind whose engine was chosen but could not start stops loudly, same rule as a missing ROM (QA on c6ebfed):
+      // real CPU simulation or a stopped board, never a silent pretend run on the generic executor.
+      if (romChipFor(boardDef.kind) !== null) {
+        noticeEsp32StartStopped(board, boardDef, callbacks);
+        return new StoppedBoardRunner(board, boardDef, 'start-failed');
+      }
     }
-    if (boardDef.kind.startsWith('esp32')) noticeEsp32RomFallback(board, boardDef, callbacks);
+    // Design section 4: a binary-mode board whose chip ROM is missing or unverified is STOPPED. It does not
+    // fall back to the generic-hex executor and the image does not run; one loud Sim notice says why.
+    if (chooseEsp32Engine(board, boardDef) === 'stopped') {
+      noticeEsp32RomStopped(board, boardDef, callbacks);
+      return new StoppedBoardRunner(board, boardDef, 'rom-missing');
+    }
     if (boardDef.family === 'avr8') {
       return new Avr8HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }

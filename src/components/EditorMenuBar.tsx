@@ -39,7 +39,7 @@ export type EditorLayoutMode = 'code' | 'both' | 'circuit';
 interface Props {
   /** How the active board is simulated (real chip, simplified, limited). Omit to hide the badge. */
   getEmulationLevel?: () => EmuLevel | null | undefined;
-  getEngine?: () => { kind: 'esp32sim' | 'interpreter' | 'generic-hex'; name: string } | null | undefined;
+  getEngine?: () => { kind: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped'; name: string } | null | undefined;
   uiLang?: string;
   projectName: string;
   isMobile?: boolean;

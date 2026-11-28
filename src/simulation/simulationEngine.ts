@@ -857,7 +857,7 @@ export class SimulationEngine {
   }
 
   /** Which engine runs a board, from the runner that was actually created; null for boards that name none. */
-  public getBoardEngine(boardId: string): { kind: 'esp32sim' | 'interpreter' | 'generic-hex'; name: string } | null {
+  public getBoardEngine(boardId: string): { kind: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped'; name: string } | null {
     const r = this.runners.get(boardId);
     return r?.engineKind && r.engineName ? { kind: r.engineKind, name: r.engineName } : null;
   }
