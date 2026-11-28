@@ -3910,7 +3910,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.boardDef.family === 'esp-xtensa' || this.boardDef.family === 'esp-riscv' ? -1 : ch;
   }
 
+  /** Classic ESP32 only: reading an ADC2 pin while the simulated Wi-Fi is on. ESP-IDF GPIO guide (esp32): "ADC2 pins cannot be used when Wi-Fi is used." The value is not changed; the real read can fail. Other chips are UNVERIFIED and get no notice. */
+  private noteAdc2WithWifi(gpio: number): void {
+    if (!this.radio || !/lx6|d0wd|esp-wroom|esp32-devkit|esp32-cam/.test(`${this.boardDef.kind} ${this.boardDef.cpu}`.toLowerCase())) return; // the classic-chip patterns match no S2, S3, C-series or ESP8266 board
+    if (![0, 2, 4, 12, 13, 14, 15, 25, 26, 27].includes(gpio) || this.radio.wifi.state().mode === 'off') return;
+    this.eepromNote(`adc2-wifi:${gpio}`, `GPIO${gpio} is an ADC2 pin and Wi-Fi is on`, `ESP-IDF: ADC2 pins cannot be used when Wi-Fi is used, so on a real ESP32 this read can fail or return an invalid value. Use an ADC1 pin instead (GPIO32 to GPIO39). The simulator still returns the voltage it sees. Source: ESP-IDF GPIO guide for the ESP32.`);
+  }
+
   private readAnalogRaw12(pinOrChan: number): number {
+    this.noteAdc2WithWifi(pinOrChan);
     const v = this.adcVolts(pinOrChan);
     if (this.boardDef.family === 'avr8') {
       return Math.round(Math.max(0, Math.min(1, v / Math.max(1, this.boardDef.operatingVoltage))) * 1023);

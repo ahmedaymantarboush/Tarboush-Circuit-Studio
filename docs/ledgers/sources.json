@@ -2641,6 +2641,14 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "Read mp_machine_adc_make_new: ADC(pin) searches the ADC blocks for the GPIO and raises ValueError(invalid pin) when none has it. Repo LICENSE is the MIT licence (Copyright (c) 2013-2026 Damien P. George, https://github.com/micropython/micropython/blob/master/LICENSE, opened 2026-11-27). Behaviour referenced only, nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "ESP-IDF ADC oneshot mode driver, ESP32",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/adc/adc_oneshot.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Hardware Limitations: ADC2 is also used by Wi-Fi. The GPIO guide for the ESP32 (separate ledger entry) says ADC2 pins cannot be used when Wi-Fi is used. Basis for the one-time classic-ESP32 notice when an ADC2 pin is read while Wi-Fi is on. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source; the rendered page footer was not separately checked. Opened 2026-11-28. Referenced not copied."
     }
 
   ]
