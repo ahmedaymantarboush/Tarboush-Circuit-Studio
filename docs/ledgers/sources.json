@@ -2593,6 +2593,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "LED_BUILTIN 13, PIN_NEOPIXEL 46, PIN_BUTTON1 0, TX 40, RX 41, SDA 47, SCL 48, SS 45, MOSI 42, SCK 39, MISO 21, A0 to A4 = 14 to 18, A5 = 1, A6 = 40, A7 = 41, A8 to A19 = 2 to 13, T1 to T14. The file has no Dn names, so a sketch's digital pin number is the GPIO. Licence: the arduino-esp32 repository is LGPL-2.1 (https://github.com/espressif/arduino-esp32), the same basis as the arduino_nano_nora entry. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "ESP-IDF ADC oneshot mode driver, ESP32",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/adc/adc_oneshot.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Hardware Limitations: ADC2 is also used by Wi-Fi. The GPIO guide for the ESP32 (separate ledger entry) says ADC2 pins cannot be used when Wi-Fi is used. Basis for the one-time classic-ESP32 notice when an ADC2 pin is read while Wi-Fi is on. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source; the rendered page footer was not separately checked. Opened 2026-11-28. Referenced not copied."
     }
   ]
 }
