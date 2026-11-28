@@ -510,6 +510,17 @@
       "evidence": "docs/validation/at24c256.md",
       "nextStep": "Add the A0, A1 and WP pins to the catalog part (WP high blocks writes), persist the memory in the project, and settle the UNVERIFIED choices against a bench or a source that states them.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "max30102-model-limits",
+      "area": "simulation",
+      "summary": "The MAX30102 model has the register map, modes 2, 3 and 7, sample rate with averaging and the Table 11 and 12 limits, the 32 sample FIFO with pointers, overflow counter, rollover and A_FULL, interrupt status flags, shutdown, reset, the 29 ms temperature conversion and PART_ID. The signal is synthetic (a sine at the bpm prop, IR modulation 2 percent, red modulation from an empirical SpO2 line that is not in the sheet), with no ambient light, ALC_OVF, ADC range scaling or pilot LEDs. The catalog part has no INT or VLED+ pin. Several behaviours the sheet does not state are listed as UNVERIFIED on the card.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/max30102.md",
+      "nextStep": "Add the INT pin to the catalog part, then settle the UNVERIFIED choices (status flags without enables, empty FIFO read, rollover overflow count, rate-limit timing) against a bench or a source that states them.",
+      "added": "2026-11-28"
     }
   ]
 }

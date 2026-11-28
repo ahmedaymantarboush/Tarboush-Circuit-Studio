@@ -596,12 +596,12 @@
       "notes": "Link from the catalog entry for matrix-max7219, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
-      "name": "MAX30102 datasheet link (catalog, not opened)",
-      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX30102.pdf",
+      "name": "Maxim MAX30102 datasheet 19-7740 Rev 1 (opened 2026-11-28)",
+      "url": "https://download.mikroe.com/documents/datasheets/MAX30102_datasheet.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for max30102, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Vendor-mirror copy opened for the MAX30102 validation card (the analog.com catalog link did not answer): register map, interrupts, FIFO, modes, SpO2 configuration, Tables 3, 7, 9, 11 and 12, temperature conversion, slave ID, VDD range. Referenced, not copied; not checked against the analog.com revision."
     },
     {
       "name": "MAX485 datasheet link (catalog, not opened)",

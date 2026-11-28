@@ -20,10 +20,10 @@ for (const f of fs.readdirSync(path.join(root, 'docs/validation'))) {
   cards.set(f.slice(0, -3), m?.[1] ?? '');
 }
 
-function audit() {
+function audit(extra: Parameters<typeof partCoverage>[0][] = []) {
   const noCard: Record<string, Level> = {};
   const wrongLabel: Record<string, string> = {};
-  for (const c of COMPONENT_CATALOG) {
+  for (const c of [...COMPONENT_CATALOG, ...extra]) {
     const { level } = partCoverage(c);
     const label = cards.get(c.kind);
     const needsVisualLabel = level === 'visual' || level === 'ack-only';
@@ -71,19 +71,20 @@ describe('catalog audit: every part with no real model says so on a card', () =>
   });
 
   it('the checks bite: a visual-only part with a model label and a missing card are both detected', () => {
-    // max30102 answers on the bus (ack-only) and is carded visual-only; tft-ili9341 is visual and carded visual-only
+    // a synthetic ack-only part (no catalog part needs to be ack-only any more): an I2C device with no model
+    const ack = 'zz-ack-probe', probe = [{ kind: ack, behavior: 'i2c-device', i2cAddress: 0x7f } as never];
+    expect(partCoverage(probe[0]).level).toBe('ack-only');
     expect(partCoverage({ kind: 'tft-ili9341', behavior: 'display' } as never).level).toBe('visual');
     expect(cards.get('tft-ili9341')).toBe('visual-only');
-    expect(cards.get('max30102')).toBe('visual-only');
-    // take the max30102 card away: the audit must list it as missing
-    const saved = cards.get('max30102')!;
-    cards.delete('max30102');
-    expect(audit().noCard['max30102']).toBe('ack-only');
-    // give it a model label: the audit must call it wrong
-    cards.set('max30102', 'generic-model');
-    expect(audit().wrongLabel['max30102']).toBe('ack-only part, card says generic-model');
-    cards.set('max30102', saved);
-    expect(audit().noCard['max30102']).toBeUndefined();
+    // no card: the audit must list it as missing
+    expect(audit(probe).noCard[ack]).toBe('ack-only');
+    // a model label: the audit must call it wrong
+    cards.set(ack, 'generic-model');
+    try {
+      expect(audit(probe).wrongLabel[ack]).toBe('ack-only part, card says generic-model');
+      cards.set(ack, 'visual-only');
+      expect(audit(probe).noCard[ack]).toBeUndefined(); expect(audit(probe).wrongLabel[ack]).toBeUndefined();
+    } finally { cards.delete(ack); }
     // every part with a bus model has a card now
     expect(Object.values(found.noCard)).not.toContain('bus-model');
   });
