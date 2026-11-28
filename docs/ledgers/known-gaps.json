@@ -433,6 +433,17 @@
       "evidence": "docs/validation/ads1115.md",
       "nextStep": "Add ADDR and ALERT/RDY pins to the catalog part (ADDR to GND, VDD, SDA or SCL gives 0x48 to 0x4B per the sheet), then model the comparator modes against the sheet's comparator pages.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "analog-drive-hook-limits",
+      "area": "simulation",
+      "summary": "The analog component drive checks a relative source against fixed ideal supplies only. Sources whose level changes at run time (timers, gates, regulators, logic outputs) are not judged, no test covers that exclusion, and two relative sources with different references on one pin are not compared. The same-net and contradiction guards are redundant under the solver's current handling of singular rows (removing them leaves every test passing), and the DC-ground links for relative sources, series sources and loads are untested because the only part that uses them is exempt from floating-net detection.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/notes/analog-drive-hook.md",
+      "nextStep": "Add a regulator-fed and a logic-output case once a part uses the hook on one, and a known-kind part with a drive behind a capacitor to test the floating-net links.",
+      "added": "2026-11-28"
     }
   ]
 }
