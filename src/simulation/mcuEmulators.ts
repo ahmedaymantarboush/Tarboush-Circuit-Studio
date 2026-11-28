@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomStopped, noticeEsp32StartStopped, romChipFor, setRunnerEngine, safeFallbackBoard } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomStopped, noticeEsp32StartStopped, romChipFor, setRunnerEngine, safeFallbackBoard, StoppedBoardRunner } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -746,18 +746,6 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
   }
 }
 
-/** A binary-mode board stopped before any engine ran (design section 4): nothing steps, no pins move, no registers are claimed. */
-class StoppedBoardRunner implements BoardRunner {
-  public engineKind = 'stopped' as const;
-  public engineName = 'Stopped (no verified chip ROM)';
-  constructor(private readonly board: TcsBoard, private readonly boardDef: BoardDefinition) {}
-  public step(): void { /* stopped: nothing runs */ }
-  public getPinDrives(): Record<string, McuPinDriveState> { return {}; }
-  public getDebugSnapshot(): CpuDebugSnapshot {
-    return { boardId: this.board.id, engine: `${this.boardDef.familyLabel} (stopped: no verified chip ROM)`, pc: 0, sp: 0, cycles: 0, halted: true, registers: {}, unavailable: ['pc', 'sp', 'registers'] };
-  }
-}
-
 export function createBoardRunner(
   board: TcsBoard,
   boardDef: BoardDefinition,
@@ -775,14 +763,14 @@ export function createBoardRunner(
       // real CPU simulation or a stopped board, never a silent pretend run on the generic executor.
       if (romChipFor(boardDef.kind) !== null) {
         noticeEsp32StartStopped(board, boardDef, callbacks);
-        return new StoppedBoardRunner(board, boardDef);
+        return new StoppedBoardRunner(board, boardDef, 'start-failed');
       }
     }
     // Design section 4: a binary-mode board whose chip ROM is missing or unverified is STOPPED. It does not
     // fall back to the generic-hex executor and the image does not run; one loud Sim notice says why.
     if (chooseEsp32Engine(board, boardDef) === 'stopped') {
       noticeEsp32RomStopped(board, boardDef, callbacks);
-      return new StoppedBoardRunner(board, boardDef);
+      return new StoppedBoardRunner(board, boardDef, 'rom-missing');
     }
     if (boardDef.family === 'avr8') {
       return new Avr8HexRunner(board, boardDef, board.firmwareBinary, callbacks);

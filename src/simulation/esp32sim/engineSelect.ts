@@ -4,8 +4,9 @@
 // the pinned chip ROM and has none is STOPPED (design section 4): it never runs on the built-in executor.
 import { tupleFor } from './engineKinds';
 import { validateMergedImage } from './mergedImage';
-import type { BoardDefinition, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
+import type { BoardDefinition, CpuDebugSnapshot, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
+import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardMonitor } from '../monitor';
 import type { PeripheralBusCallbacks } from '../cPythonRuntime';
 
@@ -87,7 +88,7 @@ export function esp32simEngineName(engine: Esp32Engine, s: Esp32simStatus = stat
     case 'esp32sim': return `esp32sim engine (${s.accuracyLabel || 'generic model'}, not cycle-exact hardware)`;
     case 'interpreter': return 'Source interpreter (not the real chip)';
     case 'generic-hex': return 'Limited built-in executor (generic, few instructions)';
-    case 'stopped': return 'Stopped: no verified chip ROM (the image does not run)';
+    case 'stopped': return 'Stopped (the image does not run)';
     default: return null;
   }
 }
@@ -179,6 +180,30 @@ export function safeFallbackBoard(board: TcsBoard, callbacks: PeripheralBusCallb
   return { ...board, firmwareBinary: { ...fb, blocks: [] } };
 }
 
+// ---- Stopped boards: the cause travels to the runner name, the debug snapshot and the badge tip. ----
+/** Why a ROM-kind board is stopped. Each cause has its own words so nothing blames the wrong reason. */
+export type Esp32StopCause = 'rom-missing' | 'start-failed' | 'image-refused' | 'run-failed';
+const STOP_WORDS: Record<Esp32StopCause, string> = {
+  'rom-missing': 'no verified chip ROM',
+  'start-failed': 'the engine runner could not start',
+  'image-refused': 'the firmware image was refused',
+  'run-failed': 'the engine failed while running',
+};
+
+/** A binary-mode board stopped (design section 4): nothing steps, no pins move, no registers are claimed. */
+export class StoppedBoardRunner implements BoardRunner {
+  public engineKind = 'stopped' as const;
+  public engineName: string;
+  constructor(private readonly board: TcsBoard, private readonly boardDef: BoardDefinition, private readonly cause: Esp32StopCause) {
+    this.engineName = `Stopped (${STOP_WORDS[cause]})`;
+  }
+  public step(): void { /* stopped: nothing runs */ }
+  public getPinDrives(): Record<string, McuPinDriveState> { return {}; }
+  public getDebugSnapshot(): CpuDebugSnapshot {
+    return { boardId: this.board.id, engine: `${this.boardDef.familyLabel} (stopped: ${STOP_WORDS[this.cause]})`, pc: 0, sp: 0, cycles: 0, halted: true, registers: {}, unavailable: ['pc', 'sp', 'registers'] };
+  }
+}
+
 // ---- Runner supervision: the badge reads engineName from the runner that is actually running. ----
 export type PrimaryRunner = BoardRunner & { error(): Error | null; ready(): Promise<void> };
 export interface SupervisedOptions {
@@ -201,6 +226,13 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
     if (disposed || fallback) return; // after dispose nothing may be created: it would have no owner
     const p = primary; primary = null;
     quietDispose(p);
+    // Design section 4 D2, per the QA decision on d5b0487: a late failure on a ROM kind stops the board loudly.
+    // It never swaps to the generic executor mid-run or after; C3 keeps the labelled fallback.
+    if (romChipFor(o.def.kind) !== null) {
+      notice(o, 'esp32sim engine stopped: this board is stopped and the image does not run', why);
+      fallback = new StoppedBoardRunner(o.board, o.def, 'run-failed');
+      return;
+    }
     notice(o, 'esp32sim engine stopped: this board now runs on the limited built-in executor', why);
     fallback = o.createFallback();
     setRunnerEngine(fallback, 'generic-hex', true);
@@ -245,6 +277,11 @@ export function makeEsp32simFactory(d: { createPrimary: (board: TcsBoard, def: B
   return (board, def, callbacks) => {
     const v = validateEsp32Image(board.firmwareBinary, def);
     if (!v.ok) {
+      // A refused image on a ROM kind stops loudly (same rule as a missing ROM); C3 keeps the labelled fallback.
+      if (romChipFor(def.kind) !== null) {
+        notice({ board, callbacks }, 'esp32sim engine stopped: the firmware image was refused, so this board is stopped and the image does not run', v.reason);
+        return new StoppedBoardRunner(board, def, 'image-refused');
+      }
       notice({ board, callbacks }, 'esp32sim engine not used: the firmware image was refused, so this board runs on the limited built-in executor', v.reason);
       const fb = d.createFallback(safeFallbackBoard(board, callbacks), def, callbacks);
       setRunnerEngine(fb, 'generic-hex', true);
