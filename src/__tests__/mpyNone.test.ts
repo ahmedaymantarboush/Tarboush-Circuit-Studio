@@ -72,10 +72,10 @@ describe('one-line blocks', () => {
 });
 
 describe('True/False printing', () => {
-  it('a comparison or a True/False value in print is named (printed as 1/0)', () => {
-    expect(run('print(3 > 2)').notices.join('|')).toMatch(/printed as 1 or 0/);
-    expect(run('print(True)').notices.join('|')).toMatch(/printed as 1 or 0/);
-    expect(run('x = None\nprint(x is not None)').notices.join('|')).toMatch(/printed as 1 or 0/);
+  it('a comparison or a True/False value in print shows True or False, with no notice', () => {
+    expect(run('print(3 > 2)')).toEqual({ out: ['True'], notices: [] });
+    expect(run('print(True)')).toEqual({ out: ['True'], notices: [] });
+    expect(run('x = None\nprint(x is not None)')).toEqual({ out: ['False'], notices: [] });
   });
   it('a plain value, a string with comparison characters, and a shift raise no notice', () => {
     expect(run("print(5)\nprint('a < b and True')\nprint(1 << 2)")).toEqual({ out: ['5', 'a < b and True', '4'], notices: [] });
