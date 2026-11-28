@@ -515,12 +515,12 @@
       "notes": "Link from the catalog entry for at24c256, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
-      "name": "BH1750FVI datasheet link (catalog, not opened)",
+      "name": "ROHM BH1750FVI datasheet (opened 2026-11-28)",
       "url": "https://www.mouser.com/datasheet/2/348/bh1750fvi-e-186247.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for bh1750, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened for the BH1750 validation card: instruction set (opcodes, measurement times), electrical characteristics, I2C slave addresses, data format and the MTreg sensitivity pages. Referenced, not copied."
     },
     {
       "name": "XTAL-16.000MHZ datasheet link (catalog, not opened)",
