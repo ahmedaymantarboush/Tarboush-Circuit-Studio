@@ -882,6 +882,29 @@ button {
   flex-shrink: 0;
 }
 
+/* NOTE: the nth-child rules below depend on the link order in SiteHeader.tsx (1 Studio, 2 Home, 3 Pure Analog, 4 Examples, 5 Simulators); change both together. */
+/* Laptop widths: the nav is a hidden-scrollbar scroller, so links that do not fit were silently clipped.
+   Drop the link icons and tighten padding; below 1400px hide Pure Analog (the longest label in Arabic), below 1330px keep only Studio, Home and All pages (the rest are in the All pages drawer). */
+@media (max-width: 1530px) {
+  .site-nav-scrollable .site-nav-link svg {
+    display: none;
+  }
+  .site-nav-scrollable .site-nav-link {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+}
+@media (max-width: 1400px) {
+  .site-nav-scrollable .site-nav-link:nth-child(3) {
+    display: none;
+  }
+}
+@media (max-width: 1330px) {
+  .site-nav-scrollable .site-nav-link:nth-child(n + 3):nth-child(-n + 5) {
+    display: none;
+  }
+}
+
 .editor-chrome {
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
