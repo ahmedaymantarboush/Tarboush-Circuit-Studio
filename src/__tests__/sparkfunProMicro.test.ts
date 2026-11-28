@@ -167,4 +167,12 @@ describe('Pro Micro card and ledger', () => {
     expect(card).toContain(pdf);
     for (const u of urls.filter((x) => x.includes(pdf) || x.includes('pins_arduino'))) { expect(card).toContain(u); expect(ledger).toContain(u); }
   });
+  it('ledger licence, use and allowedInRepo of the three sources: the drawings CC-BY-SA-4.0, the core variant LGPL-2.1-or-later, all idea-reference-only and not allowed in the repo', () => {
+    const entries = JSON.parse(ledger).entries as any[];
+    const want: Record<string, string> = { [urls[0]]: 'CC-BY-SA-4.0', [urls[1]]: 'CC-BY-SA-4.0', [urls[2]]: 'LGPL-2.1-or-later' };
+    for (const [u, lic] of Object.entries(want)) {
+      const e = entries.find((x) => x.url === u);
+      expect([u, e?.licence, e?.use, e?.allowedInRepo]).toEqual([u, lic, 'idea-reference-only', false]);
+    }
+  });
 });
