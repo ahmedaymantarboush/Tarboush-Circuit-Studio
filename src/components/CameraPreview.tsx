@@ -118,7 +118,7 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
       onMouseDown={(e) => e.stopPropagation()}
       title={`${spec.sensor} on this board. Set what it sees in Board settings → Camera.`}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', fontSize: 10.5, fontWeight: 700, background: 'var(--bg-elevated)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', fontSize: 11, fontWeight: 700, background: 'var(--bg-elevated)' }}>
         <Camera size={12} color={on ? '#4ade80' : '#94a3b8'} /> {spec.sensor}
         <span style={{ marginLeft: 'auto', color: on ? 'var(--syn-ok)' : 'var(--text-muted)' }}>{on ? 'ON' : 'OFF'}</span>
       </div>
@@ -131,13 +131,13 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
           <>
             <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', display: live ? 'block' : 'none' }} />
             {!live && (
-              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 8, textAlign: 'center', fontSize: 10.5, color: '#94a3b8' }}>
+              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 8, textAlign: 'center', fontSize: 11, color: '#94a3b8' }}>
                 <button className="btn btn-sm" onClick={() => { void startCamera(missing ? { id: 'default', label: 'Default camera' } : undefined); }} style={{ minHeight: 32 }}>{missing ? 'Choose a camera' : 'Use my camera'}</button>
                 <span>{spec.sensor} limit: up to 640×480 @ {maxFpsFor(spec.sensor, 640, 480)} fps here. You will be asked first.</span>
               </div>
             )}
             {live && inputs.length > 1 && (
-              <select aria-label="Camera" value={deviceId} onChange={(e) => pickDevice(e.target.value)} style={{ position: 'absolute', left: 4, bottom: 4, maxWidth: 110, fontSize: 10 }}>
+              <select aria-label="Camera" value={deviceId} onChange={(e) => pickDevice(e.target.value)} style={{ position: 'absolute', left: 4, bottom: 4, maxWidth: 110, fontSize: 11 }}>
                 {inputs.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
               </select>
             )}
@@ -162,15 +162,15 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
           </svg>
         )}
         {!on && (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 10, fontSize: 10.5, color: 'var(--text-faint)' }}>
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 10, fontSize: 11, color: 'var(--text-faint)' }}>
             {state?.error ? <span style={{ color: 'var(--syn-err)' }}>{state.error}</span> : 'Sensor powered down — firmware has not called esp_camera_init()'}
           </div>
         )}
         {on && state && state.frames > 0 && <div key={state.frames} className="cam-flash" />}
-        {camError && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', color: 'var(--syn-err)', fontSize: 10, padding: '2px 6px' }}>{camError}</div>}
+        {camError && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', color: 'var(--syn-err)', fontSize: 11, padding: '2px 6px' }}>{camError}</div>}
       </div>
 
-      <div className="mono" style={{ padding: '4px 8px', fontSize: 10, lineHeight: 1.45, color: 'var(--syn-text)' }}>
+      <div className="mono" style={{ padding: '4px 8px', fontSize: 11, lineHeight: 1.45, color: 'var(--syn-text)' }}>
         {live && <div style={{ color: 'var(--syn-err)' }}>real camera · {live.size.width}×{live.size.height} @ ≤{live.maxFps} fps</div>}
         {on && state ? (
           <>

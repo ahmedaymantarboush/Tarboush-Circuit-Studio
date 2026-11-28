@@ -176,12 +176,12 @@ export const NewProjectDialog: React.FC<NewProjectProps> = ({
                       }}
                     >
                       <div style={{ fontWeight: 700, fontSize: 12 }}>{b.shortName}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                         {b.cpu} · {b.clockMhz}MHz
                       </div>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
                         {b.supportedLanguages.slice(0, 3).map((l) => (
-                          <span key={l} className="chip" style={{ fontSize: 9 }}>{l.toUpperCase()}</span>
+                          <span key={l} className="chip" style={{ fontSize: 11 }}>{l.toUpperCase()}</span>
                         ))}
                       </div>
                     </button>

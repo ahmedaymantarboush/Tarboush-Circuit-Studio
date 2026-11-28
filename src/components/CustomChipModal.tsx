@@ -212,7 +212,7 @@ export const CustomChipModal: React.FC<Props> = ({
               >
                 <div>
                   <div style={{ fontWeight: 700 }}>{p.partNumber}</div>
-                  <div style={{ fontSize: 10, opacity: 0.8 }}>{p.name}</div>
+                  <div style={{ fontSize: 11, opacity: 0.8 }}>{p.name}</div>
                 </div>
               </button>
             ))}

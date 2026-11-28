@@ -508,7 +508,7 @@ export const EditorMenuBar: React.FC<Props> = ({
               >
                 <span style={{ width: 7, height: 7, borderRadius: '50%', background: active ? '#4ade80' : def.accentColor }} />
                 <span>{def.shortName}</span>
-                <span className="chip" style={{ fontSize: 9, padding: '0 4px' }}>{b.languageMode.toUpperCase()}</span>
+                <span className="chip" style={{ fontSize: 11, padding: '0 4px' }}>{b.languageMode.toUpperCase()}</span>
                 <button
                   type="button"
                   className="board-settings-btn"

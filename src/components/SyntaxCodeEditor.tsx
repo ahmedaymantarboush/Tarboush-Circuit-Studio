@@ -247,7 +247,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
               {languageMode === 'espidf' && !files.some((f) => f.name === 'CMakeLists.txt') && (
                 <button
                   className="btn btn-sm"
-                  style={{ width: '100%', marginTop: 6, fontSize: 10.5 }}
+                  style={{ width: '100%', marginTop: 6, fontSize: 11 }}
                   onClick={() =>
                     onCreateFile(
                       'CMakeLists.txt',

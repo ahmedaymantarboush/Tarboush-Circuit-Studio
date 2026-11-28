@@ -167,7 +167,7 @@ export const SiteHeader: React.FC<Props> = ({
               >
                 <button
                   className={`btn btn-sm ${devicePreview === 'auto' ? 'btn-primary' : ''}`}
-                  style={{ border: 'none', padding: '2px 5px', fontSize: 10 }}
+                  style={{ border: 'none', padding: '2px 5px', fontSize: 11 }}
                   onClick={() => onChangeDevicePreview('auto')}
                   title={t('hdAutoTip')}
                 >
