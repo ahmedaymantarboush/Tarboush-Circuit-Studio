@@ -1,7 +1,7 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { BoschEnv } from './bosch';
-import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Ov2640Sccb, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. Wire-only: a board's internalLinks (e.g. Tiva R9/R10) are NOT followed here, so I2C, SPI and camera edge routing ignore them; only the electrical solver (spiceSolver) joins those pins. */
 export function buildNets(project: TcsProject) {
@@ -30,6 +30,7 @@ const MIN_VDD: Record<string, number> = {
   'ds3231-zs042': 2.3,
   'oled-sh1106-i2c': 2.5,
   'oled-ssd1306-i2c': 2.5,
+  pcf8574: 2.5, // sheet VCC range 2.5 to 6 V
   'pn532-nfc': 2.7,
   'pn532-elechouse': 3.3,
   'ov2640-camera': 3.0, // breakout LDO: 3.3 V or 5 V in
@@ -98,6 +99,10 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
       const mode = String(comp.props?.interfaceMode ?? 'hsu');
       return mode === 'i2c' ? [new Pn532(ctx.nfcTag, supply)] : [];
     }
+    case 'pcf8574': {
+      const vcc = () => ctx.voltage(comp.id, 'VCC');
+      return [new Pcf8574(address || 0x20, supply, (i) => ctx.voltage(comp.id, `P${i}`), vcc)];
+    }
     case 'ov2640-camera': {
       // Module pulls (Arducam/Waveshare breakout schematics): PWDN pulled down, RESET pulled up; explicit wiring wins.
       // PWDN high or an explicitly wired RESET held low silences the SCCB interface, like the real sensor.
@@ -151,10 +156,18 @@ export class I2cBusFactory {
   }
 
   /** Pins I2C devices drive by themselves (the MPU-6050 INT line), keyed `${componentId}:${pinId}`; a released pin has no entry. */
-  pinDrives(): Record<string, { mode: 'output'; digitalHigh: boolean; pwmDuty: number }> {
-    const out: Record<string, { mode: 'output'; digitalHigh: boolean; pwmDuty: number }> = {};
+  pinDrives(): Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> {
+    const out: Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> = {};
     for (const [id, { devices }] of this.cache) {
       for (const device of devices) {
+        if (device instanceof Pcf8574) {
+          if (!device.powered()) continue;
+          for (let i = 0; i < 8; i++) {
+            const low = !((device.portLatch() >> i) & 1);
+            out[`${id}:P${i}`] = low ? { mode: 'output', digitalHigh: false, pwmDuty: 0 } : { mode: 'input_pullup', digitalHigh: true, pwmDuty: 0 };
+          }
+          continue;
+        }
         if (!(device instanceof Mpu6050)) continue;
         const level = device.intPin();
         if (level !== 'released') out[`${id}:INT`] = { mode: 'output', digitalHigh: level === 'high', pwmDuty: 0 };

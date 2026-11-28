@@ -634,6 +634,37 @@ export class Pn532 implements I2cDevice {
   }
 }
 
+/**
+ * PCF8574 (TI SCPS068K, Sept 2024): no registers. After the address byte a write sends the port byte (only the first data byte is used, later bytes are
+ * ignored) and a read returns the levels on P7..P0. A written 0 drives the pin low; a written 1 releases it to a weak pull-up, so it can be read as an input.
+ */
+export class Pcf8574 implements I2cDevice {
+  readonly label = 'PCF8574';
+  private latch = 0xff;
+  private wasPowered = false;
+  /** pinV(i): voltage on Pi; vcc(): supply voltage. */
+  constructor(public address: number, private supply: () => boolean, private pinV: (i: number) => number, private vcc: () => number) {}
+  powered() {
+    const on = this.supply();
+    if (!on && this.wasPowered) this.latch = 0xff; // a power cycle resets the port latch (power-on reset)
+    this.wasPowered = on;
+    return on;
+  }
+  write(bytes: number[]) {
+    if (bytes.length > 0) this.latch = bytes[0] & 0xff;
+  }
+  /** Bit i of the port: a latched 0 reads 0; a latched 1 reads the pin, high at 0.7 x VCC or more (VIH), anything lower reads 0. */
+  private port(): number {
+    const v = this.vcc();
+    let out = 0;
+    for (let i = 0; i < 8; i++) if ((this.latch >> i) & 1 && this.pinV(i) >= 0.7 * v) out |= 1 << i;
+    return out;
+  }
+  read(count: number) { return new Array<number>(count).fill(0).map(() => this.port()); }
+  /** What P0..P7 do: a latched 0 sinks the pin, a latched 1 is the weak pull-up. */
+  portLatch() { return this.latch; }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
