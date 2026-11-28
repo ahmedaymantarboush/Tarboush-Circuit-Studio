@@ -619,13 +619,14 @@
       "notes": "Link from the catalog entry for mcp2515-can, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
-      "name": "MCP4725 datasheet link (catalog, not opened)",
-      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/22039d.pdf",
+      "name": "Microchip MCP4725 datasheet DS22039D (opened 2026-11-28)",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/OTH/ProductDocuments/DataSheets/22039d.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for mcp4725, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened in full for the MCP4725 validation card: pins, supply range and power-on reset, output impedance, EEPROM write time, Equation 5-1, write and read commands, power-down loads, device addressing, general call. Referenced, not copied; parameters only."
     },
+
     {
       "name": "MFRC522 datasheet link (catalog, not opened)",
       "url": "https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf",
