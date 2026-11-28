@@ -19,10 +19,18 @@ import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesR
 import { ntcBetaResistance, LDR_GAMMA, LDR_R10_OHM, ldrResistance, resolveParam } from './models/registry';
 
 export interface McuPinDriveState {
-  mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac';
+  mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac' | 'load';
   digitalHigh: boolean;
   pwmDuty: number; // 0..1
   dacVoltage?: number;
+  /**
+   * Analog drive of a component pin (key `${componentId}:${pinId}`, not a board pin). `dac` is a voltage source of `dacVoltage` volts above the part's `refPin`
+   * (ground when refPin is absent), behind `seriesOhm` when that is a positive number and ideal otherwise. `load` is a resistor of `loadOhms` from the pin to `refPin`.
+   * A pin with no entry is Hi-Z. An entry that names no pin of the part, or lacks its voltage or resistance, is ignored.
+   */
+  seriesOhm?: number;
+  loadOhms?: number;
+  refPin?: string;
 }
 
 export interface McuRuntimePinMap {
@@ -775,7 +783,12 @@ export function solveCircuitElectricalNetwork(
     isFiveVolt?: boolean;
     /** Battery with a user-set internal resistance: the pin node the source feeds through that resistor (the short-circuit check uses it). */
     pinNode?: number;
+    /** Node the voltage is measured from (analog component drive); 0 or absent: ground. */
+    refNode?: number;
   }> = [];
+  /** Analog component drives that stamp as conductances: a source behind a series resistance, and a load resistor to a reference pin. */
+  const analogSeries: Array<{ nPin: number; nRef: number; volts: number; ohms: number }> = [];
+  const analogLoads: Array<{ nPin: number; nRef: number; ohms: number }> = [];
   /** Batteries with a user-supplied internal resistance: source on the internal node `${id}$ir`, resistor to the + pin node. */
   const batteryIrList: Array<{ id: string; nInt: number; nPin: number; ohms: number }> = [];
 
@@ -1006,6 +1019,23 @@ export function solveCircuitElectricalNetwork(
     voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'INT')), voltage: drv.digitalHigh ? 3.3 : 0, label: `${comp.id}:INT`, ownerId: comp.id });
   }
 
+  // Analog component drives (modes 'dac' and 'load', keys `${id}:${pin}`): a part with a real analog output (DAC) or a switched load on a pin. Measured from the part's own reference pin.
+  for (const { comp, def } of compMap.values()) {
+    for (const pin of def.pins) {
+      const drv = mcuPinDrives[`${comp.id}:${pin.id}`];
+      if (!drv || (drv.mode !== 'dac' && drv.mode !== 'load')) continue;
+      const nPin = getNetIdx(pinEndpointKey(comp.id, pin.id));
+      if (drv.refPin !== undefined && !def.pins.some((q) => q.id === drv.refPin)) continue;
+      const nRef = drv.refPin === undefined ? 0 : getNetIdx(pinEndpointKey(comp.id, drv.refPin));
+      if (drv.mode === 'load') {
+        if (typeof drv.loadOhms === 'number' && drv.loadOhms > 0 && Number.isFinite(drv.loadOhms) && drv.refPin !== undefined) analogLoads.push({ nPin, nRef, ohms: drv.loadOhms });
+      } else if (typeof drv.dacVoltage === 'number' && Number.isFinite(drv.dacVoltage)) {
+        if (typeof drv.seriesOhm === 'number' && drv.seriesOhm > 0 && Number.isFinite(drv.seriesOhm)) analogSeries.push({ nPin, nRef, volts: drv.dacVoltage, ohms: drv.seriesOhm });
+        else voltageSources.push({ nodePos: nPin, voltage: drv.dacVoltage, label: `${comp.id}:${pin.id}`, ownerId: comp.id, refNode: nRef });
+      }
+    }
+  }
+
   // PCF8574 (keys `${id}:P0`..`P7`): the part decides each pin from its latch. A latched 0 is an ideal 0 V source (sink); a latched 1 releases the pin to the weak pull-up stamped below.
   for (const { comp } of compMap.values()) {
     if (comp.kind !== 'pcf8574') continue;
@@ -1016,7 +1046,7 @@ export function solveCircuitElectricalNetwork(
   }
 
   // Detect direct short-circuits (voltage source connected directly to GND or two conflicting sources)
-  const netSourceMap = new Map<number, { voltage: number; ownerId: string; label: string }>();
+  const netSourceMap = new Map<number, { voltage: number; ownerId: string; label: string; refNode?: number }>();
   for (const vs of voltageSources) {
     if ((vs.pinNode ?? vs.nodePos) === 0 && vs.voltage > 0.4) {
       faults.push({
@@ -1046,7 +1076,7 @@ export function solveCircuitElectricalNetwork(
   // True MNA voltage-source rows: each source gets a branch-current unknown (no fake series resistance).
   const sourceList = [...netSourceMap.entries()]
     .filter(([nIdx]) => nIdx > 0)
-    .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label, nRef: 0 }));
+    .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label, nRef: src.refNode ?? 0 }));
   for (const t of timerList) t.srcK = sourceList.findIndex((x) => x.label === t.label);
   for (const g of gateList) g.srcK = sourceList.findIndex((x) => x.label === g.srcLabel);
   for (const r of regulatorList) r.srcK = sourceList.findIndex((x) => x.label === r.label);
@@ -1743,6 +1773,14 @@ export function solveCircuitElectricalNetwork(
           }
         }
       }
+    }
+
+    // Analog component drives: a load is a resistor to the reference pin; a source behind a resistance is its Norton equivalent between the pin and the reference pin.
+    for (const l of analogLoads) stampResistor(l.nPin, l.nRef, l.ohms);
+    for (const s of analogSeries) {
+      const g = 1 / s.ohms;
+      stampG(s.nPin, s.nRef, g);
+      stampCurrentSource(s.nPin, s.nRef, s.volts * g);
     }
 
     // PCF8574 weak pull-up on each released pin: the 100 uA current source of the sheet's Fig 7-2 as 50 kohm to VCC (100 uA at 5 V). Real value is 30 to 310 uA across 2.5 to 6 V.
