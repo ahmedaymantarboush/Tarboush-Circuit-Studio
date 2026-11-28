@@ -7,9 +7,9 @@ The level says whether simulation code exists for the part, not that every datas
 | Level | Parts | Meaning |
 |---|---|---|
 | Electrical model | 92 | Part takes part in the circuit solution. |
-| Bus device model | 22 | Register-level I2C slave (real transactions, datasheet reset values). |
+| Bus device model | 23 | Register-level I2C slave (real transactions, datasheet reset values). |
 | Firmware API | 13 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
-| I2C ACK only | 4 | Detectable on the bus; reads return zeros. |
+| I2C ACK only | 3 | Detectable on the bus; reads return zeros. |
 | Visual only | 26 | Wiring and symbol only. |
 
 ## Boards
@@ -192,7 +192,7 @@ The level says whether simulation code exists for the part, not that every datas
 | A4988 Stepper Motor Driver | `a4988-driver` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | L298N Dual H-Bridge Motor Driver | `l298n-driver` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | L293D Quad Half-H Driver IC | `l293d` | Electrical model | solved with the circuit (voltages/currents); props change the result |
-| PCA9685 16-Ch 12-Bit PWM Servo Driver | `pca9685` | I2C ACK only | I2C 0x40: answers address probes (scanner finds it), no register behaviour yet |
+| PCA9685 16-Ch 12-Bit PWM Servo Driver | `pca9685` | Bus device model | I2C 0x40 register model; needs SDA+SCL wired and VCC powered |
 | 5V 1-Channel Relay Module | `relay-1ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 5V 2-Channel Relay Module | `relay-2ch` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | 5V Push-Pull Solenoid | `solenoid-5v` | Electrical model | solved with the circuit (voltages/currents); props change the result |
