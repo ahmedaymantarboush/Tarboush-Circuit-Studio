@@ -18,11 +18,22 @@ import type { PartBehavior, PartElectrical } from '../parts/sdk';
 import { stampSdkModel, sdkTelemetry, sdkCommitState, sdkInternalNodes, sdkUsesReactive, sdkDcTopology, type HostEnv } from './models/host';
 import { ntcBetaResistance, LDR_GAMMA, LDR_R10_OHM, ldrResistance, resolveParam } from './models/registry';
 
+/** Largest analog component drive accepted, in volts: far above any part's rail, small enough that a source current stays finite for any series resistance down to the 0.01 ohm floor. */
+const ANALOG_DRIVE_MAX_V = 1000;
+
 export interface McuPinDriveState {
-  mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac';
+  mode: 'input' | 'input_pullup' | 'output' | 'pwm' | 'dac' | 'load';
   digitalHigh: boolean;
   pwmDuty: number; // 0..1
   dacVoltage?: number;
+  /**
+   * Analog drive of a component pin (key `${componentId}:${pinId}`, not a board pin). `dac` is a voltage source of `dacVoltage` volts above the part's `refPin`
+   * (ground when refPin is absent), behind `seriesOhm` when that is a positive number and ideal otherwise. `load` is a resistor of `loadOhms` from the pin to `refPin`.
+   * A pin with no entry is Hi-Z. An entry that names no pin of the part, or lacks its voltage or resistance, is ignored.
+   */
+  seriesOhm?: number;
+  loadOhms?: number;
+  refPin?: string;
 }
 
 export interface McuRuntimePinMap {
@@ -776,6 +787,11 @@ export function solveCircuitElectricalNetwork(
     /** Battery with a user-set internal resistance: the pin node the source feeds through that resistor (the short-circuit check uses it). */
     pinNode?: number;
   }> = [];
+  /** Analog component sources measured from a reference pin: V(nPos) - V(nRef) = volts. They bypass the ground-referenced short, contention and DC-ground logic. */
+  const relSources: Array<{ nPos: number; nRef: number; volts: number; label: string; ownerId: string }> = [];
+  /** Analog component drives that stamp as conductances: a source behind a series resistance, and a load resistor to a reference pin. */
+  const analogSeries: Array<{ nPin: number; nRef: number; volts: number; ohms: number }> = [];
+  const analogLoads: Array<{ nPin: number; nRef: number; ohms: number }> = [];
   /** Batteries with a user-supplied internal resistance: source on the internal node `${id}$ir`, resistor to the + pin node. */
   const batteryIrList: Array<{ id: string; nInt: number; nPin: number; ohms: number }> = [];
 
@@ -1006,6 +1022,29 @@ export function solveCircuitElectricalNetwork(
     voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'INT')), voltage: drv.digitalHigh ? 3.3 : 0, label: `${comp.id}:INT`, ownerId: comp.id });
   }
 
+  // Analog component drives (modes 'dac' and 'load', keys `${id}:${pin}`): a part with a real analog output (DAC) or a switched load on a pin. Measured from the part's own reference pin.
+  for (const { comp, def } of compMap.values()) {
+    for (const pin of def.pins) {
+      const drv = mcuPinDrives[`${comp.id}:${pin.id}`];
+      if (!drv || (drv.mode !== 'dac' && drv.mode !== 'load')) continue;
+      const nPin = getNetIdx(pinEndpointKey(comp.id, pin.id));
+      if (drv.refPin !== undefined && !def.pins.some((q) => q.id === drv.refPin)) continue;
+      const nRef = drv.refPin === undefined ? 0 : getNetIdx(pinEndpointKey(comp.id, drv.refPin));
+      if (nPin === nRef) {
+        // Both terminals on one net (the same pin, or pins wired together): no source or load can exist. An ideal source asked for a real voltage there is a wiring error: loud, like a source wired to ground.
+        if (drv.mode === 'dac' && typeof drv.dacVoltage === 'number' && Math.abs(drv.dacVoltage) > 0.4 && Math.abs(drv.dacVoltage) <= ANALOG_DRIVE_MAX_V && !(typeof drv.seriesOhm === 'number' && drv.seriesOhm > 0 && Number.isFinite(drv.seriesOhm)))
+          faults.push({ id: `short-ref-${comp.id}:${pin.id}`, severity: 'critical', title: `Short Circuit (${comp.id}:${pin.id})`, detail: `${comp.id}:${pin.id} is asked for ${drv.dacVoltage.toFixed(1)}V ${drv.refPin === undefined ? 'above ground' : `above ${drv.refPin}`}, but its wires join the two together.`, nodeIds: [comp.id] });
+        continue;
+      }
+      if (drv.mode === 'load') {
+        if (typeof drv.loadOhms === 'number' && drv.loadOhms > 0 && Number.isFinite(drv.loadOhms) && drv.refPin !== undefined) analogLoads.push({ nPin, nRef, ohms: drv.loadOhms });
+      } else if (typeof drv.dacVoltage === 'number' && Math.abs(drv.dacVoltage) <= ANALOG_DRIVE_MAX_V) { // NaN fails the comparison too
+        if (typeof drv.seriesOhm === 'number' && drv.seriesOhm > 0 && Number.isFinite(drv.seriesOhm)) analogSeries.push({ nPin, nRef, volts: drv.dacVoltage, ohms: Math.max(0.01, drv.seriesOhm) }); // same 0.01 ohm floor as stampResistor
+        else relSources.push({ nPos: nPin, nRef, volts: drv.dacVoltage, label: `${comp.id}:${pin.id}`, ownerId: comp.id });
+      }
+    }
+  }
+
   // PCF8574 (keys `${id}:P0`..`P7`): the part decides each pin from its latch. A latched 0 is an ideal 0 V source (sink); a latched 1 releases the pin to the weak pull-up stamped below.
   for (const { comp } of compMap.values()) {
     if (comp.kind !== 'pcf8574') continue;
@@ -1046,7 +1085,31 @@ export function solveCircuitElectricalNetwork(
   // True MNA voltage-source rows: each source gets a branch-current unknown (no fake series resistance).
   const sourceList = [...netSourceMap.entries()]
     .filter(([nIdx]) => nIdx > 0)
-    .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label, nRef: 0 }));
+    .map(([nIdx, src]) => ({ nIdx, voltage: src.voltage, label: src.label, nRef: 0, rel: false }));
+  // One row per distinct (+, reference) pair; a second source on the same pair with another voltage is a contradiction, reported once and dropped.
+  const relSeen = new Map<string, { volts: number; label: string; ownerId: string }>();
+  // Both terminals already held by fixed ideal supplies: the row would be redundant (singular) or contradictory. Check the difference once, report a contradiction, keep no row.
+  // Sources whose level changes at run time (timers, gates, regulators, logic outputs) are not fixed and are not judged here (ledger: analog-drive-hook-limits).
+  const dynamicLabels = new Set<string>([...timerList.map((x) => x.label), ...regulatorList.map((x) => x.label), ...logicOutList.map((x) => x.label)]);
+  const fixedLevel = (n: number) => { if (n === 0) return 0; const s = netSourceMap.get(n); return s && !dynamicLabels.has(s.label) ? s.voltage : undefined; };
+  for (const r of relSources) {
+    const vp = fixedLevel(r.nPos), vr = fixedLevel(r.nRef);
+    if (vp !== undefined && vr !== undefined) {
+      if (Math.abs(vp - vr - r.volts) > 0.6) faults.push({ id: `bus-contention-rel-${r.label}`, severity: 'critical', title: `Voltage Contention (${r.label})`, detail: `${r.label} drives ${r.volts.toFixed(1)}V above its reference pin, but the wires hold the pins ${(vp - vr).toFixed(1)}V apart.`, nodeIds: [r.ownerId] });
+      continue;
+    }
+    // One row per unordered pin pair, kept in the orientation of the lower node: a source that goes the other way round is the same constraint with its sign flipped.
+    const flip = r.nPos > r.nRef;
+    const key = flip ? `${r.nRef}|${r.nPos}` : `${r.nPos}|${r.nRef}`;
+    const volts = flip ? -r.volts : r.volts;
+    const prev = relSeen.get(key);
+    if (prev) {
+      if (Math.abs(prev.volts - volts) > 0.6) faults.push({ id: `bus-contention-rel-${key}`, severity: 'critical', title: `Voltage Contention (${prev.volts.toFixed(1)}V vs ${volts.toFixed(1)}V)`, detail: `${prev.label} and ${r.label} drive the same pin pair to different voltages.`, nodeIds: [prev.ownerId, r.ownerId] });
+      continue;
+    }
+    relSeen.set(key, { volts, label: r.label, ownerId: r.ownerId });
+    sourceList.push({ nIdx: r.nPos, voltage: r.volts, label: r.label, nRef: r.nRef, rel: true });
+  }
   for (const t of timerList) t.srcK = sourceList.findIndex((x) => x.label === t.label);
   for (const g of gateList) g.srcK = sourceList.findIndex((x) => x.label === g.srcLabel);
   for (const r of regulatorList) r.srcK = sourceList.findIndex((x) => x.label === r.label);
@@ -1393,6 +1456,9 @@ export function solveCircuitElectricalNetwork(
     // One-terminal sources and op-amp outputs are ground-referenced by construction.
     // A regulator's own OUT is not a ground reference for its GND pin; it is added below once its GND is shown to reach ground.
     for (const src of voltageSources) if (!src.label.endsWith(':reg')) gnd(src.nodePos);
+    for (const r of relSources) u(r.nPos, r.nRef);
+    for (const l of analogLoads) u(l.nPin, l.nRef);
+    for (const s of analogSeries) u(s.nPin, s.nRef);
     for (const o of opampList) gnd(o.nOut);
     // Board pins: drive state is runtime-dependent, so exempt them (never a false fault).
     for (const { board, def } of boardMap.values()) {
@@ -1724,9 +1790,9 @@ export function solveCircuitElectricalNetwork(
     sourceList.forEach((src, k) => {
       const j = src.nIdx - 1;
       const row = numNodes + k;
-      G[j][row] += 1;
-      G[row][j] += 1;
+      if (j >= 0) { G[j][row] += 1; G[row][j] += 1; }
       if (src.nRef > 0) G[row][src.nRef - 1] -= 1; // floating reference (regulator OUT - GND): constrains the difference, branch current enters OUT only
+      if (src.rel && src.nRef > 0) G[src.nRef - 1][row] -= 1; // an analog part's output current returns through its own reference pin
       I[row] = src.voltage;
     });
 
@@ -1743,6 +1809,14 @@ export function solveCircuitElectricalNetwork(
           }
         }
       }
+    }
+
+    // Analog component drives: a load is a resistor to the reference pin; a source behind a resistance is its Norton equivalent between the pin and the reference pin.
+    for (const l of analogLoads) stampResistor(l.nPin, l.nRef, l.ohms);
+    for (const s of analogSeries) {
+      const g = 1 / s.ohms;
+      stampG(s.nPin, s.nRef, g);
+      stampCurrentSource(s.nPin, s.nRef, s.volts * g);
     }
 
     // PCF8574 weak pull-up on each released pin: the 100 uA current source of the sheet's Fig 7-2 as 50 kohm to VCC (100 uA at 5 V). Real value is 30 to 310 uA across 2.5 to 6 V.
