@@ -987,7 +987,8 @@ button {
   padding: 5px 8px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
   max-width: calc(100% - 24px);
-  overflow-x: auto;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .cards-grid-2 {
