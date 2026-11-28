@@ -2024,7 +2024,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Figure 1-1 PDIP pinout with alternate functions (PB5 RESET/ADC0, PB3 ADC3, PB4 ADC2, PB2 SCK/SCL/ADC1, PB1 MISO/OC0B/OC1A, PB0 MOSI/SDA/OC0A/OC1A/AREF), front page (8 KB flash, 512 B SRAM and EEPROM, 2.7 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says © 2013 Atmel Corporation. All rights reserved. (quoted), so it is read as a reference only (nothing copied, no text or figure in the repo). Opened 2026-11-27. Referenced not copied."
+      "notes": "Figure 1-1 PDIP pinout with alternate functions (PB5 RESET/ADC0, PB3 ADC3, PB4 ADC2, PB2 SCK/SCL/ADC1, PB1 MISO/OC0B/OC1A, PB0 MOSI/SDA/OC0A/OC1A/AREF), front page (8 KB flash, 512 B SRAM and EEPROM, 2.7 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says \u00a9 2013 Atmel Corporation. All rights reserved. (quoted), so it is read as a reference only (nothing copied, no text or figure in the repo). Opened 2026-11-27. Referenced not copied."
     },
     {
       "name": "Seeed Studio XIAO ESP32C3 getting started page",
@@ -2192,7 +2192,7 @@
       "licence": "proprietary-own",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '© 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
+      "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '\u00a9 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
     },
     {
       "name": "Arduino UNO R4 WiFi datasheet (ABX00087)",
@@ -2649,7 +2649,14 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "Hardware Limitations: ADC2 is also used by Wi-Fi. The GPIO guide for the ESP32 (separate ledger entry) says ADC2 pins cannot be used when Wi-Fi is used. Basis for the one-time classic-ESP32 notice when an ADC2 pin is read while Wi-Fi is on. Licence: the esp-idf repo LICENSE is Apache-2.0 and holds the docs source; the rendered page footer was not separately checked. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "esp32sim hello_world sample firmware (ESP32-S3 and classic ESP32)",
+      "url": "https://github.com/mikroverk/esp32sim/tree/main/web/wasm/fw/public",
+      "licence": "Apache-2.0",
+      "use": "data",
+      "allowedInRepo": false,
+      "notes": "Composite firmware binary built and published by upstream. Per upstream classic-hello-NOTICE.txt the linked code is ESP-IDF v5.5.4 and Mbed TLS (Apache-2.0), FreeRTOS and Xtensa HAL (MIT), TLSF (BSD-3-Clause), newlib (per-file licences) and the GCC runtime (GPLv3 with the GCC Runtime Library Exception 3.1); only the application SOURCE is Espressif's CC0-1.0 hello_world example; the upstream README likewise says third-party and demo files keep their own licences. Read from ESP32SIM_DIR by the S3 and classic sample tests with every file sha256-pinned inside the tests; nothing committed. Binary redistribution is NOT approved (allowedInRepo stays false): committing any of these binaries needs Security approval and a NOTICE inventory first. Open gap: no GPIO-blink sample exists upstream and none can be built in this sandbox (no Xtensa toolchain), so the S3 pins-to-solver blink check runs on fakes until a reviewed image exists."
     }
-
   ]
 }
