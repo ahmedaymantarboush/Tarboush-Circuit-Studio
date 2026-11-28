@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AsyncEsp32Runner, type WorkerPort } from '../simulation/esp32sim/asyncRunner';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 import { decodeUartEdges } from '../simulation/esp32sim/uartPad';
+import { UART_SEND_MAX_BYTES } from '../simulation/esp32sim/pinBridge';
+import { UART_EDGES_PER_FRAME_MAX } from '../simulation/esp32sim/engineKinds';
 import type { PinEmulator, PinEdge, PadState } from '../simulation/esp32sim/pinBridge';
 
 class FakePort implements WorkerPort {
@@ -85,7 +87,7 @@ describe('AsyncEsp32Runner', () => {
     const { port, runner } = mk();
     port.reply({ t: 'ready' });
     runner.step(5);
-    const huge = Array.from({ length: 65537 }, () => ({ cycle: 0, level: 0 as const }));
+    const huge = Array.from({ length: UART_EDGES_PER_FRAME_MAX + 1 }, () => ({ cycle: 0, level: 0 as const }));
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: huge });
     expect(runner.error()?.message).toMatch(/invalid content/);
   });
@@ -173,6 +175,7 @@ describe('createPinWorkerHandler', () => {
 });
 
 class WEmuSerial extends WEmu {
+  constructor(hz = 1000) { super(); this.hz = hz; }
   outbox: { chunks: Array<{ src: 'usb' | 'uart0' | 'uart1'; data: string }>; dropped: number } = { chunks: [], dropped: 0 };
   takeSerial() { const b = this.outbox; this.outbox = { chunks: [], dropped: 0 }; return b; }
 }
@@ -220,5 +223,60 @@ describe('UART TX pad synthesis in the worker', () => {
     await h(adv(3, 50) as never, post);
     expect(out.filter((m) => m.t === 'drives').every((m) => !('uartEdges' in m))).toBe(true);
     expect(out.every((m) => m.t !== 'error')).toBe(true); // a removed uartTx guard would throw from sendUart and post an error
+  });
+});
+
+describe('worker to proxy UART path, wired end to end', () => {
+  const wire = (emu: WEmuSerial, opts: { uartTxPin?: number; uartBaud?: number } = {}) => {
+    const h = createPinWorkerHandler({ createEmu: async () => emu });
+    const port = new FakePort();
+    port.postMessage = (m) => { void h(m as never, (o) => port.reply(o)); };
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], ...opts });
+    return { port, runner };
+  };
+  it('a maximum-rate burst over a maximum advance fits one drives message and decodes with no loss', async () => {
+    const emu = new WEmuSerial(48_000_000); // 240 MHz scaled by 5: 800,000 baud here is 4,000,000 at full scale
+    const { runner } = wire(emu, { uartTxPin: 2, uartBaud: 800_000 });
+    await runner.ready();
+    emu.outbox = { chunks: [{ src: 'uart0', data: 'U'.repeat(UART_SEND_MAX_BYTES) }], dropped: 0 }; // 0x55: an edge every bit
+    runner.step(100); await runner.flush(); // this slice drains the console; the burst queues from its end
+    expect(runner.takeUartPadEdges()).toEqual([]);
+    runner.step(100); await runner.flush(); // 4.8M cycles = 80,000 bit-times: one message of 80,000 edges (past any 64k cap)
+    const e1 = runner.takeUartPadEdges();
+    expect(runner.error()).toBeNull();
+    expect(e1).toHaveLength(80_000);
+    expect(e1.length).toBeLessThanOrEqual(UART_EDGES_PER_FRAME_MAX);
+    expect(runner.stats().uartEdgesDropped).toBe(0);
+    expect(runner.stats().workerUartDroppedBytes).toBe(0);
+    expect(runner.stats().workerUartDroppedEdges).toBe(0);
+    const d = decodeUartEdges(e1, 800_000, { hz: 48_000_000 });
+    expect(d.bytes.length).toBeGreaterThanOrEqual(7999);
+    expect(d.bytes.every((b) => b === 0x55)).toBe(true);
+    expect(d.framingErrors).toBe(0);
+    runner.step(100); await runner.flush();
+    expect(runner.takeUartPadEdges().length).toBeGreaterThan(3500); // the 655k-edge burst plays out over many windows
+  });
+  it('runner-side UART drops ride the drives message into proxy stats', async () => {
+    const emu = new WEmuSerial();
+    const { runner } = wire(emu, { uartTxPin: 2, uartBaud: 1000 });
+    await runner.ready();
+    // The engine truncates a chunk to SERIAL_MAX_CHUNK characters, so the byte cap only bites after UTF-8 expansion:
+    // 40,000 copies of a 2-byte character encode to 80,000 bytes, 14,464 over the admitted 65,536.
+    emu.outbox = { chunks: [{ src: 'uart0', data: 'é'.repeat(40_000) }], dropped: 0 };
+    runner.step(1); await runner.flush(); // the drain after this slice admits 64KiB and drops the excess bytes
+    runner.step(1); await runner.flush();
+    expect(runner.error()).toBeNull();
+    expect(runner.stats().workerSerialChunks).toBe(1);
+    expect(runner.stats().workerUartDroppedBytes).toBe(80_000 - UART_SEND_MAX_BYTES);
+    expect(runner.stats().workerUartDroppedEdges).toBe(0);
+    expect(runner.stats().uartEdgesDropped).toBe(0);
+  });
+  it('a malformed uartDropped field fails the frame loudly', () => {
+    const port = new FakePort();
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [] });
+    port.reply({ t: 'ready' });
+    runner.step(5);
+    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartDropped: { bytes: -1, edges: 0 } });
+    expect(runner.error()?.message).toMatch(/invalid content/);
   });
 });

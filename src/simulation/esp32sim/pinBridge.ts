@@ -120,7 +120,8 @@ export class Esp32Runner implements BoardRunner {
   private readonly bitBangMinEdges: number;
   private readonly uartTxPin?: number;
   private uartQueue: UartPadEdge[] = []; // synthesized TX pad edges not yet reached by emulated time
-  /** Bytes/edges dropped by the sendUart and queue bounds: visible overload, never silent loss. */
+  /** Bytes/edges dropped by the sendUart and queue bounds: visible overload, never silent loss. workerCore forwards
+      both on drives messages (uartDropped); the proxy surfaces them as stats().workerUartDroppedBytes/Edges. */
   uartDroppedBytes = 0;
   uartDroppedEdges = 0;
   private uartLevel = true; // a console UART TX line idles high

@@ -40,7 +40,7 @@ export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
 export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerDebugSnap;
 export type WorkerMsgOut =
   | { t: 'ready' }
-  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[] }
+  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[]; uartDropped?: { bytes: number; edges: number } }
   | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
   | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
   | { t: 'error'; message: string };
@@ -117,7 +117,9 @@ export function createPinWorkerHandler(deps: {
         const c1 = runner.getDebugSnapshot().cycles;
         const emuMs = msg.cmd === 'advance' ? Math.min(msg.dtMs, ADVANCE_MAX_MS) : (msg.cycles / console_!.hz) * 1000; // the runner caps one advance at ADVANCE_MAX_MS; report what really ran
         const uartEdges = runner.takeUartPadEdges();
-        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0, ...(uartEdges.length ? { uartEdges } : {}) });
+        // Runner-side UART loss rides every drives message once nonzero, so the proxy can surface all of it.
+        const uartDropped = runner.uartDroppedBytes || runner.uartDroppedEdges ? { bytes: runner.uartDroppedBytes, edges: runner.uartDroppedEdges } : undefined;
+        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0, ...(uartEdges.length ? { uartEdges } : {}), ...(uartDropped ? { uartDropped } : {}) });
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
