@@ -8,15 +8,15 @@ import { LIMITS } from './workerEntry';
 import { inspectEngineBytes } from './moduleAbi';
 import { createWorkerRunnerFactory, type WorkerSlots } from './workerPool';
 import type { WorkerPort } from './asyncRunner';
-import { getEsp32simFactory, getEsp32simRom, makeEsp32simFactory, registerEsp32simFactory, setEsp32simRom, setEsp32simRomIssue, setEsp32simStatus, type PrimaryRunner } from './engineSelect';
+import { getEsp32simFactory, getEsp32simRom, makeEsp32simFactory, registerEsp32simFactory, romChipFor, setEsp32simRom, setEsp32simRomIssue, setEsp32simStatus, type PrimaryRunner } from './engineSelect';
 import { tupleFor } from './engineKinds';
 
 /** ESP32-C3 has GPIO0..GPIO21. The same list is observed and driven. */
 /** Fallback pin list for a kind with no row: the C3 list without GPIO12 to GPIO17 (SPI flash lines, ESP32-C3 datasheet pin table). */
 export const C3_PINS: number[] = [...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21];
 
-/** romS3 is optional: an older desktop has no ROM call, and a binary-mode S3 is then STOPPED (design section 4), never the built-in executor. */
-export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown> }
+/** The ROM calls are optional: an older desktop has none, and a binary-mode board of that chip is then STOPPED (design section 4), never the built-in executor. */
+export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown>; romClassic?(): Promise<unknown> }
 export interface ActivateDeps {
   api: Esp32simBridge | undefined;
   /** ONE instance for the whole app: the cap is global. */
@@ -46,17 +46,20 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
     inspectEngineBytes(w);
     wasmBytes = w;
   } catch { wasmBytes = null; setEsp32simStatus({ installed: false }); return 'refused'; }
-  // The S3 boots through its mask ROM. Without a verified ROM the S3 stays off the engine; the C3 does not need one.
-  setEsp32simRom('esp32s3', null);
-  setEsp32simRomIssue(d.api.romS3 ? 'missing' : 'old-desktop');
-  try {
-    const r = d.api.romS3 ? await d.api.romS3() : null;
-    if (isRec(r) && r.ok === true && isRec(r.data) && r.data.rom instanceof Uint8Array && r.data.rom.length > 0) setEsp32simRom('esp32s3', r.data.rom);
-  } catch { setEsp32simRom('esp32s3', null); }
+  // The Xtensa chips boot through their mask ROM. Without a verified ROM those kinds stay off the engine; the C3 does not need one.
+  for (const chip of ['esp32s3', 'esp32'] as const) {
+    const call = chip === 'esp32s3' ? d.api.romS3 : d.api.romClassic;
+    setEsp32simRom(chip, null);
+    setEsp32simRomIssue(chip, call ? 'missing' : 'old-desktop');
+    try {
+      const r = call ? await call() : null;
+      if (isRec(r) && r.ok === true && isRec(r.data) && r.data.rom instanceof Uint8Array && r.data.rom.length > 0) setEsp32simRom(chip, r.data.rom);
+    } catch { setEsp32simRom(chip, null); }
+  }
   setEsp32simStatus({ installed: true, commit: String(st.commit ?? ''), license: String(st.license ?? ''), accuracyLabel: typeof st.accuracyLabel === 'string' ? st.accuracyLabel : undefined });
   const pool = createWorkerRunnerFactory({
     slots: d.slots, getWasm: () => wasmBytes, createPort: d.createPort,
-    romFor: (kind) => (kind === 'esp32-s3' ? getEsp32simRom('esp32s3') : null),
+    romFor: (kind) => { const chip = romChipFor(kind); return chip ? getEsp32simRom(chip) : null; },
     // Pins come from the kind's row: what firmware may drive, and what it may only observe (input-only pins).
     pinsFor: (_b, def) => { const t = tupleFor(def.kind); return t ? { outputPins: [...t.outputs], inputPins: [...t.outputs, ...t.inputOnly] } : { outputPins: C3_PINS, inputPins: C3_PINS }; },
   });
