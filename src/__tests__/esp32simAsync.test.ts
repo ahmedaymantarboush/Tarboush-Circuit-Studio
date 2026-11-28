@@ -358,12 +358,14 @@ describe('worker UART drop counters at the proxy', () => {
     expect(runner.error()?.message).toMatch(/invalid content/);
   });
   it('admits exactly the per-frame edge cap and refuses one more', () => {
-    const atCap = Array.from({ length: UART_EDGES_PER_FRAME_MAX }, () => ({ cycle: 0, level: 0 as const }));
+    // Literal counts, not UART_EDGES_PER_FRAME_MAX, so a mutant that moves the constant is caught:
+    // 400,001 = 100 ms at 4 Mbaud (one edge per bit) plus one, the derivation in engineKinds.
+    const atCap = Array.from({ length: 400_001 }, () => ({ cycle: 0, level: 0 as const }));
     const { port, runner } = dropRunner();
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: atCap });
     expect(runner.error()).toBeNull();
-    expect(runner.takeUartPadEdges()).toHaveLength(UART_EDGES_PER_FRAME_MAX);
-    const overCap = Array.from({ length: UART_EDGES_PER_FRAME_MAX + 1 }, () => ({ cycle: 0, level: 0 as const }));
+    expect(runner.takeUartPadEdges()).toHaveLength(400_001);
+    const overCap = Array.from({ length: 400_002 }, () => ({ cycle: 0, level: 0 as const }));
     const { port: port2, runner: runner2 } = dropRunner();
     port2.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: overCap });
     expect(runner2.error()?.message).toMatch(/invalid content/);
