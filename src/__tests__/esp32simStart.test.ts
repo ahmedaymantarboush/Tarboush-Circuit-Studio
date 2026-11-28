@@ -117,6 +117,24 @@ describe('async worker failure falls back loudly', () => {
     r.step(10);
     expect(events.filter((e) => /esp32sim/i.test(e.summary))).toHaveLength(1); // one notice, not one per frame
   });
+  it('createPrimary throws before anything runs on an S3 (no worker slot): start-failed, not run-failed', () => {
+    const r = createSupervisedEsp32Runner({ board: board(image({ chip: 9 }), 'esp32-s3'), def: getBoardDefinition('esp32-s3'), callbacks: cb, createPrimary: () => { throw new Error('no worker slot'); }, createFallback: () => fakeRunner() });
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/could not start/);
+    expect(r.engineName).not.toMatch(/while running/);
+    r.step(10);
+    expect(r.getPinDrives()).toEqual({});
+    const notes = events.filter((e) => /esp32sim/i.test(e.summary));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].summary).toMatch(/stopped/i);
+  });
+  it('ready() rejects before the first step on an S3: start-failed, not run-failed', async () => {
+    const r = createSupervisedEsp32Runner({ board: board(image({ chip: 9 }), 'esp32-s3'), def: getBoardDefinition('esp32-s3'), callbacks: cb, createPrimary: () => Object.assign(fakeRunner(), { error: () => null, ready: () => Promise.reject(new Error('wasm instantiate failed')) }), createFallback: () => fakeRunner() });
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/could not start/);
+    expect(r.engineName).not.toMatch(/while running/);
+  });
   it('after dispose the terminal snapshot says pc, sp and registers are unavailable (not real zeros)', () => {
     const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => Promise.resolve() });
     const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => fakeRunner() });

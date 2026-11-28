@@ -222,7 +222,9 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
   const quietDispose = (r: BoardRunner | null): void => {
     try { void Promise.resolve(r?.dispose?.()).catch(() => undefined); } catch { /* already gone */ }
   };
-  const useFallback = (why: string): void => {
+  // The cause is decided by WHERE the failure happened: before the worker is ready nothing ran (start-failed);
+  // an error() seen while stepping means the engine failed mid-run (run-failed).
+  const useFallback = (why: string, cause: Esp32StopCause): void => {
     if (disposed || fallback) return; // after dispose nothing may be created: it would have no owner
     const p = primary; primary = null;
     quietDispose(p);
@@ -230,7 +232,7 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
     // It never swaps to the generic executor mid-run or after; C3 keeps the labelled fallback.
     if (romChipFor(o.def.kind) !== null) {
       notice(o, 'esp32sim engine stopped: this board is stopped and the image does not run', why);
-      fallback = new StoppedBoardRunner(o.board, o.def, 'run-failed');
+      fallback = new StoppedBoardRunner(o.board, o.def, cause);
       return;
     }
     notice(o, 'esp32sim engine stopped: this board now runs on the limited built-in executor', why);
@@ -239,13 +241,13 @@ export function createSupervisedEsp32Runner(o: SupervisedOptions): BoardRunner {
   };
   try {
     primary = o.createPrimary();
-    primary.ready().catch((e: unknown) => useFallback(String((e as Error)?.message ?? e)));
+    primary.ready().catch((e: unknown) => useFallback(String((e as Error)?.message ?? e), 'start-failed'));
   } catch (e) {
-    useFallback(String((e as Error)?.message ?? e));
+    useFallback(String((e as Error)?.message ?? e), 'start-failed');
   }
   const cur = (): BoardRunner | null => {
     if (disposed) return null;
-    if (!fallback && primary) { const e = primary.error(); if (e) useFallback(e.message); }
+    if (!fallback && primary) { const e = primary.error(); if (e) useFallback(e.message, 'run-failed'); }
     return fallback ?? primary;
   };
   return {
