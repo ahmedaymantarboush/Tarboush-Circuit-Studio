@@ -31,6 +31,16 @@ describe('responsive css contract', () => {
     expect(css).toMatch(/\.editor-toolbar-row > \.toolbar-group\s*\{[^}]*flex-wrap:\s*wrap/);
     expect(css).toMatch(/\.editor-toolbar-row > \.toolbar-group\s*\{[^}]*min-width:\s*0/);
   });
+  it('keeps the laptop header nav from clipping its links (1366px: "Simulators (54+)" and "All pages" were cut off with no scrollbar)', () => {
+    // NOTE: the nth-child hide rules depend on the link order in SiteHeader.tsx (3 = Pure Analog, 3 to 5 = Analog, Examples, Simulators); keep both in step.
+    const mid = block(/@media \(max-width: 1530px\) \{[\s\S]*?\n\}\n/);
+    expect(mid).toMatch(/\.site-nav-scrollable \.site-nav-link svg\s*\{[^}]*display:\s*none/);
+    expect(mid).toMatch(/\.site-nav-scrollable \.site-nav-link\s*\{[^}]*padding-left:\s*7px[^}]*padding-right:\s*7px/);
+    const wide = block(/@media \(max-width: 1400px\) \{[\s\S]*?\n\}\n/);
+    expect(wide).toMatch(/\.site-nav-scrollable \.site-nav-link:nth-child\(3\)\s*\{[^}]*display:\s*none/);
+    const narrow = block(/@media \(max-width: 1330px\) \{[\s\S]*?\n\}\n/);
+    expect(narrow).toMatch(/\.site-nav-scrollable \.site-nav-link:nth-child\(n \+ 3\):nth-child\(-n \+ 5\)\s*\{[^}]*display:\s*none/);
+  });
   it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);
