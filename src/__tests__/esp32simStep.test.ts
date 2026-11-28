@@ -69,6 +69,24 @@ describe('worker step: exactly N cycles', () => {
     const r = rig(); await r.send(r.init); const b = r.f.cycles();
     await r.send({ cmd: 'advance', seq: 1, dtMs: 2, volts: {} }); expect(r.f.cycles() - b).toBe(320_000);
   });
+  it('advance carries sub-cycle fractions across messages: chunking cannot change the total', async () => {
+    const r = rig(); await r.send(r.init); const b = r.f.cycles();
+    await r.send({ cmd: 'advance', seq: 1, dtMs: 0.00001, volts: {} }); // 1.6 cycles at 160 MHz
+    expect(r.f.cycles() - b).toBe(1);
+    await r.send({ cmd: 'advance', seq: 2, dtMs: 0.00001, volts: {} });
+    expect(r.f.cycles() - b).toBe(3); // 3.2 floored across both calls, never 2 + 2 or 0
+    const one = rig(); await one.send(one.init); const b1 = one.f.cycles();
+    await one.send({ cmd: 'advance', seq: 1, dtMs: 0.00002, volts: {} });
+    expect(one.f.cycles() - b1).toBe(3);
+  });
+  it('one advance is capped at ADVANCE_MAX_MS of emulated time and reports the capped emuMs', async () => {
+    const r = rig(); await r.send(r.init); const b = r.f.cycles();
+    await r.send({ cmd: 'advance', seq: 1, dtMs: 500, volts: {} });
+    expect(r.f.cycles() - b).toBe(16_000_000); // 100 ms at 160 MHz, not 500 ms
+    expect(drives(r)[0].emuMs).toBe(100); // emulated time is reported honestly, not the requested 500
+    await r.send({ cmd: 'advance', seq: 2, dtMs: 1, volts: {} });
+    expect(r.f.cycles() - b).toBe(16_160_000); // the dropped 400 ms is not carried as debt
+  });
 });
 
 describe('runner.stepCycles guard (the innermost check, before the engine is touched)', () => {

@@ -1,5 +1,5 @@
 // Worker side of the async pin layer. Transport-agnostic: `post` sends to the main thread.
-import { Esp32Runner, STEP_MAX_CYCLES, type PinEmulator } from './pinBridge';
+import { ADVANCE_MAX_MS, Esp32Runner, STEP_MAX_CYCLES, type PinEmulator } from './pinBridge';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
 import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
@@ -107,7 +107,7 @@ export function createPinWorkerHandler(deps: {
         const t0 = now();
         if (msg.cmd === 'advance') runner.step(msg.dtMs); else runner.stepCycles(msg.cycles);
         const c1 = runner.getDebugSnapshot().cycles;
-        const emuMs = msg.cmd === 'advance' ? msg.dtMs : (msg.cycles / console_!.hz) * 1000;
+        const emuMs = msg.cmd === 'advance' ? Math.min(msg.dtMs, ADVANCE_MAX_MS) : (msg.cycles / console_!.hz) * 1000; // the runner caps one advance at ADVANCE_MAX_MS; report what really ran
         post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0 });
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
