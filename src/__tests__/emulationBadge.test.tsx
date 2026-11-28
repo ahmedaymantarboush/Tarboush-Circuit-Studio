@@ -70,7 +70,7 @@ describe('toolbar', () => {
 
 describe('engine name next to the badge', () => {
   it('shows which engine runs, as visible text (EN and AR), from the engine the app reports', () => {
-    for (const kind of ['esp32sim', 'interpreter', 'generic-hex'] as const) {
+    for (const kind of ['esp32sim', 'interpreter', 'generic-hex', 'stopped'] as const) {
       document.body.innerHTML = '';
       const en = mount(<EmulationBadge getLevel={() => 'emulated'} getEngine={() => ({ kind, name: 'full name for ' + kind })} />).host.querySelector('[data-engine]') as HTMLElement;
       expect(en.getAttribute('data-engine')).toBe(kind);

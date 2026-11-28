@@ -87,14 +87,17 @@ describe('registered factory on an S3 board', () => {
     expect(initC3.rom).toBeUndefined(); expect(initC3.outputPins).toEqual(C3_PINS);
     r.dispose?.();
   });
-  it('a bare app image on an S3 is refused loudly and the board runs on the built-in executor', async () => {
+  it('a bare app image on an S3 is refused loudly and the board is stopped (never the built-in executor)', async () => {
     const sent: any[] = []; const events: any[] = [];
     await activateEsp32sim(deps(sent));
     const app = new Uint8Array(64); app[0] = 0xe9; app[1] = 1; app[7] = 0x40; app[12] = 9;
     const r: any = getEsp32simFactory()!(board('esp32-s3', app), getBoardDefinition('esp32-s3'), cb(events));
     expect(sent.some((m) => m.cmd === 'init')).toBe(false);
-    expect(r.engineKind).toBe('generic-hex');
-    expect(events.some((e) => /not used|refused/i.test(e.summary))).toBe(true);
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/refused/);
+    r.step(16);
+    expect(r.getPinDrives()).toEqual({});
+    expect(events.some((e) => /stopped/i.test(e.summary) && /refused/i.test(e.summary))).toBe(true);
   });
   it('no ROM from the desktop: S3 never reaches the worker, the C3 still activates', async () => {
     const sent: any[] = [];

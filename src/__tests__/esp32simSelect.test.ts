@@ -74,6 +74,11 @@ describe('esp32sim engine choice', () => {
       r.step(16);
       expect(r.getPinDrives()).toEqual({});
       expect(events.filter((e) => e.bus === 'Sim' && /stopped/.test(e.summary))).toHaveLength(1); // loud, once
+      // The ROM is present here: the runner name, the debug snapshot and the badge words must not blame a missing ROM.
+      expect(r.engineName).toMatch(/could not start/);
+      expect(r.engineName).not.toMatch(/ROM/i);
+      expect(r.getDebugSnapshot().engine).not.toMatch(/ROM/i);
+      expect(esp32simEngineName('stopped')).not.toMatch(/ROM/i);
     }
   });
 

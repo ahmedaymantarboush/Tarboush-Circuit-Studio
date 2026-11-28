@@ -96,6 +96,27 @@ describe('async worker failure falls back loudly', () => {
     r.step(10);
     expect(events.filter((e) => /esp32sim/i.test(e.summary))).toHaveLength(1);
   });
+  it('worker error after start on an S3 (ROM kind): the board stops loudly, never a generic-hex swap', () => {
+    let err: Error | null = null;
+    const primary: any = Object.assign(fakeRunner(), { error: () => err, ready: () => Promise.resolve() });
+    const fb = fakeRunner();
+    const r = createSupervisedEsp32Runner({ board: board(image({ chip: 9 }), 'esp32-s3'), def: getBoardDefinition('esp32-s3'), callbacks: cb, createPrimary: () => primary, createFallback: () => fb });
+    r.step(10);
+    expect(primary.steps).toBe(1);
+    err = new Error('worker crashed');
+    r.step(10);
+    expect(fb.steps).toBe(0); // the fallback never runs
+    expect(r.engineKind).toBe('stopped');
+    expect(r.engineName).toMatch(/failed while running/);
+    expect(r.engineName).not.toMatch(/ROM/i); // the ROM was there; the engine failed
+    expect(primary.disposed).toBe(true);
+    const notes = events.filter((e) => /esp32sim/i.test(e.summary));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].summary).toMatch(/stopped/i);
+    expect(notes[0].summary).not.toMatch(/built-in executor/i);
+    r.step(10);
+    expect(events.filter((e) => /esp32sim/i.test(e.summary))).toHaveLength(1); // one notice, not one per frame
+  });
   it('after dispose the terminal snapshot says pc, sp and registers are unavailable (not real zeros)', () => {
     const primary: any = Object.assign(fakeRunner(), { error: () => null, ready: () => Promise.resolve() });
     const r = createSupervisedEsp32Runner({ board: board(), def: getBoardDefinition('esp32-c3'), callbacks: cb, createPrimary: () => primary, createFallback: () => fakeRunner() });
