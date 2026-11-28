@@ -1,6 +1,7 @@
 // Decides, per board, whether the optional esp32sim engine runs it. Pure logic: no Worker, no IPC, no file access here.
 // The app probes the desktop status once at startup and calls setEsp32simStatus; a later step registers the factory that
-// builds the Worker-backed runner. Until both exist, every board keeps the runner it had before.
+// builds the Worker-backed runner. Until both exist, every board keeps the runner it had before. A board whose kind needs
+// the pinned chip ROM and has none is STOPPED (design section 4): it never runs on the built-in executor.
 import { tupleFor } from './engineKinds';
 import { validateMergedImage } from './mergedImage';
 import type { BoardDefinition, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
@@ -62,6 +63,11 @@ export function esp32RomFallbackReason(kind: string): string | null {
   if (chip === null || getEsp32simRom(chip) !== null) return null;
   return romIssue === 'old-desktop' ? 'this desktop build cannot supply the ESP32-S3 ROM' : 'the pinned ESP32-S3 ROM is missing or failed its check';
 }
+/** One Sim notice when the engine was chosen for a ROM kind but its runner could not start. Never throws; fixed words, no host data. */
+export function noticeEsp32StartStopped(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {
+  notice({ board, callbacks }, 'esp32sim engine stopped: the runner could not start, so this board is stopped and the image does not run', 'the engine factory returned no runner or threw');
+}
+
 /** One Sim notice when the S3 image is stopped for lack of the ROM. Never throws. */
 export function noticeEsp32RomStopped(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {
   const why = esp32RomFallbackReason(def.kind);

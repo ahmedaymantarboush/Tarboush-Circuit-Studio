@@ -15,7 +15,7 @@ import { tupleFor } from './engineKinds';
 /** Fallback pin list for a kind with no row: the C3 list without GPIO12 to GPIO17 (SPI flash lines, ESP32-C3 datasheet pin table). */
 export const C3_PINS: number[] = [...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21];
 
-/** romS3 is optional: an older desktop has no ROM call, and the S3 then keeps the built-in executor. */
+/** romS3 is optional: an older desktop has no ROM call, and a binary-mode S3 is then STOPPED (design section 4), never the built-in executor. */
 export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown> }
 export interface ActivateDeps {
   api: Esp32simBridge | undefined;
