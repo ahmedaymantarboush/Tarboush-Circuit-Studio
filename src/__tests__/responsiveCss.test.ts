@@ -49,6 +49,12 @@ describe('responsive css contract', () => {
     expect(b).toMatch(/label:has\(> input\[type='checkbox'\]\)\s*\{[^}]*min-height:\s*44px/);
     expect(b).toMatch(/input\[type='checkbox'\]\s*\{[^}]*width:\s*20px[^}]*height:\s*20px/);
   });
+  it('lets the canvas floating bar wrap instead of hiding controls in a silent horizontal scroll (1024px: "V-Overlay" and the last buttons were cut off)', () => {
+    const m = css.match(/\.canvas-floating-bar\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(m).toMatch(/flex-wrap:\s*wrap/);
+    expect(m).not.toMatch(/overflow-x:\s*auto/);
+    expect(m).toMatch(/justify-content:\s*center/);
+  });
   it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);
