@@ -1204,6 +1204,94 @@ export class Adxl345 implements I2cDevice {
 }
 
 
+const VL_BUDGET_MS = 33; // ST datasheet DocID029104 Rev 2: "typical timing budget for a range is 33ms"; the budget registers are not decoded
+/**
+ * VL53L0X as the Pololu vl53l0x-arduino driver (MIT, https://github.com/pololu/vl53l0x-arduino) drives it. Datasheet DocID029104 Rev 2 Table 4 gives the reference
+ * registers at fresh reset: 0xC0 = EE, 0xC1 = AA, 0xC2 = 10, 0x51 = 0x0099, 0x61 = 0x0000. The rest is what the driver's init, single shot and continuous
+ * paths need, taken from its register names and call order and NOT from the sheet or from silicon (UNVERIFIED on a real chip). Register 0xFF selects a page; the
+ * measurement registers live on page 0. Ranging time is the sheet's 33 ms typical budget. Details in docs/validation/vl53l0x.md.
+ */
+export class Vl53l0x implements I2cDevice {
+  readonly label = 'VL53L0X';
+  private addr: number;
+  private pages = new Map<number, Uint8Array>();
+  private page = 0;
+  private ptr = 0;
+  private mode: 'idle' | 'single' | 'back' | 'timed' = 'idle';
+  private left = 0;
+  private wasPowered: boolean | null = null;
+  constructor(private defaultAddress: number, private supply: () => boolean, private src: () => number) { this.addr = defaultAddress; this.reset(); }
+  get address() { return this.addr; }
+  private reg(page = this.page) {
+    let p = this.pages.get(page);
+    if (!p) { p = new Uint8Array(256); this.pages.set(page, p); }
+    return p;
+  }
+  private reset() {
+    this.pages.clear(); this.page = 0; this.ptr = 0; this.mode = 'idle'; this.left = 0; this.addr = this.defaultAddress;
+    const r = this.reg(0);
+    r[0xc0] = 0xee; r[0xc1] = 0xaa; r[0xc2] = 0x10; r[0x51] = 0x00; r[0x52] = 0x99; r[0x61] = 0x00; r[0x62] = 0x00;
+  }
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) this.reset(); // supply loss: back to the fresh reset state and the default address
+    this.wasPowered = up;
+    return up;
+  }
+  private complete() {
+    const r = this.reg(0), d = this.src();
+    const mm = Number.isFinite(d) ? Math.max(0, Math.min(65535, Math.round(d))) : 65535;
+    r[0x1e] = mm >> 8; r[0x1f] = mm & 0xff; // RESULT_RANGE_STATUS + 10, high byte first
+    r[0x13] = 0x04; // RESULT_INTERRUPT_STATUS: new sample ready (the value the driver configures in 0x0A); read only
+  }
+  private periodMs() {
+    const r = this.reg(0), v = ((r[4] << 24) | (r[5] << 16) | (r[6] << 8) | r[7]) >>> 0;
+    return Math.max(v, VL_BUDGET_MS);
+  }
+  private store(a: number, v: number) {
+    if (a === 0xff) { this.page = v; return; }
+    if (this.page === 0 && a === 0x13) return; // RESULT_INTERRUPT_STATUS is read only (UNVERIFIED)
+    this.reg()[a] = v;
+    if (this.page !== 0) return;
+    const r = this.reg(0);
+    if (a === 0x00) { // SYSRANGE_START: the start bit clears at once and the register reads 0
+      r[0] = 0;
+      const calibrating = r[0x01] === 0x01 || r[0x01] === 0x02; // the driver's VHV and phase calibration runs
+      if (v & 1 && calibrating) { r[0x13] = 0x04; return; }
+      if (v & 2) { this.mode = 'back'; this.left = VL_BUDGET_MS; }
+      else if (v & 4) { this.mode = 'timed'; this.left = this.periodMs(); }
+      else if (v & 1) { if (this.mode === 'idle') { this.mode = 'single'; this.left = VL_BUDGET_MS; } else this.mode = 'idle'; } // single shot mode written during continuous ranging stops it (the driver's stop)
+      else this.mode = 'idle';
+    } else if (a === 0x0b && v & 1) r[0x13] = 0; // SYSTEM_INTERRUPT_CLEAR
+    else if (a === 0x8a) this.addr = v & 0x7f; // I2C_SLAVE_DEVICE_ADDRESS
+    else if (a === 0xc0 || a === 0xc1 || a === 0xc2) this.reg()[a] = [0xee, 0xaa, 0x10][a - 0xc0]; // identification registers are read only
+  }
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    this.ptr = bytes[0];
+    for (let i = 1; i < bytes.length; i++, this.ptr = (this.ptr + 1) & 0xff) this.store(this.ptr, bytes[i] & 0xff);
+  }
+  read(count: number) {
+    const out: number[] = [];
+    for (let i = 0; i < count; i++, this.ptr = (this.ptr + 1) & 0xff) {
+      const a = this.ptr;
+      if (a === 0xff) { out.push(this.page); continue; }
+      if (this.page === 7 && a === 0x83) { const r = this.reg(); if (r[0x83] === 0) r[0x83] = 0x01; out.push(r[0x83]); continue; } // getSpadInfo selects page 7, writes 0 and polls for non zero: ready at once (the other pages are plain storage)
+      out.push(this.reg()[a]);
+    }
+    return out;
+  }
+  tick(dtMs: number) {
+    if (!this.powered()) return;
+    if (!Number.isFinite(dtMs) || dtMs <= 0 || this.mode === 'idle') return;
+    if (dtMs < this.left) { this.left -= dtMs; return; }
+    this.complete();
+    if (this.mode === 'single') { this.mode = 'idle'; this.left = 0; return; }
+    const p = this.mode === 'back' ? VL_BUDGET_MS : this.periodMs();
+    this.left = p - ((dtMs - this.left) % p);
+  }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
