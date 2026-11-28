@@ -121,10 +121,11 @@ app.whenReady().then(() => {
   registerEsp32simIpc({
     ipcMain,
     isAppFrame: (event) => !!event.senderFrame && event.senderFrame === event.sender.mainFrame && isAppUrl(event.senderFrame.url),
-    engineDir: path.join(__dirname, 'vendor', 'esp32sim'),
-    romDir: path.join(__dirname, 'vendor', 'esp32sim', 'roms'),
+    // Packaged: the engine and the pin ship in resources/ (extraResources). From source: desktop/vendor and engines/.
+    engineDir: app.isPackaged ? path.join(process.resourcesPath, 'vendor', 'esp32sim') : path.join(__dirname, 'vendor', 'esp32sim'),
+    romDir: app.isPackaged ? path.join(process.resourcesPath, 'vendor', 'esp32sim', 'roms') : path.join(__dirname, 'vendor', 'esp32sim', 'roms'),
     // The trust anchor for the mask ROM is the pin recorded in the repo, never a file next to the ROM. Missing pin: no ROM is served.
-    romPolicy: (() => { try { return JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'engines', 'esp32sim', 'pin.json'), 'utf8')).romElfs; } catch { return undefined; } })(),
+    romPolicy: (() => { try { return JSON.parse(require('node:fs').readFileSync(app.isPackaged ? path.join(process.resourcesPath, 'engines', 'esp32sim', 'pin.json') : path.join(__dirname, '..', 'engines', 'esp32sim', 'pin.json'), 'utf8')).romElfs; } catch { return undefined; } })(),
   });
   registerHostMedia({
     ipcMain,

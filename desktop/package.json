@@ -37,7 +37,12 @@
       "localServer.cjs",
       "main.cjs",
       "preload.cjs",
-      "security.cjs"
+      "security.cjs",
+      "consent.cjs",
+      "esp32simIpc.cjs",
+      "esp32simRom.cjs",
+      "hostMedia.cjs",
+      "netPolicy.cjs"
     ],
     "extraResources": [
       {
@@ -55,6 +60,14 @@
         "filter": [
           "*.mjs"
         ]
+      },
+      {
+        "from": "vendor/esp32sim",
+        "to": "vendor/esp32sim"
+      },
+      {
+        "from": "../engines/esp32sim/pin.json",
+        "to": "engines/esp32sim/pin.json"
       }
     ],
     "artifactName": "TarboushCircuitStudio-${version}-${os}-${arch}.${ext}",

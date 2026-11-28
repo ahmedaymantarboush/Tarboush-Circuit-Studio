@@ -3,7 +3,8 @@
 # (pinned rustup-init, SHA-256 checked), builds the real ESP32 / ESP32-S3 engine, builds the web app and opens
 # the desktop app. Everything is logged to ./mac-setup.log: send that file back if a step fails.
 #
-#   ./scripts/mac-setup.sh              set up and open the app
+#   ./scripts/mac-setup.sh              set up and open the web app in your browser (default)
+#   ./scripts/mac-setup.sh --desktop    set up and open the desktop app window instead
 #   ./scripts/mac-setup.sh --package    set up, then build the .dmg / .zip into release/desktop (no launch)
 #   ./scripts/mac-setup.sh --no-engine  skip the engine build (the app falls back to the built-in interpreter)
 #   ./scripts/mac-setup.sh --no-launch  set up only
@@ -13,13 +14,14 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
 LOG="$ROOT/mac-setup.log"
-PACKAGE=0; ENGINE=1; LAUNCH=1
+PACKAGE=0; ENGINE=1; LAUNCH=1; DESKTOP=0
 for a in "$@"; do
   case "$a" in
     --package) PACKAGE=1; LAUNCH=0 ;;
+    --desktop) DESKTOP=1 ;;
     --no-engine) ENGINE=0 ;;
     --no-launch) LAUNCH=0 ;;
-    -h|--help) sed -n 2,12p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,13p "$0"; exit 0 ;;
     *) echo "unknown option: $a (try --help)"; exit 2 ;;
   esac
 done
@@ -67,17 +69,19 @@ if [ "$ENGINE" = 1 ]; then
     command -v curl >/dev/null 2>&1 || fail "curl was not found."
     echo "Rust is not installed. Installing rustup (minimal profile) from the pinned release."
     PIN="$ROOT/engines/esp32sim/rustup-pins.json"
-    REL="$(node -p "require('$PIN').release")"
-    WANT="$(node -p "require('$PIN').targets['$TARGET'].sha256")"
-    BASE="$(node -p "require('$PIN').base")"
-    TMPD="$(mktemp -d)"; RI="$TMPD/rustup-init"
-    curl --proto '=https' --tlsv1.2 -fsSL -o "$RI" "$BASE/$REL/$TARGET/rustup-init" || fail "could not download rustup-init $REL" "Check your internet connection and run this script again."
+    PINLINE="$(node "$ROOT/scripts/rustup-pin.mjs" "$PIN" "$TARGET")" || fail "the rustup pin file is invalid" "Do not continue. Send the log back."
+    read -r REL BASE WANT <<<"$PINLINE"
+    [ -n "${REL:-}" ] && [ -n "${BASE:-}" ] && [ -n "${WANT:-}" ] || fail "could not read the rustup pin"
+    TMPD="$(mktemp -d)" || fail "could not create a temporary folder" "Check free disk space and permissions on /tmp, then run this script again."
+    trap 'rm -rf "$TMPD"' EXIT
+    RI="$TMPD/rustup-init"
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 --max-time 300 --max-filesize 40000000 -fsSL -o "$RI" "$BASE/$REL/$TARGET/rustup-init" || fail "could not download rustup-init $REL" "Check your internet connection and run this script again."
     GOT="$(shasum -a 256 "$RI" | cut -d' ' -f1)"
     [ "$GOT" = "$WANT" ] || fail "rustup-init checksum mismatch (got $GOT, expected $WANT). Nothing was run." "Do not continue. Send the log back."
     echo "checksum ok: $GOT"
     chmod +x "$RI"
     "$RI" -y --profile minimal --default-toolchain stable -t wasm32-unknown-unknown --no-modify-path || fail "rustup-init failed"
-    rm -rf "$TMPD"
+    rm -rf "$TMPD"; trap - EXIT
     . "$HOME/.cargo/env" || fail "rustup installed but $HOME/.cargo/env is missing"
     echo "ok: $(rustc --version)"
   fi
@@ -102,6 +106,14 @@ if [ "$PACKAGE" = 1 ]; then
   exit 0
 fi
 
+if [ "$LAUNCH" = 1 ] && [ "$DESKTOP" = 0 ]; then
+  step "Open the web app in your browser"
+  echo "The app runs on http://localhost:5173 (this machine only). Press Ctrl+C here to stop it. Log: $LOG"
+  [ "$ENGINE" = 1 ] && echo "The real ESP32 engine is served to the page by the local server, loopback only."
+  node scripts/start.mjs || fail "the web app exited with an error"
+  exit 0
+fi
+
 step "Build the web app"
 npm run build:web || fail "the web build failed"
 
@@ -110,5 +122,5 @@ if [ "$LAUNCH" = 1 ]; then
   echo "A window opens. Close it to end this script. Log: $LOG"
   ( cd desktop && npm start ) || fail "the desktop app exited with an error"
 else
-  echo; echo "DONE. Start the app later with: npm run desktop"
+  echo; echo "DONE. Start the web app later with: npm start   (desktop window: npm run desktop)"
 fi

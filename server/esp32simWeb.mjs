@@ -9,6 +9,30 @@ const require = createRequire(import.meta.url);
 const { loadEngine } = require('../desktop/esp32simIpc.cjs');
 const { loadRom } = require('../desktop/esp32simRom.cjs');
 
+// Paths where the engine and ROM files live. Vite's ordinary static serving would hand them out without the checks above
+// (a swapped or invalid file would be served as is), so any request that reaches them by any spelling is refused first.
+const STORAGE_RE = /(^|\/)(desktop\/vendor|vendor\/esp32sim|\.cache\/esp32sim[\w.-]*|engines\/esp32sim)(\/|$)/;
+export function isEngineStoragePath(rawUrl) {
+  let p = String(rawUrl || '').split('#')[0].split('?')[0];
+  for (let i = 0; i < 5; i++) {
+    let d;
+    try { d = decodeURIComponent(p); } catch { return true; } // a malformed escape is refused, not interpreted
+    if (d === p) break;
+    p = d;
+  }
+  if (/\0/.test(p)) return true;
+  p = p.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/\.(?=\/|$)/g, '').toLowerCase();
+  const segs = []; for (const x of p.split('/')) { if (x === '..') segs.pop(); else segs.push(x); }
+  return STORAGE_RE.test(segs.join('/')) || STORAGE_RE.test(p);
+}
+export function denyEngineStorage(req, res, next) {
+  if (!isEngineStoragePath(req.url)) return next();
+  res.statusCode = 404;
+  res.setHeader('Content-Type', 'text/plain');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end('Not found.');
+}
+
 export const WEB_PREFIX = '/__esp32sim/';
 const ROMS = { 'rom-esp32s3': 'esp32s3_rev0_rom.elf', 'rom-esp32': 'esp32_rev300_rom.elf' };
 const LOOPBACK_SOCKET = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);

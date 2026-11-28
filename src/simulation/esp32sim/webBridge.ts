@@ -27,3 +27,8 @@ export function createWebBridge(loc: { protocol: string; hostname: string } | un
     romClassic: () => bytes('rom-esp32', 'rom'),
   };
 }
+
+/** Desktop bridge first (it is the verified Electron path); otherwise the loopback web bridge; otherwise none. */
+export function pickBridge(g: { tarboushDesktop?: { esp32sim?: Esp32simBridge }; location?: { protocol: string; hostname: string }; fetch?: FetchLike }): Esp32simBridge | undefined {
+  return g.tarboushDesktop?.esp32sim ?? createWebBridge(g.location, g.fetch);
+}

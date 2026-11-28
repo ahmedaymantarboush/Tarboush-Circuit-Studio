@@ -77,3 +77,70 @@ describe('browser side bridge', () => {
     expect(((await bad.romS3!()) as { ok: boolean }).ok).toBe(false);
   });
 });
+
+import { isLoopbackRequest, isEngineStoragePath } from '../../server/esp32simWeb.mjs';
+import { pickBridge } from '../simulation/esp32sim/webBridge';
+import type { IncomingMessage } from 'node:http';
+
+const fake = (addr: string | undefined, headers: Record<string, string>) => ({ socket: { remoteAddress: addr }, headers }) as unknown as IncomingMessage;
+describe('loopback guard, unit', () => {
+  it('checks the socket address', () => {
+    expect(isLoopbackRequest(fake('192.168.1.5', { host: 'localhost:5173' }))).toBe(false);
+    expect(isLoopbackRequest(fake(undefined, { host: 'localhost:5173' }))).toBe(false);
+    expect(isLoopbackRequest(fake('::ffff:127.0.0.1', { host: 'localhost:5173' }))).toBe(true);
+    expect(isLoopbackRequest(fake('::1', { host: '[::1]:5173' }))).toBe(true);
+  });
+  it('anchors the Host', () => {
+    for (const h of ['localhost.evil.example', '127.0.0.1.evil.example', '0.0.0.0', '0.0.0.0:5173', 'evil.example/localhost', 'localhostx', 'localhost:99999x', '']) expect(isLoopbackRequest(fake('127.0.0.1', { host: h })), h).toBe(false);
+    for (const h of ['localhost', 'LOCALHOST:5173', '127.0.0.1:80']) expect(isLoopbackRequest(fake('127.0.0.1', { host: h })), h).toBe(true);
+  });
+  it('compares Origin to the Host exactly and needs same-origin Sec-Fetch-Site when sent', () => {
+    expect(isLoopbackRequest(fake('127.0.0.1', { host: 'localhost:5173', origin: 'http://localhost:5173' }))).toBe(true);
+    expect(isLoopbackRequest(fake('127.0.0.1', { host: 'localhost:5173', origin: 'http://localhost:5174' }))).toBe(false);
+    expect(isLoopbackRequest(fake('127.0.0.1', { host: 'localhost:5173', origin: 'null' }))).toBe(false);
+    expect(isLoopbackRequest(fake('127.0.0.1', { host: 'localhost:5173', 'sec-fetch-site': 'same-site' }))).toBe(false);
+    expect(isLoopbackRequest(fake('127.0.0.1', { host: 'localhost:5173', 'sec-fetch-site': 'none' }))).toBe(false);
+  });
+});
+
+describe('endpoint names and headers', () => {
+  it('refuses prototype names, a trailing dot or slash, and sets Cross-Origin-Resource-Policy', async () => {
+    for (const n of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'engine.', 'engine/', 'Engine', 'rom-esp32s3x', 'rom-esp32s']) expect((await req(`/__esp32sim/${n}`)).status, n).toBe(404);
+    const ok = await req('/__esp32sim/status');
+    expect(ok.headers['cross-origin-resource-policy']).toBe('same-origin');
+    expect(ok.headers['content-type']).toContain('application/json');
+    expect((await req('/__esp32sim/engine')).headers['content-type']).toBe('application/wasm');
+  });
+});
+
+describe('storage path matcher', () => {
+  it('matches every spelling of the engine and ROM folders and not unrelated paths', () => {
+    for (const p of ['/desktop/vendor/esp32sim/roms/x.elf', '/desktop/vendor/esp32sim/install.json', '/desktop%2Fvendor/esp32sim/a', '/desktop/%76endor/esp32sim/a', '/desktop/%2576endor/esp32sim/a', '/desktop\\vendor\\esp32sim\\a', '/a/../desktop/vendor/esp32sim/a', '/desktop//vendor/esp32sim/a', '/Desktop/Vendor/ESP32SIM/a', '/@fs/tmp/x/desktop/vendor/esp32sim/a', '/vendor/esp32sim/a', '/.cache/esp32sim-src/a', '/engines/esp32sim/pin.json', '/desktop/vendor/esp32sim/a?raw', '/desktop/vendor/esp32sim/a?import&url', '/%', '/desktop/vendor/%zz', '/a%00b']) expect(isEngineStoragePath(p), p).toBe(true);
+    for (const p of ['/', '/src/App.tsx', '/vendor/other/a', '/desktop-notes', '/engines-list', '/__esp32sim/status']) expect(isEngineStoragePath(p), p).toBe(false);
+  });
+});
+
+describe('startup bridge choice', () => {
+  const desk = { status: async () => ({ ok: true }), engine: async () => ({ ok: true }) };
+  const f = (async () => ({ ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) })) as never;
+  it('prefers the desktop bridge, then the loopback web bridge, then nothing', () => {
+    expect(pickBridge({ tarboushDesktop: { esp32sim: desk }, location: { protocol: 'http:', hostname: 'localhost' }, fetch: f })).toBe(desk);
+    const w = pickBridge({ location: { protocol: 'http:', hostname: 'localhost' }, fetch: f });
+    expect(w).toBeDefined(); expect(w).not.toBe(desk);
+    expect(pickBridge({ location: { protocol: 'https:', hostname: 'example.com' }, fetch: f })).toBeUndefined();
+  });
+});
+
+describe('browser fetch details', () => {
+  it('allows https on loopback, sends no-store without credentials, and treats a non-ok reply as failure', async () => {
+    const calls: Array<[string, unknown]> = [];
+    const mk = (okFlag: boolean) => (async (u: string, init?: unknown) => { calls.push([u, init]); return { ok: okFlag, json: async () => ({ installed: true }), arrayBuffer: async () => new Uint8Array([7]).buffer }; }) as never;
+    expect(createWebBridge({ protocol: 'https:', hostname: 'localhost' }, mk(true))).toBeDefined();
+    const b = createWebBridge({ protocol: 'http:', hostname: 'localhost' }, mk(false))!;
+    expect(await b.status()).toEqual({ ok: false });
+    expect(((await b.engine()) as { ok: boolean }).ok).toBe(false);
+    expect(((await b.romClassic!()) as { ok: boolean }).ok).toBe(false);
+    expect(calls[0]).toEqual(['/__esp32sim/status', { cache: 'no-store', credentials: 'omit' }]);
+    expect(calls.map((c) => c[0])).toEqual(['/__esp32sim/status', '/__esp32sim/engine', '/__esp32sim/rom-esp32']);
+  });
+});
