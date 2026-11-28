@@ -917,6 +917,126 @@ export class Ads1115 implements I2cDevice {
   }
 }
 
+// ───────────────────────────── INA219 ─────────────────────────────
+
+/** Conversion times in ms (sheet table 5): ADC4 = 0 gives 9 to 12 bit (ADC2..1), ADC4 = 1 gives 1 to 128 samples at 12 bit (ADC3..1). */
+const INA_BITS_MS = [0.084, 0.148, 0.276, 0.532];
+const INA_AVG_MS = [0.532, 1.06, 2.13, 4.26, 8.51, 17.02, 34.05, 68.1];
+const inaMs = (adc: number) => (adc & 8 ? INA_AVG_MS[adc & 7] : INA_BITS_MS[adc & 3]);
+/** Shunt register full scale in counts of 10 uV per PGA setting /1, /2, /4, /8 (sheet table 4). */
+const INA_FS = [4000, 8000, 16000, 32000];
+
+/**
+ * INA219 (TI SBOS448G): registers 00h to 05h, conversion timing, PGA and bus range, Calibration, Current and Power.
+ * Measures what `src` returns (the catalog has no IN+ and IN- pins): the shunt voltage and VIN-. Details in docs/validation/ina219.md.
+ */
+export class Ina219 implements I2cDevice {
+  readonly label = 'INA219';
+  private ptr = 0;
+  private config = 0x399f;
+  private cal = 0;
+  private shunt = 0;
+  private bus = 0; // bus voltage in 4 mV counts (not shifted)
+  private cnvr = false;
+  private converting = false;
+  private remaining = 0; // ms to the end of the running sub-sample (one ADC conversion; averaging runs 2 to 128 of them per stage)
+  private stage: 'shunt' | 'bus' = 'shunt'; // the cycle converts the shunt first, then the bus (sheet 8.3.1: sequential, not simultaneous)
+  private subMs = 0; // length of one sub-sample of the running stage
+  private subsLeft = 0;
+  private subsN = 1; // samples averaged in the running stage
+  private acc = 0; // sum of the sub-samples taken so far in this stage, in register counts
+  private pd = false; // last mode written was Power-down: the next start needs 40 us
+  private wasPowered: boolean | null = null;
+  constructor(public address: number, private supply: () => boolean, private src: () => { shuntV: number; busV: number }) { this.startConversion(); }
+  private resetAll() {
+    this.ptr = 0; this.config = 0x399f; this.cal = 0; this.shunt = 0; this.bus = 0; this.cnvr = false; this.pd = false;
+    this.startConversion();
+  }
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) this.resetAll(); // supply loss: every register back to its default (nothing can read the part while it is off)
+    this.wasPowered = up;
+    return up;
+  }
+  private cycleMs(cfg: number): number {
+    const mode = cfg & 7;
+    return (mode & 1 ? inaMs((cfg >> 3) & 15) : 0) + (mode & 2 ? inaMs((cfg >> 7) & 15) : 0);
+  }
+  private beginStage(stage: 'shunt' | 'bus', extraMs = 0) {
+    const adc = stage === 'shunt' ? (this.config >> 3) & 15 : (this.config >> 7) & 15;
+    const n = adc & 8 ? 1 << (adc & 7) : 1; // 2 to 128 samples averaged; 12 bit alone is one
+    this.stage = stage; this.subsLeft = n; this.subsN = n; this.acc = 0; this.subMs = inaMs(adc) / n;
+    this.remaining = this.subMs + extraMs;
+  }
+  private startConversion() {
+    const mode = this.config & 7;
+    if (mode === 0 || mode === 4) { this.converting = false; return; }
+    this.converting = true;
+    this.beginStage(mode & 1 ? 'shunt' : 'bus', this.pd ? 0.04 : 0);
+    this.pd = false;
+  }
+  private current(): { value: number; ovf: boolean } {
+    const raw = Math.trunc(((this.shunt << 16) >> 16) * this.cal / 4096);
+    return { value: Math.max(-32768, Math.min(32767, raw)), ovf: raw > 32767 || raw < -32768 };
+  }
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    this.ptr = bytes[0] & 0xff;
+    if (bytes.length < 3) return; // a pointer byte alone only selects the register
+    const v = ((bytes[1] & 0xff) << 8) | (bytes[2] & 0xff);
+    if (this.ptr === 0) {
+      if (v & 0x8000) { this.resetAll(); this.ptr = 0; return; } // RST: same as power-on reset
+      this.config = v & 0x3fff;
+      const mode = v & 7;
+      if (mode !== 0 && mode !== 4) this.cnvr = false;
+      this.pd = mode === 0 ? true : mode === 4 ? false : this.pd;
+      this.startConversion();
+    } else if (this.ptr === 5) this.cal = v & 0xfffe;
+    // 01h to 04h are read only; other pointers are not registers
+  }
+  private reg(): number {
+    switch (this.ptr) {
+      case 0: return this.config;
+      case 1: return this.shunt;
+      case 2: { const v = (this.bus << 3) | (this.cnvr ? 2 : 0) | (this.current().ovf ? 1 : 0); this.cnvr = false; return v; } // reading the Bus Voltage register clears CNVR (TI applications engineer on E2E; the sheet says a Power read, UNVERIFIED on silicon)
+      case 3: return Math.min(65535, Math.trunc((Math.abs(this.current().value) * this.bus) / 5000));
+      case 4: return this.current().value & 0xffff;
+      case 5: return this.cal;
+      default: return 0;
+    }
+  }
+  read(count: number) {
+    const v = this.reg();
+    return new Array<number>(count).fill(0).map((_, i) => (i === 0 ? v >> 8 : i === 1 ? v & 0xff : 0));
+  }
+  /** One ADC conversion of the running stage: reads the live input, then closes the stage after its last sample. */
+  private sample() {
+    const cfg = this.config, { shuntV, busV } = this.src();
+    this.acc += this.stage === 'shunt'
+      ? (() => { const fs = INA_FS[(cfg >> 11) & 3]; return Math.max(-fs, Math.min(fs, Math.round(shuntV / 1e-5))); })()
+      : Math.max(0, Math.min(cfg & 0x2000 ? 8000 : 4000, Math.round(busV / 0.004)));
+    if (--this.subsLeft > 0) { this.remaining += this.subMs; return; }
+    const mean = Math.round(this.acc / this.subsN);
+    if (this.stage === 'shunt') {
+      this.shunt = mean & 0xffff;
+      if (cfg & 2) { const carry = this.remaining; this.beginStage('bus'); this.remaining += carry; return; }
+    } else this.bus = mean;
+    this.cnvr = true; // after every conversion of the cycle
+    if (cfg & 4) { const carry = this.remaining; this.startConversion(); this.remaining += carry; } // continuous modes (5 to 7) repeat with the live Configuration
+    else this.converting = false; // triggered modes (1 to 3) stop
+  }
+  tick(dtMs: number) {
+    if (!this.powered() || !this.converting) return; // the supply is sampled on every tick
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return; // NaN, Infinity and negative steps are ignored
+    // A long step is the running conversion, whole cycles and a remainder. With the input held for the step every whole cycle ends the same
+    // way, so the step is cut to the running conversion, one cycle and the remainder (exact fmod): the work per tick is bounded.
+    const cycle = this.cycleMs(this.config);
+    if (dtMs > this.remaining + 2 * cycle) dtMs = this.remaining + cycle + ((dtMs - this.remaining) % cycle);
+    this.remaining -= dtMs;
+    while (this.converting && this.remaining <= 1e-9) this.sample();
+  }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
