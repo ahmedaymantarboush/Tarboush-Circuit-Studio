@@ -333,6 +333,52 @@ export class At24c32 implements I2cDevice {
   }
 }
 
+// ───────────────────────────── AT24C256 (Atmel doc 0670T-SEEPR-3/07, AT24C128/256) ─────────────────────────────
+export const AT24C256_BYTES = 32768;
+export const AT24C256_PAGE = 64;
+/** tWR (Table 4): 20 or 5 ms in the 1.8 V column, 10 or 5 ms in the 2.5 V and 5.0 V columns; the 5 ms value applies only to parts with the process letter B and is not modelled. The sheet has no column between 1.8 and 2.5 V, so a supply below 2.5 V takes the 1.8 V column (the longer time). */
+export const at24c256WriteMs = (volts: number) => (volts >= 2.5 ? 10 : 20);
+const AT24C256_MAX_READ = 2 * AT24C256_BYTES; // one read longer than two full passes of the array is cut here: no firmware asks for it and the loop stays bounded
+/**
+ * AT24C256 serial EEPROM: 32768 bytes in 512 pages of 64, 15 bit word address (two address bytes, high byte first, bit 7 of it a don't care),
+ * byte and page write with the address rolling inside the page, a write cycle during which the part does not answer, current address,
+ * random and sequential reads that roll over the whole array. Details and UNVERIFIED items in docs/validation/at24c256.md.
+ */
+export class At24c256 implements I2cDevice {
+  readonly label = 'AT24C256';
+  private mem = new Uint8Array(AT24C256_BYTES).fill(0xff);
+  private ptr = 0;
+  private busyMs = 0;
+  private wasPowered: boolean | null = null;
+  constructor(public address: number, private supply: () => boolean, private volts: () => number = () => 5) {}
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) { this.ptr = 0; this.busyMs = 0; } // the memory is non volatile; the address counter is kept only while power is maintained, and a write cycle cut by the loss is taken as finished (UNVERIFIED)
+    this.wasPowered = up;
+    return up && this.busyMs <= 0; // no answer during the write cycle: acknowledge polling sees a NACK until it ends
+  }
+  tick(dtMs: number) {
+    this.powered(); // the supply is sampled on every tick
+    if (this.busyMs > 0 && dtMs > 0) this.busyMs -= dtMs; // NaN, negative and zero steps change nothing; an infinite step ends the cycle
+  }
+  write(bytes: number[]) {
+    if (this.busyMs > 0 || bytes.length < 2) return; // inputs are disabled in the write cycle; one address byte alone changes nothing (UNVERIFIED)
+    this.ptr = ((bytes[0] & 0x7f) << 8) | (bytes[1] & 0xff);
+    if (bytes.length === 2) return; // address only: the dummy write of a random read, no write cycle
+    for (let i = 2; i < bytes.length; i++) {
+      this.mem[this.ptr] = bytes[i]; // the byte array stores it modulo 256
+      this.ptr = (this.ptr & ~(AT24C256_PAGE - 1)) | ((this.ptr + 1) & (AT24C256_PAGE - 1)); // the low 6 bits increment and wrap inside the page
+    }
+    const v = this.volts();
+    this.busyMs = at24c256WriteMs(Number.isFinite(v) ? v : 5); // sampled when the write starts
+  }
+  read(count: number) {
+    const out: number[] = [];
+    for (let i = 0; i < Math.min(count, AT24C256_MAX_READ); i++) { out.push(this.mem[this.ptr]); this.ptr = (this.ptr + 1) & 0x7fff; }
+    return out;
+  }
+}
+
 // ───────────────────────────── OV2640 SCCB slave (camera breakout) ─────────────────────────────
 /**
  * OV2640 SCCB (I2C) register interface at 0x30. Bank select at 0xFF; sensor bank (1) reports
