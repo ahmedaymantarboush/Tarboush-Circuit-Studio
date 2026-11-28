@@ -8,7 +8,7 @@ const cb: any = { onRadioEvent: () => undefined, onSerialOut: () => undefined, o
 const fw = { format: 'bin', fileName: 'app.bin', bytes: [1, 2, 3, 4], baseAddress: 0, entryPoint: 0, totalBytes: 4, blocks: [{ address: 0, data: [1, 2, 3, 4] }] };
 const board = (kind: string, over: Partial<TcsBoard> = {}): TcsBoard => ({ id: 'b1', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [], firmwareBinary: fw, ...over } as any);
 const INSTALLED = { installed: true, commit: 'b27f72a', accuracyLabel: 'generic-model' };
-afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); });
+afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); setEsp32simRom('esp32', null); });
 
 describe('esp32sim engine choice', () => {
   it('not installed: always the existing runners, engine name is the interpreter or the generic hex runner', () => {
@@ -25,7 +25,8 @@ describe('esp32sim engine choice', () => {
     // empty image: createBoardRunner falls back to the source runtime, so the honest name is the interpreter
     expect(chooseEsp32Engine(board('esp32-c3', { firmwareBinary: { ...fw, totalBytes: 0, bytes: [], blocks: [] } as any }), getBoardDefinition('esp32-c3'))).toBe('interpreter');
     // other chips are not served by this engine
-    for (const k of ['esp32-devkit-v1', 'esp32-s2', 'esp32-c6']) expect(chooseEsp32Engine(board(k), getBoardDefinition(k))).toBe('generic-hex');
+    for (const k of ['esp32-s2', 'esp32-c6']) expect(chooseEsp32Engine(board(k), getBoardDefinition(k))).toBe('generic-hex');
+    expect(chooseEsp32Engine(board('esp32-devkit-v1'), getBoardDefinition('esp32-devkit-v1'))).toBe('stopped'); // ROM kind without its ROM: STOPPED, same rule as the S3
     expect(chooseEsp32Engine(board('esp32-s3'), getBoardDefinition('esp32-s3'))).toBe('stopped'); // installed, ROM kind, no ROM: STOPPED (design section 4)
     // non-ESP32 boards are never touched
     expect(chooseEsp32Engine(board('arduino-uno'), getBoardDefinition('arduino-uno'))).toBe('not-esp32');

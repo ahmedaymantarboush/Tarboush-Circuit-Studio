@@ -10,7 +10,7 @@ import { REQUIRED_EXPORTS } from '../simulation/esp32sim/moduleAbi';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { mergedImage } from './helpers/mergedFixture';
 
-afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); });
+afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); setEsp32simRom('esp32', null); });
 
 const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); return o; };
 const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
@@ -35,23 +35,27 @@ const deps = (sent: any[], api: Record<string, unknown> = {}) => ({
 }) as never;
 
 describe('S3 engine choice needs the engine, the pinned ROM and a merged image', () => {
-  it('without a ROM the S3 is stopped; with one it is an esp32sim board; classic ESP32 is unchanged', () => {
+  it('without a ROM the S3 is stopped; with one it is an esp32sim board; classic ESP32 follows the same rule with its own ROM', () => {
     setEsp32simStatus({ installed: true, accuracyLabel: 'generic-model' });
     const def = getBoardDefinition('esp32-s3');
     expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('stopped');
     setEsp32simRom('esp32s3', ROM);
     expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('esp32sim');
     expect(chooseEsp32Engine({ ...board('esp32-s3', S3_IMG), languageMode: 'arduino', firmwareBinary: undefined }, def)).toBe('interpreter');
-    expect(chooseEsp32Engine(board('esp32-devkit-v1', S3_IMG), getBoardDefinition('esp32-devkit-v1'))).toBe('generic-hex');
+    // Classic ESP32 is a ROM kind too: the S3 ROM does not serve it
+    expect(chooseEsp32Engine(board('esp32-devkit-v1', S3_IMG), getBoardDefinition('esp32-devkit-v1'))).toBe('stopped');
+    setEsp32simRom('esp32', ROM);
+    expect(chooseEsp32Engine(board('esp32-devkit-v1', S3_IMG), getBoardDefinition('esp32-devkit-v1'))).toBe('esp32sim');
     setEsp32simStatus({ installed: false });
     expect(chooseEsp32Engine(board('esp32-s3', S3_IMG), def)).toBe('generic-hex');
   });
-  it('the ROM is kept only for esp32s3 and only as bytes', () => {
+  it('the ROM is kept only for a known chip and only as bytes', () => {
     setEsp32simRom('esp32s3', ROM); expect(getEsp32simRom('esp32s3')).toBe(ROM);
-    expect(getEsp32simRom('esp32')).toBeNull();
+    setEsp32simRom('esp32', ROM); expect(getEsp32simRom('esp32')).toBe(ROM);
+    expect(getEsp32simRom('esp32c3')).toBeNull();
     setEsp32simRom('esp32s3', null); expect(getEsp32simRom('esp32s3')).toBeNull();
-    setEsp32simRom('esp32s3', new Uint8Array(0)); expect(getEsp32simRom('esp32s3')).toBeNull();
-    setEsp32simRom('esp32s3', 'abc' as never); expect(getEsp32simRom('esp32s3')).toBeNull();
+    setEsp32simRom('esp32', new Uint8Array(0)); expect(getEsp32simRom('esp32')).toBeNull();
+    setEsp32simRom('esp32', 'abc' as never); expect(getEsp32simRom('esp32')).toBeNull();
   });
 });
 
@@ -155,12 +159,12 @@ describe('an S3 firmware image loaded without the ROM says so (a Sim notice, not
     registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null);
     const b: any[] = []; load(b)?.dispose?.(); expect(sim(b)).toHaveLength(0);
   });
-  it('the reason is null while the ROM is present, for the C3 and for a classic ESP32', async () => {
+  it('the reason is null while the ROM is present and for the C3; a classic ESP32 without its ROM gets its own wording', async () => {
     await activateEsp32sim(deps([]));
     expect(esp32RomFallbackReason('esp32-s3')).toBeNull();
     setEsp32simRom('esp32s3', null);
     expect(esp32RomFallbackReason('esp32-s3')).toMatch(/ROM/);
-    expect(esp32RomFallbackReason('esp32-c3')).toBeNull(); expect(esp32RomFallbackReason('esp32-devkit-v1')).toBeNull();
+    expect(esp32RomFallbackReason('esp32-c3')).toBeNull(); expect(esp32RomFallbackReason('esp32-devkit-v1')).toMatch(/classic ESP32 ROM/);
   });
   it('the stopped board never runs: no steps, no pin drives, a halted snapshot that claims no registers', async () => {
     await activateEsp32sim(deps([], { romS3: async () => ({ ok: false }) }));
