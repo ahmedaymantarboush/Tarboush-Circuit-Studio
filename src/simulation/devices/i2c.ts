@@ -1,6 +1,6 @@
 /** I2C slave models. Register maps and reset values follow the manufacturer datasheets. */
 export interface I2cDevice {
-  readonly address: number;
+  readonly address: number; // may be a getter (the MCP23017 reads its A0 to A2 pins)
   readonly label: string;
   /** Supply present? An unpowered device never ACKs. */
   powered(): boolean;
@@ -631,6 +631,109 @@ export class Pn532 implements I2cDevice {
     const res = [ready, ...data];
     while (res.length < count) res.push(0x00);
     return res;
+  }
+}
+
+/**
+ * MCP23017 (Microchip DS20001952D). Registers in canonical (BANK = 0) order: IODIR, IPOL, GPINTEN, DEFVAL, INTCON, IOCON, GPPU, INTF, INTCAP, GPIO, OLAT, each A then B
+ * (IOCON is one register shared by both addresses). BANK = 1 maps port A at 00h-0Ah and port B at 10h-1Ah (Tables 3-2 and 3-3). Interrupt behaviour is not modelled:
+ * GPINTEN, DEFVAL and INTCON store what is written; INTF and INTCAP stay 0; INTA and INTB are never driven.
+ */
+const MCP_NAMES = ['IODIR', 'IPOL', 'GPINTEN', 'DEFVAL', 'INTCON', 'IOCON', 'GPPU', 'INTF', 'INTCAP', 'GPIO', 'OLAT'] as const;
+type McpName = (typeof MCP_NAMES)[number];
+export class Mcp23017 implements I2cDevice {
+  readonly label = 'MCP23017';
+  private regs: Record<string, number> = {};
+  private ptr = 0;
+  private wasPowered = false;
+  private inLevel = [0, 0]; // last resolved input level per port (a Schmitt input holds between VIL and VIH)
+  /** addrBits(): A2 A1 A0 as 0..7; pinV(port, bit): voltage on GPAn / GPBn; vdd(): supply; inReset(): RESET wired and low. */
+  constructor(private supply: () => boolean, private addrBits: () => number, private pinV: (port: number, bit: number) => number, private vdd: () => number, private inReset: () => boolean = () => false) {
+    this.reset();
+  }
+  get address() { return 0x20 | (this.addrBits() & 7); }
+  private reset() {
+    for (const n of MCP_NAMES) for (const port of [0, 1]) this.regs[`${n}${port}`] = n === 'IODIR' ? 0xff : 0;
+    this.ptr = 0;
+  }
+  powered() {
+    const on = this.supply();
+    if (!on && this.wasPowered) this.reset();
+    this.wasPowered = on;
+    return on;
+  }
+  private get bank() { return (this.regs.IOCON0 & 0x80) !== 0; }
+  /** Address -> {name, port}, or null for an address with no register under the current BANK. */
+  private decode(a: number): { n: McpName; port: number } | null {
+    if (this.bank) {
+      const port = a >> 4;
+      const i = a & 0x0f;
+      if (port > 1 || i > 10) return null;
+      return { n: MCP_NAMES[i], port };
+    }
+    if (a > 0x15) return null;
+    const i = a >> 1;
+    return { n: MCP_NAMES[a < 0x0a ? i : a < 0x0c ? 5 : i - 0], port: a & 1 };
+  }
+  private advance() {
+    const seqOff = (this.regs.IOCON0 & 0x20) !== 0;
+    if (!seqOff) this.ptr = this.bank ? (this.ptr === 0x1a ? 0 : this.ptr === 0x0a ? 0x10 : this.ptr + 1) : this.ptr === 0x15 ? 0 : this.ptr + 1;
+    else if (!this.bank) this.ptr ^= 1; // Byte mode with BANK = 0 toggles between the A/B pair
+  }
+  private isOutput(port: number, bit: number) {
+    return bit === 7 || ((this.regs[`IODIR${port}`] >> bit) & 1) === 0; // GPA7 and GPB7 are output only on the MCP23017
+  }
+  private readPort(port: number): number {
+    const v = this.vdd();
+    let out = 0;
+    for (let b = 0; b < 8; b++) {
+      let level: number;
+      if (this.isOutput(port, b)) level = (this.regs[`OLAT${port}`] >> b) & 1;
+      else {
+        const x = this.pinV(port, b);
+        if (x >= 0.8 * v) this.inLevel[port] |= 1 << b;
+        else if (x <= 0.2 * v) this.inLevel[port] &= ~(1 << b);
+        level = (this.inLevel[port] >> b) & 1;
+      }
+      out |= level << b;
+    }
+    return (out ^ this.regs[`IPOL${port}`]) & 0xff;
+  }
+  write(bytes: number[]) {
+    if (this.inReset()) { this.reset(); return; }
+    if (bytes.length === 0) return;
+    this.ptr = bytes[0];
+    for (let i = 1; i < bytes.length; i++) {
+      const r = this.decode(this.ptr);
+      if (r) {
+        const v = bytes[i] & 0xff;
+        if (r.n === 'IOCON') this.regs.IOCON0 = this.regs.IOCON1 = v & 0xfe;
+        else if (r.n === 'GPIO') this.regs[`OLAT${r.port}`] = v;
+        else if (r.n !== 'INTF' && r.n !== 'INTCAP') this.regs[`${r.n}${r.port}`] = v;
+      }
+      this.advance();
+    }
+  }
+  read(count: number): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      if (this.inReset()) this.reset();
+      const r = this.inReset() ? null : this.decode(this.ptr);
+      out.push(!r ? 0 : r.n === 'GPIO' ? this.readPort(r.port) : this.regs[`${r.n}${r.port}`] & 0xff);
+      this.advance();
+    }
+    return out;
+  }
+  /** Per-pin drive for the solver, keyed `GPAn` / `GPBn`: an output drives its OLAT level, an input with GPPU set has the weak pull-up, anything else is released. */
+  drives(): Record<string, 'high' | 'low' | 'pullup'> {
+    const out: Record<string, 'high' | 'low' | 'pullup'> = {};
+    if (this.inReset()) { this.reset(); return out; }
+    for (const port of [0, 1]) for (let b = 0; b < 8; b++) {
+      const id = `GP${port ? 'B' : 'A'}${b}`;
+      if (this.isOutput(port, b)) out[id] = (this.regs[`OLAT${port}`] >> b) & 1 ? 'high' : 'low';
+      else if ((this.regs[`GPPU${port}`] >> b) & 1) out[id] = 'pullup';
+    }
+    return out;
   }
 }
 

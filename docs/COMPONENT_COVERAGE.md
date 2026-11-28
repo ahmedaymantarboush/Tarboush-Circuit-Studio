@@ -7,9 +7,9 @@ The level says whether simulation code exists for the part, not that every datas
 | Level | Parts | Meaning |
 |---|---|---|
 | Electrical model | 92 | Part takes part in the circuit solution. |
-| Bus device model | 15 | Register-level I2C slave (real transactions, datasheet reset values). |
+| Bus device model | 16 | Register-level I2C slave (real transactions, datasheet reset values). |
 | Firmware API | 13 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
-| I2C ACK only | 11 | Detectable on the bus; reads return zeros. |
+| I2C ACK only | 10 | Detectable on the bus; reads return zeros. |
 | Visual only | 26 | Wiring and symbol only. |
 
 ## Boards
@@ -202,7 +202,7 @@ The level says whether simulation code exists for the part, not that every datas
 | 74HC595 8-Bit Shift Register | `ic-74hc595` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |
 | 74HC165 Parallel-In Shift Register | `ic-74hc165` | Visual only | symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it |
 | PCF8574 I2C 8-Bit IO Expander | `pcf8574` | I2C ACK only | I2C 0x20: answers address probes (scanner finds it), no register behaviour yet |
-| MCP23017 16-Bit I2C Expander | `mcp23017` | I2C ACK only | I2C 0x20: answers address probes (scanner finds it), no register behaviour yet |
+| MCP23017 16-Bit I2C Expander | `mcp23017` | Bus device model | I2C 0x20 register model; needs SDA+SCL wired and VCC powered |
 | 74HC4067 16-Ch Analog Multiplexer | `cd74hc4067` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | ADS1115 16-Bit 4-Ch ADC (I2C) | `ads1115` | I2C ACK only | I2C 0x48: answers address probes (scanner finds it), no register behaviour yet |
 | MCP4725 12-Bit DAC (I2C) | `mcp4725` | I2C ACK only | I2C 0x60: answers address probes (scanner finds it), no register behaviour yet |

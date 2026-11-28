@@ -981,6 +981,7 @@ export function solveCircuitElectricalNetwork(
   const ENGINE_LOGIC: Record<string, { vcc: string; gnd: string; pins: string[] }> = {
     'ic-74hc595': { vcc: 'VCC', gnd: 'GND', pins: ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QH*'] },
     'ir-receiver': { vcc: 'VCC', gnd: 'GND', pins: ['SIG'] },
+    'mcp23017': { vcc: 'VDD', gnd: 'VSS', pins: ['A', 'B'].flatMap((x) => [0, 1, 2, 3, 4, 5, 6, 7].map((n) => `GP${x}${n}`)) },
     'ic-cd4017': { vcc: 'VDD', gnd: 'VSS', pins: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9', 'CO'] },
   };
   for (const { comp } of compMap.values()) {
@@ -1732,6 +1733,17 @@ export function solveCircuitElectricalNetwork(
             I[nIdx - 1] += def.operatingVoltage * gPull;
           }
         }
+      }
+    }
+
+    // MCP23017 GPPU: a 100 kohm pull-up to VDD on an input pin whose GPPU bit is set (sheet section 3.5.7; D070 lists 75 uA typ at 5 V).
+    for (const { comp } of compMap.values()) {
+      if (comp.kind !== 'mcp23017') continue;
+      const nVdd = getNetIdx(pinEndpointKey(comp.id, 'VDD'));
+      for (const x of ['A', 'B']) for (let i = 0; i < 8; i++) {
+        if (mcuPinDrives[`${comp.id}:GP${x}${i}`]?.mode !== 'input_pullup') continue;
+        const nP = getNetIdx(pinEndpointKey(comp.id, `GP${x}${i}`));
+        if (nP > 0 && nVdd !== nP) stampResistor(nP, nVdd, 100000);
       }
     }
 

@@ -1,7 +1,7 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { BoschEnv } from './bosch';
-import { AckDevice, At24c32, Ds3231, I2cBus, Mpu6050, Ov2640Sccb, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { AckDevice, At24c32, Ds3231, I2cBus, Mcp23017, Mpu6050, Ov2640Sccb, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. Wire-only: a board's internalLinks (e.g. Tiva R9/R10) are NOT followed here, so I2C, SPI and camera edge routing ignore them; only the electrical solver (spiceSolver) joins those pins. */
 export function buildNets(project: TcsProject) {
@@ -30,6 +30,7 @@ const MIN_VDD: Record<string, number> = {
   'ds3231-zs042': 2.3,
   'oled-sh1106-i2c': 2.5,
   'oled-ssd1306-i2c': 2.5,
+  mcp23017: 1.8, // sheet: 1.8 V to 5.5 V
   'pn532-nfc': 2.7,
   'pn532-elechouse': 3.3,
   'ov2640-camera': 3.0, // breakout LDO: 3.3 V or 5 V in
@@ -98,6 +99,14 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
       const mode = String(comp.props?.interfaceMode ?? 'hsu');
       return mode === 'i2c' ? [new Pn532(ctx.nfcTag, supply)] : [];
     }
+    case 'mcp23017': {
+      const vdd = () => ctx.voltage(comp.id, 'VDD');
+      const wired = (pin: string) => ctx.project().wires.some((wr) => (wr.from.nodeId === comp.id && wr.from.pinId === pin) || (wr.to.nodeId === comp.id && wr.to.pinId === pin));
+      // A0 to A2 are TTL inputs (VIH 0.25 x VDD + 0.8 V); an unwired address pin reads as 0.
+      const bit = (pin: string) => (ctx.voltage(comp.id, pin) >= 0.25 * vdd() + 0.8 ? 1 : 0);
+      return [new Mcp23017(supply, () => (bit('A2') << 2) | (bit('A1') << 1) | bit('A0'), (port, b) => ctx.voltage(comp.id, `GP${port ? 'B' : 'A'}${b}`), vdd,
+        () => wired('RESET') && ctx.voltage(comp.id, 'RESET') <= 0.2 * vdd())];
+    }
     case 'ov2640-camera': {
       // Module pulls (Arducam/Waveshare breakout schematics): PWDN pulled down, RESET pulled up; explicit wiring wins.
       // PWDN high or an explicitly wired RESET held low silences the SCCB interface, like the real sensor.
@@ -151,10 +160,15 @@ export class I2cBusFactory {
   }
 
   /** Pins I2C devices drive by themselves (the MPU-6050 INT line), keyed `${componentId}:${pinId}`; a released pin has no entry. */
-  pinDrives(): Record<string, { mode: 'output'; digitalHigh: boolean; pwmDuty: number }> {
-    const out: Record<string, { mode: 'output'; digitalHigh: boolean; pwmDuty: number }> = {};
+  pinDrives(): Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> {
+    const out: Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> = {};
     for (const [id, { devices }] of this.cache) {
       for (const device of devices) {
+        if (device instanceof Mcp23017) {
+          if (!device.powered()) continue;
+          for (const [pin, d] of Object.entries(device.drives())) out[`${id}:${pin}`] = d === 'pullup' ? { mode: 'input_pullup', digitalHigh: true, pwmDuty: 0 } : { mode: 'output', digitalHigh: d === 'high', pwmDuty: 0 };
+          continue;
+        }
         if (!(device instanceof Mpu6050)) continue;
         const level = device.intPin();
         if (level !== 'released') out[`${id}:INT`] = { mode: 'output', digitalHigh: level === 'high', pwmDuty: 0 };
