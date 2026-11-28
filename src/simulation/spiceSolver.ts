@@ -76,6 +76,14 @@ const HC_VIH = 0.7;
 const HC_VIL = 0.3;
 /** Derived from the sheet typ figures at 4.5 V: VOH 4.3 V at -4 mA (50 ohm) and VOL 0.17 V at 4 mA (42.5 ohm), taken as their midpoint. Not a sheet number. */
 const R_OUT_74HC = 47;
+/** CD74HC4067 (TI SCHS209D): supply 2 V to 6 V; RON typ 70 ohm at VCC 4.5 V and 60 ohm at 6 V (VIS at VCC or GND). Below 4.5 V the sheet gives no RON figure, so the 4.5 V value is held (UNVERIFIED). */
+const MUX_VCC_MIN = 2;
+const MUX_VCC_MAX = 6;
+const muxRon = (vcc: number): number => (vcc <= 4.5 ? 70 : vcc >= 6 ? 60 : 70 - (10 * (vcc - 4.5)) / 1.5);
+/** Control input levels (sheet DC table): VIH min 1.5 / 3.15 / 4.2 V and VIL max 0.5 / 1.35 / 1.8 V at VCC 2 / 4.5 / 6 V, as fractions of VCC interpolated between those supplies. */
+const muxFrac = (vcc: number, at2: number, at45: number, at6: number): number => (vcc <= 2 ? at2 : vcc >= 6 ? at6 : vcc <= 4.5 ? at2 + ((at45 - at2) * (vcc - 2)) / 2.5 : at45 + ((at6 - at45) * (vcc - 4.5)) / 1.5);
+const muxVih = (vcc: number): number => muxFrac(vcc, 0.75, 0.7, 0.7) * vcc;
+const muxVil = (vcc: number): number => muxFrac(vcc, 0.25, 0.3, 0.3) * vcc;
 const HC_IO_MAX_MA = 25; // SN74HC04 absolute maximum continuous output current, +/-25 mA
 
 /** Thermal voltage at ~300 K. */
@@ -750,6 +758,8 @@ export function solveCircuitElectricalNetwork(
   const regulatorList: Regulator[] = [];
   const timerList: Timer555[] = [];
   // 74HC00/04/08/32/86 (TI sheets): every gate is a source behind an output resistance, on an internal node `${id}$Y<k>`.
+  // CD74HC4067 analog multiplexers: COMMON (pin SIG) joins the selected channel through RON while E is low. The selection (S0..S3, E levels) is held in gateState under `${id}:ms0..3` and `${id}:me`.
+  const muxList: Array<{ id: string; nCom: number; nCh: number[]; nS: number[]; nE: number; nVcc: number; nGnd: number }> = [];
   const gateList: Array<{ id: string; key: string; type: string; nIn: number[]; nInt: number; nOut: number; nVcc: number; nGnd: number; srcLabel: string; srcK: number }> = [];
   // L298N full bridges (ST DS0218): each output is one half bridge that follows its IN pin while the channel ENABLE is high.
   const bridgeList: { id: string; chip: 'L298' | 'L293D'; nIn: number; nOut: number; nEn: number; nVs: number; nGnd: number; nLogic: number }[] = [];
@@ -871,6 +881,9 @@ export function solveCircuitElectricalNetwork(
           bridgeList.push({ id: comp.id, chip: 'L298', nIn: pk(inP), nOut: pk(outP), nEn: pk(enP), nVs: pk('V12'), nGnd: pk('GND'), nLogic: -1 });
         }
       }
+    } else if (comp.kind === 'cd74hc4067') {
+      const pin = (n: string) => getNetIdx(pinEndpointKey(comp.id, n));
+      muxList.push({ id: comp.id, nCom: pin('SIG'), nCh: Array.from({ length: 16 }, (_, k) => pin(`I${k}`)), nS: [0, 1, 2, 3].map((b) => pin(`S${b}`)), nE: pin('E'), nVcc: pin('VCC'), nGnd: pin('GND') });
     } else if (def.behavior === 'logic-gate' && GATE_FN[String(props.gateType ?? '')]) {
       const type = String(props.gateType);
       for (let k = 1; k <= (type === 'NOT' ? 6 : 4); k++) {
@@ -1548,6 +1561,8 @@ export function solveCircuitElectricalNetwork(
   if (!options.dcOp && memory.opampRails) for (const o of opampList) { const r = memory.opampRails[o.id]; if (r) opampState.set(o.id, r); }
   const gateState = new Map<string, boolean>();
   if (!options.dcOp && memory.gateOut) for (const g of gateList) if (memory.gateOut[g.key] !== undefined) gateState.set(g.key, memory.gateOut[g.key]);
+  const muxKeys = (id: string): string[] => [`${id}:ms0`, `${id}:ms1`, `${id}:ms2`, `${id}:ms3`, `${id}:me`];
+  if (!options.dcOp && memory.gateOut) for (const m of muxList) for (const k of muxKeys(m.id)) if (memory.gateOut[k] !== undefined) gateState.set(k, memory.gateOut[k]);
   const timerState = new Map<string, boolean>();
   if (!options.dcOp && memory.timerOut) for (const t of timerList) if (memory.timerOut[t.id] !== undefined) timerState.set(t.id, memory.timerOut[t.id]);
   let converged = false;
@@ -1656,6 +1671,14 @@ export function solveCircuitElectricalNetwork(
       const on = supply >= HC_VCC_MIN;
       if (g.srcK >= 0) sourceList[g.srcK].voltage = (nodeV[g.nGnd] || 0) + (on && gateState.get(g.key) === true ? supply : 0);
       stampG(g.nInt, g.nOut, on ? 1 / R_OUT_74HC : 1e-9);
+    }
+    // CD74HC4067: the selected channel is a RON resistor to COMMON; E high, or a supply outside 2 V to 6 V, leaves every switch open.
+    for (const m of muxList) {
+      const supply = (nodeV[m.nVcc] || 0) - (nodeV[m.nGnd] || 0);
+      if (supply < MUX_VCC_MIN || supply > MUX_VCC_MAX || gateState.get(`${m.id}:me`) === true) continue;
+      let ch = 0;
+      for (let b = 0; b < 4; b++) if (gateState.get(`${m.id}:ms${b}`) === true) ch |= 1 << b;
+      stampG(m.nCom, m.nCh[ch], 1 / muxRon(supply));
     }
     // stampG, not stampResistor: stampResistor floors at 10 mohm. Internal resistance below 1 mohm is simulated as 1 mohm.
     for (const b of batteryIrList) stampG(b.nInt, b.nPin, 1 / Math.max(1e-3, b.ohms));
@@ -2089,6 +2112,20 @@ export function solveCircuitElectricalNetwork(
         gateState.set(g.key, next);
       }
     }
+    for (const m of muxList) {
+      const supply = nextV[m.nVcc] - nextV[m.nGnd];
+      if (supply < MUX_VCC_MIN || supply > MUX_VCC_MAX) continue; // out of range: the switches are open and the control state is kept
+      [...m.nS, m.nE].forEach((n, i) => {
+        const key = i < 4 ? `${m.id}:ms${i}` : `${m.id}:me`;
+        const v = nextV[n] - nextV[m.nGnd];
+        const prev = gateState.get(key) === true;
+        const next = v >= muxVih(supply) ? true : v <= muxVil(supply) ? false : prev; // the band between VIL and VIH is undefined on silicon: the last level holds
+        if (next !== prev || !gateState.has(key)) {
+          if (next !== prev) settled = false; // the switch moves on the next iteration
+          gateState.set(key, next);
+        }
+      });
+    }
     for (const t of timerList) {
       const vCtrl = nextV[t.nCtrl];
       const prev = timerState.get(t.id) === true;
@@ -2482,6 +2519,7 @@ export function solveCircuitElectricalNetwork(
     }
   }
   if (opampList.length > 0) { memory.opampRails = {}; for (const o of opampList) memory.opampRails[o.id] = opampState.get(o.id) ?? 'linear'; }
+  if (muxList.length > 0) { memory.gateOut = { ...(memory.gateOut ?? {}) }; for (const m of muxList) for (const k of muxKeys(m.id)) memory.gateOut[k] = gateState.get(k) === true; }
   if (gateList.length > 0) { memory.gateOut = { ...(memory.gateOut ?? {}) }; for (const g of gateList) memory.gateOut[g.key] = gateState.get(g.key) === true; }
   if (timerList.length > 0) { memory.timerOut = {}; for (const t of timerList) memory.timerOut[t.id] = timerState.get(t.id) === true; }
   for (const b of bjtList) {
