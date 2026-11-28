@@ -2806,6 +2806,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         'xiao-samd21': { SS: 4, MOSI: 10, MISO: 9, SCK: 8, SDA: 4, SCL: 5, LED_BUILTIN: 13 }, // Seeed samd variants/XIAO_m0/variant.h
         'thing-plus-rp2040': { SS: 31, MOSI: 3, MISO: 4, SCK: 2, SDA: 16, SCL: 17, LED_BUILTIN: 25 }, // arduino-pico variants/sparkfun_thingplusrp2040/pins_arduino.h (SPI0 SS is 31, no pad; Wire is I2C0 on GPIO16 and GPIO17)
         'feather-rp2040': { SS: 17, MOSI: 19, MISO: 20, SCK: 18, SDA: 2, SCL: 3, LED_BUILTIN: 13 }, // arduino-pico variants/adafruit_feather/pins_arduino.h + generic/common.h
+        'thing-plus-esp32-c6': { SS: 5, MOSI: 20, MISO: 21, SCK: 19, SDA: 6, SCL: 7, A6: 6, LED_BUILTIN: 54 }, // arduino-esp32 variants/sparkfun_esp32c6_thing_plus/pins_arduino.h (SS 5 is the A5 pad, not the SD chip select IO18; A6 is the SDA pad; LED_BUILTIN = SOC_GPIO_PIN_COUNT 31 + RGB pin 23, the WS2812)
         'arduino-nano-esp32': { SS: 21, MOSI: 38, MISO: 47, SCK: 48, SDA: 11, SCL: 12, LED_BUILTIN: 48 }, // arduino-esp32 variants/arduino_nano_nora/pins_arduino.h, ESP32-style GPIO numbering (the default)
       };
       for (const [n, v] of Object.entries(avrNames[this.boardDef.kind] ?? {})) g.set(n, v);

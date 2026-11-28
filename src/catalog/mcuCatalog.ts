@@ -1460,6 +1460,53 @@ const thingPlusRp2040Layout = dualHeaderPins(
 );
 const THING_PLUS_RP2040_SOURCE = 'SparkFun Thing Plus RP2040 Eagle schematic and board files (RP2040_Thing_Plus.sch and .brd, CC BY-SA 4.0 per the repository LICENSE.md) for the pad order and the GPIO behind each pad (left J7: RESET, 3.3V, AVDD, GND, A0-A3 = GPIO26-29, two unconnected pads, SCK GPIO2, COPI GPIO3, CIPO GPIO4, RX GPIO1, TX GPIO0, WS2812_DO; right J8: V_BATT, EN, V_USB, GPIO16-GPIO22, I2C1_SCL GPIO7, I2C1_SDA GPIO6, four rows lower); arduino-pico variants/sparkfun_thingplusrp2040 pins_arduino.h for the Arduino numbers (every pad is its GPIO; LED 25, SDA 16, SCL 17, SS 31, MOSI 3, MISO 4, SCK 2).';
 
+/**
+ * SparkFun Thing Plus ESP32-C6 (WRL-22924), the Feather-form board: a 16-pad left header and a 12-pad right header four rows lower, from the official Eagle files
+ * (Thing_Plus_ESP32_C6.sch and .brd, opened 2026-11-28: the board file puts the 16-pad header from y 13.97 to 52.07 mm and the 12-pad header from y 24.13 to 52.07 mm, so both end on the same row).
+ * Left, top to bottom: RESET (ESP_EN), 3.3V, LED_DO (the pad the library calls AREF/NC; its net is the RGB LED data out), GND, A0 to A5 (GPIO0 to GPIO5), SCK GPIO19, PICO GPIO20, POCI GPIO21,
+ * RX GPIO17, TX GPIO16, FREEBIE (GPIO9, the BOOT net). Right: V_BATT, EN (the regulator enable), V_USB, then the pads the board calls GPIO0 to GPIO6 on chip pins IO18, IO22, IO11, IO10, IO8, IO23 and IO15,
+ * then SCL GPIO7 and SDA GPIO6. The Arduino numbers are the arduino-esp32 variants/sparkfun_esp32c6_thing_plus/pins_arduino.h: ESP32-style, every pad is its chip GPIO number.
+ * See docs/validation/boards/thing-plus-esp32-c6.md.
+ */
+const thingPlusC6Layout = dualHeaderPins(
+  [
+    { id: 'RESET', label: 'RESET', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: 'LED_DO', label: 'LED_DO', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'A0', label: 'A0/IO0', type: 'adc', gpio: 0, adc: 0 },
+    { id: 'A1', label: 'A1/IO1', type: 'adc', gpio: 1, adc: 1 },
+    { id: 'A2', label: 'A2/IO2', type: 'adc', gpio: 2, adc: 2 },
+    { id: 'A3', label: 'A3/IO3', type: 'adc', gpio: 3, adc: 3 },
+    { id: 'A4', label: 'A4/IO4', type: 'adc', gpio: 4, adc: 4 },
+    { id: 'A5', label: 'A5/IO5', type: 'adc', gpio: 5, adc: 5 },
+    { id: 'SCK', label: 'SCK/IO19', type: 'spi_sck', gpio: 19 },
+    { id: 'MOSI', label: 'PICO/IO20', type: 'spi_mosi', gpio: 20 },
+    { id: 'MISO', label: 'POCI/IO21', type: 'spi_miso', gpio: 21 },
+    { id: 'RX', label: 'RX/IO17', type: 'uart_rx', gpio: 17 },
+    { id: 'TX', label: 'TX/IO16', type: 'uart_tx', gpio: 16 },
+    { id: 'IO9', label: 'FREEBIE/IO9 (BOOT)', type: 'gpio', gpio: 9 },
+  ],
+  [
+    { id: 'VBAT', label: 'VBAT', type: 'vcc' },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'VBUS', label: 'VBUS', type: 'vcc' },
+    { id: 'IO18', label: 'GPIO0/IO18 (SD CS)', type: 'gpio', gpio: 18 },
+    { id: 'IO22', label: 'GPIO1/IO22', type: 'gpio', gpio: 22 },
+    { id: 'IO11', label: 'GPIO2/IO11', type: 'gpio', gpio: 11 },
+    { id: 'IO10', label: 'GPIO3/IO10', type: 'gpio', gpio: 10 },
+    { id: 'IO8', label: 'GPIO4/IO8', type: 'gpio', gpio: 8 },
+    { id: 'IO23', label: 'GPIO5/IO23', type: 'gpio', gpio: 23 },
+    { id: 'IO15', label: 'GPIO6/IO15', type: 'gpio', gpio: 15 },
+    { id: 'SCL', label: 'SCL/IO7', type: 'i2c_scl', gpio: 7 },
+    { id: 'SDA', label: 'SDA/IO6', type: 'i2c_sda', gpio: 6 },
+  ],
+  36,
+  16,
+  100
+);
+const THING_PLUS_C6_SOURCE = 'SparkFun Thing Plus ESP32-C6 Eagle schematic and board files (Thing_Plus_ESP32_C6.sch and .brd, CC BY-SA 4.0 per the notice inside the schematic) for the pad order and the chip pin behind each pad (left: RESET, 3.3V, LED_DO, GND, A0-A5 = IO0-IO5, SCK IO19, PICO IO20, POCI IO21, RX IO17, TX IO16, FREEBIE IO9 (BOOT); right, four rows lower: V_BATT, EN, V_USB, GPIO0-GPIO6 = IO18 IO22 IO11 IO10 IO8 IO23 IO15, SCL IO7, SDA IO6); arduino-esp32 variants/sparkfun_esp32c6_thing_plus pins_arduino.h for the Arduino numbers (SS 5, MOSI 20, MISO 21, SCK 19, SDA 6, SCL 7, TX 16, RX 17, A0-A6 = 0-6, LED_BUILTIN = 31 + 23 = 54, the RGB LED).';
+
 // What the Feather RP2040 card records, kept beside the layout so the board info panel and docs/validation/boards/feather-rp2040.md say the same thing.
 const FEATHER_RP2040_SOURCE = 'Adafruit Feather RP2040 (product 4884) pinout diagram and pinouts guide, and the arduino-pico variant adafruit_feather: 28 pads. Left: RESET, 3.3V, 3.3V, GND, A0 GP26 (ADC0), A1 GP27 (ADC1), A2 GP28 (ADC2), A3 GP29 (ADC3), D24 GP24, D25 GP25, SCK GP18, MO GP19, MI GP20, RX GP1, TX GP0, D4 GP6. Right (the header starts four rows below the left top): VBAT, EN, VBUS, D13 GP13 (red LED), D12 GP12, D11 GP11, D10 GP10, D9 GP9, D6 GP8, D5 GP7, SCL GP3, SDA GP2. I2C is the STEMMA QT pair SDA GP2 / SCL GP3 (Wire0), the only pair typed I2C in the catalog; the variant also defines Wire1 on D24 GP24 / D25 GP25 (PIN_WIRE1_SDA 24 / SCL 25) with WIRE_HOWMANY 1; SPI0 is SCK GP18 / MOSI GP19 / MISO GP20, with SS GP17 not on a pad; UART0 is TX GP0 / RX GP1. The RGB NeoPixel is GP16 and BOOTSEL is GP4, neither on a pad. RP2040 dual Cortex-M0+ at 133 MHz, 264 KB SRAM, 8 MB QSPI flash on the board. The board is 3.3 V logic and its pins are not 5 V tolerant. UNVERIFIED: the JST battery charger, the STEMMA QT connector as a separate part, the NeoPixel and the BOOTSEL button are not modelled.';
 
@@ -3454,6 +3501,32 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasBle: true,
     hasUsb: true,
     builtInLedGpio: 15,
+  },
+  {
+    kind: 'thing-plus-esp32-c6',
+    name: 'SparkFun Thing Plus ESP32-C6',
+    shortName: 'Thing Plus C6',
+    family: 'esp-riscv',
+    familyLabel: 'ESP32-C6 RISC-V',
+    cpu: 'ESP32-C6 RISC-V @ 160MHz',
+    clockMhz: 160,
+    flashKb: 16384,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: thingPlusC6Layout.height,
+    bodyColor: '#1f2937',
+    accentColor: '#ef4444',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'espidf',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf',
+    specs: { CPU: 'RISC-V 160MHz', Radio: 'Wi-Fi 6 + BLE 5.3 + Thread/Zigbee', 'Pinout source': THING_PLUS_C6_SOURCE },
+    pins: thingPlusC6Layout.pins,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 23,
   },
   {
     kind: 'arduino-nano-esp32',
