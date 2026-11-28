@@ -52,8 +52,8 @@ describe('Xtensa pins plumbing and ROM-aware selection', () => {
   it('selector: S3 is served only while its ROM is present; classic stays off (no ROM channel yet); C3 unchanged', () => {
     setEsp32simStatus(INSTALLED);
     expect(chooseEsp32Engine(board('esp32-c3'), getBoardDefinition('esp32-c3'))).toBe('esp32sim');
-    // S3 without a ROM: the limited executor, and the reason is worded for the Sim notice (develop 456a92b and 49f497e)
-    expect(chooseEsp32Engine(board('esp32-s3'), getBoardDefinition('esp32-s3'))).toBe('generic-hex');
+    // S3 without a ROM: STOPPED (design section 4), and the reason is worded for the loud Sim notice
+    expect(chooseEsp32Engine(board('esp32-s3'), getBoardDefinition('esp32-s3'))).toBe('stopped');
     expect(esp32RomFallbackReason('esp32-s3')).toBe('the pinned ESP32-S3 ROM is missing or failed its check');
     // With the desktop-supplied ROM the S3 is served
     setEsp32simRom('esp32s3', ROM_BYTES);

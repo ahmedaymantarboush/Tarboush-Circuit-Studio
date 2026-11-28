@@ -25,7 +25,8 @@ describe('esp32sim engine choice', () => {
     // empty image: createBoardRunner falls back to the source runtime, so the honest name is the interpreter
     expect(chooseEsp32Engine(board('esp32-c3', { firmwareBinary: { ...fw, totalBytes: 0, bytes: [], blocks: [] } as any }), getBoardDefinition('esp32-c3'))).toBe('interpreter');
     // other chips are not served by this engine
-    for (const k of ['esp32-s3', 'esp32-devkit-v1', 'esp32-s2', 'esp32-c6']) expect(chooseEsp32Engine(board(k), getBoardDefinition(k))).toBe('generic-hex');
+    for (const k of ['esp32-devkit-v1', 'esp32-s2', 'esp32-c6']) expect(chooseEsp32Engine(board(k), getBoardDefinition(k))).toBe('generic-hex');
+    expect(chooseEsp32Engine(board('esp32-s3'), getBoardDefinition('esp32-s3'))).toBe('stopped'); // installed, ROM kind, no ROM: STOPPED (design section 4)
     // non-ESP32 boards are never touched
     expect(chooseEsp32Engine(board('arduino-uno'), getBoardDefinition('arduino-uno'))).toBe('not-esp32');
   });
@@ -57,6 +58,7 @@ describe('esp32sim engine choice', () => {
     expect(esp32simEngineName('esp32sim', INSTALLED)).toMatch(/generic/i);
     expect(esp32simEngineName('interpreter')).toMatch(/interpreter/i);
     expect(esp32simEngineName('generic-hex')).toMatch(/limited|generic/i);
+    expect(esp32simEngineName('stopped')).toMatch(/stopped/i);
     expect(esp32simEngineName('not-esp32')).toBeNull();
   });
 });
