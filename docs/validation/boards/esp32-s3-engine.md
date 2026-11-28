@@ -16,14 +16,15 @@
 
 ## Model
 
-- An S3 board in firmware-binary mode uses the engine only when all hold: the engine is installed and verified, the desktop returned the pinned S3 ROM, and the loaded file passes the merged-image shape check (bootloader at 0, partition table at 0x8000, factory or ota_0 app, chip id 9). Anything else keeps the limited built-in executor and says so with a Sim notice.
-- ROM transport: one fixed desktop call with no arguments, answered only to the app frame, hash and ELF checked against `pin.json` before the bytes leave the main process. ROM failures reach the page only as two fixed path-free messages (not installed, failed its check). The renderer never supplies a path, a name or a hash. The worker accepts a merged kind only with a ROM.
+- An S3 board in firmware-binary mode uses the engine only when all hold: the engine is installed and verified, the desktop returned the pinned S3 ROM, and the loaded file passes the merged-image shape check (bootloader at 0, partition table at 0x8000, factory or ota_0 app, chip id 9). When the engine is installed and any of these fails (the ROM is missing or failed its check, the image is refused, the runner cannot start, or the engine fails while running), the S3 is stopped: nothing steps, no pin moves, and one Sim notice names the cause. It does not fall back to the built-in executor. When the engine is not installed the S3 stays on the limited built-in executor, and only the badge says so (no engine-unavailable Sim notice; a firmware-block validation notice can still appear when the blocks are bad).
+- ROM transport: one fixed desktop call with no arguments, answered only to the app frame, hash and ELF checked against `pin.json` before the bytes leave the main process. ROM failures reach the page only as fixed path-free messages: two for a failed load ("The ESP32-S3 ROM is not installed." when the file is missing, "The ESP32-S3 ROM failed its check." for any other failure) and a third configuration message ("The ESP32-S3 ROM is not configured.") when the desktop has no ROM directory or policy. The renderer never supplies a path, a name or a hash. The worker accepts a merged kind only with a ROM.
 - Pins: the S3 row of `KIND_TUPLES` (GPIO 0 to 21 and 26 to 48). This is the physical range, not a module pin map.
 - The badge names the engine that actually runs.
 
 ## Test cases
 
-- `src/__tests__/esp32simS3Activate.test.ts`: S3 choice needs engine, ROM and merged image; merged-image validation on S3 and the C3 raw image unchanged; the init message carries kind, engine board `none`, the ROM and the S3 pins, and a C3 init carries no ROM; refused images and missing ROMs fall back loudly; a stale ROM is cleared; the pool makes no worker without a ROM.
+- `src/__tests__/esp32simS3Activate.test.ts`: S3 choice needs engine, ROM and merged image; merged-image validation on S3 and the C3 raw image unchanged; the init message carries kind, engine board `none`, the ROM and the S3 pins, and a C3 init carries no ROM; refused images and missing ROMs stop the board with a Sim notice; a stale ROM is cleared; the pool makes no worker without a ROM.
+- `src/__tests__/esp32simSelect.test.ts` and `src/__tests__/esp32simStart.test.ts`: the engine choice, the stopped board and its Sim notice, and the fallback when the engine is absent.
 - `src/__tests__/esp32simRomIpc.test.ts`: the ROM channel, origin, arguments, changed or missing ROM, missing policy, and the repo pin policy.
 - `src/__tests__/esp32simMergedImage.test.ts` and `src/__tests__/esp32simKinds.test.ts`: merged-image rules and kind rows (already landed).
 
@@ -33,7 +34,7 @@
 - UNVERIFIED: ESP image chip id 9 for the S3 comes from the ESP-IDF header per the kind row; it is not read from a real image here.
 - UNVERIFIED: speed on heavy firmware, and the upstream claims about S3 peripherals.
 - Not modelled or not wired: classic ESP32 (still the built-in executor), sketch compilation, UART pad waveforms, ADC calibration. The engine is third-party and not validated against silicon by us.
-- The desktop reads `engines/esp32sim/pin.json` next to the app. If it is missing, no ROM is served and the S3 stays on the built-in executor.
+- The desktop reads `engines/esp32sim/pin.json` next to the app. If it is missing, no ROM is served: with the engine installed the S3 reports "The ESP32-S3 ROM is not configured." and is stopped, and the built-in executor applies only when the engine is not installed. A desktop build that cannot supply the ROM at all gives the notice "this desktop build cannot supply the ESP32-S3 ROM".
 - Windows and macOS are unverified.
 
 ## Status
