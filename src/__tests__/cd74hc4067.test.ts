@@ -118,6 +118,32 @@ describe('CD74HC4067 supply and select levels', () => {
     expect(at(2.5)).toBeCloseTo(ch(1), 2); // band, was high
     expect(at(1.0)).toBeCloseTo(ch(0), 2);
   });
+  // S0 driven from a source of `v` volts after an initial level, supply `vcc`: SIG voltage per step. Channel 0 = low, channel 1 = high.
+  const bandTest = (vcc: number, ron: number, steps: Array<[number, 0 | 1]>) => {
+    const mem = createSpiceMemory();
+    for (const [v, want] of steps) {
+      const p = fed(vcc);
+      p.wires = p.wires.filter((w) => !(w.to.pinId === 'S0'));
+      (p.components as any[]).push({ id: 'sv', kind: 'power-5v', props: { voltage: v }, x: 0, y: 0 });
+      p.wires.push(wire('s0x', ['sv', 'OUT'], ['m', 'S0']) as never);
+      const got = (solveCircuitElectricalNetwork(p, sel(0), mem, 0.02, [], []) as any).nodeVoltages['m:SIG'] as number;
+      expect(got, `S0 ${v} V at VCC ${vcc} V`).toBeCloseTo((vin(want) * 1000) / (1000 + ron), 2);
+    }
+  };
+  it('VIL max at 6 V is 1.8 V: high at 5 V, holds at 2.0 V, low at 1.5 V', () => bandTest(6, 60, [[0.2, 0], [5, 1], [2.0, 1], [1.5, 0]]));
+  it('VIL max at 2 V is 0.5 V: high at 1.6 V, holds at 1.0 V, low at 0.4 V', () => bandTest(2, 70, [[0, 0], [1.6, 1], [1.0, 1], [0.4, 0]]));
+  it('select levels are judged against the GND pin, not circuit ground: with GND at 1 V and VCC 6 V a 5 V pin is 4 V above GND and selects channel 1; with GND at 3 V and VCC 6 V it is 2 V above GND (under VIH) and does not', () => {
+    const lifted = (gnd: number) => {
+      const p = fed(6);
+      p.wires = p.wires.filter((w) => !(w.from.nodeId === 'g' && w.to.pinId === 'GND'));
+      (p.components as any[]).push({ id: 'gv', kind: 'power-5v', props: { voltage: gnd }, x: 0, y: 0 });
+      p.wires.push(wire('gl', ['gv', 'OUT'], ['m', 'GND']) as never);
+      const d: McuRuntimePinMap = { ...sel(0), 'uno:D2': hi };
+      return (run(p, d) as any).nodeVoltages['m:SIG'] as number;
+    };
+    expect(lifted(1)).toBeCloseTo((vin(1) * 1000) / 1070, 2);
+    expect(lifted(3)).toBeCloseTo((vin(0) * 1000) / 1070, 2);
+  });
   it('an unwired select line reads low: with only S1 driven high channel 2 is chosen', () => {
     const p = fed(4.5);
     p.wires = p.wires.filter((w) => w.to.pinId !== 'S0' && w.to.pinId !== 'S2' && w.to.pinId !== 'S3');
