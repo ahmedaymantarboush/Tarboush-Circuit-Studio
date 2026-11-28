@@ -389,6 +389,17 @@
       "evidence": "docs/validation/led-green.md",
       "nextStep": "A time-domain PWM model with pin phases would be needed to average coupled circuits; until then the warning is the contract.",
       "added": "2026-11-26"
+    },
+    {
+      "id": "bh1750-l-mode-and-pins",
+      "area": "simulation",
+      "summary": "The BH1750 model counts lux x 1.2 x (MTreg / 69) in every mode, doubled in H2 mode. The sheet gives a 4 lx resolution for L mode but no count rule, so L mode is not quantised. The catalog part has no ADDR or DVI pin: the address is 0x23 (or props.i2cAddress), and the DVI reset sequence is not modelled.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/bh1750.md",
+      "nextStep": "Add ADDR and DVI pins to the catalog part (0x23 for ADDR at or below 0.3 VCC, 0x5C at or above 0.7 VCC per the sheet) and find a source for the L-mode count rule.",
+      "added": "2026-11-28"
     }
   ]
 }

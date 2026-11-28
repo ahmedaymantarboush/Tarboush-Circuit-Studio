@@ -665,6 +665,71 @@ export class Pcf8574 implements I2cDevice {
   portLatch() { return this.latch; }
 }
 
+/**
+ * BH1750FVI ambient light sensor (ROHM, https://www.mouser.com/datasheet/2/348/bh1750fvi-e-186247.pdf, instruction set, I2C bus access and
+ * "adjust measurement result" pages). A write is one opcode byte (power down 00h, power on 01h, reset 07h, continuous H / H2 / L mode 10h / 11h / 13h,
+ * one time H / H2 / L mode 20h / 21h / 23h, MTreg high bits 01000_MT[7:5], MTreg low bits 011_MT[4:0]); a read returns the 16-bit data register,
+ * high byte first. A measurement of `lux` lx counts lux x 1.2 x (MTreg / 69), doubled in H2 mode (the sheet's lx-per-count formulas); the measurement
+ * takes 120 ms (H, H2) or 16 ms (L) typical, scaled by MTreg / 69. Nothing is from the sheet for: L-mode quantisation (not modelled), what a read
+ * returns during a measurement (the previous data register value), or a read of more than two bytes (the rest read 0).
+ */
+export class Bh1750 implements I2cDevice {
+  readonly label = 'BH1750';
+  private on = false; // Power Down after power-up (sheet: initial state is Power Down)
+  private data = 0;
+  private mtreg = 69;
+  private continuous = false;
+  private h2 = false;
+  private lowRes = false;
+  private remaining = -1; // ms to the end of the running measurement; < 0: none running
+  private wasPowered = false;
+  constructor(public address: number, private lux: () => number, private supply: () => boolean) {}
+  private resetAll() {
+    this.on = false; this.data = 0; this.mtreg = 69; this.continuous = false; this.remaining = -1;
+  }
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) this.resetAll(); // asynchronous reset: every register back to its initial value
+    this.wasPowered = up;
+    return up;
+  }
+  private periodMs() { return (this.lowRes ? 16 : 120) * (this.mtreg / 69); }
+  private count(): number {
+    const c = Math.round(this.lux() * 1.2 * (this.mtreg / 69) * (this.h2 ? 2 : 1));
+    return Math.max(0, Math.min(0xffff, c));
+  }
+  private setMt(v: number) { this.mtreg = Math.max(31, Math.min(254, v)); } // the sheet's changeable range is 31 to 254
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    const op = bytes[0] & 0xff; // one opcode per transaction: the sheet says plural commands without a stop are not accepted
+    if (op === 0x00) { this.on = false; this.remaining = -1; return; }
+    if (op === 0x01) { this.on = true; return; }
+    if (op === 0x07) { if (this.on) this.data = 0; return; } // Reset is not acceptable in Power Down
+    if ((op & 0xf8) === 0x40) { this.setMt((this.mtreg & 0x1f) | ((op & 0x07) << 5)); return; }
+    if ((op & 0xe0) === 0x60) { this.setMt((this.mtreg & 0xe0) | (op & 0x1f)); return; }
+    if (op === 0x10 || op === 0x11 || op === 0x13 || op === 0x20 || op === 0x21 || op === 0x23) {
+      this.continuous = op < 0x20;
+      this.h2 = (op & 0x0f) === 0x01;
+      this.lowRes = (op & 0x0f) === 0x03;
+      this.on = true;
+      this.remaining = this.periodMs();
+    }
+    // any other opcode: the sheet says not to input it; ignored
+  }
+  read(count: number) {
+    return new Array<number>(count).fill(0).map((_, i) => (i === 0 ? this.data >> 8 : i === 1 ? this.data & 0xff : 0));
+  }
+  tick(dtMs: number) {
+    if (this.remaining < 0) return;
+    this.remaining -= dtMs;
+    while (this.remaining <= 0) {
+      this.data = this.count();
+      if (!this.continuous) { this.on = false; this.remaining = -1; return; } // one time mode: Power Down after the measurement
+      this.remaining += this.periodMs();
+    }
+  }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
