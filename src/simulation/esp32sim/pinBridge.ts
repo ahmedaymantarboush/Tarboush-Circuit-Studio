@@ -4,6 +4,7 @@
 import type { CpuDebugSnapshot } from '../../types/circuit';
 import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
+import { uartFrameEdges, type UartFrameOptions, type UartPadEdge } from './uartPad';
 
 export const pinKey = (boardId: string, pin: number): string => `${boardId}:GPIO${pin}`;
 
@@ -91,6 +92,8 @@ export interface Esp32RunnerOptions {
   bitBangMinEdges?: number;
   /** Chip id for the input thresholds: 'esp32-s3', 'esp32-c3' or 'esp32'. Unknown or missing falls back to the default fractions. */
   chip?: string;
+  /** Console UART TX pad: sendUart synthesizes this pad's waveform from the byte stream (the engine models the console UART per byte, gap mcu-uart-no-pad-edges). */
+  uartTxPin?: number;
 }
 
 /** Largest single debug step, in engine cycles (about 12 ms at 160 MHz). */
@@ -109,6 +112,10 @@ export class Esp32Runner implements BoardRunner {
   private readonly chip?: string;
   private readonly readPinVoltage: (pin: number) => number;
   private readonly bitBangMinEdges: number;
+  private readonly uartTxPin?: number;
+  private uartQueue: UartPadEdge[] = []; // synthesized TX pad edges not yet reached by emulated time
+  private uartEnd = 0;
+  private padEdges: UartPadEdge[] = []; // TX pad edges that fell inside the last run window
   private readonly logic = new Map<number, boolean>();
   private readonly last = new Map<number, boolean>();
   private drives: Record<string, McuPinDriveState> = {};
@@ -121,6 +128,7 @@ export class Esp32Runner implements BoardRunner {
     this.chip = o.chip;
     this.readPinVoltage = o.readPinVoltage ?? (() => 0);
     this.bitBangMinEdges = o.bitBangMinEdges ?? 4;
+    this.uartTxPin = o.uartTxPin;
     this.pins = [...new Set([...(o.outputPins ?? []), ...this.inputPins])];
     this.emu.observe(true);
     this.refresh([], this.emu.cycles(), this.emu.cycles());
@@ -146,6 +154,23 @@ export class Esp32Runner implements BoardRunner {
     this.runCycles(cycles);
   }
 
+  /** Edges the console UART would put on its TX pad for these bytes, from the emulator's current cycle. generic-model: synthesized from bytes at the configured baud. */
+  uartTxEdges(bytes: ArrayLike<number>, baud: number, opts: UartFrameOptions = {}): UartPadEdge[] {
+    return uartFrameEdges(bytes, baud, { hz: this.emu.hz, startCycle: this.emu.cycles(), ...opts });
+  }
+
+  /** Put bytes on the UART TX pad at the emulator's current cycle; the edges play out as emulated time passes and queued frames follow each other. Loud without a configured uartTxPin. */
+  sendUart(bytes: ArrayLike<number>, baud: number, opts: UartFrameOptions = {}): void {
+    if (this.uartTxPin == null) throw new Error('sendUart: this runner has no UART TX pad (uartTxPin not configured)');
+    const start = Math.max(this.emu.cycles(), this.uartEnd);
+    this.uartQueue.push(...this.uartTxEdges(bytes, baud, { ...opts, startCycle: start }));
+    const bitsPerFrame = 1 + (opts.dataBits ?? 8) + (opts.parity != null && opts.parity !== 'none' ? 1 : 0) + (opts.stopBits ?? 1);
+    this.uartEnd = start + bytes.length * bitsPerFrame * Math.round(this.emu.hz / baud); // the next frame starts after this one's stop bit
+  }
+
+  /** Raw TX pad edges that fell inside the last run window. */
+  takeUartPadEdges(): UartPadEdge[] { const e = this.padEdges; this.padEdges = []; return e; }
+
   private runCycles(n: number): void {
     for (const pin of this.inputPins) {
       const prev = this.logic.get(pin);
@@ -157,7 +182,17 @@ export class Esp32Runner implements BoardRunner {
     }
     const start = this.emu.cycles();
     this.emu.run(n);
-    this.refresh(this.emu.takeEvents(), start, this.emu.cycles());
+    const end = this.emu.cycles();
+    let events = this.emu.takeEvents();
+    const txPin = this.uartTxPin;
+    if (txPin != null && this.uartQueue.length) {
+      let due = 0;
+      while (due < this.uartQueue.length && this.uartQueue[due].cycle < end) due++;
+      const played = this.uartQueue.splice(0, due);
+      this.padEdges = played;
+      events = [...events, ...played.map((e) => ({ pin: txPin, cycle: e.cycle, level: !!e.level }))].sort((a, b2) => a.cycle - b2.cycle);
+    }
+    this.refresh(events, start, end);
   }
 
   private refresh(events: PinEdge[], start: number, end: number): void {

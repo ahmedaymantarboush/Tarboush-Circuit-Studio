@@ -137,6 +137,44 @@ describe('Esp32Runner', () => {
     expect(emu.now).toBe(2); // nothing ran
     r.step(0.5); // the untouched 0.5 carry completes the third cycle
     expect(emu.now).toBe(3);
+  it('sendUart is loud without a configured TX pad', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [] });
+    expect(() => r.sendUart([0x35], 9_600)).toThrow(/no UART TX pad/);
+  });
+  it('sendUart plays the synthesized TX edges out as emulated time passes, window by window', () => {
+    const emu = new FakeEmu(); // hz 1000: 100 baud is 10 cycles per bit, a frame is 100 cycles
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0x35], 100);
+    r.step(50); // old step: 50 cycles at hz 1000
+    expect(r.takeUartPadEdges()).toEqual([
+      { cycle: 0, level: 0 }, { cycle: 10, level: 1 }, { cycle: 20, level: 0 }, { cycle: 30, level: 1 }, { cycle: 40, level: 0 },
+    ]);
+    expect(r.takeUartPadEdges()).toEqual([]); // taken means taken
+    r.step(60); // window 50..110: the rest of the frame
+    expect(r.takeUartPadEdges()).toEqual([{ cycle: 50, level: 1 }, { cycle: 70, level: 0 }, { cycle: 90, level: 1 }]);
+    r.step(50);
+    expect(r.takeUartPadEdges()).toEqual([]); // nothing queued past the frame
+  });
+  it('queued UART frames follow each other with no idle gap', () => {
+    const emu = new FakeEmu();
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0xff], 100); // 100 cycles: start low at 0, rising at 10 (data+stop all ones)
+    r.sendUart([0x00], 100); // starts right after frame 1: at cycle 100
+    r.step(250);
+    const edges = r.takeUartPadEdges();
+    expect(edges[0]).toEqual({ cycle: 0, level: 0 });
+    expect(edges).toContainEqual({ cycle: 100, level: 0 }); // frame 2 start bit
+    expect(edges).toContainEqual({ cycle: 190, level: 1 }); // frame 2 stop bit
+  });
+  it('the TX pad drive during a burst is the window average, like any fast bit-bang', () => {
+    const emu = new FakeEmu();
+    emu.pads[2] = out(true); // firmware routed U0TXD to the pad: it reads as an output, just without edges
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0x55], 100); // alternating bits: a dense burst of 10 edges inside one 100-cycle window
+    r.step(100);
+    const d = r.getPinDrives()['s3:GPIO2'];
+    expect(d.mode).toBe('pwm');
+    expect(d.pwmDuty).toBeGreaterThan(0.4); expect(d.pwmDuty).toBeLessThan(0.6); // roughly half the window high
   });
   it('applies input with hysteresis and only on change', () => {
     const emu = new FakeEmu();
