@@ -904,6 +904,11 @@ button {
   background: var(--bg-elevated);
 }
 
+.editor-toolbar-row > .toolbar-group {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .editor-toolbar-row {
   min-height: 38px;
   height: auto;
