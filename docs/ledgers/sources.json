@@ -2633,6 +2633,15 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Read for one fact: SOC_GPIO_PIN_COUNT is 31, which gives LED_BUILTIN 54 in the Thing Plus ESP32-C6 variant. Opened 2026-11-28. File header: SPDX-License-Identifier: Apache-2.0 OR MIT. Referenced not copied."
+    },
+    {
+      "name": "MicroPython ESP32 port machine_adc.c",
+      "url": "https://github.com/micropython/micropython/blob/master/ports/esp32/machine_adc.c",
+      "licence": "MIT",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Read mp_machine_adc_make_new: ADC(pin) searches the ADC blocks for the GPIO and raises ValueError(invalid pin) when none has it. Repo LICENSE is the MIT licence (Copyright (c) 2013-2026 Damien P. George, https://github.com/micropython/micropython/blob/master/LICENSE, opened 2026-11-27). Behaviour referenced only, nothing copied. Opened 2026-11-27."
     }
+
   ]
 }

@@ -6210,8 +6210,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'PWM':
         return { __pyPwm: Number(args[0]?.__pyPin ?? args[0] ?? 2) };
-      case 'ADC':
-        return { __pyAdc: Number(args[0]?.__pyPin ?? args[0] ?? 0) };
+      case 'ADC': {
+        const adcPin = Number(args[0]?.__pyPin ?? args[0] ?? 0);
+        // ESP32 port machine_adc.c: ADC(pin) raises ValueError("invalid pin") when the pin has no ADC channel. The simulator cannot stop the program here, so it says so once and the ADC then reads nothing (-1 is no pin).
+        // The chip is read from the board kind and cpu text; an unknown chip (the ESP32-P4, no table sourced) gets no notice. GPIOs that have an ADC channel per the Espressif datasheets (pin tables): ESP32 0, 2, 4, 12-15, 25-27, 32-39; S2 and S3 1-20; C3 0-5; C6 0-6; H2 1-5. The catalog adcChannel field is not used because it is incomplete on some boards.
+        if (!this.isEsp8266() && args[0]?.__pyPin !== undefined) {
+          const id = `${this.boardDef.kind} ${this.boardDef.cpu}`.toLowerCase();
+          const adcOk = (lo: number, hi: number) => adcPin >= lo && adcPin <= hi;
+          let valid: boolean | undefined;
+          if (/s3/.test(id) || /esp32-s2|single xtensa/.test(id)) valid = adcOk(1, 20);
+          else if (/c3|rv32imc @|rv32imc$/.test(id) && !/c6|h2/.test(id)) valid = adcOk(0, 5);
+          else if (/c6|hp \+ lp/.test(id)) valid = adcOk(0, 6);
+          else if (/h2|96mhz/.test(id)) valid = adcOk(1, 5);
+          else if (/lx6|d0wd|esp-wroom|esp32-devkit|esp32-cam/.test(id)) valid = adcOk(32, 39) || [0, 2, 4, 12, 13, 14, 15, 25, 26, 27].includes(adcPin);
+          if (valid === false) {
+            return this.libcFail('ADC', `ADC(Pin(${adcPin})): GPIO${adcPin} has no ADC channel on ${this.boardDef.name}, so real MicroPython raises ValueError: invalid pin and the program would stop; the ADC reads 0 here`, { __pyAdc: -1 });
+          }
+        }
+        return { __pyAdc: adcPin };
+      }
       case 'NeoPixel':
         return { __neopixel: true, count: Number(args[1] ?? 8) };
 
