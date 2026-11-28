@@ -1004,6 +1004,15 @@ export function solveCircuitElectricalNetwork(
     voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, 'INT')), voltage: drv.digitalHigh ? 3.3 : 0, label: `${comp.id}:INT`, ownerId: comp.id });
   }
 
+  // PCF8574 (keys `${id}:P0`..`P7`): the part decides each pin from its latch. A latched 0 is an ideal 0 V source (sink); a latched 1 releases the pin to the weak pull-up stamped below.
+  for (const { comp } of compMap.values()) {
+    if (comp.kind !== 'pcf8574') continue;
+    for (let i = 0; i < 8; i++) {
+      const drv = mcuPinDrives[`${comp.id}:P${i}`];
+      if (drv?.mode === 'output') voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, `P${i}`)), voltage: 0, label: `${comp.id}:P${i}`, ownerId: comp.id });
+    }
+  }
+
   // Detect direct short-circuits (voltage source connected directly to GND or two conflicting sources)
   const netSourceMap = new Map<number, { voltage: number; ownerId: string; label: string }>();
   for (const vs of voltageSources) {
@@ -1731,6 +1740,17 @@ export function solveCircuitElectricalNetwork(
             I[nIdx - 1] += def.operatingVoltage * gPull;
           }
         }
+      }
+    }
+
+    // PCF8574 weak pull-up on each released pin: the 100 uA current source of the sheet's Fig 7-2 as 50 kohm to VCC (100 uA at 5 V). Real value is 30 to 310 uA across 2.5 to 6 V.
+    for (const { comp } of compMap.values()) {
+      if (comp.kind !== 'pcf8574') continue;
+      const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
+      for (let i = 0; i < 8; i++) {
+        if (mcuPinDrives[`${comp.id}:P${i}`]?.mode !== 'input_pullup') continue;
+        const nP = getNetIdx(pinEndpointKey(comp.id, `P${i}`));
+        if (nP > 0 && nVcc !== nP) stampResistor(nP, nVcc, 50000);
       }
     }
 
