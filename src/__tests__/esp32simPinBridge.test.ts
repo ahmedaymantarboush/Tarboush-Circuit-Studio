@@ -128,6 +128,16 @@ describe('Esp32Runner', () => {
     r.step(100); expect(emu.now).toBe(210); // exactly at the cap still caps, carry stays clean
     r.step(0.9); r.step(0.9); expect(emu.now).toBe(211); // the fraction still carries after a capped call
   });
+  it('a non-finite dt runs nothing and leaves the cycle carry untouched', () => {
+    const emu = new FakeEmu(); // hz 1000: 1 ms is 1 cycle
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] });
+    r.step(2.5); // 2 cycles run, 0.5 carries
+    expect(emu.now).toBe(2);
+    r.step(Number.NaN); r.step(Number.POSITIVE_INFINITY); r.step(Number.NEGATIVE_INFINITY);
+    expect(emu.now).toBe(2); // nothing ran
+    r.step(0.5); // the untouched 0.5 carry completes the third cycle
+    expect(emu.now).toBe(3);
+  });
   it('applies input with hysteresis and only on change', () => {
     const emu = new FakeEmu();
     let v = 0;
