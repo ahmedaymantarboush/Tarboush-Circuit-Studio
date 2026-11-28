@@ -590,6 +590,17 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Model `is` for bool versus int and attribute access on a bool, or keep as a named limit.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "xtensa-advance-cap-proxy-gap",
+      "area": "mcu-emulation",
+      "summary": "Esp32Runner.step caps one advance at ADVANCE_MAX_MS (100 ms) and zeroes the cycle carry when capped: a dtMs above 100 ms silently loses the surplus while the worker reports the full requested dtMs as emuMs. The async proxy is safe today because maxQueuedMs defaults to 100, but the worker entry accepts advance dtMs up to 1000 ms, so a caller that raises maxQueuedMs past 100 loses emulated time with no error.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/xtensa-real-firmware-plan.md",
+      "nextStep": "Decide one: keep the surplus in the carry across calls, or refuse dtMs above ADVANCE_MAX_MS loudly in the worker entry. Until then every caller keeps maxQueuedMs at or below ADVANCE_MAX_MS (the default is 100).",
+      "added": "2026-11-28"
     }
   ]
 }

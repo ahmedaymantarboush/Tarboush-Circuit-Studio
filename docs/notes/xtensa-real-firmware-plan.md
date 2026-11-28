@@ -87,6 +87,7 @@ Sequencing: S1 to S5 first (binaries the user brings), then decide on B1 only wi
 - Upstream churn: the pin is exact; moving it needs a new review.
 - Build needs Rust, `git`, `sh`: the optional-engine design keeps it off users who do not opt in. Windows needs Git Bash (spike note), unverified.
 - Two radio models (esp32sim's and ours) can disagree; see S5.
+- Advance cap gap: Esp32Runner.step caps one advance at ADVANCE_MAX_MS (100 ms) and zeroes the cycle carry when capped, so a dtMs above 100 ms silently loses the surplus while the worker reports the full requested dtMs as emuMs. The async proxy is safe today (maxQueuedMs defaults to 100), but the worker entry accepts advance dtMs up to 1000 ms. Tracked as xtensa-advance-cap-proxy-gap in the known-gaps ledger.
 - Third-party code claims ("no QEMU code copied") are upstream's word.
 - ROM ELF redistribution: Apache-2.0 allows it, but we plan to download, not bundle; if bundled, add NOTICE and ledger. The download path is attack surface (section 4, S1).
 - Security approval is required before any third-party binary (wasm artifact, ROMs, firmware samples, toolchain) ships with the app.
