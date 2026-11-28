@@ -1507,17 +1507,16 @@ export class Max30102 implements I2cDevice {
     if (!Number.isFinite(dtMs) || dtMs <= 0 || this.shdn) { if (this.shdn) this.accMs = 0; return; }
     const sr = MAX_SR_HZ[(this.regs[0x0a] >> 2) & 7];
     const period = (1000 * MAX_AVE[this.regs[0x08] >> 5]) / sr;
-    const dt = Math.min(dtMs, period * MAX_SAMPLES_PER_TICK); // bounded before it is added: every timer stays finite for any step
-    this.clockMs += dt;
+    const dt = Math.min(dtMs, period * MAX_SAMPLES_PER_TICK); // optical work only: bounded before it is added, so accMs stays finite for any step
     if (this.tempMs >= 0) {
-      this.tempMs += dt;
+      this.tempMs += dtMs; // real elapsed time, independent of the optical cap (the conversion ends or the timer resets, so it stays finite)
       if (this.tempMs >= MAX_TEMP_MS) { this.tempMs = -1; this.tint = 30; this.tfrac = 4; this.status2 |= 2; } // 30.25 C: UNVERIFIED, the sheet gives no value
     }
     if (this.channels().length === 0) { this.accMs = 0; return; }
     this.accMs += dt;
     const n = Math.min(Math.floor(this.accMs / period), MAX_SAMPLES_PER_TICK);
     this.accMs -= n * period;
-    for (let i = 0; i < n; i++) this.take();
+    for (let i = 0; i < n; i++) { this.clockMs += period; this.take(); } // each sample has its own phase: one big tick equals the same time in small ticks. Time dropped by the cap is skipped, so the phase counts emitted samples
   }
 }
 

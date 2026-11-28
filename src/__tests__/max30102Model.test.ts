@@ -322,3 +322,27 @@ describe('Max30102 through the real engine', () => {
     expect(last(runEngine(rig(SK, 5, {}, false))).startsWith('e=0')).toBe(false);
   });
 });
+
+describe('Max30102 timing', () => {
+  const all = (d: Max30102) => { const n = unread(d); const out: number[][] = []; for (let i = 0; i < n; i++) out.push(pop2(d)); return out; };
+  it('the temperature conversion uses the real elapsed time, also at the fastest rate where the optical work cap is 20 ms', () => {
+    for (const ms of [29, 1000, 1e9, 1e300]) {
+      const d = mk(); wr(d, 0x09, 2); wr(d, 0x0a, 0x1c); wr(d, 0x21, 1); d.tick(ms);
+      expect(rd(d, 0x21), `${ms}`).toEqual([0]); expect(rd(d, 0x01)[0] & 2, `${ms} flag`).toBe(2);
+    }
+    const e = mk(); wr(e, 0x09, 2); wr(e, 0x0a, 0x1c); wr(e, 0x21, 1); e.tick(28.9); expect(rd(e, 0x21)).toEqual([1]); e.tick(0.1); expect(rd(e, 0x21)).toEqual([0]);
+  });
+  it('a huge step still takes at most 64 samples and the following ticks keep working', () => {
+    const d = mk(); start(d, { mode: 2 }); wr(d, 0x0a, cfg(7, 0)); d.tick(1e300); expect(rd(d, 0x05)).toEqual([0x1f]); d.tick(1); expect(rd(d, 0x05)[0]).toBeGreaterThan(0);
+  });
+  it('samples of one tick have their own phase: one 20 ms tick equals two 10 ms ticks at 100 Hz', () => {
+    const a = mk({ src: () => ({ bpm: 120, spo2: 90 }) }); start(a); a.tick(20);
+    const b = mk({ src: () => ({ bpm: 120, spo2: 90 }) }); start(b); b.tick(10); b.tick(10);
+    const x = all(a), y = all(b); expect(x).toHaveLength(2); expect(x).toEqual(y); expect(x[0]).not.toEqual(x[1]);
+  });
+  it('batch equals split inside the cap at 3200 Hz (20 samples in 6.25 ms; FIFO holds 32) and phases advance per sample', () => {
+    const a = mk({ src: () => ({ bpm: 200, spo2: 90 }) }); start(a, { mode: 2 }); wr(a, 0x0a, cfg(7, 0)); a.tick(6.25);
+    const b = mk({ src: () => ({ bpm: 200, spo2: 90 }) }); start(b, { mode: 2 }); wr(b, 0x0a, cfg(7, 0)); for (let i = 0; i < 5; i++) b.tick(1.25);
+    const x = all(a); expect(x).toHaveLength(20); expect(x).toEqual(all(b)); expect(new Set(x.map((s) => s[0])).size).toBeGreaterThan(2);
+  });
+});
