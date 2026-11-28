@@ -27,6 +27,15 @@ describe('responsive css contract', () => {
     expect(b).toMatch(/\.feature-tab-btn[^{}]*\{[^}]*min-height:\s*44px/);
     expect(b).toMatch(/\.input[^{}]*\{[^}]*min-height:\s*44px/);
   });
+  it('keeps the laptop header nav from clipping its links (1366px: "Simulators (54+)" and "All pages" were cut off with no scrollbar)', () => {
+    const mid = block(/@media \(max-width: 1530px\) \{[\s\S]*?\n\}\n/);
+    expect(mid).toMatch(/\.site-nav-scrollable \.site-nav-link svg\s*\{[^}]*display:\s*none/);
+    expect(mid).toMatch(/\.site-nav-scrollable \.site-nav-link\s*\{[^}]*padding-left:\s*7px[^}]*padding-right:\s*7px/);
+    const wide = block(/@media \(max-width: 1400px\) \{[\s\S]*?\n\}\n/);
+    expect(wide).toMatch(/\.site-nav-scrollable \.site-nav-link:nth-child\(3\)\s*\{[^}]*display:\s*none/);
+    const narrow = block(/@media \(max-width: 1330px\) \{[\s\S]*?\n\}\n/);
+    expect(narrow).toMatch(/\.site-nav-scrollable \.site-nav-link:nth-child\(n \+ 3\):nth-child\(-n \+ 5\)\s*\{[^}]*display:\s*none/);
+  });
   it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);
