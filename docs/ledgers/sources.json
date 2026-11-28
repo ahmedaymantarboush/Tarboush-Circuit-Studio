@@ -1992,7 +1992,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Section 4.9: 10-bit SAR ADC on TOUT (pin 6); the input voltage range is 0 to 1.0 V when TOUT is connected to an external circuit. Opened 2026-11-27. Referenced not copied."
+      "notes": "Section 4.9: 10-bit SAR ADC on TOUT (pin 6); the input voltage range is 0 to 1.0 V when TOUT is connected to an external circuit. Opened 2026-11-27. Also Table 2-1 (pin 8 XPD_DCDC is GPIO16 and deep-sleep wake-up, pins 18 to 23 are SDIO_DATA_2, DATA_3, CMD, CLK, DATA_0, DATA_1 = GPIO9, 10, 11, 6, 7, 8), the note under Table 2-1 (GPIO2, GPIO0 and MTDO select the boot mode) and Tables 4-1 and 4-2 (the same pins as SDIO and SPI). Licence: Disclaimer and Copyright Notice, copyright 2025 Espressif Systems. Referenced not copied."
     },
     {
       "name": "Arduino Leonardo full pinout (A000057)",
@@ -2521,6 +2521,14 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "No file header; the arduino-pico repository licence applies, same as the adafruit_feather pins_arduino.h entry. Read to confirm SS, MOSI, MISO, SCK come from PIN_SPI0_*, SDA and SCL from PIN_WIRE0_*, and LED_BUILTIN is PIN_LED (Feather RP2040: SS 17, MOSI 19, MISO 20, SCK 18, SDA 2, SCL 3, LED 13). Opened 2026-11-27. Referenced not copied."
+    },
+    {
+      "name": "ESP8266 Arduino core reference (Interrupts and analogWrite)",
+      "url": "https://arduino-esp8266.readthedocs.io/en/latest/reference.html",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for two statements: pin interrupts can be attached to any GPIO except GPIO16, and analogWrite software PWM works on pins 0 to 16. The esp8266/Arduino repo LICENSE is GNU LGPL 2.1 (https://github.com/esp8266/Arduino/blob/master/LICENSE, opened 2026-11-27); the rendered docs page footer was not separately checked. Idea reference only, nothing copied. Opened 2026-11-27."
     }
   ]
 }
