@@ -2553,6 +2553,30 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "PIN_LED 25, PIN_NEOPIXEL 8, Serial1 TX 0 RX 1, SPI0 MISO 4 MOSI 3 SCK 2 SS 31, SPI1 MISO 12 MOSI 15 SCK 14 SS 9, Wire0 SDA 16 SCL 17, Wire1 SDA 6 SCL 7; the file pulls generic/common.h for the names SS, MOSI, MISO, SCK, SDA, SCL and A0 to A3 = 26 to 29. Licence: no file header; the arduino-pico repository licence applies, the same basis as the adafruit_feather variant entry. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "Adafruit Metro M4 Express pinout diagram",
+      "url": "https://raw.githubusercontent.com/adafruit/Adafruit-Metro-M4-Express-PCB/master/Adafruit%20Metro%20M4%20Express%20Pinout.pdf",
+      "licence": "CC-BY-SA 3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The board's own pinout drawing, read as text and as a 300 dpi render: power header NC, IOREF, RST, 3.3, 5V, GND, GND, VIN; analog header A0 PA02 14, A1 PA05 15, A2 PA06 16, A3 PA04 17, A4 PB08 18, A5 PB09 19; right header SCL 21/A7 PB03, SDA 20/A6 PB02, AREF, GND, D13 PA16, D12 PA17, D11 PA19, D10 PA18, D9 PA20, D8 PA21, D7 PB12, D6 PB15, D5 PB14, D4 PB13, D3 PB16, D2 PB17, D1 PA22, D0 PA23; ICSP MISO 24 PA14, SCK 25 PA13, MOSI 26 PA12, 5V, RESET, GND; NeoPixel 40 PB22. The diagram prints SDA and SCL as 20 and 21, the core also numbers them 22 and 23 for Wire (recorded in the card). Licence: license.txt in the Adafruit-Metro-M4-Express-PCB repository is the Creative Commons Attribution-ShareAlike 3.0 Unported legal code (read 2026-11-27); share-alike, so reference only and nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit ArduinoCore-samd metro_m4 variant (variant.h and variant.cpp)",
+      "url": "https://raw.githubusercontent.com/adafruit/ArduinoCore-samd/master/variants/metro_m4/variant.cpp",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Arduino numbers and port pins for the Metro M4: NUM_DIGITAL_PINS 20, NUM_ANALOG_INPUTS 8, LED_BUILTIN 13 (PA16), PIN_NEOPIXEL 40 (PB22), PIN_A0 14 to PIN_A7 21, PIN_DAC0 A0, PIN_DAC1 A1, PIN_SERIAL1_RX 0 / TX 1, PIN_SPI_MISO 24 / MOSI 26 / SCK 25, SS = PIN_A2, PIN_WIRE_SDA 22 / SCL 23; g_APinDescription carries the port pin and ADC channel of every entry (14 PA02 ch0, 15 PA05 ch5, 16 PA06 ch6, 17 PA04 ch4, 18 PB08 ch2, 19 PB09 ch3, 20 PB02 ch14 'same as sda', 21 PB03 ch15 'same as scl', 22 PB02 and 23 PB03 as SERCOM pads). Licence: file headers are the GNU Lesser General Public License 2.1 or later, so idea-reference only; nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "adafruit ArduinoCore-samd: cores/arduino/wiring_analog.c",
+      "url": "https://raw.githubusercontent.com/adafruit/ArduinoCore-samd/master/cores/arduino/wiring_analog.c",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "analogRead(pin) maps 6 and 7 to PIN_A6/PIN_A7, adds A0 to pins 0 to 5, then reads g_APinDescription[pin]: only entries with PIN_ATTR_ANALOG (ADC0) or PIN_ATTR_ANALOG_ALT (ADC1) are sampled, any other entry hits 'else return 0'. So Metro M4 analogRead(22) and analogRead(23) (SERCOM pad entries, no ADC channel) return 0. Licence: LGPL 2.1 or later in the file header, idea reference only, nothing copied. Opened 2026-11-27."
     }
   ]
 }

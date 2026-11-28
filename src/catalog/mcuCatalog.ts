@@ -84,6 +84,60 @@ function dualHeaderPins(
   return { pins, height: Math.max(leftEnd, rightEnd) + 24 };
 }
 
+/**
+ * Adafruit Metro M4 Express (SAMD51), the Uno-shaped board: power header and analog header on the left, digital header on the right, ICSP header at the bottom.
+ * Pad order and the port pin behind each pad are from the official Adafruit pinout PDF read at 300 dpi (left power header NC IOREF RST 3.3 5V GND GND VIN, analog A0-A5,
+ * right header SCL SDA AREF GND D13-D8 and D7-D0, ICSP MISO 24 SCK 25 MOSI 26); the Arduino number of each pad is from the Adafruit SAMD core variants/metro_m4
+ * variant.h and variant.cpp (opened 2026-11-27). The SDA and SCL pads are PB02 and PB03, which the core numbers twice: 20 and 21 (A6 and A7, the diagram's "20/A6" and
+ * "21/A7") and 22 and 23 (PIN_WIRE_SDA, PIN_WIRE_SCL). The pad carries the Wire number 22 or 23, and analogRead of A6 or A7 reads the same pad.
+ * The ICSP header's 5V, RESET and GND are the same nets as the power header, so only MISO, SCK and MOSI get pads. See docs/validation/boards/metro-m4.md.
+ */
+const metroM4Layout = dualHeaderPins(
+  [
+    { id: 'IOREF', label: 'IOREF', type: 'vcc' },
+    { id: 'RESET', label: 'RST', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: '5V', label: '5V', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+    { id: 'A0', label: 'A0/PA02', type: 'adc', gpio: 14, adc: 0 },
+    { id: 'A1', label: 'A1/PA05', type: 'adc', gpio: 15, adc: 5 },
+    { id: 'A2', label: 'A2/PA06', type: 'adc', gpio: 16, adc: 6 },
+    { id: 'A3', label: 'A3/PA04', type: 'adc', gpio: 17, adc: 4 },
+    { id: 'A4', label: 'A4/PB08', type: 'adc', gpio: 18, adc: 2 },
+    { id: 'A5', label: 'A5/PB09', type: 'adc', gpio: 19, adc: 3 },
+    { id: 'MISO', label: 'MISO/PA14', type: 'spi_miso', gpio: 24 },
+    { id: 'SCK', label: 'SCK/PA13', type: 'spi_sck', gpio: 25 },
+    { id: 'MOSI', label: 'MOSI/PA12', type: 'spi_mosi', gpio: 26 },
+  ],
+  [
+    { id: 'SCL', label: 'SCL/A7/PB03', type: 'i2c_scl', gpio: 23, adc: 15 },
+    { id: 'SDA', label: 'SDA/A6/PB02', type: 'i2c_sda', gpio: 22, adc: 14 },
+    { id: 'AREF', label: 'AREF/PA03', type: 'passive' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'D13', label: 'D13/PA16', type: 'gpio', gpio: 13 },
+    { id: 'D12', label: 'D12/PA17', type: 'gpio', gpio: 12 },
+    { id: 'D11', label: 'D11/PA19', type: 'gpio', gpio: 11 },
+    { id: 'D10', label: 'D10/PA18', type: 'gpio', gpio: 10 },
+    { id: 'D9', label: 'D9/PA20', type: 'gpio', gpio: 9 },
+    { id: 'D8', label: 'D8/PA21', type: 'gpio', gpio: 8 },
+    { id: 'D7', label: 'D7/PB12', type: 'gpio', gpio: 7 },
+    { id: 'D6', label: 'D6/PB15', type: 'gpio', gpio: 6 },
+    { id: 'D5', label: 'D5/PB14', type: 'gpio', gpio: 5 },
+    { id: 'D4', label: 'D4/PB13', type: 'gpio', gpio: 4 },
+    { id: 'D3', label: 'D3/PB16', type: 'gpio', gpio: 3 },
+    { id: 'D2', label: 'D2/PB17', type: 'gpio', gpio: 2 },
+    { id: 'D1', label: 'D1/TX/PA22', type: 'uart_tx', gpio: 1 },
+    { id: 'D0', label: 'D0/RX/PA23', type: 'uart_rx', gpio: 0 },
+  ],
+  36,
+  16
+);
+
+const METRO_M4_SOURCE = 'Adafruit pinout PDF (Adafruit Metro M4 Express Pinout.pdf, CC BY-SA 3.0, read at 300 dpi) for the pad order and the port pin of each pad: power header NC IOREF RST 3.3 5V GND GND VIN, analog A0-A5 (PA02 PA05 PA06 PA04 PB08 PB09), right header SCL SDA AREF GND D13-D8 and D7-D0, ICSP MISO SCK MOSI; Arduino numbers from the Adafruit SAMD core variants/metro_m4 (variant.h, variant.cpp)';
+const METRO_M4_ALIASES: Record<string, string> = { SDA: 'SDA', SCL: 'SCL', MOSI: 'MOSI', MISO: 'MISO', SCK: 'SCK', SS: 'A2' }; // variant.h: SS is PIN_A2
+
 /** Adafruit Feather M0 Express: the same 16 + 12 Feather header as the nRF52840 Feather, with the right header starting four rows lower.
  *  The pad order and the port pin behind each pad are from the official Adafruit pinout PDF read at 300 dpi; the Arduino number of every pad
  *  is from the Adafruit SAMD core variants/feather_m0/variant.h and variant.cpp (opened 2026-11-27), because a sketch's number indexes that
@@ -2911,6 +2965,40 @@ export const MCU_CATALOG: BoardDefinition[] = [
       'Pinout source': FEATHER_M4_SOURCE,
     },
     pins: featherM4Layout.pins,
+    hasUsb: true,
+  },
+  {
+    kind: 'metro-m4',
+    name: 'Adafruit Metro M4 Express (SAMD51)',
+    shortName: 'Metro M4',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M4F',
+    cpu: 'ATSAMD51J19 Cortex-M4F',
+    clockMhz: 120,
+    flashKb: 512,
+    ramKb: 192,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: metroM4Layout.height,
+    builtInLedGpio: 13,
+    bodyColor: '#1e293b',
+    accentColor: '#c084fc',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D5x-E5x-Family-Data-Sheet-DS60001507.pdf',
+    specs: {
+      CPU: 'ARM Cortex-M4F',
+      Clock: '120 MHz',
+      Flash: '512 KB',
+      SRAM: '192 KB',
+      Logic: '3.3V (not 5V tolerant)',
+      ADC: '12-bit; A0-A5 and the SDA and SCL pads (A6, A7) on the headers (10-bit reads by default in the Arduino API)',
+      DAC: '2 channels, 12-bit: A0 (DAC0) and A1 (DAC1)',
+      'Pinout source': METRO_M4_SOURCE,
+    },
+    pins: metroM4Layout.pins,
+    sketchAliases: METRO_M4_ALIASES,
     hasUsb: true,
   },
   {
