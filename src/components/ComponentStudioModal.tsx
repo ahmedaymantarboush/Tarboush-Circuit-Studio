@@ -410,7 +410,7 @@ export const ComponentStudioModal: React.FC<Props> = ({
                 }}
               >
                 <div style={{ fontWeight: 700, fontSize: 11 }}>{draft.partNumber}</div>
-                <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.75)' }}>{draft.name.slice(0, 20)}</div>
+                <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>{draft.name.slice(0, 20)}</div>
                 {draft.pins.map((p) => {
                   const style: React.CSSProperties = {
                     position: 'absolute',

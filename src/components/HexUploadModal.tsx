@@ -120,7 +120,7 @@ export const HexUploadModal: React.FC<Props> = ({
                   >
                     <span>
                       <b>{s.name}</b>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{s.description}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.description}</div>
                     </span>
                     <span className="chip">{s.targetArch}</span>
                   </button>
@@ -206,7 +206,7 @@ export const HexUploadModal: React.FC<Props> = ({
                   border: '1px solid var(--border)',
                   borderRadius: 7,
                   padding: 8,
-                  fontSize: 10.5,
+                  fontSize: 11,
                   maxHeight: 120,
                   overflow: 'auto',
                   color: '#93c5fd',

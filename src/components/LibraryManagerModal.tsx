@@ -146,7 +146,7 @@ export const LibraryManagerModal: React.FC<Props> = ({
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                       <b style={{ fontSize: 12.5 }}>{lib.name}</b>
-                      <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{lib.author}</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{lib.author}</span>
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--syn-text)', marginTop: 3 }}>{lib.desc}</div>
                   </div>

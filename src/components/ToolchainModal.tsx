@@ -93,9 +93,9 @@ export const ToolchainModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                       </td>
                       <td style={{ padding: 6 }}>
                         <span style={{ color: t.path ? 'var(--syn-ok)' : 'var(--syn-err)' }}>{t.path ? '✔' : '✘'} {SOURCE_LABEL[t.source]}</span>
-                        {t.path && <div className="mono" style={{ fontSize: 10.5, wordBreak: 'break-all' }}>{t.path}</div>}
-                        {t.version && <div style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>{t.version}</div>}
-                        {t.note && <div style={{ color: 'var(--syn-warn)', fontSize: 10.5 }}>{t.note}</div>}
+                        {t.path && <div className="mono" style={{ fontSize: 11, wordBreak: 'break-all' }}>{t.path}</div>}
+                        {t.version && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>{t.version}</div>}
+                        {t.note && <div style={{ color: 'var(--syn-warn)', fontSize: 11 }}>{t.note}</div>}
                       </td>
                       <td style={{ padding: 6, minWidth: 230 }}>
                         <div style={{ display: 'flex', gap: 4 }}>

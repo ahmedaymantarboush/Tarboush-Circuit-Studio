@@ -94,7 +94,7 @@ export const HostSpeakerPanel: React.FC<Props> = ({ partId, partName, state }) =
   const rms = typeof state?.rmsDbfs === 'number' ? state.rmsDbfs : undefined;
   return (
     <div
-      style={{ position: 'absolute', left: 0, top: '100%', marginTop: 20, width: 168, background: '#0b0e14', border: '1px solid var(--border-bright)', borderRadius: 8, padding: 6, fontSize: 10.5, color: '#cbd5e1', pointerEvents: 'auto' }}
+      style={{ position: 'absolute', left: 0, top: '100%', marginTop: 20, width: 168, background: '#0b0e14', border: '1px solid var(--border-bright)', borderRadius: 8, padding: 6, fontSize: 11, color: '#cbd5e1', pointerEvents: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       title={`MAX98357A: ${SPEAKER_RATE_HZ.min / 1000}-${SPEAKER_RATE_HZ.max / 1000} kHz. Host output is capped at ${HOST_CEILING_DBFS} dBFS.`}
@@ -110,7 +110,7 @@ export const HostSpeakerPanel: React.FC<Props> = ({ partId, partName, state }) =
       ) : (
         <div style={{ marginTop: 4, display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
           {outputs.length > 1 && (
-            <select aria-label="Speaker" value={deviceId} onChange={(e) => pick(e.target.value)} style={{ maxWidth: 100, fontSize: 10 }}>
+            <select aria-label="Speaker" value={deviceId} onChange={(e) => pick(e.target.value)} style={{ maxWidth: 100, fontSize: 11 }}>
               {outputs.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
             </select>
           )}

@@ -360,17 +360,17 @@ export const BottomDock: React.FC<Props> = ({
                 );
               })}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, marginTop: 2 }}>
-                <select className="select" style={{ fontSize: 10.5 }} value={scopeTrigger} onChange={(e) => setScopeTrigger(e.target.value as any)}>
+                <select className="select" style={{ fontSize: 11 }} value={scopeTrigger} onChange={(e) => setScopeTrigger(e.target.value as any)}>
                   <option value="Auto">{t('bdTrigAuto')}</option>
                   <option value="Normal">{t('bdTrigNorm')}</option>
                   <option value="Single">{t('bdTrigSingle')}</option>
                 </select>
-                <select className="select" style={{ fontSize: 10.5 }} value={scopeEdge} onChange={(e) => setScopeEdge(e.target.value as any)}>
+                <select className="select" style={{ fontSize: 11 }} value={scopeEdge} onChange={(e) => setScopeEdge(e.target.value as any)}>
                   <option value="Rising">{t('bdRising')}</option>
                   <option value="Falling">{t('bdFalling')}</option>
                 </select>
               </div>
-              <select className="select" style={{ width: '100%', fontSize: 10.5 }} value={scopeScaleV} onChange={(e) => setScopeScaleV(Number(e.target.value))}>
+              <select className="select" style={{ width: '100%', fontSize: 11 }} value={scopeScaleV} onChange={(e) => setScopeScaleV(Number(e.target.value))}>
                 <option value={3.6}>{t('bdScale36')}</option>
                 <option value={5.5}>{t('bdScale55')}</option>
                 <option value={12}>{t('bdScale12')}</option>

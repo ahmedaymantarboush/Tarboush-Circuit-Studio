@@ -136,7 +136,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
         <div>
           <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('serverAddr')}</label>
           <input className="input mono" dir="ltr" style={{ textAlign: 'start' }} spellCheck={false} placeholder="http://127.0.0.1:11434/v1" value={settings.baseUrl ?? ''} onChange={(e) => set({ baseUrl: e.target.value.trim() })} />
-          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>{t('serverHelp')}</div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>{t('serverHelp')}</div>
         </div>
       )}
       <div>
@@ -157,7 +157,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
           {desktop && <button className="btn btn-sm" disabled={draftKey.trim().length < 8} onClick={saveKey}>{t('save')}</button>}
           {desktop && keyStored && <button className="btn btn-sm" onClick={clearKey}>{t('remove')}</button>}
         </div>
-        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
           {desktop ? t('keyHelpDesktop') : t('keyHelpWeb')}{' '}
           {!compat && `${t('keyCreate')} `}
           {t('sentNote')}
@@ -191,7 +191,7 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
       </div>
       {status && <div style={{ fontSize: 11.5, color: status === t('keyWorks', models.length) || /^(Key works|المفتاح يعمل)/.test(status) ? 'var(--syn-ok)' : 'var(--syn-err)' }}>{status}</div>}
       <WebFallback status={web} onChange={onWeb} t={t} lang={lang} />
-      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{t('buildNote', typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : 'dev')}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('buildNote', typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : 'dev')}</div>
     </div>
   );
 };
@@ -262,7 +262,7 @@ export const Proposal: React.FC<{
                 <div key={`w${k}`} style={{ color: 'var(--syn-warn)', fontSize: 11 }}>⚠ {localizeLine(w, lang)}</div>
               ))}
               {r?.ok && r.edits?.map((d, k) => (
-                <div key={k} className="mono" dir="ltr" style={{ textAlign: 'left', fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                <div key={k} className="mono" dir="ltr" style={{ textAlign: 'left', fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                   {t('line')} {d.line}, {t('col')} {d.column}:
                   {d.removed && <span style={{ color: 'var(--syn-err)' }}> −{JSON.stringify(d.removed.length > 70 ? d.removed.slice(0, 70) + '…' : d.removed)}</span>}
                   {d.inserted && <span style={{ color: 'var(--syn-ok)' }}> +{JSON.stringify(d.inserted.length > 70 ? d.inserted.slice(0, 70) + '…' : d.inserted)}</span>}

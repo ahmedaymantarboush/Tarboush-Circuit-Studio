@@ -150,7 +150,7 @@ export const ComponentPickerModal: React.FC<Props> = ({
                         />
                         <span style={{ fontWeight: 700, fontSize: 12.2, flex: 1 }}>{comp.name}</span>
                       </div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
                         {comp.partNumber} · {comp.pins.length} pins
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--syn-text)', marginTop: 4, lineHeight: 1.35 }}>
@@ -198,7 +198,7 @@ export const ComponentPickerModal: React.FC<Props> = ({
                   >
                     <div>
                       <div style={{ fontWeight: 700, fontSize: 12.5 }}>{b.name}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                         {b.familyLabel} · {b.clockMhz}MHz · {b.operatingVoltage}V
                       </div>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>

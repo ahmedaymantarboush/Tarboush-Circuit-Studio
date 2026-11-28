@@ -16,7 +16,7 @@ export const AccuracyBadge: React.FC<{ kind: string; lang?: string }> = ({ kind,
       dir={isAr(lang) ? 'rtl' : 'ltr'}
       style={{
         display: 'inline-block', boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere',
-        fontSize: 10.5, lineHeight: 1.3, padding: a === 'unvalidated' ? 0 : '1px 6px', borderRadius: 6,
+        fontSize: 11, lineHeight: 1.3, padding: a === 'unvalidated' ? 0 : '1px 6px', borderRadius: 6,
         color: a === 'unvalidated' ? 'var(--text-muted)' : 'var(--text-main)',
         border: a === 'unvalidated' ? 'none' : '1px solid var(--border-bright)',
       }}
