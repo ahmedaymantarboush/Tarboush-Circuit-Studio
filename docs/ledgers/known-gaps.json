@@ -433,6 +433,17 @@
       "evidence": "docs/validation/ads1115.md",
       "nextStep": "Add ADDR and ALERT/RDY pins to the catalog part (ADDR to GND, VDD, SDA or SCL gives 0x48 to 0x4B per the sheet), then model the comparator modes against the sheet's comparator pages.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "analog-drive-hook-limits",
+      "area": "simulation",
+      "summary": "The analog component drive checks a relative source against fixed ideal supplies only; timers (NE555 OUT), regulators and logic outputs are treated as run-time levels and not judged, and the gate outputs are not covered (their sources sit on internal nodes, so no test reaches that case). Pinned current outcomes, not claims of correctness: a drive on the same net as a 7805 or NE555 output loses silently (the regulator or timer holds its level, no fault); a drive wired to its own reference pin raises a critical short fault when it asks for more than 0.4 V and reads 0 V; a load or a series source in that position is ignored silently. Two relative sources on one pin pair are compared in one orientation; relative sources with different pin pairs on one pin are not compared with each other. Demonstrated by mutation but not by outcome: removing the `continue` after the same-net fault, or after a contradictory relative source, leaves every test passing (the outputs match with and without it), so those two lines are kept as explicit rejection with no test that needs them.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/notes/analog-drive-hook.md",
+      "nextStep": "Add a part that uses the hook on a pin shared with another driver and decide whether the loser should raise a contention fault instead of losing silently; add a test where the dropped row changes an output.",
+      "added": "2026-11-28"
     }
   ]
 }
