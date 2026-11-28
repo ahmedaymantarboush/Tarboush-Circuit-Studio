@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decodeUartEdges } from '../simulation/esp32sim/uartPad';
 import {
   ADVANCE_MAX_MS,
   Esp32Runner,
@@ -229,6 +230,30 @@ describe('Esp32Runner', () => {
     r2.sendUart([0xff], 100, { parity: 'even', stopBits: 2 }); // 12 bits: 120 cycles
     r2.sendUart([0x00], 100); // starts at 120 only when parity and stop bits count
     expect(take3(r2)).toContainEqual({ cycle: 120, level: 0 });
+  });
+  it('a window that starts mid-low-bit averages from the carried level, not from idle high', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0x00], 100); // fall at 0, rise at 90
+    r.step(50); // window 0-50: the line fell at 0 and stays low
+    const d1 = r.getPinDrives()['s3:GPIO2'];
+    expect(d1.mode).toBe('pwm'); expect(d1.pwmDuty).toBe(0); expect(d1.digitalHigh).toBe(false);
+    r.step(60); // window 50-110 starts LOW (carried level): low 50-90, high 90-110
+    expect(r.getPinDrives()['s3:GPIO2'].pwmDuty).toBeCloseTo(20 / 60, 5);
+  });
+  it('a TX pad outside outputPins yields edges through takeUartPadEdges but no pad drive', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [], uartTxPin: 2 });
+    r.sendUart([0x35], 100);
+    r.step(100);
+    expect(r.takeUartPadEdges().length).toBeGreaterThan(0); // the waveform exists
+    expect(r.getPinDrives()).not.toHaveProperty('s3:GPIO2'); // but no configured output pin carries it
+  });
+  it('odd parity frames round-trip and fail loudly under the wrong parity', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0x41], 100, { parity: 'odd' });
+    r.step(100);
+    const edges = r.takeUartPadEdges();
+    expect(decodeUartEdges(edges, 100, { hz: 1000, parity: 'odd' })).toEqual({ bytes: [0x41], framingErrors: 0, parityErrors: 0 });
+    expect(decodeUartEdges(edges, 100, { hz: 1000, parity: 'even' }).parityErrors).toBe(1);
   });
   it('applies input with hysteresis and only on change', () => {
     const emu = new FakeEmu();
