@@ -113,6 +113,15 @@ describe('registered factory on an S3 board', () => {
     }
     expect(sent).toHaveLength(0);
   });
+  it('each chip keeps its own absence reason: a failing call is "missing", a missing call is "old-desktop", per chip', async () => {
+    await activateEsp32sim(deps([], { romS3: async () => ({ ok: false, error: { message: 'x' } }) })); // S3 fails, classic call absent
+    expect(esp32RomFallbackReason('esp32-s3')).toBe('the pinned ESP32-S3 ROM is missing or failed its check');
+    expect(esp32RomFallbackReason('esp32-devkit-v1')).toBe('this desktop build cannot supply the classic ESP32 ROM');
+    registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); // reset the once-guard so the reverse case activates too
+    await activateEsp32sim(deps([], { romS3: undefined, romClassic: async () => ({ ok: false, error: { message: 'x' } }) })); // reverse
+    expect(esp32RomFallbackReason('esp32-s3')).toBe('this desktop build cannot supply the ESP32-S3 ROM');
+    expect(esp32RomFallbackReason('esp32-devkit-v1')).toBe('the pinned classic ESP32 ROM is missing or failed its check');
+  });
   it('a ROM from an earlier activation is not kept when the next activation gets none', async () => {
     await activateEsp32sim(deps([])); expect(getEsp32simRom('esp32s3')).not.toBeNull();
     registerEsp32simFactory(null); // a fresh activation, e.g. after the engine was reinstalled

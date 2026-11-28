@@ -50,7 +50,7 @@ const INSTALLED = { installed: true, commit: 'b27f72a', accuracyLabel: 'generic-
 afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); setEsp32simRom('esp32', null); });
 
 describe('Xtensa pins plumbing and ROM-aware selection', () => {
-  it('selector: S3 is served only while its ROM is present; classic stays off (no ROM channel yet); C3 unchanged', () => {
+  it('selector: each Xtensa kind is served only while its own ROM is present, and is stopped without it; C3 unchanged', () => {
     setEsp32simStatus(INSTALLED);
     expect(chooseEsp32Engine(board('esp32-c3'), getBoardDefinition('esp32-c3'))).toBe('esp32sim');
     // S3 without a ROM: STOPPED (design section 4), and the reason is worded for the loud Sim notice
