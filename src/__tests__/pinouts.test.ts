@@ -363,9 +363,8 @@ describe('sensor and display modules', () => {
     expect(p.pins.filter((x) => x.side === 'left').map((x) => x.id)).toEqual(['Q5', 'Q1', 'Q0', 'Q2', 'Q6', 'Q7', 'Q3', 'VSS']);
     expect(p.pins.filter((x) => x.side === 'right').map((x) => x.id)).toEqual(['VDD', 'RST', 'CLK', 'CLK_EN', 'CO', 'Q9', 'Q4', 'Q8']);
   });
-  it("cd74hc4067 catalog pins are VCC GND S0 to S3 SIG; the sheet's 16 channels (I0 to I15) and E are missing (known-gaps cd74hc4067-no-model)", () => {
-    expect(ids('cd74hc4067')).toEqual(['VCC', 'GND', 'S0', 'S1', 'S2', 'S3', 'SIG']);
-    expect(ids('cd74hc4067')).not.toContain('E');
+  it("cd74hc4067 catalog pins: VCC GND S0 to S3 E, COM (id SIG, kept from the older part so saved wires land) and I0 to I15 in numeric channel order on one side: same pins as the sheet, breakout-style layout (TI SCHS209D table 4-1 pin functions)", () => {
+    expect(ids('cd74hc4067')).toEqual(['VCC', 'GND', 'S0', 'S1', 'S2', 'S3', 'E', 'SIG', ...Array.from({ length: 16 }, (_, i) => `I${i}`)]);
   });
   it('ir-receiver catalog pins are OUT (id SIG), GND, VCC in the NetSonic order (UNVERIFIED against a datasheet drawing)', () => {
     expect(ids('ir-receiver')).toEqual(['SIG', 'GND', 'VCC']);

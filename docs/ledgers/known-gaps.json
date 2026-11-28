@@ -326,12 +326,12 @@
     {
       "id": "cd74hc4067-no-model",
       "area": "cd74hc4067",
-      "summary": "The CD74HC4067 has no behaviour and the catalog part lacks the 16 channel pins (I0-I15) and the enable pin E that the sheet lists, so no channel can be wired.",
+      "summary": "The CD74HC4067 now switches COMMON (pin SIG) to one of the 16 channel pins (I0-I15) through RON, with E to open all switches, the 2 to 6 V supply range and the sheet control levels. Left out: RON varying with the signal voltage, timing and break-before-make, leakage, RON below 4.5 V supply.",
       "severity": "medium",
-      "status": "open",
+      "status": "mitigated",
       "owner": "circuit-simulation",
       "evidence": "docs/validation/cd74hc4067.md",
-      "nextStep": "Add the 16 channel pins and E (a breakout header), then a switch of 70 ohm typ between COMMON and the selected channel; tests first.",
+      "nextStep": "If a circuit needs it, vary RON with the signal voltage from the sheet's typical RON curve (a figure, read by hand) and model off-state leakage.",
       "added": "2026-11-26"
     },
     {

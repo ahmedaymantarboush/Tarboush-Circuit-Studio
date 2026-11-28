@@ -246,6 +246,27 @@ void loop() { delay(100); digitalWrite(2, HIGH); delay(100); digitalWrite(2, LOW
   });
 });
 
+describe('CD4017 solved clock with VSS above ground', () => {
+  it('a clock from an inverter that swings 0 to 5 V clocks a part with VSS 1 V and VDD 6 V (4 V above VSS) and not one with VSS 2 V and VDD 7 V (3 V above VSS, under VIH min 3.5 V)', () => {
+    const mk = (vss: number, vdd: number) => {
+      const p = build(pulses(), { vdd });
+      p.wires = p.wires.filter((w) => w.to.pinId !== 'VSS' && !(w.from.pinId === 'D2' && w.to.pinId === 'CLK'))
+        .concat([wire('i1', ['uno', 'D2'], ['inv', '1A']), wire('i2', ['inv', '1Y'], ['c', 'CLK']), wire('i3', ['uno', '5V'], ['inv', 'VCC']), wire('i4', ['g', 'GND'], ['inv', 'GND']), wire('vss', ['vs', 'OUT'], ['c', 'VSS'])] as never);
+      (p.components as any[]).push({ id: 'inv', kind: 'ic-74hc04', x: 0, y: 0 }, { id: 'vs', kind: 'power-5v', props: { voltage: vss }, x: 0, y: 0 });
+      return new SimulationEngine(p);
+    };
+    const n = (e: SimulationEngine) => e.getTelemetry().nodeVoltages;
+    const e1 = mk(1, 6);
+    const seen1: number[] = [];
+    for (let i = 0; i < 130; i++) { e1.step(50); const hi = Q.map((q, k) => ((n(e1)[`c:${q}`] ?? 0) > 3.5 ? k : -1)).filter((k) => k >= 0); if (hi.length === 1 && seen1[seen1.length - 1] !== hi[0]) seen1.push(hi[0]); }
+    expect(seen1.slice(0, 12)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1]);
+    const e2 = mk(2, 7);
+    const seen2: number[] = [];
+    for (let i = 0; i < 60; i++) { e2.step(50); const hi = Q.map((q, k) => ((n(e2)[`c:${q}`] ?? 0) > 4.5 ? k : -1)).filter((k) => k >= 0); if (hi.length === 1 && seen2[seen2.length - 1] !== hi[0]) seen2.push(hi[0]); }
+    expect(seen2).toEqual([0]);
+  });
+});
+
 describe('CD4017 power loss and engine reset', () => {
   it('losing the supply loses the count: after power returns the part is at Q0', () => {
     const p = build(pulses());
