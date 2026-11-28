@@ -22,6 +22,11 @@ describe('responsive css contract', () => {
     // Pins sit ~14px apart on headers, so they only get a modest extra hit area, not 44px.
     expect(b).toMatch(/\.pin-hit::before[\s\S]*inset:\s*-4px/);
   });
+  it('gives the landing/docs feature tabs and text inputs a 44px touch target (audit: they were 41px / under 44px)', () => {
+    const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
+    expect(b).toMatch(/\.feature-tab-btn[^{}]*\{[^}]*min-height:\s*44px/);
+    expect(b).toMatch(/\.input[^{}]*\{[^}]*min-height:\s*44px/);
+  });
   it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);

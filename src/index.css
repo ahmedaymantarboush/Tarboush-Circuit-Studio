@@ -1377,6 +1377,12 @@ button {
     padding-left: 12px;
     padding-right: 12px;
   }
+  .feature-tab-btn {
+    min-height: 44px;
+  }
+  .input {
+    min-height: 44px;
+  }
   .select,
   .speed-select,
   .site-brand-btn,
