@@ -535,6 +535,17 @@
       "evidence": "docs/validation/boards/esp32-cam.md",
       "nextStep": "esp32-cam: add a tuple row with pin and flash facts from the board definition, then add the kind to ROM_KINDS with tests (the same pinned classic ROM applies). esp32-s2: pin an LX7 mask ROM in engines/esp32sim/pin.json first, then a tuple and a ROM kind.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "xtensa-bus-parts-no-answer",
+      "area": "mcu-emulation",
+      "summary": "On the esp32sim engine path the consumed wasm ABI moves pad levels and edges only (moduleAbi REQUIRED_EXPORTS), and firmware runs inside the engine, so the TS bus layer (devices/i2c.ts, spi.ts/sd.ts, i2s.ts, driven by the interpreter callbacks) gets no transactions: an I2C sensor NACKs, SPI MISO stays idle and a part's UART TX never reaches firmware RX. That matches real hardware with an absent part, so the user cannot tell the difference from inside the app.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/xtensa-peripheral-map.md",
+      "nextStep": "Land the mapping in docs/notes/xtensa-peripheral-map.md: UART pad edges from the proven spike first, then I2C edge decode reusing devices/i2c.ts; SPI, camera and ADC inject need an owner decision on a local engine ABI hook.",
+      "added": "2026-11-28"
     }
   ]
 }
