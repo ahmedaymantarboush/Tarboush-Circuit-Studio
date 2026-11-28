@@ -3897,6 +3897,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // only the board's declared LED pin (builtInLedGpio, e.g. the Pico 2 LED on GPIO25, not on the header and with no internalLed entry) reads back its drive:
     // nothing outside can load it. Any other pin that is not on the header keeps the normal missing-pin behaviour.
     if (d && !p && gpio === this.boardDef.builtInLedGpio && (d.mode === 'output' || d.mode === 'pwm')) return d.digitalHigh ? 1 : 0;
+    if (d && p && d.mode === 'output' && this.boardDef.digitalReadOfOutput === 'latch') return d.digitalHigh ? 1 : 0; // this core returns the written level, not the pad
     if (d && p && (d.mode === 'output' || d.mode === 'pwm')) {
       this.callbacks.refreshPinLevels?.(this.driveKey()); // the engine always provides it; a host without it reads the last solved level
       return this.callbacks.readPinVoltage(p.id) >= 1.65 ? 1 : 0;

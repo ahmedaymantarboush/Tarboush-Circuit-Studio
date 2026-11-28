@@ -2920,6 +2920,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     pins: dueLayout.pins,
     hasUsb: true,
     builtInLedGpio: 13,
+    digitalReadOfOutput: 'latch', // ArduinoCore-sam wiring_digital.c digitalRead returns the stored written level for a digital output
   },
   {
     kind: 'arduino-zero',
@@ -3003,6 +3004,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     pins: nrfFeatherLayout.pins,
     hasBle: true,
     hasUsb: true,
+    digitalReadOfOutput: 'latch', // Adafruit_nRF52_Arduino wiring_digital.c digitalRead returns OUT while DIR is output
   },
   {
     kind: 'feather-m0',

@@ -332,6 +332,8 @@ export interface BoardDefinition {
    * An on-board LED that is not on any header pin (the Pico's GPIO25, the Pico W's WL_GPIO0 on the wireless chip). `gpio` is a number the
    * simulator uses for it; `aliases` are the names MicroPython's Pin() accepts for it. Its state is shown on the canvas and never reaches a header pin.
    */
+  /** Arduino digitalRead() of a pin the sketch set to OUTPUT: 'latch' when the core returns the written level (ArduinoCore-sam, Adafruit nRF52); absent means the pad is read. */
+  digitalReadOfOutput?: 'latch';
   internalLed?: { gpio: number; name: string; label: string; labelAr: string; aliases: string[] };
   /** The on-board LED is wired from the supply to the pin, so it lights when the pin is LOW (Blue Pill PC13). */
   builtInLedActiveLow?: boolean;
