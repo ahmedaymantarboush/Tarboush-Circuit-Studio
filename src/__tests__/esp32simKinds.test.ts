@@ -40,7 +40,10 @@ describe('tuple table', () => {
     expect(pinsAllowed(c, [2, 4, 33], [34])).toBe(true);
     expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [48], [0])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [49], [])).toBe(false);
     for (const p of [22, 23, 24, 25]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [])).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p])).toBe(false); }
-    for (const p of [21, 26, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    // ESP32-S3 datasheet (GPIO pin priorities): GPIO26 to GPIO32 are the SPI0/1 flash and PSRAM lines (priority 4, already allocated), so they are not offered as outputs. GPIO33 to GPIO37 stay: they are only taken in 8-line (octal) SPI mode, and this row is 4 MB quad flash with no PSRAM (UNVERIFIED for octal-PSRAM variants).
+    for (const p of [21, 33, 37, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    for (const p of [26, 27, 28, 29, 30, 31, 32]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], []), `out ${p}`).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p]), `in ${p}`).toBe(false); }
+    expect(KIND_TUPLES['esp32-s3'].outputs).toEqual([...Array.from({ length: 22 }, (_, i) => i), ...Array.from({ length: 16 }, (_, i) => 33 + i)]);
     // Every row: no interior holes except the ones listed, so a new contiguous range cannot creep back in.
     expect(KIND_TUPLES['esp32-c3'].outputs).toEqual(Array.from({ length: 22 }, (_, i) => i));
     expect(new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(24) || new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(20) || [28, 29, 30, 31].some((q) => KIND_TUPLES['esp32-devkit-v1'].outputs.includes(q))).toBe(false);
