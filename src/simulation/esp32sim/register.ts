@@ -12,7 +12,8 @@ import { getEsp32simFactory, getEsp32simRom, makeEsp32simFactory, registerEsp32s
 import { tupleFor } from './engineKinds';
 
 /** ESP32-C3 has GPIO0..GPIO21. The same list is observed and driven. */
-export const C3_PINS: number[] = Array.from({ length: 22 }, (_, i) => i);
+/** Fallback pin list for a kind with no row: the C3 list without GPIO12 to GPIO17 (SPI flash lines, ESP32-C3 datasheet pin table). */
+export const C3_PINS: number[] = [...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21];
 
 /** romS3 is optional: an older desktop has no ROM call, and the S3 then keeps the built-in executor. */
 export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown> }
