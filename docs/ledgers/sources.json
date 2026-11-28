@@ -2593,6 +2593,46 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "LED_BUILTIN 13, PIN_NEOPIXEL 46, PIN_BUTTON1 0, TX 40, RX 41, SDA 47, SCL 48, SS 45, MOSI 42, SCK 39, MISO 21, A0 to A4 = 14 to 18, A5 = 1, A6 = 40, A7 = 41, A8 to A19 = 2 to 13, T1 to T14. The file has no Dn names, so a sketch's digital pin number is the GPIO. Licence: the arduino-esp32 repository is LGPL-2.1 (https://github.com/espressif/arduino-esp32), the same basis as the arduino_nano_nora entry. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Thing Plus ESP32-C6 Eagle schematic",
+      "url": "https://raw.githubusercontent.com/sparkfun/SparkFun_Thing_Plus_ESP32_C6/main/Hardware/Thing_Plus_ESP32_C6.sch",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Parsed: J1 (THING_PLUS_LOGICAL) pads by signal: RESET = ESP_EN, 3.3V, AREF/NC = LED_DO (net to the RGB jumper and the WS2812), GND, A0 to A5 = IO0 to IO5, SCK IO19, PICO IO20, POCI IO21, RX IO17, TX IO16, FREEBIE = IO9/BOOT; V_BATT, EN = VREG_EN, V_USB, GPIO0 to GPIO6 = IO18 (!CS!), IO22 (!SD_DET!), IO11 (!ALRT!), IO10, IO8, IO23 (STAT, also the WS2812 DI), IO15 (LP), SCL IO7, SDA IO6. U1 is the ESP32-C6-WROOM-1 module. Licence: the repository has no LICENSE.md (the README points to one, and raw.githubusercontent.com returned 404 on 2026-11-28); the schematic carries the notice 'Creative Commons ShareAlike 4.0 International' (https://creativecommons.org/licenses/by-sa/4.0/) on its pages, so CC BY-SA 4.0 is the basis taken from that notice. Share-alike, so reference only and nothing copied. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Thing Plus ESP32-C6 Eagle board file",
+      "url": "https://raw.githubusercontent.com/sparkfun/SparkFun_Thing_Plus_ESP32_C6/main/Hardware/Thing_Plus_ESP32_C6.brd",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Parsed: package THING_PLUS has 28 pads at 2.54 mm pitch, pads 1 to 12 at x 1.27 mm from y 52.07 down to 24.13 and pads 13 to 28 at x 21.59 mm from y 52.07 down to 13.97, so the 12-pad header and the 16-pad header end on the same row and the 16-pad header runs four rows further. The pad number to signal map is the THING_PLUS_LOGICAL connect list in the schematic. Licence: the repository has no LICENSE.md (the README points to one, and raw.githubusercontent.com returned 404 on 2026-11-28); the schematic carries the notice 'Creative Commons ShareAlike 4.0 International' (https://creativecommons.org/licenses/by-sa/4.0/) on its pages, so CC BY-SA 4.0 is the basis taken from that notice. Share-alike, so reference only and nothing copied. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Thing Plus ESP32-C6 README",
+      "url": "https://raw.githubusercontent.com/sparkfun/SparkFun_Thing_Plus_ESP32_C6/main/README.md",
+      "licence": "no open grant found",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for one fact: the board is built around the ESP32-C6-WROOM-1-N16 module with 16 MB of flash. The README says the product is open source and points to a LICENSE.md that is not in the repository, so no grant is recorded for the text. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "arduino-esp32 variant sparkfun_esp32c6_thing_plus pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/master/variants/sparkfun_esp32c6_thing_plus/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "PIN_RGB_LED 23, LED_BUILTIN = SOC_GPIO_PIN_COUNT + PIN_RGB_LED (54 with 31 GPIOs, the C6 value in esp-idf soc_caps.h), TX 16, RX 17, SDA 6, SCL 7, SS 5, MOSI 20, MISO 21, SCK 19, A0 to A6 = 0 to 6. Licence: no file header; the arduino-esp32 repository licence (LGPL-2.1) applies. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "esp-idf soc_caps.h for the ESP32-C6",
+      "url": "https://raw.githubusercontent.com/espressif/esp-idf/master/components/soc/esp32c6/include/soc/soc_caps.h",
+      "licence": "Apache-2.0 OR MIT",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Read for one fact: SOC_GPIO_PIN_COUNT is 31, which gives LED_BUILTIN 54 in the Thing Plus ESP32-C6 variant. Opened 2026-11-28. File header: SPDX-License-Identifier: Apache-2.0 OR MIT. Referenced not copied."
     }
   ]
 }
