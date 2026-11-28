@@ -106,8 +106,7 @@ describe('local references', () => {
 describe('reference edge cases', () => {
   it('a ref parameter the body did not change does not overwrite a global the body changed', () => {
     const r = run('int g = 1; void f(int &x){ g = 5; }', 'f(g); Serial.println(g);');
-    expect(r.out).toEqual(['5']);
-    expect(r.notices.join('|')).toMatch(/global "g"/);
+    expect(r).toEqual({ out: ['5'], notices: [] });
   });
   it('an alias ends with its block', () => {
     expect(run('', 'int a = 1; int r = 3; { int &r = a; r = 4; } r = 5; Serial.println(a); Serial.println(r);').out).toEqual(['4', '5']);
@@ -131,17 +130,16 @@ describe('String character write masks to a byte', () => {
   });
 });
 
-describe('reference aliasing that copy-in/out cannot match is loud', () => {
+describe('reference parameters are the caller storage slot', () => {
   it('the same variable passed to two reference parameters', () => {
     const r = run('void f(int &a, int &b){ a = 1; b = b + 1; }', 'int x = 0; f(x, x); Serial.println(x);');
-    expect(r.notices.join('|')).toMatch(/same variable is passed to two reference/);
+    expect(r).toEqual({ out: ['2'], notices: [] }); // one slot: a = 1 is seen by b
   });
   it('two different variables are silent', () => {
     expect(run('void f(int &a, int &b){ a = 1; b = 2; }', 'int x = 0, y = 0; f(x, y); Serial.println(x + y);')).toEqual({ out: ['3'], notices: [] });
   });
-  it('a global passed by reference and used in the body is loud', () => {
-    const r = run('int g = 1; void f(int &x){ x = 2; Serial.println(g); }', 'f(g);');
-    expect(r.notices.join('|')).toMatch(/global "g" is passed by reference/);
+  it('a global passed by reference and read directly in the body sees the write', () => {
+    expect(run('int g = 1; void f(int &x){ x = 2; Serial.println(g); }', 'f(g);')).toEqual({ out: ['2'], notices: [] });
   });
   it('a global passed by reference and not otherwise used is silent', () => {
     expect(run('int g = 1; void f(int &x){ x = 2; }', 'f(g); Serial.println(g);')).toEqual({ out: ['2'], notices: [] });
@@ -228,13 +226,11 @@ describe('QA round: references bind once, side effects, callees', () => {
   it('a member of an indexed element: subscript fixed at the call', () => {
     expect(run('struct P { int x; int y; }; int i = 0; void f(int &v){ i = 1; v = 7; }', 'P p[2]; p[0].x = 1; p[1].x = 2; f(p[i].x); Serial.println(p[0].x); Serial.println(p[1].x);').out).toEqual(['7', '2']);
   });
-  it('a global passed by reference and read by a callee is loud', () => {
-    const r = run('int g = 1; void h(){ Serial.println(g); } void f(int &x){ x = 2; h(); }', 'f(g);');
-    expect(r.notices.join('|')).toMatch(/global "g" is passed by reference/);
+  it('a global passed by reference and read by a callee sees the write', () => {
+    expect(run('int g = 1; void h(){ Serial.println(g); } void f(int &x){ x = 2; h(); }', 'f(g);')).toEqual({ out: ['2'], notices: [] });
   });
-  it('a callee two levels down is found too', () => {
-    const r = run('int g = 1; void h2(){ Serial.println(g); } void h(){ h2(); } void f(int &x){ x = 2; h(); }', 'f(g);');
-    expect(r.notices.join('|')).toMatch(/global "g" is passed by reference/);
+  it('a callee two levels down sees the write too', () => {
+    expect(run('int g = 1; void h2(){ Serial.println(g); } void h(){ h2(); } void f(int &x){ x = 2; h(); }', 'f(g);')).toEqual({ out: ['2'], notices: [] });
   });
   it('mutually recursive callees terminate', () => {
     expect(run('int g = 1; void a(int n); void b(int n){ if (n > 0) a(n - 1); } void a(int n){ if (n > 0) b(n - 1); } void f(int &x){ x = 2; a(3); }', 'f(g); Serial.println(g);').out).toEqual(['2']);
@@ -280,26 +276,73 @@ describe('QA round: more binding cases', () => {
   });
 });
 
-describe('global reached through an element or member is loud as well', () => {
+describe('a global reached through an element or member is aliased as well', () => {
   const G = 'struct P { int x; int y; };\nP gp; int arr[3] = {1,2,3};\n';
   it('a global array element passed by reference and the array used in the body', () => {
-    const r = run(G + 'void f(int &x){ x = 2; Serial.println(arr[0]); }', 'f(arr[0]);');
-    expect(r.notices.join('|')).toMatch(/global "arr" is passed by reference/);
+    expect(run(G + 'void f(int &x){ x = 2; Serial.println(arr[0]); arr[0] = 5; Serial.println(x); }', 'f(arr[0]);')).toEqual({ out: ['2', '5'], notices: [] });
   });
   it('a global struct member', () => {
-    const r = run(G + 'void f(int &x){ x = 2; Serial.println(gp.y); }', 'f(gp.x);');
-    expect(r.notices.join('|')).toMatch(/global "gp" is passed by reference/);
+    expect(run(G + 'void f(int &x){ x = 2; Serial.println(gp.x); gp.x = 6; Serial.println(x); }', 'f(gp.x);')).toEqual({ out: ['2', '6'], notices: [] });
   });
   it('an element of an element (2D) and a member of an element', () => {
-    expect(run('int m[2][2]; void f(int &x){ x = 2; Serial.println(m[0][1]); }', 'f(m[1][0]);').notices.join('|')).toMatch(/global "m" is passed/);
-    expect(run('struct P { int x; }; P ps[2];\nvoid f(int &x){ x = 2; Serial.println(ps[0].x); }', 'f(ps[1].x);').notices.join('|')).toMatch(/global "ps" is passed/);
+    expect(run('int m[2][2]; void f(int &x){ x = 2; Serial.println(m[1][0]); }', 'f(m[1][0]);')).toEqual({ out: ['2'], notices: [] });
+    expect(run('struct P { int x; }; P ps[2];\nvoid f(int &x){ x = 2; Serial.println(ps[1].x); }', 'f(ps[1].x);')).toEqual({ out: ['2'], notices: [] });
   });
-  it('a callee using the array is found', () => {
-    const r = run(G + 'void h(){ Serial.println(arr[1]); } void f(int &x){ x = 2; h(); }', 'f(arr[0]);');
-    expect(r.notices.join('|')).toMatch(/global "arr" is passed by reference/);
+  it('a callee reading the array element sees the write', () => {
+    expect(run(G + 'void h(){ Serial.println(arr[0]); } void f(int &x){ x = 2; h(); }', 'f(arr[0]);')).toEqual({ out: ['2'], notices: [] });
   });
   it('silent when the body does not name the root, and for a local array', () => {
     expect(run(G + 'void f(int &x){ x = 2; }', 'f(arr[0]); Serial.println(arr[0]);')).toEqual({ out: ['2'], notices: [] });
     expect(run('void f(int &x){ x = 2; Serial.println(7); }', 'int l[2] = {1,2}; f(l[0]); Serial.println(l[0]);').notices).toEqual([]);
+  });
+});
+
+describe('reference parameters alias one storage slot (known gaps closed)', () => {
+  it('f(a, &a): the pointer and the reference are the same variable (local and global)', () => {
+    const f = 'void f(int &x, int *p){ x = 5; Serial.println(*p); *p = 7; Serial.println(x); }';
+    expect(run(f, 'int a = 1; f(a, &a); Serial.println(a);')).toEqual({ out: ['5', '7', '7'], notices: [] });
+    expect(run('int g = 1; ' + f, 'f(g, &g); Serial.println(g);')).toEqual({ out: ['5', '7', '7'], notices: [] });
+  });
+  it('two references to one element through different subscripts', () => {
+    const f = 'void f(int &x, int &y){ x = 3; Serial.println(y); y = 8; Serial.println(x); }';
+    expect(run(f, 'int v[3] = {0,0,0}; int i = 1, j = 1; f(v[i], v[j]); Serial.println(v[1]);')).toEqual({ out: ['3', '8', '8'], notices: [] });
+    expect(run(f, 'int v[3] = {0,0,0}; int i = 0, j = 2; f(v[i], v[j]); Serial.println(v[0]); Serial.println(v[2]);')).toEqual({ out: ['0', '3', '3', '8'], notices: [] });
+    expect(run(f, 'int v[3] = {0,0,0}; f(v[1], v[0 + 1]); Serial.println(v[1]);')).toEqual({ out: ['3', '8', '8'], notices: [] });
+  });
+  it('the subscript is still fixed at the call when the body changes the index', () => {
+    expect(run('int i = 0; void f(int &x){ i = 2; x = 4; Serial.println(x); }', 'int v[3] = {0,0,0}; f(v[i]); Serial.println(v[0]); Serial.println(v[2]);')).toEqual({ out: ['4', '4', '0'], notices: [] });
+  });
+  it('a whole struct assigned through a reference parameter reaches the caller', () => {
+    expect(run('struct P { int x; int y; };\nvoid f(P &p){ P q; q.x = 4; q.y = 5; p = q; }', 'P a; a.x = 1; a.y = 2; f(a); Serial.println(a.x); Serial.println(a.y);')).toEqual({ out: ['4', '5'], notices: [] });
+  });
+  it('a reference parameter left to its default binds the default variable', () => {
+    expect(run('int d = 0; void f(int a, int &x = d){ x = a; Serial.println(x); }', 'f(4); Serial.println(d);').out).toEqual(['4', '4']);
+  });
+});
+
+describe('reference to a pointer element is a slot fixed at the call', () => {
+  it('p++ in the callee does not move the bound element (p[0] stays a[0])', () => {
+    expect(run('int a[2] = {1, 2}; int *p = a; void f(int &x){ p++; x = 9; }', 'f(p[0]); Serial.println(a[0]); Serial.println(a[1]);').out).toEqual(['9', '2']);
+  });
+  it('p = other pointer in the callee does not move the bound element', () => {
+    expect(run('int a[2] = {1, 2}; int b[2] = {5, 6}; int *p = a; void f(int &x){ p = b; x = 9; }', 'f(p[1]); Serial.println(a[1]); Serial.println(b[1]);').out).toEqual(['9', '6']);
+  });
+  it('a read after p moves still sees the original element', () => {
+    expect(run('int a[2] = {1, 2}; int *p = a; void f(int &x){ x = 7; p++; Serial.println(x); }', 'f(p[0]);').out).toEqual(['7']);
+  });
+  it('p += 1 arithmetic on a local pointer during the callee', () => {
+    expect(run('int a[3] = {1, 2, 3}; int *p = a; void f(int &x){ p += 2; x += 10; }', 'f(p[1]); Serial.println(a[1]); Serial.println(a[2]);').out).toEqual(['12', '3']);
+  });
+  it('a plain array element is unchanged: a[i] with i changed in the callee', () => {
+    expect(run('int a[2] = {1, 2}; int i = 0; void f(int &x){ i = 1; x = 9; }', 'f(a[i]); Serial.println(a[0]); Serial.println(a[1]);').out).toEqual(['9', '2']);
+  });
+});
+
+describe('a defaulted reference binds its default in the global scope', () => {
+  it('int &x = d called from a scope with a local d writes the global d', () => {
+    expect(run('int d = 100; void f(int &x = d){ Serial.println(x); x = x + 1; }', 'int d = 5; f(); Serial.println(d);').out).toEqual(['100', '5']);
+  });
+  it('the global d is the one that changed (read back from a function with no local d)', () => {
+    expect(run('int d = 100; void f(int &x = d){ x = x + 1; } void show(){ Serial.println(d); }', 'int d = 5; f(); f(); show(); Serial.println(d);').out).toEqual(['102', '5']);
   });
 });

@@ -203,15 +203,24 @@ class Scope extends Map<string, any> {
   link(name: string, holder: Scope): void {
     (this.links ??= new Map()).set(name, holder);
   }
+  /** A reference parameter: every read and write of the name goes to the caller's storage slot (T &x bound to g[1], s.a or a). */
+  private refs?: Map<string, { get: () => any; set: (v: any) => void }>;
+  bindRef(name: string, get: () => any, set: (v: any) => void): void {
+    (this.refs ??= new Map()).set(name, { get, set });
+  }
   override has(name: string): boolean {
     return super.has(name) || this.links?.has(name) === true || (this.parent?.has(name) ?? false);
   }
   override get(name: string): any {
+    const r = this.refs?.get(name);
+    if (r) return r.get();
     if (super.has(name)) return super.get(name);
     const l = this.links?.get(name);
     return l ? l.get(name) : this.parent?.get(name);
   }
   override set(name: string, value: any): this {
+    const r = this.refs?.get(name);
+    if (r) { r.set(value); return this; }
     const l = this.links?.get(name);
     if (!super.has(name) && l) l.set(name, value);
     else if (super.has(name) || !this.parent?.has(name)) super.set(name, value);
@@ -4742,12 +4751,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * The caller's lvalue for a reference argument, with its subscripts fixed at call time (a[i] stays a[old i] even if the body changes i).
    * undefined when the argument is not an lvalue; null (and a notice) when a subscript has side effects, so the write-back is skipped rather than guessed.
    */
-  private resolveRefTarget(n: ExprNode, scope: Map<string, any>): ExprNode | undefined | null {
+  private resolveRefTarget(n: ExprNode, scope: Map<string, any>, hold: Scope): ExprNode | undefined | null {
     if (n.kind === 'id') return n;
     if (n.kind !== 'index' && n.kind !== 'member') return undefined;
-    const obj = this.resolveRefTarget(n.obj, scope);
+    let obj = this.resolveRefTarget(n.obj, scope, hold);
     if (obj === undefined) return undefined;
     if (obj === null) return null;
+    if (n.kind === 'index') {
+      // a pointer base is a value, not a slot: p[0] stays the element p pointed at when the call began, even if the body does p++ or p = q
+      const bv = this.evalExpr(n.obj, scope);
+      if (bv instanceof CPtr || Array.isArray(bv)) { const nm = `\u0000refb${(hold as any).size}`; hold.declare(nm, bv); obj = { kind: 'id', name: nm }; }
+    }
     if (n.kind === 'member') return { kind: 'member', obj, prop: n.prop };
     if (n.idx.kind === 'num' || n.idx.kind === 'chr') return { kind: 'index', obj, idx: n.idx };
     if (/"kind":"(postfix|assign|call)"|"op":"(\+\+|--)"/.test(JSON.stringify(n.idx))) {
@@ -4756,43 +4770,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     const v = this.evalExpr(n.idx, scope);
     return { kind: 'index', obj, idx: { kind: 'num', value: v instanceof CChar ? v.num() : Number(v) } };
-  }
-
-  private refBodyIds = new WeakMap<object, string>();
-  /** Text of a function body plus every user function it names, transitively. */
-  private deepBodyText(fn: { body: StmtNode[] }): string {
-    const cached = this.refBodyIds.get(fn);
-    if (cached !== undefined) return cached;
-    const seen = new Set<object>([fn]);
-    const todo: Array<{ body: StmtNode[] }> = [fn];
-    let all = '';
-    while (todo.length) {
-      const f = todo.pop()!;
-      const text = JSON.stringify(f.body);
-      all += text;
-      for (const m of text.matchAll(/"kind":"id","name":("(?:[^"\\]|\\.)*")/g)) {
-        for (const o of this.overloads.get(JSON.parse(m[1])) ?? []) if (!seen.has(o)) { seen.add(o); todo.push(o); }
-      }
-    }
-    this.refBodyIds.set(fn, all);
-    return all;
-  }
-  /** Reference parameters are copy-in/copy-out: say so loudly where that differs from a true alias. */
-  private checkRefAliasing(fn: { params: string[]; pref?: boolean[]; body: StmtNode[] }, argNodes: ExprNode[], scope: Map<string, any>): void {
-    const seen = new Set<string>();
-    const bodyText = this.deepBodyText(fn);
-    fn.pref!.forEach((isRef, i) => {
-      const n = argNodes[i];
-      if (!isRef || !n) return;
-      const key = JSON.stringify(n);
-      if (seen.has(key)) this.libcFail('reference parameters', 'the same variable is passed to two reference parameters; the simulator copies values in and out, so the two names do not alias each other inside the function', 0);
-      seen.add(key);
-      let root: ExprNode = n;
-      while (root.kind === 'index' || root.kind === 'member') root = root.obj;
-      if (root.kind === 'id' && !scope.has(root.name) && this.globalScope.has(root.name) && bodyText.includes(`"kind":"id","name":${JSON.stringify(root.name)}`)) {
-        this.libcFail('reference parameters', `the global "${root.name}" is passed by reference (as a whole or through an element or member) and also used in the function or in a function it calls; the simulator copies values in and out, so the two views can differ inside the function`, 0);
-      }
-    });
   }
 
   private varType(name: string, scope: Map<string, any>): 'i' | 'f' | undefined {
@@ -5479,9 +5456,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const local = new Scope();
         if (this.languageMode === 'micropython') local.pyGlobals = new Set();
         this.bindParams(userFn, local, picked!.args);
-        const refIn = userFn.pref ? userFn.params.map((p) => local.get(p)) : [];
-        if (userFn.pref) this.checkRefAliasing(userFn, argNodes, scope);
-        const refTargets: Array<ExprNode | undefined | null> = userFn.pref ? userFn.pref.map((r, i) => (r && argNodes[i] ? this.resolveRefTarget(argNodes[i], scope) : undefined)) : [];
+        // reference parameters alias the caller's storage slot: subscripts are fixed now, so a[i] stays a[old i] and two references to one element are one slot
+        userFn.pref?.forEach((isRef, i) => {
+          const node = argNodes[i] ?? userFn.defaults?.[i]; // a defaulted reference binds its default (int &x = g) in the global scope
+          if (!isRef || !node) return;
+          const sc = i < argNodes.length ? scope : this.globalScope;
+          const hold = new Scope(sc as Scope);
+          const t = this.resolveRefTarget(node, sc, hold);
+          if (!t) return; // not a variable (undefined) or a side-effecting subscript (null, noticed): the parameter stays a copy
+          const tmp = new Scope(hold);
+          local.bindRef(userFn.params[i], () => this.evalExpr(t, hold), (nv) => {
+            tmp.declare('\u0000refv', nv);
+            this.evalExpr({ kind: 'assign', op: '=', target: t, value: { kind: 'id', name: '\u0000refv' } } as ExprNode, tmp);
+          });
+        });
         try {
           for (const st of userFn.body) {
             this.execSyncStmt(st, local);
@@ -5489,18 +5477,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         } catch (sig) {
           if (sig instanceof ReturnSignal) return cloneStruct(this.ck(userFn.retTy, sig.value));
           if (sig instanceof Error) throw sig; // a real failure (stack overflow, bad access) must reach the task and be reported
-        } finally {
-          // reference parameters: copy the final value back into the caller's variable (only when the body changed it)
-          userFn.pref?.forEach((isRef, i) => {
-            if (!isRef || i >= argNodes.length) return;
-            const nv = local.get(userFn.params[i]);
-            if (nv === refIn[i] || (nv !== null && typeof nv === 'object' && !(nv instanceof CChar))) return;
-            const t = refTargets[i];
-            if (!t) return;
-            const tmp = new Scope(scope as Scope);
-            tmp.declare('\u0000refv', nv);
-            this.evalExpr({ kind: 'assign', op: '=', target: t, value: { kind: 'id', name: '\u0000refv' } } as ExprNode, tmp);
-          });
         }
         return this.languageMode === 'micropython' ? undefined : 0; // a Python function that falls off its end returns None
       }
