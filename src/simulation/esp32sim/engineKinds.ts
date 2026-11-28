@@ -38,6 +38,13 @@ export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
   'esp32-s3': { engineBoard: 'none', flashMb: 4, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(26, 48)], inputOnly: [] },
 });
+/** Pin lists for a kind, from its tuple: outputs may be driven, inputs are outputs plus the input-only pads. Null for a kind with no row. */
+export function pinsForKind(kind: string): { outputPins: number[]; inputPins: number[] } | null {
+  const row = tupleFor(kind);
+  if (!row) return null;
+  return { outputPins: [...row.outputs], inputPins: [...row.outputs, ...row.inputOnly] };
+}
+
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;
 }

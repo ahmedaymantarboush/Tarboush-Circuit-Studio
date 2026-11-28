@@ -12,7 +12,7 @@ export interface Esp32simStatus { installed: boolean; commit?: string; license?:
 export type Esp32simFactory = (board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks) => BoardRunner | null;
 
 /** Chips the pinned engine build supports. Source-mode boards are never listed: there is no ESP32 compiler in the app. */
-const SUPPORTED_KINDS = new Set(['esp32-c3', 'esp32-c3-supermini']);
+const SUPPORTED_KINDS = new Set(['esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3']);
 
 let status: Esp32simStatus = { installed: false };
 let factory: Esp32simFactory | null = null;

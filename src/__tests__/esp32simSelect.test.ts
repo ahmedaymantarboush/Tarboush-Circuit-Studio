@@ -16,16 +16,18 @@ describe('esp32sim engine choice', () => {
     expect(chooseEsp32Engine(board('esp32-c3'), getBoardDefinition('esp32-c3'))).toBe('generic-hex');
     expect(chooseEsp32Engine(board('esp32-c3', { languageMode: 'arduino', firmwareBinary: undefined }), getBoardDefinition('esp32-c3'))).toBe('interpreter');
   });
-  it('installed: only an ESP32-C3 board in firmware-binary mode with an image uses esp32sim', () => {
+  it('installed: an ESP32-C3, classic devkit or S3 board in firmware-binary mode with an image uses esp32sim', () => {
     setEsp32simStatus(INSTALLED);
     expect(chooseEsp32Engine(board('esp32-c3'), getBoardDefinition('esp32-c3'))).toBe('esp32sim');
     expect(chooseEsp32Engine(board('esp32-c3-supermini'), getBoardDefinition('esp32-c3-supermini'))).toBe('esp32sim');
+    expect(chooseEsp32Engine(board('esp32-devkit-v1'), getBoardDefinition('esp32-devkit-v1'))).toBe('esp32sim');
+    expect(chooseEsp32Engine(board('esp32-s3'), getBoardDefinition('esp32-s3'))).toBe('esp32sim');
     // source mode: no Xtensa/RISC-V toolchain here, so the interpreter stays
     expect(chooseEsp32Engine(board('esp32-c3', { languageMode: 'arduino', firmwareBinary: undefined }), getBoardDefinition('esp32-c3'))).toBe('interpreter');
     // empty image: createBoardRunner falls back to the source runtime, so the honest name is the interpreter
     expect(chooseEsp32Engine(board('esp32-c3', { firmwareBinary: { ...fw, totalBytes: 0, bytes: [], blocks: [] } as any }), getBoardDefinition('esp32-c3'))).toBe('interpreter');
     // other chips are not served by this engine
-    for (const k of ['esp32-s3', 'esp32-devkit-v1', 'esp32-s2', 'esp32-c6']) expect(chooseEsp32Engine(board(k), getBoardDefinition(k))).toBe('generic-hex');
+    for (const k of ['esp32-s2', 'esp32-c6']) expect(chooseEsp32Engine(board(k), getBoardDefinition(k))).toBe('generic-hex'); // kinds without a tuple row are not served
     // non-ESP32 boards are never touched
     expect(chooseEsp32Engine(board('arduino-uno'), getBoardDefinition('arduino-uno'))).toBe('not-esp32');
   });
@@ -39,9 +41,11 @@ describe('esp32sim engine choice', () => {
     setEsp32simStatus(INSTALLED);
     expect(createBoardRunner(board('esp32-c3'), getBoardDefinition('esp32-c3'), '', cb)).toBe(fake);
     expect(calls).toBe(1);
-    createBoardRunner(board('esp32-s3'), getBoardDefinition('esp32-s3'), '', cb);
+    createBoardRunner(board('esp32-s2'), getBoardDefinition('esp32-s2'), '', cb); // no tuple row: not served
     createBoardRunner(board('esp32-c3', { languageMode: 'arduino', firmwareBinary: undefined }), getBoardDefinition('esp32-c3'), '', cb);
     expect(calls).toBe(1);
+    expect(createBoardRunner(board('esp32-s3'), getBoardDefinition('esp32-s3'), '', cb)).toBe(fake); // an Xtensa kind with a tuple row is served
+    expect(calls).toBe(2);
   });
   it('a factory that returns null or throws falls back to the existing runner (never a dead board)', () => {
     setEsp32simStatus(INSTALLED);

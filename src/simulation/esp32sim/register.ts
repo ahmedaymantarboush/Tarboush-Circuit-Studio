@@ -9,6 +9,7 @@ import { inspectEngineBytes } from './moduleAbi';
 import { createWorkerRunnerFactory, type WorkerSlots } from './workerPool';
 import type { WorkerPort } from './asyncRunner';
 import { getEsp32simFactory, makeEsp32simFactory, registerEsp32simFactory, setEsp32simStatus, type PrimaryRunner } from './engineSelect';
+import { pinsForKind } from './engineKinds';
 
 /** ESP32-C3 has GPIO0..GPIO21. The same list is observed and driven. */
 export const C3_PINS: number[] = Array.from({ length: 22 }, (_, i) => i);
@@ -46,7 +47,7 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
   setEsp32simStatus({ installed: true, commit: String(st.commit ?? ''), license: String(st.license ?? ''), accuracyLabel: typeof st.accuracyLabel === 'string' ? st.accuracyLabel : undefined });
   const pool = createWorkerRunnerFactory({
     slots: d.slots, getWasm: () => wasmBytes, createPort: d.createPort,
-    pinsFor: () => ({ outputPins: C3_PINS, inputPins: C3_PINS }),
+    pinsFor: (_board, def) => pinsForKind(def.kind) ?? { outputPins: [], inputPins: [] }, // a kind with no tuple row gets no pins (workerPool refuses it first)
   });
   registerEsp32simFactory(makeEsp32simFactory({
     createPrimary: (board, def, app) => {
