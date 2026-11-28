@@ -1,6 +1,6 @@
 # Owner decisions of 2026-11-29: go, with recommended options
 
-The owner answered (WhatsApp, 2026-11-29 01:05) that all four open Circuit decisions are GO, that we do not ask him whether to start work, and that we choose the recommended option and record it here. He does not judge the technical choices. Rules that stay: branches and PRs only, never main, reviews as before, accuracy over speed.
+Source: the owner's WhatsApp message of 2026-11-29 01:05, sent in reply to a list of four open Circuit decisions (Wi-Fi/BLE, breadboard columns, CircuitCanvas.tsx change, radio model for bus parts): "ابدأ، متسألنيش تبدأ شغل ولا لأ، الباقي مش فاهمه" (start; do not ask me whether to start work; I do not understand the rest). The relay from the main agent read this as go on all four with the choice left to us. The owner's words say start and do not ask about starting; they do not name each item or approve any specific technical option, so each choice below is our recommendation, recorded for review, not an owner-approved option. The CircuitCanvas.tsx change in particular goes through the normal Security and QA review. Rules that stay: branches and PRs only, never main, reviews as before, accuracy over speed.
 
 ## 1. Wi-Fi and BLE for the ESP32 line: start
 
@@ -19,7 +19,7 @@ The repository holds no written options for this choice. Recommendation: keep th
 
 ## 3. CircuitCanvas.tsx change
 
-Approved by the owner. Rules: the smallest change that does the job, in its own branch, no behaviour change outside it, a render or screenshot check, and the usual Security and QA review. No unrelated refactor of the file.
+The owner said to start and not to ask about starting; the specific change is not yet written. Rules: the smallest change that does the job, in its own branch, no behaviour change outside it, a render or screenshot check, and the usual Security and QA review. No unrelated refactor of the file.
 
 ## 4. Radio model and ABI hook for parts on the bus
 
