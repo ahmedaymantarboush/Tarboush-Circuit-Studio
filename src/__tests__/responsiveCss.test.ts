@@ -27,6 +27,10 @@ describe('responsive css contract', () => {
     expect(b).toMatch(/\.feature-tab-btn[^{}]*\{[^}]*min-height:\s*44px/);
     expect(b).toMatch(/\.input[^{}]*\{[^}]*min-height:\s*44px/);
   });
+  it('lets the editor toolbar button groups wrap instead of running off the right edge (1024px landscape tablet: AI help was cut off)', () => {
+    expect(css).toMatch(/\.editor-toolbar-row > \.toolbar-group\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.editor-toolbar-row > \.toolbar-group\s*\{[^}]*min-width:\s*0/);
+  });
   it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);
