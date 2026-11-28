@@ -733,12 +733,20 @@
       "notes": "Link from the catalog entry for stlink-v2, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
-      "name": "VL53L0X datasheet link (catalog, not opened)",
-      "url": "https://www.st.com/resource/en/datasheet/vl53l0x.pdf",
+      "name": "ST VL53L0X datasheet DocID029104 Rev 2 (opened 2026-11-28)",
+      "url": "https://www.pololu.com/file/0J1187/vl53l0x.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for vl53l0x, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened for the VL53L0X validation card: I2C address 0x52 write, Table 4 reference registers, supply range, access rule. This is the Pololu copy of the datasheet at https://www.st.com/resource/en/datasheet/vl53l0x.pdf (same DocID and revision), which did not download. Referenced, not copied."
+    },
+    {
+      "name": "Pololu vl53l0x-arduino driver (opened 2026-11-28)",
+      "url": "https://github.com/pololu/vl53l0x-arduino",
+      "licence": "MIT",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "master at commit 9f3773cb48d4e4e844d689cfc529a06f96d1d264 (2022-04-06); VL53L0X.h and VL53L0X.cpp read. Source of the register names and the access order the VL53L0X model follows (the driver says they come from ST's API). No code is copied; the model is derived from the driver's behaviour and is unverified on silicon."
     },
     {
       "name": "1N4148 small signal fast switching diode datasheet, Vishay Semiconductors doc 81857 Rev 1.6",

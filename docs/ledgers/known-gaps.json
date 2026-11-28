@@ -402,6 +402,17 @@
       "added": "2026-11-28"
     },
     {
+      "id": "vl53l0x-driver-derived-model",
+      "area": "simulation",
+      "summary": "The VL53L0X ranging model is derived from the Pololu vl53l0x-arduino driver's register accesses, not from the datasheet or a chip: single shot, back to back and timed ranging, the interrupt status, the SPAD info poll and the address register. The chip specific stop variable and SPAD count read 0, the budget registers are not decoded (33 ms fixed), and the part has no XSHUT or GPIO1 pin. ST's API manual UM2039 was not available.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/vl53l0x.md",
+      "nextStep": "Check the model against UM2039 or a real chip, decode the timing budget and sequence registers, and add the XSHUT and GPIO1 pins to the catalog part.",
+      "added": "2026-11-28"
+    },
+    {
       "id": "bh1750-l-mode-and-pins",
       "area": "simulation",
       "summary": "The BH1750 model counts lux x 1.2 x (MTreg / 69) in every mode, doubled in H2 mode. The sheet gives a 4 lx resolution for L mode but no count rule, so L mode is not quantised. The catalog part has no ADDR or DVI pin: the address is 0x23 (or props.i2cAddress), and the DVI reset sequence is not modelled.",

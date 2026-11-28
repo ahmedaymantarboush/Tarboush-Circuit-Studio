@@ -1,0 +1,149 @@
+// VL53L0X. Datasheet ST DocID029104 Rev 2 (https://www.st.com/resource/en/datasheet/vl53l0x.pdf, read from the Pololu copy): address 0x52 write = 0x29, Table 4
+// reference registers, AVDD 2.6 to 3.5 V, 33 ms typical timing budget. The ranging registers follow the Pololu vl53l0x-arduino driver
+// (https://github.com/pololu/vl53l0x-arduino, MIT, master read 2026-11-28), not the sheet. Notes in docs/validation/vl53l0x.md.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+import { Vl53l0x } from '../simulation/devices/i2c';
+import type { TcsProject, TcsWire } from '../types/circuit';
+
+const mk = (o: { on?: () => boolean; mm?: () => number } = {}) => new Vl53l0x(0x29, o.on ?? (() => true), o.mm ?? (() => 280));
+const rd = (d: Vl53l0x, reg: number, n = 1) => { d.write([reg]); return d.read(n); };
+const wr = (d: Vl53l0x, reg: number, ...v: number[]) => d.write([reg, ...v]);
+const status = (d: Vl53l0x) => rd(d, 0x13)[0] & 7;
+const range = (d: Vl53l0x) => { const [h, l] = rd(d, 0x1e, 2); return (h << 8) | l; };
+const single = (d: Vl53l0x) => { wr(d, 0x01, 0xe8); wr(d, 0x00, 0x01); };
+
+describe('Vl53l0x reference registers (datasheet Table 4)', () => {
+  it('0xC0 reads EE, 0xC1 reads AA, 0xC2 reads 10; 0x51 reads 0x0099 and 0x61 reads 0x0000, MSB first at the ascending address', () => {
+    const d = mk(); expect(rd(d, 0xc0, 3)).toEqual([0xee, 0xaa, 0x10]); expect(rd(d, 0x51, 2)).toEqual([0x00, 0x99]); expect(rd(d, 0x61, 2)).toEqual([0x00, 0x00]);
+  });
+  it('the identification registers are read only; 0x51 and the other registers keep a written value', () => {
+    const d = mk(); wr(d, 0xc0, 0x55, 0x66, 0x77); expect(rd(d, 0xc0, 3)).toEqual([0xee, 0xaa, 0x10]);
+    wr(d, 0x51, 0x12, 0x34); expect(rd(d, 0x51, 2)).toEqual([0x12, 0x34]); wr(d, 0x60, 0x12); expect(rd(d, 0x60)).toEqual([0x12]);
+  });
+  it('registers nobody wrote read 0 (UNVERIFIED); an empty write changes nothing and keeps the pointer', () => {
+    const d = mk(); expect(rd(d, 0x20)).toEqual([0]); d.write([0xc1]); d.write([]); expect(d.read(1)).toEqual([0xaa]);
+  });
+  it('register 0xFF selects a page: page 1 has its own 0x91 and 0x00, page 0 is untouched, and 0xFF reads back', () => {
+    const d = mk(); wr(d, 0x91, 5); wr(d, 0xff, 1); expect(rd(d, 0x91)).toEqual([0]); wr(d, 0x91, 9); wr(d, 0x00, 1);
+    expect(rd(d, 0xff)).toEqual([1]); expect(rd(d, 0xc0)).toEqual([0]); wr(d, 0xff, 0); expect(rd(d, 0x91)).toEqual([5]); expect(status(d)).toBe(0); expect(rd(d, 0xc0)).toEqual([0xee]);
+    wr(d, 0xff, 1); expect(rd(d, 0x91)).toEqual([9]);
+  });
+});
+
+describe('Vl53l0x ranging', () => {
+  it('single shot: the start bit reads 0 at once, the interrupt status stays 0 for 33 ms and then reads non zero with the distance at 0x1E', () => {
+    const d = mk(); single(d); expect(rd(d, 0x00)).toEqual([0]);
+    d.tick(32.9); expect(status(d)).toBe(0); expect(range(d)).toBe(0); d.tick(0.2); expect(status(d)).toBe(4); expect(range(d)).toBe(280);
+  });
+  it('the distance is rounded and clipped to 0 to 65535; a non finite value reads 65535', () => {
+    for (const [mm, want] of [[1000.4, 1000], [1000.6, 1001], [-5, 0], [1e9, 65535], [NaN, 65535]] as const) { const d = mk({ mm: () => mm }); single(d); d.tick(33); expect(range(d)).toBe(want); }
+  });
+  it('the range is taken when the measurement completes, not when it starts', () => {
+    let mm = 100; const d = mk({ mm: () => mm }); single(d); mm = 700; d.tick(33); expect(range(d)).toBe(700);
+  });
+  it('writing 1 to SYSTEM_INTERRUPT_CLEAR (0x0B) clears the status; a single shot makes one measurement only', () => {
+    const d = mk(); single(d); d.tick(33); wr(d, 0x0b, 0x01); expect(status(d)).toBe(0); d.tick(500); expect(status(d)).toBe(0);
+  });
+  it('back to back mode (0x02) completes every 33 ms until a 0 is written to 0x00', () => {
+    const d = mk(); wr(d, 0x00, 0x02); d.tick(33); expect(status(d)).toBe(4); wr(d, 0x0b, 1); expect(status(d)).toBe(0);
+    d.tick(32); expect(status(d)).toBe(0); d.tick(1); expect(status(d)).toBe(4); wr(d, 0x0b, 1); wr(d, 0x00, 0); d.tick(100); expect(status(d)).toBe(0);
+  });
+  it('timed mode (0x04) uses the 32 bit period at 0x04 in ms, not less than the 33 ms budget', () => {
+    const d = mk(); wr(d, 0x04, 0, 0, 0, 100); wr(d, 0x00, 0x04); d.tick(99); expect(status(d)).toBe(0); d.tick(1); expect(status(d)).toBe(4);
+    wr(d, 0x0b, 1); d.tick(99); expect(status(d)).toBe(0); d.tick(1); expect(status(d)).toBe(4);
+    const e = mk(); wr(e, 0x04, 0, 0, 0, 5); wr(e, 0x00, 0x04); e.tick(32); expect(status(e)).toBe(0); e.tick(1); expect(status(e)).toBe(4);
+  });
+  it('writing single shot (0x01) while ranging continuously stops it without a further measurement (the driver stop)', () => {
+    const d = mk(); wr(d, 0x00, 0x02); d.tick(33); wr(d, 0x0b, 1); wr(d, 0x00, 0x01); d.tick(200); expect(status(d)).toBe(0);
+  });
+  it('the calibration runs (sequence config 0x01 or 0x02, then start 0x41 or 0x01) set the status at once and leave the range alone', () => {
+    for (const [cfg, start] of [[1, 0x41], [2, 0x01]]) { const d = mk(); wr(d, 0x01, cfg); wr(d, 0x00, start); expect(status(d)).toBe(4); expect(range(d)).toBe(0); wr(d, 0x0b, 1); wr(d, 0x00, 0); d.tick(100); expect(status(d)).toBe(0); }
+  });
+  it('the SPAD info poll: 0x83 reads non zero after a 0 is written, and 0x92 reads 0 (the driver then reads a zero reference spad count: UNVERIFIED)', () => {
+    const d = mk(); wr(d, 0x83, 0); expect(rd(d, 0x83)[0]).not.toBe(0); expect(rd(d, 0x92)).toEqual([0]);
+  });
+});
+
+describe('Vl53l0x address, supply and time', () => {
+  it('writing 0x8A changes the address to the low 7 bits (the driver setAddress); a supply loss restores 0x29 and the reset registers', () => {
+    let on = true; const d = mk({ on: () => on }); d.powered(); wr(d, 0x8a, 0xb1); expect(d.address).toBe(0x31); wr(d, 0x60, 7);
+    on = false; d.powered(); on = true; d.powered(); expect(d.address).toBe(0x29); expect(rd(d, 0x60)).toEqual([0]); expect(rd(d, 0xc0)).toEqual([0xee]);
+  });
+  it('a supply loss also returns the page to 0', () => {
+    let on = true; const d = mk({ on: () => on }); d.powered(); wr(d, 0xff, 1); on = false; d.powered(); on = true; d.powered(); expect(rd(d, 0xc0)).toEqual([0xee]); expect(rd(d, 0xff)).toEqual([0]);
+  });
+  it('the 32 bit period uses all four bytes (0x00010000 ms = 65536 ms)', () => {
+    const d = mk(); wr(d, 0x04, 0, 1, 0, 0); wr(d, 0x00, 0x04); d.tick(65535); expect(status(d)).toBe(0); d.tick(1); expect(status(d)).toBe(4);
+  });
+  it('the top period byte counts (0x01000000 ms) and 0x13 on page 1 is an ordinary register', () => {
+    const d = mk(); wr(d, 0x04, 1, 0, 0, 0); wr(d, 0x00, 0x04); d.tick(16777215); expect(status(d)).toBe(0); d.tick(1); expect(status(d)).toBe(4);
+    wr(d, 0xff, 1); wr(d, 0x13, 0x5a); expect(rd(d, 0x13)).toEqual([0x5a]);
+  });
+  it('SYSTEM_INTERRUPT_CLEAR only clears when bit 0 is written; the status register takes no host write; on page 1 0x83 is an ordinary register', () => {
+    const d = mk(); single(d); d.tick(33); wr(d, 0x0b, 0x02); expect(status(d)).toBe(4); wr(d, 0x13, 0); expect(status(d)).toBe(4);
+    wr(d, 0xff, 1); wr(d, 0x83, 0); expect(rd(d, 0x83)).toEqual([0]);
+  });
+  it('a negative step does not delay the measurement; the leftover of a long step carries into the next period (33 ms back to back: 100 ms leaves 1 ms done)', () => {
+    const d = mk(); wr(d, 0x00, 0x02); d.tick(-5); d.tick(33); expect(status(d)).toBe(4);
+    const e = mk(); wr(e, 0x00, 0x02); e.tick(100); expect(status(e)).toBe(4); wr(e, 0x0b, 1); e.tick(31.9); expect(status(e)).toBe(0); e.tick(0.2); expect(status(e)).toBe(4);
+  });
+  it('no measurement runs while the supply is off, and a supply loss stops ranging', () => {
+    let on = true; const d = mk({ on: () => on }); d.powered(); wr(d, 0x00, 0x02); on = false; d.tick(100); on = true; d.tick(100); expect(status(d)).toBe(0);
+  });
+  it('NaN, negative, zero and infinite steps change nothing; a huge step completes once and the timer stays finite', () => {
+    const d = mk(); wr(d, 0x00, 0x02);
+    for (const t of [NaN, -5, 0, Infinity]) d.tick(t);
+    expect(status(d)).toBe(0); d.tick(Number.MAX_VALUE); expect(status(d)).toBe(4); wr(d, 0x0b, 1); d.tick(Number.MAX_VALUE); wr(d, 0x0b, 1);
+    d.tick(33); expect(status(d)).toBe(4);
+  });
+});
+
+const w = (id: string, a: [string, string], b: [string, string]): TcsWire => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
+const rig = (code: string, vcc: number, props: object = {}, wired = true): TcsProject => ({
+  format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'uno',
+  boards: [{ id: 'uno', boardKind: 'arduino-uno', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 9600, libraries: [] }],
+  fileGroups: { g: [{ name: 'main.ino', content: code }] },
+  components: [{ id: 'x', kind: 'vl53l0x', x: 300, y: 0, props }, { id: 'v', kind: 'power-5v', x: 0, y: 300, props: { voltage: vcc } }, { id: 'gnd', kind: 'power-gnd', x: 0, y: 340 }],
+  wires: [w('1', ['uno', 'A4'], ['x', 'SDA']), w('2', ['uno', 'A5'], ['x', 'SCL']), w('3', ['v', 'OUT'], ['x', 'VCC']), w('4', ['gnd', 'GND'], ['x', 'GND'])].slice(0, wired ? 4 : 2),
+}) as unknown as TcsProject;
+const run = (p: TcsProject, ms = 800) => { const e = new SimulationEngine(p); for (let i = 0; i < ms / 20; i++) e.step(20); return (e.getSerialLogs().uno ?? '').trim().split('\n').pop() ?? ''; };
+
+// The register sequences of the driver's init start, readRangeSingleMillimeters and setAddress, written out with Wire.
+const SK = (addr: string, extra = '') => `#include <Wire.h>
+byte A = ${addr};
+void wreg(byte r, byte v) { Wire.beginTransmission(A); Wire.write(r); Wire.write(v); Wire.endTransmission(); }
+byte rreg(byte r) { Wire.beginTransmission(A); Wire.write(r); Wire.endTransmission(); Wire.requestFrom((int)A, 1); return Wire.read(); }
+void setup() { Serial.begin(9600); Wire.begin(); }
+void loop() {
+  Wire.beginTransmission(A); Wire.write(0xC0); int e = Wire.endTransmission(); Serial.print("e="); Serial.print(e);
+  Serial.print(" id="); Serial.print(rreg(0xC0));
+  ${extra}
+  wreg(0x80, 1); wreg(0xFF, 1); wreg(0x00, 0); byte sv = rreg(0x91); wreg(0x00, 1); wreg(0xFF, 0); wreg(0x80, 0);
+  wreg(0x01, 0xE8);
+  wreg(0x80, 1); wreg(0xFF, 1); wreg(0x00, 0); wreg(0x91, sv); wreg(0x00, 1); wreg(0xFF, 0); wreg(0x80, 0);
+  wreg(0x00, 0x01);
+  int n = 0; while ((rreg(0x00) & 1) && n < 100) n++;
+  n = 0; while ((rreg(0x13) & 7) == 0 && n < 400) { n++; delay(1); }
+  Wire.beginTransmission(A); Wire.write(0x1E); Wire.endTransmission(); Wire.requestFrom((int)A, 2); int h = Wire.read(); int l = Wire.read();
+  wreg(0x0B, 1);
+  Serial.print(" r="); Serial.println(h * 256 + l); delay(100); }`;
+
+describe('Vl53l0x through the real engine', () => {
+  it('a sketch running the driver single shot sequence reads 280 mm by default and the distanceMm prop otherwise, with id 238', () => {
+    expect(run(rig(SK('0x29'), 3.3))).toBe('e=0 id=238 r=280');
+    expect(run(rig(SK('0x29'), 3.3, { distanceMm: 1000 }))).toBe('e=0 id=238 r=1000');
+  });
+  it('2.8 V answers; 2.5 V (below the 2.6 V minimum) and a part with no SDA and SCL wires do not', () => {
+    expect(run(rig(SK('0x29'), 2.8))).toBe('e=0 id=238 r=280');
+    expect(run(rig(SK('0x29'), 2.5)).startsWith('e=0')).toBe(false);
+    expect(run(rig(SK('0x29'), 3.3, {}, false)).startsWith('e=0')).toBe(false);
+  });
+  it('after the driver setAddress write (0x8A = 0x30) the part answers at 0x30 and no longer at 0x29', () => {
+    const code = `#include <Wire.h>
+void setup() { Serial.begin(9600); Wire.begin(); Wire.beginTransmission(0x29); Wire.write(0x8A); Wire.write(0x30); Wire.endTransmission(); }
+void loop() { Wire.beginTransmission(0x30); int a = Wire.endTransmission(); Wire.beginTransmission(0x29); int b = Wire.endTransmission(); Serial.print("a="); Serial.print(a); Serial.print(" b="); Serial.println(b); delay(100); }`;
+    const out = run(rig(code, 3.3));
+    expect(out.startsWith('a=0 b=')).toBe(true); expect(out).not.toBe('a=0 b=0');
+  });
+});
