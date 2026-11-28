@@ -34,6 +34,8 @@ describe('responsive css contract', () => {
   it('gives the menu tabs a 44px width and checkbox labels a 44px height on touch (audit: File/Edit were 39x44, Timestamps label was text height)', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.tab-btn\s*\{[^}]*min-width:\s*44px/);
+    // without flex-shrink:0 the long bottom-dock tab labels shrank to 44px and drew on top of each other at 1024px
+    expect(b).toMatch(/\.tab-btn\s*\{[^}]*flex-shrink:\s*0/);
     expect(b).toMatch(/label:has\(> input\[type='checkbox'\]\)\s*\{[^}]*min-height:\s*44px/);
     expect(b).toMatch(/input\[type='checkbox'\]\s*\{[^}]*width:\s*20px[^}]*height:\s*20px/);
   });
