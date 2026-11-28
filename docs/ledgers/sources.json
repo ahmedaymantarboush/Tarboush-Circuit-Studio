@@ -512,7 +512,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "The catalog link, opened for the AT24C256 validation card: organisation, 64 byte pages, device addressing and the A1 and A0 pins, byte and page write, write cycle and acknowledge polling, the three read operations, DC and AC tables (tWR 10 or 5 ms). The document is the AT24C128/256 sheet and marks both parts not recommended for new design; the AT24C256C sheet was not used. Referenced, not copied."
+      "notes": "The catalog link, opened for the AT24C256 validation card: organisation, 64 byte pages, device addressing and the A1 and A0 pins, byte and page write, write cycle and acknowledge polling, the three read operations, DC and AC tables (Table 4 tWR: 20 or 5 ms in the 1.8 V column, 10 or 5 ms in the 2.5 V and 5.0 V columns; Table 5 has 10 or 5 ms). The document is the AT24C128/256 sheet and marks both parts not recommended for new design; the AT24C256C sheet was not used. Referenced, not copied."
     },
     {
       "name": "ROHM BH1750FVI datasheet (opened 2026-11-28)",
