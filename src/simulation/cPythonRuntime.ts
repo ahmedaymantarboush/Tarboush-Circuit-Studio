@@ -1,3 +1,4 @@
+import { necDecode, necRecord, NEC_GAP_US } from './necIr';
 import { RadioEngine } from './radio';
 import { WL, type RadioScenario, type RadioEvent } from './radio/types';
 import { capCount, cleanMs } from './caps';
@@ -32,6 +33,8 @@ export interface PeripheralBusCallbacks {
   /** `driveKey` identifies the drives being solved: the host may skip the solve when the key and the solved circuit are unchanged since the last refresh. */
   refreshPinLevels?: (driveKey?: string) => void;
   readDistanceCm?: () => number;
+  /** The first IR frame (marks and spaces in microseconds) that a VS1838B-type receiver on `gpio` has fully recorded since `sinceMs`, or null: nothing wired, unpowered, or no frame finished yet. */
+  readIr?: (gpio: number, sinceMs: number) => { frame: number[]; startMs: number; endMs: number } | null;
   /** DHT library read for a sensor on `pin` of the given type (11, 21 or 22): null when nothing valid answers (wrong pin, wrong type, unpowered). */
   readDht?: (pin: number, type: number) => { tempC: number; humidity: number } | null;
   readNfcUid?: () => string | null;
@@ -2765,6 +2768,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       Serial1: { __serial: 1, __port: 1 },
       Serial2: { __serial: 1, __port: 2 },
       Wire: { __wire: 1 },
+      IrReceiver: this.makeIr(),
+      // IRProtocol.h decode_type_t and IRDATA_FLAGS_*, and the begin() feedback macros
+      UNKNOWN: 0, PULSE_WIDTH: 1, PULSE_DISTANCE: 2, APPLE: 3, DENON: 4, JVC: 5, LG: 6, NEC: 7, NEC2: 8, ONKYO: 9,
+      IRDATA_FLAGS_EMPTY: 0, IRDATA_FLAGS_IS_REPEAT: 0x01, IRDATA_FLAGS_IS_AUTO_REPEAT: 0x02, IRDATA_FLAGS_PARITY_FAILED: 0x04, IRDATA_FLAGS_TOGGLE_BIT: 0x08, IRDATA_FLAGS_EXTRA_INFO: 0x10, IRDATA_FLAGS_IS_PROTOCOL_WITH_DIFFERENT_REPEAT: 0x20, IRDATA_FLAGS_WAS_OVERFLOW: 0x40, IRDATA_FLAGS_IS_MSB_FIRST: 0x80,
+      ENABLE_LED_FEEDBACK: 1, DISABLE_LED_FEEDBACK: 0, USE_DEFAULT_FEEDBACK_LED_PIN: 0,
       EEPROM: { __eeprom: 1 },
       SPI: { __spi: 1 },
       SD: { __sd: 1 },
@@ -3487,6 +3495,52 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       default:
         this.reportUnsupported(`MPU6050.${method}`);
+        return 0;
+    }
+  }
+
+  // ───────────── Arduino-IRremote v3/v4 (IrReceiver) ─────────────
+
+  private makeIr(): any {
+    return { __ir: true, pin: -1, began: false, stopped: false, since: 0, last: null as any,
+      decodedIRData: { protocol: 0, address: 0, command: 0, extra: 0, decodedRawData: 0, numberOfBits: 0, flags: 0, rawlen: 0, initialGapTicks: 0 } };
+  }
+
+  /** begin / decode / resume of the library over what the receiver recorded; the NEC decoder is src/simulation/necIr.ts. */
+  private invokeIr(obj: any, method: string, args: any[]): any {
+    const now = this.simTimeMs;
+    switch (method) {
+      case 'begin':
+        if (args.length >= 1) obj.pin = Number(args[0]);
+        obj.began = true; obj.stopped = false; obj.since = now;
+        return 0;
+      case 'decode': {
+        if (!obj.began) return 0;
+        if (!obj.stopped) {
+          const rec = this.callbacks.readIr?.(obj.pin, obj.since) ?? null;
+          if (!rec || rec.endMs + NEC_GAP_US / 1000 > now) return 0;
+          const d = necDecode(necRecord(rec.frame), obj.last);
+          obj.stopped = true;
+          const o = obj.decodedIRData;
+          o.rawlen = rec.frame.length + 1;
+          if (d.ok) {
+            if (!d.repeat) obj.last = d;
+            o.protocol = d.protocol === 'NEC' ? 7 : 0;
+            o.address = d.address; o.command = d.command; o.decodedRawData = d.repeat ? obj.last?.raw ?? 0 : d.raw;
+            o.numberOfBits = d.repeat ? 0 : 32;
+            o.flags = d.repeat ? 0x01 : 0x00;
+          } else { o.protocol = 0; o.address = 0; o.command = 0; o.decodedRawData = 0; o.numberOfBits = 0; o.flags = 0; }
+        }
+        return 1;
+      }
+      case 'resume':
+        obj.stopped = false; obj.since = now;
+        return 0;
+      case 'end':
+        obj.began = false;
+        return 0;
+      default:
+        this.reportUnsupported(`IrReceiver.${method}`);
         return 0;
     }
   }
@@ -7420,6 +7474,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     // Wire (I2C): real transactions against the devices wired to this board's SDA/SCL
     if (obj.__wire) return this.invokeWire(obj, method, args);
+    if (obj.__ir) return this.invokeIr(obj, method, args);
     if (obj.__eeprom) return this.invokeEeprom(method, args);
     // SPI.h: the simulator has no generic SPI bus for user code (SD has its own). Configuration calls do nothing; a transfer would read back 0, so say so.
     if (obj.__spi) {
