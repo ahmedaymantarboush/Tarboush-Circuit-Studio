@@ -498,6 +498,9 @@
       "owner": "circuit-simulation",
       "evidence": "docs/validation/pca9685.md",
       "nextStep": "Add the LED0 to LED15, A0 to A5 and OE pins to the catalog part, then drive them from the PWM registers (counter, ON and OFF times, full ON and OFF, INVRT, OUTDRV, OE) and model the RESTART logic and the 500 us oscillator start.",
+      "added": "2026-11-28"
+    },
+    {
       "id": "at24c256-model-limits",
       "area": "simulation",
       "summary": "The AT24C256 model is the memory and the bus protocol of the AT24C128/256 sheet. The catalog part has no A0, A1 or WP pin, so the address is 0x50 and writes are always allowed. The EEPROM contents are not kept when the project is closed, the erased value (0xFF) and several corner cases are not in the sheet, and the part is the older AT24C256, not the AT24C256C. The write cycle is 20 ms below 2.5 V (the sheet's 1.8 V column) and 10 ms from 2.5 V (its 2.5 V and 5 V columns); the 5 ms of process letter B parts is not modelled.",

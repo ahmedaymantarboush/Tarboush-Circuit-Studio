@@ -28,3 +28,22 @@ describe('image ledger: brand assets of unknown origin', () => {
     expect(fs.readFileSync(path.join(realRoot, 'docs/ledgers/images.json'), 'utf8')).toBe(realBefore);
   });
 });
+
+describe('ledger JSON: no object repeats a key', () => {
+  it('the committed ledgers have no duplicate keys, and a lost entry separator is caught (on a copy)', () => {
+    const fresh = copiedRoot();
+    try {
+    const run = () => runScript(fresh, 'check-ledgers.mjs');
+    expect(run().status).toBe(0);
+    const gp = path.join(fresh, 'docs/ledgers/known-gaps.json');
+    const text = fs.readFileSync(gp, 'utf8');
+    const broken = text.replace(/\n      "added": "[^"]*"\n    \},\n    \{\n/, '\n');
+    expect(broken).not.toBe(text);
+    expect(() => JSON.parse(broken)).not.toThrow();
+    fs.writeFileSync(gp, broken);
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/known-gaps\.json: duplicate key "id" in \.entries\[\d+\]/);
+    } finally { removeRoot(fresh); }
+  });
+});

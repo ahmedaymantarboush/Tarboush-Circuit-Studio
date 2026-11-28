@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { validateKnownGaps } from './known-gaps.mjs';
+import { findDuplicateKeys } from './json-dupkeys.mjs';
 
 import { repoRoot as root } from './repo-root.mjs';
 const read = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
 const errors = [];
 const err = (m) => errors.push(m);
+// a repeated key inside one object (a lost "}, {" between entries) is silently dropped by JSON.parse
+for (const f of fs.readdirSync(path.join(root, 'docs/ledgers')).filter((x) => x.endsWith('.json'))) for (const m of findDuplicateKeys(fs.readFileSync(path.join(root, 'docs/ledgers', f), 'utf8'))) err(`docs/ledgers/${f}: ${m}`);
 
 export const ACCURACY = ['vendor-model', 'generic-model', 'ideal', 'visual-only'];
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|ico|icns|avif)$/i;
