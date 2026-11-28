@@ -99,7 +99,7 @@ if [ "$ENGINE" = 1 ]; then
 fi
 
 if [ "$PACKAGE" = 1 ]; then
-  step "Build the Mac app (.dmg and .zip, unsigned)"
+  step "Build the Mac app (.dmg and .zip, unsigned, WITHOUT the ESP32 engine; the web app has the engine)"
   node scripts/package-mac.mjs || fail "packaging failed"
   echo; echo "DONE. Files are in $ROOT/release/desktop"
   echo "To open an unsigned app the first time: right-click the app, choose Open, then Open again."

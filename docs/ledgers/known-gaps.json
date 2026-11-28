@@ -557,6 +557,17 @@
       "evidence": "docs/notes/xtensa-peripheral-map.md",
       "nextStep": "Land the mapping in docs/notes/xtensa-peripheral-map.md: UART first (route the console byte transport, learn the baud and pads, then part models; the uartPad spike covers edge synthesis), then an I2C spike (mid-batch ACK through the batch-wise advance is unresolved); SPI, camera and ADC inject need an owner decision on a local engine ABI hook.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "package-engine-redistribution",
+      "area": "packaging",
+      "summary": "The packaged desktop/Mac app is built WITHOUT the ESP32/ESP32-S3 engine and mask ROMs. Shipping them inside the app would redistribute MIT and Apache-2.0 material without their copyright and license notices. The web and local-build path fetches them onto the user's own machine and is not affected.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "integration",
+      "evidence": "scripts/package-mac.mjs",
+      "nextStep": "Before any engine-in-package build: include the engine pin MIT LICENSE (github.com/mikroverk/esp32sim at the pinned commit) and the ROM release Apache-2.0 LICENSE (espressif/esp-rom-elfs, pinned release) in the app, check whether the ROM release has a NOTICE file, account for the licenses of Rust dependencies linked into the engine binary, and use an explicit resource allowlist instead of the whole vendor folder. Security re-review before enabling.",
+      "added": "2026-11-29"
     }
   ]
 }

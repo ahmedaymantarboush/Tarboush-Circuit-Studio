@@ -60,14 +60,6 @@
         "filter": [
           "*.mjs"
         ]
-      },
-      {
-        "from": "vendor/esp32sim",
-        "to": "vendor/esp32sim"
-      },
-      {
-        "from": "../engines/esp32sim/pin.json",
-        "to": "engines/esp32sim/pin.json"
       }
     ],
     "artifactName": "TarboushCircuitStudio-${version}-${os}-${arch}.${ext}",

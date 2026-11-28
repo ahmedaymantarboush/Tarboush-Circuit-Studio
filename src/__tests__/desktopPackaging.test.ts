@@ -23,16 +23,15 @@ describe('desktop package file list', () => {
     expect(pkg.build.files).toContain('main.cjs'); expect(pkg.build.files).toContain('preload.cjs');
     expect(fs.existsSync(path.join(desktop, pkg.build.afterPack))).toBe(true);
   });
-  it('bundles the engine folder and the pin as resources, and main.cjs reads them from resources when packaged', () => {
-    const to = (pkg.build.extraResources as Array<{ from: string; to: string }>).map((r) => `${r.from}=>${r.to}`);
-    expect(to).toContain('vendor/esp32sim=>vendor/esp32sim');
-    expect(to).toContain('../engines/esp32sim/pin.json=>engines/esp32sim/pin.json');
-    const main = fs.readFileSync(path.join(desktop, 'main.cjs'), 'utf8');
-    expect(main).toMatch(/app\.isPackaged \? path\.join\(process\.resourcesPath, 'vendor', 'esp32sim'\)/);
-    expect(main).toMatch(/app\.isPackaged \? path\.join\(process\.resourcesPath, 'engines', 'esp32sim', 'pin\.json'\)/);
+  it('does NOT redistribute the engine or ROMs in the package, and main.cjs still reads them from resources only if present', () => {
+    const res = JSON.stringify(pkg.build.extraResources);
+    expect(res).not.toMatch(/esp32sim/i);
+    expect(res).not.toMatch(/vendor/);
+    expect(JSON.stringify(pkg.build.files)).not.toMatch(/vendor|esp32sim\/|\.elf|\.wasm/);
   });
-  it('package:mac needs the engine and the dist target builds an unsigned, ad-hoc signed mac app', () => {
-    expect(fs.readFileSync(path.join(root, 'scripts', 'package-mac.mjs'), 'utf8')).toMatch(/installStatus/);
+  it('package:mac is an announced engine-free build and the dist target builds an unsigned, ad-hoc signed mac app', () => {
+    expect(fs.readFileSync(path.join(root, 'scripts', 'package-mac.mjs'), 'utf8')).toMatch(/engine-free build/);
+    expect(fs.readFileSync(path.join(root, 'scripts', 'package-mac.mjs'), 'utf8')).not.toMatch(/installStatus/);
     expect(pkg.build.mac.identity).toBeNull();
     expect(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts['package:mac']).toBe('node scripts/package-mac.mjs');
   });
