@@ -1,7 +1,7 @@
 // Xtensa pins-to-solver glue, rebased onto develop abf8b66 (Security items 1-5 and QA1 items 1-4 on 88bee51f):
-// ledger entry, threshold-chip plumbing and pin-list wiring tests. Develop already lands the S3 ROM channel (456a92b)
-// and the unavailable-ROM notice (49f497e): workerPool transports the desktop-pinned ROM and engineSelect admits merged
-// images, so the S3 is served while its ROM is present. The classic ESP32 has no ROM channel yet and stays unserved.
+// ledger entry, threshold-chip plumbing and pin-list wiring tests. The ROM channel serves both Xtensa chips
+// (S3 and classic): workerPool transports the desktop-pinned ROM and engineSelect admits merged images, so a
+// kind is served while its ROM is present and STOPPED without it (design section 4).
 // Deterministic fakes only; no real firmware (the GPIO-blink image is an open ledger gap, see sources.json).
 // Generic-model; Linux only, Windows and macOS UNVERIFIED.
 import { describe, expect, it, afterEach, vi } from 'vitest';
@@ -43,13 +43,14 @@ function goodWasm(): Uint8Array {
 }
 
 const ROM_BYTES = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1, 2, 3, 4]);
+const CLASSIC_ROM = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 5, 6, 7, 8]);
 const fw = { format: 'bin', fileName: 'app.bin', bytes: [1, 2, 3, 4], baseAddress: 0, entryPoint: 0, totalBytes: 4, blocks: [{ address: 0, data: [1, 2, 3, 4] }] };
 const board = (kind: string, over: Partial<TcsBoard> = {}): TcsBoard => ({ id: 'b1', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [], firmwareBinary: fw, ...over } as any);
 const INSTALLED = { installed: true, commit: 'b27f72a', accuracyLabel: 'generic-model' };
-afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); });
+afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); setEsp32simRom('esp32', null); });
 
 describe('Xtensa pins plumbing and ROM-aware selection', () => {
-  it('selector: S3 is served only while its ROM is present; classic stays off (no ROM channel yet); C3 unchanged', () => {
+  it('selector: each Xtensa kind is served only while its own ROM is present, and is stopped without it; C3 unchanged', () => {
     setEsp32simStatus(INSTALLED);
     expect(chooseEsp32Engine(board('esp32-c3'), getBoardDefinition('esp32-c3'))).toBe('esp32sim');
     // S3 without a ROM: STOPPED (design section 4), and the reason is worded for the loud Sim notice
@@ -59,8 +60,11 @@ describe('Xtensa pins plumbing and ROM-aware selection', () => {
     setEsp32simRom('esp32s3', ROM_BYTES);
     expect(chooseEsp32Engine(board('esp32-s3'), getBoardDefinition('esp32-s3'))).toBe('esp32sim');
     expect(esp32RomFallbackReason('esp32-s3')).toBeNull();
-    // Classic ESP32 has no ROM channel on main yet, so it stays unserved even with the S3 ROM present
-    expect(chooseEsp32Engine(board('esp32-devkit-v1'), getBoardDefinition('esp32-devkit-v1'))).toBe('generic-hex');
+    // Classic ESP32 has its own ROM channel now: stopped without its ROM, served with it
+    expect(chooseEsp32Engine(board('esp32-devkit-v1'), getBoardDefinition('esp32-devkit-v1'))).toBe('stopped');
+    expect(esp32RomFallbackReason('esp32-devkit-v1')).toMatch(/classic ESP32 ROM/);
+    setEsp32simRom('esp32', ROM_BYTES);
+    expect(chooseEsp32Engine(board('esp32-devkit-v1'), getBoardDefinition('esp32-devkit-v1'))).toBe('esp32sim');
     expect(esp32RomFallbackReason('esp32-devkit-v1')).toBeNull();
   });
 
@@ -124,14 +128,15 @@ describe('Xtensa pins plumbing and ROM-aware selection', () => {
     held.pinsFor = undefined; held.romFor = undefined;
     const okR = (data: unknown) => ({ ok: true, data });
     const deps = {
-      api: { status: async () => okR({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => okR({ wasm: goodWasm() }), romS3: async () => okR({ rom: ROM_BYTES }) },
+      api: { status: async () => okR({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => okR({ wasm: goodWasm() }), romS3: async () => okR({ rom: ROM_BYTES }), romClassic: async () => okR({ rom: CLASSIC_ROM }) },
       slots: new WorkerSlots(4), createPort: () => ({ postMessage() {}, onmessage: null, onerror: null }),
       createFallback: () => { throw new Error('unused'); },
     } as never;
     expect(await activateEsp32sim(deps)).toBe('active');
-    // ROM channel, no bypass: the pool gets the desktop-supplied S3 ROM through romFor; classic gets nothing (no channel yet)
+    // ROM channel, no bypass: the pool gets the desktop-supplied ROM for each Xtensa kind through romFor
     expect(held.romFor!('esp32-s3')).toEqual(ROM_BYTES);
-    expect(held.romFor!('esp32-devkit-v1')).toBeNull();
+    expect(held.romFor!('esp32-devkit-v1')).toEqual(CLASSIC_ROM);
+    expect(held.romFor!('esp32-c3')).toBeNull(); // the C3 needs no ROM
     expect(held.pinsFor).toBeDefined();
     const classic = held.pinsFor!(null as never, { kind: 'esp32-devkit-v1' } as BoardDefinition);
     expect(classic.outputPins).toContain(2);

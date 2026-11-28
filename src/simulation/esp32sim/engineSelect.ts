@@ -18,16 +18,19 @@ export type Esp32simFactory = (board: TcsBoard, def: BoardDefinition, callbacks:
 const SUPPORTED_KINDS = new Set(['esp32-c3', 'esp32-c3-supermini']);
 
 /** Kinds that also need the pinned chip ROM (Xtensa, booted through the mask ROM from a merged flash image). */
-const ROM_KINDS: Readonly<Record<string, 'esp32s3'>> = { 'esp32-s3': 'esp32s3' };
-const roms: { esp32s3: Uint8Array | null } = { esp32s3: null };
-/** The desktop-verified mask ROM bytes for a chip, or null. Only esp32s3 is served today. */
-export function setEsp32simRom(chip: 'esp32s3', bytes: Uint8Array | null): void { if (chip === 'esp32s3') roms.esp32s3 = bytes instanceof Uint8Array && bytes.length > 0 ? bytes : null; }
-export function getEsp32simRom(chip: string): Uint8Array | null { return chip === 'esp32s3' ? roms.esp32s3 : null; }
-export function romChipFor(kind: string): 'esp32s3' | null { return Object.prototype.hasOwnProperty.call(ROM_KINDS, kind) ? ROM_KINDS[kind] : null; }
-/** Why the ROM is absent, kept only to word the Sim notice. 'old-desktop': the bridge has no ROM call. 'missing': the call failed or returned nothing usable. */
+export type RomChip = 'esp32s3' | 'esp32';
+const ROM_KINDS: Readonly<Record<string, RomChip>> = { 'esp32-s3': 'esp32s3', 'esp32-devkit-v1': 'esp32' };
+const roms: Record<RomChip, Uint8Array | null> = { esp32s3: null, esp32: null };
+/** Display name per chip, for notices and reasons. */
+const CHIP_LABEL: Record<RomChip, string> = { esp32s3: 'ESP32-S3', esp32: 'classic ESP32' };
+/** The desktop-verified mask ROM bytes for a chip, or null. Kept only as bytes, only for a known chip. */
+export function setEsp32simRom(chip: RomChip, bytes: Uint8Array | null): void { if (chip === 'esp32s3' || chip === 'esp32') roms[chip] = bytes instanceof Uint8Array && bytes.length > 0 ? bytes : null; }
+export function getEsp32simRom(chip: string): Uint8Array | null { return chip === 'esp32s3' || chip === 'esp32' ? roms[chip] : null; }
+export function romChipFor(kind: string): RomChip | null { return Object.prototype.hasOwnProperty.call(ROM_KINDS, kind) ? ROM_KINDS[kind] : null; }
+/** Why a ROM is absent, per chip, kept only to word the Sim notice. 'old-desktop': the bridge has no ROM call. 'missing': the call failed or returned nothing usable. */
 export type RomIssue = 'missing' | 'old-desktop';
-let romIssue: RomIssue = 'missing';
-export function setEsp32simRomIssue(i: RomIssue): void { romIssue = i === 'old-desktop' ? 'old-desktop' : 'missing'; }
+const romIssues: Record<RomChip, RomIssue> = { esp32s3: 'missing', esp32: 'missing' };
+export function setEsp32simRomIssue(chip: RomChip, i: RomIssue): void { romIssues[chip] = i === 'old-desktop' ? 'old-desktop' : 'missing'; }
 const kindServed = (kind: string): boolean => {
   if (SUPPORTED_KINDS.has(kind)) return true;
   const chip = romChipFor(kind);
@@ -57,12 +60,12 @@ export function chooseEsp32Engine(board: TcsBoard, def: BoardDefinition): Esp32E
   return 'generic-hex';
 }
 
-/** Fixed words (no host data) for an S3 image loaded while the engine is installed but its ROM is not; null when this does not apply. */
+/** Fixed words (no host data) for a ROM-kind image loaded while the engine is installed but its ROM is not; null when this does not apply. */
 export function esp32RomFallbackReason(kind: string): string | null {
   if (!status.installed || romChipFor(kind) === null || SUPPORTED_KINDS.has(kind)) return null;
   const chip = romChipFor(kind);
   if (chip === null || getEsp32simRom(chip) !== null) return null;
-  return romIssue === 'old-desktop' ? 'this desktop build cannot supply the ESP32-S3 ROM' : 'the pinned ESP32-S3 ROM is missing or failed its check';
+  return romIssues[chip] === 'old-desktop' ? `this desktop build cannot supply the ${CHIP_LABEL[chip]} ROM` : `the pinned ${CHIP_LABEL[chip]} ROM is missing or failed its check`;
 }
 /** One Sim notice when the engine was chosen for a ROM kind but its runner could not start. Never throws; fixed words, no host data. */
 export function noticeEsp32StartStopped(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {
@@ -72,7 +75,8 @@ export function noticeEsp32StartStopped(board: TcsBoard, def: BoardDefinition, c
 /** One Sim notice when the S3 image is stopped for lack of the ROM. Never throws. */
 export function noticeEsp32RomStopped(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {
   const why = esp32RomFallbackReason(def.kind);
-  if (why) notice({ board, callbacks }, 'esp32sim engine stopped for the ESP32-S3: its ROM is unavailable, so this board is stopped and the image does not run', why);
+  const chip = romChipFor(def.kind);
+  if (why && chip) notice({ board, callbacks }, `esp32sim engine stopped for the ${CHIP_LABEL[chip]}: its ROM is unavailable, so this board is stopped and the image does not run`, why);
 }
 
 /** Records on a runner which engine it is, kind and words together, unless the runner already says. */
