@@ -477,6 +477,17 @@
       "evidence": "docs/validation/mcp4725.md",
       "nextStep": "Add the A0 pin to the catalog part (A0 to VDD gives 0x61), persist the EEPROM contents in the project, and settle the UNVERIFIED choices against a bench or a source that states them.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "pca9685-model-limits",
+      "area": "simulation",
+      "summary": "The PCA9685 model is the I2C register side only (NXP Rev. 4): MODE1, MODE2, sub call, All Call and LED registers, ALL_LED, PRE_SCALE, auto increment, software reset. The catalog part has no LED0 to LED15, A0 to A5 or OE pins, so no PWM output exists and a servo or LED cannot be connected; the PWM counter, oscillator start time, RESTART logic, output change on STOP, OCH, INVRT and OUTNE are not simulated.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/pca9685.md",
+      "nextStep": "Add the LED0 to LED15, A0 to A5 and OE pins to the catalog part, then drive them from the PWM registers (counter, ON and OFF times, full ON and OFF, INVRT, OUTDRV, OE) and model the RESTART logic and the 500 us oscillator start.",
+      "added": "2026-11-28"
     }
   ]
 }
