@@ -29,7 +29,7 @@ describe('accuracyOf reads the validation card', () => {
     expect(n).toBeGreaterThan(30);
     expect(accuracyOf('dht11')).toBe('ideal');
     expect(accuracyOf('ds18b20')).toBe('visual-only');
-    expect(accuracyOf('ads1115')).toBe('visual-only');
+    expect(accuracyOf('max30102')).toBe('visual-only');
     expect(accuracyOf('power-gnd')).toBe('unvalidated'); // electrical, solved, no card yet
     expect(accuracyOf('no-such-part')).toBe('unvalidated');
   });
