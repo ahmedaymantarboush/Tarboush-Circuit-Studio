@@ -963,16 +963,23 @@ export function solveCircuitElectricalNetwork(
 
   // 74HC595 outputs: the engine decides each pin's logic level from the shift/storage registers (keys `${id}:QA`..`QH`, `QH*`);
   // the solver drives it as an ideal source at the part's own VCC (high) or 0 V (low). Output impedance is not modelled.
-  const logicOutList: Array<{ label: string; nVcc: number; high: boolean }> = [];
+  const logicOutList: Array<{ label: string; nVcc: number; nGnd: number; high: boolean }> = [];
+  // CD4017 (onsemi MC14017B): Q0..Q9 and Cout the same way, high at the part's VDD.
+  const ENGINE_LOGIC: Record<string, { vcc: string; gnd: string; pins: string[] }> = {
+    'ic-74hc595': { vcc: 'VCC', gnd: 'GND', pins: ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QH*'] },
+    'ic-cd4017': { vcc: 'VDD', gnd: 'VSS', pins: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9', 'CO'] },
+  };
   for (const { comp } of compMap.values()) {
-    if (comp.kind !== 'ic-74hc595') continue;
-    const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
-    for (const pin of ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QH*']) {
+    const spec = ENGINE_LOGIC[comp.kind];
+    if (!spec) continue;
+    const nVcc = getNetIdx(pinEndpointKey(comp.id, spec.vcc));
+    const nGnd = getNetIdx(pinEndpointKey(comp.id, spec.gnd));
+    for (const pin of spec.pins) {
       const drv = mcuPinDrives[`${comp.id}:${pin}`];
       if (!drv || drv.mode !== 'output') continue;
       const label = `${comp.id}:${pin}`;
       voltageSources.push({ nodePos: getNetIdx(pinEndpointKey(comp.id, pin)), voltage: drv.digitalHigh ? 5 : 0, label, ownerId: comp.id });
-      logicOutList.push({ label, nVcc, high: drv.digitalHigh });
+      logicOutList.push({ label, nVcc, nGnd, high: drv.digitalHigh });
     }
   }
 
@@ -1676,7 +1683,7 @@ export function solveCircuitElectricalNetwork(
     }
     for (const o of logicOutList) {
       const k = sourceList.findIndex((x) => x.label === o.label);
-      if (k >= 0) sourceList[k].voltage = o.high ? Math.max(0, nodeV[o.nVcc] || 0) : 0;
+      if (k >= 0) sourceList[k].voltage = o.high ? Math.max(0, nodeV[o.nVcc] || 0) : Math.max(0, nodeV[o.nGnd] || 0); // low is the part's own ground pin, high its supply pin (both against the circuit ground)
     }
 
     // Stamp independent voltage sources as MNA branch rows: v(node) = V, unknown = branch current.
@@ -2887,7 +2894,7 @@ export function solveCircuitElectricalNetwork(
         }
       } else if (vDiff > 1.5) totalCurrentMa += 12;
     } else if (def.behavior === 'logic-gate' && comp.kind !== 'uln2003a') {
-      // 74HC00/04/08/32/86: the real outputs are solved above; this reports the levels. Other logic-gate parts (CD4017, CD74HC4067) have no model.
+      // 74HC00/04/08/32/86: the real outputs are solved above; this reports the levels. The CD4017 outputs come from the engine (counter state), the CD74HC4067 has no model.
       const gndV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
       const vccV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'VCC'))];
       if (GATE_FN[String(props.gateType ?? '')] && vccV - gndV >= HC_VCC_MIN) {

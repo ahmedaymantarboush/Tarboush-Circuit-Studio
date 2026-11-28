@@ -56,6 +56,8 @@ export class SimulationEngine {
   }
   /** 74HC595 state per part id: sr is the shift register, latch the storage register (bit 0 = QA). Powers up cleared. */
   private shiftRegs = new Map<string, { sr: number; latch: number }>();
+  /** CD4017 counters: the count (0 to 9) and the last clock level seen (undefined until the first sample). */
+  private cd4017s = new Map<string, { n: number; clk: boolean | undefined; ce: boolean | undefined }>();
   private i2c = new Map<string, I2cBusFactory>();
   private spi = new Map<string, SpiBusFactory>();
   private i2s = new Map<string, I2sRouter>();
@@ -120,6 +122,7 @@ export class SimulationEngine {
   private initRunners(): void {
     this.runners.clear();
     this.shiftRegs.clear();
+    this.cd4017s.clear();
     this.driveLevels.clear();
     this.boardLeds = {};
     for (const board of this.project.boards) this.createRunner(board);
@@ -342,7 +345,8 @@ export class SimulationEngine {
           if (!pin) return;
           const net = this.nets();
           const pinNet = net(board.id, pin.id);
-          this.driveLevels.set(pinNet, { board: board.id, high }); // the level the sketch last wrote on this net (the solver telemetry lags by a frame)
+          this.driveLevels.set(pinNet, { board: board.id, high, volts: high ? def.operatingVoltage : 0 }); // the level the sketch last wrote on this net (the solver telemetry lags by a frame)
+          this.cd4017PinWrite(pinNet);
           for (const r of this.project.components) {
             if (r.kind !== 'ic-74hc595') continue;
             const st = this.shiftRegState(r.id);
@@ -366,7 +370,7 @@ export class SimulationEngine {
   }
 
   /** Level each board's sketch last wrote per net. Keyed by net; the board is kept so a board reset drops only its own writes. */
-  private driveLevels = new Map<string, { board: string; high: boolean }>();
+  private driveLevels = new Map<string, { board: string; high: boolean; volts?: number }>();
   private boardLeds: Record<string, boolean> = {};
   private netsCache?: { project: TcsProject; wires: unknown; wireCount: number; net: ReturnType<typeof buildNets> };
   /** Net lookup for the current project, rebuilt only when the project or its wires change (it runs on every GPIO edge). */
@@ -400,6 +404,102 @@ export class SimulationEngine {
     return v('SRCLR') < 0.3 * v('VCC');
   }
 
+  /**
+   * CD4017 (onsemi MC14017B). Input levels are VIL max / VIH min from the DC table at 5, 10 and 15 V (1.5/3.5, 3/7, 4/11 V), as a fraction of VDD
+   * interpolated between those supplies and held outside them; the band between is undefined on silicon, so the previous level is kept.
+   */
+  private cd4017Level(volts: number, vdd: number, prev: boolean | undefined): boolean {
+    const at = (a: number, b: number, c: number): number => (vdd <= 5 ? a : vdd >= 15 ? c : vdd <= 10 ? a + ((b - a) * (vdd - 5)) / 5 : b + ((c - b) * (vdd - 10)) / 5);
+    const vil = at(0.3, 0.3, 4 / 15) * vdd;
+    const vih = at(0.7, 0.7, 11 / 15) * vdd;
+    if (volts >= vih) return true;
+    if (volts <= vil) return false;
+    return prev ?? false;
+  }
+
+  private cd4017Supply(id: string): number {
+    const v = (p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
+    return v('VDD') - v('VSS');
+  }
+
+  /** Supply range 3 V to 18 V (sheet). */
+  private cd4017Powered(id: string): boolean {
+    const vdd = this.cd4017Supply(id);
+    return vdd >= 3 && vdd <= 18;
+  }
+
+  /** One input right now: the level a GPIO just wrote on that net if one drives it, else the last solved voltage. */
+  private cd4017In(id: string, pin: string, prev: boolean | undefined): boolean {
+    const net = this.nets()(id, pin);
+    const w = this.driveLevels.get(net);
+    const v = (p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
+    // A board pin drives its own logic voltage (a 5 V pin on a 10 V part is below VIH): judge that voltage, not the bare "high".
+    if (w !== undefined) return w.volts === undefined ? w.high : this.cd4017Level(w.volts - v('VSS'), this.cd4017Supply(id), prev);
+    return this.cd4017Level(v(pin) - v('VSS'), this.cd4017Supply(id), prev);
+  }
+
+  private cd4017State(id: string) {
+    let st = this.cd4017s.get(id);
+    if (!st) { st = { n: 0, clk: undefined, ce: undefined }; this.cd4017s.set(id, st); }
+    return st;
+  }
+
+  /** A GPIO wrote a level on `pinNet`: apply it to every CD4017 whose CLK, RESET or CLOCK ENABLE sits on that net (exact edges, none lost between frames). */
+  private cd4017PinWrite(pinNet: string): void {
+    const net = this.nets();
+    for (const r of this.project.components) {
+      if (r.kind !== 'ic-cd4017') continue;
+      const st = this.cd4017State(r.id);
+      if (!this.cd4017Powered(r.id)) continue;
+      if (net(r.id, 'RST') === pinNet && this.cd4017In(r.id, 'RST', undefined)) st.n = 0; // RESET is asynchronous: Q0 at once
+      if (net(r.id, 'CLK_EN') === pinNet) {
+        // Truth table, last row: CLOCK high and CLOCK ENABLE falling advances the count, like a rising clock edge with enable low.
+        const ce = this.cd4017In(r.id, 'CLK_EN', st.ce);
+        const fell = st.ce === true && !ce;
+        st.ce = ce;
+        if (fell && st.clk === true && !this.cd4017In(r.id, 'RST', undefined)) st.n = (st.n + 1) % 10;
+      }
+      if (net(r.id, 'CLK') === pinNet) {
+        const level = this.cd4017In(r.id, 'CLK', st.clk); // the pin's voltage against this part's input levels, not the bare write
+        const rising = level && st.clk !== true;
+        st.clk = level;
+        const ce = this.cd4017In(r.id, 'CLK_EN', st.ce);
+        st.ce = ce;
+        if (rising && !this.cd4017In(r.id, 'RST', undefined) && !ce) st.n = (st.n + 1) % 10;
+      }
+    }
+  }
+
+  /** Once per frame: counters whose pins are driven by the solved circuit (no GPIO on the net) count the rising clock edge seen since the last frame (one at most). */
+  private cd4017Sample(): void {
+    for (const r of this.project.components) {
+      if (r.kind !== 'ic-cd4017') continue;
+      const st = this.cd4017State(r.id);
+      if (!this.cd4017Powered(r.id)) { st.n = 0; st.clk = undefined; continue; } // power lost: the count is lost
+      const rst = this.cd4017In(r.id, 'RST', false);
+      const ce = this.cd4017In(r.id, 'CLK_EN', st.ce);
+      const clk = this.cd4017In(r.id, 'CLK', st.clk);
+      const rose = st.clk === false && clk && !ce; // rising CLOCK with CLOCK ENABLE low
+      const fell = st.ce === true && !ce && clk && st.clk === true; // CLOCK ENABLE falling while CLOCK is high (truth table, last row); one count per frame at most
+      if (rst) st.n = 0;
+      else if (rose || fell) st.n = (st.n + 1) % 10;
+      st.clk = clk;
+      st.ce = ce;
+    }
+  }
+
+  /** Q0..Q9 follow the count and Cout is high for counts 0 to 4 (sheet truth table). An unpowered part drives nothing. */
+  private cd4017Drives(): McuRuntimePinMap {
+    const drives: McuRuntimePinMap = {};
+    for (const r of this.project.components) {
+      if (r.kind !== 'ic-cd4017' || !this.cd4017Powered(r.id)) continue;
+      const st = this.cd4017State(r.id);
+      for (let i = 0; i < 10; i++) drives[`${r.id}:Q${i}`] = { mode: 'output', digitalHigh: st.n === i, pwmDuty: 0 };
+      drives[`${r.id}:CO`] = { mode: 'output', digitalHigh: st.n < 5, pwmDuty: 0 };
+    }
+    return drives;
+  }
+
   /** Output drives for every 74HC595: QA..QH follow the storage register, QH' follows the shift register, OE high floats them. */
   /** Pins that I2C devices drive (MPU-6050 INT). Only components that have the pin and sit on a board's bus appear. */
   private i2cPinDrives(): McuRuntimePinMap {
@@ -425,6 +525,7 @@ export class SimulationEngine {
       }
       drives[`${r.id}:QH*`] = { mode: 'output', digitalHigh: ((st.sr >> 7) & 1) === 1, pwmDuty: 0 };
     }
+    Object.assign(drives, this.cd4017Drives()); // the CD4017 counters ride with the other logic ICs that the engine decides per pin
     return drives;
   }
 
@@ -519,6 +620,7 @@ export class SimulationEngine {
 
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
+    this.cd4017Sample();
     for (const f of this.i2c.values()) {
       f.tick(dtMs);
       for (const d of f.displays()) {

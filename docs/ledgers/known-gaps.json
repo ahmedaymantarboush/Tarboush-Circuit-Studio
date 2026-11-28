@@ -315,12 +315,12 @@
     {
       "id": "cd4017-no-model",
       "area": "ic-cd4017",
-      "summary": "The CD4017 has no behaviour: no counter, no decoded outputs, no carry. A circuit using it gets nothing from the part.",
+      "summary": "The CD4017 counts rising clock edges with CLOCK ENABLE and RESET, drives Q0..Q9 and Cout as net voltages, and checks the 3 to 18 V supply and the sheet input levels. Left out: output impedance, propagation delay, maximum clock frequency, and a clock from another part faster than one edge per frame.",
       "severity": "medium",
-      "status": "open",
+      "status": "mitigated",
       "owner": "circuit-simulation",
       "evidence": "docs/validation/ic-cd4017.md",
-      "nextStep": "Add a clocked decade counter: clock edges per frame, RESET and CLOCK ENABLE, ten outputs as sources like the 74HC gates; tests first.",
+      "nextStep": "If a circuit needs a fast clock from another part, count edges inside the solver step (sub-frame) instead of once per frame.",
       "added": "2026-11-26"
     },
     {
