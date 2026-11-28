@@ -603,6 +603,14 @@
       "notes": "Link from the catalog entry for mcp23017, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
+      "name": "Microchip MCP23017/MCP23S17 datasheet DS20001952D (opened 2026-11-28)",
+      "url": "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP23017-Data-Sheet-DS20001952.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened for the MCP23017 validation card: register maps (Tables 3-2, 3-3, 3-5), byte and sequential mode, IOCON, GPIO and OLAT, GPPU, input levels. Referenced, not copied."
+    },
+    {
       "name": "MCP2515 datasheet link (catalog, not opened)",
       "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/MCP2515-Stand-Alone-CAN-Controller-with-SPI-20001801J.pdf",
       "licence": "proprietary-own",
