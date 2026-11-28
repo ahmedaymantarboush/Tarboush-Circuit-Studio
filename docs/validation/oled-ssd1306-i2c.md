@@ -32,6 +32,7 @@ Register-level I2C display controller in `src/simulation/devices/i2c.ts` (class 
 
 ## Known limits
 
+- Supply loss: the model retains its configuration registers when the supply drops and returns (powered() only gates the bus), so the real part's power-on reset is not modelled. Ledger entry `i2c-models-keep-state-across-supply-loss`.
 - No SPI or 8-bit parallel interface, no scrolling commands, no charge-pump timing, no panel contrast or burn-in modelling; contrast is stored but does not change the drawn pixels.
 - A 128x32 or 64x32 panel is a different catalog entry or unsupported; only the 128x64 layout is modelled.
 - SA0 is not wired in the catalog part: the address is fixed at 0x3C unless the part property is changed.

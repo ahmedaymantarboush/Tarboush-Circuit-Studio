@@ -36,6 +36,7 @@ the sensor's D9..D2). Art and geometry by Frontend (p0/art-ov2640).
 
 ## Known limits
 
+- Supply loss: the model retains its configuration registers when the supply drops and returns (powered() only gates the bus), so the real part's power-on reset is not modelled. Ledger entry `i2c-models-keep-state-across-supply-loss`.
 - Register file is minimal (ID registers + generic storage); sensor tuning registers do not change images.
 - DVP signaling is modeled at the driver level (config-vs-wiring), not per-pixel clocks.
 - The 24-pin FPC form (as on ESP32-CAM boards) is a different footprint, not drawn here.

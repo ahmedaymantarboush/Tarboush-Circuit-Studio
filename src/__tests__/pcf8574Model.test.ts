@@ -38,6 +38,12 @@ describe('Pcf8574 device', () => {
     d.powered(); on = false; d.powered(); on = true; d.powered();
     expect(d.portLatch()).toBe(0xff);
   });
+  it('a supply loss on an idle bus (no transaction, one tick) returns the latch to all ones', () => {
+    let on = true; const d = mk(() => 5, () => on);
+    d.powered(); d.write([0x00]); expect(d.portLatch()).toBe(0x00);
+    on = false; d.tick(); on = true; d.tick();
+    expect(d.portLatch()).toBe(0xff);
+  });
   it('an unpowered part does not answer an address probe', () => {
     expect(new I2cBus([mk(() => 5, () => false)]).probe(0x20)).toBe(false);
     expect(new I2cBus([mk()]).probe(0x20)).toBe(true);

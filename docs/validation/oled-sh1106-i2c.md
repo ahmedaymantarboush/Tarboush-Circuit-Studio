@@ -33,6 +33,7 @@ Register-level I2C display controller in `src/simulation/devices/i2c.ts` (class 
 
 ## Known limits
 
+- Supply loss: the model retains its configuration registers when the supply drops and returns (powered() only gates the bus), so the real part's power-on reset is not modelled. Ledger entry `i2c-models-keep-state-across-supply-loss`.
 - No charge-pump model (contrast/brightness uniform), no scrolling commands, no charge-pump vs external VCC distinction.
 - Frame timing is per-transaction, not the panel's real refresh; no I2C clock-stretch or NACK timing.
 - Partial-panel variants (SH1107, 64x128) not covered.
