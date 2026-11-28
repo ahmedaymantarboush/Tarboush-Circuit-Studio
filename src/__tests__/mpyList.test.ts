@@ -180,7 +180,7 @@ describe('forms that must not silently change (expected output is real python3 o
   it('case 6', () => { expect(run("a = [1,2]\na *= 2\nprint(a)\nprint([1] + [2])\nprint(2 * [7])").out).toEqual(["[1, 2, 1, 2]", "[1, 2]", "[7, 7]"]); });
   it('case 7', () => { expect(run("d = [3,9,2]\nprint(max(d))\nprint(min(d))\nprint(max(4, 7))").out).toEqual(["9", "2", "7"]); });
   it('case 8', () => { expect(run("l = []\nif not l:\n    print('empty')\nelse:\n    print('full')\nif l:\n    print('T')\nelse:\n    print('F')\nl.append(1)\nif l:\n    print('T')\nwhile l:\n    l.pop()\nprint(len(l))").out).toEqual(["empty", "F", "T", "0"]); });
-  it('case 9', () => { expect(run("print([1, 2] == [1, 2])\nprint([1, 2] != [1, 3])\nprint([[1], 2] == [[1], 2])").out).toEqual(["1", "1", "1"]); });
+  it('case 9', () => { expect(run("print([1, 2] == [1, 2])\nprint([1, 2] != [1, 3])\nprint([[1], 2] == [[1], 2])").out).toEqual(["True", "True", "True"]); });
   it('case 10', () => { expect(run("x = 5 if [] else 6\nprint(x)\nprint(1 if [0] else 2)").out).toEqual(["6", "1"]); });
   it('a comprehension is named', () => {
     expect(run('l = [1, 2]\nm = [i for i in l]\nprint(1)').notices.join('|')).toMatch(/comprehension/);
@@ -218,7 +218,7 @@ describe('list operator limits', () => {
     expect(r.notices.join('|')).toMatch(/list repeat/);
   });
   it('lists of different length are not equal (python3: False)', () => {
-    expect(run('print([1, 2] == [1, 2, 3])\nprint([1, 2, 3] == [1, 2])').out).toEqual(['0', '0']);
+    expect(run('print([1, 2] == [1, 2, 3])\nprint([1, 2, 3] == [1, 2])').out).toEqual(['False', 'False']);
   });
   it('+= past the limit is named and leaves the list; += itself doubles it', () => {
     const r = run('a = [0] * 6000\nb = [1] * 5000\na += b\nprint(len(a))');
@@ -231,9 +231,8 @@ describe('list operator limits', () => {
 describe('v4 guards', () => {
   it('bool() of a list is true/false by length and is named when it is printed or stored', () => {
     const r = run('l = []\nprint(bool(l))\nprint(bool([1]))');
-    expect(r.out).toEqual(['0', '1']);
-    expect(r.notices.join('|')).toMatch(/printed as 1 or 0/);
-    expect(run('l = []\nx = bool(l)\nprint(1)').notices.join('|')).toMatch(/bool\(\) gives 1 or 0/);
+    expect(r).toEqual({ out: ['False', 'True'], notices: [] });
+    expect(run('l = []\nx = bool(l)\nprint(x)')).toEqual({ out: ['False'], notices: [] });
   });
   it('an empty list repeated by a huge finite count is empty at once (python3: [])', () => {
     const r = run('z = [] * 1e308\nprint(len(z))\ny = 1e300 * [] \nprint(len(y))');
@@ -256,7 +255,7 @@ describe('v4 guards', () => {
   it('equality of a huge shared nested structure is refused by the budget; ordinary nested equality works (python3: True, False)', () => {
     const r = run('a = [[], [], [], [], [], [], [], [], [], []]\nb = [[], [], [], [], [], [], [], [], [], []]\nfor i in range(3):\n    a = [a, a, a, a, a, a, a, a, a, a]\n    b = [b, b, b, b, b, b, b, b, b, b]\nprint(a == b)');
     expect(r.notices.join('|')).toMatch(/list ==/);
-    expect(run('print([[1], [2, [3]]] == [[1], [2, [3]]])\nprint([[1], [2, [3]]] == [[1], [2, [4]]])').out).toEqual(['1', '0']);
+    expect(run('print([[1], [2, [3]]] == [[1], [2, [3]]])\nprint([[1], [2, [3]]] == [[1], [2, [4]]])').out).toEqual(['True', 'False']);
   });
   it('a dict or set literal is named', () => {
     expect(run("d = {'a': 1}\nprint(1)").notices.join('|')).toMatch(/dict or set literal/);

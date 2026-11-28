@@ -535,6 +535,39 @@
       "evidence": "docs/validation/boards/esp32-cam.md",
       "nextStep": "esp32-cam: add a tuple row with pin and flash facts from the board definition, then add the kind to ROM_KINDS with tests (the same pinned classic ROM applies). esp32-s2: pin an LX7 mask ROM in engines/esp32sim/pin.json first, then a tuple and a ROM kind.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "fw-mpy-not-precedence",
+      "area": "firmware",
+      "summary": "MicroPython `not` binds more tightly than a comparison here: print(not 1 == 2) prints False and print(not 1 < 2) prints True, where Python prints True and False (a silent wrong result). Found by a differential run against python3.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Parse `not` below comparisons in the MicroPython rewriter, with tests built from python3 output.",
+      "added": "2026-11-28"
+    },
+    {
+      "id": "fw-mpy-chained-comparison",
+      "area": "firmware",
+      "summary": "MicroPython chained comparisons are not evaluated as Python does: print(3 > 2 > 1) prints False, Python prints True (a silent wrong result).",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Rewrite `a < b < c` to `a < b and b < c` with b evaluated once, with tests from python3 output.",
+      "added": "2026-11-28"
+    },
+    {
+      "id": "fw-mpy-bool-identity-and-members",
+      "area": "firmware",
+      "summary": "MicroPython `is` compares by value, so `True is 1` is true here and false in Python; `True.real` prints 0 (Python 1); max() and min() of bools return the number, not True/False.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model `is` for bool versus int and attribute access on a bool, or keep as a named limit.",
+      "added": "2026-11-28"
     }
   ]
 }
