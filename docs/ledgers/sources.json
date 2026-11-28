@@ -2577,6 +2577,22 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "analogRead(pin) maps 6 and 7 to PIN_A6/PIN_A7, adds A0 to pins 0 to 5, then reads g_APinDescription[pin]: only entries with PIN_ATTR_ANALOG (ADC0) or PIN_ATTR_ANALOG_ALT (ADC1) are sampled, any other entry hits 'else return 0'. So Metro M4 analogRead(22) and analogRead(23) (SERCOM pad entries, no ADC channel) return 0. Licence: LGPL 2.1 or later in the file header, idea reference only, nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "Adafruit Metro ESP32-S3 pinout diagram",
+      "url": "https://raw.githubusercontent.com/adafruit/Adafruit-Metro-ESP32-S3-PCB/main/Adafruit%20Metro%20ESP32-S3%20Pinout.pdf",
+      "licence": "CC-BY-SA 3.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "The board's own pinout drawing, read as text and as a render: left header IOREF 3.3V, RST, 3.3V, VHIGH, GND, GND, VIN, analog A0 GPIO14, A1 GPIO15, A2 GPIO16, A3 GPIO17, A4 GPIO18, A5 GPIO1; right header SCL GPIO48, SDA GPIO47, AREF drawn as 3.3V, GND, D13 GPIO13 to D2 GPIO2 (D9 to D13 ADC1/ADC2 channels as printed), RX/D0 GPIO41, TX/D1 GPIO40; ICSP MISO GPIO21, SCK GPIO39, MOSI GPIO42; SD_CS GPIO45; NEOPIXEL GPIO46; DEBUG_RX GPIO44, DEBUG_TX GPIO43; silkscreen N16R8. Licence: license.txt in the Adafruit-Metro-ESP32-S3-PCB repository is the Creative Commons Attribution-ShareAlike 3.0 Unported legal code (read 2026-11-28); share-alike, so reference only and nothing copied. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "arduino-esp32 variant adafruit_metro_esp32s3 pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/master/variants/adafruit_metro_esp32s3/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "LED_BUILTIN 13, PIN_NEOPIXEL 46, PIN_BUTTON1 0, TX 40, RX 41, SDA 47, SCL 48, SS 45, MOSI 42, SCK 39, MISO 21, A0 to A4 = 14 to 18, A5 = 1, A6 = 40, A7 = 41, A8 to A19 = 2 to 13, T1 to T14. The file has no Dn names, so a sketch's digital pin number is the GPIO. Licence: the arduino-esp32 repository is LGPL-2.1 (https://github.com/espressif/arduino-esp32), the same basis as the arduino_nano_nora entry. Opened 2026-11-28. Referenced not copied."
     }
   ]
 }

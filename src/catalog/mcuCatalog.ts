@@ -1369,6 +1369,62 @@ function xiaoLayout(
   );
 }
 // Seeed XIAO ESP32-S3 pinout sheet: D0-D5 and D8-D10 are all analog (ADC1 channel 0-8 on GPIO1-9); D6/D7 are UART0; user LED GPIO21.
+/**
+ * Adafruit Metro ESP32-S3 (the pinout PDF silkscreen reads N16R8: 16 MB flash, 8 MB PSRAM), the Uno-shaped board. Pad order and the GPIO behind each pad are from the official Adafruit pinout PDF
+ * (Adafruit Metro ESP32-S3 Pinout.pdf, rendered and read; left header IOREF(3.3V) RST 3.3 VHIGH GND GND VIN, analog A0-A5; right header SCL SDA AREF(3.3V) GND D13-D8, D7-D2, RX/D0, TX/D1;
+ * ICSP MISO SCK MOSI; microSD SD_CS), and the Arduino numbers are the arduino-esp32 variants/adafruit_metro_esp32s3 pins_arduino.h (opened 2026-11-28): the sketch number of every pad is its GPIO.
+ * Catalog ADC convention for the S3: adc is gpio - 1 (GPIO1 to GPIO10 are ADC1 channels 0 to 9, GPIO11 to GPIO20 are ADC2 channels 0 to 9). The NeoPixel (GPIO46), the BOOT button (GPIO0),
+ * the VBAT pad and the 6-pin JTAG header are not modelled. See docs/validation/boards/metro-esp32-s3.md.
+ */
+const metroS3Layout = dualHeaderPins(
+  [
+    { id: 'IOREF', label: 'IOREF', type: 'vcc' },
+    { id: 'RESET', label: 'RST', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: 'VHIGH', label: 'VHIGH', type: 'vcc' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'GND2', label: 'GND', type: 'gnd' },
+    { id: 'VIN', label: 'VIN', type: 'vcc' },
+    { id: 'A0', label: 'A0/GPIO14', type: 'adc', gpio: 14, adc: 13 },
+    { id: 'A1', label: 'A1/GPIO15', type: 'adc', gpio: 15, adc: 14 },
+    { id: 'A2', label: 'A2/GPIO16', type: 'adc', gpio: 16, adc: 15 },
+    { id: 'A3', label: 'A3/GPIO17', type: 'adc', gpio: 17, adc: 16 },
+    { id: 'A4', label: 'A4/GPIO18', type: 'adc', gpio: 18, adc: 17 },
+    { id: 'A5', label: 'A5/GPIO1', type: 'adc', gpio: 1, adc: 0 },
+    { id: 'MISO', label: 'MISO/GPIO21', type: 'spi_miso', gpio: 21 },
+    { id: 'SCK', label: 'SCK/GPIO39', type: 'spi_sck', gpio: 39 },
+    { id: 'MOSI', label: 'MOSI/GPIO42', type: 'spi_mosi', gpio: 42 },
+    { id: 'SD_CS', label: 'SD_CS/GPIO45', type: 'spi_cs', gpio: 45 },
+  ],
+  [
+    { id: 'SCL', label: 'SCL/GPIO48', type: 'i2c_scl', gpio: 48 },
+    { id: 'SDA', label: 'SDA/GPIO47', type: 'i2c_sda', gpio: 47 },
+    { id: 'AREF', label: 'AREF/3.3V', type: 'vcc' },
+    { id: 'GND3', label: 'GND', type: 'gnd' },
+    { id: 'D13', label: 'D13/GPIO13', type: 'adc', gpio: 13, adc: 12 },
+    { id: 'D12', label: 'D12/GPIO12', type: 'adc', gpio: 12, adc: 11 },
+    { id: 'D11', label: 'D11/GPIO11', type: 'adc', gpio: 11, adc: 10 },
+    { id: 'D10', label: 'D10/GPIO10', type: 'adc', gpio: 10, adc: 9 },
+    { id: 'D9', label: 'D9/GPIO9', type: 'adc', gpio: 9, adc: 8 },
+    { id: 'D8', label: 'D8/GPIO8', type: 'adc', gpio: 8, adc: 7 },
+    { id: 'D7', label: 'D7/GPIO7', type: 'adc', gpio: 7, adc: 6 },
+    { id: 'D6', label: 'D6/GPIO6', type: 'adc', gpio: 6, adc: 5 },
+    { id: 'D5', label: 'D5/GPIO5', type: 'adc', gpio: 5, adc: 4 },
+    { id: 'D4', label: 'D4/GPIO4', type: 'adc', gpio: 4, adc: 3 },
+    { id: 'D3', label: 'D3/GPIO3', type: 'adc', gpio: 3, adc: 2 },
+    { id: 'D2', label: 'D2/GPIO2', type: 'adc', gpio: 2, adc: 1 },
+    { id: 'D0', label: 'RX/D0/GPIO41', type: 'uart_rx', gpio: 41 },
+    { id: 'D1', label: 'TX/D1/GPIO40', type: 'uart_tx', gpio: 40 },
+  ],
+  36,
+  16
+);
+const METRO_S3_SOURCE = 'Adafruit pinout PDF (Adafruit Metro ESP32-S3 Pinout.pdf, CC BY-SA 3.0, rendered and read) for the pad order and the GPIO of each pad; arduino-esp32 variants/adafruit_metro_esp32s3 pins_arduino.h for the Arduino numbers (every pad is its GPIO number; LED_BUILTIN 13, SDA 47, SCL 48, SS 45, MOSI 42, MISO 21, SCK 39, TX 40, RX 41, A0-A4 = 14-18, A5 = 1, A6/A7 = 40/41, A8-A19 = 2-13).';
+const METRO_S3_ALIASES: Record<string, string> = {
+  SDA: 'SDA', SCL: 'SCL', MOSI: 'MOSI', MISO: 'MISO', SCK: 'SCK', SS: 'SD_CS', TX: 'D1', RX: 'D0',
+  A6: 'D1', A7: 'D0', A8: 'D2', A9: 'D3', A10: 'D4', A11: 'D5', A12: 'D6', A13: 'D7', A14: 'D8', A15: 'D9', A16: 'D10', A17: 'D11', A18: 'D12', A19: 'D13',
+};
+
 const xiaoS3Layout = xiaoLayout(
   [[1, 'adc', 0], [2, 'adc', 1], [3, 'adc', 2], [4, 'adc', 3], [5, 'i2c_sda', 4], [6, 'i2c_scl', 5], [43, 'uart_tx']],
   [[9, 'spi_mosi', 'D10', 8], [8, 'spi_miso', 'D9', 7], [7, 'spi_sck', 'D8', 6], [44, 'uart_rx', 'D7']]
@@ -3516,6 +3572,33 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasBle: true,
     hasUsb: true,
     builtInLedGpio: 21,
+  },
+  {
+    kind: 'metro-esp32-s3',
+    name: 'Adafruit Metro ESP32-S3',
+    shortName: 'Metro S3',
+    family: 'esp-xtensa',
+    familyLabel: 'ESP32-S3 Xtensa LX7',
+    cpu: 'ESP32-S3 N16R8 dual Xtensa LX7',
+    clockMhz: 240,
+    flashKb: 16384,
+    ramKb: 512,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: metroS3Layout.height,
+    bodyColor: '#1e293b',
+    accentColor: '#c084fc',
+    supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
+    specs: { CPU: 'Dual LX7 240MHz', Flash: '16 MB', PSRAM: '8 MB', Wireless: 'Wi-Fi + BLE 5', Logic: '3.3V (not 5V tolerant)', 'Pinout source': METRO_S3_SOURCE },
+    pins: metroS3Layout.pins,
+    sketchAliases: METRO_S3_ALIASES,
+    hasWifi: true,
+    hasBle: true,
+    hasUsb: true,
+    builtInLedGpio: 13,
   },
   {
     kind: 'xiao-esp32-c6',
