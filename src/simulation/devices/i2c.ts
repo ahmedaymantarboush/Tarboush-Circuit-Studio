@@ -1136,7 +1136,7 @@ export class Adxl345 implements I2cDevice {
     return up;
   }
   private get mode() { return this.regs[0x38] >> 6; } // 0 bypass, 1 FIFO, 2 stream, 3 trigger (modelled as stream)
-  private ready() { return this.mode === 0 ? this.dataReady : this.fifo.length > 0; }
+  private ready() { return (this.regs[0x2d] & 4) === 0 && (this.mode === 0 ? this.dataReady : this.fifo.length > 0); } // Sleep suppresses DATA_READY
   private source(): number {
     const watermark = this.fifo.length >= (this.regs[0x38] & 0x1f);
     return (this.ready() ? 0x80 : 0) | (watermark ? 0x02 : 0) | (this.overrun ? 0x01 : 0);
@@ -1166,6 +1166,8 @@ export class Adxl345 implements I2cDevice {
       const mask = ADXL_RW_MASK[this.ptr];
       if (mask === undefined) continue; // read only or reserved
       this.regs[this.ptr] = bytes[i] & mask;
+      if (this.ptr === 0x38 && this.mode === 0) { this.fifo = []; this.overrun = false; } // bypass clears the FIFO (sheet, trigger mode text) and it stays empty
+      if (this.ptr === 0x2d && this.regs[0x2d] & 4) this.dataReady = false; // sleep suppresses DATA_READY
     }
   }
   read(count: number) {
@@ -1177,7 +1179,7 @@ export class Adxl345 implements I2cDevice {
       else if (a === 0x30) out.push(this.source());
       else if (a >= 0x32 && a <= 0x37) {
         data = true;
-        const w = (this.fifo.length > 0 ? this.fifo[0] : this.latest)[(a - 0x32) >> 1];
+        const w = (this.mode !== 0 && this.fifo.length > 0 ? this.fifo[0] : this.latest)[(a - 0x32) >> 1];
         out.push((a & 1 ? w >> 8 : w) & 0xff);
       } else if (a === 0x39) out.push(this.fifo.length & 0x3f);
       else if (a < this.regs.length && (ADXL_RW_MASK[a] !== undefined)) out.push(this.regs[a]);
@@ -1194,7 +1196,7 @@ export class Adxl345 implements I2cDevice {
     const p = this.regs[0x2d];
     if (!(p & 8) || p & 4) { this.accMs = 0; return; } // standby (Measure = 0) and sleep take no samples
     const period = 1000 / adxl345Hz(this.regs[0x2c] & 15);
-    this.accMs += dtMs;
+    this.accMs += Math.min(dtMs, period * ADXL_MAX_SAMPLES_PER_TICK); // bounded before it is added: the timer stays finite for any step
     const n = Math.floor(this.accMs / period);
     this.accMs -= n * period;
     for (let i = 0; i < Math.min(n, ADXL_MAX_SAMPLES_PER_TICK); i++) this.take();

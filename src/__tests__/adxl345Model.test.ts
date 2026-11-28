@@ -134,6 +134,46 @@ describe('Adxl345 supply and time', () => {
   });
 });
 
+describe('Adxl345 mode transitions and huge steps', () => {
+  const stamped = () => { let z = 0; return mk({ src: () => [0, 0, z++ / 256] }); };
+  it('writing FIFO_CTL with bypass clears the FIFO: FIFO_STATUS 0, no entries come back when FIFO mode is selected again, and DATAx shows live data', () => {
+    for (const mode of [0x40, 0x80]) {
+      const d = stamped(); start(d, 0x0f); wr(d, 0x38, mode); d.tick(2.5); expect(rd(d, 0x39)[0]).toBeGreaterThan(0);
+      wr(d, 0x38, 0x00); expect(rd(d, 0x39)).toEqual([0]);
+      d.tick(0.35); const live = xyz(d)[2]; expect(live).toBeGreaterThanOrEqual(8); // the newest sample, not an old FIFO entry
+      wr(d, 0x38, mode); expect(rd(d, 0x39)).toEqual([0]); expect(rd(d, 0x30)[0] & 0x80).toBe(0);
+    }
+  });
+  it('a FIFO_CTL write that keeps bypass also leaves the FIFO empty', () => {
+    const d = stamped(); start(d, 0x0f); wr(d, 0x38, 0x40); d.tick(1); wr(d, 0x38, 0x05); expect(rd(d, 0x39)).toEqual([0]);
+  });
+  it('setting Sleep drops a pending DATA_READY in bypass mode', () => {
+    const d = mk(); start(d); d.tick(10); expect(rd(d, 0x30)[0] & 0x80).toBe(0x80); wr(d, 0x2d, 0x0c); expect(rd(d, 0x30)[0] & 0x80).toBe(0); d.tick(100); expect(rd(d, 0x30)[0] & 0x80).toBe(0);
+  });
+  it('with entries in the FIFO, Sleep keeps DATA_READY clear and the entries stay; leaving Sleep shows DATA_READY again', () => {
+    const d = mk(); start(d, 0x0f); wr(d, 0x38, 0x40); d.tick(1); const n = rd(d, 0x39)[0]; expect(n).toBeGreaterThan(0);
+    wr(d, 0x2d, 0x0c); expect(rd(d, 0x30)[0] & 0x80).toBe(0); expect(rd(d, 0x39)).toEqual([n]);
+    wr(d, 0x2d, 0x08); expect(rd(d, 0x30)[0] & 0x80).toBe(0x80);
+  });
+  it('data that was pending when Sleep was set does not come back after Sleep is cleared; rewriting POWER_CTL without Sleep keeps pending data', () => {
+    const d = mk(); start(d); d.tick(10); wr(d, 0x2d, 0x08); expect(rd(d, 0x30)[0] & 0x80).toBe(0x80);
+    wr(d, 0x2d, 0x0c); wr(d, 0x2d, 0x08); expect(rd(d, 0x30)[0] & 0x80).toBe(0);
+  });
+  it('a FIFO_CTL bypass write also clears the FIFO overrun flag (UNVERIFIED: the sheet clears the FIFO on bypass and says nothing of overrun)', () => {
+    const d = stamped(); start(d, 0x0f); wr(d, 0x38, 0x80); d.tick(20); expect(rd(d, 0x30)[0] & 1).toBe(1);
+    wr(d, 0x38, 0x00); expect(rd(d, 0x30)[0] & 1).toBe(0);
+  });
+  it('Number.MAX_VALUE steps at the fastest rate keep the timer finite: sampling resumes with a normal 1 ms step', () => {
+    const d = mk(); start(d, 0x0f); wr(d, 0x38, 0x80);
+    d.tick(Number.MAX_VALUE); d.tick(Number.MAX_VALUE); expect(rd(d, 0x39)).toEqual([32]);
+    for (let i = 0; i < 32; i++) rd(d, 0x32, 1); expect(rd(d, 0x39)).toEqual([0]);
+    d.tick(1); expect(rd(d, 0x39)[0]).toBeGreaterThanOrEqual(3);
+  });
+  it('a huge step then a 1 ms step in bypass mode still produces a sample', () => {
+    const d = mk(); start(d, 0x0f); d.tick(Number.MAX_VALUE); rd(d, 0x32, 6); d.tick(1); expect(rd(d, 0x30)[0] & 0x80).toBe(0x80);
+  });
+});
+
 const w = (id: string, a: [string, string], b: [string, string]): TcsWire => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
 const rig = (code: string, vcc: number, props: object = {}, wired = true): TcsProject => ({
   format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'uno',
