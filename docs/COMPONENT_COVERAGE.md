@@ -6,11 +6,11 @@ The level says whether simulation code exists for the part, not that every datas
 
 | Level | Parts | Meaning |
 |---|---|---|
-| Electrical model | 91 | Part takes part in the circuit solution. |
+| Electrical model | 92 | Part takes part in the circuit solution. |
 | Bus device model | 15 | Register-level I2C slave (real transactions, datasheet reset values). |
 | Firmware API | 13 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
 | I2C ACK only | 11 | Detectable on the bus; reads return zeros. |
-| Visual only | 27 | Wiring and symbol only. |
+| Visual only | 26 | Wiring and symbol only. |
 
 ## Boards
 
@@ -225,7 +225,7 @@ The level says whether simulation code exists for the part, not that every datas
 | MCP2515 CAN Bus Module (SPI) | `mcp2515-can` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | MAX485 RS-485 Transceiver | `max485-rs485` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
 | DFPlayer Mini MP3 Audio Player | `dfplayer-mp3` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| VS1838B 38kHz IR Receiver + Remote | `ir-receiver` | Visual only | symbol + pins + datasheet link; shares a behavior name with modelled parts but nothing models this one |
+| VS1838B 38kHz IR Receiver + Remote | `ir-receiver` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Half Breadboard (400 Tie-Points) | `breadboard-half` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | Mini Breadboard (170 Tie-Points) | `breadboard-mini` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | FT232RL USB-to-TTL Serial Adapter | `ftdi232-uart` | Visual only | symbol + pins + datasheet link; no behaviour model yet |

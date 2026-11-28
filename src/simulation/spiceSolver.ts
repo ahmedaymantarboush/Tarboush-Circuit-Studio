@@ -980,6 +980,7 @@ export function solveCircuitElectricalNetwork(
   // CD4017 (onsemi MC14017B): Q0..Q9 and Cout the same way, high at the part's VDD.
   const ENGINE_LOGIC: Record<string, { vcc: string; gnd: string; pins: string[] }> = {
     'ic-74hc595': { vcc: 'VCC', gnd: 'GND', pins: ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QH*'] },
+    'ir-receiver': { vcc: 'VCC', gnd: 'GND', pins: ['SIG'] },
     'ic-cd4017': { vcc: 'VDD', gnd: 'VSS', pins: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9', 'CO'] },
   };
   for (const { comp } of compMap.values()) {
