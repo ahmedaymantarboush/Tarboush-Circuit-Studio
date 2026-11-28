@@ -10,7 +10,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/pins/uartPad.mjs",
-      "nextStep": "Decision made (lead): wire synthesized edges to the pad. Esp32PinRunner.sendUart/takeUartPadEdges do it in the spike (unit-tested with a fake emulator). Still open: call it from the console UART path, forward through AsyncPinRunner and the Worker, test with the real WASM, and let a UART-connected part decode the edges.",
+      "nextStep": "Worker path landed on p0/xtensa-uart-pad-v1: Esp32Runner.sendUart/takeUartPadEdges, the worker frames console UART0 chunks onto a configured TX pad, and AsyncEsp32Runner validates and forwards the edges. Nothing sets uartTxPin/uartBaud yet (workerPool never passes them; routing the edges to the 6 uart parts is the next slice). The baud is caller-supplied (300..4000000), frames default to 8N1, console text above 0x7f is UTF-8 re-encoded, and the default U0TXD pads per board are unverified. Still open: app-side part routing, default pads, a real-WASM test.",
       "added": "2026-11-25"
     },
     {
