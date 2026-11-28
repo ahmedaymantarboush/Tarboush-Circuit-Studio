@@ -1,3 +1,4 @@
+import { necFrame, necRepeatFrame, necLevelAt, parseNecCode, NEC_REPEAT_PERIOD_US } from './necIr';
 import type {
   BoardDefinition,
   CircuitTelemetry,
@@ -57,6 +58,8 @@ export class SimulationEngine {
   /** 74HC595 state per part id: sr is the shift register, latch the storage register (bit 0 = QA). Powers up cleared. */
   private shiftRegs = new Map<string, { sr: number; latch: number }>();
   /** CD4017 counters: the count (0 to 9) and the last clock level seen (undefined until the first sample). */
+  /** VS1838B remotes: the key frames sent so far (start time, marks and spaces in us, whether the receiver was powered when it started) and whether the key is held. */
+  private irTx = new Map<string, { held: boolean; txs: Array<{ startMs: number; frame: number[]; powered: boolean }>; lastStartMs: number }>();
   private cd4017s = new Map<string, { n: number; clk: boolean | undefined; ce: boolean | undefined }>();
   private i2c = new Map<string, I2cBusFactory>();
   private spi = new Map<string, SpiBusFactory>();
@@ -252,6 +255,19 @@ export class SimulationEngine {
           if (!dht) return null;
           return dhtReading(this.project, this.simTimeMs, dht); // seeded repeatability noise on a found, powered dht22 when noise is on
         },
+        readIr: (pin, sinceMs) => {
+          // The receiver answers only when its OUT pin shares a net with the sketch's pin and it is powered (sheet: 2.7 to 5.5 V).
+          const pinDef = def.pins.find((p) => p.gpioNumber === pin);
+          if (!pinDef) return null;
+          const net = buildNets(this.project);
+          const boardNet = net(board.id, pinDef.id);
+          for (const c of this.project.components) {
+            if (c.kind !== 'ir-receiver' || net(c.id, 'SIG') !== boardNet || !this.irPowered(c.id)) continue;
+            const t = this.irTx.get(c.id)?.txs.find((x) => x.powered && x.startMs >= sinceMs - 1e-9 && this.simTimeMs >= x.startMs + x.frame.reduce((a, b) => a + b, 0) / 1000);
+            if (t) return { frame: t.frame, startMs: t.startMs, endMs: t.startMs + t.frame.reduce((a, b) => a + b, 0) / 1000 };
+          }
+          return null;
+        },
         readNfcUid: () => this.readNfcUid(),
         readMfrc522: (ss, rst) => { const id = this.spi.get(board.id)!.rfidReader(ss, rst); return id ? this.nfcTagInRange(id)?.uid ?? null : null; },
         i2cBus: (sda, scl) => this.i2c.get(board.id)!.bus(sda, scl),
@@ -438,6 +454,50 @@ export class SimulationEngine {
     return this.cd4017Level(v(pin) - v('VSS'), this.cd4017Supply(id), prev);
   }
 
+  private irPowered(id: string): boolean {
+    const v = (p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
+    const gndWired = this.project.wires.some((w) => (w.from.nodeId === id && w.from.pinId === 'GND') || (w.to.nodeId === id && w.to.pinId === 'GND'));
+    const supply = v('VCC') - v('GND');
+    return gndWired && supply >= 2.7 && supply <= 5.5; // sheet: operating voltage 2.7 to 5.5 V
+  }
+
+  /** The key control: a press sends the full NEC frame of the selected code at once, and while the key stays held a repeat frame follows every 110 ms (start to start). */
+  private irTick(dtMs: number): void {
+    const now = this.simTimeMs;
+    for (const c of this.project.components) {
+      if (c.kind !== 'ir-receiver') continue;
+      let st = this.irTx.get(c.id);
+      if (!st) { st = { held: false, txs: [], lastStartMs: -1e9 }; this.irTx.set(c.id, st); }
+      const held = c.props?.held === true;
+      const code = parseNecCode(String(c.props?.lastNecCode ?? ''));
+      if (held && code) {
+        if (!st.held) {
+          const startMs = now - dtMs;
+          st.txs.push({ startMs, frame: necFrame(code.address, code.command), powered: this.irPowered(c.id) });
+          st.lastStartMs = startMs;
+        } else if (now - st.lastStartMs >= NEC_REPEAT_PERIOD_US / 1000) {
+          const startMs = st.lastStartMs + NEC_REPEAT_PERIOD_US / 1000;
+          st.txs.push({ startMs, frame: necRepeatFrame(), powered: this.irPowered(c.id) });
+          st.lastStartMs = startMs;
+        }
+      }
+      st.held = held && !!code;
+      st.txs = st.txs.filter((t) => now - t.startMs < 1000);
+    }
+  }
+
+  /** OUT of every powered VS1838B: high (VCC) when idle, low during each burst of a frame in flight right now. */
+  private irDrives(): McuRuntimePinMap {
+    const drives: McuRuntimePinMap = {};
+    for (const c of this.project.components) {
+      if (c.kind !== 'ir-receiver' || !this.irPowered(c.id)) continue;
+      const st = this.irTx.get(c.id);
+      const low = !!st && st.txs.some((t) => t.powered && !necLevelAt(t.frame, (this.simTimeMs - t.startMs) * 1000));
+      drives[`${c.id}:SIG`] = { mode: 'output', digitalHigh: !low, pwmDuty: 0 };
+    }
+    return drives;
+  }
+
   private cd4017State(id: string) {
     let st = this.cd4017s.get(id);
     if (!st) { st = { n: 0, clk: undefined, ce: undefined }; this.cd4017s.set(id, st); }
@@ -525,6 +585,7 @@ export class SimulationEngine {
       }
       drives[`${r.id}:QH*`] = { mode: 'output', digitalHigh: ((st.sr >> 7) & 1) === 1, pwmDuty: 0 };
     }
+    Object.assign(drives, this.irDrives()); // the VS1838B outputs
     Object.assign(drives, this.cd4017Drives()); // the CD4017 counters ride with the other logic ICs that the engine decides per pin
     return drives;
   }
@@ -620,6 +681,7 @@ export class SimulationEngine {
 
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
+    this.irTick(dtMs);
     this.cd4017Sample();
     for (const f of this.i2c.values()) {
       f.tick(dtMs);

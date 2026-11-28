@@ -337,13 +337,24 @@
     {
       "id": "ir-receiver-no-model",
       "area": "ir-receiver",
-      "summary": "The VS1838B has no output: nothing drives the OUT pin and the remote-button property is read by nothing, so a sketch never sees a code.",
+      "summary": "The VS1838B now drives OUT (idle high at VCC, low during each burst) from the selected remote button with a Hold-key control, and the Arduino-IRremote v3/v4 IrReceiver begin/decode/resume path decodes the NEC frame (address, command, raw data, protocol, repeat flag). The gaps still open are in ir-receiver-api-gaps.",
       "severity": "medium",
+      "status": "mitigated",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/ir-receiver.md",
+      "nextStep": "See ir-receiver-api-gaps.",
+      "added": "2026-11-26"
+    },
+    {
+      "id": "ir-receiver-api-gaps",
+      "area": "ir-receiver",
+      "summary": "Not modelled on the IR receiver path: the IRremote 2.x API (IRrecv with decode_results and results.value), the IRremote feedback-LED calls, printIRResultShort and the other print helpers, protocols other than plain and extended NEC (Sony, RC5, Samsung, the Apple and Onkyo variants and so on: the frame is decoded as NEC or not at all), the NEC2 flag for a full frame sent within 70 ms of another, reading OUT with digitalRead or pulseIn at microsecond timing (a sketch sees the level as solved at the last frame), the demodulator's output stretch (sheet: output pulse 500 to 700 us for a 600 us burst) and carrier-frequency or distance effects.",
+      "severity": "low",
       "status": "open",
       "owner": "circuit-simulation",
       "evidence": "docs/validation/ir-receiver.md",
-      "nextStep": "Drive OUT (idle high, active low pulses at 38 kHz demodulated) from the remote property through an IRremote-style firmware path; tests first.",
-      "added": "2026-11-26"
+      "nextStep": "Open the IRremote 2.x sources and the print helpers, then add them with tests; add the other protocol encoders only with a source for each.",
+      "added": "2026-11-28"
     },
     {
       "id": "breadboard-sample-pins",
