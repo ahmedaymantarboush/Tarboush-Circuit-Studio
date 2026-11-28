@@ -26,8 +26,8 @@ const OWN_MODEL_KINDS = new Set(['ds3231-zs042', 'mpu6050-gy521', 'ov2640-camera
 /** Kinds that share a firmware-API behavior name but have no path in the interpreter or engine: DS18B20 (no OneWire/DallasTemperature, the DHT read path only looks for dht22/dht11), 74HC165 (shiftIn is not modelled), SPI OLED and e-paper (the SSD1306 library path probes I2C). */
 const NO_FIRMWARE_PATH = new Set(['ds18b20', 'ic-74hc165', 'oled-ssd1306-spi', 'epaper-ssd1680']);
 
-/** Kinds whose behavior name ('logic-gate', 'analog-sensor') is shared with modelled parts but which have no model of their own: CD4017 counter, CD74HC4067 mux, VS1838B IR receiver (see docs/ledgers/known-gaps.json). */
-const NO_MODEL = new Set(['ic-cd4017', 'cd74hc4067', 'ir-receiver']);
+/** Kinds whose behavior name ('logic-gate', 'analog-sensor') is shared with modelled parts but which have no model of their own: CD74HC4067 mux, VS1838B IR receiver (see docs/ledgers/known-gaps.json). */
+const NO_MODEL = new Set(['cd74hc4067', 'ir-receiver']);
 
 export function partCoverage(c: { kind: string; behavior: string; i2cAddress?: number }): { level: Level; note: string } {
   if (NO_FIRMWARE_PATH.has(c.kind)) return { level: 'visual', note: 'symbol + pins + datasheet link; shares a firmware behavior name but no library call reaches it' };

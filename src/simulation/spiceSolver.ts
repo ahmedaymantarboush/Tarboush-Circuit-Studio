@@ -964,10 +964,16 @@ export function solveCircuitElectricalNetwork(
   // 74HC595 outputs: the engine decides each pin's logic level from the shift/storage registers (keys `${id}:QA`..`QH`, `QH*`);
   // the solver drives it as an ideal source at the part's own VCC (high) or 0 V (low). Output impedance is not modelled.
   const logicOutList: Array<{ label: string; nVcc: number; high: boolean }> = [];
+  // CD4017 (onsemi MC14017B): Q0..Q9 and Cout the same way, high at the part's VDD.
+  const ENGINE_LOGIC: Record<string, { vcc: string; pins: string[] }> = {
+    'ic-74hc595': { vcc: 'VCC', pins: ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QH*'] },
+    'ic-cd4017': { vcc: 'VDD', pins: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9', 'CO'] },
+  };
   for (const { comp } of compMap.values()) {
-    if (comp.kind !== 'ic-74hc595') continue;
-    const nVcc = getNetIdx(pinEndpointKey(comp.id, 'VCC'));
-    for (const pin of ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QH*']) {
+    const spec = ENGINE_LOGIC[comp.kind];
+    if (!spec) continue;
+    const nVcc = getNetIdx(pinEndpointKey(comp.id, spec.vcc));
+    for (const pin of spec.pins) {
       const drv = mcuPinDrives[`${comp.id}:${pin}`];
       if (!drv || drv.mode !== 'output') continue;
       const label = `${comp.id}:${pin}`;
@@ -2887,7 +2893,7 @@ export function solveCircuitElectricalNetwork(
         }
       } else if (vDiff > 1.5) totalCurrentMa += 12;
     } else if (def.behavior === 'logic-gate' && comp.kind !== 'uln2003a') {
-      // 74HC00/04/08/32/86: the real outputs are solved above; this reports the levels. Other logic-gate parts (CD4017, CD74HC4067) have no model.
+      // 74HC00/04/08/32/86: the real outputs are solved above; this reports the levels. The CD4017 outputs come from the engine (counter state), the CD74HC4067 has no model.
       const gndV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'GND'))];
       const vccV = nodeV[getNetIdx(pinEndpointKey(comp.id, 'VCC'))];
       if (GATE_FN[String(props.gateType ?? '')] && vccV - gndV >= HC_VCC_MIN) {
