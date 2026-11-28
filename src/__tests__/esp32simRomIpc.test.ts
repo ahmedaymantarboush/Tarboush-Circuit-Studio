@@ -120,3 +120,20 @@ describe('esp32sim:rom-esp32 (classic ESP32)', () => {
     expect((await setup({ romClassic: bad }).call('esp32sim:rom-esp32')).error.message).toBe('The classic ESP32 ROM failed its check.');
   });
 });
+
+describe('preload esp32sim bridge: each member invokes its own fixed channel', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '../../desktop/preload.cjs'), 'utf8');
+  const start = src.indexOf('esp32sim: {');
+  const block = src.slice(start, src.indexOf('\n  },', start));
+  const invoke = (member: string) => block.match(new RegExp(member + ": \\(\\) => ipcRenderer\\.invoke\\('([^']+)'\\)"))?.[1];
+  it('maps status, engine, romS3 and romClassic to their exact channels (a wrong channel here bypasses every main-process check)', () => {
+    expect(invoke('status')).toBe('esp32sim:status');
+    expect(invoke('engine')).toBe('esp32sim:engine');
+    expect(invoke('romS3')).toBe('esp32sim:rom-esp32s3');
+    expect(invoke('romClassic')).toBe('esp32sim:rom-esp32');
+  });
+  it('exposes exactly these four no-argument members and nothing else', () => {
+    const members = [...block.matchAll(/(\w+): \(\) => ipcRenderer\.invoke\('/g)].map((m) => m[1]);
+    expect(members).toEqual(['status', 'engine', 'romS3', 'romClassic']);
+  });
+});
