@@ -402,6 +402,17 @@
       "added": "2026-11-28"
     },
     {
+      "id": "adxl345-model-limits",
+      "area": "simulation",
+      "summary": "The ADXL345 model has registers, rates, ranges, offsets, DATA_READY, watermark, overrun and FIFO. Tap, double tap, activity, inactivity, free-fall, self-test, the INT1 and INT2 pins, SPI and trigger mode are not modelled, the card uses the Rev. 0 sheet only, and the catalog part has no INT1, INT2 or ALT ADDRESS pin (address 0x53, or props.i2cAddress).",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/adxl345.md",
+      "nextStep": "Read the current revision of the sheet, then add the detection engine, the interrupt pins and the ALT ADDRESS pin to the catalog part with tests.",
+      "added": "2026-11-28"
+    },
+    {
       "id": "bh1750-l-mode-and-pins",
       "area": "simulation",
       "summary": "The BH1750 model counts lux x 1.2 x (MTreg / 69) in every mode, doubled in H2 mode. The sheet gives a 4 lx resolution for L mode but no count rule, so L mode is not quantised. The catalog part has no ADDR or DVI pin: the address is 0x23 (or props.i2cAddress), and the DVI reset sequence is not modelled.",

@@ -7,9 +7,9 @@ The level says whether simulation code exists for the part, not that every datas
 | Level | Parts | Meaning |
 |---|---|---|
 | Electrical model | 92 | Part takes part in the circuit solution. |
-| Bus device model | 21 | Register-level I2C slave (real transactions, datasheet reset values). |
+| Bus device model | 22 | Register-level I2C slave (real transactions, datasheet reset values). |
 | Firmware API | 13 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
-| I2C ACK only | 5 | Detectable on the bus; reads return zeros. |
+| I2C ACK only | 4 | Detectable on the bus; reads return zeros. |
 | Visual only | 26 | Wiring and symbol only. |
 
 ## Boards
@@ -170,7 +170,7 @@ The level says whether simulation code exists for the part, not that every datas
 | VL53L0X Laser ToF Distance (I2C) | `vl53l0x` | I2C ACK only | I2C 0x29: answers address probes (scanner finds it), no register behaviour yet |
 | HC-SR501 PIR Motion Sensor | `pir-hcsr501` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | MPU6050 6-Axis Accel + Gyro (I2C) | `mpu6050` | Bus device model | I2C 0x68 register model; needs SDA+SCL wired and VCC powered |
-| ADXL345 3-Axis Accelerometer | `adxl345` | I2C ACK only | I2C 0x53: answers address probes (scanner finds it), no register behaviour yet |
+| ADXL345 3-Axis Accelerometer | `adxl345` | Bus device model | I2C 0x53 register model; needs SDA+SCL wired and VCC powered |
 | BH1750 Digital Lux Sensor (I2C) | `bh1750` | Bus device model | I2C 0x23 register model; needs SDA+SCL wired and VCC powered |
 | MQ-2 Smoke & Combustible Gas | `mq2-gas` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | MQ-135 Air Quality Sensor | `mq135-air` | Electrical model | solved with the circuit (voltages/currents); props change the result |

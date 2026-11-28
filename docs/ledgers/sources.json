@@ -499,12 +499,12 @@
       "notes": "Opened for the ADS1115 validation card: supply range, full-scale ranges and LSB sizes, data rates, single-shot and continuous conversion, address table. The Rev. B copy at https://cdn-shop.adafruit.com/datasheets/ads1115.pdf supplied the Config bit table and the reset values. Referenced, not copied."
     },
     {
-      "name": "ADXL345 datasheet link (catalog, not opened)",
-      "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/ADXL345.pdf",
+      "name": "Analog Devices ADXL345 datasheet Rev. 0 (opened 2026-11-28)",
+      "url": "https://www.sparkfun.com/datasheets/Sensors/Accelerometer/ADXL345.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for adxl345, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened for the ADXL345 validation card: register map, BW_RATE rates, DATA_FORMAT, offsets, INT_SOURCE and FIFO text, sensitivity, addresses. Only Rev. 0 (May 2009) was reachable. Referenced, not copied."
     },
     {
       "name": "AT24C256 datasheet link (catalog, not opened)",
