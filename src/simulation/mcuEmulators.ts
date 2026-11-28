@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomFallback, setRunnerEngine, safeFallbackBoard } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomStopped, setRunnerEngine, safeFallbackBoard } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -59,7 +59,7 @@ export interface BoardRunner extends Partial<Monitorable> {
   getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;
   /** Which engine runs this board: a kind for the UI to translate, and words (shown next to the emulation badge). */
-  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex';
+  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped';
   engineName?: string;
 }
 
@@ -446,7 +446,7 @@ export class Rp2040HexRunner implements BoardRunner {
  * Lightweight ARM Cortex-M Thumb-1/2 + RISC-V RV32I binary runner for STM32 & ESP32-C3/S3 HEX/BIN/ELF files.
  */
 export class GenericArmRiscvHexRunner implements BoardRunner {
-  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex';
+  engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped';
   engineName?: string;
   private flash = new Map<number, number>();
   private ram = new Map<number, number>();
@@ -746,6 +746,18 @@ export class GenericArmRiscvHexRunner implements BoardRunner {
   }
 }
 
+/** A binary-mode board stopped before any engine ran (design section 4): nothing steps, no pins move, no registers are claimed. */
+class StoppedBoardRunner implements BoardRunner {
+  public engineKind = 'stopped' as const;
+  public engineName = 'Stopped (no verified chip ROM)';
+  constructor(private readonly board: TcsBoard, private readonly boardDef: BoardDefinition) {}
+  public step(): void { /* stopped: nothing runs */ }
+  public getPinDrives(): Record<string, McuPinDriveState> { return {}; }
+  public getDebugSnapshot(): CpuDebugSnapshot {
+    return { boardId: this.board.id, engine: `${this.boardDef.familyLabel} (stopped: no verified chip ROM)`, pc: 0, sp: 0, cycles: 0, halted: true, registers: {}, unavailable: ['pc', 'sp', 'registers'] };
+  }
+}
+
 export function createBoardRunner(
   board: TcsBoard,
   boardDef: BoardDefinition,
@@ -760,7 +772,12 @@ export function createBoardRunner(
         if (r) { setRunnerEngine(r, 'esp32sim'); return r; }
       } catch { /* fall through */ }
     }
-    if (boardDef.kind.startsWith('esp32')) noticeEsp32RomFallback(board, boardDef, callbacks);
+    // Design section 4: a binary-mode board whose chip ROM is missing or unverified is STOPPED. It does not
+    // fall back to the generic-hex executor and the image does not run; one loud Sim notice says why.
+    if (chooseEsp32Engine(board, boardDef) === 'stopped') {
+      noticeEsp32RomStopped(board, boardDef, callbacks);
+      return new StoppedBoardRunner(board, boardDef);
+    }
     if (boardDef.family === 'avr8') {
       return new Avr8HexRunner(board, boardDef, board.firmwareBinary, callbacks);
     }

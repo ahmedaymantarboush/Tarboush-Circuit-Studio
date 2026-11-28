@@ -8,7 +8,7 @@ import type { BoardRunner } from '../mcuEmulators';
 import type { BoardMonitor } from '../monitor';
 import type { PeripheralBusCallbacks } from '../cPythonRuntime';
 
-export type Esp32Engine = 'esp32sim' | 'interpreter' | 'generic-hex' | 'not-esp32';
+export type Esp32Engine = 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped' | 'not-esp32';
 export interface Esp32simStatus { installed: boolean; commit?: string; license?: string; accuracyLabel?: string }
 export type Esp32simFactory = (board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks) => BoardRunner | null;
 
@@ -29,7 +29,7 @@ export function setEsp32simRomIssue(i: RomIssue): void { romIssue = i === 'old-d
 const kindServed = (kind: string): boolean => {
   if (SUPPORTED_KINDS.has(kind)) return true;
   const chip = romChipFor(kind);
-  return chip !== null && getEsp32simRom(chip) !== null; // no ROM, no engine: the board keeps the runner it had
+  return chip !== null && getEsp32simRom(chip) !== null; // no ROM, no engine: the caller stops the board
 };
 
 let status: Esp32simStatus = { installed: false };
@@ -49,6 +49,9 @@ export function chooseEsp32Engine(board: TcsBoard, def: BoardDefinition): Esp32E
   if (!isEsp32(def)) return 'not-esp32';
   if (!hasImage(board)) return 'interpreter';
   if (status.installed && kindServed(def.kind)) return 'esp32sim';
+  // Design section 4: the engine is installed and the kind needs its chip ROM, but the ROM is missing or
+  // unverified - the board is STOPPED. It never falls back to the generic-hex executor and the image never runs.
+  if (esp32RomFallbackReason(def.kind) !== null) return 'stopped';
   return 'generic-hex';
 }
 
@@ -59,10 +62,10 @@ export function esp32RomFallbackReason(kind: string): string | null {
   if (chip === null || getEsp32simRom(chip) !== null) return null;
   return romIssue === 'old-desktop' ? 'this desktop build cannot supply the ESP32-S3 ROM' : 'the pinned ESP32-S3 ROM is missing or failed its check';
 }
-/** One Sim notice when the S3 image falls back for lack of the ROM. Never throws. */
-export function noticeEsp32RomFallback(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {
+/** One Sim notice when the S3 image is stopped for lack of the ROM. Never throws. */
+export function noticeEsp32RomStopped(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {
   const why = esp32RomFallbackReason(def.kind);
-  if (why) notice({ board, callbacks }, 'esp32sim engine not used for the ESP32-S3: its ROM is unavailable, so this board runs on the limited built-in executor', why);
+  if (why) notice({ board, callbacks }, 'esp32sim engine stopped for the ESP32-S3: its ROM is unavailable, so this board is stopped and the image does not run', why);
 }
 
 /** Records on a runner which engine it is, kind and words together, unless the runner already says. */
@@ -78,6 +81,7 @@ export function esp32simEngineName(engine: Esp32Engine, s: Esp32simStatus = stat
     case 'esp32sim': return `esp32sim engine (${s.accuracyLabel || 'generic model'}, not cycle-exact hardware)`;
     case 'interpreter': return 'Source interpreter (not the real chip)';
     case 'generic-hex': return 'Limited built-in executor (generic, few instructions)';
+    case 'stopped': return 'Stopped: no verified chip ROM (the image does not run)';
     default: return null;
   }
 }

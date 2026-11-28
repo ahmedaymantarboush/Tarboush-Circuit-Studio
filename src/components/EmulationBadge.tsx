@@ -27,18 +27,19 @@ export const EMU_MSA: Record<EmuLevel, { label: string; tip: string }> = {
   experimental: { label: 'محدود', tip: 'تعمل هنا تعليمات قليلة فقط. معظم البرامج الحقيقية لن تعمل بشكل صحيح.' },
 };
 
-export type EngineKind = 'esp32sim' | 'interpreter' | 'generic-hex';
+export type EngineKind = 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped';
 export const ENGINE_TEXT: Record<'EN' | 'AR', Record<EngineKind, string>> = {
-  EN: { esp32sim: 'esp32sim engine (generic model)', interpreter: 'Source interpreter', 'generic-hex': 'Limited built-in executor' },
-  AR: { esp32sim: 'محرك esp32sim (نموذج عام)', interpreter: 'مفسّر الكود', 'generic-hex': 'منفّذ داخلي محدود' },
+  EN: { esp32sim: 'esp32sim engine (generic model)', interpreter: 'Source interpreter', 'generic-hex': 'Limited built-in executor', stopped: 'Stopped: no chip ROM' },
+  AR: { esp32sim: 'محرك esp32sim (نموذج عام)', interpreter: 'مفسّر الكود', 'generic-hex': 'منفّذ داخلي محدود', stopped: 'متوقف: مفيش ROM للشريحة' },
 };
 
-export const ENGINE_TEXT_MSA: Record<EngineKind, string> = { esp32sim: 'محرك esp32sim (نموذج عام)', interpreter: 'مفسّر الكود', 'generic-hex': 'منفّذ داخلي محدود' };
+export const ENGINE_TEXT_MSA: Record<EngineKind, string> = { esp32sim: 'محرك esp32sim (نموذج عام)', interpreter: 'مفسّر الكود', 'generic-hex': 'منفّذ داخلي محدود', stopped: 'متوقف: لا توجد ROM للشريحة' };
 
 export const ENGINE_TIP_MSA: Record<EngineKind, string> = {
   esp32sim: 'يشغّل البرنامج الثابت الخاص بك على نموذج ESP32 عام. التوقيت محاكى وليس مقيسًا على لوحة حقيقية.',
   interpreter: 'يقرأ الكود الخاص بك بمفسّر بسيط. هذه ليست الشريحة الحقيقية، لذلك قد تختلف التفاصيل عن لوحة حقيقية.',
   'generic-hex': 'منفّذ داخلي صغير يشغّل تعليمات قليلة فقط. معظم البرامج الحقيقية لن تعمل بشكل صحيح.',
+  stopped: 'اللوحة متوقفة: ذاكرة ROM المعتمدة للشريحة غير متوفرة، والبرنامج الثابت لا يعمل.',
 };
 
 /** Tooltip of the engine chip: what the engine is, in plain words. The engine's own name follows in brackets. */
@@ -47,11 +48,13 @@ export const ENGINE_TIP: Record<'EN' | 'AR', Record<EngineKind, string>> = {
     esp32sim: 'Runs your firmware on a generic ESP32 model. Timing is simulated, not measured on a real board.',
     interpreter: 'Reads your source code with a simple interpreter. It is not the real chip, so details can differ from a real board.',
     'generic-hex': 'A small built-in executor that runs only a few instructions. Most real firmware will not run correctly.',
+    stopped: 'The board is stopped: the verified chip ROM is unavailable, so the firmware image does not run.',
   },
   AR: {
     esp32sim: 'بيشغّل الفيرمور بتاعك على نموذج ESP32 عام. التوقيت بيتحاكى مش مقاس على لوحة حقيقية.',
     interpreter: 'بيقرا الكود بتاعك بمفسّر بسيط. ده مش الشريحة الحقيقية، فالتفاصيل ممكن تفرق عن لوحة حقيقية.',
     'generic-hex': 'منفّذ داخلي صغير بيشغّل تعليمات قليلة بس. أغلب البرامج الحقيقية مش هتشتغل صح.',
+    stopped: 'اللوحة متوقفة: الـROM المعتمدة بتاعت الشريحة مش متوفرة، فالفيرمور مش بيشتغل.',
   },
 };
 const engineTip = (lang: string | undefined, e: { kind: EngineKind; name: string }) => {
