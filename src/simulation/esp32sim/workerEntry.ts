@@ -72,6 +72,8 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.wasm.length === 0 || m.wasm.length > LIMITS.wasmBytes) return { msg: null, refuse: 'wasm bytes size out of bounds' };
     if (!pinList(m.outputPins) || !pinList(m.inputPins)) return { msg: null, refuse: 'bad pin list' };
     if (!pinsAllowed(row, m.outputPins, m.inputPins)) return { msg: null, refuse: 'pin not allowed for this board kind' };
+    // The TX pad must be a real output of this kind (never an input-only or flash pin) AND a configured output pin.
+    if (m.uartTxPin !== undefined && (!(m.outputPins as number[]).includes(m.uartTxPin) || !row.outputs.includes(m.uartTxPin))) return { msg: null, refuse: 'the UART TX pin must be a configured output pin allowed for this board kind' };
     if (m.vdd !== undefined && (typeof m.vdd !== 'number' || !Number.isFinite(m.vdd) || m.vdd < 1 || m.vdd > 5.5)) return { msg: null, refuse: 'bad vdd' };
     if (m.flashMb !== undefined && m.flashMb !== row.flashMb) return { msg: null, refuse: 'flash size does not match the kind' };
     if (m.psramMb !== undefined && m.psramMb !== row.psramMb) return { msg: null, refuse: 'PSRAM size does not match the kind' };

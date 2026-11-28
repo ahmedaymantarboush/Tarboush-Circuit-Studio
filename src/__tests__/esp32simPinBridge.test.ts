@@ -12,8 +12,7 @@ import {
   CHIP_INPUT_THRESHOLDS,
   type PinEmulator,
   type PinEdge,
-  type PadState,
-} from '../simulation/esp32sim/pinBridge';
+  type PadState, UART_MAX_QUEUED_EDGES, UART_SEND_MAX_BYTES } from '../simulation/esp32sim/pinBridge';
 
 class FakeEmu implements PinEmulator {
   hz = 1000;
@@ -160,8 +159,10 @@ describe('Esp32Runner', () => {
     const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2], uartTxPin: 2 });
     r.sendUart([0xff], 100); // 100 cycles: start low at 0, rising at 10 (data+stop all ones)
     r.sendUart([0x00], 100); // starts right after frame 1: at cycle 100
-    r.step(250);
-    const edges = r.takeUartPadEdges();
+    r.step(100); const e1 = r.takeUartPadEdges(); // S4: one advance caps at ADVANCE_MAX_MS (100 ms = 100 cycles at hz 1000)
+    r.step(100); const e2 = r.takeUartPadEdges();
+    r.step(50); const e3 = r.takeUartPadEdges();
+    const edges = [...e1, ...e2, ...e3];
     expect(edges[0]).toEqual({ cycle: 0, level: 0 });
     expect(edges).toContainEqual({ cycle: 100, level: 0 }); // frame 2 start bit
     expect(edges).toContainEqual({ cycle: 190, level: 1 }); // frame 2 stop bit
@@ -175,6 +176,59 @@ describe('Esp32Runner', () => {
     const d = r.getPinDrives()['s3:GPIO2'];
     expect(d.mode).toBe('pwm');
     expect(d.pwmDuty).toBeGreaterThan(0.4); expect(d.pwmDuty).toBeLessThan(0.6); // roughly half the window high
+  });
+  it('a sparse synthesized frame still reports its window duty: 0x00 is mostly low and 0x80 is distinct', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0x00], 100);
+    r.step(100); // one capped window holds the whole frame: only 2 edges, and a static level would lie (pad high)
+    const d0 = r.getPinDrives()['s3:GPIO2'];
+    expect(d0.mode).toBe('pwm');
+    expect(d0.pwmDuty).toBeCloseTo(0.1, 5); // start bit + 8 zero data bits hold the line low for 90 of 100 cycles
+    expect(d0.digitalHigh).toBe(false);
+    const r2 = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r2.sendUart([0x80], 100);
+    r2.step(100);
+    expect(r2.getPinDrives()['s3:GPIO2'].pwmDuty).toBeCloseTo(0.2, 5); // only bit 0 and the stop bit are high
+  });
+  it('an edge-free window on the TX pad holds the last level, high at idle like hardware', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0x00], 100);
+    r.step(100); r.takeUartPadEdges();
+    r.step(100); // quiet window after the frame
+    const d = r.getPinDrives()['s3:GPIO2'];
+    expect(d.mode).toBe('output'); expect(d.digitalHigh).toBe(true); expect(d.pwmDuty).toBe(1);
+  });
+  it('window edges from the engine and the UART are averaged in cycle order', () => {
+    const emu = new FakeEmu();
+    emu.edges = [{ pin: 2, cycle: 50, level: true }]; // the engine toggles the same pad mid-window
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0x00], 100); // UART edges at 0 (fall) and 90 (rise); sorted with the engine edge: low 0-50, high 50-100
+    r.step(100);
+    expect(r.getPinDrives()['s3:GPIO2'].pwmDuty).toBeCloseTo(0.5, 5); // an unsorted merge computes 0
+  });
+  it('sendUart admits one max-size chunk with no stack overflow, and drops and counts the excess byte', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart(new Array(UART_SEND_MAX_BYTES).fill(0x55), 115200); // 655,360 edges: a spread append would RangeError here
+    expect(r.uartDroppedBytes).toBe(0);
+    r.sendUart(new Array(UART_SEND_MAX_BYTES + 1).fill(0x55), 115200);
+    expect(r.uartDroppedBytes).toBe(1);
+  });
+  it('the edge queue is bounded: repeated unconsumed frames drop and count instead of growing forever', () => {
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    const chunk = new Array(UART_SEND_MAX_BYTES).fill(0x55); // 10 edges per 0x55 byte at 8N1
+    r.sendUart(chunk, 115200); r.sendUart(chunk, 115200);
+    expect(r.uartDroppedEdges).toBe(2 * UART_SEND_MAX_BYTES * 10 - UART_MAX_QUEUED_EDGES);
+  });
+  it('a second send starts after the whole first send, per byte count and frame format', () => {
+    const take3 = (r: Esp32Runner) => { r.step(100); const a = r.takeUartPadEdges(); r.step(100); const b = r.takeUartPadEdges(); r.step(100); const c = r.takeUartPadEdges(); return [...a, ...b, ...c]; };
+    const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r.sendUart([0xff, 0xff], 100); // two 8N1 frames: 200 cycles
+    r.sendUart([0x00], 100); // starts at 200 only when uartEnd counts every byte
+    expect(take3(r)).toContainEqual({ cycle: 200, level: 0 });
+    const r2 = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [2], uartTxPin: 2 });
+    r2.sendUart([0xff], 100, { parity: 'even', stopBits: 2 }); // 12 bits: 120 cycles
+    r2.sendUart([0x00], 100); // starts at 120 only when parity and stop bits count
+    expect(take3(r2)).toContainEqual({ cycle: 120, level: 0 });
   });
   it('applies input with hysteresis and only on change', () => {
     const emu = new FakeEmu();

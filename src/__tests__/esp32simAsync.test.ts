@@ -74,6 +74,32 @@ describe('AsyncEsp32Runner', () => {
     expect(port.sent[0]).not.toHaveProperty('uartTxPin');
     expect(port.sent[0]).not.toHaveProperty('uartBaud');
   });
+  it('a uartEdges level outside 0|1 fails the frame loudly', () => {
+    const { port, runner } = mk();
+    port.reply({ t: 'ready' });
+    runner.step(5);
+    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: [{ cycle: 1, level: 2 }] });
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('a uartEdges message over the per-frame cap fails the frame loudly', () => {
+    const { port, runner } = mk();
+    port.reply({ t: 'ready' });
+    runner.step(5);
+    const huge = Array.from({ length: 65537 }, () => ({ cycle: 0, level: 0 as const }));
+    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: huge });
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('undrained edges accumulate up to a bound, then drop and count in stats', () => {
+    const { port, runner } = mk({ uartTxPin: 2, uartBaud: 115200 });
+    port.reply({ t: 'ready' });
+    const frame = Array.from({ length: 65536 }, () => ({ cycle: 0, level: 0 as const }));
+    for (let seq = 1; seq <= 16; seq++) { // 16 x 65,536 = 1,048,576 edges over a 1,000,000 bound
+      runner.step(5);
+      port.reply({ t: 'drives', seq, drives: {}, cycles: seq * 10, emuMs: 5, wallMs: 1, uartEdges: frame });
+    }
+    expect(runner.takeUartPadEdges()).toHaveLength(1_000_000);
+    expect(runner.stats().uartEdgesDropped).toBe(16 * 65536 - 1_000_000);
+  });
   it('a malformed uartEdges field fails the frame loudly', () => {
     const { port, runner } = mk();
     port.reply({ t: 'ready' });
@@ -193,5 +219,6 @@ describe('UART TX pad synthesis in the worker', () => {
     await h(adv(2) as never, post);
     await h(adv(3, 50) as never, post);
     expect(out.filter((m) => m.t === 'drives').every((m) => !('uartEdges' in m))).toBe(true);
+    expect(out.every((m) => m.t !== 'error')).toBe(true); // a removed uartTx guard would throw from sendUart and post an error
   });
 });

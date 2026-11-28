@@ -123,6 +123,9 @@ export function createPinWorkerHandler(deps: {
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
         // The engine models no UART peripheral, so the console UART0 bytes are framed onto the configured TX pad here.
         // They queue from the current cycle and play out over the next slices. usb and uart1 chunks are not the TX pad.
+        // The console ABI carries text, not bytes: above 0x7f the encoder re-encodes as UTF-8 (a raw byte stream is not
+        // preserved). Bytes can arrive faster than the baud rate: they queue at the runner, bounded by
+        // UART_MAX_QUEUED_EDGES, and any excess drops and counts in uartDroppedBytes/uartDroppedEdges.
         if (uartTx && b?.chunks.length) {
           for (const ch of b.chunks) {
             if (ch.src !== 'uart0') continue;

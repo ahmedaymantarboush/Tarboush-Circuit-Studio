@@ -48,6 +48,7 @@ export interface AsyncEsp32RunnerOptions {
 
 const MAX_DRIVES = 64;
 const MAX_UART_EDGES = 65536; // far past any real console burst in one frame; over it the worker is misbehaving
+const MAX_UART_EDGES_QUEUED = 1_000_000; // accumulated edges the app has not drained yet; excess drops into stats().uartEdgesDropped
 const MODES = new Set(['input', 'input_pullup', 'output', 'pwm', 'dac']);
 const MAX_DAC_V = 10;
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -78,7 +79,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly readyP: Promise<void>;
   private resolveReady!: () => void;
   private rejectReady!: (e: Error) => void;
-  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0 };
+  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0 };
 
   constructor(o: AsyncEsp32RunnerOptions) {
     this.port = o.port;
@@ -149,7 +150,12 @@ export class AsyncEsp32Runner implements BoardRunner {
       if (!clean || !edges || !telemetry) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
       this.disarm();
       this.drives = clean;
-      if (edges.length) this.uartEdges.push(...edges);
+      if (edges.length) {
+        // Accumulate across frames so the app can drain less often, bounded: excess drops and counts in stats().
+        const room = Math.max(0, MAX_UART_EDGES_QUEUED - this.uartEdges.length);
+        if (edges.length > room) this.s.uartEdgesDropped += edges.length - room;
+        this.uartEdges = this.uartEdges.concat(edges.slice(0, room)); // concat, not spread: a full message is 64k edges
+      }
       this.cycles = m.cycles;
       this.inFlight = false;
       this.s.framesApplied++;
@@ -221,7 +227,8 @@ export class AsyncEsp32Runner implements BoardRunner {
   }
 
   getPinDrives(): Record<string, McuPinDriveState> { return this.drives; }
-  /** Synthesized console UART TX pad edges received since the last take (empty when no TX pad is configured). */
+  /** Synthesized console UART TX pad edges received since the last take (empty when no TX pad is configured).
+      Accumulates across frames up to a bound; undrained excess drops and counts in stats().uartEdgesDropped. */
   takeUartPadEdges(): UartPadEdge[] { const e = this.uartEdges; this.uartEdges = []; return e; }
 
   /** Level 'modeled': a machine-code emulator of a generic model, not the real chip and not cycle-exact. */
