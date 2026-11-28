@@ -1633,8 +1633,9 @@ const CAP: { err: string } = { err: `the result would be longer than ${MAX_PY_LI
 function pyFormatField(v: any, specIn: string, conv: string): FmtResult {
   const num = (x: any): number | undefined => (typeof x === 'number' ? x : undefined);
   let value = v instanceof CChar ? String.fromCharCode(v.num()) : v;
+  if (typeof value === 'boolean') value = specIn === '' || conv === 'r' || conv === 's' ? (value ? 'True' : 'False') : Number(value); // a bool formats as its name with no spec, as the int 1 or 0 with one
   if (conv === 'r') value = typeof value === 'string' ? `'${value}'` : value;
-  if (conv === 's' && typeof value !== 'string') value = value === undefined ? 'None' : isPyList(value) ? pyRepr(value) : String(value);
+  if (conv === 's' && typeof value !== 'string') value = value === undefined ? 'None' : isPyList(value) ? pyRepr(value) : typeof value === 'boolean' ? (value ? 'True' : 'False') : String(value);
   const m = /^(?:(.)?([<>=^]))?([+\- ])?(#)?(0)?(\d+)?([,_])?(?:\.(\d+))?([bdeEfFosxX%])?$/s.exec(specIn);
   if (!m) return { err: `the format spec ${JSON.stringify(specIn)} is not modelled` };
   const [, fill0, align0, sign = '-', alt, zero, widthS, group, precS, type] = m;
@@ -1771,7 +1772,7 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
     let r: FmtResult;
     if (t === 's' || t === 'r' || t === 'a') {
       if (t !== 's') return { err: 'the %r and %a codes are not modelled' };
-      const text = typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v === undefined ? 'None' : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? String(v) : undefined;
+      const text = typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v === undefined ? 'None' : isPyList(v) ? pyRepr(v) : typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? String(v) : undefined;
       if (text === undefined) return { err: 'this value cannot be formatted with %s here' };
       if (typeof v === 'number' && !Number.isInteger(v) && (Math.abs(v) < 1e-4 || Math.abs(v) >= 1e16)) return { err: 'a float this small or large prints in exponent form, which is not modelled' };
       r = pyFormatField(text, (flags.includes('-') ? '<' : '>') + (w ?? '') + (p !== undefined ? '.' + p : ''), '');
@@ -1780,11 +1781,12 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
       if (ch === undefined) return { err: 'the %c code needs a number or one character (TypeError in MicroPython)' };
       r = pyFormatField(ch, (flags.includes('-') ? '<' : '>') + (w ?? ''), '');
     } else {
-      if (typeof v !== 'number') return { err: `the %${t} code needs a number (TypeError in MicroPython)` };
+      const vn = typeof v === 'boolean' ? Number(v) : v; // %d of True is 1
+      if (typeof vn !== 'number') return { err: `the %${t} code needs a number (TypeError in MicroPython)` };
       const code = t === 'i' || t === 'u' ? 'd' : t === 'g' || t === 'G' ? '' : t;
       if (t === 'g' || t === 'G') return { err: 'the %g code is not modelled' };
-      if ((code === 'd') && !Number.isInteger(v)) { r = pyFormatField(Math.trunc(v), spec + 'd', ''); }
-      else r = pyFormatField(v, spec + code, '');
+      if ((code === 'd') && !Number.isInteger(vn)) { r = pyFormatField(Math.trunc(vn), spec + 'd', ''); }
+      else r = pyFormatField(vn, spec + code, '');
     }
     if (typeof r !== 'string') return r;
     if (out.length + r.length > MAX_PY_LIST) return CAP;
@@ -1809,7 +1811,7 @@ const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string 
     seen.pop();
     return out + ']';
   }
-  return v === undefined ? 'None' : v instanceof CChar ? `'${String(v)}'` : String(v);
+  return v === undefined ? 'None' : v instanceof CChar ? `'${String(v)}'` : typeof v === 'boolean' ? (v ? 'True' : 'False') : String(v);
 };
 
 /** Rewrite list literals [a, b] to __list(a, b) (index brackets stay), outside strings. A slice inside an index is flagged. */
@@ -1824,7 +1826,8 @@ function rewriteLists(line: string): { text: string; slice: boolean } {
     if (q) { out += c; if (c === '\\' && i + 1 < line.length) out += line[++i]; else if (c === q) q = ''; continue; }
     if (c === '"' || c === "'") { q = c; out += c; prev = c; continue; }
     if (c === '[') {
-      if (/[\w\])]/.test(prev) || prev === '"' || prev === "'") { stack.push('i'); out += '['; } else { stack.push('l'); out += '__list('; }
+      const kw = /\b(return|in|and|or|not|is|if|elif|while|else|yield|assert|lambda)\s*$/.test(out); // a keyword before [ means a list display, not an index
+      if (!kw && (/[\w\])]/.test(prev) || prev === '"' || prev === "'")) { stack.push('i'); out += '['; } else { stack.push('l'); out += '__list('; }
     } else if (c === ']') {
       const k = stack.pop();
       out += k === 'l' ? ')' : ']';
@@ -2227,12 +2230,6 @@ function transpileMicroPythonToCLike(src: string): string {
     if (trimmed === 'else:' && tryAt.has(indent)) { emit('if (1) {'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
     // return/break/continue inside a try that has a finally: the finally block does NOT run on that exit here (Python runs it first)
     if (/^(return|break|continue)\b/.test(trimmed) && [...finTry].some((t) => t < indent && tryAt.has(t))) emit('__note("a return, break or continue inside try skips the finally block here; Python runs finally first, so what it prints or releases is missing");');
-    // True/False and comparison results print as 1/0 in this runtime (Python prints True/False): say so
-    if (/^print\(/.test(trimmed)) {
-      let boolish = false;
-      mapOutsideStrings(trimmed, (code) => { if (/\b(True|False)\b|==|!=|<=|>=|(?<![<>=-])[<>](?![<>=])|\b(and|or|not|is|in|bool)\b|\.(startswith|endswith|isdigit|isalpha|isspace|isupper|islower)\(/.test(code)) boolish = true; return code; });
-      if (boolish) emit('__note("a True/False value or a comparison is printed as 1 or 0 here; Python prints True or False");');
-    }
     // `a in b` and `a not in b` become calls (the operands are a name, index, number, string or flat list literal)
     let inSrc = trimmed;
     if (!/^for\b/.test(trimmed)) {
@@ -2268,8 +2265,6 @@ function transpileMicroPythonToCLike(src: string): string {
       const parenTuple = /^\(.*\)$/.test(rhs) && topComma(rhs.slice(1, -1), 0);
       if ((am && (am[1].includes(',') || topComma(am[2], 0))) || (rm && topComma(rm[1], 0)) || parenTuple) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
     }
-    // bool() prints as 1/0 like the other truth values
-    if (!/^print\(/.test(trimmed) && /\bbool\(/.test(trimmed)) emit('__note("bool() gives 1 or 0 here; Python prints True or False if it is printed");');
     // a comprehension or generator is not modelled
     if (!/^for\b/.test(trimmed)) {
       let comp = false;
@@ -2297,8 +2292,6 @@ function transpileMicroPythonToCLike(src: string): string {
       .replace(/\bmath\.tau\b/g, '6.283185307179586'));
     // keyword mapping touches code only, never the text inside a string literal
     let line = mapOutsideStrings(inSrc, (code) => code
-      .replace(/\bTrue\b/g, '1')
-      .replace(/\bFalse\b/g, '0')
       .replace(/\bNone\b/g, '__None')
       .replace(/\bis\s+not\b/g, '!=')
       .replace(/\bis\b/g, '==')
@@ -2790,6 +2783,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       time: { __time: 1 },
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
+    if (this.languageMode === 'micropython') { g.set('True', true); g.set('False', false); }
     if (this.languageMode === 'micropython') g.set('__None', undefined); // Python None
     // STM32 / Tiva style pin names (PA0, PB1, PC13): the Arduino pin number of that pin on THIS board. Not on AVR, where PB5 etc. are avr/io.h bit numbers.
     if (this.boardDef.family !== 'avr8') for (const p of this.boardDef.pins) if (PIN_NAME_RE.test(p.id) && p.gpioNumber !== undefined) g.set(p.id, p.gpioNumber);
@@ -4978,7 +4972,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.op === '*' && Array.isArray(v)) return v[0] ?? 0; // *p where p points at an array: its first element (a sub-array for a 2D array)
         if (expr.op === '*' && typeof v === 'string') return mkChar(v.length ? v.charCodeAt(0) : 0);
         // Arduino File-style handles carry a `valid` flag so `if (!f)` works like the real operator bool
-        if (expr.op === '!') return this.truthy(v) && !(typeof v === 'object' && (v as any).valid === false) ? 0 : 1;
+        if (expr.op === '!') return this.pyb(!(this.truthy(v) && !(typeof v === 'object' && (v as any).valid === false)));
         if (expr.op === '-' || expr.op === '~') {
           const ub = typeof v === 'number' ? this.unsignedBits(this.promotedKind(expr, scope)) : undefined;
           if (ub) return Number(BigInt.asUintN(ub, expr.op === '-' ? -BigInt(Math.trunc(v as number)) : ~BigInt(Math.trunc(v as number)))); // unsigned: wraps
@@ -5018,6 +5012,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return 0;
       }
       case 'bin': {
+        if (this.languageMode === 'micropython' && (expr.op === '&&' || expr.op === '||')) { // Python: `a and b` / `a or b` give an operand, not 1 or 0
+          const lv = this.evalExpr(expr.left, scope);
+          return this.truthy(lv) === (expr.op === '&&') ? this.evalExpr(expr.right, scope) : lv;
+        }
         if (expr.op === '&&') return this.truthy(this.evalExpr(expr.left, scope)) && this.truthy(this.evalExpr(expr.right, scope)) ? 1 : 0;
         if (expr.op === '||') return this.truthy(this.evalExpr(expr.left, scope)) || this.truthy(this.evalExpr(expr.right, scope)) ? 1 : 0;
         let l = this.evalExpr(expr.left, scope);
@@ -5060,7 +5058,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '==': case '!=': {
             // a char compares by code with a number, a char or a one-char string
             const eq = charEq(l, r);
-            return (expr.op === '==') === eq ? 1 : 0;
+            return this.pyb((expr.op === '==') === eq);
           }
           case '-': return this.wrapExpr(expr, Number(l) - Number(r), scope);
           case '*': return this.wrapExpr(expr, Number(l) * Number(r), scope);
@@ -5073,15 +5071,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             return this.isIntExpr(expr.left, scope) && this.isIntExpr(expr.right, scope) ? Math.trunc(q) : q;
           }
           case '%': return Number(r) === 0 ? this.intDivByZero() : Number(l) % Number(r);
-          case '&': return Number(l) & Number(r);
-          case '|': return Number(l) | Number(r);
-          case '^': return Number(l) ^ Number(r);
+          case '&': return typeof l === 'boolean' && typeof r === 'boolean' ? l && r : Number(l) & Number(r); // bool op bool is a bool in Python
+          case '|': return typeof l === 'boolean' && typeof r === 'boolean' ? l || r : Number(l) | Number(r);
+          case '^': return typeof l === 'boolean' && typeof r === 'boolean' ? l !== r : Number(l) ^ Number(r);
           case '<<': return this.shiftOp('<<', l, r, expr.left, expr, scope);
           case '>>': return this.shiftOp('>>', l, r, expr.left, expr, scope);
-          case '<': return l < r ? 1 : 0;
-          case '<=': return l <= r ? 1 : 0;
-          case '>': return l > r ? 1 : 0;
-          case '>=': return l >= r ? 1 : 0;
+          case '<': return this.pyb(l < r);
+          case '<=': return this.pyb(l <= r);
+          case '>': return this.pyb(l > r);
+          case '>=': return this.pyb(l >= r);
           default: return 0;
         }
       }
@@ -5446,7 +5444,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (ty.includes('*')) return raw;
         return castValue(ty, raw, this.intBits);
       }
-      const res = this.invokeBuiltin(fnName, args);
+      const res = this.invokeBuiltin(fnName, this.languageMode === 'micropython' && !BOOL_KEEPING.has(fnName) ? args.map((a) => (typeof a === 'boolean' ? Number(a) : a)) : args); // a bool is 1 or 0 for every builtin except these, which store or show it
       if (res !== undefined) return res;
 
       // User-defined synchronous call (for helper functions without yields)
@@ -5554,6 +5552,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** Python list methods. Anything else is named, not silently ignored. */
   /** A MicroPython list is false when it is empty (a JS array is always truthy). */
+  /** A truth value: a real bool in MicroPython (prints True/False, still counts as 1 and 0), the number 1 or 0 in C. */
+  private pyb(b: boolean): boolean | number {
+    return this.languageMode === 'micropython' ? b : b ? 1 : 0;
+  }
   private truthy(v: unknown): boolean {
     if (this.languageMode === 'micropython' && isPyList(v)) return v.length > 0;
     return Boolean(v);
@@ -5572,7 +5574,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const same0 = lL && rL ? this.listEq(l, r, 0, [], { n: 0 }) : false;
       if (same0 === null) return this.libcFail('list ' + op, 'the lists are nested too deeply, shared too widely or refer to themselves, so they were not compared (MicroPython raises RecursionError); 0 was returned', 0);
       const same = same0;
-      return (op === '==') === same ? 1 : 0;
+      return this.pyb((op === '==') === same);
     }
     return this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; 0 was used`, 0);
   }
@@ -5685,7 +5687,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.libcFail('list ' + what, `the list would be longer than ${MAX_PY_LIST} items, which the simulator does not hold (a real board runs out of memory first); nothing was changed`, fallback);
   }
   private invokeList(l: any[], method: string, args: any[]): any {
-    const eq = (a: any, b: any) => (a instanceof CChar ? a.num() : a) === (b instanceof CChar ? b.num() : b);
+    const nb = (v: any) => (v instanceof CChar ? v.num() : typeof v === 'boolean' ? Number(v) : v);
+    const eq = (a: any, b: any) => nb(a) === nb(b);
     switch (method) {
       case 'append': if (l.length >= MAX_PY_LIST) return this.listFull('append', undefined); l.push(args[0]); return undefined;
       case 'extend': if (Array.isArray(args[0])) { const add = args[0].slice(); if (l.length + add.length > MAX_PY_LIST) return this.listFull('extend', undefined); for (const e of add) l.push(e); return undefined; } break;
@@ -5741,7 +5744,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return kind === 'word' ? v & 0xffff : v >>> 0;
     }
     if (this.languageMode === 'micropython') {
-      if (name === 'bool' && args.length === 1) return this.truthy(args[0]) ? 1 : 0;
+      if (name === 'bool' && args.length === 1) return this.pyb(this.truthy(args[0]));
       if (name === '__list') { if (args.length > MAX_PY_LIST) return this.listFull('literal', mkList([])); return mkList(args.slice()); }
       if (name === '__listrep') {
         return this.repeatList(args[0] as any[], Number(args[1]));
@@ -5788,14 +5791,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const sep = args[0] === undefined ? ' ' : t0(args[0]);
         const end = args[1] === undefined ? '\n' : t0(args[1]);
         if (sep === undefined || end === undefined) return this.libcFail('print', 'sep and end must be text here; nothing was printed', 0);
-        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) ? pyRepr(a) : String(a)));
+        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) || typeof a === 'boolean' ? pyRepr(a) : String(a)));
         this.callbacks.onSerialOut(shown.join(sep) + end.replace(/\n/g, '\r\n'));
         return 0;
       }
       if (name === '__in') {
         const [x, c] = args;
-        if (typeof c === 'string') return c.includes(String(x)) ? 1 : 0;
-        if (Array.isArray(c)) return c.some((e) => (e instanceof CChar ? e.num() : e) === (x instanceof CChar ? x.num() : x)) ? 1 : 0;
+        if (typeof c === 'string') return this.pyb(c.includes(String(x)));
+        if (Array.isArray(c)) { const k = (v: any) => (v instanceof CChar ? v.num() : typeof v === 'boolean' ? Number(v) : v); return this.pyb(c.some((e) => k(e) === k(x))); }
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
       }
       if (name === 'int' || name === 'float' || name === 'round') {
@@ -6237,7 +6240,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
       // ---- MicroPython builtins ----
       case 'print': {
-        this.callbacks.onSerialOut(args.map((a) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a)) ? pyRepr(a) : String(a))).join(' ') + '\r\n');
+        this.callbacks.onSerialOut(args.map((a) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : String(a))).join(' ') + '\r\n');
         return 0;
       }
       case 'Pin': {
@@ -7079,8 +7082,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const st = clampIdx(args[1], 0);
         const en = clampIdx(args[2], str.length);
         const sub = st <= en ? str.slice(st, en) : '';
-        if (method === 'startswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.startsWith(a0)) ? 1 : 0;
-        if (method === 'endswith') return (args[1] !== undefined && args[1] > str.length ? false : sub.endsWith(a0)) ? 1 : 0;
+        if (method === 'startswith') return this.pyb(args[1] !== undefined && args[1] > str.length ? false : sub.startsWith(a0));
+        if (method === 'endswith') return this.pyb(args[1] !== undefined && args[1] > str.length ? false : sub.endsWith(a0));
         if (method === 'count') { if (a0 === '') return bad('count() needs non-empty text'); let c = 0; for (let p = sub.indexOf(a0); p >= 0; p = sub.indexOf(a0, p + a0.length)) c++; return c; }
         const rawSt = args[1] === undefined ? 0 : args[1] < 0 ? Math.max(0, str.length + args[1]) : args[1];
         const k0 = rawSt > str.length || st > en ? -1 : method === 'find' || method === 'index' ? sub.indexOf(a0) : sub.lastIndexOf(a0);
@@ -7092,11 +7095,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const r = pyStrFormat(str, args);
         return typeof r === 'string' ? r : this.libcFail('str.format', `${r.err}; an empty text was returned`, '');
       }
-      case 'isdigit': return /^[0-9]+$/.test(str) ? 1 : 0;
-      case 'isalpha': return /^[A-Za-z]+$/.test(str) ? 1 : 0;
-      case 'isspace': return /^[ \t\n\r\f\v]+$/.test(str) ? 1 : 0;
-      case 'isupper': return /[A-Z]/.test(str) && !/[a-z]/.test(str) ? 1 : 0;
-      case 'islower': return /[a-z]/.test(str) && !/[A-Z]/.test(str) ? 1 : 0;
+      case 'isdigit': return this.pyb(/^[0-9]+$/.test(str));
+      case 'isalpha': return this.pyb(/^[A-Za-z]+$/.test(str));
+      case 'isspace': return this.pyb(/^[ \t\n\r\f\v]+$/.test(str));
+      case 'isupper': return this.pyb(/[A-Z]/.test(str) && !/[a-z]/.test(str));
+      case 'islower': return this.pyb(/[a-z]/.test(str) && !/[A-Z]/.test(str));
       case 'split': case 'rsplit': {
         if (args.length > 1) return bad(`${method}() with a limit is not modelled`);
         if (args.length === 1 && a0 === undefined) return bad('the separator must be text (TypeError in MicroPython)');
@@ -7853,6 +7856,9 @@ function serialFormat(v: unknown, fmt?: unknown): string {
 }
 
 /** Text a value contributes to a String concatenation: floats take 2 decimals (String::concat(double) goes through dtostrf with 2 places), everything else its usual text. */
+/** Builtins that keep a bool as a bool (they print it, store it or compare it); every other builtin gets 1 or 0. */
+const BOOL_KEEPING = new Set(['print', '__list', '__listrep', '__in', '__pct', '__printkw', '__note', 'bool', 'max', 'min']);
+
 function strPiece(v: unknown): string {
   const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));
   if (!isF) return String(v);
