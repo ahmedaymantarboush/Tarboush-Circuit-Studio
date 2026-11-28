@@ -123,6 +123,12 @@ describe('Pca9685 addresses', () => {
     expect(bus.scan()).toEqual([0x29, 0x40, 0x41, 0x70, 0x71]);
     wr(a, 6, 0x12); expect(bus.read(0x70, 1)).toEqual([0x12]);
   });
+  it('All Call set to the part\'s own address (ALLCALLADR = 0x80, 7 bit 0x40): the part is found once, a write reaches it once and a scan lists 0x40 once', () => {
+    const d = mk(); wr(d, 5, 0x80); expect(d.extraAddresses()).toEqual([0x40]);
+    const bus = new I2cBus([d]); expect(bus.write(0x40, [6, 1])).toBe(true); expect(rd(d, 6)).toEqual([1]); expect(bus.scan()).toEqual([0x40]); expect(bus.read(0x40, 1)).toEqual([1]);
+    const log: number[][] = []; const spy = { ...d, address: 0x40, label: 'spy', powered: () => true, write: (b: number[]) => { log.push(b); }, read: () => [0], extraAddresses: () => [0x40] };
+    const bus2 = new I2cBus([spy as never]); bus2.write(0x40, [1, 2]); expect(log).toEqual([[1, 2]]);
+  });
   it('an unpowered part answers none of its addresses', () => {
     const on = false; const d = mk(() => on); const bus = new I2cBus([d]); expect(bus.probe(0x40)).toBe(false); expect(bus.probe(0x70)).toBe(false); expect(bus.scan()).toEqual([]);
   });
@@ -182,7 +188,7 @@ void loop() {
   Serial.print(" led3="); Serial.print(c + 256 * (d & 15)); Serial.print(" off="); Serial.println(rreg(0x06 + 4 * 3 + 3));
   delay(100); }`;
 describe('Pca9685 through the real engine', () => {
-  it('a sketch doing the Adafruit PWM driver sequence: the prescale 121 is taken in sleep, MODE1 ends at 0xA0 with the oscillator started and AI on, channel 3 reads back 0x199', () => {
+  it('a sketch doing the Adafruit PWM driver sequence: the prescale 121 is taken in sleep, MODE1 reads 0x20 (SLEEP cleared, AI on; the sketch wrote 0xA0 but RESTART is not stored), channel 3 reads back 0x199', () => {
     expect(run(rig(SK, 5))).toBe('g=0 e=0 m1=32 pre=121 led3=409 off=1');
   });
   it('3.3 V answers; 2.0 V (below the 2.3 V minimum) and a part without SDA and SCL wires do not', () => {
