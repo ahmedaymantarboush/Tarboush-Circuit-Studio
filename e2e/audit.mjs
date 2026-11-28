@@ -110,14 +110,15 @@ function inspect({ minTarget, touch }) {
   // low-contrast text (rough: WCAG ratio < 4.5 vs nearest opaque background), sample first 400 text nodes
   const parse = (c) => { const m = c.match(/[\d.]+/g); return m ? m.map(Number) : null; };
   const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
-  const bgOf = (el) => { for (let p = el; p; p = p.parentElement) { const c = parse(getComputedStyle(p).backgroundColor); if (c && (c.length === 3 || c[3] > 0.95)) return c; } return [255, 255, 255]; };
+  // Candidate backgrounds: the nearest opaque colour, or every colour stop of the nearest gradient (worst case wins), so gradient buttons are not read as transparent.
+  const bgsOf = (el) => { for (let p = el; p; p = p.parentElement) { const cs = getComputedStyle(p); const img = cs.backgroundImage; if (img && img.includes('gradient')) { const stops = (img.match(/rgba?\([^)]*\)/g) || []).map(parse).filter((c) => c && (c.length === 3 || c[3] > 0.95)); if (stops.length) return stops; } const c = parse(cs.backgroundColor); if (c && (c.length === 3 || c[3] > 0.95)) return [c]; } return [[255, 255, 255]]; };
   let low = 0; const lowEx = []; let n = 0;
   for (const el of document.querySelectorAll('body *')) {
     if (n > 400) break;
     if (![...el.childNodes].some((x) => x.nodeType === 3 && x.textContent.trim())) continue;
     if (!vis(el)) continue; n++;
     const st = getComputedStyle(el); const fg = parse(st.color); if (!fg || fg.length === 4 && fg[3] < 0.95) continue;
-    const bg = bgOf(el); const l1 = lum(fg), l2 = lum(bg); const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const l1 = lum(fg); const ratio = Math.min(...bgsOf(el).map((bg) => { const l2 = lum(bg); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); }));
     const big = parseFloat(st.fontSize) >= 18.66 || (parseFloat(st.fontSize) >= 14 && Number(st.fontWeight) >= 700);
     if (ratio < (big ? 3 : 4.5)) { low++; if (lowEx.length < 3) lowEx.push(`${ratio.toFixed(1)}:1 ${desc(el)}`); }
   }
