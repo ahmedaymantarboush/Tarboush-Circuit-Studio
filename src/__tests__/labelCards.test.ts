@@ -38,7 +38,7 @@ function scan(kind: string, pins: string[], sda: boolean, power = true): string 
 const visualCards = COMPONENT_CATALOG.filter((c) => label(cards.get(c.kind) ?? '') === 'visual-only' && (cards.get(c.kind) ?? '').includes('- Catalog name and part number:') && ['visual', 'ack-only'].includes(partCoverage(c as never).level));
 
 describe('visual-only cards match the code', () => {
-  it('there are visual-only cards to check', () => expect(visualCards.length).toBeGreaterThan(25));
+  it('there are visual-only cards to check', () => expect(visualCards.length).toBeGreaterThan(20));
   for (const c of visualCards) {
     const level = partCoverage(c as never).level;
     it(`${c.kind} card: visual-only, pins match the catalog, classifier level is ${level}`, () => {

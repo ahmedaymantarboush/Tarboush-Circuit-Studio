@@ -1097,6 +1097,111 @@ export class Mcp4725 implements I2cDevice {
   }
 }
 
+/** ADXL345 output data rate in Hz for a BW_RATE rate code (sheet Table 6: code 1111 is 3200 Hz and each lower code halves it down to 0110 at 6.25 Hz). Codes below 0110 are not in the table: UNVERIFIED, 6.25 Hz is used. */
+export const adxl345Hz = (code: number) => (code >= 6 ? 3200 / 2 ** (15 - code) : 6.25);
+const ADXL_FIFO = 32;
+const ADXL_MAX_SAMPLES_PER_TICK = 40; // the FIFO holds 32: a longer step ends in the same state as 40 samples (the input is held for the step)
+/** Registers that store a written value, with the bits that exist (sheet Table 16 and the register definitions; reserved bits shown as 0 read 0, UNVERIFIED). */
+const ADXL_RW_MASK: Record<number, number> = (() => {
+  const m: Record<number, number> = {};
+  for (let a = 0x1d; a <= 0x29; a++) m[a] = 0xff; // THRESH_TAP .. TIME_FF
+  m[0x2a] = 0x0f; m[0x2c] = 0x1f; m[0x2d] = 0x3f; m[0x2e] = 0xff; m[0x2f] = 0xff; m[0x31] = 0xef; m[0x38] = 0xff;
+  return m;
+})();
+
+/**
+ * ADXL345 (Analog Devices, Rev. 0 data sheet): register map 0x00 to 0x39, Measure and Sleep, BW_RATE, DATA_FORMAT (range, FULL_RES, justify), offsets,
+ * DATA_READY, watermark and overrun in INT_SOURCE, FIFO. Not modelled: tap, double tap, activity, inactivity, free-fall, self-test, the INT1 and INT2 pins,
+ * trigger mode. Details in docs/validation/adxl345.md.
+ */
+export class Adxl345 implements I2cDevice {
+  readonly label = 'ADXL345';
+  private regs = new Uint8Array(0x3a);
+  private ptr = 0;
+  private fifo: Array<[number, number, number]> = [];
+  private latest: [number, number, number] = [0, 0, 0]; // 16 bit words in DATAX0 to DATAZ1
+  private dataReady = false;
+  private overrun = false;
+  private accMs = 0;
+  private wasPowered: boolean | null = null;
+  constructor(public address: number, private supply: () => boolean, private src: () => [number, number, number]) { this.resetAll(); }
+  private resetAll() {
+    this.regs.fill(0); this.regs[0x2c] = 0x0a; this.ptr = 0; this.fifo = []; this.latest = [0, 0, 0];
+    this.dataReady = false; this.overrun = false; this.accMs = 0;
+  }
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) this.resetAll(); // supply loss: every register back to its reset value
+    this.wasPowered = up;
+    return up;
+  }
+  private get mode() { return this.regs[0x38] >> 6; } // 0 bypass, 1 FIFO, 2 stream, 3 trigger (modelled as stream)
+  private ready() { return this.mode === 0 ? this.dataReady : this.fifo.length > 0; }
+  private source(): number {
+    const watermark = this.fifo.length >= (this.regs[0x38] & 0x1f);
+    return (this.ready() ? 0x80 : 0) | (watermark ? 0x02 : 0) | (this.overrun ? 0x01 : 0);
+  }
+  /** One axis in register counts: (g + offset) x LSB per g, clipped to the output width, then right or left justified. */
+  private word(g: number, ofs: number): number {
+    const fmt = this.regs[0x31], range = fmt & 3, full = (fmt & 8) !== 0;
+    const bits = full ? 10 + range : 10;
+    const perG = full ? 256 : 256 / 2 ** range; // 10 bit mode: 256, 128, 64, 32 LSB/g at +-2, 4, 8, 16 g
+    const o = ((ofs << 24) >> 24) * 0.0156; // 15.6 mg/LSB, two's complement
+    const lim = 2 ** (bits - 1);
+    const c = Math.max(-lim, Math.min(lim - 1, Math.round((g + o) * perG)));
+    return fmt & 4 ? (c << (16 - bits)) & 0xffff : c & 0xffff;
+  }
+  private take() {
+    const [x, y, z] = this.src();
+    const w: [number, number, number] = [this.word(x, this.regs[0x1e]), this.word(y, this.regs[0x1f]), this.word(z, this.regs[0x20])];
+    if (this.mode === 0) { if (this.dataReady) this.overrun = true; this.latest = w; this.dataReady = true; return; }
+    if (this.mode === 1) { if (this.fifo.length < ADXL_FIFO) this.fifo.push(w); }
+    else { if (this.fifo.length >= ADXL_FIFO) this.fifo.shift(); this.fifo.push(w); }
+    if (this.fifo.length >= ADXL_FIFO) this.overrun = true; // set when the FIFO is filled
+  }
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    this.ptr = bytes[0] & 0xff;
+    for (let i = 1; i < bytes.length; i++, this.ptr++) {
+      const mask = ADXL_RW_MASK[this.ptr];
+      if (mask === undefined) continue; // read only or reserved
+      this.regs[this.ptr] = bytes[i] & mask;
+    }
+  }
+  read(count: number) {
+    const out: number[] = [];
+    let data = false;
+    for (let i = 0; i < count; i++, this.ptr++) {
+      const a = this.ptr;
+      if (a === 0) out.push(0xe5);
+      else if (a === 0x30) out.push(this.source());
+      else if (a >= 0x32 && a <= 0x37) {
+        data = true;
+        const w = (this.fifo.length > 0 ? this.fifo[0] : this.latest)[(a - 0x32) >> 1];
+        out.push((a & 1 ? w >> 8 : w) & 0xff);
+      } else if (a === 0x39) out.push(this.fifo.length & 0x3f);
+      else if (a < this.regs.length && (ADXL_RW_MASK[a] !== undefined)) out.push(this.regs[a]);
+      else out.push(0);
+    }
+    if (data) { // any read of the data registers clears DATA_READY and overrun, and in the FIFO modes takes one entry
+      if (this.mode === 0) { this.dataReady = false; this.overrun = false; } else { this.fifo.shift(); this.overrun = false; }
+    }
+    return out;
+  }
+  tick(dtMs: number) {
+    if (!this.powered()) return;
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return;
+    const p = this.regs[0x2d];
+    if (!(p & 8) || p & 4) { this.accMs = 0; return; } // standby (Measure = 0) and sleep take no samples
+    const period = 1000 / adxl345Hz(this.regs[0x2c] & 15);
+    this.accMs += dtMs;
+    const n = Math.floor(this.accMs / period);
+    this.accMs -= n * period;
+    for (let i = 0; i < Math.min(n, ADXL_MAX_SAMPLES_PER_TICK); i++) this.take();
+  }
+}
+
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
