@@ -3,6 +3,7 @@
 // dropped without a reply. One init per worker; advance sequence numbers must increase.
 import { STEP_MAX_CYCLES } from './pinBridge';
 import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES, SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialSource } from './engineKinds';
+import { thresholdChipFor } from './pinBridge';
 import { validateMergedImage } from './mergedImage';
 import { createPinWorkerHandler, type BootableEmulator, type WorkerMsgIn, type WorkerMsgOut } from './workerCore';
 
@@ -74,7 +75,7 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.vdd !== undefined && (typeof m.vdd !== 'number' || !Number.isFinite(m.vdd) || m.vdd < 1 || m.vdd > 5.5)) return { msg: null, refuse: 'bad vdd' };
     if (m.flashMb !== undefined && m.flashMb !== row.flashMb) return { msg: null, refuse: 'flash size does not match the kind' };
     if (m.psramMb !== undefined && m.psramMb !== row.psramMb) return { msg: null, refuse: 'PSRAM size does not match the kind' };
-    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm } as WorkerMsgIn };
+    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm } as WorkerMsgIn };
   }
   return { msg: null };
 }

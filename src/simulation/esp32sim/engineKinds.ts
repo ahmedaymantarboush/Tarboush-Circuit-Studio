@@ -22,9 +22,10 @@ export interface KindTuple {
 /**
  * Largest chip ROM ELF the worker accepts (real ones are under 1 MB). A bound, not a check of trust.
  * Worker ROM admission is SIZE + ELF MAGIC ONLY (4 bytes to ROM_MAX_BYTES, starts with 7f 45 4c 46). The worker cannot tell a genuine
- * chip ROM from any other ELF. It relies on main's ROM transport contract (future): main reads the ROM from a pinned location and
- * verifies its hash against the ledger before it posts it, and never takes ROM bytes from a project, a board or a renderer message.
- * Until that contract exists nothing sends a ROM and the kinds stay inactive.
+ * chip ROM from any other ELF. It relies on main's ROM transport contract, landed for esp32s3: the desktop bridge supplies the pinned
+ * hash-verified ROM, engineSelect serves the S3 kinds only while a ROM is present (without one the board keeps the limited executor
+ * and the Sim says so), and workerPool attaches those bytes. ROM bytes never come from a project, a board or a renderer message.
+ * The classic ESP32 has no ROM channel yet, so its kinds stay inactive until one lands and is reviewed.
  */
 export const ROM_MAX_BYTES = 4 * 1024 * 1024;
 const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);

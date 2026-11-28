@@ -19,6 +19,11 @@ export const CHIP_INPUT_THRESHOLDS: Record<string, { vih: number; vil: number }>
   esp32: { vih: 0.75, vil: 0.25 },
 };
 
+/** Maps a tuple chip name (engineKinds) to the CHIP_INPUT_THRESHOLDS key. Unknown chips get no entry: the default fractions apply. */
+export function thresholdChipFor(chip: string): string | undefined {
+  return { esp32c3: 'esp32-c3', esp32s3: 'esp32-s3', esp32: 'esp32' }[chip];
+}
+
 export interface PadState { valid: boolean; out: boolean; oe: boolean; pu: boolean; pd: boolean }
 export interface PinEdge { cycle: number; pin: number; level: boolean }
 export interface PwmState { hz: number; duty: number } // duty 0..65535
