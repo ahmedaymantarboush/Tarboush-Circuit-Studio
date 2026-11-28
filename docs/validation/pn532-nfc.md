@@ -41,6 +41,7 @@ Still unverified: the status code for a page number beyond the NTAG215 range (th
 
 ## Known limits
 
+- Supply loss: the model keeps its registers and state when the supply drops and returns (powered() only gates the bus), so the real part's power-on reset is not modelled. Ledger entry `i2c-models-keep-state-across-supply-loss`.
 - Only the commands above are answered; any other command returns the syntax error frame. No MIFARE Classic authentication, no FeliCa, no card emulation, no NFCIP-1 peer mode.
 - The IRQ line is a pin only; there is no handshake mechanism. SPI and HSU transports are not modelled.
 - Card presence comes from the `cardPresent` and `cardUid` properties and the tag provider, not from an RF field or range.

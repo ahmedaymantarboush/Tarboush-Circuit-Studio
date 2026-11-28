@@ -663,6 +663,8 @@ export class Pcf8574 implements I2cDevice {
   read(count: number) { return new Array<number>(count).fill(0).map(() => this.port()); }
   /** What P0..P7 do: a latched 0 sinks the pin, a latched 1 is the weak pull-up. */
   portLatch() { return this.latch; }
+  /** Sample the supply every tick: a loss between bus transactions still resets the latch. */
+  tick() { this.powered(); }
 }
 
 /**
@@ -694,6 +696,8 @@ export class Mcp23017 implements I2cDevice {
     this.wasPowered = on;
     return on;
   }
+  /** Sample the supply every tick: a loss between bus transactions still resets the registers. */
+  tick() { this.powered(); }
   private get bank() { return (this.regs.IOCON0 & 0x80) !== 0; }
   /** Address -> {name, port}, or null for an address with no register under the current BANK. */
   private decode(a: number): { n: McpName; port: number } | null {

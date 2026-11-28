@@ -400,6 +400,17 @@
       "evidence": "docs/validation/mcp23017.md",
       "nextStep": "Read the sheet's interrupt sections (3.5.3 to 3.5.9 and the INT output description), then add INTF, INTCAP, the INT pins and their IOCON modes with tests.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "i2c-models-keep-state-across-supply-loss",
+      "area": "simulation",
+      "summary": "The MPU-6050, DS3231, BME280/BMP280, SH1106, SSD1306, PN532 and OV2640 models gate the bus on the supply but keep their registers and state when the supply drops and returns, so a power-on reset is not modelled. The PCF8574, MCP23017 and BH1750 models reset on a supply loss, also on an idle bus.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/mpu6050.md",
+      "nextStep": "Read each sheet's power-on reset section and reset the model's registers on a supply loss (sampled every tick), with a regression test per part.",
+      "added": "2026-11-28"
     }
   ]
 }

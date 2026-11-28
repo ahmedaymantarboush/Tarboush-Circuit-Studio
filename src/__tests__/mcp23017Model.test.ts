@@ -107,6 +107,13 @@ describe('Mcp23017 bus, address and reset', () => {
     expect(new I2cBus([mk({ a: () => 5 })]).probe(0x25)).toBe(true);
     expect(new I2cBus([mk({ a: () => 5 })]).probe(0x20)).toBe(false);
   });
+  it('a supply loss on an idle bus (no transaction, one tick) returns every register to its POR value and the held input level to 0', () => {
+    let on = true; const d = mk({ on: () => on });
+    d.powered(); wr(d, 0x00, 0x00, 0x00); wr(d, 0x14, 0xff);
+    on = false; d.tick(); on = true; d.tick();
+    expect(rd(d, 0x00, 2)).toEqual([0xff, 0xff]);
+    expect(rd(d, 0x14, 2)).toEqual([0, 0]);
+  });
   it('unpowered: no ACK; a power cycle returns every register to its POR value', () => {
     let on = true; const d = mk({ on: () => on });
     wr(d, 0x00, 0x00, 0x00); d.powered(); on = false; d.powered(); on = true; d.powered();

@@ -35,6 +35,7 @@ Register-level device in `src/simulation/devices/i2c.ts` (class `Ds3231`) at add
 
 ## Known limits
 
+- Supply loss: the model keeps its registers and state when the supply drops and returns (powered() only gates the bus), so the real part's power-on reset is not modelled. Ledger entry `i2c-models-keep-state-across-supply-loss`.
 - The INT/SQW pin never moves: A1F and A2F set on a match, but the A1IE/A2IE interrupt enables and the pin output are not modelled. Configurations outside Table 2 are matched field by field (the sheet calls them illogical).
 - The 32 kHz and SQW square-wave outputs are pins only. No aging offset, no trickle-style backup battery, no VBAT pin, no oscillator accuracy (the sheet gives +-2 ppm at 0 to 40 C, page 1).
 - Temperature updates on every read, not every 64 seconds as in the device (page 8). Time starts from the simulation start time, not a real clock.
