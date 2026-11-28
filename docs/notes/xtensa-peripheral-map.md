@@ -40,7 +40,7 @@ kinds. Consequences per bus:
 | LCD_CAM | partial: camera engine pumps frames from GDMA RX, image source comes from the upstream board model | camera via `--cam-image` | ov2640-camera |
 | ADC | host-side `analog_set`/`adc_set_raw` exist (Rust/CLI), not in the consumed ABI | same | every analog part on an esp32sim kind |
 | TWAI | not modelled | not modelled | none (mcp2515-can is an SPI part) |
-| WiFi / BT | WiFi MAC partial (blob, virtual AP/network, wifi-plan.md); S3: BT not modelled | WiFi registers faked; classic: a virtual VHCI/HCI LE controller behind `--ble` - one link, MTU 23, no pairing (esp32.md, EX228) | see the radio section |
+| WiFi / BT | WiFi MAC partial (blob, virtual AP/network, wifi-plan.md); S3: no hardware BT/RF model | WiFi registers faked (S3 peripherals.md; unverified for classic); classic: a virtual VHCI/HCI LE controller behind `--ble` - one link, MTU 23, no pairing (esp32.md, EX228) | see the radio section |
 
 Pad outputs already reach the solver through the bridge, which reports PWM duty/hz and turns faster
 bit-bang into a window-average duty (the loss is documented in asyncRunner.ts). NeoPixel-class
@@ -80,7 +80,7 @@ bit-bang arrives as averages, not a waveform.
 ## Radio: two models, one board
 
 esp32sim carries its own WiFi (MAC model plus a virtual AP and network, driven by the unmodified
-blob). S3: BT not modelled. Classic: the engine has a CLI-only virtual BLE controller (LE only, one
+blob). S3 has no hardware BT/RF model. Classic: the engine has a CLI-only virtual BLE controller (LE only, one
 link, MTU 23, no pairing) that is not in the ABI we consume (esp32.md lines 71-90 at the pin).
 Our adapter consumes neither the WiFi nor the BLE controller: they are never enabled. Our RadioEngine is a separate API-level model (docs/notes/radio-engine-api.md):
 generic-model, visual-only, shipped on the interpreter path, WiFi station plus BLE central only.

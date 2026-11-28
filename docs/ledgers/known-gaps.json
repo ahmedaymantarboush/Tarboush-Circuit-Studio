@@ -601,6 +601,17 @@
       "evidence": "desktop/package.json",
       "nextStep": "Before any engine-in-package build: include the engine pin MIT LICENSE (github.com/mikroverk/esp32sim at the pinned commit) and the ROM release Apache-2.0 LICENSE (espressif/esp-rom-elfs, pinned release) in the app, check whether the ROM release has a NOTICE file, account for the licenses of Rust dependencies linked into the engine binary, and use an explicit resource allowlist instead of the whole vendor folder. Security re-review before enabling.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "xtensa-advance-cap-proxy-gap",
+      "area": "mcu-emulation",
+      "summary": "Esp32Runner.step caps one advance at ADVANCE_MAX_MS (100 ms) and zeroes the cycle carry when capped: a caller that raises the async proxy's maxQueuedMs above 100 has the surplus emulated time discarded with no error (the default is 100, so nothing is lost today). Telemetry stays honest: workerCore reports the capped interval (min(dtMs, ADVANCE_MAX_MS)), not the requested one. The worker entry accepts advance dtMs up to 1000 ms, so the trap is live for any future caller.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/xtensa-real-firmware-plan.md",
+      "nextStep": "Decide one: keep the surplus in the carry across calls, or refuse dtMs above ADVANCE_MAX_MS loudly in the worker entry. Until then every caller keeps maxQueuedMs at or below ADVANCE_MAX_MS (the default is 100).",
+      "added": "2026-11-28"
     }
   ]
 }

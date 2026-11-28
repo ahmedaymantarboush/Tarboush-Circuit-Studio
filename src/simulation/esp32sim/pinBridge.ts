@@ -129,8 +129,10 @@ export class Esp32Runner implements BoardRunner {
   private stepCarry = 0;
 
   step(dtMs: number): void {
-    // emu.hz cycles per simulated second, exactly: the fraction carries over, so how dt is chunked across calls
-    // cannot change the total (a per-call round made slow motion drift and forced at least 1 cycle per call).
+    // A non-finite dt runs nothing and leaves the carry untouched: NaN would poison stepCarry for every later call.
+    if (!Number.isFinite(dtMs)) return;
+    // emu.hz cycles per simulated second, exact to within one cycle: the fraction carries over, so how dt is
+    // chunked across calls cannot change the total (a per-call round made slow motion drift and forced at least 1 cycle per call).
     const want = Math.max(0, dtMs) / 1000 * this.emu.hz + this.stepCarry;
     const cap = (ADVANCE_MAX_MS / 1000) * this.emu.hz;
     const cycles = Math.min(cap, Math.floor(want));
