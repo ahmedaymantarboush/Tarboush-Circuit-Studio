@@ -598,7 +598,7 @@
       "severity": "medium",
       "status": "open",
       "owner": "integration",
-      "evidence": "scripts/package-mac.mjs",
+      "evidence": "desktop/package.json",
       "nextStep": "Before any engine-in-package build: include the engine pin MIT LICENSE (github.com/mikroverk/esp32sim at the pinned commit) and the ROM release Apache-2.0 LICENSE (espressif/esp-rom-elfs, pinned release) in the app, check whether the ROM release has a NOTICE file, account for the licenses of Rust dependencies linked into the engine binary, and use an explicit resource allowlist instead of the whole vendor folder. Security re-review before enabling.",
       "added": "2026-11-29"
     }
