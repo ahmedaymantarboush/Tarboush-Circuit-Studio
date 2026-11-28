@@ -1413,6 +1413,53 @@ const featherRp2040Layout = dualHeaderPins(
   100 // the right header starts four rows (4 x 16) below the left top: the GND and VBAT marks above it belong to the JST battery connector
 );
 
+/**
+ * SparkFun Thing Plus RP2040 (SPX-17745), the Feather-form board: a 16-pad left header (J7) and a 12-pad right header (J8) four rows lower, from the official Eagle files
+ * (RP2040_Thing_Plus.sch and .brd, opened 2026-11-28: the board file puts J8 pad 1 at y 24.13 mm and J7 pad 1 at y 13.97 mm, 10.16 mm = 4 rows lower, both ending on the same row).
+ * Left J7 pads 1 to 16: RESET, 3.3V, AVDD, GND, ADC0 to ADC3 (GPIO26 to GPIO29), two pads with no net in the schematic or the board file (9 and 10, drawn as NC1 and NC2),
+ * SPI0 SCK GPIO2, COPI GPIO3, CIPO GPIO4, UART0 RX GPIO1, TX GPIO0, WS2812_DO. Right J8 pads 1 to 12: V_BATT, EN, V_USB, GPIO16 to GPIO22, I2C1_SCL (GPIO7; the net is
+ * also tied to GPIO23), I2C1_SDA (GPIO6). The Arduino numbers are the arduino-pico variants/sparkfun_thingplusrp2040/pins_arduino.h: every pad is its GPIO number, and the core's
+ * Wire (SDA 16, SCL 17) is I2C0 on the header pads GPIO16 and GPIO17, not the Qwiic pair GPIO6 and GPIO7 (Wire1). See docs/validation/boards/thing-plus-rp2040.md.
+ */
+const thingPlusRp2040Layout = dualHeaderPins(
+  [
+    { id: 'RESET', label: 'RESET', type: 'passive' },
+    { id: '3V3', label: '3.3V', type: 'vcc' },
+    { id: 'AVDD', label: 'AVDD', type: 'passive' },
+    { id: 'GND', label: 'GND', type: 'gnd' },
+    { id: 'A0', label: 'A0/GP26', type: 'adc', gpio: 26, adc: 0 },
+    { id: 'A1', label: 'A1/GP27', type: 'adc', gpio: 27, adc: 1 },
+    { id: 'A2', label: 'A2/GP28', type: 'adc', gpio: 28, adc: 2 },
+    { id: 'A3', label: 'A3/GP29', type: 'adc', gpio: 29, adc: 3 },
+    { id: 'NC1', label: 'NC', type: 'passive' },
+    { id: 'NC2', label: 'NC', type: 'passive' },
+    { id: 'SCK', label: 'SCK/GP02', type: 'spi_sck', gpio: 2 },
+    { id: 'MOSI', label: 'COPI/GP03', type: 'spi_mosi', gpio: 3 },
+    { id: 'MISO', label: 'CIPO/GP04', type: 'spi_miso', gpio: 4 },
+    { id: 'RX', label: 'RX/GP01', type: 'uart_rx', gpio: 1 },
+    { id: 'TX', label: 'TX/GP00', type: 'uart_tx', gpio: 0 },
+    { id: 'WS2812_DO', label: 'WS2812_DO', type: 'passive' },
+  ],
+  [
+    { id: 'VBAT', label: 'VBAT', type: 'vcc' },
+    { id: 'EN', label: 'EN', type: 'passive' },
+    { id: 'VBUS', label: 'VBUS', type: 'vcc' },
+    { id: 'D16', label: 'D16/GP16 (SDA)', type: 'i2c_sda', gpio: 16 },
+    { id: 'D17', label: 'D17/GP17 (SCL)', type: 'i2c_scl', gpio: 17 },
+    { id: 'D18', label: 'D18/GP18', type: 'gpio', gpio: 18 },
+    { id: 'D19', label: 'D19/GP19', type: 'gpio', gpio: 19 },
+    { id: 'D20', label: 'D20/GP20', type: 'gpio', gpio: 20 },
+    { id: 'D21', label: 'D21/GP21', type: 'gpio', gpio: 21 },
+    { id: 'D22', label: 'D22/GP22', type: 'gpio', gpio: 22 },
+    { id: 'SCL1', label: 'SCL1/GP07', type: 'gpio', gpio: 7 },
+    { id: 'SDA1', label: 'SDA1/GP06', type: 'gpio', gpio: 6 },
+  ],
+  36,
+  16,
+  100
+);
+const THING_PLUS_RP2040_SOURCE = 'SparkFun Thing Plus RP2040 Eagle schematic and board files (RP2040_Thing_Plus.sch and .brd, CC BY-SA 4.0 per the repository LICENSE.md) for the pad order and the GPIO behind each pad (left J7: RESET, 3.3V, AVDD, GND, A0-A3 = GPIO26-29, two unconnected pads, SCK GPIO2, COPI GPIO3, CIPO GPIO4, RX GPIO1, TX GPIO0, WS2812_DO; right J8: V_BATT, EN, V_USB, GPIO16-GPIO22, I2C1_SCL GPIO7, I2C1_SDA GPIO6, four rows lower); arduino-pico variants/sparkfun_thingplusrp2040 pins_arduino.h for the Arduino numbers (every pad is its GPIO; LED 25, SDA 16, SCL 17, SS 31, MOSI 3, MISO 4, SCK 2).';
+
 // What the Feather RP2040 card records, kept beside the layout so the board info panel and docs/validation/boards/feather-rp2040.md say the same thing.
 const FEATHER_RP2040_SOURCE = 'Adafruit Feather RP2040 (product 4884) pinout diagram and pinouts guide, and the arduino-pico variant adafruit_feather: 28 pads. Left: RESET, 3.3V, 3.3V, GND, A0 GP26 (ADC0), A1 GP27 (ADC1), A2 GP28 (ADC2), A3 GP29 (ADC3), D24 GP24, D25 GP25, SCK GP18, MO GP19, MI GP20, RX GP1, TX GP0, D4 GP6. Right (the header starts four rows below the left top): VBAT, EN, VBUS, D13 GP13 (red LED), D12 GP12, D11 GP11, D10 GP10, D9 GP9, D6 GP8, D5 GP7, SCL GP3, SDA GP2. I2C is the STEMMA QT pair SDA GP2 / SCL GP3 (Wire0), the only pair typed I2C in the catalog; the variant also defines Wire1 on D24 GP24 / D25 GP25 (PIN_WIRE1_SDA 24 / SCL 25) with WIRE_HOWMANY 1; SPI0 is SCK GP18 / MOSI GP19 / MISO GP20, with SS GP17 not on a pad; UART0 is TX GP0 / RX GP1. The RGB NeoPixel is GP16 and BOOTSEL is GP4, neither on a pad. RP2040 dual Cortex-M0+ at 133 MHz, 264 KB SRAM, 8 MB QSPI flash on the board. The board is 3.3 V logic and its pins are not 5 V tolerant. UNVERIFIED: the JST battery charger, the STEMMA QT connector as a separate part, the NeoPixel and the BOOTSEL button are not modelled.';
 
@@ -3632,6 +3679,38 @@ export const MCU_CATALOG: BoardDefinition[] = [
     pins: featherRp2040Layout.pins,
     hasUsb: true,
     builtInLedGpio: 13,
+  },
+  {
+    kind: 'thing-plus-rp2040',
+    name: 'SparkFun Thing Plus RP2040',
+    shortName: 'Thing Plus RP2040',
+    family: 'arm-cortex-m',
+    familyLabel: 'ARM Cortex-M0+',
+    cpu: 'RP2040 Dual Cortex-M0+',
+    clockMhz: 133,
+    flashKb: 16384,
+    ramKb: 264,
+    operatingVoltage: 3.3,
+    fiveVoltTolerantDefault: false,
+    width: 196,
+    height: thingPlusRp2040Layout.height,
+    bodyColor: '#1f2937',
+    accentColor: '#ef4444',
+    supportedLanguages: ['arduino', 'micropython', 'hex'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: 'https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf',
+    specs: {
+      CPU: 'Dual Cortex-M0+',
+      Clock: '133 MHz',
+      Flash: '16 MB (W25Q128, 128 Mbit)',
+      SRAM: '264 KB',
+      Logic: '3.3V (not 5V tolerant)',
+      ADC: '12-bit, 4 inputs on A0-A3 (10-bit reads by default in the Arduino API)',
+      'Pinout source': THING_PLUS_RP2040_SOURCE,
+    },
+    pins: thingPlusRp2040Layout.pins,
+    hasUsb: true,
+    builtInLedGpio: 25,
   },
   {
     kind: 'badger-2350',

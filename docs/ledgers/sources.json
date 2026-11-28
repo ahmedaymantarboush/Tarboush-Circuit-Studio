@@ -2529,6 +2529,30 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "Read for two statements: pin interrupts can be attached to any GPIO except GPIO16, and analogWrite software PWM works on pins 0 to 16. The esp8266/Arduino repo LICENSE is GNU LGPL 2.1 (https://github.com/esp8266/Arduino/blob/master/LICENSE, opened 2026-11-27); the rendered docs page footer was not separately checked. Idea reference only, nothing copied. Opened 2026-11-27."
+    },
+    {
+      "name": "SparkFun Thing Plus RP2040 Eagle schematic",
+      "url": "https://raw.githubusercontent.com/sparkfun/SparkFun_Thing_Plus-RP2040/main/Hardware/RP2040_Thing_Plus.sch",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Parsed and rendered (RP2040_Thing_Plus.pdf from the same folder): J7 CONN_16 pins 1 to 16 are RESET, 3.3V, AVDD, GND, ADC0 to ADC3, no net on 9 and 10, SPI0_SCK, SPI0_COPI, SPI0_CIPO, UART0_RX, UART0_TX, WS2812_DO; J8 CONN_12 pins 1 to 12 are V_BATT, EN, V_USB, GPIO16 to GPIO22, I2C1_SCL/GPIO23, I2C1_SDA; RP2040 pins GPIO0 UART0_TX, GPIO1 UART0_RX, GPIO2 SPI0_SCK, GPIO3 SPI0_COPI, GPIO4 SPI0_CIPO, GPIO6 I2C1_SDA, GPIO7 I2C1_SCL/GPIO23 (net shared with GPIO23), GPIO8 WS2812_DI, GPIO24 BATT_ALERT, GPIO25 LED_BUILTIN, GPIO26 to GPIO29 ADC0 to ADC3; 16MB / 128mbit flash. Licence: LICENSE.md in the SparkFun_Thing_Plus-RP2040 repository says SparkFun hardware is released under Creative Commons Share-alike 4.0 International (read 2026-11-28), and the schematic page itself carries the CC BY-SA 4.0 notice; share-alike, so reference only and nothing copied. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "SparkFun Thing Plus RP2040 Eagle board file",
+      "url": "https://raw.githubusercontent.com/sparkfun/SparkFun_Thing_Plus-RP2040/main/Hardware/RP2040_Thing_Plus.brd",
+      "licence": "CC-BY-SA-4.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Parsed: J7 (1X16) and J8 (1X12) signals match the schematic, pad pitch 2.54 mm, J7 pad 1 at y 13.97 mm and J8 pad 1 at y 24.13 mm so the 12-pad header starts four rows lower. Licence: LICENSE.md in the SparkFun_Thing_Plus-RP2040 repository says SparkFun hardware is released under Creative Commons Share-alike 4.0 International (read 2026-11-28), and the schematic page itself carries the CC BY-SA 4.0 notice; share-alike, so reference only and nothing copied. Opened 2026-11-28. Referenced not copied."
+    },
+    {
+      "name": "arduino-pico variant sparkfun_thingplusrp2040 pins_arduino.h",
+      "url": "https://raw.githubusercontent.com/earlephilhower/arduino-pico/master/variants/sparkfun_thingplusrp2040/pins_arduino.h",
+      "licence": "LGPL-2.1",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "PIN_LED 25, PIN_NEOPIXEL 8, Serial1 TX 0 RX 1, SPI0 MISO 4 MOSI 3 SCK 2 SS 31, SPI1 MISO 12 MOSI 15 SCK 14 SS 9, Wire0 SDA 16 SCL 17, Wire1 SDA 6 SCL 7; the file pulls generic/common.h for the names SS, MOSI, MISO, SCK, SDA, SCL and A0 to A3 = 26 to 29. Licence: no file header; the arduino-pico repository licence applies, the same basis as the adafruit_feather variant entry. Opened 2026-11-28. Referenced not copied."
     }
   ]
 }

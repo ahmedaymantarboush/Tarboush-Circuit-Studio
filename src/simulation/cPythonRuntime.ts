@@ -2804,6 +2804,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         'arduino-zero': { SS: 16, MOSI: 23, MISO: 22, SCK: 24, SDA: 20, SCL: 21, LED_BUILTIN: 13 }, // arduino samd variants/arduino_zero/variant.h
         'arduino-due': { SS: 10, MOSI: 75, MISO: 74, SCK: 76, SDA: 20, SCL: 21, LED_BUILTIN: 13 }, // arduino sam variants/arduino_due_x/variant.h (SS = BOARD_SPI_SS0 = 10; the internal PIN_SPI_SS0 is 77)
         'xiao-samd21': { SS: 4, MOSI: 10, MISO: 9, SCK: 8, SDA: 4, SCL: 5, LED_BUILTIN: 13 }, // Seeed samd variants/XIAO_m0/variant.h
+        'thing-plus-rp2040': { SS: 31, MOSI: 3, MISO: 4, SCK: 2, SDA: 16, SCL: 17, LED_BUILTIN: 25 }, // arduino-pico variants/sparkfun_thingplusrp2040/pins_arduino.h (SPI0 SS is 31, no pad; Wire is I2C0 on GPIO16 and GPIO17)
         'feather-rp2040': { SS: 17, MOSI: 19, MISO: 20, SCK: 18, SDA: 2, SCL: 3, LED_BUILTIN: 13 }, // arduino-pico variants/adafruit_feather/pins_arduino.h + generic/common.h
         'arduino-nano-esp32': { SS: 21, MOSI: 38, MISO: 47, SCK: 48, SDA: 11, SCL: 12, LED_BUILTIN: 48 }, // arduino-esp32 variants/arduino_nano_nora/pins_arduino.h, ESP32-style GPIO numbering (the default)
       };
@@ -3987,7 +3988,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return null;
   }
 
-  private isPico(): boolean { return /^(rp2040|rp2350|xiao-rp2040|badger-2350|feather-rp2040)/.test(this.boardDef.kind); } // arduino-pico family boards (the Pico, the XIAO RP2040, the Badger 2350 and the Adafruit Feather RP2040)
+  private isPico(): boolean { return /^(rp2040|rp2350|xiao-rp2040|badger-2350|feather-rp2040|thing-plus-rp2040)/.test(this.boardDef.kind); } // arduino-pico family boards (the Pico, the XIAO RP2040, the Badger 2350 and the Adafruit Feather RP2040)
   private isSam(): boolean { return /^(arduino-(due|zero)|feather-m0|feather-m4)$/.test(this.boardDef.kind); } // Arduino SAM core (Due), SAMD core (Zero) and the Adafruit SAMD core (Feather M0, Feather M4): 10-bit reads by default
   private isEsp8266(): boolean { return /esp8266|wemos-d1/.test(this.boardDef.kind); }
 
@@ -4827,7 +4828,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
         if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp', 'floor', 'ceil', 'trunc', 'fmod', 'cbrt', 'atan', 'asin', 'acos', 'sinh', 'cosh', 'tanh', 'fmax', 'fmin', 'hypot', 'exp2', 'log2', 'radians', 'degrees'].includes(n)) return true;
         // Arduino's max/min/abs/constrain macros keep the type of their arguments; round() is a macro that returns a long, so it is not here
-        if ((n === 'round' || n === 'roundf') && (/^esp-/.test(this.boardDef.family) || /^(rp2040|rp2350|xiao-rp2040|badger-2350|feather-rp2040)/.test(this.boardDef.kind))) return true; // arduino-pico cores/rp2040/Arduino.h line 56-58: `using std::round` unless __riscv (the Pico 2 builds as ARM by default; its optional RISC-V build is not modelled) // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
+        if ((n === 'round' || n === 'roundf') && (/^esp-/.test(this.boardDef.family) || /^(rp2040|rp2350|xiao-rp2040|badger-2350|feather-rp2040|thing-plus-rp2040)/.test(this.boardDef.kind))) return true; // arduino-pico cores/rp2040/Arduino.h line 56-58: `using std::round` unless __riscv (the Pico 2 builds as ARM by default; its optional RISC-V build is not modelled) // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
         if (['max', 'min', 'abs', 'constrain'].includes(n)) return e.args.some((a) => this.isFloatExpr(a, scope));
         return this.userRetTy(n, e.args, scope) === 'f';
       }
