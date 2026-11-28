@@ -31,6 +31,12 @@ describe('responsive css contract', () => {
     expect(css).toMatch(/\.editor-toolbar-row > \.toolbar-group\s*\{[^}]*flex-wrap:\s*wrap/);
     expect(css).toMatch(/\.editor-toolbar-row > \.toolbar-group\s*\{[^}]*min-width:\s*0/);
   });
+  it('gives the menu tabs a 44px width and checkbox labels a 44px height on touch (audit: File/Edit were 39x44, Timestamps label was text height)', () => {
+    const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
+    expect(b).toMatch(/\.tab-btn\s*\{[^}]*min-width:\s*44px/);
+    expect(b).toMatch(/label:has\(> input\[type='checkbox'\]\)\s*\{[^}]*min-height:\s*44px/);
+    expect(b).toMatch(/input\[type='checkbox'\]\s*\{[^}]*width:\s*20px[^}]*height:\s*20px/);
+  });
   it('makes the phone bottom tabs and wire-colour dots finger-sized', () => {
     const b = block(/@media \(pointer: coarse\) \{[\s\S]*?\n\}\n/);
     expect(b).toMatch(/\.mobile-tab-btn[\s\S]*min-height:\s*48px/);

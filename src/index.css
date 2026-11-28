@@ -1379,8 +1379,16 @@ button {
   }
   .tab-btn {
     min-height: 44px;
+    min-width: 44px;
     padding-left: 12px;
     padding-right: 12px;
+  }
+  label:has(> input[type='checkbox']) {
+    min-height: 44px;
+  }
+  input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
   }
   .feature-tab-btn {
     min-height: 44px;
