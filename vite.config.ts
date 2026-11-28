@@ -3,6 +3,7 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createStudioApi } from './server/api.mjs';
+import { esp32simWebPlugin } from './server/esp32simWebPlugin.mjs';
 
 function scanProjectsDirectory(rootDir: string) {
   const projectsDir = path.join(rootDir, 'Projects');
@@ -78,5 +79,5 @@ export default defineConfig({
   base: './',
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC') },
   worker: esp32simWorkerBuild,
-  plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin()],
+  plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin(), esp32simWebPlugin()],
 });

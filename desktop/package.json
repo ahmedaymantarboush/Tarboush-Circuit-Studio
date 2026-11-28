@@ -37,7 +37,12 @@
       "localServer.cjs",
       "main.cjs",
       "preload.cjs",
-      "security.cjs"
+      "security.cjs",
+      "consent.cjs",
+      "esp32simIpc.cjs",
+      "esp32simRom.cjs",
+      "hostMedia.cjs",
+      "netPolicy.cjs"
     ],
     "extraResources": [
       {

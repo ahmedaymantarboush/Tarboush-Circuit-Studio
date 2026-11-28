@@ -35,3 +35,4 @@ e2e/out/
 
 # Optional engine add-ons (built locally)
 desktop/vendor/esp32sim/
+mac-setup.log
