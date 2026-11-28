@@ -28,7 +28,8 @@ export interface KindTuple {
  */
 export const ROM_MAX_BYTES = 4 * 1024 * 1024;
 const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, image: 'app', outputs: range(0, 21), inputOnly: [] };
+// C3 outputs leave out GPIO12 to GPIO17: the ESP32-C3 datasheet pin table gives them the SPI flash functions (SPIHD, SPIWP, SPICS0, SPICLK, SPID, SPIQ). GPIO11 is VDD_SPI and is left as it was (UNVERIFIED for this board).
+const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, image: 'app', outputs: [...range(0, 11), ...range(18, 21)], inputOnly: [] };
 export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'esp32-c3': C3,
   'esp32-c3-supermini': C3,

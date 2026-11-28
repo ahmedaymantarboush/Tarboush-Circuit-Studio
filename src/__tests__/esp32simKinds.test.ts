@@ -42,7 +42,10 @@ describe('tuple table', () => {
     for (const p of [22, 23, 24, 25]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [])).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p])).toBe(false); }
     for (const p of [21, 26, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
     // Every row: no interior holes except the ones listed, so a new contiguous range cannot creep back in.
-    expect(KIND_TUPLES['esp32-c3'].outputs).toEqual(Array.from({ length: 22 }, (_, i) => i));
+    // ESP32-C3 datasheet pin table: GPIO12 SPIHD, 13 SPIWP, 14 SPICS0, 15 SPICLK, 16 SPID, 17 SPIQ are the flash lines (in-package flash on the C3 modules), so they are not drivable outputs. Ids stay valid for saved wires; the engine just does not offer them.
+    expect(KIND_TUPLES['esp32-c3'].outputs).toEqual([...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21]);
+    for (const k of ['esp32-c3', 'esp32-c3-supermini']) for (const p of [12, 13, 14, 15, 16, 17]) expect(pinsAllowed(KIND_TUPLES[k], [p], []), `${k} GPIO${p}`).toBe(false);
+    for (const p of [0, 5, 8, 11, 18, 21]) expect(pinsAllowed(KIND_TUPLES['esp32-c3'], [p], [p]), `GPIO${p}`).toBe(true);
     expect(new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(24) || new Set(KIND_TUPLES['esp32-devkit-v1'].outputs).has(20) || [28, 29, 30, 31].some((q) => KIND_TUPLES['esp32-devkit-v1'].outputs.includes(q))).toBe(false);
     expect(pinsAllowed(KIND_TUPLES['esp32-c3'], [21], [])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-c3'], [22], [])).toBe(false);
   });
