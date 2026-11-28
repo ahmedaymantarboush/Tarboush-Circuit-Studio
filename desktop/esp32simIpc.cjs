@@ -9,8 +9,9 @@ const path = require('node:path');
 
 const { loadRom } = require('./esp32simRom.cjs');
 
-const CHANNELS = ['esp32sim:status', 'esp32sim:engine', 'esp32sim:rom-esp32s3'];
-const ROM_S3_NAME = 'esp32s3_rev0_rom.elf'; // the only ROM this channel serves; the page cannot name another
+const CHANNELS = ['esp32sim:status', 'esp32sim:engine', 'esp32sim:rom-esp32s3', 'esp32sim:rom-esp32'];
+const ROM_S3_NAME = 'esp32s3_rev0_rom.elf'; // the only ROM the S3 channel serves; the page cannot name another
+const ROM_CLASSIC_NAME = 'esp32_rev300_rom.elf'; // the only ROM the classic channel serves; the page cannot name another
 const ENGINE_FILES = ['esp32sim.wasm', 'jit.mjs'];
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -100,6 +101,15 @@ function registerEsp32simIpc({ ipcMain, isAppFrame, engineDir, romDir, romPolicy
       let r;
       try { r = loadRom(romDir, ROM_S3_NAME, romPolicy); } catch (e) {
         throw new Error(e && e.code === 'ENOENT' ? 'The ESP32-S3 ROM is not installed.' : 'The ESP32-S3 ROM failed its check.');
+      }
+      return { rom: new Uint8Array(r.buffer, r.byteOffset, r.byteLength) };
+    },
+    'esp32sim:rom-esp32': () => {
+      if (!romDir || !romPolicy) throw new Error('The classic ESP32 ROM is not configured.');
+      // Fixed, path-free words only: the raw error carries absolute host paths and errno text.
+      let r;
+      try { r = loadRom(romDir, ROM_CLASSIC_NAME, romPolicy); } catch (e) {
+        throw new Error(e && e.code === 'ENOENT' ? 'The classic ESP32 ROM is not installed.' : 'The classic ESP32 ROM failed its check.');
       }
       return { rom: new Uint8Array(r.buffer, r.byteOffset, r.byteLength) };
     },
