@@ -612,6 +612,17 @@
       "evidence": "docs/notes/xtensa-real-firmware-plan.md",
       "nextStep": "Decide one: keep the surplus in the carry across calls, or refuse dtMs above ADVANCE_MAX_MS loudly in the worker entry. Until then every caller keeps maxQueuedMs at or below ADVANCE_MAX_MS (the default is 100).",
       "added": "2026-11-28"
+    },
+    {
+      "id": "xtensa-worker-serial-not-delivered",
+      "area": "mcu-emulation",
+      "summary": "On the esp32sim worker path the engine's console output is drained and posted as serial messages, but AsyncEsp32Runner has no app consumer for them: chunks are shape-validated and counted (stats workerSerialChunks and workerSerialDropped) and the content is dropped, so firmware print output never reaches the serial monitor when the board runs on a worker. The interpreter path is unaffected (it reads the engine's takeSerial directly). Before the counting, any console output on the worker path failed the board as an unknown message.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/xtensa-peripheral-map.md",
+      "nextStep": "Route validated worker serial chunks to the serial monitor per board and source, with a test through createPinWorkerHandler and AsyncEsp32Runner. Until then the counters keep the loss visible.",
+      "added": "2026-11-29"
     }
   ]
 }
