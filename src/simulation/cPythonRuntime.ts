@@ -2209,8 +2209,128 @@ function joinContinuationLines(lines: string[]): string[] {
   return res;
 }
 
+/** Strings and comments blanked (same length) so a name scan does not see text inside them. */
+function pyBlankText(l: string): string {
+  let q = '', o = '';
+  for (let i = 0; i < l.length; i++) {
+    const c = l[i];
+    if (q) { o += c === q ? c : ' '; if (c === '\\') { o += ' '; i++; } else if (c === q) q = ''; continue; }
+    if (c === '#') { o += ' '.repeat(l.length - i); break; }
+    if (c === '"' || c === "'") q = c;
+    o += c;
+  }
+  return o;
+}
+
+/** Rewrite calls `name(args)` into `to(args, extra)`; false when `name` is used any other way (so the caller leaves the code alone). */
+function pyRewriteCalls(line: string, name: string, to: string, extra: string): string | false {
+  const blank = pyBlankText(line);
+  const re = new RegExp(`(?<![\\w.])${name}(?![\\w])`, 'g');
+  let out = '', last = 0, m: RegExpExecArray | null;
+  while ((m = re.exec(blank))) {
+    if (blank[m.index + name.length] !== '(') return false;
+    let d = 0, k = m.index + name.length;
+    for (; k < blank.length; k++) { if (blank[k] === '(') d++; else if (blank[k] === ')' && --d === 0) break; }
+    if (k >= blank.length) return false;
+    const args0 = line.slice(m.index + name.length + 1, k);
+    const args = pyRewriteCalls(args0, name, to, extra); // a call inside the arguments (g(g(1))) is rewritten too
+    if (args === false) return false;
+    out += line.slice(last, m.index) + to + '(' + (extra ? extra + (args.trim() ? ', ' : '') : '') + args + ')'; // the hidden names come first so a default value still binds to its own parameter
+    last = k + 1;
+    re.lastIndex = k + 1;
+  }
+  return out + line.slice(last);
+}
+
+/**
+ * MicroPython `def` inside a `def`: lifted to a function of its own. A name of the outer function that the inner one uses or
+ * changes (`nonlocal`) is passed as a reference parameter, so a write reaches the outer variable. Only direct calls are lifted;
+ * an inner function that is returned, stored or passed on is left as it was (its call stays a loud Sim notice).
+ */
+function liftNestedDefs(lines: string[]): string[] {
+  const ind = (l: string): number => l.search(/\S/);
+  const blankL = (l: string): boolean => l.trim() === '' || l.trim().startsWith('#');
+  const defRe = /^\s*def\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:->\s*[\w.\[\], ]+)?:\s*$/;
+  const endOf = (i: number): number => { const d = ind(lines[i]); let j = i + 1; while (j < lines.length && (blankL(lines[j]) || ind(lines[j]) > d)) j++; while (j > i + 1 && blankL(lines[j - 1])) j--; return j; };
+  const paramNames = (ps: string): string[] => ps.split(',').map((x) => x.trim().replace(/[=:].*$/, '').replace(/^\*+/, '').trim()).filter(Boolean);
+  const assigned = (ls: string[]): Set<string> => {
+    const r = new Set<string>();
+    for (const l of ls) {
+      const b = pyBlankText(l).trim();
+      // `a = b = 0`, `a: int = 0`, `a, b = ..`, `a += 1`
+      for (let rest = b, a: RegExpExecArray | null; (a = /^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::[^=]+)?\s*(?:[-+*/%|&^]|\/\/|<<|>>|\*\*)?=(?!=)/.exec(rest)); rest = rest.slice(a[0].length).trim()) for (const n of a[1].split(',')) r.add(n.trim());
+      const f = /^for\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s+in\b/.exec(b);
+      if (f) for (const n of f[1].split(',')) r.add(n.trim());
+    }
+    return r;
+  };
+  const out: string[] = [];
+  let taken = new Set(lines.map((l) => defRe.exec(l)?.[1]).filter((x): x is string => !!x));
+  let i = 0;
+  while (i < lines.length) {
+    const m = defRe.exec(lines[i]);
+    if (!m || blankL(lines[i])) { out.push(lines[i++]); continue; }
+    const end = endOf(i);
+    const od = ind(lines[i]);
+    // direct inner defs of this def
+    const inner: Array<{ at: number; end: number; name: string; ps: string }> = [];
+    let ok = true;
+    for (let k = i + 1; k < end; ) {
+      const im = defRe.exec(lines[k]);
+      if (im && !blankL(lines[k])) {
+        const ie = endOf(k);
+        if (lines.slice(k + 1, ie).some((l) => /^\s*def\s/.test(l))) ok = false; // a def two levels down: not modelled, leave the whole def alone
+        inner.push({ at: k, end: ie, name: im[1], ps: im[2] });
+        k = ie;
+      } else if (/^\s*def\s/.test(lines[k])) { ok = false; k++; } else k++;
+    }
+    if (!inner.length || !ok) { for (let k = i; k < end; k++) out.push(lines[k]); i = end; continue; }
+    const inRegion = (k: number): boolean => inner.some((x) => k >= x.at && k < x.end);
+    const outerBody = lines.slice(i + 1, end).filter((_, o) => !inRegion(i + 1 + o));
+    const outerNames = new Set<string>([...paramNames(m[2]), ...assigned(outerBody)]);
+    // plan each inner def; give up on all of them when one is used other than by a direct call
+    const plans: Array<{ x: (typeof inner)[number]; to: string; caps: string[] }> = [];
+    for (const x of inner) {
+      const body = lines.slice(x.at + 1, x.end);
+      let to = `__${m[1]}_${x.name}`; while (taken.has(to)) to += '_';
+      taken.add(to);
+      const nl = new Set<string>();
+      for (const l of body) { const g = /^\s*nonlocal\s+(.+?)\s*$/.exec(pyBlankText(l)); if (g) for (const n of g[1].split(',')) nl.add(n.trim()); }
+      const own = new Set<string>([...paramNames(x.ps), ...[...assigned(body)].filter((n) => !nl.has(n))]);
+      const used = new Set<string>();
+      for (const l of body) for (const w of pyBlankText(l).matchAll(/(?<![\w.])[A-Za-z_]\w*/g)) used.add(w[0]);
+      const caps = [...outerNames].filter((n) => !own.has(n) && (used.has(n) || nl.has(n)));
+      for (const n of nl) if (!outerNames.has(n)) { ok = false; }
+      if (x.ps.includes('*')) ok = false; // *args and **kwargs: left as before
+      // a default value is evaluated where the def stands, so one that names a variable of the outer def cannot move into the lifted header
+      for (const d of x.ps.split(',')) { const dv = /=(.*)$/.exec(d); if (dv && [...pyBlankText(dv[1]).matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some((w) => outerNames.has(w[0]))) ok = false; }
+      plans.push({ x, to, caps });
+    }
+    const rewritten: string[] = [];
+    if (ok) {
+      const rw = (l: string): string | false => { let cur: string | false = l; for (const pl of plans) { if (cur === false) break; cur = pyRewriteCalls(cur, pl.x.name, pl.to, pl.caps.join(', ')); } return cur; };
+      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rw(lines[k]); if (r === false) ok = false; else rewritten.push(r); }
+      for (const pl of plans) if (ok) for (const o of plans) { for (const l of lines.slice(o.x.at + 1, o.x.end)) { if (o !== pl && new RegExp(`(?<![\\w.])${pl.x.name}(?!\\w)`).test(pyBlankText(l))) ok = false; } }
+    }
+    if (!ok) { for (let k = i; k < end; k++) out.push(lines[k]); i = end; continue; }
+    out.push(lines[i]);
+    for (const r of rewritten) out.push(r);
+    for (const pl of plans) {
+      const own = pl.x.ps.trim() ? pl.x.ps.split(',').map((p) => p.trim()).filter(Boolean) : [];
+      const params = [...pl.caps.map((c) => `&${c}`), ...own].join(', ');
+      out.push(`${' '.repeat(od)}def ${pl.to}(${params}):`);
+      for (const l of lines.slice(pl.x.at + 1, pl.x.end)) {
+        const rr = pyRewriteCalls(l, pl.x.name, pl.to, pl.caps.join(', ')); // a call to itself (recursion) passes the same references on
+        out.push(rr === false ? l : rr);
+      }
+    }
+    i = end;
+  }
+  return out;
+}
+
 function transpileMicroPythonToCLike(src: string): string {
-  const lines = splitOneLineBlocks(joinContinuationLines(src.replace(/\r\n/g, '\n').split('\n')));
+  const lines = liftNestedDefs(splitOneLineBlocks(joinContinuationLines(src.replace(/\r\n/g, '\n').split('\n'))));
   const out: string[] = [];
   const pyDefNames = new Set<string>(lines.map((l) => /^\s*def\s+([A-Za-z_]\w*)/.exec(l)?.[1]).filter((x): x is string => !!x));
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
@@ -2405,7 +2525,7 @@ function transpileMicroPythonToCLike(src: string): string {
           .map((p) => `int ${p}`)
           .join(', ');
         defDepth++;
-        defVars.push({ params: new Set(m[2].split(',').map((p) => p.trim().replace(/[=:].*$/, '').trim()).filter(Boolean)), locals: new Set() });
+        defVars.push({ params: new Set(m[2].split(',').map((p) => p.trim().replace(/[=:].*$/, '').replace(/^&/, '').trim()).filter(Boolean)), locals: new Set() });
         emit(`void ${m[1]}(${params}) {`);
         indentStack.push(indent + 4);
         frames.push(true);
