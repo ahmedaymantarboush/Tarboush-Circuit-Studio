@@ -18,6 +18,8 @@ export interface WorkerInit {
   psramMb?: number;
   /** 'merged': app is a whole flash image and rom is the chip ROM (booted through the ROM). Derived from the kind by the worker entry. */
   image?: 'app' | 'merged';
+  /** Input-threshold chip key (pinBridge), derived from the kind's tuple by the worker entry. Absent means the default fractions. */
+  chip?: string;
   rom?: Uint8Array;
   /** The engine's esp32sim.wasm bytes (already hash-verified by the desktop process). */
   wasm?: Uint8Array;
@@ -92,7 +94,7 @@ export function createPinWorkerHandler(deps: {
         }
         runner = new Esp32Runner({
           emu, boardId: msg.boardId, outputPins: msg.outputPins, inputPins: msg.inputPins,
-          vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0,
+          vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0, chip: msg.chip,
         });
         initializing = false;
         created = null; console_ = emu;
