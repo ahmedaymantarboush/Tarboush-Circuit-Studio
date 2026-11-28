@@ -223,8 +223,9 @@ describe('Ina219 conversion timing and modes', () => {
     const d = mk(); d.tick(0.5); d.tick(-5); d.tick(NaN); d.tick(0.6); expect(rd(d, 2) >> 3).toBe(1250); // the ignored steps neither advance nor rewind the conversion
   });
   it('bounded work: a 1e15 ms or Number.MAX_VALUE step returns at once with the conversion phase preserved, and every whole cycle ends in the same state', () => {
-    let n = 0; const d = mk({ src: () => { n++; return { shuntV: 0.0145, busV: 5 }; } }); wr(d, 0, 0x3800 | 7);
-    const t0 = Date.now(); d.tick(1e15); d.tick(Number.MAX_VALUE); expect(Date.now() - t0).toBeLessThan(1000); expect(n).toBeLessThan(40);
+    // A source that throws after 5000 reads turns an unbounded replay into a clean failure instead of a hung run.
+    let n = 0; const d = mk({ src: () => { if (++n > 5000) throw new Error('unbounded replay: ' + n + ' reads'); return { shuntV: 0.0145, busV: 5 }; } }); wr(d, 0, 0x3800 | 7);
+    d.tick(1e15); d.tick(Number.MAX_VALUE); expect(n).toBeLessThan(40);
     expect(rd(d, 1)).toBe(1450); expect(rd(d, 2) >> 3).toBe(1250);
     const s = mk(); wr(s, 0, SLOW); s.tick(1e12); expect(rd(s, 2) >> 3).toBe(1250);
   });
@@ -289,6 +290,12 @@ describe('Ina219 conversion timing and modes', () => {
     wr(d, 0, (SLOW & ~7) | 3); after(d, 140); wr(d, 0, (SLOW & ~7) | 4); expect(rd(d, 2) & 2).toBe(2); // a write of mode 4 does not clear it
     const e = mk(); wr(e, 0, (SLOW & ~7) | 3); after(e, 140); wr(e, 0, (SLOW & ~7) | 0); expect(rd(e, 2) & 2).toBe(2); // nor does mode 0
     wr(e, 0, (SLOW & ~7) | 3); wr(e, 0, (SLOW & ~7) | 7); expect(rd(e, 2) & 2).toBe(0);
+  });
+  it('a Configuration write that selects a converting mode clears a set CNVR before any read, continuous or triggered, and any Bus Voltage read after it sees 0', () => {
+    for (const mode of [1, 2, 3, 5, 6, 7]) {
+      const d = mk(); after(d, 2); d.write([2]); // CNVR is set by the first cycle; the pointer alone does not read
+      wr(d, 0, (CFG_DEFAULT & ~7) | mode); expect(rd(d, 2) & 2).toBe(0);
+    }
   });
   it('a Power, Current, Shunt or Calibration read does not clear CNVR (the TI statement lists the Bus Voltage read only); the Bus Voltage read returns the bit as it was and clears it', () => {
     const d = mk(); wr(d, 0, (SLOW & ~7) | 3); after(d, 140);
