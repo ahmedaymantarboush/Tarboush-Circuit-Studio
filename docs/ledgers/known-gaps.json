@@ -282,35 +282,38 @@
     {
       "id": "fw-ref-global-element-direct-read",
       "summary": "Reference parameters: a global array element or struct member passed by reference and also read directly in the function body can show a stale value. This is a silent gap, no notice is shown.",
-      "nextStep": "Alias the reference to its storage slot so direct reads and writes see the same value, tests first.",
+      "nextStep": "none",
       "area": "firmware",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "added": "2026-11-26"
+      "added": "2026-11-26",
+      "closedReason": "A T& parameter is now the caller storage slot (Scope.bindRef, subscripts fixed at the call); tests in src/__tests__/refParams.test.ts."
     },
     {
       "id": "fw-ref-var-and-address",
       "summary": "Reference parameters: a variable passed by reference while its address is also taken in the same function is not kept in sync. Silent gap, no notice.",
-      "nextStep": "Track the address-of alias together with the reference, tests first.",
+      "nextStep": "none",
       "area": "firmware",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "added": "2026-11-26"
+      "added": "2026-11-26",
+      "closedReason": "A T& parameter is now the caller storage slot (Scope.bindRef, subscripts fixed at the call); tests in src/__tests__/refParams.test.ts."
     },
     {
       "id": "fw-ref-same-element-two-subscripts",
       "summary": "Reference parameters: two references to the same array element written with different subscript expressions are treated as different storage. Silent gap, no notice.",
-      "nextStep": "Resolve subscripts to a concrete slot before binding the reference, tests first.",
+      "nextStep": "none",
       "area": "firmware",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "added": "2026-11-26"
+      "added": "2026-11-26",
+      "closedReason": "A T& parameter is now the caller storage slot (Scope.bindRef, subscripts fixed at the call); tests in src/__tests__/refParams.test.ts."
     },
     {
       "id": "cd4017-no-model",
