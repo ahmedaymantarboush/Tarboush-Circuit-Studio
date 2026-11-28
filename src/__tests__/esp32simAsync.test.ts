@@ -3,7 +3,7 @@ import { AsyncEsp32Runner, type WorkerPort } from '../simulation/esp32sim/asyncR
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
 import { decodeUartEdges } from '../simulation/esp32sim/uartPad';
 import { UART_SEND_MAX_BYTES } from '../simulation/esp32sim/pinBridge';
-import { UART_EDGES_PER_FRAME_MAX } from '../simulation/esp32sim/engineKinds';
+import { SERIAL_MAX_CHUNK, SERIAL_MAX_MESSAGES, UART_EDGES_PER_FRAME_MAX } from '../simulation/esp32sim/engineKinds';
 import type { PinEmulator, PinEdge, PadState } from '../simulation/esp32sim/pinBridge';
 
 class FakePort implements WorkerPort {
@@ -278,5 +278,136 @@ describe('worker to proxy UART path, wired end to end', () => {
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartDropped: { bytes: -1, edges: 0 } });
     expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+});
+
+describe('worker serial messages at the proxy', () => {
+  const serialRunner = () => {
+    const port = new FakePort();
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [] });
+    port.reply({ t: 'ready' });
+    return { port, runner };
+  };
+  const serialMsg = (over: Record<string, unknown> = {}) =>
+    ({ t: 'serial', seq: 1, chunks: [{ src: 'uart0', data: 'x' }], dropped: 0, ...over }) as unknown as WorkerMsgOut;
+  it('counts a valid serial message and its dropped count, content undelivered', () => {
+    const { port, runner } = serialRunner();
+    port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'hi' }], dropped: 3 }));
+    expect(runner.error()).toBeNull();
+    expect(runner.stats().workerSerialChunks).toBe(1);
+    expect(runner.stats().workerSerialDropped).toBe(3);
+  });
+  it('refuses a serial message past the chunk count limit', () => {
+    const { port, runner } = serialRunner();
+    const chunks = Array.from({ length: SERIAL_MAX_MESSAGES + 1 }, () => ({ src: 'uart0', data: 'x' }));
+    port.reply(serialMsg({ chunks }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('refuses a chunk whose data is not a string', () => {
+    const { port, runner } = serialRunner();
+    port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 5 }] }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('refuses a chunk past the character cap', () => {
+    const { port, runner } = serialRunner();
+    port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'x'.repeat(SERIAL_MAX_CHUNK + 1) }] }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('refuses a chunk from an unknown serial source', () => {
+    const { port, runner } = serialRunner();
+    port.reply(serialMsg({ chunks: [{ src: 'uart9', data: 'x' }] }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('refuses a negative dropped count', () => {
+    const { port, runner } = serialRunner();
+    port.reply(serialMsg({ dropped: -1 }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('refuses a fractional dropped count', () => {
+    const { port, runner } = serialRunner();
+    port.reply(serialMsg({ dropped: 1.5 }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+});
+
+describe('worker UART drop counters at the proxy', () => {
+  const dropRunner = () => {
+    const port = new FakePort();
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [] });
+    port.reply({ t: 'ready' });
+    runner.step(5);
+    return { port, runner };
+  };
+  const drives = (uartDropped: unknown) =>
+    ({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartDropped }) as unknown as WorkerMsgOut;
+  it('stores nonzero dropped bytes and edges from the drives message', () => {
+    const { port, runner } = dropRunner();
+    port.reply(drives({ bytes: 2, edges: 7 }));
+    expect(runner.error()).toBeNull();
+    expect(runner.stats().workerUartDroppedBytes).toBe(2);
+    expect(runner.stats().workerUartDroppedEdges).toBe(7);
+  });
+  it('refuses a negative dropped edge count', () => {
+    const { port, runner } = dropRunner();
+    port.reply(drives({ bytes: 0, edges: -1 }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('refuses a fractional dropped edge count', () => {
+    const { port, runner } = dropRunner();
+    port.reply(drives({ bytes: 0, edges: 0.5 }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+  });
+  it('admits exactly the per-frame edge cap and refuses one more', () => {
+    const atCap = Array.from({ length: UART_EDGES_PER_FRAME_MAX }, () => ({ cycle: 0, level: 0 as const }));
+    const { port, runner } = dropRunner();
+    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: atCap });
+    expect(runner.error()).toBeNull();
+    expect(runner.takeUartPadEdges()).toHaveLength(UART_EDGES_PER_FRAME_MAX);
+    const overCap = Array.from({ length: UART_EDGES_PER_FRAME_MAX + 1 }, () => ({ cycle: 0, level: 0 as const }));
+    const { port: port2, runner: runner2 } = dropRunner();
+    port2.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: overCap });
+    expect(runner2.error()?.message).toMatch(/invalid content/);
+  });
+});
+
+describe('worker to proxy UART path, full rate and queue overflow', () => {
+  const wire = (emu: WEmuSerial, opts: { uartTxPin?: number; uartBaud?: number } = {}) => {
+    const h = createPinWorkerHandler({ createEmu: async () => emu });
+    const port = new FakePort();
+    port.postMessage = (m) => { void h(m as never, (o) => port.reply(o)); };
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], ...opts });
+    return { port, runner };
+  };
+  it('full rate: 240 MHz at 4 Mbaud for a maximum advance fits one message and decodes with no loss', async () => {
+    const emu = new WEmuSerial(240_000_000);
+    const { runner } = wire(emu, { uartTxPin: 2, uartBaud: 4_000_000 });
+    await runner.ready();
+    emu.outbox = { chunks: [{ src: 'uart0', data: 'U'.repeat(40_000) }], dropped: 0 }; // 40,000 bytes of 0x55: 400,000 edges
+    runner.step(100); await runner.flush(); // this slice drains the console; the burst queues from its end
+    expect(runner.takeUartPadEdges()).toEqual([]);
+    runner.step(100); await runner.flush(); // 24M cycles at 60 cycles per bit: 400,000 edges in one message
+    const e1 = runner.takeUartPadEdges();
+    expect(runner.error()).toBeNull();
+    expect(e1).toHaveLength(400_000);
+    expect(e1.length).toBeLessThanOrEqual(UART_EDGES_PER_FRAME_MAX);
+    expect(runner.stats().uartEdgesDropped).toBe(0);
+    expect(runner.stats().workerUartDroppedBytes).toBe(0);
+    expect(runner.stats().workerUartDroppedEdges).toBe(0);
+    const d = decodeUartEdges(e1, 4_000_000, { hz: 240_000_000 });
+    expect(d.bytes.length).toBeGreaterThanOrEqual(39_999);
+    expect(d.bytes.every((b) => b === 0x55)).toBe(true);
+    expect(d.framingErrors).toBe(0);
+  });
+  it('a burst past the worker edge queue drops the excess and reports nonzero dropped edges', async () => {
+    const emu = new WEmuSerial(1000);
+    const { runner } = wire(emu, { uartTxPin: 2, uartBaud: 1000 });
+    await runner.ready();
+    // Two full-cap chunks in one drain: 2 x 655,360 edges offered to a 1,000,000-edge queue.
+    emu.outbox = { chunks: [{ src: 'uart0', data: 'U'.repeat(UART_SEND_MAX_BYTES) }, { src: 'uart0', data: 'U'.repeat(UART_SEND_MAX_BYTES) }], dropped: 0 };
+    runner.step(1); await runner.flush(); // the drain queues 1,000,000 edges and drops 310,720
+    runner.step(1); await runner.flush(); // the counters ride this drives message
+    expect(runner.error()).toBeNull();
+    expect(runner.stats().workerUartDroppedBytes).toBe(0);
+    expect(runner.stats().workerUartDroppedEdges).toBe(2 * 10 * UART_SEND_MAX_BYTES - 1_000_000); // 310,720 edges
   });
 });
