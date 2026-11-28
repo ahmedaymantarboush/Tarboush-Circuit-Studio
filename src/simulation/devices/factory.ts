@@ -1,7 +1,8 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { BoschEnv } from './bosch';
-import { Ads1115, AckDevice, At24c32, Bh1750, Ds3231, Ina219, I2cBus, Mcp23017, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { Ads1115, AckDevice, At24c32, Bh1750, Ds3231, Ina219, I2cBus, Mcp23017, Mcp4725, MCP4725_PD_OHMS, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import type { McuPinDriveState } from '../spiceSolver';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. Wire-only: a board's internalLinks (e.g. Tiva R9/R10) are NOT followed here, so I2C, SPI and camera edge routing ignore them; only the electrical solver (spiceSolver) joins those pins. */
 export function buildNets(project: TcsProject) {
@@ -34,6 +35,7 @@ const MIN_VDD: Record<string, number> = {
   bh1750: 2.4, // sheet VCC range 2.4 to 3.6 V
   ina219: 3.0, // sheet operating supply range 3 to 5.5 V (the 2 V power-on reset is below it)
   pcf8574: 2.5, // sheet VCC range 2.5 to 6 V
+  mcp4725: 2.7, // sheet operating voltage 2.7 to 5.5 V (the 2 V power-on reset is below it)
   mcp23017: 1.8, // sheet: 1.8 V to 5.5 V
   'pn532-nfc': 2.7,
   'pn532-elechouse': 3.3,
@@ -110,6 +112,9 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
     case 'ina219':
       // 0.1 ohm shunt of the Adafruit breakout; the catalog has no IN+/IN- pins, so the load current and VIN- come from the part's properties.
       return [new Ina219(address || 0x40, supply, () => ({ shuntV: (prop(live(), def, 'currentMa', 145) / 1000) * 0.1, busV: prop(live(), def, 'busVolts', 5) }))];
+    case 'mcp4725':
+      // Eligible on the finite differential supply VCC - GND (the same VDD the output amplitude uses), not on VCC against ground.
+      return [new Mcp4725(address || 0x60, () => { const vdd = ctx.voltage(comp.id, 'VCC') - ctx.voltage(comp.id, 'GND'); return Number.isFinite(vdd) && vdd >= MIN_VDD.mcp4725; })];
     case 'pcf8574': {
       const vcc = () => ctx.voltage(comp.id, 'VCC');
       return [new Pcf8574(address || 0x20, supply, (i) => ctx.voltage(comp.id, `P${i}`), vcc)];
@@ -142,10 +147,58 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
  * other parts' pins) to the board's chosen SDA/SCL pins — a missing wire means a silent bus, like real hardware.
  * Device instances persist per component so RTC time / display RAM survive circuit edits.
  */
-export class I2cBusFactory {
-  private cache = new Map<string, { kind: string; sig: string; devices: I2cDevice[] }>();
+export type I2cDeviceCache = Map<string, { kind: string; sig: string; devices: I2cDevice[] }>;
 
-  constructor(private ctx: Ctx, private boardId: string, private boardDef: BoardDefinition) {}
+/** The model instances of a component, created once and kept while the kind and signature stay (state survives circuit edits). */
+function cachedModels(cache: I2cDeviceCache, comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cDevice[] {
+  let entry = cache.get(comp.id);
+  const sig = sigFor(comp, ctx);
+  if (!entry || entry.kind !== comp.kind || entry.sig !== sig) {
+    entry = { kind: comp.kind, sig, devices: modelsFor(comp, def, ctx) };
+    cache.set(comp.id, entry);
+  }
+  return entry.devices;
+}
+
+/** Kinds whose model drives an analog pin by itself: they exist for the whole project, not only on a controller's bus. */
+const OUTPUT_KINDS = new Set(['mcp4725']);
+
+/**
+ * Analog outputs of I2C parts, independent of any I2C bus: a powered DAC holds its level with SDA and SCL unwired and with no controller in the
+ * project. ACKs and transactions still need the part on a controller's bus (`I2cBusFactory`, which shares this cache so the state is one).
+ */
+export class I2cOutputs {
+  constructor(private ctx: Ctx, readonly cache: I2cDeviceCache = new Map()) {}
+
+  /** Advance the output parts' clocks (the EEPROM write time) once per simulated step. */
+  tick(dtMs: number) {
+    for (const { devices } of this.cache.values()) for (const device of devices) device.tick?.(dtMs);
+  }
+
+  drives(): Record<string, McuPinDriveState> {
+    const out: Record<string, McuPinDriveState> = {};
+    for (const comp of this.ctx.project().components) {
+      if (!OUTPUT_KINDS.has(comp.kind)) continue;
+      const def = getComponentDefinition(comp.kind, this.ctx.customComponents);
+      for (const device of cachedModels(this.cache, comp, def, this.ctx)) {
+        if (!(device instanceof Mcp4725) || !device.powered()) continue;
+        const { code, pd } = device.output();
+        const vdd = this.ctx.voltage(comp.id, 'VCC') - this.ctx.voltage(comp.id, 'GND'); // VREF = VDD, measured against the part's VSS (Equation 5-1)
+        // Normal mode: the buffered output (DC output impedance 1 ohm typ, sheet). Power-down: a known resistor to VSS (Table 5-2).
+        out[`${comp.id}:OUT`] = pd === 0
+          ? { mode: 'dac', digitalHigh: false, pwmDuty: 0, dacVoltage: (vdd * code) / 4096, refPin: 'GND', seriesOhm: 1 }
+          : { mode: 'load', digitalHigh: false, pwmDuty: 0, loadOhms: MCP4725_PD_OHMS[pd], refPin: 'GND' };
+      }
+    }
+    return out;
+  }
+}
+
+export class I2cBusFactory {
+  private cache: I2cDeviceCache = new Map();
+
+  /** `shared` holds the output-capable kinds (see I2cOutputs): one instance per component however many buses or none see it. */
+  constructor(private ctx: Ctx, private boardId: string, private boardDef: BoardDefinition, private shared: I2cDeviceCache = new Map()) {}
 
   private boardPins(type: 'i2c_sda' | 'i2c_scl', gpio?: number): string[] {
     const typed = this.boardDef.pins.filter((p) => p.type === type).map((p) => p.id);
@@ -175,8 +228,8 @@ export class I2cBusFactory {
   }
 
   /** Pins I2C devices drive by themselves (the MPU-6050 INT line), keyed `${componentId}:${pinId}`; a released pin has no entry. */
-  pinDrives(): Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> {
-    const out: Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> = {};
+  pinDrives(): Record<string, McuPinDriveState> {
+    const out: Record<string, McuPinDriveState> = {};
     for (const [id, { devices }] of this.cache) {
       for (const device of devices) {
         if (device instanceof Pcf8574) {
@@ -217,13 +270,7 @@ export class I2cBusFactory {
       const scl = def.pins.find((p) => p.type === 'i2c_scl');
       if (!sda || !scl) continue;
       if (!sdaNets.has(net(comp.id, sda.id)) || !sclNets.has(net(comp.id, scl.id))) continue;
-      let entry = this.cache.get(comp.id);
-      const sig = sigFor(comp, this.ctx);
-      if (!entry || entry.kind !== comp.kind || entry.sig !== sig) {
-        entry = { kind: comp.kind, sig, devices: modelsFor(comp, def, this.ctx) };
-        this.cache.set(comp.id, entry);
-      }
-      devices.push(...entry.devices);
+      devices.push(...cachedModels(OUTPUT_KINDS.has(comp.kind) ? this.shared : this.cache, comp, def, this.ctx));
     }
     return new I2cBus(devices);
   }

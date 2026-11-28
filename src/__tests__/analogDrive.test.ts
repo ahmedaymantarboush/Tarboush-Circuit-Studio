@@ -235,6 +235,9 @@ describe('analog drive: same-net policy and who wins', () => {
     expect(near(solve(p, { 'd:OUT': dr(2) })['d:OUT'], 0, 0, 0.001)).toBe(true);
     expect(solveTel(p, { 'd:OUT': dr(2) }).faults.find((f) => /Short/.test(f.title))?.severity).toBe('critical');
     expect(shorts(p, { 'd:OUT': dr(0.3) })).toBe(0);
+    expect(shorts(p, { 'd:OUT': dr(-0.5) })).toBe(1); // the check is on the magnitude: -0.5 V is as much of a short as +0.5 V
+    expect(shorts(p, { 'd:OUT': dr(-0.3) })).toBe(0);
+    expect(shorts(p, { 'd:OUT': dr(2000) })).toBe(0); // beyond the 1000 V bound the entry is ignored: no fault either
     expect(shorts(p, { 'd:OUT': dr(2, { seriesOhm: 1e3 }) })).toBe(0);
     expect(shorts(p, { 'd:OUT': { mode: 'load', digitalHigh: false, pwmDuty: 0, loadOhms: 1e3, dacVoltage: 2, refPin: 'GND' } as never })).toBe(0);
   });
@@ -274,6 +277,8 @@ describe('analog drive: extreme values', () => {
   it('a voltage beyond 1000 V (including 1e308 behind 1e-100) is ignored; 1000 V is accepted', () => {
     expect(near(solve(base(), d({ dacVoltage: 1e308, seriesOhm: 1e-100 }))['d:OUT'], 5, 0.001, 0.001)).toBe(true);
     expect(near(solve(base(), d({ dacVoltage: -1001 }))['d:OUT'], 5, 0.001, 0.001)).toBe(true);
+    expect(near(solve(base(), d({ dacVoltage: 2000 }))['d:OUT'], 5, 0.001, 0.001)).toBe(true);
+    expect(faultTitles(base(), d({ dacVoltage: 2000 }))).toEqual(faultTitles(base(), {}));
     expect(near(solve(base(), d({ dacVoltage: 1000 }))['d:OUT'], 1000, 0.001, 0.01)).toBe(true);
   });
   it('a huge series resistance is a nearly open source: 2 V behind 1e300 ohm leaves the pull-up at 5 V', () => {

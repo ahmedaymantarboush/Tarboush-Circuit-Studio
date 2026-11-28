@@ -7,6 +7,8 @@ export interface I2cDevice {
   write(bytes: number[]): void;
   read(count: number): number[];
   tick?(dtMs: number): void;
+  /** I2C general call (address 0): the second byte of the call. Only devices that answer general calls define it. */
+  generalCall?(byte: number): void;
 }
 
 export interface SensorSource {
@@ -1037,6 +1039,64 @@ export class Ina219 implements I2cDevice {
   }
 }
 
+// ───────────────────────────── MCP4725 ─────────────────────────────
+
+/** Power-down load to ground in ohms per PD1 PD0 (Table 5-2); index 0 is normal mode. */
+export const MCP4725_PD_OHMS = [0, 1e3, 1e5, 5e5];
+const MCP4725_EEPROM_MS = 25; // TWRITE typical (25 to 50 ms)
+
+/**
+ * MCP4725 12-bit DAC (Microchip DS22039D): write commands, read frame, EEPROM with its write time, general call reset and wake-up.
+ * The analog output (VDD x code / 4096, or the power-down load) is driven by the factory through the solver's analog drive hook.
+ */
+export class Mcp4725 implements I2cDevice {
+  readonly label = 'MCP4725';
+  private code = 0x800;
+  private pd = 0;
+  private eeCode = 0x800; // factory EEPROM: PD = 00, D11 = 1 (mid scale), Table 5-3
+  private eePd = 0;
+  private busyMs = 0;
+  private wasPowered: boolean | null = null;
+  constructor(public address: number, private supply: () => boolean) {}
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) this.reload(); // below the supply minimum the part is off; on return it takes the EEPROM contents
+    this.wasPowered = up;
+    return up;
+  }
+  private reload() { this.code = this.eeCode; this.pd = this.eePd; this.busyMs = 0; } // an interrupted EEPROM write is taken as finished (UNVERIFIED)
+  output() { return { code: this.code, pd: this.pd }; }
+  generalCall(byte: number) {
+    if (byte === 0x06) { this.code = this.eeCode; this.pd = this.eePd; } // reset: reload from the EEPROM
+    else if (byte === 0x09) this.pd = 0; // wake-up: PD bits of the DAC register only
+  }
+  write(bytes: number[]) {
+    if (this.busyMs > 0) return; // every write is ignored while the EEPROM is being written
+    let i = 0;
+    while (i < bytes.length) {
+      const b = bytes[i] & 0xff;
+      if ((b & 0xc0) === 0) { // fast mode: 0 0 PD1 PD0 D11-D8, then D7-D0
+        if (i + 1 >= bytes.length) break;
+        this.pd = (b >> 4) & 3; this.code = ((b & 0x0f) << 8) | (bytes[i + 1] & 0xff);
+        i += 2;
+      } else if ((b & 0xc0) === 0x40) { // 010 DAC register, 011 DAC register and EEPROM: C2 C1 C0 x x PD1 PD0 x, D11-D4, D3-D0 xxxx
+        if (i + 2 >= bytes.length) break;
+        this.pd = (b >> 1) & 3; this.code = ((bytes[i + 1] & 0xff) << 4) | ((bytes[i + 2] & 0xf0) >> 4);
+        i += 3;
+        if (b & 0x20) { this.eePd = this.pd; this.eeCode = this.code; this.busyMs = MCP4725_EEPROM_MS; break; } // the rest of the write falls in the busy window
+      } else break; // reserved commands (C2 = 1): ignored with whatever follows (UNVERIFIED)
+    }
+  }
+  read(count: number) {
+    const frame = [(this.busyMs > 0 ? 0 : 0x80) | (this.pd << 1), this.code >> 4, (this.code & 0xf) << 4, (this.eePd << 5) | (this.eeCode >> 8), this.eeCode & 0xff];
+    return new Array<number>(count).fill(0).map((_, i) => frame[i % 5]);
+  }
+  tick(dtMs: number) {
+    if (!this.powered()) return; // the supply is sampled on every tick
+    if (this.busyMs > 0 && dtMs > 0) this.busyMs -= dtMs; // NaN, negative and zero steps change nothing; an infinite step ends the write (busyMs <= 0 reads as ready)
+  }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
@@ -1057,6 +1117,11 @@ export class I2cBus {
 
   /** @returns true when a device ACKed the address (Arduino `endTransmission()==0`). */
   write(address: number, bytes: number[]): boolean {
+    if (address === 0) { // general call: every powered device that answers it takes the second byte
+      const hit = this.devices.filter((x) => x.generalCall && x.powered());
+      for (const x of hit) x.generalCall!(bytes[0] ?? 0);
+      return hit.length > 0;
+    }
     const d = this.find(address);
     if (!d) return false;
     d.write(bytes);

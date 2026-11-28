@@ -10,7 +10,7 @@ import type {
 import { getBoardDefinition, activeLowLedLit } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
-import { I2cBusFactory, buildNets } from './devices/factory';
+import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
@@ -62,6 +62,8 @@ export class SimulationEngine {
   private irTx = new Map<string, { held: boolean; txs: Array<{ startMs: number; frame: number[]; powered: boolean }>; lastStartMs: number }>();
   private cd4017s = new Map<string, { n: number; clk: boolean | undefined; ce: boolean | undefined }>();
   private i2c = new Map<string, I2cBusFactory>();
+  private i2cCache: I2cDeviceCache = new Map(); // shared by every board's bus and the project-wide analog outputs
+  private i2cOutputs?: I2cOutputs;
   private spi = new Map<string, SpiBusFactory>();
   private i2s = new Map<string, I2sRouter>();
   private spiceMem: SpiceMemoryState = createSpiceMemory();
@@ -174,6 +176,7 @@ export class SimulationEngine {
           },
           board.id,
           boardDefForBus,
+          this.i2cCache,
         ),
       );
       this.spi.set(
@@ -561,10 +564,22 @@ export class SimulationEngine {
   }
 
   /** Output drives for every 74HC595: QA..QH follow the storage register, QH' follows the shift register, OE high floats them. */
+  /** The project-wide analog outputs of I2C parts (the MCP4725), created on first use. */
+  private outputs(): I2cOutputs {
+    return (this.i2cOutputs ??= new I2cOutputs({
+      project: () => this.project,
+      voltage: (c, p) => this.latestTelemetry.nodeVoltages[`${c}:${p}`] ?? 0,
+      nfcTag: () => null,
+      customComponents: this.customComponents,
+      startTime: new Date(),
+    }, this.i2cCache));
+  }
+
   /** Pins that I2C devices drive (MPU-6050 INT). Only components that have the pin and sit on a board's bus appear. */
   private i2cPinDrives(): McuRuntimePinMap {
     const drives: McuRuntimePinMap = {};
     for (const f of this.i2c.values()) Object.assign(drives, f.pinDrives());
+    Object.assign(drives, this.outputs().drives());
     return drives;
   }
 
@@ -689,6 +704,7 @@ export class SimulationEngine {
         if (this.peripheralState.oledFrames[d.id]?.version !== d.version) this.peripheralState.oledFrames[d.id] = { version: d.version, pixels: d.frame() };
       }
     }
+    this.outputs().tick(dtMs);
     this.pollResetButtons();
     const allPinDrives: McuRuntimePinMap = {};
 

@@ -12,7 +12,7 @@ const ELECTRICAL = new Set([
 /** ntc-3950 is a primitive on the resistor kernel (src/parts/ntc-3950). The probes and the multimeter node read the solved node voltages (ideal instruments, no load on the net). */
 const ELECTRICAL_KINDS = new Set(['relay-1ch', 'relay-2ch', 'ldr', 'thermistor-ntc', 'traffic-light', 'bridge-rectifier', 'ntc-3950', 'voltage-probe', 'multimeter-node', 'oscilloscope-probe']);
 /** I2C parts with a register-level device model on the bus (src/simulation/devices/i2c.ts). */
-const BUS_MODELS = new Set(['pcf8574', 'ads1115', 'bh1750', 'ina219', 'mcp23017', 'mpu6050', 'ds3231-rtc', 'oled-sh1106-i2c', 'oled-ssd1306-i2c', 'pn532-nfc', 'inmp441', 'max98357a', 'bme280', 'bmp280']);
+const BUS_MODELS = new Set(['pcf8574', 'ads1115', 'bh1750', 'ina219', 'mcp23017', 'mcp4725', 'mpu6050', 'ds3231-rtc', 'oled-sh1106-i2c', 'oled-ssd1306-i2c', 'pn532-nfc', 'inmp441', 'max98357a', 'bme280', 'bmp280']);
 const I2S_PARTS = new Set(['inmp441', 'max98357a']);
 /** Parts driven through firmware APIs in the interpreter / engine callbacks. */
 const FIRMWARE_API = new Set(['lcd', 'oled-ssd1306', 'servo', 'neopixel', 'dht', 'ultrasonic', 'shift-register']);
