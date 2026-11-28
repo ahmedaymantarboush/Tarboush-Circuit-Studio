@@ -1,5 +1,6 @@
 // Worker side of the async pin layer. Transport-agnostic: `post` sends to the main thread.
 import { ADVANCE_MAX_MS, Esp32Runner, STEP_MAX_CYCLES, type PinEmulator } from './pinBridge';
+import type { UartPadEdge } from './uartPad';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
 import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
@@ -23,6 +24,10 @@ export interface WorkerInit {
   rom?: Uint8Array;
   /** The engine's esp32sim.wasm bytes (already hash-verified by the desktop process). */
   wasm?: Uint8Array;
+  /** Console UART TX pad to synthesize, with uartBaud (both or neither; checked by the worker entry). The engine models no UART peripheral, so the console bytes are framed onto this pad. */
+  uartTxPin?: number;
+  /** Baud of the synthesized console UART TX waveform (300..4000000). */
+  uartBaud?: number;
 }
 export interface WorkerAdvance { cmd: 'advance'; seq: number; dtMs: number; volts: Record<number, number> }
 /** Debug step: run exactly `cycles` cycles (1..STEP_MAX_CYCLES). The host sends it while paused; `volts` keeps the last input voltages when absent. */
@@ -35,7 +40,7 @@ export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
 export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerDebugSnap;
 export type WorkerMsgOut =
   | { t: 'ready' }
-  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number }
+  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[] }
   | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
   | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
   | { t: 'error'; message: string };
@@ -60,19 +65,21 @@ export function createPinWorkerHandler(deps: {
   now?: () => number;
 }): (msg: WorkerMsgIn, post: (m: WorkerMsgOut) => void) => Promise<void> {
   const now = deps.now ?? (() => Date.now());
+  const te = new TextEncoder();
   let runner: Esp32Runner | null = null;
   let volts: Record<number, number> = {};
   // Terminal once disposed: nothing created, booted, posted or advanced after that point.
   let disposed = false;
   let initializing = false;
   let console_: BootableEmulator | null = null;
+  let uartTx: { pin: number; baud: number } | null = null;
   let arch: 'xtensa' | 'riscv' = 'xtensa';
   return async (msg, post) => {
     if (disposed) return;
     if (msg.cmd === 'dispose') {
       disposed = true;
       runner?.dispose();
-      runner = null; console_ = null;
+      runner = null; console_ = null; uartTx = null;
       return;
     }
     let created: BootableEmulator | null = null;
@@ -94,8 +101,9 @@ export function createPinWorkerHandler(deps: {
         }
         runner = new Esp32Runner({
           emu, boardId: msg.boardId, outputPins: msg.outputPins, inputPins: msg.inputPins,
-          vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0, chip: msg.chip,
+          vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0, chip: msg.chip, uartTxPin: msg.uartTxPin,
         });
+        uartTx = msg.uartTxPin !== undefined && msg.uartBaud !== undefined ? { pin: msg.uartTxPin, baud: msg.uartBaud } : null;
         initializing = false;
         created = null; console_ = emu;
         post({ t: 'ready' });
@@ -108,10 +116,20 @@ export function createPinWorkerHandler(deps: {
         if (msg.cmd === 'advance') runner.step(msg.dtMs); else runner.stepCycles(msg.cycles);
         const c1 = runner.getDebugSnapshot().cycles;
         const emuMs = msg.cmd === 'advance' ? Math.min(msg.dtMs, ADVANCE_MAX_MS) : (msg.cycles / console_!.hz) * 1000; // the runner caps one advance at ADVANCE_MAX_MS; report what really ran
-        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0 });
+        const uartEdges = runner.takeUartPadEdges();
+        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0, ...(uartEdges.length ? { uartEdges } : {}) });
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
+        // The engine models no UART peripheral, so the console UART0 bytes are framed onto the configured TX pad here.
+        // They queue from the current cycle and play out over the next slices. usb and uart1 chunks are not the TX pad.
+        if (uartTx && b?.chunks.length) {
+          for (const ch of b.chunks) {
+            if (ch.src !== 'uart0') continue;
+            const bytes = te.encode(ch.data);
+            if (bytes.length) runner.sendUart(Array.from(bytes), uartTx.baud);
+          }
+        }
       } else if (msg.cmd === 'debug-snap') {
         // Never an error for the user: anything that is not a clean snapshot is "unavailable" (raw null).
         let raw: Extract<WorkerMsgOut, { t: 'debug' }>['raw'] = null;

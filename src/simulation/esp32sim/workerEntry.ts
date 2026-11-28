@@ -75,7 +75,11 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.vdd !== undefined && (typeof m.vdd !== 'number' || !Number.isFinite(m.vdd) || m.vdd < 1 || m.vdd > 5.5)) return { msg: null, refuse: 'bad vdd' };
     if (m.flashMb !== undefined && m.flashMb !== row.flashMb) return { msg: null, refuse: 'flash size does not match the kind' };
     if (m.psramMb !== undefined && m.psramMb !== row.psramMb) return { msg: null, refuse: 'PSRAM size does not match the kind' };
-    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm } as WorkerMsgIn };
+    // Synthesized console UART TX pad: both fields together or neither; the baud stays inside a sane UART range.
+    if (m.uartTxPin !== undefined && !intIn(m.uartTxPin, 0, LIMITS.maxPin)) return { msg: null, refuse: 'bad UART TX pin' };
+    if (m.uartBaud !== undefined && !intIn(m.uartBaud, 300, 4_000_000)) return { msg: null, refuse: 'bad UART baud (300..4000000)' };
+    if ((m.uartTxPin === undefined) !== (m.uartBaud === undefined)) return { msg: null, refuse: 'the UART TX pin and baud must come together' };
+    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm, uartTxPin: m.uartTxPin as number | undefined, uartBaud: m.uartBaud as number | undefined } as WorkerMsgIn };
   }
   return { msg: null };
 }

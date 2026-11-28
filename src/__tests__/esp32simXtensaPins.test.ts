@@ -94,6 +94,21 @@ describe('Xtensa pins plumbing and ROM-aware selection', () => {
     expect(r.msg && r.msg.cmd === 'init' && r.msg.chip).toBe('esp32');
   });
 
+  it('checkMessage: the UART TX pad config is a pin in range, a sane baud, and always both together', () => {
+    const t = tupleFor('esp32-devkit-v1')!;
+    const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
+    const base = { cmd: 'init', kind: 'esp32-devkit-v1', board: 'esp32', boardId: 'b1', app: mergedImage(t), rom, outputPins: [2], inputPins: [36], wasm: new Uint8Array(8) };
+    const ok = checkMessage({ ...base, uartTxPin: 1, uartBaud: 115200 });
+    expect(ok.refuse).toBeUndefined();
+    expect(ok.msg && ok.msg.cmd === 'init' && ok.msg.uartTxPin).toBe(1);
+    expect(ok.msg && ok.msg.cmd === 'init' && ok.msg.uartBaud).toBe(115200);
+    expect(checkMessage({ ...base, uartTxPin: 1 }).refuse).toMatch(/together/);
+    expect(checkMessage({ ...base, uartBaud: 115200 }).refuse).toMatch(/together/);
+    expect(checkMessage({ ...base, uartTxPin: 200, uartBaud: 115200 }).refuse).toMatch(/UART TX pin/);
+    expect(checkMessage({ ...base, uartTxPin: 1, uartBaud: 9600.5 }).refuse).toMatch(/UART baud/);
+    expect(checkMessage({ ...base, uartTxPin: 1, uartBaud: 50 }).refuse).toMatch(/UART baud/);
+  });
+
   it('runner: an input pad change on a classic input-only pin reaches the engine; an output toggle is visible to the solver; the chip key reaches the runner', async () => {
     const inputs: Array<[number, boolean]> = [];
     let cycles = 0; let level = false;

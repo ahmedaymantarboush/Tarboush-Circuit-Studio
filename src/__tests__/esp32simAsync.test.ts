@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AsyncEsp32Runner, type WorkerPort } from '../simulation/esp32sim/asyncRunner';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
+import { decodeUartEdges } from '../simulation/esp32sim/uartPad';
 import type { PinEmulator, PinEdge, PadState } from '../simulation/esp32sim/pinBridge';
 
 class FakePort implements WorkerPort {
@@ -58,6 +59,27 @@ describe('AsyncEsp32Runner', () => {
     await expect(runner.ready()).rejects.toThrow('boom');
     expect(runner.error()?.message).toBe('boom');
     await expect(runner.flush()).rejects.toThrow('boom');
+  });
+  it('sends the UART TX pad config on init when given, and validates and accumulates uartEdges', () => {
+    const { port, runner } = mk({ uartTxPin: 2, uartBaud: 115200 });
+    expect(port.sent[0]).toMatchObject({ cmd: 'init', uartTxPin: 2, uartBaud: 115200 });
+    port.reply({ t: 'ready' });
+    runner.step(5);
+    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: [{ cycle: 3, level: 0 }, { cycle: 4, level: 1 }] });
+    expect(runner.takeUartPadEdges()).toEqual([{ cycle: 3, level: 0 }, { cycle: 4, level: 1 }]);
+    expect(runner.takeUartPadEdges()).toEqual([]); // taken means taken
+  });
+  it('init omits the UART fields when not configured', () => {
+    const { port } = mk();
+    expect(port.sent[0]).not.toHaveProperty('uartTxPin');
+    expect(port.sent[0]).not.toHaveProperty('uartBaud');
+  });
+  it('a malformed uartEdges field fails the frame loudly', () => {
+    const { port, runner } = mk();
+    port.reply({ t: 'ready' });
+    runner.step(5);
+    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: [{ cycle: -1, level: 0 }] });
+    expect(runner.error()?.message).toMatch(/invalid content/);
   });
   it('flush resolves when idle and dispose terminates the worker', async () => {
     const { port, runner } = mk();
@@ -121,5 +143,55 @@ describe('createPinWorkerHandler', () => {
   it('dispose releases the emulator', async () => {
     const { emu } = await run([init, { cmd: 'dispose' }]);
     expect(emu.log.at(-1)).toBe('dispose');
+  });
+});
+
+class WEmuSerial extends WEmu {
+  outbox: { chunks: Array<{ src: 'usb' | 'uart0' | 'uart1'; data: string }>; dropped: number } = { chunks: [], dropped: 0 };
+  takeSerial() { const b = this.outbox; this.outbox = { chunks: [], dropped: 0 }; return b; }
+}
+describe('UART TX pad synthesis in the worker', () => {
+  const initUart = { cmd: 'init', board: 'esp32s3', boardId: 's3', app: new Uint8Array([9]), outputPins: [2], inputPins: [], vdd: 3.3, uartTxPin: 2, uartBaud: 1000 };
+  const adv = (seq: number, dtMs = 1) => ({ cmd: 'advance', seq, dtMs, volts: {} });
+  const drivesMsg = (out: WorkerMsgOut[], n: number) => out.filter((m) => m.t === 'drives')[n] as { uartEdges?: Array<{ cycle: number; level: number }> };
+  it('console UART0 bytes are framed onto the configured TX pad and ride the drives message', async () => {
+    const emu = new WEmuSerial();
+    const out: WorkerMsgOut[] = [];
+    const h = createPinWorkerHandler({ createEmu: async () => emu });
+    const post = (o: WorkerMsgOut) => out.push(o);
+    await h(initUart as never, post);
+    await h(adv(1) as never, post); // 1 cycle at hz 1000
+    emu.outbox = { chunks: [{ src: 'uart0', data: '5' }], dropped: 0 }; // the firmware prints '5' (0x35)
+    await h(adv(2) as never, post); // drained after this slice; the frame queues from cycle 2
+    expect(drivesMsg(out, 1).uartEdges).toBeUndefined(); // nothing played yet: the frame starts in the next windows
+    await h(adv(3, 20) as never, post); // the whole 10-cycle frame plays out here
+    const ue = drivesMsg(out, 2).uartEdges;
+    expect(ue).toBeDefined();
+    expect(ue![0]).toEqual({ cycle: 2, level: 0 }); // start bit at the cycle the drain happened
+    expect(decodeUartEdges(ue!, 1000, { hz: 1000 })).toEqual({ bytes: [0x35], framingErrors: 0, parityErrors: 0 });
+  });
+  it('usb and uart1 console chunks are not the TX pad: only uart0 is synthesized', async () => {
+    const emu = new WEmuSerial();
+    const out: WorkerMsgOut[] = [];
+    const h = createPinWorkerHandler({ createEmu: async () => emu });
+    const post = (o: WorkerMsgOut) => out.push(o);
+    await h(initUart as never, post);
+    await h(adv(1) as never, post);
+    emu.outbox = { chunks: [{ src: 'usb', data: 'u' }, { src: 'uart1', data: 'v' }], dropped: 0 };
+    await h(adv(2) as never, post);
+    await h(adv(3, 50) as never, post);
+    expect(drivesMsg(out, 2).uartEdges).toBeUndefined();
+  });
+  it('without a configured pad nothing is synthesized, even with UART0 output', async () => {
+    const emu = new WEmuSerial();
+    const out: WorkerMsgOut[] = [];
+    const h = createPinWorkerHandler({ createEmu: async () => emu });
+    const post = (o: WorkerMsgOut) => out.push(o);
+    await h({ cmd: 'init', board: 'esp32s3', boardId: 's3', app: new Uint8Array([9]), outputPins: [2], inputPins: [], vdd: 3.3 } as never, post);
+    await h(adv(1) as never, post);
+    emu.outbox = { chunks: [{ src: 'uart0', data: '5' }], dropped: 0 };
+    await h(adv(2) as never, post);
+    await h(adv(3, 50) as never, post);
+    expect(out.filter((m) => m.t === 'drives').every((m) => !('uartEdges' in m))).toBe(true);
   });
 });
