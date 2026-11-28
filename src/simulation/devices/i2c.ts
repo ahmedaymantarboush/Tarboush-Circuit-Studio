@@ -835,6 +835,84 @@ export class Bh1750 implements I2cDevice {
   }
 }
 
+/**
+ * ADS1115 16-bit ADC (TI, https://www.ti.com/lit/ds/symlink/ads1115.pdf and the Rev. B copy https://cdn-shop.adafruit.com/datasheets/ads1115.pdf).
+ * Pointer register P[1:0]: 00 Conversion (reset 0000h, read only), 01 Config (reset 8583h), 10 Lo_thresh (reset 8000h), 11 Hi_thresh (reset 7FFFh). A write is
+ * the pointer byte, optionally followed by two data bytes (MSB first); a read returns the pointed register, MSB first. Config bits: OS 15, MUX 14:12,
+ * PGA 11:9, MODE 8, DR 7:5, comparator 4:0. The conversion result is the input voltage divided by the LSB of the PGA range (FSR / 2^16), in two's
+ * complement, clamped to 8000h..7FFFh. A conversion takes 1 / DR. Not modelled: the comparator and ALERT/RDY pin (the thresholds and comparator bits
+ * only store what is written), the general-call reset, offset, gain error and noise, and the 25 us power-up of a single-shot conversion.
+ */
+const ADS_LSB_V = [187.5e-6, 125e-6, 62.5e-6, 31.25e-6, 15.625e-6, 7.8125e-6, 7.8125e-6, 7.8125e-6]; // PGA[2:0] 000..111 (Table 7-1; 110 and 111 are the 0.256 V range)
+const ADS_DR_SPS = [8, 16, 32, 64, 128, 250, 475, 860];
+export class Ads1115 implements I2cDevice {
+  readonly label = 'ADS1115';
+  private ptr = 0;
+  private config = 0x8583;
+  private lo = 0x8000;
+  private hi = 0x7fff;
+  private conv = 0;
+  private converting = false;
+  private remaining = 0; // ms to the end of the running conversion
+  private snap = 0; // Config at the start of the running conversion: the conversion finishes with the settings it started with
+  private wasPowered = false;
+  /** pinV(i): voltage on AINi (0..3) with respect to the model's 0 V; the GND pin is taken as 0 V. */
+  constructor(public address: number, private supply: () => boolean, private pinV: (i: number) => number) {}
+  private resetAll() {
+    this.ptr = 0; this.config = 0x8583; this.lo = 0x8000; this.hi = 0x7fff; this.conv = 0; this.converting = false;
+  }
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) this.resetAll(); // reset on power-up: every register back to its default
+    this.wasPowered = up;
+    return up;
+  }
+  private startConversion() {
+    this.converting = true;
+    this.snap = this.config;
+    this.remaining = 1000 / ADS_DR_SPS[(this.config >> 5) & 7];
+  }
+  private sample(cfg: number): number {
+    const mux = (cfg >> 12) & 7;
+    const p = mux < 4 ? this.pinV(mux === 2 ? 1 : mux === 3 ? 2 : 0) : this.pinV(mux - 4);
+    const n = mux === 0 ? this.pinV(1) : mux < 4 ? this.pinV(3) : 0;
+    const code = Math.round((p - n) / ADS_LSB_V[(cfg >> 9) & 7]);
+    return Math.max(-32768, Math.min(32767, code)) & 0xffff;
+  }
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    this.ptr = bytes[0] & 3;
+    if (bytes.length < 3) return; // a pointer byte alone only selects the register
+    const v = ((bytes[1] & 0xff) << 8) | (bytes[2] & 0xff);
+    if (this.ptr === 1) {
+      const os = (v & 0x8000) !== 0;
+      this.config = v & 0x7fff;
+      const continuous = (v & 0x0100) === 0;
+      if (!this.converting && (continuous || os)) this.startConversion(); // MODE = 0 runs continuously; OS = 1 in single-shot starts one
+    } else if (this.ptr === 2) this.lo = v;
+    else if (this.ptr === 3) this.hi = v;
+    // pointer 0: the Conversion register is read only
+  }
+  private reg(): number {
+    if (this.ptr === 0) return this.conv;
+    if (this.ptr === 1) return (this.config & 0x7fff) | (this.converting && (this.config & 0x0100) !== 0 ? 0 : 0x8000);
+    return this.ptr === 2 ? this.lo : this.hi;
+  }
+  read(count: number) {
+    const v = this.reg();
+    return new Array<number>(count).fill(0).map((_, i) => (i % 2 === 0 ? v >> 8 : v & 0xff));
+  }
+  tick(dtMs: number) {
+    if (!this.powered() || !this.converting) return; // the supply is sampled on every tick: a loss between bus transactions resets the part
+    this.remaining -= dtMs;
+    while (this.converting && this.remaining <= 0) {
+      this.conv = this.sample(this.snap);
+      if ((this.config & 0x0100) === 0) { const carry = this.remaining; this.startConversion(); this.remaining += carry; } // continuous: the next conversion starts at once, with the live Config
+      else this.converting = false; // single shot: power-down until the next OS write
+    }
+  }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */

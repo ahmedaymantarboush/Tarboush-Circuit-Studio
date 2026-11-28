@@ -71,19 +71,19 @@ describe('catalog audit: every part with no real model says so on a card', () =>
   });
 
   it('the checks bite: a visual-only part with a model label and a missing card are both detected', () => {
-    // ads1115 answers on the bus (ack-only) and is carded visual-only; tft-ili9341 is visual and carded visual-only
+    // max30102 answers on the bus (ack-only) and is carded visual-only; tft-ili9341 is visual and carded visual-only
     expect(partCoverage({ kind: 'tft-ili9341', behavior: 'display' } as never).level).toBe('visual');
     expect(cards.get('tft-ili9341')).toBe('visual-only');
-    expect(cards.get('ads1115')).toBe('visual-only');
-    // take the ads1115 card away: the audit must list it as missing
-    const saved = cards.get('ads1115')!;
-    cards.delete('ads1115');
-    expect(audit().noCard['ads1115']).toBe('ack-only');
+    expect(cards.get('max30102')).toBe('visual-only');
+    // take the max30102 card away: the audit must list it as missing
+    const saved = cards.get('max30102')!;
+    cards.delete('max30102');
+    expect(audit().noCard['max30102']).toBe('ack-only');
     // give it a model label: the audit must call it wrong
-    cards.set('ads1115', 'generic-model');
-    expect(audit().wrongLabel['ads1115']).toBe('ack-only part, card says generic-model');
-    cards.set('ads1115', saved);
-    expect(audit().noCard['ads1115']).toBeUndefined();
+    cards.set('max30102', 'generic-model');
+    expect(audit().wrongLabel['max30102']).toBe('ack-only part, card says generic-model');
+    cards.set('max30102', saved);
+    expect(audit().noCard['max30102']).toBeUndefined();
     // every part with a bus model has a card now
     expect(Object.values(found.noCard)).not.toContain('bus-model');
   });

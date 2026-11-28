@@ -491,12 +491,12 @@
       "notes": "Link from the catalog entry for a4988-driver, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
-      "name": "ADS1115 datasheet link (catalog, not opened)",
+      "name": "TI ADS1115 datasheet (opened 2026-11-28)",
       "url": "https://www.ti.com/lit/ds/symlink/ads1115.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for ads1115, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened for the ADS1115 validation card: supply range, full-scale ranges and LSB sizes, data rates, single-shot and continuous conversion, address table. The Rev. B copy at https://cdn-shop.adafruit.com/datasheets/ads1115.pdf supplied the Config bit table and the reset values. Referenced, not copied."
     },
     {
       "name": "ADXL345 datasheet link (catalog, not opened)",

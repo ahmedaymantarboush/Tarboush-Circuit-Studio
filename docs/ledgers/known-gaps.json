@@ -411,6 +411,17 @@
       "evidence": "docs/validation/bh1750.md",
       "nextStep": "Add ADDR and DVI pins to the catalog part (0x23 for ADDR at or below 0.3 VCC, 0x5C at or above 0.7 VCC per the sheet) and find a source for the L-mode count rule.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "ads1115-comparator-and-pins",
+      "area": "simulation",
+      "summary": "The ADS1115 model converts and stores registers, but the comparator, the ALERT/RDY pin and the general-call reset are not modelled: the threshold and comparator bits only store what is written. The catalog part has no ADDR or ALERT/RDY pin, so the address is 0x48 (or props.i2cAddress). Inputs are absolute voltages against an assumed 0 V GND, with no offset, gain error or noise.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/ads1115.md",
+      "nextStep": "Add ADDR and ALERT/RDY pins to the catalog part (ADDR to GND, VDD, SDA or SCL gives 0x48 to 0x4B per the sheet), then model the comparator modes against the sheet's comparator pages.",
+      "added": "2026-11-28"
     }
   ]
 }
