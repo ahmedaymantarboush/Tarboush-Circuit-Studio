@@ -92,3 +92,9 @@ describe('startup wiring', () => {
     expect(getEsp32simFactory()).toBeNull(); expect(getEsp32simStatus().installed).toBe(false);
   });
 });
+
+describe('C3_PINS fallback list', () => {
+  it('is GPIO0 to 11 and 18 to 21: no GPIO12 to 17, which are the C3 SPI flash lines (datasheet pin table)', () => {
+    expect(C3_PINS).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 18, 19, 20, 21]);
+  });
+});
