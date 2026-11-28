@@ -9,6 +9,8 @@ export interface I2cDevice {
   tick?(dtMs: number): void;
   /** I2C general call (address 0): the second byte of the call. Only devices that answer general calls define it. */
   generalCall?(byte: number): void;
+  /** Further 7 bit addresses the device answers now (the PCA9685 LED All Call and sub call addresses). Every powered device that lists an address takes a write to it. */
+  extraAddresses?(): number[];
 }
 
 export interface SensorSource {
@@ -1292,6 +1294,80 @@ export class Vl53l0x implements I2cDevice {
   }
 }
 
+// ───────────────────────────── PCA9685 (NXP Rev. 4, 16 April 2015) ─────────────────────────────
+const PCA_LED = 0x06; // LED0_ON_L; four bytes per channel: ON_L, ON_H, OFF_L, OFF_H, up to 0x45
+const pcaLedMask = (reg: number) => ((reg - PCA_LED) & 1 ? 0x1f : 0xff); // ON_H and OFF_H: bit 4 full ON / full OFF and the count MSBs, bits 7:5 read 0
+/**
+ * Register level PCA9685: the I2C side only (MODE1, MODE2, the three sub call addresses, LED All Call, the 64 LED registers, ALL_LED, PRE_SCALE,
+ * auto increment, the LED All Call and sub call addresses, software reset). The catalog part has no LED0 to LED15, A0 to A5 or OE pins, so no PWM output exists.
+ * Details and UNVERIFIED items in docs/validation/pca9685.md.
+ */
+export class Pca9685 implements I2cDevice {
+  readonly label = 'PCA9685';
+  private mode1 = 0x11;
+  private mode2 = 0x04;
+  private sub = [0xe2, 0xe4, 0xe8];
+  private allCall = 0xe0;
+  private led = new Uint8Array(64);
+  private pre = 0x1e;
+  private ptr = 0;
+  private wasPowered: boolean | null = null;
+  constructor(public address: number, private supply: () => boolean) { this.reset(); }
+  private reset() {
+    this.mode1 = 0x11; this.mode2 = 0x04; this.sub = [0xe2, 0xe4, 0xe8]; this.allCall = 0xe0; this.pre = 0x1e; this.ptr = 0;
+    this.led.fill(0); for (let c = 0; c < 16; c++) this.led[c * 4 + 3] = 0x10; // reset: every LEDn_OFF_H has the full OFF bit set
+  }
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered) this.reset(); // below the supply minimum the part is off: power-up values on return, EXTCLK cleared
+    this.wasPowered = up;
+    return up;
+  }
+  tick(_dtMs?: number) { this.powered(); } // the supply is sampled on every tick; the I2C registers have no time dependence
+  generalCall(byte: number) { if (byte === 0x06) this.reset(); } // SWRST: the byte 0x06 only
+  extraAddresses() {
+    const out: number[] = [];
+    if (this.mode1 & 1) out.push(this.allCall >> 1);
+    for (let i = 0; i < 3; i++) if (this.mode1 & (8 >> i)) out.push(this.sub[i] >> 1); // SUB1 is bit 3, SUB2 bit 2, SUB3 bit 1
+    return out;
+  }
+  private get(reg: number) {
+    if (reg === 0) return this.mode1;
+    if (reg === 1) return this.mode2;
+    if (reg >= 2 && reg <= 4) return this.sub[reg - 2];
+    if (reg === 5) return this.allCall;
+    if (reg >= PCA_LED && reg <= 0x45) return this.led[reg - PCA_LED];
+    if (reg === 0xfe) return this.pre;
+    return 0; // ALL_LED registers (write only), TestMode and the reserved addresses read 0 (UNVERIFIED)
+  }
+  private put(reg: number, v: number) {
+    v &= 0xff;
+    if (reg === 0) {
+      const ext = this.mode1 & 0x40 || ((this.mode1 & 0x10) && (v & 0x50) === 0x50) ? 0x40 : 0; // EXTCLK: set only while SLEEP is 1 and SLEEP and EXTCLK are written together; never cleared by a write
+      this.mode1 = ext | (v & 0x3f); // RESTART (bit 7) is not modelled and reads 0
+    } else if (reg === 1) this.mode2 = v & 0x1f;
+    else if (reg >= 2 && reg <= 4) this.sub[reg - 2] = v & 0xfe;
+    else if (reg === 5) this.allCall = v & 0xfe;
+    else if (reg >= PCA_LED && reg <= 0x45) this.led[reg - PCA_LED] = v & pcaLedMask(reg);
+    else if (reg >= 0xfa && reg <= 0xfd) for (let c = 0; c < 16; c++) this.led[c * 4 + reg - 0xfa] = v & pcaLedMask(PCA_LED + reg - 0xfa);
+    else if (reg === 0xfe && this.mode1 & 0x10) this.pre = Math.max(3, v); // blocked unless SLEEP = 1; the hardware minimum is 3
+  }
+  private advance() {
+    if (!(this.mode1 & 0x20)) return; // AI = 0: the pointer stays
+    this.ptr = this.ptr === 0x45 || this.ptr >= 0xfe ? 0 : this.ptr + 1; // past 69 to MODE1, 250 to 254 then 0; 70 to 249 and 255 are not in the sheet (UNVERIFIED)
+  }
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    this.ptr = bytes[0] & 0xff;
+    for (let i = 1; i < bytes.length; i++) { this.put(this.ptr, bytes[i]); this.advance(); }
+  }
+  read(count: number) {
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) { out.push(this.get(this.ptr)); this.advance(); }
+    return out;
+  }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */
@@ -1310,6 +1386,13 @@ export class I2cBus {
     return this.devices.find((d) => d.address === address && d.powered());
   }
 
+  /** Who answers an address: the first device with that address, then every powered device that lists it as an extra address. */
+  private targets(address: number) {
+    const first = this.find(address);
+    const extra = this.devices.filter((d) => d !== first && d.extraAddresses && d.powered() && d.extraAddresses().includes(address));
+    return first ? [first, ...extra] : extra;
+  }
+
   /** @returns true when a device ACKed the address (Arduino `endTransmission()==0`). */
   write(address: number, bytes: number[]): boolean {
     if (address === 0) { // general call: every powered device that answers it takes the second byte
@@ -1317,23 +1400,23 @@ export class I2cBus {
       for (const x of hit) x.generalCall!(bytes[0] ?? 0);
       return hit.length > 0;
     }
-    const d = this.find(address);
-    if (!d) return false;
-    d.write(bytes);
-    return true;
+    const hit = this.targets(address);
+    for (const d of hit) d.write(bytes);
+    return hit.length > 0;
   }
 
   /** @returns the bytes read, or null on address NACK. */
   read(address: number, count: number): number[] | null {
-    return this.find(address)?.read(count) ?? null;
+    return this.targets(address)[0]?.read(count) ?? null;
   }
 
   probe(address: number): boolean {
-    return this.find(address) !== undefined;
+    return this.targets(address).length > 0;
   }
 
   scan(): number[] {
-    return this.devices.filter((d) => d.powered()).map((d) => d.address).sort((a, b) => a - b);
+    const all = this.devices.filter((d) => d.powered()).flatMap((d) => [d.address, ...(d.extraAddresses?.() ?? [])]);
+    return [...new Set(all)].sort((a, b) => a - b);
   }
 
   tick(dtMs: number) {

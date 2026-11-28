@@ -669,12 +669,12 @@
       "notes": "Link from the catalog entry for nrf24l01, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
-      "name": "PCA9685 datasheet link (catalog, not opened)",
-      "url": "https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf",
+      "name": "NXP PCA9685 datasheet Rev. 4, 16 April 2015 (opened 2026-11-28)",
+      "url": "https://cdn-shop.adafruit.com/datasheets/PCA9685.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for pca9685, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened for the PCA9685 validation card: slave, All Call, sub call and software reset addresses (7.1), control register and auto increment (7.2), the register map and bit tables (7.3), PRE_SCALE (7.3.5), VDD range. This is an Adafruit-hosted copy whose pages show Rev. 4, 16 April 2015; the nxp.com link in the catalog (https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf) returned an HTML page and was not compared. Referenced, not copied."
     },
     {
       "name": "KY-040 datasheet link (catalog, not opened)",
