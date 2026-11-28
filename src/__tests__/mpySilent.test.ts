@@ -94,8 +94,6 @@ const BOOLS: Array<[string, string[]]> = [
   ["print('hello'.startswith('',5))", ["1"]],
 ];
 const LOUD: Array<[string, RegExp]> = [
-  ["x=[1,2,3,4]\ndel x[1:3]\nprint(len(x))", /del form/],
-  ["x=[1,2,3,4]\ndel x[1:3]\nprint(x)", /del form/],
   ["t='xx'\nfor i in range(40):\n    t=t.replace('x','xx')\nprint(len(t))", /str.replace/],
   ["print('hello'.find('l',1.5))", /whole numbers/],
   ["print('hello'.find('l',1,2,3))", /whole numbers/],

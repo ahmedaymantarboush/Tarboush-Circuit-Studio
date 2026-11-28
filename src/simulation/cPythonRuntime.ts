@@ -1953,6 +1953,48 @@ function looksFloat(p0: string): boolean {
   return /(^|[^\w.])(\d+\.\d*|\.\d+|\d+[eE][+-]?\d+)/.test(p) || /\bfloat\s*\(|\bmath\./.test(p) || /(^|[^\/])\/(?!\/)/.test(p);
 }
 
+/** The start and stop a Python slice x[lo:hi:step] covers on a sequence of n items (missing bounds are undefined). */
+function pySliceRange(n: number, lo: number | undefined, hi: number | undefined, step: number): { a: number; b: number } {
+  const clamp = (v: number | undefined, dflt: number): number => {
+    if (v === undefined) return dflt;
+    if (v < 0) { v += n; if (v < 0) v = step < 0 ? -1 : 0; } else if (v >= n) v = step < 0 ? n - 1 : n;
+    return v;
+  };
+  return { a: clamp(lo, step < 0 ? n - 1 : 0), b: clamp(hi, step < 0 ? -1 : n) };
+}
+
+/** `x[a:b] = v` -> __slice_set(v, x, a, b, c, flag) (Python evaluates the value first, then the target and its bounds); `del x[a:b]` -> __slice_del(x, a, b, c). Only a plain name as the target and a plain `=`; anything else stays as it is (the caller notes it). */
+function rewriteSliceStmt(line: string, floatNames: Set<string> = new Set()): string {
+  const del = /^del\s+([A-Za-z_]\w*)\s*\[/.exec(line);
+  const asg = /^([A-Za-z_]\w*)\s*\[/.exec(line);
+  const m = del ?? asg;
+  if (!m) return line;
+  const open = m[0].length - 1;
+  const close = matchClose(line, open);
+  if (close < 0) return line;
+  const inner = line.slice(open + 1, close);
+  const cols: number[] = [];
+  let depth = 0;
+  for (let k = 0; k < inner.length; k++) {
+    const ch = inner[k];
+    if (ch === '"' || ch === "'") { const e = strLitEnd(inner, k); if (e < 0) return line; k = e - 1; continue; }
+    if ('([{'.includes(ch)) depth++; else if (')]}'.includes(ch)) depth--;
+    else if (ch === ':' && depth === 0) cols.push(k);
+  }
+  if (cols.length < 1 || cols.length > 2) return line;
+  const bounds: number[] = [-1, ...cols, inner.length];
+  const sub: string[] = [];
+  for (let b = 0; b + 1 < bounds.length; b++) { const piece = inner.slice(bounds[b] + 1, bounds[b + 1]).trim(); sub.push(piece === '' ? 'None' : piece); }
+  while (sub.length < 3) sub.push('None');
+  const rest = line.slice(close + 1).trim();
+  // same visible-float test as the read form: a float bound is a TypeError in MicroPython, so the write is refused (1 = visibly float, 2 = a name assigned a float somewhere)
+  const fl = sub.some((q) => looksFloat(q)) ? 1 : floatNames.size > 0 && sub.some((q) => { const w = maskText(q).match(/[A-Za-z_]\w*/g); return !!w && w.some((x) => floatNames.has(x)); }) ? 2 : 0;
+  if (del) return rest === '' ? `__slice_del(${m[1]}, ${sub.join(', ')}, ${fl})` : line;
+  if (!/^=(?!=)/.test(rest)) return line;
+  const rhs = rest.slice(1).trim();
+  return rhs === '' ? line : `__slice_set(${rhs}, ${m[1]}, ${sub.join(', ')}, ${fl})`;
+}
+
 /** x[a:b], x[a:], x[:b], x[a:b:c], x[::-1] read forms -> __slice(x, a, b, c) (a missing part is None). A slice that is assigned to or deleted, or one whose operand cannot be located safely, is left unchanged (the caller then gives a notice). */
 function rewriteSlices(line: string, floatNames: Set<string> = new Set()): string {
   if (/^\s*del\b/.test(line)) return line;
@@ -2192,7 +2234,7 @@ function transpileMicroPythonToCLike(src: string): string {
     }
     const fnm = /^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$/.exec(rewritePyOps(rawLine.trim()));
     if (fnm && looksFloat(fnm[2])) floatNames.add(fnm[1]);
-    const trimmed = rewriteSlices(rewriteFmt(rewritePyOps(rawLine.trim())), floatNames);
+    const trimmed = rewriteSlices(rewriteSliceStmt(rewriteFmt(rewritePyOps(rawLine.trim())), floatNames), floatNames);
     if (!trimmed) continue;
     if (trimmed.startsWith('import ') || trimmed.startsWith('from ')) continue;
 
@@ -5788,18 +5830,44 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (![lo, hi, stp].every(isInt)) return this.libcFail('slice', 'slice bounds must be whole numbers (TypeError in MicroPython); an empty result was returned', typeof src === 'string' ? '' : mkList([]));
         const step = iv(stp) ?? 1;
         if (step === 0) return this.libcFail('slice', 'slice step cannot be zero (ValueError in MicroPython, the program would stop); an empty result was returned', typeof src === 'string' ? '' : mkList([]));
-        const n = src.length;
-        const clamp = (v: number | undefined, dflt: number): number => {
-          if (v === undefined) return dflt;
-          if (v < 0) { v += n; if (v < 0) v = step < 0 ? -1 : 0; } else if (v >= n) v = step < 0 ? n - 1 : n;
-          return v;
-        };
-        const a = clamp(iv(lo), step < 0 ? n - 1 : 0);
-        const b = clamp(iv(hi), step < 0 ? -1 : n);
+        const { a, b } = pySliceRange(src.length, iv(lo), iv(hi), step);
         const picked: any[] = [];
         if (step > 0) { for (let k = a; k < b; k += step) picked.push(typeof src === 'string' ? src[k] : src[k]); }
         else { for (let k = a; k > b; k += step) picked.push(typeof src === 'string' ? src[k] : src[k]); }
         return typeof src === 'string' ? picked.join('') : mkList(picked);
+      }
+      if (name === '__slice_set' || name === '__slice_del') {
+        const what = name === '__slice_set' ? 'slice assignment' : 'del of a slice';
+        const isSet = name === '__slice_set';
+        const [obj, lo, hi, stp] = isSet ? args.slice(1) : args;
+        const fl = args[args.length - 1];
+        if (fl === 1) return this.libcFail(what, 'a slice bound or step that is a float is a TypeError in MicroPython (the program would stop); nothing was changed', 0);
+        if (fl === 2) return this.libcFail(what, 'a slice bound uses a variable that was assigned a float elsewhere, which is a TypeError in MicroPython if it is still a float; nothing was changed', 0);
+        if (!isPyList(obj)) return this.libcFail(what, `${what} needs a list: a text cannot change in place (TypeError in MicroPython); nothing was changed`, 0);
+        const isInt = (v: any): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v));
+        if (![lo, hi, stp].every(isInt)) return this.libcFail(what, 'slice bounds must be whole numbers (TypeError in MicroPython); nothing was changed', 0);
+        const step = stp === undefined ? 1 : stp;
+        if (step === 0) return this.libcFail(what, 'slice step cannot be zero (ValueError in MicroPython); nothing was changed', 0);
+        const { a, b } = pySliceRange(obj.length, lo, hi, step);
+        let rhs: any[] = [];
+        if (name === '__slice_set') {
+          const v = args[0];
+          if (isPyList(v)) rhs = v.slice();
+          else if (typeof v === 'string') rhs = v.split('');
+          else return this.libcFail(what, 'only a list or a text can be assigned to a slice here (TypeError in MicroPython); nothing was changed', 0);
+        }
+        if (step === 1) {
+          const end = Math.max(a, b);
+          if (obj.length - (end - a) + rhs.length > MAX_PY_LIST) return this.libcFail(what, `the list would pass ${MAX_PY_LIST} items, the simulator limit; nothing was changed`, 0);
+          obj.splice(a, end - a, ...rhs);
+          return 0;
+        }
+        const at: number[] = [];
+        if (step > 0) { for (let k = a; k < b; k += step) at.push(k); } else { for (let k = a; k > b; k += step) at.push(k); }
+        if (name === '__slice_del') { for (const k of at.slice().sort((x, y) => y - x)) obj.splice(k, 1); return 0; }
+        if (at.length !== rhs.length) return this.libcFail(what, `an extended slice of ${at.length} items cannot take ${rhs.length} values (ValueError in MicroPython, the program would stop); nothing was changed`, 0);
+        at.forEach((k, i) => { obj[k] = rhs[i]; });
+        return 0;
       }
       if (name === '__pct' || name === '__printkw') {
         const t0 = (v: any): string | undefined => (typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : undefined);
