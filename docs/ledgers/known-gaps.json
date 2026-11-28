@@ -477,6 +477,17 @@
       "evidence": "docs/validation/mcp4725.md",
       "nextStep": "Add the A0 pin to the catalog part (A0 to VDD gives 0x61), persist the EEPROM contents in the project, and settle the UNVERIFIED choices against a bench or a source that states them.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "at24c256-model-limits",
+      "area": "simulation",
+      "summary": "The AT24C256 model is the memory and the bus protocol of the AT24C128/256 sheet. The catalog part has no A0, A1 or WP pin, so the address is 0x50 and writes are always allowed. The EEPROM contents are not kept when the project is closed, the erased value (0xFF) and several corner cases are not in the sheet, and the part is the older AT24C256, not the AT24C256C.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/at24c256.md",
+      "nextStep": "Add the A0, A1 and WP pins to the catalog part (WP high blocks writes), persist the memory in the project, and settle the UNVERIFIED choices against a bench or a source that states them.",
+      "added": "2026-11-28"
     }
   ]
 }

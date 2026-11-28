@@ -507,12 +507,12 @@
       "notes": "Opened for the ADXL345 validation card: register map, BW_RATE rates, DATA_FORMAT, offsets, INT_SOURCE and FIFO text, sensitivity, addresses. Only Rev. 0 (May 2009) was reachable. Referenced, not copied."
     },
     {
-      "name": "AT24C256 datasheet link (catalog, not opened)",
+      "name": "Atmel AT24C128/256 datasheet 0670T-SEEPR-3/07 (opened 2026-11-28)",
       "url": "https://ww1.microchip.com/downloads/en/devicedoc/doc0670.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for at24c256, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "The catalog link, opened for the AT24C256 validation card: organisation, 64 byte pages, device addressing and the A1 and A0 pins, byte and page write, write cycle and acknowledge polling, the three read operations, DC and AC tables (tWR 10 or 5 ms). The document is the AT24C128/256 sheet and marks both parts not recommended for new design; the AT24C256C sheet was not used. Referenced, not copied."
     },
     {
       "name": "ROHM BH1750FVI datasheet (opened 2026-11-28)",
