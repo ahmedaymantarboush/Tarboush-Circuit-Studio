@@ -33,6 +33,7 @@ Art and on-screen geometry by Frontend team (p0/art-modules); pin ids match thei
 
 ## Known limits
 
+- Supply loss: the model retains its configuration registers when the supply drops and returns (powered() only gates the bus), so the real part's power-on reset is not modelled. Ledger entry `i2c-models-keep-state-across-supply-loss`.
 - HSU (UART) and SPI transports are not modeled; IRQ/RSTO lines are pins only.
 - RFID field / card presence comes from the tag provider prop, not physics.
 
