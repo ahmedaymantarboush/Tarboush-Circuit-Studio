@@ -2,17 +2,20 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Minimum readable text size for the app UI (HTML text, CSS and inline styles). SVG drawing text
-// (part art, schematic symbols, canvas wire chips, scope plot labels) scales with canvas zoom and is not covered.
+// Minimum readable text size for the app UI (HTML text, CSS and inline styles, in .css, .tsx and .ts files).
+// Not covered: CircuitCanvas.tsx is excluded as a whole, because it is a zoom-scaled layer (its SVG text and
+// the HTML board-card text inside it scale with the canvas zoom). PartArt, SchematicSymbol, WireValueChips, src/canvas and src/parts (canvas/SVG art)
+// are excluded for the same reason. rem and em are converted at the 16px browser default (em is approximate).
 const MIN_PX = 11;
 const root = path.resolve(__dirname, '..');
 const walk = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === '__tests__' || e.name === 'parts' ? [] : walk(p);
-    return /\.(css|tsx)$/.test(e.name) ? [p] : [];
+    if (e.isDirectory()) return e.name === '__tests__' || e.name === 'parts' || e.name === 'canvas' ? [] : walk(p);
+    return /\.(css|tsx?)$/.test(e.name) && !/\.d\.ts$/.test(e.name) ? [p] : [];
   });
-const SVG_ART = new Set(['CircuitCanvas.tsx', 'PartArt.tsx', 'SchematicSymbol.tsx']);
+const toPx = (n: string, unit?: string) => Number(n) * (unit === 'rem' || unit === 'em' ? 16 : 1);
+const SVG_ART = new Set(['CircuitCanvas.tsx', 'PartArt.tsx', 'SchematicSymbol.tsx', 'WireValueChips.tsx']);
 
 describe('minimum UI font size', () => {
   const files = walk(root).filter((f) => !SVG_ART.has(path.basename(f)));
@@ -26,9 +29,20 @@ describe('minimum UI font size', () => {
       const src = fs.readFileSync(f, 'utf8');
       const lines = src.split('\n');
       lines.forEach((line, i) => {
-        for (const m of line.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) if (Number(m[1]) < MIN_PX) bad.push(`${path.relative(root, f)}:${i + 1} ${m[0]}`);
-        for (const m of line.matchAll(/fontSize:\s*['"]?(\d+(?:\.\d+)?)(?:px)?['"]?\s*[,}\n]/g)) if (Number(m[1]) < MIN_PX) bad.push(`${path.relative(root, f)}:${i + 1} ${m[0].trim()}`);
-        if (/fontSize:\s*['"]?(\d+(?:\.\d+)?)(?:px)?['"]?\s*$/.test(line)) { const n = Number(line.match(/fontSize:\s*['"]?(\d+(?:\.\d+)?)/)![1]); if (n < MIN_PX) bad.push(`${path.relative(root, f)}:${i + 1} ${line.trim()}`); }
+        for (const m of line.matchAll(/(?:font-size|fontSize)\s*:\s*\{?\s*['"]?(\d*\.?\d+)\s*(px|rem|em)?(?![\w%])/g)) {
+          if (m[2] === undefined && !/fontSize/.test(m[0])) continue;
+          if (toPx(m[1], m[2]) < MIN_PX) bad.push(`${path.relative(root, f)}:${i + 1} ${m[0].trim()}`);
+        }
+        for (const m of line.matchAll(/\bfont:\s*(?:[\w-]+\s+)*?(\d*\.?\d+)(px|rem|em)\b/g)) if (toPx(m[1], m[2]) < MIN_PX) bad.push(`${path.relative(root, f)}:${i + 1} ${m[0].trim()}`);
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+  it(`fixed-size SVG text on the marketing pages (no viewBox scaling) is at least ${MIN_PX}px`, () => {
+    const bad: string[] = [];
+    for (const f of walk(path.join(root, 'pages'))) {
+      fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+        for (const m of line.matchAll(/fontSize=\{?['"]?(\d+(?:\.\d+)?)/g)) if (Number(m[1]) < MIN_PX) bad.push(`${path.relative(root, f)}:${i + 1} ${m[0]}`);
       });
     }
     expect(bad).toEqual([]);

@@ -196,7 +196,7 @@ export const LandingPage: React.FC<Props> = ({
               <svg width="68" height="40">
                 <line x1="0" y1="20" x2="68" y2="20" stroke={heroLedOn ? '#22c55e' : '#334155'} strokeWidth="3" />
                 <rect x="18" y="13" width="32" height="14" rx="4" fill="#d6b37c" stroke="#78350f" />
-                <text x="34" y="38" fill="#94a3b8" fontSize="9" textAnchor="middle">220Ω</text>
+                <text x="34" y="38" fill="#94a3b8" fontSize="11" textAnchor="middle">220Ω</text>
               </svg>
 
               <div
