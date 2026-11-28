@@ -1368,6 +1368,159 @@ export class Pca9685 implements I2cDevice {
   }
 }
 
+// ───────────────────────────── MAX30102 (Maxim 19-7740 Rev 1, 10/18) ─────────────────────────────
+/** SPO2_SR codes (Table 6) in samples per second. */
+const MAX_SR_HZ = [50, 100, 200, 400, 800, 1000, 1600, 3200];
+/** Highest SPO2_SR code the pulse width allows, by LED_PW: Table 11 (SpO2 and multi-LED) and Table 12 (heart rate). The sheet: a rate too high for the pulse width is replaced by the highest possible one in the register. */
+const MAX_SR_TOP_SPO2 = [6, 5, 4, 3];
+const MAX_SR_TOP_HR = [7, 6, 6, 5];
+const MAX_AVE = [1, 2, 4, 8, 16, 32, 32, 32]; // Table 3
+const MAX_FIFO = 32;
+const MAX_TEMP_MS = 29; // TT, typical
+const MAX_SAMPLES_PER_TICK = 64;
+/** Register masks of the plain R/W registers; reserved R/W registers keep every bit. */
+const MAX_MASK: Record<number, number> = { 0x02: 0xe0, 0x03: 0x02, 0x08: 0xff, 0x0c: 0xff, 0x0d: 0xff, 0x11: 0x77, 0x12: 0x77 };
+const MAX_RESERVED_RW = (a: number) => a === 0x0b || a === 0x0e || a === 0x0f || (a >= 0x13 && a <= 0x17) || (a >= 0x22 && a <= 0x2f);
+/** The model's own signal (not from the sheet): LED level = amplitude/255 x half scale, modulated by a sine at the heart rate; IR modulation 2 percent, red modulation R x that, R = (110 - SpO2)/25 (a common empirical line). */
+const MAX_DC_FULL = 0.5, MAX_AC_IR = 0.02;
+export interface Max30102Source { bpm: number; spo2: number }
+export class Max30102 implements I2cDevice {
+  readonly label = 'MAX30102';
+  private regs = new Uint8Array(0x30);
+  private status1 = 0; private status2 = 0;
+  private wr = 0; private rdp = 0; private ovf = 0; private count = 0;
+  private fifo: number[][] = [];
+  private ptr = 0;
+  private accMs = 0; private clockMs = 0; private tempMs = -1;
+  private tint = 0; private tfrac = 0;
+  private wasPowered: boolean | null = null;
+  constructor(public address: number, private supply: () => boolean, private src: () => Max30102Source) { this.resetAll(); }
+  private resetAll() {
+    this.regs.fill(0); for (let a = 0x13; a <= 0x17; a++) this.regs[a] = 0xff;
+    this.status1 = 0; this.status2 = 0; this.wr = 0; this.rdp = 0; this.ovf = 0; this.count = 0; this.fifo = [];
+    this.accMs = 0; this.tempMs = -1; this.tint = 0; this.tfrac = 0; this.ptr = 0;
+  }
+  powered() {
+    const up = this.supply();
+    if (!up && this.wasPowered !== false) this.resetAll(); // supply loss: pointers and every register back to power on
+    if (up && this.wasPowered !== true) this.status1 |= 1; // PWR_RDY on the way up through UVLO
+    this.wasPowered = up;
+    return up;
+  }
+  private get mode() { return this.regs[0x09] & 7; }
+  private get shdn() { return (this.regs[0x09] & 0x80) !== 0; }
+  /** LED channels (amplitude registers) one sample holds: mode 2 red, mode 3 red and IR, mode 7 the slots in order up to the first one that is off. */
+  private channels(): number[] {
+    if (this.mode === 2) return [0x0c];
+    if (this.mode === 3) return [0x0c, 0x0d];
+    if (this.mode !== 7) return [];
+    const out: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const code = (this.regs[0x11 + (i >> 1)] >> ((i & 1) * 4)) & 7;
+      if (code !== 1 && code !== 2) break;
+      out.push(code === 1 ? 0x0c : 0x0d);
+    }
+    return out;
+  }
+  private level(led: number, red: boolean, bpm: number, spo2: number): number {
+    const f = Number.isFinite(bpm) && bpm > 0 ? Math.min(bpm, 300) / 60 : 0;
+    const s = Number.isFinite(spo2) ? Math.max(0, Math.min(100, spo2)) : 98;
+    const ac = red ? MAX_AC_IR * (110 - s) / 25 : MAX_AC_IR;
+    const bits = 15 + (this.regs[0x0a] & 3);
+    const v = (this.regs[led] / 255) * MAX_DC_FULL * (1 + ac * Math.sin(2 * Math.PI * f * this.clockMs / 1000));
+    return Math.round(v * (2 ** bits - 1)) * 2 ** (18 - bits); // 0.5 x (1 + AC) stays inside 0 to 1: no clipping is reachable // left justified: the MSB is always bit 17
+  }
+  private take() {
+    const ch = this.channels();
+    const { bpm, spo2 } = this.src();
+    const sample = ch.map((led) => this.level(led, led === 0x0c, bpm, spo2));
+    if (this.count >= MAX_FIFO) {
+      if (!(this.regs[0x08] & 0x10)) { this.ovf = Math.min(0x1f, this.ovf + 1); return; } // full: the sample is lost
+      this.rdp = (this.rdp + 1) & 31; this.count--; // rollover: the oldest sample is overwritten
+    }
+    this.fifo[this.wr] = sample; this.wr = (this.wr + 1) & 31; this.count++;
+    this.status1 |= 0x40;
+    if (MAX_FIFO - this.count === (this.regs[0x08] & 15)) this.status1 |= 0x80;
+  }
+  write(bytes: number[]) {
+    if (bytes.length === 0) return;
+    this.ptr = bytes[0] & 0xff;
+    for (let i = 1; i < bytes.length; i++) {
+      const a = this.ptr, v = bytes[i] & 0xff;
+      this.put(a, v);
+      this.ptr++; // past 0xFF nothing is writable, so the pointer need not stop
+    }
+  }
+  private put(a: number, v: number) {
+    if (a === 0x04) { if (this.mode === 2 || this.mode === 3 || this.mode === 7) { this.wr = v & 31; this.recount(); } }
+    else if (a === 0x05) this.ovf = v & 31;
+    else if (a === 0x06) { this.rdp = v & 31; this.recount(); }
+    else if (a === 0x09) {
+      if (v & 0x40) { this.resetAll(); return; } // RESET clears itself and raises no PWR_RDY
+      this.regs[0x09] = v & 0x87;
+      if (v & 0x80) { this.status1 = 0; this.status2 = 0; } // shutdown clears the interrupts
+    } else if (a === 0x0a) {
+      const pw = v & 3, top = (this.mode === 2 ? MAX_SR_TOP_HR : MAX_SR_TOP_SPO2)[pw];
+      this.regs[0x0a] = (v & 0x63) | (Math.min((v >> 2) & 7, top) << 2);
+    } else if (a === 0x21) {
+      if ((v & 1) && this.tempMs < 0) this.tempMs = 0;
+    } else if (MAX_MASK[a] !== undefined) this.regs[a] = v & MAX_MASK[a];
+    else if (MAX_RESERVED_RW(a)) this.regs[a] = v;
+  }
+  /** After a pointer write the unread count follows the pointers (a full FIFO and an empty one look the same: 0). */
+  private recount() { this.count = (this.wr - this.rdp) & 31; }
+  read(count: number) {
+    const out: number[] = [];
+    let cur: number[] | null = null, idx = 0; // the sample being read out by this transaction
+    for (let i = 0; i < count; i++) {
+      const a = this.ptr;
+      if (a === 0x07) {
+        if (cur === null || idx >= cur.length) {
+          if (this.count === 0) { out.push(0); continue; } // empty FIFO: UNVERIFIED, the sheet does not say
+          const s = this.fifo[this.rdp] ?? [0, 0]; // a pointer written by the host can point at a word never filled: reads 0 (UNVERIFIED)
+          cur = s.flatMap((v) => [v >> 16, (v >> 8) & 0xff, v & 0xff]); idx = 0;
+          this.rdp = (this.rdp + 1) & 31; this.count--; this.ovf = 0; this.status1 &= ~0x40; // popped after the first byte
+        }
+        out.push(cur[idx++]);
+        continue;
+      }
+      out.push(this.reg(a));
+      if (this.ptr < 0xff) this.ptr++;
+    }
+    return out;
+  }
+  private reg(a: number): number {
+    if (a === 0x00) { const v = this.status1; this.status1 = 0; return v; }
+    if (a === 0x01) { const v = this.status2; this.status2 = 0; return v; }
+    if (a === 0x04) return this.wr;
+    if (a === 0x05) return this.ovf;
+    if (a === 0x06) return this.rdp;
+    if (a === 0x1f) return this.tint;
+    if (a === 0x20) { this.status2 &= ~2; return this.tfrac; }
+    if (a === 0xff) return 0x15;
+    if (a >= 0x30) return 0; // REV_ID (0xFE) is 0xXX on the sheet: 0 here; 0x30 to 0xFD are not documented
+    if (a === 0x21) return this.tempMs >= 0 ? 1 : 0;
+    return this.regs[a];
+  }
+  tick(dtMs: number) {
+    if (!this.powered()) return;
+    if (!Number.isFinite(dtMs) || dtMs <= 0 || this.shdn) { if (this.shdn) this.accMs = 0; return; }
+    const sr = MAX_SR_HZ[(this.regs[0x0a] >> 2) & 7];
+    const period = (1000 * MAX_AVE[this.regs[0x08] >> 5]) / sr;
+    const dt = Math.min(dtMs, period * MAX_SAMPLES_PER_TICK); // bounded before it is added: every timer stays finite for any step
+    this.clockMs += dt;
+    if (this.tempMs >= 0) {
+      this.tempMs += dt;
+      if (this.tempMs >= MAX_TEMP_MS) { this.tempMs = -1; this.tint = 30; this.tfrac = 4; this.status2 |= 2; } // 30.25 C: UNVERIFIED, the sheet gives no value
+    }
+    if (this.channels().length === 0) { this.accMs = 0; return; }
+    this.accMs += dt;
+    const n = Math.min(Math.floor(this.accMs / period), MAX_SAMPLES_PER_TICK);
+    this.accMs -= n * period;
+    for (let i = 0; i < n; i++) this.take();
+  }
+}
+
 // ───────────────────────────── generic ACK-only device + bus ─────────────────────────────
 
 /** Any I2C part without a register model: it ACKs its address (so scanners find it) and reads back 0x00. */

@@ -7,9 +7,9 @@ The level says whether simulation code exists for the part, not that every datas
 | Level | Parts | Meaning |
 |---|---|---|
 | Electrical model | 92 | Part takes part in the circuit solution. |
-| Bus device model | 24 | Register-level I2C slave (real transactions, datasheet reset values). |
+| Bus device model | 25 | Register-level I2C slave (real transactions, datasheet reset values). |
 | Firmware API | 13 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
-| I2C ACK only | 2 | Detectable on the bus; reads return zeros. |
+| I2C ACK only | 1 | Detectable on the bus; reads return zeros. |
 | Visual only | 26 | Wiring and symbol only. |
 
 ## Boards
@@ -181,7 +181,7 @@ The level says whether simulation code exists for the part, not that every datas
 | IR Obstacle Avoidance Module | `ir-obstacle` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | TCRT5000 Line Tracking Sensor | `tcrt5000` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | HX711 24-Bit Load Cell Amplifier | `hx711-loadcell` | Visual only | symbol + pins + datasheet link; no behaviour model yet |
-| MAX30102 Pulse Oximeter & Heart Rate (I2C) | `max30102` | I2C ACK only | I2C 0x57: answers address probes (scanner finds it), no register behaviour yet |
+| MAX30102 Pulse Oximeter & Heart Rate (I2C) | `max30102` | Bus device model | I2C 0x57 register model; needs SDA+SCL wired and VCC powered |
 | INA219 DC Current & Power Monitor (I2C) | `ina219` | Bus device model | I2C 0x40 register model; needs SDA+SCL wired and VCC powered |
 | ACS712 Hall Current Sensor (5A) | `acs712` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | SG90 Micro Servo (180°) | `servo-sg90` | Firmware API | driven by the matching Arduino/ESP-IDF library calls |

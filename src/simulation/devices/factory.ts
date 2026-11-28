@@ -1,7 +1,7 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { BoschEnv } from './bosch';
-import { Ads1115, AckDevice, At24c32, Adxl345, Bh1750, Ds3231, Vl53l0x, Pca9685, Ina219, I2cBus, Mcp23017, Mcp4725, MCP4725_PD_OHMS, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { Ads1115, AckDevice, At24c32, Adxl345, Bh1750, Ds3231, Vl53l0x, Pca9685, Ina219, I2cBus, Mcp23017, Max30102, Mcp4725, MCP4725_PD_OHMS, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 import type { McuPinDriveState } from '../spiceSolver';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. Wire-only: a board's internalLinks (e.g. Tiva R9/R10) are NOT followed here, so I2C, SPI and camera edge routing ignore them; only the electrical solver (spiceSolver) joins those pins. */
@@ -33,6 +33,7 @@ const MIN_VDD: Record<string, number> = {
   'oled-ssd1306-i2c': 2.5,
   ads1115: 2.0, // sheet VDD range 2 to 5.5 V
   bh1750: 2.4, // sheet VCC range 2.4 to 3.6 V
+  max30102: 1.7, // sheet VDD range 1.7 to 2.0 V; the module's regulator is not modelled, any rail from 1.7 V up works
   adxl345: 2.0, // sheet VS range 2.0 to 3.6 V; the sheet gives no behaviour above it
   vl53l0x: 2.6, // sheet AVDD 2.6 to 3.5 V (no behaviour given above it)
   pca9685: 2.3, // sheet VDD range 2.3 to 5.5 V (the power-on reset is released below it; no behaviour is given above 5.5 V)
@@ -115,6 +116,8 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
     case 'ina219':
       // 0.1 ohm shunt of the Adafruit breakout; the catalog has no IN+/IN- pins, so the load current and VIN- come from the part's properties.
       return [new Ina219(address || 0x40, supply, () => ({ shuntV: (prop(live(), def, 'currentMa', 145) / 1000) * 0.1, busV: prop(live(), def, 'busVolts', 5) }))];
+    case 'max30102':
+      return [new Max30102(address || 0x57, supply, () => ({ bpm: prop(live(), def, 'bpm', 72), spo2: prop(live(), def, 'spo2', 98) }))];
     case 'adxl345':
       return [new Adxl345(address || 0x53, supply, () => [prop(live(), def, 'ax', 0), prop(live(), def, 'ay', 0), prop(live(), def, 'az', 1)])];
     case 'vl53l0x':
