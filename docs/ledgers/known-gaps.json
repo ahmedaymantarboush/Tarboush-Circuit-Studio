@@ -389,6 +389,17 @@
       "evidence": "docs/validation/led-green.md",
       "nextStep": "A time-domain PWM model with pin phases would be needed to average coupled circuits; until then the warning is the contract.",
       "added": "2026-11-26"
+    },
+    {
+      "id": "mcp23017-interrupts",
+      "area": "simulation",
+      "summary": "MCP23017 interrupt-on-change is not modelled: GPINTEN, DEFVAL and INTCON store what is written but INTF and INTCAP always read 0, INTA and INTB are never driven, and IOCON MIRROR, ODR and INTPOL have no effect. The 100 kohm pull-up is the sheet's section 3.5.7 text; table D070 lists 75 uA typ at 5 V, which is a different figure. The POR level of GPA7 and GPB7 (output only on the MCP23017) is modelled as a driven low from OLAT 0, which the sheet text does not state.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/mcp23017.md",
+      "nextStep": "Read the sheet's interrupt sections (3.5.3 to 3.5.9 and the INT output description), then add INTF, INTCAP, the INT pins and their IOCON modes with tests.",
+      "added": "2026-11-28"
     }
   ]
 }
