@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADVANCE_MAX_MS,
   Esp32Runner,
   VIH_FRAC,
   VIL_FRAC,
@@ -87,13 +88,45 @@ describe('Esp32Runner', () => {
     expect(emu.observed).toBe(true);
     expect(r.getPinDrives()['s3:GPIO2']).toEqual({ mode: 'output', digitalHigh: true, pwmDuty: 1 });
   });
-  it('advances emulated time by dt and never by zero', () => {
+  it('advances emulated time by dt and never without it', () => {
     const emu = new FakeEmu();
     const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] });
-    r.step(500);
-    expect(emu.now).toBe(500);
+    r.step(50);
+    expect(emu.now).toBe(50);
     r.step(0);
-    expect(emu.now).toBe(501);
+    r.step(-3);
+    expect(emu.now).toBe(50); // no minimum cycle per call: zero and negative dt move nothing
+  });
+  it('the same total dt runs the same cycles however it is chunked', () => {
+    const totals = [[96], [32, 32, 32], Array(192).fill(0.5), Array(384).fill(0.25), [1, 0.5, 94.5]];
+    const runs = totals.map((chunks) => { const emu = new FakeEmu(); const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] }); for (const dt of chunks) r.step(dt); return emu.now; });
+    expect(runs).toEqual([96, 96, 96, 96, 96]);
+  });
+  it('a non-dyadic dt (0.1 ms is not exactly representable) drifts less than one cycle in total, never one per call', () => {
+    const emu = new FakeEmu(); const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] });
+    for (let i = 0; i < 960; i++) r.step(0.1);
+    expect(Math.abs(emu.now - 96)).toBeLessThanOrEqual(1); // the old per-call round ran 960 cycles here
+  });
+  it('a fraction of a cycle carries into the next step instead of rounding per call', () => {
+    const emu = new FakeEmu(); const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] }); // hz 1000: 0.4 ms is 0.4 of a cycle
+    r.step(0.4); expect(emu.now).toBe(0);
+    r.step(0.4); expect(emu.now).toBe(0);
+    r.step(0.4); expect(emu.now).toBe(1);
+    for (let i = 0; i < 7; i++) r.step(0.4);
+    expect(emu.now).toBe(4); // ten 0.4 ms steps are exactly 4 cycles, never 10 or 0
+  });
+  it('zero and negative dt run nothing and do not touch the carried fraction', () => {
+    const emu = new FakeEmu(); const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] });
+    r.step(0.4); r.step(0); r.step(-2);
+    expect(emu.now).toBe(0);
+    r.step(0.7); expect(emu.now).toBe(1); // 0.4 + 0.7 = 1.1
+  });
+  it('one call is capped at ADVANCE_MAX_MS of emulated time and the excess is dropped, not carried', () => {
+    const emu = new FakeEmu(); const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] }); // cap at hz 1000 is 100 cycles
+    r.step(250); expect(emu.now).toBe(100);
+    r.step(10); expect(emu.now).toBe(110); // no debt from the capped call
+    r.step(100); expect(emu.now).toBe(210); // exactly at the cap still caps, carry stays clean
+    r.step(0.9); r.step(0.9); expect(emu.now).toBe(211); // the fraction still carries after a capped call
   });
   it('applies input with hysteresis and only on change', () => {
     const emu = new FakeEmu();

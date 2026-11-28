@@ -96,6 +96,10 @@ export interface Esp32RunnerOptions {
 /** Largest single debug step, in engine cycles (about 12 ms at 160 MHz). */
 export const STEP_MAX_CYCLES = 2_000_000;
 
+/** Most emulated time one advance may run. Matches the host proxy's queue bound (maxQueuedMs default 100 ms);
+a larger single call is capped and the excess is dropped, never carried: a stalled frame cannot pile up cycle debt. */
+export const ADVANCE_MAX_MS = 100;
+
 export class Esp32Runner implements BoardRunner {
   private readonly emu: PinEmulator;
   private readonly boardId: string;
@@ -122,8 +126,16 @@ export class Esp32Runner implements BoardRunner {
     this.refresh([], this.emu.cycles(), this.emu.cycles());
   }
 
+  private stepCarry = 0;
+
   step(dtMs: number): void {
-    this.runCycles(Math.max(1, Math.round((dtMs / 1000) * this.emu.hz)));
+    // emu.hz cycles per simulated second, exactly: the fraction carries over, so how dt is chunked across calls
+    // cannot change the total (a per-call round made slow motion drift and forced at least 1 cycle per call).
+    const want = Math.max(0, dtMs) / 1000 * this.emu.hz + this.stepCarry;
+    const cap = (ADVANCE_MAX_MS / 1000) * this.emu.hz;
+    const cycles = Math.min(cap, Math.floor(want));
+    this.stepCarry = cycles >= cap ? 0 : want - cycles;
+    if (cycles > 0) this.runCycles(cycles);
   }
 
   /** Run exactly `cycles` engine cycles (a debug step while the host is paused). Integer 1..STEP_MAX_CYCLES, else it throws before the engine is touched. */
