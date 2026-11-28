@@ -1,6 +1,6 @@
-# esp32sim debug export: real PC, SP and registers (design, item A, revision 2)
+# esp32sim debug export: real PC, SP and registers (design, item A, revision 3)
 
-Status: DESIGN ONLY. No engine code, no wasm and no binary is part of this note. Revision 2 merges the Security and QA review lists on revision 1 (1fba673d).
+Status: DESIGN ONLY. No engine code, no wasm and no binary is part of this note. Revision 3 adds the second-round Security and QA changes listed in "Revision 3 additions" below. (History: revision 2 merged the Security and QA review lists on revision 1 (1fba673d).)
 Accuracy label of anything this feeds: generic-model. A value read from the simulated core is a simulator state, not a measurement from a real device.
 Windows and macOS are UNVERIFIED. Everything below was checked on Linux only.
 
@@ -72,7 +72,7 @@ Deterministic fake-export tests:
 9. Poison: no export called, no throw.
 Real-engine tests (skipped LOUDLY without ESP32SIM_DIR, and I will report whether they ran and what they printed):
 - Determinism, not "the PC changes" (a WFI idle loop makes that false). Two fresh boots run to the same instruction count give the same PC and registers. Runs to different early instruction counts differ.
-- S3 reset values are compared with the Technical Reference Manual and the test says at which point they are read. The SP alignment is read after a named number of cycles, not at reset.
+- S3 reset values are checked against the engine's own constants (xtensa-lx7 and riscv-rv32 state.rs RESET_VECTOR); the test compares the engine with itself and the TRM was NOT consulted. The test says at which point the values are read. The SP alignment is read after a named number of cycles, not at reset.
 - A C3 real test (one core).
 Mutants: core bounds, 64 off-by-one, unavailable-only-if-read, per-chip SP name, unsigned conversion, poison guard, reply validation, late-reply drop. Every survivor gets a boundary test or is argued as equivalent in the report.
 
@@ -97,7 +97,7 @@ Source commit b27f72a; hash of the existing local patch; hash of this new patch;
 - One outstanding snapshot request at a time, with a timeout in milliseconds. Tests: a duplicate reply with the same seq is dropped, and a reused seq is refused.
 - The app never calls `regs_value` with an index at or past the count returned by the take. A test checks that with a call-recording fake.
 
-## The Rust patch (revision 2 of the patch; not built into any kept wasm, not applied to the real engine checkout)
+## The Rust patch (revision 3 of the patch; not built into any kept wasm, not applied to the real engine checkout)
 File: docs/notes/patches/esp32sim-debug-export.patch (unified diff, `patch -p1`, against the engine checkout that already carries the gpio patch). 6 files. The code part is unchanged from the first review (approved offline-scratch by Security at 5d2ccfe8 / patch sha fcc46ddb). Only the test file wasm/tests/debug.rs grew, after QA's native-test review. Revision 3 patch sha256: 8a957dec2a96acb21eec3cb6283caecb2579ac5922ce6e6f50afbce838c91075 (369 lines; rev 2 was 401e5a88b2c26f1e1476792d55774341292c645a4c6351812aca7799fb1c0280, test-file changes only: the S3 firmware test now SKIPS loudly when the ROM ELF is missing, the a1 check is a plain aligned-and-in-data-RAM range, a dead line was removed; the first-review patch was fcc46ddb...).
 - wasm/src/debug.rs (new): the six exports and the 64 cap. The cap is SILENT TRUNCATION in the engine (a core with more than 64 registers is cut, not rejected). The app's "refuse 65 or more" guards a different or hostile engine or worker. It does not describe this engine, whose Xtensa lists are 18 (a0..a15, ps, wb) and whose RISC-V lists are 32 (31 named registers plus mstatus). Both are under 64.
 - wasm/src/machine.rs: three read-only methods on the `MachineApi` trait, implemented once for `Machine<S>` and once for the P4 + C6 pair (delegating to the P4 only).
