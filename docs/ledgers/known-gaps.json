@@ -524,6 +524,17 @@
       "evidence": "docs/validation/max30102.md",
       "nextStep": "Add the INT pin to the catalog part, then settle the UNVERIFIED choices (status flags without enables, empty FIFO read, rollover overflow count, rate-limit timing) against a bench or a source that states them.",
       "added": "2026-11-28"
+    },
+    {
+      "id": "esp32-cam-s2-no-rom-kind",
+      "area": "mcu-emulation",
+      "summary": "esp32-cam (classic LX6) and esp32-s2 (LX7) have no engineKinds tuple and no ROM kind: with the esp32sim engine installed they still run the labelled built-in executor. The pinned classic mask ROM (esp32_rev300_rom.elf) is the same ROM family an esp32-cam boots, but the tuple table has no cam row (engine board, flash, pins); the S2 needs its own pinned LX7 ROM, which the policy does not carry.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/validation/boards/esp32-cam.md",
+      "nextStep": "esp32-cam: add a tuple row with pin and flash facts from the board definition, then add the kind to ROM_KINDS with tests (the same pinned classic ROM applies). esp32-s2: pin an LX7 mask ROM in engines/esp32sim/pin.json first, then a tuple and a ROM kind.",
+      "added": "2026-11-28"
     }
   ]
 }
