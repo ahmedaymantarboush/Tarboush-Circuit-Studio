@@ -8,17 +8,17 @@ import { pinsForKind, tupleFor } from '../simulation/esp32sim/engineKinds';
 import { thresholdChipFor, type PadState, type PinEdge, type PwmState } from '../simulation/esp32sim/pinBridge';
 import { checkMessage } from '../simulation/esp32sim/workerEntry';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
-import type { TcsBoard } from '../types/circuit';
+import type { BoardDefinition, TcsBoard } from '../types/circuit';
 import { mergedImage } from './helpers/mergedFixture';
 import { activateEsp32sim } from '../simulation/esp32sim/register';
 import { WorkerSlots } from '../simulation/esp32sim/workerPool';
 import { REQUIRED_EXPORTS } from '../simulation/esp32sim/moduleAbi';
 
 // Captures the pinsFor the activation hands to the worker pool, so the register wiring itself is under test (not only pinsForKind).
-const held = vi.hoisted(() => ({ pinsFor: undefined as undefined | ((board: unknown, def: { kind: string }) => { outputPins: number[]; inputPins: number[] }) }));
+const held = vi.hoisted(() => ({ pinsFor: undefined as undefined | ((board: never, def: BoardDefinition) => { outputPins: number[]; inputPins: number[] }) }));
 vi.mock('../simulation/esp32sim/workerPool', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../simulation/esp32sim/workerPool')>();
-  return { ...orig, createWorkerRunnerFactory: (d: { pinsFor: typeof held.pinsFor }) => { held.pinsFor = d.pinsFor; return orig.createWorkerRunnerFactory(d); } };
+  return { ...orig, createWorkerRunnerFactory: (d: Parameters<typeof orig.createWorkerRunnerFactory>[0]) => { held.pinsFor = d.pinsFor; return orig.createWorkerRunnerFactory(d); } };
 });
 const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); return o; };
 const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
@@ -114,11 +114,11 @@ describe('activation wiring (register.ts)', () => {
     } as never;
     expect(await activateEsp32sim(deps)).toBe('active');
     expect(held.pinsFor).toBeDefined();
-    const classic = held.pinsFor!(null, { kind: 'esp32-devkit-v1' });
+    const classic = held.pinsFor!(null as never, { kind: 'esp32-devkit-v1' } as BoardDefinition);
     expect(classic.outputPins).toContain(2);
     for (const p of [34, 35, 36, 37, 38, 39]) expect(classic.outputPins).not.toContain(p);
     expect(classic.inputPins).toContain(36);
-    expect(Math.max(...held.pinsFor!(null, { kind: 'esp32-s3' }).outputPins)).toBe(48);
-    expect(held.pinsFor!(null, { kind: 'esp32-c3' }).outputPins).toEqual(Array.from({ length: 22 }, (_, i) => i));
+    expect(Math.max(...held.pinsFor!(null as never, { kind: 'esp32-s3' } as BoardDefinition).outputPins)).toBe(48);
+    expect(held.pinsFor!(null as never, { kind: 'esp32-c3' } as BoardDefinition).outputPins).toEqual(Array.from({ length: 22 }, (_, i) => i));
   });
 });
