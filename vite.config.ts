@@ -3,6 +3,7 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createStudioApi } from './server/api.mjs';
+import { createEsp32simWebApi } from './server/esp32simWeb.mjs';
 
 function scanProjectsDirectory(rootDir: string) {
   const projectsDir = path.join(rootDir, 'Projects');
@@ -68,6 +69,20 @@ export function studioBackendPlugin(): Plugin {
   };
 }
 
+/** Loopback-only dev/preview endpoints that serve the verified esp32sim engine and ROMs (server/esp32simWeb.mjs). */
+export function esp32simWebPlugin(): Plugin {
+  const root = process.cwd();
+  const engineDir = path.join(root, 'desktop', 'vendor', 'esp32sim');
+  let romPolicy: unknown;
+  try { romPolicy = JSON.parse(fs.readFileSync(path.join(root, 'engines', 'esp32sim', 'pin.json'), 'utf8')).romElfs; } catch { romPolicy = undefined; }
+  const api = createEsp32simWebApi({ engineDir, romDir: path.join(engineDir, 'roms'), romPolicy });
+  return {
+    name: 'esp32sim-web-bridge',
+    configureServer(server) { server.middlewares.use(api); },
+    configurePreviewServer(server) { server.middlewares.use(api); },
+  };
+}
+
 /** The esp32sim worker is emitted at a fixed name so the desktop server can give that one response its own CSP. */
 export const esp32simWorkerBuild = {
   format: 'es' as const,
@@ -78,5 +93,5 @@ export default defineConfig({
   base: './',
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC') },
   worker: esp32simWorkerBuild,
-  plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin()],
+  plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin(), esp32simWebPlugin()],
 });
