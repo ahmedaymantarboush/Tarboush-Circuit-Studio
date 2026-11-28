@@ -1,7 +1,7 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { BoschEnv } from './bosch';
-import { Ads1115, AckDevice, At24c32, Bh1750, Ds3231, I2cBus, Mcp23017, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { Ads1115, AckDevice, At24c32, Bh1750, Ds3231, Ina219, I2cBus, Mcp23017, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. Wire-only: a board's internalLinks (e.g. Tiva R9/R10) are NOT followed here, so I2C, SPI and camera edge routing ignore them; only the electrical solver (spiceSolver) joins those pins. */
 export function buildNets(project: TcsProject) {
@@ -32,6 +32,7 @@ const MIN_VDD: Record<string, number> = {
   'oled-ssd1306-i2c': 2.5,
   ads1115: 2.0, // sheet VDD range 2 to 5.5 V
   bh1750: 2.4, // sheet VCC range 2.4 to 3.6 V
+  ina219: 3.0, // sheet operating supply range 3 to 5.5 V (the 2 V power-on reset is below it)
   pcf8574: 2.5, // sheet VCC range 2.5 to 6 V
   mcp23017: 1.8, // sheet: 1.8 V to 5.5 V
   'pn532-nfc': 2.7,
@@ -106,6 +107,9 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
       return [new Ads1115(address || 0x48, supply, (i) => ctx.voltage(comp.id, `A${i}`))];
     case 'bh1750':
       return [new Bh1750(address || 0x23, () => prop(live(), def, 'lux', 350), supply)];
+    case 'ina219':
+      // 0.1 ohm shunt of the Adafruit breakout; the catalog has no IN+/IN- pins, so the load current and VIN- come from the part's properties.
+      return [new Ina219(address || 0x40, supply, () => ({ shuntV: (prop(live(), def, 'currentMa', 145) / 1000) * 0.1, busV: prop(live(), def, 'busVolts', 5) }))];
     case 'pcf8574': {
       const vcc = () => ctx.voltage(comp.id, 'VCC');
       return [new Pcf8574(address || 0x20, supply, (i) => ctx.voltage(comp.id, `P${i}`), vcc)];

@@ -415,7 +415,7 @@
     {
       "id": "i2c-models-keep-state-across-supply-loss",
       "area": "simulation",
-      "summary": "The MPU-6050, DS3231, BME280/BMP280, SH1106, SSD1306, PN532 and OV2640 models gate the bus on the supply but retain their configuration (registers) when the supply drops and returns, so a power-on reset is not modelled (the MPU-6050 tick clears its sample accumulator; that is not a reset). The PCF8574, MCP23017, BH1750 and ADS1115 models reset on a supply loss, also on an idle bus.",
+      "summary": "The MPU-6050, DS3231, BME280/BMP280, SH1106, SSD1306, PN532 and OV2640 models gate the bus on the supply but retain their configuration (registers) when the supply drops and returns, so a power-on reset is not modelled (the MPU-6050 tick clears its sample accumulator; that is not a reset). The PCF8574, MCP23017, BH1750, ADS1115 and INA219 models reset on a supply loss, also on an idle bus.",
       "severity": "low",
       "status": "open",
       "owner": "circuit-simulation",
@@ -443,6 +443,17 @@
       "owner": "circuit-simulation",
       "evidence": "docs/notes/analog-drive-hook.md",
       "nextStep": "Add a part that uses the hook on a pin shared with another driver and decide whether the loser should raise a contention fault instead of losing silently; add a test where the dropped row changes an output.",
+      "added": "2026-11-28"
+    },
+    {
+      "id": "ina219-model-limits",
+      "area": "simulation",
+      "summary": "The INA219 model has the sheet's registers, PGA and bus range, Calibration, Current and Power equations and conversion timing, but the catalog part has no IN+, IN-, A0 or A1 pin: the measured load current and bus voltage are the props currentMa (through the breakout's 0.1 ohm shunt) and busVolts, so the part does not measure the circuit it is wired into, and its address is 0x40 unless props.i2cAddress overrides it. The shunt and bus stages convert one after the other (up to 68 ms apart) and averaging of 2 to 128 samples reads the input once per sample and rounds the mean. Not modelled: ADC resolution below 12 bit (UNVERIFIED: the sheet gives the 9, 10 and 11 bit times only, so every setting rounds to the 12 bit step and only the timing changes), the general-call reset, high-speed mode, offset, gain error, noise, the 4 us register update delay, a supply above 5.5 V or a bus input above 26 V (no fault; the bus register clamps at full scale). A step much longer than a cycle is cut to one cycle plus the exact remainder, so the input is read fewer times than a real part would convert in it. UNVERIFIED conflict: the sheet says CNVR clears on a Power register read, a TI engineer on E2E (https://e2e.ti.com/support/amplifiers-group/amplifiers/f/amplifiers-forum/647053/ina219-clearing-of-the-cnvr-converson-ready-flag-in-the-bus-voltage-register---documentation-error) says on a Bus Voltage register read; the model follows the engineer. UNVERIFIED choices where the sheet is silent: Shunt and Bus read 0 before the first conversion, rounding between counts and of an averaged mean, Power as the magnitude of a reverse current, the clamp of Current at the 16 bit range with OVF set, a Configuration write restarting a running conversion, pointers 6 and 7 and above reading 0, reads past two bytes giving 0. One 3.0 V threshold is used for the interface and the reset (the sheet's power-on reset threshold is 2 V).",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/ina219.md",
+      "nextStep": "Add IN+, IN- (and A0, A1: sheet Table 1 gives 0x40 to 0x4F) pins to the catalog part and measure the circuit's shunt and bus voltages in the solver; settle the UNVERIFIED choices against a bench or a sheet that states them.",
       "added": "2026-11-28"
     }
   ]

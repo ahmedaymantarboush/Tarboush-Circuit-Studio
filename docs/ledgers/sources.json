@@ -563,13 +563,30 @@
       "notes": "Link from the catalog entry for hx711-loadcell, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
     },
     {
-      "name": "INA219 datasheet link (catalog, not opened)",
+      "name": "TI INA219 datasheet SBOS448G (opened 2026-11-28)",
       "url": "https://www.ti.com/lit/ds/symlink/ina219.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for ina219, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened in full for the INA219 validation card: supply range, address table, register map and reset values, Configuration bits, PGA and bus range, shunt and bus register formats, Calibration, Current and Power equations, conversion times, CNVR and OVF, power-down recovery. Referenced, not copied; parameters only."
     },
+    {
+      "name": "Adafruit INA219 breakout guide (opened 2026-11-28)",
+      "url": "https://learn.adafruit.com/adafruit-ina219-current-sensor-breakout/overview",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Used only for the breakout's 0.1 ohm, 1 percent shunt resistor and its 3.2 A range at 320 mV. Referenced, not copied."
+    },
+    {
+      "name": "TI E2E: INA219 clearing of the CNVR flag (opened 2026-11-28)",
+      "url": "https://e2e.ti.com/support/amplifiers-group/amplifiers/f/amplifiers-forum/647053/ina219-clearing-of-the-cnvr-converson-ready-flag-in-the-bus-voltage-register---documentation-error",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Forum thread, not a TI publication; the reply is by a poster shown as TI support, identity not independently checked. Used only for the CNVR clear rule: a Bus Voltage register read clears CNVR, a Power read does not (the datasheet says Power read), UNVERIFIED on silicon. Referenced, not copied."
+    },
+
     {
       "name": "MAX7219-8X8 datasheet link (catalog, not opened)",
       "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX7219-MAX7221.pdf",
