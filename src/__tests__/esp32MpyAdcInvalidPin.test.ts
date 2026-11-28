@@ -56,3 +56,39 @@ describe('machine.ADC on an ESP32 pin with no ADC channel', () => {
     expect(readFileSync('docs/ledgers/sources.json', 'utf8')).toContain('https://github.com/micropython/micropython/blob/master/ports/esp32/machine_adc.c');
   });
 });
+
+// Table-driven: every GPIO 0..48 on each chip. The notice appears exactly for the pins outside the chip's ADC set (Espressif datasheet pin tables, listed in the ledger).
+function noticePins(kind: string, call: (n: number) => string): number[] {
+  const body = Array.from({ length: 49 }, (_, n) => call(n)).join('\n');
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Adc', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `from machine import ADC, Pin\n${body}\nprint('done')\n` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 4; i++) e.step(20);
+  return (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => /GPIO(\d+) has no ADC channel/.exec(`${x.summary} ${x.detail ?? ''}`)?.[1]).filter((v) => v !== undefined).map(Number).sort((a, b) => a - b);
+}
+const span = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+const ALL = span(0, 48);
+const TABLE: Array<[string, string, number[]]> = [
+  ['classic ESP32', 'esp32-devkit-v1', [0, 2, 4, 12, 13, 14, 15, 25, 26, 27, ...span(32, 39)]],
+  ['ESP32-S2', 'esp32-s2', span(1, 20)],
+  ['ESP32-S3', 'esp32-s3', span(1, 20)],
+  ['ESP32-C3', 'esp32-c3', span(0, 5)],
+  ['ESP32-C6', 'esp32-c6', span(0, 6)],
+  ['ESP32-H2', 'esp32-h2', span(1, 5)],
+];
+describe('machine.ADC notice tables, every GPIO 0 to 48', () => {
+  for (const [name, kind, valid] of TABLE) {
+    it(`${name} (${kind}): notice for exactly the pins outside the ADC set`, () => {
+      expect(noticePins(kind, (n) => `ADC(Pin(${n}))`)).toEqual(ALL.filter((n) => !valid.includes(n)));
+    });
+  }
+  it('ESP32-P4 (no table sourced, UNVERIFIED): never a notice', () => {
+    expect(noticePins('esp32-p4', (n) => `ADC(Pin(${n}))`)).toEqual([]);
+  });
+  it('ESP8266 never gets the notice', () => {
+    expect(noticePins('esp8266-nodemcu', (n) => `ADC(Pin(${n}))`)).toEqual([]);
+  });
+  it('only a Pin object is checked: ADC(n) with a bare number gives no notice (unchanged behaviour)', () => {
+    expect(noticePins('esp32-s3', (n) => `ADC(${n})`)).toEqual([]);
+  });
+});
