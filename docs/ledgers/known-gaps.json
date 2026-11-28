@@ -437,12 +437,23 @@
     {
       "id": "analog-drive-hook-limits",
       "area": "simulation",
-      "summary": "The analog component drive checks a relative source against fixed ideal supplies only; timers (NE555 OUT), regulators and logic outputs are treated as run-time levels and not judged, and the gate outputs are not covered (their sources sit on internal nodes, so no test reaches that case). Pinned current outcomes, not claims of correctness: a drive on the same net as a 7805 or NE555 output loses silently (the regulator or timer holds its level, no fault); a drive wired to its own reference pin raises a critical short fault when it asks for more than 0.4 V and reads 0 V; a load or a series source in that position is ignored silently. Two relative sources on one pin pair are compared in one orientation; relative sources with different pin pairs on one pin are not compared with each other. Demonstrated by mutation but not by outcome: removing the `continue` after the same-net fault, or after a contradictory relative source, leaves every test passing (the outputs match with and without it), so those two lines are kept as explicit rejection with no test that needs them.",
+      "summary": "The analog component drive checks a relative source against fixed ideal supplies only; timers (NE555 OUT), regulators and logic outputs are treated as run-time levels and not judged, and the gate outputs are not covered (their sources sit on internal nodes, so no test reaches that case). Pinned current outcomes, not claims of correctness: a drive on the same net as a 7805 or NE555 output loses silently (the regulator or timer holds its level, no fault); a drive wired to its own reference pin raises a critical short fault when it asks for more than 0.4 V in magnitude and the pin is then ignored (it reads 0 V only when the reference pin is grounded; otherwise it reads whatever the rest of the circuit sets); a load or a series source in that position is ignored silently. Two relative sources on one pin pair are compared in one orientation; relative sources with different pin pairs on one pin are not compared with each other. Demonstrated by mutation but not by outcome: removing the `continue` after the same-net fault, or after a contradictory relative source, leaves every test passing (the outputs match with and without it), so those two lines are kept as explicit rejection with no test that needs them.",
       "severity": "low",
       "status": "open",
       "owner": "circuit-simulation",
       "evidence": "docs/notes/analog-drive-hook.md",
       "nextStep": "Add a part that uses the hook on a pin shared with another driver and decide whether the loser should raise a contention fault instead of losing silently; add a test where the dropped row changes an output.",
+      "added": "2026-11-28"
+    },
+    {
+      "id": "mcp4725-model-limits",
+      "area": "simulation",
+      "summary": "The MCP4725 model has the sheet's write and read commands, EEPROM with its 25 ms write time, general call reset and wake-up, and drives OUT through the analog drive hook (1 ohm source in normal mode, the three power-down loads). The catalog part has no A0 pin, so the address is 0x60 unless props.i2cAddress overrides it. The output is ideal apart from the 1 ohm: no offset, gain or linearity error, no 6 us settling time, no 15 mA short circuit limit. The EEPROM survives a supply loss only while the simulation keeps the part (a project reload starts at the factory default). UNVERIFIED choices where the sheet is silent: the POR bit of the status byte reads 0, an EEPROM write interrupted by a supply loss completes, a reserved command byte ends the parsing of the write, a read during the EEPROM write returns the new EEPROM value, a general call reset does not abort the EEPROM write, the 25 ms typical write time is used (the maximum is 50 ms).",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/validation/mcp4725.md",
+      "nextStep": "Add the A0 pin to the catalog part (A0 to VDD gives 0x61), persist the EEPROM contents in the project, and settle the UNVERIFIED choices against a bench or a source that states them.",
       "added": "2026-11-28"
     }
   ]

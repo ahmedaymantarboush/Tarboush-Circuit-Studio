@@ -7,9 +7,9 @@ The level says whether simulation code exists for the part, not that every datas
 | Level | Parts | Meaning |
 |---|---|---|
 | Electrical model | 92 | Part takes part in the circuit solution. |
-| Bus device model | 19 | Register-level I2C slave (real transactions, datasheet reset values). |
+| Bus device model | 20 | Register-level I2C slave (real transactions, datasheet reset values). |
 | Firmware API | 13 | Behaviour comes from library calls in the interpreter (display text, servo angle, ...). |
-| I2C ACK only | 7 | Detectable on the bus; reads return zeros. |
+| I2C ACK only | 6 | Detectable on the bus; reads return zeros. |
 | Visual only | 26 | Wiring and symbol only. |
 
 ## Boards
@@ -205,7 +205,7 @@ The level says whether simulation code exists for the part, not that every datas
 | MCP23017 16-Bit I2C Expander | `mcp23017` | Bus device model | I2C 0x20 register model; needs SDA+SCL wired and VCC powered |
 | 74HC4067 16-Ch Analog Multiplexer | `cd74hc4067` | Electrical model | solved with the circuit (voltages/currents); props change the result |
 | ADS1115 16-Bit 4-Ch ADC (I2C) | `ads1115` | Bus device model | I2C 0x48 register model; needs SDA+SCL wired and VCC powered |
-| MCP4725 12-Bit DAC (I2C) | `mcp4725` | I2C ACK only | I2C 0x60: answers address probes (scanner finds it), no register behaviour yet |
+| MCP4725 12-Bit DAC (I2C) | `mcp4725` | Bus device model | I2C 0x60 register model; needs SDA+SCL wired and VCC powered |
 | DS3231 Precision RTC Module (I2C) | `ds3231-rtc` | Bus device model | I2C 0x68 register model; needs SDA+SCL wired and VCC powered |
 | AT24C256 256Kb I2C EEPROM | `at24c256` | I2C ACK only | I2C 0x50: answers address probes (scanner finds it), no register behaviour yet |
 | MicroSD Card SPI Module | `microsd-module` | Bus device model | own part model (src/parts or dedicated device model); see its validation card |

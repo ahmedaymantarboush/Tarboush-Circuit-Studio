@@ -1,7 +1,8 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { BoschEnv } from './bosch';
-import { Ads1115, AckDevice, At24c32, Bh1750, Ds3231, I2cBus, Mcp23017, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import { Ads1115, AckDevice, At24c32, Bh1750, Ds3231, I2cBus, Mcp23017, Mcp4725, MCP4725_PD_OHMS, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
+import type { McuPinDriveState } from '../spiceSolver';
 
 /** Union-find over wires: two pins are on the same net when a chain of wires joins them. Wire-only: a board's internalLinks (e.g. Tiva R9/R10) are NOT followed here, so I2C, SPI and camera edge routing ignore them; only the electrical solver (spiceSolver) joins those pins. */
 export function buildNets(project: TcsProject) {
@@ -33,6 +34,7 @@ const MIN_VDD: Record<string, number> = {
   ads1115: 2.0, // sheet VDD range 2 to 5.5 V
   bh1750: 2.4, // sheet VCC range 2.4 to 3.6 V
   pcf8574: 2.5, // sheet VCC range 2.5 to 6 V
+  mcp4725: 2.7, // sheet operating voltage 2.7 to 5.5 V (the 2 V power-on reset is below it)
   mcp23017: 1.8, // sheet: 1.8 V to 5.5 V
   'pn532-nfc': 2.7,
   'pn532-elechouse': 3.3,
@@ -106,6 +108,8 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
       return [new Ads1115(address || 0x48, supply, (i) => ctx.voltage(comp.id, `A${i}`))];
     case 'bh1750':
       return [new Bh1750(address || 0x23, () => prop(live(), def, 'lux', 350), supply)];
+    case 'mcp4725':
+      return [new Mcp4725(address || 0x60, supply)];
     case 'pcf8574': {
       const vcc = () => ctx.voltage(comp.id, 'VCC');
       return [new Pcf8574(address || 0x20, supply, (i) => ctx.voltage(comp.id, `P${i}`), vcc)];
@@ -150,7 +154,7 @@ export class I2cBusFactory {
     return chosen ? [chosen.id] : typed;
   }
 
-  private last?: { project: TcsProject; key: string; bus: I2cBus };
+  private last?: { project: TcsProject; key: string; bus: I2cBus; sda?: number; scl?: number };
 
   /** Bus for the given SDA/SCL pins (defaults: the board's typed I2C pins). Cached until the circuit changes. */
   bus(sdaGpio?: number, sclGpio?: number): I2cBus {
@@ -158,7 +162,7 @@ export class I2cBusFactory {
     const key = `${sdaGpio ?? ''}/${sclGpio ?? ''}`;
     if (this.last && this.last.project === project && this.last.key === key) return this.last.bus;
     const bus = this.build(sdaGpio, sclGpio);
-    this.last = { project, key, bus };
+    this.last = { project, key, bus, sda: sdaGpio, scl: sclGpio };
     return bus;
   }
 
@@ -171,8 +175,9 @@ export class I2cBusFactory {
   }
 
   /** Pins I2C devices drive by themselves (the MPU-6050 INT line), keyed `${componentId}:${pinId}`; a released pin has no entry. */
-  pinDrives(): Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> {
-    const out: Record<string, { mode: 'output' | 'input_pullup'; digitalHigh: boolean; pwmDuty: number }> = {};
+  pinDrives(): Record<string, McuPinDriveState> {
+    const out: Record<string, McuPinDriveState> = {};
+    this.bus(this.last?.sda, this.last?.scl); // a powered part drives its pins before any sketch talks to it (cached while the circuit is unchanged)
     for (const [id, { devices }] of this.cache) {
       for (const device of devices) {
         if (device instanceof Pcf8574) {
@@ -181,6 +186,16 @@ export class I2cBusFactory {
             const low = !((device.portLatch() >> i) & 1);
             out[`${id}:P${i}`] = low ? { mode: 'output', digitalHigh: false, pwmDuty: 0 } : { mode: 'input_pullup', digitalHigh: true, pwmDuty: 0 };
           }
+          continue;
+        }
+        if (device instanceof Mcp4725) {
+          if (!device.powered()) continue;
+          const { code, pd } = device.output();
+          const vdd = this.ctx.voltage(id, 'VCC') - this.ctx.voltage(id, 'GND'); // VREF = VDD, measured against the part's VSS (Equation 5-1)
+          // Normal mode: the buffered output (DC output impedance 1 ohm typ, sheet). Power-down: a known resistor to VSS (Table 5-2).
+          out[`${id}:OUT`] = pd === 0
+            ? { mode: 'dac', digitalHigh: false, pwmDuty: 0, dacVoltage: (vdd * code) / 4096, refPin: 'GND', seriesOhm: 1 }
+            : { mode: 'load', digitalHigh: false, pwmDuty: 0, loadOhms: MCP4725_PD_OHMS[pd], refPin: 'GND' };
           continue;
         }
         if (device instanceof Mcp23017) {
