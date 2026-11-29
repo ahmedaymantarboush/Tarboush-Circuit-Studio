@@ -173,7 +173,11 @@ export async function requestOnce(url: string, method: NetMethod, opts: Transpor
       let head: { status: number; headers: Record<string, string>; rest: Buffer };
       try {
         head = await readHead(socket, deadline, now);
-        while (head.status >= 100 && head.status < 200) head = await readHead(socket, deadline, now, head.rest); // 1xx is never the final answer
+        let informational = 0;
+        while (head.status >= 100 && head.status < 200) { // 1xx is never the final answer, and never endless
+          if (++informational > 8) { socket.destroy(); return { ok: false, code: 'blocked', reason: 'too many 1xx responses' }; }
+          head = await readHead(socket, deadline, now, head.rest);
+        }
       } catch (e) {
         socket.destroy();
         const g = guard(); if (g) return g;
@@ -274,7 +278,7 @@ export async function requestOnce(url: string, method: NetMethod, opts: Transpor
           if (now() > deadline) { fail('timeout', 'wall clock past the request budget'); return; }
           if (chunked) feedChunked(d); else onBody(d);
         };
-        socket!.on('data', (d) => { if (!opts.signal?.aborted && !endedSeen) onRaw(d); }); // late delivery after abort/completion is dropped (pinned)
+        socket!.on('data', (d) => { if (!opts.signal?.aborted && !endedSeen) onRaw(d); }); // hygiene: the outer race settles the result first; this only stops late side effects in the orphaned inner run (result-invisible: its mutant survives)
         socket!.on('end', () => {
           if (chunked) { if (cstate !== 'done') fail(settleCode() === 'aborted' ? 'aborted' : 'no-network', 'connection closed mid-chunked-body'); return; }
           finishBody();
