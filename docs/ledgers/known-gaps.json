@@ -665,7 +665,7 @@
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "src/bridge/transport.ts",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Add Hangul fillers and variation selectors to the sanitizer class with a test each, before the bridge is wired to anything user-visible.",
       "added": "2026-11-29"
     },
@@ -676,7 +676,7 @@
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "src/bridge/bridge.ts",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Keep the first timer until a visible report clears it; test it.",
       "added": "2026-11-29"
     },
@@ -687,7 +687,7 @@
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "src/bridge/bridge.ts",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Remove entries on connection close when the seam is wired.",
       "added": "2026-11-29"
     },
@@ -698,7 +698,7 @@
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "src/bridge/transport.ts",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Export without g, or export a function.",
       "added": "2026-11-29"
     },
@@ -709,7 +709,7 @@
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "src/bridge/bridge.ts",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Decide the mapping when the grants are wired to a session.",
       "added": "2026-11-29"
     },
@@ -720,7 +720,7 @@
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "src/bridge/terminalConsent.ts",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Check signal.aborted before printing.",
       "added": "2026-11-29"
     },
@@ -731,7 +731,7 @@
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "src/bridge/terminalConsent.ts",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Handle the revoke command separately from the pending answer.",
       "added": "2026-11-29"
     }
