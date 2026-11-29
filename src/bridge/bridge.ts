@@ -59,7 +59,8 @@ export interface Bridge {
   close(): Promise<void>;
 }
 /** Test-only introspection; never part of the bridge's runtime surface. */
-export const __bridgeTest: { droppedFrames: (b: Bridge) => number } = { droppedFrames: () => 0 }; // rebound in createBridge
+const droppedFramesOf = new WeakMap<Bridge, () => number>(); // per-bridge: no last-created singleton
+export const __bridgeTest = { droppedFrames: (b: Bridge) => droppedFramesOf.get(b)?.() ?? 0 };
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -76,7 +77,6 @@ interface Conn {
   lastRenew: number;
   bornAt: number;
   dead: boolean;
-  droppedFrames: number;   // out-queue cap overflow counter
 }
 
 export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
@@ -181,7 +181,7 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     const conn: Conn = {
       socket, authed: false, chunks: [], chunksLen: 0,
       fragOp: 0, frags: [], fragLen: 0, frameTimes: [], timers: new Set(),
-      lastRenew: now(), bornAt: now(), dead: false, droppedFrames: 0,
+      lastRenew: now(), bornAt: now(), dead: false,
     };
     conns.add(conn);
     conn.timers.add(setTimeout(() => { if (!conn.authed) kill(conn); }, authDeadlineMs));
@@ -379,6 +379,6 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       server.closeAllConnections?.();
     }),
   };
-  __bridgeTest.droppedFrames = (b) => (b === bridge ? droppedTotal : 0);
+  droppedFramesOf.set(bridge, () => droppedTotal);
   return bridge;
 }
