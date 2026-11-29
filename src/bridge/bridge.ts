@@ -12,7 +12,7 @@ const CONSENT_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'
 
 export const BRIDGE_LIMITS = {
   maxPreUpgrade: 8,          // simultaneous TCP connections that have not completed an upgrade
-  headerTimeoutMs: 5000,     // headers must complete within this or the socket is destroyed
+  headerTimeoutMs: 5000,     // headers must complete within this of the request's first byte; before any byte the connect clock uses the same budget
   headerMaxBytes: 8192,      // total header block
   maxUnauthed: 4,            // upgraded sockets without a completed auth
   authDeadlineMs: 5000,      // first frame must arrive within this
@@ -100,21 +100,24 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   // Pre-upgrade accounting (QA1): a socket counts against the cap from connect until it upgrades or
   // closes - completing a request does NOT release it. The header/idle timer re-arms after every
   // response, so a keep-alive socket that goes quiet is reaped too.
-  type PreState = { timer: NodeJS.Timeout };
+  type PreState = { timer: NodeJS.Timeout; reading: boolean }; // reading: a request's headers are in progress
   const preState = new WeakMap<net.Socket, PreState>();
-  const armPre = (socket: net.Socket) => { // (re)arm: the first byte of a request starts its header clock
+  // The clock arms only when NO request is in progress (connect, first byte, response finish) - a
+  // dripped byte mid-headers must NOT restart it, or a 1-byte-per-half-timeout trickle lives forever.
+  const armPre = (socket: net.Socket) => {
     const st = preState.get(socket);
-    if (!st) return;
+    if (!st || st.reading) return;
+    st.reading = true;
     clearTimeout(st.timer);
     st.timer = setTimeout(() => socket.destroy(), headerTimeoutMs);
   };
   server.on('connection', (socket) => {
     if (preUpgrade.size >= BRIDGE_LIMITS.maxPreUpgrade) { socket.destroy(); return; }
     preUpgrade.add(socket);
-    preState.set(socket, { timer: setTimeout(() => socket.destroy(), headerTimeoutMs) });
+    preState.set(socket, { timer: setTimeout(() => socket.destroy(), headerTimeoutMs), reading: false }); // connect clock: idle, waiting for the first byte
     // prependListener: the arm must run BEFORE Node's parser emits 'request' (which clears it),
     // otherwise the byte-arm lands after the clear and becomes a stray idle clock.
-    socket.prependListener('data', () => armPre(socket)); // first byte of a request starts its clock
+    socket.prependListener('data', () => armPre(socket)); // first byte of a request starts its ONE clock
     socket.on('close', () => releasePre(socket));
   });
   const releasePre = (socket: net.Socket) => {
@@ -125,7 +128,7 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   };
   const headersDone = (socket: net.Socket) => { // this request's headers are complete: stop its clock
     const st = preState.get(socket);
-    if (st) clearTimeout(st.timer);
+    if (st) { clearTimeout(st.timer); st.reading = false; }
   };
   const responseDone = (socket: net.Socket) => armPre(socket); // idle keep-alive: the next request's clock runs
 

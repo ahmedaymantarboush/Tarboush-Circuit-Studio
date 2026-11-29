@@ -231,6 +231,7 @@ describe('QA1-5: frame accounting, ping policy, reassembly, out-queue', () => {
     s.write(textFrame(JSON.stringify({ type: 'consent', id: 1, origin: 'https://a.example.com', method: 'GET' })));
     await new Promise((r) => setTimeout(r, 150));
     await closed(s); // a dropped reply kills the connection rather than hanging the renderer
+    expect(s.destroyed).toBe(true); // pins the kill: removing it leaves the socket open
     expect(__bridgeTest.droppedFrames(b)).toBeGreaterThanOrEqual(1);
     s.destroy();
   });
@@ -339,12 +340,24 @@ describe('QA1-8: leftover bytes after upgrade, max-session timer', () => {
     expect(s.destroyed).toBe(true);
     expect(Date.now() - t0).toBeLessThan(3000); // the response re-arm reaped it, not Node's 60 s default
   });
-  it('a slow-dribbled header is not killed by the connect clock while bytes keep arriving', async () => {
+  it('a header trickled one byte per half-timeout still dies at its one clock (QA1 r3)', async () => {
     const b = await start({ headerTimeoutMs: 400 });
     const s = net.connect(b.port, '127.0.0.1');
-    await new Promise((r) => setTimeout(r, 350)); // almost at the 400 ms connect clock
-    s.write('GE');
-    await new Promise((r) => setTimeout(r, 150)); // past 400 ms since connect, but bytes reset the clock
+    let t0 = 0;
+    // a valid-but-never-finished header block: the parser stays in headers, only the bridge clock can kill it
+    s.on('connect', () => { t0 = Date.now(); s.write('GET / HTTP/1.1\r\nX-Fill: '); }); // first byte starts the ONE header clock
+    const drip = setInterval(() => { if (!s.destroyed) s.write('A'); }, 200); // bytes every timeout/2 must NOT reset it
+    await closed(s);
+    clearInterval(drip);
+    expect(s.destroyed).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(1200); // died at ~400 ms from the first byte, not on the drip
+  });
+  it('a slow-dribbled header finishing within the per-request deadline survives', async () => {
+    const b = await start({ headerTimeoutMs: 400 });
+    const s = net.connect(b.port, '127.0.0.1');
+    await new Promise((r) => setTimeout(r, 350)); // almost at the 400 ms connect clock, still idle
+    s.write('GE'); // first byte: the per-request clock starts here, so the connect clock cannot kill mid-request
+    await new Promise((r) => setTimeout(r, 150)); // 500 ms since connect, 150 ms since first byte: inside the deadline
     expect(s.destroyed).toBe(false);
     s.write(`T /alive HTTP/1.1\r\nHost: 127.0.0.1:${b.port}\r\n\r\n`);
     let body = '';
