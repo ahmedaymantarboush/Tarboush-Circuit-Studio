@@ -366,6 +366,14 @@ describe('QA1-8: leftover bytes after upgrade, max-session timer', () => {
     expect(body).toContain('200');
     s.destroy();
   });
+  it('a socket that connects and sends nothing dies on the connect clock (QA2)', async () => {
+    const b = await start({ headerTimeoutMs: 400 });
+    const s = net.connect(b.port, '127.0.0.1');
+    const t0 = Date.now();
+    await closed(s);
+    expect(s.destroyed).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(2000); // reaped by the bridge connect clock, not any OS/Node default
+  });
   it('reaps a keep-alive socket that stalls on a half-finished next request (QA1 r2)', async () => {
     const b = await start({ headerTimeoutMs: 400 });
     const s = net.connect(b.port, '127.0.0.1');
