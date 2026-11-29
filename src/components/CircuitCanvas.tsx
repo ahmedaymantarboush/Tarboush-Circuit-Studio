@@ -1,4 +1,4 @@
-import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
+import { DARK_INK, DARK_INK_MUTED, isLightBody, partCardInk } from '../canvas/boardInk';
 import { probeReading } from '../simulation/probeReading';
 import { BB_HALF_KIND, BB_PITCH, canonicalBreadboardWires } from '../parts/breadboardStrips';
 import { BreadboardArt } from './BreadboardArt';
@@ -1561,6 +1561,7 @@ function renderComponentVisual(
   }
 
   // Generic crisp module / DIP IC / Breadboard / Sensor card
+  const cardInk = partCardInk(def.bodyColor);
   return (
     <div
       style={{
@@ -1578,10 +1579,10 @@ function renderComponentVisual(
         boxShadow: '0 6px 16px rgba(0,0,0,0.4)',
       }}
     >
-      <div style={{ fontSize: 11, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: cardInk.ink, lineHeight: 1.2 }}>
         {def.partNumber}
       </div>
-      <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.72)', marginTop: 2 }}>
+      <div style={{ fontSize: 11, color: cardInk.muted, marginTop: 2 }}>
         {def.category === 'Custom' ? 'Custom IC' : def.name.slice(0, 22)}
       </div>
 
