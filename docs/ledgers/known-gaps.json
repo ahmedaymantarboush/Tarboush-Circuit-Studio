@@ -612,6 +612,17 @@
       "evidence": "docs/notes/xtensa-real-firmware-plan.md",
       "nextStep": "Decide one: keep the surplus in the carry across calls, or refuse dtMs above ADVANCE_MAX_MS loudly in the worker entry. Until then every caller keeps maxQueuedMs at or below ADVANCE_MAX_MS (the default is 100).",
       "added": "2026-11-28"
+    },
+    {
+      "id": "mcu-wifi-real-mode-design-only",
+      "area": "mcu-emulation",
+      "summary": "Real Wi-Fi (requests brokered to the host network from a utility process) is a design note only: nothing built and nothing can enable it. The radio engine's mode flag refuses 'real' loudly; only the simulated model answers the network-request hook. Approving the design did not authorize activation; the implementation and its tests need Security's written approval first.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
+      "nextStep": "Build the broker tests-first from design sections 4 to 6 on its own branch after Security approves the implementation in writing; it stays disabled in every build until then.",
+      "added": "2026-11-29"
     }
   ]
 }

@@ -50,3 +50,12 @@ radio.advance(ms)   // virtual time; nothing happens in real time
 - Packet logs keep the newest 2000 entries per face.
 - WiFiClient send buffer is capped at 64 KB per connection. Beyond that without a complete HTTP request, data is dropped with one loud notice until the client reconnects.
 - `BLEAdvertisedDevice.toString()` follows arduino-esp32 order: Name, Address, serviceUUID (each), rssi. Appearance, manufacturer data and txPower are not modelled. UUIDs print as the scenario string (e.g. 180d), not the 128-bit form.
+
+## Added: mode flag and one network-request hook
+
+- `RadioMode` (`'simulated' | 'real'`) on the engine: `mode()`, `setMode()`, and `WifiState.radioMode`. Only `'simulated'` exists in this build; the constructor and `setMode` refuse `'real'` loudly (the real-mode broker is design-only, `wifi-real-mode-design.md`, and approving that design did not authorize activation). `SIMULATED_LABEL` is only ever shown with `radioMode: 'simulated'`.
+- One async network-request hook, `engine.net.request(req: NetRequest): number`, with a `net-done` completion event carrying `NetResult` (id, ok, status/body/headers or an error code, virtual time, `simulated: true`). This is the shape the future broker answers; the synchronous `wifi.httpRequest` stays for the interpreter path.
+- Simulated behaviour: plain `http` against virtual hosts only, answered after the scenario latency on `advance()` (never synchronously, never in real time). `https` is refused with a `tls` error, a notice and a NOT SIMULATED packet row; no connection or a no-uplink AP gives `no-network`; an unknown host gives `dns`. A dynamic route's `respond(req)` runs at completion time.
+- Pending requests are capped (`MAX_PENDING_NET` = 8); the overflow completes with a `blocked` error and a loud notice. A wifi stop, disconnect or reconnect completes pending requests with `no-network`, never with stale data.
+- `NetErrorCode` is the design's map: `blocked | timeout | tls | dns | no-network | revoked`. `timeout` and `revoked` are only producible by a real broker; nothing in this build emits them.
+- Not in this slice: firmware wiring of the hook (the interpreter keeps the synchronous path), MQTT, TLS, the project-file scenario field, and any host network use (no CSP change).
