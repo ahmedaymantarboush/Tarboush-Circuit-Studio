@@ -34,6 +34,7 @@ export class RadioEngine {
       now: () => this.t,
       emit: (e) => this.emit(e),
       after: (ms, fn) => this.after(ms, fn),
+      cancel: (id) => this.cancel(id),
       packet: (dir, proto, summary, detail) => this.packet(dir, proto, summary, detail),
     };
     this.wifi = new WifiApi(host, scenario, () => this.radioMode);
@@ -65,6 +66,13 @@ export class RadioEngine {
   private after(ms: number, fn: () => void): number {
     const id = ++this.timerId; this.timers.push({ at: this.t + ms, id, fn }); return id;
   }
+  /** Remove a scheduled timer so an aborted request retains nothing: no timer, no closure, no captured data. */
+  private cancel(id: number): void {
+    const i = this.timers.findIndex((t) => t.id === id);
+    if (i >= 0) this.timers.splice(i, 1);
+  }
+  /** Diagnostic: scheduled timers still held (abort paths must leave none behind for their requests). */
+  timerCount(): number { return this.timers.length; }
   private emit(e: RadioEvent): void { for (const l of [...this.listeners]) l(e); }
   private packet(dir: 'tx' | 'rx', proto: PacketProto, summary: string, detail?: Record<string, unknown>): PacketLogEntry {
     const entry: PacketLogEntry = { seq: ++this.seq, tMs: this.t, dir, proto, summary, detail, simulated: true };
@@ -78,6 +86,7 @@ interface Host {
   now(): number;
   emit(e: RadioEvent): void;
   after(ms: number, fn: () => void): number;
+  cancel(id: number): void;
   packet(dir: 'tx' | 'rx', proto: PacketProto, summary: string, detail?: Record<string, unknown>): PacketLogEntry;
 }
 
@@ -99,6 +108,7 @@ class WifiApi {
   private gen = 0;
   private netId = 0;
   private netPending = new Set<number>();
+  private netTimers = new Map<number, number>();
   private netCapNoticed = false;
   private netRefused = 0;
   constructor(private h: Host, private sc: RadioScenario, private getMode: () => RadioMode) {}
@@ -235,13 +245,15 @@ class WifiApi {
     const g = this.gen;
     // The resolver runs at completion time: a dynamic route's respond(req) sees the virtual time the answer is due.
     const finish = (delayMs: number, resolve: () => { ok: true; status: number; body: string; headers: Record<string, string> } | { ok: false; error: NetErrorCode }) => {
-      this.h.after(delayMs, () => {
-        if (!this.netPending.delete(id)) return;
+      const tid = this.h.after(delayMs, () => {
+        this.netTimers.delete(id);
+        if (!this.netPending.delete(id)) return; // defence in depth: an aborted request's timer is cancelled, so this never fires for one
         if (this.netPending.size === 0) { this.netCapNoticed = false; this.netRefused = 0; }
         // A stop, disconnect or reconnect (gen bump) aborts what was pending: the firmware sees an error, never stale data.
         const out = g !== this.gen ? { ok: false as const, error: 'no-network' as const } : resolve();
         this.h.emit({ kind: 'net-done', result: { id, tMs: this.h.now(), simulated: true, ...out } });
       });
+      this.netTimers.set(id, tid);
     };
     // Over the cap: refuse immediately and loudly. Nothing is retained for a refused call - no pending
     // record and no timer - so a request flood stays bounded at MAX_PENDING_NET records and timers.
@@ -274,6 +286,11 @@ class WifiApi {
   private abortPendingNet() {
     if (this.netPending.size === 0) return;
     const ids = [...this.netPending];
+    for (const id of ids) {
+      const tid = this.netTimers.get(id);
+      if (tid !== undefined) this.h.cancel(tid); // the timer and its closure are gone, not just suppressed
+      this.netTimers.delete(id);
+    }
     this.netPending.clear();
     this.netCapNoticed = false;
     this.netRefused = 0;

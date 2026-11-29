@@ -123,6 +123,31 @@ describe('the one network-request hook (simulated)', () => {
     r.advance(500); // past the original scheduled time
     expect(done(ev)).toHaveLength(1); // no ghost result from the late timer
   });
+  it('a disconnect completes pending requests with no-network immediately', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const id = r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
+    r.wifi.disconnect();
+    expect(done(ev)).toEqual([expect.objectContaining({ id, ok: false, error: 'no-network' })]);
+  });
+  it('an abort/retry flood retains no timers or pending ids, and a fresh request completes once', () => {
+    const r = new RadioEngine(scenario); // never connected: every request is admitted, then aborted by stop()
+    const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    for (let i = 0; i < 1000; i++) {
+      r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+      r.wifi.stop();
+    }
+    expect(done(ev)).toHaveLength(1000); // one no-network per stop, at stop time
+    expect(r.timerCount()).toBe(0); // no retained timer or closure per aborted request
+    expect(r.wifi.netRefusedCount()).toBe(0);
+    r.advance(10);
+    expect(done(ev)).toHaveLength(1000); // nothing fires after the aborts
+    r.wifi.begin('sta'); r.wifi.connect('Home', 'secret123'); r.advance(5000); // usable again
+    const id = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+    r.advance(41);
+    const d = done(ev);
+    expect(d).toHaveLength(1001);
+    expect(d[1000]).toMatchObject({ id, ok: true, status: 200 });
+  });
   it('a reconnect completes pending requests with no-network immediately', () => {
     const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
     const id = r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
