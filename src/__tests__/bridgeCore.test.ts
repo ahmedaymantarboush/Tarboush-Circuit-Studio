@@ -284,10 +284,7 @@ describe('wire limits', () => {
     const s = await wsConnect(b.port, `http://127.0.0.1:${b.port}`);
     s.write(textFrame(JSON.stringify({ type: 'auth', token: TOKEN })));
     await new Promise((r) => setTimeout(r, 50));
-    const mask = crypto.randomBytes(4);
-    const header = Buffer.alloc(10); // 64 KiB cap = 65536; 65537 needs the 64-bit length form
-    header[0] = 0x81; header[1] = 0x80 | 127; header.writeBigUInt64BE(BigInt(65537), 2);
-    s.write(Buffer.concat([header, mask, Buffer.alloc(65537)]));
+    s.write(textFrame('a'.repeat(65537))); // 64 KiB cap = 65536; valid UTF-8, properly masked
     await closed(s); expect(s.destroyed).toBe(true);
   });
   it('never negotiates permessage-deflate', async () => {

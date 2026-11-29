@@ -57,8 +57,9 @@ export interface BridgeOptions {
 export interface Bridge {
   port: number;
   close(): Promise<void>;
-  debugDroppedFrames(): number; // test-only counter for the out-queue cap
 }
+/** Test-only introspection; never part of the bridge's runtime surface. */
+export const __bridgeTest: { droppedFrames: (b: Bridge) => number } = { droppedFrames: () => 0 }; // rebound in createBridge
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -149,7 +150,7 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   const refuse = (socket: net.Socket, status: number, text: string) => {
     try {
       socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
-      setTimeout(() => socket.destroy(), 500); // safety: a half-open peer cannot keep it alive
+      setTimeout(() => socket.destroy(), 500).unref(); // safety: a half-open peer cannot keep it alive
     } catch { /* gone */ }
   };
 
@@ -249,10 +250,13 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   }
 
   const writableLengthOf = opts.writableLengthOf ?? ((socket: net.Socket) => socket.writableLength);
+  let droppedTotal = 0; // bridge-level: survives the killed connection's cleanup
   function sendFrame(conn: Conn, op: number, payload: Buffer) {
     if (conn.dead || conn.socket.destroyed) return;
-    // Out-queue cap (plan rev 3): overflow refuses and counts - output never buffers without bound.
-    if (writableLengthOf(conn.socket) > BRIDGE_LIMITS.outQueueBytes) { conn.droppedFrames++; return; }
+    // Out-queue cap (plan rev 3): the frame about to be written counts against the cap; overflow
+    // refuses and KILLS the connection - a silently dropped reply would leave the renderer waiting
+    // forever, a clean disconnect surfaces as an ordinary session error.
+    if (writableLengthOf(conn.socket) + payload.length > BRIDGE_LIMITS.outQueueBytes) { droppedTotal++; kill(conn); return; }
     let header: Buffer;
     if (payload.length < 126) header = Buffer.from([0x80 | op, payload.length]);
     else if (payload.length < 65536) { header = Buffer.alloc(4); header[0] = 0x80 | op; header[1] = 126; header.writeUInt16BE(payload.length, 2); }
@@ -362,9 +366,8 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     server.listen(0, '127.0.0.1', () => resolve()); // loopback only, ephemeral exact port
   });
 
-  return {
+  const bridge: Bridge = {
     port: (server.address() as net.AddressInfo).port,
-    debugDroppedFrames: () => [...conns].reduce((n, c) => n + c.droppedFrames, 0),
     close: () => new Promise<void>((resolve) => {
       for (const p of [...prompts.values()]) settlePrompt(p, 'deny'); // no prompt outlives the bridge (QA2)
       for (const c of [...conns]) kill(c);
@@ -373,4 +376,6 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       server.closeAllConnections?.();
     }),
   };
+  __bridgeTest.droppedFrames = (b) => (b === bridge ? droppedTotal : 0);
+  return bridge;
 }

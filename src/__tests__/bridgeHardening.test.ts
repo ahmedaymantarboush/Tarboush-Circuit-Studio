@@ -8,7 +8,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import * as http from 'node:http';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
-import { createBridge, BRIDGE_LIMITS } from '../bridge/bridge';
+import { createBridge, BRIDGE_LIMITS, __bridgeTest } from '../bridge/bridge';
 
 const TOKEN = 't'.repeat(32);
 const ASSETS = new Map<string, string>([['/', '<html>app</html>']]);
@@ -166,12 +166,9 @@ describe('QA1-4: pre-upgrade accounting keeps counting', () => {
     const extra = net.connect(b.port, '127.0.0.1');
     await closed(extra);
     expect(extra.destroyed).toBe(true);
-    // and an idle keep-alive socket is reaped after the header/idle timeout
+    // and after the idle reaper runs, a fresh connection survives a full round trip (not just connect)
     await new Promise((r) => setTimeout(r, 600));
-    const after = net.connect(b.port, '127.0.0.1');
-    const ok = await new Promise<boolean>((resolve) => { after.on('connect', () => resolve(true)); after.on('error', () => resolve(false)); setTimeout(() => resolve(!after.destroyed), 300); });
-    expect(ok).toBe(true); // the earlier idle sockets were reaped, freeing slots
-    after.destroy();
+    expect((await httpGet(b.port, '/alive')).status).toBe(200);
     for (const a of agents) a.destroy();
   });
 });
@@ -233,7 +230,8 @@ describe('QA1-5: frame accounting, ping policy, reassembly, out-queue', () => {
     const { s, q } = await authedSocket(b);
     s.write(textFrame(JSON.stringify({ type: 'consent', id: 1, origin: 'https://a.example.com', method: 'GET' })));
     await new Promise((r) => setTimeout(r, 150));
-    expect(b.debugDroppedFrames()).toBeGreaterThanOrEqual(1);
+    await closed(s); // a dropped reply kills the connection rather than hanging the renderer
+    expect(__bridgeTest.droppedFrames(b)).toBeGreaterThanOrEqual(1);
     s.destroy();
   });
 });
@@ -386,14 +384,11 @@ describe('QA1-8: leftover bytes after upgrade, max-session timer', () => {
     expect(Date.now() - t0).toBeLessThan(1600); // died at ~600 ms on the ceiling, BEFORE the 2 s lease could
   });
   it('still revokes on the lease when renewals stop before the ceiling', async () => {
-    const b = await start({ leaseExpiryMs: 400, maxSessionMs: 900 });
+    const b = await start({ leaseExpiryMs: 400, maxSessionMs: 5000 }); // the ceiling cannot fire first
     const { s } = await authedSocket(b);
-    for (let i = 0; i < 8; i++) { // renew every 120 ms: the lease never comes due
-      await new Promise((r) => setTimeout(r, 120));
-      if (s.destroyed) break;
-      s.write(textFrame(JSON.stringify({ type: 'renew' })));
-    }
-    await closed(s);
+    const t0 = Date.now();
+    await closed(s); // no renewals at all: only the lease can kill this
     expect(s.destroyed).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(2500); // ~the lease path, nowhere near the 5 s ceiling
   });
 });
