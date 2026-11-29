@@ -62,7 +62,7 @@ describe('a list display after a keyword is a list, not an index', () => {
 });
 
 describe('documented limits stay true', () => {
-  it('max() of bools gives the number, not True', () => expect(run('print(max(True, False))').out).toEqual(['1']));
+  it('True.real still reads 0 (Python 1)', () => expect(run('print(True.real)').out).toEqual(['0']));
 });
 
 describe('a bool is 1 or 0 in every operator, with differential cases from python3', () => {
