@@ -119,7 +119,7 @@ const LOUD: Array<[string, RegExp]> = [
   ["print(4 ** 0.5)", /float-print/],
   ["print(-1 ** 0.5)", /float-print/],
   ["print(1e300 * 1e300)", /float-print/],
-  ["print(int('abc'))", /int\(\)/],
+  ["print(int('abc'))", /uncaught ValueError/],
   ["print(int(None))", /int\(\)/],
   ["print(int(1e300 * 1e300))", /int\(\)/],
   ["print(float(3))", /float-print/],
