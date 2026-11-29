@@ -132,41 +132,86 @@ export async function requestOnce(url: string, method: NetMethod, opts: Transpor
     const sizeCheck = checkDeclaredSizes({ bodyBytes: 0, headerBytes: 8192, responseBytes: Number(head.headers['content-length'] ?? 0) || 0 });
     if (!sizeCheck.ok) { socket.destroy(); return { ok: false, code: 'blocked', reason: `declared ${sizeCheck.field} over cap` }; }
 
+    // Framing: exactly one delimiter. A response carrying BOTH content-length and transfer-encoding
+    // is a request-smuggling ambiguity: refuse it. The only supported transfer-encoding is chunked.
+    const te = (head.headers['transfer-encoding'] ?? '').toLowerCase();
+    if (te && te !== 'chunked') { socket.destroy(); return { ok: false, code: 'blocked', reason: 'unexpected transfer-encoding' }; }
+    if (te === 'chunked' && head.headers['content-length'] !== undefined) { socket.destroy(); return { ok: false, code: 'blocked', reason: 'content-length with chunked transfer-encoding (ambiguous framing)' }; }
+    const chunked = te === 'chunked';
+
     // Body: streamed decode with byte and ratio caps. Late delivery after abort is suppressed:
     // an aborted socket is destroyed above and its data events stop here.
     const encoding = (head.headers['content-encoding'] ?? 'identity').toLowerCase();
     if (!['identity', 'gzip', 'deflate', 'br'].includes(encoding)) { socket.destroy(); return { ok: false, code: 'blocked', reason: 'unexpected content-encoding' }; }
     const decoder = encoding === 'gzip' ? zlib.createGunzip() : encoding === 'deflate' ? zlib.createInflate() : encoding === 'br' ? zlib.createBrotliDecompress() : null;
-    let wire = 0;
-    let decoded = 0;
+    let wire = 0;    // raw bytes off the socket, chunk framing included
+    let decoded = 0; // bytes after de-framing and decompression
     const chunks: Buffer[] = [];
     const done = new Promise<TransportResult>((resolve) => {
+      let bodyDone = false;   // success delivered
+      let endedSeen = false;  // the wire side delivered a complete body (socket end, or terminal chunk)
       const fail = (code: TransportError['code'], reason: string) => { socket.destroy(); resolve({ ok: false, code, reason }); };
-      const onChunk = (d: Buffer) => {
-        wire += d.length;
-        if (wire > LIMITS.responseBytes) { fail('blocked', 'wire bytes past the 1 MiB cap'); return; }
-        if (now() > deadline) { fail('timeout', 'wall clock past the request budget'); return; }
-        if (!decoder) {
-          decoded += d.length;
-          if (decoded > LIMITS.responseBytes) { fail('blocked', 'decoded bytes past the 1 MiB cap'); return; }
-          chunks.push(d);
-          return;
-        }
-        decoder.write(d);
-      };
-      decoder?.on('data', (d: Buffer) => {
+      const succeed = () => { bodyDone = true; resolve({ ok: true, status: head.status, headers: head.headers, body: Buffer.concat(chunks) }); };
+      const onDecoded = (d: Buffer) => {
         decoded += d.length;
         if (decoded > LIMITS.responseBytes || decoded > Math.max(4096, wire * 32)) { socket.destroy(); resolve({ ok: false, code: 'blocked', reason: 'decoded cap or 32:1 ratio tripped' }); return; }
         chunks.push(d);
-      });
+      };
+      const finishBody = () => { endedSeen = true; if (decoder) decoder.end(); else succeed(); }; // decoder 'end'/'error' settles from here
+      const onBody = (d: Buffer) => { if (decoder) decoder.write(d); else onDecoded(d); };
+      // Chunked de-framing (RFC 9112 7.1): size line, data + trailing CRLF, terminal chunk + trailers.
+      let cbuf = Buffer.alloc(0);
+      let cstate: 'size' | 'data' | 'trailers' | 'done' = 'size';
+      let csize = 0;
+      const feedChunked = (d: Buffer): void => {
+        cbuf = cbuf.length === 0 ? d : Buffer.concat([cbuf, d]);
+        for (;;) {
+          if (cstate === 'done') return;
+          if (cstate === 'size') {
+            const nl = cbuf.indexOf('\r\n');
+            if (nl < 0) { if (cbuf.length > 64) { fail('blocked', 'chunk size line over 64 bytes'); cstate = 'done'; } return; }
+            const line = cbuf.subarray(0, nl).toString('latin1').split(';')[0].trim(); // chunk extensions ignored
+            if (!/^[0-9a-fA-F]{1,13}$/.test(line)) { fail('blocked', 'malformed chunk size'); cstate = 'done'; return; }
+            csize = parseInt(line, 16);
+            if (csize > LIMITS.responseBytes) { fail('blocked', 'declared chunk over the 1 MiB cap'); cstate = 'done'; return; }
+            cbuf = cbuf.subarray(nl + 2);
+            cstate = csize === 0 ? 'trailers' : 'data';
+            continue;
+          }
+          if (cstate === 'data') {
+            if (cbuf.length < csize + 2) return; // data + trailing CRLF not all here yet
+            if (cbuf[csize] !== 13 || cbuf[csize + 1] !== 10) { fail('blocked', 'chunk missing its trailing CRLF'); cstate = 'done'; return; }
+            onBody(cbuf.subarray(0, csize));
+            cbuf = cbuf.subarray(csize + 2);
+            cstate = 'size';
+            continue;
+          }
+          // trailers: lines until the empty one; bounded by the header cap
+          if (cbuf.indexOf('\r\n') === 0 || cbuf.includes('\r\n\r\n')) { cstate = 'done'; finishBody(); socket.destroy(); return; }
+          if (cbuf.length > LIMITS.headerBytes) { fail('blocked', 'trailers over the header cap'); cstate = 'done'; return; }
+          return;
+        }
+      };
+      decoder?.on('data', onDecoded);
       decoder?.on('error', () => fail('blocked', 'decode failed'));
-      socket.on('data', (d) => { if (!opts.signal?.aborted) onChunk(d); });
-      socket.on('end', () => { decoder?.end(); if (!decoder) resolve({ ok: true, status: head.status, headers: head.headers, body: Buffer.concat(chunks) }); });
-      decoder?.on('end', () => resolve({ ok: true, status: head.status, headers: head.headers, body: Buffer.concat(chunks) }));
+      decoder?.on('end', succeed);
+      const onRaw = (d: Buffer) => {
+        wire += d.length;
+        if (wire > LIMITS.responseBytes) { fail('blocked', 'wire bytes past the 1 MiB cap'); return; }
+        if (now() > deadline) { fail('timeout', 'wall clock past the request budget'); return; }
+        if (chunked) feedChunked(d); else onBody(d);
+      };
+      socket.on('data', (d) => { if (!opts.signal?.aborted) onRaw(d); });
+      socket.on('end', () => {
+        if (chunked) { if (cstate !== 'done') fail('no-network', 'connection closed mid-chunked-body'); return; }
+        finishBody();
+      });
       socket.on('error', () => fail(opts.signal?.aborted ? 'aborted' : 'no-network', opts.signal?.aborted ? 'aborted by revoke/timeout' : 'socket error'));
-      socket.on('close', () => resolve({ ok: false, code: opts.signal?.aborted ? 'aborted' : 'no-network', reason: opts.signal?.aborted ? 'aborted by revoke/timeout' : 'connection closed early' }));
+      // Close settles failure ONLY when no complete body was seen: a decoded body may finish after
+      // 'end' while the socket is closing, so 'close' alone never overrides an in-flight success.
+      socket.on('close', () => { if (!bodyDone && !endedSeen) resolve({ ok: false, code: opts.signal?.aborted ? 'aborted' : 'no-network', reason: opts.signal?.aborted ? 'aborted by revoke/timeout' : 'connection closed early' }); });
+      if (head.rest.length > 0) onRaw(head.rest); // bytes that arrived with the headers
     });
-    if (head.rest.length > 0) socket.emit('data', head.rest); // bytes that arrived with the headers
     return await done;
   } finally {
     opts.signal?.removeEventListener('abort', onAbort);

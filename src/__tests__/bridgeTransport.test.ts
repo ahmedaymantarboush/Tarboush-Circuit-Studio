@@ -255,6 +255,27 @@ describe('chunked transfer framing', () => {
   });
 });
 
+describe('response head parsing', () => {
+  it('blocks a response header block over the 16 KiB cap instead of throwing', async () => {
+    const big = 'x'.repeat(20 * 1024);
+    const srv = await plainServer((_req, res) => res.writeHead(200, { 'x-pad': big }).end('ok'));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/h', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('16 KiB');
+    srv.close();
+  });
+  it('blocks a malformed status line instead of throwing', async () => {
+    const srv = net.createServer((s) => { s.on('data', () => s.end('GARBAGE NOT HTTP\r\n\r\n')); });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/m', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('malformed');
+    srv.close();
+  });
+});
+
 describe('abort and late-delivery suppression', () => {
   it('an aborted request reports aborted and delivers nothing late', async () => {
     let serverSentAfterAbort = false;
