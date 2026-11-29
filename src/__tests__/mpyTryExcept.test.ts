@@ -46,25 +46,10 @@ describe('try / except / raise match python3', () => {
   for (const [name, src, want] of CASES) it(name, () => { const r = run(src); expect({ out: r.out, notices: r.notices.filter((x) => !/never raises \w+ by itself/.test(x)) }).toEqual({ out: want, notices: [] }); }); // a handler for TypeError, KeyError ... carries the named 'never raises' note
 });
 describe('what is not modelled stays loud', () => {
-  it('raise outside a try says so and continues', () => {
-    const r = run("print(1)\nraise ValueError('x')\nprint(2)");
-    expect(r.out).toEqual(['1', '2']);
-    expect(r.notices.join('|')).toMatch(/raise outside a try block/);
-  });
   it('an exception class that is not built in never matches and is named', () => {
     const r = run("try:\n    raise ValueError('x')\nexcept MyError:\n    print('no')\nexcept ValueError:\n    print('yes')");
     expect(r.out).toEqual(['yes']);
     expect(r.notices.join('|')).toMatch(/MyError is not modelled/);
-  });
-  it('an uncaught exception inside a try without a matching handler stops the program and says so', () => {
-    const r = run("try:\n    raise ValueError('x')\nexcept TypeError:\n    print('no')\nprint('after')");
-    expect(r.out).toEqual([]);
-    expect(r.notices.join('|')).toMatch(/uncaught ValueError: x/);
-  });
-  it('outside a try an index error stays a loud note and the program continues', () => {
-    const r = run("l = [1]\nprint(l[4])\nprint('next')");
-    expect(r.out).toEqual(['0', 'next']);
-    expect(r.notices.join('|')).toMatch(/list index/);
   });
 });
 describe('sleep and re-raise inside functions called from expressions', () => {

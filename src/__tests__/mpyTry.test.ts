@@ -27,7 +27,7 @@ const OK: Array<[string, string[]]> = [
 const LOUD: Array<[string, string]> = [
   ["assert 1 == 2\nprint(9)", "AssertionError"],
   ["x = 3\nassert x > 5, 'small'\nprint(x)", "AssertionError"],
-  ["raise ValueError('bad')\nprint(1)", "raise outside a try block"],
+  ["raise ValueError('bad')\nprint(1)", "uncaught ValueError: bad"],
   ["class A:\n    n = 4\n    def f(self):\n        return 1\nprint(A.n)", "class definition is not modelled"],
 ];
 

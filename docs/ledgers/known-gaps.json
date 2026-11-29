@@ -776,11 +776,12 @@
       "area": "firmware",
       "summary": "In the MicroPython simulation a failing `assert` does not raise: the program carries on as if it had passed, where MicroPython raises AssertionError. Reported by QA review; not changed here.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make a failing assert raise AssertionError with the message, with a python3-checked test.",
-      "added": "2026-11-29"
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "A failing assert now raises AssertionError with its message; an uncaught one stops the program (src/__tests__/mpyHalt.test.ts). A condition that used a value the simulator could not compute (an unmodelled call or operator, named loudly) is not judged: the program goes on with a notice (fw-mpy-error-after-fallback-in-same-statement-not-raised)."
     },
     {
       "id": "fw-mpy-except-name-kept-after-handler",
@@ -796,7 +797,7 @@
     {
       "id": "fw-mpy-user-exception-classes-never-match",
       "area": "firmware",
-      "summary": "A MicroPython `except MyError` for an exception class the program defines (a class statement is not modelled) never matches, and `raise ... from ...` drops its cause. Both give a Sim notice.",
+      "summary": "A MicroPython `except MyError` for an exception class the program defines (a class statement is not modelled) never matches, and `raise ... from ...` drops its cause. Both give a Sim notice. A raise of a program-defined exception class is skipped with a notice (the class is dropped, so the call that builds it is a value the simulator could not compute); it does not stop the program.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
@@ -809,21 +810,22 @@
       "area": "firmware",
       "summary": "In the MicroPython simulation a `raise`, or a runtime error such as an index out of range, outside every try block keeps the old loud note and the program continues, where MicroPython stops with a traceback.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Stop the program with the traceback text on an uncaught exception; sweep the demo programs first to see which relied on continuing after an error.",
-      "added": "2026-11-29"
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "An uncaught raise or runtime error now stops the program with a Traceback on the serial console and a Sim notice (src/__tests__/mpyHalt.test.ts)."
     },
     {
       "id": "fw-mpy-most-errors-not-exceptions-yet",
       "area": "firmware",
-      "summary": "Only IndexError (list and text index), ZeroDivisionError and int() of bad text raise real exceptions inside a try. Other errors (TypeError, KeyError, AttributeError, NameError for an undefined name, float() of bad text, `e.args`, ...) do not raise yet: a handler for one of those classes is named on the Sim bus when its try starts, an undefined name still reads as 0 and `e.args` is named. The exception texts for division by zero, bad int() text and a list-assignment index are recalled from MicroPython, not checked on a port (UNVERIFIED).",
+      "summary": "Only IndexError (list and text index), ZeroDivisionError and int() of bad text raise real exceptions (caught by a try, or stopping the program with a traceback when uncaught). Other errors (TypeError, KeyError, AttributeError, NameError for an undefined name, float() of bad text, `e.args`, ...) do not raise yet: a handler for one of those classes is named on the Sim bus when its try starts, an undefined name still reads as 0 and `e.args` is named. The exception texts for division by zero, bad int() text and a list-assignment index are recalled from MicroPython, not checked on a port (UNVERIFIED).",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Raise the remaining loud-and-continue errors as real exceptions inside a try, and check the texts against a MicroPython port.",
+      "nextStep": "Raise the remaining errors as real exceptions, and check the texts against a MicroPython port.",
       "added": "2026-11-29"
     },
     {
@@ -914,6 +916,28 @@
       "evidence": "docs/notes/ui-canvas-breadboard-plan-2026-11-29.md",
       "nextStep": "Propose an equivalent control (a pin picker list, or snap to the nearest pin on touch) as a separate item; test with real fingers on a phone and tablet.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-traceback-has-no-file-line-frames",
+      "area": "firmware",
+      "summary": "An uncaught MicroPython exception prints `Traceback (most recent call last):` and `Name: message` on the serial console, but not the `File \"main.py\", line N, in <module>` frames MicroPython prints, because the simulator keeps no source line map. The exact layout is also not checked against a port (UNVERIFIED).",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Carry a source line per statement and print the File/line frames; check the layout against a MicroPython port.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-error-after-fallback-in-same-statement-not-raised",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation an assert failure, a zero divisor, a bad index or a bad int() is not turned into an exception when the same statement also used a value the simulator could not compute (an unmodelled call or operator, each named on the Sim bus), because that value may be what failed. The program goes on with a notice. A real error in such a statement is therefore not raised, and the check covers the whole statement, not just the operand involved.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Track which operand carried the fallback, or model the unmodelled calls (sum, sorted, ord, range, isinstance ...) so the statement-wide guard can go.",
+      "added": "2026-11-30"
     }
   ]
 }
