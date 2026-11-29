@@ -44,6 +44,8 @@ export interface AsyncEsp32RunnerOptions {
   readyTimeoutMs?: number;
   /** A worker that has not answered an advance by then is terminated (default 2 s for at most 100 ms of emulation). */
   advanceTimeoutMs?: number;
+  /** Serial monitor sink: each validated console chunk from the worker, in order. Optional; the counters run either way. */
+  onSerialOut?: (text: string) => void;
   clock?: { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(id: unknown): void };
 }
 
@@ -75,6 +77,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private timer: unknown = null;
   private readonly clock: NonNullable<AsyncEsp32RunnerOptions['clock']>;
   private readonly advanceTimeoutMs: number;
+  private readonly onSerialOut?: (text: string) => void;
   private cycles = 0;
   private idle: Array<() => void> = [];
   private readonly readyP: Promise<void>;
@@ -91,6 +94,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.allowedKeys = new Set([...(o.outputPins ?? []), ...(o.inputPins ?? [])].map((p) => `${o.boardId}:GPIO${p}`));
     this.clock = o.clock ?? { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
     this.advanceTimeoutMs = o.advanceTimeoutMs ?? 2000;
+    this.onSerialOut = o.onSerialOut;
     this.readyP = new Promise((res, rej) => { this.resolveReady = res; this.rejectReady = rej; });
     this.readyP.catch(() => undefined);
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
@@ -171,8 +175,8 @@ export class AsyncEsp32Runner implements BoardRunner {
       this.pump();
       this.notifyIdle();
     } else if (m.t === 'serial') {
-      // Console text on the worker path has no app consumer yet (the interpreter path reads the engine's takeSerial
-      // directly; routing worker serial to the monitor is its own gap). Validate strictly and count it: visible, never fatal.
+      // Console text from the worker, for the serial monitor. Validate strictly, count it, then deliver each chunk in
+      // order to the sink when one is attached. A throwing listener must not break the runner: the counts still moved.
       const c = (m as { chunks?: unknown; dropped?: unknown }).chunks;
       const dr = (m as { dropped?: unknown }).dropped;
       const ok = Array.isArray(c) && c.length <= SERIAL_MAX_MESSAGES && Number.isSafeInteger(dr) && (dr as number) >= 0
@@ -180,6 +184,7 @@ export class AsyncEsp32Runner implements BoardRunner {
       if (!ok) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
       this.s.workerSerialChunks += (c as unknown[]).length;
       this.s.workerSerialDropped += dr as number;
+      if (this.onSerialOut) for (const ch of c as { data: string }[]) { try { this.onSerialOut(ch.data); } catch { /* listener bug: the runner keeps running */ } }
     } else if (m.t === 'error') {
       this.fail(new Error(String(m.message).slice(0, MAX_ERROR_CHARS)), true);
     } else {

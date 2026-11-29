@@ -64,8 +64,8 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
     pinsFor: (_b, def) => { const t = tupleFor(def.kind); return t ? { outputPins: [...t.outputs], inputPins: [...t.outputs, ...t.inputOnly] } : { outputPins: C3_PINS, inputPins: C3_PINS }; },
   });
   registerEsp32simFactory(makeEsp32simFactory({
-    createPrimary: (board, def, app) => {
-      const r = pool(board, def, app);
+    createPrimary: (board, def, app, callbacks) => {
+      const r = pool(board, def, app, callbacks.onSerialOut);
       if (!r) throw new Error('no esp32sim worker is available (engine bytes, worker cap or worker creation)');
       return r as unknown as PrimaryRunner;
     },

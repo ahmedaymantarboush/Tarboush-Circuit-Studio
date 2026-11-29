@@ -47,6 +47,16 @@ describe('worker runner factory', () => {
     const t = mk(); const r = t.f(board, def, app);
     expect(r).not.toBeNull(); expect(t.workers()).toBe(1); expect(t.deps.slots.live()).toBe(1);
   });
+  it('passes an optional serial sink through to the runner: validated worker chunks reach it in order', () => {
+    const ports: { onmessage: ((m: unknown) => void) | null }[] = [];
+    const t = mk({ createPort: () => { const p = { postMessage() {}, onmessage: null as ((m: unknown) => void) | null, onerror: null, terminate() {} }; ports.push(p); return p; } });
+    const got: string[] = [];
+    const r = t.f(board, def, app, (text: string) => got.push(text));
+    expect(r).not.toBeNull();
+    expect(ports[0].onmessage).not.toBeNull();
+    ports[0].onmessage!({ t: 'serial', seq: 1, chunks: [{ src: 'uart0', data: 'a' }, { src: 'usb', data: 'b' }], dropped: 0 });
+    expect(got).toEqual(['a', 'b']);
+  });
   it('no wasm bytes: no worker is created and no slot is held (caller falls back)', () => {
     const t = mk({ getWasm: () => null }); expect(t.f(board, def, app)).toBeNull();
     expect(t.workers()).toBe(0); expect(t.deps.slots.live()).toBe(0);

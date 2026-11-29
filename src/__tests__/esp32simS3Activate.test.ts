@@ -68,6 +68,13 @@ describe('S3 image validation is the merged-image check, not the app-image check
     const wrong = mergedImage(KIND_TUPLES['esp32-c3']);
     const w = validateEsp32Image(fb(wrong) as any, def); expect(w.ok).toBe(false);
   });
+  it('accepts an image over 4 MB up to the 8 MB flash of the DevKitC-1, and refuses larger', () => {
+    expect(validateEsp32Image(fb(mergedImage(S3, { length: 5 * 1024 * 1024 })) as any, def).ok).toBe(true);
+    expect(validateEsp32Image(fb(mergedImage(S3, { length: 8 * 1024 * 1024 })) as any, def).ok).toBe(true);
+    const r = validateEsp32Image(fb(new Uint8Array(8 * 1024 * 1024 + 1)) as any, def);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/larger than the flash/);
+  });
   it('C3 still takes a raw app image', () => {
     const app = new Array(32).fill(0); app[0] = 0xe9; app[1] = 1; app[7] = 0x42; app[12] = 5;
     expect(validateEsp32Image({ format: 'bin', fileName: 'a', bytes: app, baseAddress: 0, entryPoint: 0, totalBytes: 32, blocks: [] } as any, getBoardDefinition('esp32-c3')).ok).toBe(true);
