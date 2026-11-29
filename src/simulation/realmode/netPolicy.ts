@@ -202,6 +202,7 @@ export interface ParsedUrl { origin: Origin; path: string }
 
 /** Minimal relative-Location resolution (absolute, scheme-relative, path-absolute, relative with dot segments). */
 export function resolveUrl(base: string, ref: string): string | null {
+  if (ref.length > LIMITS.urlBytes + 64) return null; // a hostile Location header dies before any split/merge work
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(ref)) return ref; // an absolute URL with any scheme: parseHttpsUrl judges it
   const b = parseHttpsUrl(base);
   if (!b.ok) return null;
@@ -236,32 +237,15 @@ export function resolveUrl(base: string, ref: string): string | null {
   // - './%2e%2e/q' and the encoded dot-segment spellings are covered by the battery and match WHATWG.
 }
 
-const utf8 = new TextEncoder();
-
-// WHATWG URL percent-encode sets, allowlist form: anything outside the set is UTF-8 percent-encoded.
-const PATH_OK = /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%]$/;
-const QUERY_OK = /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%?]$/; // a query additionally keeps '/' and '?'
-const FRAG_OK = /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%?]$/;
-function pctEncode(s: string, ok: RegExp): string {
-  let out = '';
-  for (const ch of s) {
-    if (ok.test(ch)) { out += ch; continue; }
-    for (const b of utf8.encode(ch)) out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
-  }
-  return out;
-}
-
-/** Serialize the path+query+fragment exactly as it will go on the wire. */
-export function serializePath(path: string): string {
-  const m = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(path)!;
-  const p = pctEncode(m[1] || '/', PATH_OK);
-  const q = m[2] ? '?' + pctEncode(m[2].slice(1), QUERY_OK) : '';
-  const f = m[3] ? '#' + pctEncode(m[3].slice(1), FRAG_OK) : '';
-  return p + q + f;
-}
+// Cheap raw-input ceiling, BEFORE any regex/split/serialization allocation: serialization can only inflate
+// a path, and the most an authority can shrink here is bounded (port elision, IPv6 zero compression), so a
+// raw input past cap + 64 code units can never come back under the 2 KiB wire cap. Hostile megabyte inputs
+// die here for the cost of one length read.
+const RAW_URL_CEILING = LIMITS.urlBytes + 64;
 
 export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: string; href: string } | { ok: false; reason: string } {
   const no = (reason: string) => ({ ok: false as const, reason });
+  if (url.length > RAW_URL_CEILING) return no('the URL is past the raw-input ceiling'); // cheap guard; the serialized cap below is the exact one
   if (/[\x00-\x20]/.test(url)) return no('spaces and control characters are never valid in a URL'); // a raw space/tab/newline must not reach the wire
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)((?:[/?#].*)?)$/.exec(url); // the authority stops at / ? #
   if (!m) return no('not an absolute URL');
@@ -279,11 +263,15 @@ export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: st
     port = Number(portRaw.slice(1));
     if (port < 1 || port > 65535) return no('bad port');
   }
-  const path = (m[3] || '/').replace(/^([^?#]*)(\?[^#]*)?(#.*)?$/, (_s, p2: string, q = '', f = '') => (p2 || '/') + q + f);
-  // href is the serialized outbound form: percent-encoded, canonical origin. The 2 KiB cap applies to THIS
-  // string - the broker MUST send exactly href, never the raw input (raw UTF-8 undercounts the wire form).
+  // Serialize with the REAL standard serializer (new URL) now that our strict prechecks passed - never a
+  // homegrown 'WHATWG-exact' encode set (Security r3: the special-query set escapes even apostrophes).
+  let u: URL;
+  try { u = new URL(url); } catch { return no('the URL cannot be serialized'); }
+  // href is the serialized outbound form over OUR canonical origin. The 2 KiB cap applies to THIS string -
+  // the broker MUST send exactly href, never the raw input. Accepted hrefs are byte-stable under
+  // new URL(href).href (pinned by a corpus invariant test).
   const originText = `https://${hostR.host}${port === 443 ? '' : ':' + String(port)}`;
-  const href = originText + serializePath(path);
+  const href = originText + u.pathname + u.search + u.hash;
   if (href.length > LIMITS.urlBytes) return no('the serialized URL is past the 2 KiB cap'); // ASCII after encoding: length == wire bytes
   return { ok: true, origin: { scheme: 'https', host: hostR.host, port }, path: href.slice(originText.length), href };
 }

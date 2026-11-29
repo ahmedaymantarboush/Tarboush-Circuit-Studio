@@ -484,3 +484,54 @@ describe('QA1 surviving-mutant pins', () => {
     expect(() => book.grant(O('api.example.com'), new Set() as never)).toThrow();
   });
 });
+
+// ---- Security round 3 on fece9cd (2026-11-29) ----
+
+describe('query apostrophes and serialization stability (Security r3-1)', () => {
+  it('apostrophes in the query serialize to %27 and count against the cap', () => {
+    const base = 'https://example.com/?q='; // 23 chars
+    expect(base.length).toBe(23);
+    const fit = Math.floor((2048 - base.length) / 3); // each ' -> %27
+    const r = parseHttpsUrl(base + "'".repeat(fit));
+    expect(r.ok).toBe(true);
+    const href = (r as { href: string }).href;
+    expect(href).toBe(base + '%27'.repeat(fit));
+    expect(href.length).toBeLessThanOrEqual(2048);
+    expect(parseHttpsUrl(base + "'".repeat(fit + 1)).ok).toBe(false);
+    // Security's probe: 1000 apostrophes must NOT squeeze under the cap
+    expect(parseHttpsUrl(base + "'".repeat(1000)).ok).toBe(false);
+  });
+  it('invariant: every accepted href is byte-stable under the WHATWG serializer', () => {
+    const tricky = ["'", '"', '<', '>', '`', '{', '}', '|', '^', '[', ']', '\\', 'é', 'ü', '中', '%', '%20', '%2e', '%zz', '!', '$', '&', '(', ')', '*', '+', ',', ';', '=', ':', '@', '~', 'a b'.replace(' ', '%20')];
+    let checked = 0;
+    for (const c of tricky) {
+      for (const u of [`https://example.com/a${c}b`, `https://example.com/?q=${c}&r=x${c}`, `https://example.com/#${c}f`, `https://example.com/p${c}?q${c}#f${c}`]) {
+        const r = parseHttpsUrl(u);
+        if (!r.ok) continue; // refusal is always allowed; acceptance must be stable
+        const href = (r as { href: string }).href;
+        expect(new URL(href).href, u).toBe(href); // re-serializing the accepted URL changes nothing
+        expect(href.length).toBeLessThanOrEqual(2048);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(40); // the corpus actually exercised accepts, not only refusals
+  });
+});
+
+describe('hostile huge inputs are refused before expensive work (Security r3-2)', () => {
+  it('a 1 MiB URL is refused by the raw ceiling', () => {
+    expect(parseHttpsUrl('https://example.com/' + 'a'.repeat(1_000_000)).ok).toBe(false);
+  });
+  it('a 1 MiB Location header never reaches the resolver', () => {
+    expect(resolveUrl('https://example.com/dir/page', 'a'.repeat(1_000_000))).toBe(null);
+    const g = [{ origin: O('example.com'), methods: new Set(['GET']) as never }];
+    const r = redirectPlan({ method: 'GET', url: 'https://example.com/a' }, 301, 'x'.repeat(1_000_000), g, 0);
+    expect(r.ok).toBe(false);
+  });
+  it('a raw input just past the ceiling boundary is still handled correctly', () => {
+    // raw ceiling is conservative (cap + headroom): an input over cap+64 is refused even if it might have shrunk
+    expect(parseHttpsUrl('https://example.com/' + 'a'.repeat(2048)).ok).toBe(false);
+    // and an input under the raw ceiling but over the serialized cap is refused by the serialized cap
+    expect(parseHttpsUrl('https://example.com/' + 'a'.repeat(2030)).ok).toBe(false); // 24 + 2030 = 2054 > 2048
+  });
+});
