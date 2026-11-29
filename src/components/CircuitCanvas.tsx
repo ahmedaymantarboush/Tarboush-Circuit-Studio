@@ -3,6 +3,7 @@ import { probeReading } from '../simulation/probeReading';
 import { BB_HALF_KIND, BB_PITCH, canonicalBreadboardWires } from '../parts/breadboardStrips';
 import { BreadboardArt } from './BreadboardArt';
 import { pinLabelStyle } from '../canvas/pinLabel';
+import { boardCardWidth } from '../canvas/boardWidth';
 import { insertWaypoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
 import { renderSdkArt, resolveCompDef } from '../parts/sdkRender';
@@ -251,7 +252,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
       minX = Math.min(minX, b.x);
       minY = Math.min(minY, b.y);
-      maxX = Math.max(maxX, b.x + def.width);
+      maxX = Math.max(maxX, b.x + boardCardWidth(def));
       maxY = Math.max(maxY, b.y + def.height);
     }
     for (const c of project.components) {
@@ -314,7 +315,7 @@ export const CircuitCanvas: React.FC<Props> = ({
     for (const b of project.boards) {
       const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
       for (const p of def.pins) {
-        const pt = getPinWorldXY(b.x, b.y, def.width, def.height, p, 0);
+        const pt = getPinWorldXY(b.x, b.y, boardCardWidth(def), def.height, p, 0);
         map.set(`${b.id}:${p.id}`, { ...pt, pin: p });
       }
     }
@@ -849,7 +850,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 position: 'absolute',
                 left: board.x,
                 top: board.y,
-                width: def.width,
+                width: boardCardWidth(def),
                 height: def.height,
                 pointerEvents: 'auto',
                 borderRadius: def.isBareMcu ? 6 : 10,
@@ -970,7 +971,7 @@ export const CircuitCanvas: React.FC<Props> = ({
 
               {/* Board Pins */}
               {def.pins.map((pin) => {
-                const pos = getPinLocalXY(def.width, def.height, pin);
+                const pos = getPinLocalXY(boardCardWidth(def), def.height, pin);
                 const v = telemetry.nodeVoltages[`${board.id}:${pin.id}`] ?? 0;
                 const high = v >= 1.65;
                 const isSrc = wiringFrom?.nodeId === board.id && wiringFrom?.pinId === pin.id;
