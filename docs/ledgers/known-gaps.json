@@ -585,12 +585,12 @@
     {
       "id": "fw-mpy-bool-identity-and-members",
       "area": "firmware",
-      "summary": "MicroPython `is` compares by value, so `True is 1` is true here and false in Python; `True.real` prints 0 (Python 1); max() and min() of bools return the number, not True/False. Mixed-type operations that raise TypeError in Python are silent here: `\"abc\" < True` and `\"abc\" < 5` print False, `True in \"abc\"` prints False.",
+      "summary": "MicroPython `True.real` prints 0 (Python 1); `is` on two numbers or two texts compares by value (`1 is 1.0` is true here, false in Python). Mixed-type operations that raise TypeError in Python are silent here: `\"abc\" < True` and `\"abc\" < 5` print False, `True in \"abc\"` prints False. (`True is 1`, list identity and max/min of bools now match python3: tests in src/__tests__/mpyBoolIdent.test.ts.)",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model `is` for bool versus int and attribute access on a bool, or keep as a named limit.",
+      "nextStep": "Model attribute access on a bool and the TypeError for a text-versus-number comparison, or keep as a named limit.",
       "added": "2026-11-28"
     },
     {
@@ -642,12 +642,12 @@
     {
       "id": "fw-mpy-nested-def-unlifted-shapes-silent",
       "area": "firmware",
-      "summary": "MicroPython def-inside-def shapes that are not lifted run the old way and are silently wrong: an inner def that calls a sibling inner def (a() prints 1, Python 2), an inner def passed as a value (list(map(g, [1, 2])) prints 1, Python [2, 3]), a def two levels down (h inside g prints 1, Python 2). A default that names an outer variable is left unlifted and is right.",
+      "summary": "MicroPython def-inside-def shapes that are not lifted run the old way and are silently wrong: an inner def passed as a value (list(map(g, [1, 2])) prints 1, Python [2, 3]), a def two levels down (h inside g prints 1, Python 2). A default that names an outer variable is left unlifted and is right. Calls between sibling inner defs (chains, mutual calls, callee defined first or last) are lifted and match python3, including a caller whose parameter, for-target, local, later assignment or own variable named like a sibling shadows a name the callee captures (the caller takes the outer variable under a hidden name). Caveat: the hidden-name lift is silent only if the user names a variable __cap_<fn>_<name> inside the same def, which collides with the generated name.",
       "severity": "high",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Lift sibling calls (pass the union of captured names), then treat an inner def used as a value as a closure object; until then make these shapes raise a Sim notice.",
+      "nextStep": "Lift an inner def used as a value (a function object) and a def two levels down, with python3-checked tests.",
       "added": "2026-11-29"
     },
     {
@@ -791,6 +791,39 @@
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Teach the annotation scanner backslash escapes inside quoted annotations, with tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-ternary-in-arithmetic-gives-zero",
+      "area": "firmware",
+      "summary": "A MicroPython conditional expression (ternary) inside arithmetic on a return or assignment line gives 0 instead of the value, for example `return c*10 + (1 if r else 0)`. Python gives the sum. Reported by QA review; not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make the ternary rewrite handle a parenthesised ternary inside an arithmetic expression, with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-max-min-of-text-gives-char-codes",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation max('a', 'b') gives character codes instead of the text. Python gives 'b'. Pre-existing; reported by QA review, not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make max and min compare and return text values, with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-none-in-list-compares-false",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a None inside a list compares False to `is None` (`for v in l: print(v is None)`), where Python prints True for that item. Pre-existing; reported by QA review, not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Keep None identity when iterating a list, with python3-checked tests.",
       "added": "2026-11-29"
     },
     {

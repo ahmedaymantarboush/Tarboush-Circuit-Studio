@@ -12,6 +12,7 @@ import type {
   TcsWire,
 } from '../types/circuit';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { boardCardWidth } from '../canvas/boardWidth';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { cleanSimulation } from './simulationSettings';
 
@@ -476,7 +477,7 @@ export function exportSchematicSvg(
   const rects: string[] = [];
   for (const b of project.boards) {
     const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
-    const bx = svgNum(b.x), by = svgNum(b.y), bw = svgNum(def.width, 100), bh = svgNum(def.height, 100);
+    const bx = svgNum(b.x), by = svgNum(b.y), bw = svgNum(boardCardWidth(def), 100), bh = svgNum(def.height, 100);
     maxX = Math.max(maxX, bx + bw + 60);
     maxY = Math.max(maxY, by + bh + 60);
     rects.push(
