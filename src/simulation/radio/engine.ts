@@ -247,7 +247,7 @@ class WifiApi {
     const finish = (delayMs: number, resolve: () => { ok: true; status: number; body: string; headers: Record<string, string> } | { ok: false; error: NetErrorCode }) => {
       const tid = this.h.after(delayMs, () => {
         this.netTimers.delete(id);
-        if (!this.netPending.delete(id)) return; // defence in depth: an aborted request's timer is cancelled, so this never fires for one
+        this.netPending.delete(id); // an aborted request's timer was cancelled at abort time, so it never fires
         if (this.netPending.size === 0) { this.netCapNoticed = false; this.netRefused = 0; }
         // A stop, disconnect or reconnect (gen bump) aborts what was pending: the firmware sees an error, never stale data.
         const out = g !== this.gen ? { ok: false as const, error: 'no-network' as const } : resolve();
