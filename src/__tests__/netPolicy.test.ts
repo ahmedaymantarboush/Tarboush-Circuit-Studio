@@ -86,11 +86,18 @@ describe('parseHttpsUrl', () => {
     expect(parseHttpsUrl('https://[2606:4700:4700::1111]/x')).toMatchObject({ ok: true });
     expect(parseHttpsUrl('https://api.example.com')).toMatchObject({ ok: true, path: '/' });
   });
-  it('refuses plain http, userinfo tricks, ambiguous hosts and bad ports', () => {
-    for (const u of ['http://api.example.com/', 'https://allowed@evil.com/', 'https://allowed.com@evil.com/', 'https://evil.com@allowed.com/',
-      'https://0x7f000001/', 'https://127.1/', 'https://example.com./', 'https://api.example.com:0/', 'https://api.example.com:65536/',
-      'https://api.example.com:abc/', 'https:///', 'ftp://api.example.com/', 'https://api.example.com:443x/']) {
+  it('refuses plain http, ambiguous hosts and bad ports', () => {
+    for (const u of ['http://api.example.com/', 'https://0x7f000001/', 'https://127.1/', 'https://example.com./',
+      'https://api.example.com:0/', 'https://api.example.com:65536/', 'https://api.example.com:abc/',
+      'https:///', 'ftp://api.example.com/', 'https://api.example.com:443x/']) {
       expect(parseHttpsUrl(u), u).toMatchObject({ ok: false });
+    }
+  });
+  it('refuses userinfo tricks for the credential reason, not a downstream syntax miss', () => {
+    for (const u of ['https://allowed@evil.com/', 'https://allowed.com@evil.com/', 'https://evil.com@allowed.com/']) {
+      const r = parseHttpsUrl(u);
+      expect(r.ok, u).toBe(false);
+      expect((r as { reason: string }).reason, u).toContain('embedded credentials'); // pins the userinfo refusal itself
     }
   });
   it('enforces the 2 KiB URL cap', () => {
