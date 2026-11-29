@@ -121,3 +121,15 @@ Toggle default off with fresh per-session consent held in main; no LAN opt-in in
 ## 8. Ledger items to add when the implementation is approved
 
 DNS pinned-IP test (peer IP, SNI, redirects, reconnects); redirect re-validation; broker IPC schema; session grant held in main; utility process is not an OS sandbox; Real mode UNVERIFIED on Windows, macOS and Electron.
+
+## 9. Slice 5 status: firmware wiring (not activation)
+
+What exists after slice 5 (all tests are in src/__tests__/bridgeNet.test.ts, netGrantSnapshot.test.ts, netClient.test.ts, netFailClosed.test.ts):
+
+- Bridge net broker (src/bridge/bridge.ts). A `{type:'net', id, url, method}` frame is checked against the connection's own GrantBook on every request, then sent through `BridgeOptions.netTransport` (production default: `realFetch`). Cap: 8 in flight per connection. A duplicate in-flight id is blocked. Frames with a body or headers are refused as `blocked` (v1 sends neither). In-flight requests are aborted on `revokeGrants()`, disconnect, lease expiry, the 8h limit and the hidden kill. A revoke answers each aborted request `revoked` once. A late transport result after an abort is dropped.
+- Replies carry `tRealMs` (real wall clock, from the bridge), body as base64. One reply must fit one frame (out-queue cap 64 KiB): a response whose reply would exceed 60000 bytes is answered `blocked` ("response too large") and the connection stays up. No chunking in v1, so larger responses are not supported yet. This is a design limit, not a proof of safety.
+- `GrantBook.snapshot(now)` (src/simulation/realmode/netPolicy.ts) gives the transport the live grants as a frozen copy. This touches slice-1 code that was already approved; it adds a read method only.
+- Renderer adapter `src/bridge/netClient.ts`: fails closed (timeout, close, send failure, malformed or unknown-code reply all become an error code), drops late or duplicate replies, caps pending at 8.
+- Nothing here switches real mode on: `RadioEngine.setMode('real')` still throws, and there is no test-only seam that bypasses that.
+
+UNVERIFIED: the engine leg of a real-mode request (only simulated `requestAsync` exists; the combined path is slice 7), browser CSP and PNA/LNA behaviour in real browsers (stage c, later), and everything on Windows, macOS and real Electron. Pin check covers the Node major only (minimum patch floor is a documented caveat). Simulated results are never real-device measurements.
