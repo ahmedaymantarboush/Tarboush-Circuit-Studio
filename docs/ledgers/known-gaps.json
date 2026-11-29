@@ -690,6 +690,28 @@
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Handle the revoke command separately from the pending answer.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-netclient-renderer-csp",
+      "area": "mcu-emulation",
+      "summary": "The renderer Content-Security-Policy does not allow ws://127.0.0.1:<port>, so netClient cannot connect from the Electron renderer yet. This is deliberate until the enable-switch decision; no CSP was widened.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
+      "nextStep": "Decide the enable switch; any CSP change needs Security approval before it is made.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "firmware-wiring-engineering-review-only",
+      "area": "mcu-emulation",
+      "summary": "The firmware-to-bridge wiring (netClient, bridge net path, grant snapshot, fail-closed tests) was reviewed by two QA reviewers as engineering review only. Security has not reviewed it. Real mode stays refused everywhere and nothing is activated.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
+      "nextStep": "Security written review of the wiring before any activation or enable switch.",
+      "added": "2026-11-29"
     }
   ]
 }

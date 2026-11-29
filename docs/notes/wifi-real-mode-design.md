@@ -10,6 +10,8 @@ Approving this design does not authorize activation. Nothing is enabled until Se
 
 Implementation status (2026-11-29, updated with slice 2): the shared policy engine (slice 1) is APPROVED at e9273e33 (Security agent verdict, Nov 29 06:52) and landed on develop as 903b851; the bridge core transport (slice 2: loopback listener, asset manifest, pre-upgrade bounds, token auth, consent queue, lease) is implemented in src/bridge/bridge.ts with real-socket tests and is in QA review. The plan that supersedes parts of this design is docs/notes/real-mode-plan-2026-11-29.md rev 3 (on branch p0/wifi-real-mode-v1): one loopback process serves app+broker, terminal consent, BLE deferred. Where this design says "utility process/broker" as separate pieces, the plan's single-process deployment wins. No slice enables Real mode; the firmware hook still refuses 'real'.
 
+Firmware wiring (slice 5, netClient and the bridge net path) landed with engineering review only (two QA reviewers). Security has not reviewed it. Real mode is still refused everywhere. The renderer CSP does not allow ws://127.0.0.1:<port>, so netClient cannot run from the Electron renderer yet; that is left for the enable-switch decision and needs Security approval before any CSP change.
+
 ## 2. Modes
 
 | Mode | Meaning | When |
