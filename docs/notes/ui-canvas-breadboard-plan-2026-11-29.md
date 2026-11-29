@@ -1,6 +1,6 @@
 # UI plan for the CircuitCanvas.tsx and breadboard work (2026-11-29)
 
-Authority: the owner gave a broad start direction in his WhatsApp message of 2026-11-29 01:05 ("start, do not ask me whether to start; I do not understand the rest"). He did not pick any technical option. The options below are our recommendations, recorded in `owner-decisions-2026-11-29.md`, and go through the usual Security and QA review. Each item below is its own branch, with the usual Security and QA review. No change outside the stated lines.
+Authority: the owner gave a broad start direction in his WhatsApp message of 2026-11-29 01:05 ("start, do not ask me whether to start; I do not understand the rest"). He did not pick any technical option. The options below are our recommendations, recorded in `owner-decisions-2026-11-29.md`. Each item below is its own branch, with the usual Security and QA review. No change outside the stated lines.
 
 ## A. CircuitCanvas.tsx: what is on the list (smallest change that does the job)
 
