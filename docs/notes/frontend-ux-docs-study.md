@@ -12,7 +12,7 @@ I fetched Vite "Building for Production" and React `useRef` but did not read the
 ## Target size
 - 2.5.8 (AA): targets at least 24x24 CSS px, or enough spacing (a 24px circle on each undersized target must not touch another target).
 - 2.5.5 (AAA, "Enhanced"): at least 44x44 CSS px.
-- Ours: the coarse-pointer rule gives buttons 44px (meets AAA). Pin hit areas are about 26px and wire dots 30px: they meet AA, not AAA. Pins are about 14px apart, so 44px is physically impossible there, and zoom is the answer. The desktop chrome still has about 100 buttons near 20px tall. That fails the AA minimum unless spacing saves it. It is mouse-only today, but a 1024x768 touch tablet gets the coarse-pointer rule only if the browser reports `pointer: coarse`.
+- Ours: the coarse-pointer rule gives buttons 44px (meets AAA). Pin hit boxes are 18px (26px on touch screens, where `pointer: coarse` adds 4px each side) and breadboard pin boxes are 12px (6 screen px at 50% zoom). That is below the 24px minimum, and pins are about 14px apart, so 24px circles around neighbouring pins overlap. This does not meet 2.5.8; it is a stated limit (ledger row `pin-hit-area-target-size`), not a conformance claim, and zoom is not evidence of conformance. 44px is physically impossible at that spacing. The desktop chrome still has about 100 buttons near 20px tall. That fails the AA minimum unless spacing saves it. It is mouse-only today, but a 1024x768 touch tablet gets the coarse-pointer rule only if the browser reports `pointer: coarse`.
 
 ## Multi-touch with Pointer Events (MDN)
 - Cache each pointer's state on `pointerdown`, remove it on `pointerup`/`pointercancel` (MDN also removes it on `pointerout`/`pointerleave`).
