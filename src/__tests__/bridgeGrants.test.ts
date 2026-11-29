@@ -154,19 +154,21 @@ describe('bridge grants wiring', () => {
     s.destroy();
   });
   it('hidden past the limit kills the connection (advisory, renderer-asserted); visible disarms it', async () => {
-    const b = await start({ hiddenRevokeMs: 80, consent: { ask: async () => 'allow' as const } });
+    const b = await start({ hiddenRevokeMs: 100, consent: { ask: async () => 'allow' as const } });
     const { s } = await allowed(b);
     const closedOnce = new Promise<void>((r) => s.on('close', () => r()));
-    s.write(textFrame(JSON.stringify({ type: 'hidden' })));
-    await new Promise((r) => setTimeout(r, 40)); // 40ms < 80ms
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // first hidden arms the clock: t=0
+    await new Promise((r) => setTimeout(r, 50)); // t=50, before the 100ms limit
     s.write(textFrame(JSON.stringify({ type: 'visible' }))); // disarm before the limit
-    await new Promise((r) => setTimeout(r, 120)); // well past the limit had it stayed armed
+    await new Promise((r) => setTimeout(r, 150)); // well past the limit had it stayed armed
     expect(s.destroyed).toBe(false);
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
-    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // and stay hidden this time
-    await new Promise((r) => setTimeout(r, 40));
-    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // repeated: must NOT re-arm - the first timer stands (v2)
-    await closedOnce; // the connection is killed: the book dies with it
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // second hidden arms a fresh clock: t=0
+    await new Promise((r) => setTimeout(r, 50)); // t=50
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // repeated: must NOT re-arm - the FIRST timer stands (v2)
+    await new Promise((r) => setTimeout(r, 75)); // t=125: past the first timer's 100ms, before a re-armed 150ms
+    expect(s.destroyed).toBe(true); // killed on the FIRST timer; a re-arm would still be waiting
+    await closedOnce;
     await untilBookRevoked(b);
     // A fresh connection gets a fresh live book: hidden-timeout does not poison later sessions.
     const again = await allowed(b);

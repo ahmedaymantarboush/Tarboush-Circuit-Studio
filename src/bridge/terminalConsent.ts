@@ -7,13 +7,13 @@
 // the bridge can cancel a prompt it timed out via the AbortSignal.
 import type * as readline from 'node:readline';
 import type { ConsentPrompter } from './bridge';
-import { SAFE_REASON_PATTERN } from './transport';
+import { safeReasonPattern } from './transport';
 
 /** Backslash-escape everything the safeReason property class marks unsafe (transport.ts): C0 and C1
  * controls, bidi and zero-width format characters, line/paragraph separators, surrogates, private-use
  * and unassigned code points. ESC/newline/CR get readable escapes; plain text passes through unchanged. */
 export function escapeTerminal(s: string): string {
-  return s.replace(SAFE_REASON_PATTERN, (c) => {
+  return s.replace(safeReasonPattern(), (c) => {
     const cp = c.codePointAt(0)!;
     if (c === '\x1b') return '\\e';
     if (c === '\n') return '\\n';
@@ -60,6 +60,7 @@ export function createTerminalPrompter(opts: TerminalPrompterOptions): ConsentPr
       return Promise.resolve('deny');
     }
     if (eof || closed) return Promise.resolve('deny');
+    if (signal?.aborted) return Promise.resolve('deny'); // settled before its turn: never prints (v2)
     print('Real network consent requested');
     print(`  run:     ${escapeTerminal(spec.runId)}`);
     print(`  project: ${escapeTerminal(spec.projectId)}`);
