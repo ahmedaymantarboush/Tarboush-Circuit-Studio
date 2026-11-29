@@ -1,110 +1,151 @@
-# Real Wi-Fi/BLE mode: implementation plan for Security review
+# Real Wi-Fi/BLE mode: implementation plan for Security review (revision 2)
 
-Status: PLAN ONLY. Nothing here is built or enabled. The owner asked for real Wi-Fi and BLE, not only simulated (Ahmed, WhatsApp 2026-11-29 05:33, relayed by Main). This plan follows the approved design (docs/notes/wifi-real-mode-design.md sections 4-6, ledger mcu-wifi-real-mode-design-only) and the BLE design note (ble-host-adapter-design.md). Approving this plan is not activation approval: implementation and its tests need Security's written approval of the exact SHA separately, and every build keeps Real mode locked until then.
+Status: PLAN ONLY. Nothing here is built or enabled. The owner asked for real Wi-Fi and BLE, not only simulated (Ahmed, WhatsApp 2026-11-29 05:33, relayed by Main). This revision answers Security's CHANGES verdict of 2026-11-29 05:46 (relayed by Main) point by point: one entry deployment, a hardened consent surface, bridge-enforced lifecycle, BLE explicitly deferred, and the transport evidence specified up front. Approving this plan is not activation approval: implementation and its tests need Security's written approval of the exact SHA separately, and every build keeps Real mode locked until then.
+
+BLE end-to-end is likely NOT deliverable in v1 and is reported to the owner as unfinished (section 6).
 
 Nothing has been run on Windows, macOS or real Electron. Those stay UNVERIFIED.
 
-## 1. Supported entry point (explicit choice)
+## 1. Supported entry point (exactly one deployment for v1)
 
-The product is web-first and the approved design is desktop-only, so the plan chooses the entry point explicitly:
+Security asked for one deployment chosen first, with no CSP widening claim and no unbuilt fallback. The choice:
 
-- **v1 target: the web app plus a loopback bridge process on the user's machine.** A browser cannot open raw sockets or reach Bluetooth by itself, so the broker is a small local process the user starts. The browser talks to it over a WebSocket on 127.0.0.1.
-- **v1.1 target: the desktop Electron app uses the same bridge**, unchanged, instead of a separate Electron utility process. One broker, one policy engine, one consent owner, one test suite. The approved design's utility-process layout is folded into this: the bridge IS the utility process, just shared between web and desktop.
-- The web page itself never opens a network socket to anything but the app origins and the bridge. The esp32sim worker CSP stays `connect-src 'none'`; no worker CSP widening anywhere.
-
-Rejected alternatives: two brokers (Electron utility process plus a web bridge) doubles the policy surface for no gain; a browser-only broker is impossible (no raw sockets in a page).
+- **v1 target: one user-started loopback process serves BOTH the app and the broker from the same exact origin and port.** The user runs `npx circuit-studio-bridge`; it binds 127.0.0.1 on an ephemeral port, serves the built web app over plain HTTP on that port, and answers the broker WebSocket on the SAME port. The page and the socket share scheme+host+port, so the socket is a same-origin connection.
+- Consequence: **no CSP change anywhere.** The page CSP keeps `connect-src 'self'` (the same-origin WebSocket is already covered); the esp32sim worker CSP stays `connect-src 'none'`; nothing is widened for any origin. The earlier revision's `ws://127.0.0.1` widening is withdrawn.
+- Consequence: **no public-to-loopback path exists in v1.** The hosted web app never gets Real mode in v1; it stays Simulated-only. Chrome Private Network Access / Local Network Access therefore never triggers in v1. If a later version wants the hosted (public-origin) app to reach the loopback broker, PNA preflight behaviour and LNA permission are a RELEASE BLOCKER for that version, to be measured on real Chrome before any approval - this plan does not request it.
+- The alternative deployment (desktop-only Real via Electron main-owned IPC) is **not claimed as a fallback**: it does not exist, is untested, and this plan does not assert the Node bridge equals Electron utility-process isolation. If the same-origin web deployment fails review, v1 has no Real mode; desktop Real would be its own later plan with its own review.
+- The bridge is a plain Node process running with the user's rights. It is process separation, NOT an OS sandbox, and NOT equivalent to an Electron utility process: a flaw in it can reach what the user can reach. Docs and UI must not call it sandboxed.
+- Correction to revision 1: browsers CAN reach Bluetooth (Web Bluetooth, Chromium only); what a page cannot do is open raw TCP/UDP sockets. The broker exists for the socket side only.
 
 ## 2. What runs where
 
-- **Renderer (browser or Electron)**: the radio engine with its mode flag (today it refuses 'real' loudly; unchanged until approval), the async `engine.net.request` / `net-done` hook (already built and simulated), the mode badge and grant UI, and a thin bridge client. The renderer never touches the network directly and never holds a grant; it holds only a per-session capability (see 4).
-- **Bridge process**: a Node process started by the user (`circuit-studio-bridge`), bound to 127.0.0.1 only. It owns: consent prompts, the grant store (memory only), the allowlist, the policy engine, DNS validation and peer pinning, TLS, byte/rate budgets, and the request log. It is process separation, NOT an OS sandbox: a flaw in it can reach what the user can reach. Docs and UI must not call it sandboxed.
-- **Shared policy engine**: a pure TypeScript module with no I/O (URL canonicalization, IP/address rules, allowlist, grant model, budgets). The bridge and the tests both drive it; desktop and web get identical policy by construction.
+- **Bridge process (the only process)**: serves the static app build and the broker socket on one 127.0.0.1 port. Owns: consent prompts in its own terminal, the grant store (memory only), the allowlist, the shared policy engine, DNS validation and peer pinning, TLS, byte/rate budgets, the lease and session lifecycle, and the request log.
+- **Renderer (the page the bridge served)**: the radio engine with its mode flag (today it refuses 'real' loudly; unchanged until approval), the async `engine.net.request` / `net-done` hook (already built and simulated), the mode badge and grant UI, and a thin same-origin bridge client. The renderer never opens a network socket to anything but its own origin and never holds a grant; it holds only the per-session capability (section 4).
+- **Shared policy engine**: a pure TypeScript module with no I/O (URL canonicalization, IP/address rules, allowlist, grant model, budgets). Implemented and pushed as slice 1 (branch p0/net-policy-engine-v1 @ f39cca92dae7d895702c2d481e86cf0afe6b011c, gates green, in review). The bridge and the tests both drive it.
 
 ## 3. What the user does
 
 1. Every project and every run starts Simulated. Nothing about a project file, share link or renderer state is ever a grant.
-2. The user starts the bridge (double-click or `npx circuit-studio-bridge`). The bridge prints a one-time session token (unguessable, 128-bit) to its terminal and listens on 127.0.0.1 on an ephemeral port it prints with the token.
-3. In the app the user picks "Allow real network for this session" and pastes the token and port (or drops the small file the bridge offers to write, which contains both; the file is the same secret, user's choice). The app opens the WebSocket, presents the token once, and the bridge binds that token to this session.
-4. The first time firmware code needs an origin, the bridge prompts in its OWN terminal: exact scheme+host+port, the methods (GET default; POST/PUT/PATCH/DELETE each a separate line), whether credentials will be used and which, and the real-world effects sentence from the design (even a GET has effects). The user answers y/n per line in the terminal. A browser page is never the consent surface.
-5. The user can revoke at any time: Ctrl-C the bridge, type `revoke` in its terminal, close the project, or hide the window for 5 minutes (the app tells the bridge the window hid; revocation itself is enforced bridge-side). Revoke aborts every open request immediately and cancels every retained timer.
-6. BLE (v1.2, Chromium only): the user clicks Scan, gets the browser's own device chooser (a real OS-level chooser, never auto-select), picks a device, and grants. The app never chooses for the user.
+2. The user starts the bridge. It binds 127.0.0.1, picks an ephemeral port, prints the URL and a one-time session token (128-bit, CSPRNG) to its terminal, and serves the app.
+3. The user opens the printed URL and picks "Allow real network for this session", then pastes the token. The app opens the same-origin WebSocket and sends the token as the FIRST MESSAGE (not the subprotocol, not the URL - see 4). Revision 1's optional token FILE is dropped: paste-only in v1.
+4. The first time firmware code needs an origin, the bridge prompts in its OWN terminal. The prompt shows: the run id and project identity for this session; the canonical scheme+host+port with every field ANSI-escaped (control characters and escape sequences are stripped/backslash-escaped before printing, so a hostile host string cannot draw on the terminal); the methods (GET default; POST/PUT/PATCH/DELETE each a separate line); and the real-world effects sentence from the design (even a GET has effects). The user answers y/n per line. A browser page is never the consent surface.
+5. Consent surface hardening (Security's asks, concrete numbers):
+   - Pending permission requests are CAPPED at 8 outstanding; beyond that the firmware gets an ordinary `blocked` error, no queue growth.
+   - Identical pending lines are DEDUPED: one prompt per (origin, method) per session; a repeat request while its prompt is open waits on the same prompt.
+   - Prompts are RATE-LIMITED across projects and runs on this bridge: at most 4 new prompts per minute; excess requests are refused `blocked`, not queued.
+   - DEFAULT-DENY: a prompt unanswered for 120 s is denied; if stdin is not a TTY (non-interactive, piped, redirected) the bridge prints that consent is unavailable and every grant request is denied - piped or pre-recorded approval is never accepted; on stdin EOF every pending prompt is denied and no further prompts are made.
+   - v1 is CREDENTIAL-FREE: the prompt never asks about credentials and the transport never sends any (section 4). A later credentialed version must use a secure credential route (never terminal/chat) and its own approval.
+6. The user can revoke at any time: Ctrl-C the bridge, type `revoke` in its terminal, close the project, or hide the window for 5 minutes. Revocation is enforced bridge-side (section 7); renderer messages are claims, not the mechanism. Revoke aborts every open request immediately and cancels every retained timer.
+7. BLE: deferred (section 6). If it returns, the user flow is: explicit Scan click, the browser's own device chooser, per-device per-characteristic grants. Nothing of that is requested now.
 
-## 4. Loopback transport security (the bridge API)
+## 4. Loopback transport security (specified before transport review)
 
-The loopback listener is the new trust boundary. Controls:
+Security asked for exact headers, auth-header ownership, response decoding, TLS trust-store behaviour, WS frame/message caps and credential acquisition up front. v1 specification:
 
+**Bind and origin checks**
 - Bind 127.0.0.1 only. No LAN listen, ever; no option for one in v1.
-- Every WebSocket upgrade and every HTTP request is checked: actual socket peer is loopback, Host header is exactly the bound host:port, and Origin is exactly the app origin (scheme, host and port; the Electron app's `esp32sim-app://` origin when the client is the desktop app). Null, missing, foreign, or list-valued origins are rejected. Credentialed and wildcard CORS are never emitted; the bridge answers no CORS preflight at all.
-- The session token is required on the WebSocket handshake (subprotocol token or first message; not in the URL path, so it cannot leak via logs). Handshake without a valid token is closed. Tokens are per bridge run, held in bridge memory only, never written to project data, and die with the bridge.
-- DNS rebinding and CSRF: the Host check pins the name browsers resolve to the bridge; the Origin check rejects cross-site pages; the token rejects anything that got past both. No state-changing GET exists on the bridge: every guarded operation is a JSON command message on the authenticated socket. Static routes serve nothing but a fixed "circuit-studio-bridge alive" string and never bypass the guarded socket.
-- No grant minting from any local page: grants come only from the bridge terminal prompt (section 3 step 4). A renderer or page can request a grant; only the terminal can approve it.
-- The web app's CSP: the bridge client needs `connect-src` to allow ws://127.0.0.1 and ws://localhost on the app origin only. This is a widening of the page CSP the approved design froze, and it is the single CSP change in this plan, flagged for Security to approve or reject. The worker CSP stays `connect-src 'none'` regardless. If Security rejects the page-CSP change, v1 falls back to the desktop app as the only entry point and the web app never gets Real mode.
-- Chrome Private Network Access (public page -> loopback) can block or preflight the socket: UNVERIFIED against current Chrome on Linux headless in a way that proves desktop behaviour; listed in section 9. If PNA blocks the web path, the desktop app remains the working entry.
+- Every WebSocket upgrade: actual socket peer is loopback; Host header is exactly the bound host:port; Origin is exactly the page origin the bridge itself served (it knows the value because it served it). Null, missing, foreign, or list-valued origins are rejected. Credentialed and wildcard CORS are never emitted; the bridge answers no CORS preflight at all.
+- Static routes serve only the app build and a fixed alive string; no state-changing GET exists anywhere: every guarded operation is a JSON command on the authenticated socket.
 
-## 5. Network policy (carried from the approved design, unchanged)
+**Token (the session authority)**
+- 128-bit CSPRNG, printed once to the terminal at startup. Never in a URL, never in logs, never in project data, never in browser storage (the renderer keeps it in a closure variable for the session only; no localStorage/IndexedDB/cookie).
+- FIRST-MESSAGE authentication (chosen over subprotocol, settling Security's either/or): the upgrade succeeds without a token; the first text frame on a new socket must be the auth message carrying the token. A wrong token, any other first frame, or no frame within 5 s closes the socket.
+- Bound unauthenticated surface: at most 4 sockets without a completed auth at any time; upgrade headers capped at 8 KiB; the 5 s auth deadline above.
+- Binding: a successful auth binds the token to that exact Origin AND to that ONE connection. A second connection presenting the same token is rejected while the first lives. On authenticated disconnect the session ends: grants are revoked, in-flight requests aborted, timers cancelled - cleanup needs no renderer cooperation.
+- Rotation/revocation: `rotate` in the terminal mints a new token and invalidates the old one (the live session is asked to re-auth or dies); `revoke` kills the session outright; bridge restart kills everything (memory-only state).
+- DNS rebinding / CSRF: Host check pins the name; Origin check rejects foreign pages; token + first-message + one-connection binding rejects anything past both. Serving the page and the socket from one origin removes the cross-origin case entirely.
 
-The bridge enforces design sections 4.2-4.6 and 4.8 verbatim; the full text lives there and is not repeated here. The points Security asked this plan to restate:
+**Wire limits (WebSocket)**
+- Max frame 64 KiB; max reassembled message 1 MiB; over either, the socket closes. At most 120 messages/s per connection; burst above that closes. Ping/pong liveness 30 s; the session lease (section 7) rides on explicit renew messages, not TCP liveness.
 
-- v1 protocol scope: public-internet HTTPS only. No MQTT, no WSS, no LAN, no metadata endpoints, no raw TCP/UDP, no listeners, no inbound, no mDNS, no AP mode, no ESP-NOW. MQTT over TLS/WSS is deferred to a later version with its own budgets (design 4.5) and its own approval.
+**HTTP requests the bridge makes (exact header ownership)**
+- Bridge-owned, firmware can never set: Host, Connection, Content-Length, Transfer-Encoding, TE, Trailer, Upgrade, Expect, Date, Via, Proxy-* (all), Keep-Alive.
+- Fixed by the bridge: User-Agent (`circuit-studio-bridge/<version>`), Accept-Encoding (`gzip, deflate, br` - only what the bridge can decode), Accept-Ranges none.
+- Firmware-settable allowlist, v1: `accept`, `content-type` (mutate methods only), `cache-control`, `if-none-match`, `if-modified-since`. Everything else the firmware sends is dropped silently and logged.
+- NEVER sent in v1: Authorization, Cookie, and any Proxy-Authorization. v1 is credential-free; there is no credential acquisition path at all - no env, no file, no keychain read, no prompt. Credentials return only in a later version via a secure credential route with its own Security approval.
+
+**Response decoding**
+- Only the three advertised encodings are accepted; an unexpected Content-Encoding fails the request (`blocked`-class error to firmware, logged bridge-side).
+- Decoding is streamed with a hard cap: 1 MiB decoded AND 1 MiB on the wire, whichever trips first; decode stops and the request aborts on either. A decoded:wire ratio above 32:1 before the byte cap also aborts (decompression-bomb cut). Counted bytes include IPC copies, per the budget rule in 5.
+
+**TLS**
+- Node's bundled Mozilla CA roots (honest divergence from the design text "OS trust store": Node does not read the OS store by default, and v1 adds no dependency to do so - flagged here for Security to accept or redirect; user's own enterprise CAs are NOT honoured in v1).
+- Verification always on, no opt-out, no `rejectUnauthorized:false` anywhere; hostname checked against the original allowlisted host (SNI carries it; the pinned peer supplies only the socket); TLS 1.2 floor; any verify error fails the request, no retry-without-verify path exists.
+
+## 5. Network policy (carried from the approved design, credential-free adjustment)
+
+The bridge enforces design sections 4.2-4.6 and 4.8 via the shared policy engine (slice 1, pushed). Points restated for this review, with the credential-free v1 adjustment:
+
+- v1 protocol scope: public-internet HTTPS only. No MQTT, no WSS, no LAN, no metadata endpoints, no raw TCP/UDP, no listeners, no inbound, no mDNS, no AP mode, no ESP-NOW.
 - Allowlist: scheme+host+port, no wildcards; empty list means nothing is reachable. GET by default; each mutating method is a separate grant line per origin.
 - URL rules: no userinfo, no ambiguous IP syntax (decimal, octal, hex, short forms, trailing dots), canonicalize once.
-- DNS: validate the whole answer set; one bad address fails the lookup; deny every non-global and special-use class including IPv4-mapped, 6to4, NAT64 and other embedded forms, CGNAT, link-local (cloud metadata), and zone ids. Pin the connected peer; keep the original host for SNI and the certificate check; re-resolve and re-validate on every reconnect; follow at most 3 redirects manually with full re-validation per hop; a cross-origin redirect on a credentialed request is refused; a redirect never upgrades a method past its grant.
-- TLS: OS trust store, verification always on, no opt-out.
-- No ambient authority: no proxy env, no PAC, no OS cookie jar, no OS client certificates; the broker builds a fixed header set; the firmware may set only an explicit allowlisted set (the exact list is an implementation deliverable for Security, denying Host, Connection, Upgrade, Transfer-Encoding, Content-Length, Proxy-*, Expect, TE).
-- Budgets (design 4.5 numbers, confirmed or adjusted by Security before implementation approval): 4 active requests globally, 2 per board, 60/min per project with burst 10; body 256 KiB; response 1 MiB counted on the wire and after decoding; URL 2 KiB; headers 16 KiB each way; 10 s wall per request including redirects. Budgets count IPC copies, decoded bytes, retained abort timers and error notices, not just payload. Aborts cancel timers outright (no retained closures: the radio slice's flood lesson). Overload reporting is coalesced: one notice plus a counter per episode.
-- Fail closed: any block, error, timeout, network loss, bridge restart or revoke is an ordinary Wi-Fi/socket error to the firmware (`blocked | timeout | tls | dns | no-network | revoked`, the existing NetErrorCode map), a Real-blocked/error badge in the UI, and never a simulated response. Failed mutations are never auto-replayed; the firmware sees the failure and decides. Run-local counters cannot reset the per-project budget.
-- Secrets: the bridge never reads project files, env vars, tokens or safeStorage; grant credentials live in bridge memory for the session only; logs redact credentials in query strings, headers and error text (extend desktop/redact.cjs to query parameters); request/response bodies are never stored; the UI request list shows time, origin, method, status, bytes only.
+- DNS: validate the whole answer set; one bad address fails the lookup; deny every non-global and special-use class including IPv4-mapped, 6to4, NAT64 and other embedded forms, CGNAT, link-local (cloud metadata), and zone ids. Pin the connected peer; keep the original host for SNI and the certificate check; re-resolve and re-validate on every reconnect; follow at most 3 redirects manually with full re-validation per hop; a redirect never upgrades a method past its grant. (The design's credentialed-redirect rule is moot in v1: no request carries credentials.)
+- TLS: per section 4.
+- No ambient authority: no proxy env, no PAC, no OS cookie jar, no OS client certificates; the bridge builds a fixed header set plus the firmware allowlist in section 4.
+- Budgets (design 4.5 numbers, implemented in slice 1): 4 active requests globally, 2 per board, 60/min per project with burst 10; body 256 KiB; response 1 MiB wire and decoded; URL 2 KiB; headers 16 KiB each way; 10 s wall per request including redirects. Budgets count IPC copies, decoded bytes, retained abort timers and error notices. Aborts cancel timers outright (no retained closures: the radio slice's flood lesson). Overload reporting is coalesced: one notice plus a counter per episode.
+- Fail closed: any block, error, timeout, network loss, bridge restart or revoke is an ordinary Wi-Fi/socket error to the firmware (`blocked | timeout | tls | dns | no-network | revoked`, the existing NetErrorCode map), a Real-blocked/error badge in the UI, and never a simulated response. Failed mutations are never auto-replayed. Run-local counters cannot reset the per-project budget.
+- Secrets: the bridge never reads project files, env vars, tokens or safeStorage; there are no grant credentials in v1 at all; logs redact query strings and the fixed header set carries nothing to redact (extend desktop/redact.cjs to query parameters); request/response bodies are never stored; the UI request list shows time, origin, method, status, bytes only.
 
-## 6. BLE (v1.2 after Wi-Fi v1 lands; central only)
+## 6. BLE: explicitly DEFERRED (owner-visible: unfinished)
 
-Browser reality (checked 2026-11-29): Web Bluetooth is Chromium-only - Chrome 56+ and Edge/Opera/Samsung Internet on desktop and Android support it; Safari (macOS and iOS, through Technology Preview) and Firefox (all versions) do not (caniuse.com/web-bluetooth; MDN calls it experimental and not Baseline). Chrome on iOS is WebKit, so no. In practice: BLE-real reaches Chromium users only; Safari and Firefox users get simulated BLE with a visible badge, never a silent fallback.
+Security's verdict: as planned, BLE connects no usable app-side circuit input, so it needs either a first useful device-to-circuit read/write path with exact characteristic operation grants and numeric budgets before approval, or an explicit deferral. **This plan defers BLE.** Honest statement for the owner: real BLE is unfinished and is not part of v1; it returns only when the device-to-circuit path below is specified and approved.
 
-- Role: central/GATT client only, matching what Web Bluetooth and noble expose. No peripheral/advertiser mode, no raw HCI, no OS-wide pairing privilege, no background scan, no silent reconnect in v1.2.
-- Chooser: the browser's own device picker, always from an explicit user gesture; never auto-select the first or a name-matched device; firmware cannot trigger or bypass the chooser.
-- Grants: per device (stable device identity as the browser gives it), exact services and characteristics, and the allowed operations (read/write/notify); writes and pairing are a separately disclosed scope. A saved mode preference is not a device grant; each session re-grants.
-- Hostile input: device names, advertising data and GATT bytes are untrusted content - length-bounded, validated, never trusted as identifiers beyond the session.
-- Bounds: scan duration and result count, connection count, GATT attribute lengths, notification rate and queues, retry counts, and every retained callback are all bounded with exact numbers in the implementation plan; revoke/stop/project-close disconnects and removes listeners immediately.
-- Data honesty: real device data never degrades to simulated inside an active Real run; a real disconnect is a Real-blocked/error state until the user explicitly switches.
+What deferral means concretely:
+- No BLE code is requested or built in this plan. The BLE ledger row (mcu-ble-host-adapter-design-only) stays open.
+- Before any BLE approval, a later plan must define: the first useful device-to-circuit path (which circuit input a real peripheral feeds, e.g. a real sensor characteristic driving an analog input node), the exact per-characteristic operation grants (read/write/notify per characteristic UUID, writes as a separately disclosed scope) with numeric budgets (connection count, notification rate, attribute byte caps, retry counts), and the wrapper gate that enforces the per-characteristic/write scope on every GATT call.
+- Electron needs its own chooser handler (`select-bluetooth-device`) for any desktop BLE; recorded here so it is not lost.
+- Browser reality (checked 2026-11-29, unchanged): Web Bluetooth is Chromium-only (Chrome 56+/Edge/Opera/Samsung Internet; caniuse.com/web-bluetooth; MDN: experimental, not Baseline); Safari and Firefox have none; Chrome on iOS is WebKit. Revision 1's over-broad claim that browsers cannot reach Bluetooth is corrected in section 1.
+- Firmware honesty stands: NimBLE/Bluedroid central and advertiser APIs keep refusing loudly; the simulated BLE badge stays accurate.
 
-Honest limit (owner-visible): the host adapter is a central/GATT bridge, not an emulated ESP32 RF controller. Firmware NimBLE/Bluedroid calls cannot drive the host radio as the ESP32's own controller. Section 7 states exactly which firmware APIs reach real in v1.
+## 7. Lifecycle (bridge-enforced; renderer messages are claims)
 
-## 7. Honesty: which firmware APIs reach real
+Security's point: hidden/project-close/Stop come from the renderer and cannot be trusted. The enforcement lives in the bridge:
 
-| Firmware API | v1 (Wi-Fi) | v1.2 (BLE) |
+- **Renewable lease**: the authenticated session holds a lease that must be renewed by an explicit message every 30 s. If no renewal arrives within 90 s (hidden tab throttles timers; dead page sends nothing), the bridge revokes the session on its own: grants cleared, in-flight requests aborted, timers cancelled, socket closed. No renderer cooperation needed.
+- **Max grant lifetime**: 8 h absolute per bridge run regardless of renewals; after it, the session dies and re-consent is required.
+- **Authenticated-disconnect cleanup**: socket close = session end (section 4): abort all, revoke all, cancel all timers.
+- **Renderer signals are hints only**: project-close / Stop / hidden messages trigger the same cleanup EARLY; if they never arrive, the lease and disconnect rules above still fire. The 5-minute hidden auto-revoke stays (implemented in slice 1's GrantRegistry) as a renderer hint with the lease as the backstop.
+- **Firmware timeout / board stop**: when firmware's own timeout fires or the board stops, the renderer sends a cancel; the bridge cancels the transport (socket destroyed, timers cancelled) and SUPPRESSES late delivery: a response arriving after cancel is discarded bridge-side and never reaches the firmware or the event log.
+- **Timestamps**: `net-done` carries the existing virtual `tMs` AND a separate `tRealMs` (real elapsed wall time). The radio engine clock stays virtual; docs and the mode badge tooltip keep saying that firmware `millis()` sees virtual time and a slow real response can outlive a firmware timeout. A real session is never deterministic and never replayable.
+
+## 8. Honesty: which firmware APIs reach real
+
+| Firmware API | v1 (Wi-Fi) | BLE |
 |---|---|---|
 | HTTPClient GET/HEAD to allowlisted https origins | Real via bridge; everything else Real-blocked | - |
 | HTTPClient mutating methods | Real only with the separate per-origin mutate grant | - |
+| Any credentialed request | Refused loudly in v1 (credential-free) | - |
 | WiFiClient raw sockets, UDP, servers, mDNS | Refused loudly (`blocked`), documented as out of scope | - |
 | MQTT | Not in v1 (refused `blocked`, documented) | - |
-| NimBLE/Bluedroid central APIs | - | Refused loudly in v1.2: no firmware path to the host radio exists; app-side central scenarios (a real BLE peripheral presented as a circuit input) are a separate later slice |
-| NimBLE/Bluedroid advertiser APIs | - | Refused loudly (host adapters cannot advertise as the ESP32) |
+| NimBLE/Bluedroid central APIs | - | Refused loudly; BLE deferred (section 6) |
+| NimBLE/Bluedroid advertiser APIs | - | Refused loudly; host adapters cannot advertise as the ESP32 |
 
-Simulation vs wall-clock: simulated `net-done` events complete on virtual time; real brokered requests complete in real time. The completion is stamped with real elapsed time, the radio engine clock stays virtual, and the doc and UI say so: firmware using `millis()` for network timeouts sees virtual time, so a slow real response can outlive a firmware timeout. That mismatch is inherent to mixing a virtual CPU clock with a real network and is shown on the mode badge tooltip. A real session is never deterministic and never replayable. A successful OS chooser or consent prompt is not proof the firmware wiring works; only the end-to-end firmware-to-response test is.
+A successful consent prompt is not proof the firmware wiring works; only the end-to-end firmware-to-response test is.
 
-## 8. Slices and test plan (tests first, per design section 6)
+## 9. Slices and test plan (tests first, per design section 6)
 
-1. **Shared policy engine** (pure TS, no I/O): URL/IP canonicalization, every denied address class including embedded forms, allowlist and grant model, budget counters. Negative tests for every class; mutation checks per rule. No network use anywhere; nothing can enable it.
-2. **Bridge skeleton + IPC**: loopback bind, Host/Origin/token checks (positive and negative for each), malformed-message fuzz, no state-changing GET, static-route bypass attempts, token lifecycle. Injected fake transport; no real socket.
-3. **Real transport**: pinned-peer HTTPS with OS trust, manual redirect chain, reconnect re-validation, decompression bomb cut, abort/revoke/timer-cancel floods. Tests drive a controllable resolver and a local TLS server through the transport's injected seams (the policy denies private addresses, so test fixtures inject the resolver/policy at the seam, never by weakening the engine).
-4. **Consent and grants**: terminal prompt flow, grant binding to session/project/board/run, expiry (revoke, project close, quit, 5-minute hidden), GET-only default, mutate lines, grant-from-renderer ignored.
-5. **Firmware wiring**: the async net hook answers HTTPClient through the radio engine; end-to-end firmware -> broker -> fake transport -> response; fail-closed cases (a) network loss, (b) revoke, (c) bridge restart, each proving no request leaves, firmware gets an error, UI shows Real-blocked/error, and no simulated data is returned; plus the start-up test (no bridge or no grant -> run starts Simulated and says so).
-6. **BLE v1.2**: Web Bluetooth behind the same mode flag, chooser/gesture rules, hostile-input bounds, notification flood, disconnect/revoke cleanup. Linux headless proves none of the real adapter behaviour; see section 9.
-7. **Enable switch**: the mode flag keeps refusing 'real' and the web build ships no bridge client until Security's written approval of the exact implementation SHA. Approval flips one constant plus its tests.
+1. **Shared policy engine** (pure TS, no I/O): DONE - pushed p0/net-policy-engine-v1 @ f39cca92dae7d895702c2d481e86cf0afe6b011c, 24 tests, mutation-checked, gates green, in review.
+2. **Bridge skeleton + same-origin serving + IPC**: loopback bind, static app serving, Host/Origin checks (positive and negative for each), first-message token auth, one-connection binding, unauthenticated-socket/header/auth-deadline bounds, WS frame/message/rate caps, malformed-message fuzz, no state-changing GET, static-route bypass attempts, token rotation/revoke/disconnect cleanup, lease expiry without renderer cooperation. Injected fake transport; no real outbound socket.
+3. **Real transport**: pinned-peer HTTPS with the section-4 TLS behaviour, manual redirect chain, reconnect re-validation, decode caps (bytes + ratio), abort/revoke/timer-cancel floods, late-delivery suppression, tRealMs stamping. Tests drive a controllable resolver and a local TLS server through injected seams (policy denies private addresses, so fixtures inject at the seam, never by weakening the engine).
+4. **Consent and grants**: terminal prompt flow with caps/dedupe/rate-limit/timeout-deny/TTY-only/EOF rules, ANSI-escaped prompt fields, run/project identity shown, grant binding to session/project/board/run, lease + 8 h max lifetime + disconnect revocation, GET-only default, mutate lines, grant-from-renderer ignored.
+5. **Firmware wiring**: the async net hook answers HTTPClient through the radio engine; end-to-end firmware -> broker -> fake transport -> response; fail-closed cases (a) network loss, (b) revoke, (c) bridge restart, (d) firmware timeout with late real response (suppressed), each proving no request leaves, firmware gets an error, UI shows Real-blocked/error, and no simulated data is returned; plus the start-up test (no bridge or no grant -> run starts Simulated and says so).
+6. **BLE**: REMOVED from this plan (deferred, section 6).
+7. **Enable switch**: the mode flag keeps refusing 'real' and the build ships no bridge client until Security's written approval of the exact implementation SHA. Approval flips one constant plus its tests.
 
 Every slice is its own branch, gates green on the pushed sha, reported with the sha.
 
-## 9. What cannot be verified on Linux headless
+## 10. What cannot be verified on Linux headless
 
 - Windows and macOS anything; real Electron. All stay UNVERIFIED until a person runs them, with the usual manual result table.
-- The Web Bluetooth chooser, permission flow and adapter behaviour (needs desktop Chrome with a real adapter; a Mac and a Windows machine per the BLE design note's open question 1).
-- Safari and Firefox behaviour (no Web Bluetooth exists to test; the badge path is all that can be checked, in a real browser).
-- Chrome Private Network Access enforcement against the loopback bridge from a public origin.
-- Real BLE devices, real captive networks, OS trust-store differences, and the terminal consent UX on a real desktop.
+- The bridge's terminal consent UX on a real desktop (TTY detection, prompt rendering, escaping) - the logic is testable headless with a pty, the human side is not.
+- Chrome Private Network Access / Local Network Access: not exercised by v1 (no public-to-loopback path exists); if a future hosted-page version is proposed, PNA/LNA behaviour on real Chrome is a RELEASE BLOCKER for that version and must be measured before approval.
+- BLE chooser, permission flow, adapter behaviour, real devices: deferred with BLE itself (section 6).
+- Real captive networks, enterprise CA environments (not honoured in v1, section 4), and OS trust-store differences.
 
-## 10. What can go wrong (top items; full threat list lives with the implementation)
+## 11. What can go wrong (top items; full threat list lives with the implementation)
 
-- Token leak: any local process holding the token can use the bridge within granted scope for the session. Mitigated by per-run tokens, terminal-only grant minting, immediate revoke, and the allowlist capping blast radius. Not mitigated: a malicious local process with user-level rights is outside this threat model (same as the approved design's process-separation statement).
-- A hostile web page probes the bridge: rejected by the Host and Origin checks, then by the token; PNA behaviour is the open risk in section 4.
-- Consent fatigue: a user trained to type y. Mitigated by per-origin lines and the mutate methods each needing their own line; not fully solvable.
+- Token leak: the token is the session authority; any local process holding it can bind the one allowed connection and use granted scope. Mitigated by: paste-only (no file), terminal-only grant minting, one-connection binding, lease + disconnect revocation, `rotate`/`revoke`, allowlist-capped blast radius. Not mitigated: a malicious local process with user-level rights is outside this threat model (same as the approved design's process-separation statement).
+- A hostile page on the same machine probes the bridge: rejected by Host and Origin checks, then first-message token auth, then one-connection binding; the unauthenticated surface is byte-, count- and time-capped.
+- Consent fatigue: a user trained to type y. Mitigated by per-origin lines, per-method mutate lines, prompt rate-limiting that prefers refusal over queueing, and timeout-deny; not fully solvable.
 - Bridge distribution: v1 runs from source (the repo) or a versioned npm package; binary signing is out of scope for v1 and flagged.
 - Simulated data masquerading as real: prevented structurally (no simulated response can be produced on the Real path) and by the accuracy labels (simulated is never a real-device measurement).
