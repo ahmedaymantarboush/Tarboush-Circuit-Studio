@@ -623,6 +623,28 @@
       "evidence": "docs/notes/xtensa-peripheral-map.md",
       "nextStep": "Route validated worker serial chunks to the serial monitor per board and source, with a test through createPinWorkerHandler and AsyncEsp32Runner. Until then the counters keep the loss visible.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-annotated-assignment-silent-zero",
+      "area": "firmware",
+      "summary": "MicroPython annotated assignment `c: int = 5` is not translated: print(c) prints 0 with no notice (Python prints 5). Found while probing nested defs; not changed here.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Rewrite `name: type = value` to `name = value` (and drop a bare `name: type`) in the MicroPython translator, with tests from python3 output.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-nested-def-unlifted-shapes-silent",
+      "area": "firmware",
+      "summary": "MicroPython def-inside-def shapes that are not lifted run the old way and are silently wrong: an inner def that calls a sibling inner def (a() prints 1, Python 2), an inner def passed as a value (list(map(g, [1, 2])) prints 1, Python [2, 3]), a def two levels down (h inside g prints 1, Python 2). A default that names an outer variable is left unlifted and is right.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Lift sibling calls (pass the union of captured names), then treat an inner def used as a value as a closure object; until then make these shapes raise a Sim notice.",
+      "added": "2026-11-29"
     }
   ]
 }
