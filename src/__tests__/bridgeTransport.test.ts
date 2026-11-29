@@ -55,29 +55,48 @@ describe('TLS trust (real handshakes)', () => {
   });
 
   it('env-proof child: NODE_EXTRA_CA_CERTS, system-CA flags and NODE_TLS_REJECT_UNAUTHORIZED=0 add no trust and disable nothing', async () => {
-    const srv = await tlsServer(`${DIR}/evil.pem`, `${DIR}/evil.key`, (s) => s.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n'));
-    const port = (srv.address() as net.AddressInfo).port;
-    const childSrc = `
-      const tls = require('node:tls'); const net = require('node:net');
-      const ctx = tls.createSecureContext({ ca: tls.rootCertificates });
-      const s = tls.connect({ socket: net.connect(${port}, '127.0.0.1'), servername: 'a.example.com', secureContext: ctx, rejectUnauthorized: true, minVersion: 'TLSv1.2' });
-      s.on('secureConnect', () => { console.log('CONNECTED'); process.exit(0); });
-      s.on('error', () => { console.log('REFUSED'); process.exit(1); });
+    // The TLS fixture server runs in its OWN child process: spawnSync blocks the parent's event
+    // loop, so a server hosted here could never answer the handshake and every child would hang.
+    const srvSrc = `
+      const tls = require('node:tls'); const fs = require('node:fs');
+      const srv = tls.createServer({ cert: fs.readFileSync('${DIR}/evil.pem'), key: fs.readFileSync('${DIR}/evil.key') },
+        (s) => s.end('HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n'));
+      srv.listen(0, '127.0.0.1', () => console.log(srv.address().port));
     `;
-    fs.writeFileSync(`${DIR}/child.cjs`, childSrc);
-    for (const env of [
-      { NODE_EXTRA_CA_CERTS: `${DIR}/evil-ca.pem` },
-      { NODE_TLS_REJECT_UNAUTHORIZED: '0' },
-      { NODE_EXTRA_CA_CERTS: `${DIR}/evil-ca.pem`, NODE_TLS_REJECT_UNAUTHORIZED: '0', NODE_OPTIONS: '--use-system-ca' },
-    ]) {
-      const r = cp.spawnSync(process.execPath, [`${DIR}/child.cjs`], { env: { ...process.env, ...env }, encoding: 'utf8' });
-      expect(r.stdout.trim(), JSON.stringify(env)).toBe('REFUSED');
-      expect(r.status, JSON.stringify(env)).toBe(1);
+    fs.writeFileSync(`${DIR}/server-child.cjs`, srvSrc);
+    const srvChild = cp.spawn(process.execPath, [`${DIR}/server-child.cjs`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const port = await new Promise<number>((resolve, reject) => {
+      let buf = '';
+      srvChild.stdout.on('data', (d) => { buf += d; const n = parseInt(buf, 10); if (n > 0) resolve(n); });
+      srvChild.on('exit', (c) => reject(new Error('server child exited early rc=' + c)));
+      setTimeout(() => reject(new Error('server child never listened')), 10000);
+    });
+    try {
+      const childSrc = `
+        const tls = require('node:tls'); const net = require('node:net');
+        const ctx = tls.createSecureContext({ ca: tls.rootCertificates });
+        const s = tls.connect({ socket: net.connect(${port}, '127.0.0.1'), servername: 'a.example.com', secureContext: ctx, rejectUnauthorized: true, minVersion: 'TLSv1.2' });
+        s.on('secureConnect', () => { console.log('CONNECTED'); process.exit(0); });
+        s.on('error', () => { console.log('REFUSED'); process.exit(1); });
+      `;
+      fs.writeFileSync(`${DIR}/child.cjs`, childSrc);
+      for (const env of [
+        { NODE_EXTRA_CA_CERTS: `${DIR}/evil-ca.pem` },
+        { NODE_TLS_REJECT_UNAUTHORIZED: '0' },
+        { NODE_EXTRA_CA_CERTS: `${DIR}/evil-ca.pem`, NODE_TLS_REJECT_UNAUTHORIZED: '0', NODE_OPTIONS: '--use-system-ca' },
+      ]) {
+        const r = cp.spawnSync(process.execPath, [`${DIR}/child.cjs`], { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 20000 }); // timeout: a regression must fail, not hang the suite
+        expect(r.error, JSON.stringify(env)).toBeUndefined();
+        expect(r.stdout.trim(), JSON.stringify(env)).toBe('REFUSED');
+        expect(r.status, JSON.stringify(env)).toBe(1);
+      }
+      // Control: explicitly trusting the CA DOES connect, proving the fixture is sound.
+      const ctl = cp.spawnSync(process.execPath, ['-e', childSrc.replace('tls.rootCertificates', `require('node:fs').readFileSync('${DIR}/evil-ca.pem')`)], { encoding: 'utf8', timeout: 20000 });
+      expect(ctl.error).toBeUndefined();
+      expect(ctl.stdout.trim()).toBe('CONNECTED');
+    } finally {
+      srvChild.kill();
     }
-    // Control: explicitly trusting the CA DOES connect, proving the fixture is sound.
-    const ctl = cp.spawnSync(process.execPath, ['-e', childSrc.replace('tls.rootCertificates', `require('node:fs').readFileSync('${DIR}/evil-ca.pem')`)], { encoding: 'utf8' });
-    expect(ctl.stdout.trim()).toBe('CONNECTED');
-    srv.close();
   });
 
   it('pinned Node check accepts v22 and refuses anything else', () => {
