@@ -31,3 +31,4 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 | C++ reference parameters bound to a dereference (`f(*p)`, `f(*(p+1))`) are silently a copy: a write in the function does not reach the pointed-to element, and no notice is shown (a variable, `a[i]`, `p[i]`, `s.m` are bound to the caller's slot). Not checked on a real board | src/simulation/cPythonRuntime.ts, src/__tests__/refParams.test.ts |
 
 Windows and macOS behaviour is separate and also unverified until a person runs it.
+- MicroPython `in` with a call as its first operand (`len([1]) in [1]`) prints the call result, not True (ledger `fw-mpy-call-first-in-operand-silent`). A chain of two `in` operators as the first list-literal element drops the later elements (ledger `fw-mpy-chain-first-list-element-drops`).
