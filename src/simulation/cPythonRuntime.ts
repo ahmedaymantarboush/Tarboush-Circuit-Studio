@@ -623,6 +623,8 @@ function tokenizeC(code: string): Token[] {
       tokens.push({ type: 'id', value: id, line });
       continue;
     }
+    const three = code.slice(i, i + 3); // `===` / `!==` are the MicroPython `is` / `is not` (the translator writes them); C has no such operator
+    if (three === '===' || three === '!==') { tokens.push({ type: 'op', value: three, line }); i += 3; continue; }
     const two = code.slice(i, i + 2);
     if (twoCharOps.includes(two)) {
       tokens.push({ type: 'op', value: two, line });
@@ -1393,7 +1395,7 @@ class CParser {
 
   private parseEq(): ExprNode {
     let left = this.parseRel();
-    while (this.peek().value === '==' || this.peek().value === '!=') {
+    while (this.peek().value === '==' || this.peek().value === '!=' || this.peek().value === '===' || this.peek().value === '!==') {
       const op = this.next().value;
       left = { kind: 'bin', op, left, right: this.parseRel() };
     }
@@ -1932,7 +1934,8 @@ function rewriteNotAndChains(line: string): string {
     for (let i = 0; i < t.length; i++) {
       const c = t[i], n = t[i + 1];
       if (c === '\u0004' || c === '\u0005') { r.push({ at: i, len: 1 }); continue; } // `in` / `not in` (see expandIn)
-      if ((c === '=' || c === '!') && n === '=') { r.push({ at: i, len: 2 }); i++; }
+      if ((c === '=' || c === '!') && n === '=' && t[i + 2] === '=') { r.push({ at: i, len: 3 }); i += 2; }
+      else if ((c === '=' || c === '!') && n === '=') { r.push({ at: i, len: 2 }); i++; }
       else if (c === '<' || c === '>') { if (n === c) { i += t[i + 2] === '=' ? 2 : 1; continue; } if (n === '=') { r.push({ at: i, len: 2 }); i++; } else r.push({ at: i, len: 1 }); }
     }
     return r;
@@ -2369,7 +2372,7 @@ function liftNestedDefs(lines: string[]): string[] {
     const outerBody = lines.slice(i + 1, end).filter((_, o) => !inRegion(i + 1 + o));
     const outerNames = new Set<string>([...paramNames(m[2]), ...assigned(outerBody)]);
     // plan each inner def; give up on all of them when one is used other than by a direct call
-    const plans: Array<{ x: (typeof inner)[number]; to: string; caps: string[] }> = [];
+    const plans: Array<{ x: (typeof inner)[number]; to: string; caps: string[]; alias: Record<string, string> }> = [];
     for (const x of inner) {
       const body = lines.slice(x.at + 1, x.end);
       let to = `__${m[1]}_${x.name}`; while (taken.has(to)) to += '_';
@@ -2384,26 +2387,46 @@ function liftNestedDefs(lines: string[]): string[] {
       if (x.ps.includes('*')) ok = false; // *args and **kwargs: left as before
       // a default value is evaluated where the def stands, so one that names a variable of the outer def cannot move into the lifted header
       for (const d of x.ps.split(',')) { const dv = /=(.*)$/.exec(d); if (dv && [...pyBlankText(dv[1]).matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some((w) => outerNames.has(w[0]))) ok = false; }
-      plans.push({ x, to, caps });
+      plans.push({ x, to, caps, alias: {} });
     }
     const rewritten: string[] = [];
+    const liftedBodies: string[][] = [];
     if (ok) {
-      const rw = (l: string): string | false => { let cur: string | false = l; for (const pl of plans) { if (cur === false) break; cur = pyRewriteCalls(cur, pl.x.name, pl.to, pl.caps.join(', ')); } return cur; };
-      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rw(lines[k]); if (r === false) ok = false; else rewritten.push(r); }
-      for (const pl of plans) if (ok) for (const o of plans) { for (const l of lines.slice(o.x.at + 1, o.x.end)) { if (o !== pl && new RegExp(`(?<![\\w.])${pl.x.name}(?!\\w)`).test(pyBlankText(l))) ok = false; } }
+      // a sibling that calls another sibling passes the references that one needs, so it takes them too (repeat until nothing is added: a calls b calls c)
+      const callsOf = (pl: (typeof plans)[number], o: (typeof plans)[number]): boolean => lines.slice(o.x.at + 1, o.x.end).some((l) => new RegExp(`(?<![\\w.])${pl.x.name}\\s*\\(`).test(pyBlankText(l)));
+      const ownOf = (o: (typeof plans)[number]): Set<string> => new Set<string>([...paramNames(o.x.ps), ...assigned(lines.slice(o.x.at + 1, o.x.end))]);
+      // a def whose own local (or parameter) has the name of a sibling is using that name as a variable there, not calling the sibling
+      const callsReal = (pl: (typeof plans)[number], o: (typeof plans)[number]): boolean => o !== pl && !ownOf(o).has(pl.x.name) && callsOf(pl, o);
+      // a sibling that calls another sibling passes the references that one needs, so it takes them too (repeat until nothing is added: a calls b calls c).
+      // When its own local has the name of a reference the callee needs, it takes the OUTER variable under a hidden name and passes that on.
+      for (let grew = true; grew && ok; ) {
+        grew = false;
+        for (const o of plans) for (const pl of plans) {
+          if (!callsReal(pl, o)) continue;
+          const ownO = ownOf(o);
+          for (const c of pl.caps) if (!o.caps.includes(c)) { o.caps.push(c); if (ownO.has(c)) o.alias[c] = `__cap_${o.to}_${c}`; grew = true; }
+        }
+      }
+      const extraFor = (o: (typeof plans)[number] | undefined, pl: (typeof plans)[number]): string => pl.caps.map((c) => (o ? o.alias[c] ?? c : c)).join(', ');
+      const rwFor = (o: (typeof plans)[number] | undefined, l: string): string | false => {
+        let cur: string | false = l;
+        const shadow = o ? ownOf(o) : new Set<string>();
+        for (const pl of plans) { if (cur === false) break; if (shadow.has(pl.x.name)) continue; cur = pyRewriteCalls(cur, pl.x.name, pl.to, extraFor(o, pl)); }
+        return cur;
+      };
+      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rwFor(undefined, lines[k]); if (r === false) ok = false; else rewritten.push(r); }
+      // inside a lifted body a call to the def itself or to a sibling is rewritten the same way; any other use of a sibling's name (passed as a value) leaves everything unchanged
+      for (const pl of plans) if (ok) { const bl: string[] = []; for (const l of lines.slice(pl.x.at + 1, pl.x.end)) { const r = rwFor(pl, l); if (r === false) { ok = false; break; } bl.push(r); } liftedBodies.push(bl); }
     }
     if (!ok) { for (let k = i; k < end; k++) out.push(lines[k]); i = end; continue; }
     out.push(lines[i]);
     for (const r of rewritten) out.push(r);
-    for (const pl of plans) {
+    plans.forEach((pl, n) => {
       const own = pl.x.ps.trim() ? pl.x.ps.split(',').map((p) => p.trim()).filter(Boolean) : [];
-      const params = [...pl.caps.map((c) => `&${c}`), ...own].join(', ');
+      const params = [...pl.caps.map((c) => `&${pl.alias[c] ?? c}`), ...own].join(', ');
       out.push(`${' '.repeat(od)}def ${pl.to}(${params}):`);
-      for (const l of lines.slice(pl.x.at + 1, pl.x.end)) {
-        const rr = pyRewriteCalls(l, pl.x.name, pl.to, pl.caps.join(', ')); // a call to itself (recursion) passes the same references on
-        out.push(rr === false ? l : rr);
-      }
-    }
+      for (const l of liftedBodies[n]) out.push(l);
+    });
     i = end;
   }
   return out;
@@ -2449,6 +2472,38 @@ function transpileMicroPythonToCLike(src: string): string {
       const before = rawLine.slice(0, hashIdx);
       const qCount = (before.match(/["']/g) ?? []).length;
       if (qCount % 2 === 0) rawLine = before;
+    }
+    { // annotated assignment: `c: int = 5` is `c = 5`, and a bare `c: int` declares nothing. Each `;` statement is read on its own.
+      const annOne = (st: string): string => {
+        const m = /^(\s*)([A-Za-z_][\w.]*)\s*:(?!=)\s*(.*)$/.exec(st);
+        if (!m) return st; // `else: y = 3` and other one-line compounds never arrive here: they are split into their own lines first
+        // the annotation runs to the first `=` outside brackets and quotes; it may hold names, dots, `|`, commas, brackets and quoted names
+        let d = 0, q = '', at = -1;
+        for (let k = 0; k < m[3].length; k++) {
+          const c = m[3][k];
+          if (q) { if (c === q) q = ''; continue; }
+          if (c === '"' || c === "'") q = c; else if (c === '[' || c === '(') d++; else if (c === ']' || c === ')') d--;
+          else if (c === '=' && d === 0 && m[3][k + 1] !== '=') { at = k; break; }
+        }
+        const ann = at < 0 ? m[3] : m[3].slice(0, at);
+        // the annotation is one or more `|` parts at top level; each part is a (dotted) name with an optional [...] of names, or a quoted name
+        const bits: string[] = []; { let dd = 0, from2 = 0, qq = ''; for (let k = 0; k < ann.length; k++) { const c = ann[k]; if (qq) { if (c === qq) qq = ''; continue; } if (c === '"' || c === "'") qq = c; else if (c === '[') dd++; else if (c === ']') dd--; else if (c === '|' && dd === 0) { bits.push(ann.slice(from2, k)); from2 = k + 1; } } bits.push(ann.slice(from2)); }
+        const atom = /^\s*(?:[A-Za-z_][\w.]*(?:\[[\w.\[\], |"']*\])?|"[^"]*"|'[^']*')\s*$/;
+        if (!bits.every((b) => atom.test(b))) return st;
+        return at < 0 ? '' : `${m[1]}${m[2]} = ${m[3].slice(at + 1).trim()}`;
+      };
+      if (rawLine.includes(':')) {
+        const segs: string[] = []; let d = 0, q = '', from = 0;
+        for (let k = 0; k < rawLine.length; k++) {
+          const c = rawLine[k];
+          if (q) { if (c === q) q = ''; continue; }
+          if (c === '"' || c === "'") q = c; else if (c === '[' || c === '(' || c === '{') d++; else if (c === ']' || c === ')' || c === '}') d--;
+          else if (c === ';' && d === 0) { segs.push(rawLine.slice(from, k)); from = k + 1; }
+        }
+        segs.push(rawLine.slice(from));
+        const outSegs = segs.map((x, n) => (n === 0 ? annOne(x) : annOne(x.replace(/^\s*/, ''))));
+        if (outSegs.some((x, n) => x !== segs[n])) rawLine = outSegs.filter((x) => x.trim() !== '').join('; ');
+      }
     }
     const fnm = /^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$/.exec(rewritePyOps(rawLine.trim()));
     if (fnm && looksFloat(fnm[2])) floatNames.add(fnm[1]);
@@ -2541,8 +2596,8 @@ function transpileMicroPythonToCLike(src: string): string {
     // keyword mapping touches code only, never the text inside a string literal
     let line = mapOutsideStrings(inSrc, (code) => code
       .replace(/\bNone\b/g, '__None')
-      .replace(/\bis\s+not\b/g, '!=')
-      .replace(/\bis\b/g, '==')
+      .replace(/\bis\s+not\b/g, '!==')
+      .replace(/\bis\b/g, '===')
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
       .replace(/\bnot\s+/g, '\u0002'));
@@ -5270,6 +5325,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.op === '||') return this.truthy(this.evalExpr(expr.left, scope)) || this.truthy(this.evalExpr(expr.right, scope)) ? 1 : 0;
         let l = this.evalExpr(expr.left, scope);
         let r = this.evalExpr(expr.right, scope);
+        if (expr.op === '===' || expr.op === '!==') { // Python `is` / `is not`: a bool is never the int 1 or 0, and a list is only itself
+          const same = typeof l === 'boolean' || typeof r === 'boolean' ? typeof l === typeof r && l === r : Array.isArray(l) || Array.isArray(r) ? l === r : charEq(l, r);
+          return this.pyb((expr.op === '===') === same);
+        }
         if (['<', '<=', '>', '>=', '==', '!='].includes(expr.op)) {
           // usual arithmetic conversions: a signed operand compared with an unsigned one is converted to unsigned
           const u = this.unsignedOperands(expr, l, r, scope);
@@ -6007,6 +6066,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === '__list') { if (args.length > MAX_PY_LIST) return this.listFull('literal', mkList([])); return mkList(args.slice()); }
       if (name === '__listrep') {
         return this.repeatList(args[0] as any[], Number(args[1]));
+      }
+      if ((name === 'max' || name === 'min') && ((args.length === 1 && isPyList(args[0])) || args.length >= 2)) {
+        const items: any[] = args.length === 1 ? args[0] : args;
+        if (items.length && items.some((e: any) => typeof e === 'boolean') && items.every((e: any) => typeof e === 'boolean' || typeof e === 'number')) { // Python keeps the operand itself (max(True, False) is True) and the first of equal ones
+          return items.reduce((a: any, b: any) => (name === 'max' ? Number(b) > Number(a) : Number(b) < Number(a)) ? b : a);
+        }
       }
       if ((name === 'max' || name === 'min') && args.length === 1 && isPyList(args[0])) {
         const l = args[0];

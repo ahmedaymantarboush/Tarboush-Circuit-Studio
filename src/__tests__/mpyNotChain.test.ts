@@ -32,4 +32,5 @@ describe('not and chained comparisons', () => {
   it("operators inside string literals are text", () => pr("print(\"a<b\" == \"a<b\" < \"z\")\nprint(\"1<2<3\" == \"1<2<3\")\nprint(\"not\" < \"nov\" < \"zzz\")", ["True", "True", "True"]));
   it("a chain next to a conditional expression", () => pr("x = 1 if 1 < 2 < 3 else 0\nprint(x)\ny = 5 if 3 < 2 < 1 else 7\nprint(y)", ["1", "7"]));
   it("nested groups, not in brackets and an assert", () => pr("print((1 < 2 < 3) == True)\nprint(not (1 < 2 < 3))\nprint([(1 < 2) < 3, (2 > 1 > 0)])\nassert 1 < 2 < 3\nprint(\"ok\")", ["True", "False", "[True, True]", "ok"]));
+  it("a chain in a ternary assignment (a passing assert is not rewritten)", () => pr("x = 7\ny = 1 if 0 < x < 5 else 2\nprint(y)\nx = 3\ny = 1 if 0 < x < 5 else 2\nprint(y)\nz = 5 if x > 1 and 0 < x < 5 else 6\nprint(z)\nassert 0 < x < 5\nprint(9)", ["2", "1", "5", "9"]));
 });
