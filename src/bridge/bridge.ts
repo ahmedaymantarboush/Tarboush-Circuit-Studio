@@ -44,6 +44,9 @@ export interface BridgeOptions {
   authDeadlineMs?: number;
   leaseExpiryMs?: number;
   maxSessionMs?: number;
+  promptTimeoutMs?: number;
+  promptWindowMs?: number;
+  maxPromptsPerMin?: number;
 }
 
 export interface Bridge {
@@ -73,6 +76,11 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   const authDeadlineMs = opts.authDeadlineMs ?? BRIDGE_LIMITS.authDeadlineMs;
   const leaseExpiryMs = opts.leaseExpiryMs ?? BRIDGE_LIMITS.leaseExpiryMs;
   const maxSessionMs = opts.maxSessionMs ?? BRIDGE_LIMITS.maxSessionMs;
+  const promptTimeoutMs = opts.promptTimeoutMs ?? BRIDGE_LIMITS.promptTimeoutMs;
+  const promptWindowMs = opts.promptWindowMs ?? 60000;
+  const maxPromptsPerMin = opts.maxPromptsPerMin ?? BRIDGE_LIMITS.maxPromptsPerMin;
+  const runId = opts.runId ?? 'run';
+  const projectId = opts.projectId ?? 'project';
 
   const preUpgrade = new Set<net.Socket>();
   const conns = new Set<Conn>();
@@ -113,7 +121,8 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`); } catch { /* gone */ }
   };
 
-  server.on('upgrade', (req, socket, head) => {
+  server.on('upgrade', (req, rawSocket, head) => {
+    const socket = rawSocket as net.Socket;
     headersDone(socket);
     const port = (server.address() as net.AddressInfo).port;
     if (head && head.length > 0) { refuse(socket, 400, 'Bad Request'); return; }
@@ -145,11 +154,48 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
 
   function kill(conn: Conn) { try { conn.socket.destroy(); } catch { /* gone */ } cleanup(conn); }
 
+  // ---- consent prompt queue (plan rev 3 section 3: caps, dedupe, rate limit, timeout-deny) ----
+  interface PendingPrompt { key: string; waiters: Array<{ conn: Conn; id: number }>; timer: NodeJS.Timeout }
+  const prompts = new Map<string, PendingPrompt>();
+  const promptTimes: number[] = []; // bridge-wide new-prompt rate window
+
+  const replyConsent = (conn: Conn, id: number, decision: string) =>
+    sendFrame(conn, 1, Buffer.from(JSON.stringify({ type: 'consent-result', id, decision })));
+
+  function settlePrompt(key: string, decision: 'allow' | 'deny') {
+    const p = prompts.get(key);
+    if (!p) return;
+    prompts.delete(key);
+    clearTimeout(p.timer);
+    for (const w of p.waiters) if (!w.conn.dead) replyConsent(w.conn, w.id, decision);
+  }
+
+  function onConsentRequest(conn: Conn, id: unknown, origin: unknown, method: unknown) {
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || typeof origin !== 'string' || typeof method !== 'string') return;
+    // Outstanding cap per connection, COUNTING DUPLICATES: every waiter this connection holds.
+    let outstanding = 0;
+    for (const p of prompts.values()) for (const w of p.waiters) if (w.conn === conn) outstanding++;
+    if (outstanding >= BRIDGE_LIMITS.maxOutstandingConsent) { replyConsent(conn, id, 'blocked'); return; }
+    const key = `${origin}|${method}`;
+    const existing = prompts.get(key);
+    if (existing) { existing.waiters.push({ conn, id }); return; } // dedupe onto the open prompt
+    const t = now();
+    while (promptTimes.length > 0 && t - promptTimes[0] > promptWindowMs) promptTimes.shift();
+    if (promptTimes.length >= maxPromptsPerMin) { replyConsent(conn, id, 'blocked'); return; }
+    promptTimes.push(t);
+    const timer = setTimeout(() => settlePrompt(key, 'deny'), promptTimeoutMs); // default-deny on timeout
+    prompts.set(key, { key, waiters: [{ conn, id }], timer });
+    Promise.resolve(opts.consent.ask({ origin, method, runId, projectId }))
+      .then((d) => settlePrompt(key, d === 'allow' ? 'allow' : 'deny'))
+      .catch(() => settlePrompt(key, 'deny'));
+  }
+
   function cleanup(conn: Conn) {
     if (conn.dead) return;
     conn.dead = true;
     for (const t of conn.timers) clearTimeout(t);
     conn.timers.clear();
+    for (const p of prompts.values()) p.waiters = p.waiters.filter((w) => w.conn !== conn);
     conn.buf = Buffer.alloc(0);
     conn.fragData = Buffer.alloc(0);
     conn.msgTimes = [];
@@ -185,9 +231,10 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       sendFrame(conn, 1, Buffer.from(JSON.stringify({ type: 'authed' })));
       return;
     }
-    let msg: { type?: unknown };
+    let msg: { type?: unknown; id?: unknown; origin?: unknown; method?: unknown };
     try { msg = JSON.parse(text); } catch { return; } // malformed post-auth frame: ignore, never crash
     if (msg.type === 'renew') conn.lastRenew = now();
+    else if (msg.type === 'consent') onConsentRequest(conn, msg.id, msg.origin, msg.method);
   }
 
   function onData(conn: Conn, d: Buffer) {

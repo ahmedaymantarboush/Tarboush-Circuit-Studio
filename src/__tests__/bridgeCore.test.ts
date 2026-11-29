@@ -181,6 +181,103 @@ describe('first-message token auth', () => {
   });
 });
 
+/** Persistent server->client text-frame queue: parses every frame into a FIFO. */
+function msgQueue(socket: net.Socket) {
+  const frames: any[] = [];
+  const waiters: Array<(m: any) => void> = [];
+  let buf = Buffer.alloc(0);
+  socket.on('data', (d) => {
+    buf = Buffer.concat([buf, d]);
+    for (;;) {
+      if (buf.length < 2) return;
+      let len = buf[1] & 0x7f;
+      let off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      if (buf.length < off + len) return;
+      const msg = JSON.parse(buf.subarray(off, off + len).toString('utf8'));
+      buf = buf.subarray(off + len);
+      const w = waiters.shift();
+      if (w) w(msg); else frames.push(msg);
+    }
+  });
+  return { next: () => new Promise<any>((resolve, reject) => { const m = frames.shift(); if (m) resolve(m); else { waiters.push(resolve); setTimeout(() => reject(new Error('queue timeout')), 3000); } }) };
+}
+
+async function authedSocket(b: { port: number }) {
+  const s = await wsConnect(b.port, `http://127.0.0.1:${b.port}`);
+  const q = msgQueue(s);
+  s.write(textFrame(JSON.stringify({ type: 'auth', token: TOKEN })));
+  await q.next(); // {type:'authed'}
+  return { s, q };
+}
+
+describe('consent prompt queue (bridge-side, terminal prompter injected)', () => {
+  const consentReq = (id: number, origin: string, method = 'GET') => JSON.stringify({ type: 'consent', id, origin, method });
+
+  it('caps outstanding requests at 8 per connection, counting duplicates', async () => {
+    const b = await start({ consent: { ask: () => new Promise(() => {}) }, maxPromptsPerMin: 100 }); // isolate from the rate cap
+    const { s, q } = await authedSocket(b);
+    for (let i = 0; i < 8; i++) s.write(textFrame(consentReq(i, `https://a${i}.example.com`)));
+    s.write(textFrame(consentReq(8, 'https://a0.example.com'))); // 9th outstanding, a duplicate
+    const reply = await q.next();
+    expect(reply).toMatchObject({ type: 'consent-result', id: 8, decision: 'blocked' });
+    s.destroy();
+  });
+  it('dedupes an identical pending line onto the same prompt', async () => {
+    let asks = 0;
+    const b = await start({ consent: { ask: async () => { asks++; await new Promise((r) => setTimeout(r, 60)); return 'allow' as const; } } });
+    const { s, q } = await authedSocket(b);
+    s.write(textFrame(consentReq(1, 'https://dup.example.com')));
+    s.write(textFrame(consentReq(2, 'https://dup.example.com'))); // same (origin, method) while open
+    const r1 = await q.next();
+    const r2 = await q.next();
+    expect(asks).toBe(1);
+    expect([r1.decision, r2.decision]).toEqual(['allow', 'allow']);
+    expect(new Set([r1.id, r2.id])).toEqual(new Set([1, 2]));
+    s.destroy();
+  });
+  it('rate-limits new prompts to 4 per minute bridge-wide', async () => {
+    const b = await start({ consent: { ask: async () => 'deny' as const } });
+    const { s, q } = await authedSocket(b);
+    const decisions: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      s.write(textFrame(consentReq(i, `https://r${i}.example.com`)));
+      decisions.push((await q.next()).decision);
+    }
+    expect(decisions).toEqual(['deny', 'deny', 'deny', 'deny', 'blocked']);
+    s.destroy();
+  });
+  it('denies a prompt left unanswered past the timeout', async () => {
+    const b = await start({ consent: { ask: () => new Promise(() => {}) }, promptTimeoutMs: 120 });
+    const { s, q } = await authedSocket(b);
+    s.write(textFrame(consentReq(1, 'https://slow.example.com')));
+    const reply = await q.next();
+    expect(reply).toMatchObject({ id: 1, decision: 'deny' });
+    s.destroy();
+  });
+});
+
+describe('lease and session lifetime', () => {
+  it('revokes the session when no renewal arrives within the lease expiry', async () => {
+    const b = await start({ leaseExpiryMs: 250 });
+    const { s } = await authedSocket(b);
+    await closed(s);
+    expect(s.destroyed).toBe(true);
+  });
+  it('stays alive while renewals arrive, and dies at the absolute session ceiling', async () => {
+    const b = await start({ leaseExpiryMs: 400, maxSessionMs: 900 });
+    const { s } = await authedSocket(b);
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      expect(s.destroyed).toBe(false);
+      s.write(textFrame(JSON.stringify({ type: 'renew' })));
+    }
+    await closed(s); // renewals cannot push past maxSessionMs
+    expect(s.destroyed).toBe(true);
+  });
+});
+
 describe('wire limits', () => {
   it('closes on a frame over 64 KiB', async () => {
     const b = await start();
