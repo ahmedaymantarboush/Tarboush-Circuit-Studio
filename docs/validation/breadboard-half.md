@@ -5,7 +5,7 @@
 - Catalog kind: `breadboard-half`
 - Catalog name and part number: Half Breadboard (400 Tie-Points), BB-400.
 - Pins in the catalog: 64. The four rails TOP_PLUS, TOP_MINUS, BOT_PLUS, BOT_MINUS, and the 60 strips C01_AE to C30_AE (rows a to e of position 1 to 30) and C01_FJ to C30_FJ (rows f to j). Ids and geometry are in `src/parts/breadboardStrips.ts`.
-- Old pin ids ROW_1, ROW_5, ROW_10, ROW_15, ROW_20, ROW_25 are kept as aliases of C01_AE, C05_AE, C10_AE, C15_AE, C20_AE, C25_AE (the upper strip of the same position). The solver, the net builder, the exports, the canvas and the project loader all read the one resolver; a saved file is rewritten to the new ids when it is opened, with a notice listing each wire.
+- Old pin ids ROW_1, ROW_5, ROW_10, ROW_15, ROW_20, ROW_25 are kept as aliases of C01_AE, C05_AE, C10_AE, C15_AE, C20_AE, C25_AE (the upper strip of the same position). The solver, the net builder, the exports, the canvas and the project loader all read the one resolver; a saved file is rewritten to the new ids when it is opened, with a notice listing each wire. The autosaved draft, a project file, a folder and the demos go through the loader and show the notice. A project saved to browser storage (My projects) and loaded back, and a project object already in memory with old ids (an AI edit, a script), skip the loader and show no notice; the solver, nets, exports and canvas still resolve the old ids to the same strips.
 
 ## Accuracy label
 

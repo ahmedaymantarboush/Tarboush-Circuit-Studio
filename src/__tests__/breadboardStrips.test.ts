@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { getPinWorldXY } from '../components/CircuitCanvas';
 import { BB_H, BB_LEGACY_ALIAS, BB_POSITIONS, BB_RAIL_IDS, BB_W, bbStripId, canonicalBreadboardProject, canonicalBreadboardWires } from '../parts/breadboardStrips';
-import { normalizeTcsProject } from '../services/exportService';
+import { exportKicadNetlist, exportMarkdownReport, exportSchematicSvg, exportSpiceNetlist, normalizeTcsProject } from '../services/exportService';
+import { buildNets } from '../simulation/devices/factory';
 import { circuit, near, run, wire } from './golden/harness';
 
 const part = COMPONENT_CATALOG.find((c) => c.kind === 'breadboard-half')!;
@@ -120,5 +121,68 @@ describe('old pin ids: ROW_1, 5, 10, 15, 20, 25', () => {
   it('the legacy rail notice still fires for TOP/BOT rails wired on both and not joined', () => {
     const raw = { format: 'tarboush-project', version: 1, name: 'old', boards: [], components: [{ id: 'b', kind: 'breadboard-half', x: 0, y: 0 }, { id: 'r', kind: 'resistor', x: 0, y: 0 }], wires: [{ id: 'w1', from: { nodeId: 'b', pinId: 'TOP_PLUS' }, to: { nodeId: 'r', pinId: 'A' } }, { id: 'w2', from: { nodeId: 'b', pinId: 'BOT_PLUS' }, to: { nodeId: 'r', pinId: 'B' } }] };
     expect(normalizeTcsProject(raw).diagnostics.join(' ')).toMatch(/TOP_PLUS and BOT_PLUS are now independent rails/);
+  });
+});
+
+describe('property-name pin ids and repeated loads', () => {
+  it("pin ids that are Object.prototype names ('constructor', 'toString', '__proto__', 'hasOwnProperty') on a breadboard stay as they are", () => {
+    for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      const proj = { components: [{ id: 'b', kind: 'breadboard-half' }], wires: [wire('1', ['b', id], ['b', 'TOP_PLUS'])] };
+      expect(canonicalBreadboardWires(proj)[0].from.pinId, id).toBe(id);
+      expect(canonicalBreadboardProject(proj), id).toBe(proj);
+    }
+    const raw = { format: 'tarboush-project', version: 1, name: 'p', boards: [], components: [{ id: 'b', kind: 'breadboard-half', x: 0, y: 0 }], wires: [{ id: 'w', from: { nodeId: 'b', pinId: 'constructor' }, to: { nodeId: 'b', pinId: 'TOP_PLUS' } }] };
+    const out = normalizeTcsProject(raw);
+    expect((out.project.wires[0] as any).from.pinId).toBe('constructor');
+    expect(out.diagnostics.join(' ')).not.toMatch(/half breadboard/);
+  });
+  it('load three times: the first load adds one notice for the wire, the second and third add none and change nothing', () => {
+    const raw = { format: 'tarboush-project', version: 1, name: 'old', boards: [], components: [{ id: 'b', kind: 'breadboard-half', x: 0, y: 0 }, { id: 'r', kind: 'resistor', x: 0, y: 0 }], wires: [{ id: 'w1', from: { nodeId: 'b', pinId: 'ROW_20' }, to: { nodeId: 'r', pinId: 'A' } }] };
+    const one = normalizeTcsProject(JSON.parse(JSON.stringify(raw)));
+    expect(one.diagnostics.filter((d) => /half breadboard/.test(d))).toHaveLength(1);
+    const two = normalizeTcsProject(JSON.parse(JSON.stringify(one.project)));
+    const three = normalizeTcsProject(JSON.parse(JSON.stringify(two.project)));
+    expect(two.diagnostics.filter((d) => /half breadboard/.test(d))).toHaveLength(0);
+    expect(three.diagnostics.filter((d) => /half breadboard/.test(d))).toHaveLength(0);
+    expect(JSON.stringify(three.project.wires)).toBe(JSON.stringify(one.project.wires));
+  });
+});
+
+describe('old pin ids in the nets and in every export', () => {
+  const comps = [{ id: 'g', kind: 'power-gnd' }, { id: 'v', kind: 'power-5v', props: { voltage: 5 } }, { id: 'bb', kind: 'breadboard-half' }, { id: 'r', kind: 'resistor', props: { resistance: 1000 } }];
+  // 5 V -> board strip a ... strip b -> resistor -> GND. a and b name the same strip when they are ROW_5 / C05_AE.
+  const mk = (a: string, b: string) => circuit(comps, [wire('1', ['v', 'OUT'], ['bb', a]), wire('2', ['bb', b], ['r', 'A']), wire('3', ['r', 'B'], ['g', 'GND'])]);
+  const legacy = mk('ROW_5', 'C05_AE');
+  const canon = mk('C05_AE', 'C05_AE');
+  const other = mk('ROW_5', 'C06_AE');
+  const noDates = (s: string) => s.split('\n').filter((l) => !/Exported|Generated|date|time/i.test(l)).join('\n');
+  const tel = run(legacy, 3).tel as any;
+  it('buildNets: the source and the resistor are on one net only when ROW_5 is read as C05_AE; a lookup by either id gives that net', () => {
+    const nets = buildNets(legacy);
+    expect(nets('v', 'OUT')).toBe(nets('r', 'A'));
+    expect(nets('bb', 'ROW_5')).toBe(nets('bb', 'C05_AE'));
+    expect(nets('bb', 'ROW_5')).toBe(nets('v', 'OUT'));
+    expect(nets('bb', 'ROW_10')).not.toBe(nets('bb', 'C05_AE'));
+    const n2 = buildNets(other);
+    expect(n2('v', 'OUT')).not.toBe(n2('r', 'A'));
+  });
+  it('SPICE netlist: with ROW_5 it is the same as with C05_AE, and different from a different strip', () => {
+    expect(noDates(exportSpiceNetlist(legacy))).toBe(noDates(exportSpiceNetlist(canon)));
+    expect(noDates(exportSpiceNetlist(legacy))).not.toBe(noDates(exportSpiceNetlist(other)));
+  });
+  it('KiCad netlist: same as with C05_AE, and it names C05_AE, not ROW_5', () => {
+    const k = exportKicadNetlist(legacy);
+    expect(noDates(k)).toBe(noDates(exportKicadNetlist(canon)));
+    expect(noDates(k)).not.toBe(noDates(exportKicadNetlist(other)));
+    expect(k).not.toContain('ROW_5');
+  });
+  it('Markdown report (it lists parts and telemetry, not wires): same as with C05_AE, and it does not mention ROW_5', () => {
+    const m = exportMarkdownReport(legacy, tel);
+    expect(noDates(m)).toBe(noDates(exportMarkdownReport(canon, tel)));
+    expect(m).not.toContain('ROW_5');
+  });
+  it('schematic SVG: the wire on ROW_5 is drawn the same as with C05_AE (not dropped for a missing pin)', () => {
+    const s = exportSchematicSvg(legacy);
+    expect(noDates(s)).toBe(noDates(exportSchematicSvg(canon)));
   });
 });
