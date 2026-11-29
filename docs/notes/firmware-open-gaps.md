@@ -32,3 +32,6 @@ Each item is listed in docs/ledgers/known-gaps.json as open, owner firmware. Non
 
 Windows and macOS behaviour is separate and also unverified until a person runs it.
 - MicroPython `f = lambda a: a; print(f(2))` on one line prints nothing (ledger `fw-mpy-lambda-semicolon-silent`).
+- MicroPython `in` with a call as its first operand (`len([1]) in [1]`) prints the call result, not True (ledger `fw-mpy-call-first-in-operand-silent`). A chain of two `in` operators as the first list-literal element drops the later elements (ledger `fw-mpy-chain-first-list-element-drops`).
+- MicroPython: a failing `assert` does not raise in the sim (ledger `fw-mpy-assert-does-not-raise`).
+- MicroPython: escaped quotes inside a quoted annotation are not read (ledger `fw-mpy-annotation-escaped-quotes-unread`).

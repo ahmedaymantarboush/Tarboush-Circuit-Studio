@@ -748,6 +748,50 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Split a line on top-level `;` before the lambda hoist, with python3-checked tests.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-call-first-in-operand-silent",
+      "area": "firmware",
+      "summary": "A MicroPython `in` or `not in` whose first operand is a call (`print(len([1]) in [1])`) prints the call result (1) instead of True; the same applies to a call as the first operand of a chain that uses `in`. Python prints True. The same expression with a plain name as first operand is right. Found by QA2 on the chain review; pre-existing.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make the `in` rewrite accept a call as its left operand (find the matching open paren back from the closing one), with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-chain-first-list-element-drops",
+      "area": "firmware",
+      "summary": "A MicroPython chain of two `in` operators as the FIRST item of a list literal, a tuple or call arguments drops the items after it (`print(1 in [1] in [[1]], 5)` prints True and drops 5; Python prints True 5; the list form `print([1 in [1] in [[1]], 5])` prints [True], Python prints [True, 5]). A plain comparison chain first, or an in-chain that is not first, is correct. Found by QA2; pre-existing.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Find why the list-literal rewrite stops at a first element that is an in-chain, and fix it, with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-assert-does-not-raise",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a failing `assert` does not raise: the program carries on as if it had passed, where MicroPython raises AssertionError. Reported by QA review; not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make a failing assert raise AssertionError with the message, with a python3-checked test.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-annotation-escaped-quotes-unread",
+      "area": "firmware",
+      "summary": "Escaped quotes inside a quoted annotation (a string annotation that itself contains an escaped quote) are not read by the annotated-assignment translation. Reported by QA review; not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Teach the annotation scanner backslash escapes inside quoted annotations, with tests.",
+      "added": "2026-11-29"
     }
   ]
 }
