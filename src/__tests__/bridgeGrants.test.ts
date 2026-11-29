@@ -86,9 +86,9 @@ const allowed = async (b: Bridge, origin = ORIGIN, method = 'GET') => {
 };
 const isAllowed = (b: Bridge, origin: string, method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') =>
   __bridgeTest.isAllowed(b, origin, method);
-const bookStates = (b: Bridge) => __bridgeTest.bookStates(b);
+const bookCounts = (b: Bridge) => __bridgeTest.bookCounts(b); // {live, revoked} - counters, no retained books (v2)
 const untilBookRevoked = async (b: Bridge) => {
-  for (let i = 0; i < 50; i++) { if (bookStates(b).includes('revoked')) return; await new Promise((r) => setTimeout(r, 30)); }
+  for (let i = 0; i < 50; i++) { if (bookCounts(b).revoked > 0) return; await new Promise((r) => setTimeout(r, 30)); }
   throw new Error('no revoked book');
 };
 
@@ -164,6 +164,8 @@ describe('bridge grants wiring', () => {
     expect(s.destroyed).toBe(false);
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
     s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // and stay hidden this time
+    await new Promise((r) => setTimeout(r, 40));
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // repeated: must NOT re-arm - the first timer stands (v2)
     await closedOnce; // the connection is killed: the book dies with it
     await untilBookRevoked(b);
     // A fresh connection gets a fresh live book: hidden-timeout does not poison later sessions.
@@ -187,9 +189,7 @@ describe('bridge grants wiring', () => {
     await untilBookRevoked(b);
     const two = await allowed(b); // session 2 authenticates and consents
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok'); // allowed on session 2's fresh book
-    const states = bookStates(b);
-    expect(states.filter((x) => x === 'revoked').length).toBe(1); // session 1's book stays revoked
-    expect(states.filter((x) => x === 'live').length).toBe(1);
+    expect(bookCounts(b)).toEqual({ live: 1, revoked: 1 }); // session 1's book stays revoked, session 2 lives
     two.s.destroy();
   });
   it('an allow arriving after the prompt timed out writes no grant (QA2: settle by live prompt only)', async () => {
