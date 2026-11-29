@@ -1574,15 +1574,17 @@ function renderComponentVisual(
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '6px 16px',
+        padding: '4px 6px',
+        overflow: 'hidden',
         textAlign: 'center',
         boxShadow: '0 6px 16px rgba(0,0,0,0.4)',
       }}
+      title={def.name}
     >
-      <div style={{ fontSize: 11, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: '#fff', lineHeight: 1.2, maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {def.partNumber}
       </div>
-      <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.72)', marginTop: 2 }}>
+      <div style={{ fontSize: 11, lineHeight: 1.2, color: 'rgba(255,255,255,0.72)', marginTop: 2, maxWidth: '100%', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
         {def.category === 'Custom' ? 'Custom IC' : def.name.slice(0, 22)}
       </div>
 

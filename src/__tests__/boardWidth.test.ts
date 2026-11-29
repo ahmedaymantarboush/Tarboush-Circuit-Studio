@@ -38,4 +38,14 @@ describe('board pin labels are readable and do not collide', () => {
     expect((canvas.match(/boardCardWidth\(def\)/g) ?? []).length).toBeGreaterThanOrEqual(4);
     expect(exp).toMatch(/boardCardWidth\(def\)/);
   });
+  it('generic small part cards keep their text inside: narrow padding, one-line part number, name clamped to 2 lines', () => {
+    const canvas = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'CircuitCanvas.tsx'), 'utf8');
+    const i = canvas.indexOf('// Generic crisp module');
+    const block = canvas.slice(i, i + 2200);
+    expect(block).toMatch(/padding: '4px 6px'/);
+    expect(block).not.toMatch(/padding: '6px 16px'/);
+    expect(block).toMatch(/WebkitLineClamp: 2/);
+    expect(block).toMatch(/textOverflow: 'ellipsis'/);
+    expect(block).toMatch(/title=\{def\.name\}/);
+  });
 });
