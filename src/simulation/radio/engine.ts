@@ -100,6 +100,7 @@ class WifiApi {
   private netId = 0;
   private netPending = new Set<number>();
   private netCapNoticed = false;
+  private netRefused = 0;
   constructor(private h: Host, private sc: RadioScenario, private getMode: () => RadioMode) {}
   log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) return; this.pkts.push(e); if (this.pkts.length > MAX_PACKETS) this.pkts.splice(0, this.pkts.length - MAX_PACKETS); }
   state(): WifiState { return { ...this.st, scan: this.st.scan.map(s => ({ ...s })), radioMode: this.getMode() }; }
@@ -110,7 +111,7 @@ class WifiApi {
   begin(mode: 'sta' | 'ap' | 'apsta' = 'sta') {
     this.set({ mode, conn: 'idle', wlStatus: WL.DISCONNECTED });
   }
-  stop() { this.gen++; this.set({ mode: 'off', conn: 'off', wlStatus: WL.NO_SHIELD, ssid: null, bssid: null, ip: null, gateway: null, netmask: null, dns: null, channel: null, rssi: null }); }
+  stop() { this.gen++; this.abortPendingNet(); this.set({ mode: 'off', conn: 'off', wlStatus: WL.NO_SHIELD, ssid: null, bssid: null, ip: null, gateway: null, netmask: null, dns: null, channel: null, rssi: null }); }
 
   scan() {
     if (this.st.mode === 'off') return;
@@ -131,6 +132,7 @@ class WifiApi {
 
   connect(ssid: string, password = '') {
     if (this.st.mode === 'off') this.begin('sta');
+    this.abortPendingNet();
     const g = ++this.gen;
     if (this.pending !== null) this.pending = null;
     this.set({ conn: 'connecting', wlStatus: WL.DISCONNECTED, ssid, ip: null, gateway: null, netmask: null, dns: null, lastDisconnectReason: null });
@@ -170,6 +172,7 @@ class WifiApi {
   }
   disconnect() {
     const ssid = this.st.ssid; this.gen++;
+    this.abortPendingNet();
     this.set({ conn: 'disconnected', wlStatus: WL.DISCONNECTED, lastDisconnectReason: WIFI_REASON.ASSOC_LEAVE, ip: null, gateway: null, netmask: null, dns: null });
     this.h.emit({ kind: 'wifi-sta-disconnected', ssid, reason: WIFI_REASON.ASSOC_LEAVE, tMs: this.h.now() });
   }
@@ -234,7 +237,7 @@ class WifiApi {
     const finish = (delayMs: number, resolve: () => { ok: true; status: number; body: string; headers: Record<string, string> } | { ok: false; error: NetErrorCode }) => {
       this.h.after(delayMs, () => {
         if (!this.netPending.delete(id)) return;
-        if (this.netPending.size === 0) this.netCapNoticed = false;
+        if (this.netPending.size === 0) { this.netCapNoticed = false; this.netRefused = 0; }
         // A stop, disconnect or reconnect (gen bump) aborts what was pending: the firmware sees an error, never stale data.
         const out = g !== this.gen ? { ok: false as const, error: 'no-network' as const } : resolve();
         this.h.emit({ kind: 'net-done', result: { id, tMs: this.h.now(), simulated: true, ...out } });
@@ -248,6 +251,7 @@ class WifiApi {
         this.netCapNoticed = true;
         this.notice(`network request cap ${MAX_PENDING_NET} reached: refusing new requests until pending ones complete`);
       }
+      this.netRefused++;
       throw new Error(`network request cap ${MAX_PENDING_NET} reached: request refused, nothing retained`);
     }
     this.netPending.add(id);
@@ -262,6 +266,18 @@ class WifiApi {
     const recorded = this.httpPhase1(req.method, req.host, req.path, { body: req.body, headers: req.headers });
     finish(h.latencyMs ?? 50, () => ({ ok: true, ...this.httpPhase2(h, recorded) }));
     return id;
+  }
+  /** Requests refused at the cap in the current cap episode (resets when pending drains). One notice per episode; this counter keeps the flood visible. */
+  netRefusedCount(): number { return this.netRefused; }
+  /** Complete every pending request with an error NOW (stop, disconnect, reconnect): no ghost result at the
+   *  scheduled time, capacity frees immediately, and the late timer is suppressed by the netPending.delete guard. */
+  private abortPendingNet() {
+    if (this.netPending.size === 0) return;
+    const ids = [...this.netPending];
+    this.netPending.clear();
+    this.netCapNoticed = false;
+    this.netRefused = 0;
+    for (const id of ids) this.h.emit({ kind: 'net-done', result: { id, tMs: this.h.now(), simulated: true, ok: false, error: 'no-network' } });
   }
   ntp(host: string): number | null {
     if (!this.online()) return null;

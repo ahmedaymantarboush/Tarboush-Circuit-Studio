@@ -95,6 +95,8 @@ describe('the one network-request hook (simulated)', () => {
     }
     expect(refused).toBe(1000); // every over-cap call threw before any virtual time passed
     expect(ev.filter((e) => e.kind === 'notice')).toHaveLength(1); // one loud notice per cap episode, not one per refusal
+    expect(r.wifi.netRefusedCount()).toBe(1000); // the counter keeps the flood visible
+    expect(done(ev)).toEqual([]); // a refused call gets no timer and no net-done
     r.advance(401);
     const d = done(ev);
     expect(d).toHaveLength(8); // exactly the admitted requests: no retained timers or pending records
@@ -108,15 +110,36 @@ describe('the one network-request hook (simulated)', () => {
     for (let i = 0; i < 8; i++) r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
     expect(() => r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' })).toThrow(/cap/);
     expect(ev.filter((e) => e.kind === 'notice')).toHaveLength(2);
+    expect(r.wifi.netRefusedCount()).toBe(1); // the counter reset on drain and counts the new episode
     r.advance(401);
     expect(done(ev)).toHaveLength(17);
   });
-  it('a wifi stop or reconnect completes pending requests with no-network, not with data', () => {
+  it('a wifi stop completes pending requests with no-network at stop time, never with data, with no ghost later', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const id = r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' }); // due in 400 ms
+    const t0 = r.now();
+    r.wifi.stop();
+    expect(done(ev)).toEqual([expect.objectContaining({ id, ok: false, error: 'no-network', tMs: t0 })]); // at stop time, before any advance
+    r.advance(500); // past the original scheduled time
+    expect(done(ev)).toHaveLength(1); // no ghost result from the late timer
+  });
+  it('a reconnect completes pending requests with no-network immediately', () => {
     const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
     const id = r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
-    r.wifi.stop();
-    r.advance(500);
+    r.wifi.connect('Home', 'secret123');
     expect(done(ev)).toEqual([expect.objectContaining({ id, ok: false, error: 'no-network' })]);
+    r.advance(500);
+    expect(done(ev)).toHaveLength(1);
+  });
+  it('capacity frees when pending requests complete', () => {
+    const r = connected();
+    for (let i = 0; i < 8; i++) r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' }); // 40 ms latency: fills the cap
+    expect(() => r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' })).toThrow(/cap/);
+    r.advance(41); // all eight complete
+    const id = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' }); // accepted again
+    r.advance(41);
+    expect(r.wifi.netRefusedCount()).toBe(0); // the episode counter reset on drain
+    expect(typeof id).toBe('number');
   });
   it('records what the virtual host received, like the synchronous path', () => {
     const r = connected();
