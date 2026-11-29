@@ -95,8 +95,10 @@ describe('worker message bounds (each refused without booting)', () => {
       const r = rig(); const p = r.send(s3init(mergedImage(KIND_TUPLES['esp32-s3'], { length: len }))); await Promise.resolve(); r.release(); await p;
       expect(r.posted.filter((m) => m.t === 'ready')).toHaveLength(1);
     }
-    await refused(s3init(new Uint8Array(8 * 1024 * 1024 + 1)));
-    await refused(s3init(new Uint8Array(0)));
+    const over = await refused(s3init(new Uint8Array(8 * 1024 * 1024 + 1)));
+    expect(errors(over.posted)[0]).toMatch(/bad app image size/); // the size gate, not a downstream merged-image refusal
+    const empty = await refused(s3init(new Uint8Array(0)));
+    expect(errors(empty.posted)[0]).toMatch(/bad app image size/);
   });
   it('wasm size: empty and over the bound', async () => { await refused(init({ wasm: new Uint8Array(0) })); await refused(init({ wasm: new Uint8Array(LIMITS.wasmBytes + 1) })); });
   it('wasm that is not a Uint8Array (a string or a plain array)', async () => { await refused(init({ wasm: 'AGFzbQ==' })); await refused(init({ wasm: [0, 97] })); });
