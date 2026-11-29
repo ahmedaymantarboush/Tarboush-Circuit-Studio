@@ -71,8 +71,12 @@ function readHead(socket: net.Socket, deadline: number, now: () => number): Prom
     let buf = Buffer.alloc(0);
     const onData = (d: Buffer) => {
       buf = Buffer.concat([buf, d]);
-      if (buf.length > LIMITS.headerBytes) { cleanup(); reject(new Error('response headers past the 16 KiB cap')); return; }
       const idx = buf.indexOf('\r\n\r\n');
+      // The cap measures the HEADER BLOCK: while the terminator is out of view the buffered bytes
+      // are all headers; once it is found, the block ends there. A fast peer's first segment carries
+      // headers plus body, so the buffered length alone is never the measure.
+      if (idx < 0 && buf.length > LIMITS.headerBytes) { cleanup(); reject(new Error('response headers past the 16 KiB cap')); return; }
+      if (idx >= 0 && idx + 4 > LIMITS.headerBytes) { cleanup(); reject(new Error('response headers past the 16 KiB cap')); return; }
       if (idx < 0) { if (now() > deadline) { cleanup(); reject(new Error('timeout')); } return; }
       cleanup();
       const lines = buf.subarray(0, idx).toString('latin1').split('\r\n');
@@ -124,7 +128,14 @@ export async function requestOnce(url: string, method: NetMethod, opts: Transpor
       'User-Agent: circuit-studio-bridge/0\r\nAccept-Encoding: gzip, deflate, br\r\nConnection: close\r\n\r\n';
     const sent = await new Promise<boolean>((resolve) => socket.write(reqHead, () => resolve(true)));
     if (!sent) return { ok: false, code: 'no-network', reason: 'write failed' };
-    const head = await readHead(socket, deadline, now);
+    let head: { status: number; headers: Record<string, string>; rest: Buffer };
+    try { head = await readHead(socket, deadline, now); }
+    catch (e) {
+      socket.destroy();
+      const m = (e as Error).message;
+      const code: TransportError['code'] = m === 'timeout' ? 'timeout' : m.includes('cap') || m.includes('malformed') ? 'blocked' : 'no-network';
+      return { ok: false, code, reason: m.slice(0, 120) };
+    }
     if ([301, 302, 303, 307, 308].includes(head.status) && typeof head.headers.location === 'string') {
       socket.destroy();
       return { ok: true, status: head.status, headers: head.headers, body: Buffer.alloc(0), redirect: { status: head.status, location: head.headers.location } };
