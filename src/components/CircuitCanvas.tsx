@@ -876,7 +876,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                     position: 'absolute',
                     top: 6,
                     right: 12,
-                    fontSize: 9,
+                    fontSize: 11,
                     padding: '1px 5px',
                     borderRadius: 4,
                     background: 'var(--board-chip-bg)',
@@ -892,15 +892,15 @@ export const CircuitCanvas: React.FC<Props> = ({
                 <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--board-ink)', lineHeight: 1.2 }}>
                   {def.shortName}
                 </div>
-                <div style={{ fontSize: 9.5, color: 'var(--board-ink-muted)', marginTop: 2 }}>
+                <div style={{ fontSize: 11, color: 'var(--board-ink-muted)', marginTop: 2 }}>
                   {def.familyLabel}
                 </div>
                 <div style={{ marginTop: 5, display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                  <span className="chip" style={{ color: 'var(--chip-orange-fg)', fontSize: 9, padding: '1px 5px' }}>
+                  <span className="chip" style={{ color: 'var(--chip-orange-fg)', fontSize: 11, padding: '1px 5px' }}>
                     {board.languageMode.toUpperCase()}
                   </span>
                   {board.firmwareBinary && (
-                    <span className="chip chip-purple" style={{ color: 'var(--chip-purple-fg)', fontSize: 9, padding: '1px 5px' }}>
+                    <span className="chip chip-purple" style={{ color: 'var(--chip-purple-fg)', fontSize: 11, padding: '1px 5px' }}>
                       <FileCode2 size={9} /> HEX
                     </span>
                   )}
@@ -927,8 +927,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                   pointerEvents: 'none',
                 }}
               >
-                <div style={{ fontSize: 8.5, color: 'var(--board-ink-muted)', fontWeight: 600 }}>MCU</div>
-                <div style={{ fontSize: 8, color: 'var(--board-ink)' }}>{def.clockMhz}MHz</div>
+                <div style={{ fontSize: 11, color: 'var(--board-ink-muted)', fontWeight: 600 }}>MCU</div>
+                <div style={{ fontSize: 11, color: 'var(--board-ink)' }}>{def.clockMhz}MHz</div>
                 {(ledGpio !== undefined || internalLed) && (
                   <div
                     style={{
@@ -1076,7 +1076,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                   left: 0,
                   right: 0,
                   textAlign: 'center',
-                  fontSize: 10,
+                  fontSize: 11,
                   color: 'var(--text-main)',
                   pointerEvents: 'none',
                   whiteSpace: 'nowrap',
@@ -1330,7 +1330,7 @@ function renderComponentVisual(
         <div style={{ width: 32, height: 14, borderRadius: 99, background: closed ? '#22c55e' : '#475569', padding: 2, display: 'flex', justifyContent: closed ? 'flex-end' : 'flex-start' }}>
           <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#fff' }} />
         </div>
-        <span style={{ fontSize: 9, color: '#cbd5e1', marginTop: 4 }}>{closed ? 'CLOSED' : 'OPEN'}</span>
+        <span style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>{closed ? 'CLOSED' : 'OPEN'}</span>
       </div>
     );
   }
@@ -1398,7 +1398,7 @@ function renderComponentVisual(
             height: '100%',
             padding: 6,
             fontFamily: 'monospace',
-            fontSize: 10,
+            fontSize: 11,
             color: '#FF9852',
             whiteSpace: 'pre-wrap',
             overflow: 'hidden',
@@ -1427,7 +1427,7 @@ function renderComponentVisual(
           padding: '6px 12px 6px 24px',
         }}
       >
-        <div style={{ fontSize: 10, color: '#fff', fontWeight: 700 }}>
+        <div style={{ fontSize: 11, color: '#fff', fontWeight: 700 }}>
           {def.partNumber}
           <div style={{ fontSize: 11, color: '#bae6fd' }}>{Math.round(angle)}°</div>
         </div>
@@ -1504,7 +1504,7 @@ function renderComponentVisual(
           color: '#facc15',
         }}
       >
-        <div style={{ fontSize: 9, color: '#94a3b8' }}>
+        <div style={{ fontSize: 11, color: '#94a3b8' }}>
           {comp.kind === 'multimeter-node' ? 'DMM DC' : 'PROBE'}
         </div>
         <div>{v === null ? 'open' : `${v.toFixed(2)} V`}</div>
@@ -1523,7 +1523,7 @@ function renderComponentVisual(
           <button
             type="button"
             className="btn btn-sm"
-            style={{ position: 'absolute', right: 8, bottom: 6, fontSize: 9.5, padding: '2px 6px', background: props.cardPresent ? '#16a34a' : '#1e293b' }}
+            style={{ position: 'absolute', right: 8, bottom: 6, fontSize: 11, padding: '2px 6px', background: props.cardPresent ? '#16a34a' : '#1e293b' }}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -1555,10 +1555,10 @@ function renderComponentVisual(
         boxShadow: '0 6px 16px rgba(0,0,0,0.4)',
       }}
     >
-      <div style={{ fontSize: 10.5, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>
         {def.partNumber}
       </div>
-      <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.72)', marginTop: 2 }}>
+      <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.72)', marginTop: 2 }}>
         {def.category === 'Custom' ? 'Custom IC' : def.name.slice(0, 22)}
       </div>
 
@@ -1567,7 +1567,7 @@ function renderComponentVisual(
         <button
           type="button"
           className="btn btn-sm"
-          style={{ marginTop: 6, fontSize: 9.5, padding: '2px 6px', background: props.cardPresent ? '#16a34a' : '#1e293b' }}
+          style={{ marginTop: 6, fontSize: 11, padding: '2px 6px', background: props.cardPresent ? '#16a34a' : '#1e293b' }}
           onClick={(e) => {
             e.stopPropagation();
             onUpdateProp(comp.id, 'cardPresent', !props.cardPresent);
