@@ -2401,7 +2401,7 @@ function liftNestedDefs(lines: string[]): string[] {
         for (const o of plans) for (const pl of plans) {
           if (!callsReal(pl, o)) continue;
           const ownO = ownOf(o);
-          for (const c of pl.caps) if (!o.caps.includes(c)) { o.caps.push(c); if (ownO.has(c)) o.alias[c] = `__cap_${o.to}_${c}`; grew = true; }
+          for (const c of pl.caps) if (!o.caps.includes(c)) { o.caps.push(c); if (ownO.has(c)) { let al = `__cap_${o.to}_${c}`; while (lines.some((l) => l.includes(al)) || Object.values(o.alias).includes(al)) al += '_'; o.alias[c] = al; } grew = true; }
         }
       }
       const extraFor = (o: (typeof plans)[number] | undefined, pl: (typeof plans)[number]): string => pl.caps.map((c) => (o ? o.alias[c] ?? c : c)).join(', ');
@@ -2547,6 +2547,14 @@ function transpileMicroPythonToCLike(src: string): string {
       if (!unterminatedString(trimmed)) inSrc = masked.replace(re, (_m, a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`).replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
     }
     // x = A if C else B  /  return A if C else B  ->  the conditional operator; any other use of a conditional expression is named
+    // a parenthesised conditional inside a longer expression, `c * 10 + (1 if r else 0)`: grouping parentheses only (not a call), innermost first
+    if (!/^(if|elif|else|for|while)\b/.test(trimmed) && /\sif\s.+\selse\s/.test(inSrc) && !/lambda/.test(inSrc)) {
+      for (let guard = 0; guard < 8; guard++) {
+        const g = /(^|[^\w\])])\(([^()'"]*?)\s+if\s+([^()'"]+?)\s+else\s+([^()'"]+)\)/.exec(inSrc);
+        if (!g || /\sif\s/.test(g[2] + g[4])) break;
+        inSrc = inSrc.slice(0, g.index) + g[1] + `((${g[3]}) ? (${g[2]}) : (${g[4]}))` + inSrc.slice(g.index + g[0].length);
+      }
+    }
     if (!/^(if|elif|else|for|while)\b/.test(trimmed) && /\sif\s.+\selse\s/.test(inSrc)) {
       const tm = /^((?:[A-Za-z_]\w*\s*=|return)\s*)([^'"]+?)\s+if\s+([^'"]+?)\s+else\s+([^'"]+)$/.exec(inSrc);
       if (tm && !/\sif\s/.test(tm[2] + tm[4]) && !/lambda/.test(inSrc)) inSrc = `${tm[1]} (${tm[3]}) ? (${tm[2]}) : (${tm[4]})`;
