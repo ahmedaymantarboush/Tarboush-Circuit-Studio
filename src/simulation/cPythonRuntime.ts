@@ -2370,6 +2370,36 @@ function transpileMicroPythonToCLike(src: string): string {
       const qCount = (before.match(/["']/g) ?? []).length;
       if (qCount % 2 === 0) rawLine = before;
     }
+    { // annotated assignment: `c: int = 5` is `c = 5`, and a bare `c: int` declares nothing. Each `;` statement is read on its own.
+      const KW = /^(else|try|finally|except|elif|if|while|for|with|def|class|lambda|match|case)$/;
+      const annOne = (st: string): string => {
+        const m = /^(\s*)([A-Za-z_][\w.]*)\s*:(?!=)\s*(.*)$/.exec(st);
+        if (!m || KW.test(m[2])) return st;
+        // the annotation runs to the first `=` outside brackets and quotes; it may hold names, dots, `|`, commas, brackets and quoted names
+        let d = 0, q = '', at = -1;
+        for (let k = 0; k < m[3].length; k++) {
+          const c = m[3][k];
+          if (q) { if (c === q) q = ''; continue; }
+          if (c === '"' || c === "'") q = c; else if (c === '[' || c === '(') d++; else if (c === ']' || c === ')') d--;
+          else if (c === '=' && d === 0 && m[3][k + 1] !== '=') { at = k; break; }
+        }
+        const ann = at < 0 ? m[3] : m[3].slice(0, at);
+        if (!/^\s*(?:[A-Za-z_][\w.]*|"[\w.\[\], |]*"|'[\w.\[\], |]*')(?:\s*\|\s*(?:[A-Za-z_][\w.]*|"[\w.\[\], |]*"|'[\w.\[\], |]*'))*(?:\[[\w.\[\], |"']*\])?\s*$/.test(ann)) return st;
+        return at < 0 ? '' : `${m[1]}${m[2]} = ${m[3].slice(at + 1).trim()}`;
+      };
+      if (rawLine.includes(':')) {
+        const segs: string[] = []; let d = 0, q = '', from = 0;
+        for (let k = 0; k < rawLine.length; k++) {
+          const c = rawLine[k];
+          if (q) { if (c === q) q = ''; continue; }
+          if (c === '"' || c === "'") q = c; else if (c === '[' || c === '(' || c === '{') d++; else if (c === ']' || c === ')' || c === '}') d--;
+          else if (c === ';' && d === 0) { segs.push(rawLine.slice(from, k)); from = k + 1; }
+        }
+        segs.push(rawLine.slice(from));
+        const outSegs = segs.map((x, n) => (n === 0 ? annOne(x) : annOne(x.replace(/^\s*/, ''))));
+        if (outSegs.some((x, n) => x !== segs[n])) rawLine = outSegs.filter((x) => x.trim() !== '').join('; ');
+      }
+    }
     const fnm = /^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$/.exec(rewritePyOps(rawLine.trim()));
     if (fnm && looksFloat(fnm[2])) floatNames.add(fnm[1]);
     const trimmed = rewriteSlices(rewriteSliceStmt(rewriteFmt(rewritePyOps(rawLine.trim())), floatNames), floatNames);
