@@ -21,7 +21,7 @@ describe('wire value chips', () => {
   });
   it('the canvas draws the chips after every wire, so another wire never covers a chip', () => {
     const src = readFileSync('src/components/CircuitCanvas.tsx', 'utf8');
-    const wires = src.indexOf('{project.wires.map((w) => {'); const chips = src.indexOf('<WireValueChips');
+    const wires = src.indexOf('{drawWires.map((w) => {'); const chips = src.indexOf('<WireValueChips');
     expect(wires).toBeGreaterThan(0); expect(chips).toBeGreaterThan(wires);
     const wireBlock = src.slice(wires, chips); expect(wireBlock).not.toMatch(/<text[^>]*>\s*\{v1\.toFixed/);
   });
