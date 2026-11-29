@@ -6,6 +6,7 @@
 import * as http from 'node:http';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
+import { assertPinnedNode } from './transport';
 import { GrantRegistry, GrantBook, LIMITS, Origin, parseHttpsUrl, originKey, NetMethod } from '../simulation/realmode/netPolicy';
 
 const CONSENT_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -55,6 +56,7 @@ export interface BridgeOptions {
   promptTimeoutMs?: number;
   promptWindowMs?: number;
   hiddenRevokeMs?: number;
+  nodeVersion?: string; // test seam for the pinned-Node check; production uses process.version
   maxPromptsPerMin?: number;
   writableLengthOf?: (socket: net.Socket) => number; // test seam for the out-queue cap
 }
@@ -96,6 +98,7 @@ interface Conn {
 }
 
 export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
+  assertPinnedNode(opts.nodeVersion); // startup refusal: an unpinned runtime never binds a socket
   const now = opts.now ?? (() => Date.now());
   const headerTimeoutMs = opts.headerTimeoutMs ?? BRIDGE_LIMITS.headerTimeoutMs;
   const authDeadlineMs = opts.authDeadlineMs ?? BRIDGE_LIMITS.authDeadlineMs;
