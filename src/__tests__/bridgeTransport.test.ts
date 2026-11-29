@@ -124,7 +124,7 @@ function seamFor(port: number) {
 }
 
 describe('redirect chain via the engine', () => {
-  it('follows a granted 302 chain and turns a 303 POST into a GET', async () => {
+  it('follows a granted chain: 302 turns a POST into a GET, and so does 303 (fetch semantics, engine redirectPlan)', async () => {
     const seen: string[] = [];
     const srv = await plainServer((req, res) => {
       seen.push(`${req.method} ${req.url}`);
@@ -136,7 +136,7 @@ describe('redirect chain via the engine', () => {
     const r = await realFetch('https://a.example.com/start', 'POST', { grants: grantsFor('a.example.com', 'b.example.com'), ...seamFor(port) });
     expect(r).toMatchObject({ ok: true, status: 200 });
     if (r.ok) expect(r.body.toString()).toBe('ok');
-    expect(seen).toEqual(['POST /start', 'POST /two', 'GET /final']); // 303 turns non-HEAD into GET
+    expect(seen).toEqual(['POST /start', 'GET /two', 'GET /final']); // 301/302 POST->GET and 303 non-HEAD->GET: fetch semantics, pinned by the engine's redirectPlan
     srv.close();
   });
   it('refuses a 4th redirect and a redirect to an ungranted origin', async () => {
@@ -181,6 +181,15 @@ describe('response decode caps', () => {
     expect((r as { reason: string }).reason).toMatch(/cap|ratio/);
     srv.close();
   });
+  it('blocks a small-wire bomb on the ratio cap alone (decoded under the absolute cap)', async () => {
+    const gz = zlib.gzipSync(Buffer.alloc(200 * 1024)); // 200 KiB of zeros: ~200 B on the wire, under the 1 MiB absolute cap
+    const srv = await plainServer((_req, res) => res.writeHead(200, { 'content-encoding': 'gzip' }).end(gz));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/ratio', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('ratio'); // pinned REASON: the 32:1 ratio, not the absolute cap
+    srv.close();
+  });
   it('refuses an unexpected content-encoding and a declared length over cap', async () => {
     const srv = await plainServer((_req, res) => res.writeHead(200, { 'content-encoding': 'zstd' }).end('x'));
     const port = (srv.address() as net.AddressInfo).port;
@@ -193,6 +202,56 @@ describe('response decode caps', () => {
     expect(r2).toMatchObject({ ok: false, code: 'blocked' });
     expect((r2 as { reason: string }).reason).toContain('responseBytes');
     srv2.close();
+  });
+});
+
+describe('chunked transfer framing', () => {
+  it('decodes a chunked body split across writes (framing never reaches the decoder)', async () => {
+    const srv = await plainServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' }); // no content-length: Node frames it chunked
+      res.write('hello ');
+      setTimeout(() => { res.write('chunked '); setTimeout(() => res.end('world'), 20); }, 20);
+    });
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/c', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: true, status: 200 });
+    if (r.ok) expect(r.body.toString()).toBe('hello chunked world');
+    srv.close();
+  });
+  it('refuses a response carrying both content-length and transfer-encoding (smuggling ambiguity)', async () => {
+    const srv = net.createServer((s) => {
+      s.on('data', () => s.end('HTTP/1.1 200 OK\r\ncontent-length: 4\r\ntransfer-encoding: chunked\r\n\r\n4\r\nbody\r\n0\r\n\r\n'));
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/x', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('content-length');
+    srv.close();
+  });
+  it('refuses a non-chunked transfer-encoding and a malformed chunk size', async () => {
+    const srv = await plainServer((_req, res) => res.writeHead(200, { 'transfer-encoding': 'identity' }).end('x'));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/te', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('transfer-encoding');
+    srv.close();
+    const srv2 = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\nZZ\r\nbody\r\n0\r\n\r\n')); });
+    await new Promise<void>((r) => srv2.listen(0, '127.0.0.1', r));
+    const port2 = (srv2.address() as net.AddressInfo).port;
+    const r2 = await requestOnce('https://a.example.com/bad', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port2) });
+    expect(r2).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r2 as { reason: string }).reason).toContain('chunk');
+    srv2.close();
+  });
+  it('a server that closes mid-chunk is an early close, not a success', async () => {
+    const srv = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhel')); }); // declares 5, sends 3, closes
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/trunc', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r.ok).toBe(false);
+    expect((r as { code: string }).code).not.toBe('blocked' as never); // no-network early close
+    srv.close();
   });
 });
 
