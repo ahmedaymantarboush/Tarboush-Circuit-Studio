@@ -563,22 +563,24 @@
       "area": "firmware",
       "summary": "MicroPython `not` binds more tightly than a comparison here: print(not 1 == 2) prints False and print(not 1 < 2) prints True, where Python prints True and False (a silent wrong result). Found by a differential run against python3.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Parse `not` below comparisons in the MicroPython rewriter, with tests built from python3 output.",
-      "added": "2026-11-28"
+      "nextStep": "None.",
+      "added": "2026-11-28",
+      "closedReason": "`not E` now takes the whole comparison after it (translator rewriteNotAndChains); `not 1 == 2` is True and `not 1 < 2` is False as in python3. Tests: src/__tests__/mpyNotChain.test.ts."
     },
     {
       "id": "fw-mpy-chained-comparison",
       "area": "firmware",
       "summary": "MicroPython chained comparisons are not evaluated as Python does: print(3 > 2 > 1) prints False, Python prints True (a silent wrong result).",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Rewrite `a < b < c` to `a < b and b < c` with b evaluated once, with tests from python3 output.",
-      "added": "2026-11-28"
+      "nextStep": "None.",
+      "added": "2026-11-28",
+      "closedReason": "`a < b < c`, with `in` / `not in` and the other comparison operators as chain operands, is rewritten to a conjunction with python3-checked tests in src/__tests__/mpyNotChain.test.ts. Remaining limits: a middle operand that calls a program function (fw-mpy-chain-middle-call-silent) and a chain inside a dict value or a default argument (fw-mpy-chain-in-dict-or-default, loud)."
     },
     {
       "id": "fw-mpy-bool-identity-and-members",
@@ -711,6 +713,28 @@
       "owner": "mcu-emulation",
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Security written review of the wiring before any activation or enable switch.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-chain-middle-call-silent",
+      "area": "firmware",
+      "summary": "MicroPython chained comparison whose middle operand calls a program function or a non-listed builtin (`a < f(x) < b`) is not rewritten and runs with C meaning: (a < f(x)) < b, a silent wrong result against Python. Only calls to side-effect-free builtins (len, abs, min, max, int, float, chr, bool, round, sum, str, hex, bin) are rewritten, because a repeated call would repeat a side effect.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Evaluate the middle operand once (a temporary) for a call to a program function, with tests from python3 output.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-chain-in-dict-or-default",
+      "area": "firmware",
+      "summary": "A MicroPython chained comparison inside a dict value (`{\"a\": 1 < 2 < 3}`) or a default argument (`def f(x=1 < 2 < 3)`) is not run: the dict literal and the function give a loud Sim notice (\"not implemented\") and the output is empty. The same positions without a chain behave as before (dict literals are not modelled at all).",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Rewrite chains inside def headers (default values) and model dict literals, with tests from python3 output.",
       "added": "2026-11-29"
     }
   ]
