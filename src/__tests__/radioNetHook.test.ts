@@ -86,17 +86,30 @@ describe('the one network-request hook (simulated)', () => {
     expect(ev.some((e) => e.kind === 'notice' && /tls|not simulated/i.test(e.message))).toBe(true);
     expect(r.wifi.packets().some((p) => p.summary.includes('NOT SIMULATED'))).toBe(true);
   });
-  it('pending requests are capped; the overflow is blocked loudly', () => {
+  it('a request flood over the cap is refused loudly and retains no pending records or timers', () => {
     const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
-    const ids: number[] = [];
-    for (let i = 0; i < 8; i++) ids.push(r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' })); // 400 ms latency: all pending
-    const over = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
-    r.advance(1);
+    for (let i = 0; i < 8; i++) r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' }); // 400 ms latency: all pending
+    let refused = 0;
+    for (let i = 0; i < 1000; i++) {
+      try { r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' }); } catch { refused++; }
+    }
+    expect(refused).toBe(1000); // every over-cap call threw before any virtual time passed
+    expect(ev.filter((e) => e.kind === 'notice')).toHaveLength(1); // one loud notice per cap episode, not one per refusal
+    r.advance(401);
     const d = done(ev);
-    expect(d).toEqual([expect.objectContaining({ id: over, ok: false, error: 'blocked' })]);
-    expect(ev.some((e) => e.kind === 'notice' && /cap/i.test(e.message))).toBe(true);
-    r.advance(400);
-    expect(done(ev).filter((x) => x.ok)).toHaveLength(8);
+    expect(d).toHaveLength(8); // exactly the admitted requests: no retained timers or pending records
+    expect(d.every((x) => x.ok)).toBe(true);
+    // Recovery: after the drain the hook accepts again and completes normally.
+    const id = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+    r.advance(41);
+    expect(done(ev)).toHaveLength(9);
+    expect(done(ev)[8]).toMatchObject({ id, ok: true, status: 200 });
+    // A second cap episode after recovery notices again (the once-per-episode flag resets on drain).
+    for (let i = 0; i < 8; i++) r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
+    expect(() => r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' })).toThrow(/cap/);
+    expect(ev.filter((e) => e.kind === 'notice')).toHaveLength(2);
+    r.advance(401);
+    expect(done(ev)).toHaveLength(17);
   });
   it('a wifi stop or reconnect completes pending requests with no-network, not with data', () => {
     const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));

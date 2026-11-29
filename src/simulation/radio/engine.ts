@@ -99,6 +99,7 @@ class WifiApi {
   private gen = 0;
   private netId = 0;
   private netPending = new Set<number>();
+  private netCapNoticed = false;
   constructor(private h: Host, private sc: RadioScenario, private getMode: () => RadioMode) {}
   log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) return; this.pkts.push(e); if (this.pkts.length > MAX_PACKETS) this.pkts.splice(0, this.pkts.length - MAX_PACKETS); }
   state(): WifiState { return { ...this.st, scan: this.st.scan.map(s => ({ ...s })), radioMode: this.getMode() }; }
@@ -233,16 +234,21 @@ class WifiApi {
     const finish = (delayMs: number, resolve: () => { ok: true; status: number; body: string; headers: Record<string, string> } | { ok: false; error: NetErrorCode }) => {
       this.h.after(delayMs, () => {
         if (!this.netPending.delete(id)) return;
+        if (this.netPending.size === 0) this.netCapNoticed = false;
         // A stop, disconnect or reconnect (gen bump) aborts what was pending: the firmware sees an error, never stale data.
         const out = g !== this.gen ? { ok: false as const, error: 'no-network' as const } : resolve();
         this.h.emit({ kind: 'net-done', result: { id, tMs: this.h.now(), simulated: true, ...out } });
       });
     };
+    // Over the cap: refuse immediately and loudly. Nothing is retained for a refused call - no pending
+    // record and no timer - so a request flood stays bounded at MAX_PENDING_NET records and timers.
+    // The notice is emitted once per cap episode, not once per refused call.
     if (this.netPending.size >= MAX_PENDING_NET) {
-      this.notice(`network request cap ${MAX_PENDING_NET} reached: one request blocked`);
-      this.netPending.add(id);
-      finish(0, () => ({ ok: false, error: 'blocked' }));
-      return id;
+      if (!this.netCapNoticed) {
+        this.netCapNoticed = true;
+        this.notice(`network request cap ${MAX_PENDING_NET} reached: refusing new requests until pending ones complete`);
+      }
+      throw new Error(`network request cap ${MAX_PENDING_NET} reached: request refused, nothing retained`);
     }
     this.netPending.add(id);
     if ((req.scheme ?? 'http') !== 'http') {

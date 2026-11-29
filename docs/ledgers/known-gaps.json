@@ -621,7 +621,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "Build the broker tests-first from design sections 4 to 6 on its own branch after Security approves the implementation in writing; it stays disabled in every build until then.",
+      "nextStep": "Build the broker tests-first from design sections 4 to 6 on its own branch (allowed by the owner decision of 2026-11-29); it stays disabled in every build until Security approves the implementation and its tests in writing.",
       "added": "2026-11-29"
     }
   ]
