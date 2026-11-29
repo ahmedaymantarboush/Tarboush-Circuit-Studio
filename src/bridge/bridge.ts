@@ -60,7 +60,6 @@ export interface BridgeOptions {
   promptTimeoutMs?: number;
   promptWindowMs?: number;
   hiddenRevokeMs?: number;
-  nodeVersion?: string; // test seam for the pinned-Node check; production uses process.version
   maxPromptsPerMin?: number;
   netTransport?: NetTransport; // production: realFetch; tests inject a controllable fake
   writableLengthOf?: (socket: net.Socket) => number; // test seam for the out-queue cap
@@ -76,6 +75,7 @@ const droppedFramesOf = new WeakMap<Bridge, () => number>(); // per-bridge: no l
 const isAllowedOf = new WeakMap<Bridge, (origin: string, method: NetMethod) => 'ok' | 'blocked' | 'revoked'>();
 const bookStatesOf = new WeakMap<Bridge, () => Array<'live' | 'revoked'>>();
 export const __bridgeTest = {
+  createBridgeWithNodeVersion: (opts: BridgeOptions, nodeVersion: string) => createBridgeImpl(opts, nodeVersion),
   droppedFrames: (b: Bridge) => droppedFramesOf.get(b)?.() ?? 0,
   isAllowed: (b: Bridge, origin: string, method: NetMethod) => isAllowedOf.get(b)?.(origin, method) ?? 'blocked',
   bookStates: (b: Bridge) => bookStatesOf.get(b)?.() ?? [],
@@ -103,8 +103,11 @@ interface Conn {
   inflight?: Map<number, AbortController>; // net requests in flight; aborted with the session or a revoke
 }
 
-export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
-  assertPinnedNode(opts.nodeVersion); // startup refusal: an unpinned runtime never binds a socket
+/** Production entry: always checks the running process.version. The version override lives only in __bridgeTest. */
+export function createBridge(opts: BridgeOptions): Promise<Bridge> { return createBridgeImpl(opts, undefined); }
+
+async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undefined): Promise<Bridge> {
+  assertPinnedNode(nodeVersion); // startup refusal: an unpinned runtime never binds a socket
   const now = opts.now ?? (() => Date.now());
   const headerTimeoutMs = opts.headerTimeoutMs ?? BRIDGE_LIMITS.headerTimeoutMs;
   const authDeadlineMs = opts.authDeadlineMs ?? BRIDGE_LIMITS.authDeadlineMs;
