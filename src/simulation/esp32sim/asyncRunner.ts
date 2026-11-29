@@ -10,6 +10,8 @@ import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
 import type { BoardMonitor } from '../monitor';
 import type { WorkerMsgOut } from './workerCore';
+import { SERIAL_MAX_CHUNK, SERIAL_MAX_MESSAGES, SERIAL_SOURCES, UART_EDGES_PER_FRAME_MAX } from './engineKinds';
+import type { UartPadEdge } from './uartPad';
 
 export interface WorkerPort {
   postMessage(msg: Record<string, unknown>): void;
@@ -29,6 +31,10 @@ export interface AsyncEsp32RunnerOptions {
   wasm?: Uint8Array;
   /** Chip ROM for merged-image kinds (S3); the worker refuses a merged kind without it. */
   rom?: Uint8Array;
+  /** Console UART TX pad to synthesize, with uartBaud (both or neither). Drained via takeUartPadEdges(). */
+  uartTxPin?: number;
+  /** Baud of the synthesized console UART TX waveform. */
+  uartBaud?: number;
   outputPins?: number[];
   inputPins?: number[];
   vdd?: number;
@@ -42,6 +48,8 @@ export interface AsyncEsp32RunnerOptions {
 }
 
 const MAX_DRIVES = 64;
+const MAX_UART_EDGES = UART_EDGES_PER_FRAME_MAX; // a maximum advance at maximum baud fits; over it the worker is misbehaving
+const MAX_UART_EDGES_QUEUED = 1_000_000; // accumulated edges the app has not drained yet; excess drops into stats().uartEdgesDropped
 const MODES = new Set(['input', 'input_pullup', 'output', 'pwm', 'dac']);
 const MAX_DAC_V = 10;
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -55,6 +63,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly readPinVoltage: (pin: number) => number;
   private readonly maxQueuedMs: number;
   private drives: Record<string, McuPinDriveState> = {};
+  private uartEdges: UartPadEdge[] = [];
   private pendingMs = 0;
   private inFlight = false;
   private seq = 0;
@@ -71,7 +80,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly readyP: Promise<void>;
   private resolveReady!: () => void;
   private rejectReady!: (e: Error) => void;
-  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0 };
+  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0 };
 
   constructor(o: AsyncEsp32RunnerOptions) {
     this.port = o.port;
@@ -87,7 +96,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
     o.port.onerror = (e) => this.fail(new Error(String((e as { message?: string })?.message ?? e).slice(0, MAX_ERROR_CHARS)), true); // a native error ends the worker: terminate and let the owner release it
     this.arm(o.readyTimeoutMs ?? 20000, 'The ESP32 worker did not become ready in time');
-    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3 });
+    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3, ...(o.uartTxPin !== undefined && o.uartBaud !== undefined ? { uartTxPin: o.uartTxPin, uartBaud: o.uartBaud } : {}) });
   }
 
   private arm(ms: number, why: string): void {
@@ -137,10 +146,23 @@ export class AsyncEsp32Runner implements BoardRunner {
     } else if (m.t === 'drives') {
       if (!this.inFlight || m.seq !== this.seq) return this.fail(new Error('The ESP32 worker sent a bad frame (sequence mismatch)'), true);
       const clean = this.cleanDrives(m.drives);
+      const edges = m.uartEdges === undefined ? [] : this.cleanUartEdges(m.uartEdges);
+      let droppedOk = true;
+      if (m.uartDropped !== undefined) { // runner-side UART loss, cumulative
+        const u = m.uartDropped;
+        if (!isRec(u) || !Number.isSafeInteger(u.bytes) || (u.bytes as number) < 0 || !Number.isSafeInteger(u.edges) || (u.edges as number) < 0) droppedOk = false;
+        else { this.s.workerUartDroppedBytes = u.bytes as number; this.s.workerUartDroppedEdges = u.edges as number; }
+      }
       const telemetry = Number.isSafeInteger(m.cycles) && m.cycles >= this.cycles && num(m.emuMs, 0, this.sentMs * 1.01 + 1) && num(m.wallMs, 0, 60000);
-      if (!clean || !telemetry) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
+      if (!clean || !edges || !droppedOk || !telemetry) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
       this.disarm();
       this.drives = clean;
+      if (edges.length) {
+        // Accumulate across frames so the app can drain less often, bounded: excess drops and counts in stats().
+        const room = Math.max(0, MAX_UART_EDGES_QUEUED - this.uartEdges.length);
+        if (edges.length > room) this.s.uartEdgesDropped += edges.length - room;
+        this.uartEdges = this.uartEdges.concat(edges.slice(0, room)); // concat, not spread: a full message is 64k edges
+      }
       this.cycles = m.cycles;
       this.inFlight = false;
       this.s.framesApplied++;
@@ -148,6 +170,16 @@ export class AsyncEsp32Runner implements BoardRunner {
       this.s.workerWallMs += m.wallMs;
       this.pump();
       this.notifyIdle();
+    } else if (m.t === 'serial') {
+      // Console text on the worker path has no app consumer yet (the interpreter path reads the engine's takeSerial
+      // directly; routing worker serial to the monitor is its own gap). Validate strictly and count it: visible, never fatal.
+      const c = (m as { chunks?: unknown; dropped?: unknown }).chunks;
+      const dr = (m as { dropped?: unknown }).dropped;
+      const ok = Array.isArray(c) && c.length <= SERIAL_MAX_MESSAGES && Number.isSafeInteger(dr) && (dr as number) >= 0
+        && c.every((ch) => isRec(ch) && typeof ch.data === 'string' && ch.data.length <= SERIAL_MAX_CHUNK && typeof ch.src === 'string' && (SERIAL_SOURCES as readonly string[]).includes(ch.src));
+      if (!ok) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
+      this.s.workerSerialChunks += (c as unknown[]).length;
+      this.s.workerSerialDropped += dr as number;
     } else if (m.t === 'error') {
       this.fail(new Error(String(m.message).slice(0, MAX_ERROR_CHARS)), true);
     } else {
@@ -168,6 +200,17 @@ export class AsyncEsp32Runner implements BoardRunner {
       const c: McuPinDriveState = { mode: v.mode as McuPinDriveState['mode'], digitalHigh: v.digitalHigh, pwmDuty: v.pwmDuty };
       if (v.dacVoltage !== undefined) c.dacVoltage = v.dacVoltage;
       out[k] = c;
+    }
+    return out;
+  }
+
+  /** Well-formed uartEdges only: a bounded list of {cycle, level 0|1}; null when anything is off. */
+  private cleanUartEdges(u: unknown): UartPadEdge[] | null {
+    if (!Array.isArray(u) || u.length > MAX_UART_EDGES) return null;
+    const out: UartPadEdge[] = [];
+    for (const e of u) {
+      if (!isRec(e) || !Number.isSafeInteger(e.cycle) || (e.cycle as number) < 0 || (e.level !== 0 && e.level !== 1)) return null;
+      out.push({ cycle: e.cycle as number, level: e.level as 0 | 1 });
     }
     return out;
   }
@@ -201,6 +244,9 @@ export class AsyncEsp32Runner implements BoardRunner {
   }
 
   getPinDrives(): Record<string, McuPinDriveState> { return this.drives; }
+  /** Synthesized console UART TX pad edges received since the last take (empty when no TX pad is configured).
+      Accumulates across frames up to a bound; undrained excess drops and counts in stats().uartEdgesDropped. */
+  takeUartPadEdges(): UartPadEdge[] { const e = this.uartEdges; this.uartEdges = []; return e; }
 
   /** Level 'modeled': a machine-code emulator of a generic model, not the real chip and not cycle-exact. */
   getMonitor(): BoardMonitor {

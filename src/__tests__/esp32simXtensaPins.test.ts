@@ -94,6 +94,34 @@ describe('Xtensa pins plumbing and ROM-aware selection', () => {
     expect(r.msg && r.msg.cmd === 'init' && r.msg.chip).toBe('esp32');
   });
 
+  it('checkMessage: the UART TX pad config is a pin in range, a sane baud, and always both together', () => {
+    const t = tupleFor('esp32-devkit-v1')!;
+    const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
+    const base = { cmd: 'init', kind: 'esp32-devkit-v1', board: 'esp32', boardId: 'b1', app: mergedImage(t), rom, outputPins: [2], inputPins: [36], wasm: new Uint8Array(8) };
+    const ok = checkMessage({ ...base, uartTxPin: 2, uartBaud: 115200 });
+    expect(ok.refuse).toBeUndefined();
+    expect(ok.msg && ok.msg.cmd === 'init' && ok.msg.uartTxPin).toBe(2);
+    expect(ok.msg && ok.msg.cmd === 'init' && ok.msg.uartBaud).toBe(115200);
+    expect(checkMessage({ ...base, uartTxPin: 2 }).refuse).toMatch(/together/);
+    expect(checkMessage({ ...base, uartBaud: 115200 }).refuse).toMatch(/together/);
+    expect(checkMessage({ ...base, uartTxPin: 200, uartBaud: 115200 }).refuse).toMatch(/UART TX pin/);
+    expect(checkMessage({ ...base, uartTxPin: 2, uartBaud: 9600.5 }).refuse).toMatch(/UART baud/);
+    expect(checkMessage({ ...base, uartTxPin: 2, uartBaud: 50 }).refuse).toMatch(/UART baud/);
+    expect(checkMessage({ ...base, uartTxPin: 2, uartBaud: 4_000_001 }).refuse).toMatch(/UART baud/);
+  });
+
+  it('checkMessage: the UART TX pin must be a real output of the kind and a configured output pin', () => {
+    const t = tupleFor('esp32-devkit-v1')!;
+    const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
+    const base = { cmd: 'init', kind: 'esp32-devkit-v1', board: 'esp32', boardId: 'b1', app: mergedImage(t), rom, outputPins: [2], inputPins: [], wasm: new Uint8Array(8) };
+    expect(checkMessage({ ...base, uartTxPin: 34, uartBaud: 115200 }).refuse).toMatch(/UART TX pin/); // GPIO34 is input-only on classic
+    expect(checkMessage({ ...base, uartTxPin: 4, uartBaud: 115200 }).refuse).toMatch(/UART TX pin/); // a real classic output, but not configured
+    expect(checkMessage({ ...base, outputPins: [2, 4], uartTxPin: 4, uartBaud: 115200 }).refuse).toBeUndefined();
+    const ts3 = tupleFor('esp32-s3')!;
+    const s3 = { ...base, kind: 'esp32-s3', board: 'none', app: mergedImage(ts3) };
+    expect(checkMessage({ ...s3, outputPins: [2, 26], uartTxPin: 26, uartBaud: 115200 }).refuse).toMatch(/UART TX pin|not allowed/); // GPIO26 is a flash pin on S3
+  });
+
   it('runner: an input pad change on a classic input-only pin reaches the engine; an output toggle is visible to the solver; the chip key reaches the runner', async () => {
     const inputs: Array<[number, boolean]> = [];
     let cycles = 0; let level = false;

@@ -4,6 +4,7 @@
 import type { CpuDebugSnapshot } from '../../types/circuit';
 import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
+import { uartFrameEdges, type UartFrameOptions, type UartPadEdge } from './uartPad';
 
 export const pinKey = (boardId: string, pin: number): string => `${boardId}:GPIO${pin}`;
 
@@ -91,6 +92,10 @@ export interface Esp32RunnerOptions {
   bitBangMinEdges?: number;
   /** Chip id for the input thresholds: 'esp32-s3', 'esp32-c3' or 'esp32'. Unknown or missing falls back to the default fractions. */
   chip?: string;
+  /** Console UART TX pad: sendUart synthesizes this pad's waveform from the byte stream (the engine models the console UART per byte, gap mcu-uart-no-pad-edges). */
+  /** Synthesized console UART TX pad. Must be one of outputPins (the worker entry refuses otherwise): outside them the
+      edges still come out of takeUartPadEdges but the pad gets no drive. While set, the waveform owns the pad's drive. */
+  uartTxPin?: number;
 }
 
 /** Largest single debug step, in engine cycles (about 12 ms at 160 MHz). */
@@ -99,6 +104,10 @@ export const STEP_MAX_CYCLES = 2_000_000;
 /** Most emulated time one advance may run. Matches the host proxy's queue bound (maxQueuedMs default 100 ms);
 a larger single call is capped and the excess is dropped, never carried: a stalled frame cannot pile up cycle debt. */
 export const ADVANCE_MAX_MS = 100;
+/** Largest byte input sendUart admits in one call: one full serial chunk (SERIAL_MAX_CHUNK in engineKinds). Excess bytes drop and count in uartDroppedBytes. */
+export const UART_SEND_MAX_BYTES = 64 * 1024;
+/** Most synthesized edges held waiting for emulated time (about 8.7 s of 115200-baud waveform). Excess drops and counts in uartDroppedEdges. */
+export const UART_MAX_QUEUED_EDGES = 1_000_000;
 
 export class Esp32Runner implements BoardRunner {
   private readonly emu: PinEmulator;
@@ -109,6 +118,15 @@ export class Esp32Runner implements BoardRunner {
   private readonly chip?: string;
   private readonly readPinVoltage: (pin: number) => number;
   private readonly bitBangMinEdges: number;
+  private readonly uartTxPin?: number;
+  private uartQueue: UartPadEdge[] = []; // synthesized TX pad edges not yet reached by emulated time
+  /** Bytes/edges dropped by the sendUart and queue bounds: visible overload, never silent loss. workerCore forwards
+      both on drives messages (uartDropped); the proxy surfaces them as stats().workerUartDroppedBytes/Edges. */
+  uartDroppedBytes = 0;
+  uartDroppedEdges = 0;
+  private uartLevel = true; // a console UART TX line idles high
+  private uartEnd = 0;
+  private padEdges: UartPadEdge[] = []; // TX pad edges that fell inside the last run window
   private readonly logic = new Map<number, boolean>();
   private readonly last = new Map<number, boolean>();
   private drives: Record<string, McuPinDriveState> = {};
@@ -121,6 +139,7 @@ export class Esp32Runner implements BoardRunner {
     this.chip = o.chip;
     this.readPinVoltage = o.readPinVoltage ?? (() => 0);
     this.bitBangMinEdges = o.bitBangMinEdges ?? 4;
+    this.uartTxPin = o.uartTxPin;
     this.pins = [...new Set([...(o.outputPins ?? []), ...this.inputPins])];
     this.emu.observe(true);
     this.refresh([], this.emu.cycles(), this.emu.cycles());
@@ -146,6 +165,32 @@ export class Esp32Runner implements BoardRunner {
     this.runCycles(cycles);
   }
 
+  /** Edges the console UART would put on its TX pad for these bytes, from the emulator's current cycle. generic-model: synthesized from bytes at the configured baud. */
+  uartTxEdges(bytes: ArrayLike<number>, baud: number, opts: UartFrameOptions = {}): UartPadEdge[] {
+    return uartFrameEdges(bytes, baud, { hz: this.emu.hz, startCycle: this.emu.cycles(), ...opts });
+  }
+
+  /** Put bytes on the UART TX pad at the emulator's current cycle; the edges play out as emulated time passes and queued frames follow each other. Loud without a configured uartTxPin. */
+  sendUart(bytes: ArrayLike<number>, baud: number, opts: UartFrameOptions = {}): void {
+    if (this.uartTxPin == null) throw new Error('sendUart: this runner has no UART TX pad (uartTxPin not configured)');
+    let admitted = bytes;
+    if (bytes.length > UART_SEND_MAX_BYTES) { // bound the work before any edges are generated
+      this.uartDroppedBytes += bytes.length - UART_SEND_MAX_BYTES;
+      admitted = Array.from({ length: UART_SEND_MAX_BYTES }, (_, i) => bytes[i]);
+    }
+    const start = Math.max(this.emu.cycles(), this.uartEnd);
+    const edges = this.uartTxEdges(admitted, baud, { ...opts, startCycle: start });
+    const room = Math.max(0, UART_MAX_QUEUED_EDGES - this.uartQueue.length);
+    if (edges.length > room) { this.uartDroppedEdges += edges.length - room; edges.length = room; }
+    for (const e of edges) this.uartQueue.push(e); // no spread append: a max chunk is about 655k edges and spread overflows the stack
+    const bitsPerFrame = 1 + (opts.dataBits ?? 8) + (opts.parity != null && opts.parity !== 'none' ? 1 : 0) + (opts.stopBits ?? 1);
+    this.uartEnd = start + admitted.length * bitsPerFrame * Math.round(this.emu.hz / baud); // the next frame starts after this one's stop bit
+  }
+
+  /** Raw TX pad edges that fell inside the last run window. Each runCycles replaces the set: edges from a window you
+      did not drain before the next step are lost. The worker drains every advance/step; a raw user must take every step. */
+  takeUartPadEdges(): UartPadEdge[] { const e = this.padEdges; this.padEdges = []; return e; }
+
   private runCycles(n: number): void {
     for (const pin of this.inputPins) {
       const prev = this.logic.get(pin);
@@ -157,7 +202,17 @@ export class Esp32Runner implements BoardRunner {
     }
     const start = this.emu.cycles();
     this.emu.run(n);
-    this.refresh(this.emu.takeEvents(), start, this.emu.cycles());
+    const end = this.emu.cycles();
+    let events = this.emu.takeEvents();
+    const txPin = this.uartTxPin;
+    if (txPin != null && this.uartQueue.length) {
+      let due = 0;
+      while (due < this.uartQueue.length && this.uartQueue[due].cycle < end) due++;
+      const played = this.uartQueue.splice(0, due);
+      this.padEdges = played;
+      events = [...events, ...played.map((e) => ({ pin: txPin, cycle: e.cycle, level: !!e.level }))].sort((a, b2) => a.cycle - b2.cycle);
+    }
+    this.refresh(events, start, end);
   }
 
   private refresh(events: PinEdge[], start: number, end: number): void {
@@ -170,6 +225,18 @@ export class Esp32Runner implements BoardRunner {
         // Firmware toggling faster than a solver step: window average, not a waveform.
         const duty = dutyFromEdges(mine, start, end, this.last.get(pin) ?? false);
         d = { mode: 'pwm', digitalHigh: duty >= 0.5, pwmDuty: duty };
+      }
+      if (pin === this.uartTxPin) {
+        // The engine models no UART, so its pad model never out-enables this pin: the synthesized waveform owns the
+        // drive here. Even 1-3 edges in a window set the window average (a static level would show 0x00 as high),
+        // and an edge-free window holds the last level, high at idle, like hardware.
+        if (mine.length) {
+          const duty = dutyFromEdges(mine, start, end, this.uartLevel);
+          d = { mode: 'pwm', digitalHigh: duty >= 0.5, pwmDuty: duty };
+          this.uartLevel = !!mine[mine.length - 1].level;
+        } else {
+          d = { mode: 'output', digitalHigh: this.uartLevel, pwmDuty: this.uartLevel ? 1 : 0 };
+        }
       }
       if (s && s.valid) this.last.set(pin, mine.length ? !!mine[mine.length - 1].level : !!s.out);
       if (d) drives[pinKey(this.boardId, pin)] = d;

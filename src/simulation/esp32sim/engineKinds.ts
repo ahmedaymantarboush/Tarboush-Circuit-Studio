@@ -71,6 +71,10 @@ export function appHeaderError(app: Uint8Array, t: KindTuple): string | null {
 /** Console bounds (S4). The engine's own output queue has no cap, so the host drains it every slice and keeps only what fits here. */
 export const SERIAL_MAX_MESSAGES = 256;   // outbox messages examined per drain
 export const SERIAL_MAX_CHUNK = 64 * 1024; // characters kept from one serial message
+/** Most console UART TX edges one drives message may carry: one advance runs at most ADVANCE_MAX_MS (100 ms) and the
+    worker entry caps the baud at 4,000,000, so a window holds at most 400,000 bit-times, plus one edge. Worker and
+    proxy share this bound, so valid firmware output at maximum baud over a maximum advance always fits one message. */
+export const UART_EDGES_PER_FRAME_MAX = 400_001;
 export const SERIAL_MAX_TOTAL = 256 * 1024; // characters kept per drain
 export const SERIAL_MAX_MESSAGE_BYTES = 512 * 1024; // raw bytes of one outbox message that are decoded and parsed; a larger one is dropped unread
 export const SERIAL_MAX_PROCESS = 1024 * 1024; // raw bytes decoded and parsed per drain in total; later messages are dropped unread
