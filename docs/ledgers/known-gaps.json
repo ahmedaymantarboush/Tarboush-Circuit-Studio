@@ -803,6 +803,28 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Make the ternary rewrite handle a parenthesised ternary inside an arithmetic expression, with python3-checked tests.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-max-min-of-text-gives-char-codes",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation max('a', 'b') gives character codes instead of the text. Python gives 'b'. Pre-existing; reported by QA review, not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make max and min compare and return text values, with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-none-in-list-compares-false",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a None inside a list compares False to `is None` (`for v in l: print(v is None)`), where Python prints True for that item. Pre-existing; reported by QA review, not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Keep None identity when iterating a list, with python3-checked tests.",
+      "added": "2026-11-29"
     }
   ]
 }
