@@ -744,7 +744,7 @@
       "severity": "low",
       "status": "open",
       "owner": "ui",
-      "evidence": "src/__tests__/demoNoOverlap.test.ts",
+      "evidence": "docs/notes/board-width-overlap-2026-11-29.md",
       "nextStep": "On open, if a part or board now overlaps a board card that was clear at the old width, offer to nudge it right by the width difference (with a notice), or show a one-line overlap warning; add a test over a saved project fixture.",
       "added": "2026-11-29"
     }
