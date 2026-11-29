@@ -193,13 +193,15 @@ describe('bridge grants wiring', () => {
     two.s.destroy();
   });
   it('an allow arriving after the prompt timed out writes no grant (QA2: settle by live prompt only)', async () => {
+    let seenSignal: AbortSignal | undefined;
     const b = await start({
       promptTimeoutMs: 60,
-      consent: { ask: () => new Promise<'allow' | 'deny'>((r) => setTimeout(() => r('allow'), 150)) }, // too late
+      consent: { ask: (_spec: unknown, signal?: AbortSignal) => { seenSignal = signal; return new Promise<'allow' | 'deny'>((r) => setTimeout(() => r('allow'), 150)); } }, // too late
     });
     const { s, q } = await authedSocket(b);
     s.write(textFrame(consentReq(1, ORIGIN)));
     expect(await q.next()).toMatchObject({ id: 1, decision: 'deny' }); // the renderer was told deny
+    expect(seenSignal?.aborted).toBe(true); // and the terminal's pending prompt was cancelled with the timeout (QA1)
     await new Promise((r) => setTimeout(r, 200)); // the late allow has landed by now
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('blocked'); // and it granted nothing
     s.destroy();

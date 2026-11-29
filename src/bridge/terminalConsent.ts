@@ -1,15 +1,25 @@
 // Real Wi-Fi mode, slice 4: the bridge's OWN terminal is the only consent surface (plan rev 3
 // section 3.4-3.5). Rules: stdin must be a TTY or every grant request is denied (piped or
 // pre-recorded approval is never accepted); stdin EOF denies the pending prompt and every later
-// one; every printed field is ANSI-escaped so a hostile string cannot draw on the terminal;
-// prompts are serialized one at a time; a 'revoke' line outside a prompt goes to onRevoke.
+// one; every printed field is escaped with the safeReason property class so a hostile string
+// cannot draw on the terminal; prompts are serialized one at a time; a 'revoke' line outside a
+// prompt goes to onRevoke; a line typed with no prompt pending is DISCARDED, never buffered (QA1);
+// the bridge can cancel a prompt it timed out via the AbortSignal.
 import type * as readline from 'node:readline';
 import type { ConsentPrompter } from './bridge';
+import { SAFE_REASON_PATTERN } from './transport';
 
-/** Backslash-escape ESC and every control character; plain text passes through unchanged. */
+/** Backslash-escape everything the safeReason property class marks unsafe (transport.ts): C0 and C1
+ * controls, bidi and zero-width format characters, line/paragraph separators, surrogates, private-use
+ * and unassigned code points. ESC/newline/CR get readable escapes; plain text passes through unchanged. */
 export function escapeTerminal(s: string): string {
-  return s.replace(/[\x00-\x1f\x7f]/g, (c) =>
-    c === '\x1b' ? '\\e' : c === '\n' ? '\\n' : c === '\r' ? '\\r' : `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
+  return s.replace(SAFE_REASON_PATTERN, (c) => {
+    const cp = c.codePointAt(0)!;
+    if (c === '\x1b') return '\\e';
+    if (c === '\n') return '\\n';
+    if (c === '\r') return '\\r';
+    return cp <= 0xff ? `\\x${cp.toString(16).padStart(2, '0')}` : `\\u${cp.toString(16).padStart(4, '0')}`;
+  });
 }
 
 export interface TerminalPrompterOptions {
@@ -27,7 +37,6 @@ export function createTerminalPrompter(opts: TerminalPrompterOptions): ConsentPr
   let announcedUnavailable = false;
   let chain: Promise<void> = Promise.resolve(); // one prompt on the terminal at a time
   let current: { resolve: (d: 'allow' | 'deny') => void } | null = null;
-  const typeAhead: string[] = []; // real terminals queue type-ahead; an early answer still counts (bounded)
 
   // Lazy require keeps the module importable where readline is unwanted.
   const rl: readline.Interface = require('node:readline').createInterface({ input: opts.stdin, terminal: false });
@@ -35,7 +44,8 @@ export function createTerminalPrompter(opts: TerminalPrompterOptions): ConsentPr
     const t = line.trim().toLowerCase();
     if (current) current.resolve(t === 'y' || t === 'yes' ? 'allow' : 'deny');
     else if (t === 'revoke') opts.onRevoke?.();
-    else if (t !== '' && typeAhead.length < 8) typeAhead.push(t);
+    // Anything else with no prompt pending is DISCARDED (QA1): no type-ahead buffer, so a stray y
+    // typed earlier can never answer a later prompt.
   });
   rl.on('close', () => { // stdin EOF: deny the pending prompt and every later one
     eof = true;
@@ -44,7 +54,7 @@ export function createTerminalPrompter(opts: TerminalPrompterOptions): ConsentPr
 
   const print = (s: string) => opts.stdout.write(s + '\n');
 
-  function askOnce(spec: { origin: string; method: string; runId: string; projectId: string }): Promise<'allow' | 'deny'> {
+  function askOnce(spec: { origin: string; method: string; runId: string; projectId: string }, signal?: AbortSignal): Promise<'allow' | 'deny'> {
     if (!tty) {
       if (!announcedUnavailable) { announcedUnavailable = true; print('consent unavailable: stdin is not a TTY; every grant request is denied.'); }
       return Promise.resolve('deny');
@@ -58,15 +68,17 @@ export function createTerminalPrompter(opts: TerminalPrompterOptions): ConsentPr
     print(`  ${EFFECTS}`);
     print('Allow? [y/n]');
     return new Promise<'allow' | 'deny'>((resolve) => {
-      current = { resolve: (d) => { current = null; resolve(d); } };
-      const ahead = typeAhead.shift(); // a line typed before this prompt printed answers it
-      if (ahead !== undefined) current.resolve(ahead === 'y' || ahead === 'yes' ? 'allow' : 'deny');
+      const finish = (d: 'allow' | 'deny') => { if (current) { current = null; resolve(d); } };
+      current = { resolve: finish };
+      // The bridge cancels a prompt it has timed out: resolve deny and stop listening for its answer.
+      if (signal?.aborted) finish('deny');
+      else signal?.addEventListener('abort', () => finish('deny'), { once: true });
     });
   }
 
   return {
-    ask(spec) { // serialize: a prompt prints only after the previous one settled
-      const r = chain.then(() => askOnce(spec));
+    ask(spec, signal?: AbortSignal) { // serialize: a prompt prints only after the previous one settled
+      const r = chain.then(() => askOnce(spec, signal));
       chain = r.then(() => undefined, () => undefined);
       return r;
     },

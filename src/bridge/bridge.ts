@@ -6,7 +6,7 @@
 import * as http from 'node:http';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
-import { GrantRegistry, parseHttpsUrl, originKey, NetMethod } from '../simulation/realmode/netPolicy';
+import { GrantRegistry, GrantBook, LIMITS, Origin, parseHttpsUrl, originKey, NetMethod } from '../simulation/realmode/netPolicy';
 
 const CONSENT_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -31,8 +31,10 @@ export type BridgeLimits = typeof BRIDGE_LIMITS;
 
 export type ConsentDecision = 'allow' | 'deny';
 export interface ConsentPrompter {
-  /** Show one prompt in the bridge's own terminal. Must never resolve on non-TTY stdin (deny instead). */
-  ask(spec: { origin: string; method: string; runId: string; projectId: string }): Promise<ConsentDecision>;
+  /** Show one prompt in the bridge's own terminal. Must never resolve on non-TTY stdin (deny instead).
+   *  The signal aborts when the bridge settles the prompt another way (timeout, bridge close): the
+   *  prompter must resolve deny and stop listening for its answer (QA1: a dead prompt takes no answer). */
+  ask(spec: { origin: string; method: string; runId: string; projectId: string }, signal?: AbortSignal): Promise<ConsentDecision>;
 }
 
 export interface BridgeOptions {
@@ -52,6 +54,7 @@ export interface BridgeOptions {
   maxSessionMs?: number;
   promptTimeoutMs?: number;
   promptWindowMs?: number;
+  hiddenRevokeMs?: number;
   maxPromptsPerMin?: number;
   writableLengthOf?: (socket: net.Socket) => number; // test seam for the out-queue cap
 }
@@ -64,9 +67,11 @@ export interface Bridge {
 /** Test-only introspection; never part of the bridge's runtime surface. */
 const droppedFramesOf = new WeakMap<Bridge, () => number>(); // per-bridge: no last-created singleton
 const isAllowedOf = new WeakMap<Bridge, (origin: string, method: NetMethod) => 'ok' | 'blocked' | 'revoked'>();
+const bookStatesOf = new WeakMap<Bridge, () => Array<'live' | 'revoked'>>();
 export const __bridgeTest = {
   droppedFrames: (b: Bridge) => droppedFramesOf.get(b)?.() ?? 0,
   isAllowed: (b: Bridge, origin: string, method: NetMethod) => isAllowedOf.get(b)?.(origin, method) ?? 'blocked',
+  bookStates: (b: Bridge) => bookStatesOf.get(b)?.() ?? [],
 };
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -86,6 +91,8 @@ interface Conn {
   lastRenew: number;
   bornAt: number;
   dead: boolean;
+  book?: GrantBook;                    // per-CONNECTION book, created at auth (QA1/QA2: no cross-session latch)
+  hiddenTimer?: NodeJS.Timeout | null; // renderer-asserted hidden countdown (advisory)
 }
 
 export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
@@ -96,13 +103,16 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   const maxSessionMs = opts.maxSessionMs ?? BRIDGE_LIMITS.maxSessionMs;
   const promptTimeoutMs = opts.promptTimeoutMs ?? BRIDGE_LIMITS.promptTimeoutMs;
   const promptWindowMs = opts.promptWindowMs ?? 60000;
+  const hiddenRevokeMs = opts.hiddenRevokeMs ?? LIMITS.hiddenRevokeMs;
   const maxPromptsPerMin = opts.maxPromptsPerMin ?? BRIDGE_LIMITS.maxPromptsPerMin;
   const runId = opts.runId ?? 'run';
   const projectId = opts.projectId ?? 'project';
   const boardId = opts.boardId ?? 'board';
-  // Grant binding (plan rev 3 slice 4): one book per (project, board, run); the SESSION dimension is the
-  // live connection - disconnect, lease expiry or the 8h cap revoke the whole book (see cleanup).
-  const book = (opts.grants ?? new GrantRegistry()).book({ projectId, boardId, runId });
+  // Grant binding (plan rev 3 slice 4): the registry validates the (project, board, run) triple once here.
+  // The BOOK itself is per CONNECTION (QA1/QA2): a fresh live book is created at each auth, and the dead
+  // connection's book is revoked with it - a revocation can never poison a later session.
+  (opts.grants ?? new GrantRegistry()).book({ projectId, boardId, runId });
+  const books = new Set<GrantBook>(); // every book this bridge ever issued (test seam: bookStates)
 
   const preUpgrade = new Set<net.Socket>();
   const conns = new Set<Conn>();
@@ -212,7 +222,14 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   function kill(conn: Conn) { try { conn.socket.destroy(); } catch { /* gone */ } cleanup(conn); }
 
   // ---- consent prompt queue (plan rev 3 section 3: caps, dedupe, rate limit, timeout-deny) ----
-  interface PendingPrompt { key: string; canonical: string; method: string; waiters: Array<{ conn: Conn; id: number }>; timer: NodeJS.Timeout }
+  interface PendingPrompt {
+    key: string; canonical: string; method: string;
+    waiters: Array<{ conn: Conn; id: number }>;
+    timer: NodeJS.Timeout;
+    abort: AbortController;          // cancels the terminal prompt when the bridge settles it (QA1)
+    grantOrigin: Origin;             // validated origin + method set, written only in the live settle path
+    grantMethods: ReadonlySet<NetMethod>;
+  }
   const prompts = new Map<string, PendingPrompt>();
   const promptTimes: number[] = []; // bridge-wide new-prompt rate window
 
@@ -221,10 +238,19 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
 
   // Settle by PROMPT OBJECT, never by key (QA1): a late answer to a dead prompt settles nothing.
   function settlePrompt(p: PendingPrompt, decision: 'allow' | 'deny') {
-    if (prompts.get(p.key) !== p) return;
+    if (prompts.get(p.key) !== p) return; // a late answer settles and grants NOTHING (QA2)
     prompts.delete(p.key);
     clearTimeout(p.timer);
-    for (const w of p.waiters) if (!w.conn.dead) replyConsent(w.conn, w.id, decision);
+    p.abort.abort(); // the terminal's pending prompt is cancelled with the settlement (QA1)
+    for (const w of p.waiters) {
+      if (w.conn.dead) continue;
+      let d = decision;
+      if (d === 'allow') {
+        try { w.conn.book?.grant(p.grantOrigin, p.grantMethods); }
+        catch { d = 'deny'; } // a refused grant write (revoked book, origin cap) fails closed (QA1)
+      }
+      replyConsent(w.conn, w.id, d);
+    }
   }
 
   function onConsentRequest(conn: Conn, id: unknown, origin: unknown, method: unknown) {
@@ -249,18 +275,15 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     while (promptTimes.length > 0 && t - promptTimes[0] > promptWindowMs) promptTimes.shift();
     if (promptTimes.length >= maxPromptsPerMin) { replyConsent(conn, id, 'blocked'); return; }
     promptTimes.push(t);
-    const p: PendingPrompt = { key, canonical, method, waiters: [{ conn, id }], timer: setTimeout(() => settlePrompt(p, 'deny'), promptTimeoutMs) }; // default-deny on timeout
+    const abort = new AbortController();
+    // GET-only default: a GET consent covers the safe reads {GET, HEAD}; a mutate consent grants exactly
+    // the asked method - a POST line never implies reads (plan rev 3 slice 4). Written only in settlePrompt's
+    // live path, per waiter connection, after the prompts.get(p.key) === p check (QA1/QA2).
+    const grantMethods: ReadonlySet<NetMethod> = method === 'GET' ? new Set<NetMethod>(['GET', 'HEAD']) : new Set<NetMethod>([method as NetMethod]);
+    const p: PendingPrompt = { key, canonical, method, waiters: [{ conn, id }], timer: setTimeout(() => settlePrompt(p, 'deny'), promptTimeoutMs), abort, grantOrigin: parsed.origin, grantMethods }; // default-deny on timeout
     prompts.set(key, p);
-    Promise.resolve(opts.consent.ask({ origin: canonical, method, runId, projectId }))
-      .then((d) => {
-        if (d === 'allow') {
-          // GET-only default: a GET consent covers the safe reads {GET, HEAD}; a mutate consent grants
-          // exactly the asked method - a POST line never implies reads (plan rev 3 slice 4).
-          try { book.grant(parsed.origin, method === 'GET' ? new Set<NetMethod>(['GET', 'HEAD']) : new Set<NetMethod>([method as NetMethod])); }
-          catch { settlePrompt(p, 'deny'); return; } // a refused grant write fails closed
-        }
-        settlePrompt(p, d === 'allow' ? 'allow' : 'deny');
-      })
+    Promise.resolve(opts.consent.ask({ origin: canonical, method, runId, projectId }, abort.signal))
+      .then((d) => settlePrompt(p, d === 'allow' ? 'allow' : 'deny')) // exactly 'allow' allows; anything else denies (QA1)
       .catch(() => settlePrompt(p, 'deny'));
   }
 
@@ -276,7 +299,8 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     conn.fragLen = 0;
     conn.frameTimes = [];
     conns.delete(conn);
-    if (authedConn === conn) { authedConn = null; book.revokeAll(); } // the session is the grant's lifetime
+    conn.book?.revokeAll(); // the session is the grant's lifetime; the dead connection's book stays revoked forever
+    if (authedConn === conn) authedConn = null;
   }
 
   const writableLengthOf = opts.writableLengthOf ?? ((socket: net.Socket) => socket.writableLength);
@@ -306,6 +330,8 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       if (authedConn && !authedConn.dead) { kill(conn); return; } // one live connection per token
       conn.authed = true;
       authedConn = conn;
+      conn.book = new GrantBook(); // fresh live book per authenticated connection (QA1/QA2)
+      books.add(conn.book);
       // Lease: no renewal within leaseExpiryMs revokes the session bridge-side; maxSessionMs is absolute.
       const lease = setInterval(() => { if (now() - conn.lastRenew > leaseExpiryMs) { clearInterval(lease); kill(conn); } }, Math.min(leaseExpiryMs, 1000));
       conn.timers.add(lease as unknown as NodeJS.Timeout);
@@ -317,8 +343,15 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     try { msg = JSON.parse(text); } catch { return; } // malformed post-auth frame: ignore, never crash
     if (msg.type === 'renew') conn.lastRenew = now();
     else if (msg.type === 'consent') onConsentRequest(conn, msg.id, msg.origin, msg.method);
-    else if (msg.type === 'hidden') book.noteHidden(now());
-    else if (msg.type === 'visible') book.noteVisible();
+    else if (msg.type === 'hidden') {
+      // Renderer-ASSERTED (advisory against an honest idle renderer only): hide too long and the
+      // connection dies, taking its book with it. 'visible' disarms.
+      if (conn.hiddenTimer) clearTimeout(conn.hiddenTimer);
+      conn.hiddenTimer = setTimeout(() => kill(conn), hiddenRevokeMs);
+      conn.timers.add(conn.hiddenTimer);
+    } else if (msg.type === 'visible') {
+      if (conn.hiddenTimer) { clearTimeout(conn.hiddenTimer); conn.timers.delete(conn.hiddenTimer); conn.hiddenTimer = null; }
+    }
     // No 'grant' branch: a renderer frame can NEVER create a grant - only the terminal prompt can.
   }
 
@@ -401,7 +434,7 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
 
   const bridge: Bridge = {
     port: (server.address() as net.AddressInfo).port,
-    revokeGrants: () => book.revokeAll(), // the terminal 'revoke' line: immediate, whole book
+    revokeGrants: () => authedConn?.book?.revokeAll(), // the terminal 'revoke' line: immediate, live connection's book
     close: () => new Promise<void>((resolve) => {
       for (const p of [...prompts.values()]) settlePrompt(p, 'deny'); // no prompt outlives the bridge (QA2)
       for (const c of [...conns]) kill(c);
@@ -413,8 +446,12 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   droppedFramesOf.set(bridge, () => droppedTotal);
   isAllowedOf.set(bridge, (origin, method) => {
     const p = parseHttpsUrl(origin);
-    if (!p.ok) return 'blocked';
-    return book.isAllowed(p.origin, method, now());
+    if (!p.ok || !authedConn?.book) return 'blocked'; // no live session, nothing to consult
+    return authedConn.book.isAllowed(p.origin, method, now());
+  });
+  bookStatesOf.set(bridge, () => {
+    const probe: Origin = { scheme: 'https', host: 'seam.invalid', port: 443 };
+    return [...books].map((b) => (b.isAllowed(probe, 'GET', now()) === 'revoked' ? 'revoked' : 'live'));
   });
   return bridge;
 }
