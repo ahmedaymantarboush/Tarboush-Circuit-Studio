@@ -632,11 +632,12 @@
       "area": "firmware",
       "summary": "MicroPython annotated assignment `c: int = 5` is not translated: print(c) prints 0 with no notice (Python prints 5). Found while probing nested defs; not changed here.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Rewrite `name: type = value` to `name = value` (and drop a bare `name: type`) in the MicroPython translator, with tests from python3 output.",
-      "added": "2026-11-29"
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "The translator rewrites `name: type = value` to `name = value` and drops a bare `name: type`. It reads `X | Y`, quoted and nested generic annotations, and each `;` statement on its own line; python3-checked tests in src/__tests__/mpyAnnotated.test.ts. Not covered: an attribute target (`self.x: int = 1`) needs classes, which are not modelled (see the classes gap), and an annotation that is a call or other expression."
     },
     {
       "id": "fw-mpy-nested-def-unlifted-shapes-silent",
@@ -735,6 +736,17 @@
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Rewrite chains inside def headers (default values) and model dict literals, with tests from python3 output.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-lambda-semicolon-silent",
+      "area": "firmware",
+      "summary": "A MicroPython line that holds a lambda and a `;` statement (`f = lambda a: a; print(f(2))`) prints nothing: Python prints 2. Pre-existing on the base commit; the `;` is read inside the lambda body.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Split a line on top-level `;` before the lambda hoist, with python3-checked tests.",
       "added": "2026-11-29"
     }
   ]
