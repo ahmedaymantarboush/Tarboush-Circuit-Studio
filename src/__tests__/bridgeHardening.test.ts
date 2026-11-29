@@ -329,13 +329,61 @@ describe('QA1-8: leftover bytes after upgrade, max-session timer', () => {
     expect(status).not.toBe(101);
     socket.destroy();
   });
+  it('reaps a keep-alive socket that goes SILENT after a response (QA1 r2: pins the response re-arm)', async () => {
+    const b = await start({ headerTimeoutMs: 400 });
+    const s = net.connect(b.port, '127.0.0.1');
+    let responded = false;
+    s.on('connect', () => s.write(`GET /alive HTTP/1.1\r\nHost: 127.0.0.1:${b.port}\r\n\r\n`));
+    s.on('data', () => { responded = true; }); // then total silence: no more bytes ever
+    const t0 = Date.now();
+    await closed(s);
+    expect(responded).toBe(true);
+    expect(s.destroyed).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(3000); // the response re-arm reaped it, not Node's 60 s default
+  });
+  it('a slow-dribbled header is not killed by the connect clock while bytes keep arriving', async () => {
+    const b = await start({ headerTimeoutMs: 400 });
+    const s = net.connect(b.port, '127.0.0.1');
+    await new Promise((r) => setTimeout(r, 350)); // almost at the 400 ms connect clock
+    s.write('GE');
+    await new Promise((r) => setTimeout(r, 150)); // past 400 ms since connect, but bytes reset the clock
+    expect(s.destroyed).toBe(false);
+    s.write(`T /alive HTTP/1.1\r\nHost: 127.0.0.1:${b.port}\r\n\r\n`);
+    let body = '';
+    s.on('data', (d) => { body += d.toString('latin1'); });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(body).toContain('200');
+    s.destroy();
+  });
+  it('reaps a keep-alive socket that stalls on a half-finished next request (QA1 r2)', async () => {
+    const b = await start({ headerTimeoutMs: 400 });
+    const s = net.connect(b.port, '127.0.0.1');
+    let responded = false;
+    s.on('connect', () => s.write(`GET /alive HTTP/1.1\r\nHost: 127.0.0.1:${b.port}\r\n\r\n`));
+    s.on('data', () => { if (!responded) { responded = true; s.write('GET / HT'); } }); // then silence mid-headers
+    const t0 = Date.now();
+    await closed(s);
+    expect(responded).toBe(true);
+    expect(s.destroyed).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(3000); // the re-armed clock reaped it, not Node's 60 s default
+  });
+  it('rejects a same-length wrong token (constant-time compare cannot be bypassed by length)', async () => {
+    const b = await start();
+    const { status, socket: s } = await rawUpgradeRaw(b.port);
+    expect(status).toBe(101);
+    s.write(textFrame(JSON.stringify({ type: 'auth', token: 'u'.repeat(32) }))); // 32 chars, wrong
+    await closed(s);
+    expect(s.destroyed).toBe(true);
+  });
   it('the absolute session ceiling kills a session whose lease is fresh', async () => {
     const b = await start({ leaseExpiryMs: 2000, maxSessionMs: 600 }); // ceiling lands LONG before the lease can
     const { s } = await authedSocket(b);
+    const t0 = Date.now();
     await new Promise((r) => setTimeout(r, 500));
     expect(s.destroyed).toBe(false); // alive just before the ceiling
     await closed(s);
-    expect(s.destroyed).toBe(true); // died at ~600 ms on the ceiling, not on the lease
+    expect(s.destroyed).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(1600); // died at ~600 ms on the ceiling, BEFORE the 2 s lease could
   });
   it('still revokes on the lease when renewals stop before the ceiling', async () => {
     const b = await start({ leaseExpiryMs: 400, maxSessionMs: 900 });

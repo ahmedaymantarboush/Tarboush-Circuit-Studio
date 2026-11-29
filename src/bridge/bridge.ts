@@ -101,10 +101,19 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   // response, so a keep-alive socket that goes quiet is reaped too.
   type PreState = { timer: NodeJS.Timeout };
   const preState = new WeakMap<net.Socket, PreState>();
+  const armPre = (socket: net.Socket) => { // (re)arm: the first byte of a request starts its header clock
+    const st = preState.get(socket);
+    if (!st) return;
+    clearTimeout(st.timer);
+    st.timer = setTimeout(() => socket.destroy(), headerTimeoutMs);
+  };
   server.on('connection', (socket) => {
     if (preUpgrade.size >= BRIDGE_LIMITS.maxPreUpgrade) { socket.destroy(); return; }
     preUpgrade.add(socket);
     preState.set(socket, { timer: setTimeout(() => socket.destroy(), headerTimeoutMs) });
+    // prependListener: the arm must run BEFORE Node's parser emits 'request' (which clears it),
+    // otherwise the byte-arm lands after the clear and becomes a stray idle clock.
+    socket.prependListener('data', () => armPre(socket)); // first byte of a request starts its clock
     socket.on('close', () => releasePre(socket));
   });
   const releasePre = (socket: net.Socket) => {
@@ -113,14 +122,11 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     preState.delete(socket);
     preUpgrade.delete(socket);
   };
-  const headersDone = (socket: net.Socket) => { // request headers complete: clear, re-arm on finish
+  const headersDone = (socket: net.Socket) => { // this request's headers are complete: stop its clock
     const st = preState.get(socket);
     if (st) clearTimeout(st.timer);
   };
-  const responseDone = (socket: net.Socket) => {
-    const st = preState.get(socket);
-    if (st) st.timer = setTimeout(() => socket.destroy(), headerTimeoutMs);
-  };
+  const responseDone = (socket: net.Socket) => armPre(socket); // idle keep-alive: the next request's clock runs
 
   server.on('clientError', (_err, socket) => {
     releasePre(socket as net.Socket);
