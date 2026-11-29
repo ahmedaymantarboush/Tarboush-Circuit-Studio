@@ -47,4 +47,14 @@ describe('minimum UI font size', () => {
     }
     expect(bad).toEqual([]);
   });
+  it(`the board and part cards in CircuitCanvas.tsx (HTML text in the canvas layer) use inline fontSize of at least ${MIN_PX}px`, () => {
+    // The canvas scales with zoom, so the size is the size at 100%. SVG attribute sizes (fontSize={n}) are not scanned here.
+    const src = fs.readFileSync(path.join(root, 'components', 'CircuitCanvas.tsx'), 'utf8');
+    expect(src.length).toBeGreaterThan(1000);
+    const bad: string[] = [];
+    src.split('\n').forEach((line, i) => {
+      for (const m of line.matchAll(/fontSize\s*:\s*(\d*\.?\d+)(?![\d.])/g)) if (Number(m[1]) < MIN_PX) bad.push(`CircuitCanvas.tsx:${i + 1} ${m[0]}`);
+    });
+    expect(bad).toEqual([]);
+  });
 });
