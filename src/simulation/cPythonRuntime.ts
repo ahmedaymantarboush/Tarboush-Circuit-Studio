@@ -2369,7 +2369,7 @@ function liftNestedDefs(lines: string[]): string[] {
     const outerBody = lines.slice(i + 1, end).filter((_, o) => !inRegion(i + 1 + o));
     const outerNames = new Set<string>([...paramNames(m[2]), ...assigned(outerBody)]);
     // plan each inner def; give up on all of them when one is used other than by a direct call
-    const plans: Array<{ x: (typeof inner)[number]; to: string; caps: string[] }> = [];
+    const plans: Array<{ x: (typeof inner)[number]; to: string; caps: string[]; alias: Record<string, string> }> = [];
     for (const x of inner) {
       const body = lines.slice(x.at + 1, x.end);
       let to = `__${m[1]}_${x.name}`; while (taken.has(to)) to += '_';
@@ -2384,26 +2384,46 @@ function liftNestedDefs(lines: string[]): string[] {
       if (x.ps.includes('*')) ok = false; // *args and **kwargs: left as before
       // a default value is evaluated where the def stands, so one that names a variable of the outer def cannot move into the lifted header
       for (const d of x.ps.split(',')) { const dv = /=(.*)$/.exec(d); if (dv && [...pyBlankText(dv[1]).matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some((w) => outerNames.has(w[0]))) ok = false; }
-      plans.push({ x, to, caps });
+      plans.push({ x, to, caps, alias: {} });
     }
     const rewritten: string[] = [];
+    const liftedBodies: string[][] = [];
     if (ok) {
-      const rw = (l: string): string | false => { let cur: string | false = l; for (const pl of plans) { if (cur === false) break; cur = pyRewriteCalls(cur, pl.x.name, pl.to, pl.caps.join(', ')); } return cur; };
-      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rw(lines[k]); if (r === false) ok = false; else rewritten.push(r); }
-      for (const pl of plans) if (ok) for (const o of plans) { for (const l of lines.slice(o.x.at + 1, o.x.end)) { if (o !== pl && new RegExp(`(?<![\\w.])${pl.x.name}(?!\\w)`).test(pyBlankText(l))) ok = false; } }
+      // a sibling that calls another sibling passes the references that one needs, so it takes them too (repeat until nothing is added: a calls b calls c)
+      const callsOf = (pl: (typeof plans)[number], o: (typeof plans)[number]): boolean => lines.slice(o.x.at + 1, o.x.end).some((l) => new RegExp(`(?<![\\w.])${pl.x.name}\\s*\\(`).test(pyBlankText(l)));
+      const ownOf = (o: (typeof plans)[number]): Set<string> => new Set<string>([...paramNames(o.x.ps), ...assigned(lines.slice(o.x.at + 1, o.x.end))]);
+      // a def whose own local (or parameter) has the name of a sibling is using that name as a variable there, not calling the sibling
+      const callsReal = (pl: (typeof plans)[number], o: (typeof plans)[number]): boolean => o !== pl && !ownOf(o).has(pl.x.name) && callsOf(pl, o);
+      // a sibling that calls another sibling passes the references that one needs, so it takes them too (repeat until nothing is added: a calls b calls c).
+      // When its own local has the name of a reference the callee needs, it takes the OUTER variable under a hidden name and passes that on.
+      for (let grew = true; grew && ok; ) {
+        grew = false;
+        for (const o of plans) for (const pl of plans) {
+          if (!callsReal(pl, o)) continue;
+          const ownO = ownOf(o);
+          for (const c of pl.caps) if (!o.caps.includes(c)) { o.caps.push(c); if (ownO.has(c)) o.alias[c] = `__cap_${o.to}_${c}`; grew = true; }
+        }
+      }
+      const extraFor = (o: (typeof plans)[number] | undefined, pl: (typeof plans)[number]): string => pl.caps.map((c) => (o ? o.alias[c] ?? c : c)).join(', ');
+      const rwFor = (o: (typeof plans)[number] | undefined, l: string): string | false => {
+        let cur: string | false = l;
+        const shadow = o ? ownOf(o) : new Set<string>();
+        for (const pl of plans) { if (cur === false) break; if (shadow.has(pl.x.name)) continue; cur = pyRewriteCalls(cur, pl.x.name, pl.to, extraFor(o, pl)); }
+        return cur;
+      };
+      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rwFor(undefined, lines[k]); if (r === false) ok = false; else rewritten.push(r); }
+      // inside a lifted body a call to the def itself or to a sibling is rewritten the same way; any other use of a sibling's name (passed as a value) leaves everything unchanged
+      for (const pl of plans) if (ok) { const bl: string[] = []; for (const l of lines.slice(pl.x.at + 1, pl.x.end)) { const r = rwFor(pl, l); if (r === false) { ok = false; break; } bl.push(r); } liftedBodies.push(bl); }
     }
     if (!ok) { for (let k = i; k < end; k++) out.push(lines[k]); i = end; continue; }
     out.push(lines[i]);
     for (const r of rewritten) out.push(r);
-    for (const pl of plans) {
+    plans.forEach((pl, n) => {
       const own = pl.x.ps.trim() ? pl.x.ps.split(',').map((p) => p.trim()).filter(Boolean) : [];
-      const params = [...pl.caps.map((c) => `&${c}`), ...own].join(', ');
+      const params = [...pl.caps.map((c) => `&${pl.alias[c] ?? c}`), ...own].join(', ');
       out.push(`${' '.repeat(od)}def ${pl.to}(${params}):`);
-      for (const l of lines.slice(pl.x.at + 1, pl.x.end)) {
-        const rr = pyRewriteCalls(l, pl.x.name, pl.to, pl.caps.join(', ')); // a call to itself (recursion) passes the same references on
-        out.push(rr === false ? l : rr);
-      }
-    }
+      for (const l of liftedBodies[n]) out.push(l);
+    });
     i = end;
   }
   return out;
