@@ -630,11 +630,12 @@
       "area": "firmware",
       "summary": "MicroPython annotated assignment `c: int = 5` is not translated: print(c) prints 0 with no notice (Python prints 5). Found while probing nested defs; not changed here.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Rewrite `name: type = value` to `name = value` (and drop a bare `name: type`) in the MicroPython translator, with tests from python3 output.",
-      "added": "2026-11-29"
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "The translator rewrites `name: type = value` to `name = value` and drops a bare `name: type`; python3-checked tests in src/__tests__/mpyAnnotated.test.ts."
     },
     {
       "id": "fw-mpy-nested-def-unlifted-shapes-silent",

@@ -2370,6 +2370,10 @@ function transpileMicroPythonToCLike(src: string): string {
       const qCount = (before.match(/["']/g) ?? []).length;
       if (qCount % 2 === 0) rawLine = before;
     }
+    { // annotated assignment: `c: int = 5` is `c = 5`, and a bare `c: int` declares nothing
+      const an = /^(\s*)([A-Za-z_][\w.]*)\s*:\s*[A-Za-z_][\w.]*(?:\[[^=\]]*(?:\[[^\]]*\][^=\]]*)*\])?\s*(?:=(?!=)\s*(.+?))?\s*$/.exec(rawLine);
+      if (an) rawLine = an[3] !== undefined ? `${an[1]}${an[2]} = ${an[3]}` : '';
+    }
     const fnm = /^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$/.exec(rewritePyOps(rawLine.trim()));
     if (fnm && looksFloat(fnm[2])) floatNames.add(fnm[1]);
     const trimmed = rewriteSlices(rewriteSliceStmt(rewriteFmt(rewritePyOps(rawLine.trim())), floatNames), floatNames);
