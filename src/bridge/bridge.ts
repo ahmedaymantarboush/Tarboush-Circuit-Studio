@@ -1,10 +1,14 @@
 // Real Wi-Fi mode, slice 2: bridge core transport (loopback listener, fixed asset manifest,
 // pre-upgrade bounds, Host/Origin checks, first-message token auth, wire caps, lease).
-// Plan docs/notes/real-mode-plan-2026-11-29.md rev 3 sections 1/4. NO network egress here (slice 3).
-// Nothing in this file enables Real mode for firmware; the radio hook still refuses 'real'.
+// Plan: docs/notes/real-mode-plan-2026-11-29.md rev 3, which lives on the plan branch
+// p0/wifi-real-mode-v1 (@ 587b609 at this writing) - it is not merged to develop yet.
+// NO network egress here (slice 3). Nothing here enables Real mode; the radio hook still refuses 'real'.
 import * as http from 'node:http';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
+import { parseHttpsUrl, originKey } from '../simulation/realmode/netPolicy';
+
+const CONSENT_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 
 export const BRIDGE_LIMITS = {
   maxPreUpgrade: 8,          // simultaneous TCP connections that have not completed an upgrade
@@ -47,11 +51,13 @@ export interface BridgeOptions {
   promptTimeoutMs?: number;
   promptWindowMs?: number;
   maxPromptsPerMin?: number;
+  writableLengthOf?: (socket: net.Socket) => number; // test seam for the out-queue cap
 }
 
 export interface Bridge {
   port: number;
   close(): Promise<void>;
+  debugDroppedFrames(): number; // test-only counter for the out-queue cap
 }
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -59,15 +65,17 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 interface Conn {
   socket: net.Socket;
   authed: boolean;
-  origin: string;
-  buf: Buffer;
+  chunks: Buffer[];        // unparsed inbound bytes as a list (QA2: no O(n^2) concat per dribble)
+  chunksLen: number;
   fragOp: number;          // 0 = no fragmented message in progress
-  fragData: Buffer;
-  msgTimes: number[];
+  frags: Buffer[];         // fragment list + running total (no quadratic re-concat)
+  fragLen: number;
+  frameTimes: number[];    // EVERY frame counts toward the rate limit (QA1: fragments/pings too)
   timers: Set<NodeJS.Timeout>;
   lastRenew: number;
   bornAt: number;
   dead: boolean;
+  droppedFrames: number;   // out-queue cap overflow counter
 }
 
 export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
@@ -88,27 +96,42 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
 
   const server = http.createServer({ maxHeaderSize: BRIDGE_LIMITS.headerMaxBytes });
 
+  // Pre-upgrade accounting (QA1): a socket counts against the cap from connect until it upgrades or
+  // closes - completing a request does NOT release it. The header/idle timer re-arms after every
+  // response, so a keep-alive socket that goes quiet is reaped too.
+  type PreState = { timer: NodeJS.Timeout };
+  const preState = new WeakMap<net.Socket, PreState>();
   server.on('connection', (socket) => {
     if (preUpgrade.size >= BRIDGE_LIMITS.maxPreUpgrade) { socket.destroy(); return; }
     preUpgrade.add(socket);
-    const timer = setTimeout(() => socket.destroy(), headerTimeoutMs);
-    const done = () => { clearTimeout(timer); preUpgrade.delete(socket); };
-    socket.on('close', done);
-    (socket as unknown as { __bridgeHeadersDone?: () => void }).__bridgeHeadersDone = done;
+    preState.set(socket, { timer: setTimeout(() => socket.destroy(), headerTimeoutMs) });
+    socket.on('close', () => releasePre(socket));
   });
-
-  const headersDone = (socket: net.Socket) => {
-    const fn = (socket as unknown as { __bridgeHeadersDone?: () => void }).__bridgeHeadersDone;
-    if (fn) { fn(); delete (socket as unknown as { __bridgeHeadersDone?: () => void }).__bridgeHeadersDone; }
+  const releasePre = (socket: net.Socket) => {
+    const st = preState.get(socket);
+    if (st) clearTimeout(st.timer);
+    preState.delete(socket);
+    preUpgrade.delete(socket);
+  };
+  const headersDone = (socket: net.Socket) => { // request headers complete: clear, re-arm on finish
+    const st = preState.get(socket);
+    if (st) clearTimeout(st.timer);
+  };
+  const responseDone = (socket: net.Socket) => {
+    const st = preState.get(socket);
+    if (st) st.timer = setTimeout(() => socket.destroy(), headerTimeoutMs);
   };
 
   server.on('clientError', (_err, socket) => {
-    headersDone(socket as net.Socket);
+    releasePre(socket as net.Socket);
     try { socket.end('HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n'); } catch { /* already gone */ }
   });
 
   server.on('request', (req, res) => {
     headersDone(req.socket as net.Socket);
+    res.on('finish', () => responseDone(req.socket as net.Socket));
+    const boundPort = (server.address() as net.AddressInfo).port;
+    if (req.headers.host !== `127.0.0.1:${boundPort}`) { res.writeHead(403).end('forbidden'); return; } // DNS-rebinding: Host pinned on plain requests too
     if (req.method !== 'GET') { res.writeHead(405).end('method not allowed'); return; }
     const path = (req.url ?? '').split(/[?#]/)[0]; // exact manifest keys; no decoding, no filesystem join
     if (path === '/alive') { res.writeHead(200, { 'content-type': 'text/plain' }).end(opts.alive); return; }
@@ -118,12 +141,15 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   });
 
   const refuse = (socket: net.Socket, status: number, text: string) => {
-    try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`); } catch { /* gone */ }
+    try {
+      socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
+      setTimeout(() => socket.destroy(), 500); // safety: a half-open peer cannot keep it alive
+    } catch { /* gone */ }
   };
 
   server.on('upgrade', (req, rawSocket, head) => {
     const socket = rawSocket as net.Socket;
-    headersDone(socket);
+    releasePre(socket); // upgraded sockets leave the pre-upgrade accounting
     const port = (server.address() as net.AddressInfo).port;
     if (head && head.length > 0) { refuse(socket, 400, 'Bad Request'); return; }
     if (req.headers.host !== `127.0.0.1:${port}`) { refuse(socket, 403, 'Forbidden'); return; }
@@ -140,10 +166,12 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
       `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
     );
+    // Origin was enforced at upgrade (only the served origin ever reaches this point); that IS the
+    // token-to-origin binding of plan section 4, so it is not stored again per connection.
     const conn: Conn = {
-      socket, authed: false, origin: req.headers.origin, buf: Buffer.alloc(0),
-      fragOp: 0, fragData: Buffer.alloc(0), msgTimes: [], timers: new Set(),
-      lastRenew: now(), bornAt: now(), dead: false,
+      socket, authed: false, chunks: [], chunksLen: 0,
+      fragOp: 0, frags: [], fragLen: 0, frameTimes: [], timers: new Set(),
+      lastRenew: now(), bornAt: now(), dead: false, droppedFrames: 0,
     };
     conns.add(conn);
     conn.timers.add(setTimeout(() => { if (!conn.authed) kill(conn); }, authDeadlineMs));
@@ -155,39 +183,48 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   function kill(conn: Conn) { try { conn.socket.destroy(); } catch { /* gone */ } cleanup(conn); }
 
   // ---- consent prompt queue (plan rev 3 section 3: caps, dedupe, rate limit, timeout-deny) ----
-  interface PendingPrompt { key: string; waiters: Array<{ conn: Conn; id: number }>; timer: NodeJS.Timeout }
+  interface PendingPrompt { key: string; canonical: string; method: string; waiters: Array<{ conn: Conn; id: number }>; timer: NodeJS.Timeout }
   const prompts = new Map<string, PendingPrompt>();
   const promptTimes: number[] = []; // bridge-wide new-prompt rate window
 
   const replyConsent = (conn: Conn, id: number, decision: string) =>
     sendFrame(conn, 1, Buffer.from(JSON.stringify({ type: 'consent-result', id, decision })));
 
-  function settlePrompt(key: string, decision: 'allow' | 'deny') {
-    const p = prompts.get(key);
-    if (!p) return;
-    prompts.delete(key);
+  // Settle by PROMPT OBJECT, never by key (QA1): a late answer to a dead prompt settles nothing.
+  function settlePrompt(p: PendingPrompt, decision: 'allow' | 'deny') {
+    if (prompts.get(p.key) !== p) return;
+    prompts.delete(p.key);
     clearTimeout(p.timer);
     for (const w of p.waiters) if (!w.conn.dead) replyConsent(w.conn, w.id, decision);
   }
 
   function onConsentRequest(conn: Conn, id: unknown, origin: unknown, method: unknown) {
     if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || typeof origin !== 'string' || typeof method !== 'string') return;
+    // Validate BEFORE anything reaches the terminal (QA1): the origin must re-parse through the strict
+    // engine parser to a bare canonical origin (no path, no userinfo, https only, no control chars);
+    // the method must come from the fixed enum. Only the canonical form is ever printed.
+    const parsed = parseHttpsUrl(origin);
+    if (!parsed.ok || parsed.path !== '/' || !CONSENT_METHODS.has(method)) {
+      if (typeof id === 'number') replyConsent(conn, id, 'blocked');
+      return;
+    }
+    const canonical = originKey(parsed.origin); // e.g. https://a.example.com:443
     // Outstanding cap per connection, COUNTING DUPLICATES: every waiter this connection holds.
     let outstanding = 0;
     for (const p of prompts.values()) for (const w of p.waiters) if (w.conn === conn) outstanding++;
     if (outstanding >= BRIDGE_LIMITS.maxOutstandingConsent) { replyConsent(conn, id, 'blocked'); return; }
-    const key = `${origin}|${method}`;
+    const key = JSON.stringify([canonical, method]); // no delimiter collision is possible
     const existing = prompts.get(key);
     if (existing) { existing.waiters.push({ conn, id }); return; } // dedupe onto the open prompt
     const t = now();
     while (promptTimes.length > 0 && t - promptTimes[0] > promptWindowMs) promptTimes.shift();
     if (promptTimes.length >= maxPromptsPerMin) { replyConsent(conn, id, 'blocked'); return; }
     promptTimes.push(t);
-    const timer = setTimeout(() => settlePrompt(key, 'deny'), promptTimeoutMs); // default-deny on timeout
-    prompts.set(key, { key, waiters: [{ conn, id }], timer });
-    Promise.resolve(opts.consent.ask({ origin, method, runId, projectId }))
-      .then((d) => settlePrompt(key, d === 'allow' ? 'allow' : 'deny'))
-      .catch(() => settlePrompt(key, 'deny'));
+    const p: PendingPrompt = { key, canonical, method, waiters: [{ conn, id }], timer: setTimeout(() => settlePrompt(p, 'deny'), promptTimeoutMs) }; // default-deny on timeout
+    prompts.set(key, p);
+    Promise.resolve(opts.consent.ask({ origin: canonical, method, runId, projectId }))
+      .then((d) => settlePrompt(p, d === 'allow' ? 'allow' : 'deny'))
+      .catch(() => settlePrompt(p, 'deny'));
   }
 
   function cleanup(conn: Conn) {
@@ -196,15 +233,20 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     for (const t of conn.timers) clearTimeout(t);
     conn.timers.clear();
     for (const p of prompts.values()) p.waiters = p.waiters.filter((w) => w.conn !== conn);
-    conn.buf = Buffer.alloc(0);
-    conn.fragData = Buffer.alloc(0);
-    conn.msgTimes = [];
+    conn.chunks = [];
+    conn.chunksLen = 0;
+    conn.frags = [];
+    conn.fragLen = 0;
+    conn.frameTimes = [];
     conns.delete(conn);
     if (authedConn === conn) authedConn = null;
   }
 
+  const writableLengthOf = opts.writableLengthOf ?? ((socket: net.Socket) => socket.writableLength);
   function sendFrame(conn: Conn, op: number, payload: Buffer) {
     if (conn.dead || conn.socket.destroyed) return;
+    // Out-queue cap (plan rev 3): overflow refuses and counts - output never buffers without bound.
+    if (writableLengthOf(conn.socket) > BRIDGE_LIMITS.outQueueBytes) { conn.droppedFrames++; return; }
     let header: Buffer;
     if (payload.length < 126) header = Buffer.from([0x80 | op, payload.length]);
     else if (payload.length < 65536) { header = Buffer.alloc(4); header[0] = 0x80 | op; header[1] = 126; header.writeUInt16BE(payload.length, 2); }
@@ -212,15 +254,15 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     try { conn.socket.write(Buffer.concat([header, payload])); } catch { cleanup(conn); }
   }
 
+  const tokenBuf = Buffer.from(String(opts.token), 'utf8');
+  const tokenEq = (candidate: unknown) =>
+    typeof candidate === 'string' &&
+    (() => { const b = Buffer.from(candidate, 'utf8'); return b.length === tokenBuf.length && crypto.timingSafeEqual(b, tokenBuf); })();
   function onMessage(conn: Conn, text: string) {
-    const t = now();
-    conn.msgTimes = conn.msgTimes.filter((x) => t - x < 1000);
-    if (conn.msgTimes.length >= BRIDGE_LIMITS.maxMessagesPerSec) { kill(conn); return; }
-    conn.msgTimes.push(t);
     if (!conn.authed) {
       let msg: { type?: unknown; token?: unknown };
       try { msg = JSON.parse(text); } catch { kill(conn); return; }
-      if (msg.type !== 'auth' || msg.token !== opts.token) { kill(conn); return; }
+      if (msg.type !== 'auth' || !tokenEq(msg.token)) { kill(conn); return; } // constant-time compare
       if (authedConn && !authedConn.dead) { kill(conn); return; } // one live connection per token
       conn.authed = true;
       authedConn = conn;
@@ -239,11 +281,28 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
 
   function onData(conn: Conn, d: Buffer) {
     if (conn.dead) return;
-    conn.buf = Buffer.concat([conn.buf, d]);
+    conn.chunks.push(d);          // list + total; concat only what we parse (QA2: dribble-safe)
+    conn.chunksLen += d.length;
+    let buf: Buffer | null = null;
+    const peek = () => {
+      if (buf === null) { buf = conn.chunks.length === 1 ? conn.chunks[0] : Buffer.concat(conn.chunks, conn.chunksLen); }
+      return buf;
+    };
+    const consume = (n: number) => {
+      conn.chunksLen -= n;
+      let left = n;
+      while (left > 0 && conn.chunks.length > 0) {
+        const head = conn.chunks[0];
+        if (head.length <= left) { conn.chunks.shift(); left -= head.length; }
+        else { conn.chunks[0] = head.subarray(left); left = 0; }
+      }
+      buf = null;
+    };
     for (;;) {
-      if (conn.buf.length < 2) return;
-      const b0 = conn.buf[0];
-      const b1 = conn.buf[1];
+      if (conn.chunksLen < 2) return;
+      const head0 = peek();
+      const b0 = head0[0];
+      const b1 = head0[1];
       const fin = (b0 & 0x80) !== 0;
       const rsv = b0 & 0x70;
       const op = b0 & 0x0f;
@@ -252,29 +311,41 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       let off = 2;
       if (rsv !== 0) { kill(conn); return; }        // extensions were never negotiated: RSV must be 0
       if (!masked) { kill(conn); return; }           // client frames are always masked
-      if (len === 126) { if (conn.buf.length < 4) return; len = conn.buf.readUInt16BE(2); off = 4; }
-      else if (len === 127) { if (conn.buf.length < 10) return; const big = conn.buf.readBigUInt64BE(2); if (big > BigInt(BRIDGE_LIMITS.maxMessageBytes)) { kill(conn); return; } len = Number(big); off = 10; }
+      if (len === 126) { if (conn.chunksLen < 4) return; len = peek().readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (conn.chunksLen < 10) return; const big = peek().readBigUInt64BE(2); if (big > BigInt(BRIDGE_LIMITS.maxMessageBytes)) { kill(conn); return; } len = Number(big); off = 10; }
       if (len > BRIDGE_LIMITS.maxFrameBytes) { kill(conn); return; }
       const isControl = op >= 8;
       if (isControl && (!fin || len > 125)) { kill(conn); return; }
-      if (conn.buf.length < off + 4 + len) return;
-      const mask = conn.buf.subarray(off, off + 4);
-      const payload = Buffer.from(conn.buf.subarray(off + 4, off + 4 + len));
+      if (conn.chunksLen < off + 4 + len) return;
+      const whole = peek();
+      const mask = whole.subarray(off, off + 4);
+      const payload = Buffer.from(whole.subarray(off + 4, off + 4 + len));
       for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
-      conn.buf = conn.buf.subarray(off + 4 + len);
-      if (op === 8) { kill(conn); return; }                    // close
-      if (op === 9) { sendFrame(conn, 10, payload); continue; } // ping -> pong
+      consume(off + 4 + len);
+      // Rate accounting: EVERY frame counts (QA1) - messages, fragments, pings, pongs, closes.
+      const ft = now();
+      conn.frameTimes = conn.frameTimes.filter((x) => ft - x < 1000);
+      if (conn.frameTimes.length >= BRIDGE_LIMITS.maxMessagesPerSec) { kill(conn); return; }
+      conn.frameTimes.push(ft);
+      if (op === 8) { sendFrame(conn, 8, payload.subarray(0, 125)); kill(conn); return; } // echo the close, then die
+      if (op === 9) { if (conn.authed) sendFrame(conn, 10, payload); continue; } // unauth pings: ignored, still counted
       if (op === 10) continue;                                  // pong
       if (op !== 1 && op !== 0) { kill(conn); return; }         // binary/unknown: not in v1
       if (op === 1 && conn.fragOp !== 0) { kill(conn); return; } // new message while fragmented
       if (op === 0 && conn.fragOp === 0) { kill(conn); return; } // continuation without start
       if (op === 1) conn.fragOp = 1;
-      conn.fragData = Buffer.concat([conn.fragData, payload]);
-      if (conn.fragData.length > BRIDGE_LIMITS.maxMessageBytes) { kill(conn); return; }
+      conn.frags.push(payload);                                 // list + total: no quadratic re-concat
+      conn.fragLen += payload.length;
+      if (conn.fragLen > BRIDGE_LIMITS.maxMessageBytes) { kill(conn); return; }
       if (!fin) continue;
-      const text = conn.fragData.toString('utf8');
+      const whole2 = Buffer.concat(conn.frags, conn.fragLen);
+      let utf8ok = true;
+      try { new TextDecoder('utf-8', { fatal: true }).decode(whole2); } catch { utf8ok = false; }
+      if (!utf8ok) { kill(conn); return; } // 1007: text frames carry valid UTF-8 or die
+      const text = whole2.toString('utf8');
       conn.fragOp = 0;
-      conn.fragData = Buffer.alloc(0);
+      conn.frags = [];
+      conn.fragLen = 0;
       onMessage(conn, text);
       if (conn.dead) return;
     }
@@ -287,7 +358,9 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
 
   return {
     port: (server.address() as net.AddressInfo).port,
+    debugDroppedFrames: () => [...conns].reduce((n, c) => n + c.droppedFrames, 0),
     close: () => new Promise<void>((resolve) => {
+      for (const p of [...prompts.values()]) settlePrompt(p, 'deny'); // no prompt outlives the bridge (QA2)
       for (const c of [...conns]) kill(c);
       for (const s of [...preUpgrade]) s.destroy();
       server.close(() => resolve());
