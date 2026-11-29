@@ -796,12 +796,12 @@
     {
       "id": "fw-mpy-ternary-in-arithmetic-gives-zero",
       "area": "firmware",
-      "summary": "A MicroPython conditional expression (ternary) inside arithmetic on a return or assignment line gives 0 instead of the value, for example `return c*10 + (1 if r else 0)`. Python gives the sum. Reported by QA review; not changed here.",
+      "summary": "A MicroPython conditional expression (ternary) is converted inside parentheses, call arguments and chains, but one inside a list literal or bracket (`[1 if a else 2]`), on the right of an indexed assignment (`l[0] = 5 if a else 6`) or in a lambda body is still not converted. A conditional in an if, elif, while or for header is converted. These forms are named loudly on the Sim bus and the value is wrong. Narrowed from the original gap (ternary inside arithmetic), which is fixed.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make the ternary rewrite handle a parenthesised ternary inside an arithmetic expression, with python3-checked tests.",
+      "nextStep": "Convert a ternary inside brackets and on the right of an indexed assignment, with python3-checked tests.",
       "added": "2026-11-29"
     },
     {
