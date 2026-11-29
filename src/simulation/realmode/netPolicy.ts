@@ -308,6 +308,13 @@ export class GrantBook {
     this.grants.set(originKey({ scheme: 'https', host: h.host, port: origin.port }), Object.freeze({ origin: Object.freeze({ scheme: 'https' as const, host: h.host, port: origin.port }), methods: ms }));
   }
   revokeAll(): void { this.revoked = true; this.grants.clear(); }
+  /** Read-only view of the LIVE grants for the transport (single source of truth, no mirrored list). Empty once
+   *  revoked or past the hidden-revoke limit; frozen, with copied method sets, so a caller can never alias book state. */
+  snapshot(now: number): readonly OriginGrant[] {
+    if (this.revoked) return Object.freeze([]);
+    if (this.hiddenSince !== null && now - this.hiddenSince >= LIMITS.hiddenRevokeMs) { this.revoked = true; this.grants.clear(); return Object.freeze([]); }
+    return Object.freeze([...this.grants.values()].map((g) => Object.freeze({ origin: g.origin, methods: new Set(g.methods) as ReadonlySet<NetMethod> })));
+  }
   noteHidden(now: number): void { if (this.hiddenSince === null) this.hiddenSince = now; }
   noteVisible(): void { this.hiddenSince = null; }
   isAllowed(origin: Origin, method: NetMethod, now: number): 'ok' | 'blocked' | 'revoked' {

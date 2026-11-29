@@ -6,8 +6,8 @@
 import * as http from 'node:http';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
-import { assertPinnedNode } from './transport';
-import { GrantRegistry, GrantBook, LIMITS, Origin, parseHttpsUrl, originKey, NetMethod } from '../simulation/realmode/netPolicy';
+import { assertPinnedNode, realFetch, TransportResult } from './transport';
+import { GrantRegistry, GrantBook, LIMITS, Origin, OriginGrant, parseHttpsUrl, originKey, NetMethod } from '../simulation/realmode/netPolicy';
 
 const CONSENT_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -21,6 +21,8 @@ export const BRIDGE_LIMITS = {
   maxMessageBytes: 1048576,  // one reassembled WS message, 1 MiB
   maxMessagesPerSec: 120,    // per-connection message rate
   outQueueBytes: 65536,      // per-connection unsent output byte cap
+  maxInflightNet: 8,         // net requests in flight per connection
+  maxNetReplyBytes: 60000,   // one net-result frame must fit the out-queue cap (v1: no chunking); bigger replies are refused, not killed
   maxOutstandingConsent: 8,  // requests awaiting consent per connection, counting duplicates
   maxPromptsPerMin: 4,       // new terminal prompts per minute, bridge-wide
   promptTimeoutMs: 120000,   // unanswered prompt is denied
@@ -37,6 +39,8 @@ export interface ConsentPrompter {
    *  prompter must resolve deny and stop listening for its answer (QA1: a dead prompt takes no answer). */
   ask(spec: { origin: string; method: string; runId: string; projectId: string }, signal?: AbortSignal): Promise<ConsentDecision>;
 }
+
+export type NetTransport = (url: string, method: NetMethod, o: { grants: readonly OriginGrant[]; signal: AbortSignal }) => Promise<TransportResult>;
 
 export interface BridgeOptions {
   token: string;                    // 128-bit CSPRNG hex, printed to the terminal by the CLI wrapper
@@ -58,6 +62,7 @@ export interface BridgeOptions {
   hiddenRevokeMs?: number;
   nodeVersion?: string; // test seam for the pinned-Node check; production uses process.version
   maxPromptsPerMin?: number;
+  netTransport?: NetTransport; // production: realFetch; tests inject a controllable fake
   writableLengthOf?: (socket: net.Socket) => number; // test seam for the out-queue cap
 }
 
@@ -95,6 +100,7 @@ interface Conn {
   dead: boolean;
   book?: GrantBook;                    // per-CONNECTION book, created at auth (QA1/QA2: no cross-session latch)
   hiddenTimer?: NodeJS.Timeout | null; // renderer-asserted hidden countdown (advisory)
+  inflight?: Map<number, AbortController>; // net requests in flight; aborted with the session or a revoke
 }
 
 export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
@@ -116,6 +122,8 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
   // connection's book is revoked with it - a revocation can never poison a later session.
   (opts.grants ?? new GrantRegistry()).book({ projectId, boardId, runId });
   const books = new Set<GrantBook>(); // every book this bridge ever issued (test seam: bookStates)
+
+  const netTransport: NetTransport = opts.netTransport ?? ((u, m, o) => realFetch(u, m, { grants: o.grants, signal: o.signal }));
 
   const preUpgrade = new Set<net.Socket>();
   const conns = new Set<Conn>();
@@ -290,9 +298,54 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       .catch(() => settlePrompt(p, 'deny'));
   }
 
+  // ---- net broker (slice 5): grant check on EVERY request, abortable, capped, late results dropped ----
+  const replyNet = (conn: Conn, id: number, r: Record<string, unknown>) =>
+    sendFrame(conn, 1, Buffer.from(JSON.stringify({ type: 'net-result', id, ...r, tRealMs: now() })));
+  const netBlocked = (conn: Conn, id: number, reason: string) => replyNet(conn, id, { ok: false, code: 'blocked', reason });
+
+  function onNetRequest(conn: Conn, msg: { id?: unknown; url?: unknown; method?: unknown; body?: unknown; headers?: unknown }) {
+    const { id, url, method } = msg;
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || typeof url !== 'string' || typeof method !== 'string') return; // malformed: ignored
+    const book = conn.book;
+    if (!book) return;
+    const inflight = (conn.inflight ??= new Map());
+    // v1 carries neither bodies nor headers (the transport has none): refuse loudly, never drop silently.
+    if (msg.body !== undefined || msg.headers !== undefined) { netBlocked(conn, id, 'request bodies and headers are not supported'); return; }
+    if (!CONSENT_METHODS.has(method)) { netBlocked(conn, id, 'method not allowed'); return; }
+    const parsed = parseHttpsUrl(url);
+    if (!parsed.ok) { netBlocked(conn, id, 'url refused'); return; }
+    const verdict = book.isAllowed(parsed.origin, method as NetMethod, now());
+    if (verdict === 'revoked') { replyNet(conn, id, { ok: false, code: 'revoked', reason: 'grants revoked' }); return; }
+    if (verdict !== 'ok') { netBlocked(conn, id, 'no grant for this origin and method'); return; }
+    if (inflight.has(id) || inflight.size >= BRIDGE_LIMITS.maxInflightNet) { netBlocked(conn, id, 'too many requests in flight'); return; }
+    const ac = new AbortController();
+    inflight.set(id, ac);
+    const finish = (r: TransportResult) => {
+      // Late-delivery suppression: an aborted, revoked or disconnected request is never answered.
+      if (conn.dead || ac.signal.aborted || inflight.get(id) !== ac) return;
+      inflight.delete(id);
+      if (!r.ok) { replyNet(conn, id, { ok: false, code: r.code === 'aborted' ? 'revoked' : r.code, reason: r.reason }); return; }
+      const payload = { ok: true, status: r.status, headers: r.headers, bodyB64: r.body.toString('base64') };
+      if (JSON.stringify(payload).length > BRIDGE_LIMITS.maxNetReplyBytes) { netBlocked(conn, id, 'response too large for the bridge channel'); return; }
+      replyNet(conn, id, payload);
+    };
+    Promise.resolve()
+      .then(() => netTransport(url, method as NetMethod, { grants: book.snapshot(now()), signal: ac.signal }))
+      .then(finish, () => finish({ ok: false, code: 'no-network', reason: 'transport failed' }));
+  }
+
+  /** Abort every in-flight net request of a connection. reply=true tells the renderer (revoke); a dead connection gets nothing. */
+  function abortInflight(conn: Conn | null | undefined, reply: boolean) {
+    if (!conn?.inflight) return;
+    const entries = [...conn.inflight];
+    conn.inflight.clear();
+    for (const [id, ac] of entries) { ac.abort(); if (reply && !conn.dead) replyNet(conn, id, { ok: false, code: 'revoked', reason: 'grants revoked' }); }
+  }
+
   function cleanup(conn: Conn) {
     if (conn.dead) return;
     conn.dead = true;
+    abortInflight(conn, false); // session gone: cancel every in-flight request, answer nothing
     for (const t of conn.timers) clearTimeout(t);
     conn.timers.clear();
     for (const p of prompts.values()) p.waiters = p.waiters.filter((w) => w.conn !== conn);
@@ -342,10 +395,11 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
       sendFrame(conn, 1, Buffer.from(JSON.stringify({ type: 'authed' })));
       return;
     }
-    let msg: { type?: unknown; id?: unknown; origin?: unknown; method?: unknown };
+    let msg: { type?: unknown; id?: unknown; origin?: unknown; method?: unknown; url?: unknown; body?: unknown; headers?: unknown };
     try { msg = JSON.parse(text); } catch { return; } // malformed post-auth frame: ignore, never crash
     if (msg.type === 'renew') conn.lastRenew = now();
     else if (msg.type === 'consent') onConsentRequest(conn, msg.id, msg.origin, msg.method);
+    else if (msg.type === 'net') onNetRequest(conn, msg);
     else if (msg.type === 'hidden') {
       // Renderer-ASSERTED (advisory against an honest idle renderer only): hide too long and the
       // connection dies, taking its book with it. 'visible' disarms.
@@ -437,7 +491,7 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
 
   const bridge: Bridge = {
     port: (server.address() as net.AddressInfo).port,
-    revokeGrants: () => authedConn?.book?.revokeAll(), // the terminal 'revoke' line: immediate, live connection's book
+    revokeGrants: () => { authedConn?.book?.revokeAll(); abortInflight(authedConn, true); }, // the terminal 'revoke' line: immediate; in-flight requests are aborted and told
     close: () => new Promise<void>((resolve) => {
       for (const p of [...prompts.values()]) settlePrompt(p, 'deny'); // no prompt outlives the bridge (QA2)
       for (const c of [...conns]) kill(c);

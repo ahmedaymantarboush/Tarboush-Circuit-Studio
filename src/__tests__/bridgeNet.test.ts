@@ -196,7 +196,7 @@ describe('bridge net broker', () => {
     const { s } = await granted(b);
     s.write(textFrame(netReq(1, `${ORIGIN}/a`)));
     s.write(textFrame(netReq(2, `${ORIGIN}/b`)));
-    await tick();
+    await tick(100);
     expect(tr.calls.length).toBe(2);
     s.destroy();
     await tick(120);
