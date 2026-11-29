@@ -1,0 +1,114 @@
+// @vitest-environment node
+import { describe, it, expect } from 'vitest';
+import { RadioEngine } from '../simulation/radio';
+import type { NetResult, RadioEvent, RadioScenario } from '../simulation/radio/types';
+
+const scenario: RadioScenario = {
+  wifi: {
+    aps: [
+      { ssid: 'Home', auth: 'wpa2-psk', password: 'secret123', channel: 6, rssi: -50, internet: true },
+      { ssid: 'Offline', auth: 'open', channel: 1, rssi: -70, internet: false },
+    ],
+    hosts: [
+      { name: 'api.example.test', ip: '203.0.113.5', latencyMs: 40, http: { 'GET /hello': { status: 200, body: 'hi', headers: { 'x-a': '1' } } } },
+      { name: 'slow.example.test', ip: '203.0.113.6', latencyMs: 400, http: { 'GET /big': { status: 200, body: 'big' } } },
+    ],
+  },
+};
+const connected = (ssid = 'Home', pass = 'secret123') => {
+  const r = new RadioEngine(scenario);
+  r.wifi.begin('sta'); r.wifi.connect(ssid, pass); r.advance(5000);
+  return r;
+};
+const done = (ev: RadioEvent[]): NetResult[] =>
+  ev.filter((e): e is Extract<RadioEvent, { kind: 'net-done' }> => e.kind === 'net-done').map((e) => e.result);
+
+describe('radio mode flag', () => {
+  it('is simulated by default, on the engine and in wifi state', () => {
+    const r = new RadioEngine(scenario);
+    expect(r.mode()).toBe('simulated');
+    expect(r.wifi.state().radioMode).toBe('simulated');
+  });
+  it('refuses real mode loudly, from the constructor and from setMode, and stays simulated', () => {
+    expect(() => new RadioEngine(scenario, { mode: 'real' })).toThrow(/real/i);
+    const r = new RadioEngine(scenario);
+    expect(() => r.setMode('real')).toThrow(/real/i);
+    expect(r.mode()).toBe('simulated');
+    expect(r.wifi.state().radioMode).toBe('simulated');
+  });
+});
+
+describe('the one network-request hook (simulated)', () => {
+  it('completes after the host latency on advance, never synchronously', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const id = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+    expect(typeof id).toBe('number');
+    expect(done(ev)).toEqual([]); // nothing before virtual time passes
+    r.advance(39);
+    expect(done(ev)).toEqual([]); // 40 ms host latency not reached
+    r.advance(1);
+    const d = done(ev);
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ id, ok: true, status: 200, body: 'hi', headers: { 'x-a': '1' }, simulated: true, tMs: r.now() });
+  });
+  it('completes in latency order, not request order, with distinct ids', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const slow = r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
+    const fast = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+    expect(slow).not.toBe(fast);
+    r.advance(40);
+    expect(done(ev).map((d) => d.id)).toEqual([fast]);
+    r.advance(360);
+    expect(done(ev).map((d) => d.id)).toEqual([fast, slow]);
+  });
+  it('an unknown host completes with a dns error and DNS packets', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const id = r.net.request({ method: 'GET', host: 'nope.example.test', path: '/' });
+    r.advance(1);
+    expect(done(ev)).toEqual([expect.objectContaining({ id, ok: false, error: 'dns', simulated: true })]);
+    expect(r.wifi.packets().some((p) => p.summary.includes('NXDOMAIN'))).toBe(true);
+  });
+  it('no connection, and a no-uplink AP, complete with a no-network error', () => {
+    const r = new RadioEngine(scenario); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const a = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+    r.advance(1);
+    expect(done(ev)).toEqual([expect.objectContaining({ id: a, ok: false, error: 'no-network' })]);
+    const off = connected('Offline', ''); const ev2: RadioEvent[] = []; off.subscribe((e) => ev2.push(e));
+    const b = off.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+    off.advance(1);
+    expect(done(ev2)).toEqual([expect.objectContaining({ id: b, ok: false, error: 'no-network' })]);
+  });
+  it('https is refused with a tls error, a notice and a NOT SIMULATED packet row', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const id = r.net.request({ method: 'GET', scheme: 'https', host: 'api.example.test', path: '/hello' });
+    r.advance(1);
+    expect(done(ev)).toEqual([expect.objectContaining({ id, ok: false, error: 'tls' })]);
+    expect(ev.some((e) => e.kind === 'notice' && /tls|not simulated/i.test(e.message))).toBe(true);
+    expect(r.wifi.packets().some((p) => p.summary.includes('NOT SIMULATED'))).toBe(true);
+  });
+  it('pending requests are capped; the overflow is blocked loudly', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const ids: number[] = [];
+    for (let i = 0; i < 8; i++) ids.push(r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' })); // 400 ms latency: all pending
+    const over = r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+    r.advance(1);
+    const d = done(ev);
+    expect(d).toEqual([expect.objectContaining({ id: over, ok: false, error: 'blocked' })]);
+    expect(ev.some((e) => e.kind === 'notice' && /cap/i.test(e.message))).toBe(true);
+    r.advance(400);
+    expect(done(ev).filter((x) => x.ok)).toHaveLength(8);
+  });
+  it('a wifi stop or reconnect completes pending requests with no-network, not with data', () => {
+    const r = connected(); const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
+    const id = r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
+    r.wifi.stop();
+    r.advance(500);
+    expect(done(ev)).toEqual([expect.objectContaining({ id, ok: false, error: 'no-network' })]);
+  });
+  it('records what the virtual host received, like the synchronous path', () => {
+    const r = connected();
+    r.net.request({ method: 'POST', host: 'api.example.test', path: '/hello?a=1', body: 'x=1', headers: { 'Content-Type': 'text/plain' } });
+    r.advance(41);
+    expect(r.wifi.requests()).toEqual([expect.objectContaining({ method: 'POST', host: 'api.example.test', path: '/hello', query: 'a=1', body: 'x=1', headers: { 'content-type': 'text/plain' } })]);
+  });
+});

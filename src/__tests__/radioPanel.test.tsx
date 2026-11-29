@@ -9,7 +9,7 @@ import { SIMULATED_LABEL, type BleState, type PacketLogEntry, type RadioEvent, t
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const WIFI: WifiState = { mode: 'sta', conn: 'connected', wlStatus: 3, ssid: 'HomeNet', bssid: 'AA:BB:CC:00:00:01', channel: 6, rssi: -55, ip: '192.168.1.20', gateway: '192.168.1.1', netmask: '255.255.255.0', dns: '8.8.8.8', lastDisconnectReason: null,
-  scan: [{ ssid: 'HomeNet', bssid: 'AA:BB:CC:00:00:01', channel: 6, rssi: -55, auth: 'wpa2-psk', authCode: 3, hidden: false }, { ssid: 'CafeFree', bssid: 'AA:BB:CC:00:00:02', channel: 1, rssi: -80, auth: 'open', authCode: 0, hidden: false }], accuracy: 'generic-model' };
+  scan: [{ ssid: 'HomeNet', bssid: 'AA:BB:CC:00:00:01', channel: 6, rssi: -55, auth: 'wpa2-psk', authCode: 3, hidden: false }, { ssid: 'CafeFree', bssid: 'AA:BB:CC:00:00:02', channel: 1, rssi: -80, auth: 'open', authCode: 0, hidden: false }], accuracy: 'generic-model', radioMode: 'simulated' };
 const BLE: BleState = { role: 'central', scanning: true, advertising: false, discovered: [{ address: 'AA:BB:CC:DD:EE:01', name: 'HeartBand', rssi: -60, serviceUuids: ['180D'], connectable: true }], connected: ['AA:BB:CC:DD:EE:01'], accuracy: 'generic-model' };
 const pk = (seq: number, over: Partial<PacketLogEntry> = {}): PacketLogEntry => ({ seq, tMs: seq * 100, dir: 'tx', proto: 'dhcp', summary: `DHCP discover ${seq}`, simulated: true, ...over });
 
