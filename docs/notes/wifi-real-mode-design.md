@@ -34,6 +34,7 @@ The web build never has Real mode: its CSP stays as is and no code path to the h
 2. Real access needs fresh consent each app session, given by the user in a native dialog the renderer cannot script. The dialog names: the exact origins with ports (for example `https://api.example.com:443`), the methods allowed, whether credentials will be used and which, and the real-world effects: the request really leaves this computer, and even a GET can have side effects on the service (logging, counters, actions triggered by a URL).
 3. Default grant is GET only. Any mutating method (POST, PUT, PATCH, DELETE) and any MQTT publish is granted separately, per origin, in the same dialog, with its own line.
 4. The grant is revoked on: user revoke, project close, app quit, and 5 minutes with the window hidden. A revoke aborts every open request and connection.
+5. Limits of the hidden-window revoke: hidden or visible state is asserted by the renderer, so the 5-minute hidden revoke is advisory, protecting only against an honest idle renderer. A compromised renderer can claim to be visible. `revokeGrants()` gates future `isAllowed` checks only; aborting requests already in flight is wiring that belongs to the transport-connect slice, not the grants slice.
 
 ### 4.2 Allowlist and URL rules
 
