@@ -27,32 +27,29 @@ const OK: Array<[string, string[]]> = [
 const LOUD: Array<[string, string]> = [
   ["assert 1 == 2\nprint(9)", "AssertionError"],
   ["x = 3\nassert x > 5, 'small'\nprint(x)", "AssertionError"],
-  ["raise ValueError('bad')\nprint(1)", "raise is not modelled"],
+  ["raise ValueError('bad')\nprint(1)", "raise outside a try block"],
   ["class A:\n    n = 4\n    def f(self):\n        return 1\nprint(A.n)", "class definition is not modelled"],
-  ["try:\n    raise ValueError('x')\nexcept ValueError:\n    print(2)\nprint(3)", "raise is not modelled"],
 ];
 
 describe('try without a raise', () => {
-  for (const [src, want] of TRY) it(src.replace(/\n/g, ' ; '), () => { const r = run(src); expect(r.out).toEqual(want); expect(r.notices.join('|')).toMatch(/try\/except is not modelled/); });
+  for (const [src, want] of TRY) it(src.replace(/\n/g, ' ; '), () => { const r = run(src); expect(r.out).toEqual(want); expect(r.notices).toEqual([]); });
 });
 describe('a passing assert is silent', () => {
   for (const [src, want] of OK) it(src.replace(/\n/g, ' ; '), () => { const r = run(src); expect(r.out).toEqual(want); expect(r.notices).toEqual([]); });
 });
 describe('finally after an exit from try', () => {
   const NOTE = /skips the finally block/;
-  it('return inside try with finally: notice, value still returned', () => {
-    const r = run('def f():\n    try:\n        return 7\n    finally:\n        print(9)\nprint(f())');
-    expect(r.out).toEqual(['7']); expect(r.notices.join('|')).toMatch(NOTE);
+  it("return inside try with finally runs the finally first", () => {
+    expect(run("def f():\n    try:\n        return 7\n    finally:\n        print(9)\nprint(f())")).toEqual({ out: ["9", "7"], notices: [] });
   });
-  it('break inside try with finally: notice', () => {
-    expect(run('for i in range(3):\n    try:\n        break\n    finally:\n        print(9)\nprint(1)').notices.join('|')).toMatch(NOTE);
+  it("break inside try with finally runs the finally first", () => {
+    expect(run("for i in range(3):\n    try:\n        break\n    finally:\n        print(9)\nprint(1)")).toEqual({ out: ["9", "1"], notices: [] });
   });
-  it('continue inside try with finally: notice', () => {
-    expect(run('for i in range(2):\n    try:\n        continue\n    finally:\n        print(9)\nprint(1)').notices.join('|')).toMatch(NOTE);
+  it("continue inside try with finally runs the finally first", () => {
+    expect(run("for i in range(2):\n    try:\n        continue\n    finally:\n        print(9)\nprint(1)")).toEqual({ out: ["9", "9", "1"], notices: [] });
   });
-  it('return in try with except and else before the finally: still noted', () => {
-    const r = run('def f():\n    try:\n        return 7\n    except ValueError:\n        print(1)\n    else:\n        print(2)\n    finally:\n        print(9)\nprint(f())');
-    expect(r.out).toEqual(['7']); expect(r.notices.join('|')).toMatch(NOTE);
+  it("return in try with except and else before the finally still runs the finally", () => {
+    expect(run("def f():\n    try:\n        return 7\n    except ValueError:\n        print(1)\n    else:\n        print(2)\n    finally:\n        print(9)\nprint(f())")).toEqual({ out: ["9", "7"], notices: [] });
   });
   it('no finally: no finally-skip notice', () => {
     expect(run('def f():\n    try:\n        return 7\n    except:\n        pass\nprint(f())').notices.join('|')).not.toMatch(NOTE);

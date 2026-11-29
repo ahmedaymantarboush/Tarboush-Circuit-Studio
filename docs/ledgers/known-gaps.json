@@ -783,6 +783,61 @@
       "added": "2026-11-29"
     },
     {
+      "id": "fw-mpy-except-name-kept-after-handler",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation the name bound by `except A as e` is a block local that is gone at the end of the handler, but a name already used before the try is not restored or deleted the way Python does (Python deletes e at the end of the handler). Not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Delete or restore the `as` name at the end of the handler, with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-user-exception-classes-never-match",
+      "area": "firmware",
+      "summary": "A MicroPython `except MyError` for an exception class the program defines (a class statement is not modelled) never matches, and `raise ... from ...` drops its cause. Both give a Sim notice.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model class definitions with a base class, then let them match along their bases, with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-raise-outside-try-continues",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a `raise`, or a runtime error such as an index out of range, outside every try block keeps the old loud note and the program continues, where MicroPython stops with a traceback.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Stop the program with the traceback text on an uncaught exception; sweep the demo programs first to see which relied on continuing after an error.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-most-errors-not-exceptions-yet",
+      "area": "firmware",
+      "summary": "Only IndexError (list and text index), ZeroDivisionError and int() of bad text raise real exceptions inside a try. Other errors (TypeError, KeyError, AttributeError, NameError for an undefined name, float() of bad text, `e.args`, ...) do not raise yet: a handler for one of those classes is named on the Sim bus when its try starts, an undefined name still reads as 0 and `e.args` is named. The exception texts for division by zero, bad int() text and a list-assignment index are recalled from MicroPython, not checked on a port (UNVERIFIED).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Raise the remaining loud-and-continue errors as real exceptions inside a try, and check the texts against a MicroPython port.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-sleep-in-def-called-from-expression-skips-rest",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a def that calls time.sleep and is called from inside an expression (print(f()), x = f() + 1, a call inside a try) cannot pause: the rest of its body is skipped and its value is None, except that a finally block that returns still gives its value. Pre-existing; the simulator now names it on the Sim bus. A def called as its own statement at top level is not affected.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Run a function that sleeps as a cooperative frame so the caller waits for it, with python3-checked tests.",
+      "added": "2026-11-30"
+    },
+    {
       "id": "fw-mpy-annotation-escaped-quotes-unread",
       "area": "firmware",
       "summary": "Escaped quotes inside a quoted annotation (a string annotation that itself contains an escaped quote) are not read by the annotated-assignment translation. Reported by QA review; not changed here.",

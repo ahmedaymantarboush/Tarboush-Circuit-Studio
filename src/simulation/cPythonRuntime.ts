@@ -103,6 +103,8 @@ type StmtNode =
   | { kind: 'for'; init?: StmtNode; cond?: ExprNode; post?: ExprNode; body: StmtNode; line: number }
   | { kind: 'switch'; expr: ExprNode; cases: Array<{ test?: ExprNode; body: StmtNode[] }>; line: number }
   | { kind: 'return'; value?: ExprNode; line: number }
+  | { kind: 'try'; body: StmtNode[]; handlers: Array<{ types: string[]; name?: string; body: StmtNode[] }>; orelse?: StmtNode[]; fin?: StmtNode[]; line: number }
+  | { kind: 'raise'; value?: ExprNode; line: number }
   | { kind: 'break'; line: number }
   | { kind: 'continue'; line: number }
   | { kind: 'fn'; name: string; params: string[]; ptypes?: Array<ValKind | undefined>; defaults?: Array<ExprNode | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean; retTy?: ValKind; body: StmtNode[]; line: number };
@@ -117,6 +119,14 @@ interface TaskFrame {
   cond?: ExprNode;
   post?: ExprNode;
   loopPhase?: 'cond' | 'body' | 'post';
+  /** A try statement: this frame runs its body, then a matching handler, else or finally block (tryPhase). */
+  tryNode?: Extract<StmtNode, { kind: 'try' }>;
+  tryPhase?: 'body' | 'handler' | 'else' | 'finally';
+  tryOuter?: Map<string, any>;
+  /** The exception being handled (a bare raise re-raises it). */
+  tryExc?: PyException;
+  /** What the finally block resumes with: an exception to re-raise or a break/continue to carry on. */
+  tryPending?: PyException | BreakSignal | ContinueSignal;
 }
 
 /** Hard limits for source-mode FreeRTOS: live tasks, and the work all tasks share in one step (a task that makes tasks cannot make one step unbounded). */
@@ -271,6 +281,20 @@ const PIN_NAME_RE = /^P[A-K]\d{1,2}$/; // STM32 / Tiva port pin names: PA0, PB11
 class ReturnSignal {
   constructor(public value: any) {}
 }
+/** MicroPython built-in exception classes and their base class (the hierarchy `except` matches along). */
+const PY_EXC_PARENT: Record<string, string> = {
+  BaseException: '', Exception: 'BaseException', KeyboardInterrupt: 'BaseException', SystemExit: 'BaseException', GeneratorExit: 'BaseException',
+  ArithmeticError: 'Exception', ZeroDivisionError: 'ArithmeticError', OverflowError: 'ArithmeticError', AssertionError: 'Exception', AttributeError: 'Exception',
+  EOFError: 'Exception', ImportError: 'Exception', LookupError: 'Exception', IndexError: 'LookupError', KeyError: 'LookupError', MemoryError: 'Exception', NameError: 'Exception',
+  OSError: 'Exception', RuntimeError: 'Exception', NotImplementedError: 'RuntimeError', StopIteration: 'Exception', SyntaxError: 'Exception', TypeError: 'Exception', ValueError: 'Exception', UnicodeError: 'ValueError',
+};
+/** A raised Python exception: it travels as a JS throw until an except clause (or the end of the program) takes it. str(e) and print(e) show the message. */
+class PyException {
+  constructor(public name: string, public msg: string) {}
+  toString(): string { return this.msg; }
+}
+const PY_NEVER_RAISED = new Set(['NameError', 'AttributeError', 'KeyError', 'TypeError', 'OSError', 'OverflowError', 'MemoryError', 'StopIteration', 'ImportError', 'EOFError', 'NotImplementedError', 'UnicodeError', 'SyntaxError']);
+const excMatches = (name: string, type: string): boolean => { for (let n: string | undefined = name; n; n = PY_EXC_PARENT[n]) if (n === type) return true; return false; };
 /** A number known (from declared types) to be a float: Serial prints it with decimals even when it is whole, like Arduino (3.00). */
 /** Library methods whose C++ return type is float. */
 const FLOAT_LIBRARY_METHODS = new Set(['getFloat', 'getDouble', 'readTemperature', 'readHumidity', 'readPressure', 'readAltitude', 'computeHeatIndex', 'convertCtoF', 'convertFtoC']);
@@ -834,6 +858,33 @@ class CParser {
         elseBranch = this.parseStmt() ?? { kind: 'block', body: [], line };
       }
       return { kind: 'if', cond, thenBranch, elseBranch, line };
+    }
+    if (t.value === '__try') {
+      this.next();
+      const body = this.parseBlock().body;
+      const handlers: Array<{ types: string[]; name?: string; body: StmtNode[] }> = [];
+      let orelse: StmtNode[] | undefined;
+      let fin: StmtNode[] | undefined;
+      for (;;) {
+        const k = this.peek().value;
+        if (k === '__except') {
+          this.next(); this.match('(');
+          const types: string[] = [];
+          while (this.peek().value !== ')' && this.peek().type !== 'eof') { const v = this.next().value; if (v !== ',') types.push(v); }
+          this.match(')');
+          const name = this.match('__as') ? this.next().value : undefined;
+          handlers.push({ types, ...(name ? { name } : {}), body: this.parseBlock().body });
+        } else if (k === '__else') { this.next(); orelse = this.parseBlock().body; }
+        else if (k === '__finally') { this.next(); fin = this.parseBlock().body; }
+        else break;
+      }
+      return { kind: 'try', body, handlers, ...(orelse ? { orelse } : {}), ...(fin ? { fin } : {}), line };
+    }
+    if (t.value === '__raise') {
+      this.next();
+      const value = this.peek().value === ';' ? undefined : this.parseExpr();
+      this.match(';');
+      return { kind: 'raise', ...(value ? { value } : {}), line };
     }
     if (t.value === 'switch' && this.peek(1).value === '(') {
       this.next();
@@ -2452,17 +2503,6 @@ function transpileMicroPythonToCLike(src: string): string {
 
   const floatNames = new Set<string>(); // names assigned a visibly float value (for the slice-bound notice)
   let lineNo = -1;
-  const finTry = new Set<number>(); // indents of open try blocks that have a finally
-  const hasFinally = (from: number, ind: number): boolean => {
-    for (let k = from + 1; k < lines.length; k++) {
-      const t = lines[k].trim();
-      if (!t || t.startsWith('#')) continue;
-      const ki = lines[k].search(/\S/);
-      if (ki < ind) return false;
-      if (ki === ind) { if (/^finally\s*:/.test(t)) return true; if (!/^(except|else)\b/.test(t)) return false; }
-    }
-    return false;
-  };
   for (let rawLine of lines) {
     lineNo++;
     // Remove # comments
@@ -2522,17 +2562,16 @@ function transpileMicroPythonToCLike(src: string): string {
     if (classSkip >= 0) { if (indent > classSkip) continue; classSkip = -1; }
     if (!/^(except|finally|else)\b/.test(trimmed)) tryAt.delete(indent);
     if (/^class\s/.test(trimmed)) { emit('__note("a class definition is not modelled; its methods and attributes do not exist, so using the class gives wrong results");'); classSkip = indent; continue; }
-    // try/except: the try body runs, except bodies are skipped (the simulator raises no Python exception here); finally runs when the try body falls through, but NOT after a return, break or continue inside try (that is noted loudly)
-    if (/^try\s*:$/.test(trimmed)) {
-      if (hasFinally(lineNo, indent)) finTry.add(indent); else finTry.delete(indent);
-      emit('__note("try/except is not modelled: the except blocks are skipped, so an error inside try is not caught; a program that relies on catching an error behaves differently");');
-      emit('if (1) {'); indentStack.push(indent + 4); frames.push(false); tryAt.add(indent); continue;
+    // try / except / else / finally become __try { } __except (A, B) __as e { } __else { } __finally { }; the engine runs them (see PyException)
+    if (/^try\s*:$/.test(trimmed)) { emit('__try {'); indentStack.push(indent + 4); frames.push(false); tryAt.add(indent); continue; }
+    if (/^except\b.*:$/.test(trimmed) && tryAt.has(indent)) {
+      const em = /^except\s*(?:(\([^()]*\)|[A-Za-z_][\w.]*)\s*(?:as\s+([A-Za-z_]\w*))?)?\s*:$/.exec(trimmed);
+      if (!em) { emit('__note("this except form is not modelled; the handler never matches");'); emit('__except (__NoSuchException) {'); indentStack.push(indent + 4); frames.push(false); continue; }
+      const types = em[1] ? em[1].replace(/^\(|\)$/g, '').split(',').map((x) => x.trim()).filter(Boolean) : [];
+      emit(`__except (${types.join(', ')})${em[2] ? ` __as ${em[2]}` : ''} {`); indentStack.push(indent + 4); frames.push(false); continue;
     }
-    if (/^except\b.*:$/.test(trimmed) && tryAt.has(indent)) { emit('else if (0) {'); indentStack.push(indent + 4); frames.push(false); continue; }
-    if (/^finally\s*:$/.test(trimmed)) { emit('{'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
-    if (trimmed === 'else:' && tryAt.has(indent)) { emit('if (1) {'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
-    // return/break/continue inside a try that has a finally: the finally block does NOT run on that exit here (Python runs it first)
-    if (/^(return|break|continue)\b/.test(trimmed) && [...finTry].some((t) => t < indent && tryAt.has(t))) emit('__note("a return, break or continue inside try skips the finally block here; Python runs finally first, so what it prints or releases is missing");');
+    if (/^finally\s*:$/.test(trimmed) && tryAt.has(indent)) { emit('__finally {'); indentStack.push(indent + 4); frames.push(false); tryAt.delete(indent); continue; }
+    if (trimmed === 'else:' && tryAt.has(indent)) { emit('__else {'); indentStack.push(indent + 4); frames.push(false); continue; }
     // `a in b` and `a not in b` become calls (the operands are a name, index, number, string or flat list literal)
     let inSrc = trimmed;
     if (!/^for\b/.test(trimmed)) {
@@ -2697,7 +2736,7 @@ function transpileMicroPythonToCLike(src: string): string {
         continue;
       }
     }
-    if (/^raise\b/.test(line)) { emit('__note("raise is not modelled: Python would jump to an except block or stop the program here; the simulator continues with the next line");'); continue; }
+    if (/^raise\b/.test(line)) { const rv = line.slice(5).trim(); if (/^from\b|\sfrom\s/.test(rv)) emit('__note("raise ... from ... is not modelled; the cause is dropped");'); emit(`__raise ${rv.replace(/\sfrom\s.*$/, '')};`); continue; }
     if (/^assert\s/.test(line)) {
       let d = 0, q = '', cut = -1;
       const body = line.slice(7);
@@ -2814,6 +2853,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private simTimeMs = 0;
   private cycleCount = 0;
   private currentLine = 1;
+  /** try blocks running inside helper functions (called from expressions), and the exceptions their handlers are handling */
+  private syncTryDepth = 0;
+  private syncExc: PyException[] = [];
+  private runningTask?: CooperativeTask;
   private setupCalled = false;
   private arduinoMode = false;
   private ledcChannels = new Map<number, { gpio: number; duty: number; resolutionBits: number }>();
@@ -4471,6 +4514,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           task.sleepUntilMs = this.simTimeMs + Math.max(1, sig.durationMs);
         } else if (sig instanceof ReturnSignal) {
           task.finished = true;
+        } else if (sig instanceof PyException) {
+          task.finished = true;
+          this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${task.name} stopped: uncaught ${sig.name}${sig.msg ? `: ${sig.msg}` : ''}`, detail: 'No except block took this exception, so the program stops here, as MicroPython does.' });
         } else if (!(sig instanceof BreakSignal) && !(sig instanceof ContinueSignal)) {
           // Any other failure stops this task: say so instead of going quiet.
           task.finished = true;
@@ -4571,13 +4617,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return start < 0 ? [] : stmt.cases.slice(start).flatMap((c) => c.body);
   }
 
-  /** break / continue thrown from a nested block frame: unwind to the nearest loop (or switch for break). Returns true when handled. */
+  /** break / continue thrown from a nested block frame: unwind to the nearest loop (or switch for break), running the finally block of every try in between. Returns true when handled. */
   private unwindJump(task: CooperativeTask, sig: unknown): boolean {
     const isBreak = sig instanceof BreakSignal;
     if (!isBreak && !(sig instanceof ContinueSignal)) return false;
     for (let i = task.stack.length - 1; i >= 0; i--) {
       const fr = task.stack[i];
       if (fr.loopKind || (isBreak && fr.isSwitch)) {
+        for (let j = task.stack.length - 1; j > i; j--) {
+          const tf = task.stack[j];
+          if (tf.tryNode?.fin && tf.tryPhase !== 'finally') { this.enterFinally(task, j, sig as BreakSignal | ContinueSignal); return true; }
+        }
         if (isBreak) task.stack.length = i;
         else { task.stack.length = i + 1; fr.loopPhase = fr.post ? 'post' : 'cond'; }
         return true;
@@ -4586,7 +4636,121 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return false;
   }
 
+  private enterFinally(task: CooperativeTask, idx: number, pending?: PyException | BreakSignal | ContinueSignal): void {
+    const fr = task.stack[idx];
+    task.stack.length = idx + 1;
+    fr.stmts = fr.tryNode!.fin!; fr.ip = 0; fr.tryPhase = 'finally'; fr.tryPending = pending; fr.scope = new Scope(fr.tryOuter as Scope);
+  }
+
+  /** A Python exception thrown while a statement ran: the nearest try frame that has a matching handler (or a finally block) takes it. False when none does. */
+  private unwindExc(task: CooperativeTask, sig: unknown): boolean {
+    if (!(sig instanceof PyException)) return false;
+    for (let i = task.stack.length - 1; i >= 0; i--) {
+      const fr = task.stack[i];
+      const n = fr.tryNode;
+      if (!n) continue;
+      if (fr.tryPhase === 'body') {
+        const h = n.handlers.find((x) => this.handlerMatches(x.types, sig.name));
+        if (h) {
+          task.stack.length = i + 1;
+          const sc = new Scope(fr.tryOuter as Scope);
+          if (h.name) sc.declare(h.name, sig);
+          fr.stmts = h.body; fr.ip = 0; fr.tryPhase = 'handler'; fr.tryExc = sig; fr.scope = sc;
+          return true;
+        }
+      }
+      if (fr.tryPhase !== 'finally' && n.fin) { this.enterFinally(task, i, sig); return true; }
+    }
+    return false;
+  }
+
+  /** A try frame ran off the end of its body, handler or else block: go on to else / finally, or leave (and resume what the finally block was holding). */
+  private tryFrameDone(task: CooperativeTask, fr: TaskFrame): void {
+    const n = fr.tryNode!;
+    if (fr.tryPhase === 'body' && n.orelse) { fr.stmts = n.orelse; fr.ip = 0; fr.tryPhase = 'else'; fr.scope = new Scope(fr.tryOuter as Scope); return; }
+    if (fr.tryPhase !== 'finally' && n.fin) { this.enterFinally(task, task.stack.length - 1); return; }
+    task.stack.pop();
+    const p = fr.tryPhase === 'finally' ? fr.tryPending : undefined;
+    if (p instanceof PyException) { if (!this.unwindExc(task, p)) throw p; } else if (p) this.unwindJump(task, p);
+  }
+
+  /** True while a try statement is running (any part of it): an error or raise then becomes a Python exception instead of a loud note. */
+  private tryActive(): boolean {
+    return this.syncTryDepth > 0 || (this.runningTask?.stack.some((f) => f.tryNode !== undefined) ?? false);
+  }
+
+  /** The error MicroPython raises here: thrown when a try is running, otherwise the usual loud note and fallback value. */
+  private pyErr(name: string, msg: string, fallback: () => any): any {
+    if (this.tryActive()) throw new PyException(name, msg);
+    return fallback();
+  }
+
+  /** Does an except clause (its class names; none means a bare except) take this exception? A class that is not built in never matches, and the simulator says so once. */
+  private handlerMatches(types: string[], name: string): boolean {
+    if (!types.length) return true;
+    for (const t of types) if (!Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, t)) this.libcFail('except', `the exception class ${t.replace(/[^\w.]/g, '')} is not modelled (only the built-in exceptions are), so a handler for it never matches`, 0);
+    return types.some((t) => excMatches(name, t));
+  }
+
+  /** Exception classes the simulator never raises on its own: a handler for one of them is only reached by an explicit raise, so the program can behave differently from MicroPython. Said once, when the try starts. */
+  private noteUnraisedHandlers(n: Extract<StmtNode, { kind: 'try' }>): void {
+    for (const h of n.handlers) for (const t of h.types) if (PY_NEVER_RAISED.has(t)) this.libcFail('except', `the simulator never raises ${t} by itself (only IndexError, ZeroDivisionError and a bad int() text, plus every explicit raise), so this handler does not run for the errors MicroPython would give it`, 0);
+  }
+
+  private currentExc(): PyException | undefined {
+    if (this.syncExc.length) return this.syncExc[this.syncExc.length - 1];
+    const st = this.runningTask?.stack ?? [];
+    for (let i = st.length - 1; i >= 0; i--) if (st[i].tryPhase === 'handler' && st[i].tryExc) return st[i].tryExc;
+    return undefined;
+  }
+
+  private raiseStmt(stmt: Extract<StmtNode, { kind: 'raise' }>, scope: Map<string, any>): void {
+    if (!this.tryActive()) { this.libcFail('raise', 'raise outside a try block: MicroPython stops the program with a traceback here; the simulator continues with the next line', 0); return; }
+    const v = stmt.value;
+    if (!v) throw this.currentExc() ?? new PyException('RuntimeError', 'no active exception to reraise');
+    if (v.kind === 'id' && Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, v.name) && !this.scopeHasVar(v.name, scope)) throw new PyException(v.name, '');
+    const e = this.evalExpr(v, scope);
+    throw e instanceof PyException ? e : new PyException('TypeError', 'exceptions must derive from BaseException');
+  }
+
+  private syncTry(n: Extract<StmtNode, { kind: 'try' }>, scope: Map<string, any>): void {
+    this.noteUnraisedHandlers(n);
+    this.syncTryDepth++;
+    let counted = true;
+    const leave = (): void => { if (counted) { counted = false; this.syncTryDepth--; } };
+    try {
+      let raised: PyException | undefined;
+      try {
+        const sc = new Scope(scope as Scope);
+        for (const st of n.body) this.execSyncStmt(st, sc);
+      } catch (sig) {
+        if (!(sig instanceof PyException)) throw sig;
+        raised = sig;
+      }
+      if (raised) {
+        const exc = raised;
+        const h = n.handlers.find((x) => this.handlerMatches(x.types, exc.name));
+        if (!h) throw exc;
+        const sc = new Scope(scope as Scope);
+        if (h.name) sc.declare(h.name, exc);
+        this.syncExc.push(exc);
+        try { for (const st of h.body) this.execSyncStmt(st, sc); } finally { this.syncExc.pop(); }
+      } else if (n.orelse) {
+        const sc = new Scope(scope as Scope);
+        for (const st of n.orelse) this.execSyncStmt(st, sc);
+      }
+    } finally {
+      leave();
+      if (n.fin) { const sc = new Scope(scope as Scope); for (const st of n.fin) this.execSyncStmt(st, sc); }
+    }
+  }
+
   private stepTaskOnce(task: CooperativeTask): boolean {
+    this.runningTask = task;
+    try { return this.stepTaskOnceInner(task); } finally { this.runningTask = undefined; }
+  }
+
+  private stepTaskOnceInner(task: CooperativeTask): boolean {
     if (task.stack.length === 0) return true;
     const frame = task.stack[task.stack.length - 1];
 
@@ -4610,7 +4774,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         try {
           this.execStmt(stmt, frame.scope, task);
         } catch (sig) {
-          if (this.unwindJump(task, sig)) return task.stack.length === 0;
+          if (this.unwindExc(task, sig) || this.unwindJump(task, sig)) return task.stack.length === 0;
           throw sig;
         }
         return false;
@@ -4623,6 +4787,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
 
     if (frame.ip >= frame.stmts.length) {
+      if (frame.tryNode) { this.tryFrameDone(task, frame); return task.stack.length === 0; }
       task.stack.pop();
       return task.stack.length === 0;
     }
@@ -4630,7 +4795,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     try {
       this.execStmt(stmt, frame.scope, task);
     } catch (sig) {
-      if (this.unwindJump(task, sig)) return task.stack.length === 0;
+      if (this.unwindExc(task, sig) || this.unwindJump(task, sig)) return task.stack.length === 0;
       throw sig;
     }
     return false;
@@ -4719,6 +4884,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (stmts.length) task.stack.push({ stmts, ip: 0, scope: new Scope(scope as Scope), isSwitch: true });
         return;
       }
+      case 'try': {
+        this.noteUnraisedHandlers(stmt);
+        task.stack.push({ stmts: stmt.body, ip: 0, scope: new Scope(scope as Scope), tryNode: stmt, tryPhase: 'body', tryOuter: scope });
+        return;
+      }
+      case 'raise':
+        this.raiseStmt(stmt, scope);
+        return;
       case 'return': {
         const v = stmt.value ? this.evalExpr(stmt.value, scope) : undefined;
         throw new ReturnSignal(v);
@@ -5400,7 +5573,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
               ? strPiece(typeof l === 'number' && this.isFloatExpr(expr.left, scope) ? new CFloat(l) : l) + strPiece(typeof r === 'number' && this.isFloatExpr(expr.right, scope) ? new CFloat(r) : r) : this.wrapExpr(expr, Number(l) + Number(r), scope);
           case '==': case '!=': {
             // a char compares by code with a number, a char or a one-char string
-            const eq = charEq(l, r);
+            const eq = this.languageMode === 'micropython' && ((typeof l === 'string' && typeof r === 'number') || (typeof l === 'number' && typeof r === 'string')) ? false : charEq(l, r); // Python: text is never equal to a number
             return this.pyb((expr.op === '==') === eq);
           }
           case '-': return this.wrapExpr(expr, Number(l) - Number(r), scope);
@@ -5504,7 +5677,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             return mkChar(code);
           }
           if (isPyList(arr) && Number.isInteger(idx) && idx < 0 && idx >= -arr.length) idx += arr.length;
-          if (isPyList(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) return this.libcFail('list index', 'the index is outside the list (IndexError in MicroPython); the write was dropped', rVal);
+          if (isPyList(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) return this.pyErr('IndexError', 'list assignment index out of range', () => this.libcFail('list index', 'the index is outside the list (IndexError in MicroPython); the write was dropped', rVal));
           if (Array.isArray(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) {
             return this.libcFail('array index write', 'an index outside the array is undefined behaviour in C (real hardware overwrites whatever is next to the array); the write was dropped', rVal);
           }
@@ -5523,6 +5696,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'member': {
         if (this.languageMode === 'micropython' && expr.obj.kind === 'id' && expr.obj.name === 'Pin' && !this.lookupVar('Pin', scope) && Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)) return MPY_PIN_CONST[expr.prop];
         const obj = this.evalExpr(expr.obj, scope);
+        if (obj instanceof PyException) return this.libcFail('exception attribute', `reading e.${expr.prop} of an exception is not modelled (use str(e)); 0 was returned`, 0);
         if (isPyList(obj)) return this.libcFail('list attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a list is not modelled (use len(l) or a list method); 0 was returned`, 0);
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
         if (obj && typeof obj === 'object') return obj[expr.prop] ?? 0;
@@ -5534,12 +5708,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (typeof obj === 'string' && this.languageMode === 'micropython') {
           if (!Number.isInteger(idx)) return this.libcFail('str index', 'a text index must be a whole number (TypeError in MicroPython); 0 was used', 0);
           const k = idx < 0 ? obj.length + idx : idx;
-          return k >= 0 && k < obj.length ? mkChar(obj.charCodeAt(k)) : this.libcFail('str index', 'the index is outside the text (IndexError in MicroPython, the program would stop); 0 was used', 0);
+          return k >= 0 && k < obj.length ? mkChar(obj.charCodeAt(k)) : this.pyErr('IndexError', 'string index out of range', () => this.libcFail('str index', 'the index is outside the text (IndexError in MicroPython, the program would stop); 0 was used', 0));
         }
         if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
         if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
-        if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.libcFail('list index', 'the index is outside the list (IndexError in MicroPython); 0 was used', 0);
+        if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.pyErr('IndexError', 'list index out of range', () => this.libcFail('list index', 'the index is outside the list (IndexError in MicroPython); 0 was used', 0));
         if (Array.isArray(obj) && (idx < 0 || idx >= obj.length) && Number.isInteger(idx)) {
           return this.libcFail('array index read', 'an index outside the array is undefined behaviour in C (real hardware reads whatever is next to the array); 0 was used', 0);
         }
@@ -5822,7 +5996,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           }
         } catch (sig) {
           if (sig instanceof ReturnSignal) return cloneStruct(this.ck(userFn.retTy, sig.value));
-          if (sig instanceof Error) throw sig; // a real failure (stack overflow, bad access) must reach the task and be reported
+          if (sig instanceof YieldSleepSignal) this.libcFail('time.sleep', 'a function that sleeps cannot pause the program when it is called from inside an expression: the rest of that function was skipped and its value is None (call it as its own statement instead)', 0);
+          if (sig instanceof Error || sig instanceof PyException) throw sig; // a real failure (stack overflow, bad access) must reach the task and be reported
         }
         return this.languageMode === 'micropython' ? undefined : 0; // a Python function that falls off its end returns None
       }
@@ -5866,6 +6041,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         return;
       }
+      case 'try':
+        this.syncTry(stmt, scope);
+        return;
+      case 'raise':
+        this.raiseStmt(stmt, scope);
+        return;
       case 'return':
         throw new ReturnSignal(stmt.value ? this.evalExpr(stmt.value, scope) : undefined);
       case 'break':
@@ -5940,7 +6121,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (l === undefined || r === undefined) return { v: this.libcFail('TypeError', `the operator ${opName} cannot be used with None (TypeError in MicroPython); 0 was used`, 0) };
     if ((textL || textR) && !(textL && textR && op === '+')) return { v: this.libcFail('TypeError', `the operator ${opName} cannot be used with this mix of text and numbers (TypeError in MicroPython); 0 was used`, 0) };
     if (typeof l !== 'number' || typeof r !== 'number') return undefined;
-    const zero = (): { v: any } => ({ v: this.libcFail('ZeroDivisionError', `division by zero with ${opName} (ZeroDivisionError in MicroPython, the program would stop); 0 was returned`, 0) });
+    const zero = (): { v: any } => ({ v: this.pyErr('ZeroDivisionError', 'divide by zero', () => this.libcFail('ZeroDivisionError', `division by zero with ${opName} (ZeroDivisionError in MicroPython, the program would stop); 0 was returned`, 0)) });
     const exact = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) && Number.isFinite(v) && !Number.isSafeInteger(v) ? { v: this.libcFail(opName, 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) } : { v });
     const floatShown = (v: number): { v: any } => (Number.isInteger(v) ? { v: this.libcFail('float-print', `a float result of ${opName} that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`, v) } : { v });
     const mixed = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) ? exact(v) : floatShown(v));
@@ -6060,6 +6241,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private invokeBuiltin(name: string, args: any[]): any {
+    if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
+      const v = args[0];
+      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? String(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
+    }
+    if (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, name) && this.languageMode === 'micropython' && !this.functions.has(name)) {
+      const t = (a: any): string => (typeof a === 'string' ? a : a instanceof CChar ? String.fromCharCode(a.num()) : a === undefined ? 'None' : isPyList(a) ? pyRepr(a) : String(a));
+      return new PyException(name, args.length === 0 ? '' : args.length === 1 ? t(args[0]) : `(${args.map((a) => (typeof a === 'string' || a instanceof CChar ? `'${t(a)}'` : t(a))).join(', ')})`);
+    }
     // PROGMEM: flash and RAM are one address space here, so the _P string functions are the plain ones and pgm_read_* is an element read
     const pgmAlias: Record<string, string> = { strlen_P: 'strlen', strcpy_P: 'strcpy', strncpy_P: 'strncpy', strcat_P: 'strcat', strncat_P: 'strncat', strcmp_P: 'strcmp', strncmp_P: 'strncmp', strcasecmp_P: 'strcasecmp', strncasecmp_P: 'strncasecmp', memcpy_P: 'memcpy', memcmp_P: 'memcmp', strstr_P: 'strstr', strchr_P: 'strchr', strrchr_P: 'strrchr', memchr_P: 'memchr' };
     if (pgmAlias[name]) name = pgmAlias[name];
@@ -6190,7 +6379,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (args.length === 0) return 0;
           if (args.length > 1) return this.libcFail('int', 'int() with a base is not modelled; 0 was returned', 0);
           if (typeof v === 'number') return Number.isFinite(v) ? Math.trunc(v) : this.libcFail('int', 'int() of inf or nan raises in MicroPython; 0 was returned', 0);
-          if (typeof txt === 'string') return /^\s*[+-]?\d+\s*$/.test(txt) && Number.isSafeInteger(Number(txt)) ? Number(txt) : this.libcFail('int', 'int() of text that is not a whole number (ValueError in MicroPython) or beyond 2**53; 0 was returned', 0);
+          if (typeof txt === 'string') return /^\s*[+-]?\d+\s*$/.test(txt) && Number.isSafeInteger(Number(txt)) ? Number(txt) : !/^\s*[+-]?\d+\s*$/.test(txt) ? this.pyErr('ValueError', 'invalid syntax for integer with base 10', () => this.libcFail('int', 'int() of text that is not a whole number (ValueError in MicroPython) or beyond 2**53; 0 was returned', 0)) : this.libcFail('int', 'int() of text that is not a whole number (ValueError in MicroPython) or beyond 2**53; 0 was returned', 0);
           return this.libcFail('int', 'int() of this value is not modelled (None or an object raises TypeError in MicroPython); 0 was returned', 0);
         }
         if (name === 'float') {
@@ -8237,7 +8426,7 @@ function serialFormat(v: unknown, fmt?: unknown): string {
 
 /** Text a value contributes to a String concatenation: floats take 2 decimals (String::concat(double) goes through dtostrf with 2 places), everything else its usual text. */
 /** Builtins that keep a bool as a bool (they print it, store it or compare it); every other builtin gets 1 or 0. */
-const BOOL_KEEPING = new Set(['print', '__list', '__listrep', '__in', '__pct', '__printkw', '__note', 'bool', 'max', 'min']);
+const BOOL_KEEPING = new Set(['print', '__list', '__listrep', '__in', '__pct', '__printkw', '__note', 'bool', 'max', 'min', 'str']);
 
 function strPiece(v: unknown): string {
   const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));
