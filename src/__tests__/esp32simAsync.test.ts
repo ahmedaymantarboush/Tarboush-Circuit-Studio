@@ -227,7 +227,7 @@ describe('UART TX pad synthesis in the worker', () => {
 });
 
 describe('worker to proxy UART path, wired end to end', () => {
-  const wire = (emu: WEmuSerial, opts: { uartTxPin?: number; uartBaud?: number } = {}) => {
+  const wire = (emu: WEmuSerial, opts: { uartTxPin?: number; uartBaud?: number; onSerialOut?: (text: string) => void } = {}) => {
     const h = createPinWorkerHandler({ createEmu: async () => emu });
     const port = new FakePort();
     port.postMessage = (m) => { void h(m as never, (o) => port.reply(o)); };
@@ -271,6 +271,18 @@ describe('worker to proxy UART path, wired end to end', () => {
     expect(runner.stats().workerUartDroppedEdges).toBe(0);
     expect(runner.stats().uartEdgesDropped).toBe(0);
   });
+  it('firmware console text reaches onSerialOut through the worker wire', async () => {
+    const emu = new WEmuSerial();
+    const got: string[] = [];
+    const { runner } = wire(emu, { onSerialOut: (t) => got.push(t) });
+    await runner.ready();
+    emu.outbox = { chunks: [{ src: 'uart0', data: 'Hello ' }, { src: 'usb', data: 'world!' }], dropped: 0 };
+    runner.step(1); await runner.flush(); // the drain after this slice posts the chunks
+    runner.step(1); await runner.flush();
+    expect(runner.error()).toBeNull();
+    expect(got).toEqual(['Hello ', 'world!']);
+    expect(runner.stats().workerSerialChunks).toBe(2);
+  });
   it('a malformed uartDropped field fails the frame loudly', () => {
     const port = new FakePort();
     const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [] });
@@ -290,12 +302,44 @@ describe('worker serial messages at the proxy', () => {
   };
   const serialMsg = (over: Record<string, unknown> = {}) =>
     ({ t: 'serial', seq: 1, chunks: [{ src: 'uart0', data: 'x' }], dropped: 0, ...over }) as unknown as WorkerMsgOut;
-  it('counts a valid serial message and its dropped count, content undelivered', () => {
+  it('counts a valid serial message and its dropped count when no listener is attached', () => {
     const { port, runner } = serialRunner();
     port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'hi' }], dropped: 3 }));
     expect(runner.error()).toBeNull();
     expect(runner.stats().workerSerialChunks).toBe(1);
     expect(runner.stats().workerSerialDropped).toBe(3);
+  });
+  it('delivers validated chunks to onSerialOut in order, counted as before', () => {
+    const port = new FakePort();
+    const got: string[] = [];
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], onSerialOut: (t) => got.push(t) });
+    port.reply({ t: 'ready' });
+    port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'Hello ' }, { src: 'usb', data: 'world!' }], dropped: 2 }));
+    expect(runner.error()).toBeNull();
+    expect(got).toEqual(['Hello ', 'world!']);
+    expect(runner.stats().workerSerialChunks).toBe(2);
+    expect(runner.stats().workerSerialDropped).toBe(2);
+  });
+  it('delivers nothing from a refused serial message', () => {
+    const port = new FakePort();
+    const got: string[] = [];
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], onSerialOut: (t) => got.push(t) });
+    port.reply({ t: 'ready' });
+    port.reply(serialMsg({ chunks: [{ src: 'uart9', data: 'x' }] }));
+    expect(runner.error()?.message).toMatch(/invalid content/);
+    expect(got).toEqual([]);
+  });
+  it('a throwing onSerialOut does not break the runner or the next message', () => {
+    const port = new FakePort();
+    const got: string[] = [];
+    let calls = 0;
+    const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], onSerialOut: (t) => { calls++; if (calls === 1) throw new Error('listener bug'); got.push(t); } });
+    port.reply({ t: 'ready' });
+    port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'first' }] }));
+    port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'second' }] }));
+    expect(runner.error()).toBeNull();
+    expect(got).toEqual(['second']);
+    expect(runner.stats().workerSerialChunks).toBe(2);
   });
   it('refuses a serial message past the chunk count limit', () => {
     const { port, runner } = serialRunner();

@@ -3,7 +3,7 @@
 import { tupleFor } from './engineKinds';
 import type { BoardDefinition, TcsBoard } from '../../types/circuit';
 import { AsyncEsp32Runner, type WorkerPort } from './asyncRunner';
-import { LIMITS } from './workerEntry';
+import { LIMITS, appBytesFor } from './workerEntry';
 
 export const MAX_WORKERS = 4;
 
@@ -32,11 +32,11 @@ export interface WorkerRunnerDeps {
   pinsFor: (board: TcsBoard, def: BoardDefinition) => { outputPins: number[]; inputPins: number[] };
 }
 
-/** Builds the primary runner for one board, or null (no slot, no wasm, bad sizes, port failure). Nothing is left held on null. */
-export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard, def: BoardDefinition, app: Uint8Array) => AsyncEsp32Runner | null {
-  return (board, def, app) => {
+/** Builds the primary runner for one board, or null (no slot, no wasm, bad sizes, port failure). Nothing is left held on null. `onSerialOut` is the serial-monitor sink for the board's console text. */
+export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard, def: BoardDefinition, app: Uint8Array, onSerialOut?: (text: string) => void) => AsyncEsp32Runner | null {
+  return (board, def, app, onSerialOut) => {
     const row = tupleFor(def.kind);
-    if (!row || app.length === 0 || app.length > LIMITS.appBytes) return null; // a kind with no tuple row is never an esp32sim board
+    if (!row || app.length === 0 || app.length > appBytesFor(row)) return null; // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
     try { wasm = d.getWasm(); pins = d.pinsFor(board, def); } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
@@ -58,7 +58,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       terminate: () => { release(); return port.terminate?.(); },
     };
     try {
-      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins });
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
   };
 }

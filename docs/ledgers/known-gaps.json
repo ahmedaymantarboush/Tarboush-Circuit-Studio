@@ -618,11 +618,12 @@
       "area": "mcu-emulation",
       "summary": "On the esp32sim worker path the engine's console output is drained and posted as serial messages, but AsyncEsp32Runner has no app consumer for them: chunks are shape-validated and counted (stats workerSerialChunks and workerSerialDropped) and the content is dropped, so firmware print output never reaches the serial monitor when the board runs on a worker. The interpreter path is unaffected (it reads the engine's takeSerial directly). Before the counting, any console output on the worker path failed the board as an unknown message.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/xtensa-peripheral-map.md",
       "nextStep": "Route validated worker serial chunks to the serial monitor per board and source, with a test through createPinWorkerHandler and AsyncEsp32Runner. Until then the counters keep the loss visible.",
-      "added": "2026-11-29"
+      "added": "2026-11-29",
+      "closedReason": "AsyncEsp32Runner takes an onSerialOut sink and delivers each validated serial chunk as plain text in order (register.ts passes callbacks.onSerialOut through the worker pool), so firmware console text reaches the serial monitor on the worker path. This is the same source-less callback the interpreter path uses: usb/uart0/uart1 chunks are merged into bare text with no source or pad routing, and because that callback also feeds forwardUartCrossTalk, worker-path console text now reaches cross-UART forwarding too - not pad-accurate, not source-preserving. Covered by esp32simAsync.test.ts (proxy delivery, throwing listener, createPinWorkerHandler wire) and esp32simWorkerCap.test.ts (pool pass-through)."
     },
     {
       "id": "fw-mpy-annotated-assignment-silent-zero",

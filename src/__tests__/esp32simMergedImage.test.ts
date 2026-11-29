@@ -96,6 +96,19 @@ for (const kind of kinds) {
   });
 }
 
+describe('esp32-s3 flash size matches the board it models', () => {
+  it('the S3 row is 8 MB like the ESP32-S3-DevKitC-1 (catalog flashKb 8192): images over 4 MB fit, over 8 MB is refused', () => {
+    const s3 = KIND_TUPLES['esp32-s3'];
+    expect(s3.flashMb).toBe(8);
+    expect(why(mergedImage(s3, { length: 5 * 1024 * 1024 }), 'esp32-s3')).toBe('OK');
+    expect(why(mergedImage(s3, { length: 8 * 1024 * 1024 }), 'esp32-s3')).toBe('OK');
+    expect(why(new Uint8Array(8 * 1024 * 1024 + 1), 'esp32-s3')).toMatch(/larger than the flash/);
+    // The 4 MB boards keep their 4 MB bound.
+    expect(KIND_TUPLES['esp32-c3'].flashMb).toBe(4);
+    expect(KIND_TUPLES['esp32-devkit-v1'].flashMb).toBe(4);
+  });
+});
+
 describe('walkImage', () => {
   it('computes the exclusive end: header + segments, checksum padded to 16, +32 with the hash flag', () => {
     const b = new Uint8Array(0x200).fill(0xff);
@@ -136,7 +149,8 @@ r('real images (chip ids and layout confirmed against third-party builds)', () =
     const res = validateMergedImage(s3Flash!, { ...KIND_TUPLES['esp32-s3'], flashMb: 8 });
     expect(res.ok, res.ok ? '' : res.reason).toBe(true);
     if (res.ok) expect(res.apps.map((a) => [a.offset, a.state]).slice(0, 2)).toEqual([[0x10000, 'checked'], [0x340000, res.apps[1].state]]);
-    expect(validateMergedImage(s3Flash!, KIND_TUPLES['esp32-s3']).ok).toBe(false); // 8 MB does not fit the 4 MB S3 row
+    expect(validateMergedImage(s3Flash!, KIND_TUPLES['esp32-s3']).ok).toBe(true); // the S3 row is 8 MB like the DevKitC-1 (catalog flashKb 8192)
+    expect(validateMergedImage(s3Flash!, { ...KIND_TUPLES['esp32-s3'], flashMb: 4 }).ok).toBe(false); // a smaller flash row still refuses it
     expect(validateMergedImage(s3Flash!, { ...KIND_TUPLES['esp32-devkit-v1'], flashMb: 8, bootloaderOffset: 0 }).ok).toBe(false); // wrong chip
   });
 });
