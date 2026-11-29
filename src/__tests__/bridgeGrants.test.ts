@@ -86,9 +86,10 @@ const allowed = async (b: Bridge, origin = ORIGIN, method = 'GET') => {
 };
 const isAllowed = (b: Bridge, origin: string, method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') =>
   __bridgeTest.isAllowed(b, origin, method);
-const untilRevoked = async (b: Bridge, origin = ORIGIN) => {
-  for (let i = 0; i < 50; i++) { if (isAllowed(b, origin, 'GET') === 'revoked') return; await new Promise((r) => setTimeout(r, 30)); }
-  throw new Error('never revoked');
+const bookStates = (b: Bridge) => __bridgeTest.bookStates(b);
+const untilBookRevoked = async (b: Bridge) => {
+  for (let i = 0; i < 50; i++) { if (bookStates(b).includes('revoked')) return; await new Promise((r) => setTimeout(r, 30)); }
+  throw new Error('no revoked book');
 };
 
 describe('bridge grants wiring', () => {
@@ -132,48 +133,106 @@ describe('bridge grants wiring', () => {
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('blocked');
     s.destroy();
   });
-  it('disconnect revokes the whole book', async () => {
+  it('disconnect revokes that connection book; with no live connection every check is blocked', async () => {
     const b = await start({ consent: { ask: async () => 'allow' as const } });
     const { s } = await allowed(b);
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
     s.destroy();
-    await untilRevoked(b);
+    await untilBookRevoked(b);
+    expect(isAllowed(b, ORIGIN, 'GET')).toBe('blocked'); // no authed connection, no book to consult
   });
-  it('lease expiry revokes the book', async () => {
+  it('lease expiry revokes the connection book', async () => {
     const b = await start({ leaseExpiryMs: 60, consent: { ask: async () => 'allow' as const } });
     const { s } = await allowed(b);
-    await untilRevoked(b);
+    await untilBookRevoked(b);
     s.destroy();
   });
-  it('the absolute session cap revokes the book', async () => {
+  it('the absolute session cap revokes the connection book', async () => {
     const b = await start({ maxSessionMs: 60, consent: { ask: async () => 'allow' as const } });
     const { s } = await allowed(b);
-    await untilRevoked(b);
+    await untilBookRevoked(b);
     s.destroy();
   });
-  it('a hidden renderer revokes after hiddenRevokeMs; visible resets the clock', async () => {
-    let t = 1000000;
-    const b = await start({ now: () => t, consent: { ask: async () => 'allow' as const } });
+  it('hidden past the limit kills the connection (advisory, renderer-asserted); visible disarms it', async () => {
+    const b = await start({ hiddenRevokeMs: 80, consent: { ask: async () => 'allow' as const } });
     const { s } = await allowed(b);
+    const closedOnce = new Promise<void>((r) => s.on('close', () => r()));
     s.write(textFrame(JSON.stringify({ type: 'hidden' })));
-    t += 100000; // hidden 100s < 300s
+    await new Promise((r) => setTimeout(r, 40)); // 40ms < 80ms
+    s.write(textFrame(JSON.stringify({ type: 'visible' }))); // disarm before the limit
+    await new Promise((r) => setTimeout(r, 120)); // well past the limit had it stayed armed
+    expect(s.destroyed).toBe(false);
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
-    s.write(textFrame(JSON.stringify({ type: 'visible' })));
-    await new Promise((r) => setTimeout(r, 60));
-    t += 250000; // 250s since visible, hidden clock was reset
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // and stay hidden this time
+    await closedOnce; // the connection is killed: the book dies with it
+    await untilBookRevoked(b);
+    // A fresh connection gets a fresh live book: hidden-timeout does not poison later sessions.
+    const again = await allowed(b);
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
-    s.write(textFrame(JSON.stringify({ type: 'hidden' })));
-    await new Promise((r) => setTimeout(r, 60));
-    t += 300001; // now hidden past the limit
-    expect(isAllowed(b, ORIGIN, 'GET')).toBe('revoked');
-    s.destroy();
+    again.s.destroy();
   });
-  it('bridge.revokeGrants() (the terminal revoke line) revokes immediately', async () => {
+  it('bridge.revokeGrants() (the terminal revoke line) revokes the live connection book immediately', async () => {
     const b = await start({ consent: { ask: async () => 'allow' as const } });
     const { s } = await allowed(b);
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
     b.revokeGrants();
-    expect(isAllowed(b, ORIGIN, 'GET')).toBe('revoked');
+    expect(isAllowed(b, ORIGIN, 'GET')).toBe('revoked'); // connection alive, its book latched revoked
+    s.destroy();
+  });
+  it('a later session is never poisoned by an earlier revocation (QA2: the revoked latch is per connection)', async () => {
+    const b = await start({ consent: { ask: async () => 'allow' as const } });
+    const one = await allowed(b); // session 1 consents
+    expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
+    one.s.destroy(); // session 1 disconnects
+    await untilBookRevoked(b);
+    const two = await allowed(b); // session 2 authenticates and consents
+    expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok'); // allowed on session 2's fresh book
+    const states = bookStates(b);
+    expect(states.filter((x) => x === 'revoked').length).toBe(1); // session 1's book stays revoked
+    expect(states.filter((x) => x === 'live').length).toBe(1);
+    two.s.destroy();
+  });
+  it('an allow arriving after the prompt timed out writes no grant (QA2: settle by live prompt only)', async () => {
+    const b = await start({
+      promptTimeoutMs: 60,
+      consent: { ask: () => new Promise<'allow' | 'deny'>((r) => setTimeout(() => r('allow'), 150)) }, // too late
+    });
+    const { s, q } = await authedSocket(b);
+    s.write(textFrame(consentReq(1, ORIGIN)));
+    expect(await q.next()).toMatchObject({ id: 1, decision: 'deny' }); // the renderer was told deny
+    await new Promise((r) => setTimeout(r, 200)); // the late allow has landed by now
+    expect(isAllowed(b, ORIGIN, 'GET')).toBe('blocked'); // and it granted nothing
+    s.destroy();
+  });
+  it('a refused grant write fails closed: at the per-book origin cap the waiter hears deny, not allow (QA1)', async () => {
+    const b = await start({ consent: { ask: async () => 'allow' as const }, maxPromptsPerMin: 1000 });
+    const { s, q } = await authedSocket(b);
+    let id = 0;
+    for (let i = 0; i < 64; i++) { // LIMITS.grantOriginsPerBook distinct origins all land
+      s.write(textFrame(consentReq(++id, `https://o${i}.example.com:443`)));
+      expect((await q.next()).decision).toBe('allow');
+    }
+    expect(isAllowed(b, 'https://o0.example.com:443', 'GET')).toBe('ok');
+    s.write(textFrame(consentReq(++id, 'https://one-too-many.example.com:443'))); // 65th: grant() throws at the cap
+    expect((await q.next()).decision).toBe('deny'); // the prompter said allow; the refused write turns it into deny
+    expect(isAllowed(b, 'https://one-too-many.example.com:443', 'GET')).toBe('blocked');
+    s.destroy();
+  });
+  it('a prompter resolving anything but exactly allow denies and grants nothing (QA1: d === allow)', async () => {
+    const b = await start({ consent: { ask: async () => 'ALLOW' as unknown as 'allow' } }); // truthy, wrong case
+    const { s, q } = await authedSocket(b);
+    s.write(textFrame(consentReq(1, ORIGIN)));
+    expect(await q.next()).toMatchObject({ id: 1, decision: 'deny' });
+    expect(isAllowed(b, ORIGIN, 'GET')).toBe('blocked');
+    s.destroy();
+  });
+  it('grants bind the board dimension: a bridge on another board sees nothing (QA1: boardId pinned)', async () => {
+    const registry = new GrantRegistry();
+    const a = await start({ grants: registry, boardId: 'board-1', consent: { ask: async () => 'allow' as const } });
+    const b = await start({ grants: registry, boardId: 'board-2' });
+    const { s } = await allowed(a);
+    expect(isAllowed(a, ORIGIN, 'GET')).toBe('ok');
+    expect(isAllowed(b, ORIGIN, 'GET')).toBe('blocked');
     s.destroy();
   });
   it('grants bind the (project, board, run) triple: another run in the same registry sees nothing', async () => {
