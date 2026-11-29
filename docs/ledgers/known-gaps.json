@@ -848,6 +848,17 @@
       "evidence": "docs/notes/board-width-overlap-2026-11-29.md",
       "nextStep": "On open, if a part or board now overlaps a board card that was clear at the old width, offer to nudge it right by the width difference (with a notice), or show a one-line overlap warning; add a test over a saved project fixture.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "pin-hit-area-target-size",
+      "area": "canvas",
+      "summary": "Pin click targets are smaller than the 24 by 24 CSS px minimum of WCAG 2.2 SC 2.5.8 and the pins are too close for the spacing exception: board and part pins have an 18px hit box (26px on touch screens), breadboard pins 12px (6 screen px at 50% zoom), and pins sit about 14px apart, so 24px circles around neighbours overlap. The app does not meet 2.5.8 for pins and makes no conformance claim. Zooming in helps a mouse user but is not an equivalent control. Real-finger touch use of pins is untested.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/ui-canvas-breadboard-plan-2026-11-29.md",
+      "nextStep": "Propose an equivalent control (a pin picker list, or snap to the nearest pin on touch) as a separate item; test with real fingers on a phone and tablet.",
+      "added": "2026-11-29"
     }
   ]
 }
