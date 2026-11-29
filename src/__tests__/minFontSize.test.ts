@@ -3,8 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Minimum readable text size for the app UI (HTML text, CSS and inline styles, in .css, .tsx and .ts files).
-// Not covered: CircuitCanvas.tsx is excluded as a whole, because it is a zoom-scaled layer (its SVG text and
-// the HTML board-card text inside it scale with the canvas zoom). PartArt, SchematicSymbol, WireValueChips, src/canvas and src/parts (canvas/SVG art)
+// Not covered by the scan below: the SVG text in CircuitCanvas.tsx, because it is a zoom-scaled layer. The inline fontSize of the HTML board and part cards in CircuitCanvas.tsx is checked by its own test further down. PartArt, SchematicSymbol, WireValueChips, src/canvas and src/parts (canvas/SVG art)
 // are excluded for the same reason. rem and em are converted at the 16px browser default (em is approximate).
 const MIN_PX = 11;
 const root = path.resolve(__dirname, '..');
