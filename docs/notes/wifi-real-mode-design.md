@@ -6,7 +6,9 @@ Status: DESIGN ONLY. No code exists for this. Nothing here is active until Secur
 
 Wi-Fi in a simulated MCU is REAL when the host has a real network and the user has granted real access for this session. Simulation is the default. The mode is chosen at exactly two moments: when a new run is initialized (no network or no grant means that run starts Simulated), and when the user explicitly selects a mode. After a run has started in Real mode, the mode never changes by itself. In an active Real run, loss of network, a revoked grant, a utility process restart or any broker error produces a Real-blocked/error state: no request leaves the machine, the firmware gets an ordinary Wi-Fi/socket error, and no simulated response is ever returned. Only an explicit mode change by the user, or a new run, selects simulation.
 
-Approving this design does not authorize activation. Nothing is built or enabled until Security approves the implementation and the tests in section 6 separately.
+Approving this design does not authorize activation. Nothing is enabled until Security approves the implementation and the tests in section 6 separately.
+
+Implementation status (2026-11-29, updated with slice 2): the shared policy engine (slice 1) is APPROVED at e9273e33 (Security agent verdict, Nov 29 06:52) and landed on develop as 903b851; the bridge core transport (slice 2: loopback listener, asset manifest, pre-upgrade bounds, token auth, consent queue, lease) is implemented in src/bridge/bridge.ts with real-socket tests and is in QA review. The plan that supersedes parts of this design is docs/notes/real-mode-plan-2026-11-29.md rev 3 (on branch p0/wifi-real-mode-v1): one loopback process serves app+broker, terminal consent, BLE deferred. Where this design says "utility process/broker" as separate pieces, the plan's single-process deployment wins. No slice enables Real mode; the firmware hook still refuses 'real'.
 
 ## 2. Modes
 

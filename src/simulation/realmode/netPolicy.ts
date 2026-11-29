@@ -232,15 +232,16 @@ export function resolveUrl(base: string, ref: string): string | null {
   if ((last === '.' || last === '..' || joined.endsWith('/')) && !path.endsWith('/')) path += '/';
   return origin + path + suffix;
   // Known deltas vs WHATWG URL (verified by the differential battery in realmodePolicy.test.ts):
-  // - backslash refs: WHATWG treats '\' as a path separator in special schemes; this resolver keeps it a
-  //   literal character, and parseHttpsUrl percent-encodes it in the serialized URL (stricter, never looser).
+  // - backslash refs: WHATWG treats '\' as a path separator in special schemes. resolveUrl keeps it
+  //   literal in the string it returns, but every resolved URL goes through parseHttpsUrl before use,
+  //   whose real new URL serializer applies the same separator rule - so the wire form matches WHATWG.
   // - './%2e%2e/q' and the encoded dot-segment spellings are covered by the battery and match WHATWG.
 }
 
-// Cheap raw-input ceiling, BEFORE any regex/split/serialization allocation: serialization can only inflate
-// a path, and the most an authority can shrink here is bounded (port elision, IPv6 zero compression), so a
-// raw input past cap + 64 code units can never come back under the 2 KiB wire cap. Hostile megabyte inputs
-// die here for the cost of one length read.
+// Cheap raw-input ceiling, BEFORE any regex/split/serialization allocation. This ceiling is for COST, not
+// behavior: dot-segment removal can shrink a path without bound, so a raw input over the ceiling is refused
+// even when its dot segments would have shrunk it under the 2 KiB wire cap. Hostile megabyte inputs die here
+// for the cost of one length read; the serialized cap in parseHttpsUrl is the exact behavioral one.
 const RAW_URL_CEILING = LIMITS.urlBytes + 64;
 
 export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: string; href: string } | { ok: false; reason: string } {
