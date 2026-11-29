@@ -22,7 +22,7 @@ export const BRIDGE_LIMITS = {
   maxMessagesPerSec: 120,    // per-connection message rate
   outQueueBytes: 65536,      // per-connection unsent output byte cap
   maxInflightNet: 8,         // net requests in flight per connection
-  maxNetReplyBytes: 60000,   // one net-result frame must fit the out-queue cap (v1: no chunking); bigger replies are refused, not killed
+  maxNetReplyBytes: 60000,   // BYTES of one whole net-result frame (envelope included); must fit the out-queue cap (v1: no chunking); bigger replies are refused, not killed
   maxOutstandingConsent: 8,  // requests awaiting consent per connection, counting duplicates
   maxPromptsPerMin: 4,       // new terminal prompts per minute, bridge-wide
   promptTimeoutMs: 120000,   // unanswered prompt is denied
@@ -330,8 +330,11 @@ async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undef
       inflight.delete(id);
       if (!r.ok) { replyNet(conn, id, { ok: false, code: r.code === 'aborted' ? 'revoked' : r.code, reason: r.reason }); return; }
       const payload = { ok: true, status: r.status, headers: r.headers, bodyB64: r.body.toString('base64') };
-      if (JSON.stringify(payload).length > BRIDGE_LIMITS.maxNetReplyBytes) { netBlocked(conn, id, 'response too large for the bridge channel'); return; }
-      replyNet(conn, id, payload);
+      // BYTES of the whole encoded frame (envelope included), not characters: the out-queue cap counts bytes and a
+      // non-ASCII header is 2-3 bytes per character. An oversize reply is refused here; it must never reach sendFrame's kill.
+      const frame = JSON.stringify({ type: 'net-result', id, ...payload, tRealMs: now() });
+      if (Buffer.byteLength(frame) > BRIDGE_LIMITS.maxNetReplyBytes) { netBlocked(conn, id, 'response too large for the bridge channel'); return; }
+      sendFrame(conn, 1, Buffer.from(frame));
     };
     Promise.resolve()
       .then(() => netTransport(url, method as NetMethod, { grants: book.snapshot(now()), signal: ac.signal }))
