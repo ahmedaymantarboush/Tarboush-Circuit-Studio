@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { RadioEngine } from '../simulation/radio';
+import { MAX_PENDING_NET, RadioEngine } from '../simulation/radio';
 import type { NetResult, RadioEvent, RadioScenario } from '../simulation/radio/types';
 
 const scenario: RadioScenario = {
@@ -108,7 +108,9 @@ describe('the one network-request hook (simulated)', () => {
     expect(done(ev)[8]).toMatchObject({ id, ok: true, status: 200 });
     // A second cap episode after recovery notices again (the once-per-episode flag resets on drain).
     for (let i = 0; i < 8; i++) r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
+    expect(r.timerCount()).toBeLessThanOrEqual(MAX_PENDING_NET); // QA1: connected flood is bounded at the cap, timers included
     expect(() => r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' })).toThrow(/cap/);
+    expect(r.timerCount()).toBeLessThanOrEqual(MAX_PENDING_NET); // a refused request adds no timer
     expect(ev.filter((e) => e.kind === 'notice')).toHaveLength(2);
     expect(r.wifi.netRefusedCount()).toBe(1); // the counter reset on drain and counts the new episode
     r.advance(401);
@@ -134,7 +136,9 @@ describe('the one network-request hook (simulated)', () => {
     const ev: RadioEvent[] = []; r.subscribe((e) => ev.push(e));
     for (let i = 0; i < 1000; i++) {
       r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
+      expect(r.timerCount()).toBeLessThanOrEqual(1); // QA1: the flood never accumulates timers - at most the one just admitted
       r.wifi.stop();
+      expect(r.timerCount()).toBe(0); // each abort releases its timer immediately, mid-flood, not just at the end
     }
     expect(done(ev)).toHaveLength(1000); // one no-network per stop, at stop time
     expect(r.timerCount()).toBe(0); // no retained timer or closure per aborted request
