@@ -41,7 +41,15 @@ export function decodeUartEdges(edges: UartPadEdge[], baud: number, { hz, dataBi
   if (!hz || !baud) throw new Error('decodeUartEdges needs hz and baud');
   const bit = Math.round(hz / baud);
   const frameBits = 1 + dataBits + (parity === 'none' ? 0 : 1) + stopBits;
-  const levelAt = (c: number): number => { let l = 1; for (const e of edges) { if (e.cycle <= c) l = e.level; else break; } return l; };
+  // Sample points increase strictly across the whole decode (every sample inside a frame is below the
+  // frame's cursor, and the next frame starts at or past that cursor), so one forward pointer over the
+  // sorted edge list answers every sample. The old scan-from-index-0 was O(n^2): about two minutes for
+  // a 400k-edge full-rate frame on a slow box.
+  let ei = 0, level = 1;
+  const levelAt = (c: number): number => {
+    while (ei < edges.length && edges[ei].cycle <= c) { level = edges[ei].level; ei++; }
+    return level;
+  };
   const bytes: number[] = []; let framingErrors = 0, parityErrors = 0, cursor = -Infinity;
   for (const e of edges) {
     if (e.level !== 0 || e.cycle < cursor) continue;
