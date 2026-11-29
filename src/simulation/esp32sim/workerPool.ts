@@ -3,7 +3,7 @@
 import { tupleFor } from './engineKinds';
 import type { BoardDefinition, TcsBoard } from '../../types/circuit';
 import { AsyncEsp32Runner, type WorkerPort } from './asyncRunner';
-import { LIMITS } from './workerEntry';
+import { LIMITS, appBytesFor } from './workerEntry';
 
 export const MAX_WORKERS = 4;
 
@@ -36,7 +36,7 @@ export interface WorkerRunnerDeps {
 export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard, def: BoardDefinition, app: Uint8Array, onSerialOut?: (text: string) => void) => AsyncEsp32Runner | null {
   return (board, def, app, onSerialOut) => {
     const row = tupleFor(def.kind);
-    if (!row || app.length === 0 || app.length > LIMITS.appBytes) return null; // a kind with no tuple row is never an esp32sim board
+    if (!row || app.length === 0 || app.length > appBytesFor(row)) return null; // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
     try { wasm = d.getWasm(); pins = d.pinsFor(board, def); } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;

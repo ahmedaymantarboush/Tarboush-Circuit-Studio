@@ -25,8 +25,8 @@ kinds. Consequences per bus:
 - UART bytes DO cross the ABI, between the engine and the app's serial monitor. What the console
   transport does not carry: baud or frame timing (bytes only), pad routing (which GPIO the firmware
   mapped TX/RX to), and any delivery to wired parts. Board-to-board byte routing over TX-pin wires
-  exists on the interpreter path (simulationEngine -> sendSerialRx); whether an esp32sim board's
-  console output already feeds that routing is not verified in this note.
+  exists on the interpreter path (simulationEngine -> sendSerialRx); on the esp32sim worker path the console text reaches the same source-less monitor
+  callback (chunks merged to plain text, no per-chunk source), so it feeds that forwarding too: not pad-accurate, not source-preserving.
 
 ## Engine peripheral state at the pin
 

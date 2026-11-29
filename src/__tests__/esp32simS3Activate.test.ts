@@ -98,6 +98,16 @@ describe('registered factory on an S3 board', () => {
     expect(initC3.rom).toBeUndefined(); expect(initC3.outputPins).toEqual(C3_PINS);
     r.dispose?.();
   });
+  it('an 8 MB S3 image passes activation and reaches the worker through the pool', async () => {
+    const sent: any[] = [];
+    expect(await activateEsp32sim(deps(sent))).toBe('active');
+    const big = mergedImage(S3, { length: 8 * 1024 * 1024 });
+    const r: any = getEsp32simFactory()!(board('esp32-s3', big), getBoardDefinition('esp32-s3'), cb());
+    expect(r.engineKind).toBe('esp32sim');
+    const initMsg = sent.find((m) => m.cmd === 'init');
+    expect(initMsg.app.length).toBe(8 * 1024 * 1024);
+    r.dispose?.();
+  });
   it('a bare app image on an S3 is refused loudly and the board is stopped (never the built-in executor)', async () => {
     const sent: any[] = []; const events: any[] = [];
     await activateEsp32sim(deps(sent));

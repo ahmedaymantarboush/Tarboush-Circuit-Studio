@@ -2,8 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { installEsp32simWorker, LIMITS } from '../simulation/esp32sim/workerEntry';
 import type { WorkerMsgOut } from '../simulation/esp32sim/workerCore';
+import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
+import { mergedImage } from './helpers/mergedFixture';
 
 const WASM = new Uint8Array([0, 97, 115, 109]);
+const ROM = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1]);
 import { appImg } from './helpers/espImage';
 const init = (over: Record<string, unknown> = {}) => ({ cmd: 'init', kind: 'esp32-c3', board: 'esp32c3', boardId: 'b', app: appImg(5), outputPins: [2], inputPins: [3], wasm: WASM, ...over });
 const adv = (over: Record<string, unknown> = {}) => ({ cmd: 'advance', seq: 1, dtMs: 1, volts: {}, ...over });
@@ -15,7 +18,7 @@ function rig() {
   let release: (() => void) | null = null;
   let created = 0, stepped = 0;
   const mkEmu = () => ({
-    hz: 1000, cycles: () => 0, loadApp() { log.push('load'); }, boot() { log.push('boot'); },
+    hz: 1000, cycles: () => 0, loadApp() { log.push('load'); }, loadMerged() { log.push('load-merged'); }, boot() { log.push('boot'); },
     step() { stepped++; }, run() { stepped++; }, advance() { stepped++; },
     dispose() { log.push('dispose'); },
     setInput() {}, takeEvents: () => [], pads: () => [], pwm: () => ({}), observe() {}, gpioState: () => 0,
@@ -86,6 +89,15 @@ describe('worker message bounds (each refused without booting)', () => {
   it('board allow-list', async () => { await refused(init({ board: 'esp32' })); await refused(init({ kind: undefined })); await refused(init({ kind: 'nope' })); });
   it('empty or oversized board id', async () => { await refused(init({ boardId: '' })); await refused(init({ boardId: 'x'.repeat(LIMITS.idBytes + 1) })); });
   it('app image size: empty and over 4MB', async () => { await refused(init({ app: new Uint8Array(0) })); await refused(init({ app: new Uint8Array(LIMITS.appBytes + 1) })); });
+  it('app image size is per-kind: an S3 merged image up to its 8 MB flash is admitted, past it refused', async () => {
+    const s3init = (app: Uint8Array) => init({ kind: 'esp32-s3', board: 'none', app, rom: ROM, outputPins: [2], inputPins: [] });
+    for (const len of [5 * 1024 * 1024, 8 * 1024 * 1024]) {
+      const r = rig(); const p = r.send(s3init(mergedImage(KIND_TUPLES['esp32-s3'], { length: len }))); await Promise.resolve(); r.release(); await p;
+      expect(r.posted.filter((m) => m.t === 'ready')).toHaveLength(1);
+    }
+    await refused(s3init(new Uint8Array(8 * 1024 * 1024 + 1)));
+    await refused(s3init(new Uint8Array(0)));
+  });
   it('wasm size: empty and over the bound', async () => { await refused(init({ wasm: new Uint8Array(0) })); await refused(init({ wasm: new Uint8Array(LIMITS.wasmBytes + 1) })); });
   it('wasm that is not a Uint8Array (a string or a plain array)', async () => { await refused(init({ wasm: 'AGFzbQ==' })); await refused(init({ wasm: [0, 97] })); });
   it('pin lists: too many, out of range, non-integer', async () => {

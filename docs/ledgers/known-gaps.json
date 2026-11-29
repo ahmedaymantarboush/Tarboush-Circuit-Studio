@@ -623,7 +623,40 @@
       "evidence": "docs/notes/xtensa-peripheral-map.md",
       "nextStep": "Route validated worker serial chunks to the serial monitor per board and source, with a test through createPinWorkerHandler and AsyncEsp32Runner. Until then the counters keep the loss visible.",
       "added": "2026-11-29",
-      "closedReason": "AsyncEsp32Runner now takes an onSerialOut sink and delivers each validated serial chunk in order (register.ts passes callbacks.onSerialOut through the worker pool); the serial monitor shows firmware console output on the worker path too. Covered by esp32simAsync.test.ts (proxy delivery, throwing listener, createPinWorkerHandler wire) and esp32simWorkerCap.test.ts (pool pass-through)."
+      "closedReason": "AsyncEsp32Runner takes an onSerialOut sink and delivers each validated serial chunk as plain text in order (register.ts passes callbacks.onSerialOut through the worker pool), so firmware console text reaches the serial monitor on the worker path. This is the same source-less callback the interpreter path uses: usb/uart0/uart1 chunks are merged into bare text with no source or pad routing, and because that callback also feeds forwardUartCrossTalk, worker-path console text now reaches cross-UART forwarding too - not pad-accurate, not source-preserving. Covered by esp32simAsync.test.ts (proxy delivery, throwing listener, createPinWorkerHandler wire) and esp32simWorkerCap.test.ts (pool pass-through)."
+    },
+    {
+      "id": "fw-mpy-annotated-assignment-silent-zero",
+      "area": "firmware",
+      "summary": "MicroPython annotated assignment `c: int = 5` is not translated: print(c) prints 0 with no notice (Python prints 5). Found while probing nested defs; not changed here.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Rewrite `name: type = value` to `name = value` (and drop a bare `name: type`) in the MicroPython translator, with tests from python3 output.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-nested-def-unlifted-shapes-silent",
+      "area": "firmware",
+      "summary": "MicroPython def-inside-def shapes that are not lifted run the old way and are silently wrong: an inner def that calls a sibling inner def (a() prints 1, Python 2), an inner def passed as a value (list(map(g, [1, 2])) prints 1, Python [2, 3]), a def two levels down (h inside g prints 1, Python 2). A default that names an outer variable is left unlifted and is right.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Lift sibling calls (pass the union of captured names), then treat an inner def used as a value as a closure object; until then make these shapes raise a Sim notice.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "mcu-wifi-real-mode-design-only",
+      "area": "mcu-emulation",
+      "summary": "Real Wi-Fi (requests brokered to the host network from a utility process) is a design note only: nothing built and nothing can enable it. The radio engine's mode flag refuses 'real' loudly; only the simulated model answers the network-request hook. The owner's go of 2026-11-29 started Wi-Fi/BLE work; it did not approve any host-network use. Approving the design did not authorize activation; the implementation and its tests need Security's written approval first.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
+      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing.",
+      "added": "2026-11-29"
     }
   ]
 }

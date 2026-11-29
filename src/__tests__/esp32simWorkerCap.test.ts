@@ -1,7 +1,10 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { WorkerSlots, createWorkerRunnerFactory, MAX_WORKERS } from '../simulation/esp32sim/workerPool';
 import { setEsp32simStatus } from '../simulation/esp32sim/engineSelect';
+import { LIMITS } from '../simulation/esp32sim/workerEntry';
+import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { mergedImage } from './helpers/mergedFixture';
 import type { TcsBoard } from '../types/circuit';
 
 afterEach(() => setEsp32simStatus({ installed: false }));
@@ -46,6 +49,16 @@ describe('worker runner factory', () => {
   it('creates a runner on a held slot', () => {
     const t = mk(); const r = t.f(board, def, app);
     expect(r).not.toBeNull(); expect(t.workers()).toBe(1); expect(t.deps.slots.live()).toBe(1);
+  });
+  it('admits an S3 image up to its 8 MB flash and refuses larger; C3 keeps the 4 MB app cap', () => {
+    const s3def = getBoardDefinition('esp32-s3');
+    const s3board = { id: 's3b', boardKind: 'esp32-s3' } as unknown as TcsBoard;
+    const ROM = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1]);
+    for (const len of [5 * 1024 * 1024, 8 * 1024 * 1024]) {
+      expect(mk({ romFor: () => ROM }).f(s3board, s3def, mergedImage(KIND_TUPLES['esp32-s3'], { length: len }))).not.toBeNull();
+    }
+    expect(mk({ romFor: () => ROM }).f(s3board, s3def, new Uint8Array(8 * 1024 * 1024 + 1))).toBeNull();
+    expect(mk().f(board, def, new Uint8Array(LIMITS.appBytes + 1))).toBeNull();
   });
   it('passes an optional serial sink through to the runner: validated worker chunks reach it in order', () => {
     const ports: { onmessage: ((m: unknown) => void) | null }[] = [];

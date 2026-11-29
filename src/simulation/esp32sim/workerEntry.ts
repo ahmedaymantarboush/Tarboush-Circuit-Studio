@@ -2,12 +2,14 @@
 // fixed schema before it reaches the engine: unknown commands, wrong types, out-of-range numbers and oversized payloads are
 // dropped without a reply. One init per worker; advance sequence numbers must increase.
 import { STEP_MAX_CYCLES } from './pinBridge';
-import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES, SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialSource } from './engineKinds';
+import { appHeaderError, pinsAllowed, tupleFor, ROM_MAX_BYTES, SERIAL_SOURCES, SERIAL_MAX_INPUT, type KindTuple, type SerialSource } from './engineKinds';
 import { thresholdChipFor } from './pinBridge';
 import { validateMergedImage } from './mergedImage';
 import { createPinWorkerHandler, type BootableEmulator, type WorkerMsgIn, type WorkerMsgOut } from './workerCore';
 
 export const LIMITS = { appBytes: 4 * 1024 * 1024, wasmBytes: 16 * 1024 * 1024, pins: 64, maxPin: 48, maxDtMs: 1000, flashMb: 16, idBytes: 64, errorChars: 200 };
+/** Largest init image for a kind: a merged image may fill the kind's whole flash (S3 8 MB, classic 4 MB); a raw app image keeps the 4 MiB cap. */
+export function appBytesFor(row: KindTuple): number { return row.image === 'merged' ? row.flashMb * 1024 * 1024 : LIMITS.appBytes; }
 
 export interface WorkerScope { onmessage: ((ev: unknown) => unknown) | null; postMessage(m: WorkerMsgOut): void }
 export interface WorkerDeps { createEmu: (o: { board: string; flashMb: number; psramMb: number; wasm: Uint8Array }) => Promise<BootableEmulator>; handler?: undefined }
@@ -56,7 +58,7 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (!row) return { msg: null, refuse: 'unsupported board kind' };
     if (m.board !== row.engineBoard) return { msg: null, refuse: 'board does not match the kind' };
     if (typeof m.boardId !== 'string' || m.boardId.length === 0 || m.boardId.length > LIMITS.idBytes) return { msg: null, refuse: 'bad board id' };
-    if (!(m.app instanceof Uint8Array) || m.app.length === 0 || m.app.length > LIMITS.appBytes) return { msg: null, refuse: 'bad app image size' };
+    if (!(m.app instanceof Uint8Array) || m.app.length === 0 || m.app.length > appBytesFor(row)) return { msg: null, refuse: 'bad app image size' };
     if (row.image === 'merged') {
       // Classic and S3: the user's whole flash image, checked for shape here (never for compatibility or trust), and the chip ROM.
       if (!(m.rom instanceof Uint8Array) || m.rom.length < 4 || m.rom.length > ROM_MAX_BYTES) return { msg: null, refuse: 'chip ROM missing or out of bounds: this board is stopped without it' };
