@@ -35,3 +35,4 @@ Windows and macOS behaviour is separate and also unverified until a person runs 
 - MicroPython `in` with a call as its first operand (`len([1]) in [1]`) prints the call result, not True (ledger `fw-mpy-call-first-in-operand-silent`). A chain of two `in` operators as the first list-literal element drops the later elements (ledger `fw-mpy-chain-first-list-element-drops`).
 - MicroPython: a failing `assert` does not raise in the sim (ledger `fw-mpy-assert-does-not-raise`).
 - MicroPython: escaped quotes inside a quoted annotation are not read (ledger `fw-mpy-annotation-escaped-quotes-unread`).
+- MicroPython: a ternary inside arithmetic on a return or assign line gives 0 (`return c*10 + (1 if r else 0)`) (ledger `fw-mpy-ternary-in-arithmetic-gives-zero`).

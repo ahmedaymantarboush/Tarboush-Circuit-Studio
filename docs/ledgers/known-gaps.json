@@ -642,7 +642,7 @@
     {
       "id": "fw-mpy-nested-def-unlifted-shapes-silent",
       "area": "firmware",
-      "summary": "MicroPython def-inside-def shapes that are not lifted run the old way and are silently wrong: an inner def passed as a value (list(map(g, [1, 2])) prints 1, Python [2, 3]), a def two levels down (h inside g prints 1, Python 2). A default that names an outer variable is left unlifted and is right. Calls between sibling inner defs (chains, mutual calls, callee defined first or last) are lifted and match python3, including a caller whose parameter, for-target, local, later assignment or own variable named like a sibling shadows a name the callee captures (the caller takes the outer variable under a hidden name).",
+      "summary": "MicroPython def-inside-def shapes that are not lifted run the old way and are silently wrong: an inner def passed as a value (list(map(g, [1, 2])) prints 1, Python [2, 3]), a def two levels down (h inside g prints 1, Python 2). A default that names an outer variable is left unlifted and is right. Calls between sibling inner defs (chains, mutual calls, callee defined first or last) are lifted and match python3, including a caller whose parameter, for-target, local, later assignment or own variable named like a sibling shadows a name the callee captures (the caller takes the outer variable under a hidden name). Caveat: the hidden-name lift is silent only if the user names a variable __cap_<fn>_<name> inside the same def, which collides with the generated name.",
       "severity": "high",
       "status": "open",
       "owner": "firmware",
@@ -791,6 +791,17 @@
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Teach the annotation scanner backslash escapes inside quoted annotations, with tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-ternary-in-arithmetic-gives-zero",
+      "area": "firmware",
+      "summary": "A MicroPython conditional expression (ternary) inside arithmetic on a return or assignment line gives 0 instead of the value, for example `return c*10 + (1 if r else 0)`. Python gives the sum. Reported by QA review; not changed here.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make the ternary rewrite handle a parenthesised ternary inside an arithmetic expression, with python3-checked tests.",
       "added": "2026-11-29"
     }
   ]
