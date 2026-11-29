@@ -214,6 +214,21 @@ describe('bridge net broker', () => {
     expect(await q.next()).toMatchObject({ id: 9, ok: true });
     s.destroy();
   });
+  it('boundary: a reply whose frame is just under the byte cap is delivered, just over is blocked (tRealMs and the 14-byte ws header counted)', async () => {
+    const { b, t: tr } = await start({ now: () => 1_700_000_000_000 });
+    const { s, q } = await granted(b);
+    const frameBytes = (n: number) => Buffer.byteLength(JSON.stringify({ type: 'net-result', id: 10, ok: true, status: 200, headers: {}, bodyB64: Buffer.alloc(n, 0x61).toString('base64'), tRealMs: 1_700_000_000_000 })) + 14;
+    let n = 40000; while (frameBytes(n + 3) <= 60000) n += 3; // largest body (multiple of 3) that still fits
+    s.write(textFrame(netReq(10, `${ORIGIN}/fit`)));
+    await tick();
+    tr.calls[0].settle({ ok: true, status: 200, headers: {}, body: Buffer.alloc(n, 0x61) });
+    expect(await q.next()).toMatchObject({ id: 10, ok: true, status: 200 });
+    s.write(textFrame(netReq(10, `${ORIGIN}/over`)));
+    await tick();
+    tr.calls[1].settle({ ok: true, status: 200, headers: {}, body: Buffer.alloc(n + 3, 0x61) });
+    expect(await q.next()).toMatchObject({ id: 10, ok: false, code: 'blocked' });
+    s.destroy();
+  });
   it('revokeGrants() aborts the in-flight request, replies revoked once, and drops the late result', async () => {
     const { b, t: tr } = await start();
     const { s, q } = await granted(b);

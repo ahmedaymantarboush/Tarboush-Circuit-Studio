@@ -9,6 +9,7 @@ import * as crypto from 'node:crypto';
 import { assertPinnedNode, realFetch, TransportResult } from './transport';
 import { GrantRegistry, GrantBook, LIMITS, Origin, OriginGrant, parseHttpsUrl, originKey, NetMethod } from '../simulation/realmode/netPolicy';
 
+const WS_HEADER_MAX = 14; // worst-case server frame header counted against the byte cap
 const CONSENT_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 
 export const BRIDGE_LIMITS = {
@@ -333,7 +334,7 @@ async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undef
       // BYTES of the whole encoded frame (envelope included), not characters: the out-queue cap counts bytes and a
       // non-ASCII header is 2-3 bytes per character. An oversize reply is refused here; it must never reach sendFrame's kill.
       const frame = JSON.stringify({ type: 'net-result', id, ...payload, tRealMs: now() });
-      if (Buffer.byteLength(frame) > BRIDGE_LIMITS.maxNetReplyBytes) { netBlocked(conn, id, 'response too large for the bridge channel'); return; }
+      if (Buffer.byteLength(frame) + WS_HEADER_MAX > BRIDGE_LIMITS.maxNetReplyBytes) { netBlocked(conn, id, 'response too large for the bridge channel'); return; }
       sendFrame(conn, 1, Buffer.from(frame));
     };
     Promise.resolve()
