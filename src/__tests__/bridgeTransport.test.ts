@@ -395,13 +395,49 @@ describe('content-length discipline (QA1)', () => {
     expect((r as { reason: string }).reason).toContain('content-length');
     srv.close();
   });
-  it('204 carries no body and succeeds without one', async () => {
-    const srv = await rawServer('HTTP/1.1 204 No Content\r\n\r\n');
+  it('204 and HEAD are exempt from length enforcement even when a length is declared', async () => {
+    const srv = await rawServer('HTTP/1.1 204 No Content\r\ncontent-length: 100\r\n\r\n'); // declares 100, sends none: exempt
     const port = (srv.address() as net.AddressInfo).port;
     const r = await get(port);
     expect(r).toMatchObject({ ok: true, status: 204 });
     if (r.ok) expect(r.body.length).toBe(0);
     srv.close();
+    const srv2 = await rawServer('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n'); // HEAD: no body follows, still ok
+    const port2 = (srv2.address() as net.AddressInfo).port;
+    const r2 = await requestOnce('https://a.example.com/h', 'HEAD', { grants: grantsFor('a.example.com'), ...seamFor(port2) });
+    expect(r2).toMatchObject({ ok: true, status: 200 });
+    srv2.close();
+  });
+});
+
+describe('method allowlist and late-delivery guard (QA2 nits, pinned)', () => {
+  it('a method outside the runtime allowlist is blocked before the request line', async () => {
+    let hit = false;
+    const srv = await plainServer((_req, res) => { hit = true; res.end('ok'); });
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/m', 'FOOBAR' as never, { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('allowlist');
+    expect(hit).toBe(false);
+    srv.close();
+  });
+  it('bytes delivered after an abort are dropped, never completed into a success', async () => {
+    const { EventEmitter } = await import('node:events');
+    const fake = new EventEmitter() as EventEmitter & { write: (b: Buffer, cb: () => void) => boolean; destroy: () => void; destroyed: boolean };
+    fake.write = (_b, cb) => { cb(); return true; };
+    fake.destroy = () => { fake.destroyed = true; };
+    fake.destroyed = false;
+    const c = new AbortController();
+    const p = requestOnce('https://a.example.com/l', 'GET', {
+      grants: grantsFor('a.example.com'), resolve: async () => ['93.184.216.34'], dial: async () => fake as never,
+      signal: c.signal, wallMs: 10000,
+    });
+    fake.emit('data', Buffer.from('HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhel'));
+    c.abort();
+    fake.emit('data', Buffer.from('lo')); // late bytes complete the declared length: must NOT succeed
+    fake.emit('end');
+    const r = await p;
+    expect(r).toMatchObject({ ok: false, code: 'aborted' });
   });
 });
 
