@@ -380,3 +380,107 @@ describe('GrantBook snapshots its inputs (Security extra)', () => {
     expect(() => book.grant({ scheme: 'https', host: 'a.com', port: 0 }, new Set(['GET']) as never)).toThrow();
   });
 });
+
+// ---- Security probes round 2 on ecab67b (2026-11-29) ----
+
+describe('release revokes retained books; per-book origin cap (Security r2-1)', () => {
+  it('a book handle cached before release() is dead after it', () => {
+    const reg = new GrantRegistry();
+    const book = reg.book({ projectId: 'p', boardId: 'b', runId: 'r' });
+    book.grant(O('api.example.com'), new Set(['GET']) as never);
+    expect(book.isAllowed(O('api.example.com'), 'GET', 0)).toBe('ok');
+    reg.release('p');
+    expect(book.isAllowed(O('api.example.com'), 'GET', 0)).toBe('revoked'); // the OLD handle must be dead
+  });
+  it('grant origins per book are capped, fail closed', () => {
+    const book = new GrantBook();
+    for (let i = 0; i < LIMITS.grantOriginsPerBook; i++) book.grant(O(`h${i}.example.com`), new Set(['GET']) as never);
+    expect(() => book.grant(O('one-too-many.example.com'), new Set(['GET']) as never)).toThrow();
+  });
+});
+
+describe('budget eviction never resets a debt (Security r2-2)', () => {
+  const fin = (bud: RequestBudget, r: unknown) => { if ((r as { ok: boolean }).ok) bud.finish((r as { lease: Lease }).lease); };
+  it('churn cannot evict a debt-bearing bucket; capacity fails closed; only expired debt is reclaimed', () => {
+    const bud = new RequestBudget();
+    for (let i = 0; i < 10; i++) fin(bud, bud.tryStart(0, 'victim', 'b' + i)); // victim spends its whole burst at t0
+    expect(bud.tryStart(1, 'victim', 'bx').ok).toBe(false);
+    for (let i = 0; i < 255; i++) fin(bud, bud.tryStart(0, 'filler' + i, 'b' + i)); // fill the map with small debts
+    expect(bud.debugSizes().buckets).toBe(256);
+    expect(bud.tryStart(1, 'newcomer', 'b').ok).toBe(false); // full and every bucket carries live debt: fail closed
+    expect(bud.tryStart(500, 'victim', 'bx').ok).toBe(false); // the victim's budget SURVIVED the churn
+    expect(bud.tryStart(1500, 'newcomer', 'b').ok).toBe(true); // 1.5s on: the 1-token filler debts expired, one is reclaimed
+    expect(bud.tryStart(2000, 'victim', 'bx').ok).toBe(true);  // victim refilled 2 tokens by now
+    expect(bud.tryStart(2001, 'victim', 'by').ok).toBe(true);
+    expect(bud.tryStart(2002, 'victim', 'bz').ok).toBe(false);
+  });
+});
+
+describe('the URL cap counts the serialized outbound form (Security r2-3)', () => {
+  it('percent-encoding inflation is counted, and the serialized URL is what the transport sends', () => {
+    const r500 = parseHttpsUrl('https://api.example.com/' + 'é'.repeat(500)); // 1000 raw bytes but ~3 KiB serialized
+    expect(r500.ok).toBe(false);
+    const room = 2048 - 'https://api.example.com/'.length;
+    const fit = Math.floor(room / 6); // each é serializes to %C3%A9 (6 chars)
+    const rFit = parseHttpsUrl('https://api.example.com/' + 'é'.repeat(fit));
+    expect(rFit.ok).toBe(true);
+    expect((rFit as { href: string }).href).toBe('https://api.example.com/' + '%C3%A9'.repeat(fit)); // exact outbound string
+    expect((rFit as { href: string }).href.length).toBeLessThanOrEqual(2048);
+    expect(parseHttpsUrl('https://api.example.com/' + 'é'.repeat(fit + 1)).ok).toBe(false);
+    // reserved characters that WHATWG escapes are serialized too
+    const rSp = parseHttpsUrl('https://api.example.com/a%20b');
+    expect(rSp.ok && (rSp as { href: string }).href).toBe('https://api.example.com/a%20b');
+  });
+});
+
+describe('authority stops at / ? # (Security r2-4)', () => {
+  it('no-slash query and fragment URLs parse like WHATWG', () => {
+    for (const u of ['https://example.com?x=1', 'https://example.com#f', 'https://example.com?x=1#f', 'https://example.com']) {
+      const r = parseHttpsUrl(u);
+      expect(r.ok, u).toBe(true);
+      expect((r as { href: string }).href, u).toBe(new URL(u).href);
+    }
+  });
+});
+
+describe('dot segments match WHATWG, including trailing slash and encoded dots (Security r2-5)', () => {
+  const base = 'https://example.com/dir/page';
+  it('differential battery', () => {
+    for (const ref of ['.', '..', './', '../', 'a/.', 'a/..', 'a/b/..', 'a/b/../..', '%2e', '%2e%2e', 'a/%2e%2e/b', '.%2e', '%2e./x', './%2e%2e/q', '../../../../x', './a/../b', 'a//b']) {
+      expect(resolveUrl(base, ref), ref).toBe(new URL(ref, base).href);
+    }
+  });
+});
+
+describe('redirect hop count is a nonnegative safe integer (Security r2-6)', () => {
+  const g = [{ origin: O('example.com'), methods: new Set(['GET']) as never }];
+  it('NaN, negative and fractional hops are refused before the cap check', () => {
+    for (const h of [NaN, -1, 1.5, Infinity]) {
+      expect(redirectPlan({ method: 'GET', url: 'https://example.com/a' }, 301, '/b', g, h).ok, String(h)).toBe(false);
+    }
+    expect(redirectPlan({ method: 'GET', url: 'https://example.com/a' }, 301, '/b', g, 0).ok).toBe(true);
+    expect(redirectPlan({ method: 'GET', url: 'https://example.com/a' }, 301, '/b', g, 3).ok).toBe(false); // the cap still bites
+  });
+});
+
+// ---- QA1 notes on ecab67b (fold into this commit) ----
+
+describe('QA1 surviving-mutant pins', () => {
+  const fin = (bud: RequestBudget, r: unknown) => { if ((r as { ok: boolean }).ok) bud.finish((r as { lease: Lease }).lease); };
+  it('(b) backwards time never moves the bucket clock: no double-credited refill', () => {
+    const bud = new RequestBudget();
+    for (let i = 0; i < 10; i++) fin(bud, bud.tryStart(1000, 'p', 'b' + i)); // burst spent, clock at 1000
+    expect(bud.tryStart(500, 'p', 'bx').ok).toBe(false);  // backwards probe: refused
+    expect(bud.tryStart(1500, 'p', 'bx').ok).toBe(false); // only 0.5s of refill since the TRUE clock
+    expect(bud.tryStart(2000, 'p', 'bx').ok).toBe(true);  // 1 full second
+  });
+  it('(c) the per-project board cap holds', () => {
+    const reg = new GrantRegistry();
+    for (let i = 0; i < 64; i++) reg.book({ projectId: 'p', boardId: 'b' + i, runId: 'r' });
+    expect(() => reg.book({ projectId: 'p', boardId: 'board-65', runId: 'r' })).toThrow();
+  });
+  it('(d) a grant with no methods is refused', () => {
+    const book = new GrantBook();
+    expect(() => book.grant(O('api.example.com'), new Set() as never)).toThrow();
+  });
+});

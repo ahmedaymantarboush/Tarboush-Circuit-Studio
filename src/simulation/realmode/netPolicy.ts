@@ -2,8 +2,9 @@
 // docs/notes/wifi-real-mode-design.md sections 4.2-4.6 and 4.8). No I/O, no Date.now, no randomness:
 // every time value is injected by the caller. Nothing in this module can enable Real mode; it only
 // answers policy questions for a broker that does not exist in any build yet.
-// v1 is public-internet HTTPS only and credential-free (Security ruling, 2026-11-29): no credentialed
-// request exists, so credentials are not modelled here at all.
+// v1 is public-internet HTTPS only and credential-free: Security's 2026-11-29 CHANGES verdict (relayed by
+// Main) reads "No persistent credentials via terminal/chat; use the secure credential route or keep v1
+// credential-free" - this module takes credential-free, so credentials are not modelled here at all.
 
 export const LIMITS = {
   urlBytes: 2048,
@@ -17,6 +18,7 @@ export const LIMITS = {
   burst: 10,
   maxRedirects: 3,
   hiddenRevokeMs: 300_000,
+  grantOriginsPerBook: 64,
 } as const;
 
 export type NetMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -214,24 +216,54 @@ export function resolveUrl(base: string, ref: string): string | null {
   const suffix = ref.slice(refPath.length);
   const dir = basePath.endsWith('/') ? basePath : basePath.slice(0, basePath.lastIndexOf('/') + 1);
   const joined = refPath.startsWith('/') ? refPath : dir + refPath;
+  // Dot-segment removal follows WHATWG: a segment equal to '.', '..', or their %2e spellings (any case)
+  // is a dot segment; a trailing dot segment (or trailing '/') keeps a trailing slash on the result.
   const segs: string[] = [];
-  for (const s of joined.split('/')) {
-    if (s === '.') continue;
-    if (s === '..') { segs.pop(); continue; }
-    segs.push(s);
+  for (const seg of joined.split('/')) {
+    const norm = seg.toLowerCase().replace(/%2e/g, '.');
+    if (norm === '.') continue;
+    if (norm === '..') { segs.pop(); continue; }
+    segs.push(seg);
   }
   let path = segs.join('/');
   if (!path.startsWith('/')) path = '/' + path;
+  const last = joined.split('/').pop()!.toLowerCase().replace(/%2e/g, '.');
+  if ((last === '.' || last === '..' || joined.endsWith('/')) && !path.endsWith('/')) path += '/';
   return origin + path + suffix;
+  // Known deltas vs WHATWG URL (verified by the differential battery in realmodePolicy.test.ts):
+  // - backslash refs: WHATWG treats '\' as a path separator in special schemes; this resolver keeps it a
+  //   literal character, and parseHttpsUrl percent-encodes it in the serialized URL (stricter, never looser).
+  // - './%2e%2e/q' and the encoded dot-segment spellings are covered by the battery and match WHATWG.
 }
 
 const utf8 = new TextEncoder();
 
-export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: string } | { ok: false; reason: string } {
+// WHATWG URL percent-encode sets, allowlist form: anything outside the set is UTF-8 percent-encoded.
+const PATH_OK = /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%]$/;
+const QUERY_OK = /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%?]$/; // a query additionally keeps '/' and '?'
+const FRAG_OK = /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%?]$/;
+function pctEncode(s: string, ok: RegExp): string {
+  let out = '';
+  for (const ch of s) {
+    if (ok.test(ch)) { out += ch; continue; }
+    for (const b of utf8.encode(ch)) out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
+  }
+  return out;
+}
+
+/** Serialize the path+query+fragment exactly as it will go on the wire. */
+export function serializePath(path: string): string {
+  const m = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(path)!;
+  const p = pctEncode(m[1] || '/', PATH_OK);
+  const q = m[2] ? '?' + pctEncode(m[2].slice(1), QUERY_OK) : '';
+  const f = m[3] ? '#' + pctEncode(m[3].slice(1), FRAG_OK) : '';
+  return p + q + f;
+}
+
+export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: string; href: string } | { ok: false; reason: string } {
   const no = (reason: string) => ({ ok: false as const, reason });
   if (/[\x00-\x20]/.test(url)) return no('spaces and control characters are never valid in a URL'); // a raw space/tab/newline must not reach the wire
-  if (utf8.encode(url).length > LIMITS.urlBytes) return no('the URL is past the 2 KiB cap'); // ENCODED bytes, not JS string length
-  const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/]*)([^?#]*(?:[?#].*)?)$/.exec(url);
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)((?:[/?#].*)?)$/.exec(url); // the authority stops at / ? #
   if (!m) return no('not an absolute URL');
   if (m[1].toLowerCase() !== 'https') return no('https only: no plain http, no downgrade');
   const authority = m[2];
@@ -247,8 +279,13 @@ export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: st
     port = Number(portRaw.slice(1));
     if (port < 1 || port > 65535) return no('bad port');
   }
-  const path = (m[3] || '/').replace(/^([^?#]*)(\?[^#]*)?(#.*)?$/, (_s, p: string, q = '', f = '') => (p || '/') + q + f);
-  return { ok: true, origin: { scheme: 'https', host: hostR.host, port }, path };
+  const path = (m[3] || '/').replace(/^([^?#]*)(\?[^#]*)?(#.*)?$/, (_s, p2: string, q = '', f = '') => (p2 || '/') + q + f);
+  // href is the serialized outbound form: percent-encoded, canonical origin. The 2 KiB cap applies to THIS
+  // string - the broker MUST send exactly href, never the raw input (raw UTF-8 undercounts the wire form).
+  const originText = `https://${hostR.host}${port === 443 ? '' : ':' + String(port)}`;
+  const href = originText + serializePath(path);
+  if (href.length > LIMITS.urlBytes) return no('the serialized URL is past the 2 KiB cap'); // ASCII after encoding: length == wire bytes
+  return { ok: true, origin: { scheme: 'https', host: hostR.host, port }, path: href.slice(originText.length), href };
 }
 
 // ---------- grants ----------
@@ -277,6 +314,8 @@ export class GrantBook {
       ms.add(m);
     }
     if (ms.size === 0) throw new Error('a grant with no methods is empty');
+    const key = originKey({ scheme: 'https', host: h.host, port: origin.port });
+    if (!this.grants.has(key) && this.grants.size >= LIMITS.grantOriginsPerBook) throw new Error('per-book grant origin cap reached: fail closed');
     this.grants.set(originKey({ scheme: 'https', host: h.host, port: origin.port }), Object.freeze({ origin: Object.freeze({ scheme: 'https' as const, host: h.host, port: origin.port }), methods: ms }));
   }
   revokeAll(): void { this.revoked = true; this.grants.clear(); }
@@ -322,8 +361,15 @@ export class GrantRegistry {
     }
     return b;
   }
-  /** Lifecycle release: every grant of a project dies with its session. Fail closed: a re-created book starts empty. */
-  release(projectId: string): void { this.projects.delete(projectId); }
+  /** Lifecycle release: every grant of a project dies with its session, INCLUDING book handles a caller
+   *  already holds (revokeAll before deletion, so a stale handle answers 'revoked', never 'ok').
+   *  Fail closed: a re-created book starts empty. */
+  release(projectId: string): void {
+    const boards = this.projects.get(projectId);
+    if (!boards) return;
+    for (const runs of boards.values()) for (const b of runs.values()) b.revokeAll();
+    this.projects.delete(projectId);
+  }
 }
 
 // ---------- redirects ----------
@@ -334,6 +380,7 @@ export function redirectPlan(
   req: RedirectRequest, status: number, location: string, grants: readonly OriginGrant[], hops: number,
 ): { ok: true; next: RedirectRequest } | { ok: false; reason: string } {
   const no = (reason: string) => ({ ok: false as const, reason });
+  if (!Number.isSafeInteger(hops) || hops < 0) return no('bad hop count'); // NaN, negative or fractional hops fail closed
   if (hops >= LIMITS.maxRedirects) return no('too many redirects');
   if (![301, 302, 303, 307, 308].includes(status)) return no('not a redirect status'); // a 2xx/4xx/5xx with a Location header is not a redirect
   const resolved = resolveUrl(req.url, location);
@@ -368,10 +415,10 @@ export interface Lease { projectId: string; boardId: string; ended: boolean }
  * same project gets NO fresh budget (design 4.8). Time is injected.
  */
 export class RequestBudget {
-  private static readonly MAX_BUCKETS = 256; // project-id flood bound; least-recently-used eviction
+  private static readonly MAX_BUCKETS = 256; // project-id flood bound; at capacity only debt-free buckets are reclaimed, else fail closed
   private active = 0;
   private readonly perBoard = new Map<string, number>();
-  private readonly buckets = new Map<string, { tokens: number; at: number }>(); // LRU: delete+set on touch
+  private readonly buckets = new Map<string, { tokens: number; at: number }>(); // insertion-ordered; re-touched on use; NEVER evicted while debt-bearing
   private readonly live = new WeakMap<Lease, { boardId: string }>(); // issued leases by identity: a fabricated or mutated lease frees nothing
   /** Test-only introspection. */
   debugSizes(): { active: number; boards: number; buckets: number } {
@@ -385,8 +432,14 @@ export class RequestBudget {
     let b = this.buckets.get(projectId);
     if (!b) {
       if (this.buckets.size >= RequestBudget.MAX_BUCKETS) {
-        const oldest = this.buckets.keys().next().value as string; // Map iteration order = insertion/LRU order
-        this.buckets.delete(oldest);
+        // Never evict a debt-bearing bucket: that would hand a throttled project a fresh burst. Reclaim only
+        // an entry whose debt provably expired (it would be full by now under the trusted monotonic clock).
+        let reclaimed = false;
+        for (const [id, x] of this.buckets) {
+          const elapsed = Math.max(0, now - x.at);
+          if (x.tokens + (elapsed / 60_000) * LIMITS.perProjectPerMinute >= LIMITS.burst) { this.buckets.delete(id); reclaimed = true; break; }
+        }
+        if (!reclaimed) return { ok: false, reason: 'project budget capacity reached and every bucket carries live debt: fail closed' };
       }
       b = { tokens: LIMITS.burst, at: now };
     } else {
@@ -413,8 +466,9 @@ export class RequestBudget {
     const n = (this.perBoard.get(rec.boardId) ?? 1) - 1;
     if (n <= 0) this.perBoard.delete(rec.boardId); else this.perBoard.set(rec.boardId, n); // no residue: the boards map tracks live load only
   }
-  /** Lifecycle release. Deliberately does NOT delete the token bucket: a project that ends its session keeps
-   *  its spent rolling rate until it refills (or is evicted by the LRU cap). Re-creating a session is never a reset. */
+  /** Lifecycle release. Deliberately does NOT delete a debt-bearing token bucket: a project that ends its
+   *  session keeps its spent rolling rate until it refills. Re-creating a session is never a reset.
+   *  (Capacity eviction also refuses to touch debt-bearing buckets - see tryStart.) */
   release(projectId: string): void {
     const b = this.buckets.get(projectId);
     if (b && b.tokens >= LIMITS.burst) this.buckets.delete(projectId); // fully refilled: nothing left to enforce
