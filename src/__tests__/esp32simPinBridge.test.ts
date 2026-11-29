@@ -137,6 +137,7 @@ describe('Esp32Runner', () => {
     expect(emu.now).toBe(2); // nothing ran
     r.step(0.5); // the untouched 0.5 carry completes the third cycle
     expect(emu.now).toBe(3);
+  });
   it('sendUart is loud without a configured TX pad', () => {
     const r = new Esp32Runner({ emu: new FakeEmu(), boardId: 's3', outputPins: [] });
     expect(() => r.sendUart([0x35], 9_600)).toThrow(/no UART TX pad/);
