@@ -4,7 +4,14 @@
 // server through the injected dial seam (the engine refuses private IPs by design, so fixtures inject
 // at the seam - never by weakening the engine). Env-proof child: NODE_EXTRA_CA_CERTS, system-CA flags
 // and NODE_TLS_REJECT_UNAUTHORIZED=0 must not add trust or disable verification.
-import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import { describe, expect, it, beforeAll, afterAll, vi } from 'vitest';
+
+// Every gunzip the transport creates lands here (node:zlib's namespace is frozen, so spying needs a mock).
+const gunzipInstances = vi.hoisted(() => ({ list: [] as { destroyed: boolean }[] }));
+vi.mock('node:zlib', async (importOriginal) => {
+  const z = await importOriginal<typeof import('node:zlib')>();
+  return { ...z, createGunzip: (options?: zlib.ZlibOptions) => { const d = z.createGunzip(options); gunzipInstances.list.push(d); return d; } };
+});
 import * as net from 'node:net';
 import * as tls from 'node:tls';
 import * as http from 'node:http';
@@ -226,6 +233,7 @@ describe('chunked transfer framing', () => {
   });
   it('refuses a response carrying both content-length and transfer-encoding (smuggling ambiguity)', async () => {
     const srv = net.createServer((s) => {
+      s.on('error', () => { /* expected reset in negative tests */ });
       s.on('data', () => s.end('HTTP/1.1 200 OK\r\ncontent-length: 4\r\ntransfer-encoding: chunked\r\n\r\n4\r\nbody\r\n0\r\n\r\n'));
     });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -242,7 +250,7 @@ describe('chunked transfer framing', () => {
     expect(r).toMatchObject({ ok: false, code: 'blocked' });
     expect((r as { reason: string }).reason).toContain('transfer-encoding');
     srv.close();
-    const srv2 = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\nZZ\r\nbody\r\n0\r\n\r\n')); });
+    const srv2 = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\nZZ\r\nbody\r\n0\r\n\r\n')); });
     await new Promise<void>((r) => srv2.listen(0, '127.0.0.1', r));
     const port2 = (srv2.address() as net.AddressInfo).port;
     const r2 = await requestOnce('https://a.example.com/bad', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port2) });
@@ -251,7 +259,7 @@ describe('chunked transfer framing', () => {
     srv2.close();
   });
   it('blocks a chunk missing its trailing CRLF', async () => {
-    const srv = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n4\r\nbodyXX0\r\n\r\n')); });
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n4\r\nbodyXX0\r\n\r\n')); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const r = await requestOnce('https://a.example.com/crlf', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
@@ -260,7 +268,7 @@ describe('chunked transfer framing', () => {
     srv.close();
   });
   it('a server that closes mid-chunk is an early close, not a success', async () => {
-    const srv = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhel')); }); // declares 5, sends 3, closes
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhel')); }); // declares 5, sends 3, closes
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const r = await requestOnce('https://a.example.com/trunc', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
@@ -281,7 +289,7 @@ describe('response head parsing', () => {
     srv.close();
   });
   it('blocks a malformed status line instead of throwing', async () => {
-    const srv = net.createServer((s) => { s.on('data', () => s.end('GARBAGE NOT HTTP\r\n\r\n')); });
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => s.end('GARBAGE NOT HTTP\r\n\r\n')); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const r = await requestOnce('https://a.example.com/m', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
@@ -335,7 +343,7 @@ describe('first-request grant and URL hygiene (QA1)', () => {
   });
   it('never sends a fragment on the wire', async () => {
     let line = '';
-    const srv = net.createServer((s) => { s.on('data', (d) => { if (!line) { line = d.toString('latin1').split('\r\n')[0]; s.end('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok'); } }); });
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', (d) => { if (!line) { line = d.toString('latin1').split('\r\n')[0]; s.end('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok'); } }); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const r = await requestOnce('https://a.example.com/x#secret-frag', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
@@ -360,7 +368,7 @@ describe('first-request grant and URL hygiene (QA1)', () => {
 
 describe('content-length discipline (QA1)', () => {
   const rawServer = async (reply: string) => {
-    const srv = net.createServer((s) => { s.on('data', () => s.end(reply)); });
+    const srv = net.createServer((s) => { s.on('error', () => { /* client-side destroy is expected in negative tests */ }); s.on('data', () => s.end(reply)); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     return srv;
   };
@@ -411,7 +419,7 @@ describe('content-length discipline (QA1)', () => {
   });
 });
 
-describe('method allowlist and late-delivery guard (QA2 nits, pinned)', () => {
+describe('method allowlist and late-delivery guard (QA2 nits)', () => {
   it('a method outside the runtime allowlist is blocked before the request line', async () => {
     let hit = false;
     const srv = await plainServer((_req, res) => { hit = true; res.end('ok'); });
@@ -422,7 +430,7 @@ describe('method allowlist and late-delivery guard (QA2 nits, pinned)', () => {
     expect(hit).toBe(false);
     srv.close();
   });
-  it('bytes delivered after an abort are dropped, never completed into a success', async () => {
+  it('bytes delivered after an abort are dropped, never completed into a success (hygiene guard: the outer abort race settles the result first; this only stops late side effects in the orphaned inner run)', async () => {
     const fake = new EventEmitter() as EventEmitter & { write: (b: Buffer, cb: () => void) => boolean; destroy: () => void; destroyed: boolean };
     fake.write = (_b: Buffer, cb: () => void) => { cb(); return true; };
     fake.destroy = () => { fake.destroyed = true; };
@@ -443,7 +451,7 @@ describe('method allowlist and late-delivery guard (QA2 nits, pinned)', () => {
 
 describe('wall-clock timeout (QA1)', () => {
   it('a silent server times out', async () => {
-    const srv = net.createServer((s) => s.on('data', () => { /* never reply */ }));
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => { /* never reply */ }); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const t0 = Date.now();
@@ -453,7 +461,7 @@ describe('wall-clock timeout (QA1)', () => {
     srv.close();
   });
   it('a server stalled mid-body times out', async () => {
-    const srv = net.createServer((s) => s.on('data', () => s.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc'))); // then silence
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => s.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc')); }); // then silence
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const r = await requestOnce('https://a.example.com/w', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port), wallMs: 300 });
@@ -490,7 +498,7 @@ describe('abort at any stage (QA1)', () => {
     expect(r).toMatchObject({ ok: false, code: 'aborted' });
   });
   it('abort during the header wait resolves aborted', async () => {
-    const srv = net.createServer((s) => s.on('data', () => { /* never reply */ }));
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => { /* never reply */ }); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const c = ac();
@@ -501,7 +509,7 @@ describe('abort at any stage (QA1)', () => {
     srv.close();
   });
   it('abort mid-body resolves aborted and delivers nothing late', async () => {
-    const srv = net.createServer((s) => s.on('data', () => s.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc')));
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => s.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc')); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const c = ac();
@@ -513,7 +521,7 @@ describe('abort at any stage (QA1)', () => {
 
 describe('1xx and decoder trip behavior (QA1)', () => {
   it('a 100 Continue is not the final answer', async () => {
-    const srv = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok')); });
+    const srv = net.createServer((s) => { s.on('error', () => { /* expected reset in negative tests */ }); s.on('data', () => s.end('HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok')); });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as net.AddressInfo).port;
     const r = await requestOnce('https://a.example.com/i', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
@@ -524,6 +532,7 @@ describe('1xx and decoder trip behavior (QA1)', () => {
   it('a cap trip ends the request while the compressed stream keeps coming', async () => {
     const srv = await plainServer((_req, res) => {
       res.writeHead(200, { 'content-encoding': 'gzip' }); // chunked
+      res.on('error', () => { /* client destroy at the cap trip resets the response: expected */ });
       const gz = zlib.createGzip();
       gz.on('data', (c: Buffer) => { if (!res.destroyed) res.write(c); });
       const pump = setInterval(() => gz.write(Buffer.alloc(65536)), 5); // endless zeros
@@ -534,6 +543,32 @@ describe('1xx and decoder trip behavior (QA1)', () => {
     const r = await requestOnce('https://a.example.com/endless', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port), wallMs: 10000 });
     expect(r).toMatchObject({ ok: false, code: 'blocked' });
     expect(Date.now() - t0).toBeLessThan(3000); // the trip ends it long before the wall clock
+    srv.close();
+  });
+});
+
+describe('1xx cap and decoder teardown (QA follow-up)', () => {
+  it('more than 8 informational responses is blocked, not followed forever', async () => {
+    const srv = net.createServer((s) => {
+      s.on('error', () => { /* client destroy at the 9th 1xx resets this socket: expected */ });
+      s.on('data', () => { for (let i = 0; i < 50 && !s.destroyed; i++) { if (!s.write('HTTP/1.1 100 Continue\r\n\r\n')) break; } });
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/x', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port), wallMs: 2000 }); // backstop only: the cap trips in ms
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('1xx');
+    srv.close();
+  }, 15000);
+  it('the cap trip destroys the decoder (every created gunzip is tracked)', async () => {
+    gunzipInstances.list.length = 0;
+    const gz = zlib.gzipSync(Buffer.alloc(3 * 1024 * 1024)); // bomb: trips the decoded cap
+    const srv = await plainServer((_req, res) => res.writeHead(200, { 'content-encoding': 'gzip' }).end(gz));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/bomb', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect(gunzipInstances.list.length).toBe(1);
+    expect(gunzipInstances.list[0].destroyed).toBe(true); // pinned: the trip tears the decoder down, no CPU burn after
     srv.close();
   });
 });
