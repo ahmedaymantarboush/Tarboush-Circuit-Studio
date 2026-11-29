@@ -645,6 +645,17 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Lift sibling calls (pass the union of captured names), then treat an inner def used as a value as a closure object; until then make these shapes raise a Sim notice.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "mcu-wifi-real-mode-design-only",
+      "area": "mcu-emulation",
+      "summary": "Real Wi-Fi (requests brokered to the host network from a utility process) is a design note only: nothing built and nothing can enable it. The radio engine's mode flag refuses 'real' loudly; only the simulated model answers the network-request hook. The owner's go of 2026-11-29 started Wi-Fi/BLE work; it did not approve any host-network use. Approving the design did not authorize activation; the implementation and its tests need Security's written approval first.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
+      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing.",
+      "added": "2026-11-29"
     }
   ]
 }

@@ -80,6 +80,8 @@ export interface WifiState {
   lastDisconnectReason: number | null;
   scan: ScannedNetwork[];
   accuracy: RadioAccuracy;
+  /** The engine's radio mode; SIMULATED_LABEL must only show with 'simulated'. */
+  radioMode: RadioMode;
 }
 
 export type PacketProto = 'wifi-mgmt' | 'dhcp' | 'dns' | 'http' | 'ntp' | 'ble-ll' | 'ble-att';
@@ -102,6 +104,7 @@ export type RadioEvent =
   | { kind: 'packet'; entry: PacketLogEntry }
   /** Something the firmware asked for is NOT simulated (for example TLS). Show it loudly. */
   | { kind: 'notice'; message: string; tMs: number }
+  | { kind: 'net-done'; result: NetResult }
   | { kind: 'ble-state'; state: BleState; tMs: number }
   | { kind: 'ble-adv'; adv: BleAdvReport; tMs: number }
   | { kind: 'ble-connected'; address: string; tMs: number }
@@ -110,6 +113,33 @@ export type RadioEvent =
   | { kind: 'ble-write'; address: string; charUuid: string; value: number[]; tMs: number };
 
 export type RadioListener = (e: RadioEvent) => void;
+
+// ---------- Mode and the one network-request hook ----------
+/** Simulated is the only mode this build can run. Real needs the Security-approved broker
+ *  (docs/notes/wifi-real-mode-design.md): approving that design does not authorize activation. */
+export type RadioMode = 'simulated' | 'real';
+/** Error codes for the network-request hook (wifi-real-mode-design.md: blocked, timeout, TLS, DNS, no network, revoked). */
+export type NetErrorCode = 'blocked' | 'timeout' | 'tls' | 'dns' | 'no-network' | 'revoked';
+/** One request through the single network hook. Simulated answers plain http against virtual hosts only. */
+export interface NetRequest {
+  method: string;
+  host: string;              // virtual host DNS name, no port
+  path: string;              // path with optional ?query, like the synchronous hook
+  scheme?: 'http' | 'https'; // default http; https is NOT simulated (tls error, loudly)
+  body?: string;
+  headers?: Record<string, string>;
+}
+export interface NetResult {
+  id: number;
+  /** true when the virtual host answered (any HTTP status, including 404); false on a mapped network error */
+  ok: boolean;
+  status?: number;
+  body?: string;
+  headers?: Record<string, string>;
+  error?: NetErrorCode;
+  tMs: number;               // virtual time of completion
+  simulated: true;           // this build never returns real traffic
+}
 
 // ---------- BLE ----------
 export interface GattCharacteristic {

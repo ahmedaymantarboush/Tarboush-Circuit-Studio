@@ -2,12 +2,16 @@ import {
   WL, WIFI_REASON, WIFI_AUTH_CODE,
   type RadioScenario, type RadioListener, type RadioEvent, type WifiState, type BleState,
   type PacketLogEntry, type PacketProto, type ScannedNetwork, type VirtualAp, type VirtualBlePeripheral,
-  type BleAdvReport, type GattCharacteristic, type BleRole, type HttpRequest,
+  type BleAdvReport, type GattCharacteristic, type BleRole, type HttpRequest, type VirtualHost,
+  type RadioMode, type NetRequest, type NetResult, type NetErrorCode,
 } from './types';
 
 /** Deterministic, virtual-time radio engine. generic-model / visual-only: see types.ts. */
 /** Newest packets kept per face (Wi-Fi, BLE). Older entries are dropped; seq keeps counting. */
 export const MAX_PACKETS = 2000;
+/** Most unanswered network-hook requests at once; over the cap the request is blocked loudly. */
+export const MAX_PENDING_NET = 8;
+const REAL_MODE_REFUSAL = 'Real radio mode needs the Security-approved broker build (docs/notes/wifi-real-mode-design.md); this build is simulated only';
 
 export class RadioEngine {
   private t = 0;
@@ -18,17 +22,31 @@ export class RadioEngine {
   readonly wifi: WifiApi;
   readonly ble: BleApi;
   readonly scenario: RadioScenario;
+  /** The single network-request hook (wifi-real-mode-design.md, "Firmware needs"). Simulated answers on advance(). */
+  readonly net: { request(req: NetRequest): number };
+  private radioMode: RadioMode;
 
-  constructor(scenario: RadioScenario = {}) {
+  constructor(scenario: RadioScenario = {}, opts: { mode?: RadioMode } = {}) {
+    if (opts.mode !== undefined && opts.mode !== 'simulated') throw new Error(REAL_MODE_REFUSAL);
+    this.radioMode = 'simulated';
     this.scenario = scenario;
     const host: Host = {
       now: () => this.t,
       emit: (e) => this.emit(e),
       after: (ms, fn) => this.after(ms, fn),
+      cancel: (id) => this.cancel(id),
       packet: (dir, proto, summary, detail) => this.packet(dir, proto, summary, detail),
     };
-    this.wifi = new WifiApi(host, scenario);
+    this.wifi = new WifiApi(host, scenario, () => this.radioMode);
     this.ble = new BleApi(host, scenario);
+    this.net = { request: (req) => this.wifi.requestAsync(req) };
+  }
+  /** The engine's radio mode. Only 'simulated' exists in this build. */
+  mode(): RadioMode { return this.radioMode; }
+  /** Mode changes are explicit (a new run or a user pick). 'real' is refused: no approved broker build exists. */
+  setMode(mode: RadioMode): void {
+    if (mode !== 'simulated') throw new Error(REAL_MODE_REFUSAL);
+    this.radioMode = mode;
   }
   now(): number { return this.t; }
   subscribe(l: RadioListener): () => void { this.listeners.add(l); return () => this.listeners.delete(l); }
@@ -48,6 +66,13 @@ export class RadioEngine {
   private after(ms: number, fn: () => void): number {
     const id = ++this.timerId; this.timers.push({ at: this.t + ms, id, fn }); return id;
   }
+  /** Remove a scheduled timer so an aborted request retains nothing: no timer, no closure, no captured data. */
+  private cancel(id: number): void {
+    const i = this.timers.findIndex((t) => t.id === id);
+    if (i >= 0) this.timers.splice(i, 1);
+  }
+  /** Diagnostic: scheduled timers still held (abort paths must leave none behind for their requests). */
+  timerCount(): number { return this.timers.length; }
   private emit(e: RadioEvent): void { for (const l of [...this.listeners]) l(e); }
   private packet(dir: 'tx' | 'rx', proto: PacketProto, summary: string, detail?: Record<string, unknown>): PacketLogEntry {
     const entry: PacketLogEntry = { seq: ++this.seq, tMs: this.t, dir, proto, summary, detail, simulated: true };
@@ -61,6 +86,7 @@ interface Host {
   now(): number;
   emit(e: RadioEvent): void;
   after(ms: number, fn: () => void): number;
+  cancel(id: number): void;
   packet(dir: 'tx' | 'rx', proto: PacketProto, summary: string, detail?: Record<string, unknown>): PacketLogEntry;
 }
 
@@ -75,13 +101,19 @@ class WifiApi {
   private st: WifiState = {
     mode: 'off', conn: 'off', wlStatus: WL.NO_SHIELD, ssid: null, bssid: null, channel: null, rssi: null,
     ip: null, gateway: null, netmask: null, dns: null, lastDisconnectReason: null, scan: [], accuracy: 'generic-model',
+    radioMode: 'simulated',
   };
   private pkts: PacketLogEntry[] = [];
   private pending: number | null = null;
   private gen = 0;
-  constructor(private h: Host, private sc: RadioScenario) {}
+  private netId = 0;
+  private netPending = new Set<number>();
+  private netTimers = new Map<number, number>();
+  private netCapNoticed = false;
+  private netRefused = 0;
+  constructor(private h: Host, private sc: RadioScenario, private getMode: () => RadioMode) {}
   log(e: PacketLogEntry) { if (e.proto.startsWith('ble')) return; this.pkts.push(e); if (this.pkts.length > MAX_PACKETS) this.pkts.splice(0, this.pkts.length - MAX_PACKETS); }
-  state(): WifiState { return { ...this.st, scan: this.st.scan.map(s => ({ ...s })) }; }
+  state(): WifiState { return { ...this.st, scan: this.st.scan.map(s => ({ ...s })), radioMode: this.getMode() }; }
   packets(): PacketLogEntry[] { return [...this.pkts]; }
   private set(p: Partial<WifiState>) { this.st = { ...this.st, ...p }; this.h.emit({ kind: 'wifi-state', state: this.state(), tMs: this.h.now() }); }
   private aps(): VirtualAp[] { return this.sc.wifi?.aps ?? []; }
@@ -89,7 +121,7 @@ class WifiApi {
   begin(mode: 'sta' | 'ap' | 'apsta' = 'sta') {
     this.set({ mode, conn: 'idle', wlStatus: WL.DISCONNECTED });
   }
-  stop() { this.gen++; this.set({ mode: 'off', conn: 'off', wlStatus: WL.NO_SHIELD, ssid: null, bssid: null, ip: null, gateway: null, netmask: null, dns: null, channel: null, rssi: null }); }
+  stop() { this.gen++; this.abortPendingNet(); this.set({ mode: 'off', conn: 'off', wlStatus: WL.NO_SHIELD, ssid: null, bssid: null, ip: null, gateway: null, netmask: null, dns: null, channel: null, rssi: null }); }
 
   scan() {
     if (this.st.mode === 'off') return;
@@ -110,6 +142,7 @@ class WifiApi {
 
   connect(ssid: string, password = '') {
     if (this.st.mode === 'off') this.begin('sta');
+    this.abortPendingNet();
     const g = ++this.gen;
     if (this.pending !== null) this.pending = null;
     this.set({ conn: 'connecting', wlStatus: WL.DISCONNECTED, ssid, ip: null, gateway: null, netmask: null, dns: null, lastDisconnectReason: null });
@@ -149,6 +182,7 @@ class WifiApi {
   }
   disconnect() {
     const ssid = this.st.ssid; this.gen++;
+    this.abortPendingNet();
     this.set({ conn: 'disconnected', wlStatus: WL.DISCONNECTED, lastDisconnectReason: WIFI_REASON.ASSOC_LEAVE, ip: null, gateway: null, netmask: null, dns: null });
     this.h.emit({ kind: 'wifi-sta-disconnected', ssid, reason: WIFI_REASON.ASSOC_LEAVE, tMs: this.h.now() });
   }
@@ -174,23 +208,93 @@ class WifiApi {
     this.h.packet('tx', 'http', `NOT SIMULATED: ${message}`);
     this.h.emit({ kind: 'notice', message, tMs: this.h.now() });
   }
-  httpRequest(method: string, host: string, pathAndQuery: string, opts: { body?: string; headers?: Record<string, string> } = {}): { status: number; body: string; headers: Record<string, string>; latencyMs: number } | null {
-    if (!this.online()) return null;
-    const h = this.hostByName(host);
-    if (!h) return null;
+  /** Record the request the virtual host receives and log the tx packet. Shared by the sync and async hooks. */
+  private httpPhase1(method: string, host: string, pathAndQuery: string, opts: { body?: string; headers?: Record<string, string> }): HttpRequest {
     const qi = pathAndQuery.indexOf('?');
     const path = qi >= 0 ? pathAndQuery.slice(0, qi) : pathAndQuery;
     const query = qi >= 0 ? pathAndQuery.slice(qi + 1) : '';
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(opts.headers ?? {})) headers[k.toLowerCase()] = v;
-    const body = opts.body ?? '';
-    const req: HttpRequest = { method, host, path, query, body, headers };
+    const req: HttpRequest = { method, host, path, query, body: opts.body ?? '', headers };
     this.reqs.push(req); if (this.reqs.length > 200) this.reqs.shift();
-    this.h.packet('tx', 'http', `${method} http://${host}${path}${query ? '?' + query : ''}`, { query, bodyBytes: body.length, headers });
-    const r = h.http?.[`${method} ${path}`];
+    this.h.packet('tx', 'http', `${method} http://${host}${path}${query ? '?' + query : ''}`, { query, bodyBytes: req.body.length, headers });
+    return req;
+  }
+  /** Resolve the route at the virtual host and log the rx packet. A missing route is an ordinary 404. */
+  private httpPhase2(h: VirtualHost, req: HttpRequest): { status: number; body: string; headers: Record<string, string> } {
+    const r = h.http?.[`${req.method} ${req.path}`];
     const res = r ? (r.respond ? r.respond(req) : { status: r.status, body: r.body, headers: r.headers }) : { status: 404, body: 'Not Found', headers: {} as Record<string, string> };
     this.h.packet('rx', 'http', `HTTP ${res.status} (${res.body.length} bytes)`);
-    return { status: res.status, body: res.body, headers: res.headers ?? {}, latencyMs: h.latencyMs ?? 50 };
+    return { status: res.status, body: res.body, headers: res.headers ?? {} };
+  }
+  httpRequest(method: string, host: string, pathAndQuery: string, opts: { body?: string; headers?: Record<string, string> } = {}): { status: number; body: string; headers: Record<string, string>; latencyMs: number } | null {
+    if (!this.online()) return null;
+    const h = this.hostByName(host);
+    if (!h) return null;
+    const req = this.httpPhase1(method, host, pathAndQuery, opts);
+    return { ...this.httpPhase2(h, req), latencyMs: h.latencyMs ?? 50 };
+  }
+  /**
+   * The one network-request hook (wifi-real-mode-design.md, "Firmware needs"): a request id now, a
+   * 'net-done' completion event when virtual time reaches it. In this simulated build the virtual
+   * hosts answer after their scenario latency on advance(); errors use the design's code map
+   * (no-network, dns, tls, blocked). https is NOT simulated: refused loudly, never a fake secure 200.
+   */
+  requestAsync(req: NetRequest): number {
+    const id = ++this.netId;
+    const g = this.gen;
+    // The resolver runs at completion time: a dynamic route's respond(req) sees the virtual time the answer is due.
+    const finish = (delayMs: number, resolve: () => { ok: true; status: number; body: string; headers: Record<string, string> } | { ok: false; error: NetErrorCode }) => {
+      const tid = this.h.after(delayMs, () => {
+        this.netTimers.delete(id);
+        this.netPending.delete(id); // an aborted request's timer was cancelled at abort time, so it never fires
+        if (this.netPending.size === 0) { this.netCapNoticed = false; this.netRefused = 0; }
+        // A stop, disconnect or reconnect (gen bump) aborts what was pending: the firmware sees an error, never stale data.
+        const out = g !== this.gen ? { ok: false as const, error: 'no-network' as const } : resolve();
+        this.h.emit({ kind: 'net-done', result: { id, tMs: this.h.now(), simulated: true, ...out } });
+      });
+      this.netTimers.set(id, tid);
+    };
+    // Over the cap: refuse immediately and loudly. Nothing is retained for a refused call - no pending
+    // record and no timer - so a request flood stays bounded at MAX_PENDING_NET records and timers.
+    // The notice is emitted once per cap episode, not once per refused call.
+    if (this.netPending.size >= MAX_PENDING_NET) {
+      if (!this.netCapNoticed) {
+        this.netCapNoticed = true;
+        this.notice(`network request cap ${MAX_PENDING_NET} reached: refusing new requests until pending ones complete`);
+      }
+      this.netRefused++;
+      throw new Error(`network request cap ${MAX_PENDING_NET} reached: request refused, nothing retained`);
+    }
+    this.netPending.add(id);
+    if ((req.scheme ?? 'http') !== 'http') {
+      this.notice(`TLS is not simulated: ${req.scheme}://${req.host} refused`);
+      finish(0, () => ({ ok: false, error: 'tls' }));
+      return id;
+    }
+    if (!this.online()) { finish(0, () => ({ ok: false, error: 'no-network' })); return id; }
+    if (this.resolve(req.host) === null) { finish(0, () => ({ ok: false, error: 'dns' })); return id; }
+    const h = this.hostByName(req.host)!;
+    const recorded = this.httpPhase1(req.method, req.host, req.path, { body: req.body, headers: req.headers });
+    finish(h.latencyMs ?? 50, () => ({ ok: true, ...this.httpPhase2(h, recorded) }));
+    return id;
+  }
+  /** Requests refused at the cap in the current cap episode (resets when pending drains). One notice per episode; this counter keeps the flood visible. */
+  netRefusedCount(): number { return this.netRefused; }
+  /** Complete every pending request with an error NOW (stop, disconnect, reconnect): no ghost result at the
+   *  scheduled time, capacity frees immediately, and the late timer is suppressed by the netPending.delete guard. */
+  private abortPendingNet() {
+    if (this.netPending.size === 0) return;
+    const ids = [...this.netPending];
+    for (const id of ids) {
+      const tid = this.netTimers.get(id);
+      if (tid !== undefined) this.h.cancel(tid); // the timer and its closure are gone, not just suppressed
+      this.netTimers.delete(id);
+    }
+    this.netPending.clear();
+    this.netCapNoticed = false;
+    this.netRefused = 0;
+    for (const id of ids) this.h.emit({ kind: 'net-done', result: { id, tMs: this.h.now(), simulated: true, ok: false, error: 'no-network' } });
   }
   ntp(host: string): number | null {
     if (!this.online()) return null;
