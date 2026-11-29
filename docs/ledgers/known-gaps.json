@@ -736,6 +736,28 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Rewrite chains inside def headers (default values) and model dict literals, with tests from python3 output.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-call-first-in-operand-silent",
+      "area": "firmware",
+      "summary": "A MicroPython `in` whose first operand is a call (`print(len([1]) in [1])`) prints the call result (1) instead of True. Python prints True. The same expression with a plain name as first operand is right. Found by QA2 on the chain review; pre-existing.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make the `in` rewrite accept a call as its left operand (find the matching open paren back from the closing one), with python3-checked tests.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "fw-mpy-chain-first-list-element-drops",
+      "area": "firmware",
+      "summary": "A MicroPython chained comparison as the FIRST element of a list literal drops the elements after it (`print([1 in [1] in [[1]], 5])` prints [True], Python prints [True, 5]). Found by QA2; pre-existing.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Find why the list-literal rewrite stops at the first comparison element and fix it, with python3-checked tests.",
+      "added": "2026-11-29"
     }
   ]
 }
