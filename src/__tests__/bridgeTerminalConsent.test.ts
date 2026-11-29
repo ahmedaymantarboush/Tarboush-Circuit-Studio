@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { Readable, Writable } from 'node:stream';
 import { createTerminalPrompter, escapeTerminal } from '../bridge/terminalConsent';
+import { safeReasonPattern } from '../bridge/transport';
 
 function fakeStdin(isTTY: boolean) {
   const r = new Readable({ read() { /* pushed by the test */ } }) as Readable & { isTTY: boolean };
@@ -40,6 +41,16 @@ describe('escapeTerminal', () => {
     expect(escapeTerminal('r' + String.fromCharCode(0x202e) + 'lo')).toBe('r\\u202elo'); // bidi RLO
     expect(escapeTerminal('z' + String.fromCharCode(0x200b) + 'w')).toBe('z\\u200bw'); // zero-width space
     expect(escapeTerminal('x' + String.fromCharCode(0x2028) + 'y')).toBe('x\\u2028y'); // line separator
+  });
+  it('the pattern is a factory: no shared /g regex carries lastIndex between callers (v2)', () => {
+    const p1 = safeReasonPattern();
+    p1.lastIndex = 7; // a caller dirties its own copy
+    const p2 = safeReasonPattern();
+    expect(p2).not.toBe(p1);
+    expect(p2.lastIndex).toBe(0);
+    const dirty = 'a' + String.fromCharCode(27) + String.fromCharCode(0x202e) + 'b';
+    expect(escapeTerminal(dirty)).toBe('a\\e\\u202eb');
+    expect(escapeTerminal(dirty)).toBe('a\\e\\u202eb'); // identical on every call
   });
 });
 
@@ -81,6 +92,22 @@ describe('terminal prompter', () => {
     const a = p.ask(spec);
     await answerLive(stdin, out, 1, 'n'); // the prompt is still waiting; only this live n counts
     expect(await a).toBe('deny'); // had the stray y been kept, this would be 'allow'
+    p.close();
+  });
+  it('an already-aborted ask never prints: the queued prompt is denied before it draws (v2)', async () => {
+    const stdin = fakeStdin(true);
+    const out = fakeStdout();
+    const p = createTerminalPrompter({ stdin, stdout: out.w });
+    const slow = new AbortController();
+    const a = p.ask(spec, slow.signal); // occupies the terminal
+    while (promptCount(out) < 1) await tick;
+    const ctl = new AbortController();
+    const b = p.ask(spec, ctl.signal); // queued behind a
+    ctl.abort(); // settled by the bridge before its turn to print
+    await answerLive(stdin, out, 1, 'y');
+    await a;
+    expect(await b).toBe('deny');
+    expect(promptCount(out)).toBe(1); // the aborted prompt never printed a second prompt
     p.close();
   });
   it('aborting an ask cancels the pending prompt: it resolves deny and a later line answers nothing', async () => {

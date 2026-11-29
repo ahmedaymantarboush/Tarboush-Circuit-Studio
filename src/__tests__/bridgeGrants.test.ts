@@ -86,9 +86,9 @@ const allowed = async (b: Bridge, origin = ORIGIN, method = 'GET') => {
 };
 const isAllowed = (b: Bridge, origin: string, method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') =>
   __bridgeTest.isAllowed(b, origin, method);
-const bookStates = (b: Bridge) => __bridgeTest.bookStates(b);
+const bookCounts = (b: Bridge) => __bridgeTest.bookCounts(b); // {live, revoked} - counters, no retained books (v2)
 const untilBookRevoked = async (b: Bridge) => {
-  for (let i = 0; i < 50; i++) { if (bookStates(b).includes('revoked')) return; await new Promise((r) => setTimeout(r, 30)); }
+  for (let i = 0; i < 50; i++) { if (bookCounts(b).revoked > 0) return; await new Promise((r) => setTimeout(r, 30)); }
   throw new Error('no revoked book');
 };
 
@@ -154,17 +154,21 @@ describe('bridge grants wiring', () => {
     s.destroy();
   });
   it('hidden past the limit kills the connection (advisory, renderer-asserted); visible disarms it', async () => {
-    const b = await start({ hiddenRevokeMs: 80, consent: { ask: async () => 'allow' as const } });
+    const b = await start({ hiddenRevokeMs: 100, consent: { ask: async () => 'allow' as const } });
     const { s } = await allowed(b);
     const closedOnce = new Promise<void>((r) => s.on('close', () => r()));
-    s.write(textFrame(JSON.stringify({ type: 'hidden' })));
-    await new Promise((r) => setTimeout(r, 40)); // 40ms < 80ms
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // first hidden arms the clock: t=0
+    await new Promise((r) => setTimeout(r, 50)); // t=50, before the 100ms limit
     s.write(textFrame(JSON.stringify({ type: 'visible' }))); // disarm before the limit
-    await new Promise((r) => setTimeout(r, 120)); // well past the limit had it stayed armed
+    await new Promise((r) => setTimeout(r, 150)); // well past the limit had it stayed armed
     expect(s.destroyed).toBe(false);
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok');
-    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // and stay hidden this time
-    await closedOnce; // the connection is killed: the book dies with it
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // second hidden arms a fresh clock: t=0
+    await new Promise((r) => setTimeout(r, 50)); // t=50
+    s.write(textFrame(JSON.stringify({ type: 'hidden' }))); // repeated: must NOT re-arm - the FIRST timer stands (v2)
+    await new Promise((r) => setTimeout(r, 75)); // t=125: past the first timer's 100ms, before a re-armed 150ms
+    expect(s.destroyed).toBe(true); // killed on the FIRST timer; a re-arm would still be waiting
+    await closedOnce;
     await untilBookRevoked(b);
     // A fresh connection gets a fresh live book: hidden-timeout does not poison later sessions.
     const again = await allowed(b);
@@ -187,9 +191,7 @@ describe('bridge grants wiring', () => {
     await untilBookRevoked(b);
     const two = await allowed(b); // session 2 authenticates and consents
     expect(isAllowed(b, ORIGIN, 'GET')).toBe('ok'); // allowed on session 2's fresh book
-    const states = bookStates(b);
-    expect(states.filter((x) => x === 'revoked').length).toBe(1); // session 1's book stays revoked
-    expect(states.filter((x) => x === 'live').length).toBe(1);
+    expect(bookCounts(b)).toEqual({ live: 1, revoked: 1 }); // session 1's book stays revoked, session 2 lives
     two.s.destroy();
   });
   it('an allow arriving after the prompt timed out writes no grant (QA2: settle by live prompt only)', async () => {

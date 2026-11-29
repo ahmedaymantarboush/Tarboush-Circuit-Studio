@@ -72,10 +72,12 @@ const DEFAULT_TIMEOUT_MS = LIMITS.wallMs;
  * (certificate names). Every control (Cc), format (Cf: bidi, zero-width, tag characters, soft hyphen), the combining grapheme joiner and Mongolian variation selectors, line and
  * paragraph separator, lone surrogate, private-use and unassigned code point becomes "?", then the text is cut at 120
  * CODE POINTS (never inside a surrogate pair). */
-export const SAFE_REASON_PATTERN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}\u034f\u180b-\u180f]/gu;
+const SAFE_REASON_SOURCE = '[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}\\p{Co}\\p{Cn}\\u034f\\u180b-\\u180f]';
+/** Fresh regex per caller: one shared /gu object would carry lastIndex between unrelated uses (v2). */
+export const safeReasonPattern = (): RegExp => new RegExp(SAFE_REASON_SOURCE, 'gu');
 export function safeReason(raw: unknown): string {
   const t = typeof raw === 'string' ? raw : 'failed';
-  return Array.from(t.replace(SAFE_REASON_PATTERN, '?')).slice(0, 120).join('');
+  return Array.from(t.replace(safeReasonPattern(), '?')).slice(0, 120).join('');
 }
 
 /** Open the pinned-peer TLS socket: TCP to the engine-validated IP, SNI/identity = original host. */

@@ -73,12 +73,12 @@ export interface Bridge {
 /** Test-only introspection; never part of the bridge's runtime surface. */
 const droppedFramesOf = new WeakMap<Bridge, () => number>(); // per-bridge: no last-created singleton
 const isAllowedOf = new WeakMap<Bridge, (origin: string, method: NetMethod) => 'ok' | 'blocked' | 'revoked'>();
-const bookStatesOf = new WeakMap<Bridge, () => Array<'live' | 'revoked'>>();
+const bookCountsOf = new WeakMap<Bridge, () => { live: number; revoked: number }>();
 export const __bridgeTest = {
   createBridgeWithNodeVersion: (opts: BridgeOptions, nodeVersion: string) => createBridgeImpl(opts, nodeVersion),
   droppedFrames: (b: Bridge) => droppedFramesOf.get(b)?.() ?? 0,
   isAllowed: (b: Bridge, origin: string, method: NetMethod) => isAllowedOf.get(b)?.(origin, method) ?? 'blocked',
-  bookStates: (b: Bridge) => bookStatesOf.get(b)?.() ?? [],
+  bookCounts: (b: Bridge) => bookCountsOf.get(b)?.() ?? { live: 0, revoked: 0 },
 };
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -124,7 +124,8 @@ async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undef
   // The BOOK itself is per CONNECTION (QA1/QA2): a fresh live book is created at each auth, and the dead
   // connection's book is revoked with it - a revocation can never poison a later session.
   (opts.grants ?? new GrantRegistry()).book({ projectId, boardId, runId });
-  const books = new Set<GrantBook>(); // every book this bridge ever issued (test seam: bookStates)
+  let liveBooks = 0;    // counters, not a retained Set: a long-lived bridge keeps no dead books (v2)
+  let revokedBooks = 0;
 
   const netTransport: NetTransport = opts.netTransport ?? ((u, m, o) => realFetch(u, m, { grants: o.grants, signal: o.signal }));
 
@@ -358,7 +359,11 @@ async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undef
     conn.fragLen = 0;
     conn.frameTimes = [];
     conns.delete(conn);
-    conn.book?.revokeAll(); // the session is the grant's lifetime; the dead connection's book stays revoked forever
+    if (conn.book) { // the session is the grant's lifetime; the dead connection's book stays revoked forever
+      conn.book.revokeAll();
+      liveBooks--;
+      revokedBooks++;
+    }
     if (authedConn === conn) authedConn = null;
   }
 
@@ -390,7 +395,7 @@ async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undef
       conn.authed = true;
       authedConn = conn;
       conn.book = new GrantBook(); // fresh live book per authenticated connection (QA1/QA2)
-      books.add(conn.book);
+      liveBooks++;
       // Lease: no renewal within leaseExpiryMs revokes the session bridge-side; maxSessionMs is absolute.
       const lease = setInterval(() => { if (now() - conn.lastRenew > leaseExpiryMs) { clearInterval(lease); kill(conn); } }, Math.min(leaseExpiryMs, 1000));
       conn.timers.add(lease as unknown as NodeJS.Timeout);
@@ -406,9 +411,10 @@ async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undef
     else if (msg.type === 'hidden') {
       // Renderer-ASSERTED (advisory against an honest idle renderer only): hide too long and the
       // connection dies, taking its book with it. 'visible' disarms.
-      if (conn.hiddenTimer) clearTimeout(conn.hiddenTimer);
-      conn.hiddenTimer = setTimeout(() => kill(conn), hiddenRevokeMs);
-      conn.timers.add(conn.hiddenTimer);
+      if (!conn.hiddenTimer) { // idempotent: the FIRST hidden frame starts the clock; repeats never defer the kill (v2)
+        conn.hiddenTimer = setTimeout(() => kill(conn), hiddenRevokeMs);
+        conn.timers.add(conn.hiddenTimer);
+      }
     } else if (msg.type === 'visible') {
       if (conn.hiddenTimer) { clearTimeout(conn.hiddenTimer); conn.timers.delete(conn.hiddenTimer); conn.hiddenTimer = null; }
     }
@@ -509,9 +515,6 @@ async function createBridgeImpl(opts: BridgeOptions, nodeVersion: string | undef
     if (!p.ok || !authedConn?.book) return 'blocked'; // no live session, nothing to consult
     return authedConn.book.isAllowed(p.origin, method, now());
   });
-  bookStatesOf.set(bridge, () => {
-    const probe: Origin = { scheme: 'https', host: 'seam.invalid', port: 443 };
-    return [...books].map((b) => (b.isAllowed(probe, 'GET', now()) === 'revoked' ? 'revoked' : 'live'));
-  });
+  bookCountsOf.set(bridge, () => ({ live: liveBooks, revoked: revokedBooks }));
   return bridge;
 }

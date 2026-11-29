@@ -670,39 +670,6 @@
       "added": "2026-11-29"
     },
     {
-      "id": "bridge-hidden-timer-restarts",
-      "area": "mcu-emulation",
-      "summary": "Repeated hidden-frame reports restart the 5-minute revoke countdown instead of keeping the first timer, so a renderer that repeats hidden reports can delay the revoke. The grants are inert and the hidden state is renderer-asserted anyway.",
-      "severity": "low",
-      "status": "open",
-      "owner": "mcu-emulation",
-      "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "Keep the first timer until a visible report clears it; test it.",
-      "added": "2026-11-29"
-    },
-    {
-      "id": "bridge-books-set-grows",
-      "area": "mcu-emulation",
-      "summary": "The per-connection books Set grows with each connection (bookStates seam only, not wired).",
-      "severity": "low",
-      "status": "open",
-      "owner": "mcu-emulation",
-      "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "Remove entries on connection close when the seam is wired.",
-      "added": "2026-11-29"
-    },
-    {
-      "id": "bridge-safe-reason-pattern-global-flag",
-      "area": "mcu-emulation",
-      "summary": "SAFE_REASON_PATTERN is exported with the g flag; a shared global regex keeps lastIndex state across .test calls.",
-      "severity": "low",
-      "status": "open",
-      "owner": "mcu-emulation",
-      "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "Export without g, or export a function.",
-      "added": "2026-11-29"
-    },
-    {
       "id": "bridge-isallowed-blocked-vs-revoked",
       "area": "mcu-emulation",
       "summary": "isAllowed returns blocked versus revoked when there is no live session; the mapping is undecided.",
@@ -711,17 +678,6 @@
       "owner": "mcu-emulation",
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Decide the mapping when the grants are wired to a session.",
-      "added": "2026-11-29"
-    },
-    {
-      "id": "bridge-queued-prompt-prints-after-abort",
-      "area": "mcu-emulation",
-      "summary": "A queued consent prompt aborted by the bridge timeout still prints when its turn comes.",
-      "severity": "low",
-      "status": "open",
-      "owner": "mcu-emulation",
-      "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "Check signal.aborted before printing.",
       "added": "2026-11-29"
     },
     {
