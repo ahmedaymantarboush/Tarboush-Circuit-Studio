@@ -201,7 +201,8 @@ describe('conditional expression and list rebind (python3 output)', () => {
   it('case 3', () => { expect(run("d = []\nd = [d]\nprint(d)\nd = [1]\nd = [2, 3]\nprint(d)").out).toEqual(["[[]]", "[2, 3]"]); });
   it('case 4', () => { expect(run("x = [] if 1 else 2\nprint(x)").out).toEqual(["[]"]); });
   it('a conditional expression in another form is named', () => {
-    expect(run('print(1 if 1 else 2)').notices.join('|')).toMatch(/conditional expression/);
+    expect(run('print(1 if 1 else 2)')).toMatchObject({ out: ['1'], notices: [] });
+    expect(run('a = 1\nx = [1 if a else 2]\nprint(x[0])').notices.join('|')).toMatch(/conditional expression/);
   });
 });
 
