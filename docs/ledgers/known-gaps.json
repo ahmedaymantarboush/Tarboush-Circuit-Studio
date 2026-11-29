@@ -657,6 +657,17 @@
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-reason-sanitizer-residuals",
+      "area": "mcu-emulation",
+      "summary": "The bridge failure-reason sanitizer strips controls, format, separator, surrogate, private-use and unassigned characters, plus U+034F and U+180B-180F, and cuts at code points. Hangul filler characters (U+115F, U+1160, U+3164, U+FFA0, Lo category) and variation selectors (FE00-FE0F, Mn) still pass through; they are invisible or confusable in log lines but cannot break the line or terminal. The 180B-180F range is pinned by explicit class, not by a dedicated test per character. The bridge is inert.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/bridge/transport.ts",
+      "nextStep": "Add Hangul fillers and variation selectors to the sanitizer class with a test each, before the bridge is wired to anything user-visible.",
+      "added": "2026-11-29"
     }
   ]
 }
