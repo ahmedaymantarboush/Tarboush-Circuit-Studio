@@ -106,11 +106,14 @@ describe('the one network-request hook (simulated)', () => {
     r.advance(41);
     expect(done(ev)).toHaveLength(9);
     expect(done(ev)[8]).toMatchObject({ id, ok: true, status: 200 });
+    expect(r.wifi.netTimerCount()).toBe(0); // QA1: a completed request leaves no MAP entry - the callback must delete it
     // A second cap episode after recovery notices again (the once-per-episode flag resets on drain).
     for (let i = 0; i < 8; i++) r.net.request({ method: 'GET', host: 'slow.example.test', path: '/big' });
     expect(r.timerCount()).toBeLessThanOrEqual(MAX_PENDING_NET); // QA1: connected flood is bounded at the cap, timers included
+    expect(r.wifi.netTimerCount()).toBeLessThanOrEqual(MAX_PENDING_NET); // MAP entries bounded the same way
     expect(() => r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' })).toThrow(/cap/);
     expect(r.timerCount()).toBeLessThanOrEqual(MAX_PENDING_NET); // a refused request adds no timer
+    expect(r.wifi.netTimerCount()).toBeLessThanOrEqual(MAX_PENDING_NET); // and no MAP entry
     expect(ev.filter((e) => e.kind === 'notice')).toHaveLength(2);
     expect(r.wifi.netRefusedCount()).toBe(1); // the counter reset on drain and counts the new episode
     r.advance(401);
@@ -137,11 +140,14 @@ describe('the one network-request hook (simulated)', () => {
     for (let i = 0; i < 1000; i++) {
       r.net.request({ method: 'GET', host: 'api.example.test', path: '/hello' });
       expect(r.timerCount()).toBeLessThanOrEqual(1); // QA1: the flood never accumulates timers - at most the one just admitted
+      expect(r.wifi.netTimerCount()).toBeLessThanOrEqual(1); // same bound on the net-timer MAP
       r.wifi.stop();
       expect(r.timerCount()).toBe(0); // each abort releases its timer immediately, mid-flood, not just at the end
+      expect(r.wifi.netTimerCount()).toBe(0); // QA1: and its MAP entry - abortPendingNet must delete, not just cancel
     }
     expect(done(ev)).toHaveLength(1000); // one no-network per stop, at stop time
     expect(r.timerCount()).toBe(0); // no retained timer or closure per aborted request
+    expect(r.wifi.netTimerCount()).toBe(0);
     expect(r.wifi.netRefusedCount()).toBe(0);
     r.advance(10);
     expect(done(ev)).toHaveLength(1000); // nothing fires after the aborts

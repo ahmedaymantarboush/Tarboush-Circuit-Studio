@@ -281,6 +281,9 @@ class WifiApi {
   }
   /** Requests refused at the cap in the current cap episode (resets when pending drains). One notice per episode; this counter keeps the flood visible. */
   netRefusedCount(): number { return this.netRefused; }
+  /** Test-only: retained net-timer MAP entries (id -> timer). Must be 0 after every completion and every abort;
+   *  the scheduler cleaning its own array does NOT clean this map, so only this getter catches a missing delete. */
+  netTimerCount(): number { return this.netTimers.size; }
   /** Complete every pending request with an error NOW (stop, disconnect, reconnect): no ghost result at the
    *  scheduled time, capacity frees immediately, and the late timer is suppressed by the netPending.delete guard. */
   private abortPendingNet() {

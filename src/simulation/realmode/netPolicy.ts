@@ -91,24 +91,33 @@ function classifyIpv4(b: [number, number, number, number]): { ok: true } | { ok:
   return { ok: true };
 }
 
+// Conservative POSITIVE gate (Security 2026-11-29, sourced): IANA allocates 2000::/3 as the only global
+// unicast space (iana.org/assignments/ipv6-address-space); everything outside it fails. Inside it, a
+// maintained special-purpose deny table applies (iana.org/assignments/iana-ipv6-special-registry).
+// Deliberately stricter than IANA's globally-reachable exceptions: the whole 2001::/23 protocol block is
+// denied, including its few reachable exceptions. That is a documented conservative denial, not a claim
+// of full routing support.
 function classifyIpv6(w: number[]): { ok: true } | { ok: false; class: string } {
   const deny = (cls: string) => ({ ok: false as const, class: cls });
   if (w.every((x) => x === 0)) return deny('unspecified');
   if (w.slice(0, 7).every((x) => x === 0) && w[7] === 1) return deny('loopback');
   // Embedded IPv4 transition forms are denied outright (plan section 4: rejected, not interpreted).
   if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0xffff) return deny('embedded-ipv4'); // IPv4-mapped ::ffff/96
-  if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0 && w[6] === 0) return deny('embedded-ipv4'); // IPv4-compatible ::/96
-  if (w[0] === 0x0064 && w[1] === 0xff9b) return deny('embedded-ipv4'); // NAT64 64:ff9b::/96 and 64:ff9b:1::/48
-  if (w[0] === 0x2002) return deny('embedded-ipv4'); // 6to4
-  if (w[0] === 0x2001 && w[1] === 0x0000) return deny('embedded-ipv4'); // Teredo
-  if (w[0] === 0x0100 && w[1] === 0 && w[2] === 0 && w[3] === 0) return deny('discard-only'); // 100::/64
-  if (w[0] === 0x2001 && w[1] === 0x0002) return deny('benchmarking');
-  if (w[0] === 0x2001 && w[1] === 0x0db8) return deny('documentation');
-  if (w[0] === 0x2001 && ((w[1] & 0xfff0) === 0x0010 || (w[1] & 0xfff0) === 0x0020)) return deny('orchid');
-  if (w[0] === 0x3fff && (w[1] & 0xf000) === 0) return deny('documentation'); // 3fff::/20
-  if ((w[0] & 0xfe00) === 0xfc00) return deny('unique-local');
-  if ((w[0] & 0xffc0) === 0xfe80) return deny('link-local');
+  if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0) return deny('embedded-ipv4'); // IPv4-compatible ::/96 (all of it, not only ::/112)
+  if ((w[0] & 0xffc0) === 0xfe80) return deny('link-local'); // fe80::/10
+  if ((w[0] & 0xfe00) === 0xfc00) return deny('unique-local'); // fc00::/7
+  if ((w[0] & 0xffc0) === 0xfec0) return deny('site-local'); // fec0::/10, deprecated
   if ((w[0] & 0xff00) === 0xff00) return deny('multicast');
+  if (w[0] === 0x0100 && w[1] === 0 && w[2] === 0 && w[3] === 0) return deny('discard-only'); // 100::/64
+  if (w[0] === 0x0064 && w[1] === 0xff9b) return deny('embedded-ipv4'); // NAT64 64:ff9b::/96 and 64:ff9b:1::/48
+  // The positive gate: only 2000::/3 is global unicast. Anything else (incl. 4000::/3, 5f00::/16) fails.
+  if ((w[0] & 0xe000) !== 0x2000) return deny('non-global');
+  // Special-purpose deny table inside 2000::/3.
+  if (w[0] === 0x2001 && w[1] === 0x0000) return deny('embedded-ipv4'); // Teredo 2001::/32
+  if (w[0] === 0x2002) return deny('embedded-ipv4'); // 6to4
+  if (w[0] === 0x2001 && (w[1] & 0xfe00) === 0) return deny('reserved-protocol'); // 2001::/23 (IETF protocol assignments; conservative: reachable exceptions denied too)
+  if (w[0] === 0x2001 && w[1] === 0x0db8) return deny('documentation'); // 2001:db8::/32
+  if (w[0] === 0x3fff && (w[1] & 0xf000) === 0) return deny('documentation'); // 3fff::/20
   return { ok: true };
 }
 
@@ -195,10 +204,14 @@ export function resolveUrl(base: string, ref: string): string | null {
   const b = parseHttpsUrl(base);
   if (!b.ok) return null;
   const origin = `https://${b.origin.host}${b.origin.port === 443 ? '' : ':' + String(b.origin.port)}`;
+  const basePath = b.path.split(/[?#]/)[0];
+  const baseQuery = (b.path.match(/\?[^#]*/) ?? [''])[0];
+  if (ref === '') return origin + basePath + baseQuery; // empty ref: the base, minus any fragment
+  if (ref.startsWith('#')) return origin + basePath + baseQuery + ref; // fragment-only: path and query survive
+  if (ref.startsWith('?')) return origin + basePath + ref; // query-only: the path survives, the query is replaced
   if (ref.startsWith('//')) return 'https:' + ref;
   const refPath = ref.split(/([?#])/)[0];
   const suffix = ref.slice(refPath.length);
-  const basePath = b.path.split(/[?#]/)[0];
   const dir = basePath.endsWith('/') ? basePath : basePath.slice(0, basePath.lastIndexOf('/') + 1);
   const joined = refPath.startsWith('/') ? refPath : dir + refPath;
   const segs: string[] = [];
@@ -212,9 +225,12 @@ export function resolveUrl(base: string, ref: string): string | null {
   return origin + path + suffix;
 }
 
+const utf8 = new TextEncoder();
+
 export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: string } | { ok: false; reason: string } {
   const no = (reason: string) => ({ ok: false as const, reason });
-  if (url.length > LIMITS.urlBytes) return no('the URL is past the 2 KiB cap');
+  if (/[\x00-\x20]/.test(url)) return no('spaces and control characters are never valid in a URL'); // a raw space/tab/newline must not reach the wire
+  if (utf8.encode(url).length > LIMITS.urlBytes) return no('the URL is past the 2 KiB cap'); // ENCODED bytes, not JS string length
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/]*)([^?#]*(?:[?#].*)?)$/.exec(url);
   if (!m) return no('not an absolute URL');
   if (m[1].toLowerCase() !== 'https') return no('https only: no plain http, no downgrade');
@@ -249,7 +265,19 @@ export class GrantBook {
   private revoked = false;
   grant(origin: Origin, methods: ReadonlySet<NetMethod>): void {
     if (this.revoked) throw new Error('the session grant is revoked');
-    this.grants.set(originKey(origin), { origin, methods });
+    // Snapshot and validate: the caller's objects must never alias our state (a later mutation changes nothing here).
+    if (origin.scheme !== 'https') throw new Error('grant origin must be https');
+    const h = canonicalizeHost(origin.host);
+    if (!h.ok) throw new Error(`grant origin host rejected: ${h.reason}`);
+    if (!Number.isInteger(origin.port) || origin.port < 1 || origin.port > 65535) throw new Error('grant origin port rejected');
+    const VALID: readonly string[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    const ms = new Set<NetMethod>();
+    for (const m of methods) {
+      if (!VALID.includes(m)) throw new Error(`grant method rejected: ${String(m)}`);
+      ms.add(m);
+    }
+    if (ms.size === 0) throw new Error('a grant with no methods is empty');
+    this.grants.set(originKey({ scheme: 'https', host: h.host, port: origin.port }), Object.freeze({ origin: Object.freeze({ scheme: 'https' as const, host: h.host, port: origin.port }), methods: ms }));
   }
   revokeAll(): void { this.revoked = true; this.grants.clear(); }
   noteHidden(now: number): void { if (this.hiddenSince === null) this.hiddenSince = now; }
@@ -262,15 +290,40 @@ export class GrantBook {
   }
 }
 
-/** Books keyed by the exact (project, board, run) triple: a grant from another project, board or run is never honored. */
+const IDENT = /^[A-Za-z0-9._-]{1,64}$/; // bounded, framed identifiers: no separator tricks, no flooding by length
+
+/** Books keyed by the exact (project, board, run) triple: a grant from another project, board or run is never
+ *  honored. Keys are NESTED MAPS, never concatenated strings: (ab,c,d) and (a,bc,d) are structurally distinct. */
 export class GrantRegistry {
-  private readonly books = new Map<string, GrantBook>();
+  private static readonly MAX_PROJECTS = 256;
+  private static readonly MAX_BOARDS = 64;   // per project
+  private static readonly MAX_RUNS = 64;     // per board
+  private readonly projects = new Map<string, Map<string, Map<string, GrantBook>>>();
+  /** Test-only introspection. */
+  projectCount(): number { return this.projects.size; }
   book(triple: { projectId: string; boardId: string; runId: string }): GrantBook {
-    const key = `${triple.projectId}${triple.boardId}${triple.runId}`;
-    let b = this.books.get(key);
-    if (!b) { b = new GrantBook(); this.books.set(key, b); }
+    for (const id of [triple.projectId, triple.boardId, triple.runId]) {
+      if (!IDENT.test(id)) throw new Error(`bad identifier ${JSON.stringify(id)}: 1-64 chars of [A-Za-z0-9._-]`);
+    }
+    let boards = this.projects.get(triple.projectId);
+    if (!boards) {
+      if (this.projects.size >= GrantRegistry.MAX_PROJECTS) throw new Error('grant registry project cap reached: refusing a new project, fail closed');
+      boards = new Map(); this.projects.set(triple.projectId, boards);
+    }
+    let runs = boards.get(triple.boardId);
+    if (!runs) {
+      if (boards.size >= GrantRegistry.MAX_BOARDS) throw new Error('grant registry board cap reached: refusing a new board, fail closed');
+      runs = new Map(); boards.set(triple.boardId, runs);
+    }
+    let b = runs.get(triple.runId);
+    if (!b) {
+      if (runs.size >= GrantRegistry.MAX_RUNS) throw new Error('grant registry run cap reached: refusing a new run, fail closed');
+      b = new GrantBook(); runs.set(triple.runId, b);
+    }
     return b;
   }
+  /** Lifecycle release: every grant of a project dies with its session. Fail closed: a re-created book starts empty. */
+  release(projectId: string): void { this.projects.delete(projectId); }
 }
 
 // ---------- redirects ----------
@@ -282,12 +335,17 @@ export function redirectPlan(
 ): { ok: true; next: RedirectRequest } | { ok: false; reason: string } {
   const no = (reason: string) => ({ ok: false as const, reason });
   if (hops >= LIMITS.maxRedirects) return no('too many redirects');
+  if (![301, 302, 303, 307, 308].includes(status)) return no('not a redirect status'); // a 2xx/4xx/5xx with a Location header is not a redirect
   const resolved = resolveUrl(req.url, location);
   if (!resolved) return no('the redirect target cannot be resolved');
   const p = parseHttpsUrl(resolved);
   if (!p.ok) return no(`redirect target refused: ${p.reason}`);
-  // 307/308 keep method and body; 301/302/303 turn a POST into a GET (fetch semantics). The result must be granted.
-  const method: NetMethod = status === 307 || status === 308 ? req.method : req.method === 'POST' ? 'GET' : req.method;
+  // 307/308 keep method and body; 301/302 turn a POST into a GET; 303 turns EVERY non-HEAD method into GET
+  // (fetch semantics). The result must be granted.
+  const method: NetMethod =
+    status === 307 || status === 308 ? req.method
+    : status === 303 ? (req.method === 'HEAD' ? 'HEAD' : 'GET')
+    : req.method === 'POST' ? 'GET' : req.method;
   if (!methodAllowed(grants, p.origin, method)) return no(`no grant for ${method} on ${originKey(p.origin)}`);
   const port = p.origin.port === 443 ? '' : ':' + String(p.origin.port);
   return { ok: true, next: { method, url: `https://${p.origin.host}${port}${p.path}` } };
@@ -310,28 +368,55 @@ export interface Lease { projectId: string; boardId: string; ended: boolean }
  * same project gets NO fresh budget (design 4.8). Time is injected.
  */
 export class RequestBudget {
+  private static readonly MAX_BUCKETS = 256; // project-id flood bound; least-recently-used eviction
   private active = 0;
   private readonly perBoard = new Map<string, number>();
-  private readonly buckets = new Map<string, { tokens: number; at: number }>();
+  private readonly buckets = new Map<string, { tokens: number; at: number }>(); // LRU: delete+set on touch
+  private readonly live = new WeakMap<Lease, { boardId: string }>(); // issued leases by identity: a fabricated or mutated lease frees nothing
+  /** Test-only introspection. */
+  debugSizes(): { active: number; boards: number; buckets: number } {
+    return { active: this.active, boards: this.perBoard.size, buckets: this.buckets.size };
+  }
   tryStart(now: number, projectId: string, boardId: string): { ok: true; lease: Lease } | { ok: false; reason: string } {
+    if (!Number.isFinite(now)) return { ok: false, reason: 'non-finite clock: fail closed' }; // the trusted clock is the bridge's monotonic time; NaN/Infinity poison the bucket, so they are refused
     if (this.active >= LIMITS.activeGlobal) return { ok: false, reason: 'too many active requests' };
     const pb = this.perBoard.get(boardId) ?? 0;
     if (pb >= LIMITS.activePerBoard) return { ok: false, reason: 'too many active requests on this board' };
     let b = this.buckets.get(projectId);
-    if (!b) { b = { tokens: LIMITS.burst, at: now }; this.buckets.set(projectId, b); }
-    const refill = ((now - b.at) / 60_000) * LIMITS.perProjectPerMinute;
-    b.tokens = Math.min(LIMITS.burst, b.tokens + refill);
-    b.at = now;
+    if (!b) {
+      if (this.buckets.size >= RequestBudget.MAX_BUCKETS) {
+        const oldest = this.buckets.keys().next().value as string; // Map iteration order = insertion/LRU order
+        this.buckets.delete(oldest);
+      }
+      b = { tokens: LIMITS.burst, at: now };
+    } else {
+      this.buckets.delete(projectId); // refresh recency
+    }
+    this.buckets.set(projectId, b);
+    const elapsed = Math.max(0, now - b.at); // backwards time adds nothing (fail closed) and never moves the clock back
+    b.tokens = Math.min(LIMITS.burst, b.tokens + (elapsed / 60_000) * LIMITS.perProjectPerMinute);
+    b.at = Math.max(b.at, now);
     if (b.tokens < 1) return { ok: false, reason: 'the per-project request rate is spent' };
     b.tokens -= 1;
     this.active += 1;
     this.perBoard.set(boardId, pb + 1);
-    return { ok: true, lease: { projectId, boardId, ended: false } };
+    const lease: Lease = { projectId, boardId, ended: false };
+    this.live.set(lease, { boardId });
+    return { ok: true, lease };
   }
   finish(lease: Lease): void {
-    if (lease.ended) return; // a double finish never frees two slots
+    const rec = this.live.get(lease);
+    if (!rec) return; // foreign, fabricated, mutated or already-finished lease: free nothing
+    this.live.delete(lease);
     lease.ended = true;
     this.active -= 1;
-    this.perBoard.set(lease.boardId, (this.perBoard.get(lease.boardId) ?? 1) - 1);
+    const n = (this.perBoard.get(rec.boardId) ?? 1) - 1;
+    if (n <= 0) this.perBoard.delete(rec.boardId); else this.perBoard.set(rec.boardId, n); // no residue: the boards map tracks live load only
+  }
+  /** Lifecycle release. Deliberately does NOT delete the token bucket: a project that ends its session keeps
+   *  its spent rolling rate until it refills (or is evicted by the LRU cap). Re-creating a session is never a reset. */
+  release(projectId: string): void {
+    const b = this.buckets.get(projectId);
+    if (b && b.tokens >= LIMITS.burst) this.buckets.delete(projectId); // fully refilled: nothing left to enforce
   }
 }
