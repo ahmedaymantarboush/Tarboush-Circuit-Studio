@@ -1,4 +1,5 @@
 import { validInternalLinks } from '../catalog/internalLinks';
+import { canonicalBreadboardProject } from '../parts/breadboardStrips';
 import { seededNormal, thermalNoiseVoltageRms } from './noise';
 import type {
   BoardDefinition,
@@ -413,6 +414,7 @@ export function solveCircuitElectricalNetwork(
   customComponents: ComponentDefinition[] = [],
   options: SolveOptions = {}
 ): CircuitTelemetry {
+  project = canonicalBreadboardProject(project); // old breadboard pin ids are the strips they meant
   const isFirstFrame = memory.simTimeSec === 0;
   if (!options.dcOp) {
     const wantsDcOp = !options.powerProbe && (

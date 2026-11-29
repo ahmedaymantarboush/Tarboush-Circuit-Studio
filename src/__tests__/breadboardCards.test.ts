@@ -13,9 +13,11 @@ const via = (kind: string, a: string, b: string) => {
 };
 
 describe('pins, specs and classification', () => {
-  it('half board: 4 rail pins (top and bottom, + and -) and 6 sample column pins; Jameco BB400 sheet, 0.1 in pitch, 36 V 2 A', () => {
+  it('half board: 4 rail pins (top and bottom, + and -) and all 60 strips as pins; Jameco BB400 sheet, 0.1 in pitch, 36 V 2 A', () => {
     const p = part('breadboard-half');
-    expect(p.pins.map((x) => x.id)).toEqual(['TOP_PLUS', 'TOP_MINUS', 'ROW_1', 'ROW_5', 'ROW_10', 'ROW_15', 'ROW_20', 'ROW_25', 'BOT_PLUS', 'BOT_MINUS']);
+    expect(p.pins).toHaveLength(64); // 4 rails + 60 strips (see breadboardStrips.test.ts for every id)
+    expect(p.pins.slice(0, 2).map((x) => x.id)).toEqual(['TOP_PLUS', 'TOP_MINUS']);
+    expect(p.pins.slice(-2).map((x) => x.id)).toEqual(['BOT_PLUS', 'BOT_MINUS']);
     expect(p.specs).toMatchObject({ Points: '400', Pitch: '2.54 mm', Rating: '36 V, 2 A' });
     expect(JSON.stringify(p)).toContain('jameco.com/Jameco/Products/ProdDS/2123830.pdf');
   });

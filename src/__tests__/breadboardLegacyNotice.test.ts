@@ -8,7 +8,7 @@ const proj = (wires: any[], extra: any[] = []) => ({
   components: [{ id: 'b', kind: 'breadboard-half', x: 0, y: 0 }, { id: 'r', kind: 'resistor', x: 0, y: 0 }, { id: 'v', kind: 'power-5v', x: 0, y: 0 }, { id: 'g', kind: 'power-gnd', x: 0, y: 0 }, ...extra],
   wires,
 });
-const notes = (p: any) => normalizeTcsProject(p).diagnostics.filter((d) => /breadboard/i.test(d));
+const notes = (p: any) => normalizeTcsProject(p).diagnostics.filter((d) => /independent rails/i.test(d));
 
 describe('legacy half-breadboard rail notice', () => {
   const legacy = () => proj([wire('1', ['v', 'OUT'], ['b', 'TOP_PLUS']), wire('2', ['b', 'BOT_PLUS'], ['r', 'A'])]);

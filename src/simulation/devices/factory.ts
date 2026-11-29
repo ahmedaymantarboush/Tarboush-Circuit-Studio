@@ -1,5 +1,6 @@
 import type { BoardDefinition, ComponentDefinition, TcsComponent, TcsProject } from '../../types/circuit';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
+import { BB_HALF_KIND, canonicalBreadboardPin, canonicalBreadboardWires } from '../../parts/breadboardStrips';
 import { BoschEnv } from './bosch';
 import { Ads1115, AckDevice, At24c32, At24c256, Adxl345, Bh1750, Ds3231, Vl53l0x, Pca9685, Ina219, I2cBus, Mcp23017, Max30102, Mcp4725, MCP4725_PD_OHMS, Mpu6050, Ov2640Sccb, Pcf8574, Pn532, Sh1106, Ssd1306, type I2cDevice } from './i2c';
 import type { McuPinDriveState } from '../spiceSolver';
@@ -15,12 +16,13 @@ export function buildNets(project: TcsProject) {
     parent.set(k, r);
     return r;
   };
-  for (const w of project.wires) {
+  for (const w of canonicalBreadboardWires(project)) {
     const a = find(`${w.from.nodeId}:${w.from.pinId}`);
     const b = find(`${w.to.nodeId}:${w.to.pinId}`);
     if (a !== b) parent.set(a, b);
   }
-  return (nodeId: string, pinId: string) => find(`${nodeId}:${pinId}`);
+  const bbIds = new Set(project.components.filter((c) => c.kind === BB_HALF_KIND).map((c) => c.id));
+  return (nodeId: string, pinId: string) => find(`${nodeId}:${bbIds.has(nodeId) ? canonicalBreadboardPin(BB_HALF_KIND, pinId) : pinId}`);
 }
 
 /** Minimum supply (V) at which each part's I2C interface works (datasheet VDD minimum; modules with a regulator need their rail). */

@@ -9,6 +9,7 @@ import type {
 } from '../types/circuit';
 import { ADDED_PARTS } from './addedParts';
 import { registeredPartDefinitions } from '../parts/catalogAdapter';
+import { BB_H, BB_W, breadboardHalfPins } from '../parts/breadboardStrips';
 
 function twoPin(aLabel = 'A', bLabel = 'B', aType: PinType = 'passive', bType: PinType = 'passive'): PinDef[] {
   return [
@@ -1455,23 +1456,12 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'Half Breadboard (400 Tie-Points)',
     'BB-400',
     'Prototyping & Instruments',
-    '400-point solderless breadboard: four separate power rails (top and bottom, + and -) and 5-hole columns. Each pin is one strip; only 6 of the 60 columns are exposed as pins.',
+    '400-point solderless breadboard: four separate power rails (top and bottom, + and -) and 60 five-hole strips (30 numbered positions, each split by the centre channel into rows a-e and rows f-j). Every strip is its own pin and its own net.',
     'breadboard',
-    360,
-    136,
+    BB_W,
+    BB_H,
     '#f8fafc',
-    [
-      { id: 'TOP_PLUS', label: '+ Rail', side: 'left', offset: 18, type: 'vcc' },
-      { id: 'TOP_MINUS', label: '- Rail', side: 'left', offset: 34, type: 'gnd' },
-      { id: 'ROW_1', label: 'Col 1', side: 'top', offset: 48, type: 'passive' },
-      { id: 'ROW_5', label: 'Col 5', side: 'top', offset: 96, type: 'passive' },
-      { id: 'ROW_10', label: 'Col 10', side: 'top', offset: 156, type: 'passive' },
-      { id: 'ROW_15', label: 'Col 15', side: 'top', offset: 216, type: 'passive' },
-      { id: 'ROW_20', label: 'Col 20', side: 'top', offset: 276, type: 'passive' },
-      { id: 'ROW_25', label: 'Col 25', side: 'top', offset: 324, type: 'passive' },
-      { id: 'BOT_PLUS', label: '+ Rail', side: 'bottom', offset: 48, type: 'vcc' },
-      { id: 'BOT_MINUS', label: '- Rail', side: 'bottom', offset: 96, type: 'gnd' },
-    ],
+    breadboardHalfPins(),
     'breadboard',
     'https://www.jameco.com/Jameco/Products/ProdDS/2123830.pdf',
     { Points: '400', Pitch: '2.54 mm', Rating: '36 V, 2 A' },

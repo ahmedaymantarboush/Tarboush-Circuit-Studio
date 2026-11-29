@@ -1,4 +1,5 @@
 import { validInternalLinks } from '../catalog/internalLinks';
+import { BB_HALF_KIND, BB_LEGACY_ALIAS, canonicalBreadboardProject } from '../parts/breadboardStrips';
 import type {
   BoardDefinition,
   CircuitTelemetry,
@@ -106,6 +107,18 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
       if (end && nandIds.has(end.nodeId) && end.pinId === '1Y(NAND)') {
         end.pinId = '1Y';
         diagnostics.push(`Wire "${w.id}" was on pin 1Y(NAND) of "${end.nodeId}"; it is now on pin 1Y.`);
+      }
+    }
+  }
+
+  // The half breadboard used to expose 6 of its 60 strips (ROW_1, 5, 10, 15, 20, 25). Every strip is a pin now; keep such wires, on the strip they meant.
+  const bbIds = new Set(project.components.filter((c: any) => c?.kind === BB_HALF_KIND).map((c: any) => c.id));
+  for (const w of project.wires as any[]) {
+    for (const end of [w?.from, w?.to]) {
+      if (end && bbIds.has(end.nodeId) && Object.prototype.hasOwnProperty.call(BB_LEGACY_ALIAS, end.pinId)) {
+        const was = end.pinId;
+        end.pinId = BB_LEGACY_ALIAS[was];
+        diagnostics.push(`Wire "${w.id}" was on pin ${was} of the half breadboard "${end.nodeId}"; it is now on strip ${end.pinId} (position ${Number(was.slice(4))}, rows a to e), the strip it meant.`);
       }
     }
   }
@@ -293,6 +306,7 @@ export function exportSpiceNetlist(
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
+  project = canonicalBreadboardProject(project); // old breadboard pin ids are the strips they meant
   const lines = [
     `* Tarboush Circuit Studio - SPICE Netlist`,
     `* Project: ${oneLine(project.name)}`,
@@ -376,6 +390,7 @@ export function exportKicadNetlist(
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
+  project = canonicalBreadboardProject(project); // old breadboard pin ids are the strips they meant
   const comps = [
     ...project.boards.map((b) => {
       const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
@@ -453,6 +468,7 @@ export function exportSchematicSvg(
   customBoards: BoardDefinition[] = [],
   customComponents: ComponentDefinition[] = []
 ): string {
+  project = canonicalBreadboardProject(project); // old breadboard pin ids are the strips they meant
   const pinPos = new Map<string, { x: number; y: number }>();
   let maxX = 820;
   let maxY = 560;
