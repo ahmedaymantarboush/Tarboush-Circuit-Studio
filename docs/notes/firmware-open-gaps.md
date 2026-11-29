@@ -37,3 +37,4 @@ Windows and macOS behaviour is separate and also unverified until a person runs 
 - MicroPython: escaped quotes inside a quoted annotation are not read (ledger `fw-mpy-annotation-escaped-quotes-unread`).
 - MicroPython: a ternary inside arithmetic on a return or assign line gives 0 (`return c*10 + (1 if r else 0)`) (ledger `fw-mpy-ternary-in-arithmetic-gives-zero`).
 - MicroPython: `max('a','b')` gives character codes (ledger `fw-mpy-max-min-of-text-gives-char-codes`). `v is None` is False for a None item iterated from a list (ledger `fw-mpy-none-in-list-compares-false`). `1 is 1.0` is covered by `fw-mpy-bool-identity-and-members`.
+- MicroPython: `max('abc')` and max of a list of lists give NaN silently (ledger `fw-mpy-max-min-of-text-or-lists-gives-nan`).

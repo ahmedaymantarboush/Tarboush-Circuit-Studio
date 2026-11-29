@@ -820,10 +820,22 @@
       "area": "firmware",
       "summary": "In the MicroPython simulation a None inside a list compares False to `is None` (`for v in l: print(v is None)`), where Python prints True for that item. Pre-existing; reported by QA review, not changed here.",
       "severity": "medium",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "A None item in a list keeps its identity; pinned by src/__tests__/mpyMaxMin.test.ts (a None element in a list stays None)."
+    },
+    {
+      "id": "fw-mpy-max-min-of-text-or-lists-gives-nan",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation max('abc') gives NaN and max of a list of lists gives NaN, silently. Python gives 'c' and the largest list. Pre-existing; reported by QA review, not changed here. Related to fw-mpy-max-min-of-text-gives-char-codes (max('a', 'b')).",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Keep None identity when iterating a list, with python3-checked tests.",
+      "nextStep": "Make max and min handle text and lists of lists, with python3-checked tests.",
       "added": "2026-11-29"
     }
   ]
