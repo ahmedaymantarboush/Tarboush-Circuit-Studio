@@ -668,6 +668,72 @@
       "evidence": "src/bridge/transport.ts",
       "nextStep": "Add Hangul fillers and variation selectors to the sanitizer class with a test each, before the bridge is wired to anything user-visible.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-hidden-timer-restarts",
+      "area": "mcu-emulation",
+      "summary": "Repeated hidden-frame reports restart the 5-minute revoke countdown instead of keeping the first timer, so a renderer that repeats hidden reports can delay the revoke. The grants are inert and the hidden state is renderer-asserted anyway.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/bridge/bridge.ts",
+      "nextStep": "Keep the first timer until a visible report clears it; test it.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-books-set-grows",
+      "area": "mcu-emulation",
+      "summary": "The per-connection books Set grows with each connection (bookStates seam only, not wired).",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/bridge/bridge.ts",
+      "nextStep": "Remove entries on connection close when the seam is wired.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-safe-reason-pattern-global-flag",
+      "area": "mcu-emulation",
+      "summary": "SAFE_REASON_PATTERN is exported with the g flag; a shared global regex keeps lastIndex state across .test calls.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/bridge/transport.ts",
+      "nextStep": "Export without g, or export a function.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-isallowed-blocked-vs-revoked",
+      "area": "mcu-emulation",
+      "summary": "isAllowed returns blocked versus revoked when there is no live session; the mapping is undecided.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/bridge/bridge.ts",
+      "nextStep": "Decide the mapping when the grants are wired to a session.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-queued-prompt-prints-after-abort",
+      "area": "mcu-emulation",
+      "summary": "A queued consent prompt aborted by the bridge timeout still prints when its turn comes.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/bridge/terminalConsent.ts",
+      "nextStep": "Check signal.aborted before printing.",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "bridge-revoke-typed-during-prompt-is-deny",
+      "area": "mcu-emulation",
+      "summary": "A revoke typed while a consent prompt is pending is consumed as a deny answer.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/bridge/terminalConsent.ts",
+      "nextStep": "Handle the revoke command separately from the pending answer.",
+      "added": "2026-11-29"
     }
   ]
 }
