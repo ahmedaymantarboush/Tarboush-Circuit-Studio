@@ -241,7 +241,7 @@ describe('chunked transfer framing', () => {
     const port2 = (srv2.address() as net.AddressInfo).port;
     const r2 = await requestOnce('https://a.example.com/bad', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port2) });
     expect(r2).toMatchObject({ ok: false, code: 'blocked' });
-    expect((r2 as { reason: string }).reason).toContain('chunk');
+    expect((r2 as { reason: string }).reason).toContain('malformed chunk size'); // pinned REASON: not the downstream CRLF check
     srv2.close();
   });
   it('blocks a chunk missing its trailing CRLF', async () => {
