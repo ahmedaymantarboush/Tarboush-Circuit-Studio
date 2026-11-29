@@ -12,6 +12,7 @@ import * as zlib from 'node:zlib';
 import * as fs from 'node:fs';
 import * as cp from 'node:child_process';
 import * as crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { createBridgeSecureContext, dialOptions, requestOnce, realFetch, assertPinnedNode } from '../bridge/transport';
 import type { OriginGrant } from '../simulation/realmode/netPolicy';
 
@@ -422,9 +423,8 @@ describe('method allowlist and late-delivery guard (QA2 nits, pinned)', () => {
     srv.close();
   });
   it('bytes delivered after an abort are dropped, never completed into a success', async () => {
-    const { EventEmitter } = await import('node:events');
     const fake = new EventEmitter() as EventEmitter & { write: (b: Buffer, cb: () => void) => boolean; destroy: () => void; destroyed: boolean };
-    fake.write = (_b, cb) => { cb(); return true; };
+    fake.write = (_b: Buffer, cb: () => void) => { cb(); return true; };
     fake.destroy = () => { fake.destroyed = true; };
     fake.destroyed = false;
     const c = new AbortController();
