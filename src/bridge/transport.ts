@@ -68,6 +68,14 @@ export type TransportError = { ok: false; code: 'blocked' | 'timeout' | 'tls' | 
 export type TransportResult = { ok: true; status: number; headers: Record<string, string>; body: Buffer } | TransportError;
 
 const DEFAULT_TIMEOUT_MS = LIMITS.wallMs;
+/** A failure reason is text that ends up in user-visible notices, and a TLS error can embed peer-controlled text
+ * (certificate names). Control characters (C0, DEL, C1), line/paragraph separators and bidi/zero-width controls are
+ * replaced, and the text is capped. */
+export function safeReason(raw: unknown): string {
+  const t = typeof raw === 'string' ? raw : 'failed';
+  // eslint-disable-next-line no-control-regex
+  return t.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '?').slice(0, 120);
+}
 
 /** Open the pinned-peer TLS socket: TCP to the engine-validated IP, SNI/identity = original host. */
 async function defaultDial(ctx: tls.SecureContext): Promise<Dial> {
@@ -156,7 +164,7 @@ export async function requestOnce(url: string, method: NetMethod, opts: Transpor
     const dial = opts.dial ?? (await defaultDial(ctx));
 
     try { socket = await dial({ ip, port: parsed.origin.port, servername: parsed.origin.host.replace(/^\[|\]$/g, '') }, opts.signal); }
-    catch (e) { return guard() ?? { ok: false, code: 'tls', reason: (e as Error).message.slice(0, 120) }; }
+    catch (e) { return guard() ?? { ok: false, code: 'tls', reason: safeReason((e as Error).message) }; }
     { const g = guard(); if (g) { socket.destroy(); return g; } }
 
     const onAbort = () => socket?.destroy();
@@ -183,7 +191,7 @@ export async function requestOnce(url: string, method: NetMethod, opts: Transpor
         const g = guard(); if (g) return g;
         const m = (e as Error).message;
         const code: TransportError['code'] = m === 'timeout' ? 'timeout' : m.includes('closed') ? 'no-network' : 'blocked';
-        return { ok: false, code, reason: m.slice(0, 120) };
+        return { ok: false, code, reason: safeReason(m) };
       }
       if ([301, 302, 303, 307, 308].includes(head.status) && typeof head.headers.location === 'string') {
         socket.destroy();

@@ -63,6 +63,8 @@ const droppedFramesOf = new WeakMap<Bridge, () => number>(); // per-bridge: no l
 export const __bridgeTest = { droppedFrames: (b: Bridge) => droppedFramesOf.get(b)?.() ?? 0 };
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+/** Every 200 the bridge's HTTP side sends: no sniffing, no framing, and only same-origin loads if a page ever renders it. */
+export const ASSET_SECURITY_HEADERS = { 'content-security-policy': "default-src 'self'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff' } as const;
 
 interface Conn {
   socket: net.Socket;
@@ -144,10 +146,10 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     if (req.headers.host !== `127.0.0.1:${boundPort}`) { res.writeHead(403).end('forbidden'); return; } // DNS-rebinding: Host pinned on plain requests too
     if (req.method !== 'GET') { res.writeHead(405).end('method not allowed'); return; }
     const path = (req.url ?? '').split(/[?#]/)[0]; // exact manifest keys; no decoding, no filesystem join
-    if (path === '/alive') { res.writeHead(200, { 'content-type': 'text/plain' }).end(opts.alive); return; }
+    if (path === '/alive') { res.writeHead(200, { 'content-type': 'text/plain', ...ASSET_SECURITY_HEADERS }).end(opts.alive); return; }
     const body = opts.assets.get(path);
     if (body === undefined) { res.writeHead(404).end('not found'); return; }
-    res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(body);
+    res.writeHead(200, { 'content-type': 'application/octet-stream', ...ASSET_SECURITY_HEADERS }).end(body);
   });
 
   const refuse = (socket: net.Socket, status: number, text: string) => {
@@ -163,6 +165,9 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     const port = (server.address() as net.AddressInfo).port;
     if (head && head.length > 0) { refuse(socket, 400, 'Bad Request'); return; }
     if (req.headers.host !== `127.0.0.1:${port}`) { refuse(socket, 403, 'Forbidden'); return; }
+    // A real WebSocket handshake names both: Upgrade: websocket and a Connection list containing "upgrade".
+    if (String(req.headers.upgrade ?? '').trim().toLowerCase() !== 'websocket') { refuse(socket, 400, 'Bad Request'); return; }
+    if (!String(req.headers.connection ?? '').toLowerCase().split(',').some((t) => t.trim() === 'upgrade')) { refuse(socket, 400, 'Bad Request'); return; }
     if (req.headers.origin !== `http://127.0.0.1:${port}`) { refuse(socket, 403, 'Forbidden'); return; }
     const key = req.headers['sec-websocket-key'];
     if (typeof key !== 'string' || key.length === 0 || key.length > 128) { refuse(socket, 400, 'Bad Request'); return; }
