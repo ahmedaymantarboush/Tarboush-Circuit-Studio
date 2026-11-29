@@ -1906,6 +1906,76 @@ function matchClose(t: string, i: number): number {
   return -1;
 }
 
+/** Strings masked as \u0001N\u0001 so an operator scan never reads text inside one; `restore` puts them back. */
+function maskStrings(t: string): { m: string; restore: (x: string) => string } {
+  const strs: string[] = [];
+  let m = '';
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '"' || c === "'") { const e = strLitEnd(t, i); if (e > 0) { strs.push(t.slice(i, e)); m += '\u0001' + (strs.length - 1) + '\u0001'; i = e - 1; continue; } }
+    m += c;
+  }
+  return { m, restore: (x) => x.replace(/\u0001(\d+)\u0001/g, (_a, k) => strs[Number(k)]) };
+}
+
+/**
+ * MicroPython `not` and chained comparisons, on a line whose `and`/`or` are already `&&`/`||` and whose `not` is the marker \u0002.
+ * `not E` takes everything up to the next `&&`, `||`, `,`, `?`, `:` or closing bracket (a comparison binds tighter than `not`), so
+ * `not 1 == 2` is `!(1 == 2)`. `a < b < c` becomes `(a < b) && (b < c)` unless a middle operand holds a call (it would run twice).
+ */
+function rewriteNotAndChains(line: string): string {
+  if (!line.includes('\u0002') && !/(==|!=|<=|>=|<|>)[\s\S]*?(==|!=|<=|>=|<|>)/.test(line)) return line;
+  const { m, restore } = maskStrings(line);
+  const groups: string[] = [];
+  const cmpOps = (t: string): Array<{ at: number; len: number }> => {
+    const r: Array<{ at: number; len: number }> = [];
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i], n = t[i + 1];
+      if ((c === '=' || c === '!') && n === '=') { r.push({ at: i, len: 2 }); i++; }
+      else if (c === '<' || c === '>') { if (n === c) { i += t[i + 2] === '=' ? 2 : 1; continue; } if (n === '=') { r.push({ at: i, len: 2 }); i++; } else r.push({ at: i, len: 1 }); }
+    }
+    return r;
+  };
+  const segment = (t: string): string => {
+    const pre = /^\s*(?:(?:if|elif|while|return|assert)\s+|[A-Za-z_][\w.]*(?:\u0003\d+\u0003)*(?:\s*,\s*[A-Za-z_][\w.]*)*\s*(?:[-+*/%&|^@$]|<<|>>)?=(?!=)\s*)?/.exec(t)![0];
+    let rest = t.slice(pre.length);
+    const nm = /^\u0002\s*/.exec(rest);
+    if (nm) return pre + '!(' + segment(rest.slice(nm[0].length)) + ')';
+    const ops = cmpOps(rest);
+    if (ops.length >= 2) {
+      const opnd: string[] = [];
+      let from = 0;
+      for (const o of ops) { opnd.push(rest.slice(from, o.at).trim()); from = o.at + o.len; }
+      opnd.push(rest.slice(from).trim());
+      // a call in a middle operand would run twice; a call to a side-effect-free builtin is safe to repeat
+      const PURE = /(?<![\w.])(len|abs|min|max|int|float|chr|bool|round|sum|str|hex|bin)$/;
+      const isCall = (x: string): boolean => [...x.matchAll(/([\w\u0003]*)\u0003(\d+)\u0003/g)].some((g) => /[\w\u0003]$/.test(g[1] ?? '') ? groups[Number(g[2])].startsWith('(') && !PURE.test(g[1]) : false);
+      if (!opnd.slice(1, -1).some(isCall)) {
+        const parts = ops.map((o, k) => `(${opnd[k]} ${rest.slice(o.at, o.at + o.len)} ${opnd[k + 1]})`);
+        return pre + parts.join(' && ');
+      }
+    }
+    return pre + rest.replace(/\u0002\s*/g, '!');
+  };
+  const proc = (t: string): string => {
+    let top = '';
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if ('([{'.includes(c)) {
+        const e = matchClose(t, i);
+        if (e < 0) return t;
+        groups.push(c + proc(t.slice(i + 1, e)) + t[e]);
+        top += '\u0003' + (groups.length - 1) + '\u0003';
+        i = e;
+      } else top += c;
+    }
+    let res = top.split(/(&&|\|\||,|\?|:)/).map((x, k) => (k % 2 ? x : segment(x))).join('');
+    for (let k = 0; k < 3 && /\u0003\d+\u0003/.test(res); k++) res = res.replace(/\u0003(\d+)\u0003/g, (_a, g) => groups[Number(g)]);
+    return res;
+  };
+  return restore(proc(m));
+}
+
 /** 'a' 'b' and f'{x}' f'{y}' (implicit concatenation, also mixed): one literal. Plain parts get their braces doubled when an f part is present. A prefix other than f (r, b, u) is left alone. */
 function mergeAdjacentStrings(line: string): string {
   let out = '';
@@ -2465,7 +2535,8 @@ function transpileMicroPythonToCLike(src: string): string {
       .replace(/\bis\b/g, '==')
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
-      .replace(/\bnot\s+/g, '!'));
+      .replace(/\bnot\s+/g, '\u0002'));
+    line = rewriteNotAndChains(line);
     {
       const lr = rewriteLists(line);
       if (lr.text !== line) {
