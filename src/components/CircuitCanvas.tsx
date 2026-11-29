@@ -1,5 +1,7 @@
 import { DARK_INK, DARK_INK_MUTED, isLightBody } from '../canvas/boardInk';
 import { probeReading } from '../simulation/probeReading';
+import { BB_HALF_KIND, BB_PITCH, canonicalBreadboardWires } from '../parts/breadboardStrips';
+import { BreadboardArt } from './BreadboardArt';
 import { pinLabelStyle } from '../canvas/pinLabel';
 import { insertWaypoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
@@ -302,6 +304,9 @@ export const CircuitCanvas: React.FC<Props> = ({
       y: (clientY - rect.top - pan.y) / zoom,
     };
   };
+
+  // Wires drawn: an old breadboard pin id is drawn on the strip it meant (same wire ids, so selection and edits are unchanged)
+  const drawWires = useMemo(() => canonicalBreadboardWires(project), [project.wires, project.components]);
 
   // Build quick lookup of all pin world coordinates
   const pinCoords = useMemo(() => {
@@ -719,13 +724,28 @@ export const CircuitCanvas: React.FC<Props> = ({
           pointerEvents: 'none',
         }}
       >
+        {/* Breadboard bodies: under the wires, so a wire on the board is drawn on it and can be selected; the pins are on the parts layer above the wires */}
+        {project.components.filter((c) => c.kind === BB_HALF_KIND).map((comp) => {
+          const def = resolveCompDef(comp, getComponentDefinition(comp.kind, customComponents));
+          return (
+            <div
+              key={`bbbody-${comp.id}`}
+              style={{ position: 'absolute', left: comp.x, top: comp.y, width: def.width, height: def.height, transform: comp.rotation ? `rotate(${comp.rotation}deg)` : undefined, pointerEvents: 'auto', cursor: 'grab' }}
+              onDoubleClick={(e) => { e.stopPropagation(); onOpenComponentProps?.(comp.id); }}
+              onPointerDown={(e) => beginPartDrag(e, 'comp', comp.id, comp.x, comp.y)}
+            >
+              <BreadboardArt width={def.width} height={def.height} selected={selectedNodeId === comp.id} />
+            </div>
+          );
+        })}
+
         {/* SVG Wire Layer */}
         <svg
           width={3200}
           height={2400}
           style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}
         >
-          {project.wires.map((w) => {
+          {drawWires.map((w) => {
             const p1 = pinCoords.get(`${w.from.nodeId}:${w.from.pinId}`);
             const p2 = pinCoords.get(`${w.to.nodeId}:${w.to.pinId}`);
             if (!p1 || !p2) return null;
@@ -795,7 +815,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           })}
 
           {showElectricalOverlay && (
-            <WireValueChips chips={wireChipsFor(project.wires, pinCoords, telemetry.nodeVoltages)} />
+            <WireValueChips chips={wireChipsFor(drawWires, pinCoords, telemetry.nodeVoltages)} />
           )}
 
           {wiringFrom && (
@@ -1013,7 +1033,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 width: def.width,
                 height: def.height,
                 transform: comp.rotation ? `rotate(${comp.rotation}deg)` : undefined,
-                pointerEvents: 'auto',
+                pointerEvents: comp.kind === BB_HALF_KIND ? 'none' : 'auto', // a breadboard's body is on the layer under the wires; only its pins take clicks here
                 cursor: 'grab',
               }}
               onDoubleClick={(e) => {
@@ -1025,8 +1045,9 @@ export const CircuitCanvas: React.FC<Props> = ({
               {/* Component Body */}
               {renderComponentVisual(comp, def, props, state, isSel, peripheralState, telemetry.nodeVoltages, onUpdateCompProp, symbolStyle)}
 
-              {/* Component Pins */}
+              {/* Component Pins. A breadboard's strips are 12 px apart, so its hit boxes are 12 px, not 18: boxes of 18 would overlap and a click next to a strip would pick its neighbour. */}
               {def.pins.map((pin) => {
+                const pinHit = comp.kind === BB_HALF_KIND ? BB_PITCH : 18;
                 const pos = getPinLocalXY(def.width, def.height, pin);
                 const v = telemetry.nodeVoltages[`${comp.id}:${pin.id}`] ?? 0;
                 const worldPt = getPinWorldXY(comp.x, comp.y, def.width, def.height, pin, comp.rotation ?? 0);
@@ -1037,10 +1058,11 @@ export const CircuitCanvas: React.FC<Props> = ({
                     className="pin-hit"
                     style={{
                       position: 'absolute',
-                      left: pos.x - 9,
-                      top: pos.y - 9,
-                      width: 18,
-                      height: 18,
+                      left: pos.x - pinHit / 2,
+                      top: pos.y - pinHit / 2,
+                      width: pinHit,
+                      height: pinHit,
+                      pointerEvents: 'auto',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -1182,6 +1204,7 @@ function renderComponentVisual(
   onUpdateProp: (compId: string, key: string, value: any) => void,
   symbolStyle: SymbolStyle = 'realistic'
 ) {
+  if (comp.kind === BB_HALF_KIND) return null; // drawn on its own layer under the wires (see 'Breadboard bodies')
   const sdkArt = renderSdkArt({ style: symbolStyle, comp, def, props, state, selected: isSel });
   if (sdkArt) return sdkArt;
   if (symbolStyle === 'schematic') {
