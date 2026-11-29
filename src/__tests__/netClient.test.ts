@@ -85,6 +85,14 @@ describe('netClient', () => {
     expect(sent.length).toBe(8);
     expect(c.pending()).toBe(8);
   });
+  it('settling clears the deadline timer (no timer left behind per request)', async () => {
+    const { c } = mk();
+    const p = c.request('https://a.example/', 'GET');
+    expect(vi.getTimerCount()).toBe(1);
+    reply(c, { id: 1, ok: false, code: 'dns' });
+    await p;
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it('ids never repeat', () => {
     const { c, sent } = mk();
     void c.request('https://a.example/', 'GET'); reply(c, { id: 1, ok: false, code: 'dns' });

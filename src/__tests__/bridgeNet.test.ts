@@ -166,6 +166,40 @@ describe('bridge net broker', () => {
     }
     s.destroy();
   });
+  it('a transport that reports aborted is answered revoked (never a success, never a raw aborted code)', async () => {
+    const { b, t: tr } = await start();
+    const { s, q } = await granted(b);
+    s.write(textFrame(netReq(3, `${ORIGIN}/x`)));
+    await tick();
+    tr.calls[0].settle({ ok: false, code: 'aborted', reason: 'a' });
+    expect(await q.next()).toMatchObject({ id: 3, ok: false, code: 'revoked' });
+    s.destroy();
+  });
+  it('a request id already in flight is blocked (no second dispatch, the first still completes)', async () => {
+    const { b, t: tr } = await start();
+    const { s, q } = await granted(b);
+    s.write(textFrame(netReq(4, `${ORIGIN}/a`)));
+    await tick();
+    s.write(textFrame(netReq(4, `${ORIGIN}/b`)));
+    expect(await q.next()).toMatchObject({ id: 4, ok: false, code: 'blocked' });
+    expect(tr.calls.length).toBe(1);
+    tr.calls[0].settle(ok200('first'));
+    expect(await q.next()).toMatchObject({ id: 4, ok: true, status: 200 });
+    s.destroy();
+  });
+  it('a response too big for one frame is refused as blocked and the connection survives', async () => {
+    const { b, t: tr } = await start();
+    const { s, q } = await granted(b);
+    s.write(textFrame(netReq(5, `${ORIGIN}/big`)));
+    await tick();
+    tr.calls[0].settle(ok200('x'.repeat(70000)));
+    expect(await q.next()).toMatchObject({ id: 5, ok: false, code: 'blocked', reason: expect.stringMatching(/too large/) });
+    s.write(textFrame(netReq(6, `${ORIGIN}/small`)));
+    await tick();
+    tr.calls[1].settle(ok200('fine'));
+    expect(await q.next()).toMatchObject({ id: 6, ok: true });
+    s.destroy();
+  });
   it('revokeGrants() aborts the in-flight request, replies revoked once, and drops the late result', async () => {
     const { b, t: tr } = await start();
     const { s, q } = await granted(b);

@@ -26,6 +26,13 @@ describe('GrantBook.snapshot', () => {
     expect(c.snapshot(1000 + 299_999).length).toBe(1);
     expect(c.snapshot(1000 + 300_000)).toEqual([]);
   });
+  it('the method sets in a snapshot are copies: tampering with one never changes what the book allows', () => {
+    const b = new GrantBook();
+    b.grant(O, new Set(['GET'] as const));
+    (b.snapshot(0)[0].methods as Set<string>).add('DELETE');
+    expect(b.isAllowed(O, 'DELETE', 0)).toBe('blocked');
+    expect([...b.snapshot(0)[0].methods]).toEqual(['GET']);
+  });
   it('is frozen and a later grant does not mutate an earlier snapshot', () => {
     const b = new GrantBook();
     b.grant(O, new Set(['GET'] as const));
