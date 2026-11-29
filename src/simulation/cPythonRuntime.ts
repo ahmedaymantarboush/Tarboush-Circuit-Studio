@@ -2404,7 +2404,7 @@ function liftNestedDefs(lines: string[]): string[] {
         for (const o of plans) for (const pl of plans) {
           if (!callsReal(pl, o)) continue;
           const ownO = ownOf(o);
-          for (const c of pl.caps) if (!o.caps.includes(c)) { o.caps.push(c); if (ownO.has(c)) o.alias[c] = `__cap_${o.to}_${c}`; grew = true; }
+          for (const c of pl.caps) if (!o.caps.includes(c)) { o.caps.push(c); if (ownO.has(c)) { let al = `__cap_${o.to}_${c}`; while (lines.some((l) => l.includes(al)) || Object.values(o.alias).includes(al)) al += '_'; o.alias[c] = al; } grew = true; }
         }
       }
       const extraFor = (o: (typeof plans)[number] | undefined, pl: (typeof plans)[number]): string => pl.caps.map((c) => (o ? o.alias[c] ?? c : c)).join(', ');
@@ -2550,10 +2550,39 @@ function transpileMicroPythonToCLike(src: string): string {
       if (!unterminatedString(trimmed)) inSrc = masked.replace(re, (_m, a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`).replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
     }
     // x = A if C else B  /  return A if C else B  ->  the conditional operator; any other use of a conditional expression is named
-    if (!/^(if|elif|else|for|while)\b/.test(trimmed) && /\sif\s.+\selse\s/.test(inSrc)) {
-      const tm = /^((?:[A-Za-z_]\w*\s*=|return)\s*)([^'"]+?)\s+if\s+([^'"]+?)\s+else\s+([^'"]+)$/.exec(inSrc);
-      if (tm && !/\sif\s/.test(tm[2] + tm[4]) && !/lambda/.test(inSrc)) inSrc = `${tm[1]} (${tm[3]}) ? (${tm[2]}) : (${tm[4]})`;
-      else emit('__note("a conditional expression (A if C else B) in this form is not modelled; its value is wrong");');
+    // a conditional expression (A if C else B) becomes the conditional operator, at any nesting depth: balanced parentheses, string literals left alone
+    // (the statement's own top level is converted only for `name = ...` and `return ...`); a form still holding if/else outside strings is named loudly
+    if (!/^else\b/.test(trimmed) && /\sif\s.+\selse\s/.test(inSrc)) {
+      const maskStr = (t: string): string => { let o = ''; for (let k = 0, q = ''; k < t.length; k++) { const c = t[k]; if (q) { o += '\u0001'; if (c === '\\' && k + 1 < t.length) { o += '\u0001'; k++; } else if (c === q) q = ''; } else if (c === '"' || c === "'") { q = c; o += '\u0001'; } else o += c; } return o; };
+      const splitTop = (m: string): number[] => { const cuts: number[] = []; for (let k = 0, d = 0; k < m.length; k++) { const c = m[k]; if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; else if (c === ',' && d === 0) cuts.push(k); } return cuts; };
+      const tern = (e: string, top: boolean): string => {
+        const m = maskStr(e);
+        let e2 = '';
+        for (let i = 0; i < e.length; i++) {
+          if (m[i] !== '(') { e2 += e[i]; continue; }
+          let d = 0, j = i;
+          for (; j < e.length; j++) { if (m[j] === '(') d++; else if (m[j] === ')' && --d === 0) break; }
+          if (j >= e.length) { e2 += e.slice(i); break; }
+          const inner = e.slice(i + 1, j), im = maskStr(inner), cuts = splitTop(im);
+          let from = 0; const parts: string[] = [];
+          for (const c of [...cuts, inner.length]) { parts.push(tern(inner.slice(from, c), true)); from = c + 1; }
+          e2 += '(' + parts.join(',') + ')'; i = j;
+        }
+        if (!top) return e2;
+        const m2 = maskStr(e2);
+        let ifAt = -1, elseAt = -1;
+        for (let k = 0, d = 0; k < m2.length; k++) {
+          const c = m2[k];
+          if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--;
+          else if (d === 0 && /\s/.test(c)) { if (ifAt < 0 && /^\s+if\s/.test(m2.slice(k))) ifAt = k; else if (ifAt >= 0 && elseAt < 0 && /^\s+else\s/.test(m2.slice(k))) elseAt = k; }
+        }
+        if (ifAt < 0 || elseAt < 0) return e2;
+        const X = e2.slice(0, ifAt), C = e2.slice(ifAt, elseAt).replace(/^\s+if\s/, ''), Y = tern(e2.slice(elseAt).replace(/^\s+else\s/, ''), true);
+        return `((${C.trim()}) ? (${X.trim()}) : (${Y.trim()}))`;
+      };
+      // a lambda body (and any header's own top level) is not converted: the line keeps its if/else and is named below
+      if (!/lambda/.test(inSrc)) { const sm = /^((?:[A-Za-z_]\w*\s*=(?!=)|return)\s*)(.*)$/.exec(inSrc); inSrc = sm ? sm[1] + tern(sm[2], true) : tern(inSrc, false); }
+      if (/\sif\s.+\selse\s/.test(maskStr(inSrc))) emit('__note("a conditional expression (A if C else B) in this form is not modelled; its value is wrong");');
     }
     // dict/set literals and tuples are not modelled: say so instead of running them as something else
     if (!/^(for|while|if|elif|else|def|class|import|from)\b/.test(trimmed)) {
