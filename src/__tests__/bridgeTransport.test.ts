@@ -244,6 +244,15 @@ describe('chunked transfer framing', () => {
     expect((r2 as { reason: string }).reason).toContain('chunk');
     srv2.close();
   });
+  it('blocks a chunk missing its trailing CRLF', async () => {
+    const srv = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n4\r\nbodyXX0\r\n\r\n')); });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    const r = await requestOnce('https://a.example.com/crlf', 'GET', { grants: grantsFor('a.example.com'), ...seamFor(port) });
+    expect(r).toMatchObject({ ok: false, code: 'blocked' });
+    expect((r as { reason: string }).reason).toContain('CRLF');
+    srv.close();
+  });
   it('a server that closes mid-chunk is an early close, not a success', async () => {
     const srv = net.createServer((s) => { s.on('data', () => s.end('HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhel')); }); // declares 5, sends 3, closes
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
