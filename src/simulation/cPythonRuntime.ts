@@ -5515,6 +5515,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return this.libcFail('array index read', 'an index outside the array is undefined behaviour in C (real hardware reads whatever is next to the array); 0 was used', 0);
         }
         if (obj instanceof CPtr) return obj.off + idx >= 0 && obj.off + idx < obj.arr.length ? obj.arr[obj.off + idx] : this.libcFail('read through a pointer', 'the index is outside the array the pointer points into (undefined behaviour in C); 0 was used', 0);
+        if (isPyList(obj) && Number.isInteger(idx)) return obj[idx]; // a None element stays None (not 0)
         return obj?.[idx] ?? 0;
       }
       case 'call':
@@ -7037,8 +7038,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     switch (name) {
       // ---- math ----
       case 'abs': return Math.abs(n(0));
-      case 'min': return Math.min(n(0), n(1));
-      case 'max': return Math.max(n(0), n(1));
+      case 'min': return args.length > 2 ? Math.min(...args.map((_, i) => n(i))) : Math.min(n(0), n(1)); // Python min(a, b, c, ...) takes every argument; the Arduino macro takes two
+      case 'max': return args.length > 2 ? Math.max(...args.map((_, i) => n(i))) : Math.max(n(0), n(1));
       case 'sq': return n(0) * n(0);
       case 'round': case 'roundf': return n(0) < 0 ? -Math.round(-n(0)) : Math.round(n(0));
       case 'trunc': case 'truncf': return Math.trunc(n(0));
