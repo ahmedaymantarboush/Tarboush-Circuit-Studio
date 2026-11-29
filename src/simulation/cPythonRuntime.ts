@@ -623,6 +623,8 @@ function tokenizeC(code: string): Token[] {
       tokens.push({ type: 'id', value: id, line });
       continue;
     }
+    const three = code.slice(i, i + 3); // `===` / `!==` are the MicroPython `is` / `is not` (the translator writes them); C has no such operator
+    if (three === '===' || three === '!==') { tokens.push({ type: 'op', value: three, line }); i += 3; continue; }
     const two = code.slice(i, i + 2);
     if (twoCharOps.includes(two)) {
       tokens.push({ type: 'op', value: two, line });
@@ -1393,7 +1395,7 @@ class CParser {
 
   private parseEq(): ExprNode {
     let left = this.parseRel();
-    while (this.peek().value === '==' || this.peek().value === '!=') {
+    while (this.peek().value === '==' || this.peek().value === '!=' || this.peek().value === '===' || this.peek().value === '!==') {
       const op = this.next().value;
       left = { kind: 'bin', op, left, right: this.parseRel() };
     }
@@ -1932,7 +1934,8 @@ function rewriteNotAndChains(line: string): string {
     for (let i = 0; i < t.length; i++) {
       const c = t[i], n = t[i + 1];
       if (c === '\u0004' || c === '\u0005') { r.push({ at: i, len: 1 }); continue; } // `in` / `not in` (see expandIn)
-      if ((c === '=' || c === '!') && n === '=') { r.push({ at: i, len: 2 }); i++; }
+      if ((c === '=' || c === '!') && n === '=' && t[i + 2] === '=') { r.push({ at: i, len: 3 }); i += 2; }
+      else if ((c === '=' || c === '!') && n === '=') { r.push({ at: i, len: 2 }); i++; }
       else if (c === '<' || c === '>') { if (n === c) { i += t[i + 2] === '=' ? 2 : 1; continue; } if (n === '=') { r.push({ at: i, len: 2 }); i++; } else r.push({ at: i, len: 1 }); }
     }
     return r;
@@ -2573,8 +2576,8 @@ function transpileMicroPythonToCLike(src: string): string {
     // keyword mapping touches code only, never the text inside a string literal
     let line = mapOutsideStrings(inSrc, (code) => code
       .replace(/\bNone\b/g, '__None')
-      .replace(/\bis\s+not\b/g, '!=')
-      .replace(/\bis\b/g, '==')
+      .replace(/\bis\s+not\b/g, '!==')
+      .replace(/\bis\b/g, '===')
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
       .replace(/\bnot\s+/g, '\u0002'));
@@ -5302,6 +5305,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.op === '||') return this.truthy(this.evalExpr(expr.left, scope)) || this.truthy(this.evalExpr(expr.right, scope)) ? 1 : 0;
         let l = this.evalExpr(expr.left, scope);
         let r = this.evalExpr(expr.right, scope);
+        if (expr.op === '===' || expr.op === '!==') { // Python `is` / `is not`: a bool is never the int 1 or 0, and a list is only itself
+          const same = typeof l === 'boolean' || typeof r === 'boolean' ? typeof l === typeof r && l === r : Array.isArray(l) || Array.isArray(r) ? l === r : charEq(l, r);
+          return this.pyb((expr.op === '===') === same);
+        }
         if (['<', '<=', '>', '>=', '==', '!='].includes(expr.op)) {
           // usual arithmetic conversions: a signed operand compared with an unsigned one is converted to unsigned
           const u = this.unsignedOperands(expr, l, r, scope);
@@ -6039,6 +6046,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === '__list') { if (args.length > MAX_PY_LIST) return this.listFull('literal', mkList([])); return mkList(args.slice()); }
       if (name === '__listrep') {
         return this.repeatList(args[0] as any[], Number(args[1]));
+      }
+      if ((name === 'max' || name === 'min') && ((args.length === 1 && isPyList(args[0])) || args.length >= 2)) {
+        const items: any[] = args.length === 1 ? args[0] : args;
+        if (items.length && items.some((e: any) => typeof e === 'boolean') && items.every((e: any) => typeof e === 'boolean' || typeof e === 'number')) { // Python keeps the operand itself (max(True, False) is True) and the first of equal ones
+          return items.reduce((a: any, b: any) => (name === 'max' ? Number(b) > Number(a) : Number(b) < Number(a)) ? b : a);
+        }
       }
       if ((name === 'max' || name === 'min') && args.length === 1 && isPyList(args[0])) {
         const l = args[0];

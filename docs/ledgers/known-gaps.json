@@ -585,12 +585,12 @@
     {
       "id": "fw-mpy-bool-identity-and-members",
       "area": "firmware",
-      "summary": "MicroPython `is` compares by value, so `True is 1` is true here and false in Python; `True.real` prints 0 (Python 1); max() and min() of bools return the number, not True/False. Mixed-type operations that raise TypeError in Python are silent here: `\"abc\" < True` and `\"abc\" < 5` print False, `True in \"abc\"` prints False.",
+      "summary": "MicroPython `True.real` prints 0 (Python 1); `is` on two numbers or two texts compares by value (`1 is 1.0` is true here, false in Python). Mixed-type operations that raise TypeError in Python are silent here: `\"abc\" < True` and `\"abc\" < 5` print False, `True in \"abc\"` prints False. (`True is 1`, list identity and max/min of bools now match python3: tests in src/__tests__/mpyBoolIdent.test.ts.)",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model `is` for bool versus int and attribute access on a bool, or keep as a named limit.",
+      "nextStep": "Model attribute access on a bool and the TypeError for a text-versus-number comparison, or keep as a named limit.",
       "added": "2026-11-28"
     },
     {
