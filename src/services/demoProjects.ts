@@ -307,8 +307,8 @@ void app_main(void) {
         ],
       },
       components: [
-        { id: 'r-m5', kind: 'resistor', x: 390, y: 120, label: 'R1', props: { resistance: 220 } },
-        { id: 'd-m5', kind: 'led-orange', x: 520, y: 115, label: 'M5_LED', props: { color: '#f97316' } },
+        { id: 'r-m5', kind: 'resistor', x: 510, y: 120, label: 'R1', props: { resistance: 220 } },
+        { id: 'd-m5', kind: 'led-orange', x: 650, y: 115, label: 'M5_LED', props: { color: '#f97316' } },
       ],
       wires: [
         { id: 'w-m5-1', from: { nodeId: 'm5-core', pinId: 'GPIO2' }, to: { nodeId: 'r-m5', pinId: 'A' }, color: '#f97316', signalType: 'digital' },

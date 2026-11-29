@@ -837,6 +837,17 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Make max and min handle text and lists of lists, with python3-checked tests.",
       "added": "2026-11-29"
+    },
+    {
+      "id": "board-width-saved-project-overlap",
+      "area": "canvas",
+      "summary": "Board cards got wider when pin labels went to 11px (boardCardWidth: 53 of 68 boards, up to 326px for the STM32F407 Discovery). A project saved before that, with a part or another board placed close to the right of a board, can now have that part under the wider card. Nothing moves automatically. The bundled demos are checked by demoNoOverlap.test.ts (one was fixed: m5stack-core-espidf); user projects are not. Pin labels longer than 16 characters are cut with an ellipsis on the card; the hover tip shows the whole label.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/board-width-overlap-2026-11-29.md",
+      "nextStep": "On open, if a part or board now overlaps a board card that was clear at the old width, offer to nudge it right by the width difference (with a notice), or show a one-line overlap warning; add a test over a saved project fixture.",
+      "added": "2026-11-29"
     }
   ]
 }
