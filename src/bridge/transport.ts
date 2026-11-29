@@ -171,7 +171,7 @@ export async function requestOnce(url: string, method: NetMethod, opts: Transpor
       const finishBody = () => { endedSeen = true; if (decoder) decoder.end(); else succeed(); }; // decoder 'end'/'error' settles from here
       const onBody = (d: Buffer) => { if (decoder) decoder.write(d); else onDecoded(d); };
       // Chunked de-framing (RFC 9112 7.1): size line, data + trailing CRLF, terminal chunk + trailers.
-      let cbuf = Buffer.alloc(0);
+      let cbuf: Buffer = Buffer.alloc(0);
       let cstate: 'size' | 'data' | 'trailers' | 'done' = 'size';
       let csize = 0;
       const feedChunked = (d: Buffer): void => {
