@@ -200,6 +200,20 @@ describe('bridge net broker', () => {
     expect(await q.next()).toMatchObject({ id: 6, ok: true });
     s.destroy();
   });
+  it('the size cap counts BYTES of the whole frame: a non-ASCII header that is small in characters but big in UTF-8 is refused, connection survives', async () => {
+    const { b, t: tr } = await start();
+    const { s, q } = await granted(b);
+    s.write(textFrame(netReq(8, `${ORIGIN}/wide`)));
+    await tick();
+    // 16000 'é' = 16000 chars but 32000 bytes; body 32000 bytes -> base64 ~42667: ~58.7K chars (passes a char check), ~75K bytes.
+    tr.calls[0].settle({ ok: true, status: 200, headers: { 'x-wide': 'é'.repeat(16000) }, body: Buffer.alloc(32000, 0x61) });
+    expect(await q.next()).toMatchObject({ id: 8, ok: false, code: 'blocked', reason: expect.stringMatching(/too large/) });
+    s.write(textFrame(netReq(9, `${ORIGIN}/after`)));
+    await tick();
+    tr.calls[1].settle(ok200('still alive'));
+    expect(await q.next()).toMatchObject({ id: 9, ok: true });
+    s.destroy();
+  });
   it('revokeGrants() aborts the in-flight request, replies revoked once, and drops the late result', async () => {
     const { b, t: tr } = await start();
     const { s, q } = await granted(b);
