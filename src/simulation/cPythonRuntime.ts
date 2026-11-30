@@ -2925,7 +2925,8 @@ function transpileMicroPythonToCLike(src: string): string {
       if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop body does not run correctly");');
     }
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
-    for (let at = pyBlankText(line).indexOf('lambda '); at >= 0 && /(^|[^\w])lambda /.test(pyBlankText(line)); at = pyBlankText(line).indexOf('lambda ')) { // searched in the text-masked line: a string that holds "lambda x:" is not a lambda
+    const lamAt = (t: string): number => { const m = /(?<!\w)lambda(?=[\s:])/.exec(pyBlankText(t)); return m ? m.index : -1; }; // `lambda x:` and `lambda:` (no parameter)
+    for (let at = lamAt(line); at >= 0; at = lamAt(line)) { // searched in the text-masked line: a string that holds "lambda x:" is not a lambda
       const colon = pyBlankText(line).indexOf(':', at);
       if (colon < 0) break;
       const params = pySplitTopLevel(line.slice(at + 7, colon)).map((p) => p.trim()).filter(Boolean).map((p) => `auto ${p}`).join(', ');
@@ -2948,7 +2949,8 @@ function transpileMicroPythonToCLike(src: string): string {
       const outer = defVars.length ? defVars[defVars.length - 1] : undefined;
       const used = outer ? [...new Set(body.replace(/(["']).*?\1/g, '').match(/(?<![\w.])[A-Za-z_]\w*/g) ?? [])].filter((w) => !own.has(w) && (outer.params.has(w) || outer.locals.has(w))) : [];
       const note = used.length ? `__note("a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0");` : '';
-      lams.push(`void ${name}(${params}) { ${note} return ${body}; }`);
+      const nestedNote = lamAt(body) >= 0 ? '__note("a lambda inside a lambda is not modelled; the inner one is not run correctly");' : '';
+      lams.push(`void ${name}(${params}) { ${note}${nestedNote} return ${body}; }`);
       line = asg && whole ? [line.slice(0, asg.index).trim(), line.slice(end).replace(/^\s*;\s*/, '').trim()].filter(Boolean).join('; ') : line.slice(0, at) + name + line.slice(end);
       if (!line) break;
     }
