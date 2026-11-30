@@ -82,7 +82,7 @@ describe('a fallback value never turns into a halt', () => {
     "x = sorted([2, 1])\nassert x[0] == 1\nprint('ok')",
     "n = ord('a')\nprint(100 // n)\nprint('ok')",
     "l = [1, 2]\nn = len(sorted(l))\nprint(10 // n)\nprint('ok')",
-    "p = Pin(2, Pin.IN)\nassert p.value() in [0, 1]\nprint('ok')",
+    "assert len([1]) in (1, 2)\nprint('ok')", // a tuple on the right of in is not modelled (named); a call on the left is now computed
     "x = 1\nassert x if x else 1\nprint('ok')",
     "assert 5 if False else 1\nprint('ok')",
     "assert 5 if False else 1, 'm'\nprint('ok')",
