@@ -2695,6 +2695,31 @@ function transpileMicroPythonToCLike(src: string): string {
   const out: string[] = [];
   const pyDefNames = new Set<string>(lines.map((l) => /^\s*def\s+([A-Za-z_]\w*)/.exec(l)?.[1]).filter((x): x is string => !!x));
   for (const l of lines) { const mm = /^\s*def\s+\w+?__m_(\w+)/.exec(l); if (mm) pyDefNames.add(mm[1]); const cm = /^__class\("(\w+)"/.exec(l); if (cm) pyDefNames.add(cm[1]); } // methods and constructors take part in the keyword-argument note
+  // names that are only ever a def or a lambda: bound as one, never assigned, a parameter, a loop variable or an `as` target elsewhere, and not a method (`Cls__m_name`) or class name
+  const fnOnly = new Set<string>();
+  {
+    const fnBind = new Map<string, number>(); const otherBind = new Set<string>();
+    const idents = (t: string): string[] => t.match(/[A-Za-z_]\w*/g) ?? [];
+    for (const l of lines) {
+      const b = pyBlankText(l);
+      const dm = /^\s*def\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/.exec(b);
+      if (dm) { if (!dm[1].includes('__m_')) fnBind.set(dm[1], (fnBind.get(dm[1]) ?? 0) + 1); for (const w of idents(dm[2])) otherBind.add(w); }
+      for (const seg of b.split(';')) {
+        const am = /^\s*([A-Za-z_][\w\s,.\[\]]*?)\s*(?:[-+*/%&|^@]|\/\/|>>|<<|\*\*)?=(?!=)\s*(.*)$/.exec(seg);
+        if (am && !/^\s*def\s/.test(seg)) {
+          const lamR = /^lambda(?=[\s:])/.test(am[2].trim()) && /^[A-Za-z_]\w*$/.test(am[1].trim());
+          if (lamR) fnBind.set(am[1].trim(), (fnBind.get(am[1].trim()) ?? 0) + 1); else for (const w of idents(am[1])) otherBind.add(w);
+        }
+      }
+      for (const m of b.matchAll(/(?<![\w.])lambda\s+([^:]*):/g)) for (const w of idents(m[1])) otherBind.add(w);
+      const fm = /^\s*for\s+(.+?)\s+in\s/.exec(b); if (fm) for (const w of idents(fm[1])) otherBind.add(w);
+      for (const m of b.matchAll(/\bas\s+([A-Za-z_]\w*)/g)) otherBind.add(m[1]);
+      const gm = /^\s*(?:global|nonlocal)\s+(.+)$/.exec(b); if (gm) for (const w of idents(gm[1])) otherBind.add(w);
+      const im = /^\s*(?:import|from)\s/.exec(b); if (im) for (const w of idents(b)) otherBind.add(w);
+      const cm = /^__class\("(\w+)"/.exec(l); if (cm) otherBind.add(cm[1]);
+    }
+    for (const [n, c] of fnBind) if (c >= 1 && !otherBind.has(n)) fnOnly.add(n);
+  }
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
   const allDefLocals = new Set<string>(); // every name assigned inside any def
   const modAssigned = new Set<string>(); // names bound at module level
@@ -2956,6 +2981,10 @@ function transpileMicroPythonToCLike(src: string): string {
       if (!line) break;
     }
 
+    { // print(f) of a function (a def or a lambda) prints 0 here; python3 prints <function ...>
+      const pfs = [...pyBlankText(line).matchAll(/(?:^|;)\s*print\(\s*([A-Za-z_]\w*)\s*\)\s*(?=;|$)/g)];
+      if (pfs.some((pf) => fnOnly.has(pf[1]))) emit('__note("printing a function object is not modelled; it prints 0, python3 prints <function ...>");');
+    }
     if (line.startsWith('def ')) {
       const m = /^def\s+([A-Za-z_]\w*)\(([^)]*)\)\s*(?:->\s*[\w.\[\], ]+)?:$/.exec(line);
       if (m) {
