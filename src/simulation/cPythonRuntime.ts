@@ -2834,7 +2834,7 @@ function transpileMicroPythonToCLike(src: string): string {
           .split(',')
           .map((p) => p.trim())
           .filter(Boolean)
-          .map((p) => `int ${p}`)
+          .map((p) => `auto ${p}`)
           .join(', ');
         defDepth++;
         defVars.push({ params: new Set(m[2].split(',').map((p) => p.trim().replace(/[=:].*$/, '').replace(/^&/, '').trim()).filter(Boolean)), locals: new Set() });
@@ -5479,7 +5479,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     fn.params.forEach((p, idx) => {
       if (fn.pptr?.[idx]) local.declare(`\u0000ptr:${p}`, true);
       const k = fn.ptypes?.[idx];
-      const bound = this.languageMode === 'micropython' && args[idx] instanceof CChar && k !== 'c' ? args[idx] : this.ck(k, args[idx] ?? 0); // one-character text stays text (a Python def has no char type)
+      const bound = this.languageMode === 'micropython' && (args[idx] === undefined || (args[idx] instanceof CChar && k !== 'c')) ? args[idx] : this.ck(k, args[idx] ?? 0); /* None and one-character text keep their value */ // one-character text stays text (a Python def has no char type)
       local.declare(p, fn.pref?.[idx] && bound !== null && typeof bound === 'object' && !(bound instanceof CChar) ? bound : cloneStruct(bound)); // a reference to a struct/array shares the caller's object
       if (k === 'c') local.declare(`\u0000char:${p}`, true);
       if (k !== undefined) local.declare(`\u0000ty:${p}`, k === 'f' ? 'f' : 'i');

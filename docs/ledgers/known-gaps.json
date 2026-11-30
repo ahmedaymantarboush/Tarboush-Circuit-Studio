@@ -960,6 +960,30 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Rewrite a tuple assignment to a temporary tuple (evaluate the right side first, then assign each target), or put a loud note on every tuple-target assignment that is not a plain name list.",
       "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-def-param-float-truncated",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a def parameter was typed int, so a float argument was cut to an integer: f(2.5, 2) gave 4 (python 5.0) and a one-argument return of 1.5 gave 1. Found by QA1 on the classes branch.",
+      "severity": "medium",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "Parameters of a MicroPython def are now untyped, so a float keeps its value. A whole-number float result still prints without .0 (the existing float-print note). Tests in src/__tests__/mpyDefParams.test.ts, values from python3."
+    },
+    {
+      "id": "fw-mpy-def-param-none-becomes-zero",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation None passed to a def parameter became 0, so `v is None` was false inside the def. Found by QA1 on the classes branch.",
+      "severity": "medium",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "bindParams keeps an undefined (None) argument for MicroPython. Test in src/__tests__/mpyDefParams.test.ts."
     }
   ]
 }
