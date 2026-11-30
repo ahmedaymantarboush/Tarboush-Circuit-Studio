@@ -2694,6 +2694,7 @@ function transpileMicroPythonToCLike(src: string): string {
   const out: string[] = [];
   const pyDefNames = new Set<string>(lines.map((l) => /^\s*def\s+([A-Za-z_]\w*)/.exec(l)?.[1]).filter((x): x is string => !!x));
   for (const l of lines) { const mm = /^\s*def\s+\w+?__m_(\w+)/.exec(l); if (mm) pyDefNames.add(mm[1]); const cm = /^__class\("(\w+)"/.exec(l); if (cm) pyDefNames.add(cm[1]); } // methods and constructors take part in the keyword-argument note
+  const lamNames = new Set<string>(); // names of hoisted lambdas
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
   const allDefLocals = new Set<string>(); // every name assigned inside any def
   const modAssigned = new Set<string>(); // names bound at module level
@@ -2950,11 +2951,16 @@ function transpileMicroPythonToCLike(src: string): string {
       const used = outer ? [...new Set(body.replace(/(["']).*?\1/g, '').match(/(?<![\w.])[A-Za-z_]\w*/g) ?? [])].filter((w) => !own.has(w) && (outer.params.has(w) || outer.locals.has(w))) : [];
       const note = used.length ? `__note("a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0");` : '';
       const nestedNote = lamAt(body) >= 0 ? '__note("a lambda inside a lambda is not modelled; the inner one is not run correctly");' : '';
+      lamNames.add(name);
       lams.push(`void ${name}(${params}) { ${note}${nestedNote} return ${body}; }`);
       line = asg && whole ? [line.slice(0, asg.index).trim(), line.slice(end).replace(/^\s*;\s*/, '').trim()].filter(Boolean).join('; ') : line.slice(0, at) + name + line.slice(end);
       if (!line) break;
     }
 
+    { // print(f) of a function (a def or a lambda) prints 0 here; python3 prints <function ...>
+      const pf = /^print\(\s*([A-Za-z_]\w*)\s*\)$/.exec(line);
+      if (pf && (lamNames.has(pf[1]) || pyDefNames.has(pf[1]))) emit('__note("printing a function object is not modelled; it prints 0, python3 prints <function ...>");');
+    }
     if (line.startsWith('def ')) {
       const m = /^def\s+([A-Za-z_]\w*)\(([^)]*)\)\s*(?:->\s*[\w.\[\], ]+)?:$/.exec(line);
       if (m) {

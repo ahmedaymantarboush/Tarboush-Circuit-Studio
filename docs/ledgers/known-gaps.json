@@ -1126,14 +1126,14 @@
       "added": "2026-11-30"
     },
     {
-      "id": "fw-mpy-print-lambda-zero",
+      "id": "fw-mpy-print-function-zero-loud",
       "area": "firmware",
-      "summary": "A MicroPython `print(f)` of a lambda prints 0 where python3 prints `<function <lambda>>`. A function object is not a printable value.",
+      "summary": "A MicroPython `print(f)` of a lambda or a def (python3 prints `<function <lambda> at 0x...>` or `<function g at 0x...>`, the address varies) prints 0. It now carries the note that printing a function object is not modelled (src/__tests__/mpyPrintFunction.test.ts). Only the plain `print(NAME)` form is noted.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "nextStep": "Model the form, with python3-checked tests, or leave it as a loud note.",
       "added": "2026-11-30"
     },
     {
@@ -1156,6 +1156,17 @@
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Model the form with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-inner-def-value-in-print-if-for-silent",
+      "area": "firmware",
+      "summary": "A MicroPython inner def with no parameter used as a value in `print(g)`, `if g:`, `for fn in [g]:` or `sorted([3, 1, 2], key=g)` inside the def around it prints 5 (the def's own return value) with no notice, because the def is not lifted and its body runs in place where it is defined (`def f(): def g(): return 5; print(g); return 1` prints 5, python3 prints the function then 1). Probed on develop b9dc2488; python3 gives the function, 2 for the `if`, and 5 then 1 for the `for`, and a TypeError for the sorted key.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Hoist an unlifted inner def as its own function and pass it the outer variables it reads (the same redesign as the stored-never-called row), with python3-checked tests.",
       "added": "2026-11-30"
     }
   ]
