@@ -50,4 +50,8 @@ describe('in with a computed left operand', () => {
   it('a list is not in a list of a longer list', () => IS('a = [[1, 2]]\nb = [[1]]\nprint([1] in a, [1, 2] in b)', ['False False']));
   it('a bool in text raises TypeError', () => { const r = run('print(True in "abc")'); expect(r.out.join('|')).not.toMatch(/False/); expect(r.notices.join('|')).toMatch(/TypeError|requires string/); });
   it('text in a one-character text', () => IS('c = "a"\nprint("a" in c, "b" in c)', ['True False']));
+  // an in-chain as the FIRST item of call arguments or a list literal no longer drops the items after it
+  it('a chain first in print arguments keeps the rest', () => IS('print(1 in [1] in [True], 5)\nprint(1 in [1] in [[1]], 5)', ['False 5', 'True 5']));
+  it('a chain first in a list literal keeps the rest', () => IS('a = [1]\nprint([1 in a in [a], 5])\nprint([1 in [1] in [True], 5])', ['[True, 5]', '[False, 5]']));
+  it('a chain in the middle and last of print arguments', () => IS('a = [1]\nprint(5, 1 in a in [a], 1 in a in [a])', ['5 True True']));
 });

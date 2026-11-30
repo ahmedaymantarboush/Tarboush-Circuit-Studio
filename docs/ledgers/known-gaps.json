@@ -778,11 +778,12 @@
       "area": "firmware",
       "summary": "A MicroPython chain of two `in` operators as the FIRST item of a list literal, a tuple or call arguments drops the items after it (`print(1 in [1] in [[1]], 5)` prints True and drops 5; Python prints True 5; the list form `print([1 in [1] in [[1]], 5])` prints [True], Python prints [True, 5]). A plain comparison chain first, or an in-chain that is not first, is correct. Found by QA2; pre-existing.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Find why the list-literal rewrite stops at a first element that is an in-chain, and fix it, with python3-checked tests.",
-      "added": "2026-11-29"
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "An in-chain as the first item of call arguments or a list literal keeps the items after it: `print(1 in [1] in [[1]], 5)` prints True 5 and `print([1 in a in [a], 5])` prints [True, 5], as python3. The drop came from the second `in` of the chain being left as a word; it is now a chain operator (src/__tests__/mpyInOperand.test.ts)."
     },
     {
       "id": "fw-mpy-assert-does-not-raise",
