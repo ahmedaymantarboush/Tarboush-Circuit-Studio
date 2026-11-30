@@ -98,9 +98,9 @@ describe('a fallback value never turns into a halt', () => {
     expect(r.out.join('|')).not.toMatch(/Traceback/);
     expect(r.notices.length).toBeGreaterThan(0);
   });
-  it('any Sim notice, from whichever path, stops later errors from being judged', () => {
-    const r = run("x = PB11\nassert 1 == 2\nprint('after')");
-    expect(r.out).toEqual(['after']);
+  it('a value the simulator could not compute is never judged: an assert on it is skipped, an unrelated one still halts', () => {
+    expect(run("x = PB11\nassert x == 2\nprint('after')").out).toEqual(['after']);
+    expect(run("x = PB11\nassert 1 == 2\nprint('after')").out.join('|')).toMatch(/AssertionError/);
   });
   it('an except-clause note alone does not, so a real error after it still halts', () => {
     expect(run("try:\n    print(1)\nexcept KeyError:\n    print(2)\nassert 1 == 2").out.join('|')).toMatch(/AssertionError/);
