@@ -1053,6 +1053,39 @@
       "nextStep": "None.",
       "added": "2026-11-30",
       "closedReason": "bindParams keeps an undefined (None) argument for MicroPython. Test in src/__tests__/mpyDefParams.test.ts."
+    },
+    {
+      "id": "fw-mpy-lambda-tuple-default-silent",
+      "area": "firmware",
+      "summary": "A MicroPython lambda whose default is a tuple (`f = lambda x, y=(1, 2): x + y[0]; print(f(5))`) prints 0 where python3 prints 6, with no notice. A text default holding a comma (`y=\"a,b\"`) is correct.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-max-key-lambda-nan",
+      "area": "firmware",
+      "summary": "A MicroPython `max(list, key=lambda v: -v)` (or min) prints NaN where python3 prints the element (1 for `max([1,3,2], key=lambda v: -v)`). The key argument is not modelled.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-print-lambda-zero",
+      "area": "firmware",
+      "summary": "A MicroPython `print(f)` of a lambda prints 0 where python3 prints `<function <lambda>>`. A function object is not a printable value.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
     }
   ]
 }
