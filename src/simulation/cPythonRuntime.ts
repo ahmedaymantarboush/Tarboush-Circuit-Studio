@@ -2373,6 +2373,60 @@ function pyBlankText(l: string): string {
   return o;
 }
 
+/** The top-level plain `=` of a statement (not ==, <=, >=, !=, +=, :=, and not inside brackets or text): the left and right sides, or undefined. */
+function splitPlainAssign(line: string): { lhs: string; rhs: string; at: number } | undefined {
+  const m = pyBlankText(line);
+  let d = 0;
+  for (let i = 0; i < m.length; i++) {
+    const c = m[i];
+    if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--;
+    else if (c === '=' && d === 0 && m[i + 1] !== '=' && !'=<>!+-*/%&|^:@'.includes(m[i - 1] ?? ' ')) return { lhs: line.slice(0, i), rhs: line.slice(i + 1), at: i };
+  }
+  return undefined;
+}
+/** Split at top-level commas (outside brackets and text). */
+function splitTopCommas(text: string): string[] {
+  const m = pyBlankText(text);
+  const out: string[] = [];
+  let d = 0, from = 0;
+  for (let i = 0; i < m.length; i++) {
+    const c = m[i];
+    if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--;
+    else if (c === ',' && d === 0) { out.push(text.slice(from, i)); from = i + 1; }
+  }
+  out.push(text.slice(from));
+  return out;
+}
+/** `a, b = b, a` and `l[i], l[j] = l[j], l[i]` with as many values as targets: every value is computed first, then each target is set in order (python's rule), through temporaries. Any other tuple form is left for the loud note. */
+function expandTupleAssign(lines: string[]): string[] {
+  const out: string[] = [];
+  const okTarget = (x: string): boolean => /^[A-Za-z_][\w]*(?:\.[A-Za-z_]\w*|\[[^\[\]]*\])*$/.test(x.trim());
+  /** The temporaries form of one statement, or undefined when it is not a tuple assignment this can run. */
+  const expand = (t: string, ind: string): string[] | undefined => {
+    const sp = splitPlainAssign(t);
+    if (!sp) return undefined;
+    const targets = splitTopCommas(sp.lhs.trim());
+    const values = splitTopCommas(sp.rhs.trim());
+    if (targets.length < 2 || targets.length !== values.length || !targets.every(okTarget) || values.some((v) => v.trim() === '' || /^\*/.test(v.trim())) || splitPlainAssign(sp.rhs) !== undefined) return undefined;
+    return [...values.map((v, k) => `${ind}__tp${k} = ${v.trim()}`), ...targets.map((tg, k) => `${ind}${tg.trim()} = __tp${k}`)];
+  };
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) { out.push(line); continue; }
+    const ind = line.slice(0, line.search(/\S/));
+    // `a, b = b, a; print(a)`: each statement between top-level semicolons is looked at on its own
+    const m = pyBlankText(t);
+    const cuts: number[] = [];
+    { let d = 0; for (let i = 0; i < m.length; i++) { const c = m[i]; if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; else if (c === ';' && d === 0) cuts.push(i); } }
+    const parts: string[] = []; { let from = 0; for (const c of cuts) { parts.push(t.slice(from, c)); from = c + 1; } parts.push(t.slice(from)); }
+    const stmts = parts.map((x) => x.trim()).filter(Boolean);
+    const expanded = stmts.map((x) => expand(x, ind));
+    if (!expanded.some(Boolean)) { out.push(line); continue; }
+    stmts.forEach((x, k) => { for (const l of expanded[k] ?? [ind + x]) out.push(l); });
+  }
+  return out;
+}
+
 /** Rewrite calls `name(args)` into `to(args, extra)`; false when `name` is used any other way (so the caller leaves the code alone). */
 function pyRewriteCalls(line: string, name: string, to: string, extra: string): string | false {
   const blank = pyBlankText(line);
@@ -2571,7 +2625,7 @@ function liftNestedDefs(lines: string[]): string[] {
 }
 
 function transpileMicroPythonToCLike(src: string): string {
-  const lines = liftNestedDefs(flattenClasses(splitOneLineBlocks(joinContinuationLines(src.replace(/\r\n/g, '\n').split('\n')))));
+  const lines = expandTupleAssign(liftNestedDefs(flattenClasses(splitOneLineBlocks(joinContinuationLines(src.replace(/\r\n/g, '\n').split('\n'))))));
   const out: string[] = [];
   const pyDefNames = new Set<string>(lines.map((l) => /^\s*def\s+([A-Za-z_]\w*)/.exec(l)?.[1]).filter((x): x is string => !!x));
   for (const l of lines) { const mm = /^\s*def\s+\w+?__m_(\w+)/.exec(l); if (mm) pyDefNames.add(mm[1]); const cm = /^__class\("(\w+)"/.exec(l); if (cm) pyDefNames.add(cm[1]); } // methods and constructors take part in the keyword-argument note
@@ -2742,7 +2796,8 @@ function transpileMicroPythonToCLike(src: string): string {
         return false;
       };
       const parenTuple = tupleGroup(code);
-      if ((am && (am[1].includes(',') || topComma(am[2], 0))) || (rm && topComma(rm[1], 0)) || parenTuple) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
+      const pa = splitPlainAssign(code);
+      if ((am && (am[1].includes(',') || topComma(am[2], 0))) || (pa && (topComma(pa.lhs, 0) || topComma(pa.rhs, 0))) || (rm && topComma(rm[1], 0)) || parenTuple) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
     }
     // a comprehension or generator is not modelled
     if (!/^for\b/.test(trimmed)) {
@@ -5789,6 +5844,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (this.languageMode === 'micropython' && (isPyList(l) || isPyList(r)) && !['&&', '||'].includes(expr.op)) return this.listOp(expr.op, l, r);
         if (this.languageMode === 'micropython' && ['+', '-', '*', '/', '%', '@', '$', '<<', '>>'].includes(expr.op)) {
           const pr = this.pyArith(expr.op, l, r);
+          // a float operand (written as a float) makes // and % give a float: a whole-number result would print without the .0 MicroPython shows
+          if (pr && (expr.op === '@' || expr.op === '%') && typeof pr.v === 'number' && Number.isInteger(pr.v) && (this.isFloatExpr(expr.left, scope) || this.isFloatExpr(expr.right, scope))) this.libcFail('float-print', `a float result of ${expr.op === '@' ? '//' : '%'} that is a whole number is shown without the ".0" MicroPython prints`, 0);
           if (pr) return pr.v;
         }
         if (expr.op === '+' || expr.op === '-') {

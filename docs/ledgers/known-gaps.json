@@ -955,10 +955,22 @@
       "area": "firmware",
       "summary": "In the MicroPython simulation, a tuple assignment between list elements (l[0], l[1] = l[1], l[0]) is not modelled as a swap: the elements are not exchanged and no notice is shown. Found by QA2 on the classes branch; the form is older than classes.",
       "severity": "medium",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "A tuple assignment with as many values as targets (names, list elements, attributes) now runs as python does: all values first, then each target in order. Other tuple forms (a call or list on the right, a count mismatch, a starred or parenthesised target, a chained assignment) stay a loud note; a left side with brackets is now noted too (it was silent). Tests in src/__tests__/mpyTupleAssign.test.ts, values from python3."
+    },
+    {
+      "id": "fw-mpy-float-whole-number-silent",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation floats and ints are not told apart in a variable, so a whole-number float result prints without the .0 python shows, with no notice, unless a float literal is written in the same expression and the operator is / // or % (those are noted). Examples: x = 7.0; print(x // 2) prints 3 (python 3.0); print(7.0 * 2) prints 14 (python 14.0); a float passed to a def and multiplied prints as an int. Found by QA1 (7.0 // 2, 7 // 2.0). The // and % notice counts as a fallback notice, so it also stops later errors from being judged (program-wide until the by-name tracking in fw-mpy-errors-not-raised-after-any-sim-notice lands, then only for statements that use the value).",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Rewrite a tuple assignment to a temporary tuple (evaluate the right side first, then assign each target), or put a loud note on every tuple-target assignment that is not a plain name list.",
+      "nextStep": "Carry a float flag on values (a boxed float for results of / and float literals) so print can add .0, or note every print of a whole number whose expression touched a float; measure the frame-speed cost first.",
       "added": "2026-11-30"
     },
     {
