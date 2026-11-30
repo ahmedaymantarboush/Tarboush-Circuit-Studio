@@ -1137,14 +1137,14 @@
       "added": "2026-11-30"
     },
     {
-      "id": "fw-mpy-iife-lambda-calls-inner-def-silent",
+      "id": "fw-mpy-iife-lambda-reads-def-variable-loud",
       "area": "firmware",
-      "summary": "A MicroPython lambda called in place that calls an inner def with a parameter (`def f(n): def g(x): return x + n; return (lambda: g(n))()`, f(1)) prints 0 where python3 prints 2, with no notice. The lambda is hoisted and does not see the inner def it calls.",
-      "severity": "high",
+      "summary": "A MicroPython lambda called where it is written that reads a variable of the def around it (`def f(n): return (lambda: n + 1)()`, f(1); or one that calls an inner def with an outer variable, `return (lambda: g(n))()`) gives a wrong value (1 and 0 where python3 gives 2). It is named loudly: a lambda uses n from the function around it, closures are not modelled (src/__tests__/mpyLambdaIife.test.ts). A lambda with no parameter (`lambda: 7`) was not recognised as a lambda at all (the call printed 0 with a notice); it is now hoisted like any other, and `(lambda: 3)()`, `f = lambda: 7` and `(lambda a: a + 1)(4)` match python3. Known false notice, pre-existing: `(lambda a, b: a * b)(2, 5)` gives the right value 10 but the line also gets the tuple notice.",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model the form with python3-checked tests, or make it a loud Sim notice.",
+      "nextStep": "Pass the def's variables to a hoisted lambda (closures), with python3-checked tests.",
       "added": "2026-11-30"
     },
     {

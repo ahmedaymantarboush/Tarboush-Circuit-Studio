@@ -2925,7 +2925,8 @@ function transpileMicroPythonToCLike(src: string): string {
       if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop body does not run correctly");');
     }
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
-    for (let at = pyBlankText(line).indexOf('lambda '); at >= 0 && /(^|[^\w])lambda /.test(pyBlankText(line)); at = pyBlankText(line).indexOf('lambda ')) { // searched in the text-masked line: a string that holds "lambda x:" is not a lambda
+    const lamAt = (t: string): number => { const m = /(?<!\w)lambda(?=[\s:])/.exec(pyBlankText(t)); return m ? m.index : -1; }; // `lambda x:` and `lambda:` (no parameter)
+    for (let at = lamAt(line); at >= 0; at = lamAt(line)) { // searched in the text-masked line: a string that holds "lambda x:" is not a lambda
       const colon = pyBlankText(line).indexOf(':', at);
       if (colon < 0) break;
       const params = pySplitTopLevel(line.slice(at + 7, colon)).map((p) => p.trim()).filter(Boolean).map((p) => `auto ${p}`).join(', ');

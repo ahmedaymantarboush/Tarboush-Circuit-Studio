@@ -1,0 +1,29 @@
+// MicroPython: a lambda with no parameter (`lambda: 7`) and a lambda called where it is written (`(lambda: 3)()`).
+// Expected values are from python3 running the same lines. A lambda that reads a variable of the def around it is named loudly (closures are not modelled).
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(body: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `${body}\n` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 4; i++) e.step(20);
+  const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' ' + String(x.detail ?? '')).join('|');
+  return { out, notices };
+}
+const OK = (src: string, want: string[]) => { const r = run(src); expect(r.out).toEqual(want); expect(r.notices).toBe(''); };
+const CLOSURE = /a lambda uses n from the function around it/;
+
+describe('a lambda with no parameter, and a lambda called in place', () => {
+  it('f = lambda: 7', () => OK('f = lambda: 7\nprint(f())', ['7']));
+  it('(lambda: 3)()', () => OK('print((lambda: 3)())', ['3']));
+  it('two in one expression', () => OK('print((lambda: 1)() + (lambda: 2)())', ['3']));
+  it('one parameter, called in place', () => OK('x = (lambda a: a + 1)(4)\nprint(x)', ['5']));
+  it('two parameters, called in place: the value is right (the line also gets a tuple notice, a known false notice)', () => expect(run('print((lambda a, b: a * b)(2, 5))').out).toEqual(['10']));
+  it('in a def, no outer variable', () => OK('def f():\n    return (lambda: 4)()\nprint(f())', ['4']));
+  it('text holding lambda: is printed', () => OK('print("lambda: x", 1)', ['lambda: x 1']));
+  it('a name that ends in lambda is not a lambda', () => OK('mylambda = 3\nprint(mylambda)', ['3']));
+  it('a lambda reading a variable of the def around it is named loudly (python3: 2)', () => expect(run('def f(n):\n    return (lambda: n + 1)()\nprint(f(1))').notices).toMatch(CLOSURE));
+  it('an in-place lambda calling an inner def that needs an outer variable is named loudly (python3: 2)', () => expect(run('def f(n):\n    def g(x):\n        return x + n\n    return (lambda: g(n))()\nprint(f(1))').notices).toMatch(CLOSURE));
+});
