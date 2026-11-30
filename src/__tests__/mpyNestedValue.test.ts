@@ -27,3 +27,20 @@ describe('a def inside a def used as a value', () => {
   it('an inner def with no parameter used as a value is right (2), no note', () => { const r = run('def f(n):\n    def g():\n        return n + 1\n    k = g\n    return k()\nprint(f(1))'); expect(r.out).toEqual(['2']); expect(r.notices).not.toMatch(NOTE); });
   it('an inner def whose parameter has a default used as a value gives a wrong value (python3: 6), so it is named loudly', () => expect(run('def f():\n    def g(x=5):\n        return x + 1\n    k = g\n    return k(5)\nprint(f())').notices).toMatch(NOTE));
 });
+
+describe('a def with no parameter used as a value in a list or call', () => {
+  it('passed in a list to a lambda through map (python3: [5]) is named loudly', () => expect(run('def f():\n    def g():\n        return 5\n    return list(map(lambda q: q(), [g]))\nprint(f())').notices).toMatch(NOTE));
+  it('passed to a function is named loudly', () => expect(run('def f():\n    def g():\n        return 5\n    return list(map(g, [1]))\nprint(f())').notices).toMatch(NOTE));
+  it('passed in a list from inside a sibling def is named loudly', () => expect(run('def f():\n    def g():\n        return 5\n    def k():\n        return list(map(lambda q: q(), [g]))\n    return k()\nprint(f())').notices).toMatch(NOTE));
+  it('a bare k = g stays right (5), no note', () => { const r = run('def f():\n    def g():\n        return 5\n    k = g\n    return k()\nprint(f())'); expect(r.out).toEqual(['5']); expect(r.notices).not.toMatch(NOTE); });
+  it('a no-parameter def that is only called has no note', () => { const r = run('def f():\n    def g():\n        return 5\n    return g()\nprint(f())'); expect(r.out).toEqual(['5']); expect(r.notices).not.toMatch(NOTE); });
+  const BENIGN: [string, string, string][] = [
+    ['a list indexed and called', 'def f():\n    def g():\n        return 5\n    l = [g]\n    return l[0]()\nprint(f())', '5'],
+    ['a def stored in a tuple never called', 'def f():\n    def g():\n        return 5\n    t = (g, 2)\n    return 1\nprint(f())', '1'],
+    ['a def returned in a list never called', 'def f():\n    def g():\n        return 5\n    def h():\n        return [g]\n    return 1\nprint(f())', '1'],
+    ['a ternary alias', 'def f():\n    def g():\n        return 5\n    x = g if True else None\n    return x()\nprint(f())', '5'],
+    ['an alias and its call on one line with a semicolon', 'def f():\n    def g():\n        return 5\n    k = g; return k()\nprint(f())', '5'],
+    ['a bare alias inside a sibling def', 'def f():\n    def g():\n        return 5\n    def h():\n        k = g\n        return k()\n    return h()\nprint(f())', '5'],
+  ];
+  for (const [name, src, want] of BENIGN) it(`${name}: no note`, () => { const r = run(src); expect(r.notices).not.toMatch(NOTE); if (!/never called/.test(name)) expect(r.out).toEqual([want]); });
+});
