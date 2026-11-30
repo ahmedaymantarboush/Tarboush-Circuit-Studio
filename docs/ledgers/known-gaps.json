@@ -743,11 +743,12 @@
       "area": "firmware",
       "summary": "A MicroPython line that holds a lambda and a `;` statement (`f = lambda a: a; print(f(2))`) prints nothing: Python prints 2. Pre-existing on the base commit; the `;` is read inside the lambda body.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Split a line on top-level `;` before the lambda hoist, with python3-checked tests.",
-      "added": "2026-11-29"
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "A lambda body now ends at a top-level `;` (found with text masked), so `f = lambda a: a; print(f(2))` prints 2 and a statement before or after the lambda, or a second lambda, on the same line works (src/__tests__/mpyLambdaSemi.test.ts, values from python3)."
     },
     {
       "id": "fw-mpy-call-first-in-operand-silent",
