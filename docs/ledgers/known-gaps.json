@@ -1065,6 +1065,39 @@
       "nextStep": "None.",
       "added": "2026-11-30",
       "closedReason": "bindParams keeps an undefined (None) argument for MicroPython. Test in src/__tests__/mpyDefParams.test.ts."
+    },
+    {
+      "id": "fw-mpy-in-name-chain-silent",
+      "area": "firmware",
+      "summary": "A MicroPython chain of `in` through plain names (`x in l in [True]`) is computed wrongly and silently: the chain stage does not apply python's `a in b and b in c`. In an if test both branches can run. A chain through a list literal is named loudly.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make the form compute python's value, or emit a loud Sim notice, with python3-checked tests.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-in-list-tested-value-silent",
+      "area": "firmware",
+      "summary": "A MicroPython `in` whose tested value is a list (`a in [b]` with a a list, `[1] in l`) gives the wrong value with no notice: a list value is not compared as a whole by `in`.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make the form compute python's value, or emit a loud Sim notice, with python3-checked tests.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-in-int-in-string-false",
+      "area": "firmware",
+      "summary": "A MicroPython `x in abc` with an int x and a text abc prints False silently where python3 raises TypeError (an int is not a text to search for).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Make the form compute python's value, or emit a loud Sim notice, with python3-checked tests.",
+      "added": "2026-11-30"
     }
   ]
 }
