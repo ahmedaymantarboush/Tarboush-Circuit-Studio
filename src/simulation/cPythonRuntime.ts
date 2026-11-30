@@ -2972,10 +2972,18 @@ function transpileMicroPythonToCLike(src: string): string {
       }
     }
     if (/^raise\b/.test(line)) { const rv = line.slice(5).trim(); if (/^from\b|\sfrom\s/.test(rv)) emit('__note("raise ... from ... is not modelled; the cause is dropped");'); emit(`__raise ${rv.replace(/\sfrom\s.*$/, '')};`); continue; }
-    if (/^(int|float|char|bool|long|double|short)\(/.test(line)) { // a bare int('q') would parse as a C declaration and be dropped; its call parenthesised is an expression statement that runs (and raises)
-      const m = pyBlankText(line); let d = 0, end = -1;
-      for (let i = m.indexOf('('); i < m.length; i++) { if (m[i] === '(') d++; else if (m[i] === ')' && --d === 0) { end = i + 1; break; } }
-      if (end > 0) { emit(`(${line.slice(0, end)})${line.slice(end)};`); continue; }
+    if (/(?:^|;)\s*(int|float|char|bool|long|double|short)\(/.test(pyBlankText(line))) { // a bare int('q') (at the start of a line or after a top-level `;`) would parse as a C declaration and be dropped; its call parenthesised is an expression statement that runs (and raises)
+      const m = pyBlankText(line); const parts: string[] = []; let from = 0, dd = 0;
+      for (let i = 0; i <= m.length; i++) { const c = m[i]; if (c === '(' || c === '[' || c === '{') dd++; else if (c === ')' || c === ']' || c === '}') dd--; else if ((c === ';' && dd === 0) || i === m.length) { parts.push(line.slice(from, i)); from = i + 1; } }
+      const wrapped = parts.map((seg) => {
+        const lead = /^\s*/.exec(seg)![0]; const t = seg.slice(lead.length); const mm = pyBlankText(t);
+        if (!/^(int|float|char|bool|long|double|short)\(/.test(mm)) return seg;
+        let d = 0, end = -1;
+        for (let i = mm.indexOf('('); i < mm.length; i++) { if (mm[i] === '(') d++; else if (mm[i] === ')' && --d === 0) { end = i + 1; break; } }
+        return end > 0 ? `${lead}(${t.slice(0, end)})${t.slice(end)}` : seg;
+      });
+      if (/^(int|float|char|bool|long|double|short)\(/.test(m)) { emit(`${wrapped.join(';')};`); continue; }
+      line = wrapped.join(';');
     }
     if (/^assert\s/.test(line)) {
       let d = 0, q = '', cut = -1;
