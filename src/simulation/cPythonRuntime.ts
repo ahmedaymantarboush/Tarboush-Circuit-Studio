@@ -293,6 +293,7 @@ class PyException {
   constructor(public name: string, public msg: string) {}
   toString(): string { return this.msg; }
 }
+const NO_CLASS_CALL = Symbol('no class call');
 const PY_NEVER_RAISED = new Set(['NameError', 'AttributeError', 'KeyError', 'TypeError', 'OSError', 'OverflowError', 'MemoryError', 'StopIteration', 'ImportError', 'EOFError', 'NotImplementedError', 'UnicodeError', 'SyntaxError']);
 const excMatches = (name: string, type: string): boolean => { for (let n: string | undefined = name; n; n = PY_EXC_PARENT[n]) if (n === type) return true; return false; };
 /** A number known (from declared types) to be a float: Serial prints it with decimals even when it is whole, like Arduino (3.00). */
@@ -1866,6 +1867,7 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
 
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return `'${v}'`;
+  if (v && typeof v === 'object' && typeof (v as any).__pyRepr === 'function') return (v as any).__pyRepr();
   if (isPyList(v)) {
     if (seen.includes(v)) return '[...]';
     if (depth >= 8 || ++budget.n > MAX_PY_REPR_NODES) return '[...]';
@@ -2396,6 +2398,76 @@ function pyRewriteCalls(line: string, name: string, to: string, extra: string): 
  * changes (`nonlocal`) is passed as a reference parameter, so a write reaches the outer variable. Only direct calls are lifted;
  * an inner function that is returned, stored or passed on is left as it was (its call stays a loud Sim notice).
  */
+/**
+ * A module-level class becomes hoisted functions (the engine keeps the class table): `class N(B):` -> `__class("N", "B")`, a class attribute -> `__classattr("N", "x", value)`,
+ * each method -> `def N__m_name(self, ...)` with `super().m(...)` -> `__supercall("N", "m", self, ...)`. Any class body the engine does not model (decorators, properties, nested classes,
+ * several bases, any other statement, a def inside a program-defined exception class) is left untouched, so the old loud "class definition is not modelled" note still fires for it.
+ */
+function flattenClasses(lines: string[]): string[] {
+  const out: string[] = [];
+  const excClasses = new Set<string>();
+  const indentOf = (l: string): number => l.search(/\S/);
+  const blank = (l: string): boolean => l.trim() === '' || l.trim().startsWith('#');
+  for (let i = 0; i < lines.length; ) {
+    const head = /^class\s+([A-Za-z_]\w*)\s*(?:\(\s*([A-Za-z_]\w*)?\s*\))?\s*:\s*$/.exec(lines[i]);
+    if (!head) { out.push(lines[i]); i++; continue; }
+    let end = i + 1;
+    while (end < lines.length && (blank(lines[end]) || indentOf(lines[end]) > 0)) end++;
+    const body = lines.slice(i + 1, end);
+    const name = head[1];
+    const base = head[2] && head[2] !== 'object' ? head[2] : '';
+    const excBase = !!base && (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, base) || excClasses.has(base));
+    const first = body.find((l) => !blank(l));
+    const bi = first === undefined ? 0 : indentOf(first);
+    const emitted: string[] = [`__class("${name}", "${base}")`];
+    let ok = bi > 0;
+    const attrsSoFar = new Set<string>();
+    for (let k = 0; ok && k < body.length; ) {
+      const l = body[k];
+      if (blank(l)) { k++; continue; }
+      if (indentOf(l) !== bi) { ok = false; break; }
+      const t = l.trim();
+      const dm = /^def\s+([A-Za-z_]\w*)\(([^)]*)\)\s*(?:->\s*[\w.\[\], ]+)?:$/.exec(t);
+      if (dm) {
+        let e2 = k + 1;
+        while (e2 < body.length && (blank(body[e2]) || indentOf(body[e2]) > bi)) e2++;
+        const params = dm[2].split(',').map((x) => x.trim()).filter(Boolean);
+        const selfName = params[0]?.replace(/[=:].*$/, '').trim();
+        if (!selfName || !/^[A-Za-z_]\w*$/.test(selfName) || excBase || params.some((x) => x.startsWith('*'))) { ok = false; break; }
+        if (/^__\w+__$/.test(dm[1]) && !['__init__', '__str__', '__repr__'].includes(dm[1])) emitted.push(`__note("the special method ${dm[1]} of ${name} is only called by its name, not by an operator or a built-in")`);
+        emitted.push(`def ${name}__m_${dm[1]}(${dm[2]}):`);
+        for (const bl of body.slice(k + 1, e2)) {
+          if (blank(bl)) { emitted.push(bl.trim() === '' ? bl : bl.slice(bi)); continue; }
+          emitted.push(bl.slice(bi).replace(/\bsuper\(\)\.(\w+)\(\s*\)/g, `__supercall("${name}", "$1", ${selfName})`).replace(/\bsuper\(\)\.(\w+)\(/g, `__supercall("${name}", "$1", ${selfName}, `));
+        }
+        k = e2;
+        continue;
+      }
+      const am = /^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$/.exec(t);
+      if (am) {
+        // a value that names an earlier class attribute reads it from the class (a class body sees its own names as it runs)
+        let val = am[2];
+        if (attrsSoFar.size) {
+          const masked = pyBlankText(val);
+          if (/\b(?:lambda|for)\b/.test(masked) && [...attrsSoFar].some((a) => new RegExp(`\\b${a}\\b`).test(masked))) { ok = false; break; }
+          let res = ''; let last = 0;
+          for (const mm of masked.matchAll(/(?<![\w.])([A-Za-z_]\w*)\b(?!\s*=(?!=))/g)) if (attrsSoFar.has(mm[1])) { res += val.slice(last, mm.index) + `${name}.${mm[1]}`; last = mm.index! + mm[1].length; }
+          val = res + val.slice(last);
+        }
+        attrsSoFar.add(am[1]);
+        emitted.push(`__classattr("${name}", "${am[1]}", ${val})`); k++; continue;
+      }
+      if (t === 'pass' || /^(["'])/.test(t)) { k++; continue; }
+      ok = false;
+    }
+    if (!ok) { for (let k = i; k < end; k++) out.push(lines[k]); i = end; continue; }
+    if (excBase) excClasses.add(name); else if (base && excClasses.has(base)) excClasses.add(name);
+    for (const e of emitted) out.push(e);
+    i = end;
+  }
+  return out;
+}
+
 function liftNestedDefs(lines: string[]): string[] {
   const ind = (l: string): number => l.search(/\S/);
   const blankL = (l: string): boolean => l.trim() === '' || l.trim().startsWith('#');
@@ -2499,9 +2571,10 @@ function liftNestedDefs(lines: string[]): string[] {
 }
 
 function transpileMicroPythonToCLike(src: string): string {
-  const lines = liftNestedDefs(splitOneLineBlocks(joinContinuationLines(src.replace(/\r\n/g, '\n').split('\n'))));
+  const lines = liftNestedDefs(flattenClasses(splitOneLineBlocks(joinContinuationLines(src.replace(/\r\n/g, '\n').split('\n')))));
   const out: string[] = [];
   const pyDefNames = new Set<string>(lines.map((l) => /^\s*def\s+([A-Za-z_]\w*)/.exec(l)?.[1]).filter((x): x is string => !!x));
+  for (const l of lines) { const mm = /^\s*def\s+\w+?__m_(\w+)/.exec(l); if (mm) pyDefNames.add(mm[1]); const cm = /^__class\("(\w+)"/.exec(l); if (cm) pyDefNames.add(cm[1]); } // methods and constructors take part in the keyword-argument note
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
   const allDefLocals = new Set<string>(); // every name assigned inside any def
   const modAssigned = new Set<string>(); // names bound at module level
@@ -4725,11 +4798,137 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** How many things the simulator named as not computed or not modelled (any notice on the Sim bus except an except-clause note) so far in this run. A fallback value can travel through variables, so once any exists no later error is judged real. */
   private fbCount = 0;
 
+  // ---- program-defined classes (see flattenClasses): a class is a plain object holding its class attributes; an instance is a plain object holding its attributes ----
+  /** Program-defined exception classes: name to base class name (a built-in exception or another program-defined one). */
+  private userExc = new Map<string, string>();
+
+  private pyClassObj(name: unknown): any | undefined {
+    if (typeof name !== 'string') return undefined;
+    const o = this.globalScope.get(name);
+    return o && typeof o === 'object' && (o as any).__pyClassName === name ? o : undefined;
+  }
+  /** The class and its bases, nearest first. */
+  private pyMro(name: string): string[] {
+    const out: string[] = [];
+    for (let n: string | undefined = name; n && out.length < 64 && !out.includes(n); n = this.pyClassObj(n)?.__pyBase) out.push(n);
+    return out;
+  }
+  private pyFindMethod(cls: string, m: string): { fn: any; owner: string } | undefined {
+    for (const n of this.pyMro(cls)) { const fn = this.functions.get(`${n}__m_${m}`); if (fn) return { fn, owner: n }; }
+    return undefined;
+  }
+  private pyKindOf(obj: any): string { return obj.__pyCls !== undefined ? obj.__pyCls : obj.__pyClassName; }
+
+  /** Read an attribute of an instance or class: its own value, then the class attributes along the bases. A missing one is named (loudly when `loud`) and reads 0. */
+  private pyAttrGet(obj: any, prop: string, loud: boolean): any {
+    if (Object.prototype.hasOwnProperty.call(obj, prop)) return obj[prop];
+    for (const n of this.pyMro(this.pyKindOf(obj))) { const co = this.pyClassObj(n); if (co && Object.prototype.hasOwnProperty.call(co, prop)) return co[prop]; }
+    if (this.pyFindMethod(this.pyKindOf(obj), prop)) return loud ? this.libcFail('method value', `the method ${JSON.stringify(prop)} used as a value (not called) is not modelled; 0 was returned`, 0) : 0;
+    return loud ? this.libcFail('AttributeError', `${JSON.stringify(this.pyKindOf(obj))} has no attribute ${JSON.stringify(prop)} (AttributeError in MicroPython, which the simulator does not raise); 0 was returned`, 0) : 0;
+  }
+
+  /** Run a program function with its arguments (defaults filled, arity checked); `self` is already the first argument. */
+  private callPyDef(fn: any, args: any[]): any {
+    const n = fn.params.length;
+    const required = fn.params.filter((_p: string, i: number) => !fn.defaults?.[i]).length;
+    if (args.length < required || args.length > n) return this.pyErr('TypeError', args.length > n ? `function takes ${n} positional arguments but ${args.length} were given` : `function missing ${required - args.length} required positional arguments`);
+    const full = args.slice();
+    for (let i = full.length; i < n; i++) full[i] = fn.defaults?.[i] ? this.evalExpr(fn.defaults[i], this.globalScope) : 0;
+    const local = new Scope();
+    local.pyGlobals = new Set();
+    this.bindParams(fn, local, full);
+    try {
+      for (const st of fn.body) this.execSyncStmt(st, local);
+    } catch (sig) {
+      if (sig instanceof ReturnSignal) return cloneStruct(this.ck(fn.retTy, sig.value));
+      if (sig instanceof YieldSleepSignal) this.libcFail('time.sleep', 'a method that sleeps cannot pause the program: the rest of that method was skipped and its value is None (call time.sleep from the main program instead)', 0);
+      if (sig instanceof Error || sig instanceof PyException) throw sig;
+    }
+    return undefined;
+  }
+
+  private pyStrOf(obj: any): string {
+    const m = this.pyFindMethod(obj.__pyCls, '__str__') ?? this.pyFindMethod(obj.__pyCls, '__repr__');
+    if (m) { const r = this.callPyDef(m.fn, [obj]); return typeof r === 'string' ? r : r === undefined ? 'None' : String(r); }
+    this.libcFail('print of an object', `an object of ${obj.__pyCls} without __str__ prints as <${obj.__pyCls} object at 0x...> in MicroPython; the simulator shows <${obj.__pyCls} object>`, 0);
+    return `<${obj.__pyCls} object>`;
+  }
+
+  /** repr() of an instance, which a list shows for each item: its __repr__, else python's default (an address, shown without it and said once). */
+  private pyReprOf(obj: any): string {
+    const m = this.pyFindMethod(obj.__pyCls, '__repr__');
+    if (m) { const r = this.callPyDef(m.fn, [obj]); return typeof r === 'string' ? r : r === undefined ? 'None' : String(r); }
+    this.libcFail('print of an object', `an object of ${obj.__pyCls} without __repr__ is shown in a list as <${obj.__pyCls} object at 0x...> in MicroPython (its __str__ is not used there); the simulator shows <${obj.__pyCls} object>`, 0);
+    return `<${obj.__pyCls} object>`;
+  }
+
+  private pyInstantiate(name: string, args: any[]): any {
+    if (this.userExc.has(name)) {
+      let root = name; while (this.userExc.has(root)) root = this.userExc.get(root)!;
+      const e = this.invokeBuiltin(root, args);
+      if (e instanceof PyException) { e.name = name; return e; }
+    }
+    const obj: any = {};
+    Object.defineProperty(obj, '__pyCls', { value: name, enumerable: false });
+    Object.defineProperty(obj, 'toString', { value: () => this.pyStrOf(obj), enumerable: false, writable: true, configurable: true });
+    Object.defineProperty(obj, '__pyRepr', { value: () => this.pyReprOf(obj), enumerable: false });
+    const init = this.pyFindMethod(name, '__init__');
+    if (init) this.callPyDef(init.fn, [obj, ...args]);
+    else if (args.length) return this.pyErr('TypeError', 'object() takes no arguments');
+    return obj;
+  }
+
+  /** The class-related calls: __class / __classattr / __supercall (written by the translator), isinstance, and calling a class. NO_CLASS_CALL when the name is none of them. */
+  private pyClassCall(fn: string, args: any[], argNodes: ExprNode[], scope: Map<string, any>): any {
+    if (fn === '__class') {
+      const [name, base] = [String(args[0]), String(args[1])];
+      const co: any = {};
+      Object.defineProperty(co, '__pyClassName', { value: name, enumerable: false });
+      if (base) {
+        if (this.pyClassObj(base) || Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, base)) Object.defineProperty(co, '__pyBase', { value: this.pyClassObj(base) ? base : undefined, enumerable: false });
+        else this.libcFail('class', `the base class ${base.replace(/[^\w.]/g, '')} of ${name} is not modelled, so its methods and attributes are missing`, 0);
+        if (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, base) || this.userExc.has(base)) this.userExc.set(name, base);
+      }
+      this.globalScope.set(name, co);
+      return 0;
+    }
+    if (fn === '__classattr') { const co = this.pyClassObj(String(args[0])); if (co) co[String(args[1])] = args[2]; return 0; }
+    if (fn === '__supercall') {
+      const co = this.pyClassObj(String(args[0]));
+      const base = co?.__pyBase as string | undefined;
+      const m = String(args[1]);
+      const found = base ? this.pyFindMethod(base, m) : undefined;
+      if (found) return this.callPyDef(found.fn, args.slice(2));
+      if (m === '__init__') return undefined; // object.__init__ does nothing
+      return this.libcFail('super', `super().${m}() found no such method in the base classes; 0 was returned`, 0);
+    }
+    if (fn === 'isinstance' && args.length === 2) {
+      const second = argNodes[1];
+      const builtinExc = second?.kind === 'id' && Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, second.name) && !this.scopeHasVar(second.name, scope) ? second.name : undefined; // isinstance(e, ValueError)
+      const cls = builtinExc ?? (args[1] && typeof args[1] === 'object' ? (args[1] as any).__pyClassName : undefined);
+      if (typeof cls === 'string') {
+        const o = args[0];
+        if (o instanceof PyException) { for (let n: string | undefined = o.name; n; n = PY_EXC_PARENT[n] ?? this.userExc.get(n)) if (n === cls) return true; return false; }
+        return !!o && typeof o === 'object' && (o as any).__pyCls !== undefined && this.pyMro((o as any).__pyCls).includes(cls);
+      }
+    }
+    if (!scope.has(fn) && this.pyClassObj(fn)) return this.pyInstantiate(fn, args);
+    return NO_CLASS_CALL;
+  }
+
+  /** obj.method(args): an instance passes itself first; a class object calls the function as written (Base.method(self, ...)). */
+  private pyMethodCall(obj: any, method: string, args: any[]): any {
+    const kind = this.pyKindOf(obj);
+    const found = this.pyFindMethod(kind, method);
+    if (!found) return this.libcFail('AttributeError', `${JSON.stringify(kind)} has no method ${JSON.stringify(method)} (AttributeError in MicroPython, which the simulator does not raise); 0 was returned`, 0);
+    return this.callPyDef(found.fn, obj.__pyCls !== undefined ? [obj, ...args] : args);
+  }
+
   /** Does an except clause (its class names; none means a bare except) take this exception? A class that is not built in never matches, and the simulator says so once. */
   private handlerMatches(types: string[], name: string): boolean {
     if (!types.length) return true;
-    for (const t of types) if (!Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, t)) this.libcFail('except', `the exception class ${t.replace(/[^\w.]/g, '')} is not modelled (only the built-in exceptions are), so a handler for it never matches`, 0);
-    return types.some((t) => excMatches(name, t));
+    for (const t of types) if (!Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, t) && !this.userExc.has(t)) this.libcFail('except', `the exception class ${t.replace(/[^\w.]/g, '')} is not modelled (only the built-in exceptions are), so a handler for it never matches`, 0);
+    return types.some((t) => { for (let n: string | undefined = name; n; n = PY_EXC_PARENT[n] ?? this.userExc.get(n)) if (n === t) return true; return false; });
   }
 
   /** Exception classes the simulator never raises on its own: a handler for one of them is only reached by an explicit raise, so the program can behave differently from MicroPython. Said once, when the try starts. */
@@ -4751,9 +4950,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const v = stmt.value;
     if (!v) throw this.currentExc() ?? new PyException('RuntimeError', 'no active exception to reraise');
     if (v.kind === 'id' && Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, v.name) && !this.scopeHasVar(v.name, scope)) throw new PyException(v.name, '');
+    if (v.kind === 'id' && this.userExc.has(v.name)) throw new PyException(v.name, '');
     const e = this.evalExpr(v, scope);
     if (e instanceof PyException) throw e;
-    this.pyErr('TypeError', 'exceptions must derive from BaseException (a program-defined exception class is not modelled, so the raise is skipped)');
+    this.pyErr('TypeError', 'exceptions must derive from BaseException');
   }
 
   private syncTry(n: Extract<StmtNode, { kind: 'try' }>, scope: Map<string, any>): void {
@@ -5279,7 +5479,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     fn.params.forEach((p, idx) => {
       if (fn.pptr?.[idx]) local.declare(`\u0000ptr:${p}`, true);
       const k = fn.ptypes?.[idx];
-      const bound = this.ck(k, args[idx] ?? 0);
+      const bound = this.languageMode === 'micropython' && args[idx] instanceof CChar && k !== 'c' ? args[idx] : this.ck(k, args[idx] ?? 0); // one-character text stays text (a Python def has no char type)
       local.declare(p, fn.pref?.[idx] && bound !== null && typeof bound === 'object' && !(bound instanceof CChar) ? bound : cloneStruct(bound)); // a reference to a struct/array shares the caller's object
       if (k === 'c') local.declare(`\u0000char:${p}`, true);
       if (k !== undefined) local.declare(`\u0000ty:${p}`, k === 'f' ? 'f' : 'i');
@@ -5689,7 +5889,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (isPyList(obj)) return this.libcFail('list attribute', `writing the attribute ${JSON.stringify(expr.target.prop)} of a list is not modelled (MicroPython lists have no writable attributes); nothing was changed`, rVal);
           if (obj && typeof obj === 'object' && hostDenied(obj, expr.target.prop)) return this.libcFail('object attribute', `writing the attribute ${JSON.stringify(expr.target.prop)} is not allowed (it is not a field the simulator models); nothing was changed`, rVal);
           if (obj && typeof obj === 'object') {
-            let nv = applyOp(obj[expr.target.prop] ?? 0, rVal, floatRhs);
+            let nv = applyOp((obj as any).__pyCls !== undefined || (obj as any).__pyClassName !== undefined ? this.pyAttrGet(obj, expr.target.prop, expr.op !== '=') : obj[expr.target.prop] ?? 0, rVal, floatRhs);
             const mk = (obj as any).__kd?.[expr.target.prop] as ValKind | undefined;
             if (mk && (typeof nv === 'number' || nv instanceof CChar)) nv = this.ck(mk, nv);
             obj[expr.target.prop] = nv;
@@ -5735,6 +5935,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'member': {
         if (this.languageMode === 'micropython' && expr.obj.kind === 'id' && expr.obj.name === 'Pin' && !this.lookupVar('Pin', scope) && Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)) return MPY_PIN_CONST[expr.prop];
         const obj = this.evalExpr(expr.obj, scope);
+        if (obj && typeof obj === 'object' && ((obj as any).__pyCls !== undefined || (obj as any).__pyClassName !== undefined)) return this.pyAttrGet(obj, expr.prop, true);
         if (obj instanceof PyException) return this.libcFail('exception attribute', `reading e.${expr.prop} of an exception is not modelled (use str(e)); 0 was returned`, 0);
         if (isPyList(obj)) return this.libcFail('list attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a list is not modelled (use len(l) or a list method); 0 was returned`, 0);
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
@@ -5841,6 +6042,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     if (callee.kind === 'id') {
       const fnName = callee.name;
+      if (this.languageMode === 'micropython') { const cr = this.pyClassCall(fnName, args, argNodes, scope); if (cr !== NO_CLASS_CALL) return cr; }
       // Interrupt handlers are passed by function name
       if (fnName === 'attachInterrupt' && argNodes[1]?.kind === 'id') {
         let gpio = Number(args[0] ?? 0);
@@ -6290,7 +6492,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private invokeBuiltin(name: string, args: any[]): any {
     if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
       const v = args[0];
-      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? String(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
+      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? String(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
     }
     if (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, name) && this.languageMode === 'micropython' && !this.functions.has(name)) {
       const t = (a: any): string => (typeof a === 'string' ? a : a instanceof CChar ? String.fromCharCode(a.num()) : a === undefined ? 'None' : isPyList(a) ? pyRepr(a) : String(a));
@@ -7949,6 +8151,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (_objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope)) this.reportUnsupported(`${_objNode.name}.${method}`);
       return 0;
     }
+    if ((obj as any).__pyCls !== undefined || (obj as any).__pyClassName !== undefined) return this.pyMethodCall(obj, method, args);
     if (isPyList(obj)) return this.invokeList(obj, method, args);
     if (method !== 'toString' && hostDenied(obj, method)) return this.libcFail('object method', `calling ${JSON.stringify(method)} is not allowed (it is not a method the simulator models); nothing was called`, 0);
     if (obj.__esp) return this.invokeEsp(method);
