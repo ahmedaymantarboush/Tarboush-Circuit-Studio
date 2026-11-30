@@ -1098,6 +1098,39 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Make the form compute python's value, or emit a loud Sim notice, with python3-checked tests.",
       "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-lambda-tuple-default-loud",
+      "area": "firmware",
+      "summary": "A MicroPython lambda or def whose default is a tuple (`f = lambda x, y=(1, 2): x + y[0]; print(f(5))`) prints 0 where python3 prints 6. The call is named loudly on the Sim bus (the call returned 0, a tuple is not modelled), so it is not silent. It is the general tuple gap: a tuple value is not modelled. A text default holding a comma (`y=\"a,b\"`) is correct.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-max-key-lambda-nan",
+      "area": "firmware",
+      "summary": "A MicroPython `max(list, key=lambda v: -v)` (or min) prints NaN where python3 prints the element (1 for `max([1,3,2], key=lambda v: -v)`). The key argument is not modelled.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-print-lambda-zero",
+      "area": "firmware",
+      "summary": "A MicroPython `print(f)` of a lambda prints 0 where python3 prints `<function <lambda>>`. A function object is not a printable value.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
     }
   ]
 }
