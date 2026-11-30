@@ -2881,6 +2881,7 @@ function transpileMicroPythonToCLike(src: string): string {
       const code = parts.join(' ');
       if (/(?<![\w'"])[fF][rR]?(['"])/.test(trimmed) && !unterminatedString(trimmed)) emit('__note("an f-string (f\'...{x}...\') is not modelled; its text is wrong");');
       if (/^print\(/.test(trimmed) && /\b(sep|end|file|flush)\s*=(?!=)/.test(code)) emit('__note("print() keyword arguments (sep=, end=) are not modelled; they are printed as ordinary values");');
+      if (/(?<![\w.])(?:max|min)\s*\((?:[^()]|\([^()]*\))*\b(?:key|default)\s*=(?!=)/.test(code)) emit('__note("max()/min() with key= or default= is not modelled; the keyword is read as an extra value, so the result is wrong");');
       if (!/^(def|class)\b/.test(trimmed)) { const m = /\b([A-Za-z_]\w*)\s*\((?:[^()]|\([^()]*\))*\b[A-Za-z_]\w*\s*=(?!=)/.exec(code); if (m && pyDefNames.has(m[1])) emit('__note("a keyword argument in a call to a function defined in the program is not modelled; arguments are bound by position, so the values can be wrong");'); }
       if (/^del\b/.test(trimmed) && !/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) emit('__note("this del form is not modelled; nothing was deleted");');
       if (/(?<![\w.])(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code)) emit('__note("a float literal in exponent form (1e3): the simulator keeps no int/float types, so a whole-number value prints without the .0 MicroPython prints");');

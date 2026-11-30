@@ -1116,14 +1116,14 @@
       "added": "2026-11-30"
     },
     {
-      "id": "fw-mpy-max-key-lambda-nan",
+      "id": "fw-mpy-max-key-default-loud",
       "area": "firmware",
-      "summary": "A MicroPython `max(list, key=lambda v: -v)` (or min) prints NaN where python3 prints the element (1 for `max([1,3,2], key=lambda v: -v)`). The key argument is not modelled.",
+      "summary": "A MicroPython `max(list, key=lambda v: -v)` (or min, or key=abs, or a def as the key, or default=0) prints NaN where python3 prints the element (1 for `max([1,3,2], key=lambda v: -v)`), and `max(2, 5, key=lambda v: -v)` prints 5 where python3 prints 2. The keyword is read as an extra value. The call now carries the note that max()/min() with key= or default= is not modelled (src/__tests__/mpyMaxKey.test.ts). Only a call whose arguments hold at most one level of nested parentheses is noted.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
+      "nextStep": "Model key= and default= with python3-checked tests, or leave it as a loud note.",
       "added": "2026-11-30"
     },
     {
