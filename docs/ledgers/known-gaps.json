@@ -986,6 +986,50 @@
       "added": "2026-11-30"
     },
     {
+      "id": "fw-mpy-machine-pin-constants-read-zero",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation `machine.Pin.OUT` and `machine.Pin.IN` used as a value read 0 for both and give no notice (bare `Pin.OUT` is 1 and `Pin.IN` is 0 after `from machine import Pin`; MicroPython has OUT = 1). A program that prints or compares the constant sees the wrong value. Passing them straight to Pin(...) works.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Give the dotted machine.Pin.<const> and machine.ADC.<const> reads the values MPY_PIN_CONST holds, with tests (the real values come from the MicroPython port, which python3 cannot show: UNVERIFIED).",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-misspelled-module-attribute-silent",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a misspelled or unknown attribute of a modelled module (`machine.Pin.OUTT`, `network.STA_IFF`) reads 0 with no notice; MicroPython raises AttributeError.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "List the attributes each modelled module really has and give a notice for any other read.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-undefined-name-attribute-silent",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation `undefinedname.y` (an attribute of a name that is not defined anywhere) reads 0 with no notice; MicroPython raises NameError (the undefined-name read itself is also 0, see the list of limits).",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Notice on an attribute read whose root name is neither a variable, a modelled module nor an imported module.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-bare-int-after-semicolon-dropped",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a bare `int(...)`, `float(...)` or similar call that is NOT at the start of a line (for example `print(1); int('q')`) is parsed as a C declaration and dropped silently, so its ValueError is never raised and a try/except around it does not run; at the start of a line it runs.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Split a line at its top-level `;` before the bare-call wrap, so each statement gets the wrap.",
+      "added": "2026-11-30"
+    },
+    {
       "id": "fw-mpy-def-param-float-truncated",
       "area": "firmware",
       "summary": "In the MicroPython simulation a def parameter was typed int, so a float argument was cut to an integer: f(2.5, 2) gave 4 (python 5.0) and a one-argument return of 1.5 gave 1. Found by QA1 on the classes branch.",
