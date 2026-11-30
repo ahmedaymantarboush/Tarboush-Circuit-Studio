@@ -640,14 +640,14 @@
       "closedReason": "The translator rewrites `name: type = value` to `name = value` and drops a bare `name: type`. It reads `X | Y`, quoted and nested generic annotations, and each `;` statement on its own line; python3-checked tests in src/__tests__/mpyAnnotated.test.ts. Not covered: an attribute target (`self.x: int = 1`) needs classes, which are not modelled (see the classes gap), and an annotation that is a call or other expression."
     },
     {
-      "id": "fw-mpy-nested-def-unlifted-shapes-silent",
+      "id": "fw-mpy-nested-def-value-use-loud",
       "area": "firmware",
-      "summary": "MicroPython def-inside-def shapes that are not lifted run the old way and are silently wrong: an inner def passed as a value (list(map(g, [1, 2])) prints 1, Python [2, 3]), a def two levels down (h inside g prints 1, Python 2). A default that names an outer variable is left unlifted and is right. Calls between sibling inner defs (chains, mutual calls, callee defined first or last) are lifted and match python3, including a caller whose parameter, for-target, local, later assignment or own variable named like a sibling shadows a name the callee captures (the caller takes the outer variable under a hidden name). Caveat: the hidden-name lift is silent only if the user names a variable __cap_<fn>_<name> inside the same def, which collides with the generated name.",
-      "severity": "high",
+      "summary": "MicroPython def-inside-def shapes that are not modelled give a wrong value; each probed shape against python3 is named loudly on the Sim bus: an inner def with any parameter (required or defaulted) used as a value (`list(map(g, [1, 2]))` prints 1 where python3 gives [2, 3]; `h = g; h(5)`), a def two levels down where a def in the nest has a parameter (python3 2 and 4, printed 1 and 2), and a decorator line (`@deco` is skipped; the function runs undecorated; `@micropython.native` and the like are ignored without a note). Tests: src/__tests__/mpyNestedValue.test.ts, mpyNestedDeep.test.ts. Right and quiet (probed): an inner def with no parameter used as a value, direct calls, sibling calls (including shadowed names), a def two levels down with no parameter anywhere, a default that names an outer variable. A lambda that calls an inner def (`k = lambda q: g(q)`, g needs an outer variable) already gets the closure note. Caveat: the hidden-name lift is silent only if the user names a variable __cap_<fn>_<name> inside the same def, which collides with the generated name.",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Lift an inner def used as a value (a function object) and a def two levels down, with python3-checked tests.",
+      "nextStep": "Lift an inner def used as a value or two levels down (function objects and nested captures), and run a decorator, with python3-checked tests.",
       "added": "2026-11-29"
     },
     {

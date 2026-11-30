@@ -2600,16 +2600,21 @@ function liftNestedDefs(lines: string[]): string[] {
     // direct inner defs of this def
     const inner: Array<{ at: number; end: number; name: string; ps: string }> = [];
     let ok = true;
+    let deepParam = false;
     for (let k = i + 1; k < end; ) {
       const im = defRe.exec(lines[k]);
       if (im && !blankL(lines[k])) {
         const ie = endOf(k);
-        if (lines.slice(k + 1, ie).some((l) => /^\s*def\s/.test(l))) ok = false; // a def two levels down: not modelled, leave the whole def alone
+        if (lines.slice(k + 1, ie).some((l) => /^\s*def\s/.test(l))) { ok = false; if (lines.slice(k, ie).some((l) => { const dm = defRe.exec(l); return !!dm && dm[2].trim() !== ''; })) deepParam = true; } // a def two levels down: not modelled, leave the whole def alone (a wrong value when a def in the nest has a parameter: named below)
         inner.push({ at: k, end: ie, name: im[1], ps: im[2] });
         k = ie;
       } else if (/^\s*def\s/.test(lines[k])) { ok = false; k++; } else k++;
     }
-    if (!inner.length || !ok) { for (let k = i; k < end; k++) out.push(lines[k]); i = end; continue; }
+    if (!inner.length || !ok) {
+      for (let k = i; k < end; k++) out.push(lines[k]);
+      if (deepParam) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def two levels down inside a def, with a parameter, is not modelled; its result is wrong");');
+      i = end; continue;
+    }
     const inRegion = (k: number): boolean => inner.some((x) => k >= x.at && k < x.end);
     const outerBody = lines.slice(i + 1, end).filter((_, o) => !inRegion(i + 1 + o));
     const outerNames = new Set<string>([...paramNames(m[2]), ...assigned(outerBody)]);
@@ -2632,6 +2637,7 @@ function liftNestedDefs(lines: string[]): string[] {
       plans.push({ x, to, caps, alias: {} });
     }
     const rewritten: string[] = [];
+    let valueUse = false;
     const liftedBodies: string[][] = [];
     if (ok) {
       // a sibling that calls another sibling passes the references that one needs, so it takes them too (repeat until nothing is added: a calls b calls c)
@@ -2656,11 +2662,17 @@ function liftNestedDefs(lines: string[]): string[] {
         for (const pl of plans) { if (cur === false) break; if (shadow.has(pl.x.name)) continue; cur = pyRewriteCalls(cur, pl.x.name, pl.to, extraFor(o, pl)); }
         return cur;
       };
-      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rwFor(undefined, lines[k]); if (r === false) ok = false; else rewritten.push(r); }
+      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rwFor(undefined, lines[k]); if (r === false) { ok = false; valueUse = true; } else rewritten.push(r); }
       // inside a lifted body a call to the def itself or to a sibling is rewritten the same way; any other use of a sibling's name (passed as a value) leaves everything unchanged
-      for (const pl of plans) if (ok) { const bl: string[] = []; for (const l of lines.slice(pl.x.at + 1, pl.x.end)) { const r = rwFor(pl, l); if (r === false) { ok = false; break; } bl.push(r); } liftedBodies.push(bl); }
+      for (const pl of plans) if (ok) { const bl: string[] = []; for (const l of lines.slice(pl.x.at + 1, pl.x.end)) { const r = rwFor(pl, l); if (r === false) { ok = false; valueUse = true; break; } bl.push(r); } liftedBodies.push(bl); }
     }
-    if (!ok) { for (let k = i; k < end; k++) out.push(lines[k]); i = end; continue; }
+    if (!ok) {
+      for (let k = i; k < end; k++) out.push(lines[k]);
+      // an inner def used as a value (passed to map, assigned to another name) is not lifted and runs the old way, which gives a wrong value: say so
+      // (an inner def with no parameter at all, `k = g; k()`, runs right the old way: no note; one with a parameter, even a defaulted one, gives a wrong value)
+      if (valueUse && plans.some((pl) => pl.x.ps.split(',').some((d) => d.trim()))) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def inside a def that is used as a value (passed to a function or assigned to a name) is not modelled; its result is wrong");');
+      i = end; continue;
+    }
     out.push(lines[i]);
     for (const r of rewritten) out.push(r);
     plans.forEach((pl, n) => {
@@ -2742,13 +2754,14 @@ function transpileMicroPythonToCLike(src: string): string {
     const trimmed = rewriteSlices(rewriteSliceStmt(rewriteFmt(rewritePyOps(rawLine.trim())), floatNames), floatNames);
     if (!trimmed) continue;
     if (trimmed.startsWith('import ') || trimmed.startsWith('from ')) continue;
-
     const indent = rawLine.search(/\S/);
     while (indentStack.length > 1 && indent < indentStack[indentStack.length - 1]) {
       indentStack.pop();
       emit('}');
       if (frames.pop()) { defDepth--; defVars.pop(); }
     }
+    // a decorator (`@deco`) changes the function it wraps and is not modelled: named loudly, the line is skipped. The micropython speed decorators do not change values.
+    if (/^@/.test(rawLine.trim()) && !/^@micropython\.(?:native|viper|asm_thumb|bytecode)\s*$/.test(rawLine.trim())) { emit('__note("a decorator is not modelled; the decorated function runs undecorated, so its result can be wrong");'); continue; }
 
     // a class body is dropped (not modelled); the class line says so
     if (classSkip >= 0) { if (indent > classSkip) continue; classSkip = -1; }
