@@ -1037,11 +1037,12 @@
       "area": "firmware",
       "summary": "In the MicroPython simulation a bare `int(...)`, `float(...)` or similar call that is NOT at the start of a line (for example `print(1); int('q')`) is parsed as a C declaration and dropped silently, so its ValueError is never raised and a try/except around it does not run; at the start of a line it runs.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Split a line at its top-level `;` before the bare-call wrap, so each statement gets the wrap.",
-      "added": "2026-11-30"
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "A bare int(...) after a top-level `;` is now wrapped like one at the start of a line: `print(1); int('q')` and `x = 2; int('q')` raise ValueError and a try/except catches it (python3-checked, src/__tests__/mpyBareCallSemi.test.ts). Separately, float('q') does not run at all in the simulator, at any position (a loud notice, not changed here)."
     },
     {
       "id": "fw-mpy-def-param-float-truncated",
