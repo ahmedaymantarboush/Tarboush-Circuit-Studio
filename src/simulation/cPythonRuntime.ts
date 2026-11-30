@@ -1995,6 +1995,8 @@ function maskStrings(t: string): { m: string; restore: (x: string) => string } {
  * `not E` takes everything up to the next `&&`, `||`, `,`, `?`, `:`, `;` or closing bracket (a comparison binds tighter than `not`), so
  * `not 1 == 2` is `!(1 == 2)`. `a < b < c` becomes `(a < b) && (b < c)` unless a middle operand holds a call (it would run twice).
  */
+/** Set by rewriteNotAndChains when a chain was left alone because a middle operand calls something that must not run twice (the caller names it loudly). */
+let pyChainCallSkipped = false;
 function rewriteNotAndChains(line: string): string {
   if (!line.includes('\u0002') && !line.includes('__in') && !/(==|!=|<=|>=|<|>)[\s\S]*?(==|!=|<=|>=|<|>)/.test(line)) return line;
   const { m, restore } = maskStrings(line);
@@ -2035,6 +2037,7 @@ function rewriteNotAndChains(line: string): string {
       // a call in a middle operand would run twice; a call to a side-effect-free builtin is safe to repeat
       const PURE = /(?<![\w.])(len|abs|min|max|int|float|chr|bool|round|sum|str|hex|bin)$/;
       const isCall = (x: string): boolean => [...x.matchAll(/([\w\u0003]*)\u0003(\d+)\u0003/g)].some((g) => /[\w\u0003]$/.test(g[1] ?? '') ? groups[Number(g[2])].startsWith('(') && !PURE.test(g[1]) : false);
+      if (opnd.slice(1, -1).some(isCall)) pyChainCallSkipped = true;
       if (!opnd.slice(1, -1).some(isCall)) {
         const parts = ops.map((o, k) => { const sy = rest[o.at]; return sy === '\u0004' ? `__in(${opnd[k]}, ${opnd[k + 1]})` : sy === '\u0005' ? `!__in(${opnd[k]}, ${opnd[k + 1]})` : `(${opnd[k]} ${rest.slice(o.at, o.at + o.len)} ${opnd[k + 1]})`; });
         return pre + parts.join(' && ');
@@ -2897,7 +2900,9 @@ function transpileMicroPythonToCLike(src: string): string {
       .replace(/\band\b/g, '&&')
       .replace(/\bor\b/g, '||')
       .replace(/\bnot\s+/g, '\u0002'));
+    pyChainCallSkipped = false;
     line = rewriteNotAndChains(line);
+    if (pyChainCallSkipped) emit('__note("a chained comparison whose middle operand calls a program function is not modelled (the call would run twice); its value is wrong");');
     {
       const lr = rewriteLists(line);
       if (lr.text !== line) {

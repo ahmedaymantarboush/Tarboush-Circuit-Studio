@@ -717,9 +717,9 @@
       "added": "2026-11-29"
     },
     {
-      "id": "fw-mpy-chain-middle-call-silent",
+      "id": "fw-mpy-chain-middle-call-loud",
       "area": "firmware",
-      "summary": "MicroPython chained comparison whose middle operand calls a program function or a non-listed builtin (`a < f(x) < b`) is not rewritten and runs with C meaning: (a < f(x)) < b, a silent wrong result against Python. Only calls to side-effect-free builtins (len, abs, min, max, int, float, chr, bool, round, sum, str, hex, bin) are rewritten, because a repeated call would repeat a side effect.",
+      "summary": "A MicroPython chained comparison whose middle operand calls a program function or a non-listed builtin (`1 < f(1) < 2`) is not rewritten (the call would run twice) and gives C's (a < f(x)) < b, a wrong value (True where python3 gives False). It is named loudly on the Sim bus (src/__tests__/mpyChainCall.test.ts). Calls to side-effect-free builtins (len, abs, min, max, int, float, chr, bool, round, sum, str, hex, bin) in the middle are rewritten and right.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
