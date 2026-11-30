@@ -33,4 +33,8 @@ describe('a lambda and a ; statement on one line', () => {
   it("def default ','", () => expect(run("def f(x=','):\n    return x\nprint(f())")).toEqual([',']));
   it("def default ';'", () => expect(run("def f(x=';'):\n    return x\nprint(f())")).toEqual([';']));
   it('a lambda keeps a float argument', () => expect(run('f = lambda x: x\nprint(f(1.5))')).toEqual(['1.5']));
+  // QA2 coverage: a default holding a comma, and text holding lambda and a colon
+  it('lambda default "a,b" (a comma inside text)', () => expect(run('f = lambda x, y="a,b": x + y; print(f("p"))')).toEqual(['pa,b']));
+  it("text holding lambda and a colon, then a number", () => expect(run("print('lambda a: b;', 1)")).toEqual(['lambda a: b; 1']));
+  it("a variable holding text with lambda and a colon", () => expect(run("s = 'lambda a: a'; print(s, 2)")).toEqual(['lambda a: a 2']));
 });
