@@ -797,12 +797,12 @@
     {
       "id": "fw-mpy-user-exception-classes-never-match",
       "area": "firmware",
-      "summary": "A MicroPython `except MyError` for an exception class the program defines (a class statement is not modelled) never matches, and `raise ... from ...` drops its cause. Both give a Sim notice. A raise of a program-defined exception class is skipped with a notice (the class is dropped, so the call that builds it is a value the simulator could not compute); it does not stop the program.",
+      "summary": "A MicroPython exception class the program defines with only a base and `pass` (or class attributes) runs: it is raised, caught by its own class and by its bases, and isinstance works. An exception class that defines methods (such as `__init__` storing extra fields) is not modelled: `except` for it never matches, a raise of it is skipped with a Sim notice, and the program goes on. `raise ... from ...` drops its cause (a Sim notice).",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model class definitions with a base class, then let them match along their bases, with python3-checked tests.",
+      "nextStep": "Run an exception class's own __init__ and keep its attributes on the exception, with python3-checked tests; carry the cause of `raise ... from`.",
       "added": "2026-11-29"
     },
     {
@@ -931,12 +931,23 @@
     {
       "id": "fw-mpy-errors-not-raised-after-any-sim-notice",
       "area": "firmware",
-      "summary": "In the MicroPython simulation, once the run has put any notice on the Sim bus (a value it could not compute, an unmodelled call or operator, a dict or tuple literal, a float-print note, ...), a later assert failure, zero divisor, bad index or bad int() is no longer turned into an exception: the program goes on with a notice. A fallback 0 can travel through variables into later statements, and tracking which value carries it is not done, so the guard is program-wide. A real error after any such notice is therefore not raised or halted. Only the notes about an except clause do not count.",
+      "summary": "In the MicroPython simulation, once the run has put any notice on the Sim bus (a value it could not compute, an unmodelled call or operator, a dict or tuple literal, a float-print note, ...), a later assert failure, zero divisor, bad index or bad int() is no longer turned into an exception: the program goes on with a notice. A fallback 0 can travel through variables into later statements, and tracking which value carries it is not done, so the guard is program-wide. A real error after any such notice is therefore not raised or halted. Only the notes about an except clause do not count. This includes try/except: after an earlier Sim notice, a try with except ZeroDivisionError or except IndexError does not catch a real zero divisor or bad index (the error is loud, not raised); the cause is the program-wide guard.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Track which values carry a fallback (taint through assignments, arguments and returns), or model the unmodelled calls (sum, sorted, ord, range, isinstance, dict literals ...) so the program-wide guard can go.",
+      "nextStep": "Exempt errors raised under a try (so the handler can catch them), or track which values carry a fallback (taint through assignments, arguments and returns), or model the unmodelled calls (sum, sorted, ord, range, isinstance, dict literals ...) so the program-wide guard can go.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-classes-partial",
+      "area": "firmware",
+      "summary": "MicroPython classes at module level run: __init__, methods, instance and class attributes, single inheritance, super().m(...), Base.method(self, ...), isinstance, __str__ and __repr__ for print and str. Not modelled, and the whole class falls back to the loud 'class definition is not modelled' note: decorators (@property, @staticmethod, @classmethod), several base classes, a class nested in a def or an if, a class body statement other than a def, an assignment, pass or a docstring. Inside a modelled class: special methods other than __init__/__str__/__repr__ (__eq__, __add__, __len__, __getitem__ ...) are only called by name and say so; a method used as a value (not called) and a missing attribute are named and read 0 (MicroPython raises AttributeError); a method that sleeps cannot pause the program (same limit as a def called from an expression); a call with the wrong number of arguments raises TypeError with a message text recalled from MicroPython (UNVERIFIED); an object printed without __str__ shows <Name object> where MicroPython shows an address.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model properties, static and class methods, operator special methods and several bases, then check the TypeError and default-print texts against a MicroPython port.",
       "added": "2026-11-30"
     }
   ]

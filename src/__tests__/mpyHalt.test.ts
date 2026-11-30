@@ -109,7 +109,7 @@ describe('a fallback value never turns into a halt', () => {
     expect(run("d = 0\nprint(5 // d)").out.join('|')).toMatch(/ZeroDivisionError/);
   });
   it('a raise of a program-defined exception class is skipped with a notice, not a TypeError', () => {
-    const r = run("class E(Exception):\n    pass\nprint('a')\nraise E('x')\nprint('b')");
+    const r = run("class E(Exception):\n    def __init__(self, m):\n        self.m = m\nprint('a')\nraise E('x')\nprint('b')");
     expect(r.out).toEqual(['a', 'b']);
     expect(r.notices.length).toBeGreaterThan(0);
   });
@@ -117,5 +117,21 @@ describe('a fallback value never turns into a halt', () => {
     // python3: True True True True
     expect(run("print(5 & 3 == 1)\nprint(1 | 2 == 3)\nprint(1 == 1 & 1)\nprint(2 < 3 & 3)").out).toEqual(['True', 'True', 'True', 'True']);
     expect(run("assert 5 & 3 == 1\nprint('after')").out).toEqual(['after']);
+  });
+  it('raising a value that is not an exception is a TypeError stop', () => {
+    const r = run("print('a')\nraise 5\nprint('b')");
+    expect(r.out).toEqual(['a', 'Traceback (most recent call last):', 'TypeError: exceptions must derive from BaseException']);
+  });
+  it('calling the value of an expression is a loud note, not a silent 0', () => {
+    const r = run("l = [len]\nprint(l[0]('ab'))\nprint('z')");
+    expect(r.notices.join('|')).toMatch(/calling the value of an expression/);
+    expect(r.out).toEqual(['0', 'z']);
+  });
+  it('the C++ precedence of & | vs == is kept (differs from python)', () => {
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'c', activeBoardId: 'b',
+      boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'cpp', serialBaudRate: 115200, libraries: [] }],
+      fileGroups: { g: [{ name: 'main.ino', content: 'void setup(){Serial.begin(115200);Serial.println(5 & 3 == 1);Serial.println(1 | 2 == 3);}\nvoid loop(){}' }] }, components: [], wires: [] } as any);
+    for (let k = 0; k < 4; k++) e.step(20);
+    expect(((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '')).toEqual(['0', '1']);
   });
 });
