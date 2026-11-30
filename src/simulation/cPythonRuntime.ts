@@ -2863,15 +2863,16 @@ function transpileMicroPythonToCLike(src: string): string {
       const params = line.slice(at + 7, colon).split(',').map((p) => p.trim()).filter(Boolean).map((p) => `int ${p}`).join(', ');
       let depth = 0;
       let end = colon + 1;
+      const mline = pyBlankText(line); // brackets, commas and semicolons inside text are not separators
       for (; end < line.length; end++) {
-        const c = line[end];
+        const c = mline[end];
         if (c === '(' || c === '[' || c === '{') depth++;
         else if (c === ')' || c === ']' || c === '}') { if (depth === 0) break; depth--; }
-        else if (c === ',' && depth === 0) break;
+        else if ((c === ',' || c === ';') && depth === 0) break; // a top-level ; ends the lambda: it is the next statement, not part of the body
       }
       // f = lambda ...: the function itself is named f, so f(4) is an ordinary call
-      const asg = /^([A-Za-z_]\w*)\s*=\s*$/.exec(line.slice(0, at));
-      const whole = end >= line.length;
+      const asg = /(?:^|;)\s*([A-Za-z_]\w*)\s*=\s*$/.exec(line.slice(0, at));
+      const whole = end >= line.length || mline[end] === ';';
       const name = asg && whole ? asg[1] : `__lambda${lambdaN++}`;
       const body = line.slice(colon + 1, end).trim();
       // a lambda cannot see the locals or parameters of the def around it (no closures): say so when it uses one
@@ -2880,7 +2881,7 @@ function transpileMicroPythonToCLike(src: string): string {
       const used = outer ? [...new Set(body.replace(/(["']).*?\1/g, '').match(/(?<![\w.])[A-Za-z_]\w*/g) ?? [])].filter((w) => !own.has(w) && (outer.params.has(w) || outer.locals.has(w))) : [];
       const note = used.length ? `__note("a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0");` : '';
       lams.push(`int ${name}(${params}) { ${note} return ${body}; }`);
-      line = asg && whole ? '' : line.slice(0, at) + name + line.slice(end);
+      line = asg && whole ? [line.slice(0, asg.index).trim(), line.slice(end).replace(/^\s*;\s*/, '').trim()].filter(Boolean).join('; ') : line.slice(0, at) + name + line.slice(end);
       if (!line) break;
     }
 
