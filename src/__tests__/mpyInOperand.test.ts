@@ -37,9 +37,17 @@ describe('in with a computed left operand', () => {
   it('a slice on the right is named loudly', () => LOUD('l = [1, 2, 3]\nprint(1 in l[0:2])'));
   it('a dict literal on the right is named loudly', () => LOUD('print(1 in {1: 2})'));
   it('a nested list on the right is named loudly', () => LOUD('print([1] in [[1]])'));
-  it('a chained in is named loudly', () => LOUD('print(1 in [1] in [True])'));
+  it('a chain through a list literal is computed', () => IS('print(1 in [1] in [True])\nprint(1 in [1] in [[1]])', ['False', 'True']));
+  it('a chain of plain names is computed', () => IS('x = 1\nl = [1, 2]\nprint(x in l in [True])\nprint(x in l in [l])\nprint(x in l not in [True])', ['False', 'True', 'True']));
+  it('an if test with a chain runs one branch', () => IS('l = [1, 2]\nx = 5\nif x in l in [True]:\n    print("A")\nelse:\n    print("B")', ['B']));
+  it('a list as the tested value', () => IS('a = [1]\nb = [1]\nprint(a in [b])\nl = [[1], 2]\nprint([1] in l)\nprint([2] in l)\nprint([[1], 2] in [l])', ['True', 'True', 'False', 'True']));
+  it('an int in text raises TypeError', () => { const r = run('x = 1\nprint(x in "abc")'); expect(r.out.join('|')).not.toMatch(/False/); expect(r.notices.join('|')).toMatch(/TypeError|requires string/); });
+  it('text in text still works', () => IS('print("b" in "abc", "z" not in "abc")', ['True True']));
   it('an if test with a slice on the right is named loudly', () => LOUD('l = [1, 2, 3]\nif 5 in l[0:2]:\n    print("A")\nelse:\n    print("B")'));
   it('a for loop over a name has no in-test notice', () => IS('l = [1, 2]\nfor x in l:\n    print(x in l)', ['True', 'True']));
   it('a slice with no in has no in-test notice', () => { const r = run('l = [1, 2, 3]\nprint(len(l[0:2]))'); expect(r.notices.join('|')).not.toMatch(/in test with this operand form/); });
   it('a comprehension gets no in-test notice (its for-in is not an in test)', () => { const r = run('l = [1, 2]\nprint([v for v in l])'); expect(r.notices.join('|')).not.toMatch(/in test with this operand form/); });
+  it('a list is not in a list of a longer list', () => IS('a = [[1, 2]]\nb = [[1]]\nprint([1] in a, [1, 2] in b)', ['False False']));
+  it('a bool in text raises TypeError', () => { const r = run('print(True in "abc")'); expect(r.out.join('|')).not.toMatch(/False/); expect(r.notices.join('|')).toMatch(/TypeError|requires string/); });
+  it('text in a one-character text', () => IS('c = "a"\nprint("a" in c, "b" in c)', ['True False']));
 });

@@ -2022,7 +2022,9 @@ function rewriteNotAndChains(line: string): string {
       return parts && parts.length === 2 ? ` ${parts[0].trim()} ${neg ? '\u0005' : '\u0004'} ${parts[1].trim()} ` : all;
     });
     const rest0 = rest;
-    const expanded = rest.includes('__in') ? expandIn(rest) : rest;
+    // a chain through `in` (`a in b in c`): the first link is already __in(a, b), expanded above; a further `in` / `not in` is a comparison operator too
+    let expanded = rest.includes('__in') ? expandIn(rest) : rest;
+    if (expanded.includes('\u0004') || expanded.includes('\u0005')) expanded = expanded.replace(/(?<![\w.])\u0002\s*in(?![\w.])/g, '\u0005').replace(/(?<![\w.])in(?![\w.])/g, '\u0004');
     if (cmpOps(expanded).length >= 2) rest = expanded;
     const ops = cmpOps(rest);
     if (ops.length >= 2) {
@@ -2780,7 +2782,7 @@ function transpileMicroPythonToCLike(src: string): string {
         const afterM = pyRewriteInLeft(masked.replace(re, (m0, a, n, b, off: number) => { const pre = masked.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : `${n ? '!' : ''}__in(${a}, ${b})`; }), new RegExp('^\\s*' + Bx));
         inSrc = afterM.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
         // an `in` the rewrite could not take (a tuple, dict, slice, nested list or computed right operand, or a second `in` of a chain) would evaluate as something else: say so
-        const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, (m0, ch) => ch && /,\s*\[[^\[\]]*\]\)\s+(?:not\s+)?in$/.test(m0) ? m0 : ' ');
+        const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, ' '); // a chain of in links is computed by the chain stage
         if (!/(?<![\w.])for\s/.test(afterM) && /(?<![\w.])in(?![\w.])/.test(leftover)) emit('__note("an in test with this operand form (a call, a tuple, a dict, a slice, a nested list, a chain or a computed value) is not modelled; its value is wrong");');
       }
     }
@@ -6815,8 +6817,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === '__in') {
         const [x, c] = args;
-        if (typeof c === 'string') return this.pyb(c.includes(String(x)));
-        if (Array.isArray(c)) { const k = (v: any) => (v instanceof CChar ? v.num() : typeof v === 'boolean' ? Number(v) : v); return this.pyb(c.some((e) => k(e) === k(x))); }
+        if (typeof c === 'string' || c instanceof CChar) {
+          if (typeof x === 'number' || typeof x === 'boolean') return this.pyErr('TypeError', "'in <string>' requires string as left operand, not " + (typeof x === 'boolean' ? 'bool' : Number.isInteger(x) ? 'int' : 'float'));
+          return this.pyb(String(c).includes(String(x)));
+        }
+        if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
       }
       if (name === 'int' || name === 'float' || name === 'round') {

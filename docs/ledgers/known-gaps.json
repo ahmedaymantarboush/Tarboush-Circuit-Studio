@@ -1071,33 +1071,36 @@
       "area": "firmware",
       "summary": "A MicroPython chain of `in` through plain names (`x in l in [True]`) is computed wrongly and silently: the chain stage does not apply python's `a in b and b in c`. In an if test both branches can run. A chain through a list literal is named loudly.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make the form compute python's value, or emit a loud Sim notice, with python3-checked tests.",
-      "added": "2026-11-30"
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "A chain of `in` / `not in` links (`x in l in [True]`, `1 in [1] in [True]`, `x in l not in [True]`) is now computed as python's `a in b and b in c`, so an if test runs one branch (src/__tests__/mpyInOperand.test.ts, values from python3)."
     },
     {
       "id": "fw-mpy-in-list-tested-value-silent",
       "area": "firmware",
       "summary": "A MicroPython `in` whose tested value is a list (`a in [b]` with a a list, `[1] in l`) gives the wrong value with no notice: a list value is not compared as a whole by `in`.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make the form compute python's value, or emit a loud Sim notice, with python3-checked tests.",
-      "added": "2026-11-30"
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "`in` now compares a list value as a whole (nested lists, equal length and elements), so `a in [b]` and `[1] in l` match python3 (src/__tests__/mpyInOperand.test.ts)."
     },
     {
       "id": "fw-mpy-in-int-in-string-false",
       "area": "firmware",
       "summary": "A MicroPython `x in abc` with an int x and a text abc prints False silently where python3 raises TypeError (an int is not a text to search for).",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make the form compute python's value, or emit a loud Sim notice, with python3-checked tests.",
-      "added": "2026-11-30"
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "A number or bool tested against text (`1 in \"abc\"`, `True in \"abc\"`) now raises TypeError as python3 does, instead of printing False. The exact MicroPython message text is UNVERIFIED (CPython wording used; MicroPython port not run)."
     },
     {
       "id": "fw-mpy-lambda-tuple-default-loud",
