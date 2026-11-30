@@ -25,5 +25,8 @@ describe('max/min with key= or default=', () => {
   it('a plain min of values is right (2), no note', () => { const r = run('print(min(5, 2, 9))'); expect(r.out).toEqual(['2']); expect(r.notices).not.toMatch(NOTE); });
   it('a variable named key is no note (python3: 3)', () => { const r = run('key = 3\nprint(max(key, 1))'); expect(r.out).toEqual(['3']); expect(r.notices).not.toMatch(NOTE); });
   it('a comparison inside the call is no note (python3: True)', () => { const r = run('print(max(1 == 1, 0))'); expect(r.notices).not.toMatch(NOTE); });
+  it('a user function whose name ends in max with key= is no max/min note', () => { const r = run('def pmax(a, key=0):\n    return a\nprint(pmax(5, key=1))'); expect(r.notices).not.toMatch(NOTE); });
+  it('a user function whose name ends in min with default= is no max/min note', () => { const r = run('def amin(a, default=0):\n    return a\nprint(amin(5, default=1))'); expect(r.notices).not.toMatch(NOTE); });
+  it('a comparison against a variable named key inside max is no note (python3: True)', () => { const r = run('key = 3\nprint(max(key == 3, 0))'); expect(r.notices).not.toMatch(NOTE); });
   it('a string that holds max(key=1) is no note (python3: max(key=1))', () => { const r = run("print('max(key=1)')"); expect(r.out).toEqual(['max(key=1)']); expect(r.notices).not.toMatch(NOTE); });
 });

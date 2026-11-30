@@ -1118,7 +1118,7 @@
     {
       "id": "fw-mpy-max-key-default-loud",
       "area": "firmware",
-      "summary": "A MicroPython `max(list, key=lambda v: -v)` (or min, or key=abs, or a def as the key, or default=0) prints NaN where python3 prints the element (1 for `max([1,3,2], key=lambda v: -v)`), and `max(2, 5, key=lambda v: -v)` prints 5 where python3 prints 2. The keyword is read as an extra value. The call now carries the note that max()/min() with key= or default= is not modelled (src/__tests__/mpyMaxKey.test.ts). Only a call whose arguments hold at most one level of nested parentheses is noted.",
+      "summary": "A MicroPython `max(list, key=lambda v: -v)` (or min, or key=abs, or a def as the key, or default=0) prints NaN where python3 prints the element (1 for `max([1,3,2], key=lambda v: -v)`), and `max(2, 5, key=lambda v: -v)` prints 5 where python3 prints 2. The keyword is read as an extra value. The call now carries the note that max()/min() with key= or default= is not modelled (src/__tests__/mpyMaxKey.test.ts). Only a call whose arguments hold at most one level of nested parentheses is noted. Known holes (reported by QA review; the nested-paren case was seen to give no max/min note in a probe, the others not re-run): two nested parenthesis levels hide the keyword and give no note, for example max([len(str(v)) for v in xs], key=...); the note is false for max([], default=7), where the default is right in python3 terms yet the call is flagged; and a halt (an uncaught exception) that follows the note is lost along with it.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
