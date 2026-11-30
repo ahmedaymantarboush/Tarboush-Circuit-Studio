@@ -4792,11 +4792,74 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** The error MicroPython raises here: an exception an except clause can take, or that stops the program with a traceback. */
   private pyErr(name: string, msg: string, fallback: any = 0): any {
     // a value the simulator could not compute (an unmodelled call or operator, named loudly) may be what failed here: the error is not real, so the program goes on with the fallback
-    if (this.fbCount > 0) return this.libcFail(name, `${msg} was not raised: the simulator has already named something it could not compute in this run, and that value may be what failed here, so this is not treated as a real error and the program goes on`, fallback);
+    if (this.fbGlobal || this.taintMark() !== this.stmtMark) return this.libcFail(name, `${msg} was not raised: the simulator could not compute a value this statement uses, and that value may be what failed here, so this is not treated as a real error and the program goes on`, fallback);
     throw new PyException(name, msg);
   }
   /** How many things the simulator named as not computed or not modelled (any notice on the Sim bus except an except-clause note) so far in this run. A fallback value can travel through variables, so once any exists no later error is judged real. */
   private fbCount = 0;
+  /** Taint: names that may hold a value the simulator could not compute (a fallback), by name over every scope (over-tainting only makes a real error loud, never a correct program halt). */
+  private taintNames = new Set<string>();
+  private taintReads = 0;
+  /** Names set under a condition that used a fallback: a later clean assignment does not clear them (the branch taken is unknown). */
+  private ctlNames = new Set<string>();
+  /** taintMark() as it was when the current statement began: a real error is judged only if nothing could-not-compute was met since. */
+  private stmtMark = 0;
+  /** Set by a skipped statement (a __note): which names it would have set is unknown, so nothing is judged real afterwards. */
+  private fbGlobal = false;
+  private taintMark(): number { return this.fbCount + this.taintReads; }
+  private assignedCache = new WeakMap<object, string[]>();
+  private assignedNames(node: unknown): string[] {
+    if (!node || typeof node !== 'object') return [];
+    const hit = this.assignedCache.get(node as object); if (hit) return hit;
+    const out: string[] = [];
+    const walk = (n: any): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { for (const x of n) walk(x); return; }
+      if (n.kind === 'assign') { const b = this.taintBase(n.target); if (b) out.push(b); }
+      if (n.kind === 'var' && typeof n.name === 'string') out.push(n.name);
+      for (const k of Object.keys(n)) { const v = n[k]; if (v && typeof v === 'object') walk(v); }
+    };
+    walk(node);
+    this.assignedCache.set(node as object, out);
+    return out;
+  }
+  private taintVar(stmt: Extract<StmtNode, { kind: 'var' }>, m0: number): void {
+    if (this.languageMode !== 'micropython') return;
+    if (this.taintMark() !== m0) this.taintNames.add(stmt.name); else if (this.taintNames.size && !this.ctlNames.has(stmt.name)) this.taintNames.delete(stmt.name);
+  }
+  private taintBase(t: ExprNode): string | undefined { let n: any = t; while (n && (n.kind === 'member' || n.kind === 'index')) n = n.obj; return n?.kind === 'id' ? n.name : undefined; }
+  /** A condition that used a could-not-compute value decides which branch ran, so everything the branches set is tainted too. */
+  private condTaint(m0: number, ...bodies: unknown[]): void {
+    if (this.languageMode !== 'micropython' || this.taintMark() === m0) return;
+    for (const b of bodies) for (const n of this.assignedNames(b)) { this.taintNames.add(n); this.ctlNames.add(n); }
+  }
+  private taintAssign(expr: Extract<ExprNode, { kind: 'assign' }>, scope: Map<string, any>): any {
+    const m0 = this.taintMark();
+    const base = this.taintBase(expr.target);
+    const wasTainted = base !== undefined && this.taintNames.has(base);
+    const r = this.evalExprCore(expr, scope);
+    if (base) {
+      // a plain `n = v` reads n once to learn its old value (assign core): that read says nothing about v
+      const own = expr.target.kind === 'id' && expr.op === '=' && wasTainted ? 1 : 0;
+      if (this.taintMark() !== m0 + own) this.taintNames.add(base);
+      else if (expr.target.kind === 'id' && expr.op === '=' && !this.ctlNames.has(base)) this.taintNames.delete(base);
+    }
+    return r;
+  }
+  private evalExpr(expr: ExprNode, scope: Map<string, any>): any {
+    if (this.languageMode === 'micropython') {
+      if (expr.kind === 'assign') return this.taintAssign(expr, scope);
+      if (expr.kind === 'call') {
+        const sm = this.stmtMark; const m0 = this.taintMark();
+        const r = this.evalExprCore(expr, scope);
+        this.stmtMark = sm;
+        // l.append(v) and the like: the receiver may now hold a value that could not be computed
+        if (expr.callee.kind === 'member' && this.taintMark() !== m0) { const b = this.taintBase(expr.callee.obj); if (b) this.taintNames.add(b); }
+        return r;
+      }
+    }
+    return this.evalExprCore(expr, scope);
+  }
 
   // ---- program-defined classes (see flattenClasses): a class is a plain object holding its class attributes; an instance is a plain object holding its attributes ----
   /** Program-defined exception classes: name to base class name (a built-in exception or another program-defined one). */
@@ -4995,7 +5058,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
     if (frame.loopKind) {
       if (frame.loopPhase === 'cond') {
+        const mc = this.stmtMark = this.taintMark();
         const ok = frame.cond ? this.truthy(this.evalExpr(frame.cond, frame.scope)) : true;
+        this.condTaint(mc, frame.stmts, frame.post);
         if (!ok) {
           task.stack.pop();
           return task.stack.length === 0;
@@ -5042,13 +5107,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private execStmt(stmt: StmtNode, scope: Map<string, any>, task: CooperativeTask): void {
     this.currentLine = stmt.line;
+    this.stmtMark = this.taintMark();
     switch (stmt.kind) {
       case 'block': {
         task.stack.push({ stmts: stmt.body, ip: 0, scope: new Scope(scope as Scope) });
         return;
       }
       case 'var': {
+        const m0 = this.taintMark();
         this.execVarDecl(stmt, scope);
+        this.taintVar(stmt, m0);
         return;
       }
       case 'expr': {
@@ -5056,7 +5124,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'if': {
-        if (this.truthy(this.evalExpr(stmt.cond, scope))) {
+        const mc = this.taintMark();
+        const cv = this.truthy(this.evalExpr(stmt.cond, scope));
+        this.condTaint(mc, stmt.thenBranch, stmt.elseBranch);
+        if (cv) {
           const branch = stmt.thenBranch;
           if (branch.kind === 'block') {
             task.stack.push({ stmts: branch.body, ip: 0, scope: new Scope(scope as Scope) });
@@ -5149,6 +5220,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private scopeHasVar(name: string, scope: Map<string, any>): boolean { return scope.has(name) || this.globalScope.has(name); }
 
   private lookupVar(name: string, scope: Map<string, any>): any {
+    if (this.taintNames.size !== 0 && this.taintNames.has(name)) this.taintReads++;
     if (scope.has(name)) return scope.get(name);
     if (this.globalScope.has(name)) return this.globalScope.get(name);
     // A pin-shaped name this board does not have (PB11 on a Black Pill, PA1 typed on a board without it) used to read as 0 and silently alias pin 0.
@@ -5475,6 +5547,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private bindParams(fn: { params: string[]; ptypes?: Array<ValKind | undefined>; pptr?: boolean[]; pref?: boolean[]; variadic?: boolean }, local: Scope, args: any[]): void {
+    if (this.taintMark() !== this.stmtMark && this.languageMode === 'micropython') for (const p of fn.params) this.taintNames.add(p);
     if (fn.variadic) local.declare('\u0000va', args.slice(fn.params.length).map((a) => (a instanceof CPtr ? a : a)));
     fn.params.forEach((p, idx) => {
       if (fn.pptr?.[idx]) local.declare(`\u0000ptr:${p}`, true);
@@ -5687,7 +5760,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return val;
   }
 
-  private evalExpr(expr: ExprNode, scope: Map<string, any>): any {
+  private evalExprCore(expr: ExprNode, scope: Map<string, any>): any {
     switch (expr.kind) {
       case 'num':
         return expr.value;
@@ -5971,7 +6044,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // assert: a failure is real only when every value in the condition was computed; one the simulator could not compute (named loudly) is not judged
       const ok = this.truthy(this.evalExpr(argNodes[0], scope));
       if (ok) return 0;
-      if (this.fbCount > 0) return this.libcFail('assert', 'the simulator has already named something it could not compute in this run, and a value from it may be what failed here, so the assert was not judged and the program goes on', 0);
+      if (this.fbGlobal || this.taintMark() !== this.stmtMark) return this.libcFail('assert', 'the simulator could not compute a value this assert uses, and that value may be what failed here, so the assert was not judged and the program goes on', 0);
       const m = argNodes[1] ? this.evalExpr(argNodes[1], scope) : undefined;
       throw new PyException('AssertionError', argNodes[1] ? (typeof m === 'string' ? m : m instanceof CChar ? String.fromCharCode(m.num()) : m === undefined ? 'None' : String(m)) : '');
     }
@@ -6005,6 +6078,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return 0;
     }
     if (callee.kind === 'id' && callee.name === '__note' && this.languageMode === 'micropython' && argNodes[0]?.kind === 'str') {
+      this.fbGlobal = true;
       return this.libcFail('Python limit', argNodes[0].value, 0);
     }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'id') {
@@ -6265,21 +6339,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private execSyncStmt(stmt: StmtNode, scope: Map<string, any>): void {
+    this.stmtMark = this.taintMark();
     switch (stmt.kind) {
       case 'block': {
         const child = new Scope(scope as Scope);
         for (const s of stmt.body) this.execSyncStmt(s, child);
         return;
       }
-      case 'var':
+      case 'var': {
+        const m0 = this.taintMark();
         this.execVarDecl(stmt, scope);
+        this.taintVar(stmt, m0);
         return;
+      }
       case 'expr':
         this.evalExpr(stmt.expr, scope);
         return;
       case 'if':
-        if (this.truthy(this.evalExpr(stmt.cond, scope))) this.execSyncStmt(stmt.thenBranch, scope);
-        else if (stmt.elseBranch) this.execSyncStmt(stmt.elseBranch, scope);
+        { const mc = this.taintMark(); const cv = this.truthy(this.evalExpr(stmt.cond, scope)); this.condTaint(mc, stmt.thenBranch, stmt.elseBranch);
+          if (cv) this.execSyncStmt(stmt.thenBranch, scope); else if (stmt.elseBranch) this.execSyncStmt(stmt.elseBranch, scope); }
         return;
       case 'switch': {
         const sw = new Scope(scope as Scope);
@@ -6308,7 +6386,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // Helper functions called from expressions run to completion: loops iterate here (bounded so a bad loop cannot hang the UI).
         const loopScope = new Scope(scope as Scope);
         if (stmt.kind === 'for' && stmt.init) this.execSyncStmt(stmt.init, loopScope);
-        const cond = () => (stmt.cond ? this.truthy(this.evalExpr(stmt.cond, loopScope)) : true);
+        const cond = () => { if (!stmt.cond) return true; const mc = this.stmtMark = this.taintMark(); const cv = this.truthy(this.evalExpr(stmt.cond, loopScope)); this.condTaint(mc, stmt.body, stmt.kind === 'for' ? stmt.post : undefined); return cv; };
         let guard = 0;
         let first = stmt.kind === 'doWhile';
         while ((first || cond()) && guard++ < 2_000_000) {

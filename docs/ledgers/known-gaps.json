@@ -931,12 +931,12 @@
     {
       "id": "fw-mpy-errors-not-raised-after-any-sim-notice",
       "area": "firmware",
-      "summary": "In the MicroPython simulation, once the run has put any notice on the Sim bus (a value it could not compute, an unmodelled call or operator, a dict or tuple literal, a float-print note, ...), a later assert failure, zero divisor, bad index or bad int() is no longer turned into an exception: the program goes on with a notice. A fallback 0 can travel through variables into later statements, and tracking which value carries it is not done, so the guard is program-wide. A real error after any such notice is therefore not raised or halted. Only the notes about an except clause do not count. This includes try/except: after an earlier Sim notice, a try with except ZeroDivisionError or except IndexError does not catch a real zero divisor or bad index (the error is loud, not raised); the cause is the program-wide guard.",
+      "summary": "In the MicroPython simulation a value it could not compute (a fallback 0 named by a Sim notice) is tracked by variable name over every scope, through assignments, arguments, returns, list methods, loop and branch conditions. An error (zero divisor, bad index, bad int(), assert) that uses such a value is not raised or halted, because the value may be what failed; the program goes on with a notice. Errors that do not use it halt or are caught as in python, and try/except keeps working after an unrelated notice. Still program-wide: after a skipped statement (a __note, for example an unsupported class form), nothing is judged, because which names it would have set is unknown. The tracking is by name, so it can leave a real error loud, never halt a correct program.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Exempt errors raised under a try (so the handler can catch them), or track which values carry a fallback (taint through assignments, arguments and returns), or model the unmodelled calls (sum, sorted, ord, range, isinstance, dict literals ...) so the program-wide guard can go.",
+      "nextStep": "Track by value instead of by name (a boxed fallback), so a clean variable that shares a name with a tainted one is judged; give a skipped statement the names it would have set so the program-wide guard can go.",
       "added": "2026-11-30"
     },
     {
