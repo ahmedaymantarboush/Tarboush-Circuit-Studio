@@ -755,11 +755,23 @@
       "area": "firmware",
       "summary": "A MicroPython `in` or `not in` whose first operand is a call (`print(len([1]) in [1])`) prints the call result (1) instead of True; the same applies to a call as the first operand of a chain that uses `in`. Python prints True. The same expression with a plain name as first operand is right. Found by QA2 on the chain review; pre-existing.",
       "severity": "high",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "None.",
+      "added": "2026-11-29",
+      "closedReason": "The left operand of `in` / `not in` may now be any expression (a call, arithmetic, a parenthesised value): it runs back to the nearest comparison, and/or/not, comma, assignment or keyword, so `print(len([1]) in [1])` prints True and `1 + 1 in [2]` is True (it printed 1). Python values in src/__tests__/mpyInOperand.test.ts."
+    },
+    {
+      "id": "fw-mpy-in-right-operand-forms",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation the right operand of `in` / `not in` must be a name, an index, a flat list literal or text. A tuple (`x in (1, 2)`), a call (`x in range(3)`, `x in f()`) or arithmetic (`x in a + b`) there is not rewritten: the line gets a Sim notice and the result is wrong (loud).",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make the `in` rewrite accept a call as its left operand (find the matching open paren back from the closing one), with python3-checked tests.",
-      "added": "2026-11-29"
+      "nextStep": "Accept a tuple, a call and arithmetic as the right operand of in (a tuple as a list), with python3-checked tests.",
+      "added": "2026-11-30"
     },
     {
       "id": "fw-mpy-chain-first-list-element-drops",

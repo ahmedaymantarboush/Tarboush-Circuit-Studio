@@ -2371,6 +2371,43 @@ function pySplitTopLevel(s: string): string[] {
   return out;
 }
 
+/**
+ * `in` / `not in` whose LEFT operand is any expression (a call, arithmetic, a parenthesised value): python binds `in` looser than + - * and tighter than a comparison, `and`, `or`, `not`,
+ * a comma, an assignment or a keyword, so the left operand runs back to the nearest of those at the same bracket depth. The right operand must be what `rightOperand` matches
+ * (a name, index, flat list literal or text); otherwise the `in` is left as it was. A `for x in y` (comprehension or generator) is never touched: a left operand holding `for` is skipped. Text is masked.
+ */
+function pyRewriteInLeft(s: string, rightOperand: RegExp): string {
+  const stopWord = /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)\s*$/;
+  let from = 0;
+  for (;;) {
+    const m = /(?<![\w.])(not\s+)?in(?![\w.])/g;
+    m.lastIndex = from;
+    const hit = m.exec(s);
+    if (!hit) return s;
+    const inAt = hit.index, inEnd = inAt + hit[0].length;
+    from = inEnd;
+    // left operand: back to a stop at depth 0
+    let d = 0, start = 0;
+    for (let i = inAt - 1; i >= 0; i--) {
+      const c = s[i];
+      if (')]}'.includes(c)) { d++; continue; }
+      if ('([{'.includes(c)) { if (d === 0) { start = i + 1; break; } d--; continue; }
+      if (d > 0) continue;
+      if (c === ',' || c === ';' || c === ':' || c === '=' || c === '<' || c === '>' || c === '!') { start = i + 1; break; }
+      if (/\s/.test(c) || /\w/.test(c)) { const head = s.slice(0, i + 1); if (stopWord.test(head)) { start = i + 1; break; } }
+    }
+    const left = s.slice(start, inAt).trim();
+    if (!left || /^for\b/.test(left) || /(?:^|\s)for\s/.test(left) || left.includes('__in(')) continue;
+    const rm = rightOperand.exec(s.slice(inEnd));
+    if (!rm) continue;
+    const right = rm[0].trim();
+    const neg = hit[1] ? '!' : '';
+    const rep = `${neg}__in(${left}, ${right})`;
+    const out = s.slice(0, start) + rep + s.slice(inEnd + rm[0].length);
+    return pyRewriteInLeft(out, rightOperand);
+  }
+}
+
 /** Strings and comments blanked (same length) so a name scan does not see text inside them. */
 function pyBlankText(l: string): string {
   let q = '', o = '';
@@ -2740,9 +2777,10 @@ function transpileMicroPythonToCLike(src: string): string {
       const Bx = '(?:[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*(?![\\w.]|\\s*\\()|\\[[^\\[\\]]*\\]|\\u0001\\d+\\u0001)';
       const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')', 'g');
       if (!unterminatedString(trimmed)) {
-        inSrc = masked.replace(re, (_m, a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`).replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
-        // an `in` the rewrite could not take (a call, a tuple or a computed operand) would evaluate as something else: say so
-        if (/[)\]]\s*(?:not\s+)?in\s/.test(masked.replace(re, ' ')) || /(?<![\w.])in\s*\(/.test(masked.replace(re, ' '))) emit('__note("an in test with this operand form (a call, a tuple or a computed value) is not modelled; its value is wrong");');
+        const after = pyRewriteInLeft(masked.replace(re, (m0, a, n, b, off: number) => { const pre = masked.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : `${n ? '!' : ''}__in(${a}, ${b})`; }), new RegExp('^\\s*' + Bx));
+        inSrc = after.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
+        // an `in` the rewrite could not take (a tuple or computed right operand) would evaluate as something else: say so
+        if (/[)\]]\s*(?:not\s+)?in\s/.test(masked.replace(re, ' ').replace(/__in\(/g, ' ')) && /(?<![\w.])(?:not\s+)?in\s/.test(after) || /(?<![\w.])in\s*\(/.test(after)) emit('__note("an in test with this operand form (a call, a tuple or a computed value) is not modelled; its value is wrong");');
       }
     }
     // x = A if C else B  /  return A if C else B  ->  the conditional operator; any other use of a conditional expression is named
