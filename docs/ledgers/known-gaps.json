@@ -1135,6 +1135,28 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Model the form, with python3-checked tests, or make it a loud Sim notice.",
       "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-iife-lambda-calls-inner-def-silent",
+      "area": "firmware",
+      "summary": "A MicroPython lambda called in place that calls an inner def with a parameter (`def f(n): def g(x): return x + n; return (lambda: g(n))()`, f(1)) prints 0 where python3 prints 2, with no notice. The lambda is hoisted and does not see the inner def it calls.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "fw-mpy-map-lambda-calls-inner-def-value-silent",
+      "area": "firmware",
+      "summary": "A MicroPython inner def with no parameter passed as a list element and called by a lambda (`def f(): def g(): return 5; return list(map(lambda q: q(), [g]))`) prints 5 where python3 prints [5], with no notice. The map result is not built as a list and the inner def used as a value is not noted when it has no parameter.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Model the form with python3-checked tests, or make it a loud Sim notice.",
+      "added": "2026-11-30"
     }
   ]
 }
