@@ -263,7 +263,8 @@ describe('v4 guards', () => {
   });
   it('a tuple is named (assignment, unpacking, return) and a string with commas or braces is not', () => {
     expect(run('t = (1, 2)\nprint(1)').notices.join('|')).toMatch(/tuple/);
-    expect(run('a, b = 1, 2\nprint(1)').notices.join('|')).toMatch(/tuple/);
+    expect(run('a, b = [1, 2]\nprint(1)').notices.join('|')).toMatch(/tuple/);
+    expect(run('a, b = 1, 2\nprint(1)').notices).toEqual([]); // as many values as targets runs (see mpyTupleAssign.test.ts)
     expect(run('def f():\n    return 1, 2\nf()\nprint(1)').notices.join('|')).toMatch(/tuple/);
     expect(run("s = 'a, b {x}'\nprint(s)\nprint('(1, 2)')").notices).toEqual([]);
     expect(run('def g(a, b):\n    return a + b\nx = g(1, 2)\nprint(x)').notices).toEqual([]);
