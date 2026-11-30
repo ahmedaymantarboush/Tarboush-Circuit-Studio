@@ -2900,6 +2900,11 @@ function transpileMicroPythonToCLike(src: string): string {
       }
     }
     if (/^raise\b/.test(line)) { const rv = line.slice(5).trim(); if (/^from\b|\sfrom\s/.test(rv)) emit('__note("raise ... from ... is not modelled; the cause is dropped");'); emit(`__raise ${rv.replace(/\sfrom\s.*$/, '')};`); continue; }
+    if (/^(int|float|char|bool|long|double|short)\(/.test(line)) { // a bare int('q') would parse as a C declaration and be dropped; its call parenthesised is an expression statement that runs (and raises)
+      const m = pyBlankText(line); let d = 0, end = -1;
+      for (let i = m.indexOf('('); i < m.length; i++) { if (m[i] === '(') d++; else if (m[i] === ')' && --d === 0) { end = i + 1; break; } }
+      if (end > 0) { emit(`(${line.slice(0, end)})${line.slice(end)};`); continue; }
+    }
     if (/^assert\s/.test(line)) {
       let d = 0, q = '', cut = -1;
       const body = line.slice(7);
@@ -6069,6 +6074,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (obj instanceof PyException) return this.libcFail('exception attribute', `reading e.${expr.prop} of an exception is not modelled (use str(e)); 0 was returned`, 0);
         if (isPyList(obj)) return this.libcFail('list attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a list is not modelled (use len(l) or a list method); 0 was returned`, 0);
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
+        if (this.languageMode === 'micropython' && !(obj && typeof obj === 'object' && obj[expr.prop] !== undefined)) return this.libcFail('attribute', `reading the attribute ${JSON.stringify(expr.prop.replace(/[^\w]/g, ''))} of a value or module the simulator does not model; 0 was returned`, 0);
         if (obj && typeof obj === 'object') return obj[expr.prop] ?? 0;
         return 0;
       }
@@ -7122,6 +7128,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'micros':
         return Math.round(this.simTimeMs * 1000);
       case 'map': {
+        if (this.languageMode === 'micropython') { this.reportUnsupported('map'); return 0; } // Python's map(f, it) is not modelled (Arduino's 5-argument map is the C path above)
         const [x, inMin, inMax, outMin, outMax] = args.map(Number);
         if (inMax === inMin) return outMin;
         return ((x - inMin) * (outMax - outMin)) / (inMax - inMin) + outMin;

@@ -944,11 +944,12 @@
       "area": "firmware",
       "summary": "In the MicroPython simulation a value the simulator does not model but reads without any notice (for example `x = map(str, [1])` or `import sys; sys.version`) is 0 or empty, so `assert x` or `assert sys.version` halts a correct program with AssertionError and no notice. Same on develop. Only values that raise a Sim notice are tracked (fw-mpy-errors-not-raised-after-any-sim-notice).",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Make an unmodelled object or module attribute read emit a notice (so the taint applies), with python3-checked tests.",
-      "added": "2026-11-30"
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "Reading an attribute of an unmodelled module or value, and map/filter/zip/enumerate results, now give 0 with a Sim notice, so the notice guard and taint apply and a correct program is no longer halted by an assert on them; a bare int('q') statement now runs (src/__tests__/mpyUnmodelledRead.test.ts)."
     },
     {
       "id": "fw-mpy-classes-partial",
