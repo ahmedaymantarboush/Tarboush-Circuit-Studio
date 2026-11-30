@@ -1992,7 +1992,7 @@ function maskStrings(t: string): { m: string; restore: (x: string) => string } {
 
 /**
  * MicroPython `not` and chained comparisons, on a line whose `and`/`or` are already `&&`/`||` and whose `not` is the marker \u0002.
- * `not E` takes everything up to the next `&&`, `||`, `,`, `?`, `:` or closing bracket (a comparison binds tighter than `not`), so
+ * `not E` takes everything up to the next `&&`, `||`, `,`, `?`, `:`, `;` or closing bracket (a comparison binds tighter than `not`), so
  * `not 1 == 2` is `!(1 == 2)`. `a < b < c` becomes `(a < b) && (b < c)` unless a middle operand holds a call (it would run twice).
  */
 function rewriteNotAndChains(line: string): string {
@@ -2052,7 +2052,7 @@ function rewriteNotAndChains(line: string): string {
         i = e;
       } else top += c;
     }
-    let res = top.split(/(&&|\|\||,|\?|:)/).map((x, k) => (k % 2 ? x : segment(x))).join('');
+    let res = top.split(/(&&|\|\||,|\?|:|;)/).map((x, k) => (k % 2 ? x : segment(x))).join('');
     for (let k = 0; k < 3 && /\u0003\d+\u0003/.test(res); k++) res = res.replace(/\u0003(\d+)\u0003/g, (_a, g) => groups[Number(g)]);
     return res;
   };
@@ -2360,6 +2360,15 @@ function joinContinuationLines(lines: string[]): string[] {
   }
   if (acc !== undefined) res.push(acc);
   return res;
+}
+
+/** Split `s` at its top-level commas (brackets and text respected), keeping each piece's original text. */
+function pySplitTopLevel(s: string): string[] {
+  const m = pyBlankText(s), out: string[] = [];
+  let d = 0, from = 0;
+  for (let i = 0; i < m.length; i++) { const c = m[i]; if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; else if (c === ',' && d === 0) { out.push(s.slice(from, i)); from = i + 1; } }
+  out.push(s.slice(from));
+  return out;
 }
 
 /** Strings and comments blanked (same length) so a name scan does not see text inside them. */
@@ -2857,44 +2866,44 @@ function transpileMicroPythonToCLike(src: string): string {
       if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop body does not run correctly");');
     }
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
-    for (let at = line.indexOf('lambda '); at >= 0 && /(^|[^\w])lambda /.test(line); at = line.indexOf('lambda ')) {
-      const colon = line.indexOf(':', at);
+    for (let at = pyBlankText(line).indexOf('lambda '); at >= 0 && /(^|[^\w])lambda /.test(pyBlankText(line)); at = pyBlankText(line).indexOf('lambda ')) { // searched in the text-masked line: a string that holds "lambda x:" is not a lambda
+      const colon = pyBlankText(line).indexOf(':', at);
       if (colon < 0) break;
-      const params = line.slice(at + 7, colon).split(',').map((p) => p.trim()).filter(Boolean).map((p) => `int ${p}`).join(', ');
+      const params = pySplitTopLevel(line.slice(at + 7, colon)).map((p) => p.trim()).filter(Boolean).map((p) => `auto ${p}`).join(', ');
       let depth = 0;
       let end = colon + 1;
+      const mline = pyBlankText(line); // brackets, commas and semicolons inside text are not separators
       for (; end < line.length; end++) {
-        const c = line[end];
+        const c = mline[end];
         if (c === '(' || c === '[' || c === '{') depth++;
         else if (c === ')' || c === ']' || c === '}') { if (depth === 0) break; depth--; }
-        else if (c === ',' && depth === 0) break;
+        else if ((c === ',' || c === ';') && depth === 0) break; // a top-level ; ends the lambda: it is the next statement, not part of the body
       }
       // f = lambda ...: the function itself is named f, so f(4) is an ordinary call
-      const asg = /^([A-Za-z_]\w*)\s*=\s*$/.exec(line.slice(0, at));
-      const whole = end >= line.length;
+      const asg = /(?:^|;)\s*([A-Za-z_]\w*)\s*=\s*$/.exec(line.slice(0, at));
+      const whole = end >= line.length || mline[end] === ';';
       const name = asg && whole ? asg[1] : `__lambda${lambdaN++}`;
       const body = line.slice(colon + 1, end).trim();
       // a lambda cannot see the locals or parameters of the def around it (no closures): say so when it uses one
-      const own = new Set(line.slice(at + 7, colon).split(',').map((p) => p.trim().replace(/=.*$/, '').trim()));
+      const own = new Set(pySplitTopLevel(line.slice(at + 7, colon)).map((p) => p.trim().replace(/=.*$/, '').trim()));
       const outer = defVars.length ? defVars[defVars.length - 1] : undefined;
       const used = outer ? [...new Set(body.replace(/(["']).*?\1/g, '').match(/(?<![\w.])[A-Za-z_]\w*/g) ?? [])].filter((w) => !own.has(w) && (outer.params.has(w) || outer.locals.has(w))) : [];
       const note = used.length ? `__note("a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0");` : '';
-      lams.push(`int ${name}(${params}) { ${note} return ${body}; }`);
-      line = asg && whole ? '' : line.slice(0, at) + name + line.slice(end);
+      lams.push(`void ${name}(${params}) { ${note} return ${body}; }`);
+      line = asg && whole ? [line.slice(0, asg.index).trim(), line.slice(end).replace(/^\s*;\s*/, '').trim()].filter(Boolean).join('; ') : line.slice(0, at) + name + line.slice(end);
       if (!line) break;
     }
 
     if (line.startsWith('def ')) {
       const m = /^def\s+([A-Za-z_]\w*)\(([^)]*)\)\s*(?:->\s*[\w.\[\], ]+)?:$/.exec(line);
       if (m) {
-        const params = m[2]
-          .split(',')
+        const params = pySplitTopLevel(m[2])
           .map((p) => p.trim())
           .filter(Boolean)
           .map((p) => `auto ${p}`)
           .join(', ');
         defDepth++;
-        defVars.push({ params: new Set(m[2].split(',').map((p) => p.trim().replace(/[=:].*$/, '').replace(/^&/, '').trim()).filter(Boolean)), locals: new Set() });
+        defVars.push({ params: new Set(pySplitTopLevel(m[2]).map((p) => p.trim().replace(/[=:].*$/, '').replace(/^&/, '').trim()).filter(Boolean)), locals: new Set() });
         emit(`void ${m[1]}(${params}) {`);
         indentStack.push(indent + 4);
         frames.push(true);
