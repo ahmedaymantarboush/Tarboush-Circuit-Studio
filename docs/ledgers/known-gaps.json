@@ -1148,14 +1148,14 @@
       "added": "2026-11-30"
     },
     {
-      "id": "fw-mpy-map-lambda-calls-inner-def-value-silent",
+      "id": "fw-mpy-map-lambda-inner-def-value-loud",
       "area": "firmware",
-      "summary": "A MicroPython inner def with no parameter passed as a list element and called by a lambda (`def f(): def g(): return 5; return list(map(lambda q: q(), [g]))`) prints 5 where python3 prints [5], with no notice. The map result is not built as a list and the inner def used as a value is not noted when it has no parameter.",
-      "severity": "high",
+      "summary": "A MicroPython inner def with no parameter passed as a list element or call argument (`def f(): def g(): return 5; return list(map(lambda q: q(), [g]))`) still prints 5 where python3 prints [5], because the map result is not built as a list. It now carries the note that a def inside a def used as a value is not modelled (also from inside a sibling def). A bare `k = g; k()` stays right (5) with no note (src/__tests__/mpyNestedValue.test.ts).",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model the form with python3-checked tests, or make it a loud Sim notice.",
+      "nextStep": "Model map over a list of inner defs with python3-checked tests.",
       "added": "2026-11-30"
     }
   ]

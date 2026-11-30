@@ -2641,6 +2641,7 @@ function liftNestedDefs(lines: string[]): string[] {
     }
     const rewritten: string[] = [];
     let valueUse = false;
+    let valueUseOther = false; // a value use that is not a bare `k = g`
     const liftedBodies: string[][] = [];
     if (ok) {
       // a sibling that calls another sibling passes the references that one needs, so it takes them too (repeat until nothing is added: a calls b calls c)
@@ -2665,15 +2666,15 @@ function liftNestedDefs(lines: string[]): string[] {
         for (const pl of plans) { if (cur === false) break; if (shadow.has(pl.x.name)) continue; cur = pyRewriteCalls(cur, pl.x.name, pl.to, extraFor(o, pl)); }
         return cur;
       };
-      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rwFor(undefined, lines[k]); if (r === false) { ok = false; valueUse = true; } else rewritten.push(r); }
+      for (let k = i + 1; k < end && ok; k++) { if (inRegion(k)) continue; const r = rwFor(undefined, lines[k]); if (r === false) { ok = false; valueUse = true; if (!/^\s*\w+\s*=\s*\w+\s*$/.test(pyBlankText(lines[k]))) valueUseOther = true; } else rewritten.push(r); }
       // inside a lifted body a call to the def itself or to a sibling is rewritten the same way; any other use of a sibling's name (passed as a value) leaves everything unchanged
-      for (const pl of plans) if (ok) { const bl: string[] = []; for (const l of lines.slice(pl.x.at + 1, pl.x.end)) { const r = rwFor(pl, l); if (r === false) { ok = false; valueUse = true; break; } bl.push(r); } liftedBodies.push(bl); }
+      for (const pl of plans) if (ok) { const bl: string[] = []; for (const l of lines.slice(pl.x.at + 1, pl.x.end)) { const r = rwFor(pl, l); if (r === false) { ok = false; valueUse = true; if (!/^\s*\w+\s*=\s*\w+\s*$/.test(pyBlankText(l))) valueUseOther = true; break; } bl.push(r); } liftedBodies.push(bl); }
     }
     if (!ok) {
       for (let k = i; k < end; k++) out.push(lines[k]);
       // an inner def used as a value (passed to map, assigned to another name) is not lifted and runs the old way, which gives a wrong value: say so
-      // (an inner def with no parameter at all, `k = g; k()`, runs right the old way: no note; one with a parameter, even a defaulted one, gives a wrong value)
-      if (valueUse && plans.some((pl) => pl.x.ps.split(',').some((d) => d.trim()))) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def inside a def that is used as a value (passed to a function or assigned to a name) is not modelled; its result is wrong");');
+      // (an inner def with no parameter at all used only as `k = g; k()` runs right the old way: no note; one with a parameter, even a defaulted one, or a no-parameter one passed in a list or call such as `map(lambda q: q(), [g])`, gives a wrong value)
+      if (valueUse && (valueUseOther || plans.some((pl) => pl.x.ps.split(',').some((d) => d.trim())))) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def inside a def that is used as a value (passed to a function or assigned to a name) is not modelled; its result is wrong");');
       i = end; continue;
     }
     out.push(lines[i]);
