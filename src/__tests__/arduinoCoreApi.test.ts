@@ -51,7 +51,7 @@ describe('Arduino String methods', () => {
 
 describe('ESP object and clock helpers', () => {
   it('chip model, CPU frequency', () => {
-    expect(lines('Serial.println(ESP.getChipModel()); Serial.println(ESP.getCpuFreqMHz()); Serial.println(getCpuFrequencyMhz());')).toEqual(['ESP32-S3', '240', '240']);
+    expect(lines('Serial.println(ESP.getChipModel()); Serial.println(ESP.getCpuFreqMHz()); Serial.println(getCpuFrequencyMhz());')).toEqual(['ESP32-S3', '160', '160']);
   });
 });
 

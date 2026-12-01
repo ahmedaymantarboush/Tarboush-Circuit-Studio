@@ -1180,6 +1180,17 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Hoist an unlifted inner def as its own function and pass it the outer variables it reads (the same redesign as the stored-never-called row), with python3-checked tests.",
       "added": "2026-11-30"
+    },
+    {
+      "id": "clock-engine-rate-fixed",
+      "area": "simulation",
+      "summary": "The esp32sim engine executes the guest at its own fixed esp32sim_cpu_hz (about 160 MHz): its timers, LEDC and I2C timing all run at that rate. A board configured to another CPU frequency (80 or 240 MHz, both valid for the ESP32-S3) cannot actually run at it, so the runner refuses the mismatch loudly and the board is stopped instead of silently timed wrong (src/simulation/esp32sim/pinBridge.ts constructor, src/simulation/guestClock.ts).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "simulation",
+      "evidence": "docs/notes/s3-guest-clock.md",
+      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused.",
+      "added": "2026-12-02"
     }
   ]
 }

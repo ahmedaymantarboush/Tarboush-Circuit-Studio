@@ -103,7 +103,7 @@ describe('debug-snap through the worker entry', () => {
   it('a repeated or older debug seq is dropped (no engine call, no reply); a newer one is answered; advance seq is separate', async () => {
     const t = entry();
     await t.send({ cmd: 'init', kind: 'esp32-c3', board: 'esp32c3', boardId: 'b', app: appImg(5), outputPins: [], inputPins: [], wasm: new Uint8Array(8) });
-    expect(t.out).toEqual([{ t: 'ready' }]); // a REAL ready worker, not a refused init
+    expect(t.out).toEqual([{ t: 'ready', hz: 1000, engineHz: 1000 }]); // a REAL ready worker, not a refused init
     await t.send({ cmd: 'debug-snap', seq: 5, core: 0 }); const a = t.m.log.filter((l) => l.startsWith('snap')).length;
     await t.send({ cmd: 'debug-snap', seq: 5, core: 0 }); await t.send({ cmd: 'debug-snap', seq: 4, core: 0 });
     expect(t.m.log.filter((l) => l.startsWith('snap')).length).toBe(a);

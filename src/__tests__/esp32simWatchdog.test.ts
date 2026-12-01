@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AsyncEsp32Runner, type WorkerPort } from '../simulation/esp32sim/asyncRunner';
+import type { WorkerMsgOut } from '../simulation/esp32sim/workerCore';
+
+const READY: WorkerMsgOut = { t: 'ready', hz: 160_000_000, engineHz: 160_000_000 };
 
 function rig(opts: Record<string, unknown> = {}) {
   let now = 0; const timers: Array<{ id: number; at: number; fn: () => void }> = []; let nid = 1;
@@ -25,45 +28,45 @@ describe('worker watchdog', () => {
   });
   it('a ready message cancels the ready timeout', async () => {
     const t = rig({ readyTimeoutMs: 1000 });
-    t.from({ t: 'ready' }); t.advanceTime(5000);
+    t.from(READY); t.advanceTime(5000);
     await t.r.ready(); expect(t.terminated()).toBe(0); expect(t.r.error()).toBeNull();
   });
   it('terminates a worker whose advance does not answer in time', () => {
     const t = rig({ advanceTimeoutMs: 500 });
-    t.from({ t: 'ready' }); t.r.step(10);
+    t.from(READY); t.r.step(10);
     expect(t.sent.filter((m) => m.cmd === 'advance')).toHaveLength(1);
     t.advanceTime(501);
     expect(t.terminated()).toBe(1); expect(t.r.error()?.message).toMatch(/unresponsive/i);
   });
   it('an answer in time cancels the watchdog and a later step re-arms it', () => {
     const t = rig({ advanceTimeoutMs: 500 });
-    t.from({ t: 'ready' }); t.r.step(10);
+    t.from(READY); t.r.step(10);
     t.from({ t: 'drives', seq: 1, drives: {}, cycles: 5, emuMs: 10, wallMs: 1 }); t.advanceTime(10000);
     expect(t.terminated()).toBe(0);
     t.r.step(10); t.advanceTime(501); expect(t.terminated()).toBe(1);
   });
   it('after failure no further advance is sent and late messages are ignored', () => {
     const t = rig({ advanceTimeoutMs: 500 });
-    t.from({ t: 'ready' }); t.r.step(10); t.advanceTime(501);
+    t.from(READY); t.r.step(10); t.advanceTime(501);
     const n = t.sent.length;
     t.from({ t: 'drives', seq: 1, drives: { x: {} }, cycles: 99, emuMs: 10, wallMs: 1 }); t.r.step(10);
     expect(t.sent.length).toBe(n); expect(t.r.getPinDrives()).toEqual({});
   });
   it('a drives answer with the wrong seq is a protocol failure', () => {
     const t = rig();
-    t.from({ t: 'ready' }); t.r.step(10);
+    t.from(READY); t.r.step(10);
     t.from({ t: 'drives', seq: 7, drives: {}, cycles: 1, emuMs: 1, wallMs: 1 });
     expect(t.r.error()?.message).toMatch(/sequence/i); expect(t.terminated()).toBe(1);
   });
   it('drives with unsolicited seq when nothing is in flight is a protocol failure', () => {
     const t = rig();
-    t.from({ t: 'ready' });
+    t.from(READY);
     t.from({ t: 'drives', seq: 1, drives: {}, cycles: 1, emuMs: 1, wallMs: 1 });
     expect(t.r.error()).not.toBeNull();
   });
   it('malformed messages (not an object, unknown type, too many pins, non-finite cycles) fail without applying', () => {
     for (const bad of [null, 5, { t: 'eval' }, { t: 'drives', seq: 1, drives: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`p${i}`, {}])), cycles: 1, emuMs: 1, wallMs: 1 }, { t: 'drives', seq: 1, drives: {}, cycles: NaN, emuMs: 1, wallMs: 1 }]) {
-      const t = rig(); t.from({ t: 'ready' }); t.r.step(10); t.from(bad);
+      const t = rig(); t.from(READY); t.r.step(10); t.from(bad);
       expect(t.r.error()).not.toBeNull(); expect(t.r.getPinDrives()).toEqual({});
     }
   });
@@ -74,7 +77,7 @@ describe('worker watchdog', () => {
   it('after dispose a late ready or drives changes nothing and no timer fires', async () => {
     const t = rig({ readyTimeoutMs: 100 });
     await t.r.dispose(); t.advanceTime(1000);
-    t.from({ t: 'ready' }); t.from({ t: 'drives', seq: 1, drives: { x: {} }, cycles: 1, emuMs: 1, wallMs: 1 });
+    t.from(READY); t.from({ t: 'drives', seq: 1, drives: { x: {} }, cycles: 1, emuMs: 1, wallMs: 1 });
     expect(t.r.error()).toBeNull(); expect(t.r.getPinDrives()).toEqual({}); expect(t.terminated()).toBe(1);
   });
 });
@@ -82,7 +85,7 @@ describe('worker watchdog', () => {
 describe('reply content validation (keys, values, telemetry)', () => {
   const good = { mode: 'output', digitalHigh: true, pwmDuty: 0.5 };
   const frame = (over: Record<string, unknown>) => ({ t: 'drives', seq: 1, drives: { 'b:GPIO2': good }, cycles: 10, emuMs: 10, wallMs: 1, ...over });
-  const run = (m: unknown) => { const t = rig(); t.from({ t: 'ready' }); t.r.step(10); t.from(m); return t; };
+  const run = (m: unknown) => { const t = rig(); t.from(READY); t.r.step(10); t.from(m); return t; };
   const rejected = (m: unknown) => { const t = run(m); expect(t.r.error()).not.toBeNull(); expect(t.terminated()).toBe(1); expect(t.r.getPinDrives()).toEqual({}); };
   it('control: a valid frame is applied', () => {
     const t = run(frame({})); expect(t.r.error()).toBeNull(); expect(t.r.getPinDrives()['b:GPIO2']).toEqual(good);
@@ -107,7 +110,7 @@ describe('reply content validation (keys, values, telemetry)', () => {
     rejected(frame({ cycles: -1 })); rejected(frame({ cycles: 1.5 })); rejected(frame({ emuMs: -1 })); rejected(frame({ wallMs: -1 })); rejected(frame({ emuMs: 1e9 }));
   });
   it('cycles must not go backwards between frames', () => {
-    const t = rig(); t.from({ t: 'ready' }); t.r.step(10); t.from(frame({ cycles: 100 })); t.r.step(10); t.from(frame({ seq: 2, cycles: 50 }));
+    const t = rig(); t.from(READY); t.r.step(10); t.from(frame({ cycles: 100 })); t.r.step(10); t.from(frame({ seq: 2, cycles: 50 }));
     expect(t.r.error()).not.toBeNull(); expect(t.terminated()).toBe(1);
   });
   it('extra properties on a drive are not copied into the applied state', () => {
@@ -119,19 +122,19 @@ describe('reply content validation (keys, values, telemetry)', () => {
 describe('flush() when the worker fails with time still queued', () => {
   it('a flush waiting while an advance is in flight and more time is queued rejects when the worker fails', async () => {
     const t = rig({ advanceTimeoutMs: 500 });
-    t.from({ t: 'ready' }); t.r.step(10); t.r.step(10); // one in flight, 10 ms queued
+    t.from(READY); t.r.step(10); t.r.step(10); // one in flight, 10 ms queued
     const p = t.r.flush(); const settled = p.then(() => 'resolved', (e: Error) => 'rejected: ' + e.message);
     t.advanceTime(501); // watchdog terminates
     expect(await Promise.race([settled, new Promise((r) => setTimeout(() => r('hung'), 50))])).toMatch(/^rejected/);
   });
   it('after a failure the queued time is dropped and a new flush rejects at once', async () => {
     const t = rig({ advanceTimeoutMs: 500 });
-    t.from({ t: 'ready' }); t.r.step(10); t.r.step(10); t.advanceTime(501);
+    t.from(READY); t.r.step(10); t.r.step(10); t.advanceTime(501);
     expect(t.r.stats().pendingMs).toBe(0);
     await expect(t.r.flush()).rejects.toThrow();
   });
   it('a worker error message with queued time also releases waiting flushes', async () => {
-    const t = rig(); t.from({ t: 'ready' }); t.r.step(10); t.r.step(10);
+    const t = rig(); t.from(READY); t.r.step(10); t.r.step(10);
     const p = t.r.flush(); t.from({ t: 'error', message: 'boom' });
     await expect(p).rejects.toThrow(/boom/);
   });

@@ -82,7 +82,12 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.uartTxPin !== undefined && (!intIn(m.uartTxPin, 0, LIMITS.maxPin) || !(m.outputPins as number[]).includes(m.uartTxPin) || !row.outputs.includes(m.uartTxPin))) return { msg: null, refuse: 'the UART TX pin must be a configured output pin allowed for this board kind' };
     if (m.uartBaud !== undefined && !intIn(m.uartBaud, 300, 4_000_000)) return { msg: null, refuse: 'bad UART baud (300..4000000)' };
     if ((m.uartTxPin === undefined) !== (m.uartBaud === undefined)) return { msg: null, refuse: 'the UART TX pin and baud must come together' };
-    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm, uartTxPin: m.uartTxPin as number | undefined, uartBaud: m.uartBaud as number | undefined } as WorkerMsgIn };
+    // Guest CPU frequency: only a frequency this kind can actually run (guestClock.ts). The row's list is the bound, so no
+    // arbitrary number from a message reaches the engine, and a project value the chip cannot run is refused loudly.
+    if (m.cpuMhz !== undefined && (!Array.isArray(row.cpuMhzChoices) || typeof m.cpuMhz !== 'number' || !row.cpuMhzChoices.includes(m.cpuMhz))) {
+      return { msg: null, refuse: 'CPU frequency is not one this board kind can run' };
+    }
+    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm, uartTxPin: m.uartTxPin as number | undefined, uartBaud: m.uartBaud as number | undefined, cpuMhz: m.cpuMhz as number | undefined } as WorkerMsgIn };
   }
   return { msg: null };
 }

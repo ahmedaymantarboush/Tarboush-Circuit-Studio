@@ -35,6 +35,9 @@ export interface AsyncEsp32RunnerOptions {
   uartTxPin?: number;
   /** Baud of the synthesized console UART TX waveform. */
   uartBaud?: number;
+  /** The configured guest CPU frequency in MHz (guestClock.ts). The worker checks it against the kind's own choices, and the
+      engine refuses a frequency it does not execute at, so a wrong value stops the board loudly instead of timing it wrong. */
+  cpuMhz?: number;
   outputPins?: number[];
   inputPins?: number[];
   vdd?: number;
@@ -83,7 +86,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly readyP: Promise<void>;
   private resolveReady!: () => void;
   private rejectReady!: (e: Error) => void;
-  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0 };
+  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0, clockGuestHz: 0, clockEngineHz: 0 };
 
   constructor(o: AsyncEsp32RunnerOptions) {
     this.port = o.port;
@@ -100,7 +103,8 @@ export class AsyncEsp32Runner implements BoardRunner {
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
     o.port.onerror = (e) => this.fail(new Error(String((e as { message?: string })?.message ?? e).slice(0, MAX_ERROR_CHARS)), true); // a native error ends the worker: terminate and let the owner release it
     this.arm(o.readyTimeoutMs ?? 20000, 'The ESP32 worker did not become ready in time');
-    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3, ...(o.uartTxPin !== undefined && o.uartBaud !== undefined ? { uartTxPin: o.uartTxPin, uartBaud: o.uartBaud } : {}) });
+    if (o.cpuMhz !== undefined && !num(o.cpuMhz, 1, 1000)) throw new Error('AsyncEsp32Runner: bad CPU frequency');
+    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3, ...(o.uartTxPin !== undefined && o.uartBaud !== undefined ? { uartTxPin: o.uartTxPin, uartBaud: o.uartBaud } : {}), ...(o.cpuMhz !== undefined ? { cpuMhz: o.cpuMhz } : {}) });
   }
 
   private arm(ms: number, why: string): void {
@@ -143,6 +147,11 @@ export class AsyncEsp32Runner implements BoardRunner {
     if (!isRec(m)) return this.fail(new Error('The ESP32 worker sent a malformed message'), true);
     if (m.t === 'ready') {
       if (this.isReady) return this.fail(new Error('The ESP32 worker sent ready twice'), true);
+      // The one guest clock, as the worker runs it: the configured frequency and the engine's own rate. A frame that does not
+      // carry both is malformed; the two are equal by construction (the engine refuses a mismatch before it reports ready).
+      if (!num(m.hz, 1, 1e10) || !num(m.engineHz, 1, 1e10)) return this.fail(new Error('The ESP32 worker sent a bad clock'), true);
+      this.s.clockGuestHz = m.hz;
+      this.s.clockEngineHz = m.engineHz;
       this.disarm();
       this.isReady = true;
       this.resolveReady();
