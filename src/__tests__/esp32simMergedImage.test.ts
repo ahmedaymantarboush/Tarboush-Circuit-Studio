@@ -32,7 +32,7 @@ for (const kind of kinds) {
     it('rejects a bad magic (this is also what an encrypted image looks like)', () => {
       const a = mergedImage(t); a[t.bootloaderOffset] = 0; expect(why(a, kind)).toMatch(/bootloader .*magic/);
       const b = mergedImage(t); b[0x10000] = 0x12; expect(why(b, kind)).toMatch(/app "factory" .*magic/);
-      const c = mergedImage(t); c[0x8000] = 0x12; expect(why(c, kind)).toMatch(/partition table entry 0/);
+      const c = mergedImage(t); c[0x8000] = 0x12; expect(why(c, kind)).toMatch(/partition table at 0x8000, entry 0/);
     });
     it('bootloader walk: past 0x8000, past the file, bad segment count, no entry point, bad hash flag', () => {
       const long = mergedImage(t); writeImage(long, t.bootloaderOffset, t.chipId, { segs: [0x7fe0] }); expect(why(long, kind)).toMatch(/bootloader .*(region|past the end of the file)/);
