@@ -255,12 +255,17 @@ describe('studio API over HTTP (stub idf)', () => {
     });
 
   it('needs the custom header and a loopback Host', async () => {
-    expect((await call('GET', '/__studio/idf', undefined, {})).status).toBe(403);
+    expect((await call('POST', '/__studio/idf/info', {}, {})).status).toBe(403);
     expect((await call('POST', '/__studio/idf/build', {}, { 'x-studio-request': '1', host: 'evil.example.com' })).status).toBe(403);
   });
 
+  it('the executing info route is POST only (GET is unknown)', async () => {
+    expect((await call('GET', '/__studio/idf')).status).toBe(404);
+    expect((await call('GET', '/__studio/idf/info')).status).toBe(404);
+  });
+
   it('reports not configured, refuses an IDF_PATH in the projects dir, accepts one outside', async () => {
-    let r = await call('GET', '/__studio/idf');
+    let r = await call('POST', '/__studio/idf/info', {});
     expect(r.status).toBe(400);
     expect(r.json.error).toMatch(/not set up/);
     const inProjects = path.join(projects, 'evil-idf');

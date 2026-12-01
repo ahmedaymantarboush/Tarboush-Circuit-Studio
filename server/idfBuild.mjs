@@ -10,6 +10,16 @@
 //    values, never spliced into the script text.
 //  - The child gets a minimal environment, not a copy of ours.
 //  - Wall-clock timeout, output byte cap, whole process tree killed on timeout or cancel.
+//
+// Honest limits (read before relying on this):
+//  - `confirmed` in runIdf is a DRIFT PIN, not user consent. It only proves the caller saw the path and version
+//    that idfInfo() reported and that they have not changed since. Whoever calls the API can send it; the real
+//    consent is the user choosing IDF_PATH and the UI showing it before the first build.
+//  - TOCTOU: idfInfo() and runIdf() each source export.sh, and the folder can change between them and between
+//    runIdf's checks and the spawn. The version pin narrows that window; it does not close it.
+//  - idf.py runs the project's CMake files and any component scripts: building a project executes that
+//    project's code with the user's rights. Only build projects you trust. The cleaned env limits what leaks
+//    (no tokens/proxies); it is not a sandbox.
 //  - Runs only inside the project folder; a path that escapes the workspace is refused.
 import fs from 'node:fs';
 import os from 'node:os';

@@ -28,7 +28,9 @@ export function createStudioApi(opts) {
     },
 
     // Run the user's own, already installed ESP-IDF. No downloads. See server/idfBuild.mjs.
-    'GET /idf': () => idfInfo(root, { projectsDir }),
+    // POST, not GET: this EXECUTES the user's export.sh (see idfInfo), so it must not be a plain
+    // cross-site-triggerable read. All three IDF routes need the x-studio-request header and a loopback Host.
+    'POST /idf/info': () => idfInfo(root, { projectsDir }),
     'POST /idf/path': async ({ path: p }) => {
       setIdfPath(root, p ? String(p) : null, projectsDir);
       return p ? idfInfo(root, { projectsDir }) : {};
