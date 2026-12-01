@@ -10,8 +10,9 @@ import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
 import type { BoardMonitor } from '../monitor';
 import type { WorkerMsgOut } from './workerCore';
-import { SERIAL_MAX_CHUNK, SERIAL_MAX_MESSAGES, SERIAL_SOURCES, UART_EDGES_PER_FRAME_MAX } from './engineKinds';
+import { SERIAL_MAX_CHUNK, SERIAL_MAX_MESSAGES, SERIAL_SOURCES, UART_EDGES_PER_FRAME_MAX, PWM_EDGES_PER_FRAME_MAX } from './engineKinds';
 import type { UartPadEdge } from './uartPad';
+import type { PwmPadEdge } from './ledcPad';
 
 export interface WorkerPort {
   postMessage(msg: Record<string, unknown>): void;
@@ -55,6 +56,8 @@ export interface AsyncEsp32RunnerOptions {
 const MAX_DRIVES = 64;
 const MAX_UART_EDGES = UART_EDGES_PER_FRAME_MAX; // a maximum advance at maximum baud fits; over it the worker is misbehaving
 const MAX_UART_EDGES_QUEUED = 1_000_000; // accumulated edges the app has not drained yet; excess drops into stats().uartEdgesDropped
+const MAX_PWM_EDGES = PWM_EDGES_PER_FRAME_MAX; // the worker bounds one frame to this; over it the worker is misbehaving
+const MAX_PWM_EDGES_QUEUED = 1_000_000; // accumulated edges the app has not drained yet; excess drops into stats().pwmEdgesDropped
 const MODES = new Set(['input', 'input_pullup', 'output', 'pwm', 'dac']);
 const MAX_DAC_V = 10;
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -69,6 +72,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly maxQueuedMs: number;
   private drives: Record<string, McuPinDriveState> = {};
   private uartEdges: UartPadEdge[] = [];
+  private pwmEdges: PwmPadEdge[] = [];
   private pendingMs = 0;
   private inFlight = false;
   private seq = 0;
@@ -86,7 +90,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly readyP: Promise<void>;
   private resolveReady!: () => void;
   private rejectReady!: (e: Error) => void;
-  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0, clockGuestHz: 0, clockEngineHz: 0 };
+  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0, clockGuestHz: 0, clockEngineHz: 0, pwmEdgesDropped: 0, workerPwmDroppedEdges: 0 };
 
   constructor(o: AsyncEsp32RunnerOptions) {
     this.port = o.port;
@@ -160,14 +164,20 @@ export class AsyncEsp32Runner implements BoardRunner {
       if (!this.inFlight || m.seq !== this.seq) return this.fail(new Error('The ESP32 worker sent a bad frame (sequence mismatch)'), true);
       const clean = this.cleanDrives(m.drives);
       const edges = m.uartEdges === undefined ? [] : this.cleanUartEdges(m.uartEdges);
+      const pwmEdges = m.pwmEdges === undefined ? [] : this.cleanPwmEdges(m.pwmEdges);
       let droppedOk = true;
       if (m.uartDropped !== undefined) { // runner-side UART loss, cumulative
         const u = m.uartDropped;
         if (!isRec(u) || !Number.isSafeInteger(u.bytes) || (u.bytes as number) < 0 || !Number.isSafeInteger(u.edges) || (u.edges as number) < 0) droppedOk = false;
         else { this.s.workerUartDroppedBytes = u.bytes as number; this.s.workerUartDroppedEdges = u.edges as number; }
       }
+      if (m.pwmDropped !== undefined) { // runner-side PWM edge loss, cumulative
+        const p = m.pwmDropped;
+        if (!isRec(p) || !Number.isSafeInteger(p.edges) || (p.edges as number) < 0) droppedOk = false;
+        else this.s.workerPwmDroppedEdges = p.edges as number;
+      }
       const telemetry = Number.isSafeInteger(m.cycles) && m.cycles >= this.cycles && num(m.emuMs, 0, this.sentMs * 1.01 + 1) && num(m.wallMs, 0, 60000);
-      if (!clean || !edges || !droppedOk || !telemetry) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
+      if (!clean || !edges || !pwmEdges || !droppedOk || !telemetry) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
       this.disarm();
       this.drives = clean;
       if (edges.length) {
@@ -175,6 +185,11 @@ export class AsyncEsp32Runner implements BoardRunner {
         const room = Math.max(0, MAX_UART_EDGES_QUEUED - this.uartEdges.length);
         if (edges.length > room) this.s.uartEdgesDropped += edges.length - room;
         this.uartEdges = this.uartEdges.concat(edges.slice(0, room)); // concat, not spread: a full message is 64k edges
+      }
+      if (pwmEdges.length) {
+        const room = Math.max(0, MAX_PWM_EDGES_QUEUED - this.pwmEdges.length);
+        if (pwmEdges.length > room) this.s.pwmEdgesDropped += pwmEdges.length - room;
+        this.pwmEdges = this.pwmEdges.concat(pwmEdges.slice(0, room));
       }
       this.cycles = m.cycles;
       this.inFlight = false;
@@ -229,6 +244,17 @@ export class AsyncEsp32Runner implements BoardRunner {
     return out;
   }
 
+  /** Well-formed pwmEdges only: a bounded list of {cycle, pin, level 0|1}; null when anything is off. */
+  private cleanPwmEdges(u: unknown): PwmPadEdge[] | null {
+    if (!Array.isArray(u) || u.length > MAX_PWM_EDGES) return null;
+    const out: PwmPadEdge[] = [];
+    for (const e of u) {
+      if (!isRec(e) || !Number.isSafeInteger(e.cycle) || (e.cycle as number) < 0 || (e.level !== 0 && e.level !== 1) || !Number.isSafeInteger(e.pin) || (e.pin as number) < 0 || (e.pin as number) > 255) return null;
+      out.push({ cycle: e.cycle as number, pin: e.pin as number, level: e.level as 0 | 1 });
+    }
+    return out;
+  }
+
   private fail(e: Error, terminate = false): void {
     if (this.closed) return;
     this.disarm();
@@ -261,6 +287,11 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** Synthesized console UART TX pad edges received since the last take (empty when no TX pad is configured).
       Accumulates across frames up to a bound; undrained excess drops and counts in stats().uartEdgesDropped. */
   takeUartPadEdges(): UartPadEdge[] { const e = this.uartEdges; this.uartEdges = []; return e; }
+
+  /** LEDC/PWM pad edges received since the last take, cycle-sorted, per pin. For edge consumers (logic
+      analyzer, a pin read by another MCU); the averaged-duty drive path is unchanged. Accumulates across
+      frames up to a bound; undrained excess drops and counts in stats().pwmEdgesDropped. */
+  takePwmPadEdges(): PwmPadEdge[] { const e = this.pwmEdges; this.pwmEdges = []; return e; }
 
   /** Level 'modeled': a machine-code emulator of a generic model, not the real chip and not cycle-exact. */
   getMonitor(): BoardMonitor {

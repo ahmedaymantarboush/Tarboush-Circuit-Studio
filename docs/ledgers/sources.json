@@ -2819,6 +2819,22 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "digitalRead returns the GPIO_IN bit. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "ESP32-S3 Technical Reference Manual",
+      "url": "https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Chapter 35 LED PWM Controller (v1.8): clock sources and frequencies (35.3.2.1), fractional divider A + B/256 (35.3.2.2), 14-bit counter and f_PWM formula (35.3.2.3), Hpoint/Lpoint comparators sampled on overflow and PARA_UP update timing (35.3.3), duty fading steps on overflow (35.3.4). Opened 2026-12-02. Used for src/simulation/esp32sim/ledcPad.ts and docs/notes/ledc-pwm-edges.md. Referenced not copied."
+    },
+    {
+      "name": "ESP-IDF LED PWM Controller (LEDC) programming guide, ESP32-S3",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/ledc.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Duty range 0..2^duty_resolution (duty 0 = steady low, duty 2^res = steady high); S3 at maximum resolution cannot take duty 2^14. Opened 2026-12-02. Used for src/simulation/esp32sim/ledcPad.ts steady-state behaviour. Referenced not copied."
     }
   ]
 }
