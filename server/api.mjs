@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GitService, safeFolder } from './git.mjs';
 import { listTools, setOverride } from './tools.mjs';
+import { setIdfPath, idfInfo, runIdf } from './idfBuild.mjs';
 import { GeminiWebSession } from './geminiWeb.mjs';
 
 const MAX_BODY = 20 * 1024 * 1024;
@@ -16,12 +17,34 @@ export function createStudioApi(opts) {
   const git = new GitService({ ...opts, dataDir });
   const web = new GeminiWebSession({ dataDir, fetchImpl: opts.webFetchImpl, retries: opts.webRetries });
 
+  let idfBuild = null; // one ESP-IDF build at a time
+
   const routes = {
     'GET /capabilities': async () => ({ backend: true, version: 1 }),
     'GET /tools': async () => ({ tools: await listTools(root) }),
     'POST /tools': async ({ id, path: p }) => {
       setOverride(root, String(id), p ? String(p) : null);
       return { tools: await listTools(root) };
+    },
+
+    // Run the user's own, already installed ESP-IDF. No downloads. See server/idfBuild.mjs.
+    'GET /idf': () => idfInfo(root),
+    'POST /idf/path': async ({ path: p }) => {
+      setIdfPath(root, p ? String(p) : null);
+      return p ? idfInfo(root) : {};
+    },
+    'POST /idf/build': async ({ folder, command, target, confirmed }) => {
+      if (idfBuild) throw new Error('An ESP-IDF build is already running.');
+      idfBuild = new AbortController();
+      try {
+        return await runIdf(root, projectsDir, { folder, command, target, confirmed }, { signal: idfBuild.signal });
+      } finally {
+        idfBuild = null;
+      }
+    },
+    'POST /idf/cancel': () => {
+      idfBuild?.abort();
+      return { canceled: Boolean(idfBuild) };
     },
 
     'GET /git/auth': () => git.authStatus(),
