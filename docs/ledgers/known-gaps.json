@@ -1180,6 +1180,72 @@
       "evidence": "docs/notes/firmware-open-gaps.md",
       "nextStep": "Hoist an unlifted inner def as its own function and pass it the outer variables it reads (the same redesign as the stored-never-called row), with python3-checked tests.",
       "added": "2026-11-30"
+    },
+    {
+      "id": "s3cam-psram-not-required",
+      "summary": "The camera model never checks PSRAM. Frame buffers default to PSRAM in the esp32-camera driver, and big frames (UXGA JPEG, raw formats at SVGA and above) need it; a sketch that sets a PSRAM buffer or a large fb_count on a board without PSRAM still gets frames. The S3-CAM N16R8 has 8 MB octal PSRAM so this only matters for the plain ESP32-CAM variants and custom boards.",
+      "evidence": "docs/notes/s3cam-camera-audit.md",
+      "nextStep": "Add a per-board psram flag to CameraSpec and fail init or fb_get the way the driver does. Read the exact driver behaviour from the esp32-camera docs first (UNVERIFIED which error code and log text).",
+      "area": "camera",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "s3cam-no-fps-limit-synthetic-frames",
+      "summary": "Without a host camera, esp_camera_fb_get hands out a synthetic frame on every call; only host frames are paced to the sensor's max fps (15/30/60 by size). A tight loop therefore gets far more frames per second than the OV2640 can output.",
+      "evidence": "docs/notes/s3cam-camera-audit.md",
+      "nextStep": "Pace synthetic frames with the same maxFpsFor table the host path uses, then re-check the starter sketches and demo samples.",
+      "area": "camera",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "s3cam-synthetic-jpeg-not-decodable",
+      "summary": "The synthetic JPEG is zeros with SOI/EOI markers: sizes follow quality but the bytes do not decode. A sketch that streams it (HTTP MJPEG) shows a broken image outside the simulator.",
+      "evidence": "docs/notes/s3cam-camera-audit.md",
+      "nextStep": "Emit a small valid baseline JPEG scaled to the frame size, or label the frame as placeholder in the stream output.",
+      "area": "camera",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "s3cam-ov2640-pixformat-support-unverified",
+      "summary": "set_pixformat accepts any pixformat_t value in range (RGB888, RAW, YUV420, ...). The OV2640 datasheet lists YUV422, RGB565 and JPEG output; whether the driver rejects the rest is not confirmed. set_framesize also refuses frame sizes above SVGA for non-JPEG formats, a heuristic marked 'in practice' with no datasheet source.",
+      "evidence": "docs/notes/s3cam-camera-audit.md",
+      "nextStep": "Check the esp32-camera ov2640 support list and the datasheet output-format table, then make set_pixformat and the raw-size limit match them.",
+      "area": "camera",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "s3cam-no-micropython-camera",
+      "summary": "MicroPython on the S3-CAM has no camera module: the camera path only exists for Arduino C sketches (esp_camera_*). A MicroPython camera sketch gets no frames and no preview.",
+      "evidence": "docs/notes/s3cam-camera-audit.md",
+      "nextStep": "Decide which MicroPython camera API to model (ESP32 camera firmware builds expose a camera module), then add it on top of VirtualCamera.",
+      "area": "camera",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "s3cam-no-optics-or-sensor-noise",
+      "summary": "Frames are a test pattern, a picture or the host camera resized to the chosen frame size. There is no lens, field of view, exposure, gain, white balance, rolling shutter or noise model; the set_brightness/contrast/saturation/whitebal controls only update the status mirror. The preview now says so.",
+      "evidence": "docs/notes/s3cam-camera-audit.md",
+      "nextStep": "Model exposure/gain and colour controls on host frames if physics-level camera output is wanted, from the OV2640 datasheet register tables.",
+      "area": "camera",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-02"
     }
   ]
 }
