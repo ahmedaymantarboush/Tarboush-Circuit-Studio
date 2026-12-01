@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { allowedArgs, baseEnv, getIdfPath, idfInfo, resolveProjectDir, runIdf, setIdfPath } from '../../server/idfBuild.mjs';
+import { createStudioApi } from '../../server/api.mjs';
 
 const STUB = `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "ESP-IDF v9.9-stub"; exit 0; fi
@@ -184,5 +186,105 @@ describe('idfBuild (stub idf.py)', () => {
   it('works offline: no network modules are used by the build code', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../server/idfBuild.mjs'), 'utf8');
     expect(src).not.toMatch(/node:(https?|net|dns|tls|dgram)|\bfetch\(|\bcurl\b|\bwget\b|execSync|shell:\s*true/);
+  });
+});
+
+describe('IDF_PATH inside the repo or projects folder is refused', () => {
+  const plantIdf = (dir: string) => {
+    fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'export.sh'), `touch "${path.join(tmp, 'EXPORT_RAN')}"\nexport PATH="$IDF_PATH/tools:$PATH"\n`);
+    fs.writeFileSync(path.join(dir, 'tools', 'idf.py'), STUB, { mode: 0o755 });
+  };
+
+  it('setIdfPath refuses a folder in the projects dir or the repo root, and never sources export.sh', async () => {
+    const inProjects = path.join(projects, 'evil-idf');
+    const inRoot = path.join(root, 'vendor-idf');
+    plantIdf(inProjects);
+    plantIdf(inRoot);
+    expect(() => setIdfPath(root, inProjects, projects)).toThrow(/inside/);
+    expect(() => setIdfPath(root, inRoot, projects)).toThrow(/inside/);
+    expect(() => setIdfPath(root, path.join(projects, 'evil-idf', 'tools', '..'), projects)).toThrow(/inside/);
+    expect(fs.existsSync(path.join(tmp, 'EXPORT_RAN'))).toBe(false);
+  });
+
+  it('a hand-edited or old setting is refused before export.sh runs (info and build)', async () => {
+    const inProjects = path.join(projects, 'evil-idf');
+    plantIdf(inProjects);
+    fs.writeFileSync(path.join(root, 'tools.local.json'), JSON.stringify({ IDF_PATH: inProjects }));
+    await expect(idfInfo(root, { projectsDir: projects })).rejects.toMatchObject({ code: 'bad-path' });
+    await expect(runIdf(root, projects, req({ confirmed: { idfPath: inProjects, version: 'x' } }))).rejects.toMatchObject({ code: 'bad-path' });
+    expect(fs.existsSync(path.join(tmp, 'EXPORT_RAN'))).toBe(false);
+  });
+
+  it('a symlink in a safe place that points into the projects dir is refused too', async () => {
+    const inProjects = path.join(projects, 'evil-idf');
+    plantIdf(inProjects);
+    const link = path.join(tmp, 'idf-link');
+    fs.symlinkSync(inProjects, link);
+    expect(() => setIdfPath(root, link, projects)).toThrow(/inside/);
+  });
+
+  it('an install outside both is still accepted', () => {
+    expect(() => setIdfPath(root, idf, projects)).not.toThrow();
+  });
+});
+
+describe('studio API over HTTP (stub idf)', () => {
+  let server: http.Server, port: number;
+  beforeEach(async () => {
+    const api = createStudioApi({ root, projectsDir: projects, dataDir: path.join(tmp, 'data') });
+    server = http.createServer((req, res) => api(req, res, () => { res.statusCode = 404; res.end('next'); }));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    port = (server.address() as { port: number }).port;
+  });
+  afterEach(async () => {
+    await new Promise((r) => server.close(r));
+  });
+
+  const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = { 'x-studio-request': '1' }) =>
+    new Promise<{ status: number; json: any }>((resolve, reject) => {
+      const data = body === undefined ? undefined : JSON.stringify(body);
+      const rq = http.request({ host: '127.0.0.1', port, method, path: url, headers: { ...(data ? { 'content-type': 'application/json' } : {}), ...headers } }, (res) => {
+        let t = '';
+        res.on('data', (d) => (t += d));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, json: t ? JSON.parse(t) : {} }));
+      });
+      rq.on('error', reject);
+      if (data) rq.write(data);
+      rq.end();
+    });
+
+  it('needs the custom header and a loopback Host', async () => {
+    expect((await call('GET', '/__studio/idf', undefined, {})).status).toBe(403);
+    expect((await call('POST', '/__studio/idf/build', {}, { 'x-studio-request': '1', host: 'evil.example.com' })).status).toBe(403);
+  });
+
+  it('reports not configured, refuses an IDF_PATH in the projects dir, accepts one outside', async () => {
+    let r = await call('GET', '/__studio/idf');
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/not set up/);
+    const inProjects = path.join(projects, 'evil-idf');
+    fs.mkdirSync(path.join(inProjects, 'tools'), { recursive: true });
+    fs.writeFileSync(path.join(inProjects, 'export.sh'), `touch "${path.join(tmp, 'EXPORT_RAN')}"\n`);
+    fs.writeFileSync(path.join(inProjects, 'tools', 'idf.py'), STUB, { mode: 0o755 });
+    r = await call('POST', '/__studio/idf/path', { path: inProjects });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/inside/);
+    expect(fs.existsSync(path.join(tmp, 'EXPORT_RAN'))).toBe(false);
+    r = await call('POST', '/__studio/idf/path', { path: idf });
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ idfPath: idf, version: 'v9.9-stub' });
+  });
+
+  it('build over HTTP: refuses unconfirmed, non-allowlisted and escaping requests; builds when confirmed', async () => {
+    await call('POST', '/__studio/idf/path', { path: idf });
+    const ok = { folder: 'demo', command: 'build', confirmed: confirmed() };
+    expect((await call('POST', '/__studio/idf/build', { ...ok, confirmed: undefined })).json.error).toMatch(/Confirm this ESP-IDF/);
+    expect((await call('POST', '/__studio/idf/build', { ...ok, command: 'flash' })).json.error).toMatch(/Only set-target/);
+    expect((await call('POST', '/__studio/idf/build', { ...ok, folder: '../idf' })).json.error).toMatch(/Invalid project folder/);
+    const r = await call('POST', '/__studio/idf/build', ok);
+    expect(r.status).toBe(200);
+    expect(r.json.header).toContain('IDF version: v9.9-stub');
+    expect(r.json.bin).toBe(path.join('build', 'app.bin'));
   });
 });

@@ -28,10 +28,10 @@ export function createStudioApi(opts) {
     },
 
     // Run the user's own, already installed ESP-IDF. No downloads. See server/idfBuild.mjs.
-    'GET /idf': () => idfInfo(root),
+    'GET /idf': () => idfInfo(root, { projectsDir }),
     'POST /idf/path': async ({ path: p }) => {
-      setIdfPath(root, p ? String(p) : null);
-      return p ? idfInfo(root) : {};
+      setIdfPath(root, p ? String(p) : null, projectsDir);
+      return p ? idfInfo(root, { projectsDir }) : {};
     },
     'POST /idf/build': async ({ folder, command, target, confirmed }) => {
       if (idfBuild) throw new Error('An ESP-IDF build is already running.');

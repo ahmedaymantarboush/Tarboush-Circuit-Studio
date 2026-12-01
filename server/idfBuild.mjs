@@ -61,6 +61,33 @@ function isFile(p) {
   }
 }
 
+/**
+ * IDF_PATH must not live inside the app's repo root or the projects folder. A cloned project could carry
+ * its own export.sh and tools/idf.py, and idfInfo() SOURCES export.sh (to read the version/PATH) before the
+ * user has confirmed anything. So an IDF_PATH in a place a project can write to is refused everywhere
+ * (setting it, reading info, building), not just when it is saved.
+ */
+function assertNotInUntrustedPlace(p, forbidden) {
+  let real;
+  try {
+    real = fs.realpathSync(p);
+  } catch {
+    return; // missing folders are reported elsewhere
+  }
+  for (const f of forbidden) {
+    if (!f) continue;
+    let base;
+    try {
+      base = fs.realpathSync(f);
+    } catch {
+      continue;
+    }
+    if (real === base || real.startsWith(base + path.sep)) {
+      throw new IdfError('bad-path', `IDF_PATH ${p} is inside ${base}, which projects can write to. Choose an ESP-IDF folder outside this app and its projects.`);
+    }
+  }
+}
+
 function checkInstallDir(p) {
   if (typeof p !== 'string' || !path.isAbsolute(p)) throw new IdfError('bad-path', 'IDF_PATH must be an absolute folder path.');
   if (p.includes('\0')) throw new IdfError('bad-path', 'IDF_PATH is not a valid path.');
@@ -71,9 +98,10 @@ function checkInstallDir(p) {
 }
 
 /** User chooses the folder. Pass null/empty to clear. */
-export function setIdfPath(root, value) {
+export function setIdfPath(root, value, projectsDir) {
   if (!value) return writeSetting(root, IDF_KEY, null);
   checkInstallDir(value);
+  assertNotInUntrustedPlace(value, [root, projectsDir]);
   writeSetting(root, IDF_KEY, value);
 }
 
@@ -318,11 +346,15 @@ function readVersionFile(idfPath) {
  * Path and version to show the user BEFORE the first build.
  * @returns {Promise<{idfPath:string, version:string, toolsPath:string}>}
  */
+// NOTE: idfInfo itself RUNS the install's export.sh (it needs the derived PATH and version), before the user
+// has confirmed. That is why IDF_PATH is only ever the user's own saved setting, and never inside the repo
+// or the projects folder (see assertNotInUntrustedPlace). Pass options.projectsDir so that check covers it.
 export async function idfInfo(root, options = {}) {
   const opts = { ...DEFAULTS, ...options };
   const idfPath = getIdfPath(root);
   if (!idfPath) throw new IdfError('not-configured', 'ESP-IDF is not set up. Choose your ESP-IDF folder (IDF_PATH) in Settings → Toolchain.');
   checkInstallDir(idfPath);
+  assertNotInUntrustedPlace(idfPath, [root, opts.projectsDir]); // must run before anything sources export.sh
   let version = readVersionFile(idfPath);
   const ex = await runExport(root, idfPath, opts);
   if (!version) {
@@ -351,7 +383,8 @@ export async function runIdf(root, projectsDir, req, options = {}) {
   const idfPath = getIdfPath(root);
   if (!idfPath) throw new IdfError('not-configured', 'ESP-IDF is not set up. Choose your ESP-IDF folder (IDF_PATH) in Settings → Toolchain.');
   checkInstallDir(idfPath);
-  const info = await idfInfo(root, opts);
+  assertNotInUntrustedPlace(idfPath, [root, projectsDir]);
+  const info = await idfInfo(root, { ...opts, projectsDir });
   const c = req?.confirmed;
   if (!c || c.idfPath !== info.idfPath || c.version !== info.version) {
     throw new IdfError('not-confirmed', `Confirm this ESP-IDF before building: ${info.idfPath} (version ${info.version}).`);
