@@ -3,7 +3,7 @@
 // builds the Worker-backed runner. Until both exist, every board keeps the runner it had before. A board whose kind needs
 // the pinned chip ROM and has none is STOPPED (design section 4): it never runs on the built-in executor.
 import { tupleFor } from './engineKinds';
-import { validateMergedImage } from './mergedImage';
+import { validateMergedImage, walkImage } from './mergedImage';
 import type { BoardDefinition, CpuDebugSnapshot, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
 import type { McuPinDriveState } from '../spiceSolver';
@@ -102,6 +102,36 @@ export function esp32simEngineName(engine: Esp32Engine, s: Esp32simStatus = stat
 // u32 LE at 4, chip_id u16 LE at 12 (ESP_CHIP_ID_ESP32C3 = 0x0005); segments start at 24, each an 8-byte header
 // (load_addr u32, data_len u32) followed by data_len bytes. The pinned engine reads the same layout (esp32p4 check_image).
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // the 4 MB flash the worker is created with
+const hex = (n: number): string => `0x${n.toString(16)}`;
+const MERGED_HOWTO = (t: { bootloaderOffset: number }): string =>
+  `Upload one merged flash image that starts at flash address 0 (bootloader at ${hex(t.bootloaderOffset)}, partition table at 0x8000, app at 0x10000), for example one made with esptool's merge_bin command.`;
+
+/** A file that is not a .bin: one sentence on why, one on what to upload instead. */
+export function wrongFileTypeReason(format: string, t: { image: 'app' | 'merged'; bootloaderOffset: number } | null): string {
+  const want = t && t.image === 'merged'
+    ? `Upload a merged flash image (.bin) with the bootloader at ${hex(t.bootloaderOffset)}, the partition table at 0x8000 and the app at 0x10000.`
+    : 'Upload the ESP-IDF app image (.bin) built for this chip.';
+  switch (format) {
+    case 'ihex': return `an Intel HEX file (.hex) is for AVR-style and ARM boards, not ESP32 flash images. ${want}`;
+    case 'elf': return `an .elf file is the linker output with debug data, not a flash image. ${want}`;
+    case 'uf2': return `a .uf2 file is for UF2-bootloader boards such as the RP2040, not ESP32 flash images. ${want}`;
+    default: return `the file is ${format}, not a .bin flash image. ${want}`;
+  }
+}
+
+/** An app-only .bin (0xE9 at byte 0, no partition table at 0x8000) given to a merged-image board. Returns the refusal, or null when this is not that case. Nothing is added to the file: no bootloader or table bytes are invented. */
+export function detectAppOnlyBin(b: Uint8Array, t: { chipId: number; bootloaderOffset: number }): string | null {
+  if (b.length < 24 || b[0] !== 0xe9) return null;
+  if (b.length > 0x8001 && b[0x8000] === 0xaa && b[0x8001] === 0x50) return null; // a partition table is there: a merged image starting at 0
+  const chip = b[12] | (b[13] << 8);
+  // An app-only file is the app image and nothing after it but 0xFF padding. Anything else at 0 with a bad table is a damaged merged image, which validateMergedImage words.
+  const w = walkImage(b, 0, chip, b.length);
+  if ('error' in w) return null;
+  for (let i = w.end; i < b.length; i++) if (b[i] !== 0xff) return null;
+  if (chip !== t.chipId) return `this file is an app image built for chip id ${chip}, but this board needs chip id ${t.chipId}; rebuild the project for this chip.`;
+  return `this file is an app-only image (it starts with 0xE9 and has no partition table at 0x8000), which is normally flashed at 0x10000. This board needs a merged flash image, and this app does not supply a bootloader or partition table. Upload the app .bin together with its bootloader (flash address ${hex(t.bootloaderOffset)}) and partition-table (flash address 0x8000) files merged into one image, for example with esptool's merge_bin command.`;
+}
+
 export type ImageCheck = { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
 
 // STRUCTURAL ONLY. This is a shape and bounds check on the bytes, not a proof the image is a good or trusted firmware:
@@ -110,18 +140,22 @@ export type ImageCheck = { ok: true; bytes: Uint8Array } | { ok: false; reason: 
 export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: BoardDefinition): ImageCheck {
   const no = (reason: string): ImageCheck => ({ ok: false, reason });
   if (!fb) return no('no firmware image is loaded');
-  if (fb.format !== 'bin') return no(`the image is ${fb.format}, not a raw ESP-IDF app image (.bin)`);
+  const row0 = tupleFor(def.kind);
+  if (fb.format !== 'bin') return no(wrongFileTypeReason(fb.format, row0));
   const raw = fb.bytes;
   if (!Array.isArray(raw)) return no('the image bytes are missing');
   const row = tupleFor(def.kind);
   if (row && row.image === 'merged') {
     // Xtensa boards take the user's whole flash image (bootloader, partition table, apps), checked for shape only.
     if (raw.length !== fb.totalBytes) return no('the image size does not match its recorded size');
-    if (raw.length > row.flashMb * 1024 * 1024) return no('the image is larger than the flash of this board');
+    const flashBytes = row.flashMb * 1024 * 1024;
+    if (raw.length > flashBytes) return no(`the image is larger than the flash of this board: it is ${raw.length} bytes but this board has ${flashBytes} bytes (${row.flashMb} MB) of flash; upload a merged flash image no larger than that, or build for a smaller partition layout`);
     const m = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) { const v = raw[i]; if (!Number.isInteger(v) || v < 0 || v > 255) return no('the image contains a value that is not a byte'); m[i] = v; }
+    const app = detectAppOnlyBin(m, row);
+    if (app) return no(app);
     const mv = validateMergedImage(m, row);
-    return mv.ok ? { ok: true, bytes: m } : no(`this board needs a merged flash image (bootloader, partition table and app): ${mv.reason}`);
+    return mv.ok ? { ok: true, bytes: m } : no(`this board needs a merged flash image (bootloader at 0x${row.bootloaderOffset.toString(16)}, partition table at 0x8000, app at 0x10000): ${mv.reason}. ${MERGED_HOWTO(row)}`);
   }
   if (raw.length !== fb.totalBytes) return no('the image size does not match its recorded size');
   if (raw.length < 24) return no('the image is shorter than the 24-byte header');

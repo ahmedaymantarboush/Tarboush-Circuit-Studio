@@ -66,7 +66,7 @@ export function validateMergedImage(b: Uint8Array, t: KindTuple): MergedCheck {
       parts.push({ type: b[o + 2], subtype: b[o + 3], offset: u32(b, o + 4), size: u32(b, o + 8), name });
     } else if (b[o] === 0xeb && b[o + 1] === 0xeb) { ended = i + 1; break; }
     else if (isBlank(b, o, o + 32)) { ended = i; break; }
-    else return no(`partition table entry ${i} has neither the entry magic, the MD5 marker nor blank bytes`);
+    else return no(`the partition table at 0x8000, entry ${i}, has neither the entry magic, the MD5 marker nor blank bytes`);
   }
   if (ended < 0) return no('the partition table does not end inside its 4 KiB sector');
   if (!isBlank(b, TABLE_OFFSET + ended * 32, TABLE_END)) return no('the partition table sector has non-blank bytes after its end marker');
