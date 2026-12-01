@@ -2819,6 +2819,22 @@
       "use": "idea-reference-only",
       "allowedInRepo": false,
       "notes": "digitalRead returns the GPIO_IN bit. Opened 2026-11-28. No code copied; only the behaviour of digitalRead() of an output pin is stated in docs/notes/digitalread-output-pin.md."
+    },
+    {
+      "name": "UM10204 I2C-bus specification and user manual",
+      "url": "https://www.nxp.com/docs/en/user-guide/UM10204.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "NXP UM10204 rev. 6 (2014): bus protocol (START/STOP, 7-bit addressing, ACK/NACK, clock stretching) and the Table 10 Standard/Fast-mode timing minimums behind src/simulation/esp32sim/i2cPad.ts. Cross-checked against the onsemi CAT24C01 datasheet AC table, which mirrors the spec. Referenced, not copied."
+    },
+    {
+      "name": "ESP-IDF I2C peripheral guide (per chip)",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/i2c.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Fetched per chip 2026-12-02 for the I2C controller counts (esp32/esp32s2/esp32s3/esp32p4/esp32h2: 2; esp32c2/esp32c3/esp32c6: 1), the 100/400 kHz Sm/Fm bus clocks and the master SCL <= 400 kHz cap. Documentation only; no ESP-IDF code was read or used."
     }
   ]
 }

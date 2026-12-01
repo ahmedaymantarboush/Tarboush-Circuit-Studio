@@ -11,7 +11,7 @@ import { getBoardDefinition, activeLowLedLit } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
-import type { PeripheralBusCallbacks } from './cPythonRuntime';
+import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
@@ -76,6 +76,9 @@ export class SimulationEngine {
   getPinRefreshSolveCount(): number { return this.pinRefreshSolves; }
   private serialLogs: Record<string, string> = {};
   private protocolEvents: ProtocolEvent[] = [];
+  /** Synthesized I2C pad edges per board, newest last. Capped like the serial log so a chatty bus cannot grow memory without bound. */
+  private i2cPadEdgeBatches: Record<string, { batches: I2cPadEdgeBatch[]; edges: number; droppedEdges: number }> = {};
+  private static readonly I2C_PAD_EDGE_CAP = 16384;
   private scopeBuffer: ScopeSample[] = [];
   private logicBuffer: LogicSample[] = [];
   private simTimeMs = 0;
@@ -214,6 +217,16 @@ export class SimulationEngine {
             timeMs: Math.round(this.simTimeMs),
           });
           if (this.protocolEvents.length > 80) this.protocolEvents.pop();
+        },
+        onI2cPadEdges: (batch) => {
+          const b = (this.i2cPadEdgeBatches[batch.boardId] ??= { batches: [], edges: 0, droppedEdges: 0 });
+          b.batches.push(batch);
+          b.edges += batch.edges.length;
+          while (b.edges > SimulationEngine.I2C_PAD_EDGE_CAP && b.batches.length) {
+            const old = b.batches.shift()!;
+            b.edges -= old.edges.length;
+            b.droppedEdges += old.edges.length;
+          }
         },
         refreshPinLevels: (driveKey) => {
           // Same drives and the same solved circuit as the last refresh: nothing can have changed, skip the solve.
@@ -845,6 +858,15 @@ export class SimulationEngine {
 
   public getSerialLogs(): Record<string, string> {
     return this.serialLogs;
+  }
+
+  /** Drain the synthesized I2C pad edges for a board (cycle-stamped SDA/SCL transitions per controller port). */
+  public takeI2cPadEdges(boardId: string): { batches: I2cPadEdgeBatch[]; droppedEdges: number } {
+    const b = this.i2cPadEdgeBatches[boardId];
+    if (!b) return { batches: [], droppedEdges: 0 };
+    const out = { batches: b.batches, droppedEdges: b.droppedEdges };
+    delete this.i2cPadEdgeBatches[boardId];
+    return out;
   }
 
   public getProtocolEvents(): ProtocolEvent[] {

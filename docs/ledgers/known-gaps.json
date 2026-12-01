@@ -1257,6 +1257,17 @@
       "evidence": "docs/notes/s3-guest-clock.md",
       "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused.",
       "added": "2026-12-02"
+    },
+    {
+      "id": "interp-i2c-no-pad-edges",
+      "area": "mcu-emulation",
+      "summary": "The interpreter path (SourceFirmwareRuntime) ran Wire transactions byte-level only: an I2C sensor answered but no SDA/SCL waveform existed for a pad observer. Edge-level masters now synthesize cycle-stamped SDA/SCL edges for both ESP32 I2C controller ports (src/simulation/esp32sim/i2cPad.ts, wired through cPythonRuntime i2cWrite/i2cRead into SimulationEngine.takeI2cPadEdges): START/repeated-START/STOP, 7-bit address + R/W, per-byte ACK/NACK, MSB-first data, UM10204 F/S-mode timing at the configured Wire clock, tBUF spacing, held-bus chaining, and a protocol-state decoder (decodeI2cEdges) that reproduces the transfer from the edges alone. Byte-level devices are unchanged and agree with the edge stream; Wire1 exists only on chips with a second controller and NACKs with no edges until begin(sda, scl) routes it through the GPIO matrix. Limits: no multi-master arbitration, no 10-bit addressing, a NACK after the address byte on a write aborts to STOP so a mid-write data NACK is not distinguishable from an absent device, slave clock stretching is not modelled (the stretch hook logs and proceeds), setClock above 400 kHz clamps to Fast mode with a notice, edges are observed state only (not played into the solver), and the esp32sim engine path (xtensa-bus-parts-no-answer) still has no I2C hook at all.",
+      "severity": "medium",
+      "status": "mitigated",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/i2c-pad-edges.md",
+      "nextStep": "Multi-master arbitration and 10-bit addressing if a brief asks for them; play edges into the solver or a logic-analyzer view; esp32sim engine-path I2C stays under xtensa-bus-parts-no-answer. Unit matrix in src/__tests__/esp32simI2cPad.test.ts, engine-level coverage in src/__tests__/i2cPadRuntime.test.ts.",
+      "added": "2026-12-02"
     }
   ]
 }

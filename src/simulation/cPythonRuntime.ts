@@ -14,6 +14,7 @@ import type {
 import type { McuPinDriveState } from './spiceSolver';
 import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './monitor';
 import type { I2cBus } from './devices/i2c';
+import { I2cPadMaster, I2C_MAX_SCL_HZ, type I2cPadEdge } from './esp32sim/i2cPad';
 import { Gfx } from './devices/gfx';
 import type { SdCard } from './devices/sd';
 import { sdSpiInit, SpiBlockIO } from './sdHost';
@@ -21,6 +22,18 @@ import { mountFat32 } from './fat32';
 import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
 import { getHostFrameSource } from '../services/hostFrames';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
+
+/** One transaction's synthesized I2C pad edges (generic-model, from the byte stream at the configured bus clock, UM10204 timing), tagged with the controller and the GPIO-matrix pin mapping. A pad observer (logic analyzer, a second MCU) reads these. */
+export interface I2cPadEdgeBatch {
+  boardId: string;
+  /** I2C controller: 0 or 1 (ESP32-S3 TRM, I2C chapter: I2C0 and I2C1). */
+  port: number;
+  sdaGpio?: number;
+  sclGpio?: number;
+  /** The configured bus clock the edge times came from. */
+  sclHz: number;
+  edges: I2cPadEdge[];
+}
 
 export interface PeripheralBusCallbacks {
   /** Optional project scenario for the simulated Wi-Fi/BLE radio (virtual APs, hosts, BLE peripherals). */
@@ -54,12 +67,21 @@ export interface PeripheralBusCallbacks {
   cameraSpec?: () => import('../types/circuit').CameraSpec | undefined;
   /** The I2C bus this board's SDA/SCL are wired to (devices attach only when wired AND powered). */
   i2cBus?: (sdaGpio?: number, sclGpio?: number) => I2cBus;
+  /** Synthesized pad edges for every I2C transaction the firmware runs (one call per transaction). */
+  onI2cPadEdges?: (batch: I2cPadEdgeBatch) => void;
   /** I2S routing to wired microphones / amplifiers. */
   i2sRouter?: () => I2sRouter;
   /** The SD card wired to this board's SPI bus with CS on the given GPIO (null when not wired/powered). */
   sdCard?: (csGpio: number, sckGpio?: number, mosiGpio?: number, misoGpio?: number) => SdCard | null;
   /** Default chip-select GPIO for SD.begin() with no argument (board's SS pin). */
   sdDefaultCs?: () => number | undefined;
+}
+
+/** True when the board's chip has two I2C controllers (I2C0 and I2C1). The C2/C3/C6 chips have one; every other esp32* board in the catalog has two. */
+function hasSecondI2cController(boardDef: BoardDefinition): boolean {
+  const k = boardDef.kind;
+  if (!k.includes('esp32')) return false;
+  return !/esp32-?c[236]/.test(k);
 }
 
 /** The pin number of an on-board LED the board does not have: driving it is a notice, never another pin. */
@@ -3438,7 +3460,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       Serial: { __serial: 1 },
       Serial1: { __serial: 1, __port: 1 },
       Serial2: { __serial: 1, __port: 2 },
-      Wire: { __wire: 1 },
+      Wire: { __wire: 1, __port: 0 },
       IrReceiver: this.makeIr(),
       // IRProtocol.h decode_type_t and IRDATA_FLAGS_*, and the begin() feedback macros
       UNKNOWN: 0, PULSE_WIDTH: 1, PULSE_DISTANCE: 2, APPLE: 3, DENON: 4, JVC: 5, LG: 6, NEC: 7, NEC2: 8, ONKYO: 9,
@@ -3452,6 +3474,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       time: { __time: 1 },
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
+    // Wire1 only where the chip has a second I2C controller (per-chip ESP-IDF I2C guides, opened 2026-12-02:
+    // ESP32, ESP32-S2, ESP32-S3, ESP32-P4 and ESP32-H2 "has 2 I2C controller(s)"; ESP32-C2, C3 and C6 "has 1").
+    if (hasSecondI2cController(this.boardDef)) g.set('Wire1', { __wire: 1, __port: 1 });
     if (this.languageMode === 'micropython') { g.set('True', true); g.set('False', false); }
     if (this.languageMode === 'micropython') g.set('__None', undefined); // Python None
     // STM32 / Tiva style pin names (PA0, PB1, PC13): the Arduino pin number of that pin on THIS board. Not on AVR, where PB5 etc. are avr/io.h bit numbers.
@@ -3586,7 +3611,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   // ───────────── OLED (Adafruit_SSD1306 / SH110X): drawing surface → I2C → controller RAM ─────────────
 
   private oledSend(obj: any, control: number, bytes: number[]) {
-    const bus = this.i2cBusFor(this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined);
+    const bus = this.i2cBusFor(this.wireRef(this.wireObj));
     bus?.write(obj.addr, [control, ...bytes]);
   }
 
@@ -3695,6 +3720,52 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.callbacks.i2cBus?.(wire?.sda, wire?.scl) ?? null;
   }
 
+  // ---- I2C pad edges: one pad master per controller (I2C0/I2C1); see esp32sim/i2cPad.ts. ----
+  private i2cPads = new Map<number, I2cPadMaster>();
+  private i2cPadPins = new Map<number, { sda?: number; scl?: number }>();
+
+  /** The board's default I2C GPIOs (its typed SDA/SCL header pins): what Wire.begin() with no arguments routes I2C0 to. */
+  private defaultI2cGpios(): { sda?: number; scl?: number } {
+    return {
+      sda: this.boardDef.pins.find((p) => p.type === 'i2c_sda')?.gpioNumber,
+      scl: this.boardDef.pins.find((p) => p.type === 'i2c_scl')?.gpioNumber,
+    };
+  }
+
+  /** A Wire reference carrying the controller and the configured clock, for the I2C helpers below. */
+  private wireRef(obj: any): ({ sda?: number; scl?: number; __port?: number; _sclHz?: number } & object) | undefined {
+    return obj ? { sda: obj.sda, scl: obj.scl, __port: obj.__port ?? 0, _sclHz: obj._sclHz } : undefined;
+  }
+
+  /** The pad master for a Wire object's controller, or null when edges cannot be stamped (no sink or no CPU clock). */
+  private i2cPadFor(wire?: { __port?: number } | null): I2cPadMaster | null {
+    if (!this.callbacks.onI2cPadEdges) return null;
+    // The one configured guest CPU clock (idea 1, guestClock.ts): edge cycles mean nothing at another rate.
+    const hz = (this.configuredCpuMhz() || 0) * 1e6;
+    if (!hz) return null;
+    const port = Number(wire?.__port ?? 0);
+    let m = this.i2cPads.get(port);
+    if (!m) {
+      m = new I2cPadMaster(port, {
+        hz,
+        nowCycle: () => Math.round((this.simTimeMs / 1000) * hz),
+        onEdges: (edges) => {
+          const pins = this.i2cPadPins.get(port) ?? {};
+          this.callbacks.onI2cPadEdges!({ boardId: this.board.id, port, sdaGpio: pins.sda, sclGpio: pins.scl, sclHz: m!.clockHz, edges });
+        },
+      });
+      this.i2cPads.set(port, m);
+    }
+    return m;
+  }
+
+  /** The pins this transaction is routed to (the GPIO matrix), remembered for the edge batch metadata. */
+  private rememberI2cPins(wire?: { sda?: number; scl?: number; __port?: number }) {
+    const port = Number(wire?.__port ?? 0);
+    const d = this.defaultI2cGpios();
+    this.i2cPadPins.set(port, { sda: wire?.sda ?? d.sda, scl: wire?.scl ?? d.scl });
+  }
+
   private i2cEvent(summary: string, detail: string) {
     this.callbacks.onProtocolEvent({ bus: 'I2C', boardId: this.board.id, summary, detail });
   }
@@ -3796,9 +3867,26 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
-  private i2cWrite(addr: number, bytes: number[], wire?: { sda?: number; scl?: number }): boolean {
+  /** Port 1 without begin(sda, scl) has nothing routed through the GPIO matrix: no edges, and nothing answers. */
+  private unroutedPort1(wire?: { sda?: number; scl?: number; __port?: number }): boolean {
+    return (wire?.__port ?? 0) === 1 && (wire?.sda === undefined || wire?.scl === undefined);
+  }
+
+  private i2cWrite(addr: number, bytes: number[], wire?: { sda?: number; scl?: number; __port?: number; _sclHz?: number }, stop = true): boolean {
+    if (this.unroutedPort1(wire)) {
+      this.i2cEvent(`I2C1 W 0x${addr.toString(16).padStart(2, '0')} [${bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ')}]`, 'NACK — Wire1 has no pins: begin(sda, scl) first (the GPIO matrix routes nothing until then)');
+      return false;
+    }
     const bus = this.i2cBusFor(wire);
-    const ack = bus ? bus.write(addr, bytes) : true; // no bus information (headless runs): behave as before
+    const pad = this.i2cPadFor(wire);
+    let ack: boolean;
+    if (bus && pad) {
+      this.rememberI2cPins(wire);
+      if (wire?._sclHz) pad.setClock(wire._sclHz);
+      ack = pad.write(bus, addr, bytes, { stop });
+    } else {
+      ack = bus ? bus.write(addr, bytes) : true; // no bus information (headless runs): behave as before
+    }
     this.i2cEvent(
       `I2C W 0x${addr.toString(16).padStart(2, '0')} [${bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ')}]`,
       ack ? 'ACK' : 'NACK — no powered device at this address on the wired bus',
@@ -3806,10 +3894,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return ack;
   }
 
-  private i2cRead(addr: number, count: number, wire?: { sda?: number; scl?: number }): number[] | null {
+  private i2cRead(addr: number, count: number, wire?: { sda?: number; scl?: number; __port?: number; _sclHz?: number }, stop = true): number[] | null {
     count = capCount(count, 4096);
+    if (this.unroutedPort1(wire)) {
+      this.i2cEvent(`I2C1 R 0x${addr.toString(16).padStart(2, '0')} ×${count}`, 'NACK — Wire1 has no pins: begin(sda, scl) first (the GPIO matrix routes nothing until then)');
+      return null;
+    }
     const bus = this.i2cBusFor(wire);
-    const data = bus ? bus.read(addr, count) : new Array<number>(count).fill(0);
+    const pad = this.i2cPadFor(wire);
+    let data: number[] | null;
+    if (bus && pad) {
+      this.rememberI2cPins(wire);
+      if (wire?._sclHz) pad.setClock(wire._sclHz);
+      data = pad.read(bus, addr, count, { stop });
+    } else {
+      data = bus ? bus.read(addr, count) : new Array<number>(count).fill(0);
+    }
     this.i2cEvent(
       `I2C R 0x${addr.toString(16).padStart(2, '0')} ×${count}`,
       data ? data.map((b) => b.toString(16).padStart(2, '0')).join(' ') : 'NACK — no powered device at this address on the wired bus',
@@ -3939,7 +4039,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private invokeWire(obj: any, method: string, args: any[]): any {
     this.wireObj = obj;
-    const pins = { sda: obj.sda as number | undefined, scl: obj.scl as number | undefined };
+    const pins = this.wireRef(obj);
     switch (method) {
       case 'begin':
         if (typeof args[0] === 'number' && typeof args[1] === 'number') {
@@ -3975,14 +4075,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return n;
       }
       case 'endTransmission': {
-        const ack = this.i2cWrite(Number(obj._txAddr ?? 0), obj._tx ?? [], pins);
+        // endTransmission(false) holds the bus (no STOP); the next requestFrom/write on this controller opens with a repeated START.
+        // In Arduino mode false arrives as the number 0 (C truth values, see truthOf), so test truthiness, not identity.
+        const ack = this.i2cWrite(Number(obj._txAddr ?? 0), obj._tx ?? [], pins, args[0] === undefined ? true : !!args[0]);
         obj._tx = [];
         return ack ? 0 : 2; // 2 = NACK on transmit of address
       }
       case 'requestFrom': {
         // Two guards: the request is clamped to the board's Wire RX buffer (32 on AVR, 128 on ESP32), and a sketch count such as 1e9, Infinity or NaN is first bounded to 256 (NaN becomes 0) so it cannot hang the tab.
         const n = Math.min(this.boardDef.family === 'avr8' ? 32 : 128, capCount(args[1] ?? 0, 256));
-        const data = this.i2cRead(Number(args[0] ?? 0) & 0x7f, n, pins);
+        // requestFrom(addr, n, false) holds the bus after the read (no STOP), like the Arduino sendStop argument.
+        const data = this.i2cRead(Number(args[0] ?? 0) & 0x7f, n, pins, args[2] === undefined ? true : !!args[2]);
         obj._rx = data ?? [];
         return obj._rx.length;
       }
@@ -3992,8 +4095,28 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return (obj._rx ?? []).length ? obj._rx.shift() : -1;
       case 'peek':
         return (obj._rx ?? []).length ? obj._rx[0] : -1;
+      case 'setClock': {
+        // The bus clock now drives the synthesized pad edges (UM10204 timing at the configured clock). The sim models
+        // Standard/Fast mode only; above 400 kHz the edges use Fast-mode timing (ESP32-S3 master mode caps SCL at 400 kHz too).
+        const hz = Number(args[0] ?? 0);
+        if (Number.isFinite(hz) && hz > 0) {
+          if (hz > I2C_MAX_SCL_HZ && !this.unsupportedSeen.has('wire-fmplus')) {
+            this.unsupportedSeen.add('wire-fmplus');
+            this.i2cEvent(`Wire.setClock(${hz}) above Fast-mode`, `The pad edges use ${I2C_MAX_SCL_HZ} Hz timing (UM10204 F/S modes only; Fast-mode Plus is not modelled). The byte-level bus is unchanged.`);
+          }
+          obj._sclHz = Math.min(hz, I2C_MAX_SCL_HZ);
+        }
+        return 0;
+      }
+      case 'setPins':
+        // arduino-esp32 TwoWire::setPins(sda, scl): reroute the controller through the GPIO matrix.
+        if (typeof args[0] === 'number' && typeof args[1] === 'number') { obj.sda = args[0]; obj.scl = args[1]; }
+        return 0;
+      case 'end':
+        this.i2cPadFor(pins)?.release(); // a held bus gets its STOP
+        return 0;
       default:
-        if (!['setClock', 'setTimeOut', 'setTimeout', 'setPins', 'end', 'flush'].includes(method)) this.reportUnsupported(`Wire.${method}`); // setClock and friends do not change the simulated bus
+        if (!['setTimeOut', 'setTimeout', 'flush'].includes(method)) this.reportUnsupported(`Wire.${method}`); // timeouts and flush do not change the simulated bus
         return 0;
     }
   }
@@ -4004,7 +4127,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private invokeBosch(obj: any, method: string, args: any[]): any {
-    const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
+    const w = this.wireRef(this.wireObj);
     const s16 = (b: number[], i: number) => ((b[i + 1] << 8) | b[i]) << 16 >> 16;
     const u16 = (b: number[], i: number) => (b[i + 1] << 8) | b[i];
     const loadCal = (): BoschCal | null => {
@@ -4100,7 +4223,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private invokeMpu(obj: any, method: string, args: any[]): any {
     const addr = obj.addr as number;
-    const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
+    const w = this.wireRef(this.wireObj);
     const reg = (r: number, n: number) => this.i2cReg(addr, r, n, w);
     const i16 = (b: number[], i: number) => ((b[i] << 8) | b[i + 1]) << 16 >> 16;
     const lsbG = () => [16384, 8192, 4096, 2048][obj.fsAccel] ?? 16384;
@@ -4251,7 +4374,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private invokeRtc(method: string, args: any[]): any {
     const ADDR = 0x68;
-    const w = this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined;
+    const w = this.wireRef(this.wireObj);
     const bcd = (n: number) => ((Math.floor(n / 10) & 0xf) << 4) | (n % 10);
     const unbcd = (b: number) => ((b >> 4) & 0xf) * 10 + (b & 0xf);
     switch (method) {
@@ -8633,7 +8756,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'begin') {
         const first = Number(args[0] ?? 0);
         const addr = (first > 0x10 ? first : Number(args[1] ?? 0x3c)) & 0x7f || 0x3c;
-        const bus = this.i2cBusFor(this.wireObj ? { sda: this.wireObj.sda, scl: this.wireObj.scl } : undefined);
+        const bus = this.i2cBusFor(this.wireRef(this.wireObj));
         const ok = bus ? bus.probe(addr) : true;
         obj.dead = !ok;
         obj.addr = addr;
