@@ -140,6 +140,7 @@ export class Esp32Runner implements BoardRunner {
   // LEDC/PWM pad edges (ledcPad.ts): synthesized per window from the engine's sampled PWM state,
   // for edge consumers only. The averaged-duty drive path (driveFromPin) does not read them.
   private pwmGens = new Map<number, { gen: LedcChannelEdges; hz: number; duty: number }>();
+  private lastPwm: Map<number, PwmState> = new Map(); // last post-window sample; empty while no pin has PWM
   private pwmEdges: PwmPadEdge[] = []; // edges that fell inside the last run window
   /** PWM edges not emitted because a window/frame cap cut them: visible overload, never silent loss.
       workerCore forwards it on drives messages (pwmDropped); the proxy surfaces it as stats().workerPwmDroppedEdges. */
@@ -168,7 +169,7 @@ export class Esp32Runner implements BoardRunner {
     this.uartTxPin = o.uartTxPin;
     this.pins = [...new Set([...(o.outputPins ?? []), ...this.inputPins])];
     this.emu.observe(true);
-    this.refresh([], this.emu.cycles(), this.emu.cycles());
+    this.lastPwm = this.refresh([], this.emu.cycles(), this.emu.cycles());
   }
 
   private stepCarry = 0;
@@ -221,61 +222,91 @@ export class Esp32Runner implements BoardRunner {
       takeUartPadEdges: the worker drains every advance/step; a raw user must take every step. */
   takePwmPadEdges(): PwmPadEdge[] { const e = this.pwmEdges; this.pwmEdges = []; return e; }
 
-  /** Effective PWM state of every driven pin that has one: pin -> {hz, duty} (engine snapshot, 0..65535). */
-  private samplePwm(): Map<number, PwmState> {
+  /** A snapshot is usable only with a finite positive frequency and a finite duty: anything else
+      (hz=Infinity, NaN) is treated as "no PWM on this pin" instead of throwing. */
+  private static pwmOk(p: PwmState | undefined | null): p is PwmState {
+    return !!p && Number.isFinite(p.hz) && p.hz > 0 && Number.isFinite(p.duty) && p.duty >= 0;
+  }
+
+  /** Pre-window sample of only the pins that already have PWM (generators or the last sample).
+      Costs nothing when no pin has PWM: the post-window sample comes free from refresh(), which
+      already reads pwm() for every driven pin, so an idle board pays zero extra engine calls. */
+  private sampleActivePwm(): Map<number, PwmState> {
     const out = new Map<number, PwmState>();
-    for (const pin of this.pins) {
+    if (this.pwmGens.size === 0 && this.lastPwm.size === 0) return out;
+    for (const pin of new Set([...this.pwmGens.keys(), ...this.lastPwm.keys()])) {
       const s = this.emu.gpioState(pin);
       if (!s || !s.valid || !s.oe) continue;
       const p = this.emu.pwm(pin);
-      if (p && p.duty >= 0 && p.hz > 0) out.set(pin, p);
+      if (Esp32Runner.pwmOk(p)) out.set(pin, p);
     }
     return out;
   }
 
+  /** Visible-overload counter: clamped so it can never wrap past MAX_SAFE_INTEGER. */
+  private addPwmDropped(n: number): void {
+    if (n > 0) this.pwmDroppedEdges = Math.min(Number.MAX_SAFE_INTEGER, this.pwmDroppedEdges + n);
+  }
+
   /** Synthesize this window's LEDC edges per pin, then apply observed changes at the next period
-      boundary (ledcPad.ts). Edges never feed the averaged-duty drive path. */
+      boundary (ledcPad.ts). Edges never feed the averaged-duty drive path. The frame budget is
+      shared: each pin gets min(per-pin cap, remaining frame budget), and once the budget is
+      spent the remaining pins are skipped arithmetically (skipWindow) and counted as dropped,
+      so one advance never does unbounded work. */
   private runPwmWindows(start: number, end: number, pre: Map<number, PwmState>, post: Map<number, PwmState>): void {
     const pins = new Set<number>([...this.pwmGens.keys(), ...pre.keys(), ...post.keys()]);
-    let edges: PwmPadEdge[] = [];
+    const edges: PwmPadEdge[] = [];
+    let budget = PWM_EDGES_PER_FRAME_MAX;
     for (const pin of pins) {
       const p = pre.get(pin);
+      const q = post.get(pin);
       let g = this.pwmGens.get(pin);
-      if (!g && p) {
-        const gen = new LedcChannelEdges(this.clockHz, start); // the configured guest clock is the one time base
-        gen.configureSnapshot(p, start);
-        g = { gen, hz: p.hz, duty: p.duty };
+      let created = false;
+      if (!g) {
+        // A pin first seen in the post sample started PWM inside this window: its edges begin at
+        // the first period boundary at or after the window end (one window of detection latency).
+        const first = p ?? q;
+        if (!first) continue;
+        const gen = new LedcChannelEdges(this.clockHz, p ? start : end); // the configured guest clock is the one time base
+        gen.configureSnapshot(first, p ? start : end);
+        g = { gen, hz: first.hz, duty: first.duty };
         this.pwmGens.set(pin, g);
+        created = true;
       }
       if (!g) continue;
       // A change first observed before this window takes effect at the first period boundary at or
       // after the window start (the engine reports state, not the register-write cycle; the TRM
       // lands updates on a counter overflow either way).
-      if (p && (p.hz !== g.hz || p.duty !== g.duty)) {
-        g.gen.configureSnapshot(p, start);
-        g.hz = p.hz; g.duty = p.duty;
-      } else if (!p && g.duty >= 0) {
-        g.gen.configureOff(start);
-        g.duty = -1; // marker: off; -1 != any real duty so a returning PWM reconfigures
+      if (!created) {
+        if (p && (p.hz !== g.hz || p.duty !== g.duty)) {
+          g.gen.configureSnapshot(p, start);
+          g.hz = p.hz; g.duty = p.duty;
+        } else if (!p && g.duty >= 0) {
+          g.gen.configureOff(start);
+          g.duty = -1; // marker: off; -1 != any real duty so a returning PWM reconfigures
+        }
       }
-      const w = g.gen.window(start, end, PWM_EDGES_PER_PIN_WINDOW_MAX);
-      if (w.dropped > 0) this.pwmDroppedEdges += w.dropped;
-      for (const e of w.edges) edges.push({ cycle: e.cycle, pin, level: e.level });
-      const q = post.get(pin);
-      if (q && (q.hz !== g.hz || q.duty !== g.duty)) {
-        g.gen.configureSnapshot(q, end);
-        g.hz = q.hz; g.duty = q.duty;
-      } else if (!q && g.duty >= 0) {
-        g.gen.configureOff(end);
-        g.duty = -1;
+      if (budget > 0) {
+        const w = g.gen.window(start, end, Math.min(PWM_EDGES_PER_PIN_WINDOW_MAX, budget));
+        this.addPwmDropped(w.dropped);
+        budget -= w.edges.length;
+        for (const e of w.edges) edges.push({ cycle: e.cycle, pin, level: e.level });
+      } else {
+        // Frame budget spent: advance the phase without emitting, count the loss loudly.
+        this.addPwmDropped(g.gen.skipWindow(start, end));
+      }
+      if (!created) {
+        if (q && (q.hz !== g.hz || q.duty !== g.duty)) {
+          g.gen.configureSnapshot(q, end);
+          g.hz = q.hz; g.duty = q.duty;
+        } else if (!q && g.duty >= 0) {
+          g.gen.configureOff(end);
+          g.duty = -1;
+        }
       }
     }
     edges.sort((a, b) => a.cycle - b.cycle);
-    if (edges.length > PWM_EDGES_PER_FRAME_MAX) { // bound the drives message; the trim is counted, never silent
-      this.pwmDroppedEdges += edges.length - PWM_EDGES_PER_FRAME_MAX;
-      edges = edges.slice(0, PWM_EDGES_PER_FRAME_MAX);
-    }
-    this.pwmEdges = edges;
+    this.pwmEdges = edges; // at most PWM_EDGES_PER_FRAME_MAX by the budget above
   }
 
   private runCycles(n: number): void {
@@ -288,10 +319,9 @@ export class Esp32Runner implements BoardRunner {
       }
     }
     const start = this.emu.cycles();
-    const pwmPre = this.samplePwm();
+    const pwmPre = this.sampleActivePwm(); // empty and free when no pin has PWM
     this.emu.run(n);
     const end = this.emu.cycles();
-    this.runPwmWindows(start, end, pwmPre, this.samplePwm());
     let events = this.emu.takeEvents();
     const txPin = this.uartTxPin;
     if (txPin != null && this.uartQueue.length) {
@@ -301,15 +331,21 @@ export class Esp32Runner implements BoardRunner {
       this.padEdges = played;
       events = [...events, ...played.map((e) => ({ pin: txPin, cycle: e.cycle, level: !!e.level }))].sort((a, b2) => a.cycle - b2.cycle);
     }
-    this.refresh(events, start, end);
+    this.lastPwm = this.refresh(events, start, end); // refresh already read pwm() per driven pin
+    this.runPwmWindows(start, end, pwmPre, this.lastPwm);
   }
 
-  private refresh(events: PinEdge[], start: number, end: number): void {
+  /** Rebuild the drive states; also returns the effective PWM state of every driven pin that has
+      one (finite, positive frequency), reused as the post-window LEDC sample. */
+  private refresh(events: PinEdge[], start: number, end: number): Map<number, PwmState> {
     const drives: Record<string, McuPinDriveState> = {};
+    const pwmSeen = new Map<number, PwmState>();
     for (const pin of this.pins) {
       const s = this.emu.gpioState(pin);
       const mine = events.filter((e) => e.pin === pin);
-      let d = driveFromPin(s, s && s.oe ? this.emu.pwm(pin) : null);
+      const p = s && s.oe ? this.emu.pwm(pin) : null;
+      if (Esp32Runner.pwmOk(p)) pwmSeen.set(pin, p);
+      let d = driveFromPin(s, p);
       if (d && d.mode === 'output' && mine.length >= this.bitBangMinEdges) {
         // Firmware toggling faster than a solver step: window average, not a waveform.
         const duty = dutyFromEdges(mine, start, end, this.last.get(pin) ?? false);
@@ -331,6 +367,7 @@ export class Esp32Runner implements BoardRunner {
       if (d) drives[pinKey(this.boardId, pin)] = d;
     }
     this.drives = drives;
+    return pwmSeen;
   }
 
   getPinDrives(): Record<string, McuPinDriveState> { return this.drives; }

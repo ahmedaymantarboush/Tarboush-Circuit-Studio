@@ -3,6 +3,7 @@
 // 80 MHz, divider A+ B/256, period = divider * 2^res source clocks.
 import { describe, expect, it } from 'vitest';
 import { LedcChannelEdges, type PwmPadEdge } from '../simulation/esp32sim/ledcPad';
+import { PWM_EDGES_PER_FRAME_MAX } from '../simulation/esp32sim/engineKinds';
 import { Esp32Runner, type PadState, type PinEdge, type PinEmulator } from '../simulation/esp32sim/pinBridge';
 import { AsyncEsp32Runner, type WorkerPort } from '../simulation/esp32sim/asyncRunner';
 import { createPinWorkerHandler, type WorkerMsgOut } from '../simulation/esp32sim/workerCore';
@@ -178,6 +179,33 @@ describe('Esp32Runner LEDC edges', () => {
     expect(r.takePwmPadEdges()).toEqual([]); // 0% then 100%: steady both windows
     expect(r.getPinDrives()['s3:GPIO2']).toEqual({ mode: 'pwm', digitalHigh: true, pwmDuty: 1 });
   });
+
+  it('skips a pin whose snapshot frequency is not finite instead of throwing', () => {
+    const { emu, r } = mk();
+    emu.pwms[2] = { hz: Infinity, duty: 100 };
+    expect(() => { r.step(10); r.step(10); }).not.toThrow();
+    expect(r.takePwmPadEdges()).toEqual([]);
+    expect(r.pwmDroppedEdges).toBe(0);
+  });
+
+  it('bounds one frame: 64 pins at 2 MHz share the frame budget, the rest is counted dropped, in bounded time', () => {
+    const emu = new FakeEmu();
+    emu.hz = 240e6;
+    const pins = Array.from({ length: 64 }, (_, i) => i);
+    for (const p of pins) { emu.pads[p] = out(true); emu.pwms[p] = { hz: 2e6, duty: 32768 }; }
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: pins });
+    const t0 = Date.now();
+    r.step(100); // one maximum advance: 24M cycles, 200k periods per pin
+    const elapsed = Date.now() - t0;
+    const edges = r.takePwmPadEdges();
+    expect(edges.length).toBeLessThanOrEqual(PWM_EDGES_PER_FRAME_MAX);
+    expect(edges.length).toBe(PWM_EDGES_PER_FRAME_MAX); // two pins fill the budget at the per-pin cap
+    expect(r.pwmDroppedEdges).toBeGreaterThan(0);
+    expect(Number.isSafeInteger(r.pwmDroppedEdges)).toBe(true);
+    expect(elapsed).toBeLessThan(5000); // unbounded generation would take tens of seconds here
+    r.step(100); // still bounded and consistent after skipped frames
+    expect(r.takePwmPadEdges().length).toBe(PWM_EDGES_PER_FRAME_MAX);
+  });
 });
 
 class WEmu extends FakeEmu {
@@ -217,7 +245,7 @@ describe('LEDC edges across the worker boundary', () => {
 
   it('the proxy validates, queues and drains pwmEdges, and surfaces worker loss', () => {
     const { port, runner } = mkProxy();
-    port.reply({ t: 'ready' });
+    port.reply({ t: 'ready', hz: 160_000_000, engineHz: 160_000_000 });
     runner.step(5);
     const edges: PwmPadEdge[] = [{ cycle: 4, pin: 2, level: 1 }, { cycle: 9, pin: 2, level: 0 }];
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, pwmEdges: edges, pwmDropped: { edges: 7 } });
@@ -228,7 +256,7 @@ describe('LEDC edges across the worker boundary', () => {
 
   it('the proxy fails loudly on malformed pwmEdges', () => {
     const { port, runner } = mkProxy();
-    port.reply({ t: 'ready' });
+    port.reply({ t: 'ready', hz: 160_000_000, engineHz: 160_000_000 });
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, pwmEdges: [{ cycle: 4, pin: 999, level: 1 }] });
     expect(runner.error()?.message).toMatch(/invalid content/);

@@ -316,6 +316,17 @@ export class LedcChannelEdges {
     return { edges, startLevel, endLevel: this.levelBefore(endCycle), dropped, capped };
   }
 
+  /** Advance over [startCycle, endCycle) without emitting edges; returns an upper bound on how
+      many a window() call would have emitted. Used when a frame budget is spent: the phase and
+      level still advance, and the unemitted edges are counted, never silently dropped. */
+  skipWindow(startCycle: number, endCycle: number): number {
+    if (!this.active || !Number.isSafeInteger(startCycle) || !Number.isSafeInteger(endCycle) || endCycle <= startCycle) return 0;
+    this.seek(startCycle);
+    const n = this.countRemaining(endCycle);
+    this.seek(endCycle);
+    return n;
+  }
+
   /** Count of the edges a capped window did not emit, computed arithmetically (never a walk).
       Over-counts for a high-tail config whose rise does not toggle (high into the period end):
       over-reporting loss is the safe direction. */
