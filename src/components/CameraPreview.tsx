@@ -174,8 +174,11 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
         {live && <div style={{ color: 'var(--syn-err)' }}>real camera · {live.size.width}×{live.size.height} @ ≤{live.maxFps} fps</div>}
         {on && state ? (
           <>
-            <div>{state.width}×{state.height} {state.format} · q{state.quality}</div>
-            <div>frames #{state.frames}{state.lastFrameBytes ? ` · last ${(state.lastFrameBytes / 1024).toFixed(1)} KB` : ''}{state.outstanding ? ` · ${state.outstanding} held` : ''}</div>
+            <div>{state.width}×{state.height} {state.format}{state.format === 'JPEG' ? ` · q${state.quality}` : ''}</div>
+            <div>≤{maxFpsFor(spec.sensor, state.width, state.height)} fps ({spec.sensor} limit)</div>
+            <div>frames #{state.frames}{state.lastFrameBytes ? ` · last ${(state.lastFrameBytes / 1024).toFixed(1)} KB` : ''}</div>
+            <div>buffers held {state.outstanding}/{state.buffers ?? '?'}</div>
+            <div style={{ color: 'var(--text-faint)' }}>{source === 'pattern' ? 'test pattern' : source === 'image' ? 'your picture' : 'host camera'}: no lens, exposure or noise model</div>
             {state.error && <div style={{ color: 'var(--syn-err)' }}>{state.error}</div>}
           </>
         ) : (

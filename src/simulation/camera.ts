@@ -26,6 +26,8 @@ export interface CameraVisualState {
   lastFrameBytes: number;
   lastCaptureMs: number;
   outstanding: number;
+  /** Frame buffers in the pool (camera_config_t.fb_count), set at init. */
+  buffers?: number;
   error?: string;
 }
 
@@ -106,6 +108,7 @@ export class VirtualCamera {
     this.state.initialized = true;
     this.state.error = undefined;
     this.state.outstanding = 0;
+    this.state.buffers = this.fbCount;
     this.applyGeometry();
     this.log('I', 'camera', `Detected camera at address=0x30`);
     this.log('I', 'camera', `Detected ${this.spec.sensor} camera`);
@@ -119,7 +122,7 @@ export class VirtualCamera {
     const [, w, h] = FRAME_SIZES[this.frameIndex];
     this.state.width = w;
     this.state.height = h;
-    this.state.format = PIXEL_FORMATS[this.pixelFormat] ?? 'JPEG';
+    this.state.format = PIXEL_FORMATS[this.pixelFormat] ?? `UNKNOWN(${this.pixelFormat})`;
   }
 
   deinit(): number {
@@ -240,6 +243,7 @@ export class VirtualCamera {
         st.quality = this.state.quality;
         break;
       case 'set_pixformat':
+        if (!Number.isInteger(value) || value < 0 || value >= PIXEL_FORMATS.length) return -1;
         this.pixelFormat = value;
         this.applyGeometry();
         break;
