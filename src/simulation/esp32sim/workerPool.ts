@@ -44,7 +44,9 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       wasm = d.getWasm(); pins = d.pinsFor(board, def);
       // The board's configured CPU frequency (guestClock.ts): the default for its chip unless the project sets one. A value
       // the chip cannot run throws here, so the board is stopped loudly instead of being timed at a frequency it never has.
-      cpuMhz = resolveGuestCpuMhz(def.kind, board.sdkConfig?.cpuFreqMhz) ?? undefined;
+      // Only a kind whose tuple lists CPU frequencies sends cpuMhz at all: the worker entry refuses the field for any other
+      // kind, so forwarding a non-configurable chip's sdkConfig value would stop that board at init (c3, classic ESP32).
+      cpuMhz = row.cpuMhzChoices ? resolveGuestCpuMhz(def.kind, board.sdkConfig?.cpuFreqMhz) ?? undefined : undefined;
     } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
     let rom: Uint8Array | undefined;

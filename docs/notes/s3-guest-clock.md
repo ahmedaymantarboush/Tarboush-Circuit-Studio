@@ -24,12 +24,9 @@ The single source is `src/simulation/guestClock.ts`. Everything below reads it o
   `guestCpuDefaultMhz(kind)`.
 - `src/components/SdkConfigModal.tsx` — the CPU frequency dropdown lists the chip's own choices from
   `guestCpuChoicesMhz(boardDef.kind)`; a stored value outside the list is kept selectable, never silently dropped.
-- Engine path: `workerPool.ts` resolves the board's `sdkConfig.cpuFreqMhz` through `resolveGuestCpuMhz` (a bad value
-  stops the board loudly) and sends it in init; `workerEntry.ts` checks it against the kind tuple's own
-  `cpuMhzChoices` (`engineKinds.ts`, sourced from guestClock); `workerCore.ts` builds the runner with it and reports
-  the clock in `ready`; `asyncRunner.ts` validates the reported clock.
-- Interpreter path (source interpreter, `cPythonRuntime.ts`): `getCpuFrequencyMhz()`, `ESP.getCpuFreqMHz()` and the
-  ESP-IDF boot banner read the same configured value via `configuredCpuMhz()`.
+- Engine path: `workerPool.ts` resolves the board's `sdkConfig.cpuFreqMhz` through `resolveGuestCpuMhz` and sends it only for a kind whose tuple lists CPU frequencies (a kind without choices, like the C3 or classic ESP32, never gets the field: the worker entry would refuse it and the board would not start). `workerEntry.ts` checks the value against the kind tuple's own `cpuMhzChoices` (`engineKinds.ts`, sourced from guestClock); `workerCore.ts` builds the runner with it and reports the clock in `ready`; `asyncRunner.ts` validates the reported clock.
+- Interpreter path (source interpreter, `cPythonRuntime.ts`): `getCpuFrequencyMhz()`, `ESP.getCpuFreqMHz()` and the ESP-IDF boot banner read the same configured value via `configuredCpuMhz()`, which never throws: a saved value the chip cannot run (a project saved when the modal offered 96 or 400, or a 0) falls back to the chip default with one loud Sim notice, so an old project cannot break engine construction. For a kind guestClock does not describe, a configured value counts only when it is a plausible frequency (finite, 1 to 1000 MHz); anything else falls back to the catalog clock with the same notice. A configured 80 or 240 on an S3 is a real choice and the interpreter runs it as configured.
+- Engine construction (`simulationEngine.ts`): a board whose runner cannot be built at all is caught and stopped loudly (one Sim notice, `StoppedBoardRunner`) in every language mode, so a single bad board cannot throw out of `rebuildEngine`.
 
 ## Audit: every place that assumed 240 or 16000 for an S3
 
@@ -53,7 +50,14 @@ Adjacent finding (out of scope, not changed): `arduino-nano-esp32` is an S3, but
 does not depend on `target`, so the clock work is unaffected.
 
 Adjacent observation (out of scope, not changed): the classic ESP32 and ESP32-S2 catalog rows also carry
-`clockMhz: 240`; ESP-IDF's default for those chips is likewise 160 MHz. The brief is scoped to the S3.
+`clockMhz: 240`; ESP-IDF's default for those chips is likewise 160 MHz. The brief is scoped to the S3. For those
+kinds a configured sdkConfig value still flows to `getCpuFrequencyMhz()` when it is a plausible frequency (1 to
+1000 MHz), including values those chips cannot run (96, 400): there is no per-chip list for them yet.
+
+Saved projects: a project saved before this change carries `cpuFreqMhz: 240` from the old S3 default. The
+interpreter runs it as a valid choice; on the engine path that board stops loudly (the engine cannot run at 240)
+until the user sets 160 MHz in sdkconfig. There is no migration, because a stored 240 cannot be told apart from a
+240 the user chose on purpose (ledger `clock-engine-rate-fixed`).
 
 ## Design decision: a configured clock must equal the engine rate
 
@@ -70,4 +74,7 @@ settable CPU frequency would let a 240 MHz configuration actually run.
 `src/__tests__/s3GuestClock.test.ts`: the default and choices for all six S3 kinds; refusal of 96/400/NaN; a guest
 delay of N ms advancing exactly `hz*N/1000` cycles at 160 and 240 MHz with integer carry exact under arbitrary
 chunking; the runner and worker refusing a configured clock that is not the engine rate; the worker entry refusing
-an out-of-list frequency; the catalog Clock text and `getDefaultSdkConfig` reading the one source.
+an out-of-list frequency; the catalog Clock text and `getDefaultSdkConfig` reading the one source; the factory
+sending no `cpuMhz` for a C3 or classic ESP32 with a saved sdkConfig (the worker gate accepts them); and a saved
+96/400/0 on an S3 falling back to the 160 MHz default with a loud notice in both Arduino and ESP-IDF mode instead of
+breaking engine construction.

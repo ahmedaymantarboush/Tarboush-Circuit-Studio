@@ -10,6 +10,8 @@ import type {
 import { getBoardDefinition, activeLowLedLit } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { createBoardRunner, type BoardRunner } from './mcuEmulators';
+import { StoppedBoardRunner } from './esp32sim/engineSelect';
+import type { PeripheralBusCallbacks } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
@@ -196,7 +198,7 @@ export class SimulationEngine {
       const mainFile = files[0]?.content ?? '';
       if (!this.serialLogs[board.id]) this.serialLogs[board.id] = '';
 
-      const runner = createBoardRunner(board, def, mainFile, {
+      const boardCallbacks: PeripheralBusCallbacks = {
         onRadioEvent: (e) => { for (const l of [...this.radioListeners]) l(e); },
         onSerialOut: (txt) => {
           const prev = this.serialLogs[board.id] ?? '';
@@ -383,7 +385,20 @@ export class SimulationEngine {
             if (!high && net(r.id, 'SRCLR') === pinNet && this.shiftRegPowered(r.id)) st.sr = 0; // SRCLR is active low, asynchronous
           }
         },
-      });
+      };
+      // A board whose runner cannot be built stops only that board, loudly, in every language mode (the same rule the
+      // esp32sim hex path already follows): one Sim notice says why, and the constructor never throws out of the engine.
+      let runner: BoardRunner;
+      try {
+        runner = createBoardRunner(board, def, mainFile, boardCallbacks);
+      } catch (e) {
+        boardCallbacks.onProtocolEvent({
+          bus: 'Sim', boardId: board.id,
+          summary: `${def.shortName}: the simulation runner could not start (${e instanceof Error ? e.message.slice(0, 120) : String(e).slice(0, 120)})`,
+          detail: 'The board is stopped: nothing runs and no pins move. Fix the cause named above and the board runs again.',
+        });
+        runner = new StoppedBoardRunner(board, def, 'start-failed');
+      }
       this.runners.set(board.id, runner);
     }
   }

@@ -51,6 +51,11 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                   <option key={m} value={m}>{m} MHz</option>
                 ))}
               </select>
+              {guestCpuChoicesMhz(boardDef.kind) !== null && !guestCpuChoicesMhz(boardDef.kind)!.includes(cfg.cpuFreqMhz) && (
+                <div style={{ fontSize: 10, color: '#f59e0b', marginTop: 3 }}>
+                  Not a frequency this chip can run. A saved value like this stops the board loudly or falls back to the default with a notice, never a silent wrong clock.
+                </div>
+              )}
             </div>
             <div>
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Flash Size (MB)</label>

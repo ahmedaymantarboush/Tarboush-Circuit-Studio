@@ -1,5 +1,5 @@
 import { necDecode, necRecord, NEC_GAP_US } from './necIr';
-import { resolveGuestCpuMhz } from './guestClock';
+import { resolveGuestCpuMhz, guestCpuChoicesMhz, guestCpuDefaultMhz } from './guestClock';
 import { RadioEngine } from './radio';
 import { WL, type RadioScenario, type RadioEvent } from './radio/types';
 import { capCount, cleanMs } from './caps';
@@ -4596,10 +4596,32 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /**
    * The one configured guest CPU frequency: the board's sdkConfig setting when present, else the chip default
-   * (guestClock.ts), else the catalog clock for a board kind guestClock does not describe.
+   * (guestClock.ts), else the catalog clock for a board kind guestClock does not describe. Never throws: a saved
+   * value the chip cannot run (a project saved when the modal offered 96 or 400, or a 0) falls back to the chip
+   * default with a loud notice, so an old project cannot break engine construction.
    */
   private configuredCpuMhz(): number {
-    return resolveGuestCpuMhz(this.boardDef.kind, this.board.sdkConfig?.cpuFreqMhz) ?? this.boardDef.clockMhz;
+    const kind = this.boardDef.kind;
+    const cfg = this.board.sdkConfig?.cpuFreqMhz;
+    if (guestCpuChoicesMhz(kind) !== null) {
+      try {
+        return resolveGuestCpuMhz(kind, cfg)!;
+      } catch {
+        const def = guestCpuDefaultMhz(kind)!;
+        this.clockFallbackNote(cfg, def);
+        return def;
+      }
+    }
+    // A kind guestClock does not describe: take the configured value only when it is a plausible frequency,
+    // else the catalog clock (docs/notes/s3-guest-clock.md).
+    if (typeof cfg === 'number' && Number.isFinite(cfg) && cfg >= 1 && cfg <= 1000) return cfg;
+    if (cfg !== undefined && cfg !== null) this.clockFallbackNote(cfg, this.boardDef.clockMhz);
+    return this.boardDef.clockMhz;
+  }
+
+  /** One loud Sim notice that the configured CPU frequency was not usable and the default is simulated instead. */
+  private clockFallbackNote(bad: unknown, used: number): void {
+    this.eepromNote('clock-fallback', `Configured CPU frequency ${String(bad)} MHz is not one this chip can run; simulating at ${used} MHz`, 'Set the CPU frequency in the board sdkconfig to a value the chip supports. A wrong frequency would silently change every timer the firmware reads.');
   }
 
   private adcPin(pinOrChan: number) {

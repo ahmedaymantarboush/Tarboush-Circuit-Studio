@@ -17,6 +17,9 @@ import { buildWasmEmulator, type Exports } from '../simulation/esp32sim/wasmEmu'
 import { Esp32Runner } from '../simulation/esp32sim/pinBridge';
 import { mergedImage } from './helpers/mergedFixture';
 import { appImg } from './helpers/espImage';
+import { createWorkerRunnerFactory, WorkerSlots } from '../simulation/esp32sim/workerPool';
+import { SimulationEngine } from '../simulation/simulationEngine';
+import type { TcsProject } from '../types/circuit';
 
 const S3_KINDS = ['esp32-s3', 'esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32'];
 
@@ -206,5 +209,89 @@ describe('the worker entry admits only a frequency the kind can run', () => {
     const r = checkMessage({ cmd: 'init', kind: 'esp32-c3', board: 'esp32c3', boardId: 'b1', app: appImg(5), outputPins: [], inputPins: [], wasm: new Uint8Array(8), cpuMhz: 160 });
     expect(r.msg).toBeNull();
     expect(r.refuse).toMatch(/CPU frequency/);
+  });
+});
+
+describe('the factory sends cpuMhz only for kinds with a configurable clock', () => {
+  const mkFactory = () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
+    const deps = {
+      slots: new WorkerSlots(4),
+      getWasm: () => new Uint8Array([0, 97, 115, 109]),
+      createPort: () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), onmessage: null, onerror: null, terminate: () => {} }),
+      pinsFor: () => ({ outputPins: [2], inputPins: [3] }),
+      romFor: () => rom,
+    };
+    return { f: createWorkerRunnerFactory(deps as never), posted };
+  };
+  it('a C3 or classic ESP32 with a saved sdkConfig passes the worker gate: no cpuMhz is sent, the engine rate applies', () => {
+    for (const kind of ['esp32-c3', 'esp32-devkit-v1']) {
+      const def = MCU_CATALOG.find((b) => b.kind === kind)!;
+      const row = tupleFor(kind)!;
+      const board = { id: `b-${kind}`, boardKind: kind, sdkConfig: getDefaultSdkConfig(def) };
+      const app = row.image === 'merged' ? mergedImage(row) : appImg(row.chipId);
+      const t = mkFactory();
+      expect(t.f(board as never, def, app), kind).not.toBeNull();
+      const init = t.posted[0];
+      expect('cpuMhz' in init, kind).toBe(false);
+      const chk = checkMessage(init);
+      expect(chk.refuse, kind).toBeUndefined();
+      expect(chk.msg, kind).not.toBeNull();
+    }
+  });
+  it('an S3 at a configured 240 MHz sends cpuMhz and passes the gate; an out-of-list saved value stops the board before a worker exists', () => {
+    const def = MCU_CATALOG.find((b) => b.kind === 'esp32-s3')!;
+    const row = tupleFor('esp32-s3')!;
+    const good = mkFactory();
+    const b240 = { id: 's3-240', boardKind: 'esp32-s3', sdkConfig: { ...getDefaultSdkConfig(def), cpuFreqMhz: 240 } };
+    expect(good.f(b240 as never, def, mergedImage(row))).not.toBeNull();
+    expect(good.posted[0].cpuMhz).toBe(240);
+    expect(checkMessage(good.posted[0]).msg).not.toBeNull();
+    for (const mhz of [96, 400, 0]) {
+      const bad = mkFactory();
+      const board = { id: `s3-${mhz}`, boardKind: 'esp32-s3', sdkConfig: { ...getDefaultSdkConfig(def), cpuFreqMhz: mhz } };
+      expect(bad.f(board as never, def, mergedImage(row)), String(mhz)).toBeNull();
+      expect(bad.posted, String(mhz)).toHaveLength(0);
+    }
+  });
+});
+
+describe('a saved frequency the chip cannot run cannot break engine construction', () => {
+  const proj = (mhz: number, mode: 'arduino' | 'espidf', code: string): TcsProject => ({
+    format: 'tarboush-project', version: 1, exportedAt: '', name: 'clock fallback', activeBoardId: 'esp',
+    boards: [{ id: 'esp', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: mode, serialBaudRate: 115200, libraries: [],
+      sdkConfig: { target: 'esp32s3', cpuFreqMhz: mhz, flashSizeMb: 8, freeRtosHz: 1000, logLevel: 'INFO', wifiEnabled: true } }],
+    fileGroups: { g: [{ name: mode === 'arduino' ? 'main.ino' : 'main.c', content: code }] }, components: [], wires: [],
+  } as unknown as TcsProject);
+  it('96, 400 and 0 on an S3 fall back to the 160 MHz default with a loud Sim notice (Arduino mode)', () => {
+    for (const mhz of [96, 400, 0]) {
+      const e = new SimulationEngine(proj(mhz, 'arduino', 'void setup(){ Serial.begin(115200); Serial.println(getCpuFrequencyMhz()); Serial.println(ESP.getCpuFreqMHz()); } void loop(){}'));
+      for (let i = 0; i < 5; i++) e.step(20);
+      const log = e.getSerialLogs().esp ?? '';
+      expect(log.split(/\r?\n/).filter(Boolean), String(mhz)).toEqual(['160', '160']);
+      expect(e.getProtocolEvents().some((ev) => /CPU frequency/.test(ev.summary)), String(mhz)).toBe(true);
+    }
+  });
+  it('the ESP-IDF boot banner prints the default and the engine still builds (the old throw path)', () => {
+    for (const mhz of [96, 400, 0]) {
+      const e = new SimulationEngine(proj(mhz, 'espidf', 'extern "C" void app_main(){}'));
+      const log = e.getSerialLogs().esp ?? '';
+      expect(log, String(mhz)).toContain('cpu_start: Pro cpu up @ 160 MHz');
+      expect(e.getProtocolEvents().some((ev) => /CPU frequency/.test(ev.summary)), String(mhz)).toBe(true);
+    }
+  });
+  it('a configured 240 MHz on an S3 is a real choice and runs as 240 in the interpreter', () => {
+    const e = new SimulationEngine(proj(240, 'arduino', 'void setup(){ Serial.begin(115200); Serial.println(getCpuFrequencyMhz()); } void loop(){}'));
+    for (let i = 0; i < 5; i++) e.step(20);
+    expect((e.getSerialLogs().esp ?? '').split(/\r?\n/).filter(Boolean)).toEqual(['240']);
+  });
+  it('a non-S3 kind ignores a garbage configured frequency instead of reporting it', () => {
+    const p = proj(0, 'arduino', 'void setup(){ Serial.begin(115200); Serial.println(getCpuFrequencyMhz()); } void loop(){}');
+    (p.boards[0] as { boardKind: string }).boardKind = 'esp32-c3';
+    (p.boards[0] as { sdkConfig: { target: string } }).sdkConfig.target = 'esp32c3';
+    const e = new SimulationEngine(p);
+    for (let i = 0; i < 5; i++) e.step(20);
+    expect((e.getSerialLogs().esp ?? '').split(/\r?\n/).filter(Boolean)).toEqual(['160']); // the C3 catalog clock, not 0
   });
 });
