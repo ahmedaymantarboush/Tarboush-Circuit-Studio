@@ -1,4 +1,5 @@
 import { necDecode, necRecord, NEC_GAP_US } from './necIr';
+import { resolveGuestCpuMhz, guestCpuChoicesMhz, guestCpuDefaultMhz } from './guestClock';
 import { RadioEngine } from './radio';
 import { WL, type RadioScenario, type RadioEvent } from './radio/types';
 import { capCount, cleanMs } from './caps';
@@ -3303,7 +3304,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.languageMode === 'espidf') {
       const cfg = this.board.sdkConfig;
       const target = cfg?.target ?? this.boardDef.shortName.toLowerCase();
-      const mhz = cfg?.cpuFreqMhz ?? this.boardDef.clockMhz;
+      const mhz = this.configuredCpuMhz();
       const flashMb = cfg?.flashSizeMb ?? Math.max(2, Math.round(this.boardDef.flashKb / 1024));
       this.callbacks.onSerialOut(
         `ESP-ROM:${target}-20210327\r\n` +
@@ -4591,6 +4592,36 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   private isS3(): boolean {
     return /s3/i.test(this.boardDef.kind) || /s3/i.test(String(this.boardDef.familyLabel ?? ''));
+  }
+
+  /**
+   * The one configured guest CPU frequency: the board's sdkConfig setting when present, else the chip default
+   * (guestClock.ts), else the catalog clock for a board kind guestClock does not describe. Never throws: a saved
+   * value the chip cannot run (a project saved when the modal offered 96 or 400, or a 0) falls back to the chip
+   * default with a loud notice, so an old project cannot break engine construction.
+   */
+  private configuredCpuMhz(): number {
+    const kind = this.boardDef.kind;
+    const cfg = this.board.sdkConfig?.cpuFreqMhz;
+    if (guestCpuChoicesMhz(kind) !== null) {
+      try {
+        return resolveGuestCpuMhz(kind, cfg)!;
+      } catch {
+        const def = guestCpuDefaultMhz(kind)!;
+        this.clockFallbackNote(cfg, def);
+        return def;
+      }
+    }
+    // A kind guestClock does not describe: take the configured value only when it is a plausible frequency,
+    // else the catalog clock (docs/notes/s3-guest-clock.md).
+    if (typeof cfg === 'number' && Number.isFinite(cfg) && cfg >= 1 && cfg <= 1000) return cfg;
+    if (cfg !== undefined && cfg !== null) this.clockFallbackNote(cfg, this.boardDef.clockMhz);
+    return this.boardDef.clockMhz;
+  }
+
+  /** One loud Sim notice that the configured CPU frequency was not usable and the default is simulated instead. */
+  private clockFallbackNote(bad: unknown, used: number): void {
+    this.eepromNote('clock-fallback', `Configured CPU frequency ${String(bad)} MHz is not one this chip can run; simulating at ${used} MHz`, 'Set the CPU frequency in the board sdkconfig to a value the chip supports. A wrong frequency would silently change every timer the firmware reads.');
   }
 
   private adcPin(pinOrChan: number) {
@@ -7987,7 +8018,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'gpio_intr_enable': case 'gpio_intr_disable': return 0;
       case 'gpio_set_intr_type': this.intrType.set(n(0), n(1)); { const r = this.isrs.get(n(0)); if (r) r.mask = this.isrMask(n(1)); } return 0;
       // ---- chip info ----
-      case 'getCpuFrequencyMhz': return this.boardDef.clockMhz;
+      case 'getCpuFrequencyMhz': return this.configuredCpuMhz();
       // ---- ADC (Arduino) ----
       case 'analogReadResolution': case 'analogSetWidth':
         if (this.boardDef.family === 'avr8') { this.eepromNote('adc-res-avr', `${name}() does not exist on classic AVR boards`, 'The Uno, Nano and Mega cores have a fixed 10 bit analogRead; this call does not compile on real hardware. The simulator ignores it.'); return 0; }
@@ -8256,7 +8287,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const k = this.boardDef.kind;
     switch (method) {
       case 'getChipModel': return this.isS3() ? 'ESP32-S3' : /c3/i.test(k) ? 'ESP32-C3' : /c6/i.test(k) ? 'ESP32-C6' : 'ESP32';
-      case 'getCpuFreqMHz': return this.boardDef.clockMhz;
+      case 'getCpuFreqMHz': return this.configuredCpuMhz();
       case 'getFlashChipSize': return this.boardDef.flashKb * 1024;
       case 'getChipCores': return this.isS3() || !/c[236]/i.test(k) ? 2 : 1;
       default: this.reportUnsupported(`ESP.${method}`); return 0;

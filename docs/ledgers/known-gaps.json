@@ -1246,6 +1246,17 @@
       "status": "open",
       "owner": "mcu-emulation",
       "added": "2026-12-02"
+    },
+    {
+      "id": "clock-engine-rate-fixed",
+      "area": "simulation",
+      "summary": "The esp32sim engine executes the guest at its own fixed esp32sim_cpu_hz (about 160 MHz): its timers, LEDC and I2C timing all run at that rate. A board configured to another CPU frequency (80 or 240 MHz, both valid for the ESP32-S3) cannot actually run at it, so the runner refuses the mismatch loudly and the board is stopped instead of silently timed wrong (src/simulation/esp32sim/pinBridge.ts constructor, src/simulation/guestClock.ts). Projects saved before the clock fix carry cpuFreqMhz 240 from the old S3 default; on the engine path those boards stop loudly until the user sets 160 MHz in sdkconfig. There is no migration: a stored 240 cannot be told apart from a 240 the user chose on purpose. On the interpreter path a valid choice (80/160/240) runs as configured; only a value the chip cannot run falls back to the 160 MHz default with a loud Sim notice (cPythonRuntime configuredCpuMhz).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "simulation",
+      "evidence": "docs/notes/s3-guest-clock.md",
+      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused.",
+      "added": "2026-12-02"
     }
   ]
 }

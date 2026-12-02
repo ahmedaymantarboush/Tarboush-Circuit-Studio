@@ -5,6 +5,7 @@ import type { CpuDebugSnapshot } from '../../types/circuit';
 import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
 import { uartFrameEdges, type UartFrameOptions, type UartPadEdge } from './uartPad';
+import { cyclesForMs } from '../guestClock';
 
 export const pinKey = (boardId: string, pin: number): string => `${boardId}:GPIO${pin}`;
 
@@ -92,6 +93,9 @@ export interface Esp32RunnerOptions {
   bitBangMinEdges?: number;
   /** Chip id for the input thresholds: 'esp32-s3', 'esp32-c3' or 'esp32'. Unknown or missing falls back to the default fractions. */
   chip?: string;
+  /** The configured guest CPU frequency in Hz (guestClock.ts). Absent: the engine's own rate. When present it must BE the engine's
+      rate, because the engine converts its cycles to time with its own clock (see the constructor). */
+  guestCpuHz?: number;
   /** Console UART TX pad: sendUart synthesizes this pad's waveform from the byte stream (the engine models the console UART per byte, gap mcu-uart-no-pad-edges). */
   /** Synthesized console UART TX pad. Must be one of outputPins (the worker entry refuses otherwise): outside them the
       edges still come out of takeUartPadEdges but the pad gets no drive. While set, the waveform owns the pad's drive. */
@@ -116,6 +120,10 @@ export class Esp32Runner implements BoardRunner {
   private readonly pins: number[];
   private readonly vdd: number;
   private readonly chip?: string;
+  /** THE guest clock: every cycle-to-time conversion below reads this one value (guestClock.ts). */
+  readonly clockHz: number;
+  /** The frequency the engine itself executes at (esp32sim_cpu_hz), kept only to check the configured clock against it. */
+  readonly engineHz: number;
   private readonly readPinVoltage: (pin: number) => number;
   private readonly bitBangMinEdges: number;
   private readonly uartTxPin?: number;
@@ -137,6 +145,15 @@ export class Esp32Runner implements BoardRunner {
     this.inputPins = o.inputPins ?? [];
     this.vdd = o.vdd ?? 3.3;
     this.chip = o.chip;
+    this.engineHz = o.emu.hz;
+    this.clockHz = o.guestCpuHz ?? o.emu.hz;
+    if (!Number.isFinite(this.clockHz) || this.clockHz <= 0) throw new Error(`Esp32Runner: bad guest CPU frequency ${this.clockHz} Hz`);
+    // ONE clock, never two: the engine turns its own cycles into time with its own rate (its timers, LEDC and the rest),
+    // so a configured frequency that differs would run the guest at one rate and the engine's peripherals at another.
+    // Refused loudly rather than timed wrong (docs/notes/s3-guest-clock.md, ledger clock-engine-rate-fixed).
+    if (this.clockHz !== this.engineHz) {
+      throw new Error(`Esp32Runner: the configured guest CPU frequency ${this.clockHz} Hz is not the rate this engine executes at (${this.engineHz} Hz); this engine build cannot run the CPU at another frequency`);
+    }
     this.readPinVoltage = o.readPinVoltage ?? (() => 0);
     this.bitBangMinEdges = o.bitBangMinEdges ?? 4;
     this.uartTxPin = o.uartTxPin;
@@ -150,10 +167,10 @@ export class Esp32Runner implements BoardRunner {
   step(dtMs: number): void {
     // A non-finite dt runs nothing and leaves the carry untouched: NaN would poison stepCarry for every later call.
     if (!Number.isFinite(dtMs)) return;
-    // emu.hz cycles per simulated second, exact to within one cycle: the fraction carries over, so how dt is
+    // clockHz cycles per simulated second, exact to within one cycle: the fraction carries over, so how dt is
     // chunked across calls cannot change the total (a per-call round made slow motion drift and forced at least 1 cycle per call).
-    const want = Math.max(0, dtMs) / 1000 * this.emu.hz + this.stepCarry;
-    const cap = (ADVANCE_MAX_MS / 1000) * this.emu.hz;
+    const want = cyclesForMs(this.clockHz, dtMs) + this.stepCarry;
+    const cap = cyclesForMs(this.clockHz, ADVANCE_MAX_MS);
     const cycles = Math.min(cap, Math.floor(want));
     this.stepCarry = cycles >= cap ? 0 : want - cycles;
     if (cycles > 0) this.runCycles(cycles);
@@ -167,7 +184,7 @@ export class Esp32Runner implements BoardRunner {
 
   /** Edges the console UART would put on its TX pad for these bytes, from the emulator's current cycle. generic-model: synthesized from bytes at the configured baud. */
   uartTxEdges(bytes: ArrayLike<number>, baud: number, opts: UartFrameOptions = {}): UartPadEdge[] {
-    return uartFrameEdges(bytes, baud, { hz: this.emu.hz, startCycle: this.emu.cycles(), ...opts });
+    return uartFrameEdges(bytes, baud, { hz: this.clockHz, startCycle: this.emu.cycles(), ...opts });
   }
 
   /** Put bytes on the UART TX pad at the emulator's current cycle; the edges play out as emulated time passes and queued frames follow each other. Loud without a configured uartTxPin. */
@@ -184,7 +201,7 @@ export class Esp32Runner implements BoardRunner {
     if (edges.length > room) { this.uartDroppedEdges += edges.length - room; edges.length = room; }
     for (const e of edges) this.uartQueue.push(e); // no spread append: a max chunk is about 655k edges and spread overflows the stack
     const bitsPerFrame = 1 + (opts.dataBits ?? 8) + (opts.parity != null && opts.parity !== 'none' ? 1 : 0) + (opts.stopBits ?? 1);
-    this.uartEnd = start + admitted.length * bitsPerFrame * Math.round(this.emu.hz / baud); // the next frame starts after this one's stop bit
+    this.uartEnd = start + admitted.length * bitsPerFrame * Math.round(this.clockHz / baud); // the next frame starts after this one's stop bit
   }
 
   /** Raw TX pad edges that fell inside the last run window. Each runCycles replaces the set: edges from a window you

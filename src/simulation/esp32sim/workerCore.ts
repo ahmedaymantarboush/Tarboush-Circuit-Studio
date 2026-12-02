@@ -4,6 +4,7 @@ import type { UartPadEdge } from './uartPad';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
 import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
+import { msForCycles } from '../guestClock';
 
 export interface WorkerInit {
   cmd: 'init';
@@ -28,6 +29,9 @@ export interface WorkerInit {
   uartTxPin?: number;
   /** Baud of the synthesized console UART TX waveform (300..4000000). */
   uartBaud?: number;
+  /** The configured guest CPU frequency in MHz (guestClock.ts). The worker entry checks it against the kind's own choices;
+      absent means the engine's rate, which is the same thing for every kind that has no configurable clock. */
+  cpuMhz?: number;
 }
 export interface WorkerAdvance { cmd: 'advance'; seq: number; dtMs: number; volts: Record<number, number> }
 /** Debug step: run exactly `cycles` cycles (1..STEP_MAX_CYCLES). The host sends it while paused; `volts` keeps the last input voltages when absent. */
@@ -39,7 +43,7 @@ export interface WorkerSerialIn { cmd: 'serial-in'; src: SerialSource; data: str
 export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
 export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerDebugSnap;
 export type WorkerMsgOut =
-  | { t: 'ready' }
+  | { t: 'ready'; hz: number; engineHz: number }
   | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[]; uartDropped?: { bytes: number; edges: number } }
   | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
   | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
@@ -102,11 +106,12 @@ export function createPinWorkerHandler(deps: {
         runner = new Esp32Runner({
           emu, boardId: msg.boardId, outputPins: msg.outputPins, inputPins: msg.inputPins,
           vdd: msg.vdd ?? 3.3, readPinVoltage: (p) => volts[p] ?? 0, chip: msg.chip, uartTxPin: msg.uartTxPin,
+          ...(msg.cpuMhz !== undefined ? { guestCpuHz: msg.cpuMhz * 1_000_000 } : {}),
         });
         uartTx = msg.uartTxPin !== undefined && msg.uartBaud !== undefined ? { pin: msg.uartTxPin, baud: msg.uartBaud } : null;
         initializing = false;
         created = null; console_ = emu;
-        post({ t: 'ready' });
+        post({ t: 'ready', hz: runner.clockHz, engineHz: runner.engineHz });
       } else if (msg.cmd === 'advance' || msg.cmd === 'step') {
         if (initializing) return;
         if (!runner) throw new Error(`${msg.cmd} before init`);
@@ -115,7 +120,7 @@ export function createPinWorkerHandler(deps: {
         const t0 = now();
         if (msg.cmd === 'advance') runner.step(msg.dtMs); else runner.stepCycles(msg.cycles);
         const c1 = runner.getDebugSnapshot().cycles;
-        const emuMs = msg.cmd === 'advance' ? Math.min(msg.dtMs, ADVANCE_MAX_MS) : (msg.cycles / console_!.hz) * 1000; // the runner caps one advance at ADVANCE_MAX_MS; report what really ran
+        const emuMs = msg.cmd === 'advance' ? Math.min(msg.dtMs, ADVANCE_MAX_MS) : msForCycles(runner.clockHz, msg.cycles); // the runner caps one advance at ADVANCE_MAX_MS; report what really ran
         const uartEdges = runner.takeUartPadEdges();
         // Runner-side UART loss rides every drives message once nonzero, so the proxy can surface all of it.
         const uartDropped = runner.uartDroppedBytes || runner.uartDroppedEdges ? { bytes: runner.uartDroppedBytes, edges: runner.uartDroppedEdges } : undefined;

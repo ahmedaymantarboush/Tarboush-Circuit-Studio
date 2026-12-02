@@ -240,7 +240,7 @@ export const LandingPage: React.FC<Props> = ({
                 color: '#93c5fd',
               }}
             >
-              {`I (0) cpu_start: Pro cpu up @ 240 MHz (8MB Flash)\n` +
+              {`I (0) cpu_start: Pro cpu up @ 160 MHz (8MB Flash)\n` +
                 `I (12) cpu_start: Calling app_main()\n` +
                 `GPIO_NUM_2 -> ${heroLedOn ? 'HIGH (1)' : 'LOW (0)'} | Adafruit PN532 Ready`}
             </pre>

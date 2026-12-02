@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Sliders, X } from 'lucide-react';
 import type { BoardDefinition, EspSdkConfig, TcsBoard } from '../types/circuit';
 import { getDefaultSdkConfig } from '../catalog/mcuCatalog';
+import { guestCpuChoicesMhz } from '../simulation/guestClock';
 
 interface Props {
   board: TcsBoard;
@@ -12,6 +13,12 @@ interface Props {
 
 export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClose }) => {
   const [cfg, setCfg] = useState<EspSdkConfig>(() => board.sdkConfig ?? getDefaultSdkConfig(boardDef));
+  // The chip's own frequency list from guestClock.ts; the generic list covers boards that module does not describe.
+  // A stored value outside the list is kept selectable, never silently dropped.
+  const cpuOptions = (() => {
+    const choices = guestCpuChoicesMhz(boardDef.kind) ?? [80, 96, 160, 240, 400];
+    return choices.includes(cfg.cpuFreqMhz) ? [...choices] : [cfg.cpuFreqMhz, ...choices];
+  })();
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -40,10 +47,15 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                 value={cfg.cpuFreqMhz}
                 onChange={(e) => setCfg({ ...cfg, cpuFreqMhz: Number(e.target.value) })}
               >
-                {[80, 96, 160, 240, 400].map((m) => (
+                {cpuOptions.map((m) => (
                   <option key={m} value={m}>{m} MHz</option>
                 ))}
               </select>
+              {guestCpuChoicesMhz(boardDef.kind) !== null && !guestCpuChoicesMhz(boardDef.kind)!.includes(cfg.cpuFreqMhz) && (
+                <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 3 }}>
+                  Not a frequency this chip can run. A saved value like this stops the board loudly or falls back to the default with a notice, never a silent wrong clock.
+                </div>
+              )}
             </div>
             <div>
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Flash Size (MB)</label>

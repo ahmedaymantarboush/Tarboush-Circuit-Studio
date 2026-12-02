@@ -15,6 +15,7 @@ class FakePort implements WorkerPort {
   terminate() { this.terminated = true; }
   reply(m: WorkerMsgOut) { this.onmessage?.({ data: m }); }
 }
+const READY: WorkerMsgOut = { t: 'ready', hz: 160_000_000, engineHz: 160_000_000 };
 const mk = (over: Partial<ConstructorParameters<typeof AsyncEsp32Runner>[0]> = {}) => {
   const port = new FakePort();
   const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [3], readPinVoltage: () => 3.3, ...over });
@@ -27,14 +28,14 @@ describe('AsyncEsp32Runner', () => {
     expect(port.sent[0]).toMatchObject({ cmd: 'init', board: 'esp32s3', boardId: 's3' });
     runner.step(10);
     expect(port.sent.filter((m) => m.cmd === 'advance')).toHaveLength(0);
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     const adv = port.sent.filter((m) => m.cmd === 'advance');
     expect(adv).toHaveLength(1);
     expect(adv[0]).toMatchObject({ dtMs: 10, volts: { 3: 3.3 } });
   });
   it('never blocks: coalesces while a frame is in flight and bounds the queue', () => {
     const { port, runner } = mk({ maxQueuedMs: 50 });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(10);
     runner.step(30); runner.step(30); runner.step(30);
     expect(port.sent.filter((m) => m.cmd === 'advance')).toHaveLength(1);
@@ -48,7 +49,7 @@ describe('AsyncEsp32Runner', () => {
   it('returns the last drives the worker produced (one frame old)', () => {
     const { port, runner } = mk();
     expect(runner.getPinDrives()).toEqual({});
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     const d = { 's3:GPIO2': { mode: 'output' as const, digitalHigh: true, pwmDuty: 1 } };
     port.reply({ t: 'drives', seq: 1, drives: d, cycles: 800, emuMs: 5, wallMs: 1 });
@@ -65,7 +66,7 @@ describe('AsyncEsp32Runner', () => {
   it('sends the UART TX pad config on init when given, and validates and accumulates uartEdges', () => {
     const { port, runner } = mk({ uartTxPin: 2, uartBaud: 115200 });
     expect(port.sent[0]).toMatchObject({ cmd: 'init', uartTxPin: 2, uartBaud: 115200 });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: [{ cycle: 3, level: 0 }, { cycle: 4, level: 1 }] });
     expect(runner.takeUartPadEdges()).toEqual([{ cycle: 3, level: 0 }, { cycle: 4, level: 1 }]);
@@ -78,14 +79,14 @@ describe('AsyncEsp32Runner', () => {
   });
   it('a uartEdges level outside 0|1 fails the frame loudly', () => {
     const { port, runner } = mk();
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: [{ cycle: 1, level: 2 }] });
     expect(runner.error()?.message).toMatch(/invalid content/);
   });
   it('a uartEdges message over the per-frame cap fails the frame loudly', () => {
     const { port, runner } = mk();
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     const huge = Array.from({ length: UART_EDGES_PER_FRAME_MAX + 1 }, () => ({ cycle: 0, level: 0 as const }));
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: huge });
@@ -93,7 +94,7 @@ describe('AsyncEsp32Runner', () => {
   });
   it('undrained edges accumulate up to a bound, then drop and count in stats', () => {
     const { port, runner } = mk({ uartTxPin: 2, uartBaud: 115200 });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     const frame = Array.from({ length: 65536 }, () => ({ cycle: 0, level: 0 as const }));
     for (let seq = 1; seq <= 16; seq++) { // 16 x 65,536 = 1,048,576 edges over a 1,000,000 bound
       runner.step(5);
@@ -104,14 +105,14 @@ describe('AsyncEsp32Runner', () => {
   });
   it('a malformed uartEdges field fails the frame loudly', () => {
     const { port, runner } = mk();
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartEdges: [{ cycle: -1, level: 0 }] });
     expect(runner.error()?.message).toMatch(/invalid content/);
   });
   it('flush resolves when idle and dispose terminates the worker', async () => {
     const { port, runner } = mk();
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     const p = runner.flush();
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 1, emuMs: 5, wallMs: 1 });
@@ -122,7 +123,7 @@ describe('AsyncEsp32Runner', () => {
   });
   it('snapshot reports the engine and cycles from the last frame', () => {
     const { port, runner } = mk();
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 800, emuMs: 5, wallMs: 1 });
     expect(runner.getDebugSnapshot()).toMatchObject({ boardId: 's3', cycles: 800, halted: false, unavailable: ['pc', 'sp', 'registers'] });
@@ -154,7 +155,7 @@ describe('createPinWorkerHandler', () => {
   it('warms up, loads, boots, then answers advance with drives', async () => {
     const { out, emu } = await run([init, { cmd: 'advance', seq: 1, dtMs: 2, volts: {} }]);
     expect(emu.log).toEqual(['warm', 'load', 'boot']);
-    expect(out[0]).toEqual({ t: 'ready' });
+    expect(out[0]).toEqual({ t: 'ready', hz: 1000, engineHz: 1000 });
     expect(out[1]).toMatchObject({ t: 'drives', seq: 1, emuMs: 2, cycles: 2 });
     expect((out[1] as { drives: object }).drives).toHaveProperty('s3:GPIO2');
   });
@@ -286,7 +287,7 @@ describe('worker to proxy UART path, wired end to end', () => {
   it('a malformed uartDropped field fails the frame loudly', () => {
     const port = new FakePort();
     const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [] });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 10, emuMs: 5, wallMs: 1, uartDropped: { bytes: -1, edges: 0 } });
     expect(runner.error()?.message).toMatch(/invalid content/);
@@ -297,7 +298,7 @@ describe('worker serial messages at the proxy', () => {
   const serialRunner = () => {
     const port = new FakePort();
     const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [] });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     return { port, runner };
   };
   const serialMsg = (over: Record<string, unknown> = {}) =>
@@ -313,7 +314,7 @@ describe('worker serial messages at the proxy', () => {
     const port = new FakePort();
     const got: string[] = [];
     const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], onSerialOut: (t) => got.push(t) });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'Hello ' }, { src: 'usb', data: 'world!' }], dropped: 2 }));
     expect(runner.error()).toBeNull();
     expect(got).toEqual(['Hello ', 'world!']);
@@ -324,7 +325,7 @@ describe('worker serial messages at the proxy', () => {
     const port = new FakePort();
     const got: string[] = [];
     const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], onSerialOut: (t) => got.push(t) });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     port.reply(serialMsg({ chunks: [{ src: 'uart9', data: 'x' }] }));
     expect(runner.error()?.message).toMatch(/invalid content/);
     expect(got).toEqual([]);
@@ -334,7 +335,7 @@ describe('worker serial messages at the proxy', () => {
     const got: string[] = [];
     let calls = 0;
     const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [], onSerialOut: (t) => { calls++; if (calls === 1) throw new Error('listener bug'); got.push(t); } });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'first' }] }));
     port.reply(serialMsg({ chunks: [{ src: 'uart0', data: 'second' }] }));
     expect(runner.error()).toBeNull();
@@ -378,7 +379,7 @@ describe('worker UART drop counters at the proxy', () => {
   const dropRunner = () => {
     const port = new FakePort();
     const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [] });
-    port.reply({ t: 'ready' });
+    port.reply(READY);
     runner.step(5);
     return { port, runner };
   };

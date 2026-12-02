@@ -2,6 +2,8 @@
 // The main side and the worker both read it (docs/notes/xtensa-s2-design.md, 5.1 and 5.2). The worker takes only `kind` and
 // derives everything else from the row; any extra field in a message must equal the row. A kind with no row is not an
 // esp32sim kind. Adding a row does NOT activate it: SUPPORTED_KINDS in engineSelect.ts is the separate switch.
+import { S3_CPU_FREQ_CHOICES_MHZ, S3_CPU_FREQ_DEFAULT_MHZ } from '../guestClock';
+
 export interface KindTuple {
   /** The board string handed to esp32sim_new. Never taken from a message. */
   engineBoard: string;
@@ -18,6 +20,10 @@ export interface KindTuple {
   outputs: readonly number[];
   /** Input-only pins: may be observed, never driven. */
   inputOnly: readonly number[];
+  /** Default guest CPU frequency in MHz (guestClock.ts). Absent: this kind has no configured clock of its own. */
+  cpuMhz?: number;
+  /** Every CPU frequency this kind may be configured to, in MHz. A message asking for any other value is refused. */
+  cpuMhzChoices?: readonly number[];
 }
 /**
  * Largest chip ROM ELF the worker accepts (real ones are under 1 MB). A bound, not a check of trust.
@@ -39,7 +45,7 @@ export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are the SPI0/1 flash and PSRAM lines (datasheet GPIO priority 4) and are left out of the outputs; 33..37 are only taken in octal SPI mode and stay (UNVERIFIED for octal-PSRAM variants).
   // ESP32-S3: flash 8 MB, from this board's own catalog entry (esp32-s3 flashKb 8192, the N8/N8R2 module), not every DevKitC-1 variant; the built S3 sample is an 8 MB image.
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
-  'esp32-s3': { engineBoard: 'none', flashMb: 8, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(33, 48)], inputOnly: [] },
+  'esp32-s3': { engineBoard: 'none', flashMb: 8, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(33, 48)], inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ },
 });
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;
