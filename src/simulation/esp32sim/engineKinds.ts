@@ -82,6 +82,12 @@ export const SERIAL_MAX_CHUNK = 64 * 1024; // characters kept from one serial me
     worker entry caps the baud at 4,000,000, so a window holds at most 400,000 bit-times, plus one edge. Worker and
     proxy share this bound, so valid firmware output at maximum baud over a maximum advance always fits one message. */
 export const UART_EDGES_PER_FRAME_MAX = 400_001;
+/** Most LEDC/PWM edges one pin may emit in one run window. LEDC hardware reaches 40 MHz (8 M edges in a
+    maximum 100 ms advance), far past what an edge consumer can use; the cap truncates and counts loudly
+    (pwmDroppedEdges), and the averaged-duty path is untouched. 100 k covers 500 kHz PWM over a max advance. */
+export const PWM_EDGES_PER_PIN_WINDOW_MAX = 100_000;
+/** Most LEDC/PWM edges one drives message may carry across all pins; the worker and the proxy share the bound. */
+export const PWM_EDGES_PER_FRAME_MAX = 200_000;
 export const SERIAL_MAX_TOTAL = 256 * 1024; // characters kept per drain
 export const SERIAL_MAX_MESSAGE_BYTES = 512 * 1024; // raw bytes of one outbox message that are decoded and parsed; a larger one is dropped unread
 export const SERIAL_MAX_PROCESS = 1024 * 1024; // raw bytes decoded and parsed per drain in total; later messages are dropped unread

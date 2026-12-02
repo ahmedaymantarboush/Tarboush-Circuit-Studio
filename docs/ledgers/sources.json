@@ -586,7 +586,6 @@
       "allowedInRepo": false,
       "notes": "Forum thread, not a TI publication; the reply is by a poster shown as TI support, identity not independently checked. Used only for the CNVR clear rule: a Bus Voltage register read clears CNVR, a Power read does not (the datasheet says Power read), UNVERIFIED on silicon. Referenced, not copied."
     },
-
     {
       "name": "MAX7219-8X8 datasheet link (catalog, not opened)",
       "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX7219-MAX7221.pdf",
@@ -643,7 +642,6 @@
       "allowedInRepo": false,
       "notes": "Opened in full for the MCP4725 validation card: pins, supply range and power-on reset, output impedance, EEPROM write time, Equation 5-1, write and read commands, power-down loads, device addressing, general call. Referenced, not copied; parameters only."
     },
-
     {
       "name": "MFRC522 datasheet link (catalog, not opened)",
       "url": "https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf",
@@ -2835,6 +2833,22 @@
       "use": "other",
       "allowedInRepo": false,
       "notes": "Fetched per chip 2026-12-02 for the I2C controller counts (esp32/esp32s2/esp32s3/esp32p4/esp32h2: 2; esp32c2/esp32c3/esp32c6: 1), the 100/400 kHz Sm/Fm bus clocks and the master SCL <= 400 kHz cap. Documentation only; no ESP-IDF code was read or used."
+    },
+    {
+      "name": "ESP32-S3 Technical Reference Manual",
+      "url": "https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Chapter 35 LED PWM Controller (v1.8): clock sources and frequencies (35.3.2.1), fractional divider A + B/256 (35.3.2.2), 14-bit counter and f_PWM formula (35.3.2.3), Hpoint/Lpoint comparators sampled on overflow and PARA_UP update timing (35.3.3), duty fading steps on overflow (35.3.4). Opened 2026-12-02. Used for src/simulation/esp32sim/ledcPad.ts and docs/notes/ledc-pwm-edges.md. Referenced not copied."
+    },
+    {
+      "name": "ESP-IDF LED PWM Controller (LEDC) programming guide, ESP32-S3",
+      "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/ledc.html",
+      "licence": "Apache-2.0",
+      "use": "other",
+      "allowedInRepo": false,
+      "notes": "Duty range 0..2^duty_resolution (duty 0 = steady low, duty 2^res = steady high); S3 at maximum resolution cannot take duty 2^14. Opened 2026-12-02. Used for src/simulation/esp32sim/ledcPad.ts steady-state behaviour. Referenced not copied."
     }
   ]
 }

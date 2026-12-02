@@ -1,6 +1,7 @@
 // Worker side of the async pin layer. Transport-agnostic: `post` sends to the main thread.
 import { ADVANCE_MAX_MS, Esp32Runner, STEP_MAX_CYCLES, type PinEmulator } from './pinBridge';
 import type { UartPadEdge } from './uartPad';
+import type { PwmPadEdge } from './ledcPad';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
 import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
@@ -44,7 +45,7 @@ export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
 export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerDebugSnap;
 export type WorkerMsgOut =
   | { t: 'ready'; hz: number; engineHz: number }
-  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[]; uartDropped?: { bytes: number; edges: number } }
+  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[]; uartDropped?: { bytes: number; edges: number }; pwmEdges?: PwmPadEdge[]; pwmDropped?: { edges: number } }
   | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
   | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
   | { t: 'error'; message: string };
@@ -124,7 +125,10 @@ export function createPinWorkerHandler(deps: {
         const uartEdges = runner.takeUartPadEdges();
         // Runner-side UART loss rides every drives message once nonzero, so the proxy can surface all of it.
         const uartDropped = runner.uartDroppedBytes || runner.uartDroppedEdges ? { bytes: runner.uartDroppedBytes, edges: runner.uartDroppedEdges } : undefined;
-        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0, ...(uartEdges.length ? { uartEdges } : {}), ...(uartDropped ? { uartDropped } : {}) });
+        // LEDC/PWM pad edges for edge consumers (capped per window and per frame; loss counted, never silent).
+        const pwmEdges = runner.takePwmPadEdges();
+        const pwmDropped = runner.pwmDroppedEdges ? { edges: runner.pwmDroppedEdges } : undefined;
+        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0, ...(uartEdges.length ? { uartEdges } : {}), ...(uartDropped ? { uartDropped } : {}), ...(pwmEdges.length ? { pwmEdges } : {}), ...(pwmDropped ? { pwmDropped } : {}) });
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
