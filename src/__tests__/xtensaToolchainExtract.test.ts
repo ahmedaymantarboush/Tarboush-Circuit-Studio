@@ -122,6 +122,41 @@ describe('extracting the reader’s entries', () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 
+  it('a nonexistent cache under a symlink into the repo is refused, however deep the missing tail', () => {
+    const { base, repo } = sandbox();
+    fs.symlinkSync(repo, path.join(base, 'linkrepo'));
+    expect(() => extractTar([member('f', { body: 'x' })], path.join(base, 'linkrepo', 'cache'), { repoRoot: repo, pinSha256: PIN })).toThrow(/inside the repo/);
+    expect(() => extractTar([member('f', { body: 'x' })], path.join(base, 'linkrepo', 'a', 'b', 'cache'), { repoRoot: repo, pinSha256: PIN })).toThrow(/inside the repo/);
+    expect(fs.readdirSync(repo)).toEqual([]);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('a cache that resolves to an ancestor of the repo, directly or through a symlink, is refused', () => {
+    const { base, repo } = sandbox();
+    fs.symlinkSync(base, path.join(base, 'linkanc'));
+    expect(() => extractTar([member('f', { body: 'x' })], base, { repoRoot: repo, pinSha256: PIN })).toThrow(/ancestor of the repo/);
+    expect(() => extractTar([member('f', { body: 'x' })], path.join(base, 'linkanc'), { repoRoot: repo, pinSha256: PIN })).toThrow(/ancestor of the repo/);
+    expect(fs.readdirSync(repo)).toEqual([]);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('writes to the resolved cache path, not through a symlinked cache root', () => {
+    const { base, repo } = sandbox();
+    fs.mkdirSync(path.join(base, 'real'));
+    fs.symlinkSync(path.join(base, 'real'), path.join(base, 'link'));
+    extractTar([member('f', { body: 'x' })], path.join(base, 'link', 'xtensa'), { repoRoot: repo, pinSha256: PIN });
+    expect(fs.readFileSync(path.join(base, 'real', 'xtensa', 'f'), 'utf8')).toBe('x');
+    expect(fs.lstatSync(path.join(base, 'link')).isSymbolicLink()).toBe(true);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('refuses a member that would collide with the pin file, in its own words', () => {
+    const { base, repo, dest } = sandbox();
+    expect(() => extractTar([member('.xtensa-pin.sha256', { body: 'fake' })], dest, { repoRoot: repo, pinSha256: PIN })).toThrow(/collide with the pin file/);
+    expect(fs.existsSync(dest)).toBe(false);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
   it('refuses to extract without a valid pin sha256, because the pin file is what marks a tree complete', () => {
     const { base, repo, dest } = sandbox();
     expect(() => extractTar([member('f', { body: 'x' })], dest, { repoRoot: repo, pinSha256: 'not-a-sha' })).toThrow(/pin sha256/);

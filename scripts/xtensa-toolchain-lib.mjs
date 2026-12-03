@@ -313,16 +313,38 @@ export function readTarBounded(bytes, opts = {}) {
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
 /** The toolchain cache must live outside the repo and must not be an ancestor of it: resolved, not compared as text. */
+/**
+ * Resolve a path through the deepest ancestor that exists: realpath() the existing part, then re-append the missing
+ * tail. plain path.resolve() does not follow a symlink in the existing part, so a not-yet-created cache under a
+ * symlinked directory was compared as text and passed a check that the real path would have failed.
+ */
+export function resolveThroughExisting(p) {
+  let cur = path.resolve(p);
+  const tail = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(cur), ...tail.slice().reverse());
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.join(cur, ...tail.slice().reverse());
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
 export function cacheRoot(cacheDir, repoRoot) {
-  const cache = real(cacheDir);
-  const repo = real(repoRoot);
+  const cache = resolveThroughExisting(cacheDir);
+  const repo = resolveThroughExisting(repoRoot);
   const rel = path.relative(repo, cache);
   const inside = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
   const ancestor = path.relative(cache, repo);
   const isAncestor = ancestor === '' || (!ancestor.startsWith('..') && !path.isAbsolute(ancestor));
   if (inside) throw new Error(`xtensa cache: ${cacheDir} resolves inside the repo (${repo}); the cache must live outside the repo`);
   if (isAncestor) throw new Error(`xtensa cache: ${cacheDir} is an ancestor of the repo (${repo}); the cache must live outside the repo`);
-  return cacheDir;
+  // The resolved path is returned on purpose: the caller must write to the path the checks were made on, not through
+  // the unresolved name it was handed.
+  return cache;
 }
 
 /** A gzip header is small: the fixed 10 bytes plus optional fields. Anything longer is not a toolchain tarball. */
@@ -486,6 +508,9 @@ export function extractTar(entries, destDir, opts = {}) {
   try {
     for (const entry of entries) {
       if (!safeRelative(entry.path)) throw new Error(`xtensa extract: "${entry.path}" is not a safe relative path`);
+      if (entry.path === '.xtensa-pin.sha256') {
+        throw new Error(`xtensa extract: member "${entry.path}" would collide with the pin file written last; refusing the archive`);
+      }
       ensureParents(entry.path);
       const target = path.join(root, entry.path);
       if (entry.type === '5') {

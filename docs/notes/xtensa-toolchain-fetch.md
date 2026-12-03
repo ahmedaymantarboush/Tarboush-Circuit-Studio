@@ -144,9 +144,16 @@ cannot be installed at all. What the relaxations are, exactly:
 - Members are capped at 50,000, generous against the real 5,415, so a million tiny files cannot exhaust inodes.
 - Extraction happens in a fresh 0700 staging directory beside the destination, the pinned sha256 is written into it as
   `.xtensa-pin.sha256` last, and only then is it renamed into place. A failed run removes the staging directory, so a
-  consumer never finds a half-extracted tree; a rename onto a non-empty directory fails, so a leftover is refused rather
-  than reused. The swap race needs local write access to the cache by the same user, which is outside the
-  hostile-archive threat model.
+  consumer never finds a half-extracted tree. What the rename does exactly: onto an existing NON-EMPTY directory it
+  fails, so a partial leftover is refused rather than reused; onto an existing EMPTY directory it succeeds, because
+  rename(2) replaces an empty directory - harmless, and stated here rather than claimed as a refusal. An archive member
+  named `.xtensa-pin.sha256` is refused in its own words, so the pin file can never be forged by a member. The swap
+  race needs local write access to the cache by the same user, which is outside the hostile-archive threat model.
+- The cache root is resolved through its deepest existing ancestor before it is checked: `path.resolve` does not follow
+  a symlink in the existing part of a path, so a not-yet-created cache under a symlinked directory was compared as text
+  and passed a check the real path fails. The first extraction always starts with a cache directory that does not exist
+  yet, so this was the common case, not an edge. The resolved path is what the extractor writes to, so the path checked
+  is the path written.
 - The extractor re-validates every entry rather than trusting its caller: a hardlink's source must be a safe relative
   path already written in this run, its parents go through the same lstat walk as any write, and its real path must stay
   under the root; a symlink's target goes through the reader's own lexical check, so an absolute target or a ".." after
