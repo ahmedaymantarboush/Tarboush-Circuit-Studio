@@ -1461,6 +1461,17 @@
       "evidence": "docs/notes/classic-clock-split.md",
       "nextStep": "None for this gap. Callers of appImage(): the blink builder, and the psramWindow and unmappedFault probe builds. Security built every caller's image and computed body length mod 16: the psram and unmapped-fault probes are 152 and 172, blink at classic default and PLL 1 and 2 and S3 default are 148 and 212; only classic PLL 0 (208) was a multiple of 16, so no earlier result was built on a bad image. scripts/dist.mjs does not call appImage (its grep hit is the Electron AppImage file type).",
       "added": "2026-12-03"
+    },
+    {
+      "id": "psram-spi-path-answers-without-init",
+      "area": "mcu-emulation",
+      "summary": "On the ESP32-S3 the PSRAM command path over SPI1 answers like a working part without any init: no reset, mode enable or dummy cycles are needed, an unknown command returns zeros instead of an error, the part answers as quad and octal at once, a read past the array is zeros, and a 2 MB array still reports the 8 MB density in the octal MR2. A write 6 MB past a 2 MB array traps the whole engine. Measured with a hand-written probe on Linux, generic model; no real ESP-IDF init was run; silicon UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-spi-path.md",
+      "nextStep": "Decide the intended behaviour with the lead: fail loudly on an unknown PSRAM command and on a command sent before the mode is enabled, make MR2 follow the array for 2 MB, bounds-check note_written. Run a real IDF PSRAM init image when one can be built.",
+      "added": "2026-12-03"
     }
   ]
 }
