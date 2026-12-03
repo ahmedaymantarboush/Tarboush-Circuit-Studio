@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { appImage, elfSegments, BLINK_CHIPS, toolchainBin } from '../../scripts/xtensa-blink.mjs';
 import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
 import { Esp32Runner } from '../simulation/esp32sim/pinBridge';
-import { checkFault, faultLine, faultReason, type EngineFault } from '../simulation/esp32sim/faultReport';
+import { FAULT_CAUSES, checkFault, faultLine, faultReason, faultStops, type EngineFault } from '../simulation/esp32sim/faultReport';
 
 const INSTALLED = path.resolve(__dirname, '../../desktop/vendor/esp32sim');
 // ESP32SIM_DIR wins; otherwise the engine that npm run esp32sim:fetch installed, so the gate needs no extra setting.
@@ -45,6 +45,32 @@ const d = ok ? describe : describe.skip;
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const WINDOW = 0x3c000000;
 
+describe('every cause the engine can report has a reason, and a line that says what happened to the board', () => {
+  // Enumerates FAULT_CAUSES itself, so a cause added there without wording fails here. Not a hand-kept list.
+  for (const cause of FAULT_CAUSES) {
+    it(`cause ${cause}`, () => {
+      const r = faultReason(cause);
+      expect(typeof r === 'string' && r.length > 20, 'a cause with no wording').toBe(true);
+      const line = faultLine({ addr: 0x1234, write: false, cause });
+      expect(line).toContain(r);
+      expect(line).toContain(faultStops(cause) ? 'the board stopped' : 'the board is still running');
+      expect(checkFault({ addr: 1, write: false, cause })).not.toBeNull();
+    });
+  }
+  it('the reasons are all different, and a cause the engine does not define is refused', () => {
+    expect(new Set(FAULT_CAUSES.map((c) => faultReason(c))).size).toBe(FAULT_CAUSES.length);
+    expect(checkFault({ addr: 1, write: false, cause: Math.max(...FAULT_CAUSES) + 1 })).toBeNull();
+    expect(checkFault({ addr: 1, write: false, cause: 0 })).toBeNull();
+  });
+  it('the PSRAM causes say the 0xff is the model\'s answer, and cause 5 names a PSRAM offset', () => {
+    expect(faultReason(4)).toMatch(/model's answer and not a measurement/);
+    expect(faultReason(5)).toMatch(/model's answer and not a measurement/);
+    expect(faultLine({ addr: 0x200000, write: true, cause: 5 })).toContain('PSRAM offset 0x00200000');
+    expect(faultStops(6)).toBe(false);
+    expect(faultStops(4) && faultStops(5)).toBe(true);
+  });
+});
+
 describe('the fault line', () => {
   it('names the exact address and the cause, and says the board stopped', () => {
     const f: EngineFault = { addr: 0x2000_0000, write: true, cause: 1 };
@@ -77,7 +103,7 @@ describe('the fault line', () => {
   });
   it('refuses a cause the engine does not define instead of wording it', () => {
     expect(checkFault({ addr: 0x1000, write: true, cause: 0 })).toBeNull();
-    expect(checkFault({ addr: 0x1000, write: true, cause: 4 })).toBeNull();
+    expect(checkFault({ addr: 0x1000, write: true, cause: 7 })).toBeNull();
     expect(checkFault({ addr: 0x1000, write: 'yes', cause: 1 })).toBeNull();
     expect(checkFault({ addr: -1, write: true, cause: 1 })).toBeNull();
     expect(checkFault(null)).toBeNull();

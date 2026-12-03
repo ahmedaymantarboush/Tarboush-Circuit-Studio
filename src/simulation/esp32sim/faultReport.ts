@@ -5,8 +5,10 @@
 // The rule the whole slice follows: a surfaced fault STOPS the board. A firmware that carried on after a load or store the
 // real chip would have faulted runs on garbage, and a message without a stop is a new kind of silent wrong answer.
 
-/** The engine's cause codes, in the bus `Fault` order: 1 unmapped, 2 prohibited, 3 misaligned. */
-export const FAULT_CAUSES = [1, 2, 3] as const;
+/** The engine's cause codes. 1 to 3 are bus faults, in the bus `Fault` order: unmapped, prohibited, misaligned. 4 to 6 are the
+ *  PSRAM command model owning up to an answer that is the model's, not a part's: 4 a command it does not implement (a read
+ *  gets 0xff), 5 an access outside the array, 6 a command used before any reset or mode-register write. */
+export const FAULT_CAUSES = [1, 2, 3, 4, 5, 6] as const;
 export type FaultCause = (typeof FAULT_CAUSES)[number];
 
 export interface EngineFault {
@@ -16,6 +18,11 @@ export interface EngineFault {
   write: boolean;
   cause: FaultCause;
 }
+
+/** Whether a surfaced cause stops the board. Every one does except 6: after cause 6 the model still answers correctly for what
+ *  it implements, so the board runs on and the line says so. Causes 4 and 5 stop it: the firmware would carry on with a value
+ *  the model made up (0xff) or after a write the model refused. */
+export const faultStops = (cause: FaultCause): boolean => cause !== 6;
 
 export const isFaultCause = (v: unknown): v is FaultCause => typeof v === 'number' && (FAULT_CAUSES as readonly number[]).includes(v);
 
@@ -35,9 +42,13 @@ export function faultReason(cause: FaultCause): string {
     case 1: return 'no memory or device on this board answers at that address';
     case 2: return 'an access of this kind is not allowed at that address';
     case 3: return 'the address is not aligned for that access width';
+    case 4: return 'the PSRAM command is not implemented by this model, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
+    case 5: return 'the access is outside the PSRAM array; it is refused, and any bytes read past the end got 0xff, the model\'s answer and not a measurement';
+    case 6: return 'PSRAM was used before any reset or mode-register write, which a real driver always sends first; this model answers anyway, and what the part does without them is not known';
   }
 }
 
+const psramCause = (c: FaultCause): boolean => c >= 4;
 const hex8 = (n: number): string => `0x${(n >>> 0).toString(16).padStart(8, '0')}`;
 
 /** The S3 external-memory cache windows: data bus 0x3C000000-0x3DFFFFFF, instruction bus 0x42000000-0x43FFFFFF. Flash and PSRAM
@@ -61,6 +72,12 @@ export function faultReasonAt(f: EngineFault): string {
 /** The serial line: the address and the cause, then what happened to the board. Fixed words, no host data. */
 export function faultLine(f: EngineFault): string {
   const what = f.write ? 'wrote to' : 'read from';
+  if (psramCause(f.cause)) {
+    // For the PSRAM causes the address is a PSRAM offset (cause 5), or the command word (4, 6): not a CPU bus address.
+    const where = f.cause === 5 ? `PSRAM offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)}`;
+    const end = faultStops(f.cause) ? 'the board stopped there.' : 'the board is still running.';
+    return `esp32sim: PSRAM ${f.write ? 'write' : 'read'} at ${where}: ${faultReason(f.cause)}; ${end}\n`;
+  }
   const lead = f.cause === 1 && isCacheWindow(f.addr) ? 'cache error: ' : '';
   return `esp32sim: ${lead}the CPU ${what} ${hex8(f.addr)}, where ${faultReasonAt(f)}; the board stopped there.\n`;
 }

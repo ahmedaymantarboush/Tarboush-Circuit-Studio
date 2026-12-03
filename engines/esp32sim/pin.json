@@ -23,6 +23,10 @@
     {
       "file": "patches/0005-s3-psram-spi-write-bounds.patch",
       "sha256": "300d4121cbe9dcfb35f8cd9215a3f24d1220c66de1ffbbf30b4f818fcb609a4a"
+    },
+    {
+      "file": "patches/0006-s3-psram-honest-unmodelled-commands.patch",
+      "sha256": "32f2823d163ab85f811166a184b66a6d26332bfd1871cfec8b8b360021c69abc"
     }
   ],
   "memoryMaxPages": 2048,
