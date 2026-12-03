@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { repoRoot } from './repo-root.mjs';
+import { PINS } from './xtensa-toolchain.mjs';
 
 /** The two chips this firmware is built for, with the toolchain prefix and the flash slot each one boots from. */
 export const BLINK_CHIPS = {
@@ -13,9 +14,45 @@ export const BLINK_CHIPS = {
   esp32: { prefix: 'xtensa-esp32-elf-', chipId: 0x0000, defines: [], linker: 'blink-esp32.ld', loadKind: 'bootloader' },
 };
 
+/** The pin this firmware is built with, and the directory name it installs under: both come from the pin, not from a string here. */
+export const BLINK_PIN_ID = 'esp-16.2.0_20261109';
+
+export function toolchainDir(cacheDir, pinId = BLINK_PIN_ID) {
+  const pin = PINS[pinId];
+  if (!pin) throw new Error(`blink: no toolchain pin "${pinId}"`);
+  return path.join(cacheDir, `${pin.name}-${pin.version}`);
+}
+
 /** Where the toolchain installs: the same cache the fetch script uses, overridable the same way. */
-export function toolchainBin(cacheDir) {
-  return path.join(cacheDir, 'xtensa-esp-elf-16.2.0_20261109', 'xtensa-esp-elf', 'bin');
+export function toolchainBin(cacheDir, pinId = BLINK_PIN_ID) {
+  return path.join(toolchainDir(cacheDir, pinId), 'xtensa-esp-elf', 'bin');
+}
+
+/**
+ * A compiler that merely exists is not a compiler we verified: the fetch script records the archive digest it installed
+ * in `.xtensa-pin.sha256`, and this refuses to run anything from a directory whose marker is missing or names a different
+ * archive than the pin. Same class of check as the cache marker: an install is only ours if it says which bytes it came from.
+ */
+export function checkInstall(cacheDir, pinId = BLINK_PIN_ID) {
+  const pin = PINS[pinId];
+  if (!pin) throw new Error(`blink: no toolchain pin "${pinId}"`);
+  const dir = toolchainDir(cacheDir, pinId);
+  const marker = path.join(dir, '.xtensa-pin.sha256');
+  if (!fs.existsSync(marker)) {
+    throw new Error(`blink: ${dir} carries no .xtensa-pin.sha256; refusing to run a compiler that cannot be tied to the pin (re-run scripts/xtensa-toolchain.mjs)`);
+  }
+  const recorded = fs.readFileSync(marker, 'utf8').trim().toLowerCase();
+  if (recorded !== String(pin.sha256).toLowerCase()) {
+    throw new Error(`blink: ${dir} was installed from ${recorded || '(an empty marker)'} but the pin says ${pin.sha256}; refusing to use it`);
+  }
+  return dir;
+}
+
+/** Macro values become -D text, so they are integers in a stated range, never free strings. */
+function intIn(name, v, lo, hi) {
+  if (v === undefined) return undefined;
+  if (!Number.isInteger(v) || v < lo || v > hi) throw new Error(`blink: ${name} must be an integer in ${lo}..${hi}, got ${String(v)}`);
+  return v;
 }
 
 /** ELF32 little-endian Xtensa: the entry point and the PT_LOAD segments, which is all an app image needs. */
@@ -92,9 +129,12 @@ export function appImage({ entry, segments, chipId, spiSize = 2 }) {
 export function buildBlink(chip, opts = {}) {
   const c = BLINK_CHIPS[chip];
   if (!c) throw new Error(`blink: unknown chip "${chip}"`);
-  const bin = opts.bin ?? toolchainBin(opts.cacheDir ?? process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain'));
+  const cacheDir = opts.cacheDir ?? process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
+  const bin = opts.bin ?? (checkInstall(cacheDir), toolchainBin(cacheDir));
   const gcc = path.join(bin, `${c.prefix}gcc`);
   if (!fs.existsSync(gcc)) throw new Error(`blink: no toolchain at ${gcc}; fetch it first (scripts/xtensa-toolchain.mjs)`);
+  const halfCycles = intIn('halfCycles', opts.halfCycles, 1_000, 1_000_000_000);
+  const pinNumber = intIn('pin', opts.pin, 0, 31);
   const dir = path.join(repoRoot, 'firmware/blink');
   const outDir = opts.outDir ?? fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'blink-'));
   fs.mkdirSync(outDir, { recursive: true });
@@ -103,8 +143,8 @@ export function buildBlink(chip, opts = {}) {
     '-nostdlib', '-nostartfiles', '-ffreestanding', '-fno-builtin', opts.opt ?? '-Os', '-Wall', '-Werror',
     '-mlongcalls', '-mtext-section-literals', `-T${path.join(dir, c.linker)}`,
     ...c.defines.map((d) => `-D${d}`),
-    ...(opts.halfCycles ? [`-DBLINK_HALF_CYCLES=${opts.halfCycles}`] : []),
-    ...(opts.pin !== undefined ? [`-DBLINK_PIN=${opts.pin}`] : []),
+    ...(halfCycles ? [`-DBLINK_HALF_CYCLES=${halfCycles}`] : []),
+    ...(pinNumber !== undefined ? [`-DBLINK_PIN=${pinNumber}`] : []),
     '-o', elfPath, path.join(dir, 'start.S'), path.join(dir, 'blink.c'),
   ];
   execFileSync(gcc, args, { stdio: 'pipe', timeout: 60_000 });

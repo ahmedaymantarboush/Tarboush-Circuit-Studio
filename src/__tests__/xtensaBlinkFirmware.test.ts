@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildBlink, BLINK_CHIPS, elfSegments } from '../../scripts/xtensa-blink.mjs';
+import { buildBlink, BLINK_CHIPS, BLINK_PIN_ID, checkInstall, elfSegments } from '../../scripts/xtensa-blink.mjs';
+import { PINS } from '../../scripts/xtensa-toolchain.mjs';
 import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
 
 const D = process.env.ESP32SIM_DIR;
@@ -112,5 +113,53 @@ d('the register-level blink, compiled by the fetched toolchain and run on the en
     expect(avg(two) / avg(one)).toBeGreaterThan(1.98);
     expect(avg(two) / avg(one)).toBeLessThan(2.02);
     console.log(`[measured, Linux] S3 gap ${avg(one)} cycles at ${HALF} ticks, ${avg(two)} at ${HALF * 2}`);
+  }, 60_000);
+});
+
+d('the install has to say which bytes it came from', () => {
+  it('refuses a compiler directory with no pin marker', () => {
+    const dir = fs.mkdtempSync('/tmp/blink-nopin-');
+    expect(() => buildBlink('esp32s3', { cacheDir: dir, outDir: dir })).toThrow(/carries no \.xtensa-pin\.sha256/);
+    expect(() => checkInstall(dir)).toThrow(/cannot be tied to the pin/);
+  });
+
+  it('refuses an install whose marker names a different archive than the pin', () => {
+    const dir = fs.mkdtempSync('/tmp/blink-badpin-');
+    const pin = PINS[BLINK_PIN_ID];
+    const inst = path.join(dir, `${pin.name}-${pin.version}`);
+    fs.mkdirSync(inst, { recursive: true });
+    fs.writeFileSync(path.join(inst, '.xtensa-pin.sha256'), `${'f'.repeat(64)}\n`);
+    expect(() => buildBlink('esp32s3', { cacheDir: dir, outDir: dir })).toThrow(/but the pin says/);
+  });
+
+  it('the real install matches the pin, and the compiler path is derived from the pin, not typed here', () => {
+    const dir = checkInstall(CACHE);
+    expect(path.basename(dir)).toBe(`${PINS[BLINK_PIN_ID].name}-${PINS[BLINK_PIN_ID].version}`);
+    expect(fs.readFileSync(path.join(dir, '.xtensa-pin.sha256'), 'utf8').trim()).toBe(PINS[BLINK_PIN_ID].sha256);
+  });
+});
+
+d('the macros are validated before they become -D text', () => {
+  it('refuses a half period or a pin that is not an integer in range', () => {
+    expect(() => buildBlink('esp32s3', { halfCycles: 1.5 })).toThrow(/halfCycles must be an integer in/);
+    expect(() => buildBlink('esp32s3', { halfCycles: 0 })).toThrow(/halfCycles must be an integer in/);
+    expect(() => buildBlink('esp32s3', { halfCycles: 2_000_000_000 })).toThrow(/halfCycles must be an integer in/);
+    expect(() => buildBlink('esp32s3', { pin: 40 })).toThrow(/pin must be an integer in/);
+    expect(() => buildBlink('esp32s3', { pin: '2; rm -rf /' } as unknown as { pin: number })).toThrow(/pin must be an integer in/);
+  });
+});
+
+// This test pins the CURRENT relation between CCOUNT and the classic model's cycle accounting: about 6 cycles per
+// instruction, so a CCOUNT-timed loop runs at roughly a sixth of its intended rate there. It is a defect (known gap
+// mcu-classic-ccount-timing-factor), not a target. A fix must flip this test on purpose; it must never drift silently.
+d('the classic timing defect is pinned so a fix has to be deliberate', () => {
+  it('the classic gap is about six times the S3 gap for the same requested half period', async () => {
+    const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const s3 = avg(intervals((await runBlink('esp32s3', HALF)).edges));
+    const classic = avg(intervals((await runBlink('esp32', HALF)).edges));
+    const ratio = classic / s3;
+    expect(ratio).toBeGreaterThan(5.5);
+    expect(ratio).toBeLessThan(6.5);
+    console.log(`[measured, Linux] classic/S3 timing ratio ${ratio.toFixed(4)} (${classic} vs ${s3} cycles for ${HALF} ticks); a fix flips this test on purpose`);
   }, 60_000);
 });
