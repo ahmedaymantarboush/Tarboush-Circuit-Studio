@@ -47,6 +47,13 @@ npm run gate:engine    the engine's own Rust tests (cargo test), one step per cr
 
 The engine part covers the four named crates only (esp-periph, esp32s3, esp32c3, esp32), not the whole engine workspace. It counts the tests cargo reports and fails on zero, on no result line, on a failure, on a count below a per-crate floor, or when a named canary test is missing from the output (a wrapper that prints plausible totals and the exact canary lines would still pass: the gate cannot re-run the tests without the tool, so this catches removed, renamed and emptied tests, not a forged cargo; floors and canaries: `engines/esp32sim/gate-canaries.json`). It runs on the pinned engine commit with every patch in `engines/esp32sim/pin.json` applied, in a temporary checkout; it fails (never skips) when cargo or the engine checkout is missing. The first build of each crate is slow and is cached in `.cache/engine-test-target`.
 
+What the engine part's checkout protection covers, and what it does not (Security's scope, 2026-12-03):
+
+1. The ownership and mode check closes the hole against a different local user. A same-user or root attacker is out of scope: the recorded fingerprint attests itself, so anyone who can write both the checkout and the marker as the owner can make a forged checkout look reusable. Read the protection as "not tampered with by someone else", never as "a forged checkout is impossible".
+2. Only the base directory, the checkout directory and the marker file are checked for owner and mode, not the files inside. A group-writable subdirectory that holds only git-ignored files is invisible to the fingerprint and the checkout is reused.
+3. `.cache/engine-test-target` holds the test binaries the gate actually runs, and it is not ownership-checked (it was not before the checkout change either). It is the directory that runs code, so on a shared machine keep `.cache` private to the user running the gate.
+4. On Windows the owner check is skipped when `process.getuid` does not exist, and the mode check there is weak. Treat the protection as not applying on Windows until it is checked on Windows.
+
 A part prints `GATE PART PASSED: <part>`. Only the full `npm run gate` prints `GATE PASSED`. Land only when all four parts (or the full gate) are green on the same commit.
 
 The full gate runs, in order, and stops at the first failure:
