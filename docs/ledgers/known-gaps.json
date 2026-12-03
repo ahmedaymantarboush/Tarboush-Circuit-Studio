@@ -85,11 +85,12 @@
       "area": "mcu-emulation",
       "summary": "No Xtensa toolchain in our environment: only the C3 has compiled-from-source firmware in the gate; S3 and classic pins are checked with the shipped IDF hello_world.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/rust-blink-check.mjs",
-      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic. Conditions from the Security ruling of 2026-12-03, confirmed: download to our build environment only; official Espressif artifacts only (xtensa-esp-elf releases or dl.espressif.com), no mirrors or distro packages; exact version pinned and the SHA-256 of the archive recorded in docs/ledgers/sources.json, checked against the publisher checksum and the downloaded bytes before extraction (mismatch: stop and delete); no curl-pipe-sh installers; extraction rejects absolute paths, .. and escaping symlinks; unprivileged, cache dir outside the repo; compile with no network and only our sources; the toolchain is never shipped in the desktop app or any artifact; a compiled blink blob may be committed only with its source, build command and hash. This does not extend to a user's machine. Security reviews the branch that adds the fetch script. This text is a copy, not a source of approval: the authority is Security's written message of 2026-12-03, grounded in the owner's 2026-12-02 06:10 message for the download rule. Nobody may cite this ledger text as an approval.",
-      "added": "2026-11-25"
+      "evidence": "docs/notes/xtensa-blink.md",
+      "nextStep": "Nothing left for the firmware side. A compiler inside the app's build dialog stays a separate decision (docs/notes/xtensa-real-firmware-plan.md, S6).",
+      "added": "2026-11-25",
+      "closedReason": "Closed on the firmware side. The fetched xtensa-esp-elf toolchain (docs/notes/xtensa-toolchain-fetch.md) compiles firmware/blink, and that image boots and blinks on both chips with measured pad edges: the ESP32-S3 through the engine's direct app boot, the classic ESP32 through the mask ROM out of the bootloader slot (branch p0/xtensa-blink-v1, src/__tests__/xtensaBlinkFirmware.test.ts). Wiring a compiler into the app's own build dialog is the plan's separate job B and is not claimed here."
     },
     {
       "id": "mcu-electron-worker-shim-untested",
@@ -1344,6 +1345,17 @@
       "owner": "ui",
       "evidence": "docs/notes/idf-build-ui.md",
       "nextStep": "Keep the warning; consider a version read that does not run a script.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-classic-ccount-timing-factor",
+      "area": "mcu-emulation",
+      "summary": "The classic ESP32 model charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so any CCOUNT-timed loop runs at roughly a sixth of its intended rate in emulated time. Exact and repeatable, unmeasured against silicon: the register-level blink asked for a 200,000-tick half period and its pad edges came 1,200,006 cycles apart, four times, identical; the same firmware on the ESP32-S3 produced 200,064 and 199,936. The S3 is 1:1, so this is the classic chip's approximate timing path, not the firmware.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/xtensa-blink.md",
+      "nextStep": "Decide between charging CCOUNT the same per-instruction cycles the model charges (physically right, one place in the engine's step loop, but it re-baselines every classic timing expectation: PWM, UART bit timing, ADC sample timing and the pin slices already landed) and documenting the factor where a rate is shown. Either way, measure against silicon before any rate is claimed.",
       "added": "2026-12-03"
     }
   ]
