@@ -40,5 +40,17 @@ message that says to run that command. That the message reaches the screen is no
 - `esp_rom_delay_us` was not measured and is not claimed anywhere.
 - A real flashed bare-metal board's clock out of reset is a separate question, asked of the MCU agent, not part of this change.
 - Reset: boot() again on one instance models a software CPU reset, where the clock configuration survives (the IDF bootloader skips its clock init when the reset reason is a software CPU reset and APB is already up). A power-on reset, which returns to 40 MHz, is not modeled by this API; it would be a new call that names the reset.
-- A read-modify-write of DPORT 0x3ff0003c at PLL sel 0 hung the core in the emulator. That is an emulator defect reported to the MCU agent; the test firmware uses a plain write as a workaround, not as the way to set the clock.
 - The wifi/i2s/ble timing conversions stay on the 240 MHz reference rate. There is no test hook for the wifi model, so that is checked by reading, not by a test.
+
+## A separate bug found on the way: the app image checksum
+
+While testing PLL writes, one combination (PLL select 0) never produced a pin edge and the core sat at 40 MHz. It looked like an
+emulator hang. It was not: `appImage()` in `scripts/xtensa-blink.mjs` placed the image checksum at `Math.ceil(len / 16) * 16 - 1`.
+When the body length is already a multiple of 16 that index is the last data byte, so the checksum overwrote it, no longer matched,
+and the ROM rejected the image and rebooted forever at its 40 MHz reset clock. No error is shown. Fixed: the checksum byte now
+sits after the body (`len + 15 - (len % 16)`, identical for every other length). The old comment claimed the layout was "checked
+at two code sizes (119 and 195 bytes)"; both are 7 and 3 bytes past a multiple of 16, so neither could hit the case.
+
+Scope: any image built by that function whose body length is a multiple of 16 failed to boot silently, on every chip it targets,
+and the user would see a board resetting in a loop at its reset clock. In this repo that is the test and sample blink builder; the
+test `the app image checksum byte sits after the body` pins lengths 32, 64 and 96 (multiples of 16) and others. Other callers of the function (scripts/dist.mjs, the psramWindow and unmappedFault tests) get the fix too; whether any of them had been hitting the bad length was not checked.

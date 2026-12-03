@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildBlink, BLINK_CHIPS, BLINK_PIN_ID, checkInstall, elfSegments } from '../../scripts/xtensa-blink.mjs';
+import { buildBlink, BLINK_CHIPS, BLINK_PIN_ID, checkInstall, elfSegments, appImage } from '../../scripts/xtensa-blink.mjs';
 import { PINS } from '../../scripts/xtensa-toolchain.mjs';
 import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
 
@@ -222,4 +222,20 @@ d('a CCOUNT half period lasts as long as the clock the core runs at says it shou
     expect(ratio).toBeLessThan(expected * 1.08);
     console.log(`[measured, Linux] classic/S3 gap ratio ${ratio.toFixed(4)} (${classic} vs ${s3} reference ticks for ${HALF} CCOUNT cycles); expected ${expected} from the two clocks`);
   }, 60_000);
+});
+
+describe('the app image checksum byte sits after the body, whatever the body length', () => {
+  const xor = (b: Buffer) => b.reduce((a, x) => a ^ x, 0xef);
+  // body = 24 (header) + 8 (segment header) + data. 16 * k - 32 bytes of data makes the body an exact multiple of 16, the case the
+  // old formula got wrong (the checksum landed on the last data byte); the other lengths pin the cases the real ROM had checked.
+  for (const n of [32, 64, 96, 88, 92, 28, 36]) {
+    it(`data ${n} bytes -> body ${32 + n}: checksum is the last byte of the image and no data byte is overwritten`, () => {
+      const data = Buffer.from(Array.from({ length: n }, (_, i) => (i * 7 + 1) & 0xff));
+      const img = appImage({ entry: 0x40080000, segments: [{ addr: 0x40080000, data }], chipId: 0 });
+      expect(img.length % 16).toBe(0);
+      expect(img.length).toBeGreaterThan(32 + n - 1); // the checksum is past the body, not on its last byte
+      expect(img.subarray(32, 32 + n).equals(data)).toBe(true); // every data byte intact
+      expect(img[img.length - 1]).toBe(xor(data));
+    });
+  }
 });

@@ -38,11 +38,7 @@ static inline unsigned ccount(void) { unsigned v; __asm__ volatile ("rsr %0, cco
 static void set_pll(unsigned sel) {
   volatile unsigned *clk = (volatile unsigned *)0x3FF48070u;
   *clk = (*clk & ~(3u << 27)) | (1u << 27);
-#ifdef BLINK_PLL_RMW
-  *(volatile unsigned *)0x3FF0003Cu = (*(volatile unsigned *)0x3FF0003Cu & ~3u) | sel; /* 32-bit read-modify-write: the construction that did not run at sel 0 */
-#else
-  *(volatile unsigned *)0x3FF0003Cu = sel; /* TEST WORKAROUND, not the way to set the clock: a read-modify-write of this register hung the core at sel 0 on the engine (an emulator defect, reported). Do not copy this as a convention. */
-#endif
+  *(volatile unsigned *)0x3FF0003Cu = (*(volatile unsigned *)0x3FF0003Cu & ~3u) | sel;
 }
 #endif
 

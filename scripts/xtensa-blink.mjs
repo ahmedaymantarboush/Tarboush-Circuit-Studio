@@ -115,8 +115,12 @@ export function appImage({ entry, segments, chipId, spiSize = 2 }) {
   // Measured, not assumed: the classic mask ROM and the IDF 5.5.4 second-stage bootloader both read the checksum at the
   // last byte of the body rounded up to 16 bytes, and both XOR only the segment DATA (not the headers), seeded 0xEF.
   // Checked at two code sizes (119 and 195 bytes) with the real ROM: "csum err" reported the byte it read at index
-  // align16(body)-1 both times. A single-segment image is what this builds; a multi-segment image is untested.
-  const checksumAt = Math.ceil(body.length / 16) * 16 - 1;
+  // align16(body)-1 both times. That was NOT enough: both sizes are 3 and 7 bytes past a multiple of 16, so neither exercised a
+  // body that is already a multiple of 16, where Math.ceil(len / 16) * 16 - 1 is len - 1 and the checksum overwrote the last data
+  // byte (the checksum was computed over that byte, so it no longer matched and the ROM rejected the image and rebooted forever).
+  // The checksum byte must sit AFTER the body: the last byte of the next 16-byte boundary strictly past it, which is the same as
+  // the old formula for every length that is not a multiple of 16. A single-segment image is what this builds; multi-segment is untested.
+  const checksumAt = body.length + 15 - (body.length % 16);
   const image = Buffer.alloc(checksumAt + 1);
   body.copy(image);
   let checksum = 0xef;
@@ -154,7 +158,6 @@ export function buildBlink(chip, opts = {}) {
     ...(halfCycles ? [`-DBLINK_HALF_CYCLES=${halfCycles}`] : []),
     ...(pinNumber !== undefined ? [`-DBLINK_PIN=${pinNumber}`] : []),
     ...(pllSel !== undefined ? [`-DBLINK_PLL_SEL=${pllSel}`] : []),
-    ...(opts.pllRmw === true ? ['-DBLINK_PLL_RMW'] : []),
     '-o', elfPath, path.join(dir, 'start.S'), path.join(dir, 'blink.c'),
   ];
   execFileSync(gcc, args, { stdio: 'pipe', timeout: 60_000 });
