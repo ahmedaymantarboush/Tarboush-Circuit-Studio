@@ -18,6 +18,7 @@ export interface Exports {
   esp32sim_delete(e: number): void;
   esp32sim_set_jit(e: number, on: number): void;
   esp32sim_cpu_hz(e: number): number;
+  esp32sim_ref_hz?(e: number): number; // required by the structural check (moduleAbi); optional here only so small test doubles need not carry it
   esp32sim_cycles(e: number): bigint | number;
   esp32sim_load(e: number, kind: number, p: number, n: number): number;
   esp32sim_boot(e: number, direct: number): number;
@@ -45,6 +46,10 @@ export interface WasmEmulatorOptions {
   useJit?: boolean;
 }
 export interface WasmEmulator extends BootableEmulator {
+  /** The fixed reference tick rate cycles() and every edge timestamp count in. Convert ticks to seconds with this. */
+  readonly refHz: number;
+  /** The CPU clock the core runs at right now (a classic ESP32 starts at 40 MHz). Report this; never divide ticks by it. */
+  cpuHz(): number;
   logs: string[];
   /** True after any export threw: the instance is never called again (no free, no delete). */
   poisoned(): boolean;
@@ -95,7 +100,11 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
   const emu = withBytes(enc.encode(o.board), (p, n) => g.call('esp32sim_new', p, n, o.flashMb ?? 4, o.psramMb ?? 0));
   if (!emu) throw new Error('esp32sim_new failed: ' + logs.join(' | '));
   g.call('esp32sim_set_jit', emu, o.useJit === false ? 0 : 1);
-  const hz = g.call('esp32sim_cpu_hz', emu);
+  // Two clocks. refHz is the constant rate every cycle count and edge timestamp is in (convert ticks to seconds with THIS, never with
+  // cpuHz); cpuHz() is the live clock the core runs at (a classic ESP32 starts at 40 MHz and follows its PLL registers). `hz` stays the
+  // reference rate so every existing tick-to-seconds consumer keeps its meaning.
+  const refHz = typeof (x as unknown as Record<string, unknown>).esp32sim_ref_hz === 'function' ? g.call('esp32sim_ref_hz', emu) : g.call('esp32sim_cpu_hz', emu);
+  const cpuHz = () => g.call('esp32sim_cpu_hz', emu);
   const cycles = () => Number(g.call<bigint | number>('esp32sim_cycles', emu));
   let faultOut = 0; // one 12-byte scratch for takeFault, allocated on first use
 
@@ -120,7 +129,9 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
   }
 
   return {
-    hz,
+    hz: refHz,
+    refHz,
+    cpuHz,
     logs,
     debugAvailable,
     debugSnapshot,

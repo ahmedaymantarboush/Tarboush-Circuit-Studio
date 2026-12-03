@@ -205,17 +205,21 @@ describe('the macros are validated before they become -D text', () => {
   });
 });
 
-// This test pins the CURRENT relation between CCOUNT and the classic model's cycle accounting: about 6 cycles per
-// instruction, so a CCOUNT-timed loop runs at roughly a sixth of its intended rate there. It is a defect (known gap
-// mcu-classic-ccount-timing-factor), not a target. A fix must flip this test on purpose; it must never drift silently.
-d('the classic timing defect is pinned so a fix has to be deliberate', () => {
-  it('the classic gap is about six times the S3 gap for the same requested half period', async () => {
+// FLIPPED ON PURPOSE (classic clock split). This used to pin "the classic timing defect": a CCOUNT-timed loop ran at a sixth of
+// its intended rate, ratio 5.5..6.5, known gap mcu-classic-ccount-timing-factor. The ratio did not move and is still about 6,
+// but it is not a defect: CCOUNT counts CPU cycles, the classic core runs at 40 MHz out of reset, and the S3 runs at 240 MHz,
+// so the same CCOUNT half period lasts 240/40 = 6 times longer on the classic. What was wrong was the clock we REPORTED (240
+// MHz next to a 40 MHz core), and esp32simClockRate.test.ts now pins that the reported clock is the live one.
+// Old assertion, for the diff reader:  expect(ratio).toBeGreaterThan(5.5); expect(ratio).toBeLessThan(6.5);  // "defect"
+d('a CCOUNT half period lasts as long as the clock the core runs at says it should', () => {
+  it('the classic gap is the S3 gap times (S3 clock / classic clock) = 240 MHz / 40 MHz = 6, in the same reference ticks', async () => {
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const s3 = avg(intervals((await runBlink('esp32s3', HALF)).edges));
     const classic = avg(intervals((await runBlink('esp32', HALF)).edges));
     const ratio = classic / s3;
-    expect(ratio).toBeGreaterThan(5.5);
-    expect(ratio).toBeLessThan(6.5);
-    console.log(`[measured, Linux] classic/S3 timing ratio ${ratio.toFixed(4)} (${classic} vs ${s3} cycles for ${HALF} ticks); a fix flips this test on purpose`);
+    const expected = 240_000_000 / 40_000_000; // S3 reset clock over the classic reset clock
+    expect(ratio).toBeGreaterThan(expected * 0.92);
+    expect(ratio).toBeLessThan(expected * 1.08);
+    console.log(`[measured, Linux] classic/S3 gap ratio ${ratio.toFixed(4)} (${classic} vs ${s3} reference ticks for ${HALF} CCOUNT cycles); expected ${expected} from the two clocks`);
   }, 60_000);
 });

@@ -9,7 +9,7 @@
 export const ALLOWED_IMPORTS: ReadonlySet<string> = new Set(['host_jit_compile', 'host_jit_release', 'host_log', 'host_profile_now']);
 export const REQUIRED_EXPORTS: readonly string[] = [
   'memory', '__indirect_function_table', 'esp32sim_alloc', 'esp32sim_free', 'esp32sim_new', 'esp32sim_delete', 'esp32sim_set_jit',
-  'esp32sim_cpu_hz', 'esp32sim_cycles', 'esp32sim_load', 'esp32sim_boot', 'esp32sim_run', 'esp32sim_take_fault', 'esp32sim_gpio_events_take',
+  'esp32sim_cpu_hz', 'esp32sim_ref_hz', 'esp32sim_cycles', 'esp32sim_load', 'esp32sim_boot', 'esp32sim_run', 'esp32sim_take_fault', 'esp32sim_gpio_events_take',
   'esp32sim_gpio_events_ptr', 'esp32sim_gpio_set_input', 'esp32sim_gpio_state', 'esp32sim_gpio_pwm_duty', 'esp32sim_gpio_pwm_hz',
 ];
 /** Largest declared linear-memory maximum the app accepts: 2048 pages = 128 MiB (the engine needs about 46 MiB with 16 MB flash + 8 MB PSRAM). */
@@ -64,7 +64,7 @@ export function inspectEngineModule(bytes: Uint8Array, o: AbiOptions = {}): AbiR
   const kinds = new Map(WebAssembly.Module.exports(mod).map((e) => [e.name, e.kind]));
   for (const e of o.requireExports ?? REQUIRED_EXPORTS) {
     const kind = kinds.get(e);
-    if (kind === undefined) throw new Error(`engine module is missing export ${e}`);
+    if (kind === undefined) throw new Error(`engine module is missing export ${e}: the installed engine does not match this app's pinned engine; run npm run esp32sim:fetch to reinstall it`);
     const want = e === 'memory' ? 'memory' : e === '__indirect_function_table' ? 'table' : 'function';
     if (kind !== want) throw new Error(`engine module export ${e} must be a ${want}, not a ${kind}`);
   }
@@ -120,7 +120,7 @@ export function inspectEngineBytes(bytes: Uint8Array, o: AbiOptions = {}): AbiRe
   }
   for (const e of o.requireExports ?? REQUIRED_EXPORTS) {
     const kind = exportsKinds.get(e);
-    if (kind === undefined) throw new Error(`engine module is missing export ${e}`);
+    if (kind === undefined) throw new Error(`engine module is missing export ${e}: the installed engine does not match this app's pinned engine; run npm run esp32sim:fetch to reinstall it`);
     const want = e === 'memory' ? 'memory' : e === '__indirect_function_table' ? 'table' : 'function';
     if (kind !== want) throw new Error(`engine module export ${e} must be a ${want}, not a ${kind}`);
   }
