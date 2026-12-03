@@ -68,7 +68,20 @@ run('git', ['checkout', '--quiet', '--force', pin.commit], src);
 run('git', ['reset', '--quiet', '--hard', pin.commit], src);
 run('git', ['clean', '-fdq'], src);
 if (out('git', ['rev-parse', 'HEAD'], src) !== pin.commit) { console.error('checked-out commit does not match the pin'); process.exit(1); }
-for (const p of pin.patches) run('git', ['apply', '--whitespace=nowarn', path.join(engineDir, p.file)], src);
+// Check each patch before applying it, and name it when it does not fit: `git apply` is all-or-nothing, so a patch that
+// duplicates an earlier one's hunks dies here, and the raw git error alone leaves a person guessing which file to look at.
+// A patch whose sha256 matches can still be unappliable - the digest proves it has not changed, not that it works.
+for (const p of pin.patches) {
+  const file = path.join(engineDir, p.file);
+  const check = spawnSync('git', ['apply', '--check', '--whitespace=nowarn', file], { cwd: src, encoding: 'utf8' });
+  if (check.status !== 0) {
+    const lines = String(check.stderr ?? '').trim().split('\n').slice(0, 6).join('\n  ');
+    console.error(`engine patch ${p.file} does not apply on top of the patches before it (pin ${pin.commit.slice(0, 12)}):\n  ${lines}`);
+    console.error('Nothing was installed. Fix the patch and its sha256 in engines/esp32sim/pin.json, then re-run.');
+    process.exit(1);
+  }
+  run('git', ['apply', '--whitespace=nowarn', file], src);
+}
 run('sh', ['tools/wasm-build.sh'], src);
 
 try { installBuiltOutputs(pin, src, dest); } catch (e) { console.error(`install refused: ${e.message}`); process.exit(1); }

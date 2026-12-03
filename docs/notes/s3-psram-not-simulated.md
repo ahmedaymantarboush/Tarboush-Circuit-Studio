@@ -63,6 +63,14 @@ The N16R8 kind, on a 16 MB / 8 MB engine, boots the register-level blink through
 
 - `[measured, Linux] esp32-s3-n16r8 (16 MB flash, 8 MB PSRAM) boots through its mask ROM: ESP-ROM:esp32s3-20210327 / Build:Mar 27 2021 ; 5 edges, gaps 200064,199936,200064,199936 cycles`
 
+## Engine patches: which check to run when
+
+`npm run esp32sim:check-pin` (needs `ESP32SIM_DIR` on a local clone) applies every patch in `engines/esp32sim/pin.json`, in
+order, to a throwaway worktree at the pinned commit: run it before pushing any engine patch and before trusting a re-pin.
+`npm run esp32sim:fetch` is the install itself, and it now checks each patch before applying it and names the one that does not
+fit, so a fresh install fails with the patch name instead of a half-applied tree. A patch's sha256 proves the file has not
+changed, not that it applies: both checks exist because 0002 once carried 0001's hunks and every digest still matched.
+
 ## What is still not modelled (ledger `psram-partially-modelled`, worst first)
 
 - **A cache error is now reported, and it stops the board.** With no MMU entry the bus records the fault

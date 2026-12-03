@@ -25,6 +25,7 @@
     "dist:all": "node scripts/dist.mjs all",
     "esp32sim:fetch": "node scripts/fetch-esp32sim.mjs",
     "esp32sim:status": "node scripts/fetch-esp32sim.mjs --status",
+    "esp32sim:check-pin": "node scripts/check-engine-patches.mjs",
     "gate": "node scripts/gate.mjs",
     "gate:fast": "node scripts/gate.mjs --fast",
     "gate:static": "node scripts/gate.mjs --only=static",
