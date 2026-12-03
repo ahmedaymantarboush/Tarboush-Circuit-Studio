@@ -73,6 +73,10 @@ describe('gate plan: the full gate and its parts', () => {
       const dir = shim('echo "test some::other_test ... ok"; echo "test result: ok. 104 passed; 0 failed; 0 ignored"'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
       expect(r.status).toBe(1); expect(r.stderr).toMatch(/canary test\(s\) did not run and pass: bus::tests::fetch_ahead_is_fetch_without_its_fault_records/);
     });
+    t('canaries present and a plausible total, but only one test binary reported, fails on the minimum result lines', () => {
+      const dir = shim('echo "test bus::tests::fetch_ahead_is_fetch_without_its_fault_records ... ok"; echo "test reads_crossing_buffer_boundary_are_unmapped ... ok"; echo "test result: ok. 104 passed; 0 failed; 0 ignored"'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
+      expect(r.status).toBe(1); expect(r.stderr).toMatch(/printed 1 "test result" line\(s\), below the minimum of 8/);
+    });
     // the same script in a temp copy of the repo with an edited canaries file (the real tree is never written)
     const withSpec = (edit: (crates: Record<string, Record<string, unknown>>) => void) => {
       const repoCopy = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-gate-copy-'));

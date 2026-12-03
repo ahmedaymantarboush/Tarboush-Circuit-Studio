@@ -73,6 +73,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const out = new Set(`${r.stdout}\n${r.stderr}`.split('\n').map((l) => l.trim()));
   const missing = spec.canaries.filter((n) => !out.has(`test ${n} ... ok`));
   if (missing.length) fail(`${crate}: canary test(s) did not run and pass: ${missing.join(', ')}. A test was removed, renamed or skipped; update engines/esp32sim/gate-canaries.json only on purpose.`);
+  const minLines = spec.minResultLines;
+  if (!Number.isInteger(minLines) || minLines < 1) fail(`${crate}: minResultLines in engines/esp32sim/gate-canaries.json must be an integer of at least 1 (found ${JSON.stringify(minLines)})`);
+  if (lines.length < minLines) fail(`${crate}: cargo printed ${lines.length} "test result" line(s), below the minimum of ${minLines}. Whole test binaries did not run (a filter, a shim, or removed test targets).`);
   console.log(`engine tests: ${crate}: ${passed} passed across ${lines.length} test binaries (floor ${floor})`);
   process.exit(0);
 }
