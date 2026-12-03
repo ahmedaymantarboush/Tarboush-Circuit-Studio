@@ -114,9 +114,9 @@ export function appImage({ entry, segments, chipId, spiSize = 2 }) {
   const body = Buffer.concat(parts);
   // Measured, not assumed: the classic mask ROM and the IDF 5.5.4 second-stage bootloader both read the checksum at the
   // last byte of the body rounded up to 16 bytes, and both XOR only the segment DATA (not the headers), seeded 0xEF.
-  // Checked at two code sizes (119 and 195 bytes) with the real ROM: "csum err" reported the byte it read at index
-  // align16(body)-1 both times. A single-segment image is what this builds; a multi-segment image is untested.
-  const checksumAt = Math.ceil(body.length / 16) * 16 - 1;
+  // Checked at 119 and 195 bytes with the real ROM: "csum err" reported the byte it read at index
+  // align16(body)-1 both times. A body already a multiple of 16 gets 15 bytes of padding first (esptool), see appImageChecksum.test.ts. A single-segment image is what this builds; a multi-segment image is untested.
+  const checksumAt = body.length + 15 - (body.length % 16);
   const image = Buffer.alloc(checksumAt + 1);
   body.copy(image);
   let checksum = 0xef;

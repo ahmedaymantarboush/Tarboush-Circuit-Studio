@@ -1419,12 +1419,12 @@
     {
       "id": "fault-surface-s3-only",
       "area": "mcu-emulation",
-      "summary": "An unmapped access is surfaced on the ESP32-S3 and stops the board. On the classic ESP32 and the ESP32-C3 nothing is reported: the fault ABI's take_fault is a trait default returning None and only esp32s3/src/soc.rs implements it, so a sketch that stores to an address nothing answers keeps running there and the serial monitor stays silent. esp32-devkit-v1 runs on the engine, so a user on that board reads silence as 'no fault'.",
+      "summary": "An unmapped access is surfaced and stops the board on the ESP32-S3, and now on the classic ESP32 (measured, Linux, generic model: a store to 0x20000000 reports the address, write and cause 1, GPIO2 stays high, cycles stop, the chip does not reset). The classic ESP32-C3 has the same code (take_fault and the halt) but no firmware probe has run on it: UNVERIFIED. One limit: halting on a recorded fault means firmware with its own exception handler no longer sees the exception. Today it does not really handle it either, because the vector points at the ROM, which resets the chip. Modelled exception handlers would be a separate feature. The halt is in the CPU core (engine patch 0004, off by default so the S3 is unchanged). The upstream ESP32 store path returns 'prohibited' for every miss; patch 0004 reports 'unmapped' when no window answers, as the S3 does.",
       "severity": "medium",
       "status": "open",
       "owner": "mcu-emulation",
-      "evidence": "docs/notes/s3-psram-not-simulated.md",
-      "nextStep": "Implement take_fault on the classic ESP32 bus, which already records last_fault, and on the C3 (esp32c3/src/soc.rs:184); then the same line and stop apply there. The ABI, the runner seam and the line already exist, so this is per-chip plumbing, not new design.",
+      "evidence": "docs/notes/classic-fault-halt.md",
+      "nextStep": "Run a C3 firmware probe through the same halt (no C3 blink builder exists yet, so it needs one). Then close the row. Real hardware, Windows and macOS stay UNVERIFIED.",
       "added": "2026-12-03"
     }
   ]
