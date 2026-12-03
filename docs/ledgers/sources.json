@@ -2854,9 +2854,9 @@
       "name": "xtensa-esp-elf toolchain (crosstool-NG esp-16.2.0_20261109)",
       "url": "https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.gz",
       "licence": "GPL-3.0-with-GCC-exception",
-      "use": "idea-reference-only",
+      "use": "external-tool",
       "allowedInRepo": false,
-      "notes": "GCC/binutils for Xtensa. NOT vendored and NOT committed: downloaded at build time by scripts/xtensa-toolchain.mjs into a cache outside the repo, extracted there, and invoked as a separate process to build register-level firmware. sha256 ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9, 169,923,417 bytes, verified from the bytes on 2026-12-03 and cross-checked against Espressif's own .sha256 asset; COPYING3 in the archive carries the GPL-3.0 text and the GCC runtime exception covers the target libraries. Recorded under idea-reference-only because the ledger has no class for an external GPL tool and that is the only class a GPL licence may use here; nothing is copied from it. Rules and limits: docs/notes/xtensa-toolchain-fetch.md."
+      "notes": "GCC/binutils for Xtensa, downloaded, verified and INVOKED - never vendored and never copied. Fetched at build time by scripts/xtensa-toolchain.mjs into a cache outside the repo, extracted there, and run as a separate process to build register-level firmware. Pin sha256 ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9, 169,923,417 bytes, verified from the bytes on 2026-12-03 and cross-checked against the release-wide checksum file Espressif publishes. Licence GPL-3.0 WITH the GCC runtime exception (COPYING3 in the archive); the runtime exception covers the target libraries. Rules, limits and the fetch's containment: docs/notes/xtensa-toolchain-fetch.md."
     }
   ]
 }

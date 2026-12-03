@@ -54,7 +54,7 @@ for (const d of IMAGE_DIRS) for (const f of walk(path.join(root, d))) {
 // ---- source / licence ledger ----
 const src = read('docs/ledgers/sources.json');
 const ALLOWED = ['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'CC0-1.0', 'Unlicense', 'MPL-2.0', 'CC-BY-4.0', 'proprietary-own'];
-const USE = ['dependency', 'code-copied', 'idea-reference-only', 'datasheet', 'data', 'font', 'other'];
+const USE = ['dependency', 'code-copied', 'idea-reference-only', 'external-tool', 'datasheet', 'data', 'font', 'other'];
 const names = new Set();
 for (const e of src.entries ?? []) {
   const where = `sources.json ${e.name ?? '(no name)'}`;
@@ -63,7 +63,12 @@ for (const e of src.entries ?? []) {
   if (names.has(e.name)) err(`${where}: duplicate`);
   names.add(e.name);
   const copyleft = /AGPL|GPL|SSPL|BUSL|CC-BY-NC|proprietary(?!-own)|unknown/i.test(e.licence ?? '');
-  if (copyleft && e.use !== 'idea-reference-only') err(`${where}: licence ${e.licence} may only be used as idea-reference-only, never dependency or copied code`);
+  // "external-tool" is a third-party binary we download, verify and invoke, never vendored: a GPL compiler qualifies.
+  if (copyleft && e.use !== 'idea-reference-only' && e.use !== 'external-tool') err(`${where}: licence ${e.licence} may only be used as idea-reference-only or external-tool, never dependency or copied code`);
+  if (e.use === 'external-tool') {
+    if (e.allowedInRepo !== false) err(`${where}: external-tool must have allowedInRepo=false (a downloaded binary is never vendored into the repo)`);
+    if (!/[0-9a-f]{64}/i.test(e.notes ?? '')) err(`${where}: external-tool must carry the pinned sha256 in its notes`);
+  }
   if (e.use === 'idea-reference-only' && e.allowedInRepo !== false) err(`${where}: idea-reference-only sources must have allowedInRepo=false`);
   if (!copyleft && !ALLOWED.includes(e.licence) && e.use !== 'idea-reference-only') err(`${where}: licence ${e.licence} not on the allowed list (${ALLOWED.join(', ')}); review it first`);
 }

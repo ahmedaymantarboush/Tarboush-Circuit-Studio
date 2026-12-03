@@ -140,6 +140,20 @@ cannot be installed at all. What the relaxations are, exactly:
   `y -> x/../z` with `x` defined later. All three are now refused, with those archives as tests, alongside `../x` and
   `../../x` accepted where depth allows and `sub/../x` and a climbing `../../x` refused.
 
+### The trap in that checksum file
+
+Its first 64-hex token belongs to a riscv32 asset, because the file lists every asset in the release. An implementation
+that took the first digest it found would have compared our archive against a DIFFERENT asset's digest, and it would have
+passed whenever both assets were intact - the worst kind of pass, because it looks like verification and is not. The
+parser matches the line whose filename is ours and never the first line; the first version of this code did take the
+first token, and the real run caught it before it was committed.
+
+### What needs the network
+
+The fetch is the only step that touches the network. Decompression, reading and extraction are entirely offline, so a
+build host with the tarball already in its cache needs no network at all - which is the property this whole branch
+exists to provide.
+
 ## Bounds the reader and the extractor enforce
 
 - A hardlink's own header size is 0, so the bytes it will copy used to be free: one 1 MiB file plus 200 hardlinks was
