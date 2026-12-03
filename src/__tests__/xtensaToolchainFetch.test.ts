@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { cacheRoot, checkSha256, readTarBounded, validatePin } from '../../scripts/xtensa-toolchain-lib.mjs';
+import type { XtensaPin } from '../../scripts/xtensa-toolchain-lib.mjs';
 
 const PIN = {
   name: 'xtensa-esp-elf', version: 'test-only', url: 'https://example.invalid/xtensa.tar.xz',
@@ -33,7 +34,7 @@ describe('the pin is refused before anything is downloaded', () => {
     for (const field of ['version', 'url', 'sha256', 'licence']) {
       const broken: Record<string, unknown> = { ...PIN };
       delete broken[field];
-      expect(() => validatePin(broken)).toThrow(new RegExp(field));
+      expect(() => validatePin(broken as unknown as XtensaPin)).toThrow(new RegExp(field));
     }
   });
   it('a sha256 that is not 64 hex characters is refused', () => {
