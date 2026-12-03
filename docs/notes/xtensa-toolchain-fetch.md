@@ -76,8 +76,9 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
   installer, and no Windows or macOS host is supported by it - those stay UNVERIFIED, as everything in this area does.
 - Verified from the bytes (2026-12-03): the official asset was downloaded in our build environment, 169,923,417 bytes,
   and sha256 of those bytes is ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9 - exactly the digest
-  GitHub publishes for the asset. That makes it verified-from-bytes, and it becomes a pin when it is written into
-  `docs/ledgers/sources.json` with its licence and date; until then it is a verified candidate.
+  GitHub publishes for the asset. That made it verified-from-bytes; it is now PINNED - the value is in
+  `scripts/xtensa-toolchain.mjs` (PINS['esp-16.2.0_20261109']), in `docs/ledgers/sources.json` with its licence and
+  date, and it is what `scripts/xtensa-toolchain.mjs` refuses to install anything else against.
 - Expanded size, measured: streaming gunzip of the real asset produces 581,447,680 bytes (555 MiB), a 3.4:1 ratio. A
   512 MiB expanded cap therefore refused the real toolchain outright - a bound that refuses the real artefact is a wall,
   not a bound. The caps are now 2 GiB expanded, a 10:1 compression-ratio ceiling checked while decompressing, and the
