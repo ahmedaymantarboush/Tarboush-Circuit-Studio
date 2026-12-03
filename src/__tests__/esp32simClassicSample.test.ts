@@ -92,4 +92,26 @@ d('classic ESP32 sample firmware from ESP32SIM_DIR (nothing committed)', () => {
     expect(pages()).toBeLessThanOrEqual(2048); // the declared build-level memory ceiling in pin.json
     console.log(`[measured, Linux, one run] classic hello sample: console ${out.length} chars (${JSON.stringify(perSrc)}) in 80M cycles; app printed Hello world: ${out.includes('Hello world!')}; final memory ${pages()} pages; esp32sim.wasm sha256 ${sha(rd('web/wasm/esp32sim.wasm'))}; ROM sha256 ${ROM_SHA}`);
   }, 60_000);
+  it('T5: the IDF image keeps its own clock: cpu_hz follows what the bootloader and app program', async () => {
+    const { emu } = await engine('esp32', TUPLE.flashMb);
+    emu.loadMerged!(rd(ROM), classicImage()); emu.boot(false);
+    const seen: number[] = [];
+    const rate = (): number => (typeof emu.cpuHz === 'function' ? emu.cpuHz() : emu.hz);
+    seen.push(rate());
+    const products: Array<{ hz: number; tpi: number }> = []; // per slice, only while the core executes (a sleeping core retires no instructions)
+    for (let i = 0; i < 400; i++) {
+      const c0 = emu.cycles(), n0 = emu.insns!(); emu.run(200_000);
+      const hz = rate(); if (hz !== seen[seen.length - 1]) seen.push(hz);
+      const dn = (emu.insns?.() ?? 0) - (n0 ?? 0); if (dn > 50_000) products.push({ hz, tpi: (emu.cycles() - c0) / dn });
+    }
+    console.log(`[measured, Linux, one run] classic hello clock sequence ${seen.join(' -> ')} Hz; ${products.length} busy slices, ticks/insn by rate: ${[...new Set(products.map((p) => p.hz))].map((hz) => { const t = products.filter((p) => p.hz === hz).map((p) => p.tpi); return `${hz}: ${(t.reduce((x, y) => x + y, 0) / t.length).toFixed(3)}`; }).join(', ')}`);
+    expect(seen[0]).toBe(40_000_000); // out of reset
+    expect(seen.length).toBeGreaterThan(1); // the image programmed the clock itself, nothing in our code overrode it
+    expect(products.length).toBeGreaterThan(5);
+    // Not asserted per slice: a real IDF image changes clocks mid-slice, waits on devices and sleeps, so ticks per instruction is
+    // only a clean 240e6/cpu_hz for the register-level blink (T1/T3). Here the claim is that the engine FOLLOWS the image: the clock
+    // moved off 40 MHz on its own, ended on a PLL rate, and no tick is ever priced slower than the live clock allows.
+    expect(seen[seen.length - 1]).toBeGreaterThan(40_000_000);
+    for (const p of products) expect((p.hz * p.tpi) / 240_000_000).toBeLessThan(1.1);
+  }, 90_000);
 });

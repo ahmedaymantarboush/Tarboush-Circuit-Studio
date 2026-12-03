@@ -132,6 +132,8 @@ export function buildBlink(chip, opts = {}) {
   // The macros are validated before anything is looked for on disk, so a bad value is refused without a toolchain present.
   const halfCycles = intIn('halfCycles', opts.halfCycles, 1_000, 1_000_000_000);
   const pinNumber = intIn('pin', opts.pin, 0, 31);
+  const pllSel = intIn('pllSel', opts.pllSel, 0, 2); // classic only: 0/1/2 = PLL 80/160/240 MHz; absent = leave the clock as the ROM left it
+  if (pllSel !== undefined && chip !== 'esp32') throw new Error('blink: pllSel is for the classic ESP32 only');
   const cacheDir = opts.cacheDir ?? process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
   // A caller may point at a compiler directory directly, but only deliberately: passing bin must not become a quiet way to
   // skip checkInstall, which is the one thing that ties the compiler we run to the archive the pin names.
@@ -151,6 +153,7 @@ export function buildBlink(chip, opts = {}) {
     ...c.defines.map((d) => `-D${d}`),
     ...(halfCycles ? [`-DBLINK_HALF_CYCLES=${halfCycles}`] : []),
     ...(pinNumber !== undefined ? [`-DBLINK_PIN=${pinNumber}`] : []),
+    ...(pllSel !== undefined ? [`-DBLINK_PLL_SEL=${pllSel}`] : []),
     '-o', elfPath, path.join(dir, 'start.S'), path.join(dir, 'blink.c'),
   ];
   execFileSync(gcc, args, { stdio: 'pipe', timeout: 60_000 });

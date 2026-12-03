@@ -32,7 +32,20 @@ static inline void w32(unsigned addr, unsigned v) { *(volatile unsigned *)addr =
  * emulated cycles; on silicon it is the CPU clock. */
 static inline unsigned ccount(void) { unsigned v; __asm__ volatile ("rsr %0, ccount" : "=r"(v)); return v; }
 
+#if defined(BLINK_PLL_SEL) && !defined(BLINK_CHIP_S3)
+/* Test-only (classic): switch the CPU to the PLL and pick 80/160/240 MHz (0/1/2) the way IDF's rtc_clk does, by writing
+ * RTC_CNTL_CLK_CONF SOC_CLK_SEL (bits 28:27 = 1) and DPORT_CPU_PER_CONF CPUPERIOD_SEL (bits 1:0). No lock wait is modeled. */
+static void set_pll(unsigned sel) {
+  volatile unsigned *clk = (volatile unsigned *)0x3FF48070u;
+  *clk = (*clk & ~(3u << 27)) | (1u << 27);
+  *(volatile unsigned *)0x3FF0003Cu = sel; /* a plain write: see the note in esp32simClockRate.test.ts about a read-modify-write of this register at sel 0 */
+}
+#endif
+
 __attribute__((noreturn)) void main(void) {
+#if defined(BLINK_PLL_SEL) && !defined(BLINK_CHIP_S3)
+  set_pll(BLINK_PLL_SEL);
+#endif
   w32(GPIO_ENABLE_W1TS, 1u << BLINK_PIN);
   w32(GPIO_OUT_W1TC, 1u << BLINK_PIN);          /* start low */
   unsigned next = ccount();

@@ -52,8 +52,8 @@ const cpuHz = (emu: any): number => (typeof emu.cpuHz === 'function' ? emu.cpuHz
 const refHz = (emu: any): number => (typeof emu.refHz === 'number' ? emu.refHz : REF_HZ);
 
 /** Boot the blink on one chip, let it settle into its delay loop, and measure over a window of it. */
-async function measure(chip: 'esp32s3' | 'esp32') {
-  const built = buildBlink(chip, { outDir: fs.mkdtempSync('/tmp/clock-test-'), halfCycles: HALF, pin: PIN });
+async function measure(chip: 'esp32s3' | 'esp32', pllSel?: number) {
+  const built = buildBlink(chip, { outDir: fs.mkdtempSync('/tmp/clock-test-'), halfCycles: HALF, pin: PIN, ...(pllSel !== undefined ? { pllSel } : {}) });
   const edges: Array<{ cycle: number }> = [];
   let emu: any;
   if (chip === 'esp32s3') {
@@ -100,5 +100,45 @@ d('the reported CPU clock is the clock the core runs at', () => {
     expect(ticksPerInsn).toBeLessThan(1.01);
     expect(gap / HALF).toBeGreaterThan(0.99);
     expect(gap / HALF).toBeLessThan(1.01);
+  }, 60_000);
+});
+
+d('the live clock follows the clock registers, and ticks keep their meaning', () => {
+  it('T3: a classic core is at 40 MHz out of reset and a PLL write moves cpu_hz, while ref ticks and ref_hz stay put', async () => {
+    const base = await measure('esp32');
+    expect(cpuHz(base.emu)).toBe(40_000_000);
+    const rows: string[] = [];
+    for (const [sel, mhz] of [[2, 240], [1, 160], [0, 80]] as const) {
+      const m = await measure('esp32', sel);
+      rows.push(`sel ${sel}: cpu_hz ${cpuHz(m.emu)}, ${m.ticksPerInsn.toFixed(4)} ticks/insn, gap ${m.gap.toFixed(0)}`);
+      expect(cpuHz(m.emu)).toBe(mhz * 1_000_000);
+      expect(refHz(m.emu)).toBe(REF_HZ); // the reference rate does not move with the clock
+      expect((cpuHz(m.emu) * m.ticksPerInsn) / REF_HZ).toBeGreaterThan(0.99);
+      expect((cpuHz(m.emu) * m.ticksPerInsn) / REF_HZ).toBeLessThan(1.01);
+      const emulatedS = m.gap / refHz(m.emu); // seconds from ticks divide by ref_hz, never cpu_hz
+      expect(emulatedS / (HALF / cpuHz(m.emu))).toBeGreaterThan(0.99);
+      expect(emulatedS / (HALF / cpuHz(m.emu))).toBeLessThan(1.01);
+    }
+    console.log(`[measured, Linux] classic PLL writes: ${rows.join(' | ')}`);
+  }, 120_000);
+
+  // KNOWN GAP, measured: calling boot() again on the SAME engine instance keeps the clock registers (240 MHz stays 240), so a
+  // second boot does not start from the 40 MHz reset state. it.fails keeps the desired assertion and turns red the day this is
+  // fixed, so it must then be flipped to a plain it. Whether the app ever re-boots one instance (rather than building a new one)
+  // is not established here.
+  it.fails('T6: booting the engine again returns the clock to its reset state, the same as the first boot', async () => {
+    const built = buildBlink('esp32', { outDir: fs.mkdtempSync('/tmp/clock-test-'), halfCycles: HALF, pin: PIN, pllSel: 2 });
+    const emu: any = await engine('esp32', 4);
+    const flash = new Uint8Array(4 * 1024 * 1024).fill(0xff);
+    flash.set(built.image, 0x1000);
+    emu.loadMerged!(rd(romRel!), flash); emu.observe(true); emu.boot!(false);
+    const first = cpuHz(emu);
+    emu.run(HALF * 2);
+    expect(cpuHz(emu)).toBe(240_000_000); // the firmware programmed the PLL
+    emu.boot!(false);
+    const second = cpuHz(emu);
+    console.log(`[measured, Linux] classic clock: first boot ${first} Hz, after the PLL write ${240_000_000}, after a second boot ${second}`);
+    expect(first).toBe(40_000_000);
+    expect(second).toBe(first);
   }, 60_000);
 });
