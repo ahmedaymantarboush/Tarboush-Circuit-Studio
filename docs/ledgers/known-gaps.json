@@ -1345,6 +1345,17 @@
       "evidence": "docs/notes/idf-build-ui.md",
       "nextStep": "Keep the warning; consider a version read that does not run a script.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-psram-not-simulated",
+      "area": "mcu-emulation",
+      "summary": "The engine path has no PSRAM on any chip, and the sdkconfig option that claims otherwise is inert. psramEnabled has no consumer anywhere in src: its only references are the checkbox (src/components/SdkConfigModal.tsx), the field on EspSdkConfig (src/types/circuit.ts) and the default (src/catalog/mcuCatalog.ts, true for every board whose kind contains 's3' or 'cam'). The engine's PSRAM size comes from the static kind tuple instead - src/simulation/esp32sim/engineKinds.ts has psramMb 0 for esp32-s3, for esp32-devkit-v1 and for the C3 - and the worker refuses any size that differs from the row (src/simulation/esp32sim/workerEntry.ts, 'PSRAM size does not match the kind'). So a project that needs PSRAM behaves as if the memory is not there, nothing names the option, and the option is on by default for every S3 board and saves with the project. The S3 module on the owner's board is an N16R8 with 8 MB octal PSRAM, which is exactly the case that fails silently.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "Wire psramEnabled to the kind's psramMb for the S3 (8 MB octal on N16R8) so the option means something, or remove the claim from the UI. Before wiring, check the octal addressing in the engine: which window the emulated PSRAM answers in and whether it must answer at the octal addresses rather than the quad ones, because a size that lies about its addressing is worse than no PSRAM. Then boot a PSRAM-init image on the S3 kind and read the serial, so the current symptom is pinned by measurement rather than by reading code. Close this row when the wiring lands and delete the pinning test that says the option is inert.",
+      "added": "2026-12-03"
     }
   ]
 }

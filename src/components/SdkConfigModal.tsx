@@ -120,6 +120,12 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
               <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} />
               CONFIG_SPIRAM_SUPPORT
             </label>
+            {/* Said here, where the checkbox is, because the setting saves with the project and does nothing yet: the engine
+                has no PSRAM on any chip. Gap: docs/ledgers/known-gaps.json mcu-psram-not-simulated. */}
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22, lineHeight: 1.35 }}>
+              Not simulated yet: the engine runs with no PSRAM on any chip, so this option changes nothing. Known gap{' '}
+              <code>mcu-psram-not-simulated</code>.
+            </div>
           </div>
 
           <button
