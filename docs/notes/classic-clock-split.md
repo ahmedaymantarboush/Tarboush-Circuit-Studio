@@ -53,4 +53,4 @@ at two code sizes (119 and 195 bytes)"; both are 7 and 3 bytes past a multiple o
 
 Scope: any image built by that function whose body length is a multiple of 16 failed to boot silently, on every chip it targets,
 and the user would see a board resetting in a loop at its reset clock. In this repo that is the test and sample blink builder; the
-test `the app image checksum byte sits after the body` pins lengths 32, 64 and 96 (multiples of 16) and others. Other callers of the function (scripts/dist.mjs, the psramWindow and unmappedFault tests) get the fix too; whether any of them had been hitting the bad length was not checked.
+test `the app image checksum byte sits after the body` pins lengths 32, 64 and 96 (multiples of 16) and others. Other callers (the psramWindow and unmappedFault probe builds) were measured by Security: bodies of 152 and 172 bytes, not multiples of 16, as are the blink builds at every other setting (148 and 212); only the classic PLL 0 blink (208) was, so no earlier result rested on a bad image. scripts/dist.mjs does not call appImage (its grep hit is the Electron AppImage file type).

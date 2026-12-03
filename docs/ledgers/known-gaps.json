@@ -1435,7 +1435,7 @@
       "severity": "medium",
       "status": "open",
       "owner": "desktop",
-      "evidence": "src/simulation/esp32sim/moduleAbi.ts",
+      "evidence": "docs/notes/classic-clock-split.md",
       "nextStep": "Trace the message from asyncRunner.fail() to the panel. Acceptance: a test that installs a module without the pinned exports and fails if the stale-engine text does not appear in what the user sees. Two pin changes landed on 2026-12-03, so a user who pulls develop without reinstalling hits this.",
       "added": "2026-12-03"
     },
@@ -1459,7 +1459,7 @@
       "closedReason": "Checksum byte now at len + 15 - (len % 16), identical to the old formula for every other length; src/__tests__/xtensaBlinkFirmware.test.ts pins body lengths that are multiples of 16 (32, 64, 96 bytes of data) and checks the last byte and that no data byte is overwritten. Mutation checked: with the old formula three of those tests fail.",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/classic-clock-split.md",
-      "nextStep": "None for this gap. Other callers of appImage(): scripts/dist.mjs and the psramWindow and unmappedFault tests; they get the fix too, but whether any of them had been hitting the bad length was not checked.",
+      "nextStep": "None for this gap. Callers of appImage(): the blink builder, and the psramWindow and unmappedFault probe builds. Security built every caller's image and computed body length mod 16: the psram and unmapped-fault probes are 152 and 172, blink at classic default and PLL 1 and 2 and S3 default are 148 and 212; only classic PLL 0 (208) was a multiple of 16, so no earlier result was built on a bad image. scripts/dist.mjs does not call appImage (its grep hit is the Electron AppImage file type).",
       "added": "2026-12-03"
     }
   ]
