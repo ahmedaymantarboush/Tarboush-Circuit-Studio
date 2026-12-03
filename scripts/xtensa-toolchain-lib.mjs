@@ -47,6 +47,9 @@ export function validatePin(pin, allowedHosts = ALLOWED_HOSTS) {
     if (typeof v !== 'string' || !v.trim()) throw new Error(`xtensa pin: ${field} is missing or empty`);
   }
   if (!HEX64.test(pin.sha256)) throw new Error(`xtensa pin: sha256 must be 64 lowercase hex characters, got "${pin.sha256}"`);
+  // The byte count is not decoration: it is the second value the publisher's checksum line has to agree with, so a pin
+  // without one would make that comparison skippable. Required, and a positive integer (the type, not a numeric string).
+  if (!Number.isInteger(pin.bytes) || pin.bytes <= 0) throw new Error(`xtensa pin: bytes must be a positive integer, got ${JSON.stringify(pin.bytes)}`);
   let url;
   try { url = new URL(pin.url); } catch { throw new Error(`xtensa pin: url is not a URL: "${pin.url}"`); }
   if (url.protocol !== 'https:') throw new Error(`xtensa pin: url must be https, got ${url.protocol}`);
@@ -739,7 +742,7 @@ export function checkPublisherChecksum(pin, checksumText) {
   if (sha256 !== String(pin.sha256).toLowerCase()) {
     throw new Error(`xtensa: the publisher checksum says ${sha256} for ${assetName} but the pin says ${pin.sha256}; refusing to use either`);
   }
-  if (pin.bytes !== undefined && bytes !== pin.bytes) {
+  if (bytes !== pin.bytes) {
     throw new Error(`xtensa: the publisher says ${bytes} bytes for ${assetName} but the pin says ${pin.bytes}; refusing to use either`);
   }
   return { sha256, bytes };

@@ -11,9 +11,9 @@ import zlib from 'node:zlib';
 const BODY = Buffer.from('pretend this is a 170 MB tarball');
 const SHA = createHash('sha256').update(BODY).digest('hex');
 const URL_OK = 'https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/xtensa.tar.gz';
-const pin = (over: Record<string, string> = {}) => ({
+const pin = (over: Record<string, unknown> = {}) => ({
   name: 'xtensa-esp-elf', version: 'test-only', url: URL_OK, sha256: SHA,
-  licence: 'GPL-3.0-with-GCC-exception', fetched: '2026-12-03', ...over,
+  licence: 'GPL-3.0-with-GCC-exception', fetched: '2026-12-03', bytes: BODY.length, ...over,
 });
 const sandbox = () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'xtensa-fetch-'));
@@ -52,7 +52,7 @@ describe('the whole chain', () => {
     const tarball = zlib.gzipSync(Buffer.concat([tarMember('d/f.txt', 'hello'), Buffer.alloc(1024, 0)]));
     const sha = createHash('sha256').update(tarball).digest('hex');
     const dest = path.join(cache, 'xtensa-esp-elf-16.2.0');
-    const out = await installToolchain(pin({ sha256: sha }), {
+    const out = await installToolchain(pin({ sha256: sha, bytes: tarball.length }), {
       destDir: dest, cacheDir: cache, repoRoot: repo,
       publisherChecksumText: `# xtensa.tar.gz: ${tarball.length} bytes\n${sha} *xtensa.tar.gz\n`,
       fetchImpl: fakeFetch({ [URL_OK]: { status: 200, body: tarball } }),

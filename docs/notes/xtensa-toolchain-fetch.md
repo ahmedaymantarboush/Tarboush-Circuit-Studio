@@ -92,7 +92,11 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
   `crosstool-NG-esp-16.2.0_20261109-checksum.sha256`, with a line per asset (`<digest> *<filename>`, plus a
   `# <filename>: <bytes> bytes` comment) - not a per-asset `.sha256`, which this release does not ship. The check reads
   our asset's own line, never the first line in the file, and compares both the digest and the declared byte count. If
-  the two disagree, the run stops; a second mirror is not tried.
+  the two disagree, the run stops; a second mirror is not tried. Both values are required, not optional: the pin must
+  carry `bytes` as a positive integer (`validatePin` refuses otherwise) and the publisher's line must carry a size
+  comment, so neither comparison can be skipped for want of a value. A fixture of the real file's four lines for our
+  asset is in `src/__tests__/fixtures/xtensa-publisher-checksum.sha256`, so a format change shows up in the gate rather
+  than at install time.
 
 ## How the ledger records this, and what keeps it honest
 
@@ -107,10 +111,16 @@ conditions, and a sixth is enforced here rather than promised:
 - `scripts/external-tool-shipping.mjs`, called from `check-ledgers.mjs`, refuses when anything under desktop
   `build.files` or `extraResources`, or inside a `dist` or `release` tree, references the cache directory or the tool's
   own files. That is the condition that keeps "downloaded to our server" from becoming "shipped to a user", and it is a
-  test, not a sentence.
+  test, not a sentence. It fails closed: a `desktop/package.json` that is missing, unparseable or has no `build` section
+  is an error, and so is a build config that has moved to `electron-builder.*` anywhere this scan does not read. The
+  markers include the cache's own name and `XTENSA_CACHE_DIR`, and `node_modules` inside a shipped tree is scanned,
+  because `extraResources` copies `../dist` wholesale. What it cannot see is stated rather than assumed
+  (`SHIPMENT_SCAN_GAPS`): it reads text files only, so binaries and asar archives are not opened, and a path assembled at
+  runtime from `os.homedir()` plus segments is missed today.
 - the entry cites the authority for its download. The class is not a general permission: the authority for this one is
-  Ahmed's own messages of 2026-12-02 at 06:09:59 and 06:10:48 EET, after he was told plainly what had already been
-  downloaded to our servers.
+  Ahmed's own messages of 2026-12-02 at 06:09:59 and 06:10:48 EET, paraphrased here, after he was told plainly what had
+  already been downloaded to our servers. The verbatim wording stays in the audit record; it is not committed, because
+  nobody has confirmed this repo is private.
 - the licence stays on the ledger, with its exception (GPL-3.0 WITH the GCC runtime exception), and a GPL tool stays out
   of any distributed artifact.
 

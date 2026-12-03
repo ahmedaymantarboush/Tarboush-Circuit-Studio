@@ -8,7 +8,7 @@ import type { TarMember, XtensaPin } from '../../scripts/xtensa-toolchain-lib.mj
 
 const PIN = {
   name: 'xtensa-esp-elf', version: 'test-only', url: 'https://github.com/espressif/crosstool-NG/releases/download/test-only/xtensa.tar.gz',
-  sha256: 'a'.repeat(64), licence: 'GPL-3.0-with-GCC-exception', fetched: '2026-12-03',
+  sha256: 'a'.repeat(64), licence: 'GPL-3.0-with-GCC-exception', fetched: '2026-12-03', bytes: 1234,
 };
 
 /** A ustar member: 512-byte header plus padded body. `link` makes it a symlink. */

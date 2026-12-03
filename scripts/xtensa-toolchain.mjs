@@ -36,7 +36,7 @@ export async function fetchPublisherSha256(pin, fetchImpl = globalThis.fetch) {
   if (sha256 !== pin.sha256) {
     throw new Error(`xtensa: the publisher checksum says ${sha256} but the pin says ${pin.sha256}; refusing to use either`);
   }
-  if (bytes !== null && bytes !== pin.bytes) {
+  if (bytes !== pin.bytes) {
     throw new Error(`xtensa: the publisher says ${bytes} bytes for ${assetName} but the pin says ${pin.bytes}; refusing`);
   }
   return { text, sha256, bytes };

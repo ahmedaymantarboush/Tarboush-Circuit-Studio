@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { validateKnownGaps } from './known-gaps.mjs';
 import { findDuplicateKeys } from './json-dupkeys.mjs';
-import { externalToolShipmentErrors } from './external-tool-shipping.mjs';
+import { externalToolShipmentErrors, SHIPMENT_SCAN_GAPS } from './external-tool-shipping.mjs';
 import { DEFAULT_CACHE_DIR } from './xtensa-toolchain.mjs';
 
 import { repoRoot as root } from './repo-root.mjs';
@@ -78,7 +78,8 @@ for (const e of src.entries ?? []) {
   if (!copyleft && !ALLOWED.includes(e.licence) && e.use !== 'idea-reference-only') err(`${where}: licence ${e.licence} not on the allowed list (${ALLOWED.join(', ')}); review it first`);
 }
 // nothing shipped may reach a downloaded external tool: this is the condition that keeps the class from being a hole
-for (const m of externalToolShipmentErrors({ root, entries: src.entries, cacheDirs: [DEFAULT_CACHE_DIR] })) err(m);
+for (const m of externalToolShipmentErrors({ root, entries: src.entries, cacheDirs: [DEFAULT_CACHE_DIR], markers: ['tars-toolchain', 'XTENSA_CACHE_DIR'] })) err(m);
+if ((src.entries ?? []).some((e) => e.use === 'external-tool')) console.log(`note: the external-tool shipping scan is ${SHIPMENT_SCAN_GAPS}`);
 
 // every runtime dependency must be in the ledger
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));

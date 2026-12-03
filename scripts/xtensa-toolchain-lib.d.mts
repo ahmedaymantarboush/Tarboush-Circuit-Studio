@@ -1,6 +1,6 @@
 // Types for xtensa-toolchain-lib.mjs, which the tests import directly (same shape as desktop-smoke-lib.d.mts).
 export interface XtensaPin {
-  name: string; version: string; url: string; sha256: string; licence: string; fetched: string;
+  name: string; version: string; url: string; sha256: string; licence: string; fetched: string; bytes: number;
 }
 export interface TarMember { path: string; type: string; link: string; size: number; mode: string; data: Uint8Array; copyFrom?: string; copyBytes?: number }
 export declare const ALLOWED_HOSTS: string[];
@@ -31,7 +31,7 @@ export declare function fetchToolchain(pin: XtensaPin, opts: { cacheDir: string;
 export declare function resolveThroughExisting(p: string): string;
 export declare function parseChecksumFile(text: string, assetName: string): { sha256: string; bytes: number };
 export declare function parseSha256File(text: string): string;
-export declare function checkPublisherChecksum(pin: XtensaPin & { bytes?: number }, checksumText: string): { sha256: string; bytes: number };
+export declare function checkPublisherChecksum(pin: XtensaPin, checksumText: string): { sha256: string; bytes: number };
 export declare function checkPublisherSha256(pinSha256: string, publisherText: string): true;
 export declare function installToolchain(pin: XtensaPin, opts: { destDir?: string; cacheDir: string; repoRoot?: string; publisherChecksumText?: string; checksumUrl?: string; timeoutMs?: number; stallMs?: number; fetchImpl?: (url: string, init?: unknown) => Promise<any>; maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): Promise<{ counts: { files: number; dirs: number; symlinks: number; hardlinks: number }; entries: number; expandedBytes: number; sha256: string }>;
 export declare function extractTar(entries: TarMember[], destDir: string, opts?: { repoRoot?: string; pinSha256: string }): { files: number; dirs: number; symlinks: number; hardlinks: number };

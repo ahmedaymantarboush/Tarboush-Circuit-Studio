@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { copiedRoot, removeRoot, runScript } from './helpers/repoFixture';
-import { DEFAULT_CACHE_DIR } from '../../scripts/xtensa-toolchain.mjs';
+import { DEFAULT_CACHE_DIR, PINS } from '../../scripts/xtensa-toolchain.mjs';
+import { externalToolShipmentErrors, SHIPMENT_SCAN_GAPS } from '../../scripts/external-tool-shipping.mjs';
 
 let root: string; let ledgerPath: string; let pristine: string;
 beforeAll(() => { root = copiedRoot(); ledgerPath = path.join(root, 'docs/ledgers/sources.json'); pristine = fs.readFileSync(ledgerPath, 'utf8'); });
@@ -85,6 +86,17 @@ describe('the external-tool class: the five conditions', () => {
     expect(r.stderr).toMatch(/build\.files packs .*toolchain cache directory/);
   });
 
+  it('check-ledgers hands the scan the cache name and its env var as markers too', () => {
+    const distDir = path.join(root, 'dist');
+    fs.mkdirSync(distDir, { recursive: true });
+    fs.writeFileSync(path.join(distDir, 'env.js'), 'const dir = process.env.XTENSA_CACHE_DIR;\n');
+    try {
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/dist\/env\.js references .*XTENSA_CACHE_DIR/);
+    } finally { fs.rmSync(distDir, { recursive: true, force: true }); }
+  });
+
   it('refuses a dist tree that references the cache or the archive', () => {
     const distDir = path.join(root, 'dist');
     fs.mkdirSync(distDir, { recursive: true });
@@ -94,5 +106,53 @@ describe('the external-tool class: the five conditions', () => {
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/dist\/bundle\.js references the toolchain cache directory/);
     } finally { fs.rmSync(distDir, { recursive: true, force: true }); }
+  });
+});
+
+describe('the shipping scan fails closed and cannot be walked around', () => {
+  const tool = { name: 'xtensa-esp-elf toolchain', use: 'external-tool', url: PINS['esp-16.2.0_20261109'].url };
+  const cache = '/home/someone/.cache/tars-toolchain';
+  const errs = (root: string) => externalToolShipmentErrors({ root, entries: [tool], cacheDirs: [cache], markers: ['tars-toolchain', 'XTENSA_CACHE_DIR'] }).join('\n');
+  const fresh = () => fs.mkdtempSync('/tmp/ship-root-');
+  const desktop = (root: string, body: string) => { fs.mkdirSync(path.join(root, 'desktop'), { recursive: true }); fs.writeFileSync(path.join(root, 'desktop/package.json'), body); };
+
+  it('a missing, unparseable or build-less desktop/package.json is an error, never a pass', () => {
+    const a = fresh();
+    expect(errs(a)).toMatch(/desktop\/package\.json is missing/);
+    const b = fresh(); desktop(b, '{ not json');
+    expect(errs(b)).toMatch(/cannot be parsed/);
+    const c = fresh(); desktop(c, JSON.stringify({ name: 'x' }));
+    expect(errs(c)).toMatch(/no "build" section/);
+  });
+
+  it('a build config sitting where this scan does not read it is an error', () => {
+    const root = fresh(); desktop(root, JSON.stringify({ name: 'x', build: { files: ['main.cjs'] } }));
+    fs.writeFileSync(path.join(root, 'desktop/electron-builder.yml'), 'files:\n  - ../dist\n');
+    expect(errs(root)).toMatch(/electron-builder\.yml/);
+    fs.rmSync(path.join(root, 'desktop/electron-builder.yml'));
+    fs.writeFileSync(path.join(root, 'electron-builder.config.cjs'), 'module.exports = {};\n');
+    expect(errs(root)).toMatch(/electron-builder\.config\.cjs/);
+  });
+
+  it('the cache name and its env var count as markers, and node_modules inside a shipped tree is scanned', () => {
+    const root = fresh(); desktop(root, JSON.stringify({ name: 'x', build: { files: ['main.cjs'] } }));
+    fs.mkdirSync(path.join(root, 'dist/node_modules/dep'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'dist/node_modules/dep/index.js'), "const d = path.join(os.homedir(), 'tars-toolchain');\n");
+    expect(errs(root)).toMatch(/dist\/node_modules\/dep\/index\.js references/);
+    fs.rmSync(path.join(root, 'dist'), { recursive: true, force: true });
+    fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'dist/env.js'), 'const dir = process.env.XTENSA_CACHE_DIR;\n');
+    expect(errs(root)).toMatch(/XTENSA_CACHE_DIR/);
+  });
+
+  it('says plainly what it does not read: binary files, asar archives, and a path assembled at runtime', () => {
+    expect(SHIPMENT_SCAN_GAPS).toMatch(/binary/);
+    expect(SHIPMENT_SCAN_GAPS).toMatch(/asar/);
+    expect(SHIPMENT_SCAN_GAPS).toMatch(/homedir|assembled at runtime/);
+    // and it really does not read them: an asar carrying the cache path passes, which is why the gap is stated
+    const root = fresh(); desktop(root, JSON.stringify({ name: 'x', build: { files: ['main.cjs'] } }));
+    fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'dist/app.asar'), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(cache)]));
+    expect(errs(root)).toBe('');
   });
 });
