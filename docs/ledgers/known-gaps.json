@@ -33,7 +33,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/pins/asyncPinRunner.mjs",
-      "nextStep": "Wire describeLatency into the monitor UI.",
+      "nextStep": "Apply pin drives inside the same solver step (a synchronous pin path or a one-step handshake) so the delay is bounded by the solver's own substep instead of a whole step. The monitor now reports the 20 ms figure (describeLatency in src/simulation/esp32sim/latency.ts, Pin latency row); that part is done.",
       "added": "2026-11-25"
     },
     {
@@ -1541,6 +1541,17 @@
       "summary": "The engine gate part trusts the cargo it is given. A wrapper that prints the expected number of 'test result' lines, a plausible total and the exact canary lines passes, because the gate reads cargo's text and cannot re-run the tests without the tool it is checking. The floor, minResultLines and canaries catch removed, renamed, filtered and emptied tests, not a forged tool. Decision 2026-12-04: no further in-repo check, because any check that reads the tool's own output can be forged by the same wrapper, and the only real fix is a runner the person trusts and does not edit (hosted CI), which the project rules out for now.",
       "evidence": "scripts/engine-cargo-test.mjs",
       "nextStep": "Revisit only if a trusted runner is allowed: run the same part there and compare the counts it prints with engines/esp32sim/gate-canaries.json. Until then the limit stays stated in docs/LOCAL-CI.md."
+    },
+    {
+      "id": "gate-bridge-hardening-wall-clock-flake",
+      "area": "gate",
+      "summary": "src/__tests__/bridgeHardening.test.ts ('a header trickled one byte per half-timeout still dies at its one clock') races a wall clock against a trickled byte stream and once exited the unit-1 shard non-zero on an unhandled ECONNRESET with every test passing (4785 passed, 0 failed, on an earlier, superseded sha of the pin-latency branch, load about 1.8 on a single core). It has not reproduced in seven attempts: three runs of the file alone on an idle box, three under deliberate load of 1.6-1.9 on one core, and a full idle unit-1 shard. No retry was added to the gate, because a retry would hide the next real failure behind the same green; the fix belongs in the test.",
+      "severity": "low",
+      "status": "open",
+      "owner": "qa",
+      "evidence": "docs/LOCAL-CI.md",
+      "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is.",
+      "added": "2026-12-03"
     }
   ]
 }
