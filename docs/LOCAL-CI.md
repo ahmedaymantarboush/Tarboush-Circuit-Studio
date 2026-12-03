@@ -45,7 +45,7 @@ npm run gate:unit-2    second half of the unit tests
 npm run gate:engine    the engine's own Rust tests (cargo test), one step per crate: esp-periph, esp32s3, esp32c3, esp32
 ```
 
-The engine part runs on the pinned engine commit with every patch in `engines/esp32sim/pin.json` applied, in a temporary checkout; it fails (never skips) when cargo or the engine checkout is missing. The first build of each crate is slow and is cached in `.cache/engine-test-target`.
+The engine part covers the four named crates only (esp-periph, esp32s3, esp32c3, esp32), not the whole engine workspace. It counts the tests cargo reports and fails on zero, on no result line, on a failure, on a count below a per-crate floor, or when a named canary test is missing from the output (floors and canaries: `engines/esp32sim/gate-canaries.json`). It runs on the pinned engine commit with every patch in `engines/esp32sim/pin.json` applied, in a temporary checkout; it fails (never skips) when cargo or the engine checkout is missing. The first build of each crate is slow and is cached in `.cache/engine-test-target`.
 
 A part prints `GATE PART PASSED: <part>`. Only the full `npm run gate` prints `GATE PASSED`. Land only when all four parts (or the full gate) are green on the same commit.
 

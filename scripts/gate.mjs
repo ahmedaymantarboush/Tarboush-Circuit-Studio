@@ -23,6 +23,7 @@ const only = onlyArg ? onlyArg.slice('--only='.length) : undefined;
 let steps;
 try { steps = buildSteps({ fast, only }); } catch (e) { console.error(e.message); process.exit(2); }
 
+if (steps.length === 0) { console.error('gate: this selection has no steps, which would pass without running anything'); process.exit(2); }
 const results = [];
 for (const [name, cmd, args] of steps) {
   console.log(`\n=== gate: ${name} ===`);

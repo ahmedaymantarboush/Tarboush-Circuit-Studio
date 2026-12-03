@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realRoot } from './helpers/repoFixture';
@@ -48,5 +50,34 @@ describe('gate plan: the full gate and its parts', () => {
   it('an unknown part is refused with exit code 2 and runs nothing', () => {
     const r = spawnSync(process.execPath, ['scripts/gate.mjs', '--only=bogus'], { cwd: realRoot, encoding: 'utf8' });
     expect(r.status).toBe(2); expect(r.stderr).toMatch(/unknown gate part/i); expect(r.stdout).not.toContain('=== gate:');
+  });
+  describe('the engine script checks that tests ran, not only cargo\'s exit code', () => {
+    const engineDir = process.env.ESP32SIM_DIR || path.join(realRoot, '.cache/esp32sim-src');
+    const have = fs.existsSync(path.join(engineDir, '.git'));
+    const shim = (body: string) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cargo-shim-'));
+      fs.writeFileSync(path.join(dir, 'cargo'), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo cargo 1.0.0; exit 0; fi\n${body}\n`, { mode: 0o755 });
+      return dir;
+    };
+    const runWith = (dir: string) => spawnSync(process.execPath, ['scripts/engine-cargo-test.mjs', 'esp32c3'], { cwd: realRoot, encoding: 'utf8', env: { ...process.env, ESP32SIM_DIR: engineDir, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+    const t = it.skipIf(!have && !process.env.ESP32SIM_REQUIRED);
+    t('a cargo that prints nothing and exits 0 fails', () => {
+      const dir = shim('exit 0'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
+      expect(r.status).toBe(1); expect(r.stderr).toMatch(/no "test result" line/);
+    });
+    t('a cargo that reports zero tests and exits 0 fails', () => {
+      const dir = shim('echo "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
+      expect(r.status).toBe(1); expect(r.stderr).toMatch(/zero tests passed/);
+    });
+    t('a plausible count with a canary test missing fails and names the missing test', () => {
+      const dir = shim('echo "test some::other_test ... ok"; echo "test result: ok. 104 passed; 0 failed; 0 ignored"'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
+      expect(r.status).toBe(1); expect(r.stderr).toMatch(/canary test\(s\) did not run and pass: bus::tests::fetch_ahead_is_fetch_without_its_fault_records/);
+    });
+    t('a count below the floor fails and a reported failure fails', () => {
+      let dir = shim('echo "test result: ok. 3 passed; 0 failed; 0 ignored"'); let r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
+      expect(r.status).toBe(1); expect(r.stderr).toMatch(/below the floor/);
+      dir = shim('echo "test result: FAILED. 100 passed; 1 failed; 0 ignored"'); r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
+      expect(r.status).toBe(1);
+    });
   });
 });

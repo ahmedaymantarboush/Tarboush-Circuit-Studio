@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validatePin } from './esp32sim-lib.mjs';
+import { checkPatches, validatePin } from './esp32sim-lib.mjs';
 import { ENGINE_CRATES } from './gate-plan.mjs';
 
 
@@ -26,20 +26,45 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (probe.error || probe.status !== 0) fail('cargo is not available. The gate needs the Rust toolchain (rustup, wasm32-unknown-unknown, git); see docs/LOCAL-CI.md.');
   const pinText = fs.readFileSync(path.join(repo, 'engines/esp32sim/pin.json'), 'utf8');
   const pin = validatePin(JSON.parse(pinText));
-  const git = (args, cwd) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8' }); if (r.status !== 0) fail(`git ${args.join(' ')} failed: ${String(r.stderr).trim().split('\n').slice(0, 3).join(' | ')}`); };
+  // a patch edited without updating its recorded sha256 must not be tested as if it were the pinned one
+  const problems = checkPatches(pin, path.join(repo, 'engines/esp32sim'));
+  if (problems.length) fail(`engine pin does not match its patches: ${problems.join('; ')}`);
+  const git = (args, cwd) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 }); if (r.status !== 0) fail(`git ${args.join(' ')} failed: ${String(r.stderr).trim().split('\n').slice(0, 3).join(' | ')}`); return r.stdout; };
   // one patched checkout per pin content, reused by the four crate steps and by later runs
   const key = crypto.createHash('sha256').update(pinText).update(pin.patches.map((p) => fs.readFileSync(path.join(repo, 'engines/esp32sim', p.file))).join('\0')).digest('hex').slice(0, 12);
   const wt = path.join(os.tmpdir(), `tars-engine-tests-${key}`);
-  if (!fs.existsSync(path.join(wt, '.patched'))) {
-    fs.rmSync(wt, { recursive: true, force: true });
+  const marker = `${wt}.state`;
+  // what the checkout must look like: the pinned commit plus exactly the patches, nothing else
+  const fingerprint = () => `${git(['rev-parse', 'HEAD'], wt).trim()}\n${crypto.createHash('sha256').update(git(['status', '--porcelain=v1', '-uall'], wt)).update(git(['diff', 'HEAD', '--binary'], wt)).digest('hex')}`;
+  const reusable = fs.existsSync(wt) && fs.existsSync(marker) && (() => { try { const f = fingerprint(); return f.split('\n')[0] === pin.commit && f === fs.readFileSync(marker, 'utf8'); } catch { return false; } })();
+  if (!reusable) {
+    fs.rmSync(wt, { recursive: true, force: true }); fs.rmSync(marker, { force: true });
     spawnSync('git', ['worktree', 'prune'], { cwd: engine });
     git(['worktree', 'add', '-f', '--detach', wt, pin.commit], engine);
     for (const p of pin.patches) git(['apply', '--whitespace=nowarn', path.join(repo, 'engines/esp32sim', p.file)], wt);
-    fs.writeFileSync(path.join(wt, '.patched'), `${pin.patches.length} patches\n`);
+    fs.writeFileSync(marker, fingerprint());
   }
-  console.log(`engine tests: ${crate} on ${pin.commit.slice(0, 12)} + ${pin.patches.length} patch(es) (${pin.patches.map((p) => p.file.slice(0, 4)).join(' ')})`);
+  console.log(`engine tests: ${crate} on ${pin.commit.slice(0, 12)} + ${pin.patches.length} patch(es) (${pin.patches.map((p) => path.basename(p.file).slice(0, 4)).join(' ')})`);
   const target = path.join(repo, '.cache/engine-test-target');
-  const r = spawnSync('cargo', ['test', '-p', crate], { cwd: wt, stdio: 'inherit', env: { ...process.env, CARGO_TARGET_DIR: target } });
+  const r = spawnSync('cargo', ['test', '-p', crate], { cwd: wt, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, CARGO_TARGET_DIR: target } });
   if (r.error) fail(`cargo did not run: ${r.error.message}`);
-  process.exit(r.status === 0 ? 0 : 1);
+  process.stdout.write(r.stdout ?? ''); process.stderr.write(r.stderr ?? '');
+  if (r.status !== 0) process.exit(1);
+  // an exit code is not evidence that tests ran: a shim, a filtered crate or an empty run also exits 0. Count what cargo reports.
+  const lines = `${r.stdout}\n${r.stderr}`.split('\n').filter((l) => /^test result: /.test(l));
+  let passed = 0; let failed = 0;
+  for (const l of lines) { const m = /^test result: (\w+)\. (\d+) passed; (\d+) failed/.exec(l); if (!m) fail(`unreadable result line: ${l}`); passed += Number(m[2]); failed += Number(m[3]); if (m[1] !== 'ok') failed += 1; }
+  if (!lines.length) fail(`${crate}: cargo printed no "test result" line, so no test ran`);
+  if (failed > 0) fail(`${crate}: ${failed} failed`);
+  if (passed === 0) fail(`${crate}: zero tests passed`);
+  // floors and canary test names live in engines/esp32sim/gate-canaries.json, where a reviewer can see them
+  const spec = JSON.parse(fs.readFileSync(path.join(repo, 'engines/esp32sim/gate-canaries.json'), 'utf8')).crates?.[crate];
+  if (!spec) fail(`no floor or canaries for ${crate} in engines/esp32sim/gate-canaries.json`);
+  const floor = spec.floor;
+  if (passed < floor) fail(`${crate}: only ${passed} tests passed, below the floor of ${floor} (today: ${spec.today}). Tests were removed or filtered.`);
+  const out = new Set(`${r.stdout}\n${r.stderr}`.split('\n').map((l) => l.trim()));
+  const missing = spec.canaries.filter((n) => !out.has(`test ${n} ... ok`));
+  if (missing.length) fail(`${crate}: canary test(s) did not run and pass: ${missing.join(', ')}. A test was removed, renamed or skipped; update engines/esp32sim/gate-canaries.json only on purpose.`);
+  console.log(`engine tests: ${crate}: ${passed} passed across ${lines.length} test binaries (floor ${floor})`);
+  process.exit(0);
 }
