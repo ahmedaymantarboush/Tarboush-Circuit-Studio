@@ -55,7 +55,7 @@ It needs a display, so on a headless Linux box run it under xvfb:
 
 It exits 0 when all cases pass. It is not part of `npm run gate` (Electron is not a repo dependency).
 
-Recorded result (Electron 45.5.0, Chromium fake devices, Linux under xvfb, `--no-sandbox`):
+Recorded result (Electron 45.6.0, re-run 2026-12-03; Chromium fake devices, Linux under xvfb, `--no-sandbox`):
 
     PASS  no consent: video denied
     PASS  video consent: audio denied
