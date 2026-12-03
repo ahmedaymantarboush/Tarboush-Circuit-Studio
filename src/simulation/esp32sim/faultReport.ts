@@ -7,8 +7,9 @@
 
 /** The engine's cause codes. 1 to 3 are bus faults, in the bus `Fault` order: unmapped, prohibited, misaligned. 4 to 6 are the
  *  PSRAM command model owning up to an answer that is the model's, not a part's: 4 a command it does not implement (a read
- *  gets 0xff), 5 an access outside the array, 6 a command used before any reset or mode-register write. */
-export const FAULT_CAUSES = [1, 2, 3, 4, 5, 6] as const;
+ *  gets 0xff), 5 an access outside the array, 6 a command used before any reset or mode-register write, 7 the classic ESP32
+ *  quad PSRAM adapter answering 0xff for a transaction it does not implement (the board keeps running). */
+export const FAULT_CAUSES = [1, 2, 3, 4, 5, 6, 7] as const;
 export type FaultCause = (typeof FAULT_CAUSES)[number];
 
 export interface EngineFault {
@@ -19,10 +20,10 @@ export interface EngineFault {
   cause: FaultCause;
 }
 
-/** Whether a surfaced cause stops the board. Every one does except 6: after cause 6 the model still answers correctly for what
+/** Whether a surfaced cause stops the board. Every one does except 6 and 7: after cause 6 the model still answers correctly for what
  *  it implements, so the board runs on and the line says so. Causes 4 and 5 stop it: the firmware would carry on with a value
  *  the model made up (0xff) or after a write the model refused. */
-export const faultStops = (cause: FaultCause): boolean => cause !== 6;
+export const faultStops = (cause: FaultCause): boolean => cause !== 6 && cause !== 7;
 
 export const isFaultCause = (v: unknown): v is FaultCause => typeof v === 'number' && (FAULT_CAUSES as readonly number[]).includes(v);
 
@@ -44,6 +45,7 @@ export function faultReason(cause: FaultCause): string {
     case 3: return 'the address is not aligned for that access width';
     case 4: return 'the PSRAM command is not implemented by this model, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
     case 5: return 'the access is outside the PSRAM array; it is refused, and any bytes read past the end got 0xff, the model\'s answer and not a measurement';
+    case 7: return 'the classic ESP32 PSRAM adapter does not implement that transaction, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
     case 6: return 'PSRAM was used before any reset or mode-register write, which a real driver always sends first; this model answers anyway, and what the part does without them is not known';
   }
 }

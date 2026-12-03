@@ -66,7 +66,9 @@ describe('every cause the engine can report has a reason, and a line that says w
     expect(faultReason(4)).toMatch(/model's answer and not a measurement/);
     expect(faultReason(5)).toMatch(/model's answer and not a measurement/);
     expect(faultLine({ addr: 0x200000, write: true, cause: 5 })).toContain('PSRAM offset 0x00200000');
+    expect(faultReason(7)).toMatch(/model's answer and not a measurement/);
     expect(faultStops(6)).toBe(false);
+    expect(faultStops(7)).toBe(false);
     expect(faultStops(4) && faultStops(5)).toBe(true);
   });
 });
@@ -103,7 +105,7 @@ describe('the fault line', () => {
   });
   it('refuses a cause the engine does not define instead of wording it', () => {
     expect(checkFault({ addr: 0x1000, write: true, cause: 0 })).toBeNull();
-    expect(checkFault({ addr: 0x1000, write: true, cause: 7 })).toBeNull();
+    expect(checkFault({ addr: 0x1000, write: true, cause: 8 })).toBeNull();
     expect(checkFault({ addr: 0x1000, write: 'yes', cause: 1 })).toBeNull();
     expect(checkFault({ addr: -1, write: true, cause: 1 })).toBeNull();
     expect(checkFault(null)).toBeNull();
