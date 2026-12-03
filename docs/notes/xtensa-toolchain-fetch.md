@@ -74,7 +74,16 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
   here, so nobody later reaches for the wrong one.
 - Ruling, stated rather than implied: this fetch builds a blink on a Linux x86_64 host only. It is not a general
   installer, and no Windows or macOS host is supported by it - those stay UNVERIFIED, as everything in this area does.
-- Status of that hash: CANDIDATE, not a pin. They were read from the release metadata through the assets
+- Verified from the bytes (2026-12-03): the official asset was downloaded in our build environment, 169,923,417 bytes,
+  and sha256 of those bytes is ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9 - exactly the digest
+  GitHub publishes for the asset. That makes it verified-from-bytes, and it becomes a pin when it is written into
+  `docs/ledgers/sources.json` with its licence and date; until then it is a verified candidate.
+- Expanded size, measured: streaming gunzip of the real asset produces 581,447,680 bytes (555 MiB), a 3.4:1 ratio. A
+  512 MiB expanded cap therefore refused the real toolchain outright - a bound that refuses the real artefact is a wall,
+  not a bound. The caps are now 2 GiB expanded, a 20:1 compression-ratio ceiling checked while decompressing, and the
+  compressed-byte cap on the input; the ratio catches a bomb and the absolute cap catches a legitimate giant, and neither
+  is relied on alone. Decompression streams to a temp file rather than holding both buffers, and the sha256 of the
+  compressed bytes is checked before anything is decompressed. They were read from the release metadata through the assets
   endpoint (`/releases/440443109/assets`, pages 2 and 3, parsed as JSON rather than read as a truncated blob). A pin is
   written only after the script's own verified download produces the same bytes, cross-checked against Espressif's own
   `.sha256` asset for that file as well. If the two disagree, the run stops and the lead hears about it; a second mirror

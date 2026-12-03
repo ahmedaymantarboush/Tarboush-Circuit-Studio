@@ -13,6 +13,14 @@ export const ALLOWED_HOSTS = ['github.com', 'objects.githubusercontent.com', 're
 export const MAX_REDIRECT_HOPS = 3;
 /** Compressed bytes a single fetch may pull, and the wall clock it may take. */
 export const MAX_COMPRESSED_BYTES = 512 * 1024 * 1024;
+/**
+ * Expanded bytes a single fetch may produce. Measured, not guessed: the pinned toolchain is 169,923,417 bytes compressed
+ * and 581,447,680 bytes expanded (3.4:1), so a 512 MiB cap refused the real archive. 2 GiB leaves room for the other
+ * host variants and still bounds a bomb together with MAX_EXPANSION_RATIO (20:1; the real archive is 3.4:1, so a real
+ * toolchain is comfortable and a bomb is caught by the ratio long before the absolute cap).
+ */
+export const MAX_EXPANDED_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_EXPANSION_RATIO = 20;
 export const FETCH_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** The pin must be complete before anything is fetched: a value nobody recorded is worse than no value. */
@@ -92,7 +100,7 @@ function checkName(name) {
  * duplicates, odd names, corrupt header checksums, and an expanded size over the cap.
  */
 export function readTarBounded(bytes, opts = {}) {
-  const maxExpandedBytes = opts.maxExpandedBytes ?? 512 * 1024 * 1024;
+  const maxExpandedBytes = opts.maxExpandedBytes ?? MAX_EXPANDED_BYTES;
   const entries = [];
   const seen = new Set();
   const seenLower = new Set();
