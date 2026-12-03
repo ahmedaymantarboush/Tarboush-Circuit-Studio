@@ -46,7 +46,7 @@ export function faultReason(cause: FaultCause): string {
     case 4: return 'the PSRAM command is not implemented by this model, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
     case 5: return 'the access is outside the PSRAM array; it is refused, and any bytes read past the end got 0xff, the model\'s answer and not a measurement';
     case 7: return 'the classic ESP32 PSRAM adapter does not implement that transaction, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
-    case 6: return 'PSRAM was used before any reset or mode-register write, which a real driver always sends first; this model answers anyway, and what the part does without them is not known';
+    case 6: return 'PSRAM was used before any reset or mode-register write; the model answers anyway, and what a real part does then is not known';
   }
 }
 
@@ -76,9 +76,10 @@ export function faultLine(f: EngineFault): string {
   const what = f.write ? 'wrote to' : 'read from';
   if (psramCause(f.cause)) {
     // For the PSRAM causes the address is a PSRAM offset (cause 5), or the command word (4, 6): not a CPU bus address.
-    const where = f.cause === 5 ? `PSRAM offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)}`;
+    const dir = f.write ? 'write' : 'read';
+    const where = f.cause === 5 ? `PSRAM ${dir} at PSRAM offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir})`;
     const end = faultStops(f.cause) ? 'the board stopped there.' : 'the board is still running.';
-    return `esp32sim: PSRAM ${f.write ? 'write' : 'read'} at ${where}: ${faultReason(f.cause)}; ${end}\n`;
+    return `esp32sim: ${where}: ${faultReason(f.cause)}; ${end}\n`;
   }
   const lead = f.cause === 1 && isCacheWindow(f.addr) ? 'cache error: ' : '';
   return `esp32sim: ${lead}the CPU ${what} ${hex8(f.addr)}, where ${faultReasonAt(f)}; the board stopped there.\n`;
