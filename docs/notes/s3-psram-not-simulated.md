@@ -47,8 +47,10 @@ GPIO4 is driven high by the probe immediately after the store, so a run that tra
 that reads something else. The second and third lines are the trap case: without a mapping the store itself does not come
 back.
 
-The second line is the one that matters: the window answers only after firmware maps it, which is what the chip does, so a
-program that works here can work on the board. The third says the sdkconfig switch really reaches the engine.
+The second line is the one that matters, and it claims less than it first looks: a program that skips the MMU mapping cannot
+pass here, which is what the chip enforces. It does not follow that a program which passes here would run on the board - a
+driver that never configures the PSRAM part over SPI passes here and would fail on silicon, because that path is not
+simulated. The third line says the sdkconfig switch really reaches the engine.
 
 ## What is still not modelled (ledger `psram-partially-modelled`)
 
@@ -69,8 +71,9 @@ program that works here can work on the board. The third says the sdkconfig swit
 ## What the UI says now
 
 The sdkconfig modal carries a line beside the checkbox, not a tooltip: "Simulated on the ESP32-S3: 8 MB in the cache window
-at 0x3C000000, reachable once firmware maps it with an MMU entry; untick to run the board with none. Fixed per chip, other
-chips still run with none, and PSRAM over the SPI peripheral is not simulated. Known gap `psram-partially-modelled`."
+at 0x3C000000, reachable once firmware maps it with an MMU entry; untick to run the board with none. Every ESP32-S3 board
+gets 8 MB here, including modules with none or 2 MB, other chips still run with none, and PSRAM over the SPI peripheral is
+not simulated. Known gap `psram-partially-modelled`."
 
 `src/__tests__/sdkPsramClaim.test.ts` holds that line to the ledger: the closed row must record the measurement above, the
 row the modal names must be open, the S3 tuple must carry 8 MB, and the chips without PSRAM must still carry none.

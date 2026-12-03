@@ -57,6 +57,7 @@ d('the S3 PSRAM window', () => {
     expect(r.state.oe).toBe(true);
     expect(r.state.out).toBe(true);
     expect(r.store.out, 'the store to the mapped window returns').toBe(true);
+    expect(r.stopped, 'the run does not stop').toBe('');
     console.log(`[measured, Linux] S3 with 8 MB PSRAM and MMU entry 0 = 0x8000: the store returned and the word written to 0x3C000000 read back (gpio2 high, gpio4 high)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
   }, 60_000);
 
@@ -65,6 +66,9 @@ d('the S3 PSRAM window', () => {
     expect(r.state.oe).toBe(true);
     expect(r.state.out).toBe(false);
     expect(r.store.out, 'with no MMU entry the store itself does not return').toBe(false);
+    // The store faults and the core takes the load/store exception, yet nothing turns it into a stop: that is the limit the
+    // ledger row records, and this is what pins it.
+    expect(r.stopped, 'a faulted store does not stop the run').toBe('');
     console.log(`[measured, Linux] S3 with 8 MB PSRAM and NO MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
   }, 60_000);
 
@@ -73,6 +77,7 @@ d('the S3 PSRAM window', () => {
     expect(r.state.oe).toBe(true);
     expect(r.state.out).toBe(false);
     expect(r.store.out, 'with psramMb 0 the store does not return').toBe(false);
+    expect(r.stopped, 'a faulted store does not stop the run').toBe('');
     console.log(`[measured, Linux] S3 with psramMb 0 and the same MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
   }, 60_000);
 });

@@ -32,6 +32,7 @@ describe('the PSRAM option says what it does', () => {
     expect(html).toContain('CONFIG_SPIRAM_SUPPORT');
     expect(html).toContain('0x3C000000');
     expect(html).toContain('8 MB');
+    expect(html).toContain('including modules with none or 2 MB');
     expect(html).toContain('psram-partially-modelled');
     // The old line claimed the engine had no PSRAM at all. If it comes back, the wiring went away with it.
     expect(html).not.toMatch(/Not simulated yet/);
