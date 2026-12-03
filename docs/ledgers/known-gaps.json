@@ -88,7 +88,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/rust-blink-check.mjs",
-      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic. Conditions from a Security ruling of 2026-12-03 (relayed by the main agent, Security to confirm on review): download to our build environment only; official Espressif artifacts only (xtensa-esp-elf releases or dl.espressif.com), no mirrors or distro packages; exact version pinned and the SHA-256 of the archive recorded in docs/ledgers/sources.json, checked against the publisher checksum and the downloaded bytes before extraction (mismatch: stop and delete); no curl-pipe-sh installers; extraction rejects absolute paths, .. and escaping symlinks; unprivileged, cache dir outside the repo; compile with no network and only our sources; the toolchain is never shipped in the desktop app or any artifact; a compiled blink blob may be committed only with its source, build command and hash. This does not extend to a user's machine. Security reviews the branch that adds the fetch script.",
+      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic. Conditions from the Security ruling of 2026-12-03, confirmed: download to our build environment only; official Espressif artifacts only (xtensa-esp-elf releases or dl.espressif.com), no mirrors or distro packages; exact version pinned and the SHA-256 of the archive recorded in docs/ledgers/sources.json, checked against the publisher checksum and the downloaded bytes before extraction (mismatch: stop and delete); no curl-pipe-sh installers; extraction rejects absolute paths, .. and escaping symlinks; unprivileged, cache dir outside the repo; compile with no network and only our sources; the toolchain is never shipped in the desktop app or any artifact; a compiled blink blob may be committed only with its source, build command and hash. This does not extend to a user's machine. Security reviews the branch that adds the fetch script.",
       "added": "2026-11-25"
     },
     {
@@ -128,12 +128,12 @@
     {
       "id": "security-electron-checklist-open",
       "area": "security",
-      "summary": "Electron checklist items not done in the spike app: session permission handler, fuses, Electron version currency (^33 pinned, not checked).",
+      "summary": "Electron hardening left open in the desktop app: (1) the pin is 45.5.0 and the registry latest is 45.6.0 (checked 2026-12-03 with npm view); Electron supports only the newest minor of its three newest majors; (2) no Electron fuses are flipped anywhere (nothing in desktop/ or its build config). Done and no longer open: the session permission handler (desktop/security.cjs hardenSession sets both the request and the check handler with an app-origin allowlist, media needs one kind plus a single-use consent, everything else is denied; main.cjs also sets contextIsolation, sandbox, no nodeIntegration, webSecurity, no insecure content, and locks will-navigate, will-redirect, webview and window.open). That covers session.defaultSession only, so any future partition needs the same call. Source for the open and done items: Security review of 2026-12-03 against develop 1775a179, checked here against desktop/security.cjs, desktop/main.cjs, desktop/package.json and npm view.",
       "severity": "medium",
       "status": "open",
       "owner": "security",
-      "evidence": "docs/notes/mcu-esp32-docs-study.md",
-      "nextStep": "Security review of spikes/esp32sim/worker (ipc-guard commits 0f834d3, ab40780 are the first fixes).",
+      "evidence": "desktop/security.cjs",
+      "nextStep": "Bump the exact pin (no caret), regenerate the lock, rerun desktop:smoke, and recheck the version at each release. Before any distributed build set these fuses: RunAsNode off, EnableNodeOptionsEnvironmentVariable off, EnableNodeCliInspectArguments off, EnableCookieEncryption on, EnableEmbeddedAsarIntegrityValidation on, OnlyLoadAppFromAsar on (check the extraResources layout still works), GrantFileProtocolExtraPrivileges off (test the file:// fallback first). Flip fuses BEFORE the ad-hoc signing in adhocSign.cjs (afterPack) or the macOS signature breaks. Add a test that reads the fuse wire state of the packed binary; keep this row open until that test exists.",
       "added": "2026-11-25"
     },
     {
@@ -658,7 +658,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing. Security ruling of 2026-12-03 (relayed by the main agent, Security to confirm on review): the first branch opens no sockets (policy and test double only, no dns/net/http/tls/dgram import in non-test code); disabled by a compile-time false that is not in the packaged build, with a test that the broker is unreachable from renderer, worker and packaged entry; tests fail first for loopback, link-local, private, ULA and metadata denial in IPv4, IPv6 and v4-mapped forms, DNS resolved once with the connection pinned, redirects revalidated per hop, a per-session allowlist set by a main-process consent prompt, scheme and port allowlist, caps on bytes, time, connections and concurrency, no secrets in errors, an audit log; main process only.",
+      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing. Security ruling of 2026-12-03, confirmed: the first branch opens no sockets (policy and test double only, no dns/net/http/tls/dgram import in non-test code); disabled by a compile-time false that is not in the packaged build, with a test that the broker is unreachable from renderer, worker and packaged entry; tests fail first for loopback, link-local, private, ULA and metadata denial in IPv4, IPv6 and v4-mapped forms, DNS resolved once with the connection pinned, redirects revalidated per hop, a per-session allowlist set by a main-process consent prompt, scheme and port allowlist, caps on bytes, time, connections and concurrency, no secrets in errors, an audit log; main process only.",
       "added": "2026-11-29"
     },
     {
@@ -1268,6 +1268,17 @@
       "evidence": "docs/notes/i2c-pad-edges.md",
       "nextStep": "Multi-master arbitration and 10-bit addressing if a brief asks for them; play edges into the solver or a logic-analyzer view; esp32sim engine-path I2C stays under xtensa-bus-parts-no-answer. Unit matrix in src/__tests__/esp32simI2cPad.test.ts, engine-level coverage in src/__tests__/i2cPadRuntime.test.ts.",
       "added": "2026-12-02"
+    },
+    {
+      "id": "desktop-packaged-rom-policy-not-shipped",
+      "area": "desktop-security",
+      "summary": "In a packaged app main.cjs reads engines/esp32sim/pin.json from process.resourcesPath/engines for romPolicy, but package.json extraResources does not ship engines/, so romPolicy is undefined and the ROM handler refuses with 'not configured'. That fails closed (secure), but the packaged S3 ROM path will not work. netConsent.cjs and netGrants.cjs are also not in build.files; harmless until main requires them. Source: Security review of 2026-12-03, checked against desktop/main.cjs and desktop/package.json.",
+      "severity": "low",
+      "status": "open",
+      "owner": "security",
+      "evidence": "desktop/package.json",
+      "nextStep": "Add an extraResources entry for engines/esp32sim/pin.json when real ROM use is wired, and add netConsent.cjs and netGrants.cjs to build.files when they get wired, with a packaging test that walks main.cjs's module graph against the files list.",
+      "added": "2026-12-03"
     }
   ]
 }
