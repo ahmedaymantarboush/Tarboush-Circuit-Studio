@@ -8,7 +8,6 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkPatches, validatePin } from './esp32sim-lib.mjs';
@@ -32,11 +31,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const git = (args, cwd) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 }); if (r.status !== 0) fail(`git ${args.join(' ')} failed: ${String(r.stderr).trim().split('\n').slice(0, 3).join(' | ')}`); return r.stdout; };
   // one patched checkout per pin content, reused by the four crate steps and by later runs
   const key = crypto.createHash('sha256').update(pinText).update(pin.patches.map((p) => fs.readFileSync(path.join(repo, 'engines/esp32sim', p.file))).join('\0')).digest('hex').slice(0, 12);
-  const wt = path.join(os.tmpdir(), `tars-engine-tests-${key}`);
-  const marker = `${wt}.state`;
+  // reuse only what this user owns and nobody else can write: a planted tree or marker is rebuilt, not trusted
+  const ownedAndPrivate = (p) => { try { const st = fs.statSync(p); return (typeof process.getuid !== 'function' || st.uid === process.getuid()) && (st.mode & 0o022) === 0; } catch { return false; } };
+  // kept under the repository's own .cache (owner-only), not a predictable path in the shared temp folder
+  const base = path.join(repo, '.cache/engine-test-checkouts');
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  if (!ownedAndPrivate(base)) fail(`${base} is not owned by this user or is writable by others; fix its owner and mode (chmod 700) or remove it.`);
+  const wt = path.join(base, key);
+  const marker = path.join(base, `${key}.state`);
   // what the checkout must look like: the pinned commit plus exactly the patches, nothing else
   const fingerprint = () => `${git(['rev-parse', 'HEAD'], wt).trim()}\n${crypto.createHash('sha256').update(git(['status', '--porcelain=v1', '-uall'], wt)).update(git(['diff', 'HEAD', '--binary'], wt)).digest('hex')}`;
-  const reusable = fs.existsSync(wt) && fs.existsSync(marker) && (() => { try { const f = fingerprint(); return f.split('\n')[0] === pin.commit && f === fs.readFileSync(marker, 'utf8'); } catch { return false; } })();
+  const reusable = fs.existsSync(wt) && fs.existsSync(marker) && ownedAndPrivate(base) && ownedAndPrivate(wt) && ownedAndPrivate(marker) && (() => { try { const f = fingerprint(); return f.split('\n')[0] === pin.commit && f === fs.readFileSync(marker, 'utf8'); } catch { return false; } })();
   if (!reusable) {
     fs.rmSync(wt, { recursive: true, force: true }); fs.rmSync(marker, { force: true });
     spawnSync('git', ['worktree', 'prune'], { cwd: engine });
@@ -44,6 +49,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const p of pin.patches) git(['apply', '--whitespace=nowarn', path.join(repo, 'engines/esp32sim', p.file)], wt);
     fs.writeFileSync(marker, fingerprint());
   }
+  console.log(`engine tests: checkout ${reusable ? 'reused' : 'rebuilt'}`);
   console.log(`engine tests: ${crate} on ${pin.commit.slice(0, 12)} + ${pin.patches.length} patch(es) (${pin.patches.map((p) => path.basename(p.file).slice(0, 4)).join(' ')})`);
   const target = path.join(repo, '.cache/engine-test-target');
   const r = spawnSync('cargo', ['test', '-p', crate], { cwd: wt, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, CARGO_TARGET_DIR: target } });

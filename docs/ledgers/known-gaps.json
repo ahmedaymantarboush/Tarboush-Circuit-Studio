@@ -1515,9 +1515,9 @@
       "status": "open",
       "owner": "integration",
       "added": "2026-12-03",
-      "summary": "Engine gate part, Security's non-blockers. The temporary patched checkout under the system temp folder is reused when its recorded fingerprint matches, which guards against accident but not against someone planting a tree there with a matching marker. A wrapper that prints plausible totals and the exact canary lines would pass, because the gate cannot re-run the tests without the tool.",
+      "summary": "Engine gate part. The temporary patched engine checkout used to sit at a predictable path in the shared temp folder and was reused when its recorded fingerprint matched; that guarded against accident but not against a planted tree. It now lives under the repository's .cache/engine-test-checkouts, and is reused only when the directory, the checkout and the marker are owned by the current user and not writable by others, and HEAD and the tree still match the recorded state; otherwise it is rebuilt, and a group- or world-writable base directory fails the part. Still true: a wrapper that prints plausible totals and the exact canary lines would pass, because the gate cannot re-run the tests without the tool.",
       "evidence": "scripts/engine-cargo-test.mjs",
-      "nextStep": "Keep the checkout under .cache/ in the repository, or check the owner uid and permissions before reuse. The forged-cargo limit stays and is stated in docs/LOCAL-CI.md."
+      "nextStep": "Raise the bar for a forged cargo with a minimum number of 'test result' lines per crate (a real run prints 10 to 16 binaries per crate), kept in engines/esp32sim/gate-canaries.json. The forged-cargo limit stays stated in docs/LOCAL-CI.md."
     }
   ]
 }

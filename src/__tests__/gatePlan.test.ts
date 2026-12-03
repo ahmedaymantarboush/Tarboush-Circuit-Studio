@@ -84,6 +84,31 @@ describe('gate plan: the full gate and its parts', () => {
       const r = spawnSync(process.execPath, [path.join(repoCopy, 'scripts/engine-cargo-test.mjs'), 'esp32c3'], { cwd: repoCopy, encoding: 'utf8', env: { ...process.env, ESP32SIM_DIR: engineDir, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
       fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(repoCopy, { recursive: true, force: true }); return r;
     };
+    t('the patched checkout lives under the repo .cache, is reused only when private and unchanged, and is rebuilt otherwise', () => {
+      const repoCopy = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-gate-copy-'));
+      const dir = shim('exit 0');
+      try {
+        fs.mkdirSync(path.join(repoCopy, 'scripts')); fs.cpSync(path.join(realRoot, 'engines/esp32sim'), path.join(repoCopy, 'engines/esp32sim'), { recursive: true });
+        fs.mkdirSync(path.join(repoCopy, 'desktop')); fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(repoCopy, 'desktop/esp32simRom.cjs'));
+        for (const f of ['engine-cargo-test.mjs', 'esp32sim-lib.mjs', 'gate-plan.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(repoCopy, 'scripts', f));
+        const run = () => spawnSync(process.execPath, [path.join(repoCopy, 'scripts/engine-cargo-test.mjs'), 'esp32c3'], { cwd: repoCopy, encoding: 'utf8', env: { ...process.env, ESP32SIM_DIR: engineDir, PATH: `${dir}${path.delimiter}${process.env.PATH}` } }).stdout;
+        const base = path.join(repoCopy, '.cache/engine-test-checkouts');
+        expect(run()).toContain('checkout rebuilt');
+        const wts = fs.readdirSync(base).filter((n) => !n.endsWith('.state')); expect(wts).toHaveLength(1);
+        const wt = path.join(base, wts[0]);
+        expect(run()).toContain('checkout reused');
+        fs.chmodSync(wt, 0o777); expect(run()).toContain('checkout rebuilt'); // writable by others: not trusted
+        expect(run()).toContain('checkout reused');
+        const tracked = spawnSync('git', ['ls-files', 'Cargo.toml'], { cwd: wt, encoding: 'utf8' }).stdout.trim() || 'Cargo.toml';
+        fs.appendFileSync(path.join(wt, tracked), '\n# tampered\n'); expect(run()).toContain('checkout rebuilt'); // contents differ from the recorded state
+        expect(run()).toContain('checkout reused');
+        fs.chmodSync(base, 0o777); const bad = spawnSync(process.execPath, [path.join(repoCopy, 'scripts/engine-cargo-test.mjs'), 'esp32c3'], { cwd: repoCopy, encoding: 'utf8', env: { ...process.env, ESP32SIM_DIR: engineDir, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+        expect(bad.status).toBe(1); expect(bad.stderr).toMatch(/not owned by this user or is writable by others/);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(repoCopy, { recursive: true, force: true });
+        spawnSync('git', ['worktree', 'prune'], { cwd: engineDir });
+      }
+    });
     t('a missing or null floor fails instead of passing', () => {
       for (const edit of [(c: Record<string, Record<string, unknown>>) => { delete c.esp32c3.floor; }, (c: Record<string, Record<string, unknown>>) => { c.esp32c3.floor = null; }]) {
         const r = withSpec(edit); expect(r.status).toBe(1); expect(r.stderr).toMatch(/floor .* must be an integer/);
