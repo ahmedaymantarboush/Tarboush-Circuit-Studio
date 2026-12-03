@@ -2,7 +2,7 @@
 
 Companion to the accuracy labels in `docs/validation/TEMPLATE.md` ("Accuracy labels (what the UI may claim)"). Accuracy labels say how far a simulated result can be trusted. This note says what a consent screen may claim. Read both before adding a screen that runs a toolchain, a script or a project's own code. Do not write a third convention.
 
-Status: this describes the ESP-IDF build dialog as built on branch `p0/idf-ui-consent-merged` (see `docs/notes/idf-build-ui.md`). It is not on develop until that branch lands. Update this paragraph in the same commit that lands it, so the note cannot go stale. The honest limits in `server/idfBuild.mjs` (header, "Honest limits") are the source for the claims below.
+Status: this describes the ESP-IDF build dialog as landed on develop in 05ecb1c2 (see `docs/notes/idf-build-ui.md`). If the dialog changes, update this note in the same commit, so it cannot go stale. The honest limits in `server/idfBuild.mjs` (header, "Honest limits") are the source for the claims below.
 
 ## What runs, and when
 
@@ -16,7 +16,7 @@ An IDF folder inside the app folder or the projects folder is refused (`assertNo
 ## What the screen does
 
 - Pressing Check or Set runs the selected ESP-IDF's `export.sh` and, if needed, `idf.py --version`, with the user's rights. This happens on the user's click and the UI says so. Nothing in the project runs until the user presses Build.
-- The consent screen is asked every time. It is never remembered, not per project, not per session.
+- Consent is asked every time. It is never remembered, not per project, not per session.
 - It names the IDF folder, the IDF version, the project, and the exact command that will run.
 - It says: only build projects you trust.
 - Cancel has focus when the screen opens.
