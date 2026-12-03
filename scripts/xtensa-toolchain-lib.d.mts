@@ -26,6 +26,6 @@ export declare function fetchToolchain(pin: XtensaPin, opts: { cacheDir: string;
 export declare function resolveThroughExisting(p: string): string;
 export declare function parseSha256File(text: string): string;
 export declare function checkPublisherSha256(pinSha256: string, publisherText: string): true;
-export declare function installToolchain(pin: XtensaPin, opts: { destDir: string; cacheDir: string; repoRoot?: string; publisherSha256Text?: string; fetchImpl?: (url: string, init?: unknown) => Promise<any>; maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): Promise<{ counts: { files: number; dirs: number; symlinks: number; hardlinks: number }; entries: number; expandedBytes: number; sha256: string }>;
+export declare function installToolchain(pin: XtensaPin, opts: { destDir?: string; cacheDir: string; repoRoot?: string; publisherSha256Text?: string; fetchImpl?: (url: string, init?: unknown) => Promise<any>; maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): Promise<{ counts: { files: number; dirs: number; symlinks: number; hardlinks: number }; entries: number; expandedBytes: number; sha256: string }>;
 export declare function extractTar(entries: TarMember[], destDir: string, opts?: { repoRoot?: string; pinSha256: string }): { files: number; dirs: number; symlinks: number; hardlinks: number };
 export declare function cacheRoot(cacheDir: string, repoRoot: string): string;
