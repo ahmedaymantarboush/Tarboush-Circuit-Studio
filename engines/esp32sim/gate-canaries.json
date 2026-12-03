@@ -1,9 +1,9 @@
 {
-  "note": "Read by scripts/engine-cargo-test.mjs. For each crate the gate fails unless cargo's output has a 'test <name> ... ok' line for every canary, the passing total is at least the floor, and cargo printed at least minResultLines 'test result' lines (one per test binary). Canaries are tests that would only vanish if coverage was removed or renamed; a missing one is named in the failure. Floors sit well below the current totals (esp-periph 215, esp32s3 254, esp32c3 104, esp32 300 on 2026-12-03; test binaries 10, 16, 14, 11) so ordinary churn does not break the gate. Update this file on purpose when a canary is renamed or retired.",
+  "note": "Read by scripts/engine-cargo-test.mjs. For each crate the gate fails unless cargo's output has a 'test <name> ... ok' line for every canary, the passing total is at least the floor, and cargo printed at least minResultLines 'test result' lines (one per test binary). Canaries are tests that would only vanish if coverage was removed or renamed; a missing one is named in the failure. Floors sit well below the current totals (esp-periph 215, esp32s3 254, esp32c3 104, esp32 300 on 2026-12-03; test binaries 10, 16, 14, 11) so ordinary churn does not break the gate. minResultLines is set equal to the measured binary count on purpose: adding tests never fails it, and removing a whole test target must be done by editing this file. Update this file on purpose when a canary is renamed or retired.",
   "crates": {
     "esp-periph": {
       "floor": 120,
-      "minResultLines": 6,
+      "minResultLines": 10,
       "canaries": [
         "spi_mem::tests::real_quad_init_sequence_raises_no_notice",
         "gpspi::tests::dma_int_set_raises_raw_status_and_the_interrupt"
@@ -11,7 +11,7 @@
     },
     "esp32s3": {
       "floor": 150,
-      "minResultLines": 10,
+      "minResultLines": 16,
       "canaries": [
         "bus::gp_spi_board_tests::dma_payload_reports_the_first_unmapped_address",
         "bus::dma_tests::streaming_dma_buffer_faults_raise_error_instead_of_emitting_zeros"
@@ -19,7 +19,7 @@
     },
     "esp32c3": {
       "floor": 60,
-      "minResultLines": 8,
+      "minResultLines": 14,
       "canaries": [
         "bus::tests::fetch_ahead_is_fetch_without_its_fault_records",
         "reads_crossing_buffer_boundary_are_unmapped"
@@ -27,7 +27,7 @@
     },
     "esp32": {
       "floor": 180,
-      "minResultLines": 7,
+      "minResultLines": 11,
       "canaries": [
         "psram::tests::sram_miss_dispatch_preserves_window_and_absent_faults",
         "periph::psram_spi_tests::psram_spi_malformed_phases_answer_ff_and_say_so_as_cause_7"
