@@ -761,6 +761,10 @@ export class SimulationEngine {
     this.serialLogs[boardId] = (this.serialLogs[boardId] ?? '') + `> ${text}\r\n`;
   }
 
+  /** Test seam: put a runner on a board without starting firmware, so a step can be driven by a fake. The engine
+      itself never calls this; it exists because the per-step routing call has no other way to be observed. */
+  __setRunnerForTest(boardId: string, runner: BoardRunner): void { this.runners.set(boardId, runner); }
+
   public step(dtMs: number): void {
     this.simTimeMs += dtMs;
     this.irTick(dtMs);
