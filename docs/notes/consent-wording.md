@@ -2,7 +2,7 @@
 
 Companion to the accuracy labels in `docs/validation/TEMPLATE.md` ("Accuracy labels (what the UI may claim)"). Accuracy labels say how far a simulated result can be trusted. This note says what a consent screen may claim. Read both before adding a screen that runs a toolchain, a script or a project's own code. Do not write a third convention.
 
-Status: this describes the ESP-IDF build dialog as landed on develop in 05ecb1c2 (see `docs/notes/idf-build-ui.md`). If the dialog changes, update this note in the same commit, so it cannot go stale. The honest limits in `server/idfBuild.mjs` (header, "Honest limits") are the source for the claims below.
+Status: this describes the ESP-IDF build dialog as landed on develop (dialog commit 1aaa900d, reached develop through the merge commit 05ecb1c2; see `docs/notes/idf-build-ui.md`). If the dialog changes, update this note in the same commit, so it cannot go stale. The honest limits in `server/idfBuild.mjs` (header, "Honest limits") are the source for the claims below.
 
 ## What runs, and when
 
