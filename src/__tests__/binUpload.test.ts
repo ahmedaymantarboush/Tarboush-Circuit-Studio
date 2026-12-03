@@ -31,6 +31,11 @@ describe('app-only .bin', () => {
     expect(r).toMatch(/app-only/); expect(r).toMatch(/0x10000/); expect(r).toMatch(/bootloader/); expect(r).toMatch(/0x8000/); expect(r).toMatch(/flash address 0x0/);
     expect(run(appOnly(9), 'esp32-s3').ok).toBe(false);
   });
+  it('does not claim certainty: a lone bootloader or a cut-short merged image gets the same refusal, so the wording says "looks like" and names those cases', () => {
+    const r = reason(run(appOnly(9, 0x4000), 'esp32-s3'));
+    expect(r).toMatch(/looks like an app-only image/); expect(r).toMatch(/bootloader on its own/); expect(r).toMatch(/cut short/); expect(r).toMatch(/merge_bin/);
+    expect(run(appOnly(9, 0x4000), 'esp32-s3').ok).toBe(false);
+  });
   it('on classic ESP32 names the bootloader address 0x1000', () => {
     expect(reason(run(appOnly(0), 'esp32-devkit-v1'))).toMatch(/flash address 0x1000/);
   });
