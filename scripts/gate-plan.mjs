@@ -7,7 +7,7 @@ const node = process.execPath;
 const UNIT = ['vitest', 'run', '--exclude', 'src/__tests__/golden/**', '--exclude', '**/node_modules/**'];
 
 export const PARTS = ['static', 'unit-1', 'unit-2', 'engine'];
-// The engine's own Rust tests, one step per crate (so one failing crate is named and the rest still report). Needs the Rust toolchain.
+// The engine's own Rust tests, one step per crate (gate.mjs runs all four even when one fails, and reports each). Needs the Rust toolchain.
 export const ENGINE_CRATES = ['esp-periph', 'esp32s3', 'esp32c3', 'esp32'];
 const engineSteps = () => ENGINE_CRATES.map((c) => [`engine tests: ${c}`, node, ['scripts/engine-cargo-test.mjs', c]]);
 

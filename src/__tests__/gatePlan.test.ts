@@ -73,6 +73,27 @@ describe('gate plan: the full gate and its parts', () => {
       const dir = shim('echo "test some::other_test ... ok"; echo "test result: ok. 104 passed; 0 failed; 0 ignored"'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
       expect(r.status).toBe(1); expect(r.stderr).toMatch(/canary test\(s\) did not run and pass: bus::tests::fetch_ahead_is_fetch_without_its_fault_records/);
     });
+    // the same script in a temp copy of the repo with an edited canaries file (the real tree is never written)
+    const withSpec = (edit: (crates: Record<string, Record<string, unknown>>) => void) => {
+      const repoCopy = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-gate-copy-'));
+      fs.mkdirSync(path.join(repoCopy, 'scripts')); fs.cpSync(path.join(realRoot, 'engines/esp32sim'), path.join(repoCopy, 'engines/esp32sim'), { recursive: true });
+      fs.mkdirSync(path.join(repoCopy, 'desktop')); fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(repoCopy, 'desktop/esp32simRom.cjs'));
+      for (const f of ['engine-cargo-test.mjs', 'esp32sim-lib.mjs', 'gate-plan.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(repoCopy, 'scripts', f));
+      const cf = path.join(repoCopy, 'engines/esp32sim/gate-canaries.json'); const j = JSON.parse(fs.readFileSync(cf, 'utf8')); edit(j.crates); fs.writeFileSync(cf, JSON.stringify(j));
+      const dir = shim('echo "test result: ok. 500 passed; 0 failed; 0 ignored"');
+      const r = spawnSync(process.execPath, [path.join(repoCopy, 'scripts/engine-cargo-test.mjs'), 'esp32c3'], { cwd: repoCopy, encoding: 'utf8', env: { ...process.env, ESP32SIM_DIR: engineDir, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+      fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(repoCopy, { recursive: true, force: true }); return r;
+    };
+    t('a missing or null floor fails instead of passing', () => {
+      for (const edit of [(c: Record<string, Record<string, unknown>>) => { delete c.esp32c3.floor; }, (c: Record<string, Record<string, unknown>>) => { c.esp32c3.floor = null; }]) {
+        const r = withSpec(edit); expect(r.status).toBe(1); expect(r.stderr).toMatch(/floor .* must be an integer/);
+      }
+    });
+    t('an empty, short or non-string canaries list fails instead of passing', () => {
+      for (const list of [[], ['only_one'], ['a', '']]) {
+        const r = withSpec((c) => { c.esp32c3.canaries = list; }); expect(r.status).toBe(1); expect(r.stderr).toMatch(/canaries .* at least 2 non-empty/);
+      }
+    });
     t('a count below the floor fails and a reported failure fails', () => {
       let dir = shim('echo "test result: ok. 3 passed; 0 failed; 0 ignored"'); let r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
       expect(r.status).toBe(1); expect(r.stderr).toMatch(/below the floor/);

@@ -1,6 +1,6 @@
 // Runs the engine's own Rust tests for ONE crate, on the engine as this repo pins it: a clean checkout of the pinned commit with
 // every patch in engines/esp32sim/pin.json applied in order. The gate runs this once per crate, as separate steps, so one failing
-// crate is named and the others still report. A missing engine checkout or a missing cargo is a FAILURE, never a skip: a gate that
+// crate is named, and gate.mjs runs all four even when one fails. A missing engine checkout or a missing cargo is a FAILURE, never a skip: a gate that
 // quietly skips the engine tests passes patches whose tests were never run.
 //   node scripts/engine-cargo-test.mjs <crate>        crate is one of ENGINE_CRATES
 // Engine checkout: ESP32SIM_DIR, else .cache/esp32sim-src (what `npm run esp32sim:fetch` and docs/LOCAL-CI.md set up).
@@ -61,7 +61,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const spec = JSON.parse(fs.readFileSync(path.join(repo, 'engines/esp32sim/gate-canaries.json'), 'utf8')).crates?.[crate];
   if (!spec) fail(`no floor or canaries for ${crate} in engines/esp32sim/gate-canaries.json`);
   const floor = spec.floor;
-  if (passed < floor) fail(`${crate}: only ${passed} tests passed, below the floor of ${floor} (today: ${spec.today}). Tests were removed or filtered.`);
+  if (!Number.isInteger(floor) || floor < 1) fail(`${crate}: floor in engines/esp32sim/gate-canaries.json must be an integer of at least 1 (found ${JSON.stringify(floor)})`);
+  if (!Array.isArray(spec.canaries) || spec.canaries.length < 2 || spec.canaries.some((n) => typeof n !== 'string' || !n.trim())) fail(`${crate}: canaries in engines/esp32sim/gate-canaries.json must be a list of at least 2 non-empty test names`);
+  if (passed < floor) fail(`${crate}: only ${passed} tests passed, below the floor of ${floor}. Tests were removed or filtered.`);
   const out = new Set(`${r.stdout}\n${r.stderr}`.split('\n').map((l) => l.trim()));
   const missing = spec.canaries.filter((n) => !out.has(`test ${n} ... ok`));
   if (missing.length) fail(`${crate}: canary test(s) did not run and pass: ${missing.join(', ')}. A test was removed, renamed or skipped; update engines/esp32sim/gate-canaries.json only on purpose.`);

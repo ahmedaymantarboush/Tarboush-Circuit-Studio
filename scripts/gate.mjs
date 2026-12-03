@@ -30,7 +30,8 @@ for (const [name, cmd, args] of steps) {
   const t0 = Date.now();
   const r = spawnSync(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32' });
   results.push({ name, ok: r.status === 0, sec: ((Date.now() - t0) / 1000).toFixed(1) });
-  if (r.status !== 0) break;
+  // the engine crates all run even when one fails, so a red crate comes with the state of the other three; every other step stops the gate
+  if (r.status !== 0 && !name.startsWith('engine tests: ')) break;
 }
 const treeAfter = porcelain();
 if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && results.every((r) => r.ok)) {
