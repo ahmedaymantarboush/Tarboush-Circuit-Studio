@@ -39,9 +39,13 @@ writes 0xdeadbeef through the data-bus window at 0x3C000000, reads it back, and 
 back. `src/__tests__/psramWindow.test.ts` builds it with the pinned toolchain and runs it on the pinned engine. Three runs,
 all measured on Linux:
 
-- 8 MB PSRAM with the MMU entry: the word written to 0x3C000000 read back (gpio2 high).
-- 8 MB PSRAM, no MMU entry: the word did not read back (gpio2 low).
-- psramMb 0 with the same MMU entry: the word did not read back (gpio2 low).
+- 8 MB PSRAM with the MMU entry: the store returned and the word written to 0x3C000000 read back (gpio2 high, gpio4 high).
+- 8 MB PSRAM, no MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low).
+- psramMb 0 with the same MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low).
+
+GPIO4 is driven high by the probe immediately after the store, so a run that traps on the store is distinguishable from one
+that reads something else. The second and third lines are the trap case: without a mapping the store itself does not come
+back.
 
 The second line is the one that matters: the window answers only after firmware maps it, which is what the chip does, so a
 program that works here can work on the board. The third says the sdkconfig switch really reaches the engine.
@@ -50,8 +54,13 @@ program that works here can work on the board. The third says the sdkconfig swit
 
 - **Octal versus quad.** The engine has a size, not a mode: PSRAM over the SPI peripheral, the commands a driver uses to
   configure the part, is not simulated, so octal and quad behave the same here.
-- **An unmapped read is silent.** With no MMU entry the run does not stop and the read returns a value that is not the one
-  written. Real silicon raises a cache error; the engine does not model that fault.
+- **A cache error is not reported.** With no MMU entry the bus reports `Fault::Unmapped` (`esp32s3/src/bus.rs:750`) and the
+  core takes the architectural load/store exception (`emu-core/src/core.rs:9-11`: "an architectural exception was taken
+  (vectored); emulation continues normally"), which is why the probe's store never returns. But nothing turns that exception
+  into something a user sees: firmware with no handler vectors into whatever is there and the run carries on, so a board that
+  hit an unmapped PSRAM window looks idle rather than reporting the error. Measured: the run does not stop within two million
+  cycles. (An earlier version of this note said the read silently returned a different value; that was wrong, and the probe's
+  GPIO4 line is what corrected it.)
 - **The size is fixed per chip.** The `esp32-s3` row says 8 MB whatever module the board carries, so a plain N8 DevKitC-1,
   whose catalog spec line says "None (N8) or 2 MB (N8R2)", is given the same 8 MB.
 - **Classic boards still have none.** `esp32-devkit-v1` and the C3 rows keep `psramMb: 0`, so the checkbox is still inert on

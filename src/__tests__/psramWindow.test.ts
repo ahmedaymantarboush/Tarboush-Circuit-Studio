@@ -18,6 +18,7 @@ if (!ok) console.warn('[psramWindow SKIPPED] set ESP32SIM_DIR to the pinned engi
 const d = ok ? describe : describe.skip;
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const PIN = 2;
+const STORE_PIN = 4; // high once the store returned, so a trap on the store is visible
 
 function buildProbe(mapped: boolean) {
   const bin = path.join(toolchainBin(CACHE), 'xtensa-esp32s3-elf-');
@@ -47,7 +48,7 @@ async function run(psramMb: number, mapped: boolean) {
   for (let i = 0; i < 20 && !stopped; i += 1) {
     try { emu.run(100_000); } catch (e) { stopped = e instanceof Error ? e.message : String(e); }
   }
-  return { state: emu.gpioState!(PIN)!, stopped, logs: logs.join(' ') };
+  return { state: emu.gpioState!(PIN)!, store: emu.gpioState!(STORE_PIN)!, stopped, logs: logs.join(' ') };
 }
 
 d('the S3 PSRAM window', () => {
@@ -55,20 +56,23 @@ d('the S3 PSRAM window', () => {
     const r = await run(8, true);
     expect(r.state.oe).toBe(true);
     expect(r.state.out).toBe(true);
-    console.log(`[measured, Linux] S3 with 8 MB PSRAM and MMU entry 0 = 0x8000: the word written to 0x3C000000 read back (gpio2 high)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
+    expect(r.store.out, 'the store to the mapped window returns').toBe(true);
+    console.log(`[measured, Linux] S3 with 8 MB PSRAM and MMU entry 0 = 0x8000: the store returned and the word written to 0x3C000000 read back (gpio2 high, gpio4 high)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
   }, 60_000);
 
   it('does not answer without the mapping, which is the negative that matters', async () => {
     const r = await run(8, false);
     expect(r.state.oe).toBe(true);
     expect(r.state.out).toBe(false);
-    console.log(`[measured, Linux] S3 with 8 MB PSRAM and NO MMU entry: the word did not read back (gpio2 low)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
+    expect(r.store.out, 'with no MMU entry the store itself does not return').toBe(false);
+    console.log(`[measured, Linux] S3 with 8 MB PSRAM and NO MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
   }, 60_000);
 
   it('has no PSRAM at all when the engine is created without it, mapped or not', async () => {
     const r = await run(0, true);
     expect(r.state.oe).toBe(true);
     expect(r.state.out).toBe(false);
-    console.log(`[measured, Linux] S3 with psramMb 0 and the same MMU entry: the word did not read back (gpio2 low)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
+    expect(r.store.out, 'with psramMb 0 the store does not return').toBe(false);
+    console.log(`[measured, Linux] S3 with psramMb 0 and the same MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
   }, 60_000);
 });
