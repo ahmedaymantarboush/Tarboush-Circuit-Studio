@@ -1426,6 +1426,17 @@
       "evidence": "docs/notes/s3-psram-not-simulated.md",
       "nextStep": "Implement take_fault on the classic ESP32 bus, which already records last_fault, and on the C3 (esp32c3/src/soc.rs:184); then the same line and stop apply there. The ABI, the runner seam and the line already exist, so this is per-chip plumbing, not new design.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-classic-clock-two-numbers",
+      "area": "mcu-emulation",
+      "summary": "The classic ESP32 charges cycles from the modelled clock registers (esp32/src/periph.rs:1169-1175, esp32/src/bus.rs:642-645) while esp32sim_cpu_hz and every tick-to-microsecond conversion use the constant 240 MHz (esp32/src/periph.rs:18). The defect has two sizes: for a real IDF classic image the reported 240 is wrong by 1.5x today, for our bare-metal images by 6x - one defect with two sizes and one fix, derive the reported number from the same call that charges the cycles. Measured 2026-12-03: bare-metal 6.000 ticks/instruction, a register write in the image 1.000; a real IDF image 6.000 through ROM, 3.000 after the bootloader (80 MHz PLL), 1.500 after the app's clock init (160 MHz).",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/classic-clock-rate.md",
+      "nextStep": "Engineering lead builds the clock patch from the spec (boot state 80 MHz PLL, cpu_hz derived from cpu_scale_half, tick-to-microsecond conversions moved to the derived rate, tests T1-T7 including the invariant cpu_hz x ticks per instruction = 240 MHz). S3 scaling stays a separate gap.",
+      "added": "2026-12-03"
     }
   ]
 }
