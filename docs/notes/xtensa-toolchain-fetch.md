@@ -51,12 +51,36 @@ recorded -> blob kept out of the repo.
 - The build step runs with no network (the compile command is fixed, and the test asserts the environment it runs in).
 - `scripts/check-ledgers.mjs` sees the new `sources.json` entries and their licences.
 
+## The release: which one, and why (2026-12-03)
+
+First, the finding that decides the rest. No ESP-IDF version is pinned anywhere in this repo. The one IDF build path,
+`server/idfBuild.mjs`, deliberately builds with the user's own installed ESP-IDF (`IDF_PATH` in the local settings) and
+reads `ESP_IDF_VERSION` at run time; it pins nothing and is not meant to. So a blink cannot inherit an IDF version from
+the repo, and choosing a toolchain "to match our IDF" would be choosing against a version we do not have.
+
+That settles the shape of the blink rather than the toolchain: it is register-level, needs the compiler and binutils and
+no IDF headers, and therefore no Arduino-ESP32 core and no LGPL question. If an IDF-built blink is ever wanted, pinning
+an IDF release comes first, and the toolchain line follows from it - in that order, not the other way round.
+
+With no IDF constraint, the toolchain is chosen on its own merits: a current stable line whose assets publish checksums.
+
+- Release: crosstool-NG tag `esp-16.2.0_20261109`, published 2026-11-10T14:07:21Z, `prerelease: false`, `draft: false`.
+- Why this one: it is the current stable line (GCC 16.2, dated 2026-11-09), and every asset in it publishes a sha256
+  digest in the release metadata, so the pinned value can be cross-checked against a value that did not come down with
+  the bytes. The newest tag is not the reason it was chosen; publishing checksums is.
+- Asset for this environment: `xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz`, GitHub-published digest
+  `sha256:085098d02d56c7b2c8942ccb3c934b610adb57aa5b687e3fc1fc4e26b8f2fe40` (the `.tar.gz` twin is
+  `sha256:ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9`).
+- Status of those two hashes: CANDIDATE, not a pin. They were read from the release metadata through the assets
+  endpoint (`/releases/440443109/assets`, pages 2 and 3, parsed as JSON rather than read as a truncated blob). A pin is
+  written only after the script's own verified download produces the same bytes, cross-checked against Espressif's own
+  `.sha256` asset for that file as well. If the two disagree, the run stops and the lead hears about it; a second mirror
+  is not tried.
+
 ## Open, and honestly not settled here
 
-- The exact release to pin. Espressif's Xtensa toolchain release names, sizes and hashes must come from a real verified
-  download in our environment; inventing a version or a hash here would be the exact failure this script exists to
-  prevent. First run of the work after this note: pick the release, download it once under these conditions, and record
-  what the download actually produced.
+- The pin itself. The release and asset are chosen above; the hashes stay candidates until the script's own download
+  reproduces them and Espressif's `.sha256` asset agrees. A value nobody verified is worse than no value.
 - Licence position. The compiler and binutils are GPL with the runtime exception, the Arduino-ESP32 core is LGPL-2.1 and
   is blocked by the repo's ledger rule until the project makes an explicit decision. A blink built against the Arduino
   core would embed LGPL code; a bare IDF or register-level blink avoids that. This note assumes the latter and says so
