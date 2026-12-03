@@ -9,6 +9,7 @@ import type { CpuDebugSnapshot } from '../../types/circuit';
 import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
 import type { BoardMonitor } from '../monitor';
+import { describeLatency } from './latency';
 import type { WorkerMsgOut } from './workerCore';
 import { SERIAL_MAX_CHUNK, SERIAL_MAX_MESSAGES, SERIAL_SOURCES, UART_EDGES_PER_FRAME_MAX, PWM_EDGES_PER_FRAME_MAX } from './engineKinds';
 import type { UartPadEdge } from './uartPad';
@@ -93,7 +94,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly readyP: Promise<void>;
   private resolveReady!: () => void;
   private rejectReady!: (e: Error) => void;
-  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0, clockGuestHz: 0, clockEngineHz: 0, pwmEdgesDropped: 0, workerPwmDroppedEdges: 0 };
+  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, requestedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0, clockGuestHz: 0, clockEngineHz: 0, pwmEdgesDropped: 0, workerPwmDroppedEdges: 0 };
 
   constructor(o: AsyncEsp32RunnerOptions) {
     this.port = o.port;
@@ -133,6 +134,10 @@ export class AsyncEsp32Runner implements BoardRunner {
   error(): Error | null { return this.err; }
 
   step(dtMs: number): void {
+    // A non-finite dt advances nothing and leaves the counters untouched: NaN would poison pendingMs and requestedMs for
+    // every later call (the same guard pinBridge.step makes for its carry).
+    if (!Number.isFinite(dtMs)) return;
+    this.s.requestedMs += dtMs;
     const total = this.pendingMs + dtMs;
     this.pendingMs = Math.min(this.maxQueuedMs, total);
     this.s.droppedMs += total - this.pendingMs;
@@ -314,13 +319,25 @@ export class AsyncEsp32Runner implements BoardRunner {
   getMonitor(): BoardMonitor {
     return {
       engine: 'esp32sim worker (generic-model)', level: 'modeled',
-      summary: [['Engine', 'esp32sim (generic model)'], ['Simulated cycles', String(this.cycles)], ['Emulated ms', String(Math.round(this.s.emulatedMs))], ['Dropped ms', String(Math.round(this.s.droppedMs))]],
+      summary: [
+        ['Engine', 'esp32sim (generic model)'],
+        ['Pin latency', describeLatency(this.stats(), { stopped: !!this.err || this.closed }).text],
+        ['Simulated cycles', String(this.cycles)],
+        ['Emulated ms', String(Math.round(this.s.emulatedMs))],
+        ['Dropped ms', String(Math.round(this.s.droppedMs))],
+      ],
       groups: [], regions: [], variables: [], tasks: [],
     };
   }
 
+  /** lagMs: emulated time the engine asked for that the worker has not applied yet (queued plus in flight). */
   stats() {
-    return { ...this.s, pendingMs: this.pendingMs, inFlight: this.inFlight, rtf: this.s.workerWallMs > 0 ? this.s.emulatedMs / this.s.workerWallMs : 0 };
+    return {
+      ...this.s, pendingMs: this.pendingMs, inFlight: this.inFlight,
+      lagMs: this.pendingMs + (this.inFlight ? this.sentMs : 0),
+      droppedShare: this.s.requestedMs > 0 ? this.s.droppedMs / this.s.requestedMs : 0,
+      rtf: this.s.workerWallMs > 0 ? this.s.emulatedMs / this.s.workerWallMs : 0,
+    };
   }
 
   getDebugSnapshot(): CpuDebugSnapshot {
