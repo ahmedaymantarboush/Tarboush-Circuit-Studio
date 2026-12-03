@@ -1472,6 +1472,40 @@
       "evidence": "docs/notes/s3-psram-spi-path.md",
       "nextStep": "Classic ESP32 adapter still answers silently for a read past the array (0) and a write past it (refused); give it notices. Notices are first occurrence only. Run a real IDF PSRAM init image when one can be built; read the pinned IDF v5.5.4 density table; decide whether the no-PSRAM and classic 0xff paths should raise a notice; replace the 0xff model answer with what silicon does once that is known.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "gate-ran-no-engine-cargo-tests",
+      "area": "tooling",
+      "severity": "high",
+      "status": "closed",
+      "owner": "integration",
+      "summary": "Closed. The local gate ran static checks and the frontend unit tests but never the engine's own Rust tests, so engine patches 0001 to 0004 merged on a gate that did not run their tests. Patch 0004 left esp32 lib test sram_miss_dispatch_preserves_window_and_absent_faults failing (psram_tests.rs expected Prohibited where 0004 returns Unmapped) and develop was red on it from 9b241af4 until patch 0006 fixed the test; QA reproduced it independently (esp32 lib 195 passed, 1 failed).",
+      "closedReason": "npm run gate:engine runs cargo test for esp-periph, esp32s3, esp32c3 and esp32 as four separate steps on the pinned commit plus every patch in pin.json, and is part of the full gate. A missing cargo or missing engine checkout fails; it never skips. src/__tests__/gatePlan.test.ts pins the four steps and the hard failure. On the six-patch engine all four crates pass (esp32 lib 197).",
+      "evidence": "scripts/engine-cargo-test.mjs",
+      "nextStep": "None for this gap. The first build of each crate is slow, so this part is not under the 2 minute figure the other parts keep. The gate now has four parts: static, unit-1, unit-2, engine.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "ledger-evidence-test-writes-real-tree",
+      "area": "tooling",
+      "severity": "low",
+      "status": "open",
+      "owner": "integration",
+      "summary": "src/__tests__/ledgerEvidenceResolution.test.ts creates a temporary untracked file under src/ in the real repository and removes it in a finally block. repoFixture.ts says tests never write to the real tree. A killed run would leave the file behind, and a parallel lint walking src/ could see it for a moment. The gate's tree-unchanged check would catch a leftover.",
+      "evidence": "src/__tests__/ledgerEvidenceResolution.test.ts",
+      "nextStep": "Rewrite the case with a throwaway git repository in the temp folder that holds a copy of scripts/check-ledgers.mjs, so the untracked file never touches the real tree.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "psram-unmodelled-guard-not-per-command",
+      "area": "mcu-emulation",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "summary": "Security's mutation check of patch 0006's guard: removing the 'reset and mode commands no longer set the init flag' behaviour turns tests red only as a group, because several commands in the init sequence set the flag. A single command's flag-setting is not pinned on its own.",
+      "evidence": "src/__tests__/psramSpiInit.test.ts",
+      "nextStep": "Add one test per command (0x66, 0x99, 0x35, 0xC0, 0xF5) that checks the flag with only that command issued.",
+      "added": "2026-12-03"
     }
   ]
 }

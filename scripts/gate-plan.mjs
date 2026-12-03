@@ -6,7 +6,10 @@ const npx = win ? 'npx.cmd' : 'npx';
 const node = process.execPath;
 const UNIT = ['vitest', 'run', '--exclude', 'src/__tests__/golden/**', '--exclude', '**/node_modules/**'];
 
-export const PARTS = ['static', 'unit-1', 'unit-2'];
+export const PARTS = ['static', 'unit-1', 'unit-2', 'engine'];
+// The engine's own Rust tests, one step per crate (so one failing crate is named and the rest still report). Needs the Rust toolchain.
+export const ENGINE_CRATES = ['esp-periph', 'esp32s3', 'esp32c3', 'esp32'];
+const engineSteps = () => ENGINE_CRATES.map((c) => [`engine tests: ${c}`, node, ['scripts/engine-cargo-test.mjs', c]]);
 
 export function buildSteps({ fast = false, only } = {}) {
   const typecheck = ['typecheck', npx, ['tsc', '-b']];
@@ -18,8 +21,9 @@ export function buildSteps({ fast = false, only } = {}) {
   ];
   const golden = ['golden circuits', npx, ['vitest', 'run', 'src/__tests__/golden']];
   const build = fast ? [] : [['build', npx, ['vite', 'build']]];
-  if (only === undefined) return [typecheck, ...checks, ['unit tests', npx, UNIT], golden, ...build];
+  if (only === undefined) return [typecheck, ...checks, ['unit tests', npx, UNIT], ...engineSteps(), golden, ...build];
   if (only === 'static') return [typecheck, ...checks, golden, ...build];
+  if (only === 'engine') return engineSteps();
   if (only === 'unit-1') return [['unit tests (shard 1 of 2)', npx, [...UNIT, '--shard=1/2']]];
   if (only === 'unit-2') return [['unit tests (shard 2 of 2)', npx, [...UNIT, '--shard=2/2']]];
   throw new Error(`unknown gate part "${only}" (use one of: ${PARTS.join(', ')})`);
