@@ -160,37 +160,9 @@ index 879bbf6..f7851b5 100644
          [std::mem::take(&mut self.periph.usb.tx_out), std::mem::take(&mut self.periph.uart[0].tx_out), std::mem::take(&mut self.periph.uart[1].tx_out), std::mem::take(&mut self.periph.uart[2].tx_out)]
      }
 diff --git a/wasm/src/lib.rs b/wasm/src/lib.rs
-index 7a155ca..16bf316 100644
 --- a/wasm/src/lib.rs
 +++ b/wasm/src/lib.rs
-@@ -10,6 +10,8 @@ use esp_soc::web::{json_escape, WebServer};
- use esp_soc::{Machine, Soc, SocBus};
- 
- mod machine;
-+mod gpio;
-+pub use gpio::*;
- #[cfg(any(test, feature = "psram-tests"))]
- pub mod psram_tests;
- mod network;
-@@ -58,6 +60,8 @@ pub struct Emu {
-     nat_left: Vec<u8>,
-     /// the station's frames go to the page (`esp32sim_netmon`)
-     netmon: bool,
-+    /// pad edge records from the last `esp32sim_gpio_events_take`
-+    gpio_ev: Vec<u8>,
-     booted: bool,
-     /// a mask ROM ELF was loaded: a ROM boot without one would run from empty memory and print nothing
-     rom_loaded: bool,
-@@ -240,7 +244,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
-     Box::into_raw(Box::new(Emu {
-         m,
-         out: Vec::new(), ethernet_out: Vec::new(), ble_out: String::new(), nat: None, nat_out: Vec::new(), nat_left: Vec::new(), netmon: false,
--        booted: false, rom_loaded: false,
-+        gpio_ev: Vec::new(), booted: false, rom_loaded: false,
-         #[cfg(target_arch = "wasm32")]
-         jit: BrowserJit::default(),
-     }))
-@@ -399,6 +403,29 @@ pub unsafe extern "C" fn esp32sim_run(e: *mut Emu, cycles: u32, unix_ms: f64) ->
+@@ -403,6 +403,29 @@
      e.m.run_slice(cycles)
  }
  

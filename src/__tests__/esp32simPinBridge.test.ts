@@ -35,6 +35,31 @@ class FakeEmu implements PinEmulator {
 }
 const out = (v: boolean): PadState => ({ valid: true, out: v, oe: true, pu: false, pd: false });
 
+class FakeEmuFault extends FakeEmu {
+  /** A fault the engine would report next, or null. */
+  pending: { addr: number; write: boolean; cause: 1 | 2 | 3 } | null = null;
+  takeFault() { const f = this.pending; this.pending = null; return f; }
+}
+
+describe('a bus fault stops the board, with no engine build present', () => {
+  it('runs no cycles after the fault, and reports it once', () => {
+    // The engine test proves the fault end to end, but it skips without ESP32SIM_DIR. This one runs everywhere, because the
+    // stop is the half that must never regress silently: a board that reports a fault and then keeps running is worse than
+    // one that says nothing.
+    const emu = new FakeEmuFault();
+    const r = new Esp32Runner({ emu, boardId: 's3', outputPins: [] });
+    r.step(5);
+    emu.pending = { addr: 0x3c000000, write: true, cause: 1 };
+    r.step(5); // this window runs, then the fault is recorded
+    const atFault = emu.now;
+    expect(atFault).toBe(10);
+    expect(r.takeFault()).toEqual({ addr: 0x3c000000, write: true, cause: 1 });
+    r.step(5); r.step(5);
+    expect(emu.now, 'a faulted board runs no further cycles').toBe(atFault);
+    expect(r.takeFault(), 'reported once, not every frame').toBeNull();
+  });
+});
+
 describe('esp32sim pin bridge: pure mapping', () => {
   it('keys pins like the solver', () => expect(pinKey('s3', 5)).toBe('s3:GPIO5'));
   it('applies VIH/VIL hysteresis from the datasheet fractions', () => {

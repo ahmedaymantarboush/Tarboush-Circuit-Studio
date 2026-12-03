@@ -73,7 +73,10 @@ The N16R8 kind, on a 16 MB / 8 MB engine, boots the register-level blink through
   have faulted on. `[measured, Linux] esp32sim: the CPU wrote to 0x3c000000, where no memory or device on this board answers
   at that address; the board stopped there.` The control is the same probe with the MMU entry programmed: no line, the store
   returns and the board keeps running. A fault with no recorded cause is not worded at all, and a cause code the engine does
-  not define is refused rather than described.
+  not define is refused rather than described. **S3 only:** `take_fault` is implemented in `esp32s3/src/soc.rs`; the classic
+  ESP32 and the C3 record `last_fault` but do not implement it, so on those chips an unmapped store still prints nothing and
+  the board keeps running. `esp32-devkit-v1` runs on esp32sim, so a user there reads silence as "no fault" (ledger
+  `fault-surface-s3-only`).
 - **Octal versus quad.** The engine has a size, not a mode: PSRAM over the SPI peripheral, the commands a driver uses to
   configure the part, is not simulated, so octal and quad behave the same here.
 - **The CAM kind cannot tell camera-on from camera-off.** Its row keeps the camera's data pins drivable because they are

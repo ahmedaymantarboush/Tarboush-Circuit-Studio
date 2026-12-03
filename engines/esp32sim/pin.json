@@ -10,7 +10,7 @@
     },
     {
       "file": "patches/0002-wasm-bus-fault-abi.patch",
-      "sha256": "129dc7421bae15cea376ddabd247004069f46ec626b599e169440bd78a8df0a3"
+      "sha256": "9eef67fd7794a61a33327124173dff7fd7bfaecf500b3937045784ce5b28da21"
     }
   ],
   "memoryMaxPages": 2048,
