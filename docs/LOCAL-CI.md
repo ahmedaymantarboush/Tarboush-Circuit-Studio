@@ -125,3 +125,37 @@ Current known gap: diode charging a capacitor overshoots the source (see the
 Second known gap: wiring a `bridge-rectifier` throws a TypeError in the solver
 (golden `it.fails`). The NE555 is a behavioural emulation with no ngspice
 equivalent on the same model, so it is not compared.
+
+## One observed gate flake (bridgeHardening)
+
+`src/__tests__/bridgeHardening.test.ts` ("a header trickled one byte per
+half-timeout still dies at its one clock") trickles bytes against a wall clock,
+so the shard's result can depend on how loaded the box is. It exited the unit-1
+shard non-zero once on an unhandled `ECONNRESET` with every test passing (4785
+passed, 0 failed, on an earlier, superseded sha of the pin-latency branch, load about 1.8 on a single core). It has not
+reproduced in seven attempts: three runs of the file alone on an idle box,
+three under deliberate load of 1.6-1.9 on one core, and a full idle unit-1
+shard. The gate has no retry, and adding one is the wrong fix: a retry would
+hide the next real failure behind the same green. The fix belongs in the test,
+which should control its own clock instead of racing one. Ledger row:
+`gate-bridge-hardening-wall-clock-flake`.
+
+## What the gate needs installed before it can be green for the right reason
+
+The engine-required tests (production-CSP activation, `esp32simClockRate`,
+`unmappedFault`) fail rather than skip when the gate sets `ESP32SIM_REQUIRED=1`,
+so a box without these is red no matter what the change is. Install once:
+
+1. `rustup` (stable, minimal profile is enough) and the wasm target:
+   `rustup target add wasm32-unknown-unknown`.
+2. `npm run esp32sim:fetch` - builds the pinned engine from source and installs
+   `desktop/vendor/esp32sim/esp32sim.wasm`, `jit.mjs`, `install.json` and the
+   mask ROMs (`esp-rom-elfs`, verified). Takes a few minutes cold. `install.json`
+   must show the same number of `patchSha256` entries as the current pin.
+3. `node scripts/xtensa-toolchain.mjs` - installs the Xtensa toolchain
+   (`esp-16.2.0_20261109` at the time of writing, about 581 MB expanded, cached
+   under `~/.cache/tars-toolchain`). Without it the toolchain preconditions fail.
+
+After a pin change, re-run step 2 (and step 3 if the toolchain version moved)
+before trusting a green gate. A missing engine or toolchain shows up as a
+precondition failure naming the exact command to run.
