@@ -12,11 +12,17 @@ correct.
 - Only the reported CPU clock on the classic changes: 240 MHz becomes 40 MHz until the app programs the PLL (then 80, 160 or
   240 MHz, following the registers). The S3, C3, C6 and P4 are untouched.
 - Timing in ticks and in seconds does not move. A 200,000-ccount delay took 5.000065 ms of emulated time before and takes
-  5.000065 ms now.
+  5.000065 ms now (the blink's pad edges, 1,200,006 ticks apart, are 5.000025 ms: the same delay averaged over pad toggles instead of a CCOUNT window).
 - The engine counts bus cycles in a fixed 240 MHz reference tick. Seconds come from ticks divided by `refHz`, never by the live
   CPU clock. `WasmEmulator.hz` stays the reference rate, so every existing consumer is unchanged; `cpuHz()` is the live clock.
 - The pinned "classic timing defect" test was flipped on purpose. Old assertion: ratio between 5.5 and 6.5, framed as a defect.
   The measured ratio did not move (6.0000); it now asserts 240 MHz / 40 MHz = 6.
+
+## What you will and will not see
+
+This is an API-level change today. No panel shows the engine clock (the catalog text reads `clockMhz`, a different number) and nothing
+outside tests calls `cpuHz()` yet, so nobody sees a different number on screen because of this. Showing the clock somewhere is a
+separate product decision.
 
 ## You must reinstall the engine
 
