@@ -32,6 +32,8 @@ export const RATIO_CHECK_MIN_BYTES = 64 * 1024 * 1024;
 /** GNU long names and pax records are capped: the longest name in the real archive is 142 characters. */
 export const MAX_LONG_NAME_BYTES = 4096;
 export const MAX_PAX_RECORD_BYTES = 64 * 1024;
+/** A million tiny members would exhaust inodes even inside the byte caps; the real archive has 5,415. */
+export const MAX_MEMBERS = 50_000;
 
 /** The pin must be complete before anything is fetched: a value nobody recorded is worse than no value. */
 export function validatePin(pin, allowedHosts = ALLOWED_HOSTS) {
@@ -138,6 +140,31 @@ function parsePax(data) {
 }
 
 /**
+ * The lexical half of the symlink rule, shared by the reader and the extractor: an empty target, a backslash, a drive
+ * letter, a self-loop, an absolute target, ".." after a named segment, or a target that resolves outside the root are
+ * all refused. ".." is allowed only as a LEADING run: after a named segment the lexical answer is not the answer on
+ * disk, because that segment may itself be a symlink ("d/l/.." is not "d"). Returns the resolved relative path; the
+ * reader adds the symlink-state checks on top, and the extractor adds its on-disk parent walk.
+ */
+export function checkSymlinkTarget(name, target) {
+  if (target === '') throw new Error(`xtensa tar: symlink "${name}" has an empty target`);
+  if (target.includes('\\')) throw new Error(`xtensa tar: symlink "${name}" -> "${target}" contains a backslash`);
+  if (/^[A-Za-z]:/.test(target)) throw new Error(`xtensa tar: symlink "${name}" -> "${target}" is a drive-relative target`);
+  if (target === name) throw new Error(`xtensa tar: symlink "${name}" points at itself`);
+  if (path.posix.isAbsolute(target)) throw new Error(`xtensa tar: symlink "${name}" -> "${target}" is absolute`);
+  const segs = target.split('/');
+  const firstNamed = segs.findIndex((seg) => seg !== '..');
+  if (firstNamed !== -1 && segs.slice(firstNamed).includes('..')) {
+    throw new Error(`xtensa tar: symlink "${name}" -> "${target}" uses ".." after a named segment; only a leading run of ".." is allowed`);
+  }
+  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(name), target));
+  if (resolved === '..' || resolved.startsWith('../') || path.posix.isAbsolute(resolved)) {
+    throw new Error(`xtensa tar: symlink "${name}" -> "${target}" resolves outside the archive ("${resolved}")`);
+  }
+  return resolved;
+}
+
+/**
  * Read a ustar archive with limits. Supports what real toolchains contain - GNU long names (L/K), pax path and linkpath
  * (x), directory members written "d/", hardlinks and safe ".." symlinks - and refuses what would escape the root or
  * defeat the checks: absolute paths, climbing names, non-ASCII, escaping symlinks, chained symlinks, duplicates,
@@ -145,6 +172,7 @@ function parsePax(data) {
  */
 export function readTarBounded(bytes, opts = {}) {
   const maxExpandedBytes = opts.maxExpandedBytes ?? MAX_EXPANDED_BYTES;
+  const maxMembers = opts.maxMembers ?? MAX_MEMBERS;
   const entries = [];
   const seenLower = new Set();
   const kinds = new Map();
@@ -228,24 +256,8 @@ export function readTarBounded(bytes, opts = {}) {
     }
 
     if (type === '2') {
-      if (memberLink === '') throw new Error(`xtensa tar: symlink "${name}" has an empty target`);
-      if (memberLink.includes('\\')) throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" contains a backslash`);
-      if (/^[A-Za-z]:/.test(memberLink)) throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" is a drive-relative target`);
-      if (memberLink === name) throw new Error(`xtensa tar: symlink "${name}" points at itself`);
-      if (path.posix.isAbsolute(memberLink)) throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" is absolute`);
-      // ".." is allowed only as a LEADING run. After a named segment the lexical answer is not the answer on disk - a
-      // segment can itself be a symlink, so "d/l/.." is not "d" - and only a leading run keeps the two equal.
-      const linkSegs = memberLink.split('/');
-      const firstNamed = linkSegs.findIndex((seg) => seg !== '..');
-      if (firstNamed !== -1 && linkSegs.slice(firstNamed).includes('..')) {
-        throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" uses ".." after a named segment; only a leading run of ".." is allowed`);
-      }
-      // A leading ".." run is allowed when it resolves inside the root and no segment of the resolved path is a symlink:
-      // crosstool-NG ships bin/x -> ../xtensa-esp-elf/bin/x, and lib/bfd-plugins/liblto_plugin.so -> ../../libexec/....
-      const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(name), memberLink));
-      if (resolved === '..' || resolved.startsWith('../') || path.posix.isAbsolute(resolved)) {
-        throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" resolves outside the archive ("${resolved}")`);
-      }
+      // The lexical half of the symlink rule is shared with the extractor, so both enforce the same thing.
+      const resolved = checkSymlinkTarget(name, memberLink);
       const resolvedLower = resolved.toLowerCase();
       const resParts = resolvedLower.split('/');
       for (let i = 1; i <= resParts.length; i++) {
@@ -278,9 +290,20 @@ export function readTarBounded(bytes, opts = {}) {
 
     seenLower.add(lower);
     kinds.set(lower, type === '5' ? 'dir' : type === '2' ? 'symlink' : 'file');
-    const entry = { path: name, type, link: memberLink, size, mode: safeMode(field(header, 100, 8)), data, copyFrom: undefined };
-    if (type === '1') entry.copyFrom = byExactPath.get(memberLink).type === '0' ? memberLink : byExactPath.get(memberLink).copyFrom;
+    const entry = { path: name, type, link: memberLink, size, mode: safeMode(field(header, 100, 8)), data, copyFrom: undefined, copyBytes: size };
+    if (type === '1') {
+      const source = byExactPath.get(memberLink);
+      entry.copyFrom = source.type === '0' ? memberLink : source.copyFrom;
+      // A hardlink's own header size is 0, so without this the bytes it will copy are free: one 500 MB file and 10,000
+      // hardlinks would write 5 TB under a 2 GiB cap. The target's size counts toward the same total.
+      entry.copyBytes = source.type === '0' ? source.size : source.copyBytes;
+      expanded += entry.copyBytes;
+      if (expanded > maxExpandedBytes) {
+        throw new Error(`xtensa tar: expanded size ${expanded} is over the cap ${maxExpandedBytes} (hardlink "${name}" copies ${entry.copyBytes} bytes)`);
+      }
+    }
     entries.push(entry);
+    if (entries.length > maxMembers) throw new Error(`xtensa tar: more than ${maxMembers} members; refusing an archive that would exhaust inodes`);
     byExactPath.set(name, entry);
   }
   if (pendingName || pendingLink) throw new Error('xtensa tar: extended header at the end of the archive applies to no member');
@@ -411,25 +434,42 @@ const extractMode = (raw) => {
   return ((Number.isFinite(bits) && (bits & 0o100)) ? 0o755 : 0o644);
 };
 
+const safeRelative = (p) => {
+  const parts = String(p).split('/');
+  return parts.length > 0 && !parts.includes('..') && !parts.includes('') && !path.posix.isAbsolute(String(p));
+};
+
 /**
- * Write the reader's entries under destDir. Every path is resolved under one root that cacheRoot() has already approved
- * (outside the repo), each parent is lstat'ed before anything is written through it, files are created with O_EXCL so
- * an existing path - including a symlink - is refused rather than followed, and a hardlink is materialised by copying
- * the bytes of entry.copyFrom, never by creating a link. Nothing here calls link() or linkat().
+ * Write the reader's entries under destDir and return counts.
+ *
+ * Containment is enforced HERE, not assumed from the caller: entries are re-validated even though today's only caller
+ * feeds readTarBounded output, because a hand-built entry must not be able to create a symlink to /etc/passwd or copy a
+ * file from outside the root.
+ *
+ * The tree is built in a fresh 0700 staging directory beside the destination, with the pin written into it last, and
+ * only then renamed into place, so a failed run leaves no half-extracted directory for a consumer to trip over. A
+ * rename onto a non-empty directory fails, so a partial leftover is refused rather than reused. The swap race needs
+ * local write access to the cache by the same user, which is outside the hostile-archive threat model.
  */
 export function extractTar(entries, destDir, opts = {}) {
   const repoRoot = opts.repoRoot ?? process.cwd();
-  const root = cacheRoot(destDir, repoRoot);
-  fs.mkdirSync(root, { recursive: true, mode: 0o755 });
+  const pinSha256 = String(opts.pinSha256 ?? '');
+  if (!HEX64.test(pinSha256)) throw new Error(`xtensa extract: the pin sha256 is not 64 lowercase hex characters: "${pinSha256}"`);
+  const finalPath = cacheRoot(destDir, repoRoot);
+  const parent = path.dirname(finalPath);
+  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const root = fs.mkdtempSync(path.join(parent, '.xtensa-extract-'));
+  fs.chmodSync(root, 0o700);
   const counts = { files: 0, dirs: 0, symlinks: 0, hardlinks: 0 };
+  const written = new Set();
 
+  const lstatOrNull = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
   const ensureParents = (rel) => {
     const parts = rel.split('/').slice(0, -1);
     let cur = root;
     for (const part of parts) {
       cur = path.join(cur, part);
-      let st = null;
-      try { st = fs.lstatSync(cur); } catch { /* missing, create below */ }
+      const st = lstatOrNull(cur);
       if (st) {
         if (st.isSymbolicLink()) throw new Error(`xtensa extract: "${cur}" is a symlink on disk; refusing to write through it`);
         if (!st.isDirectory()) throw new Error(`xtensa extract: "${cur}" is not a directory; refusing to write through it`);
@@ -438,58 +478,79 @@ export function extractTar(entries, destDir, opts = {}) {
       }
     }
   };
+  const writeAll = (fd, data) => {
+    let off = 0;
+    while (off < data.length) off += fs.writeSync(fd, data, off, data.length - off);
+  };
 
-  for (const entry of entries) {
-    const parts = entry.path.split('/');
-    if (parts.includes('..') || parts.includes('') || path.posix.isAbsolute(entry.path)) {
-      throw new Error(`xtensa extract: "${entry.path}" is not a safe relative path`);
-    }
-    ensureParents(entry.path);
-    const target = path.join(root, entry.path);
-    if (entry.type === '5') {
-      let st = null;
-      try { st = fs.lstatSync(target); } catch { /* missing */ }
-      if (st) {
-        if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`xtensa extract: "${entry.path}" exists and is not a directory`);
-      } else {
-        fs.mkdirSync(target, { mode: 0o755 });
-      }
-      counts.dirs += 1;
-      continue;
-    }
-    if (entry.type === '2') {
-      let st = null;
-      try { st = fs.lstatSync(target); } catch { /* missing */ }
-      if (st) throw new Error(`xtensa extract: "${entry.path}" exists; refusing to overwrite it with a symlink`);
-      fs.symlinkSync(entry.link, target);
-      counts.symlinks += 1;
-      continue;
-    }
-    if (entry.type === '1') {
-      if (!entry.copyFrom) throw new Error(`xtensa extract: hardlink "${entry.path}" has no canonical source`);
-      const src = path.join(root, entry.copyFrom);
-      const fdIn = fs.openSync(src, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
-      const fdOut = fs.openSync(target, 'wx', extractMode(entry.mode));
-      try {
-        const buf = Buffer.allocUnsafe(1 << 20);
-        for (;;) {
-          const n = fs.readSync(fdIn, buf, 0, buf.length, null);
-          if (n === 0) break;
-          fs.writeSync(fdOut, buf, 0, n);
+  try {
+    for (const entry of entries) {
+      if (!safeRelative(entry.path)) throw new Error(`xtensa extract: "${entry.path}" is not a safe relative path`);
+      ensureParents(entry.path);
+      const target = path.join(root, entry.path);
+      if (entry.type === '5') {
+        const st = lstatOrNull(target);
+        if (st) {
+          if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`xtensa extract: "${entry.path}" exists and is not a directory`);
+        } else {
+          fs.mkdirSync(target, { mode: 0o755 });
         }
-      } finally {
-        fs.closeSync(fdIn); fs.closeSync(fdOut);
+        written.add(entry.path);
+        counts.dirs += 1;
+        continue;
       }
-      counts.hardlinks += 1;
-      continue;
+      if (entry.type === '2') {
+        // shared with the reader: absolute targets, a ".." after a named segment and targets that resolve outside are
+        // all refused here too, so a hand-built entry cannot link out of the root
+        checkSymlinkTarget(entry.path, entry.link);
+        if (lstatOrNull(target)) throw new Error(`xtensa extract: "${entry.path}" exists; refusing to overwrite it with a symlink`);
+        fs.symlinkSync(entry.link, target);
+        written.add(entry.path);
+        counts.symlinks += 1;
+        continue;
+      }
+      if (entry.type === '1') {
+        if (!entry.copyFrom) throw new Error(`xtensa extract: hardlink "${entry.path}" has no canonical source`);
+        if (!safeRelative(entry.copyFrom)) throw new Error(`xtensa extract: hardlink "${entry.path}" copies from "${entry.copyFrom}", which is not a safe relative path`);
+        if (!written.has(entry.copyFrom)) throw new Error(`xtensa extract: hardlink "${entry.path}" copies from "${entry.copyFrom}", which this run has not written`);
+        ensureParents(entry.copyFrom);
+        const src = path.join(root, entry.copyFrom);
+        const realSrc = fs.realpathSync(src);
+        if (realSrc !== root && !realSrc.startsWith(`${root}${path.sep}`)) {
+          throw new Error(`xtensa extract: hardlink "${entry.path}" source "${entry.copyFrom}" resolves outside the root ("${realSrc}")`);
+        }
+        const fdIn = fs.openSync(src, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+        const fdOut = fs.openSync(target, 'wx', extractMode(entry.mode));
+        try {
+          const buf = Buffer.allocUnsafe(1 << 20);
+          for (;;) {
+            const n = fs.readSync(fdIn, buf, 0, buf.length, null);
+            if (n === 0) break;
+            writeAll(fdOut, buf.subarray(0, n));
+          }
+        } finally {
+          fs.closeSync(fdIn); fs.closeSync(fdOut);
+        }
+        written.add(entry.path);
+        counts.hardlinks += 1;
+        continue;
+      }
+      if (entry.type === '0') {
+        const fd = fs.openSync(target, 'wx', extractMode(entry.mode));
+        try { writeAll(fd, entry.data ?? Buffer.alloc(0)); } finally { fs.closeSync(fd); }
+        written.add(entry.path);
+        counts.files += 1;
+        continue;
+      }
+      throw new Error(`xtensa extract: member type "${entry.type}" has no extraction rule`);
     }
-    if (entry.type === '0') {
-      const fd = fs.openSync(target, 'wx', extractMode(entry.mode));
-      try { fs.writeSync(fd, entry.data ?? Buffer.alloc(0)); } finally { fs.closeSync(fd); }
-      counts.files += 1;
-      continue;
-    }
-    throw new Error(`xtensa extract: member type "${entry.type}" has no extraction rule`);
+    // written last, so its presence means the tree is complete and from this pin
+    const pinFd = fs.openSync(path.join(root, '.xtensa-pin.sha256'), 'wx', 0o644);
+    try { writeAll(pinFd, Buffer.from(`${pinSha256}\n`, 'utf8')); } finally { fs.closeSync(pinFd); }
+    fs.renameSync(root, finalPath);
+    return counts;
+  } catch (e) {
+    try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* already gone */ }
+    throw e;
   }
-  return counts;
 }

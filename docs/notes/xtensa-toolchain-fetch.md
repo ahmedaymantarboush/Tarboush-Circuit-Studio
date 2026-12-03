@@ -136,6 +136,26 @@ cannot be installed at all. What the relaxations are, exactly:
   `y -> x/../z` with `x` defined later. All three are now refused, with those archives as tests, alongside `../x` and
   `../../x` accepted where depth allows and `sub/../x` and a climbing `../../x` refused.
 
+## Bounds the reader and the extractor enforce
+
+- A hardlink's own header size is 0, so the bytes it will copy used to be free: one 1 MiB file plus 200 hardlinks was
+  accepted under a 2 MiB cap and wrote 201 MiB, and at the real 2 GiB cap one 500 MB file and 10,000 hardlinks would
+  write about 5 TB. Each hardlink's source size now counts toward the same expanded total.
+- Members are capped at 50,000, generous against the real 5,415, so a million tiny files cannot exhaust inodes.
+- Extraction happens in a fresh 0700 staging directory beside the destination, the pinned sha256 is written into it as
+  `.xtensa-pin.sha256` last, and only then is it renamed into place. A failed run removes the staging directory, so a
+  consumer never finds a half-extracted tree; a rename onto a non-empty directory fails, so a leftover is refused rather
+  than reused. The swap race needs local write access to the cache by the same user, which is outside the
+  hostile-archive threat model.
+- The extractor re-validates every entry rather than trusting its caller: a hardlink's source must be a safe relative
+  path already written in this run, its parents go through the same lstat walk as any write, and its real path must stay
+  under the root; a symlink's target goes through the reader's own lexical check, so an absolute target or a ".." after
+  a named segment is refused at extraction time too.
+- Measured end to end on the real asset (2026-12-03): 169,923,417 compressed bytes to 581,447,680 expanded, 4,930
+  entries read, 4,462 files, 383 directories, 54 symlinks and 31 hardlinks written, `.xtensa-pin.sha256` present,
+  `xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc` 385,760 bytes mode 0755, and `libc.a` and `libg.a` the same size with
+  different inodes - a byte copy, not a link. Three seconds.
+
 ## Open, and honestly not settled here
 
 - The pin itself. The release and asset are chosen above; the hashes stay candidates until the script's own download

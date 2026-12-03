@@ -3,7 +3,7 @@
 // a fixture the script must refuse, so a passing run means the refusal is real and not a comment.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { MAX_EXPANDED_BYTES, RATIO_CHECK_MIN_BYTES, cacheRoot, checkExpansion, checkRedirect, checkSha256, readTarBounded, validatePin } from '../../scripts/xtensa-toolchain-lib.mjs';
+import { MAX_EXPANDED_BYTES, MAX_MEMBERS, RATIO_CHECK_MIN_BYTES, cacheRoot, checkExpansion, checkRedirect, checkSha256, readTarBounded, validatePin } from '../../scripts/xtensa-toolchain-lib.mjs';
 import type { TarMember, XtensaPin } from '../../scripts/xtensa-toolchain-lib.mjs';
 
 const PIN = {
@@ -371,6 +371,18 @@ describe('hardlinks and the decompression bounds', () => {
   it('a hardlink to an earlier hardlink resolves to the final regular file, and records it', () => {
     const entries = readTarBounded(a4(h4('f', { body: 'bytes' }), h4('h1', { type: '1', link: 'f' }), h4('h2', { type: '1', link: 'h1' })), {});
     expect(entries.map((e: TarMember) => `${e.path}:${e.link}:${e.copyFrom ?? ''}`)).toEqual(['f::', 'h1:f:f', 'h2:h1:f']);
+  });
+  it('a hardlink counts its target bytes toward the expanded cap, so links cannot multiply the output', () => {
+    const big = 'x'.repeat(1024 * 1024);
+    const members = [h4('f', { body: big }), ...Array.from({ length: 200 }, (_, i) => h4(`h${i}`, { type: '1', link: 'f' }))];
+    expect(() => readTarBounded(a4(...members), { maxExpandedBytes: 2 * 1024 * 1024 })).toThrow(/cap/);
+    expect(readTarBounded(a4(...members), { maxExpandedBytes: 400 * 1024 * 1024 }).length).toBe(201);
+  });
+  it('the member count is capped, so a million tiny files cannot exhaust inodes', () => {
+    expect(MAX_MEMBERS).toBe(50_000);
+    const four = a4(h4('a'), h4('b'), h4('c'), h4('d'));
+    expect(() => readTarBounded(four, { maxMembers: 3 })).toThrow(/members/);
+    expect(readTarBounded(four, { maxMembers: 4 }).length).toBe(4);
   });
   it('a hardlink to nothing, or to a directory, is refused', () => {
     expect(() => readTarBounded(a4(h4('x/libc.a', { type: '1', link: 'x/missing.a' })), {})).toThrow(/earlier regular file/);
