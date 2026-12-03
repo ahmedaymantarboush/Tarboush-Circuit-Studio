@@ -1501,12 +1501,13 @@
       "id": "psram-unmodelled-guard-not-per-command",
       "area": "mcu-emulation",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
       "summary": "Security's mutation check of patch 0006's guard: removing the 'reset and mode commands no longer set the init flag' behaviour turns tests red only as a group, because several commands in the init sequence set the flag. A single command's flag-setting is not pinned on its own.",
       "evidence": "src/__tests__/psramSpiInit.test.ts",
-      "nextStep": "Add one test per command (0x66, 0x99, 0x35, 0xC0, 0xF5) that checks the flag with only that command issued.",
-      "added": "2026-12-03"
+      "nextStep": "None for this gap.",
+      "added": "2026-12-03",
+      "closedReason": "src/__tests__/psramSpiInit.test.ts now runs each init command on its own (firmware/psram/spi-init-seq.c) with exact cause lists. Mutation checked one command at a time against the engine: dropping the 0x66 arm turns 5 cases red; dropping the 0x99 arm turns 5 red; 0x99 no longer setting the init flag turns 2 red; 0x35 no longer setting it turns 1 red (0x35 alone); 0xC0 no longer setting it turns 1 red (0xC0 alone); dropping the 0xF5 arm turns 3 red. Not pinned: 0xF5 clearing the quad-mode flag, because nothing the model answers depends on that flag yet, so removing only that assignment leaves all cases green. Ran on Linux only; Windows, macOS and real hardware unverified."
     },
     {
       "id": "engine-gate-checkout-marker-and-canary-notes",
