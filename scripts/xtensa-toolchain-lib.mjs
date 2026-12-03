@@ -342,6 +342,9 @@ export function parseGzipHeader(head) {
 export async function gunzipToTempFile(compressedPath, opts = {}) {
   const cacheDir = opts.cacheDir;
   if (!cacheDir) throw new Error('xtensa gunzip: no cache directory given');
+  // cacheDir is NOT validated here: callers must run cacheRoot() first, which refuses a cache inside or above the repo.
+  // The temp file is created in whatever directory it is handed, so that check is the caller's, and the extractor test
+  // asserts it is made.
   const maxExpandedBytes = opts.maxExpandedBytes ?? MAX_EXPANDED_BYTES;
   const ratioMinBytes = opts.ratioMinBytes ?? RATIO_CHECK_MIN_BYTES;
   const maxRatio = opts.maxRatio ?? MAX_EXPANSION_RATIO;
@@ -370,6 +373,8 @@ export async function gunzipToTempFile(compressedPath, opts = {}) {
     write(chunk, _enc, done) {
       try {
         expanded += chunk.length;
+        // The cap is checked per chunk, so it can overshoot by at most one chunk (1 MiB) - fine at 2 GiB. The ratio's
+        // denominator is the whole compressed file size, which is the right one: a bomb's whole input is its whole cost.
         checkExpansion(Math.max(size, 1), expanded, { maxExpandedBytes, ratioMinBytes, maxRatio });
         crc = zlib.crc32(chunk, crc);
         fs.writeSync(fdOut, chunk);
@@ -380,6 +385,9 @@ export async function gunzipToTempFile(compressedPath, opts = {}) {
   const source = fs.createReadStream(compressedPath, { start: headerLen, end: size - 9, highWaterMark: 1024 * 1024 });
   try {
     await pipeline(source, inflate, sink);
+    // inflate.bytesWritten counts the bytes the engine CONSUMED, not the bytes offered: verified on Node v22.23.5 by
+    // feeding raw deflate plus 8 junk bytes (35 consumed of 43 offered). If that ever changes to "offered", the check
+    // below silently passes trailing bytes, which is why two tests exist for it rather than this comment alone.
     const consumed = headerLen + inflate.bytesWritten;
     if (consumed !== size - 8) {
       throw new Error(`xtensa gunzip: the deflate stream ends at byte ${consumed} but the file is ${size} bytes: bytes after the gzip stream, or a second member, are refused`);

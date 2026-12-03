@@ -130,6 +130,39 @@ describe('archive types and headers the extractor must refuse', () => {
     expect(`${ok[0].path}->${ok[0].link}`).toBe(`${longName}->z`);
     expect(() => readTarBounded(arc(hdr('a', { type: 'K', body: 'p\0' }), hdr('b', { type: 'K', body: 'q\0' }), hdr('c', { type: '2' })), {})).toThrow(/extended header/);
   });
+  it('the extended-header state machine: every ordered pair of L, K and x', () => {
+    const rec = (key: string, value: string) => {
+      const body = ` ${key}=${value}\n`;
+      let len = body.length;
+      for (;;) { const candidate = `${len}${body}`; if (candidate.length === len) return candidate; len = candidate.length; }
+    };
+    const payload = (t: string) => (t === 'x' ? rec('path', 'x/pp') : t === 'L' ? 'x/ll\0' : 'x/kk\0');
+    for (const a of ['L', 'K', 'x']) {
+      for (const b of ['L', 'K', 'x']) {
+        const build = () => arc(hdr('@LongLink', { type: a, body: payload(a) }), hdr('@LongLink', { type: b, body: payload(b) }), hdr('short'));
+        if (a === b) { expect(() => readTarBounded(build(), {}), `${a} then ${b}`).toThrow(/same type/); continue; }
+        const entries = readTarBounded(build(), {});
+        const lastName = b === 'L' || b === 'x' ? b : a;
+        const expectedPath = lastName === 'L' ? 'x/ll' : 'x/pp';
+        const expectedLink = a === 'K' || b === 'K' ? 'x/kk' : '';
+        expect(`${entries[0].path}|${entries[0].link}`, `${a} then ${b}`).toBe(`${expectedPath}|${expectedLink}`);
+      }
+    }
+    // the state does not leak between members: an L before one member does not block an L before the next
+    const two = readTarBounded(arc(hdr('@LongLink', { type: 'L', body: 'x/one\0' }), hdr('short'), hdr('@LongLink', { type: 'L', body: 'x/two\0' }), hdr('short')), {});
+    expect(two.map((e: TarMember) => e.path)).toEqual(['x/one', 'x/two']);
+  });
+  it('an extended header before a refused member, before a directory, or at the end of the archive', () => {
+    const rec = (key: string, value: string) => {
+      const body = ` ${key}=${value}\n`;
+      let len = body.length;
+      for (;;) { const candidate = `${len}${body}`; if (candidate.length === len) return candidate; len = candidate.length; }
+    };
+    expect(() => readTarBounded(arc(hdr('@LongLink', { type: 'L', body: 'x/long\0' }), hdr('dev', { type: '3' })), {})).toThrow(/character device/);
+    expect(readTarBounded(arc(hdr('@LongLink', { type: 'L', body: 'x/longdir/\0' }), hdr('short', { type: '5' })), {})[0].path).toBe('x/longdir');
+    expect(() => readTarBounded(arc(hdr('@LongLink', { type: 'x', body: rec('path', 'x/pp') })), {})).toThrow(/applies to no member/);
+    expect(() => readTarBounded(arc(hdr('@LongLink', { type: 'K', body: 'x/kk\0' })), {})).toThrow(/applies to no member/);
+  });
   it('a pax path record is applied, its other keys are ignored, and a global header is refused', () => {
     // pax record framing: "<len> <key>=<value>\n" where len counts the whole record including itself
     const rec = (key: string, value: string) => {
