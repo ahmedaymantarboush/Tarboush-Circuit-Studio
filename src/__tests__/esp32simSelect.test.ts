@@ -45,6 +45,24 @@ describe('esp32sim engine choice', () => {
     createBoardRunner(board('esp32-c3', { languageMode: 'arduino', firmwareBinary: undefined }), getBoardDefinition('esp32-c3'), '', cb);
     expect(calls).toBe(1);
   });
+  it('a vendor-named S3 board is labelled with the engine it actually runs, in source mode and on the hex fallback', () => {
+    // The two label sites in mcuEmulators used the same kind prefix as the chooser. They are what tells the user which engine
+    // is running, so a vendor-named board used to run unlabelled: the same lie one layer down. This drives createBoardRunner.
+    setEsp32simStatus({ installed: false });
+    for (const kind of ['xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32']) {
+      const def = getBoardDefinition(kind);
+      const src = createBoardRunner(board(kind, { languageMode: 'arduino', firmwareBinary: undefined } as any), def, 'void setup(){}', cb);
+      expect((src as any).engineKind, `${kind} source mode`).toBe('interpreter');
+      expect((src as any).engineName, `${kind} source mode`).toMatch(/Source interpreter/);
+      // hex image with no engine installed: the labelled built-in executor, never a bare family label with no engine named
+      const hexRun = createBoardRunner(board(kind), def, '', cb);
+      expect((hexRun as any).engineKind, `${kind} hex`).toBe('generic-hex');
+      expect((hexRun as any).engineName, `${kind} hex`).toMatch(/Limited built-in executor/);
+    }
+    // and a non-ESP board is left exactly as it was: no engine label invented for it
+    const uno = createBoardRunner(board('arduino-uno', { languageMode: 'arduino', firmwareBinary: undefined } as any), getBoardDefinition('arduino-uno'), 'void setup(){}', cb);
+    expect((uno as any).engineKind, 'arduino-uno').toBeUndefined();
+  });
   it('the chooser result for every board in the catalog is its chip family plus its engine row, and nothing else', () => {
     // The specification, one level above the psramKb loop: every kind in the catalog, not a hand-picked list. A board named
     // after its vendor is covered by its family; an ESP32 family with no engine row (esp32-s2, esp32-cam) keeps the
