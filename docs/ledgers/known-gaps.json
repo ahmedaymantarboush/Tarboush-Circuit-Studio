@@ -1256,7 +1256,7 @@
       "status": "open",
       "owner": "simulation",
       "evidence": "docs/notes/s3-guest-clock.md",
-      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused.",
+      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused. This is the prerequisite for the classic CCOUNT timing fix (mcu-classic-ccount-timing-factor) and is sequenced first, in one pass, because both changes land in the engine's step loop and doing them separately would re-baseline classic timing twice. The rate threads through six chips today - esp32 (classic), esp32s3, esp32c3, esp32c6, esp32p4 (both revisions) and esp32s31 - at 193 references counted when the upstream branch was prepared. Chosen route for the classic part, when the pass runs: charge CCOUNT the same per-instruction cycles the model charges, not one cycle for simple instructions, so CCOUNT and the model agree instead of leaving a second documented gap. Re-measured after the pass, slice by slice: the PWM pad slice (p0/pwm-pad-servo-v1), the UART pad-edge slice (p0/mcu-uart-pad-edges-v1), ADC sample timing, and the classic blink (1,200,006 cycles for a 200,000-tick half period today, docs/notes/xtensa-blink.md), whose pinning test is deleted when the fix lands. Which measurements need real silicon is a separate track, decided at the start of the pass.",
       "added": "2026-12-02"
     },
     {

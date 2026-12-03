@@ -86,6 +86,23 @@ rate for the classic at all - in particular it does not claim 1 Hz. A test pins 
 6x the S3 gap for the same requested half period) so that a fix has to flip that test on purpose instead of the gap
 drifting silently.
 
+## What fixing it waits on: the engine rate
+
+The fix is sequenced after the engine's settable CPU frequency (`clock-engine-rate-fixed`), not before it, and it is one pass:
+both changes land in the engine's step loop, so doing them separately would re-baseline classic timing twice. The rate
+threads through six chips today - esp32 (classic), esp32s3, esp32c3, esp32c6, esp32p4 (both revisions) and esp32s31 - at
+193 references counted when the upstream branch was prepared.
+
+The route chosen for the classic part is the physically right one: charge CCOUNT the same per-instruction cycles the model
+charges. The cheaper option, charging one cycle for simple instructions, would leave CCOUNT disagreeing with the model
+everywhere else, which is a second documented gap rather than a fix.
+
+After that pass these slices are re-measured, one by one: the PWM pad slice (`p0/pwm-pad-servo-v1`), the UART pad-edge
+slice (`p0/mcu-uart-pad-edges-v1`), ADC sample timing, and the classic blink in this note (1,200,006 cycles for a
+200,000-tick half period today). The pinning test in `src/__tests__/xtensaBlinkFirmware.test.ts` is deleted when the fix
+lands, on purpose, because the relation it pins is the defect. Which measurements need real hardware is a separate
+decision, taken when the pass starts.
+
 ## Limits, stated plainly
 
 - The 1 Hz build is what ships in `firmware/blink`; the gate test builds 200,000- and 400,000-tick variants so the gate
