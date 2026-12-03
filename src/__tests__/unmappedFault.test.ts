@@ -37,7 +37,7 @@ if (!ok) console.warn('[unmappedFault SKIPPED] needs the pinned engine built wit
 if (!ok && process.env.ESP32SIM_REQUIRED === '1') {
   describe('engine-required precondition', () => {
     it('has the engine with patch 0002 (ESP32SIM_DIR) and the fetched toolchain', () => {
-      expect(ok, 'unmappedFault cannot run: set ESP32SIM_DIR to the engine (source checkout or installed), build with patch 0002, and fetch the toolchain').toBe(true);
+      expect(ok, 'unmappedFault cannot run. Run: npm run esp32sim:fetch   and   node scripts/xtensa-toolchain.mjs   (an engine without patch 0002 also lands here: re-run the fetch; see docs/LOCAL-CI.md)').toBe(true);
     });
   });
 }

@@ -9,6 +9,21 @@ There are no GitHub Actions in this repo. The same checks run locally with one c
 
 macOS: use Terminal. Windows: use PowerShell or Git Bash. Commands are identical.
 
+## The gate needs the engine, Chrome and the toolchain
+
+`npm run gate` sets `ESP32SIM_REQUIRED=1`. Two test files then FAIL, instead of skipping, when something they need is missing:
+`esp32simBrowserCsp` (headless Chrome and the installed engine) and `unmappedFault` (the installed engine and the Xtensa toolchain).
+A test that skips quietly still counts as passed, which is how a broken browser test went unseen. Do not add a skip to make the gate
+pass: install what is missing. Copy-paste, from the repo folder:
+
+```
+npm run esp32sim:fetch               # builds and installs the pinned engine into desktop/vendor/esp32sim (needs git and rustup with wasm32-unknown-unknown)
+node scripts/xtensa-toolchain.mjs    # downloads and verifies the Xtensa toolchain into ~/.cache/tars-toolchain
+```
+
+Chrome: install Google Chrome or Chromium (the tests look for /usr/bin/google-chrome, /usr/bin/chromium or /usr/bin/chromium-browser).
+Only a Linux run of this has been verified. A normal local test run (`npm run test:unit`, no `ESP32SIM_REQUIRED`) still skips these two files without the engine.
+
 ## Before every commit or PR
 
 ```
