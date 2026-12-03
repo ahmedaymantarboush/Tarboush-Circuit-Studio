@@ -13,7 +13,7 @@
     "isomorphic-git": "1.44.19"
   },
   "devDependencies": {
-    "electron": "45.5.0",
+    "electron": "45.6.0",
     "electron-builder": "^25.1.8"
   },
   "build": {

@@ -88,7 +88,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/rust-blink-check.mjs",
-      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic.",
+      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic. Conditions from the Security ruling of 2026-12-03, confirmed: download to our build environment only; official Espressif artifacts only (xtensa-esp-elf releases or dl.espressif.com), no mirrors or distro packages; exact version pinned and the SHA-256 of the archive recorded in docs/ledgers/sources.json, checked against the publisher checksum and the downloaded bytes before extraction (mismatch: stop and delete); no curl-pipe-sh installers; extraction rejects absolute paths, .. and escaping symlinks; unprivileged, cache dir outside the repo; compile with no network and only our sources; the toolchain is never shipped in the desktop app or any artifact; a compiled blink blob may be committed only with its source, build command and hash. This does not extend to a user's machine. Security reviews the branch that adds the fetch script. This text is a copy, not a source of approval: the authority is Security's written message of 2026-12-03, grounded in the owner's 2026-12-02 06:10 message for the download rule. Nobody may cite this ledger text as an approval.",
       "added": "2026-11-25"
     },
     {
@@ -128,12 +128,12 @@
     {
       "id": "security-electron-checklist-open",
       "area": "security",
-      "summary": "Electron checklist items not done in the spike app: session permission handler, fuses, Electron version currency (^33 pinned, not checked).",
+      "summary": "Electron hardening left open in the desktop app: (1) Electron currency: the exact pin was bumped from 45.5.0 to 45.6.0 (the registry latest on 2026-12-03, checked with npm view; no caret, desktop/package-lock.json regenerated, desktop:smoke ok on Linux headless with ELECTRON_NO_SANDBOX, and scripts/electron-media-harness.cjs HARNESS PASSED with all 9 PASS lines on 45.6.0; Windows and macOS not run, which is a labelled gap for a patch-level bump within major 45). Electron supports only the newest minor of its three newest majors, so this stays a recheck at each release, not closed; (2) no Electron fuses are flipped anywhere (nothing in desktop/ or its build config). Done and no longer open: the session permission handler (desktop/security.cjs hardenSession sets both the request and the check handler with an app-origin allowlist, media needs one kind plus a single-use consent, everything else is denied; main.cjs also sets contextIsolation, sandbox, no nodeIntegration, webSecurity, no insecure content, and locks will-navigate, will-redirect, webview and window.open). That covers session.defaultSession only, so any future partition needs the same call. Source for the open and done items: Security review of 2026-12-03 against develop 1775a179, checked here against desktop/security.cjs, desktop/main.cjs, desktop/package.json and npm view.",
       "severity": "medium",
       "status": "open",
       "owner": "security",
-      "evidence": "docs/notes/mcu-esp32-docs-study.md",
-      "nextStep": "Security review of spikes/esp32sim/worker (ipc-guard commits 0f834d3, ab40780 are the first fixes).",
+      "evidence": "desktop/security.cjs",
+      "nextStep": "Recheck the Electron version at each release (bump the exact pin, regenerate the lock, rerun desktop:smoke). Before any distributed build set these fuses: RunAsNode off, EnableNodeOptionsEnvironmentVariable off, EnableNodeCliInspectArguments off, EnableCookieEncryption on, EnableEmbeddedAsarIntegrityValidation on, OnlyLoadAppFromAsar on (check the extraResources layout still works), GrantFileProtocolExtraPrivileges off (test the file:// fallback first). Flip fuses BEFORE the ad-hoc signing in adhocSign.cjs (afterPack) or the macOS signature breaks. Add a test that reads the fuse wire state of the packed binary; keep this row open until that test exists.",
       "added": "2026-11-25"
     },
     {
@@ -658,7 +658,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing.",
+      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing. Security ruling of 2026-12-03, confirmed: the first branch opens no sockets (policy and test double only, no dns/net/http/tls/dgram import in non-test code); disabled by a compile-time false that is not in the packaged build, with a test that the broker is unreachable from renderer, worker and packaged entry; tests fail first for loopback, link-local, private, ULA and metadata denial in IPv4, IPv6 and v4-mapped forms, DNS resolved once with the connection pinned, redirects revalidated per hop, a per-session allowlist set by a main-process consent prompt, scheme and port allowlist, caps on bytes, time, connections and concurrency, no secrets in errors, an audit log; main process only. This text is a copy, not a source of approval: the authority is Security's written message of 2026-12-03, grounded in the owner's 2026-12-02 06:10 message for the download rule. Nobody may cite this ledger text as an approval. The existing bridge code (src/bridge: bridge, transport, netClient, terminalConsent) already imports node:net, tls and dns and predates the no-sockets condition above; that condition applies to NEW broker work and wiring. Anything that imports the bridge into a build, or changes the RadioEngine.setMode refusal of every mode but simulated, needs Security's written approval of that specific sha first.",
       "added": "2026-11-29"
     },
     {
@@ -1268,6 +1268,39 @@
       "evidence": "docs/notes/i2c-pad-edges.md",
       "nextStep": "Multi-master arbitration and 10-bit addressing if a brief asks for them; play edges into the solver or a logic-analyzer view; esp32sim engine-path I2C stays under xtensa-bus-parts-no-answer. Unit matrix in src/__tests__/esp32simI2cPad.test.ts, engine-level coverage in src/__tests__/i2cPadRuntime.test.ts.",
       "added": "2026-12-02"
+    },
+    {
+      "id": "desktop-packaged-rom-policy-not-shipped",
+      "area": "desktop-security",
+      "summary": "In a packaged app main.cjs reads engines/esp32sim/pin.json from process.resourcesPath/engines for romPolicy, but package.json extraResources does not ship engines/, so romPolicy is undefined and the ROM handler refuses with 'not configured'. That fails closed (secure), but the packaged S3 ROM path will not work. netConsent.cjs and netGrants.cjs are also not in build.files; harmless until main requires them. Source: Security review of 2026-12-03, checked against desktop/main.cjs and desktop/package.json.",
+      "severity": "low",
+      "status": "open",
+      "owner": "security",
+      "evidence": "desktop/package.json",
+      "nextStep": "Add an extraResources entry for engines/esp32sim/pin.json when real ROM use is wired, and add netConsent.cjs and netGrants.cjs to build.files when they get wired, with a packaging test that walks main.cjs's module graph against the files list.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "fw-mpy-for-over-list-literal-skips-body-loud",
+      "area": "firmware",
+      "summary": "A MicroPython `for` over a list or tuple literal skips its body and gives wrong values, loudly (a Sim notice follows). Reproduced here on develop 1775a179 on the S3 MicroPython path: `t = 0` then `for v in [1, 2]: t += v` then `print(t)` prints 0 (python3: 3) with the notice 'Python limit() could not run'; `for v in [1, 2]: print(v)` prints one 0 (python3: 1 then 2); `for v in (1, 2): t += 6 // v` prints 0 (python3: 9) with ZeroDivisionError and 'in() is not implemented' notices. Controls that match python3: `for v in range(1, 3)` with 6 // v gives 9. Found by QA; QA ranked it high because a for over a list is extremely common in beginner code and the value is wrong whenever the notice is missed. Only S3 MicroPython was run; classic ESP32 and CircuitPython are UNVERIFIED. Related and now closed on 1775a179: after an earlier Sim notice, a try/except stopped catching errors (QA: gc.collect() then try: 1//0 except ZeroDivisionError printed '0' with a notice on p0/mpy-uncaught-halt-r3 a52953a; it prints 'caught' like python3 on 1775a179, and the IndexError variant too). The finally/continue accumulation case (python3 309; develop 'None', r3 '100') was traced by QA to this for-over-list bug, not to try/finally.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/xtensa-real-firmware-plan.md",
+      "nextStep": "Fix the for-over-literal-list/tuple lowering with python3-checked tests that fail first (the three repros above and the range control); then re-run the finally/continue accumulation case (python3 309) and check classic ESP32 and CircuitPython. The sim team is on it.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "desktop-bridge-prehardening-notes",
+      "area": "desktop-security",
+      "summary": "Five non-blocking notes from Security's review of 2026-12-03 of the dormant real-mode bridge on develop 1775a179 (no blockers; not an approval to enable anything). Nothing imports src/bridge (bridge, transport, netClient, terminalConsent) from app, desktop, server or vite code (tests only) and RadioEngine.setMode throws for anything but 'simulated', so the egress code cannot run in any build today. Notes: (1) no port allowlist, a grant for https://host:22 is expressible; (2) response headers reach the renderer unfiltered (Set-Cookie and duplicates collapse); (3) the renderer can trigger up to four terminal prompts a minute bridge-wide (prompt fatigue, not a breach); (4) terminalConsent.ts uses a lazy require() that works on the pinned Node CJS path and must be checked under the ESM/bundle path before it is wired; (5) the packaging items in desktop-packaged-rom-policy-not-shipped. Security probed netPolicy with 35 IP forms and 17 URLs and every non-public form was denied, including 169.254.169.254.",
+      "severity": "low",
+      "status": "open",
+      "owner": "security",
+      "evidence": "docs/notes/wifi-real-mode-design.md",
+      "nextStep": "Before activation: allow port 443 plus a short opt-in list, strip or allowlist response headers, check the lazy require under the bundle path. Activation, any import of the bridge into a build and the setMode flip each need Security's written approval of that specific sha; this row is a copy of Security's notes, not an approval.",
+      "added": "2026-12-03"
     },
     {
       "id": "idf-ui-english-only",
