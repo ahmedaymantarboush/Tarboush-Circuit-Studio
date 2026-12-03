@@ -80,14 +80,47 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
   `docs/ledgers/sources.json` with its licence and date; until then it is a verified candidate.
 - Expanded size, measured: streaming gunzip of the real asset produces 581,447,680 bytes (555 MiB), a 3.4:1 ratio. A
   512 MiB expanded cap therefore refused the real toolchain outright - a bound that refuses the real artefact is a wall,
-  not a bound. The caps are now 2 GiB expanded, a 20:1 compression-ratio ceiling checked while decompressing, and the
+  not a bound. The caps are now 2 GiB expanded, a 10:1 compression-ratio ceiling checked while decompressing, and the
   compressed-byte cap on the input; the ratio catches a bomb and the absolute cap catches a legitimate giant, and neither
-  is relied on alone. Decompression streams to a temp file rather than holding both buffers, and the sha256 of the
+  is relied on alone. The ratio is checked only once 64 MiB of output exists, so a legitimately compressible opening
+  cannot trip it, and the absolute cap applies from byte zero. Decompression streams to a temp file rather than holding both buffers, and the sha256 of the
   compressed bytes is checked before anything is decompressed. They were read from the release metadata through the assets
   endpoint (`/releases/440443109/assets`, pages 2 and 3, parsed as JSON rather than read as a truncated blob). A pin is
   written only after the script's own verified download produces the same bytes, cross-checked against Espressif's own
   `.sha256` asset for that file as well. If the two disagree, the run stops and the lead hears about it; a second mirror
   is not tried.
+
+## What the reader accepts from the real archive (measured 2026-12-03)
+
+The archive was read whole, in process, with the reader as it now stands: 5,415 members in, 4,930 entries out
+(4,462 files, 383 directories, 54 symlinks, 31 hardlinks), 485 GNU long-name headers consumed, no refusals. The
+longest real name is 142 characters. Refusals before and after the rulings:
+
+| Refusal reason | Before | After |
+| --- | --- | --- |
+| GNU long-name (`L`) header | 485 | 0 |
+| Directory member written `d/` | 382 | 0 |
+| Name segment ending with a dot | 33 | 0 |
+| Hardlink member | 31 | 0 |
+| Symlink target using `..` | 1 | 0 |
+| Name segment ending with a space | 0 | 0 |
+| Windows reserved name (`CON`, `AUX`, ...) | 0 | 0 |
+| **Total members refused** | **932** | **0** |
+
+The after-count has to be zero for the archive to be fetchable: any member still refused means the pinned toolchain
+cannot be installed at all. What the relaxations are, exactly:
+
+- A directory member's single trailing slash is stripped and every check runs on the stripped name; a file or symlink
+  ending with a slash is still refused, and a directory name that still ends with a slash after stripping is refused.
+- No Windows reserved-name rule and no trailing-dot rule: this is a Linux-only build host, and the real GCC headers
+  include names like `bits/basic_file.` and real C trees include `include/aux.h`. A trailing space is still refused.
+- Hardlinks are accepted when the target is an earlier regular file, and the extractor materialises each one as a copy
+  of the target's bytes - never a link syscall on archive content. A hardlink to anything else is refused.
+- GNU `L`/`K` and pax `path`/`linkpath` headers are honoured, through the same name checks, capped at 4096 bytes of name
+  and 64 KiB of pax record; two extended headers in a row, one at end of archive, and any pax global (`g`) header are
+  refused; pax accepts only `path` and `linkpath` and ignores every other key.
+- A symlink target may use `..` only when it resolves inside the root and no segment of the resolved path is itself a
+  symlink. The one real case is `lib/bfd-plugins/liblto_plugin.so -> ../../libexec/gcc/xtensa-esp-elf/16.2.0/...`.
 
 ## Open, and honestly not settled here
 

@@ -3,7 +3,7 @@
 // a fixture the script must refuse, so a passing run means the refusal is real and not a comment.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { cacheRoot, checkRedirect, checkSha256, readTarBounded, validatePin } from '../../scripts/xtensa-toolchain-lib.mjs';
+import { MAX_EXPANDED_BYTES, RATIO_CHECK_MIN_BYTES, cacheRoot, checkExpansion, checkRedirect, checkSha256, readTarBounded, validatePin } from '../../scripts/xtensa-toolchain-lib.mjs';
 import type { TarMember, XtensaPin } from '../../scripts/xtensa-toolchain-lib.mjs';
 
 const PIN = {
@@ -109,13 +109,35 @@ describe('archive types and headers the extractor must refuse', () => {
   };
   const arc = (...m: Buffer[]) => Buffer.concat([...m, Buffer.alloc(1024, 0)]);
 
-  it('a hardlink is refused, and says so in its own words', () => {
+  it('a hardlink to a path that is not an earlier member is refused, naming the hardlink', () => {
     expect(() => readTarBounded(arc(hdr('x/h', { type: '1', link: '/etc/passwd' })), {})).toThrow(/hardlink/);
   });
-  it('GNU long-name and pax extended headers are refused', () => {
-    for (const t of ['L', 'K', 'x', 'g']) {
-      expect(() => readTarBounded(arc(hdr('././@LongLink', { type: t, body: '../../../../tmp/evil\0' })), {})).toThrow(/extended header|long-name|long-link|pax global header/);
-    }
+  it('a GNU long name is applied to the next member and checked like any name', () => {
+    const long = 'x/' + 'a'.repeat(120);
+    const entries = readTarBounded(arc(hdr('././@LongLink', { type: 'L', body: long + '\0' }), hdr('x/short', { body: 'y' })), {});
+    expect(entries.map((e: TarMember) => e.path)).toEqual([long]);
+    expect(() => readTarBounded(arc(hdr('././@LongLink', { type: 'L', body: '../../etc/evil\0' }), hdr('x/short')), {})).toThrow(/\.\./);
+    expect(() => readTarBounded(arc(hdr('././@LongLink', { type: 'L', body: '/etc/evil\0' }), hdr('x/short')), {})).toThrow(/absolute/);
+  });
+  it('a long name over the cap, two extended headers in a row, and one at the end are refused', () => {
+    expect(() => readTarBounded(arc(hdr('././@LongLink', { type: 'L', body: 'a'.repeat(5000) }), hdr('x/short')), {})).toThrow(/cap/);
+    expect(() => readTarBounded(arc(hdr('a', { type: 'L', body: 'x/y\0' }), hdr('b', { type: 'L', body: 'x/z\0' }), hdr('c')), {})).toThrow(/extended header/);
+    expect(() => readTarBounded(arc(hdr('././@LongLink', { type: 'L', body: 'x/y\0' })), {})).toThrow(/applies to no member/);
+  });
+  it('a pax path record is applied, its other keys are ignored, and a global header is refused', () => {
+    // pax record framing: "<len> <key>=<value>\n" where len counts the whole record including itself
+    const rec = (key: string, value: string) => {
+      const body = ` ${key}=${value}\n`;
+      let len = body.length;
+      for (;;) { const candidate = `${len}${body}`; if (candidate.length === len) return candidate; len = candidate.length; }
+    };
+    const longPath = 'x/' + 'b'.repeat(110);
+    const entries = readTarBounded(arc(hdr('PaxHeader', { type: 'x', body: rec('path', longPath) }), hdr('x/short', { body: 'y' })), {});
+    expect(entries[0].path).toBe(longPath);
+    expect(readTarBounded(arc(hdr('PaxHeader', { type: 'x', body: rec('mtime', '1700000000') }), hdr('x/keep')), {})[0].path).toBe('x/keep');
+    expect(() => readTarBounded(arc(hdr('g', { type: 'g', body: rec('a', 'b') }), hdr('x/a')), {})).toThrow(/pax global header/);
+    // the pax record itself is capped, so a header cannot grow without limit before its keys are even parsed
+    expect(() => readTarBounded(arc(hdr('PaxHeader', { type: 'x', body: rec('path', 'y'.repeat(70_000)) }), hdr('x/short')), {})).toThrow(/pax header of 70012 bytes/);
   });
   it('a nonempty ustar prefix is checked, not ignored', () => {
     expect(() => readTarBounded(arc(hdr('passwd', { prefix: '/etc' })), {})).toThrow(/absolute|prefix/);
@@ -197,15 +219,20 @@ describe('paths are normalised before any check, and symlinks are resolved again
     expect(() => readTarBounded(arc2(hdr2('s', { type: '2', link: '.' }), hdr2('./s/x', { body: 'x' })), {})).toThrow(/symlink|normalised|refus/i);
   });
   it('a name that is not already normalised is refused (./a, a//b, d/)', () => {
-    for (const n of ['./a', 'a//b', 'd/']) {
+    for (const n of ['./a', 'a//b']) {
       expect(() => readTarBounded(arc2(hdr2(n, { body: 'x' })), {})).toThrow(/normalis/i);
     }
+    expect(readTarBounded(arc2(hdr2('d/', { type: '5' })), {})[0].path).toBe('d');
+    expect(() => readTarBounded(arc2(hdr2('d/', { body: 'x' })), {})).toThrow(/only a directory member/);
+    expect(() => readTarBounded(arc2(hdr2('d', { body: 'x' }), hdr2('d/', { type: '5' })), {})).toThrow(/duplicate/i);
   });
   it('a symlink whose path is a prefix of an earlier member is refused (x/y then symlink x)', () => {
     expect(() => readTarBounded(arc2(hdr2('x/y', { body: 'x' }), hdr2('x', { type: '2', link: 'z' })), {})).toThrow(/symlink/i);
   });
-  it('a symlink target with a .. segment is refused', () => {
-    expect(() => readTarBounded(arc2(hdr2('q', { type: '2', link: 'a/../b' })), {})).toThrow(/symlink/i);
+  it('a .. symlink is allowed only when it stays inside the root', () => {
+    const ok = readTarBounded(arc2(hdr2('lib/bfd-plugins/liblto_plugin.so', { type: '2', link: '../../libexec/gcc/x/liblto_plugin.so' })), {});
+    expect(ok[0].link).toBe('../../libexec/gcc/x/liblto_plugin.so');
+    expect(() => readTarBounded(arc2(hdr2('q', { type: '2', link: '../x' })), {})).toThrow(/outside the archive/);
   });
   it('case-insensitive duplicates are refused (Foo vs foo)', () => {
     expect(() => readTarBounded(arc2(hdr2('Foo', { body: 'x' }), hdr2('foo', { body: 'y' })), {})).toThrow(/duplicate/i);
@@ -246,12 +273,51 @@ describe('names and symlink targets a toolchain archive never needs', () => {
     expect(() => readTarBounded(a3(h3('A', { type: '2', link: '.' }), h3('a/x', { body: 'x' })), {})).toThrow(/symlink|refus/i);
     expect(() => readTarBounded(a3(h3('s', { type: '2', link: '.' }), h3('t', { type: '2', link: 'S' })), {})).toThrow(/symlink/i);
   });
-  it('non-ASCII, trailing dot or space, and reserved device names are refused', () => {
-    for (const n of ['x/caf\u00e9', 'x/trail.', 'x/trail ', 'x/CON', 'x/nul.txt', 'x/COM1']) {
-      expect(() => readTarBounded(a3(h3(n, { body: 'x' })), {})).toThrow(/refus|ASCII|reserved|trailing/i);
+  it('non-ASCII and trailing space are refused, while real Linux names with a trailing dot or aux.h are kept', () => {
+    for (const n of ['x/caf\u00e9', 'x/trail ']) {
+      expect(() => readTarBounded(a3(h3(n, { body: 'x' })), {})).toThrow(/ASCII|trailing space/i);
+    }
+    for (const n of ['x/bits/basic_file.', 'x/include/aux.h']) {
+      expect(readTarBounded(a3(h3(n, { body: 'x' })), {})[0].path).toBe(n);
     }
   });
   it('a file member followed by a member below it is refused (q then q/r)', () => {
     expect(() => readTarBounded(a3(h3('q', { body: 'x' }), h3('q/r', { body: 'y' })), {})).toThrow(/below|parent|refus/i);
+  });
+});
+
+// Main's hardlink ruling: accepted when the target is an earlier regular file, refused otherwise; the extractor copies
+// the bytes and never creates a link, so no link syscall runs on archive content.
+describe('hardlinks and the decompression bounds', () => {
+  const h4 = (name: string, opts: { type?: string; link?: string; body?: string } = {}) => {
+    const body = opts.body ?? '';
+    const h = Buffer.alloc(512, 0);
+    const put = (s: string, off: number) => { h.write(s, off, 'latin1'); };
+    put(name, 0); put('0000644', 100); put('0000000', 108); put('0000000', 116);
+    put(body.length.toString(8).padStart(11, '0'), 124);
+    put('00000000000', 136); put('        ', 148);
+    put(opts.type ?? '0', 156);
+    if (opts.link) put(opts.link, 157);
+    put('ustar', 257); put('00', 263);
+    const sum = h.reduce((a, b) => a + b, 0);
+    put(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    const pad = body.length % 512 === 0 ? 0 : 512 - (body.length % 512);
+    return Buffer.concat([h, Buffer.from(body, 'latin1'), Buffer.alloc(pad, 0)]);
+  };
+  const a4 = (...m: Buffer[]) => Buffer.concat([...m, Buffer.alloc(1024, 0)]);
+
+  it('a hardlink to an earlier regular file is accepted and keeps its target', () => {
+    const entries = readTarBounded(a4(h4('x/libg.a', { body: 'archive' }), h4('x/libc.a', { type: '1', link: 'x/libg.a' })), {});
+    expect(entries.map((e: TarMember) => `${e.type}:${e.path}->${e.link}`)).toEqual(['0:x/libg.a->', '1:x/libc.a->x/libg.a']);
+  });
+  it('a hardlink to nothing, or to a directory, is refused', () => {
+    expect(() => readTarBounded(a4(h4('x/libc.a', { type: '1', link: 'x/missing.a' })), {})).toThrow(/earlier regular file/);
+    expect(() => readTarBounded(a4(h4('x/dir', { type: '5' }), h4('x/libc.a', { type: '1', link: 'x/dir' })), {})).toThrow(/earlier regular file/);
+  });
+  it('the absolute expanded cap bites from byte zero and the ratio only after 64 MiB', () => {
+    expect(() => checkExpansion(1, MAX_EXPANDED_BYTES + 1)).toThrow(/cap/);
+    expect(() => checkExpansion(1024, RATIO_CHECK_MIN_BYTES)).toThrow(/ratio/);
+    expect(checkExpansion(169_923_417, 581_447_680)).toBe(581_447_680);
+    expect(checkExpansion(1024, RATIO_CHECK_MIN_BYTES - 1)).toBe(RATIO_CHECK_MIN_BYTES - 1);
   });
 });
