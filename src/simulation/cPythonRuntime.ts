@@ -2738,7 +2738,12 @@ function liftNestedDefs(lines: string[]): string[] {
     // 'loud' with the note below (passed to a function, looped over, returned: a wrong value).
     if (!ok && valueUse && !planFail) {
       const ownOfV = (o: (typeof plans)[number]): Set<string> => new Set<string>([...paramNames(o.x.ps), ...assigned(lines.slice(o.x.at + 1, o.x.end))]);
-      const shadowed = plans.some((pl) => outerAssigned.has(pl.x.name) || plans.some((o) => o !== pl && ownOfV(o).has(pl.x.name)));
+      // a sibling that has its own local of the name is a different case: leave it alone (as before)
+      const siblingShadow = plans.some((pl) => plans.some((o) => o !== pl && ownOfV(o).has(pl.x.name)));
+      // a name the outer body assigns is the function only up to that line: python3 binds the def, then the assignment rebinds it,
+      // so a use before the assignment is the function and a use after it is the plain variable
+      const firstAssign = new Map<string, number>();
+      for (let k = i + 1; k < end; k++) { if (inRegion(k)) continue; for (const pl of plans) if (!firstAssign.has(pl.x.name) && assigned([lines[k]]).has(pl.x.name)) firstAssign.set(pl.x.name, k); }
       const calledName = (t: string, ls: string[]): boolean => ls.some((x) => { const xb = pyBlankText(x); return new RegExp(`(?<![\\w.])${t}\\s*\\(`).test(xb) || new RegExp(`(?<![\\w.])${t}\\s*\\[[^\\]]*\\]\\s*\\(`).test(xb); });
       const carries = (l: string, nm: string, scope: string[]): 'hoist' | 'loud' | 'old' => {
         const b = pyBlankText(l).trim();
@@ -2750,9 +2755,10 @@ function liftNestedDefs(lines: string[]): string[] {
         return 'loud';
       };
       const extraForV = (o: (typeof plans)[number] | undefined, pl: (typeof plans)[number]): string => pl.caps.map((c) => (o ? o.alias[c] ?? c : c)).join(', ');
-      const rwOne = (o: (typeof plans)[number] | undefined, l: string, scope: string[]): string | 'old' | 'loud' => {
+      const rwOne = (o: (typeof plans)[number] | undefined, l: string, scope: string[], at?: number): string | 'old' | 'loud' => {
         let cur = l;
         for (const pl of plans) {
+          if (at !== undefined && (firstAssign.get(pl.x.name) ?? Infinity) <= at) continue; // from that line on the name is a plain variable
           const r = pyRewriteCallsAndValues(cur, pl.x.name, pl.to, extraForV(o, pl));
           if (r === false) return 'old';
           if (r.value) {
@@ -2765,10 +2771,10 @@ function liftNestedDefs(lines: string[]): string[] {
         }
         return cur;
       };
-      if (!shadowed) {
+      if (!siblingShadow) {
         let rwOut: string[] | null = [];
         const lift: string[][] = [];
-        for (let k = i + 1; k < end && rwOut; k++) { if (inRegion(k)) continue; const r = rwOne(undefined, lines[k], outerBody); if (r === 'old') rwOut = null; else if (r === 'loud') { valueUseLoud = true; rwOut = null; } else rwOut.push(r); }
+        for (let k = i + 1; k < end && rwOut; k++) { if (inRegion(k)) continue; const r = rwOne(undefined, lines[k], outerBody, k); if (r === 'old') rwOut = null; else if (r === 'loud') { valueUseLoud = true; rwOut = null; } else rwOut.push(r); }
         for (const pl of plans) {
           if (!rwOut) break;
           const bl: string[] = [];
