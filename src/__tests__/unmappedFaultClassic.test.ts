@@ -35,13 +35,13 @@ function buildProbe(faultAddr?: number) {
   return appImage({ entry, segments, chipId: BLINK_CHIPS.esp32.chipId });
 }
 
-async function run(faultAddr?: number) {
+async function run(faultAddr?: number, useJit = false) {
   const logs: string[] = []; let w: any; const dec = new TextDecoder();
   const { createJitHost } = await import(jitPath);
   const jit = createJitHost(() => w);
   const { instance } = await WebAssembly.instantiate(rd(WASM_REL), { env: { ...jit.imports, host_profile_now: () => performance.now(), host_log: (p: number, n: number) => { logs.push(dec.decode(new Uint8Array(w.memory.buffer).subarray(p, p + n))); } } });
   w = instance.exports;
-  const emu = buildWasmEmulator(w, { board: 'esp32', flashMb: 4, useJit: false }, logs);
+  const emu = buildWasmEmulator(w, { board: 'esp32', flashMb: 4, useJit }, logs);
   const flash = new Uint8Array(4 * 1024 * 1024).fill(0xff); flash.set(buildProbe(faultAddr), 0x1000);
   emu.loadMerged!(rd('web/wasm/fw/esp32_rev300_rom.elf'), flash); emu.observe!(true); emu.boot!(false);
   const runner = new Esp32Runner({ emu, boardId: 'probe', outputPins: [2] });
@@ -83,16 +83,36 @@ d('an unmapped access on the classic ESP32', () => {
     expect(r.pin?.out, 'the -D build boots and reaches the pin').toBe(true);
   }, 60_000);
 
-  it('stops the board, names the address and the cause, and does not reset', async () => {
-    const r = await run(BAD);
-    console.log(`[diag] fault=${JSON.stringify(r.fault)} gpio2=${r.pin?.out} gpio4=${r.pin4?.out} threw=${JSON.stringify(r.threw)} cycles=${r.after}->${r.later}`);
-    expect(r.fault, 'the fault is reported on the classic chip too').not.toBeNull();
-    expect(r.fault!.addr).toBe(BAD);
-    expect(r.fault!.write).toBe(true);
-    expect(r.fault!.cause).toBe(1);
-    expect(faultLine(r.fault!)).toContain('0x20000000');
-    expect(r.pin?.out, 'the board halted where it faulted: a reset would have cleared GPIO2').toBe(true);
-    expect(r.later, 'a faulted board runs no further cycles').toBe(r.after);
-    console.log(`[measured, Linux] classic store to 0x${BAD.toString(16)}: ${faultLine(r.fault!).trim()} | GPIO2 still high: ${r.pin?.out} | cycles stop at ${r.after}`);
-  }, 60_000);
+  // The fault store runs once, so it is interpreted in both modes: a hot JIT-compiled loop that faults is UNPROVEN here
+  // (h_raise_mem in jit/mod.rs, build() in block.rs and the S3 pie.rs are not converted to the halt).
+  for (const useJit of [false, true]) {
+    it(`stops the board, names the address and the cause, and does not reset (useJit ${useJit})`, async () => {
+      const r = await run(BAD, useJit);
+      console.log(`[diag] jit=${useJit} fault=${JSON.stringify(r.fault)} gpio2=${r.pin?.out} gpio4=${r.pin4?.out} threw=${JSON.stringify(r.threw)} cycles=${r.after}->${r.later}`);
+      expect(r.fault, 'the fault is reported on the classic chip too').not.toBeNull();
+      expect(r.fault!.addr).toBe(BAD);
+      expect(r.fault!.write).toBe(true);
+      expect(r.fault!.cause, 'no window answers: unmapped').toBe(1);
+      expect(faultLine(r.fault!)).toContain('0x20000000');
+      expect(r.pin?.out, 'the board halted where it faulted: a reset would have cleared GPIO2').toBe(true);
+      expect(r.pin4?.out, 'the faulting store did not return').not.toBe(true);
+      expect(r.later, 'a faulted board runs no further cycles').toBe(r.after);
+      console.log(`[measured, Linux] classic store to 0x${BAD.toString(16)}: ${faultLine(r.fault!).trim()} | GPIO2 still high: ${r.pin?.out} | cycles stop at ${r.after}`);
+    }, 60_000);
+  }
+
+  // A window that exists but refuses the store is cause 2 (prohibited), not 1. Without this a store_miss that always said
+  // "unmapped" would pass the test above.
+  for (const [name, addr] of [['IROM', 0x40000000], ['DROM', 0x3f400000]] as const) {
+    it(`a store into ${name} (0x${addr.toString(16)}) is cause 2, and also stops the board`, async () => {
+      const r = await run(addr);
+      console.log(`[diag] ${name} fault=${JSON.stringify(r.fault)} gpio2=${r.pin?.out} gpio4=${r.pin4?.out} cycles=${r.after}->${r.later}`);
+      expect(r.fault).not.toBeNull();
+      expect(r.fault!.addr).toBe(addr);
+      expect(r.fault!.write).toBe(true);
+      expect(r.fault!.cause, 'a window exists but refuses the store: prohibited').toBe(2);
+      expect(r.pin?.out).toBe(true);
+      expect(r.later).toBe(r.after);
+    }, 60_000);
+  }
 });

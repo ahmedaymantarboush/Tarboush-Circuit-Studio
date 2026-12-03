@@ -136,7 +136,7 @@ index 663ed7b..152666d 100644
          self.last_fault
      }
 diff --git a/esp32c3/src/bus.rs b/esp32c3/src/bus.rs
-index 1a7dc36..e656f7e 100644
+index 1a7dc36..0dd5eef 100644
 --- a/esp32c3/src/bus.rs
 +++ b/esp32c3/src/bus.rs
 @@ -105,6 +105,8 @@ pub struct SocBus {
@@ -157,7 +157,7 @@ index 1a7dc36..e656f7e 100644
          }
      }
  
-@@ -610,17 +612,27 @@ impl SocBus {
+@@ -610,12 +612,21 @@ impl SocBus {
      }
  }
  
@@ -180,13 +180,7 @@ index 1a7dc36..e656f7e 100644
          }
      }};
  }
- 
- impl Bus for SocBus {
-+    fn halt_on_fault(&self) -> bool { true }
-     fn note_code_page(&mut self, _vidx: u32) {} // Every write that can change code moves its version (`CODE_PAGES`).
-     #[inline(always)]
-     fn page_versions(&self) -> &[u32] { &self.code_ver }
-@@ -659,7 +671,7 @@ impl Bus for SocBus {
+@@ -659,7 +670,7 @@ impl Bus for SocBus {
          if Self::is_periph(addr) { self.periph_write(addr, v as u32, 1); return Ok(()); }
          match self.resolve(addr) {
              Some((b, o, true)) if o < b.len() => b[o] = v,
@@ -195,7 +189,7 @@ index 1a7dc36..e656f7e 100644
          }
          bump_code(&mut self.code_ver, addr, 1);
          Ok(())
-@@ -668,7 +680,7 @@ impl Bus for SocBus {
+@@ -668,7 +679,7 @@ impl Bus for SocBus {
          if Self::is_periph(addr) { self.periph_write(addr, v as u32, 2); return Ok(()); }
          match self.resolve(addr) {
              Some((b, o, true)) if o + 2 <= b.len() => b[o..o + 2].copy_from_slice(&v.to_le_bytes()),
@@ -204,7 +198,7 @@ index 1a7dc36..e656f7e 100644
          }
          bump_code(&mut self.code_ver, addr, 2);
          Ok(())
-@@ -677,7 +689,7 @@ impl Bus for SocBus {
+@@ -677,7 +688,7 @@ impl Bus for SocBus {
          if Self::is_periph(addr) { self.periph_write(addr, v, 4); return Ok(()); }
          match self.resolve(addr) {
              Some((b, o, true)) if o + 4 <= b.len() => b[o..o + 4].copy_from_slice(&v.to_le_bytes()),
@@ -213,7 +207,7 @@ index 1a7dc36..e656f7e 100644
          }
          bump_code(&mut self.code_ver, addr, 4);
          Ok(())
-@@ -685,7 +697,7 @@ impl Bus for SocBus {
+@@ -685,7 +696,7 @@ impl Bus for SocBus {
      fn fetch(&mut self, pc: u32) -> Result<[u8; 4], Fault> {
          match self.fetch_ahead(pc) {
              Some(r) => Ok(r),

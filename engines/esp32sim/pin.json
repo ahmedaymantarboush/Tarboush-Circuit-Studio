@@ -13,8 +13,8 @@
       "sha256": "9eef67fd7794a61a33327124173dff7fd7bfaecf500b3937045784ce5b28da21"
     },
     {
-      "file": "patches/0004-classic-c3-fault-halt.patch",
-      "sha256": "20ef886a70dd2180d3b401ac9ec11dcb11321b54ea4f3af66db103dd8c14be59"
+      "file": "patches/0004-classic-fault-halt-and-c3-report.patch",
+      "sha256": "db97ba86e2ca8e65bf6191a6cadb145b33811b0498851393494fada50a9ba5d4"
     }
   ],
   "memoryMaxPages": 2048,
