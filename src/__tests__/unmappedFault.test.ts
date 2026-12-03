@@ -14,6 +14,9 @@ import { Esp32Runner } from '../simulation/esp32sim/pinBridge';
 import { checkFault, faultLine, faultReason, type EngineFault } from '../simulation/esp32sim/faultReport';
 
 const D = process.env.ESP32SIM_DIR;
+// ESP32SIM_DIR may be the engine SOURCE checkout (wasm at web/wasm/) or the INSTALLED engine that npm run esp32sim:fetch
+// writes (wasm at the root). Both layouts are read; pointing at the install must not skip the probe silently.
+const WASM_REL = ['web/wasm/esp32sim.wasm', 'esp32sim.wasm'].find((r) => !!D && fs.existsSync(path.join(D, r))) ?? 'web/wasm/esp32sim.wasm';
 const jitPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/jit.mjs');
 const CACHE = process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
 const REPO = path.resolve(__dirname, '../..');
@@ -21,7 +24,7 @@ const REPO = path.resolve(__dirname, '../..');
 // passing on a module that cannot answer.
 const hasFaultAbi = (() => {
   try {
-    const bytes = fs.readFileSync(path.join(D ?? '', 'web/wasm/esp32sim.wasm'));
+    const bytes = fs.readFileSync(path.join(D ?? '', WASM_REL));
     const mod = new WebAssembly.Module(bytes as unknown as BufferSource);
     return WebAssembly.Module.exports(mod).some((e) => e.name === 'esp32sim_take_fault');
   } catch { return false; }
@@ -52,6 +55,9 @@ describe('the fault line', () => {
     expect(w).toMatch(/the board stopped/);
     expect(faultLine({ addr: 0x4200_0000, write: false, cause: 1 })).toMatch(/cache error/);
     expect(faultLine({ addr: 0x3dff_fffc, write: false, cause: 1 })).toMatch(/cache error/);
+    // the top address of each window is inside it
+    expect(faultLine({ addr: 0x3dff_ffff, write: false, cause: 1 })).toMatch(/cache error/);
+    expect(faultLine({ addr: 0x43ff_ffff, write: false, cause: 1 })).toMatch(/cache error/);
     // the edges and every other cause keep the plain wording
     expect(faultLine({ addr: 0x3be0_0000, write: false, cause: 1 })).not.toMatch(/cache/);
     expect(faultLine({ addr: 0x3e00_0000, write: false, cause: 1 })).not.toMatch(/cache/);
@@ -88,7 +94,7 @@ async function run(mapped: boolean) {
   const logs: string[] = []; let w: any; const dec = new TextDecoder();
   const { createJitHost } = await import(jitPath);
   const jit = createJitHost(() => w);
-  const { instance } = await WebAssembly.instantiate(rd('web/wasm/esp32sim.wasm'), { env: { ...jit.imports, host_profile_now: () => performance.now(), host_log: (p: number, n: number) => { logs.push(dec.decode(new Uint8Array(w.memory.buffer).subarray(p, p + n))); } } });
+  const { instance } = await WebAssembly.instantiate(rd(WASM_REL), { env: { ...jit.imports, host_profile_now: () => performance.now(), host_log: (p: number, n: number) => { logs.push(dec.decode(new Uint8Array(w.memory.buffer).subarray(p, p + n))); } } });
   w = instance.exports;
   const emu = buildWasmEmulator(w, { board: 'none', flashMb: 8, psramMb: 8, useJit: false }, logs);
   emu.loadApp!(buildProbe(mapped));
