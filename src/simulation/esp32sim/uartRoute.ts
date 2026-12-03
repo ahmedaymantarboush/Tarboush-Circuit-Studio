@@ -32,6 +32,7 @@ export const U0TXD_GPIO: Record<string, number> = { esp32c3: 21, esp32: 1, esp32
     whose header leaves the pad out gets no default rather than a wrong pad, and a kind with no esp32sim row gets none
     (this path never frames a console UART for it). */
 export function defaultUartTxGpio(def: BoardDefinition): number | undefined {
+  if (!Array.isArray(def?.pins)) return undefined; // a definition without a pin table has no pad to name (never a guess)
   const t = tupleFor(def.kind);
   if (!t) return undefined;
   const gpio = U0TXD_GPIO[t.chip];
