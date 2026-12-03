@@ -55,6 +55,10 @@ export interface BoardRunner extends Partial<Monitorable> {
   getPinDrives(): Record<string, McuPinDriveState>;
   getDebugSnapshot(): CpuDebugSnapshot;
   sendSerialRx?(text: string): void;
+  /** Console UART TX pad edges synthesized by the engine since the last take (empty when no pad is configured). */
+  takeUartPadEdges?(): import('./esp32sim/uartPad').UartPadEdge[];
+  /** The pad those edges belong to, with its baud and the guest clock the engine reported; null when none is configured. */
+  uartPad?(): { gpio: number; baud: number; hz: number } | null;
   /** Simulated Wi-Fi/BLE radio (ESP32 source runtimes). Null until firmware uses it. */
   getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;

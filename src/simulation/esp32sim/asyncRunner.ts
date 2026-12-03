@@ -86,6 +86,8 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly clock: NonNullable<AsyncEsp32RunnerOptions['clock']>;
   private readonly advanceTimeoutMs: number;
   private readonly onSerialOut?: (text: string) => void;
+  private readonly uartTxPin?: number;
+  private readonly uartBaud?: number;
   private cycles = 0;
   private idle: Array<() => void> = [];
   private readonly readyP: Promise<void>;
@@ -103,6 +105,9 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.clock = o.clock ?? { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
     this.advanceTimeoutMs = o.advanceTimeoutMs ?? 2000;
     this.onSerialOut = o.onSerialOut;
+    if ((o.uartTxPin === undefined) !== (o.uartBaud === undefined)) throw new Error('AsyncEsp32Runner: the UART TX pin and baud must come together');
+    this.uartTxPin = o.uartTxPin;
+    this.uartBaud = o.uartBaud;
     this.readyP = new Promise((res, rej) => { this.resolveReady = res; this.rejectReady = rej; });
     this.readyP.catch(() => undefined);
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
@@ -288,6 +293,14 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** Synthesized console UART TX pad edges received since the last take (empty when no TX pad is configured).
       Accumulates across frames up to a bound; undrained excess drops and counts in stats().uartEdgesDropped. */
   takeUartPadEdges(): UartPadEdge[] { const e = this.uartEdges; this.uartEdges = []; return e; }
+
+  /** The console UART TX pad these edges belong to, with the baud and the guest clock the worker reported at init; null
+      when no pad is configured or the worker has not reported its clock yet. */
+  uartPad(): { gpio: number; baud: number; hz: number } | null {
+    if (this.uartTxPin === undefined || this.uartBaud === undefined) return null;
+    const hz = this.s.clockGuestHz;
+    return Number.isFinite(hz) && hz > 0 ? { gpio: this.uartTxPin, baud: this.uartBaud, hz } : null;
+  }
 
   /** LEDC/PWM pad edges received since the last take, cycle-sorted, per pin. For edge consumers (logic
       analyzer, a pin read by another MCU); the averaged-duty drive path is unchanged. Accumulates across

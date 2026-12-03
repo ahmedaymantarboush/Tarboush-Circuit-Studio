@@ -5,13 +5,14 @@
     {
       "id": "mcu-uart-no-pad-edges",
       "area": "mcu-emulation",
-      "summary": "esp32sim models the console UART per byte: real S3 and classic hello_world produce no edges on the UART TX pad, so a UART wired to another part gets no waveform. Edge synthesis and decode primitives now exist in the spike (spikes/esp32sim/pins/uartPad.mjs, from bytes, not captured from silicon).",
+      "summary": "esp32sim models the console UART per byte, so a UART wired to another part got no waveform. Closed: the worker frames console text on the chip U0TXD pad (a board default), uartRoute.ts decodes those pad edges back to bytes and delivers them to the uart-device parts whose RX pin is on that pad net, and a real-WASM test proves the classic hello console comes out of the pad and reaches a wired NEO-6M. Edges are synthesized from bytes, not captured from silicon.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/pins/uartPad.mjs",
-      "nextStep": "Worker path landed on p0/xtensa-uart-pad-v1: Esp32Runner.sendUart/takeUartPadEdges, the worker frames console UART0 chunks onto a configured TX pad, and AsyncEsp32Runner validates and forwards the edges. Nothing sets uartTxPin/uartBaud yet (workerPool never passes them; routing the edges to the 6 uart parts is the next slice). The baud is caller-supplied (300..4000000), frames default to 8N1, console text above 0x7f is UTF-8 re-encoded, and the default U0TXD pads per board are unverified. Still open: app-side part routing, default pads, a real-WASM test.",
-      "added": "2026-11-25"
+      "evidence": "docs/notes/xtensa-peripheral-map.md",
+      "nextStep": "None for this gap. Follow-ups live in xtensa-bus-parts-no-answer: a part's own answer (its TX back to the MCU RX) needs part models, the per-module supply minimum is not modelled (a 1.7 V floor stands in), and the firmware's configured console baud is not readable from the engine (the worker frames at 115200 unless the caller supplies another).",
+      "added": "2026-11-25",
+      "closedReason": "App-side routing landed (uartRoute.ts + the worker pool default pad): the console UART is framed on the chip U0TXD pad (S3 GPIO43, C3 GPIO21, classic GPIO1, from the board pin tables), the edges are decoded with a stream cut only at an idle-high gap and delivered to the uart-device parts on that pad net, bounded per drain and per inbox with the loss counted. Proven on the real engine: 2935 classic hello console bytes -> 17022 pad edges on GPIO1 -> decoded back identical -> a NEO-6M wired to that pad holds the text. Tests: src/__tests__/esp32simUartRoute.test.ts, esp32simUartPadDefaults.test.ts, esp32simAsync.test.ts, esp32simUartEngineStep.test.ts and esp32simUartPadWasm.test.ts (that last one needs ESP32SIM_DIR and the engine build, so a shard without them skips it). Not covered: a part answering, the per-module supply minimum, the firmware baud (not readable)."
     },
     {
       "id": "mcu-busy-wait-speed",
@@ -1163,23 +1164,24 @@
     {
       "id": "fw-mpy-inner-def-stored-never-called-silent",
       "area": "firmware",
-      "summary": "A MicroPython inner def with no parameter that is stored but never called (`def f(): def g(): return 5; t = (g, 2); return 1`, or `def h(): return [g]` unused) makes f() print 5 where python3 prints 1, with no notice. Present on develop before the map note; not changed by it (src/__tests__/mpyNestedValue.test.ts runs both shapes and checks only that no note is added).",
+      "summary": "Closed: a MicroPython inner def with no parameter that is stored but never called (`def f(): def g(): return 5; t = (g, 2); return 1`, the same with `v = g`, or `def h(): return [g]` never called) printed 5 where python3 prints 1, silently, because the def statement ran its body where it stood. The def is now lifted whenever every use of its name is one the lift carries, so f() prints 1 and the def-as-value note does not fire. A tuple that holds the function still carries the tuple-modelling note (tuples are not modelled), and one that is then read or returned (`t[1]`, `return (g, 2)`, `len(t)`) reads 0 with that note, as any tuple does (src/__tests__/mpyInnerDefValue.test.ts, python3-checked).",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Find why the unlifted inner def's value leaks into the return, with python3-checked tests.",
-      "added": "2026-11-30"
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "Fixed on p0/mpy-inner-def-value-r3 (ad88a6b7, b302a55c, 9b527497): an inner def used as a value is lifted; a name the outer body rebinds is the function up to the rebinding line; a sibling's own local of that name is skipped instead of bailing on the whole def."
     },
     {
       "id": "fw-mpy-inner-def-value-in-print-if-for-silent",
       "area": "firmware",
-      "summary": "A MicroPython inner def with no parameter used as a value in `print(g)`, `if g:`, `for fn in [g]:` or `sorted([3, 1, 2], key=g)` inside the def around it prints 5 (the def's own return value) with no notice, because the def is not lifted and its body runs in place where it is defined (`def f(): def g(): return 5; print(g); return 1` prints 5, python3 prints the function then 1). Probed on develop b9dc2488; python3 gives the function, 2 for the `if`, and 5 then 1 for the `for`, and a TypeError for the sorted key.",
-      "severity": "high",
+      "summary": "A MicroPython inner def with no parameter used as a value inside the def around it is now lifted, so its body no longer runs where it stands. Probed against python3 (src/__tests__/mpyInnerDefValue.test.ts): `if g:` matches python3 (a function object is always true, so the condition becomes 1); a name only stored in a list or an alias that is never called gives python3's value; a name the outer body rebinds is the function up to the rebinding line and the plain variable after it, as python3 has it; a sibling's own local of that name is left as its own variable. Still different from python3, and noted: `print(g)`, or a print before a rebinding, prints 0 then 1 where python3 prints `<function f.<locals>.g at 0x...>` then 1, with the note that printing a function object is not modelled and python3 prints a function; the rest of the program matches. Still on the old path and loud: `for fn in [g]`, `str(g)` and `sorted(..., key=g)` carry the 'a def inside a def that is used as a value' note. Still on the old path and silent, right only by accident: an alias that is called (`k = g; k()`), a ternary alias (`x = g if True else None; x()`) and a list-index call (`l = [g]; l[0]()`); the alias shape is pinned in the same test file. Two pre-existing shapes are unchanged by this branch and are loud, which is the only reason they are acceptable: a sibling def that calls `g` and then assigns `g` in the same body (reads 0 with the note that the call did nothing, where python3 raises UnboundLocalError), and a tuple that holds the function and is then read or returned (0 with the tuple-modelling note).",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Hoist an unlifted inner def as its own function and pass it the outer variables it reads (the same redesign as the stored-never-called row), with python3-checked tests.",
+      "nextStep": "Model a function value through a plain name, a ternary and a list index, so the three shapes that are right only by accident can be lifted too, and give the for/str/sorted shapes a real value instead of the note.",
       "added": "2026-11-30"
     },
     {
