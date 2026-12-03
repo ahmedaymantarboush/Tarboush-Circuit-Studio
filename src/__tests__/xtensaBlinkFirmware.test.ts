@@ -37,28 +37,28 @@ async function runBlink(chip: 'esp32s3' | 'esp32', halfCycles: number) {
   let serial = '';
   if (chip === 'esp32s3') {
     const { emu, logs } = await engine('none', 4);
-    emu.loadApp(built.image);
+    emu.loadApp!(built.image);
     emu.observe(true);
-    emu.boot(true);
+    emu.boot!(true);
     const edges = [] as Array<{ cycle: number; pin: number; level: boolean }>;
     for (let i = 0; i < 60 && edges.length < 5; i += 1) { emu.run(Math.max(HALF, halfCycles) * 2); edges.push(...emu.takeEvents()); }
-    return { built, edges, state: emu.gpioState(PIN), serial: logs.join('') };
+    return { built, edges, state: emu.gpioState(PIN)!, serial: logs.join('') };
   }
   const { emu, logs } = await engine('esp32', 4);
   // The classic ROM loads the software bootloader at 0x1000 and jumps to its entry: our own image takes that slot, so no
   // IDF bootloader, partition table or SDK sits between the ROM and the blink.
   const flash = new Uint8Array(4 * 1024 * 1024).fill(0xff);
   flash.set(built.image, 0x1000);
-  emu.loadMerged(rd('web/wasm/fw/esp32_rev300_rom.elf'), flash);
+  emu.loadMerged!(rd('web/wasm/fw/esp32_rev300_rom.elf'), flash);
   emu.observe(true);
-  emu.boot(false);
+  emu.boot!(false);
   const edges = [] as Array<{ cycle: number; pin: number; level: boolean }>;
   for (let i = 0; i < 200 && edges.length < 5; i += 1) {
     emu.run(Math.max(HALF, halfCycles) * 2);
-    serial += emu.takeSerial().chunks.map((c) => c.data).join('');
+    serial += emu.takeSerial!().chunks.map((c) => c.data).join('');
     edges.push(...emu.takeEvents());
   }
-  return { built, edges, state: emu.gpioState(PIN), serial: serial || logs.join('') };
+  return { built, edges, state: emu.gpioState(PIN)!, serial: serial || logs.join('') };
 }
 
 const intervals = (edges: Array<{ cycle: number }>) => edges.slice(1).map((e, i) => e.cycle - edges[i].cycle);
