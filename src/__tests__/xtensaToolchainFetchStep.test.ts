@@ -54,7 +54,7 @@ describe('the whole chain', () => {
     const dest = path.join(cache, 'xtensa-esp-elf-16.2.0');
     const out = await installToolchain(pin({ sha256: sha }), {
       destDir: dest, cacheDir: cache, repoRoot: repo,
-      publisherChecksumText: `${sha} *xtensa.tar.gz\n`,
+      publisherChecksumText: `# xtensa.tar.gz: ${tarball.length} bytes\n${sha} *xtensa.tar.gz\n`,
       fetchImpl: fakeFetch({ [URL_OK]: { status: 200, body: tarball } }),
     });
     expect(out.counts).toEqual({ files: 1, dirs: 0, symlinks: 0, hardlinks: 0 });
@@ -71,7 +71,7 @@ describe('the whole chain', () => {
     const dest = path.join(cache, 'xtensa-esp-elf-16.2.0');
     await expect(installToolchain(pin({ sha256: sha }), {
       destDir: dest, cacheDir: cache, repoRoot: repo,
-      publisherChecksumText: `${'d'.repeat(64)} *xtensa.tar.gz\n`,
+      publisherChecksumText: `# xtensa.tar.gz: ${tarball.length} bytes\n${'d'.repeat(64)} *xtensa.tar.gz\n`,
       fetchImpl: fakeFetch({ [URL_OK]: { status: 200, body: tarball } }),
     })).rejects.toThrow(/publisher checksum says/);
     expect(fs.existsSync(dest)).toBe(false);

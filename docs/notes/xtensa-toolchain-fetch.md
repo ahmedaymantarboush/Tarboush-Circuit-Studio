@@ -94,6 +94,26 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
   our asset's own line, never the first line in the file, and compares both the digest and the declared byte count. If
   the two disagree, the run stops; a second mirror is not tried.
 
+## How the ledger records this, and what keeps it honest
+
+The row in `docs/ledgers/sources.json` uses a class added for exactly this case: `external-tool`, meaning a third-party
+binary we download, verify and invoke, never vendored. It is not `idea-reference-only` (that is for something read, not
+run) and it is not `dependency` (nothing links against it). `allowedInRepo` stays false. The checker enforces five
+conditions, and a sixth is enforced here rather than promised:
+
+- `allowedInRepo` false, or the ledger fails.
+- the entry carries the pin reference and the digest, and says the tool is invoked as a separate process and is never
+  linked, vendored, bundled or shipped.
+- `scripts/external-tool-shipping.mjs`, called from `check-ledgers.mjs`, refuses when anything under desktop
+  `build.files` or `extraResources`, or inside a `dist` or `release` tree, references the cache directory or the tool's
+  own files. That is the condition that keeps "downloaded to our server" from becoming "shipped to a user", and it is a
+  test, not a sentence.
+- the entry cites the authority for its download. The class is not a general permission: the authority for this one is
+  Ahmed's own messages of 2026-12-02 at 06:09:59 and 06:10:48 EET, after he was told plainly what had already been
+  downloaded to our servers.
+- the licence stays on the ledger, with its exception (GPL-3.0 WITH the GCC runtime exception), and a GPL tool stays out
+  of any distributed artifact.
+
 ## What the reader accepts from the real archive (measured 2026-12-03)
 
 The archive was read whole, in process, with the reader as it now stands: 5,415 members in, 4,930 entries out
@@ -148,6 +168,23 @@ passed whenever both assets were intact - the worst kind of pass, because it loo
 parser matches the line whose filename is ours and never the first line; the first version of this code did take the
 first token, and the real run caught it before it was committed.
 
+### What the parser refuses, after 19 hostile files
+
+Security ran 19 hostile checksum files against the first parser. Three shapes resolved by position or skipped a check
+silently, and each is a refusal with its own test now:
+
+- our asset named twice with two different digests. The first version accepted it when our line came first and refused
+  it when the evil line came first, so order decided the answer. Exactly one digest line is required; two is refused
+  whichever comes first, and two identical lines are refused as well.
+- a missing size comment. `bytes` stayed null and the byte comparison was skipped, so deleting one comment line removed
+  the second check without any error. Exactly one size comment is required; absent or repeated is refused. A comment
+  that comes after the digest line is still collected, so its position cannot decide the answer either.
+- a path-prefixed name, `other/dir/<asset>`, matched by basename. Matching is exact now, and a name carrying a path
+  prefix is refused rather than matched by its tail.
+
+The checksum fetch reads its body as a stream: the 64 KiB cap is enforced while reading. The earlier version called
+`res.text()` and checked the length afterwards, and Security's probe buffered 5 MB before the refusal arrived.
+
 ### What needs the network
 
 The fetch is the only step that touches the network. Decompression, reading and extraction are entirely offline, so a
@@ -196,11 +233,15 @@ exists to provide.
   completes; a stalled one fails, and both are tested.
 - The publisher cross-check is not optional: `installToolchain` fetches the checksum file itself through the same checked
   path (same host rules, same redirects, its own 64 KiB size cap) when it is not handed one, and refuses to install if
-  it has neither. A caller cannot forget the second value.
+  it has neither. A caller cannot forget the second value. It is NOT a second independent source: it comes from the
+  same release on the same host through the same redirect chain, so what it establishes is consistency with the
+  publisher's own file. The independent part is our side of it - the pin was written by us after reproducing the bytes
+  on our own machine.
 - `installToolchain` is the whole chain in the order that makes each refusal meaningful: fetch and verify the compressed
   bytes, cross-check Espressif's own `.sha256` asset, decompress exactly one member to a temp file, read the archive with
   its limits, extract atomically under a cache root outside the repo, and delete both temp files on every path. The
-  publisher digest and the pin are two independent values; if they disagree, neither is used.
+  publisher digest and the pin are not independent sources - the publisher file is the same release on the same host -
+  but if they disagree, neither is used.
 - Known limit, deliberately not fixed yet: the tar is read into memory with one `fs.readFileSync` after decompression
   (581 MB for the real asset), because the reader takes bytes. The compressed download never is. Revisit when either trigger fires: the toolchain
   grows past roughly 1 GB expanded, or peak RSS on the build host becomes a problem. A streaming reader is a refactor to

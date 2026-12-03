@@ -1,10 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { copiedRoot, removeRoot, runScript } from './helpers/repoFixture';
+import { DEFAULT_CACHE_DIR } from '../../scripts/xtensa-toolchain.mjs';
 
-let root: string; let ledgerPath: string;
-beforeAll(() => { root = copiedRoot(); ledgerPath = path.join(root, 'docs/ledgers/sources.json'); });
+let root: string; let ledgerPath: string; let pristine: string;
+beforeAll(() => { root = copiedRoot(); ledgerPath = path.join(root, 'docs/ledgers/sources.json'); pristine = fs.readFileSync(ledgerPath, 'utf8'); });
+// every case starts from the committed ledger: the mutations below must not leak into the next case
+beforeEach(() => { fs.writeFileSync(ledgerPath, pristine); });
 afterAll(() => removeRoot(root));
 const run = () => runScript(root, 'check-ledgers.mjs');
 const load = () => JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
@@ -39,5 +42,57 @@ describe('sources ledger: the external-tool class', () => {
     const r = run();
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/idea-reference-only or external-tool/);
+  });
+});
+
+describe('the external-tool class: the five conditions', () => {
+  const desktopPath = () => path.join(root, 'desktop/package.json');
+  const withDesktop = (mutate: (build: Record<string, unknown>) => void) => {
+    const before = fs.readFileSync(desktopPath(), 'utf8');
+    const pkg = JSON.parse(before);
+    mutate(pkg.build);
+    fs.writeFileSync(desktopPath(), JSON.stringify(pkg, null, 2) + '\n');
+    try { return run(); } finally { fs.writeFileSync(desktopPath(), before); }
+  };
+
+  it('must say it is invoked, and that it is never linked, vendored, bundled or shipped', () => {
+    const notes = String(ourEntry(load()).notes);
+    const j = load();
+    ourEntry(j).notes = notes.replace(/INVOKED/, 'used').replace(/never linked into our code, never vendored, never bundled and never shipped to a user\./, 'kept handy.');
+    save(j);
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/must say it is invoked/);
+    expect(r.stderr).toMatch(/never linked, vendored, bundled or shipped/);
+  });
+
+  it('must cite the authority for its download, because the class is not a general permission', () => {
+    const j = load(); delete ourEntry(j).authority; save(j);
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/must cite the authority for its download/);
+  });
+
+  it('refuses a desktop build whose extraResources would copy the toolchain cache', () => {
+    const r = withDesktop((build) => { (build.extraResources as unknown[]).push({ from: DEFAULT_CACHE_DIR, to: 'toolchain' }); });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/extraResources copies from .*toolchain cache directory/);
+  });
+
+  it('refuses a build.files entry that reaches the toolchain cache', () => {
+    const r = withDesktop((build) => { (build.files as unknown[]).push(`${DEFAULT_CACHE_DIR}/xtensa-esp-elf-16.2.0_20261109/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc`); });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/build\.files packs .*toolchain cache directory/);
+  });
+
+  it('refuses a dist tree that references the cache or the archive', () => {
+    const distDir = path.join(root, 'dist');
+    fs.mkdirSync(distDir, { recursive: true });
+    fs.writeFileSync(path.join(distDir, 'bundle.js'), `const tool = ${JSON.stringify(DEFAULT_CACHE_DIR)};\n`);
+    try {
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/dist\/bundle\.js references the toolchain cache directory/);
+    } finally { fs.rmSync(distDir, { recursive: true, force: true }); }
   });
 });

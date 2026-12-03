@@ -669,20 +669,37 @@ export async function fetchToolchain(pin, opts = {}) {
 
 /**
  * Espressif publishes ONE checksum file per release (`crosstool-NG-<tag>-checksum.sha256`), not one per asset: lines of
- * "<digest> *<filename>", with a "# <filename>: <bytes> bytes" comment above each. Pick the line for our asset.
+ * "<digest> *<filename>", with a "# <filename>: <bytes> bytes" comment above each. This reads OUR asset's line, and it
+ * resolves nothing by position: the file must name our asset exactly once with a digest and exactly once with a size
+ * comment, and a name carrying a path prefix is refused rather than matched by its basename. Security ran 19 hostile
+ * files against the earlier version, which returned the first matching digest and let a missing size comment skip the
+ * byte check silently; every one of those shapes is a refusal now.
  */
 export function parseChecksumFile(text, assetName) {
-  const lines = String(text).split(/\r?\n/);
-  let declaredBytes = null;
-  for (const line of lines) {
-    const size = /^#\s*(.+?):\s*(\d+)\s+bytes\s*$/.exec(line);
-    if (size && path.basename(size[1].trim()) === assetName) declaredBytes = Number(size[2]);
-    const digest = /^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$/.exec(line);
-    if (digest && path.basename(digest[2]) === assetName) {
-      return { sha256: digest[1].toLowerCase(), bytes: declaredBytes };
-    }
+  if (!assetName || /[\\/]/.test(assetName)) {
+    throw new Error(`xtensa: "${assetName}" is not a plain file name; a checksum file names assets, not paths`);
   }
-  throw new Error(`xtensa: the publisher checksum file has no line for "${assetName}"`);
+  const digests = [];
+  const sizes = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const size = /^#\s*(.+?):\s*(\d+)\s+bytes\s*$/.exec(line);
+    if (size) {
+      const name = size[1].trim();
+      if (name === assetName) sizes.push(Number(size[2]));
+      else if (path.basename(name) === assetName) throw new Error(`xtensa: the publisher checksum file names "${name}" with a path prefix; "${assetName}" must be named exactly, never by its basename`);
+      continue;
+    }
+    const digest = /^([0-9a-fA-F]{64})\s+\*?(.+)$/.exec(line);
+    if (!digest) continue;
+    const name = digest[2].trim();
+    if (name === assetName) digests.push(digest[1].toLowerCase());
+    else if (path.basename(name) === assetName) throw new Error(`xtensa: the publisher checksum file names "${name}" with a path prefix; "${assetName}" must be named exactly, never by its basename`);
+  }
+  if (digests.length === 0) throw new Error(`xtensa: the publisher checksum file has no line for "${assetName}"`);
+  if (digests.length > 1) throw new Error(`xtensa: the publisher checksum file names "${assetName}" ${digests.length} times; exactly one digest line is required and this file is ambiguous`);
+  if (sizes.length === 0) throw new Error(`xtensa: the publisher checksum file carries no "# ${assetName}: N bytes" size comment; the byte check cannot be skipped, so a file without it is refused`);
+  if (sizes.length > 1) throw new Error(`xtensa: the publisher checksum file carries ${sizes.length} size comments for "${assetName}"; exactly one size comment is required`);
+  return { sha256: digests[0], bytes: sizes[0] };
 }
 
 /** A single-digest file ("<digest>  <filename>"), kept for a publisher that ships one per asset. */
@@ -722,7 +739,7 @@ export function checkPublisherChecksum(pin, checksumText) {
   if (sha256 !== String(pin.sha256).toLowerCase()) {
     throw new Error(`xtensa: the publisher checksum says ${sha256} for ${assetName} but the pin says ${pin.sha256}; refusing to use either`);
   }
-  if (bytes !== null && pin.bytes !== undefined && bytes !== pin.bytes) {
+  if (pin.bytes !== undefined && bytes !== pin.bytes) {
     throw new Error(`xtensa: the publisher says ${bytes} bytes for ${assetName} but the pin says ${pin.bytes}; refusing to use either`);
   }
   return { sha256, bytes };
@@ -780,6 +797,25 @@ export async function installToolchain(pin, opts = {}) {
 }
 
 /**
+ * A text body is read as a stream and the cap is enforced while reading. Security's probe sent 5 MB and the earlier
+ * version buffered all of it before refusing; a cap checked after res.text() is not a cap.
+ */
+async function readTextBounded(res, { cap, url, stallMs }) {
+  if (!res.body || typeof res.body[Symbol.asyncIterator] !== 'function') {
+    throw new Error(`xtensa fetch: "${url}" returned no readable body`);
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of withStall(res.body, stallMs)) {
+    const buf = Buffer.from(chunk);
+    bytes += buf.length;
+    if (bytes > cap) throw new Error(`xtensa fetch: "${url}" returned more than the ${cap}-byte cap; refusing to read further`);
+    chunks.push(buf);
+  }
+  return { text: Buffer.concat(chunks).toString('utf8'), bytes };
+}
+
+/**
  * Fetch a small text resource with the same redirect discipline as the tarball: each hop's host allowlisted, the hop
  * count capped, and only a 200 accepted. Used for the publisher's checksum file, which GitHub redirects to its object
  * host exactly like the asset itself.
@@ -802,9 +838,8 @@ export async function fetchText(url, opts = {}) {
       continue;
     }
     if (res.status !== 200) throw new Error(`xtensa fetch: "${current}" answered ${res.status}; only a 200 is a fetch`);
-    const text = await res.text();
     const cap = opts.maxBytes ?? MAX_CHECKSUM_BYTES;
-    if (text.length > cap) throw new Error(`xtensa fetch: "${current}" returned ${text.length} bytes, over the ${cap}-byte cap`);
-    return { url: current.toString(), text };
+    const { text, bytes } = await readTextBounded(res, { cap, url: current.toString(), stallMs: opts.stallMs ?? FETCH_STALL_MS });
+    return { url: current.toString(), text, bytes };
   }
 }

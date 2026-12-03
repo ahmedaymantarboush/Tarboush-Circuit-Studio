@@ -2056,7 +2056,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Figure 1-1 PDIP pinout with alternate functions (PB5 RESET/ADC0, PB3 ADC3, PB4 ADC2, PB2 SCK/SCL/ADC1, PB1 MISO/OC0B/OC1A, PB0 MOSI/SDA/OC0A/OC1A/AREF), front page (8 KB flash, 512 B SRAM and EEPROM, 2.7 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says \u00a9 2013 Atmel Corporation. All rights reserved. (quoted), so it is read as a reference only (nothing copied, no text or figure in the repo). Opened 2026-11-27. Referenced not copied."
+      "notes": "Figure 1-1 PDIP pinout with alternate functions (PB5 RESET/ADC0, PB3 ADC3, PB4 ADC2, PB2 SCK/SCL/ADC1, PB1 MISO/OC0B/OC1A, PB0 MOSI/SDA/OC0A/OC1A/AREF), front page (8 KB flash, 512 B SRAM and EEPROM, 2.7 to 5.5 V, 20 MHz at 4.5 to 5.5 V). Licence checked: no open licence; the last page says © 2013 Atmel Corporation. All rights reserved. (quoted), so it is read as a reference only (nothing copied, no text or figure in the repo). Opened 2026-11-27. Referenced not copied."
     },
     {
       "name": "Seeed Studio XIAO ESP32C3 getting started page",
@@ -2224,7 +2224,7 @@
       "licence": "proprietary-own",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '\u00a9 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
+      "notes": "Chip facts for the Arduino Zero card: Arm Cortex-M0+ CPU at up to 48 MHz, up to 256 KB flash and 32 KB SRAM (the SAMD21G18 is the 256 KB/32 KB part), one 12-bit 350 ksps ADC, one 10-bit 350 ksps DAC. Licence: the last page carries '© 2018, Microchip Technology Incorporated, Printed in the U.S.A., All Rights Reserved', so proprietary-own, reference only. Opened 2026-11-27."
     },
     {
       "name": "Arduino UNO R4 WiFi datasheet (ABX00087)",
@@ -2856,7 +2856,8 @@
       "licence": "GPL-3.0-with-GCC-exception",
       "use": "external-tool",
       "allowedInRepo": false,
-      "notes": "GCC/binutils for Xtensa, downloaded, verified and INVOKED - never vendored and never copied. Fetched at build time by scripts/xtensa-toolchain.mjs into a cache outside the repo, extracted there, and run as a separate process to build register-level firmware. Pin sha256 ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9, 169,923,417 bytes, verified from the bytes on 2026-12-03 and cross-checked against the release-wide checksum file Espressif publishes. Licence GPL-3.0 WITH the GCC runtime exception (COPYING3 in the archive); the runtime exception covers the target libraries. Rules, limits and the fetch's containment: docs/notes/xtensa-toolchain-fetch.md."
+      "notes": "GCC/binutils for Xtensa, downloaded, verified and INVOKED as a separate process to compile firmware: never linked into our code, never vendored, never bundled and never shipped to a user. Fetched at build time by scripts/xtensa-toolchain.mjs into a cache outside the repo, extracted there, and run as a separate process. Pin: PINS['esp-16.2.0_20261109'] in scripts/xtensa-toolchain.mjs, sha256 ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9, 169,923,417 bytes, written by us on 2026-12-03 after reproducing the bytes; the release-wide checksum file Espressif publishes for the same release is cross-checked against it, which is consistency with the publisher's own file and not a second independent source. Licence GPL-3.0 WITH the GCC runtime exception (COPYING3 in the archive), which covers the target libraries; a GPL tool stays out of any distributed artifact, and nothing under desktop build.files or extraResources, or in dist or release, may reference the cache or these files (scripts/external-tool-shipping.mjs enforces that in the gate). Rules, limits and the fetch's containment: docs/notes/xtensa-toolchain-fetch.md.",
+      "authority": "Ahmed's own WhatsApp messages of Dec 2, 2026 at 06:09:59 and 06:10:48 EET: he approved the toolchain download after being told plainly what had already been downloaded to our servers, and said downloads stay on our servers, never his machine. The class is not a general permission: every entry cites its own authority."
     }
   ]
 }

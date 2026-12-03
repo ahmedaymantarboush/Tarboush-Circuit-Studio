@@ -4,6 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { validateKnownGaps } from './known-gaps.mjs';
 import { findDuplicateKeys } from './json-dupkeys.mjs';
+import { externalToolShipmentErrors } from './external-tool-shipping.mjs';
+import { DEFAULT_CACHE_DIR } from './xtensa-toolchain.mjs';
 
 import { repoRoot as root } from './repo-root.mjs';
 const read = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
@@ -68,10 +70,16 @@ for (const e of src.entries ?? []) {
   if (e.use === 'external-tool') {
     if (e.allowedInRepo !== false) err(`${where}: external-tool must have allowedInRepo=false (a downloaded binary is never vendored into the repo)`);
     if (!/[0-9a-f]{64}/i.test(e.notes ?? '')) err(`${where}: external-tool must carry the pinned sha256 in its notes`);
+    if (!/\binvoked\b/i.test(e.notes ?? '')) err(`${where}: external-tool must say it is invoked as a separate process`);
+    if (!/never[^.]*\b(linked|vendored|bundled|shipped)\b/i.test(e.notes ?? '')) err(`${where}: external-tool must state that it is never linked, vendored, bundled or shipped`);
+    if (e.authority === undefined || String(e.authority).trim() === '') err(`${where}: external-tool must cite the authority for its download; the class is not a general permission`);
   }
   if (e.use === 'idea-reference-only' && e.allowedInRepo !== false) err(`${where}: idea-reference-only sources must have allowedInRepo=false`);
   if (!copyleft && !ALLOWED.includes(e.licence) && e.use !== 'idea-reference-only') err(`${where}: licence ${e.licence} not on the allowed list (${ALLOWED.join(', ')}); review it first`);
 }
+// nothing shipped may reach a downloaded external tool: this is the condition that keeps the class from being a hole
+for (const m of externalToolShipmentErrors({ root, entries: src.entries, cacheDirs: [DEFAULT_CACHE_DIR] })) err(m);
+
 // every runtime dependency must be in the ledger
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 for (const dep of Object.keys(pkg.dependencies ?? {})) if (!names.has(dep)) err(`dependency "${dep}" is not in docs/ledgers/sources.json`);

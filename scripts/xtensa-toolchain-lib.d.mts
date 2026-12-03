@@ -26,12 +26,12 @@ export declare function readTarBounded(bytes: Uint8Array, opts?: { maxExpandedBy
 export declare function checkExpansion(compressedBytes: number, expandedBytes: number, opts?: { maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): number;
 export declare function parseGzipHeader(head: Uint8Array): number;
 export declare function gunzipToTempFile(compressedPath: string, opts?: { cacheDir: string; maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): Promise<{ path: string; expandedBytes: number }>;
-export declare function fetchText(url: string, opts?: { allowedHosts?: string[]; fetchImpl?: (url: string, init?: unknown) => Promise<any> }): Promise<{ url: string; text: string }>;
+export declare function fetchText(url: string, opts?: { allowedHosts?: string[]; fetchImpl?: (url: string, init?: unknown) => Promise<any>; maxBytes?: number; stallMs?: number; timeoutMs?: number }): Promise<{ url: string; text: string; bytes: number }>;
 export declare function fetchToolchain(pin: XtensaPin, opts: { cacheDir: string; repoRoot?: string; allowedHosts?: string[]; maxCompressedBytes?: number; timeoutMs?: number; stallMs?: number; fetchImpl?: (url: string, init?: unknown) => Promise<any> }): Promise<{ path: string; bytes: number; sha256: string; url: string }>;
 export declare function resolveThroughExisting(p: string): string;
-export declare function parseChecksumFile(text: string, assetName: string): { sha256: string; bytes: number | null };
+export declare function parseChecksumFile(text: string, assetName: string): { sha256: string; bytes: number };
 export declare function parseSha256File(text: string): string;
-export declare function checkPublisherChecksum(pin: XtensaPin & { bytes?: number }, checksumText: string): { sha256: string; bytes: number | null };
+export declare function checkPublisherChecksum(pin: XtensaPin & { bytes?: number }, checksumText: string): { sha256: string; bytes: number };
 export declare function checkPublisherSha256(pinSha256: string, publisherText: string): true;
 export declare function installToolchain(pin: XtensaPin, opts: { destDir?: string; cacheDir: string; repoRoot?: string; publisherChecksumText?: string; checksumUrl?: string; timeoutMs?: number; stallMs?: number; fetchImpl?: (url: string, init?: unknown) => Promise<any>; maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): Promise<{ counts: { files: number; dirs: number; symlinks: number; hardlinks: number }; entries: number; expandedBytes: number; sha256: string }>;
 export declare function extractTar(entries: TarMember[], destDir: string, opts?: { repoRoot?: string; pinSha256: string }): { files: number; dirs: number; symlinks: number; hardlinks: number };
