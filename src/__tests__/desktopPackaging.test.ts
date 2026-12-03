@@ -14,11 +14,11 @@ describe('desktop package file list', () => {
   // Build-time hooks run on the build host only (electron-builder afterPack). They must NOT be in build.files: shipping
   // them would put a build helper inside the app and make @electron/fuses a runtime dependency of the packaged build.
   // The rule is stated here, not a skip list: the runtime graph starts at main.cjs and preload.cjs, and the three hooks are named with the reason.
-  // Modules that are not wired yet (the real Wi-Fi slices netGrants, netConsent) are outside the graph on purpose and are not checked until something wires them.
+  // Modules that are not wired yet (the real Wi-Fi slices netGrants, netConsent) are outside the graph on purpose and are listed in UNWIRED below; the inventory test fails if the runtime ever reaches one.
   const BUILD_HOOKS = ['afterPack.cjs', 'adhocSign.cjs', 'fuses.cjs'];
   const ENTRY_POINTS = ['main.cjs', 'preload.cjs'];
   const requiresOf = (f: string) =>
-    [...fs.readFileSync(path.join(desktop, f), 'utf8').matchAll(/require\('\.\/([\w.-]+\.cjs)'\)/g)].map((m) => m[1]);
+    [...fs.readFileSync(path.join(desktop, f), 'utf8').matchAll(/\b(?:require|import)\s*\(\s*'(\.[^'\n]*\.cjs)'\s*\)/g)].map((m) => path.normalize(m[1]).replace(/^\.\//, ''));
   const required = new Set<string>(); // every module reachable from the runtime entry points, entries included
   const walk = (f: string) => { if (required.has(f)) return; required.add(f); if (fs.existsSync(path.join(desktop, f))) requiresOf(f).forEach(walk); };
   ENTRY_POINTS.forEach(walk);
