@@ -163,6 +163,19 @@ cannot be installed at all. What the relaxations are, exactly:
   `xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc` 385,760 bytes mode 0755, and `libc.a` and `libg.a` the same size with
   different inodes - a byte copy, not a link. Three seconds.
 
+## The download step and the chain
+
+- `fetchToolchain` validates the pin, checks the cache root, walks redirects by hand (every hop's host checked against
+  the allowlist, hop count capped), refuses anything but a 200, streams the body to an exclusive 0600 file while
+  enforcing the compressed-byte cap and hashing, and deletes the file if the hash is not the pin's. Nothing is
+  decompressed before the hash matches, so a mismatch never reaches gunzip or the reader.
+- `installToolchain` is the whole chain in the order that makes each refusal meaningful: fetch and verify the compressed
+  bytes, cross-check Espressif's own `.sha256` asset, decompress exactly one member to a temp file, read the archive with
+  its limits, extract atomically under a cache root outside the repo, and delete both temp files on every path. The
+  publisher digest and the pin are two independent values; if they disagree, neither is used.
+- Peak memory: the tar is read into memory after decompression (581 MB for the real asset), because the reader takes
+  bytes. The compressed download never is. A streaming reader/extractor is the next refactor if that peak matters.
+
 ## Open, and honestly not settled here
 
 - The pin itself. The release and asset are chosen above; the hashes stay candidates until the script's own download

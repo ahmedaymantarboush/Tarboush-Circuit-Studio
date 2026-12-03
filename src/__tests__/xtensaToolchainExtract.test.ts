@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { extractTar } from '../../scripts/xtensa-toolchain-lib.mjs';
+import { cacheRoot, extractTar, resolveThroughExisting } from '../../scripts/xtensa-toolchain-lib.mjs';
 
 const PIN = 'b'.repeat(64);
 const member = (p: string, opts: { type?: string; link?: string; mode?: string; body?: string; copyFrom?: string } = {}) => ({
@@ -154,6 +154,26 @@ describe('extracting the reader’s entries', () => {
     const { base, repo, dest } = sandbox();
     expect(() => extractTar([member('.xtensa-pin.sha256', { body: 'fake' })], dest, { repoRoot: repo, pinSha256: PIN })).toThrow(/collide with the pin file/);
     expect(fs.existsSync(dest)).toBe(false);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('the path cacheRoot returns is already its own realpath: symlinked parent, symlinked root, nonexistent tail', () => {
+    const { base, repo } = sandbox();
+    fs.mkdirSync(path.join(base, 'real'));
+    fs.symlinkSync(path.join(base, 'real'), path.join(base, 'link'));
+    for (const candidate of [
+      path.join(base, 'real', 'cache'),
+      path.join(base, 'link', 'cache'),
+      path.join(base, 'real', 'a', 'b', 'cache'),
+      path.join(base, 'link', 'a', 'b', 'cache'),
+    ]) {
+      const resolved = cacheRoot(candidate, repo);
+      // already fully resolved: resolving it again changes nothing, and for the paths that exist realpath agrees
+      expect(resolveThroughExisting(resolved), candidate).toBe(resolved);
+      if (fs.existsSync(resolved)) expect(fs.realpathSync(resolved), candidate).toBe(resolved);
+      // the deepest existing ancestor resolves to itself plus the missing tail
+      expect(resolved.endsWith(path.join('cache')), candidate).toBe(true);
+    }
     fs.rmSync(base, { recursive: true, force: true });
   });
 

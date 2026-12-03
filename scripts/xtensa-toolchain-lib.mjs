@@ -477,9 +477,12 @@ export function extractTar(entries, destDir, opts = {}) {
   const repoRoot = opts.repoRoot ?? process.cwd();
   const pinSha256 = String(opts.pinSha256 ?? '');
   if (!HEX64.test(pinSha256)) throw new Error(`xtensa extract: the pin sha256 is not 64 lowercase hex characters: "${pinSha256}"`);
-  const finalPath = cacheRoot(destDir, repoRoot);
-  const parent = path.dirname(finalPath);
-  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const checked = cacheRoot(destDir, repoRoot);
+  // The staging directory is created from the RESOLVED parent, and the destination is rebuilt from it, so the path that
+  // was checked is the path that is written even if the caller handed in an unresolved name.
+  fs.mkdirSync(path.dirname(checked), { recursive: true, mode: 0o700 });
+  const parent = fs.realpathSync(path.dirname(checked));
+  const finalPath = path.join(parent, path.basename(checked));
   const root = fs.mkdtempSync(path.join(parent, '.xtensa-extract-'));
   fs.chmodSync(root, 0o700);
   const counts = { files: 0, dirs: 0, symlinks: 0, hardlinks: 0 };
@@ -577,5 +580,112 @@ export function extractTar(entries, destDir, opts = {}) {
   } catch (e) {
     try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* already gone */ }
     throw e;
+  }
+}
+
+/**
+ * Download the pinned tarball into the cache directory and return where it landed.
+ *
+ * The order matters and is the point: the pin is validated, the cache is checked (outside the repo), the redirect chain
+ * is walked by hand with every hop's host checked against the allowlist and the hop count capped, the body streams to an
+ * exclusive 0600 file while a compressed-byte cap and a running sha256 are applied, and only bytes whose hash equals the
+ * pin's survive. Nothing is decompressed here, so a mismatch never reaches gunzip or the reader.
+ */
+export async function fetchToolchain(pin, opts = {}) {
+  const allowedHosts = opts.allowedHosts ?? ALLOWED_HOSTS;
+  const validated = validatePin(pin, allowedHosts);
+  const cacheDir = opts.cacheDir;
+  if (!cacheDir) throw new Error('xtensa fetch: no cache directory given');
+  const root = cacheRoot(cacheDir, opts.repoRoot ?? process.cwd());
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const maxCompressedBytes = opts.maxCompressedBytes ?? MAX_COMPRESSED_BYTES;
+  const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function') throw new Error('xtensa fetch: no fetch implementation available');
+
+  let url = new URL(validated.url);
+  let hops = 0;
+  let res;
+  for (;;) {
+    res = await fetchImpl(url.toString(), { redirect: 'manual' });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers?.get ? res.headers.get('location') : null;
+      if (!location) throw new Error(`xtensa fetch: redirect ${res.status} from "${url}" carries no location`);
+      const next = new URL(location, url);
+      hops += 1;
+      checkRedirect(url.hostname, next.hostname, hops, allowedHosts);
+      url = next;
+      continue;
+    }
+    break;
+  }
+  if (res.status !== 200) throw new Error(`xtensa fetch: "${url}" answered ${res.status}; only a 200 is a download`);
+
+  const tempPath = path.join(root, `.xtensa-download-${process.pid}-${randomBytes(8).toString('hex')}.tar.gz`);
+  const fd = fs.openSync(tempPath, 'wx', 0o600);
+  const hash = createHash('sha256');
+  let bytes = 0;
+  try {
+    for await (const chunk of res.body) {
+      const buf = Buffer.from(chunk);
+      bytes += buf.length;
+      if (bytes > maxCompressedBytes) throw new Error(`xtensa fetch: ${bytes} bytes is over the ${maxCompressedBytes}-byte compressed cap`);
+      hash.update(buf);
+      let off = 0;
+      while (off < buf.length) off += fs.writeSync(fd, buf, off, buf.length - off);
+    }
+    fs.closeSync(fd);
+  } catch (e) {
+    try { fs.closeSync(fd); } catch { /* already closed */ }
+    try { fs.unlinkSync(tempPath); } catch { /* never created */ }
+    throw e;
+  }
+  const sha256 = hash.digest('hex');
+  if (sha256 !== validated.sha256) {
+    try { fs.unlinkSync(tempPath); } catch { /* already gone */ }
+    throw new Error(`xtensa: the downloaded bytes hash to ${sha256} but the pin says ${validated.sha256}; nothing was extracted`);
+  }
+  return { path: tempPath, bytes, sha256, url: url.toString() };
+}
+
+/** Espressif publishes a `.sha256` asset beside each tarball; its text is "<digest>  <filename>". */
+export function parseSha256File(text) {
+  const match = String(text).match(/\b([0-9a-fA-F]{64})\b/);
+  if (!match) throw new Error('xtensa: the publisher .sha256 file contains no 64-hex digest');
+  return match[1].toLowerCase();
+}
+
+/** Two independent values must agree: the pin we wrote and the digest the publisher publishes beside the bytes. */
+export function checkPublisherSha256(pinSha256, publisherText) {
+  const published = parseSha256File(publisherText);
+  if (published !== String(pinSha256).toLowerCase()) {
+    throw new Error(`xtensa: the publisher .sha256 says ${published} but the pin says ${pinSha256}; refusing to use either`);
+  }
+  return true;
+}
+
+/**
+ * The whole chain, in the order that makes each refusal meaningful: fetch and verify the compressed bytes, cross-check
+ * the publisher's own digest, decompress one member to a temp file, read the archive with its limits, extract it
+ * atomically under a cache root outside the repo, and clean up both temp files on every path.
+ */
+export async function installToolchain(pin, opts = {}) {
+  if (!opts.destDir) throw new Error('xtensa install: no destination directory given');
+  const fetched = await fetchToolchain(pin, opts);
+  let gz = null;
+  try {
+    if (opts.publisherSha256Text !== undefined) checkPublisherSha256(pin.sha256, opts.publisherSha256Text);
+    gz = await gunzipToTempFile(fetched.path, {
+      cacheDir: opts.cacheDir,
+      maxExpandedBytes: opts.maxExpandedBytes,
+      ratioMinBytes: opts.ratioMinBytes,
+      maxRatio: opts.maxRatio,
+    });
+    const tar = fs.readFileSync(gz.path);
+    const entries = readTarBounded(tar, opts);
+    const counts = extractTar(entries, opts.destDir, { repoRoot: opts.repoRoot, pinSha256: pin.sha256 });
+    return { counts, entries: entries.length, expandedBytes: gz.expandedBytes, sha256: fetched.sha256 };
+  } finally {
+    if (gz) { try { fs.unlinkSync(gz.path); } catch { /* already gone */ } }
+    try { fs.unlinkSync(fetched.path); } catch { /* already gone */ }
   }
 }
