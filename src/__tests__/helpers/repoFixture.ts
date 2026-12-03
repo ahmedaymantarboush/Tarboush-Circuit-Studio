@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const realRoot = path.resolve(__dirname, '../../..');
-const COPY = ['docs', 'spikes', 'src/parts', 'public', 'desktop', 'src/assets', 'package.json'];
+const COPY = ['docs', 'spikes', 'src/parts', 'public', 'desktop', 'src/assets', 'engines', 'package.json'];
 
 /** An empty temp repo root (for lint). */
 export function emptyRoot(): string { return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tcs-fixture-'))); }
