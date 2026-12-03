@@ -41,10 +41,11 @@ describe('tuple table', () => {
     expect(pinsAllowed(c, [2, 4, 33], [34])).toBe(true);
     expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [48], [0])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [49], [])).toBe(false);
     for (const p of [22, 23, 24, 25]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [])).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p])).toBe(false); }
-    // ESP32-S3 datasheet (GPIO pin priorities): GPIO26 to GPIO32 are the SPI0/1 flash and PSRAM lines (priority 4, already allocated), so they are not offered as outputs. GPIO33 to GPIO37 stay: they are only taken in 8-line (octal) SPI mode, and the engine does not enforce that reservation, so they stay drivable on a row that now carries 8 MB octal PSRAM (UNVERIFIED against silicon).
-    for (const p of [21, 33, 37, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    // ESP32-S3 datasheet (GPIO pin priorities): GPIO26 to GPIO32 are the SPI0/1 flash and PSRAM lines (priority 4, already allocated), so they are not offered as outputs. GPIO33 and GPIO34 are not pins on this board's card at all; 35 to 37 are taken in 8-line (octal) SPI mode and its card marks them reserved.
+    for (const p of [21, 35, 37, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    for (const p of [33, 34]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(false);
     for (const p of [26, 27, 28, 29, 30, 31, 32]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], []), `out ${p}`).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p]), `in ${p}`).toBe(false); }
-    expect(KIND_TUPLES['esp32-s3'].outputs).toEqual([...Array.from({ length: 22 }, (_, i) => i), ...Array.from({ length: 16 }, (_, i) => 33 + i)]);
+    expect(KIND_TUPLES['esp32-s3'].outputs).toEqual([...Array.from({ length: 22 }, (_, i) => i), ...Array.from({ length: 14 }, (_, i) => 35 + i)]);
     // Every row: no interior holes except the ones listed, so a new contiguous range cannot creep back in.
     // ESP32-C3 datasheet pin table: GPIO12 SPIHD, 13 SPIWP, 14 SPICS0, 15 SPICLK, 16 SPID, 17 SPIQ are the flash lines (in-package flash on the C3 modules), so they are not drivable outputs. Ids stay valid for saved wires; the engine just does not offer them.
     expect(KIND_TUPLES['esp32-c3'].outputs).toEqual([...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21]);
@@ -199,15 +200,19 @@ describe('the PSRAM choice: per board from the card, with the kind row as the fa
     expect(n16.cpuMhzChoices).toEqual(s3.cpuMhzChoices);
     // The octal PSRAM owns GPIO33-37: a sketch that drove 35 here would blink in the app and be dead on the board.
     for (const p of [35, 36, 37]) expect(n16.outputs, `GPIO${p}`).not.toContain(p);
-    for (const p of [33, 34, 38, 48]) expect(n16.outputs, `GPIO${p}`).toContain(p);
+    for (const p of [33, 34]) expect(n16.outputs, `GPIO${p}`).not.toContain(p); // the card lists no such pin either
+    for (const p of [38, 48]) expect(n16.outputs, `GPIO${p}`).toContain(p);
   });
   it('no S3 board row offers a pin its own card marks reserved for the octal PSRAM, or one its card does not have', () => {
     for (const kind of ['esp32-s3', 'esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32']) {
       const def: any = MCU_CATALOG.find((b) => b.kind === kind)!;
       const reserved = def.pins.filter((p: any) => typeof p.gpioNumber === 'number' && /Reserved: octal PSRAM/.test(String(p.strappingNote ?? ''))).map((p: any) => p.gpioNumber);
       for (const p of reserved) expect(KIND_TUPLES[kind].outputs, `${kind} GPIO${p}`).not.toContain(p);
-      const cardPins = new Set(def.pins.filter((p: any) => typeof p.gpioNumber === 'number').map((p: any) => p.gpioNumber));
-      for (const p of KIND_TUPLES[kind].outputs) expect(cardPins.has(p) || p === 33 || p === 34, `${kind} offers GPIO${p} which its card does not have`).toBe(true);
+      // Equality, not membership: the row must be exactly the card's own GPIO pins minus the ones it marks reserved. No
+      // exemption can be reintroduced without failing here.
+      const cardPins: number[] = def.pins.filter((p: any) => typeof p.gpioNumber === 'number').map((p: any) => p.gpioNumber);
+      const expected = [...new Set(cardPins)].filter((p: number) => !reserved.includes(p)).sort((a: number, b: number) => a - b);
+      expect([...KIND_TUPLES[kind].outputs].sort((a: number, b: number) => a - b), kind).toEqual(expected);
     }
   });
   it('every row declares which PSRAM sizes its kind can be asked for, and nothing else is accepted', async () => {

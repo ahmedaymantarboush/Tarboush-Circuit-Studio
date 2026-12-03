@@ -1380,6 +1380,17 @@
       "evidence": "docs/notes/s3-psram-not-simulated.md",
       "nextStep": "Surface the load/store exception an unmapped access already takes (a serial line naming the address and cause, then stop the board), measure the SPI peripheral path before claiming driver-level PSRAM init works, and give the classic WROVER-style boards their own psramMb if they are to run with PSRAM.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "s3-cam-pins-shared-with-camera",
+      "area": "mcu-emulation",
+      "summary": "The S3-CAM board kind has one pin list for the board with the camera off. The camera's data and control pins (GPIO4-18 on this board) stay drivable because they are ordinary GPIO when the camera is off, so a project that turns the camera on and then drives one of those pins still works in the app and is dead on the board, where the camera owns the pin.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "Make the pin set follow the project's camera state: while the camera is enabled on an S3-CAM board, refuse a drive on the sensor's pins the way the sensor map already knows them.",
+      "added": "2026-12-03"
     }
   ]
 }

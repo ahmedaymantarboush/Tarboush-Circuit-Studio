@@ -56,10 +56,10 @@ export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   // ESP32-S3 rows, one per board kind. The PSRAM size comes from the board's own card first (psramKb); psramMb here is the
   // fallback for a card that states none, and psramMbChoices is what the worker accepts (0 = the sdkconfig box unticked).
   // Pins are that board's own drivable GPIOs, not the generic S3 set: a pin the module cannot drive is not offered.
-  'esp32-s3': s3Row(8, 8, [...range(0, 21), ...range(33, 48)]),
+  'esp32-s3': s3Row(8, 8, [...range(0, 21), ...range(35, 48)]),
   // N16R8: the octal part owns GPIO33-37 (this repo's S3 comment above says so, and the board card marks 35/36/37 reserved),
-  // so 35/36/37 are not drivable; 33/34 stay for the header's sake.
-  'esp32-s3-n16r8': s3Row(16, 8, [...range(0, 21), 33, 34, ...range(38, 48)]),
+  // and the card lists no 33/34 pin at all, so the row is exactly the card minus the reserved three - the same as the CAM row.
+  'esp32-s3-n16r8': s3Row(16, 8, [...range(0, 21), ...range(38, 48)]),
   // S3-CAM N16R8: the same module with the camera on 4/5/6/7/8/9/10/11/12/13/15/16/17/18 and the microSD on 38/39/40, all
   // usable as GPIO when the camera and card are off, so they stay drivable; 35/36/37 are the octal part's.
   'esp32-s3-cam-n16r8': s3Row(16, 8, [...range(0, 21), ...range(38, 48)]),

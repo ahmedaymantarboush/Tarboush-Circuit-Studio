@@ -46,7 +46,7 @@ kind (`esp32-s3-n16r8`) had no engine row at all, so it was not on the engine ei
 writes 0xdeadbeef through the data-bus window at 0x3C000000, reads it back, and reports on GPIO2 high when the word came
 back; GPIO4 goes high right after the store, so a run that traps on the store is distinguishable from one that reads
 something else. `src/__tests__/psramWindow.test.ts` builds it with the pinned toolchain and runs it on the pinned engine.
-Three runs, all measured on Linux:
+Four runs, all measured on Linux:
 
 - 8 MB PSRAM with the MMU entry: the store returned and the word written to 0x3C000000 read back (gpio2 high, gpio4 high).
 - 2 MB PSRAM with the MMU entry: the same (gpio2 high, gpio4 high), so the plain DevKitC-1's 2 MB default is honoured.
@@ -74,6 +74,9 @@ The N16R8 kind, on a 16 MB / 8 MB engine, boots the register-level blink through
   GPIO4 line is what corrected it.)
 - **Octal versus quad.** The engine has a size, not a mode: PSRAM over the SPI peripheral, the commands a driver uses to
   configure the part, is not simulated, so octal and quad behave the same here.
+- **The CAM kind cannot tell camera-on from camera-off.** Its row keeps the camera's data pins drivable because they are
+  ordinary GPIO when the camera is off, and the engine kind is one list per board: turn the camera on in a project, drive one
+  of its data pins, and it still works here while it is dead on the board (ledger `s3-cam-pins-shared-with-camera`).
 - **Classic boards still have none.** `esp32-devkit-v1` and the C3 rows keep `psramMb: 0`, so the checkbox is still inert on
   them (it defaults on for `cam` boards, which are classic), and a board kind with no engine row at all still runs the
   built-in executor (ledger `esp32-cam-s2-no-rom-kind`) - the modal says so rather than promising PSRAM.

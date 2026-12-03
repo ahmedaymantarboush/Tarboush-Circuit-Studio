@@ -107,7 +107,7 @@ describe('registered factory on an S3 board', () => {
     const init = sent.find((m) => m.cmd === 'init');
     expect(init.kind).toBe('esp32-s3'); expect(init.board).toBe('none');
     expect(init.rom).toBeInstanceOf(Uint8Array); expect([...init.rom]).toEqual([...ROM]);
-    expect(init.outputPins).toContain(48); expect(init.outputPins).toContain(33); for (const p of [26, 27, 28, 29, 30, 31, 32]) expect(init.outputPins).not.toContain(p); expect(init.outputPins).not.toContain(22);
+    expect(init.outputPins).toContain(48); expect(init.outputPins).toContain(35); expect(init.outputPins).not.toContain(33); expect(init.outputPins).not.toContain(34); for (const p of [26, 27, 28, 29, 30, 31, 32]) expect(init.outputPins).not.toContain(p); expect(init.outputPins).not.toContain(22);
     const c3img = new Array(32).fill(0); c3img[0] = 0xe9; c3img[1] = 1; c3img[7] = 0x42; c3img[12] = 5;
     const c3: any = { ...board('esp32-c3', S3_IMG, 'c3'), firmwareBinary: { format: 'bin', fileName: 'a', bytes: c3img, baseAddress: 0, entryPoint: 0, totalBytes: 32, blocks: [] } };
     getEsp32simFactory()!(c3, getBoardDefinition('esp32-c3'), cb());

@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomStopped, noticeEsp32StartStopped, romChipFor, setRunnerEngine, safeFallbackBoard, StoppedBoardRunner } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, isEsp32Family, noticeEsp32RomStopped, noticeEsp32StartStopped, romChipFor, setRunnerEngine, safeFallbackBoard, StoppedBoardRunner } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -783,13 +783,13 @@ export function createBoardRunner(
     if (boardDef.kind === 'stm32f103-bluepill') {
       return new Stm32F1Runner(board, boardDef, board.firmwareBinary, callbacks);
     }
-    const isEsp = boardDef.kind.startsWith('esp32');
+    const isEsp = isEsp32Family(boardDef);
     const g = new GenericArmRiscvHexRunner(board, boardDef, (isEsp ? safeFallbackBoard(board, callbacks).firmwareBinary : board.firmwareBinary)!, callbacks);
     if (isEsp) setRunnerEngine(g, 'generic-hex', true);
     return g;
   }
 
   const src = new SourceFirmwareRuntime(board, boardDef, code, board.languageMode, callbacks);
-  if (boardDef.kind.startsWith('esp32')) setRunnerEngine(src as unknown as BoardRunner, 'interpreter', true);
+  if (isEsp32Family(boardDef)) setRunnerEngine(src as unknown as BoardRunner, 'interpreter', true);
   return src;
 }

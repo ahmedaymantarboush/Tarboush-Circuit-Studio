@@ -34,6 +34,8 @@ export function romChipFor(kind: string): RomChip | null { return Object.prototy
 export type RomIssue = 'missing' | 'old-desktop';
 const romIssues: Record<RomChip, RomIssue> = { esp32s3: 'missing', esp32: 'missing' };
 export function setEsp32simRomIssue(chip: RomChip, i: RomIssue): void { romIssues[chip] = i === 'old-desktop' ? 'old-desktop' : 'missing'; }
+/** True when this kind has an engine row: a SUPPORTED_KINDS member, or a ROM kind. Exported so a test can enumerate the catalog. */
+export const esp32simKindHasRow = (kind: string): boolean => SUPPORTED_KINDS.has(kind) || romChipFor(kind) !== null;
 const kindServed = (kind: string): boolean => {
   if (SUPPORTED_KINDS.has(kind)) return true;
   const chip = romChipFor(kind);
@@ -50,7 +52,14 @@ export function getEsp32simStatus(): Esp32simStatus { return status; }
 export function registerEsp32simFactory(f: Esp32simFactory | null): void { factory = f; }
 export function getEsp32simFactory(): Esp32simFactory | null { return factory; }
 
-const isEsp32 = (def: BoardDefinition): boolean => def.kind.startsWith('esp32');
+/**
+ * True when this board's chip family is an ESP32, read from the catalog's own family field, never from the kind's name.
+ * A prefix test on the kind id is a naming convention pretending to be a type: the S3 boards named after their vendor
+ * (xiao-esp32-s3, metro-esp32-s3, arduino-nano-esp32) do not start with 'esp32', and a prefix test dropped all three onto
+ * the generic executor while their modal claimed the engine. Any board added later is covered by its family, not its name.
+ */
+export const isEsp32Family = (def: BoardDefinition): boolean => def.family === 'esp-xtensa' || def.family === 'esp-riscv';
+const isEsp32 = isEsp32Family;
 const hasImage = (b: TcsBoard): boolean => b.languageMode === 'hex' && !!b.firmwareBinary && b.firmwareBinary.totalBytes > 0;
 
 export function chooseEsp32Engine(board: TcsBoard, def: BoardDefinition): Esp32Engine {
