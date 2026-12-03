@@ -26,6 +26,32 @@ describe('desktop package file list', () => {
     expect(required.size).toBeGreaterThan(10);
     for (const f of required) { expect(pkg.build.files, f).toContain(f); expect(fs.existsSync(path.join(desktop, f)), f).toBe(true); }
   });
+  // Closed inventory: every desktop/*.cjs is in exactly one class. Not "every module must be reachable".
+  // UNWIRED modules are outside the runtime graph on purpose; moving one into the graph means taking it off this list.
+  const UNWIRED: Record<string, string> = {
+    'netPolicy.cjs': 'real Wi-Fi slices, dormant until wired',
+    'netConsent.cjs': 'real Wi-Fi slices, dormant until wired',
+    'netGrants.cjs': 'real Wi-Fi slices, dormant until wired',
+  };
+  it('places every desktop/*.cjs in exactly one class: runtime and packaged, build hook, or unwired', () => {
+    const all = fs.readdirSync(desktop).filter((f) => f.endsWith('.cjs'));
+    expect(all.length).toBeGreaterThan(10);
+    for (const f of all) {
+      const classes = [
+        required.has(f) && pkg.build.files.includes(f) ? 'runtime' : null,
+        BUILD_HOOKS.includes(f) ? 'hook' : null,
+        f in UNWIRED ? 'unwired' : null,
+      ].filter(Boolean);
+      expect(classes, `${f} must be in exactly one class (runtime+listed, build hook, unwired); got ${JSON.stringify(classes)}`).toHaveLength(1);
+      if (f in UNWIRED) { expect(required.has(f), `${f} is unwired but the runtime reaches it: take it off UNWIRED`).toBe(false); expect(UNWIRED[f]).toBeTruthy(); }
+    }
+  });
+  it('uses only the single-quoted literal require form in desktop files', () => {
+    for (const f of fs.readdirSync(desktop).filter((x) => x.endsWith('.cjs'))) {
+      const src = fs.readFileSync(path.join(desktop, f), 'utf8');
+      expect(src.match(/\brequire\s*\(\s*(?!'[^'\n]*'\s*\))/g), `${f} uses a require form other than require('literal')`).toBeNull();
+    }
+  });
   it('keeps the build hooks out of the package and out of the runtime require graph', () => {
     for (const f of BUILD_HOOKS) { expect(pkg.build.files, f).not.toContain(f); expect(required.has(f), `${f} is required at runtime`).toBe(false); }
   });
