@@ -1350,12 +1350,12 @@
     {
       "id": "mcu-classic-ccount-timing-factor",
       "area": "mcu-emulation",
-      "summary": "The classic ESP32 model charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so any CCOUNT-timed loop runs at roughly a sixth of its intended rate in emulated time. Exact and repeatable, unmeasured against silicon: the register-level blink asked for a 200,000-tick half period and its pad edges came 1,200,006 cycles apart, four times, identical; the same firmware on the ESP32-S3 produced 200,064 and 199,936. The S3 is 1:1, so this is the classic chip's approximate timing path, not the firmware.",
+      "summary": "A defect in the classic ESP32 model, not a characteristic of emulation: it charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so every CCOUNT-timed loop on the classic runs at roughly a sixth of its intended rate in emulated time. Exact and repeatable, unmeasured against silicon: the register-level blink asked for a 200,000-tick half period and its pad edges came 1,200,006 cycles apart, four times, identical, while the same firmware on the ESP32-S3 produced 200,064 and 199,936. Classic timing is therefore not representative, no rate is claimed for the classic (1 Hz included), and a test pins the current relation so a fix has to flip it on purpose.",
       "severity": "high",
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/xtensa-blink.md",
-      "nextStep": "Decide between charging CCOUNT the same per-instruction cycles the model charges (physically right, one place in the engine's step loop, but it re-baselines every classic timing expectation: PWM, UART bit timing, ADC sample timing and the pin slices already landed) and documenting the factor where a rate is shown. Either way, measure against silicon before any rate is claimed.",
+      "nextStep": "Fix it in one of two ways, both in the engine's step loop and both re-baselining classic timing: charge CCOUNT the same per-instruction cycles the model charges (physically right, but every classic expectation moves: PWM, UART bit timing, ADC sample timing and the pin slices already landed), or charge one cycle for simple instructions so CCOUNT and the model agree on the common path (smaller blast radius, overlaps the settable engine rate work). Either way, measure against silicon before any classic rate is claimed, and delete the pinning test when the fix lands.",
       "added": "2026-12-03"
     }
   ]

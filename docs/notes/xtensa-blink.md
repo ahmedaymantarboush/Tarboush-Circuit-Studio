@@ -1,6 +1,7 @@
 # A register-level blink for the ESP32-S3 and the classic ESP32
 
-Status: working on both chips, measured on Linux. Generic-model; Windows and macOS UNVERIFIED. This closes the firmware
+Status: working on both chips, measured on Linux, both S3 boot paths checked against each other. Generic-model; Windows
+and macOS UNVERIFIED; nothing run on hardware. This closes the firmware
 side of `mcu-no-xtensa-compiler`: the compiler exists now (docs/notes/xtensa-toolchain-fetch.md) and it compiles a blink
 that runs on the pinned engine.
 
@@ -40,32 +41,59 @@ Two details were measured against the real mask ROM, not assumed:
 
 ## How each chip boots it
 
-- **ESP32-S3:** `esp32sim_load` kind 3 (app) plus `esp32sim_boot(1)`, the engine's direct app boot: the image is parsed,
-  its segment copied into IRAM and the core starts at its entry. No bootloader.
+- **ESP32-S3, direct:** `esp32sim_load` kind 3 (app) plus `esp32sim_boot(1)`, the engine's direct app boot: the image is
+  parsed, its segment copied into IRAM and the core starts at its entry. This is the engine's shortcut and it skips the
+  ROM, so it is the less faithful of the two S3 paths.
+- **ESP32-S3, through its mask ROM (measured):** the same image sits at flash `0x0`, where the S3 ROM looks for a
+  bootable image, and `esp32sim_boot(0)` runs the ROM. The ROM prints `entry 0x40370008` and the blink runs with edges
+  `200064, 199936, 200064, 199936` - identical, cycle for cycle, to the direct path. Both paths are in the test, so the
+  shortcut is checked against the faithful one rather than trusted.
 - **Classic ESP32:** the engine has no direct app boot for this chip (`boot_app` refuses), so the image takes the
-  software-bootloader slot at flash `0x1000` and the mask ROM loads it and jumps to its entry. No IDF bootloader, no
-  partition table and no SDK sit between the ROM and the blink. The ROM's own console output confirms it:
-  `load:0x40080000,len:120  entry 0x40080008`.
+  software-bootloader slot at flash `0x1000` and the mask ROM loads it and jumps to its entry. The ROM's own console
+  output confirms it: `load:0x40080000,len:120  entry 0x40080008`.
+
+### Boot-path caveats, stated rather than implied
+
+- There is no partition table and no IDF application here: the image is a single app image written at the offset each
+  ROM reads, not a factory-partition layout. So neither path says anything about how an ESP-IDF app boots, and a
+  regression in IDF boot (partition lookup, second-stage bootloader, OTA selection) would not show up here.
+- The classic path is a mask-ROM boot of our own image out of the bootloader slot, which is faithful to the ROM's own
+  loader but is not an IDF second-stage bootloader: no `esp_image` verification beyond the checksum, no partition scan.
+- The image header's SPI mode, flash size and flash speed bytes are constants this harness writes (mode 0, size 2 = 4 MB)
+  and nobody has tried them on silicon. They are not read back or verified here; the engine parses the header without
+  acting on them.
+- Nothing in this note was run on hardware. Every timing figure below is the generic model's.
 
 ## Measured (Linux, one run each, JIT off)
 
-| Chip | Half period asked for | Pad edges | Gap between edges |
-|---|---|---|---|
-| ESP32-S3 | 200,000 ccount ticks | 5, alternating | 200,064, 199,936, 200,064, 199,936 cycles |
-| classic ESP32 | 200,000 ccount ticks | 5, alternating | 1,200,006 cycles, four times, identical |
+| Chip | Path | Half period asked for | Pad edges | Gap between edges |
+|---|---|---|---|---|
+| ESP32-S3 | direct app boot | 200,000 ccount ticks | 5, alternating | 200,064, 199,936, 200,064, 199,936 cycles |
+| ESP32-S3 | mask ROM from flash 0x0 | 200,000 ccount ticks | 5, alternating | 200,064, 199,936, 200,064, 199,936 cycles (identical) |
+| classic ESP32 | mask ROM from the 0x1000 slot | 200,000 ccount ticks | 5, alternating | 1,200,006 cycles, four times, identical |
 
 Doubling the requested half period to 400,000 ticks doubles the S3 gap to 400,000 cycles.
 
 The S3 honours a ccount deadline almost exactly (the +-64 cycles are the loop's own overhead around the deadline). The
 classic model charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so a
-ccount-timed blink runs at a sixth of its intended rate in emulated time there. The interval is exact and repeatable, but
-the rate is not silicon's; that is a model characteristic to record, not a firmware bug.
+ccount-timed blink runs at a sixth of its intended rate in emulated time there.
+
+That factor is a **defect in the model, not a characteristic of emulation**, and it is recorded as an open known gap
+(`mcu-classic-ccount-timing-factor`, severity high, in `docs/ledgers/known-gaps.json`). It is exact and repeatable, so it
+is not noise; it is unmeasured against silicon, and it is wrong in the direction that matters, because it makes every
+ccount-timed loop on the classic run slow. Classic timing is therefore **not representative**, and this note claims no
+rate for the classic at all - in particular it does not claim 1 Hz. A test pins the current relation (classic gap about
+6x the S3 gap for the same requested half period) so that a fix has to flip that test on purpose instead of the gap
+drifting silently.
 
 ## Limits, stated plainly
 
 - The 1 Hz build is what ships in `firmware/blink`; the gate test builds 200,000- and 400,000-tick variants so the gate
-  stays fast. The 1 Hz variant is the same code with a different constant, but no test runs a full second of it.
+  stays fast. The 1 Hz variant is the same code with a different constant, but no test runs a full second of it. The 1 Hz
+  claim is the S3's: on the classic the same firmware is about six times slower in emulated time (the gap above), so the
+  classic build is not 1 Hz in the model and is not claimed to be 1 Hz on silicon either.
 - The classic timing factor above is unmeasured against silicon; the whole timing claim is generic-model.
+- The S3's mask-ROM path is measured and agrees with the direct path, but it is the engine's ROM model, not silicon.
 - Windows and macOS: UNVERIFIED. The toolchain, the engine and this test have only been run on Linux x64.
 - The test skips loudly, never quietly, when `ESP32SIM_DIR` or the toolchain is missing.
 

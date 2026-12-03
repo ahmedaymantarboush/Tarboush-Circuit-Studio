@@ -20,7 +20,7 @@ if (!ok) console.warn('[xtensaBlink SKIPPED] set ESP32SIM_DIR to the pinned engi
 const d = ok ? describe : describe.skip;
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const PIN = 2;
-const HALF = 200_000;   // ccount ticks per half period in the test build; the committed firmware blinks at 1 Hz
+const HALF = 200_000;   // ccount ticks per half period in the test build; the committed firmware is built for 1 Hz on the S3
 
 async function engine(board: string, flashMb: number) {
   const { createJitHost } = await import(jitPath);
@@ -89,6 +89,31 @@ d('the register-level blink, compiled by the fetched toolchain and run on the en
     expect(state.oe).toBe(true);
     expect(state.out).toBe(edges[edges.length - 1].level);
     console.log(`[measured, Linux] S3 blink: ${edges.length} edges, gaps ${gaps.join(',')} cycles for a ${HALF}-tick half period`);
+  }, 60_000);
+
+  it('the S3 boots the same image through its mask ROM from flash 0x0, and the two paths agree', async () => {
+    // The direct path is the engine's shortcut and skips the ROM. This runs the ROM the way silicon does: the image sits
+    // at flash 0x0, the ROM parses it, loads its segment and jumps to its entry.
+    const built = buildBlink('esp32s3', { outDir: fs.mkdtempSync('/tmp/blink-rom-'), halfCycles: HALF, pin: PIN });
+    const { emu, logs } = await engine('none', 8);
+    const flash = new Uint8Array(8 * 1024 * 1024).fill(0xff);
+    flash.set(built.image, 0);
+    emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), flash);
+    emu.observe!(true);
+    emu.boot!(false);
+    const edges = [] as Array<{ cycle: number; pin: number; level: boolean }>;
+    let serial = '';
+    for (let i = 0; i < 60 && edges.length < 5; i += 1) {
+      emu.run(HALF * 2);
+      serial += emu.takeSerial!().chunks.map((c) => c.data).join('');
+      edges.push(...emu.takeEvents!());
+    }
+    expect(`${serial}${logs.join('')}`).toContain('entry 0x4037');   // the ROM found our image and jumped to its entry
+    const romGaps = intervals(edges);
+    const directGaps = intervals((await runBlink('esp32s3', HALF)).edges);
+    expect(romGaps.length).toBeGreaterThanOrEqual(4);
+    expect(romGaps.slice(0, 4)).toEqual(directGaps.slice(0, 4));
+    console.log(`[measured, Linux] S3 through its mask ROM from flash 0x0: gaps ${romGaps.join(',')} cycles, identical to the direct boot`);
   }, 60_000);
 
   it('the classic ESP32 boots it from the mask ROM and toggles the pad at a steady period', async () => {
