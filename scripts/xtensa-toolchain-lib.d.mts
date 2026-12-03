@@ -20,4 +20,5 @@ export declare function readTarBounded(bytes: Uint8Array, opts?: { maxExpandedBy
 export declare function checkExpansion(compressedBytes: number, expandedBytes: number, opts?: { maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): number;
 export declare function parseGzipHeader(head: Uint8Array): number;
 export declare function gunzipToTempFile(compressedPath: string, opts?: { cacheDir: string; maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): Promise<{ path: string; expandedBytes: number }>;
+export declare function extractTar(entries: TarMember[], destDir: string, opts?: { repoRoot?: string }): { files: number; dirs: number; symlinks: number; hardlinks: number };
 export declare function cacheRoot(cacheDir: string, repoRoot: string): string;

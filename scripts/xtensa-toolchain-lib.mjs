@@ -404,3 +404,92 @@ export async function gunzipToTempFile(compressedPath, opts = {}) {
     throw e;
   }
 }
+
+/** Modes are recomputed here as well as in the reader: an entry is data, and the extractor never trusts its mode. */
+const extractMode = (raw) => {
+  const bits = parseInt(String(raw ?? ''), 8);
+  return ((Number.isFinite(bits) && (bits & 0o100)) ? 0o755 : 0o644);
+};
+
+/**
+ * Write the reader's entries under destDir. Every path is resolved under one root that cacheRoot() has already approved
+ * (outside the repo), each parent is lstat'ed before anything is written through it, files are created with O_EXCL so
+ * an existing path - including a symlink - is refused rather than followed, and a hardlink is materialised by copying
+ * the bytes of entry.copyFrom, never by creating a link. Nothing here calls link() or linkat().
+ */
+export function extractTar(entries, destDir, opts = {}) {
+  const repoRoot = opts.repoRoot ?? process.cwd();
+  const root = cacheRoot(destDir, repoRoot);
+  fs.mkdirSync(root, { recursive: true, mode: 0o755 });
+  const counts = { files: 0, dirs: 0, symlinks: 0, hardlinks: 0 };
+
+  const ensureParents = (rel) => {
+    const parts = rel.split('/').slice(0, -1);
+    let cur = root;
+    for (const part of parts) {
+      cur = path.join(cur, part);
+      let st = null;
+      try { st = fs.lstatSync(cur); } catch { /* missing, create below */ }
+      if (st) {
+        if (st.isSymbolicLink()) throw new Error(`xtensa extract: "${cur}" is a symlink on disk; refusing to write through it`);
+        if (!st.isDirectory()) throw new Error(`xtensa extract: "${cur}" is not a directory; refusing to write through it`);
+      } else {
+        fs.mkdirSync(cur, { mode: 0o755 });
+      }
+    }
+  };
+
+  for (const entry of entries) {
+    const parts = entry.path.split('/');
+    if (parts.includes('..') || parts.includes('') || path.posix.isAbsolute(entry.path)) {
+      throw new Error(`xtensa extract: "${entry.path}" is not a safe relative path`);
+    }
+    ensureParents(entry.path);
+    const target = path.join(root, entry.path);
+    if (entry.type === '5') {
+      let st = null;
+      try { st = fs.lstatSync(target); } catch { /* missing */ }
+      if (st) {
+        if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`xtensa extract: "${entry.path}" exists and is not a directory`);
+      } else {
+        fs.mkdirSync(target, { mode: 0o755 });
+      }
+      counts.dirs += 1;
+      continue;
+    }
+    if (entry.type === '2') {
+      let st = null;
+      try { st = fs.lstatSync(target); } catch { /* missing */ }
+      if (st) throw new Error(`xtensa extract: "${entry.path}" exists; refusing to overwrite it with a symlink`);
+      fs.symlinkSync(entry.link, target);
+      counts.symlinks += 1;
+      continue;
+    }
+    if (entry.type === '1') {
+      if (!entry.copyFrom) throw new Error(`xtensa extract: hardlink "${entry.path}" has no canonical source`);
+      const src = path.join(root, entry.copyFrom);
+      const fdIn = fs.openSync(src, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+      const fdOut = fs.openSync(target, 'wx', extractMode(entry.mode));
+      try {
+        const buf = Buffer.allocUnsafe(1 << 20);
+        for (;;) {
+          const n = fs.readSync(fdIn, buf, 0, buf.length, null);
+          if (n === 0) break;
+          fs.writeSync(fdOut, buf, 0, n);
+        }
+      } finally {
+        fs.closeSync(fdIn); fs.closeSync(fdOut);
+      }
+      counts.hardlinks += 1;
+      continue;
+    }
+    if (entry.type === '0') {
+      const fd = fs.openSync(target, 'wx', extractMode(entry.mode));
+      try { fs.writeSync(fd, entry.data ?? Buffer.alloc(0)); } finally { fs.closeSync(fd); }
+      counts.files += 1;
+      continue;
+    }
+    throw new Error(`xtensa extract: member type "${entry.type}" has no extraction rule`);
+  }
+  return counts;
+}
