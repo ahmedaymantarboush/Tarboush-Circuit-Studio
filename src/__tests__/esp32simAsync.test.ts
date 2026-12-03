@@ -77,6 +77,17 @@ describe('AsyncEsp32Runner', () => {
     expect(port.sent[0]).not.toHaveProperty('uartTxPin');
     expect(port.sent[0]).not.toHaveProperty('uartBaud');
   });
+  it('uartPad() names the pad, baud and guest clock once the worker reports its clock, and null without a pad', () => {
+    const { port, runner } = mk({ uartTxPin: 2, uartBaud: 115200 });
+    expect(runner.uartPad()).toBeNull(); // no clock yet: the router has nothing to convert cycles with
+    port.reply(READY);
+    expect(runner.uartPad()).toEqual({ gpio: 2, baud: 115200, hz: 160_000_000 });
+    expect(mk().runner.uartPad()).toBeNull();
+  });
+  it('refuses a UART TX pin without its baud (and the reverse): the worker would drop the pair anyway', () => {
+    expect(() => mk({ uartTxPin: 2 })).toThrow(/come together/);
+    expect(() => mk({ uartBaud: 115200 })).toThrow(/come together/);
+  });
   it('a uartEdges level outside 0|1 fails the frame loudly', () => {
     const { port, runner } = mk();
     port.reply(READY);

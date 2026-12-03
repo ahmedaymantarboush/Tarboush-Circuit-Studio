@@ -13,6 +13,7 @@ import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
+import { UartPadRouter, uartPartPowered } from './esp32sim/uartRoute';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
@@ -45,8 +46,14 @@ export interface PeripheralVisualState {
   oledFrames: Record<string, { version: number; pixels: Uint8Array }>; // componentId -> 128x64 frame from the display controller
 }
 
+/** Shortest gap between two UART pad protocol lines of the same board (a console dump is thousands of edges a frame). */
+const UART_EVENT_MIN_GAP_MS = 500;
+
 export class SimulationEngine {
   private runners = new Map<string, BoardRunner>();
+  /** Console UART TX pad edges -> the uart-device parts wired to that pad (uartRoute.ts). One router for every board. */
+  private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id) });
+  private lastUartEventMs = new Map<string, number>();
   private radioListeners = new Set<(e: import('./radio').RadioEvent) => void>();
   /** Every radio event from every board (simulated). Returns unsubscribe. */
   public subscribeRadio(l: (e: import('./radio').RadioEvent) => void): () => void { this.radioListeners.add(l); return () => this.radioListeners.delete(l); }
@@ -633,6 +640,43 @@ export class SimulationEngine {
     return drives;
   }
 
+  /** A UART part receives bytes only while it is powered (uartRoute.uartPartPowered: the 1.7 V module floor, which is
+      not the per-module minimum; an unwired supply reads 0 V and delivers nothing). */
+  private uartPartPowered(compId: string): boolean {
+    const comp = this.project.components.find((c) => c.id === compId);
+    if (!comp) return false;
+    let def: ComponentDefinition;
+    try { def = getComponentDefinition(comp.kind, this.customComponents); } catch { return false; }
+    return uartPartPowered(def, (pin) => this.latestTelemetry.nodeVoltages[`${compId}:${pin}`] ?? 0);
+  }
+
+  /** Console UART TX pad edges of every esp32sim board: decoded and delivered to the uart-device parts on that pad, with
+      one protocol-log line per board per half second (a console dump is thousands of edges a frame). */
+  private routeUartPads(): void {
+    for (const [boardId, runner] of this.runners) {
+      const pad = runner.uartPad?.();
+      if (!pad) continue;
+      this.uartRouter.sync(this.project, boardId, pad.gpio);
+      const edges = runner.takeUartPadEdges?.() ?? [];
+      if (!edges.length) continue;
+      const deliveries = this.uartRouter.drain(boardId, edges, pad.hz, pad.baud, runner.getDebugSnapshot().cycles);
+      if (!deliveries.length) continue;
+      const last = this.lastUartEventMs.get(boardId);
+      if (last !== undefined && this.simTimeMs - last < UART_EVENT_MIN_GAP_MS) continue;
+      this.lastUartEventMs.set(boardId, this.simTimeMs);
+      const first = deliveries[0];
+      this.protocolEvents.unshift({
+        id: `${Date.now()}-uart-pad`,
+        timeMs: Math.round(this.simTimeMs),
+        bus: 'UART',
+        boardId,
+        summary: `${boardId} -> ${deliveries.map((d) => d.link.compKind).join(', ')} UART RX`,
+        detail: `${first.bytes.length} bytes at ${pad.baud} baud on GPIO${pad.gpio}${first.dropped ? `, ${first.dropped} dropped` : ''}${first.framingErrors ? `, ${first.framingErrors} framing errors` : ''}`,
+      });
+      if (this.protocolEvents.length > 80) this.protocolEvents.pop();
+    }
+  }
+
   private forwardUartCrossTalk(sourceBoardId: string, text: string): void {
     // Check if sourceBoard's TX pin shares a wire to another board's RX pin
     for (const w of this.project.wires) {
@@ -740,6 +784,7 @@ export class SimulationEngine {
       runner.step(dtMs);
       Object.assign(allPinDrives, runner.getPinDrives());
     }
+    this.routeUartPads();
     Object.assign(allPinDrives, this.shiftRegisterDrives(), this.i2cPinDrives());
 
     // Update interactive PWM servos connected to PWM pins

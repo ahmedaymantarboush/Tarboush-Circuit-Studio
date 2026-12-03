@@ -5,6 +5,7 @@ import type { BoardDefinition, TcsBoard } from '../../types/circuit';
 import { AsyncEsp32Runner, type WorkerPort } from './asyncRunner';
 import { LIMITS, appBytesFor } from './workerEntry';
 import { resolveGuestCpuMhz } from '../guestClock';
+import { DEFAULT_CONSOLE_BAUD, defaultUartTxGpio } from './uartRoute';
 
 export const MAX_WORKERS = 4;
 
@@ -40,8 +41,15 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
     if (!row || app.length === 0 || app.length > appBytesFor(row)) return null; // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
     let cpuMhz: number | undefined;
+    let uart: { uartTxPin: number; uartBaud: number } | Record<string, never> = {};
     try {
       wasm = d.getWasm(); pins = d.pinsFor(board, def);
+      // Default console UART pad: the chip's U0TXD pin from the board's own pin table, so console text reaches a UART part
+      // wired to it with nothing configured by hand. A board whose header leaves the pad out gets none (never a wrong pad),
+      // and a pad this kind cannot drive gets none either. The baud is the ESP-IDF console default because the engine
+      // models no UART, so the baud the firmware configured cannot be read back (uartRoute.ts).
+      const txGpio = defaultUartTxGpio(def);
+      if (txGpio !== undefined && pins.outputPins.includes(txGpio)) uart = { uartTxPin: txGpio, uartBaud: DEFAULT_CONSOLE_BAUD };
       // The board's configured CPU frequency (guestClock.ts): the default for its chip unless the project sets one. A value
       // the chip cannot run throws here, so the board is stopped loudly instead of being timed at a frequency it never has.
       // Only a kind whose tuple lists CPU frequencies sends cpuMhz at all: the worker entry refuses the field for any other
@@ -67,7 +75,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       terminate: () => { release(); return port.terminate?.(); },
     };
     try {
-      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...(cpuMhz !== undefined ? { cpuMhz } : {}) });
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...uart, ...(cpuMhz !== undefined ? { cpuMhz } : {}) });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
   };
 }

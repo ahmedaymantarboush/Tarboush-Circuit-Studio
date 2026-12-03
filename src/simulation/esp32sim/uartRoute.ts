@@ -1,0 +1,233 @@
+// App-side UART routing on the esp32sim worker path: the console TX pad edges the worker synthesizes (uartPad.ts) are
+// decoded back to bytes and delivered to the uart-device parts wired to that pad.
+//
+// Why: the engine models no UART peripheral. The console byte stream reaches the serial monitor and nothing else, so a
+// UART part wired to the TX pad received nothing at all (known gap mcu-uart-no-pad-edges). This module closes the
+// app-side half of that gap: which pad the console is framed onto (the chip's U0TXD pad by default), which part pins
+// sit on that pad's net, and the bytes that reach them.
+//
+// Direction: MCU TX pad -> part RX only. A part's own answer (its TX pin back to the MCU's RX) needs part models that
+// do not exist yet (known gap xtensa-bus-parts-no-answer).
+//
+// Accuracy label: generic-model. The edges are synthesized from console text at a caller-supplied baud, not captured
+// from silicon; the console ABI carries text, so bytes above 0x7f are UTF-8 re-encodings (uartPad.ts); and the baud the
+// firmware configured is not readable from the engine, so pad timing is only right when it matches the baud used here.
+import type { BoardDefinition, ComponentDefinition, TcsProject } from '../../types/circuit';
+import { getBoardDefinition } from '../../catalog/mcuCatalog';
+import { getComponentDefinition } from '../../catalog/componentCatalog';
+import { buildNets } from '../devices/factory';
+import { decodeUartEdges, type UartPadEdge } from './uartPad';
+import { tupleFor } from './engineKinds';
+
+/** The ESP-IDF console default. The engine models no UART, so the baud the firmware configured cannot be read back:
+    this is what the worker frames console text at when the caller gives no other, and what the router decodes at. */
+export const DEFAULT_CONSOLE_BAUD = 115200;
+
+/** U0TXD pad of each chip esp32sim runs. Read from the board pin tables, which each cite their vendor sheet: ESP32
+    datasheet Table 2-1 (U0TXD GPIO1), Seeed XIAO ESP32-S3 pinout (D6 UART0_TX GPIO43), Seeed XIAO ESP32-C3 pinout
+    (D6 U0TXD GPIO21). The S3 and C3 DevKitC boards in the catalog carry the same pads (TX/G43, TX/G21). */
+export const U0TXD_GPIO: Record<string, number> = { esp32c3: 21, esp32: 1, esp32s3: 43 };
+
+/** The board's default console TX pad: its chip's U0TXD GPIO, and only when that pad is on the board's header. A board
+    whose header leaves the pad out gets no default rather than a wrong pad, and a kind with no esp32sim row gets none
+    (this path never frames a console UART for it). */
+export function defaultUartTxGpio(def: BoardDefinition): number | undefined {
+  const t = tupleFor(def.kind);
+  if (!t) return undefined;
+  const gpio = U0TXD_GPIO[t.chip];
+  if (gpio === undefined) return undefined;
+  return def.pins.some((p) => p.gpioNumber === gpio) ? gpio : undefined;
+}
+
+export interface UartLink {
+  boardId: string;
+  /** The board pin the console TX pad is on (a pin id, e.g. 'TX' or 'GPIO1'), and its GPIO. */
+  boardPin: string;
+  gpio: number;
+  compId: string;
+  compKind: string;
+  /** The part's receive pin (a pin whose catalog type is uart_rx). */
+  rxPin: string;
+}
+
+/** The parts whose RX pin is on the same net as the board's TX pad. Wire-only, like the I2C/SPI routing (buildNets). */
+export function buildUartLinks(
+  project: TcsProject,
+  boardId: string,
+  gpio: number,
+  custom: { boards?: BoardDefinition[]; components?: ComponentDefinition[] } = {}
+): UartLink[] {
+  const board = project.boards.find((b) => b.id === boardId);
+  if (!board) return [];
+  const def = getBoardDefinition(board.boardKind, custom.boards ?? [], board.revision);
+  const pad = def.pins.find((p) => p.gpioNumber === gpio);
+  if (!pad) return [];
+  const net = buildNets(project);
+  const padNet = net(boardId, pad.id);
+  const out: UartLink[] = [];
+  for (const comp of project.components) {
+    if (comp.id === boardId) continue;
+    let rx: { id: string } | undefined;
+    try {
+      rx = getComponentDefinition(comp.kind, custom.components ?? []).pins.find((p) => p.type === 'uart_rx');
+    } catch {
+      continue; // an unknown kind is not a UART part; the canvas reports it elsewhere
+    }
+    if (!rx) continue;
+    if (net(comp.id, rx.id) !== padNet) continue;
+    out.push({ boardId, boardPin: pad.id, gpio, compId: comp.id, compKind: comp.kind, rxPin: rx.id });
+  }
+  return out;
+}
+
+/** Supply floor at which a UART part is treated as powered: the same 1.7 V floor the I2C layer uses for a module's VDD.
+    The per-module minimum (MAX485 wants 4.75 V, the NEO-6M board 2.7 V) is NOT modelled here: UNVERIFIED per module. */
+export const UART_PART_MIN_VDD = 1.7;
+
+/** The pin a UART part takes its supply on, when it has one (modules use VCC, VDD or VIN). */
+export function uartSupplyPin(def: ComponentDefinition): string | undefined {
+  return ['VCC', 'VDD', 'VIN'].find((p) => def.pins.some((x) => x.id === p));
+}
+
+/** True when the part's supply pin reads at least UART_PART_MIN_VDD. A part with no supply pin is never gated on it. */
+export function uartPartPowered(def: ComponentDefinition, volts: (pinId: string) => number): boolean {
+  const pin = uartSupplyPin(def);
+  if (!pin) return true;
+  return volts(pin) >= UART_PART_MIN_VDD;
+}
+
+/** Most bytes one link may deliver in a single drain (one worker frame). The excess drops and is reported. */
+export const UART_LINK_MAX_BYTES_PER_DRAIN = 64 * 1024;
+/** Most bytes a part's inbox holds. The oldest drop first (a console stream is read forward) and the loss is counted. */
+export const UART_PART_INBOX_MAX_BYTES = 64 * 1024;
+/** Most pad edges held between drains (edges of a frame that has not finished yet). Over it the pending stream is dropped
+    whole and counted: a decode restarted on a misaligned stream would invent bytes, so loss is the honest outcome. */
+export const UART_PENDING_EDGES_MAX = 1_000_000;
+/** Bits in the frame the worker synthesizes and this decodes: 8N1 (uartPad.ts defaults, and what the worker uses). */
+const FRAME_BITS_8N1 = 10;
+
+export interface UartDelivery {
+  link: UartLink;
+  /** The bytes this drain delivered (already cut to the per-drain bound). */
+  bytes: number[];
+  /** Bytes the per-drain bound cut, 0 when nothing was lost. */
+  dropped: number;
+  framingErrors: number;
+  parityErrors: number;
+}
+
+export interface UartInboxView { compKind: string; bytes: number; overflow: number; text: string }
+
+/**
+ * Routes one board's console TX pad edges to the UART parts on that pad. Links are rebuilt only when the project
+ * object or the pad changes, so calling sync() every step costs a comparison. Bytes a part receives are kept per
+ * component (bounded); a part that is unplugged keeps what it already received and stops growing.
+ */
+/** Last edge after which the line is idle high for at least `gap` cycles: the only safe place to cut the stream. */
+function lastIdleIndex(edges: UartPadEdge[], gap: number, nowCycle?: number): number {
+  for (let k = edges.length - 1; k >= 0; k--) {
+    if (edges[k].level !== 1) continue;
+    const next = edges[k + 1];
+    const after = next ? next.cycle - edges[k].cycle : nowCycle === undefined ? Infinity : nowCycle - edges[k].cycle;
+    if (after >= gap) return k;
+  }
+  return -1;
+}
+
+export class UartPadRouter {
+  private links = new Map<string, UartLink[]>();
+  private synced = new Map<string, { project: TcsProject; gpio: number }>();
+  private boxes = new Map<string, { kind: string; data: number[]; overflow: number }>();
+  /** Pad edges of a frame that has not finished yet, per board: a frame can straddle two drains, and decoding half of one
+      invents bytes. Only the part of the stream that has reached an idle-high gap is decoded. */
+  private streams = new Map<string, { edges: UartPadEdge[]; dropped: number }>();
+
+  constructor(private readonly opts: { powered?: (compId: string) => boolean } = {}) {}
+
+  /** Rebuild this board's links for the given pad when the project or the pad changed. Returns the current links. */
+  sync(project: TcsProject, boardId: string, gpio: number): UartLink[] {
+    const k = this.synced.get(boardId);
+    if (k && k.project === project && k.gpio === gpio) return this.links.get(boardId) ?? [];
+    const links = buildUartLinks(project, boardId, gpio);
+    this.synced.set(boardId, { project, gpio });
+    this.links.set(boardId, links);
+    return links;
+  }
+
+  linksFor(boardId: string): UartLink[] { return this.links.get(boardId) ?? []; }
+
+  /**
+   * Decode one drain's TX pad edges and deliver the bytes to the parts on that pad. Loss is returned, never hidden.
+   * `nowCycle` is the emulator's cycle at this drain: with it, a frame at the end of the buffer is only decoded once the
+   * line has idled high for a whole frame (so a frame split across two drains is decoded once, not twice). Without it
+   * the buffer end is taken as idle, which is right for a complete batch of edges (tests, a replay).
+   */
+  drain(boardId: string, edges: UartPadEdge[], hz: number, baud: number, nowCycle?: number): UartDelivery[] {
+    const links = this.linksFor(boardId);
+    if (!links.length) return [];
+    if (!Number.isFinite(hz) || hz <= 0 || !Number.isFinite(baud) || baud <= 0) return [];
+    const live = this.opts.powered ? links.filter((l) => this.opts.powered!(l.compId)) : links;
+    if (!live.length) return [];
+    const stream = this.stream(boardId);
+    for (const e of edges) stream.edges.push(e);
+    if (stream.edges.length > UART_PENDING_EDGES_MAX) {
+      stream.dropped += stream.edges.length; // a restarted decode would invent bytes: drop the pending stream instead
+      stream.edges = [];
+      return [];
+    }
+    const bit = Math.round(hz / baud);
+    if (!(bit > 0)) return [];
+    const cut = lastIdleIndex(stream.edges, bit * FRAME_BITS_8N1, nowCycle);
+    if (cut < 0) return [];
+    const prefix = stream.edges.slice(0, cut + 1);
+    stream.edges = stream.edges.slice(cut + 1);
+    const d = decodeUartEdges(prefix, baud, { hz });
+    if (!d.bytes.length && !d.framingErrors && !d.parityErrors) return [];
+    const bytes = d.bytes.length > UART_LINK_MAX_BYTES_PER_DRAIN ? d.bytes.slice(0, UART_LINK_MAX_BYTES_PER_DRAIN) : d.bytes;
+    const dropped = d.bytes.length - bytes.length;
+    const out: UartDelivery[] = [];
+    for (const link of live) {
+      this.push(link, bytes);
+      out.push({ link, bytes, dropped, framingErrors: d.framingErrors, parityErrors: d.parityErrors });
+    }
+    return out;
+  }
+
+  private stream(boardId: string): { edges: UartPadEdge[]; dropped: number } {
+    let s = this.streams.get(boardId);
+    if (!s) { s = { edges: [], dropped: 0 }; this.streams.set(boardId, s); }
+    return s;
+  }
+
+  /** Pad edges held for a frame that has not finished yet, and how many were dropped for exceeding the bound. */
+  pending(boardId: string): { edges: number; dropped: number } {
+    const s = this.streams.get(boardId);
+    return { edges: s?.edges.length ?? 0, dropped: s?.dropped ?? 0 };
+  }
+
+  private push(link: UartLink, bytes: number[]): void {
+    let box = this.boxes.get(link.compId);
+    if (!box) { box = { kind: link.compKind, data: [], overflow: 0 }; this.boxes.set(link.compId, box); }
+    box.data = box.data.concat(bytes); // concat, not spread: one drain can carry 64k bytes
+    const over = box.data.length - UART_PART_INBOX_MAX_BYTES;
+    if (over > 0) { box.data = box.data.slice(over); box.overflow += over; }
+  }
+
+  /** What a part has received so far, without draining it. Undefined until the part is first on a pad that sent bytes. */
+  inbox(compId: string): UartInboxView | undefined {
+    const box = this.boxes.get(compId);
+    if (!box) return undefined;
+    return { compKind: box.kind, bytes: box.data.length, overflow: box.overflow, text: new TextDecoder().decode(Uint8Array.from(box.data)) };
+  }
+
+  /** Take the bytes a part has received, clearing its inbox. */
+  take(compId: string): number[] {
+    const box = this.boxes.get(compId);
+    if (!box) return [];
+    const out = box.data;
+    box.data = [];
+    return out;
+  }
+
+  clear(): void { this.links.clear(); this.synced.clear(); this.boxes.clear(); this.streams.clear(); }
+}
