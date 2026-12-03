@@ -11,13 +11,23 @@ const pkg = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8
 const sh = fs.readFileSync(path.join(root, 'scripts', 'mac-setup.sh'), 'utf8');
 
 describe('desktop package file list', () => {
-  const required = new Set<string>();
-  for (const f of fs.readdirSync(desktop).filter((x) => x.endsWith('.cjs'))) {
-    for (const m of fs.readFileSync(path.join(desktop, f), 'utf8').matchAll(/require\('\.\/([\w.-]+\.cjs)'\)/g)) required.add(m[1]);
-  }
-  it('lists every module that a desktop file requires, and each exists', () => {
+  // Build-time hooks run on the build host only (electron-builder afterPack). They must NOT be in build.files: shipping
+  // them would put a build helper inside the app and make @electron/fuses a runtime dependency of the packaged build.
+  // The rule is stated here, not a skip list: the runtime graph starts at main.cjs and preload.cjs, and the three hooks are named with the reason.
+  // Modules that are not wired yet (the real Wi-Fi slices netGrants, netConsent) are outside the graph on purpose and are not checked until something wires them.
+  const BUILD_HOOKS = ['afterPack.cjs', 'adhocSign.cjs', 'fuses.cjs'];
+  const ENTRY_POINTS = ['main.cjs', 'preload.cjs'];
+  const requiresOf = (f: string) =>
+    [...fs.readFileSync(path.join(desktop, f), 'utf8').matchAll(/require\('\.\/([\w.-]+\.cjs)'\)/g)].map((m) => m[1]);
+  const required = new Set<string>(); // every module reachable from the runtime entry points, entries included
+  const walk = (f: string) => { if (required.has(f)) return; required.add(f); if (fs.existsSync(path.join(desktop, f))) requiresOf(f).forEach(walk); };
+  ENTRY_POINTS.forEach(walk);
+  it('lists every module the runtime entry points reach, and each exists', () => {
     expect(required.size).toBeGreaterThan(10);
     for (const f of required) { expect(pkg.build.files, f).toContain(f); expect(fs.existsSync(path.join(desktop, f)), f).toBe(true); }
+  });
+  it('keeps the build hooks out of the package and out of the runtime require graph', () => {
+    for (const f of BUILD_HOOKS) { expect(pkg.build.files, f).not.toContain(f); expect(required.has(f), `${f} is required at runtime`).toBe(false); }
   });
   it('lists the files main.cjs itself needs and the afterPack hook exists', () => {
     expect(pkg.build.files).toContain('main.cjs'); expect(pkg.build.files).toContain('preload.cjs');
