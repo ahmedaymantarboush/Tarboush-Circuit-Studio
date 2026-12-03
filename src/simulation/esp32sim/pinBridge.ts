@@ -336,6 +336,8 @@ export class Esp32Runner implements BoardRunner {
     // The engine takes the load/store exception and goes on, so the fault is asked for after every window: an unmapped
     // access would otherwise look like an idle board. Recorded once, reported once, and no further cycles run.
     const f = this.emu.takeFault?.();
+    // A fault already waiting to be taken is not overwritten: a runner user who never calls takeFault would let a non-stopping
+    // notice (cause 6, 7) hide a later stopping one. The worker calls takeFault after every advance, so it does not meet this.
     if (f && !this.stopped && !this.fault) { this.fault = f; if (faultStops(f.cause)) this.stopped = true; }
     const end = this.emu.cycles();
     let events = this.emu.takeEvents();

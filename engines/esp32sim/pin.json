@@ -26,7 +26,7 @@
     },
     {
       "file": "patches/0006-s3-psram-honest-unmodelled-commands.patch",
-      "sha256": "ada763ec037dfc700d4a11bf41d1e7f9901501717bf5615076c39c4b06432b65"
+      "sha256": "dc83c4ea1f394cd0f3db01247eee5d8568a6efd58854ccf64ff8a8453566ceb9"
     }
   ],
   "memoryMaxPages": 2048,

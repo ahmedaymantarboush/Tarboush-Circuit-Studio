@@ -43,10 +43,10 @@ export function faultReason(cause: FaultCause): string {
     case 1: return 'no memory or device on this board answers at that address';
     case 2: return 'an access of this kind is not allowed at that address';
     case 3: return 'the address is not aligned for that access width';
-    case 4: return 'the PSRAM command is not implemented by this model, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
-    case 5: return 'the access is outside the PSRAM array; it is refused, and any bytes read past the end got 0xff, the model\'s answer and not a measurement';
+    case 4: return 'the PSRAM command is not implemented by this model, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part. This is said once per command: later identical answers are silent';
+    case 5: return 'the access is outside the PSRAM array; it is refused, and any bytes read past the end got 0xff, the model\'s answer and not a measurement. This is said once per direction: later ones are silent';
     case 7: return 'the classic ESP32 PSRAM adapter does not implement that transaction, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
-    case 6: return 'PSRAM was used before any reset or mode-register write; the model answers anyway, and what a real part does then is not known';
+    case 6: return 'PSRAM was used before any reset or mode-register write; the model answers anyway, and what a real part does then is not known. Each command is said once';
   }
 }
 
