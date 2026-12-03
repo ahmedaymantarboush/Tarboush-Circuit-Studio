@@ -3269,6 +3269,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     clockMhz: S3_CPU_FREQ_DEFAULT_MHZ, // guestClock.ts is the one source for the S3 guest clock
     flashKb: 8192,
     ramKb: 512,
+    psramKb: 2048, // card: "None (N8) or 2 MB (N8R2)"; the R2 module is the one that ships with PSRAM, so a board that can have 2 MB behaves as if it has 2 MB
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
@@ -3296,6 +3297,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     clockMhz: S3_CPU_FREQ_DEFAULT_MHZ, // guestClock.ts is the one source for the S3 guest clock
     flashKb: 16384,
     ramKb: 512,
+    psramKb: 8192, // card: "PSRAM: 8 MB Octal SPI"
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
@@ -3322,6 +3324,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     clockMhz: S3_CPU_FREQ_DEFAULT_MHZ, // guestClock.ts is the one source for the S3 guest clock
     flashKb: 16384,
     ramKb: 512,
+    psramKb: 8192, // card: "PSRAM: 8 MB Octal SPI"
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
@@ -3607,6 +3610,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     clockMhz: S3_CPU_FREQ_DEFAULT_MHZ, // guestClock.ts is the one source for the S3 guest clock
     flashKb: 8192,
     ramKb: 512,
+    psramKb: 8192, // card: "PSRAM: 8 MB"
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 176,
@@ -3633,6 +3637,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     clockMhz: S3_CPU_FREQ_DEFAULT_MHZ, // guestClock.ts is the one source for the S3 guest clock
     flashKb: 16384,
     ramKb: 512,
+    psramKb: 8192, // card: "PSRAM: 8 MB"
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 196,
@@ -3712,6 +3717,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     clockMhz: S3_CPU_FREQ_DEFAULT_MHZ, // guestClock.ts is the one source for the S3 guest clock
     flashKb: 16384,
     ramKb: 512,
+    psramKb: 8192, // card: "PSRAM: 8 MB (octal)"
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 190,

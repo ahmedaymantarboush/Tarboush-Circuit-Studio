@@ -2524,6 +2524,29 @@ function pyRewriteCalls(line: string, name: string, to: string, extra: string): 
 }
 
 /**
+ * Rewrite calls `name(args)` into `to(args, extra)` and a bare use of `name` into `to`; `value` is true when the line had a bare use.
+ * Unlike pyRewriteCalls it does not give up on a bare use, so an inner def used as a value can be lifted too.
+ */
+function pyRewriteCallsAndValues(line: string, name: string, to: string, extra: string): { text: string; value: boolean } | false {
+  const blank = pyBlankText(line);
+  const re = new RegExp(`(?<![\\w.])${name}(?![\\w])`, 'g');
+  let out = '', last = 0, value = false, m: RegExpExecArray | null;
+  while ((m = re.exec(blank))) {
+    if (blank[m.index + name.length] !== '(') { value = true; out += line.slice(last, m.index) + to; last = m.index + name.length; continue; }
+    let d = 0, k = m.index + name.length;
+    for (; k < blank.length; k++) { if (blank[k] === '(') d++; else if (blank[k] === ')' && --d === 0) break; }
+    if (k >= blank.length) return false;
+    const args = pyRewriteCallsAndValues(line.slice(m.index + name.length + 1, k), name, to, extra);
+    if (args === false) return false;
+    if (args.value) value = true;
+    out += line.slice(last, m.index) + to + '(' + (extra ? extra + (args.text.trim() ? ', ' : '') : '') + args.text + ')';
+    last = k + 1;
+    re.lastIndex = k + 1;
+  }
+  return { text: out + line.slice(last), value };
+}
+
+/**
  * MicroPython `def` inside a `def`: lifted to a function of its own. A name of the outer function that the inner one uses or
  * changes (`nonlocal`) is passed as a reference parameter, so a write reaches the outer variable. Only direct calls are lifted;
  * an inner function that is returned, stored or passed on is left as it was (its call stays a loud Sim notice).
@@ -2643,7 +2666,9 @@ function liftNestedDefs(lines: string[]): string[] {
     }
     const inRegion = (k: number): boolean => inner.some((x) => k >= x.at && k < x.end);
     const outerBody = lines.slice(i + 1, end).filter((_, o) => !inRegion(i + 1 + o));
-    const outerNames = new Set<string>([...paramNames(m[2]), ...assigned(outerBody)]);
+    const outerAssigned = assigned(outerBody);
+    const outerNames = new Set<string>([...paramNames(m[2]), ...outerAssigned]);
+    let planFail = false; // the plan itself cannot be lifted (not a value use): leave the def alone
     // plan each inner def; give up on all of them when one is used other than by a direct call
     const plans: Array<{ x: (typeof inner)[number]; to: string; caps: string[]; alias: Record<string, string> }> = [];
     for (const x of inner) {
@@ -2656,16 +2681,28 @@ function liftNestedDefs(lines: string[]): string[] {
       const used = new Set<string>();
       for (const l of body) for (const w of pyBlankText(l).matchAll(/(?<![\w.])[A-Za-z_]\w*/g)) used.add(w[0]);
       const caps = [...outerNames].filter((n) => !own.has(n) && (used.has(n) || nl.has(n)));
-      for (const n of nl) if (!outerNames.has(n)) { ok = false; }
-      if (x.ps.includes('*')) ok = false; // *args and **kwargs: left as before
+      for (const n of nl) if (!outerNames.has(n)) { ok = false; planFail = true; }
+      if (x.ps.includes('*')) { ok = false; planFail = true; } // *args and **kwargs: left as before
       // a default value is evaluated where the def stands, so one that names a variable of the outer def cannot move into the lifted header
-      for (const d of x.ps.split(',')) { const dv = /=(.*)$/.exec(d); if (dv && [...pyBlankText(dv[1]).matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some((w) => outerNames.has(w[0]))) ok = false; }
+      for (const d of x.ps.split(',')) { const dv = /=(.*)$/.exec(d); if (dv && [...pyBlankText(dv[1]).matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some((w) => outerNames.has(w[0]))) { ok = false; planFail = true; } }
       plans.push({ x, to, caps, alias: {} });
     }
     const rewritten: string[] = [];
     let valueUse = false;
     let valueUseOther = false; // a value use inside map(...): the one no-parameter shape probed to give a wrong value
+    let valueUseLoud = false; // a value use the hoist cannot carry (passed to a function, looped over, returned): the old way, noted
     const liftedBodies: string[][] = [];
+    // the outer def keeps its lines (calls rewritten); each inner def follows it at the outer def's indentation as a def of its own
+    const emitLifted = (rw: string[], lifted: string[][]): void => {
+      out.push(lines[i]);
+      for (const r of rw) out.push(r);
+      plans.forEach((pl, n) => {
+        const own = pl.x.ps.trim() ? pl.x.ps.split(',').map((p) => p.trim()).filter(Boolean) : [];
+        const params = [...pl.caps.map((c) => `&${pl.alias[c] ?? c}`), ...own].join(', ');
+        out.push(`${' '.repeat(od)}def ${pl.to}(${params}):`);
+        for (const l of lifted[n]) out.push(l);
+      });
+    };
     if (ok) {
       // a sibling that calls another sibling passes the references that one needs, so it takes them too (repeat until nothing is added: a calls b calls c)
       const callsOf = (pl: (typeof plans)[number], o: (typeof plans)[number]): boolean => lines.slice(o.x.at + 1, o.x.end).some((l) => new RegExp(`(?<![\\w.])${pl.x.name}\\s*\\(`).test(pyBlankText(l)));
@@ -2693,21 +2730,70 @@ function liftNestedDefs(lines: string[]): string[] {
       // inside a lifted body a call to the def itself or to a sibling is rewritten the same way; any other use of a sibling's name (passed as a value) leaves everything unchanged
       for (const pl of plans) if (ok) { const bl: string[] = []; for (const l of lines.slice(pl.x.at + 1, pl.x.end)) { const r = rwFor(pl, l); if (r === false) { ok = false; valueUse = true; if (/(?<![\w.])map\s*\(/.test(pyBlankText(l))) valueUseOther = true; break; } bl.push(r); } liftedBodies.push(bl); }
     }
+    // An inner def used as a value is lifted too when every use is one the lift can carry: the def statement stops running its body
+    // where it stands (which made the outer def return the inner body's value), and the name becomes the lifted function's name.
+    // print(g) then gets the print-a-function note (python3 prints <function ...>); `if g:` is always true in python3, so it becomes
+    // `if 1:`; a name only stored (in a container, or in a name that is never called) is never called through the value.
+    // A use the lift cannot carry keeps the old way: 'old' silently (an alias that is called: right only by accident, as before),
+    // 'loud' with the note below (passed to a function, looped over, returned: a wrong value).
+    if (!ok && valueUse && !planFail) {
+      const ownOfV = (o: (typeof plans)[number]): Set<string> => new Set<string>([...paramNames(o.x.ps), ...assigned(lines.slice(o.x.at + 1, o.x.end))]);
+      // a sibling that has its own local (or parameter) of the name keeps that name as its own variable: its body is not rewritten
+      const siblingShadow = (o: (typeof plans)[number], pl: (typeof plans)[number]): boolean => o !== pl && ownOfV(o).has(pl.x.name);
+      // a name the outer body assigns is the function only up to that line: python3 binds the def, then the assignment rebinds it,
+      // so a use before the assignment is the function and a use after it is the plain variable
+      const firstAssign = new Map<string, number>();
+      for (let k = i + 1; k < end; k++) { if (inRegion(k)) continue; for (const pl of plans) if (!firstAssign.has(pl.x.name) && assigned([lines[k]]).has(pl.x.name)) firstAssign.set(pl.x.name, k); }
+      const calledName = (t: string, ls: string[]): boolean => ls.some((x) => { const xb = pyBlankText(x); return new RegExp(`(?<![\\w.])${t}\\s*\\(`).test(xb) || new RegExp(`(?<![\\w.])${t}\\s*\\[[^\\]]*\\]\\s*\\(`).test(xb); });
+      const carries = (l: string, nm: string, scope: string[]): 'hoist' | 'loud' | 'old' => {
+        const b = pyBlankText(l).trim();
+        if (new RegExp(`^print\\(\\s*${nm}\\s*\\)$`).test(b)) return 'hoist';
+        if (new RegExp(`^(?:if|elif)\\s+${nm}\\s*:$`).test(b)) return 'hoist';
+        if (/^return\s*[[(][^)\]]*[)\]]$/.test(b)) return 'hoist'; // a container returned (the function in it is not called here)
+        const tgt = /^([A-Za-z_]\w*)\s*(?::[^=]+)?\s*=(?!=)/.exec(b)?.[1];
+        if (tgt && tgt !== nm) return calledName(tgt, scope) ? 'old' : 'hoist';
+        return 'loud';
+      };
+      const extraForV = (o: (typeof plans)[number] | undefined, pl: (typeof plans)[number]): string => pl.caps.map((c) => (o ? o.alias[c] ?? c : c)).join(', ');
+      const rwOne = (o: (typeof plans)[number] | undefined, l: string, scope: string[], at?: number): string | 'old' | 'loud' => {
+        let cur = l;
+        for (const pl of plans) {
+          if (at !== undefined && (firstAssign.get(pl.x.name) ?? Infinity) <= at) continue; // from that line on the name is a plain variable
+          if (o && siblingShadow(o, pl)) continue; // this def has its own local of that name
+          const r = pyRewriteCallsAndValues(cur, pl.x.name, pl.to, extraForV(o, pl));
+          if (r === false) return 'old';
+          if (r.value) {
+            const kind = carries(l, pl.x.name, scope);
+            if (kind !== 'hoist') return kind;
+            cur = r.text;
+            // a function object is always true in python3, so a condition that is the name becomes 1
+            cur = cur.replace(new RegExp(`^(\\s*(?:if|elif)\\s+)${pl.to}(\\s*:\\s*)$`), (_x: string, a: string, b: string) => a + '1' + b);
+          } else cur = r.text;
+        }
+        return cur;
+      };
+      {
+        let rwOut: string[] | null = [];
+        const lift: string[][] = [];
+        for (let k = i + 1; k < end && rwOut; k++) { if (inRegion(k)) continue; const r = rwOne(undefined, lines[k], outerBody, k); if (r === 'old') rwOut = null; else if (r === 'loud') { valueUseLoud = true; rwOut = null; } else rwOut.push(r); }
+        for (const pl of plans) {
+          if (!rwOut) break;
+          const bl: string[] = [];
+          const body = lines.slice(pl.x.at + 1, pl.x.end);
+          for (const l of body) { const r = rwOne(pl, l, body); if (r === 'old') { rwOut = null; break; } if (r === 'loud') { valueUseLoud = true; rwOut = null; break; } bl.push(r); }
+          lift.push(bl);
+        }
+        if (rwOut) { emitLifted(rwOut, lift); i = end; continue; }
+      }
+    }
     if (!ok) {
       for (let k = i; k < end; k++) out.push(lines[k]);
       // an inner def used as a value (passed to map, assigned to another name) is not lifted and runs the old way, which gives a wrong value: say so
       // (an inner def with no parameter at all used only as `k = g; k()` runs right the old way: no note; one with a parameter, even a defaulted one, or a no-parameter one inside map(...) such as `map(lambda q: q(), [g])`, gives a wrong value)
-      if (valueUse && (valueUseOther || plans.some((pl) => pl.x.ps.split(',').some((d) => d.trim())))) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def inside a def that is used as a value (passed to a function or assigned to a name) is not modelled; its result is wrong");');
+      if (valueUse && (valueUseOther || valueUseLoud || plans.some((pl) => pl.x.ps.split(',').some((d) => d.trim())))) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def inside a def that is used as a value (passed to a function or assigned to a name) is not modelled; its result is wrong");');
       i = end; continue;
     }
-    out.push(lines[i]);
-    for (const r of rewritten) out.push(r);
-    plans.forEach((pl, n) => {
-      const own = pl.x.ps.trim() ? pl.x.ps.split(',').map((p) => p.trim()).filter(Boolean) : [];
-      const params = [...pl.caps.map((c) => `&${pl.alias[c] ?? c}`), ...own].join(', ');
-      out.push(`${' '.repeat(od)}def ${pl.to}(${params}):`);
-      for (const l of liftedBodies[n]) out.push(l);
-    });
+    emitLifted(rewritten, liftedBodies);
     i = end;
   }
   return out;

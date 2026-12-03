@@ -42,5 +42,5 @@ describe('a def with no parameter used as a value in a list or call', () => {
     ['an alias and its call on one line with a semicolon', 'def f():\n    def g():\n        return 5\n    k = g; return k()\nprint(f())', '5'],
     ['a bare alias inside a sibling def', 'def f():\n    def g():\n        return 5\n    def h():\n        k = g\n        return k()\n    return h()\nprint(f())', '5'],
   ];
-  for (const [name, src, want] of BENIGN) it(`${name}: no note`, () => { const r = run(src); expect(r.notices).not.toMatch(NOTE); if (!/never called/.test(name)) expect(r.out).toEqual([want]); });
+  for (const [name, src, want] of BENIGN) it(`${name}: no note`, () => { const r = run(src); expect(r.notices).not.toMatch(NOTE); expect(r.out).toEqual([want]); });
 });

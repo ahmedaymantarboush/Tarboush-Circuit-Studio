@@ -2,7 +2,8 @@
 // ledger entry, threshold-chip plumbing and pin-list wiring tests. The ROM channel serves both Xtensa chips
 // (S3 and classic): workerPool transports the desktop-pinned ROM and engineSelect admits merged images, so a
 // kind is served while its ROM is present and STOPPED without it (design section 4).
-// Deterministic fakes only; no real firmware (the GPIO-blink image is an open ledger gap, see sources.json).
+// Deterministic fakes only; no real firmware here. The GPIO-blink image exists now (firmware/blink, compiled by the fetched
+// toolchain and run on both chips in src/__tests__/xtensaBlinkFirmware.test.ts); these pin tests still boot nothing.
 // Generic-model; Linux only, Windows and macOS UNVERIFIED.
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
@@ -173,7 +174,8 @@ describe('Xtensa pins plumbing and ROM-aware selection', () => {
     const s3 = held.pinsFor!(null as never, { kind: 'esp32-s3' } as BoardDefinition);
     expect(Math.max(...s3.outputPins)).toBe(48);
     for (const p of [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]) expect(s3.outputPins).not.toContain(p); // 22..25 do not exist; 26..32 are flash/PSRAM
-    expect(s3.outputPins).toContain(33);
+    expect(s3.outputPins).toContain(35);
+    for (const p of [33, 34]) expect(s3.outputPins).not.toContain(p); // not pins on this board's card
     // C3: GPIO12..17 are the SPI flash pins and are never driven (develop abf8b66 reviewed exclusion)
     expect(held.pinsFor!(null as never, { kind: 'esp32-c3' } as BoardDefinition).outputPins).toEqual([...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21]);
   });

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { activateEsp32sim, C3_PINS } from '../simulation/esp32sim/register';
 import { createBoardRunner } from '../simulation/mcuEmulators';
-import { esp32RomFallbackReason, chooseEsp32Engine, getEsp32simFactory, registerEsp32simFactory, setEsp32simStatus, setEsp32simRom, getEsp32simRom, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
+import { esp32RomFallbackReason, chooseEsp32Engine, getEsp32simFactory, registerEsp32simFactory, romChipFor, setEsp32simStatus, setEsp32simRom, getEsp32simRom, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
 import { WorkerSlots } from '../simulation/esp32sim/workerPool';
 import { REQUIRED_EXPORTS } from '../simulation/esp32sim/moduleAbi';
@@ -35,6 +35,23 @@ const deps = (sent: any[], api: Record<string, unknown> = {}) => ({
 }) as never;
 
 describe('S3 engine choice needs the engine, the pinned ROM and a merged image', () => {
+  it('every S3 board kind in the catalog is a ROM kind, so none of them falls back to the built-in executor', () => {
+    for (const kind of ['esp32-s3', 'esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32']) {
+      expect(romChipFor(kind), kind).toBe('esp32s3');
+      expect(KIND_TUPLES[kind], kind).toBeTruthy();
+    }
+  });
+
+  it('the N16R8 board is the same chip: stopped without the S3 ROM, an esp32sim board with it', () => {
+    const def = getBoardDefinition('esp32-s3-n16r8');
+    const img = mergedImage(KIND_TUPLES['esp32-s3-n16r8']);
+    expect(romChipFor('esp32-s3-n16r8')).toBe('esp32s3');
+    setEsp32simStatus({ installed: true, accuracyLabel: 'generic-model' });
+    expect(chooseEsp32Engine(board('esp32-s3-n16r8', img), def)).toBe('stopped');
+    setEsp32simRom('esp32s3', ROM);
+    expect(chooseEsp32Engine(board('esp32-s3-n16r8', img), def)).toBe('esp32sim');
+    expect(chooseEsp32Engine({ ...board('esp32-s3-n16r8', img), languageMode: 'arduino', firmwareBinary: undefined }, def)).toBe('interpreter');
+  });
   it('without a ROM the S3 is stopped; with one it is an esp32sim board; classic ESP32 follows the same rule with its own ROM', () => {
     setEsp32simStatus({ installed: true, accuracyLabel: 'generic-model' });
     const def = getBoardDefinition('esp32-s3');
@@ -90,7 +107,7 @@ describe('registered factory on an S3 board', () => {
     const init = sent.find((m) => m.cmd === 'init');
     expect(init.kind).toBe('esp32-s3'); expect(init.board).toBe('none');
     expect(init.rom).toBeInstanceOf(Uint8Array); expect([...init.rom]).toEqual([...ROM]);
-    expect(init.outputPins).toContain(48); expect(init.outputPins).toContain(33); for (const p of [26, 27, 28, 29, 30, 31, 32]) expect(init.outputPins).not.toContain(p); expect(init.outputPins).not.toContain(22);
+    expect(init.outputPins).toContain(48); expect(init.outputPins).toContain(35); expect(init.outputPins).not.toContain(33); expect(init.outputPins).not.toContain(34); for (const p of [26, 27, 28, 29, 30, 31, 32]) expect(init.outputPins).not.toContain(p); expect(init.outputPins).not.toContain(22);
     const c3img = new Array(32).fill(0); c3img[0] = 0xe9; c3img[1] = 1; c3img[7] = 0x42; c3img[12] = 5;
     const c3: any = { ...board('esp32-c3', S3_IMG, 'c3'), firmwareBinary: { format: 'bin', fileName: 'a', bytes: c3img, baseAddress: 0, entryPoint: 0, totalBytes: 32, blocks: [] } };
     getEsp32simFactory()!(c3, getBoardDefinition('esp32-c3'), cb());

@@ -39,6 +39,7 @@ export interface AsyncEsp32RunnerOptions {
   /** The configured guest CPU frequency in MHz (guestClock.ts). The worker checks it against the kind's own choices, and the
       engine refuses a frequency it does not execute at, so a wrong value stops the board loudly instead of timing it wrong. */
   cpuMhz?: number;
+  psramMb?: number;
   outputPins?: number[];
   inputPins?: number[];
   vdd?: number;
@@ -85,6 +86,8 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly clock: NonNullable<AsyncEsp32RunnerOptions['clock']>;
   private readonly advanceTimeoutMs: number;
   private readonly onSerialOut?: (text: string) => void;
+  private readonly uartTxPin?: number;
+  private readonly uartBaud?: number;
   private cycles = 0;
   private idle: Array<() => void> = [];
   private readonly readyP: Promise<void>;
@@ -102,13 +105,16 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.clock = o.clock ?? { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
     this.advanceTimeoutMs = o.advanceTimeoutMs ?? 2000;
     this.onSerialOut = o.onSerialOut;
+    if ((o.uartTxPin === undefined) !== (o.uartBaud === undefined)) throw new Error('AsyncEsp32Runner: the UART TX pin and baud must come together');
+    this.uartTxPin = o.uartTxPin;
+    this.uartBaud = o.uartBaud;
     this.readyP = new Promise((res, rej) => { this.resolveReady = res; this.rejectReady = rej; });
     this.readyP.catch(() => undefined);
     o.port.onmessage = (m) => this.onMessage('data' in m && (m as { data?: unknown }).data !== undefined && !('t' in m) ? (m as { data: WorkerMsgOut }).data : (m as WorkerMsgOut));
     o.port.onerror = (e) => this.fail(new Error(String((e as { message?: string })?.message ?? e).slice(0, MAX_ERROR_CHARS)), true); // a native error ends the worker: terminate and let the owner release it
     this.arm(o.readyTimeoutMs ?? 20000, 'The ESP32 worker did not become ready in time');
     if (o.cpuMhz !== undefined && !num(o.cpuMhz, 1, 1000)) throw new Error('AsyncEsp32Runner: bad CPU frequency');
-    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3, ...(o.uartTxPin !== undefined && o.uartBaud !== undefined ? { uartTxPin: o.uartTxPin, uartBaud: o.uartBaud } : {}), ...(o.cpuMhz !== undefined ? { cpuMhz: o.cpuMhz } : {}) });
+    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3, ...(o.uartTxPin !== undefined && o.uartBaud !== undefined ? { uartTxPin: o.uartTxPin, uartBaud: o.uartBaud } : {}), ...(o.cpuMhz !== undefined ? { cpuMhz: o.cpuMhz } : {}), ...(o.psramMb !== undefined ? { psramMb: o.psramMb } : {}) });
   }
 
   private arm(ms: number, why: string): void {
@@ -287,6 +293,14 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** Synthesized console UART TX pad edges received since the last take (empty when no TX pad is configured).
       Accumulates across frames up to a bound; undrained excess drops and counts in stats().uartEdgesDropped. */
   takeUartPadEdges(): UartPadEdge[] { const e = this.uartEdges; this.uartEdges = []; return e; }
+
+  /** The console UART TX pad these edges belong to, with the baud and the guest clock the worker reported at init; null
+      when no pad is configured or the worker has not reported its clock yet. */
+  uartPad(): { gpio: number; baud: number; hz: number } | null {
+    if (this.uartTxPin === undefined || this.uartBaud === undefined) return null;
+    const hz = this.s.clockGuestHz;
+    return Number.isFinite(hz) && hz > 0 ? { gpio: this.uartTxPin, baud: this.uartBaud, hz } : null;
+  }
 
   /** LEDC/PWM pad edges received since the last take, cycle-sorted, per pin. For edge consumers (logic
       analyzer, a pin read by another MCU); the averaged-duty drive path is unchanged. Accumulates across
