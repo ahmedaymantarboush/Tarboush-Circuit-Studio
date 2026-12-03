@@ -17,11 +17,11 @@ if (!ok) console.warn('[psramSpiInit SKIPPED] set ESP32SIM_DIR and XTENSA_CACHE_
 const d = ok ? describe : describe.skip;
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 
-function build(pastEnd?: number) {
+function build(pastEnd?: number, seq?: number[]) {
   const bin = path.join(toolchainBin(CACHE), 'xtensa-esp32s3-elf-');
   const out = fs.mkdtempSync('/tmp/psram-spi-');
   const elf = path.join(out, 'probe.elf');
-  execFileSync(`${bin}gcc`, ['-nostdlib', '-nostartfiles', '-ffreestanding', '-fno-builtin', '-Os', '-Wall', '-Werror', '-mlongcalls', '-mtext-section-literals', `-T${path.join(REPO, 'firmware/blink/blink-s3.ld')}`, '-DBLINK_CHIP_S3', ...(pastEnd !== undefined ? [`-DPAST_END=0x${pastEnd.toString(16)}u`] : []), '-o', elf, path.join(REPO, 'firmware/blink/start.S'), path.join(REPO, 'firmware/psram/spi-init-probe.c')], { stdio: 'pipe', timeout: 60_000 });
+  execFileSync(`${bin}gcc`, ['-nostdlib', '-nostartfiles', '-ffreestanding', '-fno-builtin', '-Os', '-Wall', '-Werror', '-mlongcalls', '-mtext-section-literals', `-T${path.join(REPO, 'firmware/blink/blink-s3.ld')}`, '-DBLINK_CHIP_S3', ...(pastEnd !== undefined ? [`-DPAST_END=0x${pastEnd.toString(16)}u`] : []), ...(seq ? [`-DSEQ=${seq.length ? seq.map((c) => `0x${c.toString(16)}u`).join(',') : '0xfffeu'}`] : []), '-o', elf, path.join(REPO, 'firmware/blink/start.S'), path.join(REPO, 'firmware/psram', seq ? 'spi-init-seq.c' : 'spi-init-probe.c')], { stdio: 'pipe', timeout: 60_000 });
   const { entry, segments } = elfSegments(fs.readFileSync(elf));
   return appImage({ entry, segments, chipId: BLINK_CHIPS.esp32s3.chipId });
 }
@@ -29,14 +29,14 @@ function build(pastEnd?: number) {
 export let lastFault: unknown = null;
 /** Every notice the engine queued during the run, in order (drained, not just the first). */
 export let faults: { addr: number; write: boolean; cause: number }[] = [];
-export async function runProbe(psramMb: number, pastEnd?: number) {
+export async function runProbe(psramMb: number, pastEnd?: number, seq?: number[]) {
   const logs: string[] = []; let w: any; const dec = new TextDecoder();
   const { createJitHost } = await import(jitPath);
   const jit = createJitHost(() => w);
   const { instance } = await WebAssembly.instantiate(rd('web/wasm/esp32sim.wasm'), { env: { ...jit.imports, host_profile_now: () => performance.now(), host_log: (p: number, n: number) => { logs.push(dec.decode(new Uint8Array(w.memory.buffer).subarray(p, p + n))); } } });
   w = instance.exports;
   const emu = buildWasmEmulator(w, { board: 'none', flashMb: 8, psramMb, useJit: false }, logs);
-  emu.loadApp!(build(pastEnd)); emu.observe!(true); emu.boot!(true);
+  emu.loadApp!(build(pastEnd, seq)); emu.observe!(true); emu.boot!(true);
   let text = '';
   for (let i = 0; i < 20; i += 1) { try { emu.run(100_000); } catch (e) { text += `[stopped ${String(e)}]`; break; } text += emu.takeSerial!().chunks.filter((c: any) => c.src === 'uart0').map((c: any) => c.data).join(''); if (text.includes('done')) break; }
   faults = []; for (let k = 0; k < 80; k += 1) { const f = (emu as any).takeFault ? (emu as any).takeFault() : null; if (!f) break; faults.push(f); }
@@ -110,4 +110,36 @@ d('S3 PSRAM over the SPI1 command path: the model owns up to what it does not im
     expect(line(t, 'rd_03')).toBe('ffffffff');
     expect(causes().filter((c) => c >= 4)).toEqual([]);
   }, 60_000);
+});
+
+// PER-COMMAND GUARDS for the quad-PSRAM init commands (patch 0006). Each case sends ONE command sequence from firmware
+// (firmware/psram/spi-init-seq.c), then a quad write (0x38) and a quad read (0xEB) of the same word, and pins the exact notices
+// the engine queued: 4 = command not implemented (stops the board), 6 = data command used before any reset or mode write.
+// So a command that regresses to "unimplemented" shows a 4, and a command that stops counting as init shows the two 6s.
+// Each command is tested ALONE (not only as part of the whole sequence), because several of them set the flag and would hide
+// one another: 0x35 sets it, so a broken 0x66/0x99 pair cannot be told from the full sequence alone.
+const NOTHING: number[] = [];
+const BEFORE_INIT = [6, 6];   // 0x38 write and 0xEB read, each raising "used before reset or mode write" once
+const CASES: Array<{ name: string; seq: number[]; causes: number[]; why: string }> = [
+  { name: 'no init command at all (control)', seq: [], causes: BEFORE_INIT, why: 'the data commands alone say they ran before init' },
+  { name: '0x66 reset-enable alone', seq: [0x66], causes: BEFORE_INIT, why: 'accepted (no 4), but enabling a reset is not a reset' },
+  { name: '0x99 reset alone', seq: [0x99], causes: BEFORE_INIT, why: 'accepted (no 4), but a reset with no reset-enable before it does nothing' },
+  { name: '0x66 then 0x99', seq: [0x66, 0x99], causes: NOTHING, why: 'a reset-enable followed by a reset is the reset: init, so no 6' },
+  { name: '0x99 then 0x66 (wrong order)', seq: [0x99, 0x66], causes: BEFORE_INIT, why: 'the reset came before its enable' },
+  { name: '0x35 enter quad alone', seq: [0x35], causes: NOTHING, why: 'entering quad mode is a mode write: init' },
+  { name: '0xc0 set burst alone', seq: [0xc0], causes: NOTHING, why: 'a mode configuration: init' },
+  { name: '0xf5 exit quad alone', seq: [0xf5], causes: BEFORE_INIT, why: 'accepted (no 4), but leaving quad mode is not init' },
+  { name: '0x66, 0x99, 0xf5', seq: [0x66, 0x99, 0xf5], causes: NOTHING, why: 'exit-quad after a reset does not undo the init' },
+  { name: 'the whole real sequence 0x66 0x99 0x35 0xc0 0xf5', seq: [0x66, 0x99, 0x35, 0xc0, 0xf5], causes: NOTHING, why: 'what a driver sends' },
+  { name: 'a command the model does not know (0x77): control for 4', seq: [0x77], causes: [4, ...BEFORE_INIT], why: 'an unknown command is cause 4 and does not count as init' },
+];
+d('S3 PSRAM quad init commands, one at a time (per-command guards for patch 0006)', () => {
+  for (const c of CASES) {
+    it(c.name, async () => {
+      const t = await runProbe(8, undefined, c.seq);
+      expect(t, 'the probe ran to the end').toContain('done');
+      expect(line(t, 'rd_eb'), 'the data written through the command path reads back').toBe('44332211');
+      expect(causes(), c.why).toEqual(c.causes);
+    }, 60_000);
+  }
 });
