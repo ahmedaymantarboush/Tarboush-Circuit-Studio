@@ -116,6 +116,25 @@ d('the register-level blink, compiled by the fetched toolchain and run on the en
     console.log(`[measured, Linux] S3 through its mask ROM from flash 0x0: gaps ${romGaps.join(',')} cycles, identical to the direct boot`);
   }, 60_000);
 
+  it('the S3 ROM refuses a misplaced image: at 0x10000 it reports an invalid header and never boots', async () => {
+    const built = buildBlink('esp32s3', { outDir: fs.mkdtempSync('/tmp/blink-rom-'), halfCycles: HALF, pin: PIN });
+    const { emu, logs } = await engine('none', 8);
+    const flash = new Uint8Array(8 * 1024 * 1024).fill(0xff);
+    flash.set(built.image, 0x10000);          // not where the S3 ROM looks for a bootable image
+    emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), flash);
+    emu.observe!(true);
+    emu.boot!(false);
+    let serial = '';
+    const edges = [] as Array<{ cycle: number }>;
+    for (let i = 0; i < 20; i += 1) {
+      emu.run(HALF * 2);
+      serial += emu.takeSerial!().chunks.map((c) => c.data).join('');
+      edges.push(...emu.takeEvents!());
+    }
+    expect(`${serial}${logs.join('')}`).toMatch(/invalid header/);
+    expect(edges.length).toBe(0);
+  }, 60_000);
+
   it('the classic ESP32 boots it from the mask ROM and toggles the pad at a steady period', async () => {
     const { edges, state, serial } = await runBlink('esp32', HALF);
     expect(serial).toContain('entry 0x4008');            // the ROM loaded our image out of the bootloader slot
@@ -141,7 +160,8 @@ d('the register-level blink, compiled by the fetched toolchain and run on the en
   }, 60_000);
 });
 
-d('the install has to say which bytes it came from', () => {
+// These need neither the engine nor the toolchain: they must run in the gate on any host, which is why they are not gated.
+describe('the install check and the macro validation, on any host', () => {
   it('refuses a compiler directory with no pin marker', () => {
     const dir = fs.mkdtempSync('/tmp/blink-nopin-');
     expect(() => buildBlink('esp32s3', { cacheDir: dir, outDir: dir })).toThrow(/carries no \.xtensa-pin\.sha256/);
@@ -157,6 +177,9 @@ d('the install has to say which bytes it came from', () => {
     expect(() => buildBlink('esp32s3', { cacheDir: dir, outDir: dir })).toThrow(/but the pin says/);
   });
 
+});
+
+d('the install on a prepared host', () => {
   it('the real install matches the pin, and the compiler path is derived from the pin, not typed here', () => {
     const dir = checkInstall(CACHE);
     expect(path.basename(dir)).toBe(`${PINS[BLINK_PIN_ID].name}-${PINS[BLINK_PIN_ID].version}`);
@@ -164,7 +187,15 @@ d('the install has to say which bytes it came from', () => {
   });
 });
 
-d('the macros are validated before they become -D text', () => {
+describe('a passed compiler directory cannot quietly skip the install check', () => {
+  it('refuses opts.bin unless the caller says so on purpose', () => {
+    expect(() => buildBlink('esp32s3', { bin: '/tmp/not-a-toolchain' })).toThrow(/allowUnverifiedToolchain/);
+    // with the flag it proceeds, and then fails on the missing compiler rather than on the marker
+    expect(() => buildBlink('esp32s3', { bin: '/tmp/not-a-toolchain', allowUnverifiedToolchain: true })).toThrow(/no toolchain at/);
+  });
+});
+
+describe('the macros are validated before they become -D text', () => {
   it('refuses a half period or a pin that is not an integer in range', () => {
     expect(() => buildBlink('esp32s3', { halfCycles: 1.5 })).toThrow(/halfCycles must be an integer in/);
     expect(() => buildBlink('esp32s3', { halfCycles: 0 })).toThrow(/halfCycles must be an integer in/);

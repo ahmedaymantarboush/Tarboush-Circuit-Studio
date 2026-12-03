@@ -129,12 +129,18 @@ export function appImage({ entry, segments, chipId, spiSize = 2 }) {
 export function buildBlink(chip, opts = {}) {
   const c = BLINK_CHIPS[chip];
   if (!c) throw new Error(`blink: unknown chip "${chip}"`);
+  // The macros are validated before anything is looked for on disk, so a bad value is refused without a toolchain present.
+  const halfCycles = intIn('halfCycles', opts.halfCycles, 1_000, 1_000_000_000);
+  const pinNumber = intIn('pin', opts.pin, 0, 31);
   const cacheDir = opts.cacheDir ?? process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
+  // A caller may point at a compiler directory directly, but only deliberately: passing bin must not become a quiet way to
+  // skip checkInstall, which is the one thing that ties the compiler we run to the archive the pin names.
+  if (opts.bin !== undefined && opts.allowUnverifiedToolchain !== true) {
+    throw new Error('blink: opts.bin skips the install check; pass allowUnverifiedToolchain: true to do that on purpose');
+  }
   const bin = opts.bin ?? (checkInstall(cacheDir), toolchainBin(cacheDir));
   const gcc = path.join(bin, `${c.prefix}gcc`);
   if (!fs.existsSync(gcc)) throw new Error(`blink: no toolchain at ${gcc}; fetch it first (scripts/xtensa-toolchain.mjs)`);
-  const halfCycles = intIn('halfCycles', opts.halfCycles, 1_000, 1_000_000_000);
-  const pinNumber = intIn('pin', opts.pin, 0, 31);
   const dir = path.join(repoRoot, 'firmware/blink');
   const outDir = opts.outDir ?? fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'blink-'));
   fs.mkdirSync(outDir, { recursive: true });
