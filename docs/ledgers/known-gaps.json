@@ -32,7 +32,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/pins/asyncPinRunner.mjs",
-      "nextStep": "Wire describeLatency into the monitor UI.",
+      "nextStep": "Apply pin drives inside the same solver step (a synchronous pin path or a one-step handshake) so the delay is bounded by the solver's own substep instead of a whole step. The monitor now reports the 20 ms figure (describeLatency in src/simulation/esp32sim/latency.ts, Pin latency row); that part is done.",
       "added": "2026-11-25"
     },
     {
