@@ -14,6 +14,7 @@ import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
 import { UartPadRouter, drainBoardPad, uartPartPowered } from './esp32sim/uartRoute';
+import { PwmPadTap, servoAngleFromPulse } from './esp32sim/pwmMeasure';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
@@ -54,6 +55,8 @@ export class SimulationEngine {
   /** Console UART TX pad edges -> the uart-device parts wired to that pad (uartRoute.ts). One router for every board. */
   private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id) });
   private lastUartEventMs = new Map<string, number>();
+  /** LEDC/PWM pad edges per board pin -> a measured pulse (pwmMeasure.ts). The first consumer of takePwmPadEdges. */
+  private pwmTap = new PwmPadTap();
   private radioListeners = new Set<(e: import('./radio').RadioEvent) => void>();
   /** Every radio event from every board (simulated). Returns unsubscribe. */
   public subscribeRadio(l: (e: import('./radio').RadioEvent) => void): () => void { this.radioListeners.add(l); return () => this.radioListeners.delete(l); }
@@ -640,6 +643,22 @@ export class SimulationEngine {
     return drives;
   }
 
+  /** Take every board's LEDC/PWM pad edges and measure pulses from them. Taken even when nothing measures, so the
+      runner's queue cannot grow behind a tap nobody reads. */
+  private routePwmPads(): void {
+    for (const [boardId, runner] of this.runners) {
+      const edges = runner.takePwmPadEdges?.() ?? [];
+      if (edges.length) this.pwmTap.feed(boardId, edges, runner.guestClockHz?.() ?? 0);
+    }
+  }
+
+  /** The GPIO of the board pin a servo's SIG line is on, for matching a measured pulse to the part. */
+  private servoSignalPin(peer: { nodeId: string; pinId: string }): number | undefined {
+    const board = this.project.boards.find((b) => b.id === peer.nodeId);
+    if (!board) return undefined;
+    return getBoardDefinition(board.boardKind, this.customBoards, board.revision).pins.find((p) => p.id === peer.pinId)?.gpioNumber;
+  }
+
   /** A UART part receives bytes only while it is powered (uartRoute.uartPartPowered: the 1.7 V module floor, which is
       not the per-module minimum; an unwired supply reads 0 V and delivers nothing). */
   private uartPartPowered(compId: string): boolean {
@@ -784,6 +803,7 @@ export class SimulationEngine {
       Object.assign(allPinDrives, runner.getPinDrives());
     }
     this.routeUartPads();
+    this.routePwmPads();
     Object.assign(allPinDrives, this.shiftRegisterDrives(), this.i2cPinDrives());
 
     // Update interactive PWM servos connected to PWM pins
@@ -797,7 +817,16 @@ export class SimulationEngine {
         if (sigWire) {
           const peer = sigWire.from.nodeId === comp.id ? sigWire.to : sigWire.from;
           const drv = allPinDrives[`${peer.nodeId}:${peer.pinId}`];
-          if (drv && drv.mode === 'pwm') {
+          // A servo reads the high time of each frame, so a measured pulse wins when the pad edges give one (a real
+          // 1-2 ms pulse, which survives a duty that averages to something else). A kind with no stated pulse range in
+          // the catalog keeps the averaged-duty mapping: the measurement is not turned into an angle for it.
+          const gpio = this.servoSignalPin(peer);
+          const hz = this.runners.get(peer.nodeId)?.guestClockHz?.() ?? 0;
+          const measured = gpio === undefined ? null : this.pwmTap.measure(peer.nodeId, gpio, hz);
+          const fromPulse = measured?.pulseUs == null ? null : servoAngleFromPulse(comp.kind, measured.pulseUs);
+          if (fromPulse !== null) {
+            this.peripheralState.servoAngles[comp.id] = Math.round(fromPulse);
+          } else if (drv && drv.mode === 'pwm') {
             this.peripheralState.servoAngles[comp.id] = Math.round(drv.pwmDuty * 180);
           }
         }

@@ -306,6 +306,9 @@ export class AsyncEsp32Runner implements BoardRunner {
       frames up to a bound; undrained excess drops and counts in stats().pwmEdgesDropped. */
   takePwmPadEdges(): PwmPadEdge[] { const e = this.pwmEdges; this.pwmEdges = []; return e; }
 
+  /** The guest clock the engine's cycles are counted in, as the worker reported it (0 before it does). */
+  guestClockHz(): number { return this.s.clockGuestHz; }
+
   /** Level 'modeled': a machine-code emulator of a generic model, not the real chip and not cycle-exact. */
   getMonitor(): BoardMonitor {
     return {
