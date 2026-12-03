@@ -46,11 +46,28 @@ classic-hello-ptable.bin at 0x8000, classic-hello_world.bin at 0x10000 - booted 
 UNVERIFIED: this image is built at the default sdkconfig, so "IDF classic apps run at 240 MHz" is not measured;
 160 is. Whether an image configured for 240 reaches 1.000 here was not tested.
 
+## Measurement 3: what firmware reads as CCOUNT
+
+A bare-metal probe spins until CCOUNT (rsr 240) has advanced N, then raises GPIO2 as an end marker, so the engine-side
+number is the reference cycles elapsed when the loop finished. Two targets per chip, differenced so boot overhead cancels:
+
+- classic: 240,000 ccounts -> 1,616,292 reference cycles; 480,000 -> 3,057,444; slope 6.0048 reference cycles per ccount
+- S3 control: 240,000 -> 245,000; 480,000 -> 485,000; slope 1.0000
+
+CCOUNT advances one per instruction on both chips. On classic the reference counter advances six per ccount, so the
+240,000-ccount loop a sketch writes for a 1 ms delay takes 6.735 ms of emulated time on classic and 1.021 ms on the S3.
+
 ## What follows
 
-- The classic boot path should come up at the rate the missing second-stage bootloader would leave (80 MHz PLL),
-  not at 240. A bare-metal image replaces that bootloader, so 240 at boot would make it faster than any real
-  board running the same image.
-- The boot write must not override a real image: an IDF image programs the clock itself.
-- The S3 has no register-driven scaling at all (esp32s3/src/periph.rs:56, 1:1 tick), so its 240 MHz constant is
-  consistent today and is left out of this change; its lack of scaling is its own gap.
+- Firmware timing is internally consistent, not wrong: a classic core priced at 40 MHz is right for a chip whose clock
+  registers say XTAL, and its ccount-timed delays are right for that core. The 200,000-ccount loop taking 5 ms is a
+  40 MHz loop.
+- The defect is the report. `esp32sim_cpu_hz` and the UI say 240 MHz while the SoC charges 40. Report-only fix: the rate
+  must come from the same call that charges the cycles (`480_000_000 / cpu_scale_half()`), so the two cannot disagree.
+- The boot write is dropped: a bare-metal image with no second-stage bootloader genuinely sits at the XTAL rate, and when
+  a real image is booted its own bootloader (80 MHz PLL) and app (160 MHz) program the clock already.
+- The S3 has no register-driven scaling (esp32s3/src/periph.rs:56, 1:1 tick), so its constant is consistent today; its
+  lack of scaling is its own gap.
+- Open, and its own ledger row: whether a real flashed board given the same naked image sits at 40 MHz too. If flashing
+  always brings a bootloader that leaves 80 or 240, our 40 MHz is a fidelity gap against the hardware a user compares
+  us to even though every delay is internally consistent.

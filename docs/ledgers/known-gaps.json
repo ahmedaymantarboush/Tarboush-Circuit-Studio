@@ -1430,12 +1430,12 @@
     {
       "id": "mcu-classic-clock-two-numbers",
       "area": "mcu-emulation",
-      "summary": "The classic ESP32 charges cycles from the modelled clock registers (esp32/src/periph.rs:1169-1175, esp32/src/bus.rs:642-645) while esp32sim_cpu_hz and every tick-to-microsecond conversion use the constant 240 MHz (esp32/src/periph.rs:18). The defect has two sizes: for a real IDF classic image the reported 240 is wrong by 1.5x today, for our bare-metal images by 6x - one defect with two sizes and one fix, derive the reported number from the same call that charges the cycles. Measured 2026-12-03: bare-metal 6.000 ticks/instruction, a register write in the image 1.000; a real IDF image 6.000 through ROM, 3.000 after the bootloader (80 MHz PLL), 1.500 after the app's clock init (160 MHz).",
+      "summary": "The classic ESP32 prices its core at 40 MHz (cpu_scale_half() 12 at reset: six 240 MHz reference ticks per core cycle, esp32/src/periph.rs:1169-1175 and esp32/src/bus.rs:642-645) while esp32sim_cpu_hz and the UI report 240 MHz (esp32/src/periph.rs:18). Firmware timing is internally consistent and right for a 40 MHz core: CCOUNT advances one per instruction, so a 240,000-ccount delay loop costs 6.0048 reference cycles per ccount on classic against 1.0000 on the S3 (6.735 ms vs 1.021 ms emulated, measured 2026-12-03). The defect is the report: the app is told 240 MHz while the SoC charges 40.",
       "severity": "high",
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/classic-clock-rate.md",
-      "nextStep": "Engineering lead builds the clock patch from the spec (boot state 80 MHz PLL, cpu_hz derived from cpu_scale_half, tick-to-microsecond conversions moved to the derived rate, tests T1-T7 including the invariant cpu_hz x ticks per instruction = 240 MHz). S3 scaling stays a separate gap.",
+      "nextStep": "Report-only: take the rate from the same call that charges the cycles (480_000_000 / cpu_scale_half()) so the two cannot disagree. The boot write is dropped - a bare-metal image genuinely sits at the XTAL rate, and a real image's own bootloader (80 MHz PLL) then app (160 MHz) already program the clock. The open question - whether a real flashed board given the same naked image also sits at 40 MHz - is its own row. S3 scaling stays its own gap.",
       "added": "2026-12-03"
     }
   ]
