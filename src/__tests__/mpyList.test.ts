@@ -81,8 +81,13 @@ describe('errors and limits are loud', () => {
   it('a slice that gets an augmented assignment is named', () => {
     expect(run('d = [1, 2, 3]\nd[1:2] += [5]\nprint(d[0])').notices.join('|')).toMatch(/slicing|Python limit/);
   });
-  it('a for loop over something that is not a list name or range is named', () => {
-    expect(run('for x in [1, 2]:\n    print(x)').notices.join('|')).toMatch(/for loop over something/);
+  it('a list literal is iterated (python3: 1 then 2), no limit note', () => {
+    const r = run('for x in [1, 2]:\n    print(x)');
+    expect(r.out).toEqual(['1', '2']);
+    expect(r.notices.join('|')).not.toMatch(/for loop over something/);
+  });
+  it('a for loop over something that is not a list or tuple literal, a list name or range is named', () => {
+    expect(run("for c in 'ab':\n    print(c)").notices.join('|')).toMatch(/for loop over something/);
   });
 });
 

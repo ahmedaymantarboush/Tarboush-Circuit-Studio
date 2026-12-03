@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Wrench, X, RefreshCw } from 'lucide-react';
 import { backendAvailable, studioCall } from '../services/studioBackend';
+import { idf, type IdfInfo } from '../services/idfClient';
 
 interface ToolInfo {
   id: string;
@@ -18,6 +19,41 @@ const SOURCE_LABEL: Record<ToolInfo['source'], string> = {
   bundled: 'bundled (vendor/tools)',
   system: 'system PATH',
   missing: 'not found',
+};
+
+
+/**
+ * Optional ESP-IDF folder for building ESP-IDF projects. Off until the user types a folder and presses Set.
+ * Setting it runs that folder's export script once to read the version (the button says so). It is never guessed or scanned for.
+ */
+export const IdfPathSection: React.FC = () => {
+  const [value, setValue] = useState('');
+  const [info, setInfo] = useState<IdfInfo | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (path: string | null) => {
+    setError(''); setBusy(true);
+    try {
+      const r = await idf.setPath(path);
+      setInfo(path && 'idfPath' in r ? (r as IdfInfo) : null);
+      if (!path) setValue('');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <b>ESP-IDF (optional)</b>
+      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+        Your own installed ESP-IDF, used only when you press Build on an ESP-IDF project. Nothing is downloaded. Pressing Set runs the export script in that folder once to read its version, so only set a folder you installed yourself.
+      </div>
+      <div style={{ display: 'flex', gap: 4 }}>
+        <input className="input mono" aria-label="ESP-IDF folder" placeholder="/absolute/path/to/esp-idf" value={value} onChange={(e) => setValue(e.target.value)} />
+        <button className="btn btn-sm btn-primary" disabled={busy || !value.trim()} onClick={() => void run(value.trim())}>Set and check</button>
+        <button className="btn btn-sm" disabled={busy} onClick={() => void run(null)}>Clear</button>
+      </div>
+      {info && <div className="mono" style={{ fontSize: 11, color: 'var(--syn-ok)', wordBreak: 'break-all' }}>✔ {info.idfPath} ({info.version})</div>}
+      {error && <div style={{ color: 'var(--syn-err)', fontSize: 12 }}>{error}</div>}
+    </div>
+  );
 };
 
 /** Where each third-party tool comes from: your own path → environment → bundled copy in the project → system PATH. */
@@ -115,6 +151,7 @@ export const ToolchainModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               </table>
             </>
           )}
+          {available && <IdfPathSection />}
         </div>
       </div>
     </div>
