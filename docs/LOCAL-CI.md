@@ -21,6 +21,12 @@ npm run esp32sim:fetch               # builds and installs the pinned engine int
 node scripts/xtensa-toolchain.mjs    # downloads and verifies the Xtensa toolchain into ~/.cache/tars-toolchain
 ```
 
+**The gate needs a Rust toolchain on every machine that runs it.** `npm run esp32sim:fetch` builds the pinned engine from its pinned source and
+patches (cargo, the `wasm32-unknown-unknown` target, git). A box without them cannot get a green gate; install rustup first
+(`rustup target add wasm32-unknown-unknown`). The engine is not committed to this repo (a standing rule), so there is no prebuilt copy to
+download. The build is deterministic from the pin, so two machines produce the same engine. The tradeoff row is
+`gate-needs-rust-toolchain-for-engine` in docs/ledgers/known-gaps.json.
+
 Chrome: install Google Chrome or Chromium (the tests look for /usr/bin/google-chrome, /usr/bin/chromium or /usr/bin/chromium-browser).
 Only a Linux run of this has been verified. A normal local test run (`npm run test:unit`, no `ESP32SIM_REQUIRED`) still skips these two files without the engine.
 

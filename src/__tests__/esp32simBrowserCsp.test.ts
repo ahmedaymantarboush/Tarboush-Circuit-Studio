@@ -20,7 +20,7 @@ if (REQUIRED) {
   describe('engine-required precondition', () => {
     it('has headless Chrome and the installed engine (npm run esp32sim:fetch)', () => {
       expect(chrome, 'no Chrome found: the gate needs one to run the production-CSP activation test. Install Google Chrome or Chromium (see docs/LOCAL-CI.md).').toBeTruthy();
-      expect(fs.existsSync(engine), `no installed engine at ${engine}: run: npm run esp32sim:fetch (then node scripts/xtensa-toolchain.mjs for the toolchain; see docs/LOCAL-CI.md)`).toBe(true);
+      expect(fs.existsSync(engine), `no installed engine at ${engine}: run: npm run esp32sim:fetch (needs a Rust toolchain: rustup and the wasm32-unknown-unknown target; then node scripts/xtensa-toolchain.mjs for the toolchain; see docs/LOCAL-CI.md)`).toBe(true);
     });
   });
 }

@@ -1444,10 +1444,10 @@
       "area": "tooling",
       "summary": "With ESP32SIM_REQUIRED=1 the local gate needs the engine installed, and npm run esp32sim:fetch builds it from the pinned source and patches, so every machine that runs the gate needs a Rust toolchain (cargo, wasm32 target). A box without one cannot get a green gate.",
       "severity": "medium",
-      "status": "open",
+      "status": "mitigated",
       "owner": "tooling",
       "evidence": "docs/LOCAL-CI.md",
-      "nextStep": "Choose one. (a) Vendor the pinned esp32sim.wasm in the repo: the gate runs anywhere, the pin digests make it checkable, cost is a ~4.8 MB binary in git history per engine change and a rule that the committed wasm must be rebuilt and compared to the pin (the existing rule never to commit the esp32sim binary would have to be revisited with Ahmed). (b) Keep building from source and state the Rust requirement in docs/LOCAL-CI.md and in the gate's failure message. Not decided; do after the classic clock patch lands.",
+      "nextStep": "Decision (lead, 2026-12-03): do NOT vendor the wasm. The standing rule is that the esp32sim binary is not committed, and 4.8 MB per engine change is permanent history, while the Rust requirement only touches machines that run the gate, which today are our own boxes. Mitigation done: docs/LOCAL-CI.md states the requirement and the engine-missing failure messages name rustup and the wasm32 target. Revisit only with evidence that the gate has become painful enough to change the calculus (a machine that cannot install Rust, or CI), and bring it back as that evidence rather than a preference. The tradeoff: vendoring would make the gate runnable anywhere and the pin digests would keep it checkable; building keeps the history small and the rule intact.",
       "added": "2026-12-03"
     },
     {

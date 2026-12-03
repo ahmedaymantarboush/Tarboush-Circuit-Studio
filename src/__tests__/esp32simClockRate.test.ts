@@ -26,7 +26,7 @@ if (!ok) console.warn('[esp32simClockRate SKIPPED] needs the installed engine, t
 if (!ok && process.env.ESP32SIM_REQUIRED === '1') {
   describe('engine-required precondition', () => {
     it('has the engine, the classic ROM and the toolchain', () => {
-      expect(ok, 'esp32simClockRate cannot run. Run: npm run esp32sim:fetch   and   node scripts/xtensa-toolchain.mjs   (see docs/LOCAL-CI.md)').toBe(true);
+      expect(ok, 'esp32simClockRate cannot run. Run: npm run esp32sim:fetch (needs rustup and the wasm32-unknown-unknown target)   and   node scripts/xtensa-toolchain.mjs   (see docs/LOCAL-CI.md)').toBe(true);
     });
   });
 }
