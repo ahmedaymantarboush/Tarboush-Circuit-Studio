@@ -78,7 +78,10 @@ changed, not that it applies: both checks exist because 0002 once carried 0001's
   read-only) and the core takes the architectural load/store exception, which is why the probe's store never returns. The
   engine's ABI now hands that fault to the app (`esp32sim_take_fault`, patch 0002): the serial monitor shows one line naming
   the exact address and the cause, and the board stops there, so firmware cannot carry on past an access the real chip would
-  have faulted on. `[measured, Linux] esp32sim: the CPU wrote to 0x3c000000, where no memory or device on this board answers
+  have faulted on. An access inside a cache window (data bus 0x3C000000-0x3DFFFFFF, instruction bus 0x42000000-0x43FFFFFF) is worded as a
+  cache error: `esp32sim: cache error: the CPU wrote to 0x3c000000, where the cache MMU has no usable page for it (no entry was
+  mapped, or the entry points past the memory this board has); the board stopped there.` The engine gives one cause for both (no
+  page returned), so the line does not split them. Wording is unit-tested; the measured probe assertion is engine-gated. `[measured, Linux] esp32sim: the CPU wrote to 0x3c000000, where no memory or device on this board answers
   at that address; the board stopped there.` The control is the same probe with the MMU entry programmed: no line, the store
   returns and the board keeps running. A fault with no recorded cause is not worded at all, and a cause code the engine does
   not define is refused rather than described. **S3 only:** `take_fault` is implemented in `esp32s3/src/soc.rs`; the classic

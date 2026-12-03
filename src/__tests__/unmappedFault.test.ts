@@ -34,14 +34,30 @@ const WINDOW = 0x3c000000;
 
 describe('the fault line', () => {
   it('names the exact address and the cause, and says the board stopped', () => {
-    const f: EngineFault = { addr: WINDOW, write: true, cause: 1 };
+    const f: EngineFault = { addr: 0x5000_0000, write: true, cause: 1 };
     const line = faultLine(f);
-    expect(line).toContain('0x3c000000');
+    expect(line).toContain('0x50000000');
+    expect(line).not.toContain('cache');
     expect(line).toContain('wrote to');
     expect(line).toContain(faultReason(1));
     expect(line).toMatch(/the board stopped/);
     expect(faultLine({ addr: 0x10, write: false, cause: 2 })).toContain('read from');
     expect(faultLine({ addr: 0x10, write: false, cause: 3 })).toContain(faultReason(3));
+  });
+  it('names an unmapped access inside a cache window as a cache error, and only there', () => {
+    const w = faultLine({ addr: WINDOW, write: true, cause: 1 });
+    expect(w).toContain('0x3c000000');
+    expect(w).toMatch(/cache error/);
+    expect(w).toMatch(/cache MMU has no usable page/);
+    expect(w).toMatch(/the board stopped/);
+    expect(faultLine({ addr: 0x4200_0000, write: false, cause: 1 })).toMatch(/cache error/);
+    expect(faultLine({ addr: 0x3dff_fffc, write: false, cause: 1 })).toMatch(/cache error/);
+    // the edges and every other cause keep the plain wording
+    expect(faultLine({ addr: 0x3be0_0000, write: false, cause: 1 })).not.toMatch(/cache/);
+    expect(faultLine({ addr: 0x3e00_0000, write: false, cause: 1 })).not.toMatch(/cache/);
+    expect(faultLine({ addr: 0x4400_0000, write: false, cause: 1 })).not.toMatch(/cache/);
+    expect(faultLine({ addr: WINDOW, write: true, cause: 2 })).not.toMatch(/cache/);
+    expect(faultLine({ addr: WINDOW, write: true, cause: 3 })).not.toMatch(/cache/);
   });
   it('refuses a cause the engine does not define instead of wording it', () => {
     expect(checkFault({ addr: 0x1000, write: true, cause: 0 })).toBeNull();
@@ -94,6 +110,7 @@ d('an unmapped access', () => {
     expect(r.fault!.write).toBe(true);
     expect(r.fault!.cause).toBe(1);
     expect(faultLine(r.fault!)).toContain('0x3c000000');
+    expect(faultLine(r.fault!)).toMatch(/cache error/);
     expect(r.store.out, 'the store did not return').toBe(false);
     expect(r.later, 'a faulted board runs no further cycles').toBe(r.after);
     console.log(`[measured, Linux] S3 store to 0x${WINDOW.toString(16)} with no MMU entry: ${faultLine(r.fault!).trim()} (cycles stop at ${r.after})`);

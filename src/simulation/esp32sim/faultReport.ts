@@ -40,8 +40,27 @@ export function faultReason(cause: FaultCause): string {
 
 const hex8 = (n: number): string => `0x${(n >>> 0).toString(16).padStart(8, '0')}`;
 
+/** The S3 external-memory cache windows: data bus 0x3C000000-0x3DFFFFFF, instruction bus 0x42000000-0x43FFFFFF. Flash and PSRAM
+ *  both appear here only through the cache MMU. A fault in them is a cache fault, not "no device": the address is a legal one,
+ *  and it faulted because the cache MMU gave it no usable page. */
+export const isCacheWindow = (addr: number): boolean => {
+  const a = addr >>> 0;
+  return (a >= 0x3c00_0000 && a <= 0x3dff_ffff) || (a >= 0x4200_0000 && a <= 0x43ff_ffff);
+};
+
+/** The cause in words for this address. An unmapped access inside a cache window is worded as the cache error it is: the engine
+ *  returns no page when the MMU entry is marked invalid and when it points past the memory this board has, and says nothing
+ *  finer, so neither does this line. Every other fault keeps the plain cause. */
+export function faultReasonAt(f: EngineFault): string {
+  if (f.cause === 1 && isCacheWindow(f.addr)) {
+    return 'the cache MMU has no usable page for it (no entry was mapped, or the entry points past the memory this board has)';
+  }
+  return faultReason(f.cause);
+}
+
 /** The serial line: the address and the cause, then what happened to the board. Fixed words, no host data. */
 export function faultLine(f: EngineFault): string {
   const what = f.write ? 'wrote to' : 'read from';
-  return `esp32sim: the CPU ${what} ${hex8(f.addr)}, where ${faultReason(f.cause)}; the board stopped there.\n`;
+  const lead = f.cause === 1 && isCacheWindow(f.addr) ? 'cache error: ' : '';
+  return `esp32sim: ${lead}the CPU ${what} ${hex8(f.addr)}, where ${faultReasonAt(f)}; the board stopped there.\n`;
 }
