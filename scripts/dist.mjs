@@ -81,6 +81,33 @@ function distDesktop(flag) {
     ELECTRON_BUILDER_CACHE: builderCache,
     CSC_IDENTITY_AUTO_DISCOVERY: 'false',
   });
+  checkPackedFuses(flag);
+}
+
+// Release builds fail unless every packed Electron binary still has exactly the fuses in desktop/fuses.cjs.
+// afterPack already checks before signing; this runs again on the finished output (after signing).
+function checkPackedFuses(flag) {
+  const out = path.join(root, 'release', 'desktop');
+  const product = 'Tarboush Circuit Studio';
+  const found = [];
+  const dirs = fs.existsSync(out) ? fs.readdirSync(out) : [];
+  for (const d of dirs) {
+    const dir = path.join(out, d);
+    if (flag === 'linux' && d === 'linux-unpacked') {
+      for (const f of fs.readdirSync(dir)) {
+        const full = path.join(dir, f);
+        if (/^tarboush-circuit-studio/.test(f) && fs.statSync(full).isFile()) found.push(full);
+      }
+    } else if (flag === 'win' && d === 'win-unpacked') found.push(path.join(dir, `${product}.exe`));
+    else if (flag === 'mac' && /^mac(-arm64)?$/.test(d)) found.push(path.join(dir, `${product}.app`, 'Contents', 'MacOS', product));
+  }
+  if (!found.length) throw new Error(`[dist] no packed ${flag} binary found under release/desktop to check the fuses on`);
+  for (const bin of found) {
+    if (!fs.existsSync(bin)) throw new Error(`[dist] expected packed binary missing: ${bin}`);
+    // no shell: the macOS and Windows product name has spaces
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'check-fuses.mjs'), bin], { cwd: root, stdio: 'inherit' });
+    if (r.status !== 0) throw new Error(`[dist] fuse check failed for ${bin} (exit ${r.status})`);
+  }
 }
 
 function distMobile(platform) {
