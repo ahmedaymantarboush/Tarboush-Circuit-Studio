@@ -40,7 +40,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
     const row = tupleFor(def.kind);
     if (!row || app.length === 0 || app.length > appBytesFor(row)) return null; // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
-    let cpuMhz: number | undefined;
+    let cpuMhz: number | undefined; let psramMb: number | undefined;
     let uart: { uartTxPin: number; uartBaud: number } | Record<string, never> = {};
     try {
       wasm = d.getWasm(); pins = d.pinsFor(board, def);
@@ -55,6 +55,15 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       // Only a kind whose tuple lists CPU frequencies sends cpuMhz at all: the worker entry refuses the field for any other
       // kind, so forwarding a non-configurable chip's sdkConfig value would stop that board at init (c3, classic ESP32).
       cpuMhz = row.cpuMhzChoices ? resolveGuestCpuMhz(def.kind, board.sdkConfig?.cpuFreqMhz) ?? undefined : undefined;
+      // PSRAM, for a kind whose row carries it: the board's own card (psramKb) decides the size, the row is the fallback, and
+      // the sdkconfig box switched off means an engine with none, which is what the chip looks like without the memory. Only
+      // sent when it differs from the row, so an untouched N16R8 project sends nothing. A card size the kind does not declare
+      // gets no worker at all: a size the engine would refuse is worse than a board that says it cannot run.
+      if (row.psramMb > 0) {
+        const want = board.sdkConfig?.psramEnabled === false ? 0 : def.psramKb !== undefined ? def.psramKb / 1024 : row.psramMb;
+        if (!row.psramMbChoices.includes(want)) return null;
+        if (want !== row.psramMb) psramMb = want;
+      }
     } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
     let rom: Uint8Array | undefined;
@@ -75,7 +84,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       terminate: () => { release(); return port.terminate?.(); },
     };
     try {
-      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...uart, ...(cpuMhz !== undefined ? { cpuMhz } : {}) });
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...uart, ...(cpuMhz !== undefined ? { cpuMhz } : {}), ...(psramMb !== undefined ? { psramMb } : {}) });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
   };
 }

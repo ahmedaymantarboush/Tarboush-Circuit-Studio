@@ -76,7 +76,9 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (!pinsAllowed(row, m.outputPins, m.inputPins)) return { msg: null, refuse: 'pin not allowed for this board kind' };
     if (m.vdd !== undefined && (typeof m.vdd !== 'number' || !Number.isFinite(m.vdd) || m.vdd < 1 || m.vdd > 5.5)) return { msg: null, refuse: 'bad vdd' };
     if (m.flashMb !== undefined && m.flashMb !== row.flashMb) return { msg: null, refuse: 'flash size does not match the kind' };
-    if (m.psramMb !== undefined && m.psramMb !== row.psramMb) return { msg: null, refuse: 'PSRAM size does not match the kind' };
+    // A kind may be asked for any PSRAM size it declares (the board's card, or 0 for the sdkconfig box unticked); anything else
+    // is refused, so no arbitrary number reaches the engine.
+    if (m.psramMb !== undefined && (typeof m.psramMb !== 'number' || !row.psramMbChoices.includes(m.psramMb))) return { msg: null, refuse: `PSRAM size does not match the kind: it takes ${row.psramMbChoices.join(', ')} MB` };
     // Synthesized console UART TX pad: both fields together or neither; the baud stays inside a sane UART range.
     // The TX pad must be a pin number in range, a real output of this kind (never an input-only or flash pin) AND a configured output pin.
     if (m.uartTxPin !== undefined && (!intIn(m.uartTxPin, 0, LIMITS.maxPin) || !(m.outputPins as number[]).includes(m.uartTxPin) || !row.outputs.includes(m.uartTxPin))) return { msg: null, refuse: 'the UART TX pin must be a configured output pin allowed for this board kind' };
@@ -87,7 +89,7 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.cpuMhz !== undefined && (!Array.isArray(row.cpuMhzChoices) || typeof m.cpuMhz !== 'number' || !row.cpuMhzChoices.includes(m.cpuMhz))) {
       return { msg: null, refuse: 'CPU frequency is not one this board kind can run' };
     }
-    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm, uartTxPin: m.uartTxPin as number | undefined, uartBaud: m.uartBaud as number | undefined, cpuMhz: m.cpuMhz as number | undefined } as WorkerMsgIn };
+    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: (m.psramMb as number | undefined) ?? row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm, uartTxPin: m.uartTxPin as number | undefined, uartBaud: m.uartBaud as number | undefined, cpuMhz: m.cpuMhz as number | undefined } as WorkerMsgIn };
   }
   return { msg: null };
 }

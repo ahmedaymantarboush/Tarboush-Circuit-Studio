@@ -8,7 +8,10 @@ export interface KindTuple {
   /** The board string handed to esp32sim_new. Never taken from a message. */
   engineBoard: string;
   flashMb: number;
+  /** PSRAM the engine gives this kind when nothing else says otherwise (the board's own card is the first word: psramKb). */
   psramMb: number;
+  /** Every PSRAM size this kind may be asked for, in MB. A message asking for any other value is refused, and 0 is "no PSRAM". */
+  psramMbChoices: readonly number[];
   chip: 'esp32c3' | 'esp32' | 'esp32s3';
   /** ESP image header chip id (u16 LE at byte 12). C3 = 5 is in use today; 0 (classic) and 9 (S3) are from the ESP-IDF header and still to be read from real images (slice 3 fixtures). */
   chipId: number;
@@ -36,16 +39,33 @@ export interface KindTuple {
 export const ROM_MAX_BYTES = 4 * 1024 * 1024;
 const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
 // C3 outputs leave out GPIO12 to GPIO17: the ESP32-C3 datasheet pin table gives them the SPI flash functions (SPIHD, SPIWP, SPICS0, SPICLK, SPID, SPIQ). GPIO11 is VDD_SPI and is left as it was (UNVERIFIED for this board).
-const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, image: 'app', outputs: [...range(0, 11), ...range(18, 21)], inputOnly: [] };
+const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, psramMbChoices: [0], chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, image: 'app', outputs: [...range(0, 11), ...range(18, 21)], inputOnly: [] };
+/** One ESP32-S3 board row: the same chip, its own flash and PSRAM, and its own drivable pins. */
+const s3Row = (flashMb: number, psramMb: number, outputs: number[]): KindTuple => ({
+  engineBoard: 'none', flashMb, psramMb, psramMbChoices: [0, 2, 8], chip: 'esp32s3', chipId: 9, bootloaderOffset: 0,
+  image: 'merged', outputs, inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ,
+});
 export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'esp32-c3': C3,
   'esp32-c3-supermini': C3,
   // Classic ESP32: engine board `esp32` is the bare esp32dev. GPIO 34..39 are input-only; 20, 24, 28..31 do not exist; 6..11 are the SPI flash pins and are never driven by the app.
-  'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, chip: 'esp32', chipId: 0, bootloaderOffset: 0x1000, image: 'merged', outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
-  // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are the SPI0/1 flash and PSRAM lines (datasheet GPIO priority 4) and are left out of the outputs; 33..37 are only taken in octal SPI mode and stay (UNVERIFIED for octal-PSRAM variants).
+  'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, psramMbChoices: [0], chip: 'esp32', chipId: 0, bootloaderOffset: 0x1000, image: 'merged', outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
+  // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are the SPI0/1 flash and PSRAM lines (datasheet GPIO priority 4) and are left out of the outputs. 35..37 are taken in 8-line (octal) SPI mode and each row that carries octal PSRAM leaves them out. 33/34 are not offered either: this board's own card lists no such pins (a quad-PSRAM devkit does drive them, ledger s3-devkit-gpio33-34-refused).
   // ESP32-S3: flash 8 MB, from this board's own catalog entry (esp32-s3 flashKb 8192, the N8/N8R2 module), not every DevKitC-1 variant; the built S3 sample is an 8 MB image.
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
-  'esp32-s3': { engineBoard: 'none', flashMb: 8, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(33, 48)], inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ },
+  // ESP32-S3 rows, one per board kind. The PSRAM size comes from the board's own card first (psramKb); psramMb here is the
+  // fallback for a card that states none, and psramMbChoices is what the worker accepts (0 = the sdkconfig box unticked).
+  // Pins are that board's own drivable GPIOs, not the generic S3 set: a pin the module cannot drive is not offered.
+  'esp32-s3': s3Row(8, 8, [...range(0, 21), ...range(35, 48)]),
+  // N16R8: the octal part owns GPIO33-37 (this repo's S3 comment above says so, and the board card marks 35/36/37 reserved),
+  // and the card lists no 33/34 pin at all, so the row is exactly the card minus the reserved three - the same as the CAM row.
+  'esp32-s3-n16r8': s3Row(16, 8, [...range(0, 21), ...range(38, 48)]),
+  // S3-CAM N16R8: the same module with the camera on 4/5/6/7/8/9/10/11/12/13/15/16/17/18 and the microSD on 38/39/40, all
+  // usable as GPIO when the camera and card are off, so they stay drivable; 35/36/37 are the octal part's.
+  'esp32-s3-cam-n16r8': s3Row(16, 8, [...range(0, 21), ...range(38, 48)]),
+  'xiao-esp32-s3': s3Row(8, 8, [1, 2, 3, 4, 5, 6, 7, 8, 9, 43, 44]),
+  'metro-esp32-s3': s3Row(16, 8, [...range(1, 18), 21, 39, 40, 41, 42, 45, 47, 48]),
+  'arduino-nano-esp32': s3Row(16, 8, [...range(1, 14), 17, 18, 21, 38, 43, 44, 47, 48]),
 });
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;

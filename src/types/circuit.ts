@@ -310,6 +310,8 @@ export interface BoardDefinition {
   clockMhz: number;
   flashKb: number;
   ramKb: number;
+  /** PSRAM on this board's module, in KB, from its own spec card (2048 = 2 MB, 8192 = 8 MB). Undefined when the card does not state one: the engine kind's row is then the fallback. */
+  psramKb?: number;
   operatingVoltage: number;
   fiveVoltTolerantDefault: boolean;
   width: number;

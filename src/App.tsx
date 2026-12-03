@@ -25,6 +25,7 @@ import {
   HardDrive,
   Package,
   Plus,
+  Hammer,
   Save,
   Share2,
   ShieldCheck,
@@ -90,6 +91,7 @@ import { DatasheetModal } from './components/DatasheetModal';
 import { ComponentStudioModal } from './components/ComponentStudioModal';
 import { HexUploadModal } from './components/HexUploadModal';
 import { SdkConfigModal } from './components/SdkConfigModal';
+import { IdfBuildModal } from './components/IdfBuildModal';
 import { ExtrasShowcaseModal } from './components/ExtrasShowcaseModal';
 import { SiteHeader, type SiteRoute, type UiLang } from './components/SiteHeader';
 import { EditorMenuBar, type EditorLayoutMode } from './components/EditorMenuBar';
@@ -327,6 +329,7 @@ export function App() {
   } | null>(null);
   const [hexModalBoardId, setHexModalBoardId] = useState<string | null>(null);
   const [sdkModalBoardId, setSdkModalBoardId] = useState<string | null>(null);
+  const [idfModalBoardId, setIdfModalBoardId] = useState<string | null>(null);
   const [showExtrasModal, setShowExtrasModal] = useState(false);
 
   // Simulation & Recorder State
@@ -1519,6 +1522,11 @@ export function App() {
                               <Sliders size={11} /> sdkconfig
                             </button>
                           )}
+                          {isEspBoard(activeBoardDef) && activeBoard.languageMode === 'espidf' && projectLink?.type === 'repo' && (
+                            <button className="btn btn-sm" title="Build this project with the ESP-IDF you installed. Asks before it runs." onClick={() => setIdfModalBoardId(activeBoard.id)}>
+                              <Hammer size={11} /> Build (ESP-IDF)
+                            </button>
+                          )}
                           <button className="btn btn-sm btn-primary" onClick={() => setHexModalBoardId(activeBoard.id)}>
                             <Upload size={11} /> .HEX
                           </button>
@@ -2404,6 +2412,18 @@ export function App() {
         />
       )}
 
+      {idfModalBoardId && projectLink?.type === 'repo' && (() => {
+        const b = project.boards.find((x) => x.id === idfModalBoardId);
+        if (!b) return null;
+        return (
+          <IdfBuildModal
+            folder={projectLink.folder}
+            boardDef={getBoardDefinition(b.boardKind, customBoards, b.revision)}
+            onLoad={(info) => handleFlashFirmware(b.id, info)}
+            onClose={() => setIdfModalBoardId(null)}
+          />
+        );
+      })()}
       {sdkModalBoardId && (
         <SdkConfigModal
           board={project.boards.find((b) => b.id === sdkModalBoardId) ?? activeBoard!}

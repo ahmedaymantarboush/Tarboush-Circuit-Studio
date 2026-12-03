@@ -442,3 +442,64 @@ function findAppBin(projectDir) {
   }
   return null;
 }
+
+// ---- built image for the firmware upload path ------------------------------
+
+export const MAX_MERGED_BYTES = 16 * 1024 * 1024;
+const MAX_PART_BYTES = 16 * 1024 * 1024;
+
+/**
+ * The flash image a finished `idf.py build` produced, merged the way esptool's merge_bin lays it out: every file in
+ * build/flasher_args.json "flash_files" is written at its flash offset into one buffer that is 0xFF everywhere else.
+ * (Written from the ESP-IDF build docs: flasher_args.json maps flash offsets to files relative to build/.)
+ * Read-only: it reads files and runs nothing. Every file must be a regular file inside the project's build folder.
+ * A project without a build, or with a flasher_args.json it cannot read, gets a plain error, never a guess.
+ * @returns {{ fileName: string, bytes: Buffer, parts: { offset: number, file: string, size: number }[] }}
+ */
+export function readBuiltImage(projectsDir, folder) {
+  const projectDir = resolveProjectDir(projectsDir, folder);
+  const buildDir = path.join(projectDir, 'build');
+  const argsFile = path.join(buildDir, 'flasher_args.json');
+  let spec;
+  try {
+    const realBuild = fs.realpathSync(buildDir);
+    if (!inside(projectDir, realBuild)) throw new Error('outside');
+    if (!isFile(argsFile) || !inside(realBuild, fs.realpathSync(argsFile))) throw new Error('missing');
+    if (fs.statSync(argsFile).size > 256 * 1024) throw new Error('large');
+    spec = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
+  } catch {
+    throw new IdfError('no-build', 'No finished build found in this project (build/flasher_args.json is missing or unreadable). Run Build first.');
+  }
+  const files = spec && typeof spec === 'object' ? spec.flash_files : null;
+  if (!files || typeof files !== 'object' || Array.isArray(files)) throw new IdfError('bad-build', 'build/flasher_args.json has no flash_files list.');
+  const realBuild = fs.realpathSync(buildDir);
+  const parts = [];
+  for (const [off, rel] of Object.entries(files)) {
+    if (!/^0x[0-9a-fA-F]{1,8}$/.test(off) || typeof rel !== 'string' || rel === '' || rel.includes('\0') || path.isAbsolute(rel)) {
+      throw new IdfError('bad-build', 'build/flasher_args.json lists an entry this app will not read.');
+    }
+    const p = path.join(realBuild, rel);
+    let real;
+    try {
+      real = fs.realpathSync(p);
+    } catch {
+      throw new IdfError('bad-build', `A file listed in flasher_args.json is missing: ${rel}. Run Build again.`);
+    }
+    if (!inside(realBuild, real) || !isFile(real)) throw new IdfError('bad-build', `A file listed in flasher_args.json is outside the build folder or not a file: ${rel}.`);
+    const size = fs.statSync(real).size;
+    if (size === 0 || size > MAX_PART_BYTES) throw new IdfError('bad-build', `A file listed in flasher_args.json is empty or too large: ${rel}.`);
+    parts.push({ offset: parseInt(off, 16), file: rel, size, real });
+  }
+  if (parts.length === 0) throw new IdfError('bad-build', 'build/flasher_args.json lists no files.');
+  parts.sort((a, b) => a.offset - b.offset);
+  for (let i = 1; i < parts.length; i++) {
+    if (parts[i].offset < parts[i - 1].offset + parts[i - 1].size) throw new IdfError('bad-build', `Two files in flasher_args.json overlap (${parts[i - 1].file} and ${parts[i].file}).`);
+  }
+  const last = parts[parts.length - 1];
+  const total = last.offset + last.size;
+  if (total > MAX_MERGED_BYTES) throw new IdfError('bad-build', `The merged image would be ${total} bytes, over the ${MAX_MERGED_BYTES} byte limit.`);
+  const bytes = Buffer.alloc(total, 0xff);
+  for (const p of parts) fs.readFileSync(p.real).copy(bytes, p.offset);
+  const name = typeof spec.extra_esptool_args?.chip === 'string' ? `${path.basename(projectDir)}-${spec.extra_esptool_args.chip}` : path.basename(projectDir);
+  return { fileName: `${name}-merged.bin`, bytes, parts: parts.map(({ offset, file, size }) => ({ offset, file, size })) };
+}
