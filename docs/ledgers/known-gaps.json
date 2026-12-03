@@ -5,13 +5,14 @@
     {
       "id": "mcu-uart-no-pad-edges",
       "area": "mcu-emulation",
-      "summary": "esp32sim models the console UART per byte: real S3 and classic hello_world produce no edges on the UART TX pad, so a UART wired to another part gets no waveform. Edge synthesis and decode primitives now exist in the spike (spikes/esp32sim/pins/uartPad.mjs, from bytes, not captured from silicon).",
+      "summary": "esp32sim models the console UART per byte, so a UART wired to another part got no waveform. Closed: the worker frames console text on the chip U0TXD pad (a board default), uartRoute.ts decodes those pad edges back to bytes and delivers them to the uart-device parts whose RX pin is on that pad net, and a real-WASM test proves the classic hello console comes out of the pad and reaches a wired NEO-6M. Edges are synthesized from bytes, not captured from silicon.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/pins/uartPad.mjs",
-      "nextStep": "Worker path landed on p0/xtensa-uart-pad-v1: Esp32Runner.sendUart/takeUartPadEdges, the worker frames console UART0 chunks onto a configured TX pad, and AsyncEsp32Runner validates and forwards the edges. Nothing sets uartTxPin/uartBaud yet (workerPool never passes them; routing the edges to the 6 uart parts is the next slice). The baud is caller-supplied (300..4000000), frames default to 8N1, console text above 0x7f is UTF-8 re-encoded, and the default U0TXD pads per board are unverified. Still open: app-side part routing, default pads, a real-WASM test.",
-      "added": "2026-11-25"
+      "evidence": "docs/notes/xtensa-peripheral-map.md",
+      "nextStep": "None for this gap. Follow-ups live in xtensa-bus-parts-no-answer: a part's own answer (its TX back to the MCU RX) needs part models, the per-module supply minimum is not modelled (a 1.7 V floor stands in), and the firmware's configured console baud is not readable from the engine (the worker frames at 115200 unless the caller supplies another).",
+      "added": "2026-11-25",
+      "closedReason": "App-side routing landed (uartRoute.ts + the worker pool default pad): the console UART is framed on the chip U0TXD pad (S3 GPIO43, C3 GPIO21, classic GPIO1, from the board pin tables), the edges are decoded with a stream cut only at an idle-high gap and delivered to the uart-device parts on that pad net, bounded per drain and per inbox with the loss counted. Proven on the real engine: 2935 classic hello console bytes -> 17022 pad edges on GPIO1 -> decoded back identical -> a NEO-6M wired to that pad holds the text. Tests: src/__tests__/esp32simUartRoute.test.ts, esp32simUartPadDefaults.test.ts, esp32simAsync.test.ts, esp32simUartEngineStep.test.ts and esp32simUartPadWasm.test.ts (that last one needs ESP32SIM_DIR and the engine build, so a shard without them skips it). Not covered: a part answering, the per-module supply minimum, the firmware baud (not readable)."
     },
     {
       "id": "mcu-busy-wait-speed",
@@ -83,13 +84,14 @@
     {
       "id": "mcu-no-xtensa-compiler",
       "area": "mcu-emulation",
-      "summary": "No Xtensa toolchain in our environment: only the C3 has compiled-from-source firmware in the gate; S3 and classic pins are checked with the shipped IDF hello_world.",
+      "summary": "Closed 2026-12-03. It said there was no Xtensa toolchain in our environment, that only the C3 had compiled-from-source firmware in the gate, and that the S3 and classic pins were checked with the shipped IDF hello_world. The first two are no longer true: the fetched xtensa-esp-elf toolchain (docs/notes/xtensa-toolchain-fetch.md, merged to develop at fb20a961) compiles firmware/blink, and that image runs on both chips. What is still true is narrower and stays here so it is not lost: the pins-to-solver checks (src/__tests__/esp32simXtensaPins.test.ts) still run on deterministic fakes and boot no firmware, the shipped IDF hello_world is still what the sample tests use, and the blink test needs ESP32SIM_DIR and the toolchain and skips loudly without them - so on a machine that has neither, the S3 and classic firmware is still not compiled in the gate. A compiler inside the app's own build dialog is the plan's separate job B and is not claimed.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/rust-blink-check.mjs",
-      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic. Conditions from the Security ruling of 2026-12-03, confirmed: download to our build environment only; official Espressif artifacts only (xtensa-esp-elf releases or dl.espressif.com), no mirrors or distro packages; exact version pinned and the SHA-256 of the archive recorded in docs/ledgers/sources.json, checked against the publisher checksum and the downloaded bytes before extraction (mismatch: stop and delete); no curl-pipe-sh installers; extraction rejects absolute paths, .. and escaping symlinks; unprivileged, cache dir outside the repo; compile with no network and only our sources; the toolchain is never shipped in the desktop app or any artifact; a compiled blink blob may be committed only with its source, build command and hash. This does not extend to a user's machine. Security reviews the branch that adds the fetch script. This text is a copy, not a source of approval: the authority is Security's written message of 2026-12-03, grounded in the owner's 2026-12-02 06:10 message for the download rule. Nobody may cite this ledger text as an approval.",
-      "added": "2026-11-25"
+      "evidence": "docs/notes/xtensa-blink.md",
+      "nextStep": "Nothing left for the firmware side. A compiler inside the app's build dialog stays a separate decision (docs/notes/xtensa-real-firmware-plan.md, S6).",
+      "added": "2026-11-25",
+      "closedReason": "Closed on the firmware side. The fetched xtensa-esp-elf toolchain (docs/notes/xtensa-toolchain-fetch.md, branch p0/xtensa-toolchain-fetch-v1 merged to develop at fb20a961) compiles firmware/blink, and that image boots and blinks on both chips with measured pad edges: the ESP32-S3 through the engine's direct app boot AND through its own mask ROM from flash 0x0 (both paths agree cycle for cycle: 200064, 199936, 200064, 199936), the classic ESP32 through the mask ROM out of the bootloader slot (1,200,006 cycles, which is the separate classic timing defect, mcu-classic-ccount-timing-factor). The regression test is src/__tests__/xtensaBlinkFirmware.test.ts. Wiring a compiler into the app's own build dialog is the plan's separate job B and is not claimed here. The measurement was made on a host with the pinned engine and the fetched toolchain; that test skips (loudly, never quietly) without either, and there is no CI, so a gate run on a host that has neither does not prove this closure. The install-integrity and macro-validation tests are ungated and do run everywhere."
     },
     {
       "id": "mcu-electron-worker-shim-untested",
@@ -128,12 +130,12 @@
     {
       "id": "security-electron-checklist-open",
       "area": "security",
-      "summary": "Electron hardening left open in the desktop app: (1) Electron currency: the exact pin was bumped from 45.5.0 to 45.6.0 (the registry latest on 2026-12-03, checked with npm view; no caret, desktop/package-lock.json regenerated, desktop:smoke ok on Linux headless with ELECTRON_NO_SANDBOX, and scripts/electron-media-harness.cjs HARNESS PASSED with all 9 PASS lines on 45.6.0; Windows and macOS not run, which is a labelled gap for a patch-level bump within major 45). Electron supports only the newest minor of its three newest majors, so this stays a recheck at each release, not closed; (2) no Electron fuses are flipped anywhere (nothing in desktop/ or its build config). Done and no longer open: the session permission handler (desktop/security.cjs hardenSession sets both the request and the check handler with an app-origin allowlist, media needs one kind plus a single-use consent, everything else is denied; main.cjs also sets contextIsolation, sandbox, no nodeIntegration, webSecurity, no insecure content, and locks will-navigate, will-redirect, webview and window.open). That covers session.defaultSession only, so any future partition needs the same call. Source for the open and done items: Security review of 2026-12-03 against develop 1775a179, checked here against desktop/security.cjs, desktop/main.cjs, desktop/package.json and npm view.",
+      "summary": "Electron hardening left open in the desktop app: (1) Electron currency: the exact pin was bumped from 45.5.0 to 45.6.0 (the registry latest on 2026-12-03, checked with npm view; no caret, desktop/package-lock.json regenerated, desktop:smoke ok on Linux headless with ELECTRON_NO_SANDBOX, and scripts/electron-media-harness.cjs HARNESS PASSED with all 9 PASS lines on 45.6.0; Windows and macOS not run, which is a labelled gap for a patch-level bump within major 45). Electron supports only the newest minor of its three newest majors, so this stays a recheck at each release, not closed; (2) Fuses flipped in afterPack and verified on a Linux packed build and on a stock binary copy (Security review 2026-12-03, 096d632). OPEN: EnableEmbeddedAsarIntegrityValidation is inert on Linux (electron-builder 25.1.8 writes digests for macOS and Windows only) and unproven on macOS and Windows. Close when packed macOS and Windows builds start with fuses on, check-fuses is ok after final signing, digests are present, and a one-byte change to app.asar makes each refuse to launch. No distributed build until then. The file:// fallback was tested with GrantFileProtocolExtraPrivileges off for page load only (Linux, no click-through). Done and no longer open: the session permission handler (desktop/security.cjs hardenSession sets both the request and the check handler with an app-origin allowlist, media needs one kind plus a single-use consent, everything else is denied; main.cjs also sets contextIsolation, sandbox, no nodeIntegration, webSecurity, no insecure content, and locks will-navigate, will-redirect, webview and window.open). That covers session.defaultSession only, so any future partition needs the same call. Source for the open and done items: Security review of 2026-12-03 against develop 1775a179, checked here against desktop/security.cjs, desktop/main.cjs, desktop/package.json and npm view.",
       "severity": "medium",
       "status": "open",
       "owner": "security",
       "evidence": "desktop/security.cjs",
-      "nextStep": "Recheck the Electron version at each release (bump the exact pin, regenerate the lock, rerun desktop:smoke). Before any distributed build set these fuses: RunAsNode off, EnableNodeOptionsEnvironmentVariable off, EnableNodeCliInspectArguments off, EnableCookieEncryption on, EnableEmbeddedAsarIntegrityValidation on, OnlyLoadAppFromAsar on (check the extraResources layout still works), GrantFileProtocolExtraPrivileges off (test the file:// fallback first). Flip fuses BEFORE the ad-hoc signing in adhocSign.cjs (afterPack) or the macOS signature breaks. Add a test that reads the fuse wire state of the packed binary; keep this row open until that test exists.",
+      "nextStep": "Recheck the Electron version at each release (bump the exact pin, regenerate the lock, rerun desktop:smoke, electronFuses.test.ts and scripts/check-fuses.mjs). Keep this row OPEN until all four hold: (1) a packed macOS (arm64 and x64) and a packed Windows build each start with the fuses on, and check-fuses reports ok on each binary run after final signing (scripts/dist.mjs runs it on the finished unpacked output for the target; afterPack.cjs also checks before signing); (2) the asar integrity digests exist, and how that was checked is recorded (macOS Info.plist ElectronAsarIntegrity, Windows exe integrity resource); (3) a negative test on both: one changed byte in app.asar makes the app refuse to launch; (4) electronFuses.test.ts and check-fuses re-run after the 45.6.0 pin merge (done on the merge of this branch, Linux only). A Linux run does not close this row. No distributed build until then. Fuses are flipped BEFORE adhocSign in afterPack.cjs or the macOS signature breaks. Running macOS and Windows packaging is the owner's call.",
       "added": "2026-11-25"
     },
     {
@@ -1162,23 +1164,24 @@
     {
       "id": "fw-mpy-inner-def-stored-never-called-silent",
       "area": "firmware",
-      "summary": "A MicroPython inner def with no parameter that is stored but never called (`def f(): def g(): return 5; t = (g, 2); return 1`, or `def h(): return [g]` unused) makes f() print 5 where python3 prints 1, with no notice. Present on develop before the map note; not changed by it (src/__tests__/mpyNestedValue.test.ts runs both shapes and checks only that no note is added).",
+      "summary": "Closed: a MicroPython inner def with no parameter that is stored but never called (`def f(): def g(): return 5; t = (g, 2); return 1`, the same with `v = g`, or `def h(): return [g]` never called) printed 5 where python3 prints 1, silently, because the def statement ran its body where it stood. The def is now lifted whenever every use of its name is one the lift carries, so f() prints 1 and the def-as-value note does not fire. A tuple that holds the function still carries the tuple-modelling note (tuples are not modelled), and one that is then read or returned (`t[1]`, `return (g, 2)`, `len(t)`) reads 0 with that note, as any tuple does (src/__tests__/mpyInnerDefValue.test.ts, python3-checked).",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Find why the unlifted inner def's value leaks into the return, with python3-checked tests.",
-      "added": "2026-11-30"
+      "nextStep": "None.",
+      "added": "2026-11-30",
+      "closedReason": "Fixed on p0/mpy-inner-def-value-r3 (ad88a6b7, b302a55c, 9b527497): an inner def used as a value is lifted; a name the outer body rebinds is the function up to the rebinding line; a sibling's own local of that name is skipped instead of bailing on the whole def."
     },
     {
       "id": "fw-mpy-inner-def-value-in-print-if-for-silent",
       "area": "firmware",
-      "summary": "A MicroPython inner def with no parameter used as a value in `print(g)`, `if g:`, `for fn in [g]:` or `sorted([3, 1, 2], key=g)` inside the def around it prints 5 (the def's own return value) with no notice, because the def is not lifted and its body runs in place where it is defined (`def f(): def g(): return 5; print(g); return 1` prints 5, python3 prints the function then 1). Probed on develop b9dc2488; python3 gives the function, 2 for the `if`, and 5 then 1 for the `for`, and a TypeError for the sorted key.",
-      "severity": "high",
+      "summary": "A MicroPython inner def with no parameter used as a value inside the def around it is now lifted, so its body no longer runs where it stands. Probed against python3 (src/__tests__/mpyInnerDefValue.test.ts): `if g:` matches python3 (a function object is always true, so the condition becomes 1); a name only stored in a list or an alias that is never called gives python3's value; a name the outer body rebinds is the function up to the rebinding line and the plain variable after it, as python3 has it; a sibling's own local of that name is left as its own variable. Still different from python3, and noted: `print(g)`, or a print before a rebinding, prints 0 then 1 where python3 prints `<function f.<locals>.g at 0x...>` then 1, with the note that printing a function object is not modelled and python3 prints a function; the rest of the program matches. Still on the old path and loud: `for fn in [g]`, `str(g)` and `sorted(..., key=g)` carry the 'a def inside a def that is used as a value' note. Still on the old path and silent, right only by accident: an alias that is called (`k = g; k()`), a ternary alias (`x = g if True else None; x()`) and a list-index call (`l = [g]; l[0]()`); the alias shape is pinned in the same test file. Two pre-existing shapes are unchanged by this branch and are loud, which is the only reason they are acceptable: a sibling def that calls `g` and then assigns `g` in the same body (reads 0 with the note that the call did nothing, where python3 raises UnboundLocalError), and a tuple that holds the function and is then read or returned (0 with the tuple-modelling note).",
+      "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Hoist an unlifted inner def as its own function and pass it the outer variables it reads (the same redesign as the stored-never-called row), with python3-checked tests.",
+      "nextStep": "Model a function value through a plain name, a ternary and a list index, so the three shapes that are right only by accident can be lifted too, and give the for/str/sorted shapes a real value instead of the note.",
       "added": "2026-11-30"
     },
     {
@@ -1255,7 +1258,7 @@
       "status": "open",
       "owner": "simulation",
       "evidence": "docs/notes/s3-guest-clock.md",
-      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused.",
+      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused. This is the prerequisite for the classic CCOUNT timing fix (mcu-classic-ccount-timing-factor) and is sequenced first, in one pass, because both changes land in the engine's step loop and doing them separately would re-baseline classic timing twice. The rate threads through six chips today - esp32 (classic), esp32s3, esp32c3, esp32c6, esp32p4 (both revisions) and esp32s31 - at 193 references counted when the upstream branch was prepared. Chosen route for the classic part, when the pass runs: charge CCOUNT the same per-instruction cycles the model charges, not one cycle for simple instructions, so CCOUNT and the model agree instead of leaving a second documented gap. Re-measured after the pass, slice by slice: the PWM pad slice (p0/pwm-pad-servo-v1), the UART pad-edge slice (p0/mcu-uart-pad-edges-v1), ADC sample timing, and the classic blink (1,200,006 cycles for a 200,000-tick half period today, docs/notes/xtensa-blink.md), whose pinning test is deleted when the fix lands. Which measurements need real silicon is a separate track, decided at the start of the pass.",
       "added": "2026-12-02"
     },
     {
@@ -1283,12 +1286,12 @@
     {
       "id": "fw-mpy-for-over-list-literal-skips-body-loud",
       "area": "firmware",
-      "summary": "A MicroPython `for` over a list or tuple literal skips its body and gives wrong values, loudly (a Sim notice follows). Reproduced here on develop 1775a179 on the S3 MicroPython path: `t = 0` then `for v in [1, 2]: t += v` then `print(t)` prints 0 (python3: 3) with the notice 'Python limit() could not run'; `for v in [1, 2]: print(v)` prints one 0 (python3: 1 then 2); `for v in (1, 2): t += 6 // v` prints 0 (python3: 9) with ZeroDivisionError and 'in() is not implemented' notices. Controls that match python3: `for v in range(1, 3)` with 6 // v gives 9. Found by QA; QA ranked it high because a for over a list is extremely common in beginner code and the value is wrong whenever the notice is missed. Only S3 MicroPython was run; classic ESP32 and CircuitPython are UNVERIFIED. Related and now closed on 1775a179: after an earlier Sim notice, a try/except stopped catching errors (QA: gc.collect() then try: 1//0 except ZeroDivisionError printed '0' with a notice on p0/mpy-uncaught-halt-r3 a52953a; it prints 'caught' like python3 on 1775a179, and the IndexError variant too). The finally/continue accumulation case (python3 309; develop 'None', r3 '100') was traced by QA to this for-over-list bug, not to try/finally.",
+      "summary": "FIXED for list and tuple literals (p0/mpy-for-list-literal-r3 2fd87a4c, merged to develop): a MicroPython `for` over a list or tuple literal now runs its body and matches python3 on the repros below, verified on esp32-s3, esp32-devkit-v1 and rp2040-pico (src/__tests__/mpyForLiteral.test.ts; QA ran the survivor mutants and both are killed). The finally/continue accumulation case now prints 309 like python3 (it printed 100 on base); source: QA's 44-program probe against python3 on this fix, as relayed to the lead, the QA report is the evidence. Arduino/C mode is untouched and unverified. A comprehension or generator in the iterable still gives a loud Sim notice and a wrong result. Original finding, kept for history: A MicroPython `for` over a list or tuple literal skips its body and gives wrong values, loudly (a Sim notice follows). Reproduced here on develop 1775a179 on the S3 MicroPython path: `t = 0` then `for v in [1, 2]: t += v` then `print(t)` prints 0 (python3: 3) with the notice 'Python limit() could not run'; `for v in [1, 2]: print(v)` prints one 0 (python3: 1 then 2); `for v in (1, 2): t += 6 // v` prints 0 (python3: 9) with ZeroDivisionError and 'in() is not implemented' notices. Controls that match python3: `for v in range(1, 3)` with 6 // v gives 9. Found by QA; QA ranked it high because a for over a list is extremely common in beginner code and the value is wrong whenever the notice is missed. Only S3 MicroPython was run; classic ESP32 and CircuitPython are UNVERIFIED. Related and now closed on 1775a179: after an earlier Sim notice, a try/except stopped catching errors (QA: gc.collect() then try: 1//0 except ZeroDivisionError printed '0' with a notice on p0/mpy-uncaught-halt-r3 a52953a; it prints 'caught' like python3 on 1775a179, and the IndexError variant too). The finally/continue accumulation case (python3 309; develop 'None', r3 '100') was traced by QA to this for-over-list bug, not to try/finally.",
       "severity": "high",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/xtensa-real-firmware-plan.md",
-      "nextStep": "Fix the for-over-literal-list/tuple lowering with python3-checked tests that fail first (the three repros above and the range control); then re-run the finally/continue accumulation case (python3 309) and check classic ESP32 and CircuitPython. The sim team is on it.",
+      "nextStep": "Check CircuitPython, a separate runtime that was not covered by this fix. The list and tuple literal fix and the finally/continue recheck are done.",
       "added": "2026-12-03"
     },
     {
@@ -1300,6 +1303,106 @@
       "owner": "security",
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Before activation: allow port 443 plus a short opt-in list, strip or allowlist response headers, check the lazy require under the bundle path. Activation, any import of the bridge into a build and the setMode flip each need Security's written approval of that specific sha; this row is a copy of Security's notes, not an approval.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-ui-english-only",
+      "area": "ui",
+      "summary": "The ESP-IDF Build dialog and Toolchain section are English only, like the sibling Toolchain and sdkconfig modals; the app has 3 UI languages.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Translate all three modals together.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-real-run-unverified",
+      "area": "ui",
+      "summary": "The ESP-IDF build path is tested with a stub idf.py only. No real ESP-IDF run was done. Also untested: a race between the realpath check and the final file read in readBuiltImage (POST /idf/image); it would need local write access to the project folder, and the read is size-capped so the worst case is wrong bytes (QA, 2026-12-03). Mutation proof for the absolute-path refusal in readBuiltImage: src/__tests__/idfImage.test.ts 'refuses an absolute entry with the will-not-read text' fails when the path.isAbsolute(rel) check on the flasher_args entry is removed (the entry '/app.bin' then resolves to build/app.bin and loads), checked 2026-12-03; it passes with the check in place.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Run once on a machine with ESP-IDF installed and record the result.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-build-repo-linked-only",
+      "area": "ui",
+      "summary": "Only repo-linked projects can build with ESP-IDF; the Build button is hidden otherwise.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Decide if non-repo projects need a path.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-path-runs-export",
+      "area": "ui",
+      "summary": "Setting the ESP-IDF folder runs its export script once to read the version, so a folder the user does not trust must not be set. The screen says so.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Keep the warning; consider a version read that does not run a script.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-classic-ccount-timing-factor",
+      "area": "mcu-emulation",
+      "summary": "A defect in the classic ESP32 model, not a characteristic of emulation: it charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so every CCOUNT-timed loop on the classic runs at roughly a sixth of its intended rate in emulated time. Exact and repeatable, unmeasured against silicon: the register-level blink asked for a 200,000-tick half period and its pad edges came 1,200,006 cycles apart, four times, identical, while the same firmware on the ESP32-S3 produced 200,064 and 199,936. Classic timing is therefore not representative, no rate is claimed for the classic (1 Hz included), and a test pins the current relation so a fix has to flip it on purpose.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/xtensa-blink.md",
+      "nextStep": "Fix it in one of two ways, both in the engine's step loop and both re-baselining classic timing: charge CCOUNT the same per-instruction cycles the model charges (physically right, but every classic expectation moves: PWM, UART bit timing, ADC sample timing and the pin slices already landed), or charge one cycle for simple instructions so CCOUNT and the model agree on the common path (smaller blast radius, overlaps the settable engine rate work). Either way, measure against silicon before any classic rate is claimed, and delete the pinning test when the fix lands.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-psram-not-simulated",
+      "area": "mcu-emulation",
+      "summary": "The engine path had no PSRAM on any chip, and the sdkconfig option that claimed otherwise was inert. psramEnabled had no consumer: its only references were the checkbox (src/components/SdkConfigModal.tsx), the field on EspSdkConfig (src/types/circuit.ts) and the default (src/catalog/mcuCatalog.ts, true for every board whose kind contains 's3' or 'cam'). The engine's PSRAM size came from the static kind tuple instead - src/simulation/esp32sim/engineKinds.ts had psramMb 0 for esp32-s3, for esp32-devkit-v1 and for the C3 - and the worker refused any size that differed from the row (src/simulation/esp32sim/workerEntry.ts). A project that needed PSRAM therefore behaved as if the memory was not there, and nothing named the option.",
+      "severity": "high",
+      "status": "closed",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "None: wired and measured. What is still not modelled is psram-partially-modelled.",
+      "added": "2026-12-03",
+      "closedReason": "The S3 kind now carries psramMb 8 (the N16R8 module's 8 MB octal part) and the sdkconfig checkbox reaches the engine: src/simulation/esp32sim/workerPool.ts sends psramMb 0 when a saved project has psramEnabled false, workerEntry.ts accepts the row's size or that explicit 0 for a kind whose row has PSRAM, and asyncRunner.ts carries it. Measured on the pinned engine with the fetched toolchain (Linux, generic model, not silicon): with 8 MB and MMU entry 0 = 0x8000 the word written to 0x3C000000 read back (gpio2 high); with no MMU entry the store itself did not return and the word did not read back (gpio2 low, gpio4 low); with psramMb 0 and the same entry the same (gpio2 low, gpio4 low). What the engine still does not model is in psram-partially-modelled."
+    },
+    {
+      "id": "psram-partially-modelled",
+      "area": "mcu-emulation",
+      "summary": "PSRAM on the ESP32-S3 is a size, not the part. The engine answers in the cache window at 0x3C000000 once firmware maps an MMU entry (measured), the size is per board from its own card, and every S3 board kind in the catalog has its own engine row with its own drivable pins. Three things are still missing, worst first: an unmapped access faults at the bus (Fault::Unmapped) and takes the architectural load/store exception, but nothing surfaces it - the run carries on with no stop and no message, so a board that hit an unmapped PSRAM window looks idle where silicon's cache error is visible in the monitor; octal and quad are indistinguishable because PSRAM over the SPI peripheral (the commands a driver uses to configure the part) is not simulated; and the classic ESP32 and C3 rows keep psramMb 0, so the checkbox stays inert on them even though it defaults on for cam boards (and a board kind with no engine row at all runs the built-in executor: esp32-cam-s2-no-rom-kind).",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "Surface the load/store exception an unmapped access already takes (a serial line naming the address and cause, then stop the board), measure the SPI peripheral path before claiming driver-level PSRAM init works, and give the classic WROVER-style boards their own psramMb if they are to run with PSRAM.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "s3-cam-pins-shared-with-camera",
+      "area": "mcu-emulation",
+      "summary": "The S3-CAM board kind has one pin list for the board with the camera off. The camera's data and control pins (GPIO4-18 on this board) stay drivable because they are ordinary GPIO when the camera is off, so a project that turns the camera on and then drives one of those pins still works in the app and is dead on the board, where the camera owns the pin.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "Make the pin set follow the project's camera state: while the camera is enabled on an S3-CAM board, refuse a drive on the sensor's pins the way the sensor map already knows them.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "s3-devkit-gpio33-34-refused",
+      "area": "mcu-emulation",
+      "summary": "The plain esp32-s3 (DevKitC-1 N8) row does not offer GPIO33 or GPIO34, because this board's own catalog card lists no such pins. A quad-PSRAM S3 devkit really can drive them, so a sketch that drives GPIO33 works on the board and is refused here with a pin the row does not offer. The row errs toward refusing a valid pin rather than accepting an impossible one, which is the right direction, but it is still a wrong answer for that hardware.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "The board card is what has to change, not the row: add GPIO33/34 to the esp32-s3 card's pin list with their real notes, then the row follows the card through the equality test. Do not put the pins back in the row on their own.",
       "added": "2026-12-03"
     },
     {

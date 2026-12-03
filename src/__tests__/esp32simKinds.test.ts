@@ -2,11 +2,12 @@
 // Per-kind tuple (docs/notes/xtensa-s2-design.md 5.1/5.2): the worker takes `kind` and derives everything else; inconsistent
 // tuples sent straight to the worker are refused and never reach the engine.
 import { describe, expect, it } from 'vitest';
-import { installEsp32simWorker } from '../simulation/esp32sim/workerEntry';
+import { checkMessage, installEsp32simWorker } from '../simulation/esp32sim/workerEntry';
 import { KIND_TUPLES, appHeaderError, pinsAllowed, tupleFor } from '../simulation/esp32sim/engineKinds';
 import { chooseEsp32Engine, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import { createWorkerRunnerFactory, WorkerSlots } from '../simulation/esp32sim/workerPool';
 import type { WorkerMsgOut } from '../simulation/esp32sim/workerCore';
+import { MCU_CATALOG, getDefaultSdkConfig } from '../catalog/mcuCatalog';
 
 const WASM = new Uint8Array([0, 97, 115, 109]);
 import { appImg } from './helpers/espImage';
@@ -28,7 +29,7 @@ const errs = (p: WorkerMsgOut[]) => p.filter((m) => m.t === 'error') as Array<{ 
 
 describe('tuple table', () => {
   it('has rows for C3, classic and S3 and nothing for names the engine rejects', () => {
-    expect(Object.keys(KIND_TUPLES).sort()).toEqual(['esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3']);
+    expect(Object.keys(KIND_TUPLES).sort()).toEqual(['arduino-nano-esp32', 'esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3', 'esp32-s3-cam-n16r8', 'esp32-s3-n16r8', 'metro-esp32-s3', 'xiao-esp32-s3']);
     expect(KIND_TUPLES['esp32-s3'].engineBoard).toBe('none'); // 'esp32s3' makes esp32sim_new return 0
     expect(KIND_TUPLES['esp32-devkit-v1'].engineBoard).toBe('esp32');
     expect(tupleFor('__proto__')).toBeNull(); expect(tupleFor('constructor')).toBeNull(); expect(tupleFor(5)).toBeNull();
@@ -40,10 +41,11 @@ describe('tuple table', () => {
     expect(pinsAllowed(c, [2, 4, 33], [34])).toBe(true);
     expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [48], [0])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [49], [])).toBe(false);
     for (const p of [22, 23, 24, 25]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [])).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p])).toBe(false); }
-    // ESP32-S3 datasheet (GPIO pin priorities): GPIO26 to GPIO32 are the SPI0/1 flash and PSRAM lines (priority 4, already allocated), so they are not offered as outputs. GPIO33 to GPIO37 stay: they are only taken in 8-line (octal) SPI mode, and this row is 4 MB quad flash with no PSRAM (UNVERIFIED for octal-PSRAM variants).
-    for (const p of [21, 33, 37, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    // ESP32-S3 datasheet (GPIO pin priorities): GPIO26 to GPIO32 are the SPI0/1 flash and PSRAM lines (priority 4, already allocated), so they are not offered as outputs. GPIO33 and GPIO34 are not pins on this board's card at all; 35 to 37 are taken in 8-line (octal) SPI mode and its card marks them reserved.
+    for (const p of [21, 35, 37, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
+    for (const p of [33, 34]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(false);
     for (const p of [26, 27, 28, 29, 30, 31, 32]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], []), `out ${p}`).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p]), `in ${p}`).toBe(false); }
-    expect(KIND_TUPLES['esp32-s3'].outputs).toEqual([...Array.from({ length: 22 }, (_, i) => i), ...Array.from({ length: 16 }, (_, i) => 33 + i)]);
+    expect(KIND_TUPLES['esp32-s3'].outputs).toEqual([...Array.from({ length: 22 }, (_, i) => i), ...Array.from({ length: 14 }, (_, i) => 35 + i)]);
     // Every row: no interior holes except the ones listed, so a new contiguous range cannot creep back in.
     // ESP32-C3 datasheet pin table: GPIO12 SPIHD, 13 SPIWP, 14 SPICS0, 15 SPICLK, 16 SPID, 17 SPIQ are the flash lines (in-package flash on the C3 modules), so they are not drivable outputs. Ids stay valid for saved wires; the engine just does not offer them.
     expect(KIND_TUPLES['esp32-c3'].outputs).toEqual([...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21]);
@@ -186,3 +188,86 @@ describe('slice 4: merged flash image and chip ROM through the worker (classic a
   });
 });
 
+
+describe('the PSRAM choice: per board from the card, with the kind row as the fallback', () => {
+  it("the N16R8 kind has its own row: the S3 chip, 16 MB of flash, 8 MB of PSRAM, and no drive on the octal part's pins", () => {
+    const s3 = KIND_TUPLES['esp32-s3'], n16 = KIND_TUPLES['esp32-s3-n16r8'];
+    expect(n16.flashMb).toBe(16);
+    expect(n16.psramMb).toBe(8);
+    expect(n16.engineBoard).toBe('none');
+    expect(n16.chipId).toBe(s3.chipId);
+    expect(n16.image).toBe(s3.image);
+    expect(n16.cpuMhzChoices).toEqual(s3.cpuMhzChoices);
+    // The octal PSRAM owns GPIO33-37: a sketch that drove 35 here would blink in the app and be dead on the board.
+    for (const p of [35, 36, 37]) expect(n16.outputs, `GPIO${p}`).not.toContain(p);
+    for (const p of [33, 34]) expect(n16.outputs, `GPIO${p}`).not.toContain(p); // the card lists no such pin either
+    for (const p of [38, 48]) expect(n16.outputs, `GPIO${p}`).toContain(p);
+  });
+  it('no S3 board row offers a pin its own card marks reserved for the octal PSRAM, or one its card does not have', () => {
+    for (const kind of ['esp32-s3', 'esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32']) {
+      const def: any = MCU_CATALOG.find((b) => b.kind === kind)!;
+      const reserved = def.pins.filter((p: any) => typeof p.gpioNumber === 'number' && /Reserved: octal PSRAM/.test(String(p.strappingNote ?? ''))).map((p: any) => p.gpioNumber);
+      for (const p of reserved) expect(KIND_TUPLES[kind].outputs, `${kind} GPIO${p}`).not.toContain(p);
+      // Equality, not membership: the row must be exactly the card's own GPIO pins minus the ones it marks reserved. No
+      // exemption can be reintroduced without failing here.
+      const cardPins: number[] = def.pins.filter((p: any) => typeof p.gpioNumber === 'number').map((p: any) => p.gpioNumber);
+      const expected = [...new Set(cardPins)].filter((p: number) => !reserved.includes(p)).sort((a: number, b: number) => a - b);
+      expect([...KIND_TUPLES[kind].outputs].sort((a: number, b: number) => a - b), kind).toEqual(expected);
+    }
+  });
+  it('every row declares which PSRAM sizes its kind can be asked for, and nothing else is accepted', async () => {
+    expect(KIND_TUPLES['esp32-s3'].psramMbChoices).toEqual([0, 2, 8]);
+    expect(KIND_TUPLES['esp32-s3-n16r8'].psramMbChoices).toEqual([0, 2, 8]);
+    for (const kind of ['esp32-devkit-v1', 'esp32-c3', 'esp32-c3-supermini']) expect(KIND_TUPLES[kind].psramMbChoices, kind).toEqual([0]);
+    for (const [kind, sent, want] of [['esp32-s3-n16r8', 8, 8], ['esp32-s3-n16r8', 2, 2], ['esp32-s3-n16r8', 0, 0], ['esp32-s3', 2, 2], ['esp32-s3', undefined, 8]] as Array<[string, number | undefined, number]>) {
+      const r = rig(); await r.send(msg(kind, sent === undefined ? {} : { psramMb: sent }));
+      expect(errs(r.posted), `${kind} ${sent}`).toHaveLength(0);
+      expect(r.created[0].psramMb, `${kind} ${sent}`).toBe(want);
+    }
+    for (const [kind, bad] of [['esp32-s3', 4], ['esp32-s3-n16r8', 4], ['esp32-s3-n16r8', 16], ['esp32-devkit-v1', 8]] as Array<[string, number]>) {
+      const r = rig(); await r.send(msg(kind, { psramMb: bad }));
+      expect(r.created, `${kind} ${bad}`).toEqual([]);
+      expect(errs(r.posted)[0].message, `${kind} ${bad}`).toMatch(/PSRAM size does not match the kind/);
+    }
+  });
+  const mk = () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
+    const f = createWorkerRunnerFactory({
+      slots: new WorkerSlots(4),
+      getWasm: () => WASM,
+      createPort: () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), onmessage: null, onerror: null, terminate: () => {} }),
+      pinsFor: () => ({ outputPins: [2], inputPins: [] }),
+      romFor: () => rom,
+    } as never);
+    return { f, posted };
+  };
+  const run = (kind: string, sdkConfig?: Record<string, unknown>) => {
+    const def = MCU_CATALOG.find((b) => b.kind === kind)!;
+    const row = tupleFor(kind)!;
+    const t = mk();
+    const runner = t.f({ id: `b-${kind}`, boardKind: kind, sdkConfig } as never, def, mergedImage(row));
+    return { ...t, runner, init: t.posted[0] as Record<string, unknown> | undefined };
+  };
+  it('the plain DevKitC-1 sends its card\'s 2 MB, the N16R8 sends nothing because the row already says 8, and off sends 0', () => {
+    const n8 = run('esp32-s3');
+    expect(n8.runner).not.toBeNull();
+    expect(n8.init!.psramMb).toBe(2);
+    expect((checkMessage(n8.init).msg as { psramMb?: number } | null)?.psramMb).toBe(2);
+    const n16 = run('esp32-s3-n16r8');
+    expect(n16.runner).not.toBeNull();
+    expect('psramMb' in n16.init!).toBe(false);
+    expect((checkMessage(n16.init).msg as { psramMb?: number } | null)?.psramMb).toBe(8);
+    const off = run('esp32-s3-n16r8', { psramEnabled: false });
+    expect(off.init!.psramMb).toBe(0);
+    expect((checkMessage(off.init).msg as { psramMb?: number } | null)?.psramMb).toBe(0);
+    const offN8 = run('esp32-s3', { psramEnabled: false });
+    expect(offN8.init!.psramMb).toBe(0);
+  });
+  it('a card size the kind cannot run gets no worker at all rather than a size the engine would refuse', () => {
+    const def = { ...MCU_CATALOG.find((b) => b.kind === 'esp32-s3')!, kind: 'esp32-s3', psramKb: 4096 };
+    const t = mk();
+    expect(t.f({ id: 'bad', boardKind: 'esp32-s3' } as never, def as never, mergedImage(tupleFor('esp32-s3')!))).toBeNull();
+    expect(t.posted).toHaveLength(0);
+  });
+});

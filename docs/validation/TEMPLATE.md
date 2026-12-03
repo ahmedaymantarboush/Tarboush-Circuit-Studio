@@ -47,3 +47,5 @@ Copy this file to `docs/validation/<part-kind>.md`, fill every section, delete t
 | `visual-only` | Symbol, footprint and pins only; no electrical behaviour | Nothing electrical may be claimed anywhere in the UI or docs |
 
 A part must never be shown with a higher label than its card supports. No card means `visual-only` in documentation.
+
+Consent screens that run code on the user's machine follow `docs/notes/consent-wording.md`.

@@ -1,4 +1,4 @@
-import { chooseEsp32Engine, getEsp32simFactory, noticeEsp32RomStopped, noticeEsp32StartStopped, romChipFor, setRunnerEngine, safeFallbackBoard, StoppedBoardRunner } from './esp32sim/engineSelect';
+import { chooseEsp32Engine, getEsp32simFactory, isEsp32Family, noticeEsp32RomStopped, noticeEsp32StartStopped, romChipFor, setRunnerEngine, safeFallbackBoard, StoppedBoardRunner } from './esp32sim/engineSelect';
 import {
   AVRADC,
   AVREEPROM,
@@ -55,6 +55,14 @@ export interface BoardRunner extends Partial<Monitorable> {
   getPinDrives(): Record<string, McuPinDriveState>;
   getDebugSnapshot(): CpuDebugSnapshot;
   sendSerialRx?(text: string): void;
+  /** Console UART TX pad edges synthesized by the engine since the last take (empty when no pad is configured). */
+  takeUartPadEdges?(): import('./esp32sim/uartPad').UartPadEdge[];
+  /** The pad those edges belong to, with its baud and the guest clock the engine reported; null when none is configured. */
+  uartPad?(): { gpio: number; baud: number; hz: number } | null;
+  /** LEDC/PWM pad edges synthesized by the engine since the last take (empty when nothing drives PWM). */
+  takePwmPadEdges?(): import('./esp32sim/ledcPad').PwmPadEdge[];
+  /** The guest clock in Hz the engine's cycles are counted in (0 before the engine reports it). Edge consumers need it. */
+  guestClockHz?(): number;
   /** Simulated Wi-Fi/BLE radio (ESP32 source runtimes). Null until firmware uses it. */
   getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;
@@ -783,13 +791,13 @@ export function createBoardRunner(
     if (boardDef.kind === 'stm32f103-bluepill') {
       return new Stm32F1Runner(board, boardDef, board.firmwareBinary, callbacks);
     }
-    const isEsp = boardDef.kind.startsWith('esp32');
+    const isEsp = isEsp32Family(boardDef);
     const g = new GenericArmRiscvHexRunner(board, boardDef, (isEsp ? safeFallbackBoard(board, callbacks).firmwareBinary : board.firmwareBinary)!, callbacks);
     if (isEsp) setRunnerEngine(g, 'generic-hex', true);
     return g;
   }
 
   const src = new SourceFirmwareRuntime(board, boardDef, code, board.languageMode, callbacks);
-  if (boardDef.kind.startsWith('esp32')) setRunnerEngine(src as unknown as BoardRunner, 'interpreter', true);
+  if (isEsp32Family(boardDef)) setRunnerEngine(src as unknown as BoardRunner, 'interpreter', true);
   return src;
 }

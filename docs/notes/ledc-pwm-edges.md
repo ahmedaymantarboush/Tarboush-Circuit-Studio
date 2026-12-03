@@ -11,6 +11,30 @@ Sources opened (both listed in `docs/ledgers/sources.json`; nothing copied):
 - ESP32-S3 Technical Reference Manual v1.8, chapter 35 LED PWM Controller.
 - ESP-IDF LED PWM Controller programming guide, ESP32-S3 (Apache-2.0 docs).
 
+## First consumer: a servo's pulse (2026-12-03)
+
+`src/simulation/esp32sim/pwmMeasure.ts` (PwmPadTap) is the first thing that reads `takePwmPadEdges()`.
+It measures the high time of a complete pulse and the period between two rising edges per board pin,
+keeping state across windows so a pulse that straddles two of them is measured once, from its own
+rising edge. The engine feeds it every step and drives a servo's horn from the measured pulse when the
+part states a pulse range (SG90: 500-2400 us, the catalog's datasheet field); a kind with no stated
+range keeps the averaged-duty mapping (MG996R), and so does every window with no complete pulse. The
+averaged-duty drive path is untouched.
+
+- Stated limitation, out-of-range pulses: a measured pulse outside the part's stated range is clamped to the
+  horn's travel (0-180 degrees), never ignored and never sent back to the averaged-duty mapping. The reason is
+  physical, not cosmetic: a real servo driven outside its stated pulse range holds against its end stop, so the model
+  jams the horn there too. The consequence is a visible one - a noisy edge stream that yields a nonsense pulse shows
+  as a horn pinned at an end stop, which is what the hardware would do, and not as a quiet fallback to the duty
+  average. The tap's own guards (edge order, incomplete pulses, the per-feed cap) are what keep the pulse from being
+  nonsense in the first place.
+
+Limits, stated: the pulse is measured between synthesized edges (generic-model, not silicon); a first
+falling edge with no rise before it is counted `incomplete`, never turned into a pulse; one feed walks
+at most `PWM_MEASURE_MAX_EDGES_PER_FEED` edges and counts the excess in `droppedEdges`; an edge older
+than the pin's last edge is ignored (per pin, because a window interleaves pins); the angle range is
+the part's own catalog figure, so a servo with no figure shows the duty mapping, not a guess.
+
 ## TRM facts the model uses (chapter 35)
 
 - A channel is a timer plus a generator. Timer: clock source (APB_CLK 80 MHz, RC_FAST_CLK
