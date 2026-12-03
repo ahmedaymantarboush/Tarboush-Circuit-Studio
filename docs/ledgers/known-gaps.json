@@ -88,7 +88,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/rust-blink-check.mjs",
-      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic.",
+      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic. Conditions from a Security ruling of 2026-12-03 (relayed by the main agent, Security to confirm on review): download to our build environment only; official Espressif artifacts only (xtensa-esp-elf releases or dl.espressif.com), no mirrors or distro packages; exact version pinned and the SHA-256 of the archive recorded in docs/ledgers/sources.json, checked against the publisher checksum and the downloaded bytes before extraction (mismatch: stop and delete); no curl-pipe-sh installers; extraction rejects absolute paths, .. and escaping symlinks; unprivileged, cache dir outside the repo; compile with no network and only our sources; the toolchain is never shipped in the desktop app or any artifact; a compiled blink blob may be committed only with its source, build command and hash. This does not extend to a user's machine. Security reviews the branch that adds the fetch script.",
       "added": "2026-11-25"
     },
     {
@@ -658,7 +658,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/wifi-real-mode-design.md",
-      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing.",
+      "nextStep": "The owner said start on Wi-Fi/BLE work (WhatsApp 1:05 AM, 2026-11-29); he never mentioned a host-network broker. Build the broker tests-first from design sections 4 to 6 on its own branch; it stays disabled in every build until Security approves the implementation and its tests in writing. Security ruling of 2026-12-03 (relayed by the main agent, Security to confirm on review): the first branch opens no sockets (policy and test double only, no dns/net/http/tls/dgram import in non-test code); disabled by a compile-time false that is not in the packaged build, with a test that the broker is unreachable from renderer, worker and packaged entry; tests fail first for loopback, link-local, private, ULA and metadata denial in IPv4, IPv6 and v4-mapped forms, DNS resolved once with the connection pinned, redirects revalidated per hop, a per-session allowlist set by a main-process consent prompt, scheme and port allowlist, caps on bytes, time, connections and concurrency, no secrets in errors, an audit log; main process only.",
       "added": "2026-11-29"
     },
     {
