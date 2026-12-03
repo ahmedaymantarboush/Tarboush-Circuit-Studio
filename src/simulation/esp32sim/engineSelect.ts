@@ -129,7 +129,7 @@ export function detectAppOnlyBin(b: Uint8Array, t: { chipId: number; bootloaderO
   if ('error' in w) return null;
   for (let i = w.end; i < b.length; i++) if (b[i] !== 0xff) return null;
   if (chip !== t.chipId) return `this file is an app image built for chip id ${chip}, but this board needs chip id ${t.chipId}; rebuild the project for this chip.`;
-  return `this file is a partial or app-only image (it starts with 0xE9 and has no partition table at 0x8000; an app-only .bin is normally flashed at 0x10000). This board needs a merged flash image, and this app does not supply a bootloader or partition table. Upload the app .bin together with its bootloader (flash address ${hex(t.bootloaderOffset)}) and partition-table (flash address 0x8000) files merged into one image, for example with esptool's merge_bin command.`;
+  return `this file is an app-only image (it starts with 0xE9 and has no partition table at 0x8000), which is normally flashed at 0x10000. This board needs a merged flash image, and this app does not supply a bootloader or partition table. Upload the app .bin together with its bootloader (flash address ${hex(t.bootloaderOffset)}) and partition-table (flash address 0x8000) files merged into one image, for example with esptool's merge_bin command.`;
 }
 
 export type ImageCheck = { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
