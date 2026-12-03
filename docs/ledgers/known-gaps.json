@@ -1301,6 +1301,50 @@
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Before activation: allow port 443 plus a short opt-in list, strip or allowlist response headers, check the lazy require under the bundle path. Activation, any import of the bridge into a build and the setMode flip each need Security's written approval of that specific sha; this row is a copy of Security's notes, not an approval.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "idf-ui-english-only",
+      "area": "ui",
+      "summary": "The ESP-IDF Build dialog and Toolchain section are English only, like the sibling Toolchain and sdkconfig modals; the app has 3 UI languages.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Translate all three modals together.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-real-run-unverified",
+      "area": "ui",
+      "summary": "The ESP-IDF build path is tested with a stub idf.py only. No real ESP-IDF run was done. Also untested: a race between the realpath check and the final file read in readBuiltImage (POST /idf/image); it would need local write access to the project folder, and the read is size-capped so the worst case is wrong bytes (QA, 2026-12-03). Mutation proof for the absolute-path refusal in readBuiltImage: src/__tests__/idfImage.test.ts 'refuses an absolute entry with the will-not-read text' fails when the path.isAbsolute(rel) check on the flasher_args entry is removed (the entry '/app.bin' then resolves to build/app.bin and loads), checked 2026-12-03; it passes with the check in place.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Run once on a machine with ESP-IDF installed and record the result.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-build-repo-linked-only",
+      "area": "ui",
+      "summary": "Only repo-linked projects can build with ESP-IDF; the Build button is hidden otherwise.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Decide if non-repo projects need a path.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-path-runs-export",
+      "area": "ui",
+      "summary": "Setting the ESP-IDF folder runs its export script once to read the version, so a folder the user does not trust must not be set. The screen says so.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Keep the warning; consider a version read that does not run a script.",
+      "added": "2026-12-03"
     }
   ]
 }
