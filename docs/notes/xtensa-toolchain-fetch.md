@@ -185,6 +185,11 @@ silently, and each is a refusal with its own test now:
 The checksum fetch reads its body as a stream: the 64 KiB cap is enforced while reading. The earlier version called
 `res.text()` and checked the length afterwards, and Security's probe buffered 5 MB before the refusal arrived.
 
+A stricter parser that refuses the real artefact would be another wall, so it was checked against the real one: Espressif's
+release-wide file, 82 lines, parsed with the final parser returns our asset's own digest
+`ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9` and 169,923,417 bytes, matching the pin. The
+refusals above only refuse files that are ambiguous, incomplete or path-prefixed.
+
 ### What needs the network
 
 The fetch is the only step that touches the network. Decompression, reading and extraction are entirely offline, so a
