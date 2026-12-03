@@ -42,4 +42,22 @@ describe('known-gaps evidence resolves the same in a fixture copy as in the repo
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/does not exist/);
   });
+  it('a "./docs/..." spelling cannot dodge the docs rule once the file is removed from the copy', () => {
+    const rel = 'docs/notes/xtensa-blink.md';
+    const r = withEvidence('./' + rel, (root) => fs.rmSync(path.join(root, rel)));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/does not exist/);
+  });
+  it('evidence that leaves the tree or is absolute is rejected', () => {
+    for (const ev of ['../../../../etc/hostname', '../circuit-studio/package.json', 'src/../../package.json', '/etc/hostname', 'C:/Windows/win.ini']) {
+      const r = withEvidence(ev);
+      expect(r.status, ev).toBe(1);
+    }
+  });
+  it('untracked or machine-local paths are not borrowed from the real repo', () => {
+    for (const ev of ['node_modules/.package-lock.json', '.git/HEAD', 'desktop/vendor/esp32sim/install.json']) {
+      const r = withEvidence(ev);
+      expect(r.status, ev).toBe(1);
+    }
+  });
 });
