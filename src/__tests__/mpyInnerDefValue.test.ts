@@ -91,6 +91,15 @@ describe('an inner def name the outer body rebinds', () => {
   });
 });
 
+describe('an inner def used as a value next to a sibling with its own local of that name', () => {
+  // the sibling's g is its own variable; the outer body's g is the function, which python3 prints
+  it('the outer use is the function, the sibling local is not touched (python3: the function then 1)', () => {
+    const r = run('def f():\n    def g():\n        return 5\n    def h():\n        g = 1\n        return g\n    print(g)\n    return 1\nprint(f())');
+    expect(r.out).toEqual(['0', '1']);
+    expect(r.notices).toMatch(PRINT_NOTE);
+  });
+});
+
 describe('shapes that are unchanged by this', () => {
   // an alias that is called is right by accident: the old path is kept, no note (unchanged here on purpose)
   it('an alias that is called (python3: 5)', () => {

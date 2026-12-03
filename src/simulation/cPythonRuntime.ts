@@ -2738,8 +2738,8 @@ function liftNestedDefs(lines: string[]): string[] {
     // 'loud' with the note below (passed to a function, looped over, returned: a wrong value).
     if (!ok && valueUse && !planFail) {
       const ownOfV = (o: (typeof plans)[number]): Set<string> => new Set<string>([...paramNames(o.x.ps), ...assigned(lines.slice(o.x.at + 1, o.x.end))]);
-      // a sibling that has its own local of the name is a different case: leave it alone (as before)
-      const siblingShadow = plans.some((pl) => plans.some((o) => o !== pl && ownOfV(o).has(pl.x.name)));
+      // a sibling that has its own local (or parameter) of the name keeps that name as its own variable: its body is not rewritten
+      const siblingShadow = (o: (typeof plans)[number], pl: (typeof plans)[number]): boolean => o !== pl && ownOfV(o).has(pl.x.name);
       // a name the outer body assigns is the function only up to that line: python3 binds the def, then the assignment rebinds it,
       // so a use before the assignment is the function and a use after it is the plain variable
       const firstAssign = new Map<string, number>();
@@ -2759,6 +2759,7 @@ function liftNestedDefs(lines: string[]): string[] {
         let cur = l;
         for (const pl of plans) {
           if (at !== undefined && (firstAssign.get(pl.x.name) ?? Infinity) <= at) continue; // from that line on the name is a plain variable
+          if (o && siblingShadow(o, pl)) continue; // this def has its own local of that name
           const r = pyRewriteCallsAndValues(cur, pl.x.name, pl.to, extraForV(o, pl));
           if (r === false) return 'old';
           if (r.value) {
@@ -2771,7 +2772,7 @@ function liftNestedDefs(lines: string[]): string[] {
         }
         return cur;
       };
-      if (!siblingShadow) {
+      {
         let rwOut: string[] | null = [];
         const lift: string[][] = [];
         for (let k = i + 1; k < end && rwOut; k++) { if (inRegion(k)) continue; const r = rwOne(undefined, lines[k], outerBody, k); if (r === 'old') rwOut = null; else if (r === 'loud') { valueUseLoud = true; rwOut = null; } else rwOut.push(r); }
