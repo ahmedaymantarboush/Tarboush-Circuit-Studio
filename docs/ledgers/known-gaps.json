@@ -1316,7 +1316,7 @@
     {
       "id": "idf-real-run-unverified",
       "area": "ui",
-      "summary": "The ESP-IDF build path is tested with a stub idf.py only. No real ESP-IDF run was done.",
+      "summary": "The ESP-IDF build path is tested with a stub idf.py only. No real ESP-IDF run was done. Also untested: a race between the realpath check and the final file read in readBuiltImage (POST /idf/image); it would need local write access to the project folder, and the read is size-capped so the worst case is wrong bytes (QA, 2026-12-03).",
       "severity": "low",
       "status": "open",
       "owner": "ui",
