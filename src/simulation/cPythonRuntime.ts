@@ -2979,6 +2979,36 @@ function transpileMicroPythonToCLike(src: string): string {
         emit(`${fi[1]} = ${fi[2]}[${hid}];`);
         continue;
       }
+      // for x in [list literal]: or for x in (tuple literal):  ->  the literal once into a hidden name, then iterate it by index
+      // (python evaluates the iterable once, and the body sees each item; the tuple is read as a list of its items)
+      const fl = /^for\s+([A-Za-z_]\w*)\s+in\s+(.+?)\s*:$/.exec(line);
+      if (fl) {
+        const it = fl[2].trim();
+        const inner = (t: string): string | null => { // the text inside one bracket group that closes only at the end
+          if (!t.startsWith('(') || !t.endsWith(')')) return null;
+          let d = 0, q = '';
+          for (let k = 0; k < t.length; k++) { const c = t[k]; if (q) { if (c === q) q = ''; continue; } if (c === '"' || c === "'") { q = c; continue; } if (c === '(') d++; else if (c === ')') { d--; if (d === 0 && k !== t.length - 1) return null; } }
+          return d === 0 ? t.slice(1, -1) : null;
+        };
+        const topComma = (t: string): boolean => { let d = 0, q = ''; for (const c of t) { if (q) { if (c === q) q = ''; continue; } if (c === '"' || c === "'") { q = c; continue; } if (c === '(' || c === '[' || c === '{') d++; else if (c === ')' || c === ']' || c === '}') d--; else if (c === ',' && d === 0) return true; } return false; };
+        const listIn = it.startsWith('__list(') ? inner(it.slice(6)) : null; // rewriteLists has already turned [a, b] into __list(a, b)
+        const tupIn = inner(it);
+        // a parenthesized tuple of items, or a parenthesized expression: (x) is x, so its inside is the iterable
+        const seq = listIn !== null ? it : tupIn === null ? null : topComma(tupIn) ? `__list(${tupIn})` : tupIn.trim() ? tupIn : null;
+        if (seq !== null) {
+          // a comprehension or generator is not modelled anywhere else either, and its items would be read as 0
+          if (/\bfor\b/.test(pyBlankText(it))) emit('__note("a comprehension or generator expression ([x for x in ...]) is not modelled; its result is wrong");');
+          const hid = `__fi${forN++}`;
+          const tid = `__it${forN++}`;
+          emit(`${tid} = ${seq};`);
+          if (defDepth === 0) modAssigned.add(fl[1]);
+          emit(`for (int ${hid} = 0; ${hid} < len(${tid}); ${hid}++) {`);
+          indentStack.push(indent + 4);
+          frames.push(false);
+          emit(`${fl[1]} = ${tid}[${hid}];`);
+          continue;
+        }
+      }
       if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop body does not run correctly");');
     }
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name

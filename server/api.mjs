@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GitService, safeFolder } from './git.mjs';
 import { listTools, setOverride } from './tools.mjs';
-import { setIdfPath, idfInfo, runIdf } from './idfBuild.mjs';
+import { setIdfPath, idfInfo, runIdf, readBuiltImage } from './idfBuild.mjs';
 import { GeminiWebSession } from './geminiWeb.mjs';
 
 const MAX_BODY = 20 * 1024 * 1024;
@@ -43,6 +43,11 @@ export function createStudioApi(opts) {
       } finally {
         idfBuild = null;
       }
+    },
+    // The merged flash image of the last finished build, base64, for the firmware upload path. Reads files only.
+    'POST /idf/image': async ({ folder }) => {
+      const r = readBuiltImage(projectsDir, folder);
+      return { fileName: r.fileName, base64: r.bytes.toString('base64'), parts: r.parts };
     },
     'POST /idf/cancel': () => {
       idfBuild?.abort();

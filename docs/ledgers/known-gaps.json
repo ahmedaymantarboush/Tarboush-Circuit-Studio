@@ -1283,12 +1283,12 @@
     {
       "id": "fw-mpy-for-over-list-literal-skips-body-loud",
       "area": "firmware",
-      "summary": "A MicroPython `for` over a list or tuple literal skips its body and gives wrong values, loudly (a Sim notice follows). Reproduced here on develop 1775a179 on the S3 MicroPython path: `t = 0` then `for v in [1, 2]: t += v` then `print(t)` prints 0 (python3: 3) with the notice 'Python limit() could not run'; `for v in [1, 2]: print(v)` prints one 0 (python3: 1 then 2); `for v in (1, 2): t += 6 // v` prints 0 (python3: 9) with ZeroDivisionError and 'in() is not implemented' notices. Controls that match python3: `for v in range(1, 3)` with 6 // v gives 9. Found by QA; QA ranked it high because a for over a list is extremely common in beginner code and the value is wrong whenever the notice is missed. Only S3 MicroPython was run; classic ESP32 and CircuitPython are UNVERIFIED. Related and now closed on 1775a179: after an earlier Sim notice, a try/except stopped catching errors (QA: gc.collect() then try: 1//0 except ZeroDivisionError printed '0' with a notice on p0/mpy-uncaught-halt-r3 a52953a; it prints 'caught' like python3 on 1775a179, and the IndexError variant too). The finally/continue accumulation case (python3 309; develop 'None', r3 '100') was traced by QA to this for-over-list bug, not to try/finally.",
+      "summary": "FIXED for list and tuple literals (p0/mpy-for-list-literal-r3 2fd87a4c, merged to develop): a MicroPython `for` over a list or tuple literal now runs its body and matches python3 on the repros below, verified on esp32-s3, esp32-devkit-v1 and rp2040-pico (src/__tests__/mpyForLiteral.test.ts; QA ran the survivor mutants and both are killed). The finally/continue accumulation case now prints 309 like python3 (it printed 100 on base); source: QA's 44-program probe against python3 on this fix, as relayed to the lead, the QA report is the evidence. Arduino/C mode is untouched and unverified. A comprehension or generator in the iterable still gives a loud Sim notice and a wrong result. Original finding, kept for history: A MicroPython `for` over a list or tuple literal skips its body and gives wrong values, loudly (a Sim notice follows). Reproduced here on develop 1775a179 on the S3 MicroPython path: `t = 0` then `for v in [1, 2]: t += v` then `print(t)` prints 0 (python3: 3) with the notice 'Python limit() could not run'; `for v in [1, 2]: print(v)` prints one 0 (python3: 1 then 2); `for v in (1, 2): t += 6 // v` prints 0 (python3: 9) with ZeroDivisionError and 'in() is not implemented' notices. Controls that match python3: `for v in range(1, 3)` with 6 // v gives 9. Found by QA; QA ranked it high because a for over a list is extremely common in beginner code and the value is wrong whenever the notice is missed. Only S3 MicroPython was run; classic ESP32 and CircuitPython are UNVERIFIED. Related and now closed on 1775a179: after an earlier Sim notice, a try/except stopped catching errors (QA: gc.collect() then try: 1//0 except ZeroDivisionError printed '0' with a notice on p0/mpy-uncaught-halt-r3 a52953a; it prints 'caught' like python3 on 1775a179, and the IndexError variant too). The finally/continue accumulation case (python3 309; develop 'None', r3 '100') was traced by QA to this for-over-list bug, not to try/finally.",
       "severity": "high",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/xtensa-real-firmware-plan.md",
-      "nextStep": "Fix the for-over-literal-list/tuple lowering with python3-checked tests that fail first (the three repros above and the range control); then re-run the finally/continue accumulation case (python3 309) and check classic ESP32 and CircuitPython. The sim team is on it.",
+      "nextStep": "Check CircuitPython, a separate runtime that was not covered by this fix. The list and tuple literal fix and the finally/continue recheck are done.",
       "added": "2026-12-03"
     },
     {
@@ -1300,6 +1300,50 @@
       "owner": "security",
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Before activation: allow port 443 plus a short opt-in list, strip or allowlist response headers, check the lazy require under the bundle path. Activation, any import of the bridge into a build and the setMode flip each need Security's written approval of that specific sha; this row is a copy of Security's notes, not an approval.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-ui-english-only",
+      "area": "ui",
+      "summary": "The ESP-IDF Build dialog and Toolchain section are English only, like the sibling Toolchain and sdkconfig modals; the app has 3 UI languages.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Translate all three modals together.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-real-run-unverified",
+      "area": "ui",
+      "summary": "The ESP-IDF build path is tested with a stub idf.py only. No real ESP-IDF run was done. Also untested: a race between the realpath check and the final file read in readBuiltImage (POST /idf/image); it would need local write access to the project folder, and the read is size-capped so the worst case is wrong bytes (QA, 2026-12-03). Mutation proof for the absolute-path refusal in readBuiltImage: src/__tests__/idfImage.test.ts 'refuses an absolute entry with the will-not-read text' fails when the path.isAbsolute(rel) check on the flasher_args entry is removed (the entry '/app.bin' then resolves to build/app.bin and loads), checked 2026-12-03; it passes with the check in place.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Run once on a machine with ESP-IDF installed and record the result.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-build-repo-linked-only",
+      "area": "ui",
+      "summary": "Only repo-linked projects can build with ESP-IDF; the Build button is hidden otherwise.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Decide if non-repo projects need a path.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-path-runs-export",
+      "area": "ui",
+      "summary": "Setting the ESP-IDF folder runs its export script once to read the version, so a folder the user does not trust must not be set. The screen says so.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Keep the warning; consider a version read that does not run a script.",
       "added": "2026-12-03"
     }
   ]
