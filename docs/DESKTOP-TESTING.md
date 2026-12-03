@@ -70,3 +70,13 @@ Recorded result (Electron 45.5.0, Chromium fake devices, Linux under xvfb, `--no
 
 Not covered: the macOS and Windows OS permission prompts, and a request whose mediaType is `unknown` (not seen in a
 fake-camera run; the handlers deny it).
+
+## Electron fuses (packed build)
+
+`desktop/afterPack.cjs` flips the fuses in `desktop/fuses.cjs`, reads the wire state back and fails the build on any difference, and only then runs the macOS ad-hoc signature (`adhocSign.cjs`). Flipping rewrites the binary, so it has to come first.
+
+Check a packed build yourself: `cd desktop && npx electron-builder --linux dir`, then `node scripts/check-fuses.mjs release/desktop/linux-unpacked/<executable>` (fails on any difference). `DESKTOP_PACKED_BIN=<executable> npm run desktop:smoke` runs the headless smoke test on the packed binary.
+
+Recorded result (Linux, xvfb, `--no-sandbox`, Electron 45.5.0 in the branch it was run on): all 9 fuses match the table, the packed app loads from the loopback server, service worker registers, CSP headers present. With `resources/server` removed the loopback server fails and the `file://` fallback still loads the page with `GrantFileProtocolExtraPrivileges` off (page loaded; no deeper click-through).
+
+Not verified: a packed macOS or Windows build. `EnableEmbeddedAsarIntegrityValidation` is on in the wire, but electron-builder 25.1.8 writes asar integrity digests only for macOS and Windows builds, so on Linux the fuse is set and does nothing; whether a packed macOS or Windows app starts and passes the integrity check is UNVERIFIED until a person runs it.
