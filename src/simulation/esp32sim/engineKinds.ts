@@ -40,6 +40,11 @@ export const ROM_MAX_BYTES = 4 * 1024 * 1024;
 const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
 // C3 outputs leave out GPIO12 to GPIO17: the ESP32-C3 datasheet pin table gives them the SPI flash functions (SPIHD, SPIWP, SPICS0, SPICLK, SPID, SPIQ). GPIO11 is VDD_SPI and is left as it was (UNVERIFIED for this board).
 const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, psramMbChoices: [0], chip: 'esp32c3', chipId: 5, bootloaderOffset: 0, image: 'app', outputs: [...range(0, 11), ...range(18, 21)], inputOnly: [] };
+/** One ESP32-S3 board row: the same chip, its own flash and PSRAM, and its own drivable pins. */
+const s3Row = (flashMb: number, psramMb: number, outputs: number[]): KindTuple => ({
+  engineBoard: 'none', flashMb, psramMb, psramMbChoices: [0, 2, 8], chip: 'esp32s3', chipId: 9, bootloaderOffset: 0,
+  image: 'merged', outputs, inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ,
+});
 export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'esp32-c3': C3,
   'esp32-c3-supermini': C3,
@@ -48,10 +53,19 @@ export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are the SPI0/1 flash and PSRAM lines (datasheet GPIO priority 4) and are left out of the outputs; 33..37 are only taken in octal SPI mode and stay (UNVERIFIED for octal-PSRAM variants).
   // ESP32-S3: flash 8 MB, from this board's own catalog entry (esp32-s3 flashKb 8192, the N8/N8R2 module), not every DevKitC-1 variant; the built S3 sample is an 8 MB image.
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
-  // ESP32-S3: the PSRAM size comes from the board's own card first (psramKb: 2 MB on the plain DevKitC-1, 8 MB on the N16R8); psramMb here is the fallback for a card that does not state one, and psramMbChoices is what the worker accepts. 0 means no PSRAM (the sdkconfig box unticked).
-  'esp32-s3': { engineBoard: 'none', flashMb: 8, psramMb: 8, psramMbChoices: [0, 2, 8], chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(33, 48)], inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ },
-  // ESP32-S3 N16R8: the same chip with 16 MB of flash and 8 MB of octal PSRAM, from that board's own catalog entry (esp32-s3-n16r8 flashKb 16384, "Flash: 16 MB Quad SPI", "PSRAM: 8 MB Octal SPI"). Same pins as the S3 row: the card reserves GPIO35/36/37 for the octal part and the engine does not enforce that reservation (ledger psram-partially-modelled).
-  'esp32-s3-n16r8': { engineBoard: 'none', flashMb: 16, psramMb: 8, psramMbChoices: [0, 2, 8], chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(33, 48)], inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ },
+  // ESP32-S3 rows, one per board kind. The PSRAM size comes from the board's own card first (psramKb); psramMb here is the
+  // fallback for a card that states none, and psramMbChoices is what the worker accepts (0 = the sdkconfig box unticked).
+  // Pins are that board's own drivable GPIOs, not the generic S3 set: a pin the module cannot drive is not offered.
+  'esp32-s3': s3Row(8, 8, [...range(0, 21), ...range(33, 48)]),
+  // N16R8: the octal part owns GPIO33-37 (this repo's S3 comment above says so, and the board card marks 35/36/37 reserved),
+  // so 35/36/37 are not drivable; 33/34 stay for the header's sake.
+  'esp32-s3-n16r8': s3Row(16, 8, [...range(0, 21), 33, 34, ...range(38, 48)]),
+  // S3-CAM N16R8: the same module with the camera on 4/5/6/7/8/9/10/11/12/13/15/16/17/18 and the microSD on 38/39/40, all
+  // usable as GPIO when the camera and card are off, so they stay drivable; 35/36/37 are the octal part's.
+  'esp32-s3-cam-n16r8': s3Row(16, 8, [...range(0, 21), ...range(38, 48)]),
+  'xiao-esp32-s3': s3Row(8, 8, [1, 2, 3, 4, 5, 6, 7, 8, 9, 43, 44]),
+  'metro-esp32-s3': s3Row(16, 8, [...range(1, 18), 21, 39, 40, 41, 42, 45, 47, 48]),
+  'arduino-nano-esp32': s3Row(16, 8, [...range(1, 14), 17, 18, 21, 38, 43, 44, 47, 48]),
 });
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;

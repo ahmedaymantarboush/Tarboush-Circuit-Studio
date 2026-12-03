@@ -1373,12 +1373,12 @@
     {
       "id": "psram-partially-modelled",
       "area": "mcu-emulation",
-      "summary": "PSRAM on the ESP32-S3 is a size, not the part. The engine answers in the cache window at 0x3C000000 once firmware maps an MMU entry (measured), but four things are still missing, worst first: an unmapped access faults at the bus (Fault::Unmapped) and takes the architectural load/store exception, but nothing surfaces it - the run carries on with no stop and no message, so a board that hit an unmapped PSRAM window looks idle where silicon's cache error is visible in the monitor; octal and quad are indistinguishable because PSRAM over the SPI peripheral (the commands a driver uses to configure the part) is not simulated; the size is fixed per chip, so the plain N8 DevKitC-1, whose catalog spec line says \"None (N8) or 2 MB (N8R2)\", is given the N16R8's 8 MB; and the classic ESP32 and C3 rows keep psramMb 0, so the checkbox stays inert on them even though it defaults on for cam boards.",
+      "summary": "PSRAM on the ESP32-S3 is a size, not the part. The engine answers in the cache window at 0x3C000000 once firmware maps an MMU entry (measured), the size is per board from its own card, and every S3 board kind in the catalog has its own engine row with its own drivable pins. Three things are still missing, worst first: an unmapped access faults at the bus (Fault::Unmapped) and takes the architectural load/store exception, but nothing surfaces it - the run carries on with no stop and no message, so a board that hit an unmapped PSRAM window looks idle where silicon's cache error is visible in the monitor; octal and quad are indistinguishable because PSRAM over the SPI peripheral (the commands a driver uses to configure the part) is not simulated; and the classic ESP32 and C3 rows keep psramMb 0, so the checkbox stays inert on them even though it defaults on for cam boards (and a board kind with no engine row at all runs the built-in executor: esp32-cam-s2-no-rom-kind).",
       "severity": "high",
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/s3-psram-not-simulated.md",
-      "nextStep": "Measure the SPI peripheral path (the octal and quad PSRAM configuration commands) before claiming driver-level PSRAM init works, decide how the load/store exception an unmapped access already takes should be surfaced (a serial line naming the address and cause, then stop the board), and give the classic WROVER-style boards their own psramMb if they are to run with PSRAM.",
+      "nextStep": "Surface the load/store exception an unmapped access already takes (a serial line naming the address and cause, then stop the board), measure the SPI peripheral path before claiming driver-level PSRAM init works, and give the classic WROVER-style boards their own psramMb if they are to run with PSRAM.",
       "added": "2026-12-03"
     }
   ]

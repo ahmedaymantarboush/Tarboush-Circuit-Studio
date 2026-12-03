@@ -35,6 +35,13 @@ const deps = (sent: any[], api: Record<string, unknown> = {}) => ({
 }) as never;
 
 describe('S3 engine choice needs the engine, the pinned ROM and a merged image', () => {
+  it('every S3 board kind in the catalog is a ROM kind, so none of them falls back to the built-in executor', () => {
+    for (const kind of ['esp32-s3', 'esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32']) {
+      expect(romChipFor(kind), kind).toBe('esp32s3');
+      expect(KIND_TUPLES[kind], kind).toBeTruthy();
+    }
+  });
+
   it('the N16R8 board is the same chip: stopped without the S3 ROM, an esp32sim board with it', () => {
     const def = getBoardDefinition('esp32-s3-n16r8');
     const img = mergedImage(KIND_TUPLES['esp32-s3-n16r8']);

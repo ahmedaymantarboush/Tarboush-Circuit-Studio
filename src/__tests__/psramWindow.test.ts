@@ -72,6 +72,15 @@ d('the S3 PSRAM window', () => {
     console.log(`[measured, Linux] S3 with 8 MB PSRAM and NO MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
   }, 60_000);
 
+  it('honours 2 MB as well, which is the size the plain DevKitC-1 card says it may have', async () => {
+    const r = await run(2, true);
+    expect(r.state.oe).toBe(true);
+    expect(r.state.out).toBe(true);
+    expect(r.store.out, 'the store to the mapped window returns').toBe(true);
+    expect(r.stopped, 'the run does not stop').toBe('');
+    console.log(`[measured, Linux] S3 with 2 MB PSRAM and MMU entry 0 = 0x8000: the store returned and the word read back (gpio2 high, gpio4 high)${r.stopped ? `; run stopped: ${r.stopped}` : ''}`);
+  }, 60_000);
+
   it('has no PSRAM at all when the engine is created without it, mapped or not', async () => {
     const r = await run(0, true);
     expect(r.state.oe).toBe(true);

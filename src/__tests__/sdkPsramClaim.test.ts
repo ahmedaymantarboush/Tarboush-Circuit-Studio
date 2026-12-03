@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SdkConfigModal } from '../components/SdkConfigModal';
-import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { MCU_CATALOG, getBoardDefinition } from '../catalog/mcuCatalog';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
 import type { TcsBoard } from '../types/circuit';
 
@@ -54,19 +54,23 @@ describe('the PSRAM option says what it does', () => {
     expect(fs.existsSync(path.join(root, open!.evidence)), open!.evidence).toBe(true);
   });
 
-  it("the modal states the board's own PSRAM, not a chip-wide number: 2 MB on the plain DevKitC-1, 8 MB on the N16R8", () => {
+  it("the modal states the board's own PSRAM, and says nothing is simulated when the board has no engine row", () => {
     const line = (kind: string) => {
       const boardDef = getBoardDefinition(kind);
       const board = { id: 'b1', boardKind: kind, x: 100, y: 100 } as unknown as TcsBoard;
       return renderToStaticMarkup(React.createElement(SdkConfigModal, { board, boardDef, onSave: () => {}, onClose: () => {} }));
     };
     expect(line('esp32-s3')).toMatch(/2 MB of PSRAM/);
-    expect(line('esp32-s3-n16r8')).toMatch(/8 MB of PSRAM/);
-    expect(line('esp32-s3-cam-n16r8')).toMatch(/8 MB of PSRAM/);
-    expect(line('xiao-esp32-s3')).toMatch(/8 MB of PSRAM/);
+    for (const kind of ['esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32']) {
+      expect(line(kind), kind).toMatch(/8 MB of PSRAM/);
+      expect(line(kind), kind).not.toMatch(/does not run on the esp32sim engine/);
+    }
     // A chip the engine gives no PSRAM says so instead of pretending the tick does something.
     expect(line('esp32-devkit-v1')).toMatch(/No PSRAM on this board/);
     expect(line('esp32-c3')).toMatch(/No PSRAM on this board/);
+    // A kind with no engine row never gets a worker: the tick changes nothing, so the modal must say that, not promise PSRAM.
+    expect(line('esp32-s2')).toMatch(/does not run on the esp32sim engine yet/);
+    expect(line('esp32-s2')).not.toMatch(/of PSRAM in the cache window/);
   });
 
   it('pins the wiring: the option has a consumer, each S3 board card states its PSRAM, and the chips without PSRAM still have none', () => {
@@ -81,6 +85,10 @@ describe('the PSRAM option says what it does', () => {
     expect(KIND_TUPLES['esp32-s3-n16r8'].psramMb).toBe(8);
     expect(getBoardDefinition('esp32-s3').psramKb).toBe(2048);
     expect(getBoardDefinition('esp32-s3-n16r8').psramKb).toBe(8192);
+    // The first sentence is only true for a board the engine can run: any card that states PSRAM must have a row.
+    for (const b of MCU_CATALOG.filter((d) => d.psramKb !== undefined && d.psramKb > 0)) {
+      expect(KIND_TUPLES[b.kind], `${b.name} states PSRAM but has no engine row`).toBeTruthy();
+    }
     for (const kind of ['esp32-devkit-v1', 'esp32-c3', 'esp32-c3-supermini']) expect(KIND_TUPLES[kind].psramMb, kind).toBe(0);
   });
 });

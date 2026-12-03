@@ -29,7 +29,7 @@ const errs = (p: WorkerMsgOut[]) => p.filter((m) => m.t === 'error') as Array<{ 
 
 describe('tuple table', () => {
   it('has rows for C3, classic and S3 and nothing for names the engine rejects', () => {
-    expect(Object.keys(KIND_TUPLES).sort()).toEqual(['esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3', 'esp32-s3-n16r8']);
+    expect(Object.keys(KIND_TUPLES).sort()).toEqual(['arduino-nano-esp32', 'esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3', 'esp32-s3-cam-n16r8', 'esp32-s3-n16r8', 'metro-esp32-s3', 'xiao-esp32-s3']);
     expect(KIND_TUPLES['esp32-s3'].engineBoard).toBe('none'); // 'esp32s3' makes esp32sim_new return 0
     expect(KIND_TUPLES['esp32-devkit-v1'].engineBoard).toBe('esp32');
     expect(tupleFor('__proto__')).toBeNull(); expect(tupleFor('constructor')).toBeNull(); expect(tupleFor(5)).toBeNull();
@@ -189,15 +189,26 @@ describe('slice 4: merged flash image and chip ROM through the worker (classic a
 
 
 describe('the PSRAM choice: per board from the card, with the kind row as the fallback', () => {
-  it('the N16R8 kind has its own row: the S3 chip, 16 MB of flash, 8 MB of PSRAM', () => {
+  it("the N16R8 kind has its own row: the S3 chip, 16 MB of flash, 8 MB of PSRAM, and no drive on the octal part's pins", () => {
     const s3 = KIND_TUPLES['esp32-s3'], n16 = KIND_TUPLES['esp32-s3-n16r8'];
     expect(n16.flashMb).toBe(16);
     expect(n16.psramMb).toBe(8);
     expect(n16.engineBoard).toBe('none');
     expect(n16.chipId).toBe(s3.chipId);
     expect(n16.image).toBe(s3.image);
-    expect(n16.outputs).toEqual(s3.outputs);
     expect(n16.cpuMhzChoices).toEqual(s3.cpuMhzChoices);
+    // The octal PSRAM owns GPIO33-37: a sketch that drove 35 here would blink in the app and be dead on the board.
+    for (const p of [35, 36, 37]) expect(n16.outputs, `GPIO${p}`).not.toContain(p);
+    for (const p of [33, 34, 38, 48]) expect(n16.outputs, `GPIO${p}`).toContain(p);
+  });
+  it('no S3 board row offers a pin its own card marks reserved for the octal PSRAM, or one its card does not have', () => {
+    for (const kind of ['esp32-s3', 'esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'xiao-esp32-s3', 'metro-esp32-s3', 'arduino-nano-esp32']) {
+      const def: any = MCU_CATALOG.find((b) => b.kind === kind)!;
+      const reserved = def.pins.filter((p: any) => typeof p.gpioNumber === 'number' && /Reserved: octal PSRAM/.test(String(p.strappingNote ?? ''))).map((p: any) => p.gpioNumber);
+      for (const p of reserved) expect(KIND_TUPLES[kind].outputs, `${kind} GPIO${p}`).not.toContain(p);
+      const cardPins = new Set(def.pins.filter((p: any) => typeof p.gpioNumber === 'number').map((p: any) => p.gpioNumber));
+      for (const p of KIND_TUPLES[kind].outputs) expect(cardPins.has(p) || p === 33 || p === 34, `${kind} offers GPIO${p} which its card does not have`).toBe(true);
+    }
   });
   it('every row declares which PSRAM sizes its kind can be asked for, and nothing else is accepted', async () => {
     expect(KIND_TUPLES['esp32-s3'].psramMbChoices).toEqual([0, 2, 8]);

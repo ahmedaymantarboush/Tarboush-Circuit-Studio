@@ -31,9 +31,11 @@ kind (`esp32-s3-n16r8`) had no engine row at all, so it was not on the engine ei
 - **The kind row says which sizes it accepts**: `psramMbChoices` (S3 rows `[0, 2, 8]`, the rest `[0]`), mirroring
   `cpuMhzChoices`. `src/simulation/esp32sim/workerEntry.ts` accepts any declared size and refuses anything else with "PSRAM
   size does not match the kind".
-- **The N16R8 has its own row**: `esp32-s3-n16r8` is the S3 chip with `flashMb: 16` and `psramMb: 8`, from that board's own
-  card ("Flash: 16 MB Quad SPI", "PSRAM: 8 MB Octal SPI"), and `engineSelect.ts` lists it as a ROM kind, so the board now runs
-  on esp32sim instead of the generic executor.
+- **Every S3 board in the catalog has its own row and is a ROM kind**, so each one runs on esp32sim instead of the generic
+  executor, with its own flash and its own drivable pins: `esp32-s3` (8 MB), `esp32-s3-n16r8` (16 MB), `esp32-s3-cam-n16r8`
+  (16 MB, the camera and microSD pins stay drivable because they are GPIO when those are off), `xiao-esp32-s3` (8 MB),
+  `metro-esp32-s3` (16 MB) and `arduino-nano-esp32` (16 MB). The octal part owns GPIO33-37, so 35/36/37 are not drivable on
+  the two N16R8 rows: a sketch that drove GPIO35 used to blink in the app and be dead on the board.
 - **The project's choice reaches the engine**: `workerPool.ts` sends the card's size, or `0` when the saved project has
   `psramEnabled: false`, and only when it differs from the row, so an untouched N16R8 project sends nothing. A card size the
   kind does not declare gets no worker at all rather than a size the engine would refuse. `asyncRunner.ts` carries it.
@@ -47,6 +49,7 @@ something else. `src/__tests__/psramWindow.test.ts` builds it with the pinned to
 Three runs, all measured on Linux:
 
 - 8 MB PSRAM with the MMU entry: the store returned and the word written to 0x3C000000 read back (gpio2 high, gpio4 high).
+- 2 MB PSRAM with the MMU entry: the same (gpio2 high, gpio4 high), so the plain DevKitC-1's 2 MB default is honoured.
 - 8 MB PSRAM, no MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low).
 - psramMb 0 with the same MMU entry: the store did not return and the word did not read back (gpio2 low, gpio4 low).
 
@@ -71,10 +74,9 @@ The N16R8 kind, on a 16 MB / 8 MB engine, boots the register-level blink through
   GPIO4 line is what corrected it.)
 - **Octal versus quad.** The engine has a size, not a mode: PSRAM over the SPI peripheral, the commands a driver uses to
   configure the part, is not simulated, so octal and quad behave the same here.
-- **The N16R8 card reserves GPIO35/36/37 for the octal part**, and the engine does not enforce that reservation: the row
-  offers the S3 pin set, so those pins stay drivable (UNVERIFIED against silicon).
 - **Classic boards still have none.** `esp32-devkit-v1` and the C3 rows keep `psramMb: 0`, so the checkbox is still inert on
-  them (it defaults on for `cam` boards, which are classic).
+  them (it defaults on for `cam` boards, which are classic), and a board kind with no engine row at all still runs the
+  built-in executor (ledger `esp32-cam-s2-no-rom-kind`) - the modal says so rather than promising PSRAM.
 
 ## What the UI says now
 
@@ -82,6 +84,8 @@ The sdkconfig modal carries a line beside the checkbox, not a tooltip, and it na
 this board: 2 MB of PSRAM in the cache window at 0x3C000000, reachable once firmware maps it with an MMU entry; untick to run
 the board with none. PSRAM over the SPI peripheral is not simulated. Known gap `psram-partially-modelled`." On a chip the
 engine gives no PSRAM it says "No PSRAM on this board: the engine runs it without PSRAM, so ticking this changes nothing."
+On a kind with no engine row it says the board does not run on the esp32sim engine yet, so PSRAM is not simulated there and
+the option changes nothing: the first sentence is gated on the row existing, not on the card stating a size.
 
 `src/__tests__/sdkPsramClaim.test.ts` holds that line to the ledger and to the cards: the closed row must record the
 measurement above, the row the modal names must be open, each S3 board must state its PSRAM, and the chips without PSRAM must

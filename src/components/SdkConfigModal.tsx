@@ -16,8 +16,10 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
   const [cfg, setCfg] = useState<EspSdkConfig>(() => board.sdkConfig ?? getDefaultSdkConfig(boardDef));
   // The chip's own frequency list from guestClock.ts; the generic list covers boards that module does not describe.
   // A stored value outside the list is kept selectable, never silently dropped.
-  // What the engine will actually give this board: its own card (psramKb) first, the kind's row as the fallback, 0 for none.
-  const psramMb = boardDef.psramKb !== undefined ? boardDef.psramKb / 1024 : (tupleFor(boardDef.kind)?.psramMb ?? 0);
+  // What the engine will actually give this board: only a kind with an engine row runs on esp32sim at all, then its own card
+  // (psramKb) decides the size and the row is the fallback. A kind with no row gets no worker, so nothing is simulated there.
+  const engineRow = tupleFor(boardDef.kind);
+  const psramMb = engineRow === null ? 0 : boardDef.psramKb !== undefined ? boardDef.psramKb / 1024 : engineRow.psramMb;
   const cpuOptions = (() => {
     const choices = guestCpuChoicesMhz(boardDef.kind) ?? [80, 96, 160, 240, 400];
     return choices.includes(cfg.cpuFreqMhz) ? [...choices] : [cfg.cpuFreqMhz, ...choices];
@@ -127,7 +129,12 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                 fallback, and the line says what is and is not modelled so the tick is not read as more than it is. Gap:
                 docs/ledgers/known-gaps.json psram-partially-modelled. */}
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22, lineHeight: 1.35 }}>
-              {psramMb > 0 ? (
+              {engineRow === null ? (
+                <>
+                  This board does not run on the esp32sim engine yet, so PSRAM is not simulated here and this option changes
+                  nothing.
+                </>
+              ) : psramMb > 0 ? (
                 <>
                   Simulated on this board: {psramMb} MB of PSRAM in the cache window at 0x3C000000, reachable once firmware maps
                   it with an MMU entry; untick to run the board with none. PSRAM over the SPI peripheral is not simulated.

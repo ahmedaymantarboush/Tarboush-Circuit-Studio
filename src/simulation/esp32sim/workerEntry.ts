@@ -78,7 +78,7 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.flashMb !== undefined && m.flashMb !== row.flashMb) return { msg: null, refuse: 'flash size does not match the kind' };
     // A kind may be asked for any PSRAM size it declares (the board's card, or 0 for the sdkconfig box unticked); anything else
     // is refused, so no arbitrary number reaches the engine.
-    if (m.psramMb !== undefined && (typeof m.psramMb !== 'number' || !row.psramMbChoices.includes(m.psramMb))) return { msg: null, refuse: 'PSRAM size does not match the kind' };
+    if (m.psramMb !== undefined && (typeof m.psramMb !== 'number' || !row.psramMbChoices.includes(m.psramMb))) return { msg: null, refuse: `PSRAM size does not match the kind: it takes ${row.psramMbChoices.join(', ')} MB` };
     // Synthesized console UART TX pad: both fields together or neither; the baud stays inside a sane UART range.
     // The TX pad must be a pin number in range, a real output of this kind (never an input-only or flash pin) AND a configured output pin.
     if (m.uartTxPin !== undefined && (!intIn(m.uartTxPin, 0, LIMITS.maxPin) || !(m.outputPins as number[]).includes(m.uartTxPin) || !row.outputs.includes(m.uartTxPin))) return { msg: null, refuse: 'the UART TX pin must be a configured output pin allowed for this board kind' };
