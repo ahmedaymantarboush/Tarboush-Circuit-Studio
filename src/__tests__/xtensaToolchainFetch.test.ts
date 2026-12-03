@@ -124,6 +124,12 @@ describe('archive types and headers the extractor must refuse', () => {
     expect(() => readTarBounded(arc(hdr('a', { type: 'L', body: 'x/y\0' }), hdr('b', { type: 'L', body: 'x/z\0' }), hdr('c')), {})).toThrow(/extended header/);
     expect(() => readTarBounded(arc(hdr('././@LongLink', { type: 'L', body: 'x/y\0' })), {})).toThrow(/applies to no member/);
   });
+  it('one L and one K may precede the same member, but two of a kind may not', () => {
+    const longName = 'x/' + 'c'.repeat(120);
+    const ok = readTarBounded(arc(hdr('././@LongLink', { type: 'L', body: longName + '\0' }), hdr('././@LongLink', { type: 'K', body: 'z' + '\0' }), hdr('short', { type: '2' })), {});
+    expect(`${ok[0].path}->${ok[0].link}`).toBe(`${longName}->z`);
+    expect(() => readTarBounded(arc(hdr('a', { type: 'K', body: 'p\0' }), hdr('b', { type: 'K', body: 'q\0' }), hdr('c', { type: '2' })), {})).toThrow(/extended header/);
+  });
   it('a pax path record is applied, its other keys are ignored, and a global header is refused', () => {
     // pax record framing: "<len> <key>=<value>\n" where len counts the whole record including itself
     const rec = (key: string, value: string) => {
@@ -229,6 +235,20 @@ describe('paths are normalised before any check, and symlinks are resolved again
   it('a symlink whose path is a prefix of an earlier member is refused (x/y then symlink x)', () => {
     expect(() => readTarBounded(arc2(hdr2('x/y', { body: 'x' }), hdr2('x', { type: '2', link: 'z' })), {})).toThrow(/symlink/i);
   });
+  it('a .. after a named segment is refused, even when the lexical answer looks inside (Security cases)', () => {
+    // a -> . then b -> a/.. ; d/l -> .. then m -> d/l/.. ; y -> x/../z with x defined later. All three point at the
+    // parent of the extraction root on disk: ".." after a segment that is itself a symlink resolves differently there.
+    expect(() => readTarBounded(arc2(hdr2('a', { type: '2', link: '.' }), hdr2('b', { type: '2', link: 'a/..' })), {})).toThrow(/after a named segment/);
+    expect(() => readTarBounded(arc2(hdr2('d/l', { type: '2', link: '..' }), hdr2('m', { type: '2', link: 'd/l/..' })), {})).toThrow(/after a named segment/);
+    expect(() => readTarBounded(arc2(hdr2('y', { type: '2', link: 'x/../z' }), hdr2('x', { type: '5' })), {})).toThrow(/after a named segment/);
+  });
+  it('a leading run of .. is allowed while it stays inside the root, and refused when it climbs out', () => {
+    const ok = readTarBounded(arc2(hdr2('p/q/r', { type: '2', link: '../../x' })), {});
+    expect(ok[0].link).toBe('../../x');
+    expect(readTarBounded(arc2(hdr2('p/q/r', { type: '2', link: '../x' })), {})[0].path).toBe('p/q/r');
+    expect(() => readTarBounded(arc2(hdr2('p/q', { type: '2', link: '../../x' })), {})).toThrow(/outside the archive/);
+    expect(() => readTarBounded(arc2(hdr2('p/q/r', { type: '2', link: 'sub/../x' })), {})).toThrow(/after a named segment/);
+  });
   it('a .. symlink is allowed only when it stays inside the root', () => {
     const ok = readTarBounded(arc2(hdr2('lib/bfd-plugins/liblto_plugin.so', { type: '2', link: '../../libexec/gcc/x/liblto_plugin.so' })), {});
     expect(ok[0].link).toBe('../../libexec/gcc/x/liblto_plugin.so');
@@ -309,6 +329,15 @@ describe('hardlinks and the decompression bounds', () => {
   it('a hardlink to an earlier regular file is accepted and keeps its target', () => {
     const entries = readTarBounded(a4(h4('x/libg.a', { body: 'archive' }), h4('x/libc.a', { type: '1', link: 'x/libg.a' })), {});
     expect(entries.map((e: TarMember) => `${e.type}:${e.path}->${e.link}`)).toEqual(['0:x/libg.a->', '1:x/libc.a->x/libg.a']);
+  });
+  it('a hardlink target is the exact earlier path: ./f, F and /f are all refused', () => {
+    for (const link of ['./f', 'F', '/f', 'x/f']) {
+      expect(() => readTarBounded(a4(h4('f', { body: 'bytes' }), h4('h', { type: '1', link })), {})).toThrow(/earlier regular file/);
+    }
+  });
+  it('a hardlink to an earlier hardlink resolves to the final regular file, and records it', () => {
+    const entries = readTarBounded(a4(h4('f', { body: 'bytes' }), h4('h1', { type: '1', link: 'f' }), h4('h2', { type: '1', link: 'h1' })), {});
+    expect(entries.map((e: TarMember) => `${e.path}:${e.link}:${e.copyFrom ?? ''}`)).toEqual(['f::', 'h1:f:f', 'h2:h1:f']);
   });
   it('a hardlink to nothing, or to a directory, is refused', () => {
     expect(() => readTarBounded(a4(h4('x/libc.a', { type: '1', link: 'x/missing.a' })), {})).toThrow(/earlier regular file/);

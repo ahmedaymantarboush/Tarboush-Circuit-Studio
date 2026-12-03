@@ -114,13 +114,27 @@ cannot be installed at all. What the relaxations are, exactly:
   ending with a slash is still refused, and a directory name that still ends with a slash after stripping is refused.
 - No Windows reserved-name rule and no trailing-dot rule: this is a Linux-only build host, and the real GCC headers
   include names like `bits/basic_file.` and real C trees include `include/aux.h`. A trailing space is still refused.
-- Hardlinks are accepted when the target is an earlier regular file, and the extractor materialises each one as a copy
-  of the target's bytes - never a link syscall on archive content. A hardlink to anything else is refused.
+- Hardlinks are accepted only when the target is the exact path of an earlier regular file (or of an earlier hardlink,
+  which resolves to the final regular file's bytes); the entry records that canonical path in `copyFrom`, and the
+  extractor copies from exactly it. Normalising or case-folding the target was a hole: `h -> ./f`, `h -> F` and
+  `h -> /f` were all accepted as if they were `f`, and the copy would then come from a path that does not exist. In the
+  real archive all 31 hardlinks name exact earlier paths, e.g. `.../esp32s3/libc.a -> .../esp32s3/libg.a`.
 - GNU `L`/`K` and pax `path`/`linkpath` headers are honoured, through the same name checks, capped at 4096 bytes of name
-  and 64 KiB of pax record; two extended headers in a row, one at end of archive, and any pax global (`g`) header are
-  refused; pax accepts only `path` and `linkpath` and ignores every other key.
-- A symlink target may use `..` only when it resolves inside the root and no segment of the resolved path is itself a
-  symlink. The one real case is `lib/bfd-plugins/liblto_plugin.so -> ../../libexec/gcc/xtensa-esp-elf/16.2.0/...`.
+  and 64 KiB of pax record; a member takes at most one `L`, one `K` and one `x` (real tar writes `L` plus `K` for a long
+  name with a long link target), a repeat of the same type, a header at end of archive, and any pax global (`g`) header
+  are refused; pax accepts only `path` and `linkpath` and ignores every other key. The real archive has 485 `L` headers
+  and no `K` or `x` at all, and no member preceded by more than one header, so this rule is not carrying real weight
+  here - it is there because a rule narrower than real tar for no reason is a wall.
+- A symlink target may use `..` only as a leading run (`../../libexec/x`, never `sub/../x`), and then only when the run
+  resolves inside the root with no symlink segment on the resolved path. The one real case is
+  `lib/bfd-plugins/liblto_plugin.so -> ../../libexec/gcc/xtensa-esp-elf/16.2.0/liblto_plugin.so` - that is the exact
+  link string from the listing, and it is leading-only.
+
+  Why leading-only, and not "resolves inside": after a named segment the lexical answer is not the answer on disk,
+  because that segment may itself be a symlink. Security reproduced three archives that the earlier, laxer rule accepted
+  and that point at the parent of the extraction root on disk: `a -> .` then `b -> a/..`; `d/l -> ..` then `m -> d/l/..`;
+  `y -> x/../z` with `x` defined later. All three are now refused, with those archives as tests, alongside `../x` and
+  `../../x` accepted where depth allows and `sub/../x` and a climbing `../../x` refused.
 
 ## Open, and honestly not settled here
 

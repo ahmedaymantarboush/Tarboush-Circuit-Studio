@@ -2,7 +2,7 @@
 export interface XtensaPin {
   name: string; version: string; url: string; sha256: string; licence: string; fetched: string;
 }
-export interface TarMember { path: string; type: string; link: string; size: number; mode: string; data: Uint8Array }
+export interface TarMember { path: string; type: string; link: string; size: number; mode: string; data: Uint8Array; copyFrom?: string }
 export declare const ALLOWED_HOSTS: string[];
 export declare const MAX_REDIRECT_HOPS: number;
 export declare const MAX_COMPRESSED_BYTES: number;
@@ -12,9 +12,12 @@ export declare const RATIO_CHECK_MIN_BYTES: number;
 export declare const MAX_EXPANSION_RATIO: number;
 export declare const MAX_LONG_NAME_BYTES: number;
 export declare const MAX_PAX_RECORD_BYTES: number;
+export declare const MAX_GZIP_HEADER_BYTES: number;
 export declare function validatePin(pin: XtensaPin, allowedHosts?: string[]): XtensaPin;
 export declare function checkRedirect(fromHost: string, toHost: string, hops: number, allowedHosts?: string[]): string;
 export declare function checkSha256(bytes: Uint8Array, expected: string): true;
 export declare function readTarBounded(bytes: Uint8Array, opts?: { maxExpandedBytes?: number }): TarMember[];
-export declare function checkExpansion(compressedBytes: number, expandedBytes: number): true;
+export declare function checkExpansion(compressedBytes: number, expandedBytes: number, opts?: { maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): number;
+export declare function parseGzipHeader(head: Uint8Array): number;
+export declare function gunzipToTempFile(compressedPath: string, opts?: { cacheDir: string; maxExpandedBytes?: number; ratioMinBytes?: number; maxRatio?: number }): Promise<{ path: string; expandedBytes: number }>;
 export declare function cacheRoot(cacheDir: string, repoRoot: string): string;

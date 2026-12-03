@@ -5,9 +5,12 @@
 // The reader is tuned against the real archive, not against imagination: the pinned toolchain has 5,415 members, of which
 // 383 directories (written "d/"), 54 symlinks, 31 hardlinks and 485 GNU long-name headers. A rule that refuses any of
 // those is not fail-closed, it is a toolchain that cannot be fetched.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import { Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const PIN_FIELDS = ['name', 'version', 'url', 'sha256', 'licence', 'fetched'];
@@ -64,12 +67,15 @@ export function checkSha256(bytes, expected) {
 }
 
 /** Decompression bounds, enforced while streaming: the absolute cap from byte 0, the ratio once enough output exists. */
-export function checkExpansion(compressedBytes, expandedBytes) {
-  if (expandedBytes > MAX_EXPANDED_BYTES) {
-    throw new Error(`xtensa gunzip: ${expandedBytes} bytes expanded is over the ${MAX_EXPANDED_BYTES}-byte cap`);
+export function checkExpansion(compressedBytes, expandedBytes, opts = {}) {
+  const cap = opts.maxExpandedBytes ?? MAX_EXPANDED_BYTES;
+  const ratioMin = opts.ratioMinBytes ?? RATIO_CHECK_MIN_BYTES;
+  const ratio = opts.maxRatio ?? MAX_EXPANSION_RATIO;
+  if (expandedBytes > cap) {
+    throw new Error(`xtensa gunzip: ${expandedBytes} bytes expanded is over the ${cap}-byte cap`);
   }
-  if (expandedBytes >= RATIO_CHECK_MIN_BYTES && compressedBytes > 0 && expandedBytes / compressedBytes > MAX_EXPANSION_RATIO) {
-    throw new Error(`xtensa gunzip: expansion ratio ${(expandedBytes / compressedBytes).toFixed(1)}:1 is over the ${MAX_EXPANSION_RATIO}:1 ceiling`);
+  if (expandedBytes >= ratioMin && compressedBytes > 0 && expandedBytes / compressedBytes > ratio) {
+    throw new Error(`xtensa gunzip: expansion ratio ${(expandedBytes / compressedBytes).toFixed(1)}:1 is over the ${ratio}:1 ceiling`);
   }
   return expandedBytes;
 }
@@ -146,12 +152,15 @@ export function readTarBounded(bytes, opts = {}) {
   const resolvedLinks = [];
   let pendingName = null;
   let pendingLink = null;
+  const pendingSeen = new Set();
+  const byExactPath = new Map();
   let expanded = 0;
   let off = 0;
 
   const takePending = () => {
     const name = pendingName; const link = pendingLink;
     pendingName = null; pendingLink = null;
+    pendingSeen.clear();
     return { name, link };
   };
 
@@ -180,7 +189,10 @@ export function readTarBounded(bytes, opts = {}) {
 
     if (type === 'g') throw new Error(`xtensa tar: member type "g" (pax global header) is refused`);
     if (type === 'L' || type === 'K' || type === 'x') {
-      if (pendingName || pendingLink) throw new Error(`xtensa tar: extended header "${type}" follows another one; only one may apply to a member`);
+      // A real GNU tar writes an L for a long name and a K for its long link target before the same member, so one of
+      // each type is allowed; a repeat of the same type would silently replace the first and is refused.
+      if (pendingSeen.has(type)) throw new Error(`xtensa tar: extended header "${type}" follows another of the same type; a member takes at most one L, one K and one x`);
+      pendingSeen.add(type);
       if (type === 'L' || type === 'K') {
         if (size > MAX_LONG_NAME_BYTES) throw new Error(`xtensa tar: long name of ${size} bytes is over the ${MAX_LONG_NAME_BYTES}-byte cap`);
         const long = Buffer.from(data).toString('latin1').replace(/\0+$/, '');
@@ -221,7 +233,14 @@ export function readTarBounded(bytes, opts = {}) {
       if (/^[A-Za-z]:/.test(memberLink)) throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" is a drive-relative target`);
       if (memberLink === name) throw new Error(`xtensa tar: symlink "${name}" points at itself`);
       if (path.posix.isAbsolute(memberLink)) throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" is absolute`);
-      // A ".." target is allowed when it resolves inside the root and no segment of the resolved path is a symlink:
+      // ".." is allowed only as a LEADING run. After a named segment the lexical answer is not the answer on disk - a
+      // segment can itself be a symlink, so "d/l/.." is not "d" - and only a leading run keeps the two equal.
+      const linkSegs = memberLink.split('/');
+      const firstNamed = linkSegs.findIndex((seg) => seg !== '..');
+      if (firstNamed !== -1 && linkSegs.slice(firstNamed).includes('..')) {
+        throw new Error(`xtensa tar: symlink "${name}" -> "${memberLink}" uses ".." after a named segment; only a leading run of ".." is allowed`);
+      }
+      // A leading ".." run is allowed when it resolves inside the root and no segment of the resolved path is a symlink:
       // crosstool-NG ships bin/x -> ../xtensa-esp-elf/bin/x, and lib/bfd-plugins/liblto_plugin.so -> ../../libexec/....
       const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(name), memberLink));
       if (resolved === '..' || resolved.startsWith('../') || path.posix.isAbsolute(resolved)) {
@@ -248,13 +267,21 @@ export function readTarBounded(bytes, opts = {}) {
       // Hardlinks are real in the pinned archive (31 of them, libc.a -> libg.a). The extractor materialises one as a
       // copy of its target's bytes and never creates a link, so no link syscall runs on archive content.
       if (memberLink === '') throw new Error(`xtensa tar: hardlink "${name}" has no target`);
-      const target = normaliseName(memberLink).toLowerCase();
-      if (kinds.get(target) !== 'file') throw new Error(`xtensa tar: hardlink "${name}" -> "${memberLink}" is not an earlier regular file`);
+      // The target must be the EXACT path of an earlier member, not a normalised or case-folded version of it: a
+      // normalised match accepts "./f", "F" and "/f" as if they were "f", and the extractor would then copy from a path
+      // that does not exist. Chains are allowed and resolve to the final regular file's bytes.
+      const target = byExactPath.get(memberLink);
+      if (!target || (target.type !== '0' && target.type !== '1')) {
+        throw new Error(`xtensa tar: hardlink "${name}" -> "${memberLink}" is not an earlier regular file`);
+      }
     }
 
     seenLower.add(lower);
     kinds.set(lower, type === '5' ? 'dir' : type === '2' ? 'symlink' : 'file');
-    entries.push({ path: name, type, link: memberLink, size, mode: safeMode(field(header, 100, 8)), data });
+    const entry = { path: name, type, link: memberLink, size, mode: safeMode(field(header, 100, 8)), data, copyFrom: undefined };
+    if (type === '1') entry.copyFrom = byExactPath.get(memberLink).type === '0' ? memberLink : byExactPath.get(memberLink).copyFrom;
+    entries.push(entry);
+    byExactPath.set(name, entry);
   }
   if (pendingName || pendingLink) throw new Error('xtensa tar: extended header at the end of the archive applies to no member');
   return entries;
@@ -273,4 +300,99 @@ export function cacheRoot(cacheDir, repoRoot) {
   if (inside) throw new Error(`xtensa cache: ${cacheDir} resolves inside the repo (${repo}); the cache must live outside the repo`);
   if (isAncestor) throw new Error(`xtensa cache: ${cacheDir} is an ancestor of the repo (${repo}); the cache must live outside the repo`);
   return cacheDir;
+}
+
+/** A gzip header is small: the fixed 10 bytes plus optional fields. Anything longer is not a toolchain tarball. */
+export const MAX_GZIP_HEADER_BYTES = 4096;
+
+/** Parse the gzip member header and return where the deflate data starts. Reserved flags are refused, not ignored. */
+export function parseGzipHeader(head) {
+  if (head.length < 10) throw new Error('xtensa gunzip: the file is too short to be gzip');
+  if (head[0] !== 0x1f || head[1] !== 0x8b) throw new Error('xtensa gunzip: the file is not gzip (bad magic)');
+  if (head[2] !== 8) throw new Error(`xtensa gunzip: compression method ${head[2]} is not deflate`);
+  const flags = head[3];
+  if (flags & 0xe0) throw new Error(`xtensa gunzip: header flags 0x${flags.toString(16)} use reserved bits`);
+  let at = 10;
+  if (flags & 0x04) {
+    if (at + 2 > head.length) throw new Error('xtensa gunzip: header extra field runs past the header cap');
+    const xlen = head.readUInt16LE(at);
+    at += 2 + xlen;
+  }
+  for (const bit of [0x08, 0x10]) {
+    if (flags & bit) {
+      const nul = head.indexOf(0, at);
+      if (nul < 0) throw new Error('xtensa gunzip: header name or comment runs past the header cap');
+      at = nul + 1;
+    }
+  }
+  if (flags & 0x02) at += 2;
+  if (at > head.length || at > MAX_GZIP_HEADER_BYTES) throw new Error(`xtensa gunzip: gzip header of ${at} bytes is over the ${MAX_GZIP_HEADER_BYTES}-byte cap`);
+  return at;
+}
+
+/**
+ * Decompress exactly one gzip member into a fresh temp file in the cache directory and return its path.
+ *
+ * Why not zlib's gunzip alone: it decompresses concatenated members silently and ignores trailing bytes, so "one
+ * archive, nothing after it" cannot be checked from its output. Here the member framing is checked instead - the
+ * deflate stream must consume exactly the bytes between the header and the 8-byte footer, the footer's CRC32 and ISIZE
+ * must match what came out, and anything else is refused. The output never sits in memory: it streams to a file opened
+ * exclusively with mode 0600, and every failure path unlinks it.
+ */
+export async function gunzipToTempFile(compressedPath, opts = {}) {
+  const cacheDir = opts.cacheDir;
+  if (!cacheDir) throw new Error('xtensa gunzip: no cache directory given');
+  const maxExpandedBytes = opts.maxExpandedBytes ?? MAX_EXPANDED_BYTES;
+  const ratioMinBytes = opts.ratioMinBytes ?? RATIO_CHECK_MIN_BYTES;
+  const maxRatio = opts.maxRatio ?? MAX_EXPANSION_RATIO;
+  const size = fs.statSync(compressedPath).size;
+  const headLen = Math.min(size, MAX_GZIP_HEADER_BYTES);
+  const head = Buffer.alloc(headLen);
+  const fdIn = fs.openSync(compressedPath, 'r');
+  let headerLen;
+  const footer = Buffer.alloc(8);
+  try {
+    fs.readSync(fdIn, head, 0, headLen, 0);
+    headerLen = parseGzipHeader(head);
+    if (size < headerLen + 8 + 1) throw new Error('xtensa gunzip: the file ends before any deflate data');
+    fs.readSync(fdIn, footer, 0, 8, size - 8);
+  } finally {
+    fs.closeSync(fdIn);
+  }
+
+  const tempPath = path.join(cacheDir, `.xtensa-gunzip-${process.pid}-${randomBytes(8).toString('hex')}.tar`);
+  const fdOut = fs.openSync(tempPath, 'wx', 0o600);
+  const inflate = zlib.createInflateRaw();
+  let expanded = 0;
+  let crc = 0;
+  let opened = true;
+  const sink = new Writable({
+    write(chunk, _enc, done) {
+      try {
+        expanded += chunk.length;
+        checkExpansion(Math.max(size, 1), expanded, { maxExpandedBytes, ratioMinBytes, maxRatio });
+        crc = zlib.crc32(chunk, crc);
+        fs.writeSync(fdOut, chunk);
+        done();
+      } catch (e) { done(e); }
+    },
+  });
+  const source = fs.createReadStream(compressedPath, { start: headerLen, end: size - 9, highWaterMark: 1024 * 1024 });
+  try {
+    await pipeline(source, inflate, sink);
+    const consumed = headerLen + inflate.bytesWritten;
+    if (consumed !== size - 8) {
+      throw new Error(`xtensa gunzip: the deflate stream ends at byte ${consumed} but the file is ${size} bytes: bytes after the gzip stream, or a second member, are refused`);
+    }
+    const wantCrc = footer.readUInt32LE(0);
+    const wantSize = footer.readUInt32LE(4);
+    if ((crc >>> 0) !== wantCrc) throw new Error(`xtensa gunzip: CRC32 mismatch (footer says ${wantCrc.toString(16)}, the bytes give ${(crc >>> 0).toString(16)}); the archive is corrupt`);
+    if ((expanded % 2 ** 32) !== wantSize) throw new Error(`xtensa gunzip: footer size ${wantSize} does not match the ${expanded} bytes produced; the archive is corrupt`);
+    fs.closeSync(fdOut); opened = false;
+    return { path: tempPath, expandedBytes: expanded };
+  } catch (e) {
+    if (opened) { try { fs.closeSync(fdOut); } catch { /* already closed */ } }
+    try { fs.unlinkSync(tempPath); } catch { /* never created */ }
+    throw e;
+  }
 }
