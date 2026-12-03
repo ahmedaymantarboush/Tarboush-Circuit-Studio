@@ -34,9 +34,9 @@ const WINDOW = 0x3c000000;
 
 describe('the fault line', () => {
   it('names the exact address and the cause, and says the board stopped', () => {
-    const f: EngineFault = { addr: 0x5000_0000, write: true, cause: 1 };
+    const f: EngineFault = { addr: 0x2000_0000, write: true, cause: 1 };
     const line = faultLine(f);
-    expect(line).toContain('0x50000000');
+    expect(line).toContain('0x20000000');
     expect(line).not.toContain('cache');
     expect(line).toContain('wrote to');
     expect(line).toContain(faultReason(1));
