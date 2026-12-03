@@ -1391,6 +1391,17 @@
       "evidence": "docs/notes/s3-psram-not-simulated.md",
       "nextStep": "Make the pin set follow the project's camera state: while the camera is enabled on an S3-CAM board, refuse a drive on the sensor's pins the way the sensor map already knows them.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "s3-devkit-gpio33-34-refused",
+      "area": "mcu-emulation",
+      "summary": "The plain esp32-s3 (DevKitC-1 N8) row does not offer GPIO33 or GPIO34, because this board's own catalog card lists no such pins. A quad-PSRAM S3 devkit really can drive them, so a sketch that drives GPIO33 works on the board and is refused here with a pin the row does not offer. The row errs toward refusing a valid pin rather than accepting an impossible one, which is the right direction, but it is still a wrong answer for that hardware.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "The board card is what has to change, not the row: add GPIO33/34 to the esp32-s3 card's pin list with their real notes, then the row follows the card through the equality test. Do not put the pins back in the row on their own.",
+      "added": "2026-12-03"
     }
   ]
 }

@@ -50,7 +50,7 @@ export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'esp32-c3-supermini': C3,
   // Classic ESP32: engine board `esp32` is the bare esp32dev. GPIO 34..39 are input-only; 20, 24, 28..31 do not exist; 6..11 are the SPI flash pins and are never driven by the app.
   'esp32-devkit-v1': { engineBoard: 'esp32', flashMb: 4, psramMb: 0, psramMbChoices: [0], chip: 'esp32', chipId: 0, bootloaderOffset: 0x1000, image: 'merged', outputs: [...range(0, 5), ...range(12, 19), 21, 22, 23, ...range(25, 27), 32, 33], inputOnly: range(34, 39) },
-  // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are the SPI0/1 flash and PSRAM lines (datasheet GPIO priority 4) and are left out of the outputs; 33..37 are only taken in octal SPI mode and stay (UNVERIFIED for octal-PSRAM variants).
+  // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are the SPI0/1 flash and PSRAM lines (datasheet GPIO priority 4) and are left out of the outputs. 35..37 are taken in 8-line (octal) SPI mode and each row that carries octal PSRAM leaves them out. 33/34 are not offered either: this board's own card lists no such pins (a quad-PSRAM devkit does drive them, ledger s3-devkit-gpio33-34-refused).
   // ESP32-S3: flash 8 MB, from this board's own catalog entry (esp32-s3 flashKb 8192, the N8/N8R2 module), not every DevKitC-1 variant; the built S3 sample is an 8 MB image.
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
   // ESP32-S3 rows, one per board kind. The PSRAM size comes from the board's own card first (psramKb); psramMb here is the
