@@ -1437,6 +1437,18 @@
       "evidence": "docs/notes/classic-clock-rate.md",
       "nextStep": "Report-only: take the rate from the same call that charges the cycles (480_000_000 / cpu_scale_half()) so the two cannot disagree. The boot write is dropped - a bare-metal image genuinely sits at the XTAL rate, and a real image's own bootloader (80 MHz PLL) then app (160 MHz) already program the clock. The open question - whether a real flashed board given the same naked image also sits at 40 MHz - is its own row. S3 scaling stays its own gap.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-classic-bare-metal-clock-faithful",
+      "area": "mcu-emulation",
+      "summary": "The classic board's 40 MHz bare-metal rate is faithful, not a gap. On a real ESP32 the mask ROM runs the CPU at 40 MHz XTAL and the second-stage bootloader is what raises it: ESP-IDF components/bootloader_support/src/bootloader_clock_init.c (master) says \"this is not needed on power on reset, when ROM bootloader is running at 40 MHz\", and bootloader_clock_configure() is the 2nd-stage bootloader's call that sets CONFIG_BOOTLOADER_CPU_CLK_FREQ_MHZ. A naked image flashed at 0x1000 replaces that bootloader, so the ROM jumps to it at 40 MHz on hardware as well, which is what the engine prices (6.0048 reference cycles per ccount). When a real image with its bootloader is booted, the engine follows the image: 6.000 ticks per instruction through ROM, 3.000 after the bootloader (80 MHz PLL), 1.500 after the app's clock init (160 MHz, IDF's default for ESP32), measured 2026-12-03.",
+      "severity": "low",
+      "status": "closed",
+      "closedReason": "Answered from the boot path and the IDF source: the ROM leaves 40 MHz and the 2nd-stage bootloader raises it, so a naked image is a 40 MHz image on hardware too. No change; the only clock defect is the reported rate (mcu-classic-clock-two-numbers).",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/classic-clock-rate.md",
+      "nextStep": "Nothing to change. Keep this as the evidence that the classic 40 MHz rate is a property of the image, not a modelling error.",
+      "added": "2026-12-03"
     }
   ]
 }

@@ -71,3 +71,18 @@ CCOUNT advances one per instruction on both chips. On classic the reference coun
 - Open, and its own ledger row: whether a real flashed board given the same naked image sits at 40 MHz too. If flashing
   always brings a bootloader that leaves 80 or 240, our 40 MHz is a fidelity gap against the hardware a user compares
   us to even though every delay is internally consistent.
+
+## Answer: is a bare-metal classic image's 40 MHz a gap against hardware?
+
+No. On a real ESP32 the mask ROM runs the CPU at 40 MHz XTAL, and the second-stage bootloader is what raises it.
+ESP-IDF `components/bootloader_support/src/bootloader_clock_init.c` (master) says so twice: the wait-for-UART comment
+reads "This is not needed on power on reset, when ROM bootloader is running at 40 MHz", and `bootloader_clock_configure()`
+is the 2nd-stage bootloader's own call that sets `CONFIG_BOOTLOADER_CPU_CLK_FREQ_MHZ`. A naked image flashed at 0x1000
+replaces that bootloader, so the ROM jumps to it at 40 MHz: the same image runs at 40 MHz on hardware, which is what the
+engine prices. When a real image with its bootloader is booted instead, the engine follows it - 6.000 ticks per
+instruction through ROM, 3.000 after the bootloader (80 MHz PLL), 1.500 after the app's clock init (160 MHz, IDF's
+default for ESP32) - so both image kinds are faithful.
+
+What is still wrong is only the reported rate, which is `mcu-classic-clock-two-numbers`.
+
+Source: https://github.com/espressif/esp-idf/blob/master/components/bootloader_support/src/bootloader_clock_init.c
