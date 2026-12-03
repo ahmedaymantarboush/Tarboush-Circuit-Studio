@@ -128,9 +128,11 @@ function checkPackedFuses(flag) {
     } else if (flag === 'win' && d === 'win-unpacked') found.push(path.join(dir, `${product}.exe`));
     else if (flag === 'mac' && /^mac(-arm64)?$/.test(d)) found.push(path.join(dir, `${product}.app`, 'Contents', 'MacOS', product));
   }
-  if (!found.length) throw new Error(`[dist] no packed ${flag} binary found under release/desktop to check the fuses on`);
+  // Fail closed: a missing binary (for example a product name that no longer matches) fails the release and removes the
+  // target's output, so list what was looked at.
+  if (!found.length) throw new Error(`[dist] no packed ${flag} binary found under release/desktop to check the fuses on (looked in: ${dirs.join(', ') || 'nothing'})`);
   for (const bin of found) {
-    if (!fs.existsSync(bin)) throw new Error(`[dist] expected packed binary missing: ${bin}`);
+    if (!fs.existsSync(bin)) throw new Error(`[dist] expected packed binary missing: ${bin} (found next to it: ${fs.existsSync(path.dirname(bin)) ? fs.readdirSync(path.dirname(bin)).join(', ') : 'directory missing'})`);
     // no shell: the macOS and Windows product name has spaces
     const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'check-fuses.mjs'), bin], { cwd: root, stdio: 'inherit' });
     if (r.status !== 0) throw new Error(`[dist] fuse check failed for ${bin} (exit ${r.status})`);
