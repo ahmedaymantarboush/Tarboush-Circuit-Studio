@@ -1,6 +1,8 @@
 // Validates docs/ledgers/*.json and docs/validation/*.md. Run by `npm run gate`.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { validateKnownGaps } from './known-gaps.mjs';
 import { findDuplicateKeys } from './json-dupkeys.mjs';
@@ -87,7 +89,35 @@ for (const dep of Object.keys(pkg.dependencies ?? {})) if (!names.has(dep)) err(
 
 // ---- known gaps ----
 const gaps = read('docs/ledgers/known-gaps.json');
-for (const m of validateKnownGaps(gaps, { exists: (rel) => fs.existsSync(path.join(root, rel)) })) err(m);
+// Evidence resolution. Tests run this script against a COPY of the files it reads (tests/helpers/repoFixture.ts), and that copy
+// holds docs, engines, parts and assets but not src/ or scripts/. A ledger row may rightly cite the code it describes (src/...,
+// scripts/...), so a path that is not in the copy is looked up in the real repository the script itself lives in. The ledgers and
+// docs the tests mutate stay resolved ONLY against the copy, so a test that deletes a docs file still sees it missing. The other
+// choice, copying src/ into every fixture, costs a large copy per test and still breaks the next time a row cites a new top-level
+// folder; pointing rows at docs files instead would teach people to cite the notes rather than the code. Guarded by
+// src/__tests__/ledgerEvidenceResolution.test.ts.
+const scriptRepo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Only code the repo tracks may be borrowed from the real repo: untracked or machine-local paths (node_modules, .git, vendored engines)
+// would pass here and fail on a clean checkout. TARBOUSH_REPO_ROOT makes this script run on any tree; the fallback then reads the
+// checker's own repo, which is intended only for the test fixture copy.
+let trackedCode = null;
+const isTrackedCode = (rel) => {
+  if (trackedCode === null) {
+    try { trackedCode = new Set(execFileSync('git', ['ls-files', '-z', '--', 'src', 'scripts'], { cwd: scriptRepo, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean)); } catch { trackedCode = new Set(); }
+  }
+  return trackedCode.has(rel);
+};
+// The check is an existence check on a name, not proof: it does not pin content, a commit or a hash, so it guards against honest
+// mistakes (a typo, a deleted note) and nothing more. A spelled-out path is normalised first so "./docs/x" cannot dodge the docs/ rule,
+// and absolute paths, "..", and drive letters are refused so evidence cannot point outside the tree. Known edge: "." and "src/" pass in the
+// real tree, but a directory under src/ or scripts/ fails in a copy because ls-files lists files only. Rows cite files today.
+const evidenceExists = (raw) => {
+  const rel = path.posix.normalize(String(raw).replace(/\\/g, '/'));
+  if (path.posix.isAbsolute(rel) || rel === '..' || rel.startsWith('../') || /^[A-Za-z]:/.test(rel)) return false;
+  if (fs.existsSync(path.join(root, rel))) return true;
+  return root !== scriptRepo && /^(src|scripts)\//.test(rel) && isTrackedCode(rel) && fs.existsSync(path.join(scriptRepo, rel));
+};
+for (const m of validateKnownGaps(gaps, { exists: evidenceExists })) err(m);
 
 // ---- validation cards ----
 const REQUIRED = ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status'];
