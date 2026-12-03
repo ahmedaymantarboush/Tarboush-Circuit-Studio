@@ -1357,6 +1357,29 @@
       "evidence": "docs/notes/xtensa-blink.md",
       "nextStep": "Fix it in one of two ways, both in the engine's step loop and both re-baselining classic timing: charge CCOUNT the same per-instruction cycles the model charges (physically right, but every classic expectation moves: PWM, UART bit timing, ADC sample timing and the pin slices already landed), or charge one cycle for simple instructions so CCOUNT and the model agree on the common path (smaller blast radius, overlaps the settable engine rate work). Either way, measure against silicon before any classic rate is claimed, and delete the pinning test when the fix lands.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-psram-not-simulated",
+      "area": "mcu-emulation",
+      "summary": "The engine path had no PSRAM on any chip, and the sdkconfig option that claimed otherwise was inert. psramEnabled had no consumer: its only references were the checkbox (src/components/SdkConfigModal.tsx), the field on EspSdkConfig (src/types/circuit.ts) and the default (src/catalog/mcuCatalog.ts, true for every board whose kind contains 's3' or 'cam'). The engine's PSRAM size came from the static kind tuple instead - src/simulation/esp32sim/engineKinds.ts had psramMb 0 for esp32-s3, for esp32-devkit-v1 and for the C3 - and the worker refused any size that differed from the row (src/simulation/esp32sim/workerEntry.ts). A project that needed PSRAM therefore behaved as if the memory was not there, and nothing named the option.",
+      "severity": "high",
+      "status": "closed",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "None: wired and measured. What is still not modelled is psram-partially-modelled.",
+      "added": "2026-12-03",
+      "closedReason": "The S3 kind now carries psramMb 8 (the N16R8 module's 8 MB octal part) and the sdkconfig checkbox reaches the engine: src/simulation/esp32sim/workerPool.ts sends psramMb 0 when a saved project has psramEnabled false, workerEntry.ts accepts the row's size or that explicit 0 for a kind whose row has PSRAM, and asyncRunner.ts carries it. Measured on the pinned engine with the fetched toolchain (Linux, generic model, not silicon): with 8 MB and MMU entry 0 = 0x8000 the word written to 0x3C000000 read back (gpio2 high); with no MMU entry it did not (gpio2 low); with psramMb 0 and the same entry it did not (gpio2 low). What the engine still does not model is in psram-partially-modelled."
+    },
+    {
+      "id": "psram-partially-modelled",
+      "area": "mcu-emulation",
+      "summary": "PSRAM on the ESP32-S3 is a size, not the part. The engine answers in the cache window at 0x3C000000 once firmware maps an MMU entry (measured), but four things are still missing: octal and quad are indistinguishable because PSRAM over the SPI peripheral (the commands a driver uses to configure the part) is not simulated; an unmapped read does not fault, it silently returns a value other than the one written, where silicon raises a cache error; the size is fixed per chip, so the plain N8 DevKitC-1, whose catalog spec line says \"None (N8) or 2 MB (N8R2)\", is given the N16R8's 8 MB; and the classic ESP32 and C3 rows keep psramMb 0, so the checkbox stays inert on them even though it defaults on for cam boards.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-psram-not-simulated.md",
+      "nextStep": "Measure the SPI peripheral path (the octal and quad PSRAM configuration commands) before claiming driver-level PSRAM init works, decide whether an unmapped PSRAM read should fault, and give the classic WROVER-style boards their own psramMb if they are to run with PSRAM.",
+      "added": "2026-12-03"
     }
   ]
 }

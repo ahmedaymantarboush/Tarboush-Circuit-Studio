@@ -5,11 +5,12 @@ import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SdkConfigModal } from '../components/SdkConfigModal';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
 import type { TcsBoard } from '../types/circuit';
 
-// The sdkconfig checkbox for PSRAM is on by default for every S3 board and saves with the project, and the engine has no PSRAM
-// at all. These tests hold the claim honest in both directions: the UI says so where the checkbox is, the ledger row it points at
-// exists, and the inert state is pinned so wiring it has to flip a test on purpose instead of quietly becoming true.
+// The sdkconfig PSRAM checkbox is on by default for every S3 board, saves with the project, and now reaches the engine: the S3
+// kind carries 8 MB and the option switches it off. These tests hold that in both directions - the modal says what is and is
+// not simulated where the checkbox is, the ledger rows it names are in the state it claims, and the wiring stays wired.
 
 const root = path.resolve(__dirname, '../..');
 const gaps = () => JSON.parse(fs.readFileSync(path.join(root, 'docs/ledgers/known-gaps.json'), 'utf8')).entries as Array<Record<string, string>>;
@@ -24,36 +25,44 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 describe('the PSRAM option says what it does', () => {
-  it('the sdkconfig modal says PSRAM is not simulated, where the checkbox is, and names the gap', () => {
+  it('the sdkconfig modal says what is simulated, where the checkbox is, and names the gap that is left', () => {
     const boardDef = getBoardDefinition('esp32-s3');
     const board = { id: 'b1', boardKind: 'esp32-s3', x: 100, y: 100 } as unknown as TcsBoard;
     const html = renderToStaticMarkup(React.createElement(SdkConfigModal, { board, boardDef, onSave: () => {}, onClose: () => {} }));
     expect(html).toContain('CONFIG_SPIRAM_SUPPORT');
-    expect(html).toMatch(/Not simulated yet/);
-    expect(html).toContain('mcu-psram-not-simulated');
+    expect(html).toContain('0x3C000000');
+    expect(html).toContain('8 MB');
+    expect(html).toContain('psram-partially-modelled');
+    // The old line claimed the engine had no PSRAM at all. If it comes back, the wiring went away with it.
+    expect(html).not.toMatch(/Not simulated yet/);
   });
 
-  it('the gap it points at exists, is open, and states the three facts it was found with', () => {
-    const row = gaps().find((g) => g.id === 'mcu-psram-not-simulated');
-    expect(row, 'the modal points at a row that must exist').toBeTruthy();
-    expect(row!.status).toBe('open');
-    expect(row!.summary).toContain('psramMb 0');
-    expect(row!.summary).toContain('PSRAM size does not match the kind');
-    expect(row!.summary).toMatch(/no consumer/);
+  it('the closed row records the measurement it was closed on, and the row the modal names for what is left is open', () => {
+    const closed = gaps().find((g) => g.id === 'mcu-psram-not-simulated');
+    expect(closed, 'the closed row must still exist').toBeTruthy();
+    expect(closed!.status).toBe('closed');
+    expect(closed!.closedReason).toMatch(/0x3C000000/);
+    expect(closed!.closedReason).toMatch(/gpio2 high/);
+    expect(closed!.closedReason).toMatch(/gpio2 low/);
+    expect(fs.existsSync(path.join(root, closed!.evidence)), closed!.evidence).toBe(true);
+
+    const open = gaps().find((g) => g.id === 'psram-partially-modelled');
+    expect(open, 'the modal points at a row that must exist').toBeTruthy();
+    expect(open!.status).toBe('open');
+    expect(open!.summary).toMatch(/SPI peripheral/);
+    expect(open!.summary).toMatch(/psramMb 0/);
+    expect(fs.existsSync(path.join(root, open!.evidence)), open!.evidence).toBe(true);
   });
 
-  it('pins the current state: the option is inert and the engine has no PSRAM on any kind', () => {
-    // The three references that exist today. Wiring psramEnabled into the engine must change this test on purpose, and the
-    // ledger row is closed in the same commit.
-    const offenders = walk(path.join(root, 'src'))
+  it('pins the wiring: the option has a consumer, the S3 row carries 8 MB, and the chips without PSRAM still have none', () => {
+    // Wiring psramEnabled into the engine means a fourth file reads it. If that consumer goes away the option is inert again,
+    // so this list changes on purpose or not at all.
+    const consumers = walk(path.join(root, 'src'))
       .filter((f) => /psramEnabled/.test(fs.readFileSync(f, 'utf8')))
       .map((f) => path.relative(root, f).split(path.sep).join('/'))
       .sort();
-    expect(offenders).toEqual(['src/catalog/mcuCatalog.ts', 'src/components/SdkConfigModal.tsx', 'src/types/circuit.ts']);
-    const kinds = fs.readFileSync(path.join(root, 'src/simulation/esp32sim/engineKinds.ts'), 'utf8');
-    for (const kind of ["'esp32-s3'", "'esp32-devkit-v1'"]) {
-      const line = kinds.split('\n').find((l) => l.includes(kind) && l.includes('psramMb'))!;
-      expect(line, `${kind} tuple`).toContain('psramMb: 0');
-    }
+    expect(consumers).toEqual(['src/catalog/mcuCatalog.ts', 'src/components/SdkConfigModal.tsx', 'src/simulation/esp32sim/workerPool.ts', 'src/types/circuit.ts']);
+    expect(KIND_TUPLES['esp32-s3'].psramMb).toBe(8);
+    for (const kind of ['esp32-devkit-v1', 'esp32-c3', 'esp32-c3-supermini']) expect(KIND_TUPLES[kind].psramMb, kind).toBe(0);
   });
 });

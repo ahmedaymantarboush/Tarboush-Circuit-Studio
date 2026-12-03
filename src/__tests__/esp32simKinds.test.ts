@@ -2,11 +2,12 @@
 // Per-kind tuple (docs/notes/xtensa-s2-design.md 5.1/5.2): the worker takes `kind` and derives everything else; inconsistent
 // tuples sent straight to the worker are refused and never reach the engine.
 import { describe, expect, it } from 'vitest';
-import { installEsp32simWorker } from '../simulation/esp32sim/workerEntry';
+import { checkMessage, installEsp32simWorker } from '../simulation/esp32sim/workerEntry';
 import { KIND_TUPLES, appHeaderError, pinsAllowed, tupleFor } from '../simulation/esp32sim/engineKinds';
 import { chooseEsp32Engine, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import { createWorkerRunnerFactory, WorkerSlots } from '../simulation/esp32sim/workerPool';
 import type { WorkerMsgOut } from '../simulation/esp32sim/workerCore';
+import { MCU_CATALOG, getDefaultSdkConfig } from '../catalog/mcuCatalog';
 
 const WASM = new Uint8Array([0, 97, 115, 109]);
 import { appImg } from './helpers/espImage';
@@ -40,7 +41,7 @@ describe('tuple table', () => {
     expect(pinsAllowed(c, [2, 4, 33], [34])).toBe(true);
     expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [48], [0])).toBe(true); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [49], [])).toBe(false);
     for (const p of [22, 23, 24, 25]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [])).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p])).toBe(false); }
-    // ESP32-S3 datasheet (GPIO pin priorities): GPIO26 to GPIO32 are the SPI0/1 flash and PSRAM lines (priority 4, already allocated), so they are not offered as outputs. GPIO33 to GPIO37 stay: they are only taken in 8-line (octal) SPI mode, and this row is 4 MB quad flash with no PSRAM (UNVERIFIED for octal-PSRAM variants).
+    // ESP32-S3 datasheet (GPIO pin priorities): GPIO26 to GPIO32 are the SPI0/1 flash and PSRAM lines (priority 4, already allocated), so they are not offered as outputs. GPIO33 to GPIO37 stay: they are only taken in 8-line (octal) SPI mode, and the engine does not enforce that reservation, so they stay drivable on a row that now carries 8 MB octal PSRAM (UNVERIFIED against silicon).
     for (const p of [21, 33, 37, 48]) expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], [p])).toBe(true);
     for (const p of [26, 27, 28, 29, 30, 31, 32]) { expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [p], []), `out ${p}`).toBe(false); expect(pinsAllowed(KIND_TUPLES['esp32-s3'], [], [p]), `in ${p}`).toBe(false); }
     expect(KIND_TUPLES['esp32-s3'].outputs).toEqual([...Array.from({ length: 22 }, (_, i) => i), ...Array.from({ length: 16 }, (_, i) => 33 + i)]);
@@ -186,3 +187,42 @@ describe('slice 4: merged flash image and chip ROM through the worker (classic a
   });
 });
 
+
+describe('the PSRAM choice reaches the engine for a kind whose row carries it', () => {
+  it('the S3 worker takes the row size or an explicit 0, forwards it, and still refuses any other number', async () => {
+    for (const [sent, want] of [[8, 8], [0, 0], [undefined, 8]] as Array<[number | undefined, number]>) {
+      const r = rig(); await r.send(msg('esp32-s3', sent === undefined ? {} : { psramMb: sent }));
+      expect(errs(r.posted), String(sent)).toHaveLength(0);
+      expect(r.created[0].psramMb, String(sent)).toBe(want);
+    }
+    for (const bad of [4, 2, 16]) {
+      const r = rig(); await r.send(msg('esp32-s3', { psramMb: bad }));
+      expect(r.created, String(bad)).toEqual([]);
+      expect(errs(r.posted)[0].message, String(bad)).toMatch(/PSRAM size does not match the kind/);
+    }
+  });
+  it('the factory sends psramMb 0 only when the project switched PSRAM off, and nothing when it did not', () => {
+    const def = MCU_CATALOG.find((b) => b.kind === 'esp32-s3')!;
+    const row = tupleFor('esp32-s3')!;
+    const mk = () => {
+      const posted: Array<Record<string, unknown>> = [];
+      const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
+      const f = createWorkerRunnerFactory({
+        slots: new WorkerSlots(4),
+        getWasm: () => WASM,
+        createPort: () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), onmessage: null, onerror: null, terminate: () => {} }),
+        pinsFor: () => ({ outputPins: [2], inputPins: [] }),
+        romFor: () => rom,
+      } as never);
+      return { f, posted };
+    };
+    const off = mk();
+    expect(off.f({ id: 's3-off', boardKind: 'esp32-s3', sdkConfig: { ...getDefaultSdkConfig(def), psramEnabled: false } } as never, def, mergedImage(row))).not.toBeNull();
+    expect(off.posted[0].psramMb).toBe(0);
+    expect((checkMessage(off.posted[0]).msg as { psramMb?: number } | null)?.psramMb).toBe(0); // the worker gate accepts it and forwards 0
+    const on = mk();
+    expect(on.f({ id: 's3-on', boardKind: 'esp32-s3', sdkConfig: getDefaultSdkConfig(def) } as never, def, mergedImage(row))).not.toBeNull();
+    expect('psramMb' in on.posted[0]).toBe(false); // untouched project: the row's size applies, nothing is sent
+    expect((checkMessage(on.posted[0]).msg as { psramMb?: number } | null)?.psramMb).toBe(8);
+  });
+});

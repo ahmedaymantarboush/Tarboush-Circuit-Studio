@@ -120,6 +120,13 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
               <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} />
               CONFIG_SPIRAM_SUPPORT
             </label>
+            {/* Said here, where the checkbox is: the S3 has PSRAM in the engine now, and the line says what is and is not
+                modelled so the tick is not read as more than it is. Gap: docs/ledgers/known-gaps.json psram-partially-modelled. */}
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22, lineHeight: 1.35 }}>
+              Simulated on the ESP32-S3: 8 MB in the cache window at 0x3C000000, reachable once firmware maps it with an MMU
+              entry; untick to run the board with none. Fixed per chip, other chips still run with none, and PSRAM over the
+              SPI peripheral is not simulated. Known gap <code>psram-partially-modelled</code>.
+            </div>
           </div>
 
           <button

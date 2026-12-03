@@ -45,7 +45,8 @@ export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   // ESP32-S3: GPIO 0..21 and 26..48 exist; 22..25 do not (Espressif GPIO guide, esp32s3). 26..32 are the SPI0/1 flash and PSRAM lines (datasheet GPIO priority 4) and are left out of the outputs; 33..37 are only taken in octal SPI mode and stay (UNVERIFIED for octal-PSRAM variants).
   // ESP32-S3: flash 8 MB, from this board's own catalog entry (esp32-s3 flashKb 8192, the N8/N8R2 module), not every DevKitC-1 variant; the built S3 sample is an 8 MB image.
   // ESP32-S3: engine board `none` is the bare S3. `esp32s3` is NOT an engine board name (esp32sim_new returns 0).
-  'esp32-s3': { engineBoard: 'none', flashMb: 8, psramMb: 0, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(33, 48)], inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ },
+  // ESP32-S3: psramMb 8 is the N16R8 module's 8 MB octal part. The tuple is per chip, not per board, so every S3 board gets that size and it cannot follow the board's module variant (docs/notes/s3-psram-not-simulated.md).
+  'esp32-s3': { engineBoard: 'none', flashMb: 8, psramMb: 8, chip: 'esp32s3', chipId: 9, bootloaderOffset: 0, image: 'merged', outputs: [...range(0, 21), ...range(33, 48)], inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ },
 });
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;

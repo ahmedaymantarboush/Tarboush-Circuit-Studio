@@ -39,7 +39,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
     const row = tupleFor(def.kind);
     if (!row || app.length === 0 || app.length > appBytesFor(row)) return null; // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
-    let cpuMhz: number | undefined;
+    let cpuMhz: number | undefined; let psramMb: number | undefined;
     try {
       wasm = d.getWasm(); pins = d.pinsFor(board, def);
       // The board's configured CPU frequency (guestClock.ts): the default for its chip unless the project sets one. A value
@@ -47,6 +47,9 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       // Only a kind whose tuple lists CPU frequencies sends cpuMhz at all: the worker entry refuses the field for any other
       // kind, so forwarding a non-configurable chip's sdkConfig value would stop that board at init (c3, classic ESP32).
       cpuMhz = row.cpuMhzChoices ? resolveGuestCpuMhz(def.kind, board.sdkConfig?.cpuFreqMhz) ?? undefined : undefined;
+      // The project's PSRAM choice, for a kind whose row carries PSRAM: off means an engine with none, which is what the chip
+      // looks like without the memory. Only sent when it differs from the row, so an untouched project sends nothing.
+      if (row.psramMb > 0 && board.sdkConfig?.psramEnabled === false) psramMb = 0;
     } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
     let rom: Uint8Array | undefined;
@@ -67,7 +70,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       terminate: () => { release(); return port.terminate?.(); },
     };
     try {
-      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...(cpuMhz !== undefined ? { cpuMhz } : {}) });
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...(cpuMhz !== undefined ? { cpuMhz } : {}), ...(psramMb !== undefined ? { psramMb } : {}) });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
   };
 }

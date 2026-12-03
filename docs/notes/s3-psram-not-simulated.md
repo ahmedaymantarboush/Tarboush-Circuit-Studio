@@ -1,40 +1,67 @@
-# PSRAM is an option the engine does not have
+# The S3 PSRAM window, measured and wired
 
-Status: found by reading the code on 2026-12-03, not by running firmware. Generic-model; nothing here is measured against
-silicon. Ledger: `mcu-psram-not-simulated` (open).
+Status: wired and measured on 2026-12-03 on Linux, with the pinned engine and the fetched toolchain. Generic-model; nothing
+here is measured against silicon. Ledger: `mcu-psram-not-simulated` (closed, measured); `psram-partially-modelled` (open) for
+what is still not there.
 
-## What the code says
+## What was wrong
 
-- The option exists and is **on by default for every S3 board**: the checkbox is
+- The option existed and was **on by default for every S3 board**: the checkbox is
   `src/components/SdkConfigModal.tsx` (`CONFIG_SPIRAM_SUPPORT`), the field is `psramEnabled` on `EspSdkConfig`
   (`src/types/circuit.ts`), and `getDefaultSdkConfig` sets `psramEnabled: board.kind.includes('s3') || board.kind.includes('cam')`
   (`src/catalog/mcuCatalog.ts`). Classic ESP32 boards default it off even when the module carries PSRAM.
-- It **saves with the project**: `sdkConfig` is on the board record (`src/types/circuit.ts`) and survives the project
+- It **saved with the project**: `sdkConfig` is on the board record (`src/types/circuit.ts`) and survives the project
   export/import sanitiser (`src/services/exportService.ts`), and the folder save writes the whole project JSON
   (`src/services/projectFolders.ts`).
-- It **has no consumer**. `psramEnabled` appears in exactly those three places and nowhere else in `src`.
-- The engine's PSRAM size comes from the static kind tuple instead: `psramMb: 0` for `esp32-s3`, for `esp32-devkit-v1`
-  and for the C3 in `src/simulation/esp32sim/engineKinds.ts`, and the worker refuses any size that differs from the row
+- It **had no consumer**. `psramEnabled` appeared in exactly those three places and nowhere else in `src`.
+- The engine's PSRAM size came from the static kind tuple instead: `psramMb: 0` for `esp32-s3`, for `esp32-devkit-v1` and
+  for the C3 in `src/simulation/esp32sim/engineKinds.ts`, and the worker refused any size that differed from the row
   ("PSRAM size does not match the kind", `src/simulation/esp32sim/workerEntry.ts`).
 
-## What that means for a user
+Every S3 board started with the checkbox ticked, the setting followed the project to another machine, and the engine ran with
+no PSRAM at all. A project that needed PSRAM behaved as if the memory was not there, and nothing named the option. The
+owner's module is an N16R8 with 8 MB octal PSRAM, which is exactly the case that failed silently.
 
-Every S3 board starts with the checkbox ticked, the setting follows the project to another machine, and the engine runs
-with no PSRAM at all. A project that needs PSRAM therefore behaves as if the memory is not there, and nothing names the
-option. The owner's module is an N16R8 with 8 MB octal PSRAM, which is exactly the case that fails silently.
+## What is wired now
 
-This is a different failure from the one Velxio shows: there the option is real and the message does not point at it; here
-the option is inert, so there is nothing to point at.
+- `src/simulation/esp32sim/engineKinds.ts`: the `esp32-s3` row carries `psramMb: 8`, the N16R8 module's 8 MB octal part. The
+  tuple is per chip, not per board, so every S3 board gets that size and it does not follow the board's module variant.
+- `src/simulation/esp32sim/workerPool.ts`: a board whose saved `sdkConfig.psramEnabled === false` sends `psramMb: 0`; an
+  untouched project sends nothing and takes the row's size. Only a kind whose row carries PSRAM can be switched off.
+- `src/simulation/esp32sim/workerEntry.ts`: the worker accepts the row's size or an explicit `0` when the row carries PSRAM,
+  and forwards `psramMb` to the engine. Any other number is still refused with "PSRAM size does not match the kind".
+- `src/simulation/esp32sim/asyncRunner.ts`: carries `psramMb` to the worker.
+
+## What was measured
+
+`firmware/psram/psram-probe.c` programs one MMU entry (`0x600C5000 = page 0 | 0x8000`, bit 15 marking the page as PSRAM),
+writes 0xdeadbeef through the data-bus window at 0x3C000000, reads it back, and reports on GPIO2 high when the word came
+back. `src/__tests__/psramWindow.test.ts` builds it with the pinned toolchain and runs it on the pinned engine. Three runs,
+all measured on Linux:
+
+- 8 MB PSRAM with the MMU entry: the word written to 0x3C000000 read back (gpio2 high).
+- 8 MB PSRAM, no MMU entry: the word did not read back (gpio2 low).
+- psramMb 0 with the same MMU entry: the word did not read back (gpio2 low).
+
+The second line is the one that matters: the window answers only after firmware maps it, which is what the chip does, so a
+program that works here can work on the board. The third says the sdkconfig switch really reaches the engine.
+
+## What is still not modelled (ledger `psram-partially-modelled`)
+
+- **Octal versus quad.** The engine has a size, not a mode: PSRAM over the SPI peripheral, the commands a driver uses to
+  configure the part, is not simulated, so octal and quad behave the same here.
+- **An unmapped read is silent.** With no MMU entry the run does not stop and the read returns a value that is not the one
+  written. Real silicon raises a cache error; the engine does not model that fault.
+- **The size is fixed per chip.** The `esp32-s3` row says 8 MB whatever module the board carries, so a plain N8 DevKitC-1,
+  whose catalog spec line says "None (N8) or 2 MB (N8R2)", is given the same 8 MB.
+- **Classic boards still have none.** `esp32-devkit-v1` and the C3 rows keep `psramMb: 0`, so the checkbox is still inert on
+  them (it defaults on for `cam` boards, which are classic).
 
 ## What the UI says now
 
-The sdkconfig modal carries a line beside the checkbox, not a tooltip: "Not simulated yet: the engine runs with no PSRAM on
-any chip, so this option changes nothing. Known gap `mcu-psram-not-simulated`."
+The sdkconfig modal carries a line beside the checkbox, not a tooltip: "Simulated on the ESP32-S3: 8 MB in the cache window
+at 0x3C000000, reachable once firmware maps it with an MMU entry; untick to run the board with none. Fixed per chip, other
+chips still run with none, and PSRAM over the SPI peripheral is not simulated. Known gap `psram-partially-modelled`."
 
-## Before wiring it
-
-- Check the octal addressing in the engine first: which window the emulated PSRAM answers in, and whether it must answer at
-  the octal addresses rather than the quad ones. A size that lies about its addressing is worse than no PSRAM.
-- Then boot a PSRAM-init image on the S3 kind and read the serial, so the current symptom is pinned by measurement.
-- Close the ledger row when the wiring lands, and delete the pinning test in `src/__tests__/sdkPsramClaim.test.ts` that
-  asserts the option is inert.
+`src/__tests__/sdkPsramClaim.test.ts` holds that line to the ledger: the closed row must record the measurement above, the
+row the modal names must be open, the S3 tuple must carry 8 MB, and the chips without PSRAM must still carry none.
