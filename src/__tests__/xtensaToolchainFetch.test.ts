@@ -216,3 +216,42 @@ describe('paths are normalised before any check, and symlinks are resolved again
     expect(() => readTarBounded(cut, {})).toThrow(/truncated|size/i);
   });
 });
+
+// Security's third pass: the small ones that cost nothing to refuse.
+describe('names and symlink targets a toolchain archive never needs', () => {
+  const h3 = (name: string, opts: { type?: string; link?: string; body?: string } = {}) => {
+    const body = opts.body ?? '';
+    const h = Buffer.alloc(512, 0);
+    const put = (s: string, off: number) => { h.write(s, off, 'utf8'); }; // utf8 so a non-ASCII name survives the header
+    put(name, 0); put('0000644', 100); put('0000000', 108); put('0000000', 116);
+    put(body.length.toString(8).padStart(11, '0'), 124);
+    put('00000000000', 136); put('        ', 148);
+    put(opts.type ?? '0', 156);
+    if (opts.link) put(opts.link, 157);
+    put('ustar', 257); put('00', 263);
+    const sum = h.reduce((a, b) => a + b, 0);
+    put(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    const pad = body.length % 512 === 0 ? 0 : 512 - (body.length % 512);
+    return Buffer.concat([h, Buffer.from(body, 'utf8'), Buffer.alloc(pad, 0)]);
+  };
+  const a3 = (...m: Buffer[]) => Buffer.concat([...m, Buffer.alloc(1024, 0)]);
+
+  it('symlink targets that are drive-relative, backslashed, empty or self-looping are refused', () => {
+    for (const link of ['C:foo', '..\\x', 'a\\b', '']) {
+      expect(() => readTarBounded(a3(h3('q', { type: '2', link })), {})).toThrow(/symlink/);
+    }
+    expect(() => readTarBounded(a3(h3('q', { type: '2', link: 'q' })), {})).toThrow(/symlink/);
+  });
+  it('symlink checks fold case, so A -> . then a/x is refused', () => {
+    expect(() => readTarBounded(a3(h3('A', { type: '2', link: '.' }), h3('a/x', { body: 'x' })), {})).toThrow(/symlink|refus/i);
+    expect(() => readTarBounded(a3(h3('s', { type: '2', link: '.' }), h3('t', { type: '2', link: 'S' })), {})).toThrow(/symlink/i);
+  });
+  it('non-ASCII, trailing dot or space, and reserved device names are refused', () => {
+    for (const n of ['x/caf\u00e9', 'x/trail.', 'x/trail ', 'x/CON', 'x/nul.txt', 'x/COM1']) {
+      expect(() => readTarBounded(a3(h3(n, { body: 'x' })), {})).toThrow(/refus|ASCII|reserved|trailing/i);
+    }
+  });
+  it('a file member followed by a member below it is refused (q then q/r)', () => {
+    expect(() => readTarBounded(a3(h3('q', { body: 'x' }), h3('q/r', { body: 'y' })), {})).toThrow(/below|parent|refus/i);
+  });
+});
