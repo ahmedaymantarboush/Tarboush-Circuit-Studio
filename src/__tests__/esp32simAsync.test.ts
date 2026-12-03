@@ -208,6 +208,28 @@ describe('a bus fault in the worker', () => {
   });
 });
 
+class WEmuQueue extends WEmu {
+  queue: Array<{ addr: number; write: boolean; cause: number }> = [];
+  takeFault() { return (this.queue.shift() ?? null) as never; }
+}
+describe('a cause-6 notice in the worker: said in full once, then one short line per command, and the board keeps running', () => {
+  it('first line carries the explanation, later ones do not, and advance keeps running', async () => {
+    const emu = new WEmuQueue();
+    emu.queue = [{ addr: 0x38, write: true, cause: 6 }, { addr: 0x3, write: false, cause: 6 }, { addr: 0xb, write: false, cause: 6 }];
+    const out: WorkerMsgOut[] = [];
+    const h = createPinWorkerHandler({ createEmu: async () => emu });
+    const post = (o: WorkerMsgOut) => out.push(o);
+    await h({ cmd: 'init', board: 'esp32s3', boardId: 's3', app: new Uint8Array([9]), outputPins: [2], inputPins: [], vdd: 3.3 } as never, post);
+    for (let i = 1; i <= 3; i += 1) await h({ cmd: 'advance', seq: i, dtMs: 1, volts: {} } as never, post);
+    const lines = (out.filter((m) => m.t === 'serial') as Array<{ chunks: Array<{ data: string }> }>).map((m) => m.chunks[0].data);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('the model answers anyway');
+    expect(lines[1]).toBe('esp32sim: PSRAM command 0x3 (read) before reset or mode-register write; the board is still running.\n');
+    expect(lines[2]).not.toContain('the model answers anyway');
+    expect(out.filter((m) => m.t === 'drives'), 'cause 6 does not stop the board: every advance still ran').toHaveLength(3);
+  });
+});
+
 class WEmuSerial extends WEmu {
   constructor(hz = 1000) { super(); this.hz = hz; }
   outbox: { chunks: Array<{ src: 'usb' | 'uart0' | 'uart1'; data: string }>; dropped: number } = { chunks: [], dropped: 0 };

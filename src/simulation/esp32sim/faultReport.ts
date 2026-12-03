@@ -72,13 +72,16 @@ export function faultReasonAt(f: EngineFault): string {
 }
 
 /** The serial line: the address and the cause, then what happened to the board. Fixed words, no host data. */
-export function faultLine(f: EngineFault): string {
+export function faultLine(f: EngineFault, opts: { brief?: boolean } = {}): string {
   const what = f.write ? 'wrote to' : 'read from';
   if (psramCause(f.cause)) {
     // For the PSRAM causes the address is a PSRAM offset (cause 5), or the command word (4, 6): not a CPU bus address.
     const dir = f.write ? 'write' : 'read';
-    const where = f.cause === 5 ? `PSRAM ${dir} at PSRAM offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir})`;
+    const where = f.cause === 5 ? `PSRAM ${dir} at offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir})`;
     const end = faultStops(f.cause) ? 'the board stopped there.' : 'the board is still running.';
+    // The explanation of a repeating notice is said once (the caller passes brief after the first); the short form keeps the
+    // facts that differ: which command, which direction, and what happened to the board.
+    if (opts.brief && f.cause === 6) return `esp32sim: PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir}) before reset or mode-register write; ${end}\n`;
     return `esp32sim: ${where}: ${faultReason(f.cause)}; ${end}\n`;
   }
   const lead = f.cause === 1 && isCacheWindow(f.addr) ? 'cache error: ' : '';

@@ -209,6 +209,22 @@ index 05524cb..4533c6c 100644
 +    assert!(r.spi.0.notices.iter().any(|n| n.2 == 7), "the 0xff answer must raise cause 7: {:?}", r.spi.0.notices);
 +    assert!(r.spi.0.notices.iter().all(|n| n.2 == 7), "classic raises only cause 7");
 +}
+diff --git a/esp32/src/psram_tests.rs b/esp32/src/psram_tests.rs
+index 7fb30d4..2ab1f6d 100644
+--- a/esp32/src/psram_tests.rs
++++ b/esp32/src/psram_tests.rs
+@@ -19,7 +19,10 @@ fn sram_miss_dispatch_preserves_window_and_absent_faults() {
+     }
+     for a in [0x3f7fffff, 0x3fc00000] {
+         assert_eq!(b.read8(a), Err(Fault::Unmapped));
+-        assert_eq!(b.write8(a, 1), Err(Fault::Prohibited));
++        // Patch 0004 deliberately split store faults: no window at all is Unmapped (same split as the S3 bus). This test still
++        // expected the old blanket Prohibited; these two addresses are in no window, so Unmapped is the intended answer.
++        assert_eq!(b.write8(a, 1), Err(Fault::Unmapped));
++        assert_eq!(b.last_fault_kind, Some(Fault::Unmapped));
+         assert_eq!(b.fetch(a), Err(Fault::Unmapped), "outside PSRAM window");
+         assert_eq!(b.last_fault, Some((a, false)));
+     }
 diff --git a/esp32/src/soc.rs b/esp32/src/soc.rs
 index 5b833f7..7c7d0b3 100644
 --- a/esp32/src/soc.rs

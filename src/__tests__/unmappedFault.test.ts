@@ -65,8 +65,11 @@ describe('every cause the engine can report has a reason, and a line that says w
   it('the PSRAM causes say the 0xff is the model\'s answer, and cause 5 names a PSRAM offset', () => {
     expect(faultReason(4)).toMatch(/model's answer and not a measurement/);
     expect(faultReason(5)).toMatch(/model's answer and not a measurement/);
-    expect(faultLine({ addr: 0x200000, write: true, cause: 5 })).toContain('PSRAM offset 0x00200000');
+    expect(faultLine({ addr: 0x200000, write: true, cause: 5 })).toContain('PSRAM write at offset 0x00200000');
     expect(faultReason(7)).toMatch(/model's answer and not a measurement/);
+    expect(faultLine({ addr: 0x38, write: true, cause: 6 }, { brief: true })).toBe('esp32sim: PSRAM command 0x38 (write) before reset or mode-register write; the board is still running.\n');
+    expect(faultLine({ addr: 0x38, write: true, cause: 6 }), 'the first one carries the explanation').toContain(faultReason(6));
+    expect(faultLine({ addr: 0x9f9f, write: false, cause: 4 }, { brief: true }), 'brief only shortens cause 6').toContain(faultReason(4));
     expect(faultStops(6)).toBe(false);
     expect(faultStops(7)).toBe(false);
     expect(faultStops(4) && faultStops(5)).toBe(true);
