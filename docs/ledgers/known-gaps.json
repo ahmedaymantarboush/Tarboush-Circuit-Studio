@@ -33,7 +33,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "spikes/esp32sim/pins/asyncPinRunner.mjs",
-      "nextStep": "Wire describeLatency into the monitor UI.",
+      "nextStep": "Apply pin drives inside the same solver step (a synchronous pin path or a one-step handshake) so the delay is bounded by the solver's own substep instead of a whole step. The monitor now reports the 20 ms figure (describeLatency in src/simulation/esp32sim/latency.ts, Pin latency row); that part is done.",
       "added": "2026-11-25"
     },
     {
@@ -1460,6 +1460,17 @@
       "owner": "mcu-emulation",
       "evidence": "docs/notes/classic-clock-split.md",
       "nextStep": "None for this gap. Callers of appImage(): the blink builder, and the psramWindow and unmappedFault probe builds. Security built every caller's image and computed body length mod 16: the psram and unmapped-fault probes are 152 and 172, blink at classic default and PLL 1 and 2 and S3 default are 148 and 212; only classic PLL 0 (208) was a multiple of 16, so no earlier result was built on a bad image. scripts/dist.mjs does not call appImage (its grep hit is the Electron AppImage file type).",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "gate-bridge-hardening-wall-clock-flake",
+      "area": "gate",
+      "summary": "src/__tests__/bridgeHardening.test.ts ('a header trickled one byte per half-timeout still dies at its one clock') races a wall clock against a trickled byte stream and once exited the unit-1 shard non-zero on an unhandled ECONNRESET with every test passing (4785 passed, 0 failed, at 6aa2373f, load about 1.8 on a single core). It has not reproduced in seven attempts: three runs of the file alone on an idle box, three under deliberate load of 1.6-1.9 on one core, and a full idle unit-1 shard. No retry was added to the gate, because a retry would hide the next real failure behind the same green; the fix belongs in the test.",
+      "severity": "low",
+      "status": "open",
+      "owner": "qa",
+      "evidence": "docs/LOCAL-CI.md",
+      "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is.",
       "added": "2026-12-03"
     }
   ]
