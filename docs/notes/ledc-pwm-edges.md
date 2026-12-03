@@ -21,6 +21,11 @@ part states a pulse range (SG90: 500-2400 us, the catalog's datasheet field); a 
 range keeps the averaged-duty mapping (MG996R), and so does every window with no complete pulse. The
 averaged-duty drive path is untouched.
 
+Out of range, stated: a measured pulse outside the part's stated range is clamped to the horn's travel (0-180
+degrees), not ignored and not sent back to the averaged-duty mapping, so a noisy stream that yields a nonsense pulse
+pins the horn at an end stop instead of silently falling back; the tap's own guards (order, incomplete, cap) are what
+keep the pulse itself from being nonsense in the first place.
+
 Limits, stated: the pulse is measured between synthesized edges (generic-model, not silicon); a first
 falling edge with no rise before it is counted `incomplete`, never turned into a pulse; one feed walks
 at most `PWM_MEASURE_MAX_EDGES_PER_FEED` edges and counts the excess in `droppedEdges`; an edge older
