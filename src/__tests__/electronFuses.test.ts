@@ -48,6 +48,10 @@ describe('fuse table', () => {
   });
 });
 
+if (!haveElectron) {
+  // A silent skip would read as full coverage. Say what did not run and why.
+  console.warn('[electronFuses] REAL-BINARY CASE DID NOT RUN: needs Linux plus desktop/node_modules with the Electron binary (npm ci in desktop/) and @electron/fuses. Only the table and diff cases ran (4 of 5).');
+}
 describe.skipIf(!haveElectron)('real Electron binary (a copy)', () => {
   it('the stock binary differs from the table (so the check has something to catch), flipping makes it identical, and a re-flipped fuse is caught', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fuses-'));
