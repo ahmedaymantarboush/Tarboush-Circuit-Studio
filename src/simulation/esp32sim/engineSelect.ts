@@ -19,7 +19,7 @@ const SUPPORTED_KINDS = new Set(['esp32-c3', 'esp32-c3-supermini']);
 
 /** Kinds that also need the pinned chip ROM (Xtensa, booted through the mask ROM from a merged flash image). */
 export type RomChip = 'esp32s3' | 'esp32';
-const ROM_KINDS: Readonly<Record<string, RomChip>> = { 'esp32-s3': 'esp32s3', 'esp32-devkit-v1': 'esp32' };
+const ROM_KINDS: Readonly<Record<string, RomChip>> = { 'esp32-s3': 'esp32s3', 'esp32-s3-n16r8': 'esp32s3', 'esp32-devkit-v1': 'esp32' };
 const roms: Record<RomChip, Uint8Array | null> = { esp32s3: null, esp32: null };
 /** Display name per chip, for notices and reasons. */
 const CHIP_LABEL: Record<RomChip, string> = { esp32s3: 'ESP32-S3', esp32: 'classic ESP32' };

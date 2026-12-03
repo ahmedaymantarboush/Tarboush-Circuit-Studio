@@ -3,6 +3,7 @@ import { Check, Sliders, X } from 'lucide-react';
 import type { BoardDefinition, EspSdkConfig, TcsBoard } from '../types/circuit';
 import { getDefaultSdkConfig } from '../catalog/mcuCatalog';
 import { guestCpuChoicesMhz } from '../simulation/guestClock';
+import { tupleFor } from '../simulation/esp32sim/engineKinds';
 
 interface Props {
   board: TcsBoard;
@@ -15,6 +16,8 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
   const [cfg, setCfg] = useState<EspSdkConfig>(() => board.sdkConfig ?? getDefaultSdkConfig(boardDef));
   // The chip's own frequency list from guestClock.ts; the generic list covers boards that module does not describe.
   // A stored value outside the list is kept selectable, never silently dropped.
+  // What the engine will actually give this board: its own card (psramKb) first, the kind's row as the fallback, 0 for none.
+  const psramMb = boardDef.psramKb !== undefined ? boardDef.psramKb / 1024 : (tupleFor(boardDef.kind)?.psramMb ?? 0);
   const cpuOptions = (() => {
     const choices = guestCpuChoicesMhz(boardDef.kind) ?? [80, 96, 160, 240, 400];
     return choices.includes(cfg.cpuFreqMhz) ? [...choices] : [cfg.cpuFreqMhz, ...choices];
@@ -120,12 +123,22 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
               <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} />
               CONFIG_SPIRAM_SUPPORT
             </label>
-            {/* Said here, where the checkbox is: the S3 has PSRAM in the engine now, and the line says what is and is not
-                modelled so the tick is not read as more than it is. Gap: docs/ledgers/known-gaps.json psram-partially-modelled. */}
+            {/* Said here, where the checkbox is: the board's own card decides the PSRAM size (psramKb), the kind's row is the
+                fallback, and the line says what is and is not modelled so the tick is not read as more than it is. Gap:
+                docs/ledgers/known-gaps.json psram-partially-modelled. */}
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22, lineHeight: 1.35 }}>
-              Simulated on the ESP32-S3: 8 MB in the cache window at 0x3C000000, reachable once firmware maps it with an MMU
-              entry; untick to run the board with none. Fixed per chip, other chips still run with none, and PSRAM over the
-              SPI peripheral is not simulated. Known gap <code>psram-partially-modelled</code>.
+              {psramMb > 0 ? (
+                <>
+                  Simulated on this board: {psramMb} MB of PSRAM in the cache window at 0x3C000000, reachable once firmware maps
+                  it with an MMU entry; untick to run the board with none. PSRAM over the SPI peripheral is not simulated.
+                  Known gap <code>psram-partially-modelled</code>.
+                </>
+              ) : (
+                <>
+                  No PSRAM on this board: the engine runs it without PSRAM, so ticking this changes nothing. Known gap{' '}
+                  <code>psram-partially-modelled</code>.
+                </>
+              )}
             </div>
           </div>
 

@@ -47,9 +47,15 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       // Only a kind whose tuple lists CPU frequencies sends cpuMhz at all: the worker entry refuses the field for any other
       // kind, so forwarding a non-configurable chip's sdkConfig value would stop that board at init (c3, classic ESP32).
       cpuMhz = row.cpuMhzChoices ? resolveGuestCpuMhz(def.kind, board.sdkConfig?.cpuFreqMhz) ?? undefined : undefined;
-      // The project's PSRAM choice, for a kind whose row carries PSRAM: off means an engine with none, which is what the chip
-      // looks like without the memory. Only sent when it differs from the row, so an untouched project sends nothing.
-      if (row.psramMb > 0 && board.sdkConfig?.psramEnabled === false) psramMb = 0;
+      // PSRAM, for a kind whose row carries it: the board's own card (psramKb) decides the size, the row is the fallback, and
+      // the sdkconfig box switched off means an engine with none, which is what the chip looks like without the memory. Only
+      // sent when it differs from the row, so an untouched N16R8 project sends nothing. A card size the kind does not declare
+      // gets no worker at all: a size the engine would refuse is worse than a board that says it cannot run.
+      if (row.psramMb > 0) {
+        const want = board.sdkConfig?.psramEnabled === false ? 0 : def.psramKb !== undefined ? def.psramKb / 1024 : row.psramMb;
+        if (!row.psramMbChoices.includes(want)) return null;
+        if (want !== row.psramMb) psramMb = want;
+      }
     } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
     let rom: Uint8Array | undefined;

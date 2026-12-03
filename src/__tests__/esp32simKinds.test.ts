@@ -29,7 +29,7 @@ const errs = (p: WorkerMsgOut[]) => p.filter((m) => m.t === 'error') as Array<{ 
 
 describe('tuple table', () => {
   it('has rows for C3, classic and S3 and nothing for names the engine rejects', () => {
-    expect(Object.keys(KIND_TUPLES).sort()).toEqual(['esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3']);
+    expect(Object.keys(KIND_TUPLES).sort()).toEqual(['esp32-c3', 'esp32-c3-supermini', 'esp32-devkit-v1', 'esp32-s3', 'esp32-s3-n16r8']);
     expect(KIND_TUPLES['esp32-s3'].engineBoard).toBe('none'); // 'esp32s3' makes esp32sim_new return 0
     expect(KIND_TUPLES['esp32-devkit-v1'].engineBoard).toBe('esp32');
     expect(tupleFor('__proto__')).toBeNull(); expect(tupleFor('constructor')).toBeNull(); expect(tupleFor(5)).toBeNull();
@@ -188,41 +188,70 @@ describe('slice 4: merged flash image and chip ROM through the worker (classic a
 });
 
 
-describe('the PSRAM choice reaches the engine for a kind whose row carries it', () => {
-  it('the S3 worker takes the row size or an explicit 0, forwards it, and still refuses any other number', async () => {
-    for (const [sent, want] of [[8, 8], [0, 0], [undefined, 8]] as Array<[number | undefined, number]>) {
-      const r = rig(); await r.send(msg('esp32-s3', sent === undefined ? {} : { psramMb: sent }));
-      expect(errs(r.posted), String(sent)).toHaveLength(0);
-      expect(r.created[0].psramMb, String(sent)).toBe(want);
+describe('the PSRAM choice: per board from the card, with the kind row as the fallback', () => {
+  it('the N16R8 kind has its own row: the S3 chip, 16 MB of flash, 8 MB of PSRAM', () => {
+    const s3 = KIND_TUPLES['esp32-s3'], n16 = KIND_TUPLES['esp32-s3-n16r8'];
+    expect(n16.flashMb).toBe(16);
+    expect(n16.psramMb).toBe(8);
+    expect(n16.engineBoard).toBe('none');
+    expect(n16.chipId).toBe(s3.chipId);
+    expect(n16.image).toBe(s3.image);
+    expect(n16.outputs).toEqual(s3.outputs);
+    expect(n16.cpuMhzChoices).toEqual(s3.cpuMhzChoices);
+  });
+  it('every row declares which PSRAM sizes its kind can be asked for, and nothing else is accepted', async () => {
+    expect(KIND_TUPLES['esp32-s3'].psramMbChoices).toEqual([0, 2, 8]);
+    expect(KIND_TUPLES['esp32-s3-n16r8'].psramMbChoices).toEqual([0, 2, 8]);
+    for (const kind of ['esp32-devkit-v1', 'esp32-c3', 'esp32-c3-supermini']) expect(KIND_TUPLES[kind].psramMbChoices, kind).toEqual([0]);
+    for (const [kind, sent, want] of [['esp32-s3-n16r8', 8, 8], ['esp32-s3-n16r8', 2, 2], ['esp32-s3-n16r8', 0, 0], ['esp32-s3', 2, 2], ['esp32-s3', undefined, 8]] as Array<[string, number | undefined, number]>) {
+      const r = rig(); await r.send(msg(kind, sent === undefined ? {} : { psramMb: sent }));
+      expect(errs(r.posted), `${kind} ${sent}`).toHaveLength(0);
+      expect(r.created[0].psramMb, `${kind} ${sent}`).toBe(want);
     }
-    for (const bad of [4, 2, 16]) {
-      const r = rig(); await r.send(msg('esp32-s3', { psramMb: bad }));
-      expect(r.created, String(bad)).toEqual([]);
-      expect(errs(r.posted)[0].message, String(bad)).toMatch(/PSRAM size does not match the kind/);
+    for (const [kind, bad] of [['esp32-s3', 4], ['esp32-s3-n16r8', 4], ['esp32-s3-n16r8', 16], ['esp32-devkit-v1', 8]] as Array<[string, number]>) {
+      const r = rig(); await r.send(msg(kind, { psramMb: bad }));
+      expect(r.created, `${kind} ${bad}`).toEqual([]);
+      expect(errs(r.posted)[0].message, `${kind} ${bad}`).toMatch(/PSRAM size does not match the kind/);
     }
   });
-  it('the factory sends psramMb 0 only when the project switched PSRAM off, and nothing when it did not', () => {
-    const def = MCU_CATALOG.find((b) => b.kind === 'esp32-s3')!;
-    const row = tupleFor('esp32-s3')!;
-    const mk = () => {
-      const posted: Array<Record<string, unknown>> = [];
-      const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
-      const f = createWorkerRunnerFactory({
-        slots: new WorkerSlots(4),
-        getWasm: () => WASM,
-        createPort: () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), onmessage: null, onerror: null, terminate: () => {} }),
-        pinsFor: () => ({ outputPins: [2], inputPins: [] }),
-        romFor: () => rom,
-      } as never);
-      return { f, posted };
-    };
-    const off = mk();
-    expect(off.f({ id: 's3-off', boardKind: 'esp32-s3', sdkConfig: { ...getDefaultSdkConfig(def), psramEnabled: false } } as never, def, mergedImage(row))).not.toBeNull();
-    expect(off.posted[0].psramMb).toBe(0);
-    expect((checkMessage(off.posted[0]).msg as { psramMb?: number } | null)?.psramMb).toBe(0); // the worker gate accepts it and forwards 0
-    const on = mk();
-    expect(on.f({ id: 's3-on', boardKind: 'esp32-s3', sdkConfig: getDefaultSdkConfig(def) } as never, def, mergedImage(row))).not.toBeNull();
-    expect('psramMb' in on.posted[0]).toBe(false); // untouched project: the row's size applies, nothing is sent
-    expect((checkMessage(on.posted[0]).msg as { psramMb?: number } | null)?.psramMb).toBe(8);
+  const mk = () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const rom = new Uint8Array(0x100); rom.set([0x7f, 0x45, 0x4c, 0x46]);
+    const f = createWorkerRunnerFactory({
+      slots: new WorkerSlots(4),
+      getWasm: () => WASM,
+      createPort: () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), onmessage: null, onerror: null, terminate: () => {} }),
+      pinsFor: () => ({ outputPins: [2], inputPins: [] }),
+      romFor: () => rom,
+    } as never);
+    return { f, posted };
+  };
+  const run = (kind: string, sdkConfig?: Record<string, unknown>) => {
+    const def = MCU_CATALOG.find((b) => b.kind === kind)!;
+    const row = tupleFor(kind)!;
+    const t = mk();
+    const runner = t.f({ id: `b-${kind}`, boardKind: kind, sdkConfig } as never, def, mergedImage(row));
+    return { ...t, runner, init: t.posted[0] as Record<string, unknown> | undefined };
+  };
+  it('the plain DevKitC-1 sends its card\'s 2 MB, the N16R8 sends nothing because the row already says 8, and off sends 0', () => {
+    const n8 = run('esp32-s3');
+    expect(n8.runner).not.toBeNull();
+    expect(n8.init!.psramMb).toBe(2);
+    expect((checkMessage(n8.init).msg as { psramMb?: number } | null)?.psramMb).toBe(2);
+    const n16 = run('esp32-s3-n16r8');
+    expect(n16.runner).not.toBeNull();
+    expect('psramMb' in n16.init!).toBe(false);
+    expect((checkMessage(n16.init).msg as { psramMb?: number } | null)?.psramMb).toBe(8);
+    const off = run('esp32-s3-n16r8', { psramEnabled: false });
+    expect(off.init!.psramMb).toBe(0);
+    expect((checkMessage(off.init).msg as { psramMb?: number } | null)?.psramMb).toBe(0);
+    const offN8 = run('esp32-s3', { psramEnabled: false });
+    expect(offN8.init!.psramMb).toBe(0);
+  });
+  it('a card size the kind cannot run gets no worker at all rather than a size the engine would refuse', () => {
+    const def = { ...MCU_CATALOG.find((b) => b.kind === 'esp32-s3')!, kind: 'esp32-s3', psramKb: 4096 };
+    const t = mk();
+    expect(t.f({ id: 'bad', boardKind: 'esp32-s3' } as never, def as never, mergedImage(tupleFor('esp32-s3')!))).toBeNull();
+    expect(t.posted).toHaveLength(0);
   });
 });

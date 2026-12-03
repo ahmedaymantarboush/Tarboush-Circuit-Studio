@@ -1378,7 +1378,7 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/s3-psram-not-simulated.md",
-      "nextStep": "Measure the SPI peripheral path (the octal and quad PSRAM configuration commands) before claiming driver-level PSRAM init works, decide whether an unmapped PSRAM read should fault, and give the classic WROVER-style boards their own psramMb if they are to run with PSRAM.",
+      "nextStep": "Measure the SPI peripheral path (the octal and quad PSRAM configuration commands) before claiming driver-level PSRAM init works, decide how the load/store exception an unmapped access already takes should be surfaced (a serial line naming the address and cause, then stop the board), and give the classic WROVER-style boards their own psramMb if they are to run with PSRAM.",
       "added": "2026-12-03"
     }
   ]
