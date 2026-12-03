@@ -23,8 +23,8 @@ Every S3 board starts with the checkbox ticked, the setting follows the project 
 with no PSRAM at all. A project that needs PSRAM therefore behaves as if the memory is not there, and nothing names the
 option. The owner's module is an N16R8 with 8 MB octal PSRAM, which is exactly the case that fails silently.
 
-This is a different failure from the one Velxio shows: there the option is real and the message does not point at it; here
-the option is inert, so there is nothing to point at.
+What makes it silent is that the option is inert: there is no message to point at, because there is nothing that reads the
+option at all.
 
 ## What the UI says now
 
