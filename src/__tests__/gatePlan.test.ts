@@ -101,13 +101,26 @@ describe('gate plan: the full gate and its parts', () => {
       expect(r.status).toBe(1);
     });
   });
-  it('the gate script and the docs describe the parts the plan really has', async () => {
+  it('a passing part prints the parts the plan really has (gate.mjs is run, with a stub plan that has one no-op step)', async () => {
     const { PARTS } = await load();
-    const gate = fs.readFileSync(path.join(realRoot, 'scripts/gate.mjs'), 'utf8');
-    expect(gate).toMatch(/PARTS\.join/); expect(gate).not.toMatch(/all three parts/i);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-print-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'scripts'));
+      for (const f of ['gate.mjs', 'gate-env.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+      // the stub takes PARTS from the real plan, so the printed list must follow the real plan; only the steps are replaced
+      fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts/gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
+      const r = spawnSync(process.execPath, ['scripts/gate.mjs', `--only=${PARTS[0]}`], { cwd: dir, encoding: 'utf8' });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(`GATE PART PASSED: ${PARTS[0]}`);
+      expect(r.stdout).toContain(`run every part, ${PARTS.join(', ')}, or npm run gate`);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+  it('no file describes the gate as having three parts, in any obvious spelling; the docs and package.json carry every part', async () => {
+    const { PARTS } = await load();
+    const threeParts = /\b(three|3)\s+(gate\s+)?(parts|pieces|stages|shards of the gate)\b|\b(three|3)\s+of\s+the\s+(gate\s+)?parts\b/i;
+    for (const f of ['scripts/gate.mjs', 'scripts/gate-plan.mjs', 'docs/LOCAL-CI.md']) expect(fs.readFileSync(path.join(realRoot, f), 'utf8'), f).not.toMatch(threeParts);
     const docs = fs.readFileSync(path.join(realRoot, 'docs/LOCAL-CI.md'), 'utf8');
     for (const p of PARTS) expect(docs, `LOCAL-CI.md lists npm run gate:${p}`).toContain(`npm run gate:${p}`);
-    expect(docs).not.toMatch(/run the three parts/i);
     const pkg = JSON.parse(fs.readFileSync(path.join(realRoot, 'package.json'), 'utf8'));
     for (const p of PARTS) expect(pkg.scripts[`gate:${p}`], `package.json has gate:${p}`).toBeTruthy();
   });

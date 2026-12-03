@@ -1491,7 +1491,7 @@
       "severity": "low",
       "status": "closed",
       "owner": "integration",
-      "summary": "Closed. src/__tests__/ledgerEvidenceResolution.test.ts creates a temporary untracked file under src/ in the real repository and removes it in a finally block. repoFixture.ts says tests never write to the real tree. A killed run would leave the file behind, and a parallel lint walking src/ could see it for a moment. The gate's tree-unchanged check would catch a leftover.",
+      "summary": "Closed. src/__tests__/ledgerEvidenceResolution.test.ts used to create a temporary untracked file under src/ in the real repository and remove it in a finally block, although repoFixture.ts says tests never write to the real tree. A killed run could have left the file behind, and a parallel lint walking src/ could have seen it for a moment. The case now runs in a throwaway git repository in the temp folder.",
       "evidence": "src/__tests__/ledgerEvidenceResolution.test.ts",
       "nextStep": "None for this gap.",
       "added": "2026-12-03",
