@@ -68,10 +68,13 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
 - Why this one: it is the current stable line (GCC 16.2, dated 2026-11-09), and every asset in it publishes a sha256
   digest in the release metadata, so the pinned value can be cross-checked against a value that did not come down with
   the bytes. The newest tag is not the reason it was chosen; publishing checksums is.
-- Asset for this environment: `xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz`, GitHub-published digest
-  `sha256:085098d02d56c7b2c8942ccb3c934b610adb57aa5b687e3fc1fc4e26b8f2fe40` (the `.tar.gz` twin is
-  `sha256:ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9`).
-- Status of those two hashes: CANDIDATE, not a pin. They were read from the release metadata through the assets
+- Asset for this environment: `xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.gz`, GitHub-published digest
+  `sha256:ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9`. The gzip twin is the one pinned because
+  Node's zlib decompresses gzip in-process with a bounded output length; the xz twin is not used and is not recorded
+  here, so nobody later reaches for the wrong one.
+- Ruling, stated rather than implied: this fetch builds a blink on a Linux x86_64 host only. It is not a general
+  installer, and no Windows or macOS host is supported by it - those stay UNVERIFIED, as everything in this area does.
+- Status of that hash: CANDIDATE, not a pin. They were read from the release metadata through the assets
   endpoint (`/releases/440443109/assets`, pages 2 and 3, parsed as JSON rather than read as a truncated blob). A pin is
   written only after the script's own verified download produces the same bytes, cross-checked against Espressif's own
   `.sha256` asset for that file as well. If the two disagree, the run stops and the lead hears about it; a second mirror
@@ -81,6 +84,12 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
 
 - The pin itself. The release and asset are chosen above; the hashes stay candidates until the script's own download
   reproduces them and Espressif's `.sha256` asset agrees. A value nobody verified is worse than no value.
+- Decompression bounds, and the limit that reads stronger than it is: the compressed-byte cap bounds the INPUT only.
+  gzip expands about 1000:1, so 512 MiB in could be hundreds of GiB out, and the expanded cap inside `readTarBounded`
+  runs after decompression, which is too late. The gunzip step must enforce the expanded cap itself (`maxOutputLength`
+  or a streaming counter that aborts at the cap), refuse concatenated members and trailing bytes after the stream,
+  check the sha256 of the compressed bytes before decompressing, and stream to a temp file rather than holding both
+  buffers.
 - Licence position. The compiler and binutils are GPL with the runtime exception, the Arduino-ESP32 core is LGPL-2.1 and
   is blocked by the repo's ledger rule until the project makes an explicit decision. A blink built against the Arduino
   core would embed LGPL code; a bare IDF or register-level blink avoids that. This note assumes the latter and says so
