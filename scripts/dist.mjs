@@ -65,6 +65,22 @@ function distWeb() {
   console.log('[dist] web  -> release/web/ (PWA, host anywhere) + release/TarboushCircuitStudio-Web-Standalone.html');
 }
 
+// A failed fuse check must fail the whole script, also under `all`, whose handler only warns for other errors.
+class FuseCheckError extends Error {}
+const FUSE_MARKER = path.join(root, 'release', 'desktop', '.fuse-check-failed'); // written by desktop/afterPack.cjs
+
+// Remove one target's finished output so a build with wrong fuses cannot be picked up by hand.
+function removeTargetOutput(flag) {
+  const out = path.join(root, 'release', 'desktop');
+  if (!fs.existsSync(out)) return;
+  const own = {
+    mac: (n) => /^mac(-arm64)?$/.test(n) || /-mac\.zip(\.blockmap)?$/.test(n) || /\.dmg(\.blockmap)?$/.test(n) || n === 'latest-mac.yml',
+    win: (n) => n === 'win-unpacked' || /\.exe(\.blockmap)?$/.test(n) || n === 'latest.yml',
+    linux: (n) => n === 'linux-unpacked' || /\.(AppImage|tar\.gz)$/.test(n) || n.startsWith('__appImage') || n === 'latest-linux.yml',
+  }[flag];
+  for (const n of fs.readdirSync(out)) if (own(n)) fs.rmSync(path.join(out, n), { recursive: true, force: true });
+}
+
 function distDesktop(flag) {
   const desktop = path.join(root, 'desktop');
   ensureDeps(desktop);
@@ -76,11 +92,51 @@ function distDesktop(flag) {
     path.join(os.homedir(), 'Library', 'Caches', 'electron-builder'),
     path.join(os.homedir(), '.cache', 'electron-builder'),
     path.join(process.env.LOCALAPPDATA ?? '', 'electron-builder', 'Cache'));
-  run(npm, ['run', `dist:${flag}`], desktop, {
-    ELECTRON_CACHE: electronCache,
-    ELECTRON_BUILDER_CACHE: builderCache,
-    CSC_IDENTITY_AUTO_DISCOVERY: 'false',
-  });
+  fs.rmSync(FUSE_MARKER, { force: true });
+  try {
+    run(npm, ['run', `dist:${flag}`], desktop, {
+      ELECTRON_CACHE: electronCache,
+      ELECTRON_BUILDER_CACHE: builderCache,
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false',
+    });
+  } catch (e) {
+    if (fs.existsSync(FUSE_MARKER)) { removeTargetOutput(flag); throw new FuseCheckError(`${flag}: the fuses did not match after packing (afterPack.cjs), output removed. ${e.message}`); }
+    throw e;
+  }
+  try {
+    checkPackedFuses(flag);
+  } catch (e) {
+    removeTargetOutput(flag);
+    throw new FuseCheckError(`${flag}: ${e.message} (output removed)`);
+  }
+}
+
+// Release builds fail unless every packed Electron binary still has exactly the fuses in desktop/fuses.cjs.
+// afterPack already checks before signing; this runs again on the finished output (after signing).
+function checkPackedFuses(flag) {
+  const out = path.join(root, 'release', 'desktop');
+  const product = 'Tarboush Circuit Studio';
+  const found = [];
+  const dirs = fs.existsSync(out) ? fs.readdirSync(out) : [];
+  for (const d of dirs) {
+    const dir = path.join(out, d);
+    if (flag === 'linux' && d === 'linux-unpacked') {
+      for (const f of fs.readdirSync(dir)) {
+        const full = path.join(dir, f);
+        if (/^tarboush-circuit-studio/.test(f) && fs.statSync(full).isFile()) found.push(full);
+      }
+    } else if (flag === 'win' && d === 'win-unpacked') found.push(path.join(dir, `${product}.exe`));
+    else if (flag === 'mac' && /^mac(-arm64)?$/.test(d)) found.push(path.join(dir, `${product}.app`, 'Contents', 'MacOS', product));
+  }
+  // Fail closed: a missing binary (for example a product name that no longer matches) fails the release and removes the
+  // target's output, so list what was looked at.
+  if (!found.length) throw new Error(`[dist] no packed ${flag} binary found under release/desktop to check the fuses on (looked in: ${dirs.join(', ') || 'nothing'})`);
+  for (const bin of found) {
+    if (!fs.existsSync(bin)) throw new Error(`[dist] expected packed binary missing: ${bin} (found next to it: ${fs.existsSync(path.dirname(bin)) ? fs.readdirSync(path.dirname(bin)).join(', ') : 'directory missing'})`);
+    // no shell: the macOS and Windows product name has spaces
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'check-fuses.mjs'), bin], { cwd: root, stdio: 'inherit' });
+    if (r.status !== 0) throw new Error(`[dist] fuse check failed for ${bin} (exit ${r.status})`);
+  }
 }
 
 function distMobile(platform) {
@@ -128,7 +184,10 @@ const targets = {
 };
 targets.desktop = () => ['mac', 'win', 'linux'].forEach((t) => targets[t]());
 targets.all = () => ['web', 'desktop', 'android', 'ios'].forEach((t) => {
-  try { targets[t](); } catch (e) { console.warn(`[dist] ${t} skipped: ${e.message}`); }
+  try { targets[t](); } catch (e) {
+    if (e instanceof FuseCheckError) throw e; // never demote a fuse failure to a warning
+    console.warn(`[dist] ${t} skipped: ${e.message}`);
+  }
 });
 
 const target = process.argv[2];
