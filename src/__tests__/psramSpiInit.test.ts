@@ -26,6 +26,7 @@ function build(pastEnd?: number) {
   return appImage({ entry, segments, chipId: BLINK_CHIPS.esp32s3.chipId });
 }
 
+export let lastFault: unknown = null;
 export async function runProbe(psramMb: number, pastEnd?: number) {
   const logs: string[] = []; let w: any; const dec = new TextDecoder();
   const { createJitHost } = await import(jitPath);
@@ -36,6 +37,7 @@ export async function runProbe(psramMb: number, pastEnd?: number) {
   emu.loadApp!(build(pastEnd)); emu.observe!(true); emu.boot!(true);
   let text = '';
   for (let i = 0; i < 20; i += 1) { try { emu.run(100_000); } catch (e) { text += `[stopped ${String(e)}]`; break; } text += emu.takeSerial!().chunks.filter((c: any) => c.src === 'uart0').map((c: any) => c.data).join(''); if (text.includes('done')) break; }
+  lastFault = (emu as any).takeFault ? (emu as any).takeFault() : null;
   return text;
 }
 
@@ -70,12 +72,24 @@ d('S3 PSRAM over the SPI1 command path (what the model answers today)', () => {
     expect(line(t, 'kgd_009f'), 'while the quad ID says 2 MB').toBe('0d5d02');
   }, 60_000);
 
-  it('2 MB: a write just past the array is dropped silently; one far past it traps the whole engine (DEFECT, pinned)', async () => {
+  it('2 MB: a write past the array is refused and reported; the engine keeps running', async () => {
     const near = await runProbe(2, 0x200000);
     expect(near).toContain('done');
-    expect(line(near, 'rd_03_past_end')).toBe('00000000');
+    expect(line(near, 'rd_03_past_end'), 'nothing was stored past the end').toBe('00000000');
+    expect(lastFault, 'just past the end is reported too').toEqual({ addr: 0x200000, write: true, cause: 1 });
     const far = await runProbe(2, 0x800000);
-    expect(far, 'engine trap "unreachable": the emulator is dead after one bad write; flip this when fixed').toContain('EngineTrap');
+    expect(far, 'a write 6 MB past the end used to trap the whole engine ("unreachable")').not.toContain('EngineTrap');
+    expect(far).toContain('done');
+    expect(line(far, 'rd_03_past_end')).toBe('00000000');
+    expect(lastFault, 'the refused write is reported with the PSRAM offset it addressed').toEqual({ addr: 0x800000, write: true, cause: 1 });
+  }, 60_000);
+
+  it('8 MB: an in-range write lands and reports no fault (the negative control)', async () => {
+    const t = await runProbe(8, 0x400000);
+    expect(line(t, 'rd_03_past_end'), 'the write inside the array landed').toBe('efbeadde');
+    expect(lastFault, 'and nothing was reported').toBeNull();
+    await runProbe(8);
+    expect(lastFault, 'a write at exactly the end of an 8 MB array is outside it').toEqual({ addr: 0x800000, write: true, cause: 1 });
   }, 60_000);
 
   it('0 MB: every command reads 0xff, the bus-idle answer, so a part that is not there looks absent', async () => {

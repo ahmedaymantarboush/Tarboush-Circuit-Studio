@@ -1465,7 +1465,7 @@
     {
       "id": "psram-spi-path-answers-without-init",
       "area": "mcu-emulation",
-      "summary": "On the ESP32-S3 the PSRAM command path over SPI1 answers like a working part without any init: no reset, mode enable or dummy cycles are needed, an unknown command returns zeros instead of an error, the part answers as quad and octal at once, a read past the array is zeros, and a 2 MB array still reports the 8 MB density in the octal MR2. A write 6 MB past a 2 MB array traps the whole engine. Measured with a hand-written probe on Linux, generic model; no real ESP-IDF init was run; silicon UNVERIFIED.",
+      "summary": "On the ESP32-S3 the PSRAM command path over SPI1 answers like a working part without any init: no reset, mode enable or dummy cycles are needed, an unknown command returns zeros instead of an error, the part answers as quad and octal at once, a read past the array is zeros, and a 2 MB array still reports the 8 MB density in the octal MR2. A write past the end of the array is now refused and reported instead of trapping the engine (patch 0005), but the report names the PSRAM offset, not a bus address. Measured with a hand-written probe on Linux, generic model; no real ESP-IDF init was run; silicon UNVERIFIED.",
       "severity": "medium",
       "status": "open",
       "owner": "mcu-emulation",

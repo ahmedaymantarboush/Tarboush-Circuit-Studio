@@ -1,0 +1,31 @@
+diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
+index 950d9d5..b5bd7e6 100644
+--- a/esp32s3/src/bus.rs
++++ b/esp32s3/src/bus.rs
+@@ -490,7 +490,7 @@ impl SocBus {
+         let vbase = self.ver_base[src as usize];
+         let (first, last) = (off >> VPAGE_SHIFT, (off + len - 1) >> VPAGE_SHIFT);
+         for p in first..=last { let i = vbase as usize + p; if i < self.page_ver.len() { self.page_ver[i] = self.page_ver[i].wrapping_add(1); } }
+-        if off & VPAGE_MASK < emu_core::bus::PREV_PAGE_BYTES as usize && first > 0 { let i = vbase as usize + first - 1; self.page_ver[i] = self.page_ver[i].wrapping_add(1); }
++        if off & VPAGE_MASK < emu_core::bus::PREV_PAGE_BYTES as usize && first > 0 { let i = vbase as usize + first - 1; if i < self.page_ver.len() { self.page_ver[i] = self.page_ver[i].wrapping_add(1); } }
+         self.touched((vbase as usize + first).saturating_sub(1), vbase as usize + last);
+     }
+ 
+@@ -621,7 +621,16 @@ impl SocBus {
+         if self.periph.spi_exec {
+             self.periph.spi_exec = false;
+             self.periph.spi1.execute(&mut self.flash, &mut self.psram);
+-            for (m, off, len) in std::mem::take(&mut self.periph.spi1.dirty) { self.note_written(match m { crate::periph::DirtyMem::Flash => SRC_FLASH, crate::periph::DirtyMem::Psram => SRC_PSRAM }, off, len); }
++            for (m, off, len) in std::mem::take(&mut self.periph.spi1.dirty) {
++                let src = match m { crate::periph::DirtyMem::Flash => SRC_FLASH, crate::periph::DirtyMem::Psram => SRC_PSRAM };
++                // The command engine already refuses bytes past the array; the version accounting must not index past it
++                // either (a PSRAM write far past a small array indexed outside `page_ver` and trapped the whole engine).
++                // A write that starts outside the array is reported with the offset it addressed; one that starts inside
++                // is clamped to the bytes that landed.
++                let size = self.buf(src).len();
++                if off >= size { self.note_fault(off as u32, true, Fault::Unmapped); continue; }
++                self.note_written(src, off, len.min(size - off));
++            }
+         }
+     }
+ 

@@ -12,7 +12,7 @@ The command path is not missing. SPI1 with CS1 reaches a PSRAM handler (quad opc
 - A read of never-written bytes, and a read past the array, return 00000000. The 8 MB last word reads zero.
 - The cache window (MMU entry 0x8000, read 0x3C000100) returns the bytes the command path wrote: both share one array, with no cache state between them.
 - 2 MB array: the octal MR2 still reads 8b (64 Mbit, 8 MB) while the quad ID says 2 MB. A driver that sizes the part from MR2 would map 8 MB over a 2 MB array. (The engine's own test says "2 MB (quad PSRAM) has no octal code and keeps the reset value": the reset value is the 8 MB code.)
-- 2 MB array, write at 0x200000 (just past the end): dropped silently. Write at 0x800000: the engine traps (`unreachable`) and the emulator is dead. Likely cause: `note_written` in `esp32s3/src/bus.rs` indexes `page_ver` without a bounds check at line 493; not confirmed by a fix.
+- 2 MB array, write at 0x200000 (just past the end): dropped silently. Write at 0x800000: the engine trapped (`unreachable`) and the emulator was dead. FIXED by engine patch 0005 (below).
 - psramMb 0: every command reads 0xff (ID ffffff, MR ffff, data ffffffff), so an absent part looks absent.
 
 ## What it means
@@ -20,3 +20,6 @@ A driver that sends a real init sequence gets "success" and plausible data in th
 
 ## Not done
 No real ESP-IDF PSRAM init image was run: no IDF build is available here, so this is a hand-written probe of the command shapes the driver uses, not the driver. Nothing changed in the engine.
+
+## Slice 1: a write past the array no longer traps the engine (patch 0005)
+Cause confirmed by the fix: the SPI1 dirty-range accounting called `note_written` for a PSRAM write far past a small array, and its previous-page bump indexed `page_ver` unchecked. Now (esp32s3/src/bus.rs) a write that starts outside the array is refused, not counted, and reported through the existing fault ABI (cause 1, write); one that starts inside is clamped to the bytes that landed; the unchecked index is guarded. Measured: 2 MB array, write at 0x200000 and at 0x800000 both finish ("done"), read back zeros, and report {addr, write, cause 1}; the 8 MB control with an in-range write at 0x400000 lands (efbeadde) and reports nothing; a write at exactly 0x800000 on 8 MB is reported. Mutation: removing the clamp and the guard makes the reported-fault assertions fail (2 red). CAVEAT: the reported address is the PSRAM OFFSET the command addressed, not a CPU bus address, so the serial line reads "wrote to 0x00800000" without saying it is a PSRAM offset. Real silicon behaviour for such a write (wrap, ignore, corrupt) is UNKNOWN here; this slice only stops the engine dying and makes the refusal visible.
