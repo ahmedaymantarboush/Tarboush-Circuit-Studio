@@ -74,6 +74,17 @@ describe('readBuiltImage', () => {
     fs.writeFileSync(path.join(build, 'flasher_args.json'), JSON.stringify({ flash_files: over }));
     expect(err(() => readBuiltImage(projects, 'demo'))?.code).toBe('bad-build');
   });
+  it('refuses an absolute entry with the will-not-read text, even when it would resolve to a real file under build/', () => {
+    writeBuild();
+    // path.join(build, '/app.bin') is build/app.bin and exists, so only the explicit absolute-path check refuses it.
+    expect(fs.existsSync(path.join(build, 'app.bin'))).toBe(true);
+    for (const rel of ['/app.bin', '/etc/hosts']) {
+      fs.writeFileSync(path.join(build, 'flasher_args.json'), JSON.stringify({ flash_files: { '0x10000': rel } }));
+      const e = err(() => readBuiltImage(projects, 'demo'));
+      expect(e?.code, rel).toBe('bad-build');
+      expect(e?.message, rel).toMatch(/lists an entry this app will not read/);
+    }
+  });
   it('refuses a symlink in build/ that points outside the project', () => {
     writeBuild();
     fs.writeFileSync(path.join(tmp, 'outside.bin'), 'OUTSIDE');
