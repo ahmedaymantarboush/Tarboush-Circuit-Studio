@@ -65,6 +65,22 @@ function distWeb() {
   console.log('[dist] web  -> release/web/ (PWA, host anywhere) + release/TarboushCircuitStudio-Web-Standalone.html');
 }
 
+// A failed fuse check must fail the whole script, also under `all`, whose handler only warns for other errors.
+class FuseCheckError extends Error {}
+const FUSE_MARKER = path.join(root, 'release', 'desktop', '.fuse-check-failed'); // written by desktop/afterPack.cjs
+
+// Remove one target's finished output so a build with wrong fuses cannot be picked up by hand.
+function removeTargetOutput(flag) {
+  const out = path.join(root, 'release', 'desktop');
+  if (!fs.existsSync(out)) return;
+  const own = {
+    mac: (n) => /^mac(-arm64)?$/.test(n) || /-mac\.zip(\.blockmap)?$/.test(n) || /\.dmg(\.blockmap)?$/.test(n) || n === 'latest-mac.yml',
+    win: (n) => n === 'win-unpacked' || /\.exe(\.blockmap)?$/.test(n) || n === 'latest.yml',
+    linux: (n) => n === 'linux-unpacked' || /\.(AppImage|tar\.gz)$/.test(n) || n.startsWith('__appImage') || n === 'latest-linux.yml',
+  }[flag];
+  for (const n of fs.readdirSync(out)) if (own(n)) fs.rmSync(path.join(out, n), { recursive: true, force: true });
+}
+
 function distDesktop(flag) {
   const desktop = path.join(root, 'desktop');
   ensureDeps(desktop);
@@ -76,12 +92,23 @@ function distDesktop(flag) {
     path.join(os.homedir(), 'Library', 'Caches', 'electron-builder'),
     path.join(os.homedir(), '.cache', 'electron-builder'),
     path.join(process.env.LOCALAPPDATA ?? '', 'electron-builder', 'Cache'));
-  run(npm, ['run', `dist:${flag}`], desktop, {
-    ELECTRON_CACHE: electronCache,
-    ELECTRON_BUILDER_CACHE: builderCache,
-    CSC_IDENTITY_AUTO_DISCOVERY: 'false',
-  });
-  checkPackedFuses(flag);
+  fs.rmSync(FUSE_MARKER, { force: true });
+  try {
+    run(npm, ['run', `dist:${flag}`], desktop, {
+      ELECTRON_CACHE: electronCache,
+      ELECTRON_BUILDER_CACHE: builderCache,
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false',
+    });
+  } catch (e) {
+    if (fs.existsSync(FUSE_MARKER)) { removeTargetOutput(flag); throw new FuseCheckError(`${flag}: the fuses did not match after packing (afterPack.cjs), output removed. ${e.message}`); }
+    throw e;
+  }
+  try {
+    checkPackedFuses(flag);
+  } catch (e) {
+    removeTargetOutput(flag);
+    throw new FuseCheckError(`${flag}: ${e.message} (output removed)`);
+  }
 }
 
 // Release builds fail unless every packed Electron binary still has exactly the fuses in desktop/fuses.cjs.
@@ -155,7 +182,10 @@ const targets = {
 };
 targets.desktop = () => ['mac', 'win', 'linux'].forEach((t) => targets[t]());
 targets.all = () => ['web', 'desktop', 'android', 'ios'].forEach((t) => {
-  try { targets[t](); } catch (e) { console.warn(`[dist] ${t} skipped: ${e.message}`); }
+  try { targets[t](); } catch (e) {
+    if (e instanceof FuseCheckError) throw e; // never demote a fuse failure to a warning
+    console.warn(`[dist] ${t} skipped: ${e.message}`);
+  }
 });
 
 const target = process.argv[2];
