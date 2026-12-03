@@ -1,6 +1,7 @@
 // The steps of the local gate. `npm run gate` runs all of them in one go (this is what CI should call).
-// Each part fits a 2-minute limit on its own:  npm run gate:static | gate:unit-1 | gate:unit-2
-// The three parts together cover every step of the full gate exactly once (unit tests are split in two shards).
+// Parts:  npm run gate:static | gate:unit-1 | gate:unit-2 | gate:engine.  The first three are meant to fit a 2-minute limit each;
+// the engine part is not (the first build of each crate is slow). Together the parts cover every step of the full gate exactly once
+// (unit tests are split in two shards, the engine tests run one step per crate).
 const win = process.platform === 'win32';
 const npx = win ? 'npx.cmd' : 'npx';
 const node = process.execPath;

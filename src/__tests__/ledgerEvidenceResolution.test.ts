@@ -4,7 +4,9 @@
 // and a docs path (which tests mutate) is resolved only against the copy, so deleting it there is still caught.
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { copiedRoot, realRoot, removeRoot, runScript } from './helpers/repoFixture';
 
 const roots: string[] = [];
@@ -60,15 +62,22 @@ describe('known-gaps evidence resolves the same in a fixture copy as in the repo
       expect(r.status, ev).toBe(1);
     }
   });
-  it('an untracked file under src/ is not borrowed from the real repo, even though it exists there', () => {
-    const rel = 'src/zz-untracked-ledger-evidence.ts';
-    const abs = path.join(realRoot, rel);
-    fs.writeFileSync(abs, '// temporary, created by the test\n');
-    try {
-      expect(fs.existsSync(abs)).toBe(true);
-      const r = withEvidence(rel);
-      expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/does not exist/);
-    } finally { fs.rmSync(abs, { force: true }); }
+  it('an untracked file under src/ is not borrowed from the checker\'s repo, a tracked one is (throwaway git repo, the real tree is not written)', () => {
+    // a copy of the checker inside its own temporary git repository: one tracked and one untracked file under src/
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tcs-evidence-repo-'))); roots.push(repo);
+    fs.cpSync(path.join(realRoot, 'scripts'), path.join(repo, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'desktop')); fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(repo, 'desktop/esp32simRom.cjs'));
+    fs.mkdirSync(path.join(repo, 'src')); fs.writeFileSync(path.join(repo, 'src/tracked-evidence.ts'), '// tracked\n'); fs.writeFileSync(path.join(repo, 'src/untracked-evidence.ts'), '// untracked\n');
+    const git = (...a: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { cwd: repo, encoding: 'utf8' });
+    expect(git('init', '-q').status).toBe(0); expect(git('add', 'src/tracked-evidence.ts', 'scripts', 'desktop').status).toBe(0); expect(git('commit', '-q', '-m', 'fixture').status).toBe(0);
+    expect(git('ls-files', '--error-unmatch', 'src/untracked-evidence.ts').status).not.toBe(0); // the premise: git does not track it
+    const run = (evidence: string) => {
+      const root = copiedRoot(); roots.push(root);
+      const p = path.join(root, 'docs/ledgers/known-gaps.json'); const j = JSON.parse(fs.readFileSync(p, 'utf8')); j.entries[0].evidence = evidence; fs.writeFileSync(p, JSON.stringify(j, null, 2) + '\n');
+      return spawnSync(process.execPath, [path.join(repo, 'scripts/check-ledgers.mjs')], { cwd: root, encoding: 'utf8', env: { ...process.env, TARBOUSH_REPO_ROOT: root } });
+    };
+    // other rows cite real src/ files this throwaway repo does not hold, so judge only the row under test
+    expect(run('src/tracked-evidence.ts').stderr).not.toMatch(/known-gaps\.json [\w-]+: evidence path "src\/tracked-evidence\.ts"/);
+    expect(run('src/untracked-evidence.ts').stderr).toMatch(/evidence path "src\/untracked-evidence\.ts" does not exist/);
   });
 });

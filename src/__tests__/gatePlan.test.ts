@@ -101,4 +101,14 @@ describe('gate plan: the full gate and its parts', () => {
       expect(r.status).toBe(1);
     });
   });
+  it('the gate script and the docs describe the parts the plan really has', async () => {
+    const { PARTS } = await load();
+    const gate = fs.readFileSync(path.join(realRoot, 'scripts/gate.mjs'), 'utf8');
+    expect(gate).toMatch(/PARTS\.join/); expect(gate).not.toMatch(/all three parts/i);
+    const docs = fs.readFileSync(path.join(realRoot, 'docs/LOCAL-CI.md'), 'utf8');
+    for (const p of PARTS) expect(docs, `LOCAL-CI.md lists npm run gate:${p}`).toContain(`npm run gate:${p}`);
+    expect(docs).not.toMatch(/run the three parts/i);
+    const pkg = JSON.parse(fs.readFileSync(path.join(realRoot, 'package.json'), 'utf8'));
+    for (const p of PARTS) expect(pkg.scripts[`gate:${p}`], `package.json has gate:${p}`).toBeTruthy();
+  });
 });

@@ -36,7 +36,7 @@ Only a Linux run of this has been verified. A normal local test run (`npm run te
 npm run gate
 ```
 
-`npm run gate` is the one command for CI and for a person with a normal terminal. On a machine or tool with a 2-minute limit, run the three parts instead (together they cover every step exactly once):
+`npm run gate` is the one command for CI and for a person with a normal terminal. On a machine or tool with a 2-minute limit, run the parts one at a time instead (together the four cover every step exactly once; static, unit-1 and unit-2 are meant to fit the limit, the engine part is not on a cold build):
 
 ```
 npm run gate:static    typecheck, lint, ledgers, known-gaps, parts, golden circuits, build

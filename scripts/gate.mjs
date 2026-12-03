@@ -1,10 +1,11 @@
 // Local quality gate. No GitHub Actions: run `npm run gate` before every commit/PR.
 //   npm run gate            all steps
 //   npm run gate -- --fast  skip the production build
-//   npm run gate:static | gate:unit-1 | gate:unit-2   one part each (every part is under 2 minutes); together they equal the full gate
+//   npm run gate:static | gate:unit-1 | gate:unit-2 | gate:engine   one part each; together they equal the full gate. The engine part
+//   has no 2-minute promise: the first build of each crate is slow (warm it is seconds).
 import { spawnSync } from 'node:child_process';
 import { scrubGateEnv } from './gate-env.mjs';
-import { buildSteps } from './gate-plan.mjs';
+import { buildSteps, PARTS } from './gate-plan.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 // The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
@@ -44,5 +45,5 @@ if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && res
 console.log('\n=== gate summary ===');
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
 const failed = results.some((r) => !r.ok) || results.filter((r) => r.name !== 'tree untouched by tests').length < steps.length;
-console.log(failed ? '\nGATE FAILED' : only ? `\nGATE PART PASSED: ${only} (not the full gate: run all three parts, or npm run gate)` : '\nGATE PASSED');
+console.log(failed ? '\nGATE FAILED' : only ? `\nGATE PART PASSED: ${only} (not the full gate: run every part, ${PARTS.join(', ')}, or npm run gate)` : '\nGATE PASSED');
 process.exit(failed ? 1 : 0);

@@ -1489,12 +1489,13 @@
       "id": "ledger-evidence-test-writes-real-tree",
       "area": "tooling",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "integration",
-      "summary": "src/__tests__/ledgerEvidenceResolution.test.ts creates a temporary untracked file under src/ in the real repository and removes it in a finally block. repoFixture.ts says tests never write to the real tree. A killed run would leave the file behind, and a parallel lint walking src/ could see it for a moment. The gate's tree-unchanged check would catch a leftover.",
+      "summary": "Closed. src/__tests__/ledgerEvidenceResolution.test.ts creates a temporary untracked file under src/ in the real repository and removes it in a finally block. repoFixture.ts says tests never write to the real tree. A killed run would leave the file behind, and a parallel lint walking src/ could see it for a moment. The gate's tree-unchanged check would catch a leftover.",
       "evidence": "src/__tests__/ledgerEvidenceResolution.test.ts",
-      "nextStep": "Rewrite the case with a throwaway git repository in the temp folder that holds a copy of scripts/check-ledgers.mjs, so the untracked file never touches the real tree.",
-      "added": "2026-12-03"
+      "nextStep": "None for this gap.",
+      "added": "2026-12-03",
+      "closedReason": "The untracked-file case now builds a throwaway git repository in the temp folder (a copy of the checker, one tracked and one untracked file under src/), so nothing is written to the real tree. Mutation checked: with the tracked-file check forced to true the case fails."
     },
     {
       "id": "psram-unmodelled-guard-not-per-command",
