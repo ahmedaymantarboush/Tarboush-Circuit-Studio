@@ -1301,6 +1301,17 @@
       "evidence": "docs/notes/wifi-real-mode-design.md",
       "nextStep": "Before activation: allow port 443 plus a short opt-in list, strip or allowlist response headers, check the lazy require under the bundle path. Activation, any import of the bridge into a build and the setMode flip each need Security's written approval of that specific sha; this row is a copy of Security's notes, not an approval.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "esp32sim-pin-behind-main",
+      "area": "simulation",
+      "summary": "Our esp32sim pin (b27f72a06f2c162ac75c7ddb5daa16a274abd05a) is behind upstream main, which moved on 2026-12-03 with merges including #417 'fix/unbounded-buffers' - a memory-safety fix in the engine we would want. We run the older commit, so our engine tests and the shipped WASM cover the older behaviour.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "engines/esp32sim/pin.json",
+      "nextStep": "Its own slice, after the current queue, and NOT folded into the clock-rate work: bump the pin to a chosen upstream commit, re-run the engine tests and the pad-edge suites against the new pin, rebuild the WASM through scripts/fetch-esp32sim.mjs with the patch set re-applied and the new artifact hash recorded in pin.json, and report a before/after of what changed in engine behaviour - #417 and anything else that landed between the two commits. If an upstream settable-CPU-rate PR lands first, the bump bases on that instead, so check upstream before starting.",
+      "added": "2026-12-03"
     }
   ]
 }
