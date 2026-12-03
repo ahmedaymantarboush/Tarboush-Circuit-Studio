@@ -1,0 +1,344 @@
+diff --git a/esp-periph/src/spi_mem.rs b/esp-periph/src/spi_mem.rs
+index f64b8c8..785dc75 100644
+--- a/esp-periph/src/spi_mem.rs
++++ b/esp-periph/src/spi_mem.rs
+@@ -47,6 +47,16 @@ pub struct SpiMem {
+     // Only the classic adapter opts into phase-aware quad control. Other chips retain
+     // their existing quad/octal behavior. Appended: no new state ahead of hot fields.
+     classic_quad: Option<ClassicQuad>,
++    /// Things the PSRAM command model did that the app must be told about, because the answer is the MODEL's and not a
++    /// reading of any part: cause 4 an unmodelled command (answered 0xff when it reads), cause 5 an access outside the array,
++    /// cause 6 a data command before any reset or mode-register write. Each distinct one is queued once (addr, write, cause);
++    /// the owner drains it. Bounded.
++    pub notices: Vec<(u32, bool, u8)>,
++    notice_seen: Vec<u32>,
++    psram_inited: bool,
++    /// Quad-PSRAM init state the model keeps: reset-enable (0x66) pending, and quad mode entered (0x35) and not yet left (0xF5).
++    psram_reset_en: bool,
++    pub psram_quad: bool,
+ }
+ 
+ #[derive(Default)]
+@@ -80,7 +90,7 @@ pub fn flash_jedec(octal: bool, bytes: usize) -> [u8; 3] {
+ 
+ impl SpiMem {
+     pub fn new(is_spi1: bool) -> Self {
+-        let mut s = SpiMem { has_psram: true, addr_msb_aligned: false, regs: RegRam::new(), dirty: Vec::new(), w: [0; 16], pending_cmd: 0, status: 0x200, jedec: [0x20, 0x40, 0x17], is_spi1, log: false , psram_mr: [0x09, 0x0d, 0x8b, 0x00, 0x20, 0, 0, 0, 0x03], octal_flash: false, flash_cr2: 0, classic_quad: None };
++        let mut s = SpiMem { has_psram: true, addr_msb_aligned: false, regs: RegRam::new(), dirty: Vec::new(), w: [0; 16], pending_cmd: 0, status: 0x200, jedec: [0x20, 0x40, 0x17], is_spi1, log: false , psram_mr: [0x09, 0x0d, 0x8b, 0x00, 0x20, 0, 0, 0, 0x03], octal_flash: false, flash_cr2: 0, classic_quad: None, notices: Vec::new(), notice_seen: Vec::new(), psram_inited: false, psram_reset_en: false, psram_quad: false };
+         // SPI1 comes out of reset with a command phase: USER.USR_COMMAND = 1 and USER2.USR_COMMAND_BITLEN = 7
+         // (IDF v5.5.4 components/soc/esp32c3/register/soc/spi_mem_reg.h:328,438; the S3 and C6 headers agree).
+         // The C3 ROM's `esp_rom_spiflash_read` only read-modify-writes the other USER bits and the low half of
+@@ -176,6 +186,16 @@ impl SpiMem {
+         }
+         false
+     }
++    /// Queue one notice per distinct (cause, key). `key` is the command for causes 4 and 6 and the direction for cause 5.
++    fn notice(&mut self, addr: u32, write: bool, cause: u8, key: u32) {
++        // The classic adapter reports only its unimplemented-command 0xff, as cause 7 (the board keeps running); it has no
++        // other notices, because its other paths were not changed.
++        let cause = if self.classic_quad.is_some() { if cause != 4 { return; } 7 } else { cause };
++        let k = (u32::from(cause) << 24) | (key & 0xff_ffff);
++        if self.notice_seen.contains(&k) || self.notices.len() >= 64 { return; }
++        self.notice_seen.push(k);
++        self.notices.push((addr, write, cause));
++    }
+     fn w_bytes(&self, n: usize) -> Vec<u8> { let mut o = Vec::with_capacity(n); for i in 0..n { o.push((self.w[(i / 4) & 15] >> ((i % 4) * 8)) as u8); } o }
+     fn set_w_bytes(&mut self, data: &[u8]) { for w in self.w.iter_mut() { *w = 0; } for (i, b) in data.iter().enumerate().take(64) { self.w[i / 4] |= (*b as u32) << ((i % 4) * 8); } }
+ 
+@@ -221,6 +241,7 @@ impl SpiMem {
+                     Some(opcode) => c16 = opcode,
+                     None => {
+                         if has_miso { self.set_w_bytes(&vec![0xff; miso_bytes]); }
++                        self.notice(c16 as u32, has_mosi, 4, c16 as u32);   // classic: reported as cause 7
+                         return;
+                     }
+                 }
+@@ -229,19 +250,49 @@ impl SpiMem {
+             // v4.4.8 components/esp_hw_support/port/esp32s3/spiram_psram.c:46-83
+             // use the same commands, KGD and 2/4/8 MiB density encoding.
+             // Revision bits and absent-device 0xff are inferred model choices.
++            // 0xff below is the MODEL'S answer where a command is not modelled: the value an undriven bus reads. It is not a
++            // measurement of any part, and every place that returns it queues a notice (cause 4) so the app says so.
++            let data_cmd = matches!(c16, 0x02 | 0x38 | 0x8080 | 0x03 | 0x0b | 0xeb | 0x0000);
++            if data_cmd && !self.psram_inited { self.notice(c16 as u32, has_mosi, 6, c16 as u32); }
+             match c16 {
+                 0x9f => {
+                     let density = match psize {
+                         0x200000 => 0x02, 0x400000 => 0x22, 0x800000 => 0x42,
+-                        _ => { self.set_w_bytes(&vec![0xff; miso_bytes]); return; }
++                        _ => { self.set_w_bytes(&vec![0xff; miso_bytes]); self.notice(c16 as u32, false, 4, c16 as u32); return; }
+                     };
+                     self.set_w_bytes(&[0x0d, 0x5d, density][..miso_bytes.min(3)]);
+                 }
+-                0x4040 => { let i = (addr & 0xf) as usize; let d: Vec<u8> = (0..miso_bytes).map(|k| *self.psram_mr.get(i + k).unwrap_or(&0)).collect(); self.set_w_bytes(&d); }   // mode register read
+-                0xC0C0 => { let d = self.w_bytes(mosi_bytes); let i = (addr & 0xf) as usize; for (k, b) in d.iter().enumerate() { if i + k == 0 || i + k == 8 { self.psram_mr[i + k] = *b; } } }   // mode register write (MR0/MR8 writable)
+-                0x02 | 0x38 | 0x8080 => { let d = self.w_bytes(mosi_bytes); self.dirty.push((DirtyMem::Psram, addr as usize, d.len())); for (k, b) in d.iter().enumerate() { let x = addr as usize + k; if x < psize { psram[x] = *b; } } }   // sync write
+-                0x03 | 0x0b | 0xeb | 0x0000 => { let d: Vec<u8> = (0..miso_bytes).map(|k| { let x = addr as usize + k; if x < psize { psram[x] } else { 0 } }).collect(); self.set_w_bytes(&d); }   // sync read
+-                _ => { if has_miso { self.set_w_bytes(&vec![0u8; miso_bytes]); } }
++                0x4040 => {
++                    if opi_psram_density(psize).is_none() {
++                        // An octal mode-register read on an array no octal part has (2 MB is a quad part): what that part
++                        // drives is not known here. The model answers 0xff and says so.
++                        self.set_w_bytes(&vec![0xff; miso_bytes]); self.notice(c16 as u32, false, 4, c16 as u32); return;
++                    }
++                    let i = (addr & 0xf) as usize; let d: Vec<u8> = (0..miso_bytes).map(|k| *self.psram_mr.get(i + k).unwrap_or(&0)).collect(); self.set_w_bytes(&d);
++                }   // mode register read
++                0xC0C0 => { self.psram_inited = true; let d = self.w_bytes(mosi_bytes); let i = (addr & 0xf) as usize; for (k, b) in d.iter().enumerate() { if i + k == 0 || i + k == 8 { self.psram_mr[i + k] = *b; } } }   // mode register write (MR0/MR8 writable)
++                // The standard quad-PSRAM init a driver sends (IDF spiram_psram.c; Espressif QEMU ssi_psram.c; the pinned v5.5.4 file was not
++                // fetched): 0x66 reset enable, 0x99 reset (only after 0x66), 0x35 enter quad, 0xC0 set burst, 0xF5 exit quad.
++                0x66 => { self.psram_reset_en = true; }
++                0x99 => { if self.psram_reset_en { self.psram_reset_en = false; self.psram_inited = true; self.psram_quad = false; self.notice_seen.retain(|k| (k >> 24) != 6); } }
++                0x35 => { self.psram_inited = true; self.psram_quad = true; }
++                0xf5 => { self.psram_quad = false; }
++                0xc0 => { self.psram_inited = true; }   // set burst length: accepted, not modelled further
++                0x00ff => { self.psram_inited = true; self.notice_seen.retain(|k| (k >> 24) != 6); }   // reset
++                0x02 | 0x38 | 0x8080 => {   // sync write
++                    let d = self.w_bytes(mosi_bytes);
++                    let inside = d.len().min(psize.saturating_sub(addr as usize));
++                    if inside < d.len() { self.notice(addr, true, 5, 1); }   // bytes past the array are refused
++                    if inside > 0 { self.dirty.push((DirtyMem::Psram, addr as usize, inside)); }
++                    for (k, b) in d.iter().enumerate().take(inside) { psram[addr as usize + k] = *b; }
++                }
++                0x03 | 0x0b | 0xeb | 0x0000 => {   // sync read
++                    let mut past = false; let classic = self.classic_quad.is_some();
++                    let d: Vec<u8> = (0..miso_bytes).map(|k| { let x = addr as usize + k; if x < psize { psram[x] } else { past = true; if classic { 0 } else { 0xff } } }).collect();
++                    if past { self.notice(addr, false, 5, 0); }   // the model's 0xff, not a reading
++                    self.set_w_bytes(&d);
++                }
++                _ => { if has_miso { self.set_w_bytes(&vec![0xffu8; miso_bytes]); } self.notice(c16 as u32, has_mosi, 4, c16 as u32); }
+             }
+             return;
+         }
+@@ -489,7 +540,8 @@ mod tests {
+                 spi.write(0x20, 0x4040);
+                 spi.write(0, 1 << 18);
+                 spi.execute(&mut [], &mut psram);
+-                assert_eq!(spi.w[0] & 0xffffff, 0x8b0d09);
++                // An octal MR read on an array no octal part has (1 and 2 MB are quad) is the model's 0xff, with a notice.
++                assert_eq!(spi.w[0] & 0xffffff, if size >= 0x400000 { 0x8b0d09 } else { 0xffffff }, "octal MR0..2 for {size:#x}");
+                 for write in [0x02, 0x38, 0x8080] {
+                     spi.write(0x24, 31);
+                     let value = 0x12340000 | write;
+@@ -514,11 +566,48 @@ mod tests {
+         }
+     }
+ 
++    /// The standard quad-PSRAM init a real driver sends, then a quad write and read, then exit: nothing in it is an unimplemented
++    /// command (no cause 4, which stops the board) and nothing is "used before reset" (no cause 6). The negative control is the same
++    /// data commands with no init: they DO raise cause 6.
++    #[test]
++    fn real_quad_init_sequence_raises_no_notice() {
++        fn cmd(spi: &mut SpiMem, psram: &mut Vec<u8>, c: u32, mosi: Option<u32>) -> u32 {
++            spi.write(0x34, 1);
++            spi.write(0x18, if mosi.is_some() { (1 << 31) | (1 << 27) } else { (1 << 31) | (1 << 28) });
++            spi.write(0x20, c);
++            spi.write(0x24, 31);
++            spi.write(0x28, 31);
++            spi.write(0x58, mosi.unwrap_or(0));
++            assert!(spi.write(0, 1 << 18));
++            spi.execute(&mut [], psram);
++            spi.w[0]
++        }
++        let mut psram = vec![0u8; 8 << 20];
++        let mut spi = SpiMem::new(true);
++        for c in [0x66u32, 0x99, 0x35, 0xc0] { cmd(&mut spi, &mut psram, c, Some(0)); }
++        cmd(&mut spi, &mut psram, 0x38, Some(0x12345678));
++        assert_eq!(cmd(&mut spi, &mut psram, 0xeb, None), 0x12345678);
++        cmd(&mut spi, &mut psram, 0xf5, Some(0));
++        assert!(spi.notices.is_empty(), "a real init sequence must raise no notice: {:?}", spi.notices);
++        // Control 1: the same data commands with no init say so (cause 6).
++        let mut bare = SpiMem::new(true);
++        cmd(&mut bare, &mut psram, 0x38, Some(1));
++        assert!(bare.notices.iter().any(|n| n.2 == 6), "{:?}", bare.notices);
++        // Control 2: 0x99 without 0x66 is not a reset, so cause 6 still stands.
++        let mut no_en = SpiMem::new(true);
++        cmd(&mut no_en, &mut psram, 0x99, Some(0));
++        cmd(&mut no_en, &mut psram, 0x38, Some(1));
++        assert!(no_en.notices.iter().any(|n| n.2 == 6), "{:?}", no_en.notices);
++        // Control 3: a command a driver would not send is still cause 4.
++        cmd(&mut spi, &mut psram, 0x7e7e, None);
++        assert!(spi.notices.iter().any(|n| n.2 == 4), "{:?}", spi.notices);
++    }
++
+     /// MR`ma` and MR`ma+1` the way ESP-IDF reads them: 16-bit command 0x4040, 32 address bits,
+     /// 16 data bits, CS1 alone (IDF v5.5.5 components/esp_psram/esp32s3/esp_psram_impl_octal.c:28
+     /// and :180-205 `s_get_psram_mode_reg`; v4.4.8
+     /// components/esp_hw_support/port/esp32s3/opiram_psram.c:34, :172 the same).
+-    fn psram_mr_read(s: &mut SpiMem, ma: u32) -> [u8; 2] {
++    fn psram_mr_read(s: &mut SpiMem, ma: u32, array_bytes: usize) -> [u8; 2] {
+         s.write(0x34, 1);                     // SPI_MEM_MISC: CS0_DIS set, CS1_DIS clear
+         s.write(0x18, (1 << 31) | (1 << 30) | (1 << 28));   // SPI_MEM_USER: command, address, MISO
+         s.write(0x1c, (32 - 1) << 26);        // SPI_MEM_USER1: USR_ADDR_BITLEN
+@@ -526,7 +615,7 @@ mod tests {
+         s.write(0x28, 16 - 1);                // SPI_MEM_MISO_DLEN
+         s.write(0x4, ma);                     // SPI_MEM_ADDR
+         assert!(s.write(0x0, 1 << 18), "USR starts the command");
+-        s.execute(&mut [], &mut [0u8; 16]);   // a chip is present: an empty array answers 0xff
++        s.execute(&mut [], &mut vec![0u8; array_bytes]);   // the array size decides whether an octal part exists at all
+         [s.w[0] as u8, (s.w[0] >> 8) as u8]
+     }
+ 
+@@ -535,12 +624,12 @@ mod tests {
+     #[test]
+     fn opi_psram_mr2_density_follows_the_array_size() {
+         let mut s = SpiMem::new(true);
+-        assert_eq!(psram_mr_read(&mut s, 2), [0x8b, 0x00], "reset value: 64 Mbit, MR3 after it");
++        assert_eq!(psram_mr_read(&mut s, 2, 8 << 20), [0x8b, 0x00], "reset value: 64 Mbit, MR3 after it");
+         for (bytes, mr2) in [(16 << 20, 0x8d), (32 << 20, 0x8f), (4 << 20, 0x89), (64 << 20, 0x8e), (8 << 20, 0x8b), (16 << 20, 0x8d)] {
+             assert!(s.set_psram_size(bytes));
+-            assert_eq!(psram_mr_read(&mut s, 2), [mr2, 0x00], "MR2 for {} MB", bytes >> 20);
++            assert_eq!(psram_mr_read(&mut s, 2, bytes), [mr2, 0x00], "MR2 for {} MB", bytes >> 20);
+         }
+-        assert_eq!(psram_mr_read(&mut s, 0), [0x09, 0x0d], "MR0 and MR1 untouched");
++        assert_eq!(psram_mr_read(&mut s, 0, 16 << 20), [0x09, 0x0d], "MR0 and MR1 untouched");
+     }
+ 
+     #[test]
+@@ -549,7 +638,11 @@ mod tests {
+         for bytes in [0, 2 << 20, 12 << 20, 128 << 20, (16 << 20) + 1] {
+             assert!(!s.set_psram_size(bytes), "{bytes} bytes");
+         }
+-        assert_eq!(psram_mr_read(&mut s, 2)[0], 0x8b);
++        assert_eq!(psram_mr_read(&mut s, 2, 8 << 20)[0], 0x8b, "a refused size leaves the 8 MB value");
++        // A 2 MB array has no octal density code: the read is the model's 0xff and raises cause 4 (it used to say 8b).
++        s.notices.clear();
++        assert_eq!(psram_mr_read(&mut s, 2, 2 << 20), [0xff, 0xff]);
++        assert!(s.notices.iter().any(|n| n.2 == 4), "{:?}", s.notices);
+     }
+ 
+     #[test]
+diff --git a/esp32/src/bus.rs b/esp32/src/bus.rs
+index 7614efe..b584a03 100644
+--- a/esp32/src/bus.rs
++++ b/esp32/src/bus.rs
+@@ -63,6 +63,8 @@ pub struct SocBus {
+     pub last_fault: Option<(u32, bool)>,
+     /// The cause recorded with `last_fault`; `take_fault` reports both or neither.
+     pub last_fault_kind: Option<Fault>,
++    /// Classic PSRAM command-model notices (cause 7) waiting for `take_fault`.
++    pub psram_notices: Vec<(u32, bool, u8)>,
+     pub irq_dirty: bool,
+     pub gpio_events: Option<Vec<(u64, u8, bool)>>,
+     pub debug: esp_soc::DebugFlags,
+@@ -94,6 +96,7 @@ impl SocBus {
+             cycles: 0,
+             last_fault: None,
+             last_fault_kind: None,
++            psram_notices: Vec::new(),
+             irq_dirty: true,
+             gpio_events: None,
+             debug: Default::default(),
+@@ -388,6 +391,7 @@ impl SocBus {
+     fn run_spi(&mut self) {
+         self.periph.spi_exec = false;
+         self.periph.spi1.0.execute(&mut self.flash, &mut self.psram);
++        for n in std::mem::take(&mut self.periph.spi1.0.notices) { if self.psram_notices.len() < 64 { self.psram_notices.push(n); } }
+         for (memory, off, len) in std::mem::take(&mut self.periph.spi1.0.dirty) {
+             if memory == esp_periph::DirtyMem::Flash { self.flash_written(off, len); }
+         }
+diff --git a/esp32/src/psram_spi_tests.rs b/esp32/src/psram_spi_tests.rs
+index 05524cb..4533c6c 100644
+--- a/esp32/src/psram_spi_tests.rs
++++ b/esp32/src/psram_spi_tests.rs
+@@ -238,3 +238,19 @@ fn psram_spi_phase_lengths_and_payload_modes() {
+     r.control(0x99);
+     assert_eq!(r.payload(0x03, false, 0), 0x87654321, "device reset retains payload (not machine reboot)");
+ }
++
++#[test]
++fn psram_spi_malformed_phases_answer_ff_and_say_so_as_cause_7() {
++    // 0xff is the MODEL's answer for a transaction shape it does not implement, not a measurement. Each such answer queues a
++    // notice (cause 7, classic, the board keeps running). A well-formed ID read queues none (the negative control).
++    let mut r = Rig::new(4 << 20);
++    r.w(0x34, 5);
++    assert_eq!(r.delay_id(), [0x00225d0d, 0]);
++    assert!(r.spi.0.notices.is_empty(), "a well-formed read raises no notice: {:?}", r.spi.0.notices);
++    r.delay_id();
++    r.w(0x2c, 31);
++    r.go();
++    assert_eq!(r.spi.read(0x80), u32::MAX);
++    assert!(r.spi.0.notices.iter().any(|n| n.2 == 7), "the 0xff answer must raise cause 7: {:?}", r.spi.0.notices);
++    assert!(r.spi.0.notices.iter().all(|n| n.2 == 7), "classic raises only cause 7");
++}
+diff --git a/esp32/src/psram_tests.rs b/esp32/src/psram_tests.rs
+index 7fb30d4..95893e3 100644
+--- a/esp32/src/psram_tests.rs
++++ b/esp32/src/psram_tests.rs
+@@ -19,7 +19,13 @@ fn sram_miss_dispatch_preserves_window_and_absent_faults() {
+     }
+     for a in [0x3f7fffff, 0x3fc00000] {
+         assert_eq!(b.read8(a), Err(Fault::Unmapped));
+-        assert_eq!(b.write8(a, 1), Err(Fault::Prohibited));
++        // Patch 0004 deliberately split store faults: no window at all is Unmapped (same split as the S3 bus). This test still
++        // expected the old blanket Prohibited; these two addresses are in no window, so Unmapped is the intended answer.
++        assert_eq!(b.write8(a, 1), Err(Fault::Unmapped));
++        // Both asserted right after the STORE, and last_fault (a, true) can only come from the store (the read recorded (a, false)),
++        // so the kind below is the store's own cause, not a leftover from the read.
++        assert_eq!(b.last_fault, Some((a, true)));
++        assert_eq!(b.last_fault_kind, Some(Fault::Unmapped));
+         assert_eq!(b.fetch(a), Err(Fault::Unmapped), "outside PSRAM window");
+         assert_eq!(b.last_fault, Some((a, false)));
+     }
+diff --git a/esp32/src/soc.rs b/esp32/src/soc.rs
+index 5b833f7..7c7d0b3 100644
+--- a/esp32/src/soc.rs
++++ b/esp32/src/soc.rs
+@@ -190,6 +190,7 @@ impl esp_soc::SocBus for SocBus {
+     fn take_fault(&mut self) -> Option<(u32, bool, u8)> {
+         match (self.last_fault.take(), self.last_fault_kind.take()) {
+             (Some((addr, write)), Some(kind)) => Some((addr, write, match kind { emu_core::Fault::Unmapped => 1, emu_core::Fault::Prohibited => 2, emu_core::Fault::Misaligned => 3 })),
++            _ if !self.psram_notices.is_empty() => Some(self.psram_notices.remove(0)),
+             _ => None, // a fault with no recorded cause is not reported: nothing is guessed
+         }
+     }
+diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
+index b5bd7e6..5fc451d 100644
+--- a/esp32s3/src/bus.rs
++++ b/esp32s3/src/bus.rs
+@@ -58,6 +58,8 @@ pub struct SocBus {
+     pub last_fault: Option<(u32, bool)>,
+     /// The cause of that fault, so a driver can say why, not only where.
+     pub last_fault_kind: Option<Fault>,
++    /// PSRAM command-model notices (cause 4/5/6) waiting for `take_fault`; a real bus fault goes first.
++    pub psram_notices: Vec<(u32, bool, u8)>,
+     pub spi2_dma_fault: Option<DmaDescriptorFault>,
+     /// Experimental register-derived SPI2 wire timing; disabled for baseline runs.
+     pub spi2_timing: bool,
+@@ -190,7 +192,7 @@ impl SocBus {
+             ble: Default::default(),
+             sram: vec![0; SRAM_SIZE], irom: vec![0; (IROM_MASK_HIGH - IROM_MASK_LOW) as usize], drom: vec![0; (DROM_MASK_HIGH - DROM_MASK_LOW) as usize],
+             rtc_fast: vec![0; 8192], rtc_slow: vec![0; 8192], flash: vec![0xff; flash_size], psram: vec![0; psram_size],
+-            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, last_fault_kind: None, spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
++            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, last_fault_kind: None, psram_notices: Vec::new(), spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
+             spi2_timing: false, spi2_scheduled: None, spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
+             tlb: vec![TlbEntry::EMPTY; TLB_SIZE], page_ver: Vec::new(), ver_base: [0; 7], flash_epoch: BUS_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32, code_blk: Vec::new(), tick_pending: 0, tick_budget: 0, defer_mmio: false, mmio_deferred: false, vq_violations: 0,
+             approximate_cache: None, approximate_cache_pending: 0, approximate_cache_fast_internal: false, approximate_cache_inline: false,
+@@ -621,6 +623,7 @@ impl SocBus {
+         if self.periph.spi_exec {
+             self.periph.spi_exec = false;
+             self.periph.spi1.execute(&mut self.flash, &mut self.psram);
++            for n in std::mem::take(&mut self.periph.spi1.notices) { if self.psram_notices.len() < 64 { self.psram_notices.push(n); } }
+             for (m, off, len) in std::mem::take(&mut self.periph.spi1.dirty) {
+                 let src = match m { crate::periph::DirtyMem::Flash => SRC_FLASH, crate::periph::DirtyMem::Psram => SRC_PSRAM };
+                 // The command engine already refuses bytes past the array; the version accounting must not index past it
+@@ -628,7 +631,7 @@ impl SocBus {
+                 // A write that starts outside the array is reported with the offset it addressed; one that starts inside
+                 // is clamped to the bytes that landed.
+                 let size = self.buf(src).len();
+-                if off >= size { self.note_fault(off as u32, true, Fault::Unmapped); continue; }
++                if off >= size { continue; }
+                 self.note_written(src, off, len.min(size - off));
+             }
+         }
+diff --git a/esp32s3/src/soc.rs b/esp32s3/src/soc.rs
+index f7851b5..1fe56fa 100644
+--- a/esp32s3/src/soc.rs
++++ b/esp32s3/src/soc.rs
+@@ -218,6 +218,7 @@ impl esp_soc::SocBus for SocBus {
+     fn take_fault(&mut self) -> Option<(u32, bool, u8)> {
+         match (self.last_fault.take(), self.last_fault_kind.take()) {
+             (Some((addr, write)), Some(kind)) => Some((addr, write, match kind { Fault::Unmapped => 1, Fault::Prohibited => 2, Fault::Misaligned => 3 })),
++            _ if !self.psram_notices.is_empty() => Some(self.psram_notices.remove(0)), // model notices follow real faults
+             _ => None, // a fault with no recorded cause is not reported: nothing is guessed
+         }
+     }

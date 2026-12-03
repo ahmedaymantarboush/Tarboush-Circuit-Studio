@@ -19,6 +19,14 @@
     {
       "file": "patches/0004-classic-fault-halt-and-c3-report.patch",
       "sha256": "db97ba86e2ca8e65bf6191a6cadb145b33811b0498851393494fada50a9ba5d4"
+    },
+    {
+      "file": "patches/0005-s3-psram-spi-write-bounds.patch",
+      "sha256": "300d4121cbe9dcfb35f8cd9215a3f24d1220c66de1ffbbf30b4f818fcb609a4a"
+    },
+    {
+      "file": "patches/0006-s3-psram-honest-unmodelled-commands.patch",
+      "sha256": "dc83c4ea1f394cd0f3db01247eee5d8568a6efd58854ccf64ff8a8453566ceb9"
     }
   ],
   "memoryMaxPages": 2048,
