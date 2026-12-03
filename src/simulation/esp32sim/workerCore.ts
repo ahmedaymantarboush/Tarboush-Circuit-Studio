@@ -6,6 +6,7 @@ import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
 import { SERIAL_SOURCES, SERIAL_MAX_INPUT, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
 import { msForCycles } from '../guestClock';
+import { faultLine } from './faultReport';
 
 export interface WorkerInit {
   cmd: 'init';
@@ -132,6 +133,10 @@ export function createPinWorkerHandler(deps: {
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
+        // A bus fault is said out loud, in the serial monitor, and the board stops: the runner runs no further cycles after
+        // recording it, so the firmware never carries on past an access the real chip would have faulted on.
+        const fault = runner.takeFault?.();
+        if (fault) post({ t: 'serial', seq: msg.seq, chunks: [{ src: 'uart0', data: faultLine(fault) }], dropped: 0 });
         // The engine models no UART peripheral, so the console UART0 bytes are framed onto the configured TX pad here.
         // They queue from the current cycle and play out over the next slices. usb and uart1 chunks are not the TX pad.
         // The console ABI carries text, not bytes: above 0x7f the encoder re-encodes as UTF-8 (a raw byte stream is not

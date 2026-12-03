@@ -175,6 +175,28 @@ describe('createPinWorkerHandler', () => {
   });
 });
 
+class WEmuFault extends WEmu {
+  /** One fault, reported once: the engine's take is a take, so the worker says the line once and no more. */
+  pending: { addr: number; write: boolean; cause: 1 | 2 | 3 } | null = { addr: 0x3c000000, write: true, cause: 1 };
+  takeFault() { const f = this.pending; this.pending = null; return f; }
+}
+describe('a bus fault in the worker', () => {
+  it('posts the line naming the address, and posts it once', async () => {
+    const emu = new WEmuFault();
+    const out: WorkerMsgOut[] = [];
+    const h = createPinWorkerHandler({ createEmu: async () => emu });
+    const post = (o: WorkerMsgOut) => out.push(o);
+    await h({ cmd: 'init', board: 'esp32s3', boardId: 's3', app: new Uint8Array([9]), outputPins: [2], inputPins: [], vdd: 3.3 } as never, post);
+    await h({ cmd: 'advance', seq: 1, dtMs: 1, volts: {} } as never, post);
+    const serial = out.filter((m) => m.t === 'serial') as Array<{ chunks: Array<{ src: string; data: string }> }>;
+    expect(serial).toHaveLength(1);
+    expect(serial[0].chunks[0].data).toContain('0x3c000000');
+    expect(serial[0].chunks[0].data).toMatch(/the board stopped/);
+    await h({ cmd: 'advance', seq: 2, dtMs: 1, volts: {} } as never, post);
+    expect(out.filter((m) => m.t === 'serial'), 'one line, not one per frame').toHaveLength(1);
+  });
+});
+
 class WEmuSerial extends WEmu {
   constructor(hz = 1000) { super(); this.hz = hz; }
   outbox: { chunks: Array<{ src: 'usb' | 'uart0' | 'uart1'; data: string }>; dropped: number } = { chunks: [], dropped: 0 };

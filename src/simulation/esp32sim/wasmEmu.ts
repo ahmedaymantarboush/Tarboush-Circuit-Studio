@@ -5,6 +5,7 @@ import { inspectEngineModule } from './moduleAbi';
 import type { PadState, PinEdge, PwmState } from './pinBridge';
 import { createEngineGuard } from './engineGuard';
 import { DEBUG_EXPORTS } from './debugFeature';
+import { checkFault, type EngineFault } from './faultReport';
 import { DEBUG_MAX_REGS } from './debugReply';
 import { SERIAL_MAX_CHUNK, SERIAL_MAX_INPUT, SERIAL_MAX_MESSAGES, SERIAL_MAX_MESSAGE_BYTES, SERIAL_MAX_PROCESS, SERIAL_MAX_TOTAL, SERIAL_SOURCES, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
 
@@ -21,6 +22,8 @@ export interface Exports {
   esp32sim_load(e: number, kind: number, p: number, n: number): number;
   esp32sim_boot(e: number, direct: number): number;
   esp32sim_run(e: number, cycles: number, nowMs: number): number;
+  /** Take the last bus fault (address, direction, cause). Absent on an engine build that predates the ABI. */
+  esp32sim_take_fault?(e: number, out: number): number;
   esp32sim_gpio_observe: Fn;
   esp32sim_gpio_events_take(e: number): number;
   esp32sim_gpio_events_ptr(e: number): number;
@@ -47,6 +50,8 @@ export interface WasmEmulator extends BootableEmulator {
   poisoned(): boolean;
   /** Retired instructions, or undefined when this wasm has no esp32sim_insns (never a made-up 0). */
   insns(): number | undefined;
+  /** Take the last bus fault the engine recorded, or null. Taken, so one fault is reported once. */
+  takeFault(): EngineFault | null;
   /** True only when ALL six debug exports are functions. A partial module (pc without regs, or regs without pc) is unavailable. */
   debugAvailable(): boolean;
   /** RAW result: register names are bytes read from engine memory and are NOT checked here. Every consumer must pass the result (plus the arch it knows) through checkDebugReply. A value that is not a 32-bit integer gives undefined WITHOUT poisoning; only a trap poisons.
@@ -92,6 +97,7 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
   g.call('esp32sim_set_jit', emu, o.useJit === false ? 0 : 1);
   const hz = g.call('esp32sim_cpu_hz', emu);
   const cycles = () => Number(g.call<bigint | number>('esp32sim_cycles', emu));
+  let faultOut = 0; // one 12-byte scratch for takeFault, allocated on first use
 
   const debugAvailable = () => !g.poisoned() && DEBUG_EXPORTS.every((n) => typeof (x as unknown as Record<string, unknown>)[n] === 'function');
   const u32 = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= -0x80000000 && v <= 0xffffffff ? v >>> 0 : undefined);
@@ -137,6 +143,17 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
         const rc = g.call('esp32sim_run', emu, Math.min(target - cycles(), 2_000_000), Date.now());
         if (rc !== 0) throw new Error(`run stopped rc=${rc}: ${logs.slice(-3).join(' | ')}`);
       }
+    },
+    takeFault(): EngineFault | null {
+      const fn = (x as unknown as Record<string, unknown>).esp32sim_take_fault;
+      if (typeof fn !== 'function' || g.poisoned()) return null;
+      // One 12-byte scratch, allocated once: three u32s (address, direction, cause).
+      if (faultOut === 0) faultOut = g.call('esp32sim_alloc', 12);
+      if (!faultOut) return null;
+      const hit = g.call('esp32sim_take_fault', emu, faultOut);
+      if (!hit) return null;
+      const dv = new DataView(x.memory.buffer, faultOut, 12);
+      return checkFault({ addr: dv.getUint32(0, true), write: dv.getUint32(4, true) !== 0, cause: dv.getUint32(8, true) });
     },
     observe(on) { g.call('esp32sim_gpio_observe', emu, on ? 1 : 0); },
     takeEvents(): PinEdge[] {

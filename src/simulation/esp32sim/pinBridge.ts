@@ -8,6 +8,7 @@ import { uartFrameEdges, type UartFrameOptions, type UartPadEdge } from './uartP
 import { cyclesForMs } from '../guestClock';
 import { LedcChannelEdges, type PwmPadEdge } from './ledcPad';
 import { PWM_EDGES_PER_FRAME_MAX, PWM_EDGES_PER_PIN_WINDOW_MAX } from './engineKinds';
+import type { EngineFault } from './faultReport';
 
 export const pinKey = (boardId: string, pin: number): string => `${boardId}:GPIO${pin}`;
 
@@ -42,6 +43,8 @@ export interface PinEmulator {
   gpioState(pin: number): PadState | undefined;
   pwm(pin: number): PwmState | null;
   insns?(): number | undefined;
+  /** The last bus fault the engine recorded, taken once. Absent on an engine build without the fault ABI. */
+  takeFault?(): EngineFault | null;
   dispose?(): void;
 }
 
@@ -173,10 +176,15 @@ export class Esp32Runner implements BoardRunner {
   }
 
   private stepCarry = 0;
+  /** The fault still to be reported (taken once by the worker), and the stop it caused. The two are separate on purpose:
+      reporting the fault must not un-stop the board, or the firmware would carry on after the line was shown. */
+  private fault: EngineFault | null = null;
+  private stopped = false;
 
   step(dtMs: number): void {
     // A non-finite dt runs nothing and leaves the carry untouched: NaN would poison stepCarry for every later call.
     if (!Number.isFinite(dtMs)) return;
+    if (this.stopped) return; // the board stopped on a bus fault: continuing would run the firmware on garbage
     // clockHz cycles per simulated second, exact to within one cycle: the fraction carries over, so how dt is
     // chunked across calls cannot change the total (a per-call round made slow motion drift and forced at least 1 cycle per call).
     const want = cyclesForMs(this.clockHz, dtMs) + this.stepCarry;
@@ -189,6 +197,7 @@ export class Esp32Runner implements BoardRunner {
   /** Run exactly `cycles` engine cycles (a debug step while the host is paused). Integer 1..STEP_MAX_CYCLES, else it throws before the engine is touched. */
   stepCycles(cycles: number): void {
     if (!Number.isInteger(cycles) || cycles < 1 || cycles > STEP_MAX_CYCLES) throw new Error(`step refused: cycles must be an integer from 1 to ${STEP_MAX_CYCLES}`);
+    if (this.stopped) return;
     this.runCycles(cycles);
   }
 
@@ -213,6 +222,9 @@ export class Esp32Runner implements BoardRunner {
     const bitsPerFrame = 1 + (opts.dataBits ?? 8) + (opts.parity != null && opts.parity !== 'none' ? 1 : 0) + (opts.stopBits ?? 1);
     this.uartEnd = start + admitted.length * bitsPerFrame * Math.round(this.clockHz / baud); // the next frame starts after this one's stop bit
   }
+
+  /** The fault that stopped this board, or null; taken, so it is reported once. */
+  takeFault(): EngineFault | null { const f = this.fault; this.fault = null; return f; }
 
   /** Raw TX pad edges that fell inside the last run window. Each runCycles replaces the set: edges from a window you
       did not drain before the next step are lost. The worker drains every advance/step; a raw user must take every step. */
@@ -321,6 +333,10 @@ export class Esp32Runner implements BoardRunner {
     const start = this.emu.cycles();
     const pwmPre = this.sampleActivePwm(); // empty and free when no pin has PWM
     this.emu.run(n);
+    // The engine takes the load/store exception and goes on, so the fault is asked for after every window: an unmapped
+    // access would otherwise look like an idle board. Recorded once, reported once, and no further cycles run.
+    const f = this.emu.takeFault?.();
+    if (f && !this.stopped) { this.fault = f; this.stopped = true; }
     const end = this.emu.cycles();
     let events = this.emu.takeEvents();
     const txPin = this.uartTxPin;

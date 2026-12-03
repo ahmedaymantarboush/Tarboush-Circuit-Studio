@@ -9,7 +9,7 @@
 export const ALLOWED_IMPORTS: ReadonlySet<string> = new Set(['host_jit_compile', 'host_jit_release', 'host_log', 'host_profile_now']);
 export const REQUIRED_EXPORTS: readonly string[] = [
   'memory', '__indirect_function_table', 'esp32sim_alloc', 'esp32sim_free', 'esp32sim_new', 'esp32sim_delete', 'esp32sim_set_jit',
-  'esp32sim_cpu_hz', 'esp32sim_cycles', 'esp32sim_load', 'esp32sim_boot', 'esp32sim_run', 'esp32sim_gpio_events_take',
+  'esp32sim_cpu_hz', 'esp32sim_cycles', 'esp32sim_load', 'esp32sim_boot', 'esp32sim_run', 'esp32sim_take_fault', 'esp32sim_gpio_events_take',
   'esp32sim_gpio_events_ptr', 'esp32sim_gpio_set_input', 'esp32sim_gpio_state', 'esp32sim_gpio_pwm_duty', 'esp32sim_gpio_pwm_hz',
 ];
 /** Largest declared linear-memory maximum the app accepts: 2048 pages = 128 MiB (the engine needs about 46 MiB with 16 MB flash + 8 MB PSRAM). */

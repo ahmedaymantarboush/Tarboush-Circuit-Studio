@@ -65,13 +65,15 @@ The N16R8 kind, on a 16 MB / 8 MB engine, boots the register-level blink through
 
 ## What is still not modelled (ledger `psram-partially-modelled`, worst first)
 
-- **A cache error is not reported.** With no MMU entry the bus reports `Fault::Unmapped` (`esp32s3/src/bus.rs:750`) and the
-  core takes the architectural load/store exception (`emu-core/src/core.rs:9-11`: "an architectural exception was taken
-  (vectored); emulation continues normally"), which is why the probe's store never returns. But nothing turns that exception
-  into something a user sees: firmware with no handler vectors into whatever is there and the run carries on, so a board that
-  hit an unmapped PSRAM window looks idle rather than reporting the error. Measured: the run does not stop within two million
-  cycles. (An earlier version of this note said the read silently returned a different value; that was wrong, and the probe's
-  GPIO4 line is what corrected it.)
+- **A cache error is now reported, and it stops the board.** With no MMU entry the bus records the fault
+  (`esp32s3/src/bus.rs`, the write paths now record `Unmapped` for an address nothing answers rather than merging it with
+  read-only) and the core takes the architectural load/store exception, which is why the probe's store never returns. The
+  engine's ABI now hands that fault to the app (`esp32sim_take_fault`, patch 0002): the serial monitor shows one line naming
+  the exact address and the cause, and the board stops there, so firmware cannot carry on past an access the real chip would
+  have faulted on. `[measured, Linux] esp32sim: the CPU wrote to 0x3c000000, where no memory or device on this board answers
+  at that address; the board stopped there.` The control is the same probe with the MMU entry programmed: no line, the store
+  returns and the board keeps running. A fault with no recorded cause is not worded at all, and a cause code the engine does
+  not define is refused rather than described.
 - **Octal versus quad.** The engine has a size, not a mode: PSRAM over the SPI peripheral, the commands a driver uses to
   configure the part, is not simulated, so octal and quad behave the same here.
 - **The CAM kind cannot tell camera-on from camera-off.** Its row keeps the camera's data pins drivable because they are

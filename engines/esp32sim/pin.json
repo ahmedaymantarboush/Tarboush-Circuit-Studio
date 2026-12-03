@@ -7,6 +7,10 @@
     {
       "file": "patches/0001-wasm-gpio-pin-bridge-abi.patch",
       "sha256": "5f6f66f55bf8178d86530836c29dc8e099e6c5529ff7672e7328de829f4b2570"
+    },
+    {
+      "file": "patches/0002-wasm-bus-fault-abi.patch",
+      "sha256": "129dc7421bae15cea376ddabd247004069f46ec626b599e169440bd78a8df0a3"
     }
   ],
   "memoryMaxPages": 2048,
