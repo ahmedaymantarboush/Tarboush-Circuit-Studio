@@ -18,6 +18,10 @@ const PIN_FIELDS = ['name', 'version', 'url', 'sha256', 'licence', 'fetched'];
 /** The only hosts a toolchain fetch may touch: the Espressif release host and the hosts GitHub redirects assets to. */
 export const ALLOWED_HOSTS = ['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'dl.espressif.com'];
 export const MAX_REDIRECT_HOPS = 3;
+/** A stalled stream must fail the fetch rather than hang the build; the whole fetch also has a deadline. */
+export const FETCH_STALL_MS = 60_000;
+/** 15 minutes for a 170 MB asset: generous for a slow link, finite so a hung server cannot hang the build. */
+export const FETCH_TIMEOUT_MS = 15 * 60 * 1000;
 /** Compressed bytes a single fetch may pull, and the wall clock it may take. */
 export const MAX_COMPRESSED_BYTES = 512 * 1024 * 1024;
 /**
@@ -53,6 +57,21 @@ export function validatePin(pin, allowedHosts = ALLOWED_HOSTS) {
 }
 
 /** Every hop of a redirect chain must land on an allowlisted host, and the chain must be short. */
+/**
+ * Every hop - the first URL and each redirect - must be https on the default port, carry no credentials, and point at an
+ * allowlisted host. The sha pin means a tampered body is refused anyway; this is about the ruling that the fetch is
+ * https-only against the official hosts, and about not sending the request in clear text.
+ */
+export function checkUrlAllowed(rawUrl, allowedHosts = ALLOWED_HOSTS) {
+  let url;
+  try { url = new URL(String(rawUrl)); } catch { throw new Error(`xtensa fetch: "${rawUrl}" is not a URL`); }
+  if (url.protocol !== 'https:') throw new Error(`xtensa fetch: "${rawUrl}" is not https (${url.protocol}); refusing to fetch in clear`);
+  if (url.port !== '' && url.port !== '443') throw new Error(`xtensa fetch: "${rawUrl}" uses port ${url.port}; only the default 443 is allowed`);
+  if (url.username || url.password) throw new Error(`xtensa fetch: "${rawUrl}" carries credentials in the URL; refusing`);
+  if (!allowedHosts.includes(url.hostname)) throw new Error(`xtensa fetch: host "${url.hostname}" is not allowlisted (${allowedHosts.join(', ')})`);
+  return url;
+}
+
 export function checkRedirect(fromHost, toHost, hops, allowedHosts = ALLOWED_HOSTS) {
   if (!allowedHosts.includes(toHost)) throw new Error(`xtensa fetch: redirect from "${fromHost}" to a host that is not allowlisted ("${toHost}")`);
   if (!Number.isInteger(hops) || hops < 1) throw new Error(`xtensa fetch: bad redirect hop count ${hops}`);
@@ -602,15 +621,15 @@ export async function fetchToolchain(pin, opts = {}) {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   if (typeof fetchImpl !== 'function') throw new Error('xtensa fetch: no fetch implementation available');
 
-  let url = new URL(validated.url);
+  let url = checkUrlAllowed(validated.url, allowedHosts);
   let hops = 0;
   let res;
   for (;;) {
-    res = await fetchImpl(url.toString(), { redirect: 'manual' });
+    res = await fetchImpl(url.toString(), { redirect: 'manual', signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS) });
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers?.get ? res.headers.get('location') : null;
       if (!location) throw new Error(`xtensa fetch: redirect ${res.status} from "${url}" carries no location`);
-      const next = new URL(location, url);
+      const next = checkUrlAllowed(new URL(location, url).toString(), allowedHosts);
       hops += 1;
       checkRedirect(url.hostname, next.hostname, hops, allowedHosts);
       url = next;
@@ -624,8 +643,9 @@ export async function fetchToolchain(pin, opts = {}) {
   const fd = fs.openSync(tempPath, 'wx', 0o600);
   const hash = createHash('sha256');
   let bytes = 0;
+  const stallMs = opts.stallMs ?? FETCH_STALL_MS;
   try {
-    for await (const chunk of res.body) {
+    for await (const chunk of withStall(res.body, stallMs)) {
       const buf = Buffer.from(chunk);
       bytes += buf.length;
       if (bytes > maxCompressedBytes) throw new Error(`xtensa fetch: ${bytes} bytes is over the ${maxCompressedBytes}-byte compressed cap`);
@@ -647,11 +667,65 @@ export async function fetchToolchain(pin, opts = {}) {
   return { path: tempPath, bytes, sha256, url: url.toString() };
 }
 
-/** Espressif publishes a `.sha256` asset beside each tarball; its text is "<digest>  <filename>". */
+/**
+ * Espressif publishes ONE checksum file per release (`crosstool-NG-<tag>-checksum.sha256`), not one per asset: lines of
+ * "<digest> *<filename>", with a "# <filename>: <bytes> bytes" comment above each. Pick the line for our asset.
+ */
+export function parseChecksumFile(text, assetName) {
+  const lines = String(text).split(/\r?\n/);
+  let declaredBytes = null;
+  for (const line of lines) {
+    const size = /^#\s*(.+?):\s*(\d+)\s+bytes\s*$/.exec(line);
+    if (size && path.basename(size[1].trim()) === assetName) declaredBytes = Number(size[2]);
+    const digest = /^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$/.exec(line);
+    if (digest && path.basename(digest[2]) === assetName) {
+      return { sha256: digest[1].toLowerCase(), bytes: declaredBytes };
+    }
+  }
+  throw new Error(`xtensa: the publisher checksum file has no line for "${assetName}"`);
+}
+
+/** A single-digest file ("<digest>  <filename>"), kept for a publisher that ships one per asset. */
 export function parseSha256File(text) {
   const match = String(text).match(/\b([0-9a-fA-F]{64})\b/);
   if (!match) throw new Error('xtensa: the publisher .sha256 file contains no 64-hex digest');
   return match[1].toLowerCase();
+}
+
+/** A stalled stream must fail the fetch instead of hanging the build: no bytes for stallMs is a failure. */
+async function* withStall(body, stallMs) {
+  if (!body) return;
+  const iterator = body[Symbol.asyncIterator]();
+  for (;;) {
+    let timer;
+    const stall = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`xtensa fetch: no bytes for ${stallMs} ms; giving up on a stalled stream`)), stallMs);
+    });
+    let step;
+    try {
+      step = await Promise.race([iterator.next(), stall]);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (step.done) return;
+    yield step.value;
+  }
+}
+
+/** A publisher checksum file is small; a huge one is not a checksum file. */
+export const MAX_CHECKSUM_BYTES = 64 * 1024;
+
+/** The pin against the publisher's release-wide checksum file, for our asset's own line (never the first line). */
+export function checkPublisherChecksum(pin, checksumText) {
+  const assetName = path.basename(new URL(pin.url).pathname);
+  const { sha256, bytes } = parseChecksumFile(checksumText, assetName);
+  if (sha256 !== String(pin.sha256).toLowerCase()) {
+    throw new Error(`xtensa: the publisher checksum says ${sha256} for ${assetName} but the pin says ${pin.sha256}; refusing to use either`);
+  }
+  if (bytes !== null && pin.bytes !== undefined && bytes !== pin.bytes) {
+    throw new Error(`xtensa: the publisher says ${bytes} bytes for ${assetName} but the pin says ${pin.bytes}; refusing to use either`);
+  }
+  return { sha256, bytes };
 }
 
 /** Two independent values must agree: the pin we wrote and the digest the publisher publishes beside the bytes. */
@@ -668,12 +742,27 @@ export function checkPublisherSha256(pinSha256, publisherText) {
  * the publisher's own digest, decompress one member to a temp file, read the archive with its limits, extract it
  * atomically under a cache root outside the repo, and clean up both temp files on every path.
  */
+async function publisherChecksumText(pin, opts) {
+  if (opts.publisherChecksumText !== undefined) return opts.publisherChecksumText;
+  if (!opts.checksumUrl) {
+    throw new Error('xtensa install: no publisher checksum URL or text; refusing to install on the pin alone');
+  }
+  const { text } = await fetchText(opts.checksumUrl, {
+    fetchImpl: opts.fetchImpl,
+    allowedHosts: opts.allowedHosts,
+    timeoutMs: opts.timeoutMs,
+    maxBytes: MAX_CHECKSUM_BYTES,
+  });
+  return text;
+}
+
 export async function installToolchain(pin, opts = {}) {
   if (!opts.destDir) throw new Error('xtensa install: no destination directory given');
   const fetched = await fetchToolchain(pin, opts);
   let gz = null;
   try {
-    if (opts.publisherSha256Text !== undefined) checkPublisherSha256(pin.sha256, opts.publisherSha256Text);
+    // Required, not optional: two independent values must agree or nothing is extracted, and a caller cannot forget it.
+    checkPublisherChecksum(pin, await publisherChecksumText(pin, opts));
     gz = await gunzipToTempFile(fetched.path, {
       cacheDir: opts.cacheDir,
       maxExpandedBytes: opts.maxExpandedBytes,
@@ -687,5 +776,35 @@ export async function installToolchain(pin, opts = {}) {
   } finally {
     if (gz) { try { fs.unlinkSync(gz.path); } catch { /* already gone */ } }
     try { fs.unlinkSync(fetched.path); } catch { /* already gone */ }
+  }
+}
+
+/**
+ * Fetch a small text resource with the same redirect discipline as the tarball: each hop's host allowlisted, the hop
+ * count capped, and only a 200 accepted. Used for the publisher's checksum file, which GitHub redirects to its object
+ * host exactly like the asset itself.
+ */
+export async function fetchText(url, opts = {}) {
+  const allowedHosts = opts.allowedHosts ?? ALLOWED_HOSTS;
+  const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function') throw new Error('xtensa fetch: no fetch implementation available');
+  let current = checkUrlAllowed(url, allowedHosts);
+  let hops = 0;
+  for (;;) {
+    const res = await fetchImpl(current.toString(), { redirect: 'manual', signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS) });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers?.get ? res.headers.get('location') : null;
+      if (!location) throw new Error(`xtensa fetch: redirect ${res.status} from "${current}" carries no location`);
+      const next = checkUrlAllowed(new URL(location, current).toString(), allowedHosts);
+      hops += 1;
+      checkRedirect(current.hostname, next.hostname, hops, allowedHosts);
+      current = next;
+      continue;
+    }
+    if (res.status !== 200) throw new Error(`xtensa fetch: "${current}" answered ${res.status}; only a 200 is a fetch`);
+    const text = await res.text();
+    const cap = opts.maxBytes ?? MAX_CHECKSUM_BYTES;
+    if (text.length > cap) throw new Error(`xtensa fetch: "${current}" returned ${text.length} bytes, over the ${cap}-byte cap`);
+    return { url: current.toString(), text };
   }
 }

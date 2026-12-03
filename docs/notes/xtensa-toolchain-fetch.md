@@ -86,9 +86,12 @@ With no IDF constraint, the toolchain is chosen on its own merits: a current sta
   cannot trip it, and the absolute cap applies from byte zero. Decompression streams to a temp file rather than holding both buffers, and the sha256 of the
   compressed bytes is checked before anything is decompressed. They were read from the release metadata through the assets
   endpoint (`/releases/440443109/assets`, pages 2 and 3, parsed as JSON rather than read as a truncated blob). A pin is
-  written only after the script's own verified download produces the same bytes, cross-checked against Espressif's own
-  `.sha256` asset for that file as well. If the two disagree, the run stops and the lead hears about it; a second mirror
-  is not tried.
+  written only after the script's own verified download produces the same bytes, cross-checked against the digest
+  Espressif publishes as well. That second value is ONE release-wide file,
+  `crosstool-NG-esp-16.2.0_20261109-checksum.sha256`, with a line per asset (`<digest> *<filename>`, plus a
+  `# <filename>: <bytes> bytes` comment) - not a per-asset `.sha256`, which this release does not ship. The check reads
+  our asset's own line, never the first line in the file, and compares both the digest and the declared byte count. If
+  the two disagree, the run stops; a second mirror is not tried.
 
 ## What the reader accepts from the real archive (measured 2026-12-03)
 
@@ -165,16 +168,28 @@ cannot be installed at all. What the relaxations are, exactly:
 
 ## The download step and the chain
 
-- `fetchToolchain` validates the pin, checks the cache root, walks redirects by hand (every hop's host checked against
-  the allowlist, hop count capped), refuses anything but a 200, streams the body to an exclusive 0600 file while
-  enforcing the compressed-byte cap and hashing, and deletes the file if the hash is not the pin's. Nothing is
-  decompressed before the hash matches, so a mismatch never reaches gunzip or the reader.
+- `fetchToolchain` validates the pin, checks the cache root, walks redirects by hand, refuses anything but a 200,
+  streams the body to an exclusive 0600 file while enforcing the compressed-byte cap and hashing, and deletes the file if
+  the hash is not the pin's. Nothing is decompressed before the hash matches, so a mismatch never reaches gunzip or the
+  reader.
+- Every hop, the first URL included, must be https on the default port with no credentials in the URL and an
+  allowlisted host. A downgrade to http, a `:8443`, or `user:pw@host` is refused: the sha pin already makes a tampered
+  body useless, but the ruling is that this fetch is https-only against the official hosts, and a clear-text request
+  leaks who is asking.
+- No hang: each request carries an overall deadline (15 minutes) through `AbortSignal.timeout`, and the body read has a
+  stall watchdog - no bytes for 60 seconds fails the fetch instead of waiting forever. A slow body that keeps arriving
+  completes; a stalled one fails, and both are tested.
+- The publisher cross-check is not optional: `installToolchain` fetches the checksum file itself through the same checked
+  path (same host rules, same redirects, its own 64 KiB size cap) when it is not handed one, and refuses to install if
+  it has neither. A caller cannot forget the second value.
 - `installToolchain` is the whole chain in the order that makes each refusal meaningful: fetch and verify the compressed
   bytes, cross-check Espressif's own `.sha256` asset, decompress exactly one member to a temp file, read the archive with
   its limits, extract atomically under a cache root outside the repo, and delete both temp files on every path. The
   publisher digest and the pin are two independent values; if they disagree, neither is used.
-- Peak memory: the tar is read into memory after decompression (581 MB for the real asset), because the reader takes
-  bytes. The compressed download never is. A streaming reader/extractor is the next refactor if that peak matters.
+- Known limit, deliberately not fixed yet: the tar is read into memory with one `fs.readFileSync` after decompression
+  (581 MB for the real asset), because the reader takes bytes. The compressed download never is. Revisit when either trigger fires: the toolchain
+  grows past roughly 1 GB expanded, or peak RSS on the build host becomes a problem. A streaming reader is a refactor to
+  do after the blink is proven, not before.
 
 ## Open, and honestly not settled here
 

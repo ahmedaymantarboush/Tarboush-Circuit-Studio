@@ -54,7 +54,7 @@ describe('the whole chain', () => {
     const dest = path.join(cache, 'xtensa-esp-elf-16.2.0');
     const out = await installToolchain(pin({ sha256: sha }), {
       destDir: dest, cacheDir: cache, repoRoot: repo,
-      publisherSha256Text: `${sha}  xtensa.tar.gz\n`,
+      publisherChecksumText: `${sha} *xtensa.tar.gz\n`,
       fetchImpl: fakeFetch({ [URL_OK]: { status: 200, body: tarball } }),
     });
     expect(out.counts).toEqual({ files: 1, dirs: 0, symlinks: 0, hardlinks: 0 });
@@ -71,9 +71,9 @@ describe('the whole chain', () => {
     const dest = path.join(cache, 'xtensa-esp-elf-16.2.0');
     await expect(installToolchain(pin({ sha256: sha }), {
       destDir: dest, cacheDir: cache, repoRoot: repo,
-      publisherSha256Text: `${'d'.repeat(64)}  xtensa.tar.gz\n`,
+      publisherChecksumText: `${'d'.repeat(64)} *xtensa.tar.gz\n`,
       fetchImpl: fakeFetch({ [URL_OK]: { status: 200, body: tarball } }),
-    })).rejects.toThrow(/publisher .sha256/);
+    })).rejects.toThrow(/publisher checksum says/);
     expect(fs.existsSync(dest)).toBe(false);
     expect(fs.readdirSync(cache)).toEqual([]);
     fs.rmSync(base, { recursive: true, force: true });
@@ -146,6 +146,52 @@ describe('fetching the pinned tarball', () => {
       fetchImpl: fakeFetch({ [URL_OK]: { status: 200, body: BODY } }),
     })).rejects.toThrow(new RegExp(`${wrong}.*nothing was extracted`));
     expect(leftovers(cache)).toEqual([]);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('refuses a redirect that downgrades to http, changes the port, or carries credentials', async () => {
+    const { base, repo, cache } = sandbox();
+    const bad = [
+      ['http://objects.githubusercontent.com/x.tar.gz', /not https/],
+      ['https://objects.githubusercontent.com:8443/x.tar.gz', /port/],
+      ['https://user:pw@objects.githubusercontent.com/x.tar.gz', /credentials/],
+    ] as const;
+    for (const [location, re] of bad) {
+      await expect(fetchToolchain(pin(), {
+        cacheDir: cache, repoRoot: repo,
+        fetchImpl: fakeFetch({ [URL_OK]: { status: 302, location } }),
+      })).rejects.toThrow(re);
+    }
+    await expect(fetchToolchain(pin({ url: 'http://github.com/espressif/x.tar.gz' }), { cacheDir: cache, repoRoot: repo, fetchImpl: fakeFetch({}) })).rejects.toThrow(/https/);
+    expect(leftovers(cache)).toEqual([]);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('a slow body that keeps arriving completes, while a stalled stream fails instead of hanging', async () => {
+    const { base, repo, cache } = sandbox();
+    const slow = async () => ({
+      status: 200,
+      headers: { get: () => null },
+      body: (async function* () {
+        for (const byte of BODY) { await new Promise((r) => setTimeout(r, 2)); yield Buffer.from([byte]); }
+      })(),
+    });
+    const out = await fetchToolchain(pin(), { cacheDir: cache, repoRoot: repo, fetchImpl: slow, stallMs: 200 });
+    expect(out.sha256).toBe(SHA);
+    fs.rmSync(out.path, { force: true });
+    const stalled = async () => ({
+      status: 200,
+      headers: { get: () => null },
+      body: (async function* () { await new Promise(() => {}); })(),
+    });
+    await expect(fetchToolchain(pin(), { cacheDir: cache, repoRoot: repo, fetchImpl: stalled, stallMs: 50 })).rejects.toThrow(/no bytes for 50 ms/);
+    expect(leftovers(cache)).toEqual([]);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('refuses to install when neither a checksum URL nor the checksum text is given', async () => {
+    const { base, repo, cache } = sandbox();
+    await expect(installToolchain(pin(), { destDir: path.join(cache, 'x'), cacheDir: cache, repoRoot: repo, fetchImpl: fakeFetch({ [URL_OK]: { status: 200, body: BODY } }) })).rejects.toThrow(/no publisher checksum/);
     fs.rmSync(base, { recursive: true, force: true });
   });
 
