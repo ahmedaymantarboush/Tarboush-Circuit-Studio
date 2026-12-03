@@ -109,12 +109,12 @@ describe('archive types and headers the extractor must refuse', () => {
   };
   const arc = (...m: Buffer[]) => Buffer.concat([...m, Buffer.alloc(1024, 0)]);
 
-  it('a hardlink is refused', () => {
-    expect(() => readTarBounded(arc(hdr('x/h', { type: '1', link: '/etc/passwd' })), {})).toThrow(/hardlink|type/i);
+  it('a hardlink is refused, and says so in its own words', () => {
+    expect(() => readTarBounded(arc(hdr('x/h', { type: '1', link: '/etc/passwd' })), {})).toThrow(/hardlink/);
   });
   it('GNU long-name and pax extended headers are refused', () => {
     for (const t of ['L', 'K', 'x', 'g']) {
-      expect(() => readTarBounded(arc(hdr('././@LongLink', { type: t, body: '../../../../tmp/evil\0' })), {})).toThrow(/extended|long-name|pax|type/i);
+      expect(() => readTarBounded(arc(hdr('././@LongLink', { type: t, body: '../../../../tmp/evil\0' })), {})).toThrow(/extended header|long-name|long-link|pax global header/);
     }
   });
   it('a nonempty ustar prefix is checked, not ignored', () => {
@@ -128,8 +128,8 @@ describe('archive types and headers the extractor must refuse', () => {
     expect(() => readTarBounded(b, {})).toThrow(/symlink/);
   });
   it('device, fifo and unknown types are refused', () => {
-    for (const t of ['3', '4', '6', 'Z']) {
-      expect(() => readTarBounded(arc(hdr('x/d', { type: t })), {})).toThrow(/type/i);
+    for (const [t, why] of [['3', /character device/], ['4', /block device/], ['6', /fifo/], ['Z', /unknown member type/]] as [string, RegExp][]) {
+      expect(() => readTarBounded(arc(hdr('x/d', { type: t })), {})).toThrow(why);
     }
   });
   it('setuid, setgid, sticky and group/world write are stripped, exec kept', () => {
@@ -167,5 +167,52 @@ describe('the cache is resolved, not compared as text', () => {
   });
   it('a cache that is an ancestor of the repo is refused', () => {
     expect(() => cacheRoot('/home/u', '/home/u/proj')).toThrow(/outside the repo|ancestor/i);
+  });
+});
+
+// Security's second pass: containment has to be structural, not a string comparison.
+describe('paths are normalised before any check, and symlinks are resolved against what came before', () => {
+  const hdr2 = (name: string, opts: { type?: string; link?: string; body?: string } = {}) => {
+    const body = opts.body ?? '';
+    const h = Buffer.alloc(512, 0);
+    const put = (s: string, off: number) => { h.write(s, off, 'ascii'); };
+    put(name, 0); put('0000644', 100); put('0000000', 108); put('0000000', 116);
+    put(body.length.toString(8).padStart(11, '0'), 124);
+    put('00000000000', 136); put('        ', 148);
+    put(opts.type ?? '0', 156);
+    if (opts.link) put(opts.link, 157);
+    put('ustar', 257); put('00', 263);
+    const sum = h.reduce((a, b) => a + b, 0);
+    put(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    const pad = body.length % 512 === 0 ? 0 : 512 - (body.length % 512);
+    return Buffer.concat([h, Buffer.from(body, 'utf8'), Buffer.alloc(pad, 0)]);
+  };
+  const arc2 = (...m: Buffer[]) => Buffer.concat([...m, Buffer.alloc(1024, 0)]);
+
+  it('a symlink chain that resolves out of the root is refused (a -> ., b -> a/.., ./b/evil)', () => {
+    const a = arc2(hdr2('a', { type: '2', link: '.' }), hdr2('b', { type: '2', link: 'a/..' }), hdr2('./b/evil', { body: 'x' }));
+    expect(() => readTarBounded(a, {})).toThrow(/symlink|normalised|refus/i);
+  });
+  it('a member under a dot symlink is refused (s -> ., ./s/x)', () => {
+    expect(() => readTarBounded(arc2(hdr2('s', { type: '2', link: '.' }), hdr2('./s/x', { body: 'x' })), {})).toThrow(/symlink|normalised|refus/i);
+  });
+  it('a name that is not already normalised is refused (./a, a//b, d/)', () => {
+    for (const n of ['./a', 'a//b', 'd/']) {
+      expect(() => readTarBounded(arc2(hdr2(n, { body: 'x' })), {})).toThrow(/normalis/i);
+    }
+  });
+  it('a symlink whose path is a prefix of an earlier member is refused (x/y then symlink x)', () => {
+    expect(() => readTarBounded(arc2(hdr2('x/y', { body: 'x' }), hdr2('x', { type: '2', link: 'z' })), {})).toThrow(/symlink/i);
+  });
+  it('a symlink target with a .. segment is refused', () => {
+    expect(() => readTarBounded(arc2(hdr2('q', { type: '2', link: 'a/../b' })), {})).toThrow(/symlink/i);
+  });
+  it('case-insensitive duplicates are refused (Foo vs foo)', () => {
+    expect(() => readTarBounded(arc2(hdr2('Foo', { body: 'x' }), hdr2('foo', { body: 'y' })), {})).toThrow(/duplicate/i);
+  });
+  it('a truncated member is refused, not accepted short', () => {
+    const full = hdr2('x/a', { body: 'hello' });
+    const cut = full.subarray(0, 512 + 2); // header plus two of the five body bytes, and nothing after them
+    expect(() => readTarBounded(cut, {})).toThrow(/truncated|size/i);
   });
 });

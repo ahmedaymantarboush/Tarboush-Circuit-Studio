@@ -61,6 +61,12 @@ function safeMode(raw) {
   return ((bits & 0o100) ? 0o755 : 0o644).toString(8).padStart(4, '0');
 }
 
+/** A member name must already be normalised: no '.', no empty segments, no trailing slash. Anything else is refused. */
+function normaliseName(name) {
+  const segs = name.split('/').filter((seg) => seg !== '' && seg !== '.');
+  return segs.join('/');
+}
+
 function checkName(name) {
   if (name.includes('\0')) throw new Error('xtensa tar: member name contains a NUL');
   if (name.includes('\\')) throw new Error(`xtensa tar: member name "${name}" contains a backslash`);
@@ -78,6 +84,7 @@ export function readTarBounded(bytes, opts = {}) {
   const maxExpandedBytes = opts.maxExpandedBytes ?? 512 * 1024 * 1024;
   const entries = [];
   const seen = new Set();
+  const seenLower = new Set();
   const symlinkPaths = new Set();
   let expanded = 0;
   let off = 0;
@@ -101,25 +108,39 @@ export function readTarBounded(bytes, opts = {}) {
     const size = parseInt(field(header, 124, 12) || '0', 8);
     if (!Number.isFinite(size) || size < 0) throw new Error(`xtensa tar: member "${name}" has an unreadable size`);
     off += 512;
-    const data = bytes.subarray(off, Math.min(off + size, bytes.length));
+    if (off + size > bytes.length) throw new Error(`xtensa tar: member "${name}" is truncated (${bytes.length - off} bytes of ${size})`);
+    const data = bytes.subarray(off, off + size);
     off += Math.ceil(size / 512) * 512;
     checkName(name);
+    const normalised = normaliseName(name);
+    if (normalised !== name) throw new Error(`xtensa tar: member "${name}" is not a normalised path (would be "${normalised}")`);
     if (seen.has(name)) throw new Error(`xtensa tar: duplicate member "${name}"`);
+    const lower = name.toLowerCase();
+    if (seenLower.has(lower)) throw new Error(`xtensa tar: duplicate member "${name}" (case-insensitively)`);
     const parts = name.split('/');
     for (let i = 1; i < parts.length; i++) {
       const parent = parts.slice(0, i).join('/');
       if (symlinkPaths.has(parent)) throw new Error(`xtensa tar: member "${name}" passes through the symlink "${parent}"`);
     }
     if (type === '2') {
-      const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), link));
-      if (path.posix.isAbsolute(link) || target === '..' || target.startsWith('../')) {
+      const linkSegs = link.split('/').filter((seg) => seg !== '');
+      if (path.posix.isAbsolute(link) || linkSegs.includes('..')) {
         throw new Error(`xtensa tar: symlink "${name}" -> "${link}" points outside the archive`);
+      }
+      const resolvedSegs = [...path.posix.dirname(name).split('/').filter((seg) => seg !== '' && seg !== '.'), ...linkSegs];
+      for (let i = 1; i <= resolvedSegs.length; i++) {
+        const walked = resolvedSegs.slice(0, i).join('/');
+        if (symlinkPaths.has(walked)) throw new Error(`xtensa tar: symlink "${name}" -> "${link}" passes through the symlink "${walked}"`);
+      }
+      for (const earlier of seen) {
+        if (earlier.startsWith(`${name}/`)) throw new Error(`xtensa tar: symlink "${name}" would capture the earlier member "${earlier}"`);
       }
       symlinkPaths.add(name);
     }
     expanded += size;
     if (expanded > maxExpandedBytes) throw new Error(`xtensa tar: expanded size ${expanded} is over the cap ${maxExpandedBytes}`);
     seen.add(name);
+    seenLower.add(lower);
     entries.push({ path: name, type, link, size, mode: safeMode(field(header, 100, 8)), data });
   }
   return entries;
