@@ -1,0 +1,120 @@
+// Builds the register-level blink (firmware/blink) with the fetched Xtensa toolchain and packs the linked ELF into an
+// ESP application image (esp_image_header_t + segments + checksum), the shape esptool writes to flash. No network: the
+// toolchain must already be installed, and this script never downloads anything.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { repoRoot } from './repo-root.mjs';
+
+/** The two chips this firmware is built for, with the toolchain prefix and the flash slot each one boots from. */
+export const BLINK_CHIPS = {
+  esp32s3: { prefix: 'xtensa-esp32s3-elf-', chipId: 0x0009, defines: ['BLINK_CHIP_S3'], linker: 'blink-s3.ld', loadKind: 'app' },
+  esp32: { prefix: 'xtensa-esp32-elf-', chipId: 0x0000, defines: [], linker: 'blink-esp32.ld', loadKind: 'bootloader' },
+};
+
+/** Where the toolchain installs: the same cache the fetch script uses, overridable the same way. */
+export function toolchainBin(cacheDir) {
+  return path.join(cacheDir, 'xtensa-esp-elf-16.2.0_20261109', 'xtensa-esp-elf', 'bin');
+}
+
+/** ELF32 little-endian Xtensa: the entry point and the PT_LOAD segments, which is all an app image needs. */
+export function elfSegments(buf) {
+  if (buf.length < 52 || buf[0] !== 0x7f || buf[1] !== 0x45 || buf[2] !== 0x4c || buf[3] !== 0x46) throw new Error('blink: not an ELF file');
+  if (buf[4] !== 1) throw new Error('blink: not a 32-bit ELF');
+  if (buf[5] !== 1) throw new Error('blink: not little-endian');
+  const entry = buf.readUInt32LE(24);
+  const phoff = buf.readUInt32LE(28);
+  const phentsize = buf.readUInt16LE(42);
+  const phnum = buf.readUInt16LE(44);
+  if (phentsize < 32 || phnum < 1 || phnum > 16) throw new Error(`blink: ${phnum} program headers of ${phentsize} bytes is not an image we pack`);
+  const segments = [];
+  for (let i = 0; i < phnum; i += 1) {
+    const p = phoff + i * phentsize;
+    if (buf.readUInt32LE(p) !== 1) continue; // PT_LOAD only
+    const off = buf.readUInt32LE(p + 4);
+    const vaddr = buf.readUInt32LE(p + 8);
+    const filesz = buf.readUInt32LE(p + 16);
+    if (filesz === 0) continue;
+    if (off + filesz > buf.length) throw new Error('blink: a segment runs past the end of the ELF');
+    segments.push({ addr: vaddr, data: buf.subarray(off, off + filesz) });
+  }
+  if (!segments.length) throw new Error('blink: the ELF has no loadable segment');
+  return { entry, segments };
+}
+
+/**
+ * The ESP application image: a 24-byte header, one 8-byte header plus data per segment (each padded to 4 bytes), then
+ * the checksum byte (XOR of everything before it, seeded 0xEF). `hash_appended` stays 0: the checksum
+ * is what the ROM and the bootloader check, and a SHA-256 would claim a signature this image does not have.
+ */
+export function appImage({ entry, segments, chipId, spiSize = 2 }) {
+  const header = Buffer.alloc(24);
+  header[0] = 0xe9;
+  header[1] = segments.length;
+  header[2] = 0;                           // SPI mode: none, as a RAM-only image needs none
+  header[3] = (spiSize << 4) | 0;          // SPI speed 40 MHz, size from the caller
+  header.writeUInt32LE(entry, 4);
+  header[8] = 0xee;                        // wp_pin: the "no pin" value
+  header.writeUInt16LE(chipId, 12);
+  header[14] = 0;                          // min_chip_rev
+  header.writeUInt16LE(0, 15);             // min_chip_rev_full (bytes 15..16)
+  header.writeUInt16LE(0xffff, 17);        // max_chip_rev_full
+  header[23] = 0;                          // hash_appended
+  const parts = [header];
+  const data = [];
+  for (const s of segments) {
+    // The declared length must be a multiple of 4: the IDF bootloader refuses "invalid segment length" for any other
+    // value, and esptool writes the same padded length.
+    const pad = (4 - (s.data.length % 4)) % 4;
+    const bytes = pad ? Buffer.concat([s.data, Buffer.alloc(pad)]) : s.data;
+    const sh = Buffer.alloc(8);
+    sh.writeUInt32LE(s.addr, 0);
+    sh.writeUInt32LE(bytes.length, 4);
+    parts.push(sh, bytes);
+    data.push(bytes);
+  }
+  const body = Buffer.concat(parts);
+  // Measured, not assumed: the classic mask ROM and the IDF 5.5.4 second-stage bootloader both read the checksum at the
+  // last byte of the body rounded up to 16 bytes, and both XOR only the segment DATA (not the headers), seeded 0xEF.
+  // Checked at two code sizes (119 and 195 bytes) with the real ROM: "csum err" reported the byte it read at index
+  // align16(body)-1 both times. A single-segment image is what this builds; a multi-segment image is untested.
+  const checksumAt = Math.ceil(body.length / 16) * 16 - 1;
+  const image = Buffer.alloc(checksumAt + 1);
+  body.copy(image);
+  let checksum = 0xef;
+  for (const bytes of data) for (const b of bytes) checksum ^= b;
+  image[checksumAt] = checksum;
+  return image;
+}
+
+/** Compile, link and pack one chip's blink. Returns the image plus what the ELF said, so a test can assert on both. */
+export function buildBlink(chip, opts = {}) {
+  const c = BLINK_CHIPS[chip];
+  if (!c) throw new Error(`blink: unknown chip "${chip}"`);
+  const bin = opts.bin ?? toolchainBin(opts.cacheDir ?? process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain'));
+  const gcc = path.join(bin, `${c.prefix}gcc`);
+  if (!fs.existsSync(gcc)) throw new Error(`blink: no toolchain at ${gcc}; fetch it first (scripts/xtensa-toolchain.mjs)`);
+  const dir = path.join(repoRoot, 'firmware/blink');
+  const outDir = opts.outDir ?? fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'blink-'));
+  fs.mkdirSync(outDir, { recursive: true });
+  const elfPath = path.join(outDir, `blink-${chip}.elf`);
+  const args = [
+    '-nostdlib', '-nostartfiles', '-ffreestanding', '-fno-builtin', opts.opt ?? '-Os', '-Wall', '-Werror',
+    '-mlongcalls', '-mtext-section-literals', `-T${path.join(dir, c.linker)}`,
+    ...c.defines.map((d) => `-D${d}`),
+    ...(opts.halfCycles ? [`-DBLINK_HALF_CYCLES=${opts.halfCycles}`] : []),
+    ...(opts.pin !== undefined ? [`-DBLINK_PIN=${opts.pin}`] : []),
+    '-o', elfPath, path.join(dir, 'start.S'), path.join(dir, 'blink.c'),
+  ];
+  execFileSync(gcc, args, { stdio: 'pipe', timeout: 60_000 });
+  const elf = fs.readFileSync(elfPath);
+  const { entry, segments } = elfSegments(elf);
+  const image = appImage({ entry, segments, chipId: c.chipId });
+  return {
+    chip, elfPath, image, entry,
+    segments: segments.map((s) => ({ addr: s.addr, bytes: s.data.length })),
+    sha256: crypto.createHash('sha256').update(image).digest('hex'),
+    toolchain: gcc,
+  };
+}
