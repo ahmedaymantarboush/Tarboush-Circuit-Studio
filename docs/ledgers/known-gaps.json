@@ -9,10 +9,10 @@
       "severity": "high",
       "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "src/__tests__/esp32simUartPadWasm.test.ts",
+      "evidence": "docs/notes/xtensa-peripheral-map.md",
       "nextStep": "None for this gap. Follow-ups live in xtensa-bus-parts-no-answer: a part's own answer (its TX back to the MCU RX) needs part models, the per-module supply minimum is not modelled (a 1.7 V floor stands in), and the firmware's configured console baud is not readable from the engine (the worker frames at 115200 unless the caller supplies another).",
       "added": "2026-11-25",
-      "closedReason": "App-side routing landed (uartRoute.ts + the worker pool default pad): the console UART is framed on the chip U0TXD pad (S3 GPIO43, C3 GPIO21, classic GPIO1, from the board pin tables), the edges are decoded with a stream cut only at an idle-high gap and delivered to the uart-device parts on that pad net, bounded per drain and per inbox with the loss counted. Proven on the real engine: 2935 classic hello console bytes -> 17022 pad edges on GPIO1 -> decoded back identical -> a NEO-6M wired to that pad holds the text. Not covered: a part answering, the per-module supply minimum, the firmware baud (not readable)."
+      "closedReason": "App-side routing landed (uartRoute.ts + the worker pool default pad): the console UART is framed on the chip U0TXD pad (S3 GPIO43, C3 GPIO21, classic GPIO1, from the board pin tables), the edges are decoded with a stream cut only at an idle-high gap and delivered to the uart-device parts on that pad net, bounded per drain and per inbox with the loss counted. Proven on the real engine: 2935 classic hello console bytes -> 17022 pad edges on GPIO1 -> decoded back identical -> a NEO-6M wired to that pad holds the text. Tests: src/__tests__/esp32simUartRoute.test.ts, esp32simUartPadDefaults.test.ts, esp32simAsync.test.ts, esp32simUartEngineStep.test.ts and esp32simUartPadWasm.test.ts (that last one needs ESP32SIM_DIR and the engine build, so a shard without them skips it). Not covered: a part answering, the per-module supply minimum, the firmware baud (not readable)."
     },
     {
       "id": "mcu-busy-wait-speed",
