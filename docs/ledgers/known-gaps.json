@@ -1268,6 +1268,50 @@
       "evidence": "docs/notes/i2c-pad-edges.md",
       "nextStep": "Multi-master arbitration and 10-bit addressing if a brief asks for them; play edges into the solver or a logic-analyzer view; esp32sim engine-path I2C stays under xtensa-bus-parts-no-answer. Unit matrix in src/__tests__/esp32simI2cPad.test.ts, engine-level coverage in src/__tests__/i2cPadRuntime.test.ts.",
       "added": "2026-12-02"
+    },
+    {
+      "id": "idf-ui-english-only",
+      "area": "ui",
+      "summary": "The ESP-IDF Build dialog and Toolchain section are English only, like the sibling Toolchain and sdkconfig modals; the app has 3 UI languages.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Translate all three modals together.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-real-run-unverified",
+      "area": "ui",
+      "summary": "The ESP-IDF build path is tested with a stub idf.py only. No real ESP-IDF run was done.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Run once on a machine with ESP-IDF installed and record the result.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-build-repo-linked-only",
+      "area": "ui",
+      "summary": "Only repo-linked projects can build with ESP-IDF; the Build button is hidden otherwise.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Decide if non-repo projects need a path.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "idf-path-runs-export",
+      "area": "ui",
+      "summary": "Setting the ESP-IDF folder runs its export script once to read the version, so a folder the user does not trust must not be set. The screen says so.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "docs/notes/idf-build-ui.md",
+      "nextStep": "Keep the warning; consider a version read that does not run a script.",
+      "added": "2026-12-03"
     }
   ]
 }
