@@ -1,6 +1,7 @@
 // Validates docs/ledgers/*.json and docs/validation/*.md. Run by `npm run gate`.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { validateKnownGaps } from './known-gaps.mjs';
 import { findDuplicateKeys } from './json-dupkeys.mjs';
@@ -87,7 +88,16 @@ for (const dep of Object.keys(pkg.dependencies ?? {})) if (!names.has(dep)) err(
 
 // ---- known gaps ----
 const gaps = read('docs/ledgers/known-gaps.json');
-for (const m of validateKnownGaps(gaps, { exists: (rel) => fs.existsSync(path.join(root, rel)) })) err(m);
+// Evidence resolution. Tests run this script against a COPY of the files it reads (tests/helpers/repoFixture.ts), and that copy
+// holds docs, engines, parts and assets but not src/ or scripts/. A ledger row may rightly cite the code it describes (src/...,
+// scripts/...), so a path that is not in the copy is looked up in the real repository the script itself lives in. The ledgers and
+// docs the tests mutate stay resolved ONLY against the copy, so a test that deletes a docs file still sees it missing. The other
+// choice, copying src/ into every fixture, costs a large copy per test and still breaks the next time a row cites a new top-level
+// folder; pointing rows at docs files instead would teach people to cite the notes rather than the code. Guarded by
+// src/__tests__/ledgerEvidenceResolution.test.ts.
+const scriptRepo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const evidenceExists = (rel) => fs.existsSync(path.join(root, rel)) || (root !== scriptRepo && !/^docs\//.test(rel) && fs.existsSync(path.join(scriptRepo, rel)));
+for (const m of validateKnownGaps(gaps, { exists: evidenceExists })) err(m);
 
 // ---- validation cards ----
 const REQUIRED = ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status'];
