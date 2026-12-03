@@ -13,7 +13,7 @@ import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
-import { UartPadRouter, uartPartPowered } from './esp32sim/uartRoute';
+import { UartPadRouter, drainBoardPad, uartPartPowered } from './esp32sim/uartRoute';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
 import { I2sRouter } from './devices/i2s';
@@ -654,24 +654,19 @@ export class SimulationEngine {
       one protocol-log line per board per half second (a console dump is thousands of edges a frame). */
   private routeUartPads(): void {
     for (const [boardId, runner] of this.runners) {
-      const pad = runner.uartPad?.();
-      if (!pad) continue;
-      this.uartRouter.sync(this.project, boardId, pad.gpio);
-      const edges = runner.takeUartPadEdges?.() ?? [];
-      if (!edges.length) continue;
-      const deliveries = this.uartRouter.drain(boardId, edges, pad.hz, pad.baud, runner.getDebugSnapshot().cycles);
-      if (!deliveries.length) continue;
+      const drain = drainBoardPad(this.uartRouter, this.project, boardId, runner);
+      if (!drain || !drain.deliveries.length) continue;
       const last = this.lastUartEventMs.get(boardId);
       if (last !== undefined && this.simTimeMs - last < UART_EVENT_MIN_GAP_MS) continue;
       this.lastUartEventMs.set(boardId, this.simTimeMs);
-      const first = deliveries[0];
+      const first = drain.deliveries[0];
       this.protocolEvents.unshift({
         id: `${Date.now()}-uart-pad`,
         timeMs: Math.round(this.simTimeMs),
         bus: 'UART',
         boardId,
-        summary: `${boardId} -> ${deliveries.map((d) => d.link.compKind).join(', ')} UART RX`,
-        detail: `${first.bytes.length} bytes at ${pad.baud} baud on GPIO${pad.gpio}${first.dropped ? `, ${first.dropped} dropped` : ''}${first.framingErrors ? `, ${first.framingErrors} framing errors` : ''}`,
+        summary: `${boardId} -> ${drain.deliveries.map((d) => d.link.compKind).join(', ')} UART RX`,
+        detail: `${first.bytes.length} bytes at ${drain.baud} baud on GPIO${drain.gpio}${first.dropped ? `, ${first.dropped} dropped` : ''}${first.framingErrors ? `, ${first.framingErrors} framing errors` : ''}`,
       });
       if (this.protocolEvents.length > 80) this.protocolEvents.pop();
     }

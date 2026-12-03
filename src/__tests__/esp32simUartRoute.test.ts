@@ -14,6 +14,7 @@ import {
   UartPadRouter,
   buildUartLinks,
   defaultUartTxGpio,
+  drainBoardPad,
   uartPartPowered,
   uartSupplyPin,
 } from '../simulation/esp32sim/uartRoute';
@@ -156,6 +157,52 @@ describe('delivery: pad edges -> decoded bytes -> the part', () => {
     expect(r.drain('b', edges(ascii('x')), 0, BAUD)).toEqual([]);
     expect(r.drain('b', edges(ascii('x')), HZ, Number.NaN)).toEqual([]);
     expect(r.drain('b', [], HZ, BAUD)).toEqual([]);
+  });
+});
+
+describe('one board turn (the glue the engine calls every step)', () => {
+  const fake = (over: { pad?: { gpio: number; baud: number; hz: number } | null; edges?: Array<{ cycle: number; level: number }>; now?: number } = {}) => {
+    let taken: Array<{ cycle: number; level: number }> = [];
+    const runner = {
+      taken: () => taken,
+      uartPad: () => (over.pad === undefined ? { gpio: 43, baud: BAUD, hz: HZ } : over.pad),
+      takeUartPadEdges: () => { const e = taken; taken = []; return e; },
+      getDebugSnapshot: () => ({ cycles: over.now ?? 1_000_000 }),
+    };
+    if (over.edges) taken = over.edges;
+    return runner;
+  };
+  it('takes the edges, decodes them and reports what it delivered', () => {
+    const r = new UartPadRouter();
+    const out = drainBoardPad(r, project([w('1', ['b', 'TX'], ['gps', 'RX'])]), 'b', fake({ edges: edges(ascii('OK')) }));
+    expect(out?.gpio).toBe(43);
+    expect(out?.baud).toBe(BAUD);
+    expect(out?.deliveries).toHaveLength(1);
+    expect(r.inbox('gps')?.text).toBe('OK');
+  });
+  it('takes the edges even when no part is wired, so the runner queue cannot grow behind the pad', () => {
+    const r = new UartPadRouter();
+    const f = fake({ edges: edges(ascii('OK')) });
+    const out = drainBoardPad(r, project([]), 'b', f);
+    expect(out?.deliveries).toEqual([]);
+    expect(f.taken()).toEqual([]); // taken, not left for the next step
+  });
+  it('a frame still in flight at the end of the step is held, not decoded as if the line had idled', () => {
+    const all = edges(ascii('UU'));
+    const secondStart = all.findIndex((e, i) => i > 0 && e.level === 0); // the start bit of the second frame
+    const partial = all.slice(0, secondStart); // ends on the first frame's stop bit, with the line not yet idle
+    expect(partial[partial.length - 1].level).toBe(1);
+    const bit = Math.round(HZ / BAUD);
+    const r = new UartPadRouter();
+    const out = drainBoardPad(r, project([w('1', ['b', 'TX'], ['gps', 'RX'])]), 'b', fake({ edges: partial, now: partial[partial.length - 1].cycle + bit }));
+    expect(out?.deliveries).toEqual([]); // one bit of idle is not an idle frame
+    expect(r.pending('b').edges).toBe(partial.length);
+    expect(r.inbox('gps')).toBeUndefined();
+  });
+  it('a board with no pad is not routed at all', () => {
+    const r = new UartPadRouter();
+    expect(drainBoardPad(r, project([]), 'b', fake({ pad: null }))).toBeNull();
+    expect(drainBoardPad(r, project([]), 'b', {})).toBeNull();
   });
 });
 

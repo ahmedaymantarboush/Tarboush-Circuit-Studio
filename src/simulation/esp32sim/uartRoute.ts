@@ -123,6 +123,30 @@ export interface UartInboxView { compKind: string; bytes: number; overflow: numb
  * object or the pad changes, so calling sync() every step costs a comparison. Bytes a part receives are kept per
  * component (bounded); a part that is unplugged keeps what it already received and stops growing.
  */
+/** What one board's routing needs from its runner (a real BoardRunner, or a fake in a test). */
+export interface UartPadSource {
+  uartPad?(): { gpio: number; baud: number; hz: number } | null;
+  takeUartPadEdges?(): UartPadEdge[];
+  getDebugSnapshot?(): { cycles: number };
+}
+
+export interface UartPadDrain { gpio: number; baud: number; deliveries: UartDelivery[] }
+
+/**
+ * One board's turn: sync the links for its pad, take the edges the runner collected, decode and deliver them.
+ * Null when the board has no console pad configured (nothing to route). Edges are taken even when no part is wired,
+ * so the runner's queue cannot grow behind a pad nobody listens on.
+ */
+export function drainBoardPad(router: UartPadRouter, project: TcsProject, boardId: string, runner: UartPadSource): UartPadDrain | null {
+  const pad = runner.uartPad?.();
+  if (!pad) return null;
+  router.sync(project, boardId, pad.gpio);
+  const edges = runner.takeUartPadEdges?.() ?? [];
+  const now = runner.getDebugSnapshot?.()?.cycles;
+  const deliveries = edges.length ? router.drain(boardId, edges, pad.hz, pad.baud, now) : [];
+  return { gpio: pad.gpio, baud: pad.baud, deliveries };
+}
+
 /** Last edge after which the line is idle high for at least `gap` cycles: the only safe place to cut the stream. */
 function lastIdleIndex(edges: UartPadEdge[], gap: number, nowCycle?: number): number {
   for (let k = edges.length - 1; k >= 0; k--) {

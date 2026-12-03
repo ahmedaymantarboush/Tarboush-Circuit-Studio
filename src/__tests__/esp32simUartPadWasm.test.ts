@@ -97,7 +97,7 @@ d('console UART on the real engine reaches the pad and a wired part', () => {
     const drainPad = () => {
       const e = runner.takeUartPadEdges();
       if (e.length) padEdges.push(...e);
-      router.drain('b', e, runner.clockHz, DEFAULT_CONSOLE_BAUD);
+      router.drain('b', e, runner.clockHz, DEFAULT_CONSOLE_BAUD, runner.getDebugSnapshot().cycles); // the production path: a frame in flight is held
       const drv = runner.getPinDrives()['b:GPIO1'];
       if (drv && drv.mode === 'pwm') sawPadDrive = true;
     };

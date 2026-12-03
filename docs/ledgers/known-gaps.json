@@ -5,13 +5,14 @@
     {
       "id": "mcu-uart-no-pad-edges",
       "area": "mcu-emulation",
-      "summary": "esp32sim models the console UART per byte: real S3 and classic hello_world produce no edges on the UART TX pad, so a UART wired to another part gets no waveform. Edge synthesis and decode primitives now exist in the spike (spikes/esp32sim/pins/uartPad.mjs, from bytes, not captured from silicon).",
+      "summary": "esp32sim models the console UART per byte, so a UART wired to another part got no waveform. Closed: the worker frames console text on the chip U0TXD pad (a board default), uartRoute.ts decodes those pad edges back to bytes and delivers them to the uart-device parts whose RX pin is on that pad net, and a real-WASM test proves the classic hello console comes out of the pad and reaches a wired NEO-6M. Edges are synthesized from bytes, not captured from silicon.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/pins/uartPad.mjs",
-      "nextStep": "Worker path landed on p0/xtensa-uart-pad-v1: Esp32Runner.sendUart/takeUartPadEdges, the worker frames console UART0 chunks onto a configured TX pad, and AsyncEsp32Runner validates and forwards the edges. Nothing sets uartTxPin/uartBaud yet (workerPool never passes them; routing the edges to the 6 uart parts is the next slice). The baud is caller-supplied (300..4000000), frames default to 8N1, console text above 0x7f is UTF-8 re-encoded, and the default U0TXD pads per board are unverified. Still open: app-side part routing, default pads, a real-WASM test.",
-      "added": "2026-11-25"
+      "evidence": "src/__tests__/esp32simUartPadWasm.test.ts",
+      "nextStep": "None for this gap. Follow-ups live in xtensa-bus-parts-no-answer: a part's own answer (its TX back to the MCU RX) needs part models, the per-module supply minimum is not modelled (a 1.7 V floor stands in), and the firmware's configured console baud is not readable from the engine (the worker frames at 115200 unless the caller supplies another).",
+      "added": "2026-11-25",
+      "closedReason": "App-side routing landed (uartRoute.ts + the worker pool default pad): the console UART is framed on the chip U0TXD pad (S3 GPIO43, C3 GPIO21, classic GPIO1, from the board pin tables), the edges are decoded with a stream cut only at an idle-high gap and delivered to the uart-device parts on that pad net, bounded per drain and per inbox with the loss counted. Proven on the real engine: 2935 classic hello console bytes -> 17022 pad edges on GPIO1 -> decoded back identical -> a NEO-6M wired to that pad holds the text. Not covered: a part answering, the per-module supply minimum, the firmware baud (not readable)."
     },
     {
       "id": "mcu-busy-wait-speed",
