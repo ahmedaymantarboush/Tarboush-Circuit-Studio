@@ -2,7 +2,8 @@
 // ledger entry, threshold-chip plumbing and pin-list wiring tests. The ROM channel serves both Xtensa chips
 // (S3 and classic): workerPool transports the desktop-pinned ROM and engineSelect admits merged images, so a
 // kind is served while its ROM is present and STOPPED without it (design section 4).
-// Deterministic fakes only; no real firmware (the GPIO-blink image is an open ledger gap, see sources.json).
+// Deterministic fakes only; no real firmware here. The GPIO-blink image exists now (firmware/blink, compiled by the fetched
+// toolchain and run on both chips in src/__tests__/xtensaBlinkFirmware.test.ts); these pin tests still boot nothing.
 // Generic-model; Linux only, Windows and macOS UNVERIFIED.
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
