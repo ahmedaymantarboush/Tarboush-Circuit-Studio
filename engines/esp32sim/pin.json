@@ -11,6 +11,10 @@
     {
       "file": "patches/0002-wasm-bus-fault-abi.patch",
       "sha256": "9eef67fd7794a61a33327124173dff7fd7bfaecf500b3937045784ce5b28da21"
+    },
+    {
+      "file": "patches/0003-wasm-ref-hz-and-live-cpu-hz.patch",
+      "sha256": "544f9fdc8875f7cd30c70aef86ac30481dadea676b223a93e837a844cb02ec34"
     }
   ],
   "memoryMaxPages": 2048,
