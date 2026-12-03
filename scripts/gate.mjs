@@ -7,6 +7,10 @@ import { scrubGateEnv } from './gate-env.mjs';
 import { buildSteps } from './gate-plan.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
+// The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
+// With this set, esp32simBrowserCsp and unmappedFault fail loudly (instead of skipping) when Chrome, the installed engine or the
+// toolchain is missing. Install first: npm run esp32sim:fetch (engine) and node scripts/xtensa-toolchain.mjs (toolchain).
+process.env.ESP32SIM_REQUIRED = '1';
 
 // Tests must not leave files behind in the repo (parallel tests read the real tree). Compare the working tree before and after.
 const porcelain = () => { const r = spawnSync('git', ['status', '--porcelain', '-uall'], { encoding: 'utf8' }); return r.status === 0 ? r.stdout : null; };

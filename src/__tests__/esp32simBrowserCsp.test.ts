@@ -13,6 +13,17 @@ const sec = require_('../../desktop/security.cjs');
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
 const engine = path.resolve('desktop/vendor/esp32sim/esp32sim.wasm');
 
+// ESP32SIM_REQUIRED=1 (set by the gate): a missing Chrome or engine FAILS this file instead of skipping it. A developer's local run
+// without them still skips.
+const REQUIRED = process.env.ESP32SIM_REQUIRED === '1';
+if (REQUIRED) {
+  describe('engine-required precondition', () => {
+    it('has headless Chrome and the installed engine (npm run esp32sim:fetch)', () => {
+      expect(chrome, 'no Chrome found: the gate needs one to run the production-CSP activation test').toBeTruthy();
+      expect(fs.existsSync(engine), `no installed engine at ${engine}: run npm run esp32sim:fetch`).toBe(true);
+    });
+  });
+}
 describe.skipIf(!chrome || !fs.existsSync(engine))('activation under the production page CSP (headless Chrome)', () => {
   it('a valid engine activates, a bad one is refused, and the page itself cannot compile wasm', async () => {
     const { build } = await import('vite');
@@ -38,7 +49,9 @@ async function run(label: string, url: string) {
   document.title = 'done';
 })();
 `);
-    await build({ configFile: false, logLevel: 'silent', root: path.resolve('.'), build: { outDir: path.join(out, 'dist'), emptyOutDir: true, lib: { entry, formats: ['es'], fileName: 'bundle' }, minify: false } });
+    await build({ // lib mode does not define process.env.NODE_ENV, and the React dev runtime in the import chain reads it: without this the page
+    // dies with "process is not defined" before it ever requests the engine, and the test sees an empty DOM.
+    configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' }, root: path.resolve('.'), build: { outDir: path.join(out, 'dist'), emptyOutDir: true, lib: { entry, formats: ['es'], fileName: 'bundle' }, minify: false } });
     const bundle = fs.readFileSync(path.join(out, 'dist', 'bundle.js'));
     const good = fs.readFileSync(engine);
     const badWasm = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]);

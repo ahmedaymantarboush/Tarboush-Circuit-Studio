@@ -13,7 +13,9 @@ import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
 import { Esp32Runner } from '../simulation/esp32sim/pinBridge';
 import { checkFault, faultLine, faultReason, type EngineFault } from '../simulation/esp32sim/faultReport';
 
-const D = process.env.ESP32SIM_DIR;
+const INSTALLED = path.resolve(__dirname, '../../desktop/vendor/esp32sim');
+// ESP32SIM_DIR wins; otherwise the engine that npm run esp32sim:fetch installed, so the gate needs no extra setting.
+const D = process.env.ESP32SIM_DIR || (fs.existsSync(path.join(INSTALLED, 'esp32sim.wasm')) ? INSTALLED : undefined);
 // ESP32SIM_DIR may be the engine SOURCE checkout (wasm at web/wasm/) or the INSTALLED engine that npm run esp32sim:fetch
 // writes (wasm at the root). Both layouts are read; pointing at the install must not skip the probe silently.
 const WASM_REL = ['web/wasm/esp32sim.wasm', 'esp32sim.wasm'].find((r) => !!D && fs.existsSync(path.join(D, r))) ?? 'web/wasm/esp32sim.wasm';
@@ -31,6 +33,14 @@ const hasFaultAbi = (() => {
 })();
 const ok = !!D && hasFaultAbi && fs.existsSync(jitPath) && fs.existsSync(path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109'));
 if (!ok) console.warn('[unmappedFault SKIPPED] needs the pinned engine built with patch 0002 (esp32sim_take_fault) and the fetched toolchain');
+// ESP32SIM_REQUIRED=1 (set by the gate): not being able to run is a FAILURE, not a quiet skip.
+if (!ok && process.env.ESP32SIM_REQUIRED === '1') {
+  describe('engine-required precondition', () => {
+    it('has the engine with patch 0002 (ESP32SIM_DIR) and the fetched toolchain', () => {
+      expect(ok, 'unmappedFault cannot run: set ESP32SIM_DIR to the engine (source checkout or installed), build with patch 0002, and fetch the toolchain').toBe(true);
+    });
+  });
+}
 const d = ok ? describe : describe.skip;
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const WINDOW = 0x3c000000;
