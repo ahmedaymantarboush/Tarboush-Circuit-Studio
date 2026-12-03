@@ -34,7 +34,7 @@ kinds. Consequences per bus:
 | --- | --- | --- | --- |
 | I2C0/1 | full (IDF `i2c_master` command list, FIFOs, interrupts) | I2C0/1 | 15 i2c-device parts (adxl345, bh1750, bme280, bmp280, ina219, max30102, mpu6050, vl53l0x, ads1115, at24c256, ds3231-rtc, mcp23017, mcp4725, pca9685, pcf8574) plus the SDK modules mpu6050-gy521, ds3231-zs042, pn532 and the ov2640's SCCB |
 | GP-SPI2/3 | partial: CPU-driven phases, upstream boards answer MISO through host hooks (not in our ABI), bounded GDMA TX, RX DMA not modelled | SPI2/3 with controller-local DMA, transaction-level only (no bit-level timing) | 6 spi-device parts: microsd-module, mfrc522-rfid, nrf24l01, sx1278-lora, mcp2515-can, hx711-loadcell |
-| UART0-2 | partial: TX per byte to the console, RX FIFO from keyboard/scripts; our adapter consumes exactly this transport | three UARTs, event-driven RX | 6 uart-device parts: hc05-bluetooth, neo6m-gps, sim800l-gsm, max485-rs485, dfplayer-mp3, ftdi232-uart |
+| UART0-2 | partial: TX per byte to the console, RX FIFO from keyboard/scripts; our adapter consumes exactly this transport | three UARTs, event-driven RX | 6 uart-device parts, receive side wired: hc05-bluetooth, neo6m-gps, sim800l-gsm, max485-rs485, dfplayer-mp3, ftdi232-uart |
 | I2S0/1 | partial: TX PCM capture, RX from host PCM | I2S0/1 RX per-controller PCM, no bit-level timing | speaker / INMP441 mic through our I2sRouter (interpreter path) |
 | LEDC / RMT / MCPWM / PCNT | partial; outputs reach pads | LEDC 16 ch, PCNT 8, MCPWM0/1, RMT 8 ch TX (RX not implemented) | PWM-driven parts (servos, buzzers, LED drivers) and bit-banged parts like NeoPixel |
 | LCD_CAM | partial: camera engine pumps frames from GDMA RX, image source comes from the upstream board model | camera via `--cam-image` | ov2640-camera |
@@ -48,14 +48,21 @@ bit-bang arrives as averages, not a waveform.
 
 ## Mapping per bus
 
-1. **UART first.** The console byte transport already reaches the app; the spike
-   spikes/esp32sim/pins/uartPad.mjs synthesizes pad edges from bytes and decodes them back
-   (generic-model: synthesized at the configured baud, not captured from silicon). Wiring the
-   transport to wired parts still needs: the baud the firmware configured (the byte stream carries
-   no timing; learning the baud is a slice question), the pad the firmware routed TX/RX to, and the
-   part models themselves. No catalog uart-device part is simulated on any path today, so synthesis
-   alone serves nothing yet: the six part models are separate work, UNVERIFIED in scope here. The
-   spike direction closes the ledger gap mcu-uart-no-pad-edges; no ABI change is expected.
+1. **UART first (landed).** The console byte transport reaches the app; the worker frames it on the
+   chip's U0TXD pad and `src/simulation/esp32sim/uartRoute.ts` decodes those pad edges back to bytes
+   and delivers them to the uart-device parts whose RX pin is on that pad's net (generic-model:
+   synthesized at the caller's baud, not captured from silicon). Defaults: the pad is the board's
+   U0TXD pin (S3 GPIO43, C3 GPIO21, classic GPIO1, from the pin tables that cite their vendor
+   sheets) and the baud is the ESP-IDF console default 115200. Bounds: 64 KiB per link per drain,
+   64 KiB per part inbox, a pending-edge cap that drops the stream whole rather than decode a
+   misaligned one, and every loss counted. Proven on the real engine by
+   `src/__tests__/esp32simUartPadWasm.test.ts` (classic hello: 2935 console bytes -> 17022 pad edges
+   on GPIO1 -> decoded back identical -> a NEO-6M wired to the pad holds the text). Still open, all
+   tracked in xtensa-bus-parts-no-answer: a part's own answer (its TX back to the MCU RX) needs the
+   part models; the firmware's configured console baud is not readable from the engine, so pad timing
+   is only right when the firmware's baud matches the one used; the supply gate is a 1.7 V module
+   floor, not each module's own minimum (UNVERIFIED per module). A second UART (U1/U2, e.g. classic
+   TX2 on GPIO17) is not routed: only UART0 has a pad the worker frames onto.
 2. **I2C: a proposal that needs a spike, not a settled plan.** The idea is to decode START/STOP/bytes
    from the cycle-stamped SDA/SCL edges the engine reports and drive the existing slaves in
    devices/i2c.ts (18 named models including both OLEDs, plus a generic ACK device) and the bme280/bmp280

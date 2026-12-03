@@ -5,13 +5,14 @@
     {
       "id": "mcu-uart-no-pad-edges",
       "area": "mcu-emulation",
-      "summary": "esp32sim models the console UART per byte: real S3 and classic hello_world produce no edges on the UART TX pad, so a UART wired to another part gets no waveform. Edge synthesis and decode primitives now exist in the spike (spikes/esp32sim/pins/uartPad.mjs, from bytes, not captured from silicon).",
+      "summary": "esp32sim models the console UART per byte, so a UART wired to another part got no waveform. Closed: the worker frames console text on the chip U0TXD pad (a board default), uartRoute.ts decodes those pad edges back to bytes and delivers them to the uart-device parts whose RX pin is on that pad net, and a real-WASM test proves the classic hello console comes out of the pad and reaches a wired NEO-6M. Edges are synthesized from bytes, not captured from silicon.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/pins/uartPad.mjs",
-      "nextStep": "Worker path landed on p0/xtensa-uart-pad-v1: Esp32Runner.sendUart/takeUartPadEdges, the worker frames console UART0 chunks onto a configured TX pad, and AsyncEsp32Runner validates and forwards the edges. Nothing sets uartTxPin/uartBaud yet (workerPool never passes them; routing the edges to the 6 uart parts is the next slice). The baud is caller-supplied (300..4000000), frames default to 8N1, console text above 0x7f is UTF-8 re-encoded, and the default U0TXD pads per board are unverified. Still open: app-side part routing, default pads, a real-WASM test.",
-      "added": "2026-11-25"
+      "evidence": "docs/notes/xtensa-peripheral-map.md",
+      "nextStep": "None for this gap. Follow-ups live in xtensa-bus-parts-no-answer: a part's own answer (its TX back to the MCU RX) needs part models, the per-module supply minimum is not modelled (a 1.7 V floor stands in), and the firmware's configured console baud is not readable from the engine (the worker frames at 115200 unless the caller supplies another).",
+      "added": "2026-11-25",
+      "closedReason": "App-side routing landed (uartRoute.ts + the worker pool default pad): the console UART is framed on the chip U0TXD pad (S3 GPIO43, C3 GPIO21, classic GPIO1, from the board pin tables), the edges are decoded with a stream cut only at an idle-high gap and delivered to the uart-device parts on that pad net, bounded per drain and per inbox with the loss counted. Proven on the real engine: 2935 classic hello console bytes -> 17022 pad edges on GPIO1 -> decoded back identical -> a NEO-6M wired to that pad holds the text. Tests: src/__tests__/esp32simUartRoute.test.ts, esp32simUartPadDefaults.test.ts, esp32simAsync.test.ts, esp32simUartEngineStep.test.ts and esp32simUartPadWasm.test.ts (that last one needs ESP32SIM_DIR and the engine build, so a shard without them skips it). Not covered: a part answering, the per-module supply minimum, the firmware baud (not readable)."
     },
     {
       "id": "mcu-busy-wait-speed",
@@ -83,13 +84,14 @@
     {
       "id": "mcu-no-xtensa-compiler",
       "area": "mcu-emulation",
-      "summary": "No Xtensa toolchain in our environment: only the C3 has compiled-from-source firmware in the gate; S3 and classic pins are checked with the shipped IDF hello_world.",
+      "summary": "Closed 2026-12-03. It said there was no Xtensa toolchain in our environment, that only the C3 had compiled-from-source firmware in the gate, and that the S3 and classic pins were checked with the shipped IDF hello_world. The first two are no longer true: the fetched xtensa-esp-elf toolchain (docs/notes/xtensa-toolchain-fetch.md, merged to develop at fb20a961) compiles firmware/blink, and that image runs on both chips. What is still true is narrower and stays here so it is not lost: the pins-to-solver checks (src/__tests__/esp32simXtensaPins.test.ts) still run on deterministic fakes and boot no firmware, the shipped IDF hello_world is still what the sample tests use, and the blink test needs ESP32SIM_DIR and the toolchain and skips loudly without them - so on a machine that has neither, the S3 and classic firmware is still not compiled in the gate. A compiler inside the app's own build dialog is the plan's separate job B and is not claimed.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "spikes/esp32sim/rust-blink-check.mjs",
-      "nextStep": "Provision the esp Rust/xtensa toolchain or a prebuilt blink for S3 and classic. Conditions from the Security ruling of 2026-12-03, confirmed: download to our build environment only; official Espressif artifacts only (xtensa-esp-elf releases or dl.espressif.com), no mirrors or distro packages; exact version pinned and the SHA-256 of the archive recorded in docs/ledgers/sources.json, checked against the publisher checksum and the downloaded bytes before extraction (mismatch: stop and delete); no curl-pipe-sh installers; extraction rejects absolute paths, .. and escaping symlinks; unprivileged, cache dir outside the repo; compile with no network and only our sources; the toolchain is never shipped in the desktop app or any artifact; a compiled blink blob may be committed only with its source, build command and hash. This does not extend to a user's machine. Security reviews the branch that adds the fetch script. This text is a copy, not a source of approval: the authority is Security's written message of 2026-12-03, grounded in the owner's 2026-12-02 06:10 message for the download rule. Nobody may cite this ledger text as an approval.",
-      "added": "2026-11-25"
+      "evidence": "docs/notes/xtensa-blink.md",
+      "nextStep": "Nothing left for the firmware side. A compiler inside the app's build dialog stays a separate decision (docs/notes/xtensa-real-firmware-plan.md, S6).",
+      "added": "2026-11-25",
+      "closedReason": "Closed on the firmware side. The fetched xtensa-esp-elf toolchain (docs/notes/xtensa-toolchain-fetch.md, branch p0/xtensa-toolchain-fetch-v1 merged to develop at fb20a961) compiles firmware/blink, and that image boots and blinks on both chips with measured pad edges: the ESP32-S3 through the engine's direct app boot AND through its own mask ROM from flash 0x0 (both paths agree cycle for cycle: 200064, 199936, 200064, 199936), the classic ESP32 through the mask ROM out of the bootloader slot (1,200,006 cycles, which is the separate classic timing defect, mcu-classic-ccount-timing-factor). The regression test is src/__tests__/xtensaBlinkFirmware.test.ts. Wiring a compiler into the app's own build dialog is the plan's separate job B and is not claimed here. The measurement was made on a host with the pinned engine and the fetched toolchain; that test skips (loudly, never quietly) without either, and there is no CI, so a gate run on a host that has neither does not prove this closure. The install-integrity and macro-validation tests are ungated and do run everywhere."
     },
     {
       "id": "mcu-electron-worker-shim-untested",
@@ -1256,7 +1258,7 @@
       "status": "open",
       "owner": "simulation",
       "evidence": "docs/notes/s3-guest-clock.md",
-      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused.",
+      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused. This is the prerequisite for the classic CCOUNT timing fix (mcu-classic-ccount-timing-factor) and is sequenced first, in one pass, because both changes land in the engine's step loop and doing them separately would re-baseline classic timing twice. The rate threads through six chips today - esp32 (classic), esp32s3, esp32c3, esp32c6, esp32p4 (both revisions) and esp32s31 - at 193 references counted when the upstream branch was prepared. Chosen route for the classic part, when the pass runs: charge CCOUNT the same per-instruction cycles the model charges, not one cycle for simple instructions, so CCOUNT and the model agree instead of leaving a second documented gap. Re-measured after the pass, slice by slice: the PWM pad slice (p0/pwm-pad-servo-v1), the UART pad-edge slice (p0/mcu-uart-pad-edges-v1), ADC sample timing, and the classic blink (1,200,006 cycles for a 200,000-tick half period today, docs/notes/xtensa-blink.md), whose pinning test is deleted when the fix lands. Which measurements need real silicon is a separate track, decided at the start of the pass.",
       "added": "2026-12-02"
     },
     {
@@ -1345,6 +1347,17 @@
       "owner": "ui",
       "evidence": "docs/notes/idf-build-ui.md",
       "nextStep": "Keep the warning; consider a version read that does not run a script.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "mcu-classic-ccount-timing-factor",
+      "area": "mcu-emulation",
+      "summary": "A defect in the classic ESP32 model, not a characteristic of emulation: it charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so every CCOUNT-timed loop on the classic runs at roughly a sixth of its intended rate in emulated time. Exact and repeatable, unmeasured against silicon: the register-level blink asked for a 200,000-tick half period and its pad edges came 1,200,006 cycles apart, four times, identical, while the same firmware on the ESP32-S3 produced 200,064 and 199,936. Classic timing is therefore not representative, no rate is claimed for the classic (1 Hz included), and a test pins the current relation so a fix has to flip it on purpose.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/xtensa-blink.md",
+      "nextStep": "Fix it in one of two ways, both in the engine's step loop and both re-baselining classic timing: charge CCOUNT the same per-instruction cycles the model charges (physically right, but every classic expectation moves: PWM, UART bit timing, ADC sample timing and the pin slices already landed), or charge one cycle for simple instructions so CCOUNT and the model agree on the common path (smaller blast radius, overlaps the settable engine rate work). Either way, measure against silicon before any classic rate is claimed, and delete the pinning test when the fix lands.",
       "added": "2026-12-03"
     }
   ]
