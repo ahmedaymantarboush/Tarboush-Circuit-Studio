@@ -15,6 +15,10 @@
     {
       "file": "patches/0003-wasm-ref-hz-and-live-cpu-hz.patch",
       "sha256": "544f9fdc8875f7cd30c70aef86ac30481dadea676b223a93e837a844cb02ec34"
+    },
+    {
+      "file": "patches/0004-classic-fault-halt-and-c3-report.patch",
+      "sha256": "db97ba86e2ca8e65bf6191a6cadb145b33811b0498851393494fada50a9ba5d4"
     }
   ],
   "memoryMaxPages": 2048,

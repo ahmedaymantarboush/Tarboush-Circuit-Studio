@@ -119,7 +119,7 @@ export function appImage({ entry, segments, chipId, spiSize = 2 }) {
   // body that is already a multiple of 16, where Math.ceil(len / 16) * 16 - 1 is len - 1 and the checksum overwrote the last data
   // byte (the checksum was computed over that byte, so it no longer matched and the ROM rejected the image and rebooted forever).
   // The checksum byte must sit AFTER the body: the last byte of the next 16-byte boundary strictly past it, which is the same as
-  // the old formula for every length that is not a multiple of 16. A single-segment image is what this builds; multi-segment is untested.
+  // the old formula for every length that is not a multiple of 16. The same case is also pinned by appImageChecksum.test.ts (MCU's, by segment size). A single-segment image is what this builds; multi-segment is untested.
   const checksumAt = body.length + 15 - (body.length % 16);
   const image = Buffer.alloc(checksumAt + 1);
   body.copy(image);
