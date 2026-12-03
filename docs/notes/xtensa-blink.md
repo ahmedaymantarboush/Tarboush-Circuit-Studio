@@ -13,7 +13,7 @@ library, no network:
 | Chip | GPIO base | Enable outputs | Set high | Set low | Clock |
 |---|---|---|---|---|---|
 | ESP32-S3 | `0x60004000` | `+0x24` `GPIO_ENABLE_W1TS` | `+0x08` `GPIO_OUT_W1TS` | `+0x0C` `GPIO_OUT_W1TC` | `rsr ccount`, 160 MHz |
-| classic ESP32 | `0x3FF44000` | same offsets | same | same | `rsr ccount`, 240 MHz |
+| classic ESP32 | `0x3FF44000` | same offsets | same | same | `rsr ccount`, 40 MHz out of reset (PLL 80/160/240 once programmed) |
 
 The pin is GPIO2 (the classic DevKit V1's onboard LED; a free pad on the S3). The half period is `CPU_HZ / 2` cycles, so
 the committed firmware blinks at 1 Hz, and it waits for an absolute CCOUNT deadline rather than counting loop iterations,
@@ -78,38 +78,24 @@ The S3 honours a ccount deadline almost exactly (the +-64 cycles are the loop's 
 classic model charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so a
 ccount-timed blink runs at a sixth of its intended rate in emulated time there.
 
-That factor is a **defect in the model, not a characteristic of emulation**, and it is recorded as an open known gap
-(`mcu-classic-ccount-timing-factor`, severity high, in `docs/ledgers/known-gaps.json`). It is exact and repeatable, so it
-is not noise; it is unmeasured against silicon, and it is wrong in the direction that matters, because it makes every
-ccount-timed loop on the classic run slow. Classic timing is therefore **not representative**, and this note claims no
-rate for the classic at all - in particular it does not claim 1 Hz. A test pins the current relation (classic gap about
-6x the S3 gap for the same requested half period) so that a fix has to flip that test on purpose instead of the gap
-drifting silently.
+That factor is **not** a defect in the timing, and the gap `mcu-classic-ccount-timing-factor` is closed. CCOUNT counts CPU clock
+cycles and the classic core runs at 40 MHz out of reset, so the delay is 200,000 / 40 MHz = 5.000 ms, which is what the
+model produced. The earlier reading assumed 240 MHz. What was wrong was the clock we reported; see
+`docs/notes/classic-clock-split.md`. The test that used to pin "the defect" was flipped on purpose: it now asserts the ratio
+equals the S3 clock over the classic clock (240 / 40 = 6).
 
-## What fixing it waits on: the engine rate
+## The engine rate
 
-The fix is sequenced after the engine's settable CPU frequency (`clock-engine-rate-fixed`), not before it, and it is one pass:
-both changes land in the engine's step loop, so doing them separately would re-baseline classic timing twice. The rate
-threads through six chips today - esp32 (classic), esp32s3, esp32c3, esp32c6, esp32p4 (both revisions) and esp32s31 - at
-193 references counted when the upstream branch was prepared.
-
-The route chosen for the classic part is the physically right one: charge CCOUNT the same per-instruction cycles the model
-charges. The cheaper option, charging one cycle for simple instructions, would leave CCOUNT disagreeing with the model
-everywhere else, which is a second documented gap rather than a fix.
-
-After that pass these slices are re-measured, one by one: the PWM pad slice (`p0/pwm-pad-servo-v1`), the UART pad-edge
-slice (`p0/mcu-uart-pad-edges-v1`), ADC sample timing, and the classic blink in this note (1,200,006 cycles for a
-200,000-tick half period today). The pinning test in `src/__tests__/xtensaBlinkFirmware.test.ts` is deleted when the fix
-lands, on purpose, because the relation it pins is the defect. Which measurements need real hardware is a separate
-decision, taken when the pass starts.
+The settable CPU frequency for the other chips (`clock-engine-rate-fixed`) is separate work. It no longer gates a classic
+CCOUNT fix, because there is nothing to fix in classic timing; the classic now reports its live clock through `cpu_hz`.
 
 ## Limits, stated plainly
 
 - The 1 Hz build is what ships in `firmware/blink`; the gate test builds 200,000- and 400,000-tick variants so the gate
   stays fast. The 1 Hz variant is the same code with a different constant, but no test runs a full second of it. The 1 Hz
-  claim is the S3's: on the classic the same firmware is about six times slower in emulated time (the gap above), so the
-  classic build is not 1 Hz in the model and is not claimed to be 1 Hz on silicon either.
-- The classic timing factor above is unmeasured against silicon; the whole timing claim is generic-model.
+  claim is the S3's: the classic runs the same CCOUNT count at 40 MHz out of reset, six times longer than the S3's 240 MHz, so the
+  classic build is about 0.17 Hz at its reset clock and no rate is claimed for silicon.
+- The classic timing is unmeasured against silicon; the whole timing claim is generic-model.
 - The S3's mask-ROM path is measured and agrees with the direct path, but it is the engine's ROM model, not silicon.
 - Windows and macOS: UNVERIFIED. The toolchain, the engine and this test have only been run on Linux x64.
 - The test skips loudly, never quietly, when `ESP32SIM_DIR` or the toolchain is missing.

@@ -154,6 +154,7 @@ export function buildBlink(chip, opts = {}) {
     ...(halfCycles ? [`-DBLINK_HALF_CYCLES=${halfCycles}`] : []),
     ...(pinNumber !== undefined ? [`-DBLINK_PIN=${pinNumber}`] : []),
     ...(pllSel !== undefined ? [`-DBLINK_PLL_SEL=${pllSel}`] : []),
+    ...(opts.pllRmw === true ? ['-DBLINK_PLL_RMW'] : []),
     '-o', elfPath, path.join(dir, 'start.S'), path.join(dir, 'blink.c'),
   ];
   execFileSync(gcc, args, { stdio: 'pipe', timeout: 60_000 });

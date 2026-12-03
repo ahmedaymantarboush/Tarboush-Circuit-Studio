@@ -1258,7 +1258,7 @@
       "status": "open",
       "owner": "simulation",
       "evidence": "docs/notes/s3-guest-clock.md",
-      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused. This is the prerequisite for the classic CCOUNT timing fix (mcu-classic-ccount-timing-factor) and is sequenced first, in one pass, because both changes land in the engine's step loop and doing them separately would re-baseline classic timing twice. The rate threads through six chips today - esp32 (classic), esp32s3, esp32c3, esp32c6, esp32p4 (both revisions) and esp32s31 - at 193 references counted when the upstream branch was prepared. Chosen route for the classic part, when the pass runs: charge CCOUNT the same per-instruction cycles the model charges, not one cycle for simple instructions, so CCOUNT and the model agree instead of leaving a second documented gap. Re-measured after the pass, slice by slice: the PWM pad slice (p0/pwm-pad-servo-v1), the UART pad-edge slice (p0/mcu-uart-pad-edges-v1), ADC sample timing, and the classic blink (1,200,006 cycles for a 200,000-tick half period today, docs/notes/xtensa-blink.md), whose pinning test is deleted when the fix lands. Which measurements need real silicon is a separate track, decided at the start of the pass.",
+      "nextStep": "Build the engine with a settable CPU frequency and pass the configured guest clock to it, so 80 and 240 MHz configurations run instead of being refused. (The classic CCOUNT timing item that used to depend on this was closed as a reporting fix, not a timing fix: see docs/notes/classic-clock-split.md. The classic now has a live cpu_hz distinct from the constant reference rate; this row's settable-rate work for the other chips is unchanged.) Which measurements need real silicon is a separate track, decided at the start of the pass.",
       "added": "2026-12-02"
     },
     {
@@ -1352,13 +1352,14 @@
     {
       "id": "mcu-classic-ccount-timing-factor",
       "area": "mcu-emulation",
-      "summary": "A defect in the classic ESP32 model, not a characteristic of emulation: it charges about 6 emulated cycles per instruction while CCOUNT advances one per instruction, so every CCOUNT-timed loop on the classic runs at roughly a sixth of its intended rate in emulated time. Exact and repeatable, unmeasured against silicon: the register-level blink asked for a 200,000-tick half period and its pad edges came 1,200,006 cycles apart, four times, identical, while the same firmware on the ESP32-S3 produced 200,064 and 199,936. Classic timing is therefore not representative, no rate is claimed for the classic (1 Hz included), and a test pins the current relation so a fix has to flip it on purpose.",
+      "summary": "Closed, and it was never a timing defect: CCOUNT counts CPU clock cycles, and the classic core runs at 40 MHz out of reset, so a 200,000-ccount delay takes 200,000 / 40 MHz = 5.000 ms of emulated time (measured: 1,200,006 reference ticks = 5.000025 ms, the same before and after the fix). Classic firmware timing was already right for the clock the core actually runs at; what was wrong was that we reported a clock the core was not running at, and that is why a UI reading 240 MHz next to a 40 MHz core is a defect even when every delay is correct. Engine bus cycles are a fixed 240 MHz reference tick, a different number from the CPU clock. Measured against silicon: not done; esp_rom_delay_us was not measured and nothing here claims it.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
-      "evidence": "docs/notes/xtensa-blink.md",
-      "nextStep": "Fix it in one of two ways, both in the engine's step loop and both re-baselining classic timing: charge CCOUNT the same per-instruction cycles the model charges (physically right, but every classic expectation moves: PWM, UART bit timing, ADC sample timing and the pin slices already landed), or charge one cycle for simple instructions so CCOUNT and the model agree on the common path (smaller blast radius, overlaps the settable engine rate work). Either way, measure against silicon before any classic rate is claimed, and delete the pinning test when the fix lands.",
-      "added": "2026-12-03"
+      "evidence": "docs/notes/classic-clock-split.md",
+      "nextStep": "None for this gap. Open follow-ups are separate rows: whether a CPU reset clears the clock registers, and the stale-engine message reaching the screen.",
+      "added": "2026-12-03",
+      "closedReason": "Fixed by reporting the clock the core runs at: engine patch 0003 adds a live cpu_hz (480 MHz over the divisor the bus already charges with) and a constant ref_hz export, and the TS side keeps converting ticks to seconds with ref_hz. Emulated timing did not move (5.000065 ms before and after); only the reported CPU clock on the classic changes, 240 to 40 MHz until the app programs the PLL. Tests: src/__tests__/esp32simClockRate.test.ts (T1 T2 T3 T4 T6), esp32simClassicSample.test.ts (T5), xtensaBlinkFirmware.test.ts (the former 'defect is pinned' test, flipped on purpose)."
     },
     {
       "id": "mcu-psram-not-simulated",
@@ -1425,6 +1426,28 @@
       "owner": "mcu-emulation",
       "evidence": "docs/notes/s3-psram-not-simulated.md",
       "nextStep": "Implement take_fault on the classic ESP32 bus, which already records last_fault, and on the C3 (esp32c3/src/soc.rs:184); then the same line and stop apply there. The ABI, the runner seam and the line already exist, so this is per-chip plumbing, not new design.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "engine-stale-install-message-not-on-screen",
+      "area": "desktop",
+      "summary": "A stale installed engine is refused before it is instantiated (moduleAbi now requires esp32sim_ref_hz and says to run npm run esp32sim:fetch), and the worker posts that text as an error to the runner. That the text reaches the user on screen is NOT verified: the trace stops at asyncRunner.fail().",
+      "severity": "medium",
+      "status": "open",
+      "owner": "desktop",
+      "evidence": "src/simulation/esp32sim/moduleAbi.ts",
+      "nextStep": "Trace the message from asyncRunner.fail() to the panel. Acceptance: a test that installs a module without the pinned exports and fails if the stale-engine text does not appear in what the user sees. Two pin changes landed on 2026-12-03, so a user who pulls develop without reinstalling hits this.",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "gate-needs-rust-toolchain-for-engine",
+      "area": "tooling",
+      "summary": "With ESP32SIM_REQUIRED=1 the local gate needs the engine installed, and npm run esp32sim:fetch builds it from the pinned source and patches, so every machine that runs the gate needs a Rust toolchain (cargo, wasm32 target). A box without one cannot get a green gate.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "tooling",
+      "evidence": "docs/LOCAL-CI.md",
+      "nextStep": "Choose one. (a) Vendor the pinned esp32sim.wasm in the repo: the gate runs anywhere, the pin digests make it checkable, cost is a ~4.8 MB binary in git history per engine change and a rule that the committed wasm must be rebuilt and compared to the pin (the existing rule never to commit the esp32sim binary would have to be revisited with Ahmed). (b) Keep building from source and state the Rust requirement in docs/LOCAL-CI.md and in the gate's failure message. Not decided; do after the classic clock patch lands.",
       "added": "2026-12-03"
     }
   ]
