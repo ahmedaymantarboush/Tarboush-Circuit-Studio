@@ -77,6 +77,20 @@ describe('an inner def used as a value', () => {
   });
 });
 
+describe('an inner def name the outer body rebinds', () => {
+  // python3 binds the def, then the assignment rebinds the name: the assignment wins from that line on
+  it('the assignment wins after it (python3: 3 then 1)', () => {
+    const r = run('def f():\n    def g():\n        return 5\n    g = 3\n    print(g)\n    return 1\nprint(f())');
+    expect(r.out).toEqual(['3', '1']);
+    expect(r.notices).toBe('');
+  });
+  it('the function before the assignment, the value after (python3: the function, 3, 1)', () => {
+    const r = run('def f():\n    def g():\n        return 5\n    print(g)\n    g = 3\n    print(g)\n    return 1\nprint(f())');
+    expect(r.out).toEqual(['0', '3', '1']);
+    expect(r.notices).toMatch(PRINT_NOTE);
+  });
+});
+
 describe('shapes that are unchanged by this', () => {
   // an alias that is called is right by accident: the old path is kept, no note (unchanged here on purpose)
   it('an alias that is called (python3: 5)', () => {
