@@ -19,6 +19,22 @@ export const S3_CPU_FREQ_CHOICES_MHZ: readonly number[] = Object.freeze([80, 160
 export const S3_CPU_FREQ_DEFAULT_MHZ = 160;
 /** The ESP32-S3 datasheet maximum. */
 export const S3_CPU_FREQ_MAX_MHZ = 240;
+/**
+ * The rate the pinned esp32sim engine build executes the S3 core at. The engine refuses any other rate rather than running
+ * one rate under another's label (src/simulation/esp32sim/pinBridge.ts:168), so a board that runs on the engine is
+ * configured at this rate. The chip's 80 and 160 MHz settings stay in the choice list as chip facts; the engine cannot
+ * execute them, and {@link s3CpuRateUnsupportedReason} says so where a rate is offered.
+ */
+export const S3_ENGINE_CPU_MHZ = S3_CPU_FREQ_MAX_MHZ;
+
+/**
+ * Why this engine build cannot execute a rate, or null when it can. The wording names the engine limit, not a chip limit:
+ * 160 MHz is a real ESP32-S3 rate, and only this engine build cannot run it.
+ */
+export function s3CpuRateUnsupportedReason(mhz: number): string | null {
+  if (mhz === S3_ENGINE_CPU_MHZ) return null;
+  return `this engine build executes at ${S3_ENGINE_CPU_MHZ} MHz; ${mhz} MHz is not executable`;
+}
 
 /** Every catalog kind whose CPU is an ESP32-S3. An explicit list, not a substring match: `arduino-nano-esp32` is an S3. */
 const S3_KINDS: ReadonlySet<string> = new Set([

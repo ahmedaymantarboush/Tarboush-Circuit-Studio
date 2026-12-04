@@ -2,7 +2,7 @@
 // The main side and the worker both read it (docs/notes/xtensa-s2-design.md, 5.1 and 5.2). The worker takes only `kind` and
 // derives everything else from the row; any extra field in a message must equal the row. A kind with no row is not an
 // esp32sim kind. Adding a row does NOT activate it: SUPPORTED_KINDS in engineSelect.ts is the separate switch.
-import { S3_CPU_FREQ_CHOICES_MHZ, S3_CPU_FREQ_DEFAULT_MHZ } from '../guestClock';
+import { S3_CPU_FREQ_CHOICES_MHZ, S3_ENGINE_CPU_MHZ } from '../guestClock';
 
 export interface KindTuple {
   /** The board string handed to esp32sim_new. Never taken from a message. */
@@ -43,7 +43,9 @@ const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, psramMbC
 /** One ESP32-S3 board row: the same chip, its own flash and PSRAM, and its own drivable pins. */
 const s3Row = (flashMb: number, psramMb: number, outputs: number[]): KindTuple => ({
   engineBoard: 'none', flashMb, psramMb, psramMbChoices: [0, 2, 8], chip: 'esp32s3', chipId: 9, bootloaderOffset: 0,
-  image: 'merged', outputs, inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ,
+  // The engine executes 240 MHz and refuses any other rate, so the row defaults to the rate that runs. The choice list
+  // keeps the chip's three real rates; the ones this engine cannot execute are marked in the picker, not deleted here.
+  image: 'merged', outputs, inputOnly: [], cpuMhz: S3_ENGINE_CPU_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ,
 });
 export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'esp32-c3': C3,
