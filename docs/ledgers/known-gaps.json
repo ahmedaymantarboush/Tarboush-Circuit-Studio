@@ -1688,6 +1688,17 @@
       "evidence": "src/simulation/esp32sim/uartRoute.ts",
       "nextStep": "Land Sim's records-to-part-model slice (contract on p0/uart-records-part-contract-v1 at cd4d6cd2) with its acceptance tests; close this row only then.",
       "added": "2026-12-04"
+    },
+    {
+      "id": "dfplayer-play-without-track-still-acks",
+      "area": "simulation",
+      "summary": "The DFPlayer Mini model answers command 0x0d (play) with an acknowledgement even when no track has been selected, and nothing plays. The model is a frame-level generic model, so what a real module does in that state (error frame or silence) is not asserted. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "Sim",
+      "evidence": "src/simulation/esp32sim/uartParts/dfplayer.ts",
+      "nextStep": "Take the real module's behaviour for play with no track from the DFPlayer Mini datasheet (never invented), then answer that way and add a test.",
+      "added": "2026-12-04"
     }
   ]
 }
