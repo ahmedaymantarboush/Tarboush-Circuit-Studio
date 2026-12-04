@@ -1,0 +1,165 @@
+diff --git a/esp-periph/src/spi_mem.rs b/esp-periph/src/spi_mem.rs
+index a76c627d..06598291 100644
+--- a/esp-periph/src/spi_mem.rs
++++ b/esp-periph/src/spi_mem.rs
+@@ -59,6 +59,9 @@ pub struct SpiMem {
+     pub psram_quad: bool,
+     /// Board PSRAM chip type: 0 unspecified (both command families answer), 1 quad, 2 octal.
+     pub psram_mode: u8,
++    /// True once any SPI1 command has reached the PSRAM chip-select (a refused or unknown one counts). The cache-window notice in the
++    /// SoC bus reads it: a window access before any such traffic is what the notice is about.
++    pub psram_traffic: bool,
+ }
+ 
+ #[derive(Default)]
+@@ -92,7 +95,7 @@ pub fn flash_jedec(octal: bool, bytes: usize) -> [u8; 3] {
+ 
+ impl SpiMem {
+     pub fn new(is_spi1: bool) -> Self {
+-        let mut s = SpiMem { has_psram: true, addr_msb_aligned: false, regs: RegRam::new(), dirty: Vec::new(), w: [0; 16], pending_cmd: 0, status: 0x200, jedec: [0x20, 0x40, 0x17], is_spi1, log: false , psram_mr: [0x09, 0x0d, 0x8b, 0x00, 0x20, 0, 0, 0, 0x03], octal_flash: false, flash_cr2: 0, classic_quad: None, notices: Vec::new(), notice_seen: Vec::new(), psram_inited: false, psram_reset_en: false, psram_quad: false, psram_mode: 0 };
++        let mut s = SpiMem { has_psram: true, addr_msb_aligned: false, regs: RegRam::new(), dirty: Vec::new(), w: [0; 16], pending_cmd: 0, status: 0x200, jedec: [0x20, 0x40, 0x17], is_spi1, log: false , psram_mr: [0x09, 0x0d, 0x8b, 0x00, 0x20, 0, 0, 0, 0x03], octal_flash: false, flash_cr2: 0, classic_quad: None, notices: Vec::new(), notice_seen: Vec::new(), psram_inited: false, psram_reset_en: false, psram_quad: false, psram_mode: 0, psram_traffic: false };
+         // SPI1 comes out of reset with a command phase: USER.USR_COMMAND = 1 and USER2.USR_COMMAND_BITLEN = 7
+         // (IDF v5.5.4 components/soc/esp32c3/register/soc/spi_mem_reg.h:328,438; the S3 and C6 headers agree).
+         // The C3 ROM's `esp_rom_spiflash_read` only read-modify-writes the other USER bits and the low half of
+@@ -607,15 +610,16 @@ mod tests {
+         assert_eq!(cmd(&mut spi, &mut psram, 0xeb, None), 0x12345678);
+         cmd(&mut spi, &mut psram, 0xf5, Some(0));
+         assert!(spi.notices.is_empty(), "a real init sequence must raise no notice: {:?}", spi.notices);
+-        // Control 1: the same data commands with no init say so (cause 6).
++        // Control 1 (slice 2): the same data commands with no init raise NO cause 6 on the SPI1 path any more. The real quad driver sends
++        // its data write/read check before 0x66/0x99/0x35, so cause 6 there was a false alarm on correct firmware.
+         let mut bare = SpiMem::new(true);
+         cmd(&mut bare, &mut psram, 0x38, Some(1));
+-        assert!(bare.notices.iter().any(|n| n.2 == 6), "{:?}", bare.notices);
+-        // Control 2: 0x99 without 0x66 is not a reset, so cause 6 still stands.
++        assert!(bare.notices.is_empty(), "{:?}", bare.notices);
++        // Control 2: 0x99 without 0x66 is not a reset; it raises nothing either (no cause 6 on the SPI1 path).
+         let mut no_en = SpiMem::new(true);
+         cmd(&mut no_en, &mut psram, 0x99, Some(0));
+         cmd(&mut no_en, &mut psram, 0x38, Some(1));
+-        assert!(no_en.notices.iter().any(|n| n.2 == 6), "{:?}", no_en.notices);
++        assert!(no_en.notices.is_empty(), "{:?}", no_en.notices);
+         // Control 3: a command a driver would not send is still cause 4.
+         cmd(&mut spi, &mut psram, 0x7e7e, None);
+         assert!(spi.notices.iter().any(|n| n.2 == 4), "{:?}", spi.notices);
+@@ -848,4 +852,33 @@ mod tests {
+         assert!(!s.set_psram_mode(3));
+         assert_eq!(s.psram_mode, 2);
+     }
++
++    // ---- slice 2: no cause 6 on the SPI1 path; the SPI1 side only records that PSRAM traffic happened (psram_traffic).
++    #[test]
++    fn real_quad_driver_check_before_reset_raises_no_notice() {
++        // IDF v5.5.4 esp_psram_impl_ap_quad.c sends the data write/read check, then the ID, BEFORE 0x66/0x99 and 0x35.
++        for c in [0x38u32, 0x02, 0xeb, 0x03, 0x0b] {
++            let mut s = SpiMem::new(true); let mut p = vec![0u8; 8 << 20];
++            mode_cmd(&mut s, &mut p, c);
++            assert!(s.notices.is_empty(), "pre-reset {c:#04x} on correct firmware must raise nothing: {:?}", s.notices);
++        }
++    }
++
++    #[test]
++    fn spi1_records_psram_traffic_for_any_psram_command_and_not_for_flash() {
++        assert!(!SpiMem::new(true).psram_traffic, "a fresh controller has seen none");
++        for c in [0x66u32, 0x38, 0xeb, 0x7e7e, 0x8080] {
++            let mut s = SpiMem::new(true); let mut p = vec![0u8; 8 << 20];
++            mode_cmd(&mut s, &mut p, c);
++            assert!(s.psram_traffic, "command {c:#06x} reached the PSRAM chip select");
++        }
++        // a refused foreign-family command still counts: the driver did talk to the chip
++        let mut s = SpiMem::new(true); assert!(s.set_psram_mode(1)); let mut p = vec![0u8; 8 << 20];
++        mode_cmd(&mut s, &mut p, 0x8080);
++        assert!(s.psram_traffic);
++        // control: a flash command (CS0) is not PSRAM traffic
++        let mut f = SpiMem::new(true); let mut flash = vec![0xffu8; 1 << 20];
++        flash_cmd(&mut f, &mut flash, 0x9f, false, None, &[], 3);
++        assert!(!f.psram_traffic, "flash traffic is not PSRAM traffic");
++    }
+ }
+diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
+index 39566ef9..b64d7e99 100644
+--- a/esp32s3/src/bus.rs
++++ b/esp32s3/src/bus.rs
+@@ -60,6 +60,9 @@ pub struct SocBus {
+     pub last_fault_kind: Option<Fault>,
+     /// PSRAM command-model notices (cause 4/5/6/8) waiting for `take_fault`; a real bus fault goes first.
+     pub psram_notices: Vec<(u32, bool, u8)>,
++    /// Set once the first CPU access through a PSRAM-backed cache window has been looked at (slice 2). Until then PSRAM mappings are
++    /// not published to the TLB, so every such access takes the checked path.
++    pub window_checked: bool,
+     pub spi2_dma_fault: Option<DmaDescriptorFault>,
+     /// Experimental register-derived SPI2 wire timing; disabled for baseline runs.
+     pub spi2_timing: bool,
+@@ -192,7 +195,7 @@ impl SocBus {
+             ble: Default::default(),
+             sram: vec![0; SRAM_SIZE], irom: vec![0; (IROM_MASK_HIGH - IROM_MASK_LOW) as usize], drom: vec![0; (DROM_MASK_HIGH - DROM_MASK_LOW) as usize],
+             rtc_fast: vec![0; 8192], rtc_slow: vec![0; 8192], flash: vec![0xff; flash_size], psram: vec![0; psram_size],
+-            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, last_fault_kind: None, psram_notices: Vec::new(), spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
++            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, last_fault_kind: None, psram_notices: Vec::new(), window_checked: false, spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
+             spi2_timing: false, spi2_scheduled: None, spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
+             tlb: vec![TlbEntry::EMPTY; TLB_SIZE], page_ver: Vec::new(), ver_base: [0; 7], flash_epoch: BUS_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32, code_blk: Vec::new(), tick_pending: 0, tick_budget: 0, defer_mmio: false, mmio_deferred: false, vq_violations: 0,
+             approximate_cache: None, approximate_cache_pending: 0, approximate_cache_fast_internal: false, approximate_cache_inline: false,
+diff --git a/esp32s3/src/bus/tests.rs b/esp32s3/src/bus/tests.rs
+index 89df25d1..2e0c6b0a 100644
+--- a/esp32s3/src/bus/tests.rs
++++ b/esp32s3/src/bus/tests.rs
+@@ -1861,3 +1861,59 @@ fn mmio_write_delivers_pending_time_and_leaves_the_post_write_budget() {
+         assert_eq!(bus.periph.usb.int_raw & 2, raw, "write {reg:#x}={value}");
+     }
+ }
++
++// ---- slice 2: one non-stopping window notice (cause 6) for the first CPU access to a PSRAM-backed cache window when no SPI1 PSRAM
++// traffic has been seen. The real ESP-IDF driver initialises the chip inside esp_psram_init before it maps the window (esp_psram.c
++// v5.5.4): a statement about the driver, not about silicon. The address of the notice is the PSRAM byte offset.
++fn psram_window_bus() -> SocBus {
++    let mut bus = SocBus::new(4 << 16, 2 << 16, [0; 6]);
++    bus.write32(MMU_TABLE, MMU_SPIRAM).unwrap();          // window page 0 -> PSRAM page 0
++    bus.write32(MMU_TABLE + 4, MMU_SPIRAM | 1).unwrap();  // window page 1 -> PSRAM page 1
++    bus.write32(MMU_TABLE + 8, 2).unwrap();               // window page 2 -> flash page 2 (control)
++    bus
++}
++
++#[test]
++fn first_cpu_read_through_a_psram_window_with_no_spi1_traffic_raises_one_notice() {
++    let mut bus = psram_window_bus();
++    bus.read32(DBUS_LOW + 0x10).unwrap();
++    assert_eq!(bus.psram_notices, vec![(0x10, false, 6)]);
++    bus.read32(DBUS_LOW + 0x20).unwrap();
++    bus.read8(DBUS_LOW + 0x1_0004).unwrap();    // another PSRAM page: still said once
++    bus.write32(DBUS_LOW + 0x30, 5).unwrap();
++    assert_eq!(bus.psram_notices.len(), 1, "once per run: {:?}", bus.psram_notices);
++}
++
++#[test]
++fn the_notice_is_the_same_for_each_access_width_and_for_a_first_write_and_a_fetch() {
++    for (name, op) in [("read8", 0u8), ("read16", 1), ("read32", 2), ("write8", 3), ("write16", 4), ("write32", 5), ("fetch", 6)] {
++        let mut bus = psram_window_bus();
++        let a = DBUS_LOW + 0x1_0008;     // PSRAM page 1, offset 8 in it
++        match op { 0 => { bus.read8(a).unwrap(); } 1 => { bus.read16(a).unwrap(); } 2 => { bus.read32(a).unwrap(); }
++                   3 => bus.write8(a, 1).unwrap(), 4 => bus.write16(a, 1).unwrap(), 5 => bus.write32(a, 1).unwrap(),
++                   _ => { bus.fetch(IBUS_LOW + 0x1_0008).unwrap(); } }
++        let write = (3..=5).contains(&op);
++        assert_eq!(bus.psram_notices, vec![(0x1_0008, write, 6)], "{name}");
++    }
++}
++
++#[test]
++fn a_window_access_after_spi1_psram_traffic_raises_nothing() {
++    let mut bus = psram_window_bus();
++    bus.periph.spi1.psram_traffic = true;
++    bus.read32(DBUS_LOW + 0x10).unwrap();
++    bus.write32(DBUS_LOW + 0x14, 7).unwrap();
++    assert!(bus.psram_notices.is_empty(), "{:?}", bus.psram_notices);
++    assert_eq!(bus.read32(DBUS_LOW + 0x14).unwrap(), 7, "the window still works");
++}
++
++#[test]
++fn a_flash_window_and_host_accesses_raise_nothing_and_do_not_use_up_the_notice() {
++    let mut bus = psram_window_bus();
++    bus.read32(DBUS_LOW + 0x2_0000).unwrap();                 // flash-mapped page: no notice
++    bus.load_bytes(DBUS_LOW + 0x40, &[1, 2, 3, 4]).unwrap();  // host loader into PSRAM
++    bus.read32_unpriced(DBUS_LOW + 0x40).unwrap();            // unpriced (non-CPU) access
++    assert!(bus.psram_notices.is_empty(), "{:?}", bus.psram_notices);
++    bus.read32(DBUS_LOW + 0x40).unwrap();                     // the first CPU access still says it
++    assert_eq!(bus.psram_notices, vec![(0x40, false, 6)]);
++}
