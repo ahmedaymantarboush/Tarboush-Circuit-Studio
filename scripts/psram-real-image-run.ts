@@ -54,19 +54,20 @@ async function run(mode: 'oct' | 'quad', psramMb: number, psramMode?: 1 | 2) {
   return { result, causes: faults.map((f) => `${f.cause}@0x${f.addr.toString(16)}${f.write ? 'w' : 'r'}`) };
 }
 
-// The answers pinned for engine patches 0001-0007 and 0009 (0009 = esp32sim_set_psram_mode, slice 1). Measured on Linux, one boot per
+// The answers pinned for engine patches 0001-0010 (0008 does not change the wasm; 0009 = esp32sim_set_psram_mode, slice 1; 0010 = slice 2, which
+// removed the SPI1 cause 6: the four quad-image rows that succeed now say nothing. Against a wasm with only 0001-0009 those four rows DIFFER, as expected). Measured on Linux, one boot per
 // row, through the mask ROM with real ESP-IDF v5.5.4 images. psramMode: 2 octal board, 1 quad board, undefined unspecified.
-// Notices are cause@command; 'r' read, 'w' write. A later engine slice changes them on purpose (slice 2 removes the cause-6 rows).
+// Notices are cause@command; 'r' read, 'w' write.
 // That a real quad part ignores octal words is UNKNOWN (a model choice); rows 5 and 8 show the model's answer, not a part.
 const ABORT = 'abort: PSRAM chip is not connected, or wrong PSRAM line mode';
 const CASES: Array<{ name: string; mode: 'oct' | 'quad'; mb: number; psramMode?: 1 | 2; result: string; causes: string[] }> = [
   { name: 'octal board, octal image, 8 MB', mode: 'oct', mb: 8, psramMode: 2, result: 'initialized=1 size=8388608', causes: [] },
-  { name: 'unspecified, quad image, 8 MB', mode: 'quad', mb: 8, result: 'initialized=1 size=8388608', causes: ['6@0x2w', '6@0x3r'] },
-  { name: 'unspecified, quad image, 2 MB', mode: 'quad', mb: 2, result: 'initialized=1 size=2097152', causes: ['6@0x2w', '6@0x3r'] },
+  { name: 'unspecified, quad image, 8 MB', mode: 'quad', mb: 8, result: 'initialized=1 size=8388608', causes: [] },
+  { name: 'unspecified, quad image, 2 MB', mode: 'quad', mb: 2, result: 'initialized=1 size=2097152', causes: [] },
   { name: 'unspecified, octal image, 2 MB (old behavior)', mode: 'oct', mb: 2, result: 'panic (StoreProhibited)', causes: ['4@0x4040r', '1@0x3c230000w'] },
   { name: 'quad board, octal image, 2 MB', mode: 'oct', mb: 2, psramMode: 1, result: ABORT, causes: ['8@0x4040r', '8@0xc0c0w', '8@0x8080w', '8@0x0r'] },
-  { name: 'quad board, quad image, 8 MB', mode: 'quad', mb: 8, psramMode: 1, result: 'initialized=1 size=8388608', causes: ['6@0x2w', '6@0x3r'] },
-  { name: 'quad board, quad image, 2 MB', mode: 'quad', mb: 2, psramMode: 1, result: 'initialized=1 size=2097152', causes: ['6@0x2w', '6@0x3r'] },
+  { name: 'quad board, quad image, 8 MB', mode: 'quad', mb: 8, psramMode: 1, result: 'initialized=1 size=8388608', causes: [] },
+  { name: 'quad board, quad image, 2 MB', mode: 'quad', mb: 2, psramMode: 1, result: 'initialized=1 size=2097152', causes: [] },
   { name: 'octal board, quad image, 8 MB', mode: 'quad', mb: 8, psramMode: 2, result: ABORT, causes: ['8@0xf5r', '8@0x2w', '8@0x3r'] },
   { name: 'octal board, octal image, 0 MB', mode: 'oct', mb: 0, psramMode: 2, result: ABORT, causes: [] },
   { name: 'unspecified, octal image, 8 MB', mode: 'oct', mb: 8, result: 'initialized=1 size=8388608', causes: [] },
