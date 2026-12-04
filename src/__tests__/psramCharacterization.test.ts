@@ -64,6 +64,8 @@ d('S3 PSRAM characterization: what the model answers today, with each claim\'s s
     console.log(`[measured, Linux] scenario 2\n${r.text}\ncauses ${JSON.stringify(r.causes)}`);
     expect(r.text, 'the probe ran to the end').toContain('done');
     expect(line(r.text, 'user1_after_last'), 'control: the programmed dummy length (8 cycles, stored as 7) really sits in the register file, so the probe does program it').toBe('07000000');
+    expect(line(r.text, 'user_bit29_after_dummy31'), 'control: the dummy-phase enable (USER bit 29) is set when a dummy count is programmed').toBe('01000000');
+    expect(line(r.text, 'user_bit29_after_dummy0'), 'control: and clear when none is, so the probe separates the two').toBe('00000000');
     for (const tag of ['rd_0b_dummy8_right', 'rd_0b_dummy0_wrong', 'rd_0b_dummy31_wrong', 'rd_eb_dummy6_right', 'rd_eb_dummy0_wrong', 'rd_eb_dummy20_wrong', 'rd_03_dummy8_wrong']) {
       expect(line(r.text, tag), `${tag}: the bytes come back whatever the dummy count (the right counts are the positive controls)`).toBe('44332211');
     }

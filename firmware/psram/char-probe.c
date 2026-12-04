@@ -50,7 +50,9 @@ void main(void) {
   xfer(0x0038, 16, 0x100, 24, 0, 0, 4, 0x11223344u);
   xfer(0x000b, 16, 0x100, 32, 8, 4, 0, 0);  tag("rd_0b_dummy8_right");  bytes_out(4);
   xfer(0x000b, 16, 0x100, 32, 0, 4, 0, 0);  tag("rd_0b_dummy0_wrong");  bytes_out(4);
+  tag("user_bit29_after_dummy0"); word_out((R(0x18) >> 29) & 1);   /* control: no dummy phase enabled */
   xfer(0x000b, 16, 0x100, 32, 31, 4, 0, 0); tag("rd_0b_dummy31_wrong"); bytes_out(4);
+  tag("user_bit29_after_dummy31"); word_out((R(0x18) >> 29) & 1);  /* control: dummy phase enabled */
   xfer(0x00eb, 16, 0x100, 32, 6, 4, 0, 0);  tag("rd_eb_dummy6_right");  bytes_out(4);
   xfer(0x00eb, 16, 0x100, 32, 0, 4, 0, 0);  tag("rd_eb_dummy0_wrong");  bytes_out(4);
   xfer(0x00eb, 16, 0x100, 32, 20, 4, 0, 0); tag("rd_eb_dummy20_wrong"); bytes_out(4);
