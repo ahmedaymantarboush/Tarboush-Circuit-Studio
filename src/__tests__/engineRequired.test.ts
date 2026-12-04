@@ -9,9 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {
-  ALLOWED_SKIPS, allowedSkip, allowedSkipRequirementPresent, applyDecision, describeAllowedSkip, engineDecision,
+  ALLOWED_SKIPS, allowedSkip, allowedSkipRequirementPresent, allowedSkipVerdict, applyDecision, describeAllowedSkip, engineDecision,
 } from './helpers/engineRequired';
-import { EARLY_RETURN_PRAGMA, rawSkipProblems } from './helpers/skipGuard';
+import { EARLY_RETURN_PRAGMA, allowedSkipUseProblems, rawSkipProblems } from './helpers/skipGuard';
 
 const ROOT = path.resolve(__dirname, '../..');
 const TESTS = path.join(ROOT, 'src', '__tests__');
@@ -124,11 +124,39 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       }
     } finally { console.warn = warn; fs.rmSync(root, { recursive: true, force: true }); }
   });
-  it('no file passes its own ready flag to describeAllowedSkip: it would override the entry and could skip with a false reason', () => {
+  it('the only use of describeAllowedSkip in a test file is the exact form describeAllowedSkip(\'<id>\')( : no flag, no alias, no variable', () => {
     for (const f of testFiles()) {
       if (f === 'engineRequired.test.ts') continue;
-      expect(read(f), `${f}: describeAllowedSkip takes only the id`).not.toMatch(/describeAllowedSkip\(\s*['"][^'"]+['"]\s*,\s*[^)]*\)\s*\(/);
+      expect(allowedSkipUseProblems(read(f)), `${f}`).toEqual([]);
     }
+  });
+  it('MUTANTS: every other way to call it is refused (a flag, a variable, an alias, a spread, a property, a template id)', () => {
+    const bad = [
+      "describeAllowedSkip('electronFuses', false)('x', () => {});",
+      "const d = describeAllowedSkip('electronFuses', false); d('x', () => {});",
+      "const d = describeAllowedSkip('electronFuses'); d('x', () => {});",
+      "const g = describeAllowedSkip; g('electronFuses')('x', () => {});",
+      "describeAllowedSkip(...['electronFuses', false])('x', () => {});",
+      "helpers.describeAllowedSkip('electronFuses')('x', () => {});",
+      "describeAllowedSkip(`electronFuses`)('x', () => {});",
+      "describeAllowedSkip(id)('x', () => {});",
+    ];
+    for (const src of bad) expect(allowedSkipUseProblems(`import { describeAllowedSkip } from './helpers/engineRequired';\n${src}`), src).not.toEqual([]);
+    expect(allowedSkipUseProblems("import {\n  describeAllowedSkip,\n} from './helpers/engineRequired';\n// describeAllowedSkip('x', false) is discussed here\ndescribeAllowedSkip('electronFuses')('x', () => {});")).toEqual([]);
+  });
+  it('a half-installed gate machine FAILS, it does not skip: dependency present, platform right, a needed path missing, under REQUIRED', () => {
+    const e = ALLOWED_SKIPS.find((x) => x.id === 'electronFuses')!;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'half-'));
+    try {
+      fs.mkdirSync(path.join(root, e.requires.name), { recursive: true });
+      const v = allowedSkipVerdict(e, root, 'linux', true);
+      expect(v.kind).toBe('fail'); expect(v.message).toContain('is installed but'); expect(v.message).toContain('desktop/node_modules/electron/dist/electron'); expect(v.message).toMatch(/run the desktop install with scripts/);
+      expect(allowedSkipVerdict(e, root, 'linux', false).kind, 'a developer machine, not under the gate: a loud skip').toBe('skip');
+      expect(allowedSkipVerdict(e, root, 'darwin', true).kind, 'wrong platform stays a loud skip').toBe('skip');
+      expect(allowedSkipVerdict(e, fs.mkdtempSync(path.join(os.tmpdir(), 'none-')), 'linux', true).kind, 'absent dependency stays a loud skip').toBe('skip');
+      fs.mkdirSync(path.join(root, 'desktop/node_modules/electron/dist'), { recursive: true }); fs.writeFileSync(path.join(root, 'desktop/node_modules/electron/dist/electron'), '');
+      expect(allowedSkipVerdict(e, root, 'linux', true).kind, 'everything present: run').toBe('run');
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
   it('a file cannot skip on the allowlist without an entry, and an unknown id is refused', () => {
     for (const f of testFiles()) {

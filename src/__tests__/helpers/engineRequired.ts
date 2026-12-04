@@ -119,15 +119,34 @@ export function allowedSkipUnmet(e: AllowedSkip, root = repoRoot(), platform: No
   return out;
 }
 
+export type AllowedVerdict = { kind: 'run' | 'skip' | 'fail'; message: string };
+
 /**
- * For the files on the allowlist: skips with the recorded reason and what is actually unmet while any condition is unmet, and runs
- * when all are met (a developer who has the old module or the desktop dependencies gets the real test). A file never passes its own
- * `ready`: the entry carries every condition, so the message cannot claim a dependency is absent when it is present.
+ * What an allowlisted file does on this machine. Run when every condition is met. Under the gate (`required`), a machine that has the
+ * dependency and the right platform but lacks a needed path is half installed: that FAILS, it does not skip. Anything else unmet
+ * (absent dependency, other platform) is a loud skip that names exactly what is unmet.
  */
-export function describeAllowedSkip(id: string, root?: string, platform?: NodeJS.Platform): typeof describe {
-  const e = allowedSkip(id);
+export function allowedSkipVerdict(e: AllowedSkip, root = repoRoot(), platform: NodeJS.Platform = process.platform, required = ENGINE_REQUIRED): AllowedVerdict {
   const unmet = allowedSkipUnmet(e, root, platform);
-  if (!unmet.length) return describe;
-  console.warn(`[${id} SKIPPED - on the allowlist] ${e.reason} Unmet: ${unmet.join('; ')}.`);
+  if (!unmet.length) return { kind: 'run', message: '' };
+  const depPresent = allowedSkipRequirementPresent(e, root);
+  const platformOk = !e.needs?.platform || e.needs.platform === platform;
+  const missingPaths = (e.needs?.paths ?? []).filter((rel) => !fs.existsSync(path.join(root, rel)));
+  if (required && depPresent && platformOk && missingPaths.length) {
+    return { kind: 'fail', message: `${e.requires.name} is installed but ${missingPaths.join(', ')} is missing: run the desktop install with scripts (npm ci in desktop/, without --ignore-scripts), or the gate cannot run ${e.id}` };
+  }
+  return { kind: 'skip', message: `[${e.id} SKIPPED - on the allowlist] ${e.reason} Unmet: ${unmet.join('; ')}.` };
+}
+
+/**
+ * For the files on the allowlist: runs, skips loudly, or (half-installed gate machine) registers one failing test. A file never passes
+ * its own `ready`: the entry carries every condition, so the message cannot claim a dependency is absent when it is present.
+ */
+export function describeAllowedSkip(id: string, root?: string, platform?: NodeJS.Platform, required?: boolean): typeof describe {
+  const e = allowedSkip(id);
+  const v = allowedSkipVerdict(e, root, platform, required);
+  if (v.kind === 'run') return describe;
+  if (v.kind === 'fail') return ((name: string) => describe(name, () => { it(v.message, () => { throw new Error(v.message); }); })) as unknown as typeof describe;
+  console.warn(v.message);
   return describe.skip as unknown as typeof describe;
 }
