@@ -1519,6 +1519,28 @@
       "summary": "Engine gate part. The temporary patched engine checkout used to sit at a predictable path in the shared temp folder and was reused when its recorded fingerprint matched; that guarded against accident but not against a planted tree. It now lives under the repository's .cache/engine-test-checkouts, and is reused only when the directory, the checkout and the marker are owned by the current user and not writable by others, and HEAD and the tree still match the recorded state; otherwise it is rebuilt, and a group- or world-writable base directory fails the part. Still true: a wrapper that prints plausible totals and the exact canary lines would pass, because the gate cannot re-run the tests without the tool. Scope of the checkout protection (Security): it stops a different local user, not a same-user or root attacker, because the fingerprint attests itself; only the base directory, the checkout and the marker are stat-checked, not files inside (a group-writable subdirectory of ignored files is invisible); .cache/engine-test-target, whose test binaries the gate runs, is not ownership-checked and never was; on Windows the owner check is skipped when process.getuid is missing and the mode check is weak. Written up in docs/LOCAL-CI.md.",
       "evidence": "scripts/engine-cargo-test.mjs",
       "nextStep": "The minimum number of 'test result' lines per crate is now in engines/esp32sim/gate-canaries.json (minResultLines set to the measured 10, 16, 14, 11 real binaries, so even two vanished test files fail) with a shim test; a forged cargo that prints enough result lines and the canary lines still passes. Nothing further planned: the forged-cargo limit stays stated in docs/LOCAL-CI.md."
+    },
+    {
+      "id": "psram-quad-flag-clear-not-pinned",
+      "area": "mcu-emulation",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-04",
+      "summary": "Patch 0006 clears its quad-mode flag on command 0xF5 (and on a 0x99 reset), but no answer the model gives reads that flag yet. Removing only the 0xF5 assignment leaves every psramSpiInit case green, so that behaviour is unpinned. A test written now could only assert on the flag itself, which is not visible from firmware, so it would pass without checking anything a program can observe. Decision 2026-12-04: stays open on purpose instead of adding such a test.",
+      "evidence": "src/__tests__/psramSpiInit.test.ts",
+      "nextStep": "When the model starts to answer differently in quad and SPI mode (for example a command or read that is only legal in quad mode), add the case at that commit: enter quad with 0x35, leave with 0xF5, issue the quad-only operation, and expect the not-in-quad notice. Mutation: drop the 0xF5 assignment and that case must go red."
+    },
+    {
+      "id": "engine-gate-forged-cargo-undetectable",
+      "area": "tooling",
+      "severity": "low",
+      "status": "open",
+      "owner": "integration",
+      "added": "2026-12-04",
+      "summary": "The engine gate part trusts the cargo it is given. A wrapper that prints the expected number of 'test result' lines, a plausible total and the exact canary lines passes, because the gate reads cargo's text and cannot re-run the tests without the tool it is checking. The floor, minResultLines and canaries catch removed, renamed, filtered and emptied tests, not a forged tool. Decision 2026-12-04: no further in-repo check, because any check that reads the tool's own output can be forged by the same wrapper, and the only real fix is a runner the person trusts and does not edit (hosted CI), which the project rules out for now.",
+      "evidence": "scripts/engine-cargo-test.mjs",
+      "nextStep": "Revisit only if a trusted runner is allowed: run the same part there and compare the counts it prints with engines/esp32sim/gate-canaries.json. Until then the limit stays stated in docs/LOCAL-CI.md."
     }
   ]
 }
