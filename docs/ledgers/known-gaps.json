@@ -1600,6 +1600,28 @@
       "nextStep": "Make every engine-required file fail loudly under ESP32SIM_REQUIRED like unmappedFault.test.ts does, and add a gate check that no engine-required file can skip quietly. Then the skip count in a green gate is only files with a stated reason.",
       "added": "2026-12-04",
       "closedReason": "Fixed on develop in 5a89001389388ec41d59b11fb0b3fcf9a948937e: every engine-dependent test file fails under ESP32SIM_REQUIRED=1 through src/__tests__/helpers/engineRequired.ts, the gate builds the engine fixture from the esp32sim:fetch install (scripts/esp32sim-fixture.mjs) and stops naming the missing piece, and the only two files that may skip (esp32simDebugOldWasm, electronFuses) are on an explicit allowlist with reasons that a test guards. Gate on that exact sha: static, unit-1 5002 passed/3 skipped, unit-2 4755/0, engine 215/254/104/300. Linux only; Windows and macOS UNVERIFIED."
+    },
+    {
+      "id": "gate-allowlist-debug-old-wasm-not-run",
+      "area": "tooling",
+      "summary": "src/__tests__/esp32simDebugOldWasm.test.ts needs ESP32SIM_OLD_WASM, a kept copy of the older pinned engine build (esp32sim b27f72a plus the local gpio patch), to prove the six debug exports are absent from it and the app says unavailable instead of a zero pc. The gate has one engine build, the pin, and keeps no older module, so under the gate this file skips (2 tests). It is one of the two files allowed to skip, listed with its reason in src/__tests__/helpers/engineRequired.ts. Linux; other hosts UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "tooling",
+      "evidence": "src/__tests__/helpers/engineRequired.ts",
+      "nextStep": "Either keep the old module as a pinned, hash-checked fixture the gate can build from the fetch (no download of its own), or replace the file's claim with a test on a synthetic module that lacks the six exports. Then remove the allowlist entry.",
+      "added": "2026-12-04"
+    },
+    {
+      "id": "gate-allowlist-electron-fuses-real-binary-not-run",
+      "area": "tooling",
+      "summary": "The real-binary case in src/__tests__/electronFuses.test.ts flips a copy of the installed Electron executable and reads its fuse state back, which needs desktop/node_modules with electron and @electron/fuses. The gate does not install the desktop dependencies, so under the gate that one test skips (the table and diff cases run). A packed build is checked by scripts/check-fuses.mjs instead. It is one of the two files allowed to skip, listed with its reason in src/__tests__/helpers/engineRequired.ts. Linux; Windows and macOS UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "tooling",
+      "evidence": "src/__tests__/helpers/engineRequired.ts",
+      "nextStep": "Install the desktop dependencies in the build environment (not by the gate) and make the gate's fixture step name them as a required piece, then remove the allowlist entry.",
+      "added": "2026-12-04"
     }
   ]
 }

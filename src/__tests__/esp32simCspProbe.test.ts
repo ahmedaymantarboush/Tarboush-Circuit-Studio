@@ -3,7 +3,7 @@
 // A restriction only counts when the API failed with the expected error AND a matching violation event fired AND the counted endpoint
 // saw nothing. Timeouts and wrong error types are inconclusive and fail. Skipped without Chrome or the engine file.
 import { describe, expect, it } from 'vitest';
-import { engineReady } from './helpers/engineRequired';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -13,7 +13,7 @@ const require_ = createRequire(import.meta.url);
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
 const engine = path.resolve('desktop/vendor/esp32sim/esp32sim.wasm');
 
-describe.skipIf(!engineReady('esp32simCspProbe', !!chrome && fs.existsSync(engine), 'headless Chrome and the installed engine (desktop/vendor/esp32sim/esp32sim.wasm)', 'Install Google Chrome or Chromium and run: npm run esp32sim:fetch (docs/LOCAL-CI.md)'))('CSP probe under real production headers (headless Chrome)', () => {
+describeEngine('esp32simCspProbe', !!chrome && fs.existsSync(engine), 'headless Chrome and the installed engine (desktop/vendor/esp32sim/esp32sim.wasm)', 'Install Google Chrome or Chromium and run: npm run esp32sim:fetch (docs/LOCAL-CI.md)')('CSP probe under real production headers (headless Chrome)', () => {
   it('every restriction is proven blocked, every control works, and nothing reaches the counted endpoints', async () => {
     const { startProbe } = require_('../../scripts/csp-probe/serve.cjs');
     const { judge } = require_('../../scripts/csp-probe/judge.cjs');

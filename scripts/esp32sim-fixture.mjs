@@ -122,8 +122,11 @@ export function prepareFixture({ root = repo, env = process.env } = {}) {
 }
 
 /**
- * The Xtensa toolchain the engine-required tests compile firmware with. Explicit, in one place: the gate exports this as
- * XTENSA_CACHE_DIR, so nothing depends on a home directory by accident. `null` when it is not installed here.
+ * The Xtensa toolchain the engine-required tests compile firmware with, looked up in this order: XTENSA_CACHE_DIR if the caller set
+ * it, a repo-local .cache/tars-toolchain, then ~/.cache/tars-toolchain, which is where `node scripts/xtensa-toolchain.mjs` installs
+ * it by default (DEFAULT_CACHE_DIR there). The home directory is therefore a known install location, not an accident: the gate
+ * prints the directory it resolved, exports it as XTENSA_CACHE_DIR, and stops naming the piece when none of the three has it.
+ * Nothing here downloads. `null` when it is not installed.
  */
 export function toolchainDir({ root = repo, env = process.env } = {}) {
   const name = 'xtensa-esp-elf-16.2.0_20261109';

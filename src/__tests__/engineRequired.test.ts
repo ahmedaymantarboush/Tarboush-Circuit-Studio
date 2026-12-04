@@ -10,12 +10,10 @@ import path from 'node:path';
 import {
   ALLOWED_SKIPS, allowedSkip, allowedSkipRequirementPresent, applyDecision, describeAllowedSkip, engineDecision,
 } from './helpers/engineRequired';
+import { rawSkipProblems } from './helpers/skipGuard';
 
 const ROOT = path.resolve(__dirname, '../..');
 const TESTS = path.join(ROOT, 'src', '__tests__');
-// A file that names one of these needs the engine, the toolchain or the installed module: it can only skip for that reason.
-const ENGINE_PATH = /ESP32SIM_DIR|XTENSA_CACHE_DIR|desktop\/vendor\/esp32sim|engines\/esp32sim/;
-const SKIP = /\b(describe|it|test)\.(skip|skipIf|runIf)\b/;
 const testFiles = () => fs.readdirSync(TESTS).filter((f) => f.endsWith('.test.ts'));
 const read = (f: string) => fs.readFileSync(path.join(TESTS, f), 'utf8');
 
@@ -62,13 +60,29 @@ describe('an engine-required file that cannot run fails under the gate and skips
 });
 
 describe('the skip allowlist: the only files that may skip under the gate', () => {
-  it('each entry names its file, the dependency that keeps it out, and a reason of substance', () => {
+  it('is exactly these two files: adding one is a deliberate edit of this line, not only of the list', () => {
+    expect(ALLOWED_SKIPS.map((e) => e.id).sort()).toEqual(['electronFuses', 'esp32simDebugOldWasm']);
+  });
+  const ledger = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/ledgers/known-gaps.json'), 'utf8')).entries as { id: string; status: string }[];
+  it('each entry names its file, a dependency of a real shape that its own file reads, a reason, and an open ledger row', () => {
     for (const e of ALLOWED_SKIPS) {
       expect(e.reason.length, `${e.id} needs a reason for the gate`).toBeGreaterThan(40);
-      expect(e.requires.name, `${e.id} needs the dependency that keeps it out`).toBeTruthy();
-      expect(['env', 'path']).toContain(e.requires.kind);
       expect(fs.existsSync(path.join(TESTS, `${e.id}.test.ts`)), `${e.id}.test.ts does not exist`).toBe(true);
-      expect(read(`${e.id}.test.ts`), `${e.id}.test.ts must skip through describeAllowedSkip('${e.id}')`).toContain(`describeAllowedSkip('${e.id}'`);
+      const src = read(`${e.id}.test.ts`);
+      expect(src, `${e.id}.test.ts must skip through describeAllowedSkip('${e.id}')`).toContain(`describeAllowedSkip('${e.id}'`);
+      if (e.requires.kind === 'env') {
+        expect(e.requires.name, `${e.id}: an env name is UPPER_SNAKE`).toMatch(/^[A-Z][A-Z0-9_]{2,}$/);
+        expect(src, `${e.id}.test.ts never reads ${e.requires.name}: a misspelled dependency would never be seen as present`).toContain(e.requires.name);
+      } else {
+        const segs = e.requires.name.split('/');
+        expect(e.requires.name, `${e.id}: a path is relative to the repo, without ..`).toMatch(/^[\w@.-]+(\/[\w@.-]+)*$/);
+        expect(segs.includes('..') || path.isAbsolute(e.requires.name), `${e.id}: a path stays inside the repo`).toBe(false);
+        expect(fs.existsSync(path.join(ROOT, segs[0])), `${e.id}: the top folder ${segs[0]} does not exist in the repo`).toBe(true);
+        for (const seg of segs) expect(src, `${e.id}.test.ts never mentions "${seg}" of ${e.requires.name}`).toContain(seg);
+      }
+      const row = ledger.find((r) => r.id === e.ledger);
+      expect(row, `${e.id}: ledger row "${e.ledger}" is not in docs/ledgers/known-gaps.json`).toBeTruthy();
+      expect(row!.status, `${e.id}: the ledger row ${e.ledger} must stay open while the file skips under the gate`).toBe('open');
     }
   });
   it('no entry is stale: if the dependency it names is present the file runs, so the entry must go', () => {
@@ -85,15 +99,50 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
     expect(() => allowedSkip('notAListedFile')).toThrow(/may not skip quietly/);
     expect(() => describeAllowedSkip('notAListedFile')).toThrow(/may not skip quietly/);
   });
-  it('every test file that can skip and needs the engine goes through this helper', () => {
-    const offenders: string[] = [];
-    for (const f of testFiles()) {
-      const src = read(f);
-      if (!ENGINE_PATH.test(src) || !SKIP.test(src)) continue;
-      if (/from '\.\/helpers\/engineRequired'/.test(src)) continue;
-      if (ALLOWED_SKIPS.some((e) => `${e.id}.test.ts` === f)) continue;
-      offenders.push(f);
+});
+
+describe('the helper is the only way a test file skips: every raw skip form is refused', () => {
+  const bad = (src: string, name = 'newEngine.test.ts') => rawSkipProblems(name, src);
+  it('refuses describe/it/test .skip, .skipIf, .runIf and .todo, chained or not', () => {
+    for (const code of ["describe.skip('x', () => {});", "it.skip('x', () => {});", "test.skip('x', () => {});", "describe.skipIf(!ok)('x', () => {});", "it.skipIf(!ok)('x', () => {});",
+      "describe.runIf(ok)('x', () => {});", "it.todo('x');", "it.concurrent.skip('x', () => {});", "const d = ok ? describe : describe.skip;", "xit('x', () => {});", "xdescribe('x', () => {});"]) {
+      expect(bad(code).length, code).toBeGreaterThan(0);
     }
-    expect(offenders, 'these files can skip quietly when the engine is missing: gate them with describeEngine()/engineReady() from src/__tests__/helpers/engineRequired.ts').toEqual([]);
+  });
+  it('refuses a runtime skip from inside a test (ctx.skip, context.skip, t.skip)', () => {
+    expect(bad("it('x', (ctx) => { if (!fs.existsSync(f)) ctx.skip(); });").join('\n')).toMatch(/ctx\.skip|\.skip\(/);
+    expect(bad("it('x', async (context) => { context.skip(); });").length).toBeGreaterThan(0);
+  });
+  it('refuses an early return on a missing engine file or flag inside a test, which passes without testing anything', () => {
+    for (const code of ["it('x', () => {\n  if (!fs.existsSync(path.join(D, 'web/wasm/esp32sim.wasm'))) return;\n  expect(1).toBe(1);\n});",
+      "it('x', () => {\n  if (!ok) return;\n});", "it('x', async () => {\n  if (!D) { return; }\n});", "it('x', () => {\n  if (!have) return undefined;\n});"]) {
+      expect(bad(code).length, code).toBeGreaterThan(0);
+    }
+  });
+  it('MUTANT files the reviewer ran: ctx.skip, an early return, and a file that imports the helper but still calls describe.skip', () => {
+    expect(bad("import { it } from 'vitest';\nit('boots', (ctx) => { if (!process.env.ESP32SIM_DIR) ctx.skip(); });\n")).not.toEqual([]);
+    expect(bad("import { it } from 'vitest';\nit('boots', () => {\n  if (!process.env.ESP32SIM_DIR) return;\n});\n")).not.toEqual([]);
+    expect(bad("import { describe } from 'vitest';\nimport { describeEngine } from './helpers/engineRequired';\nconst d = describeEngine('x', true, 'y', 'z');\nconst e = describe.skip;\ne('x', () => {});\n")).not.toEqual([]);
+  });
+  it('leaves ordinary code alone: a field called skip, text in a string, and the helper through its own API', () => {
+    expect(bad("const o = { skip: ['jit'] }; if (!over.skip?.includes('wasm')) f(); expect(TOUR.skip).toBe('Skip');")).toEqual([]);
+    expect(bad("const d = describeEngine('x', ok, 'y', 'z'); d('s', () => {}); const t = itEngine('x', ok, 'y', 'z'); t('s', () => {});")).toEqual([]);
+    expect(bad("it('x', () => { if (!list.length) return; expect(list).toBeTruthy(); });")).toEqual([]);
+  });
+  it('the helper itself is the one file allowed to spell them; the guard test is the other, for its samples', () => {
+    expect(rawSkipProblems('helpers/engineRequired.ts', 'return describe.skip;')).toEqual([]);
+    expect(rawSkipProblems('engineRequired.test.ts', "describe.skip('x')")).toEqual([]);
+    expect(rawSkipProblems('helpers/other.ts', 'return describe.skip;').length).toBeGreaterThan(0);
+  });
+  it('no test file or test helper in the repo uses a raw skip form', () => {
+    const files = [...testFiles(), ...fs.readdirSync(path.join(TESTS, 'helpers')).map((f) => `helpers/${f}`)];
+    const found: string[] = [];
+    for (const f of files) found.push(...rawSkipProblems(f, fs.readFileSync(path.join(TESTS, f), 'utf8')).map((m) => `${f}: ${m}`));
+    expect(found, 'skip only through describeEngine()/itEngine()/describeAllowedSkip() in src/__tests__/helpers/engineRequired.ts').toEqual([]);
+  });
+  it('the scan covers every test file under src, not only src/__tests__', () => {
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === 'node_modules' ? [] : walk(path.join(d, e.name))) : [path.join(d, e.name)]));
+    const outside = walk(path.join(ROOT, 'src')).filter((f) => /\.test\.tsx?$/.test(f) && !f.startsWith(TESTS));
+    for (const f of outside) expect(rawSkipProblems(path.relative(ROOT, f), fs.readFileSync(f, 'utf8')), f).toEqual([]);
   });
 });

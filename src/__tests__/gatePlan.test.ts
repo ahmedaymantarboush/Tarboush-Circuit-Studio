@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineReady } from './helpers/engineRequired';
+import { itEngine } from './helpers/engineRequired';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -62,7 +62,7 @@ describe('gate plan: the full gate and its parts', () => {
       return dir;
     };
     const runWith = (dir: string) => spawnSync(process.execPath, ['scripts/engine-cargo-test.mjs', 'esp32c3'], { cwd: realRoot, encoding: 'utf8', env: { ...process.env, ESP32SIM_DIR: engineDir, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
-    const t = it.skipIf(!engineReady('gatePlan (engine checkout for the cargo shim)', have, `the engine checkout at ${engineDir}`, 'Run: npm run esp32sim:fetch, or set ESP32SIM_DIR'));
+    const t = itEngine('gatePlan (engine checkout for the cargo shim)', have, `the engine checkout at ${engineDir}`, 'Run: npm run esp32sim:fetch, or set ESP32SIM_DIR');
     t('a cargo that prints nothing and exits 0 fails', () => {
       const dir = shim('exit 0'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
       expect(r.status).toBe(1); expect(r.stderr).toMatch(/no "test result" line/);

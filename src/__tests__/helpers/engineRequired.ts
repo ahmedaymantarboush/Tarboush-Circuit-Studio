@@ -2,7 +2,7 @@
 // gate (ESP32SIM_REQUIRED=1, set by scripts/gate.mjs) and a loud SKIP, with the missing piece and the remedy, otherwise.
 //
 //   const d = describeEngine('esp32simWasm', ok, 'the installed engine (desktop/vendor/esp32sim)', 'Run: npm run esp32sim:fetch');
-//   const ready = engineReady('psramWindow', ok, '...', '...');   // for it.skipIf
+//   const t = itEngine('esp32simWorkerSide', ok, '...', '...');   // one test inside a suite that otherwise runs
 //
 // Why it exists: files gated themselves with `const d = ok ? describe : describe.skip`, which ignores the flag, so a gate run on a
 // machine with a missing or stale engine install reported green while those tests never ran (ledger row
@@ -26,17 +26,21 @@ export type AllowedSkip = {
   requires: { kind: 'env' | 'path'; name: string };
   /** why the gate cannot provide it. Short entries are refused. */
   reason: string;
+  /** the known-gaps ledger row that records the coverage this skip costs; it must exist and stay open */
+  ledger: string;
 };
 
 export const ALLOWED_SKIPS: AllowedSkip[] = [
   {
     id: 'esp32simDebugOldWasm',
     requires: { kind: 'env', name: 'ESP32SIM_OLD_WASM' },
+    ledger: 'gate-allowlist-debug-old-wasm-not-run',
     reason: 'needs a kept copy of the older engine build (ESP32SIM_OLD_WASM) to prove the six debug exports are absent from it; the gate has exactly one engine build, the pin, and keeps no older module',
   },
   {
     id: 'electronFuses',
     requires: { kind: 'path', name: 'desktop/node_modules/@electron/fuses' },
+    ledger: 'gate-allowlist-electron-fuses-real-binary-not-run',
     reason: 'the real-binary fuse cases flip a copy of the installed Electron executable, which needs desktop/node_modules (electron and @electron/fuses); the gate does not install the desktop dependencies, and scripts/check-fuses.mjs checks a packed build instead',
   },
 ];
@@ -79,10 +83,12 @@ export function describeEngine(label: string, ready: boolean, missing: string, h
   return applyDecision(engineDecision(label, ready, missing, hint)) as typeof describe;
 }
 
-/** For `it.skipIf(!ready)`: registers the loud failure under the gate and returns whether the file can run. */
-export function engineReady(label: string, ready: boolean, missing: string, hint: string): boolean {
-  applyDecision(engineDecision(label, ready, missing, hint));
-  return ready;
+/** `const t = itEngine(label, ok, missing, hint); t('a test', ...)`: the same for single tests inside a suite that otherwise runs. */
+export function itEngine(label: string, ready: boolean, missing: string, hint: string): typeof it {
+  const d = engineDecision(label, ready, missing, hint);
+  if (d.warn) console.warn(d.warn);
+  if (d.fail) applyDecision(d);
+  return (d.run ? it : it.skip) as unknown as typeof it;
 }
 
 const repoRoot = () => path.resolve(__dirname, '../../..');

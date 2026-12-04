@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Real browser, production page CSP: activation must work without compiling wasm on the page. Skipped when Chrome is absent.
 import { describe, expect, it } from 'vitest';
-import { engineReady } from './helpers/engineRequired';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +16,7 @@ const engine = path.resolve('desktop/vendor/esp32sim/esp32sim.wasm');
 
 // ESP32SIM_REQUIRED=1 (set by the gate): a missing Chrome or engine FAILS this file instead of skipping it. A developer's local run
 // without them still skips.
-describe.skipIf(!engineReady('esp32simBrowserCsp', !!chrome && fs.existsSync(engine), 'headless Chrome and the installed engine (desktop/vendor/esp32sim/esp32sim.wasm)', 'Install Google Chrome or Chromium and run: npm run esp32sim:fetch (docs/LOCAL-CI.md)'))('activation under the production page CSP (headless Chrome)', () => {
+describeEngine('esp32simBrowserCsp', !!chrome && fs.existsSync(engine), 'headless Chrome and the installed engine (desktop/vendor/esp32sim/esp32sim.wasm)', 'Install Google Chrome or Chromium and run: npm run esp32sim:fetch (docs/LOCAL-CI.md)')('activation under the production page CSP (headless Chrome)', () => {
   it('a valid engine activates, a bad one is refused, and the page itself cannot compile wasm', async () => {
     const { build } = await import('vite');
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'bcsp-'));

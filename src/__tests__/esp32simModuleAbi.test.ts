@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { engineReady } from './helpers/engineRequired';
+import { itEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { inspectEngineModule, inspectEngineBytes, REQUIRED_EXPORTS, ALLOWED_IMPORTS, MEMORY_MAX_PAGES_CEILING } from '../simulation/esp32sim/moduleAbi';
@@ -11,7 +11,7 @@ import { setMemoryMax, readMemoryLimits } from '../../scripts/wasm-limits.mjs';
 
 const EMPTY = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 const real = path.join(__dirname, '../../desktop/vendor/esp32sim/esp32sim.wasm');
-const realReady = engineReady('esp32simModuleAbi (installed engine)', fs.existsSync(real), `the installed engine at ${real}`, 'Run: npm run esp32sim:fetch');
+const itReal = itEngine('esp32simModuleAbi (installed engine)', fs.existsSync(real), `the installed engine at ${real}`, 'Run: npm run esp32sim:fetch');
 
 const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); return o; };
 const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
@@ -67,13 +67,13 @@ describe('engine module ABI check (before any instantiate)', () => {
     expect([...ALLOWED_IMPORTS].sort()).toEqual(['host_jit_compile', 'host_jit_release', 'host_log', 'host_profile_now']);
     expect(REQUIRED_EXPORTS).toContain('esp32sim_gpio_events_take');
   });
-  it.skipIf(!realReady)('the installed engine declares a memory maximum within the ceiling (the installer wrote it) and is accepted', () => {
+  itReal('the installed engine declares a memory maximum within the ceiling (the installer wrote it) and is accepted', () => {
     const r = inspectEngineModule(new Uint8Array(fs.readFileSync(real)));
     expect(r.memory.minPages).toBeGreaterThan(0);
     expect(r.memory.maxPages).toBe(MEMORY_MAX_PAGES_CEILING);
     expect(r.memoryCapEnforceable).toBe(true);
   });
-  it.skipIf(!realReady)('createWasmEmulator refuses an unvalidated module without instantiating it', async () => {
+  itReal('createWasmEmulator refuses an unvalidated module without instantiating it', async () => {
     await expect(createWasmEmulator({ wasmBytes: EMPTY, createJitHost: createJitHost as never })).rejects.toThrow(/missing export/i);
   });
 });
@@ -105,7 +105,7 @@ describe('non-compiling inspection (used on the page, where the CSP forbids comp
     for (const n of [3, 9, 20, 60, good.length - 1]) expect(() => inspectEngineBytes(good.slice(0, n))).toThrow(Error);
     expect(() => inspectEngineBytes(new Uint8Array(0))).toThrow(/not a valid/i);
   });
-  it.skipIf(!realReady)('agrees with the compiling check on the pinned engine', () => {
+  itReal('agrees with the compiling check on the pinned engine', () => {
     const b = new Uint8Array(fs.readFileSync(real));
     expect(inspectEngineBytes(b)).toEqual(inspectEngineModule(b));
   });
@@ -196,8 +196,8 @@ describe('scripts/wasm-limits.mjs (build step that declares the maximum)', () =>
     expect(() => readMemoryLimits(shared)).toThrow(/unsupported memory limits flags/);
   });
   const fwWasm = path.join(process.env.ESP32SIM_DIR || path.join(process.env.HOME ?? '', 'spike', 'esp32sim'), 'web', 'wasm', 'esp32sim.wasm');
-  const fwReady = engineReady('esp32simModuleAbi (engine build in ESP32SIM_DIR)', fs.existsSync(fwWasm), `${fwWasm} (web/wasm/esp32sim.wasm under ESP32SIM_DIR)`, 'Run: npm run esp32sim:fetch');
-  it.skipIf(!fwReady)('on the real engine build: refused as built, accepted after the rewrite, and the patched module instantiates and constructs a C3 emulator (reads hz only: no loadApp/boot, and failed-growth behaviour is NOT exercised here)', async () => {
+  const itFw = itEngine('esp32simModuleAbi (engine build in ESP32SIM_DIR)', fs.existsSync(fwWasm), `${fwWasm} (web/wasm/esp32sim.wasm under ESP32SIM_DIR)`, 'Run: npm run esp32sim:fetch');
+  itFw('on the real engine build: refused as built, accepted after the rewrite, and the patched module instantiates and constructs a C3 emulator (reads hz only: no loadApp/boot, and failed-growth behaviour is NOT exercised here)', async () => {
     const built = new Uint8Array(fs.readFileSync(fwWasm));
     expect(() => inspectEngineModule(built)).toThrow(/declares no linear-memory maximum/);
     const patched = setMemoryMax(built, 2048) as Uint8Array;
