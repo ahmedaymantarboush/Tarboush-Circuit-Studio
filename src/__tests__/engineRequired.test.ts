@@ -10,7 +10,7 @@ import path from 'node:path';
 import {
   ALLOWED_SKIPS, allowedSkip, allowedSkipRequirementPresent, applyDecision, describeAllowedSkip, engineDecision,
 } from './helpers/engineRequired';
-import { rawSkipProblems } from './helpers/skipGuard';
+import { EARLY_RETURN_PRAGMA, rawSkipProblems } from './helpers/skipGuard';
 
 const ROOT = path.resolve(__dirname, '../..');
 const TESTS = path.join(ROOT, 'src', '__tests__');
@@ -102,7 +102,7 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
 });
 
 describe('the helper is the only way a test file skips: every raw skip form is refused', () => {
-  const bad = (src: string, name = 'newEngine.test.ts') => rawSkipProblems(name, src);
+  const bad = (src: string, name = 'newEngine.test.ts') => rawSkipProblems(name, `// reads process.env.ESP32SIM_DIR\n${src}`);
   it('refuses describe/it/test .skip, .skipIf, .runIf and .todo, chained or not', () => {
     for (const code of ["describe.skip('x', () => {});", "it.skip('x', () => {});", "test.skip('x', () => {});", "describe.skipIf(!ok)('x', () => {});", "it.skipIf(!ok)('x', () => {});",
       "describe.runIf(ok)('x', () => {});", "it.todo('x');", "it.concurrent.skip('x', () => {});", "const d = ok ? describe : describe.skip;", "xit('x', () => {});", "xdescribe('x', () => {});"]) {
@@ -119,6 +119,20 @@ describe('the helper is the only way a test file skips: every raw skip form is r
       expect(bad(code).length, code).toBeGreaterThan(0);
     }
   });
+  it('SECURITY INPUTS, each must be red: a neutral name, warn-then-return, === false, === undefined, bracket access, destructure, .only', () => {
+    for (const code of [
+      "it('x', () => {\n  if (!fs.existsSync(f)) return;\n});", "it('x', () => { if (!thing) { console.warn('no'); return; } });",
+      "it('x', () => {\n  if (have === false) return;\n});", "it('x', () => {\n  if (D === undefined) return;\n});",
+      "describe['skip']('x', () => {});", "it['skipIf'](!ok)('x', () => {});", "const { skip } = describe; skip('x', () => {});", "const { skipIf } = it;",
+      "describe.only('x', () => {});", "it.only('x', () => {});", "it . skip('x', () => {});", "describe\n  .skip('x', () => {});",
+    ]) expect(bad(code).length, code).toBeGreaterThan(0);
+  });
+  it('the early-return pragma needs a stated reason and exists once', () => {
+    expect(bad("it('x', () => {\n  if (!ok) return; // early-return-ok:\n});").length).toBeGreaterThan(0);
+    expect(bad("it('x', () => {\n  if (!ok) return; // early-return-ok: cannot be built on this OS\n});")).toEqual([]);
+    const using = testFiles().filter((f) => EARLY_RETURN_PRAGMA.test(read(f)) && f !== 'engineRequired.test.ts');
+    expect(using, 'adding an early-return-ok is a deliberate edit of this line').toEqual(['esp32simIpc.test.ts']);
+  });
   it('MUTANT files the reviewer ran: ctx.skip, an early return, and a file that imports the helper but still calls describe.skip', () => {
     expect(bad("import { it } from 'vitest';\nit('boots', (ctx) => { if (!process.env.ESP32SIM_DIR) ctx.skip(); });\n")).not.toEqual([]);
     expect(bad("import { it } from 'vitest';\nit('boots', () => {\n  if (!process.env.ESP32SIM_DIR) return;\n});\n")).not.toEqual([]);
@@ -127,7 +141,7 @@ describe('the helper is the only way a test file skips: every raw skip form is r
   it('leaves ordinary code alone: a field called skip, text in a string, and the helper through its own API', () => {
     expect(bad("const o = { skip: ['jit'] }; if (!over.skip?.includes('wasm')) f(); expect(TOUR.skip).toBe('Skip');")).toEqual([]);
     expect(bad("const d = describeEngine('x', ok, 'y', 'z'); d('s', () => {}); const t = itEngine('x', ok, 'y', 'z'); t('s', () => {});")).toEqual([]);
-    expect(bad("it('x', () => { if (!list.length) return; expect(list).toBeTruthy(); });")).toEqual([]);
+    expect(rawSkipProblems('plain.test.ts', "it('x', () => { if (!list.length) return; expect(list).toBeTruthy(); });")).toEqual([]); // a file that never reads the engine is out of scope
   });
   it('the helper itself is the one file allowed to spell them; the guard test is the other, for its samples', () => {
     expect(rawSkipProblems('helpers/engineRequired.ts', 'return describe.skip;')).toEqual([]);

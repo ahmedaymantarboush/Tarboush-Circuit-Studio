@@ -1622,6 +1622,17 @@
       "evidence": "src/__tests__/helpers/engineRequired.ts",
       "nextStep": "Install the desktop dependencies in the build environment (not by the gate) and make the gate's fixture step name them as a required piece, then remove the allowlist entry.",
       "added": "2026-12-04"
+    },
+    {
+      "id": "gate-fixture-home-toolchain-fallback",
+      "area": "tooling",
+      "summary": "scripts/esp32sim-fixture.mjs looks for the toolchain in XTENSA_CACHE_DIR, then .cache/tars-toolchain in the checkout, then $HOME/.cache/tars-toolchain. The $HOME fallback means a gate result depends on what a developer left in their home directory, not only on what esp32sim:fetch provides. Decision (Ahmed's delegate, Main, 2026-12-04, accepted after Security review Q3): documented, kept as is. The gate still never downloads, and the fixture still checks the wasm sha256 against install.json and the checkout HEAD against the pin.",
+      "severity": "low",
+      "status": "open",
+      "owner": "Circuit simulation",
+      "added": "2026-12-04",
+      "evidence": "src/__tests__/helpers/engineRequired.ts",
+      "nextStep": "Drop the $HOME candidate if a gate result ever differs between two hosts because of it."
     }
   ]
 }

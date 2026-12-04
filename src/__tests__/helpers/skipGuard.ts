@@ -24,28 +24,36 @@ function code(src: string): string {
 }
 
 const FORMS: [RegExp, string][] = [
-  [/\b(?:describe|it|test|suite)(?:\.\w+)*\.(?:skip|skipIf|runIf|todo)\b/, 'a raw describe/it/test skip, skipIf, runIf or todo'],
+  [/\b(?:describe|it|test|suite)(?:\s*\.\s*\w+)*\s*\.\s*(?:skip|skipIf|runIf|todo|only)\b/, 'a raw describe/it/test skip, skipIf, runIf, todo or only'],
+  [/\b(?:describe|it|test|suite)(?:\s*\.\s*\w+)*\s*\[\s*['"`]\s*(?:skip|skipIf|runIf|todo|only)\s*['"`]\s*\]/, 'bracket access to skip/only'],
+  [/\{[^}]*\b(?:skip|skipIf|runIf|only|todo)\b[^}]*\}\s*=\s*(?:describe|it|test|suite)\b/, 'a skip/only destructured from describe/it/test'],
   [/\bx(?:it|describe|test)\s*\(/, 'xit/xdescribe/xtest'],
-  [/\b(?:ctx|context|c|t|task)\.skip\s*\(/, 'a runtime ctx.skip() inside a test'],
-  [/\.skip\s*\(/, 'a .skip() call'],
+  [/\b(?:ctx|context|c|t|task)\s*\.\s*skip\s*\(/, 'a runtime ctx.skip() inside a test'],
+  [/\.\s*skip\s*\(/, 'a .skip() call'],
 ];
-// An early return that makes a test pass without testing: `if (!<engine thing>) return;` as a statement in a test body.
-const EARLY = /\bif\s*\(\s*!\s*(?:fs\.existsSync\s*\([^;{}]*\)|process\.env\.\w+|[A-Za-z_]\w*(?:Ready|Installed|Available)?)\s*\)\s*\{?\s*return\s*(?:undefined)?\s*;?\s*\}?/;
-const ENGINE_WORD = /ESP32SIM|XTENSA|esp32sim|engine|toolchain|wasm|\bok\b|\bhave\w*|\bready\b|\binstalled\b|\bD\b|chrome|rom\b/i;
+// An early bare return after a condition: `if (...) return;`, `if (...) { warn(); return; }`, any condition, any spelling of it
+// (!x, x === false, x === undefined, a neutral name). Only checked in files that read the engine, the toolchain or the install, where
+// it makes a test pass without testing. It is a first layer: the runtime control in engineRequiredRuntime.test.ts is the proof.
+export const EARLY_RETURN_PRAGMA = /early-return-ok: \S.{9,}/;
+const ENGINE_FILE = /ESP32SIM_DIR|XTENSA_CACHE_DIR|desktop\/vendor\/esp32sim|engines\/esp32sim|esp32sim\.wasm|helpers\/engineRequired/;
+const EARLY = /\bif\s*\([^;{}]*\)\s*(?:\{[^{}]*?)?\breturn\s*(?:undefined|void 0)?\s*;/;
 
 export function rawSkipProblems(name: string, src: string): string[] {
   if (SPELLERS.test(name)) return [];
   const body = code(src);
   const problems: string[] = [];
-  const lines = body.split('\n');
+  const lines = body.split('\n'); const raw = src.split('\n');
   lines.forEach((l, k) => {
     for (const [re, what] of FORMS) if (re.test(l)) { problems.push(`line ${k + 1}: ${what}`); break; }
   });
-  // early returns: look at the statement across a short window, since the return is often on the next line
-  for (let k = 0; k < lines.length; k++) {
-    const window = lines.slice(k, k + 2).join(' ');
-    const m = EARLY.exec(window);
-    if (m && lines[k].includes('if') && ENGINE_WORD.test(m[0])) { problems.push(`line ${k + 1}: an early return on a missing engine thing, which passes without testing`); }
+  // bracket access names the method in a string, which `code()` blanked: read it from the raw line
+  raw.forEach((l, k) => { if (FORMS[1][0].test(l) && !/^\s*(\/\/|\*)/.test(l)) problems.push(`line ${k + 1}: ${FORMS[1][1]}`); });
+  if (ENGINE_FILE.test(src)) {
+    for (let k = 0; k < lines.length; k++) {
+      if (!/\bif\s*\(/.test(lines[k])) continue;
+      if (/early-return-ok: \S.{9,}/.test(raw.slice(k, k + 3).join(' '))) continue; // a stated reason; the guard test pins how many exist
+      if (EARLY.test(lines.slice(k, k + 3).join(' '))) problems.push(`line ${k + 1}: an early return after a condition in a file that reads the engine, which passes without testing`);
+    }
   }
   return [...new Set(problems)];
 }
