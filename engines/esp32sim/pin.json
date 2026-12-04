@@ -35,6 +35,10 @@
     {
       "file": "patches/0008-p4-hex-psram-test-real-size.patch",
       "sha256": "e818e7eb8faa0d1f4524e123e77428435cbe73c26ff849d2ac8d2d310d6928cd"
+    },
+    {
+      "file": "patches/0009-s3-psram-one-mode-per-board.patch",
+      "sha256": "8d2469a0bb788f6fe48c7d029aa3c2cadde958847da59d1441cbffd1c89af245"
     }
   ],
   "memoryMaxPages": 2048,
