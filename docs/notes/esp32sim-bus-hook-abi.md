@@ -202,3 +202,17 @@ today's silent NACK, which the app labels). moduleAbi.ts REQUIRED_EXPORTS stays 
 - The static gate runs on the exact sha pushed
   (`ESP32SIM_DIR=... node scripts/gate.mjs --only=static`, `GATE PART PASSED`).
 - Windows, macOS and real hardware stay UNVERIFIED.
+
+## Baud check limits (app side, ledger text)
+
+- A part with no Baud spec in its catalog entry (SIM800L, MAX485, DFPlayer today) receives any baud. A wrong
+  baud is NOT detected for it. The missing spec is a catalog gap, not a model decision.
+- `uartPartBauds` takes every number in the spec string. A range such as "9600-57600" or "up to 3 Mbps" parses
+  to the wrong set (it fails safe: toward not-delivered, never toward a false delivery).
+- An HC-05 at 115200 is refused unless `props.baud` says so.
+
+## Result semantics of a part answer push (app side)
+
+`accepted: N` is the engine's count. `null` = the worker has no UART hook. `'unconfirmed'` = the bytes were posted
+but no answer came (the 256-pending cap, or the worker went away): logged "not confirmed", and a late result is
+still honoured. Held log lines are flushed on the next drain even when nothing new arrives.
