@@ -1644,6 +1644,17 @@
       "added": "2026-12-04",
       "evidence": "docs/notes/esp32s3-realtime-host-finding.md",
       "nextStep": "Repeat the three panel states on a faster, multi-core host and on Windows and macOS. Healthy shot still needed."
+    },
+    {
+      "id": "s3-flash-size-header-mismatch-silent-reset-loop",
+      "area": "simulation",
+      "summary": "An ESP32-S3 merged image whose bootloader header declares 8 MB of flash, run on an engine whose flash is 4 MiB, reset-loops (RTC_SW_CPU_RESET about every 12 ms, the second-stage entry printed again and again) and prints nothing that says why, so the board looks Running while it never reaches the app. The same image on an 8 MiB-flash engine boots to the app banner. A real chip would also fail on that mismatch, but the user sees nothing. What the user should see: a clear 'flash size mismatch' notice naming the size the image declares and the size the board has. Measured in node over the real engine and ROM, Linux; a header-patched variant (size set to 4 MB, SHA re-appended by hand) still looped, so the exact bootloader check is not confirmed. Windows, macOS, real hardware UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "simulation and UI",
+      "evidence": "src/__tests__/esp32simS3RunnerBoot.test.ts",
+      "nextStep": "Detect the declared-versus-board flash size mismatch when the image is loaded (header byte 3) and show a flash size mismatch notice in the Sim and dock views; then confirm what the real bootloader does with a smaller flash.",
+      "added": "2026-12-04"
     }
   ]
 }
