@@ -7,7 +7,7 @@ import type { UartTxRecord } from '../simulation/esp32sim/uartRecords';
 import { SimulationEngine } from '../simulation/simulationEngine';
 import { registerUartPart, unregisterUartPart, uartPartFactory, type UartPartContext, type UartPartModel } from '../simulation/esp32sim/uartPartRegistry';
 import '../simulation/esp32sim/uartParts';
-import type { UartPadRouter } from '../simulation/esp32sim/uartRoute';
+import { UartPadRouter, routeUartTxRecords } from '../simulation/esp32sim/uartRoute';
 
 const HZ = 80_000_000; // deliberately not the 160 MHz CPU rate the other tests use: the part must see ref ticks (units test)
 const rec = (over: Partial<UartTxRecord> = {}): UartTxRecord => ({ cycle: 1000, txPinsLo: 0, txPinsHi: 1 << (43 - 32), baud: 9600, rxPin: -1, port: 0, byte: 0x41, ...over });
@@ -286,3 +286,38 @@ describe('review 3: an unrelated edit keeps an RX-only part; initRunners resets;
     expect(made.length).toBe(2); expect(made[1].ctxs[0].boardId).toBe('b2');
   }));
 });
+
+describe('cache-key locks: each line of the ownership caches is pinned by a test that goes red without it', () => {
+  const gpsProject = () => proj2({ components: [{ id: 'gps', kind: 'neo6m-gps', x: 0, y: 0, props: {} }], wires: [w('1', ['b', 'TX'], ['gps', 'RX'])] }) as unknown as import('../types/circuit').TcsProject;
+  const drive = (router: InstanceType<typeof UartPadRouter>, project: import('../types/circuit').TcsProject, deliveries: unknown[], cycle: number) =>
+    router.driveRecordParts(project, 'b', cycle, HZ, [{ compId: 'gps', kind: 'neo6m-gps', gpio: -1, baud: 9600, attached: false, targetBoards: [] }], deliveries as never, () => true);
+  const owned = (router: InstanceType<typeof UartPadRouter>, project: import('../types/circuit').TcsProject) => { // a part owned by board b, RX-only (no TX target)
+    drive(router, project, routeUartTxRecords(router, project, 'b', [rec()]).deliveries, 10); drive(router, project, [], 20); // the second pass computes and caches "still wired"
+  };
+  it('reachCache is keyed by the wires array: wires replaced in place on the same project release the part', () => withSpy((made) => {
+    const router = new UartPadRouter(); const p = gpsProject(); owned(router, p); expect(made[0].queued).toBe(1);
+    (p as unknown as { wires: unknown[] }).wires = []; drive(router, p, [], 30);
+    expect(router.replyStats('gps').cut).toBe(1);
+  }));
+  it('reachCache is keyed by the components array: the part removed in place releases it', () => withSpy((made) => {
+    const router = new UartPadRouter(); const p = gpsProject(); owned(router, p);
+    (p as unknown as { components: unknown[] }).components = []; drive(router, p, [], 30);
+    expect(router.replyStats('gps').cut).toBe(1);
+  }));
+  it('partTargets is keyed by the components array: a component swapped in place for one without that TX pin releases the part', () => withSpy((made) => {
+    const e = mkEngine(both); priv(e).uartPartPowered = () => true; const st = { records: [rec()], cycles: 10 }; const f = fake(st); priv(e).runners.set('b', f.runner);
+    priv(e).routeUartPads(); expect(made[0].queued).toBe(1); st.cycles = 20; priv(e).routeUartPads(); // targets cached: the part's TX reaches b
+    priv(e).project.components = [{ id: 'gps', kind: 'sim800l-gsm', x: 300, y: 0, props: {} }]; st.records = []; st.cycles = 30; priv(e).routeUartPads(); // pins RX/TX do not exist on it any more
+    expect(priv(e).uartRouter.replyStats('gps').cut).toBe(1);
+  }));
+  it('clear() resets the reach cache: after a clear a stale "still wired" answer is not reused', () => withSpy((made) => {
+    const router = new UartPadRouter(); const p = gpsProject(); owned(router, p); // cached: wired
+    router.clear();
+    const link = { boardId: 'b', boardPin: 'TX', gpio: 43, compId: 'gps', compKind: 'neo6m-gps' };
+    drive(router, p, [{ link, bytes: [0x41], bauds: [9600], port: 0, lastCycle: 5 }], 40); // owned again, but no pad has been synced since the clear
+    expect(made.length).toBe(2); expect(made[1].queued).toBe(1);
+    drive(router, p, [], 50); // nothing wires it to a pad this router knows: released
+    expect(router.replyStats('gps').cut).toBe(1);
+  }));
+});
+
