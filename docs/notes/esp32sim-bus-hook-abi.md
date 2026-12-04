@@ -216,3 +216,22 @@ today's silent NACK, which the app labels). moduleAbi.ts REQUIRED_EXPORTS stays 
 `accepted: N` is the engine's count. `null` = the worker has no UART hook. `'unconfirmed'` = the bytes were posted
 but no answer came (the 256-pending cap, or the worker went away): logged "not confirmed", and a late result is
 still honoured. Held log lines are flushed on the next drain even when nothing new arrives.
+
+## Implemented as patch 0007 (engine side), and what was and was not verified
+
+- `esp32sim_uart_rx_push` accepts bytes only when some UART's RX is routed to the pad right now (the chip's own `uart_route`
+  per port, exposed as `SocBus::uart_rx_routed`). Otherwise it returns 0 and the bytes are counted in `esp32sim_uart_drops(e, 1)`;
+  a chip that cannot say is treated the same. A nonzero return means queued for that UART, not read by the firmware. `drops(1)`
+  therefore counts queue-full and unrouted-pad refusals together. (An earlier draft let an unrouted push return "accepted" with
+  nothing counted; that would have made the app print "Delivered" for bytes no UART could see. It was reproduced on a built
+  mutant wasm and the real-firmware test killed it.)
+- The wrapper (`esp-soc/src/uart_hook.rs`) is installed on the S3, classic ESP32, C3 and C6. Only the S3 has been exercised
+  (crate tests and a real-firmware run). Classic, C3 and C6 compile with it and are UNVERIFIED beyond that. The P4 and S31 have
+  no hook: their exports return no records and refuse and count every push.
+- The firmware used as evidence (`firmware/uart/uart.c`) is bare-metal C built with the pinned Xtensa toolchain: real compiled
+  code doing real register accesses on the real S3 engine. It is NOT an IDF or Arduino build. This repo has no IDF build path
+  (the only firmware builder is the register-level one in `scripts/xtensa-blink.mjs`, and IDF is not fetched or pinned), so an
+  IDF run is not available here. The NEO-6M side in that test is the app's router and inbox plus a fixed answer, not Sim's
+  response model.
+- `src/__tests__/esp32simUartHookWasm.test.ts` fails, naming the missing path, under `ESP32SIM_REQUIRED=1` when the engine lacks
+  the hook exports, the ROM, the JIT host or the pinned toolchain directory. It skips loudly otherwise.
