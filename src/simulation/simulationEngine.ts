@@ -14,6 +14,7 @@ import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
 import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds } from './esp32sim/uartRoute';
+import { uartPartFactory } from './esp32sim/uartPartRegistry';
 import { PwmPadTap, servoAngleFromPulse } from './esp32sim/pwmMeasure';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
@@ -700,6 +701,7 @@ export class SimulationEngine {
             this.uartNote(boardId, `${d.link.compId}:overflow`, `${d.link.compKind} UART inbox overflow`, `${d.link.compId} did not read its UART input fast enough: ${over} byte${over === 1 ? '' : 's'} dropped so far (inbox bound reached).`);
           }
         }
+        this.driveUartParts(boardId, runner, routed);
         continue; // the hook path owns the pad; the console-edge drain below is the no-hook fallback
       }
       // The console-edge fallback gets the runner WITHOUT its pushUartRx: the router's collectReplies calls that with a Uint8Array and
@@ -722,6 +724,30 @@ export class SimulationEngine {
       });
       if (this.protocolEvents.length > 80) this.protocolEvents.pop();
     }
+  }
+
+  private partTargetCache: { project: unknown; targets: Map<string, ReturnType<typeof partUartTxTargets>> } | null = null;
+  /** Targets of a part's TX net, cached per project object (the net build is not free and this runs every step). */
+  private partTargets(compId: string): ReturnType<typeof partUartTxTargets> {
+    if (!this.partTargetCache || this.partTargetCache.project !== this.project) this.partTargetCache = { project: this.project, targets: new Map() };
+    let t = this.partTargetCache.targets.get(compId);
+    if (!t) { t = partUartTxTargets(this.project, compId, { boards: this.customBoards, components: this.customComponents }); this.partTargetCache.targets.set(compId, t); }
+    return t;
+  }
+
+  /** Record path, after routing: hand the step's bytes to the part models and send what they answer (contract: uart-records-to-part-model-contract.md).
+      Times are ref ticks: the engine cycle counter and the engine guest clock. Without a clock nothing is converted, so nothing is driven. */
+  private driveUartParts(boardId: string, runner: BoardRunner, routed: ReturnType<typeof routeUartTxRecords>): void {
+    const comps = this.project.components.filter((c) => uartPartFactory(c.kind));
+    if (!comps.length) return;
+    const hz = runner.guestClockHz?.() ?? 0;
+    const cycles = runner.getDebugSnapshot?.()?.cycles;
+    if (!(hz > 0) || typeof cycles !== 'number') { this.uartNote(boardId, `${boardId}:noclock`, `${boardId} UART parts not driven`, `The engine reports no guest clock or cycle count, so part models cannot be given ref ticks: they are not driven (no reply is claimed).`); return; }
+    const parts = comps.map((c) => {
+      const targets = this.partTargets(c.id).filter((t) => t.boardId === boardId);
+      return { compId: c.id, kind: c.kind, gpio: targets[0]?.gpio ?? -1, baud: uartPartBauds(this.project, c.id, { components: this.customComponents })?.[0] ?? 9600, attached: targets.length > 0 };
+    });
+    this.uartRouter.driveRecordParts(this.project, boardId, cycles, hz, parts, routed.deliveries, (id, bytes, baud) => this.partUartTx(id, bytes, baud));
   }
 
   private pushUartEvent(boardId: string, summary: string, detail: string): void {

@@ -18,8 +18,8 @@ import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { buildNets } from '../devices/factory';
 import { decodeUartEdges, type UartPadEdge } from './uartPad';
 import { tupleFor } from './engineKinds';
-import { uartPartFactory, type UartPartModel } from './uartPartRegistry';
-import { recordTxGpios, type UartTxRecord } from './uartRecords';
+import { uartPartFactory, type UartPartContext, type UartPartModel } from './uartPartRegistry';
+import { recordTxGpios, UART_RX_PUSH_MAX_BYTES, type UartTxRecord } from './uartRecords';
 
 /** The ESP-IDF console default. The engine models no UART, so the baud the firmware configured cannot be read back:
     this is what the worker frames console text at when the caller gives no other, and what the router decodes at. */
@@ -180,7 +180,9 @@ export class UartPadRouter {
   private models = new Map<string, UartPartModel>();
   private outbox = new Map<string, { baud: number; bytes: number[] }[]>();
   private carriedLost = new Map<string, number>(); // loss a part reported before a power-off cut deleted its model
-  private replyState = new Map<string, { mode: 'hook' | 'receive-only'; delivered: number; cut: number; truncated: number }>();
+  private replyState = new Map<string, { mode: 'hook' | 'receive-only'; delivered: number; cut: number; truncated: number; handed: number; refused: number }>();
+  private recCtx = new Map<string, UartPartContext>(); // the part's context on the record path; baud follows the latest record
+  private recProject: TcsProject | null = null;
 
   constructor(private readonly opts: { powered?: (compId: string) => boolean } = {}) {}
 
@@ -274,6 +276,17 @@ export class UartPadRouter {
    * undefined) the part is receive-only: take() is NOT called and nothing is claimed delivered. With the hook, only the count the
    * engine accepted is delivered; the rest waits in the part's outbox (bounded) for the next step.
    */
+  /** Power lost: what the part still held (its outbox here, its own queue) is cut and counted, its loss is carried over, and the
+      model is dropped so a power-on starts it fresh. */
+  private cutPart(compId: string): void {
+    const box = this.outbox.get(compId);
+    const gone = this.models.get(compId);
+    const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0) + (gone?.queued?.() ?? 0);
+    if (cutBytes) { const st = this.replyState.get(compId); if (st) st.cut += cutBytes; }
+    if (gone) this.carriedLost.set(compId, (this.carriedLost.get(compId) ?? 0) + gone.lost());
+    this.outbox.delete(compId); this.models.delete(compId); this.recCtx.delete(compId);
+  }
+
   collectReplies(boardId: string, nowCycle: number, hz: number, baud: number, gpio: number, push?: (gpio: number, baud: number, bytes: Uint8Array) => number): UartReplyReport[] {
     const links = this.linksFor(boardId);
     const live = this.opts.powered ? links.filter((l) => this.opts.powered!(l.compId)) : links;
@@ -282,15 +295,10 @@ export class UartPadRouter {
     // power-on starts it fresh. What the engine already took stays taken: a half sentence on the wire is what a real brown-out does.
     for (const link of links) {
       if (live.includes(link)) continue;
-      const box = this.outbox.get(link.compId);
-      const gone = this.models.get(link.compId);
-      const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0) + (gone?.queued?.() ?? 0);
-      if (cutBytes) { const st = this.replyState.get(link.compId); if (st) st.cut += cutBytes; }
-      if (gone) this.carriedLost.set(link.compId, (this.carriedLost.get(link.compId) ?? 0) + gone.lost());
-      this.outbox.delete(link.compId); this.models.delete(link.compId);
+      this.cutPart(link.compId);
     }
     for (const link of live) {
-      const st = this.replyState.get(link.compId) ?? { mode: 'receive-only' as const, delivered: 0, cut: 0, truncated: 0 };
+      const st = this.replyState.get(link.compId) ?? { mode: 'receive-only' as const, delivered: 0, cut: 0, truncated: 0, handed: 0, refused: 0 };
       this.replyState.set(link.compId, st);
       st.mode = push ? 'hook' : 'receive-only';
       const m = this.model(link, hz, baud);
@@ -319,11 +327,57 @@ export class UartPadRouter {
     return out;
   }
 
+  /**
+   * The record path's drive of the part models (contract docs/notes/uart-records-to-part-model-contract.md). Per step: receive() once per
+   * part that has bytes (record order, record cycle and baud), then take() once for EVERY live part (with or without records: a GPS talks
+   * unprompted), and what take returns goes out through `send` (SimulationEngine.partUartTx) at the baud take() returned. `send` returning
+   * true means handed to the engine, NOT delivered: delivery is counted only from the engine's own result event, so `delivered` stays 0
+   * here. A refused send is counted and not retried. A part that lost power is cut, as on the console-edge path. Times are ref ticks.
+   */
+  driveRecordParts(
+    project: TcsProject, boardId: string, nowCycle: number, hz: number,
+    parts: { compId: string; kind: string; gpio: number; baud: number; attached: boolean }[],
+    deliveries: UartRecordDelivery[],
+    send: (compId: string, bytes: number[], baud: number) => boolean,
+  ): void {
+    this.recProject = project;
+    const byComp = new Map(deliveries.map((d) => [d.link.compId, d]));
+    const live: { compId: string; model: UartPartModel }[] = [];
+    for (const part of parts) {
+      const d = byComp.get(part.compId);
+      if (!d && !part.attached && !this.models.has(part.compId)) continue;
+      if (this.opts.powered && !this.opts.powered(part.compId)) { this.cutPart(part.compId); continue; }
+      const make = uartPartFactory(part.kind);
+      if (!make) continue;
+      let ctx = this.recCtx.get(part.compId);
+      let model = this.models.get(part.compId);
+      if (!ctx) { ctx = { compId: part.compId, boardId, refHz: hz, baud: d?.bauds[d.bauds.length - 1] ?? part.baud, gpio: part.gpio, props: () => this.propsById(part.compId) }; this.recCtx.set(part.compId, ctx); }
+      if (!model) { model = make(ctx); this.models.set(part.compId, model); }
+      if (d) { ctx.baud = d.bauds[d.bauds.length - 1] ?? ctx.baud; model.receive(Uint8Array.from(d.bytes), d.lastCycle, ctx); }
+      live.push({ compId: part.compId, model });
+    }
+    for (const { compId, model } of live) { // every receive of the step is done: take never runs inside one
+      const st = this.replyState.get(compId) ?? { mode: 'receive-only' as const, delivered: 0, cut: 0, truncated: 0, handed: 0, refused: 0 };
+      this.replyState.set(compId, st);
+      const t = model.take(nowCycle, UART_RX_PUSH_MAX_BYTES);
+      if (!t || !t.bytes.length) continue;
+      let bytes = t.bytes;
+      if (bytes.length > UART_RX_PUSH_MAX_BYTES) { st.truncated += bytes.length - UART_RX_PUSH_MAX_BYTES; bytes = bytes.subarray(0, UART_RX_PUSH_MAX_BYTES); }
+      if (!(t.baud > 0) || !Number.isFinite(t.baud)) { st.refused += bytes.length; continue; } // a part that names no baud has nothing to send at
+      if (send(compId, Array.from(bytes), t.baud)) { st.handed += bytes.length; st.mode = 'hook'; } else st.refused += bytes.length;
+    }
+  }
+
+  private propsById(compId: string): Record<string, unknown> {
+    const comp = (this.recProject ?? this.synced.values().next().value?.project)?.components.find((c: { id: string }) => c.id === compId);
+    return (comp?.props ?? {}) as Record<string, unknown>;
+  }
+
   /** Reply path state for one part: which mode it ran in last, bytes the engine accepted, bytes waiting, loss the part reports. */
-  replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number; cut: number; truncated: number } {
+  replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number; cut: number; truncated: number; handed: number; refused: number } {
     const st = this.replyState.get(compId);
     const pending = (this.outbox.get(compId) ?? []).reduce((n, s) => n + s.bytes.length, 0);
-    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: (this.carriedLost.get(compId) ?? 0) + (this.models.get(compId)?.lost() ?? 0), cut: st?.cut ?? 0, truncated: st?.truncated ?? 0 };
+    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: (this.carriedLost.get(compId) ?? 0) + (this.models.get(compId)?.lost() ?? 0), cut: st?.cut ?? 0, truncated: st?.truncated ?? 0, handed: st?.handed ?? 0, refused: st?.refused ?? 0 };
   }
 
   private stream(boardId: string): { edges: UartPadEdge[]; dropped: number } {
@@ -365,7 +419,7 @@ export class UartPadRouter {
     return out;
   }
 
-  clear(): void { this.models.clear(); this.carriedLost.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
+  clear(): void { this.models.clear(); this.recCtx.clear(); this.carriedLost.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
 }
 
 /** The bauds a part is documented to run at: its `baud` prop when it has one, else the numbers in its catalog `Baud`
@@ -386,7 +440,7 @@ export function uartPartBauds(project: TcsProject, compId: string, custom: { com
 export const baudMatches = (actual: number, wanted: number): boolean => actual > 0 && Math.abs(actual - wanted) * 100 <= wanted * 3;
 
 /** One part's side of the record path: the bytes it received, the baud(s) they were sent at, the UART port. */
-export interface UartRecordDelivery { link: UartLink; bytes: number[]; bauds: number[]; port: number }
+export interface UartRecordDelivery { link: UartLink; bytes: number[]; bauds: number[]; port: number; /** Cycle (ref ticks) of the last record delivered to this part. */ lastCycle: number }
 /** Bytes a part did NOT get because the firmware sent at a baud the part does not run at (or none was configured). */
 export interface UartRecordRefusal { link: UartLink; count: number; sent: number[]; expected: number[] }
 export interface UartRecordRouting {
@@ -433,8 +487,8 @@ export function routeUartTxRecords(
         const want = opts.partBauds?.(link.compId) ?? null;
         if (want && !want.some((w) => baudMatches(r.baud, w))) { bump(miss, link, r.baud, want); continue; }
         let d = byComp.get(link.compId);
-        if (!d) { d = { link, bytes: [], bauds: [], port: r.port }; byComp.set(link.compId, d); }
-        d.bytes.push(r.byte);
+        if (!d) { d = { link, bytes: [], bauds: [], port: r.port, lastCycle: r.cycle }; byComp.set(link.compId, d); }
+        d.bytes.push(r.byte); d.lastCycle = r.cycle;
         if (!d.bauds.includes(r.baud)) d.bauds.push(r.baud);
       }
     }

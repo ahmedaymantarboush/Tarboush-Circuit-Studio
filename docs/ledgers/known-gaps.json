@@ -1692,7 +1692,7 @@
     {
       "id": "dfplayer-play-without-track-still-acks",
       "area": "simulation",
-      "summary": "The DFPlayer Mini model answers command 0x0d (play) with an acknowledgement even when no track has been selected, and nothing plays. The model is a frame-level generic model, so what a real module does in that state (error frame or silence) is not asserted. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
+      "summary": "The DFPlayer Mini model answers command 0x0d (play) with an acknowledgement even when no track has been selected, and nothing plays. The model is a frame-level generic model, so what a real module does in that state (error frame or silence) is not asserted. Linux, source read; Windows, macOS, real hardware UNVERIFIED. Since the review round 4 fix, play track 0 (command 0x03, parameter 0) is rejected with no ACK; this row is only about command 0x0d (play) with no track selected, where the model still ACKs because the datasheet behaviour has not been read.",
       "severity": "low",
       "status": "open",
       "owner": "Sim",
