@@ -4,6 +4,8 @@
 //  2: quad reads with the wrong and the right dummy count (0x0b, 0xeb, 0x03), the dummy length register read back as a control
 //  3: a word written through the cache window, read through SPI1 at once, no cache operation in between
 //  4: the cache window with an MMU entry and no SPI1 traffic at all
+//  5: the REAL quad driver's order (ESP-IDF v5.5.4 ap_quad.c): 0xF5, a data write/read check, THEN 0x66 0x99 0x35
+//  6: the REAL octal driver's order (octal.c): MR0 write 0xC0C0, write/read check 0x8080/0x0000, THEN MR2 read 0x4040
 #ifndef SCEN
 #define SCEN 1
 #endif
@@ -68,6 +70,18 @@ void main(void) {
   MMU_TABLE = 0x8000u;
   *(volatile unsigned int *)0x3C000400u = 0xcafe0001u;
   tag("window_rd_no_spi1"); word_out(*(volatile unsigned int *)0x3C000400u);
+#elif SCEN == 5
+  xfer(0xf5, 8, 0, 0, 0, 0, 0, 0);
+  xfer(0x02, 8, 0, 24, 0, 0, 4, 0x5a6b7c8du);            tag("check_wr_02"); put('\n');
+  xfer(0x03, 8, 0, 24, 0, 4, 0, 0);                      tag("check_rd_03"); bytes_out(4);
+  xfer(0x66, 8, 0, 0, 0, 0, 0, 0); xfer(0x99, 8, 0, 0, 0, 0, 0, 0); xfer(0x35, 8, 0, 0, 0, 0, 0, 0);
+  xfer(0x38, 8, 0x100, 24, 0, 0, 4, 0x11223344u);        tag("after_init_wr_38"); put('\n');
+  xfer(0xeb, 8, 0x100, 32, 6, 4, 0, 0);                  tag("after_init_rd_eb"); bytes_out(4);
+#elif SCEN == 6
+  xfer(0xc0c0, 16, 0, 32, 0, 0, 2, 0x0028u);             tag("mr0_write"); put('\n');
+  xfer(0x8080, 16, 0, 32, 0, 0, 4, 0x5a6b7c8du);         tag("check_wr_8080"); put('\n');
+  xfer(0x0000, 16, 0, 32, 0, 4, 0, 0);                   tag("check_rd_0000"); bytes_out(4);
+  xfer(0x4040, 16, 2, 32, 0, 2, 0, 0);                   tag("mr2_read"); bytes_out(2);
 #endif
   tag("done"); put('\n');
   for (;;) { }
