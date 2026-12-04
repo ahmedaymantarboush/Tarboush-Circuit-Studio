@@ -4,6 +4,12 @@ Track: brief 1 (S3 clock), branch `p0/velxio-idea-1`. Spec-derived only: ESP32-S
 (system/clock chapters), and ESP-IDF `components/esp32s3/Kconfig` (prompt "CPU frequency": 80, 160 or 240 MHz,
 default 160; the 40 MHz entry is the FPGA build). No code or numbers from any other simulator.
 
+> Current state (checked against `src/simulation/guestClock.ts` on 2026-12-04): the app default for an S3 board is
+> `S3_CPU_FREQ_DEFAULT_MHZ`, which equals `S3_ENGINE_CPU_MHZ` = 240 MHz, the rate the pinned engine executes. 160 MHz is
+> the ESP-IDF default (`S3_IDF_DEFAULT_CPU_MHZ`) and stays a chip fact, and 80 and 160 are in the choice list but not
+> executable on the engine. Every "default 160" and "160 default" line below, and the "saved projects" paragraph,
+> describes the earlier state and is out of date on that point; the audit table is kept as history.
+
 ## The rule
 
 Each ESP32-S3 board has ONE configured guest CPU frequency. It defaults to 160 MHz (the default ESP-IDF
