@@ -426,5 +426,41 @@ describe('console-edge fallback with a registered part model and a runner that h
       expect(() => priv.routeUartPads()).not.toThrow();
       expect(calls.filter((b) => !Array.isArray(b))).toEqual([]);
     } finally { unregisterUartPart('neo6m-gps'); }
+
+// ---- engine level: partUartTx visibility and the record noPad event (simulationEngine.ts) ----
+import { SimulationEngine } from '../simulation/simulationEngine';
+describe('SimulationEngine partUartTx and record events', () => {
+  const mk = (wires: TcsWire[]) => new SimulationEngine({
+    format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.ino', content: '' }] },
+    components: [{ id: 'gps', kind: 'neo6m-gps', x: 300, y: 0, props: {} }],
+    wires,
+  } as never);
+  const uartDetails = (e: SimulationEngine) => e.getProtocolEvents().filter((ev) => ev.bus === 'UART').map((ev) => ev.detail);
+  it('a part answer on a TX pin wired to no board pin is refused, visibly', () => {
+    const e = mk([w('1', ['b', 'RX'], ['gps', 'RX'])]);
+    expect(e.partUartTx('gps', [0x24], 9600)).toBe(false);
+    expect(uartDetails(e).some((d) => d.includes('nothing was delivered'))).toBe(true);
+  });
+  it('a part answer into a running runner with no UART hook is refused, visibly, naming patch 0007', () => {
+    const e = mk([w('1', ['b', 'RX'], ['gps', 'TX'])]);
+    (e as unknown as { runners: Map<string, unknown> }).runners.set('b', { family: 'esp32' }); // no pushUartRx: an old engine
+    expect(e.partUartTx('gps', [0x24], 9600)).toBe(false);
+    expect(uartDetails(e).some((d) => d.includes('no UART hook'))).toBe(true);
+  });
+  it('a part answer into a hook engine is accepted and logged', () => {
+    const e = mk([w('1', ['b', 'RX'], ['gps', 'TX'])]);
+    const pushed: unknown[] = [];
+    (e as unknown as { runners: Map<string, unknown> }).runners.set('b', { family: 'esp32', pushUartRx: (gpio: number, baud: number, bytes: number[]) => { pushed.push([gpio, baud, bytes]); return true; } });
+    expect(e.partUartTx('gps', [0x24, 0x47], 9600)).toBe(true);
+    expect(pushed).toEqual([[44, 9600, [0x24, 0x47]]]);
+    expect(uartDetails(e).some((d) => d.includes('2 bytes'))).toBe(true);
+  });
+  it('a firmware TX routed to no pin surfaces as a counted, visible event, not silence', () => {
+    const e = mk([w('1', ['b', 'RX'], ['gps', 'TX'])]);
+    (e as unknown as { runners: Map<string, unknown> }).runners.set('b', { family: 'esp32', takeUartTxRecords: () => [rec({ txPinsLo: 0, txPinsHi: 0 }), rec({ txPinsLo: 0, txPinsHi: 0 })] });
+    (e as unknown as { routeUartPads(): void }).routeUartPads();
+    expect(uartDetails(e).some((d) => d.includes('routed to no pin') && d.includes('2 byte'))).toBe(true);
   });
 });
