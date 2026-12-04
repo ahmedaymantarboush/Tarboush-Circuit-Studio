@@ -95,4 +95,27 @@ d('S3 PSRAM characterization: what the model answers today, with each claim\'s s
     const absent = await run(4, 0);
     expect(line(absent.text, 'window_rd_no_spi1'), 'negative control: with no PSRAM the window does not give the word back').not.toBe('0100feca');
   }, 60_000);
+
+  it('REAL QUAD DRIVER ORDER: the data write/read check before 0x66/0x99/0x35 raises two cause-6 notices on correct firmware (false positives). Source: the order is CONFIRMED from esp_psram_impl_ap_quad.c v5.5.4; that silicon refuses the early check is NOT stated by any source', async () => {
+    const r = await run(5);
+    console.log(`[measured, Linux] scenario 5\n${r.text}\ncauses ${JSON.stringify(r.causes)}`);
+    expect(r.text, 'the probe ran to the end').toContain('done');
+    expect(line(r.text, 'check_rd_03'), 'the check reads back the reference word 0x5a6b7c8d').toBe('8d7c6b5a');
+    expect(line(r.text, 'after_init_rd_eb'), 'the quad write/read after the init works (positive control)').toBe('44332211');
+    expect(r.faults.map((f) => ({ cause: f.cause, write: f.write })), 'one cause-6 for the check write and one for the check read, none after the init').toEqual([{ cause: 6, write: true }, { cause: 6, write: false }]);
+    const absent = await run(5, 0);
+    expect(line(absent.text, 'check_rd_03'), 'negative control: with no PSRAM the check reads 0xff, which is how the real driver says "not connected"').toBe('ffffffff');
+  }, 60_000);
+
+  it('REAL OCTAL DRIVER ORDER ON A 2 MB (QUAD) PART: the write/read check passes and only the MR2 read is refused (cause 4), so the driver cannot size the part. Source: the order is CONFIRMED from esp_psram_impl_octal.c v5.5.4; a real octal driver on a quad part failing its connected check is the source\'s own message, but what a quad part answers to octal words is UNKNOWN', async () => {
+    const r = await run(6, 2);
+    console.log(`[measured, Linux] scenario 6\n${r.text}\ncauses ${JSON.stringify(r.causes)}`);
+    expect(r.text, 'the probe ran to the end').toContain('done');
+    expect(line(r.text, 'check_rd_0000'), 'the octal check reads back 0x5a6b7c8d on a part that is 2 MB quad').toBe('8d7c6b5a');
+    expect(line(r.text, 'mr2_read'), 'the MR2 read is the 0xff model answer, so size comes out 0').toBe('ffff');
+    expect(r.faults.map((f) => ({ cause: f.cause, addr: f.addr })), 'cause 4 on the MR read, and the MR0 write before the check counts as init so no cause 6').toEqual([{ cause: 4, addr: 0x4040 }]);
+    const eight = await run(6, 8);
+    expect(line(eight.text, 'mr2_read'), 'positive control: on 8 MB the same MR2 read answers the density code').toBe('8b00');
+    expect(eight.causes).toEqual([]);
+  }, 60_000);
 });
