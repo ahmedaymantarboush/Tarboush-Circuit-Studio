@@ -49,7 +49,9 @@ describe('the PSRAM option says what it does', () => {
     const open = gaps().find((g) => g.id === 'psram-partially-modelled');
     expect(open, 'the modal points at a row that must exist').toBeTruthy();
     expect(open!.status).toBe('open');
-    expect(open!.summary).toMatch(/SPI peripheral/);
+    // patches 0006, 0009 and 0010 made the SPI1 command path partly modelled and the row's update (50c0a891) says so, so the
+    // phrase this asserted was the stale side; the row still names what is left, and /psramMb 0/ below still holds it to it
+    expect(open!.summary).toMatch(/SPI1 command path/);
     expect(open!.summary).toMatch(/psramMb 0/);
     expect(fs.existsSync(path.join(root, open!.evidence)), open!.evidence).toBe(true);
   });

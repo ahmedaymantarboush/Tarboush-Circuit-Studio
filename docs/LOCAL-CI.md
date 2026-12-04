@@ -9,6 +9,13 @@ There are no GitHub Actions in this repo. The same checks run locally with one c
 
 macOS: use Terminal. Windows: use PowerShell or Git Bash. Commands are identical.
 
+## A ledger row's wording is pinned by tests
+
+`docs/ledgers/known-gaps.json` is read by tests: a row's status, phrases in its summary and its evidence path are asserted under
+`src/__tests__`. Before landing a commit that touches that file, run `node scripts/check-ledgers.mjs` and every test file that names
+the row ids you changed (`grep -rl <row-id> src/__tests__`). A ledger rewrite that landed on a static-only stamp took unit-2 red on
+2026-12-04, because `sdkPsramClaim.test.ts` still asserted a phrase the rewrite had replaced.
+
 ## The gate needs the engine, Chrome and the toolchain
 
 `npm run gate` sets `ESP32SIM_REQUIRED=1`. Every engine-required test file then FAILS, instead of skipping, when something it needs
