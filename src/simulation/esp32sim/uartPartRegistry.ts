@@ -1,0 +1,26 @@
+// UART part models, registered by compKind (docs/notes/uart-part-interface.md). The router calls them; a part never pulls an inbox.
+// A part sends bytes by RETURNING them from take(): the router carries them to the engine only when the engine has the rx_push hook
+// (UartPadSource.pushUartRx). Without it a part is receive-only and nothing it queues is claimed delivered. Windows, macOS and real
+// hardware: UNVERIFIED.
+
+export interface UartPartContext { compId: string; boardId: string; refHz: number; baud: number; gpio: number }
+
+export interface UartPartModel {
+  /** Bytes the board sent, in drain order, and the engine cycle (ref ticks) of the last byte. */
+  receive(bytes: Uint8Array, lastByteCycle: number, ctx: UartPartContext): void;
+  /** What the part wants to transmit now, at most maxBytes. Called once per step AFTER receive, never from inside receive. */
+  take(nowCycle: number, maxBytes: number): { bytes: Uint8Array; baud: number } | null;
+  /** Loss the part itself knows about (its own queue). */
+  lost(): number;
+}
+
+export type UartPartFactory = (ctx: UartPartContext) => UartPartModel;
+
+const registry = new Map<string, UartPartFactory>();
+
+export function registerUartPart(compKind: string, make: UartPartFactory): void {
+  if (registry.has(compKind)) throw new Error(`UART part '${compKind}' is already registered`);
+  registry.set(compKind, make);
+}
+export function unregisterUartPart(compKind: string): void { registry.delete(compKind); }
+export function uartPartFactory(compKind: string): UartPartFactory | undefined { return registry.get(compKind); }

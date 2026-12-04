@@ -18,6 +18,7 @@ import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { buildNets } from '../devices/factory';
 import { decodeUartEdges, type UartPadEdge } from './uartPad';
 import { tupleFor } from './engineKinds';
+import { uartPartFactory, type UartPartModel } from './uartPartRegistry';
 
 /** The ESP-IDF console default. The engine models no UART, so the baud the firmware configured cannot be read back:
     this is what the worker frames console text at when the caller gives no other, and what the router decodes at. */
@@ -129,9 +130,15 @@ export interface UartPadSource {
   uartPad?(): { gpio: number; baud: number; hz: number } | null;
   takeUartPadEdges?(): UartPadEdge[];
   getDebugSnapshot?(): { cycles: number };
+  /** The engine's rx_push hook: feed bytes to the UART whose rx pad is `gpio`. Returns how many it accepted. ABSENT on an engine build
+      without the hook: then parts are receive-only and no reply is claimed (docs/notes/uart-part-interface.md section 2). */
+  pushUartRx?(gpio: number, baud: number, bytes: Uint8Array): number;
 }
 
-export interface UartPadDrain { gpio: number; baud: number; deliveries: UartDelivery[] }
+export interface UartReplyReport { compId: string; delivered: number; pending: number }
+export interface UartPadDrain { gpio: number; baud: number; deliveries: UartDelivery[]; replyPath: 'hook' | 'receive-only'; replies: UartReplyReport[] }
+/** Most reply bytes one part may have waiting for the engine. Past it the part's own take() is not called and its queue is its loss. */
+export const UART_PART_OUTBOX_MAX_BYTES = 64 * 1024;
 
 /**
  * One board's turn: sync the links for its pad, take the edges the runner collected, decode and deliver them.
@@ -145,7 +152,9 @@ export function drainBoardPad(router: UartPadRouter, project: TcsProject, boardI
   const edges = runner.takeUartPadEdges?.() ?? [];
   const now = runner.getDebugSnapshot?.()?.cycles;
   const deliveries = edges.length ? router.drain(boardId, edges, pad.hz, pad.baud, now) : [];
-  return { gpio: pad.gpio, baud: pad.baud, deliveries };
+  const push = typeof runner.pushUartRx === 'function' ? (g: number, b: number, bytes: Uint8Array) => runner.pushUartRx!(g, b, bytes) : undefined;
+  const replies = router.collectReplies(boardId, now ?? 0, pad.hz, pad.baud, pad.gpio, push);
+  return { gpio: pad.gpio, baud: pad.baud, deliveries, replyPath: push ? 'hook' : 'receive-only', replies };
 }
 
 /** Last edge after which the line is idle high for at least `gap` cycles: the only safe place to cut the stream. */
@@ -166,6 +175,9 @@ export class UartPadRouter {
   /** Pad edges of a frame that has not finished yet, per board: a frame can straddle two drains, and decoding half of one
       invents bytes. Only the part of the stream that has reached an idle-high gap is decoded. */
   private streams = new Map<string, { edges: UartPadEdge[]; dropped: number }>();
+  private models = new Map<string, UartPartModel>();
+  private outbox = new Map<string, { baud: number; bytes: number[] }[]>();
+  private replyState = new Map<string, { mode: 'hook' | 'receive-only'; delivered: number }>();
 
   constructor(private readonly opts: { powered?: (compId: string) => boolean } = {}) {}
 
@@ -211,11 +223,66 @@ export class UartPadRouter {
     const bytes = d.bytes.length > UART_LINK_MAX_BYTES_PER_DRAIN ? d.bytes.slice(0, UART_LINK_MAX_BYTES_PER_DRAIN) : d.bytes;
     const dropped = d.bytes.length - bytes.length;
     const out: UartDelivery[] = [];
+    const lastByteCycle = prefix[prefix.length - 1]?.cycle ?? nowCycle ?? 0;
     for (const link of live) {
       this.push(link, bytes);
+      this.model(link, hz, baud)?.receive(Uint8Array.from(bytes), lastByteCycle, { compId: link.compId, boardId, refHz: hz, baud, gpio: link.gpio });
       out.push({ link, bytes, dropped, framingErrors: d.framingErrors, parityErrors: d.parityErrors });
     }
     return out;
+  }
+
+  private model(link: UartLink, hz: number, baud: number): UartPartModel | undefined {
+    let m = this.models.get(link.compId);
+    if (m) return m;
+    const make = uartPartFactory(link.compKind);
+    if (!make) return undefined;
+    m = make({ compId: link.compId, boardId: link.boardId, refHz: hz, baud, gpio: link.gpio });
+    this.models.set(link.compId, m);
+    return m;
+  }
+
+  /**
+   * After a drain: ask each powered part with a model what it wants to send, and carry it to the engine. With no hook (`push`
+   * undefined) the part is receive-only: take() is NOT called and nothing is claimed delivered. With the hook, only the count the
+   * engine accepted is delivered; the rest waits in the part's outbox (bounded) for the next step.
+   */
+  collectReplies(boardId: string, nowCycle: number, hz: number, baud: number, gpio: number, push?: (gpio: number, baud: number, bytes: Uint8Array) => number): UartReplyReport[] {
+    const links = this.linksFor(boardId);
+    const live = this.opts.powered ? links.filter((l) => this.opts.powered!(l.compId)) : links;
+    const out: UartReplyReport[] = [];
+    for (const link of live) {
+      const st = this.replyState.get(link.compId) ?? { mode: 'receive-only' as const, delivered: 0 };
+      this.replyState.set(link.compId, st);
+      st.mode = push ? 'hook' : 'receive-only';
+      const m = this.model(link, hz, baud);
+      if (!m || !push) continue;
+      const box = this.outbox.get(link.compId) ?? [];
+      this.outbox.set(link.compId, box);
+      const queued = () => box.reduce((n, s) => n + s.bytes.length, 0);
+      const room = UART_PART_OUTBOX_MAX_BYTES - queued();
+      if (room > 0) {
+        const t = m.take(nowCycle, room);
+        if (t && t.bytes.length) box.push({ baud: t.baud, bytes: Array.from(t.bytes.length > room ? t.bytes.subarray(0, room) : t.bytes) });
+      }
+      while (box.length) {
+        const seg = box[0];
+        const n = Math.max(0, Math.min(seg.bytes.length, Math.floor(push(gpio, seg.baud, Uint8Array.from(seg.bytes)))));
+        st.delivered += n;
+        seg.bytes = seg.bytes.slice(n);
+        if (seg.bytes.length) break;
+        box.shift();
+      }
+      out.push({ compId: link.compId, delivered: st.delivered, pending: queued() });
+    }
+    return out;
+  }
+
+  /** Reply path state for one part: which mode it ran in last, bytes the engine accepted, bytes waiting, loss the part reports. */
+  replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number } {
+    const st = this.replyState.get(compId);
+    const pending = (this.outbox.get(compId) ?? []).reduce((n, s) => n + s.bytes.length, 0);
+    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: this.models.get(compId)?.lost() ?? 0 };
   }
 
   private stream(boardId: string): { edges: UartPadEdge[]; dropped: number } {
@@ -254,5 +321,5 @@ export class UartPadRouter {
     return out;
   }
 
-  clear(): void { this.links.clear(); this.synced.clear(); this.boxes.clear(); this.streams.clear(); }
+  clear(): void { this.models.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.boxes.clear(); this.streams.clear(); }
 }
