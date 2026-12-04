@@ -70,8 +70,16 @@ talks to the app's own loopback bridge with the pinned engine, the verified S3 R
    still selected and not disabled, so opening the panel never rewrites the project), `240 MHz`.
 
 3. Setting the project to 240 MHz and applying removes the clock error: the worker reaches its ready state. The next
-   stop is a different one, tracked as `esp32sim-first-advance-over-advance-timeout`: the first advance trips the
-   runner's 2000 ms timer and the dock shows "The ESP32 worker is unresponsive", so no ESP_LOG line arrives yet.
+   stop is a different one, tracked as `esp32sim-first-advance-over-advance-timeout`: the first advance took 2546 to
+   2718 ms (four runs), over the runner's 2000 ms timer, and the dock showed "The ESP32 worker is unresponsive".
+
+## First-advance cost (node over workerCore, real engine and ROM, same image, one core)
+
+wasm instantiate 87 to 98 ms, engine init 132 to 149 ms, first advance (100 ms of simulated time) 2546 to 2718 ms. The
+second advance of the same 100 ms took 47 to 49 ms and ten later ones 30 to 600 ms (display and encoder setup frames
+are the slow ones). So the first advance is a one-time cold start (ROM boot and JIT compile), not a slow engine per
+frame: steady state runs about 2x real time on one core. The worker was slow, not unresponsive, so the notice wording
+was wrong too. The fix gives only the first advance a 15 s budget and names the budget in the notice.
 
 A smaller merged image was tried first (`s3-valid-merged.bin`, 1 MiB) and the engine refused it: the app partition is
 not padded to the end of the file, so a valid image has to carry the full flash size.

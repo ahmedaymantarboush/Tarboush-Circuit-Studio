@@ -38,6 +38,22 @@ describe('worker watchdog', () => {
     t.advanceTime(501);
     expect(t.terminated()).toBe(1); expect(t.r.error()?.message).toMatch(/unresponsive/i);
   });
+  // Measured on the real engine (docs/notes/s3-clock-mismatch.md): the FIRST advance of a real S3 image takes about 2.6 s on a cold
+  // engine, every later 100 ms advance 30 to 600 ms. The first one is a one-time cold start and gets its own, larger budget.
+  it('the first advance has a cold-start budget; a later advance keeps the short one', () => {
+    const t = rig();
+    t.from(READY); t.r.step(10); t.advanceTime(2700);
+    expect(t.terminated()).toBe(0); expect(t.r.error()).toBeNull();
+    t.from({ t: 'drives', seq: 1, drives: {}, cycles: 5, emuMs: 10, wallMs: 2700 });
+    t.r.step(10); t.advanceTime(2001);
+    expect(t.terminated()).toBe(1);
+  });
+  it('a first advance that never answers still stops the board, and the notice names the budget it waited', () => {
+    const t = rig({ firstAdvanceTimeoutMs: 8000 });
+    t.from(READY); t.r.step(10); t.advanceTime(7999); expect(t.terminated()).toBe(0);
+    t.advanceTime(2);
+    expect(t.terminated()).toBe(1); expect(t.r.error()?.message).toMatch(/did not answer an advance within 8000 ms/);
+  });
   it('an answer in time cancels the watchdog and a later step re-arms it', () => {
     const t = rig({ advanceTimeoutMs: 500 });
     t.from(READY); t.r.step(10);
