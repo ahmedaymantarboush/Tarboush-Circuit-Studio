@@ -3065,6 +3065,32 @@ function transpileMicroPythonToCLike(src: string): string {
         emit(`${fi[1]} = ${fi[2]}[${hid}];`);
         continue;
       }
+      // for i, v in enumerate(xs[, start]):  with two plain names and xs a plain name, a list literal or a tuple literal.
+      // The iterable is read once into a hidden name (python holds the object it was given, so a rebinding of xs in the body
+      // does not move the loop) and indexed by a hidden counter; the length is read at each step, as python's list iterator does.
+      // Every other enumerate shape keeps the loud note below.
+      const fe = /^for\s+([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s+in\s+enumerate\((.+)\)\s*:$/.exec(line);
+      if (fe) {
+        const eargs = pySplitTopLevel(fe[3]).map((a) => a.trim());
+        const startArg = eargs.length === 2 ? eargs[1].replace(/^start\s*=\s*/, '') : '0';
+        let src = eargs[0];
+        if (/^\(.*\)$/.test(src) && !src.startsWith('__list(') && pySplitTopLevel(src.slice(1, -1)).length > 1) src = `__list(${src.slice(1, -1)})`;
+        const plain = /^[A-Za-z_]\w*$/.test(src) || src.startsWith('__list(');
+        if (eargs.length >= 1 && eargs.length <= 2 && plain && !/\bfor\b/.test(pyBlankText(fe[3])) && fe[1] !== fe[2]) {
+          const hid = `__fi${forN++}`;
+          const tid = `__it${forN++}`;
+          const sid = `__st${forN++}`;
+          emit(`${sid} = ${startArg};`);
+          emit(`${tid} = ${src};`);
+          if (defDepth === 0) { modAssigned.add(fe[1]); modAssigned.add(fe[2]); }
+          emit(`for (int ${hid} = 0; ${hid} < len(${tid}); ${hid}++) {`);
+          indentStack.push(indent + 4);
+          frames.push(false);
+          emit(`${fe[1]} = ${hid} + ${sid};`);
+          emit(`${fe[2]} = ${tid}[${hid}];`);
+          continue;
+        }
+      }
       // for x in [list literal]: or for x in (tuple literal):  ->  the literal once into a hidden name, then iterate it by index
       // (python evaluates the iterable once, and the body sees each item; the tuple is read as a list of its items)
       const fl = /^for\s+([A-Za-z_]\w*)\s+in\s+(.+?)\s*:$/.exec(line);
