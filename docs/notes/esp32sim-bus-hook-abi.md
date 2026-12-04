@@ -76,7 +76,9 @@ esp32sim_uart_rx_push(e, pin u32, baud u32, ptr, len) -> u32
     is `pin`. A baud mismatch raises FRM_ERR on that UART (engine behaviour, kept: it is the
     honest answer a real mismatched wire gives). A pin no UART listens on drops the bytes and
     counts them.
-esp32sim_uart_drops(e) -> u64              packed counters: low 32 tx-record overflow, high 32 rx drops
+esp32sim_uart_drops(e, which u32) -> u32   cumulative counters: which 0 = tx-record overflow, 1 = rx
+    drops (unrouted pin or full queue). Two u32 reads, not one u64: an i64 return arrives over the JS
+    boundary as a BigInt and every counter consumer here is a u32.
 ```
 
 Bounds: TX buffer 65536 records (2 MiB; a 100 ms batch at 115200 baud is ~1150 bytes, so
