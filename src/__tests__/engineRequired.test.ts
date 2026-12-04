@@ -142,6 +142,16 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       "describeAllowedSkip(id)('x', () => {});",
     ];
     for (const src of bad) expect(allowedSkipUseProblems(`import { describeAllowedSkip } from './helpers/engineRequired';\n${src}`), src).not.toEqual([]);
+    // import forms: an alias or any other binding is refused, whatever else is imported with it
+    for (const imp of ["import { describeAllowedSkip as d } from './helpers/engineRequired';", "import { describeAllowedSkip as d, describe } from './helpers/engineRequired';", "import * as h from './helpers/engineRequired'; const d = h.describeAllowedSkip;",
+      "import { describe as describeAllowedSkip } from 'vitest';", "import describeAllowedSkip from './helpers/engineRequired';", "import { itEngine, describeAllowedSkip as skipper } from './helpers/engineRequired';"]) {
+      expect(allowedSkipUseProblems(`${imp}\ndescribeAllowedSkip('electronFuses')('x', () => {});`), imp).not.toEqual([]);
+    }
+    // a // inside a string or a regex literal must not hide the rest of the line
+    for (const src of ["const q = '//'; const d = describeAllowedSkip('electronFuses', false); d('x', () => {});", "const q = \"//\"; const d = describeAllowedSkip('electronFuses'); d('x', () => {});",
+      "const q = `//`; describeAllowedSkip('electronFuses', false)('x', () => {});", "const re = /a\\//; const d = describeAllowedSkip('electronFuses', false); d('x', () => {});"]) {
+      expect(allowedSkipUseProblems(`import { describeAllowedSkip } from './helpers/engineRequired';\n${src}`), src).not.toEqual([]);
+    }
     expect(allowedSkipUseProblems("import {\n  describeAllowedSkip,\n} from './helpers/engineRequired';\n// describeAllowedSkip('x', false) is discussed here\ndescribeAllowedSkip('electronFuses')('x', () => {});")).toEqual([]);
   });
   it('a half-installed gate machine FAILS, it does not skip: dependency present, platform right, a needed path missing, under REQUIRED', () => {
