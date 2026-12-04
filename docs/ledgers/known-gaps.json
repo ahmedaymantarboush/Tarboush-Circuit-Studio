@@ -1483,8 +1483,30 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "docs/notes/s3-psram-spi-path.md",
-      "nextStep": "Classic ESP32 adapter still answers silently for a read past the array (0) and a write past it (refused); give it notices. Notices are first occurrence only. Run a real IDF PSRAM init image when one can be built; read the pinned IDF v5.5.4 density table; decide whether the no-PSRAM and classic 0xff paths should raise a notice; replace the 0xff model answer with what silicon does once that is known.",
+      "nextStep": "Classic ESP32 adapter still answers silently for a read past the array (0) and a write past it (refused); give it notices. Notices are first occurrence only. decide whether the no-PSRAM and classic 0xff paths should raise a notice; replace the 0xff model answer with what silicon does once that is known. Two real-driver findings now have their own rows (psram-quad-driver-precheck-raises-false-cause-6, psram-octal-driver-on-2mb-passes-check-then-crashes). Slice 1 (patch 0009) makes it one mode per board; slice 2 (patch 0010) replaces cause 6 with one non-stopping window notice. The cause-6 statement in this summary is wrong on the quad driver path: see the first row. Whether the quad part refuses octal words, and whether the window may be refused before init, stay UNKNOWN until the quad datasheet or a hardware capture exists. The real IDF init image run and the pinned density table read are done.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "psram-quad-driver-precheck-raises-false-cause-6",
+      "area": "mcu-emulation",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-04",
+      "summary": "The real ESP-IDF v5.5.4 quad PSRAM driver, run on the engine, makes the model raise a false cause 6 notice (\"data command before init\") on correct firmware. On 8 MB and 2 MB quad parts the driver succeeds (initialized, full size) but the model prints 2 cause-6 notices per run; the script counts 4 false cause-6 notices over the runs where the driver succeeded. In the tested order the driver sends 0xF5, then a data write and read check (0x02, 0x03, reference data 0x5a6b7c8d), then the 0x66/0x99 reset and 0x35 quad enable. Data commands before 0x66/0x99/0x35 are what the real driver sends; no source says silicon refuses them. Measured on Linux with wasm sha256 b87e91ce2f55d9991d270d677a7e7d89ded3f443834775a0a73d13242321b777 and images built from ESP-IDF v5.5.4 (git hash 735507283d5b2f9fb363a1901172dbd9e847945d is MCU-reported and not recorded in the repo). Silicon, Windows, macOS UNVERIFIED.",
+      "evidence": "src/__tests__/psramCharacterization.test.ts",
+      "nextStep": "Evidence also in scripts/psram-real-image-run.ts (npm run xcheck:psram-idf, outside the gate; a skipped run is exit 2, never a pass). Engine patch 0010 (after 0009) removes the SPI1 cause 6 and gives one non-stopping notice only for a window access with no SPI1 init traffic. It ships only after the real images show 0 false notices (octal 8 MB, quad 8 MB, quad 2 MB) and the 0 MB abort still matches."
+    },
+    {
+      "id": "psram-octal-driver-on-2mb-passes-check-then-crashes",
+      "area": "mcu-emulation",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "added": "2026-12-04",
+      "summary": "Octal-mode ESP-IDF image on a 2 MB (quad) part: the model answers the octal write/read check, then the mode-register read is refused with cause 4 (0xff), the driver gets size 0, and the app dies with StoreProhibited (cause 1 at 0x3c230000). A real octal driver on a quad-only part is expected to stop at its own check (\"not connected, or wrong PSRAM line mode\", which the 0 MB image shows); the model fails later because it answers both command families. What a quad part does with octal words is UNKNOWN; the octal command table (APS6408L Rev 4.0 Sec 8.4) defines no quad opcodes. Linux only; Windows, macOS UNVERIFIED.",
+      "evidence": "src/__tests__/psramCharacterization.test.ts",
+      "nextStep": "Patch 0009 adds per-board psramMode (quad, octal, unspecified); a foreign-family command answers 0xff (a model answer) and raises a new stopping cause 8. Plan: docs/notes/s3-psram-abi-slice-plan.md."
     },
     {
       "id": "gate-ran-no-engine-cargo-tests",
