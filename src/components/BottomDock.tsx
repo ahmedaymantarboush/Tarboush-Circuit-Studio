@@ -414,6 +414,7 @@ export const BottomDock: React.FC<Props> = ({
                 <div key={ev.id} style={{ fontSize: 11, padding: '3px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <span className="chip" style={{ marginRight: 6 }}>{ev.bus}</span>
                   <b>{ev.summary}</b> <span style={{ color: 'var(--text-faint)' }}>({ev.timeMs}ms)</span>
+                  {ev.detail ? <div data-testid="protocol-event-detail" style={{ color: 'var(--text-muted)', marginTop: 2, wordBreak: 'break-word' }}>{ev.detail}</div> : null}
                 </div>
               ))}
             </div>
