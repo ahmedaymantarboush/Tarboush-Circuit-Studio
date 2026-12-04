@@ -1594,11 +1594,12 @@
       "area": "tooling",
       "summary": "The gate sets ESP32SIM_REQUIRED=1 so a missing engine fails a test file instead of skipping it (scripts/gate.mjs:15), but several engine-required test files gate themselves with a plain `describe.skip` and never read the flag: src/__tests__/esp32simWasm.test.ts, esp32simClassicSample.test.ts, esp32simS3Sample.test.ts, esp32simMergedBoot.test.ts, esp32simMergedImage.test.ts, esp32simN16R8Boot.test.ts, esp32simModuleAbi.test.ts, esp32simDebugOldWasm.test.ts, unmappedFaultClassic.test.ts, psramSpiInit.test.ts, esp32simUartPadWasm.test.ts, psramWindow.test.ts. On a host whose engine install is missing or stale the gate can report green while these never ran. Observed on 2026-12-04: a gate run on fcb2c6ca reported all four parts green with 60 unit-1 and 5 unit-2 skips because desktop/vendor/esp32sim carried 4 patches where the pin wants 6. unmappedFault.test.ts and esp32simClockRate.test.ts show the intended pattern (fail loudly under the flag). Browser-independent, Linux; other hosts UNVERIFIED.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "tooling",
-      "evidence": "scripts/esp32sim-lib.mjs",
+      "evidence": "src/__tests__/helpers/engineRequired.ts",
       "nextStep": "Make every engine-required file fail loudly under ESP32SIM_REQUIRED like unmappedFault.test.ts does, and add a gate check that no engine-required file can skip quietly. Then the skip count in a green gate is only files with a stated reason.",
-      "added": "2026-12-04"
+      "added": "2026-12-04",
+      "closedReason": "Fixed on develop in 5a89001389388ec41d59b11fb0b3fcf9a948937e: every engine-dependent test file fails under ESP32SIM_REQUIRED=1 through src/__tests__/helpers/engineRequired.ts, the gate builds the engine fixture from the esp32sim:fetch install (scripts/esp32sim-fixture.mjs) and stops naming the missing piece, and the only two files that may skip (esp32simDebugOldWasm, electronFuses) are on an explicit allowlist with reasons that a test guards. Gate on that exact sha: static, unit-1 5002 passed/3 skipped, unit-2 4755/0, engine 215/254/104/300. Linux only; Windows and macOS UNVERIFIED."
     }
   ]
 }
