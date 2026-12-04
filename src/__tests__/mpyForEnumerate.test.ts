@@ -173,6 +173,14 @@ const CASES: Array<{ name: string; src: string; out: string[] }> = [
   ]
  },
  {
+  "name": "start_after_iterable",
+  "src": "xs = [1, 2]\ndef f():\n    global xs\n    xs = [9]\n    return 0\nfor i, v in enumerate(xs, f()):\n    print(i, v)",
+  "out": [
+   "0 1",
+   "1 2"
+  ]
+ },
+ {
   "name": "name_is_index",
   "src": "xs = [7, 8]\nfor xs, y in enumerate(xs):\n    print(xs, y)",
   "out": [
@@ -190,6 +198,12 @@ const CASES: Array<{ name: string; src: string; out: string[] }> = [
  }
 ];
 const LOUD: Record<string, string> = {
+ "float_lit": "for i, v in enumerate([5, 6], 1.5):\n    print(i, v)",
+ "float_var": "k = 1.5\nfor i, v in enumerate([5, 6], k):\n    print(i, v)",
+ "float_expr": "k = 1\nfor i, v in enumerate([5, 6], k / 2):\n    print(i, v)",
+ "float_call": "for i, v in enumerate([5, 6], float(2)):\n    print(i, v)",
+ "float_var_product": "k = 2 * 0.75\nfor i, v in enumerate([5, 6], k):\n    print(i, v)",
+ "float_from_function": "def g():\n    return 1.5\nfor i, v in enumerate([5, 6], g()):\n    print(i, v)",
  "index_is_item": "for a, a in enumerate([5, 6]):\n    print(a)",
  "tuple_name": "t = (5, 6)\nfor i, c in enumerate(t):\n    print(i, c)",
  "range_name": "r = range(3)\nfor i, c in enumerate(r):\n    print(i, c)",
