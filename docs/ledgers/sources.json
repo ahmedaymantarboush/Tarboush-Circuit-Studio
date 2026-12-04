@@ -2889,7 +2889,7 @@
       "licence": "Apache-2.0",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Opened 2026-12-04, tag v5.5.4. Read for the ORDER of the S3 octal init in esp_psram_impl_enable: pins, CS timing, ECC, slow MSPI mode, MR0 read-modify-write (0x4040 read, 0xC0C0 write; latency type, read latency, drive strength), a write/read check of ref data 0x5a6b7c8d with 0x8080/0x0000, MR reads, vendor id (0x0d AP or 0x1a UnilC), density from MR2 (1/3/5/7 = 4/8/16/32 MB), timing tuning, SPI0 phase config. No reset command in this path. File header: SPDX Apache-2.0. Referenced not copied; no code taken."
+      "notes": "Opened 2026-12-04, tag v5.5.4. Read for the ORDER of the S3 octal init in esp_psram_impl_enable: pins, CS timing, ECC, slow MSPI mode, MR0 read-modify-write (0x4040 read, 0xC0C0 write; latency type, read latency, drive strength), a write/read check of ref data 0x5a6b7c8d with 0x8080/0x0000, MR reads, vendor id (0x0d AP or 0x1a UnilC), density from MR2 (1/3/5/7/6 = 4/8/16/32/64 MB, else 0), timing tuning, SPI0 phase config. No reset command in this path. File header: SPDX Apache-2.0. Referenced not copied; no code taken."
     },
     {
       "name": "ESP-IDF v5.5.4 esp_psram AP quad driver (device/esp_psram_impl_ap_quad.c and esp_quad_psram_defs_ap.h)",
@@ -2897,7 +2897,7 @@
       "licence": "Apache-2.0",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Opened 2026-12-04, tag v5.5.4. device/CMakeLists.txt builds this for S3 quad (not esp32/esp32s2). Read for the ORDER in esp_psram_impl_enable: 0xF5 exit QPI in SPI mode, write/read check (ref data 0x5a6b7c8d, fail = not connected or wrong line mode), 0x9F read ID (KGD must be 0x5d; size from EID bits 47:45: 0=2MB, 1=4MB, 2=8MB), 0x66+0x99 reset, 0x35 enter QPI, page size, tuning, SPI0 phases (QPI, write 0x38, read 0xEB, 6 dummy). Opcode values from esp_quad_psram_defs_ap.h (same URL path, device/). Referenced not copied; no code taken."
+      "notes": "Opened 2026-12-04, tag v5.5.4. device/CMakeLists.txt builds this for S3 quad (not esp32/esp32s2). Read for the ORDER in esp_psram_impl_enable: 0xF5 exit QPI in SPI mode, write/read check (ref data 0x5a6b7c8d; a failed check is the hard failure: not connected or wrong line mode, ESP_ERR_NOT_SUPPORTED), 0x9F read ID (KGD 0x5d is the expected value; a bad ID is retried once and then only warns 'PSRAM ID read error ... fallback to use default driver pattern', it is not a hard failure; size from EID bits 47:45: 0=2MB, 1=4MB, 2=8MB), 0x66+0x99 reset, 0x35 enter QPI, page size, tuning, SPI0 phases (QPI, write 0x38, read 0xEB, 6 dummy). Opcode values from esp_quad_psram_defs_ap.h (same URL path, device/). Referenced not copied; no code taken."
     },
     {
       "name": "ESP-IDF v5.5.4 esp_psram system layer (system_layer/esp_psram.c)",
@@ -2905,7 +2905,7 @@
       "licence": "Apache-2.0",
       "use": "idea-reference-only",
       "allowedInRepo": false,
-      "notes": "Opened 2026-12-04, tag v5.5.4. Read for the ordering in s_psram_chip_init and the mapping code: esp_psram_impl_enable() must succeed (is_chip_initialised) before mmu_hal_map_region to MMU_TARGET_PSRAM0 and cache_ll_l1_enable_bus; esp_psram_init and esp_psram_extram_test return an error when the chip is not initialised. Referenced not copied; no code taken."
+      "notes": "Opened 2026-12-04, tag v5.5.4. Read for the ordering in s_psram_chip_init and the mapping code: esp_psram_impl_enable() must succeed (is_chip_initialised) before mmu_hal_map_region to MMU_TARGET_PSRAM0 and cache_ll_l1_enable_bus; esp_psram_init runs the chip init first and returns its error. esp_psram_get_effective_mapped_size and esp_psram_get_heap_size_to_protect return 0 when the chip is not initialised. esp_psram_extram_test has NO initialised check (it tests the mapped regions). Referenced not copied; no code taken."
     },
     {
       "name": "ESP-IDF v5.5.4 esp_psram build and Kconfig selection (CMakeLists.txt, esp32s3/Kconfig.spiram)",
@@ -2937,7 +2937,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Opened 2026-12-04. UNOFFICIAL MIRROR: the official Espressif URL (documentation.espressif.com/esp-psram64_esp-psram64h_datasheet_en.pdf, and the old espressif.com/sites/default/files/documentation path) returned a JavaScript page, not the PDF, via fetch and curl. Mirror file sha256 88b9a9535c699a97dc8c6fd123cb58829c39812dbdd641067d4ed9988602a011, document says Version 1.0, 2018.06; whether it matches the current official revision is UNKNOWN. Every claim taken from it is mirror-sourced: section 3 power-up (150 us plus a user-issued reset, then ready); section 5.3 device powers up in SPI mode; section 5.4 truth table (in SPI mode 03h, 0Bh, EBh, 02h, 38h work; wait cycles 03h 0, 0Bh 8, EBh 6; 35h only in SPI mode, F5h only in QPI mode; 66h then 99h reset, any other command after 66h abandons the reset); section 8 reset returns the device to SPI mode. Referenced not copied."
+      "notes": "Opened 2026-12-04. UNOFFICIAL MIRROR: the official Espressif URL (documentation.espressif.com/esp-psram64_esp-psram64h_datasheet_en.pdf, and the old espressif.com/sites/default/files/documentation path) did not return the PDF (the author saw a JavaScript page via fetch and curl; Security saw a 404 or restricted page). Mirror file sha256 88b9a9535c699a97dc8c6fd123cb58829c39812dbdd641067d4ed9988602a011, document says Version 1.0, 2018.06; whether it matches the current official revision is UNKNOWN. Every claim taken from it is mirror-sourced: section 3 power-up (150 us plus a user-issued reset, then ready); section 5.3 device powers up in SPI mode; section 5.4 truth table (in SPI mode 03h, 0Bh, EBh, 02h, 38h work; wait cycles 03h 0, 0Bh 8, EBh 6; 35h only in SPI mode, F5h only in QPI mode; 66h then 99h reset, any other command after 66h abandons the reset); section 8 reset returns the device to SPI mode. Referenced not copied."
     }
   ]
 }
