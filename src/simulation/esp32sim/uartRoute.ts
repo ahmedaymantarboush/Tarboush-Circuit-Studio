@@ -170,6 +170,8 @@ function lastIdleIndex(edges: UartPadEdge[], gap: number, nowCycle?: number): nu
 }
 
 interface ReplyState { mode: 'hook' | 'receive-only'; delivered: number; cut: number; truncated: number; handed: number; refused: number; faulted: number; rxDropped: number; otherBoard: number }
+/** A number a part reports (queued, lost): a part that throws or answers nonsense counts as 0, it never takes the engine down. */
+const safeCount = (f: () => number | undefined): number => { try { const v = f(); return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0; } catch { return 0; } };
 const blankReplyState = (): ReplyState => ({ mode: 'receive-only', delivered: 0, cut: 0, truncated: 0, handed: 0, refused: 0, faulted: 0, rxDropped: 0, otherBoard: 0 });
 /** Most bytes one part is handed per step on the record path. The rest is counted as dropped: a flooding firmware cannot stall a step. */
 export const UART_PART_RECEIVE_STEP_MAX_BYTES = 16 * 1024;
@@ -287,9 +289,9 @@ export class UartPadRouter {
   private cutPart(compId: string): void {
     const box = this.outbox.get(compId);
     const gone = this.models.get(compId);
-    const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0) + (gone?.queued?.() ?? 0);
+    const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0) + safeCount(() => gone?.queued?.());
     if (cutBytes) { const st = this.replyState.get(compId); if (st) st.cut += cutBytes; }
-    if (gone) this.carriedLost.set(compId, (this.carriedLost.get(compId) ?? 0) + gone.lost());
+    if (gone) this.carriedLost.set(compId, (this.carriedLost.get(compId) ?? 0) + safeCount(() => gone.lost()));
     this.outbox.delete(compId); this.models.delete(compId); this.recCtx.delete(compId); this.quarantined.delete(compId);
   }
 
@@ -342,12 +344,20 @@ export class UartPadRouter {
    */
   driveRecordParts(
     project: TcsProject, boardId: string, nowCycle: number, hz: number,
-    parts: { compId: string; kind: string; gpio: number; baud: number; attached: boolean }[],
+    parts: { compId: string; kind: string; gpio: number; baud: number; attached: boolean; targetBoards: string[] }[],
     deliveries: UartRecordDelivery[],
     send: (compId: string, bytes: number[], baud: number) => boolean,
     report: (compId: string, kind: 'fault' | 'rxcap' | 'otherboard', detail: string) => void = () => {},
+    boardLive: (boardId: string) => boolean = () => true,
   ): void {
     this.recProject = project;
+    // Ownership is re-derived every pass: a part whose owner board is gone, or whose wiring no longer reaches that board (rewired at
+    // runtime), is released (held bytes counted as cut, loss carried) so the board that now drives it takes it over with a fresh model.
+    for (const part of parts) {
+      const owner = this.recCtx.get(part.compId)?.boardId;
+      if (owner === undefined) continue;
+      if (!boardLive(owner) || !(part.targetBoards.includes(owner) || this.freshLink(project, owner, part.compId))) this.cutPart(part.compId);
+    }
     const byComp = new Map(deliveries.map((d) => [d.link.compId, d]));
     const stateOf = (id: string) => { let st = this.replyState.get(id); if (!st) { st = blankReplyState(); this.replyState.set(id, st); } return st; };
     // A model that throws is quarantined: its loss is kept, the model is dropped, and it is not driven again until it is powered on
@@ -355,7 +365,7 @@ export class UartPadRouter {
     const fault = (compId: string, site: string, err: unknown) => {
       const st = stateOf(compId); st.faulted++;
       const gone = this.models.get(compId);
-      if (gone) { try { this.carriedLost.set(compId, (this.carriedLost.get(compId) ?? 0) + gone.lost()); } catch { /* a model that cannot report its loss */ } }
+      if (gone) this.carriedLost.set(compId, (this.carriedLost.get(compId) ?? 0) + safeCount(() => gone.lost())); // a model that cannot report its loss counts 0
       this.models.delete(compId); this.recCtx.delete(compId); this.quarantined.add(compId);
       report(compId, 'fault', `${compId} threw in ${site}: ${String((err as Error)?.message ?? err).slice(0, 160)}. The part is stopped until it is powered on again; the simulation went on.`);
     };
@@ -404,6 +414,12 @@ export class UartPadRouter {
     }
   }
 
+  /** A link to this part on a pad of this board that was built from the CURRENT project (a stale link is not evidence). */
+  private freshLink(project: TcsProject, boardId: string, compId: string): boolean {
+    for (const [key, v] of this.synced) if (key.startsWith(`${boardId}:`) && v.project === project && this.links.get(key)?.some((l) => l.compId === compId)) return true;
+    return false;
+  }
+
   private propsById(compId: string): Record<string, unknown> {
     const comp = (this.recProject ?? this.synced.values().next().value?.project)?.components.find((c: { id: string }) => c.id === compId);
     return (comp?.props ?? {}) as Record<string, unknown>;
@@ -413,7 +429,7 @@ export class UartPadRouter {
   replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number; cut: number; truncated: number; handed: number; refused: number; faulted: number; rxDropped: number; otherBoard: number } {
     const st = this.replyState.get(compId);
     const pending = (this.outbox.get(compId) ?? []).reduce((n, s) => n + s.bytes.length, 0);
-    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: (this.carriedLost.get(compId) ?? 0) + (this.models.get(compId)?.lost() ?? 0), cut: st?.cut ?? 0, truncated: st?.truncated ?? 0, handed: st?.handed ?? 0, refused: st?.refused ?? 0, faulted: st?.faulted ?? 0, rxDropped: st?.rxDropped ?? 0, otherBoard: st?.otherBoard ?? 0 };
+    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: (this.carriedLost.get(compId) ?? 0) + safeCount(() => this.models.get(compId)?.lost()), cut: st?.cut ?? 0, truncated: st?.truncated ?? 0, handed: st?.handed ?? 0, refused: st?.refused ?? 0, faulted: st?.faulted ?? 0, rxDropped: st?.rxDropped ?? 0, otherBoard: st?.otherBoard ?? 0 };
   }
 
   private stream(boardId: string): { edges: UartPadEdge[]; dropped: number } {

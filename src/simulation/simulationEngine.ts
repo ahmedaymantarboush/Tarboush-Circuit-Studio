@@ -148,6 +148,7 @@ export class SimulationEngine {
 
   private initRunners(): void {
     this.runners.clear();
+    this.uartRouter.clear(); // new engines count their own cycles from zero: part models, queues and ownership of the old ones are meaningless
     this.shiftRegs.clear();
     this.cd4017s.clear();
     this.driveLevels.clear();
@@ -745,10 +746,11 @@ export class SimulationEngine {
     if (!(hz > 0) || typeof cycles !== 'number') { this.uartNote(boardId, `${boardId}:noclock`, `${boardId} UART parts not driven`, `The engine reports no guest clock or cycle count, so part models cannot be given ref ticks: they are not driven (no reply is claimed).`); return; }
     const parts = comps.map((c) => {
       const targets = this.partTargets(c.id).filter((t) => t.boardId === boardId);
-      return { compId: c.id, kind: c.kind, gpio: targets[0]?.gpio ?? -1, baud: uartPartBauds(this.project, c.id, { components: this.customComponents })?.[0] ?? 9600, attached: targets.length > 0 };
+      return { compId: c.id, kind: c.kind, gpio: targets[0]?.gpio ?? -1, baud: uartPartBauds(this.project, c.id, { components: this.customComponents })?.[0] ?? 9600, attached: targets.length > 0, targetBoards: this.partTargets(c.id).map((t) => t.boardId) };
     });
     this.uartRouter.driveRecordParts(this.project, boardId, cycles, hz, parts, routed.deliveries, (id, bytes, baud) => this.partUartTx(id, bytes, baud),
-      (id, kind, detail) => this.uartNote(boardId, `${id}:${kind}`, `${id} UART part ${kind === 'fault' ? 'stopped' : kind === 'rxcap' ? 'input capped' : 'on another board'}`, detail));
+      (id, kind, detail) => this.uartNote(boardId, `${id}:${kind}`, `${id} UART part ${kind === 'fault' ? 'stopped' : kind === 'rxcap' ? 'input capped' : 'on another board'}`, detail),
+      (id) => this.runners.has(id));
   }
 
   private pushUartEvent(boardId: string, summary: string, detail: string): void {

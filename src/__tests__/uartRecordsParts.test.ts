@@ -33,7 +33,7 @@ function fake(state: { records: UartTxRecord[]; cycles: number; hook?: boolean; 
   if (state.hook !== false) runner.pushUartRx = (gpio: number, baud: number, bytes: number[], cb?: (a: number | null | 'unconfirmed') => void) => { pushes.push({ gpio, baud, bytes: [...bytes] }); cb?.(state.accept ? state.accept(bytes.length) : bytes.length); return true; };
   return { runner, pushes };
 }
-interface Spy { throwOn?: 'receive' | 'take'; ctxs: UartPartContext[]; received: { bytes: number[]; cycle: number; baud: number }[]; takes: { now: number; max: number }[]; model: UartPartModel; script: { out: number[]; baud: number } | null; queued: number }
+interface Spy { throwOn?: 'receive' | 'take'; lostN?: number; boomReport?: boolean; ctxs: UartPartContext[]; received: { bytes: number[]; cycle: number; baud: number }[]; takes: { now: number; max: number }[]; model: UartPartModel; script: { out: number[]; baud: number } | null; queued: number }
 function withSpy<T>(fn: (made: Spy[]) => T, kind = 'neo6m-gps', made: Spy[] = []): T {
   const original = uartPartFactory(kind)!;
   unregisterUartPart(kind);
@@ -42,7 +42,7 @@ function withSpy<T>(fn: (made: Spy[]) => T, kind = 'neo6m-gps', made: Spy[] = []
     s.model = {
       receive: (bytes, cycle, c) => { if (s.throwOn === 'receive') throw new Error('boom in receive'); s.received.push({ bytes: [...bytes], cycle, baud: c.baud }); s.queued += bytes.length; },
       take: (now, max) => { s.takes.push({ now, max }); if (s.throwOn === 'take') throw new Error('boom in take'); if (!s.script) return null; const o = s.script; s.script = null; return { bytes: Uint8Array.from(o.out), baud: o.baud }; },
-      lost: () => 0, queued: () => s.queued,
+      lost: () => { if (s.boomReport) throw new Error('boom in lost'); return s.lostN ?? 0; }, queued: () => { if (s.boomReport) throw new Error('boom in queued'); return s.queued; },
     };
     made.push(s); return s.model;
   });
@@ -128,13 +128,14 @@ describe('records path drives the part models', () => {
   }));
 });
 
-const mk2 = (extra: Partial<{ boards: unknown[]; components: unknown[]; wires: TcsWire[] }> = {}) => new SimulationEngine({
+const proj2 = (extra: Partial<{ boards: unknown[]; components: unknown[]; wires: TcsWire[] }> = {}) => ({
   format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
   boards: extra.boards ?? [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
   fileGroups: { g: [{ name: 'main.ino', content: '' }] },
   components: extra.components ?? [{ id: 'gps', kind: 'neo6m-gps', x: 300, y: 0, props: {} }, { id: 'gsm', kind: 'sim800l-gsm', x: 300, y: 200, props: {} }],
   wires: extra.wires ?? [w('1', ['b', 'TX'], ['gps', 'RX']), w('2', ['gps', 'TX'], ['b', 'RX']), w('3', ['b', 'TX'], ['gsm', 'RXD']), w('4', ['gsm', 'TXD'], ['b', 'RX'])],
 } as never);
+const mk2 = (extra: Partial<{ boards: unknown[]; components: unknown[]; wires: TcsWire[] }> = {}) => new SimulationEngine(proj2(extra) as never);
 
 describe('review: a faulting part, a flood, two boards', () => {
   for (const site of ['receive', 'take'] as const) {
@@ -181,4 +182,70 @@ describe('review: a faulting part, a flood, two boards', () => {
     priv(e).routeUartPads(); s2.records = []; s1.cycles = 6; s2.cycles = 11; priv(e).routeUartPads(); s1.cycles = 7; s2.cycles = 12; priv(e).routeUartPads();
     expect(made.length).toBe(1); expect(made[0].takes.map((t) => t.now)).toEqual([10, 11, 12]); expect(made[0].ctxs[0].boardId).toBe('b2');
   }));
+});
+
+const B2 = [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }, { id: 'b2', boardKind: 'esp32-s3', x: 0, y: 400, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }];
+const gpsOn = (board: string) => [{ id: 'gps', kind: 'neo6m-gps', x: 300, y: 0, props: {} }].length ? { components: [{ id: 'gps', kind: 'neo6m-gps', x: 300, y: 0, props: {} }], wires: [w('1', [board, 'TX'], ['gps', 'RX']), w('2', ['gps', 'TX'], [board, 'RX'])] } : null;
+
+describe('review 2: ownership follows the wiring; every model call is guarded; queues drain', () => {
+  it('A rewire: a part moved at runtime from board b to board b2 is taken over by b2, and b never drives it again', () => withSpy((made) => {
+    const e = mk2({ boards: B2, ...gpsOn('b')! }); priv(e).uartPartPowered = () => true;
+    const s1 = { records: [rec()], cycles: 5 }, s2 = { records: [] as UartTxRecord[], cycles: 50 }; const f1 = fake(s1), f2 = fake(s2);
+    priv(e).runners.set('b', f1.runner); priv(e).runners.set('b2', f2.runner); priv(e).routeUartPads();
+    expect(made.length).toBe(1); expect(made[0].ctxs[0].boardId).toBe('b');
+    e.updateProjectTopology(proj2({ boards: B2, ...gpsOn('b2')! }) as never); s2.records = [rec()]; s1.cycles = 6; s2.cycles = 51; priv(e).routeUartPads();
+    expect(made.length).toBe(2); expect(made[1].ctxs[0].boardId).toBe('b2'); expect(made[1].received.length).toBe(1);
+    s1.cycles = 7; s2.cycles = 52; made[1].script = { out: [3], baud: 9600 }; priv(e).routeUartPads();
+    expect(made[0].takes.length).toBe(1); expect(made[1].takes.map((t) => t.now)).toEqual([51, 52]);
+    expect(f2.pushes).toEqual([{ gpio: 44, baud: 9600, bytes: [3] }]); expect(f1.pushes).toEqual([]); expect(priv(e).uartRouter.replyStats('gps').otherBoard).toBe(0);
+  }));
+  it('A board removal: when the owner board has no runner any more, the part is released (held bytes counted as cut)', () => withSpy((made) => {
+    const e = mk2({ boards: B2, ...gpsOn('b')! }); priv(e).uartPartPowered = () => true;
+    const s1 = { records: [rec()], cycles: 5 }, s2 = { records: [] as UartTxRecord[], cycles: 50 };
+    priv(e).runners.set('b', fake(s1).runner); priv(e).runners.set('b2', fake(s2).runner); priv(e).routeUartPads(); expect(made[0].queued).toBe(1);
+    priv(e).runners.delete('b'); s2.cycles = 60; priv(e).routeUartPads();
+    expect(priv(e).uartRouter.replyStats('gps').cut).toBe(1); expect(made[0].takes.length).toBe(1);
+  }));
+  it('A power-off then rewire: the new board starts a fresh model', () => withSpy((made) => {
+    let on = true; const e = mk2({ boards: B2, ...gpsOn('b')! }); priv(e).uartPartPowered = () => on;
+    const s1 = { records: [rec()], cycles: 5 }, s2 = { records: [] as UartTxRecord[], cycles: 50 };
+    priv(e).runners.set('b', fake(s1).runner); priv(e).runners.set('b2', fake(s2).runner); priv(e).routeUartPads();
+    on = false; priv(e).routeUartPads(); e.updateProjectTopology(proj2({ boards: B2, ...gpsOn('b2')! }) as never); on = true; s2.cycles = 60; priv(e).routeUartPads();
+    expect(made.length).toBe(2); expect(made[1].ctxs[0].boardId).toBe('b2');
+  }));
+  it('B queued() and lost() that throw do not kill the power-off step or replyStats', () => withSpy((made) => {
+    let on = true; const e = mkEngine(both); priv(e).uartPartPowered = () => on; const st = { records: [rec()], cycles: 10 }; const f = fake(st);
+    priv(e).runners.set('b', f.runner); priv(e).routeUartPads(); made[0].boomReport = true;
+    expect(() => priv(e).uartRouter.replyStats('gps')).not.toThrow(); expect(priv(e).uartRouter.replyStats('gps').lost).toBe(0); // live model, lost() throws
+    on = false; st.cycles = 20; expect(() => priv(e).routeUartPads()).not.toThrow(); expect(() => priv(e).uartRouter.replyStats('gps')).not.toThrow();
+    expect(priv(e).uartRouter.replyStats('gps').cut).toBe(0); expect(priv(e).uartRouter.replyStats('gps').lost).toBe(0);
+    made[0].boomReport = true; on = true; st.cycles = 30; priv(e).routeUartPads(); expect(() => priv(e).uartRouter.replyStats('gps')).not.toThrow();
+  }));
+  it('C a factory that throws is caught, counted and quarantined', () => {
+    const original = uartPartFactory('neo6m-gps')!; unregisterUartPart('neo6m-gps'); let calls = 0;
+    registerUartPart('neo6m-gps', () => { calls++; throw new Error('boom in factory'); });
+    try {
+      const e = mkEngine(both); priv(e).uartPartPowered = () => true; const st = { records: [rec()], cycles: 10 }; const f = fake(st); priv(e).runners.set('b', f.runner);
+      expect(() => priv(e).routeUartPads()).not.toThrow(); st.cycles = 20; expect(() => priv(e).routeUartPads()).not.toThrow();
+      expect(priv(e).uartRouter.replyStats('gps').faulted).toBe(1); expect(calls).toBe(1);
+    } finally { unregisterUartPart('neo6m-gps'); registerUartPart('neo6m-gps', original); }
+  });
+  it('C the loss a part reported is kept when it faults', () => withSpy((made) => {
+    const e = mkEngine(both); priv(e).uartPartPowered = () => true; const st = { records: [rec()], cycles: 10 }; const f = fake(st); priv(e).runners.set('b', f.runner);
+    priv(e).routeUartPads(); made[0].lostN = 5; made[0].throwOn = 'take'; st.cycles = 20; priv(e).routeUartPads();
+    expect(priv(e).uartRouter.replyStats('gps').lost).toBe(5);
+  }));
+  it('C SIM800L: replies sent in rounds well past the 8192-byte queue bound are all taken, then new replies are accepted and nothing is lost', async () => {
+    const { Sim800lModel } = await import('../simulation/esp32sim/uartParts/sim800l');
+    const m = new Sim800lModel({ compId: 'm', boardId: 'b', refHz: HZ, baud: 115200, gpio: 43 }); const b = (x: string) => Uint8Array.from(x, (c) => c.charCodeAt(0));
+    m.receive(b('ATE0\r'), 0); m.take(1e9, 4096);
+    for (let round = 1; round <= 4; round++) { m.receive(b('AT\r'.repeat(1000)), round * 1e9); const got = m.take(round * 1e9 + 1e8, 65536)!; expect(got.bytes.length).toBe(6000); expect(m.queuedBytes()).toBe(0); }
+    m.receive(b('AT\r'), 6e9); expect(new TextDecoder().decode(m.take(6e9 + 1e8, 4096)!.bytes)).toBe('\r\nOK\r\n'); expect(m.lost()).toBe(0);
+  });
+  it('C DFPlayer: replies sent in rounds past the 8192-byte queue bound are all taken, then new replies are accepted and nothing is lost', async () => {
+    const { DfplayerModel, dfFrame } = await import('../simulation/esp32sim/uartParts/dfplayer');
+    const m = new DfplayerModel({ compId: 'd', boardId: 'b', refHz: HZ, baud: 115200, gpio: 43 }); const q = dfFrame(0x43, 0, 0);
+    for (let round = 1; round <= 4; round++) { for (let i = 0; i < 500; i++) m.receive(q, round * 1e9); const got = m.take(round * 1e9 + 1e8, 65536)!; expect(got.bytes.length).toBe(5000); expect(m.queuedBytes()).toBe(0); }
+    m.receive(q, 6e9); expect(m.take(6e9 + 1e8, 4096)!.bytes.length).toBe(10); expect(m.lost()).toBe(0);
+  });
 });
