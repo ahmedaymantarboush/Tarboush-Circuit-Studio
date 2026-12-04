@@ -1,5 +1,5 @@
 import type { BoardDefinition, BoardRevision, CameraSpec, EspSdkConfig, LanguageMode, PinDef, PinType, TcsBoard } from '../types/circuit';
-import { S3_CPU_FREQ_DEFAULT_MHZ, guestCpuDefaultMhz } from '../simulation/guestClock';
+import { S3_CPU_FREQ_DEFAULT_MHZ, guestClockSpecText, guestCpuDefaultMhz } from '../simulation/guestClock';
 
 function dualHeaderPins(
   leftSpecs: Array<{
@@ -3279,7 +3279,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
-    specs: { CPU: 'Dual Xtensa LX7', Clock: '160 MHz default (up to 240 MHz)', Flash: '8 MB', PSRAM: 'None (N8) or 2 MB (N8R2)', Wireless: 'Wi-Fi + BLE 5' },
+    specs: { CPU: 'Dual Xtensa LX7', Clock: guestClockSpecText('esp32-s3')!, Flash: '8 MB', PSRAM: 'None (N8) or 2 MB (N8R2)', Wireless: 'Wi-Fi + BLE 5' },
     pins: esp32S3Layout.pins,
     hasWifi: true,
     hasBle: true,
@@ -3307,7 +3307,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf',
-    specs: { Module: 'ESP32-S3-WROOM-1-N16R8', Clock: '160 MHz default (up to 240 MHz)', Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI', Reserved: 'GPIO35/36/37 (octal PSRAM)', Wireless: 'Wi-Fi 4 + BLE 5' },
+    specs: { Module: 'ESP32-S3-WROOM-1-N16R8', Clock: guestClockSpecText('esp32-s3')!, Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI', Reserved: 'GPIO35/36/37 (octal PSRAM)', Wireless: 'Wi-Fi 4 + BLE 5' },
     pins: esp32S3N16R8Pins(),
     hasWifi: true,
     hasBle: true,
@@ -3335,7 +3335,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf',
     specs: {
-      Module: 'ESP32-S3-WROOM-1-N16R8', Clock: '160 MHz default (up to 240 MHz)', Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI',
+      Module: 'ESP32-S3-WROOM-1-N16R8', Clock: guestClockSpecText('esp32-s3')!, Flash: '16 MB Quad SPI', PSRAM: '8 MB Octal SPI',
       Camera: 'OV2640 DVP (24-pin FPC)', SD: 'microSD via SD_MMC 1-bit (CLK39 CMD38 D0 40)',
       CameraPins: 'XCLK15 SIOD4 SIOC5 VSYNC6 HREF7 PCLK13 Y2-Y9 = 11,9,8,10,12,18,17,16',
     },
@@ -3620,7 +3620,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
-    specs: { CPU: 'Dual LX7 (240 MHz max)', Clock: '160 MHz default (up to 240 MHz)', PSRAM: '8 MB', Camera: 'OV2640 Sense', Wireless: 'Wi-Fi + BLE 5', 'Pinout source': XIAO_S3_SOURCE },
+    specs: { CPU: 'Dual LX7 (240 MHz max)', Clock: guestClockSpecText('esp32-s3')!, PSRAM: '8 MB', Camera: 'OV2640 Sense', Wireless: 'Wi-Fi + BLE 5', 'Pinout source': XIAO_S3_SOURCE },
     pins: xiaoS3Layout.pins,
     hasWifi: true,
     hasBle: true,
@@ -3647,7 +3647,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'arduino',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
-    specs: { CPU: 'Dual LX7 (240 MHz max)', Clock: '160 MHz default (up to 240 MHz)', Flash: '16 MB', PSRAM: '8 MB', Wireless: 'Wi-Fi + BLE 5', Logic: '3.3V (not 5V tolerant)', 'Pinout source': METRO_S3_SOURCE },
+    specs: { CPU: 'Dual LX7 (240 MHz max)', Clock: guestClockSpecText('esp32-s3')!, Flash: '16 MB', PSRAM: '8 MB', Wireless: 'Wi-Fi + BLE 5', Logic: '3.3V (not 5V tolerant)', 'Pinout source': METRO_S3_SOURCE },
     pins: metroS3Layout.pins,
     sketchAliases: METRO_S3_ALIASES,
     hasWifi: true,
@@ -3727,7 +3727,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf',
-    specs: { CPU: 'ESP32-S3 LX7', Clock: '160 MHz default (up to 240 MHz)', Flash: '16 MB', PSRAM: '8 MB (octal)', Form: 'Arduino Nano', 'Pinout source': NANO_ESP32_SOURCE },
+    specs: { CPU: 'ESP32-S3 LX7', Clock: guestClockSpecText('esp32-s3')!, Flash: '16 MB', PSRAM: '8 MB (octal)', Form: 'Arduino Nano', 'Pinout source': NANO_ESP32_SOURCE },
     pins: nanoEsp32Layout.pins,
     hasWifi: true,
     hasBle: true,

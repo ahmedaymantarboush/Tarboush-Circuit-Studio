@@ -51,15 +51,15 @@ function workerRig(hz: number) {
 }
 
 describe('guestClock: the one source of the S3 guest CPU frequency', () => {
-  it('every S3 catalog kind, including the Arduino Nano ESP32, runs 160 MHz by default and can be set to 80, 160 or 240', () => {
+  it('every S3 catalog kind, including the Arduino Nano ESP32, runs at the engine rate by default and can be set to 80, 160 or 240', () => {
     for (const kind of S3_KINDS) {
       expect(guestClockChip(kind), kind).toBe('esp32-s3');
       expect(guestCpuChoicesMhz(kind), kind).toEqual([80, 160, 240]);
-      expect(guestCpuDefaultMhz(kind), kind).toBe(160);
-      expect(guestClockSpecText(kind), kind).toBe('160 MHz default (up to 240 MHz)');
+      expect(guestCpuDefaultMhz(kind), kind).toBe(240);
+      expect(guestClockSpecText(kind), kind).toBe('240 MHz (the rate this engine executes; the chip also runs 80 and 160 MHz)');
     }
     expect(S3_CPU_FREQ_CHOICES_MHZ).toEqual([80, 160, 240]);
-    expect(S3_CPU_FREQ_DEFAULT_MHZ).toBe(160);
+    expect(S3_CPU_FREQ_DEFAULT_MHZ).toBe(S3_ENGINE_CPU_MHZ); expect(S3_ENGINE_CPU_MHZ).toBe(240);
     expect(S3_CPU_FREQ_MAX_MHZ).toBe(240);
   });
   it('a kind the module does not describe has no clock of its own and keeps a given value untouched', () => {
@@ -72,9 +72,9 @@ describe('guestClock: the one source of the S3 guest CPU frequency', () => {
       expect(resolveGuestCpuMhz(kind), kind).toBeNull();
     }
   });
-  it('the default is 160 MHz, 240 MHz is selectable, and a frequency the chip cannot run is refused, never clamped', () => {
-    expect(resolveGuestCpuMhz('esp32-s3')).toBe(160);
-    expect(resolveGuestCpuMhz('esp32-s3', null)).toBe(160);
+  it('the default is 240 MHz (the engine rate), 160 and 80 stay valid chip rates, and a frequency the chip cannot run is refused, never clamped', () => {
+    expect(resolveGuestCpuMhz('esp32-s3')).toBe(240);
+    expect(resolveGuestCpuMhz('esp32-s3', null)).toBe(240);
     expect(resolveGuestCpuMhz('esp32-s3', 160)).toBe(160);
     expect(resolveGuestCpuMhz('esp32-s3', 240)).toBe(240);
     expect(resolveGuestCpuMhz('esp32-s3', 80)).toBe(80);
@@ -82,17 +82,17 @@ describe('guestClock: the one source of the S3 guest CPU frequency', () => {
       expect(() => resolveGuestCpuMhz('esp32-s3', bad), String(bad)).toThrow(/not a CPU frequency/);
     }
     expect(guestCpuHz('esp32-s3', 240)).toBe(240_000_000);
-    expect(guestCpuHz('esp32-s3')).toBe(160_000_000);
+    expect(guestCpuHz('esp32-s3')).toBe(240_000_000);
   });
 });
 
 describe('the catalog and the defaults read that one frequency', () => {
-  it('every S3 board says 160 MHz by default, up to 240, in clockMhz and in the Clock spec', () => {
+  it('every S3 board says 240 MHz by default in clockMhz and in the Clock spec', () => {
     for (const kind of S3_KINDS) {
       const def = MCU_CATALOG.find((b) => b.kind === kind)!;
-      expect(def.clockMhz, kind).toBe(160);
-      expect(def.specs?.Clock, kind).toBe('160 MHz default (up to 240 MHz)');
-      expect(getDefaultSdkConfig(def).cpuFreqMhz, kind).toBe(160);
+      expect(def.clockMhz, kind).toBe(240);
+      expect(def.specs?.Clock, kind).toBe(guestClockSpecText(kind));
+      expect(getDefaultSdkConfig(def).cpuFreqMhz, kind).toBe(240);
     }
   });
   it('a configured 240 MHz sdkconfig flows into the default-driven paths', () => {
@@ -267,12 +267,12 @@ describe('a saved frequency the chip cannot run cannot break engine construction
       sdkConfig: { target: 'esp32s3', cpuFreqMhz: mhz, flashSizeMb: 8, freeRtosHz: 1000, logLevel: 'INFO', wifiEnabled: true } }],
     fileGroups: { g: [{ name: mode === 'arduino' ? 'main.ino' : 'main.c', content: code }] }, components: [], wires: [],
   } as unknown as TcsProject);
-  it('96, 400 and 0 on an S3 fall back to the 160 MHz default with a loud Sim notice (Arduino mode)', () => {
+  it('96, 400 and 0 on an S3 fall back to the 240 MHz default (the engine rate) with a loud Sim notice (Arduino mode)', () => {
     for (const mhz of [96, 400, 0]) {
       const e = new SimulationEngine(proj(mhz, 'arduino', 'void setup(){ Serial.begin(115200); Serial.println(getCpuFrequencyMhz()); Serial.println(ESP.getCpuFreqMHz()); } void loop(){}'));
       for (let i = 0; i < 5; i++) e.step(20);
       const log = e.getSerialLogs().esp ?? '';
-      expect(log.split(/\r?\n/).filter(Boolean), String(mhz)).toEqual(['160', '160']);
+      expect(log.split(/\r?\n/).filter(Boolean), String(mhz)).toEqual(['240', '240']);
       expect(e.getProtocolEvents().some((ev) => /CPU frequency/.test(ev.summary)), String(mhz)).toBe(true);
     }
   });
@@ -280,7 +280,7 @@ describe('a saved frequency the chip cannot run cannot break engine construction
     for (const mhz of [96, 400, 0]) {
       const e = new SimulationEngine(proj(mhz, 'espidf', 'extern "C" void app_main(){}'));
       const log = e.getSerialLogs().esp ?? '';
-      expect(log, String(mhz)).toContain('cpu_start: Pro cpu up @ 160 MHz');
+      expect(log, String(mhz)).toContain('cpu_start: Pro cpu up @ 240 MHz');
       expect(e.getProtocolEvents().some((ev) => /CPU frequency/.test(ev.summary)), String(mhz)).toBe(true);
     }
   });

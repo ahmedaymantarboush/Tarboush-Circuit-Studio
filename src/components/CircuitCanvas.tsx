@@ -51,6 +51,7 @@ import type {
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import type { PeripheralVisualState } from '../simulation/simulationEngine';
+import { boardCpuLabelMhz } from '../simulation/guestClock';
 import { makeEB } from '../services/editorBarStrings';
 
 interface Props {
@@ -949,7 +950,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 }}
               >
                 <div style={{ fontSize: 11, color: 'var(--board-ink-muted)', fontWeight: 600 }}>MCU</div>
-                <div style={{ fontSize: 11, color: 'var(--board-ink)' }}>{def.clockMhz}MHz</div>
+                <div style={{ fontSize: 11, color: 'var(--board-ink)' }}>{boardCpuLabelMhz(def.kind, def.clockMhz, board.sdkConfig?.cpuFreqMhz)}MHz</div>
                 {(ledGpio !== undefined || internalLed) && (
                   <div
                     style={{
