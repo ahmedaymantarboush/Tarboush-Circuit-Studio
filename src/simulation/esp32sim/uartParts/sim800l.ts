@@ -1,5 +1,5 @@
 // SIM800L AT-command model. Accuracy label: generic-model. A small subset of V.250 AT behaviour: AT, ATE0/ATE1, AT+CSQ, AT+CPIN?,
-// AT+CREG?, AT+CMGF, AT+CMGS (prompt, text, Ctrl-Z). Everything else answers ERROR. Every value is a fixed SIMULATED constant, not a
+// AT+CREG?, AT+CMGF, AT+CMGS (prompt, text, Ctrl-Z). Everything else answers ERROR. Baud: the catalog lists the 8 autobauding rates (SIM800 Hardware Design V1.09 section 2.1); the model does not require the host to send A/a first and does not check 8N1. Every value is a fixed SIMULATED constant, not a
 // datasheet number. No network, no real SMS (the text is kept as a log and goes nowhere), no GPRS, no timing beyond one fixed simulated
 // reply delay, replies use the baud the board uses, and a command ends only at a carriage return (a line feed alone never ends one). Bytes reach the board only through the engine's rx_push hook; without it the
 // router never calls take() and the part is receive-only. Windows, macOS and real hardware: UNVERIFIED.

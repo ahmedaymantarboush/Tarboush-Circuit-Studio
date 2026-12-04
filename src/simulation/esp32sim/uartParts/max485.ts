@@ -2,10 +2,12 @@
 // it carries UART bytes between the TTL side (DI/RO) and the differential bus, with no protocol, framing or buffering
 // of its own. Modelled: the DE/RE direction pin (high = transmit: the driver takes DI bytes; low = receive: DI is
 // ignored; floating = receive, the fail-safe direction), the datasheet input thresholds (VIH min 2.0 V, VIL max 0.8 V
-// on DE, DI, RE; between them the datasheet leaves the input undefined, so the model holds the previous direction), a
-// direction change never truncates a byte in flight (it completes; the new direction applies at the next byte), and
-// the receiver fail-safe (an open bus input reads logic-high, an idle line: no phantom bytes ever leave RO; datasheet
-// General Description, a datasheet-family statement covering the MAX485 with no per-part exception). NOT modelled:
+// on DE, DI, RE; between them the datasheet leaves the input undefined, so the model holds the previous direction), the
+// direction is sampled once per receive() call (one engine step): a change takes effect with a one-step lag and the bytes
+// of one call all follow one direction (counters only, no timing inside a frame), and the receiver fail-safe (an OPEN
+// receiver input reads logic-high; this says nothing about an idle or undriven terminated bus; datasheet General
+// Description, a datasheet-family statement covering the MAX485 with no per-part exception). The solver reports 0 V for
+// an unwired pin, so the engine hands the part undefined for a pin with no wire (floating). NOT modelled:
 // the A/B bus side (the catalog part carries no A/B pins, so bytes the driver takes go no further and are counted in
 // diAccepted), the other transceiver on a real bus, Modbus or any protocol, termination, contention, and analog
 // levels on RO. Pin semantics follow the datasheet: DI is the driver input (board TX), RO the receiver output (board
@@ -30,7 +32,7 @@ export class Max485Model implements UartPartModel {
       the datasheet leaves undefined so the previous direction holds. */
   direction(): 'transmit' | 'receive' {
     const v = this.ctx.pinVolts?.('DE');
-    if (v === undefined || !Number.isFinite(v)) return 'receive';
+    if (v === undefined || !Number.isFinite(v)) { this.dir = 'receive'; return 'receive'; } // floating: receive, and mid-band then holds receive
     if (v >= MAX485_VIH_V) this.dir = 'transmit';
     else if (v <= MAX485_VIL_V) this.dir = 'receive';
     return this.dir;

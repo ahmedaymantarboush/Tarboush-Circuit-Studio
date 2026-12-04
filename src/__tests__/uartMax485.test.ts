@@ -12,6 +12,8 @@ import { registerUartPart, unregisterUartPart, uartPartFactory, type UartPartCon
 import '../simulation/esp32sim/uartParts';
 import { UartPadRouter, type UartRecordDelivery } from '../simulation/esp32sim/uartRoute';
 import type { TcsProject, TcsWire } from '../types/circuit';
+import { uartFrameEdges } from '../simulation/esp32sim/uartPad';
+import { SimulationEngine } from '../simulation/simulationEngine';
 import type { UartTxRecord } from '../simulation/esp32sim/uartRecords';
 
 const HZ = 160_000_000;
@@ -58,27 +60,31 @@ describe('Max485Model direction contract', () => {
     expect(m.diIgnored()).toBe(1);
     expect(m.diAccepted()).toBe(0);
   });
-  it('a direction change between bytes never truncates the byte in flight: it completes, the next byte follows the new direction', () => {
+  it('direction is sampled once per receive() call (one-step lag, counters only): a change applies to the next call, a call is never split', () => {
+    let v: number | undefined = 3.3; let reads = 0;
+    const m = new Max485Model(voltsCtx(() => { reads++; return v; }));
+    m.receive(Uint8Array.from([0x41, 0x42, 0x43]), 1000); // sampled high: all 3 bytes follow transmit
+    expect(reads).toBe(1); // one sample for the whole call
+    v = 0; // the firmware drops DE/RE after this call
+    m.receive(Uint8Array.from([0x44]), 1001); // the next call samples low
+    expect(m.diAccepted()).toBe(3);
+    expect(m.diIgnored()).toBe(1);
+  });
+  it('thresholds, behavior: exactly VIH (2.0 V) is transmit, exactly VIL (0.8 V) is receive, just inside the band holds', () => {
+    const at = (v: number, first: number | undefined) => { let x = first; const m = new Max485Model(voltsCtx(() => x)); m.receive(Uint8Array.from([1]), 1); x = v; m.receive(Uint8Array.from([1]), 2); return m.direction(); };
+    expect(at(2.0, 0)).toBe('transmit'); // >= VIH from receive
+    expect(at(0.8, 3.3)).toBe('receive'); // <= VIL from transmit
+    expect(at(1.99, 0)).toBe('receive'); // below VIH from receive: holds
+    expect(at(0.81, 3.3)).toBe('transmit'); // above VIL from transmit: holds
+  });
+  it('floating sets the held direction to receive: high, then floating, then 1.4 V stays receive', () => {
     let v: number | undefined = 3.3;
     const m = new Max485Model(voltsCtx(() => v));
-    m.receive(Uint8Array.from([0x41]), 1000); // in flight when the firmware drops DE/RE
-    v = 0;
-    m.receive(Uint8Array.from([0x42]), 1001);
-    expect(m.diAccepted()).toBe(1); // the in-flight byte completed whole
-    expect(m.diIgnored()).toBe(1); // the next byte saw receive mode
+    expect(m.direction()).toBe('transmit');
+    v = undefined; expect(m.direction()).toBe('receive');
+    v = 1.4; expect(m.direction()).toBe('receive');
   });
-  it('between VIL and VIH the datasheet leaves the input undefined: the model holds the previous direction', () => {
-    let v: number | undefined = 3.3;
-    const tx = new Max485Model(voltsCtx(() => v));
-    tx.receive(Uint8Array.from([0x41]), 1000);
-    v = 1.4; // above VIL 0.8, below VIH 2.0
-    tx.receive(Uint8Array.from([0x42]), 1001);
-    expect(tx.diAccepted()).toBe(2); // still transmit
-    const rx = new Max485Model(voltsCtx(() => 1.4)); // starts in receive, holds it
-    rx.receive(Uint8Array.from([0x41]), 1000);
-    expect(rx.diIgnored()).toBe(1);
-  });
-  it('receiver fail-safe: an open bus reads logic-high (idle line), so receive mode never emits phantom bytes', () => {
+  it('receiver fail-safe (open receiver input only): receive mode never emits phantom bytes', () => {
     const m = new Max485Model(voltsCtx(() => 0)); // receive mode, nothing on the bus
     expect(m.take(100000, 4096)).toBeNull();
     expect(m.take(0, 4096)).toBeNull();
@@ -120,5 +126,55 @@ describe('records path feeds the direction pin (ctx.pinVolts)', () => {
     expect(made).toHaveLength(1);
     expect(made[0].diIgnored()).toBe(1);
     expect(made[0].diAccepted()).toBe(0);
+  });
+});
+
+describe('engine key: the real SimulationEngine feeds DE/RE from nodeVoltages[`${id}:DE`], and an unwired pin is floating', () => {
+  type Priv = { project: TcsProject; latestTelemetry: { nodeVoltages: Record<string, number> }; uartRouter: { pinVolts?: unknown }; wiredPinVolts(id: string, pin: string): number | undefined };
+  const mk = (wires: TcsWire[]) => new SimulationEngine(project(wires, [['m', MAX485_KIND]]) as never);
+  const pv = (e: SimulationEngine) => e as unknown as Priv;
+  it('DE/RE wired: the part sees the solver voltage on key m:DE', () => {
+    const e = mk([w('1', ['b', 'TX'], ['m', 'DI']), w('2', ['b', 'GPIO17'], ['m', 'DE'])]);
+    pv(e).latestTelemetry.nodeVoltages['m:DE'] = 3.3;
+    expect(pv(e).wiredPinVolts('m', 'DE')).toBe(3.3);
+    pv(e).latestTelemetry.nodeVoltages['m:DE'] = 0.2;
+    expect(pv(e).wiredPinVolts('m', 'DE')).toBe(0.2);
+  });
+  it('DE/RE unwired: the solver key exists as 0 V but the part gets undefined (floating)', () => {
+    const e = mk([w('1', ['b', 'TX'], ['m', 'DI'])]);
+    pv(e).latestTelemetry.nodeVoltages['m:DE'] = 0;
+    expect(pv(e).wiredPinVolts('m', 'DE')).toBeUndefined();
+    pv(e).latestTelemetry.nodeVoltages['m:DE'] = 3.3; // stale reading of a wire removed since
+    expect(pv(e).wiredPinVolts('m', 'DE')).toBeUndefined();
+  });
+  it('the router the engine builds hands pinVolts to the part on the records path: wired high -> accepted, unwired -> ignored', () => {
+    for (const [wired, volts, want] of [[true, 3.3, 'accepted'], [false, 3.3, 'ignored']] as const) {
+      const e = mk([w('1', ['b', 'TX'], ['m', 'DI']), ...(wired ? [w('2', ['b', 'GPIO17'], ['m', 'DE'])] : [])]);
+      pv(e).latestTelemetry.nodeVoltages['m:DE'] = volts; pv(e).latestTelemetry.nodeVoltages['m:VCC'] = 5;
+      const router = (e as unknown as { uartRouter: UartPadRouter }).uartRouter;
+      const made: Max485Model[] = []; const original = uartPartFactory(MAX485_KIND)!;
+      unregisterUartPart(MAX485_KIND); registerUartPart(MAX485_KIND, (c) => { const m = new Max485Model(c); made.push(m); return m; });
+      try {
+        const delivery: UartRecordDelivery = { link: { boardId: 'b', boardPin: 'TX', gpio: 43, compId: 'm', compKind: MAX485_KIND, rxPin: 'DI' }, bytes: [0x41], bauds: [9600], port: 0, lastCycle: 1000 };
+        router.driveRecordParts(pv(e).project, 'b', 2000, HZ, [{ compId: 'm', kind: MAX485_KIND, gpio: 43, baud: 9600, attached: true, targetBoards: ['b'] }], [delivery], () => true);
+      } finally { unregisterUartPart(MAX485_KIND); registerUartPart(MAX485_KIND, original); }
+      expect(made).toHaveLength(1);
+      expect(want === 'accepted' ? made[0].diAccepted() : made[0].diIgnored()).toBe(1);
+    }
+  });
+  it('console path: a part made by drain() also gets pinVolts', () => {
+    const e = mk([w('1', ['b', 'TX'], ['m', 'DI']), w('2', ['b', 'GPIO17'], ['m', 'DE'])]);
+    pv(e).latestTelemetry.nodeVoltages['m:DE'] = 3.3; pv(e).latestTelemetry.nodeVoltages['m:VCC'] = 5;
+    const router = (e as unknown as { uartRouter: UartPadRouter }).uartRouter;
+    const made: Max485Model[] = []; const original = uartPartFactory(MAX485_KIND)!;
+    unregisterUartPart(MAX485_KIND); registerUartPart(MAX485_KIND, (c) => { const m = new Max485Model(c); made.push(m); return m; });
+    try {
+      router.sync(pv(e).project, 'b', 43);
+      const edges = uartFrameEdges([0x41], 9600, { hz: HZ });
+      router.drain('b', edges, HZ, 9600, 40 * Math.round(HZ / 9600));
+    } finally { unregisterUartPart(MAX485_KIND); registerUartPart(MAX485_KIND, original); }
+    expect(made.length).toBeGreaterThan(0);
+    expect(made[0].diAccepted() + made[0].diIgnored()).toBeGreaterThan(0);
+    expect(made[0].diAccepted()).toBeGreaterThan(0); // pinVolts reached the console-path part: high = transmit
   });
 });
