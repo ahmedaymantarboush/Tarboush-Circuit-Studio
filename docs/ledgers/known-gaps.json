@@ -1552,6 +1552,41 @@
       "evidence": "docs/LOCAL-CI.md",
       "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "s3-guest-clock-default-not-engine-rate",
+      "area": "mcu-emulation",
+      "summary": "An ESP32-S3 board never runs on the esp32sim engine in the browser: the runner starts its Worker and then throws 'the configured guest CPU frequency 160000000 Hz is not the rate this engine executes at (240000000 Hz)'. The 160 comes from S3_CPU_FREQ_DEFAULT_MHZ (src/simulation/guestClock.ts:19) applied to every S3 row in src/simulation/esp32sim/engineKinds.ts:46; the throw is src/simulation/esp32sim/pinBridge.ts:168. The board is then stopped with cause 'start-failed', so an S3 in HEX mode with a valid merged image shows Stopped and the image never runs. Reproduced on a production build served by the app's own loopback bridge with the real engine and ROMs, so it is not a harness artifact. The row's own choices already include 240. Browser, Linux; Windows, macOS, real hardware UNVERIFIED. Fixed: the S3 rows now default to the rate the engine executes at (240 MHz, S3_ENGINE_CPU_MHZ in src/simulation/guestClock.ts) and the SDK config picker marks 80 and 160 unsupported by this engine build, with the reason on screen. Verified in a production build in a browser: a saved 160 project still opens and stops with the runner's own sentence shown verbatim in the dock, and the same project set to 240 reaches the worker ready state with no clock error.",
+      "severity": "high",
+      "status": "closed",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "None for the clock mismatch. The S3 still stops in the browser for a different reason, tracked as esp32sim-first-advance-over-advance-timeout.",
+      "added": "2026-12-04",
+      "closedReason": "The S3 rows default to the rate the engine executes at, and the rate the engine cannot execute is marked unsupported with its reason on screen instead of being silently chosen. Verified in a browser on a production build."
+    },
+    {
+      "id": "esp32sim-sim-notice-detail-not-shown-in-a-panel",
+      "area": "tooling",
+      "summary": "When a board is stopped, the engine chip's title names the cause category and points at a Sim notice ('The Sim notice says why ... (Stopped (the engine runner could not start))'), and the detail that actually identifies the problem is only in that notice. In the browser build the output dock's Serial Monitor, Faults, Protocol, Events and Sim views showed nothing about the stop, so a user can see that the board is stopped but not why. The specific case observed: a clock mismatch between the configured guest frequency and the engine's rate. Browser, Linux; Windows, macOS UNVERIFIED. Fixed: the output dock now renders the Sim notice's detail under the event summary (src/components/BottomDock.tsx, data-testid \"protocol-event-detail\"), so the sentence that identifies the stop is readable where the board is. Verified in a browser on a stopped S3: the dock showed the runner's exact string.",
+      "severity": "medium",
+      "status": "closed",
+      "owner": "integration",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "None for the panel. Other surfaces that show a stop (the board title attribute) are unchanged.",
+      "added": "2026-12-04",
+      "closedReason": "The dock renders the Sim notice detail verbatim under the event summary; verified in a browser on a stopped S3."
+    },
+    {
+      "id": "esp32sim-first-advance-over-advance-timeout",
+      "area": "mcu-emulation",
+      "summary": "With the S3 guest clock at 240 MHz the worker reaches its ready state and the clock mismatch is gone, but the first advance then trips AsyncEsp32Runner's 2000 ms advance timer (src/simulation/esp32sim/asyncRunner.ts, advanceTimeoutMs defaults to 2000) and the board stops with the notice detail \"The ESP32 worker is unresponsive\". No ESP_LOG line reaches the Serial Monitor. Observed in headless Chrome against a production build served by the app's own loopback bridge, with the real engine, the verified S3 ROM and a valid 4 MiB merged ESP-IDF image (bootloader at 0x0, partition table at 0x8000, app at 0x10000). Whether the same image answers the first advance inside 2000 ms on a faster machine is UNVERIFIED. A smaller 1 MiB merged image was refused because the app partition is not padded to the end of the file, so a smaller valid image was not tried. Browser, Linux; Windows, macOS, real hardware UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "Measure how long the first advance of a real ESP-IDF merged image actually takes, with the same engine bytes and no 2 s cap (a node harness over workerCore). Then either give the first advance a larger budget or scale the budget with dtMs, so a real boot is not reported as an unresponsive worker.",
+      "added": "2026-12-04"
     }
   ]
 }
