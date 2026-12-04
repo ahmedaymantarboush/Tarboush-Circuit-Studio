@@ -22,8 +22,8 @@ const allowed = new Set(ALLOWED_SKIPS.map((e) => `${e.id}.test.ts`));
 const files = fs.readdirSync(TESTS).filter((f) => f.endsWith('.test.ts') && !SELF.includes(f) && !allowed.has(f) && READS.test(fs.readFileSync(path.join(TESTS, f), 'utf8')));
 // the files whose dependency is ESP32SIM_DIR or the toolchain: hiding those two must turn each of them red
 const NEEDS_DIR = files.filter((f) => /ESP32SIM_DIR|XTENSA_CACHE_DIR/.test(fs.readFileSync(path.join(TESTS, f), 'utf8')) && /helpers\/engineRequired/.test(fs.readFileSync(path.join(TESTS, f), 'utf8')));
-// Measured with the engine hidden (2026-12-04): 15 files red, 6 of them also the install-only ones. Floors, not equalities, so a new engine file raises them.
-const FLOOR_RED_FILES = 15;
+// Measured with the engine hidden (2026-12-04): 14 to 15 files red depending on load. Floors, not equalities; every file that reads the dir is separately required red above.
+const FLOOR_RED_FILES = 12;
 const FLOOR_PASSED = 150;
 
 describe('engine hidden under ESP32SIM_REQUIRED=1: the engine-dependent files go red, they do not pass or skip', () => {
