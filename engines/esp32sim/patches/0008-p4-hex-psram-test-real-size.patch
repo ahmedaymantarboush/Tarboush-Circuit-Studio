@@ -1,0 +1,32 @@
+diff --git a/esp32p4/src/bus.rs b/esp32p4/src/bus.rs
+index 70672b10..59d1ce6b 100644
+--- a/esp32p4/src/bus.rs
++++ b/esp32p4/src/bus.rs
+@@ -796,7 +796,9 @@ mod tests {
+     #[test]
+     fn hex_psram_answers_its_mode_registers_and_shares_the_window() {
+         let mut b = SocBus::new(0x1000, [0; 6], (1, 0));
+-        b.psram = vec![0; 0x20000];
++        // 16 MiB: a size the P4's hex PSRAM comes in (IDF v5.5.3 psram_ctrlr). Since patch 0006 the mode-register read is gated on a
++        // density code and an array of 128 KiB (what this test used before) has none, so the model answers 0xff for it.
++        b.psram = vec![0; 16 << 20];
+         assert_eq!(psram_cmd(&mut b, 0x4040, 0, None, 16) & 0xffff, 0x0d30);   // MR0, MR1 vendor AP
+         assert_eq!(psram_cmd(&mut b, 0x4040, 2, None, 16) & 0xffff, 0x20df);   // MR2 256 Mbit, MR3 slow refresh
+         psram_cmd(&mut b, 0x8080, 0x1_0004, Some(0x5a6b_7c8d), 0);
+@@ -806,6 +808,16 @@ mod tests {
+         assert_eq!(b.read32(PSRAM_LOW + 4).unwrap(), 0x5a6b_7c8d);
+     }
+ 
++    #[test]
++    fn hex_psram_mode_register_read_on_an_array_no_part_has_is_the_models_ff_not_a_part_reading() {
++        let mut b = SocBus::new(0x1000, [0; 6], (1, 0));
++        b.psram = vec![0; 0x20000]; // 128 KiB: no octal/hex part is this size, so the model has no mode-register answer for it
++        assert_eq!(psram_cmd(&mut b, 0x4040, 0, None, 16) & 0xffff, 0xffff);
++        // and the same controller with a real size answers the vendor register (the positive control)
++        b.psram = vec![0; 16 << 20];
++        assert_eq!(psram_cmd(&mut b, 0x4040, 0, None, 16) & 0xffff, 0x0d30);
++    }
++
+     /// Two harts on one bus: any store by the other hart to the reserved word makes the SC fail
+     /// (word, half and byte stores, an AMO, the other hart's own successful SC); a store elsewhere
+     /// or by the same hart does not (RISC-V unprivileged ISA, "Zalrsc").
