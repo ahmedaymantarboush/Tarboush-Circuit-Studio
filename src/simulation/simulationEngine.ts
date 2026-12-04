@@ -727,10 +727,12 @@ export class SimulationEngine {
     }
   }
 
-  private partTargetCache: { project: unknown; targets: Map<string, ReturnType<typeof partUartTxTargets>> } | null = null;
-  /** Targets of a part's TX net, cached per project object (the net build is not free and this runs every step). */
+  private partTargetCache: { project: unknown; wires: unknown; components: unknown; targets: Map<string, ReturnType<typeof partUartTxTargets>> } | null = null;
+  /** Targets of a part's TX net, cached per project object plus its wires and components arrays (the net build is not free and runs every step).
+      The app replaces the project object on every edit (App.tsx only calls updateProjectTopology when the `project` state changes, and the AI
+      changes work on a clone); an in-place wires.push on the same arrays is the one edit this key cannot see, and nothing in src does that. */
   private partTargets(compId: string): ReturnType<typeof partUartTxTargets> {
-    if (!this.partTargetCache || this.partTargetCache.project !== this.project) this.partTargetCache = { project: this.project, targets: new Map() };
+    if (!this.partTargetCache || this.partTargetCache.project !== this.project || this.partTargetCache.wires !== this.project.wires || this.partTargetCache.components !== this.project.components) this.partTargetCache = { project: this.project, wires: this.project.wires, components: this.project.components, targets: new Map() };
     let t = this.partTargetCache.targets.get(compId);
     if (!t) { t = partUartTxTargets(this.project, compId, { boards: this.customBoards, components: this.customComponents }); this.partTargetCache.targets.set(compId, t); }
     return t;

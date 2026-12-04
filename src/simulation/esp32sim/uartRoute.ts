@@ -356,7 +356,7 @@ export class UartPadRouter {
     for (const part of parts) {
       const owner = this.recCtx.get(part.compId)?.boardId;
       if (owner === undefined) continue;
-      if (!boardLive(owner) || !(part.targetBoards.includes(owner) || this.freshLink(project, owner, part.compId))) this.cutPart(part.compId);
+      if (!boardLive(owner) || !(part.targetBoards.includes(owner) || this.reaches(project, owner, part.compId))) this.cutPart(part.compId);
     }
     const byComp = new Map(deliveries.map((d) => [d.link.compId, d]));
     const stateOf = (id: string) => { let st = this.replyState.get(id); if (!st) { st = blankReplyState(); this.replyState.set(id, st); } return st; };
@@ -414,10 +414,17 @@ export class UartPadRouter {
     }
   }
 
-  /** A link to this part on a pad of this board that was built from the CURRENT project (a stale link is not evidence). */
-  private freshLink(project: TcsProject, boardId: string, compId: string): boolean {
-    for (const [key, v] of this.synced) if (key.startsWith(`${boardId}:`) && v.project === project && this.links.get(key)?.some((l) => l.compId === compId)) return true;
-    return false;
+  private reachCache: { project: TcsProject; wires: unknown; components: unknown; map: Map<string, boolean> } | null = null;
+  /** Does the CURRENT project still wire this part's RX to a pad this board's links used? Recomputed from the project (cached per
+      project, its wires array and its components array), not read from links built earlier: an idle firmware re-syncs nothing, and an
+      unrelated edit must not release a part that is still wired. Only a positive "no wire on any pad this board used" releases it. */
+  private reaches(project: TcsProject, boardId: string, compId: string): boolean {
+    if (!this.reachCache || this.reachCache.project !== project || this.reachCache.wires !== project.wires || this.reachCache.components !== project.components) this.reachCache = { project, wires: project.wires, components: project.components, map: new Map() };
+    const key = `${boardId}:${compId}`; const hit = this.reachCache.map.get(key);
+    if (hit !== undefined) return hit;
+    let found = false;
+    for (const [k, v] of this.synced) if (k.startsWith(`${boardId}:`) && buildUartLinks(project, boardId, v.gpio).some((l) => l.compId === compId)) { found = true; break; }
+    this.reachCache.map.set(key, found); return found;
   }
 
   private propsById(compId: string): Record<string, unknown> {
@@ -471,7 +478,7 @@ export class UartPadRouter {
     return out;
   }
 
-  clear(): void { this.models.clear(); this.recCtx.clear(); this.carriedLost.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
+  clear(): void { this.reachCache = null; this.models.clear(); this.recCtx.clear(); this.carriedLost.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
 }
 
 /** The bauds a part is documented to run at: its `baud` prop when it has one, else the numbers in its catalog `Baud`

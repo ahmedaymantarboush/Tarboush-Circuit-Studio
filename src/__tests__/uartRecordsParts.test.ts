@@ -17,7 +17,7 @@ const mkEngine = (wires: TcsWire[], props: Record<string, unknown> = { lat: 30.0
   boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] }],
   fileGroups: { g: [{ name: 'main.ino', content: '' }] }, components: [{ id: 'gps', kind: 'neo6m-gps', x: 300, y: 0, props }], wires,
 } as never);
-type Priv = { runners: Map<string, unknown>; routeUartPads(): void; uartPartPowered: (id: string) => boolean; uartRouter: UartPadRouter };
+type Priv = { project: { wires: TcsWire[]; components: unknown[] }; initRunners(): void; runners: Map<string, unknown>; routeUartPads(): void; uartPartPowered: (id: string) => boolean; uartRouter: UartPadRouter };
 const priv = (e: SimulationEngine) => e as unknown as Priv;
 const both = [w('1', ['b', 'TX'], ['gps', 'RX']), w('2', ['gps', 'TX'], ['b', 'RX'])]; // firmware TX -> part RX, part TX -> firmware RX
 const rxOnly = [w('1', ['b', 'TX'], ['gps', 'RX'])];
@@ -248,4 +248,41 @@ describe('review 2: ownership follows the wiring; every model call is guarded; q
     for (let round = 1; round <= 4; round++) { for (let i = 0; i < 500; i++) m.receive(q, round * 1e9); const got = m.take(round * 1e9 + 1e8, 65536)!; expect(got.bytes.length).toBe(5000); expect(m.queuedBytes()).toBe(0); }
     m.receive(q, 6e9); expect(m.take(6e9 + 1e8, 4096)!.bytes.length).toBe(10); expect(m.lost()).toBe(0);
   });
+});
+
+describe('review 3: an unrelated edit keeps an RX-only part; initRunners resets; in-place wire edits are seen', () => {
+  const dfProject = (extraComponents: unknown[] = []) => proj2({ components: [{ id: 'df', kind: 'dfplayer-mp3', x: 300, y: 0, props: {} }, ...extraComponents], wires: [w('1', ['b', 'TX'], ['df', 'RX'])] });
+  it('1 an RX-only DFPlayer keeps its state across an unrelated project edit with an idle firmware', () => withSpy((made) => {
+    const e = new SimulationEngine(dfProject() as never); priv(e).uartPartPowered = () => true; const st = { records: [rec({ baud: 9600 })], cycles: 10 }; const f = fake(st);
+    priv(e).runners.set('b', f.runner); priv(e).routeUartPads(); expect(made.length).toBe(1);
+    e.updateProjectTopology(dfProject([{ id: 'led1', kind: 'led', x: 0, y: 300, props: {} }]) as never);
+    for (const c of [20, 30]) { st.cycles = c; priv(e).routeUartPads(); }
+    expect(made.length).toBe(1); expect(priv(e).uartRouter.replyStats('df').cut).toBe(0); expect(made[0].takes.map((t) => t.now)).toEqual([10, 20, 30]);
+  }, 'dfplayer-mp3'));
+  it('1b but a part really unwired from the board is released', () => withSpy((made) => {
+    const e = new SimulationEngine(dfProject() as never); priv(e).uartPartPowered = () => true; const st = { records: [rec({ baud: 9600 })], cycles: 10 }; const f = fake(st);
+    priv(e).runners.set('b', f.runner); priv(e).routeUartPads(); expect(made[0].queued).toBe(1);
+    e.updateProjectTopology(proj2({ components: [{ id: 'df', kind: 'dfplayer-mp3', x: 300, y: 0, props: {} }], wires: [] }) as never); st.cycles = 20; priv(e).routeUartPads();
+    expect(priv(e).uartRouter.replyStats('df').cut).toBe(1); expect(made[0].takes.length).toBe(1);
+  }, 'dfplayer-mp3'));
+  it('2 initRunners drops the part models and their ownership: the fresh model sees the cycles of the new runner', () => withSpy((made) => {
+    const e = mkEngine(both); priv(e).uartPartPowered = () => true; const st = { records: [rec()], cycles: 100_000 }; priv(e).runners.set('b', fake(st).runner); priv(e).routeUartPads();
+    expect(made[0].takes.map((t) => t.now)).toEqual([100_000]);
+    priv(e).initRunners(); const st2 = { records: [rec()], cycles: 5 }; priv(e).runners.set('b', fake(st2).runner); priv(e).routeUartPads();
+    expect(made.length).toBe(2); expect(made[1].takes.map((t) => t.now)).toEqual([5]); expect(made[0].takes.length).toBe(1);
+  }));
+  it('3 wires replaced in place on the same project object are seen (the target cache is not keyed by the project alone)', () => withSpy((made) => {
+    const e = mkEngine(both); priv(e).uartPartPowered = () => true; const st = { records: [rec()], cycles: 10 }; const f = fake(st); priv(e).runners.set('b', f.runner);
+    priv(e).routeUartPads(); made[0].script = { out: [1], baud: 9600 }; st.cycles = 20; priv(e).routeUartPads(); expect(f.pushes.length).toBe(1);
+    priv(e).project.wires = priv(e).project.wires.filter((x) => x.id !== '2'); // the part's TX no longer reaches the board
+    made[0].script = { out: [2], baud: 9600 }; st.cycles = 30; priv(e).routeUartPads();
+    expect(f.pushes.length).toBe(1); expect(logs(e).some((l) => /drives no board pin/.test(l))).toBe(true);
+  }));
+  it('3b wires replaced in place (same project object) from board b to b2: b2 takes the part over', () => withSpy((made) => {
+    const e = mk2({ boards: B2, ...gpsOn('b')! }); priv(e).uartPartPowered = () => true;
+    const s1 = { records: [rec()], cycles: 5 }, s2 = { records: [] as UartTxRecord[], cycles: 50 };
+    priv(e).runners.set('b', fake(s1).runner); priv(e).runners.set('b2', fake(s2).runner); priv(e).routeUartPads(); expect(made[0].ctxs[0].boardId).toBe('b');
+    priv(e).project.wires = [w('1', ['b2', 'TX'], ['gps', 'RX']), w('2', ['gps', 'TX'], ['b2', 'RX'])]; s2.records = [rec()]; s1.cycles = 6; s2.cycles = 51; priv(e).routeUartPads();
+    expect(made.length).toBe(2); expect(made[1].ctxs[0].boardId).toBe('b2');
+  }));
 });
