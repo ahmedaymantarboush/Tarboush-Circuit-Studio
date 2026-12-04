@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Check, Sliders, X } from 'lucide-react';
 import type { BoardDefinition, EspSdkConfig, TcsBoard } from '../types/circuit';
 import { getDefaultSdkConfig } from '../catalog/mcuCatalog';
-import { guestCpuChoicesMhz } from '../simulation/guestClock';
+import { guestCpuChoicesMhz, s3CpuRateUnsupportedReason } from '../simulation/guestClock';
 import { tupleFor } from '../simulation/esp32sim/engineKinds';
 
 interface Props {
@@ -20,6 +20,9 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
   // (psramKb) decides the size and the row is the fallback. A kind with no row gets no worker, so nothing is simulated there.
   const engineRow = tupleFor(boardDef.kind);
   const psramMb = engineRow === null ? 0 : boardDef.psramKb !== undefined ? boardDef.psramKb / 1024 : engineRow.psramMb;
+  // Only boards the guest-clock module describes (the S3 family) are bound to the engine rate; other chips keep their generic list.
+  const engineBound = guestCpuChoicesMhz(boardDef.kind) !== null;
+  const rateReason = (m: number): string | null => (engineBound ? s3CpuRateUnsupportedReason(m) : null);
   const cpuOptions = (() => {
     const choices = guestCpuChoicesMhz(boardDef.kind) ?? [80, 96, 160, 240, 400];
     return choices.includes(cfg.cpuFreqMhz) ? [...choices] : [cfg.cpuFreqMhz, ...choices];
@@ -52,13 +55,26 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                 value={cfg.cpuFreqMhz}
                 onChange={(e) => setCfg({ ...cfg, cpuFreqMhz: Number(e.target.value) })}
               >
-                {cpuOptions.map((m) => (
-                  <option key={m} value={m}>{m} MHz</option>
-                ))}
+                {cpuOptions.map((m) => {
+                  const unsupported = rateReason(m);
+                  // A rate this engine cannot execute is offered but not selectable for a new pick. A project that already
+                  // saved one keeps it selected: the value is shown as unsupported with its reason, never rewritten here.
+                  const isSaved = m === cfg.cpuFreqMhz;
+                  return (
+                    <option key={m} value={m} disabled={unsupported !== null && !isSaved}>
+                      {unsupported === null ? `${m} MHz` : `${m} MHz - unsupported by this engine${isSaved ? ' (saved)' : ''}`}
+                    </option>
+                  );
+                })}
               </select>
               {guestCpuChoicesMhz(boardDef.kind) !== null && !guestCpuChoicesMhz(boardDef.kind)!.includes(cfg.cpuFreqMhz) && (
                 <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 3 }}>
                   Not a frequency this chip can run. A saved value like this stops the board loudly or falls back to the default with a notice, never a silent wrong clock.
+                </div>
+              )}
+              {rateReason(cfg.cpuFreqMhz) !== null && (
+                <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 3 }}>
+                  {rateReason(cfg.cpuFreqMhz)}. {cfg.cpuFreqMhz} MHz stays saved for this project and the board will stop with this reason; choose a rate this engine executes to run it.
                 </div>
               )}
             </div>
