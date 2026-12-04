@@ -39,6 +39,7 @@
     "new-part": "node scripts/new-part.mjs",
     "check:parts": "node scripts/check-parts.mjs",
     "xcheck:solver": "vite-node scripts/ngspice-compare.ts",
+    "xcheck:psram-idf": "vite-node scripts/psram-real-image-run.ts",
     "coverage:sim": "vitest run --coverage",
     "desktop:smoke": "node scripts/desktop-smoke.mjs",
     "e2e": "node e2e/audit.mjs && node e2e/touch.mjs",
