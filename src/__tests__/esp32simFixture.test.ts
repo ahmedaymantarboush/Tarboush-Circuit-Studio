@@ -79,6 +79,58 @@ describe('the engine fixture the gate builds for the engine-required tests', () 
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
+  describe('the checkout the fixture links is the one the install was built from', () => {
+    // a temp engine checkout: real fixtures linked in, the build output and HEAD under the test's control
+    const fakeSrc = (wasm: Buffer, head: string) => {
+      const src = tmp('fixture-src-');
+      const real = path.join(realRoot, '.cache/esp32sim-src');
+      fs.mkdirSync(path.join(src, '.git')); fs.writeFileSync(path.join(src, '.git/HEAD'), `${head}\n`);
+      fs.mkdirSync(path.join(src, 'web/wasm/fw'), { recursive: true }); fs.writeFileSync(path.join(src, 'web/wasm/esp32sim.wasm'), wasm);
+      fs.symlinkSync(path.join(real, 'web/wasm/fw/public'), path.join(src, 'web/wasm/fw/public'));
+      fs.symlinkSync(path.join(real, 'hw'), path.join(src, 'hw'));
+      fs.mkdirSync(path.join(src, 'esp32/tests/fixtures'), { recursive: true });
+      fs.symlinkSync(path.join(real, 'esp32/tests/fixtures/classic-camera'), path.join(src, 'esp32/tests/fixtures/classic-camera'));
+      fs.symlinkSync(path.join(real, 'target'), path.join(src, 'target'));
+      return src;
+    };
+    const pinCommit = () => JSON.parse(fs.readFileSync(path.join(realRoot, 'engines/esp32sim/pin.json'), 'utf8')).commit as string;
+    const probe = async (src: string) => {
+      const { fixtureProblems } = await load();
+      const root = tmp('fixture-prov-');
+      fs.mkdirSync(path.join(root, 'engines/esp32sim'), { recursive: true });
+      fs.copyFileSync(path.join(realRoot, 'engines/esp32sim/pin.json'), path.join(root, 'engines/esp32sim/pin.json'));
+      try { return fixtureProblems({ root, env: { ESP32SIM_DEST: path.join(realRoot, 'desktop/vendor/esp32sim'), ESP32SIM_SRC: src } }).join('\n'); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    };
+    it('the real checkout passes: its build output is the one install.json recorded and HEAD is the pin', async () => {
+      expect(await probe(path.join(realRoot, '.cache/esp32sim-src'))).toBe('');
+    });
+    it('MUTANT: an unrelated 1000-byte wasm in the checkout is refused, naming both hashes', async () => {
+      const src = fakeSrc(Buffer.alloc(1000, 1), pinCommit());
+      try {
+        const out = await probe(src);
+        expect(out).toMatch(/build output .*esp32sim\.wasm is not the build the install was made from/);
+        expect(out).toMatch(/install\.json records [0-9a-f]{64}/);
+        expect(out).toMatch(/the file is [0-9a-f]{64}/);
+        expect(out).toMatch(/Run: npm run esp32sim:fetch/);
+      } finally { fs.rmSync(src, { recursive: true, force: true }); }
+    });
+    it('MUTANT: a checkout whose HEAD is not the pinned commit is refused, naming both', async () => {
+      const real = fs.readFileSync(path.join(realRoot, '.cache/esp32sim-src/web/wasm/esp32sim.wasm'));
+      const src = fakeSrc(real, '0'.repeat(40));
+      try {
+        const out = await probe(src);
+        expect(out).toContain(`checkout HEAD is ${'0'.repeat(40)}`);
+        expect(out).toContain(`the pin wants ${pinCommit()}`);
+        expect(out).not.toMatch(/not the build the install was made from/);
+      } finally { fs.rmSync(src, { recursive: true, force: true }); }
+    });
+    it('a checkout with no readable HEAD is refused rather than trusted', async () => {
+      const real = fs.readFileSync(path.join(realRoot, '.cache/esp32sim-src/web/wasm/esp32sim.wasm'));
+      const src = fakeSrc(real, pinCommit()); fs.rmSync(path.join(src, '.git'), { recursive: true });
+      try { expect(await probe(src)).toMatch(/checkout HEAD cannot be read/); } finally { fs.rmSync(src, { recursive: true, force: true }); }
+    });
+  });
+
   it('a clean checkout with no install stops the gate with the missing piece, and runs no step', async () => {
     const dir = tmp('gate-clean-');
     try {

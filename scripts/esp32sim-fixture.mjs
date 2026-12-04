@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installStatus, validatePin } from './esp32sim-lib.mjs';
+import { installStatus, sha256File, validatePin } from './esp32sim-lib.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -44,6 +44,20 @@ export function fixturePlan({ root = repo, env = process.env } = {}) {
   };
 }
 
+/** The commit a checkout is on, read from .git/HEAD (esp32sim:fetch leaves it detached at the pin). null when it cannot be read. */
+function checkoutHead(src) {
+  try {
+    const h = fs.readFileSync(path.join(src, '.git', 'HEAD'), 'utf8').trim();
+    if (/^[0-9a-f]{40}$/.test(h)) return h;
+    const ref = /^ref: (.+)$/.exec(h)?.[1];
+    if (!ref) return null;
+    const loose = path.join(src, '.git', ref);
+    if (fs.existsSync(loose)) return fs.readFileSync(loose, 'utf8').trim();
+    const packed = fs.readFileSync(path.join(src, '.git', 'packed-refs'), 'utf8').split('\n').find((l) => l.endsWith(` ${ref}`));
+    return packed ? packed.split(' ')[0] : null;
+  } catch { return null; }
+}
+
 /** The pieces that are missing, each named with the remedy. Empty means the fixture can be built. */
 export function fixtureProblems({ root = repo, env = process.env } = {}) {
   const plan = fixturePlan({ root, env });
@@ -62,6 +76,25 @@ export function fixtureProblems({ root = repo, env = process.env } = {}) {
   for (const e of plan.entries) {
     if (e.from.startsWith(plan.dest) && !installedOk) continue; // already named above, once
     if (!fs.existsSync(e.from)) problems.push(`${e.what} is missing`);
+  }
+  // The checkout is linked into the fixture, so it must be the one the install came from: the install proves its own wasm against
+  // install.json, nothing else proves the checkout's. Compare the build output with the hash install.json recorded for it, and the
+  // checkout's HEAD with the pin. Reads files only (no git).
+  const built = path.join(plan.src, 'web', 'wasm', 'esp32sim.wasm');
+  if (installedOk && fs.existsSync(built)) {
+    try {
+      const recorded = JSON.parse(fs.readFileSync(path.join(plan.dest, 'install.json'), 'utf8')).builtSha256?.['esp32sim.wasm'];
+      const actual = sha256File(built);
+      if (!/^[0-9a-f]{64}$/.test(recorded ?? '')) problems.push(`install.json in ${plan.dest} records no build hash for esp32sim.wasm, so the checkout cannot be matched to the install`);
+      else if (recorded !== actual) problems.push(`the engine build output ${built} is not the build the install was made from: install.json records ${recorded}, the file is ${actual}`);
+    } catch (e) { problems.push(`the engine build output ${built} cannot be checked against install.json: ${e.message}`); }
+  }
+  if (fs.existsSync(path.join(plan.src, 'web'))) {
+    const head = checkoutHead(plan.src);
+    let want = null;
+    try { want = JSON.parse(fs.readFileSync(path.join(root, 'engines', 'esp32sim', 'pin.json'), 'utf8')).commit; } catch { /* named above */ }
+    if (head === null) problems.push(`the engine checkout HEAD cannot be read (${path.join(plan.src, '.git', 'HEAD')}), so it cannot be matched to the pin`);
+    else if (want && head !== want) problems.push(`the engine checkout HEAD is ${head}, the pin wants ${want}`);
   }
   if (problems.length) problems.push('Run: npm run esp32sim:fetch   (docs/LOCAL-CI.md describes what it downloads and builds)');
   return problems;
