@@ -86,23 +86,23 @@ d('S3 PSRAM characterization: what the model answers today, with each claim\'s s
     expect(absent.causes).toEqual([1]);
   }, 60_000);
 
-  it('WINDOW BEFORE INIT: with one MMU entry and no SPI1 traffic the window works and the model raises no notice. Source: UNKNOWN (TRM silent); the real driver (esp_psram.c, v5.5.4) never maps before the chip init', async () => {
+  it('WINDOW BEFORE INIT: with one MMU entry and no SPI1 traffic the window works and the model raises ONE non-stopping window notice (cause 6, slice 2; it was no notice before). Source: UNKNOWN (TRM silent); the real driver (esp_psram.c, v5.5.4) never maps before the chip init', async () => {
     const r = await run(4);
     console.log(`[measured, Linux] scenario 4\n${r.text}\ncauses ${JSON.stringify(r.causes)}`);
     expect(r.text, 'the probe ran to the end').toContain('done');
     expect(line(r.text, 'window_rd_no_spi1'), 'the word 0xcafe0001 written to the window reads back').toBe('0100feca');
-    expect(r.causes, 'no notice: nothing says the chip was never initialised').toEqual([]);
+    expect(r.causes, 'slice 2: the first window access with no SPI1 PSRAM traffic is said once, and says it is about the driver, not silicon').toEqual([6]);
     const absent = await run(4, 0);
     expect(line(absent.text, 'window_rd_no_spi1'), 'negative control: with no PSRAM the window does not give the word back').not.toBe('0100feca');
   }, 60_000);
 
-  it('REAL QUAD DRIVER ORDER: the data write/read check before 0x66/0x99/0x35 raises two cause-6 notices on correct firmware (false positives). Source: the order is CONFIRMED from esp_psram_impl_ap_quad.c v5.5.4; that silicon refuses the early check is NOT stated by any source', async () => {
+  it('REAL QUAD DRIVER ORDER: the data write/read check before 0x66/0x99/0x35 raises NO notice any more (slice 2 removed the two SPI1 cause-6 false positives). Source: the order is CONFIRMED from esp_psram_impl_ap_quad.c v5.5.4; that silicon refuses the early check is NOT stated by any source', async () => {
     const r = await run(5);
     console.log(`[measured, Linux] scenario 5\n${r.text}\ncauses ${JSON.stringify(r.causes)}`);
     expect(r.text, 'the probe ran to the end').toContain('done');
     expect(line(r.text, 'check_rd_03'), 'the check reads back the reference word 0x5a6b7c8d').toBe('8d7c6b5a');
     expect(line(r.text, 'after_init_rd_eb'), 'the quad write/read after the init works (positive control)').toBe('44332211');
-    expect(r.faults.map((f) => ({ cause: f.cause, write: f.write })), 'one cause-6 for the check write and one for the check read, none after the init').toEqual([{ cause: 6, write: true }, { cause: 6, write: false }]);
+    expect(r.faults, 'slice 2: the check before the reset is what the real driver sends, so it is no longer a cause 6 (it was two false positives)').toEqual([]);
     const absent = await run(5, 0);
     expect(line(absent.text, 'check_rd_03'), 'negative control: with no PSRAM the check reads 0xff, which is how the real driver says "not connected"').toBe('ffffffff');
   }, 60_000);
