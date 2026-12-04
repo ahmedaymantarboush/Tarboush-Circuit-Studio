@@ -1,0 +1,296 @@
+diff --git a/emu-core/src/bus.rs b/emu-core/src/bus.rs
+index 6a370ebd..79343ae3 100644
+--- a/emu-core/src/bus.rs
++++ b/emu-core/src/bus.rs
+@@ -99,6 +99,11 @@ impl Default for FastCacheLine {
+ }
+ 
+ pub trait Bus {
++    /// A memory fault stops the core where it happened instead of letting the exception vector run. Off by
++    /// default: a chip turns it on when its vector would swallow the fault (the classic's points at the ROM,
++    /// whose handler resets the board and takes the record with it).
++    fn halt_on_fault(&self) -> bool { false }
++
+     fn read8(&mut self, addr: u32) -> Result<u8, Fault>;
+     fn read16(&mut self, addr: u32) -> Result<u16, Fault>;
+     fn read32(&mut self, addr: u32) -> Result<u32, Fault>;
+diff --git a/esp32/src/bus.rs b/esp32/src/bus.rs
+index f1df0fc6..3f13c354 100644
+--- a/esp32/src/bus.rs
++++ b/esp32/src/bus.rs
+@@ -61,6 +61,8 @@ pub struct SocBus {
+     pub board: esp_soc::Board,
+     pub cycles: u64,
+     pub last_fault: Option<(u32, bool)>,
++    /// The cause recorded with `last_fault`; `take_fault` reports both or neither.
++    pub last_fault_kind: Option<Fault>,
+     pub irq_dirty: bool,
+     pub gpio_events: Option<Vec<(u64, u8, bool)>>,
+     pub debug: esp_soc::DebugFlags,
+@@ -107,6 +109,7 @@ impl SocBus {
+             board: Box::new(esp_soc::NoBoard),
+             cycles: 0,
+             last_fault: None,
++            last_fault_kind: None,
+             irq_dirty: true,
+             gpio_events: None,
+             debug: Default::default(),
+@@ -144,28 +147,34 @@ impl SocBus {
+             _ => self.store_miss(a, bytes),
+         }
+     }
++    /// Record a fault and its cause together, so the report cannot name one without the other.
++    #[cold]
++    pub(crate) fn note_fault(&mut self, addr: u32, write: bool, kind: Fault) {
++        self.last_fault = Some((addr, write));
++        self.last_fault_kind = Some(kind);
++    }
+     // External RAM is disjoint from memory()'s ordinary windows. Dispatch only
+     // after a miss, leaving the mapped-memory and peripheral paths unchanged.
+     #[cold]
+     fn load_miss<const N: usize>(&mut self, a: u32) -> Result<[u8; N], Fault> {
+         if (crate::psram::LOW..crate::psram::HIGH).contains(&a) { return self.psram_load(a); }
+-        self.last_fault = Some((a, false));
++        self.note_fault(a, false, Fault::Unmapped);
+         Err(Fault::Unmapped)
+     }
+     #[cold]
+     fn store_miss(&mut self, a: u32, bytes: &[u8]) -> Result<(), Fault> {
+         if (crate::psram::LOW..crate::psram::HIGH).contains(&a) { return self.psram_store(a, bytes); }
+-        self.last_fault = Some((a, true));
+-        Err(Fault::Prohibited)
++        // A window that exists but refuses the store (read-only, or too short) is Prohibited; no window at all is Unmapped,
++        // the same split the S3 bus makes.
++        let kind = if self.memory(a).is_some() { Fault::Prohibited } else { Fault::Unmapped };
++        self.note_fault(a, true, kind);
++        Err(kind)
+     }
+     #[cold]
+     fn fetch_miss(&mut self, pc: u32) -> Result<[u8; 4], Fault> {
+-        self.last_fault = Some((pc, false));
+-        if (crate::psram::LOW..crate::psram::HIGH).contains(&pc) {
+-            Err(Fault::Prohibited)
+-        } else {
+-            Err(Fault::Unmapped)
+-        }
++        let kind = if (crate::psram::LOW..crate::psram::HIGH).contains(&pc) { Fault::Prohibited } else { Fault::Unmapped };
++        self.note_fault(pc, false, kind);
++        Err(kind)
+     }
+     // 256-byte decode pages. RTC FAST's data and instruction windows share backing bytes.
+     fn version_page(addr: u32) -> usize {
+@@ -637,6 +646,7 @@ impl SocBus {
+ }
+ 
+ impl Bus for SocBus {
++    fn halt_on_fault(&self) -> bool { true }
+     fn note_code_page(&mut self, _vidx: u32) {}
+     fn read8(&mut self, a: u32) -> Result<u8, Fault> { self.load(a).map(u8::from_le_bytes) }
+     fn read16(&mut self, a: u32) -> Result<u16, Fault> { self.load(a).map(u16::from_le_bytes) }
+@@ -668,7 +678,7 @@ impl Bus for SocBus {
+         self.periph.misc.cur_pc = pc;
+     }
+     fn block_break(&self) -> bool {
+-        self.irq_dirty
++        self.irq_dirty || self.last_fault.is_some()
+     }
+     fn tick(&mut self, cycles: u32) -> u32 {
+         let half = u64::from(cycles) * self.periph.cpu_scale_half() + self.clock_half;
+diff --git a/esp32/src/psram.rs b/esp32/src/psram.rs
+index c3cc495c..8521536a 100644
+--- a/esp32/src/psram.rs
++++ b/esp32/src/psram.rs
+@@ -91,7 +91,7 @@ impl SocBus {
+     pub(crate) fn psram_load<const N: usize>(&mut self, addr: u32) -> Result<[u8; N], Fault> {
+         match self.psram_offsets::<N>(addr).and_then(|o| self.psram_cache_gate(false).map(|()| o)) {
+             Ok(offsets) => Ok(offsets.map(|o| self.psram[o])),
+-            Err(f) => { self.last_fault = Some((addr, false)); Err(f) }
++            Err(f) => { self.note_fault(addr, false, f); Err(f) }
+         }
+     }
+     #[cold]
+@@ -109,7 +109,7 @@ impl SocBus {
+                 for (off, byte) in offsets.into_iter().zip(bytes) { self.psram[off] = *byte; }
+                 Ok(())
+             }
+-            Err(f) => { self.last_fault = Some((addr, true)); Err(f) }
++            Err(f) => { self.note_fault(addr, true, f); Err(f) }
+         }
+     }
+     pub(crate) fn reset_psram(&mut self) {
+diff --git a/esp32/src/soc.rs b/esp32/src/soc.rs
+index 44220c8e..37d0fa4d 100644
+--- a/esp32/src/soc.rs
++++ b/esp32/src/soc.rs
+@@ -198,6 +198,12 @@ impl esp_soc::SocBus for SocBus {
+     fn reset_cause(&self) -> u32 {
+         self.periph.rtc.0.reset_cause
+     }
++    fn take_fault(&mut self) -> Option<(u32, bool, u8)> {
++        match (self.last_fault.take(), self.last_fault_kind.take()) {
++            (Some((addr, write)), Some(kind)) => Some((addr, write, match kind { emu_core::Fault::Unmapped => 1, emu_core::Fault::Prohibited => 2, emu_core::Fault::Misaligned => 3 })),
++            _ => None, // a fault with no recorded cause is not reported: nothing is guessed
++        }
++    }
+     fn last_fault(&self) -> Option<(u32, bool)> {
+         self.last_fault
+     }
+diff --git a/esp32c3/src/bus.rs b/esp32c3/src/bus.rs
+index 64859d78..c7398b23 100644
+--- a/esp32c3/src/bus.rs
++++ b/esp32c3/src/bus.rs
+@@ -105,6 +105,8 @@ pub struct SocBus {
+     pub(crate) pins_active: bool,
+     pub cycles: u64,
+     pub last_fault: Option<(u32, bool)>,
++    /// The cause recorded with `last_fault`; `take_fault` reports both or neither.
++    pub last_fault_kind: Option<Fault>,
+     /// a peripheral write may have moved an interrupt line: re-derive before the next instruction
+     pub irq_dirty: bool,
+     /// A UART interrupt enable was written: its level is presented after the delivery latency (see `periph_write`).
+@@ -129,7 +131,7 @@ impl SocBus {
+             mmu: [MMU_INVALID; MMU_ENTRIES],
+             code_ver: vec![CODE_EPOCH.fetch_add(1 << 20, std::sync::atomic::Ordering::Relaxed); CODE_PAGES],
+             periph: Peripherals::new(mac), board: Box::new(esp_soc::NoBoard), uart_pins: false, board_edges: false, pins_active: false,
+-            cycles: 0, last_fault: None, irq_dirty: true, ena_latency: Default::default(), uart_busy: false, gpio_events: None, debug: Default::default(),
++            cycles: 0, last_fault: None, last_fault_kind: None, irq_dirty: true, ena_latency: Default::default(), uart_busy: false, gpio_events: None, debug: Default::default(),
+         }
+     }
+ 
+@@ -610,12 +612,21 @@ impl SocBus {
+     }
+ }
+ 
++impl SocBus {
++    /// Record a fault and its cause together, so the report cannot name one without the other.
++    #[cold]
++    pub(crate) fn note_fault(&mut self, addr: u32, write: bool, kind: Fault) {
++        self.last_fault = Some((addr, write));
++        self.last_fault_kind = Some(kind);
++    }
++}
++
+ macro_rules! rd {
+     ($self:ident, $addr:expr, $n:expr, $conv:expr) => {{
+         let addr = $addr;
+         match $self.resolve(addr) {
+             Some((b, o, _)) if b.len().saturating_sub(o) >= $n => Ok($conv(&b[o..o + $n])),
+-            _ => { $self.last_fault = Some((addr, false)); Err(Fault::Unmapped) }
++            _ => { $self.note_fault(addr, false, Fault::Unmapped); Err(Fault::Unmapped) }
+         }
+     }};
+ }
+@@ -659,7 +670,7 @@ impl Bus for SocBus {
+         if Self::is_periph(addr) { self.periph_write(addr, v as u32, 1); return Ok(()); }
+         match self.resolve(addr) {
+             Some((b, o, true)) if o < b.len() => b[o] = v,
+-            _ => { self.last_fault = Some((addr, true)); return Err(Fault::Prohibited); }
++            _ => { self.note_fault(addr, true, Fault::Prohibited); return Err(Fault::Prohibited); }
+         }
+         bump_code(&mut self.code_ver, addr, 1);
+         Ok(())
+@@ -668,7 +679,7 @@ impl Bus for SocBus {
+         if Self::is_periph(addr) { self.periph_write(addr, v as u32, 2); return Ok(()); }
+         match self.resolve(addr) {
+             Some((b, o, true)) if o + 2 <= b.len() => b[o..o + 2].copy_from_slice(&v.to_le_bytes()),
+-            _ => { self.last_fault = Some((addr, true)); return Err(Fault::Prohibited); }
++            _ => { self.note_fault(addr, true, Fault::Prohibited); return Err(Fault::Prohibited); }
+         }
+         bump_code(&mut self.code_ver, addr, 2);
+         Ok(())
+@@ -677,7 +688,7 @@ impl Bus for SocBus {
+         if Self::is_periph(addr) { self.periph_write(addr, v, 4); return Ok(()); }
+         match self.resolve(addr) {
+             Some((b, o, true)) if o + 4 <= b.len() => b[o..o + 4].copy_from_slice(&v.to_le_bytes()),
+-            _ => { self.last_fault = Some((addr, true)); return Err(Fault::Prohibited); }
++            _ => { self.note_fault(addr, true, Fault::Prohibited); return Err(Fault::Prohibited); }
+         }
+         bump_code(&mut self.code_ver, addr, 4);
+         Ok(())
+@@ -685,7 +696,7 @@ impl Bus for SocBus {
+     fn fetch(&mut self, pc: u32) -> Result<[u8; 4], Fault> {
+         match self.fetch_ahead(pc) {
+             Some(r) => Ok(r),
+-            None => { self.last_fault = Some((pc, false)); Err(Fault::Unmapped) }
++            None => { self.note_fault(pc, false, Fault::Unmapped); Err(Fault::Unmapped) }
+         }
+     }
+     fn tick(&mut self, cycles: u32) -> u32 {
+diff --git a/esp32c3/src/soc.rs b/esp32c3/src/soc.rs
+index 67e4a169..1875b759 100644
+--- a/esp32c3/src/soc.rs
++++ b/esp32c3/src/soc.rs
+@@ -184,6 +184,12 @@ impl esp_soc::SocBus for SocBus {
+     fn sw_reset(&self) -> bool { self.periph.rtc.sw_reset }
+     fn request_reset(&mut self, cause: u32) { self.periph.rtc.sw_reset = true; self.periph.rtc.reset_cause = cause; }
+     fn reset_cause(&self) -> u32 { self.periph.rtc.reset_cause }
++    fn take_fault(&mut self) -> Option<(u32, bool, u8)> {
++        match (self.last_fault.take(), self.last_fault_kind.take()) {
++            (Some((addr, write)), Some(kind)) => Some((addr, write, match kind { emu_core::Fault::Unmapped => 1, emu_core::Fault::Prohibited => 2, emu_core::Fault::Misaligned => 3 })),
++            _ => None, // a fault with no recorded cause is not reported: nothing is guessed
++        }
++    }
+     fn last_fault(&self) -> Option<(u32, bool)> { self.last_fault }
+     fn console_take(&mut self) -> [Vec<u8>; 4] { [std::mem::take(&mut self.periph.usb.tx_out), std::mem::take(&mut self.periph.uart[0].tx_out), std::mem::take(&mut self.periph.uart[1].tx_out), Vec::new()] }
+     fn serial_input(&mut self, data: &[u8]) {
+diff --git a/xtensa-lx7/src/exec.rs b/xtensa-lx7/src/exec.rs
+index 78a629bc..28551699 100644
+--- a/xtensa-lx7/src/exec.rs
++++ b/xtensa-lx7/src/exec.rs
+@@ -30,6 +30,13 @@ impl Cpu {
+     }
+ 
+     pub fn raise_mem(&mut self, cause: u32, vaddr: u32) -> Trap { self.excvaddr = vaddr; self.raise(cause) }
++    /// A memory fault on a chip that halts on faults: stop the core where it happened (WAITI-style) so the
++    /// exception vector never runs and the board does not reset. The bus has already recorded the fault.
++    pub fn raise_mem_halt(&mut self, halt: bool, cause: u32, vaddr: u32) -> Trap {
++        let trap = self.raise_mem(cause, vaddr); // raise() clears `waiting`, so the halt flag is set after it
++        if halt { self.waiting = true; }
++        trap
++    }
+ 
+     /// Debug exception (BREAK, ICOUNT, IBREAK...). Level 6 on the S3.
+     fn raise_debug(&mut self, debugcause: u32) -> Trap {
+@@ -250,7 +257,8 @@ fn step_outcome_inner<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> StepOutcome {
+         let bytes = match bus.fetch(pc) {
+             Ok(b) => b,
+             Err(_) => {
+-                let trap = cpu.raise_mem(exc::IFETCH_ERROR, pc);
++                let h = bus.halt_on_fault();
++                let trap = cpu.raise_mem_halt(h, exc::IFETCH_ERROR, pc);
+                 return StepOutcome { pc, next_pc: cpu.pc, bytes: None, length: 0, kind: StepKind::TrapBefore(trap), control: None };
+             }
+         };
+@@ -317,12 +325,12 @@ pub(crate) fn control_event(cpu: &Cpu, i: &Insn) -> Option<ControlEvent> {
+ 
+ macro_rules! ld {
+     ($cpu:expr, $bus:expr, $f:ident, $addr:expr) => {
+-        match $bus.$f($addr) { Ok(v) => v as u32, Err(_) => return Err($cpu.raise_mem(exc::LOAD_PROHIBITED, $addr)) }
++        match $bus.$f($addr) { Ok(v) => v as u32, Err(_) => { let h = $bus.halt_on_fault(); return Err($cpu.raise_mem_halt(h, exc::LOAD_PROHIBITED, $addr)) } }
+     };
+ }
+ macro_rules! st {
+     ($cpu:expr, $bus:expr, $f:ident, $addr:expr, $v:expr) => {
+-        if $bus.$f($addr, $v).is_err() { return Err($cpu.raise_mem(exc::STORE_PROHIBITED, $addr)); }
++        if $bus.$f($addr, $v).is_err() { let h = $bus.halt_on_fault(); return Err($cpu.raise_mem_halt(h, exc::STORE_PROHIBITED, $addr)); }
+     };
+ }
+ 
+@@ -817,7 +825,7 @@ fn exec_mac16<B: Bus>(cpu: &mut Cpu, bus: &mut B, i: &Insn) -> Result<(), Trap>
+         0..=2 => (cpu.m[((r >> 2) & 1) as usize], cpu.m[2 + ((t >> 2) & 1) as usize]),
+         8 | 9 => {   // LDINC / LDDEC mw, as
+             let a = if op2 == 8 { cpu.get_ar(s).wrapping_add(4) } else { cpu.get_ar(s).wrapping_sub(4) };
+-            let v = match bus.read32(a) { Ok(v) => v, Err(_) => return Err(cpu.raise_mem(exc::LOAD_PROHIBITED, a)) };
++            let v = match bus.read32(a) { Ok(v) => v, Err(_) => { let h = bus.halt_on_fault(); return Err(cpu.raise_mem_halt(h, exc::LOAD_PROHIBITED, a)) } };
+             cpu.m[(r & 3) as usize] = v;
+             cpu.set_ar(s, a);
+             cpu.pc = cpu.pc.wrapping_add(3);
+@@ -833,7 +841,7 @@ fn exec_mac16<B: Bus>(cpu: &mut Cpu, bus: &mut B, i: &Insn) -> Result<(), Trap>
+     set_acc(cpu, v);
+     if op2 == 0 || op2 == 1 || op2 == 4 || op2 == 5 {   // with LDINC/LDDEC of MR[r&3]? (mw = r field) — load after multiply
+         let a = if op2 == 0 || op2 == 4 { cpu.get_ar(s).wrapping_add(4) } else { cpu.get_ar(s).wrapping_sub(4) };
+-        let ld = match bus.read32(a) { Ok(v) => v, Err(_) => return Err(cpu.raise_mem(exc::LOAD_PROHIBITED, a)) };
++        let ld = match bus.read32(a) { Ok(v) => v, Err(_) => { let h = bus.halt_on_fault(); return Err(cpu.raise_mem_halt(h, exc::LOAD_PROHIBITED, a)) } };
+         cpu.m[(r & 3) as usize] = ld;
+         cpu.set_ar(s, a);
+     }
