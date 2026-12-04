@@ -77,7 +77,7 @@ export function faultReasonAt(f: EngineFault): string {
 export function faultLine(f: EngineFault, _opts: { brief?: boolean } = {}): string {
   const what = f.write ? 'wrote to' : 'read from';
   if (psramCause(f.cause)) {
-    // For the PSRAM causes the address is a PSRAM offset (cause 5), or the command word (4, 6): not a CPU bus address.
+    // For the PSRAM causes the address is a PSRAM offset (causes 5 and 6, the window notice) or the command word (cause 4): not a CPU bus address.
     const dir = f.write ? 'write' : 'read';
     const where = f.cause === 5 ? `PSRAM ${dir} at offset ${hex8(f.addr)}` : f.cause === 6 ? `PSRAM window access (${dir}) at offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir})`;
     const end = faultStops(f.cause) ? 'the board stopped there.' : 'the board is still running.';
