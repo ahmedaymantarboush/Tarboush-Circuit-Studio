@@ -3116,16 +3116,61 @@ function transpileMicroPythonToCLike(src: string): string {
           if (a.startsWith('(') && a.endsWith(')') && wholeGroup(a) && pySplitTopLevel(a.slice(1, -1)).length > 1) return `__list(${a.slice(1, -1)})`;
           return null;
         };
-        const seqs = zargs.map(seqOf);
+        // range(stop), range(start, stop) or range(start, stop, step) as an argument: the step a nonzero integer literal, start and stop
+        // plain integer expressions (names, integers, + - * and len(name)); anything else keeps the loud note. Python evaluates range()
+        // once, where it stands in the argument list, so start and stop go into hidden names at that point and a later rebinding of
+        // n in the body does not move the loop.
+        const intExpr = (e: string): boolean => {
+          // len(name) is a whole number, so its call is opened up to the name: the name is checked like any other, and a bare
+          // `len` (a TypeError in python) stays a word and goes loud. Every other call (float(2), int(x), f()) is not modelled.
+          const open = e.replace(/\blen\(\s*([A-Za-z_]\w*)\s*\)/g, '($1)');
+          const words = open.match(/[A-Za-z_]\w*/g) ?? [];
+          // a name that nothing assigned before this line is a NameError in python, and here it would read 0 without a word: loud instead
+          const known = (w: string): boolean => modAssigned.has(w) || defVars.some((d) => d.params.has(w) || d.locals.has(w));
+          if (words.some((w) => floatNames.has(w)) || !words.every(known)) return false;
+          return /^[\w\s+*()-]+$/.test(open) && !/[A-Za-z_]\w*\s*\(/.test(open);
+        };
+        const rangeOf = (a: string): { start: string; stop: string; step: number } | null => {
+          if (!a.startsWith('range(') || !a.endsWith(')') || !wholeGroup(a.slice(5))) return null;
+          const ra = pySplitTopLevel(a.slice(6, -1)).map((x) => x.trim());
+          if (ra.length > 3) return null; // range() with no argument leaves ra empty, and intExpr() rejects the missing stop
+          const step = ra.length === 3 ? ra[2] : '1';
+          if (!/^[+-]?\d+$/.test(step) || Number(step) === 0) return null;
+          const start = ra.length > 1 ? ra[0] : '0';
+          const stop = ra.length > 1 ? ra[1] : (ra[0] ?? '');
+          return intExpr(start) && intExpr(stop) ? { start, stop, step: Number(step) } : null;
+        };
+        // Order matters: python evaluates zip's arguments left to right, once, before the loop, so the hidden names below are
+        // assigned in argument order. eval_order_range_then_call (this file) and eval_order_literals / eval_order_three
+        // (mpyForZip.test.ts) are the cases that catch a converter which keeps the arguments in place; the two in mpyForZip pass
+        // on the loud fallback, which still evaluates zip's arguments in order, so the range case here is the one that pins the
+        // modelled path.
+        const seqs = zargs.map((a) => seqOf(a) ?? rangeOf(a));
         if (zargs.length === targets.length && new Set(targets).size === targets.length && seqs.every((q) => q !== null) && !/\bfor\b/.test(pyBlankText(fz[4]))) {
           const hid = `__fi${forN++}`;
-          const tids = seqs.map(() => `__it${forN++}`);
-          seqs.forEach((q, k) => emit(`${tids[k]} = ${q};`)); // left to right, before the loop
+          const conds: string[] = [];
+          const items: string[] = [];
+          seqs.forEach((q) => { // left to right, before the loop
+            if (typeof q === 'string') {
+              const tid = `__it${forN++}`;
+              emit(`${tid} = ${q};`);
+              conds.push(`${hid} < len(${tid})`);
+              items.push(`${tid}[${hid}]`);
+            } else if (q) {
+              const rs = `__rs${forN++}`;
+              const re = `__re${forN++}`;
+              emit(`${rs} = ${q.start};`);
+              emit(`${re} = ${q.stop};`);
+              emit(`if (${rs} != (int)(${rs}) || ${re} != (int)(${re})) { __note("range() was given a value that is not a whole number; python raises a TypeError here, and this run counts anyway"); }`);
+              conds.push(`(${rs} + ${hid} * ${q.step}) ${q.step > 0 ? '<' : '>'} ${re}`);
+              items.push(`(${rs} + ${hid} * ${q.step})`);
+            }
+          });
           if (defDepth === 0) targets.forEach((t) => modAssigned.add(t));
-          emit(`for (int ${hid} = 0; ${tids.map((t) => `${hid} < len(${t})`).join(' && ')}; ${hid}++) {`);
+          emit(`for (int ${hid} = 0; ${conds.join(' && ')}; ${hid}++) {`);
           indentStack.push(indent + 4);
           frames.push(false);
-          targets.forEach((t, k) => emit(`${t} = ${tids[k]}[${hid}];`));
+          targets.forEach((t, k) => emit(`${t} = ${items[k]};`));
           continue;
         }
       }
