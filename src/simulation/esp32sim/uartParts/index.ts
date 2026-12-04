@@ -2,3 +2,4 @@
 import './neo6m';
 import './sim800l';
 import './dfplayer';
+import './max485';

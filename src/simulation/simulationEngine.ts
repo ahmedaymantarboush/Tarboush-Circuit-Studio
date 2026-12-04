@@ -54,7 +54,7 @@ const UART_EVENT_MIN_GAP_MS = 500;
 export class SimulationEngine {
   private runners = new Map<string, BoardRunner>();
   /** Console UART TX pad edges -> the uart-device parts wired to that pad (uartRoute.ts). One router for every board. */
-  private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id) });
+  private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id), pinVolts: (id, pin) => this.latestTelemetry.nodeVoltages[`${id}:${pin}`] });
   private lastUartEventMs = new Map<string, number>();
   /** Firmware TX bytes that reached a wired part's RX (record path), per part: what a part model answers to. */
   /** The bytes live in the router's bounded inbox; this is only what a part model needs to know about them. */

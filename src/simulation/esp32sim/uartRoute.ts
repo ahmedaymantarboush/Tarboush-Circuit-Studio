@@ -192,7 +192,7 @@ export class UartPadRouter {
   private recCtx = new Map<string, UartPartContext>(); // the part's context on the record path; baud follows the latest record
   private recProject: TcsProject | null = null;
 
-  constructor(private readonly opts: { powered?: (compId: string) => boolean } = {}) {}
+  constructor(private readonly opts: { powered?: (compId: string) => boolean; pinVolts?: (compId: string, pinId: string) => number | undefined } = {}) {}
 
   /** Rebuild this board's links for the given pad when the project or the pad changed. Returns the current links. */
   sync(project: TcsProject, boardId: string, gpio: number): UartLink[] { return this.syncGpio(project, boardId, gpio); }
@@ -274,7 +274,7 @@ export class UartPadRouter {
     if (m) return m;
     const make = uartPartFactory(link.compKind);
     if (!make) return undefined;
-    m = make({ compId: link.compId, boardId: link.boardId, refHz: hz, baud, gpio: link.gpio, props: () => this.propsOf(link) });
+    m = make({ compId: link.compId, boardId: link.boardId, refHz: hz, baud, gpio: link.gpio, props: () => this.propsOf(link), pinVolts: this.opts.pinVolts ? (pinId) => this.opts.pinVolts!(link.compId, pinId) : undefined });
     this.models.set(link.compId, m);
     return m;
   }
@@ -383,7 +383,7 @@ export class UartPadRouter {
       const make = uartPartFactory(part.kind);
       if (!make) continue;
       let ctx = this.recCtx.get(part.compId);
-      if (!ctx) { ctx = { compId: part.compId, boardId, refHz: hz, baud: d?.bauds[d.bauds.length - 1] ?? part.baud, gpio: part.gpio, props: () => this.propsById(part.compId) }; this.recCtx.set(part.compId, ctx); }
+      if (!ctx) { ctx = { compId: part.compId, boardId, refHz: hz, baud: d?.bauds[d.bauds.length - 1] ?? part.baud, gpio: part.gpio, props: () => this.propsById(part.compId), pinVolts: this.opts.pinVolts ? (pinId) => this.opts.pinVolts!(part.compId, pinId) : undefined }; this.recCtx.set(part.compId, ctx); }
       ctx.refHz = hz; if (part.gpio >= 0) ctx.gpio = part.gpio; // the context is one shared object: refreshed every step
       let model = this.models.get(part.compId);
       if (!model) {
