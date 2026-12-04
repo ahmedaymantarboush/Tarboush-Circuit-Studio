@@ -26,6 +26,8 @@ export interface Exports {
   esp32sim_run(e: number, cycles: number, nowMs: number): number;
   /** Take the last bus fault (address, direction, cause). Absent on an engine build that predates the ABI. */
   esp32sim_take_fault?(e: number, out: number): number;
+  /** Set the board's PSRAM chip type before boot (engine patch 0009): 0 unspecified, 1 quad, 2 octal. 0 on success, 1 refused. Absent on an engine build that predates it. */
+  esp32sim_set_psram_mode?(e: number, mode: number): number;
   esp32sim_gpio_observe: Fn;
   esp32sim_gpio_events_take(e: number): number;
   esp32sim_gpio_events_ptr(e: number): number;
@@ -46,6 +48,8 @@ export interface WasmEmulatorOptions {
   board?: string;
   flashMb?: number;
   psramMb?: number;
+  /** PSRAM chip type: 1 quad, 2 octal. Absent leaves the engine unspecified. */
+  psramMode?: 1 | 2;
   useJit?: boolean;
 }
 export interface WasmEmulator extends BootableEmulator {
@@ -96,11 +100,11 @@ export async function createWasmEmulator(o: WasmEmulatorOptions): Promise<WasmEm
   if (typeof w.esp32sim_gpio_events_take !== 'function') {
     throw new Error('esp32sim.wasm lacks the pin ABI: rebuild it with npm run esp32sim:fetch (patch 0001 applied)');
   }
-  return buildWasmEmulator(w, { board, flashMb: o.flashMb, psramMb: o.psramMb, useJit: o.useJit }, logs);
+  return buildWasmEmulator(w, { board, flashMb: o.flashMb, psramMb: o.psramMb, psramMode: o.psramMode, useJit: o.useJit }, logs);
 }
 
 /** The emulator over a set of exports. Every export call goes through the poison guard (engineGuard.ts). Exported for tests. */
-export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: number; psramMb?: number; useJit?: boolean }, logs: string[] = []): WasmEmulator {
+export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: number; psramMb?: number; psramMode?: 1 | 2; useJit?: boolean }, logs: string[] = []): WasmEmulator {
   const g = createEngineGuard(() => x);
   const mem = () => new Uint8Array(x.memory.buffer);
   const withBytes = <T,>(b: Uint8Array, f: (p: number, n: number) => T): T => {
@@ -111,6 +115,12 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
   const emu = withBytes(enc.encode(o.board), (p, n) => g.call('esp32sim_new', p, n, o.flashMb ?? 4, o.psramMb ?? 0));
   if (!emu) throw new Error('esp32sim_new failed: ' + logs.join(' | '));
   g.call('esp32sim_set_jit', emu, o.useJit === false ? 0 : 1);
+  // The board's PSRAM chip type, before any image is loaded. An engine without the export keeps answering both families, and the
+  // log says so once; an engine that has it and refuses the value is a failed start, not a board running with the wrong mode.
+  if (o.psramMode !== undefined) {
+    if (typeof (x as unknown as Record<string, unknown>).esp32sim_set_psram_mode !== 'function') logs.push('esp32sim: this engine build has no PSRAM mode input, so both quad and octal PSRAM commands are answered (PSRAM mode not applied)');
+    else if (g.call('esp32sim_set_psram_mode', emu, o.psramMode) !== 0) throw new Error('esp32sim_set_psram_mode refused the PSRAM mode ' + o.psramMode + ': ' + logs.join(' | '));
+  }
   // Two clocks. refHz is the constant rate every cycle count and edge timestamp is in (convert ticks to seconds with THIS, never with
   // cpuHz); cpuHz() is the live clock the core runs at (a classic ESP32 starts at 40 MHz and follows its PLL registers). `hz` stays the
   // reference rate so every existing tick-to-seconds consumer keeps its meaning.

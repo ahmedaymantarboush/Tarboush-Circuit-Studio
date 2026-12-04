@@ -42,6 +42,8 @@ export interface AsyncEsp32RunnerOptions {
       engine refuses a frequency it does not execute at, so a wrong value stops the board loudly instead of timing it wrong. */
   cpuMhz?: number;
   psramMb?: number;
+  /** PSRAM chip type from the board's card: 1 quad, 2 octal. Absent means unspecified. */
+  psramMode?: 1 | 2;
   outputPins?: number[];
   inputPins?: number[];
   vdd?: number;
@@ -137,7 +139,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     o.port.onerror = (e) => this.fail(new Error(String((e as { message?: string })?.message ?? e).slice(0, MAX_ERROR_CHARS)), true); // a native error ends the worker: terminate and let the owner release it
     this.arm(o.readyTimeoutMs ?? 20000, 'The ESP32 worker did not become ready in time');
     if (o.cpuMhz !== undefined && !num(o.cpuMhz, 1, 1000)) throw new Error('AsyncEsp32Runner: bad CPU frequency');
-    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3, ...(o.uartTxPin !== undefined && o.uartBaud !== undefined ? { uartTxPin: o.uartTxPin, uartBaud: o.uartBaud } : {}), ...(o.cpuMhz !== undefined ? { cpuMhz: o.cpuMhz } : {}), ...(o.psramMb !== undefined ? { psramMb: o.psramMb } : {}) });
+    o.port.postMessage({ cmd: 'init', kind: o.kind ?? 'esp32-c3', board: o.board, boardId: o.boardId, app: o.app, wasm: o.wasm, ...(o.rom ? { rom: o.rom } : {}), outputPins: o.outputPins ?? [], inputPins: this.inputPins, vdd: o.vdd ?? 3.3, ...(o.uartTxPin !== undefined && o.uartBaud !== undefined ? { uartTxPin: o.uartTxPin, uartBaud: o.uartBaud } : {}), ...(o.cpuMhz !== undefined ? { cpuMhz: o.cpuMhz } : {}), ...(o.psramMb !== undefined ? { psramMb: o.psramMb } : {}), ...(o.psramMode !== undefined ? { psramMode: o.psramMode } : {}) });
   }
 
   private arm(ms: number, why: string): void {

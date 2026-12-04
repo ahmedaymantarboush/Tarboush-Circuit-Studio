@@ -21,6 +21,8 @@ export interface WorkerInit {
   vdd?: number;
   flashMb?: number;
   psramMb?: number;
+  /** PSRAM chip type: 1 quad, 2 octal; absent is unspecified. Gated in workerEntry. */
+  psramMode?: 1 | 2;
   /** 'merged': app is a whole flash image and rom is the chip ROM (booted through the ROM). Derived from the kind by the worker entry. */
   image?: 'app' | 'merged';
   /** Input-threshold chip key (pinBridge), derived from the kind's tuple by the worker entry. Absent means the default fractions. */
@@ -71,7 +73,7 @@ export interface BootableEmulator extends PinEmulator {
 }
 
 export function createPinWorkerHandler(deps: {
-  createEmu: (o: { board: string; flashMb: number; psramMb: number }) => Promise<BootableEmulator>;
+  createEmu: (o: { board: string; flashMb: number; psramMb: number; psramMode?: 1 | 2 }) => Promise<BootableEmulator>;
   now?: () => number;
 }): (msg: WorkerMsgIn, post: (m: WorkerMsgOut) => void) => Promise<void> {
   const now = deps.now ?? (() => Date.now());
@@ -99,7 +101,7 @@ export function createPinWorkerHandler(deps: {
       if (msg.cmd === 'init') {
         initializing = true;
         arch = msg.board === 'esp32c3' ? 'riscv' : 'xtensa';
-        const emu = await deps.createEmu({ board: msg.board, flashMb: msg.flashMb ?? 4, psramMb: msg.psramMb ?? 0 });
+        const emu = await deps.createEmu({ board: msg.board, flashMb: msg.flashMb ?? 4, psramMb: msg.psramMb ?? 0, ...(msg.psramMode !== undefined ? { psramMode: msg.psramMode } : {}) });
         if (disposed) { emu.dispose?.(); return; } // disposed while the factory was pending: drop the late emulator
         created = emu;
         emu.warmUp?.(msg.board); // lets V8 optimise the core before the first real frame

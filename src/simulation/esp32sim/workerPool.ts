@@ -40,7 +40,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
     const row = tupleFor(def.kind);
     if (!row || app.length === 0 || app.length > appBytesFor(row)) return null; // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
-    let cpuMhz: number | undefined; let psramMb: number | undefined;
+    let cpuMhz: number | undefined; let psramMb: number | undefined; let psramMode: 1 | 2 | undefined;
     let uart: { uartTxPin: number; uartBaud: number } | Record<string, never> = {};
     try {
       wasm = d.getWasm(); pins = d.pinsFor(board, def);
@@ -63,6 +63,9 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
         const want = board.sdkConfig?.psramEnabled === false ? 0 : def.psramKb !== undefined ? def.psramKb / 1024 : row.psramMb;
         if (!row.psramMbChoices.includes(want)) return null;
         if (want !== row.psramMb) psramMb = want;
+        // The chip type, only when the card states it and a PSRAM is there at all (docs/notes/s3-psram-abi-slice-plan.md, slice 1).
+        if (want > 0 && def.psramMode === 'octal') psramMode = 2;
+        else if (want > 0 && def.psramMode === 'quad') psramMode = 1;
       }
     } catch { return null; } // before any slot or worker exists
     if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
@@ -84,7 +87,7 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       terminate: () => { release(); return port.terminate?.(); },
     };
     try {
-      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...uart, ...(cpuMhz !== undefined ? { cpuMhz } : {}), ...(psramMb !== undefined ? { psramMb } : {}) });
+      return new AsyncEsp32Runner({ port: wrapped, boardId: board.id, kind: def.kind, board: row.engineBoard, app, wasm, rom, outputPins: pins.outputPins, inputPins: pins.inputPins, onSerialOut, ...uart, ...(cpuMhz !== undefined ? { cpuMhz } : {}), ...(psramMb !== undefined ? { psramMb } : {}), ...(psramMode !== undefined ? { psramMode } : {}) });
     } catch { release(); try { void port.terminate?.(); } catch { /* gone */ } return null; }
   };
 }

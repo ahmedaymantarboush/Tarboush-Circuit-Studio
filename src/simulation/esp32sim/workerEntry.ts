@@ -12,7 +12,7 @@ export const LIMITS = { appBytes: 4 * 1024 * 1024, wasmBytes: 16 * 1024 * 1024, 
 export function appBytesFor(row: KindTuple): number { return row.image === 'merged' ? row.flashMb * 1024 * 1024 : LIMITS.appBytes; }
 
 export interface WorkerScope { onmessage: ((ev: unknown) => unknown) | null; postMessage(m: WorkerMsgOut): void }
-export interface WorkerDeps { createEmu: (o: { board: string; flashMb: number; psramMb: number; wasm: Uint8Array }) => Promise<BootableEmulator>; handler?: undefined }
+export interface WorkerDeps { createEmu: (o: { board: string; flashMb: number; psramMb: number; psramMode?: 1 | 2; wasm: Uint8Array }) => Promise<BootableEmulator>; handler?: undefined }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const intIn = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
@@ -79,6 +79,9 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     // A kind may be asked for any PSRAM size it declares (the board's card, or 0 for the sdkconfig box unticked); anything else
     // is refused, so no arbitrary number reaches the engine.
     if (m.psramMb !== undefined && (typeof m.psramMb !== 'number' || !row.psramMbChoices.includes(m.psramMb))) return { msg: null, refuse: `PSRAM size does not match the kind: it takes ${row.psramMbChoices.join(', ')} MB` };
+    // PSRAM chip type: 1 (quad) or 2 (octal) only, and only for a kind that has PSRAM. Anything else is refused, so no arbitrary
+    // number reaches the engine and a board without PSRAM is never told a chip type.
+    if (m.psramMode !== undefined && (m.psramMode !== 1 && m.psramMode !== 2 || !row.psramMbChoices.some((c) => c > 0))) return { msg: null, refuse: 'bad PSRAM mode: 1 (quad) or 2 (octal), on a kind with PSRAM' };
     // Synthesized console UART TX pad: both fields together or neither; the baud stays inside a sane UART range.
     // The TX pad must be a pin number in range, a real output of this kind (never an input-only or flash pin) AND a configured output pin.
     if (m.uartTxPin !== undefined && (!intIn(m.uartTxPin, 0, LIMITS.maxPin) || !(m.outputPins as number[]).includes(m.uartTxPin) || !row.outputs.includes(m.uartTxPin))) return { msg: null, refuse: 'the UART TX pin must be a configured output pin allowed for this board kind' };
@@ -89,7 +92,7 @@ export function checkMessage(raw: unknown): { msg: WorkerMsgIn | null; refuse?: 
     if (m.cpuMhz !== undefined && (!Array.isArray(row.cpuMhzChoices) || typeof m.cpuMhz !== 'number' || !row.cpuMhzChoices.includes(m.cpuMhz))) {
       return { msg: null, refuse: 'CPU frequency is not one this board kind can run' };
     }
-    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: (m.psramMb as number | undefined) ?? row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm, uartTxPin: m.uartTxPin as number | undefined, uartBaud: m.uartBaud as number | undefined, cpuMhz: m.cpuMhz as number | undefined } as WorkerMsgIn };
+    return { msg: { cmd: 'init', board: row.engineBoard, flashMb: row.flashMb, psramMb: (m.psramMb as number | undefined) ?? row.psramMb, boardId: m.boardId, app: m.app, outputPins: m.outputPins, inputPins: m.inputPins, vdd: m.vdd as number | undefined, image: row.image, chip: thresholdChipFor(row.chip), rom: row.image === 'merged' ? (m.rom as Uint8Array) : undefined, wasm: m.wasm, uartTxPin: m.uartTxPin as number | undefined, uartBaud: m.uartBaud as number | undefined, cpuMhz: m.cpuMhz as number | undefined, ...(m.psramMode !== undefined ? { psramMode: m.psramMode as 1 | 2 } : {}) } as WorkerMsgIn };
   }
   return { msg: null };
 }
@@ -103,7 +106,7 @@ export function installEsp32simWorker(scope: WorkerScope, deps: WorkerDeps): voi
   const post = (m: WorkerMsgOut): void => {
     scope.postMessage(m.t === 'error' ? { t: 'error', message: String(m.message).slice(0, LIMITS.errorChars) } : m);
   };
-  const handle = createPinWorkerHandler({ createEmu: (o) => deps.createEmu({ board: o.board, flashMb: o.flashMb, psramMb: o.psramMb, wasm: wasm as Uint8Array }) });
+  const handle = createPinWorkerHandler({ createEmu: (o) => deps.createEmu({ board: o.board, flashMb: o.flashMb, psramMb: o.psramMb, ...(o.psramMode !== undefined ? { psramMode: o.psramMode } : {}), wasm: wasm as Uint8Array }) });
   scope.onmessage = async (ev: unknown) => {
     if (disposed) return;
     const { msg, refuse } = checkMessage(ev);

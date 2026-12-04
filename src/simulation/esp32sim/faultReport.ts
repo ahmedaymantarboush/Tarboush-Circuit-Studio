@@ -8,8 +8,9 @@
 /** The engine's cause codes. 1 to 3 are bus faults, in the bus `Fault` order: unmapped, prohibited, misaligned. 4 to 6 are the
  *  PSRAM command model owning up to an answer that is the model's, not a part's: 4 a command it does not implement (a read
  *  gets 0xff), 5 an access outside the array, 6 a command used before any reset or mode-register write, 7 the classic ESP32
- *  quad PSRAM adapter answering 0xff for a transaction it does not implement (the board keeps running). */
-export const FAULT_CAUSES = [1, 2, 3, 4, 5, 6, 7] as const;
+ *  quad PSRAM adapter answering 0xff for a transaction it does not implement (the board keeps running), 8 a PSRAM command of the
+ *  other chip family than the board's (psramMode): answered 0xff, the model's answer, and the board stops. */
+export const FAULT_CAUSES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 export type FaultCause = (typeof FAULT_CAUSES)[number];
 
 export interface EngineFault {
@@ -46,6 +47,7 @@ export function faultReason(cause: FaultCause): string {
     case 4: return 'the PSRAM command is not implemented by this model, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part. This is said once per command: later identical answers are silent';
     case 5: return 'the access is outside the PSRAM array; it is refused, and any bytes read past the end got 0xff, the model\'s answer and not a measurement. This is said once per direction: later ones are silent';
     case 7: return 'the classic ESP32 PSRAM adapter does not implement that transaction, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
+    case 8: return 'the PSRAM command belongs to the other chip type than this board\'s PSRAM (quad or octal), so the model answered 0xff, which is the model\'s answer and not a measurement of any part. The firmware\'s PSRAM driver does not match the board. This is said once per command: later identical answers are silent';
     case 6: return 'PSRAM was used before any reset or mode-register write; the model answers anyway, and what a real part does then is not known. Each command is said once';
   }
 }
