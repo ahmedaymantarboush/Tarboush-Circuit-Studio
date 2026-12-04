@@ -7,6 +7,9 @@ export interface UartPartContext {
   compId: string; boardId: string; refHz: number; baud: number; gpio: number;
   /** The part's CURRENT props (edited in the inspector), read when needed, never cached. */
   props?: () => Record<string, unknown>;
+  /** The current solver voltage on one of the part's own pins, read when needed, never cached. Undefined when the pin
+      is unwired or no solver reading exists yet: the part treats that as a floating input, never as 0 V. */
+  pinVolts?: (pinId: string) => number | undefined;
 }
 
 export interface UartPartModel {
