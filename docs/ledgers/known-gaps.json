@@ -1552,6 +1552,28 @@
       "evidence": "docs/LOCAL-CI.md",
       "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "s3-guest-clock-default-not-engine-rate",
+      "area": "mcu-emulation",
+      "summary": "An ESP32-S3 board never runs on the esp32sim engine in the browser: the runner starts its Worker and then throws 'the configured guest CPU frequency 160000000 Hz is not the rate this engine executes at (240000000 Hz)'. The 160 comes from S3_CPU_FREQ_DEFAULT_MHZ (src/simulation/guestClock.ts:19) applied to every S3 row in src/simulation/esp32sim/engineKinds.ts:46; the throw is src/simulation/esp32sim/pinBridge.ts:168. The board is then stopped with cause 'start-failed', so an S3 in HEX mode with a valid merged image shows Stopped and the image never runs. Reproduced on a production build served by the app's own loopback bridge with the real engine and ROMs, so it is not a harness artifact. The row's own choices already include 240. Browser, Linux; Windows, macOS, real hardware UNVERIFIED.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "Decide where the disagreement is fixed: the row default becoming the rate the engine executes at, the engine implementing 160 and 80 MHz, or the choice list being limited to what the pinned build can run. Until then every ESP32-S3 board stops on the engine path, and the C3 is the only kind known to run.",
+      "added": "2026-12-04"
+    },
+    {
+      "id": "esp32sim-sim-notice-detail-not-shown-in-a-panel",
+      "area": "tooling",
+      "summary": "When a board is stopped, the engine chip's title names the cause category and points at a Sim notice ('The Sim notice says why ... (Stopped (the engine runner could not start))'), and the detail that actually identifies the problem is only in that notice. In the browser build the output dock's Serial Monitor, Faults, Protocol, Events and Sim views showed nothing about the stop, so a user can see that the board is stopped but not why. The specific case observed: a clock mismatch between the configured guest frequency and the engine's rate. Browser, Linux; Windows, macOS UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "integration",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "Show Sim notices in a panel a user can reach, or put the notice's detail in the stopped badge's visible text, so a stopped board names its reason where the board is rather than only in a title attribute.",
+      "added": "2026-12-04"
     }
   ]
 }
