@@ -18,7 +18,6 @@ const mod = req('./fuses.cjs') as {
   binaryPathFor(c: unknown): string;
 };
 const stock = path.join(root, 'desktop', 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const haveElectron = process.platform === 'linux' && fs.existsSync(stock) && fs.existsSync(path.join(root, 'desktop', 'node_modules', '@electron', 'fuses'));
 
 describe('fuse table', () => {
   it('states every fuse the issue lists, with the required values', () => {
@@ -49,7 +48,7 @@ describe('fuse table', () => {
   });
 });
 
-describeAllowedSkip('electronFuses', haveElectron)('real Electron binary (a copy)', () => {
+describeAllowedSkip('electronFuses')('real Electron binary (a copy)', () => {
   it('the stock binary differs from the table (so the check has something to catch), flipping makes it identical, and a re-flipped fuse is caught', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fuses-'));
     const copy = path.join(dir, 'electron');

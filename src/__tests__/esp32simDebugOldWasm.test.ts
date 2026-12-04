@@ -15,7 +15,7 @@ import { DEBUG_EXPORTS } from '../simulation/esp32sim/debugFeature';
 const PINNED_SHA256 = '96a9c525dfb01db3d7ecec6e36797bafadfa59a348e146b0887223a240077df6'; // esp32sim b27f72a + the local gpio patch, built wasm
 const path = process.env.ESP32SIM_OLD_WASM;
 
-describeAllowedSkip('esp32simDebugOldWasm', !!path)('old pinned wasm has no debug exports', () => {
+describeAllowedSkip('esp32simDebugOldWasm')('old pinned wasm has no debug exports', () => {
   it('a file that is not the pinned module is refused by the shared reader before any WebAssembly call', () => {
     expect(() => readPinnedWasm(path!, '0'.repeat(64))).toThrow(/sha-256 mismatch/);
     expect(readPinnedWasm(path!, PINNED_SHA256).length).toBeGreaterThan(1000);

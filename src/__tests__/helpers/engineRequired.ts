@@ -24,6 +24,8 @@ export type AllowedSkip = {
   id: string;
   /** the dependency that keeps the file out: an environment variable that must be set, or a path from the repo root */
   requires: { kind: 'env' | 'path'; name: string };
+  /** further conditions the file's real tests need, as data so the skip message is always true: a platform, and paths from the repo root */
+  needs?: { platform?: NodeJS.Platform; paths?: string[] };
   /** why the gate cannot provide it. Short entries are refused. */
   reason: string;
   /** the known-gaps ledger row that records the coverage this skip costs; it must exist and stay open */
@@ -40,6 +42,7 @@ export const ALLOWED_SKIPS: AllowedSkip[] = [
   {
     id: 'electronFuses',
     requires: { kind: 'path', name: 'desktop/node_modules/@electron/fuses' },
+    needs: { platform: 'linux', paths: ['desktop/node_modules/electron/dist/electron'] },
     ledger: 'gate-allowlist-electron-fuses-real-binary-not-run',
     reason: 'the real-binary fuse cases flip a copy of the installed Electron executable, which needs desktop/node_modules (electron and @electron/fuses); the gate does not install the desktop dependencies, and scripts/check-fuses.mjs checks a packed build instead',
   },
@@ -107,15 +110,24 @@ export function allowedSkipRequirementPresent(e: AllowedSkip, root = repoRoot())
   return e.requires.kind === 'env' ? !!process.env[e.requires.name] : fs.existsSync(path.join(root, e.requires.name));
 }
 
+/** What is unmet on this machine for an entry, as sentences; empty means the file's real tests run. */
+export function allowedSkipUnmet(e: AllowedSkip, root = repoRoot(), platform: NodeJS.Platform = process.platform): string[] {
+  const out: string[] = [];
+  if (!allowedSkipRequirementPresent(e, root)) out.push(`dependency absent: ${e.requires.name}`);
+  for (const rel of e.needs?.paths ?? []) if (!fs.existsSync(path.join(root, rel))) out.push(`needs ${rel}`);
+  if (e.needs?.platform && e.needs.platform !== platform) out.push(`needs platform ${e.needs.platform} (this machine: ${platform})`);
+  return out;
+}
+
 /**
- * For the two files on the allowlist: skips with the recorded reason while their dependency is absent, and runs when it is there
- * (a developer who has the old module or the desktop dependencies gets the real test; engineRequired.test.ts fails the gate on
- * the stale entry, so the list cannot quietly rot). `ready` is the file's own check when it is narrower than the entry's
- * dependency (electronFuses needs Linux as well as the installed modules).
+ * For the files on the allowlist: skips with the recorded reason and what is actually unmet while any condition is unmet, and runs
+ * when all are met (a developer who has the old module or the desktop dependencies gets the real test). A file never passes its own
+ * `ready`: the entry carries every condition, so the message cannot claim a dependency is absent when it is present.
  */
-export function describeAllowedSkip(id: string, ready?: boolean, root?: string): typeof describe {
+export function describeAllowedSkip(id: string, root?: string, platform?: NodeJS.Platform): typeof describe {
   const e = allowedSkip(id);
-  if (ready ?? allowedSkipRequirementPresent(e, root)) return describe;
-  console.warn(`[${id} SKIPPED - on the allowlist] ${e.reason}`);
+  const unmet = allowedSkipUnmet(e, root, platform);
+  if (!unmet.length) return describe;
+  console.warn(`[${id} SKIPPED - on the allowlist] ${e.reason} Unmet: ${unmet.join('; ')}.`);
   return describe.skip as unknown as typeof describe;
 }
