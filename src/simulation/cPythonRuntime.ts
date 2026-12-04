@@ -3076,12 +3076,17 @@ function transpileMicroPythonToCLike(src: string): string {
         let src = eargs[0];
         if (/^\(.*\)$/.test(src) && !src.startsWith('__list(') && pySplitTopLevel(src.slice(1, -1)).length > 1) src = `__list(${src.slice(1, -1)})`;
         const plain = /^[A-Za-z_]\w*$/.test(src) || src.startsWith('__list(');
-        if (eargs.length >= 1 && eargs.length <= 2 && plain && !/\bfor\b/.test(pyBlankText(fe[3])) && fe[1] !== fe[2]) {
+        // python raises TypeError for a float start; the runtime keeps no float flag on values, so a start that is visibly float (a decimal,
+        // float(), math., a division, or a name assigned such a value) is left to the loud note, and any other start is checked when it runs
+        const startWords = maskIntCalls(startArg).match(/[A-Za-z_]\w*/g) ?? [];
+        const startFloat = looksFloat(startArg) || startWords.some((w) => floatNames.has(w));
+        if (eargs.length >= 1 && eargs.length <= 2 && plain && !startFloat && !/\bfor\b/.test(pyBlankText(fe[3])) && fe[1] !== fe[2]) {
           const hid = `__fi${forN++}`;
           const tid = `__it${forN++}`;
           const sid = `__st${forN++}`;
+          emit(`${tid} = ${src};`); // python evaluates the iterable first, then the start
           emit(`${sid} = ${startArg};`);
-          emit(`${tid} = ${src};`);
+          emit(`if (${sid} != (int)(${sid})) { __note("enumerate() was given a start that is not a whole number; python raises a TypeError here, and this run counts from it anyway"); }`);
           if (defDepth === 0) { modAssigned.add(fe[1]); modAssigned.add(fe[2]); }
           emit(`for (int ${hid} = 0; ${hid} < len(${tid}); ${hid}++) {`);
           indentStack.push(indent + 4);
