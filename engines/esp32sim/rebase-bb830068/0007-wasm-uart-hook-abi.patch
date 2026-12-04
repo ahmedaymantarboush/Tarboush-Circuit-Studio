@@ -1,0 +1,601 @@
+diff --git a/esp-soc/src/lib.rs b/esp-soc/src/lib.rs
+index b1880511..624e9471 100644
+--- a/esp-soc/src/lib.rs
++++ b/esp-soc/src/lib.rs
+@@ -27,6 +27,7 @@ pub mod png;
+ pub mod rom;
+ pub mod soc;
+ pub mod uart;
++pub mod uart_hook;
+ pub mod uart_tcp;
+ pub mod usb_host;
+ pub mod web;
+diff --git a/Cargo.lock b/Cargo.lock
+index 2b941293..555dcdfb 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -101,6 +101,7 @@ dependencies = [
+ name = "esp32sim-wasm"
+ version = "0.4.0"
+ dependencies = [
++ "emu-core",
+  "esp-periph",
+  "esp-soc",
+  "esp32",
+diff --git a/cli/tests/uart_hook.rs b/cli/tests/uart_hook.rs
+new file mode 100644
+index 00000000..121080f7
+--- /dev/null
++++ b/cli/tests/uart_hook.rs
+@@ -0,0 +1,115 @@
++//! Patch 0007: the host-visible UART hook. Real S3 UART1 registers, real GPIO matrix routing.
++use emu_core::Bus;
++use esp_soc::uart_hook::{new_hook, UartHookBoard, UartHookState, RECORD_BYTES, RX_MAX_BYTES, TX_MAX_RECORDS};
++use esp_soc::uart::UartRoute;
++use esp_soc::SocBus;
++
++const UART: u32 = 0x6001_0000;
++const GPIO: u32 = 0x6000_4000;
++const MUX: u32 = 0x6000_9000;
++const CLOCK: u32 = 0x6001_0078;
++const SIGNAL: u32 = 15;
++
++fn le64(r: &[u8], at: usize) -> u64 { u64::from_le_bytes(r[at..at + 8].try_into().unwrap()) }
++fn le32(r: &[u8], at: usize) -> u32 { u32::from_le_bytes(r[at..at + 4].try_into().unwrap()) }
++
++/// UART1 at 9600 on GPIO5 (TX) / GPIO4 (RX), the setup uart_endpoint.rs uses.
++fn machine_with_hook() -> (esp32s3::Machine, esp_soc::uart_hook::UartHook) {
++    let mut m = esp32s3::machine([0; 6]);
++    let hook = new_hook();
++    let inner = std::mem::replace(&mut m.bus.board, Box::new(esp_soc::NoBoard));
++    m.bus.board = Box::new(UartHookBoard::new(inner, hook.clone()));
++    m.bus.attach_board_devices();
++    let bus = &mut m.bus;
++    bus.write32(CLOCK, (3 << 20) | (1 << 12)).unwrap();
++    bus.write32(UART + 0x14, 2083 | (5 << 20)).unwrap();
++    bus.write32(GPIO + 0x24, 1 << 5).unwrap();
++    bus.write32(MUX + 4 + 5 * 4, 1 << 12).unwrap();
++    bus.write32(MUX + 4 + 4 * 4, 1 << 9).unwrap();
++    bus.write32(GPIO + 0x554 + 5 * 4, SIGNAL).unwrap();
++    bus.write32(GPIO + 0x154 + SIGNAL * 4, 0x80 | 4).unwrap();
++    bus.write32(UART + 0x24, 1).unwrap();
++    bus.write32(UART + 0xc, 1).unwrap();
++    (m, hook)
++}
++
++#[test]
++fn tx_fifo_write_lands_as_a_32_byte_record_with_route_and_baud() {
++    let (mut m, hook) = machine_with_hook();
++    let cycle = m.bus.cycles();
++    m.bus.write32(UART, b'Z' as u32).unwrap();
++    let mut buf = Vec::new();
++    let n = hook.borrow_mut().take_tx(&mut buf);
++    assert_eq!(n, 1, "one FIFO write is one record");
++    assert_eq!(buf.len(), RECORD_BYTES);
++    assert_eq!(le64(&buf, 0), cycle);
++    assert_eq!(le64(&buf, 8), 1 << 5, "tx pad set is GPIO5");
++    let baud = le32(&buf, 16);
++    assert!(baud.abs_diff(9600) * 100 <= 9600 * 3, "baud {baud}");
++    assert_eq!(le32(&buf, 20) as i32, 4, "rx pad");
++    assert_eq!(le32(&buf, 24), 1, "port");
++    assert_eq!(le32(&buf, 28), b'Z' as u32);
++    assert_eq!(hook.borrow_mut().take_tx(&mut buf), 0, "take drains");
++}
++
++#[test]
++fn pushed_bytes_reach_the_rx_fifo_of_the_uart_routed_to_that_pad() {
++    let (mut m, hook) = machine_with_hook();
++    assert_eq!(hook.borrow_mut().push_rx(4, 9600, b"$GP"), 3);
++    m.bus.tick(256);
++    assert_eq!(m.bus.read32(UART + 0x1c).unwrap() & 0xff, 3);
++    assert_eq!(m.bus.read32(UART).unwrap(), b'$' as u32);
++    assert_eq!(m.bus.read32(UART).unwrap(), b'G' as u32);
++    assert_eq!(m.bus.read32(UART).unwrap(), b'P' as u32);
++    assert_eq!(m.bus.periph.uart[1].int_raw & esp_periph::uart::INT_FRM_ERR, 0);
++}
++
++#[test]
++fn a_baud_mismatch_raises_frame_error_and_delivers_nothing() {
++    let (mut m, hook) = machine_with_hook();
++    hook.borrow_mut().push_rx(4, 19200, b"x");
++    m.bus.tick(256);
++    let _ = m.bus.read32(UART + 0x1c).unwrap(); // a register read flushes the S3 deferred ticks
++    assert_ne!(m.bus.periph.uart[1].int_raw & esp_periph::uart::INT_FRM_ERR, 0);
++    assert_eq!(m.bus.periph.uart[1].rx_pending(), 0);
++}
++
++#[test]
++fn bytes_for_a_pad_no_uart_listens_on_are_not_delivered() {
++    let (mut m, hook) = machine_with_hook();
++    hook.borrow_mut().push_rx(7, 9600, b"x");
++    m.bus.tick(256);
++    let _ = m.bus.read32(UART + 0x1c).unwrap(); // flush the deferred ticks so the push was polled
++    assert_eq!(hook.borrow_mut().drops(1), 0);
++    assert_eq!(m.bus.periph.uart[1].rx_pending(), 0);
++    assert_eq!(m.bus.periph.uart[1].int_raw & esp_periph::uart::INT_FRM_ERR, 0);
++}
++
++#[test]
++fn the_wrapper_delegates_to_the_wrapped_board() {
++    let inner = esp32s3::machine([0; 6]).bus.board.name();
++    let (m, _hook) = machine_with_hook();
++    assert_eq!(m.bus.board.name(), inner);
++    assert!(m.bus.board.uses_uart_pins());
++}
++
++#[test]
++fn tx_records_are_bounded_oldest_dropped_and_counted() {
++    let mut s = UartHookState::default();
++    let route = UartRoute::new(1, 1 << 5, Some(4), Some(9600));
++    for i in 0..(TX_MAX_RECORDS + 5) { s.record(i as u64, &route, (i & 0xff) as u8); }
++    assert_eq!(s.drops(0), 5);
++    let mut buf = Vec::new();
++    assert_eq!(s.take_tx(&mut buf) as usize, TX_MAX_RECORDS);
++    assert_eq!(le64(&buf, 0), 5, "the five oldest were dropped");
++}
++
++#[test]
++fn rx_queue_is_bounded_and_a_short_count_is_counted() {
++    let mut s = UartHookState::default();
++    assert_eq!(s.push_rx(4, 9600, &vec![1; RX_MAX_BYTES - 2]), RX_MAX_BYTES - 2);
++    assert_eq!(s.push_rx(4, 9600, &[1; 10]), 2, "only the room is accepted");
++    assert_eq!(s.drops(1), 8);
++    assert_eq!(s.push_rx(4, 9600, &[1]), 0);
++    assert_eq!(s.drops(1), 9);
++}
+diff --git a/esp-soc/src/soc.rs b/esp-soc/src/soc.rs
+index a0ca482e..1779eecd 100644
+--- a/esp-soc/src/soc.rs
++++ b/esp-soc/src/soc.rs
+@@ -242,6 +242,9 @@ pub trait SocBus: Bus {
+     fn take_gpio_events(&mut self) -> Vec<(u64, u8, bool)>;
+     fn board(&mut self) -> &mut dyn BoardModel;
+     fn board_ref(&self) -> &dyn BoardModel;
++    /// Whether some UART's RX is routed to `pin` right now (GPIO matrix or IO_MUX, as `uart_route` decodes it).
++    /// None = this chip does not decode UART routes, so the answer is unknown.
++    fn uart_rx_routed(&self, _pin: u8) -> Option<bool> { None }
+     /// Host PCM source for an I2S controller, or None when the controller is absent.
+     fn i2s_input(&mut self, _port: usize) -> Option<&mut esp_periph::i2s::PcmInput> { None }
+     /// The attached pin-routed PCM source bank, read-only, as of its last synchronization.
+diff --git a/esp-soc/src/uart_hook.rs b/esp-soc/src/uart_hook.rs
+new file mode 100644
+index 00000000..197f8e78
+--- /dev/null
++++ b/esp-soc/src/uart_hook.rs
+@@ -0,0 +1,159 @@
++//! Host-visible UART hook (patch 0007). A forwarding `BoardModel` that records every UART TX
++//! byte the chip routes (with the decoded pads and baud) into a bounded buffer, and serves
++//! bytes the host pushes back through `uart_rx`. Everything else is delegated to the wrapped
++//! board unchanged. The wasm exports read and write the shared `UartHook` state.
++use std::cell::RefCell;
++use std::collections::VecDeque;
++use std::rc::Rc;
++
++use crate::board::{BoardModel, VirtualCycle};
++use crate::uart::{UartInput, UartRoute};
++use esp_periph::i2c::I2cDevice;
++use crate::board::{BoardEdge, SpiPins};
++
++/// Bytes per TX record: u64 cycle, u64 tx_pins, u32 baud, i32 rx_pin, u32 port, u32 byte (LE).
++pub const RECORD_BYTES: usize = 32;
++/// TX records kept before the oldest are dropped and counted.
++pub const TX_MAX_RECORDS: usize = 65536;
++/// RX bytes queued across all pins before pushes are refused and counted.
++pub const RX_MAX_BYTES: usize = 64 * 1024;
++
++#[derive(Default)]
++pub struct UartHookState {
++    tx: VecDeque<[u8; RECORD_BYTES]>,
++    tx_dropped: u32,
++    rx: VecDeque<(u8, u32, Vec<u8>)>,
++    rx_bytes: usize,
++    rx_dropped: u32,
++}
++
++pub type UartHook = Rc<RefCell<UartHookState>>;
++
++pub fn new_hook() -> UartHook { Rc::new(RefCell::new(UartHookState::default())) }
++
++impl UartHookState {
++    pub fn record(&mut self, cycle: VirtualCycle, route: &UartRoute, byte: u8) {
++        let mut r = [0u8; RECORD_BYTES];
++        r[0..8].copy_from_slice(&cycle.to_le_bytes());
++        r[8..16].copy_from_slice(&route.tx_pins.to_le_bytes());
++        r[16..20].copy_from_slice(&route.baud.unwrap_or(0).to_le_bytes());
++        let rx = route.rx_pin.map_or(-1i32, |p| p as i32);
++        r[20..24].copy_from_slice(&rx.to_le_bytes());
++        r[24..28].copy_from_slice(&(route.port as u32).to_le_bytes());
++        r[28..32].copy_from_slice(&(byte as u32).to_le_bytes());
++        if self.tx.len() >= TX_MAX_RECORDS {
++            self.tx.pop_front();
++            self.tx_dropped = self.tx_dropped.saturating_add(1);
++        }
++        self.tx.push_back(r);
++    }
++    /// Drain every record into one contiguous buffer; returns the record count.
++    pub fn take_tx(&mut self, out: &mut Vec<u8>) -> u32 {
++        out.clear();
++        let n = self.tx.len();
++        out.reserve(n * RECORD_BYTES);
++        for r in self.tx.drain(..) { out.extend_from_slice(&r); }
++        n as u32
++    }
++    /// Queue bytes for `pin` at `baud`. Returns the accepted count; the rest is counted as dropped.
++    pub fn push_rx(&mut self, pin: u8, baud: u32, data: &[u8]) -> usize {
++        let room = RX_MAX_BYTES - self.rx_bytes;
++        let n = data.len().min(room);
++        self.rx_dropped = self.rx_dropped.saturating_add((data.len() - n) as u32);
++        if n > 0 {
++            self.rx_bytes += n;
++            self.rx.push_back((pin, baud, data[..n].to_vec()));
++        }
++        n
++    }
++    /// `push_rx` after the chip's routing answer: `Some(true)` = some UART's RX is routed to the pad. `Some(false)` and
++    /// `None` (the chip cannot say) refuse every byte and count them, so a push is never reported accepted for a pad
++    /// nothing listens on.
++    pub fn push_rx_checked(&mut self, routed: Option<bool>, pin: u8, baud: u32, data: &[u8]) -> usize {
++        if routed != Some(true) {
++            self.rx_dropped = self.rx_dropped.saturating_add(data.len() as u32);
++            return 0;
++        }
++        self.push_rx(pin, baud, data)
++    }
++    pub fn drops(&self, which: u32) -> u32 {
++        match which { 0 => self.tx_dropped, 1 => self.rx_dropped, _ => 0 }
++    }
++}
++
++pub struct UartHookBoard {
++    inner: Box<dyn BoardModel>,
++    hook: UartHook,
++}
++
++impl UartHookBoard {
++    pub fn new(inner: Box<dyn BoardModel>, hook: UartHook) -> Self { Self { inner, hook } }
++}
++
++impl BoardModel for UartHookBoard {
++    fn name(&self) -> &'static str { self.inner.name() }
++    fn uses_uart_pins(&self) -> bool { true }
++    fn uart_tx(&mut self, cycle: VirtualCycle, route: UartRoute, byte: u8) {
++        self.hook.borrow_mut().record(cycle, &route, byte);
++        self.inner.uart_tx(cycle, route, byte);
++    }
++    fn uart_rx(&mut self, cycle: VirtualCycle) -> Vec<UartInput> {
++        let mut out = self.inner.uart_rx(cycle);
++        let mut h = self.hook.borrow_mut();
++        while let Some((pin, baud, data)) = h.rx.pop_front() {
++            h.rx_bytes -= data.len();
++            out.push(UartInput::new(pin, baud, data));
++        }
++        out
++    }
++    fn gpio_changes(&mut self, changes: &[(u8, bool)])  { self.inner.gpio_changes(changes) }
++    fn gpio_output_at(&mut self, cycle: VirtualCycle, changes: &[(u8, bool)], enabled: u64, output: u64)  { self.inner.gpio_output_at(cycle, changes, enabled, output) }
++    fn rmt_frame(&mut self, pin: u8, bits: &[bool])  { self.inner.rmt_frame(pin, bits) }
++    fn spi_tx(&mut self, host: u8, data: &[u8])  { self.inner.spi_tx(host, data) }
++    fn spi_transfer(&mut self, host: u8, tx: &[u8], rx_len: usize) -> Vec<u8> { self.inner.spi_transfer(host, tx, rx_len) }
++    fn uses_spi_pins(&self) -> bool { self.inner.uses_spi_pins() }
++    fn spi_transfer_pins(&mut self, host: u8, pins: SpiPins, tx: &[u8], rx_len: usize) -> Vec<u8> { self.inner.spi_transfer_pins(host, pins, tx, rx_len) }
++    fn gpio_events(&self) -> u64 { self.inner.gpio_events() }
++    fn i2c_devices(&mut self) -> Vec<(u8, u8, Box<dyn I2cDevice>)> { self.inner.i2c_devices() }
++    fn set_camera_picture(&mut self, p: crate::picture::Picture) -> Result<(), &'static str> { self.inner.set_camera_picture(p) }
++    fn camera_frame(&mut self) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> { self.inner.camera_frame() }
++    fn camera_preview(&self, w: u32, h: u32) -> Option<Vec<u8>> { self.inner.camera_preview(w, h) }
++    fn lcd_frame(&mut self, w: u32, h: u32, rgb565: &[u8])  { self.inner.lcd_frame(w, h, rgb565) }
++    fn display(&self) -> Option<(u32, u32, Vec<u16>, u64)> { self.inner.display() }
++    fn extra_displays(&self) -> usize { self.inner.extra_displays() }
++    fn extra_display(&self, i: usize, since: u64) -> Option<(u32, u32, Vec<u16>, u64)> { self.inner.extra_display(i, since) }
++    fn display_label(&self, i: usize) -> &'static str { self.inner.display_label(i) }
++    fn display_frames(&self) -> u64 { self.inner.display_frames() }
++    fn display_version(&self) -> u64 { self.inner.display_version() }
++    fn display_quiet_push(&self) -> bool { self.inner.display_quiet_push() }
++    fn display_push_hz(&self) -> u64 { self.inner.display_push_hz() }
++    fn set_smooth_display(&mut self, on: bool) -> bool { self.inner.set_smooth_display(on) }
++    fn set_imu_motion(&mut self, mode: u32) -> bool { self.inner.set_imu_motion(mode) }
++    fn imu_motion(&self) -> u32 { self.inner.imu_motion() }
++    fn gram(&self) -> Option<(Vec<u16>, usize, usize)> { self.inner.gram() }
++    fn leds(&self) -> Option<(&[[u8; 3]], u64)> { self.inner.leds() }
++    fn led_grids(&self) -> Vec<(&'static str, &[[u8; 3]], u64)> { self.inner.led_grids() }
++    fn touch(&mut self, x: u16, y: u16, down: bool)  { self.inner.touch(x, y, down) }
++    fn touch_at(&mut self, cycle: VirtualCycle, x: u16, y: u16, down: bool)  { self.inner.touch_at(cycle, x, y, down) }
++    fn touch_irq(&self) -> Option<(u8, bool)> { self.inner.touch_irq() }
++    fn input_levels(&self) -> Vec<(u8, bool)> { self.inner.input_levels() }
++    fn pull_downs(&self) -> u64 { self.inner.pull_downs() }
++    fn uses_gpio_edges(&self) -> bool { self.inner.uses_gpio_edges() }
++    fn uses_gpio_waveform(&self) -> bool { self.inner.uses_gpio_waveform() }
++    fn next_deadline(&self) -> Option<VirtualCycle> { self.inner.next_deadline() }
++    fn advance_to(&mut self, cycle: VirtualCycle)  { self.inner.advance_to(cycle) }
++    fn released_inputs(&mut self) -> Vec<u8> { self.inner.released_inputs() }
++    fn take_edges(&mut self) -> Vec<BoardEdge> { self.inner.take_edges() }
++    fn named_pin(&self, name: &str) -> Option<u8> { self.inner.named_pin(name) }
++    fn encoder(&self) -> Option<(u8, u8)> { self.inner.encoder() }
++    fn report(&self) -> String { self.inner.report() }
++    fn gpio_waveform_at(&mut self, cycle: VirtualCycle, routes: crate::pins::PinRoutes<'_>)  { self.inner.gpio_waveform_at(cycle, routes) }
++    fn camera_frame_with_clock(&mut self, clock: &dyn Fn(u8) -> Option<(f64, u32)>) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> { self.inner.camera_frame_with_clock(clock) }
++    fn advance_inputs_with_clock(&mut self, cycle: VirtualCycle, clock: &dyn Fn(u8) -> Option<(f64, u32)>)  { self.inner.advance_inputs_with_clock(cycle, clock) }
++    fn camera_dvp_pins(&self) -> Option<[u8; 11]> { self.inner.camera_dvp_pins() }
++    fn camera_frame_start(&mut self, claim: bool) -> Option<VirtualCycle> { self.inner.camera_frame_start(claim) }
++    fn invalidate_camera_frame_start(&mut self)  { self.inner.invalidate_camera_frame_start() }
++    fn set_camera_jpeg(&mut self, jpeg: crate::picture::Jpeg) -> Result<(), crate::picture::JpegError> { self.inner.set_camera_jpeg(jpeg) }
++    fn camera_frame_is_jpeg(&self) -> bool { self.inner.camera_frame_is_jpeg() }
++    fn guest_reset(&mut self, cycle: VirtualCycle, cause: u32)  { self.inner.guest_reset(cycle, cause) }
++}
+diff --git a/esp32/src/soc.rs b/esp32/src/soc.rs
+index a1ae21c6..7e805036 100644
+--- a/esp32/src/soc.rs
++++ b/esp32/src/soc.rs
+@@ -276,6 +276,7 @@ impl esp_soc::SocBus for SocBus {
+     fn board_ref(&self) -> &dyn BoardModel {
+         &*self.board
+     }
++    fn uart_rx_routed(&self, pin: u8) -> Option<bool> { Some((0..3).any(|port| self.periph.uart_route(port).rx_pin == Some(pin))) }
+     fn pcm_sources(&self) -> Option<&esp_periph::i2s::PcmSources> { self.periph.i2s[0].inner.pcm_bank_ref() }
+     /// Classic ticks peripherals inline (no deferred ticks), so the bank syncs to the bus clock directly.
+     fn attach_pcm_sources(&mut self) -> Option<&mut esp_periph::i2s::PcmSources> {
+diff --git a/esp32c3/src/soc.rs b/esp32c3/src/soc.rs
+index 1875b759..bc8c8da3 100644
+--- a/esp32c3/src/soc.rs
++++ b/esp32c3/src/soc.rs
+@@ -251,6 +251,7 @@ impl esp_soc::SocBus for SocBus {
+ 
+     fn board(&mut self) -> &mut dyn BoardModel { &mut *self.board }
+     fn board_ref(&self) -> &dyn BoardModel { &*self.board }
++    fn uart_rx_routed(&self, pin: u8) -> Option<bool> { Some((0..2).any(|port| self.periph.uart_route(port).rx_pin == Some(pin))) }
+     fn i2s_input(&mut self, port: usize) -> Option<&mut esp_periph::i2s::PcmInput> { if port == 0 { Some(self.periph.i2s0.rx_input()) } else { None } }
+     fn pcm_sources(&self) -> Option<&esp_periph::i2s::PcmSources> { self.periph.i2s0.pcm_bank_ref() }
+     fn attach_pcm_sources(&mut self) -> Option<&mut esp_periph::i2s::PcmSources> {
+diff --git a/esp32c6/src/soc.rs b/esp32c6/src/soc.rs
+index 7b999f97..3c051302 100644
+--- a/esp32c6/src/soc.rs
++++ b/esp32c6/src/soc.rs
+@@ -221,6 +221,7 @@ impl esp_soc::SocBus for SocBus {
+ 
+     fn board(&mut self) -> &mut dyn BoardModel { &mut *self.board }
+     fn board_ref(&self) -> &dyn BoardModel { &*self.board }
++    fn uart_rx_routed(&self, pin: u8) -> Option<bool> { Some((0..2).any(|port| self.periph.uart_route(port).rx_pin == Some(pin))) }
+     fn i2s_input(&mut self, port: usize) -> Option<&mut esp_periph::i2s::PcmInput> { if port == 0 { Some(self.periph.optional.i2s0.rx_input()) } else { None } }
+     fn pcm_sources(&self) -> Option<&esp_periph::i2s::PcmSources> { self.periph.optional.i2s0.pcm_bank_ref() }
+     fn attach_pcm_sources(&mut self) -> Option<&mut esp_periph::i2s::PcmSources> {
+diff --git a/esp32s3/src/soc.rs b/esp32s3/src/soc.rs
+index ccf5503c..847ea14e 100644
+--- a/esp32s3/src/soc.rs
++++ b/esp32s3/src/soc.rs
+@@ -319,6 +319,7 @@ impl esp_soc::SocBus for SocBus {
+ 
+     fn board(&mut self) -> &mut dyn BoardModel { &mut *self.board }
+     fn board_ref(&self) -> &dyn BoardModel { &*self.board }
++    fn uart_rx_routed(&self, pin: u8) -> Option<bool> { Some((0..3).any(|port| self.periph.uart_route(port).rx_pin == Some(pin))) }
+     fn i2s_input(&mut self, port: usize) -> Option<&mut esp_periph::i2s::PcmInput> { match port { 0 => Some(self.periph.i2s0.rx_input()), 1 => Some(self.periph.i2s1.rx_input()), _ => None } }
+     fn pcm_sources(&self) -> Option<&esp_periph::i2s::PcmSources> { self.periph.i2s0.pcm_bank_ref() }
+     fn attach_pcm_sources(&mut self) -> Option<&mut esp_periph::i2s::PcmSources> {
+diff --git a/wasm/Cargo.toml b/wasm/Cargo.toml
+index 5e29d373..8ccc9ea3 100644
+--- a/wasm/Cargo.toml
++++ b/wasm/Cargo.toml
+@@ -35,3 +35,6 @@ jit-tests = ["psram-tests", "xtensa-lx7/wasm-jit-tests"]
+ jit-profile = ["xtensa-lx7/wasm-jit-profile"]
+ cpu-profile = ["xtensa-lx7/wasm-cpu-profile", "esp-soc/wasm-cpu-profile"]
+ cache-inline = ["xtensa-lx7/wasm-cache-inline", "esp32s3/cache-inline"]
++
++[dev-dependencies]
++emu-core = { path = "../emu-core" }
+diff --git a/wasm/src/lib.rs b/wasm/src/lib.rs
+index 12e9852e..cfc9a820 100644
+--- a/wasm/src/lib.rs
++++ b/wasm/src/lib.rs
+@@ -12,6 +12,8 @@ use esp_soc::{Machine, Soc, SocBus};
+ mod machine;
+ mod gpio;
+ pub use gpio::*;
++mod uart;
++pub use uart::*;
+ #[cfg(any(test, feature = "psram-tests"))]
+ pub mod psram_tests;
+ mod network;
+@@ -62,6 +64,9 @@ pub struct Emu {
+     netmon: bool,
+     /// pad edge records from the last `esp32sim_gpio_events_take`
+     gpio_ev: Vec<u8>,
++    /// UART hook state shared with the wrapper board (esp-soc/src/uart_hook.rs), and the records last taken
++    uart_hook: esp_soc::uart_hook::UartHook,
++    uart_tx: Vec<u8>,
+     booted: bool,
+     /// a mask ROM ELF was loaded: a ROM boot without one would run from empty memory and print nothing
+     rom_loaded: bool,
+@@ -149,6 +154,13 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
+     // The ESP32-S31: `esp32s31` is the bare module, `mosaico` the ESP-Mosaico (the CLI's names).
+     let s31_board = esp32s31::board::make_board(&board).filter(|_| !matches!(board.as_str(), "none" | "bare"));
+     let s31 = s31_board.is_some() || matches!(board.as_str(), "esp32s31" | "s31");
++    let uart_hook = esp_soc::uart_hook::new_hook();
++    // Wrap the machine's board so UART TX is recorded and host bytes can come back (S3, classic, C3 and C6).
++    macro_rules! hook_uart { ($m:expr) => {{
++        let inner = std::mem::replace(&mut $m.bus.board, Box::new(esp_soc::NoBoard));
++        $m.bus.board = Box::new(esp_soc::uart_hook::UartHookBoard::new(inner, uart_hook.clone()));
++        $m.bus.attach_board_devices();
++    }}; }
+     let classic_board = if board == "esp32" {
+         esp32::board::make_board("esp32dev")
+     } else if p4 || s31 || c6_board.is_some() || matches!(board.as_str(), "none" | "bare") {
+@@ -172,12 +184,14 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
+             return std::ptr::null_mut();
+         }
+         m.console.mask = 2;
++        hook_uart!(m);
+         prepare(&mut m);
+         MachineKind::Esp32(Box::new(m))
+     } else if board == "esp32c3" || board == "c3" {
+         let mut m = esp32c3::machine([0x3c, 0x84, 0x27, 0xb6, 0xa7, 0x1c], flash_bytes);
+         m.bus.set_flash_size(flash_bytes);
+         m.console.mask = 2;                                  // the ROM mirrors its console to UART0 and USB-Serial/JTAG
++        hook_uart!(m);
+         prepare(&mut m);
+         MachineKind::C3(Box::new(m))
+     } else if p4 {
+@@ -218,6 +232,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
+         m.bus.attach_board_devices();
+         m.bus.set_flash_size(flash_bytes);
+         m.console.mask = 2;
++        hook_uart!(m);
+         prepare(&mut m);
+         MachineKind::C6(Box::new(m))
+     } else {
+@@ -228,6 +243,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
+         m.bus.set_flash_size(flash_bytes);
+         let _ = m.bus.set_psram_size(psram_bytes);
+         m.bus.periph.lcd_cam.frame_cycles = esp32s3::periph::CPU_HZ / 10;
++        hook_uart!(m);
+         prepare(&mut m);
+         MachineKind::S3(Box::new(m))
+     };
+@@ -244,7 +260,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
+     Box::into_raw(Box::new(Emu {
+         m,
+         out: Vec::new(), ethernet_out: Vec::new(), ble_out: String::new(), nat: None, nat_out: Vec::new(), nat_left: Vec::new(), netmon: false,
+-        gpio_ev: Vec::new(), booted: false, rom_loaded: false,
++        gpio_ev: Vec::new(), uart_hook, uart_tx: Vec::new(), booted: false, rom_loaded: false,
+         #[cfg(target_arch = "wasm32")]
+         jit: BrowserJit::default(),
+     }))
+diff --git a/wasm/src/uart.rs b/wasm/src/uart.rs
+new file mode 100644
+index 00000000..43ad3fe3
+--- /dev/null
++++ b/wasm/src/uart.rs
+@@ -0,0 +1,135 @@
++//! UART hook ABI (patch 0007, docs/notes/esp32sim-bus-hook-abi.md in the Circuit Studio repo): the chip's UART TX bytes
++//! as fixed 32-byte records, and bytes pushed back from the host into the UART whose RX is routed to a pad.
++//! The wrapper board (esp-soc/src/uart_hook.rs) records and queues; these functions only read and write its state.
++use crate::Emu;
++
++/// Drain the UART TX records: returns the record count; the buffer stays valid until the next take.
++/// Record, 32 bytes little-endian: u64 cycle, u64 tx_pins, u32 baud (0 = none configured), i32 rx_pin (-1 = unrouted),
++/// u32 port, u32 byte.
++///
++/// # Safety
++/// `e` must point to a live emulator to which the caller has exclusive access.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_uart_tx_take(e: *mut Emu) -> u32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    let hook = e.uart_hook.clone();
++    let n = hook.borrow_mut().take_tx(&mut e.uart_tx);
++    n
++}
++
++/// Pointer to the records of the last `esp32sim_uart_tx_take`.
++///
++/// # Safety
++/// `e` must point to a live emulator; the pointer is valid until the next take.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_uart_tx_ptr(e: *mut Emu) -> *const u8 {
++    // SAFETY: The caller provides a live emulator.
++    unsafe { &*e }.uart_tx.as_ptr()
++}
++
++/// Push `len` bytes at `baud` toward the UART whose RX is routed to GPIO `pin`. Returns the accepted byte count.
++/// Bytes are accepted only when some UART's RX is routed to `pin` right now and the queue has room. Everything else
++/// is refused (the return is smaller than `len`) and counted in `esp32sim_uart_drops(e, 1)`: a nonzero return means the
++/// bytes are queued for that UART, not that firmware has read them. A baud outside 3% of the UART's raises FRM_ERR.
++///
++/// # Safety
++/// `e` must point to a live emulator with exclusive access; `ptr` must be readable for `len` bytes (null only if `len` is 0).
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_uart_rx_push(e: *mut Emu, pin: u32, baud: u32, ptr: *const u8, len: usize) -> u32 {
++    // SAFETY: The caller provides exclusive access to a live emulator.
++    let e = unsafe { &mut *e };
++    // SAFETY: The caller provides a readable buffer for `len` bytes.
++    let data = unsafe { crate::bytes(ptr, len) };
++    let hook = e.uart_hook.clone();
++    let mut h = hook.borrow_mut();
++    let routed = if pin < 64 { e.m.bus().uart_rx_routed(pin as u8) } else { Some(false) };
++    h.push_rx_checked(routed, pin.min(255) as u8, baud, data) as u32
++}
++
++/// Cumulative counters: which 0 = TX records dropped (the app stopped draining), 1 = RX bytes refused (queue full,
++/// or no UART RX routed to the pad, or the chip does not decode UART routes).
++///
++/// # Safety
++/// `e` must point to a live emulator.
++#[no_mangle]
++pub unsafe extern "C" fn esp32sim_uart_drops(e: *mut Emu, which: u32) -> u32 {
++    // SAFETY: The caller provides a live emulator.
++    unsafe { &*e }.uart_hook.borrow().drops(which)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::esp32sim_new;
++    use emu_core::Bus;
++
++    const UART: u32 = 0x6001_0000;
++    const GPIO: u32 = 0x6000_4000;
++    const MUX: u32 = 0x6000_9000;
++    const CLOCK: u32 = 0x6001_0078;
++
++    /// An S3 whose UART1 is at 9600 baud, TX on GPIO5, RX on GPIO4 (the setup cli/tests/uart_endpoint.rs uses).
++    fn s3() -> *mut Emu {
++        let b = "atech14";
++        // SAFETY: `b` is readable for the call; the result is checked.
++        let e = unsafe { esp32sim_new(b.as_ptr(), b.len(), 4, 0) };
++        assert!(!e.is_null());
++        // SAFETY: `e` is live and used from this thread only.
++        let m = unsafe { &mut *e }.m.s3_mut().expect("S3");
++        let bus = &mut m.bus;
++        bus.write32(CLOCK, (3 << 20) | (1 << 12)).unwrap();
++        bus.write32(UART + 0x14, 2083 | (5 << 20)).unwrap();
++        bus.write32(GPIO + 0x24, 1 << 5).unwrap();
++        bus.write32(MUX + 4 + 5 * 4, 1 << 12).unwrap();
++        bus.write32(MUX + 4 + 4 * 4, 1 << 9).unwrap();
++        bus.write32(GPIO + 0x554 + 5 * 4, 15).unwrap();
++        bus.write32(GPIO + 0x154 + 15 * 4, 0x80 | 4).unwrap();
++        bus.write32(UART + 0x24, 1).unwrap();
++        bus.write32(UART + 0xc, 1).unwrap();
++        e
++    }
++    fn pending(e: *mut Emu) -> u32 {
++        // SAFETY: `e` is live and used from this thread only.
++        let m = unsafe { &mut *e }.m.s3_mut().unwrap();
++        m.bus.tick(256);
++        m.bus.read32(UART + 0x1c).unwrap() & 0xff // a register read flushes the deferred ticks
++    }
++
++    #[test]
++    fn a_push_to_a_routed_pad_is_accepted_and_the_firmware_reads_it() {
++        let e = s3();
++        // SAFETY: `e` is live; the buffer outlives the call.
++        let n = unsafe { esp32sim_uart_rx_push(e, 4, 9600, b"$GP".as_ptr(), 3) };
++        assert_eq!(n, 3);
++        assert_eq!(pending(e), 3);
++        assert_eq!(unsafe { esp32sim_uart_drops(e, 1) }, 0);
++    }
++
++    #[test]
++    fn a_push_to_an_unrouted_pad_is_refused_counted_and_the_firmware_reads_nothing() {
++        let e = s3();
++        // SAFETY: as above.
++        let n = unsafe { esp32sim_uart_rx_push(e, 7, 9600, b"$GP".as_ptr(), 3) };
++        assert_eq!(n, 0, "nothing listens on pad 7: not accepted");
++        assert_eq!(unsafe { esp32sim_uart_drops(e, 1) }, 3, "the refusal is counted");
++        assert_eq!(pending(e), 0, "and the firmware reads nothing");
++        // an out-of-range pad is refused the same way, without panicking
++        assert_eq!(unsafe { esp32sim_uart_rx_push(e, 9999, 9600, b"x".as_ptr(), 1) }, 0);
++        assert_eq!(unsafe { esp32sim_uart_drops(e, 1) }, 4);
++    }
++
++    #[test]
++    fn tx_records_come_out_through_the_abi() {
++        let e = s3();
++        // SAFETY: `e` is live and used from this thread only.
++        unsafe { &mut *e }.m.s3_mut().unwrap().bus.write32(UART, b'Q' as u32).unwrap();
++        let k = unsafe { esp32sim_uart_tx_take(e) };
++        assert_eq!(k, 1);
++        let rec = unsafe { std::slice::from_raw_parts(esp32sim_uart_tx_ptr(e), 32) };
++        assert_eq!(u32::from_le_bytes(rec[28..32].try_into().unwrap()), b'Q' as u32);
++        assert_eq!(u64::from_le_bytes(rec[8..16].try_into().unwrap()), 1 << 5);
++        assert_eq!(u32::from_le_bytes(rec[24..28].try_into().unwrap()), 1);
++        assert_eq!(unsafe { esp32sim_uart_tx_take(e) }, 0);
++    }
++}
