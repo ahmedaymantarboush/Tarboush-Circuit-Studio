@@ -8,6 +8,7 @@ import { DEBUG_EXPORTS } from './debugFeature';
 import { checkFault, type EngineFault } from './faultReport';
 import { DEBUG_MAX_REGS } from './debugReply';
 import { SERIAL_MAX_CHUNK, SERIAL_MAX_INPUT, SERIAL_MAX_MESSAGES, SERIAL_MAX_MESSAGE_BYTES, SERIAL_MAX_PROCESS, SERIAL_MAX_TOTAL, SERIAL_SOURCES, type SerialBatch, type SerialChunk, type SerialSource } from './engineKinds';
+import { UART_HOOK_BAUD_MAX, UART_RX_PUSH_MAX_BYTES, UART_TX_RECORD_BYTES, UART_TX_RECORDS_TAKE_MAX, parseUartTxRecords, type UartTxRecord } from './uartRecords';
 
 type Fn = (...a: number[]) => number;
 export interface Exports {
@@ -34,6 +35,8 @@ export interface Exports {
   esp32sim_gpio_pwm_hz(e: number, pin: number): number;
   esp32sim_core_count?: Fn; esp32sim_pc?: Fn; esp32sim_regs_take?: Fn; esp32sim_regs_name_ptr?: Fn; esp32sim_regs_name_len?: Fn; esp32sim_regs_value?: Fn;
   esp32sim_out_take?: Fn; esp32sim_out_kind?: Fn; esp32sim_out_ptr?: Fn; esp32sim_out_len?: Fn; esp32sim_in_text?: Fn;
+  /** UART hook (engine patch 0007, docs/notes/esp32sim-bus-hook-abi.md). All four or no hook; each presence-checked. */
+  esp32sim_uart_tx_take?: Fn; esp32sim_uart_tx_ptr?: Fn; esp32sim_uart_rx_push?: Fn; esp32sim_uart_drops?: Fn;
 }
 export interface JitHost { imports: Record<string, unknown> }
 
@@ -57,6 +60,14 @@ export interface WasmEmulator extends BootableEmulator {
   insns(): number | undefined;
   /** Take the last bus fault the engine recorded, or null. Taken, so one fault is reported once. */
   takeFault(): EngineFault | null;
+  /** True only when ALL FOUR UART hook exports are functions (patch 0007). A partial module is no hook, exactly like an old one. */
+  uartHook(): boolean;
+  /** Take the engine's UART TX records (byte, routed pads, baud, rx pad, port per byte). Null when no hook; else drained. */
+  uartTxRecords(): UartTxRecord[] | null;
+  /** A wired part's TX bytes onto a chip pad, toward the UART whose RX route matches. Null = no hook; else the accepted byte count (short = engine queue full, the loss is counted engine-side). Throws on bad arguments. */
+  uartRxPush(pin: number, baud: number, bytes: Uint8Array): number | null;
+  /** Cumulative engine-side UART counters (tx record overflow, rx drops). Null when no hook. */
+  uartHookDrops(): { txOverflow: number; rxDropped: number } | null;
   /** True only when ALL six debug exports are functions. A partial module (pc without regs, or regs without pc) is unavailable. */
   debugAvailable(): boolean;
   /** RAW result: register names are bytes read from engine memory and are NOT checked here. Every consumer must pass the result (plus the arch it knows) through checkDebugReply. A value that is not a 32-bit integer gives undefined WITHOUT poisoning; only a trap poisons.
@@ -109,6 +120,8 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
   let faultOut = 0; // one 12-byte scratch for takeFault, allocated on first use
 
   const debugAvailable = () => !g.poisoned() && DEBUG_EXPORTS.every((n) => typeof (x as unknown as Record<string, unknown>)[n] === 'function');
+  const uartHookExports = ['esp32sim_uart_tx_take', 'esp32sim_uart_tx_ptr', 'esp32sim_uart_rx_push', 'esp32sim_uart_drops'] as const;
+  const uartHook = () => !g.poisoned() && uartHookExports.every((n) => typeof (x as unknown as Record<string, unknown>)[n] === 'function');
   const u32 = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= -0x80000000 && v <= 0xffffffff ? v >>> 0 : undefined);
   function debugSnapshot(core: number) {
     if (!debugAvailable() || !Number.isInteger(core) || core < 0 || core > 1) return undefined;
@@ -135,6 +148,32 @@ export function buildWasmEmulator(x: Exports, o: { board: string; flashMb?: numb
     logs,
     debugAvailable,
     debugSnapshot,
+    uartHook,
+    uartTxRecords(): UartTxRecord[] | null {
+      if (!uartHook()) return null;
+      const k = g.call('esp32sim_uart_tx_take', emu); // always drains: the engine buffer cannot grow behind a stalled app
+      if (!Number.isSafeInteger(k) || k < 0 || k > UART_TX_RECORDS_TAKE_MAX) throw new Error(`engine returned a UART record count out of range: ${k}`);
+      if (k === 0) return [];
+      const p = g.call('esp32sim_uart_tx_ptr', emu);
+      if (!Number.isSafeInteger(p) || p <= 0 || p + k * UART_TX_RECORD_BYTES > x.memory.buffer.byteLength) throw new Error('engine returned a UART record pointer outside memory');
+      return parseUartTxRecords(new Uint8Array(x.memory.buffer, p, k * UART_TX_RECORD_BYTES), k);
+    },
+    uartRxPush(pin: number, baud: number, bytes: Uint8Array): number | null {
+      if (!Number.isInteger(pin) || pin < 0 || pin > 63) throw new Error(`uartRxPush: bad pin ${pin}`);
+      if (!Number.isInteger(baud) || baud < 1 || baud > UART_HOOK_BAUD_MAX) throw new Error(`uartRxPush: bad baud ${baud}`);
+      if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > UART_RX_PUSH_MAX_BYTES) throw new Error(`uartRxPush: bad byte count ${bytes?.length}`);
+      if (!uartHook()) return null;
+      const accepted = withBytes(bytes, (p, n) => g.call('esp32sim_uart_rx_push', emu, pin, baud, p, n));
+      if (!Number.isSafeInteger(accepted) || accepted < 0 || accepted > bytes.length) throw new Error(`engine accepted a UART push out of range: ${accepted} of ${bytes.length}`);
+      return accepted;
+    },
+    uartHookDrops(): { txOverflow: number; rxDropped: number } | null {
+      if (!uartHook()) return null;
+      const txOverflow = g.call('esp32sim_uart_drops', emu, 0);
+      const rxDropped = g.call('esp32sim_uart_drops', emu, 1);
+      if (!Number.isSafeInteger(txOverflow) || txOverflow < 0 || !Number.isSafeInteger(rxDropped) || rxDropped < 0) throw new Error('engine returned bad UART drop counters');
+      return { txOverflow, rxDropped };
+    },
     poisoned: () => g.poisoned(),
     cycles,
     insns: () => (typeof (x as unknown as Record<string, unknown>).esp32sim_insns === 'function' ? Number(g.call<bigint | number>('esp32sim_insns', emu)) : undefined),

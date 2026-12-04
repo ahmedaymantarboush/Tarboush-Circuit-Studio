@@ -13,7 +13,7 @@ import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
-import { UartPadRouter, drainBoardPad, uartPartPowered } from './esp32sim/uartRoute';
+import { UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets } from './esp32sim/uartRoute';
 import { PwmPadTap, servoAngleFromPulse } from './esp32sim/pwmMeasure';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
@@ -55,6 +55,8 @@ export class SimulationEngine {
   /** Console UART TX pad edges -> the uart-device parts wired to that pad (uartRoute.ts). One router for every board. */
   private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id) });
   private lastUartEventMs = new Map<string, number>();
+  /** Firmware TX bytes that reached a wired part's RX (record path), per part: what a part model answers to. */
+  private partUartInboxes = new Map<string, { boardId: string; boardPin: string; gpio: number; port: number; bauds: number[]; bytes: number[] }>();
   /** LEDC/PWM pad edges per board pin -> a measured pulse (pwmMeasure.ts). The first consumer of takePwmPadEdges. */
   private pwmTap = new PwmPadTap();
   private radioListeners = new Set<(e: import('./radio').RadioEvent) => void>();
@@ -673,6 +675,20 @@ export class SimulationEngine {
       one protocol-log line per board per half second (a console dump is thousands of edges a frame). */
   private routeUartPads(): void {
     for (const [boardId, runner] of this.runners) {
+      // Record path (patch 0007): the engine decoded byte, pads and baud. Null = no hook, fall back to console edges.
+      const records = runner.takeUartTxRecords?.() ?? null;
+      if (records !== null) {
+        const routed = routeUartTxRecords(this.uartRouter, this.project, boardId, records);
+        if (routed.noPad) this.pushUartEvent(boardId, `${boardId} UART TX routed to no pin`, `The firmware transmitted ${routed.noPad} byte(s) on a UART routed to no pin: no part can answer.`);
+        for (const d of routed.deliveries) {
+          this.pushUartEvent(boardId, `${boardId} -> ${d.link.compKind} UART RX`, `${d.bytes.length} bytes at ${d.bauds.join('/')} baud (UART${d.port}) on GPIO${d.link.gpio}`);
+          const ib = this.partUartInboxes.get(d.link.compId) ?? { boardId, boardPin: d.link.boardPin, gpio: d.link.gpio, port: d.port, bauds: [], bytes: [] };
+          ib.bytes.push(...d.bytes);
+          for (const b of d.bauds) if (!ib.bauds.includes(b)) ib.bauds.push(b);
+          this.partUartInboxes.set(d.link.compId, ib);
+        }
+        continue;
+      }
       const drain = drainBoardPad(this.uartRouter, this.project, boardId, runner);
       if (!drain || !drain.deliveries.length) continue;
       const last = this.lastUartEventMs.get(boardId);
@@ -689,6 +705,33 @@ export class SimulationEngine {
       });
       if (this.protocolEvents.length > 80) this.protocolEvents.pop();
     }
+  }
+
+  private pushUartEvent(boardId: string, summary: string, detail: string): void {
+    this.protocolEvents.unshift({ id: `${Date.now()}-uart-rec-${Math.random().toString(36).slice(2, 7)}`, timeMs: Math.round(this.simTimeMs), bus: 'UART', boardId, summary, detail });
+    if (this.protocolEvents.length > 80) this.protocolEvents.pop();
+  }
+
+  /** A wired part's answer onto its TX net, toward the chip UART whose RX route matches (patch 0007). True = handed to
+      the engine; false = not delivered, with a visible protocol event saying why. */
+  public partUartTx(compId: string, bytes: number[], baud: number): boolean {
+    const targets = partUartTxTargets(this.project, compId, { boards: this.customBoards, components: this.customComponents });
+    const n = `${bytes.length} byte${bytes.length === 1 ? '' : 's'}`;
+    if (!targets.length) { this.pushUartEvent('', `${compId} answer not delivered`, `${compId} answered ${n} at ${baud} baud, but its TX pin drives no board pin: nothing was delivered.`); return false; }
+    const t = targets[0];
+    const runner = this.runners.get(t.boardId);
+    if (!runner?.pushUartRx || !runner.pushUartRx(t.gpio, baud, bytes)) {
+      this.pushUartEvent(t.boardId, `${compId} answer not delivered`, `${compId} answered ${n} at ${baud} baud on ${t.boardId}:${t.boardPin}, but the engine has no UART hook (patch 0007) or is not running: nothing was delivered.`);
+      return false;
+    }
+    this.pushUartEvent(t.boardId, `${compId} -> ${t.boardId} UART RX`, `${n} at ${baud} baud into GPIO${t.gpio}`);
+    return true;
+  }
+
+  public takePartUartInbox(compId: string) {
+    const ib = this.partUartInboxes.get(compId);
+    this.partUartInboxes.delete(compId);
+    return ib ?? null;
   }
 
   private forwardUartCrossTalk(sourceBoardId: string, text: string): void {
