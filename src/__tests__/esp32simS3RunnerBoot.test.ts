@@ -86,7 +86,8 @@ d('S3 boot through the real runner, from the row default', () => {
 d('S3 boot through the real runner, 4 MiB image (the size the product flow produces)', () => {
   it('esp32-s3 4 MiB: the product-flow image (flash-0-1M padded) loads, the runner is built from the row default clock, runs, and the pc advances', async () => {
     const row = KIND_TUPLES['esp32-s3'];
-    const emu = await engine(row.engineBoard, 4);
+    // the engine's flash is the board row's (the product builds it from the row), not the image's size: a 4 MiB image on an 8 MiB board
+    const emu = await engine(row.engineBoard, row.flashMb);
     emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), image4m()); emu.boot(false);
     // the same construction the worker performs after boot: guestCpuHz is the row's cpuMhz, nothing else
     let runner: Esp32Runner | undefined; let refusal = '';
