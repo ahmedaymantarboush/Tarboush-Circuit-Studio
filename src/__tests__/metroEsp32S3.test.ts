@@ -50,8 +50,8 @@ describe('Metro ESP32-S3 header', () => {
     expect(['IOREF', '3V3', 'VHIGH', 'VIN', 'AREF'].every((i) => byId(i).type === 'vcc')).toBe(true);
     expect(['GND', 'GND2', 'GND3'].every((i) => byId(i).type === 'gnd')).toBe(true);
   });
-  it('ESP32-S3 at its default 160 MHz, 3.3 V, 16 MB flash, LED on GPIO13, Wi-Fi and BLE', () => {
-    expect([def.family, def.clockMhz, def.operatingVoltage, def.flashKb, def.builtInLedGpio, def.hasWifi, def.hasBle]).toEqual(['esp-xtensa', 160, 3.3, 16384, 13, true, true]);
+  it('ESP32-S3 at its default 240 MHz (the engine rate), 3.3 V, 16 MB flash, LED on GPIO13, Wi-Fi and BLE', () => {
+    expect([def.family, def.clockMhz, def.operatingVoltage, def.flashKb, def.builtInLedGpio, def.hasWifi, def.hasBle]).toEqual(['esp-xtensa', 240, 3.3, 16384, 13, true, true]);
   });
 });
 
