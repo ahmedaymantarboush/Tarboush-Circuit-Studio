@@ -1677,6 +1677,17 @@
       "evidence": "engines/esp32sim/pin.json",
       "nextStep": "Find why the hex PSRAM mode register read returns 0xFFFF where 0x0D30 is expected, then fix or correct the test, and say which.",
       "added": "2026-12-04"
+    },
+    {
+      "id": "uart-hook-never-drives-part-models",
+      "area": "simulation",
+      "summary": "The UART hook path never drives part models: partUartTx and takePartUartInbox have no non-test caller, so no part answers firmware in the product; only the test pushes a fixed answer. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "Sim",
+      "evidence": "src/simulation/esp32sim/uartRoute.ts",
+      "nextStep": "Land Sim's records-to-part-model slice (contract on p0/uart-records-part-contract-v1 at cd4d6cd2) with its acceptance tests; close this row only then.",
+      "added": "2026-12-04"
     }
   ]
 }
