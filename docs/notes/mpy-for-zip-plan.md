@@ -3,10 +3,10 @@
 Status: plan. Nothing here is built. Ledger row: fw-mpy-for-over-other-iterables-loud. Follows the enumerate work (landed 91d3cb60). CircuitPython is UNVERIFIED. Hardware, Windows, macOS and real Electron are UNVERIFIED.
 
 ## Current behaviour (measured)
-Probe on develop 36f1f599, 49 programs on esp32-s3 and rp2040-pico (98 runs), expected output from python3 (3.10.12) running the same lines. Not committed: a throwaway test file, since deleted.
+Probe on develop 36f1f599 (no zip support; the same on 877b1d21), 49 programs on esp32-s3 and rp2040-pico (98 runs), expected output from python3 (3.10.12) running the same lines. To re-run: from the repo root on a tree without zip support, `python3 docs/notes/mpy-for-zip-probe.py` writes a throwaway src/__tests__/zzZipProbe.test.ts, then `npx vitest run src/__tests__/zzZipProbe.test.ts` writes /tmp/zipprobe.jsonl (one row per program and board: ok = output equals python3, notes = Sim notices); delete the test file afterwards. Re-run on 877b1d21 on 2026-12-04: 98 runs, 0 without a notice, 2 programs match python3 on both boards (after_loop_empty and eval_order), so 47 of 49 are wrong.
 - The two boards gave the same output and the same notices on every program.
 - Every run raised a Sim notice (0 silent). Most say "The call returned 0 and did nothing..."; a few say "a for loop over something other than range() or a plain list name is not modelled"; a dict name says "a dict or set literal ({...}) is not modelled".
-- The printed values are wrong in 47 of 49 programs. Two match python only by accident: an empty-iterables loop that prints the untouched names, and an evaluation-order log test (the notice still fires on both).
+- The printed values are wrong in 47 of 49 programs. Two match python only by accident: an empty-iterables loop that prints the untouched names, and an evaluation-order log test, which passes only because the loud fallback still evaluates zip's arguments (the notice still fires on both).
 - Typical wrong result: `for x, y in zip([1,2,3],[10,20,30])` prints one line `0 0` where python prints three lines.
 
 ## Goal
