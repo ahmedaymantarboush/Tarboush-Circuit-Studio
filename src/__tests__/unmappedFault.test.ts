@@ -59,9 +59,20 @@ describe('every cause the engine can report has a reason, and a line that says w
     expect(faultReason(5)).toMatch(/model's answer and not a measurement/);
     expect(faultLine({ addr: 0x200000, write: true, cause: 5 })).toContain('PSRAM write at offset 0x00200000');
     expect(faultReason(7)).toMatch(/model's answer and not a measurement/);
-    expect(faultLine({ addr: 0x38, write: true, cause: 6 }, { brief: true })).toBe('esp32sim: PSRAM command 0x38 (write) before reset or mode-register write; the board is still running.\n');
-    expect(faultLine({ addr: 0x38, write: true, cause: 6 }), 'the first one carries the explanation').toContain(faultReason(6));
-    expect(faultLine({ addr: 0x9f9f, write: false, cause: 4 }, { brief: true }), 'brief only shortens cause 6').toContain(faultReason(4));
+    // Slice 2 (engine patch 0010): cause 6 is ONE notice per run, for the first CPU access through a PSRAM cache window when no SPI1
+    // command ever reached the PSRAM chip select. Its address is the PSRAM byte offset, not a command word, and it is said in full.
+    const l6 = faultLine({ addr: 0x1040, write: false, cause: 6 });
+    expect(l6).toContain('PSRAM window access (read) at offset 0x00001040');
+    expect(l6).toContain(faultReason(6));
+    expect(l6).toContain('the board is still running');
+    expect(l6, 'no command word: the address is an offset').not.toMatch(/PSRAM command/);
+    expect(faultLine({ addr: 0x20, write: true, cause: 6 })).toContain('PSRAM window access (write) at offset 0x00000020');
+    expect(faultReason(6)).toMatch(/before any SPI1 command reached the PSRAM/);
+    expect(faultReason(6)).toMatch(/esp_psram_init/);
+    expect(faultReason(6)).toMatch(/the model answers anyway/);
+    expect(faultReason(6)).toMatch(/not known/);
+    expect(faultReason(6), 'a statement about the driver, not about silicon').not.toMatch(/silicon (does|refuses|ignores)/);
+    expect(faultLine({ addr: 0x9f9f, write: false, cause: 4 }, { brief: true }), 'cause 4 is never shortened').toContain(faultReason(4));
     expect(faultStops(6)).toBe(false);
     expect(faultStops(7)).toBe(false);
     expect(faultStops(4) && faultStops(5)).toBe(true);
@@ -157,9 +168,12 @@ d('an unmapped access', () => {
 
   it('says nothing when the store is legal, which is the control that matters', async () => {
     const r = await run(true);
-    expect(r.fault, 'a mapped store produces no line').toBeNull();
+    // This probe maps a PSRAM window and stores through it without any SPI1 command first, which is exactly what the slice 2 notice is
+    // for: ONE non-stopping cause 6 at the PSRAM offset (0). The legal store itself still raises no stopping fault.
+    expect(r.fault, 'a mapped store with no SPI1 init: only the one non-stopping window notice').toEqual({ addr: 0, write: true, cause: 6 });
+    expect(faultStops(r.fault!.cause), 'the notice does not stop the board').toBe(false);
     expect(r.store.out, 'the store returned').toBe(true);
     expect(r.later, 'a board with no fault keeps running').toBeGreaterThan(r.after);
-    console.log(`[measured, Linux] S3 store to 0x${WINDOW.toString(16)} with the MMU entry programmed: no fault line, store returned, board kept running`);
+    console.log(`[measured, Linux] S3 store to 0x${WINDOW.toString(16)} with the MMU entry programmed and no SPI1 init: one non-stopping window notice, store returned, board kept running`);
   }, 60_000);
 });

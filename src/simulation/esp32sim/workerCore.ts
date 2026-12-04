@@ -79,7 +79,6 @@ export function createPinWorkerHandler(deps: {
   const now = deps.now ?? (() => Date.now());
   const te = new TextEncoder();
   let runner: Esp32Runner | null = null;
-  let explained6: Esp32Runner | null = null; // the cause-6 explanation is said once per runner, then one short line per command
   let volts: Record<number, number> = {};
   // Terminal once disposed: nothing created, booted, posted or advanced after that point.
   let disposed = false;
@@ -163,9 +162,7 @@ export function createPinWorkerHandler(deps: {
         // recording it, so the firmware never carries on past an access the real chip would have faulted on.
         const fault = runner.takeFault?.();
         if (fault) {
-          const brief = fault.cause === 6 && explained6 === runner;
-          if (fault.cause === 6) explained6 = runner;
-          post({ t: 'serial', seq: msg.seq, chunks: [{ src: 'uart0', data: faultLine(fault, { brief }) }], dropped: 0 });
+          post({ t: 'serial', seq: msg.seq, chunks: [{ src: 'uart0', data: faultLine(fault) }], dropped: 0 });
         }
         // The engine models no UART peripheral, so the console UART0 bytes are framed onto the configured TX pad here.
         // They queue from the current cycle and play out over the next slices. usb and uart1 chunks are not the TX pad.

@@ -1,5 +1,5 @@
 diff --git a/esp-periph/src/spi_mem.rs b/esp-periph/src/spi_mem.rs
-index a76c627d..06598291 100644
+index a76c627d..0baf9483 100644
 --- a/esp-periph/src/spi_mem.rs
 +++ b/esp-periph/src/spi_mem.rs
 @@ -59,6 +59,9 @@ pub struct SpiMem {
@@ -21,7 +21,33 @@ index a76c627d..06598291 100644
          // SPI1 comes out of reset with a command phase: USER.USR_COMMAND = 1 and USER2.USR_COMMAND_BITLEN = 7
          // (IDF v5.5.4 components/soc/esp32c3/register/soc/spi_mem_reg.h:328,438; the S3 and C6 headers agree).
          // The C3 ROM's `esp_rom_spiflash_read` only read-modify-writes the other USER bits and the low half of
-@@ -607,15 +610,16 @@ mod tests {
+@@ -236,6 +239,7 @@ impl SpiMem {
+             let mut c16 = user2 & 0xffff;
+             let has_miso = user & (1 << 28) != 0; let has_mosi = user & (1 << 27) != 0;
+             if self.log { eprintln!("[spi1] psram cmd {:#06x} addr {:#x} miso {} mosi {}", c16, addr, if has_miso { miso_bytes } else { 0 }, if has_mosi { mosi_bytes } else { 0 }); }
++            self.psram_traffic = true;
+             let psize = psram.len();
+             if psize == 0 {
+                 if has_miso { self.set_w_bytes(&vec![0xff; miso_bytes]); }
+@@ -257,7 +261,6 @@ impl SpiMem {
+             // Revision bits and absent-device 0xff are inferred model choices.
+             // 0xff below is the MODEL'S answer where a command is not modelled: the value an undriven bus reads. It is not a
+             // measurement of any part, and every place that returns it queues a notice (cause 4) so the app says so.
+-            let data_cmd = matches!(c16, 0x02 | 0x38 | 0x8080 | 0x03 | 0x0b | 0xeb | 0x0000);
+             // One chip type per board: a command of the other family is the model's 0xff and cause 8 (stops the board). The octal
+             // command table defines no quad opcodes (APS6408L Rev 4.0 Sec 8.4); what a quad part does with octal words is UNKNOWN,
+             // so on a quad board this is a model choice. Unspecified (0) answers both families.
+@@ -271,7 +274,8 @@ impl SpiMem {
+                 self.notice(c16 as u32, has_mosi, 8, c16 as u32);
+                 return;
+             }
+-            if data_cmd && !self.psram_inited { self.notice(c16 as u32, has_mosi, 6, c16 as u32); }
++            // No cause 6 here any more: the real quad driver sends its data write/read check before 0x66/0x99/0x35 (esp_psram_impl_ap_quad.c
++            // v5.5.4), so a pre-reset data command is what correct firmware does. The cache window raises the one notice (esp32s3 bus).
+             match c16 {
+                 0x9f => {
+                     let density = match psize {
+@@ -607,15 +611,16 @@ mod tests {
          assert_eq!(cmd(&mut spi, &mut psram, 0xeb, None), 0x12345678);
          cmd(&mut spi, &mut psram, 0xf5, Some(0));
          assert!(spi.notices.is_empty(), "a real init sequence must raise no notice: {:?}", spi.notices);
@@ -42,7 +68,7 @@ index a76c627d..06598291 100644
          // Control 3: a command a driver would not send is still cause 4.
          cmd(&mut spi, &mut psram, 0x7e7e, None);
          assert!(spi.notices.iter().any(|n| n.2 == 4), "{:?}", spi.notices);
-@@ -848,4 +852,33 @@ mod tests {
+@@ -848,4 +853,33 @@ mod tests {
          assert!(!s.set_psram_mode(3));
          assert_eq!(s.psram_mode, 2);
      }
@@ -77,7 +103,7 @@ index a76c627d..06598291 100644
 +    }
  }
 diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
-index 39566ef9..b64d7e99 100644
+index 39566ef9..677a8c24 100644
 --- a/esp32s3/src/bus.rs
 +++ b/esp32s3/src/bus.rs
 @@ -60,6 +60,9 @@ pub struct SocBus {
@@ -99,11 +125,104 @@ index 39566ef9..b64d7e99 100644
              spi2_timing: false, spi2_scheduled: None, spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
              tlb: vec![TlbEntry::EMPTY; TLB_SIZE], page_ver: Vec::new(), ver_base: [0; 7], flash_epoch: BUS_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32, code_blk: Vec::new(), tick_pending: 0, tick_budget: 0, defer_mmio: false, mmio_deferred: false, vq_violations: 0,
              approximate_cache: None, approximate_cache_pending: 0, approximate_cache_fast_internal: false, approximate_cache_inline: false,
+@@ -416,6 +419,18 @@ impl SocBus {
+         if addr >= e.lo && addr < e.hi { Some(e) } else { self.tlb_fill(addr) }
+     }
+ 
++    /// Slice 2: the first CPU access through a PSRAM-backed cache window. With no SPI1 PSRAM traffic seen yet it queues one cause-6 notice
++    /// (non-stopping) whose address is the PSRAM byte offset. The real ESP-IDF driver initialises the chip inside esp_psram_init before it maps
++    /// the window (esp_psram.c v5.5.4): a statement about the driver, not about silicon. Said once per run.
++    #[cold]
++    #[inline(never)]
++    fn window_check(&mut self, addr: u32, e: TlbEntry, write: bool) {
++        self.window_checked = true;
++        if !self.periph.spi1.psram_traffic && self.psram_notices.len() < 64 {
++            self.psram_notices.push((e.off + (addr - e.lo), write, 6));
++        }
++    }
++
+     /// Walk the address map for the 64 KiB page holding `addr` and remember it.
+     fn tlb_fill(&mut self, addr: u32) -> Option<TlbEntry> {
+         let page = addr & !0xffff;
+@@ -452,8 +467,11 @@ impl SocBus {
+         let e = e.with_span();
+         // Do not publish external mappings to generated loads/stores while pricing cache accesses.
+         // Returning the mapping still lets the slow accessor perform this one access.
++        // A PSRAM mapping is not published until the first CPU access through it has been checked (window_check), so that access always
++        // takes the slow path.
+         if !(self.approximate_cache.is_some() && self.approximate_cache_fast_internal && !self.approximate_cache_inline
+-            && matches!(e.src as u8, SRC_FLASH | SRC_PSRAM)) {
++            && matches!(e.src as u8, SRC_FLASH | SRC_PSRAM))
++            && !(e.src as u8 == SRC_PSRAM && !self.window_checked) {
+             self.tlb[tlb_idx(addr)] = e;
+         }
+         Some(e)
+@@ -768,6 +786,7 @@ impl SocBus {
+         if Self::radio_narrow(addr) { return Ok((self.periph_read(addr & !3) >> (8 * (addr & 3))) as u8); }
+         if Self::is_periph(addr) { return Err(self.note_fault(addr, false, Fault::Prohibited)); }
+         let Some(e) = self.lookup(addr) else { return Err(self.note_fault(addr, false, Fault::Unmapped)) };
++        if CPU && e.src as u8 == SRC_PSRAM && !self.window_checked { self.window_check(addr, e, false); }
+         if CPU { self.price_cached_data(e, addr, 1, false); }
+         Ok(self.buf(e.src as u8)[e.off as usize + (addr - e.lo) as usize])
+     }
+@@ -775,7 +794,7 @@ impl SocBus {
+         if Self::radio_narrow(addr) && addr & 1 == 0 { return Ok((self.periph_read(addr & !3) >> (8 * (addr & 2))) as u16); }
+         if Self::is_periph(addr) { return Err(self.note_fault(addr, false, Fault::Prohibited)); }
+         match self.lookup(addr) {
+-            Some(e) if e.hi - addr >= 2 => { if CPU { self.price_cached_data(e, addr, 2, false); } let o = e.off as usize + (addr - e.lo) as usize; Ok(u16::from_le_bytes(self.buf(e.src as u8)[o..o + 2].try_into().unwrap())) }
++            Some(e) if e.hi - addr >= 2 => { if CPU && e.src as u8 == SRC_PSRAM && !self.window_checked { self.window_check(addr, e, false); } if CPU { self.price_cached_data(e, addr, 2, false); } let o = e.off as usize + (addr - e.lo) as usize; Ok(u16::from_le_bytes(self.buf(e.src as u8)[o..o + 2].try_into().unwrap())) }
+             Some(_) => Ok(u16::from_le_bytes([self.read8_access::<CPU>(addr)?, self.read8_access::<CPU>(addr + 1)?])),       // straddles a page
+             None => { Err(self.note_fault(addr, false, Fault::Unmapped)) }
+         }
+@@ -786,7 +805,7 @@ impl SocBus {
+             return Ok(self.periph_read(addr));
+         }
+         match self.lookup(addr) {
+-            Some(e) if e.hi - addr >= 4 => { if CPU { self.price_cached_data(e, addr, 4, false); } let o = e.off as usize + (addr - e.lo) as usize; Ok(u32::from_le_bytes(self.buf(e.src as u8)[o..o + 4].try_into().unwrap())) }
++            Some(e) if e.hi - addr >= 4 => { if CPU && e.src as u8 == SRC_PSRAM && !self.window_checked { self.window_check(addr, e, false); } if CPU { self.price_cached_data(e, addr, 4, false); } let o = e.off as usize + (addr - e.lo) as usize; Ok(u32::from_le_bytes(self.buf(e.src as u8)[o..o + 4].try_into().unwrap())) }
+             Some(_) => Ok(u32::from_le_bytes([self.read8_access::<CPU>(addr)?, self.read8_access::<CPU>(addr + 1)?, self.read8_access::<CPU>(addr + 2)?, self.read8_access::<CPU>(addr + 3)?])),
+             None => { Err(self.note_fault(addr, false, Fault::Unmapped)) }
+         }
+@@ -804,7 +823,7 @@ impl SocBus {
+         }
+         if Self::is_periph(addr) { return Err(self.note_fault(addr, true, Fault::Prohibited)); }
+         match self.lookup(addr) {
+-            Some(e) if e.writable != 0 => { if CPU { self.price_cached_data(e, addr, 1, true); } let rel = (addr - e.lo) as usize; self.buf_mut(e.src as u8)[e.off as usize + rel] = v; if e.code != 0 { self.bump(e.vbase, rel, 1); } Ok(()) }
++            Some(e) if e.writable != 0 => { if CPU && e.src as u8 == SRC_PSRAM && !self.window_checked { self.window_check(addr, e, true); } if CPU { self.price_cached_data(e, addr, 1, true); } let rel = (addr - e.lo) as usize; self.buf_mut(e.src as u8)[e.off as usize + rel] = v; if e.code != 0 { self.bump(e.vbase, rel, 1); } Ok(()) }
+             // Nothing mapped there, or mapped read-only: the driver reports the cause, so the two are not merged.
+             Some(_) => { Err(self.note_fault(addr, true, Fault::Prohibited)) }
+             None => { Err(self.note_fault(addr, true, Fault::Unmapped)) }
+@@ -819,7 +838,7 @@ impl SocBus {
+         }
+         if Self::is_periph(addr) { return Err(self.note_fault(addr, true, Fault::Prohibited)); }
+         match self.lookup(addr) {
+-            Some(e) if e.writable != 0 && e.hi - addr >= 2 => { if CPU { self.price_cached_data(e, addr, 2, true); } let rel = (addr - e.lo) as usize; let o = e.off as usize + rel; self.buf_mut(e.src as u8)[o..o + 2].copy_from_slice(&v.to_le_bytes()); if e.code != 0 { self.bump(e.vbase, rel, 2); } Ok(()) }
++            Some(e) if e.writable != 0 && e.hi - addr >= 2 => { if CPU && e.src as u8 == SRC_PSRAM && !self.window_checked { self.window_check(addr, e, true); } if CPU { self.price_cached_data(e, addr, 2, true); } let rel = (addr - e.lo) as usize; let o = e.off as usize + rel; self.buf_mut(e.src as u8)[o..o + 2].copy_from_slice(&v.to_le_bytes()); if e.code != 0 { self.bump(e.vbase, rel, 2); } Ok(()) }
+             Some(e) if e.writable != 0 => { let b = v.to_le_bytes(); self.write8_access::<CPU>(addr, b[0])?; self.write8_access::<CPU>(addr + 1, b[1]) }
+             Some(_) => { Err(self.note_fault(addr, true, Fault::Prohibited)) }
+             None => { Err(self.note_fault(addr, true, Fault::Unmapped)) }
+@@ -831,7 +850,7 @@ impl SocBus {
+             self.periph_write(addr, v); return Ok(());
+         }
+         match self.lookup(addr) {
+-            Some(e) if e.writable != 0 && e.hi - addr >= 4 => { if CPU { self.price_cached_data(e, addr, 4, true); } let rel = (addr - e.lo) as usize; let o = e.off as usize + rel; self.buf_mut(e.src as u8)[o..o + 4].copy_from_slice(&v.to_le_bytes()); if e.code != 0 { self.bump(e.vbase, rel, 4); } Ok(()) }
++            Some(e) if e.writable != 0 && e.hi - addr >= 4 => { if CPU && e.src as u8 == SRC_PSRAM && !self.window_checked { self.window_check(addr, e, true); } if CPU { self.price_cached_data(e, addr, 4, true); } let rel = (addr - e.lo) as usize; let o = e.off as usize + rel; self.buf_mut(e.src as u8)[o..o + 4].copy_from_slice(&v.to_le_bytes()); if e.code != 0 { self.bump(e.vbase, rel, 4); } Ok(()) }
+             Some(e) if e.writable != 0 => { let b = v.to_le_bytes(); for i in 0..4 { self.write8_access::<CPU>(addr + i, b[i as usize])?; } Ok(()) }
+             Some(_) => { Err(self.note_fault(addr, true, Fault::Prohibited)) }
+             None => { Err(self.note_fault(addr, true, Fault::Unmapped)) }
+@@ -860,6 +879,7 @@ impl Bus for SocBus {
+     fn write32_unpriced(&mut self, addr: u32, v: u32) -> Result<(), Fault> { self.write32_access::<false>(addr, v) }
+     fn fetch(&mut self, pc: u32) -> Result<[u8; 4], Fault> {
+         let Some(e) = self.lookup(pc) else { return Err(self.note_fault(pc, false, Fault::Unmapped)) };
++        if e.src as u8 == SRC_PSRAM && !self.window_checked { self.window_check(pc, e, false); }
+         let o = e.off as usize + (pc - e.lo) as usize;
+         let b = self.buf(e.src as u8);
+         if let Some(w) = b.get(o..o + 4) { return Ok(w.try_into().unwrap()); }
 diff --git a/esp32s3/src/bus/tests.rs b/esp32s3/src/bus/tests.rs
-index 89df25d1..2e0c6b0a 100644
+index 89df25d1..8ae0b0a3 100644
 --- a/esp32s3/src/bus/tests.rs
 +++ b/esp32s3/src/bus/tests.rs
-@@ -1861,3 +1861,59 @@ fn mmio_write_delivers_pending_time_and_leaves_the_post_write_budget() {
+@@ -1861,3 +1861,91 @@ fn mmio_write_delivers_pending_time_and_leaves_the_post_write_budget() {
          assert_eq!(bus.periph.usb.int_raw & 2, raw, "write {reg:#x}={value}");
      }
  }
@@ -160,6 +279,38 @@ index 89df25d1..2e0c6b0a 100644
 +    bus.load_bytes(DBUS_LOW + 0x40, &[1, 2, 3, 4]).unwrap();  // host loader into PSRAM
 +    bus.read32_unpriced(DBUS_LOW + 0x40).unwrap();            // unpriced (non-CPU) access
 +    assert!(bus.psram_notices.is_empty(), "{:?}", bus.psram_notices);
++    let e = bus.tlb[tlb_idx(DBUS_LOW + 0x40)];
++    assert!(!(DBUS_LOW + 0x40 >= e.lo && DBUS_LOW + 0x40 < e.hi && e.src as u8 == SRC_PSRAM), "a host fill must not put a PSRAM page on the fast path before the first CPU access is checked");
 +    bus.read32(DBUS_LOW + 0x40).unwrap();                     // the first CPU access still says it
 +    assert_eq!(bus.psram_notices, vec![(0x40, false, 6)]);
++}
++
++#[test]
++fn a_mapping_made_before_the_first_spi1_traffic_is_published_to_the_fast_path_after_the_first_access() {
++    let mut bus = psram_window_bus();
++    let a = DBUS_LOW + 0x40;
++    let published = |b: &SocBus, addr: u32| { let e = b.tlb[tlb_idx(addr)]; addr >= e.lo && addr < e.hi && e.src as u8 == SRC_PSRAM };
++    assert!(!published(&bus, a), "before the first checked access nothing PSRAM is on the fast path");
++    bus.write32(a, 0xdead_beef).unwrap();                         // first access: the notice, and the check is done
++    assert_eq!(bus.psram_notices, vec![(0x40, true, 6)]);
++    bus.periph.spi1.psram_traffic = true;                         // the driver's SPI1 traffic arrives later
++    assert_eq!(bus.read32(a).unwrap(), 0xdead_beef, "data written through the checked path reads back");
++    assert!(published(&bus, a), "after the check the PSRAM page is on the fast path");
++    bus.write32(DBUS_LOW + 0x1_0000, 0x1234_5678).unwrap();       // another page, filled after the check
++    assert!(published(&bus, DBUS_LOW + 0x1_0000));
++    assert_eq!(bus.read32(DBUS_LOW + 0x1_0000).unwrap(), 0x1234_5678);
++    assert_eq!(bus.psram_notices.len(), 1, "no second notice");
++}
++
++#[test]
++fn firmware_that_never_touches_spi1_but_reads_a_window_still_gets_correct_data_and_one_notice() {
++    let mut bus = psram_window_bus();
++    bus.load_bytes(DBUS_LOW + 0x100, &[0xaa, 0xbb, 0xcc, 0xdd]).unwrap();   // an image that assumes the PSRAM holds data
++    for i in 0..64u32 { bus.write32(DBUS_LOW + 0x200 + 4 * i, i * 3).unwrap(); }
++    for i in 0..64u32 { assert_eq!(bus.read32(DBUS_LOW + 0x200 + 4 * i).unwrap(), i * 3); }
++    bus.write32(DBUS_LOW + 0x1_0010, 9).unwrap();
++    assert_eq!(bus.read32(DBUS_LOW + 0x100).unwrap(), 0xddcc_bbaa);
++    assert_eq!(bus.read32(DBUS_LOW + 0x1_0010).unwrap(), 9);
++    assert_eq!(bus.psram_notices.len(), 1, "{:?}", bus.psram_notices);
++    assert_eq!(bus.psram_notices[0].2, 6, "non-stopping cause 6 (the app does not stop the board for it)");
 +}
