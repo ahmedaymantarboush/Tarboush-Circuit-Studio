@@ -79,7 +79,9 @@ wasm instantiate 87 to 98 ms, engine init 132 to 149 ms, first advance (100 ms o
 second advance of the same 100 ms took 47 to 49 ms and ten later ones 30 to 600 ms (display and encoder setup frames
 are the slow ones). So the first advance is a one-time cold start (ROM boot and JIT compile), not a slow engine per
 frame: steady state runs about 2x real time on one core. The worker was slow, not unresponsive, so the notice wording
-was wrong too. The fix gives only the first advance a 15 s budget and names the budget in the notice.
+was wrong too. The fix gives an engine that has not yet answered one full 100 ms slice a 15 s budget and names the budget in the notice. In a browser the first advance is tiny (about 3000 cycles, 331 ms wall) and the cold cost lands in the second (2853 ms), which is why the budget follows emulated progress and not advance number one.
+
+Browser result with the fix, 240 MHz, `s3-valid-4m.bin`: the toolbar reads `running 0.89x (target 1x, machine limit)` and later `running 1x`, no Stopped, and the Serial Monitor shows the ROM banner, `entry 0x403c98d4`, `CPU freq   : 240 MHz` from the firmware's own boot report, `Setup complete!` and `FreeRTOS tasks started!`. The usb and uart0 console sources both carry the boot text, so some lines appear twice.
 
 A smaller merged image was tried first (`s3-valid-merged.bin`, 1 MiB) and the engine refused it: the app partition is
 not padded to the end of the file, so a valid image has to carry the full flash size.
