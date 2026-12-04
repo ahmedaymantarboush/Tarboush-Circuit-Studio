@@ -2930,6 +2930,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Opened 2026-12-04, Rev. 4.0 Jun 27 2023, 28 pages, sha256 98e2d95fe767d322b1214f0306215c6ddfba0b1144f7818ef327f9f022641f9e. Section 7 power-up (150 us phase 1, then reset by RESET# pin or Global Reset FFh, which is allowed ONLY at power-up); section 8.4 command table (Sync Read 00h, Sync Write 80h, linear 20h/A0h, MR read 40h, MR write C0h, Global Reset FFh: no quad opcodes); Tables 3 to 13 mode registers and power-up defaults (MR0 read latency 5 variable, 64Mb density, burst 32 byte hybrid wrap). Referenced not copied."
+    },
+    {
+      "name": "ESP-PSRAM64 & ESP-PSRAM64H Datasheet v1.0 (UNOFFICIAL MIRROR, Adafruit CDN copy of the Espressif document)",
+      "url": "https://cdn-shop.adafruit.com/product-files/4677/4677_esp-psram64_esp-psram64h_datasheet_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04. UNOFFICIAL MIRROR: the official Espressif URL (documentation.espressif.com/esp-psram64_esp-psram64h_datasheet_en.pdf, and the old espressif.com/sites/default/files/documentation path) returned a JavaScript page, not the PDF, via fetch and curl. Mirror file sha256 88b9a9535c699a97dc8c6fd123cb58829c39812dbdd641067d4ed9988602a011, document says Version 1.0, 2018.06; whether it matches the current official revision is UNKNOWN. Every claim taken from it is mirror-sourced: section 3 power-up (150 us plus a user-issued reset, then ready); section 5.3 device powers up in SPI mode; section 5.4 truth table (in SPI mode 03h, 0Bh, EBh, 02h, 38h work; wait cycles 03h 0, 0Bh 8, EBh 6; 35h only in SPI mode, F5h only in QPI mode; 66h then 99h reset, any other command after 66h abandons the reset); section 8 reset returns the device to SPI mode. Referenced not copied."
     }
   ]
 }
