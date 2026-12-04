@@ -6,6 +6,10 @@
 //   npm run xcheck:psram-idf
 //   PSRAM_IDF_BUILDS=<dir holding build-oct and build-quad> ESP32SIM_DIR=<engine checkout> npm run xcheck:psram-idf
 //
+// Mask ROM: web/wasm/fw/esp32s3_rev0_rom.elf under ESP32SIM_DIR, else desktop/vendor/esp32sim/roms/esp32s3_rev0_rom.elf (git-ignored; put there
+// by `npm run esp32sim:fetch`, pinned in engines/esp32sim/pin.json). A bare engine build has no ROM. The run prints the ROM's sha256; the
+// pinned file is 949552 bytes, sha256 c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd.
+//
 // Build the two images with ESP-IDF v5.5.4 (see docs/notes/s3-psram-one-mode-design.md): an app whose app_main prints
 // "psram_init: initialized=%d size=%u" from esp_psram_is_initialized and esp_psram_get_size, built for esp32s3 at 40 MHz with
 // CONFIG_SPIRAM=y and CONFIG_SPIRAM_MODE_OCT=y (build-oct) or CONFIG_SPIRAM_MODE_QUAD=y (build-quad), 8 MB flash. Each build dir
@@ -17,12 +21,13 @@ import { buildWasmEmulator } from '../src/simulation/esp32sim/wasmEmu';
 
 const D = process.env.ESP32SIM_DIR ?? '';
 const BUILDS = process.env.PSRAM_IDF_BUILDS ?? path.join(process.env.HOME ?? '', 'idf', 'proj', 'psram_init');
+const romFile = (() => { const a = path.join(D, 'web/wasm/fw/esp32s3_rev0_rom.elf'); const b = path.resolve(__dirname, '../desktop/vendor/esp32sim/roms/esp32s3_rev0_rom.elf'); return fs.existsSync(a) ? a : b; })();
 const jitPath = path.resolve(__dirname, '../desktop/vendor/esp32sim/jit.mjs');
-const need = [path.join(D, 'web/wasm/esp32sim.wasm'), path.join(D, 'web/wasm/fw/esp32s3_rev0_rom.elf'), jitPath,
+const need = [path.join(D, 'web/wasm/esp32sim.wasm'), romFile, jitPath,
   ...['oct', 'quad'].flatMap((m) => ['bootloader/bootloader.bin', 'partition_table/partition-table.bin', 'psram_init.bin'].map((f) => path.join(BUILDS, `build-${m}`, f)))];
 const missing = need.filter((f) => !f || !fs.existsSync(f));
 if (missing.length) {
-  console.log(`SKIPPED (exit 2, not a pass): missing input(s):\n  ${missing.join('\n  ')}\nSet ESP32SIM_DIR (engine checkout with web/wasm) and PSRAM_IDF_BUILDS (dir with build-oct and build-quad from ESP-IDF v5.5.4).`);
+  console.log(`SKIPPED (exit 2, not a pass): missing input(s):\n  ${missing.join('\n  ')}\nThe ROM is looked for in $ESP32SIM_DIR/web/wasm/fw/ and in desktop/vendor/esp32sim/roms/ (run: npm run esp32sim:fetch). Set ESP32SIM_DIR (engine checkout with web/wasm) and PSRAM_IDF_BUILDS (dir with build-oct and build-quad from ESP-IDF v5.5.4).`);
   process.exit(2);
 }
 const rd = (f: string) => new Uint8Array(fs.readFileSync(f));
@@ -41,7 +46,7 @@ async function run(mode: 'oct' | 'quad', psramMb: number, psramMode?: 1 | 2) {
   flash.set(rd(path.join(b, 'bootloader/bootloader.bin')), 0);
   flash.set(rd(path.join(b, 'partition_table/partition-table.bin')), 0x8000);
   flash.set(rd(path.join(b, 'psram_init.bin')), 0x10000);
-  emu.loadMerged!(rd(path.join(D, 'web/wasm/fw/esp32s3_rev0_rom.elf')), flash); emu.observe!(true); emu.boot!(false);
+  emu.loadMerged!(rd(romFile), flash); emu.observe!(true); emu.boot!(false);
   let text = ''; const faults: Fault[] = []; let stop = '';
   for (let i = 0; i < 300 && !stop; i += 1) {
     try { emu.run(1_000_000); } catch (e) { stop = String(e); }
@@ -74,6 +79,7 @@ const CASES: Array<{ name: string; mode: 'oct' | 'quad'; mb: number; psramMode?:
 ];
 (async () => {
   console.log(`engine wasm sha256 ${sha(path.join(D, 'web/wasm/esp32sim.wasm'))}`);
+  console.log(`mask ROM ${romFile} sha256 ${sha(romFile)}`);
   for (const m of ['oct', 'quad']) console.log(`build-${m} psram_init.bin sha256 ${sha(path.join(BUILDS, `build-${m}`, 'psram_init.bin'))}`);
   let bad = 0; let falseCause6 = 0; let falseCause8 = 0;
   for (const c of CASES) {
