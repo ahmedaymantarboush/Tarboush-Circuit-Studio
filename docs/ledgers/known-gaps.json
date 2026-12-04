@@ -1633,6 +1633,17 @@
       "added": "2026-12-04",
       "evidence": "src/__tests__/helpers/engineRequired.ts",
       "nextStep": "Drop the $HOME candidate if a gate result ever differs between two hosts because of it."
+    },
+    {
+      "id": "s3-240mhz-not-real-time-on-1-vcpu-host",
+      "area": "simulation",
+      "summary": "On a 1 vCPU Xeon Platinum 8375C @ 2.9 GHz host the ESP32-S3 at its default 240 MHz drops 19 percent of simulated time (5103 ms) in the Weather Station example, running about 1.0x. The pin-latency panel reports it (dropping and falling-behind states were both reproduced and judged on the rendered page); the healthy state is unreproduced on this box. Accuracy label: generic-model. Windows, macOS and real hardware are UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "Circuit simulation",
+      "added": "2026-12-04",
+      "evidence": "docs/notes/esp32s3-realtime-host-finding.md",
+      "nextStep": "Repeat the three panel states on a faster, multi-core host and on Windows and macOS. Healthy shot still needed."
     }
   ]
 }
