@@ -1,13 +1,14 @@
 // @vitest-environment node
 // Catalog baud fields and the routed baud (ledger row sim-uart-parts-no-catalog-baud-spec): the route reads each
 // part's baud from the catalog, never the 115200 console default. DFPlayer: 9600 bps (DFR0299 datasheet V1.0 Table
-// 2.1 / section 3.1). SIM800L: autobauding 1200-115200 bps, factory default (SIM800 Hardware Design V1.09 section
-// 2.1): any baud in the range matches, not only the endpoints. MAX485 carries maxDataRate, no Baud (transparent).
+// 2.1 / section 3.1). SIM800L: autobauding supports only 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 bps (SIM800
+// Hardware Design V1.09 section 2.1; 1200-460800 is the fixed-baud set via AT+IPR): the record baud must match one of
+// the 8 within the 3 percent baudMatches. The model does not require the host to send A/a first and does not check 8N1. MAX485 carries maxDataRate, no Baud (transparent).
 // Accuracy label of the parts: generic-model. Every source here is a fake engine: no real firmware ran. Written red
 // first. Windows, macOS and real hardware: UNVERIFIED.
 import { describe, expect, it } from 'vitest';
 import '../simulation/esp32sim/uartParts';
-import { UartPadRouter, routeUartTxRecords, uartPartBauds, uartPartBaudRange } from '../simulation/esp32sim/uartRoute';
+import { UartPadRouter, routeUartTxRecords, uartPartBauds } from '../simulation/esp32sim/uartRoute';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import type { TcsProject, TcsWire } from '../types/circuit';
 import type { UartTxRecord } from '../simulation/esp32sim/uartRecords';
@@ -33,25 +34,19 @@ describe('catalog: MAX485 pins, maxDataRate, and the baud fields', () => {
     expect(def.specs?.maxDataRate).toBe('2.5 Mbps'); // datasheet: slew rate not limited, transmits up to 2.5 Mbps
     expect(def.specs?.Baud).toBeUndefined(); // a transceiver has no baud of its own
   });
-  it('DFPlayer carries Baud 9600 bps (datasheet Table 2.1 / section 3.1); SIM800L carries its autobauding range', () => {
+  it('DFPlayer carries Baud 9600 bps (datasheet Table 2.1 / section 3.1); SIM800L carries its 8 autobauding rates', () => {
     expect(getComponentDefinition('dfplayer-mp3').specs?.Baud).toBe('9600 bps');
-    const s8 = getComponentDefinition('sim800l-gsm').specs?.Baud;
-    expect(typeof s8).toBe('string');
-    expect(s8!.toLowerCase()).toContain('autobaud');
-    expect(s8).toContain('1200');
-    expect(s8).toContain('115200');
+    expect(getComponentDefinition('sim800l-gsm').specs?.Baud).toBe('Autobauding: 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 bps');
   });
 });
 
 describe('routed baud: the route reads the catalog, not the 115200 console default', () => {
   const dfProj = () => project([w('1', ['b', 'TX'], ['d', 'RX'])], [['d', 'dfplayer-mp3']]);
   const s8Proj = () => project([w('1', ['b', 'TX'], ['m', 'RXD'])], [['m', 'sim800l-gsm']]);
-  const opts = (p: TcsProject) => ({ partBauds: (id: string) => uartPartBauds(p, id), partBaudRange: (id: string) => uartPartBaudRange(p, id) });
-  it('uartPartBauds reads the catalog Baud: DFPlayer 9600; an autobauding part has no exact baud (its range governs)', () => {
+  const opts = (p: TcsProject) => ({ partBauds: (id: string) => uartPartBauds(p, id) });
+  it('uartPartBauds reads the catalog Baud: DFPlayer 9600; SIM800L the 8 autobauding rates', () => {
     expect(uartPartBauds(dfProj(), 'd')).toEqual([9600]);
-    expect(uartPartBauds(s8Proj(), 'm')).toBeNull();
-    expect(uartPartBaudRange(s8Proj(), 'm')).toEqual([1200, 115200]);
-    expect(uartPartBaudRange(dfProj(), 'd')).toBeNull();
+    expect(uartPartBauds(s8Proj(), 'm')).toEqual([1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]);
   });
   it('DFPlayer: firmware bytes at 9600 are delivered, at 115200 refused as a baud mismatch', () => {
     const p = dfProj();
@@ -65,16 +60,18 @@ describe('routed baud: the route reads the catalog, not the 115200 console defau
     expect(bad.mismatches[0].sent).toEqual([115200]);
     expect(bad.mismatches[0].expected).toEqual([9600]);
   });
-  it('SIM800L autobauding: any baud in 1200-115200 is delivered (not only the endpoints), outside is refused', () => {
+  it('SIM800L: only the 8 autobauding rates are delivered; 7000, 14400, 76800, 100000 (in range, not a rate) and 230400 are refused', () => {
     const p = s8Proj();
     const router = new UartPadRouter({ powered: () => true });
-    for (const baud of [1200, 57600, 115200]) {
+    for (const baud of [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]) {
       const r = routeUartTxRecords(router, p, 'b', [rec({ baud, byte: 0x41 })], opts(p));
-      expect(r.deliveries).toHaveLength(1);
+      expect(r.deliveries, String(baud)).toHaveLength(1);
       expect(r.mismatches).toEqual([]);
     }
-    const out = routeUartTxRecords(router, p, 'b', [rec({ baud: 230400, byte: 0x41 })], opts(p));
-    expect(out.deliveries).toEqual([]);
-    expect(out.mismatches).toHaveLength(1);
+    for (const baud of [7000, 14400, 76800, 100000, 230400]) {
+      const r = routeUartTxRecords(router, p, 'b', [rec({ baud, byte: 0x41 })], opts(p));
+      expect(r.deliveries, String(baud)).toEqual([]);
+      expect(r.mismatches, String(baud)).toHaveLength(1);
+    }
   });
 });
