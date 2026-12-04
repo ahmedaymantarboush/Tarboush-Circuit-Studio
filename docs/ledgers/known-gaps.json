@@ -1764,12 +1764,12 @@
     {
       "id": "fw-mpy-undefined-name-read-silent",
       "area": "firmware",
-      "summary": "In the MicroPython simulation a name that nothing assigned reads 0 with no notice: `print(nope)` prints 0 where MicroPython raises NameError. Found on 2026-12-04 while building the zip(range(...)) slice, where the converter refuses such a name in a range argument so that shape stays loud; everywhere else the read is silent. The attribute form has its own row (fw-mpy-undefined-name-attribute-silent), and the missing exception is listed in fw-mpy-most-errors-not-exceptions-yet.",
+      "summary": "In the MicroPython simulation a read of a name that nothing assigned gives 0 with no notice: `print(nope)` prints 0 where MicroPython raises NameError. What is silent today: a plain read, a read used by an operator, an attribute read, and a print inside a loop body. A bare call is loud for a different reason: `nope()` already gets the 'The call returned 0 and did nothing' notice, because the call is not modelled, and that notice says the call is unmodelled rather than that the name is undefined. Found on 2026-12-04 while building the zip(range(...)) slice, where the converter refuses such a name in a range argument so that shape stays loud. The attribute form has its own row (fw-mpy-undefined-name-attribute-silent), and the missing exception is listed in fw-mpy-most-errors-not-exceptions-yet.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Notice on a read of a name that nothing assigned before the line in the current scope: red test first from python3 on print(nope), then the loud shapes (an attribute, a call, an operator, a range argument) and the mutants.",
+      "nextStep": "Notice on a read of a name that nothing assigned before the line in the current scope, saying the name is undefined: red test first from python3 on print(nope), then the loud shapes (a plain read, an operator, a call argument, a list item, an attribute) and the mutants. A bare call keeps its own not-modelled notice and should say the name is undefined too, not that the call is unmodelled.",
       "added": "2026-12-04"
     }
   ]
