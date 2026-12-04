@@ -1552,6 +1552,17 @@
       "evidence": "docs/LOCAL-CI.md",
       "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "s3-default-cpu-mhz-refused-by-engine",
+      "area": "mcu-emulation",
+      "severity": "high",
+      "status": "open",
+      "owner": "simulation",
+      "added": "2026-12-04",
+      "summary": "Every ESP32-S3 board row defaults to cpuMhz 160 (guestClock.ts S3_CPU_FREQ_DEFAULT_MHZ, engineKinds.ts s3Row) while the pinned engine build executes only at 240 MHz. Esp32Runner (pinBridge.ts constructor) refuses a configured rate that differs from the engine's, so every S3 board stops by default; the C3 runs because its row carries no cpuMhz. The refusal is visible only as a title attribute and as a silent Stopped, so a user cannot tell a bad image from a broken engine. Found 2026-12-04 by reproducing the S3 stop through the product's own bridge (real engine, real ROM, no stub).",
+      "evidence": "src/simulation/esp32sim/pinBridge.ts",
+      "nextStep": "Owner: Sim (the lead does not touch these files in parallel). Make the S3 default the engine rate, make an unexecutable rate unofferable or its refusal visible in a panel, and audit every row's cpuMhz against the engine rate. Lead's part: an end-to-end test that a valid merged S3 image loads and RUNS through the real runner (not only activation and image acceptance), red on today's default and green after Sim's fix."
     }
   ]
 }
