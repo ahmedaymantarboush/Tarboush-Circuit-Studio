@@ -1659,13 +1659,14 @@
     {
       "id": "sim-uart-parts-no-catalog-baud-spec",
       "area": "simulation",
-      "summary": "The SIM800L GSM modem, MAX485 RS-485 transceiver and DFPlayer Mini catalog entries carry no baud field, so the UART route has nothing to read a part's baud from and falls back to the 115200 console default (DEFAULT_CONSOLE_BAUD in src/simulation/esp32sim/uartRoute.ts). A part that really runs at another rate (SIM800L and DFPlayer commonly 9600) would be timed at the wrong rate. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
+      "summary": "The SIM800L GSM modem and DFPlayer Mini catalog entries carried no baud field, so the UART route fell back to the 115200 console default for them. The MAX485 is a transparent transceiver with no baud of its own: it carries maxDataRate 2.5 Mbps instead. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "Sim",
       "evidence": "src/catalog/componentCatalog.ts",
-      "nextStep": "Give the catalog entries a baud field from each part's datasheet (never invented), route it through uartRoute, and close this row only when the 115200 fallback is gone and a test shows the routed baud.",
-      "added": "2026-12-04"
+      "nextStep": "None for the baud field. Any new UART part declares its Baud or maxDataRate from its datasheet.",
+      "added": "2026-12-04",
+      "closedReason": "Fixed on develop at aa3b933490726d986c886b507965131b74f63425 (gated sha aa3b933490726d986c886b507965131b74f63425): DFPlayer Baud 9600 bps (DFR0299 V1.0 Table 2.1 and section 3.1); SIM800L autobauding at 1200, 2400, 4800, 9600, 19200, 38400, 57600 or 115200 bps (SIM800 Hardware Design V1.09 section 2.1), matched with the existing 3 percent rule; MAX485 maxDataRate 2.5 Mbps (MAX1487-MAX491 datasheet), no Baud. uartPartBauds reads the catalog, so the 115200 console default no longer reaches any registered UART part on the records path. src/__tests__/uartPartBaud.test.ts shows the routed baud (accepted and refused rates). Generic-model; the SIM800L model does not require the host to send A/a first and does not check 8N1. Windows, macOS, real hardware UNVERIFIED."
     },
     {
       "id": "esp32p4-hex-psram-mode-registers-test-fails",
@@ -1693,13 +1694,14 @@
     {
       "id": "dfplayer-play-without-track-still-acks",
       "area": "simulation",
-      "summary": "The DFPlayer Mini model answers command 0x0d (play) with an acknowledgement even when no track has been selected, and nothing plays. The model is a frame-level generic model, so what a real module does in that state (error frame or silence) is not asserted. Linux, source read; Windows, macOS, real hardware UNVERIFIED. Since the review round 4 fix, play track 0 (command 0x03, parameter 0) is rejected with no ACK; this row is only about command 0x0d (play) with no track selected, where the model still ACKs because the datasheet behaviour has not been read.",
+      "summary": "The DFPlayer Mini model answers command 0x0d (play) with an acknowledgement when feedback is asked for even when no track has been selected, and changes nothing. The DFR0299 datasheet V1.0 and the DFPlayer Mini Manual list 0x0D only as Playback and do not define the no-track state, so what a real module does there is not documented. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "Sim",
       "evidence": "src/simulation/esp32sim/uartParts/dfplayer.ts",
-      "nextStep": "Take the real module's behaviour for play with no track from the DFPlayer Mini datasheet (never invented), then answer that way and add a test.",
-      "added": "2026-12-04"
+      "nextStep": "None in the model. A real DFPlayer Mini on a bench would settle what it does for play with no track.",
+      "added": "2026-12-04",
+      "closedReason": "Not a behavior fix: a documented decision, landed on develop at 7e485c6537de5a2512e0ac79d868479b0b40e8e3. Datasheet read (DFR0299 V1.0 and the DFPlayer Mini Manual, section 3.3.3 for the ACK, 3.3.4 for the error frames): the behavior for play with no track is undefined there, so the model keeps ACK-and-no-change and sends no invented 0x40 error frame. The decision is locked by a test and by two mutants (play sets playing unconditionally, play returns no ack), and cited in dfplayer.ts. Real-module behavior is still UNVERIFIED on real hardware. Gated sha 7e485c6537de5a2512e0ac79d868479b0b40e8e3. Windows, macOS, real hardware UNVERIFIED."
     }
   ]
 }
