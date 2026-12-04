@@ -43,7 +43,7 @@ export interface WorkerDispose { cmd: 'dispose' }
 /** Console input: text as typed on one of the chip's serial sources (usb, uart0, uart1). */
 export interface WorkerSerialIn { cmd: 'serial-in'; src: SerialSource; data: string }
 /** A wired part's TX bytes onto a chip pad, toward the UART whose RX route matches (engine patch 0007 hook). */
-export interface WorkerUartRx { cmd: 'uart-rx'; pin: number; baud: number; bytes: number[] }
+export interface WorkerUartRx { cmd: 'uart-rx'; id?: number; pin: number; baud: number; bytes: number[] }
 /** Ask for the pc and registers of one core. Answered with `debug` (raw null = unavailable). Never moves the engine. */
 export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
 export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerUartRx | WorkerDebugSnap;
@@ -52,6 +52,7 @@ export type WorkerMsgOut =
   | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[]; uartDropped?: { bytes: number; edges: number }; pwmEdges?: PwmPadEdge[]; pwmDropped?: { edges: number }; uartRecords?: UartTxRecord[]; uartHookDrops?: { txOverflow: number; rxDropped: number; workerDropped: number } }
   | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
   | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
+  | { t: 'uart-rx-result'; id: number; accepted: number | null }
   | { t: 'error'; message: string };
 
 /** The emulator the worker drives: the pin surface plus loading, booting and JIT warm-up. */
@@ -84,7 +85,6 @@ export function createPinWorkerHandler(deps: {
   let console_: BootableEmulator | null = null;
   let uartTx: { pin: number; baud: number } | null = null;
   let arch: 'xtensa' | 'riscv' = 'xtensa';
-  let uartRxNoticeSent = false; // the no-hook uart-rx notice is said once per worker
   let workerUartRecordsDropped = 0; // records the per-frame message bound cut (the engine's own bounds are separate)
   return async (msg, post) => {
     if (disposed) return;
@@ -195,12 +195,9 @@ export function createPinWorkerHandler(deps: {
           && msg.bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 0xff);
         if (!ok) throw new Error('uart-rx refused: bad pin, baud or bytes');
         const accepted = runner.uartRxPush(msg.pin, msg.baud, Uint8Array.from(msg.bytes));
-        if (accepted === null && !uartRxNoticeSent) {
-          // No hook in this engine: the part's bytes go nowhere, and that is said in the open (the monitor carries the
-          // engine's own notices, like the fault lines), once, and the board keeps running. Never an invented delivery.
-          uartRxNoticeSent = true;
-          post({ t: 'serial', seq: 0, chunks: [{ src: 'uart0', data: 'esp32sim: a wired part answered, but its UART bytes were not delivered: this engine build has no UART hook (patch 0007).\n' }], dropped: 0 });
-        }
+        // The answer to the main thread: how many bytes the engine took, or null when this engine has no hook. The
+        // main thread, not this worker, says it in the protocol log (one notice, never an invented delivery).
+        if (Number.isInteger(msg.id)) post({ t: 'uart-rx-result', id: msg.id as number, accepted });
         // A short accepted count is the engine's bounded queue: the loss is counted engine-side and rides uartHookDrops.
       } else if (msg.cmd === 'serial-in') {
         if (initializing || !runner || !console_) throw new Error('serial-in before init');

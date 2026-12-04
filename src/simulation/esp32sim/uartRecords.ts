@@ -1,4 +1,5 @@
-// UART hook records: the app side of the UART section of docs/notes/esp32sim-bus-hook-abi.md (engine patch 0007).
+// UART hook records: the app side of the UART section of docs/notes/esp32sim-bus-hook-abi.md (the contract, in this
+// tree) for engine patch 0007, which does not exist yet: nothing here has run against a real engine.
 // One record per byte the firmware wrote to a UART TX FIFO, with the routing and baud the engine decoded at that
 // moment from the GPIO matrix, IO_MUX and the divider registers. This replaces the guesses the console-edge path
 // runs on (DEFAULT_CONSOLE_BAUD and the board's U0TXD default in uartRoute.ts): real byte, real baud, real pads.
@@ -74,17 +75,35 @@ export function parseUartTxRecords(buf: Uint8Array, count: number): UartTxRecord
   return out;
 }
 
-/** Strict wire validation of a record that crossed postMessage (the worker is trusted but checked, like every frame). */
-export function isUartTxRecord(v: unknown): v is UartTxRecord {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+/**
+ * Check one record that crossed postMessage. Two kinds of bad, kept apart on purpose:
+ *  - structural (not an object, a field that is not an integer number): the worker is broken, the caller fails the frame.
+ *  - a value the firmware can legitimately cause through registers (a divider that gives 80 Mbaud, a stray route): that
+ *    record is repaired or dropped and counted, and the rest of the frame stands. Silent repair is never done: every
+ *    change is reported through `flag`.
+ * Returns 'structural', or { rec: null } for a dropped record, or { rec, flag } where flag is true when a field was repaired.
+ */
+export function sanitizeUartTxRecord(v: unknown): 'structural' | { rec: UartTxRecord | null; flag: boolean } {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return 'structural';
   const r = v as Record<string, unknown>;
-  const u32 = (x: unknown) => Number.isSafeInteger(x) && (x as number) >= 0 && (x as number) <= 0xffffffff;
-  return (
-    Number.isSafeInteger(r.cycle) && (r.cycle as number) >= 0 && (r.cycle as number) <= Number.MAX_SAFE_INTEGER &&
-    u32(r.txPinsLo) && u32(r.txPinsHi) &&
-    u32(r.baud) && (r.baud as number) <= UART_HOOK_BAUD_MAX &&
-    Number.isSafeInteger(r.rxPin) && (r.rxPin as number) >= -1 && (r.rxPin as number) <= 63 &&
-    Number.isSafeInteger(r.port) && (r.port as number) >= 0 && (r.port as number) <= 2 &&
-    u32(r.byte) && (r.byte as number) <= 0xff
-  );
+  for (const k of ['cycle', 'txPinsLo', 'txPinsHi', 'baud', 'rxPin', 'port', 'byte']) {
+    if (typeof r[k] !== 'number' || !Number.isInteger(r[k])) return 'structural';
+  }
+  const x = r as unknown as UartTxRecord;
+  const u32 = (n: number) => n >= 0 && n <= 0xffffffff;
+  if (x.cycle < 0 || x.cycle > Number.MAX_SAFE_INTEGER || !u32(x.txPinsLo) || !u32(x.txPinsHi) || x.byte < 0 || x.byte > 0xff || x.port < 0 || x.port > 2 || !u32(x.baud)) {
+    return { rec: null, flag: true };
+  }
+  let flag = false;
+  let baud = x.baud;
+  if (baud > UART_HOOK_BAUD_MAX) { baud = 0; flag = true; } // not a baud the UART can run: unknown, never a guess
+  let rxPin = x.rxPin;
+  if (rxPin < -1 || rxPin > 63) { rxPin = -1; flag = true; }
+  return { rec: { cycle: x.cycle, txPinsLo: x.txPinsLo, txPinsHi: x.txPinsHi, baud, rxPin, port: x.port, byte: x.byte }, flag };
+}
+
+/** Strict validation (no repair): true only for a record that needs none. */
+export function isUartTxRecord(v: unknown): v is UartTxRecord {
+  const s = sanitizeUartTxRecord(v);
+  return s !== 'structural' && s.rec !== null && !s.flag;
 }
