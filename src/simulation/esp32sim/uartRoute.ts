@@ -490,8 +490,26 @@ export function uartPartBauds(project: TcsProject, compId: string, custom: { com
   if (typeof p === 'number' && Number.isFinite(p) && p > 0) return [p];
   try {
     const spec = getComponentDefinition(comp.kind, custom.components ?? []).specs?.Baud;
-    const nums = typeof spec === 'string' ? (spec.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0) : [];
+    if (typeof spec !== 'string') return null;
+    if (/autobaud/i.test(spec)) return null; // an autobauding part has no exact baud: its range (uartPartBaudRange) governs
+    const nums = (spec.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0);
     return nums.length ? nums : null;
+  } catch { return null; }
+}
+
+/** The autobauding range [low, high] a part's catalog Baud field declares (for example SIM800L: 1200-115200 bps, the
+    factory default per SIM800 Hardware Design V1.09 section 2.1), or null when the part has a fixed baud or none. An
+    autobauding module locks onto the host's baud, so ANY baud inside the range matches, not only the endpoints. */
+export function uartPartBaudRange(project: TcsProject, compId: string, custom: { components?: ComponentDefinition[] } = {}): [number, number] | null {
+  const comp = project.components.find((c) => c.id === compId);
+  if (!comp) return null;
+  try {
+    const spec = getComponentDefinition(comp.kind, custom.components ?? []).specs?.Baud;
+    if (typeof spec !== 'string' || !/autobaud/i.test(spec)) return null;
+    const m = spec.match(/(\d+)\s*-\s*(\d+)/);
+    if (!m) return null;
+    const lo = Number(m[1]); const hi = Number(m[2]);
+    return lo > 0 && hi >= lo ? [lo, hi] : null;
   } catch { return null; }
 }
 
@@ -525,7 +543,7 @@ export function routeUartTxRecords(
   project: TcsProject,
   boardId: string,
   records: UartTxRecord[],
-  opts: { partBauds?: (compId: string) => number[] | null } = {},
+  opts: { partBauds?: (compId: string) => number[] | null; partBaudRange?: (compId: string) => [number, number] | null } = {},
 ): UartRecordRouting {
   let noPad = 0;
   const byComp = new Map<string, UartRecordDelivery>();
@@ -543,8 +561,9 @@ export function routeUartTxRecords(
     for (const gpio of gpios) {
       for (const link of router.liveLinks(project, boardId, gpio)) {
         if (r.baud === 0) { bump(unconf, link, 0, []); continue; }
+        const range = opts.partBaudRange?.(link.compId) ?? null;
         const want = opts.partBauds?.(link.compId) ?? null;
-        if (want && !want.some((w) => baudMatches(r.baud, w))) { bump(miss, link, r.baud, want); continue; }
+        if (range ? !(r.baud >= range[0] && r.baud <= range[1]) : want && !want.some((w) => baudMatches(r.baud, w))) { bump(miss, link, r.baud, range ?? want ?? []); continue; }
         let d = byComp.get(link.compId);
         if (!d) { d = { link, bytes: [], bauds: [], port: r.port, lastCycle: r.cycle }; byComp.set(link.compId, d); }
         d.bytes.push(r.byte); d.lastCycle = r.cycle;
