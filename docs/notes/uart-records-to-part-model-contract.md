@@ -18,12 +18,17 @@ from a hook engine and cannot answer through it. The console-edge fallback passe
   A refusal (unrouted pad, no hook, baud mismatch) is logged, never silent.
 
 ## What Sim's side must do (the contract)
-1. Per step, per link, call `model.receive(bytes: Uint8Array, lastByteCycle, ctx)` once with the bytes of that link in
-   record order, after the baud filter already applied in routeUartTxRecords. `lastByteCycle` is the cycle of the last
-   record for that link. ctx.baud is the record baud, not a default.
-2. Then call `model.take(nowCycle, maxBytes)` once, after all receives for the step, never inside receive.
-3. If `take` returns bytes, send them with `partUartTx(compId, Array.from(bytes), baud)`. Treat the boolean as
-   "handed over". Do not count it as delivered. Count delivery only from the engine's result event.
+1. `receive`: per step, per link, only when that link has bytes. Call `model.receive(bytes: Uint8Array, lastByteCycle, ctx)`
+   once, bytes in record order, after the baud filter in routeUartTxRecords. `lastByteCycle` is the cycle of the last
+   record for that link, in ref ticks.
+2. `take`: called EVERY step for EVERY live link, with or without records. A part such as the NEO-6M talks unprompted, so
+   taking only when records arrived would never emit. Call it after all receives of the step, never inside receive.
+   `nowCycle` is in REF TICKS (ctx.refHz), not CPU cycles. The same unit as record cycles and gpio events.
+3. Send what `take` returned with `partUartTx(compId, Array.from(bytes), take.baud)`. Use the baud that `take()` returned,
+   NOT the last record's baud. A mismatch with the firmware UART then shows as the engine's refusal, which is the honest
+   result. The boolean is "handed over", not delivered. Count delivery only from the engine's result event.
+3b. Power loss: a link that was live last step and is not live now gets the same outbox cut the router applies, so a stale
+   outbox cannot flush at the next power-on. No `take` bytes from a cut link are sent.
 4. If the engine has no hook, `partUartTx` returns false and logs. Sim must not retry silently or claim a reply.
 5. Bounds: `take` is capped by UART_PART_OUTBOX_MAX_BYTES and one rx_push admits at most UART_RX_PUSH_MAX_BYTES. Excess is
    dropped and counted via `model.lost()`, never queued without bound.
@@ -37,6 +42,10 @@ be honest: the real count is only known after the worker round trip.
 
 ## Acceptance tests the hook owner will want
 - Positive: firmware writes a byte at 9600 on a pad wired to a registered part; the part's `receive` sees that byte and baud.
+- Unprompted: a part whose `take` returns bytes with no records this step still emits (NEO-6M style).
+- Baud: take returns baud X, firmware UART runs at Y: the engine refuses, the refusal is logged, nothing claimed delivered.
+- Power loss: part queues bytes, loses power for a step, regains it: the stale outbox is NOT sent after power-on.
+- Units: nowCycle is ref ticks; a test with refHz != cpu hz checks the part sees ref ticks.
 - Reply: the part's `take` returns bytes; the engine's rx result event reports accepted n of n; firmware reads them.
 - Negative: part answers on a TX pin wired to no board pin: refused and logged. No hook: refused and logged.
 - Baud mismatch: part not called, mismatch counted.
