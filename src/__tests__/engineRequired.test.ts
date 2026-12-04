@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {
   ALLOWED_SKIPS, allowedSkip, allowedSkipRequirementPresent, applyDecision, describeAllowedSkip, engineDecision,
 } from './helpers/engineRequired';
@@ -85,10 +86,32 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       expect(row!.status, `${e.id}: the ledger row ${e.ledger} must stay open while the file skips under the gate`).toBe('open');
     }
   });
-  it('no entry is stale: if the dependency it names is present the file runs, so the entry must go', () => {
-    for (const e of ALLOWED_SKIPS) {
-      expect(allowedSkipRequirementPresent(e), `${e.id} is on the allowlist but ${e.requires.name} is present here: remove it from ALLOWED_SKIPS (src/__tests__/helpers/engineRequired.ts) so the gate proves the file runs`).toBe(false);
-    }
+  // This used to assert that no dependency is present on the machine, so develop's gate went red on any machine that had installed it
+  // (desktop/node_modules/@electron/fuses on a developer's Mac) even though the file then runs for real, which is the right outcome.
+  // What must hold on EVERY machine is the behaviour: dependency present -> the real describe (the file runs); absent -> skipped, loudly.
+  it('an entry follows the machine: dependency present means the file RUNS, absent means it skips with its reason (never the reverse)', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'allow-'));
+    const warn = console.warn; const said: string[] = []; console.warn = (m: string) => { said.push(String(m)); };
+    try {
+      for (const e of ALLOWED_SKIPS.filter((x) => x.requires.kind === 'path')) {
+        said.length = 0;
+        expect(allowedSkipRequirementPresent(e, root), `${e.id}: absent in an empty root`).toBe(false);
+        expect(describeAllowedSkip(e.id, undefined, root), `${e.id}: absent must skip`).not.toBe(describe);
+        expect(said[0], `${e.id}: the skip is announced with its reason`).toContain(e.reason);
+        fs.mkdirSync(path.join(root, e.requires.name), { recursive: true });
+        said.length = 0;
+        expect(allowedSkipRequirementPresent(e, root), `${e.id}: present once installed`).toBe(true);
+        expect(describeAllowedSkip(e.id, undefined, root), `${e.id}: present must RUN, not skip`).toBe(describe);
+        expect(said, `${e.id}: running announces nothing`).toEqual([]);
+      }
+      for (const e of ALLOWED_SKIPS.filter((x) => x.requires.kind === 'env')) {
+        const old = process.env[e.requires.name];
+        try {
+          delete process.env[e.requires.name]; expect(describeAllowedSkip(e.id), `${e.id}: unset must skip`).not.toBe(describe);
+          process.env[e.requires.name] = '/somewhere'; expect(describeAllowedSkip(e.id), `${e.id}: set must RUN`).toBe(describe);
+        } finally { if (old === undefined) delete process.env[e.requires.name]; else process.env[e.requires.name] = old; }
+      }
+    } finally { console.warn = warn; fs.rmSync(root, { recursive: true, force: true }); }
   });
   it('a file cannot skip on the allowlist without an entry, and an unknown id is refused', () => {
     for (const f of testFiles()) {
