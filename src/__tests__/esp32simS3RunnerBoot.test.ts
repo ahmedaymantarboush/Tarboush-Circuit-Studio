@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
 import { Esp32Runner } from '../simulation/esp32sim/pinBridge';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
@@ -20,6 +21,13 @@ const ok = !!D && need.every((f) => fs.existsSync(path.join(D, f))) && fs.exists
 if (!ok) console.warn('[esp32simS3RunnerBoot SKIPPED] set ESP32SIM_DIR to the pinned esp32sim checkout and install desktop/vendor/esp32sim/jit.mjs (npm run esp32sim:fetch)');
 const d = ok ? describe : describe.skip;
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
+// The 4 MiB image the product flow produces: flash-0-1M.bin padded with 0xFF to 4 MiB (derived here, no binary committed).
+const IMG4M_SHA = 'e9ffe7b837b4e64111cef12ceec4c502f3a9afe9affbc5e0eece7563d8444408';
+function image4m(): Uint8Array {
+  const out = new Uint8Array(4 * 1024 * 1024).fill(0xff); out.set(rd('hw/atech/flash-0-1M.bin'));
+  expect(createHash('sha256').update(out).digest('hex'), 'derived 4 MiB image is the one the product flow produced').toBe(IMG4M_SHA);
+  return out;
+}
 const S3_ROWS = Object.entries(KIND_TUPLES).filter(([, t]) => t.chip === 'esp32s3');
 
 async function engine(board: string, flashMb: number) {
@@ -76,10 +84,10 @@ d('S3 boot through the real runner, from the row default', () => {
 });
 
 d('S3 boot through the real runner, 4 MiB image (the size the product flow produces)', () => {
-  it('esp32-s3 4 MiB: the first 4 MiB of the merged fixture loads, the runner is built from the row default clock, runs, and the pc advances', async () => {
+  it('esp32-s3 4 MiB: the product-flow image (flash-0-1M padded) loads, the runner is built from the row default clock, runs, and the pc advances', async () => {
     const row = KIND_TUPLES['esp32-s3'];
     const emu = await engine(row.engineBoard, 4);
-    emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), rd('hw/atech/flash-8M.bin').subarray(0, 4 * 1024 * 1024)); emu.boot(false);
+    emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), image4m()); emu.boot(false);
     // the same construction the worker performs after boot: guestCpuHz is the row's cpuMhz, nothing else
     let runner: Esp32Runner | undefined; let refusal = '';
     try {
