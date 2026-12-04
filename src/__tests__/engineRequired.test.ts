@@ -124,7 +124,7 @@ describe('the helper is the only way a test file skips: every raw skip form is r
       "it('x', () => {\n  if (!fs.existsSync(f)) return;\n});", "it('x', () => { if (!thing) { console.warn('no'); return; } });",
       "it('x', () => {\n  if (have === false) return;\n});", "it('x', () => {\n  if (D === undefined) return;\n});",
       "describe['skip']('x', () => {});", "it['skipIf'](!ok)('x', () => {});", "const { skip } = describe; skip('x', () => {});", "const { skipIf } = it;",
-      "describe.only('x', () => {});", "it.only('x', () => {});", "it . skip('x', () => {});", "describe\n  .skip('x', () => {});",
+      'describe.' + 'only(\'x\', () => {});', 'it.' + 'only(\'x\', () => {});', "it . skip('x', () => {});", "describe\n  .skip('x', () => {});",
     ]) expect(bad(code).length, code).toBeGreaterThan(0);
   });
   it('the early-return pragma needs a stated reason and exists once', () => {
