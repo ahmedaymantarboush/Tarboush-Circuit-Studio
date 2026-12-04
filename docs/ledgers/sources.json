@@ -2874,6 +2874,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Opened 2026-12-04. Section 2.1: serial port 1200-460800 bps (the fixed-baud set via AT+IPR); autobauding supports only 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 bps; the RDY URC does not appear while autobauding is active (factory default). Used for the sim800l-gsm catalog Baud field. Referenced not copied."
+    },
+    {
+      "name": "DFPlayer Mini Manual (DFRobot DFR0299)",
+      "url": "https://dfimg.dfrobot.com/enshop/image/data/DFR0299/DFPlayer%20Mini%20Manul.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04. Section 3.3.3: the ACK response (0x41) shows the module has successfully received the data and processes it immediately; section 3.3.4 error table lists busy (00), incomplete frame (01) and verification error (02); 0x0D is listed only as Playback. Used for the dfplayer.ts 0x0D comment and the dfplayer-play-without-track-still-acks decision. Referenced not copied."
     }
   ]
 }
