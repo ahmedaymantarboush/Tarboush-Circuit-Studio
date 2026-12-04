@@ -1,0 +1,46 @@
+// MicroPython: a name that nothing assigned reads 0 with no notice; MicroPython raises NameError at the read.
+// Expected behaviour below is from python3 running the same lines (each case records what python3 does).
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(body: string, boardKind: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `${body}\n` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 6; i++) e.step(20);
+  const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.detail ?? x.summary)).join('|');
+  return { out, notices };
+}
+const BOARDS = ['esp32-s3', 'rp2040-pico'];
+
+// python3: NameError: name 'nope' is not defined (the program stops at that line)
+const LOUD: Record<string, string> = {
+  plain: 'print(nope)',
+  read_before_assign: 'print(nope)\nnope = 1',
+  branch_not_taken: 'if False:\n    nope = 1\nprint(nope)',
+  in_function_called: 'def f():\n    print(nope)\nf()',
+  operator: 'nope = 1\nprint(nope + 1)\nprint(other + 1)',
+  as_argument: 'print(nope, 2)',
+  in_list: 'xs = [nope, 2]\nprint(len(xs))',
+  as_range_stop: 'xs = [5, 6, 7]\nfor i, x in zip(range(nope), xs):\n    print(i, x)',
+};
+
+// python3: no error, so these must stay silent
+const SILENT: Record<string, string> = {
+  after_assign: 'nope = 1\nprint(nope)',
+  assigned_later_only_inside_function: 'def f():\n    print(nope)\nprint("ok")',
+  builtin_and_module: 'import math\nprint(len([1, 2]))\nprint(int(math.pi))',
+};
+
+describe('a read of a name nothing assigned is loud (python raises NameError)', () => {
+  for (const [k, src] of Object.entries(LOUD)) {
+    for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices, 'a notice, never a silent 0').not.toBe(''));
+  }
+});
+
+describe('a read of a name that is assigned, or that never runs, stays silent', () => {
+  for (const [k, src] of Object.entries(SILENT)) {
+    for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices).toBe(''));
+  }
+});
