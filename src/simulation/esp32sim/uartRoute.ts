@@ -19,6 +19,7 @@ import { buildNets } from '../devices/factory';
 import { decodeUartEdges, type UartPadEdge } from './uartPad';
 import { tupleFor } from './engineKinds';
 import { uartPartFactory, type UartPartModel } from './uartPartRegistry';
+import { recordTxGpios, type UartTxRecord } from './uartRecords';
 
 /** The ESP-IDF console default. The engine models no UART, so the baud the firmware configured cannot be read back:
     this is what the worker frames console text at when the caller gives no other, and what the router decodes at. */
@@ -169,8 +170,9 @@ function lastIdleIndex(edges: UartPadEdge[], gap: number, nowCycle?: number): nu
 }
 
 export class UartPadRouter {
-  private links = new Map<string, UartLink[]>();
+  private links = new Map<string, UartLink[]>(); // keyed `${boardId}:${gpio}`
   private synced = new Map<string, { project: TcsProject; gpio: number }>();
+  private lastKey = new Map<string, string>(); // boardId -> the key of its most recent sync
   private boxes = new Map<string, { kind: string; data: number[]; overflow: number }>();
   /** Pad edges of a frame that has not finished yet, per board: a frame can straddle two drains, and decoding half of one
       invents bytes. Only the part of the stream that has reached an idle-high gap is decoded. */
@@ -182,16 +184,35 @@ export class UartPadRouter {
   constructor(private readonly opts: { powered?: (compId: string) => boolean } = {}) {}
 
   /** Rebuild this board's links for the given pad when the project or the pad changed. Returns the current links. */
-  sync(project: TcsProject, boardId: string, gpio: number): UartLink[] {
-    const k = this.synced.get(boardId);
-    if (k && k.project === project && k.gpio === gpio) return this.links.get(boardId) ?? [];
+  sync(project: TcsProject, boardId: string, gpio: number): UartLink[] { return this.syncGpio(project, boardId, gpio); }
+
+  /** Links of one pad, rebuilt when the project changed; cached per (board, pad) so alternating pads do not thrash. */
+  syncGpio(project: TcsProject, boardId: string, gpio: number): UartLink[] {
+    const key = `${boardId}:${gpio}`;
+    const k = this.synced.get(key);
+    if (k && k.project === project) return this.links.get(key) ?? [];
     const links = buildUartLinks(project, boardId, gpio);
-    this.synced.set(boardId, { project, gpio });
-    this.links.set(boardId, links);
+    this.synced.set(key, { project, gpio });
+    this.links.set(key, links);
+    this.lastKey.set(boardId, key);
     return links;
   }
 
-  linksFor(boardId: string): UartLink[] { return this.links.get(boardId) ?? []; }
+  linksFor(boardId: string): UartLink[] { return this.links.get(this.lastKey.get(boardId) ?? '') ?? []; }
+
+  /** The powered parts on one pad (the record path decides per record what each gets). */
+  liveLinks(project: TcsProject, boardId: string, gpio: number): UartLink[] {
+    const links = this.syncGpio(project, boardId, gpio);
+    return this.opts.powered ? links.filter((l) => this.opts.powered!(l.compId)) : links;
+  }
+
+  /** Deliver already-decoded bytes (the record path: the engine decoded them) to the live parts on one pad. */
+  deliverBytes(project: TcsProject, boardId: string, gpio: number, bytes: number[]): UartLink[] {
+    const links = this.syncGpio(project, boardId, gpio);
+    const live = this.opts.powered ? links.filter((l) => this.opts.powered!(l.compId)) : links;
+    for (const link of live) this.push(link, bytes);
+    return live;
+  }
 
   /**
    * Decode one drain's TX pad edges and deliver the bytes to the parts on that pad. Loss is returned, never hidden.
@@ -297,6 +318,9 @@ export class UartPadRouter {
     return { edges: s?.edges.length ?? 0, dropped: s?.dropped ?? 0 };
   }
 
+  /** Put bytes into one part's inbox (bounded: the oldest are dropped and counted in overflow). One call per drain. */
+  deliverTo(link: UartLink, bytes: number[]): void { this.push(link, bytes); }
+
   private push(link: UartLink, bytes: number[]): void {
     let box = this.boxes.get(link.compId);
     if (!box) { box = { kind: link.compKind, data: [], overflow: 0 }; this.boxes.set(link.compId, box); }
@@ -321,5 +345,112 @@ export class UartPadRouter {
     return out;
   }
 
-  clear(): void { this.models.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.boxes.clear(); this.streams.clear(); }
+  clear(): void { this.models.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
+}
+
+/** The bauds a part is documented to run at: its `baud` prop when it has one, else the numbers in its catalog `Baud`
+    spec ("9600 bps", "9600 / 38400"). Null = the catalog states none, so no baud claim is made for that part. */
+export function uartPartBauds(project: TcsProject, compId: string, custom: { components?: ComponentDefinition[] } = {}): number[] | null {
+  const comp = project.components.find((c) => c.id === compId);
+  if (!comp) return null;
+  const p = (comp.props as Record<string, unknown> | undefined)?.baud;
+  if (typeof p === 'number' && Number.isFinite(p) && p > 0) return [p];
+  try {
+    const spec = getComponentDefinition(comp.kind, custom.components ?? []).specs?.Baud;
+    const nums = typeof spec === 'string' ? (spec.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0) : [];
+    return nums.length ? nums : null;
+  } catch { return null; }
+}
+
+/** The engine's own tolerance for a baud match (UartRoute.matches_baud): 3 percent. */
+export const baudMatches = (actual: number, wanted: number): boolean => actual > 0 && Math.abs(actual - wanted) * 100 <= wanted * 3;
+
+/** One part's side of the record path: the bytes it received, the baud(s) they were sent at, the UART port. */
+export interface UartRecordDelivery { link: UartLink; bytes: number[]; bauds: number[]; port: number }
+/** Bytes a part did NOT get because the firmware sent at a baud the part does not run at (or none was configured). */
+export interface UartRecordRefusal { link: UartLink; count: number; sent: number[]; expected: number[] }
+export interface UartRecordRouting {
+  records: number;
+  /** Records whose TX went to no pad at all (the firmware's UART is routed nowhere). Visible, never silent. */
+  noPad: number;
+  deliveries: UartRecordDelivery[];
+  /** Firmware baud differs from the part's: the bytes are not delivered (a real UART would read garbage or framing errors). */
+  mismatches: UartRecordRefusal[];
+  /** The UART had no baud configured when it wrote: nothing to compare, nothing delivered. */
+  unconfigured: UartRecordRefusal[];
+}
+
+/**
+ * Route engine UART TX records (patch 0007) to the parts on the recorded pads. This is the record-path counterpart of
+ * the edge-decoding drain(): the engine already decoded the byte, the baud and the pads, so no framing happens here.
+ * A record transmitting on several pads (GPIO matrix fan-out) reaches the parts on every one of those nets, like a
+ * real shared line. A part with a known baud only receives bytes sent within 3 percent of it. Bytes are grouped per
+ * part and put into its inbox once, so a 64k drain is linear.
+ */
+export function routeUartTxRecords(
+  router: UartPadRouter,
+  project: TcsProject,
+  boardId: string,
+  records: UartTxRecord[],
+  opts: { partBauds?: (compId: string) => number[] | null } = {},
+): UartRecordRouting {
+  let noPad = 0;
+  const byComp = new Map<string, UartRecordDelivery>();
+  const miss = new Map<string, UartRecordRefusal>();
+  const unconf = new Map<string, UartRecordRefusal>();
+  const bump = (m: Map<string, UartRecordRefusal>, link: UartLink, sent: number, expected: number[]) => {
+    let r = m.get(link.compId);
+    if (!r) { r = { link, count: 0, sent: [], expected }; m.set(link.compId, r); }
+    r.count++;
+    if (!r.sent.includes(sent)) r.sent.push(sent);
+  };
+  for (const r of records) {
+    const gpios = recordTxGpios(r);
+    if (!gpios.length) { noPad++; continue; }
+    for (const gpio of gpios) {
+      for (const link of router.liveLinks(project, boardId, gpio)) {
+        if (r.baud === 0) { bump(unconf, link, 0, []); continue; }
+        const want = opts.partBauds?.(link.compId) ?? null;
+        if (want && !want.some((w) => baudMatches(r.baud, w))) { bump(miss, link, r.baud, want); continue; }
+        let d = byComp.get(link.compId);
+        if (!d) { d = { link, bytes: [], bauds: [], port: r.port }; byComp.set(link.compId, d); }
+        d.bytes.push(r.byte);
+        if (!d.bauds.includes(r.baud)) d.bauds.push(r.baud);
+      }
+    }
+  }
+  for (const d of byComp.values()) router.deliverTo(d.link, d.bytes);
+  return { records: records.length, noPad, deliveries: [...byComp.values()], mismatches: [...miss.values()], unconfigured: [...unconf.values()] };
+}
+
+/** A board pad a part's TX pin drives: the entry points for the part's own answer back to the firmware (patch 0007). */
+export interface UartTxTarget { boardId: string; boardPin: string; gpio: number }
+
+/** Every board pad sharing a net with the part's TX pin (usually one; a shared line can fan out). */
+export function partUartTxTargets(
+  project: TcsProject,
+  compId: string,
+  custom: { boards?: BoardDefinition[]; components?: ComponentDefinition[] } = {}
+): UartTxTarget[] {
+  const comp = project.components.find((c) => c.id === compId);
+  if (!comp) return [];
+  let def: ComponentDefinition;
+  try {
+    def = getComponentDefinition(comp.kind, custom.components ?? []);
+  } catch {
+    return []; // an unknown kind is not a UART part; the canvas reports it elsewhere
+  }
+  const txPin = def.pins.find((p) => p.type === 'uart_tx');
+  if (!txPin) return [];
+  const net = buildNets(project);
+  const partNet = net(compId, txPin.id);
+  const out: UartTxTarget[] = [];
+  for (const board of project.boards) {
+    const bdef = getBoardDefinition(board.boardKind, custom.boards ?? [], board.revision);
+    for (const pin of bdef.pins) {
+      if (pin.gpioNumber === undefined) continue;
+      if (net(board.id, pin.id) === partNet) out.push({ boardId: board.id, boardPin: pin.id, gpio: pin.gpioNumber });
+    }
+  }
+  return out;
 }

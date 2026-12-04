@@ -59,6 +59,14 @@ export interface BoardRunner extends Partial<Monitorable> {
   takeUartPadEdges?(): import('./esp32sim/uartPad').UartPadEdge[];
   /** The pad those edges belong to, with its baud and the guest clock the engine reported; null when none is configured. */
   uartPad?(): { gpio: number; baud: number; hz: number } | null;
+  /** Engine UART TX records (patch 0007: byte, routed pads, baud per byte) since the last take. Null when the engine
+      has no UART hook: the caller stays on the console-edge path above. */
+  takeUartTxRecords?(): import('./esp32sim/uartRecords').UartTxRecord[] | null;
+  /** A wired part's TX bytes onto a chip pad, toward the UART whose RX route matches (patch 0007). False = not
+      delivered (no hook, or the runner is down); never a silent ok. */
+  pushUartRx?(gpio: number, baud: number, bytes: number[], onResult?: (accepted: number | null | 'unconfirmed') => void): boolean;
+  /** What the UART hook lost or refused so far (cumulative), so it can be shown. */
+  uartHookStats?(): { recordsDropped: number; recordsInvalid: number; rxPushed: number; txOverflow: number; rxDropped: number; workerDropped: number };
   /** LEDC/PWM pad edges synthesized by the engine since the last take (empty when nothing drives PWM). */
   takePwmPadEdges?(): import('./esp32sim/ledcPad').PwmPadEdge[];
   /** The guest clock in Hz the engine's cycles are counted in (0 before the engine reports it). Edge consumers need it. */
