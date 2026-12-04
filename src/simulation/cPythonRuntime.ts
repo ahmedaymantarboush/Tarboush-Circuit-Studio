@@ -306,6 +306,20 @@ class ReturnSignal {
 }
 /** MicroPython built-in exception classes and their base class (the hierarchy `except` matches along). */
 /** Standard-library modules the simulator does not model: reading an attribute of one is a notice. */
+// Words the emitted code can carry as an identifier that python never reads as a name: its own keywords, and the C words the
+// translator keeps (auto). A read of one of these is not an undefined name.
+const PY_NOT_A_NAME = new Set(['False','None','True','and','as','assert','async','await','break','class','continue','def','del',
+  'elif','else','except','finally','for','from','global','if','import','in','is','lambda','nonlocal','not','or','pass','raise',
+  'return','try','while','with','yield','auto','sizeof','__note','__global']);
+
+// Names python binds itself, so a read of one is never a NameError. Not a complete builtin table: the names a program is
+// likely to read as a value, plus every exception class (PY_EXC_PARENT) and every module this runtime names.
+const PY_BUILTIN_NAMES = new Set(['abs','all','any','bin','bool','bytearray','bytes','callable','chr','classmethod','complex',
+  'dict','dir','divmod','enumerate','eval','exec','filter','float','format','frozenset','getattr','globals','hasattr','hash',
+  'hex','id','input','int','isinstance','issubclass','iter','len','list','locals','map','max','memoryview','min','next',
+  'object','oct','open','ord','pow','print','property','range','repr','reversed','round','set','setattr','slice','sorted',
+  'staticmethod','str','sum','super','tuple','type','zip']);
+
 const PY_UNMODELLED_MODULES = new Set(['sys', 'usys', 'os', 'uos', 'gc', 'io', 'uio', 'json', 'ujson', 're', 'ure', 'struct', 'ustruct', 'binascii', 'ubinascii', 'collections', 'ucollections', 'random', 'urandom', 'hashlib', 'uhashlib']);
 const PY_EXC_PARENT: Record<string, string> = {
   BaseException: '', Exception: 'BaseException', KeyboardInterrupt: 'BaseException', SystemExit: 'BaseException', GeneratorExit: 'BaseException',
@@ -3409,6 +3423,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private touchValues = new Map<number, number>();
   private tempC = 25;
   private unsupportedSeen = new Set<string>();
+  /** names already reported as read while nothing bound them: one notice per name per run, so a loop body cannot flood the monitor */
+  private undefinedNames = new Set<string>();
   /** Edge interrupts: gpio -> handler function name, edge mask (1 rising, 2 falling), last level seen. */
   private isrs = new Map<number, { fn: string; mask: number; last: number }>();
   private intrType = new Map<number, number>();
@@ -5785,7 +5801,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
   private scopeHasVar(name: string, scope: Map<string, any>): boolean { return scope.has(name) || this.globalScope.has(name); }
 
-  private lookupVar(name: string, scope: Map<string, any>): any {
+  private lookupVar(name: string, scope: Map<string, any>, report = false): any {
     if (this.taintNames.size !== 0 && this.taintNames.has(name)) this.taintReads++;
     if (scope.has(name)) return scope.get(name);
     if (this.globalScope.has(name)) return this.globalScope.get(name);
@@ -5801,7 +5817,23 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       this.eepromNote(`pin-name-${name}`, `${name} is not a pin on ${this.boardDef.name}`, `The sketch used ${name}, which this board does not have. The simulator treats it as an invalid pin (-2), so nothing is driven or read. Use one of the pin names printed on the board.`);
       return INVALID_PIN;
     }
+    if (report) this.undefinedNameRead(name);
     return 0;
+  }
+
+  /** A read of a name that nothing bound: MicroPython raises NameError at that read, the simulator reads 0. Said once per name
+   * per run, because a loop body would otherwise print the same line on every iteration and bury the rest of the monitor. */
+  private undefinedNameRead(name: string): void {
+    if (this.languageMode !== 'micropython' || this.undefinedNames.has(name)) return;
+    // Only a name a person could have written: the emitted code keeps keywords (pass, nonlocal, auto) and stray punctuation as
+    // identifiers, and python never reads those as names, so they are not an undefined-name read.
+    if (!/^[A-Za-z_]\w*$/.test(name) || PY_NOT_A_NAME.has(name)) return;
+    // python binds these itself: the builtin functions and types, the exception classes and the modules this runtime names
+    if (PY_BUILTIN_NAMES.has(name) || PY_EXC_PARENT[name] !== undefined || PY_UNMODELLED_MODULES.has(name)) return;
+    this.undefinedNames.add(name);
+    this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id,
+      summary: `${name} is not defined`,
+      detail: `The program read ${name}, which nothing assigned, so MicroPython raises NameError at that read (the simulator reads it as 0 and carries on). Said once per name per run.` });
   }
 
   /** Initial value of a declaration: coerced to the declared kind (a char stored in an int is its number). */
@@ -6335,7 +6367,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'chr':
         return mkChar(expr.value);
       case 'id':
-        return this.lookupVar(expr.name, scope);
+        return this.lookupVar(expr.name, scope, true);
       case 'arr':
         return expr.elements.map((e) => this.evalExpr(e, scope));
       case 'unary': {
@@ -6379,12 +6411,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'postfix': {
         if (expr.arg.kind === 'id') {
-          const oldv = this.lookupVar(expr.arg.name, scope);
+          const oldv = this.lookupVar(expr.arg.name, scope, true);
           if (oldv instanceof CPtr || Array.isArray(oldv) || typeof oldv === 'string') {
             this.assignVar(expr.arg.name, ptrArith(expr.op === '++' ? '+' : '-', typeof oldv === 'string' ? new CPtr(strToCharArray(oldv), 0) : oldv, 1), scope); // p++ moves the pointer, yields the old one
             return oldv;
           }
-          const old = Number(this.lookupVar(expr.arg.name, scope));
+          const old = Number(this.lookupVar(expr.arg.name, scope, true));
           const next = old + (expr.op === '++' ? 1 : -1);
           this.assignVar(expr.arg.name, next, scope);
           return old;

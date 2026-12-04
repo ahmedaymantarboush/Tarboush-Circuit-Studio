@@ -44,3 +44,22 @@ describe('a read of a name that is assigned, or that never runs, stays silent', 
     for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices).toBe(''));
   }
 });
+
+// A notice nobody can read is another kind of silent: a loop body reading an undefined name must not say it on every iteration.
+// Counting events exactly would pin how the harness duplicates a notice, so this compares a single read against five reads.
+describe('one notice per name per run, never one per read', () => {
+  const count = (src: string, b: string) => run(src, b).notices.split('|').filter((x) => x !== '').length;
+  for (const b of BOARDS) {
+    it(`a loop body reading the same undefined name five times says it as often as one read does (${b})`, () => {
+      const once = count('print(nope)', b);
+      const five = count('for k in range(5):\n    print(nope, k)', b);
+      expect(once).toBeGreaterThan(0);
+      expect(five).toBe(once);
+    });
+    it(`two different undefined names say it twice as often as one (${b})`, () => {
+      const once = count('print(nope)', b);
+      const two = count('print(alpha)\nprint(beta)', b);
+      expect(two).toBe(2 * once);
+    });
+  }
+});
