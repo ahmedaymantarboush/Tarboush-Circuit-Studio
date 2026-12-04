@@ -39,6 +39,10 @@
     {
       "file": "patches/0009-s3-psram-one-mode-per-board.patch",
       "sha256": "8d2469a0bb788f6fe48c7d029aa3c2cadde958847da59d1441cbffd1c89af245"
+    },
+    {
+      "file": "patches/0010-s3-psram-window-notice-not-spi1-cause-6.patch",
+      "sha256": "f8d57c7d1cac718ef0ba05cd27d1840f568b5e77ce8686c6feea90fc86c125eb"
     }
   ],
   "memoryMaxPages": 2048,
