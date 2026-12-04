@@ -747,7 +747,8 @@ export class SimulationEngine {
       const targets = this.partTargets(c.id).filter((t) => t.boardId === boardId);
       return { compId: c.id, kind: c.kind, gpio: targets[0]?.gpio ?? -1, baud: uartPartBauds(this.project, c.id, { components: this.customComponents })?.[0] ?? 9600, attached: targets.length > 0 };
     });
-    this.uartRouter.driveRecordParts(this.project, boardId, cycles, hz, parts, routed.deliveries, (id, bytes, baud) => this.partUartTx(id, bytes, baud));
+    this.uartRouter.driveRecordParts(this.project, boardId, cycles, hz, parts, routed.deliveries, (id, bytes, baud) => this.partUartTx(id, bytes, baud),
+      (id, kind, detail) => this.uartNote(boardId, `${id}:${kind}`, `${id} UART part ${kind === 'fault' ? 'stopped' : kind === 'rxcap' ? 'input capped' : 'on another board'}`, detail));
   }
 
   private pushUartEvent(boardId: string, summary: string, detail: string): void {

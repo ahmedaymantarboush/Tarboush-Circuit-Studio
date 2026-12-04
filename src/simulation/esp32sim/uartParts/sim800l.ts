@@ -23,7 +23,7 @@ export class Sim800lModel implements UartPartModel {
   private echo = true; private textMode = false;
   private sms: { to: string; text: number[] } | null = null;
   private sent: { to: string; text: string }[] = [];
-  private queue: Out[] = [];
+  private queue: Out[] = []; private qBytes = 0; // qBytes is kept in step with queue: a running sum, not a re-sum per byte
   private loss = 0; private inDrop = 0; private smsTotal = 0; private smsLost = 0;
   constructor(private readonly ctx: UartPartContext) {}
 
@@ -33,12 +33,12 @@ export class Sim800lModel implements UartPartModel {
   smsDropped(): number { return this.smsLost; }
   queued(): number { return this.queuedBytes(); }
   sentSms(): { to: string; text: string }[] { return this.sent.map((s) => ({ ...s })); }
-  queuedBytes(): number { return this.queue.reduce((n, o) => n + o.bytes.length, 0); }
+  queuedBytes(): number { return this.qBytes; }
 
   private push(due: number, text: string): void {
     const bytes = enc(text);
     if (this.queuedBytes() + bytes.length > QUEUE_MAX_BYTES) { this.loss += bytes.length; return; } // newest drops, counted
-    this.queue.push({ due, bytes });
+    this.queue.push({ due, bytes }); this.qBytes += bytes.length;
   }
 
   receive(bytes: Uint8Array, lastByteCycle: number, _ctx?: UartPartContext): void {
@@ -90,7 +90,7 @@ export class Sim800lModel implements UartPartModel {
     const out: number[] = [];
     this.queue.sort((x, y) => x.due - y.due); // stable: an echo typed after a command's reply was queued still goes out in time order
     // whole replies only, in order, those that are due; one that does not fit waits (and blocks later ones: order is kept)
-    while (this.queue.length && this.queue[0].due <= nowCycle && out.length + this.queue[0].bytes.length <= maxBytes) out.push(...this.queue.shift()!.bytes);
+    while (this.queue.length && this.queue[0].due <= nowCycle && out.length + this.queue[0].bytes.length <= maxBytes) { const o = this.queue.shift()!; this.qBytes -= o.bytes.length; for (const x of o.bytes) out.push(x); }
     return out.length ? { bytes: Uint8Array.from(out), baud: this.ctx.baud } : null;
   }
 }

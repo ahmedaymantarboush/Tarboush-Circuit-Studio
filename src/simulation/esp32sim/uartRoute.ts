@@ -169,6 +169,11 @@ function lastIdleIndex(edges: UartPadEdge[], gap: number, nowCycle?: number): nu
   return -1;
 }
 
+interface ReplyState { mode: 'hook' | 'receive-only'; delivered: number; cut: number; truncated: number; handed: number; refused: number; faulted: number; rxDropped: number; otherBoard: number }
+const blankReplyState = (): ReplyState => ({ mode: 'receive-only', delivered: 0, cut: 0, truncated: 0, handed: 0, refused: 0, faulted: 0, rxDropped: 0, otherBoard: 0 });
+/** Most bytes one part is handed per step on the record path. The rest is counted as dropped: a flooding firmware cannot stall a step. */
+export const UART_PART_RECEIVE_STEP_MAX_BYTES = 16 * 1024;
+
 export class UartPadRouter {
   private links = new Map<string, UartLink[]>(); // keyed `${boardId}:${gpio}`
   private synced = new Map<string, { project: TcsProject; gpio: number }>();
@@ -180,7 +185,8 @@ export class UartPadRouter {
   private models = new Map<string, UartPartModel>();
   private outbox = new Map<string, { baud: number; bytes: number[] }[]>();
   private carriedLost = new Map<string, number>(); // loss a part reported before a power-off cut deleted its model
-  private replyState = new Map<string, { mode: 'hook' | 'receive-only'; delivered: number; cut: number; truncated: number; handed: number; refused: number }>();
+  private replyState = new Map<string, ReplyState>();
+  private quarantined = new Set<string>(); // parts whose model threw: not driven again until their next power-on
   private recCtx = new Map<string, UartPartContext>(); // the part's context on the record path; baud follows the latest record
   private recProject: TcsProject | null = null;
 
@@ -284,7 +290,7 @@ export class UartPadRouter {
     const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0) + (gone?.queued?.() ?? 0);
     if (cutBytes) { const st = this.replyState.get(compId); if (st) st.cut += cutBytes; }
     if (gone) this.carriedLost.set(compId, (this.carriedLost.get(compId) ?? 0) + gone.lost());
-    this.outbox.delete(compId); this.models.delete(compId); this.recCtx.delete(compId);
+    this.outbox.delete(compId); this.models.delete(compId); this.recCtx.delete(compId); this.quarantined.delete(compId);
   }
 
   collectReplies(boardId: string, nowCycle: number, hz: number, baud: number, gpio: number, push?: (gpio: number, baud: number, bytes: Uint8Array) => number): UartReplyReport[] {
@@ -298,7 +304,7 @@ export class UartPadRouter {
       this.cutPart(link.compId);
     }
     for (const link of live) {
-      const st = this.replyState.get(link.compId) ?? { mode: 'receive-only' as const, delivered: 0, cut: 0, truncated: 0, handed: 0, refused: 0 };
+      const st = this.replyState.get(link.compId) ?? blankReplyState();
       this.replyState.set(link.compId, st);
       st.mode = push ? 'hook' : 'receive-only';
       const m = this.model(link, hz, baud);
@@ -339,28 +345,58 @@ export class UartPadRouter {
     parts: { compId: string; kind: string; gpio: number; baud: number; attached: boolean }[],
     deliveries: UartRecordDelivery[],
     send: (compId: string, bytes: number[], baud: number) => boolean,
+    report: (compId: string, kind: 'fault' | 'rxcap' | 'otherboard', detail: string) => void = () => {},
   ): void {
     this.recProject = project;
     const byComp = new Map(deliveries.map((d) => [d.link.compId, d]));
+    const stateOf = (id: string) => { let st = this.replyState.get(id); if (!st) { st = blankReplyState(); this.replyState.set(id, st); } return st; };
+    // A model that throws is quarantined: its loss is kept, the model is dropped, and it is not driven again until it is powered on
+    // after a power-off (cutPart clears the quarantine). It cannot throw out of the engine step, and it cannot throw every step.
+    const fault = (compId: string, site: string, err: unknown) => {
+      const st = stateOf(compId); st.faulted++;
+      const gone = this.models.get(compId);
+      if (gone) { try { this.carriedLost.set(compId, (this.carriedLost.get(compId) ?? 0) + gone.lost()); } catch { /* a model that cannot report its loss */ } }
+      this.models.delete(compId); this.recCtx.delete(compId); this.quarantined.add(compId);
+      report(compId, 'fault', `${compId} threw in ${site}: ${String((err as Error)?.message ?? err).slice(0, 160)}. The part is stopped until it is powered on again; the simulation went on.`);
+    };
     const live: { compId: string; model: UartPartModel }[] = [];
     for (const part of parts) {
       const d = byComp.get(part.compId);
+      const owner = this.recCtx.get(part.compId)?.boardId;
+      if (owner !== undefined && owner !== boardId) { // a part is driven by one board only: its clock is that board's
+        if (d) { const st = stateOf(part.compId); const first = st.otherBoard === 0; st.otherBoard += d.bytes.length; if (first) report(part.compId, 'otherboard', `${part.compId} is driven by ${owner}; bytes from ${boardId} are not given to it (two engines, two clocks).`); }
+        continue;
+      }
       if (!d && !part.attached && !this.models.has(part.compId)) continue;
       if (this.opts.powered && !this.opts.powered(part.compId)) { this.cutPart(part.compId); continue; }
+      if (this.quarantined.has(part.compId)) continue;
       const make = uartPartFactory(part.kind);
       if (!make) continue;
       let ctx = this.recCtx.get(part.compId);
-      let model = this.models.get(part.compId);
       if (!ctx) { ctx = { compId: part.compId, boardId, refHz: hz, baud: d?.bauds[d.bauds.length - 1] ?? part.baud, gpio: part.gpio, props: () => this.propsById(part.compId) }; this.recCtx.set(part.compId, ctx); }
-      if (!model) { model = make(ctx); this.models.set(part.compId, model); }
-      if (d) { ctx.baud = d.bauds[d.bauds.length - 1] ?? ctx.baud; model.receive(Uint8Array.from(d.bytes), d.lastCycle, ctx); }
+      ctx.refHz = hz; if (part.gpio >= 0) ctx.gpio = part.gpio; // the context is one shared object: refreshed every step
+      let model = this.models.get(part.compId);
+      if (!model) {
+        try { model = make(ctx); } catch (err) { fault(part.compId, 'its factory', err); continue; }
+        this.models.set(part.compId, model);
+      }
+      if (d) {
+        ctx.baud = d.bauds[d.bauds.length - 1] ?? ctx.baud;
+        let bytes = d.bytes;
+        if (bytes.length > UART_PART_RECEIVE_STEP_MAX_BYTES) {
+          const st = stateOf(part.compId); st.rxDropped += bytes.length - UART_PART_RECEIVE_STEP_MAX_BYTES;
+          report(part.compId, 'rxcap', `${part.compId} was sent ${bytes.length} bytes in one step: the first ${UART_PART_RECEIVE_STEP_MAX_BYTES} reached the part, the rest was dropped (${st.rxDropped} so far).`);
+          bytes = bytes.slice(0, UART_PART_RECEIVE_STEP_MAX_BYTES);
+        }
+        try { model.receive(Uint8Array.from(bytes), d.lastCycle, ctx); } catch (err) { fault(part.compId, 'receive', err); continue; }
+      }
       live.push({ compId: part.compId, model });
     }
     for (const { compId, model } of live) { // every receive of the step is done: take never runs inside one
-      const st = this.replyState.get(compId) ?? { mode: 'receive-only' as const, delivered: 0, cut: 0, truncated: 0, handed: 0, refused: 0 };
-      this.replyState.set(compId, st);
-      const t = model.take(nowCycle, UART_RX_PUSH_MAX_BYTES);
-      if (!t || !t.bytes.length) continue;
+      const st = stateOf(compId);
+      let t: ReturnType<UartPartModel['take']>;
+      try { t = model.take(nowCycle, UART_RX_PUSH_MAX_BYTES); } catch (err) { fault(compId, 'take', err); continue; }
+      if (!t || !t.bytes || !t.bytes.length) continue;
       let bytes = t.bytes;
       if (bytes.length > UART_RX_PUSH_MAX_BYTES) { st.truncated += bytes.length - UART_RX_PUSH_MAX_BYTES; bytes = bytes.subarray(0, UART_RX_PUSH_MAX_BYTES); }
       if (!(t.baud > 0) || !Number.isFinite(t.baud)) { st.refused += bytes.length; continue; } // a part that names no baud has nothing to send at
@@ -374,10 +410,10 @@ export class UartPadRouter {
   }
 
   /** Reply path state for one part: which mode it ran in last, bytes the engine accepted, bytes waiting, loss the part reports. */
-  replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number; cut: number; truncated: number; handed: number; refused: number } {
+  replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number; cut: number; truncated: number; handed: number; refused: number; faulted: number; rxDropped: number; otherBoard: number } {
     const st = this.replyState.get(compId);
     const pending = (this.outbox.get(compId) ?? []).reduce((n, s) => n + s.bytes.length, 0);
-    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: (this.carriedLost.get(compId) ?? 0) + (this.models.get(compId)?.lost() ?? 0), cut: st?.cut ?? 0, truncated: st?.truncated ?? 0, handed: st?.handed ?? 0, refused: st?.refused ?? 0 };
+    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: (this.carriedLost.get(compId) ?? 0) + (this.models.get(compId)?.lost() ?? 0), cut: st?.cut ?? 0, truncated: st?.truncated ?? 0, handed: st?.handed ?? 0, refused: st?.refused ?? 0, faulted: st?.faulted ?? 0, rxDropped: st?.rxDropped ?? 0, otherBoard: st?.otherBoard ?? 0 };
   }
 
   private stream(boardId: string): { edges: UartPadEdge[]; dropped: number } {

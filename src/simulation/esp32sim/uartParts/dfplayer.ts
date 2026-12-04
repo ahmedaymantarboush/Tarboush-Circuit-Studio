@@ -36,7 +36,7 @@ export function dfParse(b: ArrayLike<number>): { cmd: number; fb: number; param:
 type Out = { due: number; bytes: Uint8Array };
 
 export class DfplayerModel implements UartPartModel {
-  private buf: number[] = []; private queue: Out[] = []; private loss = 0; private bad = 0; private unknown = 0; private rejected = 0;
+  private buf: number[] = []; private queue: Out[] = []; private qBytes = 0; private loss = 0; private bad = 0; private unknown = 0; private rejected = 0;
   private vol = VOLUME_MAX; private track = 0; private playing = false; private paused = false;
   constructor(private readonly ctx: UartPartContext) {}
 
@@ -45,12 +45,12 @@ export class DfplayerModel implements UartPartModel {
   unknownCommands(): number { return this.unknown; }
   rejectedCommands(): number { return this.rejected; }
   queued(): number { return this.queuedBytes(); }
-  queuedBytes(): number { return this.queue.reduce((n, o) => n + o.bytes.length, 0); }
+  queuedBytes(): number { return this.qBytes; }
   state(): { volume: number; track: number; playing: boolean; paused: boolean } { return { volume: this.vol, track: this.track, playing: this.playing, paused: this.paused }; }
 
   private send(due: number, f: Uint8Array): void {
     if (this.queuedBytes() + f.length > QUEUE_MAX_BYTES) { this.loss += f.length; return; }
-    this.queue.push({ due, bytes: f });
+    this.queue.push({ due, bytes: f }); this.qBytes += f.length;
   }
 
   receive(bytes: Uint8Array, lastByteCycle: number, _ctx?: UartPartContext): void {
@@ -88,7 +88,7 @@ export class DfplayerModel implements UartPartModel {
   take(nowCycle: number, maxBytes: number): { bytes: Uint8Array; baud: number } | null {
     this.queue.sort((a, b) => a.due - b.due);
     const out: number[] = [];
-    while (this.queue.length && this.queue[0].due <= nowCycle && out.length + this.queue[0].bytes.length <= maxBytes) out.push(...this.queue.shift()!.bytes);
+    while (this.queue.length && this.queue[0].due <= nowCycle && out.length + this.queue[0].bytes.length <= maxBytes) { const o = this.queue.shift()!; this.qBytes -= o.bytes.length; for (const x of o.bytes) out.push(x); }
     return out.length ? { bytes: Uint8Array.from(out), baud: DF_BAUD } : null;
   }
 }
