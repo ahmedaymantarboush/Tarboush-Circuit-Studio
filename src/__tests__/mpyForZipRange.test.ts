@@ -391,7 +391,8 @@ const LOUD: Record<string, string> = {
  "range_kw_strict": "for i, x in zip(range(2), [5, 6], strict=True):\n    print(i, x)",
  "call_assigned_callee": "f = len\nxs = [5, 6, 7]\nfor i, x in zip(range(f(xs)), xs):\n    print(i, x)",
  "len_bare": "for i, x in zip(range(len + 1), [5, 6, 7]):\n    print(i, x)",
- "range_plus_paren": "n = 2\nfor i, x in zip(range(n) + (1), [5, 6, 7]):\n    print(i, x)"
+ "range_plus_paren": "n = 2\nfor i, x in zip(range(n) + (1), [5, 6, 7]):\n    print(i, x)",
+ "bare_len": "for i, x in zip(range(len), [5, 6, 7]):\n    print(i, x)"
 };
 
 describe('for ... in zip(range(...), ...)', () => {
