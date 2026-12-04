@@ -31,6 +31,10 @@
     {
       "file": "patches/0007-wasm-uart-hook-abi.patch",
       "sha256": "9ff078ee4471664600152e06ebbed0fb88290962ae9d803c93bc374e4b146c9a"
+    },
+    {
+      "file": "patches/0008-p4-hex-psram-test-real-size.patch",
+      "sha256": "e818e7eb8faa0d1f4524e123e77428435cbe73c26ff849d2ac8d2d310d6928cd"
     }
   ],
   "memoryMaxPages": 2048,
