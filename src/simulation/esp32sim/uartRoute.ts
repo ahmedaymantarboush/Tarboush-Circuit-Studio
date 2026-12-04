@@ -177,7 +177,7 @@ export class UartPadRouter {
   private streams = new Map<string, { edges: UartPadEdge[]; dropped: number }>();
   private models = new Map<string, UartPartModel>();
   private outbox = new Map<string, { baud: number; bytes: number[] }[]>();
-  private replyState = new Map<string, { mode: 'hook' | 'receive-only'; delivered: number }>();
+  private replyState = new Map<string, { mode: 'hook' | 'receive-only'; delivered: number; cut: number; truncated: number }>();
 
   constructor(private readonly opts: { powered?: (compId: string) => boolean } = {}) {}
 
@@ -232,12 +232,17 @@ export class UartPadRouter {
     return out;
   }
 
+  private propsOf(link: UartLink): Record<string, unknown> {
+    const comp = this.synced.get(link.boardId)?.project.components.find((c) => c.id === link.compId);
+    return (comp?.props ?? {}) as Record<string, unknown>;
+  }
+
   private model(link: UartLink, hz: number, baud: number): UartPartModel | undefined {
     let m = this.models.get(link.compId);
     if (m) return m;
     const make = uartPartFactory(link.compKind);
     if (!make) return undefined;
-    m = make({ compId: link.compId, boardId: link.boardId, refHz: hz, baud, gpio: link.gpio });
+    m = make({ compId: link.compId, boardId: link.boardId, refHz: hz, baud, gpio: link.gpio, props: () => this.propsOf(link) });
     this.models.set(link.compId, m);
     return m;
   }
@@ -251,8 +256,17 @@ export class UartPadRouter {
     const links = this.linksFor(boardId);
     const live = this.opts.powered ? links.filter((l) => this.opts.powered!(l.compId)) : links;
     const out: UartReplyReport[] = [];
+    // A part that lost power mid-sentence stops where it is: what it had queued is cut (counted), and the model is dropped so a
+    // power-on starts it fresh. What the engine already took stays taken: a half sentence on the wire is what a real brown-out does.
+    for (const link of links) {
+      if (live.includes(link)) continue;
+      const box = this.outbox.get(link.compId);
+      const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0);
+      if (cutBytes) { const st = this.replyState.get(link.compId); if (st) st.cut += cutBytes; }
+      this.outbox.delete(link.compId); this.models.delete(link.compId);
+    }
     for (const link of live) {
-      const st = this.replyState.get(link.compId) ?? { mode: 'receive-only' as const, delivered: 0 };
+      const st = this.replyState.get(link.compId) ?? { mode: 'receive-only' as const, delivered: 0, cut: 0, truncated: 0 };
       this.replyState.set(link.compId, st);
       st.mode = push ? 'hook' : 'receive-only';
       const m = this.model(link, hz, baud);
@@ -263,7 +277,10 @@ export class UartPadRouter {
       const room = UART_PART_OUTBOX_MAX_BYTES - queued();
       if (room > 0) {
         const t = m.take(nowCycle, room);
-        if (t && t.bytes.length) box.push({ baud: t.baud, bytes: Array.from(t.bytes.length > room ? t.bytes.subarray(0, room) : t.bytes) });
+        if (t && t.bytes.length) {
+          if (t.bytes.length > room) st.truncated += t.bytes.length - room; // a part that returns more than it was allowed: the excess is dropped and counted
+          box.push({ baud: t.baud, bytes: Array.from(t.bytes.length > room ? t.bytes.subarray(0, room) : t.bytes) });
+        }
       }
       while (box.length) {
         const seg = box[0];
@@ -279,10 +296,10 @@ export class UartPadRouter {
   }
 
   /** Reply path state for one part: which mode it ran in last, bytes the engine accepted, bytes waiting, loss the part reports. */
-  replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number } {
+  replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number; cut: number; truncated: number } {
     const st = this.replyState.get(compId);
     const pending = (this.outbox.get(compId) ?? []).reduce((n, s) => n + s.bytes.length, 0);
-    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: this.models.get(compId)?.lost() ?? 0 };
+    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: this.models.get(compId)?.lost() ?? 0, cut: st?.cut ?? 0, truncated: st?.truncated ?? 0 };
   }
 
   private stream(boardId: string): { edges: UartPadEdge[]; dropped: number } {

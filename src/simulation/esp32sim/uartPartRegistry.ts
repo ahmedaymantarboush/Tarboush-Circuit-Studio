@@ -3,7 +3,11 @@
 // (UartPadSource.pushUartRx). Without it a part is receive-only and nothing it queues is claimed delivered. Windows, macOS and real
 // hardware: UNVERIFIED.
 
-export interface UartPartContext { compId: string; boardId: string; refHz: number; baud: number; gpio: number }
+export interface UartPartContext {
+  compId: string; boardId: string; refHz: number; baud: number; gpio: number;
+  /** The part's CURRENT props (edited in the inspector), read when needed, never cached. */
+  props?: () => Record<string, unknown>;
+}
 
 export interface UartPartModel {
   /** Bytes the board sent, in drain order, and the engine cycle (ref ticks) of the last byte. */
