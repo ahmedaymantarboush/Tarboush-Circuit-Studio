@@ -290,17 +290,17 @@ describe('worker with the UART hook', () => {
 });
 
 describe('worker without the UART hook (old engine)', () => {
-  it('uart-rx is not delivered and says so once, in the open, and the board keeps running', async () => {
+  it('uart-rx is answered not-delivered (accepted null), no invented serial line, and the board keeps running', async () => {
     const emu = new WEmu();
     const out: WorkerMsgOut[] = [];
     const h = createPinWorkerHandler({ createEmu: async () => emu });
     const post = (o: WorkerMsgOut) => out.push(o);
     await h({ cmd: 'init', board: 'esp32s3', boardId: 's3', app: new Uint8Array([9]), outputPins: [2], inputPins: [], vdd: 3.3 } as never, post);
-    await h({ cmd: 'uart-rx', pin: 44, baud: 9600, bytes: [1] } as never, post);
-    await h({ cmd: 'uart-rx', pin: 44, baud: 9600, bytes: [2] } as never, post);
-    const serial = out.filter((m) => m.t === 'serial') as Array<{ chunks: Array<{ data: string }> }>;
-    expect(serial).toHaveLength(1); // said once, not once per command
-    expect(serial[0].chunks[0].data).toMatch(/not delivered/);
+    await h({ cmd: 'uart-rx', id: 1, pin: 44, baud: 9600, bytes: [1] } as never, post);
+    await h({ cmd: 'uart-rx', id: 2, pin: 44, baud: 9600, bytes: [2] } as never, post);
+    // not delivered is answered per command (accepted null); the one notice is the engine's protocol log, not a serial line
+    expect(out.filter((m) => m.t === ('uart-rx-result' as never))).toEqual([{ t: 'uart-rx-result', id: 1, accepted: null }, { t: 'uart-rx-result', id: 2, accepted: null }]);
+    expect(out.some((m) => m.t === 'serial')).toBe(false);
     await h({ cmd: 'advance', seq: 1, dtMs: 1, volts: {} } as never, post);
     expect(out.some((m) => m.t === 'drives')).toBe(true); // the board kept running
     const d = out.find((m) => m.t === 'drives') as { uartRecords?: unknown };
@@ -345,7 +345,7 @@ describe('AsyncEsp32Runner UART hook', () => {
     const { port, runner } = mk();
     port.reply(READY);
     runner.step(5);
-    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 1, emuMs: 5, wallMs: 1, uartRecords: [rec({ byte: 0x1_0000 })] });
+    port.reply({ t: 'drives', seq: 1, drives: {}, cycles: 1, emuMs: 5, wallMs: 1, uartRecords: [{ ...rec(), byte: 'x' as unknown as number }] });
     expect(runner.error()?.message).toMatch(/invalid content/);
     const { port: port2, runner: runner2 } = mk();
     port2.reply(READY);
@@ -453,10 +453,13 @@ describe('SimulationEngine partUartTx and record events', () => {
   it('a part answer into a hook engine is accepted and logged', () => {
     const e = mk([w('1', ['b', 'RX'], ['gps', 'TX'])]);
     const pushed: unknown[] = [];
-    (e as unknown as { runners: Map<string, unknown> }).runners.set('b', { family: 'esp32', pushUartRx: (gpio: number, baud: number, bytes: number[]) => { pushed.push([gpio, baud, bytes]); return true; } });
+    let result: ((n: number | null) => void) | undefined;
+    (e as unknown as { runners: Map<string, unknown> }).runners.set('b', { family: 'esp32', pushUartRx: (gpio: number, baud: number, bytes: number[], cb: (n: number | null) => void) => { pushed.push([gpio, baud, bytes]); result = cb; return true; } });
     expect(e.partUartTx('gps', [0x24, 0x47], 9600)).toBe(true);
     expect(pushed).toEqual([[44, 9600, [0x24, 0x47]]]);
-    expect(uartDetails(e).some((d) => d.includes('2 bytes'))).toBe(true);
+    expect(uartDetails(e).some((d) => d.includes('Delivered'))).toBe(false); // handed over is not delivered
+    result!(2);
+    expect(uartDetails(e).some((d) => d.includes('accepted 2 of 2'))).toBe(true);
   });
   it('a firmware TX routed to no pin surfaces as a counted, visible event, not silence', () => {
     const e = mk([w('1', ['b', 'RX'], ['gps', 'TX'])]);

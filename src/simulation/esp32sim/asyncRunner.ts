@@ -13,7 +13,7 @@ import { describeLatency } from './latency';
 import type { WorkerMsgOut } from './workerCore';
 import { SERIAL_MAX_CHUNK, SERIAL_MAX_MESSAGES, SERIAL_SOURCES, UART_EDGES_PER_FRAME_MAX, PWM_EDGES_PER_FRAME_MAX } from './engineKinds';
 import type { UartPadEdge } from './uartPad';
-import { UART_HOOK_BAUD_MAX, UART_RX_PUSH_MAX_BYTES, UART_TX_RECORDS_PER_FRAME_MAX, UART_TX_RECORDS_QUEUED_MAX, isUartTxRecord, type UartTxRecord } from './uartRecords';
+import { UART_HOOK_BAUD_MAX, UART_RX_PUSH_MAX_BYTES, UART_TX_RECORDS_PER_FRAME_MAX, UART_TX_RECORDS_QUEUED_MAX, sanitizeUartTxRecord, type UartTxRecord } from './uartRecords';
 import type { PwmPadEdge } from './ledcPad';
 
 export interface WorkerPort {
@@ -86,6 +86,8 @@ export class AsyncEsp32Runner implements BoardRunner {
   private uartRecs: UartTxRecord[] = [];
   /** null = no frame seen yet, true = the worker's engine has the UART hook (patch 0007), false = it has not. */
   private uartHookLive: boolean | null = null;
+  private uartRxSeq = 0;
+  private uartRxPending = new Map<number, (accepted: number | null) => void>();
   private pwmEdges: PwmPadEdge[] = [];
   private pendingMs = 0;
   private inFlight = false;
@@ -107,7 +109,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private readonly readyP: Promise<void>;
   private resolveReady!: () => void;
   private rejectReady!: (e: Error) => void;
-  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, requestedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0, clockGuestHz: 0, clockEngineHz: 0, pwmEdgesDropped: 0, workerPwmDroppedEdges: 0, uartRecordsDropped: 0, workerUartRecordsDropped: 0, workerUartTxOverflow: 0, workerUartRxDropped: 0, uartRxPushed: 0 };
+  private s = { messagesSent: 0, framesApplied: 0, emulatedMs: 0, requestedMs: 0, droppedMs: 0, workerWallMs: 0, uartEdgesDropped: 0, workerUartDroppedBytes: 0, workerUartDroppedEdges: 0, workerSerialChunks: 0, workerSerialDropped: 0, clockGuestHz: 0, clockEngineHz: 0, pwmEdgesDropped: 0, workerPwmDroppedEdges: 0, uartRecordsDropped: 0, workerUartRecordsDropped: 0, workerUartTxOverflow: 0, workerUartRxDropped: 0, uartRxPushed: 0, uartRecordsInvalid: 0 };
 
   constructor(o: AsyncEsp32RunnerOptions) {
     this.port = o.port;
@@ -191,6 +193,7 @@ export class AsyncEsp32Runner implements BoardRunner {
       const clean = this.cleanDrives(m.drives);
       const edges = m.uartEdges === undefined ? [] : this.cleanUartEdges(m.uartEdges);
       const pwmEdges = m.pwmEdges === undefined ? [] : this.cleanPwmEdges(m.pwmEdges);
+      this.pendingInvalid = 0;
       const recs = m.uartRecords === undefined ? [] : this.cleanUartRecords(m.uartRecords);
       let droppedOk = true;
       if (m.uartHookDrops !== undefined) { // engine-side UART loss, cumulative (patch 0007)
@@ -212,6 +215,7 @@ export class AsyncEsp32Runner implements BoardRunner {
       const telemetry = Number.isSafeInteger(m.cycles) && m.cycles >= this.cycles && num(m.emuMs, 0, this.sentMs * 1.01 + 1) && num(m.wallMs, 0, 60000);
       if (!clean || !edges || !pwmEdges || !recs || !droppedOk || !telemetry) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
       this.disarm();
+      this.s.uartRecordsInvalid += this.pendingInvalid; this.pendingInvalid = 0;
       this.uartHookLive = m.uartRecords !== undefined; // a hook engine marks every frame; an absent field is no hook
       this.drives = clean;
       if (edges.length) {
@@ -248,6 +252,12 @@ export class AsyncEsp32Runner implements BoardRunner {
       this.s.workerSerialChunks += (c as unknown[]).length;
       this.s.workerSerialDropped += dr as number;
       if (this.onSerialOut) for (const ch of c as { data: string }[]) { try { this.onSerialOut(ch.data); } catch { /* listener bug: the runner keeps running */ } }
+    } else if (m.t === ('uart-rx-result' as string)) {
+      const r = m as unknown as { id?: unknown; accepted?: unknown };
+      const okAcc = r.accepted === null || (Number.isSafeInteger(r.accepted) && (r.accepted as number) >= 0 && (r.accepted as number) <= UART_RX_PUSH_MAX_BYTES);
+      if (!Number.isSafeInteger(r.id) || !okAcc) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
+      const cb = this.uartRxPending.get(r.id as number);
+      if (cb) { this.uartRxPending.delete(r.id as number); try { cb(r.accepted as number | null); } catch { /* listener bug */ } }
     } else if (m.t === 'error') {
       this.fail(new Error(String(m.message).slice(0, MAX_ERROR_CHARS)), true);
     } else {
@@ -286,9 +296,18 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** Well-formed uartRecords only: a bounded list of validated records; null when anything is off. */
   private cleanUartRecords(u: unknown): UartTxRecord[] | null {
     if (!Array.isArray(u) || u.length > MAX_UART_RECORDS) return null;
-    for (const r of u) if (!isUartTxRecord(r)) return null;
-    return u as UartTxRecord[];
+    const out: UartTxRecord[] = [];
+    let invalid = 0;
+    for (const r of u) {
+      const c = sanitizeUartTxRecord(r);
+      if (c === 'structural') return null; // the worker is broken: fail the frame
+      if (c.flag) invalid++;
+      if (c.rec) out.push(c.rec);
+    }
+    this.pendingInvalid = invalid;
+    return out;
   }
+  private pendingInvalid = 0;
 
   /** Well-formed pwmEdges only: a bounded list of {cycle, pin, level 0|1}; null when anything is off. */
   private cleanPwmEdges(u: unknown): PwmPadEdge[] | null {
@@ -306,6 +325,8 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.disarm();
     this.err = e;
     this.rejectReady(e);
+    for (const cb of this.uartRxPending.values()) { try { cb(null); } catch { /* listener bug */ } }
+    this.uartRxPending.clear();
     this.inFlight = false;
     this.pendingMs = 0; // a failed runner never sends the queued time, so nothing is left to wait for
     if (terminate) { try { void Promise.resolve(this.port.terminate?.()).catch(() => undefined); } catch { /* already gone */ } }
@@ -360,14 +381,28 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** A wired part's TX bytes onto a chip pad, toward the UART whose RX route matches. False = not delivered: the hook
       is not live (old engine, or no frame seen yet) or the runner is down. True = handed to the worker; the engine's
       own acceptance and drops surface through stats(). Bad arguments are a caller bug and throw. */
-  pushUartRx(gpio: number, baud: number, bytes: number[]): boolean {
+  pushUartRx(gpio: number, baud: number, bytes: number[], onResult?: (accepted: number | null) => void): boolean {
     if (!Number.isInteger(gpio) || gpio < 0 || gpio > 63) throw new Error(`pushUartRx: bad pin ${gpio}`);
     if (!Number.isInteger(baud) || baud < 1 || baud > UART_HOOK_BAUD_MAX) throw new Error(`pushUartRx: bad baud ${baud}`);
     if (!Array.isArray(bytes) || bytes.length < 1 || bytes.length > UART_RX_PUSH_MAX_BYTES || !bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 0xff)) throw new Error('pushUartRx: bad bytes');
     if (this.err || this.closed || this.uartHookLive !== true) return false;
-    this.port.postMessage({ cmd: 'uart-rx', pin: gpio, baud, bytes: bytes.slice() });
+    const id = ++this.uartRxSeq;
+    if (onResult) {
+      if (this.uartRxPending.size >= 256) { // the worker stopped answering: the oldest wait is given up as not delivered
+        const [oldId, oldCb] = this.uartRxPending.entries().next().value as [number, (n: number | null) => void];
+        this.uartRxPending.delete(oldId);
+        try { oldCb(null); } catch { /* listener bug */ }
+      }
+      this.uartRxPending.set(id, onResult);
+    }
+    this.port.postMessage({ cmd: 'uart-rx', id, pin: gpio, baud, bytes: bytes.slice() });
     this.s.uartRxPushed += bytes.length;
     return true;
+  }
+
+  /** What the hook has lost or refused so far, for a user-visible line. */
+  uartHookStats(): { recordsDropped: number; recordsInvalid: number; rxPushed: number; txOverflow: number; rxDropped: number; workerDropped: number } {
+    return { recordsDropped: this.s.uartRecordsDropped, recordsInvalid: this.s.uartRecordsInvalid, rxPushed: this.s.uartRxPushed, txOverflow: this.s.workerUartTxOverflow, rxDropped: this.s.workerUartRxDropped, workerDropped: this.s.workerUartRecordsDropped };
   }
 
   /** The guest clock the engine's cycles are counted in, as the worker reported it (0 before it does). */

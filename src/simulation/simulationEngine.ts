@@ -13,7 +13,7 @@ import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
-import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets } from './esp32sim/uartRoute';
+import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds } from './esp32sim/uartRoute';
 import { PwmPadTap, servoAngleFromPulse } from './esp32sim/pwmMeasure';
 import { dhtReading } from './sensorNoise';
 import { SpiBusFactory } from './devices/spi';
@@ -56,7 +56,11 @@ export class SimulationEngine {
   private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id) });
   private lastUartEventMs = new Map<string, number>();
   /** Firmware TX bytes that reached a wired part's RX (record path), per part: what a part model answers to. */
-  private partUartInboxes = new Map<string, { boardId: string; boardPin: string; gpio: number; port: number; bauds: number[]; bytes: number[] }>();
+  /** The bytes live in the router's bounded inbox; this is only what a part model needs to know about them. */
+  private partUartInboxes = new Map<string, { boardId: string; boardPin: string; gpio: number; port: number; bauds: number[] }>();
+  private uartEvKeys = new Map<string, { lastMs: number; pending: number }>();
+  private uartHookSeen = new Map<string, { lost: number }>();
+  private uartOverflowSeen = new Map<string, number>();
   /** LEDC/PWM pad edges per board pin -> a measured pulse (pwmMeasure.ts). The first consumer of takePwmPadEdges. */
   private pwmTap = new PwmPadTap();
   private radioListeners = new Set<(e: import('./radio').RadioEvent) => void>();
@@ -675,19 +679,27 @@ export class SimulationEngine {
       one protocol-log line per board per half second (a console dump is thousands of edges a frame). */
   private routeUartPads(): void {
     for (const [boardId, runner] of this.runners) {
+      this.noteUartHookLosses(boardId, runner);
       // Record path (patch 0007): the engine decoded byte, pads and baud. Null = no hook, fall back to console edges.
       const records = runner.takeUartTxRecords?.() ?? null;
       if (records !== null) {
-        const routed = routeUartTxRecords(this.uartRouter, this.project, boardId, records);
-        if (routed.noPad) this.pushUartEvent(boardId, `${boardId} UART TX routed to no pin`, `The firmware transmitted ${routed.noPad} byte(s) on a UART routed to no pin: no part can answer.`);
+        const routed = routeUartTxRecords(this.uartRouter, this.project, boardId, records, { partBauds: (id) => uartPartBauds(this.project, id, { components: this.customComponents }) });
+        const nb = (n: number) => `${n} byte${n === 1 ? '' : 's'}`;
+        if (routed.noPad) this.uartNote(boardId, `${boardId}:nopad`, `${boardId} UART TX routed to no pin`, `The firmware transmitted ${nb(routed.noPad)} on a UART routed to no pin: no part can answer.`, routed.noPad);
+        for (const m of routed.mismatches) this.uartNote(boardId, `${m.link.compId}:mismatch`, `${boardId} -> ${m.link.compKind} UART RX not delivered`, `Baud mismatch: the firmware sent at ${m.sent.join('/')} baud, ${m.link.compId} runs at ${m.expected.join('/')} baud: ${nb(m.count)} not delivered (a real UART would read garbage or framing errors).`, m.count);
+        for (const m of routed.unconfigured) this.uartNote(boardId, `${m.link.compId}:unconf`, `${boardId} -> ${m.link.compKind} UART RX not delivered`, `The firmware's UART had no baud configured when it wrote: baud unknown, ${nb(m.count)} not delivered to ${m.link.compId}.`, m.count);
         for (const d of routed.deliveries) {
-          this.pushUartEvent(boardId, `${boardId} -> ${d.link.compKind} UART RX`, `${d.bytes.length} bytes at ${d.bauds.join('/')} baud (UART${d.port}) on GPIO${d.link.gpio}`);
-          const ib = this.partUartInboxes.get(d.link.compId) ?? { boardId, boardPin: d.link.boardPin, gpio: d.link.gpio, port: d.port, bauds: [], bytes: [] };
-          ib.bytes.push(...d.bytes);
-          for (const b of d.bauds) if (!ib.bauds.includes(b)) ib.bauds.push(b);
+          this.uartNote(boardId, `${d.link.compId}:rx`, `${boardId} -> ${d.link.compKind} UART RX`, `${nb(d.bytes.length)} at ${d.bauds.join('/')} baud (UART${d.port}) on GPIO${d.link.gpio}`, d.bytes.length);
+          const ib = this.partUartInboxes.get(d.link.compId) ?? { boardId, boardPin: d.link.boardPin, gpio: d.link.gpio, port: d.port, bauds: [] };
+          for (const bd of d.bauds) if (!ib.bauds.includes(bd)) ib.bauds.push(bd);
           this.partUartInboxes.set(d.link.compId, ib);
+          const over = this.uartRouter.inbox(d.link.compId)?.overflow ?? 0;
+          if (over > (this.uartOverflowSeen.get(d.link.compId) ?? 0)) {
+            this.uartOverflowSeen.set(d.link.compId, over);
+            this.uartNote(boardId, `${d.link.compId}:overflow`, `${d.link.compKind} UART inbox overflow`, `${d.link.compId} did not read its UART input fast enough: ${over} byte${over === 1 ? '' : 's'} dropped so far (inbox bound reached).`);
+          }
         }
-        continue;
+        continue; // the hook path owns the pad; the console-edge drain below is the no-hook fallback
       }
       // The console-edge fallback gets the runner WITHOUT its pushUartRx: the router's collectReplies calls that with a Uint8Array and
       // expects an immediate count, while this runner's pushUartRx takes number[] and answers asynchronously (partUartTx). Handing
@@ -716,26 +728,58 @@ export class SimulationEngine {
     if (this.protocolEvents.length > 80) this.protocolEvents.pop();
   }
 
-  /** A wired part's answer onto its TX net, toward the chip UART whose RX route matches (patch 0007). True = handed to
-      the engine; false = not delivered, with a visible protocol event saying why. */
+  /** One UART line per key per UART_EVENT_MIN_GAP_MS: a busy bus must not push every other protocol event out of the
+      80-line log. What was held back is counted into the next line for that key, never dropped silently. */
+  private uartNote(boardId: string, key: string, summary: string, detail: string, count = 1): void {
+    const k = this.uartEvKeys.get(key) ?? { lastMs: -Infinity, pending: 0 };
+    if (this.simTimeMs - k.lastMs < UART_EVENT_MIN_GAP_MS) { k.pending += count; this.uartEvKeys.set(key, k); return; }
+    this.pushUartEvent(boardId, summary, k.pending ? `${detail} (+${k.pending} more held back since the last line)` : detail);
+    k.lastMs = this.simTimeMs; k.pending = 0;
+    this.uartEvKeys.set(key, k);
+  }
+
+  /** What the hook lost or refused, shown when it grows: the counters are not worth having if nobody sees them. */
+  private noteUartHookLosses(boardId: string, runner: BoardRunner): void {
+    const st = runner.uartHookStats?.();
+    if (!st) return;
+    const lost = st.recordsDropped + st.recordsInvalid + st.txOverflow + st.rxDropped + st.workerDropped;
+    const seen = this.uartHookSeen.get(boardId)?.lost ?? 0;
+    if (lost <= seen) return;
+    this.uartHookSeen.set(boardId, { lost });
+    this.uartNote(boardId, `${boardId}:hooklost`, `${boardId} UART hook losses`, `UART hook: ${st.recordsDropped} records dropped (queue full), ${st.recordsInvalid} invalid records, ${st.txOverflow} engine TX overflow, ${st.rxDropped} part bytes the engine dropped, ${st.workerDropped} cut at the worker frame bound.`);
+  }
+
+  /** A wired part's answer onto its TX net, toward the chip UART whose RX route matches (patch 0007). True = handed
+      to a worker; the log says "delivered" only when the worker's accepted count comes back, and says how short it was.
+      A TX net on several board pads is pushed to every one of them. */
   public partUartTx(compId: string, bytes: number[], baud: number): boolean {
     const targets = partUartTxTargets(this.project, compId, { boards: this.customBoards, components: this.customComponents });
     const n = `${bytes.length} byte${bytes.length === 1 ? '' : 's'}`;
-    if (!targets.length) { this.pushUartEvent('', `${compId} answer not delivered`, `${compId} answered ${n} at ${baud} baud, but its TX pin drives no board pin: nothing was delivered.`); return false; }
-    const t = targets[0];
-    const runner = this.runners.get(t.boardId);
-    if (!runner?.pushUartRx || !runner.pushUartRx(t.gpio, baud, bytes)) {
-      this.pushUartEvent(t.boardId, `${compId} answer not delivered`, `${compId} answered ${n} at ${baud} baud on ${t.boardId}:${t.boardPin}, but the engine has no UART hook (patch 0007) or is not running: nothing was delivered.`);
-      return false;
+    if (!targets.length) { this.uartNote('', `${compId}:notarget`, `${compId} answer not delivered`, `${compId} answered ${n} at ${baud} baud, but its TX pin drives no board pin: nothing was delivered.`, bytes.length); return false; }
+    let handed = false;
+    for (const t of targets) {
+      const runner = this.runners.get(t.boardId);
+      const gone = () => this.uartNote(t.boardId, `${compId}:${t.boardPin}:nohook`, `${compId} answer not delivered`, `${compId} answered ${n} at ${baud} baud on ${t.boardId}:${t.boardPin}, but the engine has no UART hook (patch 0007) or is not running: nothing was delivered.`, bytes.length);
+      if (!runner?.pushUartRx) { gone(); continue; }
+      const ok = runner.pushUartRx(t.gpio, baud, bytes, (accepted) => {
+        if (accepted === null) return gone();
+        if (accepted >= bytes.length) this.uartNote(t.boardId, `${compId}:${t.boardPin}:tx`, `${compId} -> ${t.boardId} UART RX`, `Delivered: the engine accepted ${accepted} of ${bytes.length} bytes at ${baud} baud into GPIO${t.gpio}.`, bytes.length);
+        else this.uartNote(t.boardId, `${compId}:${t.boardPin}:short`, `${compId} -> ${t.boardId} UART RX short`, `The engine accepted ${accepted} of ${bytes.length} bytes at ${baud} baud into GPIO${t.gpio}: ${bytes.length - accepted} byte${bytes.length - accepted === 1 ? '' : 's'} lost (engine RX queue full).`, bytes.length - accepted);
+      });
+      if (!ok) { gone(); continue; }
+      handed = true;
     }
-    this.pushUartEvent(t.boardId, `${compId} -> ${t.boardId} UART RX`, `${n} at ${baud} baud into GPIO${t.gpio}`);
-    return true;
+    return handed;
   }
 
-  public takePartUartInbox(compId: string) {
+  /** What the firmware sent a wired part (record path): the bytes, drained, with the bauds, port and overflow. Null when
+      nothing arrived since the last take. The part model answers to this, then calls partUartTx. */
+  public takePartUartInbox(compId: string): { boardId: string; boardPin: string; gpio: number; port: number; bauds: number[]; bytes: number[]; overflow: number } | null {
     const ib = this.partUartInboxes.get(compId);
+    if (!ib) return null;
     this.partUartInboxes.delete(compId);
-    return ib ?? null;
+    const overflow = this.uartRouter.inbox(compId)?.overflow ?? 0;
+    return { ...ib, bytes: this.uartRouter.take(compId), overflow };
   }
 
   private forwardUartCrossTalk(sourceBoardId: string, text: string): void {

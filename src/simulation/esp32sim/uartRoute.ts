@@ -200,6 +200,12 @@ export class UartPadRouter {
 
   linksFor(boardId: string): UartLink[] { return this.links.get(this.lastKey.get(boardId) ?? '') ?? []; }
 
+  /** The powered parts on one pad (the record path decides per record what each gets). */
+  liveLinks(project: TcsProject, boardId: string, gpio: number): UartLink[] {
+    const links = this.syncGpio(project, boardId, gpio);
+    return this.opts.powered ? links.filter((l) => this.opts.powered!(l.compId)) : links;
+  }
+
   /** Deliver already-decoded bytes (the record path: the engine decoded them) to the live parts on one pad. */
   deliverBytes(project: TcsProject, boardId: string, gpio: number, bytes: number[]): UartLink[] {
     const links = this.syncGpio(project, boardId, gpio);
@@ -312,6 +318,9 @@ export class UartPadRouter {
     return { edges: s?.edges.length ?? 0, dropped: s?.dropped ?? 0 };
   }
 
+  /** Put bytes into one part's inbox (bounded: the oldest are dropped and counted in overflow). One call per drain. */
+  deliverTo(link: UartLink, bytes: number[]): void { this.push(link, bytes); }
+
   private push(link: UartLink, bytes: number[]): void {
     let box = this.boxes.get(link.compId);
     if (!box) { box = { kind: link.compKind, data: [], overflow: 0 }; this.boxes.set(link.compId, box); }
@@ -339,29 +348,70 @@ export class UartPadRouter {
   clear(): void { this.models.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
 }
 
+/** The bauds a part is documented to run at: its `baud` prop when it has one, else the numbers in its catalog `Baud`
+    spec ("9600 bps", "9600 / 38400"). Null = the catalog states none, so no baud claim is made for that part. */
+export function uartPartBauds(project: TcsProject, compId: string, custom: { components?: ComponentDefinition[] } = {}): number[] | null {
+  const comp = project.components.find((c) => c.id === compId);
+  if (!comp) return null;
+  const p = (comp.props as Record<string, unknown> | undefined)?.baud;
+  if (typeof p === 'number' && Number.isFinite(p) && p > 0) return [p];
+  try {
+    const spec = getComponentDefinition(comp.kind, custom.components ?? []).specs?.Baud;
+    const nums = typeof spec === 'string' ? (spec.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0) : [];
+    return nums.length ? nums : null;
+  } catch { return null; }
+}
+
+/** The engine's own tolerance for a baud match (UartRoute.matches_baud): 3 percent. */
+export const baudMatches = (actual: number, wanted: number): boolean => actual > 0 && Math.abs(actual - wanted) * 100 <= wanted * 3;
+
 /** One part's side of the record path: the bytes it received, the baud(s) they were sent at, the UART port. */
 export interface UartRecordDelivery { link: UartLink; bytes: number[]; bauds: number[]; port: number }
+/** Bytes a part did NOT get because the firmware sent at a baud the part does not run at (or none was configured). */
+export interface UartRecordRefusal { link: UartLink; count: number; sent: number[]; expected: number[] }
 export interface UartRecordRouting {
   records: number;
   /** Records whose TX went to no pad at all (the firmware's UART is routed nowhere). Visible, never silent. */
   noPad: number;
   deliveries: UartRecordDelivery[];
+  /** Firmware baud differs from the part's: the bytes are not delivered (a real UART would read garbage or framing errors). */
+  mismatches: UartRecordRefusal[];
+  /** The UART had no baud configured when it wrote: nothing to compare, nothing delivered. */
+  unconfigured: UartRecordRefusal[];
 }
 
 /**
  * Route engine UART TX records (patch 0007) to the parts on the recorded pads. This is the record-path counterpart of
  * the edge-decoding drain(): the engine already decoded the byte, the baud and the pads, so no framing happens here.
  * A record transmitting on several pads (GPIO matrix fan-out) reaches the parts on every one of those nets, like a
- * real shared line.
+ * real shared line. A part with a known baud only receives bytes sent within 3 percent of it. Bytes are grouped per
+ * part and put into its inbox once, so a 64k drain is linear.
  */
-export function routeUartTxRecords(router: UartPadRouter, project: TcsProject, boardId: string, records: UartTxRecord[]): UartRecordRouting {
+export function routeUartTxRecords(
+  router: UartPadRouter,
+  project: TcsProject,
+  boardId: string,
+  records: UartTxRecord[],
+  opts: { partBauds?: (compId: string) => number[] | null } = {},
+): UartRecordRouting {
   let noPad = 0;
   const byComp = new Map<string, UartRecordDelivery>();
+  const miss = new Map<string, UartRecordRefusal>();
+  const unconf = new Map<string, UartRecordRefusal>();
+  const bump = (m: Map<string, UartRecordRefusal>, link: UartLink, sent: number, expected: number[]) => {
+    let r = m.get(link.compId);
+    if (!r) { r = { link, count: 0, sent: [], expected }; m.set(link.compId, r); }
+    r.count++;
+    if (!r.sent.includes(sent)) r.sent.push(sent);
+  };
   for (const r of records) {
     const gpios = recordTxGpios(r);
     if (!gpios.length) { noPad++; continue; }
     for (const gpio of gpios) {
-      for (const link of router.deliverBytes(project, boardId, gpio, [r.byte])) {
+      for (const link of router.liveLinks(project, boardId, gpio)) {
+        if (r.baud === 0) { bump(unconf, link, 0, []); continue; }
+        const want = opts.partBauds?.(link.compId) ?? null;
+        if (want && !want.some((w) => baudMatches(r.baud, w))) { bump(miss, link, r.baud, want); continue; }
         let d = byComp.get(link.compId);
         if (!d) { d = { link, bytes: [], bauds: [], port: r.port }; byComp.set(link.compId, d); }
         d.bytes.push(r.byte);
@@ -369,7 +419,8 @@ export function routeUartTxRecords(router: UartPadRouter, project: TcsProject, b
       }
     }
   }
-  return { records: records.length, noPad, deliveries: [...byComp.values()] };
+  for (const d of byComp.values()) router.deliverTo(d.link, d.bytes);
+  return { records: records.length, noPad, deliveries: [...byComp.values()], mismatches: [...miss.values()], unconfigured: [...unconf.values()] };
 }
 
 /** A board pad a part's TX pin drives: the entry points for the part's own answer back to the firmware (patch 0007). */
