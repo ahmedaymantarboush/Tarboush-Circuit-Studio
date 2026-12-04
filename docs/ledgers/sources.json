@@ -603,12 +603,12 @@
       "notes": "Vendor-mirror copy opened for the MAX30102 validation card (the analog.com catalog link did not answer): register map, interrupts, FIFO, modes, SpO2 configuration, Tables 3, 7, 9, 11 and 12, temperature conversion, slave ID, VDD range. Referenced, not copied; not checked against the analog.com revision."
     },
     {
-      "name": "MAX485 datasheet link (catalog, not opened)",
+      "name": "Analog Devices MAX1487-MAX491 datasheet (covers the MAX485)",
       "url": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX1487-MAX491.pdf",
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Link from the catalog entry for max485-rs485, used only as the reference on its visual-only validation card. Referenced not copied; the card takes no figures from it."
+      "notes": "Opened 2026-12-04. MAX485 slew rate not limited, transmits up to 2.5 Mbps (General Description); receiver fail-safe logic-high on an open input (General Description, family statement, no per-part exception); VIH min 2.0 V / VIL max 0.8 V on DE, DI, RE (electrical characteristics); DI = driver input, RO = receiver output. Used for src/simulation/esp32sim/uartParts/max485.ts and the max485-rs485 catalog row (maxDataRate). Referenced not copied."
     },
     {
       "name": "MCP23017 datasheet link (catalog, not opened)",
