@@ -24,13 +24,29 @@ const LOUD: Record<string, string> = {
   as_argument: 'print(nope, 2)',
   in_list: 'xs = [nope, 2]\nprint(len(xs))',
   as_range_stop: 'xs = [5, 6, 7]\nfor i, x in zip(range(nope), xs):\n    print(i, x)',
+  // the same function, called before the assignment runs: python raises NameError
+  function_before_assign: 'def f():\n    print(LIMIT)\nf()\nLIMIT = 4',
+  // a module that was never imported is a NameError too, so the exemption is the import, not a module list
+  module_not_imported: 'import math\nprint(sys)',
 };
 
-// python3: no error, so these must stay silent
+// python3: no error, so these must stay silent (the machine cases run on MicroPython, where machine exists; desktop python3 has no
+// machine module, so there the assertion is that a read of an imported name is silent, which is the rule, not a transcript)
 const SILENT: Record<string, string> = {
   after_assign: 'nope = 1\nprint(nope)',
   assigned_later_only_inside_function: 'def f():\n    print(nope)\nprint("ok")',
   builtin_and_module: 'import math\nprint(len([1, 2]))\nprint(int(math.pi))',
+  // an import binds its names, so a read of one is not a NameError: the module, an alias, and a from-imported name
+  imported_module: 'import math\nm = math\nprint("ok")',
+  imported_alias: 'import time as t\nx = t\nprint("ok")',
+  imported_from: 'from machine import Pin\nled = Pin\nprint("ok")',
+  imported_from_called: 'from machine import Pin\np = Pin(2, Pin.OUT)\nprint("ok")',
+  // python binds these itself
+  builtin_ellipsis: 'print(Ellipsis)\nprint(NotImplemented)\nprint(__name__)',
+  // a star import binds names this converter cannot know, so the notice stays off rather than guess
+  star_import: 'from machine import *\nprint(whatever)',
+  // assigned at module level, read inside a function that runs after the assignment: python is fine
+  function_after_assign: 'LIMIT = 4\ndef f():\n    print(LIMIT)\nf()',
 };
 
 describe('a read of a name nothing assigned is loud (python raises NameError)', () => {

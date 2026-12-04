@@ -318,7 +318,7 @@ const PY_BUILTIN_NAMES = new Set(['abs','all','any','bin','bool','bytearray','by
   'dict','dir','divmod','enumerate','eval','exec','filter','float','format','frozenset','getattr','globals','hasattr','hash',
   'hex','id','input','int','isinstance','issubclass','iter','len','list','locals','map','max','memoryview','min','next',
   'object','oct','open','ord','pow','print','property','range','repr','reversed','round','set','setattr','slice','sorted',
-  'staticmethod','str','sum','super','tuple','type','zip']);
+  'staticmethod','str','sum','super','tuple','type','zip','Ellipsis','NotImplemented','__name__','__debug__']);
 
 const PY_UNMODELLED_MODULES = new Set(['sys', 'usys', 'os', 'uos', 'gc', 'io', 'uio', 'json', 'ujson', 're', 'ure', 'struct', 'ustruct', 'binascii', 'ubinascii', 'collections', 'ucollections', 'random', 'urandom', 'hashlib', 'uhashlib']);
 const PY_EXC_PARENT: Record<string, string> = {
@@ -2161,6 +2161,20 @@ function maskIntCalls(p0: string): string {
   return p;
 }
 
+/** The names an import statement binds: `import a, b as c` -> a, c (a dotted import binds its top name); `from m import x, y as z` -> x, z; `from m import *` -> ['*']. */
+function pyImportNames(line: string): string[] {
+  const s = line.trim();
+  if (/^from\s+\S+\s+import\s+\*/.test(s)) return ['*'];
+  const out: string[] = [];
+  const from = /^from\s+\S+\s+import\s+(.+)$/.exec(s);
+  const list = from ? from[1] : (/^import\s+(.+)$/.exec(s)?.[1] ?? '');
+  for (const part of list.split(',')) {
+    const m = /^\s*([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part);
+    if (m) out.push(m[2] ?? (from ? m[1] : m[1].split('.')[0]));
+  }
+  return out;
+}
+
 function looksFloat(p0: string): boolean {
   const p = maskIntCalls(p0);
   return /(^|[^\w.])(\d+\.\d*|\.\d+|\d+[eE][+-]?\d+)/.test(p) || /\bfloat\s*\(|\bmath\./.test(p) || /(^|[^\/])\/(?!\/)/.test(p);
@@ -2912,7 +2926,13 @@ function transpileMicroPythonToCLike(src: string): string {
     if (fnm && looksFloat(fnm[2])) floatNames.add(fnm[1]);
     const trimmed = rewriteSlices(rewriteSliceStmt(rewriteFmt(rewritePyOps(rawLine.trim())), floatNames), floatNames);
     if (!trimmed) continue;
-    if (trimmed.startsWith('import ') || trimmed.startsWith('from ')) continue;
+    if (trimmed.startsWith('import ') || trimmed.startsWith('from ')) {
+      // An import binds names, so a read of one is never a NameError. The converter drops the import line, so the names it binds go
+      // to the runtime as data: the module name, every `as` alias and every from-imported name. A star import binds names this
+      // converter cannot know, so it turns the undefined-name notice off rather than guess.
+      emit(`__imp(${pyImportNames(trimmed).map((n) => JSON.stringify(n)).join(', ')});`);
+      continue;
+    }
     const indent = rawLine.search(/\S/);
     while (indentStack.length > 1 && indent < indentStack[indentStack.length - 1]) {
       indentStack.pop();
@@ -3425,6 +3445,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private unsupportedSeen = new Set<string>();
   /** names already reported as read while nothing bound them: one notice per name per run, so a loop body cannot flood the monitor */
   private undefinedNames = new Set<string>();
+  /** names an import bound, from the __imp calls the converter emits: a read of one is never a NameError */
+  private importedNames = new Set<string>();
+  /** `from m import *` binds names this converter cannot know, so the undefined-name notice stays off for the whole run */
+  private starImport = false;
   /** Edge interrupts: gpio -> handler function name, edge mask (1 rising, 2 falling), last level seen. */
   private isrs = new Map<number, { fn: string; mask: number; last: number }>();
   private intrType = new Map<number, number>();
@@ -5829,7 +5853,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // identifiers, and python never reads those as names, so they are not an undefined-name read.
     if (!/^[A-Za-z_]\w*$/.test(name) || PY_NOT_A_NAME.has(name)) return;
     // python binds these itself: the builtin functions and types, the exception classes and the modules this runtime names
-    if (PY_BUILTIN_NAMES.has(name) || PY_EXC_PARENT[name] !== undefined || PY_UNMODELLED_MODULES.has(name)) return;
+    if (PY_BUILTIN_NAMES.has(name) || PY_EXC_PARENT[name] !== undefined) return;
+    // A module or an imported name is bound by its import statement, not by a list here: an import is a rule, a module list is an
+    // enumeration that the next import breaks (a read of a module that was never imported is a NameError in python too).
+    if (this.starImport || this.importedNames.has(name)) return;
     this.undefinedNames.add(name);
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id,
       summary: `${name} is not defined`,
@@ -6411,12 +6438,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'postfix': {
         if (expr.arg.kind === 'id') {
-          const oldv = this.lookupVar(expr.arg.name, scope, true);
+          const oldv = this.lookupVar(expr.arg.name, scope);
           if (oldv instanceof CPtr || Array.isArray(oldv) || typeof oldv === 'string') {
             this.assignVar(expr.arg.name, ptrArith(expr.op === '++' ? '+' : '-', typeof oldv === 'string' ? new CPtr(strToCharArray(oldv), 0) : oldv, 1), scope); // p++ moves the pointer, yields the old one
             return oldv;
           }
-          const old = Number(this.lookupVar(expr.arg.name, scope, true));
+          const old = Number(this.lookupVar(expr.arg.name, scope));
           const next = old + (expr.op === '++' ? 1 : -1);
           this.assignVar(expr.arg.name, next, scope);
           return old;
@@ -6676,6 +6703,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (callee.kind === 'id' && callee.name === '__global' && this.languageMode === 'micropython') {
       const r = scope instanceof Scope ? scope.root() : undefined;
       for (const a of argNodes) if (a.kind === 'str' && r?.pyGlobals) r.pyGlobals.add(a.value);
+      return 0;
+    }
+    if (callee.kind === 'id' && callee.name === '__imp' && this.languageMode === 'micropython') {
+      for (const a of argNodes) if (a.kind === 'str') { if (a.value === '*') this.starImport = true; else this.importedNames.add(a.value); }
       return 0;
     }
     if (callee.kind === 'id' && callee.name === '__note' && this.languageMode === 'micropython' && argNodes[0]?.kind === 'str') {
