@@ -31,3 +31,5 @@ Run:
 Expected: 3 passed (positive, no-answer negative, unrouted-pad negative). The wasm sha above is a measured value from one machine and
 toolchain; a different rustc may give a different digest, which is not by itself a failure, but compare it with the cargo artifact
 (`target/wasm32-unknown-unknown/release/esp32sim_wasm.wasm`) before trusting a run.
+
+The jit.mjs hash check in esp32simUartHookWasm.test.ts binds jit.mjs to desktop/vendor/esp32sim/install.json, not to the wasm or the pin; the pin binding is the gate's installStatus.
