@@ -57,3 +57,15 @@ export function rawSkipProblems(name: string, src: string): string[] {
   }
   return [...new Set(problems)];
 }
+
+/**
+ * describeAllowedSkip may appear in a test file only as its import and in the exact form describeAllowedSkip('<id>')( with a plain
+ * quoted id: no flag, no variable, no alias, no spread, no property access. Comments are ignored. Returns the problems found.
+ */
+export function allowedSkipUseProblems(src: string): string[] {
+  const noImports = src.replace(/import\s*\{[^}]*\}\s*from\s*['"][^'"]+['"];?/g, '');
+  const code = noImports.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const all = (code.match(/describeAllowedSkip/g) ?? []).length;
+  const exact = (code.match(/(?<![\w.$])describeAllowedSkip\('[A-Za-z0-9_]+'\)\(/g) ?? []).length;
+  return all === exact ? [] : [`describeAllowedSkip is used ${all - exact} time(s) other than as describeAllowedSkip('<id>')(`];
+}
