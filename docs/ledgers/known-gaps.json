@@ -1674,10 +1674,22 @@
       "area": "mcu-emulation",
       "summary": "esp32p4 lib test bus::tests::hex_psram_answers_its_mode_registers_and_shares_the_window fails, left 65535 right 3376 at esp32p4/src/bus.rs:800. Fails on upstream bb830068 + patches 0001-0006 without 0007 (measured on Linux, cargo test -p esp32p4 --lib). Not fixed, out of scope for the UART hook slice. Linux only; Windows, macOS UNVERIFIED.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
       "evidence": "engines/esp32sim/pin.json",
-      "nextStep": "Find why the hex PSRAM mode register read returns 0xFFFF where 0x0D30 is expected, then fix or correct the test, and say which.",
+      "nextStep": "None for the test; the model's silent 0xff for unmodelled commands on P4 is tracked in p4-unmodelled-psram-command-answers-ff-silently.",
+      "added": "2026-12-04",
+      "closedReason": "Cause: patch 0006 gates the hex PSRAM mode-register read on a density code taken from the PSRAM array size, and the test's 128 KiB array (b.psram = vec![0; 0x20000]) is no size a P4 hex part comes in, so the model answers 0xffff instead of the vendor register 0x0d30 (left 65535, right 3376). The model is right and the test was wrong. Fixed by engine patch 0008 (MCU, p0/p4-hex-psram-patch-0008-v1 d2ed7079, test-only): the test uses a 16 MiB array, and a new test pins the 0xffff answer on the 128 KiB array with the 16 MiB array as positive control. Bisect (MCU, reviewed by Security): 0006 caused it, 0007 did not. Measured on 2026-12-04 on the pinned tree with 0001-0008 applied: cargo test -p esp32p4 --lib 42 passed, 0 failed, both tests named above ok; the rebuilt wasm raw sha256 is unchanged (b87e91ce2f55d9991d270d677a7e7d89ded3f443834775a0a73d13242321b777), as expected for a test-only patch. The mutant that removes the 0006 density gate (left 3376, right 65535) was reported by MCU and not run in front of the integration lead or Security. Linux only; Windows and macOS UNVERIFIED."
+    },
+    {
+      "id": "p4-unmodelled-psram-command-answers-ff-silently",
+      "area": "mcu-emulation",
+      "summary": "On the ESP32-P4, a PSRAM command the model does not know answers 0xff with no Sim notice, because the P4 bus never drains the esp-periph PSRAM notices (the S3 path does show them). A sketch that sends such a command reads a plausible-looking all-ones value and nothing on screen says the model has no answer. Reported by MCU and Security's review of patch 0008; the S3 notice path is covered by patch 0006 and its tests, the P4 path is not tested for a notice. Linux only; Windows and macOS UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "engines/esp32sim/patches/0006-s3-psram-honest-unmodelled-commands.patch",
+      "nextStep": "Drain the esp-periph PSRAM notices on the P4 bus the way the S3 path does, and add a test that an unmodelled command on P4 produces the not-modelled notice (red first on the current pin); if that needs an engine patch, add it as its own numbered patch.",
       "added": "2026-12-04"
     },
     {
