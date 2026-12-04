@@ -57,6 +57,16 @@ describe('DfplayerModel', () => {
     ask(m, 0x0d, 0, 0, 0, 6e9); expect(status(7e9)).toBe(hex(dfFrame(0x42, 1, 0)));
     ask(m, 0x16, 0, 0, 0, 8e9); expect(status(9e9)).toBe(hex(dfFrame(0x42, 0, 0)));
   });
+  it('play (0x0D) with no track selected: the datasheet defines the acknowledgement as "received", so it is ACKed, nothing starts playing, and no error frame is invented', () => {
+    // DFRobot DFR0299 datasheet V1.0 section 3.2 lists 0x0D only as "Playback"; section 3.3.3 says the ACK byte asks the module to confirm it
+    // received the command; section 3.3.4 documents only three 0x40 error frames (busy, incomplete frame, verification error). Nothing there
+    // defines play with no track, so the model claims nothing beyond the ACK: state unchanged, no 0x40 frame.
+    const m = new DfplayerModel(ctx());
+    expect(ask(m, 0x0d, 0, 0, 1, 1e9)).toBe(hex(dfFrame(0x41, 0, 0)));
+    expect(m.state()).toMatchObject({ playing: false, paused: false, track: 0 });
+    expect(ask(m, 0x42, 0, 0, 0, 2e9)).toBe(hex(dfFrame(0x42, 0, 0)));
+    expect(m.unknownCommands()).toBe(0); expect(m.rejectedCommands()).toBe(0);
+  });
   it('next and previous change the track number, never below 1', () => {
     const m = new DfplayerModel(ctx()); ask(m, 0x03, 0, 2, 0, 1e9);
     ask(m, 0x01, 0, 0, 0, 2e9); expect(m.state().track).toBe(3); ask(m, 0x02, 0, 0, 0, 3e9); ask(m, 0x02, 0, 0, 0, 4e9); ask(m, 0x02, 0, 0, 0, 5e9); expect(m.state().track).toBe(1);

@@ -1,7 +1,7 @@
 // DFPlayer Mini serial-frame model. Accuracy label: generic-model. 10-byte frames 7E FF 06 CMD FB P1 P2 CKH CKL EF at 9600 baud.
 // Modelled: play track, play, pause, stop, next, previous, volume (0..30), reset, status and volume queries, 0x41 acknowledgement when
 // feedback is requested. NOT modelled: any audio, an SD card or its files, folders, the equalizer, the busy pin, the power-up 0x3F
-// frame. Play track 0 is rejected: no state change and no acknowledgement (counted). Replies are always sent at a fixed 9600 baud, whatever baud the board uses. A command it does not know gets no reply (real error frames are not claimed). Bytes reach the board only through the engine's
+// frame. Play (0x0D) with no track selected is acknowledged when feedback is asked for (the datasheet's ACK means "received", DFR0299 V1.0 sections 3.3.3) and changes nothing: the datasheet does not define that state, so no behavior is claimed beyond it and no 0x40 error frame is sent. Play track 0 is rejected: no state change and no acknowledgement (counted). Replies are always sent at a fixed 9600 baud, whatever baud the board uses. A command it does not know gets no reply (real error frames are not claimed). Bytes reach the board only through the engine's
 // rx_push hook; without it the router never calls take() and the part is receive-only. Windows, macOS and real hardware: UNVERIFIED.
 import { registerUartPart, type UartPartContext, type UartPartModel } from '../uartPartRegistry';
 
