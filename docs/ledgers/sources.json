@@ -2882,6 +2882,54 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Opened 2026-12-04. Section 3.3.3: the ACK response (0x41) shows the module has successfully received the data and processes it immediately; section 3.3.4 error table lists busy (00), incomplete frame (01) and verification error (02); 0x0D is listed only as Playback. Used for the dfplayer.ts 0x0D comment and the dfplayer-play-without-track-still-acks decision. Referenced not copied."
+    },
+    {
+      "name": "ESP-IDF v5.5.4 esp_psram octal driver (esp32s3/esp_psram_impl_octal.c)",
+      "url": "https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_psram/esp32s3/esp_psram_impl_octal.c",
+      "licence": "Apache-2.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04, tag v5.5.4. Read for the ORDER of the S3 octal init in esp_psram_impl_enable: pins, CS timing, ECC, slow MSPI mode, MR0 read-modify-write (0x4040 read, 0xC0C0 write; latency type, read latency, drive strength), a write/read check of ref data 0x5a6b7c8d with 0x8080/0x0000, MR reads, vendor id (0x0d AP or 0x1a UnilC), density from MR2 (1/3/5/7 = 4/8/16/32 MB), timing tuning, SPI0 phase config. No reset command in this path. File header: SPDX Apache-2.0. Referenced not copied; no code taken."
+    },
+    {
+      "name": "ESP-IDF v5.5.4 esp_psram AP quad driver (device/esp_psram_impl_ap_quad.c and esp_quad_psram_defs_ap.h)",
+      "url": "https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_psram/device/esp_psram_impl_ap_quad.c",
+      "licence": "Apache-2.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04, tag v5.5.4. device/CMakeLists.txt builds this for S3 quad (not esp32/esp32s2). Read for the ORDER in esp_psram_impl_enable: 0xF5 exit QPI in SPI mode, write/read check (ref data 0x5a6b7c8d, fail = not connected or wrong line mode), 0x9F read ID (KGD must be 0x5d; size from EID bits 47:45: 0=2MB, 1=4MB, 2=8MB), 0x66+0x99 reset, 0x35 enter QPI, page size, tuning, SPI0 phases (QPI, write 0x38, read 0xEB, 6 dummy). Opcode values from esp_quad_psram_defs_ap.h (same URL path, device/). Referenced not copied; no code taken."
+    },
+    {
+      "name": "ESP-IDF v5.5.4 esp_psram system layer (system_layer/esp_psram.c)",
+      "url": "https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_psram/system_layer/esp_psram.c",
+      "licence": "Apache-2.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04, tag v5.5.4. Read for the ordering in s_psram_chip_init and the mapping code: esp_psram_impl_enable() must succeed (is_chip_initialised) before mmu_hal_map_region to MMU_TARGET_PSRAM0 and cache_ll_l1_enable_bus; esp_psram_init and esp_psram_extram_test return an error when the chip is not initialised. Referenced not copied; no code taken."
+    },
+    {
+      "name": "ESP-IDF v5.5.4 esp_psram build and Kconfig selection (CMakeLists.txt, esp32s3/Kconfig.spiram)",
+      "url": "https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_psram/CMakeLists.txt",
+      "licence": "Apache-2.0",
+      "use": "idea-reference-only",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04, tag v5.5.4. Read to see which driver file builds per mode: SPIRAM_MODE_QUAD uses device/esp_psram_impl_ap_quad.c on S3, SPIRAM_MODE_OCT uses esp32s3/esp_psram_impl_octal.c. Referenced not copied."
+    },
+    {
+      "name": "ESP32-S3 Technical Reference Manual v1.8",
+      "url": "https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04, Version 1.8, PDF sha256 4484bf8a69035ec42a731c58c64ada6fbd1f1618c5559409f134d9ea083f444f. Sections 4.3.3.1 (external memory address mapping: data bus 0x3C000000..0x3DFFFFFF via DCache, 64 KB MMU blocks, up to 1 GB external RAM) and 4.3.3.2 (cache structure). Finding: the manual has NO MMU register chapter and states nothing on PSRAM init or on a mapped window before the chip is initialised. Used to mark those points UNKNOWN. Referenced not copied."
+    },
+    {
+      "name": "APS6408L-3OBMx OPI Xccela PSRAM datasheet, Rev 4.0 (AP Memory)",
+      "url": "https://www.apmemory.com/en/downloadFiles/0324112221b2583847",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04, Rev. 4.0 Jun 27 2023, 28 pages, sha256 98e2d95fe767d322b1214f0306215c6ddfba0b1144f7818ef327f9f022641f9e. Section 7 power-up (150 us phase 1, then reset by RESET# pin or Global Reset FFh, which is allowed ONLY at power-up); section 8.4 command table (Sync Read 00h, Sync Write 80h, linear 20h/A0h, MR read 40h, MR write C0h, Global Reset FFh: no quad opcodes); Tables 3 to 13 mode registers and power-up defaults (MR0 read latency 5 variable, 64Mb density, burst 32 byte hybrid wrap). Referenced not copied."
     }
   ]
 }
