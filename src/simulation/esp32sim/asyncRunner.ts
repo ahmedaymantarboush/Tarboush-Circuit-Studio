@@ -75,6 +75,10 @@ const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'n
 const MAX_ERROR_CHARS = 200;
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** The engine's accepted byte count; null = the worker has no UART hook; 'unconfirmed' = posted, no answer (yet). */
+export type UartRxResult = number | null | 'unconfirmed';
+type UartRxCallback = (accepted: UartRxResult) => void;
+
 export class AsyncEsp32Runner implements BoardRunner {
   private readonly port: WorkerPort;
   private readonly boardId: string;
@@ -87,7 +91,9 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** null = no frame seen yet, true = the worker's engine has the UART hook (patch 0007), false = it has not. */
   private uartHookLive: boolean | null = null;
   private uartRxSeq = 0;
-  private uartRxPending = new Map<number, (accepted: number | null) => void>();
+  private uartRxPending = new Map<number, UartRxCallback>();
+  /** Pushes whose wait was given up: the bytes were posted and the engine may have taken them, so a late result is still honoured (bounded). */
+  private uartRxEvicted = new Map<number, UartRxCallback>();
   private pwmEdges: PwmPadEdge[] = [];
   private pendingMs = 0;
   private inFlight = false;
@@ -256,8 +262,9 @@ export class AsyncEsp32Runner implements BoardRunner {
       const r = m as unknown as { id?: unknown; accepted?: unknown };
       const okAcc = r.accepted === null || (Number.isSafeInteger(r.accepted) && (r.accepted as number) >= 0 && (r.accepted as number) <= UART_RX_PUSH_MAX_BYTES);
       if (!Number.isSafeInteger(r.id) || !okAcc) return this.fail(new Error('The ESP32 worker sent a bad frame (invalid content)'), true);
-      const cb = this.uartRxPending.get(r.id as number);
-      if (cb) { this.uartRxPending.delete(r.id as number); try { cb(r.accepted as number | null); } catch { /* listener bug */ } }
+      const id = r.id as number;
+      const cb = this.uartRxPending.get(id) ?? this.uartRxEvicted.get(id);
+      if (cb) { this.uartRxPending.delete(id); this.uartRxEvicted.delete(id); try { cb(r.accepted as number | null); } catch { /* listener bug */ } }
     } else if (m.t === 'error') {
       this.fail(new Error(String(m.message).slice(0, MAX_ERROR_CHARS)), true);
     } else {
@@ -325,8 +332,10 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.disarm();
     this.err = e;
     this.rejectReady(e);
-    for (const cb of this.uartRxPending.values()) { try { cb(null); } catch { /* listener bug */ } }
+    // the bytes were posted to a worker that is now gone: unconfirmed, which is not the same as "no hook"
+    for (const cb of this.uartRxPending.values()) { try { cb('unconfirmed'); } catch { /* listener bug */ } }
     this.uartRxPending.clear();
+    this.uartRxEvicted.clear();
     this.inFlight = false;
     this.pendingMs = 0; // a failed runner never sends the queued time, so nothing is left to wait for
     if (terminate) { try { void Promise.resolve(this.port.terminate?.()).catch(() => undefined); } catch { /* already gone */ } }
@@ -381,17 +390,19 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** A wired part's TX bytes onto a chip pad, toward the UART whose RX route matches. False = not delivered: the hook
       is not live (old engine, or no frame seen yet) or the runner is down. True = handed to the worker; the engine's
       own acceptance and drops surface through stats(). Bad arguments are a caller bug and throw. */
-  pushUartRx(gpio: number, baud: number, bytes: number[], onResult?: (accepted: number | null) => void): boolean {
+  pushUartRx(gpio: number, baud: number, bytes: number[], onResult?: UartRxCallback): boolean {
     if (!Number.isInteger(gpio) || gpio < 0 || gpio > 63) throw new Error(`pushUartRx: bad pin ${gpio}`);
     if (!Number.isInteger(baud) || baud < 1 || baud > UART_HOOK_BAUD_MAX) throw new Error(`pushUartRx: bad baud ${baud}`);
     if (!Array.isArray(bytes) || bytes.length < 1 || bytes.length > UART_RX_PUSH_MAX_BYTES || !bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 0xff)) throw new Error('pushUartRx: bad bytes');
     if (this.err || this.closed || this.uartHookLive !== true) return false;
     const id = ++this.uartRxSeq;
     if (onResult) {
-      if (this.uartRxPending.size >= 256) { // the worker stopped answering: the oldest wait is given up as not delivered
-        const [oldId, oldCb] = this.uartRxPending.entries().next().value as [number, (n: number | null) => void];
+      if (this.uartRxPending.size >= 256) { // the worker stopped answering: the oldest wait is given up as NOT CONFIRMED (posted, outcome unknown)
+        const [oldId, oldCb] = this.uartRxPending.entries().next().value as [number, UartRxCallback];
         this.uartRxPending.delete(oldId);
-        try { oldCb(null); } catch { /* listener bug */ }
+        if (this.uartRxEvicted.size >= 1024) this.uartRxEvicted.delete(this.uartRxEvicted.keys().next().value as number);
+        this.uartRxEvicted.set(oldId, oldCb);
+        try { oldCb('unconfirmed'); } catch { /* listener bug */ }
       }
       this.uartRxPending.set(id, onResult);
     }

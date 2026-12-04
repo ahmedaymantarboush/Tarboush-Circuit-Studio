@@ -64,7 +64,7 @@ export interface BoardRunner extends Partial<Monitorable> {
   takeUartTxRecords?(): import('./esp32sim/uartRecords').UartTxRecord[] | null;
   /** A wired part's TX bytes onto a chip pad, toward the UART whose RX route matches (patch 0007). False = not
       delivered (no hook, or the runner is down); never a silent ok. */
-  pushUartRx?(gpio: number, baud: number, bytes: number[], onResult?: (accepted: number | null) => void): boolean;
+  pushUartRx?(gpio: number, baud: number, bytes: number[], onResult?: (accepted: number | null | 'unconfirmed') => void): boolean;
   /** What the UART hook lost or refused so far (cumulative), so it can be shown. */
   uartHookStats?(): { recordsDropped: number; recordsInvalid: number; rxPushed: number; txOverflow: number; rxDropped: number; workerDropped: number };
   /** LEDC/PWM pad edges synthesized by the engine since the last take (empty when nothing drives PWM). */

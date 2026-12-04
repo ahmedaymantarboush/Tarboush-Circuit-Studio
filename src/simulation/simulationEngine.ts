@@ -58,7 +58,7 @@ export class SimulationEngine {
   /** Firmware TX bytes that reached a wired part's RX (record path), per part: what a part model answers to. */
   /** The bytes live in the router's bounded inbox; this is only what a part model needs to know about them. */
   private partUartInboxes = new Map<string, { boardId: string; boardPin: string; gpio: number; port: number; bauds: number[] }>();
-  private uartEvKeys = new Map<string, { lastMs: number; pending: number }>();
+  private uartEvKeys = new Map<string, { lastMs: number; pending: number; held?: { boardId: string; summary: string; detail: string } }>();
   private uartHookSeen = new Map<string, { lost: number }>();
   private uartOverflowSeen = new Map<string, number>();
   /** LEDC/PWM pad edges per board pin -> a measured pulse (pwmMeasure.ts). The first consumer of takePwmPadEdges. */
@@ -678,6 +678,7 @@ export class SimulationEngine {
   /** Console UART TX pad edges of every esp32sim board: decoded and delivered to the uart-device parts on that pad, with
       one protocol-log line per board per half second (a console dump is thousands of edges a frame). */
   private routeUartPads(): void {
+    this.flushHeldUartNotes();
     for (const [boardId, runner] of this.runners) {
       this.noteUartHookLosses(boardId, runner);
       // Record path (patch 0007): the engine decoded byte, pads and baud. Null = no hook, fall back to console edges.
@@ -732,10 +733,20 @@ export class SimulationEngine {
       80-line log. What was held back is counted into the next line for that key, never dropped silently. */
   private uartNote(boardId: string, key: string, summary: string, detail: string, count = 1): void {
     const k = this.uartEvKeys.get(key) ?? { lastMs: -Infinity, pending: 0 };
-    if (this.simTimeMs - k.lastMs < UART_EVENT_MIN_GAP_MS) { k.pending += count; this.uartEvKeys.set(key, k); return; }
+    if (this.simTimeMs - k.lastMs < UART_EVENT_MIN_GAP_MS) { k.pending += count; k.held = { boardId, summary, detail }; this.uartEvKeys.set(key, k); return; }
     this.pushUartEvent(boardId, summary, k.pending ? `${detail} (+${k.pending} more held back since the last line)` : detail);
-    k.lastMs = this.simTimeMs; k.pending = 0;
+    k.lastMs = this.simTimeMs; k.pending = 0; k.held = undefined;
     this.uartEvKeys.set(key, k);
+  }
+
+  /** A line that was held back is shown once its gap has passed, even if nothing new arrives for its key: the last held
+      text (it carries the latest counts) goes out with how many were held. Called at the start of every drain. */
+  private flushHeldUartNotes(): void {
+    for (const [, k] of this.uartEvKeys) {
+      if (!k.held || this.simTimeMs - k.lastMs < UART_EVENT_MIN_GAP_MS) continue;
+      this.pushUartEvent(k.held.boardId, k.held.summary, k.pending ? `${k.held.detail} (+${k.pending} more held back since the last line)` : k.held.detail);
+      k.lastMs = this.simTimeMs; k.pending = 0; k.held = undefined;
+    }
   }
 
   /** What the hook lost or refused, shown when it grows: the counters are not worth having if nobody sees them. */
@@ -746,7 +757,7 @@ export class SimulationEngine {
     const seen = this.uartHookSeen.get(boardId)?.lost ?? 0;
     if (lost <= seen) return;
     this.uartHookSeen.set(boardId, { lost });
-    this.uartNote(boardId, `${boardId}:hooklost`, `${boardId} UART hook losses`, `UART hook: ${st.recordsDropped} records dropped (queue full), ${st.recordsInvalid} invalid records, ${st.txOverflow} engine TX overflow, ${st.rxDropped} part bytes the engine dropped, ${st.workerDropped} cut at the worker frame bound.`);
+    this.uartNote(boardId, `${boardId}:hooklost`, `${boardId} UART hook losses`, `UART hook: ${st.recordsDropped} records dropped (queue full), ${st.recordsInvalid} invalid records, ${st.txOverflow} engine TX overflow, ${st.rxDropped} part bytes the engine dropped, ${st.workerDropped} cut at the worker frame bound.`, 0);
   }
 
   /** A wired part's answer onto its TX net, toward the chip UART whose RX route matches (patch 0007). True = handed
@@ -762,6 +773,7 @@ export class SimulationEngine {
       const gone = () => this.uartNote(t.boardId, `${compId}:${t.boardPin}:nohook`, `${compId} answer not delivered`, `${compId} answered ${n} at ${baud} baud on ${t.boardId}:${t.boardPin}, but the engine has no UART hook (patch 0007) or is not running: nothing was delivered.`, bytes.length);
       if (!runner?.pushUartRx) { gone(); continue; }
       const ok = runner.pushUartRx(t.gpio, baud, bytes, (accepted) => {
+        if (accepted === 'unconfirmed') return this.uartNote(t.boardId, `${compId}:${t.boardPin}:unconf`, `${compId} answer not confirmed`, `${compId} answered ${n} at ${baud} baud on ${t.boardId}:${t.boardPin}: the bytes were sent to the engine but it did not confirm (worker stopped answering or went away), so they may or may not have arrived.`, bytes.length);
         if (accepted === null) return gone();
         if (accepted >= bytes.length) this.uartNote(t.boardId, `${compId}:${t.boardPin}:tx`, `${compId} -> ${t.boardId} UART RX`, `Delivered: the engine accepted ${accepted} of ${bytes.length} bytes at ${baud} baud into GPIO${t.gpio}.`, bytes.length);
         else this.uartNote(t.boardId, `${compId}:${t.boardPin}:short`, `${compId} -> ${t.boardId} UART RX short`, `The engine accepted ${accepted} of ${bytes.length} bytes at ${baud} baud into GPIO${t.gpio}: ${bytes.length - accepted} byte${bytes.length - accepted === 1 ? '' : 's'} lost (engine RX queue full).`, bytes.length - accepted);
