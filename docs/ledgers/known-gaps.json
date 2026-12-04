@@ -1683,11 +1683,12 @@
       "area": "simulation",
       "summary": "The UART hook path never drives part models: partUartTx and takePartUartInbox have no non-test caller, so no part answers firmware in the product; only the test pushes a fixed answer. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "Sim",
-      "evidence": "src/simulation/esp32sim/uartRoute.ts",
-      "nextStep": "Land Sim's records-to-part-model slice (contract on p0/uart-records-part-contract-v1 at cd4d6cd2) with its acceptance tests; close this row only then.",
-      "added": "2026-12-04"
+      "evidence": "src/__tests__/esp32simUartParts.test.ts",
+      "added": "2026-12-04",
+      "closedReason": "Fixed on develop at 7410222c (gated sha 7410222c): records from the engine now drive the part models and replies go back only through the engine rx_push. Real-engine test src/__tests__/esp32simUartParts.test.ts, 8 tests passed in the gate: SIM800L AT+CSQ answer, DFPlayer volume frame, NEO-6M unprompted GGA, unrouted pad refused, unwired part TX not claimed delivered, part loses power before its reply (no stale reply), NEO-6M power-off then power-on timing, and a throwing part model stopped and reported while the firmware and the other part carry on. Generic-model parts on Linux; Windows, macOS, real hardware UNVERIFIED.",
+      "nextStep": "None for the hook path. Remaining part work is tracked in sim-uart-parts-no-catalog-baud-spec and dfplayer-play-without-track-still-acks."
     },
     {
       "id": "dfplayer-play-without-track-still-acks",
