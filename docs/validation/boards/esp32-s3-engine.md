@@ -11,7 +11,7 @@
 
 ## Sources
 
-- esp32sim, https://github.com/mikroverk/esp32sim, MIT, pinned commit b27f72a06f2c162ac75c7ddb5daa16a274abd05a (`engines/esp32sim/pin.json`, ledger). Third-party engine, built from source by `npm run esp32sim:fetch`. Its claims about S3 coverage are upstream's; we did not reproduce them.
+- esp32sim, https://github.com/mikroverk/esp32sim, MIT, pinned commit bb8300680daa7f399bcbca96957e4c064fcd459d (`engines/esp32sim/pin.json`, ledger). Third-party engine, built from source by `npm run esp32sim:fetch`. Its claims about S3 coverage are upstream's; we did not reproduce them.
 - Espressif esp-rom-elfs, https://github.com/espressif/esp-rom-elfs, Apache-2.0, release 20260528, archive and per-ELF SHA-256 pinned in `engines/esp32sim/pin.json` (ledger). Never committed. The desktop serves `esp32s3_rev0_rom.elf` only when its size and hash match that pin.
 
 ## Model
