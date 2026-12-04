@@ -12,7 +12,8 @@ import { createRequire } from 'node:module';
 const require_ = createRequire(import.meta.url);
 const sec = require_('../../desktop/security.cjs');
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
-const engine = path.resolve('desktop/vendor/esp32sim/esp32sim.wasm');
+// ESP32SIM_DEST moves the install: engineRequiredRuntime.test.ts points it at an empty folder to prove this file goes red without the engine (the gate scrubs it, scripts/gate-env.mjs)
+const engine = path.join(process.env.ESP32SIM_DEST || path.resolve('desktop/vendor/esp32sim'), 'esp32sim.wasm');
 
 // ESP32SIM_REQUIRED=1 (set by the gate): a missing Chrome or engine FAILS this file instead of skipping it. A developer's local run
 // without them still skips.

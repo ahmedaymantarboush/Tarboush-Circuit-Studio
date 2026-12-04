@@ -11,7 +11,8 @@ import { createRequire } from 'node:module';
 
 const require_ = createRequire(import.meta.url);
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
-const engine = path.resolve('desktop/vendor/esp32sim/esp32sim.wasm');
+// ESP32SIM_DEST moves the install: engineRequiredRuntime.test.ts points it at an empty folder to prove this file goes red without the engine (the gate scrubs it, scripts/gate-env.mjs)
+const engine = path.join(process.env.ESP32SIM_DEST || path.resolve('desktop/vendor/esp32sim'), 'esp32sim.wasm');
 
 describeEngine('esp32simCspProbe', !!chrome && fs.existsSync(engine), 'headless Chrome and the installed engine (desktop/vendor/esp32sim/esp32sim.wasm)', 'Install Google Chrome or Chromium and run: npm run esp32sim:fetch (docs/LOCAL-CI.md)')('CSP probe under real production headers (headless Chrome)', () => {
   it('every restriction is proven blocked, every control works, and nothing reaches the counted endpoints', async () => {
