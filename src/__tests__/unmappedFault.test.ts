@@ -5,6 +5,7 @@
 // because a line that fires on everything would pass the first test and tell the user nothing.
 // Gated on the pinned engine (with the fault ABI patch) and the fetched toolchain; skips loudly without them. Generic model.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -32,16 +33,7 @@ const hasFaultAbi = (() => {
   } catch { return false; }
 })();
 const ok = !!D && hasFaultAbi && fs.existsSync(jitPath) && fs.existsSync(path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109'));
-if (!ok) console.warn('[unmappedFault SKIPPED] needs the pinned engine built with patch 0002 (esp32sim_take_fault) and the fetched toolchain');
-// ESP32SIM_REQUIRED=1 (set by the gate): not being able to run is a FAILURE, not a quiet skip.
-if (!ok && process.env.ESP32SIM_REQUIRED === '1') {
-  describe('engine-required precondition', () => {
-    it('has the engine with patch 0002 (ESP32SIM_DIR) and the fetched toolchain', () => {
-      expect(ok, 'unmappedFault cannot run. Run: npm run esp32sim:fetch   and   node scripts/xtensa-toolchain.mjs   (an engine without patch 0002 also lands here: re-run the fetch; see docs/LOCAL-CI.md)').toBe(true);
-    });
-  });
-}
-const d = ok ? describe : describe.skip;
+const d = describeEngine('unmappedFault', ok, 'the pinned engine built with patch 0002 (esp32sim_take_fault) in ESP32SIM_DIR, desktop/vendor/esp32sim/jit.mjs and the fetched Xtensa toolchain', 'Run: npm run esp32sim:fetch and node scripts/xtensa-toolchain.mjs');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const WINDOW = 0x3c000000;
 

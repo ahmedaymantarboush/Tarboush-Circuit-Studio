@@ -11,10 +11,13 @@ macOS: use Terminal. Windows: use PowerShell or Git Bash. Commands are identical
 
 ## The gate needs the engine, Chrome and the toolchain
 
-`npm run gate` sets `ESP32SIM_REQUIRED=1`. Two test files then FAIL, instead of skipping, when something they need is missing:
-`esp32simBrowserCsp` (headless Chrome and the installed engine) and `unmappedFault` (the installed engine and the Xtensa toolchain).
-A test that skips quietly still counts as passed, which is how a broken browser test went unseen. Do not add a skip to make the gate
-pass: install what is missing. Copy-paste, from the repo folder:
+`npm run gate` sets `ESP32SIM_REQUIRED=1`. Every engine-required test file then FAILS, instead of skipping, when something it needs
+is missing: a skipped test still counts as passed, which is how a gate reported green on 2026-12-04 with the engine tests skipped
+(ledger `gate-quiet-skips-ignore-esp32sim-required`). Those files gate themselves through `describeEngine()` / `requireEngine()` in
+`src/__tests__/helpers/engineRequired.ts`, and the only two that may skip under the gate are on the allowlist in that file, each with
+its reason (`esp32simDebugOldWasm` needs a kept older engine module, `electronFuses` needs the installed desktop dependencies); a test
+fails if an entry loses its reason or its dependency turns up. Do not add a skip to make the gate pass: install what is missing.
+Copy-paste, from the repo folder:
 
 ```
 npm run esp32sim:fetch               # builds and installs the pinned engine into desktop/vendor/esp32sim (needs git and rustup with wasm32-unknown-unknown)
@@ -24,11 +27,20 @@ node scripts/xtensa-toolchain.mjs    # downloads and verifies the Xtensa toolcha
 **The gate needs a Rust toolchain on every machine that runs it.** `npm run esp32sim:fetch` builds the pinned engine from its pinned source and
 patches (cargo, the `wasm32-unknown-unknown` target, git). A box without them cannot get a green gate; install rustup first
 (`rustup target add wasm32-unknown-unknown`). The engine is not committed to this repo (a standing rule), so there is no prebuilt copy to
-download. The build is deterministic from the pin, so two machines produce the same engine. The tradeoff row is
+download. `cargo` must be on `PATH` when the gate runs: rustup installs it in `~/.cargo/bin`, which a non-login shell, a script or a service does not have
+on `PATH`, and the engine part then fails with "cargo is not on PATH" even though it is installed (run `export PATH="$HOME/.cargo/bin:$PATH"` first; the
+error names the folder when it finds cargo there). The build is deterministic from the pin, so two machines produce the same engine. The tradeoff row is
 `gate-needs-rust-toolchain-for-engine` in docs/ledgers/known-gaps.json.
 
 Chrome: install Google Chrome or Chromium (the tests look for /usr/bin/google-chrome, /usr/bin/chromium or /usr/bin/chromium-browser).
-Only a Linux run of this has been verified. A normal local test run (`npm run test:unit`, no `ESP32SIM_REQUIRED`) still skips these two files without the engine.
+Only a Linux run of this has been verified. A normal local test run (`npm run test:unit`, no `ESP32SIM_REQUIRED`) still skips the
+engine-required files without the engine, and says so with the reason.
+
+The unit parts do not read `ESP32SIM_DIR` from your shell. Before they run, the gate builds `.cache/esp32sim-fixture` out of what
+`npm run esp32sim:fetch` installed (`desktop/vendor/esp32sim` and the `.cache/esp32sim-src` checkout it built from) and exports it as
+`ESP32SIM_DIR`, with `XTENSA_CACHE_DIR` resolved to the installed toolchain. The gate downloads nothing itself. If a piece is missing,
+or the install is not the pinned one, the gate stops with exit 2 and names the piece and the command that installs it
+(`node scripts/esp32sim-fixture.mjs --check` reports the same thing without writing).
 
 ## Before every commit or PR
 
@@ -152,9 +164,11 @@ which should control its own clock instead of racing one. Ledger row:
 
 ## What the gate needs installed before it can be green for the right reason
 
-The engine-required tests (production-CSP activation, `esp32simClockRate`,
-`unmappedFault`) fail rather than skip when the gate sets `ESP32SIM_REQUIRED=1`,
-so a box without these is red no matter what the change is. Install once:
+Every engine-required test file (the `esp32sim*` engine tests, the PSRAM probes,
+`xtensaBlinkFirmware`, `unmappedFault`, `unmappedFaultClassic`, the production-CSP
+activation and probe) fails rather than skips when the gate sets
+`ESP32SIM_REQUIRED=1`, so a box without these is red no matter what the change is.
+Install once:
 
 1. `rustup` (stable, minimal profile is enough) and the wasm target:
    `rustup target add wasm32-unknown-unknown`.
@@ -165,6 +179,8 @@ so a box without these is red no matter what the change is. Install once:
 3. `node scripts/xtensa-toolchain.mjs` - installs the Xtensa toolchain
    (`esp-16.2.0_20261109` at the time of writing, about 581 MB expanded, cached
    under `~/.cache/tars-toolchain`). Without it the toolchain preconditions fail.
+   The gate exports the directory it finds as `XTENSA_CACHE_DIR`; a repo-local
+   `.cache/tars-toolchain` is used when it exists, so a checkout can carry its own.
 
 After a pin change, re-run step 2 (and step 3 if the toolchain version moved)
 before trusting a green gate. A missing engine or toolchain shows up as a

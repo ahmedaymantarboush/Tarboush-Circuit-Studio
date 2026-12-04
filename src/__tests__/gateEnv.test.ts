@@ -12,8 +12,9 @@ const script = (u: string) => `import { scrubGateEnv } from ${JSON.stringify(u)}
 describe('the real gate cannot be redirected by an inherited TARBOUSH_REPO_ROOT', () => {
   it('scrubGateEnv removes the override, nothing else', async () => {
     const { scrubGateEnv } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts/gate-env.mjs'));
-    const env: Record<string, string> = { TARBOUSH_REPO_ROOT: '/tmp/x', PATH: '/bin', HOME: '/h' };
-    scrubGateEnv(env); expect(env).toEqual({ PATH: '/bin', HOME: '/h' });
+    const env: Record<string, string> = { TARBOUSH_REPO_ROOT: '/tmp/x', ESP32SIM_DEST: '/tmp/d', ESP32SIM_SRC: '/tmp/s', ESP32SIM_DIR: '/keep', PATH: '/bin', HOME: '/h' };
+    // the engine install and checkout the fixture is built from cannot be redirected either; ESP32SIM_DIR is set by the gate itself after the scrub
+    scrubGateEnv(env); expect(env).toEqual({ ESP32SIM_DIR: '/keep', PATH: '/bin', HOME: '/h' });
   });
   it('with the variable set to a tree that would fail lint, the gate-style run still checks the REAL tree', () => {
     fake = emptyRoot(); fs.mkdirSync(path.join(fake, 'spikes'), { recursive: true });

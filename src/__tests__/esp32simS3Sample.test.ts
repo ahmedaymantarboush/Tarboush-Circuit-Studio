@@ -4,6 +4,7 @@
 // Needs ESP32SIM_DIR (pinned esp32sim checkout with its ROM ELFs and fixtures) and the gitignored jit.mjs copy; otherwise SKIPPED LOUDLY.
 // The ROM ELFs and images are read from that checkout and never committed. Linux only; Windows and macOS are UNVERIFIED.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -20,8 +21,7 @@ const ROM = 'web/wasm/fw/esp32s3_rev0_rom.elf';
 const ROM_SHA = 'c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd';
 const need = ['web/wasm/esp32sim.wasm', 'web/wasm/fw/esp32s3_rev0_rom.elf', ...Object.keys(PIN).map((f) => FW + f)];
 const ok = !!D && need.every((f) => fs.existsSync(path.join(D, f))) && fs.existsSync(jitPath);
-if (!ok) console.warn('[esp32simS3Sample SKIPPED] set ESP32SIM_DIR to the pinned esp32sim checkout and install desktop/vendor/esp32sim/jit.mjs (npm run esp32sim:fetch)');
-const d = ok ? describe : describe.skip;
+const d = describeEngine('esp32simS3Sample', ok, 'the pinned engine checkout in ESP32SIM_DIR (web/wasm/esp32sim.wasm, the S3 ROM ELF and the three hello images) and desktop/vendor/esp32sim/jit.mjs', 'Run: npm run esp32sim:fetch');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 
 async function engine(board: string, flashMb: number) {

@@ -50,11 +50,17 @@ export interface AsyncEsp32RunnerOptions {
   readyTimeoutMs?: number;
   /** A worker that has not answered an advance by then is terminated (default 2 s for at most 100 ms of emulation). */
   advanceTimeoutMs?: number;
+  /** Budget while the engine is cold: until it has answered COLD_START_EMU_MS of emulated time. Defaults to {@link COLD_START_TIMEOUT_MS}, or to advanceTimeoutMs when that is set and this is not. */
+  coldStartTimeoutMs?: number;
   /** Serial monitor sink: each validated console chunk from the worker, in order. Optional; the counters run either way. */
   onSerialOut?: (text: string) => void;
   clock?: { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(id: unknown): void };
 }
 
+/** A cold engine pays a one-time cost (ROM boot plus JIT compile) inside the first advance that runs a full slice: about 2.6 s on one core for a real S3 image, where every later 100 ms advance took 30 to 600 ms. Until the engine has answered one full slice (COLD_START_EMU_MS of emulated time) an advance gets this budget, about five times the measured cost and under the 20 s ready budget. The first advance can be tiny (a few thousand cycles), so the cost is not always in advance number one. */
+export const COLD_START_TIMEOUT_MS = 15000;
+/** Emulated milliseconds the engine must have answered before the short budget applies: one full ADVANCE_MAX_MS slice. */
+export const COLD_START_EMU_MS = 100;
 const MAX_DRIVES = 64;
 const MAX_UART_EDGES = UART_EDGES_PER_FRAME_MAX; // a maximum advance at maximum baud fits; over it the worker is misbehaving
 const MAX_UART_EDGES_QUEUED = 1_000_000; // accumulated edges the app has not drained yet; excess drops into stats().uartEdgesDropped
@@ -86,6 +92,7 @@ export class AsyncEsp32Runner implements BoardRunner {
   private timer: unknown = null;
   private readonly clock: NonNullable<AsyncEsp32RunnerOptions['clock']>;
   private readonly advanceTimeoutMs: number;
+  private readonly coldStartTimeoutMs: number;
   private readonly onSerialOut?: (text: string) => void;
   private readonly uartTxPin?: number;
   private readonly uartBaud?: number;
@@ -105,6 +112,7 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.allowedKeys = new Set([...(o.outputPins ?? []), ...(o.inputPins ?? [])].map((p) => `${o.boardId}:GPIO${p}`));
     this.clock = o.clock ?? { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
     this.advanceTimeoutMs = o.advanceTimeoutMs ?? 2000;
+    this.coldStartTimeoutMs = o.coldStartTimeoutMs ?? o.advanceTimeoutMs ?? COLD_START_TIMEOUT_MS;
     this.onSerialOut = o.onSerialOut;
     if ((o.uartTxPin === undefined) !== (o.uartBaud === undefined)) throw new Error('AsyncEsp32Runner: the UART TX pin and baud must come together');
     this.uartTxPin = o.uartTxPin;
@@ -153,7 +161,8 @@ export class AsyncEsp32Runner implements BoardRunner {
     this.inFlight = true;
     this.sentMs = dtMs;
     this.s.messagesSent++;
-    this.arm(this.advanceTimeoutMs, 'The ESP32 worker is unresponsive');
+    const budget = this.s.emulatedMs < COLD_START_EMU_MS ? this.coldStartTimeoutMs : this.advanceTimeoutMs;
+    this.arm(budget, `The ESP32 worker is unresponsive: it did not answer an advance within ${budget} ms (stopped, or too slow on this host)`);
     this.port.postMessage({ cmd: 'advance', seq: ++this.seq, dtMs, volts });
   }
 

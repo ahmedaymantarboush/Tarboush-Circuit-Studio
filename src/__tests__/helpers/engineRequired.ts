@@ -1,0 +1,121 @@
+// The one place an engine-required test file asks what to do when it cannot run. Not being able to run is a FAILURE under the
+// gate (ESP32SIM_REQUIRED=1, set by scripts/gate.mjs) and a loud SKIP, with the missing piece and the remedy, otherwise.
+//
+//   const d = describeEngine('esp32simWasm', ok, 'the installed engine (desktop/vendor/esp32sim)', 'Run: npm run esp32sim:fetch');
+//   const t = itEngine('esp32simWorkerSide', ok, '...', '...');   // one test inside a suite that otherwise runs
+//
+// Why it exists: files gated themselves with `const d = ok ? describe : describe.skip`, which ignores the flag, so a gate run on a
+// machine with a missing or stale engine install reported green while those tests never ran (ledger row
+// gate-quiet-skips-ignore-esp32sim-required, observed 2026-12-04).
+//
+// The allowlist below is the only way an engine-required file may skip under the gate: one entry per file, each naming the
+// dependency that keeps it out and the reason the gate cannot provide it. engineRequired.test.ts fails on an entry without a
+// reason, an entry whose dependency is present (so the file would run and the entry is stale), a file that skips on the allowlist
+// without an entry, and an engine-required file that can skip without going through this helper.
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** True under the gate (scripts/gate.mjs sets it before any step) and in docs/LOCAL-CI.md's remedy. */
+export const ENGINE_REQUIRED = process.env.ESP32SIM_REQUIRED === '1';
+
+export type AllowedSkip = {
+  /** the test file's basename without .test.ts */
+  id: string;
+  /** the dependency that keeps the file out: an environment variable that must be set, or a path from the repo root */
+  requires: { kind: 'env' | 'path'; name: string };
+  /** why the gate cannot provide it. Short entries are refused. */
+  reason: string;
+  /** the known-gaps ledger row that records the coverage this skip costs; it must exist and stay open */
+  ledger: string;
+};
+
+export const ALLOWED_SKIPS: AllowedSkip[] = [
+  {
+    id: 'esp32simDebugOldWasm',
+    requires: { kind: 'env', name: 'ESP32SIM_OLD_WASM' },
+    ledger: 'gate-allowlist-debug-old-wasm-not-run',
+    reason: 'needs a kept copy of the older engine build (ESP32SIM_OLD_WASM) to prove the six debug exports are absent from it; the gate has exactly one engine build, the pin, and keeps no older module',
+  },
+  {
+    id: 'electronFuses',
+    requires: { kind: 'path', name: 'desktop/node_modules/@electron/fuses' },
+    ledger: 'gate-allowlist-electron-fuses-real-binary-not-run',
+    reason: 'the real-binary fuse cases flip a copy of the installed Electron executable, which needs desktop/node_modules (electron and @electron/fuses); the gate does not install the desktop dependencies, and scripts/check-fuses.mjs checks a packed build instead',
+  },
+];
+
+export type Decision = { label: string; run: boolean; warn: string | null; fail: string | null };
+
+/**
+ * What to do about a file whose dependencies are (or are not) there. Pure: no registration, no printing.
+ * @param missing what is absent, in prose (the piece the person has to fix)
+ * @param hint the remedy, usually the command that installs it
+ */
+export function engineDecision(label: string, ready: boolean, missing: string, hint: string, required = ENGINE_REQUIRED): Decision {
+  if (ready) return { label, run: true, warn: null, fail: null };
+  const why = `${missing}. ${hint}`;
+  if (!required) return { label, run: false, warn: `[${label} SKIPPED] ${why}`, fail: null };
+  return { label, run: false, warn: null, fail: `${label} cannot run: ${why}` };
+}
+
+type Registrar = { describe: any; it: any; expect: any };
+const registrar: Registrar = { describe, it, expect };
+
+/**
+ * Applies a decision: warns outside the gate, registers one failing test under it, and returns the describe to use (the real one
+ * when the file can run, describe.skip otherwise, so the rest of the file does not run against nothing).
+ */
+export function applyDecision(d: Decision, reg: Registrar = registrar): any {
+  if (d.warn) console.warn(d.warn);
+  if (d.fail) {
+    reg.describe(`${d.label}: engine-required precondition`, () => {
+      reg.it('has everything this file needs to run', () => {
+        reg.expect(false, d.fail).toBe(true);
+      });
+    });
+  }
+  return d.run ? reg.describe : reg.describe.skip;
+}
+
+/** `const d = describeEngine(label, ok, missing, hint)` then `d('suite', ...)`, as the files did with `ok ? describe : describe.skip`. */
+export function describeEngine(label: string, ready: boolean, missing: string, hint: string): typeof describe {
+  return applyDecision(engineDecision(label, ready, missing, hint)) as typeof describe;
+}
+
+/** `const t = itEngine(label, ok, missing, hint); t('a test', ...)`: the same for single tests inside a suite that otherwise runs. */
+export function itEngine(label: string, ready: boolean, missing: string, hint: string): typeof it {
+  const d = engineDecision(label, ready, missing, hint);
+  if (d.warn) console.warn(d.warn);
+  if (d.fail) applyDecision(d);
+  return (d.run ? it : it.skip) as unknown as typeof it;
+}
+
+const repoRoot = () => path.resolve(__dirname, '../../..');
+
+/** The allowlist entry for `id`, or a loud refusal: an engine-required file may not skip without one. */
+export function allowedSkip(id: string): AllowedSkip {
+  const e = ALLOWED_SKIPS.find((x) => x.id === id);
+  if (!e) {
+    throw new Error(`"${id}" may not skip quietly: add it to ALLOWED_SKIPS in src/__tests__/helpers/engineRequired.ts with the dependency that keeps it out and the reason, or gate it with describeEngine()/engineReady()`);
+  }
+  return e;
+}
+
+/** True when the dependency an allowlisted file names is present here, which makes its entry stale. */
+export function allowedSkipRequirementPresent(e: AllowedSkip, root = repoRoot()): boolean {
+  return e.requires.kind === 'env' ? !!process.env[e.requires.name] : fs.existsSync(path.join(root, e.requires.name));
+}
+
+/**
+ * For the two files on the allowlist: skips with the recorded reason while their dependency is absent, and runs when it is there
+ * (a developer who has the old module or the desktop dependencies gets the real test; engineRequired.test.ts fails the gate on
+ * the stale entry, so the list cannot quietly rot). `ready` is the file's own check when it is narrower than the entry's
+ * dependency (electronFuses needs Linux as well as the installed modules).
+ */
+export function describeAllowedSkip(id: string, ready?: boolean, root?: string): typeof describe {
+  const e = allowedSkip(id);
+  if (ready ?? allowedSkipRequirementPresent(e, root)) return describe;
+  console.warn(`[${id} SKIPPED - on the allowlist] ${e.reason}`);
+  return describe.skip as unknown as typeof describe;
+}

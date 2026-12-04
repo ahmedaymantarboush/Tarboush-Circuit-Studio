@@ -3,6 +3,7 @@
 // Needs ESP32SIM_DIR (pinned esp32sim checkout with its ROM ELFs and fixtures) and the gitignored jit.mjs copy; otherwise SKIPPED LOUDLY.
 // The ROM ELFs and images are read from that checkout and never committed. Linux only; Windows and macOS are UNVERIFIED.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
@@ -11,8 +12,7 @@ const D = process.env.ESP32SIM_DIR;
 const jitPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/jit.mjs');
 const need = ['web/wasm/esp32sim.wasm', 'web/wasm/fw/esp32s3_rev0_rom.elf', 'web/wasm/fw/esp32_rev300_rom.elf', 'hw/atech/flash-8M.bin', 'esp32/tests/fixtures/classic-camera/classic_camera.bin'];
 const ok = !!D && need.every((f) => fs.existsSync(path.join(D, f))) && fs.existsSync(jitPath);
-if (!ok) console.warn('[esp32simMergedBoot SKIPPED] set ESP32SIM_DIR to the pinned esp32sim checkout and install desktop/vendor/esp32sim/jit.mjs (npm run esp32sim:fetch)');
-const d = ok ? describe : describe.skip;
+const d = describeEngine('esp32simMergedBoot', ok, 'the pinned engine checkout in ESP32SIM_DIR (the engine, both ROM ELFs, hw/atech/flash-8M.bin and the classic-camera image) and desktop/vendor/esp32sim/jit.mjs', 'Run: npm run esp32sim:fetch');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 
 async function engine(board: string, flashMb: number) {

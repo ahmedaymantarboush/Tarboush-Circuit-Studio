@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { itEngine } from './helpers/engineRequired';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,12 +48,24 @@ describe('gate plan: the full gate and its parts', () => {
     const bogus = run(['nope'], { ...process.env });
     expect(bogus.status).toBe(1); expect(bogus.stderr).toMatch(/usage/);
   });
+  it('a missing cargo is reported as a PATH problem, and names ~/.cargo/bin when it is installed there (the false red the gate hit)', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cargo-home-'));
+    try {
+      const run = (h: string) => spawnSync(process.execPath, ['scripts/engine-cargo-test.mjs', 'esp32c3'], { cwd: realRoot, encoding: 'utf8', env: { ...process.env, PATH: '', HOME: h, ESP32SIM_DIR: realRoot } });
+      const absent = run(home);
+      expect(absent.status).toBe(1); expect(absent.stderr).toMatch(/PATH/); expect(absent.stderr).not.toMatch(/found in/);
+      fs.mkdirSync(path.join(home, '.cargo/bin'), { recursive: true }); fs.writeFileSync(path.join(home, '.cargo/bin/cargo'), '#!/bin/sh\n', { mode: 0o755 });
+      const there = run(home);
+      expect(there.status).toBe(1); expect(there.stderr).toMatch(/PATH/); expect(there.stderr).toContain(path.join(home, '.cargo/bin')); expect(there.stderr).toMatch(/export PATH=/);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
   it('an unknown part is refused with exit code 2 and runs nothing', () => {
     const r = spawnSync(process.execPath, ['scripts/gate.mjs', '--only=bogus'], { cwd: realRoot, encoding: 'utf8' });
     expect(r.status).toBe(2); expect(r.stderr).toMatch(/unknown gate part/i); expect(r.stdout).not.toContain('=== gate:');
   });
   describe('the engine script checks that tests ran, not only cargo\'s exit code', () => {
-    const engineDir = process.env.ESP32SIM_DIR || path.join(realRoot, '.cache/esp32sim-src');
+    // a real git checkout: the cargo shim runs inside one, and under the gate ESP32SIM_DIR is the fixture directory, which is symlinks
+    const engineDir = [process.env.ESP32SIM_DIR, path.join(realRoot, '.cache/esp32sim-src')].find((d) => !!d && fs.existsSync(path.join(d, '.git'))) ?? path.join(realRoot, '.cache/esp32sim-src');
     const have = fs.existsSync(path.join(engineDir, '.git'));
     const shim = (body: string) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cargo-shim-'));
@@ -60,7 +73,7 @@ describe('gate plan: the full gate and its parts', () => {
       return dir;
     };
     const runWith = (dir: string) => spawnSync(process.execPath, ['scripts/engine-cargo-test.mjs', 'esp32c3'], { cwd: realRoot, encoding: 'utf8', env: { ...process.env, ESP32SIM_DIR: engineDir, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
-    const t = it.skipIf(!have && !process.env.ESP32SIM_REQUIRED);
+    const t = itEngine('gatePlan (engine checkout for the cargo shim)', have, `the engine checkout at ${engineDir}`, 'Run: npm run esp32sim:fetch, or set ESP32SIM_DIR');
     t('a cargo that prints nothing and exits 0 fails', () => {
       const dir = shim('exit 0'); const r = runWith(dir); fs.rmSync(dir, { recursive: true, force: true });
       expect(r.status).toBe(1); expect(r.stderr).toMatch(/no "test result" line/);
@@ -135,7 +148,8 @@ describe('gate plan: the full gate and its parts', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-print-'));
     try {
       fs.mkdirSync(path.join(dir, 'scripts'));
-      for (const f of ['gate.mjs', 'gate-env.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+      for (const f of ['gate.mjs', 'gate-env.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+      fs.mkdirSync(path.join(dir, 'desktop')); fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(dir, 'desktop/esp32simRom.cjs'));
       // the stub takes PARTS from the real plan, so the printed list must follow the real plan; only the steps are replaced
       fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts/gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
       const r = spawnSync(process.execPath, ['scripts/gate.mjs', `--only=${PARTS[0]}`], { cwd: dir, encoding: 'utf8' });

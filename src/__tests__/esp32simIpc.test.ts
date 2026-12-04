@@ -117,7 +117,7 @@ describe('esp32sim desktop IPC', () => {
     const fifo = path.join(e.dir, 'esp32sim.wasm');
     fs.rmSync(fifo);
     const mk = spawnSync('mkfifo', [fifo]);
-    if (mk.status !== 0) return; // no mkfifo here (Windows): nothing to test
+    if (mk.status !== 0) return; // early-return-ok: no mkfifo on Windows, the case cannot be built there (Linux runs it)
     const code = `const {loadEngine}=require(${JSON.stringify(path.resolve(__dirname, '../../desktop/esp32simIpc.cjs'))});console.log(JSON.stringify(loadEngine(${JSON.stringify(e.dir)}).installed));`;
     const r = spawnSync(process.execPath, ['-e', code], { timeout: 5000, encoding: 'utf8' });
     expect(r.error).toBeUndefined();

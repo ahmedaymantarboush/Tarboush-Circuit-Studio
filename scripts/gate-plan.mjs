@@ -12,7 +12,13 @@ export const PARTS = ['static', 'unit-1', 'unit-2', 'engine'];
 export const ENGINE_CRATES = ['esp-periph', 'esp32s3', 'esp32c3', 'esp32'];
 const engineSteps = () => ENGINE_CRATES.map((c) => [`engine tests: ${c}`, node, ['scripts/engine-cargo-test.mjs', c]]);
 
-export function buildSteps({ fast = false, only } = {}) {
+/**
+ * @param engineEnv environment the unit steps get on top of process.env. The engine-required tests read the engine fixture
+ *   (ESP32SIM_DIR) and the Xtensa toolchain (XTENSA_CACHE_DIR) from it; gate.mjs builds and resolves both, so nothing here or in a
+ *   test falls back to a developer's own temp or home directory. The engine steps do not get it: they run cargo in the checkout
+ *   `esp32sim:fetch` left at .cache/esp32sim-src, which ESP32SIM_DIR would point away from.
+ */
+export function buildSteps({ fast = false, only, engineEnv } = {}) {
   const typecheck = ['typecheck', npx, ['tsc', '-b']];
   const checks = [
     ['lint', node, ['scripts/lint.mjs']],
@@ -22,10 +28,11 @@ export function buildSteps({ fast = false, only } = {}) {
   ];
   const golden = ['golden circuits', npx, ['vitest', 'run', 'src/__tests__/golden']];
   const build = fast ? [] : [['build', npx, ['vite', 'build']]];
-  if (only === undefined) return [typecheck, ...checks, ['unit tests', npx, UNIT], ...engineSteps(), golden, ...build];
+  const unit = ['unit tests', npx, UNIT, engineEnv];
+  if (only === undefined) return [typecheck, ...checks, unit, ...engineSteps(), golden, ...build];
   if (only === 'static') return [typecheck, ...checks, golden, ...build];
   if (only === 'engine') return engineSteps();
-  if (only === 'unit-1') return [['unit tests (shard 1 of 2)', npx, [...UNIT, '--shard=1/2']]];
-  if (only === 'unit-2') return [['unit tests (shard 2 of 2)', npx, [...UNIT, '--shard=2/2']]];
+  if (only === 'unit-1') return [['unit tests (shard 1 of 2)', npx, [...UNIT, '--shard=1/2'], engineEnv]];
+  if (only === 'unit-2') return [['unit tests (shard 2 of 2)', npx, [...UNIT, '--shard=2/2'], engineEnv]];
   throw new Error(`unknown gate part "${only}" (use one of: ${PARTS.join(', ')})`);
 }

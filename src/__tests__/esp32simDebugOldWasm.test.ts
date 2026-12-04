@@ -3,6 +3,7 @@
 // Needs ESP32SIM_OLD_WASM = path to a kept copy of that module, OUTSIDE the repo. Without it this SKIPS LOUDLY. A file whose sha-256
 // is not the pinned one FAILS (a wrong or newer module must not silently stand in for the old one).
 import { describe, expect, it } from 'vitest';
+import { describeAllowedSkip } from './helpers/engineRequired';
 import { readPinnedWasm } from './helpers/pinnedWasm';
 // @ts-expect-error plain mjs helper
 import { setMemoryMax } from '../../scripts/wasm-limits.mjs';
@@ -13,9 +14,8 @@ import { DEBUG_EXPORTS } from '../simulation/esp32sim/debugFeature';
 
 const PINNED_SHA256 = '96a9c525dfb01db3d7ecec6e36797bafadfa59a348e146b0887223a240077df6'; // esp32sim b27f72a + the local gpio patch, built wasm
 const path = process.env.ESP32SIM_OLD_WASM;
-if (!path) console.warn('SKIPPED LOUDLY: ESP32SIM_OLD_WASM is not set, so the old-wasm debug test did NOT run');
 
-describe.skipIf(!path)('old pinned wasm has no debug exports', () => {
+describeAllowedSkip('esp32simDebugOldWasm', !!path)('old pinned wasm has no debug exports', () => {
   it('a file that is not the pinned module is refused by the shared reader before any WebAssembly call', () => {
     expect(() => readPinnedWasm(path!, '0'.repeat(64))).toThrow(/sha-256 mismatch/);
     expect(readPinnedWasm(path!, PINNED_SHA256).length).toBeGreaterThan(1000);

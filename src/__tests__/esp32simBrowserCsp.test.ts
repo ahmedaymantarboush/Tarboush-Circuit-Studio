@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Real browser, production page CSP: activation must work without compiling wasm on the page. Skipped when Chrome is absent.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,20 +12,12 @@ import { createRequire } from 'node:module';
 const require_ = createRequire(import.meta.url);
 const sec = require_('../../desktop/security.cjs');
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
-const engine = path.resolve('desktop/vendor/esp32sim/esp32sim.wasm');
+// ESP32SIM_DEST moves the install: engineRequiredRuntime.test.ts points it at an empty folder to prove this file goes red without the engine (the gate scrubs it, scripts/gate-env.mjs)
+const engine = path.join(process.env.ESP32SIM_DEST || path.resolve('desktop/vendor/esp32sim'), 'esp32sim.wasm');
 
 // ESP32SIM_REQUIRED=1 (set by the gate): a missing Chrome or engine FAILS this file instead of skipping it. A developer's local run
 // without them still skips.
-const REQUIRED = process.env.ESP32SIM_REQUIRED === '1';
-if (REQUIRED) {
-  describe('engine-required precondition', () => {
-    it('has headless Chrome and the installed engine (npm run esp32sim:fetch)', () => {
-      expect(chrome, 'no Chrome found: the gate needs one to run the production-CSP activation test. Install Google Chrome or Chromium (see docs/LOCAL-CI.md).').toBeTruthy();
-      expect(fs.existsSync(engine), `no installed engine at ${engine}: run: npm run esp32sim:fetch (needs a Rust toolchain: rustup and the wasm32-unknown-unknown target; then node scripts/xtensa-toolchain.mjs for the toolchain; see docs/LOCAL-CI.md)`).toBe(true);
-    });
-  });
-}
-describe.skipIf(!chrome || !fs.existsSync(engine))('activation under the production page CSP (headless Chrome)', () => {
+describeEngine('esp32simBrowserCsp', !!chrome && fs.existsSync(engine), 'headless Chrome and the installed engine (desktop/vendor/esp32sim/esp32sim.wasm)', 'Install Google Chrome or Chromium and run: npm run esp32sim:fetch (docs/LOCAL-CI.md)')('activation under the production page CSP (headless Chrome)', () => {
   it('a valid engine activates, a bad one is refused, and the page itself cannot compile wasm', async () => {
     const { build } = await import('vite');
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'bcsp-'));

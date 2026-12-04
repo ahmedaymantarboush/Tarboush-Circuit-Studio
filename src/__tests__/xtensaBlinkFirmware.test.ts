@@ -4,6 +4,7 @@
 // image is built in the test and its bytes are asserted. Generic-model; Linux only, Windows and macOS UNVERIFIED.
 // Needs ESP32SIM_DIR (pinned engine + ROM ELF) and the installed toolchain (XTENSA_CACHE_DIR); otherwise SKIPPED LOUDLY.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBlink, BLINK_CHIPS, BLINK_PIN_ID, checkInstall, elfSegments, appImage } from '../../scripts/xtensa-blink.mjs';
@@ -16,8 +17,7 @@ const CACHE = process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/ro
 const TOOLCHAIN = path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109', 'xtensa-esp-elf', 'bin', 'xtensa-esp32s3-elf-gcc');
 const need = ['web/wasm/esp32sim.wasm', 'web/wasm/fw/esp32s3_rev0_rom.elf', 'web/wasm/fw/esp32_rev300_rom.elf'];
 const ok = !!D && need.every((f) => fs.existsSync(path.join(D, f))) && fs.existsSync(jitPath) && fs.existsSync(TOOLCHAIN);
-if (!ok) console.warn('[xtensaBlink SKIPPED] set ESP32SIM_DIR to the pinned engine checkout and XTENSA_CACHE_DIR to the fetched toolchain (scripts/xtensa-toolchain.mjs)');
-const d = ok ? describe : describe.skip;
+const d = describeEngine('xtensaBlinkFirmware', ok, 'the pinned engine checkout in ESP32SIM_DIR (the engine and both ROM ELFs), desktop/vendor/esp32sim/jit.mjs and the fetched Xtensa toolchain in XTENSA_CACHE_DIR', 'Run: npm run esp32sim:fetch and node scripts/xtensa-toolchain.mjs');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const PIN = 2;
 const HALF = 200_000;   // ccount ticks per half period in the test build; the committed firmware is built for 1 Hz on the S3
