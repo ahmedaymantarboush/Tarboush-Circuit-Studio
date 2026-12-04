@@ -2858,6 +2858,14 @@
       "allowedInRepo": false,
       "notes": "GCC/binutils for Xtensa, downloaded, verified and INVOKED as a separate process to compile firmware: never linked into our code, never vendored, never bundled and never shipped to a user. Fetched at build time by scripts/xtensa-toolchain.mjs into a cache outside the repo, extracted there, and run as a separate process. Pin: PINS['esp-16.2.0_20261109'] in scripts/xtensa-toolchain.mjs, sha256 ba3da4d9459bedc951793220bbb57cdaa21a5e9c6e3d292aaece7fda451c74b9, 169,923,417 bytes, written by us on 2026-12-03 after reproducing the bytes; the release-wide checksum file Espressif publishes for the same release is cross-checked against it, which is consistency with the publisher's own file and not a second independent source. Licence GPL-3.0 WITH the GCC runtime exception (COPYING3 in the archive), which covers the target libraries; a GPL tool stays out of any distributed artifact, and nothing under desktop build.files or extraResources, or in dist or release, may reference the cache or these files (scripts/external-tool-shipping.mjs enforces that in the gate). Rules, limits and the fetch's containment: docs/notes/xtensa-toolchain-fetch.md.",
       "authority": "His own words, paraphrased from his authenticated messages of 2 December 2026 at 06:09:59 and 06:10:48 EET, approving the toolchain download after being told plainly what had already been downloaded to our servers and saying downloads stay on our servers, never his machine. The verbatim wording stays in the audit record and is not committed here, because nobody has confirmed this repo is private. The basis is those words; this field points at them and does not stand in for them, and the class is not a general permission: every entry cites its own authority."
+    },
+    {
+      "name": "SIMCom SIM800 Hardware Design V1.09",
+      "url": "https://simcom.ee/documents/SIM800/SIM800_Hardware%20Design_V1.09.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04. Section 2.1: serial port 1200-460800 bps, autobauding supports 1200-115200 bps; AT+IPR=x sets a fixed baud saved to flash, and the RDY URC does not appear while autobauding is active (factory default). Used for the sim800l-gsm catalog Baud field and the autobauding range in uartRoute. Referenced not copied."
     }
   ]
 }
