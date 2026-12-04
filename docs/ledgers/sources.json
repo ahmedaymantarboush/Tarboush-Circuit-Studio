@@ -2866,6 +2866,14 @@
       "use": "datasheet",
       "allowedInRepo": false,
       "notes": "Opened 2026-12-04 to decide play (0x0D) with no track: sections 3.2 (command list), 3.3.3 (ACK), 3.3.4 (0x40 error frames). Referenced not copied; the model takes no figure from it beyond the frame format the tests already cite."
+    },
+    {
+      "name": "SIMCom SIM800 Hardware Design V1.09",
+      "url": "https://simcom.ee/documents/SIM800/SIM800_Hardware%20Design_V1.09.pdf",
+      "licence": "proprietary-own",
+      "use": "datasheet",
+      "allowedInRepo": false,
+      "notes": "Opened 2026-12-04. Section 2.1: serial port 1200-460800 bps, autobauding supports 1200-115200 bps; AT+IPR=x sets a fixed baud saved to flash, and the RDY URC does not appear while autobauding is active (factory default). Used for the sim800l-gsm catalog Baud field and the autobauding range in uartRoute. Referenced not copied."
     }
   ]
 }

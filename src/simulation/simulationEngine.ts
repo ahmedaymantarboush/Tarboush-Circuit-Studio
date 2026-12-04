@@ -13,7 +13,7 @@ import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
-import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds } from './esp32sim/uartRoute';
+import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds, uartPartBaudRange } from './esp32sim/uartRoute';
 import { uartPartFactory } from './esp32sim/uartPartRegistry';
 import { PwmPadTap, servoAngleFromPulse } from './esp32sim/pwmMeasure';
 import { dhtReading } from './sensorNoise';
@@ -686,7 +686,7 @@ export class SimulationEngine {
       // Record path (patch 0007): the engine decoded byte, pads and baud. Null = no hook, fall back to console edges.
       const records = runner.takeUartTxRecords?.() ?? null;
       if (records !== null) {
-        const routed = routeUartTxRecords(this.uartRouter, this.project, boardId, records, { partBauds: (id) => uartPartBauds(this.project, id, { components: this.customComponents }) });
+        const routed = routeUartTxRecords(this.uartRouter, this.project, boardId, records, { partBauds: (id) => uartPartBauds(this.project, id, { components: this.customComponents }), partBaudRange: (id) => uartPartBaudRange(this.project, id, { components: this.customComponents }) });
         const nb = (n: number) => `${n} byte${n === 1 ? '' : 's'}`;
         if (routed.noPad) this.uartNote(boardId, `${boardId}:nopad`, `${boardId} UART TX routed to no pin`, `The firmware transmitted ${nb(routed.noPad)} on a UART routed to no pin: no part can answer.`, routed.noPad);
         for (const m of routed.mismatches) this.uartNote(boardId, `${m.link.compId}:mismatch`, `${boardId} -> ${m.link.compKind} UART RX not delivered`, `Baud mismatch: the firmware sent at ${m.sent.join('/')} baud, ${m.link.compId} runs at ${m.expected.join('/')} baud: ${nb(m.count)} not delivered (a real UART would read garbage or framing errors).`, m.count);
