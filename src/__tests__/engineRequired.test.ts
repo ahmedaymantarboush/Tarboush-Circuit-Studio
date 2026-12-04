@@ -96,22 +96,22 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       for (const e of ALLOWED_SKIPS.filter((x) => x.requires.kind === 'path')) {
         const platform = e.needs?.platform ?? process.platform;
         said.length = 0;
-        expect(describeAllowedSkip(e.id, root, platform), `${e.id}: empty root must skip`).not.toBe(describe);
+        expect(describeAllowedSkip(e.id, root, platform, false), `${e.id}: empty root must skip`).not.toBe(describe);
         expect(said[0], `${e.id}: the skip is announced with its reason and what is missing`).toContain(e.reason);
         expect(said[0]).toContain(`dependency absent: ${e.requires.name}`);
         for (const rel of [e.requires.name, ...(e.needs?.paths ?? [])]) fs.mkdirSync(path.join(root, rel), { recursive: true });
         said.length = 0;
-        expect(describeAllowedSkip(e.id, root, platform), `${e.id}: everything present must RUN`).toBe(describe);
+        expect(describeAllowedSkip(e.id, root, platform, false), `${e.id}: everything present must RUN`).toBe(describe);
         expect(said, `${e.id}: running announces nothing`).toEqual([]);
         if (e.needs?.paths?.length) { // dependency present but the extra path missing: skip, and say the DEPENDENCY IS PRESENT, never "absent"
           fs.rmSync(path.join(root, e.needs.paths[0]), { recursive: true, force: true }); said.length = 0;
-          expect(describeAllowedSkip(e.id, root, platform), `${e.id}: a missing extra path must skip`).not.toBe(describe);
+          expect(describeAllowedSkip(e.id, root, platform, false), `${e.id}: a missing extra path must skip`).not.toBe(describe);
           expect(said[0]).toContain(e.needs.paths[0]); expect(said[0]).not.toContain('dependency absent');
         }
         if (e.needs?.platform) { // right files present, wrong platform: skip, naming the platform
           for (const rel of e.needs.paths ?? []) fs.mkdirSync(path.join(root, rel), { recursive: true });
           said.length = 0;
-          expect(describeAllowedSkip(e.id, root, e.needs.platform === 'linux' ? 'darwin' : 'linux'), `${e.id}: wrong platform must skip`).not.toBe(describe);
+          expect(describeAllowedSkip(e.id, root, e.needs.platform === 'linux' ? 'darwin' : 'linux', false), `${e.id}: wrong platform must skip`).not.toBe(describe);
           expect(said[0]).toContain(`needs platform ${e.needs.platform}`); expect(said[0]).not.toContain('dependency absent');
         }
       }
