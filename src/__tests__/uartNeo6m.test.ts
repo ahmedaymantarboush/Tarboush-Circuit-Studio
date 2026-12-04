@@ -64,7 +64,7 @@ describe('Neo6mModel', () => {
     expect(t === null || text(t.bytes).endsWith('\r\n')).toBe(true); expect(m.lost()).toBeGreaterThan(0);
   });
   it('ignores what the board sends (UBX/NMEA configuration is not modelled) and says so by counting it', () => {
-    const m = new Neo6mModel(ctx()); m.receive(Uint8Array.from([1, 2, 3]), 10, ctx()); expect(m.ignoredBytes()).toBe(3);
+    const m = new Neo6mModel(ctx()); m.receive(Uint8Array.from([1, 2, 3])); expect(m.ignoredBytes()).toBe(3);
   });
 });
 
