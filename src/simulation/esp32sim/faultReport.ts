@@ -7,7 +7,7 @@
 
 /** The engine's cause codes. 1 to 3 are bus faults, in the bus `Fault` order: unmapped, prohibited, misaligned. 4 to 6 are the
  *  PSRAM command model owning up to an answer that is the model's, not a part's: 4 a command it does not implement (a read
- *  gets 0xff), 5 an access outside the array, 6 a command used before any reset or mode-register write, 7 the classic ESP32
+ *  gets 0xff), 5 an access outside the array, 6 the first CPU access through a PSRAM cache window when no SPI1 command had reached the PSRAM chip (the address is a PSRAM byte offset), 7 the classic ESP32
  *  quad PSRAM adapter answering 0xff for a transaction it does not implement (the board keeps running), 8 a PSRAM command of the
  *  other chip family than the board's (psramMode): answered 0xff, the model's answer, and the board stops. */
 export const FAULT_CAUSES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -48,7 +48,7 @@ export function faultReason(cause: FaultCause): string {
     case 5: return 'the access is outside the PSRAM array; it is refused, and any bytes read past the end got 0xff, the model\'s answer and not a measurement. This is said once per direction: later ones are silent';
     case 7: return 'the classic ESP32 PSRAM adapter does not implement that transaction, so a read of it got 0xff, which is the model\'s answer and not a measurement of any part';
     case 8: return 'the PSRAM command belongs to the other chip type than this board\'s PSRAM (quad or octal), so the model answered 0xff, which is the model\'s answer and not a measurement of any part. The firmware\'s PSRAM driver does not match the board. This is said once per command: later identical answers are silent';
-    case 6: return 'PSRAM was used before any reset or mode-register write; the model answers anyway, and what a real part does then is not known. Each command is said once';
+    case 6: return 'the CPU used the PSRAM cache window before any SPI1 command reached the PSRAM chip. The real ESP-IDF driver initialises the chip inside esp_psram_init before it maps the window, so this firmware may not have initialised it (or something earlier did); the model answers anyway, and what a real part does then is not known. This is said once per run'
   }
 }
 
@@ -74,16 +74,14 @@ export function faultReasonAt(f: EngineFault): string {
 }
 
 /** The serial line: the address and the cause, then what happened to the board. Fixed words, no host data. */
-export function faultLine(f: EngineFault, opts: { brief?: boolean } = {}): string {
+export function faultLine(f: EngineFault, _opts: { brief?: boolean } = {}): string {
   const what = f.write ? 'wrote to' : 'read from';
   if (psramCause(f.cause)) {
     // For the PSRAM causes the address is a PSRAM offset (cause 5), or the command word (4, 6): not a CPU bus address.
     const dir = f.write ? 'write' : 'read';
-    const where = f.cause === 5 ? `PSRAM ${dir} at offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir})`;
+    const where = f.cause === 5 ? `PSRAM ${dir} at offset ${hex8(f.addr)}` : f.cause === 6 ? `PSRAM window access (${dir}) at offset ${hex8(f.addr)}` : `PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir})`;
     const end = faultStops(f.cause) ? 'the board stopped there.' : 'the board is still running.';
-    // The explanation of a repeating notice is said once (the caller passes brief after the first); the short form keeps the
-    // facts that differ: which command, which direction, and what happened to the board.
-    if (opts.brief && f.cause === 6) return `esp32sim: PSRAM command 0x${(f.addr >>> 0).toString(16)} (${dir}) before reset or mode-register write; ${end}\n`;
+    // Cause 6 is one notice per run (engine patch 0010), so every line is said in full; `brief` is accepted and ignored.
     return `esp32sim: ${where}: ${faultReason(f.cause)}; ${end}\n`;
   }
   const lead = f.cause === 1 && isCacheWindow(f.addr) ? 'cache error: ' : '';

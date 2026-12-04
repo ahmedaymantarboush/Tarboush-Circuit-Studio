@@ -49,10 +49,10 @@ const line = (t: string, tag: string) => (t.split('\n').find((l) => l.startsWith
 
 // What the model answers where it implements nothing, and what it says about it. 0xff is the MODEL'S answer there (the value an
 // undriven bus reads), a model choice and not a measurement of any part, and every place that returns it raises a notice (cause 4,
-// or 5 for an access outside the array) in the same breath. Cause 6 marks a command used before any reset or mode-register write.
+// or 5 for an access outside the array) in the same breath. Since slice 2 (engine patch 0010) cause 6 is no longer raised on this path: the real quad driver sends its data check before its reset, so it was a false alarm on correct firmware. Cause 6 is now one notice for a cache-window access with no SPI1 PSRAM traffic at all.
 // Linux, generic model; real silicon UNVERIFIED, and what a real part does for any of these is UNKNOWN.
 d('S3 PSRAM over the SPI1 command path: the model owns up to what it does not implement', () => {
-  it('8 MB: a driver that never resets or configures the part still gets bytes, and each use before reset says so (cause 6)', async () => {
+  it('8 MB: a driver that never resets or configures the part still gets bytes, and raises no cause 6 on this path (slice 2)', async () => {
     const t = await runProbe(8);
     console.log(`[measured, Linux] psramMb 8\n${t}\ncauses ${JSON.stringify(causes())}`);
     expect(line(t, 'kgd_009f'), 'the quad known-good-die answer, with the 8 MB density code').toBe('0d5d42');
@@ -60,10 +60,10 @@ d('S3 PSRAM over the SPI1 command path: the model owns up to what it does not im
     expect(line(t, 'rd_03'), 'written with 0x38, read with 0x03').toBe('44332211');
     expect(line(t, 'rd_0000')).toBe('88776655');
     expect(line(t, 'window_0x100'), 'the cache window reads what the command path wrote').toBe('44332211');
-    // the exact notice sequence: 4 unknown 0x9f9f, 6 for each distinct data command used before the reset (0x38, 0x03, 0x0b, 0xeb),
-    // 4 the doubled 0x0b0b, 6 for 0x8080, 0x0000, 0x02, then 5 the write at the array end, 4 the made-up 0x7e7e, 5 the read there.
-    // Nothing after the reset command raises a 6: the reset clears the flag, and a stuck flag would add 6s here.
-    expect(causes()).toEqual([4, 6, 6, 6, 6, 4, 6, 6, 6, 5, 4, 5]);
+    // the exact notice sequence: 4 unknown 0x9f9f, 4 the doubled 0x0b0b, then 5 the write at the array end, 4 the made-up 0x7e7e, 5 the read
+    // there. No 6 anywhere: the data commands before the reset are what a real quad driver sends, and the window read comes after SPI1
+    // traffic, so the window notice does not fire either (it used to be [4, 6, 6, 6, 6, 4, 6, 6, 6, 5, 4, 5]).
+    expect(causes()).toEqual([4, 4, 5, 4, 5]);
   }, 60_000);
 
   it('8 MB: an unknown command answers 0xff (the model\'s answer) and raises cause 4 for it', async () => {
@@ -115,11 +115,13 @@ d('S3 PSRAM over the SPI1 command path: the model owns up to what it does not im
 // PER-COMMAND GUARDS for the quad-PSRAM init commands (patch 0006). Each case sends ONE command sequence from firmware
 // (firmware/psram/spi-init-seq.c), then a quad write (0x38) and a quad read (0xEB) of the same word, and pins the exact notices
 // the engine queued: 4 = command not implemented (stops the board), 6 = data command used before any reset or mode write.
-// So a command that regresses to "unimplemented" shows a 4, and a command that stops counting as init shows the two 6s.
+// So a command that regresses to "unimplemented" shows a 4. Since slice 2 the init flag no longer drives any notice, so these cases pin
+// only that each command is ACCEPTED (no cause 4) and that the data written through the command path reads back; the old guard that a
+// command "counts as init" is gone with cause 6 on this path, and that loss is deliberate.
 // Each command is tested ALONE (not only as part of the whole sequence), because several of them set the flag and would hide
 // one another: 0x35 sets it, so a broken 0x66/0x99 pair cannot be told from the full sequence alone.
 const NOTHING: number[] = [];
-const BEFORE_INIT = [6, 6];   // 0x38 write and 0xEB read, each raising "used before reset or mode write" once
+const BEFORE_INIT: number[] = [];   // slice 2: the data commands before an init raise nothing any more (they were cause 6, a false alarm on the real driver)
 const CASES: Array<{ name: string; seq: number[]; causes: number[]; why: string }> = [
   { name: 'no init command at all (control)', seq: [], causes: BEFORE_INIT, why: 'the data commands alone say they ran before init' },
   { name: '0x66 reset-enable alone', seq: [0x66], causes: BEFORE_INIT, why: 'accepted (no 4), but enabling a reset is not a reset' },

@@ -212,20 +212,20 @@ class WEmuQueue extends WEmu {
   queue: Array<{ addr: number; write: boolean; cause: number }> = [];
   takeFault() { return (this.queue.shift() ?? null) as never; }
 }
-describe('a cause-6 notice in the worker: said in full once, then one short line per command, and the board keeps running', () => {
-  it('first line carries the explanation, later ones do not, and advance keeps running', async () => {
+describe('a cause-6 window notice in the worker: said in full once, the board keeps running', () => {
+  it('one notice is one full serial line and every advance still ran (cause 6 never stops the board)', async () => {
     const emu = new WEmuQueue();
-    emu.queue = [{ addr: 0x38, write: true, cause: 6 }, { addr: 0x3, write: false, cause: 6 }, { addr: 0xb, write: false, cause: 6 }];
+    emu.queue = [{ addr: 0x40, write: false, cause: 6 }];   // slice 2: one window notice per run; its address is a PSRAM offset
     const out: WorkerMsgOut[] = [];
     const h = createPinWorkerHandler({ createEmu: async () => emu });
     const post = (o: WorkerMsgOut) => out.push(o);
     await h({ cmd: 'init', board: 'esp32s3', boardId: 's3', app: new Uint8Array([9]), outputPins: [2], inputPins: [], vdd: 3.3 } as never, post);
     for (let i = 1; i <= 3; i += 1) await h({ cmd: 'advance', seq: i, dtMs: 1, volts: {} } as never, post);
     const lines = (out.filter((m) => m.t === 'serial') as Array<{ chunks: Array<{ data: string }> }>).map((m) => m.chunks[0].data);
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('PSRAM window access (read) at offset 0x00000040');
     expect(lines[0]).toContain('the model answers anyway');
-    expect(lines[1]).toBe('esp32sim: PSRAM command 0x3 (read) before reset or mode-register write; the board is still running.\n');
-    expect(lines[2]).not.toContain('the model answers anyway');
+    expect(lines[0]).toContain('the board is still running');
     expect(out.filter((m) => m.t === 'drives'), 'cause 6 does not stop the board: every advance still ran').toHaveLength(3);
   });
 });
