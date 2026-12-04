@@ -100,7 +100,7 @@ describe('the fault line', () => {
   });
   it('refuses a cause the engine does not define instead of wording it', () => {
     expect(checkFault({ addr: 0x1000, write: true, cause: 0 })).toBeNull();
-    expect(checkFault({ addr: 0x1000, write: true, cause: 8 })).toBeNull();
+    expect(checkFault({ addr: 0x1000, write: true, cause: 9 })).toBeNull();
     expect(checkFault({ addr: 0x1000, write: 'yes', cause: 1 })).toBeNull();
     expect(checkFault({ addr: -1, write: true, cause: 1 })).toBeNull();
     expect(checkFault(null)).toBeNull();

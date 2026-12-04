@@ -3298,6 +3298,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 16384,
     ramKb: 512,
     psramKb: 8192, // card: "PSRAM: 8 MB Octal SPI"
+    psramMode: 'octal', // the same card line states the chip type
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
@@ -3325,6 +3326,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 16384,
     ramKb: 512,
     psramKb: 8192, // card: "PSRAM: 8 MB Octal SPI"
+    psramMode: 'octal', // the same card line states the chip type
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 212,
@@ -3718,6 +3720,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 16384,
     ramKb: 512,
     psramKb: 8192, // card: "PSRAM: 8 MB (octal)"
+    psramMode: 'octal', // the same card line states the chip type
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 190,
