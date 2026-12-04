@@ -59,13 +59,32 @@ export function rawSkipProblems(name: string, src: string): string[] {
 }
 
 /**
- * describeAllowedSkip may appear in a test file only as its import and in the exact form describeAllowedSkip('<id>')( with a plain
- * quoted id: no flag, no variable, no alias, no spread, no property access. Comments are ignored. Returns the problems found.
+ * describeAllowedSkip may appear in a test file only as a plain import ({ describeAllowedSkip } with no alias and nothing renamed in
+ * that statement) and in the exact form describeAllowedSkip('<id>')( : no flag, no variable, no alias, no spread, no property access.
+ * Strings and comments are blanked with the same scanner as the skip forms (a // inside a string does not hide the rest of the line).
+ * That scanner does not know regex literals, so the raw source is cross-checked too: every mention on a line that is not a pure
+ * comment line must be an import or the exact form. Text scan, first layer only. Returns the problems found.
  */
 export function allowedSkipUseProblems(src: string): string[] {
-  const noImports = src.replace(/import\s*\{[^}]*\}\s*from\s*['"][^'"]+['"];?/g, '');
-  const code = noImports.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  const all = (code.match(/describeAllowedSkip/g) ?? []).length;
-  const exact = (code.match(/(?<![\w.$])describeAllowedSkip\('[A-Za-z0-9_]+'\)\(/g) ?? []).length;
-  return all === exact ? [] : [`describeAllowedSkip is used ${all - exact} time(s) other than as describeAllowedSkip('<id>')(`];
+  const problems: string[] = [];
+  const IMPORT = /import\b[^;]*?\bfrom\s*(['"])[^'"\n]*\1;?|import\s*(['"])[^'"\n]*\2;?/g;
+  const checkImports = (text: string) => {
+    for (const m of text.matchAll(IMPORT)) {
+      if (!/describeAllowedSkip/.test(m[0])) continue;
+      if (!/^import\s*\{[^}]*\}\s*from\b/.test(m[0]) || /\bas\b/.test(m[0]) || /\btype\b/.test(m[0])) problems.push(`an import of describeAllowedSkip with an alias or another binding: ${m[0].replace(/\s+/g, ' ').slice(0, 80)}`);
+    }
+  };
+  const blanked = code(src);
+  checkImports(src);
+  const noImports = blanked.replace(IMPORT, (m) => m.replace(/[^\n]/g, ' '));
+  const all = (noImports.match(/describeAllowedSkip/g) ?? []).length;
+  const exact = (noImports.match(/(?<![\w.$])describeAllowedSkip\((['"])\s+\1\)\(/g) ?? []).length;
+  if (all !== exact) problems.push(`describeAllowedSkip is used ${all - exact} time(s) other than as describeAllowedSkip('<id>')(`);
+  // raw cross-check (regex literals can fool the scanner above)
+  const rawNoImports = src.replace(IMPORT, (m) => m.replace(/[^\n]/g, ' '));
+  const rawLines = rawNoImports.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l));
+  const rawAll = rawLines.join('\n').match(/describeAllowedSkip/g)?.length ?? 0;
+  const rawExact = rawLines.join('\n').match(/(?<![\w.$])describeAllowedSkip\('[A-Za-z0-9_]+'\)\(/g)?.length ?? 0;
+  if (rawAll !== rawExact) problems.push(`describeAllowedSkip appears ${rawAll - rawExact} time(s) in the raw source other than as describeAllowedSkip('<id>')( (regex literals can hide it from the scanner)`);
+  return problems;
 }
