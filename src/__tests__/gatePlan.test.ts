@@ -48,6 +48,17 @@ describe('gate plan: the full gate and its parts', () => {
     const bogus = run(['nope'], { ...process.env });
     expect(bogus.status).toBe(1); expect(bogus.stderr).toMatch(/usage/);
   });
+  it('a missing cargo is reported as a PATH problem, and names ~/.cargo/bin when it is installed there (the false red the gate hit)', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cargo-home-'));
+    try {
+      const run = (h: string) => spawnSync(process.execPath, ['scripts/engine-cargo-test.mjs', 'esp32c3'], { cwd: realRoot, encoding: 'utf8', env: { ...process.env, PATH: '', HOME: h, ESP32SIM_DIR: realRoot } });
+      const absent = run(home);
+      expect(absent.status).toBe(1); expect(absent.stderr).toMatch(/PATH/); expect(absent.stderr).not.toMatch(/found in/);
+      fs.mkdirSync(path.join(home, '.cargo/bin'), { recursive: true }); fs.writeFileSync(path.join(home, '.cargo/bin/cargo'), '#!/bin/sh\n', { mode: 0o755 });
+      const there = run(home);
+      expect(there.status).toBe(1); expect(there.stderr).toMatch(/PATH/); expect(there.stderr).toContain(path.join(home, '.cargo/bin')); expect(there.stderr).toMatch(/export PATH=/);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
   it('an unknown part is refused with exit code 2 and runs nothing', () => {
     const r = spawnSync(process.execPath, ['scripts/gate.mjs', '--only=bogus'], { cwd: realRoot, encoding: 'utf8' });
     expect(r.status).toBe(2); expect(r.stderr).toMatch(/unknown gate part/i); expect(r.stdout).not.toContain('=== gate:');

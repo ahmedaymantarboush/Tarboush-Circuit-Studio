@@ -22,7 +22,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const engine = path.resolve(process.env.ESP32SIM_DIR || path.join(repo, '.cache/esp32sim-src'));
   if (!fs.existsSync(path.join(engine, '.git'))) fail(`no engine checkout at ${engine}. Run npm run esp32sim:fetch or set ESP32SIM_DIR (docs/LOCAL-CI.md).`);
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
-  if (probe.error || probe.status !== 0) fail('cargo is not available. The gate needs the Rust toolchain (rustup, wasm32-unknown-unknown, git); see docs/LOCAL-CI.md.');
+  if (probe.error || probe.status !== 0) {
+    // a rustup install puts cargo in ~/.cargo/bin, which a non-login shell (a gate launched from a script or a service) does not have on PATH
+    const home = path.join(process.env.HOME ?? '', '.cargo', 'bin');
+    const hint = process.env.HOME && fs.existsSync(path.join(home, 'cargo')) ? ` cargo IS installed: found in ${home}, which is not on PATH. Run: export PATH="${home}:$PATH" and run the gate again.` : '';
+    fail(`cargo is not on PATH.${hint} The gate needs the Rust toolchain (rustup, wasm32-unknown-unknown, git); see docs/LOCAL-CI.md.`);
+  }
   const pinText = fs.readFileSync(path.join(repo, 'engines/esp32sim/pin.json'), 'utf8');
   const pin = validatePin(JSON.parse(pinText));
   // a patch edited without updating its recorded sha256 must not be tested as if it were the pinned one

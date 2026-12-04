@@ -27,7 +27,9 @@ node scripts/xtensa-toolchain.mjs    # downloads and verifies the Xtensa toolcha
 **The gate needs a Rust toolchain on every machine that runs it.** `npm run esp32sim:fetch` builds the pinned engine from its pinned source and
 patches (cargo, the `wasm32-unknown-unknown` target, git). A box without them cannot get a green gate; install rustup first
 (`rustup target add wasm32-unknown-unknown`). The engine is not committed to this repo (a standing rule), so there is no prebuilt copy to
-download. The build is deterministic from the pin, so two machines produce the same engine. The tradeoff row is
+download. `cargo` must be on `PATH` when the gate runs: rustup installs it in `~/.cargo/bin`, which a non-login shell, a script or a service does not have
+on `PATH`, and the engine part then fails with "cargo is not on PATH" even though it is installed (run `export PATH="$HOME/.cargo/bin:$PATH"` first; the
+error names the folder when it finds cargo there). The build is deterministic from the pin, so two machines produce the same engine. The tradeoff row is
 `gate-needs-rust-toolchain-for-engine` in docs/ledgers/known-gaps.json.
 
 Chrome: install Google Chrome or Chromium (the tests look for /usr/bin/google-chrome, /usr/bin/chromium or /usr/bin/chromium-browser).
