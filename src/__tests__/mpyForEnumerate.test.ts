@@ -198,6 +198,9 @@ const CASES: Array<{ name: string; src: string; out: string[] }> = [
  }
 ];
 const LOUD: Record<string, string> = {
+ "float_whole_var": "k = 2.0\nfor i, v in enumerate([5, 6], k):\n    print(i, v)",
+ "float_whole_expr": "for i, v in enumerate([5, 6], 4.0 // 2):\n    print(i, v)",
+ "float_whole_empty_list": "xs = []\nk = 2.0\nfor i, v in enumerate(xs, k):\n    print(i, v)",
  "float_lit": "for i, v in enumerate([5, 6], 1.5):\n    print(i, v)",
  "float_var": "k = 1.5\nfor i, v in enumerate([5, 6], k):\n    print(i, v)",
  "float_expr": "k = 1\nfor i, v in enumerate([5, 6], k / 2):\n    print(i, v)",
