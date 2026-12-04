@@ -1,0 +1,47 @@
+# UART part interface (decisions for the part models)
+
+Status: design decision, no code. Owner: integration (lead). Sim writes the part models against this, MCU's engine
+side is docs/notes/esp32sim-bus-hook-abi.md. Reuses what exists: `src/simulation/esp32sim/uartRoute.ts`
+(`buildUartLinks`, `UartPadRouter`, `drainBoardPad`, the 64 KiB bounds) and `uartPad.ts` (`decodeUartEdges`).
+Windows, macOS and real hardware: UNVERIFIED.
+
+## 1. Byte handoff: the router calls a handler registered by compKind
+
+```ts
+interface UartPartContext { compId: string; boardId: string; refHz: number; baud: number; gpio: number }
+interface UartPartModel {
+  /** Called by the router in drain order with bytes the board sent, and the engine cycle (ref ticks) of the LAST byte. */
+  receive(bytes: Uint8Array, lastByteCycle: number, ctx: UartPartContext): void;
+  /** Called by the engine once per step AFTER receive. What the part wants to transmit now. Never called re-entrantly from receive. */
+  take(nowCycle: number, maxBytes: number): { bytes: Uint8Array; baud: number } | null;
+  /** Loss the part itself knows about (its own queue), shown next to the router's counts. */
+  lost(): number;
+}
+registerUartPart(compKind: string, make: (ctx: UartPartContext) => UartPartModel): void;
+```
+
+The router owns the call; a part never pulls an inbox. `UartInboxView` keeps filling as the debug view.
+Reply bytes are returned from `take`, not pushed from inside `receive`, so a part cannot loop back into the engine inside one drain.
+
+## 2. Transmit path: router send, not pad edges
+
+With the hook (MCU's `esp32sim_uart_rx_push(partTxGpio, partBaud, bytes)`) the part's bytes go to the engine, which frames them,
+delivers them to the UART whose rx pad matches and raises FRM_ERR on a baud mismatch (the honest answer of a wrong wire).
+`uartFrameEdges` is NOT used to feed the engine. Without the hook (an engine build that lacks it) parts are receive-only, as today;
+a part that cannot answer says so (no invented reply).
+
+## 3. Time base: engine cycles
+
+Records carry the engine cycle on the reference clock (240 MHz ticks, `refHz`). A part schedules its behaviour in engine time:
+a reply due `d` seconds after a request is sent when `nowCycle >= requestCycle + d * refHz`. Never the solver dt (0.02 s): that only
+decides how soon the next drain can deliver. Baud-accurate timing therefore holds at any sim speed.
+
+## 4. Cadence and backpressure: per engine step, never stall
+
+Stepping is once per runner step (chunks of at most MAX_CHUNK_MS = 20 ms of sim time), where `routeUartPads` already runs.
+Nothing stalls the engine. Every loss is counted and shown:
+- engine TX records: more than 65536 undrained records drops the oldest complete ones, counted (`esp32sim_uart_drops(0)`);
+- per-drain bound 64 KiB per link: the excess drops, `UartDelivery.dropped`;
+- part inbox 64 KiB: oldest drops first, `UartInboxView.overflow`;
+- reply path: `rx_push` short count leaves the rest in a 64 KiB per-part outbox; past it the newest drop and `lost()` counts them;
+- a part that has a nonzero loss must not word its output as a complete conversation (for example "N bytes lost" next to the log).
