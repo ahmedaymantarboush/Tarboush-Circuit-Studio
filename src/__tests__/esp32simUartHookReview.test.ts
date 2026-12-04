@@ -231,6 +231,7 @@ describe('G: the 256-pending cap gives up waiting, it does not claim the bytes w
     expect(details(e).some((d) => /not confirmed/i.test(d))).toBe(true);
     expect(details(e).some((d) => /no UART hook/.test(d))).toBe(false);
     // the cause is unknown (a slow worker also lands here): the line must not claim the worker stopped or went away
+    expect(details(e).filter((d) => /not confirmed/i.test(d)).length).toBeGreaterThan(0);
     expect(details(e).filter((d) => /not confirmed/i.test(d)).every((d) => !/went away|stopped|gone|crash/i.test(d))).toBe(true);
     (e as unknown as { simTimeMs: number }).simTimeMs += 1000;
     cbs[0](3);

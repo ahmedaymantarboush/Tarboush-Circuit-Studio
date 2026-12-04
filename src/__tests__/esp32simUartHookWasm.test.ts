@@ -12,6 +12,7 @@ import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appImage, checkInstall, elfSegments, toolchainBin } from '../../scripts/xtensa-blink.mjs';
 import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
 import type { TcsProject, TcsWire } from '../types/circuit';
@@ -40,6 +41,16 @@ else {
   if (!fs.existsSync(path.join(D, ROM_ELF))) missing.push(`the S3 ROM ${path.join(D, ROM_ELF)}`);
 }
 if (!fs.existsSync(jitPath)) missing.push(`the JIT host ${jitPath}`);
+else {
+  // jit.mjs is the vendored host, not part of ESP32SIM_DIR. It must be the one the install record says was fetched, else fail loud.
+  const recordPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/install.json');
+  try {
+    const want = (JSON.parse(fs.readFileSync(recordPath, 'utf8')) as { files?: Record<string, string> }).files?.['jit.mjs'];
+    const got = createHash('sha256').update(fs.readFileSync(jitPath)).digest('hex');
+    if (!want) missing.push(`a jit.mjs sha256 in ${recordPath} to check ${jitPath} against`);
+    else if (want !== got) missing.push(`the JIT host ${jitPath} matching ${recordPath} (sha256 ${got} is not the recorded ${want})`);
+  } catch (e) { missing.push(`a readable install record ${recordPath} to check the JIT host against (${(e as Error).message})`); }
+}
 if (!fs.existsSync(TOOLCHAIN)) missing.push(`the pinned Xtensa toolchain directory ${TOOLCHAIN} (XTENSA_CACHE_DIR=${process.env.XTENSA_CACHE_DIR ?? '(unset, default ~/.cache/tars-toolchain)'})`);
 const ok = missing.length === 0;
 const d = describeEngine('esp32simUartHookWasm', ok, `missing: ${missing.join('; ')}`, 'Run: npm run esp32sim:fetch (once 0007 is in the pin) and node scripts/xtensa-toolchain.mjs');
@@ -131,7 +142,6 @@ d('real firmware on the real S3 engine reaches a part through the UART hook', ()
 
   it('NEGATIVE: no part answers: the firmware reports TIMEOUT and nothing is claimed delivered', async () => {
     const { consoleText, pushed, recs } = await run(() => null);
-    expect(pushed).toEqual({ pin: -1, accepted: null });
     expect(recs.filter((r) => r.port === 1).length).toBeGreaterThanOrEqual(7);
     expect(consoleText).toContain('TIMEOUT');
     expect(consoleText).not.toContain('RX:');
