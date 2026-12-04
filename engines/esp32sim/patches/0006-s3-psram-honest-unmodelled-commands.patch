@@ -1,5 +1,5 @@
 diff --git a/esp-periph/src/spi_mem.rs b/esp-periph/src/spi_mem.rs
-index f64b8c8..785dc75 100644
+index f64b8c8a..785dc759 100644
 --- a/esp-periph/src/spi_mem.rs
 +++ b/esp-periph/src/spi_mem.rs
 @@ -47,6 +47,16 @@ pub struct SpiMem {
@@ -208,7 +208,7 @@ index f64b8c8..785dc75 100644
  
      #[test]
 diff --git a/esp32/src/bus.rs b/esp32/src/bus.rs
-index 7614efe..b584a03 100644
+index 3f13c354..5c6bc507 100644
 --- a/esp32/src/bus.rs
 +++ b/esp32/src/bus.rs
 @@ -63,6 +63,8 @@ pub struct SocBus {
@@ -220,7 +220,7 @@ index 7614efe..b584a03 100644
      pub irq_dirty: bool,
      pub gpio_events: Option<Vec<(u64, u8, bool)>>,
      pub debug: esp_soc::DebugFlags,
-@@ -94,6 +96,7 @@ impl SocBus {
+@@ -110,6 +112,7 @@ impl SocBus {
              cycles: 0,
              last_fault: None,
              last_fault_kind: None,
@@ -228,7 +228,7 @@ index 7614efe..b584a03 100644
              irq_dirty: true,
              gpio_events: None,
              debug: Default::default(),
-@@ -388,6 +391,7 @@ impl SocBus {
+@@ -420,6 +423,7 @@ impl SocBus {
      fn run_spi(&mut self) {
          self.periph.spi_exec = false;
          self.periph.spi1.0.execute(&mut self.flash, &mut self.psram);
@@ -237,7 +237,7 @@ index 7614efe..b584a03 100644
              if memory == esp_periph::DirtyMem::Flash { self.flash_written(off, len); }
          }
 diff --git a/esp32/src/psram_spi_tests.rs b/esp32/src/psram_spi_tests.rs
-index 05524cb..4533c6c 100644
+index 05524cb4..4533c6cf 100644
 --- a/esp32/src/psram_spi_tests.rs
 +++ b/esp32/src/psram_spi_tests.rs
 @@ -238,3 +238,19 @@ fn psram_spi_phase_lengths_and_payload_modes() {
@@ -261,7 +261,7 @@ index 05524cb..4533c6c 100644
 +    assert!(r.spi.0.notices.iter().all(|n| n.2 == 7), "classic raises only cause 7");
 +}
 diff --git a/esp32/src/psram_tests.rs b/esp32/src/psram_tests.rs
-index 7fb30d4..95893e3 100644
+index 7fb30d41..95893e39 100644
 --- a/esp32/src/psram_tests.rs
 +++ b/esp32/src/psram_tests.rs
 @@ -19,7 +19,13 @@ fn sram_miss_dispatch_preserves_window_and_absent_faults() {
@@ -280,10 +280,10 @@ index 7fb30d4..95893e3 100644
          assert_eq!(b.last_fault, Some((a, false)));
      }
 diff --git a/esp32/src/soc.rs b/esp32/src/soc.rs
-index 5b833f7..7c7d0b3 100644
+index 37d0fa4d..a1ae21c6 100644
 --- a/esp32/src/soc.rs
 +++ b/esp32/src/soc.rs
-@@ -190,6 +190,7 @@ impl esp_soc::SocBus for SocBus {
+@@ -201,6 +201,7 @@ impl esp_soc::SocBus for SocBus {
      fn take_fault(&mut self) -> Option<(u32, bool, u8)> {
          match (self.last_fault.take(), self.last_fault_kind.take()) {
              (Some((addr, write)), Some(kind)) => Some((addr, write, match kind { emu_core::Fault::Unmapped => 1, emu_core::Fault::Prohibited => 2, emu_core::Fault::Misaligned => 3 })),
@@ -292,7 +292,7 @@ index 5b833f7..7c7d0b3 100644
          }
      }
 diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
-index b5bd7e6..5fc451d 100644
+index 4fdb4d86..3ad98520 100644
 --- a/esp32s3/src/bus.rs
 +++ b/esp32s3/src/bus.rs
 @@ -58,6 +58,8 @@ pub struct SocBus {
@@ -331,10 +331,10 @@ index b5bd7e6..5fc451d 100644
              }
          }
 diff --git a/esp32s3/src/soc.rs b/esp32s3/src/soc.rs
-index f7851b5..1fe56fa 100644
+index 60a0fbf2..ccf5503c 100644
 --- a/esp32s3/src/soc.rs
 +++ b/esp32s3/src/soc.rs
-@@ -218,6 +218,7 @@ impl esp_soc::SocBus for SocBus {
+@@ -220,6 +220,7 @@ impl esp_soc::SocBus for SocBus {
      fn take_fault(&mut self) -> Option<(u32, bool, u8)> {
          match (self.last_fault.take(), self.last_fault_kind.take()) {
              (Some((addr, write)), Some(kind)) => Some((addr, write, match kind { Fault::Unmapped => 1, Fault::Prohibited => 2, Fault::Misaligned => 3 })),

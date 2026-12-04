@@ -1,5 +1,5 @@
 diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
-index 950d9d5..b5bd7e6 100644
+index 8991d4da..4fdb4d86 100644
 --- a/esp32s3/src/bus.rs
 +++ b/esp32s3/src/bus.rs
 @@ -490,7 +490,7 @@ impl SocBus {

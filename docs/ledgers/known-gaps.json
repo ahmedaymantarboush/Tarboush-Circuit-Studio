@@ -1655,6 +1655,28 @@
       "evidence": "src/__tests__/esp32simS3RunnerBoot.test.ts",
       "nextStep": "Detect the declared-versus-board flash size mismatch when the image is loaded (header byte 3) and show a flash size mismatch notice in the Sim and dock views; then confirm what the real bootloader does with a smaller flash.",
       "added": "2026-12-04"
+    },
+    {
+      "id": "sim-uart-parts-no-catalog-baud-spec",
+      "area": "simulation",
+      "summary": "The SIM800L GSM modem, MAX485 RS-485 transceiver and DFPlayer Mini catalog entries carry no baud field, so the UART route has nothing to read a part's baud from and falls back to the 115200 console default (DEFAULT_CONSOLE_BAUD in src/simulation/esp32sim/uartRoute.ts). A part that really runs at another rate (SIM800L and DFPlayer commonly 9600) would be timed at the wrong rate. Linux, source read; Windows, macOS, real hardware UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "Sim",
+      "evidence": "src/catalog/componentCatalog.ts",
+      "nextStep": "Give the catalog entries a baud field from each part's datasheet (never invented), route it through uartRoute, and close this row only when the 115200 fallback is gone and a test shows the routed baud.",
+      "added": "2026-12-04"
+    },
+    {
+      "id": "esp32p4-hex-psram-mode-registers-test-fails",
+      "area": "mcu-emulation",
+      "summary": "esp32p4 lib test bus::tests::hex_psram_answers_its_mode_registers_and_shares_the_window fails, left 65535 right 3376 at esp32p4/src/bus.rs:800. Fails on upstream bb830068 + patches 0001-0006 without 0007 (measured on Linux, cargo test -p esp32p4 --lib). Not fixed, out of scope for the UART hook slice. Linux only; Windows, macOS UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "MCU",
+      "evidence": "engines/esp32sim/pin.json",
+      "nextStep": "Find why the hex PSRAM mode register read returns 0xFFFF where 0x0D30 is expected, then fix or correct the test, and say which.",
+      "added": "2026-12-04"
     }
   ]
 }

@@ -1,5 +1,5 @@
 diff --git a/emu-core/src/bus.rs b/emu-core/src/bus.rs
-index 6a370eb..79343ae 100644
+index 6a370ebd..79343ae3 100644
 --- a/emu-core/src/bus.rs
 +++ b/emu-core/src/bus.rs
 @@ -99,6 +99,11 @@ impl Default for FastCacheLine {
@@ -15,7 +15,7 @@ index 6a370eb..79343ae 100644
      fn read16(&mut self, addr: u32) -> Result<u16, Fault>;
      fn read32(&mut self, addr: u32) -> Result<u32, Fault>;
 diff --git a/esp32/src/bus.rs b/esp32/src/bus.rs
-index 1211f4c..7614efe 100644
+index f1df0fc6..3f13c354 100644
 --- a/esp32/src/bus.rs
 +++ b/esp32/src/bus.rs
 @@ -61,6 +61,8 @@ pub struct SocBus {
@@ -27,7 +27,7 @@ index 1211f4c..7614efe 100644
      pub irq_dirty: bool,
      pub gpio_events: Option<Vec<(u64, u8, bool)>>,
      pub debug: esp_soc::DebugFlags,
-@@ -91,6 +93,7 @@ impl SocBus {
+@@ -107,6 +109,7 @@ impl SocBus {
              board: Box::new(esp_soc::NoBoard),
              cycles: 0,
              last_fault: None,
@@ -35,7 +35,7 @@ index 1211f4c..7614efe 100644
              irq_dirty: true,
              gpio_events: None,
              debug: Default::default(),
-@@ -127,28 +130,34 @@ impl SocBus {
+@@ -144,28 +147,34 @@ impl SocBus {
              _ => self.store_miss(a, bytes),
          }
      }
@@ -79,7 +79,7 @@ index 1211f4c..7614efe 100644
      }
      // 256-byte decode pages. RTC FAST's data and instruction windows share backing bytes.
      fn version_page(addr: u32) -> usize {
-@@ -605,6 +614,7 @@ impl SocBus {
+@@ -637,6 +646,7 @@ impl SocBus {
  }
  
  impl Bus for SocBus {
@@ -87,7 +87,7 @@ index 1211f4c..7614efe 100644
      fn note_code_page(&mut self, _vidx: u32) {}
      fn read8(&mut self, a: u32) -> Result<u8, Fault> { self.load(a).map(u8::from_le_bytes) }
      fn read16(&mut self, a: u32) -> Result<u16, Fault> { self.load(a).map(u16::from_le_bytes) }
-@@ -636,7 +646,7 @@ impl Bus for SocBus {
+@@ -668,7 +678,7 @@ impl Bus for SocBus {
          self.periph.misc.cur_pc = pc;
      }
      fn block_break(&self) -> bool {
@@ -97,7 +97,7 @@ index 1211f4c..7614efe 100644
      fn tick(&mut self, cycles: u32) -> u32 {
          let half = u64::from(cycles) * self.periph.cpu_scale_half() + self.clock_half;
 diff --git a/esp32/src/psram.rs b/esp32/src/psram.rs
-index c3cc495..8521536 100644
+index c3cc495c..8521536a 100644
 --- a/esp32/src/psram.rs
 +++ b/esp32/src/psram.rs
 @@ -91,7 +91,7 @@ impl SocBus {
@@ -119,10 +119,10 @@ index c3cc495..8521536 100644
      }
      pub(crate) fn reset_psram(&mut self) {
 diff --git a/esp32/src/soc.rs b/esp32/src/soc.rs
-index 663ed7b..152666d 100644
+index 44220c8e..37d0fa4d 100644
 --- a/esp32/src/soc.rs
 +++ b/esp32/src/soc.rs
-@@ -186,6 +186,12 @@ impl esp_soc::SocBus for SocBus {
+@@ -198,6 +198,12 @@ impl esp_soc::SocBus for SocBus {
      fn reset_cause(&self) -> u32 {
          self.periph.rtc.0.reset_cause
      }
@@ -136,7 +136,7 @@ index 663ed7b..152666d 100644
          self.last_fault
      }
 diff --git a/esp32c3/src/bus.rs b/esp32c3/src/bus.rs
-index 1a7dc36..0dd5eef 100644
+index 64859d78..c7398b23 100644
 --- a/esp32c3/src/bus.rs
 +++ b/esp32c3/src/bus.rs
 @@ -105,6 +105,8 @@ pub struct SocBus {
@@ -217,10 +217,10 @@ index 1a7dc36..0dd5eef 100644
      }
      fn tick(&mut self, cycles: u32) -> u32 {
 diff --git a/esp32c3/src/soc.rs b/esp32c3/src/soc.rs
-index 354f279..f4848f0 100644
+index 67e4a169..1875b759 100644
 --- a/esp32c3/src/soc.rs
 +++ b/esp32c3/src/soc.rs
-@@ -181,6 +181,12 @@ impl esp_soc::SocBus for SocBus {
+@@ -184,6 +184,12 @@ impl esp_soc::SocBus for SocBus {
      fn sw_reset(&self) -> bool { self.periph.rtc.sw_reset }
      fn request_reset(&mut self, cause: u32) { self.periph.rtc.sw_reset = true; self.periph.rtc.reset_cause = cause; }
      fn reset_cause(&self) -> u32 { self.periph.rtc.reset_cause }
@@ -234,7 +234,7 @@ index 354f279..f4848f0 100644
      fn console_take(&mut self) -> [Vec<u8>; 4] { [std::mem::take(&mut self.periph.usb.tx_out), std::mem::take(&mut self.periph.uart[0].tx_out), std::mem::take(&mut self.periph.uart[1].tx_out), Vec::new()] }
      fn serial_input(&mut self, data: &[u8]) {
 diff --git a/xtensa-lx7/src/exec.rs b/xtensa-lx7/src/exec.rs
-index 78a629b..2855169 100644
+index 78a629bc..28551699 100644
 --- a/xtensa-lx7/src/exec.rs
 +++ b/xtensa-lx7/src/exec.rs
 @@ -30,6 +30,13 @@ impl Cpu {

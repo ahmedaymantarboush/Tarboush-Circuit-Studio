@@ -1,8 +1,8 @@
 diff --git a/esp-soc/src/soc.rs b/esp-soc/src/soc.rs
-index 30720ab..27f49fb 100644
+index 2e916cbe..9943ad4e 100644
 --- a/esp-soc/src/soc.rs
 +++ b/esp-soc/src/soc.rs
-@@ -195,6 +195,10 @@ pub trait SocBus: Bus {
+@@ -197,6 +197,10 @@ pub trait SocBus: Bus {
      fn request_reset(&mut self, cause: u32);
      fn reset_cause(&self) -> u32;
      fn last_fault(&self) -> Option<(u32, bool)>;
@@ -14,7 +14,7 @@ index 30720ab..27f49fb 100644
      fn console_take(&mut self) -> [Vec<u8>; 4];
      /// Bytes from the host into the USB-Serial/JTAG console.
 diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
-index a76bb98..950d9d5 100644
+index 8b9cd09b..8991d4da 100644
 --- a/esp32s3/src/bus.rs
 +++ b/esp32s3/src/bus.rs
 @@ -56,6 +56,8 @@ pub struct SocBus {
@@ -35,7 +35,7 @@ index a76bb98..950d9d5 100644
              spi2_timing: false, spi2_scheduled: None, spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
              tlb: vec![TlbEntry::EMPTY; TLB_SIZE], page_ver: Vec::new(), ver_base: [0; 7], flash_epoch: BUS_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32, code_blk: Vec::new(), tick_pending: 0, tick_budget: 0, defer_mmio: false, mmio_deferred: false, vq_violations: 0,
              approximate_cache: None, approximate_cache_pending: 0, approximate_cache_fast_internal: false, approximate_cache_inline: false,
-@@ -743,32 +745,39 @@ impl SocBus {
+@@ -742,32 +744,39 @@ impl SocBus {
      fn radio_narrow(addr: u32) -> bool {
          matches!(addr & !0xfff, 0x6000_5000 | 0x6000_6000 | 0x6001_d000) || (0x6001_cc00..0x6001_d000).contains(&addr)
      }
@@ -81,7 +81,7 @@ index a76bb98..950d9d5 100644
          }
      }
      fn write8_access<const CPU: bool>(&mut self, addr: u32, v: u8) -> Result<(), Fault> {
-@@ -782,10 +791,12 @@ impl SocBus {
+@@ -781,10 +790,12 @@ impl SocBus {
              self.periph_write(word, (old & !(0xff << shift)) | (u32::from(v) << shift));
              return Ok(());
          }
@@ -96,7 +96,7 @@ index a76bb98..950d9d5 100644
          }
      }
      fn write16_access<const CPU: bool>(&mut self, addr: u32, v: u16) -> Result<(), Fault> {
-@@ -795,22 +806,24 @@ impl SocBus {
+@@ -794,22 +805,24 @@ impl SocBus {
              self.periph_write(word, (old & !(0xffff << shift)) | (u32::from(v) << shift));
              return Ok(());
          }
@@ -125,7 +125,7 @@ index a76bb98..950d9d5 100644
          }
      }
  }
-@@ -835,7 +848,7 @@ impl Bus for SocBus {
+@@ -834,7 +847,7 @@ impl Bus for SocBus {
      fn write32(&mut self, addr: u32, v: u32) -> Result<(), Fault> { self.write32_access::<true>(addr, v) }
      fn write32_unpriced(&mut self, addr: u32, v: u32) -> Result<(), Fault> { self.write32_access::<false>(addr, v) }
      fn fetch(&mut self, pc: u32) -> Result<[u8; 4], Fault> {
@@ -135,7 +135,7 @@ index a76bb98..950d9d5 100644
          let b = self.buf(e.src as u8);
          if let Some(w) = b.get(o..o + 4) { return Ok(w.try_into().unwrap()); }
 diff --git a/esp32s3/src/soc.rs b/esp32s3/src/soc.rs
-index 879bbf6..f7851b5 100644
+index 440ff1d2..60a0fbf2 100644
 --- a/esp32s3/src/soc.rs
 +++ b/esp32s3/src/soc.rs
 @@ -1,6 +1,7 @@
@@ -146,7 +146,7 @@ index 879bbf6..f7851b5 100644
  use crate::periph::{self, NUM_SOURCES};
  use esp_periph::Misc;
  use esp_soc::{BoardModel, CoreState, Soc};
-@@ -214,6 +215,12 @@ impl esp_soc::SocBus for SocBus {
+@@ -216,6 +217,12 @@ impl esp_soc::SocBus for SocBus {
      fn request_reset(&mut self, cause: u32) { self.periph.rtc.sw_reset = true; self.periph.rtc.reset_cause = cause; }
      fn reset_cause(&self) -> u32 { self.periph.rtc.reset_cause }
      fn last_fault(&self) -> Option<(u32, bool)> { self.last_fault }
@@ -160,9 +160,10 @@ index 879bbf6..f7851b5 100644
          [std::mem::take(&mut self.periph.usb.tx_out), std::mem::take(&mut self.periph.uart[0].tx_out), std::mem::take(&mut self.periph.uart[1].tx_out), std::mem::take(&mut self.periph.uart[2].tx_out)]
      }
 diff --git a/wasm/src/lib.rs b/wasm/src/lib.rs
+index f7df3f25..16bf3165 100644
 --- a/wasm/src/lib.rs
 +++ b/wasm/src/lib.rs
-@@ -403,6 +403,29 @@
+@@ -403,6 +403,29 @@ pub unsafe extern "C" fn esp32sim_run(e: *mut Emu, cycles: u32, unix_ms: f64) ->
      e.m.run_slice(cycles)
  }
  

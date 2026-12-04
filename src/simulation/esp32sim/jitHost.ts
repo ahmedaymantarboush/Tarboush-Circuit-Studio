@@ -1,5 +1,5 @@
 // Vendored from esp32sim (https://github.com/joakimeriksson/esp32sim, MIT), file web/wasm/jit.mjs at the pinned commit
-// b27f72a06f2c162ac75c7ddb5daa16a274abd05a, sha-256 a759ae4a3d1ca6ddd91259ede39e34ebda45ff7ccb9c4ceeff0d1423f44ac294.
+// bb8300680daa7f399bcbca96957e4c064fcd459d (byte-identical at the previous pin b27f72a06f2c162ac75c7ddb5daa16a274abd05a), sha-256 a759ae4a3d1ca6ddd91259ede39e34ebda45ff7ccb9c4ceeff0d1423f44ac294.
 // MIT License, Copyright (c) 2026 Joakim Eriksson, Alice and Mattia Fiumara. Ported to TypeScript; behaviour is the same
 // (a parity test runs both when the engine is installed). Kept as reviewed source so the worker never executes JavaScript
 // that arrived over IPC.
