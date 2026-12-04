@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { engineReady } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createJitHost, jitBlockShapeError } from '../simulation/esp32sim/jitHost';
@@ -142,7 +143,7 @@ describe('vendored JIT host (same results as the pinned jit.mjs on valid blocks;
     });
   });
   const vendored = path.join(__dirname, '../../desktop/vendor/esp32sim/jit.mjs');
-  it.skipIf(!fs.existsSync(vendored))('parity: same slots and totals as the pinned jit.mjs; an invalid block counts as failed upstream and as rejected here', async () => {
+  it.skipIf(!engineReady('esp32simWorkerSide (vendored jit.mjs)', fs.existsSync(vendored), `${vendored} (desktop/vendor/esp32sim/jit.mjs)`, 'Run: npm run esp32sim:fetch'))('parity: same slots and totals as the pinned jit.mjs; an invalid block counts as failed upstream and as rejected here', async () => {
     const pinned = (await import(/* @vite-ignore */ vendored)).createJitHost;
     const run = (make: typeof createJitHost) => {
       const w = fakeExports(); const h = make(() => w);

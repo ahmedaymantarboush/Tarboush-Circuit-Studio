@@ -7,6 +7,7 @@
 // hardware UNVERIFIED.
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -21,8 +22,7 @@ const jitPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/jit.mjs')
 const CACHE = process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
 const REPO = path.resolve(__dirname, '../..');
 const ok = !!D && fs.existsSync(jitPath) && fs.existsSync(path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109'));
-if (!ok) console.warn('[unmappedFaultClassic SKIPPED] needs the pinned engine and the fetched toolchain');
-const d = ok ? describe : describe.skip;
+const d = describeEngine('unmappedFaultClassic', ok, 'the pinned engine checkout in ESP32SIM_DIR, desktop/vendor/esp32sim/jit.mjs and the fetched Xtensa toolchain in XTENSA_CACHE_DIR', 'Run: npm run esp32sim:fetch and node scripts/xtensa-toolchain.mjs');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const BAD = 0x20000000; // in no classic window: IROM/DROM/DRAM, the three RTC windows, the peripherals and flash are elsewhere
 

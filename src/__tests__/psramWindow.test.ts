@@ -3,6 +3,7 @@
 // written through the window comes back, and the same probe with no mapping does NOT get its value back. Gated on the
 // pinned engine and the fetched toolchain, and it skips loudly without them. Generic-model; Linux only.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -14,8 +15,7 @@ const jitPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/jit.mjs')
 const CACHE = process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
 const REPO = path.resolve(__dirname, '../..');
 const ok = !!D && fs.existsSync(path.join(D, 'web/wasm/esp32sim.wasm')) && fs.existsSync(jitPath) && fs.existsSync(path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109'));
-if (!ok) console.warn('[psramWindow SKIPPED] set ESP32SIM_DIR to the pinned engine checkout and XTENSA_CACHE_DIR to the fetched toolchain');
-const d = ok ? describe : describe.skip;
+const d = describeEngine('psramWindow', ok, 'the pinned engine checkout in ESP32SIM_DIR (web/wasm/esp32sim.wasm), desktop/vendor/esp32sim/jit.mjs and the fetched Xtensa toolchain in XTENSA_CACHE_DIR', 'Run: npm run esp32sim:fetch and node scripts/xtensa-toolchain.mjs');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const PIN = 2;
 const STORE_PIN = 4; // high once the store returned, so a trap on the store is visible

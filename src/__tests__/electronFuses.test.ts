@@ -2,6 +2,7 @@
 // executable and read its wire state back, so they fail on any difference. They are skipped when desktop/node_modules is not
 // installed (Electron is not a repo dependency of the web app). A packed build is checked by scripts/check-fuses.mjs.
 import { describe, expect, it } from 'vitest';
+import { describeAllowedSkip } from './helpers/engineRequired';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,11 +49,7 @@ describe('fuse table', () => {
   });
 });
 
-if (!haveElectron) {
-  // A silent skip would read as full coverage. Say what did not run and why.
-  console.warn('[electronFuses] REAL-BINARY CASE DID NOT RUN: needs Linux plus desktop/node_modules with the Electron binary (npm ci in desktop/) and @electron/fuses. Only the table and diff cases ran (4 of 5).');
-}
-describe.skipIf(!haveElectron)('real Electron binary (a copy)', () => {
+describeAllowedSkip('electronFuses', haveElectron)('real Electron binary (a copy)', () => {
   it('the stock binary differs from the table (so the check has something to catch), flipping makes it identical, and a re-flipped fuse is caught', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fuses-'));
     const copy = path.join(dir, 'electron');

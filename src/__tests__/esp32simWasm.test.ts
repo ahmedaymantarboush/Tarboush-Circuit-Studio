@@ -1,6 +1,7 @@
 // Runs the real esp32sim WebAssembly engine when it is installed (npm run esp32sim:fetch).
 // When it is not installed these tests are reported as SKIPPED with the reason: never silently green.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 // @ts-expect-error plain mjs helper
@@ -13,8 +14,7 @@ const root = path.resolve(__dirname, '../..');
 const pin = JSON.parse(fs.readFileSync(path.join(root, 'engines/esp32sim/pin.json'), 'utf8'));
 const dest = process.env.ESP32SIM_DEST || path.join(root, 'desktop/vendor/esp32sim');
 const st = installStatus(pin, dest);
-if (!st.installed) console.warn(`[esp32sim wasm tests SKIPPED] engine not installed: ${st.reason}. Run: npm run esp32sim:fetch`);
-const d = st.installed ? describe : describe.skip;
+const d = describeEngine('esp32simWasm', st.installed, `the installed engine (${st.reason})`, 'Run: npm run esp32sim:fetch');
 
 const load = async (board = 'esp32c3') => {
   const { createJitHost } = await import(path.join(dest, 'jit.mjs'));

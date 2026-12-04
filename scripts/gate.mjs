@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
+import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 // The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
@@ -25,11 +26,31 @@ let steps;
 try { steps = buildSteps({ fast, only }); } catch (e) { console.error(e.message); process.exit(2); }
 
 if (steps.length === 0) { console.error('gate: this selection has no steps, which would pass without running anything'); process.exit(2); }
+
+// The unit parts run the engine-required tests, which read the engine through ESP32SIM_DIR and compile firmware with the toolchain in
+// XTENSA_CACHE_DIR. Both are resolved here, from what `npm run esp32sim:fetch` and `node scripts/xtensa-toolchain.mjs` installed in
+// this checkout: the gate downloads nothing and falls back to no temp or home directory of its own. A missing piece stops the gate
+// with its name, instead of letting the tests skip and the gate report green (ledger gate-quiet-skips-ignore-esp32sim-required).
+if (steps.some(([name]) => name.startsWith('unit tests'))) {
+  let dir; const toolchain = toolchainDir();
+  try { dir = prepareFixture(); } catch (e) {
+    console.error(`gate: cannot prepare the engine fixture the unit tests read through ESP32SIM_DIR.\n  ${e.problems.join('\n  ')}`);
+    process.exit(2);
+  }
+  if (!toolchain) {
+    console.error('gate: the Xtensa toolchain is not installed, so the engine-required tests cannot compile firmware.\n  Run: node scripts/xtensa-toolchain.mjs   (docs/LOCAL-CI.md)');
+    process.exit(2);
+  }
+  const engineEnv = { ESP32SIM_DIR: dir, XTENSA_CACHE_DIR: toolchain };
+  console.log(`gate: engine fixture ${dir}\ngate: toolchain ${toolchain}`);
+  steps = buildSteps({ fast, only, engineEnv });
+}
+
 const results = [];
-for (const [name, cmd, args] of steps) {
+for (const [name, cmd, args, env] of steps) {
   console.log(`\n=== gate: ${name} ===`);
   const t0 = Date.now();
-  const r = spawnSync(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32' });
+  const r = spawnSync(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32', env: env ? { ...process.env, ...env } : process.env });
   results.push({ name, ok: r.status === 0, sec: ((Date.now() - t0) / 1000).toFixed(1) });
   // the engine crates all run even when one fails, so a red crate comes with the state of the other three; every other step stops the gate
   if (r.status !== 0 && !name.startsWith('engine tests: ')) break;

@@ -9,6 +9,7 @@
 // before the split, T4 pins the S3 so it stays out of this change.
 // Gated on the pinned engine and the fetched toolchain (ESP32SIM_REQUIRED=1 fails instead of skipping). Generic model, Linux.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBlink } from '../../scripts/xtensa-blink.mjs';
@@ -22,15 +23,7 @@ const TOOLCHAIN = path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109', 'xtensa-esp
 const wasmRel = D ? ['web/wasm/esp32sim.wasm', 'esp32sim.wasm'].find((r) => fs.existsSync(path.join(D, r))) : undefined;
 const romRel = D ? ['web/wasm/fw', 'roms'].map((r) => path.join(r, 'esp32_rev300_rom.elf')).find((r) => fs.existsSync(path.join(D, r))) : undefined;
 const ok = !!D && !!wasmRel && !!romRel && fs.existsSync(jitPath) && fs.existsSync(TOOLCHAIN);
-if (!ok) console.warn('[esp32simClockRate SKIPPED] needs the installed engine, the classic ROM and the toolchain');
-if (!ok && process.env.ESP32SIM_REQUIRED === '1') {
-  describe('engine-required precondition', () => {
-    it('has the engine, the classic ROM and the toolchain', () => {
-      expect(ok, 'esp32simClockRate cannot run. Run: npm run esp32sim:fetch (needs rustup and the wasm32-unknown-unknown target)   and   node scripts/xtensa-toolchain.mjs   (see docs/LOCAL-CI.md)').toBe(true);
-    });
-  });
-}
-const d = ok ? describe : describe.skip;
+const d = describeEngine('esp32simClockRate', ok, 'the installed engine (desktop/vendor/esp32sim/esp32sim.wasm), the classic ROM and the fetched Xtensa toolchain', 'Run: npm run esp32sim:fetch and node scripts/xtensa-toolchain.mjs');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 /** The fixed reference-tick rate of the engine's bus cycles. One named constant: nothing else in this file spells 240 MHz. */
 const REF_HZ = 240_000_000;

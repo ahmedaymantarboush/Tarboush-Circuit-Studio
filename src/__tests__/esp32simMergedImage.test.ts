@@ -2,6 +2,7 @@
 // Merged flash image validator (docs/notes/xtensa-s2-design.md 5.3): one failing sample per rule, passing samples, and the real
 // images from the pinned esp32sim checkout (skipped LOUDLY when ESP32SIM_DIR is not set).
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
@@ -127,8 +128,7 @@ const classicBl = rd('esp32/tests/fixtures/classic-camera/bootloader/bootloader.
 const classicPt = rd('esp32/tests/fixtures/classic-camera/partition_table/partition-table.bin');
 const classicApp = rd('esp32/tests/fixtures/classic-camera/classic_camera.bin');
 const s3Flash = rd('hw/atech/flash-8M.bin');
-if (!classicBl || !classicPt || !classicApp || !s3Flash) console.warn('[esp32simMergedImage real-image tests SKIPPED] set ESP32SIM_DIR to the pinned esp32sim checkout');
-const r = classicBl && classicPt && classicApp && s3Flash ? describe : describe.skip;
+const r = describeEngine('esp32simMergedImage real images', !!classicBl && !!classicPt && !!classicApp && !!s3Flash, 'the pinned engine checkout in ESP32SIM_DIR (the classic bootloader, partition table and app, and hw/atech/flash-8M.bin)', 'Run: npm run esp32sim:fetch');
 r('real images (chip ids and layout confirmed against third-party builds)', () => {
   it('classic: the real bootloader, partition table and app give chip id 0 and pass as a merged 4 MB image', () => {
     const img = new Uint8Array(4 * 1024 * 1024).fill(0xff);

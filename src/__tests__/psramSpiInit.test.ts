@@ -2,6 +2,7 @@
 // The S3 PSRAM command path over SPI1 (the commands a driver sends before it maps the cache window), measured. The probe
 // (firmware/psram/spi-init-probe.c) prints each step's result on UART0. Gated on the engine checkout and the toolchain.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -13,8 +14,7 @@ const jitPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/jit.mjs')
 const CACHE = process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
 const REPO = path.resolve(__dirname, '../..');
 const ok = !!D && fs.existsSync(path.join(D, 'web/wasm/esp32sim.wasm')) && fs.existsSync(jitPath) && fs.existsSync(path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109'));
-if (!ok) console.warn('[psramSpiInit SKIPPED] set ESP32SIM_DIR and XTENSA_CACHE_DIR');
-const d = ok ? describe : describe.skip;
+const d = describeEngine('psramSpiInit', ok, 'the pinned engine checkout in ESP32SIM_DIR (web/wasm/esp32sim.wasm), desktop/vendor/esp32sim/jit.mjs and the fetched Xtensa toolchain in XTENSA_CACHE_DIR', 'Run: npm run esp32sim:fetch and node scripts/xtensa-toolchain.mjs');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 
 function build(pastEnd?: number, seq?: number[]) {

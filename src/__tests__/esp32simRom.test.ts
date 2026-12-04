@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -425,8 +426,8 @@ describe('downloadArchive and the https transport', () => {
 // reason when it is not: never silently green.
 const fwDir = path.join(process.env.ESP32SIM_DIR || path.join(os.homedir(), 'spike', 'esp32sim'), 'web', 'wasm', 'fw');
 const haveRoms = Object.keys(pin.romElfs.files).every((n) => fs.existsSync(path.join(fwDir, n)));
-if (!haveRoms) console.warn(`[esp32sim real ROM test SKIPPED] pinned ROM ELFs not found in ${fwDir}`);
-(haveRoms ? describe : describe.skip)('the real pinned ROMs', () => {
+const realRoms = describeEngine('esp32sim real ROMs', haveRoms, `the pinned ROM ELFs in ${fwDir}`, 'Run: npm run esp32sim:fetch (the gate points ESP32SIM_DIR at the checkout it builds)');
+realRoms('the real pinned ROMs', () => {
   it('match the recorded size and SHA-256, pass the ELF check, and verify as user ROMs for their own chip only', () => {
     for (const [name, f] of Object.entries<any>(pin.romElfs.files)) {
       const b = fs.readFileSync(path.join(fwDir, name));

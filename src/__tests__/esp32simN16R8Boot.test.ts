@@ -3,6 +3,7 @@
 // worker message its row produces, and - gated on the pinned engine and the fetched toolchain - that the S3 blink really
 // boots through the mask ROM on a 16 MB / 8 MB engine, so the board is on the real engine and not the generic executor.
 import { describe, expect, it } from 'vitest';
+import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBlink } from '../../scripts/xtensa-blink.mjs';
@@ -16,8 +17,7 @@ const jitPath = path.resolve(__dirname, '../../desktop/vendor/esp32sim/jit.mjs')
 const CACHE = process.env.XTENSA_CACHE_DIR ?? path.join(process.env.HOME ?? '/root', '.cache', 'tars-toolchain');
 const ROM_ELF = 'web/wasm/fw/esp32s3_rev0_rom.elf';
 const ok = !!D && fs.existsSync(path.join(D, 'web/wasm/esp32sim.wasm')) && fs.existsSync(path.join(D, ROM_ELF)) && fs.existsSync(jitPath) && fs.existsSync(path.join(CACHE, 'xtensa-esp-elf-16.2.0_20261109'));
-if (!ok) console.warn('[n16r8 SKIPPED] set ESP32SIM_DIR to the pinned engine checkout and XTENSA_CACHE_DIR to the fetched toolchain');
-const d = ok ? describe : describe.skip;
+const d = describeEngine('esp32simN16R8Boot', ok, 'the pinned engine checkout in ESP32SIM_DIR (the engine and the S3 ROM ELF), desktop/vendor/esp32sim/jit.mjs and the fetched Xtensa toolchain in XTENSA_CACHE_DIR', 'Run: npm run esp32sim:fetch and node scripts/xtensa-toolchain.mjs');
 const rd = (f: string) => new Uint8Array(fs.readFileSync(path.join(D!, f)));
 const PIN = 2;
 const HALF = 200_000;
