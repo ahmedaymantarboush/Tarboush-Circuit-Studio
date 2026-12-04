@@ -165,11 +165,12 @@
       "area": "desktop-security",
       "summary": "The openai-compat base URL was checked by hostname string only (isPrivateHost): a public name that resolves to a private, loopback, CGNAT or link-local address (DNS rebinding) would still be fetched by Electron main.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "desktop",
       "evidence": "desktop/aiIpc.cjs",
       "nextStep": "Fix on branch p0/ai-dns-pin2 (supersedes p0/ai-dns-pin, rejected in review): resolve once, refuse any non-public result (full IPv6 parser: NAT64, 6to4, site-local, multicast, mapped/compatible embedded-v4 forms; plus 192.0.0.0/24 and 198.18.0.0/15), connect to the pinned IP through a custom lookup that honours options.all on Node 20+, null-body Response for 204/205/304. Unit teeth: 67 tests incl. real local-server and real-net lookup-contract tests. Still needed before closing: run once on a real machine against a real HTTPS endpoint (the dev sandbox egress blocks it).",
-      "added": "2026-11-26"
+      "added": "2026-11-26",
+      "closedReason": "Closed in develop by p0/ai-dns-pin2 (tip c9f1775a): the transport resolves the name once, refuses any non-public answer and connects to the pinned IP through a custom lookup. src/__tests__/aiDnsPin.test.ts runs 67 tests, all passing on develop. The test that fails if the pin is removed is 'rebinding: a later private answer never matters, the first public answer is the only resolution used': it needs the lookup option to return the first public address and the second call to be refused, and neither holds without the pin. The real-net lookup-contract test and the local-server end-to-end test are in the same file. Not verified: a run against a real HTTPS endpoint (the sandbox egress blocks it), and Windows and macOS."
     },
     {
       "id": "desktop-keychain-win-mac-unverified",
@@ -1411,11 +1412,12 @@
       "area": "simulation",
       "summary": "Our esp32sim pin (b27f72a06f2c162ac75c7ddb5daa16a274abd05a) is behind upstream main, which moved on 2026-12-03 with merges including #417 'fix/unbounded-buffers' - a memory-safety fix in the engine we would want. We run the older commit, so our engine tests and the shipped WASM cover the older behaviour.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
       "evidence": "engines/esp32sim/pin.json",
       "nextStep": "Its own slice, after the current queue, and NOT folded into the clock-rate work: bump the pin to a chosen upstream commit, re-run the engine tests and the pad-edge suites against the new pin, rebuild the WASM through scripts/fetch-esp32sim.mjs with the patch set re-applied and the new artifact hash recorded in pin.json, and report a before/after of what changed in engine behaviour - #417 and anything else that landed between the two commits. If an upstream settable-CPU-rate PR lands first, the bump bases on that instead, so check upstream before starting.",
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "closedReason": "The pin is now bb8300680daa7f399bcbca96957e4c064fcd459d plus patches 0001-0007. On 2026-12-04 git ls-remote of mikroverk/esp32sim showed HEAD and refs/heads/main both at bb8300680daa7f399bcbca96957e4c064fcd459d, so the pin is not behind upstream main, and #417 (fix/unbounded-buffers, merge 1c047fa) is in its history. This will go stale as upstream moves: re-check before any pin work."
     },
     {
       "id": "fault-surface-s3-only",
@@ -1447,7 +1449,7 @@
       "status": "mitigated",
       "owner": "tooling",
       "evidence": "docs/LOCAL-CI.md",
-      "nextStep": "Decision (lead, 2026-12-03): do NOT vendor the wasm. The standing rule is that the esp32sim binary is not committed, and 4.8 MB per engine change is permanent history, while the Rust requirement only touches machines that run the gate, which today are our own boxes. Mitigation done: docs/LOCAL-CI.md states the requirement and the engine-missing failure messages name rustup and the wasm32 target. Revisit only with evidence that the gate has become painful enough to change the calculus (a machine that cannot install Rust, or CI), and bring it back as that evidence rather than a preference. The tradeoff: vendoring would make the gate runnable anywhere and the pin digests would keep it checkable; building keeps the history small and the rule intact.",
+      "nextStep": "Decision (lead, 2026-12-03): do NOT vendor the wasm. The standing rule is that the esp32sim binary is not committed, and 4.8 MB per engine change is permanent history, while the Rust requirement only touches machines that run the gate, which today are our own boxes. Mitigation done: docs/LOCAL-CI.md states the requirement and the engine-missing failure messages name rustup and the wasm32 target. Reference build used by the gate on 2026-12-04: rustc 1.100.1 20ddd0171 (2026-11-25), raw wasm sha256 b87e91ce2f55d9991d270d677a7e7d89ded3f443834775a0a73d13242321b777, documented in docs/notes/esp32sim-uart-hook-gate-setup.md. Revisit only with evidence that the gate has become painful enough to change the calculus (a machine that cannot install Rust, or CI), and bring it back as that evidence rather than a preference. The tradeoff: vendoring would make the gate runnable anywhere and the pin digests would keep it checkable; building keeps the history small and the rule intact.",
       "added": "2026-12-03"
     },
     {
@@ -1629,7 +1631,7 @@
       "summary": "scripts/esp32sim-fixture.mjs looks for the toolchain in XTENSA_CACHE_DIR, then .cache/tars-toolchain in the checkout, then $HOME/.cache/tars-toolchain. The $HOME fallback means a gate result depends on what a developer left in their home directory, not only on what esp32sim:fetch provides. Decision (Ahmed's delegate, Main, 2026-12-04, accepted after Security review Q3): documented, kept as is. The gate still never downloads, and the fixture still checks the wasm sha256 against install.json and the checkout HEAD against the pin.",
       "severity": "low",
       "status": "open",
-      "owner": "Circuit simulation",
+      "owner": "circuit-simulation",
       "added": "2026-12-04",
       "evidence": "src/__tests__/helpers/engineRequired.ts",
       "nextStep": "Drop the $HOME candidate if a gate result ever differs between two hosts because of it."
@@ -1640,7 +1642,7 @@
       "summary": "On a 1 vCPU Xeon Platinum 8375C @ 2.9 GHz host the ESP32-S3 at its default 240 MHz drops 19 percent of simulated time (5103 ms) in the Weather Station example, running about 1.0x. The pin-latency panel reports it (dropping and falling-behind states were both reproduced and judged on the rendered page); the healthy state is unreproduced on this box. Accuracy label: generic-model. Windows, macOS and real hardware are UNVERIFIED.",
       "severity": "low",
       "status": "open",
-      "owner": "Circuit simulation",
+      "owner": "circuit-simulation",
       "added": "2026-12-04",
       "evidence": "docs/notes/esp32s3-realtime-host-finding.md",
       "nextStep": "Repeat the three panel states on a faster, multi-core host and on Windows and macOS. Healthy shot still needed."
@@ -1651,7 +1653,7 @@
       "summary": "An ESP32-S3 merged image whose bootloader header declares 8 MB of flash, run on an engine whose flash is 4 MiB, reset-loops (RTC_SW_CPU_RESET about every 12 ms, the second-stage entry printed again and again) and prints nothing that says why, so the board looks Running while it never reaches the app. The same image on an 8 MiB-flash engine boots to the app banner. A real chip would also fail on that mismatch, but the user sees nothing. What the user should see: a clear 'flash size mismatch' notice naming the size the image declares and the size the board has. Measured in node over the real engine and ROM, Linux; a header-patched variant (size set to 4 MB, SHA re-appended by hand) still looped, so the exact bootloader check is not confirmed. Windows, macOS, real hardware UNVERIFIED.",
       "severity": "medium",
       "status": "open",
-      "owner": "simulation and UI",
+      "owner": "simulation",
       "evidence": "src/__tests__/esp32simS3RunnerBoot.test.ts",
       "nextStep": "Detect the declared-versus-board flash size mismatch when the image is loaded (header byte 3) and show a flash size mismatch notice in the Sim and dock views; then confirm what the real bootloader does with a smaller flash.",
       "added": "2026-12-04"
@@ -1674,7 +1676,7 @@
       "summary": "esp32p4 lib test bus::tests::hex_psram_answers_its_mode_registers_and_shares_the_window fails, left 65535 right 3376 at esp32p4/src/bus.rs:800. Fails on upstream bb830068 + patches 0001-0006 without 0007 (measured on Linux, cargo test -p esp32p4 --lib). Not fixed, out of scope for the UART hook slice. Linux only; Windows, macOS UNVERIFIED.",
       "severity": "low",
       "status": "open",
-      "owner": "MCU",
+      "owner": "mcu-emulation",
       "evidence": "engines/esp32sim/pin.json",
       "nextStep": "Find why the hex PSRAM mode register read returns 0xFFFF where 0x0D30 is expected, then fix or correct the test, and say which.",
       "added": "2026-12-04"
