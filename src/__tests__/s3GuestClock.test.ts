@@ -5,7 +5,7 @@
 // is docs/notes/s3-guest-clock.md, and the engine-fixed rate is the ledger row clock-engine-rate-fixed.
 import { describe, expect, it } from 'vitest';
 import {
-  S3_CPU_FREQ_CHOICES_MHZ, S3_CPU_FREQ_DEFAULT_MHZ, S3_CPU_FREQ_MAX_MHZ,
+  S3_CPU_FREQ_CHOICES_MHZ, S3_CPU_FREQ_DEFAULT_MHZ, S3_CPU_FREQ_MAX_MHZ, S3_ENGINE_CPU_MHZ,
   guestClockChip, guestCpuChoicesMhz, guestCpuDefaultMhz, resolveGuestCpuMhz, guestCpuHz,
   cyclesForMs, msForCycles, guestClockSpecText,
 } from '../simulation/guestClock';
@@ -101,9 +101,12 @@ describe('the catalog and the defaults read that one frequency', () => {
     expect(cfg.cpuFreqMhz).toBe(240);
     expect(resolveGuestCpuMhz(def.kind, cfg.cpuFreqMhz)).toBe(240);
   });
-  it('the engine kind row carries the same default and choices', () => {
+  it('the engine kind row defaults to the rate the engine executes, and keeps the chip rates as its choices', () => {
     const row = tupleFor('esp32-s3')!;
-    expect(row.cpuMhz).toBe(160);
+    // The engine executes 240 MHz and refuses any other rate (pinBridge.ts:168), so the row's default is that rate:
+    // the number shown is the number executed. The choice list stays the chip's three real rates; the picker marks the
+    // ones this engine cannot execute instead of the data deleting them.
+    expect(row.cpuMhz).toBe(S3_ENGINE_CPU_MHZ);
     expect(row.cpuMhzChoices).toEqual([80, 160, 240]);
     expect(tupleFor('esp32-c3')!.cpuMhzChoices).toBeUndefined();
   });
