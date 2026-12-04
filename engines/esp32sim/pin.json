@@ -1,32 +1,32 @@
 {
   "name": "esp32sim",
   "repo": "https://github.com/mikroverk/esp32sim.git",
-  "commit": "b27f72a06f2c162ac75c7ddb5daa16a274abd05a",
+  "commit": "bb8300680daa7f399bcbca96957e4c064fcd459d",
   "license": "MIT",
   "patches": [
     {
       "file": "patches/0001-wasm-gpio-pin-bridge-abi.patch",
-      "sha256": "5f6f66f55bf8178d86530836c29dc8e099e6c5529ff7672e7328de829f4b2570"
+      "sha256": "87fd7f9689cc74a02a5c672b2282fc20adb2b9719a037a2bf80c228caa13b52d"
     },
     {
       "file": "patches/0002-wasm-bus-fault-abi.patch",
-      "sha256": "9eef67fd7794a61a33327124173dff7fd7bfaecf500b3937045784ce5b28da21"
+      "sha256": "35cbed783e48a3547b1f9bcea54c162c3b85e9a283725d747a32d1da304ffa01"
     },
     {
       "file": "patches/0003-wasm-ref-hz-and-live-cpu-hz.patch",
-      "sha256": "544f9fdc8875f7cd30c70aef86ac30481dadea676b223a93e837a844cb02ec34"
+      "sha256": "59fd2c29c9e8a9db3f3a3fd9b13dc59937f1c08574dded151ec937bfa23af175"
     },
     {
       "file": "patches/0004-classic-fault-halt-and-c3-report.patch",
-      "sha256": "db97ba86e2ca8e65bf6191a6cadb145b33811b0498851393494fada50a9ba5d4"
+      "sha256": "ee09338739c7aac51f103d00e5760d682643e4d020dc8b06f2fd8a9be453cf44"
     },
     {
       "file": "patches/0005-s3-psram-spi-write-bounds.patch",
-      "sha256": "300d4121cbe9dcfb35f8cd9215a3f24d1220c66de1ffbbf30b4f818fcb609a4a"
+      "sha256": "e0d2fcb410262983fe2a81fbe4c14adc9a07400d6da8947ffff34e1852fb0acd"
     },
     {
       "file": "patches/0006-s3-psram-honest-unmodelled-commands.patch",
-      "sha256": "dc83c4ea1f394cd0f3db01247eee5d8568a6efd58854ccf64ff8a8453566ceb9"
+      "sha256": "b940afff2bfe15d0fcd4bb42b8722fb8bfbc05a3f6198bb67ca32e39ba82bf2a"
     }
   ],
   "memoryMaxPages": 2048,
