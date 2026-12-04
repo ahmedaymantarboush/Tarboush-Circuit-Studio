@@ -60,7 +60,18 @@ describe('engine hidden under ESP32SIM_REQUIRED=1: the engine-dependent files go
   }, 110_000);
 
   it('the exemption list is current: every entry names a file that still reads the engine, with a written reason', () => {
-    for (const [f, why] of Object.entries(EXEMPT)) { expect(files, f).toContain(f); expect(why.length, f).toBeGreaterThanOrEqual(20); }
+    for (const [f, why] of Object.entries(EXEMPT)) {
+      expect(files, f).toContain(f); expect(why.length, f).toBeGreaterThanOrEqual(20);
+      // the reason must say what the file reads INSTEAD of the installed engine
+      expect(why, `${f}: the reason must name what it reads instead (temp folder, pin.json, literal string or data, built-in fake)`).toMatch(/temp|pin\.json|literal|as data|fake|stand-in/i);
+    }
+  });
+
+  it('the exemption list is pinned: adding or removing a file is a second, deliberate edit here', () => {
+    expect(Object.keys(EXEMPT).sort()).toEqual([
+      'esp32s3EngineCard.test.ts', 'esp32simEngineLib.test.ts', 'esp32simIpc.test.ts', 'esp32simPinBridge.test.ts', 'esp32simRomIpc.test.ts',
+      'esp32simWeb.test.ts', 'esp32simWebStack.test.ts', 'gateEnv.test.ts', 'ledgerEvidenceResolution.test.ts', 'sourcesLedgerExternalTool.test.ts',
+    ]);
   });
 
   it('MUTANT: a file that reads the engine and passes without it is reported quiet', () => {
