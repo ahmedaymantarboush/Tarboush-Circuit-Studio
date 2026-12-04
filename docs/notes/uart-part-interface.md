@@ -45,3 +45,9 @@ Nothing stalls the engine. Every loss is counted and shown:
 - part inbox 64 KiB: oldest drops first, `UartInboxView.overflow`;
 - reply path: `rx_push` short count leaves the rest in a 64 KiB per-part outbox; past it the newest drop and `lost()` counts them;
 - a part that has a nonzero loss must not word its output as a complete conversation (for example "N bytes lost" next to the log).
+
+## Part model facts (generic-model, review round 4)
+- `lost()` is one unit: reply bytes the part wanted to send and could not hold. Input a part discarded is counted apart (`inputDropped()`). The router carries a part's `lost()` across a power-off cut (`replyStats().lost`), and counts what the part still held (`queued()`, optional) in `cut`.
+- NEO-6M: with lat/lon missing, non-numeric or out of range (outside -90..90 and -180..180) it sends no-fix sentences (GGA quality 0, 00 satellites; RMC status V), never a clamped fix. Its baud is a fixed 9600.
+- SIM800L: a command ends only at a carriage return; a line feed alone never ends one. The sent-SMS log keeps the first 64 messages and counts the rest (`smsDropped()`). Replies use the board's baud.
+- DFPlayer: replies are always sent at a fixed 9600 baud, whatever baud the board uses. Play track 0 is rejected (no state change, no acknowledgement, counted).

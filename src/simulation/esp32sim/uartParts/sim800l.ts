@@ -1,7 +1,7 @@
 // SIM800L AT-command model. Accuracy label: generic-model. A small subset of V.250 AT behaviour: AT, ATE0/ATE1, AT+CSQ, AT+CPIN?,
 // AT+CREG?, AT+CMGF, AT+CMGS (prompt, text, Ctrl-Z). Everything else answers ERROR. Every value is a fixed SIMULATED constant, not a
 // datasheet number. No network, no real SMS (the text is kept as a log and goes nowhere), no GPRS, no timing beyond one fixed simulated
-// reply delay, and replies use the baud the board uses. Bytes reach the board only through the engine's rx_push hook; without it the
+// reply delay, replies use the baud the board uses, and a command ends only at a carriage return (a line feed alone never ends one). Bytes reach the board only through the engine's rx_push hook; without it the
 // router never calls take() and the part is receive-only. Windows, macOS and real hardware: UNVERIFIED.
 import { registerUartPart, type UartPartContext, type UartPartModel } from '../uartPartRegistry';
 
@@ -12,6 +12,7 @@ export const SIM800L_REPLY_DELAY_S = 0.01;
 const LINE_MAX = 512;
 const QUEUE_MAX_BYTES = 8192;
 const SMS_TEXT_MAX = 1024;
+const SMS_LOG_MAX = 64; // the log of sent messages keeps the first 64; later ones are counted in smsDropped()
 const CR = 13, LF = 10, CTRL_Z = 0x1a, ESC = 0x1b;
 
 type Out = { due: number; bytes: number[] };
@@ -23,10 +24,14 @@ export class Sim800lModel implements UartPartModel {
   private sms: { to: string; text: number[] } | null = null;
   private sent: { to: string; text: string }[] = [];
   private queue: Out[] = [];
-  private loss = 0;
+  private loss = 0; private inDrop = 0; private smsTotal = 0; private smsLost = 0;
   constructor(private readonly ctx: UartPartContext) {}
 
+  /** Reply bytes dropped because the 8192-byte queue was full. One unit; discarded input is inputDropped(). */
   lost(): number { return this.loss; }
+  inputDropped(): number { return this.inDrop; }
+  smsDropped(): number { return this.smsLost; }
+  queued(): number { return this.queuedBytes(); }
   sentSms(): { to: string; text: string }[] { return this.sent.map((s) => ({ ...s })); }
   queuedBytes(): number { return this.queue.reduce((n, o) => n + o.bytes.length, 0); }
 
@@ -42,17 +47,18 @@ export class Sim800lModel implements UartPartModel {
       if (this.sms) {
         if (this.echo) this.push(lastByteCycle, String.fromCharCode(c));
         if (c === CTRL_Z) {
-          this.sent.push({ to: this.sms.to, text: String.fromCharCode(...this.sms.text) });
+          this.smsTotal++;
+          if (this.sent.length < SMS_LOG_MAX) this.sent.push({ to: this.sms.to, text: String.fromCharCode(...this.sms.text) }); else this.smsLost++;
           this.sms = null;
-          this.push(due, `\r\n+CMGS: ${this.sent.length}\r\n\r\nOK\r\n`);
+          this.push(due, `\r\n+CMGS: ${this.smsTotal}\r\n\r\nOK\r\n`);
         } else if (c === ESC) { this.sms = null; } // cancelled: no log, no +CMGS claimed
-        else if (this.sms.text.length < SMS_TEXT_MAX) this.sms.text.push(c); else this.loss++;
+        else if (this.sms.text.length < SMS_TEXT_MAX) this.sms.text.push(c); else this.inDrop++;
         continue;
       }
       if (this.echo) this.push(lastByteCycle, String.fromCharCode(c));
       if (c === LF) continue;
       if (c !== CR) {
-        if (this.line.length < LINE_MAX) this.line.push(c); else { this.overflow = true; this.loss++; }
+        if (this.line.length < LINE_MAX) this.line.push(c); else { this.overflow = true; this.inDrop++; }
         continue;
       }
       const text = String.fromCharCode(...this.line).trim(); const over = this.overflow;

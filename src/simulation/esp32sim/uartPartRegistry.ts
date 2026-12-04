@@ -14,8 +14,10 @@ export interface UartPartModel {
   receive(bytes: Uint8Array, lastByteCycle: number, ctx: UartPartContext): void;
   /** What the part wants to transmit now, at most maxBytes. Called once per step AFTER receive, never from inside receive. */
   take(nowCycle: number, maxBytes: number): { bytes: Uint8Array; baud: number } | null;
-  /** Loss the part itself knows about (its own queue). */
+  /** Reply bytes the part itself dropped (one unit: bytes it wanted to send and could not hold). Input it discarded is NOT counted here. */
   lost(): number;
+  /** Reply bytes still waiting inside the part. Optional. A power-off cut counts them as cut instead of deleting them silently. */
+  queued?(): number;
 }
 
 export type UartPartFactory = (ctx: UartPartContext) => UartPartModel;

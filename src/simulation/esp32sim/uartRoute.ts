@@ -179,6 +179,7 @@ export class UartPadRouter {
   private streams = new Map<string, { edges: UartPadEdge[]; dropped: number }>();
   private models = new Map<string, UartPartModel>();
   private outbox = new Map<string, { baud: number; bytes: number[] }[]>();
+  private carriedLost = new Map<string, number>(); // loss a part reported before a power-off cut deleted its model
   private replyState = new Map<string, { mode: 'hook' | 'receive-only'; delivered: number; cut: number; truncated: number }>();
 
   constructor(private readonly opts: { powered?: (compId: string) => boolean } = {}) {}
@@ -254,7 +255,7 @@ export class UartPadRouter {
   }
 
   private propsOf(link: UartLink): Record<string, unknown> {
-    const comp = this.synced.get(link.boardId)?.project.components.find((c) => c.id === link.compId);
+    const comp = this.synced.get(this.lastKey.get(link.boardId) ?? '')?.project.components.find((c) => c.id === link.compId);
     return (comp?.props ?? {}) as Record<string, unknown>;
   }
 
@@ -282,8 +283,10 @@ export class UartPadRouter {
     for (const link of links) {
       if (live.includes(link)) continue;
       const box = this.outbox.get(link.compId);
-      const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0);
+      const gone = this.models.get(link.compId);
+      const cutBytes = (box ?? []).reduce((n, s) => n + s.bytes.length, 0) + (gone?.queued?.() ?? 0);
       if (cutBytes) { const st = this.replyState.get(link.compId); if (st) st.cut += cutBytes; }
+      if (gone) this.carriedLost.set(link.compId, (this.carriedLost.get(link.compId) ?? 0) + gone.lost());
       this.outbox.delete(link.compId); this.models.delete(link.compId);
     }
     for (const link of live) {
@@ -320,7 +323,7 @@ export class UartPadRouter {
   replyStats(compId: string): { mode: 'hook' | 'receive-only'; delivered: number; pending: number; lost: number; cut: number; truncated: number } {
     const st = this.replyState.get(compId);
     const pending = (this.outbox.get(compId) ?? []).reduce((n, s) => n + s.bytes.length, 0);
-    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: this.models.get(compId)?.lost() ?? 0, cut: st?.cut ?? 0, truncated: st?.truncated ?? 0 };
+    return { mode: st?.mode ?? 'receive-only', delivered: st?.delivered ?? 0, pending, lost: (this.carriedLost.get(compId) ?? 0) + (this.models.get(compId)?.lost() ?? 0), cut: st?.cut ?? 0, truncated: st?.truncated ?? 0 };
   }
 
   private stream(boardId: string): { edges: UartPadEdge[]; dropped: number } {
@@ -362,7 +365,7 @@ export class UartPadRouter {
     return out;
   }
 
-  clear(): void { this.models.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
+  clear(): void { this.models.clear(); this.carriedLost.clear(); this.outbox.clear(); this.replyState.clear(); this.links.clear(); this.synced.clear(); this.lastKey.clear(); this.boxes.clear(); this.streams.clear(); }
 }
 
 /** The bauds a part is documented to run at: its `baud` prop when it has one, else the numbers in its catalog `Baud`

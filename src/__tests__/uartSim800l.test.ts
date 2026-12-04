@@ -80,10 +80,10 @@ describe('Sim800lModel', () => {
 });
 
 describe('bounds and loss, counted not hidden', () => {
-  it('a line longer than 512 bytes is dropped whole, answered ERROR, and counted lost', () => {
+  it('a line longer than 512 bytes is dropped whole, answered ERROR, and the discarded input counted apart from lost()', () => {
     const m = new Sim800lModel(ctx()); m.receive(b('ATE0\r'), 0, ctx()); m.take(DELAY + 1, 4096);
     m.receive(b('AT+' + 'A'.repeat(600) + '\r'), 1e9, ctx());
-    expect(t(m.take(2e9, 4096))).toBe('\r\nERROR\r\n'); expect(m.lost()).toBeGreaterThan(0);
+    expect(t(m.take(2e9, 4096))).toBe('\r\nERROR\r\n'); expect(m.inputDropped()).toBe(600 + 3 - 512); expect(m.lost()).toBe(0);
   });
   it('a flood of commands cannot grow the output queue past its bound: the newest replies drop, counted', () => {
     const m = new Sim800lModel(ctx());

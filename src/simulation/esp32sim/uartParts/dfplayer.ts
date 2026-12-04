@@ -1,7 +1,7 @@
 // DFPlayer Mini serial-frame model. Accuracy label: generic-model. 10-byte frames 7E FF 06 CMD FB P1 P2 CKH CKL EF at 9600 baud.
 // Modelled: play track, play, pause, stop, next, previous, volume (0..30), reset, status and volume queries, 0x41 acknowledgement when
 // feedback is requested. NOT modelled: any audio, an SD card or its files, folders, the equalizer, the busy pin, the power-up 0x3F
-// frame. A command it does not know gets no reply (real error frames are not claimed). Bytes reach the board only through the engine's
+// frame. Play track 0 is rejected: no state change and no acknowledgement (counted). Replies are always sent at a fixed 9600 baud, whatever baud the board uses. A command it does not know gets no reply (real error frames are not claimed). Bytes reach the board only through the engine's
 // rx_push hook; without it the router never calls take() and the part is receive-only. Windows, macOS and real hardware: UNVERIFIED.
 import { registerUartPart, type UartPartContext, type UartPartModel } from '../uartPartRegistry';
 
@@ -36,13 +36,15 @@ export function dfParse(b: ArrayLike<number>): { cmd: number; fb: number; param:
 type Out = { due: number; bytes: Uint8Array };
 
 export class DfplayerModel implements UartPartModel {
-  private buf: number[] = []; private queue: Out[] = []; private loss = 0; private bad = 0; private unknown = 0;
+  private buf: number[] = []; private queue: Out[] = []; private loss = 0; private bad = 0; private unknown = 0; private rejected = 0;
   private vol = VOLUME_MAX; private track = 0; private playing = false; private paused = false;
   constructor(private readonly ctx: UartPartContext) {}
 
   lost(): number { return this.loss; }
   badFrames(): number { return this.bad; }
   unknownCommands(): number { return this.unknown; }
+  rejectedCommands(): number { return this.rejected; }
+  queued(): number { return this.queuedBytes(); }
   queuedBytes(): number { return this.queue.reduce((n, o) => n + o.bytes.length, 0); }
   state(): { volume: number; track: number; playing: boolean; paused: boolean } { return { volume: this.vol, track: this.track, playing: this.playing, paused: this.paused }; }
 
@@ -71,7 +73,7 @@ export class DfplayerModel implements UartPartModel {
     switch (f.cmd) {
       case 0x01: this.track += 1; this.playing = true; this.paused = false; return ack();
       case 0x02: this.track = Math.max(1, this.track - 1); this.playing = true; this.paused = false; return ack();
-      case 0x03: this.track = Math.max(1, f.param); this.playing = true; this.paused = false; return ack();
+      case 0x03: if (f.param === 0) { this.rejected++; return; } /* track 0 does not exist: no state change, no ACK */ this.track = f.param; this.playing = true; this.paused = false; return ack();
       case 0x06: this.vol = Math.min(VOLUME_MAX, f.param); return ack();
       case 0x0c: this.vol = VOLUME_MAX; this.track = 0; this.playing = false; this.paused = false; return ack();
       case 0x0d: if (this.track > 0 || this.paused) { this.playing = true; this.paused = false; } return ack();

@@ -37,14 +37,25 @@ function utc(secondsSincePower: number): string {
 
 export interface Position { lat: number; lon: number }
 
-/** GGA with fix quality 1, 8 satellites, HDOP 0.9, altitude 0.0: simulated constants, not a model of a receiver. */
-export function buildGga(p: Position, secondsSincePower: number): string {
+/** A position with a real latitude in [-90, 90] and longitude in [-180, 180]; a number or a plain numeric string. Anything else
+    (missing, null, empty, text, NaN, out of range) is null: the part reports no fix instead of clamping it into one. */
+export function validPosition(lat: unknown, lon: unknown): Position | null {
+  const num = (v: unknown): number => (typeof v === 'number' ? v : typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN);
+  const la = num(lat), lo = num(lon);
+  return Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 ? { lat: la, lon: lo } : null;
+}
+
+/** GGA with fix quality 1, 8 satellites, HDOP 0.9, altitude 0.0: simulated constants, not a model of a receiver.
+    With no position (null): quality 0, no position fields, 0 satellites, HDOP 99.99, the shape a receiver without a fix sends. */
+export function buildGga(p: Position | null, secondsSincePower: number): string {
+  if (!p) return nmeaSentence(`GPGGA,${utc(secondsSincePower)},,,,,0,00,99.99,,,,,,`);
   const l = nmeaLatLon(p.lat, p.lon);
   return nmeaSentence(`GPGGA,${utc(secondsSincePower)},${l.lat},${l.ns},${l.lon},${l.ew},1,08,0.9,0.0,M,0.0,M,,`);
 }
 
-/** RMC, status A (valid), speed and course 0.0, a fixed simulated date. */
-export function buildRmc(p: Position, secondsSincePower: number): string {
+/** RMC, status A (valid), speed and course 0.0, a fixed simulated date. With no position (null): status V, no position fields. */
+export function buildRmc(p: Position | null, secondsSincePower: number): string {
+  if (!p) return nmeaSentence(`GPRMC,${utc(secondsSincePower)},V,,,,,,,010125,,,N`);
   const l = nmeaLatLon(p.lat, p.lon);
   return nmeaSentence(`GPRMC,${utc(secondsSincePower)},A,${l.lat},${l.ns},${l.lon},${l.ew},0.0,0.0,010125,,,A`);
 }
