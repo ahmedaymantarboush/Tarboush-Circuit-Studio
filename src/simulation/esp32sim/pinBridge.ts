@@ -5,6 +5,7 @@ import type { CpuDebugSnapshot } from '../../types/circuit';
 import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
 import { uartFrameEdges, type UartFrameOptions, type UartPadEdge } from './uartPad';
+import type { UartTxRecord } from './uartRecords';
 import { cyclesForMs } from '../guestClock';
 import { LedcChannelEdges, type PwmPadEdge } from './ledcPad';
 import { PWM_EDGES_PER_FRAME_MAX, PWM_EDGES_PER_PIN_WINDOW_MAX } from './engineKinds';
@@ -45,6 +46,14 @@ export interface PinEmulator {
   insns?(): number | undefined;
   /** The last bus fault the engine recorded, taken once. Absent on an engine build without the fault ABI. */
   takeFault?(): EngineFault | null;
+  /** UART hook (patch 0007): all four methods present together, or none. */
+  uartHook?(): boolean;
+  /** Drain the engine's UART TX records. Null = no hook; the caller stays on the console-edge path. */
+  takeUartTxRecords?(): UartTxRecord[] | null;
+  /** A wired part's TX bytes onto a chip pad. Null = no hook; else the accepted count (short = engine queue full). */
+  uartRxPush?(pin: number, baud: number, bytes: Uint8Array): number | null;
+  /** Cumulative engine-side UART counters. Null = no hook. */
+  uartHookDrops?(): { txOverflow: number; rxDropped: number } | null;
   dispose?(): void;
 }
 
@@ -225,6 +234,16 @@ export class Esp32Runner implements BoardRunner {
 
   /** The fault that stopped this board, or null; taken, so it is reported once. */
   takeFault(): EngineFault | null { const f = this.fault; this.fault = null; return f; }
+
+  /** True when the engine records UART TX bytes with route and baud (patch 0007). Then the console-text framing on the
+      TX pad is off: the records carry the real byte, baud and pads, and framing them both would deliver every byte twice. */
+  hasUartHook(): boolean { return this.emu.uartHook?.() === true; }
+  /** Engine UART TX records since the last drain (empty when the hook is absent or nothing was written). */
+  takeUartTxRecords(): UartTxRecord[] { return this.emu.takeUartTxRecords?.() ?? []; }
+  /** Cumulative engine-side UART counters, or null without the hook. */
+  uartHookDrops(): { txOverflow: number; rxDropped: number } | null { return this.emu.uartHookDrops?.() ?? null; }
+  /** A wired part's TX bytes into the engine's RX path: the accepted count, or null when this engine has no hook. */
+  uartRxPush(pin: number, baud: number, bytes: Uint8Array): number | null { return this.emu.uartRxPush?.(pin, baud, bytes) ?? null; }
 
   /** Raw TX pad edges that fell inside the last run window. Each runCycles replaces the set: edges from a window you
       did not drain before the next step are lost. The worker drains every advance/step; a raw user must take every step. */

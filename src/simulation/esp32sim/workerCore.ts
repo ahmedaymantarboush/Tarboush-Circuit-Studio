@@ -1,6 +1,7 @@
 // Worker side of the async pin layer. Transport-agnostic: `post` sends to the main thread.
 import { ADVANCE_MAX_MS, Esp32Runner, STEP_MAX_CYCLES, type PinEmulator } from './pinBridge';
 import type { UartPadEdge } from './uartPad';
+import { UART_HOOK_BAUD_MAX, UART_RX_PUSH_MAX_BYTES, UART_TX_RECORDS_PER_FRAME_MAX, type UartTxRecord } from './uartRecords';
 import type { PwmPadEdge } from './ledcPad';
 import type { McuPinDriveState } from '../spiceSolver';
 import { isEngineFailure } from './engineGuard';
@@ -41,12 +42,14 @@ export interface WorkerStep { cmd: 'step'; seq: number; cycles: number; volts?: 
 export interface WorkerDispose { cmd: 'dispose' }
 /** Console input: text as typed on one of the chip's serial sources (usb, uart0, uart1). */
 export interface WorkerSerialIn { cmd: 'serial-in'; src: SerialSource; data: string }
+/** A wired part's TX bytes onto a chip pad, toward the UART whose RX route matches (engine patch 0007 hook). */
+export interface WorkerUartRx { cmd: 'uart-rx'; pin: number; baud: number; bytes: number[] }
 /** Ask for the pc and registers of one core. Answered with `debug` (raw null = unavailable). Never moves the engine. */
 export interface WorkerDebugSnap { cmd: 'debug-snap'; seq: number; core: 0 | 1 }
-export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerDebugSnap;
+export type WorkerMsgIn = WorkerInit | WorkerAdvance | WorkerStep | WorkerDispose | WorkerSerialIn | WorkerUartRx | WorkerDebugSnap;
 export type WorkerMsgOut =
   | { t: 'ready'; hz: number; engineHz: number }
-  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[]; uartDropped?: { bytes: number; edges: number }; pwmEdges?: PwmPadEdge[]; pwmDropped?: { edges: number } }
+  | { t: 'drives'; seq: number; drives: Record<string, McuPinDriveState>; cycles: number; emuMs: number; wallMs: number; uartEdges?: UartPadEdge[]; uartDropped?: { bytes: number; edges: number }; pwmEdges?: PwmPadEdge[]; pwmDropped?: { edges: number }; uartRecords?: UartTxRecord[]; uartHookDrops?: { txOverflow: number; rxDropped: number; workerDropped: number } }
   | { t: 'serial'; seq: number; chunks: SerialChunk[]; dropped: number }
   | { t: 'debug'; seq: number; core: number; raw: { core: number; arch: 'xtensa' | 'riscv'; pc: number; regs: Array<[string, number]> } | null }
   | { t: 'error'; message: string };
@@ -81,6 +84,8 @@ export function createPinWorkerHandler(deps: {
   let console_: BootableEmulator | null = null;
   let uartTx: { pin: number; baud: number } | null = null;
   let arch: 'xtensa' | 'riscv' = 'xtensa';
+  let uartRxNoticeSent = false; // the no-hook uart-rx notice is said once per worker
+  let workerUartRecordsDropped = 0; // records the per-frame message bound cut (the engine's own bounds are separate)
   return async (msg, post) => {
     if (disposed) return;
     if (msg.cmd === 'dispose') {
@@ -130,7 +135,25 @@ export function createPinWorkerHandler(deps: {
         // LEDC/PWM pad edges for edge consumers (capped per window and per frame; loss counted, never silent).
         const pwmEdges = runner.takePwmPadEdges();
         const pwmDropped = runner.pwmDroppedEdges ? { edges: runner.pwmDroppedEdges } : undefined;
-        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0, ...(uartEdges.length ? { uartEdges } : {}), ...(uartDropped ? { uartDropped } : {}), ...(pwmEdges.length ? { pwmEdges } : {}), ...(pwmDropped ? { pwmDropped } : {}) });
+        // UART hook (patch 0007): when the engine records TX bytes with route and baud, those records ride every frame
+        // (empty or not: the field's presence is how the main thread learns the hook is live), the console-text framing
+        // below is off, and the engine's drop counters ride once anything was lost.
+        const hook = runner.hasUartHook();
+        let uartRecords: UartTxRecord[] | undefined;
+        let uartHookDrops: { txOverflow: number; rxDropped: number; workerDropped: number } | undefined;
+        if (hook) {
+          const recs = runner.takeUartTxRecords();
+          if (recs.length > UART_TX_RECORDS_PER_FRAME_MAX) {
+            workerUartRecordsDropped += recs.length - UART_TX_RECORDS_PER_FRAME_MAX;
+            recs.length = UART_TX_RECORDS_PER_FRAME_MAX;
+          }
+          uartRecords = recs;
+          const d = runner.uartHookDrops();
+          if ((d && (d.txOverflow || d.rxDropped)) || workerUartRecordsDropped) {
+            uartHookDrops = { txOverflow: d?.txOverflow ?? 0, rxDropped: d?.rxDropped ?? 0, workerDropped: workerUartRecordsDropped };
+          }
+        }
+        post({ t: 'drives', seq: msg.seq, drives: runner.getPinDrives(), cycles: c1, emuMs, wallMs: now() - t0, ...(uartEdges.length ? { uartEdges } : {}), ...(uartDropped ? { uartDropped } : {}), ...(pwmEdges.length ? { pwmEdges } : {}), ...(pwmDropped ? { pwmDropped } : {}), ...(uartRecords ? { uartRecords } : {}), ...(uartHookDrops ? { uartHookDrops } : {}) });
         // The engine queues console text, stats and display frames with no cap: drain every slice, post only serial text.
         const b = console_?.takeSerial?.();
         if (b && (b.chunks.length || b.dropped)) post({ t: 'serial', seq: msg.seq, chunks: b.chunks, dropped: b.dropped });
@@ -147,7 +170,7 @@ export function createPinWorkerHandler(deps: {
         // The console ABI carries text, not bytes: above 0x7f the encoder re-encodes as UTF-8 (a raw byte stream is not
         // preserved). Bytes can arrive faster than the baud rate: they queue at the runner, bounded by
         // UART_MAX_QUEUED_EDGES, and any excess drops and counts in uartDroppedBytes/uartDroppedEdges.
-        if (uartTx && b?.chunks.length) {
+        if (uartTx && !hook && b?.chunks.length) { // no framing when the hook owns the pad: records carry the real bytes
           for (const ch of b.chunks) {
             if (ch.src !== 'uart0') continue;
             const bytes = te.encode(ch.data);
@@ -164,6 +187,21 @@ export function createPinWorkerHandler(deps: {
           } catch (e) { if (isEngineFailure(e)) throw e; raw = null; }
         }
         post({ t: 'debug', seq: msg.seq, core: msg.core, raw });
+      } else if (msg.cmd === 'uart-rx') {
+        if (initializing || !runner) throw new Error('uart-rx before init');
+        const ok = Number.isInteger(msg.pin) && msg.pin >= 0 && msg.pin <= 63
+          && Number.isInteger(msg.baud) && msg.baud >= 1 && msg.baud <= UART_HOOK_BAUD_MAX
+          && Array.isArray(msg.bytes) && msg.bytes.length >= 1 && msg.bytes.length <= UART_RX_PUSH_MAX_BYTES
+          && msg.bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 0xff);
+        if (!ok) throw new Error('uart-rx refused: bad pin, baud or bytes');
+        const accepted = runner.uartRxPush(msg.pin, msg.baud, Uint8Array.from(msg.bytes));
+        if (accepted === null && !uartRxNoticeSent) {
+          // No hook in this engine: the part's bytes go nowhere, and that is said in the open (the monitor carries the
+          // engine's own notices, like the fault lines), once, and the board keeps running. Never an invented delivery.
+          uartRxNoticeSent = true;
+          post({ t: 'serial', seq: 0, chunks: [{ src: 'uart0', data: 'esp32sim: a wired part answered, but its UART bytes were not delivered: this engine build has no UART hook (patch 0007).\n' }], dropped: 0 });
+        }
+        // A short accepted count is the engine's bounded queue: the loss is counted engine-side and rides uartHookDrops.
       } else if (msg.cmd === 'serial-in') {
         if (initializing || !runner || !console_) throw new Error('serial-in before init');
         if (!SERIAL_SOURCES.includes(msg.src) || typeof msg.data !== 'string' || msg.data.length < 1 || msg.data.length > SERIAL_MAX_INPUT) throw new Error('serial-in refused: bad source or text');
