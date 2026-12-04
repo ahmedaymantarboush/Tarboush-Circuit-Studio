@@ -29,13 +29,13 @@ const rd = (f: string) => new Uint8Array(fs.readFileSync(f));
 const sha = (f: string) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
 type Fault = { addr: number; write: boolean; cause: number };
-async function run(mode: 'oct' | 'quad', psramMb: number) {
+async function run(mode: 'oct' | 'quad', psramMb: number, psramMode?: 1 | 2) {
   const { createJitHost } = await import(jitPath);
   const logs: string[] = []; let w: any; const dec = new TextDecoder();
   const jit = createJitHost(() => w);
   const { instance } = await WebAssembly.instantiate(rd(path.join(D, 'web/wasm/esp32sim.wasm')), { env: { ...jit.imports, host_profile_now: () => performance.now(), host_log: (p: number, n: number) => { logs.push(dec.decode(new Uint8Array(w.memory.buffer).subarray(p, p + n))); } } });
   w = instance.exports;
-  const emu = buildWasmEmulator(w, { board: 'none', flashMb: 8, psramMb, useJit: false }, logs);
+  const emu = buildWasmEmulator(w, { board: 'none', flashMb: 8, psramMb, ...(psramMode ? { psramMode } : {}), useJit: false }, logs);
   const b = path.join(BUILDS, `build-${mode}`);
   const flash = new Uint8Array(8 * 1024 * 1024).fill(0xff);
   flash.set(rd(path.join(b, 'bootloader/bootloader.bin')), 0);
@@ -54,26 +54,37 @@ async function run(mode: 'oct' | 'quad', psramMb: number) {
   return { result, causes: faults.map((f) => `${f.cause}@0x${f.addr.toString(16)}${f.write ? 'w' : 'r'}`) };
 }
 
-// The answers pinned today (engine 1.100.1 wasm, patches 0001-0007). A later engine slice changes them on purpose.
-const CASES: Array<{ mode: 'oct' | 'quad'; mb: number; result: string; causes: string[]; note: string }> = [
-  { mode: 'oct', mb: 8, result: 'initialized=1 size=8388608', causes: [], note: 'octal driver on an 8 MB part: clean' },
-  { mode: 'quad', mb: 8, result: 'initialized=1 size=8388608', causes: ['6@0x2w', '6@0x3r'], note: 'quad driver on 8 MB: correct firmware raises 2 cause-6 notices (false positives)' },
-  { mode: 'quad', mb: 2, result: 'initialized=1 size=2097152', causes: ['6@0x2w', '6@0x3r'], note: 'quad driver on 2 MB: same 2 false positives' },
-  { mode: 'oct', mb: 2, result: "panic (StoreProhibited)", causes: ['4@0x4040r', '1@0x3c230000w'], note: 'octal driver on a 2 MB (quad) part: should stop at the connected check, crashes later instead' },
-  { mode: 'oct', mb: 0, result: 'abort: PSRAM chip is not connected, or wrong PSRAM line mode', causes: [], note: 'no PSRAM: matches the source' },
-  { mode: 'quad', mb: 0, result: 'abort: PSRAM chip is not connected, or wrong PSRAM line mode', causes: [], note: 'no PSRAM: matches the source' },
+// The answers pinned for engine patches 0001-0010 (0008 does not change the wasm; 0009 = esp32sim_set_psram_mode, slice 1; 0010 = slice 2, which
+// removed the SPI1 cause 6: the four quad-image rows that succeed now say nothing. Against a wasm with only 0001-0009 those four rows DIFFER, as expected). Measured on Linux, one boot per
+// row, through the mask ROM with real ESP-IDF v5.5.4 images. psramMode: 2 octal board, 1 quad board, undefined unspecified.
+// Notices are cause@command; 'r' read, 'w' write.
+// That a real quad part ignores octal words is UNKNOWN (a model choice); rows 5 and 8 show the model's answer, not a part.
+const ABORT = 'abort: PSRAM chip is not connected, or wrong PSRAM line mode';
+const CASES: Array<{ name: string; mode: 'oct' | 'quad'; mb: number; psramMode?: 1 | 2; result: string; causes: string[] }> = [
+  { name: 'octal board, octal image, 8 MB', mode: 'oct', mb: 8, psramMode: 2, result: 'initialized=1 size=8388608', causes: [] },
+  { name: 'unspecified, quad image, 8 MB', mode: 'quad', mb: 8, result: 'initialized=1 size=8388608', causes: [] },
+  { name: 'unspecified, quad image, 2 MB', mode: 'quad', mb: 2, result: 'initialized=1 size=2097152', causes: [] },
+  { name: 'unspecified, octal image, 2 MB (old behavior)', mode: 'oct', mb: 2, result: 'panic (StoreProhibited)', causes: ['4@0x4040r', '1@0x3c230000w'] },
+  { name: 'quad board, octal image, 2 MB', mode: 'oct', mb: 2, psramMode: 1, result: ABORT, causes: ['8@0x4040r', '8@0xc0c0w', '8@0x8080w', '8@0x0r'] },
+  { name: 'quad board, quad image, 8 MB', mode: 'quad', mb: 8, psramMode: 1, result: 'initialized=1 size=8388608', causes: [] },
+  { name: 'quad board, quad image, 2 MB', mode: 'quad', mb: 2, psramMode: 1, result: 'initialized=1 size=2097152', causes: [] },
+  { name: 'octal board, quad image, 8 MB', mode: 'quad', mb: 8, psramMode: 2, result: ABORT, causes: ['8@0xf5r', '8@0x2w', '8@0x3r'] },
+  { name: 'octal board, octal image, 0 MB', mode: 'oct', mb: 0, psramMode: 2, result: ABORT, causes: [] },
+  { name: 'unspecified, octal image, 8 MB', mode: 'oct', mb: 8, result: 'initialized=1 size=8388608', causes: [] },
 ];
 (async () => {
   console.log(`engine wasm sha256 ${sha(path.join(D, 'web/wasm/esp32sim.wasm'))}`);
   for (const m of ['oct', 'quad']) console.log(`build-${m} psram_init.bin sha256 ${sha(path.join(BUILDS, `build-${m}`, 'psram_init.bin'))}`);
-  let bad = 0; let falseCause6 = 0;
+  let bad = 0; let falseCause6 = 0; let falseCause8 = 0;
   for (const c of CASES) {
-    const r = await run(c.mode, c.mb);
+    const r = await run(c.mode, c.mb, c.psramMode);
     const ok = r.result === c.result && JSON.stringify(r.causes) === JSON.stringify(c.causes);
-    if (c.result.startsWith('initialized=1')) falseCause6 += r.causes.filter((x) => x.startsWith('6@')).length;
+    const matches = c.result.startsWith('initialized=1');   // the driver succeeded on a board of its own family
+    if (matches) { falseCause6 += r.causes.filter((x) => x.startsWith('6@')).length; falseCause8 += r.causes.filter((x) => x.startsWith('8@')).length; }
     if (!ok) bad += 1;
-    console.log(`${ok ? 'MATCH ' : 'DIFFER'} ${c.mode} image, ${c.mb} MB: ${r.result}; notices [${r.causes.join(' ')}]${ok ? '' : `\n         pinned: ${c.result}; [${c.causes.join(' ')}]`}  (${c.note})`);
+    console.log(`${ok ? 'MATCH ' : 'DIFFER'} ${c.name}: ${r.result}; notices [${r.causes.join(' ')}]${ok ? '' : `\n         pinned: ${c.result}; [${c.causes.join(' ')}]`}`);
   }
-  console.log(`false cause-6 notices on runs where the driver succeeded: ${falseCause6} (the input a shipped fix must bring to 0)`);
+  console.log(`cause-8 notices on runs where the driver succeeded: ${falseCause8} (must stay 0); cause-6 notices on those runs: ${falseCause6} (slice 2 must bring it to 0)`);
+  console.log(bad ? `${bad} case(s) DIFFER from the pinned answers (a wasm without patch 0009 differs on the rows where a mode changes the answer).` : 'every case matched its pinned answer (a measurement run, not a gate pass).');
   process.exit(bad ? 1 : 0);
 })();
