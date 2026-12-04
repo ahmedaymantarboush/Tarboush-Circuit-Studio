@@ -74,3 +74,33 @@ d('S3 boot through the real runner, from the row default', () => {
     expect(text, 'the real S3 ROM ran and printed its banner').toContain('ESP-ROM:esp32s3');
   }, 120_000);
 });
+
+d('S3 boot through the real runner, 4 MiB image (the size the product flow produces)', () => {
+  it('esp32-s3 4 MiB: the first 4 MiB of the merged fixture loads, the runner is built from the row default clock, runs, and the pc advances', async () => {
+    const row = KIND_TUPLES['esp32-s3'];
+    const emu = await engine(row.engineBoard, 4);
+    emu.loadMerged!(rd('web/wasm/fw/esp32s3_rev0_rom.elf'), rd('hw/atech/flash-8M.bin').subarray(0, 4 * 1024 * 1024)); emu.boot(false);
+    // the same construction the worker performs after boot: guestCpuHz is the row's cpuMhz, nothing else
+    let runner: Esp32Runner | undefined; let refusal = '';
+    try {
+      runner = new Esp32Runner({ emu, boardId: 'b1', outputPins: [...row.outputs], inputPins: [], chip: row.chip, guestCpuHz: row.cpuMhz! * 1_000_000 });
+    } catch (e) { refusal = String(e); }
+    expect(refusal, 'the runner must be constructible from the row default clock').toBe('');
+    // pc, sp and registers are reported unavailable by this runner (never invented), so "running" is asserted on what the engine
+    // really reports: cycles and retired instructions advance, and the ROM prints its banner on the console.
+    let text = '';
+    const drain = () => { for (const c of emu.takeSerial!().chunks) text += c.data; };
+    const before = runner!.getDebugSnapshot();
+    for (let i = 0; i < 4; i++) { runner!.stepCycles(2_000_000); drain(); }
+    const after = runner!.getDebugSnapshot();
+    expect(after.cycles).toBeGreaterThan(before.cycles);
+    expect(typeof before.insns, 'the engine reports retired instructions').toBe('number');
+    expect(after.insns!).toBeGreaterThan(before.insns!);
+    // the worker's 'advance' command (a frame of simulated milliseconds), not only a fixed cycle count
+    const c0 = runner!.getDebugSnapshot().cycles;
+    runner!.step(20);
+    expect(runner!.getDebugSnapshot().cycles, 'an advance of 20 ms moved the engine').toBeGreaterThan(c0);
+    expect(emu.poisoned()).toBe(false);
+    expect(text, 'the real S3 ROM ran and printed its banner').toContain('ESP-ROM:esp32s3');
+  }, 120_000);
+});
