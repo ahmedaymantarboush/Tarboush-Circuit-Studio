@@ -96,7 +96,7 @@ describe('C: delivered means the worker said accepted', () => {
   it('runner: pushUartRx result callback gets the worker accepted count, or null when there is no hook', () => {
     const { port, runner } = mkRunner();
     frame(port, runner, 1, []);
-    const got: Array<number | null> = [];
+    const got: Array<number | null | 'unconfirmed'> = [];
     expect(runner.pushUartRx(44, 9600, [1, 2, 3], (n) => got.push(n))).toBe(true);
     const sent = port.sent.find((m) => m.cmd === 'uart-rx') as { id: number };
     expect(typeof sent.id).toBe('number');
@@ -105,14 +105,6 @@ describe('C: delivered means the worker said accepted', () => {
     expect(got).toEqual([2]);
     port.reply({ t: 'uart-rx-result', id: sent.id, accepted: 2 } as WorkerMsgOut); // a repeat is ignored, not a second callback
     expect(got).toEqual([2]);
-  });
-  it('runner: a failed runner answers every pending push with null', () => {
-    const { port, runner } = mkRunner();
-    frame(port, runner, 1, []);
-    const got: Array<number | null> = [];
-    runner.pushUartRx(44, 9600, [1], (n) => got.push(n));
-    port.reply({ t: 'error', message: 'boom' });
-    expect(got).toEqual([null]);
   });
   it('worker: uart-rx answers with the accepted count; no hook answers null and posts no serial notice', async () => {
     class E implements PinEmulator {
@@ -212,5 +204,74 @@ describe('E: counters are visible and the log is not flooded', () => {
     for (let i = 0; i < 200; i++) priv(e).routeUartPads();
     expect(e.getProtocolEvents().some((ev) => ev.id === 'keep')).toBe(true);
     expect(e.getProtocolEvents().length).toBeLessThan(80);
+  });
+});
+
+describe('G: the 256-pending cap gives up waiting, it does not claim the bytes were never sent', () => {
+  it('runner: the evicted push is "unconfirmed" (not null) and its late accepted result still arrives', () => {
+    const { port, runner } = mkRunner();
+    frame(port, runner, 1, []);
+    const got: Array<number | null | 'unconfirmed'>[] = [];
+    for (let i = 0; i < 258; i++) { const g: Array<number | null | 'unconfirmed'> = []; got.push(g); runner.pushUartRx(44, 9600, [i & 0xff], (n) => g.push(n)); }
+    expect(got[0]).toEqual(['unconfirmed']);
+    expect(got[1]).toEqual(['unconfirmed']);
+    expect(got[2]).toEqual([]);
+    const ids = port.sent.filter((m) => m.cmd === 'uart-rx').map((m) => m.id as number);
+    port.reply({ t: 'uart-rx-result', id: ids[0], accepted: 1 } as WorkerMsgOut); // the late answer for the evicted push
+    expect(got[0]).toEqual(['unconfirmed', 1]);
+    port.reply({ t: 'uart-rx-result', id: ids[0], accepted: 1 } as WorkerMsgOut); // still only once
+    expect(got[0]).toEqual(['unconfirmed', 1]);
+  });
+  it('engine: unconfirmed is logged as not confirmed, never as "no UART hook"; a late result then logs Delivered', () => {
+    const e = mkEngine([w('1', ['b', 'RX'], ['gps', 'TX'])]);
+    const cbs: Array<(n: number | null | 'unconfirmed') => void> = [];
+    priv(e).runners.set('b', { family: 'esp32', pushUartRx: (_g: number, _b: number, _by: number[], cb: (n: number | null | 'unconfirmed') => void) => { cbs.push(cb); return true; } });
+    e.partUartTx('gps', [1, 2, 3], 9600);
+    cbs[0]('unconfirmed');
+    expect(details(e).some((d) => /not confirmed/i.test(d))).toBe(true);
+    expect(details(e).some((d) => /no UART hook/.test(d))).toBe(false);
+    (e as unknown as { simTimeMs: number }).simTimeMs += 1000;
+    cbs[0](3);
+    expect(details(e).some((d) => /Delivered/.test(d))).toBe(true);
+  });
+  it('runner: a failed runner leaves pending pushes unconfirmed too (the bytes were posted)', () => {
+    const { port, runner } = mkRunner();
+    frame(port, runner, 1, []);
+    const g: Array<number | null | 'unconfirmed'> = [];
+    runner.pushUartRx(44, 9600, [1], (n) => g.push(n));
+    port.reply({ t: 'error', message: 'boom' });
+    expect(g).toEqual(['unconfirmed']);
+  });
+});
+
+describe('H: the line throttle never swallows a loss for good', () => {
+  const setT = (e: SimulationEngine, ms: number) => { (e as unknown as { simTimeMs: number }).simTimeMs = ms; };
+  const stats = (n: number) => ({ recordsDropped: n, recordsInvalid: 0, rxPushed: 0, txOverflow: 0, rxDropped: 0, workerDropped: 0 });
+  it('losses 1 then 500 inside the gap: the 500 is shown on a later drain with no new event', () => {
+    const e = mkEngine(rxWire);
+    let n = 1;
+    priv(e).runners.set('b', { family: 'esp32', takeUartTxRecords: () => [], uartHookStats: () => stats(n) });
+    setT(e, 10_000); priv(e).routeUartPads();
+    expect(details(e).some((d) => /1 records dropped/.test(d))).toBe(true);
+    n = 500; setT(e, 10_100); priv(e).routeUartPads();
+    setT(e, 10_700); priv(e).routeUartPads();
+    expect(details(e).some((d) => /500 records dropped/.test(d))).toBe(true);
+    const c = details(e).length;
+    setT(e, 12_000); priv(e).routeUartPads(); // nothing new: no repeat
+    expect(details(e).length).toBe(c);
+  });
+  it('a held "not delivered" mismatch line is flushed with its count on a later drain, with no new mismatch', () => {
+    const e = mkEngine(rxWire);
+    priv(e).uartPartPowered = () => true;
+    let batch: UartTxRecord[] = [rec({ baud: 115200 })];
+    priv(e).runners.set('b', { family: 'esp32', takeUartTxRecords: () => { const b = batch; batch = []; return b; } });
+    setT(e, 20_000); priv(e).routeUartPads();
+    batch = [rec({ baud: 115200 }), rec({ baud: 115200 }), rec({ baud: 115200 })];
+    setT(e, 20_100); priv(e).routeUartPads(); // held back
+    expect(details(e).filter((d) => /baud mismatch/i.test(d))).toHaveLength(1);
+    setT(e, 20_800); priv(e).routeUartPads(); // no new records
+    const lines = details(e).filter((d) => /baud mismatch|held back/i.test(d));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/3/);
   });
 });
