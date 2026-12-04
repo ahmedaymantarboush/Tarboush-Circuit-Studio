@@ -13,7 +13,7 @@ import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
-import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds, uartPartBaudRange } from './esp32sim/uartRoute';
+import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds } from './esp32sim/uartRoute';
 import { uartPartFactory } from './esp32sim/uartPartRegistry';
 import { PwmPadTap, servoAngleFromPulse } from './esp32sim/pwmMeasure';
 import { dhtReading } from './sensorNoise';
@@ -54,7 +54,7 @@ const UART_EVENT_MIN_GAP_MS = 500;
 export class SimulationEngine {
   private runners = new Map<string, BoardRunner>();
   /** Console UART TX pad edges -> the uart-device parts wired to that pad (uartRoute.ts). One router for every board. */
-  private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id), pinVolts: (id, pin) => this.latestTelemetry.nodeVoltages[`${id}:${pin}`] });
+  private uartRouter = new UartPadRouter({ powered: (id) => this.uartPartPowered(id), pinVolts: (id, pin) => this.wiredPinVolts(id, pin) });
   private lastUartEventMs = new Map<string, number>();
   /** Firmware TX bytes that reached a wired part's RX (record path), per part: what a part model answers to. */
   /** The bytes live in the router's bounded inbox; this is only what a part model needs to know about them. */
@@ -667,6 +667,13 @@ export class SimulationEngine {
     return getBoardDefinition(board.boardKind, this.customBoards, board.revision).pins.find((p) => p.id === peer.pinId)?.gpioNumber;
   }
 
+  /** Solver voltage on a part pin, or undefined when no wire touches the pin: the solver reports 0 V for an unwired pin, which is
+      not a driven low, so an unwired pin is floating here (the part decides what floating means). */
+  private wiredPinVolts(compId: string, pinId: string): number | undefined {
+    const wired = this.project.wires.some((w) => (w.from.nodeId === compId && w.from.pinId === pinId) || (w.to.nodeId === compId && w.to.pinId === pinId));
+    return wired ? this.latestTelemetry.nodeVoltages[`${compId}:${pinId}`] : undefined;
+  }
+
   /** A UART part receives bytes only while it is powered (uartRoute.uartPartPowered: the 1.7 V module floor, which is
       not the per-module minimum; an unwired supply reads 0 V and delivers nothing). */
   private uartPartPowered(compId: string): boolean {
@@ -686,7 +693,7 @@ export class SimulationEngine {
       // Record path (patch 0007): the engine decoded byte, pads and baud. Null = no hook, fall back to console edges.
       const records = runner.takeUartTxRecords?.() ?? null;
       if (records !== null) {
-        const routed = routeUartTxRecords(this.uartRouter, this.project, boardId, records, { partBauds: (id) => uartPartBauds(this.project, id, { components: this.customComponents }), partBaudRange: (id) => uartPartBaudRange(this.project, id, { components: this.customComponents }) });
+        const routed = routeUartTxRecords(this.uartRouter, this.project, boardId, records, { partBauds: (id) => uartPartBauds(this.project, id, { components: this.customComponents }) });
         const nb = (n: number) => `${n} byte${n === 1 ? '' : 's'}`;
         if (routed.noPad) this.uartNote(boardId, `${boardId}:nopad`, `${boardId} UART TX routed to no pin`, `The firmware transmitted ${nb(routed.noPad)} on a UART routed to no pin: no part can answer.`, routed.noPad);
         for (const m of routed.mismatches) this.uartNote(boardId, `${m.link.compId}:mismatch`, `${boardId} -> ${m.link.compKind} UART RX not delivered`, `Baud mismatch: the firmware sent at ${m.sent.join('/')} baud, ${m.link.compId} runs at ${m.expected.join('/')} baud: ${nb(m.count)} not delivered (a real UART would read garbage or framing errors).`, m.count);

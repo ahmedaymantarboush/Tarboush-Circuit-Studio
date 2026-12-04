@@ -2873,7 +2873,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Opened 2026-12-04. Section 2.1: serial port 1200-460800 bps, autobauding supports 1200-115200 bps; AT+IPR=x sets a fixed baud saved to flash, and the RDY URC does not appear while autobauding is active (factory default). Used for the sim800l-gsm catalog Baud field and the autobauding range in uartRoute. Referenced not copied."
+      "notes": "Opened 2026-12-04. Section 2.1: serial port 1200-460800 bps (the fixed-baud set via AT+IPR); autobauding supports only 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 bps; the RDY URC does not appear while autobauding is active (factory default). Used for the sim800l-gsm catalog Baud field. Referenced not copied."
     }
   ]
 }
