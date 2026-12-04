@@ -2921,7 +2921,7 @@
       "licence": "proprietary-own",
       "use": "datasheet",
       "allowedInRepo": false,
-      "notes": "Opened 2026-12-04, Version 1.8, PDF sha256 4484bf8a69035ec42a731c58c64ada6fbd1f1618c5559409f134d9ea083f444f. Sections 4.3.3.1 (external memory address mapping: data bus 0x3C000000..0x3DFFFFFF via DCache, 64 KB MMU blocks, up to 1 GB external RAM) and 4.3.3.2 (cache structure). Finding: the manual has NO MMU register chapter and states nothing on PSRAM init or on a mapped window before the chip is initialised. Used to mark those points UNKNOWN. Referenced not copied."
+      "notes": "Opened 2026-12-04, Version 1.8, PDF sha256 4484bf8a69035ec42a731c58c64ada6fbd1f1618c5559409f134d9ea083f444f. Sections 4.3.3.1 (external memory address mapping: data bus 0x3C000000..0x3DFFFFFF via DCache, 64 KB MMU blocks, up to 1 GB external RAM) 4.3.3.2 (cache structure) and 4.3.3.3 (cache operations: write-back, clean, invalidate, preload; used for the no-cache-coherency characterization test). Finding: the manual has NO MMU register chapter and states nothing on PSRAM init or on a mapped window before the chip is initialised. Used to mark those points UNKNOWN. Referenced not copied."
     },
     {
       "name": "APS6408L-3OBMx OPI Xccela PSRAM datasheet, Rev 4.0 (AP Memory)",
