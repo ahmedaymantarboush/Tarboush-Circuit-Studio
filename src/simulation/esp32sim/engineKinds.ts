@@ -43,6 +43,8 @@ const C3: KindTuple = { engineBoard: 'esp32c3', flashMb: 4, psramMb: 0, psramMbC
 /** One ESP32-S3 board row: the same chip, its own flash and PSRAM, and its own drivable pins. */
 const s3Row = (flashMb: number, psramMb: number, outputs: number[]): KindTuple => ({
   engineBoard: 'none', flashMb, psramMb, psramMbChoices: [0, 2, 8], chip: 'esp32s3', chipId: 9, bootloaderOffset: 0,
+  // The engine executes 240 MHz and refuses any other rate, so the row defaults to the rate that runs. The choice list
+  // keeps the chip's three real rates; the ones this engine cannot execute are marked in the picker, not deleted here.
   image: 'merged', outputs, inputOnly: [], cpuMhz: S3_CPU_FREQ_DEFAULT_MHZ, cpuMhzChoices: S3_CPU_FREQ_CHOICES_MHZ,
 });
 export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({

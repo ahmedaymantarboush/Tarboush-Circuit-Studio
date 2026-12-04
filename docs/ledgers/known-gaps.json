@@ -1552,6 +1552,39 @@
       "evidence": "docs/LOCAL-CI.md",
       "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is.",
       "added": "2026-12-03"
+    },
+    {
+      "id": "s3-guest-clock-default-not-engine-rate",
+      "area": "mcu-emulation",
+      "summary": "An ESP32-S3 board never runs on the esp32sim engine in the browser: the runner starts its Worker and then throws 'the configured guest CPU frequency 160000000 Hz is not the rate this engine executes at (240000000 Hz)'. The 160 comes from S3_CPU_FREQ_DEFAULT_MHZ (src/simulation/guestClock.ts:19) applied to every S3 row in src/simulation/esp32sim/engineKinds.ts:46; the throw is src/simulation/esp32sim/pinBridge.ts:168. The board is then stopped with cause 'start-failed', so an S3 in HEX mode with a valid merged image shows Stopped and the image never runs. Reproduced on a production build served by the app's own loopback bridge with the real engine and ROMs, so it is not a harness artifact. The row's own choices already include 240. Browser, Linux; Windows, macOS, real hardware UNVERIFIED. Fix on branch p0/s3-clock-mismatch-gap-r2 (not yet landed): the S3 rows now default to the rate the engine executes at (240 MHz, S3_ENGINE_CPU_MHZ in src/simulation/guestClock.ts) and the SDK config picker marks 80 and 160 unsupported by this engine build, with the reason on screen. Verified in a production build in a browser: a saved 160 project still opens and stops with the runner's own sentence shown verbatim in the dock, and the same project set to 240 reaches the worker ready state with no clock error.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "Close when the four-part gate is green on the sha that lands on develop, with the counts from the gate output.",
+      "added": "2026-12-04"
+    },
+    {
+      "id": "esp32sim-sim-notice-detail-not-shown-in-a-panel",
+      "area": "tooling",
+      "summary": "When a board is stopped, the engine chip's title names the cause category and points at a Sim notice ('The Sim notice says why ... (Stopped (the engine runner could not start))'), and the detail that actually identifies the problem is only in that notice. In the browser build the output dock's Serial Monitor, Faults, Protocol, Events and Sim views showed nothing about the stop, so a user can see that the board is stopped but not why. The specific case observed: a clock mismatch between the configured guest frequency and the engine's rate. Browser, Linux; Windows, macOS UNVERIFIED. Fix on branch p0/s3-clock-mismatch-gap-r2 (not yet landed): the output dock now renders the Sim notice's detail under the event summary (src/components/BottomDock.tsx, data-testid \"protocol-event-detail\"), so the sentence that identifies the stop is readable where the board is. Verified in a browser on a stopped S3: the dock showed the runner's exact string.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "integration",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "Close when the four-part gate is green on the sha that lands on develop, with the counts from the gate output.",
+      "added": "2026-12-04"
+    },
+    {
+      "id": "esp32sim-first-advance-over-advance-timeout",
+      "area": "mcu-emulation",
+      "summary": "With the S3 guest clock at 240 MHz the worker reaches ready, but the first full slice of a real merged ESP-IDF image took 2546 to 2718 ms (four runs, node over the real engine, ROM and docs/notes/s3-clock-mismatch.md image, one core), over AsyncEsp32Runner's 2000 ms advance timer, so the board stopped with \"The ESP32 worker is unresponsive\" and no ESP_LOG line reached the Serial Monitor. The cost is a one-time cold start: the same 100 ms of simulated time takes 47 to 49 ms on the second advance, and ten later advances measured 30 to 600 ms each (the 600 ms ones carry display and encoder setup). Worker start is not separately measurable outside a browser; wasm instantiate 87 to 98 ms and engine init 132 to 149 ms. The worker was not unresponsive, only slow, so the old wording was also wrong for that case. Fix on branch p0/s3-clock-mismatch-gap-r2: an engine that has not yet answered one full 100 ms slice gets a 15000 ms budget (COLD_START_TIMEOUT_MS), later advances keep 2000 ms. In a browser the first advance is only about 3000 cycles and the cold cost lands in the second one (measured 2853 ms), so the budget is tied to emulated progress, not to advance number one, and the notice names the budget it waited and says the worker may be too slow, not only stopped. A 15 s budget is about five times the measured cold start on one core; a slower host than this sandbox is UNVERIFIED. Browser and node, Linux; Windows, macOS, real hardware UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "docs/notes/s3-clock-mismatch.md",
+      "nextStep": "Close when the four-part gate is green on the sha that lands, and the browser run shows ESP_LOG lines. Measure the cold start on a second host (Windows or macOS) before trusting 15 s there.",
+      "added": "2026-12-04"
     }
   ]
 }

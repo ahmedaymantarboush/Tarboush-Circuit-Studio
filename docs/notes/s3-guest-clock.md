@@ -78,3 +78,14 @@ an out-of-list frequency; the catalog Clock text and `getDefaultSdkConfig` readi
 sending no `cpuMhz` for a C3 or classic ESP32 with a saved sdkConfig (the worker gate accepts them); and a saved
 96/400/0 on an S3 falling back to the 160 MHz default with a loud notice in both Arduino and ESP-IDF mode instead of
 breaking engine construction.
+
+## Update (p0/s3-clock-mismatch-gap-r2): the app default is the engine rate, not the ESP-IDF default
+
+Everything above that says the S3 defaults to 160 MHz is superseded. The pinned esp32sim engine executes an S3 at 240 MHz only
+and refuses any other rate, so a board configured at the ESP-IDF default of 160 stopped. `S3_CPU_FREQ_DEFAULT_MHZ` in
+`guestClock.ts` is now the engine rate (240) and is the one constant that the engine row, `guestCpuDefaultMhz`,
+`resolveGuestCpuMhz`, `getDefaultSdkConfig`, the catalog `clockMhz` and `specs.Clock`, the label drawn on the board
+(`boardCpuLabelMhz`) and the landing-page sample banner derive from. The ESP-IDF default stays recorded as
+`S3_IDF_DEFAULT_CPU_MHZ` (160) because it is a chip fact. 80 and 160 remain in the choice list, marked unsupported by this
+engine with the reason shown (docs/notes/s3-clock-mismatch.md). The board label on the canvas shows the board's own configured
+rate (saved or default), so a project saved at 160 shows 160 and stops with the runner's reason.
