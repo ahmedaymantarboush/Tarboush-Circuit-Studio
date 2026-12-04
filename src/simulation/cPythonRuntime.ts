@@ -3096,6 +3096,39 @@ function transpileMicroPythonToCLike(src: string): string {
           continue;
         }
       }
+      // for a, b in zip(P, Q):  and  for a, b, c in zip(P, Q, R):  with as many distinct plain names as iterables (2 or 3), and each
+      // iterable a plain name, a list literal or a tuple literal. Python evaluates the arguments left to right, once, before the loop;
+      // each goes into its own hidden name (zip holds the objects it was given, so a rebinding in the body does not move the loop).
+      // Every step re-reads the live lengths and the loop stops at the shortest, as zip over list iterators does.
+      // Every other zip shape keeps the loud note below.
+      const fz = /^for\s+([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))?\s+in\s+zip\((.+)\)\s*:$/.exec(line);
+      if (fz) {
+        const targets = [fz[1], fz[2], fz[3]].filter((t): t is string => !!t);
+        const zargs = pySplitTopLevel(fz[4]).map((a) => a.trim());
+        const wholeGroup = (t: string): boolean => { // t is one bracket group from its first character to its last
+          let d = 0, q = '';
+          for (let k = 0; k < t.length; k++) { const c = t[k]; if (q) { if (c === q) q = ''; continue; } if (c === '"' || c === "'") { q = c; continue; } if (c === '(') d++; else if (c === ')') { d--; if (d === 0 && k < t.length - 1) return false; } }
+          return d === 0;
+        };
+        const seqOf = (a: string): string | null => {
+          if (/^[A-Za-z_]\w*$/.test(a)) return a;
+          if (a.startsWith('__list(') && a.endsWith(')') && wholeGroup(a.slice(6))) return a;
+          if (a.startsWith('(') && a.endsWith(')') && wholeGroup(a) && pySplitTopLevel(a.slice(1, -1)).length > 1) return `__list(${a.slice(1, -1)})`;
+          return null;
+        };
+        const seqs = zargs.map(seqOf);
+        if (zargs.length === targets.length && new Set(targets).size === targets.length && seqs.every((q) => q !== null) && !/\bfor\b/.test(pyBlankText(fz[4]))) {
+          const hid = `__fi${forN++}`;
+          const tids = seqs.map(() => `__it${forN++}`);
+          seqs.forEach((q, k) => emit(`${tids[k]} = ${q};`)); // left to right, before the loop
+          if (defDepth === 0) targets.forEach((t) => modAssigned.add(t));
+          emit(`for (int ${hid} = 0; ${tids.map((t) => `${hid} < len(${t})`).join(' && ')}; ${hid}++) {`);
+          indentStack.push(indent + 4);
+          frames.push(false);
+          targets.forEach((t, k) => emit(`${t} = ${tids[k]}[${hid}];`));
+          continue;
+        }
+      }
       // for x in [list literal]: or for x in (tuple literal):  ->  the literal once into a hidden name, then iterate it by index
       // (python evaluates the iterable once, and the body sees each item; the tuple is read as a list of its items)
       const fl = /^for\s+([A-Za-z_]\w*)\s+in\s+(.+?)\s*:$/.exec(line);
