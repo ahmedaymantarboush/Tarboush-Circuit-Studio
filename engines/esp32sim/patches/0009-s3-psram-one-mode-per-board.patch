@@ -1,0 +1,119 @@
+diff --git a/esp-periph/src/spi_mem.rs b/esp-periph/src/spi_mem.rs
+index 785dc759..3c78c0b5 100644
+--- a/esp-periph/src/spi_mem.rs
++++ b/esp-periph/src/spi_mem.rs
+@@ -57,6 +57,8 @@ pub struct SpiMem {
+     /// Quad-PSRAM init state the model keeps: reset-enable (0x66) pending, and quad mode entered (0x35) and not yet left (0xF5).
+     psram_reset_en: bool,
+     pub psram_quad: bool,
++    /// Board PSRAM chip type: 0 unspecified (both command families answer), 1 quad, 2 octal.
++    pub psram_mode: u8,
+ }
+ 
+ #[derive(Default)]
+@@ -90,7 +92,7 @@ pub fn flash_jedec(octal: bool, bytes: usize) -> [u8; 3] {
+ 
+ impl SpiMem {
+     pub fn new(is_spi1: bool) -> Self {
+-        let mut s = SpiMem { has_psram: true, addr_msb_aligned: false, regs: RegRam::new(), dirty: Vec::new(), w: [0; 16], pending_cmd: 0, status: 0x200, jedec: [0x20, 0x40, 0x17], is_spi1, log: false , psram_mr: [0x09, 0x0d, 0x8b, 0x00, 0x20, 0, 0, 0, 0x03], octal_flash: false, flash_cr2: 0, classic_quad: None, notices: Vec::new(), notice_seen: Vec::new(), psram_inited: false, psram_reset_en: false, psram_quad: false };
++        let mut s = SpiMem { has_psram: true, addr_msb_aligned: false, regs: RegRam::new(), dirty: Vec::new(), w: [0; 16], pending_cmd: 0, status: 0x200, jedec: [0x20, 0x40, 0x17], is_spi1, log: false , psram_mr: [0x09, 0x0d, 0x8b, 0x00, 0x20, 0, 0, 0, 0x03], octal_flash: false, flash_cr2: 0, classic_quad: None, notices: Vec::new(), notice_seen: Vec::new(), psram_inited: false, psram_reset_en: false, psram_quad: false, psram_mode: 0 };
+         // SPI1 comes out of reset with a command phase: USER.USR_COMMAND = 1 and USER2.USR_COMMAND_BITLEN = 7
+         // (IDF v5.5.4 components/soc/esp32c3/register/soc/spi_mem_reg.h:328,438; the S3 and C6 headers agree).
+         // The C3 ROM's `esp_rom_spiflash_read` only read-modify-writes the other USER bits and the low half of
+@@ -101,6 +103,9 @@ impl SpiMem {
+     /// The octal PSRAM on CS1 is `bytes` long, and MR2 says so. Device id and good-die bits keep
+     /// their values. A size the field cannot encode leaves MR2 as it was (the reset value's
+     /// 64 Mbit) and returns false.
++    /// RED STUB: stores the mode, changes no behavior yet.
++    pub fn set_psram_mode(&mut self, mode: u8) -> bool { if mode > 2 { return false; } self.psram_mode = mode; true }
++
+     pub fn set_psram_size(&mut self, bytes: usize) -> bool {
+         let Some(d) = opi_psram_density(bytes) else { return false };
+         self.psram_mr[2] = (self.psram_mr[2] & !0x07) | d;
+@@ -748,4 +753,86 @@ mod tests {
+             }
+         }
+     }
++
++    // ---- slice 1: one PSRAM chip type per board (psram_mode). Cause 8 = a command of the other chip family. The 0xff is the
++    // model's answer, not a measurement of any part. Sources: the octal command table defines no quad opcodes (APS6408L Rev 4.0
++    // Sec 8.4); what a quad part does with octal words is UNKNOWN, so for quad boards the refusal is a model choice.
++    const OCTAL_FAMILY: [u32; 5] = [0x8080, 0x0000, 0x4040, 0xC0C0, 0x00ff];
++    const QUAD_FAMILY: [u32; 11] = [0x02, 0x38, 0x03, 0x0b, 0xeb, 0x9f, 0x66, 0x99, 0x35, 0xc0, 0xf5];
++    fn is_read(c: u32) -> bool { matches!(c, 0x03 | 0x0b | 0xeb | 0x9f | 0x0000 | 0x4040) }
++    fn mode_cmd(spi: &mut SpiMem, psram: &mut Vec<u8>, c: u32) -> u32 {
++        spi.write(0x34, 1);
++        spi.write(0x18, if is_read(c) { (1 << 31) | (1 << 28) } else { (1 << 31) | (1 << 27) });
++        spi.write(0x20, c);
++        spi.write(0x24, 31);
++        spi.write(0x28, 31);
++        spi.write(0x58, 0);
++        assert!(spi.write(0, 1 << 18));
++        spi.execute(&mut [], psram);
++        spi.w[0]
++    }
++    fn c8(spi: &SpiMem) -> Vec<u32> { spi.notices.iter().filter(|n| n.2 == 8).map(|n| n.0).collect() }
++    fn with_mode(mode: u8, size: usize) -> (SpiMem, Vec<u8>) { let mut s = SpiMem::new(true); assert!(s.set_psram_mode(mode)); let _ = size; (s, vec![0u8; size]) }
++
++    #[test]
++    fn quad_board_refuses_each_octal_command_alone_with_cause_8() {
++        for c in OCTAL_FAMILY {
++            let (mut s, mut p) = with_mode(1, 8 << 20);
++            let r = mode_cmd(&mut s, &mut p, c);
++            assert_eq!(c8(&s), vec![c], "quad board, octal command {c:#06x}: {:?}", s.notices);
++            if is_read(c) { assert_eq!(r & 0xff, 0xff, "refused read answers the model's 0xff for {c:#06x}"); }
++            // control: unspecified keeps both families answering, with no cause 8
++            let (mut u, mut p2) = with_mode(0, 8 << 20);
++            mode_cmd(&mut u, &mut p2, c);
++            assert!(c8(&u).is_empty(), "unspecified must not raise cause 8 for {c:#06x}: {:?}", u.notices);
++        }
++    }
++
++    #[test]
++    fn octal_board_refuses_each_quad_opcode_alone_with_cause_8() {
++        for c in QUAD_FAMILY {
++            let (mut s, mut p) = with_mode(2, 8 << 20);
++            let r = mode_cmd(&mut s, &mut p, c);
++            assert_eq!(c8(&s), vec![c], "octal board, quad opcode {c:#04x}: {:?}", s.notices);
++            if is_read(c) { assert_eq!(r & 0xff, 0xff, "refused read answers the model's 0xff for {c:#04x}"); }
++            let (mut u, mut p2) = with_mode(0, 8 << 20);
++            mode_cmd(&mut u, &mut p2, c);
++            assert!(c8(&u).is_empty(), "unspecified must not raise cause 8 for {c:#04x}: {:?}", u.notices);
++        }
++    }
++
++    #[test]
++    fn a_board_keeps_answering_its_own_family() {
++        for c in QUAD_FAMILY { let (mut s, mut p) = with_mode(1, 8 << 20); mode_cmd(&mut s, &mut p, c); assert!(c8(&s).is_empty(), "quad board, quad {c:#04x}: {:?}", s.notices); }
++        for c in OCTAL_FAMILY { let (mut s, mut p) = with_mode(2, 8 << 20); mode_cmd(&mut s, &mut p, c); assert!(c8(&s).is_empty(), "octal board, octal {c:#06x}: {:?}", s.notices); }
++    }
++
++    /// The order the real ESP-IDF v5.5.4 drivers send (esp_psram_impl_ap_quad.c; esp_psram_impl_octal.c), measured by the real-image run:
++    /// no cause 8 on a board of the matching family.
++    #[test]
++    fn real_driver_orders_raise_no_cause_8_on_their_own_board() {
++        let (mut q, mut p) = with_mode(1, 8 << 20);
++        for c in [0xf5u32, 0x38, 0xeb, 0x9f, 0x66, 0x99, 0x35, 0xc0] { mode_cmd(&mut q, &mut p, c); }
++        assert!(c8(&q).is_empty(), "{:?}", q.notices);
++        let (mut o, mut p) = with_mode(2, 8 << 20);
++        for c in [0x4040u32, 0xC0C0, 0x8080, 0x0000, 0x4040] { mode_cmd(&mut o, &mut p, c); }
++        assert!(c8(&o).is_empty(), "{:?}", o.notices);
++    }
++
++    #[test]
++    fn cause_8_is_queued_once_per_distinct_command() {
++        let (mut s, mut p) = with_mode(1, 8 << 20);
++        mode_cmd(&mut s, &mut p, 0x8080); mode_cmd(&mut s, &mut p, 0x8080);
++        assert_eq!(c8(&s), vec![0x8080]);
++        mode_cmd(&mut s, &mut p, 0x4040);
++        assert_eq!(c8(&s), vec![0x8080, 0x4040]);
++    }
++
++    #[test]
++    fn an_unknown_mode_is_refused_and_leaves_the_mode_alone() {
++        let mut s = SpiMem::new(true);
++        assert!(s.set_psram_mode(2));
++        assert!(!s.set_psram_mode(3));
++        assert_eq!(s.psram_mode, 2);
++    }
+ }
