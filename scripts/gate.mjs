@@ -4,7 +4,7 @@
 //   npm run gate:static | gate:unit-1 | gate:unit-2 | gate:engine   one part each; together they equal the full gate. The engine part
 //   has no 2-minute promise: the first build of each crate is slow (warm it is seconds).
 import { spawnSync } from 'node:child_process';
-import { closeSync, openSync, readSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
@@ -29,24 +29,33 @@ try { steps = buildSteps({ fast, only }); } catch (e) { console.error(e.message)
 if (steps.length === 0) { console.error('gate: this selection has no steps, which would pass without running anything'); process.exit(2); }
 
 // A corpus dump is a run artifact, not a source file: it describes one run of one tree and must never be committed. One was committed
-// once and every part passed over it, so every part now refuses to start while one is in the tree. The scan walks the tracked files
-// rather than the repo root, because a dump copied into docs/ or src/ is the same artifact, and it parses the header instead of
-// matching its text, so a header with its keys in another order is still caught. The file's name plays no part.
+// once and every part passed over it, so every part now refuses to start while one is in the tree. Two scans, because an artifact
+// appears in two ways: the root directory catches a dump the moment it is written, before it is staged (that is the order that
+// produced the file 10: dump written, gate run, git add -A), and the tracked walk catches one that is already committed, wherever it
+// sits, docs/ and src/ included. The header is parsed rather than matched as text, so a header with its keys in another order is still
+// caught, and the file's name plays no part. A scan that cannot run says so: an unreadable tree must never look like a clean one.
+const head = Buffer.alloc(2048);
+const looksLikeDump = (name) => {
+  let text;
+  try { const fd = openSync(name, 'r'); const n = readSync(fd, head, 0, head.length, 0); closeSync(fd); text = head.subarray(0, n).toString('utf8'); } catch { return false; }
+  const first = text.split('\n')[0].trim();
+  if (!first.startsWith('{')) return false;
+  try {
+    const o = JSON.parse(first);
+    return !!o && typeof o.schema === 'number' && typeof o.cases === 'number' && ('sha' in o || 'dirty' in o);
+  } catch { return false; }
+};
 const strayDump = (() => {
-  const list = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8' });
-  if (list.status !== 0) return null;
-  const buf = Buffer.alloc(2048);
-  for (const name of list.stdout.split('\0')) {
-    if (!name) continue;
-    let text;
-    try { const fd = openSync(name, 'r'); const n = readSync(fd, buf, 0, buf.length, 0); closeSync(fd); text = buf.subarray(0, n).toString('utf8'); } catch { continue; }
-    const first = text.split('\n')[0].trim();
-    if (!first.startsWith('{')) continue;
-    try {
-      const o = JSON.parse(first);
-      if (o && typeof o.schema === 'number' && typeof o.cases === 'number' && ('sha' in o || 'dirty' in o)) return name;
-    } catch { /* not a dump header */ }
+  for (const name of readdirSync('.')) {
+    let st; try { st = statSync(name); } catch { continue; }
+    if (st.isFile() && looksLikeDump(name)) return name;
   }
+  const list = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8' });
+  if (list.status !== 0) {
+    console.log(`gate: the tracked-file dump scan was skipped because git ls-files failed (${list.status}), so a dump that is already committed would not be seen here. The root directory was still scanned.`);
+    return null;
+  }
+  for (const name of list.stdout.split('\0')) { if (name && looksLikeDump(name)) return name; }
   return null;
 })();
 if (strayDump) {
