@@ -55,7 +55,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
         const log = await idf.log(remembered);
         if (dead || !log) return;
         if (!log.log && (log.state ?? 'unknown') === 'unknown') return;
-        const s = withFullLog(initialStream(), log);
+        const s = withFullLog({ ...initialStream(), elapsedMs: null }, log);
         streamRef.current = s;
         setStream(s);
         setSession(remembered);

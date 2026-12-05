@@ -15,7 +15,9 @@ export interface StreamState {
   /** Byte-for-byte offset into the server's log: the `next` of the last slice we applied. */
   offset: number;
   state: IdfBuildState;
-  elapsedMs: number;
+  /** How long the build took, or null when it is not known (an old session read back from disk without its timestamps).
+   *  Null is not zero: a 51 s build that is read back as 0 s is a wrong number, and a wrong number is worse than none. */
+  elapsedMs: number | null;
   error: string | null;
   bin: string | null;
   truncated: boolean;
@@ -54,12 +56,21 @@ export function applyProgress(prev: StreamState, p: IdfProgress): StreamState {
 }
 
 /** Replaces the stream with a whole log read (after a gap, or when the panel is opened on an old session). */
-export function withFullLog(prev: StreamState, log: { log: string; state?: IdfBuildState; error?: string | null; truncated?: boolean }): StreamState {
+export function withFullLog(
+  prev: StreamState,
+  log: { log: string; state?: IdfBuildState; error?: string | null; truncated?: boolean; startedAt?: number; endedAt?: number | null },
+): StreamState {
   const text = typeof log?.log === 'string' ? log.log : prev.text;
+  // The build's own clock travels with the session: a session read back from disk carries startedAt/endedAt, and without
+  // them the elapsed time is unknown, not zero.
+  const elapsed = typeof log?.startedAt === 'number' && typeof log?.endedAt === 'number' && log.endedAt >= log.startedAt
+    ? log.endedAt - log.startedAt
+    : prev.elapsedMs;
   return {
     ...prev,
     text,
     offset: text.length,
+    elapsedMs: elapsed,
     state: (log?.state ?? prev.state) as IdfBuildState,
     error: log?.error ?? prev.error,
     truncated: Boolean(log?.truncated ?? prev.truncated),
@@ -80,10 +91,10 @@ const secs = (ms: number): string => {
  * The sentence the panel shows when a build ends. Killed is not failed: a build the system ended (usually for memory) says so,
  * because the next thing to do about it is different from what a compiler error asks for.
  */
-export function stateLine(state: IdfBuildState, error?: string | null, elapsedMs = 0): string {
+export function stateLine(state: IdfBuildState, error?: string | null, elapsedMs: number | null = 0): string {
   switch (state) {
     case 'ok':
-      return `Build finished in ${secs(elapsedMs)}.`;
+      return elapsedMs === null || !Number.isFinite(elapsedMs) ? 'Build finished.' : `Build finished in ${secs(elapsedMs)}.`;
     case 'failed':
       return error && error.trim() ? error.trim() : 'The build failed.';
     case 'canceled':
@@ -102,6 +113,7 @@ export function stateLine(state: IdfBuildState, error?: string | null, elapsedMs
 }
 
 /** The short label next to the log while the build runs. No percentage: the server gives slices and a state, not a fraction. */
-export function runningLine(elapsedMs: number, bytes: number): string {
-  return `Building… ${secs(elapsedMs)} elapsed, ${bytes} bytes of output`;
+export function runningLine(elapsedMs: number | null, bytes: number): string {
+  const bytesPart = `${bytes} bytes of output`;
+  return elapsedMs === null || !Number.isFinite(elapsedMs) ? `Building… ${bytesPart}` : `Building… ${secs(elapsedMs)} elapsed, ${bytesPart}`;
 }
