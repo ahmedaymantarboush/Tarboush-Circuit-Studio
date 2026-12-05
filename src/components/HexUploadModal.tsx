@@ -63,11 +63,23 @@ export const HexUploadModal: React.FC<Props> = ({
       : offered[0] ? sampleInfo(offered[0]) : null
   );
 
+  // The board's own validator, run on the bytes just loaded, so a refusal is said here - next to the file, before anything
+  // is flashed. Without it the panel parsed the image, showed its dump and disassembly, flashed it, and the first word about
+  // the refusal was a notice in the Logic tab after Compile & Run, a tab the user may not have open.
+  const [loadedByUser, setLoadedByUser] = useState(false);
+  const loadCheck = useMemo(() => {
+    if (!parsed?.info) return null;
+    if (!loadedByUser && !board.firmwareBinary) return null; // the sample the dialog opened with is not an image the user loaded
+    return isEsp32Family(boardDef) ? validateEsp32Image(parsed.info, boardDef) : null;
+  }, [parsed, boardDef, loadedByUser, board.firmwareBinary]);
+  const loadRefused = loadCheck && !loadCheck.ok ? loadCheck.reason : null;
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const buf = new Uint8Array(await file.arrayBuffer());
     const res = autoParseFirmwareBytes(buf, file.name);
+    setLoadedByUser(true);
     setParsed(res);
     if (res.info.rawText) setHexText(res.info.rawText);
   };
@@ -75,6 +87,7 @@ export const HexUploadModal: React.FC<Props> = ({
   const handleParseText = (text: string) => {
     setHexText(text);
     const res = parseIntelHex(text, 'custom_paste.hex');
+    setLoadedByUser(true);
     setParsed(res);
   };
 
@@ -135,6 +148,23 @@ export const HexUploadModal: React.FC<Props> = ({
                 onChange={handleFileChange}
               />
             </label>
+
+            {loadRefused && (
+              <div
+                data-testid="image-refusal"
+                style={{
+                  fontSize: 11.5,
+                  lineHeight: 1.5,
+                  color: 'var(--text-primary)',
+                  background: 'color-mix(in srgb, var(--warning-fg, #f0a) 12%, transparent)',
+                  borderLeft: '2px solid var(--warning-fg, var(--border-bright))',
+                  borderRadius: 6,
+                  padding: '7px 9px',
+                }}
+              >
+                <b>This image will not run on {boardDef.shortName}:</b> {loadRefused}
+              </div>
+            )}
 
             <div>
               <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
@@ -289,16 +319,17 @@ export const HexUploadModal: React.FC<Props> = ({
 
             <button
               className="btn btn-success"
-              disabled={!parsed || !parsed.valid}
+              disabled={!parsed || !parsed.valid || loadRefused !== null}
+              title={loadRefused ? 'the board will refuse this image, so flashing it would put the board on a runner that does not use it' : undefined}
               style={{ justifyContent: 'center', padding: '9px 14px', fontSize: 13 }}
               onClick={() => {
-                if (parsed?.valid) {
+                if (parsed?.valid && !loadRefused) {
                   onFlashFirmware(board.id, parsed.info);
                   onClose();
                 }
               }}
             >
-              <Cpu size={15} /> Flash Firmware to {boardDef.shortName} & Switch to HEX Mode
+              <Cpu size={15} /> {loadRefused ? `Cannot flash: ${boardDef.shortName} will refuse this image` : `Flash Firmware to ${boardDef.shortName} & Switch to HEX Mode`}
             </button>
           </div>
         </div>
