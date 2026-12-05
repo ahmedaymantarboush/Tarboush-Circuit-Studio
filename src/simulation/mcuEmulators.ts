@@ -74,6 +74,9 @@ export interface BoardRunner extends Partial<Monitorable> {
   /** Simulated Wi-Fi/BLE radio (ESP32 source runtimes). Null until firmware uses it. */
   getRadio?(): import('./radio').RadioEngine | null;
   dispose?(): void;
+  /** Cumulative pacing counters for a worker-backed engine (requested, applied and dropped ms). Absent on a synchronous
+      runner, which applies exactly what it is asked for. */
+  stats?(): { requestedMs: number; emulatedMs: number; droppedMs: number };
   /** Which engine runs this board: a kind for the UI to translate, and words (shown next to the emulation badge). */
   engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped';
   engineName?: string;
