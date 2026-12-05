@@ -2018,6 +2018,29 @@
       "evidence": "src/parts/breadboardStrips.ts",
       "nextStep": "Decide whether the editor snaps to a hole for drawing while the net stays the strip, and if so where the chosen hole is stored: a prop on the wire, never a change to the net.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-math-const-shadowed-param",
+      "area": "firmware",
+      "summary": "A program that bound a math constant's name lost the constant for the whole file, silently, and a read above the binding changed under it: from math import pi, then print(pi), then pi = 3 printed 0 at the top where the board prints 3.14159, so a binding three lines below changed a read above it and nothing said so. Every binding kind did it, not only parameters: def and lambda parameter, function name, class name, assignment, for target, as target and walrus, each of the four later kinds measured to give the constant up before it was announced. The class case was a different failure and not only a wrong value: a class named pi was not treated as a binding at all, so the rewrite replaced the class with the number, which is a substitution rather than a silence. Found by the review of the math constant work, 2026-12-05.",
+      "severity": "medium",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyMathConstShadowedParam.test.ts",
+      "nextStep": "Whether the note should list every binding kind when a name is bound several ways, since it names the first one in file order today, and whether the file-wide skip should become scope-aware now that the note says it is file-wide.",
+      "added": "2026-12-05",
+      "closedReason": "Fixed in this branch by the three commits whose subjects are \"mpy: name a math constant given up because a parameter hides it\", \"mpy: announce a function or class that hides a math constant too\" and \"mpy: announce every binding kind that hides a math constant, and say the whole file is affected\". One note per file, before anything runs, naming what binds the name, the import it came from, the value the board gives, and that reads above the binding are affected too. Two hidden names make one note, and an alias is named as the alias. The module-alias form is deliberately not announced because it does not give the constant up, measured: m.pi still reads 3.14159. The note sets fbGlobal like every other note, so later mismatch reports back off in that run, which is correct rather than a side effect because the run is known to have produced a wrong value. All of this was measured in the simulator against the tag's source: nothing in this row was run on a board. The commits are named by subject rather than sha because the branch is rebuilt on the new develop before it lands. One test that reached an except-as handler by dividing by zero had to be rewritten to raise explicitly, because with a hidden-constant note in the same file fbGlobal is set and the divide by zero is correctly reported as not raised: the back-off working as designed, and the first time it has changed a test's shape."
+    },
+    {
+      "id": "fw-mpy-class-object-print",
+      "area": "firmware",
+      "summary": "Printing a class object gives [object Object] with no notice, where MicroPython prints <class 'Foo'>. It reproduces with no math import anywhere in the program, so it is not an artifact of the constant-shadowing work; that work is where it was found. Found by the review of the math constant work, 2026-12-05.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyMathConstShadowedParam.test.ts",
+      "nextStep": "Give a class object its own text, <class 'Name'>, in the same place every other value's print text is produced, and pin it against python3. A class used as a value anywhere else should be checked in the same pass.",
+      "added": "2026-12-05"
     }
   ]
 }
