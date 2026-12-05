@@ -4,7 +4,8 @@
 // One JSON line per test, written by the worker that ran it, then merged and sorted by scripts/corpus-dump-merge.mjs so two runs of
 // the same build produce identical files. Serial output and notices are separate fields because a change in notice wording is a real
 // change and must not be lost inside a stdout blob.
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach } from 'vitest';
 import { SimulationEngine } from '../../simulation/simulationEngine';
@@ -13,6 +14,14 @@ const dir = process.env.CORPUS_DUMP_DIR;
 
 if (dir) {
   mkdirSync(dir, { recursive: true });
+  // the build the dump describes, written here rather than read at merge time: a merge run later on a different checkout would
+  // otherwise label an old dump with the new sha. dirty says whether the tree matched the sha at all.
+  const git = (cmd: string): string => {
+    try { return execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+  };
+  const sha = git('git rev-parse HEAD');
+  const dirty = git('git status --porcelain') !== '';
+  writeFileSync(join(dir, 'run.json'), JSON.stringify({ sha, dirty }) + '\n');
   const file = join(dir, `worker-${process.env.VITEST_WORKER_ID ?? process.env.VITEST_POOL_ID ?? '0'}.jsonl`);
   type Rec = { out: unknown; notices: string[] };
   let current: Array<{ rec: Rec }> = [];
