@@ -1,5 +1,5 @@
-// AT24C128/256 (Atmel, https://ww1.microchip.com/downloads/en/DeviceDoc/doc5121.pdf): Device Addressing (A1, A0 compare against the hardwired pins, floating pins
-// are biased low), Data Security and WP (WP at VCC inhibits all writes to the memory, WP at GND allows them), VIH = 0.7 VCC.
+// AT24C128/256 (Atmel, https://ww1.microchip.com/downloads/en/DeviceDoc/doc5121.pdf): Device Addressing (A1, A0 compare against the hardwired pins; the sheet pulls floating
+// A1, A0 and WP low only when coupling to the VCC plane is under 3 pF, so reading unwired as low is this engine's choice), Data Security and WP (WP at VCC inhibits all writes to the memory, WP at GND allows them), VIH = 0.7 VCC.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
 import { At24c256 } from '../simulation/devices/i2c';
@@ -27,7 +27,7 @@ const hi = (id: string, pin: string) => w(id, ['v', 'OUT'], ['x', pin]);
 const lo = (id: string, pin: string) => w(id, ['gnd', 'GND'], ['x', pin]);
 
 describe('AT24C256 A0, A1 and WP pins', () => {
-  it('unwired A1 and A0 answer 0x50 only, as do both tied to GND', () => {
+  it('unwired A1 and A0 (read as low by this engine) answer 0x50 only, as do both tied to GND', () => {
     expect(last(rig(PROBE('0x50'), []))).toBe('e=0');
     expect(last(rig(PROBE('0x51'), []))).not.toBe('e=0');
     expect(last(rig(PROBE('0x50'), [lo('5', 'A0'), lo('6', 'A1')]))).toBe('e=0');
