@@ -241,13 +241,17 @@ export const HexUploadModal: React.FC<Props> = ({
               <div
                 style={{
                   background: 'var(--bg-elevated)',
-                  border: `1px solid ${parsed.valid ? '#22c55e' : '#ef4444'}`,
+                  border: `1px solid ${parsed.valid ? (loadRefused ? '#f59e0b' : '#22c55e') : '#ef4444'}`,
                   borderRadius: 9,
                   padding: 10,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-                  {parsed.valid ? (
+                  {parsed.valid && loadRefused ? (
+                    <>
+                      <AlertTriangle size={15} color="#f59e0b" /> Image Parsed ({parsed.info.format.toUpperCase()}), not valid for this board
+                    </>
+                  ) : parsed.valid ? (
                     <>
                       <CheckCircle2 size={15} color="#22c55e" /> Valid Firmware Image ({parsed.info.format.toUpperCase()})
                     </>

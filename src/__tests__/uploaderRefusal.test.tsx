@@ -43,6 +43,9 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     expect(text).toMatch(/will not run on ESP32-C3: \S/);
     expect(flash.disabled).toBe(true);
     expect(flash.textContent).toContain('Cannot flash');
+    // the parse banner above it must not go on calling the same bytes a valid firmware image
+    expect(host.textContent).not.toContain('Valid Firmware Image');
+    expect(host.textContent).toContain('not valid for this board');
   });
 
   it('shows the flash-mapped segment refusal, not just the chip-id one, through the same block', () => {
