@@ -982,13 +982,14 @@
     {
       "id": "board-width-saved-project-overlap",
       "area": "canvas",
-      "summary": "Board cards got wider when pin labels went to 11px (boardCardWidth: 53 of 68 boards, up to 326px for the STM32F407 Discovery). A project saved before that, with a part or another board placed close to the right of a board, can now have that part under the wider card. Nothing moves automatically. The bundled demos are checked by demoNoOverlap.test.ts (one was fixed: m5stack-core-espidf); user projects are not. Pin labels longer than 16 characters are cut with an ellipsis on the card; the hover tip shows the whole label.",
+      "summary": "Board cards got wider when pin labels went to 11px (boardCardWidth: 53 of 68 boards, up to 326px for the STM32F407 Discovery). A project saved before that, with a part or another board placed close to the right of a board, can now have that part under the wider card. The canvas detects only what the wider card newly covers, and the nudge restores the old gap; nothing moves on its own. The nudge is autosaved like any other edit - one debounced effect on [project] in App.tsx saves the draft after 800ms and restores it at startup - and saving to a project file is the same explicit step it is after a drag. Pin labels longer than 16 characters are cut with an ellipsis on the card; the hover tip shows the whole label.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "ui",
       "evidence": "docs/notes/board-width-overlap-2026-11-29.md",
-      "nextStep": "On open, if a part or board now overlaps a board card that was clear at the old width, offer to nudge it right by the width difference (with a notice), or show a one-line overlap warning; add a test over a saved project fixture.",
-      "added": "2026-11-29"
+      "nextStep": "Nothing owed here. Whether a drag, like the nudge, should carry a wire's bends is a decision rather than a defect, and it is not tracked in this ledger: the nudge carries bends and a drag does not, and changing that is a separate call.",
+      "added": "2026-11-29",
+      "closedReason": "Fixed in eb123aa1 and 6cacf105 on this branch. eb123aa1: the nudge carries a wire's bends with the item it moves, so a nudged part does not leave its wires pointing at where it used to be. Measured at 1280x800 on the fixture: the part goes 234 to 273 and the bend 120,320 to 159,320, dx 39, and the notice clears. A drag does not carry bends, and that is unchanged. 6cacf105: the nudge leaves an item alone when its new place is taken. planNudge answers what the nudge would do, an item is blocked when its destination overlaps something that stays put or another moving item's destination, so two items that would land on each other are both left alone and the answer does not depend on order. The notice gains a line naming what it did not move and what it would have hit, in English, Egyptian Arabic and MSA with the ids isolated for the RTL line, and the Nudge button only shows while something can move. Measured: with a resistor exactly at r1's landing place the part stays at 234 and the notice reads \"Not moved: r1 would land on blocker.\" Evidence: boardWidthOverlap.test.tsx 17 passed, the 13 plus four new, tsc clean, gate:static passes on the tree with both commits."
     },
     {
       "id": "pin-hit-area-target-size",
