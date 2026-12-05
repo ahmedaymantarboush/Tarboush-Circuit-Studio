@@ -14,7 +14,7 @@ describe('desktop package file list', () => {
   // Build-time hooks run on the build host only (electron-builder afterPack). They must NOT be in build.files: shipping
   // them would put a build helper inside the app and make @electron/fuses a runtime dependency of the packaged build.
   // The rule is stated here, not a skip list: the runtime graph starts at main.cjs and preload.cjs, and the three hooks are named with the reason.
-  // Modules that are not wired yet (the real Wi-Fi slices netGrants, netConsent) are outside the graph on purpose and are listed in UNWIRED below; the inventory test fails if the runtime ever reaches one.
+  // Nothing is outside the runtime graph on purpose any more: the dormant real-Wi-Fi slices (netPolicy, netGrants, netConsent) were deleted under Security's ruling of 2026-12-05, so UNWIRED is empty and the inventory test fails if a desktop module stops being reachable.
   const BUILD_HOOKS = ['afterPack.cjs', 'adhocSign.cjs', 'fuses.cjs'];
   const ENTRY_POINTS = ['main.cjs', 'preload.cjs'];
   const requiresOf = (f: string) =>
@@ -28,11 +28,9 @@ describe('desktop package file list', () => {
   });
   // Closed inventory: every desktop/*.cjs is in exactly one class. Not "every module must be reachable".
   // UNWIRED modules are outside the runtime graph on purpose; moving one into the graph means taking it off this list.
-  const UNWIRED: Record<string, string> = {
-    'netPolicy.cjs': 'real Wi-Fi slices, dormant until wired',
-    'netConsent.cjs': 'real Wi-Fi slices, dormant until wired',
-    'netGrants.cjs': 'real Wi-Fi slices, dormant until wired',
-  };
+  // Empty since the three dormant real-Wi-Fi slices were deleted (Security's ruling of 2026-12-05). Kept as the place a
+  // future dormant module must be declared, so the one-class rule keeps its teeth.
+  const UNWIRED: Record<string, string> = {};
   it('places every desktop/*.cjs in exactly one class: runtime and packaged, build hook, or unwired', () => {
     const all = fs.readdirSync(desktop).filter((f) => f.endsWith('.cjs'));
     expect(all.length).toBeGreaterThan(10);

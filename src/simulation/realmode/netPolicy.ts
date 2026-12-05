@@ -19,6 +19,9 @@ export const LIMITS = {
   maxRedirects: 3,
   hiddenRevokeMs: 300_000,
   grantOriginsPerBook: 64,
+  // A resolver answer set past this is refused whole, never truncated: a truncated set could hide a denied
+  // address behind the cut. Ported from the desktop copy of this policy when that copy was deleted.
+  resolvedAddresses: 64,
 } as const;
 
 export type NetMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -137,6 +140,7 @@ export function classifyAddress(addr: string): { ok: true } | { ok: false; class
 /** A DNS answer set is valid only whole: any one denied address fails the entire lookup. */
 export function validateAnswerSet(addrs: readonly string[]): { ok: true } | { ok: false; class: string; address: string } {
   if (addrs.length === 0) return { ok: false, class: 'empty', address: '' };
+  if (addrs.length > LIMITS.resolvedAddresses) return { ok: false, class: 'too-many', address: '' };
   for (const a of addrs) {
     const r = classifyAddress(a);
     if (!r.ok) return { ok: false, class: r.class, address: a };
@@ -260,7 +264,7 @@ export function parseHttpsUrl(url: string): { ok: true; origin: Origin; path: st
   if (!hostR.ok) return no(hostR.reason);
   let port = 443;
   if (portRaw !== '') {
-    if (!portRaw.startsWith(':') || !/^:\d{1,5}$/.test(portRaw)) return no('bad port');
+    if (!portRaw.startsWith(':') || !/^:(0|[1-9]\d{0,4})$/.test(portRaw)) return no('bad port'); // no leading zeros: :080 is refused, not read as 80
     port = Number(portRaw.slice(1));
     if (port < 1 || port > 65535) return no('bad port');
   }

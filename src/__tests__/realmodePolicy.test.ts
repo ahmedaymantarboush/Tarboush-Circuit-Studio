@@ -76,6 +76,15 @@ describe('classifyAddress: only globally routable unicast passes', () => {
     expect(r).toMatchObject({ ok: false, address: '169.254.169.254' });
     expect(validateAnswerSet([])).toMatchObject({ ok: false });
   });
+  it('refuses an answer set past the cap whole instead of truncating it', () => {
+    const at = Array.from({ length: LIMITS.resolvedAddresses }, () => '8.8.8.8');
+    expect(validateAnswerSet(at)).toEqual({ ok: true });
+    expect(validateAnswerSet([...at, '8.8.8.8'])).toMatchObject({ ok: false, class: 'too-many' });
+    // a set at the cap whose tail carries a denied address: a truncating implementation would have cut it off and passed
+    const deniedAtTail = [...at.slice(2), '169.254.169.254', '8.8.8.8'];
+    expect(deniedAtTail).toHaveLength(LIMITS.resolvedAddresses);
+    expect(validateAnswerSet(deniedAtTail)).toMatchObject({ ok: false, address: '169.254.169.254' });
+  });
 });
 
 describe('parseHttpsUrl', () => {
@@ -89,6 +98,7 @@ describe('parseHttpsUrl', () => {
   it('refuses plain http, ambiguous hosts and bad ports', () => {
     for (const u of ['http://api.example.com/', 'https://0x7f000001/', 'https://127.1/', 'https://example.com./',
       'https://api.example.com:0/', 'https://api.example.com:65536/', 'https://api.example.com:abc/',
+      'https://api.example.com:080/', 'https://api.example.com:00080/', // leading zeros are refused, not normalized
       'https:///', 'ftp://api.example.com/', 'https://api.example.com:443x/']) {
       expect(parseHttpsUrl(u), u).toMatchObject({ ok: false });
     }

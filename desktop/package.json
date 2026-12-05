@@ -42,8 +42,7 @@
       "consent.cjs",
       "esp32simIpc.cjs",
       "esp32simRom.cjs",
-      "hostMedia.cjs",
-      "netPolicy.cjs"
+      "hostMedia.cjs"
     ],
     "extraResources": [
       {
