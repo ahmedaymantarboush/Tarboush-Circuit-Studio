@@ -2995,7 +2995,7 @@ function transpileMicroPythonToCLike(src: string): string {
     const b = pyBlankText(l);
     if (/^\s*(?:import|from)\s/.test(b)) return false;
     const w = `\\b${name}\\b`;
-    return new RegExp(`(?:^|[;,(\\s])${name}\\s*(?::[^=]*)?(?:[-+*/%&|^@]|//|\\*\\*|<<|>>)?=(?!=)`).test(b) || new RegExp(`^\\s*for\\s[^:]*${w}[^:]*\\sin\\s`).test(b) || new RegExp(`\\bas\\s+${name}\\b`).test(b) || new RegExp(`^\\s*def\\s+(?:${name}\\b|\\w+\\s*\\([^)]*${w})`).test(b) || new RegExp(`${w}\\s*:=`).test(b);
+    return new RegExp(`(?:^|[;,(\\s])${name}\\s*(?::[^=]*)?(?:[-+*/%&|^@]|//|\\*\\*|<<|>>)?=(?!=)`).test(b) || new RegExp(`\\bfor\\s[^:]*${w}[^:]*\\sin\\b`).test(b) || new RegExp(`\\blambda\\b[^:]*${w}[^:]*:`).test(b) || new RegExp(`\\bas\\s+${name}\\b`).test(b) || new RegExp(`^\\s*def\\s+(?:${name}\\b|\\w+\\s*\\([^)]*${w})`).test(b) || new RegExp(`${w}\\s*:=`).test(b);
   });
   let lineNo = -1;
   for (let rawLine of lines) {

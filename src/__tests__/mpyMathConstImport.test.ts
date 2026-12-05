@@ -58,3 +58,25 @@ describe('math constants through a module alias', () => {
   it('the plain math.pi spelling is unchanged', () =>
     expect(run('import math\nprint(math.pi, math.e)')).toEqual({ out: ['3.141592653589793 2.718281828459045'], notices: [] }));
 });
+
+// A name the program binds itself is never turned into the constant, and the binding sites are the ones a reader would list: assignment,
+// for target, `as` target, def name or parameter, `:=`, lambda parameter. These cases are pinned against the values the tree gives without
+// this change (base 53534b66), because that is what must not regress: a program that names a lambda parameter `e` keeps its own `e`.
+describe('a name the program binds itself wins over the import', () => {
+  it('a lambda parameter named e is the parameter (11 on base, not the constant)', () =>
+    expect(run('from math import e\nf = lambda e: e + 1\nprint(f(10))')).toEqual({ out: ['11'], notices: [] }));
+  it('a lambda parameter named pi is the parameter', () =>
+    expect(run('from math import pi\nf = lambda pi: pi * 2\nprint(f(3))')).toEqual({ out: ['6'], notices: [] }));
+  it('a lambda parameter named pi among other parameters is the parameter', () =>
+    expect(run('from math import pi\nf = lambda a, pi: a + pi\nprint(f(1, 2))')).toEqual({ out: ['3'], notices: ['Python limit() could not run in the simulator a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong. The code is not wrong for real hardware.'] }));
+  // the comprehension itself is not modelled (its own row: the notice says so and the result is wrong on base too), so this pins only
+  // that the loop variable is treated as a binding: the line must read as it does without the constant, [0], not [2.718281828459045].
+  it('a comprehension target named e is a binding, not the constant', () => {
+    const r = run('from math import e\nprint([e for e in [1, 2, 3]])');
+    expect(r.out).toEqual(['[0]']);
+    expect(r.notices.length).toBe(1);
+    expect(r.notices[0]).toContain('comprehension');
+  });
+  it('a lambda with no parameter does not stop the constant being read in its body', () =>
+    expect(run('from math import pi\nf = lambda: pi\nprint(f())')).toEqual({ out: ['3.141592653589793'], notices: [] }));
+});
