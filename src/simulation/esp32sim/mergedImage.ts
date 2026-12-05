@@ -61,23 +61,27 @@ const inside = (a: number, w: [number, number]) => a >= w[0] && a <= w[1];
 
 /** The refusal for an app image's flash-mapped segments, or null when the engine would take them. `off` is the image's offset
  *  in `b`; an app image is flashed at a 64 KiB-aligned partition offset, so its offset inside the file is its offset inside the
- *  flash page. The first mapped segment has to agree with its own file offset modulo 64 KiB, and on the C3 no DROM segment may
- *  appear at all: its data and instruction buses share one MMU table. */
+ *  flash page. EVERY mapped segment has to agree with its own file offset modulo 64 KiB, and on the C3 no DROM segment may
+ *  appear at all: its data and instruction buses share one MMU table.
+ *  Scope and order are the engine's, read from its source and not from a description of it: the check is inside the segment
+ *  loop (esp32c3/src/soc.rs line 109, esp32s3/src/soc.rs line 140), the C3's DROM refusal comes before the alignment test
+ *  (c3 lines 118-123, alignment at 124), and the alignment test is inside the same loop on both chips (c3 line 124-125,
+ *  s3 line 147). So a later segment is refused exactly like the first, and an image carrying DROM is told about DROM even
+ *  when its load address is also misaligned. */
 export function mappedSegmentError(b: Uint8Array, off: number, t: KindTuple): string | null {
   if (off + 24 > b.length || b[off] !== 0xe9) return null; // not an image header: walkImage words that
   const win = CACHE_WINDOWS[t.chip];
   const segs = b[off + 1];
   let p = off + 24;
-  let first = true;
   for (let i = 0; i < segs; i++) {
     if (p + 8 > b.length) return null;
     const vaddr = u32(b, p), len = u32(b, p + 4), at = p + 8 - off;
     const drom = inside(vaddr, win.drom), irom = inside(vaddr, win.irom);
+    // the engine's order: the DROM refusal is tested before the alignment one
     if (drom && t.chip === 'esp32c3') return `loads a segment into the data bus range at 0x${vaddr.toString(16)}, and this chip's engine refuses an image that carries a data (DROM) segment: its data and instruction buses share one MMU table`;
-    if (first && (drom || irom)) {
-      first = false;
+    if (drom || irom) {
       const want = at % 0x10000;
-      if (vaddr % 0x10000 !== want) return `loads its first flash-mapped segment at 0x${vaddr.toString(16)}, but that segment's bytes start at 0x${at.toString(16)} in the file: 0x${(vaddr % 0x10000).toString(16)} and 0x${want.toString(16)} modulo 64 KiB. The MMU maps flash in 64 KiB pages, so a mapped segment can only come from the page it starts in; an image built by ESP-IDF puts its first segment at 0x20 in the file and loads it at 0x${(win.irom[0] + 0x20).toString(16)}`;
+      if (vaddr % 0x10000 !== want) return `loads a flash-mapped segment at 0x${vaddr.toString(16)}, but that segment's bytes start at 0x${at.toString(16)} in the file: 0x${(vaddr % 0x10000).toString(16)} and 0x${want.toString(16)} modulo 64 KiB. The MMU maps flash in 64 KiB pages, so a mapped segment can only come from the page it starts in; an image built by ESP-IDF puts its first segment at 0x20 in the file and loads it at 0x${(win.irom[0] + 0x20).toString(16)}`;
     }
     p += 8 + len;
   }

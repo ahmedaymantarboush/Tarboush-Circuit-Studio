@@ -44,7 +44,7 @@ const s3MergedWith = (app: Uint8Array): Uint8Array => {
 };
 const check = (b: Uint8Array) => validateEsp32Image(parseRawBinary(b, 'x.bin').info, getBoardDefinition('esp32-c3', [], undefined));
 
-describe('the first flash-mapped segment has to agree with its own file offset modulo 64 KiB', () => {
+describe('every flash-mapped segment has to agree with its own file offset modulo 64 KiB', () => {
   it('the shipped C3 sample agrees: 0x20 into the file, loaded at 0x42000020', () => {
     const b = Uint8Array.from(assembleEspC3AppImage());
     expect(mappedSegmentError(b, 0, C3)).toBeNull();
@@ -55,7 +55,7 @@ describe('the first flash-mapped segment has to agree with its own file offset m
   it('the same bytes loading at 0x42000000 are refused, in the words of the rule', () => {
     const b = misalignedC3();
     const why = mappedSegmentError(b, 0, C3);
-    expect(why).toContain('first flash-mapped segment at 0x42000000');
+    expect(why).toContain('a flash-mapped segment at 0x42000000');
     expect(why).toContain('0x20 in the file');
     expect(why).toContain('64 KiB');
     const v = check(b);
@@ -67,17 +67,43 @@ describe('the first flash-mapped segment has to agree with its own file offset m
     const app = image(9, 0x42000020, [{ vaddr: 0x42000000, data: [0x13, 0x00, 0x00, 0x00] }]);
     const v = validateMergedImage(s3MergedWith(app), S3);
     expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toContain('app "factory" loads its first flash-mapped segment at 0x42000000');
+    if (!v.ok) expect(v.reason).toContain('app "factory" loads a flash-mapped segment at 0x42000000');
     // and the same image with the load address where the bytes are is accepted
     const ok = validateMergedImage(s3MergedWith(image(9, 0x42000020, [{ vaddr: 0x42000020, data: [0x13, 0x00, 0x00, 0x00] }])), S3);
     expect(ok.ok).toBe(true);
   });
 });
 
+describe("a later segment is held to the same rule, and the engine's order is kept", () => {
+  it('refuses a second mapped segment that does not agree, with the first one fine', () => {
+    // 0x20 into the file loads at 0x42000020 (right), the second segment's bytes at 0x30 load at 0x42000000 (wrong)
+    const b = image(9, 0x42000020, [
+      { vaddr: 0x42000020, data: [0x13, 0x00, 0x00, 0x00] },
+      { vaddr: 0x42000000, data: [0x5a, 0x5a, 0x5a, 0x5a] },
+    ]);
+    const why = mappedSegmentError(b, 0, S3);
+    expect(why).toContain('a flash-mapped segment at 0x42000000');
+    expect(why).toContain('0x2c in the file');
+    const v = validateMergedImage(s3MergedWith(b), S3);
+    expect(v.ok).toBe(false);
+  });
+
+  it('answers DROM before alignment on the C3, because that is the order the engine tests in', () => {
+    // this DROM segment is BOTH in the data bus range and misaligned: the C3's engine refuses it for DROM, so must we
+    const b = image(5, 0x42000020, [
+      { vaddr: 0x42000020, data: [0x13, 0x00, 0x00, 0x00] },
+      { vaddr: 0x3c000000, data: [0x5a, 0x5a, 0x5a, 0x5a] },
+    ]);
+    const why = mappedSegmentError(b, 0, C3);
+    expect(why).toContain('data (DROM) segment');
+    expect(why).not.toContain('modulo 64 KiB');
+  });
+});
+
 describe('a DROM segment is refused on the C3 and is fine on the S3', () => {
   const twoSegs = (): Array<{ vaddr: number; data: number[] }> => [
     { vaddr: 0x42000020, data: [0x13, 0x00, 0x00, 0x00] },
-    { vaddr: 0x3c000020, data: [0x5a, 0x5a, 0x5a, 0x5a] },
+    { vaddr: 0x3c00002c, data: [0x5a, 0x5a, 0x5a, 0x5a] }, // 0x2c: where the second segment's bytes really are
   ];
 
   it('the C3 refuses it: one MMU table for both buses', () => {
