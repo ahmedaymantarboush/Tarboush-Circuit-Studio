@@ -688,8 +688,20 @@ function tokenizeC(code: string): Token[] {
           if (esc === 'n') s += '\n';
           else if (esc === 'r') s += '\r';
           else if (esc === 't') s += '\t';
-          else if (esc === '0') s += '\0';
-          else s += esc;
+          else if (esc === 'a') s += '\x07';
+          else if (esc === 'b') s += '\b';
+          else if (esc === 'v') s += '\v';
+          else if (esc === 'f') s += '\f';
+          // \xNN, \uNNNN and \UNNNNNNNN are the ways a MicroPython program puts a non-ASCII character or a raw byte into a
+          // string, so they are decoded rather than left as text: the old code kept the letter and dropped the backslash, which
+          // made both print and len wrong with no notice. A malformed escape keeps its backslash, like python.
+          else if (esc === 'x' && /^[0-9a-fA-F]{2}$/.test(code.slice(i + 1, i + 3))) { s += String.fromCharCode(parseInt(code.slice(i + 1, i + 3), 16)); i += 2; }
+          else if (esc === 'u' && /^[0-9a-fA-F]{4}$/.test(code.slice(i + 1, i + 5))) { s += String.fromCharCode(parseInt(code.slice(i + 1, i + 5), 16)); i += 4; }
+          else if (esc === 'U' && /^[0-9a-fA-F]{8}$/.test(code.slice(i + 1, i + 9)) && parseInt(code.slice(i + 1, i + 9), 16) <= 0x10ffff) { s += String.fromCodePoint(parseInt(code.slice(i + 1, i + 9), 16)); i += 8; }
+          // an octal escape is one to three octal digits, and \0 is the one-digit case
+          else if (/[0-7]/.test(esc)) { const m = /^[0-7]{1,3}/.exec(code.slice(i, i + 3))!; s += String.fromCharCode(parseInt(m[0], 8)); i += m[0].length - 1; }
+          else if (esc === '\\' || esc === '"' || esc === "'") s += esc;
+          else s += '\\' + esc;
         } else {
           if (code[i] === '\n') line++;
           s += code[i];
