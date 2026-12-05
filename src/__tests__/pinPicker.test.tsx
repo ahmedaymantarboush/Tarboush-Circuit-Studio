@@ -5,9 +5,8 @@ import React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
 import { CircuitCanvas } from '../components/CircuitCanvas';
+import { PIN_PANEL_GAP, PIN_PANEL_TOP, pinPanelMaxHeight } from '../components/PinPickerPanel';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -133,14 +132,60 @@ describe('pin picker list: the equivalent control for the small pin dots', () =>
 });
 
 describe('the pin list leaves room for the floating bar', () => {
-  // jsdom has no layout: this checks the contract (a class that CSS sizes, no inline height that would beat it).
-  // The 375px screenshots are the proof that the last rows are clear of the bar.
-  it('the panel is sized by .pin-picker-panel, with a taller reserve on phones, and has no inline max-height', () => {
+  // jsdom has no layout, so the bar's rect is mocked and the derivation is what gets checked: the panel's limit is the measured space
+  // between the panel's own top and the bar's top edge, not a stylesheet reserve that can drift from the bar.
+  const rect = (top: number, height: number, width = 375): DOMRect =>
+    ({ top, bottom: top + height, left: 0, right: width, width, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  const measured = (viewport: number, barTop: number, barHeight: number) => {
+    const { host } = mount();
+    const panel = openPicker(host);
+    const root = panel.parentElement as HTMLElement;
+    const bar = host.querySelector('.canvas-floating-bar') as HTMLElement;
+    expect(root).toBeTruthy();
+    expect(bar).toBeTruthy();
+    root.getBoundingClientRect = () => rect(0, viewport);
+    bar.getBoundingClientRect = () => rect(barTop, barHeight);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    return { panel, root, bar };
+  };
+
+  it('the limit is the measured space above the bar: a phone with 44px touch targets', () => {
+    const { panel } = measured(667, 611, 44);
+    expect(panel.style.maxHeight).toBe('543px'); // 611 - 0 - 56 - 12
+    expect(PIN_PANEL_TOP + Number.parseInt(panel.style.maxHeight, 10)).toBe(611 - PIN_PANEL_GAP);
+  });
+
+  it('follows the bar when it grows to two rows, with no breakpoint in between', () => {
+    const { panel } = measured(667, 585, 70);
+    expect(panel.style.maxHeight).toBe('517px');
+  });
+
+  it('fits a landscape phone, where the bar is close to the top of the panel', () => {
+    const { panel } = measured(375, 293, 70);
+    expect(panel.style.maxHeight).toBe('225px');
+    expect(PIN_PANEL_TOP + 225).toBeLessThan(293);
+  });
+
+  it('a wide viewport with a tall touch bar gets a limit from the same measurement, not from a wider reserve', () => {
+    const { panel } = measured(1180, 1088, 80);
+    expect(panel.style.maxHeight).toBe('1020px');
+  });
+
+  it('says nothing when there is no layout to measure, rather than inventing a limit', () => {
     const panel = openPicker(mount().host);
-    expect(panel.className).toContain('pin-picker-panel');
     expect(panel.style.maxHeight).toBe('');
-    const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
-    expect(css).toMatch(/\.pin-picker-panel \{\s*max-height: calc\(100% - 96px\);/);
-    expect(css).toMatch(/@media \(max-width: 768px\) \{\s*\.pin-picker-panel \{\s*max-height: calc\(100% - 160px\);/);
+  });
+
+  it('pinPanelMaxHeight keeps the panel above the bar for every bar height and viewport height', () => {
+    for (const viewport of [375, 568, 667, 844, 1024, 1180]) {
+      for (const barHeight of [32, 44, 58, 70, 120]) {
+        for (const bottomGap of [6, 12, 24]) {
+          const barTop = viewport - bottomGap - barHeight;
+          const limit = pinPanelMaxHeight(0, barTop);
+          expect(limit).toBeGreaterThanOrEqual(0);
+          expect(PIN_PANEL_TOP + limit).toBeLessThanOrEqual(barTop - PIN_PANEL_GAP + 1);
+        }
+      }
+    }
   });
 });
