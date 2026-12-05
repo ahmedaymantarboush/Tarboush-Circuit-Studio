@@ -115,7 +115,13 @@ describe('the shipped ESP images are the ones that were built', () => {
     const high = sw(word(target / 4));
     expect(high.op).toBe(0x23);
     expect(high.rs1).toBe(2);
-    expect(high.imm).toBe(4);
+    expect(high.imm).toBe(0x08); // GPIO_OUT_W1TS, not the plain output register at 0x04
+    expect(high.rs2).toBe(5);
+    // and the clear it pairs with is W1TC at 0x0C, whose operand has to be a 1 or nothing is cleared
+    const clear = sw(word(target / 4 + 4)); // high, three delay words, then the clear
+    expect(clear.op).toBe(0x23);
+    expect(clear.imm).toBe(0x0c);
+    expect(clear.rs2).toBe(5);
   });
 
   it('the old .hex sample is still a .hex, so nothing pretends it is an ESP image', () => {
