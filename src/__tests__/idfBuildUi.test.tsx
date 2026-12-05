@@ -32,10 +32,25 @@ const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
 const INFO = { idfPath: '/opt/esp-idf', version: 'v5.3', toolsPath: '/opt/t' };
 
 let host: HTMLDivElement; let root: ReturnType<typeof createRoot>;
-beforeEach(() => { calls.length = 0; handlers = {}; host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
+beforeEach(() => { calls.length = 0; handlers = {}; localStorage.clear(); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 const btn = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim().includes(label)) as HTMLButtonElement | undefined;
 const click = async (label: string) => { const b = btn(label); if (!b) throw new Error(`no button ${label}`); await act(async () => { b.click(); await new Promise((r) => setTimeout(r, 5)); }); };
+const SESSION = { sessionId: 'S1', state: 'running', idfPath: '/opt/esp-idf', version: 'v5.3', project: 'demo' };
+/** The streaming build: a session at once, then one progress slice from offset 0 that carries the end state. */
+const streamBuild = (end: { state?: string; chunk?: string; error?: string | null; bin?: string | null } = {}) => {
+  const chunk = end.chunk ?? '';
+  handlers['POST /idf/build'] = () => SESSION;
+  handlers['GET /idf/build/progress?session=S1&from=0'] = () => ({
+    state: end.state ?? 'ok',
+    chunk,
+    next: chunk.length,
+    elapsedMs: 1000,
+    error: end.error ?? null,
+    bin: end.bin ?? null,
+  });
+};
+const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 const mount = (props: Partial<React.ComponentProps<typeof IdfBuildModal>> = {}) => {
   const onLoad = vi.fn(); const onClose = vi.fn();
   act(() => root.render(<IdfBuildModal folder="demo" boardDef={def} onLoad={onLoad} onClose={onClose} {...props} />));
@@ -67,12 +82,13 @@ describe('ESP-IDF build dialog: consent before anything runs', () => {
   });
   it('Build sends exactly the path and version that were shown, and loads nothing by itself', async () => {
     handlers['POST /idf/info'] = () => INFO;
-    handlers['POST /idf/build'] = () => ({ ok: true, header: 'h', log: 'l1\nl2', truncated: false, bin: 'build/app.bin' });
+    streamBuild({ chunk: 'l1\nl2', bin: 'build/app.bin' });
     const { onLoad } = mount();
-    await click('Check ESP-IDF'); await click('Build');
+    await click('Check ESP-IDF'); await click('Build'); await settle();
     const b = calls.find((c) => c.path === '/idf/build')!;
     expect(b.method).toBe('POST');
-    expect(b.body).toEqual({ folder: 'demo', command: 'build', confirmed: { idfPath: '/opt/esp-idf', version: 'v5.3' } });
+    expect(b.body).toEqual({ folder: 'demo', command: 'build', confirmed: { idfPath: '/opt/esp-idf', version: 'v5.3' }, stream: true });
+    expect(calls.find((c) => c.path.startsWith('/idf/build/progress'))!.path).toBe('/idf/build/progress?session=S1&from=0');
     expect(host.textContent).toContain('Build finished');
     expect(onLoad).not.toHaveBeenCalled();
     expect(calls.some((c) => c.path === '/idf/image')).toBe(false);
@@ -94,19 +110,22 @@ describe('ESP-IDF build dialog: consent before anything runs', () => {
     await click('Check ESP-IDF');
     expect(calls.filter((c) => c.path === '/idf/info')).toHaveLength(2);
   });
-  it('every call the dialog makes is a POST', async () => {
+  it('every call that starts or changes anything is a POST; the only reads are the build log polls', async () => {
     handlers['POST /idf/info'] = () => INFO;
-    handlers['POST /idf/build'] = () => ({ ok: true, header: '', log: '', truncated: false });
+    streamBuild();
     handlers['POST /idf/image'] = () => ({ fileName: 'a-merged.bin', base64: b64(mergedImage(S3)), parts: [] });
     mount();
-    await click('Check ESP-IDF'); await click('Build'); await click('Load into board');
-    expect(calls.length).toBe(3);
-    expect(calls.every((c) => c.method === 'POST')).toBe(true);
+    await click('Check ESP-IDF'); await click('Build'); await settle(); await click('Load into board');
+    const writes = calls.filter((c) => c.method === 'POST').map((c) => c.path);
+    expect(writes).toEqual(['/idf/info', '/idf/build', '/idf/image']);
+    const reads = calls.filter((c) => c.method === 'GET');
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((c) => c.path.startsWith('/idf/build/progress') || c.path.startsWith('/idf/build/log'))).toBe(true);
   });
 });
 
 describe('ESP-IDF build dialog: the built image feeds the upload path', () => {
-  const finish = async () => { handlers['POST /idf/info'] = () => INFO; handlers['POST /idf/build'] = () => ({ ok: true, header: '', log: '', truncated: false }); await click('Check ESP-IDF'); await click('Build'); };
+  const finish = async () => { handlers['POST /idf/info'] = () => INFO; streamBuild(); await click('Check ESP-IDF'); await click('Build'); await settle(); };
   it('a good merged image is handed to onLoad as a bin firmware record, only after the click', async () => {
     handlers['POST /idf/image'] = () => ({ fileName: 'demo-esp32s3-merged.bin', base64: b64(mergedImage(S3)), parts: [] });
     const { onLoad, onClose } = mount();

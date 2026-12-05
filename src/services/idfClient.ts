@@ -5,18 +5,38 @@ import { validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import type { BoardDefinition, FirmwareBinaryInfo } from '../types/circuit';
 
 export interface IdfInfo { idfPath: string; version: string; toolsPath?: string }
-export interface IdfBuildResult { ok: true; header: string; log: string; truncated: boolean; bin?: string }
 export interface IdfImage { fileName: string; base64: string; parts: { offset: number; file: string; size: number }[] }
+
+/** Every end state the server can report for a build (server/idfBuild.mjs). `unknown` means the server has no such session. */
+export type IdfBuildState = 'running' | 'ok' | 'failed' | 'canceled' | 'timeout' | 'killed' | 'lost' | 'stalled' | 'unknown';
+
+/** Where a build runs: a folder inside Projects/, or an absolute path outside it. Exactly one of the two. */
+export type IdfTarget = { folder: string; folderPath?: undefined } | { folderPath: string; folder?: undefined };
+
+export interface IdfSessionStart { sessionId: string; state: IdfBuildState; idfPath: string; version: string; project: string }
+/** One slice of the log plus the state. `next` is the length of the log so far: the next poll asks for from=next. */
+export interface IdfProgress { state: IdfBuildState; chunk: string; next: number; elapsedMs: number; truncated?: boolean; error?: string | null; bin?: string | null }
+export interface IdfBuildLog { state: IdfBuildState; log: string; truncated?: boolean; idfPath?: string; version?: string; project?: string; startedAt?: number; endedAt?: number | null; error?: string | null }
 
 export const idf = {
   /** Runs the user's export script to read the version. Only call it after the user asked to check. */
   info: () => studioCall<IdfInfo>('POST', '/idf/info', {}),
   /** Saves the folder, then checks it (which runs its export script). */
   setPath: (path: string | null) => studioCall<IdfInfo | Record<string, never>>('POST', '/idf/path', { path }),
-  /** `confirmed` is the exact path and version the user was just shown. The server refuses if either changed. */
-  build: (folder: string, confirmed: { idfPath: string; version: string }) => studioCall<IdfBuildResult>('POST', '/idf/build', { folder, command: 'build', confirmed }),
-  cancel: () => studioCall<{ canceled: boolean }>('POST', '/idf/cancel', {}),
-  image: (folder: string) => studioCall<IdfImage>('POST', '/idf/image', { folder }),
+  /**
+   * Starts a streaming build and returns its session at once; the build then runs on the server. `confirmed` is the exact path and
+   * version the user was just shown, and the server refuses if either changed.
+   */
+  start: (target: IdfTarget, confirmed: { idfPath: string; version: string }) =>
+    studioCall<IdfSessionStart>('POST', '/idf/build', { ...target, command: 'build', confirmed, stream: true }),
+  /** The next slice from `from`. Offset-addressed: always pass the last `next` back, never 0, so a reconnect resumes. */
+  progress: (session: string, from: number) =>
+    studioCall<IdfProgress>('GET', `/idf/build/progress?session=${encodeURIComponent(session)}&from=${encodeURIComponent(String(from))}`),
+  /** The whole log: from memory while the build runs, from the copy on disk after it ends. */
+  log: (session: string) => studioCall<IdfBuildLog>('GET', `/idf/build/log?session=${encodeURIComponent(session)}`),
+  /** Cancels a session; the build then ends as `canceled`, and its log stays readable. */
+  cancel: (session?: string) => studioCall<{ canceled: boolean }>('POST', '/idf/cancel', session ? { session } : {}),
+  image: (target: IdfTarget) => studioCall<IdfImage>('POST', '/idf/image', { ...target }),
 };
 
 export function base64ToBytes(b64: string): Uint8Array {
