@@ -2029,6 +2029,17 @@
       "added": "2026-12-05",
       "evidence": "docs/notes/pacing-one-verdict.md",
       "nextStep": "Capture the toolbar and the Pin latency row together on the rendered page at 1x and at max on a real browser, on this 1 vCPU host and on a faster one (the harness only proves the wording)."
+    },
+    {
+      "id": "monitor-panel-rows-english-only",
+      "area": "ui",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/MonitorPanel.tsx",
+      "summary": "The monitor panel's summary rows are English in an Arabic UI. MonitorPanel.tsx renders each monitor.summary row verbatim as a span key plus its value, every runner builds those rows as finished English literals (asyncRunner, mcuEmulators in three places, cPythonRuntime) and the keys are English too, while the chips around the rows are localised through makeEB. The old \"Simulated time is falling behind\" warning was already English-only in an Arabic UI, so this is not new, but the pin latency row is the one place a warning can appear there, and the pacing row now depends on that row being read.",
+      "nextStep": "Change the contract rather than the strings: runners return keys plus values instead of finished English strings and the panel localises the key. That is bigger than one row and should not be started now; until it lands, nothing may claim the monitor is localised.",
+      "added": "2026-12-05"
     }
   ]
 }
