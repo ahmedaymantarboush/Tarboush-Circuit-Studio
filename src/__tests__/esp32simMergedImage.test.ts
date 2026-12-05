@@ -80,7 +80,12 @@ for (const kind of kinds) {
     });
     it('presence: a factory or ota_0 app must exist, be whole inside the file, and pass', () => {
       expect(why(mergedImage(t, { entries: ent([{}, { subtype: 0x11 }, { subtype: 0x12 }]) }), kind)).toMatch(/no factory or ota_0/);
-      expect(why(mergedImage(t, { length: 0x2f000 }), kind)).toMatch(/full partition padding is required/); // truncated factory partition
+      // The file must carry the app IMAGE complete and need not carry the rest of its partition (merge_bin stops after the
+      // app). So a file cut inside the app is refused as cut short, and one cut after the app but before the partition's end
+      // is accepted: the partition tail is simply never flashed.
+      const complete = mergedImage(t);
+      expect(why(complete.slice(0, 0x10010), kind)).toMatch(/cut short|runs past the end of the file/);
+      expect(why(complete.slice(0, 0x2f000), kind)).toBe('OK');
       const blankFactory = mergedImage(t); blankFactory.fill(0xff, 0x10000, 0x10000 + 64); expect(why(blankFactory, kind)).toMatch(/app "factory" .*magic/);
       expect(why(mergedImage(t, { entries: ent([{}, { subtype: 0x10, name: 'app0' }]) }), kind)).toBe('OK'); // ota_0 counts as the required app
     });

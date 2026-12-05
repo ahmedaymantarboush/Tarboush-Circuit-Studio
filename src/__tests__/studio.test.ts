@@ -249,12 +249,19 @@ while True:
     picoEng.step(40);
     expect(picoEng.getTelemetry().nodeVoltages['pico:GP15']).toBeGreaterThan(2.5);
 
-    // 3. Built-in STM32 & RP2040 HEX sample validation
+    // 3. Built-in STM32 & RP2040 HEX sample validation. A .bin sample (the ESP32 app and merged images) is not Intel HEX: it
+    // carries its bytes in binBytes and the board's own image check covers it (hexSampleFit.test.tsx), so only the .hex ones
+    // are parsed here.
     const samples = getBuiltInSampleHexFiles();
-    expect(samples.length).toBeGreaterThanOrEqual(6);
-    for (const s of samples) {
+    const hexSamples = samples.filter((s) => s.binBytes === undefined);
+    expect(hexSamples.length).toBeGreaterThanOrEqual(6);
+    for (const s of hexSamples) {
       const p = parseIntelHex(s.hexText, s.fileName);
       expect(p.valid).toBe(true);
+    }
+    for (const s of samples.filter((s) => s.binBytes !== undefined)) {
+      expect(s.hexText).toBe('');
+      expect(parseIntelHex(s.hexText, s.fileName).valid).toBe(false);
     }
   });
 
