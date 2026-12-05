@@ -138,7 +138,7 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
       return [new Mcp4725(() => {
         if (typeof comp.props?.i2cAddress === 'number') return comp.props.i2cAddress;
         const vdd = ctx.voltage(comp.id, 'VCC') - ctx.voltage(comp.id, 'GND');
-        return ctx.voltage(comp.id, 'A0') - ctx.voltage(comp.id, 'GND') >= 0.8 * vdd ? 0x61 : 0x60;
+        return Number.isFinite(vdd) && vdd > 0 && ctx.voltage(comp.id, 'A0') - ctx.voltage(comp.id, 'GND') >= 0.8 * vdd ? 0x61 : 0x60;
       }, () => { const vdd = ctx.voltage(comp.id, 'VCC') - ctx.voltage(comp.id, 'GND'); return Number.isFinite(vdd) && vdd >= MIN_VDD.mcp4725; })];
     case 'pcf8574': {
       const vcc = () => ctx.voltage(comp.id, 'VCC');
