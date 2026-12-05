@@ -1530,11 +1530,5 @@ label {
 
 /* The pin list stops above the floating bar. The bar is one row on a wide canvas and wraps to about three rows on a phone,
    where it used to sit on top of the last rows of the list. */
-.pin-picker-panel {
-  max-height: calc(100% - 96px);
-}
-@media (max-width: 768px) {
-  .pin-picker-panel {
-    max-height: calc(100% - 160px);
-  }
-}
+/* .pin-picker-panel gets its max-height inline, measured from the floating bar's rect (see PinPickerPanel.tsx). A reserve written
+   here as a constant is wrong as soon as the bar's height changes, so there is deliberately no value to fall out of step. */

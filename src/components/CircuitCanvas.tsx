@@ -12,14 +12,14 @@ import { renderSdkArt, resolveCompDef } from '../parts/sdkRender';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
-import { PinPickerPanel, pinPickerHint, pinPickerLabel } from './PinPickerPanel';
+import { PinPickerPanel, pinPanelMaxHeight, pinPickerHint, pinPickerLabel } from './PinPickerPanel';
 import { CameraPreview } from './CameraPreview';
 import { HostMicPanel } from './HostMicPanel';
 import { HostSpeakerPanel } from './HostSpeakerPanel';
 import { OledScreen } from './OledScreen';
 import { WireValueChips, wireChipsFor } from './WireValueChips';
 import { SchematicSymbol, symbolDrawsOwnLabel } from './SchematicSymbol';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -234,6 +234,42 @@ export const CircuitCanvas: React.FC<Props> = ({
   const [cursorWorld, setCursorWorld] = useState({ x: 0, y: 0 });
   const [hoverPin, setHoverPin] = useState<{ label: string; voltage: number; x: number; y: number } | null>(null);
   const [pinPickerOpen, setPinPickerOpen] = useState(false);
+  // The pin panel is as tall as the space above the floating bar, taken from the bar's own rect. A reserve written as a constant is
+  // wrong as soon as the bar changes height (touch targets, a second row, a wrapped palette) or the viewport flips: measuring it means
+  // there is no breakpoint where the two disagree.
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [pinPanelMax, setPinPanelMax] = useState<number | null>(null);
+  const measurePinPanel = useCallback(() => {
+    const root = containerRef.current;
+    const bar = barRef.current;
+    if (!root || !bar) return;
+    const rootRect = root.getBoundingClientRect();
+    const barRect = bar.getBoundingClientRect();
+    if (!barRect.height || barRect.top <= rootRect.top) {
+      setPinPanelMax(null);
+      return;
+    }
+    setPinPanelMax(pinPanelMaxHeight(rootRect.top, barRect.top));
+  }, []);
+  useLayoutEffect(() => {
+    if (!pinPickerOpen) {
+      setPinPanelMax(null);
+      return;
+    }
+    measurePinPanel();
+    window.addEventListener('resize', measurePinPanel);
+    window.addEventListener('orientationchange', measurePinPanel);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measurePinPanel());
+    if (ro) {
+      if (barRef.current) ro.observe(barRef.current);
+      if (containerRef.current) ro.observe(containerRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', measurePinPanel);
+      window.removeEventListener('orientationchange', measurePinPanel);
+      ro?.disconnect();
+    };
+  }, [pinPickerOpen, measurePinPanel, isMobile]);
   type DragInfo =
     | { kind: 'pan'; pointerId: number; startX: number; startY: number; origPanX: number; origPanY: number; moved: boolean }
     | { kind: 'wirebend'; wireId: string; index: number | null; p1: Pt; p2: Pt; pointerId: number; startX: number; startY: number; moved: boolean }
@@ -1183,6 +1219,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           voltages={telemetry.nodeVoltages}
           onPick={pickPinFromList}
           onClose={() => setPinPickerOpen(false)}
+          maxHeight={pinPanelMax}
         />
       )}
 
@@ -1192,7 +1229,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       </div>
 
       {/* Bottom-Center Floating Canvas Toolbar (compact on phones, full on tablet/desktop) */}
-      <div className="canvas-floating-bar">
+      <div className="canvas-floating-bar" ref={barRef}>
         {onOpenPicker && (
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title={t('cvPartTip')}>
             <Plus size={12} /> {!isMobile && t('cvPart')}
