@@ -8410,13 +8410,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
-  /** math.<name>(...) in MicroPython. Only names MicroPython's math module has and that take plain numbers are wired; anything else (and a call that is not understood) reports ok:false so the existing notice stays. A domain error is loud (the simulator has no ValueError for it yet), never a NaN. */
+  /** math.<name>(...) in MicroPython. Only names MicroPython's math module has and that take plain numbers are wired; anything else (and a call that is not understood) reports ok:false so the existing notice stays. A domain error raises ValueError('math domain error') as MicroPython does, never a NaN. */
   private mpyMathCall(name: string, args: any[]): { ok: boolean; v?: any } {
     const num = (a: any): number => Number(typeof a === 'boolean' ? Number(a) : a);
     if (!args.every((a) => typeof a === 'number' || typeof a === 'boolean')) return { ok: false };
     const x = args.length > 0 ? num(args[0]) : NaN;
     const y = args.length > 1 ? num(args[1]) : NaN;
-    const dom = (bad: boolean, v: number): { ok: boolean; v?: any } => (bad ? { ok: true, v: this.libcFail(`math.${name}`, 'math domain error (MicroPython raises ValueError); 0 was returned', 0) } : { ok: true, v });
+    const dom = (bad: boolean, v: number): { ok: boolean; v?: any } => (bad ? { ok: true, v: this.pyErr('ValueError', 'math domain error') } : { ok: true, v });
     const one: Record<string, (a: number) => { ok: boolean; v?: any }> = {
       sqrt: (a) => dom(a < 0, Math.sqrt(a)), sin: (a) => dom(!Number.isFinite(a), Math.sin(a)), cos: (a) => dom(!Number.isFinite(a), Math.cos(a)), tan: (a) => dom(!Number.isFinite(a), Math.tan(a)),
       asin: (a) => dom(a < -1 || a > 1, Math.asin(a)), acos: (a) => dom(a < -1 || a > 1, Math.acos(a)), atan: (a) => ({ ok: true, v: Math.atan(a) }),

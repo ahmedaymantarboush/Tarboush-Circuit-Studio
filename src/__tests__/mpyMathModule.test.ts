@@ -26,9 +26,18 @@ const cases: Array<[string, string]> = [
 describe('math module calls', () => {
   for (const [expr, want] of cases) it(`print(${expr}) is ${want}`, () => expect(run(`print(${expr})`)).toEqual({ out: [want], notices: [] }));
   it('a result feeds arithmetic', () => expect(run('x = math.floor(7.9) + 1\nprint(x)')).toEqual({ out: ['8'], notices: [] }));
-  it('a domain error is loud, not a quiet value', () => {
-    const r = run('print(math.sqrt(-1))');
-    expect(r.notices.length).toBeGreaterThan(0);
+  // python3 3.10.12: math.sqrt(-1), math.log(0), math.asin(2), math.acos(-2) and math.fmod(1, 0) each raise ValueError: math domain error
+  // (math.pow(0, -1) too). Not measured on the MicroPython unix port, whose message text is assumed to be the same.
+  for (const expr of ['math.sqrt(-1)', 'math.log(0)', 'math.asin(2)', 'math.acos(-2)', 'math.pow(0, -1)', 'math.fmod(1, 0)']) {
+    it(`${expr} stops the program with ValueError: math domain error`, () => {
+      const r = run(`print('before')\nprint(${expr})\nprint('after')`);
+      expect(r.out).toEqual(['before', 'Traceback (most recent call last):', 'ValueError: math domain error']);
+      expect(r.notices).toEqual(['app_main stopped: uncaught ValueError: math domain error No except block took this exception, so the program stops here, as MicroPython does.']);
+    });
+  }
+  it('except ValueError takes the error, every time round a loop', () => {
+    const r = run("for v in [-1, 4, -2]:\n    try:\n        print(math.sqrt(v) > 1)\n    except ValueError:\n        print('bad')");
+    expect(r).toEqual({ out: ['bad', 'True', 'bad'], notices: [] });
   });
   it('a name the module does not wire still reports', () => {
     for (const n of ['hypot', 'isclose']) expect(run(`print(math.${n}(3, 4))`).notices.join(' ')).toContain(`math.${n}`);
