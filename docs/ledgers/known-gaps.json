@@ -3,6 +3,17 @@
   "about": "Known gaps and limits of shipped or spiked behaviour. Every gap has an owner, a severity, evidence (a path that exists or a URL) and a next step. Closing a gap needs closedReason. Checked by scripts/check-ledgers.mjs.",
   "entries": [
     {
+      "id": "fw-mpy-string-literal-prefix-read-as-name",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a string literal with a prefix is read as a name, so print(b\"ab\") prints 0 and the monitor says \"b is not defined\". Measured on esp32-s3 on 2026-12-05 through the engine, one case per form: b\"ab\" and b'ab' print 0 with \"b is not defined\"; B, r and u print 0 with \"<prefix> is not defined\"; rb and br print 0 with \"rb is not defined\" and \"br is not defined\"; the mixed-case forms Rb, bR and RB print 0 with their own name in the notice; and a prefix on a triple-quoted string (b\"\"\"ab\"\"\", r'''a''') behaves the same way. x = b\"ab\" then len(x) prints 0 and says \"len() could not run in the simulator\", and bytearray(b\"ab\") prints 0 with the bytearray notice, so that case comes from the argument and not from the call. A developer sees a wrong value and a notice that points at their own code. Measured unaffected the same day: print(f\"{1}\") prints 1, 0b101 prints 5, 0x1f prints 31, and a plain \"ab\" prints ab. The notice itself is not old: before 2966a069 the wrong 0 was fully silent, so what is new is a misleading notice over an older parser bug, and a reader should know which of the two behaviours they are looking at. r\"...\" matters on ESP32 for path-like strings.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Red test first for every measured form (b, B, r, u, rb, br, Rb, bR, RB and one triple-quoted case), each with a print and one with a len, then make the prefix part of the literal in the tokenizer instead of a separate name. Keep the f-string and numeric-literal paths untouched. Mutants: drop the prefix strip for a single letter, for a two-letter pair, for the mixed-case forms and for the triple-quoted form, and confirm the undefined-name notice still fires for a genuinely undefined name.",
+      "added": "2026-12-05"
+    },
+    {
       "id": "fw-mpy-bare-call-of-void-and-static-silent",
       "area": "firmware",
       "summary": "Two bare calls stay silent in the MicroPython simulation after the bare-call fix, and nothing warns: void(1) and static(1) both print 0 with no notice. void is the emitted wrapper header - the program is wrapped in \"void app_main(void) { ... }\", so that header reaches the call branch as a call whose callee is void - and the branch skips that one name; static is a storage class to the parser, so static(1) is read as a declaration and never reaches the call branch at all. Every other C type keyword is loud as of the commit that adds this row: char(65) and long(2) say \"<name> is not defined\", where before the whole C keyword set was treated as exempt and those calls printed 0 silently. This is the false-silence direction: the program gets a wrong value and the monitor says nothing.",
