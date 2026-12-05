@@ -3182,6 +3182,8 @@ function transpileMicroPythonToCLike(src: string): string {
       .replace(/(?<=\d)_(?=\d)/g, '')
       .replace(/(?<![\w.])0[oO]([0-7]+)\b/g, (_m, d) => String(parseInt(d, 8)))
       .replace(/\bmath\.pi\b/g, '3.141592653589793')
+      .replace(/\bmath\.inf\b/g, '__mconst(1)')
+      .replace(/\bmath\.nan\b/g, '__mconst(0)')
       .replace(/\bmath\.e\b/g, '2.718281828459045')
       .replace(/\bmath\.tau\b/g, '6.283185307179586'));
     // keyword mapping touches code only, never the text inside a string literal
@@ -7418,6 +7420,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private invokeBuiltin(name: string, args: any[]): any {
+    if (name === '__mconst' && this.languageMode === 'micropython') return args[0] === 1 ? Infinity : NaN; // math.inf and math.nan
     if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
       const v = args[0];
       return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? String(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
@@ -8011,6 +8014,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
       // ---- MicroPython builtins ----
       case 'print': {
+        if (this.languageMode === 'micropython') for (const a of args) if (typeof a === 'number' && !Number.isFinite(a)) { this.libcFail('inf-print', `print() of ${Number.isNaN(a) ? 'nan' : a > 0 ? 'inf' : '-inf'}: the simulator prints ${Number.isNaN(a) ? 'NaN' : a > 0 ? 'Infinity' : '-Infinity'} where MicroPython prints ${Number.isNaN(a) ? 'nan' : a > 0 ? 'inf' : '-inf'}`, 0); break; }
         this.callbacks.onSerialOut(args.map((a) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : String(a))).join(' ') + '\r\n');
         return 0;
       }
