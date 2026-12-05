@@ -8429,7 +8429,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const n = (i: number) => Number(args[i] ?? 0);
     switch (name) {
       // ---- math ----
-      case 'abs': if (n(0) instanceof PyBytes) return this.pyBytesOp('abs'); return Math.abs(n(0));
+      case 'abs': if ((n(0) as any) instanceof PyBytes) return this.pyBytesOp('abs'); return Math.abs(n(0));
       case 'min': return args.length > 2 ? Math.min(...args.map((_, i) => n(i))) : Math.min(n(0), n(1)); // Python min(a, b, c, ...) takes every argument; the Arduino macro takes two
       case 'max': return args.length > 2 ? Math.max(...args.map((_, i) => n(i))) : Math.max(n(0), n(1));
       case 'sq': return n(0) * n(0);
