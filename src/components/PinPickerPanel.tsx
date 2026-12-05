@@ -19,22 +19,27 @@ export const PIN_PANEL_MIN = 96;
 export const PIN_PANEL_COMFORT = 180;
 
 /**
- * Where the panel goes and how tall it may be, from where the bar actually is. The panel's bottom has to stay PIN_PANEL_GAP above the
- * bar's top edge, so the last row is never under the bar at any width or pointer type; the bar is measured, not assumed, because it
- * changes height with touch targets and with the number of rows it wraps to. On a viewport too short for the usual offset the panel
- * moves up to keep its floor, and if even the floor does not fit it takes whatever room is above the bar and scrolls inside that,
- * rather than growing over the bar.
+ * Where the panel goes and how tall it may be, from the canvas and the bar as they actually are. Normally the panel's bottom stays
+ * PIN_PANEL_GAP above the bar's top edge, so the last row is never under the bar at any width or pointer type; the bar is measured,
+ * not assumed, because it changes height with touch targets and with the number of rows it wraps to. On a canvas too short for the
+ * usual offset the panel moves up to keep its floor, and on one too short for the floor it takes the whole canvas and paints over the
+ * bar, scrolling inside, rather than shrinking to a box with no clickable row in it. The picker has its own close button, so covering
+ * the bar while it is open costs nothing.
  */
-export function pinPanelBox(containerTop: number, barTop: number): { top: number; maxHeight: number } {
+export function pinPanelBox(containerTop: number, containerBottom: number, barTop: number): { top: number; maxHeight: number } {
+  const height = Math.floor(containerBottom - containerTop);
+  if (!(height > 0)) return { top: 0, maxHeight: 0 };
   const room = barTop - containerTop - PIN_PANEL_GAP;
-  if (!(room > 0)) return { top: 0, maxHeight: 0 };
-  const top = Math.max(0, Math.min(PIN_PANEL_TOP, room - PIN_PANEL_MIN));
-  return { top, maxHeight: Math.max(0, Math.floor(room - top)) };
+  if (room >= PIN_PANEL_MIN) {
+    const top = Math.max(0, Math.min(PIN_PANEL_TOP, room - PIN_PANEL_MIN));
+    return { top, maxHeight: Math.max(0, Math.floor(room - top)) };
+  }
+  return { top: 0, maxHeight: height };
 }
 
 /** The height alone, for callers that do not place the panel. */
-export function pinPanelMaxHeight(containerTop: number, barTop: number): number {
-  return pinPanelBox(containerTop, barTop).maxHeight;
+export function pinPanelMaxHeight(containerTop: number, containerBottom: number, barTop: number): number {
+  return pinPanelBox(containerTop, containerBottom, barTop).maxHeight;
 }
 
 /** The button label for the canvas bar, from the same table as the panel. */
