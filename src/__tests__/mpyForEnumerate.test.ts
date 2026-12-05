@@ -15,13 +15,13 @@ const BOARDS = ['esp32-s3', 'rp2040-pico'];
 
 const CASES: Array<{ name: string; src: string; out: string[] }> = [
  {
-  // a bytes literal is modelled as its text, so enumerate walks the characters: python3 prints the integer codes (97, 98). That
-  // is the bytes-as-text limit recorded in row fw-mpy-string-literal-prefix-read-as-name, not a notice.
+  // a bytes literal is a bytes value, so enumerate walks its bytes and prints the integer codes, which is what python3 prints for
+  // the same loop (0 97 / 1 98)
   "name": "bytes_name",
   "src": "b = b\"ab\"\nfor i, k in enumerate(b):\n    print(i, k)",
   "out": [
-   "0 a",
-   "1 b"
+   "0 97",
+   "1 98"
   ]
  },
  {

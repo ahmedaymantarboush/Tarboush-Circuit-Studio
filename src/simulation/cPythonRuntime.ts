@@ -6644,10 +6644,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           case '^': return typeof l === 'boolean' && typeof r === 'boolean' ? l !== r : Number(l) ^ Number(r);
           case '<<': return this.shiftOp('<<', l, r, expr.left, expr, scope);
           case '>>': return this.shiftOp('>>', l, r, expr.left, expr, scope);
-          case '<': return this.pyb(l < r);
-          case '<=': return this.pyb(l <= r);
-          case '>': return this.pyb(l > r);
-          case '>=': return this.pyb(l >= r);
+          case '<': return this.pyOrder('<', l, r);
+          case '<=': return this.pyOrder('<=', l, r);
+          case '>': return this.pyOrder('>', l, r);
+          case '>=': return this.pyOrder('>=', l, r);
           default: return 0;
         }
       }
@@ -7194,6 +7194,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     return this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; 0 was used`, 0);
   }
+  /** Ordering where python differs from a JavaScript comparison: two bytes values compare by byte, and bytes against text is a
+   * TypeError in MicroPython rather than a quiet False. Every other shape keeps the ordinary comparison. */
+  private pyOrder(op: string, l: any, r: any): any {
+    const plain = (a: any, b: any): boolean => (op === '<' ? a < b : op === '<=' ? a <= b : op === '>' ? a > b : a >= b);
+    const bl = l instanceof PyBytes, br = r instanceof PyBytes;
+    if (bl && br) return this.pyb(plain((l as PyBytes).data, (r as PyBytes).data));
+    if (bl || br) return this.pyb(this.libcFail('TypeError', `a bytes value and text cannot be compared with ${op} (TypeError in MicroPython); False was used`, false));
+    return this.pyb(plain(l, r));
+  }
   /** src * n: an empty source gives an empty list at once; the count is checked on its own before any loop runs. */
   /** Python arithmetic where it differs from C: true division, floor division, modulo with the divisor's sign, **, and the TypeErrors for None and for text mixed with numbers. Undefined for the ordinary path. */
   private pyArith(op: string, l: any, r: any): { v: any } | undefined {
@@ -7205,6 +7214,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const textL = typeof l === 'string' || l instanceof CChar;
     const textR = typeof r === 'string' || r instanceof CChar;
     const opName = op === '@' ? '//' : op === '$' ? '**' : op;
+    // a bytes value only concatenates with bytes and repeats by a whole count; every other mix is a TypeError in MicroPython, and
+    // without this branch the bytes would fall through to Number(...) and give a quiet NaN
+    const bytesL = l instanceof PyBytes, bytesR = r instanceof PyBytes;
+    if ((bytesL || bytesR) && this.languageMode === 'micropython') {
+      if (bytesL && bytesR && op === '+') return { v: new PyBytes((l as PyBytes).data + (r as PyBytes).data) };
+      if (((bytesL && typeof r === 'number') || (bytesR && typeof l === 'number')) && op === '*') {
+        const src = (bytesL ? l : r) as PyBytes;
+        const count = (bytesL ? r : l) as number;
+        if (!Number.isInteger(count)) return { v: this.libcFail('TypeError', 'a bytes value repeats only by a whole number (TypeError in MicroPython); 0 was used', 0) };
+        return { v: new PyBytes(src.data.repeat(Math.max(0, count))) };
+      }
+      if (bytesL && op === '%') return { v: this.libcFail('bytes %', 'formatting a bytes value with % is not modelled; 0 was used', 0) };
+      if (bytesL && bytesR) return { v: this.libcFail('TypeError', `the operator ${opName} is not defined for two bytes values (TypeError in MicroPython); 0 was used`, 0) };
+      return { v: this.libcFail('TypeError', `a bytes value cannot be combined with text or a number using ${opName} (TypeError in MicroPython); 0 was used`, 0) };
+    }
     if (l === undefined || r === undefined) return { v: this.libcFail('TypeError', `the operator ${opName} cannot be used with None (TypeError in MicroPython); 0 was used`, 0) };
     if ((textL || textR) && !(textL && textR && op === '+')) return { v: this.libcFail('TypeError', `the operator ${opName} cannot be used with this mix of text and numbers (TypeError in MicroPython); 0 was used`, 0) };
     if (typeof l !== 'number' || typeof r !== 'number') return undefined;
@@ -7266,6 +7290,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return { v: String(cur).repeat(n) };
       }
       return { v: this.libcFail('text ' + op, `the operator ${op} with this operand on text is not modelled (TypeError in MicroPython); the text was left unchanged`, cur) };
+    }
+    // a bytes value updates the same way it combines: += with bytes, *= by a whole count, everything else a TypeError. Without this
+    // branch the value falls to Number(cur) + Number(val) and a quiet NaN is stored.
+    if (cur instanceof PyBytes) {
+      if (op === '+=' && val instanceof PyBytes) {
+        return { v: cur.data.length + val.data.length > MAX_PY_LIST ? this.libcFail('bytes concat', `the bytes would be longer than ${MAX_PY_LIST} bytes, which the simulator does not hold; the value was left unchanged`, cur) : new PyBytes(cur.data + val.data) };
+      }
+      if (op === '*=' && typeof val === 'number') {
+        if (!Number.isInteger(val)) return { v: this.libcFail('TypeError', 'a bytes value repeats only by a whole number (TypeError in MicroPython); the value was left unchanged', cur) };
+        const n = Math.max(0, val);
+        if (n * cur.data.length > MAX_PY_LIST) return { v: this.libcFail('bytes repeat', `the bytes would be longer than ${MAX_PY_LIST} bytes, which the simulator does not hold; the value was left unchanged`, cur) };
+        return { v: new PyBytes(cur.data.repeat(n)) };
+      }
+      if (op === '%=') return { v: this.libcFail('bytes %', 'formatting a bytes value with % is not modelled; the value was left unchanged', cur) };
+      return { v: this.libcFail('TypeError', `the operator ${op} cannot be used on a bytes value with this operand (TypeError in MicroPython); the value was left unchanged`, cur) };
     }
     return undefined;
   }
@@ -7389,10 +7428,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === '__slice') {
         const [obj, lo, hi, stp, floaty] = args;
         if (floaty === 2) this.libcFail('slice', 'a slice bound uses a variable that was assigned a float elsewhere; if it is still a float MicroPython raises a TypeError (the program would stop), the simulator slices it as a whole number (not checked)', 0);
-        if (floaty === 1) return this.libcFail('slice', 'a slice bound or step that is a float is a TypeError in MicroPython (the program would stop); an empty result was returned', isPyList(obj) ? mkList([]) : '');
+        if (floaty === 1) return this.libcFail('slice', 'a slice bound or step that is a float is a TypeError in MicroPython (the program would stop); an empty result was returned', isPyList(obj) ? mkList([]) : obj instanceof PyBytes ? new PyBytes('') : '');
         const isInt = (v: any): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v)); // a character or text bound is a TypeError in Python, never a char code
         const iv = (v: any): number | undefined => (v === undefined ? undefined : v);
-        const src = isPyList(obj) ? obj : typeof obj === 'string' ? obj : obj instanceof CChar ? String.fromCharCode(obj.num()) : undefined;
+        const isBytes = obj instanceof PyBytes;
+        const src = isPyList(obj) ? obj : typeof obj === 'string' ? obj : obj instanceof CChar ? String.fromCharCode(obj.num()) : isBytes ? obj.data : undefined;
         if (src === undefined) return this.libcFail('slice', 'only a list or a text can be sliced here; an empty text was returned', '');
         if (![lo, hi, stp].every(isInt)) return this.libcFail('slice', 'slice bounds must be whole numbers (TypeError in MicroPython); an empty result was returned', typeof src === 'string' ? '' : mkList([]));
         const step = iv(stp) ?? 1;
@@ -7401,7 +7441,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const picked: any[] = [];
         if (step > 0) { for (let k = a; k < b; k += step) picked.push(typeof src === 'string' ? src[k] : src[k]); }
         else { for (let k = a; k > b; k += step) picked.push(typeof src === 'string' ? src[k] : src[k]); }
-        return typeof src === 'string' ? picked.join('') : mkList(picked);
+        // a bytes slice is bytes, not text: python gives b'b' for b"ab"[1:2]
+        return typeof src === 'string' ? (isBytes ? new PyBytes(picked.join('')) : picked.join('')) : mkList(picked);
       }
       if (name === '__slice_set' || name === '__slice_del') {
         const what = name === '__slice_set' ? 'slice assignment' : 'del of a slice';
@@ -8989,6 +9030,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   ): any {
     if (typeof obj === 'string') return this.invokeString(obj, method, args, _objNode, _scope);
     if (this.languageMode === 'micropython' && obj instanceof CChar && ['upper','lower','strip','lstrip','rstrip','replace','find','rfind','index','rindex','count','startswith','endswith','isdigit','isalpha','isspace','isupper','islower','split','rsplit','join','format'].includes(method)) return this.invokePyStr(String.fromCharCode(obj.num()), method, args);
+    // a bytes method (decode, hex, upper, ...) is not modelled, and it used to answer with a quiet 0 because the text-method notice
+    // only fires for a text receiver
+    if (this.languageMode === 'micropython' && obj instanceof PyBytes) return this.libcFail(`bytes.${method}`, `the bytes method ${method}() is not modelled; 0 was returned`, 0);
     if (!obj || typeof obj !== 'object') {
       // a method call on an object the simulator does not know (a library class it does not model): loud, never a quiet 0
       if (_objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope)) this.reportUnsupported(`${_objNode.name}.${method}`);

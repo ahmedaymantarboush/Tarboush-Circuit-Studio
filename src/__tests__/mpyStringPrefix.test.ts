@@ -19,18 +19,19 @@ function run(body: string, boardKind: string) {
 }
 const BOARDS = ['esp32-s3', 'rp2040-pico'];
 
-// every form measured broken on 2026-12-05, one case per prefix
+// every form measured broken on 2026-12-05, one case per prefix. A bytes literal is a bytes value now, so a b-prefixed form
+// prints python's repr (python3: print(b"ab") is b'ab', print(rb"a") is b'a'); the r and u forms are text and print their text.
 const FORMS: Array<[string, string, string]> = [
-  ['bytes_double_quote', 'print(b"ab")', 'ab'],
-  ['bytes_single_quote', "print(b'ab')", 'ab'],
-  ['bytes_upper', 'print(B"ab")', 'ab'],
+  ['bytes_double_quote', 'print(b"ab")', "b'ab'"],
+  ['bytes_single_quote', "print(b'ab')", "b'ab'"],
+  ['bytes_upper', 'print(B"ab")', "b'ab'"],
   ['raw', 'print(r"a")', 'a'],
   ['unicode', 'print(u"a")', 'a'],
-  ['raw_bytes', 'print(rb"a")', 'a'],
-  ['bytes_raw', 'print(br"a")', 'a'],
-  ['raw_bytes_mixed_1', 'print(Rb"a")', 'a'],
-  ['raw_bytes_mixed_2', 'print(bR"a")', 'a'],
-  ['raw_bytes_mixed_3', 'print(RB"a")', 'a'],
+  ['raw_bytes', 'print(rb"a")', "b'a'"],
+  ['bytes_raw', 'print(br"a")', "b'a'"],
+  ['raw_bytes_mixed_1', 'print(Rb"a")', "b'a'"],
+  ['raw_bytes_mixed_2', 'print(bR"a")', "b'a'"],
+  ['raw_bytes_mixed_3', 'print(RB"a")', "b'a'"],
 ];
 
 describe('a prefixed string literal is one literal, not a name and a string', () => {
@@ -76,9 +77,6 @@ const LOUD_PREFIXED: Array<[string, string, RegExp]> = [
   ['raw_tab_printed', 'print(r"a\\tb")', /raw string/],
   ['raw_len_newline', 'print(len(r"\\n"))', /raw string/],
   ['raw_bytes_len_newline', 'print(len(rb"\\n"))', /raw string/],
-  ['bytes_hex_len', 'print(len(b"a\\x41"))', /bytes literal/],
-  ['bytes_indexed', 'print(b"ab"[0])', /bytes literal/],
-  ['bytes_compared', 'print(b"ab" == b"ab")', /bytes literal/],
 ];
 const QUIET_PREFIXED: Array<[string, string]> = [
   ['plain_string_escape_is_unchanged', 'print("a\\tb")'],
@@ -86,8 +84,9 @@ const QUIET_PREFIXED: Array<[string, string]> = [
   // that the prefixed-literal notice does not fire for a plain string.
   ['plain_string_hex_is_unchanged', 'print(len("a\\x41"))'],
   ['unicode_prefix_is_text', 'print(u"a\\tb")'],
-  // quiet on purpose, and not right: python prints b'ab' here. The bytes-as-text divergence is a ledger row, not a notice.
-  ['plain_ascii_bytes_print_is_quiet_not_right', 'print(b"ab")'],
+  // a bytes literal is a bytes value now, so printing it is right and quiet (python3 prints b'ab'); the value itself is pinned in
+  // mpyBytesValue.test.ts, and this case only says the prefixed-literal notice does not fire for it
+  ['bytes_print_is_quiet_and_right', 'print(b"ab")'],
 ];
 
 describe('a prefixed literal whose value can differ from python says so', () => {
