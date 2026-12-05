@@ -2259,6 +2259,17 @@
       "evidence": "engines/esp32sim/pin.json",
       "nextStep": "Either model the C3 DROM/IROM shared MMU split in boot_app, so real IDF app images boot directly, or keep the refusal and make the message point at the merged-image route in words the app's own dialog uses; either way, state the IROM-only constraint wherever samples are authored.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "pacing-readout-one-verdict",
+      "area": "simulation",
+      "summary": "The toolbar speed readout and the monitor's pin latency row now come from one state, so a board dropping 5 percent no longer reads 'running 1.00x' in one and 'falling behind' in the other (toolbar used a 10 percent rate band, the panel a 1 percent dropped share; now 2 percent on the rate and 1 percent on the share, in src/simulation/pacing/verdict.ts only). At MAX_SPEED the panel used to say a fault on a board running at 1.0x: before: \"Simulated time is falling behind: 29994900 ms dropped since the worker started (100 percent of the time the engine asked for), running at 1.0x real time since start. Pin timing is approximate.\" after: \"Running flat out at 1x real time: simulated time is not tied to the wall clock, so there is no clock to keep. Pins are 200 ms behind the circuit.\" (harness, virtual clock, 5 s: shows the wording, not a real machine). Not solved: the one real capture (1 vCPU Xeon Platinum 8375C @ 2.9 GHz, 2026-12-04) dropped 19 percent of simulated time, a single sample; the app now says that number and does not promise real time on a host like it. Windows, macOS and real hardware UNVERIFIED. Accuracy label: generic-model.",
+      "severity": "low",
+      "status": "mitigated",
+      "owner": "circuit-simulation",
+      "added": "2026-12-05",
+      "evidence": "docs/notes/pacing-one-verdict.md",
+      "nextStep": "Capture the toolbar and the Pin latency row together on the rendered page at 1x and at max on a real browser, on this 1 vCPU host and on a faster one (the harness only proves the wording)."
     }
   ]
 }

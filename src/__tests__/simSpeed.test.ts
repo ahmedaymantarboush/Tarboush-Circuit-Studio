@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_CHUNK_MS, MAX_SPEED, SPEED_MIN, SPEED_PRESETS, SpeedMeter, advanceFrame, describeSpeed, formatSpeed,
+  MAX_CHUNK_MS, MAX_SPEED, SPEED_MIN, SPEED_PRESETS, SpeedMeter, advanceFrame, formatSpeed,
   sliderToSpeed, speedToSlider, SLIDER_MAX,
 } from '../simulation/simSpeed';
+import { describePacing } from '../simulation/pacing/verdict';
 import { Avr8HexRunner, GenericArmRiscvHexRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import type { FirmwareBinaryInfo } from '../types/circuit';
@@ -131,13 +132,14 @@ describe('labels', () => {
     expect(formatSpeed(1234)).toBe('1234x');
     expect(formatSpeed(MAX_SPEED)).toBe('max');
   });
-  it('describeSpeed never claims the target when the machine is slower', () => {
-    expect(describeSpeed({ running: false, target: 1, achieved: null })).toBe('paused');
-    expect(describeSpeed({ running: true, target: 1, achieved: null })).toBe('starting');
-    expect(describeSpeed({ running: true, target: 0.05, achieved: 0.05 })).toBe('running 0.05x');
-    expect(describeSpeed({ running: true, target: 10, achieved: 3.8 })).toBe('running 3.8x (target 10x, machine limit)');
-    expect(describeSpeed({ running: true, target: MAX_SPEED, achieved: 26.4 })).toBe('running 26x (max)');
-    expect(describeSpeed({ running: true, target: 1, achieved: 0.98 })).toBe('running 0.98x');
+  it('the toolbar wording never claims the target when the machine is slower', () => {
+    const say = (o: { running: boolean; target: number; achieved: number | null }) => describePacing({ running: o.running, target: o.target, applied: o.achieved }).short;
+    expect(say({ running: false, target: 1, achieved: null })).toBe('paused');
+    expect(say({ running: true, target: 1, achieved: null })).toBe('starting');
+    expect(say({ running: true, target: 0.05, achieved: 0.05 })).toBe('running 0.05x');
+    expect(say({ running: true, target: 10, achieved: 3.8 })).toBe('running 3.8x (target 10x, machine limit)');
+    expect(say({ running: true, target: MAX_SPEED, achieved: 26.4 })).toBe('running 26x (max)');
+    expect(say({ running: true, target: 1, achieved: 0.99 })).toBe('running 0.99x');
   });
 });
 

@@ -1112,6 +1112,11 @@ export class SimulationEngine {
     return this.runners.get(boardId)?.stats?.() ?? null;
   }
 
+  /** Hand every board the frame's pacing snapshot (null clears it), so monitor panels and the toolbar judge the same numbers. */
+  public setPacing(snapshot: import('./pacing/verdict').PacingSnapshot | null): void {
+    for (const r of this.runners.values()) r.setPacing?.(snapshot);
+  }
+
   /** Which engine runs a board, from the runner that was actually created; null for boards that name none. */
   public getBoardEngine(boardId: string): { kind: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped'; name: string } | null {
     const r = this.runners.get(boardId);

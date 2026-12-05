@@ -52,6 +52,8 @@ interface Props {
   simTimeMs: number;
   simSpeed: number;
   achievedSpeed: number | null;
+  /** The frame's pacing snapshot, so the speed readout judges what the monitor panel judges. */
+  pacing?: import('../simulation/pacing/verdict').PacingSnapshot | null;
   viewMode: EditorLayoutMode;
   explorerOpen: boolean;
   bottomDockOpen: boolean;
@@ -127,6 +129,7 @@ export const EditorMenuBar: React.FC<Props> = ({
   simTimeMs,
   simSpeed,
   achievedSpeed,
+  pacing,
   viewMode,
   explorerOpen,
   bottomDockOpen,
@@ -234,7 +237,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm" onClick={onReset} title={t('tipReset')}>
             <RotateCcw size={12} />
           </button>
-          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} compact lang={uiLang} />
+          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} pacing={pacing} compact lang={uiLang} />
 
           {boards.length > 0 && (
             <select
@@ -487,7 +490,7 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm" disabled={!canRedo} onClick={onRedo} title={t('tipRedo')} aria-label={t('redo')}>
             <Redo2 size={12} /> {t('redo')}
           </button>
-          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} lang={uiLang} />
+          <SpeedControl speed={simSpeed} onChange={onChangeSpeed} running={isRunning} achieved={achievedSpeed} pacing={pacing} lang={uiLang} />
           <button className="btn btn-sm" onClick={() => onOpenVerify('verify')} title={t('tipPre')}>
             <ShieldCheck size={12} color="#4ade80" /> {t('checkCircuit')}
           </button>

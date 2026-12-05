@@ -1,49 +1,52 @@
-// Plain-language pin latency for the monitor, from a runner's stats(). Pins are always at least one solver step old
-// (the worker produces drives for the step that already ran, and the engine applies them in the next one); this says when
-// it is worse: the worker cannot keep up (lagging) or simulated time was thrown away (dropping). generic-model label.
+// Plain-language pin latency for the monitor, from a runner's stats(). The sentence itself comes from describePacing
+// (src/simulation/pacing/verdict.ts), the same state the toolbar's speed readout is built from, so the two cannot
+// disagree about whether the board is keeping up. This file only adapts a runner's counters to that module's snapshot.
+// generic-model label.
 import { MAX_CHUNK_MS } from '../simSpeed';
+import { describePacing, type PacingSnapshot, type PacingState } from '../pacing/verdict';
 
 export interface PinLatencyStats {
   lagMs?: number;
   droppedMs?: number;
   droppedShare?: number;
+  /** Kept for callers that still pass it. The worker's compute rate is not the rate the board ran at, so nothing reads it. */
   rtf?: number;
 }
 
 export interface PinLatency {
-  level: 'ok' | 'lagging' | 'dropping' | 'stopped' | 'unknown';
+  level: 'ok' | 'lagging' | 'dropping' | 'stopped' | 'unknown' | 'paused' | 'starting' | 'unlimited';
   label: 'generic-model';
   text: string;
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+const LEVEL: Record<PacingState, PinLatency['level']> = {
+  'keeping-up': 'ok', lagging: 'lagging', dropping: 'dropping', stopped: 'stopped', unknown: 'unknown',
+  paused: 'paused', starting: 'starting', unlimited: 'unlimited',
+};
+
 /**
- * @param stepMs the solver step the baseline sentence quotes; defaults to the engine's own chunk (MAX_CHUNK_MS) so the
- *   number in the text cannot drift from the engine without this module being touched.
+ * @param stepMs the solver step the baseline sentence quotes; defaults to the engine's own chunk (MAX_CHUNK_MS).
  * @param stopped the worker failed or was disposed: it produces no pins, so no latency sentence is true any more.
+ * @param pacing what the app measured this frame (target, applied rate, windowed dropped share). Without it there is no
+ *   target and no rate, so only this runner's own dropped share and lag are judged and the unlimited state cannot arise.
  */
-export function describeLatency(st: PinLatencyStats, { stepMs = MAX_CHUNK_MS, stopped = false } = {}): PinLatency {
-  if (stopped) return { level: 'stopped', label: 'generic-model', text: 'The pin worker stopped: the pins are frozen at their last state.' };
+export function describeLatency(st: PinLatencyStats, { stepMs = MAX_CHUNK_MS, stopped = false, pacing }: { stepMs?: number; stopped?: boolean; pacing?: PacingSnapshot } = {}): PinLatency {
   // A healthy claim needs a measurement behind it: a missing or non-finite field is "not available", never "fine".
-  if (!finite(st.lagMs) || !finite(st.droppedMs) || !finite(st.droppedShare)) {
-    return { level: 'unknown', label: 'generic-model', text: 'Pin latency is not available: the worker has not reported a measurement.' };
-  }
-  const lag = st.lagMs;
-  const dropped = st.droppedMs;
-  const share = st.droppedShare;
-  const rtf = finite(st.rtf) ? st.rtf : 0;
-  const measured = rtf > 0; // rtf is 0 until a frame has been timed; a rate is only quoted once it has been measured
-  const rate = measured ? `, running at ${rtf.toFixed(1)}x real time since start` : '';
-  if (share > 0.01) {
-    return { level: 'dropping', label: 'generic-model', text: `Simulated time is falling behind: ${Math.round(dropped)} ms dropped since the worker started (${Math.round(share * 100)} percent of the time the engine asked for)${rate}. Pin timing is approximate.` };
-  }
-  // One in-flight chunk is the healthy baseline, not lag: lagging starts above a full step of queue on top of it. Below
-  // that the sentence quotes whichever is larger, the step or the measurement, so it can never understate what it holds.
-  if (lag > 2 * stepMs || (measured && rtf < 1)) {
-    return { level: 'lagging', label: 'generic-model', text: `Pins are ${Math.round(lag)} ms behind the circuit${rate}.` };
-  }
-  const bound = Math.max(stepMs, Math.ceil(lag));
-  const stepWords = bound === stepMs ? `, one solver step` : '';
-  return { level: 'ok', label: 'generic-model', text: `Pins are up to ${bound} ms of simulated time behind the circuit${stepWords}. Sub-step timing is averaged.` };
+  const measured = finite(st.lagMs) && finite(st.droppedMs) && finite(st.droppedShare);
+  const recent = finite(pacing?.droppedShare);
+  const snapshot: PacingSnapshot = {
+    running: true,
+    ...pacing,
+    stepMs,
+    stopped,
+    lagMs: measured ? st.lagMs : null,
+    // The app's windowed share wins when it has one; the runner's own is cumulative since the worker started.
+    droppedShare: measured ? (recent ? pacing!.droppedShare : st.droppedShare) : null,
+    shareBasis: recent ? 'recent' : 'since-start',
+    droppedMs: measured ? st.droppedMs : null,
+  };
+  const v = describePacing(snapshot);
+  return { level: LEVEL[v.state], label: 'generic-model', text: v.panel };
 }

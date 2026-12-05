@@ -1,6 +1,7 @@
 import React from 'react';
 import { makeEB } from '../services/editorBarStrings';
-import { MAX_SPEED, SLIDER_MAX, SPEED_PRESETS, describeSpeed, formatSpeed, sliderToSpeed, speedToSlider } from '../simulation/simSpeed';
+import { describePacing, type PacingSnapshot } from '../simulation/pacing/verdict';
+import { MAX_SPEED, SLIDER_MAX, SPEED_PRESETS, formatSpeed, sliderToSpeed, speedToSlider } from '../simulation/simSpeed';
 
 interface Props {
   speed: number;
@@ -8,17 +9,22 @@ interface Props {
   running: boolean;
   /** Measured simulated/wall ratio from SpeedMeter, null when unknown. */
   achieved: number | null;
+  /** The frame's pacing snapshot (applied rate, windowed dropped share, pin lag). Without it the readout judges the rate alone. */
+  pacing?: PacingSnapshot | null;
   /** Phone toolbar: just the preset select, no slider or readout. */
   compact?: boolean;
   lang?: string;
 }
 
 /** Preset list + continuous log slider + a readout of the speed the machine actually reached. */
-export function SpeedControl({ speed, onChange, running, achieved, compact = false, lang }: Props) {
+export function SpeedControl({ speed, onChange, running, achieved, pacing, compact = false, lang }: Props) {
   const t = makeEB(lang);
   const isPreset = SPEED_PRESETS.includes(speed);
-  const text = describeSpeed({ running, target: speed, achieved }, t as never);
-  const behind = running && achieved !== null && speed !== MAX_SPEED && achieved < speed * 0.9;
+  // One verdict for the toolbar and the monitor panel. `achieved` stays the rate source so the readout never shows a
+  // number the meter did not measure; the snapshot adds the dropped share and the pin lag the panel also judges.
+  const verdict = describePacing({ ...pacing, running, target: speed, applied: achieved }, formatSpeed, t as never);
+  const text = verdict.short;
+  const behind = verdict.state === 'dropping' || verdict.state === 'lagging';
   return (
     <div className={compact ? 'speed-control speed-control-compact' : 'speed-control'} role="group" aria-label={t('speedGroup')}>
       <select
