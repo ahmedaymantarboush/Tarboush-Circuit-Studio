@@ -841,7 +841,9 @@ export class Bh1750 implements I2cDevice {
   private lowRes = false;
   private remaining = -1; // ms to the end of the running measurement; < 0: none running
   private wasPowered = false;
-  constructor(public address: number, private lux: () => number, private supply: () => boolean) {}
+  /** address: fixed, or read live from the ADDR pin (sheet: ADDR <= 0.3 VCC gives 0100011, ADDR >= 0.7 VCC gives 1011100). */
+  constructor(private addr: number | (() => number), private lux: () => number, private supply: () => boolean) {}
+  get address() { return typeof this.addr === 'function' ? this.addr() : this.addr; }
   private resetAll() {
     this.on = false; this.data = 0; this.mtreg = 69; this.continuous = false; this.remaining = -1;
   }
