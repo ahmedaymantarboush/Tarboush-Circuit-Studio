@@ -100,11 +100,13 @@ interface Token {
   line: number;
   /** A one-character 'x' literal: a C char, not a string. */
   chr?: boolean;
+  /** b"..." / rb"...": the literal is a bytes value, not text. */
+  bytes?: boolean;
 }
 
 type ExprNode =
   | { kind: 'num'; value: number; float?: boolean; long?: boolean; uns?: boolean; single?: boolean }
-  | { kind: 'str'; value: string }
+  | { kind: 'str'; value: string; bytes?: boolean }
   | { kind: 'chr'; value: number }
   | { kind: 'id'; name: string }
   | { kind: 'arr'; elements: ExprNode[] }
@@ -299,6 +301,34 @@ class CChar {
   [Symbol.toPrimitive](hint: string): string | number { return hint === 'string' ? this.toString() : this.num(); }
 }
 const mkChar = (n: number): number | CChar => ((n & 0xff) === 0 ? 0 : new CChar(n & 0xff));
+
+/** A MicroPython bytes value. The payload is one character per byte (0-255), never decoded text, because b"\\xc3\\xa9" is two
+ * bytes and python prints b'\\xc3\\xa9': with decoded text len would be 1 and print would be wrong. toString is python's repr so
+ * a site that formats the value without knowing about it shows b'ab' rather than [object Object]. */
+class PyBytes {
+  constructor(public readonly data: string) {}
+  get length(): number { return this.data.length; }
+  byte(i: number): number { return this.data.charCodeAt(i); }
+  slice(from: number, to?: number): PyBytes { return new PyBytes(this.data.slice(from, to)); }
+  toString(): string { return pyBytesRepr(this.data); }
+}
+/** python's repr of a bytes value: printable ASCII stays, the quote and the backslash are escaped, the rest is \\xNN. The quote
+ * python shows is the one that needs no escaping, so b"it's" prints b"it's". */
+function pyBytesRepr(data: string): string {
+  const quote = data.includes("'") && !data.includes('"') ? '"' : "'";
+  let out = 'b' + quote;
+  for (const ch of data) {
+    const c = ch.charCodeAt(0);
+    if (c === 0x5c) out += '\\\\';
+    else if (ch === quote) out += '\\' + quote;
+    else if (c === 0x09) out += '\\t';
+    else if (c === 0x0a) out += '\\n';
+    else if (c === 0x0d) out += '\\r';
+    else if (c >= 0x20 && c < 0x7f) out += ch;
+    else out += '\\x' + c.toString(16).padStart(2, '0');
+  }
+  return out + quote;
+}
 
 const PIN_NAME_RE = /^P[A-K]\d{1,2}$/; // STM32 / Tiva port pin names: PA0, PB11, PC13
 
@@ -617,11 +647,9 @@ const BOSCH_ENUMS: Record<string, Record<string, number>> = {
 // The prefixes a MicroPython string literal can carry. The tokenizer skips one of these when a quote follows it, so the prefix
 // is part of the literal instead of a name.
 const PY_STRING_PREFIXES = new Set(['b', 'B', 'r', 'R', 'u', 'U', 'rb', 'rB', 'Rb', 'RB', 'br', 'bR', 'Br', 'BR']);
-/** Notices for a prefixed string literal whose modelled value can differ from python. This simulator stores every literal as
- * plain text, so a raw string's backslashes are processed, a bytes literal's escapes decode the way text escapes do (python leaves
- * \\u and \\U alone in bytes), and a bytes literal indexes and compares as text where python gives integers. A plain-ASCII prefixed
- * literal used for printing or len is quiet, not right: print(b"ab") prints ab where python prints b'ab'. It stays quiet because a
- * notice on the common sketch case would train people to ignore notices. u"..." is text in both languages. */
+/** Notices for a prefixed string literal whose modelled value can differ from python. A bytes literal is a real bytes value (see
+ * PyBytes): its text, length, index, comparison and truth match python, so it says nothing. A raw string still has its backslashes
+ * processed, so its text and length can differ, and that is what is left to notice here. u"..." is text in both languages. */
 function prefixedLiteralNotes(line: string): string[] {
   const notes: string[] = [];
   const skip = (from: number): number => {
@@ -644,20 +672,11 @@ function prefixedLiteralNotes(line: string): string[] {
     const end = skip(i);
     const body = line.slice(i + 1, end - 1);
     const raw = /[rR]/.test(id);
-    const bytes = /[bB]/.test(id);
-    const uni = /[uU]/.test(id) && !raw && !bytes;
-    const before = line.slice(0, start).trimEnd();
-    const after = line.slice(end).trimStart();
-    const indexed = after.startsWith('[');
-    const compared = /(?:==|!=|<=|>=|<|>)$/.test(before) || /^(?:==|!=|<=|>=|<|>|\bis\b|\bin\b)/.test(after) || /\b(?:is|in)\s*$/.test(before);
     i = end;
-    if (uni) continue;
-    if (body.includes('\\')) {
-      notes.push(raw
-        ? 'a raw string (r"...") is modelled with its backslashes processed, so its text and length differ from python'
-        : 'a bytes literal is modelled as text, and its escapes are decoded the way text escapes are, so \\u and \\U (which python leaves alone in bytes) differ from python');
-    } else if (bytes && (indexed || compared)) {
-      notes.push('a bytes literal is modelled as text, so indexing gives characters and comparison compares text where python gives integers and compares bytes');
+    // A bytes literal is a bytes value now, so it has nothing to say: print, len, index, comparison and truth all match python.
+    // A raw string still has its backslashes processed here, which is the one prefix shape left that differs.
+    if (raw && body.includes('\\')) {
+      notes.push('a raw string (r"...") is modelled with its backslashes processed, so its text and length differ from python');
     }
   }
   return notes;
@@ -666,6 +685,8 @@ function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   let line = 1;
+  // The prefix the tokenizer skipped immediately before this position, so the literal that follows knows whether it is bytes.
+  let pendingPrefix: string | null = null;
   const twoCharOps = ['==', '!=', '<=', '>=', '&&', '||', '++', '--', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=', '<<', '>>', '->', '::'];
 
   while (i < code.length) {
@@ -711,7 +732,9 @@ function tokenizeC(code: string): Token[] {
       }
       i++; // closing quote
       // NUL prefix keeps a string literal like "-" or "*" from ever matching the operator of the same spelling in the parser
-      tokens.push({ type: 'str', value: `\u0000${s}`, line, ...(q === "'" && s.length === 1 ? { chr: true } : {}) });
+      const bytesLit = pendingPrefix !== null && /[bB]/.test(pendingPrefix);
+      pendingPrefix = null;
+      tokens.push({ type: 'str', value: `\u0000${s}`, line, ...(q === "'" && s.length === 1 ? { chr: true } : {}), ...(bytesLit ? { bytes: true } : {}) });
       continue;
     }
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(code[i + 1] ?? ''))) {
@@ -745,7 +768,7 @@ function tokenizeC(code: string): Token[] {
       while (i < code.length && /[A-Za-z0-9_]/.test(code[i])) id += code[i++];
       // A string prefix belongs to the literal that follows it, so it is not a name: b"ab" is one literal, and reading the b as a
       // name printed 0 and said "b is not defined". f-strings are expanded before this tokenizer runs, so f is not in the set.
-      if (PY_STRING_PREFIXES.has(id) && (code[i] === '"' || code[i] === "'")) continue;
+      if (PY_STRING_PREFIXES.has(id) && (code[i] === '"' || code[i] === "'")) { pendingPrefix = id; continue; }
       tokens.push({ type: 'id', value: id, line });
       continue;
     }
@@ -1698,7 +1721,7 @@ class CParser {
     }
     if (t.type === 'str') {
       if (t.chr) return { kind: 'chr', value: t.value.charCodeAt(1) };
-      return { kind: 'str', value: t.value.slice(1) };
+      return { kind: 'str', value: t.value.slice(1), ...(t.bytes ? { bytes: true } : {}) };
     }
     if (t.value === '(') {
       const e = this.parseExpr();
@@ -6480,7 +6503,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'num':
         return expr.value;
       case 'str':
-        return expr.value;
+        return expr.bytes ? new PyBytes(expr.value) : expr.value;
       case 'chr':
         return mkChar(expr.value);
       case 'id':
@@ -6737,6 +6760,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'index': {
         const obj = this.evalExpr(expr.obj, scope);
         const idx = Number(this.evalExpr(expr.idx, scope));
+        if (obj instanceof PyBytes && this.languageMode === 'micropython') {
+          // python indexes bytes to the byte value, not to a one-character string
+          if (!Number.isInteger(idx)) return this.libcFail('bytes index', 'a bytes index must be a whole number (TypeError in MicroPython); 0 was used', 0);
+          const k = idx < 0 ? obj.length + idx : idx;
+          return k >= 0 && k < obj.length ? obj.byte(k) : this.pyErr('IndexError', 'index out of range');
+        }
         if (typeof obj === 'string' && this.languageMode === 'micropython') {
           if (!Number.isInteger(idx)) return this.libcFail('str index', 'a text index must be a whole number (TypeError in MicroPython); 0 was used', 0);
           const k = idx < 0 ? obj.length + idx : idx;
@@ -7143,6 +7172,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.languageMode === 'micropython' ? b : b ? 1 : 0;
   }
   private truthy(v: unknown): boolean {
+    if (this.languageMode === 'micropython' && v instanceof PyBytes) return v.length > 0;
     if (this.languageMode === 'micropython' && isPyList(v)) return v.length > 0;
     return Boolean(v);
   }
@@ -7461,6 +7491,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === 'len') {
         const v = args[0];
         if (typeof v === 'string' || Array.isArray(v)) return v.length;
+        if (v instanceof PyBytes) return v.length;
         if (v instanceof CChar) return 1; // a one-character str is a char here
         return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
       }
@@ -9341,6 +9372,7 @@ function toCharValue(v: unknown): unknown {
 
 /** C equality where a char is involved: char vs char compares bytes; char vs number compares the char's numeric value (signed on AVR: 200 is -56); a one-char string compares by code. */
 function charEq(l: unknown, r: unknown): boolean {
+  if (l instanceof PyBytes || r instanceof PyBytes) return l instanceof PyBytes && r instanceof PyBytes && l.data === r.data;
   if (!(l instanceof CChar) && !(r instanceof CChar)) return l == r;
   if (l instanceof CChar && r instanceof CChar) return l.code === r.code;
   const c = (l instanceof CChar ? l : r) as CChar;
