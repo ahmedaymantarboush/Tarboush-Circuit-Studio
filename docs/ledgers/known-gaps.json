@@ -1894,6 +1894,17 @@
       "evidence": "src/__tests__/helpers/dumpDir.ts",
       "nextStep": "If the comparison ever needs to be exact, distinguish the two reasons realish() walks up: a path that does not exist yet is the normal case and the run creates it, so keep the ancestor walk for ENOENT; refuse only when a step of the walk failed for a reason other than ENOENT (EACCES, ELOOP, ENOTDIR), because that step is unknown rather than outside. Recorded so the next reader sees the known limit instead of rediscovering it.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-float-value-model",
+      "area": "firmware",
+      "summary": "The interpreter keeps no int/float distinction, so a whole-number float prints without the .0 MicroPython prints, silently, everywhere the general path reaches: print(2.0) prints 2, print(1.0 + 1.0) prints 2, print(2.0 * 2) prints 4, print(2.0 ** 2) prints 4, print(str(2.0)) prints 2 and print([1.0, 2.0]) prints [1, 2], each with nothing on the serial log. Fractional values are right: print(2.5, 0.1 + 0.2) prints 2.5 0.30000000000000004, and floor, ceil, fabs, integer division and exponentiation of ints match because those are ints in both. Numbers are stringified with String() at three sites, 8004 on the print path, 2009 in pyRepr and 7413 in the str builtin, which is why print, str() and list printing all lose the point together. What makes this a gap rather than a known limit is that six narrow paths already say it out loud while the general one stays silent: true division print(4 / 2) prints 2 with \"float-print() could not run in the simulator\", floor division print(4.0 // 2) and modulo print(4.0 % 2) the same, print(float(\"2\")) and print(round(2.0, 1)) the same, and an exponent-form literal print(1e3) prints 1000 under the summary line \"Python limit() could not run in the simulator\", with the exponent-form sentence as its detail. So the same wrong text is loud in six places and quiet in the general case. repr(2.0) is a separate gap: it returns 0 behind \"repr() is not implemented in the simulator\", so the pyRepr path at 2009 is reached from print of a list, a bool or None. Measured on an esp32-s3 board at 55b5639f against MicroPython (unix port of 1.30.0-preview, same core code path on esp32).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Carry a float flag on numeric values so the type survives print, repr, str(), list printing and arithmetic, as its own change with its own gate. A one-line change at the print site at 8004 would paper over print and leave str(), repr() and list printing disagreeing, which is the shape this row is about. The isFloatExpr AST heuristic used by the floor-division and modulo notice at 6628 is a workaround for the missing flag rather than the fix, and the other five notices are the same kind of local compensation. This is the week-scale row of the set: it is what makes math.sqrt(4) print 2.0 rather than 2 once fw-mpy-math-module-unresolved-bare-inverted resolves the module, and fw-mpy-bare-math-predicates-return-number is the separate bool half.",
+      "added": "2026-12-05"
     }
   ]
 }
