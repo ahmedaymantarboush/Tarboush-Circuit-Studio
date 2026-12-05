@@ -201,7 +201,7 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
 
 // ---- Firmware blocks: the built-in runner copies every block byte by byte, so hostile blocks must be bounded first. ----
 const MAX_BLOCKS = 4096;
-export type BlocksCheck = { ok: true; firmware: FirmwareBinaryInfo } | { ok: false; reason: string };
+export type BlocksCheck = { ok: true; firmware: FirmwareBinaryInfo } | { ok: false; reason: string; summary?: string };
 export function sanitizeFirmwareBlocks(fb: FirmwareBinaryInfo): BlocksCheck {
   const no = (reason: string): BlocksCheck => ({ ok: false, reason });
   const blocks = (fb as { blocks?: unknown }).blocks;
@@ -231,8 +231,13 @@ export function sanitizeFirmwareBlocks(fb: FirmwareBinaryInfo): BlocksCheck {
     if (!Number.isInteger(rawEntry) || rawEntry < 0 || rawEntry > 0xffffffff) return no('the image entry point is not an address');
     const covered = (blocks as Array<{ address: number; data: number[] }>).some((b) => rawEntry >= b.address && rawEntry < b.address + b.data.length);
     if (!covered) {
-      const n = blocks.length;
-      return no(`the image starts at 0x${rawEntry.toString(16)} and no firmware block covers that address: the built-in executor would load ${n} block${n === 1 ? '' : 's'} and run nothing, so the image is refused instead of started empty`);
+      // The words the user reads: what the image is and the two things he can do about it, with the address kept because it
+      // is the one fact he can check. The summary is the sentence too, not our category for it.
+      return {
+        ok: false,
+        summary: 'this image cannot run here',
+        reason: `This image starts at 0x${rawEntry.toString(16)}, and nothing in the file covers that address, so it cannot run here. Load it with the engine, or use an image built for this board.`,
+      };
     }
   }
   return { ok: true, firmware: fb };
@@ -243,7 +248,7 @@ export function safeFallbackBoard(board: TcsBoard, callbacks: PeripheralBusCallb
   if (!fb) return board;
   const r = sanitizeFirmwareBlocks(fb);
   if (r.ok) return board;
-  notice({ board, callbacks }, 'firmware blocks refused: the built-in executor starts with an empty flash', r.reason);
+  notice({ board, callbacks }, r.summary ?? 'firmware blocks refused: the built-in executor starts with an empty flash', r.reason);
   return { ...board, firmwareBinary: { ...fb, blocks: [] } };
 }
 

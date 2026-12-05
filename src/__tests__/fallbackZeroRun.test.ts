@@ -28,10 +28,14 @@ describe('the fallback is given blocks it can actually run', () => {
     const fb: any = { format: 'bin', fileName: 'x.bin', bytes: [1, 2, 3, 4], baseAddress: 0, entryPoint: 0x50000000, totalBytes: 4, blocks: [{ address: 0x42000000, data: [1, 2, 3, 4] }] };
     const r = sanitizeFirmwareBlocks(fb);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toContain('no firmware block covers that address');
+    if (!r.ok) {
+      expect(r.summary).toBe('this image cannot run here');
+      expect(r.reason).toBe('This image starts at 0x50000000, and nothing in the file covers that address, so it cannot run here. Load it with the engine, or use an image built for this board.');
+    }
     const b = safeFallbackBoard(board(fb), cb);
     expect(b.firmwareBinary!.blocks).toEqual([]);
-    expect(events.some((e) => /no firmware block covers/.test(String(e.summary) + String(e.detail ?? '')))).toBe(true);
+    const said = events.map((e) => `${e.summary} || ${e.detail ?? ''}`);
+    expect(said.some((s) => s.startsWith('this image cannot run here || This image starts at 0x50000000,'))).toBe(true);
   });
 
   it('a segment table that runs past the end of the file gives no blocks, so it is refused instead of started empty', () => {
@@ -40,6 +44,6 @@ describe('the fallback is given blocks it can actually run', () => {
     expect(info.blocks).toEqual([]);
     const r = sanitizeFirmwareBlocks(info);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toContain('no firmware block covers that address');
+    if (!r.ok) expect(r.reason).toContain('nothing in the file covers that address');
   });
 });
