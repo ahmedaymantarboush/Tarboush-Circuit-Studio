@@ -8414,28 +8414,35 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
-  /** math.<name>(...) in MicroPython. Only names MicroPython's math module has and that take plain numbers are wired; anything else (and a call that is not understood) reports ok:false so the existing notice stays. A domain error raises ValueError('math domain error') as MicroPython does, never a NaN. */
+  /** math.<name>(...) in MicroPython, wired from py/modmath.c (master, read 2026-12-05; the v1.30.0-preview tag itself was not read). A one- or two-number function raises ValueError("math domain error") when the result is NaN from non-NaN input or infinite from finite input, as math_generic_1 and math_generic_2 do. Only names that take plain numbers are wired; anything else reports ok:false so the existing notice stays. floor, ceil and trunc of inf or NaN are left unwired: the board raises an int-conversion error there, whose type and text were not checked. */
   private mpyMathCall(name: string, args: any[]): { ok: boolean; v?: any } {
-    const num = (a: any): number => Number(typeof a === 'boolean' ? Number(a) : a);
     if (!args.every((a) => typeof a === 'number' || typeof a === 'boolean')) return { ok: false };
-    const x = args.length > 0 ? num(args[0]) : NaN;
-    const y = args.length > 1 ? num(args[1]) : NaN;
-    const dom = (bad: boolean, v: number): { ok: boolean; v?: any } => (bad ? { ok: true, v: this.pyErr('ValueError', 'math domain error') } : { ok: true, v });
-    const one: Record<string, (a: number) => { ok: boolean; v?: any }> = {
-      sqrt: (a) => dom(a < 0, Math.sqrt(a)), sin: (a) => dom(!Number.isFinite(a), Math.sin(a)), cos: (a) => dom(!Number.isFinite(a), Math.cos(a)), tan: (a) => dom(!Number.isFinite(a), Math.tan(a)),
-      asin: (a) => dom(a < -1 || a > 1, Math.asin(a)), acos: (a) => dom(a < -1 || a > 1, Math.acos(a)), atan: (a) => ({ ok: true, v: Math.atan(a) }),
-      exp: (a) => ({ ok: true, v: Math.exp(a) }), fabs: (a) => ({ ok: true, v: Math.abs(a) }),
-      floor: (a) => dom(!Number.isFinite(a), Math.floor(a)), ceil: (a) => dom(!Number.isFinite(a), Math.ceil(a)), trunc: (a) => dom(!Number.isFinite(a), Math.trunc(a)),
-      degrees: (a) => ({ ok: true, v: a * (180 / Math.PI) }), radians: (a) => ({ ok: true, v: a * (Math.PI / 180) }),
-      isnan: (a) => ({ ok: true, v: Number.isNaN(a) }), isinf: (a) => ({ ok: true, v: a === Infinity || a === -Infinity }), isfinite: (a) => ({ ok: true, v: Number.isFinite(a) }),
+    const x = args.length > 0 ? Number(args[0]) : NaN;
+    const y = args.length > 1 ? Number(args[1]) : NaN;
+    const bad = (): { ok: boolean; v?: any } => ({ ok: true, v: this.pyErr('ValueError', 'math domain error') });
+    const g1 = (f: (a: number) => number): { ok: boolean; v?: any } => { const r = f(x); return (Number.isNaN(r) && !Number.isNaN(x)) || (Math.abs(r) === Infinity && Math.abs(x) !== Infinity) ? bad() : { ok: true, v: r }; };
+    const g2 = (f: (a: number, b: number) => number): { ok: boolean; v?: any } => { const r = f(x, y); return (Number.isNaN(r) && !Number.isNaN(x) && !Number.isNaN(y)) || (Math.abs(r) === Infinity && Math.abs(x) !== Infinity && Math.abs(y) !== Infinity) ? bad() : { ok: true, v: r }; };
+    const one: Record<string, (a: number) => number> = {
+      sqrt: Math.sqrt, exp: Math.exp, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, fabs: Math.abs,
+      degrees: (a) => a * (180 / Math.PI), radians: (a) => a * (Math.PI / 180),
     };
-    if (args.length === 1 && one[name]) return one[name](x);
-    if (args.length === 1 && name === 'log') return dom(x <= 0, Math.log(x));
-    if (args.length === 2 && name === 'log') return dom(x <= 0 || y <= 0, Math.log(x) / Math.log(y));
-    if (args.length === 2 && name === 'atan2') return { ok: true, v: Math.atan2(x, y) };
-    if (args.length === 2 && name === 'pow') return dom((x === 0 && y < 0) || (x < 0 && !Number.isInteger(y)), Math.pow(x, y));
-    if (args.length === 2 && name === 'fmod') return dom(y === 0 || !Number.isFinite(x), x % y);
-    if (args.length === 2 && name === 'copysign') return { ok: true, v: (y < 0 || Object.is(y, -0) ? -1 : 1) * Math.abs(x) };
+    if (args.length === 1 && one[name]) return g1(one[name]);
+    if (args.length === 1 && ['floor', 'ceil', 'trunc'].includes(name)) return Number.isFinite(x) ? { ok: true, v: Math[name as 'floor' | 'ceil' | 'trunc'](x) } : { ok: false };
+    if (args.length === 1 && name === 'isnan') return { ok: true, v: Number.isNaN(x) };
+    if (args.length === 1 && name === 'isinf') return { ok: true, v: x === Infinity || x === -Infinity };
+    if (args.length === 1 && name === 'isfinite') return { ok: true, v: Number.isFinite(x) };
+    if (args.length === 2 && name === 'atan2') return g2(Math.atan2);
+    if (args.length === 2 && name === 'fmod') return g2((a, b) => (b === Infinity || b === -Infinity ? (Math.abs(a) === Infinity ? NaN : a) : a % b));
+    if (args.length === 2 && name === 'copysign') return g2((a, b) => (b < 0 || Object.is(b, -0) ? -1 : 1) * Math.abs(a));
+    if (args.length === 2 && name === 'pow') return g2((a, b) => (a === 1 || b === 0 ? 1 : a === -1 && Math.abs(b) === Infinity ? 1 : Math.pow(a, b)));
+    if ((args.length === 1 || args.length === 2) && name === 'log') {
+      if (x <= 0) return bad();
+      const l = Math.log(x);
+      if (args.length === 1) return { ok: true, v: l };
+      if (y <= 0) return bad();
+      if (y === 1) return { ok: true, v: this.pyErr('ZeroDivisionError', 'divide by zero') };
+      return { ok: true, v: l / Math.log(y) };
+    }
     return { ok: false };
   }
 
