@@ -68,8 +68,10 @@ describe('a prefixed string literal is one literal, not a name and a string', ()
 });
 
 // A prefixed literal is modelled as plain text, so the value differs from python in three shapes: a raw string's backslashes are
-// processed, \xNN is not decoded, and a bytes literal indexes and compares as text. Those get a notice. A plain-ASCII prefixed
-// literal used for printing or len is right and stays quiet, and u"..." is text in both languages.
+// processed, a bytes literal's escapes decode the way text escapes do, and a bytes literal indexes and compares as text. Those get a
+// notice. A plain-ASCII prefixed literal used for printing or len is quiet, not right (print(b"ab") prints ab where python prints
+// b'ab'). It stays quiet on purpose, because a notice on the common sketch case would train people to ignore notices. u"..." is
+// text in both languages.
 const LOUD_PREFIXED: Array<[string, string, RegExp]> = [
   ['raw_tab_printed', 'print(r"a\\tb")', /raw string/],
   ['raw_len_newline', 'print(len(r"\\n"))', /raw string/],
@@ -84,6 +86,8 @@ const QUIET_PREFIXED: Array<[string, string]> = [
   // so this test only pins that the new notice does not fire for it.
   ['plain_string_hex_is_unchanged', 'print(len("a\\x41"))'],
   ['unicode_prefix_is_text', 'print(u"a\\tb")'],
+  // quiet on purpose, and not right: python prints b'ab' here. The bytes-as-text divergence is a ledger row, not a notice.
+  ['plain_ascii_bytes_print_is_quiet_not_right', 'print(b"ab")'],
 ];
 
 describe('a prefixed literal whose value can differ from python says so', () => {

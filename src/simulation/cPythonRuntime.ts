@@ -618,9 +618,10 @@ const BOSCH_ENUMS: Record<string, Record<string, number>> = {
 // is part of the literal instead of a name.
 const PY_STRING_PREFIXES = new Set(['b', 'B', 'r', 'R', 'u', 'U', 'rb', 'rB', 'Rb', 'RB', 'br', 'bR', 'Br', 'BR']);
 /** Notices for a prefixed string literal whose modelled value can differ from python. This simulator stores every literal as
- * plain text, so a raw string's backslashes are processed, \\xNN is not decoded, and a bytes literal indexes and compares as text
- * where python gives integers. A plain-ASCII prefixed literal used for printing or len is right, and stays quiet, because a notice
- * on the common sketch case would train people to ignore notices. u"..." is text in both languages. */
+ * plain text, so a raw string's backslashes are processed, a bytes literal's escapes decode the way text escapes do (python leaves
+ * \\u and \\U alone in bytes), and a bytes literal indexes and compares as text where python gives integers. A plain-ASCII prefixed
+ * literal used for printing or len is quiet, not right: print(b"ab") prints ab where python prints b'ab'. It stays quiet because a
+ * notice on the common sketch case would train people to ignore notices. u"..." is text in both languages. */
 function prefixedLiteralNotes(line: string): string[] {
   const notes: string[] = [];
   const skip = (from: number): number => {
@@ -654,7 +655,7 @@ function prefixedLiteralNotes(line: string): string[] {
     if (body.includes('\\')) {
       notes.push(raw
         ? 'a raw string (r"...") is modelled with its backslashes processed, so its text and length differ from python'
-        : 'a bytes literal is modelled as text and \\xNN is not decoded, so its value differs from python');
+        : 'a bytes literal is modelled as text, and its escapes are decoded the way text escapes are, so \\u and \\U (which python leaves alone in bytes) differ from python');
     } else if (bytes && (indexed || compared)) {
       notes.push('a bytes literal is modelled as text, so indexing gives characters and comparison compares text where python gives integers and compares bytes');
     }
