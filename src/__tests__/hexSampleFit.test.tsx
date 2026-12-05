@@ -71,13 +71,47 @@ describe('the shipped ESP images are the ones that were built', () => {
     expect(b[1]).toBe(1);
     expect(b[12] | (b[13] << 8)).toBe(5);
     const entry = (b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] << 24)) >>> 0;
-    expect(entry).toBe(0x42000000);
+    const segAddr = (b[24] | (b[25] << 8) | (b[26] << 16) | (b[27] << 24)) >>> 0;
+    // 0x42000020, not 0x42000000: the segment's bytes start at 0x20 in the file, and a mapped segment has to agree with its
+    // own offset modulo 64 KiB or the cache MMU cannot map it (the board's engine refuses it at run time).
+    expect(segAddr).toBe(0x42000020);
+    expect(entry).toBe(0x42000020);
     const segLen = (b[28] | (b[29] << 8) | (b[30] << 16) | (b[31] << 24)) >>> 0;
     const bodyLen = 32 + segLen;
     const checksumAt = bodyLen + 15 - (bodyLen % 16);
     let sum = 0xef;
     for (let i = 32; i < 32 + segLen; i++) sum ^= b[i];
     expect(b[checksumAt]).toBe(sum);
+  });
+
+  it('the C3 blink loops: its last instruction jumps back to the toggle, so the CPU never runs off the end', () => {
+    const b = Uint8Array.from(assembleEspC3AppImage());
+    const word = (i: number) => (b[32 + 4 * i] | (b[33 + 4 * i] << 8) | (b[34 + 4 * i] << 16) | (b[35 + 4 * i] << 24)) >>> 0;
+    const count = 12; // the code is 48 bytes
+    // decode just enough to say what each instruction does, so this reads as the loop it checks and not as 12 magic numbers
+    const sw = (w: number) => ({ op: w & 0x7f, imm: (((w >>> 25) & 0x7f) << 5) | ((w >>> 7) & 0x1f), rs1: (w >>> 15) & 0x1f, rs2: (w >>> 20) & 0x1f });
+    const jal = (w: number) => {
+      const raw = (((w >>> 31) & 1) << 20) | (((w >>> 12) & 0xff) << 12) | (((w >>> 20) & 1) << 11) | (((w >>> 21) & 0x3ff) << 1);
+      return { op: w & 0x7f, rd: (w >>> 7) & 0x1f, off: raw - (raw & 0x100000 ? 0x200000 : 0) };
+    };
+    // x2 is the GPIO block base the first instruction loads
+    expect(word(0) & 0x7f).toBe(0x37);
+    // the enable write goes to the GPIO block (x2), offset 0x24, with GPIO2's bit from x5: the pad is an output
+    const enable = sw(word(2));
+    expect(enable.op).toBe(0x23);
+    expect(enable.rs1).toBe(2);
+    expect(enable.imm).toBe(0x24);
+    expect(enable.rs2).toBe(5);
+    // the last instruction is a jump, and it lands on the first GPIO_OUT_W1TS store - inside the code, not before it
+    const jump = jal(word(count - 1));
+    expect(jump.op).toBe(0x6f);
+    expect(jump.rd).toBe(0);
+    const target = (count - 1) * 4 + jump.off;
+    expect(target).toBe(3 * 4);
+    const high = sw(word(target / 4));
+    expect(high.op).toBe(0x23);
+    expect(high.rs1).toBe(2);
+    expect(high.imm).toBe(4);
   });
 
   it('the S3 sample is byte for byte the merged image the ESP-IDF author built', () => {

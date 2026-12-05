@@ -569,21 +569,25 @@ export function assembleAvrUartBlinkHex(): string {
  * The RV32I blink for the ESP32-C3, as machine code. GPIO2 is made an output first (GPIO_ENABLE_W1TS, 0x60004024) and then
 toggled through GPIO_OUT_W1TS/W1TC (0x60004008/0x6000400C). Without the enable write the pad is never driven, so the enable
 is part of the blink and not a detail of it.
+
+The loop is closed by its own last instruction, a jump back to the high write, so the CPU never reaches the end of the code:
+there is nothing after the last word to fall into. Each half period materialises its delay counter from scratch, so the
+counter cannot run out and leave the loop running on a stale register.
  */
 function espRiscvCodeBytes(): number[] {
   const words = [
     0x60004137, // lui   x2, 0x60004       base of the GPIO block
     0x00400293, // addi  x5, x0, 4         bit 2 = GPIO2
-    0x0050a223, // sw    x5, 0x24(x2)      GPIO_ENABLE_W1TS: GPIO2 is an output
-    0x00512223, // sw    x5, 4(x2)         GPIO_OUT_W1TS: GPIO2 high
-    0x02000313, // addi  x6, x0, 32        delay counter
+    0x02512223, // sw    x5, 0x24(x2)      GPIO_ENABLE_W1TS: GPIO2 is an output
+    0x00512223, // sw    x5, 4(x2)         GPIO_OUT_W1TS: GPIO2 high - the loop starts here
+    0x02000313, // addi  x6, x0, 32        delay counter, materialised on every pass
     0xfff30313, // addi  x6, x6, -1
     0xfe031ee3, // bne   x6, x0, -4
     0x00012223, // sw    x0, 4(x2)         GPIO_OUT_W1TC: GPIO2 low
-    0x02000313, // addi  x6, x0, 32
+    0x02000313, // addi  x6, x0, 32        materialised again, so the count never runs out
     0xfff30313, // addi  x6, x6, -1
     0xfe031ee3, // bne   x6, x0, -4
-    0xfc5ff06f, // j     -60               back to the high write
+    0xfe1ff06f, // j     -32               back to the high write, closing the loop
   ];
   const out: number[] = [];
   for (const w of words) out.push(w & 0xff, (w >> 8) & 0xff, (w >> 16) & 0xff, (w >> 24) & 0xff);
@@ -596,10 +600,15 @@ the checksum rule are the ones scripts/xtensa-blink.mjs packs with and the ones 
 = XOR of the segment data seeded 0xEF, at the first 16-byte boundary strictly past the body), so both images are packed by
 one rule and not by two opinions. Chip id 0x0005 is the ESP32-C3, whose engine row takes an app image; Xtensa boards take a
 merged flash image and cannot use this one.
+
+The load address is 0x42000020 and not 0x42000000: the image header is 24 bytes and the segment header 8, so the segment's
+bytes start 0x20 into the image, and a mapped segment is read through the cache MMU, which maps flash in 64 KiB pages. A
+segment can only come from the page it starts in, so its load address has to agree with its offset in the file modulo 64 KiB,
+and the app partition's offset is 64 KiB aligned. The entry point is the first byte of the code, which now sits at 0x42000020.
  */
 export function assembleEspC3AppImage(): number[] {
   const code = espRiscvCodeBytes();
-  const loadAddr = 0x42000000; // C3 IROM, where an app image's text is mapped
+  const loadAddr = 0x42000020; // C3 IROM plus the segment's 0x20 offset into the image, where the MMU can map it
   const header = new Array(24).fill(0);
   header[0] = 0xe9;
   header[1] = 1;                        // one segment
