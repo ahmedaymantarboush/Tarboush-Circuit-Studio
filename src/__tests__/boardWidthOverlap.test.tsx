@@ -4,7 +4,7 @@
 import React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import saved from './fixtures/saved-project-before-wider-board-cards.json';
 import { boardWidthOverlaps, partBox } from '../components/boardOverlap';
 import { CircuitCanvas } from '../components/CircuitCanvas';
@@ -58,6 +58,15 @@ describe('a saved project under the wider board cards', () => {
     expect(boardWidthOverlaps(p)).toEqual([]);
   });
 
+  it('one item under two widened cards is one item, with the larger width difference', () => {
+    const p = project();
+    // f407 at 40: old right edge 254, new 366 (dx 112). pro-mini at 100: old 270, new 337 (dx 67). r1 at 320 is clear of both
+    // old cards and under both new ones.
+    p.boards = [board('f407', 'stm32f407-discovery', 40, 40), board('mini', 'arduino-pro-mini-5v', 100, 40)];
+    p.components = [{ id: 'r1', kind: 'resistor', x: 320, y: 100 }];
+    expect(boardWidthOverlaps(p)).toEqual([{ boardId: 'f407', itemId: 'r1', itemKind: 'part', dx: 112 }]);
+  });
+
   it('a turned part is measured with its swapped box', () => {
     expect(partBox({ x: 0, y: 0, rotation: 90 }, { width: 92, height: 44 })).toEqual({ x: 0, y: 0, w: 44, h: 92 });
   });
@@ -66,25 +75,31 @@ describe('a saved project under the wider board cards', () => {
 const CANVAS_PROPS: Record<string, unknown> = { customBoards: [], customComponents: [], selectedNodeId: null, selectedWireId: null, isRunning: false };
 const telemetry = { nodeVoltages: {}, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0 } as any;
 
+const board = (id: string, boardKind: string, x: number, y: number) => ({ id, boardKind, x, y, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] });
+
 function mount(p: any, extra: Record<string, unknown> = {}) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const moved: Array<{ id: string; x: number; y: number }> = [];
+  const root = createRoot(host);
   const Canvas = CircuitCanvas as unknown as React.ComponentType<any>;
-  act(() => {
-    createRoot(host).render(
-      <Canvas
-        project={p}
-        telemetry={telemetry}
-        peripheralState={{}}
-        onMoveComponent={(id: string, x: number, y: number) => moved.push({ id, x, y })}
-        onMoveBoard={(id: string, x: number, y: number) => moved.push({ id, x, y })}
-        {...CANVAS_PROPS}
-        {...extra}
-      />
-    );
-  });
-  return { host, moved };
+  const render = (proj: any) => {
+    act(() => {
+      root.render(
+        <Canvas
+          project={proj}
+          telemetry={telemetry}
+          peripheralState={{}}
+          onMoveComponent={(id: string, x: number, y: number) => moved.push({ id, x, y })}
+          onMoveBoard={(id: string, x: number, y: number) => moved.push({ id, x, y })}
+          {...CANVAS_PROPS}
+          {...extra}
+        />
+      );
+    });
+  };
+  render(p);
+  return { host, moved, render };
 }
 
 describe('the overlap notice in the canvas', () => {
@@ -105,6 +120,31 @@ describe('the overlap notice in the canvas', () => {
       { id: 'r1', x: 370, y: 500 },
       { id: 'uno', x: 372, y: 40 },
     ]);
+  });
+
+  it('the nudge is one undo step, and each item moves once', () => {
+    const gesture = vi.fn();
+    const { host, moved } = mount(project(), { onBeginGesture: gesture });
+    const nudge = [...host.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Nudge right')) as HTMLButtonElement;
+    act(() => { nudge.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(gesture).toHaveBeenCalledTimes(1);
+    expect(moved).toEqual([
+      { id: 'r1', x: 370, y: 500 },
+      { id: 'uno', x: 372, y: 40 },
+    ]);
+  });
+
+  it('Hide keeps quiet for the same overlaps and speaks again for a new set', () => {
+    const { host, render } = mount(project());
+    const hide = [...host.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Hide') as HTMLButtonElement;
+    act(() => { hide.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(host.querySelector('[data-testid="board-width-overlap"]')).toBeNull();
+    const next = project();
+    next.boards = next.boards.filter((b: any) => b.id === 'f407');
+    render(next);
+    const notice = host.querySelector('[data-testid="board-width-overlap"]') as HTMLElement;
+    expect(notice).toBeTruthy();
+    expect(notice.textContent).toContain('One item now sits under a board card that got wider.');
   });
 
   it('stays quiet on a project with no newly covered item', () => {
