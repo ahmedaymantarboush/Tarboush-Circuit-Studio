@@ -1411,11 +1411,11 @@
     {
       "id": "idf-build-repo-linked-only",
       "area": "ui",
-      "summary": "The project is on disk and the app can build it, but the link between the two is not stored with the project: after a restart the Build (ESP-IDF) button is gone, and the only way to get it back is the \"Projects on this computer (Projects/ folder)\" list at the bottom of the File > Open from GitHub / Git dialog, because the saved-projects page never lists Projects/ folders. An earlier read of this row said there was no door at all; that was wrong and is corrected here on 2026-12-05 - opening the folder from that dialog sets the link and the button appears. What is still wrong is that the door is not where the project is, and that it is named for GitHub rather than for a folder on this computer.",
+      "summary": "The project is on disk, the app opens it again after a restart, and the Build (ESP-IDF) button is gone because the link to the folder is not stored anywhere: the user has to go back into the dialog named for GitHub and reopen the folder every session. Measured 2026-12-05 with the same browser profile and the same project, app process killed and started again: session A opened idfreal-a7ee5 from the Projects list in File > Open from GitHub / Git and the toolbar showed ESP-IDF (Native FreeRTOS) | sdkconfig | Build (ESP-IDF) | .HEX, DOM present, autosave wrote its 875-byte draft; session B came back with the project open - header still idfreal-a7ee5, sdkconfig and .HEX still in the toolbar - and Build (ESP-IDF) absent, same crop and same coordinates (docs/images/idf-build-link-before-restart.png and docs/images/idf-build-link-after-restart.png). So the project reopening is not in doubt; only the link is missing. The limitation inside this row: the app process was restarted and the page reloaded in a profile that kept its autosave draft, the box was not restarted and the desktop wrapper was not tested. An earlier read of this row said there was no door at all; that was wrong and is corrected here - opening the folder from that dialog sets the link and the button appears.",
       "severity": "low",
       "status": "open",
       "owner": "ui",
-      "evidence": "docs/notes/idf-build-ui.md",
+      "evidence": "docs/images/idf-build-link-after-restart.png",
       "nextStep": "Store the link with the project, or list Projects/ folders on the saved-projects page, so the button comes back without a trip through a dialog named for GitHub. Keep the existing dialog until one of those lands.",
       "added": "2026-12-03"
     },

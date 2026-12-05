@@ -485,6 +485,28 @@
       "usedBy": "App icons, favicon, desktop build icons, social card",
       "addedBy": "Frontend UX agent",
       "notes": "Original, no third-party art or fonts. Replaces the old orange chip logo."
+    },
+    {
+      "kind": "generated",
+      "licence": "proprietary-own",
+      "status": "cleared",
+      "usedBy": "docs/ledgers/known-gaps.json idf-build-repo-linked-only: the toolbar before and after a restart",
+      "addedBy": "Integration agent, from the ESP-IDF author's run on 2026-12-05",
+      "source": "Screenshot of this app's own toolbar, taken by the ESP-IDF author; same browser profile and same project, app process killed and started again between the two",
+      "path": "docs/images/idf-build-link-before-restart.png",
+      "sha256": "a4167cc3275b934a74ae3a3ec00dc47e91d667c2094785a1ae2dcd7ed0f994f2",
+      "notes": "Session A: the project opened from the Projects list in the GitHub dialog; Build (ESP-IDF) is present in the toolbar."
+    },
+    {
+      "kind": "generated",
+      "licence": "proprietary-own",
+      "status": "cleared",
+      "usedBy": "docs/ledgers/known-gaps.json idf-build-repo-linked-only: the toolbar before and after a restart",
+      "addedBy": "Integration agent, from the ESP-IDF author's run on 2026-12-05",
+      "source": "Screenshot of this app's own toolbar, taken by the ESP-IDF author; same browser profile and same project, app process killed and started again between the two",
+      "path": "docs/images/idf-build-link-after-restart.png",
+      "sha256": "7714a9e50fa737839f1bf419efb2ac60369f7512ebda493adf839192c31862fe",
+      "notes": "Session B after the app process was killed and started again: the project is back, sdkconfig and .HEX are still there, and Build (ESP-IDF) is gone from the same crop and the same coordinates."
     }
   ]
 }
