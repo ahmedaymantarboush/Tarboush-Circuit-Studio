@@ -2018,6 +2018,54 @@
       "evidence": "src/parts/breadboardStrips.ts",
       "nextStep": "Decide whether the editor snaps to a hole for drawing while the net stays the strip, and if so where the chosen hole is stored: a prop on the wire, never a change to the net.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-float-repr-spelling",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation a float prints in JavaScript's number form instead of MicroPython's, with nothing on the serial log: print(1e20) printed 100000000000000000000, print(1e16) printed 10000000000000000, print(0.00001) printed 0.00001, print(1.5e-7) printed 1.5e-7 with one exponent digit, and print(123456789012345678.0) printed 123456789012345680. MicroPython switches to exponent form outside a decimal exponent of -4..15, always signs the exponent and pads it to two digits, so a developer sees values no board prints.",
+      "severity": "medium",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyFloatReprSpelling.test.ts",
+      "nextStep": "None for the spelling of a finite float. The digits are double precision here and float32 on the board, which is the float32 row, and a whole float still prints without its .0, which is fw-mpy-float-value-model.",
+      "added": "2026-12-05",
+      "closedReason": "Fixed in 21a619e5 (rebased onto 6ca0d505, landed as p0/mpy-five-v3). The rule is MicroPython's py/formatfloat.c at v1.30.0-preview-376-gcb9c46b27: mp_format_float sets max_exp_zeros = 16 for repr (prec 99, py/formatfloat.h:32) and mp_format_mantissa expands a positive exponent only when e < 16 and a negative one only when e >= -4, so fixed form is -4..15 and exponent form outside it, with an explicit sign and at least two exponent digits. Measured through the simulator engine on 2026-12-05, board esp32-s3, print() of each literal; before is the source at 6ca0d505, after is this commit: print(0.00001) 0.00001 then 1e-05; print(1e20) 100000000000000000000 then 1e+20; print(1e16) 10000000000000000 then 1e+16; print(1.5e-7) 1.5e-7 then 1.5e-07; print(123456789012345678.0) 123456789012345680 then 1.2345678901234568e+17; print(1e100) 1e+100 and print(0.0001) 0.0001 are unchanged. The tag's unix double build (micropython-unix-v1.30-6745f994.0-preview-376-gcb9c46b27) prints the after values exactly, including 1.2345678901234568e+17. Run: npx vitest run src/__tests__/mpyFloatReprSpelling.test.ts, 17 tests, all pass; with the source at 6ca0d505, 12 of 17 fail. Mutation that proves the test catches it: in mpyFloatText the fixed-form bound `e >= -4 && e <= 15` changed to `e <= 99`, so exponent form is never used for a positive exponent - 4 of 17 fail (print(1e16), print(1.0000001e16), print(1e20), and the case where a name given a float keeps the float spelling). What this does not establish: the digits are double precision in the simulator and float32 on the board, so the digits are float32-unverified; only the form, the sign and the two exponent digits are established."
+    },
+    {
+      "id": "fw-mpy-pow-builtin-modular",
+      "area": "firmware",
+      "summary": "pow() with three arguments dropped the modulus: print(pow(2, 3, 5)) printed 8 and print(pow(2, 10, 1000)) printed 1024, where the board prints 3 and 24, because the modular form fell through to the two-argument a**b. Two-argument pow also returned a float, so print(pow(2, 3)) printed 8.0 where the board prints 8. Both are wrong numbers with nothing on the serial log.",
+      "severity": "high",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyPowBuiltin.test.ts",
+      "nextStep": "None. pow() follows py/modbuiltins.c mp_builtin_pow for two and three arguments; the int/float type model behind the .0 is fw-mpy-float-value-model.",
+      "added": "2026-12-05",
+      "closedReason": "Fixed in c5c571e0 (rebased onto 6ca0d505, landed as p0/mpy-five-v3). py/modbuiltins.c mp_builtin_pow: two arguments are a ** b with the operator's int/float rules, three arguments require integers and take a modulus. Measured through the simulator engine on 2026-12-05, board esp32-s3; before is the source at b45a91e5, after is this commit: print(pow(2,3)) 8.0 then 8; print(pow(2,3,5)) 8.0 then 3; print(pow(2,-1)) 0.5 then 0.5; print(pow(2,10,1000)) 1024.0 then 24. The tag's unix double build prints 8, 3, 0.5, 24 for those four and 2 for pow(3,200,7) and -2 for pow(2,3,-5), which is what the commit gives. Run: npx vitest run src/__tests__/mpyPowBuiltin.test.ts, 22 tests, all pass; with the source at b45a91e5, 16 of 22 fail. Mutation that proves the test catches it: the three-argument branch `if (args.length === 3)` changed to `if (args.length === 4)`, which sends the modular call back through a**b exactly as the defect did - 9 of 22 fail, including print(pow(2,3,5)) is 3, print(pow(3,200,7)) is 2, print(pow(2,3,-5)) is -2, a zero modulus is a ValueError and a float argument with a modulus is a TypeError. Not verified on hardware: no board was run; the values are the unix double build's and the engine's."
+    },
+    {
+      "id": "fw-mpy-adc-read-uv",
+      "area": "firmware",
+      "summary": "On the ESP32-S3, ADC.read_uv() returned 0 for every input and said nothing, so a developer reading millivolts off a sensor got zeros with no notice. It now returns microvolts from the same curve-fitting calibration esp-idf uses, so a potentiometer at a quarter of the supply reads 823000 instead of 0.",
+      "severity": "medium",
+      "status": "mitigated",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyAdcReadUv.test.ts",
+      "nextStep": "None unless a real chip's calibration error is to be modelled, which needs efuse data the simulator does not have.",
+      "added": "2026-12-05",
+      "closedReason": "Modelled in 1ffd83a8 (rebased onto 6ca0d505, landed as p0/mpy-five-v3). read_uv() now follows ports/esp32/machine_adc.c:252-254 into madcblock_read_uv_helper and esp-idf v5.3's curve fitting (components/esp_adc/adc_cali_curve_fitting.c): a first linear step v1 = raw * (65536 * 850 / digi) / 65536 in integer arithmetic, then v1 minus the polynomial error from the S3 tables in components/esp_adc/esp32s3/curve_fitting_coefficients.c, times 1000. Measured through the simulator engine on 2026-12-05, board esp32-s3, potentiometer on GPIO4, four steps of 20 ms; before is the source at c5c571e0, after is this commit, raw count first: position 0: 44 raw, read_uv() 0 then 35000; 0.1: 436, 0 then 339000; 0.25: 1090, 0 then 823000; 0.5: 2180, 0 then 1620000; 0.75: 3269, 0 then 2404000; 1.0: 4095, 0 then 2912000. read() and read_u16() are unchanged in all six cases (44/704, 436/6977, 1090/17444, 2180/34888, 3269/52316, 4095/65535). Run: npx vitest run src/__tests__/mpyAdcReadUv.test.ts, 7 tests, all pass; with the source at c5c571e0, 5 of 7 fail. Mutation that proves the test catches it: the polynomial term dropped, `return (v1 - this.s3AdcCalError(v1, atten)) * 1000` changed to `return v1 * 1000` - 5 of 7 fail. The condition this row is mitigated under, inside the row rather than beside it: the reference point is chosen from our own transfer curve, not read from efuse, because the simulator has no efuse; the polynomial correction is therefore near zero by construction, so this cannot reveal a real chip's calibration error - it models a chip with a nominal efuse. What is faithful is the scheme: the 850 mV reference, the first-step linear map, the S3 coefficient tables and signs, the integer truncation, the bitwidth shift and microvolts out. Near the top of a range the model and a real chip disagree: at 12 dB a 3.1 V input reads 2.915 V here, because a real chip's raw value is compressed there and this model's is linear. Not verified on hardware: no board was run and the MicroPython unix port has no machine.ADC, so every value above is the engine's and the C source's; the 44 counts at position 0 are the potentiometer model's zero, not calibration error. The TRM was not opened."
+    },
+    {
+      "id": "fw-mpy-adc-s2-bitwidth",
+      "area": "firmware",
+      "summary": "On the ESP32-S2 the ADC read at 12 bits where the block is 13, so every raw reading was half what the board gives - a half-supply input read 2048 where the board reads 4096 - and read_u16 widened with the 12-bit shift and mask, giving 32776 where the board gives 32772. Nothing on the serial log said the width was wrong.",
+      "severity": "medium",
+      "status": "mitigated",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyAdcS2BitWidth.test.ts",
+      "nextStep": "machine.ADCBlock and its width= keyword are not modelled, so a program that sets the block width still reads at the chip's fixed width.",
+      "added": "2026-12-05",
+      "closedReason": "Fixed in 92a0a807 (rebased onto 6ca0d505, landed as p0/mpy-five-v3). ports/esp32/adc.h sets ADC_WIDTH_MIN and ADC_WIDTH_MAX to ADC_BITWIDTH_13 for CONFIG_IDF_TARGET_ESP32S2 and says the S2 is locked at 13 bits, while every other ESP32 there gets ADC_BITWIDTH_12; read() returns the block's raw value and read_u16 widens it with raw << (16 - bits) | raw >> (2 * bits - 16) (ports/esp32/machine_adc.c:244-248). Measured through the simulator engine on 2026-12-05, board esp32-s2, potentiometer on GPIO4; before is the source at 1ffd83a8, after is this commit, read() then read_u16(): position 0.25: 1024/16388 then 2048/16386; 0.5: 2048/32776 then 4096/32772; 1.0: 4054/64879 then 8108/64871. The S3 is unchanged: 1090/17444 at 0.25 and 2180/34888 at 0.5. Run: npx vitest run src/__tests__/mpyAdcS2BitWidth.test.ts, 5 tests, all pass; with the source at 1ffd83a8, 3 of 5 fail. Mutation that proves the test catches it: mpyAdcBlockBits() forced to `return 12` - 3 of 5 fail. Checked while in there, as asked: the 12 lived in one place, mpyAdcBlockBits, and both read() and read_u16() take the width from it, so this was one bug in one expression and not the same assumption in three; the shift and the mask in read_u16 both come from that width. The condition this row is mitigated under, inside the row: the width is taken from the chip, not from a block the program configures, because machine.ADCBlock and its width= keyword are not modelled, so a program that changes the block width still reads at the chip's fixed width. Not verified on hardware: the expected counts are computed from the two formulas and the port's constants, not measured on an S2, and the MicroPython unix port has no machine.ADC."
     }
   ]
 }
