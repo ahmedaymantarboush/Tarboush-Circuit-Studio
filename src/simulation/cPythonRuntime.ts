@@ -703,8 +703,12 @@ function tokenizeC(code: string): Token[] {
     if (ch === '"' || ch === "'") {
       const q = ch;
       i++;
+      // a triple-quoted string opens with three quotes and runs to the next three, so a docstring or a multi-line help text is one
+      // literal. Read as a single-quoted string it ended at the second quote, which made print("""ab""") print nothing at all
+      const triple = code[i] === q && code[i + 1] === q;
+      if (triple) i += 2;
       let s = '';
-      while (i < code.length && code[i] !== q) {
+      while (i < code.length && (triple ? !(code[i] === q && code[i + 1] === q && code[i + 2] === q) : code[i] !== q)) {
         if (code[i] === '\\' && i + 1 < code.length) {
           const esc = code[++i];
           if (esc === 'n') s += '\n';
@@ -730,12 +734,13 @@ function tokenizeC(code: string): Token[] {
         }
         i++;
       }
-      i++; // closing quote
+      i += triple ? 3 : 1; // closing quotes
       // NUL prefix keeps a string literal like "-" or "*" from ever matching the operator of the same spelling in the parser
       const bytesLit = pendingPrefix !== null && /[bB]/.test(pendingPrefix);
       pendingPrefix = null;
-      // a one-character bytes literal is bytes, not a char: b'a' printed a and b'a' == b"a" was False because the chr flag won
-      tokens.push({ type: 'str', value: `\u0000${s}`, line, ...(q === "'" && s.length === 1 && !bytesLit ? { chr: true } : {}), ...(bytesLit ? { bytes: true } : {}) });
+      // a one-character bytes literal is bytes, not a char: b'a' printed a and b'a' == b"a" was False because the chr flag won.
+      // A triple-quoted literal is a string even when it holds one character, so '''a''' is not a char either
+      tokens.push({ type: 'str', value: `\u0000${s}`, line, ...(q === "'" && s.length === 1 && !bytesLit && !triple ? { chr: true } : {}), ...(bytesLit ? { bytes: true } : {}) });
       continue;
     }
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(code[i + 1] ?? ''))) {
