@@ -6,8 +6,8 @@
 //
 // Two stated limits. MicroPython builds are configurable, so a name here can be absent from a particular build: reading it is
 // then a NameError in that build and this simulator stays silent (a false silence, chosen over a false notice). And a name the
-// docs do not list is not exempt, so it gets the notice: vars, breakpoint, help, __import__ and __file__ are the examples, and
-// MicroPython has none of them. `__name__` is bound by the module itself rather than by builtins, so it is added by the runtime.
+// docs do not list is not exempt, so it gets the notice: vars, breakpoint, help, __import__ and __file__ are the examples, since
+// the page does not list them (that is this file's reading of the page, not a check against a real build). `__name__` is bound by the module itself rather than by builtins, so it is added by the runtime.
 export const MPY_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   'AssertionError', 'AttributeError', 'Exception', 'ImportError', 'IndexError', 'KeyError',
   'KeyboardInterrupt', 'MemoryError', 'NameError', 'NotImplementedError', 'OSError', 'RuntimeError',
