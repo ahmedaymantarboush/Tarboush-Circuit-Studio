@@ -6,10 +6,15 @@ import {
   disassembleImage,
   getBuiltInSampleHexFiles,
   parseIntelHex,
+  parseRawBinary,
   type ParsedHexResult,
 } from '../simulation/firmwareParsers';
 import { isEsp32Family, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import type { SampleHexEntry } from '../simulation/firmwareParsers';
+
+/** A sample's bytes, whichever container it ships in: .hex text, or a .bin image. */
+const sampleInfo = (s: SampleHexEntry): ParsedHexResult =>
+  s.binBytes ? parseRawBinary(new Uint8Array(s.binBytes), s.fileName) : parseIntelHex(s.hexText, s.fileName);
 
 /**
  * Is this sample meant for this board at all? The sample says which chips it was written for; a board it was never
@@ -17,8 +22,12 @@ import type { SampleHexEntry } from '../simulation/firmwareParsers';
  * so a new sample is covered by its own data and not by a list here.
  */
 const intendedFor = (s: SampleHexEntry, def: BoardDefinition): boolean => {
-  if (s.targetArch === 'all' || s.targetArch === def.family) return true;
-  return s.boardHint.split('/').map((t) => t.trim()).includes(def.kind);
+  const tokens = s.boardHint.split('/').map((t) => t.trim()).filter(Boolean);
+  // A hint that names board kinds (they carry a dash: esp32-s3, arduino-uno) is authoritative: a board whose kind is
+  // not named is not the board the sample was written for, even when the arch family matches. A hint with no kind in it
+  // falls back to the family, so a sample that only says what family it is still reaches that family.
+  if (tokens.some((t) => t.includes('-'))) return tokens.includes(def.kind);
+  return s.targetArch === 'all' || s.targetArch === def.family;
 };
 
 interface Props {
@@ -42,7 +51,7 @@ export const HexUploadModal: React.FC<Props> = ({
    */
   const sampleFit = useMemo(() => samples.filter((s) => intendedFor(s, boardDef)).map((s) => {
     if (!isEsp32Family(boardDef)) return { s, why: null as string | null };
-    const v = validateEsp32Image(parseIntelHex(s.hexText, s.fileName).info, boardDef);
+    const v = validateEsp32Image(sampleInfo(s).info, boardDef);
     return { s, why: v.ok ? null : v.reason };
   }), [samples, boardDef]);
   const offered = sampleFit.filter((f) => f.why === null).map((f) => f.s);
@@ -51,7 +60,7 @@ export const HexUploadModal: React.FC<Props> = ({
   const [parsed, setParsed] = useState<ParsedHexResult | null>(() =>
     board.firmwareBinary
       ? { valid: board.firmwareBinary.checksumValid, errors: [], info: board.firmwareBinary }
-      : offered[0] ? parseIntelHex(offered[0].hexText, offered[0].fileName) : null
+      : offered[0] ? sampleInfo(offered[0]) : null
   );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -144,7 +153,7 @@ export const HexUploadModal: React.FC<Props> = ({
                     style={{ justifyContent: 'space-between', textAlign: 'left', padding: '6px 9px' }}
                     onClick={() => {
                       setHexText(s.hexText);
-                      setParsed(parseIntelHex(s.hexText, s.fileName));
+                      setParsed(sampleInfo(s));
                     }}
                   >
                     <span>
