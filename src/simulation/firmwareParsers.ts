@@ -578,11 +578,11 @@ function espRiscvCodeBytes(): number[] {
     0x60004137, // lui   x2, 0x60004       base of the GPIO block
     0x00400293, // addi  x5, x0, 4         bit 2 = GPIO2
     0x02512223, // sw    x5, 0x24(x2)      GPIO_ENABLE_W1TS: GPIO2 is an output
-    0x00512223, // sw    x5, 4(x2)         GPIO_OUT_W1TS: GPIO2 high - the loop starts here
+    0x00512423, // sw    x5, 8(x2)         GPIO_OUT_W1TS: GPIO2 high - the loop starts here
     0x02000313, // addi  x6, x0, 32        delay counter, materialised on every pass
     0xfff30313, // addi  x6, x6, -1
     0xfe031ee3, // bne   x6, x0, -4
-    0x00012223, // sw    x0, 4(x2)         GPIO_OUT_W1TC: GPIO2 low
+    0x00512623, // sw    x5, 12(x2)        GPIO_OUT_W1TC: GPIO2 low - W1TC clears on a written 1, so the operand is x5 and not x0
     0x02000313, // addi  x6, x0, 32        materialised again, so the count never runs out
     0xfff30313, // addi  x6, x6, -1
     0xfe031ee3, // bne   x6, x0, -4

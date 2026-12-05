@@ -2148,13 +2148,14 @@
     {
       "id": "load-firmware-s3-sample-is-riscv",
       "area": "packaging",
-      "summary": "The built-in firmware sample offered in the Load firmware dialog as \"ESP32 / ESP32-C3 / S3 GPIO2 Blink (.hex)\" is a 44-byte RISC-V RV32I image (the dialog itself says \"Target: ESP32 / RISC-V Firmware\", \"esp-riscv\"), so on the ESP32-S3 board, the Xtensa board this project is aimed at, pressing that sample and Flash Firmware stops the board: the engine chip reads \"Stopped (the firmware image was refused)\" and nothing runs. A first-run user who picks the S3 and takes the offered sample gets a refusal on their first interaction, with the reason only in a tooltip: the Sim notices panel is empty (open-notices renders nothing), so the screen shows \"Stopped\" without saying why. Found while packaging the static web artifact on 2026-12-05 (develop 6602b147), measured in the built artifact in Chrome from file://.",
+      "summary": "The built-in firmware sample offered in the Load firmware dialog as \"ESP32 / ESP32-C3 / S3 GPIO2 Blink (.hex)\" is a 44-byte RISC-V RV32I image (the dialog itself says \"Target: ESP32 / RISC-V Firmware\", \"esp-riscv\"), so on the ESP32-S3 board, the Xtensa board this project is aimed at, pressing that sample and Flash Firmware stops the board: the engine chip reads \"Stopped (the firmware image was refused)\" and nothing runs. A first-run user who picks the S3 and takes the offered sample gets a refusal on their first interaction, with the reason only in a tooltip: the Sim notices panel is empty (open-notices renders nothing), so the screen shows \"Stopped\" without saying why. Found while packaging the static web artifact on 2026-12-05 (develop 6602b147), measured in the built artifact in Chrome from file://. Closed 2026-12-05: the S3 sample was removed from the tree rather than fixed. It was a 44-byte Intel HEX, refused on file type, and after that a stub app image whose bootloader aborted at 0x403cdd5d after loading 208 bytes, before the application ran. On an ESP board with no built-in sample the panel now says there is no built-in sample for the board and points at Build (ESP-IDF). The replacement, a real ESP-IDF-built merged image, is commissioned and not yet in the tree.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "ui",
       "evidence": "src/simulation/firmwareParsers.ts",
-      "nextStep": "Give the sample a per-family image, or label it with the chips it actually runs on and hide it on the others: one Xtensa image for the ESP32-S3 (a register-level blink built by scripts/xtensa-blink.mjs packs to 160 bytes and runs on the engine) and keep the RISC-V one for the C3. Separately, show the refusal reason in the Sim notices panel instead of only in the engine chip tooltip, because \"Stopped\" alone does not tell a user what to do. Not fixed inside the packaging patch: the samples are not packaging files.",
-      "added": "2026-12-05"
+      "nextStep": "Deliver the real merged blink image (real IDF build, booted through the ROM and bootloader before it goes near the tree) as an asset, then list it for the S3.",
+      "added": "2026-12-05",
+      "closedReason": "The sample it described is no longer in the tree: removed on 2026-12-05 rather than shipped broken, with the panel pointing at Build (ESP-IDF) for boards that have no built-in sample."
     },
     {
       "id": "sim-notices-visible-only-under-logic-tab",
@@ -2212,6 +2213,18 @@
       "summary": "The dialog's intro line says \"This builds <path>\" with the open project's Projects/ path, and typing exactly that path into the folder field is refused - correctly, because Projects/ sits inside the app folder. The dialog therefore invites the one path it will reject, and the refusal reads as the app contradicting itself. Found on 2026-12-05 in the real-compile run.",
       "nextStep": "Either the copy says the folder must sit outside the app folder, or the field is not offered when the only path on screen is the one the boundary refuses. The boundary itself is right and pinned by src/__tests__/idfExternalPath.test.ts; this is about what the dialog tells the user to type.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "c3-sample-boots-on-the-engine",
+      "area": "firmware",
+      "severity": "low",
+      "status": "closed",
+      "owner": "ui",
+      "added": "2026-12-05",
+      "evidence": "src/__tests__/esp32simC3Sample.test.ts",
+      "summary": "The built-in ESP32-C3 sample had no test that put it on a board: the panel offered it and the validator accepted it, and nothing booted it. It now has one. On the engine at the pinned build the app image (IROM only, no DROM segment, entry and first segment at 0x42000020) boots directly on the C3 without a bootloader, does not fall back to the limited built-in executor, and drives GPIO2 as an output: measured on Linux in one run, 19 transitions over 8M cycles, states alternating false,true,false and so on. Its two GPIO stores were also corrected to the registers its comments named - 0x60004008 (GPIO_OUT_W1TS) and 0x6000400C (GPIO_OUT_W1TC) instead of both writing 0x60004004 - and a decoded-address test now pins every GPIO store target and the non-zero W1TC operand, so the prose cannot drift from the bytes again. Windows and macOS UNVERIFIED.",
+      "nextStep": "Keep the boot test green under the gate; it fails loudly rather than skipping when ESP32SIM_DIR or jit.mjs is missing.",
+      "closedReason": "Proved by running it: the engine boots the sample and GPIO2 toggles, pinned by src/__tests__/esp32simC3Sample.test.ts, and the store addresses are pinned by src/__tests__/c3SampleGpio.test.ts."
     }
   ]
 }
