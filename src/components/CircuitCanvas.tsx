@@ -12,6 +12,7 @@ import { renderSdkArt, resolveCompDef } from '../parts/sdkRender';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
+import { PinPickerPanel, pinPickerHint, pinPickerLabel } from './PinPickerPanel';
 import { CameraPreview } from './CameraPreview';
 import { HostMicPanel } from './HostMicPanel';
 import { HostSpeakerPanel } from './HostSpeakerPanel';
@@ -27,6 +28,7 @@ import {
   Eye,
   FileCode2,
   Grid,
+  List,
   Maximize2,
   Plus,
   Redo2,
@@ -231,6 +233,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   const [wiringFrom, setWiringFrom] = useState<{ nodeId: string; pinId: string; x: number; y: number; color: string; signalType: TcsWire['signalType'] } | null>(null);
   const [cursorWorld, setCursorWorld] = useState({ x: 0, y: 0 });
   const [hoverPin, setHoverPin] = useState<{ label: string; voltage: number; x: number; y: number } | null>(null);
+  const [pinPickerOpen, setPinPickerOpen] = useState(false);
   type DragInfo =
     | { kind: 'pan'; pointerId: number; startX: number; startY: number; origPanX: number; origPanY: number; moved: boolean }
     | { kind: 'wirebend'; wireId: string; index: number | null; p1: Pt; p2: Pt; pointerId: number; startX: number; startY: number; moved: boolean }
@@ -349,8 +352,27 @@ export const CircuitCanvas: React.FC<Props> = ({
     return map;
   }, [project.boards, project.components, customBoards, customComponents]);
 
-  const handlePinClick = (e: React.MouseEvent, nodeId: string, pin: PinDef, wx: number, wy: number) => {
-    e.stopPropagation();
+  // Every pin on the canvas as a list: the equivalent control for the small pin dots (see PinPickerPanel.tsx).
+  const pinNodes = useMemo(
+    () => [
+      ...project.boards.map((b) => {
+        const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
+        return { id: b.id, label: b.label || def.shortName || def.name, pins: def.pins };
+      }),
+      ...project.components.map((c) => {
+        const def = resolveCompDef(c, getComponentDefinition(c.kind, customComponents));
+        return { id: c.id, label: c.label || def.partNumber || def.name, pins: def.pins };
+      }),
+    ],
+    [project.boards, project.components, customBoards, customComponents]
+  );
+  const pickPinFromList = (nodeId: string, pin: PinDef) => {
+    const pt = pinCoords.get(`${nodeId}:${pin.id}`);
+    if (pt) connectPin(nodeId, pin, pt.x, pt.y);
+  };
+
+  /** Start a wire on a pin, or finish the one in progress. The pin dots and the pin picker list both come through here. */
+  const connectPin = (nodeId: string, pin: PinDef, wx: number, wy: number) => {
     if (!wiringFrom) {
       let sig: TcsWire['signalType'] = 'digital';
       if (pin.type === 'vcc') sig = 'power';
@@ -382,6 +404,11 @@ export const CircuitCanvas: React.FC<Props> = ({
       });
       setWiringFrom(null);
     }
+  };
+
+  const handlePinClick = (e: React.MouseEvent, nodeId: string, pin: PinDef, wx: number, wy: number) => {
+    e.stopPropagation();
+    connectPin(nodeId, pin, wx, wy);
   };
 
   // ---- pointer gestures (mouse, touch and pen share one path) ----
@@ -606,6 +633,15 @@ export const CircuitCanvas: React.FC<Props> = ({
             )}
             <button className="btn btn-sm" onClick={fitToView} title={t('cvFitTip')}>
               <Maximize2 size={13} /> {t('cvFit')}
+            </button>
+            <button
+              className="btn btn-sm"
+              data-testid="pin-picker-open"
+              aria-expanded={pinPickerOpen}
+              onClick={() => setPinPickerOpen((v) => !v)}
+              title={pinPickerHint(lang)}
+            >
+              <List size={13} /> {!isMobile && pinPickerLabel(lang)}
             </button>
           </div>
 
@@ -1137,6 +1173,18 @@ export const CircuitCanvas: React.FC<Props> = ({
           );
         })}
       </div>
+
+      {/* Pin picker: the equivalent control for the small pin dots (WCAG 2.2 SC 2.5.8) */}
+      {pinPickerOpen && (
+        <PinPickerPanel
+          nodes={pinNodes}
+          lang={lang}
+          wiringFrom={wiringFrom}
+          voltages={telemetry.nodeVoltages}
+          onPick={pickPinFromList}
+          onClose={() => setPinPickerOpen(false)}
+        />
+      )}
 
       {/* Brand watermark (decorative) */}
       <div aria-hidden style={{ position: 'absolute', right: 18, bottom: 18, opacity: 0.07, pointerEvents: 'none' }}>
