@@ -68,11 +68,9 @@ describe('a prefixed string literal is one literal, not a name and a string', ()
   }
 });
 
-// A prefixed literal is modelled as plain text, so the value differs from python in three shapes: a raw string's backslashes are
-// processed, a bytes literal's escapes decode the way text escapes do, and a bytes literal indexes and compares as text. Those get a
-// notice. A plain-ASCII prefixed literal used for printing or len is quiet, not right (print(b"ab") prints ab where python prints
-// b'ab'). It stays quiet on purpose, because a notice on the common sketch case would train people to ignore notices. u"..." is
-// text in both languages.
+// A prefixed literal is a value now, so printing or taking the length of one is right and quiet: print(b"ab") prints b'ab'.
+// The shape that still differs is a raw string, whose backslashes are processed here where python leaves them alone, and that one
+// gets a notice. u"..." is text in both languages.
 const LOUD_PREFIXED: Array<[string, string, RegExp]> = [
   ['raw_tab_printed', 'print(r"a\\tb")', /raw string/],
   ['raw_len_newline', 'print(len(r"\\n"))', /raw string/],
