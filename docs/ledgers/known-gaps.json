@@ -1894,6 +1894,17 @@
       "evidence": "src/__tests__/helpers/dumpDir.ts",
       "nextStep": "If the comparison ever needs to be exact, distinguish the two reasons realish() walks up: a path that does not exist yet is the normal case and the run creates it, so keep the ancestor walk for ENOENT; refuse only when a step of the walk failed for a reason other than ENOENT (EACCES, ELOOP, ENOTDIR), because that step is unknown rather than outside. Recorded so the next reader sees the known limit instead of rediscovering it.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-bare-math-missing-arg-silent",
+      "area": "firmware",
+      "summary": "The bare predicates accept a missing argument instead of raising. print(isnan(), isinf(), isfinite()) prints 1 0 0 with nothing on the serial log, where MicroPython raises TypeError for all three: the unix port of 1.30.0-preview answers \"function takes 1 positional arguments but 0 were given\", from the MATH_FUN_1_TO_BOOL expansion in py/modmath.c (MP_DEFINE_CONST_FUN_OBJ_1, registrations at 431-433, the message built in py/argcheck.c). The bare forms are the only ones affected: math.isnan() takes the module path in fw-mpy-math-module-unresolved-bare-inverted and gets a different wrong answer, the cannot-run notice and 0, so a reader who tries the module form instead will not see this shape. The simulator's own case clauses are the two duplicate sets in invokeBuiltin at 7749-7751 and 7753-7755, and the missing-argument value comes from args[0] being undefined: Number(undefined) is NaN, so isnan() answers 1 and isfinite() 0. Measured on an esp32-s3 board at 55b5639f; the MicroPython behaviour is the unix port of 1.30.0-preview, same core code path on esp32.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Require exactly one argument for isnan, isinf and isfinite and raise MicroPython's TypeError when it is missing, as its own change with its own gate. Do not fix it by deleting the duplicate case clauses: that changes what a no-argument call prints (isnan 1 to 0, isfinite 0 to 1) without making the call loud, which is the opposite of what MicroPython does.",
+      "added": "2026-12-05"
     }
   ]
 }
