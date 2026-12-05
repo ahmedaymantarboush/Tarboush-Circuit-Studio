@@ -5333,6 +5333,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return (v1 - this.s3AdcCalError(v1, atten)) * 1000;
   }
 
+  /**
+   * Block bit width for machine.ADC on the ESP32 family. The S2 is stuck at 13 bits: ports/esp32/adc.h sets ADC_WIDTH_MIN and
+   * ADC_WIDTH_MAX to ADC_BITWIDTH_13 for CONFIG_IDF_TARGET_ESP32S2, and its comment says the S2 "is locked at 13 bits". Every other
+   * ESP32 in that header gets ADC_BITWIDTH_12 as its maximum, and MicroPython's own comment says the rest "are stuck at 12 bits".
+   */
+  private mpyAdcBlockBits(): number { return this.boardDef.kind === 'esp32-s2' ? 13 : 12; }
+
   private scaleAdcBits(raw12: number, bits: number): number {
     if (this.boardDef.family === 'avr8') return raw12;
     const b = Math.max(1, Math.min(16, Math.trunc(bits) || 12));
@@ -9414,11 +9421,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
     }
     if (obj.__pyAdc !== undefined) {
-      if (method === 'read_u16') { const raw = this.readAnalogRaw12(obj.__pyAdc); return (raw << 4) | (raw >> 8); } // ports/esp32/machine_adc.c:244-248: `raw << (16 - bits) | raw >> (2 * bits - 16)`, which at 12 bits is (raw << 4) | (raw >> 8); the S2 is 13 bits and this widening does not follow it there (its own row)
+      if (method === 'read_u16') {
+        // ports/esp32/machine_adc.c:244-248: `raw << (16 - bits) | raw >> (2 * bits - 16)`, with the block's own bit width: (raw << 4) | (raw >> 8)
+        // at 12 bits and (raw << 3) | (raw >> 10) at 13, which is what the S2 runs at
+        const bits = this.mpyAdcBlockBits();
+        const raw = this.scaleAdcBits(this.readAnalogRaw12(obj.__pyAdc), bits);
+        return (raw << (16 - bits)) | (raw >> (2 * bits - 16));
+      }
       if (method === 'read_uv') return this.isS3() ? this.mpyAdcReadUv(obj.__pyAdc) : this.libcFail('ADC.read_uv', "read_uv() on this board runs a calibration scheme (line fitting, or a curve-fitting table for another chip) that this model does not carry; 0 was returned", 0);
       // ESP8266 port: read() is 0-1024 for 0 to 1.0 V (docs.micropython.org esp8266 quickref and tutorial/adc.html); the chip's ADC is 10-bit, so the simulator gives 0..1023 like analogRead
       if (method === 'read' && this.isEsp8266()) return this.scaleAdcBits(this.readAnalogRaw12(obj.__pyAdc), 10);
-      if (method === 'read' && !this.isPico()) return this.readAnalogRaw12(obj.__pyAdc);
+      // read() "returns the raw ADC value ranged according to the resolution of the block" (docs.micropython.org esp32 quickref), so the S2's 13 bits are scaled here too
+      if (method === 'read' && !this.isPico()) return this.scaleAdcBits(this.readAnalogRaw12(obj.__pyAdc), this.mpyAdcBlockBits());
       return this.libcFail(`ADC.${method}`, `ADC.${method}() is not modelled on this board; it returned 0`, 0);
     }
 
