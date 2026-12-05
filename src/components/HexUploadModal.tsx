@@ -8,6 +8,18 @@ import {
   parseIntelHex,
   type ParsedHexResult,
 } from '../simulation/firmwareParsers';
+import { isEsp32Family, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
+import type { SampleHexEntry } from '../simulation/firmwareParsers';
+
+/**
+ * Is this sample meant for this board at all? The sample says which chips it was written for; a board it was never
+ * written for is not listed, rather than listed and then refused. Read from the sample's own targetArch and boardHint,
+ * so a new sample is covered by its own data and not by a list here.
+ */
+const intendedFor = (s: SampleHexEntry, def: BoardDefinition): boolean => {
+  if (s.targetArch === 'all' || s.targetArch === def.family) return true;
+  return s.boardHint.split('/').map((t) => t.trim()).includes(def.kind);
+};
 
 interface Props {
   board: TcsBoard;
@@ -23,11 +35,23 @@ export const HexUploadModal: React.FC<Props> = ({
   onClose,
 }) => {
   const samples = useMemo(() => getBuiltInSampleHexFiles(), []);
-  const [hexText, setHexText] = useState(board.firmwareBinary?.rawText ?? samples[0].hexText);
+  /**
+   * A sample is offered only when the board's own validator accepts it, so a sample can never be listed and then
+   * refused on load. The ones that are meant for this board but do not pass are shown with the validator's own words,
+   * where the user is, instead of in a tooltip or nowhere.
+   */
+  const sampleFit = useMemo(() => samples.filter((s) => intendedFor(s, boardDef)).map((s) => {
+    if (!isEsp32Family(boardDef)) return { s, why: null as string | null };
+    const v = validateEsp32Image(parseIntelHex(s.hexText, s.fileName).info, boardDef);
+    return { s, why: v.ok ? null : v.reason };
+  }), [samples, boardDef]);
+  const offered = sampleFit.filter((f) => f.why === null).map((f) => f.s);
+  const refused = sampleFit.filter((f) => f.why !== null);
+  const [hexText, setHexText] = useState(board.firmwareBinary?.rawText ?? offered[0]?.hexText ?? '');
   const [parsed, setParsed] = useState<ParsedHexResult | null>(() =>
     board.firmwareBinary
       ? { valid: board.firmwareBinary.checksumValid, errors: [], info: board.firmwareBinary }
-      : parseIntelHex(samples[0].hexText, samples[0].fileName)
+      : offered[0] ? parseIntelHex(offered[0].hexText, offered[0].fileName) : null
   );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -108,7 +132,12 @@ export const HexUploadModal: React.FC<Props> = ({
                 1-Click Built-in Verified .HEX Sample Binaries
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 165, overflowY: 'auto' }}>
-                {samples.map((s) => (
+                {offered.length === 0 && (
+                  <div data-testid="no-sample-for-board" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    No built-in sample runs on {boardDef.shortName}. Load a file above, or paste an image below.
+                  </div>
+                )}
+                {offered.map((s) => (
                   <button
                     key={s.id}
                     className="btn btn-sm"
@@ -124,6 +153,11 @@ export const HexUploadModal: React.FC<Props> = ({
                     </span>
                     <span className="chip">{s.targetArch}</span>
                   </button>
+                ))}
+                {refused.map(({ s, why }) => (
+                  <div key={s.id} data-testid="sample-refusal" style={{ fontSize: 11.5, color: 'var(--text-muted)', borderLeft: '2px solid var(--warning-fg, var(--border-bright))', paddingLeft: 8 }}>
+                    <b>{s.name}</b> is not offered for {boardDef.shortName}: {why}
+                  </div>
                 ))}
               </div>
             </div>
