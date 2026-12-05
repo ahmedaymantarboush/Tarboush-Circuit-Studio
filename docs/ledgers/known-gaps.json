@@ -2078,6 +2078,17 @@
       "nextStep": "Record a real idf.py compile through the new dialog on a machine with ESP-IDF installed, and keep the boundary tests as the only automated coverage of the refusals.",
       "added": "2026-12-05",
       "closedReason": "The UI half landed in this branch. The dialog's first step takes an absolute project folder path and posts it as folderPath, so the capability the server already had is reachable: build and image take the resolved folder, cancel is by session id and the session carries the path. The refusals stay as they were pinned: src/__tests__/idfExternalPath.test.ts, 17 tests, one probe each, with the mutations biting (7 fail with the forbidden list emptied, 3 with realpathSync swapped for path.resolve, 3 with the CMakeLists check removed) and both ordering sentences covered. The caveat inside the row: the UI was driven in a sandbox with no ESP-IDF installed, where the child process was a stand-in script printing an idf.py-shaped log, so what is proven is the path being posted and refused correctly through the real server files, not a real firmware compile through the new UI. That compile is owed by the ESP-IDF author on a machine with a real install."
+    },
+    {
+      "id": "idf-stream-ui-real-compile-unproven",
+      "area": "ui",
+      "severity": "medium",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/IdfBuildModal.tsx",
+      "summary": "The streaming build dialog is proven against a stand-in child, not against a real ESP-IDF. It was driven in a sandbox with no ESP-IDF installed, where the child was a script printing an idf.py-shaped log over about 17 s and SIGKILLing itself in the kill case; above that everything was real - the server files unmodified, a real session, a real child process, the real progress offsets, the real cancel, and a signal death classified as killed and said in those words, with no percentage anywhere. The server half is proven separately with a real idf.py: one cold build of a minimal esp32s3 project in 49 s, ok=true, bin build/tcsidfreal.bin, marker TCS-IDF-REAL-RUN-ca495a6a7ee5 in the bin, the elf and the merged image. The pair is not one run: no real firmware compile has been driven through the new dialog, so what is proven is the UI path against a stand-in and the compile path against the API, and nothing joins them yet.",
+      "nextStep": "Drive the streaming dialog against a real ESP-IDF install on a machine that has one: one compile end to end through the new UI, watching the log move, ending in a terminal state, with the recording cited here. The ESP-IDF author has the install and has already driven this app in a browser, so this closes with that run and not with more sandbox work.",
+      "added": "2026-12-05"
     }
   ]
 }
