@@ -45,8 +45,29 @@ function seedCache(dest, ...candidates) {
   fs.mkdirSync(dest, { recursive: true });
 }
 
+// The web build, then the artifact step that puts the engine, the ROMs and the notices into dist/. --require-engine makes a
+// release fail loudly instead of shipping a build that silently runs the source interpreter (the badge would say
+// "Simplified" and the blink sample would still blink, which is exactly how a wrong artifact passes a careless check).
 function buildWeb() {
-  run(npm, ['run', 'build']);
+  run(npm, ['run', 'build:web']);
+  run(process.execPath, ['scripts/build-apps.mjs', '--require-engine']);
+}
+
+/** The packaged desktop app carries the engine, the ROMs and the notices; refuse to package without them. */
+function requireEngineForPackaging(flag) {
+  const missing = [
+    path.join(root, 'desktop', 'vendor', 'esp32sim', 'esp32sim.wasm'),
+    path.join(root, 'desktop', 'vendor', 'esp32sim', 'roms', 'esp32s3_rev0_rom.elf'),
+    path.join(root, 'desktop', 'vendor', 'esp32sim', 'roms', 'esp32_rev300_rom.elf'),
+    path.join(root, 'engines', 'esp32sim', 'pin.json'),
+    path.join(root, 'dist', 'THIRD-PARTY-NOTICES.txt'),
+  ].filter((f) => !fs.existsSync(f));
+  if (missing.length) {
+    const engineMissing = missing.some((m) => m.includes(`${path.sep}vendor${path.sep}`) || m.endsWith('pin.json'));
+    throw new Error(
+      `${flag}: the package would ship without the engine or its notices (missing: ${missing.map((m) => path.relative(root, m)).join(', ')})`
+      + (engineMissing ? '. Run: node scripts/fetch-esp32sim.mjs' : '. Run: npm run build:web && node scripts/build-apps.mjs --require-engine'));
+  }
 }
 
 function distWeb() {
@@ -83,6 +104,10 @@ function removeTargetOutput(flag) {
 
 function distDesktop(flag) {
   const desktop = path.join(root, 'desktop');
+  // A fresh clone has no dist/: build the web app (and the notices that go with it) before checking for them, so one
+  // command works from a clean checkout. An existing dist/ is left alone and still has to pass the check below.
+  if (!fs.existsSync(path.join(root, 'dist', 'THIRD-PARTY-NOTICES.txt'))) buildWeb();
+  requireEngineForPackaging(flag);
   ensureDeps(desktop);
   seedCache(electronCache, process.env.ELECTRON_CACHE,
     path.join(os.homedir(), 'Library', 'Caches', 'electron'),
