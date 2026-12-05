@@ -4,6 +4,8 @@
 //   npm run gate:static | gate:unit-1 | gate:unit-2 | gate:engine   one part each; together they equal the full gate. The engine part
 //   has no 2-minute promise: the first build of each crate is slow (warm it is seconds).
 import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
@@ -30,14 +32,17 @@ if (steps.length === 0) { console.error('gate: this selection has no steps, whic
 
 // A corpus dump is a run artifact, not a source file: it describes one run of one tree and must never be committed. One was committed
 // once and every part passed over it, so every part now refuses to start while one is in the tree. Two scans, because an artifact
-// appears in two ways: the root directory catches a dump the moment it is written, before it is staged (that is the order that
-// produced the file 10: dump written, gate run, git add -A), and the tracked walk catches one that is already committed, wherever it
-// sits, docs/ and src/ included. The header is parsed rather than matched as text, so a header with its keys in another order is still
-// caught, and the file's name plays no part. A scan that cannot run says so: an unreadable tree must never look like a clean one.
+// appears in two ways: the package root catches a dump the moment it is written, before it is staged (that is the order that produced
+// the file 10: dump written, gate run, git add -A), and the tracked walk catches one that is already committed, wherever it sits.
+// Both are anchored to the package root this file lives in, never to the current directory: run from a subdirectory, a cwd scan sees
+// nothing and says nothing, which is a silent pass. A scan that cannot run says so on stdout and in the gate summary, because a wrapper
+// that reads only the exit code, or only stderr, must not see a clean pass either.
+const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+let scanNote = null;
 const head = Buffer.alloc(2048);
-const looksLikeDump = (name) => {
+const looksLikeDump = (path) => {
   let text;
-  try { const fd = openSync(name, 'r'); const n = readSync(fd, head, 0, head.length, 0); closeSync(fd); text = head.subarray(0, n).toString('utf8'); } catch { return false; }
+  try { const fd = openSync(path, 'r'); const n = readSync(fd, head, 0, head.length, 0); closeSync(fd); text = head.subarray(0, n).toString('utf8'); } catch { return false; }
   const first = text.split('\n')[0].trim();
   if (!first.startsWith('{')) return false;
   try {
@@ -46,16 +51,28 @@ const looksLikeDump = (name) => {
   } catch { return false; }
 };
 const strayDump = (() => {
-  for (const name of readdirSync('.')) {
-    let st; try { st = statSync(name); } catch { continue; }
-    if (st.isFile() && looksLikeDump(name)) return name;
+  for (const name of readdirSync(pkgRoot)) {
+    let st; try { st = statSync(join(pkgRoot, name)); } catch { continue; }
+    if (st.isFile() && looksLikeDump(join(pkgRoot, name))) return name;
   }
-  const list = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8' });
-  if (list.status !== 0) {
-    console.log(`gate: the tracked-file dump scan was skipped because git ls-files failed (${list.status}), so a dump that is already committed would not be seen here. The root directory was still scanned.`);
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', cwd: pkgRoot });
+  if (top.status !== 0) {
+    scanNote = `the tracked-file dump scan was skipped: git could not name the work tree from ${pkgRoot} (git rev-parse --show-toplevel exited ${top.status}), so a dump that is already committed would not be seen. Only the package root was scanned.`;
+    console.log(`gate: ${scanNote}`);
     return null;
   }
-  for (const name of list.stdout.split('\0')) { if (name && looksLikeDump(name)) return name; }
+  const topRoot = top.stdout.trim();
+  if (topRoot !== pkgRoot) {
+    console.error(`gate: this gate runs from ${pkgRoot}, but the git work tree above it is ${topRoot}. The dump scan cannot tell which tree to trust, so the gate stops rather than scan the wrong one.`);
+    process.exit(2);
+  }
+  const list = spawnSync('git', ['-C', pkgRoot, 'ls-files', '-z'], { encoding: 'utf8' });
+  if (list.status !== 0) {
+    scanNote = `the tracked-file dump scan was skipped because git ls-files failed (${list.status}), so a dump that is already committed would not be seen. Only the package root was scanned.`;
+    console.log(`gate: ${scanNote}`);
+    return null;
+  }
+  for (const name of list.stdout.split('\0')) { if (name && looksLikeDump(join(pkgRoot, name))) return name; }
   return null;
 })();
 if (strayDump) {
@@ -100,6 +117,7 @@ if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && res
   results.push({ name: 'tree untouched by tests', ok: false, sec: '0.0' });
 } else if (treeBefore !== null) results.push({ name: 'tree untouched by tests', ok: true, sec: '0.0' });
 console.log('\n=== gate summary ===');
+if (scanNote) console.log(`NOTE  ${scanNote}`);
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
 const failed = results.some((r) => !r.ok) || results.filter((r) => r.name !== 'tree untouched by tests').length < steps.length;
 console.log(failed ? '\nGATE FAILED' : only ? `\nGATE PART PASSED: ${only} (not the full gate: run every part, ${PARTS.join(', ')}, or npm run gate)` : '\nGATE PASSED');
