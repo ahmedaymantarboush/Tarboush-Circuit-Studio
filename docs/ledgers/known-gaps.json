@@ -1949,6 +1949,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Return a real bool from these three names: the fix is the three case clauses at 7749-7751 returning true and false, and nothing downstream needs keeping, because print already renders a bool as True or False through the sites at 8004 and 2009. As its own change with its own gate. Scope it to isnan, isinf and isfinite: the other math names return numbers in MicroPython, so a blanket change to the switch would be wrong.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-module-attribute-silent-fallback",
+      "area": "firmware",
+      "summary": "An attribute on a module the simulator models but does not wire returns 0 with nothing on the serial log, while an attribute on a module it does not model at all is loud: print(machine.freq()) prints 0 silently, machine.reset() does nothing and the program runs on, print(machine.unique_id()) prints 0, print(time.ticks_us()) prints 0, and print(os.uname()) returns 0 behind \"os.uname() is not implemented in the simulator\". The quieter answer is the one for the more-modelled module, which is backwards. The site is the marker-object chain in invokeMethod at 9103-9120: the receiver carries a __time or __machine marker, the chain matches a fixed set of methods (sleep, sleep_ms, ticks_ms, Pin, PWM, ADC) and then falls out of the if with no default that reports, so the call ends in a plain 0. The generic unmodelled path at 9095-9098 never runs for these, because it only fires when the receiver is not an object at all. Measured on an esp32-s3 board at 55b5639f; the loud comparison case is os.uname() on the same board.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Close it with the shared table fw-mpy-math-module-unresolved-bare-inverted describes, which would say which attributes of machine and time are wired and which are not, so an unwired one reports instead of returning 0, as its own change with its own gate. Do not add a hand-written default to the marker-object chain at 9103-9120 as a stopgap: it silences without saying which names are missing, and it would double-report once the table lands.",
+      "added": "2026-12-05"
     }
   ]
 }
