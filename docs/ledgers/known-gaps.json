@@ -2083,11 +2083,34 @@
       "id": "idf-stream-ui-real-compile-unproven",
       "area": "ui",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "ui",
       "evidence": "src/components/IdfBuildModal.tsx",
       "summary": "The streaming build dialog is proven against a stand-in child, not against a real ESP-IDF. It was driven in a sandbox with no ESP-IDF installed, where the child was a script printing an idf.py-shaped log over about 17 s and SIGKILLing itself in the kill case; above that everything was real - the server files unmodified, a real session, a real child process, the real progress offsets, the real cancel, and a signal death classified as killed and said in those words, with no percentage anywhere. The server half is proven separately with a real idf.py: one cold build of a minimal esp32s3 project in 49 s, ok=true, bin build/tcsidfreal.bin, marker TCS-IDF-REAL-RUN-ca495a6a7ee5 in the bin, the elf and the merged image. The pair is not one run: no real firmware compile has been driven through the new dialog, so what is proven is the UI path against a stand-in and the compile path against the API, and nothing joins them yet.",
-      "nextStep": "Drive the streaming dialog against a real ESP-IDF install on a machine that has one: one compile end to end through the new UI, watching the log move, ending in a terminal state, with the recording cited here. The ESP-IDF author has the install and has already driven this app in a browser, so this closes with that run and not with more sandbox work.",
+      "nextStep": "None. The two defects this run found are their own rows: idf-build-elapsed-not-restored and idf-build-intro-invites-refused-path.",
+      "added": "2026-12-05",
+      "closedReason": "Run for real on 2026-12-05 through the new streaming dialog against ESP-IDF v6.1.1 on a machine that has it. The log grew while it ran and the panel's own text length tracked it exactly: 0 bytes at 2 s, 2,929 at 7 s, 15,190 at 12 s, 39,408 at 22 s, 62,111 at 32 s, 77,836 at 43 s, 92,537 at 50 s, with no percentage anywhere. The end is stated in words - \"Build finished in 51 s.\" then Load into board - and the run's marker is in the bin, the elf and the merged image. A build killed from outside at 9 s says it was killed, that the system ended the process, that this usually means it ran out of memory, that this is not a compiler error, and that the log stops where it was cut off, and the log stops at 16 percent mid-build. Cancel is a separate state and says what it is. The caveat inside the row: it ran on 6602b147 with both patches applied clean, not on the gated tree, because that author's bundle is one step older. Every hunk's context matched and nothing was hand-resolved, so the UI and server files are the same content, but \"the patches applied clean\" is a claim about hunks and not about the file that was gated."
+    },
+    {
+      "id": "idf-build-elapsed-not-restored",
+      "area": "ui",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/IdfBuildModal.tsx",
+      "summary": "Reopening the dialog after a finished build restores the log but the state line reads \"Build finished in 0 s.\" The elapsed time is not carried with the session when it is read back from disk, so a 51 s build is reported as instant - a wrong number with no notice, which is the same disease as the rest of the ledger rather than a cosmetic defect. Found on 2026-12-05 in the real-compile run.",
+      "nextStep": "Carry the session's elapsed time with the log and show it on reopen, or say the duration is not known rather than printing 0 s. Pin it with a test that reopens a finished session and asserts the number matches what the run took.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "idf-build-intro-invites-refused-path",
+      "area": "ui",
+      "severity": "medium",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/IdfBuildModal.tsx",
+      "summary": "The dialog's intro line says \"This builds <path>\" with the open project's Projects/ path, and typing exactly that path into the folder field is refused - correctly, because Projects/ sits inside the app folder. The dialog therefore invites the one path it will reject, and the refusal reads as the app contradicting itself. Found on 2026-12-05 in the real-compile run.",
+      "nextStep": "Either the copy says the folder must sit outside the app folder, or the field is not offered when the only path on screen is the one the boundary refuses. The boundary itself is right and pinned by src/__tests__/idfExternalPath.test.ts; this is about what the dialog tells the user to type.",
       "added": "2026-12-05"
     }
   ]
