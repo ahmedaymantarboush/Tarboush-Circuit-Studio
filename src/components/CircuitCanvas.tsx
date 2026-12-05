@@ -3,7 +3,7 @@ import { probeReading } from '../simulation/probeReading';
 import { BB_PITCH, canonicalBreadboardWires, isBreadboardKind } from '../parts/breadboardStrips';
 import { BreadboardArt } from './BreadboardArt';
 import { BoardOverlapNotice } from './BoardOverlapNotice';
-import { boardWidthOverlaps } from './boardOverlap';
+import { boardWidthOverlaps, planNudge } from './boardOverlap';
 import { pinLabelStyle } from '../canvas/pinLabel';
 import { CANVAS_BAR_Z } from '../canvas/overlayZ';
 import { boardCardWidth } from '../canvas/boardWidth';
@@ -357,10 +357,11 @@ export const CircuitCanvas: React.FC<Props> = ({
   // A saved project can have a part or another board under a card that got wider (see boardOverlap.ts). The notice offers the
   // nudge and never moves anything by itself.
   const widthOverlaps = useMemo(() => boardWidthOverlaps(project), [project]);
+  const nudgePlan = useMemo(() => planNudge(project, widthOverlaps), [project, widthOverlaps]);
   const nudgeWidthOverlaps = useCallback(() => {
-    if (!widthOverlaps.length) return;
+    if (!nudgePlan.movable.length) return;
     onBeginGesture?.();
-    for (const o of widthOverlaps) {
+    for (const o of nudgePlan.movable) {
       if (o.itemKind === 'part') {
         const c = project.components.find((x) => x.id === o.itemId);
         if (c) onMoveComponent(c.id, Math.round(c.x + o.dx), c.y);
@@ -377,7 +378,7 @@ export const CircuitCanvas: React.FC<Props> = ({
         onUpdateWire?.(w.id, w.waypoints.map((p) => ({ x: p.x + o.dx, y: p.y })));
       }
     }
-  }, [widthOverlaps, project, onBeginGesture, onMoveComponent, onMoveBoard, onUpdateWire]);
+  }, [nudgePlan, project, onBeginGesture, onMoveComponent, onMoveBoard, onUpdateWire]);
 
   // Build quick lookup of all pin world coordinates
   const pinCoords = useMemo(() => {
@@ -796,7 +797,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       </div>
 
       {/* A card that got wider can now cover a part or board a saved project placed beside it; the notice offers the nudge */}
-      <BoardOverlapNotice overlaps={widthOverlaps} lang={lang} onNudge={nudgeWidthOverlaps} />
+      <BoardOverlapNotice overlaps={widthOverlaps} blocked={nudgePlan.blocked} lang={lang} onNudge={nudgeWidthOverlaps} />
 
       {/* Hover Pin Voltage Tooltip */}
       {hoverPin && (

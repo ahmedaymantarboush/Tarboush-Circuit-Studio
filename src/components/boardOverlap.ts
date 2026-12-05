@@ -24,6 +24,10 @@ export type WidthOverlap = {
 
 export const rectsHit = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** An overlap the nudge will not move, because the item's new place is already taken. `hits` names what is in the way. */
+export type NudgeBlocked = { itemId: string; itemKind: 'part' | 'board'; hits: string[] };
+export type NudgePlan = { movable: WidthOverlap[]; blocked: NudgeBlocked[] };
+
 /** A part's box on the canvas. A part turned 90 or 270 degrees swaps its width and height (the same rule demoNoOverlap.test.ts uses). */
 export function partBox(c: { x: number; y: number; rotation?: number }, def: Pick<ComponentDefinition, 'width' | 'height'>): Rect {
   const turned = ((c.rotation ?? 0) / 90) % 2 !== 0;
@@ -68,4 +72,53 @@ export function boardWidthOverlaps(
     }
   }
   return [...found.values()];
+}
+
+/**
+ * What the nudge would actually do: move the items whose new place is free, and leave the rest where they are. The nudge restores the
+ * gap the item had before the card widened, which says nothing about what is now to its right, so an item can be pushed onto a part or
+ * another board that was placed there since. Those are reported, not moved: a second overlap the user has to notice would be worse than
+ * the one the notice is about. Two items that would land on each other are both left alone, so the answer does not depend on order.
+ */
+export function planNudge(
+  project: Pick<TcsProject, 'boards' | 'components'> & { customBoards?: BoardDefinition[]; customComponents?: ComponentDefinition[] },
+  overlaps: WidthOverlap[],
+  resolveBoard: (kind: string, revision?: string) => BoardDefinition = (kind, revision) => getBoardDefinition(kind, project.customBoards ?? [], revision),
+  resolvePart: (kind: string) => ComponentDefinition = (kind) => getComponentDefinition(kind, project.customComponents ?? [])
+): NudgePlan {
+  const boardBox = (b: TcsProject['boards'][number]): Rect => {
+    const def = resolveBoard(b.boardKind, b.revision);
+    return { x: b.x, y: b.y, w: boardCardWidth(def), h: def.height };
+  };
+  const partRect = (c: TcsProject['components'][number]): Rect => partBox(c, resolvePart(c.kind));
+  const key = (kind: string, id: string) => `${kind}:${id}`;
+
+  const boxes = new Map<string, Rect>();
+  for (const b of project.boards) boxes.set(key('board', b.id), boardBox(b));
+  for (const c of project.components) boxes.set(key('part', c.id), partRect(c));
+
+  const moving = new Set(overlaps.map((o) => key(o.itemKind, o.itemId)));
+  const destinations = new Map<string, Rect>();
+  for (const o of overlaps) {
+    const box = boxes.get(key(o.itemKind, o.itemId));
+    if (box) destinations.set(key(o.itemKind, o.itemId), { ...box, x: box.x + o.dx });
+  }
+
+  const movable: WidthOverlap[] = [];
+  const blocked: NudgeBlocked[] = [];
+  for (const o of overlaps) {
+    const k = key(o.itemKind, o.itemId);
+    const dest = destinations.get(k);
+    if (!dest) { movable.push(o); continue; } // the item is gone from the project; moving nothing is the safe answer
+    const hits = new Set<string>();
+    for (const [otherKey, otherBox] of boxes) {
+      if (otherKey === k) continue;
+      const target = moving.has(otherKey) ? destinations.get(otherKey) : otherBox;
+      if (!target) continue;
+      if (rectsHit(dest, target)) hits.add(otherKey.slice(otherKey.indexOf(':') + 1));
+    }
+    if (hits.size) blocked.push({ itemId: o.itemId, itemKind: o.itemKind, hits: [...hits] });
+    else movable.push(o);
+  }
+  return { movable, blocked };
 }

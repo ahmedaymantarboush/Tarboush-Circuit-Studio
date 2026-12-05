@@ -6,7 +6,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import saved from './fixtures/saved-project-before-wider-board-cards.json';
-import { boardWidthOverlaps, partBox } from '../components/boardOverlap';
+import { boardWidthOverlaps, partBox, planNudge } from '../components/boardOverlap';
 import { CircuitCanvas } from '../components/CircuitCanvas';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { boardCardWidth } from '../canvas/boardWidth';
@@ -72,7 +72,7 @@ describe('a saved project under the wider board cards', () => {
   });
 });
 
-describe('the nudge carries a wire with the item it belongs to', () => {
+describe('the nudge moves only what has somewhere to go, and carries the wires', () => {
   it('a wire keeps its shape with the part it belongs to, and a wire elsewhere is left alone', () => {
     const p = project();
     p.wires = [
@@ -87,10 +87,53 @@ describe('the nudge carries a wire with the item it belongs to', () => {
     // r1 moves by DX, so its bends move with it; w2 is on d1 and r2, which do not move, and w3 has no bends to carry.
     expect(wires).toEqual([{ id: 'w1', wps: [{ x: 300 + DX, y: 400 }, { x: 320 + DX, y: 460 }] }]);
   });
+
+  it('an item whose new place is taken stays where it is, and the notice names what is in the way', () => {
+    const p = project();
+    // r1 sits at 258 and its destination is 370..462 at y 500..544; this part is already there.
+    p.components.push({ id: 'blocker', kind: 'resistor', x: 380, y: 500 });
+    expect(planNudge(p, boardWidthOverlaps(p))).toEqual({
+      movable: [{ boardId: 'f407', itemId: 'uno', itemKind: 'board', dx: DX }],
+      blocked: [{ itemId: 'r1', itemKind: 'part', hits: ['blocker'] }],
+    });
+    const { host, moved } = mount(p);
+    const line = host.querySelector('[data-testid="board-width-overlap-blocked"]') as HTMLElement;
+    expect(line).toBeTruthy();
+    expect(line.textContent).toContain('Not moved: r1 would land on blocker.');
+    const nudge = [...host.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Nudge right')) as HTMLButtonElement;
+    act(() => { nudge.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(moved).toEqual([{ id: 'uno', x: 372, y: 40 }]);
+  });
+
+  it('says which item it left alone in Arabic and MSA, with the id isolated for the right-to-left line', () => {
+    const p = project();
+    p.components.push({ id: 'blocker', kind: 'resistor', x: 380, y: 500 });
+    for (const lang of ['AR', 'MSA']) {
+      const { host } = mount(p, { lang });
+      const line = host.querySelector('[data-testid="board-width-overlap-blocked"]') as HTMLElement;
+      expect(line, lang).toBeTruthy();
+      expect(/[\u0600-\u06FF]/.test(line.textContent ?? ''), lang).toBe(true);
+      expect(line.textContent ?? '', lang).toContain('\u2068r1\u2069');
+      expect(line.textContent ?? '', lang).not.toContain('Not moved');
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('two items that would land on each other are both left alone, so the answer does not depend on order', () => {
+    const p = project();
+    // r1 at 258 and uno at 260 both move by DX: r1 to 370 and the uno card to 372, which is the same place.
+    p.boards = [board('f407', 'stm32f407-discovery', 40, 40)];
+    p.components = [
+      { id: 'r1', kind: 'resistor', x: 258, y: 40 },
+      { id: 'r9', kind: 'resistor', x: 258, y: 40 },
+    ];
+    const plan = planNudge(p, boardWidthOverlaps(p));
+    expect(plan.blocked.map((b) => b.itemId).sort()).toEqual(['r1', 'r9']);
+    expect(plan.movable).toEqual([]);
+  });
 });
 
-const CANVAS_PROPS: Record<string, unknown> = { customBoards: [], customComponents: [], selectedNodeId: null, selectedWireId: null, isRunning: false };
-const telemetry = { nodeVoltages: {}, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0 } as any;
+const CANVAS_PROPS: Record<string, unknown> = { customBoards: [], customComponents: [], selectedNodeId: null, selectedWireId: null, isRunning: false };const telemetry = { nodeVoltages: {}, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0 } as any;
 
 const board = (id: string, boardKind: string, x: number, y: number) => ({ id, boardKind, x, y, activeFileGroupId: 'g', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] });
 
