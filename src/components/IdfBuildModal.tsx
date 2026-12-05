@@ -156,7 +156,11 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.5 }}>
           {step === 'intro' && (
             <>
-              <div>This builds <b className="mono">{shownPath}</b> with the ESP-IDF you installed and chose in Toolchain settings. Nothing is downloaded and nothing starts until you confirm.</div>
+              {typed ? (
+                <div>This builds the project at <b className="mono">{typed}</b> with the ESP-IDF you installed and chose in Toolchain settings. Nothing is downloaded and nothing starts until you confirm.</div>
+              ) : (
+                <div>This builds <b>{folder}</b> from this app's Projects folder with the ESP-IDF you installed and chose in Toolchain settings. Nothing is downloaded and nothing starts until you confirm.</div>
+              )}
               <div>
                 <label htmlFor="idf-ext-path" style={{ display: 'block', fontWeight: 700, marginBottom: 4 }}>Or build a folder on this machine</label>
                 <input
@@ -169,7 +173,10 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
                   aria-label="Project folder path"
                 />
                 <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                  An absolute path to an ESP-IDF project outside Projects/, so nothing has to be cloned in. It must contain a CMakeLists.txt; the build checks the folder when it starts.
+                  An absolute path to an ESP-IDF project that sits outside this app's own folder. A folder inside this app,
+                  including anything under its Projects folder, is refused here: it is built by its name above instead, and
+                  an absolute path to it cannot be used. It must contain a CMakeLists.txt; the build checks the folder when
+                  it starts.
                 </div>
               </div>
               <div style={{ color: 'var(--text-muted)' }}>The next step runs that folder's export script to read its version.</div>
