@@ -12,7 +12,7 @@ import { renderSdkArt, resolveCompDef } from '../parts/sdkRender';
 import { pinchView, zoomAt, type PinchStart, type View } from '../canvas/viewTransform';
 import { getRealisticArt, type SymbolStyle } from './PartArt';
 import { BrandLogo } from './BrandLogo';
-import { PinPickerPanel, pinPanelMaxHeight, pinPickerHint, pinPickerLabel } from './PinPickerPanel';
+import { PinPickerPanel, pinPanelBox, pinPickerHint, pinPickerLabel } from './PinPickerPanel';
 import { CameraPreview } from './CameraPreview';
 import { HostMicPanel } from './HostMicPanel';
 import { HostSpeakerPanel } from './HostSpeakerPanel';
@@ -238,7 +238,7 @@ export const CircuitCanvas: React.FC<Props> = ({
   // wrong as soon as the bar changes height (touch targets, a second row, a wrapped palette) or the viewport flips: measuring it means
   // there is no breakpoint where the two disagree.
   const barRef = useRef<HTMLDivElement | null>(null);
-  const [pinPanelMax, setPinPanelMax] = useState<number | null>(null);
+  const [pinPanel, setPinPanel] = useState<{ top: number; maxHeight: number } | null>(null);
   const measurePinPanel = useCallback(() => {
     const root = containerRef.current;
     const bar = barRef.current;
@@ -246,14 +246,14 @@ export const CircuitCanvas: React.FC<Props> = ({
     const rootRect = root.getBoundingClientRect();
     const barRect = bar.getBoundingClientRect();
     if (!barRect.height || barRect.top <= rootRect.top) {
-      setPinPanelMax(null);
+      setPinPanel(null);
       return;
     }
-    setPinPanelMax(pinPanelMaxHeight(rootRect.top, barRect.top));
+    setPinPanel(pinPanelBox(rootRect.top, barRect.top));
   }, []);
   useLayoutEffect(() => {
     if (!pinPickerOpen) {
-      setPinPanelMax(null);
+      setPinPanel(null);
       return;
     }
     measurePinPanel();
@@ -1219,7 +1219,7 @@ export const CircuitCanvas: React.FC<Props> = ({
           voltages={telemetry.nodeVoltages}
           onPick={pickPinFromList}
           onClose={() => setPinPickerOpen(false)}
-          maxHeight={pinPanelMax}
+          box={pinPanel}
         />
       )}
 
