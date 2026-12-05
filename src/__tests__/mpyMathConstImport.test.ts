@@ -18,7 +18,7 @@ function run(src: string) {
 }
 
 // a parameter that carries the name also earns the one-time "hides the constant" note, which src/__tests__/mpyMathConstShadowedParam.test.ts covers
-const noHidden = (r: { out: string[]; notices: string[] }) => ({ out: r.out, notices: r.notices.filter((x) => !x.includes('hides the constant')) });
+const noHidden = (r: { out: string[]; notices: string[] }) => ({ out: r.out, notices: r.notices.filter((x) => !x.includes('hides the constant from')) });
 
 describe('math constants through from-import', () => {
   const cases: Array<[string, string]> = [

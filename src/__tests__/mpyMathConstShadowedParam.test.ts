@@ -1,6 +1,7 @@
 // MicroPython: `from math import pi` binds pi, and a parameter named pi only shadows it inside that function. The simulator gives the constant
-// up for the whole file when any parameter carries the name (a file-wide skip, chosen so a user variable is never turned into a constant), which
-// used to happen with no notice at all: `f = lambda v, pi=pi: v + pi` printed 1 where MicroPython prints 4.14. It is now named once per file.
+// up for the whole file when anything binds the name - a def or lambda parameter, a function, a class (a file-wide skip, chosen so a user
+// variable is never turned into a constant) - which used to happen with no notice at all: `f = lambda v, pi=pi: v + pi` printed 1 where
+// MicroPython prints 4.14. It is now named once per file, with what binds the name.
 // Values are the constants of py/modmath.c (master, read 2026-12-05; the v1.30.0-preview tag itself was not read). Not run on the unix port or a board.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
@@ -34,6 +35,26 @@ describe('a parameter that hides an imported math constant', () => {
     expect(r.out).toEqual(['6']);
     expect(r.hidden.length).toBe(1);
     expect(r.hidden[0]).toContain('a parameter named p hides the constant');
+  });
+  it('a function named pi says so too', () => {
+    const r = run('from math import pi\ndef pi():\n    return 1\nprint(pi())');
+    expect(r.out).toEqual(['1']);
+    expect(r.hidden.length).toBe(1);
+    expect(r.hidden[0]).toContain('a function named pi hides the constant from');
+  });
+  it('a function named e says so too', () => {
+    const r = run('from math import e\ndef e():\n    return 2\nprint(e())');
+    expect(r.out).toEqual(['2']);
+    expect(r.hidden.length).toBe(1);
+    expect(r.hidden[0]).toContain('a function named e hides the constant from');
+  });
+  // printing a class object itself is a separate gap ([object Object] with no notice, the same without any math import), so only the note
+  // and the fact that the name no longer reads as the constant are pinned here
+  it('a class named pi says so too', () => {
+    const r = run('from math import pi\nclass pi:\n    pass\nprint(pi)');
+    expect(r.hidden.length).toBe(1);
+    expect(r.hidden[0]).toContain('a class named pi hides the constant from');
+    expect(r.out).not.toContain('3.141592653589793');
   });
   it('two hidden constants make one notice, not two', () => {
     const r = run('from math import pi, e\nf = lambda pi, e: pi + e\nprint(f(1, 2))');
