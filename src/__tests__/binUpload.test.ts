@@ -54,7 +54,15 @@ describe('wrong chip id', () => {
 });
 describe('truncated', () => {
   it('a merged image cut inside the app is refused and says what to upload', () => {
-    const r = reason(run(mergedImage(S3).slice(0, 0x15000), 'esp32-s3')); expect(r).toMatch(/inside the file|past the end/); expect(r).toMatch(/merge_bin/);
+    // 0x10010 is inside the app image itself (its header and first segment), not merely before the end of its partition:
+    // a file that stops after a COMPLETE app image is a normal merge_bin output and is accepted now.
+    const r = reason(run(mergedImage(S3).slice(0, 0x10010), 'esp32-s3'));
+    expect(r).toMatch(/cut short|past the end of the file/);
+    expect(r).toMatch(/merge_bin/);
+  });
+  it('a file that stops after a complete app image is accepted even though its partition is not padded', () => {
+    const full = mergedImage(S3);
+    expect(run(full, 'esp32-s3').ok).toBe(true);
   });
   it('a merged image cut before the table is refused', () => { expect(run(mergedImage(S3).slice(0, 0x4000), 'esp32-s3').ok).toBe(false); });
   it('a truncated C3 app image is refused', () => { expect(run(appOnly(5).slice(0, 30), 'esp32-c3').ok).toBe(false); });
