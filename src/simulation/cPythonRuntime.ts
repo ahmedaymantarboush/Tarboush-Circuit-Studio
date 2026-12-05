@@ -1853,13 +1853,17 @@ function pyFormatField(v: any, specIn: string, conv: string): FmtResult {
   } else if (typeof value === 'number') {
     numeric = true;
     if (type === 's') return { err: 'the format code s needs text (ValueError in MicroPython)' };
-    if (!Number.isFinite(value)) return { err: 'inf and nan formatting is not modelled (the simulator and MicroPython spell them differently)' };
+    if (!Number.isFinite(value)) {
+      // inf, -inf and nan with no type, f or e (lower case) and a plain sign and no zero padding; the other codes and flags are not modelled (CPython and MicroPython may differ there)
+      if (!((type ?? '') === '' || type === 'f' || type === 'e') || sign !== '-' || zero || prec !== undefined && (type ?? '') === '' || group || alt) return { err: 'inf and nan with this format code or flag are not modelled' };
+    }
     neg = value < 0 || Object.is(value, -0);
     const a = Math.abs(value);
     const intLike = Number.isInteger(value);
     const t = type ?? (intLike ? 'd' : '');
     const groupify = (digits: string): string => (group ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, group) : digits);
-    switch (t) {
+    if (!Number.isFinite(value)) body = Number.isNaN(value) ? 'nan' : 'inf';
+    else switch (t) {
       case 'd': {
         if (!intLike) return { err: 'the format code d needs an integer (ValueError in MicroPython)' };
         if (prec !== undefined) return { err: 'a precision with d is not allowed (ValueError in MicroPython)' };
@@ -1996,6 +2000,8 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
   return out;
 }
 
+/** MicroPython spells a non-finite float inf, -inf and nan (JS: Infinity, -Infinity, NaN). Every number-to-text path for MicroPython goes through this for a non-finite value. */
+const mpyNumText = (n: number): string => (Number.isNaN(n) ? 'nan' : n === Infinity ? 'inf' : n === -Infinity ? '-inf' : String(n));
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return `'${v}'`;
   if (v && typeof v === 'object' && typeof (v as any).__pyRepr === 'function') return (v as any).__pyRepr();
@@ -2012,7 +2018,7 @@ const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string 
     seen.pop();
     return out + ']';
   }
-  return v === undefined ? 'None' : v instanceof CChar ? `'${String(v)}'` : typeof v === 'boolean' ? (v ? 'True' : 'False') : String(v);
+  return v === undefined ? 'None' : v instanceof CChar ? `'${String(v)}'` : typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? mpyNumText(v) : String(v);
 };
 
 /** Rewrite list literals [a, b] to __list(a, b) (index brackets stay), outside strings. A slice inside an index is flagged. */
@@ -5714,7 +5720,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** Exception classes the simulator never raises on its own: a handler for one of them is only reached by an explicit raise, so the program can behave differently from MicroPython. Said once, when the try starts. */
   private noteUnraisedHandlers(n: Extract<StmtNode, { kind: 'try' }>): void {
-    for (const h of n.handlers) for (const t of h.types) if (PY_NEVER_RAISED.has(t)) this.libcFail('except', `the simulator never raises ${t} by itself (only IndexError, ZeroDivisionError and a bad int() text, plus every explicit raise), so this handler does not run for the errors MicroPython would give it`, 0);
+    for (const h of n.handlers) for (const t of h.types) if (PY_NEVER_RAISED.has(t)) this.libcFail('except', t === 'OverflowError' ? 'the simulator raises OverflowError only for int(), round(), floor(), ceil() and trunc() of inf, so this handler does not run for any other overflow MicroPython would give it' : `the simulator never raises ${t} by itself (only IndexError, ZeroDivisionError and a bad int() text, plus every explicit raise), so this handler does not run for the errors MicroPython would give it`, 0);
   }
 
   /** What MicroPython prints to the serial console for an exception nothing caught. The File/line frames are not reproduced (the simulator keeps no source line map): UNVERIFIED against a port. */
@@ -7252,7 +7258,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Python arithmetic where it differs from C: true division, floor division, modulo with the divisor's sign, **, and the TypeErrors for None and for text mixed with numbers. Undefined for the ordinary path. */
   private pyArith(op: string, l: any, r: any): { v: any } | undefined {
     const res = this.pyArith0(op, l, r);
-    if (res && typeof res.v === 'number' && !Number.isFinite(res.v)) this.libcFail('float-print', `the result of ${op === '@' ? '//' : op === '$' ? '**' : op} is ${Number.isNaN(res.v) ? 'nan' : 'inf'}; the simulator prints it as ${Number.isNaN(res.v) ? 'NaN' : res.v > 0 ? 'Infinity' : '-Infinity'} where MicroPython prints ${Number.isNaN(res.v) ? 'nan' : res.v > 0 ? 'inf' : '-inf'}`, 0);
     return res;
   }
   private pyArith0(op: string, l: any, r: any): { v: any } | undefined {
@@ -7423,7 +7428,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (name === '__mconst' && this.languageMode === 'micropython') return args[0] === 1 ? Infinity : NaN; // math.inf and math.nan
     if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
       const v = args[0];
-      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? String(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
+      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? mpyNumText(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
     }
     if (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, name) && this.languageMode === 'micropython' && !this.functions.has(name)) {
       const t = (a: any): string => (typeof a === 'string' ? a : a instanceof CChar ? String.fromCharCode(a.num()) : a === undefined ? 'None' : isPyList(a) ? pyRepr(a) : String(a));
@@ -7581,7 +7586,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (name === 'int') {
           if (args.length === 0) return 0;
           if (args.length > 1) return this.libcFail('int', 'int() with a base is not modelled; 0 was returned', 0);
-          if (typeof v === 'number') return Number.isFinite(v) ? Math.trunc(v) : this.libcFail('int', 'int() of inf or nan raises in MicroPython; 0 was returned', 0);
+          if (typeof v === 'number') return Number.isFinite(v) ? Math.trunc(v) : Number.isNaN(v) ? this.pyErr('ValueError', "can't convert NaN to int") : this.pyErr('OverflowError', "can't convert inf to int"); // mp_obj_new_int_from_float in py/objint.c
           if (typeof txt === 'string') return /^\s*[+-]?\d+\s*$/.test(txt) && Number.isSafeInteger(Number(txt)) ? Number(txt) : !/^\s*[+-]?\d+\s*$/.test(txt) ? this.pyErr('ValueError', 'invalid syntax for integer with base 10') : this.libcFail('int', 'int() of text that is not a whole number (ValueError in MicroPython) or beyond 2**53; 0 was returned', 0);
           return this.libcFail('int', 'int() of this value is not modelled (None or an object raises TypeError in MicroPython); 0 was returned', 0);
         }
@@ -7593,7 +7598,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return this.libcFail('float', 'float() of this value is not modelled (None or an object raises TypeError in MicroPython); 0 was returned', 0);
         }
         if (typeof v !== 'number' || args.length > 2 || (args.length === 2 && typeof args[1] !== 'number')) return this.libcFail('round', 'round() of this value is not modelled (TypeError in MicroPython); 0 was returned', 0);
-        if (!Number.isFinite(v)) return this.libcFail('round', 'round() of inf or nan raises in MicroPython; 0 was returned', 0);
+        // round(x) is mp_obj_new_int_from_float(nearbyint(x)), so inf and nan raise as int() does; round(x, n) is nearbyint(x * 10**n) / 10**n, a float that stays inf or nan (py/modbuiltins.c, master)
+        if (!Number.isFinite(v) && args.length === 1) return Number.isNaN(v) ? this.pyErr('ValueError', "can't convert NaN to int") : this.pyErr('OverflowError', "can't convert inf to int");
+        if (!Number.isFinite(v)) return Number.isFinite(args[1]) && Math.abs(args[1]) <= 300 ? v : this.libcFail('round', 'round() of inf or nan with this ndigits is not modelled; 0 was returned', 0);
         if (args.length === 1) return half(v);
         if (!Number.isFinite(args[1])) return this.libcFail('round', 'round() with an ndigits that is inf or nan raises TypeError in MicroPython; 0 was returned', 0);
         const nd = Math.max(-400, Math.min(400, Math.trunc(args[1]))); // a scale of 10**400 is beyond a double: the result is 0 anyway
@@ -8015,8 +8022,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
       // ---- MicroPython builtins ----
       case 'print': {
-        if (this.languageMode === 'micropython') for (const a of args) if (typeof a === 'number' && !Number.isFinite(a)) { this.libcFail('inf-print', `print() of ${Number.isNaN(a) ? 'nan' : a > 0 ? 'inf' : '-inf'}: the simulator prints ${Number.isNaN(a) ? 'NaN' : a > 0 ? 'Infinity' : '-Infinity'} where MicroPython prints ${Number.isNaN(a) ? 'nan' : a > 0 ? 'inf' : '-inf'}`, 0); break; }
-        this.callbacks.onSerialOut(args.map((a) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : String(a))).join(' ') + '\r\n');
+        this.callbacks.onSerialOut(args.map((a) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a) : String(a))).join(' ') + '\r\n');
         return 0;
       }
       case 'Pin': {
