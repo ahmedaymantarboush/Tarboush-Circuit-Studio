@@ -8432,7 +8432,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (args.length === 2 && name === 'pow') return dom((x === 0 && y < 0) || (x < 0 && !Number.isInteger(y)), Math.pow(x, y));
     if (args.length === 2 && name === 'fmod') return dom(y === 0 || !Number.isFinite(x), x % y);
     if (args.length === 2 && name === 'copysign') return { ok: true, v: (y < 0 || Object.is(y, -0) ? -1 : 1) * Math.abs(x) };
-    if (args.length === 2 && name === 'isclose') return { ok: true, v: x === y || Math.abs(x - y) <= Math.max(1e-9 * Math.max(Math.abs(x), Math.abs(y)), 0) };
     return { ok: false };
   }
 
