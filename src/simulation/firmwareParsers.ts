@@ -1,4 +1,5 @@
 import type { ArchFamily, FirmwareBinaryBlock, FirmwareBinaryInfo } from '../types/circuit';
+import { espS3MergedBytes } from './espS3MergedSample';
 
 export interface ParsedHexResult {
   valid: boolean;
@@ -565,6 +566,65 @@ export function assembleAvrUartBlinkHex(): string {
 }
 
 /**
+ * The RV32I blink for the ESP32-C3, as machine code. GPIO2 is made an output first (GPIO_ENABLE_W1TS, 0x60004024) and then
+toggled through GPIO_OUT_W1TS/W1TC (0x60004008/0x6000400C). Without the enable write the pad is never driven, so the enable
+is part of the blink and not a detail of it.
+ */
+function espRiscvCodeBytes(): number[] {
+  const words = [
+    0x60004137, // lui   x2, 0x60004       base of the GPIO block
+    0x00400293, // addi  x5, x0, 4         bit 2 = GPIO2
+    0x0050a223, // sw    x5, 0x24(x2)      GPIO_ENABLE_W1TS: GPIO2 is an output
+    0x00512223, // sw    x5, 4(x2)         GPIO_OUT_W1TS: GPIO2 high
+    0x02000313, // addi  x6, x0, 32        delay counter
+    0xfff30313, // addi  x6, x6, -1
+    0xfe031ee3, // bne   x6, x0, -4
+    0x00012223, // sw    x0, 4(x2)         GPIO_OUT_W1TC: GPIO2 low
+    0x02000313, // addi  x6, x0, 32
+    0xfff30313, // addi  x6, x6, -1
+    0xfe031ee3, // bne   x6, x0, -4
+    0xfc5ff06f, // j     -60               back to the high write
+  ];
+  const out: number[] = [];
+  for (const w of words) out.push(w & 0xff, (w >> 8) & 0xff, (w >> 16) & 0xff, (w >> 24) & 0xff);
+  return out;
+}
+
+/**
+ * The same blink as an ESP-IDF application image: esp_image_header_t, one segment, then the checksum byte. The layout and
+the checksum rule are the ones scripts/xtensa-blink.mjs packs with and the ones the ROM and the bootloader check (checksum
+= XOR of the segment data seeded 0xEF, at the first 16-byte boundary strictly past the body), so both images are packed by
+one rule and not by two opinions. Chip id 0x0005 is the ESP32-C3, whose engine row takes an app image; Xtensa boards take a
+merged flash image and cannot use this one.
+ */
+export function assembleEspC3AppImage(): number[] {
+  const code = espRiscvCodeBytes();
+  const loadAddr = 0x42000000; // C3 IROM, where an app image's text is mapped
+  const header = new Array(24).fill(0);
+  header[0] = 0xe9;
+  header[1] = 1;                        // one segment
+  header[2] = 0;                        // SPI mode: none, this image needs no flash mapping
+  header[3] = 0x20;                     // 40 MHz, 2 MB
+  for (let i = 0; i < 4; i++) header[4 + i] = (loadAddr >>> (8 * i)) & 0xff;
+  header[8] = 0xee;                     // wp_pin: the "no pin" value
+  header[12] = 0x05; header[13] = 0x00; // chip id 0x0005, ESP32-C3
+  header[17] = 0xff; header[18] = 0xff; // max_chip_rev_full
+  header[23] = 0;                       // hash_appended: the checksum is what this image carries
+  const seg = new Array(8).fill(0);
+  for (let i = 0; i < 4; i++) seg[i] = (loadAddr >>> (8 * i)) & 0xff;
+  for (let i = 0; i < 4; i++) seg[4 + i] = (code.length >>> (8 * i)) & 0xff;
+  const body = [...header, ...seg, ...code];
+  while (body.length % 4) body.push(0);
+  const checksumAt = body.length + 15 - (body.length % 16);
+  const image = new Array(checksumAt + 1).fill(0);
+  body.forEach((b, i) => { image[i] = b; });
+  let checksum = 0xef;
+  for (const b of code) checksum ^= b;
+  image[checksumAt] = checksum;
+  return image;
+}
+
+/**
  * Built-in ready-to-upload .HEX / .BIN samples for AVR, ARM, and ESP boards.
  */
 export interface SampleHexEntry {
@@ -574,7 +634,10 @@ export interface SampleHexEntry {
   targetArch: ArchFamily | 'all';
   boardHint: string;
   description: string;
+  /** Intel HEX text, for the samples that are a .hex. Empty for a sample that is a .bin. */
   hexText: string;
+  /** The image bytes, for a sample that is a .bin. A .hex sample carries its bytes in hexText instead. */
+  binBytes?: number[];
 }
 
 export function getBuiltInSampleHexFiles(): SampleHexEntry[] {
@@ -624,24 +687,7 @@ export function getBuiltInSampleHexFiles(): SampleHexEntry[] {
   const rp2040Bytes: number[] = [];
   for (const w of rp2040Words) rp2040Bytes.push(w & 0xff, (w >> 8) & 0xff);
 
-  // ESP32-C3 / RISC-V RV32I blink GPIO2 via MMIO 0x60004004
-  const espRiscvWords = [
-    0x60004137, // lui x2, 0x60004
-    0x00400293, // addi x5, x0, 4 (GPIO2 bitmask)
-    0x00512223, // sw x5, 4(x2) -> GPIO_OUT_REG = 4
-    0x02000313, // addi x6, x0, 32 (delay)
-    0xfff30313, // addi x6, x6, -1
-    0xfe031ee3, // bne x6, x0, -4
-    0x00012223, // sw x0, 4(x2) -> GPIO_OUT_REG = 0
-    0x02000313, // addi x6, x0, 32
-    0xfff30313, // addi x6, x6, -1
-    0xfe031ee3, // bne x6, x0, -4
-    0xfddff06f, // j -36
-  ];
-  const espBytes: number[] = [];
-  for (const w of espRiscvWords) {
-    espBytes.push(w & 0xff, (w >> 8) & 0xff, (w >> 16) & 0xff, (w >> 24) & 0xff);
-  }
+  const espBytes = espRiscvCodeBytes();
 
   return [
     {
@@ -690,12 +736,38 @@ export function getBuiltInSampleHexFiles(): SampleHexEntry[] {
       hexText: encodeIntelHex([{ address: 0x10000000, data: rp2040Bytes }]),
     },
     {
-      id: 'esp-gpio2-blink',
-      name: 'ESP32 / ESP32-C3 / S3 GPIO2 Blink (.hex)',
-      fileName: 'esp_gpio2_blink.hex',
+      // The C3's engine row takes an app image, so this one is a .bin with the app-image header around the same blink.
+      id: 'esp-c3-gpio2-blink',
+      name: 'ESP32-C3 GPIO2 Blink (.bin)',
+      fileName: 'esp32c3_gpio2_blink.bin',
       targetArch: 'esp-riscv',
-      boardHint: 'esp32-s3 / esp32-c3 / esp32',
-      description: 'RISC-V RV32I firmware writing GPIO_OUT_REG (0x60004004) for GPIO2.',
+      boardHint: 'esp32-c3',
+      description: 'RISC-V RV32I app image (chip id 0x0005) that makes GPIO2 an output and toggles it.',
+      hexText: '',
+      binBytes: assembleEspC3AppImage(),
+    },
+    {
+      // A real merged flash image built by the ESP-IDF author from this repo's own Xtensa blink: bootloader, partition
+      // table and app, the shape an Xtensa board's engine row requires. It runs on the desktop build, where the pinned
+      // mask ROM boots it; the panel offers it only where the board's validator accepts it.
+      id: 'esp-s3-gpio2-blink',
+      name: 'ESP32-S3 GPIO2 Blink (.bin, merged flash image)',
+      fileName: 'esp32s3_gpio2_blink_merged.bin',
+      targetArch: 'esp-xtensa',
+      boardHint: 'esp32-s3 / esp32-s3-n16r8 / esp32-s3-cam-n16r8 / xiao-esp32-s3 / metro-esp32-s3 / arduino-nano-esp32',
+      description: 'Merged flash image: bootloader at 0x0, partition table at 0x8000, the register-level blink at 0x10000. Runs on the desktop build, where the pinned mask ROM boots it.',
+      hexText: '',
+      binBytes: espS3MergedBytes(),
+    },
+    {
+      // The classic ESP32 needs its own merged image (chip id 0x0000) and there is none yet, so this board is told why in
+      // the panel instead of being offered a .hex it would refuse.
+      id: 'esp-gpio2-blink',
+      name: 'ESP32 GPIO2 Blink (.hex)',
+      fileName: 'esp_gpio2_blink.hex',
+      targetArch: 'esp-xtensa',
+      boardHint: 'esp32-devkit-v1',
+      description: 'RISC-V RV32I code for GPIO2. A classic ESP32 cannot run this: it needs a merged flash image.',
       hexText: encodeIntelHex([{ address: 0x42000000, data: espBytes }]),
     },
   ];
