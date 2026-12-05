@@ -3,6 +3,17 @@
   "about": "Known gaps and limits of shipped or spiked behaviour. Every gap has an owner, a severity, evidence (a path that exists or a URL) and a next step. Closing a gap needs closedReason. Checked by scripts/check-ledgers.mjs.",
   "entries": [
     {
+      "id": "fw-mpy-bare-call-of-void-and-static-silent",
+      "area": "firmware",
+      "summary": "Two bare calls stay silent in the MicroPython simulation after the bare-call fix, and nothing warns: void(1) and static(1) both print 0 with no notice. void is the emitted wrapper header - the program is wrapped in \"void app_main(void) { ... }\", so that header reaches the call branch as a call whose callee is void - and the branch skips that one name; static is a storage class to the parser, so static(1) is read as a declaration and never reaches the call branch at all. Every other C type keyword is loud as of the commit that adds this row: char(65) and long(2) say \"<name> is not defined\", where before the whole C keyword set was treated as exempt and those calls printed 0 silently. This is the false-silence direction: the program gets a wrong value and the monitor says nothing.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "docs/notes/firmware-open-gaps.md",
+      "nextStep": "Give the wrapper header its own parse path so void never arrives as a call and then drop the name check, and make a storage-class statement with arguments a loud shape instead of a declaration. Both cases are pinned as silent in src/__tests__/mpyUndefinedName.test.ts (bare_call_of_void_stays_silent_for_now and bare_call_of_static_stays_silent_for_now), so a fix has to remove the pins with it.",
+      "added": "2026-12-05"
+    },
+    {
       "id": "mcu-uart-no-pad-edges",
       "area": "mcu-emulation",
       "summary": "esp32sim models the console UART per byte, so a UART wired to another part got no waveform. Closed: the worker frames console text on the chip U0TXD pad (a board default), uartRoute.ts decodes those pad edges back to bytes and delivers them to the uart-device parts whose RX pin is on that pad net, and a real-WASM test proves the classic hello console comes out of the pad and reaches a wired NEO-6M. Edges are synthesized from bytes, not captured from silicon.",

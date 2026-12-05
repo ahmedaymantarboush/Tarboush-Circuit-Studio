@@ -33,6 +33,9 @@ const LOUD: Record<string, string> = {
   not_a_micropython_builtin: 'print(vars)',
   not_a_micropython_builtin_breakpoint: 'print(breakpoint)',
   not_a_micropython_builtin_help: 'print(help)',
+  // a bare call of a C type keyword is a NameError in MicroPython: char and long are not MicroPython builtins
+  call_of_char: 'char(65)',
+  call_of_long: 'long(2)',
 };
 
 // python3: no error, so these must stay silent (the machine cases run on MicroPython, where machine exists; desktop python3 has no
@@ -53,8 +56,12 @@ const SILENT: Record<string, string> = {
   module_dunder: 'print(__name__)',
   // a star import binds names this converter cannot know, so the notice stays off rather than guess
   star_import: 'from machine import *\nprint(whatever)',
-  // a lifted inner def is called through a local name, and the emitted call carries the return type (void) as its callee: neither
-  // may be reported as an undefined name
+  // a lifted inner def is called through a local name, and the emitted program's wrapper header (void app_main(void)) reaches the
+  // call branch as a call of void: neither may be reported as an undefined name
+  bare_call_of_void_stays_silent_for_now: 'void(1)',
+  // static is a storage class to the parser, so `static(1)` is read as a declaration and never reaches the call branch: silent for
+  // a different reason, and the same ledger row records it
+  bare_call_of_static_stays_silent_for_now: 'static(1)',
   inner_def_used_as_a_value: 'def f():\n    def g():\n        return 1\n    k = g\n    return k()\nprint(f())',
   // assigned at module level, read inside a function that runs after the assignment: python is fine
   function_after_assign: 'LIMIT = 4\ndef f():\n    print(LIMIT)\nf()',

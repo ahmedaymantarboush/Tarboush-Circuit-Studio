@@ -5830,9 +5830,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.scopeHasVar(name, scope) || this.functions.has(name)) return false;
     if (PY_BUILTIN_NAMES.has(name) || PY_EXC_PARENT[name] !== undefined) return false;
     if (this.starImport || this.importedNames.has(name)) return false;
-    // A C type keyword is not a name a program can write in MicroPython: the lifted inner-def code synthesises calls whose
-    // callee is the return type (void), and those must stay silent.
-    return /^[A-Za-z_]\w*$/.test(name) && !PY_NOT_A_NAME.has(name) && !C_TYPE_KEYWORDS.has(name);
+    // `void` is the one name to skip, and only because the emitted program is wrapped in `void app_main(void) { ... }`, so the
+    // wrapper header reaches this branch as a call whose callee is `void`. Every other type keyword stays loud: char(65) and
+    // long(2) are NameError in MicroPython, and treating the whole C keyword set as exempt hid that family of calls. A bare
+    // call of `void` is therefore still silent, which the ledger row fw-mpy-bare-call-of-void-and-static-silent records.
+    if (name === 'void') return false;
+    return /^[A-Za-z_]\w*$/.test(name) && !PY_NOT_A_NAME.has(name);
   }
 
   private lookupVar(name: string, scope: Map<string, any>, report = false): any {
