@@ -5823,6 +5823,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return !(v && typeof v === 'object' && Object.keys(v).some((k) => k.startsWith('__'))); // a modelled module object (machine, time, ...) carries a __ marker
   }
   private scopeHasVar(name: string, scope: Map<string, any>): boolean { return scope.has(name) || this.globalScope.has(name); }
+  /** A name nothing bound: not a variable in scope, not a defined function, not a builtin or exception class, and not bound by an
+   * import. A call of one is a NameError at the name in MicroPython, so it gets the undefined-name notice rather than the
+   * unmodelled-call one. */
+  private pyUnboundName(name: string, scope: Map<string, any>): boolean {
+    if (this.scopeHasVar(name, scope) || this.functions.has(name)) return false;
+    if (PY_BUILTIN_NAMES.has(name) || PY_EXC_PARENT[name] !== undefined) return false;
+    if (this.starImport || this.importedNames.has(name)) return false;
+    return /^[A-Za-z_]\w*$/.test(name) && !PY_NOT_A_NAME.has(name);
+  }
 
   private lookupVar(name: string, scope: Map<string, any>, report = false): any {
     if (this.taintNames.size !== 0 && this.taintNames.has(name)) this.taintReads++;
@@ -6954,6 +6963,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (sig instanceof Error || sig instanceof PyException) throw sig; // a real failure (stack overflow, bad access) must reach the task and be reported
         }
         return this.languageMode === 'micropython' ? undefined : 0; // a Python function that falls off its end returns None
+      }
+      // MicroPython: a call of a name nothing bound fails at the name, not at the call. The notice says which of the two it is,
+      // because "the call is not modelled" points at a missing simulator feature while "nothing assigned this name" points at the
+      // program. A builtin, an imported name or a defined function keeps the unmodelled-call notice: those names are bound.
+      if (this.languageMode === 'micropython' && this.pyUnboundName(fnName, scope)) {
+        this.undefinedNameRead(fnName);
+        return 0;
       }
       this.reportUnsupported(fnName);
       return 0;

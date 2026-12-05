@@ -63,6 +63,34 @@ describe('a read of a name nothing assigned is loud (python raises NameError)', 
   }
 });
 
+// The same distinction at a call site: `nope()` must say the name is undefined, not that the call is unmodelled. python raises
+// NameError at the name. The controls are the three ways a call name can be bound, and none of them may claim to be undefined.
+describe('a bare call of a name nothing bound says the name is undefined, not that the call is unmodelled', () => {
+  for (const b of BOARDS) {
+    it(`bare call on ${b}`, () => {
+      const n = run('nope()', b).notices;
+      expect(n, 'the undefined-name notice, which names the read').toMatch(/nothing assigned/);
+      expect(n, 'never the unmodelled-call notice').not.toMatch(/not implemented in the simulator/);
+    });
+    // a bound name keeps the unmodelled-call notice: silence here would hide a real simulator gap, and the undefined-name
+    // notice would point at the program instead of at the missing feature
+    it(`call of a builtin the simulator does not model on ${b}`, () => {
+      const n = run('compile("1")', b).notices;
+      expect(n).toMatch(/returned 0 and did nothing/);
+      expect(n).not.toMatch(/nothing assigned/);
+    });
+    it(`call of an imported name on ${b}`, () => {
+      const n = run('from machine import freq\nfreq()', b).notices;
+      expect(n).toMatch(/returned 0 and did nothing/);
+      expect(n).not.toMatch(/nothing assigned/);
+    });
+    it(`call of a defined function with the wrong argument count on ${b}`, () => {
+      const n = run('def f(a):\n    return a\nf()', b).notices;
+      expect(n).not.toMatch(/nothing assigned/);
+    });
+  }
+});
+
 describe('a read of a name that is assigned, or that never runs, stays silent', () => {
   for (const [k, src] of Object.entries(SILENT)) {
     for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices).toBe(''));
