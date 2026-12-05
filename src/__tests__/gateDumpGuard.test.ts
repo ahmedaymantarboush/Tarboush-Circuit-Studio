@@ -152,3 +152,32 @@ describe('the dump directory has to be outside the repository', () => {
     expect(dumpDirOutside(root, '/tmp/dump-a')).toBe('/tmp/dump-a');
   });
 });
+
+describe('a path the guard cannot resolve is refused, not compared as a string', () => {
+  it('refuses a symlink loop and a regular file used as a directory, but still walks up past a missing step', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dumpdir-err-'));
+    try {
+      const checkout = path.join(base, 'checkout'); fs.mkdirSync(checkout);
+      const loop = path.join(base, 'loop'); fs.symlinkSync(loop, loop); // ELOOP
+      const file = path.join(base, 'afile'); fs.writeFileSync(file, 'x'); // ENOTDIR below it
+      expect(() => dumpDirOutside(checkout, path.join(loop, 'dumps'))).toThrow(/cannot be checked.*ELOOP/);
+      expect(() => dumpDirOutside(checkout, path.join(file, 'dumps'))).toThrow(/cannot be checked.*ENOTDIR/);
+      // ENOENT is the normal case: a directory that does not exist yet is judged through its nearest existing ancestor
+      expect(dumpDirOutside(checkout, path.join(base, 'not-yet', 'deeper'))).toBe(path.join(base, 'not-yet', 'deeper'));
+      expect(() => dumpDirOutside(checkout, path.join(checkout, 'not-yet', 'deeper'))).toThrow(/resolves inside the repository/);
+      // the root side is held to the same rule
+      expect(() => dumpDirOutside(path.join(loop, 'repo'), '/tmp/dump-a')).toThrow(/cannot be checked.*ELOOP/);
+    } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('refuses a path below an unreadable parent (EACCES)', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dumpdir-acc-'));
+    const locked = path.join(base, 'locked');
+    try {
+      const checkout = path.join(base, 'checkout'); fs.mkdirSync(checkout);
+      fs.mkdirSync(path.join(locked, 'inner'), { recursive: true });
+      fs.chmodSync(locked, 0o000);
+      expect(() => dumpDirOutside(checkout, path.join(locked, 'inner', 'dumps'))).toThrow(/cannot be checked.*EACCES/);
+    } finally { fs.chmodSync(locked, 0o700); fs.rmSync(base, { recursive: true, force: true }); }
+  });
+});

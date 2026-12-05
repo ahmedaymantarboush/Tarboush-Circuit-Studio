@@ -5,7 +5,8 @@
 // Both sides are resolved through symlinks before they are compared. resolve() alone is a string operation, so a path typed through a
 // symlinked home directory, or through an alias to the checkout, is a different string from the directory it really lands in and would
 // be allowed; the logical path a shell prints in PWD is exactly how someone would type it. A directory that does not exist yet is
-// resolved through its nearest existing ancestor, because the run creates it.
+// resolved through its nearest existing ancestor, because the run creates it. A step that fails for any other reason than not
+// existing (EACCES, ELOOP, ENOTDIR) is refused, because its real location is unknown.
 import { realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
@@ -13,7 +14,14 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 function realish(p: string): string {
   const rest: string[] = [];
   for (let d = resolve(p); ;) {
-    try { return rest.length ? join(realpathSync(d), ...rest) : realpathSync(d); } catch {
+    try { return rest.length ? join(realpathSync(d), ...rest) : realpathSync(d); } catch (e) {
+      // Only a step that does not exist yet is the normal case (the run creates it), so only ENOENT walks up. Any other failure
+      // (EACCES, ELOOP, ENOTDIR) means this step is unknown, not outside, and comparing it as a string could allow a path that
+      // really lands inside the tree, so refuse.
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') {
+        throw new Error(`CORPUS_DUMP_DIR cannot be checked: ${d} could not be resolved (${code ?? 'unknown error'}), so it is not known to be outside the repository. This run stops instead of guessing. Point it at a path whose parents can be read, for example /tmp/dump-a.`);
+      }
       const up = dirname(d);
       if (up === d) return resolve(p);
       rest.unshift(basename(d));
