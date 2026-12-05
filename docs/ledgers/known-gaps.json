@@ -1872,6 +1872,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Extend the lookahead that fixed the method call to a trailing binary operator (+ - * / // % ** and & | ^) as its own change with its own read, so the in is not rewritten when the literal is followed by one and the leftover notice fires. The + cases also need their notices to stop blaming a type mix python does not raise: text with a number, a list, and bytes.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-c-math-duplicate-case-silent-shadow",
+      "area": "firmware",
+      "summary": "The C math dispatcher inside invokeBuiltin (src/simulation/cPythonRuntime.ts, lines 7410-8091, 127 case clauses carrying 137 case labels) carries isnan, isinf and isfinite twice: at 7749-7751 and again at 7753-7755. The second set can never run, and vite:esbuild says so on every build (\"This case clause will never be evaluated because it duplicates an earlier case clause\"). The later copy never runs, so today's answers come from the earlier one alone. The two are not equivalent: they differ in args[0] against args[0] ?? 0, and Number(undefined ?? 0) is 0, so deleting the earlier clauses, or merging the pair into the ?? 0 spelling, changes what a no-argument call prints: isnan() 1 to 0, isfinite() 0 to 1. The hazard is the one that matters here: a reader or a fixer takes the later copy for the live one, edits it, and nothing changes, because the earlier clause wins. That is a silent no-op on a value the C path prints, the same shape as the operand patterns that took a literal and left the rest of the expression applied to the wrong value. Those three are the only duplicated case labels in that switch. Present at acd77e42, a3af4491 and cbe5e232.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Delete the SECOND (later, unreachable) set of three clauses; that is behaviour-preserving. Do not merge into the ?? 0 spelling and do not delete the earlier set: both change what a no-argument call prints.",
+      "added": "2026-12-05"
     }
   ]
 }
