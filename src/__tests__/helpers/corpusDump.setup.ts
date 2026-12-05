@@ -5,12 +5,25 @@
 // the same build produce identical files. Serial output and notices are separate fields because a change in notice wording is a real
 // change and must not be lost inside a stdout blob.
 import { execSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach } from 'vitest';
 import { SimulationEngine } from '../../simulation/simulationEngine';
+import { dumpDirOutside } from './dumpDir';
 
-const dir = process.env.CORPUS_DUMP_DIR;
+// Refused when it points inside the repository: the gate's dump scan cannot see a dump under a path .gitignore covers, so the run
+// that would write one stops here rather than leaving an artifact the guard is blind to. The package root is the nearest directory
+// above the working directory that has a package.json, which is where vitest starts a run; import.meta.url is not a file URL here.
+const packageRoot = (() => {
+  let d = resolve(process.cwd());
+  for (;;) {
+    if (existsSync(join(d, 'package.json'))) return d;
+    const up = dirname(d);
+    if (up === d) return resolve(process.cwd());
+    d = up;
+  }
+})();
+const dir = process.env.CORPUS_DUMP_DIR ? dumpDirOutside(packageRoot, process.env.CORPUS_DUMP_DIR) : undefined;
 
 if (dir) {
   mkdirSync(dir, { recursive: true });

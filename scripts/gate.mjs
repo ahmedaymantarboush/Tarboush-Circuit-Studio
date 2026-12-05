@@ -4,7 +4,7 @@
 //   npm run gate:static | gate:unit-1 | gate:unit-2 | gate:engine   one part each; together they equal the full gate. The engine part
 //   has no 2-minute promise: the first build of each crate is slow (warm it is seconds).
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { scrubGateEnv } from './gate-env.mjs';
@@ -41,11 +41,22 @@ if (steps.length === 0) { console.error('gate: this selection has no steps, whic
 const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 let scanNote = null;
 const head = Buffer.alloc(2048);
-const looksLikeDump = (path) => {
+// A file the scan cannot open is the one case where the answer is unknown rather than no: it is collected and named in the summary,
+// because a permission error must not read as a clean tree. Silence here was the same shape as the empty-sha hole in the merge script.
+const unreadable = new Set();
+const firstLine = (path) => {
   let text;
-  try { const fd = openSync(path, 'r'); const n = readSync(fd, head, 0, head.length, 0); closeSync(fd); text = head.subarray(0, n).toString('utf8'); } catch { return false; }
-  const first = text.split('\n')[0].trim();
-  if (!first.startsWith('{')) return false;
+  try { const fd = openSync(path, 'r'); const n = readSync(fd, head, 0, head.length, 0); closeSync(fd); text = head.subarray(0, n).toString('utf8'); } catch { unreadable.add(path); return null; }
+  return text.split('\n')[0].trim();
+};
+const looksLikeDump = (path, name) => {
+  const first = firstLine(path);
+  if (first === null || !first.startsWith('{')) return false;
+  // The files a run leaves behind are recognised by name as well as shape: run.json describes the build, and worker-<n>.jsonl carries
+  // one line per test. They exist during a run, before the merge writes the dump the header below describes, so a guard that knew only
+  // the merged shape was blind for the whole time the artifact was being created.
+  if (name === 'run.json' && /"sha"\s*:/.test(first) && /"dirty"\s*:/.test(first)) return true;
+  if (/^worker-\d+\.jsonl$/.test(name) && /"out"\s*:/.test(first) && /"notices"\s*:/.test(first)) return true;
   try {
     const o = JSON.parse(first);
     return !!o && typeof o.schema === 'number' && typeof o.cases === 'number' && ('sha' in o || 'dirty' in o);
@@ -54,7 +65,7 @@ const looksLikeDump = (path) => {
 const strayDump = (() => {
   for (const name of readdirSync(pkgRoot)) {
     let st; try { st = statSync(join(pkgRoot, name)); } catch { continue; }
-    if (st.isFile() && looksLikeDump(join(pkgRoot, name))) return name;
+    if (st.isFile() && looksLikeDump(join(pkgRoot, name), name)) return name;
   }
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', cwd: pkgRoot });
   if (top.status !== 0) {
@@ -72,11 +83,11 @@ const strayDump = (() => {
   // report it, and a list that cannot be read is named in the summary rather than passed over.
   const tracked = spawnSync('git', ['-C', pkgRoot, 'ls-files', '-z'], { encoding: 'utf8' });
   const untracked = spawnSync('git', ['-C', pkgRoot, 'ls-files', '-o', '--exclude-standard', '-z'], { encoding: 'utf8' });
-  const unreadable = [];
-  if (tracked.status !== 0) unreadable.push(`git ls-files exited ${tracked.status}`);
-  if (untracked.status !== 0) unreadable.push(`git ls-files -o --exclude-standard exited ${untracked.status}`);
-  if (unreadable.length) {
-    scanNote = `the tree-wide dump scan was skipped because ${unreadable.join(' and ')}, so a dump outside the package root would not be seen (one already committed, or one still untracked). Only the package root was scanned.`;
+  const gitFailed = [];
+  if (tracked.status !== 0) gitFailed.push(`git ls-files exited ${tracked.status}`);
+  if (untracked.status !== 0) gitFailed.push(`git ls-files -o --exclude-standard exited ${untracked.status}`);
+  if (gitFailed.length) {
+    scanNote = `the tree-wide dump scan was skipped because ${gitFailed.join(' and ')}, so a dump outside the package root would not be seen (one already committed, or one still untracked). Only the package root was scanned.`;
     console.log(`gate: ${scanNote}`);
   }
   const seen = new Set();
@@ -84,8 +95,13 @@ const strayDump = (() => {
     for (const name of out.split('\0')) {
       if (!name || seen.has(name)) continue;
       seen.add(name);
-      if (looksLikeDump(join(pkgRoot, name))) return name;
+      if (looksLikeDump(join(pkgRoot, name), basename(name))) return name;
     }
+  }
+  if (unreadable.size) {
+    const names = [...unreadable];
+    scanNote = `the dump scan could not read ${names.length === 1 ? 'one file' : `${names.length} files`}, so whether ${names.length === 1 ? 'it is' : 'they are'} a corpus dump is unknown: ${names.join(', ')}. Fix the permissions or remove ${names.length === 1 ? 'it' : 'them'}, then run the gate again.`;
+    console.log(`gate: ${scanNote}`);
   }
   return null;
 })();

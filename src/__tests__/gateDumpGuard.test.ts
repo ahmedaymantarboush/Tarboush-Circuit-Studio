@@ -1,7 +1,9 @@
 // The gate refuses to start while a corpus dump is in the tree, and it has to see one wherever it sits: the package root, a
-// subdirectory, tracked or untracked. A scan that read only the tracked list let an untracked dump in a subdirectory through with
-// nothing at the root and nothing staged, which is the state a run leaves behind before `git add -A`. Each case here builds that
-// state in a temp repo with a stub plan (one no-op step) and runs the real scripts/gate.mjs.
+// subdirectory, tracked or untracked, and the run files that exist before the merge. A scan that read only the tracked list let an
+// untracked dump in a subdirectory through with nothing at the root and nothing staged, which is the state a run leaves behind before
+// `git add -A`. Each case here builds that state in a temp repo with a stub plan (one no-op step) and runs the real scripts/gate.mjs.
+//
+// Only the untracked-subdirectory case distinguishes the old guard from this one; the rest are guards against a future regression.
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realRoot } from './helpers/repoFixture';
+import { dumpDirOutside } from './helpers/dumpDir';
 
 const DUMP = JSON.stringify({ schema: 1, cases: 3000, sha: 'x' }) + '\n';
 
@@ -91,5 +94,42 @@ describe('the gate refuses a corpus dump anywhere in the tree, tracked or untrac
       expect(r.stdout).toContain('GATE PART PASSED: static');
       expect(r.status).toBe(0);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('a file the scan cannot open is named in the summary instead of passing quietly', () => {
+    const { dir, run } = makeRepo();
+    try {
+      fs.writeFileSync(path.join(dir, 'locked.json'), DUMP);
+      fs.chmodSync(path.join(dir, 'locked.json'), 0o000);
+      const r = run();
+      expect(r.status).toBe(0); // the gate runs; the point is that it says so
+      expect(r.stdout).toContain('could not read one file');
+      expect(r.stdout).toContain('locked.json');
+      expect(r.stdout).toMatch(/^NOTE {2}the dump scan could not read/m);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('the run files that exist before the merge are recognised, not just the merged dump', () => {
+    for (const [name, body] of [['run.json', JSON.stringify({ sha: 'x', dirty: false }) + '\n'], ['worker-0.jsonl', JSON.stringify({ file: 'a.test.ts', test: 't', out: [], notices: [] }) + '\n']]) {
+      const { dir, run } = makeRepo();
+      try {
+        fs.mkdirSync(path.join(dir, 'docs/dumps'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'docs/dumps', name), body);
+        const r = run();
+        expect(r.status, name).toBe(2);
+        expect(r.stderr, name).toContain(`docs/dumps/${name}`);
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    }
+  });
+});
+
+describe('the dump directory has to be outside the repository', () => {
+  it('refuses a directory inside the root, the root itself, and a sibling that only shares a prefix', () => {
+    const root = '/work/repo';
+    expect(() => dumpDirOutside(root, '/work/repo/.cache/d')).toThrow(/resolves inside the repository: \/work\/repo\/\.cache\/d is under \/work\/repo/);
+    expect(() => dumpDirOutside(root, root)).toThrow(/resolves inside the repository/);
+    expect(dumpDirOutside(root, '/work/repo/../repo-dumps')).toBe('/work/repo-dumps'); // a .. that lands outside is outside
+    expect(dumpDirOutside(root, '/work/repo-dumps')).toBe('/work/repo-dumps');
+    expect(dumpDirOutside(root, '/tmp/dump-a')).toBe('/tmp/dump-a');
   });
 });
