@@ -14,7 +14,7 @@ import { appImg } from './helpers/espImage';
 import { mergedImage } from './helpers/mergedFixture';
 
 const WASM = new Uint8Array([0, 97, 115, 109]);
-const OCTAL_KINDS = ['esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'arduino-nano-esp32'];
+const OCTAL_KINDS = ['esp32-s3-n16r8', 'esp32-s3-cam-n16r8', 'arduino-nano-esp32', 'metro-esp32-s3'];
 
 describe('cause 8: a PSRAM command of the other chip family', () => {
   it('is a known cause, stops the board, and is worded as the model\'s answer', () => {
@@ -33,11 +33,19 @@ describe('cause 8: a PSRAM command of the other chip family', () => {
 });
 
 describe('the catalog states a PSRAM mode only where the board card does', () => {
-  it('octal for N16R8, S3-CAM N16R8 and Nano ESP32; nothing for the cards that do not say', () => {
+  it('octal for N16R8, S3-CAM N16R8, Nano ESP32 and Metro ESP32-S3 (Adafruit guide); nothing for the cards that do not say', () => {
     for (const k of OCTAL_KINDS) expect(MCU_CATALOG.find((d) => d.kind === k)?.psramMode, k).toBe('octal');
     // No value is inferred from the size: every other board stays unspecified (undefined) until its own card or datasheet says.
     const others = MCU_CATALOG.filter((d) => !OCTAL_KINDS.includes(d.kind));
     for (const d of others) expect(d.psramMode, `${d.kind} must not carry a mode its card does not state`).toBeUndefined();
+  });
+});
+
+describe('XIAO ESP32-S3 mode stays unset: Seeed does not state the PSRAM interface', () => {
+  it('has 8 MB and no psramMode', () => {
+    const d = MCU_CATALOG.find((b) => b.kind === 'xiao-esp32-s3')!;
+    expect(d.psramKb).toBe(8192);
+    expect(d.psramMode).toBeUndefined();
   });
 });
 
