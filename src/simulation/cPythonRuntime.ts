@@ -2000,8 +2000,39 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
   return out;
 }
 
-/** MicroPython spells a non-finite float inf, -inf and nan (JS: Infinity, -Infinity, NaN). Every number-to-text path for MicroPython goes through this for a non-finite value. */
-const mpyNumText = (n: number): string => (Number.isNaN(n) ? 'nan' : n === Infinity ? 'inf' : n === -Infinity ? '-inf' : String(n));
+/**
+ * MicroPython's repr of a finite float (py/formatfloat.c mp_format_float with fmt 'g' and prec MP_FLOAT_REPR_PREC, read at v1.30.0-preview):
+ * the shortest round-trip digits, in fixed form while the decimal exponent of the leading digit is -4..15, otherwise in exponent form with an
+ * explicit sign and at least two exponent digits. So 1e-05 and 1.5e-07, not 0.00001 and 1.5e-7; 1e+20, not 100000000000000000000; and 1e+100
+ * for the three-digit case. JS gives the same shortest digits, so only the placement and the exponent text are rebuilt here.
+ */
+const mpyFloatText = (n: number): string => {
+  const neg = n < 0;
+  const s = String(Math.abs(n));
+  const em = /^(\d)(?:\.(\d+))?e([+-])(\d+)$/.exec(s);
+  let digits: string;
+  let e: number;
+  if (em) {
+    digits = em[1] + (em[2] ?? '');
+    e = Number(em[4]) * (em[3] === '-' ? -1 : 1);
+  } else {
+    const [ip, fp = ''] = s.split('.');
+    if (ip !== '0') { digits = ip + fp; e = ip.length - 1; }
+    else { const i = fp.search(/[1-9]/); digits = fp.slice(i); e = -(i + 1); }
+  }
+  digits = digits.replace(/0+$/, '') || '0';
+  let body: string;
+  if (e >= -4 && e <= 15) {
+    if (e >= 0) body = digits.length <= e + 1 ? digits + '0'.repeat(e + 1 - digits.length) : digits.slice(0, e + 1) + '.' + digits.slice(e + 1);
+    else body = '0.' + '0'.repeat(-e - 1) + digits;
+  } else {
+    body = (digits.length > 1 ? `${digits[0]}.${digits.slice(1)}` : digits) + 'e' + (e < 0 ? '-' : '+') + String(Math.abs(e)).padStart(2, '0');
+  }
+  return (neg ? '-' : '') + body;
+};
+
+/** MicroPython spells a non-finite float inf, -inf and nan (JS: Infinity, -Infinity, NaN), and a finite float as its repr (mpyFloatText). Every number-to-text path for MicroPython goes through this. */
+const mpyNumText = (n: number, isFloat = false): string => (Number.isNaN(n) ? 'nan' : n === Infinity ? 'inf' : n === -Infinity ? '-inf' : isFloat || !Number.isInteger(n) ? mpyFloatText(n) : String(n));
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return `'${v}'`;
   if (v && typeof v === 'object' && typeof (v as any).__pyRepr === 'function') return (v as any).__pyRepr();
@@ -6463,6 +6494,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** True when the expression is a float by construction (C promotes to float when any operand is a float). */
+  /** Names a MicroPython program has given a float value to (last assignment wins). The simulator keeps no int/float type, so this is what
+   *  lets `x = 1e20` then `print(x)` spell the value the way MicroPython prints a float; it is not a full type model (a function's return
+   *  value and a list element still lose it). */
+  private mpyFloatNames = new Set<string>();
+
+  /** Is the value of this argument a float, so a whole-number value still prints the way MicroPython prints a float? */
+  private isFloatArg(e: ExprNode | undefined, scope: Map<string, any> | undefined): boolean {
+    if (!e || !scope) return false;
+    if (e.kind === 'id' && this.languageMode === 'micropython' && this.mpyFloatNames.has(e.name)) return true;
+    return this.isFloatExpr(e, scope);
+  }
+
   private isFloatExpr(e: ExprNode, scope: Map<string, any>): boolean {
     switch (e.kind) {
       case 'num': return !!e.float;
@@ -6764,6 +6807,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             return this.assignVar(expr.target.name, ptrArith(expr.op[0], cur, rVal), scope); // p += n moves the pointer
           }
           const next = applyOp(cur, rVal, floatRhs);
+          if (this.languageMode === 'micropython') { if (typeof next === 'number' && this.isFloatArg(expr.value, scope)) this.mpyFloatNames.add(expr.target.name); else this.mpyFloatNames.delete(expr.target.name); }
           return this.assignVar(expr.target.name, next, scope);
         }
         if (expr.target.kind === 'unary' && expr.target.op === '*') {
@@ -7129,7 +7173,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (ty.includes('*')) return raw;
         return castValue(ty, raw, this.intBits);
       }
-      const res = this.invokeBuiltin(fnName, this.languageMode === 'micropython' && !BOOL_KEEPING.has(fnName) ? args.map((a) => (typeof a === 'boolean' ? Number(a) : a)) : args); // a bool is 1 or 0 for every builtin except these, which store or show it
+      const res = this.invokeBuiltin(fnName, this.languageMode === 'micropython' && !BOOL_KEEPING.has(fnName) ? args.map((a) => (typeof a === 'boolean' ? Number(a) : a)) : args, argNodes, scope); // a bool is 1 or 0 for every builtin except these, which store or show it
       if (res !== undefined) return res;
 
       // User-defined synchronous call (for helper functions without yields)
@@ -7466,7 +7510,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.libcFail(`list.${method}`, `list.${method}() with these arguments is not modelled; the list was not changed`, undefined);
   }
 
-  private invokeBuiltin(name: string, args: any[]): any {
+  private invokeBuiltin(name: string, args: any[], argNodes?: ExprNode[], scope?: Map<string, any>): any {
     if (name === '__mconst' && this.languageMode === 'micropython') return args[0] === 1 ? Infinity : NaN; // math.inf and math.nan
     if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
       const v = args[0];
@@ -8064,7 +8108,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
       // ---- MicroPython builtins ----
       case 'print': {
-        this.callbacks.onSerialOut(args.map((a) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a) : String(a))).join(' ') + '\r\n');
+        this.callbacks.onSerialOut(args.map((a, i) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a, this.isFloatArg(argNodes?.[i], scope)) : String(a))).join(' ') + '\r\n');
         return 0;
       }
       case 'Pin': {
