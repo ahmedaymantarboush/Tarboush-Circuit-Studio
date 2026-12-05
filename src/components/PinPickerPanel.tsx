@@ -9,6 +9,7 @@ import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { PinDef } from '../types/circuit';
 import { isAr } from '../services/uiLang';
+import { PIN_PANEL_Z } from '../canvas/overlayZ';
 
 /** The panel's usual top offset inside the canvas, and the clearance it must leave above the floating bar. */
 export const PIN_PANEL_TOP = 56;
@@ -117,7 +118,7 @@ export const PinPickerPanel: React.FC<{
         position: 'absolute',
         top: box ? box.top : PIN_PANEL_TOP,
         right: 8,
-        zIndex: 25,
+        zIndex: PIN_PANEL_Z,
         width: 290,
         maxWidth: 'calc(100% - 16px)',
         maxHeight: box ? box.maxHeight : undefined,

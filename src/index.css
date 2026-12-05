@@ -977,7 +977,7 @@ button {
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 25;
+  /* z-index comes from CANVAS_BAR_Z in src/canvas/overlayZ.ts, next to the pin panel's, so the two cannot drift apart. */
   display: flex;
   align-items: center;
   gap: 6px;

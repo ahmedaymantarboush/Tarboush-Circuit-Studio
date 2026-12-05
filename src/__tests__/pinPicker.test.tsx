@@ -1,12 +1,15 @@
 // The pin dots are 18px (12px on a breadboard, 6 screen px at 50% zoom), under the 24 by 24 CSS px target of WCAG 2.2
 // SC 2.5.8 and too close for its spacing exception. The pin picker list is the equivalent control: one button per pin, 28px tall,
 // Tab reachable, and it drives the same wiring path as clicking a dot. Ledger row: pin-hit-area-target-size.
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CircuitCanvas } from '../components/CircuitCanvas';
 import { PIN_PANEL_GAP, PIN_PANEL_MIN, PIN_PANEL_TOP, pinPanelBox } from '../components/PinPickerPanel';
+import { CANVAS_BAR_Z, PIN_PANEL_Z } from '../canvas/overlayZ';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -235,5 +238,26 @@ describe('the pin list leaves room for the floating bar', () => {
         }
       }
     }
+  });
+});
+
+describe('the pin list paints above the floating bar', () => {
+  // jsdom has no paint order, so the ordering is asserted on the one pair of numbers both components read. Two components each holding
+  // their own 25 is exactly how the bar came to swallow every row below its top edge.
+  it('the panel is strictly above the bar, and both read the shared constants', () => {
+    const { host } = mount();
+    const panel = openPicker(host);
+    const bar = host.querySelector('.canvas-floating-bar') as HTMLElement;
+    expect(panel.style.zIndex).toBe(String(PIN_PANEL_Z));
+    expect(bar.style.zIndex).toBe(String(CANVAS_BAR_Z));
+    expect(Number(panel.style.zIndex)).toBeGreaterThan(Number(bar.style.zIndex));
+    expect(PIN_PANEL_Z).toBeGreaterThan(CANVAS_BAR_Z);
+  });
+
+  it('the stylesheet no longer sets a z-index for the bar, so there is only one value', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+    const at = css.indexOf('.canvas-floating-bar {');
+    const block = css.slice(at, at + 400);
+    expect(block).not.toMatch(/z-index:/);
   });
 });

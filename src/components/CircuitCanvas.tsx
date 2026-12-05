@@ -5,6 +5,7 @@ import { BreadboardArt } from './BreadboardArt';
 import { BoardOverlapNotice } from './BoardOverlapNotice';
 import { boardWidthOverlaps } from './boardOverlap';
 import { pinLabelStyle } from '../canvas/pinLabel';
+import { CANVAS_BAR_Z } from '../canvas/overlayZ';
 import { boardCardWidth } from '../canvas/boardWidth';
 import { insertWaypoint, removeWaypoint, snapPoint, wireHandles, wirePathD, type Pt } from '../canvas/wireRoute';
 import { legacyPinLocal, localToWorld } from '../parts/partSchema';
@@ -1231,7 +1232,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       </div>
 
       {/* Bottom-Center Floating Canvas Toolbar (compact on phones, full on tablet/desktop) */}
-      <div className="canvas-floating-bar" ref={barRef}>
+      <div className="canvas-floating-bar" ref={barRef} style={{ zIndex: CANVAS_BAR_Z }}>
         {onOpenPicker && (
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title={t('cvPartTip')}>
             <Plus size={12} /> {!isMobile && t('cvPart')}
