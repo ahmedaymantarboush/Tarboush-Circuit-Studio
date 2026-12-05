@@ -72,8 +72,10 @@ describe('describeLatency (shared wording)', () => {
   it('names the level, keeps the generic-model label and never claims zero latency', () => {
     expect(describeLatency({ lagMs: 0, droppedMs: 0, droppedShare: 0, rtf: 3 })).toMatchObject({ level: 'ok', label: 'generic-model' });
     expect(describeLatency({ lagMs: 0, droppedMs: 0, droppedShare: 0, rtf: 3 }).text).toMatch(/20 ms of simulated time/);
-    expect(describeLatency({ lagMs: 40, droppedMs: 0, droppedShare: 0, rtf: 0.8 })).toMatchObject({ level: 'lagging' });
-    expect(describeLatency({ lagMs: 40, droppedMs: 0, droppedShare: 0, rtf: 0.8 }).text).toMatch(/40 ms/);
+    expect(describeLatency({ lagMs: 60, droppedMs: 0, droppedShare: 0, rtf: 0.8 })).toMatchObject({ level: 'lagging' });
+    expect(describeLatency({ lagMs: 60, droppedMs: 0, droppedShare: 0, rtf: 0.8 }).text).toMatch(/60 ms/);
+    // The old rtf < 1 rule is gone: the worker's compute rate says nothing about whether the board kept up.
+    expect(describeLatency({ lagMs: 40, droppedMs: 0, droppedShare: 0, rtf: 0.8 })).toMatchObject({ level: 'ok' });
     expect(describeLatency({ lagMs: 10, droppedMs: 300, droppedShare: 0.3, rtf: 0.3 })).toMatchObject({ level: 'dropping' });
     expect(describeLatency({ lagMs: 10, droppedMs: 300, droppedShare: 0.3, rtf: 0.3 }).text).toMatch(/300 ms/);
   });

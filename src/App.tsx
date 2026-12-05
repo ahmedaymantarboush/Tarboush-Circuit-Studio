@@ -6,6 +6,7 @@ import { SpeedMeter } from './simulation/simSpeed';
 import { AppliedClock } from './simulation/pacing/applied';
 import { paceFrame } from './simulation/pacing/frame';
 import { FrameGovernor } from './simulation/pacing/governor';
+import type { PacingSnapshot } from './simulation/pacing/verdict';
 import { FolderTreePanel } from './components/FolderTreePanel';
 import { RadioPanel, type RadioSource } from './components/RadioPanel';
 import { RadioHub } from './services/radioHub';
@@ -339,6 +340,7 @@ export function App() {
   const [isRunning, setIsRunning] = useState(false);
   const [simSpeed, setSimSpeed] = useState(1);
   const [achievedSpeed, setAchievedSpeed] = useState<number | null>(null);
+  const [pacingSnapshot, setPacingSnapshot] = useState<PacingSnapshot | null>(null);
   const speedMeterRef = useRef(new SpeedMeter());
   // Frame pacing: the governor keeps the time a frame could not advance, the applied clock reads what each
   // board actually ran, and paceFrame is the one place that feeds the meter (see src/simulation/pacing/frame.ts).
@@ -568,6 +570,9 @@ export function App() {
       frameGovernorRef.current.reset();
       appliedClockRef.current.reset();
       setAchievedSpeed(null);
+      setPacingSnapshot(null);
+      // Paused boards have no pin timing: say so in the monitor too instead of leaving the last running verdict up.
+      engineRef.current?.setPacing({ running: false });
       return;
     }
     let rafId = 0;
@@ -590,11 +595,13 @@ export function App() {
           elapsedMs: elapsed,
           step: (d) => engine.step(d),
           now: () => performance.now(),
+          publishPacing: (snap) => engine.setPacing(snap),
         });
         const dt = frame.simMs;
         if (now - lastReadout >= 250) {
           lastReadout = now;
           setAchievedSpeed(speedMeterRef.current.value());
+          setPacingSnapshot(frame.pacing);
         }
         const tel = engine.getTelemetry();
         const scopes = engine.getScopeSamples();
@@ -1354,6 +1361,7 @@ export function App() {
             }}
             onChangeSpeed={setSimSpeed}
             achievedSpeed={achievedSpeed}
+            pacing={pacingSnapshot}
             onChangeViewMode={setViewMode}
             onToggleExplorer={() => setExplorerOpen((v) => !v)}
             onToggleBottomDock={() => setBottomDockOpen((v) => !v)}

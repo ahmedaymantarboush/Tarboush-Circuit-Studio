@@ -7,6 +7,7 @@
 import { SpeedMeter } from '../simSpeed';
 import { AppliedClock } from './applied';
 import { FrameGovernor, type GovernedFrame } from './governor';
+import type { PacingSnapshot } from './verdict';
 
 export interface FramePacingParts {
   /** The readout's rolling meter; it is fed here, never by the caller. */
@@ -27,10 +28,17 @@ export interface FramePacingParts {
   now: () => number;
   frameBudgetMs?: number;
   maxElapsedMs?: number;
+  /**
+   * Receives the frame's one pacing snapshot. App hands it to the boards, so a board's monitor panel judges the same
+   * numbers the toolbar does; the same object is on the return value for the toolbar.
+   */
+  publishPacing?: (snapshot: PacingSnapshot) => void;
 }
 
 export interface PacedFrame extends GovernedFrame {
-  /** Simulated ms the boards actually applied this frame: what the meter was given. */
+  /** What both surfaces judge: the toolbar and every board's monitor panel. Windowed, measured, one object. */
+  pacing: PacingSnapshot;
+  /** Simulated ms the worst board applied this frame: what the meter was given as the frame's figure. */
   appliedMs: number;
 }
 
@@ -44,7 +52,7 @@ export interface PacedFrame extends GovernedFrame {
  * the ask. Removing that fallback distinction is the mutation the tests below are built to catch.
  */
 export function paceFrame(o: FramePacingParts): PacedFrame {
-  const pacing = o.applied.sampleBoards(o.boardIds, o.readBoardPacing);
+  const sampled = o.applied.sampleBoards(o.boardIds, o.readBoardPacing);
   const frame = o.governor.frame({
     speed: o.speed,
     elapsedMs: o.elapsedMs,
@@ -53,7 +61,23 @@ export function paceFrame(o: FramePacingParts): PacedFrame {
     frameBudgetMs: o.frameBudgetMs,
     maxElapsedMs: o.maxElapsedMs,
   });
-  const appliedMs = pacing.measured && !pacing.baseline ? pacing.appliedMs : frame.simMs;
-  o.meter.record(frame.simMs, Math.max(o.elapsedMs, frame.wallMs), appliedMs);
-  return { ...frame, appliedMs };
+  // One applied figure per board, never their sum: boards share the clock, so two that each ran half their time ran at 0.5x.
+  // A board with no counters (synchronous) or no delta yet (first frame, restart) applied exactly what it was asked for.
+  const byBoard: Record<string, number> = {};
+  for (const b of sampled.boards) byBoard[b.id] = b.measured && !b.baseline ? b.appliedMs : frame.simMs;
+  o.meter.recordBoards(frame.simMs, Math.max(o.elapsedMs, frame.wallMs), byBoard);
+  const appliedMs = Object.keys(byBoard).length > 0 ? Math.min(...Object.values(byBoard)) : frame.simMs;
+  // Windowed like the rate (the meter's 2 s), so a stall that was repaid stops reading as a fault; the runner's own
+  // dropped share is cumulative since the worker started and would keep a recovered board "falling behind" for minutes.
+  const share = o.meter.appliedShare();
+  const snapshot: PacingSnapshot = {
+    running: true,
+    target: o.speed,
+    applied: o.meter.value(),
+    shareBasis: 'recent',
+    droppedShare: share === null ? null : Math.min(1, Math.max(0, 1 - share)),
+    lagMs: sampled.measured ? sampled.lagMs : null,
+  };
+  o.publishPacing?.(snapshot);
+  return { ...frame, appliedMs, pacing: snapshot };
 }

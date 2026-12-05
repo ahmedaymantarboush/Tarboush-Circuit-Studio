@@ -70,4 +70,19 @@ describe('paceFrame', () => {
     // 20 ms of simulated time in 40 wall ms: the readout must not claim 1x.
     expect(p.meter.value()!).toBeLessThan(0.6);
   });
+
+  it('publishes the one snapshot it returns: windowed rate, windowed dropped share, worst pin lag', () => {
+    const counters = { requestedMs: 100, emulatedMs: 80, droppedMs: 20, lagMs: 70 };
+    const p = parts(() => counters);
+    const r = fastRig();
+    const seen: unknown[] = [];
+    paceFrame({ ...p, speed: 1, elapsedMs: 16, step: r.step, now: r.now, publishPacing: (s) => seen.push(s) });
+    counters.requestedMs += 16; counters.emulatedMs += 8; counters.droppedMs += 8;
+    const f = paceFrame({ ...p, speed: 1, elapsedMs: 16, step: r.step, now: r.now, publishPacing: (s) => seen.push(s) });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe(f.pacing);
+    expect(f.pacing).toMatchObject({ running: true, target: 1, lagMs: 70 });
+    expect(f.pacing.applied).toBeCloseTo(p.meter.value() as number, 9);
+    expect(f.pacing.droppedShare).toBeCloseTo(1 - (p.meter.appliedShare() as number), 9);
+  });
 });

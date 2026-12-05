@@ -61,16 +61,8 @@ export function formatSpeed(x: number): string {
   return `${Number(x.toPrecision(2))}x`;
 }
 
-/** `say` turns a message key into text so the UI can show it in its language; without it the English wording is used. */
-export type SpeedSay = (key: 'spPaused' | 'spStarting' | 'spRunning' | 'spRunningMax' | 'spRunningTarget' | 'spLimit' | 'spAhead', ...v: string[]) => string;
-const EN_SAY: SpeedSay = (k, ...v) => ({ spPaused: 'paused', spStarting: 'starting', spRunning: `running ${v[0]}`, spRunningMax: `running ${v[0]} (max)`, spRunningTarget: `running ${v[0]} (target ${v[1]}, ${v[2]})`, spLimit: 'machine limit', spAhead: 'ahead of target' })[k];
-export function describeSpeed(o: { running: boolean; target: number; achieved: number | null }, say: SpeedSay = EN_SAY): string {
-  if (!o.running) return say('spPaused');
-  if (o.achieved === null) return say('spStarting');
-  if (o.target === MAX_SPEED) return say('spRunningMax', formatSpeed(o.achieved));
-  if (Math.abs(o.achieved / o.target - 1) <= 0.1) return say('spRunning', formatSpeed(o.achieved));
-  return say('spRunningTarget', formatSpeed(o.achieved), formatSpeed(o.target), say(o.achieved < o.target ? 'spLimit' : 'spAhead'));
-}
+// describeSpeed lived here with its own 10 percent threshold. The toolbar's wording now comes from describePacing
+// (pacing/verdict.ts), the same state the monitor panel uses, so there is one rule and it is not in this file.
 
 export interface FrameResult {
   /** Simulated milliseconds actually advanced this frame. */
@@ -142,7 +134,9 @@ export function advanceFrame(o: {
  * A frame that asks for 16.7 ms and applies 13 is a board running at 0.8x, and the readout must say 0.8x.
  */
 export class SpeedMeter {
-  private frames: Array<{ sim: number; applied: number; wall: number }> = [];
+  private frames: Array<{ sim: number; applied: number; wall: number; boards?: Record<string, number> }> = [];
+  /** Per-board applied ms over the window, when frames were recorded with recordBoards. */
+  private sumBoards: Record<string, number> = {};
   private sumSim = 0;
   private sumApplied = 0;
   private sumWall = 0;
@@ -156,23 +150,45 @@ export class SpeedMeter {
   constructor(private windowMs = 2000) {}
   /** @param appliedMs simulated ms the boards applied this frame; omit it on a synchronous engine, where the ask is the truth. */
   record(simMs: number, wallMs: number, appliedMs: number = simMs): void {
+    this.push(simMs, wallMs, appliedMs);
+  }
+  /**
+   * One frame with one applied figure PER BOARD. Boards run side by side on the same clock, so their applied times are
+   * not added: two boards that each ran half their time ran at 0.5x, not 1x. The readout then speaks for the worst
+   * board (a healthy board must not hide a starving one). Pass every board, every frame.
+   */
+  recordBoards(simMs: number, wallMs: number, appliedByBoard: Record<string, number>): void {
+    const ids = Object.keys(appliedByBoard);
+    if (ids.length === 0) return this.push(simMs, wallMs, simMs);
+    const clean: Record<string, number> = {};
+    for (const id of ids) clean[id] = Number.isFinite(appliedByBoard[id]) ? Math.max(0, appliedByBoard[id]) : Math.max(0, Number.isFinite(simMs) ? simMs : 0);
+    this.push(simMs, wallMs, Math.min(...ids.map((id) => clean[id])), clean);
+  }
+  private push(simMs: number, wallMs: number, appliedMs: number, boards?: Record<string, number>): void {
     if (!(wallMs > 0)) return;
     const applied = Number.isFinite(appliedMs) ? Math.max(0, appliedMs) : Math.max(0, simMs);
     const sim = Number.isFinite(simMs) ? Math.max(0, simMs) : 0;
-    this.frames.push({ sim, applied, wall: wallMs });
+    this.frames.push({ sim, applied, wall: wallMs, boards });
     this.sumSim += sim;
     this.sumApplied += applied;
     this.sumWall += wallMs;
+    if (boards) for (const id of Object.keys(boards)) this.sumBoards[id] = (this.sumBoards[id] ?? 0) + boards[id];
     while (this.frames.length > 1 && this.sumWall - this.frames[0].wall >= this.windowMs) {
       const f = this.frames.shift()!;
       this.sumSim -= f.sim;
       this.sumApplied -= f.applied;
       this.sumWall -= f.wall;
+      if (f.boards) for (const id of Object.keys(f.boards)) this.sumBoards[id] -= f.boards[id];
     }
   }
-  /** Applied simulated ms per wall ms: the rate the board actually ran at. */
+  /** The least applied ms over the window among recorded boards, or the single-figure sum when no frame had boards. */
+  private worstApplied(): number {
+    const ids = Object.keys(this.sumBoards);
+    return ids.length > 0 ? Math.max(0, Math.min(...ids.map((id) => this.sumBoards[id]))) : Math.max(0, this.sumApplied);
+  }
+  /** Applied simulated ms per wall ms: the rate the board actually ran at (the worst board's, with several). */
   value(): number | null {
-    return this.sumWall > 0 ? Math.max(0, this.sumApplied) / this.sumWall : null;
+    return this.sumWall > 0 ? this.worstApplied() / this.sumWall : null;
   }
   /** Requested simulated ms per wall ms: what the app asked for, which overstates the rate when a board drops time. */
   requested(): number | null {
@@ -180,12 +196,13 @@ export class SpeedMeter {
   }
   /** Applied share of what was requested over the window (1 = everything ran, 0.8 = a fifth was dropped). */
   appliedShare(): number | null {
-    return this.sumSim > 0 ? Math.max(0, this.sumApplied) / this.sumSim : null;
+    return this.sumSim > 0 ? this.worstApplied() / this.sumSim : null;
   }
   reset(): void {
     this.frames = [];
     this.sumSim = 0;
     this.sumApplied = 0;
+    this.sumBoards = {};
     this.sumWall = 0;
   }
 }
