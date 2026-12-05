@@ -7232,7 +7232,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // without this branch the bytes would fall through to Number(...) and give a quiet NaN
     const bytesL = l instanceof PyBytes, bytesR = r instanceof PyBytes;
     if ((bytesL || bytesR) && this.languageMode === 'micropython') {
-      if (bytesL && bytesR && op === '+') return { v: new PyBytes((l as PyBytes).data + (r as PyBytes).data) };
+      if (bytesL && bytesR && op === '+') {
+        // the cap the repeat already has: without it four doublings of a 9999-byte value build 159984 bytes in one step
+        const a = (l as PyBytes).data, b = (r as PyBytes).data;
+        if (a.length + b.length > MAX_PY_LIST) return { v: this.libcFail('bytes concat', `the bytes would be longer than ${MAX_PY_LIST} bytes, which the simulator does not hold; an empty bytes was returned`, new PyBytes('')) };
+        return { v: new PyBytes(a + b) };
+      }
       if (((bytesL && typeof r === 'number') || (bytesR && typeof l === 'number')) && op === '*') {
         const src = (bytesL ? l : r) as PyBytes;
         const count = (bytesL ? r : l) as number;
@@ -7429,6 +7434,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === '__listrep') {
         return this.repeatList(args[0] as any[], Number(args[1]));
       }
+      if (name === 'abs' && args[0] instanceof PyBytes) return this.pyBytesOp('abs');
+      // min and max of a bytes value are its smallest and largest byte, as python gives (min(b"ab") is 97); anything else with a bytes
+      // operand is a TypeError, and without these two lines the operand went through Number() and printed NaN
+      if ((name === 'max' || name === 'min') && args.length === 1 && args[0] instanceof PyBytes) {
+        const d = (args[0] as PyBytes).data;
+        if (!d.length) return this.libcFail(name, `${name}() of empty bytes is a ValueError in MicroPython; 0 was returned`, 0);
+        let best = d.charCodeAt(0);
+        for (const ch of d) { const c = ch.charCodeAt(0); if (name === 'max' ? c > best : c < best) best = c; }
+        return best;
+      }
+      if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.pyBytesOp(name);
       if ((name === 'max' || name === 'min') && ((args.length === 1 && isPyList(args[0])) || args.length >= 2)) {
         const items: any[] = args.length === 1 ? args[0] : args;
         if (items.length && items.some((e: any) => typeof e === 'boolean') && items.every((e: any) => typeof e === 'boolean' || typeof e === 'number')) { // Python keeps the operand itself (max(True, False) is True) and the first of equal ones
@@ -7511,6 +7527,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === '__in') {
         const [x, c] = args;
+        if (c instanceof PyBytes) {
+          if (x instanceof PyBytes) return this.pyb(c.data.includes(x.data));
+          if (typeof x === 'number' && Number.isInteger(x)) return this.pyb(c.data.includes(String.fromCharCode(x & 0xff)));
+          return this.pyErr('TypeError', 'a bytes value takes a number or bytes on the left of in (TypeError in MicroPython)');
+        }
         if (typeof c === 'string' || c instanceof CChar) {
           if (x instanceof PyBytes) return this.pyErr('TypeError', 'a bytes value cannot be searched in text (TypeError in MicroPython)');
           if (typeof x === 'number' || typeof x === 'boolean') return this.pyErr('TypeError', "'in <string>' requires string as left operand, not " + (typeof x === 'boolean' ? 'bool' : Number.isInteger(x) ? 'int' : 'float'));
@@ -8408,7 +8429,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const n = (i: number) => Number(args[i] ?? 0);
     switch (name) {
       // ---- math ----
-      case 'abs': return Math.abs(n(0));
+      case 'abs': if (n(0) instanceof PyBytes) return this.pyBytesOp('abs'); return Math.abs(n(0));
       case 'min': return args.length > 2 ? Math.min(...args.map((_, i) => n(i))) : Math.min(n(0), n(1)); // Python min(a, b, c, ...) takes every argument; the Arduino macro takes two
       case 'max': return args.length > 2 ? Math.max(...args.map((_, i) => n(i))) : Math.max(n(0), n(1));
       case 'sq': return n(0) * n(0);
