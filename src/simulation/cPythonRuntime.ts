@@ -614,6 +614,9 @@ const BOSCH_ENUMS: Record<string, Record<string, number>> = {
   Adafruit_BME280: { ...BOSCH_COMMON, STANDBY_MS_0_5: 0, STANDBY_MS_62_5: 1, STANDBY_MS_125: 2, STANDBY_MS_250: 3, STANDBY_MS_500: 4, STANDBY_MS_1000: 5, STANDBY_MS_10: 6, STANDBY_MS_20: 7 },
 };
 
+// The prefixes a MicroPython string literal can carry. The tokenizer skips one of these when a quote follows it, so the prefix
+// is part of the literal instead of a name.
+const PY_STRING_PREFIXES = new Set(['b', 'B', 'r', 'R', 'u', 'U', 'rb', 'rB', 'Rb', 'RB', 'br', 'bR', 'Br', 'BR']);
 function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -683,6 +686,9 @@ function tokenizeC(code: string): Token[] {
     if (/[A-Za-z_]/.test(ch)) {
       let id = '';
       while (i < code.length && /[A-Za-z0-9_]/.test(code[i])) id += code[i++];
+      // A string prefix belongs to the literal that follows it, so it is not a name: b"ab" is one literal, and reading the b as a
+      // name printed 0 and said "b is not defined". f-strings are expanded before this tokenizer runs, so f is not in the set.
+      if (PY_STRING_PREFIXES.has(id) && (code[i] === '"' || code[i] === "'")) continue;
       tokens.push({ type: 'id', value: id, line });
       continue;
     }
