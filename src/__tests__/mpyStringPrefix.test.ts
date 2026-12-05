@@ -82,8 +82,8 @@ const LOUD_PREFIXED: Array<[string, string, RegExp]> = [
 ];
 const QUIET_PREFIXED: Array<[string, string]> = [
   ['plain_string_escape_is_unchanged', 'print("a\\tb")'],
-  // a plain string does not decode \xNN either: len("a\x41") is 4 where python says 2. That is pre-existing and has its own row,
-  // so this test only pins that the new notice does not fire for it.
+  // a plain string decodes its escapes through the same path, so len("a\x41") is 2 here, as python says. This case only pins
+  // that the prefixed-literal notice does not fire for a plain string.
   ['plain_string_hex_is_unchanged', 'print(len("a\\x41"))'],
   ['unicode_prefix_is_text', 'print(u"a\\tb")'],
   // quiet on purpose, and not right: python prints b'ab' here. The bytes-as-text divergence is a ledger row, not a notice.
