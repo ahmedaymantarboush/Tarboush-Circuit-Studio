@@ -2005,9 +2005,12 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
  * the shortest round-trip digits, in fixed form while the decimal exponent of the leading digit is -4..15, otherwise in exponent form with an
  * explicit sign and at least two exponent digits. So 1e-05 and 1.5e-07, not 0.00001 and 1.5e-7; 1e+20, not 100000000000000000000; and 1e+100
  * for the three-digit case. JS gives the same shortest digits, so only the placement and the exponent text are rebuilt here.
+ * A float also carries a trailing ".0" whenever the text comes out fixed form with no fractional digits (3.0, 1000000000000000.0), which
+ * MicroPython adds in mp_print_float after formatting (py/mpprint.c:385, flag PF_FLAG_ALWAYS_DECIMAL set by float_print in py/objfloat.c:113),
+ * and never in exponent form (1e+20). Negative zero keeps its sign, as the board prints -0.0.
  */
 const mpyFloatText = (n: number): string => {
-  const neg = n < 0;
+  const neg = n < 0 || Object.is(n, -0);
   const s = String(Math.abs(n));
   const em = /^(\d)(?:\.(\d+))?e([+-])(\d+)$/.exec(s);
   let digits: string;
@@ -2028,6 +2031,9 @@ const mpyFloatText = (n: number): string => {
   } else {
     body = (digits.length > 1 ? `${digits[0]}.${digits.slice(1)}` : digits) + 'e' + (e < 0 ? '-' : '+') + String(Math.abs(e)).padStart(2, '0');
   }
+  // The ".0" is appended after formatting and only when the text has no '.' and no 'e' (py/mpprint.c:385 at v1.30.0-preview); inf and nan
+  // never reach here because mpyNumText spells them first, which is the third test in that C condition.
+  if (!body.includes('.') && !body.includes('e')) body += '.0';
   return (neg ? '-' : '') + body;
 };
 
@@ -6547,7 +6553,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
         if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp', 'floor', 'ceil', 'trunc', 'fmod', 'cbrt', 'atan', 'asin', 'acos', 'sinh', 'cosh', 'tanh', 'fmax', 'fmin', 'hypot', 'exp2', 'log2', 'radians', 'degrees'].includes(n)) return true;
         // Arduino's max/min/abs/constrain macros keep the type of their arguments; round() is a macro that returns a long, so it is not here
-        if ((n === 'round' || n === 'roundf') && (/^esp-/.test(this.boardDef.family) || /^(rp2040|rp2350|xiao-rp2040|badger-2350|feather-rp2040|thing-plus-rp2040)/.test(this.boardDef.kind))) return true; // arduino-pico cores/rp2040/Arduino.h line 56-58: `using std::round` unless __riscv (the Pico 2 builds as ARM by default; its optional RISC-V build is not modelled) // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
+        if (this.languageMode !== 'micropython' && (n === 'round' || n === 'roundf') && (/^esp-/.test(this.boardDef.family) || /^(rp2040|rp2350|xiao-rp2040|badger-2350|feather-rp2040|thing-plus-rp2040)/.test(this.boardDef.kind))) return true; // arduino-pico cores/rp2040/Arduino.h line 56-58: `using std::round` unless __riscv (the Pico 2 builds as ARM by default; its optional RISC-V build is not modelled) // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
         if (['max', 'min', 'abs', 'constrain'].includes(n)) return e.args.some((a) => this.isFloatExpr(a, scope));
         return this.userRetTy(n, e.args, scope) === 'f';
       }
