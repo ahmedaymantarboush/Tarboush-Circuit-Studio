@@ -170,14 +170,19 @@ describe('a path the guard cannot resolve is refused, not compared as a string',
     } finally { fs.rmSync(base, { recursive: true, force: true }); }
   });
 
-  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('refuses a path below an unreadable parent (EACCES)', () => {
+  it('refuses a path below an unreadable parent (EACCES), or resolves through it where the OS does not enforce the mode', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dumpdir-acc-'));
     const locked = path.join(base, 'locked');
+    const readable = () => { try { fs.readdirSync(locked); return true; } catch { return false; } };
     try {
       const checkout = path.join(base, 'checkout'); fs.mkdirSync(checkout);
       fs.mkdirSync(path.join(locked, 'inner'), { recursive: true });
       fs.chmodSync(locked, 0o000);
-      expect(() => dumpDirOutside(checkout, path.join(locked, 'inner', 'dumps'))).toThrow(/cannot be checked.*EACCES/);
+      // root and Windows do not enforce 0o000, so a probe decides which of the two true behaviours this machine has, rather than the
+      // test not running: an unreadable parent is refused, and a parent the process can still read is resolved through as usual.
+      const target = path.join(locked, 'inner', 'dumps');
+      if (readable()) expect(dumpDirOutside(checkout, target).endsWith(path.join('locked', 'inner', 'dumps'))).toBe(true);
+      else expect(() => dumpDirOutside(checkout, target)).toThrow(/cannot be checked.*EACCES/);
     } finally { fs.chmodSync(locked, 0o700); fs.rmSync(base, { recursive: true, force: true }); }
   });
 });
