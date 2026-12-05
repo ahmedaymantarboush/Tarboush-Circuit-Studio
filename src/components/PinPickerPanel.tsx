@@ -10,6 +10,19 @@ import { X } from 'lucide-react';
 import type { PinDef } from '../types/circuit';
 import { isAr } from '../services/uiLang';
 
+/** The panel's own top offset inside the canvas, and the clearance it must leave above the floating bar. */
+export const PIN_PANEL_TOP = 56;
+export const PIN_PANEL_GAP = 12;
+
+/**
+ * The tallest the panel may be, from where the bar actually is. The panel starts PIN_PANEL_TOP down from the canvas top and its bottom
+ * has to stay PIN_PANEL_GAP above the bar's top edge, so the last row is never under the bar at any width or pointer type. The bar is
+ * measured, not assumed: it changes height with touch targets and with the number of rows it wraps to.
+ */
+export function pinPanelMaxHeight(containerTop: number, barTop: number): number {
+  return Math.max(0, Math.floor(barTop - containerTop - PIN_PANEL_TOP - PIN_PANEL_GAP));
+}
+
 /** The button label for the canvas bar, from the same table as the panel. */
 export const pinPickerLabel = (lang?: string): string => (lang === 'MSA' ? MSA : isAr(lang) ? AR : EN).title;
 export const pinPickerHint = (lang?: string): string => (lang === 'MSA' ? MSA : isAr(lang) ? AR : EN).hint;
@@ -51,7 +64,9 @@ export const PinPickerPanel: React.FC<{
   voltages?: Record<string, number>;
   onPick: (nodeId: string, pin: PinDef) => void;
   onClose: () => void;
-}> = ({ nodes, lang, wiringFrom, voltages, onPick, onClose }) => {
+  /** The measured limit from pinPanelMaxHeight; null before the canvas has a layout to measure. */
+  maxHeight?: number | null;
+}> = ({ nodes, lang, wiringFrom, voltages, onPick, onClose, maxHeight }) => {
   const [q, setQ] = useState('');
   const ar = isAr(lang);
   const set = lang === 'MSA' ? MSA : ar ? AR : EN;
@@ -80,11 +95,12 @@ export const PinPickerPanel: React.FC<{
       dir={ar ? 'rtl' : 'ltr'}
       style={{
         position: 'absolute',
-        top: 56,
+        top: PIN_PANEL_TOP,
         right: 8,
         zIndex: 25,
         width: 290,
         maxWidth: 'calc(100% - 16px)',
+        maxHeight: maxHeight ?? undefined,
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
@@ -96,21 +112,21 @@ export const PinPickerPanel: React.FC<{
         pointerEvents: 'auto',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
         <b style={{ fontSize: 12.5, flex: 1 }}>{set.title}</b>
         <button className="btn btn-sm" style={{ minHeight: 28, minWidth: 28 }} onClick={onClose} title={set.close} aria-label={set.close}>
           <X size={13} />
         </button>
       </div>
-      <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.35 }}>{set.hint}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.35, flexShrink: 0 }}>{set.hint}</div>
       {wiringFrom && (
-        <div className="chip chip-amber" style={{ fontSize: 11, padding: '4px 8px' }}>
+        <div className="chip chip-amber" style={{ fontSize: 11, padding: '4px 8px', flexShrink: 0 }}>
           {set.from.replace('{0}', txt(`${wiringFrom.nodeId}:${wiringFrom.pinId}`))}
         </div>
       )}
       <input
         className="input"
-        style={{ minHeight: 28, fontSize: 12 }}
+        style={{ minHeight: 28, fontSize: 12, flexShrink: 0 }}
         placeholder={set.filter}
         aria-label={set.filter}
         value={q}
