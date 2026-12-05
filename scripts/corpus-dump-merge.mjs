@@ -66,8 +66,10 @@ if (records.length < floor) {
   console.error(`refusing to write ${out}: ${records.length} cases is below the floor of ${floor}. A dump that covers part of the suite must not look like a complete one.`);
   process.exit(4);
 }
-if (requireClean && failed) {
-  console.error(`refusing to write ${out}: the run recorded ${failed} failed test${failed === 1 ? '' : 's'}. A failing run is not a baseline; fix the failures or drop --require-clean and do not call the result a baseline.`);
+if (requireClean && failed !== 0) {
+  console.error(failed === null
+    ? `refusing to write ${out}: vitest.json in ${dir} does not record numFailedTests, so this dump cannot show that the run was clean. A missing count is not a clean run.`
+    : `refusing to write ${out}: the run recorded ${failed} failed test${failed === 1 ? '' : 's'}. A failing run is not a baseline; fix the failures or drop --require-clean and do not call the result a baseline.`);
   process.exit(4);
 }
 const body = records.map((r) => JSON.stringify(r));
