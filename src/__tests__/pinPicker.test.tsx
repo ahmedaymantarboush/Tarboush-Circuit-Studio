@@ -5,6 +5,8 @@ import React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { CircuitCanvas } from '../components/CircuitCanvas';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
@@ -127,5 +129,18 @@ describe('pin picker list: the equivalent control for the small pin dots', () =>
     const panel = openPicker(host);
     expect(panel.getAttribute('dir')).toBe('ltr');
     expect(panel.textContent).toContain('Every pin as a list');
+  });
+});
+
+describe('the pin list leaves room for the floating bar', () => {
+  // jsdom has no layout: this checks the contract (a class that CSS sizes, no inline height that would beat it).
+  // The 375px screenshots are the proof that the last rows are clear of the bar.
+  it('the panel is sized by .pin-picker-panel, with a taller reserve on phones, and has no inline max-height', () => {
+    const panel = openPicker(mount().host);
+    expect(panel.className).toContain('pin-picker-panel');
+    expect(panel.style.maxHeight).toBe('');
+    const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+    expect(css).toMatch(/\.pin-picker-panel \{\s*max-height: calc\(100% - 96px\);/);
+    expect(css).toMatch(/@media \(max-width: 768px\) \{\s*\.pin-picker-panel \{\s*max-height: calc\(100% - 160px\);/);
   });
 });
