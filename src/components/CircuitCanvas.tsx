@@ -245,11 +245,13 @@ export const CircuitCanvas: React.FC<Props> = ({
     if (!root || !bar) return;
     const rootRect = root.getBoundingClientRect();
     const barRect = bar.getBoundingClientRect();
-    if (!barRect.height || barRect.top <= rootRect.top) {
+    // No layout at all (before mount, or a test without one): leave the panel unconstrained rather than inventing a box.
+    if (!rootRect.height && !rootRect.width) {
       setPinPanel(null);
       return;
     }
-    setPinPanel(pinPanelBox(rootRect.top, barRect.top));
+    // Every other case gets an answer from pinPanelBox, including a bar whose top is above the canvas top: it returns the whole canvas.
+    setPinPanel(pinPanelBox(rootRect.top, rootRect.bottom, barRect.top));
   }, []);
   useLayoutEffect(() => {
     if (!pinPickerOpen) {
@@ -1211,7 +1213,7 @@ export const CircuitCanvas: React.FC<Props> = ({
       </div>
 
       {/* Pin picker: the equivalent control for the small pin dots (WCAG 2.2 SC 2.5.8) */}
-      {pinPickerOpen && (
+      {pinPickerOpen && (!pinPanel || pinPanel.maxHeight > 0) && (
         <PinPickerPanel
           nodes={pinNodes}
           lang={lang}

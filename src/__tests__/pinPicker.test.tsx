@@ -132,18 +132,18 @@ describe('pin picker list: the equivalent control for the small pin dots', () =>
 });
 
 describe('the pin list leaves room for the floating bar', () => {
-  // jsdom has no layout, so the bar's rect is mocked and the derivation is what gets checked: the panel's box is the measured space
-  // between the canvas top and the bar's top edge, not a stylesheet reserve that can drift from the bar.
+  // jsdom has no layout, so the canvas and bar rects are mocked and the derivation is what gets checked: the panel's box comes from
+  // the measured canvas and bar, not from a stylesheet reserve that can drift from either.
   const rect = (top: number, height: number, width = 375): DOMRect =>
     ({ top, bottom: top + height, left: 0, right: width, width, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
-  const measured = (viewport: number, barTop: number, barHeight: number) => {
+  const measured = (canvasHeight: number, barTop: number, barHeight: number) => {
     const { host } = mount();
     const panel = openPicker(host);
     const root = panel.parentElement as HTMLElement;
     const bar = host.querySelector('.canvas-floating-bar') as HTMLElement;
     expect(root).toBeTruthy();
     expect(bar).toBeTruthy();
-    root.getBoundingClientRect = () => rect(0, viewport);
+    root.getBoundingClientRect = () => rect(0, canvasHeight);
     bar.getBoundingClientRect = () => rect(barTop, barHeight);
     act(() => { window.dispatchEvent(new Event('resize')); });
     return { panel, root, bar };
@@ -177,7 +177,7 @@ describe('the pin list leaves room for the floating bar', () => {
     expect(panel.style.maxHeight).toBe('1020px');
   });
 
-  // Short viewports: the panel moves up to keep its floor, and the whole panel scrolls instead of painting rows over the bar.
+  // Short canvases: the panel moves up to keep its floor, and then takes the whole canvas rather than shrinking to a dead strip.
   it('375x200: the panel moves up to its floor and stays clear of the bar', () => {
     const { panel } = measured(200, 130, 58);
     expect(box(panel)).toEqual({ top: 22, maxHeight: PIN_PANEL_MIN });
@@ -192,11 +192,16 @@ describe('the pin list leaves room for the floating bar', () => {
     expect(panel.style.overflowY).toBe('auto');
   });
 
-  it('a viewport with no room for the floor takes the whole space above the bar and scrolls, never a negative height', () => {
+  it('under the floor the panel takes the whole canvas and paints over the bar, so a row stays clickable', () => {
     const { panel } = measured(120, 50, 58);
-    expect(box(panel).top).toBe(0);
-    expect(box(panel).maxHeight).toBe(38); // 50 - 0 - 12
-    expect(box(panel).maxHeight).toBeGreaterThan(0);
+    expect(box(panel)).toEqual({ top: 0, maxHeight: 120 });
+    expect(panel.style.overflowY).toBe('auto');
+    expect(box(panel).maxHeight).toBeGreaterThanOrEqual(28); // at least one row
+  });
+
+  it('a bar whose top is above the canvas top still gets a box, never an unconstrained one', () => {
+    const { panel } = measured(120, -10, 58);
+    expect(box(panel)).toEqual({ top: 0, maxHeight: 120 });
     expect(panel.style.overflowY).toBe('auto');
   });
 
@@ -206,19 +211,27 @@ describe('the pin list leaves room for the floating bar', () => {
     expect(panel.style.top).toBe('56px');
   });
 
-  it('the box keeps the panel above the bar for every viewport height, bar height and bottom offset', () => {
-    for (const viewport of [120, 200, 320, 375, 568, 667, 844, 1024, 1180]) {
+  it('a canvas with no height gets no box at all, so there is nothing to render', () => {
+    expect(pinPanelBox(0, 0, 100)).toEqual({ top: 0, maxHeight: 0 });
+    expect(pinPanelBox(0, -20, 100)).toEqual({ top: 0, maxHeight: 0 });
+  });
+
+  it('the box clears the bar when there is room and covers the canvas when there is not, at every size', () => {
+    for (const canvasHeight of [20, 60, 120, 200, 320, 375, 568, 667, 844, 1024, 1180]) {
       for (const barHeight of [32, 44, 58, 70, 120]) {
         for (const bottomGap of [6, 12, 24]) {
-          const barTop = viewport - bottomGap - barHeight;
-          const b = pinPanelBox(0, barTop);
+          const barTop = canvasHeight - bottomGap - barHeight;
+          const b = pinPanelBox(0, canvasHeight, barTop);
           const room = barTop - PIN_PANEL_GAP;
           expect(b.top).toBeGreaterThanOrEqual(0);
-          expect(b.maxHeight).toBeGreaterThanOrEqual(0);
-          expect(b.top + b.maxHeight).toBeLessThanOrEqual(Math.max(0, room) + 1);
-          if (room > 0) expect(b.maxHeight).toBeGreaterThan(0);
-          if (room >= PIN_PANEL_MIN) expect(b.maxHeight).toBeGreaterThanOrEqual(PIN_PANEL_MIN);
-          expect(b.top).toBeLessThanOrEqual(PIN_PANEL_TOP);
+          expect(b.maxHeight).toBeGreaterThan(0);
+          if (room >= PIN_PANEL_MIN) {
+            expect(b.top + b.maxHeight).toBeLessThanOrEqual(room + 1);
+            expect(b.maxHeight).toBeGreaterThanOrEqual(PIN_PANEL_MIN);
+            expect(b.top).toBeLessThanOrEqual(PIN_PANEL_TOP);
+          } else {
+            expect(b).toEqual({ top: 0, maxHeight: canvasHeight });
+          }
         }
       }
     }
