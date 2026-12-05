@@ -10,17 +10,31 @@ import { X } from 'lucide-react';
 import type { PinDef } from '../types/circuit';
 import { isAr } from '../services/uiLang';
 
-/** The panel's own top offset inside the canvas, and the clearance it must leave above the floating bar. */
+/** The panel's usual top offset inside the canvas, and the clearance it must leave above the floating bar. */
 export const PIN_PANEL_TOP = 56;
 export const PIN_PANEL_GAP = 12;
+/** Smallest panel worth showing: title, hint, filter and a row or two. Below this the panel scrolls as one column. */
+export const PIN_PANEL_MIN = 96;
+/** At or above this the filter stays put and only the list scrolls. */
+export const PIN_PANEL_COMFORT = 180;
 
 /**
- * The tallest the panel may be, from where the bar actually is. The panel starts PIN_PANEL_TOP down from the canvas top and its bottom
- * has to stay PIN_PANEL_GAP above the bar's top edge, so the last row is never under the bar at any width or pointer type. The bar is
- * measured, not assumed: it changes height with touch targets and with the number of rows it wraps to.
+ * Where the panel goes and how tall it may be, from where the bar actually is. The panel's bottom has to stay PIN_PANEL_GAP above the
+ * bar's top edge, so the last row is never under the bar at any width or pointer type; the bar is measured, not assumed, because it
+ * changes height with touch targets and with the number of rows it wraps to. On a viewport too short for the usual offset the panel
+ * moves up to keep its floor, and if even the floor does not fit it takes whatever room is above the bar and scrolls inside that,
+ * rather than growing over the bar.
  */
+export function pinPanelBox(containerTop: number, barTop: number): { top: number; maxHeight: number } {
+  const room = barTop - containerTop - PIN_PANEL_GAP;
+  if (!(room > 0)) return { top: 0, maxHeight: 0 };
+  const top = Math.max(0, Math.min(PIN_PANEL_TOP, room - PIN_PANEL_MIN));
+  return { top, maxHeight: Math.max(0, Math.floor(room - top)) };
+}
+
+/** The height alone, for callers that do not place the panel. */
 export function pinPanelMaxHeight(containerTop: number, barTop: number): number {
-  return Math.max(0, Math.floor(barTop - containerTop - PIN_PANEL_TOP - PIN_PANEL_GAP));
+  return pinPanelBox(containerTop, barTop).maxHeight;
 }
 
 /** The button label for the canvas bar, from the same table as the panel. */
@@ -64,9 +78,9 @@ export const PinPickerPanel: React.FC<{
   voltages?: Record<string, number>;
   onPick: (nodeId: string, pin: PinDef) => void;
   onClose: () => void;
-  /** The measured limit from pinPanelMaxHeight; null before the canvas has a layout to measure. */
-  maxHeight?: number | null;
-}> = ({ nodes, lang, wiringFrom, voltages, onPick, onClose, maxHeight }) => {
+  /** The measured box from pinPanelBox; null before the canvas has a layout to measure. */
+  box?: { top: number; maxHeight: number } | null;
+}> = ({ nodes, lang, wiringFrom, voltages, onPick, onClose, box }) => {
   const [q, setQ] = useState('');
   const ar = isAr(lang);
   const set = lang === 'MSA' ? MSA : ar ? AR : EN;
@@ -85,6 +99,7 @@ export const PinPickerPanel: React.FC<{
       .filter((n) => n.pins.length > 0);
   }, [nodes, q]);
   const total = nodes.reduce((a, n) => a + n.pins.length, 0);
+  const tight = box !== null && box !== undefined && box.maxHeight < PIN_PANEL_COMFORT;
 
   return (
     <div
@@ -95,16 +110,18 @@ export const PinPickerPanel: React.FC<{
       dir={ar ? 'rtl' : 'ltr'}
       style={{
         position: 'absolute',
-        top: PIN_PANEL_TOP,
+        top: box ? box.top : PIN_PANEL_TOP,
         right: 8,
         zIndex: 25,
         width: 290,
         maxWidth: 'calc(100% - 16px)',
-        maxHeight: maxHeight ?? undefined,
+        maxHeight: box ? box.maxHeight : undefined,
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
         padding: 8,
+        // Short of room for the usual layout, the panel scrolls as one column so no row can be painted over the bar.
+        overflowY: tight ? 'auto' : 'hidden',
         borderRadius: 10,
         border: '1px solid var(--border-bright)',
         background: 'color-mix(in srgb, var(--bg-panel) 97%, transparent)',
@@ -132,7 +149,7 @@ export const PinPickerPanel: React.FC<{
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
-      <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ overflowY: tight ? 'visible' : 'auto', display: 'flex', flexDirection: 'column', gap: 8, flexShrink: tight ? 0 : 1 }}>
         {total === 0 && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{set.empty}</div>}
         {total > 0 && groups.length === 0 && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{set.none}</div>}
         {groups.map((n) => (
