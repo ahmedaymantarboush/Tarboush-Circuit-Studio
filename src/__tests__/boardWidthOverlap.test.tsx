@@ -1,0 +1,128 @@
+// A project saved before the board pin labels went to 11px can have a part or another board under the wider card. This is the
+// fixture test the ledger row asks for: only items that were clear at the catalog width and are covered at boardCardWidth are
+// reported, the nudge moves them by the width difference, and a project that already overlapped gets no warning.
+import React from 'react';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
+import saved from './fixtures/saved-project-before-wider-board-cards.json';
+import { boardWidthOverlaps, partBox } from '../components/boardOverlap';
+import { CircuitCanvas } from '../components/CircuitCanvas';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { boardCardWidth } from '../canvas/boardWidth';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+afterEach(() => { document.body.innerHTML = ''; });
+
+const project = () => JSON.parse(JSON.stringify(saved)) as any;
+const F407 = getBoardDefinition('stm32f407-discovery', [], undefined);
+const DX = boardCardWidth(F407) - F407.width;
+
+describe('a saved project under the wider board cards', () => {
+  it('the fixture is a pre-widening layout: r1 was clear of the card at the catalog width and is under it now', () => {
+    expect(DX).toBe(112);
+    expect(40 + F407.width).toBe(254); // the old right edge of the f407 card
+    expect(40 + boardCardWidth(F407)).toBe(366); // the right edge after the labels widened
+    expect(258).toBeGreaterThan(254);
+    expect(258).toBeLessThan(366);
+  });
+
+  it('reports only what the wider card newly covers, with the width difference as dx', () => {
+    expect(boardWidthOverlaps(project())).toEqual([
+      { boardId: 'f407', itemId: 'r1', itemKind: 'part', dx: DX },
+      { boardId: 'f407', itemId: 'uno', itemKind: 'board', dx: DX },
+    ]);
+  });
+
+  it('nudging by dx puts every reported item back where it sat relative to the card', () => {
+    const p = project();
+    for (const o of boardWidthOverlaps(p)) {
+      if (o.itemKind === 'part') p.components.find((c: any) => c.id === o.itemId).x += o.dx;
+      else p.boards.find((b: any) => b.id === o.itemId).x += o.dx;
+    }
+    expect(boardWidthOverlaps(p)).toEqual([]);
+    expect(p.components.find((c: any) => c.id === 'r1').x).toBe(370);
+    expect(p.boards.find((b: any) => b.id === 'uno').x).toBe(372);
+  });
+
+  it('an item that was already under the old card is not blamed on the wider card', () => {
+    const p = project();
+    p.components.push({ id: 'always', kind: 'resistor', x: 100, y: 300 });
+    expect(boardWidthOverlaps(p).map((o) => o.itemId)).toEqual(['r1', 'uno']);
+  });
+
+  it('a board whose card did not widen reports nothing', () => {
+    const p = project();
+    p.boards = p.boards.filter((b: any) => b.id !== 'f407');
+    p.components = p.components.filter((c: any) => c.id !== 'r1');
+    expect(boardWidthOverlaps(p)).toEqual([]);
+  });
+
+  it('a turned part is measured with its swapped box', () => {
+    expect(partBox({ x: 0, y: 0, rotation: 90 }, { width: 92, height: 44 })).toEqual({ x: 0, y: 0, w: 44, h: 92 });
+  });
+});
+
+const CANVAS_PROPS: Record<string, unknown> = { customBoards: [], customComponents: [], selectedNodeId: null, selectedWireId: null, isRunning: false };
+const telemetry = { nodeVoltages: {}, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0 } as any;
+
+function mount(p: any, extra: Record<string, unknown> = {}) {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const moved: Array<{ id: string; x: number; y: number }> = [];
+  const Canvas = CircuitCanvas as unknown as React.ComponentType<any>;
+  act(() => {
+    createRoot(host).render(
+      <Canvas
+        project={p}
+        telemetry={telemetry}
+        peripheralState={{}}
+        onMoveComponent={(id: string, x: number, y: number) => moved.push({ id, x, y })}
+        onMoveBoard={(id: string, x: number, y: number) => moved.push({ id, x, y })}
+        {...CANVAS_PROPS}
+        {...extra}
+      />
+    );
+  });
+  return { host, moved };
+}
+
+describe('the overlap notice in the canvas', () => {
+  it('shows one line with the count and the two items it covers', () => {
+    const { host } = mount(project());
+    const notice = host.querySelector('[data-testid="board-width-overlap"]') as HTMLElement;
+    expect(notice).toBeTruthy();
+    expect(notice.textContent).toContain('2 items now sit under a board card that got wider.');
+    expect(notice.getAttribute('title')).toBe('r1 -> f407, uno -> f407');
+  });
+
+  it('nudges every reported item right by the width difference', () => {
+    const { host, moved } = mount(project());
+    const nudge = [...host.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Nudge right')) as HTMLButtonElement;
+    expect(nudge).toBeTruthy();
+    act(() => { nudge.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(moved).toEqual([
+      { id: 'r1', x: 370, y: 500 },
+      { id: 'uno', x: 372, y: 40 },
+    ]);
+  });
+
+  it('stays quiet on a project with no newly covered item', () => {
+    const p = project();
+    p.components = p.components.filter((c: any) => c.id === 'r2');
+    p.boards = p.boards.filter((b: any) => b.id === 'f407');
+    const { host } = mount(p);
+    expect(host.querySelector('[data-testid="board-width-overlap"]')).toBeNull();
+  });
+
+  it('reads in Egyptian Arabic and MSA with the nudge button translated', () => {
+    for (const [lang, nudge] of [['AR', 'حرّكهم يمين'], ['MSA', 'حرّكها يمينًا']]) {
+      const { host } = mount(project(), { lang });
+      const notice = host.querySelector('[data-testid="board-width-overlap"]') as HTMLElement;
+      expect(notice.textContent, lang).toContain(nudge);
+      expect(/[\u0600-\u06FF]/.test(notice.textContent ?? ''), lang).toBe(true);
+      expect(notice.textContent ?? '', lang).not.toMatch(/items now sit/);
+      document.body.innerHTML = '';
+    }
+  });
+});

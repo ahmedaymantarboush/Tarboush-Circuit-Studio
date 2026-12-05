@@ -1,0 +1,76 @@
+/**
+ * One line in the canvas when a board card that got wider now covers a part or another board that a saved project placed beside
+ * it. The user takes the nudge; nothing moves on its own. The list comes from boardOverlap.ts, so the notice never fires on a
+ * project that was already overlapping before the labels widened.
+ */
+import React, { useState } from 'react';
+import { AlertTriangle, ArrowRight, X } from 'lucide-react';
+import { isAr } from '../services/uiLang';
+import { isolateLatin } from '../services/boardOptionsStrings';
+import type { WidthOverlap } from './boardOverlap';
+
+const EN = {
+  one: 'One item now sits under a board card that got wider.',
+  many: '{0} items now sit under a board card that got wider.',
+  nudge: 'Nudge right',
+  hide: 'Hide',
+};
+const AR = {
+  one: 'حاجة واحدة بقت تحت كارت بورد بقى أعرض.',
+  many: '{0} حاجات بقوا تحت كارت بورد بقى أعرض.',
+  nudge: 'حرّكهم يمين',
+  hide: 'اقفل',
+};
+const MSA = {
+  one: 'عنصر واحد أصبح تحت بطاقة لوحة أوسع.',
+  many: '{0} عناصر أصبحت تحت بطاقة لوحة أوسع.',
+  nudge: 'حرّكها يمينًا',
+  hide: 'إخفاء',
+};
+
+export const BoardOverlapNotice: React.FC<{ overlaps: WidthOverlap[]; lang?: string; onNudge: () => void }> = ({ overlaps, lang, onNudge }) => {
+  const [hidden, setHidden] = useState(false);
+  if (hidden || !overlaps.length) return null;
+  const ar = isAr(lang);
+  const set = lang === 'MSA' ? MSA : ar ? AR : EN;
+  const n = overlaps.length;
+  const count = ar ? `\u2068${n}\u2069` : String(n);
+  const message = (n === 1 ? set.one : set.many).replace('{0}', count);
+  const detail = overlaps.map((o) => `${o.itemId} -> ${o.boardId}`).join(', ');
+  return (
+    <div
+      role="status"
+      data-testid="board-width-overlap"
+      style={{
+        position: 'absolute',
+        left: 8,
+        bottom: 8,
+        zIndex: 21,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        flexWrap: 'wrap',
+        maxWidth: 'min(460px, calc(100% - 16px))',
+        padding: '6px 8px',
+        borderRadius: 9,
+        border: '1px solid #f59e0b',
+        background: 'color-mix(in srgb, var(--bg-panel) 96%, transparent)',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+        fontSize: 11.5,
+        lineHeight: 1.35,
+        color: 'var(--text)',
+        pointerEvents: 'auto',
+      }}
+      title={ar ? isolateLatin(detail) : detail}
+    >
+      <AlertTriangle size={13} color="#f59e0b" aria-hidden />
+      <span style={{ flex: '1 1 160px', minWidth: 120 }}>{message}</span>
+      <button className="btn btn-sm btn-primary" style={{ minHeight: 28, padding: '4px 9px' }} onClick={onNudge}>
+        <ArrowRight size={12} /> {set.nudge}
+      </button>
+      <button className="btn btn-sm" style={{ minHeight: 28, width: 28, padding: 0 }} onClick={() => setHidden(true)} title={set.hide} aria-label={set.hide}>
+        <X size={13} />
+      </button>
+    </div>
+  );
+};
