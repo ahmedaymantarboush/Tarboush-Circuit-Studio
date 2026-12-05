@@ -1856,10 +1856,11 @@
       "area": "firmware",
       "summary": "min() and max() of two text values print NaN with no notice: print(min(\"b\", \"a\")) prints NaN where python prints a, and max the same way. Pre-existing, identical at 56040ecb and at 3b745850, so it is not part of the bytes work; it is recorded because fw-mpy-bytes-value-still-loud now says min() and max() of a bytes value give their byte values, and a reader would take that to mean min() and max() work. One bytes value and one number or text is a different case and is loud.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "src/__tests__/mpyBytesFollowup.test.ts",
       "nextStep": "When both operands are text, compare them as python does and return the operand itself (min(\"b\", \"a\") is 'a'), with the comparison pinned in a test; the same for two bytes values if the corpus needs it.",
+      "closedReason": "Fixed in this branch (p0/mpy-minmax-text), in the commit \"mpy: min()/max() of text compares by code point, not UTF-16 unit\" on top of \"mpy: min()/max() of text values return the operand\". min() and max() of two text values now return the operand python returns (min(\"b\", \"a\") is 'a', max the same way) instead of NaN with no notice. Strings compare by code point: MicroPython compares str as UTF-8 bytes, which orders the same as code points, so an emoji against U+FFFF orders as python3 does, pinned in src/__tests__/mpyMinMaxText.test.ts. Mutation-verified: reverting the runtime comparison while keeping the new test fails exactly that test. Unverified on a board. Both operands text only; one bytes value with one number or text is still loud, and min()/max() over two bytes values stays unmodelled.",
       "added": "2026-12-05"
     },
     {
