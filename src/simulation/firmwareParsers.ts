@@ -276,6 +276,13 @@ export function parseELF32(bytes: Uint8Array, fileName = 'firmware.elf'): Parsed
 
 /**
  * Parse raw .bin binary (detecting ESP-IDF 0xE9 magic header when present).
+ *
+ * An ESP-IDF app image is a header, a segment table, and then the segments' bytes. Those bytes are not one flash block at
+ * baseAddr: saying they were made the built-in executor copy the header and the segment table into flash as if they were
+ * code. When the magic and a known chip id are present, the blocks are the segments at the load addresses the table names,
+ * and the entry point falls inside one of them. When such an image's segment table runs past the end of the file there is
+ * no honest block to give, so the blocks are empty and the fallback refuses the image instead of starting it empty.
+ * A file that only starts with 0xE9 but names no known chip is not treated as an ESP-IDF image and keeps the old shape.
  */
 export function parseRawBinary(
   bytes: Uint8Array,
@@ -284,6 +291,7 @@ export function parseRawBinary(
 ): ParsedHexResult {
   let entryPoint = baseAddr;
   let archHint = 'Raw Binary Flash Image';
+  let blocks: Array<{ address: number; data: number[] }> = [{ address: baseAddr, data: Array.from(bytes) }];
   if (bytes.length >= 24 && bytes[0] === 0xe9) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     entryPoint = view.getUint32(4, true);
@@ -299,6 +307,21 @@ export function parseRawBinary(
       0x0012: 'ESP32-P4',
     };
     archHint = `ESP-IDF Binary (${chipNames[chipId] ?? `ChipID 0x${chipId.toString(16)}`})`;
+    if (chipNames[chipId] !== undefined) {
+      const segs = bytes[1];
+      const parsed: Array<{ address: number; data: number[] }> = [];
+      let off = 24;
+      let whole = segs >= 1;
+      for (let i = 0; i < segs && whole; i++) {
+        if (off + 8 > bytes.length) { whole = false; break; }
+        const dest = view.getUint32(off, true);
+        const len = view.getUint32(off + 4, true);
+        if (off + 8 + len > bytes.length) { whole = false; break; }
+        parsed.push({ address: dest, data: Array.from(bytes.subarray(off + 8, off + 8 + len)) });
+        off += 8 + len;
+      }
+      blocks = whole ? parsed : [];
+    }
   }
   const arr = Array.from(bytes);
   return {
@@ -311,7 +334,7 @@ export function parseRawBinary(
       baseAddress: baseAddr,
       entryPoint,
       totalBytes: arr.length,
-      blocks: [{ address: baseAddr, data: arr }],
+      blocks,
       archHint,
       checksumValid: arr.length > 0,
     },

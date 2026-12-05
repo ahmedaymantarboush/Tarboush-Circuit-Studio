@@ -221,6 +221,20 @@ export function sanitizeFirmwareBlocks(fb: FirmwareBinaryInfo): BlocksCheck {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 255) return no('a firmware block holds a value that is not a byte');
     }
   }
+  // The built-in runner loads these blocks into memory and starts at entryPoint (or baseAddress when that is 0), so an
+  // entry point that no block covers is an image that runs nothing while everything looks started. That is refused with its
+  // own reason rather than started empty; it is how a segmented image with a table that runs past the end of the file ends
+  // up here, with no blocks to load.
+  const fbAny = fb as { entryPoint?: unknown; baseAddress?: unknown };
+  const rawEntry = typeof fbAny.entryPoint === 'number' && fbAny.entryPoint !== 0 ? fbAny.entryPoint : fbAny.baseAddress;
+  if (typeof rawEntry === 'number') {
+    if (!Number.isInteger(rawEntry) || rawEntry < 0 || rawEntry > 0xffffffff) return no('the image entry point is not an address');
+    const covered = (blocks as Array<{ address: number; data: number[] }>).some((b) => rawEntry >= b.address && rawEntry < b.address + b.data.length);
+    if (!covered) {
+      const n = blocks.length;
+      return no(`the image starts at 0x${rawEntry.toString(16)} and no firmware block covers that address: the built-in executor would load ${n} block${n === 1 ? '' : 's'} and run nothing, so the image is refused instead of started empty`);
+    }
+  }
   return { ok: true, firmware: fb };
 }
 /** The firmware the built-in runner may be given: the same firmware when its blocks pass, else the firmware with no blocks. */

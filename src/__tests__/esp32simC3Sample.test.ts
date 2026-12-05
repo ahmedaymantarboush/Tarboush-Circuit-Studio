@@ -8,7 +8,7 @@ import { describeEngine } from './helpers/engineRequired';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildWasmEmulator } from '../simulation/esp32sim/wasmEmu';
-import { assembleEspC3AppImage } from '../simulation/firmwareParsers';
+import { assembleEspC3AppImage, parseRawBinary } from '../simulation/firmwareParsers';
 import { tupleFor } from '../simulation/esp32sim/engineKinds';
 
 const D = process.env.ESP32SIM_DIR;
@@ -52,5 +52,15 @@ d('C3 sample firmware, booted on the engine', () => {
     }
     expect(seen.length).toBeGreaterThan(1); // it toggled at least once
     console.log(`[measured, Linux, one run] C3 sample on the engine: GPIO2 transitions ${seen.length - 1}, states ${seen.join(',')}`);
+  }, 60_000);
+
+  it('the image as the uploader parses it still boots on the engine', async () => {
+    // The parser now hands the fallback the image's segments instead of one block at 0x10000. The engine reads the bytes,
+    // not the blocks, so this pins that the bytes it receives are still the whole image and still boot.
+    const info = parseRawBinary(Uint8Array.from(assembleEspC3AppImage()), 'c3.bin').info;
+    const { emu, logs } = await engine();
+    emu.loadApp!(Uint8Array.from(info.bytes));
+    expect(() => emu.boot(true)).not.toThrow();
+    expect(logs.join(' ')).not.toMatch(/limited built-in executor/);
   }, 60_000);
 });
