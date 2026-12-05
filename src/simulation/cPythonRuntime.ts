@@ -6551,6 +6551,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (e.callee.kind !== 'id') return false;
         const n = e.callee.name;
         if (n === '__cast') { const t = e.args[0]; return t.kind === 'str' && !t.value.includes('*') && /\b(float|double)\b/.test(t.value); }
+        // MicroPython's pow is a builtin, not the C double pow(): int ** non-negative int is an int, a float operand gives a float,
+        // a negative exponent gives a float, and pow(b, e, m) is an int (py/modbuiltins.c)
+        if (n === 'pow' && this.languageMode === 'micropython') {
+          if (e.args.length >= 3) return false;
+          if (e.args.some((a) => this.isFloatExpr(a, scope))) return true;
+          const ex = e.args[1];
+          return !!ex && ex.kind === 'num' && ex.value < 0;
+        }
         if (['sqrt', 'sqrtf', 'sin', 'cos', 'tan', 'pow', 'fabs', 'atan2', 'log', 'log10', 'exp', 'floor', 'ceil', 'trunc', 'fmod', 'cbrt', 'atan', 'asin', 'acos', 'sinh', 'cosh', 'tanh', 'fmax', 'fmin', 'hypot', 'exp2', 'log2', 'radians', 'degrees'].includes(n)) return true;
         // Arduino's max/min/abs/constrain macros keep the type of their arguments; round() is a macro that returns a long, so it is not here
         if (this.languageMode !== 'micropython' && (n === 'round' || n === 'roundf') && (/^esp-/.test(this.boardDef.family) || /^(rp2040|rp2350|xiao-rp2040|badger-2350|feather-rp2040|thing-plus-rp2040)/.test(this.boardDef.kind))) return true; // arduino-pico cores/rp2040/Arduino.h line 56-58: `using std::round` unless __riscv (the Pico 2 builds as ARM by default; its optional RISC-V build is not modelled) // arduino-esp32 Arduino.h: `using std::round`, so round(x) is a double there (AVR keeps the long-returning macro)
@@ -7700,6 +7708,35 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (nd < 0) return wholeFloat(nd < -308 ? 0 : half(v / 10 ** -nd) * 10 ** -nd);
         if (nd > 100) return v;
         return wholeFloat(Number(v.toFixed(nd)));
+      }
+      if (name === 'pow' && this.languageMode === 'micropython') { // in C mode pow() stays the double the C library gives
+        // py/modbuiltins.c mp_builtin_pow: two arguments are a ** b exactly, with the same int/float rules and the same beyond-2**53
+        // notice as the operator; three arguments require integers and take a modulus. Measured on the tag's double build:
+        // pow(2,3) 8, pow(2,-1) 0.5, pow(2.0,3) 8.0, pow(2,3,5) 3, pow(3,200,7) 2, pow(2,3,-5) -2 (the divisor's sign),
+        // pow(2,-1,5) 0, pow(2,3,0) ValueError("divide by zero"), pow(2.0,3,5) TypeError("pow() with 3 arguments requires integers").
+        const [pb, pe, pm] = args;
+        if (args.length === 2) {
+          const r = this.pyArith('$', pb, pe);
+          if (r) return r.v;
+          return this.libcFail('pow', 'pow() of these two values is not modelled; 0 was returned', 0);
+        }
+        if (args.length === 3) {
+          const floatArg = (i: number): boolean => !!argNodes && !!scope && i < argNodes.length && this.isFloatExpr(argNodes[i], scope);
+          if (typeof pb !== 'number' || typeof pe !== 'number' || typeof pm !== 'number' || !Number.isInteger(pb) || !Number.isInteger(pe) || !Number.isInteger(pm) || floatArg(0) || floatArg(1) || floatArg(2)) return this.pyErr('TypeError', 'pow() with 3 arguments requires integers');
+          if (pm === 0) return this.pyErr('ValueError', 'divide by zero');
+          if (pe < 0) return 0; // a negative exponent with a modulus gives 0 on the board (pow(2,-1,5) and pow(-2,-1,5) both print 0)
+          const mod = BigInt(Math.abs(pm));
+          let base = ((BigInt(pb) % mod) + mod) % mod;
+          let exp = BigInt(pe);
+          let acc = 1n;
+          while (exp > 0n) {
+            if (exp & 1n) acc = (acc * base) % mod;
+            base = (base * base) % mod;
+            exp >>= 1n;
+          }
+          return Number(pm < 0 && acc !== 0n ? acc - mod : acc); // python's result takes the divisor's sign: 8 % -5 is -2
+        }
+        return this.libcFail('pow', 'pow() with this many arguments is not modelled; 0 was returned', 0);
       }
       if (name === 'len') {
         const v = args[0];
