@@ -2990,6 +2990,7 @@ function transpileMicroPythonToCLike(src: string): string {
   // math constants reached through `from math import pi [as p]` and `import math as m` are rewritten like math.pi is, unless the program binds that name itself
   const MATH_CONSTS: Record<string, string> = { pi: '3.141592653589793', e: '2.718281828459045', tau: '6.283185307179586', inf: '__mconst(1)', nan: '__mconst(0)' };
   const mathNames = new Map<string, string>(); // bare name -> replacement text
+  const hiddenConsts: Array<[string, string, string]> = []; // [bound name, imported name, replacement text] a parameter hides, so the constant is given up silently
   const mathMods = new Set<string>(); // module aliases for math (not math itself)
   // A lambda parameter is a binding, but a default value is a use: blank every default (from its = to the next top-level , or the end of the
   // parameter list, keeping nested brackets with it) and look for the name in what is left, so `lambda a=pi: a` still reads pi as the constant.
@@ -3008,6 +3009,12 @@ function transpileMicroPythonToCLike(src: string): string {
     }
     return false;
   };
+  // a def or lambda parameter that carries the name: the subtle way to lose the constant, so it is announced
+  const paramShadow = (name: string): boolean => lines.some((l) => {
+    const b = pyBlankText(l);
+    if (/^\s*(?:import|from)\s/.test(b)) return false;
+    return new RegExp(`^\\s*def\\s+\\w+\\s*\\([^)]*\\b${name}\\b`).test(b) || lambdaParam(b, name);
+  });
   const rebound = (name: string): boolean => lines.some((l) => {
     const b = pyBlankText(l);
     if (/^\s*(?:import|from)\s/.test(b)) return false;
@@ -3067,7 +3074,7 @@ function transpileMicroPythonToCLike(src: string): string {
       // converter cannot know, so it turns the undefined-name notice off rather than guess.
       const fromMath = /^from\s+math\s+import\s+(.+)$/.exec(trimmed);
       const plainImp = /^import\s+(.+)$/.exec(trimmed);
-      if (fromMath) for (const part of fromMath[1].split(',')) { const m = /^\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part); if (m && Object.prototype.hasOwnProperty.call(MATH_CONSTS, m[1]) && !rebound(m[2] ?? m[1])) mathNames.set(m[2] ?? m[1], MATH_CONSTS[m[1]]); }
+      if (fromMath) for (const part of fromMath[1].split(',')) { const m = /^\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part); if (!m || !Object.prototype.hasOwnProperty.call(MATH_CONSTS, m[1])) continue; const bound = m[2] ?? m[1]; if (!rebound(bound)) mathNames.set(bound, MATH_CONSTS[m[1]]); else if (paramShadow(bound)) hiddenConsts.push([bound, m[1], MATH_CONSTS[m[1]]]); }
       else if (plainImp) for (const part of plainImp[1].split(',')) { const m = /^\s*math\s+as\s+([A-Za-z_]\w*)\s*$/.exec(part); if (m && !rebound(m[1])) mathMods.add(m[1]); }
       emit(`__imp(${pyImportNames(trimmed).map((n) => JSON.stringify(n)).join(', ')});`);
       continue;
@@ -3562,6 +3569,12 @@ function transpileMicroPythonToCLike(src: string): string {
       const hit = leaked.find((n) => new RegExp(`(?<![\\w.])${n}(?![\\w(])`).test(out[i].replace(/(["']).*?\1/g, '""')));
       if (hit) { out[i] = `__note("${hit} is a local of a function and is not defined at module level (NameError in MicroPython); it reads 0");` + out[i]; }
     }
+  }
+  // one note per file, however many names are hidden, said before anything else runs
+  if (hiddenConsts.length) {
+    const shown = [...new Map(hiddenConsts.map((h) => [h[0], h])).values()];
+    const text = shown.map(([bound, imported, value]) => `a parameter named ${bound} hides the constant from 'from math import ${imported}', so the simulator gives up the constant for the whole file: ${bound} reads 0 where MicroPython reads ${value}`).join('; ');
+    out.unshift(`__note(${JSON.stringify(text)})`);
   }
   return `${lams.join('\n')}\n${funcs.join('\n')}\nvoid app_main(void) {\n${out.join('\n')}\n}\n`;
 }

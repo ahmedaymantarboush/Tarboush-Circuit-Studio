@@ -17,6 +17,9 @@ function run(src: string) {
   return { out, notices };
 }
 
+// a parameter that carries the name also earns the one-time "hides the constant" note, which src/__tests__/mpyMathConstShadowedParam.test.ts covers
+const noHidden = (r: { out: string[]; notices: string[] }) => ({ out: r.out, notices: r.notices.filter((x) => !x.includes('hides the constant')) });
+
 describe('math constants through from-import', () => {
   const cases: Array<[string, string]> = [
     ['pi', '3.141592653589793'], ['e', '2.718281828459045'], ['tau', '6.283185307179586'],
@@ -37,7 +40,7 @@ describe('math constants through from-import', () => {
   it('the imported name is still a name: a later assignment wins', () =>
     expect(run('from math import pi\npi = 3\nprint(pi)')).toEqual({ out: ['3'], notices: [] }));
   it('a parameter shadowing the name is the parameter', () =>
-    expect(run('from math import pi\ndef f(pi):\n    return pi\nprint(f(7))')).toEqual({ out: ['7'], notices: [] }));
+    expect(noHidden(run('from math import pi\ndef f(pi):\n    return pi\nprint(f(7))'))).toEqual({ out: ['7'], notices: [] }));
   it('an except target named e is not the constant', () =>
     expect(run('from math import e\ntry:\n    x = 1 // 0\nexcept ZeroDivisionError as e:\n    print("caught")\nprint(e is None if False else "done")')).toEqual({ out: ['caught', 'done'], notices: [] }));
 });
@@ -64,11 +67,11 @@ describe('math constants through a module alias', () => {
 // this change (base 53534b66), because that is what must not regress: a program that names a lambda parameter `e` keeps its own `e`.
 describe('a name the program binds itself wins over the import', () => {
   it('a lambda parameter named e is the parameter (11 on base, not the constant)', () =>
-    expect(run('from math import e\nf = lambda e: e + 1\nprint(f(10))')).toEqual({ out: ['11'], notices: [] }));
+    expect(noHidden(run('from math import e\nf = lambda e: e + 1\nprint(f(10))'))).toEqual({ out: ['11'], notices: [] }));
   it('a lambda parameter named pi is the parameter', () =>
-    expect(run('from math import pi\nf = lambda pi: pi * 2\nprint(f(3))')).toEqual({ out: ['6'], notices: [] }));
+    expect(noHidden(run('from math import pi\nf = lambda pi: pi * 2\nprint(f(3))'))).toEqual({ out: ['6'], notices: [] }));
   it('a lambda parameter named pi among other parameters is the parameter', () =>
-    expect(run('from math import pi\nf = lambda a, pi: a + pi\nprint(f(1, 2))')).toEqual({ out: ['3'], notices: ['Python limit() could not run in the simulator a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong. The code is not wrong for real hardware.'] }));
+    expect(noHidden(run('from math import pi\nf = lambda a, pi: a + pi\nprint(f(1, 2))'))).toEqual({ out: ['3'], notices: ['Python limit() could not run in the simulator a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong. The code is not wrong for real hardware.'] }));
   // the comprehension itself is not modelled (its own row: the notice says so and the result is wrong on base too), so this pins only
   // that the loop variable is treated as a binding: the line must read as it does without the constant, [0], not [2.718281828459045].
   it('a comprehension target named e is a binding, not the constant', () => {
