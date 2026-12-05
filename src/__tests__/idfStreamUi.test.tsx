@@ -212,6 +212,25 @@ describe('cancel and reopening', () => {
   });
 });
 
+describe('the intro does not invite a path the server refuses', () => {
+  it('the linked project is named as a Projects folder, not shown as a path to type', () => {
+    mount();
+    const text = host.textContent ?? '';
+    expect(text).toContain("This builds demo from this app's Projects folder");
+    expect(text).not.toContain('This builds demo with the ESP-IDF');
+    expect(text).toContain('sits outside this app');
+    expect(text).toContain('A folder inside this app');
+  });
+
+  it('a typed absolute path is what the intro says it builds', async () => {
+    mount();
+    const input = host.querySelector('#idf-ext-path') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => { setter.call(input, '/home/you/esp32-blink'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(host.textContent).toContain('This builds the project at /home/you/esp32-blink');
+  });
+});
+
 describe('a folder outside Projects/', () => {
   it('the typed path is what the build posts, and the image step uses the same target', async () => {
     const external = '/home/you/esp32-blink';
