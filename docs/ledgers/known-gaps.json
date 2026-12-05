@@ -2166,6 +2166,28 @@
       "evidence": "src/components/OpenNotices.tsx",
       "nextStep": "Make the failure surface its reason where the failure is: have the engine chip (Stopped) open the Sim notice for that board, or show the latest Sim notice next to the badge. Rename OpenNotices (it is project diagnostics, not simulation notices) so the next person does not read an empty panel as a silent simulator.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "engine-flash-mapped-segment-needs-64k-alignment",
+      "area": "engine",
+      "summary": "A bare application image loaded straight onto a board (direct app boot, no bootloader) is refused by the engine when a segment that lives in a flash-mapped window (IROM/DROM) has a virtual address that disagrees with the flash offset its data sits at, modulo 64 KiB. What the user sees: \"Sim esp32sim engine stopped: this board now runs on the limited built-in executor (0ms) - boot failed: {emu} boot: segment 0x42000000 not page-aligned with flash offset 0x10020\". Enforced in boot_app of each SoC: esp32c3/src/soc.rs line 125, esp32s3/src/soc.rs line 147, esp32c6/src/soc.rs line 103, esp32p4/src/soc.rs line 180, esp32s31/src/soc.rs line 715, at engine commit bb8300680daa. The rule is correct and matches esptool: the MMU maps 64 KiB pages, so code at vaddr 0x42000000 can only come from a page-aligned flash offset, and an ESP-IDF app image is a 24-byte header plus an 8-byte extended header, so its first segment sits at file offset 0x20; real IDF images therefore place the first flash-mapped segment at vaddr ...0x20. Our built-in C3 sample (96 bytes, sha256 74cc564fa206506232a8c2c29a288e20a861967c03c19106b7875127413ca7e7) has its segment at 0x42000000 and is refused; a diagnostic copy with only the entry point and the segment vaddr moved to 0x42000020 ran on the engine (badge \"esp32sim engine (generic model)\", not \"Limited\") and toggled GPIO2, which is how we know the image, not the engine, was wrong. Measured 2026-12-05 in the packed desktop build (electron-builder --linux dir), engine commit bb8300680daa.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "engine",
+      "evidence": "engines/esp32sim/pin.json",
+      "nextStep": "Anyone authoring a bare app image for the engine must link its flash-mapped segments so vaddr and flash offset agree modulo 64 KiB: at flash offset 0x10000 that means vaddr 0x42000020, not 0x42000000. The built-in C3 sample is being rebuilt to that layout by its author, and its loop needs a second fix: after two toggles the CPU read 0x00000000 and the board stopped.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "engine-c3-direct-boot-refuses-drom",
+      "area": "engine",
+      "summary": "On the ESP32-C3, booting an application image directly (no bootloader) refuses any image that carries a DROM segment (0x3C000000..0x3C7FFFFF: constants and .rodata in flash). What the user sees: \"esp32sim engine stopped: this board now runs on the limited built-in executor (0ms) - boot failed: --boot app is not supported on the C3 yet: its DROM and IROM share one MMU table and need the bootloader's page split. Boot from the mask ROM instead (--boot rom with --bootloader/--ptable/--app)\". Enforced in esp32c3/src/soc.rs boot_app at engine commit bb8300680daa. Consequence: a real ESP-IDF C3 application image always carries a DROM segment, so it cannot be loaded as a bare app at all; only an IROM-only hand-written image can, until the shared MMU table split is modelled. A sample author needs this before writing the sample, and a user who loads a real IDF C3 app image gets a refusal whose only route is a merged image booted through the mask ROM. Measured 2026-12-05 in the packed desktop build, engine commit bb8300680daa.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "engine",
+      "evidence": "engines/esp32sim/pin.json",
+      "nextStep": "Either model the C3 DROM/IROM shared MMU split in boot_app, so real IDF app images boot directly, or keep the refusal and make the message point at the merged-image route in words the app's own dialog uses; either way, state the IROM-only constraint wherever samples are authored.",
+      "added": "2026-12-05"
     }
   ]
 }
