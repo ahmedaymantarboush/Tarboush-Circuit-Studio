@@ -7588,7 +7588,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (name === 'float') {
           if (args.length === 0) return wholeFloat(0);
           if (typeof v === 'number') return wholeFloat(v);
-          if (typeof txt === 'string') return /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(txt) ? wholeFloat(Number(txt)) : this.libcFail('float', 'float() of text that is not a plain number (ValueError in MicroPython, or inf/nan which are not modelled); 0 was returned', 0);
+          if (typeof txt === 'string' && /^\s*[+-]?(inf|infinity|nan)\s*$/i.test(txt)) return /nan/i.test(txt) ? NaN : /^\s*-/.test(txt) ? -Infinity : Infinity; // float('inf'), float('-Infinity'), float('nan'), any case
+          if (typeof txt === 'string') return /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(txt) ? wholeFloat(Number(txt)) : this.libcFail('float', 'float() of text that is not a plain number (ValueError in MicroPython); 0 was returned', 0);
           return this.libcFail('float', 'float() of this value is not modelled (None or an object raises TypeError in MicroPython); 0 was returned', 0);
         }
         if (typeof v !== 'number' || args.length > 2 || (args.length === 2 && typeof args[1] !== 'number')) return this.libcFail('round', 'round() of this value is not modelled (TypeError in MicroPython); 0 was returned', 0);
