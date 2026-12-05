@@ -2987,6 +2987,16 @@ function transpileMicroPythonToCLike(src: string): string {
   const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(l); };
 
   const floatNames = new Set<string>(); // names assigned a visibly float value (for the slice-bound notice)
+  // math constants reached through `from math import pi [as p]` and `import math as m` are rewritten like math.pi is, unless the program binds that name itself
+  const MATH_CONSTS: Record<string, string> = { pi: '3.141592653589793', e: '2.718281828459045', tau: '6.283185307179586', inf: '__mconst(1)', nan: '__mconst(0)' };
+  const mathNames = new Map<string, string>(); // bare name -> replacement text
+  const mathMods = new Set<string>(); // module aliases for math (not math itself)
+  const rebound = (name: string): boolean => lines.some((l) => {
+    const b = pyBlankText(l);
+    if (/^\s*(?:import|from)\s/.test(b)) return false;
+    const w = `\\b${name}\\b`;
+    return new RegExp(`(?:^|[;,(\\s])${name}\\s*(?::[^=]*)?(?:[-+*/%&|^@]|//|\\*\\*|<<|>>)?=(?!=)`).test(b) || new RegExp(`^\\s*for\\s[^:]*${w}[^:]*\\sin\\s`).test(b) || new RegExp(`\\bas\\s+${name}\\b`).test(b) || new RegExp(`^\\s*def\\s+(?:${name}\\b|\\w+\\s*\\([^)]*${w})`).test(b) || new RegExp(`${w}\\s*:=`).test(b);
+  });
   let lineNo = -1;
   for (let rawLine of lines) {
     lineNo++;
@@ -3038,6 +3048,10 @@ function transpileMicroPythonToCLike(src: string): string {
       // An import binds names, so a read of one is never a NameError. The converter drops the import line, so the names it binds go
       // to the runtime as data: the module name, every `as` alias and every from-imported name. A star import binds names this
       // converter cannot know, so it turns the undefined-name notice off rather than guess.
+      const fromMath = /^from\s+math\s+import\s+(.+)$/.exec(trimmed);
+      const plainImp = /^import\s+(.+)$/.exec(trimmed);
+      if (fromMath) for (const part of fromMath[1].split(',')) { const m = /^\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part); if (m && Object.prototype.hasOwnProperty.call(MATH_CONSTS, m[1]) && !rebound(m[2] ?? m[1])) mathNames.set(m[2] ?? m[1], MATH_CONSTS[m[1]]); }
+      else if (plainImp) for (const part of plainImp[1].split(',')) { const m = /^\s*math\s+as\s+([A-Za-z_]\w*)\s*$/.exec(part); if (m && !rebound(m[1])) mathMods.add(m[1]); }
       emit(`__imp(${pyImportNames(trimmed).map((n) => JSON.stringify(n)).join(', ')});`);
       continue;
     }
@@ -3192,6 +3206,14 @@ function transpileMicroPythonToCLike(src: string): string {
       .replace(/\bmath\.nan\b/g, '__mconst(0)')
       .replace(/\bmath\.e\b/g, '2.718281828459045')
       .replace(/\bmath\.tau\b/g, '6.283185307179586'));
+    if (mathMods.size || mathNames.size) {
+      inSrc = mapOutsideStrings(inSrc, (code) => {
+        let c2 = code;
+        for (const mod of mathMods) c2 = c2.replace(new RegExp(`(?<![\\w.])${mod}\\.(pi|e|tau|inf|nan)\\b`, 'g'), (_m, k: string) => MATH_CONSTS[k]);
+        for (const [n, r] of mathNames) c2 = c2.replace(new RegExp(`(?<![\\w.])${n}(?!\\w)(?!\\s*=(?!=))`, 'g'), r);
+        return c2;
+      });
+    }
     // keyword mapping touches code only, never the text inside a string literal
     let line = mapOutsideStrings(inSrc, (code) => code
       .replace(/\bNone\b/g, '__None')
