@@ -1835,7 +1835,7 @@ function pyFormatField(v: any, specIn: string, conv: string): FmtResult {
   let value = v instanceof CChar ? String.fromCharCode(v.num()) : v;
   if (conv === 'r') value = typeof value === 'string' ? `'${value}'` : value;
   if (typeof value === 'boolean') value = specIn === '' || conv === 'r' || conv === 's' ? (value ? 'True' : 'False') : Number(value); // a bool formats as its bare name with no spec (also !r), as the int 1 or 0 with one
-  if (conv === 's' && typeof value !== 'string') value = value === undefined ? 'None' : isPyList(value) ? pyRepr(value) : typeof value === 'boolean' ? (value ? 'True' : 'False') : String(value);
+  if (conv === 's' && typeof value !== 'string') value = value === undefined ? 'None' : isPyList(value) ? pyRepr(value) : typeof value === 'boolean' ? (value ? 'True' : 'False') : typeof value === 'number' ? mpyNumText(value) : String(value);
   const m = /^(?:(.)?([<>=^]))?([+\- ])?(#)?(0)?(\d+)?([,_])?(?:\.(\d+))?([bdeEfFosxX%])?$/s.exec(specIn);
   if (!m) return { err: `the format spec ${JSON.stringify(specIn)} is not modelled` };
   const [, fill0, align0, sign = '-', alt, zero, widthS, group, precS, type] = m;
@@ -2991,11 +2991,28 @@ function transpileMicroPythonToCLike(src: string): string {
   const MATH_CONSTS: Record<string, string> = { pi: '3.141592653589793', e: '2.718281828459045', tau: '6.283185307179586', inf: '__mconst(1)', nan: '__mconst(0)' };
   const mathNames = new Map<string, string>(); // bare name -> replacement text
   const mathMods = new Set<string>(); // module aliases for math (not math itself)
+  // A lambda parameter is a binding, but a default value is a use: blank every default (from its = to the next top-level , or the end of the
+  // parameter list, keeping nested brackets with it) and look for the name in what is left, so `lambda a=pi: a` still reads pi as the constant.
+  const lambdaParam = (b: string, name: string): boolean => {
+    const w = new RegExp(`\\b${name}\\b`);
+    for (const lm of b.matchAll(/\blambda\b([^:]*):/g)) {
+      let rest = '', depth = 0, inDefault = false;
+      for (const ch of lm[1]) {
+        if (ch === '(' || ch === '[' || ch === '{') depth++;
+        else if (ch === ')' || ch === ']' || ch === '}') depth--;
+        if (depth === 0 && ch === '=') inDefault = true;
+        if (depth === 0 && ch === ',') inDefault = false;
+        rest += inDefault ? ' ' : ch;
+      }
+      if (w.test(rest)) return true;
+    }
+    return false;
+  };
   const rebound = (name: string): boolean => lines.some((l) => {
     const b = pyBlankText(l);
     if (/^\s*(?:import|from)\s/.test(b)) return false;
     const w = `\\b${name}\\b`;
-    return new RegExp(`(?:^|[;,(\\s])${name}\\s*(?::[^=]*)?(?:[-+*/%&|^@]|//|\\*\\*|<<|>>)?=(?!=)`).test(b) || new RegExp(`\\bfor\\s[^:]*${w}[^:]*\\sin\\b`).test(b) || new RegExp(`\\blambda\\b[^:]*${w}[^:]*:`).test(b) || new RegExp(`\\bas\\s+${name}\\b`).test(b) || new RegExp(`^\\s*def\\s+(?:${name}\\b|\\w+\\s*\\([^)]*${w})`).test(b) || new RegExp(`${w}\\s*:=`).test(b);
+    return new RegExp(`(?:^|[;,(\\s])${name}\\s*(?::[^=]*)?(?:[-+*/%&|^@]|//|\\*\\*|<<|>>)?=(?!=)`).test(b) || new RegExp(`\\bfor\\s[^:]*${w}[^:]*\\sin\\b`).test(b) || lambdaParam(b, name) || new RegExp(`\\bas\\s+${name}\\b`).test(b) || new RegExp(`^\\s*def\\s+(?:${name}\\b|\\w+\\s*\\([^)]*${w})`).test(b) || new RegExp(`${w}\\s*:=`).test(b);
   });
   let lineNo = -1;
   for (let rawLine of lines) {
@@ -5517,6 +5534,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const sc = new Scope(fr.tryOuter as Scope);
           if (h.name) sc.declare(h.name, sig);
           fr.stmts = h.body; fr.ip = 0; fr.tryPhase = 'handler'; fr.tryExc = sig; fr.scope = sc;
+          this.noteUnraisedHandlers(n, h);
           return true;
         }
       }
@@ -5528,6 +5546,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** A try frame ran off the end of its body, handler or else block: go on to else / finally, or leave (and resume what the finally block was holding). */
   private tryFrameDone(task: CooperativeTask, fr: TaskFrame): void {
     const n = fr.tryNode!;
+    if (fr.tryPhase === 'body') this.noteUnraisedHandlers(n);
     if (fr.tryPhase === 'body' && n.orelse) { fr.stmts = n.orelse; fr.ip = 0; fr.tryPhase = 'else'; fr.scope = new Scope(fr.tryOuter as Scope); return; }
     if (fr.tryPhase !== 'finally' && n.fin) { this.enterFinally(task, task.stack.length - 1); return; }
     task.stack.pop();
@@ -5740,9 +5759,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return types.some((t) => { for (let n: string | undefined = name; n; n = PY_EXC_PARENT[n] ?? this.userExc.get(n)) if (n === t) return true; return false; });
   }
 
-  /** Exception classes the simulator never raises on its own: a handler for one of them is only reached by an explicit raise, so the program can behave differently from MicroPython. Said once, when the try starts. */
-  private noteUnraisedHandlers(n: Extract<StmtNode, { kind: 'try' }>): void {
-    for (const h of n.handlers) for (const t of h.types) if (PY_NEVER_RAISED.has(t)) this.libcFail('except', t === 'OverflowError' ? 'the simulator raises OverflowError only for int(), round(), floor(), ceil() and trunc() of inf, so this handler does not run for any other overflow MicroPython would give it' : `the simulator never raises ${t} by itself (only IndexError, ZeroDivisionError and a bad int() text, plus every explicit raise), so this handler does not run for the errors MicroPython would give it`, 0);
+  /** Exception classes the simulator never raises on its own: a handler for one of them is only reached by an explicit raise, so the program can behave differently from MicroPython. Said once, and only for a handler that did not catch: a handler that just ran must not be told it does not run. */
+  private noteUnraisedHandlers(n: Extract<StmtNode, { kind: 'try' }>, caught?: { types: string[] }): void {
+    for (const h of n.handlers) { if (h === caught) continue; for (const t of h.types) if (PY_NEVER_RAISED.has(t)) this.libcFail('except', t === 'OverflowError' ? 'the simulator raises OverflowError only for int(), round(), floor(), ceil() and trunc() of inf, so this handler does not run for any other overflow MicroPython would give it' : `the simulator never raises ${t} by itself (only IndexError, ZeroDivisionError and a bad int() text, plus every explicit raise), so this handler does not run for the errors MicroPython would give it`, 0); }
   }
 
   /** What MicroPython prints to the serial console for an exception nothing caught. The File/line frames are not reproduced (the simulator keeps no source line map): UNVERIFIED against a port. */
@@ -5766,7 +5785,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   private syncTry(n: Extract<StmtNode, { kind: 'try' }>, scope: Map<string, any>): void {
-    this.noteUnraisedHandlers(n);
+    let caught: { types: string[] } | undefined;
     try {
       let raised: PyException | undefined;
       try {
@@ -5780,6 +5799,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const exc = raised;
         const h = n.handlers.find((x) => this.handlerMatches(x.types, exc.name));
         if (!h) throw exc;
+        caught = h;
         const sc = new Scope(scope as Scope);
         if (h.name) sc.declare(h.name, exc);
         this.syncExc.push(exc);
@@ -5789,6 +5809,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         for (const st of n.orelse) this.execSyncStmt(st, sc);
       }
     } finally {
+      this.noteUnraisedHandlers(n, caught);
       if (n.fin) { const sc = new Scope(scope as Scope); for (const st of n.fin) this.execSyncStmt(st, sc); }
     }
   }
@@ -5941,7 +5962,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return;
       }
       case 'try': {
-        this.noteUnraisedHandlers(stmt);
         task.stack.push({ stmts: stmt.body, ip: 0, scope: new Scope(scope as Scope), tryNode: stmt, tryPhase: 'body', tryOuter: scope });
         return;
       }
@@ -7581,7 +7601,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const sep = args[0] === undefined ? ' ' : t0(args[0]);
         const end = args[1] === undefined ? '\n' : t0(args[1]);
         if (sep === undefined || end === undefined) return this.libcFail('print', 'sep and end must be text here; nothing was printed', 0);
-        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) || typeof a === 'boolean' ? pyRepr(a) : String(a)));
+        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : String(a)));
         this.callbacks.onSerialOut(shown.join(sep) + end.replace(/\n/g, '\r\n'));
         return 0;
       }

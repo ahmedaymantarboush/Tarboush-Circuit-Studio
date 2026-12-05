@@ -32,10 +32,16 @@ describe('math.inf and math.nan', () => {
   };
   for (const [expr, want] of cases) it(`print(${expr}) is ${want}`, () => { const r = run(`print(${expr})`); expect(r.out).toEqual([want]); });
   // MicroPython spells them inf, -inf and nan; python3 spells them the same way. Every number-to-text path (print, str, repr inside a list, format, f-string) goes through one spelling.
+  // print(.., sep=, end=) is a separate path from print(..) and used to spell them Infinity and NaN
+  it('print with sep= or end= spells them the same way', () =>
+    expect(run('print(math.inf, math.nan, sep="|")\nprint(math.inf, end="!")\nprint(math.nan, 1)')).toEqual({ out: ['inf|nan', 'inf!nan 1'], notices: [] }));
   it('print spells inf, -inf and nan as MicroPython does', () => expect(run('print(math.inf)\nprint(-math.inf)\nprint(math.nan)\nprint(math.inf, 1.5, math.nan)')).toEqual({ out: ['inf', '-inf', 'nan', 'inf 1.5 nan'], notices: [] }));
   it('str() spells them the same way', () => expect(run('print(str(math.inf))\nprint(str(-math.inf))\nprint(str(math.nan))')).toEqual({ out: ['inf', '-inf', 'nan'], notices: [] }));
   it('a list shows them the same way', () => expect(run('print([math.inf, -math.inf, math.nan])')).toEqual({ out: ['[inf, -inf, nan]'], notices: [] }));
   it('an f-string spells them the same way', () => expect(run('x = math.inf\nprint(f"{x} {-x} {math.nan}")').out).toEqual(['inf -inf nan']));
+  // !s is str() and !r is repr(); both go through the same number-to-text helper, so neither may say Infinity or NaN
+  it('an f-string with !s or !r spells them the same way', () =>
+    expect(run('print(f"{math.inf!s} {math.inf!r} {math.nan!s} {math.nan!r} {-math.inf!s}")').out).toEqual(['inf inf nan nan -inf']));
   it('format() with no type, f or e spells them the same way, with width and alignment', () => expect(run('print("{}|{:>6}|{:<6}|{:.2f}|{:e}".format(math.inf, -math.inf, math.nan, math.inf, math.nan))')).toEqual({ out: ['inf|  -inf|nan   |inf|nan'], notices: [] }));
   it('format codes and flags that are not modelled for inf stay loud', () => {
     for (const spec of ['d', '010', '+', 'F', 'E', '%']) {
@@ -53,11 +59,13 @@ describe('math.inf and math.nan', () => {
   stops('round(math.inf)', 'OverflowError', "can't convert inf to int");
   stops('round(math.nan)', 'ValueError', "can't convert NaN to int");
   it('round(inf, n) is inf, round(nan, n) is nan', () => expect(run('print(round(math.inf, 2))\nprint(round(-math.inf, 1))\nprint(round(math.nan, 3))')).toEqual({ out: ['inf', '-inf', 'nan'], notices: [] }));
-  it('an except OverflowError handler is not told the simulator never raises it', () => {
+  // the handler just ran, so nothing may tell the user it does not run: the note is for a handler the simulator never reaches
+  it('an except OverflowError handler that caught the error is not told it never runs', () => {
     const r = run("try:\n    print(int(math.inf))\nexcept OverflowError:\n    print('ovf')");
-    expect(r.out).toEqual(['ovf']);
-    expect(r.notices.join('|')).not.toContain('never raises OverflowError');
+    expect(r).toEqual({ out: ['ovf'], notices: [] });
   });
+  it('a handler that nothing raised is still named', () =>
+    expect(run("try:\n    print(1)\nexcept OverflowError:\n    print(2)").notices.join('|')).toMatch(/raises OverflowError only for int\(\)/));
   it('a domain error from an infinite input still raises (sin(inf) is NaN from a non-NaN input)', () => {
     const r = run('print(math.sin(math.inf))\nprint("after")');
     expect(r.out).toEqual(['Traceback (most recent call last):', 'ValueError: math domain error']);

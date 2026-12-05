@@ -77,6 +77,15 @@ describe('a name the program binds itself wins over the import', () => {
     expect(r.notices.length).toBe(1);
     expect(r.notices[0]).toContain('comprehension');
   });
+  // a default value is a use of the name, not a binding of it. The tree without this row prints 0, 0 here (it does not bind from-import
+  // constants at all); -6 made that 0, 0 silently again by reading the default as a parameter; the value below is what MicroPython gives.
+  it('a lambda default that uses the constant still reads the constant', () =>
+    expect(run('from math import pi\nf = lambda a=pi: a\nprint(f())\nprint(pi)')).toEqual({ out: ['3.141592653589793', '3.141592653589793'], notices: [] }));
+  it('every default on the line is a use, not just the first', () =>
+    expect(run('from math import pi\nf = lambda a=pi, b=pi * 2: a + b\nprint(f())').out).toEqual(['9.42477796076938']));
+  // a parameter that shadows the name does give up the constant for the file, so the default reads the name as it does without this row (1 here)
+  it('a shadowing parameter still wins, and the default reads the name as before', () =>
+    expect(run('from math import pi\nf = lambda v, pi=pi: v + pi\nprint(f(1))').out).toEqual(['1']));
   it('a lambda with no parameter does not stop the constant being read in its body', () =>
     expect(run('from math import pi\nf = lambda: pi\nprint(f())')).toEqual({ out: ['3.141592653589793'], notices: [] }));
 });
