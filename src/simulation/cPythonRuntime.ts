@@ -734,7 +734,8 @@ function tokenizeC(code: string): Token[] {
       // NUL prefix keeps a string literal like "-" or "*" from ever matching the operator of the same spelling in the parser
       const bytesLit = pendingPrefix !== null && /[bB]/.test(pendingPrefix);
       pendingPrefix = null;
-      tokens.push({ type: 'str', value: `\u0000${s}`, line, ...(q === "'" && s.length === 1 ? { chr: true } : {}), ...(bytesLit ? { bytes: true } : {}) });
+      // a one-character bytes literal is bytes, not a char: b'a' printed a and b'a' == b"a" was False because the chr flag won
+      tokens.push({ type: 'str', value: `\u0000${s}`, line, ...(q === "'" && s.length === 1 && !bytesLit ? { chr: true } : {}), ...(bytesLit ? { bytes: true } : {}) });
       continue;
     }
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(code[i + 1] ?? ''))) {
@@ -6534,6 +6535,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const ub = typeof v === 'number' ? this.unsignedBits(this.promotedKind(expr, scope)) : undefined;
           if (ub) return Number(BigInt.asUintN(ub, expr.op === '-' ? -BigInt(Math.trunc(v as number)) : ~BigInt(Math.trunc(v as number)))); // unsigned: wraps
         }
+        if (v instanceof PyBytes && (expr.op === '-' || expr.op === '+' || expr.op === '~')) return this.pyBytesOp(expr.op);
         if (expr.op === '-') return -Number(v);
         if (expr.op === '+') return +Number(v);
         if (expr.op === '~') return ~Number(v);
@@ -6639,9 +6641,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             return this.isIntExpr(expr.left, scope) && this.isIntExpr(expr.right, scope) ? Math.trunc(q) : q;
           }
           case '%': return Number(r) === 0 ? this.intDivByZero() : Number(l) % Number(r);
-          case '&': return typeof l === 'boolean' && typeof r === 'boolean' ? l && r : Number(l) & Number(r); // bool op bool is a bool in Python
-          case '|': return typeof l === 'boolean' && typeof r === 'boolean' ? l || r : Number(l) | Number(r);
-          case '^': return typeof l === 'boolean' && typeof r === 'boolean' ? l !== r : Number(l) ^ Number(r);
+          case '&': case '|': case '^': {
+            if (l instanceof PyBytes || r instanceof PyBytes) return this.pyBytesOp(expr.op);
+            if (typeof l === 'boolean' && typeof r === 'boolean') return expr.op === '&' ? l && r : expr.op === '|' ? l || r : l !== r; // bool op bool is a bool in Python
+            return expr.op === '&' ? Number(l) & Number(r) : expr.op === '|' ? Number(l) | Number(r) : Number(l) ^ Number(r);
+          }
           case '<<': return this.shiftOp('<<', l, r, expr.left, expr, scope);
           case '>>': return this.shiftOp('>>', l, r, expr.left, expr, scope);
           case '<': return this.pyOrder('<', l, r);
@@ -7194,6 +7198,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     return this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; 0 was used`, 0);
   }
+  /** A bitwise or unary operator on a bytes value: python raises TypeError, and without this the operand went through Number() and
+   * gave a quiet 0, NaN or -1. */
+  private pyBytesOp(op: string): any {
+    return this.libcFail('TypeError', `the operator ${op} cannot be used on a bytes value (TypeError in MicroPython); 0 was used`, 0);
+  }
   /** Ordering where python differs from a JavaScript comparison: two bytes values compare by byte, and bytes against text is a
    * TypeError in MicroPython rather than a quiet False. Every other shape keeps the ordinary comparison. */
   private pyOrder(op: string, l: any, r: any): any {
@@ -7223,6 +7232,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const src = (bytesL ? l : r) as PyBytes;
         const count = (bytesL ? r : l) as number;
         if (!Number.isInteger(count)) return { v: this.libcFail('TypeError', 'a bytes value repeats only by a whole number (TypeError in MicroPython); 0 was used', 0) };
+        const total = Math.max(0, count) * src.data.length;
+        if (total > MAX_PY_LIST) return { v: this.libcFail('bytes repeat', `the bytes would be longer than ${MAX_PY_LIST} bytes, which the simulator does not hold; an empty bytes was returned`, new PyBytes('')) };
         return { v: new PyBytes(src.data.repeat(Math.max(0, count))) };
       }
       if (bytesL && op === '%') return { v: this.libcFail('bytes %', 'formatting a bytes value with % is not modelled; 0 was used', 0) };
@@ -7270,7 +7281,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private pyAug(op: string, cur: unknown, val: unknown): { v: any } | undefined {
     const textCur = cur instanceof CChar || typeof cur === 'string';
     const textVal = val instanceof CChar || typeof val === 'string';
-    if (!isPyList(cur) && (cur === undefined || val === undefined || (typeof cur === 'number' && textVal))) return { v: this.libcFail('TypeError', `the operator ${op} cannot be used with None or with a number and text together (TypeError in MicroPython); the value was left unchanged`, cur) };
+    if (!isPyList(cur) && (cur === undefined || val === undefined || (typeof cur === 'number' && (textVal || val instanceof PyBytes)))) return { v: this.libcFail('TypeError', `the operator ${op} cannot be used with None or with a number and ${val instanceof PyBytes ? 'bytes' : 'text'} together (TypeError in MicroPython); the value was left unchanged`, cur) };
     if (isPyList(cur)) {
       if (op === '+=' && isPyList(val)) {
         if (cur.length + val.length > MAX_PY_LIST) return { v: this.listFull('+=', cur) };
@@ -7495,10 +7506,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === '__in') {
         const [x, c] = args;
         if (typeof c === 'string' || c instanceof CChar) {
+          if (x instanceof PyBytes) return this.pyErr('TypeError', 'a bytes value cannot be searched in text (TypeError in MicroPython)');
           if (typeof x === 'number' || typeof x === 'boolean') return this.pyErr('TypeError', "'in <string>' requires string as left operand, not " + (typeof x === 'boolean' ? 'bool' : Number.isInteger(x) ? 'int' : 'float'));
           return this.pyb(String(c).includes(String(x)));
         }
-        if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
+        if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; if (u instanceof PyBytes || v instanceof PyBytes) return u instanceof PyBytes && v instanceof PyBytes && u.data === v.data; const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
       }
       if (name === 'int' || name === 'float' || name === 'round') {
