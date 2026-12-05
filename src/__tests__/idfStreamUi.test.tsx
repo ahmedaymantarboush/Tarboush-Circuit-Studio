@@ -183,6 +183,16 @@ describe('cancel and reopening', () => {
     expect(progressCalls()[0]).toBe('/idf/build/progress?session=S1&from=8');
     expect(log()).toContain('three');
   });
+
+  it('a finished build can be started again without closing the panel', async () => {
+    handlers['GET /idf/build/progress?session=S1&from=0'] = () => ({ state: 'ok', chunk: 'done\n', next: 5, elapsedMs: 1000, bin: 'build/x.bin' });
+    mount();
+    await click('Check ESP-IDF'); await click('Build'); await wait(60);
+    expect(stateText()).toContain('Build finished');
+    await click('Build again');
+    expect(host.querySelector('#idf-ext-path')).toBeTruthy();
+    expect(host.textContent).toContain('Check ESP-IDF');
+  });
 });
 
 describe('a folder outside Projects/', () => {
