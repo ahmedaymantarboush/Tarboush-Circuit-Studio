@@ -5949,6 +5949,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Declare a variable with its type markers; used by every declaration path. */
   private declareTyped(scope: Map<string, any>, stmt: StmtNode, val: any): void {
     if (stmt.kind !== 'var') return;
+    this.boundNames.add(stmt.name);
     (scope as Scope).declare(stmt.name, cloneStruct(this.declValue(stmt, val)));
     if (stmt.isChar) (scope as Scope).declare(`\u0000char:${stmt.name}`, true);
     if (stmt.ty) (scope as Scope).declare(`\u0000ty:${stmt.name}`, stmt.ty);
@@ -6255,6 +6256,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (fn.pptr?.[idx]) local.declare(`\u0000ptr:${p}`, true);
       const k = fn.ptypes?.[idx];
       const bound = this.languageMode === 'micropython' && (args[idx] === undefined || (args[idx] instanceof CChar && k !== 'c')) ? args[idx] : this.ck(k, args[idx] ?? 0); /* None and one-character text keep their value */ // one-character text stays text (a Python def has no char type)
+      this.boundNames.add(p);
       local.declare(p, fn.pref?.[idx] && bound !== null && typeof bound === 'object' && !(bound instanceof CChar) ? bound : cloneStruct(bound)); // a reference to a struct/array shares the caller's object
       if (k === 'c') local.declare(`\u0000char:${p}`, true);
       if (k !== undefined) local.declare(`\u0000ty:${p}`, k === 'f' ? 'f' : 'i');
@@ -6449,7 +6451,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /** Every name bound so far in this run. An aug assignment and a postfix increment read their target in a scope that does not
+   * carry the program's earlier bindings, so the scope lookup alone would report a name the program did bind. This set is what
+   * keeps that notice honest: it can only suppress a notice, never invent one. */
+  private boundNames = new Set<string>();
+  /** The read an aug assignment or a postfix increment does on its own target. MicroPython raises NameError there when nothing
+   * bound the name, and this used to read 0 silently and go on. */
+  private updateTargetRead(name: string, scope: Map<string, any>): any {
+    if (!scope.has(name) && !this.globalScope.has(name) && !this.boundNames.has(name)) this.undefinedNameRead(name);
+    return this.lookupVar(name, scope);
+  }
   private assignVar(name: string, val: any, scope: Map<string, any>): any {
+    this.boundNames.add(name);
     if (typeof val === 'number' || val instanceof CChar) {
       const wkKey = `\u0000wk:${name}`;
       const kind: ValKind | undefined = scope.has(`\u0000char:${name}`) || this.globalScope.has(`\u0000char:${name}`) ? 'c' : (scope.has(wkKey) ? scope.get(wkKey) : this.globalScope.get(wkKey)) ?? this.varType(name, scope);
@@ -6515,12 +6528,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'postfix': {
         if (expr.arg.kind === 'id') {
-          const oldv = this.lookupVar(expr.arg.name, scope);
+          const oldv = this.updateTargetRead(expr.arg.name, scope);
           if (oldv instanceof CPtr || Array.isArray(oldv) || typeof oldv === 'string') {
             this.assignVar(expr.arg.name, ptrArith(expr.op === '++' ? '+' : '-', typeof oldv === 'string' ? new CPtr(strToCharArray(oldv), 0) : oldv, 1), scope); // p++ moves the pointer, yields the old one
             return oldv;
           }
-          const old = Number(this.lookupVar(expr.arg.name, scope));
+          const old = Number(this.updateTargetRead(expr.arg.name, scope));
           const next = old + (expr.op === '++' ? 1 : -1);
           this.assignVar(expr.arg.name, next, scope);
           return old;
@@ -6629,7 +6642,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (pr?.pyGlobals && !scope.has(expr.target.name) && !pr.pyGlobals.has(expr.target.name) && this.globalScope.has(expr.target.name)) {
             this.libcFail('UnboundLocalError', `${expr.target.name} is changed with ${expr.op} inside a def that has no "global ${expr.target.name}"; MicroPython raises UnboundLocalError here, and the simulator started a local from the module value`, 0);
           }
-          const cur = this.lookupVar(expr.target.name, scope);
+          // a plain `n = v` reads n only to learn its old value, which python does not do, so only an update form reports
+          const cur = expr.op === '=' ? this.lookupVar(expr.target.name, scope) : this.updateTargetRead(expr.target.name, scope);
           if ((expr.op === '/=' || expr.op === '%=') && Number(rVal) === 0) {
             const isF = expr.op === '/=' && (this.isFloatExpr(expr.target, scope) || this.isFloatExpr(expr.value, scope));
             return this.assignVar(expr.target.name, isF ? Number(cur) / 0 : (this.intDivByZero(), cur), scope);

@@ -36,6 +36,10 @@ const LOUD: Record<string, string> = {
   // a bare call of a C type keyword is a NameError in MicroPython: char and long are not MicroPython builtins
   call_of_char: 'char(65)',
   call_of_long: 'long(2)',
+  // an aug assignment reads its target before it writes it, so python raises NameError at the read: the simulator used to do that
+  // read silently and go on with 1
+  aug_assignment: 'nope += 1',
+  aug_assignment_then_print: 'nope += 1\nprint(nope)',
 };
 
 // python3: no error, so these must stay silent (the machine cases run on MicroPython, where machine exists; desktop python3 has no
@@ -65,12 +69,34 @@ const SILENT: Record<string, string> = {
   inner_def_used_as_a_value: 'def f():\n    def g():\n        return 1\n    k = g\n    return k()\nprint(f())',
   // assigned at module level, read inside a function that runs after the assignment: python is fine
   function_after_assign: 'LIMIT = 4\ndef f():\n    print(LIMIT)\nf()',
+  // the controls for the aug-assignment cases: a name that was assigned is not a NameError
+  aug_assignment_control: 'n = 0\nn += 1\nprint(n)',
+  // ++ is not MicroPython syntax and python3 rejects it with SyntaxError, so there is no python3 transcript for it. The simulator
+  // accepts the C-like form and increments, and that leniency is recorded in the ledger row; this pins that a defined name stays
+  // quiet, so the new notice reaches only the undefined read.
+  postfix_increment_control: 'n = 0\nn++\nprint(n)',
 };
 
 describe('a read of a name nothing assigned is loud (python raises NameError)', () => {
   for (const [k, src] of Object.entries(LOUD)) {
     for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices, 'a notice, never a silent 0').not.toBe(''));
   }
+});
+
+// A postfix increment is not MicroPython syntax: python3 and MicroPython both reject `nope++` with SyntaxError, so no python3
+// transcript exists for these two cases. The simulator accepts the C-like form, and the read it does on its target is the same read
+// python would fail, so it gets the same undefined-name notice as any other read. What this does not do is notice the ++ syntax
+// itself, which stays as it is and is recorded in the row.
+describe('a postfix increment on a name nothing assigned says the name is not defined', () => {
+  for (const [k, src] of Object.entries({ postfix_alone: 'nope++', postfix_then_print: 'nope++\nprint(nope)' })) {
+    for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices, 'a notice, never a silent 1').toMatch(/nothing assigned/));
+  }
+  // the value the simulator has always produced stays what it was: the notice is the whole change
+  for (const b of BOARDS) it(`nope++ then print(nope) still prints 1 on ${b}`, () => {
+    const r = run('nope++\nprint(nope)', b);
+    expect(r.out).toEqual(['1']);
+    expect(r.notices).toMatch(/nothing assigned/);
+  });
 });
 
 // The same distinction at a call site: `nope()` must say the name is undefined, not that the call is unmodelled. python raises
@@ -117,6 +143,11 @@ describe('one notice per name per run, never one per read', () => {
       const five = count('for k in range(5):\n    print(nope, k)', b);
       expect(once).toBeGreaterThan(0);
       expect(five).toBe(once);
+    });
+    it(`an aug assignment and a later print of the same name say it once (${b})`, () => {
+      const once = count('print(nope)', b);
+      const aug = count('nope += 1\nprint(nope)', b);
+      expect(aug).toBe(once);
     });
     it(`two different undefined names say it twice as often as one (${b})`, () => {
       const once = count('print(nope)', b);
