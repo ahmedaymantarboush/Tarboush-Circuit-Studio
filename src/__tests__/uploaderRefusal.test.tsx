@@ -118,6 +118,7 @@ describe('the refusal follows the user, not the seeded state', () => {
     expect(refusal(host)).toContain('This image will not run on');
     expect(flash.disabled).toBe(true);
     expect(flash.className).not.toContain('btn-success'); // a refusal must not be painted as a success
+    expect(flash.className).toContain('btn-warning'); // and it carries the amber family of the block that explains it
   });
 
   it('hex the user pastes is checked the same way', async () => {
