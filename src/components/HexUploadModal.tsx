@@ -143,7 +143,9 @@ export const HexUploadModal: React.FC<Props> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 165, overflowY: 'auto' }}>
                 {offered.length === 0 && (
                   <div data-testid="no-sample-for-board" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    No built-in sample runs on {boardDef.shortName}. Load a file above, or paste an image below.
+                    {isEsp32Family(boardDef)
+                      ? `There is no built-in sample for ${boardDef.shortName}. Build a real image with Build (ESP-IDF), or load one above.`
+                      : `No built-in sample runs on ${boardDef.shortName}. Load a file above, or paste an image below.`}
                   </div>
                 )}
                 {offered.map((s) => (

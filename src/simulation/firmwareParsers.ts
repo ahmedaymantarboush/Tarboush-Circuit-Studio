@@ -1,5 +1,4 @@
 import type { ArchFamily, FirmwareBinaryBlock, FirmwareBinaryInfo } from '../types/circuit';
-import { espS3MergedBytes } from './espS3MergedSample';
 
 export interface ParsedHexResult {
   valid: boolean;
@@ -754,19 +753,6 @@ export function getBuiltInSampleHexFiles(): SampleHexEntry[] {
       description: 'RISC-V RV32I app image (chip id 0x0005) that makes GPIO2 an output and toggles it.',
       hexText: '',
       binBytes: assembleEspC3AppImage(),
-    },
-    {
-      // A real merged flash image built by the ESP-IDF author from this repo's own Xtensa blink: bootloader, partition
-      // table and app, the shape an Xtensa board's engine row requires. It runs on the desktop build, where the pinned
-      // mask ROM boots it; the panel offers it only where the board's validator accepts it.
-      id: 'esp-s3-gpio2-blink',
-      name: 'ESP32-S3 GPIO2 Blink (.bin, merged flash image)',
-      fileName: 'esp32s3_gpio2_blink_merged.bin',
-      targetArch: 'esp-xtensa',
-      boardHint: 'esp32-s3 / esp32-s3-n16r8 / esp32-s3-cam-n16r8 / xiao-esp32-s3 / metro-esp32-s3 / arduino-nano-esp32',
-      description: 'Merged flash image: bootloader at 0x0, partition table at 0x8000, the register-level blink at 0x10000. Runs on the desktop build, where the pinned mask ROM boots it.',
-      hexText: '',
-      binBytes: espS3MergedBytes(),
     },
     {
       // The classic ESP32 needs its own merged image (chip id 0x0000) and there is none yet, so this board is told why in

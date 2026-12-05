@@ -2,7 +2,6 @@
 // in the validator's own words. Nothing here is a tooltip: the reason is text in the modal.
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { HexUploadModal } from '../components/HexUploadModal';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
@@ -23,12 +22,17 @@ const sampleButtons = (host: HTMLElement) => [...host.querySelectorAll('button')
 const refusals = (host: HTMLElement) => [...host.querySelectorAll('[data-testid="sample-refusal"]')].map((e) => e.textContent ?? '');
 
 describe('a sample is offered only where it runs', () => {
-  it('the ESP32-S3 is offered the merged image, and nothing is listed that the board would refuse', () => {
+  it('the ESP32-S3 has no built-in sample, and the panel says so and points at Build (ESP-IDF)', () => {
     const { host, def } = render('esp32-s3');
     expect(def.family).toBe('esp-xtensa');
-    expect(sampleButtons(host).some((t) => t.includes('ESP32-S3 GPIO2 Blink (.bin, merged flash image)'))).toBe(true);
+    // There WAS a sample here: a merged image whose app is a 208-byte stub. The real IDF bootloader loaded it and aborted
+    // inside bootloader code before the app ran, so it was offered, it loaded, and it did not run. Offering it is the
+    // offered-then-refused shape this row exists to remove, so it is gone rather than shipped with a caveat.
+    expect(sampleButtons(host).some((t) => /ESP32-S3|Blink/.test(t))).toBe(false);
     expect(refusals(host).length).toBe(0);
-    expect(host.querySelector('[data-testid="no-sample-for-board"]')).toBeNull();
+    const none = host.querySelector('[data-testid="no-sample-for-board"]');
+    expect(none).not.toBeNull();
+    expect(none!.textContent).toContain('Build (ESP-IDF)');
   });
 
   it('the classic ESP32 is told in the panel that it needs a merged image, not offered a .hex', () => {
@@ -112,21 +116,6 @@ describe('the shipped ESP images are the ones that were built', () => {
     expect(high.op).toBe(0x23);
     expect(high.rs1).toBe(2);
     expect(high.imm).toBe(4);
-  });
-
-  it('the S3 sample is byte for byte the merged image the ESP-IDF author built', () => {
-    const s3 = getBuiltInSampleHexFiles().find((s) => s.id === 'esp-s3-gpio2-blink')!;
-    const bytes = Uint8Array.from(s3.binBytes!);
-    expect(bytes.length).toBe(65_744);
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe('38dc717dd35ef53e9133d6366dfe34fc549751ae4566f55f20673f508063ec1f');
-    // bootloader at 0x0, partition table at 0x8000, app at 0x10000 with the blink's entry point
-    expect(bytes[0]).toBe(0xe9);
-    expect(bytes[0x8000]).toBe(0xaa);
-    expect(bytes[0x8001]).toBe(0x50);
-    expect(bytes[0x10000]).toBe(0xe9);
-    expect((bytes[0x10004] | (bytes[0x10005] << 8) | (bytes[0x10006] << 16) | (bytes[0x10007] << 24)) >>> 0).toBe(0x40370008);
-    const info = parseRawBinary(bytes, s3.fileName).info;
-    expect(validateEsp32Image(info, getBoardDefinition('esp32-s3', [], undefined)).ok).toBe(true);
   });
 
   it('the old .hex sample is still a .hex, so nothing pretends it is an ESP image', () => {

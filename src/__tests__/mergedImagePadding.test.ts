@@ -1,20 +1,24 @@
 // A merged flash image is the shape esptool's merge_bin writes: bootloader, partition table, app, and nothing after the
 // app. The validator must accept that, must still refuse an app image that is cut short, and must keep accepting a file
-// that IS padded out to the whole partition, because a lot of tooling pads. The S3 case is the real image from the
-// ESP-IDF author, shipped as a sample.
+// that IS padded out to the whole partition, because a lot of tooling pads. The images here are synthetic (helpers/mergedFixture)
+// in the shape esptool writes; the real merged image the ESP-IDF author built stood in for them until its app was shown never to
+// run, and it is no longer in the tree.
 import { describe, expect, it } from 'vitest';
 import { validateMergedImage } from '../simulation/esp32sim/mergedImage';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
-import { getBuiltInSampleHexFiles, assembleEspC3AppImage, parseRawBinary } from '../simulation/firmwareParsers';
+import { assembleEspC3AppImage, parseRawBinary } from '../simulation/firmwareParsers';
+import { mergedImage } from './helpers/mergedFixture';
 import { validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
 const S3 = KIND_TUPLES['esp32-s3'];
-const s3Sample = () => Uint8Array.from(getBuiltInSampleHexFiles().find((s) => s.id === 'esp-s3-gpio2-blink')!.binBytes!);
+// bootloader at 0x0, partition table at 0x8000, a complete app image at 0x10000, nothing after it: the shape merge_bin writes
+const complete = () => mergedImage(S3);
+const APP_END = 0x10000 + 0x40; // the fixture's app: 24-byte header, 8-byte segment header, 16 bytes of data, padded to 16
 
 describe('a merged image does not have to be padded to the end of the app partition', () => {
-  it('accepts the real merged image the ESP-IDF author built, which stops after the app', () => {
-    const img = s3Sample();
+  it('accepts a merged image that stops after the app', () => {
+    const img = complete();
     const factory = 0x10000 + 0x100000; // the declared factory partition is far larger than the file
     expect(img.length).toBeLessThan(factory);
     const v = validateMergedImage(img, S3);
@@ -23,8 +27,8 @@ describe('a merged image does not have to be padded to the end of the app partit
   });
 
   it('still refuses an app image that is cut short, and the sentence names the cut and not padding', () => {
-    const full = s3Sample();
-    const cut = full.subarray(0, full.length - 8); // inside the app image's last bytes
+    const full = complete();
+    const cut = full.subarray(0, APP_END - 8); // inside the app image's last bytes
     const v = validateMergedImage(cut, S3);
     expect(v.ok).toBe(false);
     if (!v.ok) {
@@ -35,7 +39,7 @@ describe('a merged image does not have to be padded to the end of the app partit
   });
 
   it('accepts a merged image that IS padded out to the end of the factory partition', () => {
-    const full = s3Sample();
+    const full = complete();
     const padded = new Uint8Array(0x10000 + 0x100000).fill(0xff);
     padded.set(full);
     const v = validateMergedImage(padded, S3);

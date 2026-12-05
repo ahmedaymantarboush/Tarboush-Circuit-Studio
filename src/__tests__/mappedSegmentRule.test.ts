@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { mappedSegmentError, validateMergedImage } from '../simulation/esp32sim/mergedImage';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
 import { validateEsp32Image } from '../simulation/esp32sim/engineSelect';
-import { assembleEspC3AppImage, getBuiltInSampleHexFiles, parseRawBinary } from '../simulation/firmwareParsers';
+import { assembleEspC3AppImage, parseRawBinary } from '../simulation/firmwareParsers';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { mergedImage as fixtureMerged } from './helpers/mergedFixture';
 
@@ -121,11 +121,10 @@ describe('a DROM segment is refused on the C3 and is fine on the S3', () => {
   });
 });
 
-describe('the real S3 sample is untouched by these rules', () => {
-  it('its one segment is IRAM at 0x40370000, which the loader copies and the MMU does not map', () => {
-    const s3 = Uint8Array.from(getBuiltInSampleHexFiles().find((s) => s.id === 'esp-s3-gpio2-blink')!.binBytes!);
-    expect((s3[0x10018] | (s3[0x10019] << 8) | (s3[0x1001a] << 16) | (s3[0x1001b] << 24)) >>> 0).toBe(0x40370000);
-    expect(mappedSegmentError(s3, 0x10000, S3)).toBeNull();
-    expect(validateMergedImage(s3, S3).ok).toBe(true);
+describe('a segment the loader copies is not held to the page rule', () => {
+  it('an IRAM segment at 0x40370000 passes, which is the shape a real IDF app starts with', () => {
+    const b = image(9, 0x40370008, [{ vaddr: 0x40370000, data: [0x13, 0x00, 0x00, 0x00] }]);
+    expect(mappedSegmentError(b, 0, S3)).toBeNull();
+    expect(validateMergedImage(s3MergedWith(b), S3).ok).toBe(true);
   });
 });
