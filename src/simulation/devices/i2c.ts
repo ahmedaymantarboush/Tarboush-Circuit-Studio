@@ -350,7 +350,9 @@ export class At24c256 implements I2cDevice {
   private ptr = 0;
   private busyMs = 0;
   private wasPowered: boolean | null = null;
-  constructor(public address: number, private supply: () => boolean, private volts: () => number = () => 5) {}
+  /** address: fixed, or read live (0x50 | A1 << 1 | A0 from the pins); wp(): WP at VCC, which inhibits every write to the memory (sheet, Data Security). */
+  constructor(private addr: number | (() => number), private supply: () => boolean, private volts: () => number = () => 5, private wp: () => boolean = () => false) {}
+  get address() { return typeof this.addr === 'function' ? this.addr() : this.addr; }
   powered() {
     const up = this.supply();
     if (!up && this.wasPowered) { this.ptr = 0; this.busyMs = 0; } // the memory is non volatile; the address counter is kept only while power is maintained, and a write cycle cut by the loss is taken as finished (UNVERIFIED)
@@ -365,6 +367,7 @@ export class At24c256 implements I2cDevice {
     if (this.busyMs > 0 || bytes.length < 2) return; // inputs are disabled in the write cycle; one address byte alone changes nothing (UNVERIFIED)
     this.ptr = ((bytes[0] & 0x7f) << 8) | (bytes[1] & 0xff);
     if (bytes.length === 2) return; // address only: the dummy write of a random read, no write cycle
+    if (this.wp()) return; // WP high: the memory is write protected, so no byte is stored and no write cycle runs (whether the data bytes are ACKed is UNVERIFIED: the sheet is silent, the model ACKs them)
     for (let i = 2; i < bytes.length; i++) {
       this.mem[this.ptr] = bytes[i]; // the byte array stores it modulo 256
       this.ptr = (this.ptr & ~(AT24C256_PAGE - 1)) | ((this.ptr + 1) & (AT24C256_PAGE - 1)); // the low 6 bits increment and wrap inside the page
