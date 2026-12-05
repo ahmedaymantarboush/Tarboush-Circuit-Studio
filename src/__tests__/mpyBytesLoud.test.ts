@@ -71,10 +71,11 @@ describe('a write into a bytes value is loud, and the slice notice does not clai
       expect(r.notices).toMatch(/a bytes value cannot be changed/);
       expect(r.out).toEqual(["b'ab'"]);
     });
-    it(`the slice notice no longer says the slice reads 0 (${b})`, () => {
+    // the literal slice is modelled now, so it is right and quiet; mpyPrefixOperands pins the value
+    it(`a slice of a bytes literal is right and quiet (${b})`, () => {
       const r = run('print(b"ab"[1:2])', b);
-      expect(r.notices).toMatch(/slicing a list or string/);
-      expect(r.notices).not.toMatch(/slice reads 0/);
+      expect(r.out).toEqual(["b'b'"]);
+      expect(r.notices).toBe('');
     });
     it(`formatting bytes with % names bytes, not an internal variable (${b})`, () => {
       const r = run('print(b"%d" % 5)', b);

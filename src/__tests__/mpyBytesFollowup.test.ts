@@ -29,7 +29,8 @@ describe('abs of bytes raises, and min/max of two bytes values is loud rather th
       expect(r.notices).toMatch(/the operator abs cannot be used on a bytes value/);
       expect(r.out.join('')).not.toMatch(/NaN/);
     });
-    it(`min(b"a", b"b") is loud (${b})`, () => expect(run('print(min(b"a", b"b"))', b).notices).toMatch(/cannot be used on a bytes value/));
+    // python gives b'a' here: a value this model does not produce, so it says that rather than claiming a TypeError
+    it(`min(b"a", b"b") is loud and says it is not modelled (${b})`, () => expect(run('print(min(b"a", b"b"))', b).notices).toMatch(/not modelled/));
   }
 });
 

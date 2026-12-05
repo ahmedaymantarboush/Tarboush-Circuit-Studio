@@ -2337,7 +2337,15 @@ function rewriteSlices(line: string, floatNames: Set<string> = new Set()): strin
       if (j > 0 && (res[j - 1] === '"' || res[j - 1] === "'")) { // a text literal operand: find its opening quote
         const qc = res[j - 1]; let p = j - 2;
         while (p >= 0 && !(res[p] === qc && !/\\$/.test(res.slice(0, p).replace(/(\\\\)+$/, '')))) p--;
-        if (p < 0 || (p > 0 && /\w/.test(res[p - 1]))) { bail = true; break; }
+        if (p < 0) { bail = true; break; }
+        if (p > 0 && /\w/.test(res[p - 1])) {
+          // b"ab"[1:2]: the prefix belongs to the literal, so the operand starts at the prefix rather than at the quote
+          const pm = /(?:[bBrRuU]{1,2})$/.exec(res.slice(0, p));
+          if (!pm || (p - 1 - pm[0].length >= 0 && /\w/.test(res[p - 1 - pm[0].length]))) { bail = true; break; }
+          j = p - pm[0].length;
+          break;
+        }
+        j = p;
         j = p;
         break;
       }
@@ -3056,8 +3064,11 @@ function transpileMicroPythonToCLike(src: string): string {
         if (c === '"' || c === "'") { q = c; strs.push(c); continue; }
         masked += c;
       }
-      const A = '(?:[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*|-?\\d+(?:\\.\\d+)?|\\u0001\\d+\\u0001)';
-      const Bx = '(?:[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*(?![\\w.]|\\s*\\()|\\[[^\\[\\]]*\\]|\\u0001\\d+\\u0001)';
+      // a string prefix (b, r, u and the two-character rb/br forms) belongs to the literal after it, so the placeholder branch
+      // comes first: b"abc" is masked to the identifier b followed by a placeholder, and matching the bare b as the operand
+      // is what made `b"ab" in b"abc"` read 0 while the same form with a name on the right worked
+      const A = '(?:(?:[bBrRuU]{1,2})?\\u0001\\d+\\u0001|[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*|-?\\d+(?:\\.\\d+)?)';
+      const Bx = '(?:(?:[bBrRuU]{1,2})?\\u0001\\d+\\u0001|[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*(?![\\w.]|\\s*\\(|\\u0001)|\\[[^\\[\\]]*\\])';
       const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')', 'g');
       if (!unterminatedString(trimmed)) {
         const afterM = pyRewriteInLeft(masked.replace(re, (m0, a, n, b, off: number) => { const pre = masked.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : `${n ? '!' : ''}__in(${a}, ${b})`; }), new RegExp('^\\s*' + Bx));
@@ -7444,7 +7455,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         for (const ch of d) { const c = ch.charCodeAt(0); if (name === 'max' ? c > best : c < best) best = c; }
         return best;
       }
-      if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.pyBytesOp(name);
+      // min(b"ab", b"cd") is b'ab' in python, a value this model does not produce, so it says so rather than claiming a TypeError
+      if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.libcFail(name, `${name}() over a bytes value and another operand is not modelled; 0 was returned`, 0);
       if ((name === 'max' || name === 'min') && ((args.length === 1 && isPyList(args[0])) || args.length >= 2)) {
         const items: any[] = args.length === 1 ? args[0] : args;
         if (items.length && items.some((e: any) => typeof e === 'boolean') && items.every((e: any) => typeof e === 'boolean' || typeof e === 'number')) { // Python keeps the operand itself (max(True, False) is True) and the first of equal ones
@@ -8429,7 +8441,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const n = (i: number) => Number(args[i] ?? 0);
     switch (name) {
       // ---- math ----
-      case 'abs': if ((n(0) as any) instanceof PyBytes) return this.pyBytesOp('abs'); return Math.abs(n(0));
+      case 'abs': return Math.abs(n(0));
       case 'min': return args.length > 2 ? Math.min(...args.map((_, i) => n(i))) : Math.min(n(0), n(1)); // Python min(a, b, c, ...) takes every argument; the Arduino macro takes two
       case 'max': return args.length > 2 ? Math.max(...args.map((_, i) => n(i))) : Math.max(n(0), n(1));
       case 'sq': return n(0) * n(0);

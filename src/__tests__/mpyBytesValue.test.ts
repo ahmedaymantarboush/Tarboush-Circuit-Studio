@@ -80,9 +80,10 @@ describe('a for loop over a bytes value is still loud, and says so', () => {
     it(`for v in "ab" says the same thing (${b})`, () => {
       expect(run('for v in "ab":\n    print(v)', b).notices).toMatch(/for loop over something other than range\(\)/);
     });
-    // a slice whose operand is a literal is not rewritten, for bytes or for text: it says so rather than going quiet
-    it(`a slice of a bytes literal says slicing is not modelled (${b})`, () => {
-      expect(run('print(b"ab"[1:2])', b).notices).toMatch(/slicing a list or string/);
+    // a slice whose operand is a bytes literal is rewritten now (mpyPrefixOperands pins the value); it must not be loud either
+    it(`a slice of a bytes literal is modelled (${b})`, () => {
+      expect(run('print(b"ab"[1:2])', b).out).toEqual(["b'b'"]);
+      expect(run('print(b"ab"[1:2])', b).notices).toBe('');
     });
     // a plain string literal IS rewritten and slices correctly, so the literal-operand gap is about a prefixed literal: the
     // converter does not recognise b"..." as a sliceable operand, and it says so instead of going quiet
