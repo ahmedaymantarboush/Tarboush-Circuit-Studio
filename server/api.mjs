@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GitService, safeFolder } from './git.mjs';
 import { listTools, setOverride } from './tools.mjs';
-import { setIdfPath, idfInfo, runIdf, readBuiltImage } from './idfBuild.mjs';
+import { setIdfPath, idfInfo, runIdf, readBuiltImage, startIdfBuild, buildProgress, buildLog, cancelBuild, runningBuildSession } from './idfBuild.mjs';
 import { GeminiWebSession } from './geminiWeb.mjs';
 
 const MAX_BODY = 20 * 1024 * 1024;
@@ -35,21 +35,31 @@ export function createStudioApi(opts) {
       setIdfPath(root, p ? String(p) : null, projectsDir);
       return p ? idfInfo(root, { projectsDir }) : {};
     },
-    'POST /idf/build': async ({ folder, command, target, confirmed }) => {
+    'POST /idf/build': async ({ folder, folderPath, command, target, confirmed, stream }) => {
+      if (stream) {
+        const running = runningBuildSession();
+        if (running) throw new Error(`An ESP-IDF build is already running (session ${running}).`);
+        return startIdfBuild(root, projectsDir, { folder, folderPath, command, target, confirmed }, { dataDir });
+      }
       if (idfBuild) throw new Error('An ESP-IDF build is already running.');
       idfBuild = new AbortController();
       try {
-        return await runIdf(root, projectsDir, { folder, command, target, confirmed }, { signal: idfBuild.signal });
+        return await runIdf(root, projectsDir, { folder, folderPath, command, target, confirmed }, { signal: idfBuild.signal });
       } finally {
         idfBuild = null;
       }
     },
+    // Streaming progress: the next slice of the log plus the state. Offset-addressed, so a reconnect resumes.
+    'GET /idf/build/progress': (_b, q) => buildProgress(q.get('session') ?? '', q.get('from') ?? '0'),
+    // The full log of a build: from memory while it runs, from the copy on disk after it ends.
+    'GET /idf/build/log': (_b, q) => buildLog(q.get('session') ?? '', dataDir),
     // The merged flash image of the last finished build, base64, for the firmware upload path. Reads files only.
-    'POST /idf/image': async ({ folder }) => {
-      const r = readBuiltImage(projectsDir, folder);
+    'POST /idf/image': async ({ folder, folderPath }) => {
+      const r = readBuiltImage(projectsDir, folder, { folderPath, root, dataDir });
       return { fileName: r.fileName, base64: r.bytes.toString('base64'), parts: r.parts };
     },
-    'POST /idf/cancel': () => {
+    'POST /idf/cancel': ({ session }) => {
+      if (session) return cancelBuild(session);
       idfBuild?.abort();
       return { canceled: Boolean(idfBuild) };
     },
