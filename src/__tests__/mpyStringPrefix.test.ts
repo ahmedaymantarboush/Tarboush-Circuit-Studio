@@ -66,3 +66,31 @@ describe('a prefixed string literal is one literal, not a name and a string', ()
     });
   }
 });
+
+// A prefixed literal is modelled as plain text, so the value differs from python in three shapes: a raw string's backslashes are
+// processed, \xNN is not decoded, and a bytes literal indexes and compares as text. Those get a notice. A plain-ASCII prefixed
+// literal used for printing or len is right and stays quiet, and u"..." is text in both languages.
+const LOUD_PREFIXED: Array<[string, string, RegExp]> = [
+  ['raw_tab_printed', 'print(r"a\\tb")', /raw string/],
+  ['raw_len_newline', 'print(len(r"\\n"))', /raw string/],
+  ['raw_bytes_len_newline', 'print(len(rb"\\n"))', /raw string/],
+  ['bytes_hex_len', 'print(len(b"a\\x41"))', /bytes literal/],
+  ['bytes_indexed', 'print(b"ab"[0])', /bytes literal/],
+  ['bytes_compared', 'print(b"ab" == b"ab")', /bytes literal/],
+];
+const QUIET_PREFIXED: Array<[string, string]> = [
+  ['plain_string_escape_is_unchanged', 'print("a\\tb")'],
+  // a plain string does not decode \xNN either: len("a\x41") is 4 where python says 2. That is pre-existing and has its own row,
+  // so this test only pins that the new notice does not fire for it.
+  ['plain_string_hex_is_unchanged', 'print(len("a\\x41"))'],
+  ['unicode_prefix_is_text', 'print(u"a\\tb")'],
+];
+
+describe('a prefixed literal whose value can differ from python says so', () => {
+  for (const [name, src, want] of LOUD_PREFIXED) {
+    for (const b of BOARDS) it(`${name} on ${b}`, () => expect(run(src, b).notices).toMatch(want));
+  }
+  for (const [name, src] of QUIET_PREFIXED) {
+    for (const b of BOARDS) it(`${name} on ${b}`, () => expect(run(src, b).notices).toBe(''));
+  }
+});

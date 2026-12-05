@@ -617,6 +617,50 @@ const BOSCH_ENUMS: Record<string, Record<string, number>> = {
 // The prefixes a MicroPython string literal can carry. The tokenizer skips one of these when a quote follows it, so the prefix
 // is part of the literal instead of a name.
 const PY_STRING_PREFIXES = new Set(['b', 'B', 'r', 'R', 'u', 'U', 'rb', 'rB', 'Rb', 'RB', 'br', 'bR', 'Br', 'BR']);
+/** Notices for a prefixed string literal whose modelled value can differ from python. This simulator stores every literal as
+ * plain text, so a raw string's backslashes are processed, \\xNN is not decoded, and a bytes literal indexes and compares as text
+ * where python gives integers. A plain-ASCII prefixed literal used for printing or len is right, and stays quiet, because a notice
+ * on the common sketch case would train people to ignore notices. u"..." is text in both languages. */
+function prefixedLiteralNotes(line: string): string[] {
+  const notes: string[] = [];
+  const skip = (from: number): number => {
+    const q = line[from];
+    let j = from + 1;
+    while (j < line.length && line[j] !== q) { if (line[j] === '\\') j++; j++; }
+    return Math.min(j + 1, line.length);
+  };
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '#') break; // a comment runs to the end of the line
+    if (ch === '"' || ch === "'") { i = skip(i); continue; } // an unprefixed literal: nothing to say
+    if (!/[A-Za-z_]/.test(ch)) { i++; continue; }
+    const start = i;
+    let id = '';
+    while (i < line.length && /[A-Za-z0-9_]/.test(line[i])) id += line[i++];
+    const q = line[i];
+    if ((q !== '"' && q !== "'") || !/^(?:[bB][rR]|[rR][bB]|[bBrRuU])$/.test(id)) continue; // a name, not a prefix
+    const end = skip(i);
+    const body = line.slice(i + 1, end - 1);
+    const raw = /[rR]/.test(id);
+    const bytes = /[bB]/.test(id);
+    const uni = /[uU]/.test(id) && !raw && !bytes;
+    const before = line.slice(0, start).trimEnd();
+    const after = line.slice(end).trimStart();
+    const indexed = after.startsWith('[');
+    const compared = /(?:==|!=|<=|>=|<|>)$/.test(before) || /^(?:==|!=|<=|>=|<|>|\bis\b|\bin\b)/.test(after) || /\b(?:is|in)\s*$/.test(before);
+    i = end;
+    if (uni) continue;
+    if (body.includes('\\')) {
+      notes.push(raw
+        ? 'a raw string (r"...") is modelled with its backslashes processed, so its text and length differ from python'
+        : 'a bytes literal is modelled as text and \\xNN is not decoded, so its value differs from python');
+    } else if (bytes && (indexed || compared)) {
+      notes.push('a bytes literal is modelled as text, so indexing gives characters and comparison compares text where python gives integers and compares bytes');
+    }
+  }
+  return notes;
+}
 function tokenizeC(code: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -3060,6 +3104,7 @@ function transpileMicroPythonToCLike(src: string): string {
       mapOutsideStrings(trimmed, (c) => { parts.push(c); return c; });
       const code = parts.join(' ');
       if (/(?<![\w'"])[fF][rR]?(['"])/.test(trimmed) && !unterminatedString(trimmed)) emit('__note("an f-string (f\'...{x}...\') is not modelled; its text is wrong");');
+      for (const n of prefixedLiteralNotes(trimmed)) emit(`__note(${JSON.stringify(n)})`);
       if (/^print\(/.test(trimmed) && /\b(sep|end|file|flush)\s*=(?!=)/.test(code)) emit('__note("print() keyword arguments (sep=, end=) are not modelled; they are printed as ordinary values");');
       if (/(?<![\w.])(?:max|min)\s*\((?:[^()]|\([^()]*\))*\b(?:key|default)\s*=(?!=)/.test(code)) emit('__note("max()/min() with key= or default= is not modelled; the keyword is read as an extra value, so the result is wrong");');
       if (!/^(def|class)\b/.test(trimmed)) { const m = /\b([A-Za-z_]\w*)\s*\((?:[^()]|\([^()]*\))*\b[A-Za-z_]\w*\s*=(?!=)/.exec(code); if (m && pyDefNames.has(m[1])) emit('__note("a keyword argument in a call to a function defined in the program is not modelled; arguments are bound by position, so the values can be wrong");'); }
