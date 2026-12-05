@@ -28,6 +28,11 @@ const LOUD: Record<string, string> = {
   function_before_assign: 'def f():\n    print(LIMIT)\nf()\nLIMIT = 4',
   // a module that was never imported is a NameError too, so the exemption is the import, not a module list
   module_not_imported: 'import math\nprint(sys)',
+  // MicroPython's builtins page lists no vars, breakpoint or help, so reading one is a NameError there (python3 binds all three:
+  // this expectation comes from the MicroPython docs, not from a python3 transcript)
+  not_a_micropython_builtin: 'print(vars)',
+  not_a_micropython_builtin_breakpoint: 'print(breakpoint)',
+  not_a_micropython_builtin_help: 'print(help)',
 };
 
 // python3: no error, so these must stay silent (the machine cases run on MicroPython, where machine exists; desktop python3 has no
@@ -42,7 +47,10 @@ const SILENT: Record<string, string> = {
   imported_from: 'from machine import Pin\nled = Pin\nprint("ok")',
   imported_from_called: 'from machine import Pin\np = Pin(2, Pin.OUT)\nprint("ok")',
   // python binds these itself
-  builtin_ellipsis: 'print(Ellipsis)\nprint(NotImplemented)\nprint(__name__)',
+  // the documented MicroPython builtins that a hand list missed: compile and delattr are on the builtins page, so not a NameError
+  builtin_documented: 'print(compile)\nprint(delattr)',
+  // the interpreter binds __name__ in every module, so it is exempt even though the builtins page does not list it
+  module_dunder: 'print(__name__)',
   // a star import binds names this converter cannot know, so the notice stays off rather than guess
   star_import: 'from machine import *\nprint(whatever)',
   // assigned at module level, read inside a function that runs after the assignment: python is fine

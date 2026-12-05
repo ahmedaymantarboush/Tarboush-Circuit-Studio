@@ -22,6 +22,7 @@ import { mountFat32 } from './fat32';
 import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
 import { getHostFrameSource } from '../services/hostFrames';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
+import { MPY_BUILTIN_NAMES } from './mpyBuiltins';
 
 /** One transaction's synthesized I2C pad edges (generic-model, from the byte stream at the configured bus clock, UM10204 timing), tagged with the controller and the GPIO-matrix pin mapping. A pad observer (logic analyzer, a second MCU) reads these. */
 export interface I2cPadEdgeBatch {
@@ -314,11 +315,9 @@ const PY_NOT_A_NAME = new Set(['False','None','True','and','as','assert','async'
 
 // Names python binds itself, so a read of one is never a NameError. Not a complete builtin table: the names a program is
 // likely to read as a value, plus every exception class (PY_EXC_PARENT) and every module this runtime names.
-const PY_BUILTIN_NAMES = new Set(['abs','all','any','bin','bool','bytearray','bytes','callable','chr','classmethod','complex',
-  'dict','dir','divmod','enumerate','eval','exec','filter','float','format','frozenset','getattr','globals','hasattr','hash',
-  'hex','id','input','int','isinstance','issubclass','iter','len','list','locals','map','max','memoryview','min','next',
-  'object','oct','open','ord','pow','print','property','range','repr','reversed','round','set','setattr','slice','sorted',
-  'staticmethod','str','sum','super','tuple','type','zip','Ellipsis','NotImplemented','__name__','__debug__']);
+// The builtin names come from the documented MicroPython list (see mpyBuiltins.ts) plus the module's own `__name__`, which the
+// interpreter binds in every module. A hand list here is what let `compile` and `delattr` read as undefined.
+const PY_BUILTIN_NAMES = new Set<string>([...MPY_BUILTIN_NAMES, '__name__']);
 
 const PY_UNMODELLED_MODULES = new Set(['sys', 'usys', 'os', 'uos', 'gc', 'io', 'uio', 'json', 'ujson', 're', 'ure', 'struct', 'ustruct', 'binascii', 'ubinascii', 'collections', 'ucollections', 'random', 'urandom', 'hashlib', 'uhashlib']);
 const PY_EXC_PARENT: Record<string, string> = {
