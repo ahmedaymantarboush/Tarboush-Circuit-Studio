@@ -322,7 +322,10 @@ export const HexUploadModal: React.FC<Props> = ({
             </div>
 
             <button
-              className="btn btn-success"
+              // A refusal is not a success: the button keeps the danger colour while it is disabled for one, so the colour and
+              // the label say the same thing. The global .btn:disabled rule only dims a button and is left alone on purpose -
+              // greying every disabled button in the app is a sweep that needs its own row.
+              className={loadRefused ? 'btn btn-danger' : 'btn btn-success'}
               disabled={!parsed || !parsed.valid || loadRefused !== null}
               title={loadRefused ? 'the board will refuse this image, so flashing it would put the board on a runner that does not use it' : undefined}
               style={{ justifyContent: 'center', padding: '9px 14px', fontSize: 13 }}
