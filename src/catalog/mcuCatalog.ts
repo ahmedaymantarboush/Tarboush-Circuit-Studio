@@ -3643,7 +3643,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 16384,
     ramKb: 512,
     psramKb: 8192, // card: "PSRAM: 8 MB"
-    // Octal: Adafruit Metro ESP32-S3 guide (https://learn.adafruit.com/adafruit-metro-esp32-s3.md?view=all) says "8 MByte PSRAM" and calls it octal PSRAM. Read as text, not checked against hardware.
+    // Octal: Adafruit product page https://www.adafruit.com/product/5500 says "a load of octal PSRAM" (8 MB). Read as text, not checked against hardware. Second source (not fetched by me, reported by the lead): Open Hardware Directory lists 8MB OPI.
     psramMode: 'octal',
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
