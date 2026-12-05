@@ -8410,6 +8410,32 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
+  /** math.<name>(...) in MicroPython. Only names MicroPython's math module has and that take plain numbers are wired; anything else (and a call that is not understood) reports ok:false so the existing notice stays. A domain error is loud (the simulator has no ValueError for it yet), never a NaN. */
+  private mpyMathCall(name: string, args: any[]): { ok: boolean; v?: any } {
+    const num = (a: any): number => Number(typeof a === 'boolean' ? Number(a) : a);
+    if (!args.every((a) => typeof a === 'number' || typeof a === 'boolean')) return { ok: false };
+    const x = args.length > 0 ? num(args[0]) : NaN;
+    const y = args.length > 1 ? num(args[1]) : NaN;
+    const dom = (bad: boolean, v: number): { ok: boolean; v?: any } => (bad ? { ok: true, v: this.libcFail(`math.${name}`, 'math domain error (MicroPython raises ValueError); 0 was returned', 0) } : { ok: true, v });
+    const one: Record<string, (a: number) => { ok: boolean; v?: any }> = {
+      sqrt: (a) => dom(a < 0, Math.sqrt(a)), sin: (a) => dom(!Number.isFinite(a), Math.sin(a)), cos: (a) => dom(!Number.isFinite(a), Math.cos(a)), tan: (a) => dom(!Number.isFinite(a), Math.tan(a)),
+      asin: (a) => dom(a < -1 || a > 1, Math.asin(a)), acos: (a) => dom(a < -1 || a > 1, Math.acos(a)), atan: (a) => ({ ok: true, v: Math.atan(a) }),
+      exp: (a) => ({ ok: true, v: Math.exp(a) }), fabs: (a) => ({ ok: true, v: Math.abs(a) }),
+      floor: (a) => dom(!Number.isFinite(a), Math.floor(a)), ceil: (a) => dom(!Number.isFinite(a), Math.ceil(a)), trunc: (a) => dom(!Number.isFinite(a), Math.trunc(a)),
+      degrees: (a) => ({ ok: true, v: a * (180 / Math.PI) }), radians: (a) => ({ ok: true, v: a * (Math.PI / 180) }),
+      isnan: (a) => ({ ok: true, v: Number.isNaN(a) }), isinf: (a) => ({ ok: true, v: a === Infinity || a === -Infinity }), isfinite: (a) => ({ ok: true, v: Number.isFinite(a) }),
+    };
+    if (args.length === 1 && one[name]) return one[name](x);
+    if (args.length === 1 && name === 'log') return dom(x <= 0, Math.log(x));
+    if (args.length === 2 && name === 'log') return dom(x <= 0 || y <= 0, Math.log(x) / Math.log(y));
+    if (args.length === 2 && name === 'atan2') return { ok: true, v: Math.atan2(x, y) };
+    if (args.length === 2 && name === 'pow') return dom((x === 0 && y < 0) || (x < 0 && !Number.isInteger(y)), Math.pow(x, y));
+    if (args.length === 2 && name === 'fmod') return dom(y === 0 || !Number.isFinite(x), x % y);
+    if (args.length === 2 && name === 'copysign') return { ok: true, v: (y < 0 || Object.is(y, -0) ? -1 : 1) * Math.abs(x) };
+    if (args.length === 2 && name === 'isclose') return { ok: true, v: x === y || Math.abs(x - y) <= Math.max(1e-9 * Math.max(Math.abs(x), Math.abs(y)), 0) };
+    return { ok: false };
+  }
+
   private reportUnsupported(name: string): void {
     this.fbCount++;
     if (C_TYPE_KEYWORDS.has(name) || this.unsupportedSeen.has(name)) return;
@@ -9098,6 +9124,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // a bytes method (decode, hex, upper, ...) is not modelled, and it used to answer with a quiet 0 because the text-method notice
     // only fires for a text receiver
     if (this.languageMode === 'micropython' && obj instanceof PyBytes) return this.libcFail(`bytes.${method}`, `the bytes method ${method}() is not modelled; 0 was returned`, 0);
+    if (this.languageMode === 'micropython' && (obj === 0 || obj === undefined) && _objNode.kind === 'id' && _objNode.name === 'math' && this.importedNames.has('math') && !this.functions.has('math')) {
+      const r = this.mpyMathCall(method, args);
+      if (r.ok) return r.v;
+    }
     if (!obj || typeof obj !== 'object') {
       // a method call on an object the simulator does not know (a library class it does not model): loud, never a quiet 0
       if (_objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope)) this.reportUnsupported(`${_objNode.name}.${method}`);
