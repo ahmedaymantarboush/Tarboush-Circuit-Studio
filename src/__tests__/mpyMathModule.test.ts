@@ -35,6 +35,27 @@ describe('math module calls', () => {
       expect(r.notices).toEqual(['app_main stopped: uncaught ValueError: math domain error No except block took this exception, so the program stops here, as MicroPython does.']);
     });
   }
+  // The board's rule (py/modmath.c math_generic_1/2, master read 2026-12-05; the v1.30.0-preview tag itself was not read): ValueError("math domain error")
+  // when the result is NaN from non-NaN input or infinite from finite input. CPython differs here (exp(1000) is OverflowError "math range error"),
+  // so these expectations come from the source, not from python3. The expected text for an uncaught error has no File/line frame, which the board prints.
+  const stops = (expr: string, name: string, msg: string): void => {
+    it(`${expr} stops with ${name}: ${msg}`, () => {
+      const r = run(`print('before')\nprint(${expr})\nprint('after')`);
+      expect(r.out).toEqual(['before', 'Traceback (most recent call last):', `${name}: ${msg}`]);
+      expect(r.notices).toEqual([`app_main stopped: uncaught ${name}: ${msg} No except block took this exception, so the program stops here, as MicroPython does.`]);
+    });
+  };
+  stops('math.exp(1000)', 'ValueError', 'math domain error');
+  stops('math.exp(710)', 'ValueError', 'math domain error');
+  stops('math.pow(10, 400)', 'ValueError', 'math domain error');
+  stops('math.log(0, 2)', 'ValueError', 'math domain error');
+  stops('math.log(-1, 2)', 'ValueError', 'math domain error');
+  stops('math.log(2, 0)', 'ValueError', 'math domain error');
+  stops('math.log(2, -1)', 'ValueError', 'math domain error');
+  stops('math.log(8, 1)', 'ZeroDivisionError', 'divide by zero');
+  it('in range, log with a base gives a value (python3 1.4306765580733933)', () => expect(run('print(math.log(10, 5))\nprint(math.exp(2) > 7.38)')).toEqual({ out: ['1.4306765580733933', 'True'], notices: [] }));
+  it('exp just under overflow is a value, not an error', () => expect(run('print(math.exp(709) > 8e307)')).toMatchObject({ out: ['True'] }));
+  it('floor, ceil and trunc of finite values are values', () => expect(run('print(math.floor(-0.5))\nprint(math.ceil(-0.5))\nprint(math.trunc(0.5))')).toEqual({ out: ['-1', '0', '0'], notices: [] }));
   it('except ValueError takes the error, every time round a loop', () => {
     const r = run("for v in [-1, 4, -2]:\n    try:\n        print(math.sqrt(v) > 1)\n    except ValueError:\n        print('bad')");
     expect(r).toEqual({ out: ['bad', 'True', 'bad'], notices: [] });
