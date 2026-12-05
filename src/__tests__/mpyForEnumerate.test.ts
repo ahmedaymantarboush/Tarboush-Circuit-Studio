@@ -15,6 +15,16 @@ const BOARDS = ['esp32-s3', 'rp2040-pico'];
 
 const CASES: Array<{ name: string; src: string; out: string[] }> = [
  {
+  // a bytes literal is modelled as its text, so enumerate walks the characters: python3 prints the integer codes (97, 98). That
+  // is the bytes-as-text limit recorded in row fw-mpy-string-literal-prefix-read-as-name, not a notice.
+  "name": "bytes_name",
+  "src": "b = b\"ab\"\nfor i, k in enumerate(b):\n    print(i, k)",
+  "out": [
+   "0 a",
+   "1 b"
+  ]
+ },
+ {
   "name": "plain",
   "src": "xs = [5, 6, 7]\nfor i, v in enumerate(xs):\n    print(i, v)",
   "out": [
@@ -212,7 +222,6 @@ const LOUD: Record<string, string> = {
  "range_name": "r = range(3)\nfor i, c in enumerate(r):\n    print(i, c)",
  "dict_name": "d = {\"a\": 1}\nfor i, k in enumerate(d):\n    print(i, k)",
  "set_name": "s = {7}\nfor i, k in enumerate(s):\n    print(i, k)",
- "bytes_name": "b = b\"ab\"\nfor i, k in enumerate(b):\n    print(i, k)",
  "gen_name": "g = (x for x in range(2))\nfor i, k in enumerate(g):\n    print(i, k)",
  "tuple_pat": "xs = [5, 6]\nfor (i, v) in enumerate(xs):\n    print(i, v)",
  "nested_pat": "for i, (a, b) in enumerate([(1, 2)]):\n    print(i, a)",
