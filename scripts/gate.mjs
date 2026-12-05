@@ -4,6 +4,7 @@
 //   npm run gate:static | gate:unit-1 | gate:unit-2 | gate:engine   one part each; together they equal the full gate. The engine part
 //   has no 2-minute promise: the first build of each crate is slow (warm it is seconds).
 import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
@@ -26,6 +27,24 @@ let steps;
 try { steps = buildSteps({ fast, only }); } catch (e) { console.error(e.message); process.exit(2); }
 
 if (steps.length === 0) { console.error('gate: this selection has no steps, which would pass without running anything'); process.exit(2); }
+
+// A corpus dump written into the repo root is a run artifact, not a source file: it describes one run of one tree and must never be
+// committed. One was committed once and every part passed over it, so every part now refuses to start while one is there. The test is
+// the dump's own header line (schema plus a case count), not a file name, so a new artifact cannot slip in under another name.
+const strayDump = (() => {
+  for (const name of readdirSync('.')) {
+    let st; try { st = statSync(name); } catch { continue; }
+    if (!st.isFile()) continue;
+    let head; try { head = readFileSync(name, 'utf8').slice(0, 400); } catch { continue; }
+    const first = head.split('\n')[0].trim();
+    if (/^\{"schema":\d+/.test(first) && /"cases":/.test(first)) return name;
+  }
+  return null;
+})();
+if (strayDump) {
+  console.error(`gate: ${strayDump} at the repo root looks like a corpus dump, which is a run artifact and not a source file. Delete it: a dump belongs in a directory the merge script writes, never in the tree.`);
+  process.exit(2);
+}
 
 // The unit parts run the engine-required tests, which read the engine through ESP32SIM_DIR and compile firmware with the toolchain in
 // XTENSA_CACHE_DIR. Both are resolved here, from what `npm run esp32sim:fetch` and `node scripts/xtensa-toolchain.mjs` installed in
