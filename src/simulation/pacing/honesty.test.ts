@@ -84,7 +84,7 @@ function driveBoards(specs: BoardSpec[], seconds = 10, speed = 1) {
     // The same function App calls. Nothing about the meter call is re-implemented here: if App stops handing over
     // applied time, the only way this file still passes is if paceFrame itself is what changed, and frame.test.ts
     // and wiring.test.ts cover that side.
-    const f = paceFrame({ ...parts, speed, elapsedMs: FRAME_MS, step: (d) => runners.forEach((r) => r.step(d)), now: () => clock.t, publishPacing: (snap) => runners.forEach((r) => r.setPacing(snap)) });
+    const f = paceFrame({ ...parts, speed, elapsedMs: FRAME_MS, step: (d) => runners.forEach((r) => r.step(d)), now: () => clock.t, publishPacing: (snap, boards) => runners.forEach((r, id) => r.setPacing(boards[id] ?? snap)) });
     last = f.pacing;
     clock.advance(FRAME_MS);
   }
@@ -102,6 +102,7 @@ function driveBoards(specs: BoardSpec[], seconds = 10, speed = 1) {
     panel: st ? describeLatency(st) : undefined,
     // The two surfaces as the user sees them: the toolbar's short form, and the monitor row the first worker renders.
     toolbar: describePacing(last as unknown as PacingSnapshot).short,
+    monitorRows: [...runners.values()].map((r) => r.getMonitor().summary.find(([k]) => k === 'Pin latency')?.[1] as string),
     monitorRow: first?.getMonitor().summary.find(([k]) => k === 'Pin latency')?.[1] as string,
   };
 }
@@ -210,10 +211,28 @@ describe('with several boards the readout speaks for the worst board and never a
     expect(pacingState(r.snapshot)).toBe('dropping');
   });
 
-  it('a healthy board does not hide a starving one: the readout is the worst, not the average', () => {
+  it('a healthy board does not hide a starving one: the toolbar is the worst, not the average', () => {
     const r = driveBoards([0.8, 2]);
     expect(r.toolbar).toMatch(/^running 0\.[45]x \(target 1x, machine limit\)$/);
     expect(pacingState(r.snapshot)).toBe('dropping');
+  });
+
+  it('and each panel speaks for its own board: the healthy one does not say it is dropping, the starving one does', () => {
+    const r = driveBoards([0.8, 2]);
+    const [healthy, starving] = r.monitorRows;
+    expect(healthy).not.toMatch(/falling behind|dropped/);
+    expect(healthy).toContain('one solver step');
+    expect(starving).toMatch(/^Simulated time is falling behind: (4\d|5\d) percent of the time the engine asked for was dropped over the last couple of seconds, running at 0\.[45]x real time\./);
+    // The two boards really did run at different rates, which is why one sentence under both cannot be true.
+    expect(r.trueRates[0]).toBeGreaterThan(0.95);
+    expect(r.trueRates[1]).toBeLessThan(0.55);
+  });
+
+  it('three boards with three loads each get their own panel', () => {
+    const r = driveBoards([0.8, 1.25, 2]);
+    expect(r.monitorRows[0]).not.toMatch(/falling behind/);
+    expect(r.monitorRows[1]).toMatch(/falling behind.*running at 0\.[78]x/);
+    expect(r.monitorRows[2]).toMatch(/falling behind.*running at 0\.[45]x/);
   });
 
   it('a worker board beside a synchronous one reads the worker, not half of it', () => {

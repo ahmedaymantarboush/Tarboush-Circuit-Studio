@@ -595,7 +595,7 @@ export function App() {
           elapsedMs: elapsed,
           step: (d) => engine.step(d),
           now: () => performance.now(),
-          publishPacing: (snap) => engine.setPacing(snap),
+          publishPacing: (snap, boards) => engine.setPacing(snap, boards),
         });
         const dt = frame.simMs;
         if (now - lastReadout >= 250) {

@@ -164,3 +164,14 @@ describe('MCU runners keep time in slow motion', () => {
     expect(Math.abs(r.getDebugSnapshot().cycles - c0 - 16 * 2000)).toBeLessThan(5);
   });
 });
+
+describe('SpeedMeter per board', () => {
+  it('a board that leaves the window stops being the worst board', () => {
+    const m = new SpeedMeter(1000);
+    for (let i = 0; i < 10; i++) m.recordBoards(16, 16, { a: 16, gone: 4 });
+    expect(m.value()).toBeCloseTo(0.25, 6);
+    for (let i = 0; i < 100; i++) m.recordBoards(16, 16, { a: 16 });
+    expect(m.boardIds()).toEqual(['a']);
+    expect(m.value()).toBeCloseTo(1, 6);
+  });
+});

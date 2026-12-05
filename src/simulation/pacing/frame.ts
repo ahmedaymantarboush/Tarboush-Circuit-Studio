@@ -29,10 +29,10 @@ export interface FramePacingParts {
   frameBudgetMs?: number;
   maxElapsedMs?: number;
   /**
-   * Receives the frame's one pacing snapshot. App hands it to the boards, so a board's monitor panel judges the same
-   * numbers the toolbar does; the same object is on the return value for the toolbar.
+   * Receives the frame's aggregate snapshot (the worst board, for the toolbar) and each board's own. App hands each board
+   * its own, so a panel judges the board it is printed under; the aggregate is also on the return value for the toolbar.
    */
-  publishPacing?: (snapshot: PacingSnapshot) => void;
+  publishPacing?: (snapshot: PacingSnapshot, boards: Record<string, PacingSnapshot>) => void;
 }
 
 export interface PacedFrame extends GovernedFrame {
@@ -78,6 +78,17 @@ export function paceFrame(o: FramePacingParts): PacedFrame {
     droppedShare: share === null ? null : Math.min(1, Math.max(0, 1 - share)),
     lagMs: sampled.measured ? sampled.lagMs : null,
   };
-  o.publishPacing?.(snapshot);
+  // Each board's own windowed figures for its own panel: workers are independent, so a starving board does not slow a
+  // healthy one and the sentence under the healthy board must not say it is dropping. The toolbar keeps the worst.
+  const boards: Record<string, PacingSnapshot> = {};
+  for (const b of sampled.boards) {
+    const bs = o.meter.boardAppliedShare(b.id);
+    boards[b.id] = {
+      ...snapshot,
+      applied: o.meter.boardValue(b.id),
+      droppedShare: bs === null ? null : Math.min(1, Math.max(0, 1 - bs)),
+    };
+  }
+  o.publishPacing?.(snapshot, boards);
   return { ...frame, appliedMs, pacing: snapshot };
 }

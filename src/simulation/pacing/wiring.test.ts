@@ -47,7 +47,7 @@ describe('the frame loop is wired through paceFrame', () => {
   });
 
   it('App hands the frame snapshot to the boards (so the monitor panel judges what the toolbar does) and to the toolbar', () => {
-    expect(app).toMatch(/publishPacing:\s*\(snap\)\s*=>\s*engine\.setPacing\(snap\)/);
+    expect(app).toMatch(/publishPacing:\s*\(snap,\s*boards\)\s*=>\s*engine\.setPacing\(snap,\s*boards\)/);
     expect(app).toMatch(/setPacingSnapshot\(frame\.pacing\)/);
     expect(app).toMatch(/pacing=\{pacingSnapshot\}/);
   });

@@ -135,8 +135,8 @@ export function advanceFrame(o: {
  */
 export class SpeedMeter {
   private frames: Array<{ sim: number; applied: number; wall: number; boards?: Record<string, number> }> = [];
-  /** Per-board applied ms over the window, when frames were recorded with recordBoards. */
-  private sumBoards: Record<string, number> = {};
+  /** Per-board sums over the frames each board was actually present in, when frames were recorded with recordBoards. */
+  private sumBoards: Record<string, { applied: number; sim: number; wall: number; frames: number }> = {};
   private sumSim = 0;
   private sumApplied = 0;
   private sumWall = 0;
@@ -172,23 +172,48 @@ export class SpeedMeter {
     this.sumSim += sim;
     this.sumApplied += applied;
     this.sumWall += wallMs;
-    if (boards) for (const id of Object.keys(boards)) this.sumBoards[id] = (this.sumBoards[id] ?? 0) + boards[id];
+    if (boards) {
+      for (const id of Object.keys(boards)) {
+        const b = (this.sumBoards[id] ??= { applied: 0, sim: 0, wall: 0, frames: 0 });
+        b.applied += boards[id]; b.sim += sim; b.wall += wallMs; b.frames++;
+      }
+    }
     while (this.frames.length > 1 && this.sumWall - this.frames[0].wall >= this.windowMs) {
       const f = this.frames.shift()!;
       this.sumSim -= f.sim;
       this.sumApplied -= f.applied;
       this.sumWall -= f.wall;
-      if (f.boards) for (const id of Object.keys(f.boards)) this.sumBoards[id] -= f.boards[id];
+      if (f.boards) {
+        for (const id of Object.keys(f.boards)) {
+          const b = this.sumBoards[id];
+          if (!b) continue;
+          b.applied -= f.boards[id]; b.sim -= f.sim; b.wall -= f.wall; b.frames--;
+          // A board with no frame left in the window is gone: it must not stay behind as a phantom worst board.
+          if (b.frames <= 0) delete this.sumBoards[id];
+        }
+      }
     }
   }
-  /** The least applied ms over the window among recorded boards, or the single-figure sum when no frame had boards. */
-  private worstApplied(): number {
-    const ids = Object.keys(this.sumBoards);
-    return ids.length > 0 ? Math.max(0, Math.min(...ids.map((id) => this.sumBoards[id]))) : Math.max(0, this.sumApplied);
+  /** One board's applied ms per wall ms over the frames it was present in, or null when it has none in the window. */
+  boardValue(id: string): number | null {
+    const b = this.sumBoards[id];
+    return b && b.wall > 0 ? Math.max(0, b.applied) / b.wall : null;
+  }
+  /** One board's applied share of what was asked over the window, or null. */
+  boardAppliedShare(id: string): number | null {
+    const b = this.sumBoards[id];
+    return b && b.sim > 0 ? Math.max(0, b.applied) / b.sim : null;
+  }
+  /** The ids of the boards with frames in the window. */
+  boardIds(): string[] { return Object.keys(this.sumBoards); }
+  private worst(pick: (id: string) => number | null, fallback: number | null): number | null {
+    let w: number | null = null;
+    for (const id of this.boardIds()) { const v = pick(id); if (v !== null && (w === null || v < w)) w = v; }
+    return w ?? fallback;
   }
   /** Applied simulated ms per wall ms: the rate the board actually ran at (the worst board's, with several). */
   value(): number | null {
-    return this.sumWall > 0 ? this.worstApplied() / this.sumWall : null;
+    return this.worst((id) => this.boardValue(id), this.sumWall > 0 ? Math.max(0, this.sumApplied) / this.sumWall : null);
   }
   /** Requested simulated ms per wall ms: what the app asked for, which overstates the rate when a board drops time. */
   requested(): number | null {
@@ -196,7 +221,7 @@ export class SpeedMeter {
   }
   /** Applied share of what was requested over the window (1 = everything ran, 0.8 = a fifth was dropped). */
   appliedShare(): number | null {
-    return this.sumSim > 0 ? this.worstApplied() / this.sumSim : null;
+    return this.worst((id) => this.boardAppliedShare(id), this.sumSim > 0 ? Math.max(0, this.sumApplied) / this.sumSim : null);
   }
   reset(): void {
     this.frames = [];

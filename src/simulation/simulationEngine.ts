@@ -1112,9 +1112,9 @@ export class SimulationEngine {
     return this.runners.get(boardId)?.stats?.() ?? null;
   }
 
-  /** Hand every board the frame's pacing snapshot (null clears it), so monitor panels and the toolbar judge the same numbers. */
-  public setPacing(snapshot: import('./pacing/verdict').PacingSnapshot | null): void {
-    for (const r of this.runners.values()) r.setPacing?.(snapshot);
+  /** Hand each board its own pacing snapshot (the aggregate where none is given; null clears), so a monitor panel judges the board it sits under. */
+  public setPacing(snapshot: import('./pacing/verdict').PacingSnapshot | null, byBoard?: Record<string, import('./pacing/verdict').PacingSnapshot>): void {
+    for (const [id, r] of this.runners) r.setPacing?.(byBoard?.[id] ?? snapshot);
   }
 
   /** Which engine runs a board, from the runner that was actually created; null for boards that name none. */
