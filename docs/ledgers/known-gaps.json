@@ -433,10 +433,11 @@
       "area": "catalog",
       "summary": "The half board now has all 60 strips as pins (30 positions, rows a-e and f-j). The mini board still exposes 4 of its 17 columns as pins, one pin per whole column, so the two 5-hole strips of a column are not separate. Contact resistance and the 2 to 25 pF per contact stray capacitance are not modelled on either board.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "circuit-simulation",
       "evidence": "docs/validation/breadboard-half.md",
       "nextStep": "Give the mini board all of its strips the same way as the half board; decide whether placing parts on a breadboard needs per-hole snapping with a strip map (an editor feature, not a solver change).",
+      "closedReason": "Fixed in this branch: every one of the mini board's 17 columns now exposes both of its 5-hole strips as pins, so the mini is 34 strips and 34 nets, the same shape the half board got with its 60 strips. The old COL_n ids stay as aliases of the upper strip of their column, so every saved net is electrically identical, and the fixture voltages in src/__tests__/fixtures/saved-project-mini-breadboard-columns.json prove it. The render shows 17 columns with both strips, the numbers 1 5 10 15 17, no rails, and every wire landing on a strip hole. Tests: src/__tests__/breadboardMini.test.tsx and the updated breadboardCards.test.ts; the review ran two mutation checks that fail when the mini block or the per-node alias is removed. Contact resistance and the per-contact stray capacitance are still unmodelled on both boards, as the row says.",
       "added": "2026-11-26"
     },
     {
@@ -2006,6 +2007,17 @@
       "nextStep": "Keep the one spelling helper as the only place a non-finite float is written out; a new path that formats a float must call it, which is how the print(sep=...) and !s holes appeared. The float model itself is still double where the board is float32, and exponent-range spelling is still wrong, both in their own rows.",
       "added": "2026-12-05",
       "closedReason": "Fixed in this branch: the math group and the inf/nan commits that follow it, all patch-identical to the branch they were rebuilt from on 16e7c271. The commits are named by subject rather than sha because the branch is rebuilt on the new develop before it lands. What now works: math.inf and math.nan are real constants that read as infinity and NaN with no notice and no taint; float() parses \"inf\", \"-inf\", \"infinity\", \"nan\" and the other spellings; floor, ceil and trunc raise on an infinity or NaN, with OverflowError(\"can't convert inf to int\") and ValueError(\"can't convert NaN to int\") read at the tag in py/objint.c (mp_obj_new_int_from_float); degrees and radians do not raise, matching a board that has no check on them, so degrees(1e308) is infinity on the board and here; int() and round() of inf and NaN raise, including round(x, n) staying inf; print, str, list repr and format without a type spell inf, -inf and nan as the board does, on every path including print(sep=...), print(end=...) and an f-string !s conversion; from math import pi/inf and import math as m bind the constants, with a file-scope rebound guard that never rewrites a name the program assigns anywhere in the file; the stale PY_NEVER_RAISED entry is gone, so the except note fires after the try body and only for a handler that did not catch, including when an explicit raise of the same class was caught. The int-conversion types and texts and the domain rule were read at the tag in py/objint.c and py/modmath.c; modbuiltins was read at master, not at the tag. The inf/nan commits cited this row's id before the row existed: it was written on 2026-12-05, the same day the defect was found, so the added date is the date it was written and not a backdated discovery date. Known and kept, all loud: an uncaught raise is still swallowed by the taint rule; notice order within a program follows the engine's notice buffering rather than source order, and no test may pin the notice array order; a lambda parameter or other shadowing binding that blanks a constant gives up that constant for the whole file, so lambda v, pi=pi: v + pi prints 1 where the board prints 4.14, which is the accepted tradeoff and has a one-time notice queued as the first commit of the interpreter's next row; the constant replace can still rewrite a user object named math, and math used without importing it. Remaining limits have their own rows: the float model is double where the board is float32, exponent-range spelling (1e-05 against 0.00001, 1e+20 against 100000000000000000000), V8's libm is not correctly rounded, and the unwired math surface."
+    },
+    {
+      "id": "ui-breadboard-per-hole-snapping",
+      "area": "ui",
+      "summary": "On a breadboard a wire snaps to the nearest strip, not to a hole: the strip is the electrical net, so a wire drawn anywhere on a 5-hole strip lands on the same net as its neighbours, and the canvas does not show which hole it was dropped on. That is right electrically and wrong as an editor, because a person dragging a wire to hole 3 sees it land on hole 1. Carried here so the editor question is not lost when the strip work lands.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/parts/breadboardStrips.ts",
+      "nextStep": "Decide whether the editor snaps to a hole for drawing while the net stays the strip, and if so where the chosen hole is stored: a prop on the wire, never a change to the net.",
+      "added": "2026-12-05"
     }
   ]
 }

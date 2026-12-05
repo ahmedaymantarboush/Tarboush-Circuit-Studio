@@ -4,7 +4,7 @@
 
 - Catalog kind: `breadboard-mini`
 - Catalog name and part number: Mini Breadboard (170 Tie-Points), BB-170.
-- Pins in the catalog: COL_1, COL_5, COL_10, COL_15.
+- Pins in the catalog: 34 strip pins, C01_AE to C17_AE (rows a to e) and C01_FJ to C17_FJ (rows f to j), one per 5-hole strip. The old COL_1, COL_5, COL_10 and COL_15 ids stay as aliases of the upper strip of their column, so every saved wire keeps its net.
 
 ## Accuracy label
 
@@ -17,11 +17,11 @@
 
 ## Model
 
-Each pin is one strip, a perfect conductor, and the four pins are four separate nets. There are no rails. Nothing is joined inside the part. `ideal`.
+Each pin is one 5-hole strip, a perfect conductor, and the 34 strips are 34 separate nets: the centre notch isolates the two strips of a column from each other. There are no rails. Nothing is joined inside the part. `ideal`.
 
 ## Test cases
 
-- `src/__tests__/breadboardCards.test.ts` - "pins, specs and classification" and "breadboard-mini strips" (a column is one net, two columns are separate).
+- `src/__tests__/breadboardCards.test.ts` - "pins, specs and classification" and "breadboard-mini strips" (every strip is one net, the two strips of a column are separate, and a saved COL_n alias lands on the upper strip).
 
 ## Known limits
 
