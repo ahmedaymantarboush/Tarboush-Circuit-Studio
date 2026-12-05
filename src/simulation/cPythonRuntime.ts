@@ -2433,6 +2433,9 @@ function rewriteFmt(line0: string): string {
       let j = e;
       while (out[j] === ' ') j++;
       if (out[j] === '%' && out[j + 1] !== '=' && !/\.format\($/.test(res)) {
+        // a bytes format string is left alone: the rewrite glued the prefix onto the __pct name (b__pct) and the notice then named an
+        // internal variable, so the value path is allowed to say that formatting bytes with % is not modelled
+        if (/(?:^|[^\w])(?:[bB][rR]?|[rR][bB])$/.test(res)) { res += lit; i = e - 1; continue; }
         j++;
         while (out[j] === ' ') j++;
         let operandEnd = -1; let items: string[] | undefined;
@@ -3172,7 +3175,7 @@ function transpileMicroPythonToCLike(src: string): string {
       if (lr.text !== line) {
         line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*(\w+)(?![\w(])/g, '__listrep(__list($1), $2)');
       }
-      if (lr.slice) emit('__note("slicing a list or string (x[a:b]) is not modelled; the slice reads 0");');
+      if (lr.slice) emit('__note("slicing a list or string (x[a:b]) is not modelled; the value printed here is not the slice");');
     }
     // for x in name:  ->  iterate by index
     {
@@ -6717,6 +6720,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (expr.target.kind === 'index') {
           let arr = this.evalExpr(expr.target.obj, scope);
           let idx = Number(this.evalExpr(expr.target.idx, scope));
+          // bytes is immutable in python, so a write into it is a TypeError; it used to be a silent no-op
+          if (arr instanceof PyBytes) return this.libcFail('bytes index write', 'a bytes value cannot be changed (bytes is immutable, so MicroPython raises TypeError); the write was dropped', rVal);
           if (arr instanceof CPtr) { idx += arr.off; arr = arr.arr; }
           if (arr && typeof arr === 'object' && (arr as any).__eeprom) {
             const nv = applyOp(this.eepromRead(idx), rVal, floatRhs);
@@ -7354,7 +7359,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
   private invokeList(l: any[], method: string, args: any[]): any {
     const nb = (v: any) => (v instanceof CChar ? v.num() : typeof v === 'boolean' ? Number(v) : v);
-    const eq = (a: any, b: any) => nb(a) === nb(b);
+    // two bytes values are equal by content, so a list of bytes answers in, index, count and remove the way python does
+    const eq = (a: any, b: any) => (a instanceof PyBytes || b instanceof PyBytes ? a instanceof PyBytes && b instanceof PyBytes && a.data === b.data : nb(a) === nb(b));
     switch (method) {
       case 'append': if (l.length >= MAX_PY_LIST) return this.listFull('append', undefined); l.push(args[0]); return undefined;
       case 'extend': if (Array.isArray(args[0])) { const add = args[0].slice(); if (l.length + add.length > MAX_PY_LIST) return this.listFull('extend', undefined); for (const e of add) l.push(e); return undefined; } break;

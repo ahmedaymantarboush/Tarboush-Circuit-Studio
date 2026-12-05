@@ -55,6 +55,35 @@ describe('operators python refuses on bytes are loud', () => {
   }
 });
 
+describe('a list of bytes answers in, index, count and remove by content', () => {
+  for (const b of BOARDS) {
+    it(`count is 1, not 0 (${b})`, () => expect(run('v = [b"a", b"b"]\nprint(v.count(b"a"))', b).out).toEqual(['1']));
+    it(`index is 1, not -1 (${b})`, () => expect(run('v = [b"a", b"b"]\nprint(v.index(b"b"))', b).out).toEqual(['1']));
+    it(`remove takes the matching item out (${b})`, () => expect(run('v = [b"a", b"b"]\nv.remove(b"a")\nprint(len(v))', b).out).toEqual(['1']));
+    it(`a different value still does not match (${b})`, () => expect(run('v = [b"a"]\nprint(v.count(b"ab"))', b).out).toEqual(['0']));
+  }
+});
+
+describe('a write into a bytes value is loud, and the slice notice does not claim a value', () => {
+  for (const b of BOARDS) {
+    it(`x[0] = 65 on bytes says bytes is immutable (${b})`, () => {
+      const r = run('x = b"ab"\nx[0] = 65\nprint(x)', b);
+      expect(r.notices).toMatch(/a bytes value cannot be changed/);
+      expect(r.out).toEqual(["b'ab'"]);
+    });
+    it(`the slice notice no longer says the slice reads 0 (${b})`, () => {
+      const r = run('print(b"ab"[1:2])', b);
+      expect(r.notices).toMatch(/slicing a list or string/);
+      expect(r.notices).not.toMatch(/slice reads 0/);
+    });
+    it(`formatting bytes with % names bytes, not an internal variable (${b})`, () => {
+      const r = run('print(b"%d" % 5)', b);
+      expect(r.notices).toMatch(/formatting a bytes value with % is not modelled/);
+      expect(r.notices).not.toMatch(/__pct/);
+    });
+  }
+});
+
 describe('a bytes value searched in text raises, and a huge repeat is refused', () => {
   for (const b of BOARDS) {
     it(`b"a" in "ab" is a TypeError (${b})`, () => {
