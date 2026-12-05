@@ -76,6 +76,7 @@ export const PinPickerPanel: React.FC<{
       role="dialog"
       aria-label={set.title}
       data-testid="pin-picker"
+      className="pin-picker-panel"
       dir={ar ? 'rtl' : 'ltr'}
       style={{
         position: 'absolute',
@@ -84,7 +85,6 @@ export const PinPickerPanel: React.FC<{
         zIndex: 25,
         width: 290,
         maxWidth: 'calc(100% - 16px)',
-        maxHeight: 'calc(100% - 96px)',
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
