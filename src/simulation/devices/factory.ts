@@ -117,7 +117,7 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
     case 'bh1750':
       // ADDR at or above 0.7 VCC selects 0x5C, at or below 0.3 VCC 0x23 (sheet, I2C bus access). The sheet defines nothing between the two levels or for an
       // unwired pin (UNVERIFIED): both read as ADDR low, 0x23. An explicit props.i2cAddress wins.
-      return [new Bh1750(() => (typeof comp.props?.i2cAddress === 'number' ? comp.props.i2cAddress : ctx.voltage(comp.id, 'ADDR') >= 0.7 * ctx.voltage(comp.id, 'VCC') ? 0x5c : 0x23), () => prop(live(), def, 'lux', 350), supply)];
+      return [new Bh1750(() => (typeof comp.props?.i2cAddress === 'number' ? comp.props.i2cAddress : (() => { const vcc = ctx.voltage(comp.id, 'VCC'); return Number.isFinite(vcc) && vcc > 0 && ctx.voltage(comp.id, 'ADDR') >= 0.7 * vcc ? 0x5c : 0x23; })()), () => prop(live(), def, 'lux', 350), supply)];
     case 'ina219':
       // 0.1 ohm shunt of the Adafruit breakout; the catalog has no IN+/IN- pins, so the load current and VIN- come from the part's properties.
       return [new Ina219(address || 0x40, supply, () => ({ shuntV: (prop(live(), def, 'currentMa', 145) / 1000) * 0.1, busV: prop(live(), def, 'busVolts', 5) }))];
