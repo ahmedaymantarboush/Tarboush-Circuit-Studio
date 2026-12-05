@@ -39,7 +39,14 @@ export function boardWidthOverlaps(
   resolveBoard: (kind: string, revision?: string) => BoardDefinition = (kind, revision) => getBoardDefinition(kind, project.customBoards ?? [], revision),
   resolvePart: (kind: string) => ComponentDefinition = (kind) => getComponentDefinition(kind, project.customComponents ?? [])
 ): WidthOverlap[] {
-  const out: WidthOverlap[] = [];
+  const found = new Map<string, WidthOverlap>();
+  // One item can sit under two cards that were both clear at its old place. It is one item and one nudge, so keep it once, with
+  // the largest width difference that applies to it.
+  const add = (o: WidthOverlap) => {
+    const key = `${o.itemKind}:${o.itemId}`;
+    const prev = found.get(key);
+    if (!prev || o.dx > prev.dx) found.set(key, o);
+  };
   for (const b of project.boards) {
     const def = resolveBoard(b.boardKind, b.revision);
     const wide = boardCardWidth(def);
@@ -50,15 +57,15 @@ export function boardWidthOverlaps(
     for (const c of project.components) {
       const box = partBox(c, resolvePart(c.kind));
       if (!rectsHit(newCard, box) || rectsHit(oldCard, box)) continue;
-      out.push({ boardId: b.id, itemId: c.id, itemKind: 'part', dx });
+      add({ boardId: b.id, itemId: c.id, itemKind: 'part', dx });
     }
     for (const other of project.boards) {
       if (other.id === b.id) continue;
       const otherDef = resolveBoard(other.boardKind, other.revision);
       const box: Rect = { x: other.x, y: other.y, w: boardCardWidth(otherDef), h: otherDef.height };
       if (!rectsHit(newCard, box) || rectsHit(oldCard, box)) continue;
-      out.push({ boardId: b.id, itemId: other.id, itemKind: 'board', dx });
+      add({ boardId: b.id, itemId: other.id, itemKind: 'board', dx });
     }
   }
-  return out;
+  return [...found.values()];
 }

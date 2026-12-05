@@ -29,8 +29,11 @@ const MSA = {
 };
 
 export const BoardOverlapNotice: React.FC<{ overlaps: WidthOverlap[]; lang?: string; onNudge: () => void }> = ({ overlaps, lang, onNudge }) => {
-  const [hidden, setHidden] = useState(false);
-  if (hidden || !overlaps.length) return null;
+  // Hidden stays quiet for the overlaps it hid. A different set (a later project load, or a nudge that left something behind)
+  // is a new warning, so it shows again.
+  const signature = overlaps.map((o) => `${o.itemKind}:${o.itemId}:${o.dx}`).join('|');
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  if (!overlaps.length || hiddenFor === signature) return null;
   const ar = isAr(lang);
   const set = lang === 'MSA' ? MSA : ar ? AR : EN;
   const n = overlaps.length;
@@ -68,7 +71,7 @@ export const BoardOverlapNotice: React.FC<{ overlaps: WidthOverlap[]; lang?: str
       <button className="btn btn-sm btn-primary" style={{ minHeight: 28, padding: '4px 9px' }} onClick={onNudge}>
         <ArrowRight size={12} /> {set.nudge}
       </button>
-      <button className="btn btn-sm" style={{ minHeight: 28, width: 28, padding: 0 }} onClick={() => setHidden(true)} title={set.hide} aria-label={set.hide}>
+      <button className="btn btn-sm" style={{ minHeight: 28, width: 28, padding: 0 }} onClick={() => setHiddenFor(signature)} title={set.hide} aria-label={set.hide}>
         <X size={13} />
       </button>
     </div>
