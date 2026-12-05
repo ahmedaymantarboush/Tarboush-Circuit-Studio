@@ -1107,7 +1107,9 @@ export class Mcp4725 implements I2cDevice {
   private eePd = 0;
   private busyMs = 0;
   private wasPowered: boolean | null = null;
-  constructor(public address: number, private supply: () => boolean) {}
+  /** address: fixed, or read live from the A0 pin (sheet 7.2: device code 1100, A2 and A1 factory set, A0 the pin level). */
+  constructor(private addr: number | (() => number), private supply: () => boolean) {}
+  get address() { return typeof this.addr === 'function' ? this.addr() : this.addr; }
   powered() {
     const up = this.supply();
     if (!up && this.wasPowered) this.reload(); // below the supply minimum the part is off; on return it takes the EEPROM contents

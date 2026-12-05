@@ -133,7 +133,13 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
       return [new At24c256(address || 0x50, supply, () => ctx.voltage(comp.id, supplyPin))];
     case 'mcp4725':
       // Eligible on the finite differential supply VCC - GND (the same VDD the output amplitude uses), not on VCC against ground.
-      return [new Mcp4725(address || 0x60, () => { const vdd = ctx.voltage(comp.id, 'VCC') - ctx.voltage(comp.id, 'GND'); return Number.isFinite(vdd) && vdd >= MIN_VDD.mcp4725; })];
+      // A0 is the address bit (sheet 7.2): high (>= 0.8 VDD) gives 0x61, low (<= 0.2 VDD) 0x60. Unwired or between the levels is not in the sheet (UNVERIFIED): read as low, 0x60.
+      // The part's catalog default 0x60 is the A0 = 0 address, so only an explicit props.i2cAddress overrides the pin.
+      return [new Mcp4725(() => {
+        if (typeof comp.props?.i2cAddress === 'number') return comp.props.i2cAddress;
+        const vdd = ctx.voltage(comp.id, 'VCC') - ctx.voltage(comp.id, 'GND');
+        return ctx.voltage(comp.id, 'A0') - ctx.voltage(comp.id, 'GND') >= 0.8 * vdd ? 0x61 : 0x60;
+      }, () => { const vdd = ctx.voltage(comp.id, 'VCC') - ctx.voltage(comp.id, 'GND'); return Number.isFinite(vdd) && vdd >= MIN_VDD.mcp4725; })];
     case 'pcf8574': {
       const vcc = () => ctx.voltage(comp.id, 'VCC');
       return [new Pcf8574(address || 0x20, supply, (i) => ctx.voltage(comp.id, `P${i}`), vcc)];
