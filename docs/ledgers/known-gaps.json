@@ -660,7 +660,7 @@
       "status": "open",
       "owner": "integration",
       "evidence": "desktop/package.json",
-      "nextStep": "Before any engine-in-package build: include the engine pin MIT LICENSE (github.com/mikroverk/esp32sim at the pinned commit) and the ROM release Apache-2.0 LICENSE (espressif/esp-rom-elfs, pinned release) in the app, check whether the ROM release has a NOTICE file, account for the licenses of Rust dependencies linked into the engine binary, and use an explicit resource allowlist instead of the whole vendor folder. Security re-review before enabling.",
+      "nextStep": "Before any engine-in-package build: include the engine pin MIT LICENSE (github.com/mikroverk/esp32sim at the pinned commit) and the ROM release Apache-2.0 LICENSE (espressif/esp-rom-elfs, pinned release) in the app, check whether the ROM release has a NOTICE file, account for the licenses of Rust dependencies linked into the engine binary, and use an explicit resource allowlist instead of the whole vendor folder. Security re-review before enabling. What was covered when: the engine pin MIT LICENSE and the ROM Apache-2.0 LICENSE were covered at packaging time on 2026-11-29; Rust std and compiler-builtins were covered on 2026-12-05, after a Cargo.lock inventory (bb8300680daa, 14 packages, all esp32sim workspace members, no crates.io or git sources) showed nothing third-party is linked, so the notices file names Rust std, MIT OR Apache-2.0, copyright The Rust Project Developers, statically linked because the engine is built with std rather than no_std, and points at the MIT and Apache-2.0 texts already carried for the engine and the ROM. The desktop path that carries them is proven on a packed Linux build, not macOS.",
       "added": "2026-11-29"
     },
     {
@@ -995,10 +995,10 @@
       "area": "canvas",
       "summary": "Pin click targets are smaller than the 24 by 24 CSS px minimum of WCAG 2.2 SC 2.5.8 and the pins are too close for the spacing exception: board and part pins have an 18px hit box (26px on touch screens), breadboard pins 12px (6 screen px at 50% zoom), and pins sit about 14px apart, so 24px circles around neighbours overlap. The app does not meet 2.5.8 for pins and makes no conformance claim. Zooming in helps a mouse user but is not an equivalent control. Real-finger touch use of pins is untested.",
       "severity": "medium",
-      "status": "open",
+      "status": "mitigated",
       "owner": "ui",
       "evidence": "docs/notes/ui-canvas-breadboard-plan-2026-11-29.md",
-      "nextStep": "Propose an equivalent control (a pin picker list, or snap to the nearest pin on touch) as a separate item; test with real fingers on a phone and tablet.",
+      "nextStep": "Mitigated by a landed equivalent control, not by meeting the minimum: src/components/PinPickerPanel.tsx lists every pin of every board and part as one 28px row per pin, reachable with Tab and Enter, readable by a screen reader, and choosing a pin goes through the same wiring path as clicking its dot (CircuitCanvas.tsx renders it; src/__tests__/pinPicker.test.tsx covers its geometry and its height against the floating bar). What stays unmet: the 24 by 24 CSS px minimum is still not met for the pin dots themselves, board and part pins still have an 18px hit box and breadboard pins 12px, and real-finger touch use of both the dots and the picker is untested on a phone and a tablet. Anyone claiming 2.5.8 conformance for pins is wrong until that is measured.",
       "added": "2026-11-29"
     },
     {
@@ -1401,11 +1401,12 @@
       "area": "ui",
       "summary": "The ESP-IDF build path is tested with a stub idf.py only. No real ESP-IDF run was done. Also untested: a race between the realpath check and the final file read in readBuiltImage (POST /idf/image); it would need local write access to the project folder, and the read is size-capped so the worst case is wrong bytes (QA, 2026-12-03). Mutation proof for the absolute-path refusal in readBuiltImage: src/__tests__/idfImage.test.ts 'refuses an absolute entry with the will-not-read text' fails when the path.isAbsolute(rel) check on the flasher_args entry is removed (the entry '/app.bin' then resolves to build/app.bin and loads), checked 2026-12-03; it passes with the check in place.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "ui",
       "evidence": "docs/notes/idf-build-ui.md",
-      "nextStep": "Run once on a machine with ESP-IDF installed and record the result.",
-      "added": "2026-12-03"
+      "nextStep": "Keep the stub tests as the automated coverage. Re-run the real build on a Mac and on Windows before claiming either, and record the idfPath-unset case on a box with no ESP-IDF installed.",
+      "added": "2026-12-03",
+      "closedReason": "Run once for real on 2026-12-05: POST /idf/build on develop 6602b147 with ESP-IDF v6.1.1 installed built a minimal esp32s3 project in 49 s and answered ok=true with bin=build/tcsidfreal.bin; the marker TCS-IDF-REAL-RUN-ca495a6a7ee5 was found in the bin, the elf and the merged image. The scope of that claim is one build, one project, one box: Linux, one ESP-IDF version, no macOS and no Windows, and the build was started from the server API rather than by a user in the dialog. What is still not measured, and is why the row is closed on the run and not on the path: the build ran on the box that has ESP-IDF installed, so a user whose idfPath is unset still has the unexercised branch, and the realpath/final-read race in readBuiltImage stays untested as described in the summary. The stub-idf.py tests remain the only automated coverage; the real run was a manual one-off and is not part of the gate."
     },
     {
       "id": "idf-build-repo-linked-only",
@@ -2066,6 +2067,105 @@
       "nextStep": "machine.ADCBlock and its width= keyword are not modelled, so a program that sets the block width still reads at the chip's fixed width.",
       "added": "2026-12-05",
       "closedReason": "Fixed in 92a0a807 (rebased onto 6ca0d505, landed as p0/mpy-five-v3). ports/esp32/adc.h sets ADC_WIDTH_MIN and ADC_WIDTH_MAX to ADC_BITWIDTH_13 for CONFIG_IDF_TARGET_ESP32S2 and says the S2 is locked at 13 bits, while every other ESP32 there gets ADC_BITWIDTH_12; read() returns the block's raw value and read_u16 widens it with raw << (16 - bits) | raw >> (2 * bits - 16) (ports/esp32/machine_adc.c:244-248). Measured through the simulator engine on 2026-12-05, board esp32-s2, potentiometer on GPIO4; before is the source at 1ffd83a8, after is this commit, read() then read_u16(): position 0.25: 1024/16388 then 2048/16386; 0.5: 2048/32776 then 4096/32772; 1.0: 4054/64879 then 8108/64871. The S3 is unchanged: 1090/17444 at 0.25 and 2180/34888 at 0.5. Run: npx vitest run src/__tests__/mpyAdcS2BitWidth.test.ts, 5 tests, all pass; with the source at 1ffd83a8, 3 of 5 fail. Mutation that proves the test catches it: mpyAdcBlockBits() forced to `return 12` - 3 of 5 fail. Checked while in there, as asked: the 12 lived in one place, mpyAdcBlockBits, and both read() and read_u16() take the width from it, so this was one bug in one expression and not the same assumption in three; the shift and the mask in read_u16 both come from that width. The condition this row is mitigated under, inside the row: the width is taken from the chip, not from a block the program configures, because machine.ADCBlock and its width= keyword are not modelled, so a program that changes the block width still reads at the chip's fixed width. Not verified on hardware: the expected counts are computed from the two formulas and the port's constants, not measured on an S2, and the MicroPython unix port has no machine.ADC."
+    },
+    {
+      "id": "fw-mpy-fbglobal-note-scope",
+      "area": "firmware",
+      "summary": "Every note the MicroPython transpiler emits goes through __note, __note sets fbGlobal, and fbGlobal is never reset, so one note anywhere in a program stops the runtime judging any later real error: pyErr and the assert path both back off for the rest of the run with the text \"the simulator could not compute a value this statement uses\", which is false for a statement that uses nothing of the kind. fbGlobal's own stated reason is a skipped statement whose assigned names are unknown; a note that describes a known local effect has no such excuse. Measured at 0ed0a96c, each program is the note's trigger line, then print(1 // 0), then print(\"after\"): x = 1e3 (a whole-number float prints without the .0) prints 0 and after and never raises; print(f) for a function (prints 0) the same; a @staticmethod decorator the same; for i in range(0, 5, 0) (a ValueError in MicroPython, the loop was skipped) the same; and the hidden-constant note of fw-mpy-math-const-shadowed-param the same, which is worst because it is unshifted to the top of app_main so it always fires first. Control with no note: traceback and \"app_main stopped: uncaught ZeroDivisionError\". Two accidents bound it today, which is why nobody noticed: a note only sets fbGlobal when its statement actually executes, so an error before the note still raises, and a note inside a function nobody calls never fires. Two setters exist in the whole repo, __note (unconditional) and __classattr (only when the stored value was already tainted in the same statement); __classattr's reason is about the value itself and is not this defect.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Write the rule down and enforce it: fbGlobal belongs to a skipped statement whose assigned names are unknown, so a note that describes a known local effect must be emitted without setting it. Add the before/construct/after test shape for each such note - x = 1e3, print(1 // 0), print(\"after\") must show the traceback - and decide explicitly whether __classattr keeps its program-wide guard, with the reason recorded.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-dict-literal-truncates-file",
+      "area": "firmware",
+      "summary": "A dict or set literal at statement level silently truncates the program: every statement after it never runs, and nothing says so. print(\"hi\") / d = {1: 2} / print(\"bye\") prints only hi. The transpiler emits a note saying the literal is not modelled and then passes the line through verbatim (emit(line + ';')), so app_main holds __note(...); d = {1: 2}; print(\"hi\"); print(\"bye\"); and the parser reads {1: 2} as a block and swallows what follows. Measured: d = {1: 2}, d = {}, s = {1, 2}, print({1: 2}) and m = [{\"a\": 1}] each stop the file after that statement, while a dict comprehension does not. The existing notice describes the literal (\"reading it or its keys gives nothing useful\") and never mentions that the rest of the file did not run, which is why this went unnoticed. Swept every other construct the transpiler notes as unmodelled with the same print-before / construct / print-after shape: lambda, nested def, decorator, try/finally, try/except/else, with, match, f-string, tuple, tuple unpack, list comprehension, generator expression, del, raise ... from, class definition, global, assert with a tuple, chained comparison, augmented assignment, slice, print(sep=), float exponent, str.format, yield, assert with a lambda, starred list, star call, while/else, keyword argument, printing a function object, max(key=) - all of those leave the rest of the file running, so a brace at statement level is the trigger today, not unmodelled constructs in general.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Decide the emission rule rather than patching the literal: a statement the transpiler has already noted as not modelled should not also be emitted as code, or at minimum a statement whose top level carries { or } must not be passed through, because the parser reads it as a block. Add one test with the before/construct/after shape over every construct the transpiler notes as unmodelled, asserting that both markers print or that the program stops with a notice, so the next construct that can be misread fails there instead of in a user's file.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-unmodelled-expr-placeholder-value",
+      "area": "firmware",
+      "summary": "An expression the transpiler has already noted as not modelled is still emitted as code, so it evaluates to a placeholder that reads like a real result while the notice only says the construct is not modelled. Measured at 0ed0a96c: print([x for x in [1, 2]]) prints \"[0]\" (with the comprehension notice and a second notice that x was read without being assigned); t = (1, 2) then print(t) prints \"1\" (with the tuple notice); def f(): return 1 then print(f) prints \"0\" (with the print-a-function-object notice). In every case the printed value is a plausible number or list, so a user watching the serial log has no reason to open the notices panel, and the notice never says the printed value is invented. Same emission strategy as fw-mpy-dict-literal-truncates-file: the note is emitted, then the statement is emitted anyway.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Decide with fw-mpy-dict-literal-truncates-file whether a noted statement is emitted at all; if it is, the value it produces must not look like a result. Pin the three cases above in one test that asserts what the user sees, not only that a notice exists.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-maxmin-key-arg-misparsed",
+      "area": "firmware",
+      "summary": "max()/min() with key= or default= is read as an extra positional value, so the call computes over the wrong arguments and returns a number that cannot be right. Measured at 0ed0a96c: print(max([1, 2], key=len)) prints \"nan\". The notice says the keyword is read as an extra value, which is accurate, but the result is a float nan rather than the maximum, and nothing marks it as invented. This is a different cause from fw-mpy-unmodelled-expr-placeholder-value: the construct is not skipped, the argument list is bound wrongly, so the fix belongs in how keyword arguments to builtins are translated.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Either translate key=/default= for max/min into a real call the runtime can evaluate, or refuse the call and return a value that cannot be mistaken for a result, with the notice naming the keyword. Pin the max([1, 2], key=len) case.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-unrunnable-call-returns-zero",
+      "area": "firmware",
+      "summary": "A call the runtime cannot run returns 0 and does nothing, and the notice says so plainly (\"The call returned 0 and did nothing. The code is not wrong for real hardware; the simulator cannot run this function yet\"), but 0 is a value the program then uses as if it were computed. Measured at 0ed0a96c: f(*[1, 2]) prints \"0\"; sum(x for x in [1, 2]) prints \"0\", where 0 is also what a correct sum of an empty sequence would give. The notice is the most honest of this family, which is why the severity is low, but the value still flows on into comparisons, arithmetic and prints.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Decide whether an unrunnable call should return 0 at all, or a value that cannot be used silently (and whether that is the same decision as fw-mpy-unmodelled-expr-placeholder-value). Pin the star-call and generator-expression cases.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-def-name-false-nameerror-notice",
+      "area": "firmware",
+      "summary": "Reading a name bound by a def as a value reports that nothing assigned it, which is false and sends the user to edit code that was already correct. Measured at 0ed0a96c: def f(): return 1 then print(f) emits \"The program read f, which nothing assigned, so MicroPython raises NameError at that read (the simulator reads it as 0 and carries on)\" as well as the print-a-function-object notice; def f(): return 1 then x = f emits the same false NameError notice with no other notice at all. The control, print(f()), emits nothing, and f = lambda x: x then print(f) shows the same false notice for the lambda. So the module-level read scan does not count a def or a lambda assignment as assigning the name it binds.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Count a def or a lambda assignment as an assignment to the name it binds in the module-level read scan, then pin both cases (print(f) and x = f) with the false notice asserted absent, so the fix cannot be a blanket suppression of the NameError notice.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "idf-build-no-progress",
+      "area": "ui",
+      "summary": "While an ESP-IDF build runs the dialog shows one static line and no output until the build returns, so it reads as a frozen app exactly when the user is deciding whether the feature works. Measured 49 s for a cold build of a minimal esp32s3 project through POST /idf/build on our box; a cold build on his Mac will be slower, and the screen is identical either way. The server buffers the whole log and answers only at the end (server/idfBuild.mjs runLimited collects output and runIdf returns when the child exits), and the dialog's building step renders the single line \"Building... This can take several minutes. Close this window to cancel.\" with no progress, no elapsed time and no log. A second press while a build runs is refused with a plain error rather than attaching to the running build. Evidence named by the author: src/components/IdfBuildModal.tsx (building step: one static div); server/idfBuild.mjs (runLimited output collection, runIdf returns at the end, single-build guard in server/api.mjs); docs/notes/idf-build-ui.md; measured 49 s, ok=true, bin=build/tcsidfreal.bin at develop 6602b147 with ESP-IDF v6.1.1 on 2026-12-05, marker TCS-IDF-REAL-RUN-ca495a6a7ee5 in the bin, elf and merged image. On a 1.9 GB box the production build itself fails at this sha (gate:static build part, heap limit), which makes the wait longer, not shorter. The same run produced two screenshots forty seconds apart, docs/images/idf-build-modal-at-8s.png and docs/images/idf-build-modal-at-48s.png, byte identical with an empty pixel diff: the whole modal is that one line, and when the build ends the entire log appears at once under \"Build finished.\" followed by Load into board.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/IdfBuildModal.tsx",
+      "nextStep": "Stream the build without losing the log. runLimited gains an onChunk callback called as each chunk arrives, before the byte cap. A build session registry keyed by a random UUID holds state, start time, idfPath, version, project, an offset-addressed log capped at the existing maxOutputBytes and the abort controller. POST /idf/build with stream:true returns the sessionId immediately and runs in the background; without the flag the current behaviour is unchanged. GET /idf/build/progress?session=<uuid>&from=<byte> returns the next chunk and the state, so a reconnect resumes instead of replaying. Every terminal state writes the full log and a small json to the data dir (newest 20 kept) and GET /idf/build/log?session reads it back, so a failed build stays readable after the tab closes. Terminal states are ok, failed, canceled, timeout, killed (signal, no code), lost (pid gone with no close event, checked on a timer), stalled (no chunk and no close past the timeout plus grace) and unknown (server restarted). A session reads as running only while its child is alive. The dialog shows the last lines, elapsed seconds and Cancel, and a second press attaches to the running session instead of looking dead.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "load-firmware-s3-sample-is-riscv",
+      "area": "packaging",
+      "summary": "The built-in firmware sample offered in the Load firmware dialog as \"ESP32 / ESP32-C3 / S3 GPIO2 Blink (.hex)\" is a 44-byte RISC-V RV32I image (the dialog itself says \"Target: ESP32 / RISC-V Firmware\", \"esp-riscv\"), so on the ESP32-S3 board, the Xtensa board this project is aimed at, pressing that sample and Flash Firmware stops the board: the engine chip reads \"Stopped (the firmware image was refused)\" and nothing runs. A first-run user who picks the S3 and takes the offered sample gets a refusal on their first interaction, with the reason only in a tooltip: the Sim notices panel is empty (open-notices renders nothing), so the screen shows \"Stopped\" without saying why. Found while packaging the static web artifact on 2026-12-05 (develop 6602b147), measured in the built artifact in Chrome from file://.",
+      "severity": "high",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/simulation/firmwareParsers.ts",
+      "nextStep": "Give the sample a per-family image, or label it with the chips it actually runs on and hide it on the others: one Xtensa image for the ESP32-S3 (a register-level blink built by scripts/xtensa-blink.mjs packs to 160 bytes and runs on the engine) and keep the RISC-V one for the C3. Separately, show the refusal reason in the Sim notices panel instead of only in the engine chip tooltip, because \"Stopped\" alone does not tell a user what to do. Not fixed inside the packaging patch: the samples are not packaging files.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "sim-notices-visible-only-under-logic-tab",
+      "area": "ui",
+      "summary": "A simulation notice is rendered, but only under the bottom dock's Logic tab (and, for a stopped board, in the engine chip's tooltip); nothing appears at the point of failure and the panel named for notices does not carry them. Measured on 2026-12-05 at develop 6602b147, in the built static artifact opened from file:// and in the dev app served by vite, both in Chrome: (1) built vs dev - the same in both; the difference between them is none, and the Logic entry appears in both once the tab is opened. (2) Any case - yes: loading the RISC-V sample on the ESP32-S3 produces exactly one entry, \"Sim esp32sim engine stopped: the firmware image was refused, so this board is stopped and the image does not run (0ms)\", and the Logic tab's count goes from 0 to 1. (3) Same source - no: src/components/OpenNotices.tsx (the panel with role=region class open-notices) is fed only by project-open diagnostics (App.tsx initialLoad.diagnostics and project-load diagnostics), while simulator and transpiler notices go through callbacks.onProtocolEvent({ bus: 'Sim' }) into BottomDock's Logic tab. They are two separate paths, and the simulator path works. The risk is not an invisible notice, it is a notice a first-run user will not find: a stopped board shows \"Stopped\" with the reason only in a tooltip.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/OpenNotices.tsx",
+      "nextStep": "Make the failure surface its reason where the failure is: have the engine chip (Stopped) open the Sim notice for that board, or show the latest Sim notice next to the badge. Rename OpenNotices (it is project diagnostics, not simulation notices) so the next person does not read an empty panel as a silent simulator.",
+      "added": "2026-12-05"
     }
   ]
 }
