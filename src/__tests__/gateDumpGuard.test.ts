@@ -1,0 +1,95 @@
+// The gate refuses to start while a corpus dump is in the tree, and it has to see one wherever it sits: the package root, a
+// subdirectory, tracked or untracked. A scan that read only the tracked list let an untracked dump in a subdirectory through with
+// nothing at the root and nothing staged, which is the state a run leaves behind before `git add -A`. Each case here builds that
+// state in a temp repo with a stub plan (one no-op step) and runs the real scripts/gate.mjs.
+import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { realRoot } from './helpers/repoFixture';
+
+const DUMP = JSON.stringify({ schema: 1, cases: 3000, sha: 'x' }) + '\n';
+
+// A temp package root the real gate can run in: the real gate.mjs and the modules it imports, and a stub plan whose only step is a
+// no-op, so the guard's decision is the only thing the exit code can be about.
+function makeRepo(): { dir: string; git: (...args: string[]) => void; run: () => { status: number | null; stdout: string; stderr: string } } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dump-guard-'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  for (const f of ['gate.mjs', 'gate-env.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+  fs.mkdirSync(path.join(dir, 'desktop')); fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(dir, 'desktop/esp32simRom.cjs'));
+  fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts', 'gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
+  const git = (...args: string[]) => {
+    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+  };
+  git('init', '-q'); git('config', 'user.email', 'dev@localhost'); git('config', 'user.name', 'dev');
+  fs.writeFileSync(path.join(dir, 'tracked.txt'), 'a source file\n');
+  git('add', 'tracked.txt'); git('commit', '-q', '-m', 'base');
+  return { dir, git, run: () => spawnSync(process.execPath, ['scripts/gate.mjs', '--only=static'], { cwd: dir, encoding: 'utf8' }) };
+}
+
+describe('the gate refuses a corpus dump anywhere in the tree, tracked or untracked', () => {
+  it('an untracked dump in a subdirectory stops the gate and is named', () => {
+    const { dir, run } = makeRepo();
+    try {
+      fs.mkdirSync(path.join(dir, 'docs/dumps'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'docs/dumps/x.json'), DUMP);
+      // the state that got past the old scan: nothing at the root, nothing staged, the dump untracked in a subdirectory
+      const status = spawnSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }).stdout;
+      expect(status).toContain('docs/'); expect(status).not.toMatch(/^[AM] /m);
+      expect(fs.readdirSync(dir).filter((n) => n.endsWith('.json'))).toEqual([]);
+      const r = run();
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('docs/dumps/x.json');
+      expect(r.stderr).toMatch(/is a corpus dump/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('an untracked dump at the package root stops the gate', () => {
+    const { dir, run } = makeRepo();
+    try {
+      fs.writeFileSync(path.join(dir, 'dump.json'), DUMP);
+      const r = run();
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('dump.json');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('a dump staged in a subdirectory stops the gate', () => {
+    const { dir, git, run } = makeRepo();
+    try {
+      fs.mkdirSync(path.join(dir, 'docs/dumps'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'docs/dumps/x.json'), DUMP);
+      git('add', 'docs/dumps/x.json');
+      const r = run();
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('docs/dumps/x.json');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('a committed dump in a subdirectory stops the gate', () => {
+    const { dir, git, run } = makeRepo();
+    try {
+      fs.mkdirSync(path.join(dir, 'docs/dumps'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'docs/dumps/x.json'), DUMP);
+      git('add', 'docs/dumps/x.json'); git('commit', '-q', '-m', 'dump');
+      const r = run();
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('docs/dumps/x.json');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('a clean tree runs the part, and a dump-shaped file that is not a dump does not stop it', () => {
+    const { dir, run } = makeRepo();
+    try {
+      fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'docs/notes.json'), '{"schema": 1, "cases": 3000}\n'); // no sha and no dirty: not a run record
+      const r = run();
+      expect(r.stderr).toBe('');
+      expect(r.stdout).toContain('GATE PART PASSED: static');
+      expect(r.status).toBe(0);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});

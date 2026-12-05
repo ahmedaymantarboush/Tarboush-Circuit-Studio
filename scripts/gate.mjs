@@ -32,8 +32,9 @@ if (steps.length === 0) { console.error('gate: this selection has no steps, whic
 
 // A corpus dump is a run artifact, not a source file: it describes one run of one tree and must never be committed. One was committed
 // once and every part passed over it, so every part now refuses to start while one is in the tree. Two scans, because an artifact
-// appears in two ways: the package root catches a dump the moment it is written, before it is staged (that is the order that produced
-// the file 10: dump written, gate run, git add -A), and the tracked walk catches one that is already committed, wherever it sits.
+// appears in two ways: the package root catches a dump the moment it is written at the root, before it is staged (that is the order
+// that produced the file 10: dump written, gate run, git add -A), and the tree walk catches one anywhere else, whether it is already
+// committed or still untracked, which is how a dump in a subdirectory got past a scan that read only the tracked list.
 // Both are anchored to the package root this file lives in, never to the current directory: run from a subdirectory, a cwd scan sees
 // nothing and says nothing, which is a silent pass. A scan that cannot run says so on stdout and in the gate summary, because a wrapper
 // that reads only the exit code, or only stderr, must not see a clean pass either.
@@ -66,13 +67,26 @@ const strayDump = (() => {
     console.error(`gate: this gate runs from ${pkgRoot}, but the git work tree above it is ${topRoot}. The dump scan cannot tell which tree to trust, so the gate stops rather than scan the wrong one.`);
     process.exit(2);
   }
-  const list = spawnSync('git', ['-C', pkgRoot, 'ls-files', '-z'], { encoding: 'utf8' });
-  if (list.status !== 0) {
-    scanNote = `the tracked-file dump scan was skipped because git ls-files failed (${list.status}), so a dump that is already committed would not be seen. Only the package root was scanned.`;
+  // Every file the tree contains, tracked or not. The tracked list alone missed an untracked dump in a subdirectory: nothing at the
+  // root, nothing staged, and the package-root scan sees only the root's own entries. Each name is scanned once even when both lists
+  // report it, and a list that cannot be read is named in the summary rather than passed over.
+  const tracked = spawnSync('git', ['-C', pkgRoot, 'ls-files', '-z'], { encoding: 'utf8' });
+  const untracked = spawnSync('git', ['-C', pkgRoot, 'ls-files', '-o', '--exclude-standard', '-z'], { encoding: 'utf8' });
+  const unreadable = [];
+  if (tracked.status !== 0) unreadable.push(`git ls-files exited ${tracked.status}`);
+  if (untracked.status !== 0) unreadable.push(`git ls-files -o --exclude-standard exited ${untracked.status}`);
+  if (unreadable.length) {
+    scanNote = `the tree-wide dump scan was skipped because ${unreadable.join(' and ')}, so a dump outside the package root would not be seen (one already committed, or one still untracked). Only the package root was scanned.`;
     console.log(`gate: ${scanNote}`);
-    return null;
   }
-  for (const name of list.stdout.split('\0')) { if (name && looksLikeDump(join(pkgRoot, name))) return name; }
+  const seen = new Set();
+  for (const out of [tracked.status === 0 ? tracked.stdout : '', untracked.status === 0 ? untracked.stdout : '']) {
+    for (const name of out.split('\0')) {
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      if (looksLikeDump(join(pkgRoot, name))) return name;
+    }
+  }
   return null;
 })();
 if (strayDump) {
