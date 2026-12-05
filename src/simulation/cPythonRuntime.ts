@@ -3009,16 +3009,20 @@ function transpileMicroPythonToCLike(src: string): string {
     }
     return false;
   };
-  // what binds the name, when the binding is not a plain assignment: a def or lambda parameter, a function, a class (flattenClasses leaves a
-  // class as __class("Name", "base")). Every one of them makes the constant give way, so every one is named in the note.
+  // what binds the name: a def or lambda parameter, a function, a class (flattenClasses leaves a class as __class("Name", "base")), an
+  // assignment, a for target, an as target, or a walrus. Each one measured to make the constant give way for the whole file before it is named.
   const bindingKind = (name: string): string | undefined => {
     const w = `\\b${name}\\b`;
     for (const l of lines) {
       const b = pyBlankText(l);
       if (/^\s*(?:import|from)\s/.test(b)) continue;
-      if (lambdaParam(b, name) || new RegExp(`^\\s*def\\s+\\w+\\s*\\([^)]*${w}`).test(b)) return 'a parameter';
-      if (new RegExp(`^\\s*def\\s+${name}\\b`).test(b)) return 'a function';
-      if (new RegExp(`^\\s*__class\\(\"${name}\"`).test(l) || new RegExp(`^\\s*class\\s+${name}\\b`).test(b)) return 'a class';
+      if (lambdaParam(b, name) || new RegExp(`^\\s*def\\s+\\w+\\s*\\([^)]*${w}`).test(b)) return 'as a parameter';
+      if (new RegExp(`^\\s*def\\s+${name}\\b`).test(b)) return 'as a function name';
+      if (new RegExp(`^\\s*__class\\(\"${name}\"`).test(l) || new RegExp(`^\\s*class\\s+${name}\\b`).test(b)) return 'as a class name';
+      if (new RegExp(`\\bfor\\s[^:]*${w}[^:]*\\sin\\b`).test(b)) return 'as a for target';
+      if (new RegExp(`\\bas\\s+${name}\\b`).test(b)) return 'by an as target';
+      if (new RegExp(`${w}\\s*:=`).test(b)) return 'by a walrus assignment';
+      if (new RegExp(`(?:^|[;,(\\s])${name}\\s*(?::[^=]*)?(?:[-+*/%&|^@]|//|\\*\\*|<<|>>)?=(?!=)`).test(b)) return 'by an assignment';
     }
     return undefined;
   };
@@ -3580,7 +3584,7 @@ function transpileMicroPythonToCLike(src: string): string {
   // one note per file, however many names are hidden, said before anything else runs
   if (hiddenConsts.length) {
     const shown = [...new Map(hiddenConsts.map((h) => [h[0], h])).values()];
-    const text = shown.map(([bound, imported, value, kind]) => `${kind} named ${bound} hides the constant from 'from math import ${imported}', so the simulator gives up the constant for the whole file: ${bound} reads 0 where MicroPython reads ${value}`).join('; ');
+    const text = shown.map(([bound, imported, value, kind]) => `${bound} is bound in this file (${kind}), so the simulator gives up the constant from 'from math import ${imported}' for the whole file, including any read above the binding: ${bound} reads 0 where MicroPython reads ${value}`).join('; ');
     out.unshift(`__note(${JSON.stringify(text)})`);
   }
   return `${lams.join('\n')}\n${funcs.join('\n')}\nvoid app_main(void) {\n${out.join('\n')}\n}\n`;
