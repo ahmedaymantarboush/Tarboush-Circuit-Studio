@@ -2,7 +2,9 @@ import { makeEB } from './services/editorBarStrings';
 import { formatWhen, makeTT, describeError, sayNotice, switchToast, type ToastNotice } from './services/toastStrings';
 import { OpenNotices } from './components/OpenNotices';
 import { familyOf, switchModule } from './parts/moduleFamilies';
-import { SpeedMeter, advanceFrame } from './simulation/simSpeed';
+import { SpeedMeter } from './simulation/simSpeed';
+import { AppliedClock } from './simulation/pacing/applied';
+import { FrameGovernor } from './simulation/pacing/governor';
 import { FolderTreePanel } from './components/FolderTreePanel';
 import { RadioPanel, type RadioSource } from './components/RadioPanel';
 import { RadioHub } from './services/radioHub';
@@ -337,6 +339,10 @@ export function App() {
   const [simSpeed, setSimSpeed] = useState(1);
   const [achievedSpeed, setAchievedSpeed] = useState<number | null>(null);
   const speedMeterRef = useRef(new SpeedMeter());
+  // Frame pacing: the governor keeps the time a frame could not advance, the applied clock reads what each
+  // board actually ran so the readout cannot show the ask while a worker-backed board drops time.
+  const frameGovernorRef = useRef(new FrameGovernor());
+  const appliedClockRef = useRef(new AppliedClock());
   const [simTimeMs, setSimTimeMs] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [recordedFrames, setRecordedFrames] = useState<Array<{ timeMs: number; currentMa: number; samples: number[] }>>([]);
@@ -539,6 +545,9 @@ export function App() {
 
   useEffect(() => {
     rebuildEngine(project);
+    // A rebuilt engine restarts its counters and owes no time from the run before it.
+    frameGovernorRef.current.reset();
+    appliedClockRef.current.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -555,6 +564,8 @@ export function App() {
   useEffect(() => {
     if (!isRunning) {
       speedMeterRef.current.reset();
+      frameGovernorRef.current.reset();
+      appliedClockRef.current.reset();
       setAchievedSpeed(null);
       return;
     }
@@ -568,10 +579,14 @@ export function App() {
       lastTs = now;
       const engine = engineRef.current;
       if (engine) {
-        const frame = advanceFrame({ speed: simSpeed, elapsedMs: elapsed, step: (d) => engine.step(d), now: () => performance.now() });
+        const pacing = appliedClockRef.current.sampleBoards(project.boards.map((b) => b.id), (id) => engine.getBoardPacing(id));
+        const frame = frameGovernorRef.current.frame({ speed: simSpeed, elapsedMs: elapsed, step: (d) => engine.step(d), now: () => performance.now() });
         const dt = frame.simMs;
-        // The meter gets the real time between frames, so a slow page or machine shows up as a lower number.
-        speedMeterRef.current.record(dt, Math.max(elapsed, frame.wallMs));
+        // The meter gets the real time between frames, so a slow page or machine shows up as a lower number. On a
+        // worker-backed board it also gets the time that board actually applied: step() only queues the advance, so the
+        // ask alone reports 1.00x while the board runs at 0.8x. A synchronous board has no counters and applies the ask.
+        const applied = pacing.measured && !pacing.baseline ? pacing.appliedMs : dt;
+        speedMeterRef.current.record(dt, Math.max(elapsed, frame.wallMs), applied);
         if (now - lastReadout >= 250) {
           lastReadout = now;
           setAchievedSpeed(speedMeterRef.current.value());

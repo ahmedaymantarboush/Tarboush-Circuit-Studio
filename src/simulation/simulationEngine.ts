@@ -1107,6 +1107,11 @@ export class SimulationEngine {
     return this.runners.get(boardId)?.getMonitor?.() ?? null;
   }
 
+  /** A board's cumulative pacing counters (worker-backed boards only), for the speed readout. Null when the board is synchronous. */
+  public getBoardPacing(boardId: string): { requestedMs: number; emulatedMs: number; droppedMs: number } | null {
+    return this.runners.get(boardId)?.stats?.() ?? null;
+  }
+
   /** Which engine runs a board, from the runner that was actually created; null for boards that name none. */
   public getBoardEngine(boardId: string): { kind: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped'; name: string } | null {
     const r = this.runners.get(boardId);
