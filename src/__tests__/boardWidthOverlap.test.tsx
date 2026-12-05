@@ -72,6 +72,23 @@ describe('a saved project under the wider board cards', () => {
   });
 });
 
+describe('the nudge carries a wire with the item it belongs to', () => {
+  it('a wire keeps its shape with the part it belongs to, and a wire elsewhere is left alone', () => {
+    const p = project();
+    p.wires = [
+      { id: 'w1', from: { nodeId: 'r1', pinId: 'A' }, to: { nodeId: 'd1', pinId: 'A' }, waypoints: [{ x: 300, y: 400 }, { x: 320, y: 460 }] },
+      { id: 'w2', from: { nodeId: 'd1', pinId: 'B' }, to: { nodeId: 'r2', pinId: 'A' }, waypoints: [{ x: 700, y: 150 }] },
+      { id: 'w3', from: { nodeId: 'd1', pinId: 'C' }, to: { nodeId: 'r2', pinId: 'B' } },
+    ];
+    const wires: Array<{ id: string; wps: Array<{ x: number; y: number }> }> = [];
+    const { host } = mount(p, { onUpdateWire: (id: string, wps: any) => wires.push({ id, wps }) });
+    const nudge = [...host.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Nudge right')) as HTMLButtonElement;
+    act(() => { nudge.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    // r1 moves by DX, so its bends move with it; w2 is on d1 and r2, which do not move, and w3 has no bends to carry.
+    expect(wires).toEqual([{ id: 'w1', wps: [{ x: 300 + DX, y: 400 }, { x: 320 + DX, y: 460 }] }]);
+  });
+});
+
 const CANVAS_PROPS: Record<string, unknown> = { customBoards: [], customComponents: [], selectedNodeId: null, selectedWireId: null, isRunning: false };
 const telemetry = { nodeVoltages: {}, pinStates: {}, componentStates: {}, faults: [], totalCurrentMa: 0, totalPowerMw: 0 } as any;
 

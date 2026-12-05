@@ -368,8 +368,16 @@ export const CircuitCanvas: React.FC<Props> = ({
         const b = project.boards.find((x) => x.id === o.itemId);
         if (b) onMoveBoard(b.id, Math.round(b.x + o.dx), b.y);
       }
+      // A wire's bend points are absolute canvas coordinates, so they stay where they were unless they move with the item they
+      // belong to. Dragging an item has always left them behind and this does not change that; the nudge carries them so a wire
+      // keeps the shape the user gave it while the item goes back to the gap it had before the card widened.
+      for (const w of project.wires) {
+        if (w.from.nodeId !== o.itemId && w.to.nodeId !== o.itemId) continue;
+        if (!w.waypoints || !w.waypoints.length) continue;
+        onUpdateWire?.(w.id, w.waypoints.map((p) => ({ x: p.x + o.dx, y: p.y })));
+      }
     }
-  }, [widthOverlaps, project, onBeginGesture, onMoveComponent, onMoveBoard]);
+  }, [widthOverlaps, project, onBeginGesture, onMoveComponent, onMoveBoard, onUpdateWire]);
 
   // Build quick lookup of all pin world coordinates
   const pinCoords = useMemo(() => {
