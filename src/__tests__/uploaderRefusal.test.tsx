@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { HexUploadModal } from '../components/HexUploadModal';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
-import { parseRawBinary } from '../simulation/firmwareParsers';
+import { parseRawBinary, encodeIntelHex } from '../simulation/firmwareParsers';
 import { appImg } from './helpers/espImage';
 import { mergedImage } from './helpers/mergedFixture';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
@@ -89,5 +89,48 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     expect(noSample).toContain('There is no built-in sample for ESP32-S3');
     expect(noSample).not.toContain('will not run');
     expect(refusal(host)).toContain('This image will not run on ESP32-S3:');
+  });
+});
+
+// The two paths a user actually takes: he picks a file on a board that is carrying nothing, and he pastes hex into the box.
+// Both set loadedByUser, and without that line the panel would treat his own file as the built-in sample and stay silent -
+// which is exactly the failure the row is about, so each case here is checked to fail when the line is removed.
+describe('the refusal follows the user, not the seeded state', () => {
+  const emptyBoard = (kind: string) => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const def = getBoardDefinition(kind, [], undefined);
+    act(() => root.render(<HexUploadModal board={{ id: 'b' } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} />));
+    const flash = [...host.querySelectorAll('button')].find((b) => /Flash Firmware|Cannot flash/.test(b.textContent ?? ''))!;
+    return { host, flash };
+  };
+
+  it('a file the user picks on a board carrying no firmware is checked and refused', async () => {
+    const { host, flash } = emptyBoard('esp32-c3');
+    expect(refusal(host)).toBeNull(); // nothing accused before he acts
+    const input = host.querySelector('input[type="file"]') as HTMLInputElement;
+    const bytes = appAt(9, 0x42000020); // an S3 image on a C3 board
+    // jsdom's File has no arrayBuffer(), so the fake carries what the handler actually uses
+    const file = { name: 'picked.bin', arrayBuffer: async () => bytes.buffer } as unknown as File;
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(refusal(host)).toContain('This image will not run on');
+    expect(flash.disabled).toBe(true);
+    expect(flash.className).not.toContain('btn-success'); // a refusal must not be painted as a success
+  });
+
+  it('hex the user pastes is checked the same way', async () => {
+    const { host } = emptyBoard('esp32-c3');
+    const box = host.querySelector('textarea') as HTMLTextAreaElement;
+    // the S3 app image as Intel HEX, so the paste path parses a real image rather than a malformed one
+    const bytes = appAt(9, 0x42000020);
+    const hex = encodeIntelHex([{ address: 0x10000, data: Array.from(bytes) }]);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(box, hex);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(refusal(host)).toContain('This image will not run on');
   });
 });
