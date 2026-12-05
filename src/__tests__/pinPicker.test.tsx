@@ -6,7 +6,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CircuitCanvas } from '../components/CircuitCanvas';
-import { PIN_PANEL_GAP, PIN_PANEL_TOP, pinPanelMaxHeight } from '../components/PinPickerPanel';
+import { PIN_PANEL_GAP, PIN_PANEL_MIN, PIN_PANEL_TOP, pinPanelBox } from '../components/PinPickerPanel';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -132,8 +132,8 @@ describe('pin picker list: the equivalent control for the small pin dots', () =>
 });
 
 describe('the pin list leaves room for the floating bar', () => {
-  // jsdom has no layout, so the bar's rect is mocked and the derivation is what gets checked: the panel's limit is the measured space
-  // between the panel's own top and the bar's top edge, not a stylesheet reserve that can drift from the bar.
+  // jsdom has no layout, so the bar's rect is mocked and the derivation is what gets checked: the panel's box is the measured space
+  // between the canvas top and the bar's top edge, not a stylesheet reserve that can drift from the bar.
   const rect = (top: number, height: number, width = 375): DOMRect =>
     ({ top, bottom: top + height, left: 0, right: width, width, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
   const measured = (viewport: number, barTop: number, barHeight: number) => {
@@ -148,11 +148,17 @@ describe('the pin list leaves room for the floating bar', () => {
     act(() => { window.dispatchEvent(new Event('resize')); });
     return { panel, root, bar };
   };
+  const box = (panel: HTMLElement) => ({
+    top: Number.parseInt(panel.style.top, 10),
+    maxHeight: Number.parseInt(panel.style.maxHeight, 10),
+  });
 
   it('the limit is the measured space above the bar: a phone with 44px touch targets', () => {
     const { panel } = measured(667, 611, 44);
+    expect(panel.style.top).toBe('56px');
     expect(panel.style.maxHeight).toBe('543px'); // 611 - 0 - 56 - 12
-    expect(PIN_PANEL_TOP + Number.parseInt(panel.style.maxHeight, 10)).toBe(611 - PIN_PANEL_GAP);
+    expect(box(panel).top + box(panel).maxHeight).toBe(611 - PIN_PANEL_GAP);
+    expect(panel.style.overflowY).toBe('hidden');
   });
 
   it('follows the bar when it grows to two rows, with no breakpoint in between', () => {
@@ -163,7 +169,7 @@ describe('the pin list leaves room for the floating bar', () => {
   it('fits a landscape phone, where the bar is close to the top of the panel', () => {
     const { panel } = measured(375, 293, 70);
     expect(panel.style.maxHeight).toBe('225px');
-    expect(PIN_PANEL_TOP + 225).toBeLessThan(293);
+    expect(box(panel).top + 225).toBeLessThan(293);
   });
 
   it('a wide viewport with a tall touch bar gets a limit from the same measurement, not from a wider reserve', () => {
@@ -171,19 +177,48 @@ describe('the pin list leaves room for the floating bar', () => {
     expect(panel.style.maxHeight).toBe('1020px');
   });
 
+  // Short viewports: the panel moves up to keep its floor, and the whole panel scrolls instead of painting rows over the bar.
+  it('375x200: the panel moves up to its floor and stays clear of the bar', () => {
+    const { panel } = measured(200, 130, 58);
+    expect(box(panel)).toEqual({ top: 22, maxHeight: PIN_PANEL_MIN });
+    expect(box(panel).top + box(panel).maxHeight).toBe(130 - PIN_PANEL_GAP);
+    expect(panel.style.overflowY).toBe('auto');
+  });
+
+  it('667x200: same, with the taller two-row bar', () => {
+    const { panel } = measured(200, 125, 63);
+    expect(box(panel)).toEqual({ top: 17, maxHeight: PIN_PANEL_MIN });
+    expect(box(panel).top + box(panel).maxHeight).toBe(125 - PIN_PANEL_GAP);
+    expect(panel.style.overflowY).toBe('auto');
+  });
+
+  it('a viewport with no room for the floor takes the whole space above the bar and scrolls, never a negative height', () => {
+    const { panel } = measured(120, 50, 58);
+    expect(box(panel).top).toBe(0);
+    expect(box(panel).maxHeight).toBe(38); // 50 - 0 - 12
+    expect(box(panel).maxHeight).toBeGreaterThan(0);
+    expect(panel.style.overflowY).toBe('auto');
+  });
+
   it('says nothing when there is no layout to measure, rather than inventing a limit', () => {
     const panel = openPicker(mount().host);
     expect(panel.style.maxHeight).toBe('');
+    expect(panel.style.top).toBe('56px');
   });
 
-  it('pinPanelMaxHeight keeps the panel above the bar for every bar height and viewport height', () => {
-    for (const viewport of [375, 568, 667, 844, 1024, 1180]) {
+  it('the box keeps the panel above the bar for every viewport height, bar height and bottom offset', () => {
+    for (const viewport of [120, 200, 320, 375, 568, 667, 844, 1024, 1180]) {
       for (const barHeight of [32, 44, 58, 70, 120]) {
         for (const bottomGap of [6, 12, 24]) {
           const barTop = viewport - bottomGap - barHeight;
-          const limit = pinPanelMaxHeight(0, barTop);
-          expect(limit).toBeGreaterThanOrEqual(0);
-          expect(PIN_PANEL_TOP + limit).toBeLessThanOrEqual(barTop - PIN_PANEL_GAP + 1);
+          const b = pinPanelBox(0, barTop);
+          const room = barTop - PIN_PANEL_GAP;
+          expect(b.top).toBeGreaterThanOrEqual(0);
+          expect(b.maxHeight).toBeGreaterThanOrEqual(0);
+          expect(b.top + b.maxHeight).toBeLessThanOrEqual(Math.max(0, room) + 1);
+          if (room > 0) expect(b.maxHeight).toBeGreaterThan(0);
+          if (room >= PIN_PANEL_MIN) expect(b.maxHeight).toBeGreaterThanOrEqual(PIN_PANEL_MIN);
+          expect(b.top).toBeLessThanOrEqual(PIN_PANEL_TOP);
         }
       }
     }
