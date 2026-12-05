@@ -2019,17 +2019,6 @@
       "evidence": "src/parts/breadboardStrips.ts",
       "nextStep": "Decide whether the editor snaps to a hole for drawing while the net stays the strip, and if so where the chosen hole is stored: a prop on the wire, never a change to the net.",
       "added": "2026-12-05"
-    },
-    {
-      "id": "idf-absolute-path-no-ui-control",
-      "area": "ui",
-      "severity": "low",
-      "status": "open",
-      "owner": "ui",
-      "evidence": "server/api.mjs",
-      "summary": "The ESP-IDF server takes an absolute folder path for build, image and cancel, with realpath-first refusals for anything that resolves outside the project, but nothing in the app can give it one: the folder picker and the Build button both assume Projects/. Measured on 2026-12-05: a project at /tmp/ext-proj, outside Projects/, built and read back by that path gives ext-proj-esp32s3-merged.bin at 219,872 bytes, three parts at 20,656 bootloader, 3,072 partition table and 154,336 app, identical to the same project read from inside Projects/. So the capability is server-side only, and a user whose project lives anywhere else has no way to reach it from the UI.",
-      "nextStep": "Add the control - let the folder picker choose any folder and send folderPath on build, image and cancel - or say in the UI that only Projects/ folders build. Until one of those lands, nothing may describe building outside Projects/ as working.",
-      "added": "2026-12-05"
     }
   ]
 }
