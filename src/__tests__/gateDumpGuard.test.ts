@@ -3,7 +3,9 @@
 // untracked dump in a subdirectory through with nothing at the root and nothing staged, which is the state a run leaves behind before
 // `git add -A`. Each case here builds that state in a temp repo with a stub plan (one no-op step) and runs the real scripts/gate.mjs.
 //
-// Only the untracked-subdirectory case distinguishes the old guard from this one; the rest are guards against a future regression.
+// Which cases distinguish which guard, measured by running this file against each version of scripts/gate.mjs: against develop
+// (e4b1667d) three of the nine fail, the untracked subdirectory, the unreadable file and the run files; against a740a08b, the commit
+// before the last three fixes, two fail, the unreadable file and the run files. The other six are guards against a future regression.
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -124,6 +126,23 @@ describe('the gate refuses a corpus dump anywhere in the tree, tracked or untrac
 });
 
 describe('the dump directory has to be outside the repository', () => {
+  it('refuses a path that reaches inside the root through a symlink, and allows one that points outside', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dumpdir-'));
+    try {
+      const checkout = path.join(base, 'checkout'); fs.mkdirSync(checkout);
+      const alias = path.join(base, 'alias'); fs.symlinkSync(checkout, alias);
+      const outside = path.join(base, 'outside'); fs.mkdirSync(outside);
+      const outAlias = path.join(base, 'out-alias'); fs.symlinkSync(outside, outAlias);
+      // through the alias, both the checkout itself and a directory the run would create inside it
+      expect(() => dumpDirOutside(checkout, alias)).toThrow(/resolves inside the repository/);
+      expect(() => dumpDirOutside(checkout, path.join(alias, 'docs/dumps'))).toThrow(/resolves inside the repository/);
+      // the reverse: a directory inside the tree reached by its real path is still refused when the root is given through the alias
+      expect(() => dumpDirOutside(alias, path.join(checkout, 'docs'))).toThrow(/resolves inside the repository/);
+      // a symlink that points outside is outside
+      expect(dumpDirOutside(checkout, path.join(outAlias, 'dumps'))).toBe(path.join(outAlias, 'dumps'));
+    } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  });
+
   it('refuses a directory inside the root, the root itself, and a sibling that only shares a prefix', () => {
     const root = '/work/repo';
     expect(() => dumpDirOutside(root, '/work/repo/.cache/d')).toThrow(/resolves inside the repository: \/work\/repo\/\.cache\/d is under \/work\/repo/);
