@@ -124,7 +124,9 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
     case 'max30102':
       return [new Max30102(address || 0x57, supply, () => ({ bpm: prop(live(), def, 'bpm', 72), spo2: prop(live(), def, 'spo2', 98) }))];
     case 'adxl345':
-      return [new Adxl345(address || 0x53, supply, () => [prop(live(), def, 'ax', 0), prop(live(), def, 'ay', 0), prop(live(), def, 'az', 1)])];
+      // ALT ADDRESS high (VIH 0.7 VDD I/O) gives 0x1D, grounded 0x53 (Rev. G, I2C section). The sheet says an unwired or floating ALT ADDRESS has no known state, so the model
+      // reads it, and any level between VIL and VIH, as grounded (UNVERIFIED choice). Only an explicit props.i2cAddress overrides the pin.
+      return [new Adxl345(() => (typeof comp.props?.i2cAddress === 'number' ? comp.props.i2cAddress : ctx.voltage(comp.id, 'ALT') >= 0.7 * ctx.voltage(comp.id, 'VCC') ? 0x1d : 0x53), supply, () => [prop(live(), def, 'ax', 0), prop(live(), def, 'ay', 0), prop(live(), def, 'az', 1)])];
     case 'vl53l0x':
       return [new Vl53l0x(address || 0x29, supply, () => prop(live(), def, 'distanceMm', 280))];
     case 'pca9685':

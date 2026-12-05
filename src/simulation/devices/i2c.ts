@@ -1179,7 +1179,9 @@ export class Adxl345 implements I2cDevice {
   private overrun = false;
   private accMs = 0;
   private wasPowered: boolean | null = null;
-  constructor(public address: number, private supply: () => boolean, private src: () => [number, number, number]) { this.resetAll(); }
+  /** address: fixed, or read live from the SDO/ALT ADDRESS pin (Rev. G: high 0x1D, grounded 0x53). */
+  constructor(private addr: number | (() => number), private supply: () => boolean, private src: () => [number, number, number]) { this.resetAll(); }
+  get address() { return typeof this.addr === 'function' ? this.addr() : this.addr; }
   private resetAll() {
     this.regs.fill(0); this.regs[0x2c] = 0x0a; this.ptr = 0; this.fifo = []; this.latest = [0, 0, 0];
     this.dataReady = false; this.overrun = false; this.accMs = 0;
