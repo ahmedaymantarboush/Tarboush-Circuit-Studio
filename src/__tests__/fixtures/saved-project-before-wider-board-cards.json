@@ -1,0 +1,53 @@
+{
+  "format": "tarboush-project",
+  "version": 1,
+  "exportedAt": "2026-11-20T10:00:00.000Z",
+  "name": "Saved before the wider board cards",
+  "activeBoardId": "f407",
+  "boards": [
+    {
+      "id": "f407",
+      "boardKind": "stm32f407-discovery",
+      "x": 40,
+      "y": 40,
+      "activeFileGroupId": "g",
+      "languageMode": "arduino",
+      "serialBaudRate": 115200,
+      "libraries": []
+    },
+    {
+      "id": "uno",
+      "boardKind": "arduino-uno",
+      "x": 260,
+      "y": 40,
+      "activeFileGroupId": "g",
+      "languageMode": "arduino",
+      "serialBaudRate": 115200,
+      "libraries": []
+    }
+  ],
+  "fileGroups": {
+    "g": []
+  },
+  "components": [
+    {
+      "id": "r1",
+      "kind": "resistor",
+      "x": 258,
+      "y": 500
+    },
+    {
+      "id": "d1",
+      "kind": "led-red",
+      "x": 200,
+      "y": 200
+    },
+    {
+      "id": "r2",
+      "kind": "resistor",
+      "x": 900,
+      "y": 100
+    }
+  ],
+  "wires": []
+}
