@@ -34,3 +34,5 @@ Raster icons (PNG/ICO/ICNS) are generated from those SVGs — see `scripts/brand
 ## Quality gate
 
 `npm run gate` needs the engine, the Xtensa toolchain and Chrome installed, and fails with the exact install commands when one is missing. See docs/LOCAL-CI.md ("The gate needs the engine, Chrome and the toolchain").
+
+To diff what every test's sketch printed across two builds (a language change), run `CORPUS_DUMP_DIR=/tmp/dump-a npm test` on the first build, the same with a second directory on the second, then `node scripts/corpus-dump-merge.mjs /tmp/dump-a` and `... /tmp/dump-b` and diff the two `dump.json` files. The dump is inert without the variable, and two runs of one build produce identical files.
