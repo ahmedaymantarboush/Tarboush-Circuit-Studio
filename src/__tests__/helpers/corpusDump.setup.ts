@@ -12,14 +12,16 @@ import { SimulationEngine } from '../../simulation/simulationEngine';
 import { dumpDirOutside } from './dumpDir';
 
 // Refused when it points inside the repository: the gate's dump scan cannot see a dump under a path .gitignore covers, so the run
-// that would write one stops here rather than leaving an artifact the guard is blind to. The package root is the nearest directory
-// above the working directory that has a package.json, which is where vitest starts a run; import.meta.url is not a file URL here.
+// that would write one stops here rather than leaving an artifact the guard is blind to. The root is the nearest directory above the
+// working directory that carries .git, not the nearest package.json: desktop/, mobile/ and spikes/esp32sim/ each have their own
+// package.json, so a package.json walk started inside one of them would call that directory the repository and let a dump land in the
+// real tree. import.meta.url is not a file URL inside this setup, so the walk starts from the working directory vitest was given.
 const packageRoot = (() => {
-  let d = resolve(process.cwd());
-  for (;;) {
-    if (existsSync(join(d, 'package.json'))) return d;
+  const start = resolve(process.cwd());
+  for (let d = start; ;) {
+    if (existsSync(join(d, '.git'))) return d;
     const up = dirname(d);
-    if (up === d) return resolve(process.cwd());
+    if (up === d) return start;
     d = up;
   }
 })();
