@@ -13,7 +13,15 @@ export function writeImage(buf: Uint8Array, off: number, chipId: number, o: { se
   buf[off + 12] = chipId & 255; buf[off + 13] = chipId >> 8;
   buf[off + 23] = o.hash ? 1 : 0;
   let p = off + 24;
-  for (const len of segs) { buf.fill(0, p, p + 8); buf[p + 3] = 0x3c; buf[p + 4] = len & 255; buf[p + 5] = (len >> 8) & 255; buf[p + 6] = (len >> 16) & 255; p += 8; buf.fill(0x5a, p, p + len); p += len; }
+  // The load address follows the rule the engine applies to a flash-mapped segment (mergedImage.ts mappedSegmentError): it has
+  // to agree with the segment's own offset in the file modulo 64 KiB, or the cache MMU cannot map it. 0x42000000 is the
+  // instruction bus on the C3 and the S3, so this is an image those boards would really map; nothing here boots.
+  for (const len of segs) {
+    buf.fill(0, p, p + 8);
+    const vaddr = 0x4200_0000 + ((p + 8 - off) % 0x10000);
+    for (let i = 0; i < 4; i++) buf[p + i] = (vaddr >>> (8 * i)) & 255;
+    buf[p + 4] = len & 255; buf[p + 5] = (len >> 8) & 255; buf[p + 6] = (len >> 16) & 255; p += 8; buf.fill(0x5a, p, p + len); p += len;
+  }
   let end = off + Math.ceil((p - off + 1) / 16) * 16;
   if (o.hash) end += 32;
   return end;

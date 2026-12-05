@@ -47,6 +47,43 @@ export function walkImage(b: Uint8Array, off: number, chipId: number, limit: num
 
 const isBlank = (b: Uint8Array, from: number, to: number) => { for (let i = from; i < to; i++) if (b[i] !== 0xff) return false; return true; };
 
+// ---- The engine's rules for an app image's flash-mapped segments -----------------------------------------------------
+// A segment whose load address is inside a chip's cache windows is not copied into RAM by the loader: it is read out of flash
+// through the cache MMU, which maps flash in 64 KiB pages. Two rules follow, and the engine enforces both before it boots
+// anything. They are here as well because the panel offers an image only when this side accepts it, and an image the engine
+// will refuse must never be offered (the C3 sample was offered, taken by the board and refused at run time for exactly this).
+const CACHE_WINDOWS: Record<KindTuple['chip'], { drom: [number, number]; irom: [number, number] }> = {
+  esp32: { drom: [0x3f40_0000, 0x3f7f_ffff], irom: [0x400d_0000, 0x404f_ffff] },
+  esp32c3: { drom: [0x3c00_0000, 0x3dff_ffff], irom: [0x4200_0000, 0x43ff_ffff] },
+  esp32s3: { drom: [0x3c00_0000, 0x3dff_ffff], irom: [0x4200_0000, 0x43ff_ffff] },
+};
+const inside = (a: number, w: [number, number]) => a >= w[0] && a <= w[1];
+
+/** The refusal for an app image's flash-mapped segments, or null when the engine would take them. `off` is the image's offset
+ *  in `b`; an app image is flashed at a 64 KiB-aligned partition offset, so its offset inside the file is its offset inside the
+ *  flash page. The first mapped segment has to agree with its own file offset modulo 64 KiB, and on the C3 no DROM segment may
+ *  appear at all: its data and instruction buses share one MMU table. */
+export function mappedSegmentError(b: Uint8Array, off: number, t: KindTuple): string | null {
+  if (off + 24 > b.length || b[off] !== 0xe9) return null; // not an image header: walkImage words that
+  const win = CACHE_WINDOWS[t.chip];
+  const segs = b[off + 1];
+  let p = off + 24;
+  let first = true;
+  for (let i = 0; i < segs; i++) {
+    if (p + 8 > b.length) return null;
+    const vaddr = u32(b, p), len = u32(b, p + 4), at = p + 8 - off;
+    const drom = inside(vaddr, win.drom), irom = inside(vaddr, win.irom);
+    if (drom && t.chip === 'esp32c3') return `loads a segment into the data bus range at 0x${vaddr.toString(16)}, and this chip's engine refuses an image that carries a data (DROM) segment: its data and instruction buses share one MMU table`;
+    if (first && (drom || irom)) {
+      first = false;
+      const want = at % 0x10000;
+      if (vaddr % 0x10000 !== want) return `loads its first flash-mapped segment at 0x${vaddr.toString(16)}, but that segment's bytes start at 0x${at.toString(16)} in the file: 0x${(vaddr % 0x10000).toString(16)} and 0x${want.toString(16)} modulo 64 KiB. The MMU maps flash in 64 KiB pages, so a mapped segment can only come from the page it starts in; an image built by ESP-IDF puts its first segment at 0x20 in the file and loads it at 0x${(win.irom[0] + 0x20).toString(16)}`;
+    }
+    p += 8 + len;
+  }
+  return null;
+}
+
 export function validateMergedImage(b: Uint8Array, t: KindTuple): MergedCheck {
   const flash = t.flashMb * 1024 * 1024;
   if (b.length > flash) return no('the image is larger than the flash of this board');
@@ -105,6 +142,8 @@ export function validateMergedImage(b: Uint8Array, t: KindTuple): MergedCheck {
           : '';
         return no(`app "${p.name}" ${w.error}${cut}`);
       }
+      const mp = mappedSegmentError(b, p.offset, t);
+      if (mp) return no(`app "${p.name}" ${mp}`);
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'checked' }); required++;
     } else if (p.offset >= b.length) {
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'absent' });
@@ -114,6 +153,8 @@ export function validateMergedImage(b: Uint8Array, t: KindTuple): MergedCheck {
       if (end > b.length) return no(`app slot "${p.name}" is only partly inside the file`);
       const w = walkImage(b, p.offset, t.chipId, end);
       if ('error' in w) return no(`app slot "${p.name}" ${w.error}`);
+      const mp = mappedSegmentError(b, p.offset, t);
+      if (mp) return no(`app slot "${p.name}" ${mp}`);
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'checked' });
     }
   }

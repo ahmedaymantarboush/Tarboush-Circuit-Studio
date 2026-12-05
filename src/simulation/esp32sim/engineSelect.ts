@@ -3,7 +3,7 @@
 // builds the Worker-backed runner. Until both exist, every board keeps the runner it had before. A board whose kind needs
 // the pinned chip ROM and has none is STOPPED (design section 4): it never runs on the built-in executor.
 import { tupleFor } from './engineKinds';
-import { validateMergedImage, walkImage } from './mergedImage';
+import { validateMergedImage, walkImage, mappedSegmentError } from './mergedImage';
 import type { BoardDefinition, CpuDebugSnapshot, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
 import type { McuPinDriveState } from '../spiceSolver';
@@ -147,8 +147,9 @@ export function detectAppOnlyBin(b: Uint8Array, t: { chipId: number; bootloaderO
 export type ImageCheck = { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
 
 // STRUCTURAL ONLY. This is a shape and bounds check on the bytes, not a proof the image is a good or trusted firmware:
-// it does not enforce a segment-count limit, load-address ranges, the image checksum byte or the optional SHA-256 trailer.
-// The engine itself decides whether the image boots.
+// it does not enforce a segment-count limit, the image checksum byte or the optional SHA-256 trailer. It does apply the
+// engine's own two rules for flash-mapped segments (mergedImage.ts mappedSegmentError), because an image the engine refuses
+// must not be offered. The engine itself decides whether the image boots.
 export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: BoardDefinition): ImageCheck {
   const no = (reason: string): ImageCheck => ({ ok: false, reason });
   if (!fb) return no('no firmware image is loaded');
@@ -180,7 +181,7 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
   }
   if (b[0] !== 0xe9) return no('the image does not start with the app-image magic byte');
   const want = tupleFor(def.kind)?.chipId;
-  if (want === undefined) return no('this chip is not supported by the engine');
+  if (want === undefined || !row) return no('this chip is not supported by the engine');
   const chip = b[12] | (b[13] << 8);
   if (chip !== want) return no(`the image is built for chip id ${chip}, this board needs ${want}`);
   const u32 = (o: number) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
@@ -193,6 +194,8 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
     off += 8 + u32(off + 4);
     if (off > b.length) return no('a segment runs past the end of the image');
   }
+  const mapped = mappedSegmentError(b, 0, row);
+  if (mapped) return no(`the image ${mapped}`);
   return { ok: true, bytes: b };
 }
 
