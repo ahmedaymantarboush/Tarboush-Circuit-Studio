@@ -218,6 +218,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
                 {finishedOk && (
                   <>
                     <div style={{ color: 'var(--text-muted)', flexBasis: '100%' }}>Loading puts the built flash image on the active board, the same as dropping a .bin file. The emulator runs it as it is; how close the run is to real hardware follows the board's accuracy label, and nothing here was checked on a real board.</div>
+                    <button className="btn btn-sm" onClick={() => { setError(''); setLoadError(''); setStep('intro'); }}>Build again</button>
                     <button className="btn btn-sm" onClick={onClose}>Not now</button>
                     <button className="btn btn-sm btn-primary" onClick={() => void load()}>Load into board</button>
                   </>
