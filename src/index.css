@@ -1527,3 +1527,14 @@ label {
 .ai-modal-header .btn { flex: none; }
 .modal-card .tab-strip.ai-modal-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; max-width: 100%; }
 .ai-modal-tabs .tab-btn { flex: none; padding-left: 8px; padding-right: 8px; }
+
+/* The pin list stops above the floating bar. The bar is one row on a wide canvas and wraps to about three rows on a phone,
+   where it used to sit on top of the last rows of the list. */
+.pin-picker-panel {
+  max-height: calc(100% - 96px);
+}
+@media (max-width: 768px) {
+  .pin-picker-panel {
+    max-height: calc(100% - 160px);
+  }
+}
