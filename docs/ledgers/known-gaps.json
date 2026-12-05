@@ -1894,6 +1894,17 @@
       "evidence": "src/__tests__/helpers/dumpDir.ts",
       "nextStep": "If the comparison ever needs to be exact, distinguish the two reasons realish() walks up: a path that does not exist yet is the normal case and the run creates it, so keep the ancestor walk for ENOENT; refuse only when a step of the walk failed for a reason other than ENOENT (EACCES, ELOOP, ENOTDIR), because that step is unknown rather than outside. Recorded so the next reader sees the known limit instead of rediscovering it.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-import-always-succeeds-silent",
+      "area": "firmware",
+      "summary": "An import always succeeds, whatever it names. import nosuchmod followed by print(\"ran\") prints ran with no notice, and from nosuchmod import thing is the same, where MicroPython raises ImportError; a mistyped module name therefore runs here instead of stopping the program, silently, and so does any module the simulator does not carry. The mechanism is that the source preprocessor drops every import line at 3025 and emits __imp(...) carrying only the names it binds, and the runtime records those names at 6856-6857 so a later read is not treated as a NameError; nothing anywhere checks that the module exists. import math is the same case from the other side: it succeeds with no module object behind it, which is why math.pi works through the preprocessor literal at 3178-3180 while math.sqrt returns 0 behind the cannot-run notice. The three states that exist today are wired (time.sleep_ms runs, no notice), present but not wired (struct.pack returns 0 and reports \"struct.pack() is not implemented in the simulator\"), and not modelled at all (import nosuchmod is silent). Measured on an esp32-s3 board at 55b5639f; MicroPython raises ImportError (unix port of 1.30.0-preview).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Fail the import of a module that is not modelled, as its own change with its own gate, from the same table fw-mpy-math-module-unresolved-bare-inverted describes: one table keyed by module name saying which attributes exist and which are wired, rather than the yes/no list at 352. It has to keep the three states apart, since wired (time, machine.Pin), present-but-not-wired (math, struct, ustruct, which report when called) and not-modelled (which should raise ImportError) need different answers. The check has to cover both import forms, and that needs a payload change: pyImportNames at 2251 emits only the names a from-import binds and drops the module name, so a check added to the __imp handler at 6856-6857 would make import nosuchmod raise and leave from nosuchmod import thing printing with no notice, because the runtime never sees the module. Carry the module name in the payload so both forms fail. Until then a typo in an import line is invisible.",
+      "added": "2026-12-05"
     }
   ]
 }
