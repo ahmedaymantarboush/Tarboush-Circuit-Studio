@@ -657,11 +657,12 @@
       "area": "packaging",
       "summary": "The packaged desktop/Mac app is built WITHOUT the ESP32/ESP32-S3 engine and mask ROMs. Shipping them inside the app would redistribute MIT and Apache-2.0 material without their copyright and license notices. The web and local-build path fetches them onto the user's own machine and is not affected.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "integration",
-      "evidence": "desktop/package.json",
-      "nextStep": "Before any engine-in-package build: include the engine pin MIT LICENSE (github.com/mikroverk/esp32sim at the pinned commit) and the ROM release Apache-2.0 LICENSE (espressif/esp-rom-elfs, pinned release) in the app, check whether the ROM release has a NOTICE file, account for the licenses of Rust dependencies linked into the engine binary, and use an explicit resource allowlist instead of the whole vendor folder. Security re-review before enabling.",
-      "added": "2026-11-29"
+      "evidence": "desktop/build/licenses/esp32sim-LICENSE.txt",
+      "nextStep": "Re-check the notices file whenever the engine pin, the ROM release or the Rust toolchain moves. The macOS package, when it is built, has to be checked to carry its THIRD-PARTY-NOTICES before it is handed to anyone.",
+      "added": "2026-11-29",
+      "closedReason": "The notices the engine and the ROMs require are in the tree: desktop/build/licenses/ carries the esp32sim MIT licence with its copyright line and patch hashes and the esp-rom-elfs Apache-2.0 text, and scripts/build-apps.mjs emits them into the artifact. What was covered when: the engine pin MIT and the ROM Apache-2.0 were covered at packaging time on 2026-11-29; Rust std and compiler-builtins were covered on 2026-12-05 after a Cargo.lock inventory at bb8300680daa found 14 packages, all esp32sim workspace members, no crates.io or git sources, so nothing third-party is linked, and the notices file names Rust std and compiler-builtins, MIT OR Apache-2.0, copyright The Rust Project Developers, statically linked because the engine is built with std rather than no_std. The Cargo.lock itself is in the fetched engine tree and not in this repo, so that inventory is quoted and not cited as a path here. The caveat inside the row: the desktop path that carries these notices is proven on a packed Linux build, not macOS, and no macOS package has been built."
     },
     {
       "id": "xtensa-advance-cap-proxy-gap",
@@ -1410,12 +1411,12 @@
     {
       "id": "idf-build-repo-linked-only",
       "area": "ui",
-      "summary": "Only repo-linked projects can build with ESP-IDF; the Build button is hidden otherwise.",
+      "summary": "The project is on disk and the app can build it, but the link between the two is not stored with the project: after a restart the Build (ESP-IDF) button is gone, and the only way to get it back is the \"Projects on this computer (Projects/ folder)\" list at the bottom of the File > Open from GitHub / Git dialog, because the saved-projects page never lists Projects/ folders. An earlier read of this row said there was no door at all; that was wrong and is corrected here on 2026-12-05 - opening the folder from that dialog sets the link and the button appears. What is still wrong is that the door is not where the project is, and that it is named for GitHub rather than for a folder on this computer.",
       "severity": "low",
       "status": "open",
       "owner": "ui",
       "evidence": "docs/notes/idf-build-ui.md",
-      "nextStep": "Decide if non-repo projects need a path.",
+      "nextStep": "Store the link with the project, or list Projects/ folders on the saved-projects page, so the button comes back without a trip through a dialog named for GitHub. Keep the existing dialog until one of those lands.",
       "added": "2026-12-03"
     },
     {
@@ -2017,6 +2018,17 @@
       "owner": "ui",
       "evidence": "src/parts/breadboardStrips.ts",
       "nextStep": "Decide whether the editor snaps to a hole for drawing while the net stays the strip, and if so where the chosen hole is stored: a prop on the wire, never a change to the net.",
+      "added": "2026-12-05"
+    },
+    {
+      "id": "idf-absolute-path-no-ui-control",
+      "area": "ui",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "server/api.mjs",
+      "summary": "The ESP-IDF server takes an absolute folder path for build, image and cancel, with realpath-first refusals for anything that resolves outside the project, but nothing in the app can give it one: the folder picker and the Build button both assume Projects/. Measured on 2026-12-05: a project at /tmp/ext-proj, outside Projects/, built and read back by that path gives ext-proj-esp32s3-merged.bin at 219,872 bytes, three parts at 20,656 bootloader, 3,072 partition table and 154,336 app, identical to the same project read from inside Projects/. So the capability is server-side only, and a user whose project lives anywhere else has no way to reach it from the UI.",
+      "nextStep": "Add the control - let the folder picker choose any folder and send folderPath on build, image and cancel - or say in the UI that only Projects/ folders build. Until one of those lands, nothing may describe building outside Projects/ as working.",
       "added": "2026-12-05"
     }
   ]
