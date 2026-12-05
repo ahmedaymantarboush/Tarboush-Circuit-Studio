@@ -1894,6 +1894,17 @@
       "evidence": "src/__tests__/helpers/dumpDir.ts",
       "nextStep": "If the comparison ever needs to be exact, distinguish the two reasons realish() walks up: a path that does not exist yet is the normal case and the run creates it, so keep the ancestor walk for ENOENT; refuse only when a step of the walk failed for a reason other than ENOENT (EACCES, ELOOP, ENOTDIR), because that step is unknown rather than outside. Recorded so the next reader sees the known limit instead of rediscovering it.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "fw-mpy-bare-math-predicates-return-number",
+      "area": "firmware",
+      "summary": "The three bare predicates return 0 or 1 where MicroPython returns False or True, so print(isnan(0), isinf(0), isfinite(0)) prints 0 0 1 where MicroPython prints False False True. Only these three return a bool in real MicroPython: every other math name in the same switch, sqrt, pow, fabs, floor, ceil, sin, cos and their f variants, returns a float or an int, so this row claims nothing about them. The visible damage is print and str; comparisons still agree, because print(isnan(0) == False, isfinite(0) == True) prints True True, and 0 is falsy where False is. The cause is that the case clauses at 7749-7751 return the number themselves; BOOL_KEEPING at 9628 has no part in it, since its one use at 7072 decides whether bool arguments are mapped to 1 and 0 before a call, not what a call returns. Measured on an esp32-s3 board at 55b5639f; MicroPython values from the unix port of 1.30.0-preview, same core code path on esp32.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Return a real bool from these three names: the fix is the three case clauses at 7749-7751 returning true and false, and nothing downstream needs keeping, because print already renders a bool as True or False through the sites at 8004 and 2009. As its own change with its own gate. Scope it to isnan, isinf and isfinite: the other math names return numbers in MicroPython, so a blanket change to the switch would be wrong.",
+      "added": "2026-12-05"
     }
   ]
 }
