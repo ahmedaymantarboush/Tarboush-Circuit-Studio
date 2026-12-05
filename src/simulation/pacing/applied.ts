@@ -15,6 +15,12 @@ export interface PacingCounters {
   droppedMs: number;
 }
 
+/** Pin lag (queued plus in flight emulated ms) when a runner reports it; null otherwise. Not part of the counter triple. */
+export function readLagMs(c: unknown): number | null {
+  const v = typeof c === 'object' && c !== null ? (c as Record<string, unknown>).lagMs : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
 export interface PacingFrameSample {
   /** Simulated ms this board applied since the previous sample. */
   appliedMs: number;
@@ -68,15 +74,19 @@ export class AppliedClock {
    * Every board at once, summed. `baseline` is true when no board produced a delta this frame (first frame after
    * start, or every board just restarted), so the caller can show the ask for that one frame instead of a false 0.
    */
-  sampleBoards(boardIds: readonly string[], read: (boardId: string) => unknown): { appliedMs: number; requestedMs: number; droppedMs: number; measured: boolean; baseline: boolean } {
+  sampleBoards(boardIds: readonly string[], read: (boardId: string) => unknown): { appliedMs: number; requestedMs: number; droppedMs: number; measured: boolean; baseline: boolean; lagMs: number | null } {
+    let lagMs: number | null = null;
     let appliedMs = 0;
     let requestedMs = 0;
     let droppedMs = 0;
     let measured = false;
     let delta = false;
     for (const id of boardIds) {
-      const s = this.sample(id, read(id));
+      const raw = read(id);
+      const s = this.sample(id, raw);
       if (!s.measured) continue;
+      const lag = readLagMs(raw);
+      if (lag !== null) lagMs = Math.max(lagMs ?? 0, lag); // the toolbar speaks for the worst board
       measured = true;
       if (s.baseline) continue;
       delta = true;
@@ -84,7 +94,7 @@ export class AppliedClock {
       requestedMs += s.requestedMs;
       droppedMs += s.droppedMs;
     }
-    return { appliedMs, requestedMs, droppedMs, measured, baseline: measured && !delta };
+    return { appliedMs, requestedMs, droppedMs, measured, baseline: measured && !delta, lagMs };
   }
 
   reset(): void {

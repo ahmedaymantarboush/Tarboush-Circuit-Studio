@@ -10,6 +10,7 @@ import type { McuPinDriveState } from '../spiceSolver';
 import type { BoardRunner } from '../mcuEmulators';
 import type { BoardMonitor } from '../monitor';
 import { describeLatency } from './latency';
+import type { PacingSnapshot } from '../pacing/verdict';
 import type { WorkerMsgOut } from './workerCore';
 import { SERIAL_MAX_CHUNK, SERIAL_MAX_MESSAGES, SERIAL_SOURCES, UART_EDGES_PER_FRAME_MAX, PWM_EDGES_PER_FRAME_MAX } from './engineKinds';
 import type { UartPadEdge } from './uartPad';
@@ -421,13 +422,20 @@ export class AsyncEsp32Runner implements BoardRunner {
   /** The guest clock the engine's cycles are counted in, as the worker reported it (0 before it does). */
   guestClockHz(): number { return this.s.clockGuestHz; }
 
+  /**
+   * What the app measured this frame (target, applied rate, windowed dropped share), so the monitor panel judges the same
+   * numbers as the toolbar. Null clears it: the panel falls back to this runner's own counters, with no target to judge by.
+   */
+  setPacing(snapshot: PacingSnapshot | null): void { this.pacing = snapshot; }
+  private pacing: PacingSnapshot | null = null;
+
   /** Level 'modeled': a machine-code emulator of a generic model, not the real chip and not cycle-exact. */
   getMonitor(): BoardMonitor {
     return {
       engine: 'esp32sim worker (generic-model)', level: 'modeled',
       summary: [
         ['Engine', 'esp32sim (generic model)'],
-        ['Pin latency', describeLatency(this.stats(), { stopped: !!this.err || this.closed }).text],
+        ['Pin latency', describeLatency(this.stats(), { stopped: !!this.err || this.closed, pacing: this.pacing ?? undefined }).text],
         ['Simulated cycles', String(this.cycles)],
         ['Emulated ms', String(Math.round(this.s.emulatedMs))],
         ['Dropped ms', String(Math.round(this.s.droppedMs))],

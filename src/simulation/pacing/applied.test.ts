@@ -37,8 +37,19 @@ describe('AppliedClock', () => {
     const boards = { s3: { requestedMs: 50, emulatedMs: 40, droppedMs: 10 }, uno: null };
     expect(c.sampleBoards(['s3', 'uno'], (id) => boards[id as 's3'])).toMatchObject({ measured: true, baseline: true });
     boards.s3 = { requestedMs: 100, emulatedMs: 85, droppedMs: 15 };
-    expect(c.sampleBoards(['s3', 'uno'], (id) => boards[id as 's3'])).toEqual({ appliedMs: 45, requestedMs: 50, droppedMs: 5, measured: true, baseline: false });
+    expect(c.sampleBoards(['s3', 'uno'], (id) => boards[id as 's3'])).toEqual({ appliedMs: 45, requestedMs: 50, droppedMs: 5, measured: true, baseline: false, lagMs: null });
     expect(c.sampleBoards(['uno'], (id) => boards[id as 's3'])).toMatchObject({ measured: false, baseline: false });
+  });
+
+  it('reports the worst pin lag across boards, and null when no board reports one', () => {
+    const c = new AppliedClock();
+    const boards: Record<string, unknown> = {
+      a: { requestedMs: 10, emulatedMs: 10, droppedMs: 0, lagMs: 20 },
+      b: { requestedMs: 10, emulatedMs: 10, droppedMs: 0, lagMs: 70 },
+      c: { requestedMs: 10, emulatedMs: 10, droppedMs: 0, lagMs: Number.NaN },
+    };
+    expect(c.sampleBoards(['a', 'b', 'c'], (id) => boards[id]).lagMs).toBe(70);
+    expect(c.sampleBoards(['c'], (id) => boards[id]).lagMs).toBeNull();
   });
 
   it('reset forgets the baselines, so a rebuilt engine starts clean', () => {

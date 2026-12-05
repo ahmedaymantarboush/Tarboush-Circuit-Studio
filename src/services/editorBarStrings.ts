@@ -326,6 +326,7 @@ export const EBEN = {
   spRunningTarget: 'running {0} (target {1}, {2})',
   spLimit: 'machine limit',
   spAhead: 'ahead of target',
+  spLagging: 'running {0}, pins lagging',
   saveTo: 'Save to {0}',
   saveLinkedNone: 'Save to linked folder / repo',
 };
@@ -664,6 +665,7 @@ export const EBAR: Record<EBKey, string> = {
   spRunningTarget: 'شغّال بسرعة {0} (المطلوب {1}، {2})',
   spLimit: 'حد الجهاز',
   spAhead: 'أسرع من المطلوب',
+  spLagging: 'شغّال بسرعة {0}، بس الأطراف متأخرة',
   saveTo: 'احفظ في {0}',
   saveLinkedNone: 'احفظ في المجلد أو المشروع المربوط',
 };

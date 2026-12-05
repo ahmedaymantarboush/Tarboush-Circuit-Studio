@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { AsyncEsp32Runner, type WorkerPort } from '../esp32sim/asyncRunner';
 import { describeLatency } from '../esp32sim/latency';
 import type { WorkerMsgOut } from '../esp32sim/workerCore';
-import { SpeedMeter } from '../simSpeed';
+import { MAX_SPEED, SpeedMeter } from '../simSpeed';
 import { AppliedClock } from './applied';
 import { paceFrame } from './frame';
 import { FrameGovernor } from './governor';
+import { describePacing, type PacingSnapshot } from './verdict';
 
 // The defect this file pins: a worker-backed board that cannot keep up drops simulated time, the board runs slow,
 // and the speed readout used to say 1.00x anyway because it was fed the time the app ASKED for. On a host 25 percent
@@ -56,7 +57,7 @@ class SlowWorker implements WorkerPort {
 const FRAME_MS = 1000 / 60;
 
 /** Drives `seconds` of 60 fps frames exactly the way App.tsx does, and reports what each surface would show. */
-function drive(slowFactor: number, seconds = 10) {
+function drive(slowFactor: number, seconds = 10, speed = 1) {
   const clock = new VirtualClock();
   const port = new SlowWorker(clock, slowFactor);
   const runner = new AsyncEsp32Runner({ port, boardId: 's3', board: 'esp32s3', app: new Uint8Array([1]), outputPins: [2], inputPins: [3], readPinVoltage: () => 3.3, clock });
@@ -68,12 +69,14 @@ function drive(slowFactor: number, seconds = 10) {
     boardIds: ['s3'],
     readBoardPacing: () => runner.stats(),
   };
+  let last: PacingSnapshot | null = null;
   const frames = Math.round((seconds * 1000) / FRAME_MS);
   for (let i = 0; i < frames; i++) {
     // The same function App calls. Nothing about the meter call is re-implemented here: if App stops handing over
     // applied time, the only way this file still passes is if paceFrame itself is what changed, and frame.test.ts
     // and wiring.test.ts cover that side.
-    paceFrame({ ...parts, speed: 1, elapsedMs: FRAME_MS, step: (d) => runner.step(d), now: () => clock.t });
+    const f = paceFrame({ ...parts, speed, elapsedMs: FRAME_MS, step: (d) => runner.step(d), now: () => clock.t, publishPacing: (snap) => runner.setPacing(snap) });
+    last = f.pacing;
     clock.advance(FRAME_MS);
   }
   const st = runner.stats();
@@ -84,6 +87,9 @@ function drive(slowFactor: number, seconds = 10) {
     readout: meter.value(),
     requestedReadout: meter.requested(),
     panel: describeLatency(st),
+    // The two surfaces as the user sees them: the toolbar's short form, and the monitor row the runner itself renders.
+    toolbar: describePacing(last as unknown as PacingSnapshot).short,
+    monitorRow: runner.getMonitor().summary.find(([k]) => k === 'Pin latency')![1],
   };
 }
 
@@ -117,5 +123,45 @@ describe('the speed readout tells the truth about a board that cannot keep up', 
     expect(r.readout).toBeCloseTo(r.trueRate, 1);
     expect(r.requestedReadout).toBeCloseTo(1, 1);
     expect(r.panel.level).not.toBe('dropping');
+  });
+});
+
+// The sentences, in each state, from the same run. The numbers are a virtual clock's: they pin what the two surfaces
+// SAY about a given state, not how fast any real machine is (the one real measurement is a 1 vCPU field capture, 19 percent dropped).
+describe('toolbar and monitor panel say the same thing in every state', () => {
+  it('keeping up: the toolbar shows the rate and the panel does not claim a fault', () => {
+    const r = drive(0.8); // a host with headroom: the worker finishes each chunk inside the frame
+    expect(r.toolbar).toBe('running 1x');
+    expect(r.monitorRow).toContain('one solver step');
+    expect(r.monitorRow).not.toMatch(/falling behind/);
+  });
+
+  it('lagging: a host with exactly zero headroom keeps the clock but holds a standing queue, and both surfaces say the pins are late', () => {
+    const r = drive(1);
+    expect(r.toolbar).toBe('running 1x, pins lagging');
+    expect(r.monitorRow).toMatch(/^Pins are \d+ ms behind the circuit\. The clock is keeping up; the pins are late, not lost\.$/);
+  });
+
+  it('dropping: the toolbar names the machine limit and the panel quotes a percentage, from the same snapshot', () => {
+    const r = drive(1.25);
+    expect(r.toolbar).toMatch(/^running 0\.[78]x \(target 1x, machine limit\)$/);
+    expect(r.monitorRow).toMatch(/falling behind: \d+ percent of the time the engine asked for was dropped over the last couple of seconds, running at 0\.[78]x real time\./);
+  });
+
+  it('unlimited: a board running exactly 1.0x is not "dropping"; the panel says simulated time is not tied to the wall clock', () => {
+    const r = drive(1, 10, MAX_SPEED);
+    // The defect, reproduced: the runner's own counters at MAX_SPEED say almost everything the engine asked for was dropped.
+    expect(r.droppedShare).toBeGreaterThan(0.99);
+    expect(r.trueRate).toBeGreaterThan(0.95);
+    expect(r.trueRate).toBeLessThan(1.05);
+    expect(r.toolbar).toMatch(/^running (0\.9\d|1)x \(max\)$/);
+    expect(r.monitorRow).toMatch(/^Running flat out at (0\.9\d|1)x real time: simulated time is not tied to the wall clock/);
+    expect(r.monitorRow).not.toMatch(/dropped|falling behind/);
+  });
+
+  it('unlimited does not read as "keeping up" by definition: a slow host at max reports its low rate', () => {
+    const r = drive(2, 10, MAX_SPEED);
+    expect(r.toolbar).toMatch(/^running 0\.[45]x \(max\)$/);
+    expect(r.monitorRow).toMatch(/Running flat out at 0\.[45]x real time/);
   });
 });

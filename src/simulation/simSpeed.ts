@@ -61,16 +61,8 @@ export function formatSpeed(x: number): string {
   return `${Number(x.toPrecision(2))}x`;
 }
 
-/** `say` turns a message key into text so the UI can show it in its language; without it the English wording is used. */
-export type SpeedSay = (key: 'spPaused' | 'spStarting' | 'spRunning' | 'spRunningMax' | 'spRunningTarget' | 'spLimit' | 'spAhead', ...v: string[]) => string;
-const EN_SAY: SpeedSay = (k, ...v) => ({ spPaused: 'paused', spStarting: 'starting', spRunning: `running ${v[0]}`, spRunningMax: `running ${v[0]} (max)`, spRunningTarget: `running ${v[0]} (target ${v[1]}, ${v[2]})`, spLimit: 'machine limit', spAhead: 'ahead of target' })[k];
-export function describeSpeed(o: { running: boolean; target: number; achieved: number | null }, say: SpeedSay = EN_SAY): string {
-  if (!o.running) return say('spPaused');
-  if (o.achieved === null) return say('spStarting');
-  if (o.target === MAX_SPEED) return say('spRunningMax', formatSpeed(o.achieved));
-  if (Math.abs(o.achieved / o.target - 1) <= 0.1) return say('spRunning', formatSpeed(o.achieved));
-  return say('spRunningTarget', formatSpeed(o.achieved), formatSpeed(o.target), say(o.achieved < o.target ? 'spLimit' : 'spAhead'));
-}
+// describeSpeed lived here with its own 10 percent threshold. The toolbar's wording now comes from describePacing
+// (pacing/verdict.ts), the same state the monitor panel uses, so there is one rule and it is not in this file.
 
 export interface FrameResult {
   /** Simulated milliseconds actually advanced this frame. */

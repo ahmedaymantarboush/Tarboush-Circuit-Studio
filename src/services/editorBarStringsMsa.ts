@@ -338,6 +338,7 @@ export const EBMSA: Record<EBKey, string> = {
   spRunningTarget: 'يعمل بسرعة {0} (المطلوب {1}، {2})',
   spLimit: 'حدّ الجهاز',
   spAhead: 'أسرع من المطلوب',
+  spLagging: 'يعمل بسرعة {0}، لكن الأطراف متأخرة',
   saveTo: 'احفظ في {0}',
   saveLinkedNone: 'احفظ في المجلد أو المشروع المربوط',
 };

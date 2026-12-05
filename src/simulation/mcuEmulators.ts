@@ -77,6 +77,8 @@ export interface BoardRunner extends Partial<Monitorable> {
   /** Cumulative pacing counters for a worker-backed engine (requested, applied and dropped ms). Absent on a synchronous
       runner, which applies exactly what it is asked for. */
   stats?(): { requestedMs: number; emulatedMs: number; droppedMs: number };
+  /** The app's measured pacing for this frame, for a runner whose monitor panel quotes it. Null clears it. */
+  setPacing?(snapshot: import('./pacing/verdict').PacingSnapshot | null): void;
   /** Which engine runs this board: a kind for the UI to translate, and words (shown next to the emulation badge). */
   engineKind?: 'esp32sim' | 'interpreter' | 'generic-hex' | 'stopped';
   engineName?: string;
