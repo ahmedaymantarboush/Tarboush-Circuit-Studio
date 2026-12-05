@@ -4956,6 +4956,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (d !== undefined) this.mpyPwmDuty(pwm, d);
       return { v: pwm };
     }
+    if (this.languageMode === 'micropython' && callee.kind === 'member' && callee.prop === 'isclose' && callee.obj.kind === 'id' && callee.obj.name === 'math' && this.importedNames.has('math') && !this.functions.has('math')) {
+      const m = this.pureValue(callee.obj, scope);
+      if (m === 0 || m === undefined) return { v: this.mpyIsclose(argNodes, scope) };
+    }
     if (callee.kind === 'member') {
       const prop = callee.prop;
       if (prop === 'irq' || prop === 'init') {
@@ -8433,6 +8437,24 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (args.length === 2 && name === 'fmod') return dom(y === 0 || !Number.isFinite(x), x % y);
     if (args.length === 2 && name === 'copysign') return { ok: true, v: (y < 0 || Object.is(y, -0) ? -1 : 1) * Math.abs(x) };
     return { ok: false };
+  }
+
+  /** math.isclose(a, b, rel_tol=1e-9, abs_tol=0) as py/modmath.c has it: the tolerances are keyword-only, a negative one is ValueError("math domain error"), a == b is True, an infinite difference is False, otherwise True when the difference is within abs_tol or within rel_tol of either number. */
+  private mpyIsclose(argNodes: ExprNode[], scope: Map<string, any>): any {
+    const { pos, kw } = this.mpyArgs(argNodes, scope);
+    const isNum = (v: any): boolean => typeof v === 'number' || typeof v === 'boolean';
+    if (pos.length !== 2 || !pos.every(isNum) || Object.keys(kw).some((k) => k !== 'rel_tol' && k !== 'abs_tol') || !Object.values(kw).every(isNum)) {
+      return this.libcFail('math.isclose', 'this call form (other than two numbers and the rel_tol= and abs_tol= keywords) is not modelled; 0 was returned', 0);
+    }
+    const a = Number(pos[0]);
+    const b = Number(pos[1]);
+    const rel = kw.rel_tol === undefined ? 1e-9 : Number(kw.rel_tol);
+    const abs = kw.abs_tol === undefined ? 0 : Number(kw.abs_tol);
+    if (rel < 0 || abs < 0) return this.pyErr('ValueError', 'math domain error');
+    if (a === b) return true;
+    const d = Math.abs(a - b);
+    if (d === Infinity) return false;
+    return d <= abs || d <= Math.abs(rel * a) || d <= Math.abs(rel * b);
   }
 
   private reportUnsupported(name: string): void {

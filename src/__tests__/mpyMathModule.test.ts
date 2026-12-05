@@ -40,6 +40,6 @@ describe('math module calls', () => {
     expect(r).toEqual({ out: ['bad', 'True', 'bad'], notices: [] });
   });
   it('a name the module does not wire still reports', () => {
-    for (const n of ['hypot', 'isclose']) expect(run(`print(math.${n}(3, 4))`).notices.join(' ')).toContain(`math.${n}`);
+    for (const n of ['hypot', 'log2']) expect(run(`print(math.${n}(3, 4))`).notices.join(' ')).toContain(`math.${n}`);
   });
 });
