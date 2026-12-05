@@ -103,19 +103,22 @@ const scriptRepo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 let trackedCode = null;
 const isTrackedCode = (rel) => {
   if (trackedCode === null) {
-    try { trackedCode = new Set(execFileSync('git', ['ls-files', '-z', '--', 'src', 'scripts'], { cwd: scriptRepo, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean)); } catch { trackedCode = new Set(); }
+    try { trackedCode = new Set(execFileSync('git', ['ls-files', '-z'], { cwd: scriptRepo, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean)); } catch { trackedCode = new Set(); }
   }
   return trackedCode.has(rel);
 };
 // The check is an existence check on a name, not proof: it does not pin content, a commit or a hash, so it guards against honest
 // mistakes (a typo, a deleted note) and nothing more. A spelled-out path is normalised first so "./docs/x" cannot dodge the docs/ rule,
 // and absolute paths, "..", and drive letters are refused so evidence cannot point outside the tree. Known edge: "." and "src/" pass in the
-// real tree, but a directory under src/ or scripts/ fails in a copy because ls-files lists files only. Rows cite files today.
+// real tree, but a directory fails in a copy because ls-files lists files only. Rows cite files today.
 const evidenceExists = (raw) => {
   const rel = path.posix.normalize(String(raw).replace(/\\/g, '/'));
   if (path.posix.isAbsolute(rel) || rel === '..' || rel.startsWith('../') || /^[A-Za-z]:/.test(rel)) return false;
   if (fs.existsSync(path.join(root, rel))) return true;
-  return root !== scriptRepo && /^(src|scripts)\//.test(rel) && isTrackedCode(rel) && fs.existsSync(path.join(scriptRepo, rel));
+  // Any tracked path the copy does not hold is looked up in the real repo, except docs/: the ledgers and docs the tests mutate
+  // stay resolved only against the copy, so a test that deletes a docs file still sees it missing. The repo's own tracked file
+  // list is the allowlist, so an untracked or machine-local path is still refused and a path that exists nowhere still fails.
+  return root !== scriptRepo && !/^docs\//.test(rel) && isTrackedCode(rel) && fs.existsSync(path.join(scriptRepo, rel));
 };
 for (const m of validateKnownGaps(gaps, { exists: evidenceExists })) err(m);
 

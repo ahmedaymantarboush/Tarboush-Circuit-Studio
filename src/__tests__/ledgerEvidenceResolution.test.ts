@@ -32,6 +32,15 @@ describe('known-gaps evidence resolves the same in a fixture copy as in the repo
   it('a path under scripts/ that exists in the real repo is accepted too', () => {
     expect(withEvidence('scripts/xtensa-blink.mjs').status).toBe(0);
   });
+  it('a path under server/ that the copy does not hold is accepted, and one that exists nowhere is not', () => {
+    const rel = 'server/idfBuild.mjs';
+    expect(fs.existsSync(path.join(realRoot, rel))).toBe(true);
+    expect(fs.existsSync(path.join(copiedRoot(), rel))).toBe(false); // the copy holds no server/
+    expect(withEvidence(rel).status).toBe(0);
+    const r = withEvidence('server/does/not/exist.mjs');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/evidence path "server\/does\/not\/exist\.mjs" does not exist/);
+  });
   it('a code path that exists nowhere is still rejected', () => {
     const r = withEvidence('src/does/not/exist.ts');
     expect(r.status).toBe(1);
