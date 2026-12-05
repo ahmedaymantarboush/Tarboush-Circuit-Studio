@@ -53,6 +53,9 @@ const SILENT: Record<string, string> = {
   module_dunder: 'print(__name__)',
   // a star import binds names this converter cannot know, so the notice stays off rather than guess
   star_import: 'from machine import *\nprint(whatever)',
+  // a lifted inner def is called through a local name, and the emitted call carries the return type (void) as its callee: neither
+  // may be reported as an undefined name
+  inner_def_used_as_a_value: 'def f():\n    def g():\n        return 1\n    k = g\n    return k()\nprint(f())',
   // assigned at module level, read inside a function that runs after the assignment: python is fine
   function_after_assign: 'LIMIT = 4\ndef f():\n    print(LIMIT)\nf()',
 };

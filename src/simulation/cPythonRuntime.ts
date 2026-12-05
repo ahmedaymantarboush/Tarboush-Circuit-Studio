@@ -5830,7 +5830,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.scopeHasVar(name, scope) || this.functions.has(name)) return false;
     if (PY_BUILTIN_NAMES.has(name) || PY_EXC_PARENT[name] !== undefined) return false;
     if (this.starImport || this.importedNames.has(name)) return false;
-    return /^[A-Za-z_]\w*$/.test(name) && !PY_NOT_A_NAME.has(name);
+    // A C type keyword is not a name a program can write in MicroPython: the lifted inner-def code synthesises calls whose
+    // callee is the return type (void), and those must stay silent.
+    return /^[A-Za-z_]\w*$/.test(name) && !PY_NOT_A_NAME.has(name) && !C_TYPE_KEYWORDS.has(name);
   }
 
   private lookupVar(name: string, scope: Map<string, any>, report = false): any {
