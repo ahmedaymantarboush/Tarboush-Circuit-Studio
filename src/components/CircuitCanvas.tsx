@@ -1,6 +1,6 @@
 import { DARK_INK, DARK_INK_MUTED, isLightBody, partCardInk } from '../canvas/boardInk';
 import { probeReading } from '../simulation/probeReading';
-import { BB_HALF_KIND, BB_PITCH, canonicalBreadboardWires } from '../parts/breadboardStrips';
+import { BB_PITCH, canonicalBreadboardWires, isBreadboardKind } from '../parts/breadboardStrips';
 import { BreadboardArt } from './BreadboardArt';
 import { BoardOverlapNotice } from './BoardOverlapNotice';
 import { boardWidthOverlaps } from './boardOverlap';
@@ -749,7 +749,7 @@ export const CircuitCanvas: React.FC<Props> = ({
         }}
       >
         {/* Breadboard bodies: under the wires, so a wire on the board is drawn on it and can be selected; the pins are on the parts layer above the wires */}
-        {project.components.filter((c) => c.kind === BB_HALF_KIND).map((comp) => {
+        {project.components.filter((c) => isBreadboardKind(c.kind)).map((comp) => {
           const def = resolveCompDef(comp, getComponentDefinition(comp.kind, customComponents));
           return (
             <div
@@ -758,7 +758,7 @@ export const CircuitCanvas: React.FC<Props> = ({
               onDoubleClick={(e) => { e.stopPropagation(); onOpenComponentProps?.(comp.id); }}
               onPointerDown={(e) => beginPartDrag(e, 'comp', comp.id, comp.x, comp.y)}
             >
-              <BreadboardArt width={def.width} height={def.height} selected={selectedNodeId === comp.id} />
+              <BreadboardArt kind={comp.kind} width={def.width} height={def.height} selected={selectedNodeId === comp.id} />
             </div>
           );
         })}
@@ -1057,7 +1057,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                 width: def.width,
                 height: def.height,
                 transform: comp.rotation ? `rotate(${comp.rotation}deg)` : undefined,
-                pointerEvents: comp.kind === BB_HALF_KIND ? 'none' : 'auto', // a breadboard's body is on the layer under the wires; only its pins take clicks here
+                pointerEvents: isBreadboardKind(comp.kind) ? 'none' : 'auto', // a breadboard's body is on the layer under the wires; only its pins take clicks here
                 cursor: 'grab',
               }}
               onDoubleClick={(e) => {
@@ -1071,7 +1071,7 @@ export const CircuitCanvas: React.FC<Props> = ({
 
               {/* Component Pins. A breadboard's strips are 12 px apart, so its hit boxes are 12 px, not 18: boxes of 18 would overlap and a click next to a strip would pick its neighbour. */}
               {def.pins.map((pin) => {
-                const pinHit = comp.kind === BB_HALF_KIND ? BB_PITCH : 18;
+                const pinHit = isBreadboardKind(comp.kind) ? BB_PITCH : 18;
                 const pos = getPinLocalXY(def.width, def.height, pin);
                 const v = telemetry.nodeVoltages[`${comp.id}:${pin.id}`] ?? 0;
                 const worldPt = getPinWorldXY(comp.x, comp.y, def.width, def.height, pin, comp.rotation ?? 0);
@@ -1228,7 +1228,7 @@ function renderComponentVisual(
   onUpdateProp: (compId: string, key: string, value: any) => void,
   symbolStyle: SymbolStyle = 'realistic'
 ) {
-  if (comp.kind === BB_HALF_KIND) return null; // drawn on its own layer under the wires (see 'Breadboard bodies')
+  if (isBreadboardKind(comp.kind)) return null; // drawn on its own layer under the wires (see 'Breadboard bodies')
   const sdkArt = renderSdkArt({ style: symbolStyle, comp, def, props, state, selected: isSel });
   if (sdkArt) return sdkArt;
   if (symbolStyle === 'schematic') {

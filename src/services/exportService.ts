@@ -1,5 +1,5 @@
 import { validInternalLinks } from '../catalog/internalLinks';
-import { BB_HALF_KIND, BB_LEGACY_ALIAS, canonicalBreadboardProject } from '../parts/breadboardStrips';
+import { BB_HALF_KIND, BB_LEGACY_ALIAS, BB_MINI_KIND, BB_MINI_LEGACY_ALIAS, canonicalBreadboardProject } from '../parts/breadboardStrips';
 import type {
   BoardDefinition,
   CircuitTelemetry,
@@ -120,6 +120,20 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
         const was = end.pinId;
         end.pinId = BB_LEGACY_ALIAS[was];
         diagnostics.push(`Wire "${w.id}" was on pin ${was} of the half breadboard "${end.nodeId}"; it is now on strip ${end.pinId} (position ${Number(was.slice(4))}, rows a to e), the strip it meant.`);
+      }
+    }
+  }
+
+  // The mini breadboard used to expose 4 of its 17 columns (COL_1, 5, 10, 15), one pin per whole column. Every strip is a pin now. A wire on COL_n goes to
+  // the upper strip of column n, so every old net stays what it was; the lower strip of the column is separate now, as on the real board.
+  const miniIds = new Set(project.components.filter((c: any) => c?.kind === BB_MINI_KIND).map((c: any) => c.id));
+  for (const w of project.wires as any[]) {
+    for (const end of [w?.from, w?.to]) {
+      if (end && miniIds.has(end.nodeId) && Object.prototype.hasOwnProperty.call(BB_MINI_LEGACY_ALIAS, end.pinId)) {
+        const was = end.pinId;
+        end.pinId = BB_MINI_LEGACY_ALIAS[was];
+        const col = Number(was.slice(4));
+        diagnostics.push(`Wire "${w.id}" was on pin ${was} of the mini breadboard "${end.nodeId}"; it is now on strip ${end.pinId} (column ${col}, upper strip, rows a to e). The column used to be one pin. The real board splits it at the centre notch, so the lower strip C${String(col).padStart(2, '0')}_FJ is a separate net now, and nothing is connected to it unless you wire it.`);
       }
     }
   }

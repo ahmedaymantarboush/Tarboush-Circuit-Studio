@@ -1,4 +1,4 @@
-// Half (BB-400) and mini (BB-170) breadboards: `ideal` cards. Each pin is one connected strip (a rail, or a whole column of 5 holes); a strip is a perfect conductor, the contact resistance and 2 to 25 pF per contact of the sheets are not modelled. The four rails of the half board are four separate strips (Jameco BB400 sheet).
+// Half (BB-400) and mini (BB-170) breadboards: `ideal` cards. Each pin is one connected strip (a rail, or a 5-hole strip); a strip is a perfect conductor, the contact resistance and 2 to 25 pF per contact of the sheets are not modelled. The four rails of the half board are four separate strips (Jameco BB400 sheet).
 import { describe, expect, it } from 'vitest';
 import { COMPONENT_CATALOG } from '../catalog/componentCatalog';
 import { partCoverage } from '../catalog/partCoverage';
@@ -24,9 +24,11 @@ describe('pins, specs and classification', () => {
   it('the half board description does not claim that the top and bottom rails are joined (the sheet has four separate rails)', () => {
     expect(part('breadboard-half').description ?? (part('breadboard-half') as any).desc).not.toMatch(/joined/i);
   });
-  it('mini board: 4 sample column pins, no rails; Jameco BB170 sheet, 36 V 2 A', () => {
+  it('mini board: all 34 strips as pins (17 columns x 2), no rails; Jameco BB170 sheet, 36 V 2 A (every id is in breadboardMini.test.ts)', () => {
     const p = part('breadboard-mini');
-    expect(p.pins.map((x) => x.id)).toEqual(['COL_1', 'COL_5', 'COL_10', 'COL_15']);
+    expect(p.pins).toHaveLength(34);
+    expect(p.pins[0].id).toBe('C01_AE');
+    expect(p.pins[33].id).toBe('C17_FJ');
     expect(p.specs).toMatchObject({ Points: '170', Pitch: '2.54 mm', Rating: '36 V, 2 A' });
     expect(JSON.stringify(p)).toContain('jameco.com/Jameco/Products/ProdDS/2890287.pdf');
   });
@@ -58,8 +60,14 @@ describe('breadboard-half strips', () => {
 });
 
 describe('breadboard-mini strips', () => {
-  it('a column is one net (5 V through), two columns are separate', () => {
+  it('a strip is one net (5 V through), two strips are separate, and the two strips of one column are separate too', () => {
+    expect(near(via('breadboard-mini', 'C05_AE', 'C05_AE')['r:A'], 5, 0.001)).toBe(true);
+    expect(via('breadboard-mini', 'C01_AE', 'C05_AE')['r:A']).toBeLessThan(0.1);
+    expect(via('breadboard-mini', 'C05_AE', 'C05_FJ')['r:A']).toBeLessThan(0.1);
+  });
+  it('an old column id still works: COL_5 is the upper strip of column 5 (every old id is in breadboardMini.test.ts)', () => {
     expect(near(via('breadboard-mini', 'COL_5', 'COL_5')['r:A'], 5, 0.001)).toBe(true);
+    expect(near(via('breadboard-mini', 'COL_5', 'C05_AE')['r:A'], 5, 0.001)).toBe(true);
     expect(via('breadboard-mini', 'COL_1', 'COL_5')['r:A']).toBeLessThan(0.1);
   });
 });

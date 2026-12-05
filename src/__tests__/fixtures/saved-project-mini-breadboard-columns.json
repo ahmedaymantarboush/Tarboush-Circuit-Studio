@@ -1,0 +1,175 @@
+{
+  "format": "tarboush-project",
+  "version": 1,
+  "exportedAt": "2026-11-20T10:00:00.000Z",
+  "name": "mini breadboard, saved before the strips",
+  "boards": [],
+  "fileGroups": {},
+  "activeBoardId": "",
+  "components": [
+    {
+      "id": "gnd",
+      "kind": "power-gnd",
+      "x": 40,
+      "y": 260
+    },
+    {
+      "id": "v5",
+      "kind": "power-5v",
+      "x": 40,
+      "y": 40,
+      "props": {
+        "voltage": 5
+      }
+    },
+    {
+      "id": "mini",
+      "kind": "breadboard-mini",
+      "x": 200,
+      "y": 120
+    },
+    {
+      "id": "r1",
+      "kind": "resistor",
+      "x": 120,
+      "y": 40,
+      "props": {
+        "resistance": 1000
+      }
+    },
+    {
+      "id": "r2",
+      "kind": "resistor",
+      "x": 220,
+      "y": 40,
+      "props": {
+        "resistance": 2000
+      }
+    },
+    {
+      "id": "r3",
+      "kind": "resistor",
+      "x": 320,
+      "y": 40,
+      "props": {
+        "resistance": 1000
+      }
+    },
+    {
+      "id": "r4",
+      "kind": "resistor",
+      "x": 420,
+      "y": 40,
+      "props": {
+        "resistance": 4000
+      }
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "from": {
+        "nodeId": "v5",
+        "pinId": "OUT"
+      },
+      "to": {
+        "nodeId": "mini",
+        "pinId": "COL_1"
+      },
+      "waypoints": [
+        {
+          "x": 150,
+          "y": 110
+        }
+      ]
+    },
+    {
+      "id": "w2",
+      "from": {
+        "nodeId": "mini",
+        "pinId": "COL_1"
+      },
+      "to": {
+        "nodeId": "r1",
+        "pinId": "A"
+      }
+    },
+    {
+      "id": "w3",
+      "from": {
+        "nodeId": "r1",
+        "pinId": "B"
+      },
+      "to": {
+        "nodeId": "mini",
+        "pinId": "COL_5"
+      }
+    },
+    {
+      "id": "w4",
+      "from": {
+        "nodeId": "mini",
+        "pinId": "COL_5"
+      },
+      "to": {
+        "nodeId": "r2",
+        "pinId": "A"
+      }
+    },
+    {
+      "id": "w5",
+      "from": {
+        "nodeId": "r2",
+        "pinId": "B"
+      },
+      "to": {
+        "nodeId": "mini",
+        "pinId": "COL_10"
+      }
+    },
+    {
+      "id": "w6",
+      "from": {
+        "nodeId": "mini",
+        "pinId": "COL_10"
+      },
+      "to": {
+        "nodeId": "r3",
+        "pinId": "A"
+      }
+    },
+    {
+      "id": "w7",
+      "from": {
+        "nodeId": "r3",
+        "pinId": "B"
+      },
+      "to": {
+        "nodeId": "mini",
+        "pinId": "COL_15"
+      }
+    },
+    {
+      "id": "w8",
+      "from": {
+        "nodeId": "mini",
+        "pinId": "COL_15"
+      },
+      "to": {
+        "nodeId": "r4",
+        "pinId": "A"
+      }
+    },
+    {
+      "id": "w9",
+      "from": {
+        "nodeId": "r4",
+        "pinId": "B"
+      },
+      "to": {
+        "nodeId": "gnd",
+        "pinId": "GND"
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@ import type {
 } from '../types/circuit';
 import { ADDED_PARTS } from './addedParts';
 import { registeredPartDefinitions } from '../parts/catalogAdapter';
-import { BB_H, BB_W, breadboardHalfPins } from '../parts/breadboardStrips';
+import { BB_H, BB_MINI_H, BB_MINI_W, BB_W, breadboardHalfPins, breadboardMiniPins } from '../parts/breadboardStrips';
 
 function twoPin(aLabel = 'A', bLabel = 'B', aType: PinType = 'passive', bType: PinType = 'passive'): PinDef[] {
   return [
@@ -1472,17 +1472,12 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     'Mini Breadboard (170 Tie-Points)',
     'BB-170',
     'Prototyping & Instruments',
-    'Compact 170-point breadboard: 17 columns, each split by the centre notch into two 5-hole strips, no power rails. Each pin is one strip; only 4 are exposed.',
+    'Compact 170-point breadboard: 17 columns, each split by the centre notch into two 5-hole strips, no power rails. Each pin is one strip: all 34 are exposed.',
     'breadboard',
-    210,
-    102,
+    BB_MINI_W,
+    BB_MINI_H,
     '#e2e8f0',
-    [
-      { id: 'COL_1', label: 'C1', side: 'top', offset: 34, type: 'passive' },
-      { id: 'COL_5', label: 'C5', side: 'top', offset: 84, type: 'passive' },
-      { id: 'COL_10', label: 'C10', side: 'top', offset: 134, type: 'passive' },
-      { id: 'COL_15', label: 'C15', side: 'top', offset: 176, type: 'passive' },
-    ],
+    breadboardMiniPins(),
     'breadboard',
     'https://www.jameco.com/Jameco/Products/ProdDS/2890287.pdf',
     { Points: '170', Pitch: '2.54 mm', Rating: '36 V, 2 A' },
