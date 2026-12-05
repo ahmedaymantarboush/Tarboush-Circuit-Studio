@@ -23,16 +23,12 @@ const sampleButtons = (host: HTMLElement) => [...host.querySelectorAll('button')
 const refusals = (host: HTMLElement) => [...host.querySelectorAll('[data-testid="sample-refusal"]')].map((e) => e.textContent ?? '');
 
 describe('a sample is offered only where it runs', () => {
-  it('the ESP32-S3 is not offered the merged image while the board validator refuses it, and the reason is text in the panel', () => {
+  it('the ESP32-S3 is offered the merged image, and nothing is listed that the board would refuse', () => {
     const { host, def } = render('esp32-s3');
     expect(def.family).toBe('esp-xtensa');
-    expect(sampleButtons(host).some((t) => t.includes('GPIO2 Blink'))).toBe(false);
-    expect(host.querySelector('[data-testid="no-sample-for-board"]')).not.toBeNull();
-    const r = refusals(host);
-    expect(r.length).toBe(1);
-    expect(r[0]).toContain('ESP32-S3 GPIO2 Blink (.bin, merged flash image)');
-    expect(r[0]).toContain('full partition padding is required');
-    for (const el of host.querySelectorAll('[title]')) expect(el.getAttribute('title') ?? '').not.toContain('not ESP32 flash images');
+    expect(sampleButtons(host).some((t) => t.includes('ESP32-S3 GPIO2 Blink (.bin, merged flash image)'))).toBe(true);
+    expect(refusals(host).length).toBe(0);
+    expect(host.querySelector('[data-testid="no-sample-for-board"]')).toBeNull();
   });
 
   it('the classic ESP32 is told in the panel that it needs a merged image, not offered a .hex', () => {
@@ -96,11 +92,7 @@ describe('the shipped ESP images are the ones that were built', () => {
     expect(bytes[0x10000]).toBe(0xe9);
     expect((bytes[0x10004] | (bytes[0x10005] << 8) | (bytes[0x10006] << 16) | (bytes[0x10007] << 24)) >>> 0).toBe(0x40370008);
     const info = parseRawBinary(bytes, s3.fileName).info;
-    // The real image is shipped, and the board's own validator is what decides whether it is offered. Today it refuses it
-    // for the file not being padded out to the end of the factory partition; when that rule or the image changes, the
-    // sample starts being offered without any change here.
-    const v = validateEsp32Image(info, getBoardDefinition('esp32-s3', [], undefined));
-    expect(v.ok ? null : v.reason).toContain('full partition padding is required');
+    expect(validateEsp32Image(info, getBoardDefinition('esp32-s3', [], undefined)).ok).toBe(true);
   });
 
   it('the old .hex sample is still a .hex, so nothing pretends it is an ESP image', () => {

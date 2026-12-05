@@ -4,7 +4,8 @@
 // strongest statement; never "compatible" or "valid firmware".
 // Profile: explicit default layout only. Bootloader at the kind's offset, partition table at 0x8000 in one 4 KiB sector (so
 // the bootloader area and the table occupy 0..0x9000), apps from the table. The file is flash offset 0 onward and must carry
-// FULL partition padding for the factory/ota_0 app (the whole partition is inside the file). Other layouts are refused.
+// the app image complete; it need not be padded out to the end of the app's partition, because esptool's merge_bin stops
+// after the app and an unflashed partition tail is not damage. Other layouts are refused.
 import type { KindTuple } from './engineKinds';
 
 export const TABLE_OFFSET = 0x8000;
@@ -93,9 +94,17 @@ export function validateMergedImage(b: Uint8Array, t: KindTuple): MergedCheck {
     const required0 = p.subtype === 0x00 || p.subtype === 0x10;
     const end = p.offset + p.size;
     if (required0) {
-      if (end > b.length) return no(`app partition "${p.name}" is not entirely inside the file: full partition padding is required`);
+      // The file must carry the app IMAGE complete, and it need not carry the rest of the partition. esptool's merge_bin
+      // stops after the app: a partition's tail that holds nothing is simply never flashed, and the flash keeps whatever
+      // was there. What proves the app is complete is the walk below - it refuses a segment, checksum or hash that runs
+      // past the end of the file, which is the damage this clause used to be standing in front of (with the wrong words).
       const w = walkImage(b, p.offset, t.chipId, end);
-      if ('error' in w) return no(`app "${p.name}" ${w.error}`);
+      if ('error' in w) {
+        const cut = end > b.length
+          ? ` (the app image is cut short: the file ends at 0x${b.length.toString(16)}, before the end of "${p.name}" at 0x${end.toString(16)}; leaving out the rest of the partition is fine, cutting the image is not)`
+          : '';
+        return no(`app "${p.name}" ${w.error}${cut}`);
+      }
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'checked' }); required++;
     } else if (p.offset >= b.length) {
       apps.push({ offset: p.offset, size: p.size, subtype: p.subtype, state: 'absent' });
