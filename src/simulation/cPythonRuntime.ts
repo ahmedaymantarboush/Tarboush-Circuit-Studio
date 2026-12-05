@@ -2346,7 +2346,6 @@ function rewriteSlices(line: string, floatNames: Set<string> = new Set()): strin
           break;
         }
         j = p;
-        j = p;
         break;
       }
       if (j > 0 && (res[j - 1] === ')' || res[j - 1] === ']')) {
@@ -3068,14 +3067,23 @@ function transpileMicroPythonToCLike(src: string): string {
       // comes first: b"abc" is masked to the identifier b followed by a placeholder, and matching the bare b as the operand
       // is what made `b"ab" in b"abc"` read 0 while the same form with a name on the right worked
       const A = '(?:(?:[bBrRuU]{1,2})?\\u0001\\d+\\u0001|[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*|-?\\d+(?:\\.\\d+)?)';
-      const Bx = '(?:(?:[bBrRuU]{1,2})?\\u0001\\d+\\u0001|[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*(?![\\w.]|\\s*\\(|\\u0001)|\\[[^\\[\\]]*\\])';
+      // a text literal that a method is called on is not the operand either: f"abc" becomes "abc".format() before this stage, and
+      // taking the literal as the operand left the .format() call applied to the true/false value, which printed 0 with no notice
+      const Bx = '(?:(?:[bBrRuU]{1,2})?\\u0001\\d+\\u0001(?![\\w.]|\\s*[.(\\[])|[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*(?![\\w.]|\\s*\\(|\\u0001)|\\[[^\\[\\]]*\\])';
       const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')', 'g');
       if (!unterminatedString(trimmed)) {
         const afterM = pyRewriteInLeft(masked.replace(re, (m0, a, n, b, off: number) => { const pre = masked.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : `${n ? '!' : ''}__in(${a}, ${b})`; }), new RegExp('^\\s*' + Bx));
         inSrc = afterM.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
         // an `in` the rewrite could not take (a tuple, dict, slice, nested list or computed right operand, or a second `in` of a chain) would evaluate as something else: say so
         const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, ' '); // a chain of in links is computed by the chain stage
-        if (!/(?<![\w.])for\s/.test(afterM) && /(?<![\w.])in(?![\w.])/.test(leftover)) emit('__note("an in test with this operand form (a call, a tuple, a dict, a slice, a nested list, a chain or a computed value) is not modelled; its value is wrong");');
+        if (!/(?<![\w.])for\s/.test(afterM) && /(?<![\w.])in(?![\w.])/.test(leftover)) {
+          // name the shape when the right operand is a call on a literal: an f-string is expanded to "...".format() before this stage,
+          // and the generic wording below would leave the reader looking for a tuple or a chain
+          const fmtRhs = /(?<![\w.])in\s+(?:[bBrRuU]{1,2})?\u0001\d+\u0001\s*\.\s*format\s*\(/.test(leftover);
+          emit(fmtRhs
+            ? '__note("a .format() call as the right operand of in is not modelled (an f-string is expanded to one before this stage); its value is wrong");'
+            : '__note("an in test with this operand form (a call, a tuple, a dict, a slice, a nested list, a chain or a computed value) is not modelled; its value is wrong");');
+        }
       }
     }
     // x = A if C else B  /  return A if C else B  ->  the conditional operator; any other use of a conditional expression is named
