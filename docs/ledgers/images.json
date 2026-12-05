@@ -485,6 +485,28 @@
       "usedBy": "App icons, favicon, desktop build icons, social card",
       "addedBy": "Frontend UX agent",
       "notes": "Original, no third-party art or fonts. Replaces the old orange chip logo."
+    },
+    {
+      "kind": "generated",
+      "licence": "proprietary-own",
+      "status": "cleared",
+      "usedBy": "docs/ledgers/known-gaps.json idf-build-no-progress: the frozen build dialog",
+      "addedBy": "Integration agent, from the ESP-IDF author's run on 2026-12-05",
+      "source": "Screenshot of this app's own Build with your ESP-IDF dialog, taken by the ESP-IDF author during a real cold build at develop 6602b147; no third-party content in frame",
+      "path": "docs/images/idf-build-modal-at-8s.png",
+      "sha256": "f7175c9d177b2a11f79175b5384c7b1fbec60cc0bcddabccc2885e647d5f4d69",
+      "notes": "The dialog eight seconds into a cold build: one line, no progress, no elapsed time, no log. The two files are byte identical, which is the finding."
+    },
+    {
+      "kind": "generated",
+      "licence": "proprietary-own",
+      "status": "cleared",
+      "usedBy": "docs/ledgers/known-gaps.json idf-build-no-progress: the frozen build dialog",
+      "addedBy": "Integration agent, from the ESP-IDF author's run on 2026-12-05",
+      "source": "Screenshot of this app's own Build with your ESP-IDF dialog, taken by the ESP-IDF author during a real cold build at develop 6602b147; no third-party content in frame",
+      "path": "docs/images/idf-build-modal-at-48s.png",
+      "sha256": "f7175c9d177b2a11f79175b5384c7b1fbec60cc0bcddabccc2885e647d5f4d69",
+      "notes": "The dialog forty seconds later, while the same build was still running: one line, no progress, no elapsed time, no log. The two files are byte identical, which is the finding."
     }
   ]
 }
