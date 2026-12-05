@@ -8419,7 +8419,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
-  /** math.<name>(...) in MicroPython, wired from py/modmath.c (master, read 2026-12-05; the v1.30.0-preview tag itself was not read). A one- or two-number function raises ValueError("math domain error") when the result is NaN from non-NaN input or infinite from finite input, as math_generic_1 and math_generic_2 do. Only names that take plain numbers are wired; anything else reports ok:false so the existing notice stays. floor, ceil and trunc of inf or NaN are left unwired: the board raises an int-conversion error there, whose type and text were not checked. */
+  /** math.<name>(...) in MicroPython, wired from py/modmath.c (master, read 2026-12-05; the v1.30.0-preview tag itself was not read). A one- or two-number function raises ValueError("math domain error") when the result is NaN from non-NaN input or infinite from finite input, as math_generic_1 and math_generic_2 do. Only names that take plain numbers are wired; anything else reports ok:false so the existing notice stays. floor, ceil and trunc of inf or NaN raise the int-conversion errors of py/objint.c; degrees and radians have no check on the board (they multiply and return, so degrees(1e308) is inf). */
   private mpyMathCall(name: string, args: any[]): { ok: boolean; v?: any } {
     if (!args.every((a) => typeof a === 'number' || typeof a === 'boolean')) return { ok: false };
     const x = args.length > 0 ? Number(args[0]) : NaN;
@@ -8429,10 +8429,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const g2 = (f: (a: number, b: number) => number): { ok: boolean; v?: any } => { const r = f(x, y); return (Number.isNaN(r) && !Number.isNaN(x) && !Number.isNaN(y)) || (Math.abs(r) === Infinity && Math.abs(x) !== Infinity && Math.abs(y) !== Infinity) ? bad() : { ok: true, v: r }; };
     const one: Record<string, (a: number) => number> = {
       sqrt: Math.sqrt, exp: Math.exp, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, fabs: Math.abs,
-      degrees: (a) => a * (180 / Math.PI), radians: (a) => a * (Math.PI / 180),
     };
+    if (args.length === 1 && (name === 'degrees' || name === 'radians')) return { ok: true, v: name === 'degrees' ? x * (180 / Math.PI) : x * (Math.PI / 180) };
     if (args.length === 1 && one[name]) return g1(one[name]);
-    if (args.length === 1 && ['floor', 'ceil', 'trunc'].includes(name)) return Number.isFinite(x) ? { ok: true, v: Math[name as 'floor' | 'ceil' | 'trunc'](x) } : { ok: false };
+    if (args.length === 1 && ['floor', 'ceil', 'trunc'].includes(name)) return Number.isFinite(x) ? { ok: true, v: Math[name as 'floor' | 'ceil' | 'trunc'](x) } : { ok: true, v: Number.isNaN(x) ? this.pyErr('ValueError', "can't convert NaN to int") : this.pyErr('OverflowError', "can't convert inf to int") }; // mp_obj_new_int_from_float in py/objint.c
     if (args.length === 1 && name === 'isnan') return { ok: true, v: Number.isNaN(x) };
     if (args.length === 1 && name === 'isinf') return { ok: true, v: x === Infinity || x === -Infinity };
     if (args.length === 1 && name === 'isfinite') return { ok: true, v: Number.isFinite(x) };

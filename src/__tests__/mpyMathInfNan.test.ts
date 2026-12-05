@@ -35,4 +35,25 @@ describe('math.inf and math.nan', () => {
     const r = run('print(math.sin(math.inf))\nprint("after")');
     expect(r.out).toEqual(['Traceback (most recent call last):', 'ValueError: math domain error']);
   });
+  // floor, ceil and trunc go through mp_obj_new_int_from_float (py/objint.c, master read 2026-12-05): inf is OverflowError "can't convert inf to int" for either sign,
+  // NaN is ValueError "can't convert NaN to int". Observed in the simulator's output below; the texts are from that source, not from python3 (CPython's wording differs).
+  const stops = (expr: string, name: string, msg: string): void => {
+    it(`${expr} stops with ${name}: ${msg}`, () => {
+      const r = run(`print('before')\nprint(${expr})\nprint('after')`);
+      expect(r.out).toEqual(['before', 'Traceback (most recent call last):', `${name}: ${msg}`]);
+      expect(r.notices).toEqual([`app_main stopped: uncaught ${name}: ${msg} No except block took this exception, so the program stops here, as MicroPython does.`]);
+    });
+  };
+  for (const fn of ['floor', 'ceil', 'trunc']) {
+    stops(`math.${fn}(math.inf)`, 'OverflowError', "can't convert inf to int");
+    stops(`math.${fn}(-math.inf)`, 'OverflowError', "can't convert inf to int");
+    stops(`math.${fn}(math.nan)`, 'ValueError', "can't convert NaN to int");
+  }
+  it('except OverflowError and except ValueError take them', () => {
+    const r = run("try:\n    print(math.floor(math.inf))\nexcept OverflowError:\n    print('ovf')\ntry:\n    print(math.trunc(math.nan))\nexcept ValueError:\n    print('val')");
+    expect(r.out).toEqual(['ovf', 'val']);
+  });
+  it('degrees and radians have no domain check: an overflow is inf, not an error', () => {
+    expect(run('print(math.isinf(math.degrees(1e308)))\nprint(math.isinf(math.radians(math.inf)))')).toMatchObject({ out: ['True', 'True'] });
+  });
 });
