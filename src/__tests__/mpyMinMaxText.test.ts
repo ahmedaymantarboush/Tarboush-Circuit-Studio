@@ -17,6 +17,8 @@ const cases: Array<[string, string]> = [
 ];
 describe('min and max of text', () => {
   for (const [expr, want] of cases) it(`print(${expr}) is ${want}`, () => expect(run(`print(${expr})`)).toEqual({ out: [want], notices: [] }));
+  // an astral character against U+FFFF: python3 gives max U+1F600 and min U+FFFF; comparing UTF-16 units gave the reverse
+  it('code point order, not UTF-16 unit order', () => expect(run('print(max("\\uffff", "\\U0001F600") == "\\U0001F600")\nprint(min("\\uffff", "\\U0001F600") == "\\uffff")\nprint(max("a\\U0001F600", "a\\uffff") == "a\\U0001F600")')).toEqual({ out: ['True', 'True', 'True'], notices: [] }));
   it('variables', () => expect(run('x = "q"\ny = "b"\nprint(max(x, y))\nprint(min(x, y))')).toEqual({ out: ['q', 'b'], notices: [] }));
   it('numbers still work', () => expect(run('print(min(1, 2))\nprint(max(3, 2, 5))')).toEqual({ out: ['1', '5'], notices: [] }));
 });

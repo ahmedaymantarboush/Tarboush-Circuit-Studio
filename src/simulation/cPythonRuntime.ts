@@ -7473,7 +7473,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.libcFail(name, `${name}() over a bytes value and another operand is not modelled; 0 was returned`, 0);
       // min("b", "a") is 'a': text compares by character code and the operand itself comes back, the first of equal ones (it printed NaN)
       if ((name === 'max' || name === 'min') && args.length >= 2 && args.every((e: any) => typeof e === 'string')) {
-        return args.reduce((x: string, y: string) => (name === 'max' ? y > x : y < x) ? y : x);
+        // by code point, not by UTF-16 unit (JS < and > put U+FFFF above an emoji; MicroPython compares UTF-8 bytes, which is code point order)
+        const cmp = (p: string, q: string): number => { const a = Array.from(p, (c) => c.codePointAt(0)!); const b = Array.from(q, (c) => c.codePointAt(0)!); for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return a.length - b.length; };
+        return args.reduce((x: string, y: string) => (name === 'max' ? cmp(y, x) > 0 : cmp(y, x) < 0) ? y : x);
       }
       if ((name === 'max' || name === 'min') && ((args.length === 1 && isPyList(args[0])) || args.length >= 2)) {
         const items: any[] = args.length === 1 ? args[0] : args;
