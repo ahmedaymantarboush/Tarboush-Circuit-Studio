@@ -445,6 +445,19 @@ class YieldSleepSignal {
 const S3_ADC_RANGE_MV = [950, 1250, 1750, 3100];
 
 /**
+ * ESP32-S3 ADC1 curve-fitting error terms, attenuation 0..3, each term [coefficient, divisor, sign], copied from esp-idf v5.3
+ * components/esp_adc/esp32s3/curve_fitting_coefficients.c (adc1_error_coef_atten and adc1_error_sign). atten0..2 use three terms and
+ * atten3 uses five; the divisors are the 1e16 and 1e15 the C writes as doubles and converts to uint64 there. The error the terms give is
+ * in mV and is subtracted from the first-step voltage, as cali_raw_to_voltage does.
+ */
+const S3_ADC_CAL_ERR: ReadonlyArray<ReadonlyArray<readonly [bigint, bigint, number]>> = [
+  [[27856531419538344n, 10000000000000000n, -1], [50871540569528n, 10000000000000000n, -1], [9798249589n, 1000000000000000n, 1]],
+  [[29831022915028695n, 10000000000000000n, -1], [49393185868806n, 10000000000000000n, -1], [101379430548n, 10000000000000000n, 1]],
+  [[23285545746296417n, 10000000000000000n, -1], [147640181047414n, 10000000000000000n, -1], [208385525314n, 10000000000000000n, 1]],
+  [[644403418269478n, 1000000000000000n, -1], [644334888647536n, 10000000000000000n, -1], [1297891447611n, 10000000000000000n, 1], [70769718n, 1000000000000000n, -1], [13515n, 1000000000000000n, 1]],
+];
+
+/**
  * Width kind of a declared integer scalar, so values wrap like the C type. 'int'/'uint' are 32 bits except on AVR (16).
  * Not modelled (undefined): 64-bit types, plain char (a char value), pointers, classes.
  */
@@ -5282,6 +5295,44 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return Math.round(Math.max(0, Math.min(1, v / Math.max(0.001, fullScaleV))) * 4095);
   }
 
+  /** The second-step polynomial of the S3 curve-fitting scheme at a first-step voltage in mV: sum of sign * (v^i * coeff / divisor). */
+  private s3AdcCalError(v1: number, atten: number): number {
+    if (v1 === 0) return 0; // cali_raw_to_voltage returns a zero error at v_cali_1 == 0
+    const terms = S3_ADC_CAL_ERR[Math.max(0, Math.min(3, Math.trunc(atten)))];
+    const v = BigInt(v1);
+    let pow = 1n;
+    let error = 0;
+    for (const [coeff, divisor, sign] of terms) {
+      error += sign * Number((pow * coeff) / divisor);
+      pow *= v;
+    }
+    return error;
+  }
+
+  /**
+   * machine.ADC.read_uv() on an ESP32-S3, in microvolts. ports/esp32/machine_adc.c:252-254 hands it to madcblock_read_uv_helper in
+   * ports/esp32/adc.c, which reads the raw value, shifts it to the full resolution (ADC_WIDTH_MAX - bitwidth, a no-op on the S3 where both
+   * are 12 per ports/esp32/adc.h), calls adc_cali_raw_to_voltage and returns the result times 1000. The scheme is esp-idf v5.3's curve
+   * fitting (components/esp_adc/adc_cali_curve_fitting.c): a first linear step v1 = raw * (65536 * 850 / digi) / 65536 in integer
+   * arithmetic, then v1 minus the polynomial error from S3_ADC_CAL_ERR.
+   *
+   * The reference point is CHOSEN, not read from efuse, because the simulator has no efuse. On the S3 the reference voltage is a fixed
+   * 850 mV for every attenuation (components/efuse/esp32s3/esp_efuse_rtc_calib.c), and digi is the raw code this model gives at 850 mV.
+   * The per-chip value is an efuse delta added to a fixed base there (ADC1 1850 at 0 dB, ADC2 2020), and those bases are not a chip:
+   * 1850 at 850 mV implies a ~1881 mV full scale at 0 dB. So the polynomial is applied to a curve that does not have the family's
+   * compression, and near the top of a range the two disagree: at 12 dB a 3.1 V input reads 2.915 V, because a real chip's raw is
+   * compressed there and ours is linear. Mid-range it is within a few mV. This models a chip with a nominal efuse; it cannot show a real
+   * chip's calibration error.
+   */
+  private mpyAdcReadUv(pin: number): number {
+    const atten = Math.max(0, Math.min(3, this.adcAttenOf(pin)));
+    const raw = this.readAnalogRaw12(pin);
+    const digi = Math.max(1, Math.round((850 / S3_ADC_RANGE_MV[atten]) * 4095));
+    const coeffA = Math.floor((65536 * 850) / digi);
+    const v1 = Math.floor((raw * coeffA) / 65536);
+    return (v1 - this.s3AdcCalError(v1, atten)) * 1000;
+  }
+
   private scaleAdcBits(raw12: number, bits: number): number {
     if (this.boardDef.family === 'avr8') return raw12;
     const b = Math.max(1, Math.min(16, Math.trunc(bits) || 12));
@@ -9363,7 +9414,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
     }
     if (obj.__pyAdc !== undefined) {
-      if (method === 'read_u16') { const raw = this.readAnalogRaw12(obj.__pyAdc); return (raw << 4) | (raw >> 8); } // 12-bit conversion widened to 16 bits by repeating the top bits (formula given by QA from MicroPython; docs not opened here, UNVERIFIED)
+      if (method === 'read_u16') { const raw = this.readAnalogRaw12(obj.__pyAdc); return (raw << 4) | (raw >> 8); } // ports/esp32/machine_adc.c:244-248: `raw << (16 - bits) | raw >> (2 * bits - 16)`, which at 12 bits is (raw << 4) | (raw >> 8); the S2 is 13 bits and this widening does not follow it there (its own row)
+      if (method === 'read_uv') return this.isS3() ? this.mpyAdcReadUv(obj.__pyAdc) : this.libcFail('ADC.read_uv', "read_uv() on this board runs a calibration scheme (line fitting, or a curve-fitting table for another chip) that this model does not carry; 0 was returned", 0);
       // ESP8266 port: read() is 0-1024 for 0 to 1.0 V (docs.micropython.org esp8266 quickref and tutorial/adc.html); the chip's ADC is 10-bit, so the simulator gives 0..1023 like analogRead
       if (method === 'read' && this.isEsp8266()) return this.scaleAdcBits(this.readAnalogRaw12(obj.__pyAdc), 10);
       if (method === 'read' && !this.isPico()) return this.readAnalogRaw12(obj.__pyAdc);
