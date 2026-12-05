@@ -3279,6 +3279,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf',
+    // PSRAM: N8 has none, N8R2 has 2 MB. The engine models 2 MB (psramKb 2048); the sdkconfig default ticks psramEnabled for this kind. A modelling choice, not a statement about every module.
     specs: { CPU: 'Dual Xtensa LX7', Clock: guestClockSpecText('esp32-s3')!, Flash: '8 MB', PSRAM: 'None (N8) or 2 MB (N8R2)', Wireless: 'Wi-Fi + BLE 5' },
     pins: esp32S3Layout.pins,
     hasWifi: true,
@@ -3495,6 +3496,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     supportedLanguages: ['espidf', 'arduino', 'micropython', 'hex'],
     defaultLanguage: 'espidf',
     datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf',
+    // PSRAM: the real AI-Thinker module has 4 MB (Makerfabs/Ai-Thinker spec, "external 4MPSRAM"). This kind has no engine tuple or PSRAM row, so the card has no psramKb and the sdkconfig psramEnabled checkbox has no effect here. Open engine row; unmodelled, not zero.
     specs: { CPU: 'Dual Xtensa LX6', Camera: 'OV2640 2MP', FlashLED: 'GPIO4' },
     pins: esp32CamLayout.pins,
     hasWifi: true,
@@ -3613,6 +3615,7 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 8192,
     ramKb: 512,
     psramKb: 8192, // card: "PSRAM: 8 MB"
+    // psramMode left unset ON PURPOSE: Seeed's XIAO ESP32-S3 wiki (https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/) says "ESP32-S3R8" and "8MB PSRAM" but does not state the PSRAM interface. Do not infer octal from "R8" or from the size. UNVERIFIED.
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 176,
@@ -3640,6 +3643,8 @@ export const MCU_CATALOG: BoardDefinition[] = [
     flashKb: 16384,
     ramKb: 512,
     psramKb: 8192, // card: "PSRAM: 8 MB"
+    // Octal: Adafruit Metro ESP32-S3 guide (https://learn.adafruit.com/adafruit-metro-esp32-s3.md?view=all) says "8 MByte PSRAM" and calls it octal PSRAM. Read as text, not checked against hardware.
+    psramMode: 'octal',
     operatingVoltage: 3.3,
     fiveVoltTolerantDefault: false,
     width: 196,
