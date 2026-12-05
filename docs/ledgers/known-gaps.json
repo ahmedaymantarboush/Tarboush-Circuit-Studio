@@ -995,10 +995,10 @@
       "area": "canvas",
       "summary": "Pin click targets are smaller than the 24 by 24 CSS px minimum of WCAG 2.2 SC 2.5.8 and the pins are too close for the spacing exception: board and part pins have an 18px hit box (26px on touch screens), breadboard pins 12px (6 screen px at 50% zoom), and pins sit about 14px apart, so 24px circles around neighbours overlap. The app does not meet 2.5.8 for pins and makes no conformance claim. Zooming in helps a mouse user but is not an equivalent control. Real-finger touch use of pins is untested.",
       "severity": "medium",
-      "status": "open",
+      "status": "mitigated",
       "owner": "ui",
       "evidence": "docs/notes/ui-canvas-breadboard-plan-2026-11-29.md",
-      "nextStep": "Propose an equivalent control (a pin picker list, or snap to the nearest pin on touch) as a separate item; test with real fingers on a phone and tablet.",
+      "nextStep": "Mitigated by a landed equivalent control, not by meeting the minimum: src/components/PinPickerPanel.tsx lists every pin of every board and part as one 28px row per pin, reachable with Tab and Enter, readable by a screen reader, and choosing a pin goes through the same wiring path as clicking its dot (CircuitCanvas.tsx renders it; src/__tests__/pinPicker.test.tsx covers its geometry and its height against the floating bar). What stays unmet: the 24 by 24 CSS px minimum is still not met for the pin dots themselves, board and part pins still have an 18px hit box and breadboard pins 12px, and real-finger touch use of both the dots and the picker is untested on a phone and a tablet. Anyone claiming 2.5.8 conformance for pins is wrong until that is measured.",
       "added": "2026-11-29"
     },
     {
