@@ -130,7 +130,10 @@ function modelsFor(comp: TcsComponent, def: ComponentDefinition, ctx: Ctx): I2cD
     case 'pca9685':
       return [new Pca9685(address || 0x40, supply)];
     case 'at24c256':
-      return [new At24c256(address || 0x50, supply, () => ctx.voltage(comp.id, supplyPin))];
+      // A1 and A0 select 0x50 to 0x53, and WP at VCC blocks writes (sheet, Device Addressing and Data Security). Unwired pins are internally biased low by the sheet.
+      // Input high level VIH is 0.7 VCC (sheet); a level between VIL and VIH is not defined (UNVERIFIED): read as low. Only an explicit props.i2cAddress overrides the pins.
+      const hi = (pin: string) => (ctx.voltage(comp.id, pin) >= 0.7 * ctx.voltage(comp.id, supplyPin) ? 1 : 0);
+      return [new At24c256(() => (typeof comp.props?.i2cAddress === 'number' ? comp.props.i2cAddress : 0x50 | (hi('A1') << 1) | hi('A0')), supply, () => ctx.voltage(comp.id, supplyPin), () => hi('WP') === 1)];
     case 'mcp4725':
       // Eligible on the finite differential supply VCC - GND (the same VDD the output amplitude uses), not on VCC against ground.
       // A0 is the address bit (sheet 7.2): high (>= 0.8 VDD) gives 0x61, low (<= 0.2 VDD) 0x60. Unwired or between the levels is not in the sheet (UNVERIFIED): read as low, 0x60.
