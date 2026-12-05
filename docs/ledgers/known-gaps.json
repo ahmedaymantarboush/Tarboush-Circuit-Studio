@@ -1872,6 +1872,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Extend the lookahead that fixed the method call to a trailing binary operator (+ - * / // % ** and & | ^) as its own change with its own read, so the in is not rewritten when the literal is followed by one and the leftover notice fires. The + cases also need their notices to stop blaming a type mix python does not raise: text with a number, a list, and bytes.",
       "added": "2026-12-05"
+    },
+    {
+      "id": "gate-dump-guard-unreadable-ancestor-fallback",
+      "area": "gate",
+      "summary": "The corpus-dump guard refuses a CORPUS_DUMP_DIR that resolves inside the repository, and since 09f33c00 it compares both sides through realpathSync, so a path typed through a symlinked home or an alias to the checkout is caught by where it really lands. realpathSync throws when an ancestor cannot be resolved (an unreadable parent, a symlink loop, a regular file in the path), and realish() then falls back to the string comparison for that side: a directory below such an ancestor is compared as a string, so a path that would really resolve inside the tree is allowed by the check. Nothing can be written through that hole, because the same failure that blocks resolution blocks the write: mkdirSync on that same path fails, so the run cannot create the directory and no dump appears. The guard is safe in effect and inexact only in what it would say. Found by the security read of 09f33c00.",
+      "severity": "low",
+      "status": "open",
+      "owner": "qa",
+      "evidence": "src/__tests__/helpers/dumpDir.ts",
+      "nextStep": "If the comparison ever needs to be exact, distinguish the two reasons realish() walks up: a path that does not exist yet is the normal case and the run creates it, so keep the ancestor walk for ENOENT; refuse only when a step of the walk failed for a reason other than ENOENT (EACCES, ELOOP, ENOTDIR), because that step is unknown rather than outside. Recorded so the next reader sees the known limit instead of rediscovering it.",
+      "added": "2026-12-05"
     }
   ]
 }
