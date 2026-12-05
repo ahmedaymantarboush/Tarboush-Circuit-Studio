@@ -7471,6 +7471,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       // min(b"ab", b"cd") is b'ab' in python, a value this model does not produce, so it says so rather than claiming a TypeError
       if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.libcFail(name, `${name}() over a bytes value and another operand is not modelled; 0 was returned`, 0);
+      // min("b", "a") is 'a': text compares by character code and the operand itself comes back, the first of equal ones (it printed NaN)
+      if ((name === 'max' || name === 'min') && args.length >= 2 && args.every((e: any) => typeof e === 'string')) {
+        return args.reduce((x: string, y: string) => (name === 'max' ? y > x : y < x) ? y : x);
+      }
       if ((name === 'max' || name === 'min') && ((args.length === 1 && isPyList(args[0])) || args.length >= 2)) {
         const items: any[] = args.length === 1 ? args[0] : args;
         if (items.length && items.some((e: any) => typeof e === 'boolean') && items.every((e: any) => typeof e === 'boolean' || typeof e === 'number')) { // Python keeps the operand itself (max(True, False) is True) and the first of equal ones
