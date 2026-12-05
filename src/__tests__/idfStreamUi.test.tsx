@@ -184,6 +184,23 @@ describe('cancel and reopening', () => {
     expect(log()).toContain('three');
   });
 
+  it('a finished build read back from its session says how long it took', async () => {
+    localStorage.setItem('idf-build-session:folder:demo', 'S1');
+    handlers['GET /idf/build/log?session=S1'] = () => ({ state: 'ok', log: 'done\n', startedAt: 1_000, endedAt: 52_000 });
+    mount();
+    await wait(80);
+    expect(stateText()).toBe('Build finished in 51 s.');
+  });
+
+  it('an old session with no timestamps says it finished, not that it finished in 0 s', async () => {
+    localStorage.setItem('idf-build-session:folder:demo', 'S1');
+    handlers['GET /idf/build/log?session=S1'] = () => ({ state: 'ok', log: 'done\n' });
+    mount();
+    await wait(80);
+    expect(stateText()).toBe('Build finished.');
+    expect(stateText()).not.toContain('0 s');
+  });
+
   it('a finished build can be started again without closing the panel', async () => {
     handlers['GET /idf/build/progress?session=S1&from=0'] = () => ({ state: 'ok', chunk: 'done\n', next: 5, elapsedMs: 1000, bin: 'build/x.bin' });
     mount();
