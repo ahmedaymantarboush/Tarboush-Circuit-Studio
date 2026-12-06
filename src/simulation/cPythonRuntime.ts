@@ -3355,7 +3355,7 @@ function transpileMicroPythonToCLike(src: string): string {
           const sid = `__st${forN++}`;
           emit(`${tid} = ${src};`); // python evaluates the iterable first, then the start
           emit(`${sid} = ${startArg};`);
-          emit(`if (${sid} != (int)(${sid})) { __note("enumerate() was given a start that is not a whole number; python raises a TypeError here, and this run counts from it anyway"); }`);
+          emit(`if (${sid} != (int)(${sid})) { ${noteAt("enumerate() was given a start that is not a whole number; python raises a TypeError here, and this run counts from it anyway", lineNo + 1)}; }`);
           if (defDepth === 0) { modAssigned.add(fe[1]); modAssigned.add(fe[2]); }
           emit(`for (int ${hid} = 0; ${hid} < len(${tid}); ${hid}++) {`);
           indentStack.push(indent + 4);
@@ -3430,7 +3430,7 @@ function transpileMicroPythonToCLike(src: string): string {
               const re = `__re${forN++}`;
               emit(`${rs} = ${q.start};`);
               emit(`${re} = ${q.stop};`);
-              emit(`if (${rs} != (int)(${rs}) || ${re} != (int)(${re})) { __note("range() was given a value that is not a whole number; python raises a TypeError here, and this run counts anyway"); }`);
+              emit(`if (${rs} != (int)(${rs}) || ${re} != (int)(${re})) { ${noteAt("range() was given a value that is not a whole number; python raises a TypeError here, and this run counts anyway", lineNo + 1)}; }`);
               conds.push(`(${rs} + ${hid} * ${q.step}) ${q.step > 0 ? '<' : '>'} ${re}`);
               items.push(`(${rs} + ${hid} * ${q.step})`);
             }

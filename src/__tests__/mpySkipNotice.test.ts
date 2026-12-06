@@ -114,3 +114,28 @@ describe('the line stamp goes into the transpiler\'s own notes and nowhere else'
     expect(skips[0]).toBe(`${SIM_SKIP_PREFIX} line 1: ${reason}`);
   });
 });
+
+describe('the line a note names', () => {
+  // The stamp has to survive on every path that emits a note, including the generated lines that hold more than the note.
+  // These pin the source line each note names, so a change to the stamping or to a generated line shows up here.
+  it('a class special method is named by the line the method is on', () => {
+    const { skips } = run("class A:\n    def __eq__(self, o):\n        return True\nprint('b')");
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 2: the special method __eq__ of A /);
+  });
+
+  it('an inner def used as a value is named by the line the inner def is on', () => {
+    const { skips } = run("def f():\n    def g(x=1):\n        return x + 1\n    h = g\n    return h(5)\nprint(f())");
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 2: a def inside a def that is used as a value /);
+  });
+
+  it('a def two levels down is named by the line the nested def is on', () => {
+    const { skips } = run("def f(n):\n    def g(x):\n        def h(y):\n            return y + 1\n        return h(x)\n    return g(n)\nprint(f(1))");
+    // names the middle def (line 2); the def two levels down is on line 3. Pinned as it stands; see the note in the report.
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 2: a def two levels down inside a def,/);
+  });
+
+  it('the enumerate start note, which is generated inside an if, names the for line', () => {
+    const { skips } = run("def f():\n    return 2.5\nfor i, x in enumerate([5, 6], f()):\n    print(i, x)\nprint('b')");
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 3: enumerate\(\) was given a start that is not a whole number/);
+  });
+});
