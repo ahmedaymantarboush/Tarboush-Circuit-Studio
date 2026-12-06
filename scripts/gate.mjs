@@ -121,9 +121,12 @@ const enginePin = (() => {
   return { dest, pin: commitIn(join(pkgRoot, 'engines', 'esp32sim', 'pin.json')), installed: commitIn(join(dest, 'install.json')) };
 })();
 const shortSha = (v) => (v ? v.slice(0, 12) : 'none');
-const pinMatches = !!enginePin.pin && enginePin.installed === enginePin.pin;
-console.log(`gate: engine pin ${shortSha(enginePin.pin)} (engines/esp32sim/pin.json) / installed ${shortSha(enginePin.installed)} (${enginePin.dest}/install.json) -> ${pinMatches ? 'MATCH' : 'MISMATCH'}`);
-if (!pinMatches) {
+// Three states, and only one of them is an environment failure. A tree with no pin is not ours to judge (a fixture tree in a test, for
+// one), and a tree with a pin and no install is the fixture step's case: it already names the remedy. The loud block is for the tree that
+// has an engine installed and the wrong one, which is the shape that used to read as a code failure.
+const pinState = !enginePin.pin ? 'NOT CHECKED (no engines/esp32sim/pin.json in this tree)' : enginePin.installed === enginePin.pin ? 'MATCH' : enginePin.installed ? 'MISMATCH' : 'NOT INSTALLED';
+console.log(`gate: engine pin ${shortSha(enginePin.pin)} (engines/esp32sim/pin.json) / installed ${shortSha(enginePin.installed)} (${enginePin.dest}/install.json) -> ${pinState}`);
+if (pinState === 'MISMATCH') {
   pinNote = `engine install ${shortSha(enginePin.installed)} does not match the pin ${shortSha(enginePin.pin)}`;
   console.error(`gate: ================= ENGINE ENVIRONMENT, NOT CODE =================\ngate: This tree has engine ${shortSha(enginePin.installed)} installed; the pin wants ${shortSha(enginePin.pin)}.\ngate: Every engine-dependent step fails with "not the pinned one" until that is fixed.\ngate: Run: npm run esp32sim:fetch   (docs/LOCAL-CI.md)\ngate: ================================================================`);
   if (only !== 'static') process.exit(3);
@@ -166,7 +169,7 @@ if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && res
   results.push({ name: 'tree untouched by tests', ok: false, sec: '0.0' });
 } else if (treeBefore !== null) results.push({ name: 'tree untouched by tests', ok: true, sec: '0.0' });
 console.log('\n=== gate summary ===');
-console.log(`ENGINE  pin ${shortSha(enginePin.pin)} / installed ${shortSha(enginePin.installed)} ${pinMatches ? 'MATCH' : 'MISMATCH'}`);
+console.log(`ENGINE  pin ${shortSha(enginePin.pin)} / installed ${shortSha(enginePin.installed)} ${pinState}`);
 if (pinNote) console.log(`NOTE  ${pinNote}: this is the environment, not the code`);
 if (scanNote) console.log(`NOTE  ${scanNote}`);
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
