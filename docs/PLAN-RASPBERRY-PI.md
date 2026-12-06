@@ -57,6 +57,11 @@ ours.
   devices only.
 - **Pico W.** A virtual access point inside the project, not a radio. No RSSI, no
   channels, no interference, no Bluetooth, no power saving.
+- **Guest GPIO.** A virtual Pi's pins do not reach canvas parts in this version.
+  A Linux board here is a screen, a shell and a network, not a Pi wired into the
+  circuit. Wiring it to the canvas is a separate piece of work with its own
+  design (a replacement gpiozero/lgpio layer inside the guest talking to the
+  app), and it is not in any phase below.
 - **Networking generally.** A per-project private network with fixed addresses,
   host ports on loopback and no DHCP from the user's LAN. A device reaching the
   user's real LAN is a per-device opt-in (Phase 9), not the default.
@@ -84,13 +89,13 @@ something the user can see and use.
 
 | # | Phase | What it delivers | Weeks |
 |---|---|---|---|
-| 0 | QEMU finder | The app finds `qemu-system-aarch64` and `qemu-system-arm` on PATH or a path the user sets, reads the version, requires 9.0 or newer, and otherwise says "install QEMU" with the command. Nothing runs without it. | 0.5 |
+| 0 | QEMU finder | The app uses the copy on PATH, or a path the user sets, and offers a download only when he asks. It reads the version, requires 9.0 or newer, and otherwise says "install QEMU" with the command. Nothing runs without it. | 0.5 |
 | 1 | Pi 3 boots to serial | Pick a Pi OS image, boot `raspi3b`, see the boot log and a login prompt in a terminal panel, power off cleanly. The first visible Pi. | 1.5-2 |
 | 2 | SSH from the host | One loopback host port per device, `ssh -p PORT`, a lease registry that stays stable across reopenings and never hands two projects the same port. | 1 |
 | 3 | Project network | Our own L2 switch in the app process, QEMU devices attached over the stream netdev, gateway with static leases, DNS names and optional NAT. Two emulated Pis ping each other. | 2-3 |
 | 4 | Manage from the app | Terminal over SSH, file panel over SFTP, `apt install` from a button, desktop over VNC. Includes the USB-passthrough spike for the raspi board classes. | 2 |
 | 5 | The other faithful boards | Zero, 1 A+, 2, 3 A+ boot to serial and carry their honest labels; 1 B and Zero 2 W as labelled approximations. | 1 |
-| 6 | Pi 4 class on `virt` | Our kernel (mainline arm64, virtio disk and net, XHCI, USB serial and storage classes), Pi OS userland boots, one passed-through USB device on each host OS. Starts with the spike: virtio net plus XHCI plus passthrough on a Pi OS rootfs is a combination I could not find reported working. | 3-4 |
+| 6 | Pi 4 class on `virt` | Our kernel as a shipped artifact with its source and config (mainline arm64, virtio disk and net, XHCI, USB serial and storage classes), Pi OS userland boots, one passed-through USB device on each host OS. Starts with the spike: virtio net plus XHCI plus passthrough on a Pi OS rootfs is a combination I could not find reported working. | 3-4 |
 | 7 | Pi 5 class | The same virtual machine with a Cortex-A76 profile, labelled as software-compatible. Small because it reuses Phase 6. | 0.5-1 |
 | 8 | Pico and ESP32 on the project network | The engine exposes a send-frame / receive-frame port, so a Pico or ESP32 on the canvas is a device on the same project subnet as the Pis. An ESP32 sketch serves a page and a Pi curls it. | 1-1.5 |
 | 9 | Bridged LAN, per device | One device gets a real address on the user's network, on macOS and Linux, as an explicit opt-in with a plain-language notice. | 1 |
@@ -134,16 +139,20 @@ Exact strings, because the label is the promise:
 - Bridged LAN: "This device is on your real network at <IP>. Other devices on the
   network can reach it."
 
-## Open questions this plan does not settle
+## Settled
 
-1. Whether QEMU is found on PATH or downloaded on request. Current rule: ask first,
-   never download silently.
-2. Whether the `virt` kernel is built by us at install time or shipped as a
-   release artifact with its source (the licence answer is the same either way).
-3. Whether GPIO from a virtual Pi reaches canvas parts in v1. The shim design
-   exists; it is not in any phase above.
-4. Windows: loopback TCP instead of UNIX sockets for the network device. Assumed
-   throughout, not tested.
+1. **QEMU**: the app uses the copy on PATH when there is one, and offers a
+   download only when the user asks for it. It never pulls a few hundred
+   megabytes on its own: his connection is slow, and a surprise download on his
+   machine is exactly what we have been told not to do.
+2. **Our `virt` kernel**: shipped as a release artifact, with its source, its
+   config and the build script published alongside. That meets GPLv2 and spares
+   the user a cross-toolchain. It is not built at install time.
+3. **Guest GPIO**: does not reach canvas parts in v1. See the limits above. A
+   Linux board in this version gives a screen, a shell and a network; it does not
+   pretend to be a Pi wired into the circuit.
+4. **Windows**: loopback TCP instead of UNIX sockets for the network device. That
+   is an assumption, marked untested, and it is not promised to the user.
 
 Sources for the technical claims are the same list as the implementation spec of
 December 5 (QEMU raspi and USB documentation, the Pi 4 `virt` guide, the
