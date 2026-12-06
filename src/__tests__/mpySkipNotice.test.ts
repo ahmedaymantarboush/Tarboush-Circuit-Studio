@@ -128,10 +128,9 @@ describe('the line a note names', () => {
     expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 2: a def inside a def that is used as a value /);
   });
 
-  it('a def two levels down is named by the line the nested def is on', () => {
+  it('a def two levels down is named by the line of the def that did not run, not the def around it', () => {
     const { skips } = run("def f(n):\n    def g(x):\n        def h(y):\n            return y + 1\n        return h(x)\n    return g(n)\nprint(f(1))");
-    // names the middle def (line 2); the def two levels down is on line 3. Pinned as it stands; see the note in the report.
-    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 2: a def two levels down inside a def,/);
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 3: a def two levels down inside a def,/); // line 3 is def h(y):, the construct that did not run
   });
 
   it('the enumerate start note, which is generated inside an if, names the for line', () => {
