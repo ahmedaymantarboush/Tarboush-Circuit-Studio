@@ -123,6 +123,18 @@ describe('the line a note names', () => {
     expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 2: the special method __eq__ of A /);
   });
 
+  it('a class special method is still named by its own line when a blank line sits between the head and the method', () => {
+    // The class note is pushed with its source line, and emit() would otherwise stamp it at the expanded index, which
+    // equals the source line only when the class body has no blank or comment line. Line 3 is the method here.
+    const { skips } = run("class A:\n\n    def __eq__(self, o):\n        return True\nprint('b')");
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 3: the special method __eq__ of A /);
+  });
+
+  it('the same with a comment line between the head and the method', () => {
+    const { skips } = run("class A:\n    # note\n    def __eq__(self, o):\n        return True\nprint('b')");
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 3: the special method __eq__ of A /);
+  });
+
   it('an inner def used as a value is named by the line the inner def is on', () => {
     const { skips } = run("def f():\n    def g(x=1):\n        return x + 1\n    h = g\n    return h(5)\nprint(f())");
     expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 2: a def inside a def that is used as a value /);
