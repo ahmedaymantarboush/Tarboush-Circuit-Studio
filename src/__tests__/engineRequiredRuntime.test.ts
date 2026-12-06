@@ -29,6 +29,7 @@ const EXEMPT: Record<string, string> = {
   'esp32simRomIpc.test.ts': 'tests ROM loading on temp folders; pin.json is the tracked repo file',
   'esp32simWeb.test.ts': 'tests the web install check on a temp folder it builds',
   'esp32simWebStack.test.ts': 'serves a temp root it builds with stand-in engine files',
+  'gateDumpGuard.test.ts': 'writes its own pin.json and install.json in temp roots, so it passes with the engine hidden',
   'gateEnv.test.ts': 'checks env scrubbing on literal strings; names ESP32SIM_DIR only as data',
   'ledgerEvidenceResolution.test.ts': 'checks ledger evidence path resolution; names the install.json path as data',
   'sourcesLedgerExternalTool.test.ts': 'checks the shipping scan on temp trees; names XTENSA_CACHE_DIR as data',
@@ -70,7 +71,7 @@ describe('engine hidden under ESP32SIM_REQUIRED=1: the engine-dependent files go
   it('the exemption list is pinned: adding or removing a file is a second, deliberate edit here', () => {
     expect(Object.keys(EXEMPT).sort()).toEqual([
       'esp32s3EngineCard.test.ts', 'esp32simEngineLib.test.ts', 'esp32simIpc.test.ts', 'esp32simPinBridge.test.ts', 'esp32simRomIpc.test.ts',
-      'esp32simWeb.test.ts', 'esp32simWebStack.test.ts', 'gateEnv.test.ts', 'ledgerEvidenceResolution.test.ts', 'sourcesLedgerExternalTool.test.ts',
+      'esp32simWeb.test.ts', 'esp32simWebStack.test.ts', 'gateDumpGuard.test.ts', 'gateEnv.test.ts', 'ledgerEvidenceResolution.test.ts', 'sourcesLedgerExternalTool.test.ts',
     ]);
   });
 
