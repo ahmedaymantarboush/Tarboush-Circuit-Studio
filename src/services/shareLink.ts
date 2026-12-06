@@ -140,7 +140,7 @@ export function browserCodec(): ShareCodec | null {
     deflate: (bytes) => pipe(bytes, new CompressionStream('deflate-raw')),
     inflate: (bytes) => pipe(bytes, new DecompressionStream('deflate-raw')),
     inflateStream: (bytes, limit) => {
-      const source = bytesToStream(bytes);
+      const source = bytesToStream(bytes) as ReadableStream<BufferSource> | null;
       if (!source) return Promise.reject(new Error('this runtime has no readable streams'));
       return readAllBounded(source.pipeThrough(new DecompressionStream('deflate-raw')) as ReadableStream<Uint8Array>, limit);
     },
