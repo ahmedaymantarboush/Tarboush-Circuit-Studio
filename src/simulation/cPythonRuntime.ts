@@ -36,12 +36,23 @@ export interface I2cPadEdgeBatch {
   edges: I2cPadEdge[];
 }
 
+/** The prefix every skipped-statement notice line carries in the serial log: distinct and greppable, so a notice can
+    never be read as program output. */
+export const SIM_SKIP_PREFIX = '[SIM-SKIP]';
+
+/** The one place a transpiler `__note("...")` is stamped with the source line it stands for (the skip notice rule: the
+    runtime prints `[SIM-SKIP] line N: <what>` once per distinct skip). A note with no line to name stays unstamped. */
+const stampNotes = (l: string, at: number): string => l.replace(/__note\("((?:[^"\\]|\\.)*)"\)/g, (_m, t) => `__note("${t}", ${at})`);
+
 export interface PeripheralBusCallbacks {
   /** Optional project scenario for the simulated Wi-Fi/BLE radio (virtual APs, hosts, BLE peripherals). */
   radioScenario?: () => RadioScenario | undefined;
   /** Every radio event (state, scan, packets). Simulated: generic-model / visual-only. */
   onRadioEvent?: (e: RadioEvent) => void;
   onSerialOut: (text: string) => void;
+  /** A line the simulator puts in the serial log that the program did not print (a skipped statement, prefixed with
+      SIM_SKIP_PREFIX). Kept apart from onSerialOut so nothing that reads the log as program output sees it. */
+  onSerialNotice?: (text: string) => void;
   onProtocolEvent: (ev: Omit<ProtocolEvent, 'id' | 'timeMs'>) => void;
   readPinVoltage: (pinIdOrGpio: string | number) => number;
   /** Re-solve the DC levels with the pin drives as they are right now, so a read straight after pinMode() sees the pull-up. */
@@ -2773,7 +2784,7 @@ function flattenClasses(lines: string[]): string[] {
         const params = dm[2].split(',').map((x) => x.trim()).filter(Boolean);
         const selfName = params[0]?.replace(/[=:].*$/, '').trim();
         if (!selfName || !/^[A-Za-z_]\w*$/.test(selfName) || excBase || params.some((x) => x.startsWith('*'))) { ok = false; break; }
-        if (/^__\w+__$/.test(dm[1]) && !['__init__', '__str__', '__repr__'].includes(dm[1])) emitted.push(`__note("the special method ${dm[1]} of ${name} is only called by its name, not by an operator or a built-in")`);
+        if (/^__\w+__$/.test(dm[1]) && !['__init__', '__str__', '__repr__'].includes(dm[1])) emitted.push(stampNotes(`__note("the special method ${dm[1]} of ${name} is only called by its name, not by an operator or a built-in")`, i + k + 2));
         emitted.push(`def ${name}__m_${dm[1]}(${dm[2]}):`);
         for (const bl of body.slice(k + 1, e2)) {
           if (blank(bl)) { emitted.push(bl.trim() === '' ? bl : bl.slice(bi)); continue; }
@@ -2847,7 +2858,7 @@ function liftNestedDefs(lines: string[]): string[] {
     }
     if (!inner.length || !ok) {
       for (let k = i; k < end; k++) out.push(lines[k]);
-      if (deepParam) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def two levels down inside a def, with a parameter, is not modelled; its result is wrong");');
+      if (deepParam) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + stampNotes('__note("a def two levels down inside a def, with a parameter, is not modelled; its result is wrong");', inner[0].at + 1));
       i = end; continue;
     }
     const inRegion = (k: number): boolean => inner.some((x) => k >= x.at && k < x.end);
@@ -2976,7 +2987,7 @@ function liftNestedDefs(lines: string[]): string[] {
       for (let k = i; k < end; k++) out.push(lines[k]);
       // an inner def used as a value (passed to map, assigned to another name) is not lifted and runs the old way, which gives a wrong value: say so
       // (an inner def with no parameter at all used only as `k = g; k()` runs right the old way: no note; one with a parameter, even a defaulted one, or a no-parameter one inside map(...) such as `map(lambda q: q(), [g])`, gives a wrong value)
-      if (valueUse && (valueUseOther || valueUseLoud || plans.some((pl) => pl.x.ps.split(',').some((d) => d.trim())))) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + '__note("a def inside a def that is used as a value (passed to a function or assigned to a name) is not modelled; its result is wrong");');
+      if (valueUse && (valueUseOther || valueUseLoud || plans.some((pl) => pl.x.ps.split(',').some((d) => d.trim())))) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + stampNotes('__note("a def inside a def that is used as a value (passed to a function or assigned to a name) is not modelled; its result is wrong");', inner[0].at + 1));
       i = end; continue;
     }
     emitLifted(rewritten, liftedBodies);
@@ -3034,7 +3045,10 @@ function transpileMicroPythonToCLike(src: string): string {
   let classSkip = -1; // indent of a class line whose body is being dropped
   const tryAt = new Set<number>(); // indents where a try/except chain just closed (an else: there runs when nothing was raised)
   const indentStack = [0];
-  const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(l); };
+  // THE SKIP NOTICE RULE lives here and in skipNotice() below: every `__note("...")` the transpiler emits for a
+  // statement it cannot model carries the source line it stands for, and the runtime prints ONE serial line per distinct
+  // skip. A skipped statement must never read as a hung board: the line names what was skipped and where.
+  const emit = (l: string): void => { (defDepth > 0 ? funcs : out).push(stampNotes(l, lineNo + 1)); };
 
   const floatNames = new Set<string>(); // names assigned a visibly float value (for the slice-bound notice)
   // math constants reached through `from math import pi [as p]` and `import math as m` are rewritten like math.pi is, unless the program binds that name itself
@@ -3478,7 +3492,7 @@ function transpileMicroPythonToCLike(src: string): string {
       const used = outer ? [...new Set(body.replace(/(["']).*?\1/g, '').match(/(?<![\w.])[A-Za-z_]\w*/g) ?? [])].filter((w) => !own.has(w) && (outer.params.has(w) || outer.locals.has(w))) : [];
       const note = used.length ? `__note("a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0");` : '';
       const nestedNote = lamAt(body) >= 0 ? '__note("a lambda inside a lambda is not modelled; the inner one is not run correctly");' : '';
-      lams.push(`void ${name}(${params}) { ${note}${nestedNote} return ${body}; }`);
+      lams.push(stampNotes(`void ${name}(${params}) { ${note}${nestedNote} return ${body}; }`, lineNo + 1));
       line = asg && whole ? [line.slice(0, asg.index).trim(), line.slice(end).replace(/^\s*;\s*/, '').trim()].filter(Boolean).join('; ') : line.slice(0, at) + name + line.slice(end);
       if (!line) break;
     }
@@ -7035,7 +7049,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     if (callee.kind === 'id' && callee.name === '__note' && this.languageMode === 'micropython' && argNodes[0]?.kind === 'str') {
       this.fbGlobal = true;
-      return this.libcFail('Python limit', argNodes[0].value, 0);
+      const at = argNodes[1]?.kind === 'num' ? (argNodes[1] as { value: number }).value : 0;
+      return this.skipNotice(argNodes[0].value, at);
     }
     if (callee.kind === 'id' && callee.name === 'sizeof' && argNodes.length === 1 && argNodes[0].kind === 'id') {
       const sz = this.sizeofScalar(argNodes[0].name, scope);
@@ -8355,6 +8370,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** A libc call whose arguments the byte model cannot honour: say so once per function and reason, then return the given fallback. */
+  /** THE SKIP NOTICE: a statement the transpiler could not model was skipped, and the serial log says so in ONE line
+      (`[SIM-SKIP] line N: <what was skipped>`). Deduped by line and text, so a skip inside a loop prints once and cannot
+      flood the log or bury the real serial output. It goes out on onSerialNotice, which is NOT board output: anything
+      that reads the log as program output (getSerialLogs(), tests) never sees it. The Sim panel keeps its own notice for
+      the same skip, from libcFail below, so the reason is in both places. */
+  private skipNotices = new Set<string>();
+  private skipNotice(text: string, line: number): number {
+    const where = line > 0 ? `line ${line}: ` : '';
+    const msg = `${where}${text}`;
+    if (!this.skipNotices.has(msg)) {
+      this.skipNotices.add(msg);
+      this.callbacks.onSerialNotice?.(`${SIM_SKIP_PREFIX} ${msg}\r\n`);
+    }
+    return this.libcFail('Python limit', text, 0);
+  }
+
   private libcFail(name: string, reason: string, fallback: any): any {
     if (name !== 'except') this.fbCount++;
     const key = `${name}:${reason}`;

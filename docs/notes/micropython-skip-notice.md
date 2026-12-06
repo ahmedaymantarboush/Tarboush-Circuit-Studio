@@ -1,0 +1,25 @@
+# MicroPython skip notices in the serial log
+
+Decision (2026-12-06): a statement the MicroPython transpiler cannot model is skipped and prints ONE line into the
+serial log saying so, `[SIM-SKIP] line N: <what was skipped>`. Silence is the failure mode to avoid: a board that
+quietly does nothing reads as a hung simulator. The line is the honest version of "this did not run".
+
+Where the rule lives (two places, both in `src/simulation/cPythonRuntime.ts`):
+- the transpiler stamps every `__note("...")` it emits with the source line it stands for: `stampNotes()`, applied in
+  `emit()` and at the three sites that push a note directly (a class's special method, a nested def that is not
+  lifted, a lambda). A note the post-pass adds with no line to name (a def-local read at module level) stays unstamped;
+- the runtime prints the line: `skipNotice()`, called from the `__note` handler. It dedupes by line and text, so a skip
+  inside a loop prints once and cannot flood the log or bury the real serial output, and it names what was skipped and
+  where. `SIM_SKIP_PREFIX` (`[SIM-SKIP]`) is the greppable prefix.
+
+The notice is NOT board output:
+- it goes out on `onSerialNotice`, a separate callback from `onSerialOut`;
+- `SimulationEngine.getSerialLogs()` keeps only what the program printed (tests and anything that reads the log as
+  program output never see a notice);
+- `SimulationEngine.getSerialDisplay()` is what the serial panel shows: board output with the notices in program order.
+
+The Sim panel keeps its own notice for the same skip (`libcFail`, the reason without the prefix), so the reason is in
+both places. The prefix alone cannot tell a notice from a program that prints the same text; the two channels are what
+separate them.
+
+Tests: `src/__tests__/mpySkipNotice.test.ts`. Windows, macOS and real hardware: UNVERIFIED.
