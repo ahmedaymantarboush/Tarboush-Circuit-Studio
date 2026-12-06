@@ -2856,18 +2856,23 @@ function liftNestedDefs(lines: string[]): string[] {
     const inner: Array<{ at: number; end: number; name: string; ps: string }> = [];
     let ok = true;
     let deepParam = false;
+    let deepAt = -1; // source line (0-based) of the def two levels down that carries the parameter: the note must name the construct that did not run
     for (let k = i + 1; k < end; ) {
       const im = defRe.exec(lines[k]);
       if (im && !blankL(lines[k])) {
         const ie = endOf(k);
-        if (lines.slice(k + 1, ie).some((l) => /^\s*def\s/.test(l))) { ok = false; if (lines.slice(k, ie).some((l) => { const dm = defRe.exec(l); return !!dm && dm[2].trim() !== ''; })) deepParam = true; } // a def two levels down: not modelled, leave the whole def alone (a wrong value when a def in the nest has a parameter: named below)
+        if (lines.slice(k + 1, ie).some((l) => /^\s*def\s/.test(l))) {
+          ok = false;
+          const rel = lines.slice(k + 1, ie).findIndex((l) => { const dm = defRe.exec(l); return !!dm && dm[2].trim() !== ''; });
+          if (rel >= 0) { deepParam = true; if (deepAt < 0) deepAt = k + 1 + rel; }
+        } // a def two levels down: not modelled, leave the whole def alone (a wrong value when a def in the nest has a parameter: named below)
         inner.push({ at: k, end: ie, name: im[1], ps: im[2] });
         k = ie;
       } else if (/^\s*def\s/.test(lines[k])) { ok = false; k++; } else k++;
     }
     if (!inner.length || !ok) {
       for (let k = i; k < end; k++) out.push(lines[k]);
-      if (deepParam) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + stampNotes('__note("a def two levels down inside a def, with a parameter, is not modelled; its result is wrong");', inner[0].at + 1));
+      if (deepParam) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + stampNotes('__note("a def two levels down inside a def, with a parameter, is not modelled; its result is wrong");', (deepAt >= 0 ? deepAt : inner[0].at) + 1));
       i = end; continue;
     }
     const inRegion = (k: number): boolean => inner.some((x) => k >= x.at && k < x.end);
