@@ -6,10 +6,11 @@
 import { spawnSync } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeSync, openSync, readFileSync, readdirSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, readSync, statSync } from 'node:fs';
 import { scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
+import { installStatus, validatePin } from './esp32sim-lib.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 // The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
@@ -115,20 +116,44 @@ if (strayDump) {
 // worktree never re-fetched) fails every engine-dependent step with "not the pinned one", which reads like a code failure and is not
 // one. The gate names it as an environment problem first, in its own line and in the summary, and refuses to spend ten minutes on
 // steps that cannot pass. `--only=static` still runs, because the typecheck, lint and ledgers do not read the engine.
+//
+// One source of truth for both halves: validatePin() and installStatus() from esp32sim-lib.mjs, the same pair the fixture uses, so a
+// MATCH here means the installed engine really is the pinned one - commit, patch hashes, output hashes and the memory cap - and not
+// just that two strings were equal. A missing pin is not a failure (a fixture tree has none); an unreadable or invalid pin is, and it
+// says which, because "no pin.json" for a file that exists and does not parse is a lie the reader cannot act on.
 const enginePin = (() => {
-  const dest = process.env.ESP32SIM_DEST || join(pkgRoot, 'desktop', 'vendor', 'esp32sim');
-  const commitIn = (file) => { try { const o = JSON.parse(readFileSync(file, 'utf8')); return typeof o?.commit === 'string' ? o.commit : null; } catch { return null; } };
-  return { dest, pin: commitIn(join(pkgRoot, 'engines', 'esp32sim', 'pin.json')), installed: commitIn(join(dest, 'install.json')) };
+  const dest = join(pkgRoot, 'desktop', 'vendor', 'esp32sim');
+  const pinFile = join(pkgRoot, 'engines', 'esp32sim', 'pin.json');
+  let pin = null;
+  let pinProblem = null;
+  let pinAbsent = false;
+  try {
+    pin = validatePin(JSON.parse(readFileSync(pinFile, 'utf8')));
+  } catch (e) {
+    if (e && e.code === 'ENOENT') pinAbsent = true;
+    else pinProblem = e.message;
+  }
+  const installFile = join(dest, 'install.json');
+  const installPresent = existsSync(installFile);
+  const install = pin ? installStatus(pin, dest) : null;
+  return { dest, pinFile, pin, pinProblem, pinAbsent, install, installPresent };
 })();
-const shortSha = (v) => (v ? v.slice(0, 12) : 'none');
-// Three states, and only one of them is an environment failure. A tree with no pin is not ours to judge (a fixture tree in a test, for
-// one), and a tree with a pin and no install is the fixture step's case: it already names the remedy. The loud block is for the tree that
-// has an engine installed and the wrong one, which is the shape that used to read as a code failure.
-const pinState = !enginePin.pin ? 'NOT CHECKED (no engines/esp32sim/pin.json in this tree)' : enginePin.installed === enginePin.pin ? 'MATCH' : enginePin.installed ? 'MISMATCH' : 'NOT INSTALLED';
-console.log(`gate: engine pin ${shortSha(enginePin.pin)} (engines/esp32sim/pin.json) / installed ${shortSha(enginePin.installed)} (${enginePin.dest}/install.json) -> ${pinState}`);
-if (pinState === 'MISMATCH') {
-  pinNote = `engine install ${shortSha(enginePin.installed)} does not match the pin ${shortSha(enginePin.pin)}`;
-  console.error(`gate: ================= ENGINE ENVIRONMENT, NOT CODE =================\ngate: This tree has engine ${shortSha(enginePin.installed)} installed; the pin wants ${shortSha(enginePin.pin)}.\ngate: Every engine-dependent step fails with "not the pinned one" until that is fixed.\ngate: Run: npm run esp32sim:fetch   (docs/LOCAL-CI.md)\ngate: ================================================================`);
+const shortSha = (v) => (v ? String(v).slice(0, 12) : 'none');
+const engineState = (() => {
+  if (enginePin.pinAbsent) return 'NOT CHECKED (no engines/esp32sim/pin.json in this tree)';
+  if (enginePin.pinProblem) return `PIN UNREADABLE (${enginePin.pinProblem})`;
+  if (enginePin.install?.installed) return 'MATCH';
+  if (!enginePin.installPresent) return `NOT INSTALLED (${enginePin.install?.reason ?? 'no install.json'})`;
+  return `MISMATCH (${enginePin.install?.reason ?? 'installed engine differs from the pin'})`;
+})();
+const engineBlocked = engineState.startsWith('MISMATCH') || engineState.startsWith('PIN UNREADABLE');
+console.log(`gate: engine pin ${shortSha(enginePin.pin?.commit)} (engines/esp32sim/pin.json) / installed ${shortSha(enginePin.install?.manifest?.commit)} (${enginePin.dest}/install.json) -> ${engineState}`);
+if (engineBlocked) {
+  pinNote = `engine: ${engineState}`;
+  const detail = engineState.startsWith('PIN UNREADABLE')
+    ? `engines/esp32sim/pin.json cannot be read: ${enginePin.pinProblem}`
+    : `This tree has an engine installed that is not the pinned one: ${enginePin.install?.reason ?? 'unknown'}.`;
+  console.error(`gate: ================= ENGINE ENVIRONMENT, NOT CODE =================\ngate: ${detail}\ngate: Every engine-dependent step fails with "not the pinned one" until that is fixed.\ngate: Run: npm run esp32sim:fetch   (docs/LOCAL-CI.md)\ngate: ================================================================`);
   if (only !== 'static') process.exit(3);
 }
 
@@ -169,8 +194,9 @@ if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && res
   results.push({ name: 'tree untouched by tests', ok: false, sec: '0.0' });
 } else if (treeBefore !== null) results.push({ name: 'tree untouched by tests', ok: true, sec: '0.0' });
 console.log('\n=== gate summary ===');
-console.log(`ENGINE  pin ${shortSha(enginePin.pin)} / installed ${shortSha(enginePin.installed)} ${pinState}`);
+console.log(`ENGINE  pin ${shortSha(enginePin.pin?.commit)} / installed ${shortSha(enginePin.install?.manifest?.commit)} ${engineState}`);
 if (pinNote) console.log(`NOTE  ${pinNote}: this is the environment, not the code`);
+if (engineBlocked && only === 'static') console.log('NOTE  static passed, but the engine environment is wrong: every engine-dependent part would fail until npm run esp32sim:fetch');
 if (scanNote) console.log(`NOTE  ${scanNote}`);
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
 const failed = results.some((r) => !r.ok) || results.filter((r) => r.name !== 'tree untouched by tests').length < steps.length;
