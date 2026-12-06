@@ -11,7 +11,7 @@ function run(body: string) {
   const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' ' + String(x.detail ?? '')).join('|');
   return { out, notices };
 }
-const TWO = /def two levels down inside a def, with a parameter/;
+const TWO = /def two levels down, that is a def inside a def inside a def, with a parameter/;
 const VAL = /def inside a def that is used as a value/;
 const DEC = /decorator is not modelled/;
 

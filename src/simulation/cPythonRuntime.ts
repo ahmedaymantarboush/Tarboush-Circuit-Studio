@@ -2859,7 +2859,7 @@ function liftNestedDefs(lines: string[]): string[] {
     const inner: Array<{ at: number; end: number; name: string; ps: string }> = [];
     let ok = true;
     let deepParam = false;
-    let deepAt = -1; // source line (0-based) of the def two levels down that carries the parameter: the note must name the construct that did not run
+    let deepAt = -1; // source line (0-based) of the innermost def (two levels down from this one) that carries the parameter: the note must name the construct that did not run
     for (let k = i + 1; k < end; ) {
       const im = defRe.exec(lines[k]);
       if (im && !blankL(lines[k])) {
@@ -2875,7 +2875,7 @@ function liftNestedDefs(lines: string[]): string[] {
     }
     if (!inner.length || !ok) {
       for (let k = i; k < end; k++) out.push(lines[k]);
-      if (deepParam) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + stampNotes('__note("a def two levels down inside a def, with a parameter, is not modelled; its result is wrong");', (deepAt >= 0 ? deepAt : inner[0].at) + 1));
+      if (deepParam) out.splice(out.length - (end - i) + 1, 0, ' '.repeat(ind(lines[inner[0].at])) + stampNotes('__note("a def two levels down, that is a def inside a def inside a def, with a parameter, is not modelled; its result is wrong");', (deepAt >= 0 ? deepAt : inner[0].at) + 1));
       i = end; continue;
     }
     const inRegion = (k: number): boolean => inner.some((x) => k >= x.at && k < x.end);
