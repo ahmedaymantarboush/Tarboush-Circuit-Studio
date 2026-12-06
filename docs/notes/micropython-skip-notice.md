@@ -5,9 +5,12 @@ serial log saying so, `[SIM-SKIP] line N: <what was skipped>`. Silence is the fa
 quietly does nothing reads as a hung simulator. The line is the honest version of "this did not run".
 
 Where the rule lives (two places, both in `src/simulation/cPythonRuntime.ts`):
-- the transpiler stamps every `__note("...")` it emits with the source line it stands for: `stampNotes()`, applied in
-  `emit()` and at the three sites that push a note directly (a class's special method, a nested def that is not
-  lifted, a lambda). A note the post-pass adds with no line to name (a def-local read at module level) stays unstamped;
+- the transpiler stamps every `__note("...")` it emits with the source line it stands for: `stampNotes()` in `emit()`,
+  and at the three sites that push a note directly (a class's special method, and the two nested-def shapes). Only a
+  line whose whole code is one note call is stamped, because the emitted C still carries program text and a program
+  string can read like a note: `print('__note("hello")')` must print `__note("hello")`, not `__note("hello", 1)`. The
+  hoisted lambda line holds more than its note, so that note is stamped where it is built (`noteAt()`). A note the
+  post-pass adds with no line to name (a def-local read at module level) stays unstamped;
 - the runtime prints the line: `skipNotice()`, called from the `__note` handler. It dedupes by line and text, so a skip
   inside a loop prints once and cannot flood the log or bury the real serial output, and it names what was skipped and
   where. `SIM_SKIP_PREFIX` (`[SIM-SKIP]`) is the greppable prefix.

@@ -76,3 +76,41 @@ describe('a skipped statement prints one line into the serial log', () => {
     expect(String(sim[0].detail)).not.toContain(SIM_SKIP_PREFIX);
   });
 });
+
+describe('the line stamp goes into the transpiler\'s own notes and nowhere else', () => {
+  // The stamp is added by rewriting the emitted C, so a pattern that is not anchored to a whole note line reaches into
+  // program text: print('__note("hello")') used to print __note("hello", 1), i.e. the board's output changed because the
+  // simulator looked for its own marker inside the user's string.
+  it('a program string shaped like a note reaches the board unchanged', () => {
+    const { out, display, skips } = run(`print('__note("hello")')`);
+    expect(out).toEqual(['__note("hello")']);
+    expect(display).toEqual(['__note("hello")']);
+    expect(skips).toEqual([]);
+  });
+
+  it('a string shaped like a note inside a lambda body is not stamped either', () => {
+    const { out, skips } = run(`g = lambda: '__note("hi")'\nprint(g())`);
+    expect(out).toEqual(['__note("hi")']);
+    expect(skips).toEqual([]);
+  });
+
+  it('a note the transpiler builds inside a generated line still names its source line', () => {
+    const { skips } = run("def f():\n    n = 3\n    g = lambda: n\n    return g()\nprint(f())");
+    expect(skips.some((s) => /^\[SIM-SKIP\] line 3: a lambda uses n/.test(s))).toBe(true);
+  });
+
+  it('a program line shaped like a notice, and a real skip on that line, are two lines in one run', () => {
+    const notice = `${SIM_SKIP_PREFIX} line 2: a comprehension or generator expression ([x for x in ...]) is not modelled; its result is wrong`;
+    const { out, display } = run(`print('${notice}')\nz = [x for x in range(3)]\nprint('end')`);
+    expect(out).toEqual([notice, 'end']); // the program's own line, byte for byte, in board output
+    expect(display).toEqual([notice, notice, 'end']); // printed, then the real notice, then printed: one run, two lines
+  });
+
+  it('the panel reason and the serial notice say the same thing, word for word', () => {
+    const { skips, e } = run('z = [x for x in range(3)]');
+    const panel = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim' && /comprehension/.test(String(x.detail)));
+    expect(panel).toHaveLength(1);
+    const reason = String(panel[0].detail).replace(/\. The code is not wrong for real hardware\.$/, '');
+    expect(skips[0]).toBe(`${SIM_SKIP_PREFIX} line 1: ${reason}`);
+  });
+});

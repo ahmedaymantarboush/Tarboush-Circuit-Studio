@@ -41,8 +41,17 @@ export interface I2cPadEdgeBatch {
 export const SIM_SKIP_PREFIX = '[SIM-SKIP]';
 
 /** The one place a transpiler `__note("...")` is stamped with the source line it stands for (the skip notice rule: the
-    runtime prints `[SIM-SKIP] line N: <what>` once per distinct skip). A note with no line to name stays unstamped. */
-const stampNotes = (l: string, at: number): string => l.replace(/__note\("((?:[^"\\]|\\.)*)"\)/g, (_m, t) => `__note("${t}", ${at})`);
+    runtime prints `[SIM-SKIP] line N: <what>` once per distinct skip). Only a line whose whole code is one note call is
+    stamped: the emitted C still carries program text, and a program string can read like a note
+    (`print('__note("hello")')`), which must reach the board exactly as written. A note built inside a longer generated
+    line is stamped where it is built (noteAt below). A note with no line to name stays unstamped. */
+const NOTE_ONLY = /^(\s*)__note\("((?:[^"\\]|\\.)*)"\)(;?)$/;
+const stampNotes = (l: string, at: number): string => {
+  const m = NOTE_ONLY.exec(l);
+  return m ? `${m[1]}__note("${m[2]}", ${at})${m[3]}` : l;
+};
+/** A note stamped as it is built, for the generated lines that hold more than the note (a hoisted lambda). */
+const noteAt = (text: string, at: number): string => `__note(${JSON.stringify(text)}, ${at})`;
 
 export interface PeripheralBusCallbacks {
   /** Optional project scenario for the simulated Wi-Fi/BLE radio (virtual APs, hosts, BLE peripherals). */
@@ -3490,9 +3499,9 @@ function transpileMicroPythonToCLike(src: string): string {
       const own = new Set(pySplitTopLevel(line.slice(at + 7, colon)).map((p) => p.trim().replace(/=.*$/, '').trim()));
       const outer = defVars.length ? defVars[defVars.length - 1] : undefined;
       const used = outer ? [...new Set(body.replace(/(["']).*?\1/g, '').match(/(?<![\w.])[A-Za-z_]\w*/g) ?? [])].filter((w) => !own.has(w) && (outer.params.has(w) || outer.locals.has(w))) : [];
-      const note = used.length ? `__note("a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0");` : '';
-      const nestedNote = lamAt(body) >= 0 ? '__note("a lambda inside a lambda is not modelled; the inner one is not run correctly");' : '';
-      lams.push(stampNotes(`void ${name}(${params}) { ${note}${nestedNote} return ${body}; }`, lineNo + 1));
+      const note = used.length ? noteAt(`a lambda uses ${used.join(', ')} from the function around it; closures are not modelled, so it reads 0`, lineNo + 1) : '';
+      const nestedNote = lamAt(body) >= 0 ? noteAt('a lambda inside a lambda is not modelled; the inner one is not run correctly', lineNo + 1) : '';
+      lams.push(`void ${name}(${params}) { ${note}${nestedNote} return ${body}; }`);
       line = asg && whole ? [line.slice(0, asg.index).trim(), line.slice(end).replace(/^\s*;\s*/, '').trim()].filter(Boolean).join('; ') : line.slice(0, at) + name + line.slice(end);
       if (!line) break;
     }
