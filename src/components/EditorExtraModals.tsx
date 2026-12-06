@@ -1,6 +1,7 @@
 import { makeBT, isolateLatin } from '../services/boardOptionsStrings';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { checkCameraImage } from '../services/exportService';
+import { MAX_SHARE_URL_CHARS, buildShareUrl, encodeSharePayload } from '../services/shareLink';
 import {
   Activity,
   AlertTriangle,
@@ -422,15 +423,33 @@ export const ShareEmbedModal: React.FC<{
   onClose: () => void;
 }> = ({ project, onDownloadTcs, onClose }) => {
   const [copied, setCopied] = useState<'url' | 'iframe' | null>(null);
-  const encodedSummary = useMemo(() => {
-    const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'circuit';
-    return `${slug}-${project.boards.length}b-${project.components.length}c`;
+  // The link is built from the project itself, so it opens the same circuit and
+  // the same sources. Building is async (the payload is compressed), so the
+  // dialog starts in a building state rather than showing a URL that is not the
+  // one it will copy.
+  const [link, setLink] = useState<{ url: string; chars: number; tooBig: string | null } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setLink(null);
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tarboush.studio';
+    void encodeSharePayload(project).then((res) => {
+      if (cancelled) return;
+      setLink({
+        url: buildShareUrl(origin, res.payload),
+        chars: res.chars,
+        tooBig: res.ok ? null : res.message,
+      });
+    });
+    return () => { cancelled = true; };
   }, [project]);
 
-  const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://tarboush.studio'}/#/editor?project=${encodedSummary}`;
-  const iframeSnippet = `<iframe src="${shareUrl}&embed=1" width="100%" height="560" style="border:1px solid #262D3D;border-radius:10px" title="${project.name} - Tarboush Circuit Studio"></iframe>`;
+  const shareUrl = link?.url ?? '';
+  const iframeSnippet = shareUrl
+    ? `<iframe src="${shareUrl}&embed=1" width="100%" height="560" style="border:1px solid #262D3D;border-radius:10px" title="${project.name} - Tarboush Circuit Studio"></iframe>`
+    : '';
 
   const copy = (txt: string, kind: 'url' | 'iframe') => {
+    if (!txt) return;
     navigator.clipboard?.writeText(txt).catch(() => {});
     setCopied(kind);
     setTimeout(() => setCopied(null), 1800);
@@ -450,17 +469,47 @@ export const ShareEmbedModal: React.FC<{
           <div>
             <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Shareable Studio URL</label>
             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              <input className="input mono" readOnly value={shareUrl} />
-              <button className="btn btn-sm btn-primary" onClick={() => copy(shareUrl, 'url')}>
+              <input
+                className="input mono"
+                readOnly
+                value={link ? (link.tooBig ? '' : shareUrl) : 'Building the link…'}
+                placeholder={link?.tooBig ? 'This project does not fit in a link' : undefined}
+              />
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={!link || !!link.tooBig}
+                onClick={() => copy(shareUrl, 'url')}
+              >
                 {copied === 'url' ? <Check size={13} /> : <Copy size={13} />} {copied === 'url' ? 'Copied' : 'Copy'}
               </button>
             </div>
+            {link?.tooBig ? (
+              <div style={{ fontSize: 11.5, color: 'var(--danger, #d9534f)', marginTop: 6 }}>{link.tooBig}</div>
+            ) : (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6 }}>
+                {link
+                  ? `The link opens this circuit and its source in any browser, with nothing installed. It is ${link.chars.toLocaleString()} characters, under the ${MAX_SHARE_URL_CHARS.toLocaleString()} a chat app will carry.`
+                  : 'The link carries the circuit and the source.'}
+                {' '}Compiled firmware runs in the desktop app, because a browser cannot build one.
+              </div>
+            )}
           </div>
 
           <div>
             <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>HTML Documentation / Blog Embed Code</label>
-            <textarea className="input mono" rows={3} readOnly value={iframeSnippet} style={{ marginTop: 4 }} />
-            <button className="btn btn-sm" style={{ marginTop: 6 }} onClick={() => copy(iframeSnippet, 'iframe')}>
+            <textarea
+              className="input mono"
+              rows={3}
+              readOnly
+              value={link?.tooBig ? '' : iframeSnippet}
+              style={{ marginTop: 4 }}
+            />
+            <button
+              className="btn btn-sm"
+              style={{ marginTop: 6 }}
+              disabled={!iframeSnippet || !!link?.tooBig}
+              onClick={() => copy(iframeSnippet, 'iframe')}
+            >
               <Copy size={12} /> {copied === 'iframe' ? 'Copied Iframe!' : 'Copy Iframe Snippet'}
             </button>
           </div>

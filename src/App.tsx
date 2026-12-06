@@ -14,6 +14,7 @@ import { NoisePanel } from './components/NoisePanel';
 import { getNoise, withNoise } from './services/simulationSettings';
 import { GitHubPanel } from './components/GitHubPanel';
 import { useFolderWorkspace } from './hooks/useFolderWorkspace';
+import { buildShareUrl, decodeSharePayload, readSharePayload, shareLinkNotice } from './services/shareLink';
 import { getDesktopGit } from './services/githubBridge';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { startEsp32sim } from './simulation/esp32sim/startup';
@@ -426,11 +427,39 @@ export function App() {
 
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+  // Set once the engine builder exists further down; a share link that arrives
+  // on a later hashchange must build with the current one, not the first.
+  const rebuildEngineRef = useRef<(p: TcsProject) => void>(() => {});
 
   useEffect(() => {
     const onHashChange = () => navigateRef.current(parseRouteFromHash(), true);
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // A share link carries the whole project in the fragment. It is untrusted
+  // input like any other, so it goes through the same normalisation a .tcs file
+  // does, and a link that cannot be read says so instead of opening nothing.
+  const appliedShareRef = useRef<string | null>(null);
+  useEffect(() => {
+    const apply = () => {
+      const payload = readSharePayload(typeof window === 'undefined' ? '' : window.location.hash);
+      if (!payload || appliedShareRef.current === payload) return;
+      appliedShareRef.current = payload;
+      void decodeSharePayload(payload).then((res) => {
+        if (!res.ok) {
+          setOpenNotices((prev) => [...prev, shareLinkNotice(res.reason, res.detail)]);
+          return;
+        }
+        setIsRunning(false);
+        setProjectState(res.project);
+        rebuildEngineRef.current(res.project);
+        if (res.diagnostics.length) setOpenNotices((prev) => [...prev, ...res.diagnostics]);
+      });
+    };
+    apply();
+    window.addEventListener('hashchange', apply);
+    return () => window.removeEventListener('hashchange', apply);
   }, []);
 
   useEffect(() => {
@@ -545,6 +574,8 @@ export function App() {
     setPeripheralState({ ...engine.getPeripheralState() });
     setCpuSnapshots(engine.getCpuSnapshots());
   };
+
+  rebuildEngineRef.current = rebuildEngine;
 
   useEffect(() => {
     rebuildEngine(project);
