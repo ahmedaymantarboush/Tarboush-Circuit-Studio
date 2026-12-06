@@ -17,6 +17,16 @@
 import type { TcsProject } from '../types/circuit';
 import { normalizeTcsProject } from './exportService';
 
+/**
+ * The one sentence the Share dialog shows about what a link does. Approved
+ * wording: it promises the circuit and the source, and puts firmware on the
+ * desktop, which is where it runs. Do not widen it to promise that the link
+ * runs firmware, and do not promise a build button until that path has been
+ * driven end to end by a person.
+ */
+export const SHARE_LINK_SENTENCE =
+  'The link opens this circuit and its source in any browser, with nothing installed. Building and running firmware happens in the desktop app, where the engine executes it.';
+
 /** Query parameter that carries the payload, in the hash: `#/editor?p=...`. */
 export const SHARE_PARAM = 'p';
 export const SHARE_VERSION_COMPRESSED = '1';

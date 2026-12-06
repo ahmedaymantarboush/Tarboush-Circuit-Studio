@@ -1,7 +1,7 @@
 import { makeBT, isolateLatin } from '../services/boardOptionsStrings';
 import React, { useEffect, useMemo, useState } from 'react';
 import { checkCameraImage } from '../services/exportService';
-import { MAX_SHARE_URL_CHARS, buildShareUrl, encodeSharePayload } from '../services/shareLink';
+import { MAX_SHARE_URL_CHARS, SHARE_LINK_SENTENCE, buildShareUrl, encodeSharePayload } from '../services/shareLink';
 import {
   Activity,
   AlertTriangle,
@@ -487,10 +487,10 @@ export const ShareEmbedModal: React.FC<{
               <div style={{ fontSize: 11.5, color: 'var(--danger, #d9534f)', marginTop: 6 }}>{link.tooBig}</div>
             ) : (
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6 }}>
+                {SHARE_LINK_SENTENCE}
                 {link
-                  ? `The link opens this circuit and its source in any browser, with nothing installed. It is ${link.chars.toLocaleString()} characters, under the ${MAX_SHARE_URL_CHARS.toLocaleString()} a chat app will carry.`
-                  : 'The link carries the circuit and the source.'}
-                {' '}Compiled firmware runs in the desktop app, because a browser cannot build one.
+                  ? ` It is ${link.chars.toLocaleString()} characters, under the ${MAX_SHARE_URL_CHARS.toLocaleString()} a chat app will carry.`
+                  : ''}
               </div>
             )}
           </div>
