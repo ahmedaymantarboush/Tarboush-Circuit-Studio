@@ -2270,6 +2270,17 @@
       "added": "2026-12-05",
       "evidence": "docs/notes/pacing-one-verdict.md",
       "nextStep": "Capture the toolbar and the Pin latency row together on the rendered page at 1x and at max on a real browser, on this 1 vCPU host and on a faster one (the harness only proves the wording)."
+    },
+    {
+      "id": "honesty-note-shapes-have-no-check",
+      "area": "tooling",
+      "summary": "docs/notes/honesty-note.md records five shapes of a check that cannot be trusted, each with a real instance in this tree: a component that cannot honour its input and treats it as valid anyway (the silent zero-run), a test that skips when its subject is missing, a rule quietly excepted because the state made it inconvenient, a value that is wrong and says nothing, and a check that cannot tell whether it ran. Nothing in the gate looks for a sixth. The note is a reading aid and a record, not a mechanism: what exists in the tree is the mechanism each instance produced (fallbackZeroRun.test.ts, helpers/engineRequired.ts with its two tests, the engine pin tests), and a new check of any of the five shapes would pass review today unless a reader noticed it.",
+      "severity": "low",
+      "status": "open",
+      "owner": "gate",
+      "evidence": "docs/notes/honesty-note.md",
+      "nextStep": "Read the note before adding a check that guards something, and ask which of the five the new check could be. This row closes only when something in the tree can tell a wrong answer from a right one for a shape that today has no mechanism; nobody has proposed that, so the row exists to make the limit visible rather than to set work.",
+      "added": "2026-12-06"
     }
   ]
 }
