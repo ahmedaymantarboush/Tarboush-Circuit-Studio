@@ -47,6 +47,15 @@ describe('a statement the transpiler cannot model no longer stops the program', 
     expect(notes.some((n) => /a for loop over a dict or set literal .* the loop was skipped/.test(n))).toBe(true); // and it says which of the two things happened
   });
 
+  it('a line whose only statement is the literal says the statement was skipped, not the whole line', () => {
+    const { out, notes } = run("print('a')\nd = {1: 2}\nprint('b')");
+    expect(out).toEqual(['a', 'b']);
+    const dictNotes = notes.filter((n) => /a dict or set literal/.test(n));
+    expect(dictNotes).toHaveLength(1);
+    expect(dictNotes[0]).toMatch(/the statement was skipped/);
+    expect(dictNotes[0]).not.toMatch(/whole line/);
+  });
+
   it('a dict statement that shares its line with a later statement says the whole line went', () => {
     const { out, notes } = run("print('a')\nx = {1: 2}; print('b')");
     expect(out).toEqual(['a']); // python prints a and b; the rest of the line is dropped here, so the notice has to name it
