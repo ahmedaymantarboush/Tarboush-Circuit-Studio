@@ -2281,6 +2281,17 @@
       "evidence": "docs/notes/honesty-note.md",
       "nextStep": "Read the note before adding a check that guards something, and ask which of the five the new check could be. This row closes only when something in the tree can tell a wrong answer from a right one for a shape that today has no mechanism; nobody has proposed that, so the row exists to make the limit visible rather than to set work.",
       "added": "2026-12-06"
+    },
+    {
+      "id": "fw-mpy-range-float-return-runs",
+      "area": "firmware",
+      "summary": "A range() stop that is a whole number only at run time is used as a float instead of raising: `def f(): return 2.5` then `for i in range(f()): print(i)` prints 0, 1, 2 and gives no notice, where python3 raises TypeError: 'float' object cannot be interpreted as an integer. `range(0, f())` behaves the same way (0, 1, 2). The generated loop compares the counter against the float stop (`hid < 2.5`), so the fractional stop adds the extra iteration, and the whole-number check the modelled range path emits (`if (__rs != (int)(__rs) || __re != (int)(__re)) { __note(...) }`) did not fire. Found on 2026-12-06 on esp32-s3 while pinning the skip-notice line numbers (develop 014326fa plus the skip-notice work); Linux only, Windows, macOS and real hardware UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Find out why the range whole-number note does not fire for a stop that is a float only at run time (the check is emitted on the modelled range path, yet a run with f() returning 2.5 gives no notice and an extra iteration), then either raise the python3 TypeError path or take the loud note. Test first, from python3: the two programs above must give a notice and must not print 0, 1, 2. Opened while pinning skip-notice line numbers; not fixed there.",
+      "added": "2026-12-06"
     }
   ]
 }
