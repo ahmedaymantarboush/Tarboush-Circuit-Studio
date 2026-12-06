@@ -142,7 +142,9 @@ describe('the line a note names', () => {
 
   it('a def two levels down is named by the line of the def that did not run, not the def around it', () => {
     const { skips } = run("def f(n):\n    def g(x):\n        def h(y):\n            return y + 1\n        return h(x)\n    return g(n)\nprint(f(1))");
-    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 3: a def two levels down inside a def,/); // line 3 is def h(y):, the construct that did not run
+    // Line 3 is def h(y):, the innermost def, which is two levels down from the outer def f. The note now spells that out
+    // because "two levels down" reads as three defs to anyone counting nesting depth; the construct it names did not change.
+    expect(skips[0]).toMatch(/^\[SIM-SKIP\] line 3: a def two levels down, that is a def inside a def inside a def,/);
   });
 
   it('the enumerate start note, which is generated inside an if, names the for line', () => {
