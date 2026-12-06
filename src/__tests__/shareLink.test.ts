@@ -1,6 +1,7 @@
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
+  INFLATE_LIMIT,
   MAX_SHARE_DECODED_BYTES,
   MAX_SHARE_ENCODED_CHARS,
   MAX_SHARE_URL_CHARS,
@@ -19,10 +20,23 @@ import {
 import { PROJECT_FORMAT_VERSION, normalizeTcsProject, projectVersionRefusal } from '../services/exportService';
 import type { TcsProject } from '../types/circuit';
 
-/** Deterministic stand-in for the browser codec, so both payload shapes run here. */
+/**
+ * Deterministic stand-in for the browser codec, so both payload shapes run here.
+ * Its inflateStream bounds the output the way the browser's does: zlib stops at
+ * maxOutputLength and throws, so a bomb never allocates past the limit.
+ */
 const nodeCodec: ShareCodec = {
   deflate: async (b) => new Uint8Array(deflateRawSync(Buffer.from(b))),
   inflate: async (b) => new Uint8Array(inflateRawSync(Buffer.from(b))),
+  inflateStream: async (b, limit) => {
+    try {
+      return new Uint8Array(inflateRawSync(Buffer.from(b), { maxOutputLength: limit }));
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === 'ERR_BUFFER_TOO_LARGE' || code === 'ERR_OUT_OF_RANGE') throw new Error(INFLATE_LIMIT);
+      throw e;
+    }
+  },
 };
 
 function demoProject(code = 'void setup() { pinMode(2, OUTPUT); }\nvoid loop() { digitalWrite(2, HIGH); delay(500); }\n'): TcsProject {

@@ -54,17 +54,21 @@ export const MAX_SHARE_DECODED_BYTES = 8 * 1024 * 1024;
 export const MAX_SHARE_ENCODED_CHARS = 1_000_000;
 
 /** Thrown when a payload inflates past the limit. Caught and turned into a refusal. */
-const INFLATE_LIMIT = 'share payload expands beyond the limit';
+export const INFLATE_LIMIT = 'share payload expands beyond the limit';
 
 export interface ShareCodec {
   deflate: (bytes: Uint8Array) => Promise<Uint8Array>;
   inflate: (bytes: Uint8Array) => Promise<Uint8Array>;
   /**
-   * Inflate, stopping as soon as the output passes `limit`. A codec that can
-   * stream provides this; the browser's own does. Without it the payload is
-   * inflated whole and measured afterwards, which is only safe for small ones.
+   * Inflate, stopping as soon as the output passes `limit`, and throw with
+   * INFLATE_LIMIT as the message when it does.
+   *
+   * Required, not optional, on purpose. A codec that inflated whole and was
+   * measured afterwards would spend the memory before refusing, which is the
+   * defect this file exists to avoid; leaving the method optional makes that a
+   * convention someone can drop, and a required method makes it a type error.
    */
-  inflateStream?: (bytes: Uint8Array, limit: number) => Promise<Uint8Array>;
+  inflateStream: (bytes: Uint8Array, limit: number) => Promise<Uint8Array>;
 }
 
 export type ShareEncodeResult =
@@ -223,18 +227,6 @@ export async function encodeSharePayload(
   return { ok: true, payload, chars, compressed };
 }
 
-/**
- * Inflate without ever holding more than `limit` bytes. A codec that can stream
- * stops at the limit; one that cannot is measured after the fact, which is only
- * acceptable for a payload small enough to have been let through in the first place.
- */
-async function inflateWithLimit(bytes: Uint8Array, codec: ShareCodec, limit: number): Promise<Uint8Array> {
-  if (codec.inflateStream) return codec.inflateStream(bytes, limit);
-  const out = await codec.inflate(bytes);
-  if (out.length > limit) throw new Error(INFLATE_LIMIT);
-  return out;
-}
-
 /** Read a payload back. Never throws: a broken link is a notice, not a crash. */
 export async function decodeSharePayload(
   payload: string,
@@ -259,7 +251,7 @@ export async function decodeSharePayload(
   if (tag === SHARE_VERSION_COMPRESSED) {
     if (!codec) return { ok: false, reason: 'damaged', detail: 'this link is compressed and this browser cannot decompress it' };
     try {
-      bytes = await inflateWithLimit(raw, codec, MAX_SHARE_DECODED_BYTES);
+      bytes = await codec.inflateStream(raw, MAX_SHARE_DECODED_BYTES);
     } catch (e) {
       if (e instanceof Error && e.message === INFLATE_LIMIT) {
         return { ok: false, reason: 'too-big', detail: 'the compressed payload expands past the size a link is allowed to hold' };
