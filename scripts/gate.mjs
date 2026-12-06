@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readdirSync, readSync, statSync } from 'node:fs';
 import { scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
@@ -40,6 +40,7 @@ if (steps.length === 0) { console.error('gate: this selection has no steps, whic
 // that reads only the exit code, or only stderr, must not see a clean pass either.
 const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 let scanNote = null;
+let pinNote = null;
 const head = Buffer.alloc(2048);
 // A file the scan cannot open is the one case where the answer is unknown rather than no: it is collected and named in the summary,
 // because a permission error must not read as a clean tree. Silence here was the same shape as the empty-sha hole in the merge script.
@@ -110,6 +111,24 @@ if (strayDump) {
   process.exit(2);
 }
 
+// Which engine is installed, said out loud before anything runs. A tree left on an older install (the pin bumped on develop, the
+// worktree never re-fetched) fails every engine-dependent step with "not the pinned one", which reads like a code failure and is not
+// one. The gate names it as an environment problem first, in its own line and in the summary, and refuses to spend ten minutes on
+// steps that cannot pass. `--only=static` still runs, because the typecheck, lint and ledgers do not read the engine.
+const enginePin = (() => {
+  const dest = process.env.ESP32SIM_DEST || join(pkgRoot, 'desktop', 'vendor', 'esp32sim');
+  const commitIn = (file) => { try { const o = JSON.parse(readFileSync(file, 'utf8')); return typeof o?.commit === 'string' ? o.commit : null; } catch { return null; } };
+  return { dest, pin: commitIn(join(pkgRoot, 'engines', 'esp32sim', 'pin.json')), installed: commitIn(join(dest, 'install.json')) };
+})();
+const shortSha = (v) => (v ? v.slice(0, 12) : 'none');
+const pinMatches = !!enginePin.pin && enginePin.installed === enginePin.pin;
+console.log(`gate: engine pin ${shortSha(enginePin.pin)} (engines/esp32sim/pin.json) / installed ${shortSha(enginePin.installed)} (${enginePin.dest}/install.json) -> ${pinMatches ? 'MATCH' : 'MISMATCH'}`);
+if (!pinMatches) {
+  pinNote = `engine install ${shortSha(enginePin.installed)} does not match the pin ${shortSha(enginePin.pin)}`;
+  console.error(`gate: ================= ENGINE ENVIRONMENT, NOT CODE =================\ngate: This tree has engine ${shortSha(enginePin.installed)} installed; the pin wants ${shortSha(enginePin.pin)}.\ngate: Every engine-dependent step fails with "not the pinned one" until that is fixed.\ngate: Run: npm run esp32sim:fetch   (docs/LOCAL-CI.md)\ngate: ================================================================`);
+  if (only !== 'static') process.exit(3);
+}
+
 // The unit parts run the engine-required tests, which read the engine through ESP32SIM_DIR and compile firmware with the toolchain in
 // XTENSA_CACHE_DIR. Both are resolved here, from what `npm run esp32sim:fetch` and `node scripts/xtensa-toolchain.mjs` installed in
 // this checkout: the gate downloads nothing and falls back to no temp or home directory of its own. A missing piece stops the gate
@@ -147,6 +166,8 @@ if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && res
   results.push({ name: 'tree untouched by tests', ok: false, sec: '0.0' });
 } else if (treeBefore !== null) results.push({ name: 'tree untouched by tests', ok: true, sec: '0.0' });
 console.log('\n=== gate summary ===');
+console.log(`ENGINE  pin ${shortSha(enginePin.pin)} / installed ${shortSha(enginePin.installed)} ${pinMatches ? 'MATCH' : 'MISMATCH'}`);
+if (pinNote) console.log(`NOTE  ${pinNote}: this is the environment, not the code`);
 if (scanNote) console.log(`NOTE  ${scanNote}`);
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
 const failed = results.some((r) => !r.ok) || results.filter((r) => r.name !== 'tree untouched by tests').length < steps.length;
