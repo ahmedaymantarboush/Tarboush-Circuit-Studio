@@ -1,0 +1,299 @@
+--- a/esp-periph/src/i2c.rs
++++ b/esp-periph/src/i2c.rs
+@@ -25,6 +25,24 @@
+     /// One data byte to the master.
+     fn read(&mut self) -> u8;
+     fn stop(&mut self) {}
++    /// Host-backed device (patch 0011 spike): `true` when the byte described by `op` needs an answer the
++    /// engine cannot produce itself. The controller parks before clocking that byte and the run returns.
++    fn host_ask(&mut self, _op: HostAsk) -> bool { false }
++    /// Host-backed device: the host's answer for the byte that parked. `false` when nothing was pending.
++    fn host_answer(&mut self, _ack: bool, _byte: u8) -> bool { false }
++}
++
++/// The byte a host-backed device is being asked about. One per parking point in the command list.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum HostAsk {
++    /// Address phase: the host answers ACK or NACK for this 7-bit address.
++    Addr { addr: u8, read: bool },
++    /// A data byte the master wrote; the host answers ACK or NACK.
++    Write(u8),
++    /// A data byte the master reads; the host supplies the byte and its ACK.
++    Read,
++    /// The STOP that ends the transaction.
++    Stop,
+ }
+ 
+ pub const INT_END_DETECT: u32 = 1 << 3;
+@@ -51,6 +69,9 @@
+     pub transactions: u64,
+     command_index: u8,
+     byte_index: u8,
++    /// Set when the next byte belongs to a host-backed device: (what it is, which device slots asked).
++    /// While this is Some the controller clocks nothing and the run returns at the byte boundary.
++    park: Option<(HostAsk, Vec<usize>)>,
+ }
+ 
+ struct Program<const N: usize> {
+@@ -68,7 +89,7 @@
+     fn with_slots() -> Self {
+         I2c { regs: RegRam::new(), tx: VecDeque::new(), rx: VecDeque::new(), int_raw: 0, int_ena: 0, program: Box::new(Program { cmd: [0; $n], external_clock_config: None }),
+               devices: Vec::new(), cur: Vec::new(), remaining: None, pins: None, expect_addr: false, nack: false, log: false, transactions: 0,
+-              command_index: 0, byte_index: 0 }
++              command_index: 0, byte_index: 0, park: None }
+     }
+     /// C6 supplies its PCR divider in the S3/C3 CLK_CONF layout.
+     pub fn set_external_clock_config(&mut self, config: Option<u32>) { self.program.external_clock_config = config; }
+@@ -80,6 +101,50 @@
+             None => self.devices.push((addr, dev)),
+         }
+     }
++    /// What the next byte is, when a host-backed device has to answer it. None when the engine can clock it
++    /// itself, which is the case for every board that attaches no host device (so nothing changes for them).
++    fn pending_host_op(&mut self) -> Option<(HostAsk, Vec<usize>)> {
++        let i = usize::from(self.command_index);
++        if i >= $n { return None; }
++        let c = self.program.cmd[i];
++        let n = c as u8;
++        let (op, slots): (HostAsk, Vec<usize>) = match self.op() {
++            2 => (HostAsk::Stop, self.cur.clone()),
++            1 if self.byte_index < n => {
++                let b = *self.tx.front()?;
++                if self.expect_addr {
++                    let (addr, read) = (b >> 1, b & 1 != 0);
++                    let slots = self.devices.iter().enumerate()
++                        .filter(|(_, (_, d))| d.pins().is_none() || d.pins() == self.pins)
++                        .map(|(k, _)| k).collect();
++                    (HostAsk::Addr { addr, read }, slots)
++                } else { (HostAsk::Write(b), self.cur.clone()) }
++            }
++            3 if self.byte_index < n => (HostAsk::Read, self.cur.clone()),
++            _ => return None,
++        };
++        let mut asking = Vec::new();
++        for k in slots {
++            let (configured, device) = &mut self.devices[k];
++            // A device whose configured address cannot match is not asked about an address byte.
++            if let HostAsk::Addr { addr, .. } = op {
++                if device.address(*configured) != addr { continue; }
++            }
++            if device.host_ask(op) { asking.push(k); }
++        }
++        if asking.is_empty() { None } else { Some((op, asking)) }
++    }
++    /// True when the controller is parked on a host-backed byte: nothing is clocked until `host_answer`.
++    pub fn is_parked(&self) -> bool { self.park.is_some() }
++    /// The byte the controller is parked on, if any.
++    pub fn parked(&self) -> Option<HostAsk> { self.park.as_ref().map(|(op, _)| *op) }
++    /// Deliver the host's answer for the parked byte. Returns false when nothing was parked (an answer to a
++    /// request the engine never made is an error, never silently ignored).
++    pub fn host_answer(&mut self, ack: bool, byte: u8) -> bool {
++        let Some((_, slots)) = self.park.take() else { return false };
++        for k in slots { self.devices[k].1.host_answer(ack, byte); }
++        true
++    }
+     pub fn has_pinned_devices(&self) -> bool { self.devices.iter().any(|(_, d)| d.pins().is_some()) }
+     /// Current controller route, supplied by the SoC before starting a command list.
+     pub fn set_pins(&mut self, pins: Option<(u8, u8)>) {
+@@ -139,7 +204,7 @@
+                 let reset_mask = if $n == 16 { 0 } else { 1 << 10 };
+                 let reset = v & reset_mask != 0;
+                 self.regs.write(off, v & !((1 << 5) | reset_mask));
+-                if reset { self.remaining = None; self.cur.clear(); self.expect_addr = false; self.nack = false; }
++                if reset { self.remaining = None; self.cur.clear(); self.expect_addr = false; self.nack = false; self.park = None; }
+                 if v & (1 << 5) != 0 { self.run(); }
+             }               // CTR.TRANS_START
+             0x18 => { if v & (1 << 13) != 0 { self.tx.clear(); } if v & (1 << 12) != 0 { self.rx.clear(); } self.regs.write(off, v & !(3 << 12)); }
+@@ -211,14 +276,21 @@
+ 
+     fn advance(&mut self, mut ticks: u64) {
+         while let Some(remaining) = self.remaining {
++            // Parked on a host-backed byte: time stands, nothing is clocked, and the remaining ticks are not
++            // consumed, so the caller can resume at exactly this byte once the host answers.
++            if self.park.is_some() { return; }
+             if ticks < remaining { self.remaining = Some(remaining - ticks); return; }
+             ticks -= remaining;
+             self.step();
++            if self.park.is_some() { return; }
+             if self.is_active() { self.schedule(); }
+         }
+     }
+ 
+     fn step(&mut self) {
++        if self.park.is_none() {
++            if let Some(op) = self.pending_host_op() { self.park = Some(op); return; }
++        }
+         let i = usize::from(self.command_index);
+         let c = self.program.cmd[i];
+         let n = c as u8;
+@@ -330,3 +402,170 @@
+         assert_ne!(modern.int_raw & INT_TRANS_COMPLETE, 0);
+     }
+ }
++
++#[cfg(test)]
++mod host_park_tests {
++    use super::*;
++    use std::cell::RefCell;
++    use std::rc::Rc;
++
++    struct HostDev { asked: Rc<RefCell<Vec<HostAsk>>>, seen: Rc<RefCell<Vec<u8>>>, answers: VecDeque<(bool, u8)> }
++
++    impl I2cDevice for HostDev {
++        fn host_ask(&mut self, op: HostAsk) -> bool {
++            if self.answers.is_empty() { self.asked.borrow_mut().push(op); true } else { false }
++        }
++        fn host_answer(&mut self, ack: bool, byte: u8) -> bool { self.answers.push_back((ack, byte)); true }
++        fn start_address(&mut self, _configured: u8, _address: u8, _read: bool) -> bool {
++            self.answers.pop_front().map(|(ack, _)| ack).unwrap_or(false)
++        }
++        fn write(&mut self, b: u8) -> bool {
++            match self.answers.pop_front() {
++                Some((ack, _)) => { self.seen.borrow_mut().push(b); ack }
++                None => false,
++            }
++        }
++        fn read(&mut self) -> u8 { self.answers.pop_front().map(|(_, b)| b).unwrap_or(0xff) }
++    }
++
++    fn host_device() -> (Box<dyn I2cDevice>, Rc<RefCell<Vec<HostAsk>>>, Rc<RefCell<Vec<u8>>>) {
++        let asked = Rc::new(RefCell::new(Vec::new()));
++        let seen = Rc::new(RefCell::new(Vec::new()));
++        (Box::new(HostDev { asked: asked.clone(), seen: seen.clone(), answers: VecDeque::new() }), asked, seen)
++    }
++
++    fn program_write_one_byte(i2c: &mut I2c) {
++        i2c.write(0x58, 6 << 11);
++        i2c.write(0x5c, (1 << 11) | (1 << 8) | 2);
++        i2c.write(0x60, 2 << 11);
++        i2c.write(0x1c, 0x76 << 1);
++        i2c.write(0x1c, 0x10);
++        i2c.write(0x04, 1 << 5);
++    }
++
++    #[test]
++    fn a_host_device_parks_before_each_byte_and_nothing_is_clocked_twice() {
++        let mut i2c = I2c::new();
++        let (dev, asked, seen) = host_device();
++        i2c.attach(0x76, dev);
++        program_write_one_byte(&mut i2c);
++        i2c.advance(1_000_000);
++        assert!(i2c.is_parked(), "the controller must park on the address byte");
++        assert_eq!(i2c.parked(), Some(HostAsk::Addr { addr: 0x76, read: false }));
++        assert_eq!(i2c.int_raw & INT_TRANS_COMPLETE, 0, "nothing completes while parked");
++        assert!(seen.borrow().is_empty(), "no data byte before the host answered the address");
++        assert!(i2c.host_answer(true, 0), "an answer to a parked byte is accepted");
++        i2c.advance(1_000_000);
++        assert_eq!(i2c.parked(), Some(HostAsk::Write(0x10)));
++        assert!(seen.borrow().is_empty(), "the data byte is not delivered before the host answers it");
++        assert!(i2c.host_answer(true, 0));
++        i2c.advance(1_000_000);
++        assert_eq!(i2c.parked(), Some(HostAsk::Stop));
++        assert_eq!(*seen.borrow(), vec![0x10], "the data byte is delivered exactly once");
++        assert!(i2c.host_answer(true, 0));
++        i2c.advance(1_000_000);
++        assert!(!i2c.is_parked(), "the transaction is finished");
++        assert_ne!(i2c.int_raw & INT_TRANS_COMPLETE, 0, "TRANS_COMPLETE once the stop is answered");
++        assert_eq!(*seen.borrow(), vec![0x10], "still exactly one delivery after the stop");
++        assert_eq!(*asked.borrow(), vec![HostAsk::Addr { addr: 0x76, read: false }, HostAsk::Write(0x10), HostAsk::Stop], "one request per byte, in bus order");
++        assert!(!i2c.host_answer(true, 0), "an answer with nothing parked is refused, not ignored");
++    }
++
++    #[test]
++    fn a_nack_on_the_address_leaves_the_data_byte_undelivered() {
++        let mut i2c = I2c::new();
++        let (dev, _asked, seen) = host_device();
++        i2c.attach(0x76, dev);
++        program_write_one_byte(&mut i2c);
++        i2c.advance(1_000_000);
++        assert!(i2c.host_answer(false, 0), "NACK the address");
++        i2c.advance(1_000_000);
++        assert_ne!(i2c.int_raw & INT_NACK, 0, "the controller raises NACK, as it does for a missing device");
++        assert!(seen.borrow().is_empty(), "nothing is written to a device that NACKed its address");
++        assert!(!i2c.is_parked(), "a NACK ends the transaction, it does not park");
++    }
++
++    #[test]
++    fn nothing_changes_in_the_interrupt_state_while_parked() {
++        let mut i2c = I2c::new();
++        let (dev, asked, _seen) = host_device();
++        i2c.attach(0x76, dev);
++        program_write_one_byte(&mut i2c);
++        let before = i2c.int_raw;
++        i2c.advance(1_000_000);
++        assert!(i2c.is_parked());
++        assert_eq!(i2c.int_raw, before, "parking raises no interrupt");
++        assert_eq!(i2c.int_raw & (INT_TIMEOUT | INT_NACK | INT_TRANS_COMPLETE), 0, "no timeout, NACK or completion while parked");
++        // The controller still reads as busy, which is what a driver polling BUS_BUSY sees.
++        assert_ne!(i2c.read(0x08) & (1 << 4), 0, "BUS_BUSY while parked");
++        // And nothing is asked again until the host answers: a parked controller does not poll the host.
++        assert_eq!(asked.borrow().len(), 1, "one request outstanding, not a stream of them");
++        i2c.advance(1_000_000);
++        assert_eq!(asked.borrow().len(), 1, "a second run while parked asks nothing new");
++    }
++
++    #[test]
++    fn a_repeated_start_keeps_the_transaction_and_reasks_the_address() {
++        let mut i2c = I2c::new();
++        let (dev, asked, seen) = host_device();
++        i2c.attach(0x76, dev);
++        // RSTART, WRITE 1 (address, write), RSTART, WRITE 2 (address, one data byte), STOP
++        i2c.write(0x58, 6 << 11);
++        i2c.write(0x5c, (1 << 11) | (1 << 8) | 1);
++        i2c.write(0x60, 6 << 11);
++        i2c.write(0x64, (1 << 11) | (1 << 8) | 2);
++        i2c.write(0x68, 2 << 11);
++        i2c.write(0x1c, 0x76 << 1);
++        i2c.write(0x1c, 0x76 << 1);
++        i2c.write(0x1c, 0x2a);
++        i2c.write(0x04, 1 << 5);
++        // Answer each request as it comes: address, address again, data byte, stop.
++        for _ in 0..8 {
++            i2c.advance(1_000_000);
++            if i2c.is_parked() { i2c.host_answer(true, 0); }
++        }
++        assert!(!i2c.is_parked(), "the repeated-start transaction finishes");
++        assert_ne!(i2c.int_raw & INT_TRANS_COMPLETE, 0, "one completion for the whole transaction");
++        assert_eq!(*seen.borrow(), vec![0x2a], "the data byte after the repeated start reaches the device once");
++        let a = asked.borrow();
++        assert_eq!(a.iter().filter(|o| matches!(o, HostAsk::Addr { addr: 0x76, read: false })).count(), 2, "the address is asked again after the repeated start");
++        assert_eq!(a.iter().filter(|o| matches!(o, HostAsk::Stop)).count(), 1, "a repeated start is not a stop");
++    }
++
++    /// Measured cost of one host-answered byte, in APB ticks, at a given SCL divider. Advances one tick at a
++    /// time until the controller parks, so the count is the model's own scheduling, not an estimate.
++    fn ticks_until_parked(i2c: &mut I2c, cap: u64) -> u64 {
++        let mut n = 0;
++        while !i2c.is_parked() && n < cap { i2c.advance(1); n += 1; }
++        n
++    }
++
++    #[test]
++    fn print_byte_cost_at_two_scl_rates() {
++        // SCL = APB / ((NUM + 1) * A + B) with A=0 -> the divider is NUM+1 (i2c_ll.h:205-235).
++        for (label, num) in [("100 kHz", 799u32), ("400 kHz", 199u32)] {
++            let mut i2c = I2c::new();
++            let (dev, _asked, _seen) = host_device();
++            i2c.attach(0x76, dev);
++            i2c.write(0x54, num);           // CLK_CONF: NUM = num, A = 0, B = 0
++            program_write_one_byte(&mut i2c);
++            let addr = ticks_until_parked(&mut i2c, 10_000_000);
++            i2c.host_answer(true, 0);
++            let data = ticks_until_parked(&mut i2c, 10_000_000);
++            i2c.host_answer(true, 0);
++            let stop = ticks_until_parked(&mut i2c, 10_000_000);
++            i2c.host_answer(true, 0);
++            println!("[{label}] ticks: address={addr} data={data} stop={stop} total={}", addr + data + stop);
++        }
++    }
++
++    #[test]
++    fn a_board_with_no_host_device_is_unchanged() {
++        let mut i2c = I2c::new();
++        i2c.attach(0x76, Box::new(Reg8Device::new("reg", &[(0x10, 0x00)])));
++        program_write_one_byte(&mut i2c);
++        i2c.advance(1_000_000);
++        assert!(!i2c.is_parked(), "a local device never parks the controller");
++        assert_ne!(i2c.int_raw & INT_TRANS_COMPLETE, 0, "the local transaction completes in one run");
++    }
++}
