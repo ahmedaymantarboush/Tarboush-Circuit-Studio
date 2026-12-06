@@ -3225,7 +3225,13 @@ function transpileMicroPythonToCLike(src: string): string {
       const parts: string[] = [];
       mapOutsideStrings(trimmed, (c) => { parts.push(c); return c; });
       const code = parts.join(' ');
-      if (/[{}]/.test(code)) { emit('__note("a dict or set literal ({...}) is not modelled; the statement was skipped");'); dictStmt = true; }
+      if (/[{}]/.test(code)) {
+        // A dict/set literal statement that shares its line with a later statement takes the rest of the line with it (the
+        // whole line is one statement here), so the notice says so rather than leaving the drop to be noticed.
+        const moreOnLine = (() => { let d = 0; for (const ch of code) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ';' && d === 0) return true; } return false; })();
+        emit(`__note("a dict or set literal ({...}) is not modelled; the statement was skipped${moreOnLine ? ', and so is the rest of that line' : ''}");`);
+        dictStmt = true;
+      }
       const topComma = (t: string, base: number): boolean => { let d = base; for (const ch of t) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ',' && d === 0) return true; } return false; };
       const am = /^([^=()[\]{}]*?)=(?!=)(.*)$/.exec(code);
       const rm = /^return\s+(.*)$/.exec(code);
@@ -3456,7 +3462,11 @@ function transpileMicroPythonToCLike(src: string): string {
           continue;
         }
       }
-      if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) { emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop was skipped");'); forSkip = indent; continue; }
+      // A for line whose iterable is a dict/set literal cannot be modelled and cannot be emitted as C either: the raw line
+      // stops the C parser there and the rest of the program silently does not run, so the whole loop is skipped with its
+      // note. Any other iterable keeps the loud fallback below (the body runs once with stale values), which does not halt.
+      if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(') && /[{}]/.test(pyBlankText(line))) { emit('__note("a for loop over a dict or set literal ({...}) is not modelled; the loop was skipped");'); forSkip = indent; continue; }
+      if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop body does not run correctly");');
     }
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
     const lamAt = (t: string): number => { const m = /(?<!\w)lambda(?=[\s:])/.exec(pyBlankText(t)); return m ? m.index : -1; }; // `lambda x:` and `lambda:` (no parameter)
