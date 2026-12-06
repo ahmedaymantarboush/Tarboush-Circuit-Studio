@@ -42,8 +42,15 @@ describe('a statement the transpiler cannot model no longer stops the program', 
   }
 
   it('a skipped for loop does not run its body', () => {
-    const { out } = run("print('a')\nfor k in {'x': 1}:\n    print('body')\nprint('b')");
+    const { out, notes } = run("print('a')\nfor k in {'x': 1}:\n    print('body')\nprint('b')");
     expect(out).toEqual(['a', 'b']); // no 'body' line: the loop was skipped, not run with a wrong iterable
+    expect(notes.some((n) => /a for loop over a dict or set literal .* the loop was skipped/.test(n))).toBe(true); // and it says which of the two things happened
+  });
+
+  it('a dict statement that shares its line takes the rest of the line, and the notice says so', () => {
+    const { out, notes } = run("print('a')\nx = {1: 2}; print('b')");
+    expect(out).toEqual(['a']); // python prints a and b; the rest of the line is dropped here, so the notice has to name it
+    expect(notes.some((n) => /and so is the rest of that line/.test(n))).toBe(true);
   });
 
   it('what still works keeps working: a dict literal inside a def does not stop the caller', () => {
