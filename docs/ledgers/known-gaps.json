@@ -2871,6 +2871,17 @@
       "evidence": "src/__tests__/mpyDictHalt.test.ts",
       "nextStep": "A dict or set literal statement sharing a line with another statement must skip only the literal and run the other statement. Test first from python3: print('a'); x = {1: 2} then print('b') must print a then b, and x = {1: 2}; print('a') then print('b') must print a then b, on both sides of the literal. Keep the multi-line shape and the for-over-dict shape green, and make a mutant that skips the whole line again go red. The two same-line tests in src/__tests__/mpyDictHalt.test.ts pin the current dropped-line output and its 'whole line was skipped' notice: 'a dict statement that shares its line with a later statement says the whole line went' at line 60, and 'a dict statement that comes after a statement on the same line says the whole line went, not just the rest' at line 66, both as of b6fef1701; this fix flips both and their expected output and notice wording must change with it.",
       "added": "2026-12-10"
+    },
+    {
+      "id": "esp32sim-i2c-divider-cannot-represent-100khz",
+      "area": "engine",
+      "summary": "The esp32sim I2C controller model cannot represent a 100 kHz bus, and cannot go slower than 156.25 kHz at all. Measured in the model, not estimated. Its divider is 8 bits (CLK_CONF NUM, bits 0-7) and clock_ticks takes the source as 40 MHz, so the slowest bus it can produce is 40e6 / (255 + 1) = 156250 Hz, which is 1.6 times faster than the 100 kHz Standard mode the I2C slice in docs/notes/esp32sim-bus-hook-abi.md is asked about. The A field cancels out of clock_ticks (it multiplies the divisor and divides by A), so the tick cost of one byte is cycles x (NUM+1) x 80e6/hz with hz = 40 MHz. Measured on 2026-12-06 with the park spike in engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch, one 1-byte write transaction (address byte, data byte, stop), ticks are APB ticks at 80 MHz: NUM=49 (about 800 kHz, above the contract's range, included for scale) 2202 ticks = 27.5 us; NUM=99 (about 400 kHz) 4402 ticks = 55.0 us; NUM=255 (the floor, 156.25 kHz) 11266 ticks = 140.8 us. That is 606, 303 and 118 such transactions in one 16.67 ms frame, engine time only, with no app round-trip. Found while answering the round-trip-cost question for the same contract. Linux only: Windows, macOS and real hardware UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "engine",
+      "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
+      "nextStep": "Give the model a divider that can reach Standard mode at 100 kHz, as its own change with its own gate and review, not folded into patch 0011: either a wider NUM or the fractional A/B path the real chip uses, SCL = 80 MHz / ((NUM+1)*A + B), which the register encoding allows and clock_ticks currently cancels. Test first, in the model: at whatever divider encodes 100 kHz, ticks_until_parked across one 1-byte write transaction must come out near 1.6 times the NUM=255 measurement above, about 18000 APB ticks or about 225 us, and a mutant that keeps the 8-bit-only path must go red. Until then no row, note or test may say the engine runs a 100 kHz I2C bus.",
+      "added": "2026-12-06"
     }
   ]
 }
