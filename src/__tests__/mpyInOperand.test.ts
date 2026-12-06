@@ -40,6 +40,14 @@ describe('in with a computed left operand', () => {
   it('a chain through a list literal is computed', () => IS('print(1 in [1] in [True])\nprint(1 in [1] in [[1]])', ['False', 'True']));
   it('a chain of plain names is computed', () => IS('x = 1\nl = [1, 2]\nprint(x in l in [True])\nprint(x in l in [l])\nprint(x in l not in [True])', ['False', 'True', 'True']));
   it('an if test with a chain runs one branch', () => IS('l = [1, 2]\nx = 5\nif x in l in [True]:\n    print("A")\nelse:\n    print("B")', ['B']));
+  // the chain form in a while header is a regression guard, not a halt case: it runs today and must keep running
+  it('a while header with a chain in test runs and does not stop the file', () => {
+    const chain = run("print('a')\nwhile 1 in [1] in [[1]] in [[[1]]]: break\nprint('b')");
+    expect(chain.out).toEqual(['a', 'b']); // python3 prints a and b: the chain is evaluated, the loop is entered, break leaves it
+    // the same shape with a set literal still loses the rest of the file (fw-mpy-while-in-set-literal-halts), so the two are told apart here
+    const control = run("print('a')\nwhile 1 in {1}: break\nprint('b')");
+    expect(control.out).toEqual(['a']);
+  });
   it('a list as the tested value', () => IS('a = [1]\nb = [1]\nprint(a in [b])\nl = [[1], 2]\nprint([1] in l)\nprint([2] in l)\nprint([[1], 2] in [l])', ['True', 'True', 'False', 'True']));
   it('an int in text raises TypeError', () => { const r = run('x = 1\nprint(x in "abc")'); expect(r.out.join('|')).not.toMatch(/False/); expect(r.notices.join('|')).toMatch(/TypeError|requires string/); });
   it('text in text still works', () => IS('print("b" in "abc", "z" not in "abc")', ['True True']));
