@@ -568,7 +568,7 @@ export function App() {
     builtProjectRef.current = proj;
     setSimTimeMs(0);
     setTelemetry(engine.getTelemetry());
-    setSerialLogs({ ...engine.getSerialLogs() });
+    setSerialLogs({ ...engine.getSerialDisplay() });
     setScopeSamples([...engine.getScopeSamples()]);
     setLogicSamples([...engine.getLogicSamples()]);
     setProtocolEvents([...engine.getProtocolEvents()]);
@@ -646,7 +646,7 @@ export function App() {
           return nextT;
         });
         setTelemetry(tel);
-        setSerialLogs({ ...engine.getSerialLogs() });
+        setSerialLogs({ ...engine.getSerialDisplay() });
         setScopeSamples([...scopes]);
         setLogicSamples([...engine.getLogicSamples()]);
         setProtocolEvents([...engine.getProtocolEvents()]);
@@ -728,7 +728,7 @@ export function App() {
     setSimTimeMs((t) => t + 50);
     if (engineRef.current) {
       setTelemetry(engineRef.current.getTelemetry());
-      setSerialLogs({ ...engineRef.current.getSerialLogs() });
+      setSerialLogs({ ...engineRef.current.getSerialDisplay() });
       setScopeSamples([...engineRef.current.getScopeSamples()]);
       setLogicSamples([...engineRef.current.getLogicSamples()]);
       setProtocolEvents([...engineRef.current.getProtocolEvents()]);

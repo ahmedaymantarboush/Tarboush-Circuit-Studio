@@ -92,6 +92,9 @@ export class SimulationEngine {
   /** How many DC re-solves digitalRead/pinMode asked for (cached reads do not count). */
   getPinRefreshSolveCount(): number { return this.pinRefreshSolves; }
   private serialLogs: Record<string, string> = {};
+  /** What the serial panel shows: board output with the simulator's own notice lines (a skipped statement) in order.
+      Kept apart from serialLogs, which is board output only. */
+  private serialDisplay: Record<string, string> = {};
   private protocolEvents: ProtocolEvent[] = [];
   /** Synthesized I2C pad edges per board, newest last. Capped like the serial log so a chatty bus cannot grow memory without bound. */
   private i2cPadEdgeBatches: Record<string, { batches: I2cPadEdgeBatch[]; edges: number; droppedEdges: number }> = {};
@@ -164,7 +167,7 @@ export class SimulationEngine {
     delete this.boardLeds[boardId];
     for (const [k, v] of this.driveLevels) if (v.board === boardId) this.driveLevels.delete(k); // a reset board no longer holds its old pin levels
     this.createRunner(board);
-    this.serialLogs[boardId] = (this.serialLogs[boardId] ?? '') + '\r\n--- RESET ---\r\n';
+    this.appendSerial(boardId, '\r\n--- RESET ---\r\n');
   }
 
   private createRunner(board: TcsProject['boards'][number]): void {
@@ -222,12 +225,12 @@ export class SimulationEngine {
       const boardCallbacks: PeripheralBusCallbacks = {
         onRadioEvent: (e) => { for (const l of [...this.radioListeners]) l(e); },
         onSerialOut: (txt) => {
-          const prev = this.serialLogs[board.id] ?? '';
-          const next = (prev + txt).slice(-12000);
-          this.serialLogs[board.id] = next;
+          this.appendSerial(board.id, txt);
           // Multi-board cross-UART forwarding if UART TX is wired to another board's RX!
           this.forwardUartCrossTalk(board.id, txt);
         },
+        // A skipped statement's one line: shown in the serial panel, never counted as board output.
+        onSerialNotice: (txt) => { this.appendSerialNotice(board.id, txt); },
         onProtocolEvent: (ev) => {
           this.protocolEvents.unshift({
             ...ev,
@@ -918,7 +921,7 @@ export class SimulationEngine {
 
   public sendSerialInput(boardId: string, text: string): void {
     this.runners.get(boardId)?.sendSerialRx?.(text);
-    this.serialLogs[boardId] = (this.serialLogs[boardId] ?? '') + `> ${text}\r\n`;
+    this.appendSerial(boardId, `> ${text}\r\n`);
   }
 
   /** Test seam: put a runner on a board without starting firmware, so a step can be driven by a fake. The engine
@@ -1070,8 +1073,25 @@ export class SimulationEngine {
     return this.latestTelemetry;
   }
 
+  /** Board output only: what the program printed. A simulator notice (a skipped statement) is never in here. */
   public getSerialLogs(): Record<string, string> {
     return this.serialLogs;
+  }
+
+  /** What the serial panel shows: board output with the simulator's own notice lines in program order. Anything that
+      reads the log as program output uses getSerialLogs(), which never carries a notice. */
+  public getSerialDisplay(): Record<string, string> {
+    return this.serialDisplay;
+  }
+
+  private appendSerial(boardId: string, text: string): void {
+    this.serialLogs[boardId] = ((this.serialLogs[boardId] ?? '') + text).slice(-12000);
+    this.serialDisplay[boardId] = ((this.serialDisplay[boardId] ?? '') + text).slice(-14000);
+  }
+
+  /** A notice line in the serial panel (a skipped statement): it never joins the board's output. */
+  private appendSerialNotice(boardId: string, text: string): void {
+    this.serialDisplay[boardId] = ((this.serialDisplay[boardId] ?? '') + text).slice(-14000);
   }
 
   /** Drain the synthesized I2C pad edges for a board (cycle-stamped SDA/SCL transitions per controller port). */
