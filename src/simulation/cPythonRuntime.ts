@@ -3254,10 +3254,10 @@ function transpileMicroPythonToCLike(src: string): string {
       mapOutsideStrings(trimmed, (c) => { parts.push(c); return c; });
       const code = parts.join(' ');
       if (/[{}]/.test(code)) {
-        // A dict/set literal statement that shares its line with a later statement takes the rest of the line with it (the
-        // whole line is one statement here), so the notice says so rather than leaving the drop to be noticed.
-        const moreOnLine = (() => { let d = 0; for (const ch of code) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ';' && d === 0) return true; } return false; })();
-        emit(`__note("a dict or set literal ({...}) is not modelled; the statement was skipped${moreOnLine ? ', and so is the rest of that line' : ''}");`);
+        // A line that holds more than one statement is skipped whole, whichever side of the literal the other statement is
+        // on, so the notice says that instead of naming a direction it cannot see.
+        const wholeLine = (() => { let d = 0; for (const ch of code) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ';' && d === 0) return true; } return false; })();
+        emit(`__note("a dict or set literal ({...}) is not modelled; ${wholeLine ? 'the whole line was skipped' : 'the statement was skipped'}");`);
         dictStmt = true;
       }
       const topComma = (t: string, base: number): boolean => { let d = base; for (const ch of t) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ',' && d === 0) return true; } return false; };

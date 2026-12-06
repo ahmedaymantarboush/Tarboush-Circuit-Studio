@@ -47,10 +47,30 @@ describe('a statement the transpiler cannot model no longer stops the program', 
     expect(notes.some((n) => /a for loop over a dict or set literal .* the loop was skipped/.test(n))).toBe(true); // and it says which of the two things happened
   });
 
-  it('a dict statement that shares its line takes the rest of the line, and the notice says so', () => {
+  it('a dict statement that shares its line with a later statement says the whole line went', () => {
     const { out, notes } = run("print('a')\nx = {1: 2}; print('b')");
     expect(out).toEqual(['a']); // python prints a and b; the rest of the line is dropped here, so the notice has to name it
-    expect(notes.some((n) => /and so is the rest of that line/.test(n))).toBe(true);
+    expect(notes.some((n) => /a dict or set literal .* the whole line was skipped/.test(n))).toBe(true);
+  });
+
+  it('a dict statement that comes after a statement on the same line says the whole line went, not just the rest', () => {
+    // print('a') is BEFORE the literal and is dropped too: a notice that only mentions "the rest of that line" is false here.
+    const { out, notes } = run("print('a'); x = {1: 2}");
+    expect(out).toEqual([]);
+    expect(notes.some((n) => /a dict or set literal .* the whole line was skipped/.test(n))).toBe(true);
+  });
+
+  it('the same, with a call before the literal', () => {
+    const { out, notes } = run("print(len('ab')); d = {'a': 1}");
+    expect(out).toEqual([]);
+    expect(notes.some((n) => /a dict or set literal .* the whole line was skipped/.test(n))).toBe(true);
+  });
+
+  it('a dict literal spanning several lines no longer stops the file', () => {
+    // On eecfee37 this printed 'a' and then nothing: the raw literal stopped the C parser. The opening line carries the brace
+    // and is skipped; the closing line carries it too.
+    const { out } = run("print('a')\nd = {\n  1: 2,\n  3: 4\n}\nprint('b')");
+    expect(out).toEqual(['a', 'b']);
   });
 
   it('what still works keeps working: a dict literal inside a def does not stop the caller', () => {
